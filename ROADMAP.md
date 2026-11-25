@@ -21,7 +21,9 @@ Each item is checked against QCalc's behaviour and tests, which are the oracle.
 - [x] Modes: tabs, ←/→, Ctrl+1–5 (Calc and Radix so far); keypads per mode come from layout tables in `glasslet-core::keys`
 - [x] Radix mode: input/shown base 2/8/10/16 (`<` `>`, `\\` swaps), word size ∞/4/8/16/32/64 (`#`), `x<<y x>>y AND OR XOR NOT NAND NOR XNOR`, `x<<1 x>>1 x<<4 x>>4`, A–F on the shift layer at QCalc's letters (`z x c a s d`), base marks `₁₆` or `0x` (Alt+\\, Ctrl+Alt+\\); numbers become whole and positive before a bit operation, with a notice
 - [x] Unit and currency shift layers (×2…÷1000, +5…−100) are in the tables, waiting for their modes
-- [ ] Unit and currency conversion
+- [x] Unit mode: QCalc's 16 categories and 175 units (generated table), °C/°F/K/… as exact affine formulas, a searchable picker (`#` category, `<` from, `>` to, ↑/↓ Enter Esc), `\\` swaps, Alt+\\ hides unit names; QCalc unit settings import
+- [ ] Favorite categories and units (QCalc `favoriteCategories`, `favoriteUnits`, `favoriteCurrencies`)
+- [ ] Currency conversion
 - [ ] Formula mode (expression parser in Rust)
 - [ ] 10 languages, the same as QCalc
 

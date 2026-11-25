@@ -12,6 +12,7 @@ use glasslet_core::format::Prefs;
 use glasslet_core::history;
 use glasslet_core::keys::{self, Mode, Shift};
 use glasslet_core::radix;
+use glasslet_core::units;
 use glasslet_core::{CalcError, Calculator, Notice};
 use slint::{ModelRc, SharedString, VecModel};
 
@@ -30,10 +31,22 @@ struct App {
     /// Kept alive: on X11 and Wayland the copied text lives as long as this.
     clipboard: Option<arboard::Clipboard>,
     dir: Option<PathBuf>,
+    /// What the open picker chooses, and its search text.
+    picker: Option<Pick>,
+    pick_query: String,
+    /// Move the keyboard into the picker after the next refresh.
+    focus_picker: bool,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Pick {
+    Category,
+    UnitFrom,
+    UnitTo,
 }
 
 /// Modes ported so far, in QCalc's tab order.
-const MODES: [(Mode, &str); 2] = [(Mode::Standard, "Calc"), (Mode::Radix, "Radix")];
+const MODES: [(Mode, &str); 3] = [(Mode::Standard, "Calc"), (Mode::Unit, "Unit"), (Mode::Radix, "Radix")];
 
 fn mode_available(m: Mode) -> bool {
     MODES.iter().any(|(x, _)| *x == m)
@@ -85,6 +98,9 @@ impl App {
             saved: Default::default(),
             clipboard: None,
             dir: config_dir(),
+            picker: None,
+            pick_query: String::new(),
+            focus_picker: false,
         };
         if let Some(dir) = app.dir.clone() {
             if let Ok(text) = std::fs::read_to_string(dir.join(SETTINGS)) {
@@ -292,6 +308,25 @@ fn press(app: &mut App, ui: &AppWindow, id: &str) -> Result<Option<String>, Calc
             app.apply_mode();
             None
         }
+        "pick-cat" | "pick-src" | "pick-tgt" => {
+            app.picker = Some(match id {
+                "pick-cat" => Pick::Category,
+                "pick-src" => Pick::UnitFrom,
+                _ => Pick::UnitTo,
+            });
+            app.pick_query.clear();
+            app.focus_picker = true;
+            None
+        }
+        "unit-swap" => {
+            let (a, b) = app.prefs.unit.pair();
+            app.prefs.unit.set_pair(b, a);
+            None
+        }
+        "unit-show" => {
+            app.prefs.unit.show = !app.prefs.unit.show;
+            None
+        }
         "radix-src" | "radix-tgt" | "radix-swap" | "word" | "radix-show" | "radix-affix" => {
             if app.mode() != Mode::Radix {
                 return Ok(Some(String::new()));
@@ -367,11 +402,17 @@ fn key_id(text: &str, ctrl: bool, alt: bool, shift: Shift, mode: Mode) -> Option
         return Some(format!("mode:{}", names[m - 1]));
     }
     let radix = mode == Mode::Radix;
+    let unit = mode == Mode::Unit;
     let own = match (ctrl, alt, text) {
         (_, false, "\u{f702}") => "mode-prev",
         (_, false, "\u{f703}") => "mode-next",
         (true, false, "\t") => "mode-next",
         (true, false, "\u{19}") => "mode-prev",
+        (false, false, "\\") if unit => "unit-swap",
+        (false, false, "#") if unit => "pick-cat",
+        (false, false, "<") if unit => "pick-src",
+        (false, false, ">") if unit => "pick-tgt",
+        (false, true, "\\") if unit => "unit-show",
         (false, false, "\\") if radix => "radix-swap",
         (false, false, "<") if radix => "radix-src",
         (false, false, ">") if radix => "radix-tgt",
@@ -393,30 +434,113 @@ fn key_id(text: &str, ctrl: bool, alt: bool, shift: Shift, mode: Mode) -> Option
     Some(own.into())
 }
 
+fn conv(id: &str, label: &str, spoken: &str) -> ConvButton {
+    ConvButton { id: id.into(), label: label.into(), spoken: spoken.into() }
+}
+
+/// The picker's title, matching items and the current choice.
+fn picker_items(app: &App) -> (String, Vec<PickItem>, String) {
+    let Some(pick) = app.picker else { return Default::default() };
+    let q = app.pick_query.trim().to_lowercase();
+    let hit = |a: &str, b: &str| q.is_empty() || a.to_lowercase().contains(&q) || b.to_lowercase().contains(&q);
+    let item = |id: &str, label: &str, detail: &str| PickItem { id: id.into(), label: label.into(), detail: detail.into() };
+    let up = &app.prefs.unit;
+    let (from, to) = up.pair();
+    match pick {
+        Pick::Category => (
+            "Category".into(),
+            units::CATEGORIES
+                .iter()
+                .filter(|c| hit(c.name, c.id))
+                .map(|c| item(c.id, c.name, &format!("{} units", c.units.len())))
+                .collect(),
+            up.category().id.into(),
+        ),
+        Pick::UnitFrom | Pick::UnitTo => (
+            if pick == Pick::UnitFrom { "From" } else { "To" }.into(),
+            up.category().units.iter().filter(|u| hit(u.id, u.desc)).map(|u| item(u.id, u.id, u.desc)).collect(),
+            if pick == Pick::UnitFrom { from } else { to }.into(),
+        ),
+    }
+}
+
+/// A picker choice; empty id = closed without choosing.
+fn chose(app: &mut App, id: &str) {
+    let pick = app.picker.take();
+    app.pick_query.clear();
+    if id.is_empty() {
+        return;
+    }
+    let up = &mut app.prefs.unit;
+    let (from, to) = up.pair();
+    match pick {
+        Some(Pick::Category) => up.category = id.into(),
+        Some(Pick::UnitFrom) => up.set_pair(id, to),
+        Some(Pick::UnitTo) => up.set_pair(from, id),
+        None => {}
+    }
+}
+
 fn refresh(ui: &AppWindow, app: &App, error: Option<CalcError>, notice: Option<String>) {
     let calc = &app.calc;
     let f = &app.prefs.format;
     let mode = app.mode();
     let rp = app.prefs.radix;
-    let in_radix = mode == Mode::Radix;
+    let up = &app.prefs.unit;
+    let (from, to) = up.pair();
+    let with_unit = |n: String, u: &str| if up.show { format!("{n} {u}") } else { n };
     let display = calc.display_with(f);
-    ui.set_display(if in_radix { rp.mark(&display, rp.source) } else { display }.into());
-    ui.set_sub_display(
-        if in_radix {
-            let other = radix::decimal_text_to(&calc.current_number(), rp.target);
-            rp.mark(&f.group(&other), rp.target)
-        } else {
-            String::new()
+    ui.set_display(
+        match mode {
+            Mode::Radix => rp.mark(&display, rp.source),
+            Mode::Unit => with_unit(display, from),
+            _ => display,
         }
         .into(),
     );
+    let sub = match mode {
+        Mode::Radix => {
+            let other = radix::decimal_text_to(&calc.current_number(), rp.target);
+            rp.mark(&f.group(&other), rp.target)
+        }
+        Mode::Unit => match calc.current_value().and_then(|v| units::convert(up.category().id, from, to, &v).ok()) {
+            Some(v) => with_unit(f.number(&v.to_string()), to),
+            None => String::new(),
+        },
+        _ => String::new(),
+    };
+    ui.set_sub_display(sub.into());
+    let bar: Vec<ConvButton> = match mode {
+        Mode::Radix => {
+            let label = |r: u32| radix::name(r).to_uppercase();
+            let ws = if rp.word_size == 0 { "∞ bit".to_string() } else { format!("{} bit", rp.word_size) };
+            vec![
+                conv("radix-src", &label(rp.source), &format!("Input base {}, change", label(rp.source))),
+                conv("radix-swap", "⇄", "Swap bases"),
+                conv("radix-tgt", &label(rp.target), &format!("Shown base {}, change", label(rp.target))),
+                conv("word", &ws, &format!("Word size {ws}, change")),
+            ]
+        }
+        Mode::Unit => {
+            let c = up.category();
+            let desc = |u: &str| c.unit(u).map_or("", |u| u.desc);
+            vec![
+                conv("pick-cat", c.name, &format!("Category {}, change", c.name)),
+                conv("pick-src", from, &format!("From {}, change", desc(from))),
+                conv("unit-swap", "⇄", "Swap units"),
+                conv("pick-tgt", to, &format!("To {}, change", desc(to))),
+            ]
+        }
+        _ => Vec::new(),
+    };
+    ui.set_conv_bar(ModelRc::new(VecModel::from(bar)));
+    let (title, items, current) = picker_items(app);
+    ui.set_picker_title(title.into());
+    ui.set_picker_items(ModelRc::new(VecModel::from(items)));
+    ui.set_picker_current(current.into());
     ui.set_mode(mode.name().into());
     let tabs: Vec<ModeTab> = MODES.iter().map(|(m, l)| ModeTab { id: m.name().into(), label: (*l).into() }).collect();
     ui.set_modes(ModelRc::new(VecModel::from(tabs)));
-    let label = |r: u32| radix::name(r).to_uppercase();
-    ui.set_radix_source(label(rp.source).into());
-    ui.set_radix_target(label(rp.target).into());
-    ui.set_word_size(if rp.word_size == 0 { "∞ bit".to_string() } else { format!("{} bit", rp.word_size) }.into());
     let keys: Vec<KeyDef> = keys::layout(mode, app.shift.on)
         .iter()
         .map(|d| KeyDef {
@@ -493,6 +617,9 @@ fn main() -> Result<(), slint::PlatformError> {
             }
             if used {
                 refresh(&ui, &a, err, notice);
+                if std::mem::take(&mut a.focus_picker) {
+                    ui.invoke_open_picker();
+                }
                 a.save();
             }
             used
@@ -527,6 +654,27 @@ fn main() -> Result<(), slint::PlatformError> {
             let notice = history_action(&mut a, &kind, id as u64, &text);
             refresh(&ui, &a, None, Some(notice.unwrap_or_default()));
             a.save();
+        }
+    });
+    ui.on_picker_chose({
+        let app = app.clone();
+        let weak = ui.as_weak();
+        move |id| {
+            let Some(ui) = weak.upgrade() else { return };
+            let mut a = app.borrow_mut();
+            chose(&mut a, &id);
+            refresh(&ui, &a, None, None);
+            a.save();
+        }
+    });
+    ui.on_picker_search({
+        let app = app.clone();
+        let weak = ui.as_weak();
+        move |q| {
+            let Some(ui) = weak.upgrade() else { return };
+            let mut a = app.borrow_mut();
+            a.pick_query = q.to_string();
+            refresh(&ui, &a, None, None);
         }
     });
     ui.on_search_edited({

@@ -4,6 +4,7 @@
 //! (`useSettingsManager.ts`, schemaVersion 2), so a QCalc export imports
 //! as is, and Glasslet keeps its own extras under `"glasslet"`.
 
+use std::collections::BTreeMap;
 use std::num::NonZeroU64;
 use std::str::FromStr;
 
@@ -13,6 +14,7 @@ use serde_json::{Map, Value, json};
 use crate::history;
 use crate::keys::Mode;
 use crate::radix;
+use crate::units;
 use crate::{DISPLAY_DIGITS, Record};
 
 /// QCalc `DECIMAL_PLACES`: setting level → places (−1 = as many as needed).
@@ -121,6 +123,43 @@ pub struct Prefs {
     pub history_open: bool,
     pub mode: Mode,
     pub radix: RadixPrefs,
+    pub unit: UnitPrefs,
+}
+
+/// QCalc `unitStore`: the category, and the chosen units per category.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct UnitPrefs {
+    pub category: String,
+    pub source: BTreeMap<String, String>,
+    pub target: BTreeMap<String, String>,
+    pub show: bool,
+}
+
+impl Default for UnitPrefs {
+    fn default() -> Self {
+        Self { category: "length".into(), source: BTreeMap::new(), target: BTreeMap::new(), show: true }
+    }
+}
+
+impl UnitPrefs {
+    pub fn category(&self) -> &'static units::Category {
+        units::category(&self.category).unwrap_or(&units::CATEGORIES[0])
+    }
+
+    /// Source and target unit of the current category, falling back to
+    /// QCalc's defaults when unset or unknown.
+    pub fn pair(&self) -> (&'static str, &'static str) {
+        let c = self.category();
+        let (ds, dt) = c.default_units();
+        let pick = |m: &BTreeMap<String, String>, d| m.get(c.id).and_then(|u| c.unit(u)).map_or(d, |u| u.id);
+        (pick(&self.source, ds), pick(&self.target, dt))
+    }
+
+    pub fn set_pair(&mut self, source: &str, target: &str) {
+        let id = self.category().id.to_string();
+        self.source.insert(id.clone(), source.into());
+        self.target.insert(id, target.into());
+    }
 }
 
 /// QCalc `radixStore`.
@@ -168,6 +207,7 @@ impl Default for Prefs {
             history_open: false,
             mode: Mode::Standard,
             radix: RadixPrefs::default(),
+            unit: UnitPrefs::default(),
         }
     }
 }
@@ -248,6 +288,29 @@ impl Prefs {
                 rp.prefix = t == "prefix";
             }
         }
+        if let Some(u) = v.get("unit") {
+            if let Some(c) = u.get("selectedCategory").and_then(Value::as_str).filter(|c| units::category(c).is_some()) {
+                self.unit.category = c.into();
+            }
+            let map = |key: &str| -> Option<BTreeMap<String, String>> {
+                Some(
+                    u.get(key)?
+                        .as_object()?
+                        .iter()
+                        .filter_map(|(k, v)| Some((k.clone(), v.as_str()?.to_string())))
+                        .collect(),
+                )
+            };
+            if let Some(m) = map("sourceUnits") {
+                self.unit.source = m;
+            }
+            if let Some(m) = map("targetUnits") {
+                self.unit.target = m;
+            }
+            if let Some(b) = u.get("showUnit").and_then(Value::as_bool) {
+                self.unit.show = b;
+            }
+        }
         if let Some(g) = v.get("glasslet") {
             if let Some(t) = int(g.get("tint")) {
                 self.tint = t as i32;
@@ -290,6 +353,12 @@ impl Prefs {
             },
             "calc": Value::Object(calc),
             "ui": { "currentTab": self.mode.name() },
+            "unit": {
+                "selectedCategory": self.unit.category,
+                "sourceUnits": self.unit.source,
+                "targetUnits": self.unit.target,
+                "showUnit": self.unit.show,
+            },
             "radix": {
                 "wordSize": self.radix.word_size,
                 "sourceRadix": radix::name(self.radix.source),
@@ -396,6 +465,7 @@ mod tests {
         let qcalc = r#"{"schemaVersion":2,"app":"qcalc","exportedAt":1,
           "ui":{"currentTab":"radix","showTips":false},
           "radix":{"wordSize":16,"sourceRadix":"hex","targetRadix":"bin","showRadix":true,"radixType":"prefix"},
+          "unit":{"selectedCategory":"weight","sourceUnits":{"weight":"lb","length":"zz"},"targetUnits":{"weight":"kg"},"showUnit":true,"favoriteCategories":[]},
           "settings":{"useGrouping":true,"groupingUnit":4,"decimalPlaces":2,"recordFontSize":2,
                       "numberFormatPerCalculator":false,"locale":"ko"},
           "calc":{"isMemoryVisible":false,"isShiftLocked":true,"records":[
@@ -409,6 +479,9 @@ mod tests {
         assert_eq!(p.mode, Mode::Radix);
         assert_eq!(p.radix, RadixPrefs { source: 16, target: 2, word_size: 16, show: true, prefix: true });
         assert_eq!(p.radix.mark("-FF", 16), "-0xFF");
+        assert_eq!(p.unit.pair(), ("lb", "kg"));
+        p.unit.category = "length".into();
+        assert_eq!(p.unit.pair(), ("pm", "nm")); // unknown "zz" falls back
         assert_eq!(rs.len(), 2);
         assert_eq!(rs[0].kind, RecordKind::Percent(BinaryOp::Mul));
         assert_eq!(rs[0].memo, "tip");
@@ -437,6 +510,12 @@ mod tests {
             history_open: true,
             mode: Mode::Radix,
             radix: RadixPrefs { source: 2, target: 8, word_size: 0, show: false, prefix: true },
+            unit: UnitPrefs {
+                category: "temp".into(),
+                source: BTreeMap::from([("temp".into(), "°F".into())]),
+                target: BTreeMap::from([("temp".into(), "K".into())]),
+                show: false,
+            },
         };
         let r = Record { kind: RecordKind::Binary(BinaryOp::Sub), left: "5".into(), argument: Some("2".into()), result: "3".into(), memo: "m".into(), timestamp: 9, id: 4 };
         let text = p.to_json(Some(std::slice::from_ref(&r)));

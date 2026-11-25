@@ -19,6 +19,7 @@ pub mod history;
 pub mod keys;
 pub mod math;
 pub mod radix;
+pub mod units;
 pub use math::Constant;
 
 /// Significant digits kept after each operation (mathjs `precision: 64`).
@@ -335,6 +336,10 @@ impl Calculator {
     /// The text being typed, raw (no grouping), e.g. `"-12.5"` or `"3."`.
     pub fn input_buffer(&self) -> &str {
         &self.buffer
+    }
+    /// The current value, unless the typed text is not a number yet.
+    pub fn current_value(&self) -> Option<BigDecimal> {
+        Some(self.current.clone())
     }
     pub fn current_number(&self) -> String {
         plain(&self.current)

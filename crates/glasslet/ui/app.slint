@@ -14,6 +14,20 @@ export struct KeyDef {
     enabled: bool,
 }
 
+// A button on the converter bar under the display (bases, units, currencies).
+export struct ConvButton {
+    id: string,
+    label: string,
+    spoken: string,
+}
+
+// One choice in the picker.
+export struct PickItem {
+    id: string,
+    label: string,
+    detail: string,
+}
+
 export struct ModeTab {
     id: string,
     label: string,
@@ -47,6 +61,100 @@ component SmallButton inherits Rectangle {
         Text { text: root.text; color: #ffffffe6; font-size: 12px; vertical-alignment: center; horizontal-alignment: center; }
     }
     t := TouchArea { clicked => { root.clicked(); } }
+}
+
+// A searchable list over the keypad: categories, units, currencies.
+component Picker inherits Rectangle {
+    in property <string> title;
+    in property <[PickItem]> items;
+    in property <string> current;
+    in property <color> accent;
+    in property <brush> base;
+    in-out property <int> highlight: 0;
+    callback chose(string);
+    callback query-edited(string);
+    callback cancel;
+    public function focus-search() { search.text = ""; search.focus(); }
+
+    accessible-role: list;
+    accessible-label: title;
+    border-radius: 24px;
+    TouchArea {}
+    Rectangle { border-radius: parent.border-radius; background: base; }
+    Rectangle {
+        border-radius: parent.border-radius;
+        background: @linear-gradient(160deg, #ffffff24 0%, #ffffff0d 100%);
+        border-width: 1px;
+        border-color: #ffffff33;
+    }
+    keys := FocusScope {
+        // Before the search box sees them: arrows move, Escape closes.
+        capture-key-pressed(event) => {
+            if (event.text == Key.DownArrow) {
+                root.highlight = min(root.highlight + 1, root.items.length - 1);
+                scroller.content-y = min(scroller.content-y, scroller.height - (root.highlight + 1) * 40px);
+                return accept;
+            }
+            if (event.text == Key.UpArrow) {
+                root.highlight = max(root.highlight - 1, 0);
+                scroller.content-y = max(scroller.content-y, -root.highlight * 40px);
+                return accept;
+            }
+            if (event.text == Key.Escape) { root.cancel(); return accept; }
+            reject
+        }
+        VerticalLayout {
+            padding: 12px;
+            spacing: 8px;
+            HorizontalLayout {
+                spacing: 6px;
+                Text { text: title; color: #ffffffcc; font-size: 13px; vertical-alignment: center; }
+                Rectangle {
+                    height: 30px;
+                    border-radius: 10px;
+                    background: #00000033;
+                    border-width: 1px;
+                    border-color: accent.with-alpha(0.7);
+                    search := TextInput {
+                        x: 10px;
+                        width: parent.width - 20px;
+                        color: #ffffff;
+                        font-size: 13px;
+                        vertical-alignment: center;
+                        single-line: true;
+                        accessible-label: "Search " + title;
+                        edited => { root.highlight = 0; root.query-edited(self.text); }
+                        accepted => {
+                            if (root.items.length > 0) { root.chose(root.items[root.highlight].id); }
+                        }
+                    }
+                }
+                SmallButton { text: "✕"; spoken: "Close"; clicked => { root.cancel(); } }
+            }
+            scroller := Flickable {
+                content-height: rows.preferred-height;
+                rows := VerticalLayout {
+                    alignment: start;
+                    for it[i] in items: Rectangle {
+                        height: 40px;
+                        border-radius: 12px;
+                        background: i == root.highlight ? accent.with-alpha(0.3) : it.id == root.current ? #ffffff1f : t.has-hover ? #ffffff12 : transparent;
+                        accessible-role: list-item;
+                        accessible-label: it.label + (it.detail == "" ? "" : ", " + it.detail);
+                        accessible-action-default => { root.chose(it.id); }
+                        t := TouchArea { clicked => { root.chose(it.id); } }
+                        HorizontalLayout {
+                            padding-left: 12px;
+                            padding-right: 12px;
+                            spacing: 10px;
+                            Text { text: it.label; color: #ffffff; font-size: 15px; vertical-alignment: center; }
+                            Text { text: it.detail; color: #ffffff8c; font-size: 12px; vertical-alignment: center; horizontal-alignment: right; overflow: elide; }
+                        }
+                    }
+                }
+            }
+        }
+    }
 }
 
 component HistoryRow inherits Rectangle {
@@ -302,9 +410,14 @@ export component AppWindow inherits Window {
     in property <[ModeTab]> modes;
     in property <string> mode;
     // Radix bar: source and target bases, word size, the other base's value.
-    in property <string> radix-source;
-    in property <string> radix-target;
-    in property <string> word-size;
+    in property <[ConvButton]> conv-bar;
+    // The picker over the keypad; empty title = closed.
+    in property <string> picker-title;
+    in property <[PickItem]> picker-items;
+    in property <string> picker-current;
+    callback picker-chose(string);
+    callback picker-search(string);
+    public function open-picker() { picker.highlight = 0; picker.focus-search(); }
     in property <string> sub-display;
     in-out property <bool> history-open;
     in property <int> record-font-size: 1;
@@ -464,7 +577,7 @@ export component AppWindow inherits Window {
                             horizontal-alignment: right;
                             wrap: word-wrap;
                             accessible-role: text;
-                            accessible-label: "In " + radix-target + ", " + sub-display;
+                            accessible-label: "Converted, " + sub-display;
                         }
                         Text {
                             text: error != "" ? error : notice;
@@ -477,13 +590,14 @@ export component AppWindow inherits Window {
                     }
                 }
 
-                if mode == "radix": HorizontalLayout {
+                if conv-bar.length > 0: HorizontalLayout {
                     spacing: 6px;
-                    SmallButton { text: radix-source; spoken: "Input base " + radix-source + ", change"; clicked => { root.press("radix-src"); fs.focus(); } }
-                    SmallButton { text: "⇄"; spoken: "Swap bases"; clicked => { root.press("radix-swap"); fs.focus(); } }
-                    SmallButton { text: radix-target; spoken: "Shown base " + radix-target + ", change"; clicked => { root.press("radix-tgt"); fs.focus(); } }
-                    Rectangle {}
-                    SmallButton { text: word-size; spoken: "Word size " + word-size + ", change"; clicked => { root.press("word"); fs.focus(); } }
+                    alignment: start;
+                    for b in conv-bar: SmallButton {
+                        text: b.label;
+                        spoken: b.spoken;
+                        clicked => { root.press(b.id); }
+                    }
                 }
 
                 // Keypad: 4 columns × 6 rows, placed by index.
@@ -503,6 +617,19 @@ export component AppWindow inherits Window {
                             root.press(id);
                             fs.focus();
                         }
+                    }
+                    picker := Picker {
+                        visible: picker-title != "";
+                        width: parent.width;
+                        height: parent.height;
+                        title: picker-title;
+                        items: picker-items;
+                        current: picker-current;
+                        accent: tint.accent;
+                        base: @linear-gradient(160deg, tint.top.with-alpha(0.96) 0%, tint.bottom.with-alpha(0.96) 100%);
+                        chose(id) => { root.picker-chose(id); fs.focus(); }
+                        query-edited(q) => { root.picker-search(q); }
+                        cancel => { root.picker-chose(""); fs.focus(); }
                     }
                     over-panel := HistoryPanel {
                         visible: !wide && history-open;

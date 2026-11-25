@@ -398,6 +398,13 @@ component GlassKey inherits Rectangle {
 export component AppWindow inherits Window {
     in property <string> display: "0";
     in property <string> pending;
+    // Formula mode: the formula being built (editable after Space).
+    in property <string> formula-text;
+    callback formula-edited(string);
+    callback formula-accept();
+    callback formula-history(bool);
+    changed formula-text => { if (formula-input.text != formula-text) { formula-input.text = formula-text; } }
+    public function edit-formula() { formula-input.focus(); formula-input.set-selection-offsets(999999, 999999); }
     in property <[string]> history;
     in property <string> error;
     in property <bool> shifted;
@@ -560,6 +567,45 @@ export component AppWindow inherits Window {
                             color: #ffffff99;
                             horizontal-alignment: right;
                         }
+                        FocusScope {
+                            visible: mode == "formula";
+                            height: mode == "formula" ? 34px : 0px;
+                            // ↑/↓ walk the formula history, Escape leaves the editor.
+                            capture-key-pressed(event) => {
+                                if (!formula-input.has-focus) { return reject; }
+                                if (event.text == Key.UpArrow) { root.formula-history(true); return accept; }
+                                if (event.text == Key.DownArrow) { root.formula-history(false); return accept; }
+                                if (event.text == Key.Escape) { fs.focus(); return accept; }
+                                reject
+                            }
+                            Rectangle {
+                                border-radius: 10px;
+                                background: formula-input.has-focus ? #00000033 : transparent;
+                                border-width: formula-input.has-focus ? 1px : 0px;
+                                border-color: tint.accent.with-alpha(0.6);
+                            }
+                            formula-input := TextInput {
+                                x: 8px;
+                                width: parent.width - 16px;
+                                color: tint.accent;
+                                font-size: 20px;
+                                horizontal-alignment: right;
+                                vertical-alignment: center;
+                                single-line: true;
+                                accessible-label: "Formula";
+                                edited => { root.formula-edited(self.text); }
+                                accepted => { root.formula-accept(); }
+                            }
+                            if formula-input.text == "" && !formula-input.has-focus: Text {
+                                text: "Space: type a formula";
+                                color: #ffffff59;
+                                font-size: 13px;
+                                horizontal-alignment: right;
+                                vertical-alignment: center;
+                                width: parent.width - 16px;
+                                x: 8px;
+                            }
+                        }
                         Text {
                             accessible-role: text;
                             accessible-label: "Result " + display;
@@ -604,7 +650,8 @@ export component AppWindow inherits Window {
                 pad := Rectangle {
                     property <length> gap: 12px;
                     property <length> cw: (self.width - 3 * gap) / 4;
-                    property <length> ch: (self.height - 5 * gap) / 6;
+                    property <int> rows: Math.max(1, Math.ceil(keys.length / 4));
+                    property <length> ch: (self.height - (rows - 1) * gap) / rows;
                     for k[i] in keys: GlassKey {
                         def: k;
                         accent: tint.accent;

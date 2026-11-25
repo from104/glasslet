@@ -15,6 +15,7 @@ use std::str::FromStr;
 use bigdecimal::{BigDecimal, RoundingMode, Signed, Zero};
 
 pub mod format;
+pub mod formula;
 pub mod history;
 pub mod keys;
 pub mod math;
@@ -147,6 +148,8 @@ pub enum RecordKind {
     Percent(BinaryOp),
     /// A QCalc operator code Glasslet cannot run yet (kept from an import).
     Other(String),
+    /// A formula, with `@` and `$` already replaced by their values.
+    Formula(String),
 }
 
 /// One history entry. Numbers are plain decimal strings.
@@ -187,12 +190,13 @@ impl Record {
             RecordKind::Unary(UnaryOp::Cos) => format!("cos({l}°)"),
             RecordKind::Unary(UnaryOp::Tan) => format!("tan({l}°)"),
             RecordKind::Unary(UnaryOp::Not) => format!("NOT {l}"),
+            RecordKind::Formula(f) => f.clone(),
             RecordKind::Other(code) => format!("{l} {code} {a}").trim_end().to_string(),
         }
     }
 }
 
-fn round(n: BigDecimal) -> BigDecimal {
+pub(crate) fn round(n: BigDecimal) -> BigDecimal {
     let prec = NonZeroU64::new(PRECISION).expect("non-zero precision");
     n.with_precision_round(prec, RoundingMode::HalfUp).normalized()
 }
@@ -587,6 +591,20 @@ impl Calculator {
         self.current = BigDecimal::from(n);
         self.repeated = self.current.clone();
         self.equal()
+    }
+
+    /// A formula's value becomes the result, recorded with its text.
+    pub fn formula_result(&mut self, formula: &str, value: BigDecimal) {
+        let value = round(value);
+        self.push_record(Record {
+            kind: RecordKind::Formula(formula.to_string()),
+            result: plain(&value),
+            ..Record::default()
+        });
+        self.current = value;
+        self.operator = None;
+        self.buffer_reset = true;
+        self.sync_to_buffer();
     }
 
     /// Put a constant in the display. It acts like a result, so the next

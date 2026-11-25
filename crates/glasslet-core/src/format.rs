@@ -15,7 +15,7 @@ use crate::history;
 use crate::keys::Mode;
 use crate::radix;
 use crate::units;
-use crate::{DISPLAY_DIGITS, Record};
+use crate::{DISPLAY_DIGITS, Record, RecordKind};
 
 /// QCalc `DECIMAL_PLACES`: setting level → places (−1 = as many as needed).
 pub const DECIMAL_PLACES: [i32; 7] = [-1, 0, 2, 4, 6, 8, 16];
@@ -394,8 +394,13 @@ fn records_from_json(a: &[Value]) -> Vec<Record> {
                 other => text(other),
             };
             let arg = text(cr.get("argumentNumber"));
+            let formula = text(r.get("expression"));
             Some(Record {
-                kind: history::kind(&op),
+                kind: if r.get("mode").and_then(Value::as_str) == Some("formula") || (op.is_empty() && !formula.is_empty()) {
+                    RecordKind::Formula(formula)
+                } else {
+                    history::kind(&op)
+                },
                 left: text(cr.get("previousNumber")),
                 argument: (!arg.is_empty()).then_some(arg),
                 result,
@@ -413,6 +418,16 @@ fn record_to_json(r: &Record) -> Value {
         Some((a, b)) => json!([a, b]),
         None => json!(code),
     };
+    if let RecordKind::Formula(f) = &r.kind {
+        return json!({
+            "id": r.id,
+            "calculationResult": { "previousNumber": "", "operator": [], "resultNumber": r.result },
+            "memo": r.memo,
+            "timestamp": r.timestamp,
+            "mode": "formula",
+            "expression": f,
+        });
+    }
     json!({
         "id": r.id,
         "calculationResult": {
@@ -429,7 +444,7 @@ fn record_to_json(r: &Record) -> Value {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{BinaryOp, RecordKind};
+    use crate::BinaryOp;
 
     #[test]
     fn grouping() {

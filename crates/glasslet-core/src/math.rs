@@ -305,3 +305,76 @@ fn series(first: BigDecimal, x: &BigDecimal, start: u32) -> BigDecimal {
     }
     sum
 }
+
+/// atan in degrees.
+pub fn atan_deg(x: &BigDecimal) -> BigDecimal {
+    work(atan_rad(x) * BigDecimal::from(180) / pi())
+}
+
+/// atan in radians: |x| > 1 folds to π/2 − atan(1/x), then two halvings
+/// (atan x = 2·atan(x / (1 + √(1 + x²)))) before the series.
+fn atan_rad(x: &BigDecimal) -> BigDecimal {
+    if x.is_zero() {
+        return BigDecimal::zero();
+    }
+    if x.abs() > BigDecimal::one() {
+        let half_pi = pi() / BigDecimal::from(2);
+        let r = atan_rad(&work(BigDecimal::one() / x));
+        return if x.is_positive() { work(half_pi - r) } else { work(-half_pi - r) };
+    }
+    let mut y = x.clone();
+    for _ in 0..2 {
+        let root = work((BigDecimal::one() + y.square()).sqrt().expect("positive"));
+        y = work(&y / (BigDecimal::one() + root));
+    }
+    // atan y = y − y³/3 + y⁵/5 − …
+    let y2 = work(y.square());
+    let eps = epsilon();
+    let mut sum = y.clone();
+    let mut power = y;
+    for i in (3u32..).step_by(2) {
+        power = work(-(&power * &y2));
+        let term = work(&power / BigDecimal::from(i));
+        if term.abs() < eps {
+            break;
+        }
+        sum += term;
+    }
+    work(sum * BigDecimal::from(4))
+}
+
+/// asin in degrees, |x| ≤ 1.
+pub fn asin_deg(x: &BigDecimal) -> Result<BigDecimal, CalcError> {
+    if x.abs() > BigDecimal::one() {
+        return Err(CalcError::Undefined);
+    }
+    if x.abs() == BigDecimal::one() {
+        return Ok(BigDecimal::from(90) * BigDecimal::from(if x.is_negative() { -1 } else { 1 }));
+    }
+    let d = work((BigDecimal::one() - x.square()).sqrt().expect("positive"));
+    Ok(atan_deg(&work(x / d)))
+}
+
+/// acos in degrees, |x| ≤ 1.
+pub fn acos_deg(x: &BigDecimal) -> Result<BigDecimal, CalcError> {
+    Ok(BigDecimal::from(90) - asin_deg(x)?)
+}
+
+/// atan2(y, x) in degrees, in (−180, 180].
+pub fn atan2_deg(y: &BigDecimal, x: &BigDecimal) -> Result<BigDecimal, CalcError> {
+    if x.is_zero() {
+        return match y.sign() {
+            bigdecimal::num_bigint::Sign::Plus => Ok(BigDecimal::from(90)),
+            bigdecimal::num_bigint::Sign::Minus => Ok(BigDecimal::from(-90)),
+            bigdecimal::num_bigint::Sign::NoSign => Ok(BigDecimal::zero()),
+        };
+    }
+    let a = atan_deg(&work(y / x));
+    Ok(if x.is_positive() {
+        a
+    } else if y.is_negative() {
+        a - BigDecimal::from(180)
+    } else {
+        a + BigDecimal::from(180)
+    })
+}

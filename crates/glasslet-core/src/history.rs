@@ -6,7 +6,9 @@
 use crate::radix::BitOp;
 use crate::{BinaryOp, Record, RecordKind, UnaryOp};
 
-const HEADER: &str = "id,previousNumber,operator,argumentNumber,resultNumber,memo,timestamp";
+/// QCalc's columns, then `expression` (formula text), which QCalc's
+/// importer ignores.
+const HEADER: &str = "id,previousNumber,operator,argumentNumber,resultNumber,memo,timestamp,expression";
 
 fn binary_code(op: BinaryOp) -> &'static str {
     match op {
@@ -53,6 +55,7 @@ pub fn code(kind: &RecordKind) -> String {
         RecordKind::Unary(op) => unary_code(*op).into(),
         RecordKind::Percent(op) => format!("%,{}", binary_code(*op)),
         RecordKind::Other(c) => c.clone(),
+        RecordKind::Formula(_) => "formula".into(),
     }
 }
 
@@ -120,7 +123,11 @@ pub fn to_csv(records: &[Record]) -> String {
         let id = r.id.to_string();
         let ts = r.timestamp.to_string();
         let op = code(&r.kind);
-        let cells = [&id, &r.left, &op, r.argument.as_deref().unwrap_or(""), &r.result, &r.memo, &ts];
+        let formula = match &r.kind {
+            RecordKind::Formula(f) => f.as_str(),
+            _ => "",
+        };
+        let cells = [&id, &r.left, &op, r.argument.as_deref().unwrap_or(""), &r.result, &r.memo, &ts, formula];
         for (i, c) in cells.iter().enumerate() {
             if i > 0 {
                 out.push(',');
@@ -183,14 +190,20 @@ pub fn from_csv(text: &str) -> Result<Vec<Record>, CsvError> {
         (Some(p), Some(o), Some(r)) => (p, o, r),
         _ => return Err(CsvError),
     };
-    let (arg, memo, ts) = (col("argumentNumber"), col("memo"), col("timestamp"));
+    let (arg, memo, ts, expr) = (col("argumentNumber"), col("memo"), col("timestamp"), col("expression"));
     let get = |row: &Vec<String>, i: Option<usize>| i.and_then(|i| row.get(i)).cloned().unwrap_or_default();
     Ok(rows
         .filter(|row| row.get(res).is_some_and(|r| !r.trim().is_empty()))
         .map(|row| {
             let argument = get(&row, arg);
+            let code = get(&row, Some(op));
+            let formula = get(&row, expr);
             Record {
-                kind: kind(&get(&row, Some(op))),
+                kind: if code == "formula" || (code.is_empty() && !formula.is_empty()) {
+                    RecordKind::Formula(formula)
+                } else {
+                    kind(&code)
+                },
                 left: get(&row, Some(prev)),
                 argument: (!argument.is_empty()).then_some(argument),
                 result: get(&row, Some(res)),
@@ -225,9 +238,10 @@ mod tests {
             timestamp: 1_700_000_000_000,
         };
         let u = Record { kind: RecordKind::Unary(UnaryOp::Sqrt), argument: None, memo: String::new(), ..r.clone() };
-        let csv = to_csv(&[r.clone(), u.clone()]);
+        let f = Record { kind: RecordKind::Formula("sqrt(4), \"x\"".into()), left: String::new(), argument: None, ..r.clone() };
+        let csv = to_csv(&[r.clone(), u.clone(), f.clone()]);
         assert!(csv.starts_with(HEADER));
-        assert_eq!(from_csv(&csv).unwrap(), vec![r, u]);
+        assert_eq!(from_csv(&csv).unwrap(), vec![r, u, f]);
     }
 
     #[test]

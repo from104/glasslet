@@ -13,7 +13,8 @@ use glasslet_core::history;
 use glasslet_core::keys::{self, Mode, Shift};
 use glasslet_core::radix;
 use glasslet_core::units;
-use glasslet_core::{CalcError, Calculator, Notice};
+use glasslet_core::formula::{self, Input};
+use glasslet_core::{Calculator, Notice};
 use slint::{ModelRc, SharedString, VecModel};
 
 slint::include_modules!();
@@ -36,17 +37,21 @@ struct App {
     pick_query: String,
     /// Move the keyboard into the picker after the next refresh.
     focus_picker: bool,
+    formula: Input,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Pick {
+    /// Formula functions and constants (`?`).
+    Help,
     Category,
     UnitFrom,
     UnitTo,
 }
 
 /// Modes ported so far, in QCalc's tab order.
-const MODES: [(Mode, &str); 3] = [(Mode::Standard, "Calc"), (Mode::Unit, "Unit"), (Mode::Radix, "Radix")];
+const MODES: [(Mode, &str); 4] =
+    [(Mode::Standard, "Calc"), (Mode::Unit, "Unit"), (Mode::Radix, "Radix"), (Mode::Formula, "Formula")];
 
 fn mode_available(m: Mode) -> bool {
     MODES.iter().any(|(x, _)| *x == m)
@@ -101,6 +106,7 @@ impl App {
             picker: None,
             pick_query: String::new(),
             focus_picker: false,
+            formula: Input::default(),
         };
         if let Some(dir) = app.dir.clone() {
             if let Ok(text) = std::fs::read_to_string(dir.join(SETTINGS)) {
@@ -248,7 +254,8 @@ fn percent_decode(s: &str) -> String {
 }
 
 /// Keys the view handles itself. Returns the notice to show, if any.
-fn press(app: &mut App, ui: &AppWindow, id: &str) -> Result<Option<String>, CalcError> {
+/// Errors are messages for the display.
+fn press(app: &mut App, ui: &AppWindow, id: &str) -> Result<Option<String>, String> {
     let notice = match id {
         "tint" => {
             app.prefs.tint += 1;
@@ -347,9 +354,23 @@ fn press(app: &mut App, ui: &AppWindow, id: &str) -> Result<Option<String>, Calc
             app.apply_mode();
             None
         }
+        "help" => {
+            app.picker = Some(Pick::Help);
+            app.pick_query.clear();
+            app.focus_picker = true;
+            None
+        }
+        "edit" => {
+            if app.mode() != Mode::Formula {
+                return Ok(Some(String::new()));
+            }
+            ui.invoke_edit_formula();
+            None
+        }
+        _ if app.mode() == Mode::Formula && formula_key(app, ui, id)? => None,
         _ => {
             let mode = app.mode();
-            let used = keys::press(&mut app.calc, &mut app.shift, mode, id)?;
+            let used = keys::press(&mut app.calc, &mut app.shift, mode, id).map_err(|e| e.to_string())?;
             return Ok(if used { None } else { Some(String::new()) });
         }
     };
@@ -404,6 +425,7 @@ fn key_id(text: &str, ctrl: bool, alt: bool, shift: Shift, mode: Mode) -> Option
     let radix = mode == Mode::Radix;
     let unit = mode == Mode::Unit;
     let own = match (ctrl, alt, text) {
+        (false, false, " ") if mode == Mode::Formula => "edit",
         (_, false, "\u{f702}") => "mode-prev",
         (_, false, "\u{f703}") => "mode-next",
         (true, false, "\t") => "mode-next",
@@ -447,6 +469,17 @@ fn picker_items(app: &App) -> (String, Vec<PickItem>, String) {
     let up = &app.prefs.unit;
     let (from, to) = up.pair();
     match pick {
+        Pick::Help => (
+            "Functions".into(),
+            formula::FUNCTIONS
+                .iter()
+                .map(|(n, _, _, d)| (format!("{n}("), *d))
+                .chain(formula::CONSTANTS.iter().map(|(n, d)| (n.to_string(), *d)))
+                .filter(|(n, d)| hit(n, d))
+                .map(|(n, d)| item(&n, &n, d))
+                .collect(),
+            String::new(),
+        ),
         Pick::Category => (
             "Category".into(),
             units::CATEGORIES
@@ -474,6 +507,10 @@ fn chose(app: &mut App, id: &str) {
     let up = &mut app.prefs.unit;
     let (from, to) = up.pair();
     match pick {
+        Some(Pick::Help) => {
+            let f = &mut app.formula;
+            formula::append(&mut f.expr, id);
+        }
         Some(Pick::Category) => up.category = id.into(),
         Some(Pick::UnitFrom) => up.set_pair(id, to),
         Some(Pick::UnitTo) => up.set_pair(from, id),
@@ -481,7 +518,33 @@ fn chose(app: &mut App, id: &str) {
     }
 }
 
-fn refresh(ui: &AppWindow, app: &App, error: Option<CalcError>, notice: Option<String>) {
+/// Formula-mode keys; false when the key is not one (memory, shift…).
+fn formula_key(app: &mut App, ui: &AppWindow, id: &str) -> Result<bool, String> {
+    let f = &mut app.formula;
+    match id {
+        "clr" => {
+            f.clear();
+            app.calc.reset();
+        }
+        "back" => f.back(),
+        "eq" if f.expr.trim().is_empty() => ui.invoke_edit_formula(),
+        "eq" => f.evaluate(&mut app.calc).map_err(|e| e.to_string())?,
+        _ => {
+            if !f.key(id) {
+                return Ok(false);
+            }
+            if keys::layout(Mode::Formula, true).iter().any(|k| k.id == id)
+                && !keys::layout(Mode::Formula, false).iter().any(|k| k.id == id)
+                && !app.shift.locked
+            {
+                app.shift.on = false;
+            }
+        }
+    }
+    Ok(true)
+}
+
+fn refresh(ui: &AppWindow, app: &App, error: Option<String>, notice: Option<String>) {
     let calc = &app.calc;
     let f = &app.prefs.format;
     let mode = app.mode();
@@ -580,7 +643,11 @@ fn refresh(ui: &AppWindow, app: &App, error: Option<CalcError>, notice: Option<S
     ui.set_history_open(app.prefs.history_open);
     ui.set_tint_index(app.prefs.tint);
     ui.set_can_undo(calc.can_undo_delete());
-    ui.set_error(error.map(|e| e.to_string()).unwrap_or_default().into());
+    ui.set_error(error.unwrap_or_default().into());
+    ui.set_formula_text(app.formula.expr.clone().into());
+    if mode == Mode::Formula && !app.formula.last.is_empty() {
+        ui.set_pending(app.formula.last.clone().into());
+    }
     if let Some(n) = notice {
         ui.set_notice(n.into());
     }
@@ -634,6 +701,7 @@ fn main() -> Result<(), slint::PlatformError> {
     });
     ui.on_key_text({
         let app = app.clone();
+        let run = run.clone();
         move |text, ctrl, alt| {
             if debug {
                 eprintln!("key={:?} ctrl={ctrl} alt={alt}", text.as_str());
@@ -654,6 +722,34 @@ fn main() -> Result<(), slint::PlatformError> {
             let notice = history_action(&mut a, &kind, id as u64, &text);
             refresh(&ui, &a, None, Some(notice.unwrap_or_default()));
             a.save();
+        }
+    });
+    ui.on_formula_edited({
+        let app = app.clone();
+        let weak = ui.as_weak();
+        move |t| {
+            app.borrow_mut().formula.set(&t);
+            // Keep the property in step, so clearing it later is a change.
+            if let Some(ui) = weak.upgrade() {
+                ui.set_formula_text(t);
+            }
+        }
+    });
+    ui.on_formula_accept({
+        let run = run.clone();
+        move || {
+            run("eq");
+        }
+    });
+    ui.on_formula_history({
+        let app = app.clone();
+        let weak = ui.as_weak();
+        move |up| {
+            let Some(ui) = weak.upgrade() else { return };
+            let mut a = app.borrow_mut();
+            let App { formula, calc, .. } = &mut *a;
+            if up { formula.history_up(calc) } else { formula.history_down(calc) }
+            refresh(&ui, &a, None, None);
         }
     });
     ui.on_picker_chose({

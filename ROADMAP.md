@@ -24,7 +24,8 @@ Each item is checked against QCalc's behaviour and tests, which are the oracle.
 - [x] Unit mode: QCalc's 16 categories and 175 units (generated table), °C/°F/K/… as exact affine formulas, a searchable picker (`#` category, `<` from, `>` to, ↑/↓ Enter Esc), `\\` swaps, Alt+\\ hides unit names; QCalc unit settings import
 - [ ] Favorite categories and units (QCalc `favoriteCategories`, `favoriteUnits`, `favoriteCurrencies`)
 - [ ] Currency conversion
-- [ ] Formula mode (expression parser in Rust)
+- [x] Formula mode: own parser on 64-digit decimals (no mathjs): `+ − * / ^`, `%` (remainder between numbers, percent after one), `!`, implicit `×` (`2pi`, `2(3)`), `@` current, `$` memory, `deg`/`rad`, constants `pi e phi tau`, 26 functions from QCalc's help (`?` lists them and inserts one), degrees for trig and inverse trig; QCalc's 7-row formula keypad and wrapping keys; Space opens the editor, ↑/↓ recall formulas, Esc leaves; formula records keep their text (CSV `expression` column, QCalc JSON `mode`/`expression`)
+- Not ported from mathjs: matrices, units inside formulas, complex numbers, user variables
 - [ ] 10 languages, the same as QCalc
 
 ## Accessibility (before 1.0)

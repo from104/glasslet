@@ -183,10 +183,75 @@ const CURRENCY_SHIFT: Layout = with(
     ],
 );
 
-/// The keys of a mode, shifted or not. Formula mode is not ported yet and
-/// uses the standard keys.
-pub fn layout(mode: Mode, shifted: bool) -> &'static Layout {
+/// Formula mode: QCalc's extra top row, and keys that build the formula
+/// text (`a:` appends, `w:` wraps the last token; see `formula::Input`).
+const FORMULA: [KeyDef; 28] = [
+    k("a:(", "(", "Open parenthesis", 1, &["("]),
+    k("a:)", ")", "Close parenthesis", 1, &[")"]),
+    k("a:@", "@", "Current number", 1, &["@"]),
+    k("help", "?", "Functions and constants", 2, &["?"]),
+    k("w:sq", "x²", "Square", 1, &["u"]),
+    k("w:sqrt", "√x", "Square root", 1, &["i"]),
+    k("clr", "C", "Clear", 1, &["\u{7f}", "\u{1b}"]),
+    k("back", "⌫", "Backspace", 1, &["\u{8}"]),
+    k("w:neg", "±", "Negate", 1, &["j"]),
+    k("a:%", "%", "Percent", 1, &["%", "k"]),
+    k("w:rec", "1/x", "Reciprocal", 1, &["l"]),
+    k("a:/", "÷", "Divide", 1, &["/"]),
+    k("a:7", "7", "7", 0, &["7"]),
+    k("a:8", "8", "8", 0, &["8"]),
+    k("a:9", "9", "9", 0, &["9"]),
+    k("a:*", "×", "Multiply", 1, &["*"]),
+    k("a:4", "4", "4", 0, &["4"]),
+    k("a:5", "5", "5", 0, &["5"]),
+    k("a:6", "6", "6", 0, &["6"]),
+    k("a:-", "−", "Minus", 1, &["-"]),
+    k("a:1", "1", "1", 0, &["1"]),
+    k("a:2", "2", "2", 0, &["2"]),
+    k("a:3", "3", "3", 0, &["3"]),
+    k("a:+", "+", "Plus", 1, &["+"]),
+    k("shift", "⇧", "Shift", 3, &["'"]),
+    k("a:0", "0", "0", 0, &["0"]),
+    k("a:.", ".", "Decimal point", 0, &[".", ","]),
+    k("eq", "=", "Calculate", 2, &["\n", "\r", "="]),
+];
+
+const FORMULA_SHIFT: [KeyDef; 28] = [
+    FORMULA[0],
+    FORMULA[1],
+    k("a:$", "$", "Memory value", 1, &["$"]),
+    FORMULA[3],
+    k("a:^", "xⁿ", "Power", 1, &["r", "^"]),
+    k("w:nroot", "ⁿ√x", "Root", 1, &["t"]),
+    STANDARD_SHIFT[2],
+    STANDARD_SHIFT[3],
+    k("w:exp10", "10ⁿ", "Ten to the power", 1, &["f"]),
+    k("a:%#mod", "x%y", "Modulo", 1, &["g"]),
+    k("w:fact", "x!", "Factorial", 1, &["h", "!"]),
+    STANDARD_SHIFT[7],
+    k("w:sin", "sin", "Sine, degrees", 1, &["q", "Q"]),
+    k("w:cos", "cos", "Cosine, degrees", 1, &["w", "W"]),
+    k("w:tan", "tan", "Tangent, degrees", 1, &["e", "E"]),
+    STANDARD_SHIFT[11],
+    k("a:pi/2", "π/2", "Half pi", 0, &["a"]),
+    k("a:log10(", "log10", "Log base 10", 1, &["s"]),
+    k("a:log2(", "log2", "Log base 2", 1, &["d"]),
+    STANDARD_SHIFT[15],
+    k("a:pi", "π", "Pi", 0, &["z"]),
+    k("a:phi", "φ", "Golden ratio", 0, &["x"]),
+    k("a:e", "e", "Euler's number", 0, &["c"]),
+    STANDARD_SHIFT[19],
+    STANDARD_SHIFT[20],
+    k("w:int", "int", "Integer part", 1, &["v"]),
+    k("w:frac", "frac", "Fraction part", 1, &["b"]),
+    STANDARD_SHIFT[23],
+];
+
+/// The keys of a mode, shifted or not: 24 keys (4×6), or 28 in formula mode.
+pub fn layout(mode: Mode, shifted: bool) -> &'static [KeyDef] {
     match (mode, shifted) {
+        (Mode::Formula, false) => &FORMULA,
+        (Mode::Formula, true) => &FORMULA_SHIFT,
         (Mode::Radix, false) => &RADIX,
         (Mode::Radix, true) => &RADIX_SHIFT,
         (Mode::Unit, true) => &UNIT_SHIFT,
@@ -235,7 +300,7 @@ impl Shift {
     }
 }
 
-fn place(layout: &Layout, id: &str) -> Option<usize> {
+fn place(layout: &[KeyDef], id: &str) -> Option<usize> {
     layout.iter().position(|d| d.id == id)
 }
 
@@ -447,10 +512,14 @@ mod tests {
 
     #[test]
     fn every_layout_has_unique_ids_and_keys() {
-        for mode in [Mode::Standard, Mode::Unit, Mode::Currency, Mode::Radix] {
+        for mode in [Mode::Standard, Mode::Unit, Mode::Currency, Mode::Radix, Mode::Formula] {
+            assert_eq!(layout(mode, false).len(), layout(mode, true).len());
             let all: Vec<_> = layout(mode, false).iter().chain(layout(mode, true)).collect();
             for (i, a) in all.iter().enumerate() {
                 for b in &all[i + 1..] {
+                    if a == b {
+                        continue; // the same key on both layers
+                    }
                     assert_ne!(a.id, b.id, "{mode:?}");
                     for t in a.keys {
                         assert!(!b.keys.contains(t), "{mode:?} key {t:?} on {} and {}", a.id, b.id);

@@ -18,7 +18,9 @@ Each item is checked against QCalc's behaviour and tests, which are the oracle.
 - [x] Saved between runs: `settings.json` (QCalc export shape) and `history.csv` (QCalc CSV) in the config folder
 - [x] Export history CSV to Downloads; import a QCalc/Glasslet CSV or settings JSON from the clipboard (text, path or file:// copied in a file manager). A file dialog (`rfd`) is not in yet: it costs size, measure first
 - [x] Number format engine: grouping on/off, 3/4 digits (Alt+,), decimal places (−1, 0, 2, 4, 6, 8, 16, half-even). Settings screen comes with 0.8
-- [ ] Radix mode (2/8/10/16, word size, bit operations)
+- [x] Modes: tabs, ←/→, Ctrl+1–5 (Calc and Radix so far); keypads per mode come from layout tables in `glasslet-core::keys`
+- [x] Radix mode: input/shown base 2/8/10/16 (`<` `>`, `\\` swaps), word size ∞/4/8/16/32/64 (`#`), `x<<y x>>y AND OR XOR NOT NAND NOR XNOR`, `x<<1 x>>1 x<<4 x>>4`, A–F on the shift layer at QCalc's letters (`z x c a s d`), base marks `₁₆` or `0x` (Alt+\\, Ctrl+Alt+\\); numbers become whole and positive before a bit operation, with a notice
+- [x] Unit and currency shift layers (×2…÷1000, +5…−100) are in the tables, waiting for their modes
 - [ ] Unit and currency conversion
 - [ ] Formula mode (expression parser in Rust)
 - [ ] 10 languages, the same as QCalc
@@ -40,3 +42,4 @@ Each item is checked against QCalc's behaviour and tests, which are the oracle.
 - After π, MR or MS, QCalc appends the next digit to the shown number; Glasslet starts a new number, as after any result.
 
 Full feature inventory and phase plan: `docs/PORT-PLAN.md`.
+- QCalc's radix prefixes were shifted by one (decimal showed `0x`, hex nothing); Glasslet uses `0b` `0o` `0x`.

@@ -113,7 +113,7 @@ fn constants() {
     c.set_constant(Constant::Phi);
     assert!(close(&c.current_number(), 1.618_033_988_749_895));
     // A digit after a constant starts a new number.
-    c.add_digit(7);
+    c.add_digit(7).unwrap();
     assert_eq!(c.current_number(), "7");
 }
 
@@ -142,7 +142,7 @@ fn memory() {
     c.paste("1");
     c.memory_op(MemoryOp::Recall).unwrap();
     assert_eq!(c.current_number(), "9");
-    c.add_digit(2); // recall acts like a result
+    c.add_digit(2).unwrap(); // recall acts like a result
     assert_eq!(c.current_number(), "2");
     c.reset(); // C keeps memory
     assert_eq!(c.memory().as_deref(), Some("9"));
@@ -174,4 +174,36 @@ fn record_text() {
     assert_eq!(c.records()[0].expression(), "(3)!");
     c.unary(UnaryOp::Sin).unwrap();
     assert_eq!(c.records()[0].expression(), "sin(6°)");
+}
+
+#[test]
+fn radix_mode() {
+    use glasslet_core::Notice;
+    use glasslet_core::radix::BitOp;
+    let mut c = Calculator::new();
+    c.paste("255");
+    c.set_radix(16);
+    assert_eq!(c.input_buffer(), "FF");
+    c.set_radix(2);
+    assert_eq!(c.input_buffer(), "11111111");
+    c.set_radix(10);
+    c.paste("-5.7");
+    c.binary(BinaryOp::Bit(BitOp::And)).unwrap();
+    assert_eq!(c.take_notice(), Some(Notice::BitReady));
+    assert_eq!(c.previous_number(), "5");
+    c.paste("3");
+    c.equal().unwrap();
+    assert_eq!(c.current_number(), "1");
+    assert_eq!(c.take_notice(), None);
+    c.set_word_size(8);
+    c.paste("1");
+    c.unary(UnaryOp::Not).unwrap();
+    assert_eq!(c.current_number(), "254");
+    assert_eq!(c.records()[0].expression(), "NOT 1");
+    c.set_radix(16);
+    c.paste("1f");
+    assert_eq!(c.current_number(), "31");
+    c.reset();
+    assert_eq!(c.radix(), 16);
+    assert_eq!(c.word_size(), 8);
 }

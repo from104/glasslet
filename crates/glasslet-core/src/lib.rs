@@ -18,6 +18,7 @@ pub mod format;
 pub mod history;
 pub mod keys;
 pub mod math;
+pub mod radix;
 pub use math::Constant;
 
 /// Significant digits kept after each operation (mathjs `precision: 64`).
@@ -43,6 +44,8 @@ pub enum BinaryOp {
     Root,
     /// `x%y`: remainder with the sign of x.
     Mod,
+    /// Bit operations (radix mode) on |x| floored, cut to the word size.
+    Bit(radix::BitOp),
 }
 
 impl BinaryOp {
@@ -55,6 +58,16 @@ impl BinaryOp {
             BinaryOp::Pow => "^",
             BinaryOp::Root => "ⁿ√",
             BinaryOp::Mod => "mod",
+            BinaryOp::Bit(b) => match b {
+                radix::BitOp::Shl => "<<",
+                radix::BitOp::Shr => ">>",
+                radix::BitOp::And => "AND",
+                radix::BitOp::Or => "OR",
+                radix::BitOp::Xor => "XOR",
+                radix::BitOp::Nand => "NAND",
+                radix::BitOp::Nor => "NOR",
+                radix::BitOp::Xnor => "XNOR",
+            },
         }
     }
 }
@@ -76,6 +89,8 @@ pub enum UnaryOp {
     Sin,
     Cos,
     Tan,
+    /// Bit NOT within the word size (radix mode).
+    Not,
 }
 
 /// Memory keys: MS, MR, MC, M+, M−, M×, M÷.
@@ -101,6 +116,8 @@ pub enum CalcError {
     Undefined,
     /// MR, MC, M± with nothing saved.
     NoMemory,
+    /// A digit the current radix does not have.
+    InvalidDigit,
 }
 
 impl fmt::Display for CalcError {
@@ -113,6 +130,7 @@ impl fmt::Display for CalcError {
             CalcError::Overflow => f.write_str("Result is too large"),
             CalcError::Undefined => f.write_str("Result is undefined"),
             CalcError::NoMemory => f.write_str("Memory is empty"),
+            CalcError::InvalidDigit => f.write_str("Not a digit in this base"),
         }
     }
 }
@@ -146,8 +164,13 @@ pub struct Record {
 impl Record {
     /// Left side as shown in the history list, e.g. `12 + 3`, `5²`, `√16`.
     pub fn expression(&self) -> String {
-        let l = format_number(&self.left);
-        let a = self.argument.as_deref().map(format_number).unwrap_or_default();
+        self.expression_with(&format_number)
+    }
+
+    /// [`Record::expression`] with numbers written by `num` (grouping, radix).
+    pub fn expression_with(&self, num: &dyn Fn(&str) -> String) -> String {
+        let l = num(&self.left);
+        let a = self.argument.as_deref().map(num).unwrap_or_default();
         match &self.kind {
             RecordKind::Binary(BinaryOp::Root) => format!("{l} ^ (1/{a})"),
             RecordKind::Binary(op) => format!("{l} {} {a}", op.symbol()),
@@ -162,6 +185,7 @@ impl Record {
             RecordKind::Unary(UnaryOp::Sin) => format!("sin({l}°)"),
             RecordKind::Unary(UnaryOp::Cos) => format!("cos({l}°)"),
             RecordKind::Unary(UnaryOp::Tan) => format!("tan({l}°)"),
+            RecordKind::Unary(UnaryOp::Not) => format!("NOT {l}"),
             RecordKind::Other(code) => format!("{l} {code} {a}").trim_end().to_string(),
         }
     }
@@ -210,7 +234,7 @@ fn parse(s: &str) -> BigDecimal {
     BigDecimal::from_str(t).unwrap_or_else(|_| BigDecimal::zero())
 }
 
-fn binary(op: BinaryOp, a: &BigDecimal, b: &BigDecimal) -> Result<BigDecimal, CalcError> {
+fn binary(op: BinaryOp, a: &BigDecimal, b: &BigDecimal, word: u32) -> Result<BigDecimal, CalcError> {
     checked(match op {
         BinaryOp::Add => a + b,
         BinaryOp::Sub => a - b,
@@ -224,10 +248,11 @@ fn binary(op: BinaryOp, a: &BigDecimal, b: &BigDecimal) -> Result<BigDecimal, Ca
         BinaryOp::Pow => math::pow(a, b)?,
         BinaryOp::Root => math::root(a, b)?,
         BinaryOp::Mod => math::rem(a, b)?,
+        BinaryOp::Bit(bit) => radix::bit_binary(bit, a, b, word)?,
     })
 }
 
-fn unary(op: UnaryOp, n: &BigDecimal) -> Result<BigDecimal, CalcError> {
+fn unary(op: UnaryOp, n: &BigDecimal, word: u32) -> Result<BigDecimal, CalcError> {
     checked(match op {
         UnaryOp::Square => n.square(),
         UnaryOp::Sqrt => {
@@ -249,6 +274,7 @@ fn unary(op: UnaryOp, n: &BigDecimal) -> Result<BigDecimal, CalcError> {
         UnaryOp::Sin => math::sin_deg(n),
         UnaryOp::Cos => math::cos_deg(n),
         UnaryOp::Tan => math::tan_deg(n)?,
+        UnaryOp::Not => radix::bit_not(n, word),
     })
 }
 
@@ -268,6 +294,12 @@ pub struct Calculator {
     records: Vec<Record>,
     memory: Option<BigDecimal>,
     next_id: u64,
+    /// Base of typing and display (2, 8, 10, 16); the value stays decimal.
+    radix: u32,
+    /// Bits kept by bit operations; 0 = unlimited.
+    word_size: u32,
+    /// Set when a bit operation replaced the number by |x| floored.
+    notice: Option<Notice>,
     /// The last deleted record and where it was, for undo.
     deleted: Option<(usize, Record)>,
 }
@@ -291,6 +323,9 @@ impl Calculator {
             records: Vec::new(),
             memory: None,
             next_id: 1,
+            radix: 10,
+            word_size: 32,
+            notice: None,
             deleted: None,
         }
     }
@@ -319,17 +354,24 @@ impl Calculator {
     }
     /// The pending expression shown above the display, e.g. `12 +`.
     pub fn pending_expression(&self) -> Option<String> {
-        self.operator
-            .map(|op| format!("{} {}", format_number(&plain(&self.previous)), op.symbol()))
+        self.pending_expression_with(&format_number)
+    }
+
+    /// The left number, as decimal text, for the view to format.
+    pub fn pending_expression_with(&self, num: &dyn Fn(&str) -> String) -> Option<String> {
+        self.operator.map(|op| format!("{} {}", num(&plain(&self.previous)), op.symbol()))
     }
 
     // ---- input -----------------------------------------------------------
 
-    pub fn add_digit(&mut self, digit: u8) {
-        let d = char::from(b'0' + digit.min(9));
-        let typed = self.buffer.chars().filter(char::is_ascii_digit).count();
-        if !self.buffer_reset && self.buffer != "0" && typed >= MAX_INPUT_DIGITS {
-            return;
+    /// Type a digit 0–15; digits the radix lacks are an error.
+    pub fn add_digit(&mut self, digit: u8) -> Result<(), CalcError> {
+        let d = char::from_digit(digit as u32, self.radix)
+            .ok_or(CalcError::InvalidDigit)?
+            .to_ascii_uppercase();
+        let typed = self.buffer.chars().filter(char::is_ascii_alphanumeric).count();
+        if !self.buffer_reset && self.buffer != "0" && typed >= max_input_digits(self.radix) {
+            return Ok(());
         }
         if self.buffer == "0" || self.buffer_reset {
             self.buffer = d.to_string();
@@ -338,6 +380,7 @@ impl Calculator {
             self.buffer.push(d);
         }
         self.sync_from_buffer();
+        Ok(())
     }
 
     pub fn add_dot(&mut self) {
@@ -369,10 +412,16 @@ impl Calculator {
         self.sync_from_buffer();
     }
 
-    /// Paste: keep digits, one dot and a leading minus (filterNumberCharacters).
+    /// Paste: keep the radix's digits, one dot and a leading minus
+    /// (filterNumberCharacters).
     pub fn paste(&mut self, text: &str) {
         let negative = text.trim_start().starts_with('-');
-        let only: String = text.chars().filter(|c| c.is_ascii_digit() || *c == '.').collect();
+        let radix = self.radix;
+        let only: String = text
+            .chars()
+            .filter(|c| c.is_digit(radix) || *c == '.')
+            .map(|c| c.to_ascii_uppercase())
+            .collect();
         let mut parts = only.splitn(2, '.');
         let int = parts.next().filter(|s| !s.is_empty()).unwrap_or("0");
         let mut out = int.to_string();
@@ -393,7 +442,10 @@ impl Calculator {
         let records = std::mem::take(&mut self.records);
         let memory = self.memory.take();
         let (next_id, deleted) = (self.next_id, self.deleted.take());
+        let (radix, word_size) = (self.radix, self.word_size);
         *self = Self::new();
+        self.radix = radix;
+        self.word_size = word_size;
         self.records = records;
         self.memory = memory;
         self.next_id = next_id;
@@ -472,6 +524,9 @@ impl Calculator {
     // ---- operations ------------------------------------------------------
 
     pub fn binary(&mut self, op: BinaryOp) -> Result<(), CalcError> {
+        if matches!(op, BinaryOp::Bit(_)) {
+            self.bit_ready(Notice::BitReady);
+        }
         if self.operator.is_none() {
             self.previous = self.current.clone();
         } else {
@@ -485,6 +540,9 @@ impl Calculator {
     }
 
     pub fn equal(&mut self) -> Result<(), CalcError> {
+        if matches!(self.operator, Some(BinaryOp::Bit(_))) && !self.buffer_reset {
+            self.bit_ready(Notice::BitDone);
+        }
         if self.operator.is_none() {
             self.previous = self.current.clone();
         } else {
@@ -499,7 +557,10 @@ impl Calculator {
     }
 
     pub fn unary(&mut self, op: UnaryOp) -> Result<(), CalcError> {
-        let result = unary(op, &self.current)?;
+        if op == UnaryOp::Not {
+            self.bit_ready(Notice::BitDone);
+        }
+        let result = unary(op, &self.current, self.word_size)?;
         self.push_record(Record {
             kind: RecordKind::Unary(op),
             left: plain(&self.current),
@@ -545,16 +606,43 @@ impl Calculator {
                     self.memory = None;
                     return Ok(());
                 }
-                MemoryOp::Add => self.memory = Some(binary(BinaryOp::Add, saved, n)?),
-                MemoryOp::Sub => self.memory = Some(binary(BinaryOp::Sub, saved, n)?),
-                MemoryOp::Mul => self.memory = Some(binary(BinaryOp::Mul, saved, n)?),
-                MemoryOp::Div => self.memory = Some(binary(BinaryOp::Div, saved, n)?),
+                MemoryOp::Add => self.memory = Some(binary(BinaryOp::Add, saved, n, 0)?),
+                MemoryOp::Sub => self.memory = Some(binary(BinaryOp::Sub, saved, n, 0)?),
+                MemoryOp::Mul => self.memory = Some(binary(BinaryOp::Mul, saved, n, 0)?),
+                MemoryOp::Div => self.memory = Some(binary(BinaryOp::Div, saved, n, 0)?),
                 MemoryOp::Save => unreachable!(),
             }
         }
         self.buffer_reset = true;
         self.sync_to_buffer();
         Ok(())
+    }
+
+    pub fn radix(&self) -> u32 {
+        self.radix
+    }
+
+    /// Switch the base of typing and display; the value does not change.
+    pub fn set_radix(&mut self, radix: u32) {
+        if radix::RADIXES.contains(&radix) {
+            self.radix = radix;
+            self.sync_to_buffer();
+        }
+    }
+
+    pub fn word_size(&self) -> u32 {
+        self.word_size
+    }
+
+    pub fn set_word_size(&mut self, bits: u32) {
+        if radix::WORD_SIZES.contains(&bits) {
+            self.word_size = bits;
+        }
+    }
+
+    /// A message from the last operation, read once.
+    pub fn take_notice(&mut self) -> Option<Notice> {
+        self.notice.take()
     }
 
     /// `%` only acts after `×` or `÷` (CalculatorOperationHandler.percent).
@@ -610,7 +698,7 @@ impl Calculator {
         if self.buffer_reset && arg.is_zero() {
             return Ok(());
         }
-        let result = binary(op, &self.previous, &arg)?;
+        let result = binary(op, &self.previous, &arg, self.word_size)?;
         if !self.buffer_reset {
             self.repeated = arg.clone();
         }
@@ -635,11 +723,42 @@ impl Calculator {
     }
 
     fn sync_from_buffer(&mut self) {
-        self.current = parse(&self.buffer);
+        self.current = if self.radix == 10 {
+            parse(&self.buffer)
+        } else {
+            radix::from_radix(&self.buffer, self.radix).unwrap_or_else(|_| BigDecimal::zero())
+        };
     }
 
     fn sync_to_buffer(&mut self) {
-        self.buffer = plain(&self.current);
+        self.buffer = if self.radix == 10 { plain(&self.current) } else { radix::to_radix(&self.current, self.radix) };
+    }
+
+    /// Before a bit operation: replace the number by |x| floored, and say so.
+    fn bit_ready(&mut self, notice: Notice) {
+        if !radix::is_bit_ready(&self.current) {
+            self.current = self.current.abs().with_scale_round(0, RoundingMode::Down);
+            self.sync_to_buffer();
+            self.notice = Some(notice);
+        }
+    }
+}
+
+/// Things worth telling the user that are not errors.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Notice {
+    /// The left number was made a whole, non-negative number for a bit op.
+    BitReady,
+    /// The number was made whole and non-negative, then the bit op ran.
+    BitDone,
+}
+
+fn max_input_digits(radix: u32) -> usize {
+    match radix {
+        2 => 64,
+        8 => 22,
+        16 => 16,
+        _ => MAX_INPUT_DIGITS,
     }
 }
 
@@ -710,6 +829,9 @@ pub fn display_number(raw: &str) -> String {
 impl Calculator {
     /// [`Calculator::display`] with the user's number format.
     pub fn display_with(&self, f: &format::NumberFormat) -> String {
+        if self.radix != 10 {
+            return f.group(&self.buffer);
+        }
         if self.buffer_reset || self.buffer.chars().filter(char::is_ascii_digit).count() > DISPLAY_DIGITS {
             f.number(&self.buffer)
         } else {
@@ -754,7 +876,7 @@ mod tests {
     fn typed(c: &mut Calculator, s: &str) {
         for ch in s.chars() {
             match ch {
-                '0'..='9' => c.add_digit(ch as u8 - b'0'),
+                '0'..='9' => c.add_digit(ch as u8 - b'0').unwrap(),
                 '.' => c.add_dot(),
                 _ => unreachable!(),
             }
@@ -867,7 +989,7 @@ mod tests {
         c.unary(UnaryOp::Reciprocal).unwrap();
         assert_eq!(c.current_number(), "0.25");
         // digit after a unary result starts a new number
-        c.add_digit(7);
+        c.add_digit(7).unwrap();
         assert_eq!(c.input_buffer(), "7");
     }
 
@@ -1024,7 +1146,7 @@ mod tests {
     fn typing_is_capped() {
         let mut c = Calculator::new();
         for _ in 0..30 {
-            c.add_digit(9);
+            c.add_digit(9).unwrap();
         }
         assert_eq!(c.input_buffer().len(), MAX_INPUT_DIGITS);
     }

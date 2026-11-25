@@ -11,6 +11,8 @@ use bigdecimal::{BigDecimal, RoundingMode, Zero};
 use serde_json::{Map, Value, json};
 
 use crate::history;
+use crate::keys::Mode;
+use crate::radix;
 use crate::{DISPLAY_DIGITS, Record};
 
 /// QCalc `DECIMAL_PLACES`: setting level → places (−1 = as many as needed).
@@ -117,6 +119,41 @@ pub struct Prefs {
     pub tint: i32,
     pub window: Option<(u32, u32)>,
     pub history_open: bool,
+    pub mode: Mode,
+    pub radix: RadixPrefs,
+}
+
+/// QCalc `radixStore`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct RadixPrefs {
+    pub source: u32,
+    pub target: u32,
+    pub word_size: u32,
+    /// Show the base next to numbers.
+    pub show: bool,
+    /// `0x` before (true) or `₁₆` after (false, QCalc's default).
+    pub prefix: bool,
+}
+
+impl Default for RadixPrefs {
+    fn default() -> Self {
+        Self { source: 10, target: 16, word_size: 32, show: true, prefix: false }
+    }
+}
+
+impl RadixPrefs {
+    /// A number in `radix` with its base mark, if shown.
+    pub fn mark(&self, text: &str, radix: u32) -> String {
+        if !self.show {
+            return text.to_string();
+        }
+        if self.prefix {
+            let (sign, body) = text.strip_prefix('-').map_or(("", text), |b| ("-", b));
+            format!("{sign}{}{body}", radix::prefix(radix))
+        } else {
+            format!("{text}{}", radix::suffix(radix))
+        }
+    }
 }
 
 impl Default for Prefs {
@@ -129,6 +166,8 @@ impl Default for Prefs {
             tint: 0,
             window: None,
             history_open: false,
+            mode: Mode::Standard,
+            radix: RadixPrefs::default(),
         }
     }
 }
@@ -188,6 +227,27 @@ impl Prefs {
         if let Some(m) = get(&v, &["calc", "memory"]) {
             self.memory = m.as_str().filter(|s| !s.is_empty()).map(Into::into);
         }
+        if let Some(m) = get(&v, &["ui", "currentTab"]).and_then(Value::as_str).and_then(Mode::from_name) {
+            self.mode = m;
+        }
+        if let Some(r) = v.get("radix") {
+            let rp = &mut self.radix;
+            if let Some(w) = int(r.get("wordSize")).filter(|w| radix::WORD_SIZES.contains(&(*w as u32))) {
+                rp.word_size = w as u32;
+            }
+            if let Some(x) = r.get("sourceRadix").and_then(Value::as_str).and_then(radix::from_name) {
+                rp.source = x;
+            }
+            if let Some(x) = r.get("targetRadix").and_then(Value::as_str).and_then(radix::from_name) {
+                rp.target = x;
+            }
+            if let Some(b) = r.get("showRadix").and_then(Value::as_bool) {
+                rp.show = b;
+            }
+            if let Some(t) = r.get("radixType").and_then(Value::as_str) {
+                rp.prefix = t == "prefix";
+            }
+        }
         if let Some(g) = v.get("glasslet") {
             if let Some(t) = int(g.get("tint")) {
                 self.tint = t as i32;
@@ -229,6 +289,14 @@ impl Prefs {
                 "numberFormatPerCalculator": false,
             },
             "calc": Value::Object(calc),
+            "ui": { "currentTab": self.mode.name() },
+            "radix": {
+                "wordSize": self.radix.word_size,
+                "sourceRadix": radix::name(self.radix.source),
+                "targetRadix": radix::name(self.radix.target),
+                "showRadix": self.radix.show,
+                "radixType": if self.radix.prefix { "prefix" } else { "suffix" },
+            },
             "glasslet": Value::Object(g),
         });
         serde_json::to_string_pretty(&v).unwrap_or_default()
@@ -326,6 +394,8 @@ mod tests {
     #[test]
     fn qcalc_settings_import() {
         let qcalc = r#"{"schemaVersion":2,"app":"qcalc","exportedAt":1,
+          "ui":{"currentTab":"radix","showTips":false},
+          "radix":{"wordSize":16,"sourceRadix":"hex","targetRadix":"bin","showRadix":true,"radixType":"prefix"},
           "settings":{"useGrouping":true,"groupingUnit":4,"decimalPlaces":2,"recordFontSize":2,
                       "numberFormatPerCalculator":false,"locale":"ko"},
           "calc":{"isMemoryVisible":false,"isShiftLocked":true,"records":[
@@ -336,6 +406,9 @@ mod tests {
         assert_eq!(p.format, NumberFormat { use_grouping: true, grouping_unit: 4, decimal_level: 2 });
         assert_eq!(p.record_font_size, 2);
         assert!(p.shift_locked);
+        assert_eq!(p.mode, Mode::Radix);
+        assert_eq!(p.radix, RadixPrefs { source: 16, target: 2, word_size: 16, show: true, prefix: true });
+        assert_eq!(p.radix.mark("-FF", 16), "-0xFF");
         assert_eq!(rs.len(), 2);
         assert_eq!(rs[0].kind, RecordKind::Percent(BinaryOp::Mul));
         assert_eq!(rs[0].memo, "tip");
@@ -362,6 +435,8 @@ mod tests {
             tint: 2,
             window: Some((720, 680)),
             history_open: true,
+            mode: Mode::Radix,
+            radix: RadixPrefs { source: 2, target: 8, word_size: 0, show: false, prefix: true },
         };
         let r = Record { kind: RecordKind::Binary(BinaryOp::Sub), left: "5".into(), argument: Some("2".into()), result: "3".into(), memo: "m".into(), timestamp: 9, id: 4 };
         let text = p.to_json(Some(std::slice::from_ref(&r)));

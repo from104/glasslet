@@ -3,6 +3,7 @@
 //! `id,previousNumber,operator,argumentNumber,resultNumber,memo,timestamp`,
 //! newest first. Operator codes are QCalc's `Operator` enum values.
 
+use crate::radix::BitOp;
 use crate::{BinaryOp, Record, RecordKind, UnaryOp};
 
 const HEADER: &str = "id,previousNumber,operator,argumentNumber,resultNumber,memo,timestamp";
@@ -16,6 +17,16 @@ fn binary_code(op: BinaryOp) -> &'static str {
         BinaryOp::Pow => "pow",
         BinaryOp::Root => "root",
         BinaryOp::Mod => "mod",
+        BinaryOp::Bit(b) => match b {
+            BitOp::Shl => "bitSftL",
+            BitOp::Shr => "bitSftR",
+            BitOp::And => "bitAnd",
+            BitOp::Or => "bitOr",
+            BitOp::Xor => "bitXor",
+            BitOp::Nand => "bitNand",
+            BitOp::Nor => "bitNor",
+            BitOp::Xnor => "bitXnor",
+        },
     }
 }
 
@@ -31,6 +42,7 @@ fn unary_code(op: UnaryOp) -> &'static str {
         UnaryOp::Sin => "sin",
         UnaryOp::Cos => "cos",
         UnaryOp::Tan => "tan",
+        UnaryOp::Not => "bitNot",
     }
 }
 
@@ -56,6 +68,14 @@ pub fn kind(code: &str) -> RecordKind {
             "pow" => B::Pow,
             "root" => B::Root,
             "mod" => B::Mod,
+            "bitSftL" => B::Bit(BitOp::Shl),
+            "bitSftR" => B::Bit(BitOp::Shr),
+            "bitAnd" => B::Bit(BitOp::And),
+            "bitOr" => B::Bit(BitOp::Or),
+            "bitXor" => B::Bit(BitOp::Xor),
+            "bitNand" => B::Bit(BitOp::Nand),
+            "bitNor" => B::Bit(BitOp::Nor),
+            "bitXnor" => B::Bit(BitOp::Xnor),
             _ => return None,
         })
     };
@@ -76,6 +96,7 @@ pub fn kind(code: &str) -> RecordKind {
         "sin" => U::Sin,
         "cos" => U::Cos,
         "tan" => U::Tan,
+        "bitNot" => U::Not,
         _ => return RecordKind::Other(code.into()),
     };
     RecordKind::Unary(unary)
@@ -187,7 +208,7 @@ mod tests {
 
     #[test]
     fn codes_round_trip() {
-        for c in ["+", "-", "×", "÷", "pow", "root", "mod", "pow2", "sqrt", "rec", "fct", "exp10", "int", "frac", "sin", "cos", "tan", "%,×", "%,÷", "bitAnd"] {
+        for c in ["+", "-", "×", "÷", "pow", "root", "mod", "pow2", "sqrt", "rec", "fct", "exp10", "int", "frac", "sin", "cos", "tan", "%,×", "%,÷", "bitAnd", "bitNot", "bitSftL", "bitXnor", "fooBar"] {
             assert_eq!(code(&kind(c)), c);
         }
     }
@@ -215,13 +236,13 @@ mod tests {
         let csv = "id,previousNumber,operator,argumentNumber,resultNumber,memo,timestamp\r\n\
                    3,12,+,3,15,,1731400000000\r\n\
                    2,9,sqrt,,3,root,1731300000000\r\n\
-                   1,5,bitAnd,3,1,,1731200000000";
+                   1,5,future,3,1,,1731200000000";
         let rs = from_csv(csv).unwrap();
         assert_eq!(rs.len(), 3);
         assert_eq!(rs[0].expression(), "12 + 3");
         assert_eq!(rs[1].kind, RecordKind::Unary(UnaryOp::Sqrt));
         assert_eq!(rs[1].memo, "root");
-        assert_eq!(rs[2].kind, RecordKind::Other("bitAnd".into()));
+        assert_eq!(rs[2].kind, RecordKind::Other("future".into()));
         assert_eq!(rs[2].timestamp, 1_731_200_000_000);
         assert_eq!(from_csv("a,b\n1,2"), Err(CsvError));
         assert_eq!(from_csv(""), Err(CsvError));

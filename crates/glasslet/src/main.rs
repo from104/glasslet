@@ -10,8 +10,9 @@ use std::rc::Rc;
 
 use glasslet_core::format::Prefs;
 use glasslet_core::history;
-use glasslet_core::keys::{self, Shift};
-use glasslet_core::{CalcError, Calculator};
+use glasslet_core::keys::{self, Mode, Shift};
+use glasslet_core::radix;
+use glasslet_core::{CalcError, Calculator, Notice};
 use slint::{ModelRc, SharedString, VecModel};
 
 slint::include_modules!();
@@ -29,6 +30,13 @@ struct App {
     /// Kept alive: on X11 and Wayland the copied text lives as long as this.
     clipboard: Option<arboard::Clipboard>,
     dir: Option<PathBuf>,
+}
+
+/// Modes ported so far, in QCalc's tab order.
+const MODES: [(Mode, &str); 2] = [(Mode::Standard, "Calc"), (Mode::Radix, "Radix")];
+
+fn mode_available(m: Mode) -> bool {
+    MODES.iter().any(|(x, _)| *x == m)
 }
 
 /// `$GLASSLET_CONFIG_DIR`, else the platform config folder + `glasslet`.
@@ -94,7 +102,36 @@ impl App {
         if app.prefs.shift_locked {
             app.shift = Shift { on: true, locked: true };
         }
+        app.apply_mode();
         app
+    }
+
+    fn mode(&self) -> Mode {
+        if mode_available(self.prefs.mode) { self.prefs.mode } else { Mode::Standard }
+    }
+
+    /// Typing base and word size follow the mode and the radix settings.
+    fn apply_mode(&mut self) {
+        let r = if self.mode() == Mode::Radix { self.prefs.radix.source } else { 10 };
+        self.calc.set_radix(r);
+        self.calc.set_word_size(self.prefs.radix.word_size);
+    }
+
+    fn step_mode(&mut self, by: isize) {
+        let i = MODES.iter().position(|(m, _)| *m == self.mode()).unwrap_or(0) as isize;
+        let n = MODES.len() as isize;
+        self.prefs.mode = MODES[((i + by) % n + n) as usize % MODES.len()].0;
+        self.apply_mode();
+    }
+
+    /// A decimal number as the view writes it: in the input base with
+    /// grouping in radix mode, else with the number format.
+    fn num(&self, s: &str) -> String {
+        if self.mode() == Mode::Radix && self.prefs.radix.source != 10 {
+            self.prefs.format.group(&radix::decimal_text_to(s, self.prefs.radix.source))
+        } else {
+            self.prefs.format.number(s)
+        }
     }
 
     fn save(&mut self) {
@@ -154,6 +191,7 @@ impl App {
                 self.prefs = prefs;
                 self.calc.set_memory(self.prefs.memory.as_deref());
                 self.shift = if self.prefs.shift_locked { Shift { on: true, locked: true } } else { Shift::default() };
+                self.apply_mode();
                 if let Some(rs) = records {
                     self.calc.load_records(rs);
                 }
@@ -238,8 +276,45 @@ fn press(app: &mut App, ui: &AppWindow, id: &str) -> Result<Option<String>, Calc
             f.grouping_unit = if f.grouping_unit == 3 { 4 } else { 3 };
             None
         }
+        "mode-next" => {
+            app.step_mode(1);
+            None
+        }
+        "mode-prev" => {
+            app.step_mode(-1);
+            None
+        }
+        m if m.starts_with("mode:") => {
+            let Some(mode) = Mode::from_name(&m[5..]).filter(|m| mode_available(*m)) else {
+                return Ok(Some("Not ported yet".into()));
+            };
+            app.prefs.mode = mode;
+            app.apply_mode();
+            None
+        }
+        "radix-src" | "radix-tgt" | "radix-swap" | "word" | "radix-show" | "radix-affix" => {
+            if app.mode() != Mode::Radix {
+                return Ok(Some(String::new()));
+            }
+            let r = &mut app.prefs.radix;
+            let next = |x: u32| radix::RADIXES[(radix::RADIXES.iter().position(|v| *v == x).unwrap_or(0) + 1) % 4];
+            match id {
+                "radix-src" => r.source = next(r.source),
+                "radix-tgt" => r.target = next(r.target),
+                "radix-swap" => std::mem::swap(&mut r.source, &mut r.target),
+                "word" => {
+                    let i = radix::WORD_SIZES.iter().position(|v| *v == r.word_size).unwrap_or(0);
+                    r.word_size = radix::WORD_SIZES[(i + 1) % radix::WORD_SIZES.len()];
+                }
+                "radix-show" => r.show = !r.show,
+                _ => r.prefix = !r.prefix,
+            }
+            app.apply_mode();
+            None
+        }
         _ => {
-            let used = keys::press(&mut app.calc, &mut app.shift, id)?;
+            let mode = app.mode();
+            let used = keys::press(&mut app.calc, &mut app.shift, mode, id)?;
             return Ok(if used { None } else { Some(String::new()) });
         }
     };
@@ -281,10 +356,28 @@ fn history_action(app: &mut App, kind: &str, id: u64, text: &str) -> Option<Stri
 }
 
 /// Keyboard text → key id. `p` cycles the tint (QCalc's `t` is ⁿ√x), `y`
-/// shows the history. With Ctrl: QCalc's C/V, F (search), Z (undo),
-/// [ ] (history text size). With Alt: `,` switches 3/4-digit grouping.
-fn key_id(text: &str, ctrl: bool, alt: bool, shift: Shift) -> Option<String> {
+/// shows the history, ← → change the mode (QCalc). With Ctrl: QCalc's C/V,
+/// F (search), Z (undo), [ ] (history text size), 1–5 (mode), Tab.
+/// With Alt: `,` switches 3/4-digit grouping, `\` shows the base mark,
+/// Ctrl+Alt+`\` prefix/suffix. Radix mode: `\` swaps the bases, `<` `>`
+/// change them, `#` the word size.
+fn key_id(text: &str, ctrl: bool, alt: bool, shift: Shift, mode: Mode) -> Option<String> {
+    if ctrl && !alt && let Some(m) = text.parse::<usize>().ok().filter(|n| (1..=5).contains(n)) {
+        let names = ["calc", "unit", "currency", "radix", "formula"];
+        return Some(format!("mode:{}", names[m - 1]));
+    }
+    let radix = mode == Mode::Radix;
     let own = match (ctrl, alt, text) {
+        (_, false, "\u{f702}") => "mode-prev",
+        (_, false, "\u{f703}") => "mode-next",
+        (true, false, "\t") => "mode-next",
+        (true, false, "\u{19}") => "mode-prev",
+        (false, false, "\\") if radix => "radix-swap",
+        (false, false, "<") if radix => "radix-src",
+        (false, false, ">") if radix => "radix-tgt",
+        (false, false, "#") if radix => "word",
+        (false, true, "\\") => "radix-show",
+        (true, true, "\\") => "radix-affix",
         (false, false, "p") => "tint",
         (false, false, "y") => "history",
         (true, false, "c" | "C") => "copy",
@@ -295,7 +388,7 @@ fn key_id(text: &str, ctrl: bool, alt: bool, shift: Shift) -> Option<String> {
         (true, false, "]") => "font+",
         (false, true, ",") => "group-unit",
         (_, true, _) => return None,
-        _ => return keys::key_id(text, ctrl, shift),
+        _ => return keys::key_id(text, ctrl, shift, mode).map(Into::into),
     };
     Some(own.into())
 }
@@ -303,17 +396,48 @@ fn key_id(text: &str, ctrl: bool, alt: bool, shift: Shift) -> Option<String> {
 fn refresh(ui: &AppWindow, app: &App, error: Option<CalcError>, notice: Option<String>) {
     let calc = &app.calc;
     let f = &app.prefs.format;
-    ui.set_display(calc.display_with(f).into());
+    let mode = app.mode();
+    let rp = app.prefs.radix;
+    let in_radix = mode == Mode::Radix;
+    let display = calc.display_with(f);
+    ui.set_display(if in_radix { rp.mark(&display, rp.source) } else { display }.into());
+    ui.set_sub_display(
+        if in_radix {
+            let other = radix::decimal_text_to(&calc.current_number(), rp.target);
+            rp.mark(&f.group(&other), rp.target)
+        } else {
+            String::new()
+        }
+        .into(),
+    );
+    ui.set_mode(mode.name().into());
+    let tabs: Vec<ModeTab> = MODES.iter().map(|(m, l)| ModeTab { id: m.name().into(), label: (*l).into() }).collect();
+    ui.set_modes(ModelRc::new(VecModel::from(tabs)));
+    let label = |r: u32| radix::name(r).to_uppercase();
+    ui.set_radix_source(label(rp.source).into());
+    ui.set_radix_target(label(rp.target).into());
+    ui.set_word_size(if rp.word_size == 0 { "∞ bit".to_string() } else { format!("{} bit", rp.word_size) }.into());
+    let keys: Vec<KeyDef> = keys::layout(mode, app.shift.on)
+        .iter()
+        .map(|d| KeyDef {
+            id: d.id.into(),
+            label: d.label.into(),
+            spoken: d.spoken.into(),
+            kind: d.kind as i32,
+            enabled: keys::enabled(d, calc.radix()),
+        })
+        .collect();
+    ui.set_keys(ModelRc::new(VecModel::from(keys)));
     ui.set_shifted(app.shift.on);
     ui.set_shift_locked(app.shift.locked);
-    ui.set_memory(calc.memory().map(|m| f.number(&m)).unwrap_or_default().into());
-    ui.set_pending(calc.pending_expression().unwrap_or_default().into());
+    ui.set_memory(calc.memory().map(|m| app.num(&m)).unwrap_or_default().into());
+    ui.set_pending(calc.pending_expression_with(&|s| app.num(s)).unwrap_or_default().into());
     let lines: Vec<SharedString> = calc
         .records()
         .iter()
         .take(3)
         .rev()
-        .map(|r| format!("{} = {}", r.expression(), f.number(&r.result)).into())
+        .map(|r| format!("{} = {}", r.expression_with(&|s| app.num(s)), app.num(&r.result)).into())
         .collect();
     ui.set_history(ModelRc::new(VecModel::from(lines)));
     let items: Vec<HistoryItem> = calc
@@ -322,8 +446,8 @@ fn refresh(ui: &AppWindow, app: &App, error: Option<CalcError>, notice: Option<S
         .filter(|r| r.matches(&app.query))
         .map(|r| HistoryItem {
             id: r.id as i32,
-            expr: r.expression().into(),
-            result: f.number(&r.result).into(),
+            expr: r.expression_with(&|s| app.num(s)).into(),
+            result: app.num(&r.result).into(),
             memo: r.memo.clone().into(),
         })
         .collect();
@@ -356,11 +480,17 @@ fn main() -> Result<(), slint::PlatformError> {
         move |id: &str| -> bool {
             let Some(ui) = weak.upgrade() else { return false };
             let mut a = app.borrow_mut();
-            let (used, err, notice) = match press(&mut a, &ui, id) {
+            let (used, err, mut notice) = match press(&mut a, &ui, id) {
                 Ok(Some(n)) if n.is_empty() => (false, None, None),
                 Ok(n) => (true, None, Some(n.unwrap_or_default())),
                 Err(e) => (true, Some(e), Some(String::new())),
             };
+            if let Some(n) = a.calc.take_notice() {
+                notice = Some(match n {
+                    Notice::BitReady => "Made whole and positive for the bit operation".into(),
+                    Notice::BitDone => "Made whole and positive, then calculated".into(),
+                });
+            }
             if used {
                 refresh(&ui, &a, err, notice);
                 a.save();
@@ -381,8 +511,11 @@ fn main() -> Result<(), slint::PlatformError> {
             if debug {
                 eprintln!("key={:?} ctrl={ctrl} alt={alt}", text.as_str());
             }
-            let shift = app.borrow().shift;
-            key_id(&text, ctrl, alt, shift).is_some_and(|id| run(&id))
+            let (shift, mode) = {
+                let a = app.borrow();
+                (a.shift, a.mode())
+            };
+            key_id(&text, ctrl, alt, shift, mode).is_some_and(|id| run(&id))
         }
     });
     ui.on_history_action({
@@ -427,20 +560,27 @@ fn main() -> Result<(), slint::PlatformError> {
 #[cfg(test)]
 mod tests {
     use super::{key_id, percent_decode};
-    use glasslet_core::keys::Shift;
+    use glasslet_core::keys::{Mode, Shift};
 
     #[test]
     fn keyboard_map() {
         let s = Shift::default();
-        assert_eq!(key_id("7", false, false, s).as_deref(), Some("d7"));
-        assert_eq!(key_id("p", false, false, s).as_deref(), Some("tint"));
-        assert_eq!(key_id("y", false, false, s).as_deref(), Some("history"));
-        assert_eq!(key_id("t", false, false, s).as_deref(), Some("root"));
-        assert_eq!(key_id("c", true, false, s).as_deref(), Some("copy"));
-        assert_eq!(key_id("+", true, false, s).as_deref(), Some("madd"));
-        assert_eq!(key_id(",", false, true, s).as_deref(), Some("group-unit"));
-        assert_eq!(key_id("7", false, true, s), None);
-        assert_eq!(key_id("o", false, false, s), None);
+        let k = |t, c, a| key_id(t, c, a, s, Mode::Standard);
+        assert_eq!(k("7", false, false).as_deref(), Some("d7"));
+        assert_eq!(k("p", false, false).as_deref(), Some("tint"));
+        assert_eq!(k("y", false, false).as_deref(), Some("history"));
+        assert_eq!(k("t", false, false).as_deref(), Some("root"));
+        assert_eq!(k("c", true, false).as_deref(), Some("copy"));
+        assert_eq!(k("+", true, false).as_deref(), Some("madd"));
+        assert_eq!(k(",", false, true).as_deref(), Some("group-unit"));
+        assert_eq!(k("4", true, false).as_deref(), Some("mode:radix"));
+        assert_eq!(k("\u{f703}", false, false).as_deref(), Some("mode-next"));
+        assert_eq!(k("\\", false, false), None);
+        assert_eq!(k("7", false, true), None);
+        assert_eq!(k("o", false, false), None);
+        let r = |t| key_id(t, false, false, s, Mode::Radix);
+        assert_eq!(r("\\").as_deref(), Some("radix-swap"));
+        assert_eq!(r("j").as_deref(), Some("and"));
     }
 
     #[test]

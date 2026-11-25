@@ -1,0 +1,23 @@
+# Glasslet — notes for agents
+
+The successor of QCalc (`~/work/qcalc`): a Rust and Slint glass-panel calculator.
+Goals, in order: pretty, powerful, small, fast.
+
+## Rules
+- **Logic only in `glasslet-core`.** It has no UI dependency and is unit-tested. The Slint view only shows state and sends key ids.
+- **QCalc is the oracle.** Port behaviour from `~/work/qcalc/src/core/calculator` and its `__tests__`. Where QCalc has a bug, fix it here, note it in ROADMAP.md, and add a test.
+- **Glass is drawn.** Use translucent fills, gradients and radial light spots. Never depend on compositor blur.
+- **Size matters.** Check `target/release/glasslet` after adding a dependency or font. Keep the software renderer unless measured otherwise.
+- **Keys are one character where possible.** The user types with a chopstick, so avoid modifier combos.
+
+## Verify on a headless display
+This does not touch the user's desktop and needs no screenshot consent:
+```sh
+WLR_BACKENDS=headless WLR_LIBINPUT_NO_DEVICES=1 env -u DISPLAY sway -c docs/sway-headless.conf &
+export WAYLAND_DISPLAY=wayland-1   # the new socket; check $XDG_RUNTIME_DIR
+env -u DISPLAY target/release/glasslet &
+wtype -k Delete '12*3' -k Return     # put keys in ONE wtype call: each call drops its first key
+grim shot.png
+```
+- Stop the processes by PID, never by pattern.
+- Set `GLASSLET_DEBUG_KEYS=1` to log the key text the app receives.

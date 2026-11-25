@@ -1,0 +1,238 @@
+// Glasslet — a glass-panel calculator.
+// The view only: all arithmetic lives in glasslet-core.
+//
+// The glass is drawn, not borrowed from the compositor: translucent panels
+// over a gradient with soft light spots. It looks the same on every OS.
+
+export struct KeyDef {
+    id: string,
+    label: string,
+    spoken: string,
+    // 0 = digit, 1 = function, 2 = accent
+    kind: int,
+}
+
+// One tint of glass. The ◐ key cycles through them.
+struct Tint {
+    name: string,
+    top: color,
+    bottom: color,
+    spot-a: color,
+    spot-b: color,
+    spot-c: color,
+    accent: color,
+}
+
+global Tints {
+    out property <[Tint]> all: [
+        { name: "aurora", top: #2a1452, bottom: #0d3a4f, spot-a: #b44be0, spot-b: #1ec8d2, spot-c: #f05096, accent: #3cc8e6 },
+        { name: "ember",  top: #3a1220, bottom: #3b2410, spot-a: #ff6a3d, spot-b: #ffb347, spot-c: #e0407a, accent: #ff8a4c },
+        { name: "lagoon", top: #0b2a3a, bottom: #0b3b2e, spot-a: #2ed3b7, spot-b: #3a8dff, spot-c: #9be15d, accent: #2ed3b7 },
+        { name: "dusk",   top: #1a1a2e, bottom: #2e1a3a, spot-a: #7f7fd5, spot-b: #e0a3ff, spot-c: #86a8e7, accent: #9a8cff },
+    ];
+}
+
+component GlassKey inherits Rectangle {
+    in property <KeyDef> def;
+    in property <color> accent;
+    callback clicked(string);
+
+    accessible-role: button;
+    accessible-label: def.spoken;
+    accessible-action-default => { root.clicked(def.id); }
+
+    property <float> base: def.kind == 0 ? 0.10 : def.kind == 1 ? 0.05 : 0.0;
+    property <float> lift: touch.pressed ? 0.16 : touch.has-hover ? 0.07 : 0.0;
+
+    border-radius: 18px;
+    background: def.kind == 2
+        ? accent.with-alpha(0.30 + root.lift * 1.6)
+        : #ffffff.with-alpha(root.base + root.lift);
+    border-width: 1px;
+    border-color: def.kind == 2 ? accent.with-alpha(0.55) : #ffffff26;
+    animate background { duration: 110ms; easing: ease-out; }
+
+    // Light catching the top edge of the glass.
+    Rectangle {
+        y: 0;
+        height: 50%;
+        border-top-left-radius: 18px;
+        border-top-right-radius: 18px;
+        background: @linear-gradient(180deg, #ffffff14 0%, #ffffff00 100%);
+    }
+
+    Text {
+        width: parent.width;
+        height: parent.height;
+        text: def.label;
+        color: def.kind == 1 ? #ffffffd9 : #fffffff7;
+        font-size: def.kind == 0 || def.id == "eq" ? 26px : 20px;
+        font-weight: def.id == "eq" ? 600 : 400;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+        // Pressing sinks the label a little.
+        y: touch.pressed ? 1px : 0px;
+        animate y { duration: 60ms; }
+    }
+
+    touch := TouchArea {
+        clicked => { root.clicked(def.id); }
+    }
+}
+
+export component AppWindow inherits Window {
+    in property <string> display: "0";
+    in property <string> pending;
+    in property <[string]> history;
+    in property <string> error;
+    in-out property <int> tint-index: 0;
+    callback press(string);
+    // Raw key text from the keyboard; returns whether it was used.
+    callback key-text(string, bool) -> bool;
+
+    title: "Glasslet";
+    preferred-width: 400px;
+    preferred-height: 680px;
+    min-width: 320px;
+    min-height: 560px;
+    default-font-family: "Noto Sans";
+    background: #000;
+
+    property <Tint> tint: Tints.all[Math.mod(tint-index, Tints.all.length)];
+
+    // QCalc's 4×6 standard layout; a6 (shift in QCalc) cycles the tint.
+    property <[KeyDef]> keys: [
+        { id: "sq", label: "x²", spoken: "Square", kind: 1 },
+        { id: "sqrt", label: "√x", spoken: "Square root", kind: 1 },
+        { id: "clr", label: "C", spoken: "Clear", kind: 1 },
+        { id: "back", label: "⌫", spoken: "Backspace", kind: 1 },
+        { id: "sign", label: "±", spoken: "Change sign", kind: 1 },
+        { id: "pct", label: "%", spoken: "Percent", kind: 1 },
+        { id: "rec", label: "1/x", spoken: "Reciprocal", kind: 1 },
+        { id: "div", label: "÷", spoken: "Divide", kind: 1 },
+        { id: "d7", label: "7", spoken: "7", kind: 0 },
+        { id: "d8", label: "8", spoken: "8", kind: 0 },
+        { id: "d9", label: "9", spoken: "9", kind: 0 },
+        { id: "mul", label: "×", spoken: "Multiply", kind: 1 },
+        { id: "d4", label: "4", spoken: "4", kind: 0 },
+        { id: "d5", label: "5", spoken: "5", kind: 0 },
+        { id: "d6", label: "6", spoken: "6", kind: 0 },
+        { id: "sub", label: "−", spoken: "Minus", kind: 1 },
+        { id: "d1", label: "1", spoken: "1", kind: 0 },
+        { id: "d2", label: "2", spoken: "2", kind: 0 },
+        { id: "d3", label: "3", spoken: "3", kind: 0 },
+        { id: "add", label: "+", spoken: "Plus", kind: 1 },
+        { id: "tint", label: "◐", spoken: "Change tint", kind: 1 },
+        { id: "d0", label: "0", spoken: "0", kind: 0 },
+        { id: "dot", label: ".", spoken: "Decimal point", kind: 0 },
+        { id: "eq", label: "=", spoken: "Equals", kind: 2 },
+    ];
+
+    Rectangle {
+        background: @linear-gradient(150deg, tint.top 0%, tint.bottom 100%);
+        animate background { duration: 400ms; }
+
+        // Soft light spots behind the glass.
+        Rectangle {
+            x: -130px; y: -120px; width: 380px; height: 380px;
+            background: @radial-gradient(circle, tint.spot-a.with-alpha(0.55) 0%, tint.spot-a.with-alpha(0) 70%);
+        }
+        Rectangle {
+            x: parent.width - 220px; y: parent.height * 0.38; width: 400px; height: 400px;
+            background: @radial-gradient(circle, tint.spot-b.with-alpha(0.45) 0%, tint.spot-b.with-alpha(0) 70%);
+        }
+        Rectangle {
+            x: -80px; y: parent.height - 280px; width: 340px; height: 340px;
+            background: @radial-gradient(circle, tint.spot-c.with-alpha(0.35) 0%, tint.spot-c.with-alpha(0) 70%);
+        }
+
+        fs := FocusScope {
+            key-pressed(event) => {
+                root.key-text(event.text, event.modifiers.control || event.modifiers.alt || event.modifiers.meta)
+                    ? EventResult.accept : EventResult.reject
+            }
+
+            VerticalLayout {
+                padding: 20px;
+                spacing: 16px;
+
+                HorizontalLayout {
+                    Text { text: "glasslet"; font-size: 12px; font-weight: 600; letter-spacing: 1.5px; color: #ffffffa6; }
+                    Text { text: tint.name; font-size: 11px; color: #ffffff73; horizontal-alignment: right; }
+                }
+
+                // Display panel
+                Rectangle {
+                    accessible-role: groupbox;
+                    accessible-label: "Display";
+                    min-height: 190px;
+                    border-radius: 24px;
+                    background: @linear-gradient(160deg, #ffffff1f 0%, #ffffff0a 100%);
+                    border-width: 1px;
+                    border-color: #ffffff33;
+                    drop-shadow-blur: 30px;
+                    drop-shadow-offset-y: 12px;
+                    drop-shadow-color: #00000059;
+
+                    VerticalLayout {
+                        padding: 20px;
+                        spacing: 4px;
+                        alignment: end;
+                        for line in history: Text {
+                            text: line;
+                            font-size: 13px;
+                            color: #ffffff80;
+                            horizontal-alignment: right;
+                            accessible-role: text;
+                        }
+                        Text {
+                            text: pending;
+                            height: 22px;
+                            color: #ffffff99;
+                            horizontal-alignment: right;
+                        }
+                        Text {
+                            accessible-role: text;
+                            accessible-label: "Result " + display;
+                            text: display;
+                            font-weight: 300;
+                            // Shrink long numbers instead of clipping them.
+                            font-size: clamp(330px / (max(display.character-count, 1) * 0.6), 18px, 62px);
+                            color: #fffffffa;
+                            horizontal-alignment: right;
+                        }
+                        Text {
+                            text: error;
+                            height: 18px;
+                            font-size: 13px;
+                            color: #ff9fb0;
+                            horizontal-alignment: right;
+                            accessible-role: text;
+                        }
+                    }
+                }
+
+                // Keypad: 4 columns × 6 rows, placed by index.
+                pad := Rectangle {
+                    property <length> gap: 12px;
+                    property <length> cw: (self.width - 3 * gap) / 4;
+                    property <length> ch: (self.height - 5 * gap) / 6;
+                    for k[i] in keys: GlassKey {
+                        def: k;
+                        accent: tint.accent;
+                        x: Math.mod(i, 4) * (pad.cw + pad.gap);
+                        y: Math.floor(i / 4) * (pad.ch + pad.gap);
+                        width: pad.cw;
+                        height: pad.ch;
+                        clicked(id) => {
+                            root.press(id);
+                            fs.focus();
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    init => { fs.focus(); }
+}

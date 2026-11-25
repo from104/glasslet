@@ -1,0 +1,10 @@
+[package]
+name = "glasslet-core"
+description = "Glasslet calculator engine: 64-digit decimal arithmetic and history, no UI"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+bigdecimal = "0.4"

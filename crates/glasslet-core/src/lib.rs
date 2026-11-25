@@ -1,0 +1,814 @@
+//! Glasslet calculator engine. It is a port of QCalc's TypeScript core
+//! (`src/core/calculator` in github.com/from104/qcalc).
+//!
+//! Scope so far: the decimal "basic" calculator — digit entry,
+//! `+ - × ÷`, repeated `=`, `%` after `×`/`÷`, `x²`, `√x`, `1/x`, `±`,
+//! backspace and clear, plus the calculation history.
+//!
+//! Numbers are arbitrary-precision decimals rounded to 64 significant digits
+//! after every operation, matching mathjs `BigNumber` with `precision: 64`.
+
+use std::fmt;
+use std::num::NonZeroU64;
+use std::str::FromStr;
+
+use bigdecimal::{BigDecimal, RoundingMode, Signed, Zero};
+
+/// Significant digits kept after each operation (mathjs `precision: 64`).
+pub const PRECISION: u64 = 64;
+/// History is capped like `CalculatorRecord`'s MAX_RECORDS.
+pub const MAX_RECORDS: usize = 100;
+/// Results whose decimal exponent leaves ±MAX_EXPONENT are an overflow.
+pub const MAX_EXPONENT: i64 = 1000;
+/// Digits a user can type into one number.
+pub const MAX_INPUT_DIGITS: usize = 20;
+/// Significant digits shown for a result (the display rounds, the value keeps 64).
+pub const DISPLAY_DIGITS: usize = 16;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BinaryOp {
+    Add,
+    Sub,
+    Mul,
+    Div,
+}
+
+impl BinaryOp {
+    pub fn symbol(self) -> &'static str {
+        match self {
+            BinaryOp::Add => "+",
+            BinaryOp::Sub => "−",
+            BinaryOp::Mul => "×",
+            BinaryOp::Div => "÷",
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum UnaryOp {
+    Square,
+    Sqrt,
+    Reciprocal,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum CalcError {
+    DivideByZero,
+    NegativeRoot,
+    Overflow,
+}
+
+impl fmt::Display for CalcError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            CalcError::DivideByZero => f.write_str("Cannot divide by zero"),
+            CalcError::NegativeRoot => f.write_str("Root of a negative number"),
+            CalcError::Overflow => f.write_str("Result is too large"),
+        }
+    }
+}
+
+impl std::error::Error for CalcError {}
+
+/// What a history entry did.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum RecordKind {
+    Binary(BinaryOp),
+    Unary(UnaryOp),
+    /// `a × b %` or `a ÷ b %`
+    Percent(BinaryOp),
+}
+
+/// One history entry. Numbers are plain decimal strings.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Record {
+    pub kind: RecordKind,
+    pub left: String,
+    pub argument: Option<String>,
+    pub result: String,
+}
+
+impl Record {
+    /// Left side as shown in the history list, e.g. `12 + 3`, `5²`, `√16`.
+    pub fn expression(&self) -> String {
+        let l = format_number(&self.left);
+        let a = self.argument.as_deref().map(format_number).unwrap_or_default();
+        match &self.kind {
+            RecordKind::Binary(op) => format!("{l} {} {a}", op.symbol()),
+            RecordKind::Percent(op) => format!("{l} {} {a}%", op.symbol()),
+            RecordKind::Unary(UnaryOp::Square) => format!("({l})²"),
+            RecordKind::Unary(UnaryOp::Sqrt) => format!("√({l})"),
+            RecordKind::Unary(UnaryOp::Reciprocal) => format!("1/({l})"),
+        }
+    }
+}
+
+fn round(n: BigDecimal) -> BigDecimal {
+    let prec = NonZeroU64::new(PRECISION).expect("non-zero precision");
+    n.with_precision_round(prec, RoundingMode::HalfUp).normalized()
+}
+
+/// Decimal exponent of the leading digit: 1234 → 3, 0.05 → -2. Zero → 0.
+fn magnitude(n: &BigDecimal) -> i64 {
+    if n.is_zero() {
+        return 0;
+    }
+    let (int, scale) = n.as_bigint_and_exponent();
+    let digits = int.magnitude().to_string().len() as i64;
+    digits - 1 - scale
+}
+
+/// Reject results too large to show or to keep computing with; a tiny
+/// result flushes to zero.
+fn checked(n: BigDecimal) -> Result<BigDecimal, CalcError> {
+    let n = round(n);
+    let m = magnitude(&n);
+    if m > MAX_EXPONENT {
+        Err(CalcError::Overflow)
+    } else if m < -MAX_EXPONENT {
+        Ok(BigDecimal::zero())
+    } else {
+        Ok(n)
+    }
+}
+
+/// Canonical plain string of a number (`toFixed()` equivalent).
+fn plain(n: &BigDecimal) -> String {
+    if n.is_zero() {
+        return "0".into();
+    }
+    n.normalized().to_plain_string()
+}
+
+fn parse(s: &str) -> BigDecimal {
+    let t = s.trim_end_matches('.');
+    let t = if t.is_empty() || t == "-" { "0" } else { t };
+    BigDecimal::from_str(t).unwrap_or_else(|_| BigDecimal::zero())
+}
+
+fn binary(op: BinaryOp, a: &BigDecimal, b: &BigDecimal) -> Result<BigDecimal, CalcError> {
+    checked(match op {
+        BinaryOp::Add => a + b,
+        BinaryOp::Sub => a - b,
+        BinaryOp::Mul => a * b,
+        BinaryOp::Div => {
+            if b.is_zero() {
+                return Err(CalcError::DivideByZero);
+            }
+            a / b
+        }
+    })
+}
+
+fn unary(op: UnaryOp, n: &BigDecimal) -> Result<BigDecimal, CalcError> {
+    checked(match op {
+        UnaryOp::Square => n.square(),
+        UnaryOp::Sqrt => {
+            if n.is_negative() {
+                return Err(CalcError::NegativeRoot);
+            }
+            n.sqrt().unwrap_or_else(BigDecimal::zero)
+        }
+        UnaryOp::Reciprocal => {
+            if n.is_zero() {
+                return Err(CalcError::DivideByZero);
+            }
+            BigDecimal::from(1) / n
+        }
+    })
+}
+
+/// The calculator state machine (CalculatorState + InputHandler +
+/// OperationHandler in the TypeScript core).
+#[derive(Clone, Debug)]
+pub struct Calculator {
+    previous: BigDecimal,
+    repeated: BigDecimal,
+    operator: Option<BinaryOp>,
+    buffer_reset: bool,
+    current: BigDecimal,
+    buffer: String,
+    /// Last binary calculation, used by `%`.
+    snapshot: Option<(BigDecimal, BigDecimal)>,
+    /// Newest first.
+    records: Vec<Record>,
+}
+
+impl Default for Calculator {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl Calculator {
+    pub fn new() -> Self {
+        Self {
+            previous: BigDecimal::zero(),
+            repeated: BigDecimal::zero(),
+            operator: None,
+            buffer_reset: false,
+            current: BigDecimal::zero(),
+            buffer: "0".into(),
+            snapshot: None,
+            records: Vec::new(),
+        }
+    }
+
+    // ---- read side -------------------------------------------------------
+
+    /// The text being typed, raw (no grouping), e.g. `"-12.5"` or `"3."`.
+    pub fn input_buffer(&self) -> &str {
+        &self.buffer
+    }
+    pub fn current_number(&self) -> String {
+        plain(&self.current)
+    }
+    pub fn previous_number(&self) -> String {
+        plain(&self.previous)
+    }
+    pub fn operator(&self) -> Option<BinaryOp> {
+        self.operator
+    }
+    pub fn records(&self) -> &[Record] {
+        &self.records
+    }
+    /// The pending expression shown above the display, e.g. `12 +`.
+    pub fn pending_expression(&self) -> Option<String> {
+        self.operator
+            .map(|op| format!("{} {}", format_number(&plain(&self.previous)), op.symbol()))
+    }
+
+    // ---- input -----------------------------------------------------------
+
+    pub fn add_digit(&mut self, digit: u8) {
+        let d = char::from(b'0' + digit.min(9));
+        let typed = self.buffer.chars().filter(char::is_ascii_digit).count();
+        if !self.buffer_reset && self.buffer != "0" && typed >= MAX_INPUT_DIGITS {
+            return;
+        }
+        if self.buffer == "0" || self.buffer_reset {
+            self.buffer = d.to_string();
+            self.buffer_reset = false;
+        } else {
+            self.buffer.push(d);
+        }
+        self.sync_from_buffer();
+    }
+
+    pub fn add_dot(&mut self) {
+        if self.buffer_reset {
+            self.buffer = "0.".into();
+            self.buffer_reset = false;
+        } else if !self.buffer.contains('.') {
+            self.buffer.push('.');
+        }
+    }
+
+    pub fn delete_digit_or_dot(&mut self) {
+        let chars = self.buffer.trim_start_matches('-').chars().count();
+        if chars <= 1 || self.buffer == "-0" {
+            self.buffer = "0".into();
+        } else {
+            self.buffer.pop();
+        }
+        self.sync_from_buffer();
+    }
+
+    pub fn change_sign(&mut self) {
+        if self.buffer != "0" {
+            self.buffer = match self.buffer.strip_prefix('-') {
+                Some(rest) => rest.to_string(),
+                None => format!("-{}", self.buffer),
+            };
+        }
+        self.sync_from_buffer();
+    }
+
+    /// Paste: keep digits, one dot and a leading minus (filterNumberCharacters).
+    pub fn paste(&mut self, text: &str) {
+        let negative = text.trim_start().starts_with('-');
+        let only: String = text.chars().filter(|c| c.is_ascii_digit() || *c == '.').collect();
+        let mut parts = only.splitn(2, '.');
+        let int = parts.next().filter(|s| !s.is_empty()).unwrap_or("0");
+        let mut out = int.to_string();
+        if let Some(frac) = parts.next() {
+            out.push('.');
+            out.push_str(&frac.replace('.', ""));
+        }
+        if negative {
+            out.insert(0, '-');
+        }
+        self.buffer = out;
+        self.buffer_reset = false;
+        self.sync_from_buffer();
+    }
+
+    pub fn reset(&mut self) {
+        let records = std::mem::take(&mut self.records);
+        *self = Self::new();
+        self.records = records;
+    }
+
+    pub fn clear_records(&mut self) {
+        self.records.clear();
+    }
+
+    // ---- operations ------------------------------------------------------
+
+    pub fn binary(&mut self, op: BinaryOp) -> Result<(), CalcError> {
+        if self.operator.is_none() {
+            self.previous = self.current.clone();
+        } else {
+            self.pre_calculate()?;
+            self.current = self.previous.clone();
+        }
+        self.operator = Some(op);
+        self.buffer_reset = true;
+        self.sync_to_buffer();
+        Ok(())
+    }
+
+    pub fn equal(&mut self) -> Result<(), CalcError> {
+        if self.operator.is_none() {
+            self.previous = self.current.clone();
+        } else {
+            self.pre_calculate()?;
+            self.current = self.previous.clone();
+            self.operator = None;
+            self.buffer_reset = true;
+            self.repeated = BigDecimal::zero();
+        }
+        self.sync_to_buffer();
+        Ok(())
+    }
+
+    pub fn unary(&mut self, op: UnaryOp) -> Result<(), CalcError> {
+        let result = unary(op, &self.current)?;
+        self.push_record(Record {
+            kind: RecordKind::Unary(op),
+            left: plain(&self.current),
+            argument: None,
+            result: plain(&result),
+        });
+        self.current = result;
+        self.repeated = BigDecimal::zero();
+        self.buffer_reset = true;
+        self.sync_to_buffer();
+        Ok(())
+    }
+
+    /// `%` only acts after `×` or `÷` (CalculatorOperationHandler.percent).
+    pub fn percent(&mut self) -> Result<(), CalcError> {
+        let Some(op @ (BinaryOp::Mul | BinaryOp::Div)) = self.operator else {
+            return Ok(());
+        };
+        // Nothing typed after the operator (`5 × %`): no calculation runs,
+        // so there is no record to replace. The TS core removed the newest
+        // record anyway; here only the record this call made is replaced.
+        let before = self.records.len();
+        self.snapshot = None;
+        self.pre_calculate()?;
+        if self.records.len() > before {
+            self.records.remove(0);
+        }
+        let (left, arg) = self
+            .snapshot
+            .take()
+            .unwrap_or_else(|| (self.previous.clone(), self.current.clone()));
+        let hundred = BigDecimal::from(100);
+        let result = checked(match op {
+            BinaryOp::Div => &self.previous * &hundred,
+            _ => &self.previous / &hundred,
+        })?;
+        self.push_record(Record {
+            kind: RecordKind::Percent(op),
+            left: plain(&left),
+            argument: Some(plain(&arg)),
+            result: plain(&result),
+        });
+        self.previous = result.clone();
+        self.current = result;
+        self.operator = None;
+        self.repeated = BigDecimal::zero();
+        self.buffer_reset = true;
+        self.sync_to_buffer();
+        Ok(())
+    }
+
+    // ---- internals -------------------------------------------------------
+
+    fn pre_calculate(&mut self) -> Result<(), CalcError> {
+        let Some(op) = self.operator else {
+            return Ok(());
+        };
+        let arg = if self.buffer_reset {
+            self.repeated.clone()
+        } else {
+            self.current.clone()
+        };
+        if self.buffer_reset && arg.is_zero() {
+            return Ok(());
+        }
+        let result = binary(op, &self.previous, &arg)?;
+        if !self.buffer_reset {
+            self.repeated = arg.clone();
+        }
+        self.push_record(Record {
+            kind: RecordKind::Binary(op),
+            left: plain(&self.previous),
+            argument: Some(plain(&arg)),
+            result: plain(&result),
+        });
+        self.snapshot = Some((self.previous.clone(), arg));
+        self.previous = result;
+        Ok(())
+    }
+
+    fn push_record(&mut self, record: Record) {
+        self.records.insert(0, record);
+        self.records.truncate(MAX_RECORDS);
+    }
+
+    fn sync_from_buffer(&mut self) {
+        self.current = parse(&self.buffer);
+    }
+
+    fn sync_to_buffer(&mut self) {
+        self.buffer = plain(&self.current);
+    }
+}
+
+/// The text the main display shows for a number: up to [`DISPLAY_DIGITS`]
+/// significant digits, grouped; scientific (`1.2345e+40`) when it cannot fit.
+pub fn display_number(raw: &str) -> String {
+    let n = parse(raw);
+    if n.is_zero() {
+        return "0".into();
+    }
+    let m = magnitude(&n);
+    let max = DISPLAY_DIGITS as i64;
+    if (-5..max).contains(&m) {
+        // keep `max` significant digits, as fraction digits after the point
+        let scale = (max - 1 - m).max(0);
+        let r = n.with_scale_round(scale, RoundingMode::HalfUp);
+        if magnitude(&r) < max {
+            return format_number(&plain(&r));
+        }
+    }
+    let mantissa_digits = NonZeroU64::new(10).expect("non-zero");
+    let r = n.with_precision_round(mantissa_digits, RoundingMode::HalfUp);
+    let m = magnitude(&r);
+    let (int, _) = r.normalized().as_bigint_and_exponent();
+    let digits = int.magnitude().to_string();
+    let sign = if r.is_negative() { "-" } else { "" };
+    let (head, tail) = digits.split_at(1);
+    let tail = tail.trim_end_matches('0');
+    let dot = if tail.is_empty() { "" } else { "." };
+    format!("{sign}{head}{dot}{tail}e{m:+}")
+}
+
+/// What the display shows: while typing, the typed text (grouped);
+/// after an operation, the rounded result.
+impl Calculator {
+    pub fn display(&self) -> String {
+        if self.buffer_reset || self.buffer.chars().filter(char::is_ascii_digit).count() > DISPLAY_DIGITS {
+            display_number(&self.buffer)
+        } else {
+            format_number(&self.buffer)
+        }
+    }
+}
+
+/// Group the integer part by thousands (`1234567.5` → `1,234,567.5`).
+/// Keeps a trailing dot so typing `3.` shows `3.`.
+pub fn format_number(raw: &str) -> String {
+    let (sign, rest) = match raw.strip_prefix('-') {
+        Some(r) => ("-", r),
+        None => ("", raw),
+    };
+    let (int, frac) = match rest.find('.') {
+        Some(i) => (&rest[..i], Some(&rest[i..])),
+        None => (rest, None),
+    };
+    let mut grouped = String::with_capacity(int.len() + int.len() / 3);
+    for (i, c) in int.chars().enumerate() {
+        if i > 0 && (int.len() - i) % 3 == 0 {
+            grouped.push(',');
+        }
+        grouped.push(c);
+    }
+    format!("{sign}{grouped}{}", frac.unwrap_or(""))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn typed(c: &mut Calculator, s: &str) {
+        for ch in s.chars() {
+            match ch {
+                '0'..='9' => c.add_digit(ch as u8 - b'0'),
+                '.' => c.add_dot(),
+                _ => unreachable!(),
+            }
+        }
+    }
+
+    #[test]
+    fn initial_state() {
+        let c = Calculator::new();
+        assert_eq!(c.current_number(), "0");
+        assert_eq!(c.input_buffer(), "0");
+        assert_eq!(c.operator(), None);
+        assert!(c.records().is_empty());
+    }
+
+    #[test]
+    fn digits_dot_sign_backspace() {
+        let mut c = Calculator::new();
+        typed(&mut c, "123");
+        assert_eq!(c.current_number(), "123");
+        let mut c = Calculator::new();
+        typed(&mut c, "3.14");
+        assert_eq!(c.current_number(), "3.14");
+        c.change_sign();
+        assert_eq!(c.input_buffer(), "-3.14");
+        c.delete_digit_or_dot();
+        c.delete_digit_or_dot();
+        assert_eq!(c.input_buffer(), "-3.");
+        c.delete_digit_or_dot();
+        c.delete_digit_or_dot();
+        assert_eq!(c.input_buffer(), "0");
+    }
+
+    #[test]
+    fn basic_binary() {
+        for (a, op, b, want) in [
+            ("3", BinaryOp::Add, "4", "7"),
+            ("10", BinaryOp::Sub, "3", "7"),
+            ("6", BinaryOp::Mul, "7", "42"),
+            ("20", BinaryOp::Div, "4", "5"),
+        ] {
+            let mut c = Calculator::new();
+            typed(&mut c, a);
+            c.binary(op).unwrap();
+            typed(&mut c, b);
+            c.equal().unwrap();
+            assert_eq!(c.current_number(), want);
+        }
+    }
+
+    #[test]
+    fn divide_by_zero_is_an_error() {
+        let mut c = Calculator::new();
+        typed(&mut c, "5");
+        c.binary(BinaryOp::Div).unwrap();
+        typed(&mut c, "0");
+        assert_eq!(c.equal(), Err(CalcError::DivideByZero));
+        assert!(c.records().is_empty());
+    }
+
+    #[test]
+    fn chained_operations() {
+        // 1 + 2 + 3 = 6
+        let mut c = Calculator::new();
+        typed(&mut c, "1");
+        c.binary(BinaryOp::Add).unwrap();
+        typed(&mut c, "2");
+        c.binary(BinaryOp::Add).unwrap();
+        assert_eq!(c.current_number(), "3");
+        typed(&mut c, "3");
+        c.equal().unwrap();
+        assert_eq!(c.current_number(), "6");
+        // 2 × 3 + 4 = 10 (left to right, like the TS core)
+        let mut c = Calculator::new();
+        typed(&mut c, "2");
+        c.binary(BinaryOp::Mul).unwrap();
+        typed(&mut c, "3");
+        c.binary(BinaryOp::Add).unwrap();
+        typed(&mut c, "4");
+        c.equal().unwrap();
+        assert_eq!(c.current_number(), "10");
+    }
+
+    #[test]
+    fn records_newest_first() {
+        let mut c = Calculator::new();
+        typed(&mut c, "3");
+        c.binary(BinaryOp::Add).unwrap();
+        typed(&mut c, "4");
+        c.equal().unwrap();
+        c.unary(UnaryOp::Square).unwrap();
+        assert_eq!(c.records().len(), 2);
+        assert_eq!(c.records()[0].expression(), "(7)²");
+        assert_eq!(c.records()[0].result, "49");
+        assert_eq!(c.records()[1].expression(), "3 + 4");
+    }
+
+    #[test]
+    fn unary_ops() {
+        let mut c = Calculator::new();
+        typed(&mut c, "5");
+        c.unary(UnaryOp::Square).unwrap();
+        assert_eq!(c.current_number(), "25");
+        let mut c = Calculator::new();
+        typed(&mut c, "16");
+        c.unary(UnaryOp::Sqrt).unwrap();
+        assert_eq!(c.current_number(), "4");
+        let mut c = Calculator::new();
+        typed(&mut c, "4");
+        c.unary(UnaryOp::Reciprocal).unwrap();
+        assert_eq!(c.current_number(), "0.25");
+        // digit after a unary result starts a new number
+        c.add_digit(7);
+        assert_eq!(c.input_buffer(), "7");
+    }
+
+    #[test]
+    fn unary_errors() {
+        let mut c = Calculator::new();
+        assert_eq!(c.unary(UnaryOp::Reciprocal), Err(CalcError::DivideByZero));
+        typed(&mut c, "9");
+        c.change_sign();
+        assert_eq!(c.unary(UnaryOp::Sqrt), Err(CalcError::NegativeRoot));
+        assert_eq!(c.current_number(), "-9");
+    }
+
+    #[test]
+    fn percent_after_div_and_mul() {
+        let mut c = Calculator::new();
+        typed(&mut c, "50");
+        c.binary(BinaryOp::Div).unwrap();
+        typed(&mut c, "200");
+        c.percent().unwrap();
+        assert_eq!(c.current_number(), "25");
+        assert_eq!(c.records().len(), 1);
+        assert_eq!(c.records()[0].expression(), "50 ÷ 200%");
+
+        let mut c = Calculator::new();
+        typed(&mut c, "200");
+        c.binary(BinaryOp::Mul).unwrap();
+        typed(&mut c, "10");
+        c.percent().unwrap();
+        assert_eq!(c.current_number(), "20");
+        assert_eq!(c.operator(), None);
+    }
+
+    #[test]
+    fn percent_after_add_does_nothing() {
+        let mut c = Calculator::new();
+        typed(&mut c, "100");
+        c.binary(BinaryOp::Add).unwrap();
+        typed(&mut c, "10");
+        c.percent().unwrap();
+        assert_eq!(c.operator(), Some(BinaryOp::Add));
+        assert_eq!(c.current_number(), "10");
+    }
+
+    #[test]
+    fn equal_after_equal_keeps_result() {
+        // 2 + 3 = = → 8
+        let mut c = Calculator::new();
+        typed(&mut c, "2");
+        c.binary(BinaryOp::Add).unwrap();
+        typed(&mut c, "3");
+        c.equal().unwrap();
+        assert_eq!(c.current_number(), "5");
+        // The TS core clears `repeated` on `=`, so a second `=` does not
+        // repeat `+ 3`; it only copies current to previous.
+        c.equal().unwrap();
+        assert_eq!(c.current_number(), "5");
+    }
+
+    #[test]
+    fn operator_then_operator_does_not_calculate_twice() {
+        // 5 + + → pending 5 +, then 2 = → 7 (repeated is 0 so the second + is skipped)
+        let mut c = Calculator::new();
+        typed(&mut c, "5");
+        c.binary(BinaryOp::Add).unwrap();
+        c.binary(BinaryOp::Add).unwrap();
+        assert_eq!(c.records().len(), 0);
+        typed(&mut c, "2");
+        c.equal().unwrap();
+        assert_eq!(c.current_number(), "7");
+    }
+
+    #[test]
+    fn precision_64_digits() {
+        let mut c = Calculator::new();
+        typed(&mut c, "1");
+        c.binary(BinaryOp::Div).unwrap();
+        typed(&mut c, "3");
+        c.equal().unwrap();
+        let n = c.current_number();
+        assert_eq!(n.len(), 2 + 64, "0. + 64 digits: {n}");
+        assert!(n.ends_with('3'));
+        // 0.1 + 0.2 is exact in decimal
+        let mut c = Calculator::new();
+        typed(&mut c, "0.1");
+        c.binary(BinaryOp::Add).unwrap();
+        typed(&mut c, "0.2");
+        c.equal().unwrap();
+        assert_eq!(c.current_number(), "0.3");
+    }
+
+    #[test]
+    fn repeated_square_stays_bounded() {
+        let mut c = Calculator::new();
+        typed(&mut c, "99");
+        for _ in 0..8 {
+            c.unary(UnaryOp::Square).unwrap();
+        }
+        let digits = c.current_number().chars().filter(|ch| ch.is_ascii_digit()).count();
+        assert!(digits > 64, "integer part grows, significant digits stay 64");
+    }
+
+    #[test]
+    fn paste_filters() {
+        let mut c = Calculator::new();
+        c.paste("-1,234.5.6 kg");
+        assert_eq!(c.input_buffer(), "-1234.56");
+        assert_eq!(c.current_number(), "-1234.56");
+    }
+
+    #[test]
+    fn grouping() {
+        assert_eq!(format_number("1234567.891"), "1,234,567.891");
+        assert_eq!(format_number("-1000"), "-1,000");
+        assert_eq!(format_number("999"), "999");
+        assert_eq!(format_number("3."), "3.");
+    }
+
+    #[test]
+    fn percent_with_nothing_typed_does_not_panic_or_eat_history() {
+        let mut c = Calculator::new();
+        typed(&mut c, "2");
+        c.unary(UnaryOp::Square).unwrap();
+        // 5 × %  — no argument typed
+        c.reset();
+        typed(&mut c, "5");
+        c.binary(BinaryOp::Mul).unwrap();
+        c.percent().unwrap();
+        assert_eq!(c.current_number(), "0.05");
+        assert_eq!(c.records().len(), 2, "the x² record survives");
+        assert_eq!(c.records()[1].expression(), "(2)²");
+        let mut c = Calculator::new();
+        c.binary(BinaryOp::Div).unwrap();
+        c.percent().unwrap();
+        assert_eq!(c.current_number(), "0");
+    }
+
+    #[test]
+    fn huge_results_overflow_instead_of_growing() {
+        let mut c = Calculator::new();
+        typed(&mut c, "99");
+        let mut err = None;
+        for _ in 0..20 {
+            if let Err(e) = c.unary(UnaryOp::Square) {
+                err = Some(e);
+                break;
+            }
+        }
+        assert_eq!(err, Some(CalcError::Overflow));
+        assert!(c.current_number().len() < 1100);
+    }
+
+    #[test]
+    fn typing_is_capped() {
+        let mut c = Calculator::new();
+        for _ in 0..30 {
+            c.add_digit(9);
+        }
+        assert_eq!(c.input_buffer().len(), MAX_INPUT_DIGITS);
+    }
+
+    #[test]
+    fn display_rounds_to_fit() {
+        assert_eq!(display_number("0.3333333333333333333333333333333333333333333333333333333333333333"), "0.3333333333333333");
+        assert_eq!(display_number("0.6666666666666666666666666666666666666666666666666666666666666667"), "0.6666666666666667");
+        assert_eq!(display_number("1234567.891"), "1,234,567.891");
+        assert_eq!(display_number("-42"), "-42");
+        assert_eq!(display_number("12345678901234567890"), "1.234567890e+19".replace("890e", "89e"));
+        assert_eq!(display_number("0.0000001234"), "1.234e-7");
+        assert_eq!(display_number("0.00001234"), "0.00001234");
+        assert_eq!(display_number("1e40"), "1e+40");
+        let mut c = Calculator::new();
+        typed(&mut c, "1");
+        c.binary(BinaryOp::Div).unwrap();
+        typed(&mut c, "3");
+        c.equal().unwrap();
+        assert_eq!(c.display(), "0.3333333333333333");
+        typed(&mut c, "3.");
+        assert_eq!(c.display(), "3.");
+    }
+
+    #[test]
+    fn reset_keeps_history() {
+        let mut c = Calculator::new();
+        typed(&mut c, "2");
+        c.unary(UnaryOp::Square).unwrap();
+        c.reset();
+        assert_eq!(c.current_number(), "0");
+        assert_eq!(c.records().len(), 1);
+    }
+}

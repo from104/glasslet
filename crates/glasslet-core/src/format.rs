@@ -1,0 +1,375 @@
+//! Number format settings and the settings file.
+//!
+//! The settings file has the shape of QCalc's settings export
+//! (`useSettingsManager.ts`, schemaVersion 2), so a QCalc export imports
+//! as is, and Glasslet keeps its own extras under `"glasslet"`.
+
+use std::num::NonZeroU64;
+use std::str::FromStr;
+
+use bigdecimal::{BigDecimal, RoundingMode, Zero};
+use serde_json::{Map, Value, json};
+
+use crate::history;
+use crate::{DISPLAY_DIGITS, Record};
+
+/// QCalc `DECIMAL_PLACES`: setting level → places (−1 = as many as needed).
+pub const DECIMAL_PLACES: [i32; 7] = [-1, 0, 2, 4, 6, 8, 16];
+
+/// How numbers are written: QCalc `useGrouping`, `groupingUnit`, `decimalPlaces`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct NumberFormat {
+    pub use_grouping: bool,
+    /// 3 (1,000,000) or 4 (100,0000).
+    pub grouping_unit: u8,
+    /// Level −1..=5, an index into [`DECIMAL_PLACES`] shifted by one.
+    pub decimal_level: i8,
+}
+
+impl Default for NumberFormat {
+    fn default() -> Self {
+        Self { use_grouping: true, grouping_unit: 3, decimal_level: -1 }
+    }
+}
+
+impl NumberFormat {
+    pub fn places(&self) -> i32 {
+        DECIMAL_PLACES[(self.decimal_level.clamp(-1, 5) + 1) as usize]
+    }
+
+    /// Group the integer part; keeps a trailing dot while typing.
+    pub fn group(&self, raw: &str) -> String {
+        let (sign, rest) = raw.strip_prefix('-').map_or(("", raw), |r| ("-", r));
+        let (int, frac) = rest.find('.').map_or((rest, ""), |i| (&rest[..i], &rest[i..]));
+        if !self.use_grouping || int.contains('e') {
+            return raw.to_string();
+        }
+        let unit = self.grouping_unit.clamp(3, 4) as usize;
+        let mut out = String::with_capacity(raw.len() + int.len() / unit);
+        out.push_str(sign);
+        for (i, c) in int.chars().enumerate() {
+            if i > 0 && (int.len() - i) % unit == 0 {
+                out.push(',');
+            }
+            out.push(c);
+        }
+        out.push_str(frac);
+        out
+    }
+
+    /// A result as shown: fixed places when set (half-even, padded, as
+    /// `formatDecimalPlaces`), else up to 16 significant digits; scientific
+    /// when it cannot fit.
+    pub fn number(&self, raw: &str) -> String {
+        let places = self.places();
+        let n = BigDecimal::from_str(raw.trim_end_matches('.')).unwrap_or_else(|_| BigDecimal::zero());
+        if places >= 0 && !n.is_zero() && magnitude(&n) < DISPLAY_DIGITS as i64 {
+            let r = n.with_scale_round(places as i64, RoundingMode::HalfEven);
+            let s = r.to_plain_string();
+            let s = if s.starts_with("-") && s.trim_start_matches(['-', '0', '.']).is_empty() { s[1..].to_string() } else { s };
+            return self.group(&s);
+        }
+        let shown = scientific_or_plain(&n);
+        self.group(&shown)
+    }
+}
+
+fn magnitude(n: &BigDecimal) -> i64 {
+    if n.is_zero() {
+        return 0;
+    }
+    let (int, scale) = n.as_bigint_and_exponent();
+    int.magnitude().to_string().len() as i64 - 1 - scale
+}
+
+/// Up to 16 significant digits, or `1.2345e+40` when that cannot fit.
+fn scientific_or_plain(n: &BigDecimal) -> String {
+    if n.is_zero() {
+        return "0".into();
+    }
+    let m = magnitude(n);
+    let max = DISPLAY_DIGITS as i64;
+    if (-5..max).contains(&m) {
+        let r = n.with_scale_round((max - 1 - m).max(0), RoundingMode::HalfUp);
+        if magnitude(&r) < max {
+            return r.normalized().to_plain_string();
+        }
+    }
+    let r = n.with_precision_round(NonZeroU64::new(10).expect("non-zero"), RoundingMode::HalfUp);
+    let m = magnitude(&r);
+    let (int, _) = r.normalized().as_bigint_and_exponent();
+    let digits = int.magnitude().to_string();
+    let sign = if int.sign() == bigdecimal::num_bigint::Sign::Minus { "-" } else { "" };
+    let (head, tail) = digits.split_at(1);
+    let tail = tail.trim_end_matches('0');
+    let dot = if tail.is_empty() { "" } else { "." };
+    format!("{sign}{head}{dot}{tail}e{m:+}")
+}
+
+/// Everything Glasslet remembers between runs, apart from the history.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Prefs {
+    pub format: NumberFormat,
+    /// History text size, 0..=2 (QCalc `recordFontSize`).
+    pub record_font_size: u8,
+    pub shift_locked: bool,
+    pub memory: Option<String>,
+    pub tint: i32,
+    pub window: Option<(u32, u32)>,
+    pub history_open: bool,
+}
+
+impl Default for Prefs {
+    fn default() -> Self {
+        Self {
+            format: NumberFormat::default(),
+            record_font_size: 1,
+            shift_locked: false,
+            memory: None,
+            tint: 0,
+            window: None,
+            history_open: false,
+        }
+    }
+}
+
+fn get<'a>(v: &'a Value, path: &[&str]) -> Option<&'a Value> {
+    path.iter().try_fold(v, |v, k| v.get(k))
+}
+
+/// QCalc stores numbers in JSON either as numbers or strings.
+fn int(v: Option<&Value>) -> Option<i64> {
+    match v? {
+        Value::Number(n) => n.as_i64(),
+        Value::String(s) => s.parse().ok(),
+        _ => None,
+    }
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub struct SettingsError;
+
+impl std::fmt::Display for SettingsError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Not a QCalc/Glasslet settings file")
+    }
+}
+
+impl Prefs {
+    /// Read a Glasslet settings file or a QCalc settings export. Missing
+    /// keys keep their current value. Records inside (QCalc `calc.records`)
+    /// come back separately, newest first.
+    pub fn merge_json(&mut self, text: &str) -> Result<Option<Vec<Record>>, SettingsError> {
+        let v: Value = serde_json::from_str(text).map_err(|_| SettingsError)?;
+        if !v.is_object() || !(v.get("settings").is_some() || v.get("glasslet").is_some()) {
+            return Err(SettingsError);
+        }
+        // QCalc with numberFormatPerCalculator keeps the standard calculator's
+        // format under settings.calc.
+        let per_calc = get(&v, &["settings", "numberFormatPerCalculator"]) == Some(&Value::Bool(true));
+        let fmt = if per_calc { get(&v, &["settings", "calc"]) } else { v.get("settings") };
+        if let Some(f) = fmt {
+            if let Some(b) = f.get("useGrouping").and_then(Value::as_bool) {
+                self.format.use_grouping = b;
+            }
+            if let Some(u) = int(f.get("groupingUnit")).filter(|u| matches!(u, 3 | 4)) {
+                self.format.grouping_unit = u as u8;
+            }
+            if let Some(d) = int(f.get("decimalPlaces")).filter(|d| (-1..=5).contains(d)) {
+                self.format.decimal_level = d as i8;
+            }
+        }
+        if let Some(s) = int(get(&v, &["settings", "recordFontSize"])).filter(|s| (0..=2).contains(s)) {
+            self.record_font_size = s as u8;
+        }
+        if let Some(b) = get(&v, &["calc", "isShiftLocked"]).and_then(Value::as_bool) {
+            self.shift_locked = b;
+        }
+        if let Some(m) = get(&v, &["calc", "memory"]) {
+            self.memory = m.as_str().filter(|s| !s.is_empty()).map(Into::into);
+        }
+        if let Some(g) = v.get("glasslet") {
+            if let Some(t) = int(g.get("tint")) {
+                self.tint = t as i32;
+            }
+            if let (Some(w), Some(h)) = (int(g.get("width")), int(g.get("height"))) {
+                self.window = Some((w.clamp(200, 10_000) as u32, h.clamp(200, 10_000) as u32));
+            }
+            if let Some(b) = g.get("historyOpen").and_then(Value::as_bool) {
+                self.history_open = b;
+            }
+        }
+        Ok(get(&v, &["calc", "records"]).and_then(Value::as_array).map(|a| records_from_json(a)))
+    }
+
+    /// The settings file. With `records`, the history goes inside too, as a
+    /// QCalc export has it (for the settings export, not the saved file).
+    pub fn to_json(&self, records: Option<&[Record]>) -> String {
+        let mut calc = Map::new();
+        calc.insert("isShiftLocked".into(), json!(self.shift_locked));
+        calc.insert("memory".into(), json!(self.memory.clone().unwrap_or_default()));
+        if let Some(rs) = records {
+            calc.insert("records".into(), Value::Array(rs.iter().map(record_to_json).collect()));
+        }
+        let mut g = Map::new();
+        g.insert("tint".into(), json!(self.tint));
+        g.insert("historyOpen".into(), json!(self.history_open));
+        if let Some((w, h)) = self.window {
+            g.insert("width".into(), json!(w));
+            g.insert("height".into(), json!(h));
+        }
+        let v = json!({
+            "schemaVersion": 2,
+            "app": "glasslet",
+            "settings": {
+                "useGrouping": self.format.use_grouping,
+                "groupingUnit": self.format.grouping_unit,
+                "decimalPlaces": self.format.decimal_level,
+                "recordFontSize": self.record_font_size,
+                "numberFormatPerCalculator": false,
+            },
+            "calc": Value::Object(calc),
+            "glasslet": Value::Object(g),
+        });
+        serde_json::to_string_pretty(&v).unwrap_or_default()
+    }
+}
+
+fn text(v: Option<&Value>) -> String {
+    match v {
+        Some(Value::String(s)) => s.clone(),
+        Some(Value::Number(n)) => n.to_string(),
+        _ => String::new(),
+    }
+}
+
+/// QCalc `ResultRecord` objects → records, skipping broken ones.
+fn records_from_json(a: &[Value]) -> Vec<Record> {
+    a.iter()
+        .filter_map(|r| {
+            let cr = r.get("calculationResult")?;
+            let result = text(cr.get("resultNumber"));
+            if result.is_empty() {
+                return None;
+            }
+            let op = match cr.get("operator") {
+                Some(Value::Array(parts)) => parts.iter().map(|p| text(Some(p))).collect::<Vec<_>>().join(","),
+                other => text(other),
+            };
+            let arg = text(cr.get("argumentNumber"));
+            Some(Record {
+                kind: history::kind(&op),
+                left: text(cr.get("previousNumber")),
+                argument: (!arg.is_empty()).then_some(arg),
+                result,
+                id: 0,
+                memo: text(r.get("memo")),
+                timestamp: int(r.get("timestamp")).unwrap_or(0),
+            })
+        })
+        .collect()
+}
+
+fn record_to_json(r: &Record) -> Value {
+    let code = history::code(&r.kind);
+    let op = match code.split_once(',') {
+        Some((a, b)) => json!([a, b]),
+        None => json!(code),
+    };
+    json!({
+        "id": r.id,
+        "calculationResult": {
+            "previousNumber": r.left,
+            "operator": op,
+            "argumentNumber": r.argument.clone().unwrap_or_default(),
+            "resultNumber": r.result,
+        },
+        "memo": r.memo,
+        "timestamp": r.timestamp,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{BinaryOp, RecordKind};
+
+    #[test]
+    fn grouping() {
+        let mut f = NumberFormat::default();
+        assert_eq!(f.group("1234567.891"), "1,234,567.891");
+        assert_eq!(f.group("-123"), "-123");
+        assert_eq!(f.group("3."), "3.");
+        f.grouping_unit = 4;
+        assert_eq!(f.group("123456789"), "1,2345,6789");
+        f.use_grouping = false;
+        assert_eq!(f.group("123456789"), "123456789");
+    }
+
+    #[test]
+    fn decimal_places() {
+        let mut f = NumberFormat::default();
+        assert_eq!(f.number("2.5"), "2.5");
+        f.decimal_level = 0;
+        assert_eq!(f.number("2.5"), "2"); // half-even, as QCalc
+        assert_eq!(f.number("3.5"), "4");
+        f.decimal_level = 1; // 2 places
+        assert_eq!(f.number("1234.5"), "1,234.50");
+        assert_eq!(f.number("0.125"), "0.12");
+        assert_eq!(f.number("-0.001"), "0.00");
+        f.decimal_level = 5; // 16 places
+        assert_eq!(f.number("1"), "1.0000000000000000");
+        f.decimal_level = -1;
+        assert_eq!(f.number("1e40"), "1e+40");
+    }
+
+    #[test]
+    fn qcalc_settings_import() {
+        let qcalc = r#"{"schemaVersion":2,"app":"qcalc","exportedAt":1,
+          "settings":{"useGrouping":true,"groupingUnit":4,"decimalPlaces":2,"recordFontSize":2,
+                      "numberFormatPerCalculator":false,"locale":"ko"},
+          "calc":{"isMemoryVisible":false,"isShiftLocked":true,"records":[
+            {"id":2,"calculationResult":{"previousNumber":"50","operator":["%","×"],"argumentNumber":"10","resultNumber":"5"},"memo":"tip","timestamp":1731400000000},
+            {"id":1,"calculationResult":{"previousNumber":"9","operator":"sqrt","resultNumber":"3"},"memo":"","timestamp":1731300000000}]}}"#;
+        let mut p = Prefs::default();
+        let rs = p.merge_json(qcalc).unwrap().unwrap();
+        assert_eq!(p.format, NumberFormat { use_grouping: true, grouping_unit: 4, decimal_level: 2 });
+        assert_eq!(p.record_font_size, 2);
+        assert!(p.shift_locked);
+        assert_eq!(rs.len(), 2);
+        assert_eq!(rs[0].kind, RecordKind::Percent(BinaryOp::Mul));
+        assert_eq!(rs[0].memo, "tip");
+        assert_eq!(rs[1].argument, None);
+    }
+
+    #[test]
+    fn per_calculator_format() {
+        let qcalc = r#"{"settings":{"useGrouping":true,"numberFormatPerCalculator":true,
+          "calc":{"useGrouping":false,"groupingUnit":3,"decimalPlaces":0}}}"#;
+        let mut p = Prefs::default();
+        assert_eq!(p.merge_json(qcalc).unwrap(), None);
+        assert!(!p.format.use_grouping);
+        assert_eq!(p.format.decimal_level, 0);
+    }
+
+    #[test]
+    fn own_file_round_trip() {
+        let p = Prefs {
+            format: NumberFormat { use_grouping: false, grouping_unit: 4, decimal_level: 3 },
+            record_font_size: 0,
+            shift_locked: true,
+            memory: Some("42.5".into()),
+            tint: 2,
+            window: Some((720, 680)),
+            history_open: true,
+        };
+        let r = Record { kind: RecordKind::Binary(BinaryOp::Sub), left: "5".into(), argument: Some("2".into()), result: "3".into(), memo: "m".into(), timestamp: 9, id: 4 };
+        let text = p.to_json(Some(std::slice::from_ref(&r)));
+        let mut q = Prefs::default();
+        let rs = q.merge_json(&text).unwrap().unwrap();
+        assert_eq!(q, p);
+        assert_eq!(rs, vec![Record { id: 0, ..r }]);
+        assert_eq!(Prefs::default().merge_json("[1]"), Err(SettingsError));
+        assert_eq!(Prefs::default().merge_json("{}"), Err(SettingsError));
+    }
+}

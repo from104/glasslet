@@ -14,6 +14,8 @@ use std::str::FromStr;
 
 use bigdecimal::{BigDecimal, RoundingMode, Signed, Zero};
 
+pub mod format;
+pub mod history;
 pub mod keys;
 pub mod math;
 pub use math::Constant;
@@ -124,6 +126,8 @@ pub enum RecordKind {
     Unary(UnaryOp),
     /// `a × b %` or `a ÷ b %`
     Percent(BinaryOp),
+    /// A QCalc operator code Glasslet cannot run yet (kept from an import).
+    Other(String),
 }
 
 /// One history entry. Numbers are plain decimal strings.
@@ -133,6 +137,10 @@ pub struct Record {
     pub left: String,
     pub argument: Option<String>,
     pub result: String,
+    pub id: u64,
+    pub memo: String,
+    /// Milliseconds since the Unix epoch.
+    pub timestamp: i64,
 }
 
 impl Record {
@@ -154,6 +162,7 @@ impl Record {
             RecordKind::Unary(UnaryOp::Sin) => format!("sin({l}°)"),
             RecordKind::Unary(UnaryOp::Cos) => format!("cos({l}°)"),
             RecordKind::Unary(UnaryOp::Tan) => format!("tan({l}°)"),
+            RecordKind::Other(code) => format!("{l} {code} {a}").trim_end().to_string(),
         }
     }
 }
@@ -258,6 +267,9 @@ pub struct Calculator {
     /// Newest first.
     records: Vec<Record>,
     memory: Option<BigDecimal>,
+    next_id: u64,
+    /// The last deleted record and where it was, for undo.
+    deleted: Option<(usize, Record)>,
 }
 
 impl Default for Calculator {
@@ -278,6 +290,8 @@ impl Calculator {
             snapshot: None,
             records: Vec::new(),
             memory: None,
+            next_id: 1,
+            deleted: None,
         }
     }
 
@@ -378,13 +392,81 @@ impl Calculator {
     pub fn reset(&mut self) {
         let records = std::mem::take(&mut self.records);
         let memory = self.memory.take();
+        let (next_id, deleted) = (self.next_id, self.deleted.take());
         *self = Self::new();
         self.records = records;
         self.memory = memory;
+        self.next_id = next_id;
+        self.deleted = deleted;
     }
 
     pub fn clear_records(&mut self) {
         self.records.clear();
+        self.deleted = None;
+    }
+
+    /// Restore saved memory (persistence, settings import).
+    pub fn set_memory(&mut self, value: Option<&str>) {
+        self.memory = value.map(parse);
+    }
+
+    /// Replace the history, newest first (load, CSV import). Keeps at most
+    /// [`MAX_RECORDS`] and gives every record a fresh, unique id.
+    pub fn load_records(&mut self, records: Vec<Record>) {
+        self.records = records;
+        self.records.truncate(MAX_RECORDS);
+        for r in self.records.iter_mut().rev() {
+            r.id = self.next_id;
+            self.next_id += 1;
+        }
+        self.deleted = None;
+    }
+
+    pub fn record(&self, id: u64) -> Option<&Record> {
+        self.records.iter().find(|r| r.id == id)
+    }
+
+    pub fn set_memo(&mut self, id: u64, memo: &str) -> bool {
+        match self.records.iter_mut().find(|r| r.id == id) {
+            Some(r) => {
+                r.memo = memo.trim().to_string();
+                true
+            }
+            None => false,
+        }
+    }
+
+    pub fn delete_record(&mut self, id: u64) -> bool {
+        match self.records.iter().position(|r| r.id == id) {
+            Some(i) => {
+                self.deleted = Some((i, self.records.remove(i)));
+                true
+            }
+            None => false,
+        }
+    }
+
+    pub fn can_undo_delete(&self) -> bool {
+        self.deleted.is_some()
+    }
+
+    /// Put back the last deleted record. Returns whether there was one.
+    pub fn undo_delete(&mut self) -> bool {
+        match self.deleted.take() {
+            Some((i, r)) => {
+                self.records.insert(i.min(self.records.len()), r);
+                self.records.truncate(MAX_RECORDS);
+                true
+            }
+            None => false,
+        }
+    }
+
+    /// Load a number into the display as a result (history → calculator).
+    pub fn load_number(&mut self, raw: &str) {
+        self.current = parse(raw);
+        self.buffer_reset = true;
+        self.sync_to_buffer();
     }
 
     // ---- operations ------------------------------------------------------
@@ -423,6 +505,7 @@ impl Calculator {
             left: plain(&self.current),
             argument: None,
             result: plain(&result),
+            ..Record::default()
         });
         self.current = result;
         self.repeated = BigDecimal::zero();
@@ -502,6 +585,7 @@ impl Calculator {
             left: plain(&left),
             argument: Some(plain(&arg)),
             result: plain(&result),
+            ..Record::default()
         });
         self.previous = result.clone();
         self.current = result;
@@ -535,13 +619,17 @@ impl Calculator {
             left: plain(&self.previous),
             argument: Some(plain(&arg)),
             result: plain(&result),
+            ..Record::default()
         });
         self.snapshot = Some((self.previous.clone(), arg));
         self.previous = result;
         Ok(())
     }
 
-    fn push_record(&mut self, record: Record) {
+    fn push_record(&mut self, mut record: Record) {
+        record.id = self.next_id;
+        self.next_id += 1;
+        record.timestamp = now_ms();
         self.records.insert(0, record);
         self.records.truncate(MAX_RECORDS);
     }
@@ -552,6 +640,39 @@ impl Calculator {
 
     fn sync_to_buffer(&mut self) {
         self.buffer = plain(&self.current);
+    }
+}
+
+fn now_ms() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_millis() as i64)
+}
+
+impl Default for Record {
+    fn default() -> Self {
+        Self {
+            kind: RecordKind::Other(String::new()),
+            left: String::new(),
+            argument: None,
+            result: String::new(),
+            id: 0,
+            memo: String::new(),
+            timestamp: 0,
+        }
+    }
+}
+
+impl Record {
+    /// Search: the expression, the result or the memo contains `q`
+    /// (case-insensitive; grouping commas ignored).
+    pub fn matches(&self, q: &str) -> bool {
+        let q = q.trim().to_lowercase().replace(',', "");
+        if q.is_empty() {
+            return true;
+        }
+        let hay = format!("{} = {} {}", self.expression(), self.result, self.memo).to_lowercase().replace(',', "");
+        hay.contains(&q)
     }
 }
 
@@ -587,6 +708,15 @@ pub fn display_number(raw: &str) -> String {
 /// What the display shows: while typing, the typed text (grouped);
 /// after an operation, the rounded result.
 impl Calculator {
+    /// [`Calculator::display`] with the user's number format.
+    pub fn display_with(&self, f: &format::NumberFormat) -> String {
+        if self.buffer_reset || self.buffer.chars().filter(char::is_ascii_digit).count() > DISPLAY_DIGITS {
+            f.number(&self.buffer)
+        } else {
+            f.group(&self.buffer)
+        }
+    }
+
     pub fn display(&self) -> String {
         if self.buffer_reset || self.buffer.chars().filter(char::is_ascii_digit).count() > DISPLAY_DIGITS {
             display_number(&self.buffer)

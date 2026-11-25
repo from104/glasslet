@@ -12,6 +12,202 @@ export struct KeyDef {
     kind: int,
 }
 
+// One history entry as shown (numbers already formatted).
+export struct HistoryItem {
+    id: int,
+    expr: string,
+    result: string,
+    memo: string,
+}
+
+// A small text button on glass.
+component SmallButton inherits Rectangle {
+    in property <string> text;
+    in property <string> spoken: text;
+    callback clicked;
+    accessible-role: button;
+    accessible-label: spoken;
+    accessible-action-default => { root.clicked(); }
+    height: 30px;
+    min-width: 30px;
+    border-radius: 10px;
+    background: #ffffff.with-alpha(t.pressed ? 0.24 : t.has-hover ? 0.16 : 0.09);
+    border-width: 1px;
+    border-color: #ffffff26;
+    HorizontalLayout {
+        padding-left: 10px;
+        padding-right: 10px;
+        Text { text: root.text; color: #ffffffe6; font-size: 12px; vertical-alignment: center; horizontal-alignment: center; }
+    }
+    t := TouchArea { clicked => { root.clicked(); } }
+}
+
+component HistoryRow inherits Rectangle {
+    in property <HistoryItem> item;
+    in property <color> accent;
+    in property <bool> selected;
+    in property <length> text-size;
+    callback select;
+    callback action(string, string);
+    property <bool> editing;
+
+    accessible-role: button;
+    accessible-label: (item.memo == "" ? "" : item.memo + ", ") + item.expr + " equals " + item.result;
+    accessible-action-default => { root.select(); }
+
+    border-radius: 14px;
+    background: selected ? #ffffff1f : touch.has-hover ? #ffffff12 : #ffffff00;
+    animate background { duration: 110ms; }
+
+    touch := TouchArea { clicked => { root.select(); } }
+
+    VerticalLayout {
+        padding: 10px;
+        spacing: 2px;
+        if item.memo != "" && !editing: Text {
+            text: item.memo;
+            color: accent;
+            font-size: text-size * 0.85;
+            horizontal-alignment: right;
+            overflow: elide;
+        }
+        Text {
+            text: item.expr;
+            color: #ffffff99;
+            font-size: text-size * 0.9;
+            horizontal-alignment: right;
+            wrap: word-wrap;
+        }
+        Text {
+            text: "= " + item.result;
+            color: #fffffff2;
+            font-size: text-size * 1.25;
+            horizontal-alignment: right;
+            wrap: word-wrap;
+        }
+        if editing: Rectangle {
+            height: 32px;
+            border-radius: 10px;
+            background: #00000033;
+            border-width: 1px;
+            border-color: accent.with-alpha(0.6);
+            memo-input := TextInput {
+                x: 10px;
+                width: parent.width - 20px;
+                text: item.memo;
+                color: #ffffff;
+                font-size: 13px;
+                vertical-alignment: center;
+                single-line: true;
+                accessible-label: "Memo";
+                init => { self.focus(); self.select-all(); }
+                accepted => {
+                    root.action("memo", self.text);
+                    root.editing = false;
+                }
+            }
+        }
+        if selected && !editing: HorizontalLayout {
+            alignment: end;
+            spacing: 6px;
+            SmallButton { text: "Use"; spoken: "Use this result"; clicked => { root.action("use", ""); } }
+            SmallButton { text: "Copy"; spoken: "Copy result"; clicked => { root.action("copy", ""); } }
+            SmallButton { text: "Memo"; spoken: "Edit memo"; clicked => { root.editing = true; } }
+            SmallButton { text: "Delete"; spoken: "Delete record"; clicked => { root.action("delete", ""); } }
+        }
+    }
+}
+
+component HistoryPanel inherits Rectangle {
+    in property <[HistoryItem]> items;
+    in property <color> accent;
+    in property <int> font-level: 1;
+    in property <bool> can-undo;
+    // Fill under the glass; an overlay over the keys needs it near opaque.
+    in property <brush> base: transparent;
+    in-out property <int> selected: -1;
+    callback action(string, int, string);
+    callback query-edited(string);
+    public function focus-search() { search.focus(); }
+
+    accessible-role: groupbox;
+    accessible-label: "History";
+    border-radius: 24px;
+    border-width: 1px;
+    border-color: #ffffff33;
+    drop-shadow-blur: 30px;
+    drop-shadow-offset-y: 12px;
+    drop-shadow-color: #00000066;
+    // Swallow clicks so they do not reach keys under an overlay.
+    TouchArea {}
+    Rectangle {
+        border-radius: parent.border-radius;
+        background: base;
+    }
+    Rectangle {
+        border-radius: parent.border-radius;
+        background: @linear-gradient(160deg, #ffffff24 0%, #ffffff0d 100%);
+    }
+
+    VerticalLayout {
+        padding: 12px;
+        spacing: 8px;
+        HorizontalLayout {
+            spacing: 6px;
+            Rectangle {
+                height: 30px;
+                border-radius: 10px;
+                background: #00000033;
+                border-width: 1px;
+                border-color: search.has-focus ? accent.with-alpha(0.7) : #ffffff26;
+                search := TextInput {
+                    x: 10px;
+                    width: parent.width - 20px;
+                    color: #ffffff;
+                    font-size: 13px;
+                    vertical-alignment: center;
+                    single-line: true;
+                    accessible-label: "Search history";
+                    edited => { root.query-edited(self.text); }
+                }
+                if search.text == "": Text {
+                    x: 10px;
+                    text: "Search";
+                    color: #ffffff66;
+                    font-size: 13px;
+                    vertical-alignment: center;
+                    height: parent.height;
+                }
+            }
+            if can-undo: SmallButton { text: "Undo"; spoken: "Undo delete"; clicked => { root.action("undo", -1, ""); } }
+            SmallButton { text: "CSV ⤓"; spoken: "Export history as CSV"; clicked => { root.action("export", -1, ""); } }
+            SmallButton { text: "⤒"; spoken: "Import history or settings from the clipboard"; clicked => { root.action("import", -1, ""); } }
+            SmallButton { text: "Clear"; spoken: "Clear history"; clicked => { root.action("clear", -1, ""); } }
+        }
+        Flickable {
+            content-height: list.preferred-height;
+            list := VerticalLayout {
+                alignment: start;
+                spacing: 4px;
+                for it[i] in items: HistoryRow {
+                    item: it;
+                    accent: root.accent;
+                    selected: root.selected == it.id;
+                    text-size: 11px + root.font-level * 2px;
+                    select => { root.selected = root.selected == it.id ? -1 : it.id; }
+                    action(kind, text) => { root.action(kind, it.id, text); }
+                }
+            }
+        }
+        if items.length == 0: Text {
+            text: "No history";
+            color: #ffffff73;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+    }
+}
+
 // One tint of glass. The tint name in the header (or `p`) cycles them.
 struct Tint {
     name: string,
@@ -91,6 +287,18 @@ export component AppWindow inherits Window {
     // Saved memory value as shown; empty when nothing is saved.
     in property <string> memory;
     in-out property <int> tint-index: 0;
+    in property <[HistoryItem]> records;
+    in-out property <bool> history-open;
+    in property <int> record-font-size: 1;
+    in property <bool> can-undo;
+    // A short message such as "Copied" or where a file was saved.
+    in property <string> notice;
+    callback history-action(string, int, string);
+    callback search-edited(string);
+    public function focus-search() {
+        if (wide) { side-panel.focus-search(); } else { over-panel.focus-search(); }
+    }
+    property <bool> wide: self.width >= 700px;
     callback press(string);
     // Raw key text from the keyboard, ctrl, other modifiers; returns whether it was used.
     callback key-text(string, bool, bool) -> bool;
@@ -185,8 +393,13 @@ export component AppWindow inherits Window {
                     ? EventResult.accept : EventResult.reject
             }
 
+            HorizontalLayout {
+            x: 0; y: 0;
+            width: parent.width;
+            height: parent.height;
+            padding: 20px;
+            spacing: 16px;
             VerticalLayout {
-                padding: 20px;
                 spacing: 16px;
 
                 HorizontalLayout {
@@ -206,6 +419,16 @@ export component AppWindow inherits Window {
                         overflow: elide;
                         accessible-role: text;
                         accessible-label: memory == "" ? "" : "Memory " + memory;
+                    }
+                    Text {
+                        text: "history";
+                        font-size: 11px;
+                        color: history-open ? tint.accent : #ffffff73;
+                        horizontal-alignment: right;
+                        accessible-role: button;
+                        accessible-label: history-open ? "Hide history" : "Show history";
+                        accessible-action-default => { root.press("history"); }
+                        TouchArea { clicked => { root.press("history"); fs.focus(); } }
                     }
                     Text {
                         text: tint.name;
@@ -260,7 +483,7 @@ export component AppWindow inherits Window {
                             horizontal-alignment: right;
                         }
                         Text {
-                            text: error;
+                            text: error != "" ? error : notice;
                             height: 18px;
                             font-size: 13px;
                             color: #ff9fb0;
@@ -288,7 +511,30 @@ export component AppWindow inherits Window {
                             fs.focus();
                         }
                     }
+                    over-panel := HistoryPanel {
+                        visible: !wide && history-open;
+                        base: @linear-gradient(160deg, tint.top.with-alpha(0.95) 0%, tint.bottom.with-alpha(0.95) 100%);
+                        width: parent.width;
+                        height: parent.height;
+                        items: records;
+                        accent: tint.accent;
+                        font-level: record-font-size;
+                        can-undo: root.can-undo;
+                        action(kind, id, text) => { root.history-action(kind, id, text); if (kind != "memo") { fs.focus(); } }
+                        query-edited(q) => { root.search-edited(q); }
+                    }
                 }
+            }
+            side-panel := HistoryPanel {
+                visible: wide && history-open;
+                width: wide && history-open ? max(300px, root.width * 0.4) : 0px;
+                items: records;
+                accent: tint.accent;
+                font-level: record-font-size;
+                can-undo: root.can-undo;
+                action(kind, id, text) => { root.history-action(kind, id, text); if (kind != "memo") { fs.focus(); } }
+                query-edited(q) => { root.search-edited(q); }
+            }
             }
         }
     }

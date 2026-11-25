@@ -8,3 +8,4 @@ rust-version.workspace = true
 
 [dependencies]
 bigdecimal = "0.4"
+serde_json = { version = "1.0.154", default-features = false, features = ["std"] }

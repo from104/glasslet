@@ -7,14 +7,17 @@ Each item is checked against QCalc's behaviour and tests, which are the oracle.
 - [x] Engine port: entry, `+ − × ÷`, `%`, `x²`, `√x`, `1/x`, `±`, history
 - [x] 64-digit decimals, overflow guard, display rounding
 - [x] Glass UI with four tints, keyboard shortcuts
-- [ ] Copy the result (Ctrl+C) and paste a number (Ctrl+V)
-- [ ] Remember the tint and window size
+- [x] Copy the result (Ctrl+C) and paste a number (Ctrl+V)
+- [x] Remember the tint and window size
 
 ## 0.2: QCalc parity
 - [x] Shift layer in the engine: `n!`, `10ˣ`, `int`, `frac`, `sin`/`cos`/`tan`, `xʸ`, `ʸ√x`, `mod`, constants π π/2 e φ ln2 ln10, quick `×10`-style keys (engine only, for the unit/currency modes)
 - [x] Memory in the engine: MS, MR, MC, M+, M−, M×, M÷
 - [x] Shift key `'` (twice = lock), QCalc letters work directly (`q w e` = sin cos tan), `'` + base key reaches the key in the same place (`'` Delete = MC), Ctrl memory shortcuts kept; tint moved to `p` and the header
-- [ ] Scrollable history panel
+- [x] History panel (`y` or the header): search (Ctrl+F), memo, use, copy, delete + undo (Ctrl+Z), clear, text size (Ctrl+[ ])
+- [x] Saved between runs: `settings.json` (QCalc export shape) and `history.csv` (QCalc CSV) in the config folder
+- [x] Export history CSV to Downloads; import a QCalc/Glasslet CSV or settings JSON from the clipboard (text, path or file:// copied in a file manager). A file dialog (`rfd`) is not in yet: it costs size, measure first
+- [x] Number format engine: grouping on/off, 3/4 digits (Alt+,), decimal places (−1, 0, 2, 4, 6, 8, 16, half-even). Settings screen comes with 0.8
 - [ ] Radix mode (2/8/10/16, word size, bit operations)
 - [ ] Unit and currency conversion
 - [ ] Formula mode (expression parser in Rust)

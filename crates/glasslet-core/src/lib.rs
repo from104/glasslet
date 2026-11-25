@@ -14,6 +14,10 @@ use std::str::FromStr;
 
 use bigdecimal::{BigDecimal, RoundingMode, Signed, Zero};
 
+pub mod keys;
+pub mod math;
+pub use math::Constant;
+
 /// Significant digits kept after each operation (mathjs `precision: 64`).
 pub const PRECISION: u64 = 64;
 /// History is capped like `CalculatorRecord`'s MAX_RECORDS.
@@ -31,6 +35,12 @@ pub enum BinaryOp {
     Sub,
     Mul,
     Div,
+    /// `xⁿ`
+    Pow,
+    /// `ⁿ√x`: the left number is the radicand, the right one the index.
+    Root,
+    /// `x%y`: remainder with the sign of x.
+    Mod,
 }
 
 impl BinaryOp {
@@ -40,6 +50,9 @@ impl BinaryOp {
             BinaryOp::Sub => "−",
             BinaryOp::Mul => "×",
             BinaryOp::Div => "÷",
+            BinaryOp::Pow => "^",
+            BinaryOp::Root => "ⁿ√",
+            BinaryOp::Mod => "mod",
         }
     }
 }
@@ -49,13 +62,43 @@ pub enum UnaryOp {
     Square,
     Sqrt,
     Reciprocal,
+    /// `x!`
+    Factorial,
+    /// `10ⁿ`
+    Exp10,
+    /// `int`: floor, as QCalc does (−3.7 → −4).
+    Int,
+    /// `frac`: the part after the point, with the sign of x.
+    Frac,
+    /// Trigonometry in degrees.
+    Sin,
+    Cos,
+    Tan,
+}
+
+/// Memory keys: MS, MR, MC, M+, M−, M×, M÷.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MemoryOp {
+    Save,
+    Recall,
+    Clear,
+    Add,
+    Sub,
+    Mul,
+    Div,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum CalcError {
     DivideByZero,
     NegativeRoot,
+    NegativeRootIndex,
+    NegativeFactorial,
     Overflow,
+    /// No real result: tan 90°, 2.5!, (−8)^0.5, 0th root.
+    Undefined,
+    /// MR, MC, M± with nothing saved.
+    NoMemory,
 }
 
 impl fmt::Display for CalcError {
@@ -63,7 +106,11 @@ impl fmt::Display for CalcError {
         match self {
             CalcError::DivideByZero => f.write_str("Cannot divide by zero"),
             CalcError::NegativeRoot => f.write_str("Root of a negative number"),
+            CalcError::NegativeRootIndex => f.write_str("Root index is negative"),
+            CalcError::NegativeFactorial => f.write_str("Factorial of a negative number"),
             CalcError::Overflow => f.write_str("Result is too large"),
+            CalcError::Undefined => f.write_str("Result is undefined"),
+            CalcError::NoMemory => f.write_str("Memory is empty"),
         }
     }
 }
@@ -94,11 +141,19 @@ impl Record {
         let l = format_number(&self.left);
         let a = self.argument.as_deref().map(format_number).unwrap_or_default();
         match &self.kind {
+            RecordKind::Binary(BinaryOp::Root) => format!("{l} ^ (1/{a})"),
             RecordKind::Binary(op) => format!("{l} {} {a}", op.symbol()),
             RecordKind::Percent(op) => format!("{l} {} {a}%", op.symbol()),
             RecordKind::Unary(UnaryOp::Square) => format!("({l})²"),
             RecordKind::Unary(UnaryOp::Sqrt) => format!("√({l})"),
             RecordKind::Unary(UnaryOp::Reciprocal) => format!("1/({l})"),
+            RecordKind::Unary(UnaryOp::Factorial) => format!("({l})!"),
+            RecordKind::Unary(UnaryOp::Exp10) => format!("10 ^ {l}"),
+            RecordKind::Unary(UnaryOp::Int) => format!("int({l})"),
+            RecordKind::Unary(UnaryOp::Frac) => format!("frac({l})"),
+            RecordKind::Unary(UnaryOp::Sin) => format!("sin({l}°)"),
+            RecordKind::Unary(UnaryOp::Cos) => format!("cos({l}°)"),
+            RecordKind::Unary(UnaryOp::Tan) => format!("tan({l}°)"),
         }
     }
 }
@@ -157,6 +212,9 @@ fn binary(op: BinaryOp, a: &BigDecimal, b: &BigDecimal) -> Result<BigDecimal, Ca
             }
             a / b
         }
+        BinaryOp::Pow => math::pow(a, b)?,
+        BinaryOp::Root => math::root(a, b)?,
+        BinaryOp::Mod => math::rem(a, b)?,
     })
 }
 
@@ -175,6 +233,13 @@ fn unary(op: UnaryOp, n: &BigDecimal) -> Result<BigDecimal, CalcError> {
             }
             BigDecimal::from(1) / n
         }
+        UnaryOp::Factorial => math::factorial(n)?,
+        UnaryOp::Exp10 => math::pow(&BigDecimal::from(10), n)?,
+        UnaryOp::Int => math::floor(n),
+        UnaryOp::Frac => n - math::trunc(n),
+        UnaryOp::Sin => math::sin_deg(n),
+        UnaryOp::Cos => math::cos_deg(n),
+        UnaryOp::Tan => math::tan_deg(n)?,
     })
 }
 
@@ -192,6 +257,7 @@ pub struct Calculator {
     snapshot: Option<(BigDecimal, BigDecimal)>,
     /// Newest first.
     records: Vec<Record>,
+    memory: Option<BigDecimal>,
 }
 
 impl Default for Calculator {
@@ -211,6 +277,7 @@ impl Calculator {
             buffer: "0".into(),
             snapshot: None,
             records: Vec::new(),
+            memory: None,
         }
     }
 
@@ -228,6 +295,10 @@ impl Calculator {
     }
     pub fn operator(&self) -> Option<BinaryOp> {
         self.operator
+    }
+    /// The saved memory value, if any.
+    pub fn memory(&self) -> Option<String> {
+        self.memory.as_ref().map(plain)
     }
     pub fn records(&self) -> &[Record] {
         &self.records
@@ -303,10 +374,13 @@ impl Calculator {
         self.sync_from_buffer();
     }
 
+    /// C: clears the calculation but keeps history and memory.
     pub fn reset(&mut self) {
         let records = std::mem::take(&mut self.records);
+        let memory = self.memory.take();
         *self = Self::new();
         self.records = records;
+        self.memory = memory;
     }
 
     pub fn clear_records(&mut self) {
@@ -352,6 +426,49 @@ impl Calculator {
         });
         self.current = result;
         self.repeated = BigDecimal::zero();
+        self.buffer_reset = true;
+        self.sync_to_buffer();
+        Ok(())
+    }
+
+    /// `op` then `n` then `=` in one key, e.g. `×10` on the unit and
+    /// currency shift layers (executeWithNumber).
+    pub fn binary_with_number(&mut self, op: BinaryOp, n: i64) -> Result<(), CalcError> {
+        self.binary(op)?;
+        self.current = BigDecimal::from(n);
+        self.repeated = self.current.clone();
+        self.equal()
+    }
+
+    /// Put a constant in the display. It acts like a result, so the next
+    /// digit starts a new number (QCalc appended to π instead).
+    pub fn set_constant(&mut self, c: Constant) {
+        self.current = round(math::constant(c));
+        self.buffer_reset = true;
+        self.sync_to_buffer();
+    }
+
+    /// MS MR MC M+ M− M× M÷ on the current number. Every one but MC leaves
+    /// the display as a result, so typing starts a new number.
+    pub fn memory_op(&mut self, op: MemoryOp) -> Result<(), CalcError> {
+        if op == MemoryOp::Save {
+            self.memory = Some(self.current.clone());
+        } else {
+            let saved = self.memory.as_ref().ok_or(CalcError::NoMemory)?;
+            let n = &self.current;
+            match op {
+                MemoryOp::Recall => self.current = saved.clone(),
+                MemoryOp::Clear => {
+                    self.memory = None;
+                    return Ok(());
+                }
+                MemoryOp::Add => self.memory = Some(binary(BinaryOp::Add, saved, n)?),
+                MemoryOp::Sub => self.memory = Some(binary(BinaryOp::Sub, saved, n)?),
+                MemoryOp::Mul => self.memory = Some(binary(BinaryOp::Mul, saved, n)?),
+                MemoryOp::Div => self.memory = Some(binary(BinaryOp::Div, saved, n)?),
+                MemoryOp::Save => unreachable!(),
+            }
+        }
         self.buffer_reset = true;
         self.sync_to_buffer();
         Ok(())

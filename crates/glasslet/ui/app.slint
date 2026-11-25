@@ -8,11 +8,11 @@ export struct KeyDef {
     id: string,
     label: string,
     spoken: string,
-    // 0 = digit, 1 = function, 2 = accent
+    // 0 = digit, 1 = function, 2 = accent, 3 = shift (lit while shifted)
     kind: int,
 }
 
-// One tint of glass. The ◐ key cycles through them.
+// One tint of glass. The tint name in the header (or `p`) cycles them.
 struct Tint {
     name: string,
     top: color,
@@ -35,6 +35,7 @@ global Tints {
 component GlassKey inherits Rectangle {
     in property <KeyDef> def;
     in property <color> accent;
+    in property <bool> lit;
     callback clicked(string);
 
     accessible-role: button;
@@ -45,11 +46,11 @@ component GlassKey inherits Rectangle {
     property <float> lift: touch.pressed ? 0.16 : touch.has-hover ? 0.07 : 0.0;
 
     border-radius: 18px;
-    background: def.kind == 2
+    background: def.kind == 2 || (def.kind == 3 && lit)
         ? accent.with-alpha(0.30 + root.lift * 1.6)
         : #ffffff.with-alpha(root.base + root.lift);
     border-width: 1px;
-    border-color: def.kind == 2 ? accent.with-alpha(0.55) : #ffffff26;
+    border-color: def.kind == 2 || (def.kind == 3 && lit) ? accent.with-alpha(0.55) : #ffffff26;
     animate background { duration: 110ms; easing: ease-out; }
 
     // Light catching the top edge of the glass.
@@ -85,10 +86,14 @@ export component AppWindow inherits Window {
     in property <string> pending;
     in property <[string]> history;
     in property <string> error;
+    in property <bool> shifted;
+    in property <bool> shift-locked;
+    // Saved memory value as shown; empty when nothing is saved.
+    in property <string> memory;
     in-out property <int> tint-index: 0;
     callback press(string);
-    // Raw key text from the keyboard; returns whether it was used.
-    callback key-text(string, bool) -> bool;
+    // Raw key text from the keyboard, ctrl, other modifiers; returns whether it was used.
+    callback key-text(string, bool, bool) -> bool;
 
     title: "Glasslet";
     preferred-width: 400px;
@@ -100,7 +105,7 @@ export component AppWindow inherits Window {
 
     property <Tint> tint: Tints.all[Math.mod(tint-index, Tints.all.length)];
 
-    // QCalc's 4×6 standard layout; a6 (shift in QCalc) cycles the tint.
+    // QCalc's 4×6 standard layout; a6 is the shift key (`'`).
     property <[KeyDef]> keys: [
         { id: "sq", label: "x²", spoken: "Square", kind: 1 },
         { id: "sqrt", label: "√x", spoken: "Square root", kind: 1 },
@@ -122,10 +127,38 @@ export component AppWindow inherits Window {
         { id: "d2", label: "2", spoken: "2", kind: 0 },
         { id: "d3", label: "3", spoken: "3", kind: 0 },
         { id: "add", label: "+", spoken: "Plus", kind: 1 },
-        { id: "tint", label: "◐", spoken: "Change tint", kind: 1 },
+        { id: "shift", label: "⇧", spoken: "Shift", kind: 3 },
         { id: "d0", label: "0", spoken: "0", kind: 0 },
         { id: "dot", label: ".", spoken: "Decimal point", kind: 0 },
         { id: "eq", label: "=", spoken: "Equals", kind: 2 },
+    ];
+
+    // The shift layer, same places (QCalc extendedFunctions, standard mode).
+    property <[KeyDef]> shift-keys: [
+        { id: "pow", label: "xⁿ", spoken: "Power", kind: 1 },
+        { id: "root", label: "ⁿ√x", spoken: "Root", kind: 1 },
+        { id: "mc", label: "MC", spoken: "Memory clear", kind: 1 },
+        { id: "mr", label: "MR", spoken: "Memory recall", kind: 1 },
+        { id: "exp10", label: "10ⁿ", spoken: "Ten to the power", kind: 1 },
+        { id: "mod", label: "x%y", spoken: "Modulo", kind: 1 },
+        { id: "fact", label: "x!", spoken: "Factorial", kind: 1 },
+        { id: "mdiv", label: "M÷", spoken: "Memory divide", kind: 1 },
+        { id: "sin", label: "sin", spoken: "Sine, degrees", kind: 1 },
+        { id: "cos", label: "cos", spoken: "Cosine, degrees", kind: 1 },
+        { id: "tan", label: "tan", spoken: "Tangent, degrees", kind: 1 },
+        { id: "mmul", label: "M×", spoken: "Memory multiply", kind: 1 },
+        { id: "hpi", label: "π/2", spoken: "Half pi", kind: 0 },
+        { id: "ln10", label: "ln10", spoken: "Natural log of ten", kind: 0 },
+        { id: "ln2", label: "ln2", spoken: "Natural log of two", kind: 0 },
+        { id: "msub", label: "M−", spoken: "Memory subtract", kind: 1 },
+        { id: "pi", label: "π", spoken: "Pi", kind: 0 },
+        { id: "phi", label: "φ", spoken: "Golden ratio", kind: 0 },
+        { id: "e", label: "e", spoken: "Euler's number", kind: 0 },
+        { id: "madd", label: "M+", spoken: "Memory add", kind: 1 },
+        { id: "lock", label: "⇪", spoken: "Shift lock", kind: 3 },
+        { id: "int", label: "int", spoken: "Integer part", kind: 1 },
+        { id: "frac", label: "frac", spoken: "Fraction part", kind: 1 },
+        { id: "ms", label: "MS", spoken: "Memory save", kind: 2 },
     ];
 
     Rectangle {
@@ -148,7 +181,7 @@ export component AppWindow inherits Window {
 
         fs := FocusScope {
             key-pressed(event) => {
-                root.key-text(event.text, event.modifiers.control || event.modifiers.alt || event.modifiers.meta)
+                root.key-text(event.text, event.modifiers.control, event.modifiers.alt || event.modifiers.meta)
                     ? EventResult.accept : EventResult.reject
             }
 
@@ -158,7 +191,32 @@ export component AppWindow inherits Window {
 
                 HorizontalLayout {
                     Text { text: "glasslet"; font-size: 12px; font-weight: 600; letter-spacing: 1.5px; color: #ffffffa6; }
-                    Text { text: tint.name; font-size: 11px; color: #ffffff73; horizontal-alignment: right; }
+                    Text {
+                        text: shift-locked ? "⇪ LOCK" : shifted ? "⇧" : "";
+                        font-size: 11px;
+                        color: tint.accent;
+                        accessible-role: text;
+                        accessible-label: shift-locked ? "Shift locked" : shifted ? "Shift on" : "";
+                    }
+                    Text {
+                        text: memory == "" ? "" : "M " + memory;
+                        font-size: 11px;
+                        color: #ffffffa6;
+                        horizontal-alignment: center;
+                        overflow: elide;
+                        accessible-role: text;
+                        accessible-label: memory == "" ? "" : "Memory " + memory;
+                    }
+                    Text {
+                        text: tint.name;
+                        font-size: 11px;
+                        color: #ffffff73;
+                        horizontal-alignment: right;
+                        accessible-role: button;
+                        accessible-label: "Change tint, now " + tint.name;
+                        accessible-action-default => { root.press("tint"); }
+                        TouchArea { clicked => { root.press("tint"); fs.focus(); } }
+                    }
                 }
 
                 // Display panel
@@ -217,9 +275,10 @@ export component AppWindow inherits Window {
                     property <length> gap: 12px;
                     property <length> cw: (self.width - 3 * gap) / 4;
                     property <length> ch: (self.height - 5 * gap) / 6;
-                    for k[i] in keys: GlassKey {
+                    for k[i] in (shifted ? shift-keys : keys): GlassKey {
                         def: k;
                         accent: tint.accent;
+                        lit: shifted;
                         x: Math.mod(i, 4) * (pad.cw + pad.gap);
                         y: Math.floor(i / 4) * (pad.ch + pad.gap);
                         width: pad.cw;

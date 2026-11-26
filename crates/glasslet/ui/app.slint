@@ -119,13 +119,22 @@ component CalcFace inherits VerticalLayout {
     property <string> mode: face.mode;
     property <string> memory: face.memory;
     spacing: 8px;
+    // QCalc's insets around the calculator (ResultField q-px-sm, q-pt-md):
+    // 23 px at the sides, 20 px under the tabs.
+    padding-left: 7px;
+    padding-right: 7px;
+    padding-top: 12px;
+    // The result field and, in formula mode, the formula field: the hidden
+    // formula field must not add a second gap.
+    VerticalLayout {
+        spacing: mode == "formula" ? 8px : 0px;
         // Result field (QCalc ResultField): a fixed height with a label line
         // above the number; memory chip and pending operator on the left; a
         // press opens copy/paste (QCalc's panel menu).
         result-box := ResultBox {
             accessible-role: groupbox;
             accessible-label: Txt.display;
-            height: 68px;
+            height: 54px;
             field-touch := TouchArea {
                 changed has-hover => {
                     if (!self.has-hover) {
@@ -144,14 +153,14 @@ component CalcFace inherits VerticalLayout {
                 padding-top: 2px;
                 padding-bottom: 2px;
                 spacing: 6px;
-                VerticalLayout {
-                    width: 24px;
+                HorizontalLayout {
                     alignment: start;
-                    padding-top: 4px;
-                    spacing: 4px;
+                    padding-top: 10px;
+                    padding-bottom: 22px;
+                    spacing: 2px;
                     // Memory chip: shown while memory holds a value; a press shows it for 3 s.
                     Rectangle {
-                        height: memory != "" ? 24px : 0px;
+                        width: memory != "" ? 22px : 0px;
                         visible: memory != "";
                         accessible-role: button;
                         accessible-label: Txt.memory + memory;
@@ -169,33 +178,40 @@ component CalcFace inherits VerticalLayout {
                     alignment: end;
                     spacing: 0px;
                     Text {
-                        height: 18px;
+                        height: 16px;
                         text: face.memory-shown ? "" : line;
                         color: #ffffffa6;
                         font-size: 15px;
                         horizontal-alignment: right;
                         overflow: elide;
                     }
-                    HorizontalLayout {
-                        height: 44px;
+                    main-row := HorizontalLayout {
+                        height: 34px;
                         alignment: end;
                         spacing: 4px;
                         accessible-role: text;
                         accessible-label: Txt.result + display-prefix + display + " " + display-suffix;
-                        if display-prefix != "": Rectangle { width: dp-t.preferred-width; dp-t := Text { text: display-prefix; font-size: 30px; color: #ffffffcc; vertical-alignment: center; height: parent.height; y: 0.4535 * dnum.font-size - 0.388 * 30px; } }
+                        // The digits' ink centered in the row (see sub-row.lift).
+                        property <length> lift: 0.126 * dnum.font-size;
+                        if display-prefix != "": Rectangle { width: dp-t.preferred-width; dp-t := Text { text: display-prefix; font-size: 30px; color: #ffffffcc; vertical-alignment: center; height: parent.height; y: 0.4535 * dnum.font-size - 0.388 * 30px - main-row.lift; } }
                         // A unit, symbol or base mark sits on the digits' baseline: centered,
                         // Digital-7's baseline is 0.4535em below the middle and Noto Sans's
                         // 0.388em (font metrics), so the affix moves down by the difference.
-                        dnum := Text {
-                            text: face.memory-shown ? memory : display;
-                            font-family: "Digital-7 Mono";
-                            // QCalc uses 36px; shrink long numbers instead of clipping.
-                            font-size: clamp((root.width - 110px - display-suffix.character-count * 12px) / (max(self.text.character-count, 1) * 0.55), 20px, 40px);
-                            color: face.memory-shown ? accent.brighter(0.4) : #fffffff5;
-                            horizontal-alignment: right;
-                            vertical-alignment: center;
+                        Rectangle {
+                            width: dnum.preferred-width;
+                            dnum := Text {
+                                height: parent.height;
+                                y: -main-row.lift;
+                                text: face.memory-shown ? memory : display;
+                                font-family: "Digital-7 Mono";
+                                // QCalc uses 36px; shrink long numbers instead of clipping.
+                                font-size: clamp((root.width - 124px - display-suffix.character-count * 12px) / (max(self.text.character-count, 1) * 0.55), 20px, 36px);
+                                color: face.memory-shown ? accent.brighter(0.4) : #fffffff5;
+                                horizontal-alignment: right;
+                                vertical-alignment: center;
+                            }
                         }
-                        if display-suffix != "": Rectangle { width: ds-t.preferred-width; ds-t := Text { text: display-suffix; font-size: 20px; color: #ffffffcc; vertical-alignment: center; height: parent.height; y: 0.4535 * dnum.font-size - 0.388 * 20px; } }
+                        if display-suffix != "": Rectangle { width: ds-t.preferred-width; ds-t := Text { text: display-suffix; font-size: 20px; color: #ffffffcc; vertical-alignment: center; height: parent.height; y: 0.4535 * dnum.font-size - 0.388 * 20px - main-row.lift; } }
                     }
                 }
             }
@@ -253,10 +269,11 @@ component CalcFace inherits VerticalLayout {
             }
         }
 
+    }
         // Converter: selections, then the converted value (unit, currency, radix).
         // QCalc's selection row: select boxes with captions, a swap icon between.
         if conv-bar.length > 0: HorizontalLayout {
-            height: 42px;
+            height: 40px;
             spacing: 6px;
             for b in conv-bar: Rectangle {
                 horizontal-stretch: b.caption != "" ? 1 : 0;
@@ -296,7 +313,7 @@ component CalcFace inherits VerticalLayout {
             }
         }
         if sub-display != "": ResultBox {
-            height: 56px;
+            height: 45px;
             TouchArea {
                 pointer-event(e) => {
                     if (e.kind == PointerEventKind.up && (e.button == PointerEventButton.left || e.button == PointerEventButton.right)) {
@@ -323,7 +340,7 @@ component CalcFace inherits VerticalLayout {
                         y: -sub-row.lift;
                         text: face.memory-shown && face.sub-memory != "" ? face.sub-memory : sub-display;
                         font-family: "Digital-7 Mono";
-                        font-size: clamp((sub-row.width - 40px - sub-suffix.character-count * 10px) / (max(sub-display.character-count, 1) * 0.55), 16px, 38px);
+                        font-size: clamp((sub-row.width - 40px - sub-suffix.character-count * 10px) / (max(sub-display.character-count, 1) * 0.55), 16px, 36px);
                         color: accent.brighter(0.4);
                         vertical-alignment: center;
                     }

@@ -1730,34 +1730,6 @@ fn main() -> Result<(), slint::PlatformError> {
             refresh(&ui, &a, None, None);
         }
     });
-    ui.on_window_drag({
-        let weak = ui.as_weak();
-        move || {
-            use slint::winit_030::WinitWindowAccessor;
-            if let Some(ui) = weak.upgrade() {
-                ui.window().with_winit_window(|w| w.drag_window().ok());
-            }
-        }
-    });
-    ui.on_window_resize({
-        let weak = ui.as_weak();
-        move |d| {
-            use slint::winit_030::{WinitWindowAccessor, winit::window::ResizeDirection as R};
-            let dir = match d.as_str() {
-                "n" => R::North,
-                "s" => R::South,
-                "e" => R::East,
-                "w" => R::West,
-                "ne" => R::NorthEast,
-                "nw" => R::NorthWest,
-                "se" => R::SouthEast,
-                _ => R::SouthWest,
-            };
-            if let Some(ui) = weak.upgrade() {
-                ui.window().with_winit_window(|w| w.drag_resize_window(dir).ok());
-            }
-        }
-    });
     ui.on_window_minimize({
         let weak = ui.as_weak();
         move || {

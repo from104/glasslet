@@ -130,12 +130,13 @@ export component AppWindow inherits Window {
     // whole window, with its own title bar.
     no-frame: true;
     background: transparent;
+    // Slint resizes a frameless window from this border itself; our own
+    // edge areas left the pointer grabbed after the compositor's resize.
+    resize-border-width: 6px;
 
     // How opaque the glass is (Settings → Glass opacity).
     in property <float> glass-alpha: 0.78;
     in property <bool> on-top;
-    callback window-drag();
-    callback window-resize(string);
     callback window-minimize();
     callback window-close();
 
@@ -187,13 +188,9 @@ export component AppWindow inherits Window {
                     padding-left: 8px;
                     Rectangle {
                         horizontal-stretch: 1;
-                        TouchArea {
-                            pointer-event(e) => {
-                                if (e.kind == PointerEventKind.down && e.button == PointerEventButton.left) {
-                                    root.window-drag();
-                                }
-                            }
-                        }
+                        // Slint moves the window itself and hands the pointer back
+                        // when the move ends.
+                        WindowMoveArea {}
                         HorizontalLayout {
                             spacing: 10px;
                             Text { text: "glasslet"; font-size: 12px; font-weight: 600; letter-spacing: 1.5px; color: #ffffffa6; vertical-alignment: center; }
@@ -537,28 +534,6 @@ export component AppWindow inherits Window {
                 star(id) => { root.picker-star(id); }
                 query-edited(q) => { root.picker-search(q); }
                 cancel => { root.picker-chose(""); fs.focus(); }
-            }
-        }
-    }
-
-    // Resize from the edges and corners (a frameless window has no border).
-    for e in [
-        { d: "w", x: 0, y: 0.1, w: 0, h: 0.8 }, { d: "e", x: 1, y: 0.1, w: 0, h: 0.8 },
-        { d: "n", x: 0.1, y: 0, w: 0.8, h: 0 }, { d: "s", x: 0.1, y: 1, w: 0.8, h: 0 },
-        { d: "nw", x: 0, y: 0, w: 0, h: 0 }, { d: "ne", x: 1, y: 0, w: 0, h: 0 },
-        { d: "sw", x: 0, y: 1, w: 0, h: 0 }, { d: "se", x: 1, y: 1, w: 0, h: 0 },
-    ]: TouchArea {
-        property <length> grip: 6px;
-        x: e.x * root.width - (e.x > 0.5 ? grip : 0px);
-        y: e.y * root.height - (e.y > 0.5 ? grip : 0px);
-        width: e.w > 0 ? e.w * root.width : grip;
-        height: e.h > 0 ? e.h * root.height : grip;
-        mouse-cursor: e.d == "w" || e.d == "e" ? MouseCursor.ew-resize
-            : e.d == "n" || e.d == "s" ? MouseCursor.ns-resize
-            : e.d == "nw" || e.d == "se" ? MouseCursor.nwse-resize : MouseCursor.nesw-resize;
-        pointer-event(ev) => {
-            if (ev.kind == PointerEventKind.down && ev.button == PointerEventButton.left) {
-                root.window-resize(e.d);
             }
         }
     }

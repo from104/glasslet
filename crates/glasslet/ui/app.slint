@@ -447,6 +447,12 @@ export component AppWindow inherits Window {
     // A record's menu at a window position (QCalc record menu).
     callback record-menu(int, length, length);
     // QCalc's yes/no dialog (clear history, import, reset settings).
+    // QCalc's tips dialog (F5, the menu, at start).
+    in property <bool> tips-open;
+    in property <string> tip-title;
+    in property <styled-text> tip-body;
+    in property <string> tip-page;
+    in property <bool> tips-on-start;
     in property <string> confirm-title;
     in property <string> confirm-text;
     in-out property <string> confirm-id;
@@ -498,16 +504,19 @@ export component AppWindow inherits Window {
     // The ≡ drop-down menu (QCalc's menu): modes, then pages.
     property <bool> menu-open;
     property <int> menu-hi: 0;
-    property <[{id: string, icon: string, label: string}]> menu-items: [
-        { id: "mode:calc", icon: Icons.calc, label: modes.length > 0 ? modes[0].label : "" },
-        { id: "mode:unit", icon: Icons.unit, label: modes.length > 1 ? modes[1].label : "" },
-        { id: "mode:currency", icon: Icons.currency, label: modes.length > 2 ? modes[2].label : "" },
-        { id: "mode:radix", icon: Icons.radix, label: modes.length > 3 ? modes[3].label : "" },
-        { id: "mode:formula", icon: Icons.formula, label: modes.length > 4 ? modes[4].label : "" },
-        { id: "page:record", icon: Icons.history, label: Txt.history-title },
-        { id: "page:settings", icon: Icons.settings, label: Txt.settings },
-        { id: "page:help", icon: Icons.help, label: Txt.help },
-        { id: "page:about", icon: Icons.info, label: Txt.about },
+    // QCalc MenuPanel: modes, record and settings, tips, help and about,
+    // each with its shortcut.
+    property <[{id: string, icon: string, label: string, key: string}]> menu-items: [
+        { id: "mode:calc", icon: Icons.calc, label: modes.length > 0 ? modes[0].label : "", key: "Ctrl-1" },
+        { id: "mode:unit", icon: Icons.unit, label: modes.length > 1 ? modes[1].label : "", key: "Ctrl-2" },
+        { id: "mode:currency", icon: Icons.currency, label: modes.length > 2 ? modes[2].label : "", key: "Ctrl-3" },
+        { id: "mode:radix", icon: Icons.radix, label: modes.length > 3 ? modes[3].label : "", key: "Ctrl-4" },
+        { id: "mode:formula", icon: Icons.formula, label: modes.length > 4 ? modes[4].label : "", key: "Ctrl-5" },
+        { id: "go:record", icon: Icons.history, label: Txt.history-title, key: "F4" },
+        { id: "go:settings", icon: Icons.settings, label: Txt.settings, key: "F3" },
+        { id: "tips", icon: Icons.tips, label: Txt.tips, key: "F5" },
+        { id: "go:help", icon: Icons.help, label: Txt.help, key: "F1" },
+        { id: "go:about", icon: Icons.info, label: Txt.about, key: "F2" },
     ];
     public function open-menu() {
         menu-open = !menu-open;
@@ -968,7 +977,7 @@ export component AppWindow inherits Window {
                     padding: 6px;
                     accessible-role: list;
                     for it[i] in menu-items: VerticalLayout {
-                        if i == 5: Rectangle { height: 9px; Rectangle { y: 4px; height: 1px; background: #ffffff26; } }
+                        if i == 5 || i == 7: Rectangle { height: 9px; Rectangle { y: 4px; height: 1px; background: #ffffff26; } }
                         Rectangle {
                             height: 40px;
                             border-radius: 8px;
@@ -981,7 +990,9 @@ export component AppWindow inherits Window {
                                 padding-left: 12px;
                                 spacing: 18px;
                                 VerticalLayout { alignment: center; Icon { d: it.icon; fill: it.id == "mode:" + mode ? tint.accent.brighter(0.3) : #ffffffe6; } }
-                                Text { text: it.label; color: #ffffff; font-size: 14px; vertical-alignment: center; }
+                                Text { text: it.label; color: #ffffff; font-size: 14px; vertical-alignment: center; horizontal-stretch: 1; }
+                                Text { text: it.key; color: #ffffff80; font-size: 12px; vertical-alignment: center; }
+                                Rectangle { width: 4px; }
                             }
                         }
                     }
@@ -1024,6 +1035,84 @@ export component AppWindow inherits Window {
                                 Text { text: it.label; color: #ffffff; font-size: 13px; }
                                 if it.caption != "": Text { text: it.caption; color: #ffffff99; font-size: 11px; overflow: elide; }
                             }
+                        }
+                    }
+                }
+            }
+
+            // QCalc ShowTips: one tip at a time, ‹ › (or ← →) to page, the
+            // start checkbox; Escape or ✕ closes it.
+            if tips-open: TouchArea {
+                clicked => { root.press("tips-close"); fs.focus(); }
+            }
+            if tips-open: Rectangle {
+                x: (parent.width - self.width) / 2;
+                y: max(40px, (parent.height - self.height) / 2);
+                width: wide ? parent.width * 0.5 : min(parent.width - 32px, 380px);
+                height: min(parent.height - 80px, tips-col.preferred-height);
+                border-radius: 12px;
+                background: @linear-gradient(160deg, tint.top.with-alpha(0.98) 0%, tint.bottom.with-alpha(0.98) 100%);
+                border-width: 1px;
+                border-color: #ffffff33;
+                drop-shadow-blur: 20px;
+                drop-shadow-offset-y: 8px;
+                drop-shadow-color: #00000099;
+                accessible-role: groupbox;
+                accessible-label: Txt.tips-title;
+                TouchArea {}
+                tips-keys := FocusScope {
+                    init => { self.focus(); }
+                    key-pressed(e) => {
+                        if (e.text == Key.Escape || e.text == Key.F5) { root.press("tips-close"); fs.focus(); return accept; }
+                        if (e.text == Key.LeftArrow) { root.press("tip-prev"); return accept; }
+                        if (e.text == Key.RightArrow) { root.press("tip-next"); return accept; }
+                        reject
+                    }
+                    tips-col := VerticalLayout {
+                        padding: 12px;
+                        spacing: 8px;
+                        HorizontalLayout {
+                            spacing: 8px;
+                            Icon { d: Icons.tips; fill: tint.accent.brighter(0.3); }
+                            Text { text: Txt.tips-title; color: #ffffff; font-size: 15px; font-weight: 600; vertical-alignment: center; horizontal-stretch: 1; }
+                            IconButton { width: 30px; height: 30px; icon: Icons.close; spoken: Txt.close; accent: tint.accent; clicked => { root.press("tips-close"); fs.focus(); } }
+                        }
+                        Rectangle { height: 1px; background: #ffffff26; }
+                        VerticalLayout {
+                            padding-left: 6px;
+                            padding-right: 6px;
+                            spacing: 8px;
+                            Text { text: tip-title; color: tint.accent.brighter(0.4); font-size: 15px; font-weight: 600; wrap: word-wrap; }
+                            StyledText { text: tip-body; default-color: #ffffffe6; default-font-size: 13px; }
+                        }
+                        HorizontalLayout {
+                            spacing: 4px;
+                            IconButton { width: 32px; height: 32px; icon: Icons.chevron-left; spoken: Txt.prev-tip; accent: tint.accent; clicked => { root.press("tip-prev"); } }
+                            Rectangle {
+                                horizontal-stretch: 1;
+                                accessible-role: checkbox;
+                                accessible-checked: tips-on-start;
+                                accessible-label: Txt.show-tips-on-start;
+                                accessible-action-default => { root.press("tips-on-start"); }
+                                HorizontalLayout {
+                                    alignment: center;
+                                    spacing: 6px;
+                                    Rectangle {
+                                        y: (parent.height - self.height) / 2;
+                                        width: 16px;
+                                        height: 16px;
+                                        border-radius: 3px;
+                                        border-width: 2px;
+                                        border-color: tint.accent;
+                                        background: tips-on-start ? tint.accent : transparent;
+                                        if tips-on-start: Icon { width: 14px; height: 14px; x: 1px; y: 1px; d: Icons.check; fill: #000000cc; }
+                                    }
+                                    Text { text: Txt.show-tips-on-start; color: #ffffffd9; font-size: 12px; vertical-alignment: center; }
+                                    Text { text: tip-page; color: #ffffff80; font-size: 12px; vertical-alignment: center; }
+                                }
+                                TouchArea { clicked => { root.press("tips-on-start"); } }
+                            }
+                            IconButton { width: 32px; height: 32px; icon: Icons.chevron-right; spoken: Txt.next-tip; accent: tint.accent; clicked => { root.press("tip-next"); } }
                         }
                     }
                 }

@@ -151,6 +151,8 @@ pub struct Prefs {
     pub language: String,
     /// Screen transitions (Glasslet's own; on by default).
     pub animations: bool,
+    /// QCalc `showTips`: the tips dialog at start.
+    pub show_tips: bool,
 }
 
 /// Steps the opacity setting cycles through.
@@ -314,6 +316,7 @@ impl Default for Prefs {
             glass_opacity: 78,
             language: "system".into(),
             animations: true,
+            show_tips: true,
         }
     }
 }
@@ -473,6 +476,9 @@ impl Prefs {
             if let Some(b) = g.get("keyHints").and_then(Value::as_bool) {
                 self.key_hints = b;
             }
+            if let Some(b) = g.get("showTips").and_then(Value::as_bool) {
+                self.show_tips = b;
+            }
             if let Some(o) = int(g.get("glassOpacity")).filter(|o| (30..=100).contains(o)) {
                 self.glass_opacity = o as u8;
             }
@@ -499,6 +505,7 @@ impl Prefs {
         g.insert("glassOpacity".into(), json!(self.glass_opacity));
         g.insert("keyHints".into(), json!(self.key_hints));
         g.insert("animations".into(), json!(self.animations));
+        g.insert("showTips".into(), json!(self.show_tips));
         if let Some((w, h)) = self.window {
             g.insert("width".into(), json!(w));
             g.insert("height".into(), json!(h));
@@ -759,6 +766,7 @@ mod tests {
             glass_opacity: 65,
             language: "ko".into(),
             animations: false,
+            show_tips: false,
         };
         let r = Record { kind: RecordKind::Binary(BinaryOp::Sub), left: "5".into(), argument: Some("2".into()), result: "3".into(), memo: "m".into(), timestamp: 9, id: 4 };
         let text = p.to_json(Some(std::slice::from_ref(&r)));

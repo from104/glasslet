@@ -274,13 +274,13 @@ export component DocPage inherits Flickable {
             spacing: 10px;
             HorizontalLayout {
                 alignment: center;
-                spacing: 8px;
-                for b[i] in buttons: OutlineButton { visible: i < 3; width: i < 3 ? self.preferred-width : 0px; b: b; clicked => { root.chose(b.id); } }
+                spacing: 0px;
+                for b[i] in buttons: HorizontalLayout { padding-left: i < 3 ? 4px : 0px; padding-right: i < 3 ? 4px : 0px; if i < 3: OutlineButton { b: b; clicked => { root.chose(b.id); } } }
             }
             HorizontalLayout {
                 alignment: center;
-                spacing: 8px;
-                for b[i] in buttons: OutlineButton { visible: i >= 3; width: i >= 3 ? self.preferred-width : 0px; b: b; clicked => { root.chose(b.id); } }
+                spacing: 0px;
+                for b[i] in buttons: HorizontalLayout { padding-left: i >= 3 ? 4px : 0px; padding-right: i >= 3 ? 4px : 0px; if i >= 3: OutlineButton { b: b; clicked => { root.chose(b.id); } } }
             }
         }
         for r in rows: VerticalLayout {

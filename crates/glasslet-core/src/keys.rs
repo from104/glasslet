@@ -61,7 +61,7 @@ type Layout = [KeyDef; 24];
 const STANDARD: Layout = [
     k("sq", "x²", "Square", 1, &["u"]),
     k("sqrt", "√x", "Square root", 1, &["i"]),
-    k("clr", "C", "Clear", 1, &["\u{7f}", "\u{1b}"]),
+    k("clr", "C", "Clear", 1, &["\u{7f}"]),
     k("back", "⌫", "Backspace", 1, &["\u{8}"]),
     k("sign", "±", "Change sign", 1, &["j"]),
     k("pct", "%", "Percent", 1, &["%", "k"]),
@@ -192,7 +192,7 @@ const FORMULA: [KeyDef; 28] = [
     k("help", "?", "Functions and constants", 2, &["?"]),
     k("w:sq", "x²", "Square", 1, &["u"]),
     k("w:sqrt", "√x", "Square root", 1, &["i"]),
-    k("clr", "C", "Clear", 1, &["\u{7f}", "\u{1b}"]),
+    k("clr", "C", "Clear", 1, &["\u{7f}"]),
     k("back", "⌫", "Backspace", 1, &["\u{8}"]),
     k("w:neg", "±", "Negate", 1, &["j"]),
     k("a:%", "%", "Percent", 1, &["%", "k"]),

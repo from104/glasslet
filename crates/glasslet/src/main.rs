@@ -458,6 +458,9 @@ struct App {
     confirm: Option<String>,
     /// Open the formula field after the next refresh (record → formula).
     edit_formula: bool,
+    /// QCalc's tips dialog, and the tip it shows.
+    tips_open: bool,
+    tip_index: usize,
     /// The key place whose shift function just ran (QCalc action tooltip).
     act: std::cell::Cell<Option<usize>>,
     act_seq: std::cell::Cell<i32>,
@@ -554,6 +557,8 @@ impl App {
             act: Default::default(),
             confirm: None,
             edit_formula: false,
+            tips_open: false,
+            tip_index: 0,
             act_seq: Default::default(),
         };
         if let Some(dir) = app.dir.clone() {
@@ -767,6 +772,36 @@ fn press(app: &mut App, ui: &AppWindow, id: &str) -> Result<Option<String>, Stri
             app.page_query.clear();
             None
         }
+        p if p.starts_with("go:") => {
+            app.page = p[3..].to_string();
+            app.page_query.clear();
+            None
+        }
+        "close-page" => {
+            // QCalc closeSubPage: wide keeps the history beside the keys.
+            if app.page.is_empty() || (ui.get_wide() && app.page == "record") {
+                return Ok(Some(String::new()));
+            }
+            app.page.clear();
+            None
+        }
+        "tips" => {
+            app.tips_open = true;
+            None
+        }
+        "tip-prev" | "tip-next" => {
+            let n = tips().len().max(1);
+            app.tip_index = if id == "tip-next" { (app.tip_index + 1) % n } else { (app.tip_index + n - 1) % n };
+            None
+        }
+        "tips-close" => {
+            app.tips_open = false;
+            None
+        }
+        "tips-on-start" => {
+            app.prefs.show_tips = !app.prefs.show_tips;
+            None
+        }
         "menu" => {
             app.picker = Some(Pick::Menu);
             app.pick_query.clear();
@@ -964,7 +999,7 @@ fn press(app: &mut App, ui: &AppWindow, id: &str) -> Result<Option<String>, Stri
         "pin" => {
             app.prefs.always_on_top = !app.prefs.always_on_top;
             app.apply_window(ui);
-            None
+            Some(t(if app.prefs.always_on_top { "Always on top has been enabled." } else { "Always on top has been disabled." }).into())
         }
         "settings" => {
             app.page = "settings".into();
@@ -1099,6 +1134,14 @@ fn key_id(text: &str, ctrl: bool, alt: bool, shift: Shift, mode: Mode) -> Option
         (false, false, "]") => "places+",
         (false, false, ";") => "toggle-added-label",
         (false, false, "q") => "quit",
+        // QCalc: F1 help, F2 about, F3 settings, F4 record, F5 tips; Escape
+        // closes the page.
+        (false, false, "\u{f704}") => "go:help",
+        (false, false, "\u{f705}") => "go:about",
+        (false, false, "\u{f706}") => "go:settings",
+        (false, false, "\u{f707}") => "go:record",
+        (false, false, "\u{f708}") => "tips",
+        (false, false, "\u{1b}") => "close-page",
         (false, true, "t") => "pin",
         (false, true, "i") => "toggle-init",
         (false, true, "n") => "toggle-per-mode",
@@ -1190,7 +1233,9 @@ const APP_KEYS: &[(&str, &str)] = &[
     ("< > #", "Choose source, target, category / word size / update rates"),
     ("\\", "Swap"),
     ("Space", "Type a formula"),
-    ("Esc", "Close a list"),
+    ("F1 F2 F3 F4", "Help, About, Settings, History"),
+    ("F5", "Tips"),
+    ("Esc", "Close the page or a list"),
     ("' + key", "The shift-layer key in the same place (' Del = MC)"),
     ("Ctrl + key", "Memory keys (Ctrl+Del = MC, Ctrl+Enter = MS)"),
 ];
@@ -1305,6 +1350,11 @@ fn apply_lang(app: &App, ui: &AppWindow) {
     x.set_text_smaller(t("Smaller text").into());
     x.set_text_size(t("Text size").into());
     x.set_yes(t("Yes").into());
+    x.set_tips(t("Tips").into());
+    x.set_tips_title(t("Short tips").into());
+    x.set_prev_tip(t("Previous tip").into());
+    x.set_next_tip(t("Next tip").into());
+    x.set_show_tips_on_start(t("Show tips on start").into());
     x.set_no(t("No").into());
     x.set_history(t("history").into());
     x.set_settings_word(t("settings").into());
@@ -2108,6 +2158,7 @@ fn refresh(ui: &AppWindow, app: &App, error: Option<String>, notice: Option<Stri
     }
     ui.set_field_label(field_label(app).into());
     ui.set_op_icon(op_icon(app).into());
+    show_tips(ui, app);
 }
 
 /// Save the window size and everything else before closing.
@@ -2126,6 +2177,46 @@ const HELP: [(&str, &str); 2] = [("ko", include_str!("../docs/help-ko.md")), ("e
 
 /// Icons of the help sections, in order (QCalc: features, guide, keys).
 const HELP_ICONS: [&str; 3] = ["star", "book", "keyboard"];
+
+/// QCalc's short tips (content/tips), one per `%%` block.
+const TIPS: [(&str, &str); 2] = [("ko", include_str!("../docs/tips-ko.md")), ("en", include_str!("../docs/tips-en.md"))];
+
+/// The tips in the current language: (title, body markdown). StyledText
+/// has no headings, so a second heading becomes an underlined line.
+fn tips() -> Vec<(String, String)> {
+    let lang = i18n::lang();
+    let src = TIPS.iter().find(|(l, _)| *l == lang).unwrap_or(&TIPS[1]).1;
+    src.split("\n%%\n")
+        .map(|tip| {
+            let mut title = String::new();
+            let mut body = Vec::new();
+            for line in tip.trim().lines() {
+                match line.strip_prefix("#### ") {
+                    Some(h) if title.is_empty() => title = h.to_string(),
+                    Some(h) => body.push(format!("<u>{h}</u>")),
+                    None => body.push(line.to_string()),
+                }
+            }
+            (title, body.join("\n").trim().to_string())
+        })
+        .collect()
+}
+
+/// QCalc ShowTips: the current tip, `n/15`, and whether it shows at start.
+fn show_tips(ui: &AppWindow, app: &App) {
+    ui.set_tips_open(app.tips_open);
+    if !app.tips_open {
+        return;
+    }
+    let all = tips();
+    let i = app.tip_index % all.len().max(1);
+    if let Some((title, body)) = all.get(i) {
+        ui.set_tip_title(title.into());
+        ui.set_tip_body(slint::StyledText::from_markdown(body).unwrap_or_else(|_| slint::StyledText::from_plain_text(body)));
+    }
+    ui.set_tip_page(format!("{}/{}", i + 1, all.len()).into());
+    ui.set_tips_on_start(app.prefs.show_tips);
+}
 
 fn doc_row(kind: i32, text: &str, value: &str, icon: &str, id: &str, open: bool) -> DocRow {
     DocRow { kind, text: text.into(), value: value.into(), icon: icon.into(), id: id.into(), open }
@@ -2655,6 +2746,11 @@ fn main() -> Result<(), slint::PlatformError> {
         });
     }
     apply_lang(&app.borrow(), &ui);
+    // QCalc shows the tips at start unless turned off.
+    {
+        let mut a = app.borrow_mut();
+        a.tips_open = a.prefs.show_tips;
+    }
     refresh(&ui, &app.borrow(), None, None);
     ui.run()
 }
@@ -2697,6 +2793,19 @@ mod tests {
             let md = marked_md(text, q);
             assert!(slint::StyledText::from_markdown(&md).is_ok(), "{text:?} → {md:?}");
             assert_eq!(md.contains("<u>"), !q.is_empty(), "{md}");
+        }
+    }
+
+    #[test]
+    fn tips_parse() {
+        for (lang, _) in super::TIPS {
+            glasslet_core::i18n::set_lang(lang);
+            let tips = super::tips();
+            assert_eq!(tips.len(), 15, "{lang}");
+            for (title, body) in &tips {
+                assert!(!title.is_empty() && !body.contains("####"), "{lang}: {title}");
+                assert!(slint::StyledText::from_markdown(body).is_ok(), "{lang}: {title}");
+            }
         }
     }
 

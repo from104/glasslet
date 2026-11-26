@@ -2,7 +2,7 @@
 // settings (SettingCard), help (HelpPage), about (AboutPage).
 
 import { Icons } from "icons.slint";
-import { Txt } from "parts.slint";
+import { Txt, Tip } from "parts.slint";
 
 // A Material icon drawn from its path data.
 export component Icon inherits Rectangle {
@@ -42,7 +42,29 @@ export component IconButton inherits Rectangle {
         d: icon;
         fill: active ? accent.brighter(0.3) : #ffffffeb;
     }
-    t := TouchArea { enabled: root.enabled; clicked => { root.clicked(); } }
+    t := TouchArea {
+        enabled: root.enabled;
+        clicked => {
+            Tip.unhover(root.spoken);
+            root.clicked();
+        }
+        changed has-hover => {
+            if (!self.has-hover) {
+                Tip.unhover(root.spoken);
+            }
+        }
+    }
+    // QCalc's header tooltips: what the button does, after 0.5 s.
+    Timer {
+        interval: 500ms;
+        running: t.has-hover && !t.pressed && root.spoken != "";
+        triggered => {
+            self.running = false;
+            Tip.hover(root.spoken, root.absolute-position.x + root.width / 2,
+                root.absolute-position.y + (root.absolute-position.y < 120px ? root.height : 0px),
+                root.absolute-position.y < 120px);
+        }
+    }
 }
 
 // One settings row. kind: 0 gap/divider, 1 toggle, 2 select, 3 slider

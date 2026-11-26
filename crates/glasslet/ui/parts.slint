@@ -65,6 +65,15 @@ export global Txt {
     in property <string> text-size: "Text size";
     in property <string> yes: "Yes";
     in property <string> tips: "Tips";
+    in property <string> cap-calc: "Calculator";
+    in property <string> cap-unit: "Unit Converter";
+    in property <string> cap-currency: "Currency Converter";
+    in property <string> cap-radix: "Radix Converter";
+    in property <string> cap-formula: "Formula Calculator";
+    in property <string> cap-record: "Record Screen";
+    in property <string> cap-tips: "Tips dialog";
+    in property <string> cap-help: "Features and Usage";
+    in property <string> cap-about: "About the app";
     in property <string> tips-title: "Short tips";
     in property <string> prev-tip: "Previous tip";
     in property <string> next-tip: "Next tip";
@@ -276,6 +285,42 @@ export component Picker inherits Rectangle {
     }
 }
 
+// The one tooltip on screen (QCalc's ToolTip and q-tooltip): any element
+// writes it, the window draws it. Kind 0: on hover, yellow, until the
+// pointer leaves. Kind 1: the action a key ran, over the key for 1 s.
+// x, y: the anchor's top middle in the window (its bottom middle when
+// `below`, for the header buttons).
+export global Tip {
+    in-out property <string> text;
+    in-out property <int> kind;
+    in-out property <length> x;
+    in-out property <length> y;
+    in-out property <bool> below;
+    // Bumped by each action tip, so the window restarts its 1 s timer.
+    in-out property <int> seq;
+    public function hover(t: string, ax: length, ay: length, under: bool) {
+        self.text = t;
+        self.kind = 0;
+        self.x = ax;
+        self.y = ay;
+        self.below = under;
+    }
+    public function act(t: string, ax: length, ay: length) {
+        self.text = t;
+        self.kind = 1;
+        self.x = ax;
+        self.y = ay;
+        self.below = false;
+        self.seq += 1;
+    }
+    // Hide a hover tip (`t` = "" for any, else only that text).
+    public function unhover(t: string) {
+        if (self.kind == 0 && (t == "" || self.text == t)) {
+            self.text = "";
+        }
+    }
+}
+
 // One tint of glass. The tint name in the header (or `p`) cycles them.
 export struct Tint {
     name: string,
@@ -343,9 +388,6 @@ export component GlassKey inherits Rectangle {
     callback clicked(string);
     // Long press (QCalc v-touch-hold): the other layer's key, or "disabled".
     callback long-pressed(string);
-    // A tooltip at this key's top middle: kind 0 the shortcut keys on hover,
-    // 1 the action a long or shifted press ran (1 s), -1 hide the hover tip.
-    callback tip(string, int, length, length);
     property <bool> held;
     property <bool> hover-shown;
     property <length> top-x: self.absolute-position.x + self.width / 2;
@@ -414,12 +456,12 @@ export component GlassKey inherits Rectangle {
     // ones: either way the key that acted shows its tip once.
     init => {
         if (def.act > 0) {
-            root.tip(def.shift-label, 1, root.top-x, root.top-y);
+            Tip.act(def.shift-label, root.top-x, root.top-y);
         }
     }
     changed def => {
         if (def.act > 0) {
-            root.tip(def.shift-label, 1, root.top-x, root.top-y);
+            Tip.act(def.shift-label, root.top-x, root.top-y);
         }
     }
     // QCalc: a hold of 600 ms runs the other layer.
@@ -437,7 +479,7 @@ export component GlassKey inherits Rectangle {
         running: touch.has-hover && !touch.pressed && !root.hover-shown && def.tip != "";
         triggered => {
             root.hover-shown = true;
-            root.tip(def.tip, 0, root.top-x, root.top-y);
+            Tip.hover(def.tip, root.top-x, root.top-y, false);
         }
     }
 
@@ -447,7 +489,7 @@ export component GlassKey inherits Rectangle {
                 root.held = false;
                 if (root.hover-shown) {
                     root.hover-shown = false;
-                    root.tip("", -1, 0, 0);
+                    Tip.unhover(def.tip);
                 }
             }
         }
@@ -464,7 +506,7 @@ export component GlassKey inherits Rectangle {
         changed has-hover => {
             if (!self.has-hover && root.hover-shown) {
                 root.hover-shown = false;
-                root.tip("", -1, 0, 0);
+                Tip.unhover(def.tip);
             }
         }
     }

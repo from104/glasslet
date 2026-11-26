@@ -3,7 +3,7 @@
 // marked matches, a button back to the top and the text-size FAB.
 
 import { Icons } from "icons.slint";
-import { Txt, HistoryItem } from "parts.slint";
+import { Txt, HistoryItem, Tip } from "parts.slint";
 import { Icon, IconButton } from "pages.slint";
 
 export component HistoryRow inherits Rectangle {
@@ -17,6 +17,8 @@ export component HistoryRow inherits Rectangle {
     callback memo(string);
     property <bool> editing;
     property <bool> held;
+    // One line of memo; longer ones are cut (QCalc then shows a tooltip).
+    property <bool> memo-cut: item.memo.character-count * text-size * 0.6 > root.width - 20px;
 
     accessible-role: list-item;
     accessible-label: (item.memo == "" ? "" : item.memo + ", ") + item.expr + " = " + item.result + ", " + item.time;
@@ -26,6 +28,15 @@ export component HistoryRow inherits Rectangle {
     background: touch.has-hover ? #ffffff12 : #ffffff00;
     animate background { duration: 110ms; }
 
+    // QCalc: a memo cut short shows in full after 1 s of hover.
+    Timer {
+        interval: 1000ms;
+        running: touch.has-hover && !touch.pressed && item.memo != "" && !editing && root.memo-cut;
+        triggered => {
+            self.running = false;
+            Tip.hover(item.memo, touch.absolute-position.x + touch.width / 2, touch.absolute-position.y, false);
+        }
+    }
     Timer {
         interval: 600ms;
         running: touch.pressed && !root.held;
@@ -44,7 +55,7 @@ export component HistoryRow inherits Rectangle {
         Rectangle {
             VerticalLayout {
                 spacing: 2px;
-                if item.memo != "" && !editing: StyledText {
+                if item.memo != "" && !editing: memo-text := StyledText {
                     text: item.memo-st;
                     default-color: accent;
                     default-font-size: text-size * 0.85;
@@ -65,9 +76,15 @@ export component HistoryRow inherits Rectangle {
                 }
             }
             touch := TouchArea {
+                changed has-hover => {
+                    if (!self.has-hover) {
+                        Tip.unhover(item.memo);
+                    }
+                }
                 pointer-event(e) => {
                     if (e.kind == PointerEventKind.down) {
                         root.held = false;
+                        Tip.unhover(item.memo);
                     }
                     if (e.kind == PointerEventKind.up && e.button == PointerEventButton.right) {
                         root.menu(self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y);

@@ -8,14 +8,14 @@
 
 import "fonts/digital-7.monoitalic.ttf";
 import {
-    Txt, KeyDef, DocLine, ConvButton, PickItem, ModeTab, HistoryItem,
+    Txt, Tip, KeyDef, DocLine, ConvButton, PickItem, ModeTab, HistoryItem,
     SmallButton, Picker, Tint, Tints, WindowButton, GlassKey,
 } from "parts.slint";
 import { HistoryPanel } from "history.slint";
 import { Icons } from "icons.slint";
 import { Icon, IconButton, SettingsPage, SettingRow, DocPage, DocRow, DocButton } from "pages.slint";
 
-export { Txt, SettingRow, DocRow, DocButton }
+export { Txt, Tip, SettingRow, DocRow, DocButton }
 
 // A mode tab with QCalc's underline.
 component Tab inherits Rectangle {
@@ -68,6 +68,8 @@ export struct FaceData {
     // the memory shown in the field for 3 s after a memory key.
     op-icon: string,
     memory-shown: bool,
+    // The memory as the converted field shows it (QCalc memoryValue, sub).
+    sub-memory: string,
 }
 
 // A short message at the top (QCalc's Notify): kind 0 done, 1 error,
@@ -99,8 +101,6 @@ component CalcFace inherits VerticalLayout {
     callback press(string);
     // A press on the result field ("main") or the converted field ("sub").
     callback field-menu(string, length, length);
-    // A key's tooltip (see GlassKey.tip); x, y are window positions.
-    callback key-tip(string, int, length, length);
     callback leave();
     callback formula-edited(string);
     callback formula-accept();
@@ -126,7 +126,12 @@ component CalcFace inherits VerticalLayout {
             accessible-role: groupbox;
             accessible-label: Txt.display;
             height: 86px;
-            TouchArea {
+            field-touch := TouchArea {
+                changed has-hover => {
+                    if (!self.has-hover) {
+                        Tip.unhover("");
+                    }
+                }
                 pointer-event(e) => {
                     if (e.kind == PointerEventKind.up && (e.button == PointerEventButton.left || e.button == PointerEventButton.right)) {
                         root.field-menu("main", self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y);
@@ -177,7 +182,7 @@ component CalcFace inherits VerticalLayout {
                         spacing: 4px;
                         accessible-role: text;
                         accessible-label: Txt.result + display-prefix + display + " " + display-suffix;
-                        if display-prefix != "" && !face.memory-shown: Rectangle { width: dp-t.preferred-width; dp-t := Text { text: display-prefix; font-size: 30px; color: #ffffffcc; vertical-alignment: center; height: parent.height; y: 0.4535 * dnum.font-size - 0.388 * 30px; } }
+                        if display-prefix != "": Rectangle { width: dp-t.preferred-width; dp-t := Text { text: display-prefix; font-size: 30px; color: #ffffffcc; vertical-alignment: center; height: parent.height; y: 0.4535 * dnum.font-size - 0.388 * 30px; } }
                         // A unit, symbol or base mark sits on the digits' baseline: centered,
                         // Digital-7's baseline is 0.4535em below the middle and Noto Sans's
                         // 0.388em (font metrics), so the affix moves down by the difference.
@@ -190,9 +195,19 @@ component CalcFace inherits VerticalLayout {
                             horizontal-alignment: right;
                             vertical-alignment: center;
                         }
-                        if display-suffix != "" && !face.memory-shown: Rectangle { width: ds-t.preferred-width; ds-t := Text { text: display-suffix; font-size: 20px; color: #ffffffcc; vertical-alignment: center; height: parent.height; y: 0.4535 * dnum.font-size - 0.388 * 20px; } }
+                        if display-suffix != "": Rectangle { width: ds-t.preferred-width; ds-t := Text { text: display-suffix; font-size: 20px; color: #ffffffcc; vertical-alignment: center; height: parent.height; y: 0.4535 * dnum.font-size - 0.388 * 20px; } }
                     }
                 }
+            }
+        }
+
+        // QCalc: a number too long for the field shows in full on hover.
+        Timer {
+            interval: 500ms;
+            running: field-touch.has-hover && !field-touch.pressed && dnum.preferred-width > dnum.width + 1px;
+            triggered => {
+                self.running = false;
+                Tip.hover(display-prefix + display + display-suffix, field-touch.absolute-position.x + field-touch.width / 2, field-touch.absolute-position.y + field-touch.height, true);
             }
         }
 
@@ -298,7 +313,7 @@ component CalcFace inherits VerticalLayout {
                 accessible-label: Txt.converted + sub-prefix + sub-display + " " + sub-suffix;
                 if sub-prefix != "": Rectangle { width: sp-t.preferred-width; sp-t := Text { text: sub-prefix; font-size: 22px; color: accent.brighter(0.4); vertical-alignment: center; height: parent.height; y: 0.4535 * snum.font-size - 0.388 * 22px; } }
                 snum := Text {
-                    text: sub-display;
+                    text: face.memory-shown && face.sub-memory != "" ? face.sub-memory : sub-display;
                     font-family: "Digital-7 Mono";
                     font-size: clamp((parent.width - 40px - sub-suffix.character-count * 10px) / (max(sub-display.character-count, 1) * 0.55), 16px, 38px);
                     color: accent.brighter(0.4);
@@ -332,7 +347,6 @@ component CalcFace inherits VerticalLayout {
                     root.press("long:" + id);
                     root.leave();
                 }
-                tip(text, kind, x, y) => { root.key-tip(text, kind, x, y); }
             }
         }
 }
@@ -358,33 +372,20 @@ export component AppWindow inherits Window {
     callback toast-action(int, string);
     in property <[MenuEntry]> popup-items;
     in-out property <bool> popup-open;
-    // The key tooltip on screen (see GlassKey.tip).
-    property <string> tip-text;
-    property <int> tip-kind;
-    property <length> tip-x;
-    property <length> tip-y;
+    // The tooltip (Tip): an action tip goes after 1 s.
+    property <int> tip-seq: Tip.seq;
+    changed tip-seq => {
+        tip-timer.running = true;
+        tip-timer.restart();
+    }
     tip-timer := Timer {
         interval: 1s;
         running: false;
         triggered => {
             self.running = false;
-            root.tip-text = "";
-        }
-    }
-    function show-tip(text: string, kind: int, x: length, y: length) {
-        if (kind < 0) {
-            if (root.tip-kind == 0) {
-                root.tip-text = "";
+            if (Tip.kind == 1) {
+                Tip.text = "";
             }
-            return;
-        }
-        root.tip-text = text;
-        root.tip-kind = kind;
-        root.tip-x = x;
-        root.tip-y = y;
-        if (kind == 1) {
-            tip-timer.running = true;
-            tip-timer.restart();
         }
     }
     in property <length> popup-x;
@@ -417,6 +418,7 @@ export component AppWindow inherits Window {
     callback picker-search(string);
     public function open-picker() { picker.highlight = 0; picker.focus-search(); }
     in property <string> sub-display;
+    in property <string> sub-memory;
     // Unit, currency symbol or base mark around the numbers, in the normal font.
     in property <string> display-prefix;
     in property <string> display-suffix;
@@ -509,17 +511,17 @@ export component AppWindow inherits Window {
     property <int> menu-hi: 0;
     // QCalc MenuPanel: modes, record and settings, tips, help and about,
     // each with its shortcut.
-    property <[{id: string, icon: string, label: string, key: string}]> menu-items: [
-        { id: "mode:calc", icon: Icons.calc, label: modes.length > 0 ? modes[0].label : "", key: "Ctrl-1" },
-        { id: "mode:unit", icon: Icons.unit, label: modes.length > 1 ? modes[1].label : "", key: "Ctrl-2" },
-        { id: "mode:currency", icon: Icons.currency, label: modes.length > 2 ? modes[2].label : "", key: "Ctrl-3" },
-        { id: "mode:radix", icon: Icons.radix, label: modes.length > 3 ? modes[3].label : "", key: "Ctrl-4" },
-        { id: "mode:formula", icon: Icons.formula, label: modes.length > 4 ? modes[4].label : "", key: "Ctrl-5" },
-        { id: "go:record", icon: Icons.history, label: Txt.history-title, key: "F4" },
-        { id: "go:settings", icon: Icons.settings, label: Txt.settings, key: "F3" },
-        { id: "tips", icon: Icons.tips, label: Txt.tips, key: "F5" },
-        { id: "go:help", icon: Icons.help, label: Txt.help, key: "F1" },
-        { id: "go:about", icon: Icons.info, label: Txt.about, key: "F2" },
+    property <[{id: string, icon: string, label: string, caption: string, key: string}]> menu-items: [
+        { id: "mode:calc", icon: Icons.calc, label: modes.length > 0 ? modes[0].label : "", caption: Txt.cap-calc, key: "Ctrl-1" },
+        { id: "mode:unit", icon: Icons.unit, label: modes.length > 1 ? modes[1].label : "", caption: Txt.cap-unit, key: "Ctrl-2" },
+        { id: "mode:currency", icon: Icons.currency, label: modes.length > 2 ? modes[2].label : "", caption: Txt.cap-currency, key: "Ctrl-3" },
+        { id: "mode:radix", icon: Icons.radix, label: modes.length > 3 ? modes[3].label : "", caption: Txt.cap-radix, key: "Ctrl-4" },
+        { id: "mode:formula", icon: Icons.formula, label: modes.length > 4 ? modes[4].label : "", caption: Txt.cap-formula, key: "Ctrl-5" },
+        { id: "go:record", icon: Icons.history, label: Txt.history-title, caption: Txt.cap-record, key: "F4" },
+        { id: "go:settings", icon: Icons.settings, label: Txt.settings, caption: "", key: "F3" },
+        { id: "tips", icon: Icons.tips, label: Txt.tips, caption: Txt.cap-tips, key: "F5" },
+        { id: "go:help", icon: Icons.help, label: Txt.help, caption: Txt.cap-help, key: "F1" },
+        { id: "go:about", icon: Icons.info, label: Txt.about, caption: Txt.cap-about, key: "F2" },
     ];
     public function open-menu() {
         menu-open = !menu-open;
@@ -602,6 +604,15 @@ export component AppWindow inherits Window {
 
         fs := FocusScope {
             key-pressed(event) => {
+                // Escape closes an open pop-up menu first (QCalc q-menu).
+                if (popup-open && event.text == Key.Escape) {
+                    popup-open = false;
+                    return accept;
+                }
+                // QCalc: Shift+Insert pastes, Alt+Shift+Insert into the sub field.
+                if (event.text == Key.Insert && event.modifiers.shift) {
+                    return root.key-text(event.text + "S", event.modifiers.control, event.modifiers.alt) ? EventResult.accept : EventResult.reject;
+                }
                 // QCalc's keys on the record page scroll it.
                 if (show-page && shown-page == "record" && !event.modifiers.control && !event.modifiers.alt) {
                     if (event.text == Key.UpArrow) { record-list.scroll-by(-50px); return accept; }
@@ -611,7 +622,10 @@ export component AppWindow inherits Window {
                     if (event.text == Key.Home) { record-list.scroll-to(true); return accept; }
                     if (event.text == Key.End) { record-list.scroll-to(false); return accept; }
                 }
-                root.key-text(event.text, event.modifiers.control, event.modifiers.alt || event.modifiers.meta)
+                // With Ctrl held, the platform gives the unshifted letter: put
+                // the shift back (Ctrl+Shift+C/V = the converted field).
+                root.key-text(event.modifiers.control && event.modifiers.shift ? event.text.to-uppercase() : event.text,
+                    event.modifiers.control, event.modifiers.alt || event.modifiers.meta)
                     ? EventResult.accept : EventResult.reject
             }
 
@@ -778,6 +792,7 @@ export component AppWindow inherits Window {
                                     line: field-label,
                                     op-icon: op-icon,
                                     memory-shown: memory-shown,
+                                    sub-memory: sub-memory,
                                     display: display,
                                     display-prefix: display-prefix,
                                     display-suffix: display-suffix,
@@ -794,7 +809,6 @@ export component AppWindow inherits Window {
                                 show-key-labels: show-key-labels;
                                 press(id) => { root.press(id); }
                                 field-menu(which, x, y) => { root.field-menu(which, x - root.absolute-position.x, y - root.absolute-position.y); }
-                                key-tip(text, kind, x, y) => { root.show-tip(text, kind, x - root.absolute-position.x, y - root.absolute-position.y); }
                                 leave => { fs.focus(); }
                                 formula-edited(t) => { root.formula-edited(t); }
                                 formula-accept => { root.formula-accept(); }
@@ -837,7 +851,7 @@ export component AppWindow inherits Window {
                                 if wide && shown-page != "about": VerticalLayout { alignment: center; IconButton { icon: Icons.info; spoken: Txt.about; accent: tint.accent; clicked => { root.press("page:about"); } } }
                                 if wide && shown-page != "settings": VerticalLayout { alignment: center; IconButton { icon: Icons.settings; spoken: Txt.settings; accent: tint.accent; clicked => { root.press("page:settings"); } } }
                                 if wide: Rectangle { width: 9px; Rectangle { x: 4px; y: 10px; width: 1px; height: parent.height - 20px; background: #ffffff59; } }
-                                if shown-page == "record": VerticalLayout { alignment: center; IconButton { icon: Icons.search; spoken: Txt.search-history; accent: tint.accent; active: search-shown; clicked => { root.search-shown = !root.search-shown; if (root.search-shown) { record-list.focus-search(); } } } }
+                                if shown-page == "record": VerticalLayout { alignment: center; IconButton { icon: Icons.search; spoken: Txt.search-history; accent: tint.accent; active: search-shown; clicked => { root.search-shown = !root.search-shown; root.search-edited(root.search-text); if (root.search-shown) { record-list.focus-search(); } else { fs.focus(); } } } }
                                 if shown-page == "record": VerticalLayout { alignment: center; IconButton { icon: Icons.download; spoken: Txt.export-csv; accent: tint.accent; enabled: records.length > 0; clicked => { root.history-action("export", -1, ""); } } }
                                 if shown-page == "record": VerticalLayout { alignment: center; IconButton { icon: Icons.upload; spoken: Txt.import; accent: tint.accent; clicked => { root.history-action("import", -1, ""); } } }
                                 if shown-page == "record": VerticalLayout { alignment: center; IconButton { icon: Icons.delete; spoken: Txt.clear-history; accent: tint.accent; enabled: records.length > 0; clicked => { root.history-action("clear", -1, ""); } } }
@@ -982,18 +996,23 @@ export component AppWindow inherits Window {
                     for it[i] in menu-items: VerticalLayout {
                         if i == 5 || i == 7: Rectangle { height: 9px; Rectangle { y: 4px; height: 1px; background: #ffffff26; } }
                         Rectangle {
-                            height: 40px;
+                            height: it.caption != "" ? 46px : 40px;
                             border-radius: 8px;
                             background: i == root.menu-hi ? tint.accent.with-alpha(0.3) : mt.has-hover ? #ffffff1a : transparent;
                             accessible-role: list-item;
-                            accessible-label: it.label;
+                            accessible-label: it.label + (it.caption != "" ? ", " + it.caption : "") + ", " + it.key;
                             accessible-action-default => { root.menu-pick(it.id); }
                             mt := TouchArea { clicked => { root.menu-pick(it.id); } }
                             HorizontalLayout {
                                 padding-left: 12px;
                                 spacing: 18px;
                                 VerticalLayout { alignment: center; Icon { d: it.icon; fill: it.id == "mode:" + mode ? tint.accent.brighter(0.3) : #ffffffe6; } }
-                                Text { text: it.label; color: #ffffff; font-size: 14px; vertical-alignment: center; horizontal-stretch: 1; }
+                                VerticalLayout {
+                                    alignment: center;
+                                    horizontal-stretch: 1;
+                                    Text { text: it.label; color: #ffffff; font-size: 14px; }
+                                    if it.caption != "": Text { text: it.caption; color: #ffffff99; font-size: 11px; }
+                                }
                                 Text { text: it.key; color: #ffffff80; font-size: 12px; vertical-alignment: center; }
                                 Rectangle { width: 4px; }
                             }
@@ -1179,21 +1198,24 @@ export component AppWindow inherits Window {
 
             // Key tooltips (QCalc): the shortcut keys above a hovered key, the
             // action a long or shifted press ran over the key for 1 s.
-            if tip-text != "": Rectangle {
-                x: clamp(tip-x - self.width / 2, 4px, parent.width - self.width - 4px);
-                y: max(4px, tip-kind == 0 ? tip-y - self.height - 4px : tip-y - self.height / 2);
+            if Tip.text != "": Rectangle {
+                x: clamp(Tip.x - self.width / 2, 4px, parent.width - self.width - 4px);
+                y: clamp(Tip.below ? Tip.y + 4px : Tip.kind == 0 ? Tip.y - self.height - 4px : Tip.y - self.height / 2, 4px, parent.height - self.height - 4px);
                 width: min(tip-label.preferred-width + 20px, parent.width - 8px);
+                accessible-role: text;
+                accessible-label: Tip.text;
                 height: tip-label.preferred-height + 10px;
-                border-radius: tip-kind == 0 ? 4px : 10px;
-                background: tip-kind == 0 ? #ffca28f2 : tint.accent.mix(#000000, 0.75).with-alpha(0.95);
-                border-width: tip-kind == 0 ? 0px : 2px;
+                border-radius: Tip.kind == 0 ? 4px : 10px;
+                background: Tip.kind == 0 ? #ffca28f2 : tint.accent.mix(#000000, 0.75).with-alpha(0.95);
+                border-width: Tip.kind == 0 ? 0px : 2px;
                 border-color: tint.accent.with-alpha(0.8);
                 drop-shadow-blur: 6px;
                 drop-shadow-color: #00000066;
                 tip-label := Text {
-                    text: tip-text;
-                    color: tip-kind == 0 ? #000000de : #ffffff;
-                    font-size: tip-kind == 0 ? 12px : 16px;
+                    text: Tip.text;
+                    color: Tip.kind == 0 ? #000000de : #ffffff;
+                    font-size: Tip.kind == 0 ? 12px : 16px;
+                    wrap: word-wrap;
                     horizontal-alignment: center;
                     vertical-alignment: center;
                 }

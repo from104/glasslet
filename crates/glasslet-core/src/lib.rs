@@ -795,8 +795,10 @@ pub fn filter_number(text: &str, radix: u32) -> String {
     for r in [2, 8, 10, 16] {
         text = text.replace(&format!("({r})"), "");
     }
-    let negative = text.starts_with('-');
-    let body = text.trim_start_matches('-');
+    // QCalc: the number's characters and `-` stay; a `-` before them all
+    // makes it negative (`$ -1,234` → -1234, `5-3` → 53).
+    let negative = text.chars().find(|c| c.is_digit(radix) || *c == '.' || *c == '-') == Some('-');
+    let body = text.trim_start_matches(|c: char| !c.is_ascii_alphanumeric() && c != '.');
     let mark = radix::prefix(radix);
     let body = if !mark.is_empty() && body.len() > mark.len() && body[..mark.len()].eq_ignore_ascii_case(mark) {
         &body[mark.len()..]
@@ -1186,6 +1188,10 @@ mod tests {
         assert_eq!(filter_number("0b1010", 2), "1010");
         assert_eq!(filter_number("0b1010", 16), "0B1010");
         assert_eq!(filter_number("-1,234 $", 10), "-1234");
+        assert_eq!(filter_number("$ -1,234", 10), "-1234");
+        assert_eq!(filter_number("$-5", 10), "-5");
+        assert_eq!(filter_number("5-3", 10), "53");
+        assert_eq!(filter_number("-0xff", 16), "-FF");
         assert_eq!(filter_number("abc", 10), "");
         assert_eq!(filter_number(".", 10), "");
     }

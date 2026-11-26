@@ -1162,6 +1162,9 @@ fn key_id(text: &str, ctrl: bool, alt: bool, shift: Shift, mode: Mode) -> Option
         (true, false, "V") => "paste-sub",
         (true, false, "\u{f727}") => "copy",
         (true, true, "\u{f727}") => "copy-sub",
+        // Shift+Insert (the view adds "S" for the shift).
+        (false, false, "\u{f727}S") => "paste",
+        (false, true, "\u{f727}S") => "paste-sub",
         (true, false, "f" | "F") => "search",
         (true, false, "z" | "Z") => "undo",
         (true, false, "[") => "font-",
@@ -1362,6 +1365,15 @@ fn apply_lang(app: &App, ui: &AppWindow) {
     x.set_text_size(t("Text size").into());
     x.set_yes(t("Yes").into());
     x.set_tips(t("Tips").into());
+    x.set_cap_calc(t("Calculator").into());
+    x.set_cap_unit(t("Unit Converter").into());
+    x.set_cap_currency(t("Currency Converter").into());
+    x.set_cap_radix(t("Radix Converter").into());
+    x.set_cap_formula(t("Formula Calculator").into());
+    x.set_cap_record(t("Record Screen").into());
+    x.set_cap_tips(t("Tips dialog").into());
+    x.set_cap_help(t("Features and Usage").into());
+    x.set_cap_about(t("About the app").into());
     x.set_tips_title(t("Short tips").into());
     x.set_prev_tip(t("Previous tip").into());
     x.set_next_tip(t("Next tip").into());
@@ -1833,6 +1845,8 @@ fn formula_key(app: &mut App, ui: &AppWindow, id: &str) -> Result<bool, String> 
         }
         "back" => f.back(),
         "eq" if f.expr.trim().is_empty() => ui.invoke_edit_formula(),
+        // QCalc: `$` with no memory only says so.
+        "a:$" if app.calc.memory().is_none() => return Err(t("There is no memory to recall.").into()),
         "eq" => f.evaluate(&mut app.calc).map_err(|e| formula_error(&e))?,
         _ => {
             if !f.key(id) {
@@ -1897,6 +1911,27 @@ fn field_parts(app: &App, sub: bool) -> (String, String, String) {
             None => Default::default(),
         },
         _ => Default::default(),
+    }
+}
+
+/// The memory as the converted field shows it (QCalc memoryValue, sub).
+fn sub_memory(app: &App) -> String {
+    let Some(m) = app.calc.memory() else { return String::new() };
+    let f = app.prefs.format_for(app.mode());
+    match app.mode() {
+        Mode::Radix => f.group(&radix::decimal_text_to(&m, app.prefs.radix.target)),
+        Mode::Unit | Mode::Currency => {
+            let Ok(v) = m.parse::<glasslet_core::BigDecimal>() else { return String::new() };
+            let out = if app.mode() == Mode::Unit {
+                let (a, b) = app.prefs.unit.pair();
+                units::convert(app.prefs.unit.category().id, a, b, &v).ok()
+            } else {
+                let c = &app.prefs.currency;
+                app.rates.convert(&v, &c.source, &c.target).ok()
+            };
+            out.map(|v| f.number(&v.to_string())).unwrap_or_default()
+        }
+        _ => String::new(),
     }
 }
 
@@ -1978,6 +2013,7 @@ fn refresh(ui: &AppWindow, app: &App, error: Option<String>, notice: Option<Stri
             line: ui.get_field_label(),
             op_icon: ui.get_op_icon(),
             memory_shown: false,
+            sub_memory: SharedString::new(),
             display: ui.get_display(),
             display_prefix: ui.get_display_prefix(),
             display_suffix: ui.get_display_suffix(),
@@ -2087,6 +2123,10 @@ fn refresh(ui: &AppWindow, app: &App, error: Option<String>, notice: Option<Stri
     ui.set_keys(ModelRc::new(VecModel::from(keys)));
     ui.set_show_key_labels(app.prefs.key_hints);
     let page = app.page.as_str();
+    // A pop-up belongs to the page it opened on.
+    if ui.get_page() != page {
+        ui.set_popup_open(false);
+    }
     ui.set_page(page.into());
     let shown = if page.is_empty() { "record" } else { page };
     ui.set_page_title(
@@ -2116,6 +2156,7 @@ fn refresh(ui: &AppWindow, app: &App, error: Option<String>, notice: Option<Stri
     ui.set_shifted(app.shift.on);
     ui.set_shift_locked(app.shift.locked);
     ui.set_memory(calc.memory().map(|m| app.num(&m)).unwrap_or_default().into());
+    ui.set_sub_memory(sub_memory(app).into());
     ui.set_pending(calc.pending_expression_with(&|s| app.num(s)).unwrap_or_default().into());
     let lines: Vec<SharedString> = calc
         .records()
@@ -2372,6 +2413,7 @@ fn main() -> Result<(), slint::PlatformError> {
         move |id: &str| -> bool {
             let Some(ui) = weak.upgrade() else { return false };
             let mut a = app.borrow_mut();
+            ui.global::<Tip>().invoke_unhover("".into());
             let before = a.shift;
             let last_before = a.calc.records().first().map(|r| r.id);
             let (used, err, mut notice) = match press(&mut a, &ui, id) {

@@ -151,8 +151,6 @@ pub struct Prefs {
     pub language: String,
     /// Screen transitions (Glasslet's own; on by default).
     pub animations: bool,
-    /// Liquid glass (refraction) where OpenGL allows it; on by default.
-    pub liquid: bool,
 }
 
 /// Steps the opacity setting cycles through.
@@ -316,7 +314,6 @@ impl Default for Prefs {
             glass_opacity: 78,
             language: "system".into(),
             animations: true,
-            liquid: true,
         }
     }
 }
@@ -470,9 +467,6 @@ impl Prefs {
             if let (Some(w), Some(h)) = (int(g.get("width")), int(g.get("height"))) {
                 self.window = Some((w.clamp(200, 10_000) as u32, h.clamp(200, 10_000) as u32));
             }
-            if let Some(b) = g.get("liquidGlass").and_then(Value::as_bool) {
-                self.liquid = b;
-            }
             if let Some(b) = g.get("animations").and_then(Value::as_bool) {
                 self.animations = b;
             }
@@ -505,7 +499,6 @@ impl Prefs {
         g.insert("glassOpacity".into(), json!(self.glass_opacity));
         g.insert("keyHints".into(), json!(self.key_hints));
         g.insert("animations".into(), json!(self.animations));
-        g.insert("liquidGlass".into(), json!(self.liquid));
         if let Some((w, h)) = self.window {
             g.insert("width".into(), json!(w));
             g.insert("height".into(), json!(h));
@@ -766,7 +759,6 @@ mod tests {
             glass_opacity: 65,
             language: "ko".into(),
             animations: false,
-            liquid: false,
         };
         let r = Record { kind: RecordKind::Binary(BinaryOp::Sub), left: "5".into(), argument: Some("2".into()), result: "3".into(), memo: "m".into(), timestamp: 9, id: 4 };
         let text = p.to_json(Some(std::slice::from_ref(&r)));

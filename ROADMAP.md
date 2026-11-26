@@ -51,14 +51,11 @@ Each item is checked against QCalc's behaviour and tests, which are the oracle.
 - [x] Select boxes show a list icon when they open a list and a loop icon when they cycle (bases, word size, opacity, language)
 - [x] Mode change swipes both faces: the old one leaves as the new one comes; with transitions off nothing flashes
 
-## Liquid glass (기현님, 2026-11-26; docs/slint-research.md §3)
-- [x] An OpenGL underlay (glow, through Slint's rendering notifier) paints the background procedurally and bends it through each key and panel: rounded-rectangle height field, refraction at the rim, dispersion, Fresnel rim, top-left highlight, soft shadow, 1px antialiasing; Slint draws labels on top
-- [x] Settings → Liquid glass (on by default); without a shader (software renderer) the drawn glass stays
-- [ ] Refract the ghost face during a mode swipe, the page panel and the select boxes
+## Blur behind the window
+- Liquid glass (an OpenGL underlay refracting the app's own background) was built and taken out again (기현님, 2026-11-26): it could not bend or blur the desktop behind the window on GNOME. Notes: docs/slint-research.md §3
 - [x] KDE Plasma: ask KWin to blur behind the window (`_KDE_NET_WM_BLUR_BEHIND_REGION`); untested on KDE
-- [ ] GNOME: the desktop behind the window is only seen through the opacity; GNOME gives apps no blur request (기현님 to choose: own small extension or Blur my Shell)
-- [ ] Windows (explored, not built): blur behind via DWM Acrylic (Win11 22H2+) or `SetWindowCompositionAttribute` (Win10), e.g. the `window-vibrancy` crate on the winit handle; some Win11 builds stutter on drag/resize. Refracting the desktop itself would need capture with our window excluded (`WDA_EXCLUDEFROMCAPTURE`, Win10 2004+) fed to the shader: possible, heavy. macOS: vibrancy through the same crate
-- Size: 14.6 MB
+- [ ] GNOME (Wayland only since GNOME 50): apps cannot read or blur what is behind them; only a GNOME Shell extension could, an optional add-on at best
+- [ ] Windows (explored, not built): blur behind via DWM Acrylic (Win11 22H2+) or `SetWindowCompositionAttribute` (Win10), e.g. the `window-vibrancy` crate on the winit handle; some Win11 builds stutter on drag/resize. macOS: vibrancy through the same crate
 
 ## Window (기현님, 2026-11-26)
 - [x] In a Wayland session Glasslet runs on XWayland (always on top needs it; nothing else differs); `GLASSLET_WAYLAND=1` keeps native Wayland; the X11 scale leaves out GNOME's text scaling

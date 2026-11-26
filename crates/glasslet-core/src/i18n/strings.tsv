@@ -284,3 +284,17 @@ Amethyst	자수정
 Slate	잿빛								
 Grey	회색								
 High contrast	고대비								
+The clipboard is empty or contains data that cannot be pasted.	클립보드가 비어있거나 붙여넣을 수 없는 데이터가 포함되어 있습니다.								
+The displayed result has been copied.\n{}	표시된 결과가 복사되었습니다.\n{}								
+The sub panel result has been copied.\n{}	보조 패널에 표시된 결과가 복사되었습니다.\n{}								
+The result number has been copied.\n{}	결과 숫자가 복사되었습니다.\n{}								
+The sub panel result number has been copied.\n{}	보조 패널에 표시된 결과 숫자가 복사되었습니다.\n{}								
+The number has been pasted from the clipboard.	클립보드로부터 숫자를 붙여넣었습니다.								
+The number has been pasted\nfrom the clipboard to the sub panel.	클립보드로부터 숫자를\n보조 패널에 붙여넣었습니다.								
+Copy displayed result	표시된 결과 복사								
+Copy result number	결과 숫자 복사								
+Paste	붙여넣기								
+Saved to memory.	메모리에 저장되었습니다.								
+Memory recalled.	메모리를 불러왔습니다.								
+Memory cleared.	메모리를 초기화했습니다.								
+Record deleted.	기록을 삭제했습니다.								

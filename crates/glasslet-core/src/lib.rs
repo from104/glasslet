@@ -358,6 +358,11 @@ impl Calculator {
     pub fn operator(&self) -> Option<BinaryOp> {
         self.operator
     }
+    /// The display is a result: the next digit starts a new number
+    /// (QCalc needsBufferReset).
+    pub fn needs_reset(&self) -> bool {
+        self.buffer_reset
+    }
     /// The saved memory value, if any.
     pub fn memory(&self) -> Option<String> {
         self.memory.as_ref().map(plain)
@@ -428,24 +433,8 @@ impl Calculator {
     /// Paste: keep the radix's digits, one dot and a leading minus
     /// (filterNumberCharacters).
     pub fn paste(&mut self, text: &str) {
-        let negative = text.trim_start().starts_with('-');
-        let radix = self.radix;
-        let only: String = text
-            .chars()
-            .filter(|c| c.is_digit(radix) || *c == '.')
-            .map(|c| c.to_ascii_uppercase())
-            .collect();
-        let mut parts = only.splitn(2, '.');
-        let int = parts.next().filter(|s| !s.is_empty()).unwrap_or("0");
-        let mut out = int.to_string();
-        if let Some(frac) = parts.next() {
-            out.push('.');
-            out.push_str(&frac.replace('.', ""));
-        }
-        if negative {
-            out.insert(0, '-');
-        }
-        self.buffer = out;
+        let out = filter_number(text, self.radix);
+        self.buffer = if out.is_empty() { "0".into() } else { out };
         self.buffer_reset = false;
         self.sync_from_buffer();
     }
@@ -769,6 +758,43 @@ impl Calculator {
             self.notice = Some(notice);
         }
     }
+}
+
+/// The number in pasted text (QCalc filterNumberCharacters): the radix's
+/// digits, one dot and a leading minus; a base mark (`0x`, `(16)`) and
+/// grouping are dropped. Empty when the text has no digit.
+pub fn filter_number(text: &str, radix: u32) -> String {
+    let mut text = text.trim().to_string();
+    for r in [2, 8, 10, 16] {
+        text = text.replace(&format!("({r})"), "");
+    }
+    let negative = text.starts_with('-');
+    let body = text.trim_start_matches('-');
+    let mark = radix::prefix(radix);
+    let body = if !mark.is_empty() && body.len() > mark.len() && body[..mark.len()].eq_ignore_ascii_case(mark) {
+        &body[mark.len()..]
+    } else {
+        body
+    };
+    let only: String = body
+        .chars()
+        .filter(|c| c.is_digit(radix) || *c == '.')
+        .map(|c| c.to_ascii_uppercase())
+        .collect();
+    if !only.chars().any(|c| c != '.') {
+        return String::new();
+    }
+    let mut parts = only.splitn(2, '.');
+    let int = parts.next().filter(|s| !s.is_empty()).unwrap_or("0");
+    let mut out = int.to_string();
+    if let Some(frac) = parts.next() {
+        out.push('.');
+        out.push_str(&frac.replace('.', ""));
+    }
+    if negative {
+        out.insert(0, '-');
+    }
+    out
 }
 
 /// Things worth telling the user that are not errors.
@@ -1125,6 +1151,29 @@ mod tests {
         c.paste("-1,234.5.6 kg");
         assert_eq!(c.input_buffer(), "-1234.56");
         assert_eq!(c.current_number(), "-1234.56");
+    }
+
+    #[test]
+    fn filter_number_drops_base_marks() {
+        assert_eq!(filter_number("0xff(16)", 16), "FF");
+        assert_eq!(filter_number("0b1010", 2), "1010");
+        assert_eq!(filter_number("0b1010", 16), "0B1010");
+        assert_eq!(filter_number("-1,234 $", 10), "-1234");
+        assert_eq!(filter_number("abc", 10), "");
+        assert_eq!(filter_number(".", 10), "");
+    }
+
+    #[test]
+    fn needs_reset_after_result_only() {
+        let mut c = Calculator::new();
+        c.add_digit(2).unwrap();
+        assert!(!c.needs_reset());
+        c.binary(BinaryOp::Add).unwrap();
+        assert!(c.needs_reset());
+        c.add_digit(3).unwrap();
+        assert!(!c.needs_reset());
+        c.equal().unwrap();
+        assert!(c.needs_reset());
     }
 
     #[test]

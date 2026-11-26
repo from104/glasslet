@@ -7,6 +7,7 @@
 use std::cell::RefCell;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
+use std::time::Duration;
 
 use glasslet_core::format::Prefs;
 use glasslet_core::history;
@@ -16,10 +17,197 @@ use glasslet_core::i18n::{self, t, tf};
 use glasslet_core::radix;
 use glasslet_core::units;
 use glasslet_core::formula::{self, Input};
-use glasslet_core::{Calculator, Notice};
-use slint::{ModelRc, SharedString, VecModel};
+use glasslet_core::{BinaryOp, Calculator, Notice, RecordKind};
+use slint::{Model, ModelRc, SharedString, VecModel};
 
 slint::include_modules!();
+
+/// "Clipboard has no number" (QCalc clipboardIsEmptyOrContainsDataThatCannotBePasted).
+const CLIP_BAD: &str = "The clipboard is empty or contains data that cannot be pasted.";
+
+thread_local! {
+    /// The toasts on screen (QCalc's Notify at the top).
+    static TOASTS: Rc<VecModel<Toast>> = Rc::new(VecModel::default());
+    static TOAST_ID: std::cell::Cell<i32> = const { std::cell::Cell::new(0) };
+    /// Hides the memory again 3 s after the result field showed it.
+    static MEMORY_TIMER: slint::Timer = slint::Timer::default();
+}
+
+/// QCalc's notifications (NotificationUtils): kind 0 done and 1 error for
+/// 2 s, 2 a warning with an action (Undo) for 8 s. `\n` breaks the line.
+fn toast(kind: i32, text: &str, action: &str) {
+    if text.is_empty() {
+        return;
+    }
+    // The strings table writes a line break as a backslash and `n`.
+    let text = text.replace("\\n", "\n");
+    let id = TOAST_ID.with(|c| {
+        c.set(c.get() + 1);
+        c.get()
+    });
+    let ms = if kind == 2 { 8000 } else { 2000 };
+    TOASTS.with(|m| {
+        m.push(Toast { id, text: text.as_str().into(), kind, action: action.into() });
+        while m.row_count() > 3 {
+            m.remove(0);
+        }
+        let m = m.clone();
+        slint::Timer::single_shot(Duration::from_millis(ms), move || drop_toast(&m, id));
+    });
+}
+
+fn drop_toast(m: &VecModel<Toast>, id: i32) {
+    if let Some(i) = (0..m.row_count()).find(|&i| m.row_data(i).is_some_and(|t| t.id == id)) {
+        m.remove(i);
+    }
+}
+
+/// Show the memory in the result field for 3 s (showMemoryTemporarily).
+fn show_memory(ui: &AppWindow) {
+    ui.set_memory_shown(true);
+    let weak = ui.as_weak();
+    MEMORY_TIMER.with(|t| {
+        t.start(slint::TimerMode::SingleShot, Duration::from_secs(3), move || {
+            if let Some(ui) = weak.upgrade() {
+                ui.set_memory_shown(false);
+            }
+        })
+    });
+}
+
+/// The modes with a second (converted) field.
+fn has_sub(m: Mode) -> bool {
+    matches!(m, Mode::Unit | Mode::Currency | Mode::Radix)
+}
+
+/// The line above the number (QCalc calculationExpression): the last
+/// calculation while its result is shown, the left number while the
+/// second one is typed, else nothing.
+fn field_label(app: &App) -> String {
+    let calc = &app.calc;
+    let cur = calc.current_number();
+    if let Some(last) = calc.records().first() {
+        let formula = matches!(last.kind, RecordKind::Formula(_));
+        if last.result == cur && (formula || calc.needs_reset()) {
+            return format!("{} =", last.expression_with(&|s| app.num(s)));
+        }
+    }
+    if calc.operator().is_some() && !calc.needs_reset() {
+        let n = app.num(&calc.previous_number());
+        let rp = app.prefs.radix;
+        return match (app.mode() == Mode::Radix && rp.show, rp.prefix) {
+            (false, _) => n,
+            (true, true) => format!("{}{n}", radix::prefix(rp.source)),
+            (true, false) => format!("{n}{}", radix::suffix(rp.source)),
+        };
+    }
+    String::new()
+}
+
+/// The pending operator's icon in the result field (QCalc operatorIcons).
+fn op_icon(app: &App) -> &'static str {
+    use glasslet_core::radix::BitOp;
+    if app.mode() == Mode::Formula {
+        return "";
+    }
+    match app.calc.operator() {
+        None => "",
+        Some(BinaryOp::Add) => "op-add",
+        Some(BinaryOp::Sub) => "op-sub",
+        Some(BinaryOp::Mul) => "op-mul",
+        Some(BinaryOp::Div) => "op-div",
+        Some(BinaryOp::Mod) => "op-mod",
+        Some(BinaryOp::Pow) => "op-pow",
+        Some(BinaryOp::Root) => "op-root",
+        Some(BinaryOp::Bit(b)) => match b {
+            BitOp::Shl => "op-shl",
+            BitOp::Shr => "op-shr",
+            BitOp::And => "op-and",
+            BitOp::Or => "op-or",
+            BitOp::Xor => "op-xor",
+            BitOp::Nand => "op-nand",
+            BitOp::Nor => "op-nor",
+            BitOp::Xnor => "op-xnor",
+        },
+    }
+}
+
+/// Copy a field (QCalc handleCopy): `number` = the bare number, else the
+/// field as shown with its unit, symbol or base mark.
+fn copy_field(app: &mut App, sub: bool, number: bool) -> Result<String, String> {
+    let text = if number { field_number(app, sub) } else { field_text(app, sub) };
+    match app.clipboard().map(|c| c.set_text(text.clone())) {
+        Some(Ok(())) => {}
+        _ => return Err(t("Could not copy").into()),
+    }
+    let msg = match (number, sub) {
+        (false, false) => "The displayed result has been copied.\\n{}",
+        (false, true) => "The sub panel result has been copied.\\n{}",
+        (true, false) => "The result number has been copied.\\n{}",
+        (true, true) => "The sub panel result number has been copied.\\n{}",
+    };
+    Ok(tf(msg, &[&text]))
+}
+
+/// The base the field is typed and shown in (10 outside radix mode).
+fn field_radix(app: &App, sub: bool) -> u32 {
+    match (app.mode(), sub) {
+        (Mode::Radix, false) => app.prefs.radix.source,
+        (Mode::Radix, true) => app.prefs.radix.target,
+        _ => 10,
+    }
+}
+
+/// Paste the clipboard's number (QCalc handlePaste). Into the converted
+/// field it is converted back, so the field shows the pasted number.
+fn paste_field(app: &mut App, sub: bool) -> Result<String, String> {
+    let text = app.paste_text().unwrap_or_default();
+    let radix = field_radix(app, sub);
+    let n = glasslet_core::filter_number(&text, radix);
+    if n.is_empty() {
+        return Err(t(CLIP_BAD).into());
+    }
+    let mode = app.mode();
+    if !sub {
+        app.calc.paste(&text);
+        return Ok(t("The number has been pasted from the clipboard.").into());
+    }
+    match mode {
+        Mode::Radix => {
+            let src = app.calc.radix();
+            app.calc.set_radix(radix);
+            app.calc.paste(&text);
+            app.calc.set_radix(src);
+        }
+        _ => {
+            let v: glasslet_core::BigDecimal = n.parse().map_err(|_| t(CLIP_BAD).to_string())?;
+            let back = if mode == Mode::Unit {
+                let (a, b) = app.prefs.unit.pair();
+                units::convert(app.prefs.unit.category().id, b, a, &v).ok()
+            } else {
+                let c = &app.prefs.currency;
+                app.rates.convert(&v, &c.target, &c.source).ok()
+            };
+            app.calc.paste(&to_64(&back.ok_or_else(|| t(CLIP_BAD).to_string())?));
+        }
+    }
+    Ok(t("The number has been pasted\\nfrom the clipboard to the sub panel.").into())
+}
+
+/// The result field's menu (QCalc ResultField q-menu), with what each
+/// entry copies or pastes as its caption.
+fn field_menu(app: &mut App, sub: bool) -> Vec<MenuEntry> {
+    let w = if sub { "-sub" } else { "" };
+    let clip = app.paste_text().unwrap_or_default();
+    let paste = glasslet_core::filter_number(&clip, field_radix(app, sub));
+    let e = |id: String, label: &str, caption: String| MenuEntry { id: id.into(), label: t(label).into(), caption: caption.into(), separator: false };
+    vec![
+        e(format!("copy{w}"), "Copy displayed result", field_text(app, sub)),
+        e(format!("copy-num{w}"), "Copy result number", field_number(app, sub)),
+        MenuEntry { separator: true, ..Default::default() },
+        e(format!("paste{w}"), "Paste", paste),
+    ]
+}
 
 const SETTINGS: &str = "settings.json";
 const RATES: &str = "rates.json";
@@ -389,17 +577,26 @@ fn press(app: &mut App, ui: &AppWindow, id: &str) -> Result<Option<String>, Stri
             ui.invoke_focus_search();
             None
         }
-        "copy" => {
-            let text = app.calc.current_number();
-            Some(app.copy(&text).to_string())
-        }
-        "paste" => match app.paste_text() {
-            Some(t) if t.chars().any(|c| c.is_ascii_digit()) => {
-                app.calc.paste(&t);
-                None
+        "copy" | "copy-sub" | "copy-num" | "copy-num-sub" => {
+            let sub = id.ends_with("-sub");
+            if sub && !has_sub(app.mode()) {
+                return Ok(Some(String::new()));
             }
-            _ => Some(t("Nothing to paste").into()),
-        },
+            Some(copy_field(app, sub, id.starts_with("copy-num"))?)
+        }
+        "paste" | "paste-sub" => {
+            let sub = id == "paste-sub";
+            if sub && !has_sub(app.mode()) {
+                return Ok(Some(String::new()));
+            }
+            Some(paste_field(app, sub)?)
+        }
+        "mem-show" => {
+            if app.calc.memory().is_some() {
+                show_memory(ui);
+            }
+            None
+        }
         "undo" => {
             app.calc.undo_delete();
             None
@@ -573,7 +770,7 @@ fn history_action(app: &mut App, kind: &str, id: u64, text: &str) -> Option<Stri
         }
         "delete" => {
             app.calc.delete_record(id);
-            Some(t("Deleted — Undo puts it back").into())
+            None
         }
         "undo" => {
             app.calc.undo_delete();
@@ -636,8 +833,12 @@ fn key_id(text: &str, ctrl: bool, alt: bool, shift: Shift, mode: Mode) -> Option
         (false, true, "t") => "pin",
         (false, true, "i") => "toggle-init",
         (false, true, "n") => "toggle-per-mode",
-        (true, false, "c" | "C") => "copy",
-        (true, false, "v" | "V") => "paste",
+        (true, false, "c") => "copy",
+        (true, false, "v") => "paste",
+        (true, false, "C") => "copy-sub",
+        (true, false, "V") => "paste-sub",
+        (true, false, "\u{f727}") => "copy",
+        (true, true, "\u{f727}") => "copy-sub",
         (true, false, "f" | "F") => "search",
         (true, false, "z" | "Z") => "undo",
         (true, false, "[") => "font-",
@@ -1278,6 +1479,97 @@ fn formula_key(app: &mut App, ui: &AppWindow, id: &str) -> Result<bool, String> 
     Ok(true)
 }
 
+/// (prefix, number, suffix) of the result field (`sub` = the converted
+/// field): the number in QCalc's digital font, the unit, symbol or base
+/// mark in the normal font beside it.
+fn field_parts(app: &App, sub: bool) -> (String, String, String) {
+    let calc = &app.calc;
+    let fmt = app.prefs.format_for(app.mode());
+    let f = &fmt;
+    let mode = app.mode();
+    let rp = app.prefs.radix;
+    let up = &app.prefs.unit;
+    let (from, to) = up.pair();
+    let cp = &app.prefs.currency;
+    type Parts = (String, String, String);
+    let unit_parts = |n: String, u: &str| -> Parts { (String::new(), n, if up.show { u.to_string() } else { String::new() }) };
+    let cur_parts = |n: String, id: &str| -> Parts {
+        match currency::info(id) {
+            Some((_, _, sym)) if cp.show_symbol && sym.chars().count() <= 2 => (sym.to_string(), n, String::new()),
+            Some((_, _, sym)) if cp.show_symbol => (String::new(), n, sym.to_string()),
+            _ => (String::new(), n, String::new()),
+        }
+    };
+    let radix_parts = |n: String, r: u32| -> Parts {
+        match (rp.show, rp.prefix) {
+            (false, _) => (String::new(), n, String::new()),
+            (true, true) => (radix::prefix(r).to_string(), n, String::new()),
+            (true, false) => (String::new(), n, radix::suffix(r).to_string()),
+        }
+    };
+    if !sub {
+        let display = calc.display_with(f);
+        return match mode {
+            Mode::Radix => radix_parts(display, rp.source),
+            Mode::Unit => unit_parts(display, from),
+            Mode::Currency => cur_parts(display, &cp.source),
+            _ => (String::new(), display, String::new()),
+        };
+    }
+    match mode {
+        Mode::Radix => radix_parts(f.group(&radix::decimal_text_to(&calc.current_number(), rp.target)), rp.target),
+        Mode::Unit => match sub_value(app) {
+            Some(v) => unit_parts(f.number(&v.to_string()), to),
+            None => Default::default(),
+        },
+        Mode::Currency => match sub_value(app) {
+            Some(v) => cur_parts(f.number(&v.to_string()), &cp.target),
+            None => Default::default(),
+        },
+        _ => Default::default(),
+    }
+}
+
+/// The converted value (unit or currency mode).
+fn sub_value(app: &App) -> Option<glasslet_core::BigDecimal> {
+    let v = app.calc.current_value()?;
+    match app.mode() {
+        Mode::Unit => {
+            let (a, b) = app.prefs.unit.pair();
+            units::convert(app.prefs.unit.category().id, a, b, &v).ok()
+        }
+        Mode::Currency => app.rates.convert(&v, &app.prefs.currency.source, &app.prefs.currency.target).ok(),
+        _ => None,
+    }
+}
+
+/// The field as one line, as QCalc copies it ("1,234 m", "$5", "FF₁₆").
+fn field_text(app: &App, sub: bool) -> String {
+    let (pre, num, suf) = field_parts(app, sub);
+    match app.mode() {
+        // QCalc formatDisplayResult: `FF(16)`, `$5` / `CHF5`, `3 m`.
+        Mode::Radix if !suf.is_empty() => format!("{num}({})", field_radix(app, sub)),
+        Mode::Currency => format!("{pre}{suf}{num}"),
+        Mode::Unit if !suf.is_empty() => format!("{num} {suf}"),
+        _ => format!("{pre}{num}{suf}"),
+    }
+}
+
+/// The bare number, as QCalc's "copy result number": decimal digits
+/// without grouping (in the field's base in radix mode).
+fn field_number(app: &App, sub: bool) -> String {
+    let calc = &app.calc;
+    if app.mode() == Mode::Radix {
+        let r = field_radix(app, sub);
+        let mark = if app.prefs.radix.show && app.prefs.radix.prefix { radix::prefix(r) } else { "" };
+        return format!("{mark}{}", radix::decimal_text_to(&calc.current_number(), r));
+    }
+    if sub {
+        return sub_value(app).map(|v| to_64(&v)).unwrap_or_default();
+    }
+    calc.current_number()
+}
+
 /// Start QCalc's transitions when the mode or the page changed since the
 /// last refresh: modes slide in their direction, history fades, other
 /// pages slide in from the right; back in a narrow window the calculator
@@ -1312,15 +1604,10 @@ fn refresh(ui: &AppWindow, app: &App, error: Option<String>, notice: Option<Stri
     // Before the new mode shows, keep the old face for the swipe.
     let old_mode = ui.get_mode();
     if app.prefs.animations && !old_mode.is_empty() && old_mode != app.mode().name() {
-        use slint::Model;
-        let hist = ui.get_history();
-        let line = if !ui.get_pending().is_empty() {
-            ui.get_pending()
-        } else {
-            hist.row_data(hist.row_count().saturating_sub(1)).unwrap_or_default()
-        };
         ui.set_ghost_face(FaceData {
-            line,
+            line: ui.get_field_label(),
+            op_icon: ui.get_op_icon(),
+            memory_shown: false,
             display: ui.get_display(),
             display_prefix: ui.get_display_prefix(),
             display_suffix: ui.get_display_suffix(),
@@ -1334,53 +1621,15 @@ fn refresh(ui: &AppWindow, app: &App, error: Option<String>, notice: Option<Stri
         ui.set_ghost_conv_bar(ui.get_conv_bar());
     }
     let calc = &app.calc;
-    let fmt = app.prefs.format_for(app.mode());
-    let f = &fmt;
     let mode = app.mode();
     let rp = app.prefs.radix;
     let up = &app.prefs.unit;
     let (from, to) = up.pair();
-    // (prefix, number, suffix): the number in QCalc's digital font, the
-    // unit, symbol or base mark in the normal font beside it.
-    type Parts = (String, String, String);
-    let unit_parts = |n: String, u: &str| -> Parts { (String::new(), n, if up.show { u.to_string() } else { String::new() }) };
     let cp = &app.prefs.currency;
-    let cur_parts = |n: String, id: &str| -> Parts {
-        match currency::info(id) {
-            Some((_, _, sym)) if cp.show_symbol && sym.chars().count() <= 2 => (sym.to_string(), n, String::new()),
-            Some((_, _, sym)) if cp.show_symbol => (String::new(), n, sym.to_string()),
-            _ => (String::new(), n, String::new()),
-        }
-    };
-    let radix_parts = |n: String, r: u32| -> Parts {
-        match (rp.show, rp.prefix) {
-            (false, _) => (String::new(), n, String::new()),
-            (true, true) => (radix::prefix(r).to_string(), n, String::new()),
-            (true, false) => (String::new(), n, radix::suffix(r).to_string()),
-        }
-    };
-    let display = calc.display_with(f);
-    let (pre, num, suf) = match mode {
-        Mode::Radix => radix_parts(display, rp.source),
-        Mode::Unit => unit_parts(display, from),
-        Mode::Currency => cur_parts(display, &cp.source),
-        _ => (String::new(), display, String::new()),
-    };
+    let ((pre, num, suf), (spre, snum, ssuf)) = (field_parts(app, false), field_parts(app, true));
     ui.set_display(num.into());
     ui.set_display_prefix(pre.into());
     ui.set_display_suffix(suf.into());
-    let (spre, snum, ssuf) = match mode {
-        Mode::Radix => radix_parts(f.group(&radix::decimal_text_to(&calc.current_number(), rp.target)), rp.target),
-        Mode::Unit => match calc.current_value().and_then(|v| units::convert(up.category().id, from, to, &v).ok()) {
-            Some(v) => unit_parts(f.number(&v.to_string()), to),
-            None => Default::default(),
-        },
-        Mode::Currency => match calc.current_value().and_then(|v| app.rates.convert(&v, &cp.source, &cp.target).ok()) {
-            Some(v) => cur_parts(f.number(&v.to_string()), &cp.target),
-            None => Default::default(),
-        },
-        _ => Default::default(),
-    };
     ui.set_sub_display(snum.into());
     ui.set_sub_prefix(spre.into());
     ui.set_sub_suffix(ssuf.into());
@@ -1513,14 +1762,18 @@ fn refresh(ui: &AppWindow, app: &App, error: Option<String>, notice: Option<Stri
     ui.set_history_open(app.prefs.history_open);
     ui.set_tint_index(app.prefs.tint);
     ui.set_can_undo(calc.can_undo_delete());
-    ui.set_error(error.unwrap_or_default().into());
+    if let Some(e) = error.filter(|e| !e.is_empty()) {
+        toast(1, &e, "");
+    }
     ui.set_formula_text(app.formula.expr.clone().into());
     if mode == Mode::Formula && !app.formula.last.is_empty() {
         ui.set_pending(app.formula.last.clone().into());
     }
-    if let Some(n) = notice {
-        ui.set_notice(n.into());
+    if let Some(n) = notice.filter(|n| !n.is_empty()) {
+        toast(0, &n, "");
     }
+    ui.set_field_label(field_label(app).into());
+    ui.set_op_icon(op_icon(app).into());
 }
 
 /// Save the window size and everything else before closing.
@@ -1694,6 +1947,22 @@ fn main() -> Result<(), slint::PlatformError> {
                     Notice::BitDone => t("Made whole and positive, then calculated").into(),
                 });
             }
+            // QCalc: MS MR and M± show the memory for 3 s; MS MR MC say so.
+            if err.is_none() && a.mode() != Mode::Formula {
+                let has = a.calc.memory().is_some();
+                if has && matches!(id, "ms" | "mr" | "madd" | "msub" | "mmul" | "mdiv") {
+                    show_memory(&ui);
+                }
+                let said = match id {
+                    "ms" if has => "Saved to memory.",
+                    "mr" if has => "Memory recalled.",
+                    "mc" if !has => "Memory cleared.",
+                    _ => "",
+                };
+                if !said.is_empty() {
+                    notice = Some(t(said).into());
+                }
+            }
             if used {
                 maybe_fetch(&mut a, &ui);
                 refresh(&ui, &a, err, notice);
@@ -1732,9 +2001,42 @@ fn main() -> Result<(), slint::PlatformError> {
         move |kind, id, text| {
             let Some(ui) = weak.upgrade() else { return };
             let mut a = app.borrow_mut();
-            let notice = history_action(&mut a, &kind, id as u64, &text);
-            refresh(&ui, &a, None, Some(notice.unwrap_or_default()));
+            let mut notice = history_action(&mut a, &kind, id as u64, &text);
+            if kind == "delete" {
+                // QCalc: a warning with Undo for 8 s.
+                notice = None;
+                toast(2, t("Record deleted."), "undo");
+            }
+            refresh(&ui, &a, None, notice);
             a.save();
+        }
+    });
+    TOASTS.with(|m| ui.set_toasts(ModelRc::from(m.clone())));
+    ui.on_toast_action({
+        let run = run.clone();
+        move |id, action| {
+            TOASTS.with(|m| drop_toast(m, id));
+            if !action.is_empty() {
+                run(&action);
+            }
+        }
+    });
+    ui.on_field_menu({
+        let app = app.clone();
+        let weak = ui.as_weak();
+        move |which, x, y| {
+            let Some(ui) = weak.upgrade() else { return };
+            let items = field_menu(&mut app.borrow_mut(), which == "sub");
+            ui.set_popup_items(ModelRc::new(VecModel::from(items)));
+            ui.set_popup_x(x);
+            ui.set_popup_y(y);
+            ui.set_popup_open(true);
+        }
+    });
+    ui.on_popup_chose({
+        let run = run.clone();
+        move |id| {
+            run(&id);
         }
     });
     ui.on_set_opacity({
@@ -1976,6 +2278,9 @@ mod tests {
         assert_eq!(k("y", false, false).as_deref(), Some("page:record"));
         assert_eq!(k("t", false, false).as_deref(), Some("root"));
         assert_eq!(k("c", true, false).as_deref(), Some("copy"));
+        assert_eq!(k("C", true, false).as_deref(), Some("copy-sub"));
+        assert_eq!(k("v", true, false).as_deref(), Some("paste"));
+        assert_eq!(k("V", true, false).as_deref(), Some("paste-sub"));
         assert_eq!(k("+", true, false).as_deref(), Some("madd"));
         assert_eq!(k(",", false, true).as_deref(), Some("group-unit"));
         assert_eq!(k("4", true, false).as_deref(), Some("mode:radix"));

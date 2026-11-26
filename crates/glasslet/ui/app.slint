@@ -12,6 +12,8 @@ export struct KeyDef {
     kind: int,
     // Off for digits the current radix lacks.
     enabled: bool,
+    // The keyboard letter, shown when key letters are on.
+    hint: string,
 }
 
 // A button on the converter bar under the display (bases, units, currencies).
@@ -358,6 +360,16 @@ global Tints {
         { name: "ember",  top: #3a1220, bottom: #3b2410, spot-a: #ff6a3d, spot-b: #ffb347, spot-c: #e0407a, accent: #ff8a4c },
         { name: "lagoon", top: #0b2a3a, bottom: #0b3b2e, spot-a: #2ed3b7, spot-b: #3a8dff, spot-c: #9be15d, accent: #2ed3b7 },
         { name: "dusk",   top: #1a1a2e, bottom: #2e1a3a, spot-a: #7f7fd5, spot-b: #e0a3ff, spot-c: #86a8e7, accent: #9a8cff },
+        // QCalc's themes as glass (its default → "default", etc.).
+        { name: "default", top: #112d19, bottom: #1d3b26, spot-a: #1b5e20, spot-b: #9ccc65, spot-c: #00acc1, accent: #9ccc65 },
+        { name: "azalea", top: #570f31, bottom: #4f2439, spot-a: #c2185b, spot-b: #e91e63, spot-c: #e91e63, accent: #e91e63 },
+        { name: "autumn", top: #332526, bottom: #533d25, spot-a: #6d4c41, spot-b: #8d6e63, spot-c: #ffb74d, accent: #ffb74d },
+        { name: "forest", top: #1d4124, bottom: #1b3723, spot-a: #388e3c, spot-b: #43a047, spot-c: #66bb6a, accent: #43a047 },
+        { name: "ocean", top: #103763, bottom: #1e3d41, spot-a: #1976d2, spot-b: #2196f3, spot-c: #42a5f5, accent: #2196f3 },
+        { name: "amethyst", top: #39124f, bottom: #3a1c46, spot-a: #7b1fa2, spot-b: #9c27b0, spot-c: #ab47bc, accent: #9c27b0 },
+        { name: "slate", top: #29343e, bottom: #2b323c, spot-a: #546e7a, spot-b: #78909c, spot-c: #90a4ae, accent: #78909c },
+        { name: "grey", top: #212127, bottom: #2a2a31, spot-a: #424242, spot-b: #bdbdbd, spot-c: #9e9e9e, accent: #bdbdbd },
+        { name: "highcontrast", top: #000000, bottom: #000000, spot-a: #000000, spot-b: #000000, spot-c: #000000, accent: #ffd600 },
     ];
 }
 
@@ -365,6 +377,7 @@ component GlassKey inherits Rectangle {
     in property <KeyDef> def;
     in property <color> accent;
     in property <bool> lit;
+    in property <bool> show-hint;
     callback clicked(string);
 
     accessible-role: button;
@@ -407,6 +420,14 @@ component GlassKey inherits Rectangle {
         animate y { duration: 60ms; }
     }
 
+    if show-hint && def.hint != "": Text {
+        x: parent.width - self.width - 6px;
+        y: 2px;
+        text: def.hint;
+        font-size: 9px;
+        color: #ffffff80;
+    }
+
     touch := TouchArea {
         enabled: def.enabled;
         clicked => { root.clicked(def.id); }
@@ -432,6 +453,7 @@ export component AppWindow inherits Window {
     in-out property <int> tint-index: 0;
     in property <[HistoryItem]> records;
     in property <[KeyDef]> keys;
+    in property <bool> show-key-labels;
     in property <[ModeTab]> modes;
     in property <string> mode;
     // Radix bar: source and target bases, word size, the other base's value.
@@ -534,6 +556,16 @@ export component AppWindow inherits Window {
                         accessible-label: history-open ? "Hide history" : "Show history";
                         accessible-action-default => { root.press("history"); }
                         TouchArea { clicked => { root.press("history"); fs.focus(); } }
+                    }
+                    Text {
+                        text: "settings";
+                        font-size: 11px;
+                        color: #ffffff73;
+                        horizontal-alignment: right;
+                        accessible-role: button;
+                        accessible-label: "Settings";
+                        accessible-action-default => { root.press("settings"); }
+                        TouchArea { clicked => { root.press("settings"); } }
                     }
                     Text {
                         text: tint.name;
@@ -677,6 +709,7 @@ export component AppWindow inherits Window {
                         def: k;
                         accent: tint.accent;
                         lit: shifted;
+                        show-hint: show-key-labels;
                         x: Math.mod(i, 4) * (pad.cw + pad.gap);
                         y: Math.floor(i / 4) * (pad.ch + pad.gap);
                         width: pad.cw;
@@ -695,7 +728,8 @@ export component AppWindow inherits Window {
                         current: picker-current;
                         accent: tint.accent;
                         base: @linear-gradient(160deg, tint.top.with-alpha(0.96) 0%, tint.bottom.with-alpha(0.96) 100%);
-                        chose(id) => { root.picker-chose(id); fs.focus(); }
+                        // Settings stay open after a choice; other lists close.
+                        chose(id) => { root.picker-chose(id); if (picker-title == "") { fs.focus(); } }
                         star(id) => { root.picker-star(id); }
                         query-edited(q) => { root.picker-search(q); }
                         cancel => { root.picker-chose(""); fs.focus(); }

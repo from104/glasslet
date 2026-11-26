@@ -17,6 +17,13 @@ use crate::radix;
 use crate::units;
 use crate::{DISPLAY_DIGITS, Record, RecordKind};
 
+/// Glass tints, in the view's order: Glasslet's four, then QCalc's nine
+/// themes (so a QCalc `themes.currentTheme` picks the same look).
+pub const TINTS: [&str; 13] = [
+    "aurora", "ember", "lagoon", "dusk", "default", "azalea", "autumn", "forest", "ocean", "amethyst", "slate", "grey",
+    "highcontrast",
+];
+
 /// QCalc `DECIMAL_PLACES`: setting level → places (−1 = as many as needed).
 pub const DECIMAL_PLACES: [i32; 7] = [-1, 0, 2, 4, 6, 8, 16];
 
@@ -125,6 +132,56 @@ pub struct Prefs {
     pub radix: RadixPrefs,
     pub unit: UnitPrefs,
     pub currency: CurrencyPrefs,
+    /// QCalc `numberFormatPerCalculator`: each mode keeps its own format.
+    pub per_mode: bool,
+    pub mode_formats: BTreeMap<String, NumberFormat>,
+    pub always_on_top: bool,
+    /// QCalc `initPanel`: start with 0 instead of the last number.
+    pub init_panel: bool,
+    /// QCalc `showButtonAddedLabel`: show each key's keyboard letter.
+    pub show_key_labels: bool,
+    /// The number on the display when the app closed.
+    pub current: Option<String>,
+}
+
+/// Modes that can have their own number format (QCalc's four).
+pub const FORMAT_MODES: [&str; 4] = ["calc", "unit", "currency", "radix"];
+
+impl Prefs {
+    /// The number format for a mode, own or shared.
+    pub fn format_for(&self, mode: Mode) -> NumberFormat {
+        if self.per_mode
+            && let Some(f) = self.mode_formats.get(mode.name())
+        {
+            return *f;
+        }
+        self.format
+    }
+
+    /// The format that settings change in this mode.
+    pub fn format_mut(&mut self, mode: Mode) -> &mut NumberFormat {
+        if self.per_mode && FORMAT_MODES.contains(&mode.name()) {
+            let shared = self.format;
+            return self.mode_formats.entry(mode.name().into()).or_insert(shared);
+        }
+        &mut self.format
+    }
+}
+
+fn read_format(f: &Value, into: &mut NumberFormat) {
+    if let Some(b) = f.get("useGrouping").and_then(Value::as_bool) {
+        into.use_grouping = b;
+    }
+    if let Some(u) = int(f.get("groupingUnit")).filter(|u| matches!(u, 3 | 4)) {
+        into.grouping_unit = u as u8;
+    }
+    if let Some(d) = int(f.get("decimalPlaces")).filter(|d| (-1..=5).contains(d)) {
+        into.decimal_level = d as i8;
+    }
+}
+
+fn format_json(f: &NumberFormat) -> Value {
+    json!({ "useGrouping": f.use_grouping, "groupingUnit": f.grouping_unit, "decimalPlaces": f.decimal_level })
 }
 
 /// QCalc `currencyStore`.
@@ -235,6 +292,12 @@ impl Default for Prefs {
             radix: RadixPrefs::default(),
             unit: UnitPrefs::default(),
             currency: CurrencyPrefs::default(),
+            per_mode: false,
+            mode_formats: BTreeMap::new(),
+            always_on_top: false,
+            init_panel: false,
+            show_key_labels: false,
+            current: None,
         }
     }
 }
@@ -272,18 +335,30 @@ impl Prefs {
         }
         // QCalc with numberFormatPerCalculator keeps the standard calculator's
         // format under settings.calc.
-        let per_calc = get(&v, &["settings", "numberFormatPerCalculator"]) == Some(&Value::Bool(true));
-        let fmt = if per_calc { get(&v, &["settings", "calc"]) } else { v.get("settings") };
-        if let Some(f) = fmt {
-            if let Some(b) = f.get("useGrouping").and_then(Value::as_bool) {
-                self.format.use_grouping = b;
+        if let Some(st) = v.get("settings") {
+            read_format(st, &mut self.format);
+            if let Some(b) = st.get("numberFormatPerCalculator").and_then(Value::as_bool) {
+                self.per_mode = b;
             }
-            if let Some(u) = int(f.get("groupingUnit")).filter(|u| matches!(u, 3 | 4)) {
-                self.format.grouping_unit = u as u8;
+            for m in FORMAT_MODES {
+                if let Some(f) = st.get(m).filter(|f| f.is_object()) {
+                    let mut nf = self.format;
+                    read_format(f, &mut nf);
+                    self.mode_formats.insert(m.into(), nf);
+                }
             }
-            if let Some(d) = int(f.get("decimalPlaces")).filter(|d| (-1..=5).contains(d)) {
-                self.format.decimal_level = d as i8;
+            for (key, slot) in [
+                ("alwaysOnTop", &mut self.always_on_top),
+                ("initPanel", &mut self.init_panel),
+                ("showButtonAddedLabel", &mut self.show_key_labels),
+            ] {
+                if let Some(b) = st.get(key).and_then(Value::as_bool) {
+                    *slot = b;
+                }
             }
+        }
+        if let Some(c) = get(&v, &["calc", "currentNumber"]).and_then(Value::as_str) {
+            self.current = (!c.is_empty()).then(|| c.to_string());
         }
         if let Some(s) = int(get(&v, &["settings", "recordFontSize"])).filter(|s| (0..=2).contains(s)) {
             self.record_font_size = s as u8;
@@ -293,6 +368,9 @@ impl Prefs {
         }
         if let Some(m) = get(&v, &["calc", "memory"]) {
             self.memory = m.as_str().filter(|s| !s.is_empty()).map(Into::into);
+        }
+        if let Some(i) = get(&v, &["themes", "currentTheme"]).and_then(Value::as_str).and_then(|t| TINTS.iter().position(|n| *n == t)) {
+            self.tint = i as i32;
         }
         if let Some(m) = get(&v, &["ui", "currentTab"]).and_then(Value::as_str).and_then(Mode::from_name) {
             self.mode = m;
@@ -379,6 +457,7 @@ impl Prefs {
         let mut calc = Map::new();
         calc.insert("isShiftLocked".into(), json!(self.shift_locked));
         calc.insert("memory".into(), json!(self.memory.clone().unwrap_or_default()));
+        calc.insert("currentNumber".into(), json!(self.current.clone().unwrap_or_default()));
         if let Some(rs) = records {
             calc.insert("records".into(), Value::Array(rs.iter().map(record_to_json).collect()));
         }
@@ -397,10 +476,18 @@ impl Prefs {
                 "groupingUnit": self.format.grouping_unit,
                 "decimalPlaces": self.format.decimal_level,
                 "recordFontSize": self.record_font_size,
-                "numberFormatPerCalculator": false,
+                "numberFormatPerCalculator": self.per_mode,
+                "calc": format_json(&self.mode_formats.get("calc").copied().unwrap_or(self.format)),
+                "unit": format_json(&self.mode_formats.get("unit").copied().unwrap_or(self.format)),
+                "currency": format_json(&self.mode_formats.get("currency").copied().unwrap_or(self.format)),
+                "radix": format_json(&self.mode_formats.get("radix").copied().unwrap_or(self.format)),
+                "alwaysOnTop": self.always_on_top,
+                "initPanel": self.init_panel,
+                "showButtonAddedLabel": self.show_key_labels,
             },
             "calc": Value::Object(calc),
             "ui": { "currentTab": self.mode.name() },
+            "themes": { "currentTheme": TINTS[self.tint.rem_euclid(TINTS.len() as i32) as usize] },
             "currency": {
                 "sourceCurrency": self.currency.source,
                 "targetCurrency": self.currency.target,
@@ -551,6 +638,7 @@ mod tests {
           "ui":{"currentTab":"radix","showTips":false},
           "radix":{"wordSize":16,"sourceRadix":"hex","targetRadix":"bin","showRadix":true,"radixType":"prefix"},
           "unit":{"selectedCategory":"weight","sourceUnits":{"weight":"lb","length":"zz"},"targetUnits":{"weight":"kg"},"showUnit":true,"favoriteCategories":["temp","nope"]},
+          "themes":{"currentTheme":"ocean","darkMode":"dark","userThemes":{}},
           "currency":{"sourceCurrency":"EUR","targetCurrency":"JPY","showSymbol":false,"favoriteCurrencies":["JPY","XXXX"]},
           "settings":{"useGrouping":true,"groupingUnit":4,"decimalPlaces":2,"recordFontSize":2,
                       "numberFormatPerCalculator":false,"locale":"ko"},
@@ -569,6 +657,7 @@ mod tests {
         assert_eq!(p.unit.favorite_categories, vec!["temp".to_string()]);
         assert_eq!((p.currency.source.as_str(), p.currency.target.as_str()), ("EUR", "JPY"));
         assert_eq!(p.currency.favorites, vec!["JPY".to_string()]);
+        assert_eq!(TINTS[p.tint as usize], "ocean");
         let mut f = vec!["a".to_string()];
         toggle_favorite(&mut f, "b");
         toggle_favorite(&mut f, "a");
@@ -587,8 +676,16 @@ mod tests {
           "calc":{"useGrouping":false,"groupingUnit":3,"decimalPlaces":0}}}"#;
         let mut p = Prefs::default();
         assert_eq!(p.merge_json(qcalc).unwrap(), None);
-        assert!(!p.format.use_grouping);
-        assert_eq!(p.format.decimal_level, 0);
+        assert!(p.per_mode);
+        let calc = p.format_for(Mode::Standard);
+        assert!(!calc.use_grouping);
+        assert_eq!(calc.decimal_level, 0);
+        assert!(p.format_for(Mode::Unit).use_grouping); // the shared format
+        p.format_mut(Mode::Unit).grouping_unit = 4;
+        assert_eq!(p.format_for(Mode::Unit).grouping_unit, 4);
+        assert_eq!(p.format.grouping_unit, 3);
+        p.per_mode = false;
+        assert!(p.format_for(Mode::Standard).use_grouping);
     }
 
     #[test]
@@ -612,6 +709,15 @@ mod tests {
                 favorite_units: BTreeMap::from([("temp".into(), vec!["K".into()])]),
             },
             currency: CurrencyPrefs { source: "BTC".into(), target: "EUR".into(), show_symbol: false, favorites: vec!["KRW".into()] },
+            per_mode: true,
+            mode_formats: FORMAT_MODES
+                .iter()
+                .map(|m| (m.to_string(), NumberFormat { use_grouping: false, grouping_unit: 4, decimal_level: 3 }))
+                .collect(),
+            always_on_top: true,
+            init_panel: true,
+            show_key_labels: true,
+            current: Some("12.5".into()),
         };
         let r = Record { kind: RecordKind::Binary(BinaryOp::Sub), left: "5".into(), argument: Some("2".into()), result: "3".into(), memo: "m".into(), timestamp: 9, id: 4 };
         let text = p.to_json(Some(std::slice::from_ref(&r)));

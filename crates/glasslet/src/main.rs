@@ -40,6 +40,10 @@ struct App {
     /// Move the keyboard into the picker after the next refresh.
     focus_picker: bool,
     formula: Input,
+    /// Reset settings asks to be chosen twice.
+    reset_armed: bool,
+    /// Always-on-top as last given to the window.
+    on_top_applied: Option<bool>,
     rates: Rates,
     /// A fetch is running.
     fetching: bool,
@@ -47,6 +51,8 @@ struct App {
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Pick {
+    Settings,
+    Tint,
     CurFrom,
     CurTo,
     /// Formula functions and constants (`?`).
@@ -119,6 +125,8 @@ impl App {
             pick_query: String::new(),
             focus_picker: false,
             formula: Input::default(),
+            reset_armed: false,
+            on_top_applied: None,
             rates: Rates::default(),
             fetching: false,
         };
@@ -138,6 +146,9 @@ impl App {
             }
         }
         app.calc.set_memory(app.prefs.memory.as_deref());
+        if let Some(c) = app.prefs.current.clone().filter(|_| !app.prefs.init_panel) {
+            app.calc.load_number(&c);
+        }
         if app.prefs.shift_locked {
             app.shift = Shift { on: true, locked: true };
         }
@@ -167,9 +178,9 @@ impl App {
     /// grouping in radix mode, else with the number format.
     fn num(&self, s: &str) -> String {
         if self.mode() == Mode::Radix && self.prefs.radix.source != 10 {
-            self.prefs.format.group(&radix::decimal_text_to(s, self.prefs.radix.source))
+            self.prefs.format_for(Mode::Radix).group(&radix::decimal_text_to(s, self.prefs.radix.source))
         } else {
-            self.prefs.format.number(s)
+            self.prefs.format_for(self.mode()).number(s)
         }
     }
 
@@ -177,6 +188,7 @@ impl App {
         let Some(dir) = self.dir.clone() else { return };
         self.prefs.memory = self.calc.memory();
         self.prefs.shift_locked = self.shift.locked;
+        self.prefs.current = (!self.prefs.init_panel).then(|| self.calc.current_number());
         let settings = self.prefs.to_json(None);
         if settings != self.saved.0 && write_atomic(&dir.join(SETTINGS), &settings).is_ok() {
             self.saved.0 = settings;
@@ -237,6 +249,30 @@ impl App {
                 "Settings imported".into()
             }
             Err(_) => "Copy a QCalc/Glasslet CSV or JSON file first".into(),
+        }
+    }
+
+    /// QCalc's settings export: everything, history included.
+    fn export_settings(&self) -> String {
+        let path = export_dir().join(format!("glasslet-settings-{}.json", now_ms()));
+        match write_atomic(&path, &self.prefs.to_json(Some(self.calc.records()))) {
+            Ok(()) => format!("Saved to {}", path.display()),
+            Err(e) => format!("Could not save: {e}"),
+        }
+    }
+
+    /// Always on top (X11, Windows, macOS; Wayland has no such request).
+    fn apply_window(&mut self, ui: &AppWindow) {
+        use slint::winit_030::{WinitWindowAccessor, winit::window::WindowLevel};
+        let want = self.prefs.always_on_top;
+        if self.on_top_applied != Some(want) {
+            let done = ui.window().with_winit_window(|w| {
+                w.set_window_level(if want { WindowLevel::AlwaysOnTop } else { WindowLevel::Normal });
+            });
+            // Before the window exists there is nothing to set yet.
+            if done.is_some() {
+                self.on_top_applied = Some(want);
+            }
         }
     }
 
@@ -312,7 +348,8 @@ fn press(app: &mut App, ui: &AppWindow, id: &str) -> Result<Option<String>, Stri
             None
         }
         "group-unit" => {
-            let f = &mut app.prefs.format;
+            let mode = app.mode();
+            let f = app.prefs.format_mut(mode);
             f.grouping_unit = if f.grouping_unit == 3 { 4 } else { 3 };
             None
         }
@@ -393,6 +430,12 @@ fn press(app: &mut App, ui: &AppWindow, id: &str) -> Result<Option<String>, Stri
                 _ => r.prefix = !r.prefix,
             }
             app.apply_mode();
+            None
+        }
+        "settings" => {
+            app.picker = Some(Pick::Settings);
+            app.pick_query.clear();
+            app.focus_picker = true;
             None
         }
         "help" => {
@@ -490,6 +533,7 @@ fn key_id(text: &str, ctrl: bool, alt: bool, shift: Shift, mode: Mode) -> Option
         (true, true, "\\") => "radix-affix",
         (false, false, "p") => "tint",
         (false, false, "y") => "history",
+        (false, false, "o") => "settings",
         (true, false, "c" | "C") => "copy",
         (true, false, "v" | "V") => "paste",
         (true, false, "f" | "F") => "search",
@@ -558,6 +602,18 @@ fn maybe_fetch(app: &mut App, ui: &AppWindow) {
     }
 }
 
+/// A keyboard text as a short key-cap label.
+fn hint(k: &str) -> &str {
+    match k {
+        "\u{7f}" => "Del",
+        "\u{8}" => "Bksp",
+        "\n" => "Enter",
+        "u" | "i" | "j" | "k" | "l" | "r" | "t" | "f" | "g" | "h" | "q" | "w" | "e" | "a" | "s" | "d" | "z" | "x" | "c" | "v"
+        | "b" | "'" | "%" | "(" | ")" | "@" | "$" | "?" | "Q" | "W" | "E" => k,
+        _ => "",
+    }
+}
+
 fn conv(id: &str, label: &str, spoken: &str) -> ConvButton {
     ConvButton { id: id.into(), label: label.into(), spoken: spoken.into() }
 }
@@ -582,7 +638,7 @@ fn favorites(app: &App, pick: Pick) -> Option<&Vec<String>> {
         Pick::Category => Some(&p.unit.favorite_categories),
         Pick::UnitFrom | Pick::UnitTo => p.unit.favorite_units.get(p.unit.category().id),
         Pick::CurFrom | Pick::CurTo => Some(&p.currency.favorites),
-        Pick::Help => None,
+        Pick::Help | Pick::Settings | Pick::Tint => None,
     }
     .or(match pick {
         Pick::UnitFrom | Pick::UnitTo => Some(&EMPTY),
@@ -625,6 +681,25 @@ fn picker_list(app: &App, pick: Pick) -> (String, Vec<PickItem>, String) {
                 .collect(),
             String::new(),
         ),
+        Pick::Settings => (
+            "Settings".into(),
+            settings_rows(app)
+                .into_iter()
+                .filter(|(_, l, v)| hit(l, v))
+                .map(|(id, l, v)| item(id, l, &v))
+                .collect(),
+            String::new(),
+        ),
+        Pick::Tint => (
+            "Tint".into(),
+            glasslet_core::format::TINTS
+                .iter()
+                .enumerate()
+                .filter(|(_, n)| hit(n, ""))
+                .map(|(i, n)| item(&i.to_string(), n, if i < 4 { "Glasslet" } else { "from QCalc" }))
+                .collect(),
+            app.prefs.tint.rem_euclid(13).to_string(),
+        ),
         Pick::CurFrom | Pick::CurTo => (
             if pick == Pick::CurFrom { "From" } else { "To" }.into(),
             app.rates
@@ -652,11 +727,21 @@ fn picker_list(app: &App, pick: Pick) -> (String, Vec<PickItem>, String) {
 }
 
 /// A picker choice; empty id = closed without choosing.
-fn chose(app: &mut App, id: &str) {
+fn chose(app: &mut App, id: &str) -> Option<String> {
     let pick = app.picker.take();
     app.pick_query.clear();
     if id.is_empty() {
-        return;
+        app.reset_armed = false;
+        return None;
+    }
+    if pick == Some(Pick::Settings) {
+        app.picker = Some(Pick::Settings);
+        return setting(app, id);
+    }
+    if pick == Some(Pick::Tint) {
+        app.prefs.tint = id.parse().unwrap_or(0);
+        app.picker = Some(Pick::Settings);
+        return None;
     }
     let up = &mut app.prefs.unit;
     let (from, to) = up.pair();
@@ -670,8 +755,80 @@ fn chose(app: &mut App, id: &str) {
         Some(Pick::Category) => up.category = id.into(),
         Some(Pick::UnitFrom) => up.set_pair(id, to),
         Some(Pick::UnitTo) => up.set_pair(from, id),
-        None => {}
+        _ => {}
     }
+    None
+}
+
+const PLACES: [&str; 7] = ["Auto", "0", "2", "4", "6", "8", "16"];
+
+/// The settings list (QCalc `SettingCard`), as picker rows: label, value.
+fn settings_rows(app: &App) -> Vec<(&'static str, &'static str, String)> {
+    let p = &app.prefs;
+    let f = p.format_for(app.mode());
+    let on = |b: bool| if b { "On" } else { "Off" }.to_string();
+    let scope = if p.per_mode { format!(" ({})", app.mode().name()) } else { String::new() };
+    vec![
+        ("tint", "Tint", glasslet_core::format::TINTS[p.tint.rem_euclid(13) as usize].to_string()),
+        ("per-mode", "Number format per mode", on(p.per_mode)),
+        ("grouping", "Group digits", on(f.use_grouping) + &scope),
+        ("group-unit", "Digits per group", format!("{}{scope}", f.grouping_unit)),
+        ("places", "Decimal places", format!("{}{scope}", PLACES[(f.decimal_level + 1) as usize])),
+        ("font", "History text size", ["Small", "Medium", "Large"][p.record_font_size.min(2) as usize].into()),
+        ("key-labels", "Show key letters", on(p.show_key_labels)),
+        ("top", "Always on top", on(p.always_on_top)),
+        ("init", "Start at 0", on(p.init_panel)),
+        ("export", "Export settings and history", "to Downloads".into()),
+        ("import", "Import from the clipboard", "CSV or JSON".into()),
+        ("reset", "Reset settings", if app.reset_armed { "Choose again to reset".into() } else { String::new() }),
+    ]
+}
+
+/// Change one setting. Returns a notice.
+fn setting(app: &mut App, id: &str) -> Option<String> {
+    let mode = app.mode();
+    if id != "reset" {
+        app.reset_armed = false;
+    }
+    match id {
+        "tint" => {
+            app.picker = Some(Pick::Tint);
+            app.focus_picker = true;
+        }
+        "per-mode" => app.prefs.per_mode = !app.prefs.per_mode,
+        "grouping" => {
+            let f = app.prefs.format_mut(mode);
+            f.use_grouping = !f.use_grouping;
+        }
+        "group-unit" => {
+            let f = app.prefs.format_mut(mode);
+            f.grouping_unit = if f.grouping_unit == 3 { 4 } else { 3 };
+        }
+        "places" => {
+            let f = app.prefs.format_mut(mode);
+            f.decimal_level = if f.decimal_level >= 5 { -1 } else { f.decimal_level + 1 };
+        }
+        "font" => app.prefs.record_font_size = (app.prefs.record_font_size + 1) % 3,
+        "key-labels" => app.prefs.show_key_labels = !app.prefs.show_key_labels,
+        "top" => app.prefs.always_on_top = !app.prefs.always_on_top,
+        "init" => app.prefs.init_panel = !app.prefs.init_panel,
+        "export" => return Some(app.export_settings()),
+        "import" => return Some(app.import()),
+        "reset" if !app.reset_armed => {
+            app.reset_armed = true;
+            return Some("Choose Reset again to confirm; history stays".into());
+        }
+        "reset" => {
+            app.reset_armed = false;
+            let window = app.prefs.window;
+            app.prefs = Prefs { window, ..Prefs::default() };
+            app.shift = Shift::default();
+            app.apply_mode();
+            return Some("Settings reset".into());
+        }
+        _ => {}
+    }
+    None
 }
 
 /// Formula-mode keys; false when the key is not one (memory, shift…).
@@ -702,7 +859,8 @@ fn formula_key(app: &mut App, ui: &AppWindow, id: &str) -> Result<bool, String> 
 
 fn refresh(ui: &AppWindow, app: &App, error: Option<String>, notice: Option<String>) {
     let calc = &app.calc;
-    let f = &app.prefs.format;
+    let fmt = app.prefs.format_for(app.mode());
+    let f = &fmt;
     let mode = app.mode();
     let rp = app.prefs.radix;
     let up = &app.prefs.unit;
@@ -797,9 +955,11 @@ fn refresh(ui: &AppWindow, app: &App, error: Option<String>, notice: Option<Stri
             spoken: d.spoken.into(),
             kind: d.kind as i32,
             enabled: keys::enabled(d, calc.radix()),
+            hint: hint(d.keys.first().copied().unwrap_or("")).into(),
         })
         .collect();
     ui.set_keys(ModelRc::new(VecModel::from(keys)));
+    ui.set_show_key_labels(app.prefs.show_key_labels);
     ui.set_shifted(app.shift.on);
     ui.set_shift_locked(app.shift.locked);
     ui.set_memory(calc.memory().map(|m| app.num(&m)).unwrap_or_default().into());
@@ -965,8 +1125,12 @@ fn main() -> Result<(), slint::PlatformError> {
         move |id| {
             let Some(ui) = weak.upgrade() else { return };
             let mut a = app.borrow_mut();
-            chose(&mut a, &id);
-            refresh(&ui, &a, None, None);
+            let notice = chose(&mut a, &id);
+            a.apply_window(&ui);
+            refresh(&ui, &a, None, notice);
+            if std::mem::take(&mut a.focus_picker) {
+                ui.invoke_open_picker();
+            }
             a.save();
         }
     });
@@ -1015,6 +1179,16 @@ fn main() -> Result<(), slint::PlatformError> {
         }
     });
 
+    // The window exists once the loop runs.
+    slint::Timer::single_shot(std::time::Duration::ZERO, {
+        let app = app.clone();
+        let weak = ui.as_weak();
+        move || {
+            if let Some(ui) = weak.upgrade() {
+                app.borrow_mut().apply_window(&ui);
+            }
+        }
+    });
     refresh(&ui, &app.borrow(), None, None);
     ui.run()
 }
@@ -1039,7 +1213,8 @@ mod tests {
         assert_eq!(k("\u{f703}", false, false).as_deref(), Some("mode-next"));
         assert_eq!(k("\\", false, false), None);
         assert_eq!(k("7", false, true), None);
-        assert_eq!(k("o", false, false), None);
+        assert_eq!(k("o", false, false).as_deref(), Some("settings"));
+        assert_eq!(k("n", false, false), None);
         let r = |t| key_id(t, false, false, s, Mode::Radix);
         assert_eq!(r("\\").as_deref(), Some("radix-swap"));
         assert_eq!(r("j").as_deref(), Some("and"));

@@ -26,6 +26,10 @@ Each item is checked against QCalc's behaviour and tests, which are the oracle.
 - [x] Currency mode: QCalc's 340 currencies and its built-in rate snapshot; Frankfurter merged over fawazahmed0 (jsDelivr fallback) on a worker thread, only in currency mode and only when the saved rates (`rates.json`) are over 12 hours old; `#` updates now; symbols before the number (Alt+\\ hides them); system TLS via `ureq` + `native-tls` (+0.5 MB; rustls would be +1.3 MB)
 - [x] Formula mode: own parser on 64-digit decimals (no mathjs): `+ − * / ^`, `%` (remainder between numbers, percent after one), `!`, implicit `×` (`2pi`, `2(3)`), `@` current, `$` memory, `deg`/`rad`, constants `pi e phi tau`, 26 functions from QCalc's help (`?` lists them and inserts one), degrees for trig and inverse trig; QCalc's 7-row formula keypad and wrapping keys; Space opens the editor, ↑/↓ recall formulas, Esc leaves; formula records keep their text (CSV `expression` column, QCalc JSON `mode`/`expression`)
 - Not ported from mathjs: matrices, units inside formulas, complex numbers, user variables
+- [x] Tints: Glasslet's 4 plus QCalc's 9 themes as glass (default, azalea, autumn, forest, ocean, amethyst, slate, grey, high contrast); QCalc `themes.currentTheme` imports
+- [x] Settings (`o` or the header): tint, number format per mode (QCalc `numberFormatPerCalculator`), grouping, digits per group, decimal places, history text size, key letters on keys (QCalc `showButtonAddedLabel`), always on top (not on Wayland, as QCalc), start at 0 (QCalc `initPanel`; otherwise the last number comes back), export settings + history JSON, import from the clipboard, reset (choose twice)
+- [ ] Theme editor (own tints) and QCalc `userThemes`
+- [ ] Dark/light mode: Glasslet is always glass on dark; QCalc's `darkMode` is read but not used
 - [ ] 10 languages, the same as QCalc
 
 ## Accessibility (before 1.0)

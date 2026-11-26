@@ -1,0 +1,134 @@
+# Glasslet development guide
+
+[한국어](DEVELOP-ko.md)
+
+## Tech stack
+
+### Core
+- **Rust** 2024 edition, Rust 1.88 or newer
+- **Slint 1.19**: the interface, with the winit backend. The FemtoVG (OpenGL) renderer comes first, because it gives the frameless window real see-through alpha. The software renderer is the fallback.
+
+### Main crates
+| Crate | Why |
+|---|---|
+| `bigdecimal` | 64-digit decimals for every number |
+| `arboard` | the clipboard (Wayland data-control and X11) |
+| `ureq` + `native-tls` | exchange rates over HTTPS with the system's TLS (smaller than rustls) |
+| `x11rb`, `raw-window-handle` | the KDE blur hint on X11 |
+| `libc` | local time for history timestamps (Unix) |
+
+There is no web engine, no JavaScript and no async runtime. The rate fetch runs on a plain thread.
+
+## Getting started
+
+```sh
+cargo run              # debug build
+cargo test             # engine, key map, i18n and formatting tests
+cargo clippy --all-targets
+cargo build --release  # target/release/glasslet
+```
+
+On Linux you need fontconfig, freetype, xkbcommon and OpenGL headers (`libfontconfig-dev libfreetype-dev libxkbcommon-dev libgl-dev` on Debian/Ubuntu).
+
+### Environment variables
+| Variable | Effect |
+|---|---|
+| `GLASSLET_CONFIG_DIR` | where settings, history and rates are saved (default `~/.config/glasslet`) |
+| `GLASSLET_WAYLAND=1` | run natively on Wayland instead of through XWayland |
+| `GLASSLET_DEBUG_KEYS=1` | print every key text the app receives |
+| `SLINT_BACKEND` | force a Slint backend, e.g. `winit-software` |
+
+## Project structure
+
+```
+crates/
+  glasslet-core/            the engine: no UI dependency, unit-tested
+    src/lib.rs              Calculator: typing, operators, memory, history records
+    src/keys.rs             keypads as data tables (per mode, base and shift layer) and key ids
+    src/formula.rs          the formula parser and evaluator (no mathjs)
+    src/math.rs             transcendental functions on 64-digit decimals
+    src/radix.rs            bases, word sizes, bit operations
+    src/units/              unit table (generated from QCalc) and conversion
+    src/currency/           currency table, built-in rates, rate merging
+    src/format.rs           number format and Prefs (QCalc settings JSON + "glasslet" extras)
+    src/history.rs          history CSV (QCalc columns + expression)
+    src/i18n/               strings.tsv (interface), names.tsv (units, currencies), t()/tf()
+    tests/shift_layer.rs    keyboard and shift-layer tests
+  glasslet/                 the app
+    src/main.rs             glue: key ids → engine, engine state → view, files, clipboard,
+                            toasts, menus, window and platform code
+    ui/app.slint            AppWindow and CalcFace (result fields, keypad, overlays)
+    ui/parts.slint          globals (Txt, Tip), structs, GlassKey, Picker, tints
+    ui/pages.slint          settings, help and about pages, Icon, IconButton
+    ui/history.slint        the history page
+    ui/icons.slint          Material icon paths
+    ui/fonts/               Digital-7 Mono (the result digits, as QCalc)
+    docs/                   help and tips (ko, en), compiled in
+docs/                       design notes, the port plan, the headless sway config
+tools/vp/                   a virtual pointer for clicks in headless tests
+```
+
+## How it fits together
+
+- **The engine decides, the view shows.** `glasslet-core` holds every rule. The Slint view only shows state and sends key ids (`"add"`, `"ms"`, `"page:settings"`, `"rec-del:12"` …).
+- **One way in.** Keys, buttons, menu entries and the keyboard all end in `press(app, ui, id)` in `main.rs`. It changes the `App` state and returns a notice or an error.
+- **One way out.** `refresh(ui, app, error, notice)` writes the whole state to the view: fields, keys, history, pages. Errors and notices become toasts.
+- **Keys are data.** A keypad is a table of `KeyDef { id, label, spoken, kind, keys }` in `keys.rs`, with a base layer and a shift layer per mode. The keyboard map, the hover tooltips and the long press all come from the same table.
+- **Overlays live in AppWindow.** Toasts (`toast()`), pop-up menus (`MenuEntry`), the yes/no dialog (`show_confirm`), the tips dialog and every tooltip (the `Tip` global) are drawn above everything else, so nothing clips them.
+
+## Rules
+
+1. **Logic only in `glasslet-core`**, with a unit test.
+2. **QCalc is the oracle.** Port behaviour from `~/work/qcalc/src/core/calculator` and its tests. Where QCalc has a bug, fix it here, note it in `ROADMAP.md` ("Known follow-up from QCalc") and add a test.
+3. **Glass is drawn.** Use translucent fills, gradients and light spots. Never depend on compositor blur.
+4. **Size matters.** Check `target/release/glasslet` after adding a dependency, a font or data.
+5. **Keys are one character where possible.** People type with a stick or one finger, so avoid modifier combinations.
+6. **Every visible string goes through `t()`** and has a Korean row in `strings.tsv`.
+
+## Common tasks
+
+### Add a key
+1. Add a `k(id, label, spoken, kind, &[keys])` entry to the mode's table in `keys.rs` (base or shift layer, same place).
+2. Handle the id in `keys::press` (engine keys) or in `press` in `main.rs` (app keys).
+3. Add the spoken name to `strings.tsv`.
+4. Add a test in `tests/shift_layer.rs` for the keyboard text.
+
+### Add a setting
+1. Add the field to `Prefs` in `format.rs`, with its default, JSON read (`merge_json`) and write (`to_json`). QCalc's keys go where QCalc keeps them; Glasslet's own go under `"glasslet"`.
+2. Add a row in `setting_rows` and its action in `setting` in `main.rs`.
+
+### Add a string
+Add a line to `crates/glasslet-core/src/i18n/strings.tsv`: the English text, a tab, the Korean text, then 8 tabs for the other languages. `{}` marks a value. A line break in a toast is written as `\n`. The `tables_are_complete` test fails when a row lacks Korean.
+
+## Check it on screen without touching your desktop
+
+A headless sway shows the app without a monitor and needs no screenshot permission:
+
+```sh
+WLR_BACKENDS=headless WLR_LIBINPUT_NO_DEVICES=1 env -u DISPLAY sway -c docs/sway-headless.conf &
+export WAYLAND_DISPLAY=wayland-1          # the new socket in $XDG_RUNTIME_DIR
+GLASSLET_CONFIG_DIR=/tmp/gl-test env -u DISPLAY target/release/glasslet &
+wtype -k Delete '12*3' -k Return          # one wtype call; each call drops its first key
+grim shot.png
+```
+
+- **Ctrl and Alt:** `wtype -M ctrl` is lost; press the key itself: `wtype -k Delete -P Control_L -k f -p Control_L`.
+- **Clicks:** `tools/vp/build.sh`, then `tools/vp/vp 420 720 m 200 170 d 272 s 80 u 272` (output size, move, button down/up; 272 left, 273 right; `s` sleeps in ms). Get the output size with `swaymsg -t get_outputs`.
+- **Window size:** `swaymsg output HEADLESS-1 resolution 900x720` and `swaymsg '[app_id="io.github.from104.glasslet"] resize set 860 690'`.
+- Use a scratch `GLASSLET_CONFIG_DIR` so tests leave your history alone, and stop the processes by PID.
+
+## Files and compatibility
+
+| File | Format |
+|---|---|
+| `settings.json` | QCalc's settings export shape; Glasslet's own keys under `"glasslet"` |
+| `history.csv` | QCalc's CSV columns plus `expression` for formula records |
+| `rates.json` | the last fetched rates and when |
+
+Import accepts a QCalc or Glasslet CSV or JSON, as text, as a path, or as a `file://` URI copied from a file manager.
+
+## Notes
+
+- **Wayland:** there is no "always on top" request on Wayland, so Glasslet starts through XWayland and scales by `Xft.dpi` (GNOME's text scaling is taken back out).
+- **Blur behind the window:** only KDE (X11 hint). GNOME needs a Shell extension; see `ROADMAP.md`.
+- **Screen readers:** AccessKit joins AT-SPI only while a screen reader is on (`org.a11y.Status IsEnabled`).

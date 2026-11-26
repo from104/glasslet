@@ -1,0 +1,134 @@
+# Glasslet 개발 가이드
+
+[English](DEVELOP.md)
+
+## 기술 스택
+
+### 코어
+- **Rust** 2024 에디션, Rust 1.88 이상
+- **Slint 1.19**: 화면. winit 백엔드를 써요. 테두리 없는 창을 정말로 비쳐 보이게(알파) 하려고 FemtoVG(OpenGL) 렌더러를 먼저 쓰고, 안 되면 소프트웨어 렌더러로 돌아가요.
+
+### 주요 크레이트
+| 크레이트 | 쓰는 곳 |
+|---|---|
+| `bigdecimal` | 모든 숫자를 64자리 십진수로 |
+| `arboard` | 클립보드 (Wayland data-control, X11) |
+| `ureq` + `native-tls` | 환율을 HTTPS로 받기, 시스템 TLS 사용 (rustls보다 작아요) |
+| `x11rb`, `raw-window-handle` | X11에서 KDE 흐림 요청 |
+| `libc` | 기록 시간을 로컬 시간으로 (Unix) |
+
+웹 엔진, 자바스크립트, 비동기 런타임은 없어요. 환율 받기는 보통 스레드에서 돌아가요.
+
+## 시작하기
+
+```sh
+cargo run              # 디버그 빌드
+cargo test             # 엔진, 키 배치, 번역, 숫자 형식 테스트
+cargo clippy --all-targets
+cargo build --release  # target/release/glasslet
+```
+
+Linux에서는 fontconfig, freetype, xkbcommon, OpenGL 개발 헤더가 필요해요(Debian/Ubuntu: `libfontconfig-dev libfreetype-dev libxkbcommon-dev libgl-dev`).
+
+### 환경 변수
+| 변수 | 효과 |
+|---|---|
+| `GLASSLET_CONFIG_DIR` | 설정, 기록, 환율 저장 위치 (기본 `~/.config/glasslet`) |
+| `GLASSLET_WAYLAND=1` | XWayland 대신 Wayland로 바로 실행 |
+| `GLASSLET_DEBUG_KEYS=1` | 앱이 받는 키 글자를 모두 출력 |
+| `SLINT_BACKEND` | Slint 백엔드 강제 지정, 예: `winit-software` |
+
+## 프로젝트 구조
+
+```
+crates/
+  glasslet-core/            엔진: UI 의존성 없음, 단위 테스트
+    src/lib.rs              Calculator: 입력, 연산자, 메모리, 기록
+    src/keys.rs             키패드 데이터 표(모드별 기본·시프트 층)와 키 id
+    src/formula.rs          수식 파서와 계산기 (mathjs 없이)
+    src/math.rs             64자리 십진수 초월함수
+    src/radix.rs            진법, 워드 크기, 비트 연산
+    src/units/              단위 표(QCalc에서 생성)와 변환
+    src/currency/           통화 표, 내장 환율, 환율 합치기
+    src/format.rs           숫자 형식과 Prefs (QCalc 설정 JSON + "glasslet" 확장)
+    src/history.rs          기록 CSV (QCalc 열 + expression)
+    src/i18n/               strings.tsv(화면 문구), names.tsv(단위·통화 이름), t()/tf()
+    tests/shift_layer.rs    키보드와 시프트 층 테스트
+  glasslet/                 앱
+    src/main.rs             연결부: 키 id → 엔진, 엔진 상태 → 화면, 파일, 클립보드,
+                            토스트, 메뉴, 창과 플랫폼 코드
+    ui/app.slint            AppWindow와 CalcFace (결과 칸, 키패드, 겹쳐 뜨는 것들)
+    ui/parts.slint          전역(Txt, Tip), 구조체, GlassKey, Picker, 색조
+    ui/pages.slint          설정·도움말·정보 화면, Icon, IconButton
+    ui/history.slint        기록 화면
+    ui/icons.slint          Material 아이콘 경로
+    ui/fonts/               Digital-7 Mono (결과 숫자, QCalc와 같음)
+    docs/                   도움말과 팁 (한국어, 영어), 빌드에 포함
+docs/                       설계 메모, 이식 계획, 헤드리스 sway 설정
+tools/vp/                   헤드리스 테스트에서 클릭하는 가상 마우스
+```
+
+## 짜임새
+
+- **엔진이 정하고 화면은 보여 준다.** 모든 규칙은 `glasslet-core`에 있어요. Slint 화면은 상태를 보여 주고 키 id(`"add"`, `"ms"`, `"page:settings"`, `"rec-del:12"` …)만 보내요.
+- **들어오는 길은 하나.** 키, 버튼, 메뉴 항목, 키보드가 모두 `main.rs`의 `press(app, ui, id)`로 들어가요. 이 함수가 `App` 상태를 바꾸고 알림이나 오류를 돌려줘요.
+- **나가는 길도 하나.** `refresh(ui, app, error, notice)`가 상태 전체를 화면에 써요: 결과 칸, 키, 기록, 화면. 오류와 알림은 토스트가 돼요.
+- **키는 데이터.** 키패드는 `keys.rs`의 `KeyDef { id, label, spoken, kind, keys }` 표예요. 모드마다 기본 층과 시프트 층이 있고, 키보드 배치, 마우스 올림 툴팁, 길게 누르기가 다 같은 표에서 나와요.
+- **겹쳐 뜨는 것은 AppWindow에.** 토스트(`toast()`), 팝업 메뉴(`MenuEntry`), 예/아니오 대화상자(`show_confirm`), 팁 창, 모든 툴팁(`Tip` 전역)을 맨 위에 그려서 아무것도 가리지 않아요.
+
+## 규칙
+
+1. **로직은 `glasslet-core`에만**, 단위 테스트와 함께.
+2. **QCalc가 기준.** `~/work/qcalc/src/core/calculator`와 그 테스트에서 동작을 옮겨요. QCalc에 버그가 있으면 여기서 고치고, `ROADMAP.md`의 "Known follow-up from QCalc"에 적고, 테스트를 더해요.
+3. **유리는 그린다.** 반투명 채우기, 그러데이션, 빛 점을 써요. 컴포지터 흐림에 기대지 않아요.
+4. **크기가 중요해요.** 의존성, 글꼴, 데이터를 더하면 `target/release/glasslet` 크기를 확인해요.
+5. **키는 되도록 한 글자.** 막대나 손가락 하나로 치는 사람이 있으니 조합키를 피해요.
+6. **보이는 문구는 모두 `t()`를 거치고** `strings.tsv`에 한국어 줄이 있어야 해요.
+
+## 자주 하는 일
+
+### 키 더하기
+1. `keys.rs`에서 그 모드 표에 `k(id, label, spoken, kind, &[keys])`를 더해요(기본 층이나 시프트 층, 같은 자리).
+2. id를 `keys::press`(엔진 키)나 `main.rs`의 `press`(앱 키)에서 처리해요.
+3. 읽어 줄 이름을 `strings.tsv`에 더해요.
+4. `tests/shift_layer.rs`에 키보드 글자 테스트를 더해요.
+
+### 설정 더하기
+1. `format.rs`의 `Prefs`에 필드를 더하고, 기본값, JSON 읽기(`merge_json`)와 쓰기(`to_json`)를 넣어요. QCalc에 있는 설정은 QCalc 자리에, Glasslet만의 설정은 `"glasslet"` 아래에 둬요.
+2. `main.rs`의 `setting_rows`에 줄을, `setting`에 동작을 더해요.
+
+### 문구 더하기
+`crates/glasslet-core/src/i18n/strings.tsv`에 한 줄을 더해요: 영어 문구, 탭, 한국어 문구, 그리고 다른 언어 8개를 위한 탭 8개. `{}`는 값 자리예요. 토스트 안의 줄바꿈은 `\n`으로 써요. 한국어가 빠진 줄이 있으면 `tables_are_complete` 테스트가 실패해요.
+
+## 데스크톱을 건드리지 않고 화면 확인하기
+
+헤드리스 sway는 모니터 없이 앱을 띄우고, 화면 캡처 허락도 필요 없어요:
+
+```sh
+WLR_BACKENDS=headless WLR_LIBINPUT_NO_DEVICES=1 env -u DISPLAY sway -c docs/sway-headless.conf &
+export WAYLAND_DISPLAY=wayland-1          # $XDG_RUNTIME_DIR에 새로 생긴 소켓
+GLASSLET_CONFIG_DIR=/tmp/gl-test env -u DISPLAY target/release/glasslet &
+wtype -k Delete '12*3' -k Return          # wtype은 한 번에; 호출마다 첫 키가 빠져요
+grim shot.png
+```
+
+- **Ctrl, Alt:** `wtype -M ctrl`은 안 먹어요. 키를 직접 눌러요: `wtype -k Delete -P Control_L -k f -p Control_L`.
+- **클릭:** `tools/vp/build.sh`로 만든 뒤 `tools/vp/vp 420 720 m 200 170 d 272 s 80 u 272`(출력 크기, 이동, 버튼 누름/뗌; 272 왼쪽, 273 오른쪽; `s`는 ms 대기). 출력 크기는 `swaymsg -t get_outputs`로 봐요.
+- **창 크기:** `swaymsg output HEADLESS-1 resolution 900x720`, `swaymsg '[app_id="io.github.from104.glasslet"] resize set 860 690'`.
+- 테스트가 내 기록을 건드리지 않게 임시 `GLASSLET_CONFIG_DIR`을 쓰고, 프로세스는 PID로 끄세요.
+
+## 파일과 호환성
+
+| 파일 | 형식 |
+|---|---|
+| `settings.json` | QCalc 설정 내보내기 모양, Glasslet만의 값은 `"glasslet"` 아래 |
+| `history.csv` | QCalc CSV 열 + 수식 기록용 `expression` |
+| `rates.json` | 마지막으로 받은 환율과 받은 시각 |
+
+가져오기는 QCalc나 Glasslet의 CSV·JSON을 글자로, 경로로, 파일 관리자에서 복사한 `file://` 주소로 받아요.
+
+## 주의사항
+
+- **Wayland:** Wayland에는 "항상 위" 요청이 없어서 XWayland로 시작하고, `Xft.dpi`로 배율을 맞춰요(GNOME 글자 배율은 다시 빼요).
+- **창 뒤 흐림:** KDE에서만 돼요(X11 요청). GNOME은 Shell 확장이 필요해요. `ROADMAP.md`를 보세요.
+- **화면 낭독기:** AccessKit은 화면 낭독기가 켜져 있을 때만(`org.a11y.Status IsEnabled`) AT-SPI에 붙어요.

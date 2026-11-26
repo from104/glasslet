@@ -304,22 +304,31 @@ component CalcFace inherits VerticalLayout {
                     }
                 }
             }
-            HorizontalLayout {
+            sub-row := HorizontalLayout {
                 padding-left: 12px;
                 padding-right: 14px;
                 alignment: end;
                 spacing: 4px;
                 accessible-role: text;
                 accessible-label: Txt.converted + sub-prefix + sub-display + " " + sub-suffix;
-                if sub-prefix != "": Rectangle { width: sp-t.preferred-width; sp-t := Text { text: sub-prefix; font-size: 22px; color: accent.brighter(0.4); vertical-alignment: center; height: parent.height; y: 0.4535 * snum.font-size - 0.388 * 22px; } }
-                snum := Text {
-                    text: face.memory-shown && face.sub-memory != "" ? face.sub-memory : sub-display;
-                    font-family: "Digital-7 Mono";
-                    font-size: clamp((parent.width - 40px - sub-suffix.character-count * 10px) / (max(sub-display.character-count, 1) * 0.55), 16px, 38px);
-                    color: accent.brighter(0.4);
-                    vertical-alignment: center;
+                // Digital-7's digits stand 0.126em below the middle of their
+                // line (ink 0–720 of 1100 units, baseline 0.4535em down), so
+                // the row moves up by that much: the same space above and below.
+                property <length> lift: 0.126 * snum.font-size;
+                if sub-prefix != "": Rectangle { width: sp-t.preferred-width; sp-t := Text { text: sub-prefix; font-size: 22px; color: accent.brighter(0.4); vertical-alignment: center; height: parent.height; y: 0.4535 * snum.font-size - 0.388 * 22px - sub-row.lift; } }
+                Rectangle {
+                    width: snum.preferred-width;
+                    snum := Text {
+                        height: parent.height;
+                        y: -sub-row.lift;
+                        text: face.memory-shown && face.sub-memory != "" ? face.sub-memory : sub-display;
+                        font-family: "Digital-7 Mono";
+                        font-size: clamp((sub-row.width - 40px - sub-suffix.character-count * 10px) / (max(sub-display.character-count, 1) * 0.55), 16px, 38px);
+                        color: accent.brighter(0.4);
+                        vertical-alignment: center;
+                    }
                 }
-                if sub-suffix != "": Rectangle { width: ss-t.preferred-width; ss-t := Text { text: sub-suffix; font-size: 16px; color: accent.brighter(0.4); vertical-alignment: center; height: parent.height; y: 0.4535 * snum.font-size - 0.388 * 16px; } }
+                if sub-suffix != "": Rectangle { width: ss-t.preferred-width; ss-t := Text { text: sub-suffix; font-size: 16px; color: accent.brighter(0.4); vertical-alignment: center; height: parent.height; y: 0.4535 * snum.font-size - 0.388 * 16px - sub-row.lift; } }
             }
         }
 

@@ -66,6 +66,17 @@ fn drop_toast(m: &VecModel<Toast>, id: i32) {
     }
 }
 
+/// Say `text` through the live region. A zero-width space alternates at the
+/// end, so the same result twice is still a change (QCalc re-keys its node).
+fn announce(ui: &AppWindow, text: &str) {
+    thread_local!(static FLIP: std::cell::Cell<bool> = const { std::cell::Cell::new(false) });
+    let flip = FLIP.with(|f| {
+        f.set(!f.get());
+        f.get()
+    });
+    ui.set_announce(format!("{text}{}", if flip { "\u{200b}" } else { "" }).into());
+}
+
 /// Show the memory in the result field for 3 s (showMemoryTemporarily).
 fn show_memory(ui: &AppWindow) {
     ui.set_memory_shown(true);
@@ -2362,6 +2373,7 @@ fn main() -> Result<(), slint::PlatformError> {
             let Some(ui) = weak.upgrade() else { return false };
             let mut a = app.borrow_mut();
             let before = a.shift;
+            let last_before = a.calc.records().first().map(|r| r.id);
             let (used, err, mut notice) = match press(&mut a, &ui, id) {
                 Ok(Some(n)) if n.is_empty() => (false, None, None),
                 Ok(n) => (true, None, Some(n.unwrap_or_default())),
@@ -2403,6 +2415,12 @@ fn main() -> Result<(), slint::PlatformError> {
             }
             if used {
                 maybe_fetch(&mut a, &ui);
+                // QCalc announces a completed calculation to screen readers.
+                let calc = &a.calc;
+                let done = calc.records().first().filter(|r| Some(r.id) != last_before).is_some_and(|r| calc.needs_reset() && calc.current_number() == r.result);
+                if done && err.is_none() {
+                    announce(&ui, &tf("Result: {}", &[&field_text(&a, false)]));
+                }
                 refresh(&ui, &a, err, notice);
                 if std::mem::take(&mut a.focus_picker) {
                     ui.invoke_open_picker();

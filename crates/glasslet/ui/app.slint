@@ -447,6 +447,9 @@ export component AppWindow inherits Window {
     // A record's menu at a window position (QCalc record menu).
     callback record-menu(int, length, length);
     // QCalc's yes/no dialog (clear history, import, reset settings).
+    // What a screen reader says when a calculation completes (QCalc's live
+    // region "Result: …").
+    in property <string> announce;
     // QCalc's tips dialog (F5, the menu, at start).
     in property <bool> tips-open;
     in property <string> tip-title;
@@ -1196,6 +1199,15 @@ export component AppWindow inherits Window {
                 }
             }
 
+            // Screen reader: polite live region with the completed result.
+            Rectangle {
+                width: 1px;
+                height: 1px;
+                accessible-role: text;
+                accessible-live-region: polite;
+                accessible-label: announce;
+            }
+
             // Toasts, top centre (QCalc: Notify at the top, 2 s; Undo 8 s).
             VerticalLayout {
                 x: (parent.width - self.width) / 2;
@@ -1210,6 +1222,8 @@ export component AppWindow inherits Window {
                     drop-shadow-blur: 8px;
                     drop-shadow-color: #00000066;
                     accessible-role: text;
+                    // QCalc: role status (polite), errors and Undo alert.
+                    accessible-live-region: t.kind == 0 ? AccessibleLiveness.polite : AccessibleLiveness.assertive;
                     accessible-label: t.text;
                     HorizontalLayout {
                         padding-left: 14px;

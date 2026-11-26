@@ -434,7 +434,8 @@ export component GlassKey inherits Rectangle {
         height: parent.height;
         text: def.label;
         color: def.alt-active ? #ffffff66 : def.kind == 1 ? #ffffffd9 : #fffffff7;
-        font-size: (def.kind == 0 || def.id == "eq" ? 26px : 20px) * (def.alt-label != "" ? 0.85 : 1);
+        // Grows with the key (26 px digits, 20 px functions on a 60 px key).
+        font-size: clamp(min(root.height, root.width * 0.75) * (def.kind == 0 || def.id == "eq" ? 0.43 : 0.33), 14px, 64px) * (def.alt-label != "" ? 0.85 : 1);
         font-weight: def.id == "eq" ? 600 : 400;
         horizontal-alignment: center;
         vertical-alignment: center;

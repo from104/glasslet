@@ -1403,7 +1403,7 @@ fn apply_lang(app: &App, ui: &AppWindow) {
 
 /// Tint names as shown, in `format::TINTS` order (QCalc's theme names).
 const TINT_NAMES: [&str; 13] = [
-    "Aurora", "Ember", "Lagoon", "Dusk", "Default", "Azalea", "Autumn", "Forest", "Ocean", "Amethyst", "Slate", "Grey",
+    "Aurora", "Ember", "Lagoon", "Dusk", "Sprout", "Azalea", "Autumn", "Forest", "Ocean", "Amethyst", "Slate", "Grey",
     "High contrast",
 ];
 

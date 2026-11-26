@@ -153,26 +153,26 @@ component CalcFace inherits VerticalLayout {
                 padding-top: 2px;
                 padding-bottom: 2px;
                 spacing: 6px;
+                // Memory chip and pending operator, side by side, in the
+                // middle of the field's height.
                 HorizontalLayout {
                     alignment: start;
-                    padding-top: 10px;
-                    padding-bottom: 22px;
                     spacing: 2px;
                     // Memory chip: shown while memory holds a value; a press shows it for 3 s.
-                    Rectangle {
-                        width: memory != "" ? 22px : 0px;
-                        visible: memory != "";
+                    if memory != "": VerticalLayout { alignment: center; Rectangle {
+                        width: 22px;
+                        height: 22px;
                         accessible-role: button;
                         accessible-label: Txt.memory + memory;
                         accessible-action-default => { root.press("mem-show"); }
                         Icon { d: Icons.chip; fill: face.memory-shown ? accent.brighter(0.3) : #ffffffcc; }
                         TouchArea { clicked => { root.press("mem-show"); } }
-                    }
+                    } }
                     // The operator waiting for its second number (not in formula mode).
-                    if face.op-icon != "" && !face.memory-shown && mode != "formula": Icon {
+                    if face.op-icon != "" && !face.memory-shown && mode != "formula": VerticalLayout { alignment: center; Icon {
                         d: Icons.by-name(face.op-icon);
                         fill: #ffffffcc;
-                    }
+                    } }
                 }
                 VerticalLayout {
                     alignment: end;
@@ -193,7 +193,7 @@ component CalcFace inherits VerticalLayout {
                         accessible-label: Txt.result + display-prefix + display + " " + display-suffix;
                         // The digits' ink centered in the row (see sub-row.lift).
                         property <length> lift: 0.126 * dnum.font-size;
-                        if display-prefix != "": Rectangle { width: dp-t.preferred-width; dp-t := Text { text: display-prefix; font-size: 30px; color: face.memory-shown ? #ffffffcc : accent.brighter(0.4); vertical-alignment: center; height: parent.height; y: 0.4535 * dnum.font-size - 0.388 * 30px - main-row.lift; } }
+                        if display-prefix != "": Rectangle { width: dp-t.preferred-width; dp-t := Text { text: display-prefix; font-size: 30px; color: accent.brighter(0.4); vertical-alignment: center; height: parent.height; y: 0.4535 * dnum.font-size - 0.388 * 30px - main-row.lift; } }
                         // A unit, symbol or base mark sits on the digits' baseline: centered,
                         // Digital-7's baseline is 0.4535em below the middle and Noto Sans's
                         // 0.388em (font metrics), so the affix moves down by the difference.
@@ -206,12 +206,12 @@ component CalcFace inherits VerticalLayout {
                                 font-family: "Digital-7 Mono";
                                 // QCalc uses 36px; shrink long numbers instead of clipping.
                                 font-size: clamp((root.width - 124px - display-suffix.character-count * 12px) / (max(self.text.character-count, 1) * 0.55), 20px, 36px);
-                                color: face.memory-shown ? #fffffff5 : accent.brighter(0.4);
+                                color: accent.brighter(0.4);
                                 horizontal-alignment: right;
                                 vertical-alignment: center;
                             }
                         }
-                        if display-suffix != "": Rectangle { width: ds-t.preferred-width; ds-t := Text { text: display-suffix; font-size: 20px; color: face.memory-shown ? #ffffffcc : accent.brighter(0.4); vertical-alignment: center; height: parent.height; y: 0.4535 * dnum.font-size - 0.388 * 20px - main-row.lift; } }
+                        if display-suffix != "": Rectangle { width: ds-t.preferred-width; ds-t := Text { text: display-suffix; font-size: 20px; color: accent.brighter(0.4); vertical-alignment: center; height: parent.height; y: 0.4535 * dnum.font-size - 0.388 * 20px - main-row.lift; } }
                     }
                 }
             }
@@ -710,7 +710,7 @@ export component AppWindow inherits Window {
                                 accessible-role: button;
                                 accessible-label: Txt.glass-opacity;
                                 accessible-action-default => { root.step-opacity(); }
-                                Icon { x: 3px; y: 3px; d: Icons.opacity; width: 16px; height: 16px; fill: #ffffffcc; }
+                                Icon { x: 3px; y: 3px; d: Icons.opacity; width: 16px; height: 16px; fill: tint.accent.brighter(0.3); }
                                 op-step := TouchArea { clicked => { root.step-opacity(); } }
                             }
                         }
@@ -726,7 +726,6 @@ export component AppWindow inherits Window {
                             accessible-action-decrement => { root.set-opacity(Math.max(30, Math.round(glass-alpha * 100) - 5)); }
                             property <float> frac: (glass-alpha - 0.3) / 0.7;
                             Rectangle { y: parent.height / 2 - 1.5px; height: 3px; border-radius: 1.5px; background: #ffffff40; }
-                            Rectangle { y: parent.height / 2 - 1.5px; height: 3px; border-radius: 1.5px; width: parent.width * parent.frac; background: tint.accent; }
                             Rectangle {
                                 x: parent.width * parent.frac - 7px;
                                 y: parent.height / 2 - 7px;

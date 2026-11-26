@@ -41,6 +41,9 @@ struct App {
     /// Move the keyboard into the picker after the next refresh.
     focus_picker: bool,
     formula: Input,
+    /// The page beside or instead of the calculator ("" = none).
+    page: String,
+    page_query: String,
     /// Reset settings asks to be chosen twice.
     reset_armed: bool,
     /// The language setting changed: refresh the view's text.
@@ -54,10 +57,11 @@ struct App {
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Pick {
+    /// The ≡ menu: modes and pages.
+    Menu,
     Settings,
     /// Keyboard shortcuts of the current mode (read-only list).
     Keys,
-    About,
     Tint,
     CurFrom,
     CurTo,
@@ -131,6 +135,8 @@ impl App {
             pick_query: String::new(),
             focus_picker: false,
             formula: Input::default(),
+            page: String::new(),
+            page_query: String::new(),
             reset_armed: false,
             lang_changed: false,
             on_top_applied: None,
@@ -323,7 +329,49 @@ fn press(app: &mut App, ui: &AppWindow, id: &str) -> Result<Option<String>, Stri
             None
         }
         "history" => {
-            app.prefs.history_open = !app.prefs.history_open;
+            app.page = if app.page == "record" { String::new() } else { "record".into() };
+            None
+        }
+        p if p.starts_with("page:") => {
+            let want = &p[5..];
+            // The same page again closes it (back to the calculator).
+            app.page = if app.page == want { String::new() } else { want.to_string() };
+            app.page_query.clear();
+            None
+        }
+        "menu" => {
+            app.picker = Some(Pick::Menu);
+            app.pick_query.clear();
+            app.focus_picker = true;
+            None
+        }
+        "toggle-grouping" => {
+            let m = app.mode();
+            let f = app.prefs.format_mut(m);
+            f.use_grouping = !f.use_grouping;
+            None
+        }
+        "places-" | "places+" => {
+            let m = app.mode();
+            let f = app.prefs.format_mut(m);
+            f.decimal_level = if id == "places+" { (f.decimal_level + 1).min(5) } else { (f.decimal_level - 1).max(-1) };
+            None
+        }
+        "toggle-added-label" => {
+            app.prefs.show_added_label = !app.prefs.show_added_label;
+            None
+        }
+        "toggle-init" => {
+            app.prefs.init_panel = !app.prefs.init_panel;
+            None
+        }
+        "toggle-per-mode" => {
+            app.prefs.per_mode = !app.prefs.per_mode;
+            None
+        }
+        "quit" => {
+            remember(app, ui);
+            let _ = ui.hide();
             None
         }
         "search" => {
@@ -446,9 +494,7 @@ fn press(app: &mut App, ui: &AppWindow, id: &str) -> Result<Option<String>, Stri
             None
         }
         "settings" => {
-            app.picker = Some(Pick::Settings);
-            app.pick_query.clear();
-            app.focus_picker = true;
+            app.page = "settings".into();
             None
         }
         "help" => {
@@ -554,8 +600,16 @@ fn key_id(text: &str, ctrl: bool, alt: bool, shift: Shift, mode: Mode) -> Option
         (false, true, "\\") => "radix-show",
         (true, true, "\\") => "radix-affix",
         (false, false, "p") => "tint",
-        (false, false, "y") => "history",
-        (false, false, "o") => "settings",
+        (false, false, "y") => "page:record",
+        (false, false, "o") => "page:settings",
+        (false, false, ",") => "toggle-grouping",
+        (false, false, "[") => "places-",
+        (false, false, "]") => "places+",
+        (false, false, ";") => "toggle-added-label",
+        (false, false, "q") => "quit",
+        (false, true, "t") => "pin",
+        (false, true, "i") => "toggle-init",
+        (false, true, "n") => "toggle-per-mode",
         (true, false, "c" | "C") => "copy",
         (true, false, "v" | "V") => "paste",
         (true, false, "f" | "F") => "search",
@@ -729,6 +783,10 @@ fn apply_lang(app: &App, ui: &AppWindow) {
     x.set_use_result(t("Use this result").into());
     x.set_history(t("history").into());
     x.set_settings_word(t("settings").into());
+    x.set_help(t("Help").into());
+    x.set_about(t("About").into());
+    x.set_back(t("Back").into());
+    x.set_menu(t("Menu").into());
 }
 
 /// A category's name in the current language.
@@ -770,7 +828,7 @@ fn favorites(app: &App, pick: Pick) -> Option<&Vec<String>> {
         Pick::Category => Some(&p.unit.favorite_categories),
         Pick::UnitFrom | Pick::UnitTo => p.unit.favorite_units.get(p.unit.category().id),
         Pick::CurFrom | Pick::CurTo => Some(&p.currency.favorites),
-        Pick::Help | Pick::Settings | Pick::Tint | Pick::Keys | Pick::About => None,
+        Pick::Help | Pick::Settings | Pick::Tint | Pick::Keys | Pick::Menu => None,
     }
     .or(match pick {
         Pick::UnitFrom | Pick::UnitTo => Some(&EMPTY),
@@ -813,6 +871,14 @@ fn picker_list(app: &App, pick: Pick) -> (String, Vec<PickItem>, String) {
                 .collect(),
             String::new(),
         ),
+        Pick::Menu => {
+            let mut rows: Vec<PickItem> =
+                MODES.iter().map(|(m, l)| item(&format!("mode:{}", m.name()), t(l), "")).collect();
+            for (id, l) in [("page:record", "History"), ("page:settings", "Settings"), ("page:help", "Help"), ("page:about", "About")] {
+                rows.push(item(id, t(l), ""));
+            }
+            (t("Menu").into(), rows.into_iter().filter(|r| hit(&r.label, "")).collect(), format!("mode:{}", app.mode().name()))
+        }
         Pick::Settings => (
             t("Settings").into(),
             settings_rows(app)
@@ -841,21 +907,6 @@ rows.push((keys.join(" "), format!("{} · {}", k.label, t(k.spoken))));
                 String::new(),
             )
         }
-        Pick::About => (
-            t("About Glasslet").into(),
-            [
-                ("Glasslet", format!("v{}", env!("CARGO_PKG_VERSION"))),
-                (t("Successor of QCalc"), "Rust · Slint".to_string()),
-                (t("License"), "MIT".to_string()),
-                (t("Source"), env!("CARGO_PKG_REPOSITORY").to_string()),
-                (t("Settings folder"), app.dir.as_ref().map_or(String::new(), |d| d.display().to_string())),
-            ]
-            .iter()
-            .enumerate()
-            .map(|(i, (a, b))| item(&i.to_string(), a, b))
-            .collect(),
-            String::new(),
-        ),
         Pick::Tint => (
             t("Tint").into(),
             glasslet_core::format::TINTS
@@ -903,17 +954,27 @@ fn chose(app: &mut App, id: &str) -> Option<String> {
         app.reset_armed = false;
         return None;
     }
+    if pick == Some(Pick::Menu) {
+        if let Some(p) = id.strip_prefix("page:") {
+            app.page = p.into();
+        } else if let Some(m) = id.strip_prefix("mode:").and_then(Mode::from_name) {
+            app.prefs.mode = m;
+            app.apply_mode();
+            if !app.page.is_empty() && app.page != "record" {
+                app.page.clear();
+            }
+        }
+        return None;
+    }
     if pick == Some(Pick::Settings) {
         app.picker = Some(Pick::Settings);
         return setting(app, id);
     }
-    if matches!(pick, Some(Pick::Keys | Pick::About)) {
-        app.picker = Some(Pick::Settings);
+    if matches!(pick, Some(Pick::Keys)) {
         return None;
     }
     if pick == Some(Pick::Tint) {
         app.prefs.tint = id.parse().unwrap_or(0);
-        app.picker = Some(Pick::Settings);
         return None;
     }
     let up = &mut app.prefs.unit;
@@ -958,7 +1019,8 @@ fn settings_rows(app: &App) -> Vec<(&'static str, &'static str, String)> {
         ("group-unit", "Digits per group", format!("{}{scope}", f.grouping_unit)),
         ("places", "Decimal places", format!("{}{scope}", t(PLACES[(f.decimal_level + 1) as usize]))),
         ("font", "History text size", t(["Small", "Medium", "Large"][p.record_font_size.min(2) as usize]).into()),
-        ("key-labels", "Show key letters", on(p.show_key_labels)),
+        ("added-label", "Show shift labels on keys (;)", on(p.show_added_label)),
+        ("key-labels", "Show key letters", on(p.key_hints)),
         ("opacity", "Glass opacity", format!("{}%", p.glass_opacity)),
         ("top", "Always on top", on(p.always_on_top)),
         ("init", "Start at 0", on(p.init_panel)),
@@ -985,10 +1047,7 @@ fn setting(app: &mut App, id: &str) -> Option<String> {
             app.picker = Some(Pick::Keys);
             app.focus_picker = true;
         }
-        "about" => {
-            app.picker = Some(Pick::About);
-            app.focus_picker = true;
-        }
+        "about" => app.page = "about".into(),
         "lang" => {
             let i = OFFERED.iter().position(|l| *l == app.prefs.language).unwrap_or(0);
             app.prefs.language = OFFERED[(i + 1) % OFFERED.len()].into();
@@ -1008,7 +1067,8 @@ fn setting(app: &mut App, id: &str) -> Option<String> {
             f.decimal_level = if f.decimal_level >= 5 { -1 } else { f.decimal_level + 1 };
         }
         "font" => app.prefs.record_font_size = (app.prefs.record_font_size + 1) % 3,
-        "key-labels" => app.prefs.show_key_labels = !app.prefs.show_key_labels,
+        "key-labels" => app.prefs.key_hints = !app.prefs.key_hints,
+        "added-label" => app.prefs.show_added_label = !app.prefs.show_added_label,
         "top" => app.prefs.always_on_top = !app.prefs.always_on_top,
         "opacity" => {
             use glasslet_core::format::GLASS_OPACITY;
@@ -1070,41 +1130,50 @@ fn refresh(ui: &AppWindow, app: &App, error: Option<String>, notice: Option<Stri
     let rp = app.prefs.radix;
     let up = &app.prefs.unit;
     let (from, to) = up.pair();
-    let with_unit = |n: String, u: &str| if up.show { format!("{n} {u}") } else { n };
+    // (prefix, number, suffix): the number in QCalc's digital font, the
+    // unit, symbol or base mark in the normal font beside it.
+    type Parts = (String, String, String);
+    let unit_parts = |n: String, u: &str| -> Parts { (String::new(), n, if up.show { u.to_string() } else { String::new() }) };
     let cp = &app.prefs.currency;
-    let with_symbol = |n: String, id: &str| match currency::info(id) {
-        Some((_, _, sym)) if cp.show_symbol => {
-            let (sign, body) = n.strip_prefix('-').map_or(("", n.as_str()), |b| ("-", b));
-            if sym.chars().count() <= 2 { format!("{sign}{sym}{body}") } else { format!("{sign}{body} {sym}") }
+    let cur_parts = |n: String, id: &str| -> Parts {
+        match currency::info(id) {
+            Some((_, _, sym)) if cp.show_symbol && sym.chars().count() <= 2 => (sym.to_string(), n, String::new()),
+            Some((_, _, sym)) if cp.show_symbol => (String::new(), n, sym.to_string()),
+            _ => (String::new(), n, String::new()),
         }
-        _ => n,
+    };
+    let radix_parts = |n: String, r: u32| -> Parts {
+        match (rp.show, rp.prefix) {
+            (false, _) => (String::new(), n, String::new()),
+            (true, true) => (radix::prefix(r).to_string(), n, String::new()),
+            (true, false) => (String::new(), n, radix::suffix(r).to_string()),
+        }
     };
     let display = calc.display_with(f);
-    ui.set_display(
-        match mode {
-            Mode::Radix => rp.mark(&display, rp.source),
-            Mode::Unit => with_unit(display, from),
-            Mode::Currency => with_symbol(display, &cp.source),
-            _ => display,
-        }
-        .into(),
-    );
-    let sub = match mode {
-        Mode::Radix => {
-            let other = radix::decimal_text_to(&calc.current_number(), rp.target);
-            rp.mark(&f.group(&other), rp.target)
-        }
+    let (pre, num, suf) = match mode {
+        Mode::Radix => radix_parts(display, rp.source),
+        Mode::Unit => unit_parts(display, from),
+        Mode::Currency => cur_parts(display, &cp.source),
+        _ => (String::new(), display, String::new()),
+    };
+    ui.set_display(num.into());
+    ui.set_display_prefix(pre.into());
+    ui.set_display_suffix(suf.into());
+    let (spre, snum, ssuf) = match mode {
+        Mode::Radix => radix_parts(f.group(&radix::decimal_text_to(&calc.current_number(), rp.target)), rp.target),
         Mode::Unit => match calc.current_value().and_then(|v| units::convert(up.category().id, from, to, &v).ok()) {
-            Some(v) => with_unit(f.number(&v.to_string()), to),
-            None => String::new(),
+            Some(v) => unit_parts(f.number(&v.to_string()), to),
+            None => Default::default(),
         },
         Mode::Currency => match calc.current_value().and_then(|v| app.rates.convert(&v, &cp.source, &cp.target).ok()) {
-            Some(v) => with_symbol(f.number(&v.to_string()), &cp.target),
-            None => String::new(),
+            Some(v) => cur_parts(f.number(&v.to_string()), &cp.target),
+            None => Default::default(),
         },
-        _ => String::new(),
+        _ => Default::default(),
     };
-    ui.set_sub_display(sub.into());
+    ui.set_sub_display(snum.into());
+    ui.set_sub_prefix(spre.into());
+    ui.set_sub_suffix(ssuf.into());
     let bar: Vec<ConvButton> = match mode {
         Mode::Radix => {
             let label = |r: u32| radix::name(r).to_uppercase();
@@ -1152,19 +1221,53 @@ fn refresh(ui: &AppWindow, app: &App, error: Option<String>, notice: Option<Stri
     ui.set_mode(mode.name().into());
     let tabs: Vec<ModeTab> = MODES.iter().map(|(m, l)| ModeTab { id: m.name().into(), label: t(l).into() }).collect();
     ui.set_modes(ModelRc::new(VecModel::from(tabs)));
-    let keys: Vec<KeyDef> = keys::layout(mode, app.shift.on)
+    // QCalc's added label: with it, keys keep their main label and show
+    // the shift function small on top (bright while shifted); without it,
+    // the shift swaps the labels.
+    let added = app.prefs.show_added_label;
+    let base = keys::layout(mode, false);
+    let top = keys::layout(mode, true);
+    let keys: Vec<KeyDef> = base
         .iter()
-        .map(|d| KeyDef {
-            id: d.id.into(),
-            label: d.label.into(),
-            spoken: t(d.spoken).into(),
-            kind: d.kind as i32,
-            enabled: keys::enabled(d, calc.radix()),
-            hint: hint(d.keys.first().copied().unwrap_or("")).into(),
+        .zip(top)
+        .map(|(b, s)| {
+            let acting = if app.shift.on { s } else { b };
+            let shown = if added { b } else { acting };
+            let alt = if added && s.id != b.id { s.label } else { "" };
+            KeyDef {
+                id: acting.id.into(),
+                label: shown.label.into(),
+                spoken: t(acting.spoken).into(),
+                kind: shown.kind as i32,
+                enabled: keys::enabled(acting, calc.radix()),
+                hint: hint(acting.keys.first().copied().unwrap_or("")).into(),
+                alt_label: alt.into(),
+                alt_active: added && app.shift.on && !alt.is_empty(),
+            }
         })
         .collect();
     ui.set_keys(ModelRc::new(VecModel::from(keys)));
-    ui.set_show_key_labels(app.prefs.show_key_labels);
+    ui.set_show_key_labels(app.prefs.key_hints);
+    let page = app.page.as_str();
+    ui.set_page(page.into());
+    let shown = if page.is_empty() { "record" } else { page };
+    ui.set_page_title(
+        t(match shown {
+            "settings" => "Settings",
+            "help" => "Help",
+            "about" => "About",
+            _ => "History",
+        })
+        .into(),
+    );
+    let q = app.page_query.trim().to_lowercase();
+    let rows: Vec<PickItem> = settings_rows(app)
+        .into_iter()
+        .filter(|(_, l, v)| q.is_empty() || t(l).to_lowercase().contains(&q) || v.to_lowercase().contains(&q))
+        .map(|(id, l, v)| PickItem { id: id.into(), label: t(l).into(), detail: v.into(), fav: -1 })
+        .collect();
+    ui.set_page_items(ModelRc::new(VecModel::from(rows)));
+    ui.set_doc(ModelRc::new(VecModel::from(if shown == "help" || shown == "about" { doc_lines(shown) } else { Vec::new() })));
     ui.set_on_top(app.prefs.always_on_top);
     ui.set_glass_alpha(f32::from(app.prefs.glass_opacity) / 100.0);
     ui.set_shifted(app.shift.on);
@@ -1207,10 +1310,47 @@ fn refresh(ui: &AppWindow, app: &App, error: Option<String>, notice: Option<Stri
 
 /// Save the window size and everything else before closing.
 fn remember_size(app: &Rc<RefCell<App>>, ui: &AppWindow) {
+    remember(&mut app.borrow_mut(), ui);
+}
+
+fn remember(app: &mut App, ui: &AppWindow) {
     let size = ui.window().size().to_logical(ui.window().scale_factor());
-    let mut a = app.borrow_mut();
-    a.prefs.window = Some((size.width.round() as u32, size.height.round() as u32));
-    a.save();
+    app.prefs.window = Some((size.width.round() as u32, size.height.round() as u32));
+    app.save();
+}
+
+/// Help and about pages, written for Glasslet from QCalc's.
+const DOCS: [(&str, &str, &str); 4] = [
+    ("help", "ko", include_str!("../docs/help-ko.md")),
+    ("help", "en", include_str!("../docs/help-en.md")),
+    ("about", "ko", include_str!("../docs/about-ko.md")),
+    ("about", "en", include_str!("../docs/about-en.md")),
+];
+
+/// A little Markdown: headings, list items, paragraphs; `**` and `` ` `` dropped.
+fn doc_lines(page: &str) -> Vec<DocLine> {
+    let lang = if i18n::lang() == "ko" { "ko" } else { "en" };
+    let text = DOCS.iter().find(|d| d.0 == page && d.1 == lang).map_or("", |d| d.2);
+    let clean = |s: &str| s.replace("**", "").replace('`', "");
+    text.lines()
+        .filter(|l| !l.trim().is_empty())
+        .map(|l| {
+            let l = l.trim_end();
+            let (kind, body) = if let Some(b) = l.strip_prefix("# ") {
+                (1, b)
+            } else if let Some(b) = l.strip_prefix("## ") {
+                (2, b)
+            } else if let Some(b) = l.strip_prefix("### ").or_else(|| l.strip_prefix("#### ")) {
+                (3, b)
+            } else if let Some(b) = l.trim_start().strip_prefix("- ") {
+                (4, b)
+            } else {
+                (5, l)
+            };
+            let body = if page == "about" { body.replace("{version}", env!("CARGO_PKG_VERSION")) } else { body.to_string() };
+            DocLine { kind, text: clean(&body).into() }
+        })
+        .collect()
 }
 
 fn main() -> Result<(), slint::PlatformError> {
@@ -1360,6 +1500,34 @@ fn main() -> Result<(), slint::PlatformError> {
             a.save();
         }
     });
+    ui.on_page_chose({
+        let app = app.clone();
+        let weak = ui.as_weak();
+        move |id| {
+            let Some(ui) = weak.upgrade() else { return };
+            let mut a = app.borrow_mut();
+            let notice = setting(&mut a, &id);
+            a.apply_window(&ui);
+            if std::mem::take(&mut a.lang_changed) {
+                apply_lang(&a, &ui);
+            }
+            refresh(&ui, &a, None, notice);
+            if std::mem::take(&mut a.focus_picker) {
+                ui.invoke_open_picker();
+            }
+            a.save();
+        }
+    });
+    ui.on_page_search({
+        let app = app.clone();
+        let weak = ui.as_weak();
+        move |q| {
+            let Some(ui) = weak.upgrade() else { return };
+            let mut a = app.borrow_mut();
+            a.page_query = q.to_string();
+            refresh(&ui, &a, None, None);
+        }
+    });
     ui.on_picker_star({
         let app = app.clone();
         let weak = ui.as_weak();
@@ -1475,7 +1643,7 @@ mod tests {
         let k = |t, c, a| key_id(t, c, a, s, Mode::Standard);
         assert_eq!(k("7", false, false).as_deref(), Some("d7"));
         assert_eq!(k("p", false, false).as_deref(), Some("tint"));
-        assert_eq!(k("y", false, false).as_deref(), Some("history"));
+        assert_eq!(k("y", false, false).as_deref(), Some("page:record"));
         assert_eq!(k("t", false, false).as_deref(), Some("root"));
         assert_eq!(k("c", true, false).as_deref(), Some("copy"));
         assert_eq!(k("+", true, false).as_deref(), Some("madd"));
@@ -1484,7 +1652,9 @@ mod tests {
         assert_eq!(k("\u{f703}", false, false).as_deref(), Some("mode-next"));
         assert_eq!(k("\\", false, false), None);
         assert_eq!(k("7", false, true), None);
-        assert_eq!(k("o", false, false).as_deref(), Some("settings"));
+        assert_eq!(k("o", false, false).as_deref(), Some("page:settings"));
+        assert_eq!(k(",", false, false).as_deref(), Some("toggle-grouping"));
+        assert_eq!(k("q", false, false).as_deref(), Some("quit"));
         assert_eq!(k("n", false, false), None);
         let r = |t| key_id(t, false, false, s, Mode::Radix);
         assert_eq!(r("\\").as_deref(), Some("radix-swap"));

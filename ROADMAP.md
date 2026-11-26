@@ -35,6 +35,15 @@ Each item is checked against QCalc's behaviour and tests, which are the oracle.
 - [x] Korean and English (기현님: these two first): every interface string, key names for screen readers, errors, help, and QCalc's unit, category and currency names; Settings → Language: system / 한국어 / English; QCalc `useSystemLocale`/`locale` import
 - [ ] The other eight languages (ja zh hi de es fr pt ru): unit and currency names are in already; interface strings fall back to English
 
+## Layout (기현님, 2026-11-26): QCalc's arrangement, Glasslet's look
+- [x] Narrow window: ≡ menu, mode tabs, history and settings buttons; pages (history, settings, help, about) replace the calculator, ← goes back
+- [x] Wide window (≥ 660px, as QCalc): calculator and a page side by side, history by default; ? ⓘ ⚙ ✕ in the page header
+- [x] Compact result field with the expression above and QCalc's Digital-7 Mono for numbers (units, symbols, base marks in the normal font); converter selections and a second result field below
+- [x] Keys show the shift label small on top (QCalc `showButtonAddedLabel`, `;`), lit while shifted
+- [x] QCalc shortcuts: `,` grouping on/off, `[` `]` decimal places, `;` added labels, `q` quits, Alt+T/I/N; `,` is no longer a decimal point and `q w e` need Shift as in QCalc
+- [x] Help and About pages written for Glasslet in Korean and English
+- Digital-7 Mono (Style-7) is "freeware for personal use", as in QCalc; check before any commercial distribution
+
 ## Window (기현님, 2026-11-26)
 - [x] Frameless, rounded (22px), truly translucent glass (window alpha, no blur); own title bar: drag, ◇ always on top, minimize, close; resize from edges and corners; Settings → Glass opacity 100/90/78/65/50%
 - [x] FemtoVG renderer with software fallback (`SLINT_BACKEND` overrides)

@@ -81,7 +81,7 @@ const STANDARD: Layout = [
     k("add", "+", "Plus", 1, &["+"]),
     k("shift", "⇧", "Shift", 3, &["'"]),
     k("d0", "0", "0", 0, &["0"]),
-    k("dot", ".", "Decimal point", 0, &[".", ","]),
+    k("dot", ".", "Decimal point", 0, &["."]),
     k("eq", "=", "Equals", 2, &["\n", "\r", "="]),
 ];
 
@@ -94,9 +94,9 @@ const STANDARD_SHIFT: Layout = [
     k("mod", "x%y", "Modulo", 1, &["g"]),
     k("fact", "x!", "Factorial", 1, &["h"]),
     k("mdiv", "M÷", "Memory divide", 1, &[]),
-    k("sin", "sin", "Sine, degrees", 1, &["q", "Q"]),
-    k("cos", "cos", "Cosine, degrees", 1, &["w", "W"]),
-    k("tan", "tan", "Tangent, degrees", 1, &["e", "E"]),
+    k("sin", "sin", "Sine, degrees", 1, &["Q"]),
+    k("cos", "cos", "Cosine, degrees", 1, &["W"]),
+    k("tan", "tan", "Tangent, degrees", 1, &["E"]),
     k("mmul", "M×", "Memory multiply", 1, &[]),
     k("hpi", "π/2", "Half pi", 0, &["a"]),
     k("ln10", "ln10", "Natural log of ten", 0, &["s"]),
@@ -159,9 +159,9 @@ const UNIT_SHIFT: Layout = with(
         (4, k("x2", "×2", "Times 2", 1, &["f"])),
         (5, k("x3", "×3", "Times 3", 1, &["g"])),
         (6, k("x5", "×5", "Times 5", 1, &["h"])),
-        (8, k("q2", "÷2", "Divided by 2", 1, &["q", "Q"])),
-        (9, k("q3", "÷3", "Divided by 3", 1, &["w", "W"])),
-        (10, k("q5", "÷5", "Divided by 5", 1, &["e", "E"])),
+        (8, k("q2", "÷2", "Divided by 2", 1, &["Q"])),
+        (9, k("q3", "÷3", "Divided by 3", 1, &["W"])),
+        (10, k("q5", "÷5", "Divided by 5", 1, &["E"])),
         (12, k("x10", "×10", "Times 10", 1, &["a"])),
         (13, k("x100", "×100", "Times 100", 1, &["s"])),
         (14, k("x1000", "×1000", "Times 1000", 1, &["d"])),
@@ -177,9 +177,9 @@ const CURRENCY_SHIFT: Layout = with(
         (4, k("p5", "+5", "Plus 5", 1, &["f"])),
         (5, k("p10", "+10", "Plus 10", 1, &["g"])),
         (6, k("p100", "+100", "Plus 100", 1, &["h"])),
-        (8, k("m5", "−5", "Minus 5", 1, &["q", "Q"])),
-        (9, k("m10", "−10", "Minus 10", 1, &["w", "W"])),
-        (10, k("m100", "−100", "Minus 100", 1, &["e", "E"])),
+        (8, k("m5", "−5", "Minus 5", 1, &["Q"])),
+        (9, k("m10", "−10", "Minus 10", 1, &["W"])),
+        (10, k("m100", "−100", "Minus 100", 1, &["E"])),
     ],
 );
 
@@ -212,7 +212,7 @@ const FORMULA: [KeyDef; 28] = [
     k("a:+", "+", "Plus", 1, &["+"]),
     k("shift", "⇧", "Shift", 3, &["'"]),
     k("a:0", "0", "0", 0, &["0"]),
-    k("a:.", ".", "Decimal point", 0, &[".", ","]),
+    k("a:.", ".", "Decimal point", 0, &["."]),
     k("eq", "=", "Calculate", 2, &["\n", "\r", "="]),
 ];
 
@@ -229,9 +229,9 @@ const FORMULA_SHIFT: [KeyDef; 28] = [
     k("a:%#mod", "x%y", "Modulo", 1, &["g"]),
     k("w:fact", "x!", "Factorial", 1, &["h", "!"]),
     STANDARD_SHIFT[7],
-    k("w:sin", "sin", "Sine, degrees", 1, &["q", "Q"]),
-    k("w:cos", "cos", "Cosine, degrees", 1, &["w", "W"]),
-    k("w:tan", "tan", "Tangent, degrees", 1, &["e", "E"]),
+    k("w:sin", "sin", "Sine, degrees", 1, &["Q"]),
+    k("w:cos", "cos", "Cosine, degrees", 1, &["W"]),
+    k("w:tan", "tan", "Tangent, degrees", 1, &["E"]),
     STANDARD_SHIFT[11],
     k("a:pi/2", "π/2", "Half pi", 0, &["a"]),
     k("a:log10(", "log10", "Log base 10", 1, &["s"]),
@@ -468,7 +468,8 @@ mod tests {
         let m = Mode::Standard;
         assert_eq!(key_id("7", false, off, m), Some("d7"));
         assert_eq!(key_id("\n", false, off, m), Some("eq"));
-        assert_eq!(key_id("q", false, off, m), Some("sin"));
+        assert_eq!(key_id("Q", false, off, m), Some("sin"));
+        assert_eq!(key_id("q", false, off, m), None); // QCalc: bare q quits
         assert_eq!(key_id("t", false, off, m), Some("root"));
         assert_eq!(key_id("\u{7f}", false, on, m), Some("mc"));
         assert_eq!(key_id("7", false, on, m), Some("d7"));

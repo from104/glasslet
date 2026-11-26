@@ -138,8 +138,11 @@ pub struct Prefs {
     pub always_on_top: bool,
     /// QCalc `initPanel`: start with 0 instead of the last number.
     pub init_panel: bool,
-    /// QCalc `showButtonAddedLabel`: show each key's keyboard letter.
-    pub show_key_labels: bool,
+    /// QCalc `showButtonAddedLabel`: each key also shows its shift-layer
+    /// label, small above the main one.
+    pub show_added_label: bool,
+    /// Glasslet's own: each key shows its keyboard letter.
+    pub key_hints: bool,
     /// The number on the display when the app closed.
     pub current: Option<String>,
     /// Glass opacity in percent (Glasslet's own).
@@ -303,7 +306,8 @@ impl Default for Prefs {
             mode_formats: BTreeMap::new(),
             always_on_top: false,
             init_panel: false,
-            show_key_labels: false,
+            show_added_label: true,
+            key_hints: false,
             current: None,
             glass_opacity: 78,
             language: "system".into(),
@@ -359,7 +363,7 @@ impl Prefs {
             for (key, slot) in [
                 ("alwaysOnTop", &mut self.always_on_top),
                 ("initPanel", &mut self.init_panel),
-                ("showButtonAddedLabel", &mut self.show_key_labels),
+                ("showButtonAddedLabel", &mut self.show_added_label),
             ] {
                 if let Some(b) = st.get(key).and_then(Value::as_bool) {
                     *slot = b;
@@ -460,6 +464,9 @@ impl Prefs {
             if let (Some(w), Some(h)) = (int(g.get("width")), int(g.get("height"))) {
                 self.window = Some((w.clamp(200, 10_000) as u32, h.clamp(200, 10_000) as u32));
             }
+            if let Some(b) = g.get("keyHints").and_then(Value::as_bool) {
+                self.key_hints = b;
+            }
             if let Some(o) = int(g.get("glassOpacity")).filter(|o| (30..=100).contains(o)) {
                 self.glass_opacity = o as u8;
             }
@@ -484,6 +491,7 @@ impl Prefs {
         g.insert("tint".into(), json!(self.tint));
         g.insert("historyOpen".into(), json!(self.history_open));
         g.insert("glassOpacity".into(), json!(self.glass_opacity));
+        g.insert("keyHints".into(), json!(self.key_hints));
         if let Some((w, h)) = self.window {
             g.insert("width".into(), json!(w));
             g.insert("height".into(), json!(h));
@@ -503,7 +511,7 @@ impl Prefs {
                 "radix": format_json(&self.mode_formats.get("radix").copied().unwrap_or(self.format)),
                 "alwaysOnTop": self.always_on_top,
                 "initPanel": self.init_panel,
-                "showButtonAddedLabel": self.show_key_labels,
+                "showButtonAddedLabel": self.show_added_label,
                 "useSystemLocale": self.language == "system",
                 "locale": if self.language == "system" { crate::i18n::system_lang() } else { self.language.as_str() },
             },
@@ -738,7 +746,8 @@ mod tests {
                 .collect(),
             always_on_top: true,
             init_panel: true,
-            show_key_labels: true,
+            show_added_label: false,
+            key_hints: true,
             current: Some("12.5".into()),
             glass_opacity: 65,
             language: "ko".into(),

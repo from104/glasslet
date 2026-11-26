@@ -55,6 +55,9 @@ struct App {
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Pick {
     Settings,
+    /// Keyboard shortcuts of the current mode (read-only list).
+    Keys,
+    About,
     Tint,
     CurFrom,
     CurTo,
@@ -479,6 +482,15 @@ fn history_action(app: &mut App, kind: &str, id: u64, text: &str) -> Option<Stri
             app.calc.load_number(&r);
             None
         }
+        "copy-line" => {
+            // QCalc's "copy expression", with the memo and time when set.
+            let r = app.calc.record(id)?;
+            let mut line = format!("{} = {}", r.expression(), r.result);
+            if !r.memo.is_empty() {
+                line = format!("{line}  # {}", r.memo);
+            }
+            Some(app.copy(&line).into())
+        }
         "copy" => {
             let r = app.calc.record(id)?.result.clone();
             Some(app.copy(&r).into())
@@ -612,6 +624,39 @@ fn maybe_fetch(app: &mut App, ui: &AppWindow) {
     }
 }
 
+/// Keys the app itself handles (beyond the keypad tables).
+const APP_KEYS: &[(&str, &str)] = &[
+    ("← →", "Change mode"),
+    ("Ctrl+1…5", "Change mode"),
+    ("y", "History"),
+    ("o", "Settings"),
+    ("p", "Change tint"),
+    ("Ctrl+C", "Copy result"),
+    ("Ctrl+V", "Paste a number"),
+    ("Ctrl+F", "Search history"),
+    ("Ctrl+Z", "Undo delete"),
+    ("Ctrl+[ ]", "History text size"),
+    ("Alt+,", "Digits per group"),
+    ("< > #", "Choose source, target, category / word size / update rates"),
+    ("\\", "Swap"),
+    ("Space", "Type a formula"),
+    ("Esc", "Close a list"),
+    ("' + key", "The shift-layer key in the same place (' Del = MC)"),
+    ("Ctrl + key", "Memory keys (Ctrl+Del = MC, Ctrl+Enter = MS)"),
+];
+
+/// A keyboard text as it is written on a key.
+fn key_name(k: &str) -> &str {
+    match k {
+        "\u{7f}" => "Del",
+        "\u{1b}" => "Esc",
+        "\u{8}" => "Backspace",
+        "\n" => "Enter",
+        "\r" => "",
+        _ => k,
+    }
+}
+
 /// A keyboard text as a short key-cap label.
 fn hint(k: &str) -> &str {
     match k {
@@ -652,6 +697,7 @@ fn apply_lang(app: &App, ui: &AppWindow) {
     x.set_converted(t("Converted, ").into());
     x.set_copy(t("Copy").into());
     x.set_copy_result(t("Copy result").into());
+    x.set_copy_line(t("Copy the whole line").into());
     x.set_csv(t("CSV ⤓").into());
     x.set_delete(t("Delete").into());
     x.set_delete_record(t("Delete record").into());
@@ -724,7 +770,7 @@ fn favorites(app: &App, pick: Pick) -> Option<&Vec<String>> {
         Pick::Category => Some(&p.unit.favorite_categories),
         Pick::UnitFrom | Pick::UnitTo => p.unit.favorite_units.get(p.unit.category().id),
         Pick::CurFrom | Pick::CurTo => Some(&p.currency.favorites),
-        Pick::Help | Pick::Settings | Pick::Tint => None,
+        Pick::Help | Pick::Settings | Pick::Tint | Pick::Keys | Pick::About => None,
     }
     .or(match pick {
         Pick::UnitFrom | Pick::UnitTo => Some(&EMPTY),
@@ -774,6 +820,40 @@ fn picker_list(app: &App, pick: Pick) -> (String, Vec<PickItem>, String) {
                 .filter(|(_, l, v)| hit(t(l), v))
                 .map(|(id, l, v)| item(id, t(l), &v))
                 .collect(),
+            String::new(),
+        ),
+        Pick::Keys => {
+            let mut rows: Vec<(String, String)> = Vec::new();
+            for layer in [false, true] {
+                for k in keys::layout(app.mode(), layer) {
+                    let keys: Vec<&str> = k.keys.iter().map(|x| key_name(x)).filter(|x| !x.is_empty()).collect();
+                    if !keys.is_empty() {
+rows.push((keys.join(" "), format!("{} · {}", k.label, t(k.spoken))));
+                    }
+                }
+            }
+            for (k, what) in APP_KEYS {
+                rows.push(((*k).into(), t(what).into()));
+            }
+            (
+                t("Keyboard shortcuts").into(),
+                rows.iter().filter(|(k, v)| hit(k, v)).enumerate().map(|(i, (k, v))| item(&i.to_string(), k, v)).collect(),
+                String::new(),
+            )
+        }
+        Pick::About => (
+            t("About Glasslet").into(),
+            [
+                ("Glasslet", format!("v{}", env!("CARGO_PKG_VERSION"))),
+                (t("Successor of QCalc"), "Rust · Slint".to_string()),
+                (t("License"), "MIT".to_string()),
+                (t("Source"), env!("CARGO_PKG_REPOSITORY").to_string()),
+                (t("Settings folder"), app.dir.as_ref().map_or(String::new(), |d| d.display().to_string())),
+            ]
+            .iter()
+            .enumerate()
+            .map(|(i, (a, b))| item(&i.to_string(), a, b))
+            .collect(),
             String::new(),
         ),
         Pick::Tint => (
@@ -826,6 +906,10 @@ fn chose(app: &mut App, id: &str) -> Option<String> {
     if pick == Some(Pick::Settings) {
         app.picker = Some(Pick::Settings);
         return setting(app, id);
+    }
+    if matches!(pick, Some(Pick::Keys | Pick::About)) {
+        app.picker = Some(Pick::Settings);
+        return None;
     }
     if pick == Some(Pick::Tint) {
         app.prefs.tint = id.parse().unwrap_or(0);
@@ -880,6 +964,8 @@ fn settings_rows(app: &App) -> Vec<(&'static str, &'static str, String)> {
         ("init", "Start at 0", on(p.init_panel)),
         ("export", "Export settings and history", t("to Downloads").into()),
         ("import", "Import from the clipboard", t("CSV or JSON").into()),
+        ("keys", "Keyboard shortcuts", String::new()),
+        ("about", "About Glasslet", format!("v{}", env!("CARGO_PKG_VERSION"))),
         ("reset", "Reset settings", if app.reset_armed { t("Choose again to reset").into() } else { String::new() }),
     ]
 }
@@ -893,6 +979,14 @@ fn setting(app: &mut App, id: &str) -> Option<String> {
     match id {
         "tint" => {
             app.picker = Some(Pick::Tint);
+            app.focus_picker = true;
+        }
+        "keys" => {
+            app.picker = Some(Pick::Keys);
+            app.focus_picker = true;
+        }
+        "about" => {
+            app.picker = Some(Pick::About);
             app.focus_picker = true;
         }
         "lang" => {

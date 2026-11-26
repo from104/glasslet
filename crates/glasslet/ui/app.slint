@@ -14,6 +14,7 @@ export global Txt {
     in property <string> converted: "Converted, ";
     in property <string> copy: "Copy";
     in property <string> copy-result: "Copy result";
+    in property <string> copy-line: "Copy the whole line";
     in property <string> csv: "CSV ⤓";
     in property <string> delete: "Delete";
     in property <string> delete-record: "Delete record";
@@ -292,6 +293,7 @@ component HistoryRow inherits Rectangle {
             spacing: 6px;
             SmallButton { text: Txt.use; spoken: Txt.use-result; clicked => { root.action("use", ""); } }
             SmallButton { text: Txt.copy; spoken: Txt.copy-result; clicked => { root.action("copy", ""); } }
+            SmallButton { text: "="; spoken: Txt.copy-line; clicked => { root.action("copy-line", ""); } }
             SmallButton { text: Txt.memo; spoken: Txt.edit-memo; clicked => { root.editing = true; } }
             SmallButton { text: Txt.delete; spoken: Txt.delete-record; clicked => { root.action("delete", ""); } }
         }

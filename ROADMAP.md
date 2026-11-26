@@ -28,6 +28,8 @@ Each item is checked against QCalc's behaviour and tests, which are the oracle.
 - Not ported from mathjs: matrices, units inside formulas, complex numbers, user variables
 - [x] Tints: Glasslet's 4 plus QCalc's 9 themes as glass (default, azalea, autumn, forest, ocean, amethyst, slate, grey, high contrast); QCalc `themes.currentTheme` imports
 - [x] Settings (`o` or the header): tint, number format per mode (QCalc `numberFormatPerCalculator`), grouping, digits per group, decimal places, history text size, key letters on keys (QCalc `showButtonAddedLabel`), always on top (not on Wayland, as QCalc), start at 0 (QCalc `initPanel`; otherwise the last number comes back), export settings + history JSON, import from the clipboard, reset (choose twice)
+- [x] History: copy the whole line (`=` button: expression = result, memo)
+- [x] Settings → Keyboard shortcuts (current mode, from the tables) and About
 - [ ] Theme editor (own tints) and QCalc `userThemes`
 - [ ] Dark/light mode: Glasslet is always glass on dark; QCalc's `darkMode` is read but not used
 - [x] Korean and English (기현님: these two first): every interface string, key names for screen readers, errors, help, and QCalc's unit, category and currency names; Settings → Language: system / 한국어 / English; QCalc `useSystemLocale`/`locale` import

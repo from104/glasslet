@@ -1,0 +1,14 @@
+[Desktop Entry]
+Name=Glasslet
+GenericName=Calculator
+GenericName[ko]=계산기
+Comment=A keyboard-first glass-panel calculator: standard, unit, currency, radix and formula
+Comment[ko]=키보드로 다 쓰는 유리판 계산기: 계산, 단위, 환율, 진법, 수식
+Exec=glasslet
+Icon=io.github.from104.glasslet
+Terminal=false
+Type=Application
+Categories=Utility;Calculator;
+Keywords=calculator;unit;currency;converter;programmer;radix;formula;math;
+Keywords[ko]=계산기;단위;환율;변환;진법;수식;
+StartupWMClass=io.github.from104.glasslet

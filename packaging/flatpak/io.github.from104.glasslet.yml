@@ -1,0 +1,50 @@
+# Flatpak, built from source with the Rust SDK extension.
+# packaging/build.sh flatpak (from the repository root's packaging/flatpak).
+# The build fetches crates over the network, which Flathub does not allow:
+# for Flathub, vendor them with flatpak-cargo-generator first.
+id: io.github.from104.glasslet
+runtime: org.freedesktop.Platform
+runtime-version: '25.08'
+sdk: org.freedesktop.Sdk
+sdk-extensions:
+  - org.freedesktop.Sdk.Extension.rust-stable
+command: glasslet
+
+finish-args:
+  # Glasslet runs through XWayland in a Wayland session (always on top), so it
+  # needs X11 as well as Wayland.
+  - --socket=x11
+  - --socket=wayland
+  - --share=ipc
+  - --device=dri
+  # Exchange rates.
+  - --share=network
+  # Exports go to Downloads.
+  - --filesystem=xdg-download
+
+build-options:
+  append-path: /usr/lib/sdk/rust-stable/bin
+  env:
+    CARGO_HOME: /run/build/glasslet/cargo
+  build-args:
+    - --share=network
+
+modules:
+  - name: glasslet
+    buildsystem: simple
+    sources:
+      - type: dir
+        path: ../..
+        skip:
+          - target
+          - dist
+          - .flatpak-builder
+          - packaging/flatpak/build
+          - packaging/flatpak/repo
+    build-commands:
+      - cargo build --release --locked
+      - install -Dm755 target/release/glasslet /app/bin/glasslet
+      - install -Dm644 packaging/io.github.from104.glasslet.desktop /app/share/applications/io.github.from104.glasslet.desktop
+      - install -Dm644 packaging/io.github.from104.glasslet.metainfo.xml /app/share/metainfo/io.github.from104.glasslet.metainfo.xml
+      - for n in 16 32 48 64 128 256 512; do install -Dm644 packaging/icons/glasslet-$n.png /app/share/icons/hicolor/${n}x${n}/apps/io.github.from104.glasslet.png; done
+      - install -Dm644 packaging/icons/glasslet.svg /app/share/icons/hicolor/scalable/apps/io.github.from104.glasslet.svg

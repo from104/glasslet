@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.from104.glasslet</id>
+  <name>Glasslet</name>
+  <summary>A keyboard-first glass-panel calculator</summary>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>MIT</project_license>
+  <developer id="io.github.from104">
+    <name>Seo Kihyun</name>
+  </developer>
+  <description>
+    <p>
+      Glasslet is the successor of QCalc: five calculators in one native, translucent
+      window, built for the keyboard and for screen readers.
+    </p>
+    <ul>
+      <li>Calculator with shift functions, constants and memory</li>
+      <li>Unit converter: 16 categories, 175 units</li>
+      <li>Currency converter: 340 currencies with live and offline rates</li>
+      <li>Radix converter: bases 2, 8, 10, 16 and bit operations</li>
+      <li>Formula calculator with 26 functions</li>
+      <li>64-digit precision, history with memos, search and CSV export</li>
+      <li>Every feature from the keyboard; Korean and English</li>
+    </ul>
+  </description>
+  <launchable type="desktop-id">io.github.from104.glasslet.desktop</launchable>
+  <url type="homepage">https://github.com/from104/glasslet</url>
+  <url type="bugtracker">https://github.com/from104/glasslet/issues</url>
+  <screenshots>
+    <screenshot type="default">
+      <image>https://raw.githubusercontent.com/from104/glasslet/main/docs/screenshot.png</image>
+      <caption>Unit mode beside the history</caption>
+    </screenshot>
+  </screenshots>
+  <content_rating type="oars-1.1"/>
+  <provides>
+    <binary>glasslet</binary>
+  </provides>
+  <releases>
+    <release version="0.2.0" date="2026-11-27"/>
+  </releases>
+</component>

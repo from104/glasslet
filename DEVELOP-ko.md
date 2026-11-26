@@ -117,6 +117,25 @@ grim shot.png
 - **창 크기:** `swaymsg output HEADLESS-1 resolution 900x720`, `swaymsg '[app_id="io.github.from104.glasslet"] resize set 860 690'`.
 - 테스트가 내 기록을 건드리지 않게 임시 `GLASSLET_CONFIG_DIR`을 쓰고, 프로세스는 PID로 끄세요.
 
+## 패키지
+
+`packaging/build.sh <대상>`이 `dist/`에 패키지를 만들어요. `v*` 태그를 올리면 `.github/workflows/release.yml`이 CI에서 전부 빌드해서 GitHub 릴리스에 붙여요.
+
+| 대상 | 도구 | 참고 |
+|---|---|---|
+| `deb` | `dpkg-deb` | Linux 바이너리는 지원할 가장 오래된 배포판에서 빌드 (CI: Ubuntu 22.04) |
+| `rpm` | `rpmbuild` | |
+| `appimage` | `appimagetool` (`APPIMAGETOOL=경로`) | |
+| `flatpak` | `flatpak-builder`, freedesktop 25.08 런타임·SDK·`rust-stable` 확장 | 소스에서 빌드 (`packaging/flatpak/`) |
+| `snap` | `snapcraft` | deb를 감쌈 (`packaging/snap/`) |
+| `nsis` | `makensis`, Windows 빌드 (`WIN_BIN=glasslet.exe`) | `setup.exe`, 사용자별 설치 |
+| `msi` | Windows에서 `cargo wix` | `crates/glasslet/wix/main.wxs`, UpgradeCode는 바꾸지 말 것 |
+| macOS dmg | macOS에서 `packaging/macos/make-dmg.sh` | |
+
+Linux에서 Windows 빌드: `cargo build --release --target x86_64-pc-windows-gnu` (mingw-w64). 아이콘(`packaging/icons/`, `glasslet.svg`에서 만듦)은 모든 패키지에, 그리고 `build.rs`를 거쳐 `glasslet.exe`에 들어가요. Android는 아직 패키지가 없어요. Android NDK와 이식 작업(arboard, XWayland 코드 정리)이 필요해요.
+
+릴리스 순서: `Cargo.toml`의 `version`을 올리고, 두 changelog의 `[Unreleased]` 내용을 새 버전 아래로 옮기고, `packaging/io.github.from104.glasslet.metainfo.xml`에 `<release>`를 더하고, 커밋한 뒤 `vX.Y.Z` 태그를 만들어 태그를 push해요.
+
 ## 파일과 호환성
 
 | 파일 | 형식 |

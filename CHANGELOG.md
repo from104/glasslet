@@ -8,10 +8,13 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [0.2.0] 2026-11-27
+
 Everything of QCalc 0.13.7, rebuilt in Rust and Slint.
 
 ### Added
 
+- Packages: deb, rpm, AppImage, Flatpak, Snap, Windows MSI and setup.exe, macOS dmg, built by `packaging/build.sh` and the release workflow; the app icon
 - Five calculators: calculator, unit (16 categories, 175 units), currency (340 currencies; Frankfurter with fawazahmed0 and jsDelivr as fallbacks; built-in rates offline), radix (bases 2/8/10/16, word sizes, bit operations) and formula (own parser, 26 functions, `@` and `$`)
 - QCalc's shift layer (`'` once, twice to lock), constants, memory (MS MR MC M+ M− M× M÷) and quick keys (×10, +5 …)
 - History of 100 calculations with local time, memo, search with marked matches, a record menu (copy memo, result, number, time, formula; load into a field; delete with Undo), CSV export and import

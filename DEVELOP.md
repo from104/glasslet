@@ -117,6 +117,25 @@ grim shot.png
 - **Window size:** `swaymsg output HEADLESS-1 resolution 900x720` and `swaymsg '[app_id="io.github.from104.glasslet"] resize set 860 690'`.
 - Use a scratch `GLASSLET_CONFIG_DIR` so tests leave your history alone, and stop the processes by PID.
 
+## Packages
+
+`packaging/build.sh <targets>` writes packages to `dist/`. A tag `v*` runs `.github/workflows/release.yml`, which builds them all on CI and attaches them to the GitHub release.
+
+| Target | Tool | Notes |
+|---|---|---|
+| `deb` | `dpkg-deb` | Linux binaries: build on the oldest distribution you support (CI: Ubuntu 22.04) |
+| `rpm` | `rpmbuild` | |
+| `appimage` | `appimagetool` (`APPIMAGETOOL=path`) | |
+| `flatpak` | `flatpak-builder`, freedesktop 25.08 runtime, SDK and `rust-stable` extension | builds from source (`packaging/flatpak/`) |
+| `snap` | `snapcraft` | wraps the deb (`packaging/snap/`) |
+| `nsis` | `makensis`, a Windows build (`WIN_BIN=glasslet.exe`) | `setup.exe`, per-user install |
+| `msi` | `cargo wix` on Windows | `crates/glasslet/wix/main.wxs`; keep its UpgradeCode |
+| macOS dmg | `packaging/macos/make-dmg.sh` on macOS | |
+
+A Windows build from Linux: `cargo build --release --target x86_64-pc-windows-gnu` (mingw-w64). The icon (`packaging/icons/`, from `glasslet.svg`) goes into every package and, through `build.rs`, into `glasslet.exe`. Android is not packaged yet: it needs the Android NDK and a port (no arboard or XWayland code there).
+
+To release: bump `version` in `Cargo.toml`, move the `[Unreleased]` notes in both changelogs under the new version, add a `<release>` to `packaging/io.github.from104.glasslet.metainfo.xml`, commit, then tag `vX.Y.Z` and push the tag.
+
 ## Files and compatibility
 
 | File | Format |

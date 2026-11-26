@@ -378,6 +378,8 @@ component CalcFace inherits VerticalLayout {
 }
 
 export component AppWindow inherits Window {
+    // The window and taskbar icon (packaging/icons, 64 px).
+    icon: @image-url("icon.png");
     in property <string> display: "0";
     in property <string> pending;
     // Formula mode: the formula being built (editable after Space).

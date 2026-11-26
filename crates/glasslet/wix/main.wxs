@@ -1,0 +1,76 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Glasslet MSI (WiX Toolset 3), built with `cargo wix -p glasslet` on Windows
+  (packaging/build.sh msi, or the release workflow). The UpgradeCode must never
+  change: it lets a new MSI replace the old one.
+-->
+<?if $(sys.BUILDARCH) = x64 or $(sys.BUILDARCH) = arm64 ?>
+    <?define PlatformProgramFilesFolder = "ProgramFiles64Folder" ?>
+<?else ?>
+    <?define PlatformProgramFilesFolder = "ProgramFilesFolder" ?>
+<?endif ?>
+
+<Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
+  <Product
+      Id="*"
+      Name="Glasslet"
+      UpgradeCode="CB0FD5B9-883D-465F-8555-4726C0A01CBD"
+      Manufacturer="Seo Kihyun"
+      Language="1033"
+      Codepage="1252"
+      Version="$(var.Version)">
+
+    <Package Id="*"
+        Keywords="Installer"
+        Description="Glasslet, a keyboard-first glass-panel calculator"
+        Manufacturer="Seo Kihyun"
+        InstallerVersion="450"
+        Languages="1033"
+        Compressed="yes"
+        InstallScope="perMachine"
+        SummaryCodepage="1252" />
+
+    <MajorUpgrade Schedule="afterInstallInitialize"
+        DowngradeErrorMessage="A newer version of [ProductName] is already installed." />
+
+    <Media Id="1" Cabinet="media1.cab" EmbedCab="yes" DiskPrompt="CD-ROM #1" />
+    <Property Id="DiskPrompt" Value="Glasslet Installation" />
+
+    <Icon Id="GlassletIcon" SourceFile="packaging\icons\glasslet.ico" />
+    <Property Id="ARPPRODUCTICON" Value="GlassletIcon" />
+    <Property Id="ARPHELPLINK" Value="https://github.com/from104/glasslet" />
+
+    <Directory Id="TARGETDIR" Name="SourceDir">
+      <Directory Id="$(var.PlatformProgramFilesFolder)" Name="PFiles">
+        <Directory Id="APPLICATIONFOLDER" Name="Glasslet">
+          <Component Id="Binary" Guid="BA174B9B-DA68-49DF-8965-E4E00848697B">
+            <File Id="exe0" Name="glasslet.exe" DiskId="1"
+                Source="$(var.CargoTargetBinDir)\glasslet.exe" KeyPath="yes" />
+          </Component>
+          <Component Id="License" Guid="*">
+            <File Id="LicenseFile" Name="LICENSE.txt" DiskId="1" Source="LICENSE" KeyPath="yes" />
+          </Component>
+        </Directory>
+      </Directory>
+      <Directory Id="ProgramMenuFolder">
+        <Component Id="StartMenuShortcut" Guid="0CBDCDE7-BBA4-4BB8-99AC-DDAE3808657C">
+          <Shortcut Id="GlassletShortcut" Name="Glasslet"
+              Description="A keyboard-first glass-panel calculator"
+              Target="[APPLICATIONFOLDER]glasslet.exe" WorkingDirectory="APPLICATIONFOLDER"
+              Icon="GlassletIcon" />
+          <RegistryValue Root="HKCU" Key="Software\Glasslet" Name="installed" Type="integer" Value="1" KeyPath="yes" />
+        </Component>
+      </Directory>
+    </Directory>
+
+    <Feature Id="Application" Title="Glasslet" Level="1" ConfigurableDirectory="APPLICATIONFOLDER">
+      <ComponentRef Id="Binary" />
+      <ComponentRef Id="License" />
+      <ComponentRef Id="StartMenuShortcut" />
+    </Feature>
+
+    <UIRef Id="WixUI_InstallDir" />
+    <Property Id="WIXUI_INSTALLDIR" Value="APPLICATIONFOLDER" />
+    <WixVariable Id="WixUILicenseRtf" Value="packaging\windows\License.rtf" />
+  </Product>
+</Wix>

@@ -4,6 +4,9 @@
 //! connects them: key ids to engine calls, keyboard text to key ids, engine
 //! state back to the view, plus files and the clipboard.
 
+// No console window behind the app on Windows (release builds).
+#![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
+
 use std::cell::RefCell;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;

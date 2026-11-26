@@ -118,7 +118,8 @@ export component SettingsPage inherits Flickable {
                         border-radius: 6px;
                         background: ta.has-hover ? #ffffff2e : #ffffff1a;
                         sel := Text { x: 10px; text: r.value; color: #ffffff; font-size: 14px; vertical-alignment: center; height: parent.height; }
-                        Icon { x: parent.width - 26px; y: 5px; d: Icons.dropdown; }
+                        // The tint opens a list; the others cycle on each press.
+                        Icon { x: parent.width - 26px; y: 7px; width: 18px; height: 18px; fill: #ffffffb3; d: r.id == "tint" ? Icons.list : Icons.loop; }
                     }
                     if r.kind == 5: Text { text: r.value; color: #ffffffb3; font-size: 14px; vertical-alignment: center; }
                 }

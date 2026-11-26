@@ -1258,6 +1258,30 @@ fn play_transitions(ui: &AppWindow, app: &App) {
 }
 
 fn refresh(ui: &AppWindow, app: &App, error: Option<String>, notice: Option<String>) {
+    // Before the new mode shows, keep the old face for the swipe.
+    let old_mode = ui.get_mode();
+    if app.prefs.animations && !old_mode.is_empty() && old_mode != app.mode().name() {
+        use slint::Model;
+        let hist = ui.get_history();
+        let line = if !ui.get_pending().is_empty() {
+            ui.get_pending()
+        } else {
+            hist.row_data(hist.row_count().saturating_sub(1)).unwrap_or_default()
+        };
+        ui.set_ghost_face(FaceData {
+            line,
+            display: ui.get_display(),
+            display_prefix: ui.get_display_prefix(),
+            display_suffix: ui.get_display_suffix(),
+            sub_display: ui.get_sub_display(),
+            sub_prefix: ui.get_sub_prefix(),
+            sub_suffix: ui.get_sub_suffix(),
+            mode: old_mode,
+            memory: ui.get_memory(),
+        });
+        ui.set_ghost_keys(ui.get_keys());
+        ui.set_ghost_conv_bar(ui.get_conv_bar());
+    }
     let calc = &app.calc;
     let fmt = app.prefs.format_for(app.mode());
     let f = &fmt;

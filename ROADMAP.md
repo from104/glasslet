@@ -46,7 +46,10 @@ Each item is checked against QCalc's behaviour and tests, which are the oracle.
 - Digital-7 Mono (Style-7) is "freeware for personal use", as in QCalc; check before any commercial distribution
 
 - [x] Transitions as QCalc (Settings → Screen transitions, on by default): modes slide 180ms in their direction, history fades and other pages slide in from the right 220ms, back in a narrow window the calculator comes in from the left, narrow ↔ wide eases the split
-- [x] Wide window: lists (units, currencies, menu…) take half the width, centered
+- [x] Lists (units, currencies, tints, functions) sit over the keypad only, so the result stays visible; wide: half the width, centered
+- [x] ≡ is a drop-down menu (modes, history, settings, help, about; ↑ ↓ Enter Esc)
+- [x] Select boxes show a list icon when they open a list and a loop icon when they cycle (bases, word size, opacity, language)
+- [x] Mode change swipes both faces: the old one leaves as the new one comes; with transitions off nothing flashes
 
 ## Window (기현님, 2026-11-26)
 - [x] Frameless, rounded (22px), truly translucent glass (window alpha, no blur); own title bar: drag, ◇ always on top, minimize, close; resize from edges and corners; Settings → Glass opacity 100/90/78/65/50%

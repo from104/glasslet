@@ -51,6 +51,246 @@ component ResultBox inherits Rectangle {
     border-color: #ffffff33;
 }
 
+// The calculator face: result field, formula field, converter, keypad.
+// Two of them make the mode swipe: the old face leaves as the new comes.
+export struct FaceData {
+    line: string,
+    display: string,
+    display-prefix: string,
+    display-suffix: string,
+    sub-display: string,
+    sub-prefix: string,
+    sub-suffix: string,
+    mode: string,
+    memory: string,
+}
+
+component CalcFace inherits VerticalLayout {
+    in property <FaceData> face;
+    in property <[KeyDef]> keys;
+    in property <[ConvButton]> conv-bar;
+    in property <color> accent;
+    in property <bool> shifted;
+    in property <bool> show-key-labels;
+    in property <string> error;
+    in property <string> notice;
+    // The leaving face is only a picture: no input field.
+    in property <bool> live: true;
+    callback press(string);
+    callback leave();
+    callback formula-edited(string);
+    callback formula-accept();
+    callback formula-history(bool);
+    public function edit-formula() { formula-input.focus(); formula-input.set-selection-offsets(999999, 999999); }
+    public function set-formula(text: string) { if (formula-input.text != text) { formula-input.text = text; } }
+    out property <length> pad-top: pad.absolute-position.y;
+    out property <length> pad-height: pad.height;
+    property <string> line: face.line;
+    property <string> display: face.display;
+    property <string> display-prefix: face.display-prefix;
+    property <string> display-suffix: face.display-suffix;
+    property <string> sub-display: face.sub-display;
+    property <string> sub-prefix: face.sub-prefix;
+    property <string> sub-suffix: face.sub-suffix;
+    property <string> mode: face.mode;
+    property <string> memory: face.memory;
+    spacing: 8px;
+        // Result field: the expression above, the result in QCalc's digital font.
+        result-box := ResultBox {
+            accessible-role: groupbox;
+            accessible-label: Txt.display;
+            property <bool> has-line: line != "";
+            height: has-line ? 86px : 62px;
+            // Errors and short messages, top left (QCalc shows a toast).
+            Text {
+                x: 40px;
+                y: 6px;
+                width: parent.width - 54px;
+                text: error != "" ? error : notice;
+                font-size: 11px;
+                color: error != "" ? #ff9fb0 : #ffffffa6;
+                overflow: elide;
+                accessible-role: text;
+            }
+            HorizontalLayout {
+                padding-left: 12px;
+                padding-right: 14px;
+                padding-top: 4px;
+                padding-bottom: 2px;
+                spacing: 8px;
+                // Memory indicator at the left, as QCalc's icon.
+                Text {
+                    width: 22px;
+                    text: memory == "" ? "" : "M";
+                    color: accent;
+                    font-size: 15px;
+                    font-weight: 700;
+                    vertical-alignment: center;
+                    accessible-role: text;
+                    accessible-label: memory == "" ? "" : Txt.memory + memory;
+                }
+                VerticalLayout {
+                    alignment: end;
+                    spacing: 0px;
+                    Text {
+                        height: result-box.has-line ? 22px : 0px;
+                        text: line;
+                        color: #ffffffa6;
+                        font-size: 15px;
+                        horizontal-alignment: right;
+                        overflow: elide;
+                    }
+                    HorizontalLayout {
+                        height: 54px;
+                        alignment: end;
+                        spacing: 4px;
+                        accessible-role: text;
+                        accessible-label: Txt.result + display-prefix + display + " " + display-suffix;
+                        if display-prefix != "": Text { text: display-prefix; font-size: 30px; color: #ffffffcc; vertical-alignment: center; }
+                        Text {
+                            text: display;
+                            font-family: "Digital-7 Mono";
+                            // QCalc uses 36px; shrink long numbers instead of clipping.
+                            font-size: clamp((root.width - 110px - display-suffix.character-count * 12px) / (max(display.character-count, 1) * 0.55), 20px, 40px);
+                            color: #fffffff5;
+                            horizontal-alignment: right;
+                            vertical-alignment: center;
+                        }
+                        if display-suffix != "": Text { text: display-suffix; font-size: 20px; color: #ffffffcc; vertical-alignment: center; }
+                    }
+                }
+            }
+        }
+
+        // Formula field (formula mode), as QCalc's second box.
+        ResultBox {
+            visible: mode == "formula";
+            height: mode == "formula" ? 48px : 0px;
+            FocusScope {
+                // ↑/↓ walk the formula history, Escape leaves the editor.
+                capture-key-pressed(event) => {
+                    if (!formula-input.has-focus) { return reject; }
+                    if (event.text == Key.UpArrow) { root.formula-history(true); return accept; }
+                    if (event.text == Key.DownArrow) { root.formula-history(false); return accept; }
+                    if (event.text == Key.Escape) { root.leave(); return accept; }
+                    reject
+                }
+                Rectangle {
+                    border-radius: 14px;
+                    border-width: formula-input.has-focus ? 1px : 0px;
+                    border-color: accent.with-alpha(0.7);
+                }
+                formula-input := TextInput {
+                    x: 14px;
+                    width: parent.width - 28px;
+                    color: accent;
+                    font-size: 18px;
+                    horizontal-alignment: right;
+                    vertical-alignment: center;
+                    single-line: true;
+                    accessible-label: Txt.formula;
+                    edited => { root.formula-edited(self.text); }
+                    accepted => { root.formula-accept(); }
+                }
+                if formula-input.text == "" && !formula-input.has-focus: Text {
+                    x: 14px;
+                    width: parent.width - 28px;
+                    text: Txt.formula-hint;
+                    color: #ffffff59;
+                    font-size: 13px;
+                    horizontal-alignment: right;
+                    vertical-alignment: center;
+                }
+            }
+        }
+
+        // Converter: selections, then the converted value (unit, currency, radix).
+        // QCalc's selection row: select boxes with captions, a swap icon between.
+        if conv-bar.length > 0: HorizontalLayout {
+            height: 42px;
+            spacing: 6px;
+            for b in conv-bar: Rectangle {
+                horizontal-stretch: b.caption != "" ? 1 : 0;
+                min-width: b.caption != "" ? 70px : (b.label == "⇄" ? 30px : sel-label.preferred-width + 20px);
+                max-width: b.caption != "" ? 1000px : (b.label == "⇄" ? 30px : sel-label.preferred-width + 20px);
+                border-radius: 6px;
+                background: b.label == "⇄" ? transparent : ct.has-hover ? #ffffff2e : #ffffff1a;
+                accessible-role: button;
+                accessible-label: b.spoken;
+                accessible-action-default => { root.press(b.id); }
+                ct := TouchArea { clicked => { root.press(b.id); } }
+                if b.label == "⇄": Icon { d: Icons.swap; }
+                if b.caption != "": VerticalLayout {
+                    padding-left: 8px;
+                    padding-right: 22px;
+                    padding-top: 3px;
+                    Text { text: b.caption; color: #ffffffa6; font-size: 10px; overflow: elide; }
+                    Text { text: b.label; color: #ffffff; font-size: 14px; overflow: elide; }
+                }
+                // A list icon: this opens a list; a loop icon: this cycles.
+                if b.caption != "": Icon {
+                    x: parent.width - 22px;
+                    y: 11px;
+                    d: b.id == "radix-src" || b.id == "radix-tgt" || b.id == "word" ? Icons.loop : Icons.list;
+                    width: 18px;
+                    height: 18px;
+                    fill: #ffffffb3;
+                }
+                sel-label := Text {
+                    visible: b.caption == "" && b.label != "⇄";
+                    text: b.label;
+                    color: #ffffff;
+                    font-size: 12px;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+            }
+        }
+        if sub-display != "": ResultBox {
+            height: 56px;
+            HorizontalLayout {
+                padding-left: 12px;
+                padding-right: 14px;
+                alignment: end;
+                spacing: 4px;
+                accessible-role: text;
+                accessible-label: Txt.converted + sub-prefix + sub-display + " " + sub-suffix;
+                if sub-prefix != "": Text { text: sub-prefix; font-size: 22px; color: accent.brighter(0.4); vertical-alignment: center; }
+                Text {
+                    text: sub-display;
+                    font-family: "Digital-7 Mono";
+                    font-size: clamp((parent.width - 40px - sub-suffix.character-count * 10px) / (max(sub-display.character-count, 1) * 0.55), 16px, 38px);
+                    color: accent.brighter(0.4);
+                    vertical-alignment: center;
+                }
+                if sub-suffix != "": Text { text: sub-suffix; font-size: 16px; color: accent.brighter(0.4); vertical-alignment: center; }
+            }
+        }
+
+        // Keypad: 4 columns, 6 or 7 rows, placed by index.
+        pad := Rectangle {
+            vertical-stretch: 1;
+            property <length> gap: 9px;
+            property <int> rows: Math.max(1, Math.ceil(keys.length / 4));
+            property <length> cw: (self.width - 3 * gap) / 4;
+            property <length> ch: (self.height - (rows - 1) * gap) / rows;
+            for k[i] in keys: GlassKey {
+                def: k;
+                accent: accent;
+                lit: shifted;
+                show-hint: show-key-labels;
+                x: Math.mod(i, 4) * (pad.cw + pad.gap);
+                y: Math.floor(i / 4) * (pad.ch + pad.gap);
+                width: pad.cw;
+                height: pad.ch;
+                clicked(id) => {
+                    root.press(id);
+                    root.leave();
+                }
+            }
+        }
+}
+
 export component AppWindow inherits Window {
     in property <string> display: "0";
     in property <string> pending;
@@ -59,8 +299,12 @@ export component AppWindow inherits Window {
     callback formula-edited(string);
     callback formula-accept();
     callback formula-history(bool);
-    changed formula-text => { if (formula-input.text != formula-text) { formula-input.text = formula-text; } }
-    public function edit-formula() { formula-input.focus(); formula-input.set-selection-offsets(999999, 999999); }
+    changed formula-text => { live-face.set-formula(formula-text); }
+    public function edit-formula() { live-face.edit-formula(); }
+    // The face that leaves during a mode swipe (set from Rust before the change shows).
+    in property <FaceData> ghost-face;
+    in property <[KeyDef]> ghost-keys;
+    in property <[ConvButton]> ghost-conv-bar;
     in property <[string]> history;
     in property <string> error;
     in property <bool> shifted;
@@ -142,6 +386,31 @@ export component AppWindow inherits Window {
 
     property <Tint> tint: Tints.all[Math.mod(tint-index, Tints.all.length)];
 
+    // The ≡ drop-down menu (QCalc's menu): modes, then pages.
+    property <bool> menu-open;
+    property <int> menu-hi: 0;
+    property <[{id: string, icon: string, label: string}]> menu-items: [
+        { id: "mode:calc", icon: Icons.calc, label: modes.length > 0 ? modes[0].label : "" },
+        { id: "mode:unit", icon: Icons.unit, label: modes.length > 1 ? modes[1].label : "" },
+        { id: "mode:currency", icon: Icons.currency, label: modes.length > 2 ? modes[2].label : "" },
+        { id: "mode:radix", icon: Icons.radix, label: modes.length > 3 ? modes[3].label : "" },
+        { id: "mode:formula", icon: Icons.formula, label: modes.length > 4 ? modes[4].label : "" },
+        { id: "page:record", icon: Icons.history, label: Txt.history-title },
+        { id: "page:settings", icon: Icons.settings, label: Txt.settings },
+        { id: "page:help", icon: Icons.help, label: Txt.help },
+        { id: "page:about", icon: Icons.info, label: Txt.about },
+    ];
+    public function open-menu() {
+        menu-open = !menu-open;
+        menu-hi = 0;
+        if (menu-open) { menu-keys.focus(); } else { fs.focus(); }
+    }
+    function menu-pick(id: string) {
+        menu-open = false;
+        fs.focus();
+        root.press(id);
+    }
+
     // Screen transitions, as QCalc (Settings → Screen transitions).
     in property <bool> motion: true;
     // The calculator's share of the width: 1 narrow, 0.5 wide; eased.
@@ -158,12 +427,15 @@ export component AppWindow inherits Window {
     property <bool> page-run;
     animate page-t { duration: page-run && motion ? 220ms : 0ms; easing: cubic-bezier(0.2, 0.8, 0.2, 1); }
     public function play-mode(dir: float) {
+        // Off: change in place; the 0 → 1 jump would flash for a frame.
+        if (!motion) { return; }
         mode-run = false;
         mode-dir = dir;
         mode-t = 0;
         kick.running = true;
     }
     public function play-page(fade: bool) {
+        if (!motion) { return; }
         page-run = false;
         page-fade = fade;
         page-t = 0;
@@ -277,7 +549,7 @@ export component AppWindow inherits Window {
                                 padding-left: 4px;
                                 padding-right: 4px;
                                 spacing: 2px;
-                                VerticalLayout { alignment: center; IconButton { icon: Icons.menu; spoken: Txt.menu; accent: tint.accent; clicked => { root.press("menu"); } } }
+                                VerticalLayout { alignment: center; IconButton { icon: Icons.menu; spoken: Txt.menu; accent: tint.accent; active: menu-open; clicked => { root.open-menu(); } } }
                                 for m in modes: Tab {
                                     text: m.label;
                                     icon: m.id == "calc" ? Icons.calc : m.id == "unit" ? Icons.unit : m.id == "currency" ? Icons.currency : m.id == "radix" ? Icons.radix : Icons.formula;
@@ -291,203 +563,49 @@ export component AppWindow inherits Window {
                             }
                         }
 
-                        // The calculator body slides on a mode change (QCalc's
-                        // animated tab panels, 180ms).
+                        // The face swipes on a mode change: the old one leaves as the
+                        // new one comes (QCalc's animated tab panels, 180ms).
                         Rectangle {
                             vertical-stretch: 1;
                             clip: true;
-                            calc-body := VerticalLayout {
-                                x: mode-dir * parent.width * 0.35 * (1 - mode-t);
+                            ghost := CalcFace {
+                                visible: motion && mode-t < 1;
+                                live: false;
+                                x: -mode-dir * parent.width * mode-t;
                                 width: parent.width;
                                 height: parent.height;
-                                opacity: 0.35 + 0.65 * mode-t;
-                                spacing: 8px;
-                        // Result field: the expression above, the result in QCalc's digital font.
-                        result-box := ResultBox {
-                            accessible-role: groupbox;
-                            accessible-label: Txt.display;
-                            property <bool> has-line: pending != "" || history.length > 0;
-                            height: has-line ? 86px : 62px;
-                            // Errors and short messages, top left (QCalc shows a toast).
-                            Text {
-                                x: 40px;
-                                y: 6px;
-                                width: parent.width - 54px;
-                                text: error != "" ? error : notice;
-                                font-size: 11px;
-                                color: error != "" ? #ff9fb0 : #ffffffa6;
-                                overflow: elide;
-                                accessible-role: text;
-                            }
-                            HorizontalLayout {
-                                padding-left: 12px;
-                                padding-right: 14px;
-                                padding-top: 4px;
-                                padding-bottom: 2px;
-                                spacing: 8px;
-                                // Memory indicator at the left, as QCalc's icon.
-                                Text {
-                                    width: 22px;
-                                    text: memory == "" ? "" : "M";
-                                    color: tint.accent;
-                                    font-size: 15px;
-                                    font-weight: 700;
-                                    vertical-alignment: center;
-                                    accessible-role: text;
-                                    accessible-label: memory == "" ? "" : Txt.memory + memory;
-                                }
-                                VerticalLayout {
-                                    alignment: end;
-                                    spacing: 0px;
-                                    Text {
-                                        height: result-box.has-line ? 22px : 0px;
-                                        text: pending != "" ? pending : history.length > 0 ? history[history.length - 1] : "";
-                                        color: #ffffffa6;
-                                        font-size: 15px;
-                                        horizontal-alignment: right;
-                                        overflow: elide;
-                                    }
-                                    HorizontalLayout {
-                                        height: 54px;
-                                        alignment: end;
-                                        spacing: 4px;
-                                        accessible-role: text;
-                                        accessible-label: Txt.result + display-prefix + display + " " + display-suffix;
-                                        if display-prefix != "": Text { text: display-prefix; font-size: 30px; color: #ffffffcc; vertical-alignment: center; }
-                                        Text {
-                                            text: display;
-                                            font-family: "Digital-7 Mono";
-                                            // QCalc uses 36px; shrink long numbers instead of clipping.
-                                            font-size: clamp((root.width * (wide ? 0.5 : 1) - 130px - display-suffix.character-count * 12px) / (max(display.character-count, 1) * 0.55), 20px, 40px);
-                                            color: #fffffff5;
-                                            horizontal-alignment: right;
-                                            vertical-alignment: center;
-                                        }
-                                        if display-suffix != "": Text { text: display-suffix; font-size: 20px; color: #ffffffcc; vertical-alignment: center; }
-                                    }
-                                }
-                            }
-                        }
-
-                        // Formula field (formula mode), as QCalc's second box.
-                        ResultBox {
-                            visible: mode == "formula";
-                            height: mode == "formula" ? 48px : 0px;
-                            FocusScope {
-                                // ↑/↓ walk the formula history, Escape leaves the editor.
-                                capture-key-pressed(event) => {
-                                    if (!formula-input.has-focus) { return reject; }
-                                    if (event.text == Key.UpArrow) { root.formula-history(true); return accept; }
-                                    if (event.text == Key.DownArrow) { root.formula-history(false); return accept; }
-                                    if (event.text == Key.Escape) { fs.focus(); return accept; }
-                                    reject
-                                }
-                                Rectangle {
-                                    border-radius: 14px;
-                                    border-width: formula-input.has-focus ? 1px : 0px;
-                                    border-color: tint.accent.with-alpha(0.7);
-                                }
-                                formula-input := TextInput {
-                                    x: 14px;
-                                    width: parent.width - 28px;
-                                    color: tint.accent;
-                                    font-size: 18px;
-                                    horizontal-alignment: right;
-                                    vertical-alignment: center;
-                                    single-line: true;
-                                    accessible-label: Txt.formula;
-                                    edited => { root.formula-edited(self.text); }
-                                    accepted => { root.formula-accept(); }
-                                }
-                                if formula-input.text == "" && !formula-input.has-focus: Text {
-                                    x: 14px;
-                                    width: parent.width - 28px;
-                                    text: Txt.formula-hint;
-                                    color: #ffffff59;
-                                    font-size: 13px;
-                                    horizontal-alignment: right;
-                                    vertical-alignment: center;
-                                }
-                            }
-                        }
-
-                        // Converter: selections, then the converted value (unit, currency, radix).
-                        // QCalc's selection row: select boxes with captions, a swap icon between.
-                        if conv-bar.length > 0: HorizontalLayout {
-                            height: 42px;
-                            spacing: 6px;
-                            for b in conv-bar: Rectangle {
-                                horizontal-stretch: b.caption != "" ? 1 : 0;
-                                min-width: b.caption != "" ? 70px : (b.label == "⇄" ? 30px : sel-label.preferred-width + 20px);
-                                max-width: b.caption != "" ? 1000px : (b.label == "⇄" ? 30px : sel-label.preferred-width + 20px);
-                                border-radius: 6px;
-                                background: b.label == "⇄" ? transparent : ct.has-hover ? #ffffff2e : #ffffff1a;
-                                accessible-role: button;
-                                accessible-label: b.spoken;
-                                accessible-action-default => { root.press(b.id); }
-                                ct := TouchArea { clicked => { root.press(b.id); } }
-                                if b.label == "⇄": Icon { d: Icons.swap; }
-                                if b.caption != "": VerticalLayout {
-                                    padding-left: 8px;
-                                    padding-right: 22px;
-                                    padding-top: 3px;
-                                    Text { text: b.caption; color: #ffffffa6; font-size: 10px; overflow: elide; }
-                                    Text { text: b.label; color: #ffffff; font-size: 14px; overflow: elide; }
-                                }
-                                if b.caption != "": Icon { x: parent.width - 22px; y: 10px; d: Icons.dropdown; width: 20px; height: 20px; }
-                                sel-label := Text {
-                                    visible: b.caption == "" && b.label != "⇄";
-                                    text: b.label;
-                                    color: #ffffff;
-                                    font-size: 12px;
-                                    horizontal-alignment: center;
-                                    vertical-alignment: center;
-                                }
-                            }
-                        }
-                        if sub-display != "": ResultBox {
-                            height: 56px;
-                            HorizontalLayout {
-                                padding-left: 12px;
-                                padding-right: 14px;
-                                alignment: end;
-                                spacing: 4px;
-                                accessible-role: text;
-                                accessible-label: Txt.converted + sub-prefix + sub-display + " " + sub-suffix;
-                                if sub-prefix != "": Text { text: sub-prefix; font-size: 22px; color: tint.accent.brighter(0.4); vertical-alignment: center; }
-                                Text {
-                                    text: sub-display;
-                                    font-family: "Digital-7 Mono";
-                                    font-size: clamp((parent.width - 40px - sub-suffix.character-count * 10px) / (max(sub-display.character-count, 1) * 0.55), 16px, 38px);
-                                    color: tint.accent.brighter(0.4);
-                                    vertical-alignment: center;
-                                }
-                                if sub-suffix != "": Text { text: sub-suffix; font-size: 16px; color: tint.accent.brighter(0.4); vertical-alignment: center; }
-                            }
-                        }
-
-                        // Keypad: 4 columns, 6 or 7 rows, placed by index.
-                        pad := Rectangle {
-                            vertical-stretch: 1;
-                            property <length> gap: 9px;
-                            property <int> rows: Math.max(1, Math.ceil(keys.length / 4));
-                            property <length> cw: (self.width - 3 * gap) / 4;
-                            property <length> ch: (self.height - (rows - 1) * gap) / rows;
-                            for k[i] in keys: GlassKey {
-                                def: k;
+                                face: ghost-face;
+                                keys: ghost-keys;
+                                conv-bar: ghost-conv-bar;
                                 accent: tint.accent;
-                                lit: shifted;
-                                show-hint: show-key-labels;
-                                x: Math.mod(i, 4) * (pad.cw + pad.gap);
-                                y: Math.floor(i / 4) * (pad.ch + pad.gap);
-                                width: pad.cw;
-                                height: pad.ch;
-                                clicked(id) => {
-                                    root.press(id);
-                                    fs.focus();
-                                }
                             }
-                        }
+                            live-face := CalcFace {
+                                x: mode-dir * parent.width * (1 - mode-t);
+                                width: parent.width;
+                                height: parent.height;
+                                face: {
+                                    line: pending != "" ? pending : history.length > 0 ? history[history.length - 1] : "",
+                                    display: display,
+                                    display-prefix: display-prefix,
+                                    display-suffix: display-suffix,
+                                    sub-display: sub-display,
+                                    sub-prefix: sub-prefix,
+                                    sub-suffix: sub-suffix,
+                                    mode: mode,
+                                    memory: memory,
+                                };
+                                keys: keys;
+                                conv-bar: conv-bar;
+                                accent: tint.accent;
+                                shifted: shifted;
+                                show-key-labels: show-key-labels;
+                                error: error;
+                                notice: notice;
+                                press(id) => { root.press(id); }
+                                leave => { fs.focus(); }
+                                formula-edited(t) => { root.formula-edited(t); }
+                                formula-accept => { root.formula-accept(); }
+                                formula-history(up) => { root.formula-history(up); }
                             }
                         }
                     }
@@ -579,14 +697,65 @@ export component AppWindow inherits Window {
             }
 
 
-            // Lists over the whole body: units, currencies, tints, the ≡ menu.
+            // The drop-down menu under ≡; a click elsewhere closes it.
+            if menu-open: TouchArea {
+                clicked => { root.menu-open = false; fs.focus(); }
+            }
+            menu-keys := FocusScope {
+                x: 24px;
+                y: 84px;
+                width: 220px;
+                height: menu-open ? menu-col.preferred-height : 0px;
+                visible: menu-open;
+                capture-key-pressed(event) => {
+                    if (event.text == Key.DownArrow) { root.menu-hi = Math.mod(root.menu-hi + 1, menu-items.length); return accept; }
+                    if (event.text == Key.UpArrow) { root.menu-hi = Math.mod(root.menu-hi + menu-items.length - 1, menu-items.length); return accept; }
+                    if (event.text == Key.Return) { root.menu-pick(menu-items[root.menu-hi].id); return accept; }
+                    if (event.text == Key.Escape) { root.menu-open = false; fs.focus(); return accept; }
+                    accept
+                }
+                Rectangle {
+                    border-radius: 12px;
+                    background: @linear-gradient(160deg, tint.top.with-alpha(0.97) 0%, tint.bottom.with-alpha(0.97) 100%);
+                    border-width: 1px;
+                    border-color: #ffffff33;
+                    drop-shadow-blur: 16px;
+                    drop-shadow-offset-y: 6px;
+                    drop-shadow-color: #00000080;
+                }
+                menu-col := VerticalLayout {
+                    padding: 6px;
+                    accessible-role: list;
+                    for it[i] in menu-items: VerticalLayout {
+                        if i == 5: Rectangle { height: 9px; Rectangle { y: 4px; height: 1px; background: #ffffff26; } }
+                        Rectangle {
+                            height: 40px;
+                            border-radius: 8px;
+                            background: i == root.menu-hi ? tint.accent.with-alpha(0.3) : mt.has-hover ? #ffffff1a : transparent;
+                            accessible-role: list-item;
+                            accessible-label: it.label;
+                            accessible-action-default => { root.menu-pick(it.id); }
+                            mt := TouchArea { clicked => { root.menu-pick(it.id); } }
+                            HorizontalLayout {
+                                padding-left: 12px;
+                                spacing: 18px;
+                                VerticalLayout { alignment: center; Icon { d: it.icon; fill: it.id == "mode:" + mode ? tint.accent.brighter(0.3) : #ffffffe6; } }
+                                Text { text: it.label; color: #ffffff; font-size: 14px; vertical-alignment: center; }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Lists over the keypad: units, currencies, tints, functions.
             picker := Picker {
                 visible: picker-title != "";
-                // Wide: half the width, centered (QCalc's dialogs); narrow: full.
+                // Over the keypad only, so the result stays in sight; wide:
+                // half the width, centered (QCalc's dialogs).
                 x: wide ? parent.width * 0.25 : 16px;
-                y: 48px;
+                y: show-calc ? live-face.pad-top - root.absolute-position.y : 48px;
                 width: wide ? parent.width * 0.5 : parent.width - 32px;
-                height: parent.height - 64px;
+                height: show-calc ? live-face.pad-height : parent.height - 64px;
                 title: picker-title;
                 items: picker-items;
                 current: picker-current;

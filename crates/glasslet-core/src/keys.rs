@@ -401,7 +401,7 @@ pub fn press(calc: &mut Calculator, shift: &mut Shift, mode: Mode, id: &str) -> 
     Ok(true)
 }
 
-fn is_memory(id: &str) -> bool {
+pub fn is_memory(id: &str) -> bool {
     matches!(id, "mc" | "mr" | "mdiv" | "mmul" | "msub" | "madd" | "ms")
 }
 

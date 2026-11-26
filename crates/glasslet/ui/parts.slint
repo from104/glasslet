@@ -70,6 +70,17 @@ export struct KeyDef {
     alt-label: string,
     // The shift is on, so the top label is the one that acts.
     alt-active: bool,
+    // The other layer's key in the same place: a long press runs it.
+    alt-id: string,
+    alt-enabled: bool,
+    // The shift layer's label, shown after a long or shifted press.
+    shift-label: string,
+    // Hover tooltip: the shortcut keys, or "Disabled button".
+    tip: string,
+    // This key just ran its shift function by a long or shifted press:
+    // show that function over it for 1 s (QCalc displayActionTooltip).
+    // A new number each time (0 = none), so a repeat shows again.
+    act: int,
 }
 
 // One line of a help or about page.
@@ -489,12 +500,22 @@ export component GlassKey inherits Rectangle {
     in property <color> accent;
     in property <bool> lit;
     in property <bool> show-hint;
+    // "disabled" for a key that is off (QCalc tells so).
     callback clicked(string);
+    // Long press (QCalc v-touch-hold): the other layer's key, or "disabled".
+    callback long-pressed(string);
+    // A tooltip at this key's top middle: kind 0 the shortcut keys on hover,
+    // 1 the action a long or shifted press ran (1 s), -1 hide the hover tip.
+    callback tip(string, int, length, length);
+    property <bool> held;
+    property <bool> hover-shown;
+    property <length> top-x: self.absolute-position.x + self.width / 2;
+    property <length> top-y: self.absolute-position.y;
 
     accessible-role: button;
     accessible-label: def.spoken;
     accessible-enabled: def.enabled;
-    accessible-action-default => { if (def.enabled) { root.clicked(def.id); } }
+    accessible-action-default => { root.clicked(def.enabled ? def.id : "disabled"); }
     opacity: def.enabled ? 1 : 0.3;
 
     property <float> base: def.kind == 0 ? 0.10 : def.kind == 1 ? 0.05 : 0.0;
@@ -550,9 +571,57 @@ export component GlassKey inherits Rectangle {
         color: #ffffff80;
     }
 
+    // The repeater keeps its keys and only changes `def`.
+    changed def => {
+        if (def.act > 0) {
+            root.tip(def.shift-label, 1, root.top-x, root.top-y);
+        }
+    }
+    // QCalc: a hold of 600 ms runs the other layer.
+    Timer {
+        interval: 600ms;
+        running: touch.pressed && !root.held;
+        triggered => {
+            root.held = true;
+            root.long-pressed(def.alt-enabled ? def.alt-id : "disabled");
+        }
+    }
+    // Hover for 0.5 s: the shortcut keys (QCalc ToolTip delay 500).
+    Timer {
+        interval: 500ms;
+        running: touch.has-hover && !touch.pressed && !root.hover-shown && def.tip != "";
+        triggered => {
+            root.hover-shown = true;
+            root.tip(def.tip, 0, root.top-x, root.top-y);
+        }
+    }
+
     touch := TouchArea {
-        enabled: def.enabled;
-        clicked => { root.clicked(def.id); }
+        pointer-event(e) => {
+            if (e.kind == PointerEventKind.down) {
+                root.held = false;
+                if (root.hover-shown) {
+                    root.hover-shown = false;
+                    root.tip("", -1, 0, 0);
+                }
+            }
+        }
+        clicked => {
+            if (root.held) {
+                return;
+            }
+            if (!def.enabled) {
+                root.clicked("disabled");
+                return;
+            }
+            root.clicked(def.id);
+        }
+        changed has-hover => {
+            if (!self.has-hover && root.hover-shown) {
+                root.hover-shown = false;
+                root.tip("", -1, 0, 0);
+            }
+        }
     }
 }
 

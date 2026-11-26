@@ -245,6 +245,9 @@ struct App {
     rates: Rates,
     /// A fetch is running.
     fetching: bool,
+    /// The key place whose shift function just ran (QCalc action tooltip).
+    act: std::cell::Cell<Option<usize>>,
+    act_seq: std::cell::Cell<i32>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -336,6 +339,8 @@ impl App {
             on_top_applied: None,
             rates: Rates::default(),
             fetching: false,
+            act: Default::default(),
+            act_seq: Default::default(),
         };
         if let Some(dir) = app.dir.clone() {
             if let Ok(text) = std::fs::read_to_string(dir.join(SETTINGS)) {
@@ -591,6 +596,16 @@ fn press(app: &mut App, ui: &AppWindow, id: &str) -> Result<Option<String>, Stri
             }
             Some(paste_field(app, sub)?)
         }
+        "disabled" => Some(t("Disabled button").into()),
+        p if p.starts_with("long:") => {
+            // QCalc handleLongPress: the other layer's key; an unlocked shift drops.
+            let was = app.shift;
+            let r = press(app, ui, &p[5..]);
+            if was.on && !was.locked {
+                app.shift.on = false;
+            }
+            return r;
+        }
         "mem-show" => {
             if app.calc.memory().is_some() {
                 show_memory(ui);
@@ -736,6 +751,11 @@ fn press(app: &mut App, ui: &AppWindow, id: &str) -> Result<Option<String>, Stri
         _ if app.mode() == Mode::Formula && formula_key(app, ui, id)? => None,
         _ => {
             let mode = app.mode();
+            // QCalc: a key that is off (a digit the base lacks) only says so.
+            let def = keys::layout(mode, false).iter().chain(keys::layout(mode, true)).find(|d| d.id == id);
+            if def.is_some_and(|d| !keys::enabled(d, app.calc.radix())) {
+                return Ok(Some(t("Disabled button").into()));
+            }
             let used = keys::press(&mut app.calc, &mut app.shift, mode, id).map_err(|e| t(&e.to_string()).to_string())?;
             return Ok(if used { None } else { Some(String::new()) });
         }
@@ -936,6 +956,24 @@ fn key_name(k: &str) -> &str {
         "\r" => "",
         _ => k,
     }
+}
+
+/// QCalc's hover tooltip on a key: its shortcut keys, e.g. `Del, Esc`;
+/// a shift-layer key adds `C-…` (memory) or `' …` (the shift, then the key).
+fn key_tip(b: &keys::KeyDef, s: &keys::KeyDef, shifted: bool) -> String {
+    let names = |d: &keys::KeyDef| -> Vec<String> {
+        d.keys.iter().map(|k| key_name(k)).filter(|k| !k.is_empty()).map(|k| if k == " " { "Space".into() } else { k.to_string() }).collect()
+    };
+    let mut out = names(if shifted { s } else { b });
+    if shifted && s.id != b.id {
+        if keys::is_memory(s.id) {
+            out.extend(names(b).iter().map(|k| format!("C-{k}")));
+        } else if b.kind != 0 && s.kind != 0 {
+            out.extend(names(b).iter().map(|k| format!("' {k}")));
+        }
+    }
+    out.dedup();
+    out.join(", ")
 }
 
 /// A keyboard text as a short key-cap label.
@@ -1686,22 +1724,31 @@ fn refresh(ui: &AppWindow, app: &App, error: Option<String>, notice: Option<Stri
     let added = app.prefs.show_added_label;
     let base = keys::layout(mode, false);
     let top = keys::layout(mode, true);
+    let act = app.act.take();
     let keys: Vec<KeyDef> = base
         .iter()
         .zip(top)
-        .map(|(b, s)| {
+        .enumerate()
+        .map(|(i, (b, s))| {
             let acting = if app.shift.on { s } else { b };
+            let other = if app.shift.on { b } else { s };
             let shown = if added { b } else { acting };
             let alt = if added && s.id != b.id { s.label } else { "" };
+            let enabled = keys::enabled(acting, calc.radix());
             KeyDef {
                 id: acting.id.into(),
                 label: shown.label.into(),
                 spoken: t(acting.spoken).into(),
                 kind: shown.kind as i32,
-                enabled: keys::enabled(acting, calc.radix()),
+                enabled,
                 hint: hint(acting.keys.first().copied().unwrap_or("")).into(),
                 alt_label: alt.into(),
                 alt_active: added && app.shift.on && !alt.is_empty(),
+                alt_id: other.id.into(),
+                alt_enabled: keys::enabled(other, calc.radix()),
+                shift_label: if s.id != b.id { s.label.into() } else { SharedString::new() },
+                tip: if enabled { key_tip(b, s, app.shift.on).into() } else { t("Disabled button").into() },
+                act: if act == Some(i) { app.act_seq.get() } else { 0 },
             }
         })
         .collect();
@@ -1936,6 +1983,7 @@ fn main() -> Result<(), slint::PlatformError> {
         move |id: &str| -> bool {
             let Some(ui) = weak.upgrade() else { return false };
             let mut a = app.borrow_mut();
+            let before = a.shift;
             let (used, err, mut notice) = match press(&mut a, &ui, id) {
                 Ok(Some(n)) if n.is_empty() => (false, None, None),
                 Ok(n) => (true, None, Some(n.unwrap_or_default())),
@@ -1948,6 +1996,18 @@ fn main() -> Result<(), slint::PlatformError> {
                 });
             }
             // QCalc: MS MR and M± show the memory for 3 s; MS MR MC say so.
+            let long = id.starts_with("long:");
+            let id = id.strip_prefix("long:").unwrap_or(id);
+            // QCalc displayActionTooltip: after a long press without the
+            // shift, or a shifted press when keys lack the added label.
+            if used && (if long { !before.on } else { before.on && !a.prefs.show_added_label }) {
+                let mode = a.mode();
+                let place = keys::layout(mode, true).iter().position(|d| d.id == id);
+                if let Some(i) = place.filter(|&i| keys::layout(mode, false)[i].id != id && !matches!(id, "shift" | "lock")) {
+                    a.act.set(Some(i));
+                    a.act_seq.set(a.act_seq.get() + 1);
+                }
+            }
             if err.is_none() && a.mode() != Mode::Formula {
                 let has = a.calc.memory().is_some();
                 if has && matches!(id, "ms" | "mr" | "madd" | "msub" | "mmul" | "mdiv") {

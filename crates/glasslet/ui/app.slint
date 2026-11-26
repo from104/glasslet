@@ -98,6 +98,8 @@ component CalcFace inherits VerticalLayout {
     callback press(string);
     // A press on the result field ("main") or the converted field ("sub").
     callback field-menu(string, length, length);
+    // A key's tooltip (see GlassKey.tip); x, y are window positions.
+    callback key-tip(string, int, length, length);
     callback leave();
     callback formula-edited(string);
     callback formula-accept();
@@ -325,6 +327,11 @@ component CalcFace inherits VerticalLayout {
                     root.press(id);
                     root.leave();
                 }
+                long-pressed(id) => {
+                    root.press("long:" + id);
+                    root.leave();
+                }
+                tip(text, kind, x, y) => { root.key-tip(text, kind, x, y); }
             }
         }
 }
@@ -350,6 +357,35 @@ export component AppWindow inherits Window {
     callback toast-action(int, string);
     in property <[MenuEntry]> popup-items;
     in-out property <bool> popup-open;
+    // The key tooltip on screen (see GlassKey.tip).
+    property <string> tip-text;
+    property <int> tip-kind;
+    property <length> tip-x;
+    property <length> tip-y;
+    tip-timer := Timer {
+        interval: 1s;
+        running: false;
+        triggered => {
+            self.running = false;
+            root.tip-text = "";
+        }
+    }
+    function show-tip(text: string, kind: int, x: length, y: length) {
+        if (kind < 0) {
+            if (root.tip-kind == 0) {
+                root.tip-text = "";
+            }
+            return;
+        }
+        root.tip-text = text;
+        root.tip-kind = kind;
+        root.tip-x = x;
+        root.tip-y = y;
+        if (kind == 1) {
+            tip-timer.running = true;
+            tip-timer.restart();
+        }
+    }
     in property <length> popup-x;
     in property <length> popup-y;
     callback popup-chose(string);
@@ -726,6 +762,7 @@ export component AppWindow inherits Window {
                                 show-key-labels: show-key-labels;
                                 press(id) => { root.press(id); }
                                 field-menu(which, x, y) => { root.field-menu(which, x - root.absolute-position.x, y - root.absolute-position.y); }
+                                key-tip(text, kind, x, y) => { root.show-tip(text, kind, x - root.absolute-position.x, y - root.absolute-position.y); }
                                 leave => { fs.focus(); }
                                 formula-edited(t) => { root.formula-edited(t); }
                                 formula-accept => { root.formula-accept(); }
@@ -952,6 +989,28 @@ export component AppWindow inherits Window {
                             }
                         }
                     }
+                }
+            }
+
+            // Key tooltips (QCalc): the shortcut keys above a hovered key, the
+            // action a long or shifted press ran over the key for 1 s.
+            if tip-text != "": Rectangle {
+                x: clamp(tip-x - self.width / 2, 4px, parent.width - self.width - 4px);
+                y: max(4px, tip-kind == 0 ? tip-y - self.height - 4px : tip-y - self.height / 2);
+                width: min(tip-label.preferred-width + 20px, parent.width - 8px);
+                height: tip-label.preferred-height + 10px;
+                border-radius: tip-kind == 0 ? 4px : 10px;
+                background: tip-kind == 0 ? #ffca28f2 : tint.accent.mix(#000000, 0.75).with-alpha(0.95);
+                border-width: tip-kind == 0 ? 0px : 2px;
+                border-color: tint.accent.with-alpha(0.8);
+                drop-shadow-blur: 6px;
+                drop-shadow-color: #00000066;
+                tip-label := Text {
+                    text: tip-text;
+                    color: tip-kind == 0 ? #000000de : #ffffff;
+                    font-size: tip-kind == 0 ? 12px : 16px;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
                 }
             }
 

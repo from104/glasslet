@@ -142,7 +142,12 @@ pub struct Prefs {
     pub show_key_labels: bool,
     /// The number on the display when the app closed.
     pub current: Option<String>,
+    /// Glass opacity in percent (Glasslet's own).
+    pub glass_opacity: u8,
 }
+
+/// Steps the opacity setting cycles through.
+pub const GLASS_OPACITY: [u8; 5] = [100, 90, 78, 65, 50];
 
 /// Modes that can have their own number format (QCalc's four).
 pub const FORMAT_MODES: [&str; 4] = ["calc", "unit", "currency", "radix"];
@@ -298,6 +303,7 @@ impl Default for Prefs {
             init_panel: false,
             show_key_labels: false,
             current: None,
+            glass_opacity: 78,
         }
     }
 }
@@ -444,6 +450,9 @@ impl Prefs {
             if let (Some(w), Some(h)) = (int(g.get("width")), int(g.get("height"))) {
                 self.window = Some((w.clamp(200, 10_000) as u32, h.clamp(200, 10_000) as u32));
             }
+            if let Some(o) = int(g.get("glassOpacity")).filter(|o| (30..=100).contains(o)) {
+                self.glass_opacity = o as u8;
+            }
             if let Some(b) = g.get("historyOpen").and_then(Value::as_bool) {
                 self.history_open = b;
             }
@@ -464,6 +473,7 @@ impl Prefs {
         let mut g = Map::new();
         g.insert("tint".into(), json!(self.tint));
         g.insert("historyOpen".into(), json!(self.history_open));
+        g.insert("glassOpacity".into(), json!(self.glass_opacity));
         if let Some((w, h)) = self.window {
             g.insert("width".into(), json!(w));
             g.insert("height".into(), json!(h));
@@ -718,6 +728,7 @@ mod tests {
             init_panel: true,
             show_key_labels: true,
             current: Some("12.5".into()),
+            glass_opacity: 65,
         };
         let r = Record { kind: RecordKind::Binary(BinaryOp::Sub), left: "5".into(), argument: Some("2".into()), result: "3".into(), memo: "m".into(), timestamp: 9, id: 4 };
         let text = p.to_json(Some(std::slice::from_ref(&r)));

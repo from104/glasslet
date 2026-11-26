@@ -7,7 +7,8 @@ Goals, in order: pretty, powerful, small, fast.
 - **Logic only in `glasslet-core`.** It has no UI dependency and is unit-tested. The Slint view only shows state and sends key ids.
 - **QCalc is the oracle.** Port behaviour from `~/work/qcalc/src/core/calculator` and its `__tests__`. Where QCalc has a bug, fix it here, note it in ROADMAP.md, and add a test.
 - **Glass is drawn.** Use translucent fills, gradients and radial light spots. Never depend on compositor blur.
-- **Size matters.** Check `target/release/glasslet` after adding a dependency or font. Keep the software renderer unless measured otherwise.
+- **Size matters.** Check `target/release/glasslet` after adding a dependency or font.
+- **Renderer.** FemtoVG (OpenGL) first, because the frameless window is truly see-through (alpha) and the software renderer cannot do that (softbuffer has no alpha); software stays as the fallback. Measured: +0.67 MB.
 - **Keys are one character where possible.** The user types with a chopstick, so avoid modifier combos.
 
 ## Verify on a headless display

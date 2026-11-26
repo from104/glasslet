@@ -32,6 +32,10 @@ Each item is checked against QCalc's behaviour and tests, which are the oracle.
 - [ ] Dark/light mode: Glasslet is always glass on dark; QCalc's `darkMode` is read but not used
 - [ ] 10 languages, the same as QCalc
 
+## Window (기현님, 2026-11-26)
+- [x] Frameless, rounded (22px), truly translucent glass (window alpha, no blur); own title bar: drag, ◇ always on top, minimize, close; resize from edges and corners; Settings → Glass opacity 100/90/78/65/50%
+- [x] FemtoVG renderer with software fallback (`SLINT_BACKEND` overrides)
+
 ## Accessibility (before 1.0)
 - [ ] Have the screen reader announce each result. Slint has no live region, so check AccessKit announcements or a platform fallback such as ATK `announcement`, which is what QCalc uses on Linux.
 - [ ] Verify every key and the display with Orca and NVDA.

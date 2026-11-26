@@ -373,6 +373,33 @@ global Tints {
     ];
 }
 
+// A round title-bar button.
+component WindowButton inherits Rectangle {
+    in property <string> text;
+    in property <string> spoken;
+    in property <bool> lit;
+    in property <bool> danger;
+    in property <color> accent;
+    callback clicked;
+    accessible-role: button;
+    accessible-label: spoken;
+    accessible-action-default => { root.clicked(); }
+    width: 24px;
+    height: 24px;
+    y: 2px;
+    border-radius: 12px;
+    background: t.has-hover ? (danger ? #ff5f6dcc : #ffffff2e) : lit ? accent.with-alpha(0.35) : #ffffff12;
+    animate background { duration: 110ms; }
+    Text {
+        text: root.text;
+        color: #ffffffd9;
+        font-size: 12px;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+    t := TouchArea { clicked => { root.clicked(); } }
+}
+
 component GlassKey inherits Rectangle {
     in property <KeyDef> def;
     in property <color> accent;
@@ -490,14 +517,29 @@ export component AppWindow inherits Window {
     min-width: 320px;
     min-height: 560px;
     default-font-family: "Noto Sans";
-    background: #000;
+    // Frameless and see-through: the rounded glass panel below is the
+    // whole window, with its own title bar.
+    no-frame: true;
+    background: transparent;
+
+    // How opaque the glass is (Settings → Glass opacity).
+    in property <float> glass-alpha: 0.78;
+    in property <bool> on-top;
+    callback window-drag();
+    callback window-resize(string);
+    callback window-minimize();
+    callback window-close();
 
     property <Tint> tint: Tints.all[Math.mod(tint-index, Tints.all.length)];
 
     // The keypad of the current mode, from glasslet-core's layout tables.
 
-    Rectangle {
-        background: @linear-gradient(150deg, tint.top 0%, tint.bottom 100%);
+    panel := Rectangle {
+        border-radius: 22px;
+        clip: true;
+        border-width: 1px;
+        border-color: #ffffff3d;
+        background: @linear-gradient(150deg, tint.top.with-alpha(glass-alpha) 0%, tint.bottom.with-alpha(glass-alpha) 100%);
         animate background { duration: 400ms; }
 
         // Soft light spots behind the glass.
@@ -525,12 +567,27 @@ export component AppWindow inherits Window {
             width: parent.width;
             height: parent.height;
             padding: 20px;
+            padding-top: 10px;
             spacing: 16px;
             VerticalLayout {
-                spacing: 16px;
+                spacing: 14px;
 
-                HorizontalLayout {
-                    Text { text: "glasslet"; font-size: 12px; font-weight: 600; letter-spacing: 1.5px; color: #ffffffa6; }
+                // Title bar: drag anywhere on it; pin, minimize, close on the right.
+                title-bar := HorizontalLayout {
+                    height: 28px;
+                    spacing: 10px;
+                    Rectangle {
+                        horizontal-stretch: 1;
+                        TouchArea {
+                            pointer-event(e) => {
+                                if (e.kind == PointerEventKind.down && e.button == PointerEventButton.left) {
+                                    root.window-drag();
+                                }
+                            }
+                        }
+                        HorizontalLayout {
+                            spacing: 10px;
+                    Text { text: "glasslet"; font-size: 12px; font-weight: 600; letter-spacing: 1.5px; color: #ffffffa6; vertical-alignment: center; }
                     Text {
                         text: shift-locked ? "⇪ LOCK" : shifted ? "⇧" : "";
                         font-size: 11px;
@@ -577,6 +634,17 @@ export component AppWindow inherits Window {
                         accessible-action-default => { root.press("tint"); }
                         TouchArea { clicked => { root.press("tint"); fs.focus(); } }
                     }
+                        }
+                    }
+                    WindowButton {
+                        text: on-top ? "◆" : "◇";
+                        spoken: on-top ? "Always on top, on" : "Always on top, off";
+                        lit: on-top;
+                        accent: tint.accent;
+                        clicked => { root.press("pin"); fs.focus(); }
+                    }
+                    WindowButton { text: "–"; spoken: "Minimize"; accent: tint.accent; clicked => { root.window-minimize(); } }
+                    WindowButton { text: "✕"; spoken: "Close"; danger: true; accent: tint.accent; clicked => { root.window-close(); } }
                 }
 
                 if modes.length > 1: HorizontalLayout {
@@ -758,6 +826,28 @@ export component AppWindow inherits Window {
                 action(kind, id, text) => { root.history-action(kind, id, text); if (kind != "memo") { fs.focus(); } }
                 query-edited(q) => { root.search-edited(q); }
             }
+            }
+        }
+    }
+
+    // Resize from the edges and corners (a frameless window has no border).
+    for e in [
+        { d: "w", x: 0, y: 0.1, w: 0, h: 0.8 }, { d: "e", x: 1, y: 0.1, w: 0, h: 0.8 },
+        { d: "n", x: 0.1, y: 0, w: 0.8, h: 0 }, { d: "s", x: 0.1, y: 1, w: 0.8, h: 0 },
+        { d: "nw", x: 0, y: 0, w: 0, h: 0 }, { d: "ne", x: 1, y: 0, w: 0, h: 0 },
+        { d: "sw", x: 0, y: 1, w: 0, h: 0 }, { d: "se", x: 1, y: 1, w: 0, h: 0 },
+    ]: TouchArea {
+        property <length> grip: 8px;
+        x: e.x * root.width - (e.x > 0.5 ? grip : 0px) + (e.w > 0 ? 0px : 0px);
+        y: e.y * root.height - (e.y > 0.5 ? grip : 0px);
+        width: e.w > 0 ? e.w * root.width : grip;
+        height: e.h > 0 ? e.h * root.height : grip;
+        mouse-cursor: e.d == "w" || e.d == "e" ? MouseCursor.ew-resize
+            : e.d == "n" || e.d == "s" ? MouseCursor.ns-resize
+            : e.d == "nw" || e.d == "se" ? MouseCursor.nwse-resize : MouseCursor.nesw-resize;
+        pointer-event(ev) => {
+            if (ev.kind == PointerEventKind.down && ev.button == PointerEventButton.left) {
+                root.window-resize(e.d);
             }
         }
     }

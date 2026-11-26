@@ -433,6 +433,11 @@ fn press(app: &mut App, ui: &AppWindow, id: &str) -> Result<Option<String>, Stri
             app.apply_mode();
             None
         }
+        "pin" => {
+            app.prefs.always_on_top = !app.prefs.always_on_top;
+            app.apply_window(ui);
+            None
+        }
         "settings" => {
             app.picker = Some(Pick::Settings);
             app.pick_query.clear();
@@ -795,6 +800,7 @@ fn settings_rows(app: &App) -> Vec<(&'static str, &'static str, String)> {
         ("places", "Decimal places", format!("{}{scope}", t(PLACES[(f.decimal_level + 1) as usize]))),
         ("font", "History text size", t(["Small", "Medium", "Large"][p.record_font_size.min(2) as usize]).into()),
         ("key-labels", "Show key letters", on(p.show_key_labels)),
+        ("opacity", "Glass opacity", format!("{}%", p.glass_opacity)),
         ("top", "Always on top", on(p.always_on_top)),
         ("init", "Start at 0", on(p.init_panel)),
         ("export", "Export settings and history", t("to Downloads").into()),
@@ -830,6 +836,11 @@ fn setting(app: &mut App, id: &str) -> Option<String> {
         "font" => app.prefs.record_font_size = (app.prefs.record_font_size + 1) % 3,
         "key-labels" => app.prefs.show_key_labels = !app.prefs.show_key_labels,
         "top" => app.prefs.always_on_top = !app.prefs.always_on_top,
+        "opacity" => {
+            use glasslet_core::format::GLASS_OPACITY;
+            let i = GLASS_OPACITY.iter().position(|o| *o == app.prefs.glass_opacity).unwrap_or(0);
+            app.prefs.glass_opacity = GLASS_OPACITY[(i + 1) % GLASS_OPACITY.len()];
+        }
         "init" => app.prefs.init_panel = !app.prefs.init_panel,
         "export" => return Some(app.export_settings()),
         "import" => return Some(app.import()),
@@ -979,6 +990,8 @@ fn refresh(ui: &AppWindow, app: &App, error: Option<String>, notice: Option<Stri
         .collect();
     ui.set_keys(ModelRc::new(VecModel::from(keys)));
     ui.set_show_key_labels(app.prefs.show_key_labels);
+    ui.set_on_top(app.prefs.always_on_top);
+    ui.set_glass_alpha(f32::from(app.prefs.glass_opacity) / 100.0);
     ui.set_shifted(app.shift.on);
     ui.set_shift_locked(app.shift.locked);
     ui.set_memory(calc.memory().map(|m| app.num(&m)).unwrap_or_default().into());
@@ -1017,7 +1030,23 @@ fn refresh(ui: &AppWindow, app: &App, error: Option<String>, notice: Option<Stri
     }
 }
 
+/// Save the window size and everything else before closing.
+fn remember_size(app: &Rc<RefCell<App>>, ui: &AppWindow) {
+    let size = ui.window().size().to_logical(ui.window().scale_factor());
+    let mut a = app.borrow_mut();
+    a.prefs.window = Some((size.width.round() as u32, size.height.round() as u32));
+    a.save();
+}
+
 fn main() -> Result<(), slint::PlatformError> {
+    // See-through glass needs a window with alpha: the OpenGL renderer has
+    // it, the software one (no GPU, opaque) is the fallback.
+    // SLINT_BACKEND still overrides both.
+    if std::env::var_os("SLINT_BACKEND").is_none()
+        && slint::BackendSelector::new().backend_name("winit".into()).renderer_name("femtovg".into()).select().is_err()
+    {
+        let _ = slint::BackendSelector::new().backend_name("winit".into()).renderer_name("software".into()).select();
+    }
     let ui = AppWindow::new()?;
     // Wayland app id / X11 class, so the desktop matches the .desktop file.
     // It needs the platform that AppWindow::new() starts, and must come
@@ -1184,15 +1213,59 @@ fn main() -> Result<(), slint::PlatformError> {
             refresh(&ui, &a, None, None);
         }
     });
+    ui.on_window_drag({
+        let weak = ui.as_weak();
+        move || {
+            use slint::winit_030::WinitWindowAccessor;
+            if let Some(ui) = weak.upgrade() {
+                ui.window().with_winit_window(|w| w.drag_window().ok());
+            }
+        }
+    });
+    ui.on_window_resize({
+        let weak = ui.as_weak();
+        move |d| {
+            use slint::winit_030::{WinitWindowAccessor, winit::window::ResizeDirection as R};
+            let dir = match d.as_str() {
+                "n" => R::North,
+                "s" => R::South,
+                "e" => R::East,
+                "w" => R::West,
+                "ne" => R::NorthEast,
+                "nw" => R::NorthWest,
+                "se" => R::SouthEast,
+                _ => R::SouthWest,
+            };
+            if let Some(ui) = weak.upgrade() {
+                ui.window().with_winit_window(|w| w.drag_resize_window(dir).ok());
+            }
+        }
+    });
+    ui.on_window_minimize({
+        let weak = ui.as_weak();
+        move || {
+            use slint::winit_030::WinitWindowAccessor;
+            if let Some(ui) = weak.upgrade() {
+                ui.window().with_winit_window(|w| w.set_minimized(true));
+            }
+        }
+    });
+    ui.on_window_close({
+        let app = app.clone();
+        let weak = ui.as_weak();
+        move || {
+            if let Some(ui) = weak.upgrade() {
+                remember_size(&app, &ui);
+                let _ = ui.hide();
+            }
+        }
+    });
     ui.window().on_close_requested({
         let app = app.clone();
         let weak = ui.as_weak();
         move || {
             if let Some(ui) = weak.upgrade() {
-                let size = ui.window().size().to_logical(ui.window().scale_factor());
-                let mut a = app.borrow_mut();
-                a.prefs.window = Some((size.width.round() as u32, size.height.round() as u32));
-                a.save();
+                remember_size(&app, &ui);
             }
             slint::CloseRequestResponse::HideWindow
         }

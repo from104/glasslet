@@ -54,6 +54,17 @@ export global Txt {
     in property <string> undo-delete: "Undo delete";
     in property <string> use: "Use";
     in property <string> use-result: "Use this result";
+    in property <string> cancel: "Cancel";
+    in property <string> save: "Save";
+    in property <string> record-menu: "Record menu";
+    in property <string> close-search: "Close search";
+    in property <string> no-search-result: "No search results.";
+    in property <string> scroll-to-top: "Scroll to top";
+    in property <string> text-bigger: "Larger text";
+    in property <string> text-smaller: "Smaller text";
+    in property <string> text-size: "Text size";
+    in property <string> yes: "Yes";
+    in property <string> no: "No";
 }
 
 export struct KeyDef {
@@ -119,6 +130,13 @@ export struct HistoryItem {
     expr: string,
     result: string,
     memo: string,
+    // QCalc's time, "YYYY-MM-DD HH:MM:SS.mmm".
+    time: string,
+    // The same texts with search matches marked (QCalc HighlightText).
+    memo-st: styled-text,
+    expr-st: styled-text,
+    result-st: styled-text,
+    time-st: styled-text,
 }
 
 // A small text button on glass.
@@ -250,190 +268,6 @@ export component Picker inherits Rectangle {
                 }
             }
         }
-    }
-}
-
-export component HistoryRow inherits Rectangle {
-    in property <HistoryItem> item;
-    in property <color> accent;
-    in property <bool> selected;
-    in property <length> text-size;
-    callback select;
-    callback action(string, string);
-    property <bool> editing;
-
-    accessible-role: button;
-    accessible-label: (item.memo == "" ? "" : item.memo + ", ") + item.expr + " equals " + item.result;
-    accessible-action-default => { root.select(); }
-
-    border-radius: 14px;
-    background: selected ? #ffffff1f : touch.has-hover ? #ffffff12 : #ffffff00;
-    animate background { duration: 110ms; }
-
-    touch := TouchArea { clicked => { root.select(); } }
-
-    VerticalLayout {
-        padding: 10px;
-        spacing: 2px;
-        if item.memo != "" && !editing: Text {
-            text: item.memo;
-            color: accent;
-            font-size: text-size * 0.85;
-            horizontal-alignment: right;
-            overflow: elide;
-        }
-        Text {
-            text: item.expr;
-            color: #ffffff99;
-            font-size: text-size * 0.9;
-            horizontal-alignment: right;
-            wrap: word-wrap;
-        }
-        Text {
-            text: "= " + item.result;
-            color: #fffffff2;
-            font-size: text-size * 1.25;
-            horizontal-alignment: right;
-            wrap: word-wrap;
-        }
-        if editing: Rectangle {
-            height: 32px;
-            border-radius: 10px;
-            background: #00000033;
-            border-width: 1px;
-            border-color: accent.with-alpha(0.6);
-            memo-input := TextInput {
-                x: 10px;
-                width: parent.width - 20px;
-                text: item.memo;
-                color: #ffffff;
-                font-size: 13px;
-                vertical-alignment: center;
-                single-line: true;
-                accessible-label: Txt.memo;
-                init => { self.focus(); self.select-all(); }
-                accepted => {
-                    root.action("memo", self.text);
-                    root.editing = false;
-                }
-            }
-        }
-        if selected && !editing: HorizontalLayout {
-            alignment: end;
-            spacing: 6px;
-            SmallButton { text: Txt.use; spoken: Txt.use-result; clicked => { root.action("use", ""); } }
-            SmallButton { text: Txt.copy; spoken: Txt.copy-result; clicked => { root.action("copy", ""); } }
-            SmallButton { text: "="; spoken: Txt.copy-line; clicked => { root.action("copy-line", ""); } }
-            SmallButton { text: Txt.memo; spoken: Txt.edit-memo; clicked => { root.editing = true; } }
-            SmallButton { text: Txt.delete; spoken: Txt.delete-record; clicked => { root.action("delete", ""); } }
-        }
-    }
-}
-
-export component HistoryPanel inherits Rectangle {
-    in property <[HistoryItem]> items;
-    in property <color> accent;
-    in property <int> font-level: 1;
-    in property <bool> can-undo;
-    // QCalc keeps the search bar hidden until 🔍 in the header.
-    in property <bool> show-search: true;
-    callback font-step();
-    // Fill under the glass; an overlay over the keys needs it near opaque.
-    in property <brush> base: transparent;
-    in-out property <int> selected: -1;
-    callback action(string, int, string);
-    callback query-edited(string);
-    public function focus-search() { search.focus(); }
-
-    accessible-role: groupbox;
-    accessible-label: Txt.history-title;
-    border-radius: 16px;
-    // Swallow clicks so they do not reach keys under an overlay.
-    TouchArea {}
-    Rectangle {
-        border-radius: parent.border-radius;
-        background: base;
-    }
-    Rectangle {
-        border-radius: parent.border-radius;
-        background: @linear-gradient(160deg, #ffffff14 0%, #ffffff05 100%);
-    }
-
-    VerticalLayout {
-        padding: 12px;
-        spacing: 8px;
-        HorizontalLayout {
-            visible: show-search || can-undo;
-            height: (show-search || can-undo) ? 30px : 0px;
-            spacing: 6px;
-            Rectangle {
-                height: 30px;
-                border-radius: 10px;
-                background: #00000033;
-                border-width: 1px;
-                border-color: search.has-focus ? accent.with-alpha(0.7) : #ffffff26;
-                search := TextInput {
-                    x: 10px;
-                    width: parent.width - 20px;
-                    color: #ffffff;
-                    font-size: 13px;
-                    vertical-alignment: center;
-                    single-line: true;
-                    accessible-label: Txt.search-history;
-                    edited => { root.query-edited(self.text); }
-                }
-                if search.text == "": Text {
-                    x: 10px;
-                    text: Txt.search;
-                    color: #ffffff66;
-                    font-size: 13px;
-                    vertical-alignment: center;
-                    height: parent.height;
-                }
-            }
-            if can-undo: SmallButton { text: Txt.undo; spoken: Txt.undo-delete; clicked => { root.action("undo", -1, ""); } }
-
-        }
-        Flickable {
-            content-height: list.preferred-height;
-            list := VerticalLayout {
-                alignment: start;
-                spacing: 4px;
-                for it[i] in items: HistoryRow {
-                    item: it;
-                    accent: root.accent;
-                    selected: root.selected == it.id;
-                    text-size: 11px + root.font-level * 2px;
-                    select => { root.selected = root.selected == it.id ? -1 : it.id; }
-                    action(kind, text) => { root.action(kind, it.id, text); }
-                }
-            }
-        }
-    }
-    // QCalc's empty state: a line near the top, centered.
-    if items.length == 0: Text {
-        y: 40px;
-        width: parent.width;
-        text: Txt.no-history;
-        color: #ffffffe6;
-        font-size: 18px;
-        horizontal-alignment: center;
-    }
-    // QCalc's round text-size button, bottom left.
-    Rectangle {
-        x: 10px;
-        y: parent.height - 50px;
-        width: 40px;
-        height: 40px;
-        border-radius: 20px;
-        background: accent.with-alpha(0.55);
-        drop-shadow-blur: 6px;
-        drop-shadow-color: #00000066;
-        accessible-role: button;
-        accessible-label: "Aa";
-        accessible-action-default => { root.font-step(); }
-        Text { text: "ᴛT"; color: #ffffff; font-size: 16px; font-weight: 700; horizontal-alignment: center; vertical-alignment: center; }
-        TouchArea { clicked => { root.font-step(); } }
     }
 }
 

@@ -1,0 +1,325 @@
+// The history page (QCalc RecordCard): records newest first, each with its
+// memo, calculation and time; a menu per record, memo editing, search with
+// marked matches, a button back to the top and the text-size FAB.
+
+import { Icons } from "icons.slint";
+import { Txt, HistoryItem } from "parts.slint";
+import { Icon, IconButton } from "pages.slint";
+
+export component HistoryRow inherits Rectangle {
+    in property <HistoryItem> item;
+    in property <color> accent;
+    in property <length> text-size;
+    // Open this record's menu at a window position (QCalc record menu:
+    // right click, a long press or ⋮).
+    callback menu(length, length);
+    // Save the memo (QCalc saveMemo).
+    callback memo(string);
+    property <bool> editing;
+    property <bool> held;
+
+    accessible-role: list-item;
+    accessible-label: (item.memo == "" ? "" : item.memo + ", ") + item.expr + " = " + item.result + ", " + item.time;
+    accessible-action-default => { root.menu(self.absolute-position.x + self.width / 2, self.absolute-position.y + 20px); }
+
+    border-radius: 14px;
+    background: touch.has-hover ? #ffffff12 : #ffffff00;
+    animate background { duration: 110ms; }
+
+    Timer {
+        interval: 600ms;
+        running: touch.pressed && !root.held;
+        triggered => {
+            root.held = true;
+            root.menu(touch.absolute-position.x + touch.mouse-x, touch.absolute-position.y + touch.mouse-y);
+        }
+    }
+
+    VerticalLayout {
+        padding: 10px;
+        padding-bottom: 2px;
+        spacing: 2px;
+        // The texts, with the press area over them (StyledText takes
+        // presses itself, for links and selection).
+        Rectangle {
+            VerticalLayout {
+                spacing: 2px;
+                if item.memo != "" && !editing: StyledText {
+                    text: item.memo-st;
+                    default-color: accent;
+                    default-font-size: text-size * 0.85;
+                    horizontal-alignment: right;
+                    max-lines: 1;
+                }
+                StyledText {
+                    text: item.expr-st;
+                    default-color: #ffffff99;
+                    default-font-size: text-size * 0.9;
+                    horizontal-alignment: right;
+                }
+                StyledText {
+                    text: item.result-st;
+                    default-color: #fffffff2;
+                    default-font-size: text-size * 1.25;
+                    horizontal-alignment: right;
+                }
+            }
+            touch := TouchArea {
+                pointer-event(e) => {
+                    if (e.kind == PointerEventKind.down) {
+                        root.held = false;
+                    }
+                    if (e.kind == PointerEventKind.up && e.button == PointerEventButton.right) {
+                        root.menu(self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y);
+                    }
+                }
+            }
+        }
+        // QCalc's memo dialog, in place: ↺ cancels, ✓ (or Enter) saves.
+        if editing: HorizontalLayout {
+            spacing: 4px;
+            height: 34px;
+            IconButton {
+                width: 32px;
+                height: 32px;
+                icon: Icons.replay;
+                spoken: Txt.cancel;
+                accent: accent;
+                clicked => { root.editing = false; }
+            }
+            Rectangle {
+                border-radius: 10px;
+                background: #00000033;
+                border-width: 1px;
+                border-color: accent.with-alpha(0.6);
+                memo-input := TextInput {
+                    x: 10px;
+                    width: parent.width - 20px;
+                    text: item.memo;
+                    color: #ffffff;
+                    font-size: 13px;
+                    vertical-alignment: center;
+                    single-line: true;
+                    accessible-label: Txt.memo;
+                    init => {
+                        self.focus();
+                        self.select-all();
+                    }
+                    accepted => {
+                        root.memo(self.text);
+                        root.editing = false;
+                    }
+                    key-pressed(e) => {
+                        if (e.text == Key.Escape) {
+                            root.editing = false;
+                            return accept;
+                        }
+                        reject
+                    }
+                }
+            }
+            IconButton {
+                width: 32px;
+                height: 32px;
+                icon: Icons.check;
+                spoken: Txt.save;
+                accent: accent;
+                clicked => {
+                    root.memo(memo-input.text);
+                    root.editing = false;
+                }
+            }
+        }
+        HorizontalLayout {
+            height: 30px;
+            spacing: 0px;
+            more := IconButton {
+                width: 30px;
+                height: 30px;
+                icon: Icons.more-vert;
+                spoken: Txt.record-menu;
+                accent: accent;
+                clicked => { root.menu(self.absolute-position.x + self.width, self.absolute-position.y + self.height); }
+            }
+            IconButton {
+                width: 30px;
+                height: 30px;
+                icon: Icons.edit-note;
+                spoken: Txt.edit-memo;
+                accent: accent;
+                clicked => { root.editing = !root.editing; }
+            }
+            Rectangle { horizontal-stretch: 1; }
+            StyledText {
+                text: item.time-st;
+                default-color: #ffffff80;
+                default-font-size: max(10px, text-size * 0.75);
+                vertical-alignment: center;
+            }
+        }
+    }
+}
+
+export component HistoryPanel inherits Rectangle {
+    in property <[HistoryItem]> items;
+    in property <color> accent;
+    in property <int> font-level: 1;
+    // QCalc keeps the search bar hidden until 🔍 in the header.
+    in property <bool> show-search: true;
+    // A search word is typed: an empty list says "no search results".
+    in property <bool> searching;
+    // Fill under the glass; an overlay over the keys needs it near opaque.
+    in property <brush> base: transparent;
+    // "memo" (id, text), "font-" / "font+".
+    callback action(string, int, string);
+    callback item-menu(int, length, length);
+    callback query-edited(string);
+    // Enter (false) or Escape / ✕ (true, closes the bar) in the search field.
+    callback search-done(bool);
+    public function focus-search() { search.focus(); }
+    // QCalc's keys on the record page: ↑ ↓ 50, PgUp PgDn 400, Home End.
+    public function scroll-by(dy: length) {
+        list-view.content-y = clamp(list-view.content-y - dy, min(0px, list-view.height - list-view.content-height), 0px);
+    }
+    public function scroll-to(top: bool) {
+        list-view.content-y = top ? 0px : min(0px, list-view.height - list-view.content-height);
+    }
+    property <bool> fab-open;
+
+    accessible-role: groupbox;
+    accessible-label: Txt.history-title;
+    border-radius: 16px;
+    // Swallow clicks so they do not reach keys under an overlay.
+    TouchArea {}
+    Rectangle {
+        border-radius: parent.border-radius;
+        background: base;
+    }
+    Rectangle {
+        border-radius: parent.border-radius;
+        background: @linear-gradient(160deg, #ffffff14 0%, #ffffff05 100%);
+    }
+
+    VerticalLayout {
+        padding: 12px;
+        spacing: 8px;
+        HorizontalLayout {
+            visible: show-search;
+            height: show-search ? 30px : 0px;
+            spacing: 6px;
+            Rectangle {
+                height: 30px;
+                border-radius: 10px;
+                background: #00000033;
+                border-width: 1px;
+                border-color: search.has-focus ? accent.with-alpha(0.7) : #ffffff26;
+                search := TextInput {
+                    x: 10px;
+                    width: parent.width - 20px;
+                    color: #ffffff;
+                    font-size: 13px;
+                    vertical-alignment: center;
+                    single-line: true;
+                    accessible-label: Txt.search-history;
+                    edited => { root.query-edited(self.text); }
+                    // QCalc: Enter leaves the field, Escape closes the bar.
+                    accepted => { root.search-done(false); }
+                    key-pressed(e) => {
+                        if (e.text == Key.Escape) {
+                            root.search-done(true);
+                            return accept;
+                        }
+                        reject
+                    }
+                }
+                if search.text == "": Text {
+                    x: 10px;
+                    text: Txt.search;
+                    color: #ffffff66;
+                    font-size: 13px;
+                    vertical-alignment: center;
+                    height: parent.height;
+                }
+            }
+            IconButton {
+                width: 30px;
+                height: 30px;
+                icon: Icons.close;
+                spoken: Txt.close-search;
+                accent: accent;
+                clicked => { root.search-done(true); }
+            }
+        }
+        list-view := Flickable {
+            content-height: list.preferred-height;
+            list := VerticalLayout {
+                alignment: start;
+                spacing: 4px;
+                padding-bottom: 56px;
+                for it[i] in items: HistoryRow {
+                    item: it;
+                    accent: root.accent;
+                    text-size: 11px + root.font-level * 2px;
+                    menu(x, y) => { root.item-menu(it.id, x, y); }
+                    memo(text) => { root.action("memo", it.id, text); }
+                }
+            }
+        }
+    }
+    // QCalc's empty state: a line near the top, centered.
+    if items.length == 0: Text {
+        y: show-search ? 70px : 40px;
+        width: parent.width;
+        text: searching ? Txt.no-search-result : Txt.no-history;
+        color: #ffffffe6;
+        font-size: 18px;
+        horizontal-alignment: center;
+    }
+    // Back to the top, once the list is scrolled down (QCalc scroll-top-btn).
+    if list-view.content-y < -100px: Rectangle {
+        x: (parent.width - self.width) / 2;
+        y: show-search ? 56px : 16px;
+        width: 40px;
+        height: 40px;
+        border-radius: 20px;
+        background: accent.with-alpha(0.75);
+        drop-shadow-blur: 6px;
+        drop-shadow-color: #00000066;
+        accessible-role: button;
+        accessible-label: Txt.scroll-to-top;
+        accessible-action-default => { root.scroll-to(true); }
+        Icon { x: 9px; y: 9px; d: Icons.publish; fill: #ffffff; }
+        TouchArea { clicked => { root.scroll-to(true); } }
+    }
+    // QCalc's text-size FAB, bottom left: opens − and + above it.
+    for b[i] in fab-open ? [{ id: "font+", icon: Icons.add, spoken: Txt.text-bigger, on: font-level < 2 }, { id: "font-", icon: Icons.remove, spoken: Txt.text-smaller, on: font-level > 0 }] : []: Rectangle {
+        x: 14px;
+        y: parent.height - 50px - (i + 1) * 40px;
+        width: 32px;
+        height: 32px;
+        border-radius: 16px;
+        background: #ffffff2e;
+        opacity: b.on ? 1 : 0.4;
+        accessible-role: button;
+        accessible-label: b.spoken;
+        accessible-enabled: b.on;
+        accessible-action-default => { if (b.on) { root.action(b.id, -1, ""); } }
+        Icon { x: 5px; y: 5px; d: b.icon; fill: #ffffff; }
+        TouchArea { enabled: b.on; clicked => { root.action(b.id, -1, ""); } }
+    }
+    Rectangle {
+        x: 10px;
+        y: parent.height - 50px;
+        width: 40px;
+        height: 40px;
+        border-radius: 20px;
+        background: accent.with-alpha(0.55);
+        drop-shadow-blur: 6px;
+        drop-shadow-color: #00000066;
+        accessible-role: button;
+        accessible-label: Txt.text-size;
+        accessible-action-default => { root.fab-open = !root.fab-open; }
+        Icon { x: 9px; y: 9px; d: Icons.format-size; fill: #ffffff; }
+        TouchArea { clicked => { root.fab-open = !root.fab-open; } }
+    }
+}

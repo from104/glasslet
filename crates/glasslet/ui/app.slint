@@ -9,8 +9,9 @@
 import "fonts/digital-7.monoitalic.ttf";
 import {
     Txt, KeyDef, DocLine, ConvButton, PickItem, ModeTab, HistoryItem,
-    SmallButton, Picker, HistoryPanel, Tint, Tints, WindowButton, GlassKey,
+    SmallButton, Picker, Tint, Tints, WindowButton, GlassKey,
 } from "parts.slint";
+import { HistoryPanel } from "history.slint";
 import { Icons } from "icons.slint";
 import { Icon, IconButton, SettingsPage, SettingRow, DocPage, DocRow, DocButton } from "pages.slint";
 
@@ -440,6 +441,16 @@ export component AppWindow inherits Window {
     out property <bool> wide: self.width >= 660px;
     // The history search bar, opened from the header (QCalc's 🔍).
     in-out property <bool> search-shown;
+    property <string> search-text;
+    // The dialog's chosen button (Enter); No first, as QCalc's autofocus.
+    in-out property <bool> confirm-yes;
+    // A record's menu at a window position (QCalc record menu).
+    callback record-menu(int, length, length);
+    // QCalc's yes/no dialog (clear history, import, reset settings).
+    in property <string> confirm-title;
+    in property <string> confirm-text;
+    in-out property <string> confirm-id;
+    callback confirm-chose(string, bool);
     in property <[SettingRow]> setting-rows;
     in property <[DocRow]> doc-rows;
     in property <[DocButton]> doc-buttons;
@@ -579,6 +590,15 @@ export component AppWindow inherits Window {
 
         fs := FocusScope {
             key-pressed(event) => {
+                // QCalc's keys on the record page scroll it.
+                if (show-page && shown-page == "record" && !event.modifiers.control && !event.modifiers.alt) {
+                    if (event.text == Key.UpArrow) { record-list.scroll-by(-50px); return accept; }
+                    if (event.text == Key.DownArrow) { record-list.scroll-by(50px); return accept; }
+                    if (event.text == Key.PageUp) { record-list.scroll-by(-400px); return accept; }
+                    if (event.text == Key.PageDown) { record-list.scroll-by(400px); return accept; }
+                    if (event.text == Key.Home) { record-list.scroll-to(true); return accept; }
+                    if (event.text == Key.End) { record-list.scroll-to(false); return accept; }
+                }
                 root.key-text(event.text, event.modifiers.control, event.modifiers.alt || event.modifiers.meta)
                     ? EventResult.accept : EventResult.reject
             }
@@ -829,11 +849,28 @@ export component AppWindow inherits Window {
                                 items: records;
                                 accent: tint.accent;
                                 font-level: record-font-size;
-                                can-undo: root.can-undo;
                                 show-search: search-shown;
-                                font-step => { root.press("font-cycle"); }
-                                action(kind, id, text) => { root.history-action(kind, id, text); if (kind != "memo") { fs.focus(); } }
-                                query-edited(q) => { root.search-edited(q); }
+                                searching: search-shown && search-text != "";
+                                action(kind, id, text) => {
+                                    if (kind == "memo") {
+                                        root.history-action(kind, id, text);
+                                    } else {
+                                        root.press(kind);
+                                    }
+                                    fs.focus();
+                                }
+                                item-menu(id, x, y) => { root.record-menu(id, x - root.absolute-position.x, y - root.absolute-position.y); }
+                                query-edited(q) => {
+                                    root.search-text = q;
+                                    root.search-edited(q);
+                                }
+                                search-done(close) => {
+                                    if (close) {
+                                        root.search-shown = false;
+                                        root.search-edited(root.search-text);
+                                    }
+                                    fs.focus();
+                                }
                             }
                             if shown-page == "settings": SettingsPage {
                                 width: parent.width;
@@ -986,6 +1023,62 @@ export component AppWindow inherits Window {
                                 alignment: center;
                                 Text { text: it.label; color: #ffffff; font-size: 13px; }
                                 if it.caption != "": Text { text: it.caption; color: #ffffff99; font-size: 11px; overflow: elide; }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // QCalc's yes/no dialog, centered; No has the focus.
+            if confirm-id != "": TouchArea {
+                clicked => { root.confirm-chose(root.confirm-id, false); root.confirm-id = ""; fs.focus(); }
+            }
+            if confirm-id != "": Rectangle {
+                x: (parent.width - self.width) / 2;
+                y: (parent.height - self.height) / 2;
+                width: min(parent.width - 48px, 320px);
+                height: conf-col.preferred-height;
+                border-radius: 12px;
+                background: @linear-gradient(160deg, tint.top.with-alpha(0.98) 0%, tint.bottom.with-alpha(0.98) 100%);
+                border-width: 1px;
+                border-color: #ffffff33;
+                drop-shadow-blur: 20px;
+                drop-shadow-offset-y: 8px;
+                drop-shadow-color: #00000099;
+                accessible-role: groupbox;
+                accessible-label: confirm-title;
+                TouchArea {}
+                conf-col := VerticalLayout {
+                    padding: 18px;
+                    padding-bottom: 10px;
+                    spacing: 12px;
+                    if confirm-title != "": Text { text: confirm-title; color: #ffffff; font-size: 16px; font-weight: 600; wrap: word-wrap; }
+                    Text { text: confirm-text; color: #ffffffd9; font-size: 14px; wrap: word-wrap; }
+                    conf-keys := FocusScope {
+                        height: 36px;
+                        init => { self.focus(); }
+                        key-pressed(e) => {
+                            if (e.text == Key.Escape) { root.confirm-chose(root.confirm-id, false); root.confirm-id = ""; fs.focus(); return accept; }
+                            if (e.text == Key.Return) { root.confirm-chose(root.confirm-id, root.confirm-yes); root.confirm-id = ""; fs.focus(); return accept; }
+                            if (e.text == Key.LeftArrow || e.text == Key.RightArrow || e.text == Key.Tab) { root.confirm-yes = !root.confirm-yes; return accept; }
+                            if (e.text == "y" || e.text == "Y") { root.confirm-chose(root.confirm-id, true); root.confirm-id = ""; fs.focus(); return accept; }
+                            if (e.text == "n" || e.text == "N") { root.confirm-chose(root.confirm-id, false); root.confirm-id = ""; fs.focus(); return accept; }
+                            reject
+                        }
+                        HorizontalLayout {
+                            alignment: end;
+                            spacing: 8px;
+                            for b in [{ yes: false, label: Txt.no }, { yes: true, label: Txt.yes }]: Rectangle {
+                                width: max(64px, bl.preferred-width + 24px);
+                                border-radius: 8px;
+                                background: bt.has-hover ? #ffffff26 : root.confirm-yes == b.yes ? #ffffff1a : transparent;
+                                border-width: root.confirm-yes == b.yes ? 1px : 0px;
+                                border-color: tint.accent.with-alpha(0.8);
+                                accessible-role: button;
+                                accessible-label: b.label;
+                                accessible-action-default => { root.confirm-chose(root.confirm-id, b.yes); root.confirm-id = ""; fs.focus(); }
+                                bl := Text { text: b.label; color: tint.accent.brighter(0.4); font-size: 14px; font-weight: 600; horizontal-alignment: center; vertical-alignment: center; }
+                                bt := TouchArea { clicked => { root.confirm-chose(root.confirm-id, b.yes); root.confirm-id = ""; fs.focus(); } }
                             }
                         }
                     }

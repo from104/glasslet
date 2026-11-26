@@ -36,6 +36,11 @@ thread_local! {
 /// QCalc's notifications (NotificationUtils): kind 0 done and 1 error for
 /// 2 s, 2 a warning with an action (Undo) for 8 s. `\n` breaks the line.
 fn toast(kind: i32, text: &str, action: &str) {
+    toast_for(kind, text, action, if kind == 2 { 8000 } else { 2000 });
+}
+
+/// [`toast`] for `ms` (QCalc's `$q.notify` without a timeout: 5 s).
+fn toast_for(kind: i32, text: &str, action: &str, ms: u64) {
     if text.is_empty() {
         return;
     }
@@ -45,7 +50,6 @@ fn toast(kind: i32, text: &str, action: &str) {
         c.set(c.get() + 1);
         c.get()
     });
-    let ms = if kind == 2 { 8000 } else { 2000 };
     TOASTS.with(|m| {
         m.push(Toast { id, text: text.as_str().into(), kind, action: action.into() });
         while m.row_count() > 3 {
@@ -194,6 +198,213 @@ fn paste_field(app: &mut App, sub: bool) -> Result<String, String> {
     Ok(t("The number has been pasted\\nfrom the clipboard to the sub panel.").into())
 }
 
+/// QCalc's yes/no dialogs.
+fn show_confirm(ui: &AppWindow, id: &str) {
+    let (title, text) = match id {
+        "clear" => ("Confirm Clear Records", "Are you sure you want to clear all calculation records? This action cannot be undone."),
+        "import" => (
+            "Confirm Import Records",
+            "Are you sure you want to overwrite current calculation records with the ones from the selected file?",
+        ),
+        "reset" => ("Confirm Reset", "Are you sure you want to reset all settings? This action cannot be undone."),
+        "settings-import" => ("Confirm Import", "Are you sure you want to overwrite current settings with the ones from the selected file?"),
+        _ => return,
+    };
+    ui.set_confirm_title(t(title).into());
+    ui.set_confirm_text(t(text).into());
+    ui.set_confirm_yes(false);
+    ui.set_confirm_id(id.into());
+}
+
+/// QCalc's time of a record, local: `YYYY-MM-DD HH:MM:SS.mmm`.
+fn datetime(ms: i64) -> String {
+    let local = ms + local_offset_secs(ms.div_euclid(1000)) * 1000;
+    let t = local.rem_euclid(86_400_000);
+    format!(
+        "{} {:02}:{:02}:{:02}.{:03}",
+        date_of(local),
+        t / 3_600_000,
+        t / 60_000 % 60,
+        t / 1000 % 60,
+        t % 1000
+    )
+}
+
+/// Seconds east of UTC at `secs` (the system time zone).
+#[cfg(unix)]
+fn local_offset_secs(secs: i64) -> i64 {
+    // SAFETY: localtime_r only writes the tm we hand it.
+    unsafe {
+        let t = secs as libc::time_t;
+        let mut tm: libc::tm = std::mem::zeroed();
+        if libc::localtime_r(&t, &mut tm).is_null() {
+            return 0;
+        }
+        tm.tm_gmtoff
+    }
+}
+
+#[cfg(not(unix))]
+fn local_offset_secs(_secs: i64) -> i64 {
+    0
+}
+
+/// `text` as styled text with every match of `q` marked, ignoring case
+/// (QCalc HighlightText). Markdown characters are escaped.
+fn marked(text: &str, q: &str) -> slint::StyledText {
+    slint::StyledText::from_markdown(&marked_md(text, q)).unwrap_or_else(|_| slint::StyledText::from_plain_text(text))
+}
+
+fn marked_md(text: &str, q: &str) -> String {
+    fn esc(out: &mut String, s: &[char]) {
+        for &c in s {
+            match c {
+                '\n' => out.push_str("\\\n"),
+                '<' => out.push_str("&lt;"),
+                '>' => out.push_str("&gt;"),
+                '&' => out.push_str("&amp;"),
+                c if c.is_ascii_punctuation() => {
+                    out.push('\\');
+                    out.push(c);
+                }
+                c => out.push(c),
+            }
+        }
+    }
+    let chars: Vec<char> = text.chars().collect();
+    let low: Vec<char> = chars.iter().map(|c| c.to_lowercase().next().unwrap_or(*c)).collect();
+    let ql: Vec<char> = q.trim().chars().map(|c| c.to_lowercase().next().unwrap_or(c)).collect();
+    let mut out = String::new();
+    let mut i = 0;
+    let mut from = 0;
+    while !ql.is_empty() && i + ql.len() <= low.len() {
+        if low[i..i + ql.len()] == ql[..] {
+            esc(&mut out, &chars[from..i]);
+            out.push_str("<font color=\"#ffd54f\"><u>");
+            esc(&mut out, &chars[i..i + ql.len()]);
+            out.push_str("</u></font>");
+            i += ql.len();
+            from = i;
+        } else {
+            i += 1;
+        }
+    }
+    esc(&mut out, &chars[from..]);
+    out
+}
+
+/// A record's result as QCalc shows and copies it (getRightSideInRecord):
+/// grouped, in the input base with its mark in radix mode.
+fn record_result(app: &App, raw: &str, copy: bool) -> String {
+    let n = app.num(raw);
+    let rp = app.prefs.radix;
+    if app.mode() != Mode::Radix || !rp.show {
+        return n;
+    }
+    match (rp.prefix, copy) {
+        (true, _) => format!("{}{n}", radix::prefix(rp.source)),
+        (false, true) => format!("{n}({})", rp.source),
+        (false, false) => format!("{n}{}", radix::suffix(rp.source)),
+    }
+}
+
+/// A record menu entry `rec-<kind>:<id>` (QCalc RecordCard actions).
+fn record_action(app: &mut App, ui: &AppWindow, p: &str) -> Result<Option<String>, String> {
+    let (kind, rid) = p[4..].split_once(':').unwrap_or(("", ""));
+    let Some(r) = rid.parse::<u64>().ok().and_then(|id| app.calc.record(id).cloned()) else { return Ok(None) };
+    let formula = match &r.kind {
+        RecordKind::Formula(f) => f.clone(),
+        _ => String::new(),
+    };
+    // Narrow: back to the calculator to see the number (QCalc navigateToPath).
+    let back = |app: &mut App| {
+        if !ui.get_wide() {
+            app.page.clear();
+        }
+    };
+    let copy = |app: &mut App, text: String| -> Result<Option<String>, String> {
+        match app.clipboard().map(|c| c.set_text(text)) {
+            Some(Ok(())) => Ok(Some(t("Copied to clipboard.").into())),
+            _ => Err(t("Failed to copy to clipboard.").into()),
+        }
+    };
+    match kind {
+        "memo" => copy(app, r.memo.clone()),
+        "disp" => copy(app, record_result(app, &r.result, true)),
+        "num" => copy(app, r.result.clone()),
+        "time" => copy(app, datetime(r.timestamp)),
+        "expr" => copy(app, formula),
+        "main" => {
+            app.calc.set_number(&r.result);
+            back(app);
+            Ok(None)
+        }
+        "sub" => {
+            let v: glasslet_core::BigDecimal = r.result.parse().map_err(|_| t(CLIP_BAD).to_string())?;
+            let back_v = if app.mode() == Mode::Unit {
+                let (a, b) = app.prefs.unit.pair();
+                units::convert(app.prefs.unit.category().id, b, a, &v).ok()
+            } else {
+                let c = &app.prefs.currency;
+                app.rates.convert(&v, &c.target, &c.source).ok()
+            };
+            if let Some(v) = back_v {
+                app.calc.set_number(&to_64(&v));
+            }
+            back(app);
+            Ok(None)
+        }
+        "formula" => {
+            app.formula.expr = formula;
+            back(app);
+            app.edit_formula = true;
+            Ok(None)
+        }
+        "del" => {
+            app.calc.delete_record(r.id);
+            toast(2, t("Record deleted."), &format!("restore:{}", r.id));
+            Ok(None)
+        }
+        _ => Ok(None),
+    }
+}
+
+/// A record's menu (QCalc RecordCard q-menu).
+fn record_menu(app: &App, id: u64) -> Vec<MenuEntry> {
+    let Some(r) = app.calc.record(id) else { return Vec::new() };
+    let e = |kind: &str, label: &str, caption: String| MenuEntry {
+        id: format!("rec-{kind}:{id}").into(),
+        label: t(label).into(),
+        caption: caption.into(),
+        separator: false,
+    };
+    let sep = || MenuEntry { separator: true, ..Default::default() };
+    let mut v = Vec::new();
+    if !r.memo.is_empty() {
+        v.push(e("memo", "Copy memo", String::new()));
+        v.push(sep());
+    }
+    v.push(e("disp", "Copy displayed result", record_result(app, &r.result, true)));
+    v.push(e("num", "Copy result number", r.result.clone()));
+    v.push(sep());
+    v.push(e("time", "Copy time", datetime(r.timestamp)));
+    if let RecordKind::Formula(f) = &r.kind {
+        v.push(sep());
+        v.push(e("expr", "Copy expression", f.clone()));
+        if app.mode() == Mode::Formula {
+            v.push(e("formula", "Load to formula field", String::new()));
+        }
+    }
+    v.push(sep());
+    v.push(e("main", "Load to main panel", String::new()));
+    if matches!(app.mode(), Mode::Unit | Mode::Currency) {
+        v.push(e("sub", "Load to sub panel", String::new()));
+    }
+    v.push(sep());
+    v.push(e("del", "Delete result", String::new()));
+    v
+}
+
 /// The result field's menu (QCalc ResultField q-menu), with what each
 /// entry copies or pastes as its caption.
 fn field_menu(app: &mut App, sub: bool) -> Vec<MenuEntry> {
@@ -236,8 +447,6 @@ struct App {
     shown: std::cell::RefCell<(Option<Mode>, String)>,
     /// Help sections that are open.
     doc_open: std::collections::HashSet<String>,
-    /// Reset settings asks to be chosen twice.
-    reset_armed: bool,
     /// The language setting changed: refresh the view's text.
     lang_changed: bool,
     /// Always-on-top as last given to the window.
@@ -245,6 +454,10 @@ struct App {
     rates: Rates,
     /// A fetch is running.
     fetching: bool,
+    /// A yes/no question to show (QCalc dialog): "clear", "import".
+    confirm: Option<String>,
+    /// Open the formula field after the next refresh (record → formula).
+    edit_formula: bool,
     /// The key place whose shift function just ran (QCalc action tooltip).
     act: std::cell::Cell<Option<usize>>,
     act_seq: std::cell::Cell<i32>,
@@ -334,12 +547,13 @@ impl App {
             page_query: String::new(),
             doc_open: Default::default(),
             shown: Default::default(),
-            reset_armed: false,
             lang_changed: false,
             on_top_applied: None,
             rates: Rates::default(),
             fetching: false,
             act: Default::default(),
+            confirm: None,
+            edit_formula: false,
             act_seq: Default::default(),
         };
         if let Some(dir) = app.dir.clone() {
@@ -431,22 +645,21 @@ impl App {
 
     /// Import from the clipboard: history CSV or settings JSON as text, or
     /// the path / `file://` URI of such a file (what a file manager copies).
-    fn import(&mut self) -> String {
-        let Some(text) = self.paste_text() else { return t("Clipboard is empty").into() };
+    fn import(&mut self) -> Result<String, String> {
+        let Some(text) = self.paste_text() else { return Err(t(CLIP_BAD).into()) };
         let first = text.lines().next().unwrap_or("").trim();
         let path = first.strip_prefix("file://").map(percent_decode).unwrap_or_else(|| first.to_string());
         let body = if Path::new(&path).is_file() {
             match std::fs::read_to_string(&path) {
                 Ok(b) => b,
-                Err(e) => return tf("Could not read the file: {}", &[&e.to_string()]),
+                Err(e) => return Err(tf("Could not read the file: {}", &[&e.to_string()])),
             }
         } else {
             text
         };
         if let Ok(records) = history::from_csv(&body) {
-            let n = records.len();
             self.calc.load_records(records);
-            return tf("Imported {} records", &[&n.to_string()]);
+            return Ok(t("Calculation records have been successfully imported.").into());
         }
         let mut prefs = self.prefs.clone();
         match prefs.merge_json(&body) {
@@ -459,18 +672,23 @@ impl App {
                     self.calc.load_records(rs);
                 }
                 self.lang_changed = true;
-                t("Settings imported").into()
+                Ok(t("Settings have been successfully imported.").into())
             }
-            Err(_) => t("Copy a QCalc/Glasslet CSV or JSON file first").into(),
+            Err(_) => Err(t("Failed to import calculation records. The file may be corrupt or in the wrong format.").into()),
         }
     }
 
     /// QCalc's settings export: everything, history included.
-    fn export_settings(&self) -> String {
+    fn export_settings(&self) {
         let path = export_dir().join(format!("glasslet-settings-{}.json", now_ms()));
         match write_atomic(&path, &self.prefs.to_json(Some(self.calc.records()))) {
-            Ok(()) => tf("Saved to {}", &[&path.display().to_string()]),
-            Err(e) => tf("Could not save: {}", &[&e.to_string()]),
+            Ok(()) => toast_for(
+                0,
+                &format!("{}\n{}", t("Settings have been successfully exported."), tf("(Saved to: {})", &[&path.display().to_string()])),
+                "",
+                5000,
+            ),
+            Err(_) => toast_for(1, t("Failed to export settings."), "", 5000),
         }
     }
 
@@ -490,14 +708,24 @@ impl App {
         }
     }
 
-    fn export(&self) -> String {
+    /// QCalc exportRecordsToCSV: a warning with nothing to export.
+    fn export(&self) {
+        if self.calc.records().is_empty() {
+            toast_for(2, t("There are no calculation records to export."), "", 5000);
+            return;
+        }
         let stamp = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map_or(0, |d| d.as_millis());
         let path = export_dir().join(format!("glasslet-records-{stamp}.csv"));
         match write_atomic(&path, &history::to_csv(self.calc.records())) {
-            Ok(()) => tf("Saved to {}", &[&path.display().to_string()]),
-            Err(e) => tf("Could not save: {}", &[&e.to_string()]),
+            Ok(()) => toast_for(
+                0,
+                &format!("{}\n{}", t("Calculation records have been successfully exported."), tf("(Saved to: {})", &[&path.display().to_string()])),
+                "",
+                5000,
+            ),
+            Err(_) => toast_for(1, t("Failed to export calculation records."), "", 5000),
         }
     }
 }
@@ -597,6 +825,13 @@ fn press(app: &mut App, ui: &AppWindow, id: &str) -> Result<Option<String>, Stri
             Some(paste_field(app, sub)?)
         }
         "disabled" => Some(t("Disabled button").into()),
+        p if p.starts_with("rec-") => return record_action(app, ui, p),
+        p if p.starts_with("restore:") => {
+            if let Ok(id) = p[8..].parse() {
+                app.calc.restore_deleted(id);
+            }
+            None
+        }
         p if p.starts_with("long:") => {
             // QCalc handleLongPress: the other layer's key; an unlocked shift drops.
             let was = app.shift;
@@ -796,12 +1031,26 @@ fn history_action(app: &mut App, kind: &str, id: u64, text: &str) -> Option<Stri
             app.calc.undo_delete();
             None
         }
-        "clear" => {
-            app.calc.clear_records();
-            Some(t("History cleared").into())
+        // QCalc asks first; the answer comes back as "clear-yes" / "import-yes".
+        "clear" | "import" => {
+            app.confirm = Some(kind.to_string());
+            None
         }
-        "export" => Some(app.export()),
-        "import" => Some(app.import()),
+        "clear-yes" => {
+            app.calc.clear_records();
+            Some(t("Calculation records have been successfully cleared.").into())
+        }
+        "import-yes" => match app.import() {
+            Ok(m) => Some(m),
+            Err(e) => {
+                toast_for(1, &e, "", 5000);
+                None
+            }
+        },
+        "export" => {
+            app.export();
+            None
+        }
         _ => None,
     }
 }
@@ -1046,6 +1295,17 @@ fn apply_lang(app: &App, ui: &AppWindow) {
     x.set_undo_delete(t("Undo delete").into());
     x.set_use(t("Use").into());
     x.set_use_result(t("Use this result").into());
+    x.set_cancel(t("Cancel").into());
+    x.set_save(t("Save").into());
+    x.set_record_menu(t("Record menu").into());
+    x.set_close_search(t("Close search").into());
+    x.set_no_search_result(t("No search results.").into());
+    x.set_scroll_to_top(t("Scroll to top").into());
+    x.set_text_bigger(t("Larger text").into());
+    x.set_text_smaller(t("Smaller text").into());
+    x.set_text_size(t("Text size").into());
+    x.set_yes(t("Yes").into());
+    x.set_no(t("No").into());
     x.set_history(t("history").into());
     x.set_settings_word(t("settings").into());
     x.set_help(t("Help").into());
@@ -1262,7 +1522,6 @@ fn chose(app: &mut App, id: &str) -> Option<String> {
     let pick = app.picker.take();
     app.pick_query.clear();
     if id.is_empty() {
-        app.reset_armed = false;
         return None;
     }
     if pick == Some(Pick::Menu) {
@@ -1397,7 +1656,7 @@ fn settings_rows(app: &App) -> Vec<(&'static str, &'static str, String)> {
         ("import", "Import from the clipboard", t("CSV or JSON").into()),
         ("keys", "Keyboard shortcuts", String::new()),
         ("about", "About Glasslet", format!("v{}", env!("CARGO_PKG_VERSION"))),
-        ("reset", "Reset settings", if app.reset_armed { t("Choose again to reset").into() } else { String::new() }),
+        ("reset", "Reset settings", String::new()),
     ]
 }
 
@@ -1415,9 +1674,6 @@ fn setting(app: &mut App, id: &str) -> Option<String> {
         ("manage", Some(2)) => "import",
         _ => id,
     };
-    if id != "reset" {
-        app.reset_armed = false;
-    }
     match id {
         "group-unit" if index.is_some() => app.prefs.format_mut(mode).grouping_unit = if index == Some(1) { 4 } else { 3 },
         "places" if index.is_some() => app.prefs.format_mut(mode).decimal_level = index.unwrap_or(0) as i8 - 1,
@@ -1471,20 +1727,35 @@ fn setting(app: &mut App, id: &str) -> Option<String> {
             app.prefs.glass_opacity = GLASS_OPACITY[(i + 1) % GLASS_OPACITY.len()];
         }
         "init" => app.prefs.init_panel = !app.prefs.init_panel,
-        "export" => return Some(app.export_settings()),
-        "import" => return Some(app.import()),
-        "reset" if !app.reset_armed => {
-            app.reset_armed = true;
-            return Some(t("Choose Reset again to confirm; history stays").into());
+        "export" => {
+            app.export_settings();
+            return None;
+        }
+        // QCalc asks first (yes/no dialog); "…-yes" is the answer.
+        "import" => {
+            app.confirm = Some("settings-import".into());
+            return None;
         }
         "reset" => {
-            app.reset_armed = false;
+            app.confirm = Some("reset".into());
+            return None;
+        }
+        "settings-import-yes" => {
+            return match app.import() {
+                Ok(m) => Some(m),
+                Err(e) => {
+                    toast_for(1, &e, "", 5000);
+                    None
+                }
+            };
+        }
+        "reset-yes" => {
             let window = app.prefs.window;
             app.prefs = Prefs { window, ..Prefs::default() };
             app.lang_changed = true;
             app.shift = Shift::default();
             app.apply_mode();
-            return Some(t("Settings reset").into());
+            return Some(t("Settings have been successfully reset.").into());
         }
         _ => {}
     }
@@ -1793,15 +2064,31 @@ fn refresh(ui: &AppWindow, app: &App, error: Option<String>, notice: Option<Stri
         .map(|r| format!("{} = {}", r.expression_with(&|s| app.num(s)), app.num(&r.result)).into())
         .collect();
     ui.set_history(ModelRc::new(VecModel::from(lines)));
+    // QCalc searches the memo, the shown calculation and the time, and only
+    // while the search bar is open.
+    let q = if ui.get_search_shown() { app.query.trim().to_lowercase() } else { String::new() };
     let items: Vec<HistoryItem> = calc
         .records()
         .iter()
-        .filter(|r| r.matches(&app.query))
-        .map(|r| HistoryItem {
-            id: r.id as i32,
-            expr: r.expression_with(&|s| app.num(s)).into(),
-            result: app.num(&r.result).into(),
-            memo: r.memo.clone().into(),
+        .filter_map(|r| {
+            let expr = r.expression_with(&|s| app.num(s));
+            let result = format!("= {}", record_result(app, &r.result, false));
+            let time = datetime(r.timestamp);
+            let hit = |s: &str| s.to_lowercase().contains(&q);
+            if !(q.is_empty() || r.matches(&q) || hit(&expr) || hit(&result) || hit(&time) || hit(&r.memo)) {
+                return None;
+            }
+            Some(HistoryItem {
+                id: r.id as i32,
+                memo_st: marked(&r.memo, &q),
+                expr_st: marked(&expr, &q),
+                result_st: marked(&result, &q),
+                time_st: marked(&time, &q),
+                expr: expr.into(),
+                result: result.into(),
+                memo: r.memo.clone().into(),
+                time: time.into(),
+            })
         })
         .collect();
     ui.set_records(ModelRc::new(VecModel::from(items)));
@@ -2029,6 +2316,9 @@ fn main() -> Result<(), slint::PlatformError> {
                 if std::mem::take(&mut a.focus_picker) {
                     ui.invoke_open_picker();
                 }
+                if std::mem::take(&mut a.edit_formula) {
+                    ui.invoke_edit_formula();
+                }
                 a.save();
             }
             used
@@ -2065,10 +2355,52 @@ fn main() -> Result<(), slint::PlatformError> {
             if kind == "delete" {
                 // QCalc: a warning with Undo for 8 s.
                 notice = None;
-                toast(2, t("Record deleted."), "undo");
+                toast(2, t("Record deleted."), &format!("restore:{id}"));
+            }
+            refresh(&ui, &a, None, notice);
+            if let Some(id) = a.confirm.take() {
+                show_confirm(&ui, &id);
+            }
+            a.save();
+        }
+    });
+    ui.on_confirm_chose({
+        let app = app.clone();
+        let weak = ui.as_weak();
+        move |id, yes| {
+            let Some(ui) = weak.upgrade() else { return };
+            if !yes {
+                return;
+            }
+            let mut a = app.borrow_mut();
+            let answer = format!("{id}-yes");
+            let notice = if matches!(id.as_str(), "reset" | "settings-import") {
+                let n = setting(&mut a, &answer);
+                a.apply_window(&ui);
+                n
+            } else {
+                history_action(&mut a, &answer, 0, "")
+            };
+            if std::mem::take(&mut a.lang_changed) {
+                apply_lang(&a, &ui);
             }
             refresh(&ui, &a, None, notice);
             a.save();
+        }
+    });
+    ui.on_record_menu({
+        let app = app.clone();
+        let weak = ui.as_weak();
+        move |id, x, y| {
+            let Some(ui) = weak.upgrade() else { return };
+            let items = record_menu(&app.borrow(), id as u64);
+            if items.is_empty() {
+                return;
+            }
+            ui.set_popup_items(ModelRc::new(VecModel::from(items)));
+            ui.set_popup_x(x);
+            ui.set_popup_y(y);
+            ui.set_popup_open(true);
         }
     });
     TOASTS.with(|m| ui.set_toasts(ModelRc::from(m.clone())));
@@ -2200,6 +2532,9 @@ fn main() -> Result<(), slint::PlatformError> {
                 apply_lang(&a, &ui);
             }
             refresh(&ui, &a, None, notice);
+            if let Some(id) = a.confirm.take() {
+                show_confirm(&ui, &id);
+            }
             if std::mem::take(&mut a.focus_picker) {
                 ui.invoke_open_picker();
             }
@@ -2326,7 +2661,7 @@ fn main() -> Result<(), slint::PlatformError> {
 
 #[cfg(test)]
 mod tests {
-    use super::{key_id, percent_decode};
+    use super::{datetime, key_id, marked_md, percent_decode};
     use glasslet_core::keys::{Mode, Shift};
 
     #[test]
@@ -2354,6 +2689,22 @@ mod tests {
         let r = |t| key_id(t, false, false, s, Mode::Radix);
         assert_eq!(r("\\").as_deref(), Some("radix-swap"));
         assert_eq!(r("j").as_deref(), Some("and"));
+    }
+
+    #[test]
+    fn marked_text_parses() {
+        for (text, q) in [("1 + 2 × (3)", "2"), ("-5", ""), ("= 15", "15"), ("<b>#1 a_b *x*", "a_b"), ("메모 Memo", "memo"), ("x\ny", "y")] {
+            let md = marked_md(text, q);
+            assert!(slint::StyledText::from_markdown(&md).is_ok(), "{text:?} → {md:?}");
+            assert_eq!(md.contains("<u>"), !q.is_empty(), "{md}");
+        }
+    }
+
+    #[test]
+    fn local_time_format() {
+        let s = datetime(0);
+        assert_eq!(s.len(), "1970-01-01 00:00:00.000".len(), "{s}");
+        assert!(s.ends_with(".000"));
     }
 
     #[test]

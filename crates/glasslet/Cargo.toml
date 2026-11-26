@@ -14,5 +14,9 @@ slint = { version = "1.19", default-features = false, features = ["std", "compat
 ureq = { version = "3.5.2", default-features = false, features = ["native-tls"] }
 x11rb = "0.13"
 
+# Local time for history timestamps (already in the tree via winit/arboard).
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
 [build-dependencies]
 slint-build = "1.19"

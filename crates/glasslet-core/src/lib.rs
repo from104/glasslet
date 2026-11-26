@@ -309,8 +309,9 @@ pub struct Calculator {
     word_size: u32,
     /// Set when a bit operation replaced the number by |x| floored.
     notice: Option<Notice>,
-    /// The last deleted record and where it was, for undo.
-    deleted: Option<(usize, Record)>,
+    /// Deleted records, newest last, for undo (each delete's toast can put
+    /// its own record back).
+    deleted: Vec<Record>,
 }
 
 impl Default for Calculator {
@@ -335,7 +336,7 @@ impl Calculator {
             radix: 10,
             word_size: 32,
             notice: None,
-            deleted: None,
+            deleted: Vec::new(),
         }
     }
 
@@ -443,7 +444,7 @@ impl Calculator {
     pub fn reset(&mut self) {
         let records = std::mem::take(&mut self.records);
         let memory = self.memory.take();
-        let (next_id, deleted) = (self.next_id, self.deleted.take());
+        let (next_id, deleted) = (self.next_id, std::mem::take(&mut self.deleted));
         let (radix, word_size) = (self.radix, self.word_size);
         *self = Self::new();
         self.radix = radix;
@@ -456,7 +457,7 @@ impl Calculator {
 
     pub fn clear_records(&mut self) {
         self.records.clear();
-        self.deleted = None;
+        self.deleted.clear();
     }
 
     /// Restore saved memory (persistence, settings import).
@@ -473,7 +474,7 @@ impl Calculator {
             r.id = self.next_id;
             self.next_id += 1;
         }
-        self.deleted = None;
+        self.deleted.clear();
     }
 
     pub fn record(&self, id: u64) -> Option<&Record> {
@@ -493,7 +494,10 @@ impl Calculator {
     pub fn delete_record(&mut self, id: u64) -> bool {
         match self.records.iter().position(|r| r.id == id) {
             Some(i) => {
-                self.deleted = Some((i, self.records.remove(i)));
+                self.deleted.push(self.records.remove(i));
+                if self.deleted.len() > 20 {
+                    self.deleted.remove(0);
+                }
                 true
             }
             None => false,
@@ -501,19 +505,42 @@ impl Calculator {
     }
 
     pub fn can_undo_delete(&self) -> bool {
-        self.deleted.is_some()
+        !self.deleted.is_empty()
     }
 
     /// Put back the last deleted record. Returns whether there was one.
     pub fn undo_delete(&mut self) -> bool {
-        match self.deleted.take() {
-            Some((i, r)) => {
-                self.records.insert(i.min(self.records.len()), r);
-                self.records.truncate(MAX_RECORDS);
+        match self.deleted.pop() {
+            Some(r) => {
+                self.put_back(r);
                 true
             }
             None => false,
         }
+    }
+
+    /// Put back the deleted record `id` where it was (QCalc restoreRecord).
+    pub fn restore_deleted(&mut self, id: u64) -> bool {
+        let Some(k) = self.deleted.iter().position(|r| r.id == id) else { return false };
+        let r = self.deleted.remove(k);
+        self.put_back(r);
+        true
+    }
+
+    /// Ids grow with time and the list is newest first, so a record goes
+    /// back before the first older one (right even when undone out of order).
+    fn put_back(&mut self, r: Record) {
+        let at = self.records.iter().position(|x| x.id < r.id).unwrap_or(self.records.len());
+        self.records.insert(at, r);
+        self.records.truncate(MAX_RECORDS);
+    }
+
+    /// Put a number in the display to keep typing on (QCalc offBufferReset:
+    /// a history result loaded into the calculator).
+    pub fn set_number(&mut self, raw: &str) {
+        self.current = parse(raw);
+        self.buffer_reset = false;
+        self.sync_to_buffer();
     }
 
     /// Load a number into the display as a result (history → calculator).
@@ -1161,6 +1188,23 @@ mod tests {
         assert_eq!(filter_number("-1,234 $", 10), "-1234");
         assert_eq!(filter_number("abc", 10), "");
         assert_eq!(filter_number(".", 10), "");
+    }
+
+    #[test]
+    fn each_delete_restores_its_own_record() {
+        let mut c = Calculator::new();
+        for _ in 0..3 {
+            c.add_digit(2).unwrap();
+            c.unary(UnaryOp::Square).unwrap();
+        }
+        let ids: Vec<u64> = c.records().iter().map(|r| r.id).collect();
+        c.delete_record(ids[0]);
+        c.delete_record(ids[2]);
+        assert!(c.restore_deleted(ids[0]));
+        assert_eq!(c.records().iter().map(|r| r.id).collect::<Vec<_>>(), vec![ids[0], ids[1]]);
+        assert!(c.undo_delete());
+        assert_eq!(c.records().iter().map(|r| r.id).collect::<Vec<_>>(), ids);
+        assert!(!c.restore_deleted(ids[0]));
     }
 
     #[test]

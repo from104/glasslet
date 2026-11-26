@@ -1533,6 +1533,7 @@ version = "0.1.0"
 dependencies = [
  "arboard",
  "glasslet-core",
+ "libc",
  "raw-window-handle",
  "slint",
  "slint-build",

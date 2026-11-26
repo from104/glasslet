@@ -299,3 +299,42 @@ Memory recalled.	메모리를 불러왔습니다.
 Memory cleared.	메모리를 초기화했습니다.								
 Record deleted.	기록을 삭제했습니다.								
 Disabled button	비활성화된 버튼								
+Cancel	취소								
+Save	저장								
+Record menu	기록 메뉴								
+Close search	검색창 닫기								
+No search results.	검색 결과가 없습니다.								
+Scroll to top	맨 위로 스크롤								
+Larger text	글자 크게								
+Smaller text	글자 작게								
+Text size	글자 크기								
+Yes	예								
+No	아니오								
+There are no calculation records to export.	내보낼 계산 기록이 없습니다.								
+Calculation records have been successfully exported.	계산 기록을 성공적으로 내보냈습니다.								
+(Saved to: {})	(저장 경로: {})								
+Failed to export calculation records.	계산 기록 내보내기에 실패했습니다.								
+Calculation records have been successfully imported.	계산 기록을 성공적으로 불러왔습니다.								
+Failed to import calculation records. The file may be corrupt or in the wrong format.	계산 기록 불러오기에 실패했습니다. 파일이 손상되었거나 형식이 올바르지 않습니다.								
+Calculation records have been successfully cleared.	계산 기록이 성공적으로 초기화되었습니다.								
+Confirm Clear Records	계산 기록 초기화 확인								
+Are you sure you want to clear all calculation records? This action cannot be undone.	정말로 모든 계산 기록을 초기화하시겠습니까? 이 작업은 되돌릴 수 없습니다.								
+Confirm Import Records	계산 기록 불러오기 확인								
+Are you sure you want to overwrite current calculation records with the ones from the selected file?	현재 계산 기록을 덮어쓰고 선택한 파일의 기록으로 교체하시겠습니까?								
+Confirm Reset	설정 초기화 확인								
+Are you sure you want to reset all settings? This action cannot be undone.	정말로 모든 설정을 초기화하시겠습니까? 이 작업은 되돌릴 수 없습니다.								
+Confirm Import	설정 불러오기 확인								
+Are you sure you want to overwrite current settings with the ones from the selected file?	현재 설정을 덮어쓰고 선택한 파일의 설정으로 교체하시겠습니까?								
+Settings have been successfully reset.	설정이 성공적으로 초기화되었습니다.								
+Settings have been successfully imported.	설정을 성공적으로 불러왔습니다.								
+Settings have been successfully exported.	설정을 성공적으로 내보냈습니다.								
+Failed to export settings.	설정 내보내기에 실패했습니다.								
+Copied to clipboard.	클립보드에 복사되었습니다.								
+Failed to copy to clipboard.	클립보드 복사에 실패했습니다.								
+Copy memo	메모 복사								
+Copy time	시간 복사								
+Copy expression	수식 복사								
+Load to formula field	수식 필드에 불러오기								
+Load to main panel	메인 패널에 불러오기								
+Load to sub panel	서브 패널에 불러오기								
+Delete result	결과 삭제								

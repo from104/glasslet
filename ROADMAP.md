@@ -57,6 +57,7 @@ Each item is checked against QCalc's behaviour and tests, which are the oracle.
 - [ ] Refract the ghost face during a mode swipe, the page panel and the select boxes
 - [x] KDE Plasma: ask KWin to blur behind the window (`_KDE_NET_WM_BLUR_BEHIND_REGION`); untested on KDE
 - [ ] GNOME: the desktop behind the window is only seen through the opacity; GNOME gives apps no blur request (기현님 to choose: own small extension or Blur my Shell)
+- [ ] Windows (explored, not built): blur behind via DWM Acrylic (Win11 22H2+) or `SetWindowCompositionAttribute` (Win10), e.g. the `window-vibrancy` crate on the winit handle; some Win11 builds stutter on drag/resize. Refracting the desktop itself would need capture with our window excluded (`WDA_EXCLUDEFROMCAPTURE`, Win10 2004+) fed to the shader: possible, heavy. macOS: vibrancy through the same crate
 - Size: 14.6 MB
 
 ## Window (기현님, 2026-11-26)

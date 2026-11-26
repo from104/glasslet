@@ -1903,15 +1903,21 @@ fn main() -> Result<(), slint::PlatformError> {
     });
 
     // The window exists once the loop runs.
-    slint::Timer::single_shot(std::time::Duration::ZERO, {
-        let app = app.clone();
-        let weak = ui.as_weak();
-        move || {
-            if let Some(ui) = weak.upgrade() {
-                app.borrow_mut().apply_window(&ui);
+    // X11 drops the "above" request for a window not yet mapped, so give
+    // it a moment after the loop starts, then set it again to be sure.
+    for ms in [50, 400] {
+        slint::Timer::single_shot(std::time::Duration::from_millis(ms), {
+            let app = app.clone();
+            let weak = ui.as_weak();
+            move || {
+                if let Some(ui) = weak.upgrade() {
+                    let mut a = app.borrow_mut();
+                    a.on_top_applied = None;
+                    a.apply_window(&ui);
+                }
             }
-        }
-    });
+        });
+    }
     apply_lang(&app.borrow(), &ui);
     refresh(&ui, &app.borrow(), None, None);
     ui.run()

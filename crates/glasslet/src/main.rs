@@ -12,6 +12,7 @@ use glasslet_core::format::Prefs;
 use glasslet_core::history;
 use glasslet_core::keys::{self, Mode, Shift};
 use glasslet_core::currency::{self, Rates};
+use glasslet_core::i18n::{self, t, tf};
 use glasslet_core::radix;
 use glasslet_core::units;
 use glasslet_core::formula::{self, Input};
@@ -208,8 +209,8 @@ impl App {
 
     fn copy(&mut self, text: &str) -> &'static str {
         match self.clipboard().map(|c| c.set_text(text.to_string())) {
-            Some(Ok(())) => "Copied",
-            _ => "Could not copy",
+            Some(Ok(())) => t("Copied"),
+            _ => t("Could not copy"),
         }
     }
 
@@ -220,13 +221,13 @@ impl App {
     /// Import from the clipboard: history CSV or settings JSON as text, or
     /// the path / `file://` URI of such a file (what a file manager copies).
     fn import(&mut self) -> String {
-        let Some(text) = self.paste_text() else { return "Clipboard is empty".into() };
+        let Some(text) = self.paste_text() else { return t("Clipboard is empty").into() };
         let first = text.lines().next().unwrap_or("").trim();
         let path = first.strip_prefix("file://").map(percent_decode).unwrap_or_else(|| first.to_string());
         let body = if Path::new(&path).is_file() {
             match std::fs::read_to_string(&path) {
                 Ok(b) => b,
-                Err(e) => return format!("Could not read the file: {e}"),
+                Err(e) => return tf("Could not read the file: {}", &[&e.to_string()]),
             }
         } else {
             text
@@ -234,7 +235,7 @@ impl App {
         if let Ok(records) = history::from_csv(&body) {
             let n = records.len();
             self.calc.load_records(records);
-            return format!("Imported {n} records");
+            return tf("Imported {} records", &[&n.to_string()]);
         }
         let mut prefs = self.prefs.clone();
         match prefs.merge_json(&body) {
@@ -246,9 +247,9 @@ impl App {
                 if let Some(rs) = records {
                     self.calc.load_records(rs);
                 }
-                "Settings imported".into()
+                t("Settings imported").into()
             }
-            Err(_) => "Copy a QCalc/Glasslet CSV or JSON file first".into(),
+            Err(_) => t("Copy a QCalc/Glasslet CSV or JSON file first").into(),
         }
     }
 
@@ -256,8 +257,8 @@ impl App {
     fn export_settings(&self) -> String {
         let path = export_dir().join(format!("glasslet-settings-{}.json", now_ms()));
         match write_atomic(&path, &self.prefs.to_json(Some(self.calc.records()))) {
-            Ok(()) => format!("Saved to {}", path.display()),
-            Err(e) => format!("Could not save: {e}"),
+            Ok(()) => tf("Saved to {}", &[&path.display().to_string()]),
+            Err(e) => tf("Could not save: {}", &[&e.to_string()]),
         }
     }
 
@@ -282,8 +283,8 @@ impl App {
             .map_or(0, |d| d.as_millis());
         let path = export_dir().join(format!("glasslet-records-{stamp}.csv"));
         match write_atomic(&path, &history::to_csv(self.calc.records())) {
-            Ok(()) => format!("Saved to {}", path.display()),
-            Err(e) => format!("Could not save: {e}"),
+            Ok(()) => tf("Saved to {}", &[&path.display().to_string()]),
+            Err(e) => tf("Could not save: {}", &[&e.to_string()]),
         }
     }
 }
@@ -333,7 +334,7 @@ fn press(app: &mut App, ui: &AppWindow, id: &str) -> Result<Option<String>, Stri
                 app.calc.paste(&t);
                 None
             }
-            _ => Some("Nothing to paste".into()),
+            _ => Some(t("Nothing to paste").into()),
         },
         "undo" => {
             app.calc.undo_delete();
@@ -363,7 +364,7 @@ fn press(app: &mut App, ui: &AppWindow, id: &str) -> Result<Option<String>, Stri
         }
         m if m.starts_with("mode:") => {
             let Some(mode) = Mode::from_name(&m[5..]).filter(|m| mode_available(*m)) else {
-                return Ok(Some("Not ported yet".into()));
+                return Ok(Some(t("Not ported yet").into()));
             };
             app.prefs.mode = mode;
             app.apply_mode();
@@ -396,11 +397,11 @@ fn press(app: &mut App, ui: &AppWindow, id: &str) -> Result<Option<String>, Stri
         }
         "rates" => {
             if app.fetching {
-                Some("Updating rates…".into())
+                Some(t("Updating rates…").into())
             } else {
                 fetch_rates(ui.as_weak());
                 app.fetching = true;
-                Some("Updating rates…".into())
+                Some(t("Updating rates…").into())
             }
         }
         "unit-swap" => {
@@ -479,7 +480,7 @@ fn history_action(app: &mut App, kind: &str, id: u64, text: &str) -> Option<Stri
         }
         "delete" => {
             app.calc.delete_record(id);
-            Some("Deleted — Undo puts it back".into())
+            Some(t("Deleted — Undo puts it back").into())
         }
         "undo" => {
             app.calc.undo_delete();
@@ -487,7 +488,7 @@ fn history_action(app: &mut App, kind: &str, id: u64, text: &str) -> Option<Stri
         }
         "clear" => {
             app.calc.clear_records();
-            Some("History cleared".into())
+            Some(t("History cleared").into())
         }
         "export" => Some(app.export()),
         "import" => Some(app.import()),
@@ -614,6 +615,21 @@ fn hint(k: &str) -> &str {
     }
 }
 
+/// A category's name in the current language.
+fn cat_name(c: &units::Category) -> &'static str {
+    i18n::name(&format!("cat.{}", c.id)).unwrap_or(c.name)
+}
+
+/// A unit's description in the current language.
+fn unit_desc(c: &units::Category, u: &units::Unit) -> &'static str {
+    i18n::name(&format!("unit.{}.{}", c.id, u.id)).unwrap_or(u.desc)
+}
+
+/// A currency's name in the current language.
+fn cur_name(id: &str) -> &'static str {
+    i18n::name(&format!("cur.{id}")).or_else(|| currency::info(id).map(|c| c.1)).unwrap_or("")
+}
+
 fn conv(id: &str, label: &str, spoken: &str) -> ConvButton {
     ConvButton { id: id.into(), label: label.into(), spoken: spoken.into() }
 }
@@ -671,7 +687,7 @@ fn picker_list(app: &App, pick: Pick) -> (String, Vec<PickItem>, String) {
     let (from, to) = up.pair();
     match pick {
         Pick::Help => (
-            "Functions".into(),
+            t("Functions").into(),
             formula::FUNCTIONS
                 .iter()
                 .map(|(n, _, _, d)| (format!("{n}("), *d))
@@ -682,45 +698,48 @@ fn picker_list(app: &App, pick: Pick) -> (String, Vec<PickItem>, String) {
             String::new(),
         ),
         Pick::Settings => (
-            "Settings".into(),
+            t("Settings").into(),
             settings_rows(app)
                 .into_iter()
-                .filter(|(_, l, v)| hit(l, v))
-                .map(|(id, l, v)| item(id, l, &v))
+                .filter(|(_, l, v)| hit(t(l), v))
+                .map(|(id, l, v)| item(id, t(l), &v))
                 .collect(),
             String::new(),
         ),
         Pick::Tint => (
-            "Tint".into(),
+            t("Tint").into(),
             glasslet_core::format::TINTS
                 .iter()
                 .enumerate()
                 .filter(|(_, n)| hit(n, ""))
-                .map(|(i, n)| item(&i.to_string(), n, if i < 4 { "Glasslet" } else { "from QCalc" }))
+                .map(|(i, n)| item(&i.to_string(), n, if i < 4 { "Glasslet" } else { t("from QCalc") }))
                 .collect(),
             app.prefs.tint.rem_euclid(13).to_string(),
         ),
         Pick::CurFrom | Pick::CurTo => (
-            if pick == Pick::CurFrom { "From" } else { "To" }.into(),
+            t(if pick == Pick::CurFrom { "From" } else { "To" }).into(),
             app.rates
                 .available()
-                .filter(|c| hit(c.0, c.1))
-                .map(|c| item(c.0, c.0, &format!("{} {}", c.1, if c.2 != c.0 { c.2 } else { "" })))
+                .filter(|c| hit(c.0, cur_name(c.0)) || hit(c.1, ""))
+                .map(|c| item(c.0, c.0, &format!("{} {}", cur_name(c.0), if c.2 != c.0 { c.2 } else { "" })))
                 .collect(),
             if pick == Pick::CurFrom { app.prefs.currency.source.clone() } else { app.prefs.currency.target.clone() },
         ),
         Pick::Category => (
-            "Category".into(),
+            t("Category").into(),
             units::CATEGORIES
                 .iter()
-                .filter(|c| hit(c.name, c.id))
-                .map(|c| item(c.id, c.name, &format!("{} units", c.units.len())))
+                .filter(|c| hit(cat_name(c), c.id))
+                .map(|c| item(c.id, cat_name(c), &tf("{} units", &[&c.units.len().to_string()])))
                 .collect(),
             up.category().id.into(),
         ),
         Pick::UnitFrom | Pick::UnitTo => (
-            if pick == Pick::UnitFrom { "From" } else { "To" }.into(),
-            up.category().units.iter().filter(|u| hit(u.id, u.desc)).map(|u| item(u.id, u.id, u.desc)).collect(),
+            t(if pick == Pick::UnitFrom { "From" } else { "To" }).into(),
+            {
+                let c = up.category();
+                c.units.iter().filter(|u| hit(u.id, unit_desc(c, u)) || hit(u.desc, "")).map(|u| item(u.id, u.id, unit_desc(c, u))).collect()
+            },
             if pick == Pick::UnitFrom { from } else { to }.into(),
         ),
     }
@@ -766,21 +785,21 @@ const PLACES: [&str; 7] = ["Auto", "0", "2", "4", "6", "8", "16"];
 fn settings_rows(app: &App) -> Vec<(&'static str, &'static str, String)> {
     let p = &app.prefs;
     let f = p.format_for(app.mode());
-    let on = |b: bool| if b { "On" } else { "Off" }.to_string();
+    let on = |b: bool| t(if b { "On" } else { "Off" }).to_string();
     let scope = if p.per_mode { format!(" ({})", app.mode().name()) } else { String::new() };
     vec![
         ("tint", "Tint", glasslet_core::format::TINTS[p.tint.rem_euclid(13) as usize].to_string()),
         ("per-mode", "Number format per mode", on(p.per_mode)),
         ("grouping", "Group digits", on(f.use_grouping) + &scope),
         ("group-unit", "Digits per group", format!("{}{scope}", f.grouping_unit)),
-        ("places", "Decimal places", format!("{}{scope}", PLACES[(f.decimal_level + 1) as usize])),
-        ("font", "History text size", ["Small", "Medium", "Large"][p.record_font_size.min(2) as usize].into()),
+        ("places", "Decimal places", format!("{}{scope}", t(PLACES[(f.decimal_level + 1) as usize]))),
+        ("font", "History text size", t(["Small", "Medium", "Large"][p.record_font_size.min(2) as usize]).into()),
         ("key-labels", "Show key letters", on(p.show_key_labels)),
         ("top", "Always on top", on(p.always_on_top)),
         ("init", "Start at 0", on(p.init_panel)),
-        ("export", "Export settings and history", "to Downloads".into()),
-        ("import", "Import from the clipboard", "CSV or JSON".into()),
-        ("reset", "Reset settings", if app.reset_armed { "Choose again to reset".into() } else { String::new() }),
+        ("export", "Export settings and history", t("to Downloads").into()),
+        ("import", "Import from the clipboard", t("CSV or JSON").into()),
+        ("reset", "Reset settings", if app.reset_armed { t("Choose again to reset").into() } else { String::new() }),
     ]
 }
 
@@ -816,7 +835,7 @@ fn setting(app: &mut App, id: &str) -> Option<String> {
         "import" => return Some(app.import()),
         "reset" if !app.reset_armed => {
             app.reset_armed = true;
-            return Some("Choose Reset again to confirm; history stays".into());
+            return Some(t("Choose Reset again to confirm; history stays").into());
         }
         "reset" => {
             app.reset_armed = false;
@@ -824,7 +843,7 @@ fn setting(app: &mut App, id: &str) -> Option<String> {
             app.prefs = Prefs { window, ..Prefs::default() };
             app.shift = Shift::default();
             app.apply_mode();
-            return Some("Settings reset".into());
+            return Some(t("Settings reset").into());
         }
         _ => {}
     }
@@ -903,38 +922,38 @@ fn refresh(ui: &AppWindow, app: &App, error: Option<String>, notice: Option<Stri
     let bar: Vec<ConvButton> = match mode {
         Mode::Radix => {
             let label = |r: u32| radix::name(r).to_uppercase();
-            let ws = if rp.word_size == 0 { "∞ bit".to_string() } else { format!("{} bit", rp.word_size) };
+            let ws = tf("{} bit", &[&if rp.word_size == 0 { "∞".to_string() } else { rp.word_size.to_string() }]);
             vec![
-                conv("radix-src", &label(rp.source), &format!("Input base {}, change", label(rp.source))),
-                conv("radix-swap", "⇄", "Swap bases"),
-                conv("radix-tgt", &label(rp.target), &format!("Shown base {}, change", label(rp.target))),
-                conv("word", &ws, &format!("Word size {ws}, change")),
+                conv("radix-src", &label(rp.source), &tf("Input base {}, change", &[&label(rp.source)])),
+                conv("radix-swap", "⇄", t("Swap bases")),
+                conv("radix-tgt", &label(rp.target), &tf("Shown base {}, change", &[&label(rp.target)])),
+                conv("word", &ws, &tf("Word size {}, change", &[&ws])),
             ]
         }
         Mode::Unit => {
             let c = up.category();
-            let desc = |u: &str| c.unit(u).map_or("", |u| u.desc);
+            let desc = |u: &str| c.unit(u).map_or("", |u| unit_desc(c, u));
             vec![
-                conv("pick-cat", c.name, &format!("Category {}, change", c.name)),
-                conv("pick-src", from, &format!("From {}, change", desc(from))),
-                conv("unit-swap", "⇄", "Swap units"),
-                conv("pick-tgt", to, &format!("To {}, change", desc(to))),
+                conv("pick-cat", cat_name(c), &tf("Category {}, change", &[cat_name(c)])),
+                conv("pick-src", from, &tf("From {}, change", &[desc(from)])),
+                conv("unit-swap", "⇄", t("Swap units")),
+                conv("pick-tgt", to, &tf("To {}, change", &[desc(to)])),
             ]
         }
         Mode::Currency => {
-            let name = |id: &str| currency::info(id).map_or("", |c| c.1);
+            let name = cur_name;
             let when = if app.fetching {
-                "updating…".to_string()
+                t("updating…").to_string()
             } else if app.rates.fetched_at == 0 {
-                format!("rates {}", &currency::FALLBACK_DATE[..10])
+                tf("rates {}", &[&currency::FALLBACK_DATE[..10]])
             } else {
-                format!("rates {}", date_of(app.rates.fetched_at))
+                tf("rates {}", &[&date_of(app.rates.fetched_at)])
             };
             vec![
-                conv("cur-src", &cp.source, &format!("From {}, change", name(&cp.source))),
-                conv("cur-swap", "⇄", "Swap currencies"),
-                conv("cur-tgt", &cp.target, &format!("To {}, change", name(&cp.target))),
-                conv("rates", &when, &format!("Exchange rates from {when}, update")),
+                conv("cur-src", &cp.source, &tf("From {}, change", &[name(&cp.source)])),
+                conv("cur-swap", "⇄", t("Swap currencies")),
+                conv("cur-tgt", &cp.target, &tf("To {}, change", &[name(&cp.target)])),
+                conv("rates", &when, &tf("Exchange rates from {}, update", &[&when])),
             ]
         }
         _ => Vec::new(),
@@ -945,7 +964,7 @@ fn refresh(ui: &AppWindow, app: &App, error: Option<String>, notice: Option<Stri
     ui.set_picker_items(ModelRc::new(VecModel::from(items)));
     ui.set_picker_current(current.into());
     ui.set_mode(mode.name().into());
-    let tabs: Vec<ModeTab> = MODES.iter().map(|(m, l)| ModeTab { id: m.name().into(), label: (*l).into() }).collect();
+    let tabs: Vec<ModeTab> = MODES.iter().map(|(m, l)| ModeTab { id: m.name().into(), label: t(l).into() }).collect();
     ui.set_modes(ModelRc::new(VecModel::from(tabs)));
     let keys: Vec<KeyDef> = keys::layout(mode, app.shift.on)
         .iter()
@@ -1023,8 +1042,8 @@ fn main() -> Result<(), slint::PlatformError> {
             };
             if let Some(n) = a.calc.take_notice() {
                 notice = Some(match n {
-                    Notice::BitReady => "Made whole and positive for the bit operation".into(),
-                    Notice::BitDone => "Made whole and positive, then calculated".into(),
+                    Notice::BitReady => t("Made whole and positive for the bit operation").into(),
+                    Notice::BitDone => t("Made whole and positive, then calculated").into(),
                 });
             }
             if used {
@@ -1083,9 +1102,9 @@ fn main() -> Result<(), slint::PlatformError> {
                     if let Some(dir) = a.dir.clone() {
                         let _ = write_atomic(&dir.join(RATES), &a.rates.to_json());
                     }
-                    "Rates updated"
+                    t("Rates updated")
                 }
-                None => "Could not update rates; using saved rates",
+                None => t("Could not update rates; using saved rates"),
             };
             refresh(&ui, &a, None, Some(notice.into()));
         }

@@ -1,0 +1,535 @@
+key	ko	en	ja	zh	hi	de	es	fr	pt	ru
+cat.length	길이	Length	長さ	长度	लंबाई	Länge	Longitud	Longueur	Comprimento	Длина
+cat.area	넓이	Area	面積	面积	क्षेत्रफल	Fläche	Área	Surface	Área	Площадь
+cat.volume	부피	Volume	体積	体积	आयतन	Volumen	Volumen	Volume	Volume	Объём
+cat.weight	무게	Weight	重さ	重量	वज़न	Gewicht	Peso	Poids	Peso	Вес
+cat.angle	각도	Angle	角度	角度	कोण	Winkel	Ángulo	Angle	Ângulo	Угол
+cat.temp	온도	Temperature	温度	温度	तापमान	Temperatur	Temperatura	Température	Temperatura	Температура
+cat.energy	에너지	Energy	エネルギー	能量	ऊर्जा	Energie	Energía	Énergie	Energia	Энергия
+cat.force	힘	Force	力	力	बल	Kraft	Fuerza	Force	Força	Сила
+cat.time	시간	Time	時間	时间	समय	Zeit	Tiempo	Temps	Tempo	Время
+cat.speed	속도	Speed	速度	速度	गति	Geschwindigkeit	Velocidad	Vitesse	Velocidade	Скорость
+cat.pressure	압력	Pressure	圧力	压力	दबाव	Druck	Presión	Pression	Pressão	Давление
+cat.data	데이터	Data	データ	数据	डेटा	Daten	Datos	Données	Dados	Данные
+cat.frequency	주파수	Frequency	周波数	频率	आवृत्ति	Frequenz	Frecuencia	Fréquence	Frequência	Частота
+cat.luminance	휘도	Luminance	輝度	亮度	चमक	Leuchtdichte	Luminancia	Luminance	Luminância	Яркость
+cat.illuminance	조도	Illuminance	照度	照度	प्रदीप्ति	Beleuchtungsstärke	Iluminancia	Éclairement	Iluminância	Освещённость
+cat.electricCharge	전하량	Electric Charge	電荷	电荷	विद्युत आवेश	Elektrische Ladung	Carga eléctrica	Charge électrique	Carga elétrica	Электрический заряд
+unit.length.m	미터	Meter	メートル	米	मीटर	Meter	Metro	Mètre	Metro	Метр
+unit.length.km	킬로미터	Kilometer	キロメートル	千米	किलोमीटर	Kilometer	Kilómetro	Kilomètre	Quilômetro	Километр
+unit.length.cm	센티미터	Centimeter	センチメートル	厘米	सेंटीमीटर	Zentimeter	Centímetro	Centimètre	Centímetro	Сантиметр
+unit.length.mm	밀리미터	Millimeter	ミリメートル	毫米	मिलीमीटर	Millimeter	Milímetro	Millimètre	Milímetro	Миллиметр
+unit.length.μm	마이크로미터	Micrometer	マイクロメートル	微米	माइक्रोमीटर	Mikrometer	Micrómetro	Micromètre	Micrômetro	Микрометр
+unit.length.nm	나노미터	Nanometer	ナノメートル	纳米	नैनोमीटर	Nanometer	Nanómetro	Nanomètre	Nanômetro	Нанометр
+unit.length.pm	피코미터	Picometer	ピコメートル	皮米	पिकोमीटर	Pikometer	Picómetro	Picomètre	Picômetro	Пикометр
+unit.length.in	인치	Inch	インチ	英寸	इंच	Zoll	Pulgada	Pouce	Polegada	Дюйм
+unit.length.ft	피트	Foot	フィート	英尺	फ़ुट	Fuß	Pie	Pied	Pé	Фут
+unit.length.yd	야드	Yard	ヤード	码	गज़	Yard	Yarda	Yard	Jarda	Ярд
+unit.length.mi	마일	Mile	マイル	英里	मील	Meile	Milla	Mile	Milha	Миля
+unit.length.chi	치	Chi (Inch)	チ (寸)	寸	Chi (Inch)	Chi (Inch)	Chi (Inch)	Chi (Inch)	Chi (Polegada)	Чи (Дюйм)
+unit.length.chok	척	Chŏk (Foot)	チョク (尺)	尺	Chŏk (Foot)	Chŏk (Foot)	Chŏk (Foot)	Chŏk (Foot)	Chŏk (Pé)	Чок (Фут)
+unit.length.chg	장	Chang (Fathom)	チャン (丈)	丈	Chang (Fathom)	Chang (Fathom)	Chang (Fathom)	Chang (Fathom)	Chang (Braça)	Чанг (Сажень)
+unit.length.ri	리	Ri (Village Distance)	リ (里)	里	Ri (Village Distance)	Ri (Village Distance)	Ri (Village Distance)	Ri (Village Distance)	Ri (Distância de Aldeia)	Ри (Деревенское расстояние)
+unit.length.au	천문학적 단위	Astronomical Unit	天文単位	天文单位	खगोलीय इकाई	Astronomische Einheit	Unidad astronómica	Unité astronomique	Unidade astronômica	Астрономическая единица
+unit.length.ly	광년	Light Year	光年	光年	प्रकाश वर्ष	Lichtjahr	Año luz	Année-lumière	Ano-luz	Световой год
+unit.length.pc	파섹	Parsec	パーセク	秒差距	पारसेक	Parsec	Pársec	Parsec	Parsec	Парсек
+unit.area.m²	제곱미터	Square Meter	平方メートル	平方米	वर्ग मीटर	Quadratmeter	Metro cuadrado	Mètre carré	Metro quadrado	Квадратный метр
+unit.area.km²	제곱킬로미터	Square Kilometer	平方キロメートル	平方千米	वर्ग किलोमीटर	Quadratkilometer	Kilómetro cuadrado	Kilomètre carré	Quilômetro quadrado	Квадратный километр
+unit.area.cm²	제곱센티미터	Square Centimeter	平方センチメートル	平方厘米	वर्ग सेंटीमीटर	Quadratzentimeter	Centímetro cuadrado	Centimètre carré	Centímetro quadrado	Квадратный сантиметр
+unit.area.mm²	제곱밀리미터	Square Millimeter	平方ミリメートル	平方毫米	वर्ग मिलीमीटर	Quadratmillimeter	Milímetro cuadrado	Millimètre carré	Milímetro quadrado	Квадратный миллиметр
+unit.area.in²	제곱인치	Square Inch	平方インチ	平方英寸	वर्ग इंच	Quadratzoll	Pulgada cuadrada	Pouce carré	Polegada quadrada	Квадратный дюйм
+unit.area.ft²	제곱피트	Square Foot	平方フィート	平方英尺	वर्ग फ़ुट	Quadratfuß	Pie cuadrado	Pied carré	Pé quadrado	Квадратный фут
+unit.area.yd²	제곱야드	Square Yard	平方ヤード	平方码	वर्ग गज़	Quadratyard	Yarda cuadrada	Yard carré	Jarda quadrada	Квадратный ярд
+unit.area.mi²	제곱마일	Square Mile	平方マイル	平方英里	वर्ग मील	Quadratmeile	Milla cuadrada	Mile carré	Milha quadrada	Квадратная миля
+unit.area.ha	헥타르	Hectare	ヘクタール	公顷	हेक्टेयर	Hektar	Hectárea	Hectare	Hectare	Гектар
+unit.area.a	아르	Are	アール	公亩	एयर	Ar	Área	Are	Are	Ар
+unit.area.ac	에이커	Acre	エーカー	英亩	एकड़	Acre	Acre	Acre	Acre	Акр
+unit.area.py	평	Pyong (Square Meter)	坪 (平方メートル)	坪 (平方米)	Pyong (Square Meter)	Pyong (Square Meter)	Pyong (Square Meter)	Pyong (Square Meter)	Pyong (Metro Quadrado)	Пхён (Квадратный метр)
+unit.area.tb	단보	Tanbo (Are)	段歩 (アール)	段步 (公亩)	Tanbo (Are)	Tanbo (Are)	Tanbo (Are)	Tanbo (Are)	Tanbo (Are)	Танбо (Ар)
+unit.area.k	결	Kyŏl (Hectare)	結 (ヘクタール)	结 (公顷)	Kyŏl (Hectare)	Kyŏl (Hectare)	Kyŏl (Hectare)	Kyŏl (Hectare)	Kyŏl (Hectare)	Кёль (Гектар)
+unit.volume.m³	큐브미터	Cubic Meter	立方メートル	立方米	घन मीटर	Kubikmeter	Metro cúbico	Mètre cube	Metro cúbico	Кубический метр
+unit.volume.km³	큐브킬로미터	Cubic Kilometer	立方キロメートル	立方千米	घन किलोमीटर	Kubikkilometer	Kilómetro cúbico	Kilomètre cube	Quilômetro cúbico	Кубический километр
+unit.volume.cm³	큐브센티미터	Cubic Centimeter	立方センチメートル	立方厘米	घन सेंटीमीटर	Kubikzentimeter	Centímetro cúbico	Centimètre cube	Centímetro cúbico	Кубический сантиметр
+unit.volume.mm³	큐브밀리미터	Cubic Millimeter	立方ミリメートル	立方毫米	घन मिलीमीटर	Kubikmillimeter	Milímetro cúbico	Millimètre cube	Milímetro cúbico	Кубический миллиметр
+unit.volume.in³	큐브인치	Cubic Inch	立方インチ	立方英寸	घन इंच	Kubikzoll	Pulgada cúbica	Pouce cube	Polegada cúbica	Кубический дюйм
+unit.volume.ft³	큐브피트	Cubic Foot	立方フィート	立方英尺	घन फ़ुट	Kubikfuß	Pie cúbico	Pied cube	Pé cúbico	Кубический фут
+unit.volume.yd³	큐브야드	Cubic Yard	立方ヤード	立方码	घन गज़	Kubikyard	Yarda cúbica	Yard cube	Jarda cúbica	Кубический ярд
+unit.volume.mi³	큐브마일	Cubic Mile	立方マイル	立方英里	घन मील	Kubikmeile	Milla cúbica	Mile cube	Milha cúbica	Кубическая миля
+unit.volume.l	리터	Liter	リットル	升	लीटर	Liter	Litro	Litre	Litro	Литр
+unit.volume.ml	밀리리터	Milliliter	ミリリットル	毫升	मिलीलीटर	Milliliter	Mililitro	Millilitre	Mililitro	Миллилитр
+unit.volume.kl	킬로리터	Kiloliter	キロリットル	千升	किलोलीटर	Kiloliter	Kilolitro	Kilolitre	Quilolitro	Килолитр
+unit.volume.gal	갤런	Gallon	ガロン	加仑	गैलन	Gallone	Galón	Gallon	Galão	Галлон
+unit.volume.toe	되	Toe (Liter)	テ (升)	升	Toe (Liter)	Toe (Liter)	Toe (Liter)	Toe (Liter)	Toe (Litro)	Тое (Литр)
+unit.volume.mal	말	Mal (Decaliter)	マル (斗)	斗	Mal (Decaliter)	Mal (Decaliter)	Mal (Decaliter)	Mal (Decaliter)	Mal (Decalitro)	Маль (Декалитр)
+unit.volume.seom	섬	Sŏm (Hectoliter)	ソム (石)	石	Sŏm (Hectoliter)	Sŏm (Hectoliter)	Sŏm (Hectoliter)	Sŏm (Hectoliter)	Sŏm (Hectolitro)	Сом (Гектолитр)
+unit.weight.g	그램	Gram	グラム	克	ग्राम	Gramm	Gramo	Gramme	Grama	Грамм
+unit.weight.kg	킬로그램	Kilogram	キログラム	千克	किलोग्राम	Kilogramm	Kilogramo	Kilogramme	Quilograma	Килограмм
+unit.weight.mg	밀리그램	Milligram	ミリグラム	毫克	मिलीग्राम	Milligramm	Miligramo	Milligramme	Miligrama	Миллиграмм
+unit.weight.oz	온스	Ounce	オンス	盎司	आउंस	Unze	Onza	Once	Onça	Унция
+unit.weight.lb	파운드	Pound	ポンド	磅	पाउंड	Pfund	Libra	Livre	Libra	Фунт
+unit.weight.ton	톤	Ton	トン	吨	टन	Tonne	Tonelada	Tonne	Tonelada	Тонна
+unit.weight.geun	근	Geun (Catty)	グン (斤)	斤	Geun (Catty)	Geun (Catty)	Geun (Catty)	Geun (Catty)	Geun (Catty)	Гын (Катти)
+unit.weight.nyang	냥	Nyang (Tael)	ニャン (両)	两	Nyang (Tael)	Nyang (Tael)	Nyang (Tael)	Nyang (Tael)	Nyang (Tael)	Нян (Таэль)
+unit.weight.don	돈	Don (Mace)	トン (匁)	钱	Don (Mace)	Don (Mace)	Don (Mace)	Don (Mace)	Don (Mace)	Дон (Мэйс)
+unit.weight.jeon	전	Jeon (Candareen)	ジョン (分)	分	Jeon (Candareen)	Jeon (Candareen)	Jeon (Candareen)	Jeon (Candareen)	Jeon (Candareen)	Чон (Кандарин)
+unit.weight.gwan	관	Gwan (Kwan)	グァン (貫)	贯	Gwan (Kwan)	Gwan (Kwan)	Gwan (Kwan)	Gwan (Kwan)	Gwan (Kwan)	Гван (Кван)
+unit.angle.deg	도	Degree	度	度	डिग्री	Grad	Grado	Degré	Grau	Градус
+unit.angle.rad	라디안	Radian	ラジアン	弧度	रेडियन	Radiant	Radián	Radian	Radiano	Радиан
+unit.angle.grad	그라디안	Gradian	グラジアン	百分度	ग्रेडियन	Gon	Gradián	Grade	Grado	Град
+unit.angle.μrad	마이크로라디안	MicroRadian	マイクロラジアン	微弧度	माइक्रोरेडियन	Mikroradiant	Microrradián	Microradian	Microrradiano	Микрорадиан
+unit.angle.amin	분(각도)	Minute (Angle)	分 (角度)	分 (角度)	मिनट (कोण)	Bogenminute	Minuto (Ángulo)	Minute (Angle)	Minuto (Ângulo)	Минута (Угол)
+unit.angle.asec	초(각도)	Second (Angle)	秒 (角度)	秒 (角度)	सेकंड (कोण)	Bogensekunde	Segundo (Ángulo)	Seconde (Angle)	Segundo (Ângulo)	Секунда (Угол)
+unit.temp.°C	섭씨	Celsius	摂氏	摄氏度	सेल्सियस	Celsius	Celsius	Celsius	Celsius	Цельсий
+unit.temp.°F	화씨	Fahrenheit	華氏	华氏度	फ़ारेनहाइट	Fahrenheit	Fahrenheit	Fahrenheit	Fahrenheit	Фаренгейт
+unit.temp.K	켈빈	Kelvin	ケルビン	开尔文	केल्विन	Kelvin	Kelvin	Kelvin	Kelvin	Кельвин
+unit.temp.°R	랭킨	Rankine	ランキン	兰金度	रैंकिन	Rankine	Rankine	Rankine	Rankine	Ранкин
+unit.temp.°De	열씨	Delisle	ドリール	德利尔度	डेलिस्ल	Delisle	Delisle	Delisle	Delisle	Делиль
+unit.temp.°N	뉴튼	Newton	ニュートン	牛顿度	न्यूटन	Newton	Newton	Newton	Newton	Ньютон
+unit.temp.°Rø	로머	Romer	レーマー	罗默度	रोमर	Rømer	Rømer	Rømer	Rømer	Рёмер
+unit.temp.°Ré	레오모	Réaumur	レオミュール	列氏度	रेओमर	Réaumur	Réaumur	Réaumur	Réaumur	Реомюр
+unit.energy.J	줄	Joule	ジュール	焦耳	जूल	Joule	Julio	Joule	Joule	Джоуль
+unit.energy.kJ	킬로줄	Kilojoule	キロジュール	千焦	किलोजूल	Kilojoule	Kilojulio	Kilojoule	Quilojoule	Килоджоуль
+unit.energy.MJ	메가줄	Megajoule	メガジュール	兆焦	मेगाजूल	Megajoule	Megajulio	Mégajoule	Megajoule	Мегаджоуль
+unit.energy.GJ	기가줄	Gigajoule	ギガジュール	吉焦	गीगाजूल	Gigajoule	Gigajulio	Gigajoule	Gigajoule	Гигаджоуль
+unit.energy.cal	칼로리	Calorie	カロリー	卡路里	कैलोरी	Kalorie	Caloría	Calorie	Caloria	Калория
+unit.energy.kcal	킬로칼로리	Kilocalorie	キロカロリー	千卡	किलोकैलोरी	Kilokalorie	Kilocaloría	Kilocalorie	Quilocaloria	Килокалория
+unit.energy.Wh	와트시	Watt-hour	ワット時	瓦时	वाट-घंटा	Wattstunde	Vatio-hora	Wattheure	Watt-hora	Ватт-час
+unit.energy.kWh	킬로와트시	Kilowatt-hour	キロワット時	千瓦时	किलोवाट-घंटा	Kilowattstunde	Kilovatio-hora	Kilowattheure	Quilowatt-hora	Киловатт-час
+unit.energy.MWh	메가와트시	Megawatt-hour	メガワット時	兆瓦时	मेगावाट-घंटा	Megawattstunde	Megavatio-hora	Mégawattheure	Megawatt-hora	Мегаватт-час
+unit.energy.GWh	기가와트시	Gigawatt-hour	ギガワット時	吉瓦时	गीगावाट-घंटा	Gigawattstunde	Gigavatio-hora	Gigawattheure	Gigawatt-hora	Гигаватт-час
+unit.energy.eV	전자볼트	Electron Volt	電子ボルト	电子伏特	इलेक्ट्रॉन वोल्ट	Elektronenvolt	Electrón voltio	Électron-volt	Elétron-volt	Электрон-вольт
+unit.energy.keV	킬로전자볼트	Kiloelectron Volt	キロ電子ボルト	千电子伏特	किलोइलेक्ट्रॉन वोल्ट	Kiloelektronenvolt	Kiloelectrón voltio	Kiloélectron-volt	Quiloelétron-volt	Килоэлектрон-вольт
+unit.energy.MeV	메가전자볼트	Megaelectron Volt	メガ電子ボルト	兆电子伏特	मेगाइलेक्ट्रॉन वोल्ट	Megaelektronenvolt	Megaelectrón voltio	Mégaélectron-volt	Megaelétron-volt	Мегаэлектрон-вольт
+unit.energy.GeV	기가전자볼트	Gigaelectron Volt	ギガ電子ボルト	吉电子伏特	गीगाइलेक्ट्रॉन वोल्ट	Gigaelektronenvolt	Gigaelectrón voltio	Gigaélectron-volt	Gigaelétron-volt	Гигаэлектрон-вольт
+unit.energy.BTU	영국 열 단위	British Thermal Unit	英国熱量単位	英热单位	ब्रिटिश थर्मल यूनिट	British Thermal Unit	Unidad térmica británica	Unité thermique britannique	Unidade térmica britânica	Британская тепловая единица
+unit.energy.erg	에르그	Erg	エルグ	尔格	अर्ग	Erg	Ergio	Erg	Erg	Эрг
+unit.force.N	뉴턴	Newton	ニュートン	牛顿	न्यूटन	Newton	Newton	Newton	Newton	Ньютон
+unit.force.kN	킬로뉴턴	Kilonewton	キロニュートン	千牛顿	किलोन्यूटन	Kilonewton	Kilonewton	Kilonewton	Quilonewton	Килоньютон
+unit.force.dyn	다인	Dyne	ダイン	达因	डाइन	Dyn	Dina	Dyne	Dina	Дина
+unit.force.lbf	파운드힘	Pound-force	重量ポンド	磅力	पाउंड-बल	Pound-force	Libra-fuerza	Livre-force	Libra-força	Фунт-сила
+unit.force.kgf	킬로그램힘	Kilogram-force	重量キログラム	千克力	किलोग्राम-बल	Kilopond	Kilogramo-fuerza	Kilogramme-force	Quilograma-força	Килограмм-сила
+unit.time.ps	피코초	Picosecond	ピコ秒	皮秒	पिकोसेकंड	Pikosekunde	Picosegundo	Picoseconde	Picossegundo	Пикосекунда
+unit.time.ns	나노초	Nanosecond	ナノ秒	纳秒	नैनोसेकंड	Nanosekunde	Nanosegundo	Nanoseconde	Nanossegundo	Наносекунда
+unit.time.μs	마이크로초	Microsecond	マイクロ秒	微秒	माइक्रोसेकंड	Mikrosekunde	Microsegundo	Microseconde	Microssegundo	Микросекунда
+unit.time.ms	밀리초	Millisecond	ミリ秒	毫秒	मिलीसेकंड	Millisekunde	Milisegundo	Milliseconde	Milissegundo	Миллисекунда
+unit.time.s	초	Second	秒	秒	सेकंड	Sekunde	Segundo	Seconde	Segundo	Секунда
+unit.time.m	분	Minute	分	分	मिनट	Minute	Minuto	Minute	Minuto	Минута
+unit.time.h	시간	Hour	時間	小时	घंटा	Stunde	Hora	Heure	Hora	Час
+unit.time.d	일	Day	日	天	दिन	Tag	Día	Jour	Dia	День
+unit.time.w	주	Week	週	周	सप्ताह	Woche	Semana	Semaine	Semana	Неделя
+unit.time.mon	월	Month	月	月	महीना	Monat	Mes	Mois	Mês	Месяц
+unit.time.year	년	Year	年	年	वर्ष	Jahr	Año	Année	Ano	Год
+unit.time.decade	십년	Decade	十年	十年	दशक	Jahrzehnt	Década	Décennie	Década	Десятилетие
+unit.time.century	세기	Century	世紀	世纪	शताब्दी	Jahrhundert	Siglo	Siècle	Século	Век
+unit.speed.km/h	킬로미터/시간	Kilometer per hour	キロメートル毎時	千米每小时	किलोमीटर प्रति घंटा	Kilometer pro Stunde	Kilómetro por hora	Kilomètre par heure	Quilômetro por hora	Километр в час
+unit.speed.m/s	미터/초	Meter per second	メートル毎秒	米每秒	मीटर प्रति सेकंड	Meter pro Sekunde	Metro por segundo	Mètre par seconde	Metro por segundo	Метр в секунду
+unit.speed.ft/s	피트/초	Foot per second	フィート毎秒	英尺每秒	फ़ुट प्रति सेकंड	Fuß pro Sekunde	Pie por segundo	Pied par seconde	Pé por segundo	Фут в секунду
+unit.speed.mi/h	마일/시간	Mile per hour	マイル毎時	英里每小时	मील प्रति घंटा	Meile pro Stunde	Milla por hora	Mile par heure	Milha por hora	Миля в час
+unit.speed.knot	노트	Knot	ノット	节	नॉट	Knoten	Nudo	Nœud	Nó	Узел
+unit.pressure.Pa	파스칼	Pascal	パスカル	帕斯卡	पास्कल	Pascal	Pascal	Pascal	Pascal	Паскаль
+unit.pressure.kPa	킬로파스칼	Kilopascal	キロパスカル	千帕	किलोपास्कल	Kilopascal	Kilopascal	Kilopascal	Quilopascal	Килопаскаль
+unit.pressure.MPa	메가파스칼	Megapascal	メガパスカル	兆帕	मेगापास्कल	Megapascal	Megapascal	Mégapascal	Megapascal	Мегапаскаль
+unit.pressure.hPa	헥토파스칼	Hectopascal	ヘクトパスカル	百帕	हेक्टोपास्कल	Hektopascal	Hectopascal	Hectopascal	Hectopascal	Гектопаскаль
+unit.pressure.bar	바	Bar	バール	巴	बार	Bar	Bar	Bar	Bar	Бар
+unit.pressure.psi	파운드/제곱인치	Pound per square inch	ポンド毎平方インチ	磅每平方英寸	पाउंड प्रति वर्ग इंच	Pfund pro Quadratzoll	Libra por pulgada cuadrada	Livre par pouce carré	Libra por polegada quadrada	Фунт на квадратный дюйм
+unit.pressure.ksi	킬로파운드/제곱인치	Kilopound per square inch	キロポンド毎平方インチ	千磅每平方英寸	किलोपाउंड प्रति वर्ग इंच	Kilopfund pro Quadratzoll	Kilolibra por pulgada cuadrada	Kilolivre par pouce carré	Quilo-libra por polegada quadrada	Килофунт на квадратный дюйм
+unit.data.B	바이트	Byte	バイト	字节	बाइट	Byte	Byte	Octet	Byte	Байт
+unit.data.kiB	키비바이트 (1024 바이트)	Kibibyte (1024 bytes)	キビバイト (1024 バイト)	千二进制字节 (1024 字节)	किबीबाइट (1024 बाइट)	Kibibyte (1024 Bytes)	Kibibyte (1024 bytes)	Kibioctet (1024 octets)	Kibibyte (1024 bytes)	Кибибайт (1024 байта)
+unit.data.kB	킬로바이트 (1000 바이트)	Kilobyte (1000 bytes)	キロバイト (1000 バイト)	千字节 (1000 字节)	किलोबाइट (1000 बाइट)	Kilobyte (1000 Bytes)	Kilobyte (1000 bytes)	Kilooctet (1000 octets)	Kilobyte (1000 bytes)	Килобайт (1000 байтов)
+unit.data.MiB	메비바이트 (1024 키비바이트)	Mebibyte (1024 kibibytes)	メビバイト (1024 キビバイト)	兆二进制字节 (1024 千二进制字节)	मेबीबाइट (1024 किबीबाइट)	Mebibyte (1024 Kibibytes)	Mebibyte (1024 kibibytes)	Mébioctet (1024 kibioctets)	Mebibyte (1024 kibibytes)	Мебибайт (1024 кибибайта)
+unit.data.MB	메가바이트 (1000 킬로바이트)	Megabyte (1000 kilobytes)	メガバイト (1000 キロバイト)	兆字节 (1000 千字节)	मेगाबाइट (1000 किलोबाइट)	Megabyte (1000 Kilobytes)	Megabyte (1000 kilobytes)	Mégaoctet (1000 kilooctets)	Megabyte (1000 kilobytes)	Мегабайт (1000 килобайтов)
+unit.data.GiB	기비바이트 (1024 메비바이트)	Gibibyte (1024 mebibytes)	ギビバイト (1024 メビバイト)	吉二进制字节 (1024 兆二进制字节)	गिबीबाइट (1024 मेबीबाइट)	Gibibyte (1024 Mebibytes)	Gibibyte (1024 mebibytes)	Gibioctet (1024 mébioctets)	Gibibyte (1024 mebibytes)	Гибибайт (1024 мебибайта)
+unit.data.GB	기가바이트 (1000 메가바이트)	Gigabyte (1000 megabytes)	ギガバイト (1000 メガバイト)	吉字节 (1000 兆字节)	गीगाबाइट (1000 मेगाबाइट)	Gigabyte (1000 Megabytes)	Gigabyte (1000 megabytes)	Gigaoctet (1000 mégaoctets)	Gigabyte (1000 megabytes)	Гигабайт (1000 мегабайтов)
+unit.data.TiB	테비바이트 (1024 기비바이트)	Tebibyte (1024 gibibytes)	テビバイト (1024 ギビバイト)	太二进制字节 (1024 吉二进制字节)	टेबीबाइट (1024 गिबीबाइट)	Tebibyte (1024 Gibibytes)	Tebibyte (1024 gibibytes)	Tébioctet (1024 gibioctets)	Tebibyte (1024 gibibytes)	Тебибайт (1024 гибибайта)
+unit.data.TB	테라바이트 (1000 기가바이트)	Terabyte (1000 gigabytes)	テラバイト (1000 ギガバイト)	太字节 (1000 吉字节)	टेराबाइट (1000 गीगाबाइट)	Terabyte (1000 Gigabytes)	Terabyte (1000 gigabytes)	Téraoctet (1000 gigaoctets)	Terabyte (1000 gigabytes)	Терабайт (1000 гигабайтов)
+unit.data.PiB	페비바이트 (1024 테비바이트)	Pebibyte (1024 tebibytes)	ペビバイト (1024 テビバイト)	拍二进制字节 (1024 太二进制字节)	पेबीबाइट (1024 टेबीबाइट)	Pebibyte (1024 Tebibytes)	Pebibyte (1024 tebibytes)	Pébioctet (1024 tébioctets)	Pebibyte (1024 tebibytes)	Пебибайт (1024 тебибайта)
+unit.data.PB	페타바이트 (1000 테라바이트)	Petabyte (1000 terabytes)	ペタバイト (1000 テラバイト)	拍字节 (1000 太字节)	पेटाबाइट (1000 टेराबाइट)	Petabyte (1000 Terabytes)	Petabyte (1000 terabytes)	Pétaoctet (1000 téraoctets)	Petabyte (1000 terabytes)	Петабайт (1000 терабайтов)
+unit.data.EiB	엑스비바이트 (1024 페비바이트)	Exbibyte (1024 pebibytes)	エクスビバイト (1024 ペビバイト)	艾二进制字节 (1024 拍二进制字节)	एक्सबीबाइट (1024 पेबीबाइट)	Exbibyte (1024 Pebibytes)	Exbibyte (1024 pebibytes)	Exbioctet (1024 pébioctets)	Exbibyte (1024 pebibytes)	Эксбибайт (1024 пебибайта)
+unit.data.EB	엑사바이트 (1000 페타바이트)	Exabyte (1000 petabytes)	エクサバイト (1000 ペタバイト)	艾字节 (1000 拍字节)	एक्साबाइट (1000 पेटाबाइट)	Exabyte (1000 Petabytes)	Exabyte (1000 petabytes)	Exaoctet (1000 pétaoctets)	Exabyte (1000 petabytes)	Эксабайт (1000 петабайтов)
+unit.data.ZiB	제비바이트 (1024 엑스비바이트)	Zebibyte (1024 exbibytes)	ゼビバイト (1024 エクスビバイト)	泽二进制字节 (1024 艾二进制字节)	ज़ेबीबाइट (1024 एक्सबीबाइट)	Zebibyte (1024 Exbibytes)	Zebibyte (1024 exbibytes)	Zébioctet (1024 exbioctets)	Zebibyte (1024 exbibytes)	Зебибайт (1024 эксбибайта)
+unit.data.ZB	제타바이트 (1000 엑사바이트)	Zettabyte (1000 exabytes)	ゼタバイト (1000 エクサバイト)	泽字节 (1000 艾字节)	ज़ेटाबाइट (1000 एक्साबाइट)	Zettabyte (1000 Exabytes)	Zettabyte (1000 exabytes)	Zettaoctet (1000 exaoctets)	Zettabyte (1000 exabytes)	Зеттабайт (1000 эксабайтов)
+unit.data.YiB	요비바이트 (1024 제비바이트)	Yobibyte (1024 zebibytes)	ヨビバイト (1024 ゼビバイト)	尧二进制字节 (1024 泽二进制字节)	योबीबाइट (1024 ज़ेबीबाइट)	Yobibyte (1024 Zebibytes)	Yobibyte (1024 zebibytes)	Yobioctet (1024 zébioctets)	Yobibyte (1024 zebibytes)	Йобибайт (1024 зебибайта)
+unit.data.YB	요타바이트 (1000 제타바이트)	Yottabyte (1000 zettabytes)	ヨタバイト (1000 ゼタバイト)	尧字节 (1000 泽字节)	योटाबाइट (1000 ज़ेटाबाइट)	Yottabyte (1000 Zettabytes)	Yottabyte (1000 zettabytes)	Yottaoctet (1000 zettaoctets)	Yottabyte (1000 zettabytes)	Йоттабайт (1000 зеттабайтов)
+unit.data.n	니블	Nibble	ニブル	半字节	निबल	Nibble	Nibble	Quartet	Quarteto	Квартет
+unit.data.b	비트	Bit	ビット	比特	बिट	Bit	Bit	Bit	Bit	Бит
+unit.data.kib	키비비트 (1024 비트)	Kibibit (1024 bits)	キビビット (1024 ビット)	千二进制比特 (1024 比特)	किबीबिट (1024 बिट)	Kibibit (1024 Bits)	Kibibit (1024 bits)	Kibibit (1024 bits)	Kibibit (1024 bits)	Кибибит (1024 бита)
+unit.data.kb	킬로비트 (1000 비트)	Kilobit (1000 bits)	キロビット (1000 ビット)	千比特 (1000 比特)	किलोबिट (1000 बिट)	Kilobit (1000 Bits)	Kilobit (1000 bits)	Kilobit (1000 bits)	Kilobit (1000 bits)	Килобит (1000 битов)
+unit.data.Mib	메비비트 (1024 키비비트)	Mebibit (1024 kibibits)	メビビット (1024 キビビット)	兆二进制比特 (1024 千二进制比特)	मेबीबिट (1024 किबीबिट)	Mebibit (1024 Kibibits)	Mebibit (1024 kibibits)	Mébibit (1024 kibibits)	Mebibit (1024 kibibits)	Мебибит (1024 кибибита)
+unit.data.Mb	메가비트 (1000 킬로비트)	Megabit (1000 kilobits)	メガビット (1000 キロビット)	兆比特 (1000 千比特)	मेगाबिट (1000 किलोबिट)	Megabit (1000 Kilobits)	Megabit (1000 kilobits)	Mégabit (1000 kilobits)	Megabit (1000 kilobits)	Мегабит (1000 килобитов)
+unit.data.Gib	기비비트 (1024 메비비트)	Gibibit (1024 mebibits)	ギビビット (1024 メビビット)	吉二进制比特 (1024 兆二进制比特)	गिबीबिट (1024 मेबीबिट)	Gibibit (1024 Mebibits)	Gibibit (1024 mebibits)	Gibibit (1024 mébibits)	Gibibit (1024 mebibits)	Гибибит (1024 мебибита)
+unit.data.Gb	기가비트 (1000 메가비트)	Gigabit (1000 megabits)	ギガビット (1000 メガビット)	吉比特 (1000 兆比特)	गीगाबिट (1000 मेगाबिट)	Gigabit (1000 Megabits)	Gigabit (1000 megabits)	Gigabit (1000 mégabits)	Gigabit (1000 megabits)	Гигабит (1000 мегабитов)
+unit.data.Tib	테비비트 (1024 기비비트)	Tebibit (1024 gibibits)	テビビット (1024 ギビビット)	太二进制比特 (1024 吉二进制比特)	टेबीबिट (1024 गिबीबिट)	Tebibit (1024 Gibibits)	Tebibit (1024 gibibits)	Tébibit (1024 gibibits)	Tebibit (1024 gibibits)	Тебибит (1024 гибибита)
+unit.data.Tb	테라비트 (1000 기가비트)	Terabit (1000 gigabits)	テラビット (1000 ギガビット)	太比特 (1000 吉比特)	टेराबिट (1000 गीगाबिट)	Terabit (1000 Gigabits)	Terabit (1000 gigabits)	Térabit (1000 gigabits)	Terabit (1000 gigabits)	Терабит (1000 гигабитов)
+unit.data.Pib	페비비트 (1024 테비비트)	Pebibit (1024 tebibits)	ペビビット (1024 テビビット)	拍二进制比特 (1024 太二进制比特)	पेबीबिट (1024 टेबीबिट)	Pebibit (1024 Tebibits)	Pebibit (1024 tebibits)	Pébibit (1024 tébibits)	Pebibit (1024 tebibits)	Пебибит (1024 тебибита)
+unit.data.Pb	페타비트 (1000 테라비트)	Petabit (1000 terabits)	ペタビット (1000 テラビット)	拍比特 (1000 太比特)	पेटाबिट (1000 टेराबिट)	Petabit (1000 Terabits)	Petabit (1000 terabits)	Pétabit (1000 térabits)	Petabit (1000 terabits)	Петабит (1000 терабитов)
+unit.data.Eib	엑스비비트 (1024 페비비트)	Exbibit (1024 pebibits)	エクスビビット (1024 ペビビット)	艾二进制比特 (1024 拍二进制比特)	एक्सबीबिट (1024 पेबीबिट)	Exbibit (1024 Pebibits)	Exbibit (1024 pebibits)	Exbibit (1024 pébibits)	Exbibit (1024 pebibits)	Эксбибит (1024 пебибита)
+unit.data.Eb	엑사비트 (1000 페타비트)	Exabit (1000 petabits)	エクサビット (1000 ペタビット)	艾比特 (1000 拍比特)	एक्साबिट (1000 पेटाबिट)	Exabit (1000 Petabits)	Exabit (1000 petabits)	Exabit (1000 pétabits)	Exabit (1000 petabits)	Эксабит (1000 петабитов)
+unit.data.Zib	제비비트 (1024 엑스비비트)	Zebibit (1024 exbibits)	ゼビビット (1024 エクスビビット)	泽二进制比特 (1024 艾二进制比特)	ज़ेबीबिट (1024 एक्सबीबिट)	Zebibit (1024 Exbibits)	Zebibit (1024 exbibits)	Zébibit (1024 exbibits)	Zebibit (1024 exbibits)	Зебибит (1024 эксбибита)
+unit.data.Zb	제타비트 (1000 엑사비트)	Zettabit (1000 exabits)	ゼタビット (1000 エクサビット)	泽比特 (1000 艾比特)	ज़ेटाबिट (1000 एक्साबिट)	Zettabit (1000 Exabits)	Zettabit (1000 exabits)	Zettabit (1000 exabits)	Zettabit (1000 exabits)	Зеттабит (1000 эксабитов)
+unit.data.Yib	요비비트 (1024 제비비트)	Yobibit (1024 zebibits)	ヨビビット (1024 ゼビビット)	尧二进制比特 (1024 泽二进制比特)	योबीबिट (1024 ज़ेबीबिट)	Yobibit (1024 Zebibits)	Yobibit (1024 zebibits)	Yobibit (1024 zébibits)	Yobibit (1024 zebibits)	Йобибит (1024 зебибита)
+unit.data.Yb	요타비트 (1000 제타비트)	Yottabit (1000 zettabits)	ヨタビット (1000 ゼタビット)	尧比特 (1000 泽比特)	योटाबिट (1000 ज़ेटाबिट)	Yottabit (1000 Zettabits)	Yottabit (1000 zettabits)	Yottabit (1000 zettabits)	Yottabit (1000 zettabits)	Йоттабит (1000 зеттабитов)
+unit.frequency.Hz	헤르츠	Hertz	ヘルツ	赫兹	हर्ट्ज़	Hertz	Hercio	Hertz	Hertz	Герц
+unit.frequency.kHz	킬로헤르츠	Kilohertz	キロヘルツ	千赫兹	किलोहर्ट्ज़	Kilohertz	Kilohercio	Kilohertz	Quilo-hertz	Килогерц
+unit.frequency.MHz	메가헤르츠	Megahertz	メガヘルツ	兆赫兹	मेगाहर्ट्ज़	Megahertz	Megahercio	Mégahertz	Mega-hertz	Мегагерц
+unit.frequency.GHz	기가헤르츠	Gigahertz	ギガヘルツ	吉赫兹	गीगाहर्ट्ज़	Gigahertz	Gigahercio	Gigahertz	Giga-hertz	Гигагерц
+unit.frequency.THz	테라헤르츠	Terahertz	テラヘルツ	太赫兹	टेराहर्ट्ज़	Terahertz	Terahercio	Térahertz	Tera-hertz	Терагерц
+unit.frequency.rpm	분당 회전수	Revolutions per minute	毎分回転数	每分钟转数	प्रति मिनट चक्कर	Umdrehungen pro Minute	Revoluciones por minuto	Tours par minute	Rotações por minuto	Оборотов в минуту
+unit.luminance.cd/m²	칸델라 매 제곱미터	Candela per square meter	カンデラ毎平方メートル	坎德拉每平方米	कैंडेला प्रति वर्ग मीटर	Candela pro Quadratmeter	Candela por metro cuadrado	Candela par mètre carré	Candela por metro quadrado	Кандела на квадратный метр
+unit.luminance.nit	니트	Nit	ニト	尼特	निट	Nit	Nit	Nit	Nit	Нит
+unit.luminance.stb	스틸브	Stilb	スチルブ	熙提	स्टिल्ब	Stilb	Stilb	Stilb	Stilb	Стильб
+unit.luminance.asb	아포스틸브	Apostilb	アポスチルブ	阿熙提	एपोस्टिल्ब	Apostilb	Apostilb	Apostilb	Apostilb	Апостильб
+unit.luminance.lmb	램버트	Lambert	ランベルト	朗伯	लैम्बर्ट	Lambert	Lambert	Lambert	Lambert	Ламберт
+unit.luminance.ftl	피트램버트	Footlambert	フートランベルト	英尺朗伯	फ़ुटलैम्बर्ट	Footlambert	Footlambert	Footlambert	Footlambert	Футламберт
+unit.illuminance.lx	럭스	Lux	ルクス	勒克斯	लक्स	Lux	Lux	Lux	Lux	Люкс
+unit.illuminance.ph	포트	Ph	フォト	辐透	फ़ोट	Phot	Phot	Phot	Phot	Фот
+unit.illuminance.fc	푸트캔들	Footcandle	フートキャンドル	英尺烛光	फ़ुटकैंडल	Footcandle	Footcandle	Footcandle	Footcandle	Футкандела
+unit.illuminance.nt	니트	Nit	ニト	尼特	निट	Nit	Nit	Nit	Nit	Нит
+unit.electricCharge.C	쿨롬	Coulomb	クーロン	库仑	कूलॉम	Coulomb	Culombio	Coulomb	Coulomb	Кулон
+unit.electricCharge.mC	밀리쿨롬	MilliCoulomb	ミリクーロン	毫库仑	मिलीकूलॉम	Millicoulomb	Miliculombio	Millicoulomb	Milicoulomb	Милликулон
+unit.electricCharge.μC	마이크로쿨롬	MicroCoulomb	マイクロクーロン	微库仑	माइक्रोकूलॉम	Mikrocoulomb	Microculombio	Microcoulomb	Microcoulomb	Микрокулон
+unit.electricCharge.nC	나노쿨롬	NanoCoulomb	ナノクーロン	纳库仑	नैनोकूलॉम	Nanocoulomb	Nanoculombio	Nanocoulomb	Nanocoulomb	Нанокулон
+unit.electricCharge.pC	피코쿨롬	PicoCoulomb	ピコクーロン	皮库仑	पिकोकूलॉम	Picocoulomb	Picoculombio	Picocoulomb	Picocoulomb	Пикокулон
+unit.electricCharge.Ah	암페어시	Ampere-hour	アンペア時	安培时	एम्पियर-घंटा	Amperestunde	Amperio-hora	Ampère-heure	Ampere-hora	Ампер-час
+unit.electricCharge.mAh	밀리암페어시	Milliampere-hour	ミリアンペア時	毫安时	मिलीएम्पियर-घंटा	Milliamperestunde	Miliamperio-hora	Milliampère-heure	Miliampere-hora	Миллиампер-час
+unit.electricCharge.e	원자 전하	Elementary charge	電気素量	基本电荷	मूल आवेश	Elementarladung	Carga elemental	Charge élémentaire	Carga elementar	Элементарный заряд
+cur.1INCH	1인치	1inch	1インチ	1inch	1इंच	1inch	1inch	1inch	1inch	1inch
+cur.AAVE	아베	Aave	アーベ	Aave	आवे	Aave	Aave	Aave	Aave	Aave
+cur.ADA	카르다노	Cardano	カルダノ	卡尔达诺	कार्डानो	Cardano	Cardano	Cardano	Cardano	Cardano
+cur.EUR	유로	Euro	ユーロ	欧元	यूरो	Euro	Euro	Euro	Euro	Евро
+cur.USD	미국 달러	United States Dollar	米ドル	美元	अमेरिकी डॉलर	US-Dollar	Dólar estadounidense	Dollar américain	Dólar americano	Доллар США
+cur.KRW	대한민국 원	South Korean Won	韓国ウォン	韩元	दक्षिण कोरियाई वॉन	Südkoreanischer Won	Won surcoreano	Won sud-coréen	Won sul-coreano	Южнокорейская вона
+cur.GBP	영국 파운드	British Pound Sterling	英ポンド	英镑	ब्रिटिश पाउंड स्टर्लिंग	Britisches Pfund Sterling	Libra esterlina	Livre sterling	Libra esterlina	Фунт стерлингов
+cur.JPY	일본 엔화	Japanese Yen	日本円	日元	जापानी येन	Japanischer Yen	Yen japonés	Yen japonais	Iene japonês	Японская иена
+cur.CNY	중국 위안	Chinese Yuan	中国人民元	人民币	चीनी युआन	Chinesischer Yuan	Yuan chino	Yuan chinois	Yuan chinês	Китайский юань
+cur.AED	아랍 에미리트 디르함	United Arab Emirates Dirham	UAEディルハム	阿联酋迪拉姆	संयुक्त अरब अमीरात दिरहम	VAE-Dirham	Dírham de los Emiratos Árabes Unidos	Dirham des Émirats arabes unis	Dirham dos Emirados Árabes Unidos	Дирхам ОАЭ
+cur.AFN	아프가니스탄 아프가니	Afghan Afghani	アフガニスタン・アフガニ	阿富汗尼	अफ़गान अफ़गानी	Afghanischer Afghani	Afgani afgano	Afghani afghan	Afghani afegão	Афганский афгани
+cur.AGIX	싱귤래리티넷	SingularityNET	シンギュラリティネット	SingularityNET	सिंगुलैरिटीनेट	SingularityNET	SingularityNET	SingularityNET	SingularityNET	SingularityNET
+cur.AKT	아카시 네트워크	Akash Network	アカシュネットワーク	Akash Network	अकाश नेटवर्क	Akash Network	Akash Network	Akash Network	Akash Network	Akash Network
+cur.ALGO	알고랜드	Algorand	アルゴランド	阿尔戈兰德	अल्गोरैंड	Algorand	Algorand	Algorand	Algorand	Algorand
+cur.ALL	알바니아 레크	Albanian Lek	アルバニア・レク	阿尔巴尼亚列克	अल्बानियाई लेक	Albanischer Lek	Lek albanés	Lek albanais	Lek albanês	Албанский лек
+cur.AMD	아르메니아 드람	Armenian Dram	アルメニア・ドラム	亚美尼亚德拉姆	आर्मेनियाई द्राम	Armenischer Dram	Dram armenio	Dram arménien	Dram armênio	Армянский драм
+cur.AMP	앰프	Amp	アンプ	Amp	एम्प	Amp	Amp	Amp	Amp	Amp
+cur.ANG	네덜란드령 안틸레스 길더	Netherlands Antillean Guilder	オランダ領アンティル・ギルダー	荷属安的列斯盾	नीदरलैंड एंटीलियन गिल्डर	Niederländisch-Antillen-Gulden	Florín antillano neerlandés	Florin des Antilles néerlandaises	Florim das Antilhas Holandesas	Нидерландский антильский гульден
+cur.AOA	앙골라 콴자	Angolan Kwanza	アンゴラ・クワンザ	安哥拉宽扎	अंगोलन क्वांज़ा	Angolanischer Kwanza	Kwanza angoleño	Kwanza angolais	Kwanza angolano	Ангольская кванза
+cur.APE	에이프코인	ApeCoin	エイプコイン	ApeCoin	एपकॉइन	ApeCoin	ApeCoin	ApeCoin	ApeCoin	ApeCoin
+cur.APT	앱토스	Aptos	アプトス	Aptos	एप्टोस	Aptos	Aptos	Aptos	Aptos	Aptos
+cur.AR	아위브	Arweave	アーウィーブ	Arweave	अरवीव	Arweave	Arweave	Arweave	Arweave	Arweave
+cur.ARB	아비트럼	Arbitrum	アービトラム	Arbitrum	आर्बिट्रम	Arbitrum	Arbitrum	Arbitrum	Arbitrum	Arbitrum
+cur.ARS	아르헨티나 페소	Argentine Peso	アルゼンチン・ペソ	阿根廷比索	अर्जेंटीना पेसो	Argentinischer Peso	Peso argentino	Peso argentin	Peso argentino	Аргентинское песо
+cur.ATOM	코스모스	Cosmos	コスモス	宇宙币	कॉसमॉस	Cosmos	Cosmos	Cosmos	Cosmos	Cosmos
+cur.ATS	오스트리아 실링	Austrian Schilling	オーストリア・シリング	奥地利先令	ऑस्ट्रियन शिलिंग	Österreichischer Schilling	Chelín austriaco	Schilling autrichien	Xelim austríaco	Австрийский шиллинг
+cur.AUD	호주 달러	Australian Dollar	豪ドル	澳元	ऑस्ट्रेलियाई डॉलर	Australischer Dollar	Dólar australiano	Dollar australien	Dólar australiano	Австралийский доллар
+cur.AVAX	아발란체	Avalanche	アバランチ	雪崩	एवलांच	Avalanche	Avalanche	Avalanche	Avalanche	Avalanche
+cur.AWG	아루바 플로린	Aruban Florin	アルバ・フロリン	阿鲁巴弗罗林	अरूबन फ़्लोरिन	Aruba-Florin	Florín arubeño	Florin arubais	Florim arubano	Арубанский флорин
+cur.AXS	엑시 인피니티	Axie Infinity	アクシーインフィニティ	Axie Infinity	एक्सी इन्फिनिटी	Axie Infinity	Axie Infinity	Axie Infinity	Axie Infinity	Axie Infinity
+cur.AZM	아제르바이잔 마나트 (구)	Azerbaijani Manat (old)	アゼルバイジャン・マナト（旧）	阿塞拜疆马纳特（旧）	अज़रबैजानी मानत (पुराना)	Aserbaidschanischer Manat (alt)	Manat azerbaiyano (antiguo)	Manat azerbaïdjanais (ancien)	Manat azerbaijano (antigo)	Азербайджанский манат (старый)
+cur.AZN	아제르바이잔 마나트	Azerbaijani Manat	アゼルバイジャン・マナト	阿塞拜疆马纳特	अज़रबैजानी मनात	Aserbaidschanischer Manat	Manat azerbaiyano	Manat azerbaïdjanais	Manat azerbaijano	Азербайджанский манат
+cur.BAKE	베이커리토큰	BakeryToken	ベーカリートークン	BakeryToken	बेकरीटोकन	BakeryToken	BakeryToken	BakeryToken	BakeryToken	BakeryToken
+cur.BAM	보스니아 헤르체고비나 태환 마르크	Bosnia-Herzegovina Convertible Mark	ボスニア・ヘルツェゴビナ兌換マルク	波黑可兑换马克	बोस्निया-हर्जेगोविना परिवर्तनीय मार्क	Bosnisch-herzegowinische Konvertible Mark	Marco convertible de Bosnia-Herzegovina	Mark convertible de Bosnie-Herzégovine	Marco conversível da Bósnia-Herzegovina	Конвертируемая марка Боснии и Герцеговины
+cur.BAT	베이직 어텐션 토큰	Basic Attention Token	ベーシックアテンショントークン	注意力币	बेसिक अटेंशन टोकन	Basic Attention Token	Basic Attention Token	Basic Attention Token	Basic Attention Token	Basic Attention Token
+cur.BBD	바베이도스 달러	Barbadian Dollar	バルバドス・ドル	巴巴多斯元	बारबाडियन डॉलर	Barbados-Dollar	Dólar barbadense	Dollar barbadien	Dólar barbadiano	Барбадосский доллар
+cur.BCH	비트코인 캐시	Bitcoin Cash	ビットコインキャッシュ	比特币现金	बिटकॉइन कैश	Bitcoin Cash	Bitcoin Cash	Bitcoin Cash	Bitcoin Cash	Bitcoin Cash
+cur.BDT	방글라데시 타카	Bangladeshi Taka	バングラデシュ・タカ	孟加拉塔卡	बांग्लादेशी टका	Bangladeschischer Taka	Taka bangladesí	Taka bangladais	Taka bengali	Бангладешская така
+cur.BEF	벨기에 프랑	Belgian Franc	ベルギー・フラン	比利时法郎	बेल्जियन फ़्रैंक	Belgischer Franc	Franco belga	Franc belge	Franco belga	Бельгийский франк
+cur.BGN	불가리아 레프	Bulgarian Lev	ブルガリア・レフ	保加利亚列弗	बुल्गारियाई लेव	Bulgarischer Lew	Lev búlgaro	Lev bulgare	Lev búlgaro	Болгарский лев
+cur.BHD	바레인 디나르	Bahraini Dinar	バーレーン・ディナール	巴林第纳尔	बहरीनी दिनार	Bahrainischer Dinar	Dinar bareiní	Dinar bahreïni	Dinar bareinita	Бахрейнский динар
+cur.BIF	부룬디 프랑	Burundian Franc	ブルンジ・フラン	布隆迪法郎	बुरुंडियन फ़्रैंक	Burundischer Franc	Franco burundés	Franc burundais	Franco burundiano	Бурундийский франк
+cur.BMD	버뮤다 달러	Bermudan Dollar	バミューダ・ドル	百慕大元	बरमूडा डॉलर	Bermuda-Dollar	Dólar bermudeño	Dollar bermudien	Dólar bermudense	Бермудский доллар
+cur.BNB	바이낸스 코인	Binance Coin	バイナンスコイン	币安币	बाइनेंस कॉइन	Binance Coin	Binance Coin	Binance Coin	Binance Coin	Binance Coin
+cur.BND	브루나이 달러	Brunei Dollar	ブルネイ・ドル	文莱元	ब्रुनेई डॉलर	Brunei-Dollar	Dólar de Brunéi	Dollar de Brunei	Dólar de Brunei	Брунейский доллар
+cur.BOB	볼리비아노	Bolivian Boliviano	ボリビア・ボリビアーノ	玻利维亚诺	बोलिवियन बोलिवियानो	Bolivianischer Boliviano	Boliviano	Boliviano bolivien	Boliviano	Боливийский боливиано
+cur.BRL	브라질 레알	Brazilian Real	ブラジル・レアル	巴西雷亚尔	ब्राज़ीलियन रियल	Brasilianischer Real	Real brasileño	Réal brésilien	Real brasileiro	Бразильский реал
+cur.BSD	바하마 달러	Bahamian Dollar	バハマ・ドル	巴哈马元	बहामियन डॉलर	Bahama-Dollar	Dólar bahameño	Dollar bahaméen	Dólar bahamense	Багамский доллар
+cur.BSV	비트코인 SV	Bitcoin SV	ビットコインSV	比特币SV	बिटकॉइन SV	Bitcoin SV	Bitcoin SV	Bitcoin SV	Bitcoin SV	Bitcoin SV
+cur.BSW	비스왑	Biswap	ビスワップ	Biswap	बिस्वैप	Biswap	Biswap	Biswap	Biswap	Biswap
+cur.BTC	비트코인	Bitcoin	ビットコイン	比特币	बिटकॉइन	Bitcoin	Bitcoin	Bitcoin	Bitcoin	Биткоин
+cur.BTG	비트코인 골드	Bitcoin Gold	ビットコインゴールド	比特币黄金	बिटकॉइन गोल्ड	Bitcoin Gold	Bitcoin Gold	Bitcoin Gold	Bitcoin Gold	Bitcoin Gold
+cur.BTN	부탄 눌트럼	Bhutanese Ngultrum	ブータン・ニュルタム	不丹努尔特鲁姆	भूटानी नगुलट्रम	Bhutanischer Ngultrum	Ngultrum butanés	Ngultrum bhoutanais	Ngultrum butanês	Бутанский нгултрум
+cur.BTT	비트토렌트	BitTorrent	ビットトレント	BitTorrent	बिटटोरेंट	BitTorrent	BitTorrent	BitTorrent	BitTorrent	BitTorrent
+cur.BUSD	바이낸스 USD	Binance USD	バイナンスUSD	币安美元	बाइनेंस USD	Binance USD	Binance USD	Binance USD	Binance USD	Binance USD
+cur.BWP	보츠와나 풀라	Botswanan Pula	ボツワナ・プラ	博茨瓦纳普拉	बोत्सवाना पुला	Botswanischer Pula	Pula botsuano	Pula botswanais	Pula botsuanesa	Ботсванская пула
+cur.BYN	새 벨라루스 루블	New Belarusian Ruble	新ベラルーシ・ルーブル	新白俄罗斯卢布	नया बेलारूसी रूबल	Neuer Weißrussischer Rubel	Nuevo rublo bielorruso	Nouveau rouble biélorusse	Novo rublo bielorrusso	Белорусский рубль
+cur.BYR	벨라루스 루블	Belarusian Ruble	ベラルーシ・ルーブル	白俄罗斯卢布	बेलारूसी रूबल	Weißrussischer Rubel	Rublo bielorruso	Rouble biélorusse	Rublo bielorrusso	Белорусский рубль (старый)
+cur.BZD	벨리즈 달러	Belize Dollar	ベリーズ・ドル	伯利兹元	बेलीज़ डॉलर	Belize-Dollar	Dólar beliceño	Dollar bélizien	Dólar belizenho	Белизский доллар
+cur.CAD	캐나다 달러	Canadian Dollar	カナダ・ドル	加元	कनाडाई डॉलर	Kanadischer Dollar	Dólar canadiense	Dollar canadien	Dólar canadense	Канадский доллар
+cur.CAKE	팬케이크스왑	PancakeSwap	パンケーキスワップ	PancakeSwap	पैनकेकस्वैप	PancakeSwap	PancakeSwap	PancakeSwap	PancakeSwap	PancakeSwap
+cur.CDF	콩고 프랑	Congolese Franc	コンゴ・フラン	刚果法郎	कांगोलीज़ फ़्रैंक	Kongolesischer Franc	Franco congoleño	Franc congolais	Franco congolês	Конголезский франк
+cur.CELO	셀로	Celo	セロ	Celo	सेलो	Celo	Celo	Celo	Celo	Celo
+cur.CFX	컨플럭스	Conflux	コンフラックス	Conflux	कॉन्फ्लक्स	Conflux	Conflux	Conflux	Conflux	Conflux
+cur.CHF	스위스 프랑	Swiss Franc	スイス・フラン	瑞士法郎	स्विस फ़्रैंक	Schweizer Franken	Franco suizo	Franc suisse	Franco suíço	Швейцарский франк
+cur.CHZ	칠리즈	Chiliz	チリーズ	Chiliz	चिलिज़	Chiliz	Chiliz	Chiliz	Chiliz	Chiliz
+cur.CLF	칠레 특별 체계 (UF)	Chilean Currency of Account (UF)	チリ特別計算単位（UF）	智利记账单位（UF）	चिली लेखा मुद्रा (UF)	Chilenische Verrechnungseinheit (UF)	Unidad de fomento chilena (UF)	Unité de compte chilienne (UF)	Unidade de fomento chilena (UF)	Чилийская расчётная единица (UF)
+cur.CLP	칠레 페소	Chilean Peso	チリ・ペソ	智利比索	चिली पेसो	Chilenischer Peso	Peso chileno	Peso chilien	Peso chileno	Чилийское песо
+cur.CNH	중국 위안 역외	Chinese Yuan Offshore	中国人民元オフショア	离岸人民币	चीनी युआन ऑफ़शोर	Chinesischer Offshore-Yuan	Yuan chino extraterritorial	Yuan chinois offshore	Yuan chinês offshore	Офшорный китайский юань
+cur.COMP	컴파운드	Compound	コンパウンド	Compound	कंपाउंड	Compound	Compound	Compound	Compound	Compound
+cur.COP	콜롬비아 페소	Colombian Peso	コロンビア・ペソ	哥伦比亚比索	कोलम्बियाई पेसो	Kolumbianischer Peso	Peso colombiano	Peso colombien	Peso colombiano	Колумбийское песо
+cur.CRC	코스타리카 콜론	Costa Rican Colón	コスタリカ・コロン	哥斯达黎加科朗	कोस्टा रिकन कोलोन	Costa-Rica-Colón	Colón costarricense	Colón costaricain	Colón costarriquenho	Коста-риканский колон
+cur.CRO	크로노스	Cronos	クロノス	Cronos	क्रोनोस	Cronos	Cronos	Cronos	Cronos	Cronos
+cur.CRV	커브 DAO 토큰	Curve DAO Token	カーブDAOトークン	Curve DAO	कर्व DAO टोकन	Curve DAO Token	Curve DAO Token	Curve DAO Token	Curve DAO Token	Curve DAO Token
+cur.CSPR	캐스퍼	Casper	キャスパー	Casper	कैस्पर	Casper	Casper	Casper	Casper	Casper
+cur.CUC	쿠바 태환 페소	Cuban Convertible Peso	キューバ兌換ペソ	古巴可兑换比索	क्यूबन परिवर्तनीय पेसो	Kubanischer konvertibler Peso	Peso convertible cubano	Peso convertible cubain	Peso conversível cubano	Кубинское конвертируемое песо
+cur.CUP	쿠바 페소	Cuban Peso	キューバ・ペソ	古巴比索	क्यूबन पेसो	Kubanischer Peso	Peso cubano	Peso cubain	Peso cubano	Кубинское песо
+cur.CVE	카보베르데 에스쿠도	Cape Verdean Escudo	カーボベルデ・エスクード	佛得角埃斯库多	केप वर्डियन एस्कुडो	Kap-Verde-Escudo	Escudo caboverdiano	Escudo cap-verdien	Escudo cabo-verdiano	Эскудо Кабо-Верде
+cur.CVX	컨벡스 파이낸스	Convex Finance	コンベックスファイナンス	Convex Finance	कॉनवेक्स फाइनेंस	Convex Finance	Convex Finance	Convex Finance	Convex Finance	Convex Finance
+cur.CYP	키프로스 파운드	Cypriot Pound	キプロス・ポンド	塞浦路斯镑	साइप्रियट पाउंड	Zypriotisches Pfund	Libra chipriota	Livre chypriote	Libra cipriota	Кипрский фунт
+cur.CZK	체코 공화국 코루나	Czech Republic Koruna	チェコ・コルナ	捷克克朗	चेक कोरुना	Tschechische Krone	Corona checa	Couronne tchèque	Coroa tcheca	Чешская крона
+cur.DAI	다이 스테이블코인	DAI Stablecoin	DAIステーブルコイン	DAI稳定币	DAI स्टेबलकॉइन	DAI Stablecoin	DAI Stablecoin	DAI Stablecoin	DAI Stablecoin	DAI Stablecoin
+cur.DASH	대시	Dash	ダッシュ	Dash	डैश	Dash	Dash	Dash	Dash	Dash
+cur.DCR	디크레드	Decred	ディクレッド	Decred	डीक्रेड	Decred	Decred	Decred	Decred	Decred
+cur.DEM	독일 마르크	German Mark	ドイツマルク	德国马克	जर्मन मार्क	Deutsche Mark	Marco alemán	Mark allemand	Marco alemão	Немецкая марка
+cur.DFI	디파이체인	DeFiChain	ディファイチェーン	DeFiChain	डीफाईचेन	DeFiChain	DeFiChain	DeFiChain	DeFiChain	DeFiChain
+cur.DJF	지부티 프랑	Djiboutian Franc	ジブチ・フラン	吉布提法郎	जिबूतियन फ़्रैंक	Dschibuti-Franc	Franco yibutiano	Franc djiboutien	Franco djiboutiano	Джибутийский франк
+cur.DKK	덴마크 크로네	Danish Krone	デンマーク・クローネ	丹麦克朗	डेनिश क्रोन	Dänische Krone	Corona danesa	Couronne danoise	Coroa dinamarquesa	Датская крона
+cur.DOGE	도지코인	Dogecoin	ドージコイン	狗狗币	डॉजकॉइन	Dogecoin	Dogecoin	Dogecoin	Dogecoin	Dogecoin
+cur.DOP	도미니카 페소	Dominican Peso	ドミニカ・ペソ	多米尼加比索	डोमिनिकन पेसो	Dominikanischer Peso	Peso dominicano	Peso dominicain	Peso dominicano	Доминиканское песо
+cur.DOT	폴카닷	Polkadot	ポルカドット	波卡	पोल्काडॉट	Polkadot	Polkadot	Polkadot	Polkadot	Polkadot
+cur.DYDX	dYdX	dYdX	dYdX	dYdX	dYdX	dYdX	dYdX	dYdX	dYdX	dYdX
+cur.DZD	알제리 디나르	Algerian Dinar	アルジェリア・ディナール	阿尔及利亚第纳尔	अल्जीरियाई दिनार	Algerischer Dinar	Dinar argelino	Dinar algérien	Dinar argelino	Алжирский динар
+cur.EEK	에스토니아 크룬	Estonian Kroon	エストニア・クローン	爱沙尼亚克朗	एस्टोनियन क्रून	Estnische Krone	Corona estonia	Couronne estonienne	Coroa estoniana	Эстонская крона
+cur.EGLD	멀티버스엑스	MultiversX	マルチバースX	MultiversX	मल्टीवर्सX	MultiversX	MultiversX	MultiversX	MultiversX	MultiversX
+cur.EGP	이집트 파운드	Egyptian Pound	エジプト・ポンド	埃及镑	मिस्र पाउंड	Ägyptisches Pfund	Libra egipcia	Livre égyptienne	Libra egípcia	Египетский фунт
+cur.ENJ	엔진 코인	Enjin Coin	エンジンコイン	恩金币	एन्जिन कॉइन	Enjin Coin	Enjin Coin	Enjin Coin	Enjin Coin	Enjin Coin
+cur.EOS	EOS	EOS	EOS	EOS	EOS	EOS	EOS	EOS	EOS	EOS
+cur.ERN	에리트리아 나크파	Eritrean Nakfa	エリトリア・ナクファ	厄立特里亚纳克法	इरिट्रियन नाक्फ़ा	Eritreischer Nakfa	Nakfa eritreo	Nakfa érythréen	Nakfa eritreu	Эритрейская накфа
+cur.ESP	스페인 페세타	Spanish Peseta	スペイン・ペセタ	西班牙比塞塔	स्पेनिश पेसेटा	Spanische Peseta	Peseta española	Peseta espagnole	Peseta espanhola	Испанская песета
+cur.ETB	에티오피아 비르	Ethiopian Birr	エチオピア・ブル	埃塞俄比亚比尔	इथियोपियन बिर	Äthiopischer Birr	Birr etíope	Birr éthiopien	Birr etíope	Эфиопский быр
+cur.ETC	이더리움 클래식	Ethereum Classic	イーサリアムクラシック	以太坊经典	एथेरियम क्लासिक	Ethereum Classic	Ethereum Classic	Ethereum Classic	Ethereum Classic	Ethereum Classic
+cur.ETH	이더리움	Ethereum	イーサリアム	以太坊	एथेरियम	Ethereum	Ethereum	Ethereum	Ethereum	Ethereum
+cur.EURC	유로 코인	Euro Coin	ユーロコイン	欧元币	यूरो कॉइन	Euro Coin	Euro Coin	Euro Coin	Euro Coin	Euro Coin
+cur.FEI	Fei USD	Fei USD	Fei USD	Fei USD	Fei USD	Fei USD	Fei USD	Fei USD	Fei USD	Fei USD
+cur.FIL	파일코인	Filecoin	ファイルコイン	Filecoin	फाइलकॉइन	Filecoin	Filecoin	Filecoin	Filecoin	Filecoin
+cur.FIM	핀란드 마르카	Finnish Markka	フィンランド・マルッカ	芬兰马克	फ़िनिश मार्क्का	Finnische Mark	Marco finlandés	Mark finlandais	Marco finlandês	Финская марка
+cur.FJD	피지 달러	Fijian Dollar	フィジー・ドル	斐济元	फ़िजी डॉलर	Fidschi-Dollar	Dólar fiyiano	Dollar fidjien	Dólar fijiano	Фиджийский доллар
+cur.FKP	포클랜드 제도 파운드	Falkland Islands Pound	フォークランド諸島ポンド	福克兰群岛镑	फ़ॉकलैंड द्वीप पाउंड	Falklandinseln-Pfund	Libra malvinense	Livre des Îles Malouines	Libra das Ilhas Malvinas	Фунт Фолклендских островов
+cur.FLOW	플로우	Flow	フロー	Flow	फ्लो	Flow	Flow	Flow	Flow	Flow
+cur.FLR	플레어	Flare	フレア	Flare	फ्लेयर	Flare	Flare	Flare	Flare	Flare
+cur.FRAX	프랙스	Frax	フラックス	Frax	फ्रैक्स	Frax	Frax	Frax	Frax	Frax
+cur.FRF	프랑스 프랑	French Franc	フランス・フラン	法国法郎	फ़्रेंच फ़्रैंक	Französischer Franc	Franco francés	Franc français	Franco francês	Французский франк
+cur.FTT	FTX 토큰	FTX Token	FTXトークン	FTX代币	FTX टोकन	FTX Token	FTX Token	FTX Token	FTX Token	FTX Token
+cur.GALA	갈라	Gala	ガラ	Gala	गाला	Gala	Gala	Gala	Gala	Gala
+cur.GEL	조지아 라리	Georgian Lari	ジョージア・ラリ	格鲁吉亚拉里	जॉर्जियन लारी	Georgischer Lari	Lari georgiano	Lari géorgien	Lari georgiano	Грузинский лари
+cur.GGP	건지 파운드	Guernsey Pound	ガーンジー・ポンド	根西岛镑	गर्नसी पाउंड	Guernsey-Pfund	Libra de Guernsey	Livre de Guernesey	Libra de Guernsey	Гернсийский фунт
+cur.GHC	가나 시디 (구)	Ghanaian Cedi (old)	ガーナ・セディ（旧）	加纳塞地（旧）	घाना सेडी (पुराना)	Ghanaischer Cedi (alt)	Cedi ghanés (antiguo)	Cedi ghanéen (ancien)	Cedi ganês (antigo)	Ганский седи (старый)
+cur.GHS	가나 시디	Ghanaian Cedi	ガーナ・セディ	加纳塞地	घानाई सेडी	Ghanaischer Cedi	Cedi ghanés	Cédi ghanéen	Cedi ganês	Ганский седи
+cur.GIP	지브롤터 파운드	Gibraltar Pound	ジブラルタル・ポンド	直布罗陀镑	जिब्राल्टर पाउंड	Gibraltar-Pfund	Libra gibraltareña	Livre de Gibraltar	Libra de Gibraltar	Гибралтарский фунт
+cur.GMD	감비아 달라시	Gambian Dalasi	ガンビア・ダラシ	冈比亚达拉西	गाम्बियन डालासी	Gambischer Dalasi	Dalasi gambiano	Dalasi gambien	Dalasi gambiano	Гамбийский даласи
+cur.GMX	GMX	GMX	GMX	GMX	GMX	GMX	GMX	GMX	GMX	GMX
+cur.GNF	기니 프랑	Guinean Franc	ギニア・フラン	几内亚法郎	गिनीयन फ़्रैंक	Guinea-Franc	Franco guineano	Franc guinéen	Franco guineano	Гвинейский франк
+cur.GNO	노시스	Gnosis	ノーシス	Gnosis	नोसिस	Gnosis	Gnosis	Gnosis	Gnosis	Gnosis
+cur.GRD	그리스 드라크마	Greek Drachma	ギリシャ・ドラクマ	希腊德拉克马	ग्रीक ड्रख़मा	Griechische Drachme	Dracma griego	Drachme grecque	Dracma grego	Греческая драхма
+cur.GRT	더 그래프	The Graph	ザ・グラフ	The Graph	द ग्राफ	The Graph	The Graph	The Graph	The Graph	The Graph
+cur.GT	게이트토큰	GateToken	ゲートトークン	GateToken	गेटटोकन	GateToken	GateToken	GateToken	GateToken	GateToken
+cur.GTQ	과테말라 케트살	Guatemalan Quetzal	グアテマラ・ケツァル	危地马拉格查尔	ग्वाटेमाला क्वेट्ज़ल	Guatemaltekischer Quetzal	Quetzal guatemalteco	Quetzal guatémaltèque	Quetzal guatemalteco	Гватемальский кетсаль
+cur.GUSD	제미니 달러	Gemini Dollar	ジェミニドル	双子星美元	जेमिनी डॉलर	Gemini Dollar	Dólar Gemini	Dollar Gemini	Dólar Gemini	Доллар Gemini
+cur.GYD	가이아나 달러	Guyanaese Dollar	ガイアナ・ドル	圭亚那元	गयाना डॉलर	Guyana-Dollar	Dólar guyanés	Dollar guyanien	Dólar guianense	Гайанский доллар
+cur.HBAR	헤데라	Hedera	ヘデラ	Hedera	हेडेरा	Hedera	Hedera	Hedera	Hedera	Hedera
+cur.HKD	홍콩 달러	Hong Kong Dollar	香港ドル	港元	हांगकांग डॉलर	Hongkong-Dollar	Dólar de Hong Kong	Dollar de Hong Kong	Dólar de Hong Kong	Гонконгский доллар
+cur.HNL	온두라스 렘피라	Honduran Lempira	ホンジュラス・レンピラ	洪都拉斯伦皮拉	होंडुरन लेम्पिरा	Honduranische Lempira	Lempira hondureño	Lempira hondurien	Lempira hondurenha	Гондурасская лемпира
+cur.HNT	헬륨	Helium	ヘリウム	Helium	हीलियम	Helium	Helium	Helium	Helium	Helium
+cur.HOT	홀로	Holo	ホロ	Holo	होलो	Holo	Holo	Holo	Holo	Holo
+cur.HRK	크로아티아 쿠나	Croatian Kuna	クロアチア・クーナ	克罗地亚库纳	क्रोएशियाई कुना	Kroatische Kuna	Kuna croata	Kuna croate	Kuna croata	Хорватская куна
+cur.HT	후오비 토큰	Huobi Token	フォビトークン	火币	हुओबी टोकन	Huobi Token	Huobi Token	Huobi Token	Huobi Token	Huobi Token
+cur.HTG	아이티 구르드	Haitian Gourde	ハイチ・グールド	海地古德	हाइतियन गॉर्ड	Haitianische Gourde	Gourde haitiano	Gourde haïtienne	Gourde haitiano	Гаитянский гурд
+cur.HUF	헝가리 포린트	Hungarian Forint	ハンガリー・フォリント	匈牙利福林	हंगेरियन फ़ोरिंट	Ungarischer Forint	Forinto húngaro	Forint hongrois	Florim húngaro	Венгерский форинт
+cur.ICP	인터넷 컴퓨터	Internet Computer	インターネットコンピューター	互联网计算机	इंटरनेट कंप्यूटर	Internet Computer	Internet Computer	Internet Computer	Internet Computer	Internet Computer
+cur.IDR	인도네시아 루피아	Indonesian Rupiah	インドネシア・ルピア	印尼盾	इंडोनेशियाई रुपिया	Indonesische Rupiah	Rupia indonesia	Roupie indonésienne	Rupia indonésia	Индонезийская рупия
+cur.IEP	아일랜드 파운드	Irish Pound	アイルランド・ポンド	爱尔兰镑	आयरिश पाउंड	Irisches Pfund	Libra irlandesa	Livre irlandaise	Libra irlandesa	Ирландский фунт
+cur.ILS	이스라엘 신 셰켈	Israeli New Sheqel	イスラエル新シェケル	以色列新谢克尔	इज़रायली नया शेकेल	Israelischer Neuer Schekel	Nuevo séquel israelí	Nouveau shekel israélien	Novo shekel israelense	Новый израильский шекель
+cur.IMP	맨섬 파운드	Manx Pound	マン島ポンド	马恩岛镑	मैन द्वीप पाउंड	Manx-Pfund	Libra manesa	Livre mannoise	Libra manesa	Мэнский фунт
+cur.IMX	이뮤터블 X	Immutable X	イミュータブルX	Immutable X	इम्यूटेबल X	Immutable X	Immutable X	Immutable X	Immutable X	Immutable X
+cur.INJ	인젝티브	Injective	インジェクティブ	Injective	इंजेक्टिव	Injective	Injective	Injective	Injective	Injective
+cur.INR	인도 루피	Indian Rupee	インド・ルピー	印度卢比	भारतीय रुपया	Indische Rupie	Rupia india	Roupie indienne	Rupia indiana	Индийская рупия
+cur.IQD	이라크 디나르	Iraqi Dinar	イラク・ディナール	伊拉克第纳尔	इराकी दिनार	Irakischer Dinar	Dinar iraquí	Dinar irakien	Dinar iraquiano	Иракский динар
+cur.IRR	이란 리얄	Iranian Rial	イラン・リアル	伊朗里亚尔	ईरानी रियाल	Iranischer Rial	Rial iraní	Rial iranien	Rial iraniano	Иранский риал
+cur.ISK	아이슬란드 크로나	Icelandic Króna	アイスランド・クローナ	冰岛克朗	आइसलैंडिक क्रोना	Isländische Krone	Corona islandesa	Couronne islandaise	Coroa islandesa	Исландская крона
+cur.ITL	이탈리아 리라	Italian Lira	イタリア・リラ	意大利里拉	इतालवी लीरा	Italienische Lira	Lira italiana	Lire italienne	Lira italiana	Итальянская лира
+cur.JEP	저지 파운드	Jersey Pound	ジャージー・ポンド	泽西岛镑	जर्सी पाउंड	Jersey-Pfund	Libra de Jersey	Livre de Jersey	Libra de Jersey	Джерсийский фунт
+cur.JMD	자메이카 달러	Jamaican Dollar	ジャマイカ・ドル	牙买加元	जमैकन डॉलर	Jamaika-Dollar	Dólar jamaicano	Dollar jamaïcain	Dólar jamaicano	Ямайский доллар
+cur.JOD	요르단 디나르	Jordanian Dinar	ヨルダン・ディナール	约旦第纳尔	जॉर्डनियन दिनार	Jordanischer Dinar	Dinar jordano	Dinar jordanien	Dinar jordaniano	Иорданский динар
+cur.KAS	카스파	Kaspa	カスパ	Kaspa	कास्पा	Kaspa	Kaspa	Kaspa	Kaspa	Kaspa
+cur.KAVA	카바	Kava	カヴァ	Kava	कावा	Kava	Kava	Kava	Kava	Kava
+cur.KCS	쿠코인 토큰	KuCoin Token	クーコイントークン	KuCoin代币	कूकॉइन टोकन	KuCoin Token	KuCoin Token	KuCoin Token	KuCoin Token	KuCoin Token
+cur.KDA	카데나	Kadena	カデナ	Kadena	कडेना	Kadena	Kadena	Kadena	Kadena	Kadena
+cur.KES	케냐 실링	Kenyan Shilling	ケニア・シリング	肯尼亚先令	केन्याई शिलिंग	Kenia-Schilling	Chelín keniano	Shilling kényan	Xelim queniano	Кенийский шиллинг
+cur.KGS	키르기스스탄 솜	Kyrgystani Som	キルギス・ソム	吉尔吉斯斯坦索姆	किर्गिज़स्तानी सोम	Kirgisischer Som	Som kirguís	Som kirghize	Som quirguiz	Киргизский сом
+cur.KHR	캄보디아 리엘	Cambodian Riel	カンボジア・リエル	柬埔寨瑞尔	कंबोडियाई रियल	Kambodschanischer Riel	Riel camboyano	Riel cambodgien	Riel cambojano	Камбоджийский риель
+cur.KMF	코모로 프랑	Comorian Franc	コモロ・フラン	科摩罗法郎	कोमोरियन फ़्रैंक	Komoren-Franc	Franco comorense	Franc comorien	Franco comoriano	Коморский франк
+cur.KNC	카이버 네트워크	Kyber Network	カイバーネットワーク	Kyber Network	काइबर नेटवर्क	Kyber Network	Kyber Network	Kyber Network	Kyber Network	Kyber Network
+cur.KPW	북한 원	North Korean Won	北朝鮮ウォン	朝鲜元	उत्तर कोरियाई वॉन	Nordkoreanischer Won	Won norcoreano	Won nord-coréen	Won norte-coreano	Северокорейская вона
+cur.KSM	쿠사마	Kusama	クサマ	Kusama	कुसामा	Kusama	Kusama	Kusama	Kusama	Kusama
+cur.KWD	쿠웨이트 디나르	Kuwaiti Dinar	クウェート・ディナール	科威特第纳尔	कुवैती दिनार	Kuwaitischer Dinar	Dinar kuwaití	Dinar koweïtien	Dinar kuwaitiano	Кувейтский динар
+cur.KYD	케이맨 제도 달러	Cayman Islands Dollar	ケイマン諸島ドル	开曼群岛元	केमैन द्वीप डॉलर	Kaiman-Dollar	Dólar de las Islas Caimán	Dollar des Îles Caïmans	Dólar das Ilhas Cayman	Доллар Каймановых островов
+cur.KZT	카자흐스탄 텐게	Kazakhstani Tenge	カザフスタン・テンゲ	哈萨克斯坦坚戈	कज़ाखस्तानी तेंगे	Kasachischer Tenge	Tenge kazajo	Tengué kazakh	Tenge cazaque	Казахстанский тенге
+cur.LAK	라오스 킵	Laotian Kip	ラオス・キープ	老挝基普	लाओशियन किप	Laotischer Kip	Kip laosiano	Kip laotien	Kip laociano	Лаосский кип
+cur.LBP	레바논 파운드	Lebanese Pound	レバノン・ポンド	黎巴嫩镑	लेबनानी पाउंड	Libanesisches Pfund	Libra libanesa	Livre libanaise	Libra libanesa	Ливанский фунт
+cur.LDO	리도 DAO	Lido DAO	リドDAO	Lido DAO	लीडो DAO	Lido DAO	Lido DAO	Lido DAO	Lido DAO	Lido DAO
+cur.LEO	UNUS SED LEO	UNUS SED LEO	UNUS SED LEO	UNUS SED LEO	UNUS SED LEO	UNUS SED LEO	UNUS SED LEO	UNUS SED LEO	UNUS SED LEO	UNUS SED LEO
+cur.LINK	체인링크	Chainlink	チェーンリンク	Chainlink	चेनलिंक	Chainlink	Chainlink	Chainlink	Chainlink	Chainlink
+cur.LKR	스리랑카 루피	Sri Lankan Rupee	スリランカ・ルピー	斯里兰卡卢比	श्रीलंकाई रुपया	Sri-Lanka-Rupie	Rupia esrilanquesa	Roupie sri-lankaise	Rupia cingalesa	Шри-ланкийская рупия
+cur.LRC	루프링	Loopring	ループリング	路印	लूपरिंग	Loopring	Loopring	Loopring	Loopring	Loopring
+cur.LRD	라이베리아 달러	Liberian Dollar	リベリア・ドル	利比里亚元	लाइबेरियन डॉलर	Liberianischer Dollar	Dólar liberiano	Dollar libérien	Dólar liberiano	Либерийский доллар
+cur.LSL	레소토 로티	Lesotho Loti	レソト・ロチ	莱索托洛蒂	लेसोथो लोटी	Lesothischer Loti	Loti lesotense	Loti lesothan	Loti lesotiano	Лесотский лоти
+cur.LTC	라이트코인	Litecoin	ライトコイン	莱特币	लाइटकॉइन	Litecoin	Litecoin	Litecoin	Litecoin	Litecoin
+cur.LTL	리투아니아 리타스	Lithuanian Litas	リトアニア・リタス	立陶宛立特	लिथुआनियाई लिटास	Litauischer Litas	Litas lituano	Litas lituanien	Litas lituano	Литовский лит
+cur.LUF	룩셈부르크 프랑	Luxembourg Franc	ルクセンブルク・フラン	卢森堡法郎	लक्ज़मबर्ग फ़्रैंक	Luxemburgischer Franc	Franco luxemburgués	Franc luxembourgeois	Franco luxemburguês	Люксембургский франк
+cur.LUNA	테라	Terra	テラ	Terra	टेरा	Terra	Terra	Terra	Terra	Terra
+cur.LUNC	테라 클래식	Terra Classic	テラクラシック	Terra Classic	टेरा क्लासिक	Terra Classic	Terra Classic	Terra Classic	Terra Classic	Terra Classic
+cur.LVL	라트비아 라트	Latvian Lats	ラトビア・ラッツ	拉脱维亚拉特	लातवियन लैट्स	Lettischer Lats	Lats letón	Lats letton	Lats letão	Латвийский лат
+cur.LYD	리비아 디나르	Libyan Dinar	リビア・ディナール	利比亚第纳尔	लीबियाई दिनार	Libyscher Dinar	Dinar libio	Dinar libyen	Dinar líbio	Ливийский динар
+cur.MAD	모로코 디르함	Moroccan Dirham	モロッコ・ディルハム	摩洛哥迪拉姆	मोरक्कन दिरहम	Marokkanischer Dirham	Dírham marroquí	Dirham marocain	Dirham marroquino	Марокканский дирхам
+cur.MANA	디센트럴랜드	Decentraland	ディセントラランド	Decentraland	डीसेंट्रलैंड	Decentraland	Decentraland	Decentraland	Decentraland	Decentraland
+cur.MBX	마브렉스	MARBLEX	マーブレックス	MARBLEX	मार्ब्लेक्स	MARBLEX	MARBLEX	MARBLEX	MARBLEX	MARBLEX
+cur.MDL	몰도바 레우	Moldovan Leu	モルドバ・レウ	摩尔多瓦列伊	मोलदावन लेउ	Moldauischer Leu	Leu moldavo	Leu moldave	Leu moldavo	Молдавский лей
+cur.MGA	마다가스카르 아리아리	Malagasy Ariary	マダガスカル・アリアリ	马达加斯加阿里亚里	मालागासी एरियारी	Madagassischer Ariary	Ariari malgache	Ariary malgache	Ariary malgaxe	Малагасийский ариари
+cur.MGF	마다가스카르 프랑	Malagasy Franc	マダガスカル・フラン	马达加斯加法郎	मालागासी फ़्रैंक	Madagassischer Franc	Franco malgache	Franc malgache	Franco malgaxe	Малагасийский франк
+cur.MINA	미나 프로토콜	Mina Protocol	ミナプロトコル	Mina Protocol	मीना प्रोटोकॉल	Mina Protocol	Mina Protocol	Mina Protocol	Mina Protocol	Mina Protocol
+cur.MKD	마케도니아 디나르	Macedonian Denar	マケドニア・デナール	马其顿第纳尔	मेसेडोनियन दिनार	Mazedonischer Denar	Dinar macedonio	Denar macédonien	Dinar macedônio	Македонский денар
+cur.MKR	메이커	Maker	メイカー	Maker	मेकर	Maker	Maker	Maker	Maker	Maker
+cur.MMK	미얀마 차트	Myanma Kyat	ミャンマー・チャット	缅甸元	म्यानमार क्यात	Myanmarischer Kyat	Kyat birmano	Kyat birman	Quiate birmanês	Мьянманский кьят
+cur.MNT	몽골 투그릭	Mongolian Tugrik	モンゴル・トゥグルグ	蒙古图格里克	मंगोलियाई तुगरिक	Mongolischer Tögrög	Tugrik mongol	Tugrik mongol	Tugrik mongol	Монгольский тугрик
+cur.MOP	마카오 파타카	Macanese Pataca	マカオ・パタカ	澳门元	मकाऊ पटाका	Macau-Pataca	Pataca macaense	Pataca macanaise	Pataca macaense	Макаоская патака
+cur.MRO	모리타니안 우기야	Mauritanian Ouguiya	モーリタニア・ウギア	毛里塔尼亚乌吉亚	मॉरीतानियन उगिया	Mauretanischer Ouguiya	Uguiya mauritana	Ouguiya mauritanien	Uguia mauritana	Мавританская угия
+cur.MRU	모리타니 우기야	Mauritanian Ouguiya	モーリタニア・ウギア	毛里塔尼亚乌吉亚	मॉरिटानियाई उगिया	Mauretanischer Ouguiya	Uguiya mauritana	Ouguiya mauritanien	Uguia mauritana	Мавританская угия
+cur.MTL	몰타 리라	Maltese Lira	マルタ・リラ	马耳他里拉	माल्टीज़ लीरा	Maltesische Lira	Lira maltesa	Lire maltaise	Lira maltesa	Мальтийская лира
+cur.MUR	모리셔스 루피	Mauritian Rupee	モーリシャス・ルピー	毛里求斯卢比	मॉरीशसी रुपया	Mauritius-Rupie	Rupia mauriciana	Roupie mauricienne	Rupia mauriciana	Маврикийская рупия
+cur.MVR	몰디브 루피아	Maldivian Rufiyaa	モルディブ・ルフィヤ	马尔代夫拉菲亚	मालदीवी रुफ़िया	Maledivische Rufiyaa	Rufiyaa maldiva	Rufiyaa maldivien	Rufia maldiva	Мальдивская руфия
+cur.MWK	말라위 콰차	Malawian Kwacha	マラウイ・クワチャ	马拉维克瓦查	मलावी क्वाचा	Malawische Kwacha	Kwacha malauí	Kwacha malawite	Kwacha malauiano	Малавийская квача
+cur.MXN	멕시코 페소	Mexican Peso	メキシコ・ペソ	墨西哥比索	मैक्सिकन पेसो	Mexikanischer Peso	Peso mexicano	Peso mexicain	Peso mexicano	Мексиканское песо
+cur.MXV	멕시코 투자단위	Mexican Unidad de Inversion	メキシコ投資単位	墨西哥投资单位	मेक्सिकन निवेश इकाई	Mexikanische Investitionseinheit	Unidad de Inversión mexicana	Unité d'investissement mexicaine	Unidade de investimento mexicana	Мексиканская инвестиционная единица
+cur.MYR	말레이시아 링깃	Malaysian Ringgit	マレーシア・リンギット	马来西亚林吉特	मलेशियाई रिंगिट	Malaysischer Ringgit	Ringgit malayo	Ringgit malaisien	Ringgit malaio	Малайзийский ринггит
+cur.MZM	모잠비크 메티칼 (구)	Mozambican Metical (old)	モザンビーク・メティカル（旧）	莫桑比克梅蒂卡尔（旧）	मोज़ाम्बिक मेटिकल (पुराना)	Mosambikanischer Metical (alt)	Metical mozambiqueño (antiguo)	Metical mozambicain (ancien)	Metical moçambicano (antigo)	Мозамбикский метикал (старый)
+cur.MZN	모잠비크 메티칼	Mozambican Metical	モザンビーク・メティカル	莫桑比克梅蒂卡尔	मोज़ाम्बिकन मेटिकल	Mosambikanischer Metical	Metical mozambiqueño	Metical mozambicain	Metical moçambicano	Мозамбикский метикал
+cur.NAD	나미비아 달러	Namibian Dollar	ナミビア・ドル	纳米比亚元	नामीबियन डॉलर	Namibia-Dollar	Dólar namibio	Dollar namibien	Dólar namibiano	Намибийский доллар
+cur.NEAR	니어 프로토콜	NEAR Protocol	ニアプロトコル	NEAR Protocol	नियर प्रोटोकॉल	NEAR Protocol	NEAR Protocol	NEAR Protocol	NEAR Protocol	NEAR Protocol
+cur.NEO	네오	NEO	ネオ	NEO	नियो	NEO	NEO	NEO	NEO	NEO
+cur.NEXO	넥소	Nexo	ネクソ	Nexo	नेक्सो	Nexo	Nexo	Nexo	Nexo	Nexo
+cur.NFT	APENFT	APENFT	APENFT	APENFT	APENFT	APENFT	APENFT	APENFT	APENFT	APENFT
+cur.NGN	니제리아 나이라	Nigerian Naira	ナイジェリア・ナイラ	尼日利亚奈拉	नाइजीरियन नायरा	Nigerianischer Naira	Naira nigeriano	Naira nigérian	Naira nigeriana	Нигерийская найра
+cur.NIO	니카라과 코르도바	Nicaraguan Córdoba	ニカラグア・コルドバ	尼加拉瓜科多巴	निकारागुआन कोर्डोबा	Nicaraguanischer Córdoba	Córdoba nicaragüense	Córdoba nicaraguayen	Córdoba nicaraguense	Никарагуанская кордоба
+cur.NLG	네덜란드 길더	Dutch Guilder	オランダ・ギルダー	荷兰盾	डच गिल्डर	Niederländischer Gulden	Florín neerlandés	Florin néerlandais	Florim holandês	Нидерландский гульден
+cur.NOK	노르웨이 크로네	Norwegian Krone	ノルウェー・クローネ	挪威克朗	नॉर्वेजियन क्रोन	Norwegische Krone	Corona noruega	Couronne norvégienne	Coroa norueguesa	Норвежская крона
+cur.NPR	네팔 루피	Nepalese Rupee	ネパール・ルピー	尼泊尔卢比	नेपाली रुपया	Nepalesische Rupie	Rupia nepalesa	Roupie népalaise	Rupia nepalesa	Непальская рупия
+cur.NZD	뉴질랜드 달러	New Zealand Dollar	ニュージーランド・ドル	新西兰元	न्यूज़ीलैंड डॉलर	Neuseeland-Dollar	Dólar neozelandés	Dollar néo-zélandais	Dólar neozelandês	Новозеландский доллар
+cur.OKB	OKB	OKB	OKB	OKB	OKB	OKB	OKB	OKB	OKB	OKB
+cur.OMR	오만 리알	Omani Rial	オマーン・リアル	阿曼里亚尔	ओमानी रियाल	Omanischer Rial	Rial omaní	Rial omanais	Rial omanense	Оманский риал
+cur.ONE	하모니	Harmony	ハーモニー	Harmony	हार्मनी	Harmony	Harmony	Harmony	Harmony	Harmony
+cur.OP	옵티미즘	Optimism	オプティミズム	Optimism	ऑप्टिमिज़्म	Optimism	Optimism	Optimism	Optimism	Optimism
+cur.ORDI	ORDI	ORDI	ORDI	ORDI	ORDI	ORDI	ORDI	ORDI	ORDI	ORDI
+cur.PAB	파나마 발보아	Panamanian Balboa	パナマ・バルボア	巴拿马巴波亚	पनामा बालबोआ	Panamaischer Balboa	Balboa panameño	Balboa panaméen	Balboa panamenho	Панамское бальбоа
+cur.PAXG	PAX 골드	PAX Gold	PAXゴールド	PAX黄金	PAX गोल्ड	PAX Gold	PAX Gold	PAX Gold	PAX Gold	PAX Gold
+cur.PEN	페루 누에보 솔	Peruvian Nuevo Sol	ペルー・ヌエボソル	秘鲁新索尔	पेरुवियन नुएवो सोल	Peruanischer Nuevo Sol	Nuevo sol peruano	Nouveau sol péruvien	Novo sol peruano	Перуанский соль
+cur.PEPE	페페	Pepe	ペペ	Pepe	पेपे	Pepe	Pepe	Pepe	Pepe	Pepe
+cur.PGK	파푸아뉴기니 키나	Papua New Guinean Kina	パプアニューギニア・キナ	巴布亚新几内亚基那	पापुआ न्यू गिनी किना	Papua-Neuguineischer Kina	Kina papú	Kina papou-néo-guinéen	Kina papua-nova-guineense	Кина Папуа-Новой Гвинеи
+cur.PHP	필리핀 페소	Philippine Peso	フィリピン・ペソ	菲律宾比索	फ़िलीपीन पेसो	Philippinischer Peso	Peso filipino	Peso philippin	Peso filipino	Филиппинское песо
+cur.PI	파이 네트워크	Pi Network	パイネットワーク	Pi Network	पाई नेटवर्क	Pi Network	Pi Network	Pi Network	Pi Network	Pi Network
+cur.PKR	파키스탄 루피	Pakistani Rupee	パキスタン・ルピー	巴基斯坦卢比	पाकिस्तानी रुपया	Pakistanische Rupie	Rupia pakistaní	Roupie pakistanaise	Rupia paquistanesa	Пакистанская рупия
+cur.PLN	폴란드 즐로티	Polish Zloty	ポーランド・ズロチ	波兰兹罗提	पोलिश ज़्लॉटी	Polnischer Zloty	Zloty polaco	Zloty polonais	Zloti polonês	Польский злотый
+cur.POL	폴리곤	Polygon	ポリゴン	Polygon	पॉलीगॉन	Polygon	Polygon	Polygon	Polygon	Polygon
+cur.PTE	포르투갈 에스쿠도	Portuguese Escudo	ポルトガル・エスクード	葡萄牙埃斯库多	पुर्तगाली एस्कूडो	Portugiesischer Escudo	Escudo portugués	Escudo portugais	Escudo português	Португальский эскудо
+cur.PYG	파라과이 과라니	Paraguayan Guarani	パラグアイ・グアラニー	巴拉圭瓜拉尼	पैराग्वे गुआरानी	Paraguayischer Guaraní	Guaraní paraguayo	Guarani paraguayen	Guarani paraguaio	Парагвайский гуарани
+cur.QAR	카타르 리얄	Qatari Rial	カタール・リアル	卡塔尔里亚尔	कतरी रियाल	Katar-Riyal	Rial catarí	Rial qatari	Rial catarense	Катарский риал
+cur.QNT	퀀트	Quant	クアント	Quant	क्वांट	Quant	Quant	Quant	Quant	Quant
+cur.QTUM	퀀텀	Qtum	クアンタム	Qtum	क्यूटम	Qtum	Qtum	Qtum	Qtum	Qtum
+cur.ROL	루마니아 레우 (구)	Romanian Leu (old)	ルーマニア・レウ（旧）	罗马尼亚列伊（旧）	रोमानियन ल्यू (पुराना)	Rumänischer Leu (alt)	Leu rumano (antiguo)	Leu roumain (ancien)	Leu romeno (antigo)	Румынский лей (старый)
+cur.RON	루마니아 레우	Romanian Leu	ルーマニア・レウ	罗马尼亚列伊	रोमानियाई लेउ	Rumänischer Leu	Leu rumano	Leu roumain	Leu romeno	Румынский лей
+cur.RPL	로켓 풀	Rocket Pool	ロケットプール	Rocket Pool	रॉकेट पूल	Rocket Pool	Rocket Pool	Rocket Pool	Rocket Pool	Rocket Pool
+cur.RSD	세르비아 디나르	Serbian Dinar	セルビア・ディナール	塞尔维亚第纳尔	सर्बियाई दिनार	Serbischer Dinar	Dinar serbio	Dinar serbe	Dinar sérvio	Сербский динар
+cur.RUB	러시아 루블	Russian Ruble	ロシア・ルーブル	俄罗斯卢布	रूसी रूबल	Russischer Rubel	Rublo ruso	Rouble russe	Rublo russo	Российский рубль
+cur.RUNE	토르체인	THORChain	ソーチェーン	THORChain	थोरचेन	THORChain	THORChain	THORChain	THORChain	THORChain
+cur.RVN	레이븐코인	Ravencoin	レイヴンコイン	Ravencoin	रेवनकॉइन	Ravencoin	Ravencoin	Ravencoin	Ravencoin	Ravencoin
+cur.RWF	르완다 프랑	Rwandan Franc	ルワンダ・フラン	卢旺达法郎	रवांडन फ़्रैंक	Ruanda-Franc	Franco ruandés	Franc rwandais	Franco ruandês	Руандийский франк
+cur.SAND	더 샌드박스	The Sandbox	ザ・サンドボックス	The Sandbox	द सैंडबॉक्स	The Sandbox	The Sandbox	The Sandbox	The Sandbox	The Sandbox
+cur.SAR	사우디 리얄	Saudi Riyal	サウジアラビア・リヤル	沙特里亚尔	सऊदी रियाल	Saudi-Riyal	Riyal saudí	Riyal saoudien	Rial saudita	Саудовский риял
+cur.SBD	솔로몬 제도 달러	Solomon Islands Dollar	ソロモン諸島ドル	所罗门群岛元	सोलोमन द्वीप डॉलर	Salomonen-Dollar	Dólar de las Islas Salomón	Dollar des Îles Salomon	Dólar das Ilhas Salomão	Доллар Соломоновых Островов
+cur.SCR	세이셸 루피	Seychellois Rupee	セーシェル・ルピー	塞舌尔卢比	सेशेलवा रुपया	Seychellen-Rupie	Rupia seychelense	Roupie seychelloise	Rupia seichelense	Сейшельская рупия
+cur.SDD	수단 디나르	Sudanese Dinar	スーダン・ディナール	苏丹第纳尔	सूडानी दीनार	Sudanesischer Dinar	Dinar sudanés	Dinar soudanais	Dinar sudanês	Суданский динар
+cur.SDG	수단 파운드	Sudanese Pound	スーダン・ポンド	苏丹镑	सूडानी पाउंड	Sudanesisches Pfund	Libra sudanesa	Livre soudanaise	Libra sudanesa	Суданский фунт
+cur.SEK	스웨덴 크로나	Swedish Krona	スウェーデン・クローナ	瑞典克朗	स्वीडिश क्रोना	Schwedische Krone	Corona sueca	Couronne suédoise	Coroa sueca	Шведская крона
+cur.SGD	싱가포르 달러	Singapore Dollar	シンガポール・ドル	新加坡元	सिंगापुर डॉलर	Singapur-Dollar	Dólar de Singapur	Dollar de Singapour	Dólar de Singapura	Сингапурский доллар
+cur.SHIB	시바 이누	Shiba Inu	柴犬コイン	柴犬币	शिबा इनु	Shiba Inu	Shiba Inu	Shiba Inu	Shiba Inu	Shiba Inu
+cur.SHP	세인트헬레나 파운드	Saint Helena Pound	セントヘレナ・ポンド	圣赫勒拿镑	सेंट हेलेना पाउंड	St.-Helena-Pfund	Libra de Santa Elena	Livre de Sainte-Hélène	Libra de Santa Helena	Фунт Святой Елены
+cur.SIT	슬로베니아 톨라르	Slovenian Tolar	スロベニア・トラール	斯洛文尼亚托拉尔	स्लोवेनियन टोलार	Slowenischer Tolar	Tólar esloveno	Tolar slovène	Tolar esloveno	Словенский толар
+cur.SKK	슬로바키아 코루나	Slovak Koruna	スロバキア・コルナ	斯洛伐克克朗	स्लोवाक कोरुना	Slowakische Krone	Corona eslovaca	Couronne slovaque	Coroa eslovaca	Словацкая крона
+cur.SLE	시에라리온 레온	Sierra Leonean Leone	シエラレオネ・レオン	塞拉利昂利昂	सिएरा लियोनियन लियोन	Sierra-leonischer Leone	Leone sierraleonés	Leone sierra-léonais	Leone serra-leonês	Сьерра-леонский леоне
+cur.SLL	시에라리온 레온	Sierra Leonean Leone	シエラレオネ・レオン	塞拉利昂利昂	सिएरा लियोनियन लियोन	Sierra-leonischer Leone	Leone sierraleonés	Leone sierra-léonais	Leone serra-leonês	Сьерра-леонский леоне
+cur.SNX	신세틱스	Synthetix	シンセティクス	Synthetix	सिंथेटिक्स	Synthetix	Synthetix	Synthetix	Synthetix	Synthetix
+cur.SOL	솔라나	Solana	ソラナ	索拉纳	सोलाना	Solana	Solana	Solana	Solana	Solana
+cur.SOS	소말리아 실링	Somali Shilling	ソマリア・シリング	索马里先令	सोमाली शिलिंग	Somalia-Schilling	Chelín somalí	Shilling somalien	Xelim somali	Сомалийский шиллинг
+cur.SPL	세보르가 루이지노	Seborgan Luigino	セボルガ・ルイジーノ	塞波加路易吉诺	सेबोर्गन लुइजिनो	Seborga Luigino	Luigino de Seborga	Luigino de Seborga	Luigino de Seborga	Луиджино Себорги
+cur.SRD	수리남 달러	Surinamese Dollar	スリナム・ドル	苏里南元	सूरीनामी डॉलर	Surinamischer Dollar	Dólar surinamés	Dollar surinamais	Dólar surinamês	Суринамский доллар
+cur.SRG	수리남 길더	Surinamese Guilder	スリナム・ギルダー	苏里南盾	सूरीनामी गिल्डर	Surinamischer Gulden	Florín surinamés	Florin surinamais	Florim surinamês	Суринамский гульден
+cur.SSP	남수단 파운드	South Sudanese Pound	南スーダン・ポンド	南苏丹镑	दक्षिण सूडानी पाउंड	Südsudanesisches Pfund	Libra sursudanesa	Livre sud-soudanaise	Libra sul-sudanesa	Южносуданский фунт
+cur.STD	상투메 프린시페 도브라	São Tomé and Príncipe Dobra	サントメ・プリンシペ・ドブラ	圣多美和普林西比多布拉	साओ टोमे और प्रिंसिपे डोब्रा	São-toméischer Dobra	Dobra santotomense	Dobra de São Tomé-et-Príncipe	Dobra de São Tomé e Príncipe	Добра Сан-Томе и Принсипи
+cur.STN	상투메프린시페 도브라	São Tomé and Príncipe Dobra	サントメ・プリンシペ・ドブラ	圣多美多布拉	साओ तोमे डोब्रा	São-toméischer Dobra	Dobra santotomense	Dobra santoméen	Dobra são-tomense	Добра Сан-Томе
+cur.STX	스택스	Stacks	スタックス	Stacks	स्टैक्स	Stacks	Stacks	Stacks	Stacks	Stacks
+cur.SUI	수이	Sui	スイ	Sui	सुई	Sui	Sui	Sui	Sui	Sui
+cur.SVC	엘살바도르 콜론	Salvadoran Colón	エルサルバドル・コロン	萨尔瓦多科朗	साल्वाडोरन कोलोन	Salvadorianischer Colón	Colón salvadoreño	Colón salvadorien	Colón salvadorenho	Сальвадорский колон
+cur.SYP	시리아 파운드	Syrian Pound	シリア・ポンド	叙利亚镑	सीरियाई पाउंड	Syrisches Pfund	Libra siria	Livre syrienne	Libra síria	Сирийский фунт
+cur.SZL	스와질란드 릴랑게니	Swazi Lilangeni	スワジランド・リランゲニ	斯威士兰里兰吉尼	स्वाज़ी लिलांगेनी	Swasiländischer Lilangeni	Lilangeni suazi	Lilangeni swazi	Lilangeni suazi	Свазилендский лилангени
+cur.THB	태국 바트	Thai Baht	タイ・バーツ	泰铢	थाई बात	Thailändischer Baht	Baht tailandés	Baht thaïlandais	Baht tailandês	Тайский бат
+cur.THETA	세타 네트워크	Theta Network	シータネットワーク	Theta Network	थीटा नेटवर्क	Theta Network	Theta Network	Theta Network	Theta Network	Theta Network
+cur.TJS	타지키스탄 소모니	Tajikistani Somoni	タジキスタン・ソモニ	塔吉克斯坦索莫尼	ताजिकिस्तानी सोमोनी	Tadschikischer Somoni	Somoni tayiko	Somoni tadjik	Somoni tadjique	Таджикский сомони
+cur.TMM	투르크메니스탄 마나트 (구)	Turkmenistani Manat (old)	トルクメニスタン・マナト（旧）	土库曼斯坦马纳特（旧）	तुर्कमेनिस्तानी मानत (पुराना)	Turkmenischer Manat (alt)	Manat turkmeno (antiguo)	Manat turkmène (ancien)	Manat turcomeno (antigo)	Туркменский манат (старый)
+cur.TMT	투르크메니스탄 마나트	Turkmenistani Manat	トルクメニスタン・マナト	土库曼斯坦马纳特	तुर्कमेनिस्तानी मनात	Turkmenischer Manat	Manat turcomano	Manat turkmène	Manat turcomeno	Туркменский манат
+cur.TND	튀니지 디나르	Tunisian Dinar	チュニジア・ディナール	突尼斯第纳尔	ट्यूनीशियाई दिनार	Tunesischer Dinar	Dinar tunecino	Dinar tunisien	Dinar tunisiano	Тунисский динар
+cur.TON	톤코인	Toncoin	トンコイン	Toncoin	टॉनकॉइन	Toncoin	Toncoin	Toncoin	Toncoin	Toncoin
+cur.TOP	통가 파앙가	Tongan Paʻanga	トンガ・パアンガ	汤加潘加	टोंगन पांगा	Tongaischer Paʻanga	Paʻanga tongano	Paʻanga tongan	Paʻanga tonganesa	Тонганская паанга
+cur.TRL	터키 리라 (구)	Turkish Lira (old)	トルコ・リラ（旧）	土耳其里拉（旧）	तुर्की लीरा (पुराना)	Türkische Lira (alt)	Lira turca (antigua)	Livre turque (ancienne)	Lira turca (antiga)	Турецкая лира (старая)
+cur.TRX	트론	TRON	トロン	波场	ट्रॉन	TRON	TRON	TRON	TRON	TRON
+cur.TRY	터키 리라	Turkish Lira	トルコ・リラ	土耳其里拉	तुर्की लीरा	Türkische Lira	Lira turca	Livre turque	Lira turca	Турецкая лира
+cur.TTD	트리니다드 토바고 달러	Trinidad and Tobago Dollar	トリニダード・トバゴ・ドル	特立尼达和多巴哥元	त्रिनिदाद और टोबैगो डॉलर	Trinidad-und-Tobago-Dollar	Dólar de Trinidad y Tobago	Dollar de Trinité-et-Tobago	Dólar de Trinidad e Tobago	Доллар Тринидада и Тобаго
+cur.TUSD	트루USD	TrueUSD	トゥルーUSD	TrueUSD	ट्रूUSD	TrueUSD	TrueUSD	TrueUSD	TrueUSD	TrueUSD
+cur.TVD	투발루 달러	Tuvaluan Dollar	ツバル・ドル	图瓦卢元	तुवालू डॉलर	Tuvaluischer Dollar	Dólar tuvaluano	Dollar tuvaluan	Dólar tuvaluano	Тувалуанский доллар
+cur.TWD	신 타이완 달러	New Taiwan Dollar	新台湾ドル	新台币	नया ताइवान डॉलर	Neuer Taiwan-Dollar	Nuevo dólar taiwanés	Nouveau dollar taïwanais	Novo dólar taiwanês	Новый тайваньский доллар
+cur.TWT	트러스트 월렛 토큰	Trust Wallet Token	トラストウォレットトークン	Trust Wallet代币	ट्रस्ट वॉलेट टोकन	Trust Wallet Token	Trust Wallet Token	Trust Wallet Token	Trust Wallet Token	Trust Wallet Token
+cur.TZS	탄자니아 실링	Tanzanian Shilling	タンザニア・シリング	坦桑尼亚先令	तंज़ानियाई शिलिंग	Tansania-Schilling	Chelín tanzano	Shilling tanzanien	Xelim tanzaniano	Танзанийский шиллинг
+cur.UAH	우크라이나 그리브나	Ukrainian Hryvnia	ウクライナ・フリヴニャ	乌克兰格里夫纳	यूक्रेनी रिव्निया	Ukrainische Hrywnja	Grivna ucraniana	Hryvnia ukrainienne	Hryvnia ucraniana	Украинская гривна
+cur.UGX	우간다 실링	Ugandan Shilling	ウガンダ・シリング	乌干达先令	युगांडाई शिलिंग	Uganda-Schilling	Chelín ugandés	Shilling ougandais	Xelim ugandense	Угандийский шиллинг
+cur.UNI	유니스왑	Uniswap	ユニスワップ	Uniswap	यूनिस्वैप	Uniswap	Uniswap	Uniswap	Uniswap	Uniswap
+cur.USDC	USD 코인	USD Coin	USDコイン	USD稳定币	USD कॉइन	USD Coin	USD Coin	USD Coin	USD Coin	USD Coin
+cur.USDD	USDD	USDD	USDD	USDD	USDD	USDD	USDD	USDD	USDD	USDD
+cur.USDP	팩스 달러	Pax Dollar	パックスドル	Pax Dollar	पैक्स डॉलर	Pax Dollar	Pax Dollar	Pax Dollar	Pax Dollar	Pax Dollar
+cur.USDT	테더	Tether	テザー	泰达币	टेथर	Tether	Tether	Tether	Tether	Tether
+cur.UYU	우루과이 페소	Uruguayan Peso	ウルグアイ・ペソ	乌拉圭比索	उरुग्वे पेसो	Uruguayischer Peso	Peso uruguayo	Peso uruguayen	Peso uruguaio	Уругвайское песо
+cur.UZS	우즈베키스탄 소미	Uzbekistan Som	ウズベキスタン・スム	乌兹别克斯坦苏姆	उज़्बेकिस्तान सोम	Usbekistan-Sum	Som uzbeko	Sum ouzbek	Som uzbeque	Узбекский сум
+cur.VAL	바티칸 리라	Vatican Lira	バチカン・リラ	梵蒂冈里拉	वेटिकन लीरा	Vatikanische Lira	Lira vaticana	Lire vaticane	Lira vaticana	Ватиканская лира
+cur.VEB	베네수엘라 볼리바르 (구)	Venezuelan Bolívar (old)	ベネズエラ・ボリバル（旧）	委内瑞拉玻利瓦尔（旧）	वेनेज़ुएला बोलिवर (पुराना)	Venezolanischer Bolívar (alt)	Bolívar venezolano (antiguo)	Bolívar vénézuélien (ancien)	Bolívar venezuelano (antigo)	Венесуэльский боливар (старый)
+cur.VED	베네수엘라 디지털 볼리바르	Venezuelan Digital Bolívar	ベネズエラ・デジタルボリバル	委内瑞拉数字玻利瓦尔	वेनेज़ुएला डिजिटल बोलिवर	Venezolanischer digitaler Bolívar	Bolívar digital venezolano	Bolívar numérique vénézuélien	Bolívar digital venezuelano	Венесуэльский цифровой боливар
+cur.VEF	베네수엘라 볼리바르 푸에르테	Venezuelan Bolívar Fuerte	ベネズエラ・ボリバル・フエルテ	委内瑞拉玻利瓦尔	वेनेज़ुएला बोलिवर फ़्वेर्ते	Venezolanischer Bolívar Fuerte	Bolívar fuerte venezolano	Bolívar vénézuélien fort	Bolívar venezuelano forte	Венесуэльский боливар фуэрте
+cur.VES	소버린 볼리바르	Sovereign Bolivar	ソブリン・ボリバル	委内瑞拉主权玻利瓦尔	सॉवरेन बोलिवर	Venezolanischer Souveräner Bolívar	Bolívar soberano	Bolívar souverain	Bolívar soberano	Венесуэльский суверенный боливар
+cur.VET	비체인	VeChain	ヴィチェーン	VeChain	वीचेन	VeChain	VeChain	VeChain	VeChain	VeChain
+cur.VND	베트남 동	Vietnamese Dong	ベトナム・ドン	越南盾	वियतनामी डोंग	Vietnamesischer Dong	Dong vietnamita	Dong vietnamien	Dong vietnamita	Вьетнамский донг
+cur.VUV	바누아투 바투	Vanuatu Vatu	バヌアツ・バツ	瓦努阿图瓦图	वानुआतू वातू	Vanuatuischer Vatu	Vatu vanuatense	Vatu vanuatais	Vatu vanuatuense	Вануатский вату
+cur.WAVES	웨이브	Waves	ウェーブス	Waves	वेव्स	Waves	Waves	Waves	Waves	Waves
+cur.WEMIX	위믹스	WEMIX	ウィミックス	WEMIX	WEMIX	WEMIX	WEMIX	WEMIX	WEMIX	WEMIX
+cur.WOO	WOO 네트워크	WOO Network	WOOネットワーク	WOO Network	WOO नेटवर्क	WOO Network	WOO Network	WOO Network	WOO Network	WOO Network
+cur.WST	사모아 탈라	Samoan Tala	サモア・タラ	萨摩亚塔拉	समोआ ताला	Samoanischer Tala	Tala samoano	Tala samoan	Tala samoano	Самоанская тала
+cur.XAF	CFA 프랑 BEAC	CFA Franc BEAC	CFAフラン（BEAC）	中非金融合作法郎	CFA फ़्रैंक BEAC	CFA-Franc BEAC	Franco CFA BEAC	Franc CFA BEAC	Franco CFA BEAC	Франк КФА ВЕАС
+cur.XAG	은 (트로이온스)	Silver (troy ounce)	銀（トロイオンス）	白银（金衡盎司）	चाँदी (ट्रॉय औंस)	Silber (Feinunze)	Plata (onza troy)	Argent (once troy)	Prata (onça troy)	Серебро (тройская унция)
+cur.XAU	금 (트로이온스)	Gold (troy ounce)	金（トロイオンス）	黄金（金衡盎司）	सोना (ट्रॉय औंस)	Gold (Feinunze)	Oro (onza troy)	Or (once troy)	Ouro (onça troy)	Золото (тройская унция)
+cur.XAUT	테더 골드	Tether Gold	テザーゴールド	Tether黄金	टेथर गोल्ड	Tether Gold	Tether Gold	Tether Gold	Tether Gold	Tether Gold
+cur.XBT	비트코인	Bitcoin	ビットコイン	比特币	बिटकॉइन	Bitcoin	Bitcoin	Bitcoin	Bitcoin	Биткоин
+cur.XCD	동카리브 달러	East Caribbean Dollar	東カリブ・ドル	东加勒比元	पूर्वी कैरेबियन डॉलर	Ostkaribischer Dollar	Dólar del Caribe Oriental	Dollar des Caraïbes orientales	Dólar do Caribe Oriental	Восточнокарибский доллар
+cur.XCG	엑스체인지	Xchange	エクスチェンジ	Xchange	एक्सचेंज	Xchange	Xchange	Xchange	Xchange	Xchange
+cur.XCH	치아	Chia	チア	Chia	चिया	Chia	Chia	Chia	Chia	Chia
+cur.XDC	XDC 네트워크	XDC Network	XDCネットワーク	XDC Network	XDC नेटवर्क	XDC Network	XDC Network	XDC Network	XDC Network	XDC Network
+cur.XDR	특별인출권 (IMF)	Special Drawing Rights	特別引出権（IMF）	特别提款权	विशेष आहरण अधिकार	Sonderziehungsrechte	Derechos especiales de giro	Droits de tirage spéciaux	Direitos Especiais de Saque	Специальные права заимствования
+cur.XEC	eCash	eCash	eCash	eCash	eCash	eCash	eCash	eCash	eCash	eCash
+cur.XEM	넴	NEM	ネム	NEM	NEM	NEM	NEM	NEM	NEM	NEM
+cur.XLM	스텔라 루멘	Stellar Lumen	ステラルーメン	恒星币	स्टेलर ल्यूमेन	Stellar Lumen	Stellar Lumen	Stellar Lumen	Stellar Lumen	Stellar Lumen
+cur.XMR	모네로	Monero	モネロ	门罗币	मोनेरो	Monero	Monero	Monero	Monero	Monero
+cur.XOF	CFA 프랑 BCEAO	CFA Franc BCEAO	CFAフラン（BCEAO）	西非法郎	CFA फ़्रैंक BCEAO	CFA-Franc BCEAO	Franco CFA BCEAO	Franc CFA BCEAO	Franco CFA BCEAO	Франк КФА ВСЕАО
+cur.XPD	팔라듐 (트로이 온스)	Palladium (troy ounce)	パラジウム（トロイオンス）	钯金（金衡盎司）	पैलेडियम (ट्रॉय औंस)	Palladium (Feinunze)	Paladio (onza troy)	Palladium (once troy)	Paládio (onça troy)	Палладий (тройская унция)
+cur.XPF	CFP 프랑	CFP Franc	CFPフラン	太平洋法郎	CFP फ़्रैंक	CFP-Franc	Franco CFP	Franc CFP	Franco CFP	Франк КФП
+cur.XPT	백금 (트로이 온스)	Platinum (troy ounce)	プラチナ（トロイオンス）	铂金（金衡盎司）	प्लैटिनम (ट्रॉय औंस)	Platin (Feinunze)	Platino (onza troy)	Platine (once troy)	Platina (onça troy)	Платина (тройская унция)
+cur.XRP	리플	Ripple	リップル	瑞波币	रिपल	Ripple	Ripple	Ripple	Ripple	Ripple
+cur.XTZ	테조스	Tezos	テゾス	Tezos	टेज़ोस	Tezos	Tezos	Tezos	Tezos	Tezos
+cur.YER	예멘 리알	Yemeni Rial	イエメン・リアル	也门里亚尔	यमनी रियाल	Jemenitischer Rial	Rial yemení	Rial yéménite	Rial iemenita	Йеменский риал
+cur.ZAR	남아프리카 랜드	South African Rand	南アフリカ・ランド	南非兰特	दक्षिण अफ़्रीकी रैंड	Südafrikanischer Rand	Rand sudafricano	Rand sud-africain	Rand sul-africano	Южноафриканский рэнд
+cur.ZEC	지캐시	Zcash	ジーキャッシュ	Zcash	ज़ीकैश	Zcash	Zcash	Zcash	Zcash	Zcash
+cur.ZIL	질리카	Zilliqa	ジリカ	Zilliqa	ज़िलिका	Zilliqa	Zilliqa	Zilliqa	Zilliqa	Zilliqa
+cur.ZMK	잠비아 콰차 (2013년 이전)	Zambian Kwacha (pre-2013)	ザンビア・クワチャ（2013年以前）	赞比亚克瓦查（2013年前）	ज़ाम्बियन क्वाचा (2013 से पहले)	Sambischer Kwacha (vor 2013)	Kwacha zambiano (antes de 2013)	Kwacha zambien (avant 2013)	Kwacha zambiano (antes de 2013)	Замбийская квача (до 2013)
+cur.ZMW	잠비아 콰차	Zambian Kwacha	ザンビア・クワチャ	赞比亚克瓦查	ज़ाम्बियन क्वाचा	Sambischer Kwacha	Kwacha zambiano	Kwacha zambien	Kwacha zambiano	Замбийская квача
+cur.ZWD	짐바브웨 달러 (구)	Zimbabwean Dollar (old)	ジンバブエ・ドル（旧）	津巴布韦元（旧）	ज़िम्बाब्वे डॉलर (पुराना)	Simbabwe-Dollar (alt)	Dólar zimbabuense (antiguo)	Dollar zimbabwéen (ancien)	Dólar zimbabuano (antigo)	Зимбабвийский доллар (старый)
+cur.ZWG	짐바브웨 골드	Zimbabwe Gold	ジンバブエ・ゴールド	津巴布韦金	ज़िम्बाब्वे गोल्ड	Simbabwe-Gold	Oro zimbabuense	Or zimbabwéen	Ouro zimbabuano	Зимбабвийское золото
+cur.ZWL	짐바브웨 달러	Zimbabwean Dollar	ジンバブエ・ドル	津巴布韦元	ज़िम्बाब्वे डॉलर	Simbabwe-Dollar	Dólar zimbabuense	Dollar zimbabwéen	Dólar zimbabuano	Зимбабвийский доллар

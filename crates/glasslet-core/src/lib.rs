@@ -18,6 +18,7 @@ pub mod currency;
 pub mod format;
 pub mod formula;
 pub mod history;
+pub mod i18n;
 pub mod keys;
 pub mod math;
 pub mod radix;

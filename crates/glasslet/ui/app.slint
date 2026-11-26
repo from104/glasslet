@@ -388,6 +388,11 @@ export component AppWindow inherits Window {
 
     // Title bar controls: glass opacity and the tint menu.
     callback set-opacity(int);
+    function step-opacity() {
+        // Round down to the step below: 100 → 90 → … → 30 → 100.
+        let now = Math.round(glass-alpha * 100);
+        root.set-opacity(now <= 30 ? 100 : Math.max(30, Math.ceil(now / 10) * 10 - 10));
+    }
     callback set-tint(int);
     in property <[string]> tint-names;
     property <bool> tint-open;
@@ -523,10 +528,33 @@ export component AppWindow inherits Window {
                             Rectangle {}
                         }
                     }
+                    // Tint: a drop-down list of the glass tints.
+                    WindowButton {
+                        text: "";
+                        spoken: Txt.color-theme;
+                        lit: tint-open;
+                        accent: tint.accent;
+                        clicked => { root.tint-open = !root.tint-open; root.menu-open = false; }
+                        Icon { x: 4px; y: 4px; width: 16px; height: 16px; d: Icons.palette; fill: tint.accent.brighter(0.3); }
+                    }
                     // Glass opacity: a small slider (30–100%).
                     HorizontalLayout {
                         spacing: 4px;
-                        VerticalLayout { alignment: center; Icon { d: Icons.opacity; width: 16px; height: 16px; fill: #ffffffb3; } }
+                        // The icon steps the opacity down by 10%, back to 100% after 30%.
+                        VerticalLayout {
+                            alignment: center;
+                            Rectangle {
+                                width: 22px;
+                                height: 22px;
+                                border-radius: 11px;
+                                background: op-step.has-hover ? #ffffff1f : transparent;
+                                accessible-role: button;
+                                accessible-label: Txt.glass-opacity;
+                                accessible-action-default => { root.step-opacity(); }
+                                Icon { x: 3px; y: 3px; d: Icons.opacity; width: 16px; height: 16px; fill: #ffffffcc; }
+                                op-step := TouchArea { clicked => { root.step-opacity(); } }
+                            }
+                        }
                         op-track := Rectangle {
                             width: 74px;
                             accessible-role: slider;
@@ -558,15 +586,6 @@ export component AppWindow inherits Window {
                                 moved => { if (self.pressed) { self.apply(); } }
                             }
                         }
-                    }
-                    // Tint: a drop-down list of the glass tints.
-                    WindowButton {
-                        text: "";
-                        spoken: Txt.color-theme;
-                        lit: tint-open;
-                        accent: tint.accent;
-                        clicked => { root.tint-open = !root.tint-open; root.menu-open = false; }
-                        Icon { x: 4px; y: 4px; width: 16px; height: 16px; d: Icons.palette; fill: tint.accent.brighter(0.3); }
                     }
                     WindowButton {
                         text: on-top ? "◆" : "◇";

@@ -365,9 +365,11 @@ export component AppWindow inherits Window {
     callback key-text(string, bool, bool) -> bool;
 
     title: "Glasslet";
-    preferred-width: 400px;
+    preferred-width: 410px;
     preferred-height: 680px;
-    min-width: 320px;
+    // Wide enough for the title bar and the header band (menu, five tabs,
+    // history, settings) without clipping.
+    min-width: 400px;
     min-height: 560px;
     default-font-family: "Noto Sans";
     // Frameless and see-through: the rounded glass panel below is the
@@ -587,6 +589,8 @@ export component AppWindow inherits Window {
                             }
                         }
                     }
+                    // A little room between the glass controls and the window buttons.
+                    Rectangle { width: 14px; }
                     WindowButton {
                         text: on-top ? "◆" : "◇";
                         spoken: on-top ? Txt.on-top-on : Txt.on-top-off;

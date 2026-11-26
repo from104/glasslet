@@ -45,6 +45,9 @@ Each item is checked against QCalc's behaviour and tests, which are the oracle.
 - [x] Closer to QCalc (compared with QCalc 0.13.7 screenshots at 400 and 860px): header bands with QCalc's Material icons (tabs, history, settings, ? ⓘ, 🔍 ⤓ ⤒ 🗑), compact result field, select boxes with captions and a swap icon, settings page with toggles, selects, stepped sliders and the reset/export/import group in QCalc's order, history empty state and text-size button, help with three expandable sections and calculator buttons, about with developer/license/GitHub rows
 - Digital-7 Mono (Style-7) is "freeware for personal use", as in QCalc; check before any commercial distribution
 
+- [x] Transitions as QCalc (Settings → Screen transitions, on by default): modes slide 180ms in their direction, history fades and other pages slide in from the right 220ms, back in a narrow window the calculator comes in from the left, narrow ↔ wide eases the split
+- [x] Wide window: lists (units, currencies, menu…) take half the width, centered
+
 ## Window (기현님, 2026-11-26)
 - [x] Frameless, rounded (22px), truly translucent glass (window alpha, no blur); own title bar: drag, ◇ always on top, minimize, close; resize from edges and corners; Settings → Glass opacity 100/90/78/65/50%
 - [x] FemtoVG renderer with software fallback (`SLINT_BACKEND` overrides)

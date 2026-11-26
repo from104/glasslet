@@ -149,6 +149,8 @@ pub struct Prefs {
     pub glass_opacity: u8,
     /// `system` or a language code (QCalc `useSystemLocale`, `locale`).
     pub language: String,
+    /// Screen transitions (Glasslet's own; on by default).
+    pub animations: bool,
 }
 
 /// Steps the opacity setting cycles through.
@@ -311,6 +313,7 @@ impl Default for Prefs {
             current: None,
             glass_opacity: 78,
             language: "system".into(),
+            animations: true,
         }
     }
 }
@@ -464,6 +467,9 @@ impl Prefs {
             if let (Some(w), Some(h)) = (int(g.get("width")), int(g.get("height"))) {
                 self.window = Some((w.clamp(200, 10_000) as u32, h.clamp(200, 10_000) as u32));
             }
+            if let Some(b) = g.get("animations").and_then(Value::as_bool) {
+                self.animations = b;
+            }
             if let Some(b) = g.get("keyHints").and_then(Value::as_bool) {
                 self.key_hints = b;
             }
@@ -492,6 +498,7 @@ impl Prefs {
         g.insert("historyOpen".into(), json!(self.history_open));
         g.insert("glassOpacity".into(), json!(self.glass_opacity));
         g.insert("keyHints".into(), json!(self.key_hints));
+        g.insert("animations".into(), json!(self.animations));
         if let Some((w, h)) = self.window {
             g.insert("width".into(), json!(w));
             g.insert("height".into(), json!(h));
@@ -751,6 +758,7 @@ mod tests {
             current: Some("12.5".into()),
             glass_opacity: 65,
             language: "ko".into(),
+            animations: false,
         };
         let r = Record { kind: RecordKind::Binary(BinaryOp::Sub), left: "5".into(), argument: Some("2".into()), result: "3".into(), memo: "m".into(), timestamp: 9, id: 4 };
         let text = p.to_json(Some(std::slice::from_ref(&r)));

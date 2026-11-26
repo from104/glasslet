@@ -44,6 +44,8 @@ struct App {
     /// The page beside or instead of the calculator ("" = none).
     page: String,
     page_query: String,
+    /// What the view showed last, to pick the transition (mode, page).
+    shown: std::cell::RefCell<(Option<Mode>, String)>,
     /// Help sections that are open.
     doc_open: std::collections::HashSet<String>,
     /// Reset settings asks to be chosen twice.
@@ -140,6 +142,7 @@ impl App {
             page: String::new(),
             page_query: String::new(),
             doc_open: Default::default(),
+            shown: Default::default(),
             reset_armed: false,
             lang_changed: false,
             on_top_applied: None,
@@ -1052,6 +1055,7 @@ fn setting_rows(app: &App) -> Vec<SettingRow> {
         gap(),
         row("added-label", "Show button added label (;)", 1, p.show_added_label, "", &[], 0, true),
         row("key-labels", "Show key letters", 1, p.key_hints, "", &[], 0, true),
+        row("animations", "Screen transitions", 1, p.animations, "", &[], 0, true),
     ];
     match app.mode() {
         Mode::Unit => v.push(row("show-unit", "Show unit (Alt-\\)", 1, p.unit.show, "", &[], 0, true)),
@@ -1168,6 +1172,7 @@ fn setting(app: &mut App, id: &str) -> Option<String> {
         }
         "font" => app.prefs.record_font_size = (app.prefs.record_font_size + 1) % 3,
         "key-labels" => app.prefs.key_hints = !app.prefs.key_hints,
+        "animations" => app.prefs.animations = !app.prefs.animations,
         "added-label" => app.prefs.show_added_label = !app.prefs.show_added_label,
         "top" => app.prefs.always_on_top = !app.prefs.always_on_top,
         "opacity" => {
@@ -1220,6 +1225,36 @@ fn formula_key(app: &mut App, ui: &AppWindow, id: &str) -> Result<bool, String> 
         }
     }
     Ok(true)
+}
+
+/// Start QCalc's transitions when the mode or the page changed since the
+/// last refresh: modes slide in their direction, history fades, other
+/// pages slide in from the right; back in a narrow window the calculator
+/// comes in from the left.
+fn play_transitions(ui: &AppWindow, app: &App) {
+    let mode = app.mode();
+    let mut shown = app.shown.borrow_mut();
+    let (last_mode, last_page) = (shown.0, shown.1.clone());
+    *shown = (Some(mode), app.page.clone());
+    let Some(last_mode) = last_mode else { return };
+    if last_mode != mode {
+        let idx = |m: Mode| MODES.iter().position(|(x, _)| *x == m).unwrap_or(0) as i32;
+        let n = MODES.len() as i32;
+        let step = (idx(mode) - idx(last_mode)).rem_euclid(n);
+        ui.invoke_play_mode(if step == n - 1 { -1.0 } else { 1.0 });
+    }
+    if last_page != app.page {
+        let wide = ui.get_wide();
+        if app.page.is_empty() && !wide {
+            ui.invoke_play_mode(-1.0);
+        } else {
+            let shown_page = if app.page.is_empty() { "record" } else { app.page.as_str() };
+            let was = if last_page.is_empty() { "record" } else { last_page.as_str() };
+            if shown_page != was || !wide {
+                ui.invoke_play_page(shown_page == "record");
+            }
+        }
+    }
 }
 
 fn refresh(ui: &AppWindow, app: &App, error: Option<String>, notice: Option<String>) {
@@ -1373,6 +1408,8 @@ fn refresh(ui: &AppWindow, app: &App, error: Option<String>, notice: Option<Stri
     ui.set_doc_buttons(ModelRc::new(VecModel::from(buttons)));
     ui.set_on_top(app.prefs.always_on_top);
     ui.set_glass_alpha(f32::from(app.prefs.glass_opacity) / 100.0);
+    ui.set_motion(app.prefs.animations);
+    play_transitions(ui, app);
     ui.set_shifted(app.shift.on);
     ui.set_shift_locked(app.shift.locked);
     ui.set_memory(calc.memory().map(|m| app.num(&m)).unwrap_or_default().into());

@@ -141,6 +141,46 @@ export component AppWindow inherits Window {
     callback window-close();
 
     property <Tint> tint: Tints.all[Math.mod(tint-index, Tints.all.length)];
+
+    // Screen transitions, as QCalc (Settings → Screen transitions).
+    in property <bool> motion: true;
+    // The calculator's share of the width: 1 narrow, 0.5 wide; eased.
+    property <float> split: wide ? 0.5 : 1.0;
+    animate split { duration: motion ? 220ms : 0ms; easing: cubic-bezier(0.4, 0, 0.2, 1); }
+    // Mode slide: t runs 0 → 1, dir is −1 (from the left) or 1.
+    property <float> mode-t: 1;
+    property <float> mode-dir: 1;
+    property <bool> mode-run;
+    animate mode-t { duration: mode-run && motion ? 180ms : 0ms; easing: cubic-bezier(0.2, 0.8, 0.2, 1); }
+    // Page enter: fade (history) or slide from the right.
+    property <float> page-t: 1;
+    property <bool> page-fade;
+    property <bool> page-run;
+    animate page-t { duration: page-run && motion ? 220ms : 0ms; easing: cubic-bezier(0.2, 0.8, 0.2, 1); }
+    public function play-mode(dir: float) {
+        mode-run = false;
+        mode-dir = dir;
+        mode-t = 0;
+        kick.running = true;
+    }
+    public function play-page(fade: bool) {
+        page-run = false;
+        page-fade = fade;
+        page-t = 0;
+        kick.running = true;
+    }
+    // Start the eased half one tick later, so the jump above is not animated.
+    kick := Timer {
+        interval: 1ms;
+        running: false;
+        triggered => {
+            self.running = false;
+            mode-run = true;
+            page-run = true;
+            mode-t = 1;
+            page-t = 1;
+        }
+    }
     property <bool> show-calc: wide || page == "";
     property <bool> show-page: wide || page != "";
     property <string> shown-page: page == "" ? "record" : page;
@@ -222,7 +262,7 @@ export component AppWindow inherits Window {
                     // ---- the calculator ------------------------------------
                     calc-pane := VerticalLayout {
                         visible: show-calc;
-                        width: show-calc ? (wide ? parent.width * 0.5 : parent.width) : 0px;
+                        width: show-calc ? parent.width * split : 0px;
                         padding-left: 8px;
                         padding-right: 8px;
                         spacing: 8px;
@@ -251,6 +291,17 @@ export component AppWindow inherits Window {
                             }
                         }
 
+                        // The calculator body slides on a mode change (QCalc's
+                        // animated tab panels, 180ms).
+                        Rectangle {
+                            vertical-stretch: 1;
+                            clip: true;
+                            calc-body := VerticalLayout {
+                                x: mode-dir * parent.width * 0.35 * (1 - mode-t);
+                                width: parent.width;
+                                height: parent.height;
+                                opacity: 0.35 + 0.65 * mode-t;
+                                spacing: 8px;
                         // Result field: the expression above, the result in QCalc's digital font.
                         result-box := ResultBox {
                             accessible-role: groupbox;
@@ -437,6 +488,8 @@ export component AppWindow inherits Window {
                                 }
                             }
                         }
+                            }
+                        }
                     }
 
                     if wide: Rectangle { width: 1px; background: #ffffff26; }
@@ -444,7 +497,7 @@ export component AppWindow inherits Window {
                     // ---- the page: history, settings, help, about ----------
                     page-pane := VerticalLayout {
                         visible: show-page;
-                        width: show-page ? (wide ? parent.width * 0.5 - 1px : parent.width) : 0px;
+                        width: show-page ? (wide ? parent.width * (1 - split) - 1px : parent.width) : 0px;
                         padding-left: 8px;
                         padding-right: 8px;
                         spacing: 8px;
@@ -483,6 +536,13 @@ export component AppWindow inherits Window {
 
                         Rectangle {
                             vertical-stretch: 1;
+                            clip: true;
+                            // History fades, other pages slide in from the right (QCalc, 220ms).
+                            Rectangle {
+                            x: page-fade ? 0px : parent.width * (1 - page-t);
+                            opacity: page-fade ? page-t : 1;
+                            width: parent.width;
+                            height: parent.height;
                             record-list := HistoryPanel {
                                 visible: shown-page == "record";
                                 width: parent.width;
@@ -512,6 +572,7 @@ export component AppWindow inherits Window {
                                 accent: tint.accent;
                                 chose(id) => { root.doc-chose(id); }
                             }
+                            }
                         }
                     }
                 }
@@ -521,9 +582,10 @@ export component AppWindow inherits Window {
             // Lists over the whole body: units, currencies, tints, the ≡ menu.
             picker := Picker {
                 visible: picker-title != "";
-                x: 16px;
+                // Wide: half the width, centered (QCalc's dialogs); narrow: full.
+                x: wide ? parent.width * 0.25 : 16px;
                 y: 48px;
-                width: parent.width - 32px;
+                width: wide ? parent.width * 0.5 : parent.width - 32px;
                 height: parent.height - 64px;
                 title: picker-title;
                 items: picker-items;

@@ -454,8 +454,15 @@ fn press(app: &mut App, ui: &AppWindow, id: &str) -> Result<Option<String>, Stri
             None
         }
         "cur-swap" => {
+            let v = {
+                let c = &app.prefs.currency;
+                app.calc.current_value().and_then(|v| app.rates.convert(&v, &c.source, &c.target).ok())
+            };
             let c = &mut app.prefs.currency;
             std::mem::swap(&mut c.source, &mut c.target);
+            if let Some(v) = v {
+                app.calc.load_number(&to_64(&v));
+            }
             None
         }
         "cur-symbol" => {
@@ -472,8 +479,14 @@ fn press(app: &mut App, ui: &AppWindow, id: &str) -> Result<Option<String>, Stri
             }
         }
         "unit-swap" => {
+            // QCalc: the converted value becomes the number (UnitPanel handleUnitSwap).
             let (a, b) = app.prefs.unit.pair();
+            let cat = app.prefs.unit.category().id;
+            let v = app.calc.current_value().and_then(|v| units::convert(cat, a, b, &v).ok());
             app.prefs.unit.set_pair(b, a);
+            if let Some(v) = v {
+                app.calc.load_number(&to_64(&v));
+            }
             None
         }
         "unit-show" => {
@@ -810,6 +823,12 @@ const TINT_NAMES: [&str; 13] = [
     "Aurora", "Ember", "Lagoon", "Dusk", "Default", "Azalea", "Autumn", "Forest", "Ocean", "Amethyst", "Slate", "Grey",
     "High contrast",
 ];
+
+/// A value as decimal text, rounded to the engine's 64 digits.
+fn to_64(v: &glasslet_core::BigDecimal) -> String {
+    let r = v.with_precision_round(std::num::NonZeroU64::new(64).expect("non-zero"), glasslet_core::RoundingMode::HalfUp);
+    r.normalized().to_plain_string()
+}
 
 /// A category's name in the current language.
 fn cat_name(c: &units::Category) -> &'static str {

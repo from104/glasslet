@@ -12,7 +12,9 @@ use std::fmt;
 use std::num::NonZeroU64;
 use std::str::FromStr;
 
-use bigdecimal::{BigDecimal, RoundingMode, Signed, Zero};
+/// Re-exported for the view, which handles converted values.
+pub use bigdecimal::{BigDecimal, RoundingMode};
+use bigdecimal::{Signed, Zero};
 
 pub mod currency;
 pub mod format;

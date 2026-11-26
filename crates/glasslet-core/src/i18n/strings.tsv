@@ -207,7 +207,7 @@ Import history or settings from the clipboard	클립보드에서 기록이나 �
 Memo	메모								
 Memory 	메모리 								
 Minimize	최소화								
-No history	기록이 없어요								
+No history	계산 기록이 없습니다.								
 Remove from favorites	즐겨찾기에서 빼기								
 Result 	결과 								
 Search 	찾기 								
@@ -244,3 +244,29 @@ About	정보
 Back	뒤로								
 Menu	메뉴								
 Show shift labels on keys (;)	버튼 추가 라벨 표시 (;)								
+Always on top (Alt-T)	항상 위 (Alt-T)								
+Initialize panel at start (Alt-I)	시작 시 패널 초기화 (Alt-I)								
+Color theme	색상 테마								
+Apply number format per calculator (Alt-N)	숫자 형식 계산기별 적용 (Alt-N)								
+Show digit grouping (,)	숫자 묶음 표시 (,)								
+Digit grouping unit (Alt-,)	숫자 묶음 단위 (Alt-,)								
+Decimal places ([,])	소수점 ([,])								
+Show button added label (;)	버튼 추가 라벨 표시 (;)								
+Show unit (Alt-\\)	단위 표시 (Alt-\\)								
+Show symbol (Alt-\\)	기호 표시 (Alt-\\)								
+Show radix (Alt-\\)	진법 표시 (Alt-\\)								
+Radix display (Ctrl-Alt-\\)	진법 표시 방식 (Ctrl-Alt-\\)								
+Prefix	접두사								
+Suffix	접미사								
+Use system language	시스템 언어 사용								
+Settings management	설정 관리								
+Reset	초기화								
+Export	내보내기								
+Import	불러오기								
+Version	버전								
+The successor of QCalc: a small, fast glass-panel calculator, rebuilt in Rust and Slint.	QCalc의 후속작. Rust와 Slint로 새로 지은 작고 빠른 유리판 계산기예요.								
+Developer	개발자								
+Result font	결과 글꼴								
+Input	입력								
+Shown	표시								
+Word size	워드 크기								

@@ -44,6 +44,8 @@ struct App {
     /// The page beside or instead of the calculator ("" = none).
     page: String,
     page_query: String,
+    /// Help sections that are open.
+    doc_open: std::collections::HashSet<String>,
     /// Reset settings asks to be chosen twice.
     reset_armed: bool,
     /// The language setting changed: refresh the view's text.
@@ -137,6 +139,7 @@ impl App {
             formula: Input::default(),
             page: String::new(),
             page_query: String::new(),
+            doc_open: Default::default(),
             reset_armed: false,
             lang_changed: false,
             on_top_applied: None,
@@ -375,8 +378,10 @@ fn press(app: &mut App, ui: &AppWindow, id: &str) -> Result<Option<String>, Stri
             None
         }
         "search" => {
-            app.prefs.history_open = true;
-            ui.set_history_open(true);
+            if !ui.get_wide() {
+                app.page = "record".into();
+            }
+            ui.set_search_shown(true);
             ui.invoke_focus_search();
             None
         }
@@ -397,6 +402,10 @@ fn press(app: &mut App, ui: &AppWindow, id: &str) -> Result<Option<String>, Stri
         }
         "font-" => {
             app.prefs.record_font_size = app.prefs.record_font_size.saturating_sub(1);
+            None
+        }
+        "font-cycle" => {
+            app.prefs.record_font_size = (app.prefs.record_font_size + 1) % 3;
             None
         }
         "font+" => {
@@ -805,7 +814,12 @@ fn cur_name(id: &str) -> &'static str {
 }
 
 fn conv(id: &str, label: &str, spoken: &str) -> ConvButton {
-    ConvButton { id: id.into(), label: label.into(), spoken: spoken.into() }
+    ConvButton { id: id.into(), label: label.into(), spoken: spoken.into(), caption: SharedString::new() }
+}
+
+/// A select box with a caption, as QCalc's q-select.
+fn select(id: &str, caption: &str, label: &str, spoken: &str) -> ConvButton {
+    ConvButton { id: id.into(), label: label.into(), spoken: spoken.into(), caption: caption.into() }
 }
 
 /// The picker's title, matching items and the current choice.
@@ -1003,6 +1017,67 @@ fn lang_label(code: &str) -> String {
     i18n::LANGS.iter().find(|(c, _)| *c == code).map_or(code, |l| l.1).to_string()
 }
 
+/// One settings row for the view.
+#[allow(clippy::too_many_arguments)]
+fn row(id: &str, label: &str, kind: i32, on: bool, value: &str, options: &[&str], index: i32, enabled: bool) -> SettingRow {
+    let opts: Vec<SharedString> = options.iter().map(|o| SharedString::from(t(o))).collect();
+    SettingRow {
+        id: id.into(),
+        label: t(label).into(),
+        kind,
+        on,
+        value: value.into(),
+        options: ModelRc::new(VecModel::from(opts)),
+        index,
+        enabled,
+    }
+}
+
+/// The settings page, in QCalc's order (SettingCard.vue).
+fn setting_rows(app: &App) -> Vec<SettingRow> {
+    let p = &app.prefs;
+    let f = p.format_for(app.mode());
+    let gap = || row("", "", 0, false, "", &[], 0, true);
+    let mut v = vec![
+        row("top", "Always on top (Alt-T)", 1, p.always_on_top, "", &[], 0, true),
+        row("init", "Initialize panel at start (Alt-I)", 1, p.init_panel, "", &[], 0, true),
+        gap(),
+        row("tint", "Color theme", 2, false, glasslet_core::format::TINTS[p.tint.rem_euclid(13) as usize], &[], 0, true),
+        row("opacity", "Glass opacity", 2, false, &format!("{}%", p.glass_opacity), &[], 0, true),
+        gap(),
+        row("per-mode", "Apply number format per calculator (Alt-N)", 1, p.per_mode, "", &[], 0, true),
+        row("grouping", "Show digit grouping (,)", 1, f.use_grouping, "", &[], 0, true),
+        row("group-unit", "Digit grouping unit (Alt-,)", 3, false, "", &["3", "4"], i32::from(f.grouping_unit == 4), true),
+        row("places", "Decimal places ([,])", 3, false, "", &["∞", "0", "2", "4", "6", "8", "16"], i32::from(f.decimal_level) + 1, true),
+        gap(),
+        row("added-label", "Show button added label (;)", 1, p.show_added_label, "", &[], 0, true),
+        row("key-labels", "Show key letters", 1, p.key_hints, "", &[], 0, true),
+    ];
+    match app.mode() {
+        Mode::Unit => v.push(row("show-unit", "Show unit (Alt-\\)", 1, p.unit.show, "", &[], 0, true)),
+        Mode::Currency => v.push(row("show-symbol", "Show symbol (Alt-\\)", 1, p.currency.show_symbol, "", &[], 0, true)),
+        Mode::Radix => {
+            v.push(row("show-radix", "Show radix (Alt-\\)", 1, p.radix.show, "", &[], 0, true));
+            v.push(row("radix-type", "Radix display (Ctrl-Alt-\\)", 2, false, t(if p.radix.prefix { "Prefix" } else { "Suffix" }), &[], 0, p.radix.show));
+        }
+        _ => {}
+    }
+    let system = p.language == "system";
+    let shown = if system { i18n::system_lang() } else { p.language.as_str() };
+    let lang_name = i18n::LANGS.iter().find(|(c, _)| *c == shown).map_or(shown, |l| l.1);
+    v.extend([
+        gap(),
+        row("system-lang", "Use system language", 1, system, "", &[], 0, true),
+        row("lang", "Language", 2, false, lang_name, &[], 0, !system),
+        gap(),
+        row("manage", "Settings management", 4, false, "", &["Reset", "Export", "Import"], 0, true),
+        row("keys", "Keyboard shortcuts", 6, false, "", &[], 0, true),
+        gap(),
+        row("", "Version", 5, false, env!("CARGO_PKG_VERSION"), &[], 0, true),
+    ]);
+    v
+}
+
 const PLACES: [&str; 7] = ["Auto", "0", "2", "4", "6", "8", "16"];
 
 /// The settings list (QCalc `SettingCard`), as picker rows: label, value.
@@ -1035,10 +1110,35 @@ fn settings_rows(app: &App) -> Vec<(&'static str, &'static str, String)> {
 /// Change one setting. Returns a notice.
 fn setting(app: &mut App, id: &str) -> Option<String> {
     let mode = app.mode();
+    // Sliders and button groups send "id:index".
+    let (id, index) = match id.split_once(':') {
+        Some((a, b)) => (a, b.parse::<usize>().ok()),
+        None => (id, None),
+    };
+    let id = match (id, index) {
+        ("manage", Some(0)) => "reset",
+        ("manage", Some(1)) => "export",
+        ("manage", Some(2)) => "import",
+        _ => id,
+    };
     if id != "reset" {
         app.reset_armed = false;
     }
     match id {
+        "group-unit" if index.is_some() => app.prefs.format_mut(mode).grouping_unit = if index == Some(1) { 4 } else { 3 },
+        "places" if index.is_some() => app.prefs.format_mut(mode).decimal_level = index.unwrap_or(0) as i8 - 1,
+        "system-lang" => {
+            app.prefs.language = if app.prefs.language == "system" { i18n::system_lang().into() } else { "system".into() };
+            app.lang_changed = true;
+        }
+        "lang" if app.prefs.language != "system" => {
+            app.prefs.language = if app.prefs.language == "ko" { "en".into() } else { "ko".into() };
+            app.lang_changed = true;
+        }
+        "show-unit" => app.prefs.unit.show = !app.prefs.unit.show,
+        "show-symbol" => app.prefs.currency.show_symbol = !app.prefs.currency.show_symbol,
+        "show-radix" => app.prefs.radix.show = !app.prefs.radix.show,
+        "radix-type" => app.prefs.radix.prefix = !app.prefs.radix.prefix,
         "tint" => {
             app.picker = Some(Pick::Tint);
             app.focus_picker = true;
@@ -1179,20 +1279,20 @@ fn refresh(ui: &AppWindow, app: &App, error: Option<String>, notice: Option<Stri
             let label = |r: u32| radix::name(r).to_uppercase();
             let ws = tf("{} bit", &[&if rp.word_size == 0 { "∞".to_string() } else { rp.word_size.to_string() }]);
             vec![
-                conv("radix-src", &label(rp.source), &tf("Input base {}, change", &[&label(rp.source)])),
+                select("radix-src", t("Input"), &label(rp.source), &tf("Input base {}, change", &[&label(rp.source)])),
                 conv("radix-swap", "⇄", t("Swap bases")),
-                conv("radix-tgt", &label(rp.target), &tf("Shown base {}, change", &[&label(rp.target)])),
-                conv("word", &ws, &tf("Word size {}, change", &[&ws])),
+                select("radix-tgt", t("Shown"), &label(rp.target), &tf("Shown base {}, change", &[&label(rp.target)])),
+                select("word", t("Word size"), &ws, &tf("Word size {}, change", &[&ws])),
             ]
         }
         Mode::Unit => {
             let c = up.category();
             let desc = |u: &str| c.unit(u).map_or("", |u| unit_desc(c, u));
             vec![
-                conv("pick-cat", cat_name(c), &tf("Category {}, change", &[cat_name(c)])),
-                conv("pick-src", from, &tf("From {}, change", &[desc(from)])),
+                select("pick-cat", t("Category"), cat_name(c), &tf("Category {}, change", &[cat_name(c)])),
+                select("pick-src", desc(from), from, &tf("From {}, change", &[desc(from)])),
                 conv("unit-swap", "⇄", t("Swap units")),
-                conv("pick-tgt", to, &tf("To {}, change", &[desc(to)])),
+                select("pick-tgt", desc(to), to, &tf("To {}, change", &[desc(to)])),
             ]
         }
         Mode::Currency => {
@@ -1205,9 +1305,9 @@ fn refresh(ui: &AppWindow, app: &App, error: Option<String>, notice: Option<Stri
                 tf("rates {}", &[&date_of(app.rates.fetched_at)])
             };
             vec![
-                conv("cur-src", &cp.source, &tf("From {}, change", &[name(&cp.source)])),
+                select("cur-src", name(&cp.source), &cp.source, &tf("From {}, change", &[name(&cp.source)])),
                 conv("cur-swap", "⇄", t("Swap currencies")),
-                conv("cur-tgt", &cp.target, &tf("To {}, change", &[name(&cp.target)])),
+                select("cur-tgt", name(&cp.target), &cp.target, &tf("To {}, change", &[name(&cp.target)])),
                 conv("rates", &when, &tf("Exchange rates from {}, update", &[&when])),
             ]
         }
@@ -1261,13 +1361,16 @@ fn refresh(ui: &AppWindow, app: &App, error: Option<String>, notice: Option<Stri
         .into(),
     );
     let q = app.page_query.trim().to_lowercase();
-    let rows: Vec<PickItem> = settings_rows(app)
-        .into_iter()
-        .filter(|(_, l, v)| q.is_empty() || t(l).to_lowercase().contains(&q) || v.to_lowercase().contains(&q))
-        .map(|(id, l, v)| PickItem { id: id.into(), label: t(l).into(), detail: v.into(), fav: -1 })
+    let _ = q;
+    ui.set_setting_rows(ModelRc::new(VecModel::from(if shown == "settings" { setting_rows(app) } else { Vec::new() })));
+    let (intro, rows) = if shown == "help" || shown == "about" { doc_rows(app, shown) } else { Default::default() };
+    ui.set_doc_intro(intro.into());
+    ui.set_doc_rows(ModelRc::new(VecModel::from(rows)));
+    let buttons: Vec<DocButton> = MODES
+        .iter()
+        .map(|(m, l)| DocButton { id: format!("mode:{}", m.name()).into(), label: t(l).into(), icon: m.name().into() })
         .collect();
-    ui.set_page_items(ModelRc::new(VecModel::from(rows)));
-    ui.set_doc(ModelRc::new(VecModel::from(if shown == "help" || shown == "about" { doc_lines(shown) } else { Vec::new() })));
+    ui.set_doc_buttons(ModelRc::new(VecModel::from(buttons)));
     ui.set_on_top(app.prefs.always_on_top);
     ui.set_glass_alpha(f32::from(app.prefs.glass_opacity) / 100.0);
     ui.set_shifted(app.shift.on);
@@ -1319,38 +1422,80 @@ fn remember(app: &mut App, ui: &AppWindow) {
     app.save();
 }
 
-/// Help and about pages, written for Glasslet from QCalc's.
-const DOCS: [(&str, &str, &str); 4] = [
-    ("help", "ko", include_str!("../docs/help-ko.md")),
-    ("help", "en", include_str!("../docs/help-en.md")),
-    ("about", "ko", include_str!("../docs/about-ko.md")),
-    ("about", "en", include_str!("../docs/about-en.md")),
-];
+/// The help page, written for Glasslet after QCalc's HelpPage.
+const HELP: [(&str, &str); 2] = [("ko", include_str!("../docs/help-ko.md")), ("en", include_str!("../docs/help-en.md"))];
 
-/// A little Markdown: headings, list items, paragraphs; `**` and `` ` `` dropped.
-fn doc_lines(page: &str) -> Vec<DocLine> {
+/// Icons of the help sections, in order (QCalc: features, guide, keys).
+const HELP_ICONS: [&str; 3] = ["star", "book", "keyboard"];
+
+fn doc_row(kind: i32, text: &str, value: &str, icon: &str, id: &str, open: bool) -> DocRow {
+    DocRow { kind, text: text.into(), value: value.into(), icon: icon.into(), id: id.into(), open }
+}
+
+/// Help or about as rows. Help: the intro, then `##` sections that open
+/// and close (QCalc's expansion items). `**` and `` ` `` are dropped.
+fn doc_rows(app: &App, page: &str) -> (String, Vec<DocRow>) {
+    if page == "about" {
+        let v = format!("v{}", env!("CARGO_PKG_VERSION"));
+        return (
+            String::new(),
+            vec![
+                doc_row(1, "Glasslet", &v, "", "", false),
+                doc_row(5, t("The successor of QCalc: a small, fast glass-panel calculator, rebuilt in Rust and Slint."), "", "", "", false),
+                doc_row(9, "Rust · Slint · bigdecimal · FemtoVG", "", "", "", false),
+                doc_row(7, t("Developer"), "Seo Kihyun", "person", "", false),
+                doc_row(7, t("License"), "MIT License", "gavel", "", false),
+                doc_row(7, "GitHub", "from104/glasslet", "code", "link:github", false),
+                doc_row(7, "QCalc", "from104/qcalc", "code", "link:qcalc", false),
+                doc_row(7, t("Result font"), "Digital-7 Mono (Style-7)", "article", "", false),
+                doc_row(9, "Copyright © 2026 Seo Kihyun. All rights reserved.", "", "", "", false),
+            ],
+        );
+    }
     let lang = if i18n::lang() == "ko" { "ko" } else { "en" };
-    let text = DOCS.iter().find(|d| d.0 == page && d.1 == lang).map_or("", |d| d.2);
+    let text = HELP.iter().find(|d| d.0 == lang).map_or("", |d| d.1);
     let clean = |s: &str| s.replace("**", "").replace('`', "");
-    text.lines()
-        .filter(|l| !l.trim().is_empty())
-        .map(|l| {
-            let l = l.trim_end();
-            let (kind, body) = if let Some(b) = l.strip_prefix("# ") {
-                (1, b)
-            } else if let Some(b) = l.strip_prefix("## ") {
-                (2, b)
-            } else if let Some(b) = l.strip_prefix("### ").or_else(|| l.strip_prefix("#### ")) {
-                (3, b)
-            } else if let Some(b) = l.trim_start().strip_prefix("- ") {
-                (4, b)
-            } else {
-                (5, l)
-            };
-            let body = if page == "about" { body.replace("{version}", env!("CARGO_PKG_VERSION")) } else { body.to_string() };
-            DocLine { kind, text: clean(&body).into() }
-        })
-        .collect()
+    let mut intro = String::new();
+    let mut rows = Vec::new();
+    let mut section: Option<usize> = None;
+    let mut count = 0;
+    for l in text.lines().map(str::trim_end).filter(|l| !l.trim().is_empty()) {
+        if l.starts_with("# ") {
+            continue;
+        }
+        if let Some(b) = l.strip_prefix("## ") {
+            let id = format!("sec:{count}");
+            let open = app.doc_open.contains(&id);
+            rows.push(doc_row(2, &clean(b), "", HELP_ICONS.get(count).copied().unwrap_or("article"), &id, open));
+            section = Some(count);
+            count += 1;
+            continue;
+        }
+        let Some(sec) = section else {
+            if intro.is_empty() {
+                intro = clean(l);
+            }
+            continue;
+        };
+        if !app.doc_open.contains(&format!("sec:{sec}")) {
+            continue;
+        }
+        let (kind, body) = if let Some(b) = l.strip_prefix("### ").or_else(|| l.strip_prefix("#### ")) {
+            (3, b)
+        } else if let Some(b) = l.trim_start().strip_prefix("- ") {
+            (4, b)
+        } else {
+            (5, l)
+        };
+        rows.push(doc_row(kind, &clean(body), "", "", "", false));
+    }
+    (intro, rows)
+}
+
+/// Open a web page in the system browser.
+fn open_url(url: &str) {
+    let cmd = if cfg!(windows) { "explorer" } else if cfg!(target_os = "macos") { "open" } else { "xdg-open" };
+    let _ = std::process::Command::new(cmd).arg(url).spawn();
 }
 
 fn main() -> Result<(), slint::PlatformError> {
@@ -1515,6 +1660,32 @@ fn main() -> Result<(), slint::PlatformError> {
             if std::mem::take(&mut a.focus_picker) {
                 ui.invoke_open_picker();
             }
+            a.save();
+        }
+    });
+    ui.on_doc_chose({
+        let app = app.clone();
+        let weak = ui.as_weak();
+        move |id| {
+            let Some(ui) = weak.upgrade() else { return };
+            let mut a = app.borrow_mut();
+            if id.starts_with("sec:") {
+                let id = id.to_string();
+                if !a.doc_open.remove(&id) {
+                    a.doc_open.insert(id);
+                }
+            } else if let Some(m) = id.strip_prefix("mode:").and_then(Mode::from_name) {
+                a.prefs.mode = m;
+                a.apply_mode();
+                if !ui.get_wide() {
+                    a.page.clear();
+                }
+            } else if id == "link:github" {
+                open_url("https://github.com/from104/glasslet");
+            } else if id == "link:qcalc" {
+                open_url("https://github.com/from104/qcalc");
+            }
+            refresh(&ui, &a, None, None);
             a.save();
         }
     });

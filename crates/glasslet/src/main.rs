@@ -51,7 +51,7 @@ fn toast_for(kind: i32, text: &str, action: &str, ms: u64) {
         c.get()
     });
     TOASTS.with(|m| {
-        m.push(Toast { id, text: text.as_str().into(), kind, action: action.into() });
+        m.push(Toast { id, text: text.as_str().into(), kind, action: action.into(), leaving: false });
         while m.row_count() > 3 {
             m.remove(0);
         }
@@ -60,10 +60,20 @@ fn toast_for(kind: i32, text: &str, action: &str, ms: u64) {
     });
 }
 
-fn drop_toast(m: &VecModel<Toast>, id: i32) {
-    if let Some(i) = (0..m.row_count()).find(|&i| m.row_data(i).is_some_and(|t| t.id == id)) {
-        m.remove(i);
+/// Fade the toast out, then take it away.
+fn drop_toast(m: &Rc<VecModel<Toast>>, id: i32) {
+    let find = move |m: &VecModel<Toast>| (0..m.row_count()).find(|&i| m.row_data(i).is_some_and(|t| t.id == id));
+    let Some(i) = find(m) else { return };
+    if let Some(mut t) = m.row_data(i) {
+        t.leaving = true;
+        m.set_row_data(i, t);
     }
+    let m = m.clone();
+    slint::Timer::single_shot(Duration::from_millis(160), move || {
+        if let Some(i) = find(&m) {
+            m.remove(i);
+        }
+    });
 }
 
 /// Say `text` through the live region. A zero-width space alternates at the
@@ -1676,7 +1686,6 @@ fn setting_rows(app: &App) -> Vec<SettingRow> {
         row("places", "Decimal places ([,])", 3, false, "", &["∞", "0", "2", "4", "6", "8", "16"], i32::from(f.decimal_level) + 1, true),
         gap(),
         row("added-label", "Show button added label (;)", 1, p.show_added_label, "", &[], 0, true),
-        row("key-labels", "Show key letters", 1, p.key_hints, "", &[], 0, true),
         row("animations", "Screen transitions", 1, p.animations, "", &[], 0, true),
     ];
     match app.mode() {
@@ -1721,7 +1730,6 @@ fn settings_rows(app: &App) -> Vec<(&'static str, &'static str, String)> {
         ("places", "Decimal places", format!("{}{scope}", t(PLACES[(f.decimal_level + 1) as usize]))),
         ("font", "History text size", t(["Small", "Medium", "Large"][p.record_font_size.min(2) as usize]).into()),
         ("added-label", "Show shift labels on keys (;)", on(p.show_added_label)),
-        ("key-labels", "Show key letters", on(p.key_hints)),
         ("opacity", "Glass opacity", format!("{}%", p.glass_opacity)),
         ("top", "Always on top", on(p.always_on_top)),
         ("init", "Start at 0", on(p.init_panel)),
@@ -1790,7 +1798,6 @@ fn setting(app: &mut App, id: &str) -> Option<String> {
             f.decimal_level = if f.decimal_level >= 5 { -1 } else { f.decimal_level + 1 };
         }
         "font" => app.prefs.record_font_size = (app.prefs.record_font_size + 1) % 3,
-        "key-labels" => app.prefs.key_hints = !app.prefs.key_hints,
         "animations" => app.prefs.animations = !app.prefs.animations,
         "added-label" => app.prefs.show_added_label = !app.prefs.show_added_label,
         "top" => app.prefs.always_on_top = !app.prefs.always_on_top,
@@ -2121,7 +2128,6 @@ fn refresh(ui: &AppWindow, app: &App, error: Option<String>, notice: Option<Stri
         })
         .collect();
     ui.set_keys(ModelRc::new(VecModel::from(keys)));
-    ui.set_show_key_labels(app.prefs.key_hints);
     let page = app.page.as_str();
     // A pop-up belongs to the page it opened on.
     if ui.get_page() != page {

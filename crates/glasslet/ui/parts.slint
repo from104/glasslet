@@ -383,7 +383,6 @@ export component GlassKey inherits Rectangle {
     in property <KeyDef> def;
     in property <color> accent;
     in property <bool> lit;
-    in property <bool> show-hint;
     // "disabled" for a key that is off (QCalc tells so).
     callback clicked(string);
     // Long press (QCalc v-touch-hold): the other layer's key, or "disabled".
@@ -444,13 +443,6 @@ export component GlassKey inherits Rectangle {
         animate y { duration: 60ms; }
     }
 
-    if show-hint && def.hint != "": Text {
-        x: parent.width - self.width - 6px;
-        y: 2px;
-        text: def.hint;
-        font-size: 9px;
-        color: #ffffff80;
-    }
 
     // The repeater may keep its keys and only change `def`, or make new
     // ones: either way the key that acted shows its tip once.

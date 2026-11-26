@@ -43,6 +43,8 @@ struct App {
     formula: Input,
     /// Reset settings asks to be chosen twice.
     reset_armed: bool,
+    /// The language setting changed: refresh the view's text.
+    lang_changed: bool,
     /// Always-on-top as last given to the window.
     on_top_applied: Option<bool>,
     rates: Rates,
@@ -127,6 +129,7 @@ impl App {
             focus_picker: false,
             formula: Input::default(),
             reset_armed: false,
+            lang_changed: false,
             on_top_applied: None,
             rates: Rates::default(),
             fetching: false,
@@ -247,6 +250,7 @@ impl App {
                 if let Some(rs) = records {
                     self.calc.load_records(rs);
                 }
+                self.lang_changed = true;
                 t("Settings imported").into()
             }
             Err(_) => t("Copy a QCalc/Glasslet CSV or JSON file first").into(),
@@ -460,7 +464,7 @@ fn press(app: &mut App, ui: &AppWindow, id: &str) -> Result<Option<String>, Stri
         _ if app.mode() == Mode::Formula && formula_key(app, ui, id)? => None,
         _ => {
             let mode = app.mode();
-            let used = keys::press(&mut app.calc, &mut app.shift, mode, id).map_err(|e| e.to_string())?;
+            let used = keys::press(&mut app.calc, &mut app.shift, mode, id).map_err(|e| t(&e.to_string()).to_string())?;
             return Ok(if used { None } else { Some(String::new()) });
         }
     };
@@ -620,6 +624,67 @@ fn hint(k: &str) -> &str {
     }
 }
 
+fn formula_error(e: &formula::FormulaError) -> String {
+    use formula::FormulaError as F;
+    match e {
+        F::Syntax => t("Check the formula").into(),
+        F::Paren => t("Parentheses do not match").into(),
+        F::UnknownSymbol(s) => tf("Unknown name: {}", &[s]),
+        F::Calc(c) => t(&c.to_string()).into(),
+    }
+}
+
+/// Languages offered for now (기현님: Korean and English first).
+const OFFERED: [&str; 3] = ["system", "ko", "en"];
+
+/// Apply the language setting: the core's tables, then the view's text.
+fn apply_lang(app: &App, ui: &AppWindow) {
+    let code = if app.prefs.language == "system" { i18n::system_lang() } else { app.prefs.language.as_str() };
+    i18n::set_lang(code);
+    let x = ui.global::<Txt>();
+    x.set_add_favorite(t("Add to favorites").into());
+    x.set_on_top_off(t("Always on top, off").into());
+    x.set_on_top_on(t("Always on top, on").into());
+    x.set_change_tint(t("Change tint, now ").into());
+    x.set_clear(t("Clear").into());
+    x.set_clear_history(t("Clear history").into());
+    x.set_close(t("Close").into());
+    x.set_converted(t("Converted, ").into());
+    x.set_copy(t("Copy").into());
+    x.set_copy_result(t("Copy result").into());
+    x.set_csv(t("CSV ⤓").into());
+    x.set_delete(t("Delete").into());
+    x.set_delete_record(t("Delete record").into());
+    x.set_display(t("Display").into());
+    x.set_edit_memo(t("Edit memo").into());
+    x.set_export_csv(t("Export history as CSV").into());
+    x.set_favorite(t("Favorite, ").into());
+    x.set_formula(t("Formula").into());
+    x.set_hide_history(t("Hide history").into());
+    x.set_history_title(t("History").into());
+    x.set_import(t("Import history or settings from the clipboard").into());
+    x.set_memo(t("Memo").into());
+    x.set_memory(t("Memory ").into());
+    x.set_minimize(t("Minimize").into());
+    x.set_no_history(t("No history").into());
+    x.set_remove_favorite(t("Remove from favorites").into());
+    x.set_result(t("Result ").into());
+    x.set_search_in(t("Search ").into());
+    x.set_search(t("Search").into());
+    x.set_search_history(t("Search history").into());
+    x.set_settings(t("Settings").into());
+    x.set_shift_locked(t("Shift locked").into());
+    x.set_shift_on(t("Shift on").into());
+    x.set_show_history(t("Show history").into());
+    x.set_formula_hint(t("Space: type a formula").into());
+    x.set_undo(t("Undo").into());
+    x.set_undo_delete(t("Undo delete").into());
+    x.set_use(t("Use").into());
+    x.set_use_result(t("Use this result").into());
+    x.set_history(t("history").into());
+    x.set_settings_word(t("settings").into());
+}
+
 /// A category's name in the current language.
 fn cat_name(c: &units::Category) -> &'static str {
     i18n::name(&format!("cat.{}", c.id)).unwrap_or(c.name)
@@ -695,8 +760,8 @@ fn picker_list(app: &App, pick: Pick) -> (String, Vec<PickItem>, String) {
             t("Functions").into(),
             formula::FUNCTIONS
                 .iter()
-                .map(|(n, _, _, d)| (format!("{n}("), *d))
-                .chain(formula::CONSTANTS.iter().map(|(n, d)| (n.to_string(), *d)))
+                .map(|(n, _, _, d)| (format!("{n}("), t(d)))
+                .chain(formula::CONSTANTS.iter().map(|(n, d)| (n.to_string(), t(d))))
                 .filter(|(n, d)| hit(n, d))
                 .map(|(n, d)| item(&n, &n, d))
                 .collect(),
@@ -784,6 +849,15 @@ fn chose(app: &mut App, id: &str) -> Option<String> {
     None
 }
 
+fn lang_label(code: &str) -> String {
+    if code == "system" {
+        let sys = i18n::system_lang();
+        let own = i18n::LANGS.iter().find(|(c, _)| *c == sys).map_or(sys, |l| l.1);
+        return format!("{} ({own})", t("System"));
+    }
+    i18n::LANGS.iter().find(|(c, _)| *c == code).map_or(code, |l| l.1).to_string()
+}
+
 const PLACES: [&str; 7] = ["Auto", "0", "2", "4", "6", "8", "16"];
 
 /// The settings list (QCalc `SettingCard`), as picker rows: label, value.
@@ -793,6 +867,7 @@ fn settings_rows(app: &App) -> Vec<(&'static str, &'static str, String)> {
     let on = |b: bool| t(if b { "On" } else { "Off" }).to_string();
     let scope = if p.per_mode { format!(" ({})", app.mode().name()) } else { String::new() };
     vec![
+        ("lang", "Language", lang_label(&p.language)),
         ("tint", "Tint", glasslet_core::format::TINTS[p.tint.rem_euclid(13) as usize].to_string()),
         ("per-mode", "Number format per mode", on(p.per_mode)),
         ("grouping", "Group digits", on(f.use_grouping) + &scope),
@@ -819,6 +894,11 @@ fn setting(app: &mut App, id: &str) -> Option<String> {
         "tint" => {
             app.picker = Some(Pick::Tint);
             app.focus_picker = true;
+        }
+        "lang" => {
+            let i = OFFERED.iter().position(|l| *l == app.prefs.language).unwrap_or(0);
+            app.prefs.language = OFFERED[(i + 1) % OFFERED.len()].into();
+            app.lang_changed = true;
         }
         "per-mode" => app.prefs.per_mode = !app.prefs.per_mode,
         "grouping" => {
@@ -852,6 +932,7 @@ fn setting(app: &mut App, id: &str) -> Option<String> {
             app.reset_armed = false;
             let window = app.prefs.window;
             app.prefs = Prefs { window, ..Prefs::default() };
+            app.lang_changed = true;
             app.shift = Shift::default();
             app.apply_mode();
             return Some(t("Settings reset").into());
@@ -871,7 +952,7 @@ fn formula_key(app: &mut App, ui: &AppWindow, id: &str) -> Result<bool, String> 
         }
         "back" => f.back(),
         "eq" if f.expr.trim().is_empty() => ui.invoke_edit_formula(),
-        "eq" => f.evaluate(&mut app.calc).map_err(|e| e.to_string())?,
+        "eq" => f.evaluate(&mut app.calc).map_err(|e| formula_error(&e))?,
         _ => {
             if !f.key(id) {
                 return Ok(false);
@@ -982,7 +1063,7 @@ fn refresh(ui: &AppWindow, app: &App, error: Option<String>, notice: Option<Stri
         .map(|d| KeyDef {
             id: d.id.into(),
             label: d.label.into(),
-            spoken: d.spoken.into(),
+            spoken: t(d.spoken).into(),
             kind: d.kind as i32,
             enabled: keys::enabled(d, calc.radix()),
             hint: hint(d.keys.first().copied().unwrap_or("")).into(),
@@ -1175,6 +1256,9 @@ fn main() -> Result<(), slint::PlatformError> {
             let mut a = app.borrow_mut();
             let notice = chose(&mut a, &id);
             a.apply_window(&ui);
+            if std::mem::take(&mut a.lang_changed) {
+                apply_lang(&a, &ui);
+            }
             refresh(&ui, &a, None, notice);
             if std::mem::take(&mut a.focus_picker) {
                 ui.invoke_open_picker();
@@ -1281,6 +1365,7 @@ fn main() -> Result<(), slint::PlatformError> {
             }
         }
     });
+    apply_lang(&app.borrow(), &ui);
     refresh(&ui, &app.borrow(), None, None);
     ui.run()
 }

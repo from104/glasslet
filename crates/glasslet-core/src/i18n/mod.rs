@@ -130,18 +130,18 @@ mod tests {
 
     #[test]
     fn tables_are_complete() {
-        // Every interface string has all ten languages.
+        // Every interface string has Korean (기현님: ko and en first; the
+        // other eight fall back to English until translated).
         for (k, row) in strings() {
-            for (i, cell) in row.iter().enumerate() {
-                assert!(!cell.is_empty(), "{k:?} lacks {}", LANGS[i].0);
-            }
+            assert!(!row[0].is_empty(), "{k:?} lacks ko");
             // Placeholders survive translation.
             let n = k.matches("{}").count();
-            for cell in row {
+            for cell in row.iter().filter(|c| !c.is_empty()) {
                 assert_eq!(cell.matches("{}").count(), n, "{k:?} → {cell:?}");
             }
         }
         assert!(names().len() > 500);
+        assert!(strings().len() > 200);
     }
 
     #[test]

@@ -144,6 +144,8 @@ pub struct Prefs {
     pub current: Option<String>,
     /// Glass opacity in percent (Glasslet's own).
     pub glass_opacity: u8,
+    /// `system` or a language code (QCalc `useSystemLocale`, `locale`).
+    pub language: String,
 }
 
 /// Steps the opacity setting cycles through.
@@ -304,6 +306,7 @@ impl Default for Prefs {
             show_key_labels: false,
             current: None,
             glass_opacity: 78,
+            language: "system".into(),
         }
     }
 }
@@ -362,6 +365,13 @@ impl Prefs {
                     *slot = b;
                 }
             }
+        }
+        let system = get(&v, &["settings", "useSystemLocale"]).and_then(Value::as_bool);
+        let locale = get(&v, &["settings", "locale"]).and_then(Value::as_str);
+        match (system, locale) {
+            (Some(true), _) => self.language = "system".into(),
+            (_, Some(l)) if crate::i18n::LANGS.iter().any(|(c, _)| *c == l) => self.language = l.into(),
+            _ => {}
         }
         if let Some(c) = get(&v, &["calc", "currentNumber"]).and_then(Value::as_str) {
             self.current = (!c.is_empty()).then(|| c.to_string());
@@ -494,6 +504,8 @@ impl Prefs {
                 "alwaysOnTop": self.always_on_top,
                 "initPanel": self.init_panel,
                 "showButtonAddedLabel": self.show_key_labels,
+                "useSystemLocale": self.language == "system",
+                "locale": if self.language == "system" { crate::i18n::system_lang() } else { self.language.as_str() },
             },
             "calc": Value::Object(calc),
             "ui": { "currentTab": self.mode.name() },
@@ -729,6 +741,7 @@ mod tests {
             show_key_labels: true,
             current: Some("12.5".into()),
             glass_opacity: 65,
+            language: "ko".into(),
         };
         let r = Record { kind: RecordKind::Binary(BinaryOp::Sub), left: "5".into(), argument: Some("2".into()), result: "3".into(), memo: "m".into(), timestamp: 9, id: 4 };
         let text = p.to_json(Some(std::slice::from_ref(&r)));

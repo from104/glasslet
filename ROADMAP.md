@@ -30,7 +30,8 @@ Each item is checked against QCalc's behaviour and tests, which are the oracle.
 - [x] Settings (`o` or the header): tint, number format per mode (QCalc `numberFormatPerCalculator`), grouping, digits per group, decimal places, history text size, key letters on keys (QCalc `showButtonAddedLabel`), always on top (not on Wayland, as QCalc), start at 0 (QCalc `initPanel`; otherwise the last number comes back), export settings + history JSON, import from the clipboard, reset (choose twice)
 - [ ] Theme editor (own tints) and QCalc `userThemes`
 - [ ] Dark/light mode: Glasslet is always glass on dark; QCalc's `darkMode` is read but not used
-- [ ] 10 languages, the same as QCalc
+- [x] Korean and English (기현님: these two first): every interface string, key names for screen readers, errors, help, and QCalc's unit, category and currency names; Settings → Language: system / 한국어 / English; QCalc `useSystemLocale`/`locale` import
+- [ ] The other eight languages (ja zh hi de es fr pt ru): unit and currency names are in already; interface strings fall back to English
 
 ## Window (기현님, 2026-11-26)
 - [x] Frameless, rounded (22px), truly translucent glass (window alpha, no blur); own title bar: drag, ◇ always on top, minimize, close; resize from edges and corners; Settings → Glass opacity 100/90/78/65/50%

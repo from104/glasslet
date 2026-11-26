@@ -4,6 +4,51 @@
 // The glass is drawn, not borrowed from the compositor: translucent panels
 // over a gradient with soft light spots. It looks the same on every OS.
 
+// Interface text, set from Rust in the chosen language (English here).
+export global Txt {
+    in property <string> add-favorite: "Add to favorites";
+    in property <string> change-tint: "Change tint, now ";
+    in property <string> clear: "Clear";
+    in property <string> clear-history: "Clear history";
+    in property <string> close: "Close";
+    in property <string> converted: "Converted, ";
+    in property <string> copy: "Copy";
+    in property <string> copy-result: "Copy result";
+    in property <string> csv: "CSV ⤓";
+    in property <string> delete: "Delete";
+    in property <string> delete-record: "Delete record";
+    in property <string> display: "Display";
+    in property <string> edit-memo: "Edit memo";
+    in property <string> export-csv: "Export history as CSV";
+    in property <string> favorite: "Favorite, ";
+    in property <string> formula: "Formula";
+    in property <string> formula-hint: "Space: type a formula";
+    in property <string> hide-history: "Hide history";
+    in property <string> history: "history";
+    in property <string> history-title: "History";
+    in property <string> import: "Import history or settings from the clipboard";
+    in property <string> memo: "Memo";
+    in property <string> memory: "Memory ";
+    in property <string> minimize: "Minimize";
+    in property <string> no-history: "No history";
+    in property <string> on-top-off: "Always on top, off";
+    in property <string> on-top-on: "Always on top, on";
+    in property <string> remove-favorite: "Remove from favorites";
+    in property <string> result: "Result ";
+    in property <string> search: "Search";
+    in property <string> search-history: "Search history";
+    in property <string> search-in: "Search ";
+    in property <string> settings: "Settings";
+    in property <string> settings-word: "settings";
+    in property <string> shift-locked: "Shift locked";
+    in property <string> shift-on: "Shift on";
+    in property <string> show-history: "Show history";
+    in property <string> undo: "Undo";
+    in property <string> undo-delete: "Undo delete";
+    in property <string> use: "Use";
+    in property <string> use-result: "Use this result";
+}
+
 export struct KeyDef {
     id: string,
     label: string,
@@ -132,14 +177,14 @@ component Picker inherits Rectangle {
                         font-size: 13px;
                         vertical-alignment: center;
                         single-line: true;
-                        accessible-label: "Search " + title;
+                        accessible-label: Txt.search-in + title;
                         edited => { root.highlight = 0; root.query-edited(self.text); }
                         accepted => {
                             if (root.items.length > 0) { root.chose(root.items[root.highlight].id); }
                         }
                     }
                 }
-                SmallButton { text: "✕"; spoken: "Close"; clicked => { root.cancel(); } }
+                SmallButton { text: "✕"; spoken: Txt.close; clicked => { root.cancel(); } }
             }
             scroller := Flickable {
                 content-height: rows.preferred-height;
@@ -150,7 +195,7 @@ component Picker inherits Rectangle {
                         border-radius: 12px;
                         background: i == root.highlight ? accent.with-alpha(0.3) : it.id == root.current ? #ffffff1f : t.has-hover ? #ffffff12 : transparent;
                         accessible-role: list-item;
-                        accessible-label: (it.fav == 1 ? "Favorite, " : "") + it.label + (it.detail == "" ? "" : ", " + it.detail);
+                        accessible-label: (it.fav == 1 ? Txt.favorite : "") + it.label + (it.detail == "" ? "" : ", " + it.detail);
                         accessible-action-default => { root.chose(it.id); }
                         t := TouchArea { clicked => { root.chose(it.id); } }
                         HorizontalLayout {
@@ -163,7 +208,7 @@ component Picker inherits Rectangle {
                                 font-size: 16px;
                                 vertical-alignment: center;
                                 accessible-role: button;
-                                accessible-label: it.fav == 1 ? "Remove from favorites" : "Add to favorites";
+                                accessible-label: it.fav == 1 ? Txt.remove-favorite : Txt.add-favorite;
                                 accessible-action-default => { root.star(it.id); }
                                 TouchArea { clicked => { root.star(it.id); } }
                             }
@@ -234,7 +279,7 @@ component HistoryRow inherits Rectangle {
                 font-size: 13px;
                 vertical-alignment: center;
                 single-line: true;
-                accessible-label: "Memo";
+                accessible-label: Txt.memo;
                 init => { self.focus(); self.select-all(); }
                 accepted => {
                     root.action("memo", self.text);
@@ -245,10 +290,10 @@ component HistoryRow inherits Rectangle {
         if selected && !editing: HorizontalLayout {
             alignment: end;
             spacing: 6px;
-            SmallButton { text: "Use"; spoken: "Use this result"; clicked => { root.action("use", ""); } }
-            SmallButton { text: "Copy"; spoken: "Copy result"; clicked => { root.action("copy", ""); } }
-            SmallButton { text: "Memo"; spoken: "Edit memo"; clicked => { root.editing = true; } }
-            SmallButton { text: "Delete"; spoken: "Delete record"; clicked => { root.action("delete", ""); } }
+            SmallButton { text: Txt.use; spoken: Txt.use-result; clicked => { root.action("use", ""); } }
+            SmallButton { text: Txt.copy; spoken: Txt.copy-result; clicked => { root.action("copy", ""); } }
+            SmallButton { text: Txt.memo; spoken: Txt.edit-memo; clicked => { root.editing = true; } }
+            SmallButton { text: Txt.delete; spoken: Txt.delete-record; clicked => { root.action("delete", ""); } }
         }
     }
 }
@@ -266,7 +311,7 @@ component HistoryPanel inherits Rectangle {
     public function focus-search() { search.focus(); }
 
     accessible-role: groupbox;
-    accessible-label: "History";
+    accessible-label: Txt.history-title;
     border-radius: 24px;
     border-width: 1px;
     border-color: #ffffff33;
@@ -302,22 +347,22 @@ component HistoryPanel inherits Rectangle {
                     font-size: 13px;
                     vertical-alignment: center;
                     single-line: true;
-                    accessible-label: "Search history";
+                    accessible-label: Txt.search-history;
                     edited => { root.query-edited(self.text); }
                 }
                 if search.text == "": Text {
                     x: 10px;
-                    text: "Search";
+                    text: Txt.search;
                     color: #ffffff66;
                     font-size: 13px;
                     vertical-alignment: center;
                     height: parent.height;
                 }
             }
-            if can-undo: SmallButton { text: "Undo"; spoken: "Undo delete"; clicked => { root.action("undo", -1, ""); } }
-            SmallButton { text: "CSV ⤓"; spoken: "Export history as CSV"; clicked => { root.action("export", -1, ""); } }
-            SmallButton { text: "⤒"; spoken: "Import history or settings from the clipboard"; clicked => { root.action("import", -1, ""); } }
-            SmallButton { text: "Clear"; spoken: "Clear history"; clicked => { root.action("clear", -1, ""); } }
+            if can-undo: SmallButton { text: Txt.undo; spoken: Txt.undo-delete; clicked => { root.action("undo", -1, ""); } }
+            SmallButton { text: Txt.csv; spoken: Txt.export-csv; clicked => { root.action("export", -1, ""); } }
+            SmallButton { text: "⤒"; spoken: Txt.import; clicked => { root.action("import", -1, ""); } }
+            SmallButton { text: Txt.clear; spoken: Txt.clear-history; clicked => { root.action("clear", -1, ""); } }
         }
         Flickable {
             content-height: list.preferred-height;
@@ -335,7 +380,7 @@ component HistoryPanel inherits Rectangle {
             }
         }
         if items.length == 0: Text {
-            text: "No history";
+            text: Txt.no-history;
             color: #ffffff73;
             horizontal-alignment: center;
             vertical-alignment: center;
@@ -593,7 +638,7 @@ export component AppWindow inherits Window {
                         font-size: 11px;
                         color: tint.accent;
                         accessible-role: text;
-                        accessible-label: shift-locked ? "Shift locked" : shifted ? "Shift on" : "";
+                        accessible-label: shift-locked ? Txt.shift-locked : shifted ? Txt.shift-on : "";
                     }
                     Text {
                         text: memory == "" ? "" : "M " + memory;
@@ -602,25 +647,25 @@ export component AppWindow inherits Window {
                         horizontal-alignment: center;
                         overflow: elide;
                         accessible-role: text;
-                        accessible-label: memory == "" ? "" : "Memory " + memory;
+                        accessible-label: memory == "" ? "" : Txt.memory + memory;
                     }
                     Text {
-                        text: "history";
+                        text: Txt.history;
                         font-size: 11px;
                         color: history-open ? tint.accent : #ffffff73;
                         horizontal-alignment: right;
                         accessible-role: button;
-                        accessible-label: history-open ? "Hide history" : "Show history";
+                        accessible-label: history-open ? Txt.hide-history : Txt.show-history;
                         accessible-action-default => { root.press("history"); }
                         TouchArea { clicked => { root.press("history"); fs.focus(); } }
                     }
                     Text {
-                        text: "settings";
+                        text: Txt.settings-word;
                         font-size: 11px;
                         color: #ffffff73;
                         horizontal-alignment: right;
                         accessible-role: button;
-                        accessible-label: "Settings";
+                        accessible-label: Txt.settings;
                         accessible-action-default => { root.press("settings"); }
                         TouchArea { clicked => { root.press("settings"); } }
                     }
@@ -630,7 +675,7 @@ export component AppWindow inherits Window {
                         color: #ffffff73;
                         horizontal-alignment: right;
                         accessible-role: button;
-                        accessible-label: "Change tint, now " + tint.name;
+                        accessible-label: Txt.change-tint + tint.name;
                         accessible-action-default => { root.press("tint"); }
                         TouchArea { clicked => { root.press("tint"); fs.focus(); } }
                     }
@@ -638,13 +683,13 @@ export component AppWindow inherits Window {
                     }
                     WindowButton {
                         text: on-top ? "◆" : "◇";
-                        spoken: on-top ? "Always on top, on" : "Always on top, off";
+                        spoken: on-top ? Txt.on-top-on : Txt.on-top-off;
                         lit: on-top;
                         accent: tint.accent;
                         clicked => { root.press("pin"); fs.focus(); }
                     }
-                    WindowButton { text: "–"; spoken: "Minimize"; accent: tint.accent; clicked => { root.window-minimize(); } }
-                    WindowButton { text: "✕"; spoken: "Close"; danger: true; accent: tint.accent; clicked => { root.window-close(); } }
+                    WindowButton { text: "–"; spoken: Txt.minimize; accent: tint.accent; clicked => { root.window-minimize(); } }
+                    WindowButton { text: "✕"; spoken: Txt.close; danger: true; accent: tint.accent; clicked => { root.window-close(); } }
                 }
 
                 if modes.length > 1: HorizontalLayout {
@@ -661,7 +706,7 @@ export component AppWindow inherits Window {
                 // Display panel
                 Rectangle {
                     accessible-role: groupbox;
-                    accessible-label: "Display";
+                    accessible-label: Txt.display;
                     min-height: 190px;
                     border-radius: 24px;
                     background: @linear-gradient(160deg, #ffffff1f 0%, #ffffff0a 100%);
@@ -713,12 +758,12 @@ export component AppWindow inherits Window {
                                 horizontal-alignment: right;
                                 vertical-alignment: center;
                                 single-line: true;
-                                accessible-label: "Formula";
+                                accessible-label: Txt.formula;
                                 edited => { root.formula-edited(self.text); }
                                 accepted => { root.formula-accept(); }
                             }
                             if formula-input.text == "" && !formula-input.has-focus: Text {
-                                text: "Space: type a formula";
+                                text: Txt.formula-hint;
                                 color: #ffffff59;
                                 font-size: 13px;
                                 horizontal-alignment: right;
@@ -729,7 +774,7 @@ export component AppWindow inherits Window {
                         }
                         Text {
                             accessible-role: text;
-                            accessible-label: "Result " + display;
+                            accessible-label: Txt.result + display;
                             text: display;
                             font-weight: 300;
                             // Shrink long numbers instead of clipping them.
@@ -744,7 +789,7 @@ export component AppWindow inherits Window {
                             horizontal-alignment: right;
                             wrap: word-wrap;
                             accessible-role: text;
-                            accessible-label: "Converted, " + sub-display;
+                            accessible-label: Txt.converted + sub-display;
                         }
                         Text {
                             text: error != "" ? error : notice;

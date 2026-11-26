@@ -1,1 +1,225 @@
 en	ko	ja	zh	hi	de	es	fr	pt	ru
+{} bit	{}비트								
+Category	분류								
+Category {}, change	분류 {}, 바꾸기								
+Choose again to reset	한 번 더 고르면 초기화								
+Choose Reset again to confirm; history stays	초기화를 한 번 더 고르세요. 기록은 남아요								
+Clipboard is empty	클립보드가 비어 있어요								
+Copied	복사했어요								
+Copy a QCalc/Glasslet CSV or JSON file first	먼저 QCalc/Glasslet CSV나 JSON 파일을 복사하세요								
+Could not copy	복사하지 못했어요								
+Could not read the file: {}	파일을 읽지 못했어요: {}								
+Could not save: {}	저장하지 못했어요: {}								
+Could not update rates; using saved rates	환율을 받지 못해 저장된 환율을 써요								
+CSV or JSON	CSV 또는 JSON								
+Deleted — Undo puts it back	지웠어요. 되돌리기로 살릴 수 있어요								
+Exchange rates from {}, update	{} 환율, 새로 받기								
+From {}, change	원본 {}, 바꾸기								
+from QCalc	QCalc 테마								
+Functions	함수								
+History cleared	기록을 모두 지웠어요								
+Imported {} records	기록 {}개를 가져왔어요								
+Input base {}, change	입력 진법 {}, 바꾸기								
+Made whole and positive for the bit operation	비트 연산을 위해 0 이상의 정수로 바꿨어요								
+Made whole and positive, then calculated	0 이상의 정수로 바꿔 계산했어요								
+Nothing to paste	붙여넣을 숫자가 없어요								
+Not ported yet	아직 옮기지 않았어요								
+rates {}	환율 {}								
+Rates updated	환율을 새로 받았어요								
+Saved to {}	저장했어요: {}								
+Settings	설정								
+Settings imported	설정을 가져왔어요								
+Settings reset	설정을 초기화했어요								
+Shown base {}, change	표시 진법 {}, 바꾸기								
+Swap bases	진법 바꾸기								
+Swap currencies	통화 바꾸기								
+Swap units	단위 바꾸기								
+Tint	색조								
+To {}, change	대상 {}, 바꾸기								
+to Downloads	다운로드 폴더로								
+{} units	단위 {}개								
+updating…	받는 중…								
+Updating rates…	환율을 받는 중…								
+Word size {}, change	워드 크기 {}, 바꾸기								
+Auto	자동								
+From	원본								
+To	대상								
+Small	작게								
+Medium	보통								
+Large	크게								
+On	켬								
+Off	끔								
+Always on top	항상 위								
+Decimal places	소수 자릿수								
+Digits per group	묶음 자릿수								
+Export settings and history	설정과 기록 내보내기								
+Glass opacity	유리 불투명도								
+Group digits	자릿수 묶기								
+History text size	기록 글자 크기								
+Import from the clipboard	클립보드에서 가져오기								
+Number format per mode	모드별 숫자 형식								
+Reset settings	설정 초기화								
+Show key letters	키 글자 보이기								
+Start at 0	0에서 시작								
+Language	언어								
+System	시스템								
+Calc	계산								
+Unit	단위								
+Currency	환율								
+Radix	진법								
+Formula	수식								
+Cannot divide by zero	0으로 나눌 수 없어요								
+Root of a negative number	음수의 제곱근은 없어요								
+Root index is negative	제곱근 지수가 음수예요								
+Factorial of a negative number	음수의 팩토리얼은 없어요								
+Result is too large	결과가 너무 커요								
+Result is undefined	결과가 정의되지 않아요								
+Memory is empty	메모리가 비어 있어요								
+Not a digit in this base	이 진법의 숫자가 아니에요								
+Check the formula	수식을 확인하세요								
+Parentheses do not match	괄호가 맞지 않아요								
+Unknown name: {}	모르는 이름: {}								
+Backspace	지우기								
+Bitwise and	비트 AND								
+Bitwise exclusive or	비트 XOR								
+Bitwise not	비트 NOT								
+Bitwise not and	비트 NAND								
+Bitwise not exclusive or	비트 XNOR								
+Bitwise not or	비트 NOR								
+Bitwise or	비트 OR								
+Calculate	계산								
+Change sign	부호 바꾸기								
+Clear	지우기								
+Close parenthesis	닫는 괄호								
+Cosine, degrees	코사인, 도								
+Current number	현재 숫자								
+Decimal point	소수점								
+Divide	나누기								
+Divided by 10	10으로 나누기								
+Divided by 100	100으로 나누기								
+Divided by 1000	1000으로 나누기								
+Divided by 2	2로 나누기								
+Divided by 3	3으로 나누기								
+Divided by 5	5로 나누기								
+Equals	계산								
+Euler's number	오일러 수								
+Factorial	팩토리얼								
+Fraction part	소수 부분								
+Functions and constants	함수와 상수								
+Golden ratio	황금비								
+Half pi	파이의 절반								
+Integer part	정수 부분								
+Log base 10	상용로그								
+Log base 2	밑이 2인 로그								
+Memory add	메모리 더하기								
+Memory clear	메모리 지우기								
+Memory divide	메모리 나누기								
+Memory multiply	메모리 곱하기								
+Memory recall	메모리 불러오기								
+Memory save	메모리 저장								
+Memory subtract	메모리 빼기								
+Memory value	메모리 값								
+Minus	빼기								
+Minus 10	10 빼기								
+Minus 100	100 빼기								
+Minus 5	5 빼기								
+Modulo	나머지								
+Multiply	곱하기								
+Natural log of ten	ln 10								
+Natural log of two	ln 2								
+Negate	부호 바꾸기								
+Open parenthesis	여는 괄호								
+Percent	퍼센트								
+Pi	파이								
+Plus	더하기								
+Plus 10	10 더하기								
+Plus 100	100 더하기								
+Plus 5	5 더하기								
+Power	거듭제곱								
+Reciprocal	역수								
+Root	거듭제곱근								
+Shift	시프트								
+Shift left by	왼쪽으로 시프트								
+Shift left four	왼쪽으로 4 시프트								
+Shift left one	왼쪽으로 1 시프트								
+Shift lock	시프트 잠금								
+Shift right by	오른쪽으로 시프트								
+Shift right four	오른쪽으로 4 시프트								
+Shift right one	오른쪽으로 1 시프트								
+Sine, degrees	사인, 도								
+Square	제곱								
+Square root	제곱근								
+Tangent, degrees	탄젠트, 도								
+Ten to the power	10의 거듭제곱								
+Times 10	10 곱하기								
+Times 100	100 곱하기								
+Times 1000	1000 곱하기								
+Times 2	2 곱하기								
+Times 3	3 곱하기								
+Times 5	5 곱하기								
+square root	제곱근								
+cube root	세제곱근								
+nthRoot(x, n): n-th root	nthRoot(x, n): n제곱근								
+absolute value	절댓값								
+round up	올림								
+round down	내림								
+round(x, n): round to n places	round(x, n): n자리 반올림								
+e to the power	e의 거듭제곱								
+log(x): natural log; log(x, base)	log(x): 자연로그, log(x, 밑)								
+natural log	자연로그								
+log base 10	상용로그								
+log base 2	밑이 2인 로그								
+n!	n!								
+greatest common divisor	최대공약수								
+least common multiple	최소공배수								
+largest	가장 큰 값								
+smallest	가장 작은 값								
+mod(a, b): remainder	mod(a, b): 나머지								
+pow(a, b): power	pow(a, b): 거듭제곱								
+sine, degrees	사인, 도								
+cosine, degrees	코사인, 도								
+tangent, degrees	탄젠트, 도								
+arcsine, degrees	아크사인, 도								
+arccosine, degrees	아크코사인, 도								
+arctangent, degrees	아크탄젠트, 도								
+atan2(y, x), degrees	atan2(y, x), 도								
+the current number	현재 숫자								
+the memory	메모리 값								
+Add to favorites	즐겨찾기에 추가								
+Always on top, off	항상 위, 꺼짐								
+Always on top, on	항상 위, 켜짐								
+Change tint, now 	색조 바꾸기, 지금 								
+Clear history	기록 모두 지우기								
+Close	닫기								
+Converted, 	변환값, 								
+Copy	복사								
+Copy result	결과 복사								
+CSV ⤓	CSV ⤓								
+Delete	지우기								
+Delete record	기록 지우기								
+Display	표시창								
+Edit memo	메모 고치기								
+Export history as CSV	기록을 CSV로 내보내기								
+Favorite, 	즐겨찾기, 								
+Hide history	기록 숨기기								
+History	기록								
+Import history or settings from the clipboard	클립보드에서 기록이나 설정 가져오기								
+Memo	메모								
+Memory 	메모리 								
+Minimize	최소화								
+No history	기록이 없어요								
+Remove from favorites	즐겨찾기에서 빼기								
+Result 	결과 								
+Search 	찾기 								
+Search	찾기								
+Search history	기록 찾기								
+Shift locked	시프트 잠김								
+Shift on	시프트 켜짐								
+Show history	기록 보이기								
+Space: type a formula	Space: 수식 입력								
+Undo	되돌리기								
+Undo delete	지운 것 되돌리기								
+Use	쓰기								
+Use this result	이 결과 쓰기								
+history	기록								
+settings	설정								

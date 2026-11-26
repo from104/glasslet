@@ -45,9 +45,10 @@ component Tab inherits Rectangle {
 
 // A light glass box for results, like QCalc's result fields.
 component ResultBox inherits Rectangle {
+    in property <bool> liquid;
     border-radius: 14px;
-    background: @linear-gradient(160deg, #ffffff26 0%, #ffffff0f 100%);
-    border-width: 1px;
+    background: liquid ? transparent : @linear-gradient(160deg, #ffffff26 0%, #ffffff0f 100%);
+    border-width: liquid ? 0px : 1px;
     border-color: #ffffff33;
 }
 
@@ -85,6 +86,18 @@ component CalcFace inherits VerticalLayout {
     public function set-formula(text: string) { if (formula-input.text != text) { formula-input.text = text; } }
     out property <length> pad-top: pad.absolute-position.y;
     out property <length> pad-height: pad.height;
+    // Geometry for the liquid glass underlay (window coordinates).
+    in property <bool> liquid;
+    out property <length> pad-left: pad.absolute-position.x;
+    out property <length> pad-width: pad.width;
+    out property <int> pad-rows: pad.rows;
+    out property <length> pad-gap: pad.gap;
+    out property <length> result-x: result-box.absolute-position.x;
+    out property <length> result-y: result-box.absolute-position.y;
+    out property <length> result-w: result-box.width;
+    out property <length> result-h: result-box.height;
+    out property <length> sub-y: pad.absolute-position.y - 8px - (sub-display != "" ? 56px : 0px);
+    out property <bool> has-sub: sub-display != "";
     property <string> line: face.line;
     property <string> display: face.display;
     property <string> display-prefix: face.display-prefix;
@@ -97,6 +110,7 @@ component CalcFace inherits VerticalLayout {
     spacing: 8px;
         // Result field: the expression above, the result in QCalc's digital font.
         result-box := ResultBox {
+            liquid: root.liquid;
             accessible-role: groupbox;
             accessible-label: Txt.display;
             property <bool> has-line: line != "";
@@ -250,6 +264,7 @@ component CalcFace inherits VerticalLayout {
             }
         }
         if sub-display != "": ResultBox {
+            liquid: root.liquid;
             height: 56px;
             HorizontalLayout {
                 padding-left: 12px;
@@ -278,6 +293,7 @@ component CalcFace inherits VerticalLayout {
             property <length> cw: (self.width - 3 * gap) / 4;
             property <length> ch: (self.height - (rows - 1) * gap) / rows;
             for k[i] in keys: GlassKey {
+                liquid: root.liquid;
                 def: k;
                 accent: accent;
                 lit: shifted;
@@ -383,6 +399,27 @@ export component AppWindow inherits Window {
     // edge areas left the pointer grabbed after the compositor's resize.
     resize-border-width: 6px;
 
+    // Liquid glass: an OpenGL underlay paints the background and the lenses.
+    in property <bool> liquid;
+    out property <Tint> current-tint: tint;
+    // Header band rectangle for the underlay (window coordinates).
+    out property <length> band-x: band.absolute-position.x;
+    out property <length> band-y: band.absolute-position.y;
+    out property <length> band-w: band.width;
+    out property <length> face-pad-left: live-face.pad-left;
+    out property <length> face-pad-top: live-face.pad-top;
+    out property <length> face-pad-width: live-face.pad-width;
+    out property <length> face-pad-height: live-face.pad-height;
+    out property <int> face-pad-rows: live-face.pad-rows;
+    out property <length> face-pad-gap: live-face.pad-gap;
+    out property <length> face-result-x: live-face.result-x;
+    out property <length> face-result-y: live-face.result-y;
+    out property <length> face-result-w: live-face.result-w;
+    out property <length> face-result-h: live-face.result-h;
+    out property <bool> face-has-sub: live-face.has-sub;
+    out property <length> face-sub-y: live-face.sub-y;
+    out property <bool> calc-shown: show-calc;
+
     // How opaque the glass is (Settings → Glass opacity).
     in property <float> glass-alpha: 0.78;
     in property <bool> on-top;
@@ -476,21 +513,21 @@ export component AppWindow inherits Window {
     panel := Rectangle {
         border-radius: 22px;
         clip: true;
-        border-width: 1px;
         border-color: #ffffff3d;
-        background: @linear-gradient(150deg, tint.top.with-alpha(glass-alpha) 0%, tint.bottom.with-alpha(glass-alpha) 100%);
-        animate background { duration: 400ms; }
+        // With liquid glass the shader under the scene paints all of this.
+        background: liquid ? transparent : @linear-gradient(150deg, tint.top.with-alpha(glass-alpha) 0%, tint.bottom.with-alpha(glass-alpha) 100%);
+        border-width: liquid ? 0px : 1px;
 
         // Soft light spots behind the glass.
-        Rectangle {
+        if !liquid: Rectangle {
             x: -130px; y: -120px; width: 380px; height: 380px;
             background: @radial-gradient(circle, tint.spot-a.with-alpha(0.55) 0%, tint.spot-a.with-alpha(0) 70%);
         }
-        Rectangle {
+        if !liquid: Rectangle {
             x: parent.width - 220px; y: parent.height * 0.38; width: 400px; height: 400px;
             background: @radial-gradient(circle, tint.spot-b.with-alpha(0.45) 0%, tint.spot-b.with-alpha(0) 70%);
         }
-        Rectangle {
+        if !liquid: Rectangle {
             x: -80px; y: parent.height - 280px; width: 340px; height: 340px;
             background: @radial-gradient(circle, tint.spot-c.with-alpha(0.35) 0%, tint.spot-c.with-alpha(0) 70%);
         }
@@ -618,10 +655,10 @@ export component AppWindow inherits Window {
 
                         // Header band (QCalc's toolbar): menu, icon tabs; history and
                         // settings in a narrow window.
-                        Rectangle {
+                        band := Rectangle {
                             height: 48px;
                             border-radius: 12px;
-                            background: #0000002e;
+                            background: liquid ? transparent : #0000002e;
                             HorizontalLayout {
                                 padding-left: 4px;
                                 padding-right: 4px;
@@ -657,6 +694,7 @@ export component AppWindow inherits Window {
                                 accent: tint.accent;
                             }
                             live-face := CalcFace {
+                                liquid: root.liquid;
                                 x: mode-dir * parent.width * (1 - mode-t);
                                 width: parent.width;
                                 height: parent.height;

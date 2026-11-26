@@ -51,6 +51,12 @@ Each item is checked against QCalc's behaviour and tests, which are the oracle.
 - [x] Select boxes show a list icon when they open a list and a loop icon when they cycle (bases, word size, opacity, language)
 - [x] Mode change swipes both faces: the old one leaves as the new one comes; with transitions off nothing flashes
 
+## Liquid glass (기현님, 2026-11-26; docs/slint-research.md §3)
+- [x] An OpenGL underlay (glow, through Slint's rendering notifier) paints the background procedurally and bends it through each key and panel: rounded-rectangle height field, refraction at the rim, dispersion, Fresnel rim, top-left highlight, soft shadow, 1px antialiasing; Slint draws labels on top
+- [x] Settings → Liquid glass (on by default); without a shader (software renderer) the drawn glass stays
+- [ ] Refract the ghost face during a mode swipe, the page panel and the select boxes
+- Size: 14.6 MB
+
 ## Window (기현님, 2026-11-26)
 - [x] In a Wayland session Glasslet runs on XWayland (always on top needs it; nothing else differs); `GLASSLET_WAYLAND=1` keeps native Wayland; the X11 scale leaves out GNOME's text scaling
 - [x] Frameless, rounded (22px), truly translucent glass (window alpha, no blur); own title bar: drag, opacity slider (30–100%), tint drop-down with swatches, ◇ always on top, minimize, close; resize from edges and corners

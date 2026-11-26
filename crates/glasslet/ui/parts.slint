@@ -486,6 +486,8 @@ export component WindowButton inherits Rectangle {
 
 export component GlassKey inherits Rectangle {
     in property <KeyDef> def;
+    // Liquid glass draws the key's body underneath; only hover and press show here.
+    in property <bool> liquid;
     in property <color> accent;
     in property <bool> lit;
     in property <bool> show-hint;
@@ -501,15 +503,17 @@ export component GlassKey inherits Rectangle {
     property <float> lift: touch.pressed ? 0.16 : touch.has-hover ? 0.07 : 0.0;
 
     border-radius: 18px;
-    background: def.kind == 2 || (def.kind == 3 && lit)
+    background: liquid
+        ? #ffffff.with-alpha(root.lift * 0.8)
+        : def.kind == 2 || (def.kind == 3 && lit)
         ? accent.with-alpha(0.30 + root.lift * 1.6)
         : #ffffff.with-alpha(root.base + root.lift);
-    border-width: 1px;
+    border-width: liquid ? 0px : 1px;
     border-color: def.kind == 2 || (def.kind == 3 && lit) ? accent.with-alpha(0.55) : #ffffff26;
     animate background { duration: 110ms; easing: ease-out; }
 
     // Light catching the top edge of the glass.
-    Rectangle {
+    if !liquid: Rectangle {
         y: 0;
         height: 50%;
         border-top-left-radius: 18px;

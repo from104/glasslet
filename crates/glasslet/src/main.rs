@@ -21,6 +21,8 @@ use slint::{ModelRc, SharedString, VecModel};
 
 slint::include_modules!();
 
+mod liquid;
+
 const SETTINGS: &str = "settings.json";
 const RATES: &str = "rates.json";
 const HISTORY: &str = "history.csv";
@@ -50,6 +52,8 @@ struct App {
     doc_open: std::collections::HashSet<String>,
     /// Reset settings asks to be chosen twice.
     reset_armed: bool,
+    /// The OpenGL underlay works here (not with the software renderer).
+    liquid_ok: bool,
     /// The language setting changed: refresh the view's text.
     lang_changed: bool,
     /// Always-on-top as last given to the window.
@@ -144,6 +148,7 @@ impl App {
             doc_open: Default::default(),
             shown: Default::default(),
             reset_armed: false,
+            liquid_ok: false,
             lang_changed: false,
             on_top_applied: None,
             rates: Rates::default(),
@@ -830,6 +835,55 @@ fn to_64(v: &glasslet_core::BigDecimal) -> String {
     r.normalized().to_plain_string()
 }
 
+fn rgb(c: slint::Color) -> [f32; 3] {
+    [c.red() as f32 / 255.0, c.green() as f32 / 255.0, c.blue() as f32 / 255.0]
+}
+
+/// The liquid glass scene from the view's geometry (logical → physical).
+fn liquid_scene(ui: &AppWindow) -> liquid::Scene {
+    use slint::Model;
+    let size = ui.window().size();
+    let k = ui.window().scale_factor();
+    let tint = ui.get_current_tint();
+    let mut shapes = Vec::new();
+    let mut push = |x: f32, y: f32, w: f32, h: f32, r: f32, kind: f32| {
+        shapes.push(liquid::Shape { x: x * k, y: y * k, w: w * k, h: h * k, radius: r * k, kind });
+    };
+    push(ui.get_band_x(), ui.get_band_y(), ui.get_band_w(), 48.0, 12.0, 1.0);
+    if ui.get_calc_shown() {
+        let (rx, ry, rw, rh) = (ui.get_face_result_x(), ui.get_face_result_y(), ui.get_face_result_w(), ui.get_face_result_h());
+        push(rx, ry, rw, rh, 14.0, 1.0);
+        if ui.get_face_has_sub() {
+            push(rx, ui.get_face_sub_y(), rw, 56.0, 14.0, 1.0);
+        }
+        let (px, py, pw, ph) = (ui.get_face_pad_left(), ui.get_face_pad_top(), ui.get_face_pad_width(), ui.get_face_pad_height());
+        let rows = ui.get_face_pad_rows().max(1) as f32;
+        let gap = ui.get_face_pad_gap();
+        let (cw, ch) = ((pw - 3.0 * gap) / 4.0, (ph - (rows - 1.0) * gap) / rows);
+        let keys = ui.get_keys();
+        let shifted = ui.get_shifted();
+        for i in 0..keys.row_count() {
+            let def = keys.row_data(i).unwrap_or_default();
+            let kind = if def.kind == 2 || (def.kind == 3 && shifted) { 2.0 } else { 0.0 };
+            let (c, r) = ((i % 4) as f32, (i / 4) as f32);
+            push(px + c * (cw + gap), py + r * (ch + gap), cw, ch, 18.0, kind);
+        }
+    }
+    liquid::Scene {
+        width: size.width as f32,
+        height: size.height as f32,
+        scale: k,
+        alpha: ui.get_glass_alpha(),
+        top: rgb(tint.top),
+        bottom: rgb(tint.bottom),
+        spot_a: rgb(tint.spot_a),
+        spot_b: rgb(tint.spot_b),
+        spot_c: rgb(tint.spot_c),
+        accent: rgb(tint.accent),
+        shapes,
+    }
+}
+
 /// A category's name in the current language.
 fn cat_name(c: &units::Category) -> &'static str {
     i18n::name(&format!("cat.{}", c.id)).unwrap_or(c.name)
@@ -1081,6 +1135,7 @@ fn setting_rows(app: &App) -> Vec<SettingRow> {
         row("added-label", "Show button added label (;)", 1, p.show_added_label, "", &[], 0, true),
         row("key-labels", "Show key letters", 1, p.key_hints, "", &[], 0, true),
         row("animations", "Screen transitions", 1, p.animations, "", &[], 0, true),
+        row("liquid", "Liquid glass", 1, p.liquid, "", &[], 0, app.liquid_ok),
     ];
     match app.mode() {
         Mode::Unit => v.push(row("show-unit", "Show unit (Alt-\\)", 1, p.unit.show, "", &[], 0, true)),
@@ -1198,6 +1253,7 @@ fn setting(app: &mut App, id: &str) -> Option<String> {
         "font" => app.prefs.record_font_size = (app.prefs.record_font_size + 1) % 3,
         "key-labels" => app.prefs.key_hints = !app.prefs.key_hints,
         "animations" => app.prefs.animations = !app.prefs.animations,
+        "liquid" => app.prefs.liquid = !app.prefs.liquid,
         "added-label" => app.prefs.show_added_label = !app.prefs.show_added_label,
         "top" => app.prefs.always_on_top = !app.prefs.always_on_top,
         "opacity" => {
@@ -1458,6 +1514,7 @@ fn refresh(ui: &AppWindow, app: &App, error: Option<String>, notice: Option<Stri
     ui.set_on_top(app.prefs.always_on_top);
     ui.set_glass_alpha(f32::from(app.prefs.glass_opacity) / 100.0);
     ui.set_motion(app.prefs.animations);
+    ui.set_liquid(app.prefs.liquid && app.liquid_ok);
     play_transitions(ui, app);
     ui.set_shifted(app.shift.on);
     ui.set_shift_locked(app.shift.locked);
@@ -1930,6 +1987,40 @@ fn main() -> Result<(), slint::PlatformError> {
                 }
             }
         });
+    }
+    // Liquid glass: an OpenGL underlay drawn before Slint's scene each frame.
+    {
+        let state: Rc<RefCell<Option<liquid::Liquid>>> = Rc::new(RefCell::new(None));
+        let weak = ui.as_weak();
+        let app_gl = app.clone();
+        let ok = ui
+            .window()
+            .set_rendering_notifier(move |rs, api| match rs {
+                slint::RenderingState::RenderingSetup => {
+                    if let slint::GraphicsAPI::NativeOpenGL { get_proc_address } = api {
+                        // SAFETY: the renderer's GL context is current during this call.
+                        *state.borrow_mut() = unsafe { liquid::Liquid::new(get_proc_address) };
+                    }
+                    if state.borrow().is_none() {
+                        // No shader here: keep the drawn glass.
+                        if let Ok(mut a) = app_gl.try_borrow_mut() {
+                            a.liquid_ok = false;
+                        }
+                        let _ = weak.upgrade_in_event_loop(|ui| ui.set_liquid(false));
+                    }
+                }
+                slint::RenderingState::BeforeRendering => {
+                    if let (Some(ui), Some(l)) = (weak.upgrade(), state.borrow().as_ref())
+                        && ui.get_liquid()
+                    {
+                        l.draw(&liquid_scene(&ui));
+                    }
+                }
+                slint::RenderingState::RenderingTeardown => *state.borrow_mut() = None,
+                _ => {}
+            })
+            .is_ok();
+        app.borrow_mut().liquid_ok = ok;
     }
     apply_lang(&app.borrow(), &ui);
     refresh(&ui, &app.borrow(), None, None);

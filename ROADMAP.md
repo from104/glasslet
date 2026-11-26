@@ -52,6 +52,7 @@ Each item is checked against QCalc's behaviour and tests, which are the oracle.
 - [x] Mode change swipes both faces: the old one leaves as the new one comes; with transitions off nothing flashes
 
 ## Window (기현님, 2026-11-26)
+- [x] In a Wayland session Glasslet runs on XWayland (always on top needs it; nothing else differs); `GLASSLET_WAYLAND=1` keeps native Wayland; the X11 scale leaves out GNOME's text scaling
 - [x] Frameless, rounded (22px), truly translucent glass (window alpha, no blur); own title bar: drag, opacity slider (30–100%), tint drop-down with swatches, ◇ always on top, minimize, close; resize from edges and corners
 - [x] FemtoVG renderer with software fallback (`SLINT_BACKEND` overrides)
 

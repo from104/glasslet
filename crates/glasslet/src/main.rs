@@ -502,13 +502,6 @@ fn press(app: &mut App, ui: &AppWindow, id: &str) -> Result<Option<String>, Stri
         }
         "pin" => {
             app.prefs.always_on_top = !app.prefs.always_on_top;
-            if wayland_session() {
-                // Wayland has no "always on top" request: run again under
-                // XWayland (on) or native Wayland (off), state saved first.
-                remember(app, ui);
-                restart();
-                return Ok(None);
-            }
             app.apply_window(ui);
             None
         }
@@ -1572,51 +1565,23 @@ fn open_url(url: &str) {
     let _ = std::process::Command::new(cmd).arg(url).spawn();
 }
 
-/// A Wayland session that also offers XWayland.
-fn wayland_session() -> bool {
-    cfg!(target_os = "linux")
-        && std::env::var_os("DISPLAY").is_some()
-        && (std::env::var_os("WAYLAND_DISPLAY").is_some() || std::env::var_os("GLASSLET_WAYLAND_DISPLAY").is_some())
-}
-
-/// Start a new copy of the app and quit this one.
-fn restart() {
-    if let Ok(exe) = std::env::current_exe() {
-        let mut cmd = std::process::Command::new(exe);
-        // Give the new copy the original Wayland socket back to choose from.
-        if let Some(w) = std::env::var_os("GLASSLET_WAYLAND_DISPLAY") {
-            cmd.env("WAYLAND_DISPLAY", w).env_remove("GLASSLET_WAYLAND_DISPLAY");
-        }
-        if cmd.spawn().is_ok() {
-            let _ = slint::quit_event_loop();
-        }
-    }
-}
-
-/// Always on top needs X11: on a Wayland session with XWayland, start on
-/// XWayland while the setting is on (QCalc left it a no-op on Wayland).
+/// Glasslet runs on X11 (XWayland) in a Wayland session (기현님,
+/// 2026-11-26): Wayland has no "always on top" request, and nothing else
+/// differs for Glasslet. `GLASSLET_WAYLAND=1` keeps native Wayland.
 fn choose_display_server() {
-    if !wayland_session() || std::env::var_os("WAYLAND_DISPLAY").is_none() {
+    if !cfg!(target_os = "linux")
+        || std::env::var_os("WAYLAND_DISPLAY").is_none()
+        || std::env::var_os("DISPLAY").is_none()
+        || std::env::var_os("GLASSLET_WAYLAND").is_some()
+    {
         return;
     }
-    let on_top = config_dir()
-        .and_then(|d| std::fs::read_to_string(d.join(SETTINGS)).ok())
-        .map(|t| {
-            let mut p = Prefs::default();
-            let _ = p.merge_json(&t);
-            p.always_on_top
-        })
-        .unwrap_or(false);
-    if on_top {
-        let w = std::env::var_os("WAYLAND_DISPLAY").unwrap_or_default();
-        let scale = xwayland_scale();
-        // SAFETY: nothing else runs yet; winit reads these when it starts.
-        unsafe {
-            std::env::set_var("GLASSLET_WAYLAND_DISPLAY", w);
-            std::env::remove_var("WAYLAND_DISPLAY");
-            if let Some(f) = scale {
-                std::env::set_var("WINIT_X11_SCALE_FACTOR", f.to_string());
-            }
+    let scale = xwayland_scale();
+    // SAFETY: nothing else runs yet; winit reads these when it starts.
+    unsafe {
+        std::env::remove_var("WAYLAND_DISPLAY");
+        if let Some(f) = scale {
+            std::env::set_var("WINIT_X11_SCALE_FACTOR", f.to_string());
         }
     }
 }

@@ -193,7 +193,7 @@ component CalcFace inherits VerticalLayout {
                         accessible-label: Txt.result + display-prefix + display + " " + display-suffix;
                         // The digits' ink centered in the row (see sub-row.lift).
                         property <length> lift: 0.126 * dnum.font-size;
-                        if display-prefix != "": Rectangle { width: dp-t.preferred-width; dp-t := Text { text: display-prefix; font-size: 30px; color: #ffffffcc; vertical-alignment: center; height: parent.height; y: 0.4535 * dnum.font-size - 0.388 * 30px - main-row.lift; } }
+                        if display-prefix != "": Rectangle { width: dp-t.preferred-width; dp-t := Text { text: display-prefix; font-size: 30px; color: face.memory-shown ? #ffffffcc : accent.brighter(0.4); vertical-alignment: center; height: parent.height; y: 0.4535 * dnum.font-size - 0.388 * 30px - main-row.lift; } }
                         // A unit, symbol or base mark sits on the digits' baseline: centered,
                         // Digital-7's baseline is 0.4535em below the middle and Noto Sans's
                         // 0.388em (font metrics), so the affix moves down by the difference.
@@ -206,12 +206,12 @@ component CalcFace inherits VerticalLayout {
                                 font-family: "Digital-7 Mono";
                                 // QCalc uses 36px; shrink long numbers instead of clipping.
                                 font-size: clamp((root.width - 124px - display-suffix.character-count * 12px) / (max(self.text.character-count, 1) * 0.55), 20px, 36px);
-                                color: face.memory-shown ? accent.brighter(0.4) : #fffffff5;
+                                color: face.memory-shown ? #fffffff5 : accent.brighter(0.4);
                                 horizontal-alignment: right;
                                 vertical-alignment: center;
                             }
                         }
-                        if display-suffix != "": Rectangle { width: ds-t.preferred-width; ds-t := Text { text: display-suffix; font-size: 20px; color: #ffffffcc; vertical-alignment: center; height: parent.height; y: 0.4535 * dnum.font-size - 0.388 * 20px - main-row.lift; } }
+                        if display-suffix != "": Rectangle { width: ds-t.preferred-width; ds-t := Text { text: display-suffix; font-size: 20px; color: face.memory-shown ? #ffffffcc : accent.brighter(0.4); vertical-alignment: center; height: parent.height; y: 0.4535 * dnum.font-size - 0.388 * 20px - main-row.lift; } }
                     }
                 }
             }
@@ -332,7 +332,7 @@ component CalcFace inherits VerticalLayout {
                 // line (ink 0–720 of 1100 units, baseline 0.4535em down), so
                 // the row moves up by that much: the same space above and below.
                 property <length> lift: 0.126 * snum.font-size;
-                if sub-prefix != "": Rectangle { width: sp-t.preferred-width; sp-t := Text { text: sub-prefix; font-size: 22px; color: accent.brighter(0.4); vertical-alignment: center; height: parent.height; y: 0.4535 * snum.font-size - 0.388 * 22px - sub-row.lift; } }
+                if sub-prefix != "": Rectangle { width: sp-t.preferred-width; sp-t := Text { text: sub-prefix; font-size: 22px; color: face.memory-shown ? accent.brighter(0.4) : #ffffffcc; vertical-alignment: center; height: parent.height; y: 0.4535 * snum.font-size - 0.388 * 22px - sub-row.lift; } }
                 Rectangle {
                     width: snum.preferred-width;
                     snum := Text {
@@ -341,11 +341,11 @@ component CalcFace inherits VerticalLayout {
                         text: face.memory-shown && face.sub-memory != "" ? face.sub-memory : sub-display;
                         font-family: "Digital-7 Mono";
                         font-size: clamp((sub-row.width - 40px - sub-suffix.character-count * 10px) / (max(sub-display.character-count, 1) * 0.55), 16px, 36px);
-                        color: accent.brighter(0.4);
+                        color: face.memory-shown ? accent.brighter(0.4) : #fffffff5;
                         vertical-alignment: center;
                     }
                 }
-                if sub-suffix != "": Rectangle { width: ss-t.preferred-width; ss-t := Text { text: sub-suffix; font-size: 16px; color: accent.brighter(0.4); vertical-alignment: center; height: parent.height; y: 0.4535 * snum.font-size - 0.388 * 16px - sub-row.lift; } }
+                if sub-suffix != "": Rectangle { width: ss-t.preferred-width; ss-t := Text { text: sub-suffix; font-size: 16px; color: face.memory-shown ? accent.brighter(0.4) : #ffffffcc; vertical-alignment: center; height: parent.height; y: 0.4535 * snum.font-size - 0.388 * 16px - sub-row.lift; } }
             }
         }
 

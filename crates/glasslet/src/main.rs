@@ -565,9 +565,52 @@ fn conv(id: &str, label: &str, spoken: &str) -> ConvButton {
 /// The picker's title, matching items and the current choice.
 fn picker_items(app: &App) -> (String, Vec<PickItem>, String) {
     let Some(pick) = app.picker else { return Default::default() };
+    let (title, mut items, current) = picker_list(app, pick);
+    if let Some(favs) = favorites(app, pick) {
+        for it in &mut items {
+            it.fav = i32::from(favs.iter().any(|f| f.as_str() == it.id.as_str()));
+        }
+        items.sort_by_key(|it| -it.fav); // stable: favorites first, table order kept
+    }
+    (title, items, current)
+}
+
+/// The favorites list a picker uses, if any.
+fn favorites(app: &App, pick: Pick) -> Option<&Vec<String>> {
+    let p = &app.prefs;
+    match pick {
+        Pick::Category => Some(&p.unit.favorite_categories),
+        Pick::UnitFrom | Pick::UnitTo => p.unit.favorite_units.get(p.unit.category().id),
+        Pick::CurFrom | Pick::CurTo => Some(&p.currency.favorites),
+        Pick::Help => None,
+    }
+    .or(match pick {
+        Pick::UnitFrom | Pick::UnitTo => Some(&EMPTY),
+        _ => None,
+    })
+}
+
+static EMPTY: Vec<String> = Vec::new();
+
+/// ★ on a picker item.
+fn star(app: &mut App, id: &str) {
+    use glasslet_core::format::toggle_favorite;
+    let p = &mut app.prefs;
+    match app.picker {
+        Some(Pick::Category) => toggle_favorite(&mut p.unit.favorite_categories, id),
+        Some(Pick::UnitFrom | Pick::UnitTo) => {
+            let c = p.unit.category().id.to_string();
+            toggle_favorite(p.unit.favorite_units.entry(c).or_default(), id);
+        }
+        Some(Pick::CurFrom | Pick::CurTo) => toggle_favorite(&mut p.currency.favorites, id),
+        _ => {}
+    }
+}
+
+fn picker_list(app: &App, pick: Pick) -> (String, Vec<PickItem>, String) {
     let q = app.pick_query.trim().to_lowercase();
     let hit = |a: &str, b: &str| q.is_empty() || a.to_lowercase().contains(&q) || b.to_lowercase().contains(&q);
-    let item = |id: &str, label: &str, detail: &str| PickItem { id: id.into(), label: label.into(), detail: detail.into() };
+    let item = |id: &str, label: &str, detail: &str| PickItem { id: id.into(), label: label.into(), detail: detail.into(), fav: -1 };
     let up = &app.prefs.unit;
     let (from, to) = up.pair();
     match pick {
@@ -923,6 +966,17 @@ fn main() -> Result<(), slint::PlatformError> {
             let Some(ui) = weak.upgrade() else { return };
             let mut a = app.borrow_mut();
             chose(&mut a, &id);
+            refresh(&ui, &a, None, None);
+            a.save();
+        }
+    });
+    ui.on_picker_star({
+        let app = app.clone();
+        let weak = ui.as_weak();
+        move |id| {
+            let Some(ui) = weak.upgrade() else { return };
+            let mut a = app.borrow_mut();
+            star(&mut a, &id);
             refresh(&ui, &a, None, None);
             a.save();
         }

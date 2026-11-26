@@ -26,6 +26,8 @@ export struct PickItem {
     id: string,
     label: string,
     detail: string,
+    // Favorites come first; -1 = this list has no favorites.
+    fav: int,
 }
 
 export struct ModeTab {
@@ -72,6 +74,7 @@ component Picker inherits Rectangle {
     in property <brush> base;
     in-out property <int> highlight: 0;
     callback chose(string);
+    callback star(string);
     callback query-edited(string);
     callback cancel;
     public function focus-search() { search.text = ""; search.focus(); }
@@ -101,6 +104,11 @@ component Picker inherits Rectangle {
                 return accept;
             }
             if (event.text == Key.Escape) { root.cancel(); return accept; }
+            // `*` stars the highlighted item (QCalc favorites).
+            if (event.text == "*" && root.items.length > 0 && root.items[root.highlight].fav >= 0) {
+                root.star(root.items[root.highlight].id);
+                return accept;
+            }
             reject
         }
         VerticalLayout {
@@ -140,15 +148,25 @@ component Picker inherits Rectangle {
                         border-radius: 12px;
                         background: i == root.highlight ? accent.with-alpha(0.3) : it.id == root.current ? #ffffff1f : t.has-hover ? #ffffff12 : transparent;
                         accessible-role: list-item;
-                        accessible-label: it.label + (it.detail == "" ? "" : ", " + it.detail);
+                        accessible-label: (it.fav == 1 ? "Favorite, " : "") + it.label + (it.detail == "" ? "" : ", " + it.detail);
                         accessible-action-default => { root.chose(it.id); }
                         t := TouchArea { clicked => { root.chose(it.id); } }
                         HorizontalLayout {
                             padding-left: 12px;
                             padding-right: 12px;
                             spacing: 10px;
-                            Text { text: it.label; color: #ffffff; font-size: 15px; vertical-alignment: center; }
-                            Text { text: it.detail; color: #ffffff8c; font-size: 12px; vertical-alignment: center; horizontal-alignment: right; overflow: elide; }
+                            if it.fav >= 0: Text {
+                                text: it.fav == 1 ? "★" : "☆";
+                                color: it.fav == 1 ? accent : #ffffff59;
+                                font-size: 16px;
+                                vertical-alignment: center;
+                                accessible-role: button;
+                                accessible-label: it.fav == 1 ? "Remove from favorites" : "Add to favorites";
+                                accessible-action-default => { root.star(it.id); }
+                                TouchArea { clicked => { root.star(it.id); } }
+                            }
+                            Text { text: it.label; color: #ffffff; font-size: 15px; vertical-alignment: center; horizontal-stretch: 0; }
+                            Text { horizontal-stretch: 1; text: it.detail; color: #ffffff8c; font-size: 12px; vertical-alignment: center; horizontal-alignment: right; overflow: elide; }
                         }
                     }
                 }
@@ -425,6 +443,7 @@ export component AppWindow inherits Window {
     // Rates JSON from the fetch thread; empty = failed.
     callback rates-fetched(string);
     callback picker-chose(string);
+    callback picker-star(string);
     callback picker-search(string);
     public function open-picker() { picker.highlight = 0; picker.focus-search(); }
     in property <string> sub-display;
@@ -677,6 +696,7 @@ export component AppWindow inherits Window {
                         accent: tint.accent;
                         base: @linear-gradient(160deg, tint.top.with-alpha(0.96) 0%, tint.bottom.with-alpha(0.96) 100%);
                         chose(id) => { root.picker-chose(id); fs.focus(); }
+                        star(id) => { root.picker-star(id); }
                         query-edited(q) => { root.picker-search(q); }
                         cancel => { root.picker-chose(""); fs.focus(); }
                     }

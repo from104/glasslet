@@ -133,11 +133,12 @@ pub struct CurrencyPrefs {
     pub source: String,
     pub target: String,
     pub show_symbol: bool,
+    pub favorites: Vec<String>,
 }
 
 impl Default for CurrencyPrefs {
     fn default() -> Self {
-        Self { source: "USD".into(), target: "KRW".into(), show_symbol: true }
+        Self { source: "USD".into(), target: "KRW".into(), show_symbol: true, favorites: Vec::new() }
     }
 }
 
@@ -148,11 +149,21 @@ pub struct UnitPrefs {
     pub source: BTreeMap<String, String>,
     pub target: BTreeMap<String, String>,
     pub show: bool,
+    /// QCalc `favoriteCategories`, `favoriteUnits` (per category).
+    pub favorite_categories: Vec<String>,
+    pub favorite_units: BTreeMap<String, Vec<String>>,
 }
 
 impl Default for UnitPrefs {
     fn default() -> Self {
-        Self { category: "length".into(), source: BTreeMap::new(), target: BTreeMap::new(), show: true }
+        Self {
+            category: "length".into(),
+            source: BTreeMap::new(),
+            target: BTreeMap::new(),
+            show: true,
+            favorite_categories: Vec::new(),
+            favorite_units: BTreeMap::new(),
+        }
     }
 }
 
@@ -326,6 +337,12 @@ impl Prefs {
             if let Some(b) = u.get("showUnit").and_then(Value::as_bool) {
                 self.unit.show = b;
             }
+            if let Some(list) = strings(u.get("favoriteCategories")) {
+                self.unit.favorite_categories = list.into_iter().filter(|c| units::category(c).is_some()).collect();
+            }
+            if let Some(m) = u.get("favoriteUnits").and_then(Value::as_object) {
+                self.unit.favorite_units = m.iter().filter_map(|(k, v)| Some((k.clone(), strings(Some(v))?))).collect();
+            }
         }
         if let Some(c) = v.get("currency") {
             let known = |k: &str| c.get(k).and_then(Value::as_str).filter(|id| crate::currency::info(id).is_some());
@@ -337,6 +354,9 @@ impl Prefs {
             }
             if let Some(b) = c.get("showSymbol").and_then(Value::as_bool) {
                 self.currency.show_symbol = b;
+            }
+            if let Some(list) = strings(c.get("favoriteCurrencies")) {
+                self.currency.favorites = list.into_iter().filter(|id| crate::currency::info(id).is_some()).collect();
             }
         }
         if let Some(g) = v.get("glasslet") {
@@ -385,12 +405,15 @@ impl Prefs {
                 "sourceCurrency": self.currency.source,
                 "targetCurrency": self.currency.target,
                 "showSymbol": self.currency.show_symbol,
+                "favoriteCurrencies": self.currency.favorites,
             },
             "unit": {
                 "selectedCategory": self.unit.category,
                 "sourceUnits": self.unit.source,
                 "targetUnits": self.unit.target,
                 "showUnit": self.unit.show,
+                "favoriteCategories": self.unit.favorite_categories,
+                "favoriteUnits": self.unit.favorite_units,
             },
             "radix": {
                 "wordSize": self.radix.word_size,
@@ -402,6 +425,20 @@ impl Prefs {
             "glasslet": Value::Object(g),
         });
         serde_json::to_string_pretty(&v).unwrap_or_default()
+    }
+}
+
+fn strings(v: Option<&Value>) -> Option<Vec<String>> {
+    Some(v?.as_array()?.iter().filter_map(|s| s.as_str().map(Into::into)).collect())
+}
+
+/// Add or remove `id` in a favorites list.
+pub fn toggle_favorite(list: &mut Vec<String>, id: &str) {
+    match list.iter().position(|x| x == id) {
+        Some(i) => {
+            list.remove(i);
+        }
+        None => list.push(id.into()),
     }
 }
 
@@ -513,7 +550,8 @@ mod tests {
         let qcalc = r#"{"schemaVersion":2,"app":"qcalc","exportedAt":1,
           "ui":{"currentTab":"radix","showTips":false},
           "radix":{"wordSize":16,"sourceRadix":"hex","targetRadix":"bin","showRadix":true,"radixType":"prefix"},
-          "unit":{"selectedCategory":"weight","sourceUnits":{"weight":"lb","length":"zz"},"targetUnits":{"weight":"kg"},"showUnit":true,"favoriteCategories":[]},
+          "unit":{"selectedCategory":"weight","sourceUnits":{"weight":"lb","length":"zz"},"targetUnits":{"weight":"kg"},"showUnit":true,"favoriteCategories":["temp","nope"]},
+          "currency":{"sourceCurrency":"EUR","targetCurrency":"JPY","showSymbol":false,"favoriteCurrencies":["JPY","XXXX"]},
           "settings":{"useGrouping":true,"groupingUnit":4,"decimalPlaces":2,"recordFontSize":2,
                       "numberFormatPerCalculator":false,"locale":"ko"},
           "calc":{"isMemoryVisible":false,"isShiftLocked":true,"records":[
@@ -528,6 +566,13 @@ mod tests {
         assert_eq!(p.radix, RadixPrefs { source: 16, target: 2, word_size: 16, show: true, prefix: true });
         assert_eq!(p.radix.mark("-FF", 16), "-0xFF");
         assert_eq!(p.unit.pair(), ("lb", "kg"));
+        assert_eq!(p.unit.favorite_categories, vec!["temp".to_string()]);
+        assert_eq!((p.currency.source.as_str(), p.currency.target.as_str()), ("EUR", "JPY"));
+        assert_eq!(p.currency.favorites, vec!["JPY".to_string()]);
+        let mut f = vec!["a".to_string()];
+        toggle_favorite(&mut f, "b");
+        toggle_favorite(&mut f, "a");
+        assert_eq!(f, vec!["b".to_string()]);
         p.unit.category = "length".into();
         assert_eq!(p.unit.pair(), ("pm", "nm")); // unknown "zz" falls back
         assert_eq!(rs.len(), 2);
@@ -563,8 +608,10 @@ mod tests {
                 source: BTreeMap::from([("temp".into(), "°F".into())]),
                 target: BTreeMap::from([("temp".into(), "K".into())]),
                 show: false,
+                favorite_categories: vec!["data".into()],
+                favorite_units: BTreeMap::from([("temp".into(), vec!["K".into()])]),
             },
-            currency: CurrencyPrefs { source: "BTC".into(), target: "EUR".into(), show_symbol: false },
+            currency: CurrencyPrefs { source: "BTC".into(), target: "EUR".into(), show_symbol: false, favorites: vec!["KRW".into()] },
         };
         let r = Record { kind: RecordKind::Binary(BinaryOp::Sub), left: "5".into(), argument: Some("2".into()), result: "3".into(), memo: "m".into(), timestamp: 9, id: 4 };
         let text = p.to_json(Some(std::slice::from_ref(&r)));

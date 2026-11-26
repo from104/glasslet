@@ -297,6 +297,7 @@ impl App {
             // Before the window exists there is nothing to set yet.
             if done.is_some() {
                 self.on_top_applied = Some(want);
+                ui.window().with_winit_window(kde_blur_behind);
             }
         }
     }
@@ -837,6 +838,31 @@ fn to_64(v: &glasslet_core::BigDecimal) -> String {
 
 fn rgb(c: slint::Color) -> [f32; 3] {
     [c.red() as f32 / 255.0, c.green() as f32 / 255.0, c.blue() as f32 / 255.0]
+}
+
+/// On KDE Plasma (X11 or XWayland), ask KWin to blur what is behind the
+/// window: `_KDE_NET_WM_BLUR_BEHIND_REGION` with no rectangles means the
+/// whole window. GNOME has no such request; elsewhere this does nothing.
+fn kde_blur_behind(w: &slint::winit_030::winit::window::Window) {
+    use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+    use x11rb::connection::Connection;
+    use x11rb::protocol::xproto::{AtomEnum, ConnectionExt, PropMode};
+    use x11rb::wrapper::ConnectionExt as _;
+    let kde = std::env::var("XDG_CURRENT_DESKTOP").is_ok_and(|d| d.to_uppercase().contains("KDE"));
+    if !kde {
+        return;
+    }
+    let Ok(handle) = w.window_handle() else { return };
+    let id = match handle.as_raw() {
+        RawWindowHandle::Xlib(h) => h.window as u32,
+        RawWindowHandle::Xcb(h) => h.window.get(),
+        _ => return,
+    };
+    let Ok((conn, _)) = x11rb::connect(None) else { return };
+    let Ok(Ok(atom)) = conn.intern_atom(false, b"_KDE_NET_WM_BLUR_BEHIND_REGION").map(|c| c.reply()) else { return };
+    let empty: [u32; 0] = [];
+    let _ = conn.change_property32(PropMode::REPLACE, id, atom.atom, AtomEnum::CARDINAL, &empty);
+    let _ = conn.flush();
 }
 
 /// The liquid glass scene from the view's geometry (logical → physical).

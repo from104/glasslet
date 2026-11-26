@@ -10,8 +10,10 @@ rust-version.workspace = true
 arboard = { version = "3.7.0", default-features = false, features = ["wayland-data-control"] }
 glasslet-core = { path = "../glasslet-core" }
 glow = "0.18"
+raw-window-handle = "0.6"
 slint = { version = "1.19", default-features = false, features = ["std", "compat-1-2", "backend-winit", "renderer-software", "renderer-femtovg", "accessibility", "unstable-winit-030"] }
 ureq = { version = "3.5.2", default-features = false, features = ["native-tls"] }
+x11rb = "0.13"
 
 [build-dependencies]
 slint-build = "1.19"

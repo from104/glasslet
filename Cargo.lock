@@ -1534,9 +1534,11 @@ dependencies = [
  "arboard",
  "glasslet-core",
  "glow",
+ "raw-window-handle",
  "slint",
  "slint-build",
  "ureq",
+ "x11rb",
 ]
 
 [[package]]

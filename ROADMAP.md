@@ -55,6 +55,8 @@ Each item is checked against QCalc's behaviour and tests, which are the oracle.
 - [x] An OpenGL underlay (glow, through Slint's rendering notifier) paints the background procedurally and bends it through each key and panel: rounded-rectangle height field, refraction at the rim, dispersion, Fresnel rim, top-left highlight, soft shadow, 1px antialiasing; Slint draws labels on top
 - [x] Settings → Liquid glass (on by default); without a shader (software renderer) the drawn glass stays
 - [ ] Refract the ghost face during a mode swipe, the page panel and the select boxes
+- [x] KDE Plasma: ask KWin to blur behind the window (`_KDE_NET_WM_BLUR_BEHIND_REGION`); untested on KDE
+- [ ] GNOME: the desktop behind the window is only seen through the opacity; GNOME gives apps no blur request (기현님 to choose: own small extension or Blur my Shell)
 - Size: 14.6 MB
 
 ## Window (기현님, 2026-11-26)

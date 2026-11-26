@@ -124,6 +124,21 @@ pub struct Prefs {
     pub mode: Mode,
     pub radix: RadixPrefs,
     pub unit: UnitPrefs,
+    pub currency: CurrencyPrefs,
+}
+
+/// QCalc `currencyStore`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CurrencyPrefs {
+    pub source: String,
+    pub target: String,
+    pub show_symbol: bool,
+}
+
+impl Default for CurrencyPrefs {
+    fn default() -> Self {
+        Self { source: "USD".into(), target: "KRW".into(), show_symbol: true }
+    }
 }
 
 /// QCalc `unitStore`: the category, and the chosen units per category.
@@ -208,6 +223,7 @@ impl Default for Prefs {
             mode: Mode::Standard,
             radix: RadixPrefs::default(),
             unit: UnitPrefs::default(),
+            currency: CurrencyPrefs::default(),
         }
     }
 }
@@ -311,6 +327,18 @@ impl Prefs {
                 self.unit.show = b;
             }
         }
+        if let Some(c) = v.get("currency") {
+            let known = |k: &str| c.get(k).and_then(Value::as_str).filter(|id| crate::currency::info(id).is_some());
+            if let Some(id) = known("sourceCurrency") {
+                self.currency.source = id.into();
+            }
+            if let Some(id) = known("targetCurrency") {
+                self.currency.target = id.into();
+            }
+            if let Some(b) = c.get("showSymbol").and_then(Value::as_bool) {
+                self.currency.show_symbol = b;
+            }
+        }
         if let Some(g) = v.get("glasslet") {
             if let Some(t) = int(g.get("tint")) {
                 self.tint = t as i32;
@@ -353,6 +381,11 @@ impl Prefs {
             },
             "calc": Value::Object(calc),
             "ui": { "currentTab": self.mode.name() },
+            "currency": {
+                "sourceCurrency": self.currency.source,
+                "targetCurrency": self.currency.target,
+                "showSymbol": self.currency.show_symbol,
+            },
             "unit": {
                 "selectedCategory": self.unit.category,
                 "sourceUnits": self.unit.source,
@@ -531,6 +564,7 @@ mod tests {
                 target: BTreeMap::from([("temp".into(), "K".into())]),
                 show: false,
             },
+            currency: CurrencyPrefs { source: "BTC".into(), target: "EUR".into(), show_symbol: false },
         };
         let r = Record { kind: RecordKind::Binary(BinaryOp::Sub), left: "5".into(), argument: Some("2".into()), result: "3".into(), memo: "m".into(), timestamp: 9, id: 4 };
         let text = p.to_json(Some(std::slice::from_ref(&r)));

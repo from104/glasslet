@@ -14,6 +14,7 @@ use std::str::FromStr;
 
 use bigdecimal::{BigDecimal, RoundingMode, Signed, Zero};
 
+pub mod currency;
 pub mod format;
 pub mod formula;
 pub mod history;

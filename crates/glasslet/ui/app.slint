@@ -422,6 +422,8 @@ export component AppWindow inherits Window {
     in property <string> picker-title;
     in property <[PickItem]> picker-items;
     in property <string> picker-current;
+    // Rates JSON from the fetch thread; empty = failed.
+    callback rates-fetched(string);
     callback picker-chose(string);
     callback picker-search(string);
     public function open-picker() { picker.highlight = 0; picker.focus-search(); }

@@ -11,6 +11,7 @@ use std::rc::Rc;
 use glasslet_core::format::Prefs;
 use glasslet_core::history;
 use glasslet_core::keys::{self, Mode, Shift};
+use glasslet_core::currency::{self, Rates};
 use glasslet_core::radix;
 use glasslet_core::units;
 use glasslet_core::formula::{self, Input};
@@ -20,6 +21,7 @@ use slint::{ModelRc, SharedString, VecModel};
 slint::include_modules!();
 
 const SETTINGS: &str = "settings.json";
+const RATES: &str = "rates.json";
 const HISTORY: &str = "history.csv";
 
 struct App {
@@ -38,10 +40,15 @@ struct App {
     /// Move the keyboard into the picker after the next refresh.
     focus_picker: bool,
     formula: Input,
+    rates: Rates,
+    /// A fetch is running.
+    fetching: bool,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Pick {
+    CurFrom,
+    CurTo,
     /// Formula functions and constants (`?`).
     Help,
     Category,
@@ -50,8 +57,13 @@ enum Pick {
 }
 
 /// Modes ported so far, in QCalc's tab order.
-const MODES: [(Mode, &str); 4] =
-    [(Mode::Standard, "Calc"), (Mode::Unit, "Unit"), (Mode::Radix, "Radix"), (Mode::Formula, "Formula")];
+const MODES: [(Mode, &str); 5] = [
+    (Mode::Standard, "Calc"),
+    (Mode::Unit, "Unit"),
+    (Mode::Currency, "Currency"),
+    (Mode::Radix, "Radix"),
+    (Mode::Formula, "Formula"),
+];
 
 fn mode_available(m: Mode) -> bool {
     MODES.iter().any(|(x, _)| *x == m)
@@ -107,11 +119,16 @@ impl App {
             pick_query: String::new(),
             focus_picker: false,
             formula: Input::default(),
+            rates: Rates::default(),
+            fetching: false,
         };
         if let Some(dir) = app.dir.clone() {
             if let Ok(text) = std::fs::read_to_string(dir.join(SETTINGS)) {
                 let _ = app.prefs.merge_json(&text);
                 app.saved.0 = text;
+            }
+            if let Some(r) = std::fs::read_to_string(dir.join(RATES)).ok().and_then(|t| Rates::from_json(&t)) {
+                app.rates = r;
             }
             if let Ok(text) = std::fs::read_to_string(dir.join(HISTORY)) {
                 if let Ok(records) = history::from_csv(&text) {
@@ -325,6 +342,30 @@ fn press(app: &mut App, ui: &AppWindow, id: &str) -> Result<Option<String>, Stri
             app.focus_picker = true;
             None
         }
+        "cur-src" | "cur-tgt" => {
+            app.picker = Some(if id == "cur-src" { Pick::CurFrom } else { Pick::CurTo });
+            app.pick_query.clear();
+            app.focus_picker = true;
+            None
+        }
+        "cur-swap" => {
+            let c = &mut app.prefs.currency;
+            std::mem::swap(&mut c.source, &mut c.target);
+            None
+        }
+        "cur-symbol" => {
+            app.prefs.currency.show_symbol = !app.prefs.currency.show_symbol;
+            None
+        }
+        "rates" => {
+            if app.fetching {
+                Some("Updating rates…".into())
+            } else {
+                fetch_rates(ui.as_weak());
+                app.fetching = true;
+                Some("Updating rates…".into())
+            }
+        }
         "unit-swap" => {
             let (a, b) = app.prefs.unit.pair();
             app.prefs.unit.set_pair(b, a);
@@ -424,12 +465,18 @@ fn key_id(text: &str, ctrl: bool, alt: bool, shift: Shift, mode: Mode) -> Option
     }
     let radix = mode == Mode::Radix;
     let unit = mode == Mode::Unit;
+    let cur = mode == Mode::Currency;
     let own = match (ctrl, alt, text) {
         (false, false, " ") if mode == Mode::Formula => "edit",
         (_, false, "\u{f702}") => "mode-prev",
         (_, false, "\u{f703}") => "mode-next",
         (true, false, "\t") => "mode-next",
         (true, false, "\u{19}") => "mode-prev",
+        (false, false, "\\") if cur => "cur-swap",
+        (false, false, "<") if cur => "cur-src",
+        (false, false, ">") if cur => "cur-tgt",
+        (false, false, "#") if cur => "rates",
+        (false, true, "\\") if cur => "cur-symbol",
         (false, false, "\\") if unit => "unit-swap",
         (false, false, "#") if unit => "pick-cat",
         (false, false, "<") if unit => "pick-src",
@@ -456,6 +503,61 @@ fn key_id(text: &str, ctrl: bool, alt: bool, shift: Shift, mode: Mode) -> Option
     Some(own.into())
 }
 
+/// `YYYY-MM-DD` (UTC) of a millisecond timestamp.
+fn date_of(ms: i64) -> String {
+    // Civil-from-days (Howard Hinnant), no time crate needed.
+    let z = ms.div_euclid(86_400_000) + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z - era * 146_097;
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    let y = yoe + era * 400 + i64::from(m <= 2);
+    format!("{y:04}-{m:02}-{d:02}")
+}
+
+fn now_ms() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_millis() as i64)
+}
+
+fn get_text(agent: &ureq::Agent, url: &str) -> Option<String> {
+    agent.get(url).call().ok()?.body_mut().read_to_string().ok()
+}
+
+/// Fetch rates on a worker thread (QCalc's two sources, merged); the
+/// result comes back to the UI thread through the window.
+fn fetch_rates(weak: slint::Weak<AppWindow>) {
+    std::thread::spawn(move || {
+        // The system TLS (OpenSSL, Schannel, Security.framework): 0.8 MB
+        // smaller than bundling rustls.
+        let tls = ureq::tls::TlsConfig::builder().provider(ureq::tls::TlsProvider::NativeTls).build();
+        let agent: ureq::Agent = ureq::Agent::config_builder()
+            .tls_config(tls)
+            .timeout_global(Some(std::time::Duration::from_secs(15)))
+            .build()
+            .into();
+        let fr = get_text(&agent, currency::FRANKFURTER_URL).and_then(|t| currency::parse_frankfurter(&t));
+        let fa = get_text(&agent, currency::FAWAZAHMED0_URL)
+            .or_else(|| get_text(&agent, currency::FAWAZAHMED0_FALLBACK_URL))
+            .and_then(|t| currency::parse_fawazahmed0(&t));
+        let rates = Rates::merge(fr, fa, now_ms());
+        let _ = weak.upgrade_in_event_loop(move |ui| ui.invoke_rates_fetched(rates.map(|r| r.to_json()).unwrap_or_default().into()));
+    });
+}
+
+/// In currency mode, fetch when the rates are over 12 hours old (only
+/// then: other modes make no network requests).
+fn maybe_fetch(app: &mut App, ui: &AppWindow) {
+    if app.mode() == Mode::Currency && !app.fetching && app.rates.is_stale(now_ms()) {
+        app.fetching = true;
+        fetch_rates(ui.as_weak());
+    }
+}
+
 fn conv(id: &str, label: &str, spoken: &str) -> ConvButton {
     ConvButton { id: id.into(), label: label.into(), spoken: spoken.into() }
 }
@@ -479,6 +581,15 @@ fn picker_items(app: &App) -> (String, Vec<PickItem>, String) {
                 .map(|(n, d)| item(&n, &n, d))
                 .collect(),
             String::new(),
+        ),
+        Pick::CurFrom | Pick::CurTo => (
+            if pick == Pick::CurFrom { "From" } else { "To" }.into(),
+            app.rates
+                .available()
+                .filter(|c| hit(c.0, c.1))
+                .map(|c| item(c.0, c.0, &format!("{} {}", c.1, if c.2 != c.0 { c.2 } else { "" })))
+                .collect(),
+            if pick == Pick::CurFrom { app.prefs.currency.source.clone() } else { app.prefs.currency.target.clone() },
         ),
         Pick::Category => (
             "Category".into(),
@@ -511,6 +622,8 @@ fn chose(app: &mut App, id: &str) {
             let f = &mut app.formula;
             formula::append(&mut f.expr, id);
         }
+        Some(Pick::CurFrom) => app.prefs.currency.source = id.into(),
+        Some(Pick::CurTo) => app.prefs.currency.target = id.into(),
         Some(Pick::Category) => up.category = id.into(),
         Some(Pick::UnitFrom) => up.set_pair(id, to),
         Some(Pick::UnitTo) => up.set_pair(from, id),
@@ -552,11 +665,20 @@ fn refresh(ui: &AppWindow, app: &App, error: Option<String>, notice: Option<Stri
     let up = &app.prefs.unit;
     let (from, to) = up.pair();
     let with_unit = |n: String, u: &str| if up.show { format!("{n} {u}") } else { n };
+    let cp = &app.prefs.currency;
+    let with_symbol = |n: String, id: &str| match currency::info(id) {
+        Some((_, _, sym)) if cp.show_symbol => {
+            let (sign, body) = n.strip_prefix('-').map_or(("", n.as_str()), |b| ("-", b));
+            if sym.chars().count() <= 2 { format!("{sign}{sym}{body}") } else { format!("{sign}{body} {sym}") }
+        }
+        _ => n,
+    };
     let display = calc.display_with(f);
     ui.set_display(
         match mode {
             Mode::Radix => rp.mark(&display, rp.source),
             Mode::Unit => with_unit(display, from),
+            Mode::Currency => with_symbol(display, &cp.source),
             _ => display,
         }
         .into(),
@@ -568,6 +690,10 @@ fn refresh(ui: &AppWindow, app: &App, error: Option<String>, notice: Option<Stri
         }
         Mode::Unit => match calc.current_value().and_then(|v| units::convert(up.category().id, from, to, &v).ok()) {
             Some(v) => with_unit(f.number(&v.to_string()), to),
+            None => String::new(),
+        },
+        Mode::Currency => match calc.current_value().and_then(|v| app.rates.convert(&v, &cp.source, &cp.target).ok()) {
+            Some(v) => with_symbol(f.number(&v.to_string()), &cp.target),
             None => String::new(),
         },
         _ => String::new(),
@@ -592,6 +718,22 @@ fn refresh(ui: &AppWindow, app: &App, error: Option<String>, notice: Option<Stri
                 conv("pick-src", from, &format!("From {}, change", desc(from))),
                 conv("unit-swap", "⇄", "Swap units"),
                 conv("pick-tgt", to, &format!("To {}, change", desc(to))),
+            ]
+        }
+        Mode::Currency => {
+            let name = |id: &str| currency::info(id).map_or("", |c| c.1);
+            let when = if app.fetching {
+                "updating…".to_string()
+            } else if app.rates.fetched_at == 0 {
+                format!("rates {}", &currency::FALLBACK_DATE[..10])
+            } else {
+                format!("rates {}", date_of(app.rates.fetched_at))
+            };
+            vec![
+                conv("cur-src", &cp.source, &format!("From {}, change", name(&cp.source))),
+                conv("cur-swap", "⇄", "Swap currencies"),
+                conv("cur-tgt", &cp.target, &format!("To {}, change", name(&cp.target))),
+                conv("rates", &when, &format!("Exchange rates from {when}, update")),
             ]
         }
         _ => Vec::new(),
@@ -683,6 +825,7 @@ fn main() -> Result<(), slint::PlatformError> {
                 });
             }
             if used {
+                maybe_fetch(&mut a, &ui);
                 refresh(&ui, &a, err, notice);
                 if std::mem::take(&mut a.focus_picker) {
                     ui.invoke_open_picker();
@@ -724,6 +867,27 @@ fn main() -> Result<(), slint::PlatformError> {
             a.save();
         }
     });
+    ui.on_rates_fetched({
+        let app = app.clone();
+        let weak = ui.as_weak();
+        move |json| {
+            let Some(ui) = weak.upgrade() else { return };
+            let mut a = app.borrow_mut();
+            a.fetching = false;
+            let notice = match Rates::from_json(&json) {
+                Some(r) => {
+                    a.rates = r;
+                    if let Some(dir) = a.dir.clone() {
+                        let _ = write_atomic(&dir.join(RATES), &a.rates.to_json());
+                    }
+                    "Rates updated"
+                }
+                None => "Could not update rates; using saved rates",
+            };
+            refresh(&ui, &a, None, Some(notice.into()));
+        }
+    });
+    maybe_fetch(&mut app.borrow_mut(), &ui);
     ui.on_formula_edited({
         let app = app.clone();
         let weak = ui.as_weak();

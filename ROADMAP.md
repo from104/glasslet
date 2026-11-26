@@ -35,6 +35,17 @@ Each item is checked against QCalc's behaviour and tests, which are the oracle.
 - [x] Korean and English (기현님: these two first): every interface string, key names for screen readers, errors, help, and QCalc's unit, category and currency names; Settings → Language: system / 한국어 / English; QCalc `useSystemLocale`/`locale` import
 - [ ] The other eight languages (ja zh hi de es fr pt ru): unit and currency names are in already; interface strings fall back to English
 
+## QCalc behaviour audit (기현님, 2026-11-27: "모양 말고 기능만")
+- [x] Toasts at the top as QCalc's Notify: done/error 2 s, warning with Undo 8 s, `$q.notify` ones 5 s
+- [x] Result field: fixed height; the label shows the last calculation while its result is shown or the left number while the second is typed; pending-operator icon; memory chip (shows memory 3 s); MS/MR/MC toasts
+- [x] Result field menu (click or right click): copy displayed result, copy result number, paste (the sub field pastes converted back); Ctrl+C/V main, Ctrl+Shift+C/V sub, Ctrl+Insert
+- [x] Keys: long press (600 ms) runs the other layer; the shift function that ran shows over the key 1 s; hover 0.5 s shows the shortcut keys; a key that is off says "Disabled button"
+- [x] History: local time per record; record menu (copy memo/displayed/number/time/expression, load to formula/main/sub, delete); memo edit in place; delete → Undo toast per record; search over memo, calculation and time with marked matches; scroll-to-top; ↑ ↓ PgUp PgDn Home End; text-size FAB
+- [x] Yes/no dialogs: clear history, import history, reset settings, import settings
+- [x] F1 help, F2 about, F3 settings, F4 history, F5 tips; Escape closes the page (and no longer clears); Alt+T toast; the ≡ menu has Tips and shows shortcuts
+- [x] Short tips dialog (QCalc's 15 tips in ko/en, start checkbox `glasslet.showTips`)
+- [x] Screen reader: polite live region "Result: …" on a completed calculation; toasts are live regions
+
 ## Layout (기현님, 2026-11-26): QCalc's arrangement, Glasslet's look
 - [x] Narrow window: ≡ menu, mode tabs, history and settings buttons; pages (history, settings, help, about) replace the calculator, ← goes back
 - [x] Wide window (≥ 660px, as QCalc): calculator and a page side by side, history by default; ? ⓘ ⚙ ✕ in the page header
@@ -63,7 +74,7 @@ Each item is checked against QCalc's behaviour and tests, which are the oracle.
 - [x] FemtoVG renderer with software fallback (`SLINT_BACKEND` overrides)
 
 ## Accessibility (before 1.0)
-- [ ] Have the screen reader announce each result. Slint has no live region, so check AccessKit announcements or a platform fallback such as ATK `announcement`, which is what QCalc uses on Linux.
+- [x] Have the screen reader announce each result: Slint 1.19 has `accessible-live-region`, used for the result and toasts. Not yet heard with Orca (the AT-SPI bus is off on this desktop).
 - [ ] Verify every key and the display with Orca and NVDA.
 - [ ] Respect reduced-motion.
 
@@ -79,4 +90,5 @@ Each item is checked against QCalc's behaviour and tests, which are the oracle.
 - After π, MR or MS, QCalc appends the next digit to the shown number; Glasslet starts a new number, as after any result.
 
 Full feature inventory and phase plan: `docs/PORT-PLAN.md`.
+- QCalc's record undo puts a record back at its old index, which lands in the wrong place when two deletes are undone out of order; Glasslet keeps each deleted record and restores it by id order.
 - QCalc's radix prefixes were shifted by one (decimal showed `0x`, hex nothing); Glasslet uses `0b` `0o` `0x`.

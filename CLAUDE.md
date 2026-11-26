@@ -20,5 +20,8 @@ env -u DISPLAY target/release/glasslet &
 wtype -k Delete '12*3' -k Return     # put keys in ONE wtype call: each call drops its first key
 grim shot.png
 ```
+- Modifiers: `wtype -M ctrl` is lost; press the key itself: `wtype -k Delete -P Control_L -k f -p Control_L` (same for `Alt_L`).
+- Pointer: `tools/vp/build.sh`, then `tools/vp/vp W H m X Y d 272 s 80 u 272` (W H = output size, `swaymsg -t get_outputs`; 272 left, 273 right; `s` ms). It is a wlr virtual pointer in the headless sway only.
+- Use a scratch `GLASSLET_CONFIG_DIR` so tests do not touch the user's history.
 - Stop the processes by PID, never by pattern.
 - Set `GLASSLET_DEBUG_KEYS=1` to log the key text the app receives.

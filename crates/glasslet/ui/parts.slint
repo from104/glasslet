@@ -410,7 +410,13 @@ export component GlassKey inherits Rectangle {
         color: #ffffff80;
     }
 
-    // The repeater keeps its keys and only changes `def`.
+    // The repeater may keep its keys and only change `def`, or make new
+    // ones: either way the key that acted shows its tip once.
+    init => {
+        if (def.act > 0) {
+            root.tip(def.shift-label, 1, root.top-x, root.top-y);
+        }
+    }
     changed def => {
         if (def.act > 0) {
             root.tip(def.shift-label, 1, root.top-x, root.top-y);

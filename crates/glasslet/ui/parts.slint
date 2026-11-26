@@ -19,6 +19,8 @@ export global Txt {
     in property <string> about: "About";
     in property <string> back: "Back";
     in property <string> menu: "Menu";
+    in property <string> glass-opacity: "Glass opacity";
+    in property <string> color-theme: "Color theme";
     in property <string> csv: "CSV ⤓";
     in property <string> delete: "Delete";
     in property <string> delete-record: "Delete record";
@@ -478,6 +480,7 @@ export component WindowButton inherits Rectangle {
         horizontal-alignment: center;
         vertical-alignment: center;
     }
+    @children
     t := TouchArea { clicked => { root.clicked(); } }
 }
 

@@ -799,7 +799,17 @@ fn apply_lang(app: &App, ui: &AppWindow) {
     x.set_about(t("About").into());
     x.set_back(t("Back").into());
     x.set_menu(t("Menu").into());
+    x.set_glass_opacity(t("Glass opacity").into());
+    x.set_color_theme(t("Color theme").into());
+    let names: Vec<SharedString> = TINT_NAMES.iter().map(|n| SharedString::from(t(n))).collect();
+    ui.set_tint_names(ModelRc::new(VecModel::from(names)));
 }
+
+/// Tint names as shown, in `format::TINTS` order (QCalc's theme names).
+const TINT_NAMES: [&str; 13] = [
+    "Aurora", "Ember", "Lagoon", "Dusk", "Default", "Azalea", "Autumn", "Forest", "Ocean", "Amethyst", "Slate", "Grey",
+    "High contrast",
+];
 
 /// A category's name in the current language.
 fn cat_name(c: &units::Category) -> &'static str {
@@ -1044,9 +1054,6 @@ fn setting_rows(app: &App) -> Vec<SettingRow> {
     let mut v = vec![
         row("top", "Always on top (Alt-T)", 1, p.always_on_top, "", &[], 0, true),
         row("init", "Initialize panel at start (Alt-I)", 1, p.init_panel, "", &[], 0, true),
-        gap(),
-        row("tint", "Color theme", 2, false, glasslet_core::format::TINTS[p.tint.rem_euclid(13) as usize], &[], 0, true),
-        row("opacity", "Glass opacity", 2, false, &format!("{}%", p.glass_opacity), &[], 0, true),
         gap(),
         row("per-mode", "Apply number format per calculator (Alt-N)", 1, p.per_mode, "", &[], 0, true),
         row("grouping", "Show digit grouping (,)", 1, f.use_grouping, "", &[], 0, true),
@@ -1636,6 +1643,28 @@ fn main() -> Result<(), slint::PlatformError> {
             let mut a = app.borrow_mut();
             let notice = history_action(&mut a, &kind, id as u64, &text);
             refresh(&ui, &a, None, Some(notice.unwrap_or_default()));
+            a.save();
+        }
+    });
+    ui.on_set_opacity({
+        let app = app.clone();
+        let weak = ui.as_weak();
+        move |v| {
+            let Some(ui) = weak.upgrade() else { return };
+            let mut a = app.borrow_mut();
+            a.prefs.glass_opacity = v.clamp(30, 100) as u8;
+            refresh(&ui, &a, None, None);
+            a.save();
+        }
+    });
+    ui.on_set_tint({
+        let app = app.clone();
+        let weak = ui.as_weak();
+        move |i| {
+            let Some(ui) = weak.upgrade() else { return };
+            let mut a = app.borrow_mut();
+            a.prefs.tint = i;
+            refresh(&ui, &a, None, None);
             a.save();
         }
     });

@@ -74,7 +74,7 @@ Each item is checked against QCalc's behaviour and tests, which are the oracle.
 - [x] FemtoVG renderer with software fallback (`SLINT_BACKEND` overrides)
 
 ## Accessibility (before 1.0)
-- [x] Have the screen reader announce each result: Slint 1.19 has `accessible-live-region`, used for the result and toasts. Not yet heard with Orca (the AT-SPI bus is off on this desktop).
+- [x] Have the screen reader announce each result: Slint 1.19 has `accessible-live-region`, used for the result and toasts. Not yet heard with Orca: here AT-SPI reports `IsEnabled` false (no screen reader running), so AccessKit stays off the bus; check with Orca on.
 - [ ] Verify every key and the display with Orca and NVDA.
 - [ ] Respect reduced-motion.
 

@@ -125,7 +125,7 @@ component CalcFace inherits VerticalLayout {
         result-box := ResultBox {
             accessible-role: groupbox;
             accessible-label: Txt.display;
-            height: 86px;
+            height: 68px;
             field-touch := TouchArea {
                 changed has-hover => {
                     if (!self.has-hover) {
@@ -141,13 +141,13 @@ component CalcFace inherits VerticalLayout {
             HorizontalLayout {
                 padding-left: 10px;
                 padding-right: 14px;
-                padding-top: 4px;
+                padding-top: 2px;
                 padding-bottom: 2px;
                 spacing: 6px;
                 VerticalLayout {
                     width: 24px;
                     alignment: start;
-                    padding-top: 6px;
+                    padding-top: 4px;
                     spacing: 4px;
                     // Memory chip: shown while memory holds a value; a press shows it for 3 s.
                     Rectangle {
@@ -169,7 +169,7 @@ component CalcFace inherits VerticalLayout {
                     alignment: end;
                     spacing: 0px;
                     Text {
-                        height: 22px;
+                        height: 18px;
                         text: face.memory-shown ? "" : line;
                         color: #ffffffa6;
                         font-size: 15px;
@@ -177,7 +177,7 @@ component CalcFace inherits VerticalLayout {
                         overflow: elide;
                     }
                     HorizontalLayout {
-                        height: 54px;
+                        height: 44px;
                         alignment: end;
                         spacing: 4px;
                         accessible-role: text;

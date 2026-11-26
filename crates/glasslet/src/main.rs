@@ -502,6 +502,13 @@ fn press(app: &mut App, ui: &AppWindow, id: &str) -> Result<Option<String>, Stri
         }
         "pin" => {
             app.prefs.always_on_top = !app.prefs.always_on_top;
+            if wayland_session() {
+                // Wayland has no "always on top" request: run again under
+                // XWayland (on) or native Wayland (off), state saved first.
+                remember(app, ui);
+                restart();
+                return Ok(None);
+            }
             app.apply_window(ui);
             None
         }
@@ -1052,7 +1059,6 @@ fn setting_rows(app: &App) -> Vec<SettingRow> {
     let f = p.format_for(app.mode());
     let gap = || row("", "", 0, false, "", &[], 0, true);
     let mut v = vec![
-        row("top", "Always on top (Alt-T)", 1, p.always_on_top, "", &[], 0, true),
         row("init", "Initialize panel at start (Alt-I)", 1, p.init_panel, "", &[], 0, true),
         gap(),
         row("per-mode", "Apply number format per calculator (Alt-N)", 1, p.per_mode, "", &[], 0, true),
@@ -1566,7 +1572,53 @@ fn open_url(url: &str) {
     let _ = std::process::Command::new(cmd).arg(url).spawn();
 }
 
+/// A Wayland session that also offers XWayland.
+fn wayland_session() -> bool {
+    cfg!(target_os = "linux")
+        && std::env::var_os("DISPLAY").is_some()
+        && (std::env::var_os("WAYLAND_DISPLAY").is_some() || std::env::var_os("GLASSLET_WAYLAND_DISPLAY").is_some())
+}
+
+/// Start a new copy of the app and quit this one.
+fn restart() {
+    if let Ok(exe) = std::env::current_exe() {
+        let mut cmd = std::process::Command::new(exe);
+        // Give the new copy the original Wayland socket back to choose from.
+        if let Some(w) = std::env::var_os("GLASSLET_WAYLAND_DISPLAY") {
+            cmd.env("WAYLAND_DISPLAY", w).env_remove("GLASSLET_WAYLAND_DISPLAY");
+        }
+        if cmd.spawn().is_ok() {
+            let _ = slint::quit_event_loop();
+        }
+    }
+}
+
+/// Always on top needs X11: on a Wayland session with XWayland, start on
+/// XWayland while the setting is on (QCalc left it a no-op on Wayland).
+fn choose_display_server() {
+    if !wayland_session() || std::env::var_os("WAYLAND_DISPLAY").is_none() {
+        return;
+    }
+    let on_top = config_dir()
+        .and_then(|d| std::fs::read_to_string(d.join(SETTINGS)).ok())
+        .map(|t| {
+            let mut p = Prefs::default();
+            let _ = p.merge_json(&t);
+            p.always_on_top
+        })
+        .unwrap_or(false);
+    if on_top {
+        let w = std::env::var_os("WAYLAND_DISPLAY").unwrap_or_default();
+        // SAFETY: nothing else runs yet; winit reads these when it starts.
+        unsafe {
+            std::env::set_var("GLASSLET_WAYLAND_DISPLAY", w);
+            std::env::remove_var("WAYLAND_DISPLAY");
+        }
+    }
+}
+
 fn main() -> Result<(), slint::PlatformError> {
+    choose_display_server();
     // See-through glass needs a window with alpha: the OpenGL renderer has
     // it, the software one (no GPU, opaque) is the fallback.
     // SLINT_BACKEND still overrides both.
@@ -1898,5 +1950,27 @@ mod tests {
     fn file_uri() {
         assert_eq!(percent_decode("/home/a/My%20Files/x.csv"), "/home/a/My Files/x.csv");
         assert_eq!(percent_decode("/a%2"), "/a%2");
+    }
+}
+
+#[cfg(test)]
+mod setting_tests {
+    use super::*;
+
+    #[test]
+    fn sliders_and_groups() {
+        let dir = std::env::temp_dir().join(format!("glasslet-test-{}", std::process::id()));
+        // SAFETY: the test sets its own config folder before anything reads it.
+        unsafe { std::env::set_var("GLASSLET_CONFIG_DIR", &dir) };
+        let mut app = App::load();
+        setting(&mut app, "places:3");
+        assert_eq!(app.prefs.format.decimal_level, 2);
+        setting(&mut app, "places:0");
+        assert_eq!(app.prefs.format.decimal_level, -1);
+        setting(&mut app, "group-unit:1");
+        assert_eq!(app.prefs.format.grouping_unit, 4);
+        setting(&mut app, "group-unit:0");
+        assert_eq!(app.prefs.format.grouping_unit, 3);
+        let _ = std::fs::remove_dir_all(dir);
     }
 }

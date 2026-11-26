@@ -153,6 +153,12 @@ export component SettingsPage inherits Flickable {
                                 background: root.accent;
                                 animate x { duration: 120ms; }
                             }
+                            // Press or drag anywhere on the track: the nearest tick.
+                            TouchArea {
+                                property <int> at: Math.clamp(Math.round((self.mouse-x - 13px) / 26px), 0, r.options.length - 1);
+                                pointer-event(e) => { if (e.kind == PointerEventKind.down && self.at != r.index) { root.chose(r.id + ":" + self.at); } }
+                                moved => { if (self.pressed && self.at != r.index) { root.chose(r.id + ":" + self.at); } }
+                            }
                         }
                         HorizontalLayout {
                             for o[i] in r.options: Rectangle {

@@ -2768,6 +2768,17 @@ fn main() -> Result<(), slint::PlatformError> {
             refresh(&ui, &a, None, None);
         }
     });
+    ui.on_start_move({
+        let weak = ui.as_weak();
+        move || {
+            use slint::winit_030::WinitWindowAccessor;
+            if let Some(ui) = weak.upgrade() {
+                ui.window().with_winit_window(|w| {
+                    let _ = w.drag_window();
+                });
+            }
+        }
+    });
     ui.on_window_minimize({
         let weak = ui.as_weak();
         move || {

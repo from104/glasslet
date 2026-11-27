@@ -499,6 +499,8 @@ export component AppWindow inherits Window {
     // What a screen reader says when a calculation completes (QCalc's live
     // region "Result: …").
     in property <string> announce;
+    // A drag on an empty part of the window moves it (see the TouchArea in fs).
+    callback start-move();
     // QCalc's tips dialog (F5, the menu, at start).
     in property <bool> tips-open;
     in property <string> tip-title;
@@ -674,6 +676,17 @@ export component AppWindow inherits Window {
                 root.key-text(event.modifiers.control && event.modifiers.shift ? event.text.to-uppercase() : event.text,
                     event.modifiers.control, event.modifiers.alt || event.modifiers.meta)
                     ? EventResult.accept : EventResult.reject
+            }
+
+            // Any empty part of the window moves it, under the move cursor;
+            // keys, fields, lists and buttons above take their own presses.
+            TouchArea {
+                mouse-cursor: move;
+                moved => {
+                    if (self.pressed && (Math.abs(self.mouse-x - self.pressed-x) > 4px || Math.abs(self.mouse-y - self.pressed-y) > 4px)) {
+                        root.start-move();
+                    }
+                }
             }
 
             VerticalLayout {

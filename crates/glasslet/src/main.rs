@@ -268,7 +268,41 @@ fn local_offset_secs(secs: i64) -> i64 {
     }
 }
 
-#[cfg(not(unix))]
+/// Windows: the time zone's bias now (minutes west of UTC), with daylight
+/// saving when it is in effect.
+#[cfg(windows)]
+fn local_offset_secs(_secs: i64) -> i64 {
+    #[repr(C)]
+    struct SystemTime([u16; 8]);
+    #[repr(C)]
+    struct TimeZoneInformation {
+        bias: i32,
+        standard_name: [u16; 32],
+        standard_date: SystemTime,
+        standard_bias: i32,
+        daylight_name: [u16; 32],
+        daylight_date: SystemTime,
+        daylight_bias: i32,
+    }
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        fn GetTimeZoneInformation(info: *mut TimeZoneInformation) -> u32;
+    }
+    // SAFETY: the call fills the struct we hand it, laid out as the Win32 one.
+    unsafe {
+        let mut tz: TimeZoneInformation = std::mem::zeroed();
+        let id = GetTimeZoneInformation(&mut tz);
+        let bias = match id {
+            1 => tz.bias + tz.standard_bias,
+            2 => tz.bias + tz.daylight_bias,
+            0 => tz.bias,
+            _ => return 0,
+        };
+        -i64::from(bias) * 60
+    }
+}
+
+#[cfg(not(any(unix, windows)))]
 fn local_offset_secs(_secs: i64) -> i64 {
     0
 }

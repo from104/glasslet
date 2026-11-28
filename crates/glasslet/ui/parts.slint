@@ -1,3 +1,4 @@
+import { Icons } from "icons.slint";
 // Glasslet — a glass-panel calculator.
 // The view only: all arithmetic lives in glasslet-core.
 //
@@ -249,7 +250,7 @@ export component Picker inherits Rectangle {
                         }
                     }
                 }
-                SmallButton { text: "✕"; spoken: Txt.close; clicked => { root.cancel(); } }
+                SmallButton { text: "×"; spoken: Txt.close; clicked => { root.cancel(); } }
             }
             scroller := Flickable {
                 content-height: rows.preferred-height;
@@ -267,11 +268,18 @@ export component Picker inherits Rectangle {
                             padding-left: 12px;
                             padding-right: 12px;
                             spacing: 10px;
-                            if it.fav >= 0: Text {
-                                text: it.fav == 1 ? "★" : "☆";
-                                color: it.fav == 1 ? accent : #ffffff59;
-                                font-size: 16px;
-                                vertical-alignment: center;
+                            // Drawn, not ★/☆ text: Windows' fonts lack them.
+                            if it.fav >= 0: Rectangle {
+                                width: 18px;
+                                Path {
+                                    y: (parent.height - 18px) / 2;
+                                    width: 18px;
+                                    height: 18px;
+                                    viewbox-width: 24;
+                                    viewbox-height: 24;
+                                    commands: it.fav == 1 ? Icons.star : Icons.star-border;
+                                    fill: it.fav == 1 ? accent : #ffffff59;
+                                }
                                 accessible-role: button;
                                 accessible-label: it.fav == 1 ? Txt.remove-favorite : Txt.add-favorite;
                                 accessible-action-default => { root.star(it.id); }
@@ -421,7 +429,22 @@ export component GlassKey inherits Rectangle {
     }
 
     // QCalc's added label: the shift function, small above the main label.
-    if def.alt-label != "": Text {
+    // ⌫ ⇧ ⇪ are drawn: Windows' fonts lack them.
+    pure function glyph(label: string) -> string {
+        return label == "⌫" ? Icons.backspace : label == "⇧" ? Icons.shift : label == "⇪" ? Icons.shift-lock : "";
+    }
+    if def.alt-label != "" && glyph(def.alt-label) != "": Path {
+        property <length> size: clamp(parent.height * 0.24, 9px, 14px) * 1.1;
+        x: (parent.width - self.size) / 2;
+        y: max(2px, parent.height * 0.12) + (touch.pressed ? 1px : 0px);
+        width: self.size;
+        height: self.size;
+        viewbox-width: 24;
+        viewbox-height: 24;
+        commands: glyph(def.alt-label);
+        fill: def.alt-active ? accent.brighter(0.3) : #ffffff99;
+    }
+    if def.alt-label != "" && glyph(def.alt-label) == "": Text {
         width: parent.width;
         y: max(2px, parent.height * 0.12) + (touch.pressed ? 1px : 0px);
         text: def.alt-label;
@@ -434,7 +457,7 @@ export component GlassKey inherits Rectangle {
     Text {
         width: parent.width;
         height: parent.height;
-        text: def.label;
+        text: glyph(def.label) == "" ? def.label : "";
         color: def.alt-active ? #ffffff66 : def.kind == 1 ? #ffffffd9 : #fffffff7;
         // Grows with the key (26 px digits, 20 px functions on a 60 px key).
         font-size: clamp(min(root.height, root.width * 0.75) * (def.kind == 0 || def.id == "eq" ? 0.43 : 0.33), 14px, 64px) * (def.alt-label != "" ? 0.85 : 1);
@@ -444,6 +467,17 @@ export component GlassKey inherits Rectangle {
         // Below the added label when there is one; pressing sinks it a little.
         y: (def.alt-label != "" ? parent.height * 0.14 : 0px) + (touch.pressed ? 1px : 0px);
         animate y { duration: 60ms; }
+    }
+    if glyph(def.label) != "": Path {
+        property <length> size: clamp(min(root.height, root.width * 0.75) * 0.36, 14px, 52px) * (def.alt-label != "" ? 0.85 : 1);
+        x: (parent.width - self.size) / 2;
+        y: (def.alt-label != "" ? parent.height * 0.14 : 0px) + (parent.height - self.size) / 2 + (touch.pressed ? 1px : 0px);
+        width: self.size;
+        height: self.size;
+        viewbox-width: 24;
+        viewbox-height: 24;
+        commands: glyph(def.label);
+        fill: def.alt-active ? #ffffff66 : #ffffffd9;
     }
 
 

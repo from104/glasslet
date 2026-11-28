@@ -805,7 +805,7 @@ export component AppWindow inherits Window {
                             spacing: 10px;
                             Text { text: "glasslet"; font-size: 12px; font-weight: 600; letter-spacing: 1.5px; color: #ffffffa6; vertical-alignment: center; }
                             Text {
-                                text: shift-locked ? "⇪ LOCK" : shifted ? "⇧" : "";
+                                text: shift-locked ? "LOCK" : shifted ? "SHIFT" : "";
                                 font-size: 11px;
                                 color: tint.accent;
                                 vertical-alignment: center;
@@ -836,7 +836,15 @@ export component AppWindow inherits Window {
                         Icon { x: 5px; y: 5px; width: 14px; height: 14px; d: Icons.pin; fill: on-top ? tint.accent.brighter(0.4) : #ffffffd9; }
                     }
                     WindowButton { text: "–"; spoken: Txt.minimize; accent: tint.accent; clicked => { root.window-minimize(); } }
-                    WindowButton { text: "✕"; spoken: Txt.close; danger: true; accent: tint.accent; clicked => { root.window-close(); } }
+                    // ✕ is drawn: Windows' fonts lack it.
+                    WindowButton {
+                        text: "";
+                        spoken: Txt.close;
+                        danger: true;
+                        accent: tint.accent;
+                        clicked => { root.window-close(); }
+                        Icon { x: 5px; y: 5px; width: 14px; height: 14px; d: Icons.close; fill: #ffffffd9; }
+                    }
                 }
 
                 HorizontalLayout {

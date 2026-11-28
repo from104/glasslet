@@ -7,15 +7,16 @@
 // The look stays Glasslet's: see-through glass, tints, glass keys.
 
 import "fonts/digital-7.monoitalic.ttf";
+import { Txt, KeyDef, DocLine, ConvButton, ModeTab, HistoryItem, GlassKey } from "parts.slint";
 import {
-    Txt, Tip, KeyDef, DocLine, ConvButton, PickItem, ModeTab, HistoryItem,
-    SmallButton, Picker, Tint, Tints, WindowButton, GlassKey,
-} from "parts.slint";
+    Icons, UiTxt, Tip, Tint, Tints, PickItem,
+    SmallButton, Picker, MoveHandle, Toast, MenuEntry, WindowMenuItem,
+    GlassPanel, TitleBar, WindowMenu, PopupMenu, GlassBar, TintList, ConfirmDialog, KeyTooltip, ToastStack,
+} from "@glasslet-ui/shell.slint";
 import { HistoryPanel } from "history.slint";
-import { Icons } from "icons.slint";
-import { Icon, IconButton, SettingsPage, SettingRow, DocPage, DocRow, DocButton } from "pages.slint";
+import { Icon, IconButton, SettingsPage, SettingRow, DocPage, DocRow, DocButton } from "@glasslet-ui/pages.slint";
 
-export { Txt, Tip, SettingRow, DocRow, DocButton }
+export { Txt, UiTxt, Tip, Toast, MenuEntry, SettingRow, DocRow, DocButton }
 
 // A mode tab with QCalc's underline.
 component Tab inherits Rectangle {
@@ -70,25 +71,6 @@ export struct FaceData {
     memory-shown: bool,
     // The memory as the converted field shows it (QCalc memoryValue, sub).
     sub-memory: string,
-}
-
-// A short message at the top (QCalc's Notify): kind 0 done, 1 error,
-// 2 warning with an action (Undo).
-export struct Toast {
-    id: int,
-    text: string,
-    kind: int,
-    action: string,
-    // Fading out before it goes.
-    leaving: bool,
-}
-
-// One entry of a pop-up menu (result field, history item).
-export struct MenuEntry {
-    id: string,
-    label: string,
-    caption: string,
-    separator: bool,
 }
 
 component CalcFace inherits VerticalLayout {
@@ -377,65 +359,6 @@ component CalcFace inherits VerticalLayout {
         }
 }
 
-// A round icon button in the glass bar, centered in its row.
-component BarButton inherits Rectangle {
-    in property <string> icon;
-    in property <string> spoken;
-    in property <bool> lit;
-    in property <color> accent;
-    callback clicked;
-    accessible-role: button;
-    accessible-label: spoken;
-    accessible-action-default => { root.clicked(); }
-    width: 26px;
-    height: 26px;
-    border-radius: 13px;
-    background: lit ? accent.with-alpha(0.35) : bt.has-hover ? #ffffff1f : transparent;
-    border-width: lit ? 1px : 0px;
-    border-color: accent.with-alpha(0.8);
-    animate background { duration: 110ms; }
-    Icon {
-        x: (parent.width - self.width) / 2;
-        y: (parent.height - self.height) / 2;
-        width: 16px;
-        height: 16px;
-        d: icon;
-        fill: lit ? accent.brighter(0.4) : accent.brighter(0.3).with-alpha(0.85);
-    }
-    bt := TouchArea { clicked => { root.clicked(); } }
-}
-
-// A drag here moves the window (the title bar, and every empty area). The
-// cursor is the usual one, a closed hand while dragging (기현님). The app
-// moves the window itself so the cursor stays its own: each move shifts the
-// window by how far the pointer left the press point.
-component MoveHandle inherits TouchArea {
-    // (dx, dy, first move of this drag)
-    callback move-by(length, length, bool);
-    // The window's size: a press within its resize border (plus a little)
-    // belongs to resizing, not moving (else both fight and it flickers).
-    in property <length> window-width;
-    in property <length> window-height;
-    property <bool> dragging;
-    property <bool> armed;
-    mouse-cursor: self.pressed && self.armed ? MouseCursor.grabbing : MouseCursor.default;
-    pointer-event(e) => {
-        if (e.kind == PointerEventKind.down) {
-            self.dragging = false;
-            self.armed = self.absolute-position.x + self.mouse-x > 10px
-                && self.absolute-position.y + self.mouse-y > 10px
-                && self.absolute-position.x + self.mouse-x < root.window-width - 10px
-                && self.absolute-position.y + self.mouse-y < root.window-height - 10px;
-        }
-    }
-    moved => {
-        if (self.pressed && self.armed && (self.dragging || Math.abs(self.mouse-x - self.pressed-x) > 4px || Math.abs(self.mouse-y - self.pressed-y) > 4px)) {
-            root.move-by(self.mouse-x - self.pressed-x, self.mouse-y - self.pressed-y, !self.dragging);
-            self.dragging = true;
-        }
-    }
-}
-
 export component AppWindow inherits Window {
     // The window and taskbar icon (packaging/icons, 64 px).
     icon: @image-url("icon.png");
@@ -461,14 +384,6 @@ export component AppWindow inherits Window {
     in-out property <bool> popup-open;
     // Overlays fade (and slide a little) in and out; none with motion off.
     property <duration> fade: motion ? 150ms : 0ms;
-    // The tooltip keeps its last text while it fades out.
-    property <string> tip-now: Tip.text;
-    property <string> tip-last;
-    changed tip-now => {
-        if (tip-now != "") {
-            tip-last = tip-now;
-        }
-    }
     changed tips-open => {
         if (tips-open) {
             tips-keys.focus();
@@ -476,23 +391,7 @@ export component AppWindow inherits Window {
     }
     changed confirm-id => {
         if (confirm-id != "") {
-            conf-keys.focus();
-        }
-    }
-    // The tooltip (Tip): an action tip goes after 1 s.
-    property <int> tip-seq: Tip.seq;
-    changed tip-seq => {
-        tip-timer.running = true;
-        tip-timer.restart();
-    }
-    tip-timer := Timer {
-        interval: 1s;
-        running: false;
-        triggered => {
-            self.running = false;
-            if (Tip.kind == 1) {
-                Tip.text = "";
-            }
+            confirm.focus-keys();
         }
     }
     in property <length> popup-x;
@@ -634,11 +533,6 @@ export component AppWindow inherits Window {
 
     // Title bar controls: glass opacity and the tint menu.
     callback set-opacity(int);
-    function step-opacity() {
-        // Round down to the step below: 100 → 90 → … → 30 → 100.
-        let now = Math.round(glass-alpha * 100);
-        root.set-opacity(now <= 30 ? 100 : Math.max(30, Math.ceil(now / 10) * 10 - 10));
-    }
     callback set-tint(int);
     in property <[string]> tint-names;
     property <bool> tint-open;
@@ -650,17 +544,17 @@ export component AppWindow inherits Window {
     property <int> menu-hi: 0;
     // QCalc MenuPanel: modes, record and settings, tips, help and about,
     // each with its shortcut.
-    property <[{id: string, icon: string, label: string, caption: string, key: string}]> menu-items: [
-        { id: "win:min", icon: Icons.minimize, label: Txt.minimize, caption: "", key: "" },
-        { id: "win:close", icon: Icons.close, label: Txt.close-window, caption: "", key: "q" },
-        { id: "mode:calc", icon: Icons.calc, label: modes.length > 0 ? modes[0].label : "", caption: Txt.cap-calc, key: "Ctrl-1" },
+    property <[WindowMenuItem]> menu-items: [
+        { id: "win:min", icon: Icons.minimize, label: UiTxt.minimize, caption: "", key: "" },
+        { id: "win:close", icon: Icons.close, label: UiTxt.close-window, caption: "", key: "q" },
+        { id: "mode:calc", icon: Icons.calc, label: modes.length > 0 ? modes[0].label : "", caption: Txt.cap-calc, key: "Ctrl-1", group: true },
         { id: "mode:unit", icon: Icons.unit, label: modes.length > 1 ? modes[1].label : "", caption: Txt.cap-unit, key: "Ctrl-2" },
         { id: "mode:currency", icon: Icons.currency, label: modes.length > 2 ? modes[2].label : "", caption: Txt.cap-currency, key: "Ctrl-3" },
         { id: "mode:radix", icon: Icons.radix, label: modes.length > 3 ? modes[3].label : "", caption: Txt.cap-radix, key: "Ctrl-4" },
         { id: "mode:formula", icon: Icons.formula, label: modes.length > 4 ? modes[4].label : "", caption: Txt.cap-formula, key: "Ctrl-5" },
-        { id: "go:record", icon: Icons.history, label: Txt.history-title, caption: Txt.cap-record, key: "F4" },
+        { id: "go:record", icon: Icons.history, label: Txt.history-title, caption: Txt.cap-record, key: "F4", group: true },
         { id: "go:settings", icon: Icons.settings, label: Txt.settings, caption: "", key: "F3" },
-        { id: "tips", icon: Icons.tips, label: Txt.tips, caption: Txt.cap-tips, key: "F5" },
+        { id: "tips", icon: Icons.tips, label: Txt.tips, caption: Txt.cap-tips, key: "F5", group: true },
         { id: "go:help", icon: Icons.help, label: Txt.help, caption: Txt.cap-help, key: "F1" },
         { id: "go:about", icon: Icons.info, label: Txt.about, caption: Txt.cap-about, key: "F2" },
     ];
@@ -727,27 +621,9 @@ export component AppWindow inherits Window {
     property <bool> show-page: wide || page != "";
     property <string> shown-page: page == "" ? "record" : page;
 
-    panel := Rectangle {
-        border-radius: 22px;
-        clip: true;
-        border-width: 1px;
-        border-color: #ffffff3d;
-        background: @linear-gradient(150deg, tint.top.with-alpha(glass-alpha) 0%, tint.bottom.with-alpha(glass-alpha) 100%);
-        animate background { duration: 400ms; }
-
-        // Soft light spots behind the glass.
-        Rectangle {
-            x: -130px; y: -120px; width: 380px; height: 380px;
-            background: @radial-gradient(circle, tint.spot-a.with-alpha(0.55) 0%, tint.spot-a.with-alpha(0) 70%);
-        }
-        Rectangle {
-            x: parent.width - 220px; y: parent.height * 0.38; width: 400px; height: 400px;
-            background: @radial-gradient(circle, tint.spot-b.with-alpha(0.45) 0%, tint.spot-b.with-alpha(0) 70%);
-        }
-        Rectangle {
-            x: -80px; y: parent.height - 280px; width: 340px; height: 340px;
-            background: @radial-gradient(circle, tint.spot-c.with-alpha(0.35) 0%, tint.spot-c.with-alpha(0) 70%);
-        }
+    panel := GlassPanel {
+        tint: root.tint;
+        glass-alpha: root.glass-alpha;
 
         fs := FocusScope {
             key-pressed(event) => {
@@ -788,70 +664,22 @@ export component AppWindow inherits Window {
                 padding-bottom: 12px;
                 spacing: 4px;
 
-                // Title bar: drag anywhere on it; pin, minimize, close on the right.
-                HorizontalLayout {
-                    height: 30px;
-                    spacing: 8px;
-                    padding-left: 2px;
-                    // The window menu (≡), as a usual window's: modes, pages, tips,
-                    // then minimize and close.
-                    WindowButton {
-                        text: "";
-                        spoken: Txt.menu;
-                        lit: menu-open;
-                        accent: tint.accent;
-                        clicked => { root.glass-bar-open = false; root.tint-open = false; root.open-menu(); }
-                        Icon { x: 3px; y: 3px; width: 18px; height: 18px; d: Icons.menu; fill: #ffffffe6; }
-                    }
-                    Rectangle {
-                        horizontal-stretch: 1;
-                        // Slint moves the window itself and hands the pointer back
-                        // when the move ends.
-                        MoveHandle { window-width: root.width; window-height: root.height; move-by(dx, dy, first) => { root.move-by(dx, dy, first); } }
-                        HorizontalLayout {
-                            spacing: 10px;
-                            Text { text: "glasslet"; font-size: 12px; font-weight: 600; letter-spacing: 1.5px; color: #ffffffa6; vertical-alignment: center; }
-                            Text {
-                                text: shift-locked ? "LOCK" : shifted ? "SHIFT" : "";
-                                font-size: 11px;
-                                color: tint.accent;
-                                vertical-alignment: center;
-                                accessible-role: text;
-                                accessible-label: shift-locked ? Txt.shift-locked : shifted ? Txt.shift-on : "";
-                            }
-                            Rectangle {}
-                        }
-                    }
-                    // The glass controls (tint, opacity, always on top) open in a
-                    // small bar under this button.
-                    WindowButton {
-                        text: "";
-                        spoken: Txt.glass-controls;
-                        lit: glass-bar-open;
-                        accent: tint.accent;
-                        clicked => { root.glass-bar-open = !root.glass-bar-open; root.tint-open = false; root.menu-open = false; }
-                        Icon { x: 4px; y: 4px; width: 16px; height: 16px; d: Icons.glass-bar; fill: tint.accent.brighter(0.3); }
-                    }
-                    // Always on top: a pin, in the tint colour while on, else as
-                    // the window buttons.
-                    WindowButton {
-                        text: "";
-                        spoken: on-top ? Txt.on-top-on : Txt.on-top-off;
-                        lit: on-top;
-                        accent: tint.accent;
-                        clicked => { root.press("pin"); fs.focus(); }
-                        Icon { x: 5px; y: 5px; width: 14px; height: 14px; d: Icons.pin; fill: on-top ? tint.accent.brighter(0.4) : #ffffffd9; }
-                    }
-                    WindowButton { text: "–"; spoken: Txt.minimize; accent: tint.accent; clicked => { root.window-minimize(); } }
-                    // ✕ is drawn: Windows' fonts lack it.
-                    WindowButton {
-                        text: "";
-                        spoken: Txt.close;
-                        danger: true;
-                        accent: tint.accent;
-                        clicked => { root.window-close(); }
-                        Icon { x: 5px; y: 5px; width: 14px; height: 14px; d: Icons.close; fill: #ffffffd9; }
-                    }
+                TitleBar {
+                    tint: root.tint;
+                    title: "glasslet";
+                    status: shift-locked ? "LOCK" : shifted ? "SHIFT" : "";
+                    status-spoken: shift-locked ? Txt.shift-locked : shifted ? Txt.shift-on : "";
+                    menu-open: root.menu-open;
+                    glass-open: root.glass-bar-open;
+                    on-top: root.on-top;
+                    window-width: root.width;
+                    window-height: root.height;
+                    menu-clicked => { root.glass-bar-open = false; root.tint-open = false; root.open-menu(); }
+                    glass-clicked => { root.glass-bar-open = !root.glass-bar-open; root.tint-open = false; root.menu-open = false; }
+                    pin-clicked => { root.press("pin"); fs.focus(); }
+                    minimize => { root.window-minimize(); }
+                    close => { root.window-close(); }
+                    move-by(dx, dy, first) => { root.move-by(dx, dy, first); }
                 }
 
                 HorizontalLayout {
@@ -974,7 +802,7 @@ export component AppWindow inherits Window {
                                 if shown-page == "record": VerticalLayout { alignment: center; IconButton { icon: Icons.download; spoken: Txt.export-csv; accent: tint.accent; enabled: records.length > 0; clicked => { root.history-action("export", -1, ""); } } }
                                 if shown-page == "record": VerticalLayout { alignment: center; IconButton { icon: Icons.upload; spoken: Txt.import; accent: tint.accent; clicked => { root.history-action("import", -1, ""); } } }
                                 if shown-page == "record": VerticalLayout { alignment: center; IconButton { icon: Icons.delete; spoken: Txt.clear-history; accent: tint.accent; enabled: records.length > 0; clicked => { root.history-action("clear", -1, ""); } } }
-                                if wide && shown-page != "record": VerticalLayout { alignment: center; IconButton { icon: Icons.close; spoken: Txt.close; accent: tint.accent; clicked => { root.press("page:"); fs.focus(); } } }
+                                if wide && shown-page != "record": VerticalLayout { alignment: center; IconButton { icon: Icons.close; spoken: UiTxt.close; accent: tint.accent; clicked => { root.press("page:"); fs.focus(); } } }
                             }
                         }
 
@@ -1044,107 +872,31 @@ export component AppWindow inherits Window {
             if menu-open || tint-open: TouchArea {
                 clicked => { root.menu-open = false; root.tint-open = false; fs.focus(); }
             }
-            menu-keys := FocusScope {
-                x: 8px;
-                y: menu-open ? 40px : 32px;
-                animate y { duration: root.fade; easing: ease-out; }
-                width: 220px;
-                height: menu-col.preferred-height;
-                opacity: menu-open ? 1 : 0;
-                visible: self.opacity > 0.01;
-                animate opacity { duration: root.fade; easing: ease-out; }
-
-                capture-key-pressed(event) => {
-                    if (event.text == Key.DownArrow) { root.menu-hi = Math.mod(root.menu-hi + 1, menu-items.length); return accept; }
-                    if (event.text == Key.UpArrow) { root.menu-hi = Math.mod(root.menu-hi + menu-items.length - 1, menu-items.length); return accept; }
-                    if (event.text == Key.Return) { root.menu-pick(menu-items[root.menu-hi].id); return accept; }
-                    if (event.text == Key.Escape) { root.menu-open = false; fs.focus(); return accept; }
-                    accept
-                }
-                Rectangle {
-                    border-radius: 12px;
-                    background: @linear-gradient(160deg, tint.top.with-alpha(0.97) 0%, tint.bottom.with-alpha(0.97) 100%);
-                    border-width: 1px;
-                    border-color: #ffffff33;
-                    drop-shadow-blur: 16px;
-                    drop-shadow-offset-y: 6px;
-                    drop-shadow-color: #00000080;
-                }
-                menu-col := VerticalLayout {
-                    padding: 6px;
-                    accessible-role: list;
-                    for it[i] in menu-items: VerticalLayout {
-                        if i == 2 || i == 7 || i == 9: Rectangle { height: 7px; Rectangle { y: 3px; height: 1px; background: #ffffff26; } }
-                        Rectangle {
-                            height: 32px;
-                            border-radius: 8px;
-                            background: i == root.menu-hi ? tint.accent.with-alpha(0.3) : mt.has-hover ? #ffffff1a : transparent;
-                            accessible-role: list-item;
-                            accessible-label: it.label + (it.caption != "" ? ", " + it.caption : "") + ", " + it.key;
-                            accessible-action-default => { root.menu-pick(it.id); }
-                            mt := TouchArea { clicked => { root.menu-pick(it.id); } }
-                            HorizontalLayout {
-                                padding-left: 12px;
-                                spacing: 14px;
-                                VerticalLayout { alignment: center; Icon { width: 20px; height: 20px; d: it.icon; fill: it.id == "mode:" + mode ? tint.accent.brighter(0.3) : #ffffffe6; } }
-                                VerticalLayout {
-                                    alignment: center;
-                                    horizontal-stretch: 1;
-                                    // One line per entry (the menu fits a small window);
-                                    // the caption stays for screen readers.
-                                    Text { text: it.label; color: #ffffff; font-size: 14px; }
-                                }
-                                Text { text: it.key; color: #ffffff80; font-size: 12px; vertical-alignment: center; }
-                                Rectangle { width: 4px; }
-                            }
-                        }
-                    }
-                }
+            menu-keys := WindowMenu {
+                tint: root.tint;
+                fade: root.fade;
+                open: root.menu-open;
+                items: root.menu-items;
+                current: "mode:" + root.mode;
+                hi <=> root.menu-hi;
+                pick(id) => { root.menu-pick(id); }
+                dismiss => { root.menu-open = false; fs.focus(); }
             }
 
             // Pop-up menu (result field, history item), QCalc's q-menu.
             if popup-open: TouchArea {
                 clicked => { root.popup-open = false; fs.focus(); }
             }
-            Rectangle {
-                x: min(max(8px, popup-x - self.width), parent.width - self.width - 8px);
-                y: min(popup-y + 6px, parent.height - self.height - 8px) + (popup-open ? 0px : -6px);
-                opacity: popup-open ? 1 : 0;
-                visible: self.opacity > 0.01;
-                animate opacity { duration: root.fade; easing: ease-out; }
-
-                width: 220px;
-                height: pop-col.preferred-height;
-                border-radius: 10px;
-                background: @linear-gradient(160deg, tint.top.with-alpha(0.97) 0%, tint.bottom.with-alpha(0.97) 100%);
-                border-width: 1px;
-                border-color: #ffffff33;
-                drop-shadow-blur: 16px;
-                drop-shadow-offset-y: 6px;
-                drop-shadow-color: #00000080;
-                pop-col := VerticalLayout {
-                    padding: 6px;
-                    accessible-role: list;
-                    for it in popup-items: VerticalLayout {
-                        if it.separator: Rectangle { height: 9px; Rectangle { y: 4px; height: 1px; background: #ffffff26; } }
-                        if !it.separator: Rectangle {
-                            height: it.caption != "" ? 46px : 34px;
-                            border-radius: 6px;
-                            background: pt.has-hover ? #ffffff1f : transparent;
-                            accessible-role: list-item;
-                            accessible-label: it.label + (it.caption != "" ? ", " + it.caption : "");
-                            accessible-action-default => { root.popup-open = false; root.popup-chose(it.id); fs.focus(); }
-                            pt := TouchArea { clicked => { root.popup-open = false; root.popup-chose(it.id); fs.focus(); } }
-                            VerticalLayout {
-                                padding-left: 10px;
-                                padding-right: 10px;
-                                alignment: center;
-                                Text { text: it.label; color: #ffffff; font-size: 13px; }
-                                if it.caption != "": Text { text: it.caption; color: #ffffff99; font-size: 11px; overflow: elide; }
-                            }
-                        }
-                    }
-                }
+            PopupMenu {
+                tint: root.tint;
+                fade: root.fade;
+                open: root.popup-open;
+                items: root.popup-items;
+                at-x: root.popup-x;
+                at-y: root.popup-y;
+                area-width: parent.width;
+                area-height: parent.height;
+                chose(id) => { root.popup-open = false; root.popup-chose(id); fs.focus(); }
             }
 
             // The glass bar: tint, opacity slider and always on top, right under
@@ -1152,141 +904,26 @@ export component AppWindow inherits Window {
             if glass-bar-open: TouchArea {
                 clicked => { root.glass-bar-open = false; root.tint-open = false; fs.focus(); }
             }
-            Rectangle {
-                x: parent.width - self.width - 66px;
-                y: glass-bar-open ? 40px : 34px;
-                animate y { duration: root.fade; easing: ease-out; }
-                opacity: glass-bar-open ? 1 : 0;
-                visible: self.opacity > 0.01;
-                animate opacity { duration: root.fade; easing: ease-out; }
-                width: glass-row.preferred-width;
-                height: 36px;
-                border-radius: 18px;
-                background: @linear-gradient(160deg, tint.top.with-alpha(0.97) 0%, tint.bottom.with-alpha(0.97) 100%);
-                border-width: 1px;
-                border-color: #ffffff33;
-                drop-shadow-blur: 12px;
-                drop-shadow-offset-y: 4px;
-                drop-shadow-color: #00000080;
-                accessible-role: groupbox;
-                accessible-label: Txt.glass-controls;
-                TouchArea {}
-                glass-row := HorizontalLayout {
-                    padding-left: 8px;
-                    padding-right: 8px;
-                    padding-top: 5px;
-                    padding-bottom: 5px;
-                    spacing: 8px;
-                    // Tint: a drop-down list of the glass tints.
-                    BarButton {
-                        icon: Icons.palette;
-                        spoken: Txt.color-theme;
-                        accent: tint.accent;
-                        lit: tint-open;
-                        // The tint list opens under the bar, which stays (a submenu).
-                        clicked => { root.tint-open = !root.tint-open; root.menu-open = false; }
-                    }
-                    // Glass opacity: a small slider (30–100%).
-                    HorizontalLayout {
-                        spacing: 4px;
-                        // The icon steps the opacity down by 10%, back to 100% after 30%.
-                        VerticalLayout {
-                            alignment: center;
-                            Rectangle {
-                                width: 22px;
-                                height: 22px;
-                                border-radius: 11px;
-                                background: op-step.has-hover ? #ffffff1f : transparent;
-                                accessible-role: button;
-                                accessible-label: Txt.glass-opacity;
-                                accessible-action-default => { root.step-opacity(); }
-                                Icon { x: 3px; y: 3px; d: Icons.opacity; width: 16px; height: 16px; fill: tint.accent.brighter(0.3); }
-                                op-step := TouchArea { clicked => { root.step-opacity(); } }
-                            }
-                        }
-                        op-track := Rectangle {
-                            width: 74px;
-                            accessible-role: slider;
-                            accessible-label: Txt.glass-opacity;
-                            accessible-value: Math.round(glass-alpha * 100) + "%";
-                            accessible-value-minimum: 30;
-                            accessible-value-maximum: 100;
-                            accessible-value-step: 5;
-                            accessible-action-increment => { root.set-opacity(Math.min(100, Math.round(glass-alpha * 100) + 5)); }
-                            accessible-action-decrement => { root.set-opacity(Math.max(30, Math.round(glass-alpha * 100) - 5)); }
-                            property <float> frac: (glass-alpha - 0.3) / 0.7;
-                            Rectangle { y: parent.height / 2 - 1.5px; height: 3px; border-radius: 1.5px; background: #ffffff40; }
-                            Rectangle {
-                                x: parent.width * parent.frac - 7px;
-                                y: parent.height / 2 - 7px;
-                                width: 14px;
-                                height: 14px;
-                                border-radius: 7px;
-                                background: op-ta.pressed || op-ta.has-hover ? tint.accent.brighter(0.5) : tint.accent.brighter(0.3);
-                                drop-shadow-blur: 3px;
-                                drop-shadow-color: #00000066;
-                            }
-                            op-ta := TouchArea {
-                                function apply() {
-                                    root.set-opacity(Math.round(30 + 70 * Math.clamp(self.mouse-x / self.width, 0, 1)));
-                                }
-                                pointer-event(e) => { if (e.kind == PointerEventKind.down) { self.apply(); } }
-                                moved => { if (self.pressed) { self.apply(); } }
-                            }
-                        }
-                    }
-
-                }
+            GlassBar {
+                tint: root.tint;
+                fade: root.fade;
+                open: root.glass-bar-open;
+                tint-open: root.tint-open;
+                glass-alpha: root.glass-alpha;
+                area-width: parent.width;
+                tint-clicked => { root.tint-open = !root.tint-open; root.menu-open = false; }
+                set-opacity(v) => { root.set-opacity(v); }
             }
 
             // The tint list, under the glass bar (its submenu).
-            Rectangle {
-                x: parent.width - self.width - 66px;
-                y: tint-open ? 80px : 72px;
-                animate y { duration: root.fade; easing: ease-out; }
-                opacity: tint-open ? 1 : 0;
-                visible: self.opacity > 0.01;
-                animate opacity { duration: root.fade; easing: ease-out; }
-
-                width: 200px;
-                height: tint-col.preferred-height;
-                border-radius: 12px;
-                background: @linear-gradient(160deg, tint.top.with-alpha(0.97) 0%, tint.bottom.with-alpha(0.97) 100%);
-                border-width: 1px;
-                border-color: #ffffff33;
-                drop-shadow-blur: 16px;
-                drop-shadow-offset-y: 6px;
-                drop-shadow-color: #00000080;
-                tint-col := VerticalLayout {
-                    padding: 6px;
-                    accessible-role: list;
-                    for tt[i] in Tints.all: Rectangle {
-                        height: 34px;
-                        border-radius: 8px;
-                        background: Math.mod(tint-index, Tints.all.length) == i ? #ffffff26 : tta.has-hover ? #ffffff1a : transparent;
-                        accessible-role: list-item;
-                        accessible-label: i < tint-names.length ? tint-names[i] : tt.name;
-                        accessible-action-default => { root.tint-open = false; root.set-tint(i); fs.focus(); }
-                        tta := TouchArea { clicked => { root.tint-open = false; root.set-tint(i); fs.focus(); } }
-                        HorizontalLayout {
-                            padding-left: 10px;
-                            spacing: 12px;
-                            // A swatch of the tint: its gradient and accent.
-                            VerticalLayout {
-                                alignment: center;
-                                Rectangle {
-                                    width: 22px;
-                                    height: 22px;
-                                    border-radius: 11px;
-                                    background: @linear-gradient(135deg, tt.top 0%, tt.spot-a 50%, tt.accent 100%);
-                                    border-width: 1px;
-                                    border-color: #ffffff4d;
-                                }
-                            }
-                            Text { text: i < tint-names.length ? tint-names[i] : tt.name; color: #ffffff; font-size: 13px; vertical-alignment: center; }
-                        }
-                    }
-                }
+            TintList {
+                tint: root.tint;
+                fade: root.fade;
+                open: root.tint-open;
+                tint-index: root.tint-index;
+                names: root.tint-names;
+                area-width: parent.width;
+                chose(i) => { root.tint-open = false; root.set-tint(i); fs.focus(); }
             }
             // QCalc ShowTips: one tip at a time, ‹ › (or ← →) to page, the
             // start checkbox; Escape or ✕ closes it.
@@ -1327,7 +964,7 @@ export component AppWindow inherits Window {
                             spacing: 8px;
                             Icon { d: Icons.tips; fill: tint.accent.brighter(0.3); }
                             Text { text: Txt.tips-title; color: #ffffff; font-size: 15px; font-weight: 600; vertical-alignment: center; horizontal-stretch: 1; }
-                            IconButton { width: 30px; height: 30px; icon: Icons.close; spoken: Txt.close; accent: tint.accent; clicked => { root.press("tips-close"); fs.focus(); } }
+                            IconButton { width: 30px; height: 30px; icon: Icons.close; spoken: UiTxt.close; accent: tint.accent; clicked => { root.press("tips-close"); fs.focus(); } }
                         }
                         Rectangle { height: 1px; background: #ffffff26; }
                         VerticalLayout {
@@ -1374,92 +1011,25 @@ export component AppWindow inherits Window {
             if confirm-id != "": TouchArea {
                 clicked => { root.confirm-chose(root.confirm-id, false); root.confirm-id = ""; fs.focus(); }
             }
-            Rectangle {
-                x: (parent.width - self.width) / 2;
-                y: (parent.height - self.height) / 2 + (confirm-id != "" ? 0px : 12px);
-                animate y { duration: root.fade; easing: ease-out; }
-                opacity: confirm-id != "" ? 1 : 0;
-                visible: self.opacity > 0.01;
-                animate opacity { duration: root.fade; easing: ease-out; }
-
-                width: min(parent.width - 48px, 320px);
-                height: conf-col.preferred-height;
-                border-radius: 12px;
-                background: @linear-gradient(160deg, tint.top.with-alpha(0.98) 0%, tint.bottom.with-alpha(0.98) 100%);
-                border-width: 1px;
-                border-color: #ffffff33;
-                drop-shadow-blur: 20px;
-                drop-shadow-offset-y: 8px;
-                drop-shadow-color: #00000099;
-                accessible-role: groupbox;
-                accessible-label: confirm-title;
-                TouchArea {}
-                conf-col := VerticalLayout {
-                    padding: 18px;
-                    padding-bottom: 10px;
-                    spacing: 12px;
-                    if confirm-title != "": Text { text: confirm-title; color: #ffffff; font-size: 16px; font-weight: 600; wrap: word-wrap; }
-                    Text { text: confirm-text; color: #ffffffd9; font-size: 14px; wrap: word-wrap; }
-                    conf-keys := FocusScope {
-                        height: 36px;
-                        key-pressed(e) => {
-                            if (e.text == Key.Escape) { root.confirm-chose(root.confirm-id, false); root.confirm-id = ""; fs.focus(); return accept; }
-                            if (e.text == Key.Return) { root.confirm-chose(root.confirm-id, root.confirm-yes); root.confirm-id = ""; fs.focus(); return accept; }
-                            if (e.text == Key.LeftArrow || e.text == Key.RightArrow || e.text == Key.Tab) { root.confirm-yes = !root.confirm-yes; return accept; }
-                            if (e.text == "y" || e.text == "Y") { root.confirm-chose(root.confirm-id, true); root.confirm-id = ""; fs.focus(); return accept; }
-                            if (e.text == "n" || e.text == "N") { root.confirm-chose(root.confirm-id, false); root.confirm-id = ""; fs.focus(); return accept; }
-                            reject
-                        }
-                        HorizontalLayout {
-                            alignment: end;
-                            spacing: 8px;
-                            for b in [{ yes: false, label: Txt.no }, { yes: true, label: Txt.yes }]: Rectangle {
-                                width: max(64px, bl.preferred-width + 24px);
-                                border-radius: 8px;
-                                background: bt.has-hover ? #ffffff26 : root.confirm-yes == b.yes ? #ffffff1a : transparent;
-                                border-width: root.confirm-yes == b.yes ? 1px : 0px;
-                                border-color: tint.accent.with-alpha(0.8);
-                                accessible-role: button;
-                                accessible-label: b.label;
-                                accessible-action-default => { root.confirm-chose(root.confirm-id, b.yes); root.confirm-id = ""; fs.focus(); }
-                                bl := Text { text: b.label; color: tint.accent.brighter(0.4); font-size: 14px; font-weight: 600; horizontal-alignment: center; vertical-alignment: center; }
-                                bt := TouchArea { clicked => { root.confirm-chose(root.confirm-id, b.yes); root.confirm-id = ""; fs.focus(); } }
-                            }
-                        }
-                    }
-                }
+            confirm := ConfirmDialog {
+                tint: root.tint;
+                fade: root.fade;
+                open: root.confirm-id != "";
+                title: root.confirm-title;
+                text: root.confirm-text;
+                yes <=> root.confirm-yes;
+                area-width: parent.width;
+                area-height: parent.height;
+                chose(b) => { root.confirm-chose(root.confirm-id, b); root.confirm-id = ""; fs.focus(); }
             }
 
             // Key tooltips (QCalc): the shortcut keys above a hovered key, the
             // action a long or shifted press ran over the key for 1 s.
-            Rectangle {
-                opacity: Tip.text != "" ? 1 : 0;
-                visible: self.opacity > 0.01;
-                animate opacity { duration: root.fade; easing: ease-out; }
-
-                x: clamp(Tip.x - self.width / 2, 4px, parent.width - self.width - 4px);
-                y: clamp(Tip.below ? Tip.y + 4px : Tip.kind == 0 ? Tip.y - self.height - 4px : Tip.y - self.height / 2, 4px, parent.height - self.height - 4px);
-                width: min(tip-label.preferred-width + 20px, parent.width - 8px);
-                accessible-role: text;
-                accessible-label: tip-last;
-                height: tip-label.preferred-height + 10px;
-                border-radius: Tip.kind == 0 ? 6px : 10px;
-                // The tint's glass, near opaque, edged with its accent.
-                background: Tip.kind == 0
-                    ? @linear-gradient(160deg, tint.top.mix(tint.accent, 0.8).with-alpha(0.97) 0%, tint.bottom.mix(tint.accent, 0.8).with-alpha(0.97) 100%)
-                    : tint.accent.mix(tint.top, 0.35).with-alpha(0.96);
-                border-width: Tip.kind == 0 ? 1px : 2px;
-                border-color: Tip.kind == 0 ? tint.accent.with-alpha(0.7) : tint.accent.brighter(0.3);
-                drop-shadow-blur: 6px;
-                drop-shadow-color: #00000066;
-                tip-label := Text {
-                    text: tip-last;
-                    color: Tip.kind == 0 ? tint.accent.brighter(0.6) : #ffffff;
-                    font-size: Tip.kind == 0 ? 12px : 16px;
-                    wrap: word-wrap;
-                    horizontal-alignment: center;
-                    vertical-alignment: center;
-                }
+            KeyTooltip {
+                tint: root.tint;
+                fade: root.fade;
+                area-width: parent.width;
+                area-height: parent.height;
             }
 
             // Screen reader: polite live region with the completed result.
@@ -1472,44 +1042,11 @@ export component AppWindow inherits Window {
             }
 
             // Toasts, top centre (QCalc: Notify at the top, 2 s; Undo 8 s).
-            VerticalLayout {
-                x: (parent.width - self.width) / 2;
-                y: 40px;
-                width: min(parent.width - 32px, 340px);
-                height: self.preferred-height;
-                spacing: 6px;
-                for t in toasts: Rectangle {
-                    // Fades in when it comes and out before it goes.
-                    property <bool> shown;
-                    init => { self.shown = true; }
-                    opacity: self.shown && !t.leaving ? 1 : 0;
-                    animate opacity { duration: root.fade; easing: ease-out; }
-                    height: max(40px, tl.preferred-height + 16px);
-                    border-radius: 8px;
-                    background: t.kind == 1 ? #c62828f0 : t.kind == 2 ? #ef6c00f0 : #2e7d32f0;
-                    drop-shadow-blur: 8px;
-                    drop-shadow-color: #00000066;
-                    accessible-role: text;
-                    // QCalc: role status (polite), errors and Undo alert.
-                    accessible-live-region: t.kind == 0 ? AccessibleLiveness.polite : AccessibleLiveness.assertive;
-                    accessible-label: t.text;
-                    HorizontalLayout {
-                        padding-left: 14px;
-                        padding-right: 8px;
-                        spacing: 8px;
-                        tl := Text { text: t.text; color: #ffffff; font-size: 13px; wrap: word-wrap; vertical-alignment: center; horizontal-alignment: center; }
-                        if t.action != "": Rectangle {
-                            width: at.preferred-width + 20px;
-                            border-radius: 6px;
-                            background: ab.has-hover ? #ffffff33 : transparent;
-                            accessible-role: button;
-                            accessible-label: at.text;
-                            accessible-action-default => { root.toast-action(t.id, t.action); }
-                            at := Text { text: Txt.undo; color: #ffffff; font-size: 13px; font-weight: 700; horizontal-alignment: center; vertical-alignment: center; }
-                            ab := TouchArea { clicked => { root.toast-action(t.id, t.action); } }
-                        }
-                    }
-                }
+            ToastStack {
+                fade: root.fade;
+                toasts: root.toasts;
+                area-width: parent.width;
+                action(id, a) => { root.toast-action(id, a); }
             }
 
             // Lists over the keypad: units, currencies, tints, functions.

@@ -1534,6 +1534,7 @@ dependencies = [
  "arboard",
  "glasslet-calc-core",
  "glasslet-shell",
+ "glasslet-ui",
  "libc",
  "raw-window-handle",
  "slint",
@@ -1560,6 +1561,10 @@ dependencies = [
  "slint",
  "x11rb",
 ]
+
+[[package]]
+name = "glasslet-ui"
+version = "0.2.2"
 
 [[package]]
 name = "glob"

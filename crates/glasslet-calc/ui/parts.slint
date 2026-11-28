@@ -1,4 +1,4 @@
-import { Icons } from "icons.slint";
+import { Icons, Tip } from "@glasslet-ui/shell.slint";
 // Glasslet — a glass-panel calculator.
 // The view only: all arithmetic lives in glasslet-calc-core.
 //
@@ -7,11 +7,9 @@ import { Icons } from "icons.slint";
 
 // Interface text, set from Rust in the chosen language (English here).
 export global Txt {
-    in property <string> add-favorite: "Add to favorites";
     in property <string> change-tint: "Change tint, now ";
     in property <string> clear: "Clear";
     in property <string> clear-history: "Clear history";
-    in property <string> close: "Close";
     in property <string> converted: "Converted, ";
     in property <string> copy: "Copy";
     in property <string> copy-result: "Copy result";
@@ -19,16 +17,12 @@ export global Txt {
     in property <string> help: "Help";
     in property <string> about: "About";
     in property <string> back: "Back";
-    in property <string> menu: "Menu";
-    in property <string> glass-opacity: "Glass opacity";
-    in property <string> color-theme: "Color theme";
     in property <string> csv: "CSV ⤓";
     in property <string> delete: "Delete";
     in property <string> delete-record: "Delete record";
     in property <string> display: "Display";
     in property <string> edit-memo: "Edit memo";
     in property <string> export-csv: "Export history as CSV";
-    in property <string> favorite: "Favorite, ";
     in property <string> formula: "Formula";
     in property <string> formula-hint: "Space: type a formula";
     in property <string> hide-history: "Hide history";
@@ -37,21 +31,15 @@ export global Txt {
     in property <string> import: "Import history or settings from the clipboard";
     in property <string> memo: "Memo";
     in property <string> memory: "Memory ";
-    in property <string> minimize: "Minimize";
     in property <string> no-history: "No history";
-    in property <string> on-top-off: "Always on top, off";
-    in property <string> on-top-on: "Always on top, on";
-    in property <string> remove-favorite: "Remove from favorites";
     in property <string> result: "Result ";
     in property <string> search: "Search";
     in property <string> search-history: "Search history";
-    in property <string> search-in: "Search ";
     in property <string> settings: "Settings";
     in property <string> settings-word: "settings";
     in property <string> shift-locked: "Shift locked";
     in property <string> shift-on: "Shift on";
     in property <string> show-history: "Show history";
-    in property <string> undo: "Undo";
     in property <string> undo-delete: "Undo delete";
     in property <string> use: "Use";
     in property <string> use-result: "Use this result";
@@ -64,9 +52,6 @@ export global Txt {
     in property <string> text-bigger: "Larger text";
     in property <string> text-smaller: "Smaller text";
     in property <string> text-size: "Text size";
-    in property <string> yes: "Yes";
-    in property <string> glass-controls: "Tint, opacity and always on top";
-    in property <string> close-window: "Close window";
     in property <string> tips: "Tips";
     in property <string> cap-calc: "Calculator";
     in property <string> cap-unit: "Unit Converter";
@@ -81,7 +66,6 @@ export global Txt {
     in property <string> prev-tip: "Previous tip";
     in property <string> next-tip: "Next tip";
     in property <string> show-tips-on-start: "Show tips on start";
-    in property <string> no: "No";
 }
 
 export struct KeyDef {
@@ -127,15 +111,6 @@ export struct ConvButton {
     caption: string,
 }
 
-// One choice in the picker.
-export struct PickItem {
-    id: string,
-    label: string,
-    detail: string,
-    // Favorites come first; -1 = this list has no favorites.
-    fav: int,
-}
-
 export struct ModeTab {
     id: string,
     label: string,
@@ -154,239 +129,6 @@ export struct HistoryItem {
     expr-st: styled-text,
     result-st: styled-text,
     time-st: styled-text,
-}
-
-// A small text button on glass.
-export component SmallButton inherits Rectangle {
-    in property <string> text;
-    in property <string> spoken: text;
-    callback clicked;
-    accessible-role: button;
-    accessible-label: spoken;
-    accessible-action-default => { root.clicked(); }
-    height: 30px;
-    min-width: 30px;
-    border-radius: 10px;
-    background: #ffffff.with-alpha(t.pressed ? 0.24 : t.has-hover ? 0.16 : 0.09);
-    border-width: 1px;
-    border-color: #ffffff26;
-    HorizontalLayout {
-        padding-left: 10px;
-        padding-right: 10px;
-        Text { text: root.text; color: #ffffffe6; font-size: 12px; vertical-alignment: center; horizontal-alignment: center; }
-    }
-    t := TouchArea { clicked => { root.clicked(); } }
-}
-
-// A searchable list over the keypad: categories, units, currencies.
-export component Picker inherits Rectangle {
-    in property <string> title;
-    in property <[PickItem]> items;
-    in property <string> current;
-    in property <color> accent;
-    in property <brush> base;
-    in-out property <int> highlight: 0;
-    callback chose(string);
-    callback star(string);
-    callback query-edited(string);
-    callback cancel;
-    public function focus-search() { search.text = ""; search.focus(); }
-
-    accessible-role: list;
-    accessible-label: title;
-    border-radius: 24px;
-    TouchArea {}
-    Rectangle { border-radius: parent.border-radius; background: base; }
-    Rectangle {
-        border-radius: parent.border-radius;
-        background: @linear-gradient(160deg, #ffffff24 0%, #ffffff0d 100%);
-        border-width: 1px;
-        border-color: #ffffff33;
-    }
-    keys := FocusScope {
-        // Before the search box sees them: arrows move, Escape closes.
-        capture-key-pressed(event) => {
-            if (event.text == Key.DownArrow) {
-                root.highlight = min(root.highlight + 1, root.items.length - 1);
-                scroller.content-y = min(scroller.content-y, scroller.height - (root.highlight + 1) * 40px);
-                return accept;
-            }
-            if (event.text == Key.UpArrow) {
-                root.highlight = max(root.highlight - 1, 0);
-                scroller.content-y = max(scroller.content-y, -root.highlight * 40px);
-                return accept;
-            }
-            if (event.text == Key.Escape) { root.cancel(); return accept; }
-            // `*` stars the highlighted item (QCalc favorites).
-            if (event.text == "*" && root.items.length > 0 && root.items[root.highlight].fav >= 0) {
-                root.star(root.items[root.highlight].id);
-                return accept;
-            }
-            reject
-        }
-        VerticalLayout {
-            padding: 12px;
-            spacing: 8px;
-            HorizontalLayout {
-                spacing: 6px;
-                Text { text: title; color: #ffffffcc; font-size: 13px; vertical-alignment: center; }
-                Rectangle {
-                    height: 30px;
-                    border-radius: 10px;
-                    background: #00000033;
-                    border-width: 1px;
-                    border-color: accent.with-alpha(0.7);
-                    search := TextInput {
-                        x: 10px;
-                        width: parent.width - 20px;
-                        color: #ffffff;
-                        font-size: 13px;
-                        vertical-alignment: center;
-                        single-line: true;
-                        accessible-label: Txt.search-in + title;
-                        edited => { root.highlight = 0; root.query-edited(self.text); }
-                        accepted => {
-                            if (root.items.length > 0) { root.chose(root.items[root.highlight].id); }
-                        }
-                    }
-                }
-                SmallButton { text: "×"; spoken: Txt.close; clicked => { root.cancel(); } }
-            }
-            scroller := Flickable {
-                content-height: rows.preferred-height;
-                rows := VerticalLayout {
-                    alignment: start;
-                    for it[i] in items: Rectangle {
-                        height: 40px;
-                        border-radius: 12px;
-                        background: i == root.highlight ? accent.with-alpha(0.3) : it.id == root.current ? #ffffff1f : t.has-hover ? #ffffff12 : transparent;
-                        accessible-role: list-item;
-                        accessible-label: (it.fav == 1 ? Txt.favorite : "") + it.label + (it.detail == "" ? "" : ", " + it.detail);
-                        accessible-action-default => { root.chose(it.id); }
-                        t := TouchArea { clicked => { root.chose(it.id); } }
-                        HorizontalLayout {
-                            padding-left: 12px;
-                            padding-right: 12px;
-                            spacing: 10px;
-                            // Drawn, not ★/☆ text: Windows' fonts lack them.
-                            if it.fav >= 0: Rectangle {
-                                width: 18px;
-                                Path {
-                                    y: (parent.height - 18px) / 2;
-                                    width: 18px;
-                                    height: 18px;
-                                    viewbox-width: 24;
-                                    viewbox-height: 24;
-                                    commands: it.fav == 1 ? Icons.star : Icons.star-border;
-                                    fill: it.fav == 1 ? accent : #ffffff59;
-                                }
-                                accessible-role: button;
-                                accessible-label: it.fav == 1 ? Txt.remove-favorite : Txt.add-favorite;
-                                accessible-action-default => { root.star(it.id); }
-                                TouchArea { clicked => { root.star(it.id); } }
-                            }
-                            Text { text: it.label; color: #ffffff; font-size: 15px; vertical-alignment: center; horizontal-stretch: 0; }
-                            Text { horizontal-stretch: 1; text: it.detail; color: #ffffff8c; font-size: 12px; vertical-alignment: center; horizontal-alignment: right; overflow: elide; }
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-// The one tooltip on screen (QCalc's ToolTip and q-tooltip): any element
-// writes it, the window draws it. Kind 0: on hover, yellow, until the
-// pointer leaves. Kind 1: the action a key ran, over the key for 1 s.
-// x, y: the anchor's top middle in the window (its bottom middle when
-// `below`, for the header buttons).
-export global Tip {
-    in-out property <string> text;
-    in-out property <int> kind;
-    in-out property <length> x;
-    in-out property <length> y;
-    in-out property <bool> below;
-    // Bumped by each action tip, so the window restarts its 1 s timer.
-    in-out property <int> seq;
-    public function hover(t: string, ax: length, ay: length, under: bool) {
-        self.text = t;
-        self.kind = 0;
-        self.x = ax;
-        self.y = ay;
-        self.below = under;
-    }
-    public function act(t: string, ax: length, ay: length) {
-        self.text = t;
-        self.kind = 1;
-        self.x = ax;
-        self.y = ay;
-        self.below = false;
-        self.seq += 1;
-    }
-    // Hide a hover tip (`t` = "" for any, else only that text).
-    public function unhover(t: string) {
-        if (self.kind == 0 && (t == "" || self.text == t)) {
-            self.text = "";
-        }
-    }
-}
-
-// One tint of glass. The tint name in the header (or `p`) cycles them.
-export struct Tint {
-    name: string,
-    top: color,
-    bottom: color,
-    spot-a: color,
-    spot-b: color,
-    spot-c: color,
-    accent: color,
-}
-
-export global Tints {
-    out property <[Tint]> all: [
-        { name: "aurora", top: #2a1452, bottom: #0d3a4f, spot-a: #b44be0, spot-b: #1ec8d2, spot-c: #f05096, accent: #3cc8e6 },
-        { name: "ember",  top: #3a1220, bottom: #3b2410, spot-a: #ff6a3d, spot-b: #ffb347, spot-c: #e0407a, accent: #ff8a4c },
-        { name: "lagoon", top: #0b2a3a, bottom: #0b3b2e, spot-a: #2ed3b7, spot-b: #3a8dff, spot-c: #9be15d, accent: #2ed3b7 },
-        { name: "dusk",   top: #1a1a2e, bottom: #2e1a3a, spot-a: #7f7fd5, spot-b: #e0a3ff, spot-c: #86a8e7, accent: #9a8cff },
-        // QCalc's themes as glass (its default → "default", etc.).
-        { name: "default", top: #112d19, bottom: #1d3b26, spot-a: #1b5e20, spot-b: #9ccc65, spot-c: #00acc1, accent: #9ccc65 },
-        { name: "azalea", top: #570f31, bottom: #4f2439, spot-a: #c2185b, spot-b: #e91e63, spot-c: #e91e63, accent: #f48fb1 },
-        { name: "autumn", top: #332526, bottom: #533d25, spot-a: #6d4c41, spot-b: #8d6e63, spot-c: #ffb74d, accent: #ffb74d },
-        { name: "forest", top: #1d4124, bottom: #1b3723, spot-a: #388e3c, spot-b: #43a047, spot-c: #66bb6a, accent: #43a047 },
-        { name: "ocean", top: #103763, bottom: #1e3d41, spot-a: #1976d2, spot-b: #2196f3, spot-c: #42a5f5, accent: #2196f3 },
-        { name: "amethyst", top: #39124f, bottom: #3a1c46, spot-a: #7b1fa2, spot-b: #9c27b0, spot-c: #ab47bc, accent: #ce93d8 },
-        { name: "slate", top: #29343e, bottom: #2b323c, spot-a: #546e7a, spot-b: #78909c, spot-c: #90a4ae, accent: #78909c },
-        { name: "grey", top: #212127, bottom: #2a2a31, spot-a: #424242, spot-b: #bdbdbd, spot-c: #9e9e9e, accent: #bdbdbd },
-        { name: "highcontrast", top: #000000, bottom: #000000, spot-a: #000000, spot-b: #000000, spot-c: #000000, accent: #ffd600 },
-    ];
-}
-
-// A round title-bar button.
-export component WindowButton inherits Rectangle {
-    in property <string> text;
-    in property <string> spoken;
-    in property <bool> lit;
-    in property <bool> danger;
-    in property <color> accent;
-    callback clicked;
-    accessible-role: button;
-    accessible-label: spoken;
-    accessible-action-default => { root.clicked(); }
-    width: 24px;
-    height: 24px;
-    y: 2px;
-    border-radius: 12px;
-    background: t.has-hover ? (danger ? #ff5f6dcc : #ffffff2e) : lit ? accent.with-alpha(0.35) : #ffffff12;
-    animate background { duration: 110ms; }
-    Text {
-        text: root.text;
-        color: #ffffffd9;
-        font-size: 12px;
-        horizontal-alignment: center;
-        vertical-alignment: center;
-    }
-    @children
-    t := TouchArea { clicked => { root.clicked(); } }
 }
 
 export component GlassKey inherits Rectangle {

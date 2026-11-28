@@ -9,7 +9,7 @@ Glasslet의 주목할 만한 변경 사항을 모두 여기에 적어요.
 ## [Unreleased]
 
 ### 바뀜
-- Glasslet이 **Glasslet Calc**가 됐어요. Glasslet Suite의 첫 앱이에요. 명령은 `glasslet-calc`, 앱 ID는 `io.github.from104.glasslet.calc`, 패키지 이름은 `glasslet-calc`예요(deb와 rpm은 `glasslet`을 대신하고, `/usr/bin/glasslet`은 한 릴리스 동안 링크로 남아요). 옛 ID로 만든 작업표시줄 고정이나 자동 시작 항목은 다시 만들어야 할 수 있어요.
+- Glasslet이 **Glasslet Calc**가 됐어요. Glasslet Suite의 첫 앱이에요. 명령은 `glasslet-calc`, 앱 ID는 `io.github.from104.glasslet.calc`, 패키지 이름은 `glasslet-calc`예요(deb와 rpm은 `glasslet`을 대신하고, `/usr/bin/glasslet`은 한 릴리스 동안 링크로 남아요). 옛 ID로 만든 작업표시줄 고정이나 자동 시작 항목은 다시 만들어야 할 수 있어요. Flatpak과 Snap은 옛 앱 옆에 새 앱으로 깔리고 설정 폴더도 따로라서, 0.2의 설정과 기록 없이 시작해요(0.2에서 내보낸 뒤 가져오면 돼요).
 - 설정, 기록, 환율은 이제 설정 폴더 안의 `calc/`에 있어요(`~/.config/glasslet/calc/`, `%APPDATA%\glasslet\calc\`). 처음 켤 때 0.2의 파일을 그리로 복사하고 원본은 그대로 둬서, 0.2도 계속 열 수 있어요.
 - 안에서는 창의 부품(타이틀 바, 메뉴, 유리 바, 대화상자, 토스트)과 플랫폼 코드를 공용 crate `glasslet-ui`, `glasslet-shell`로 옮겼어요. 보이는 것과 동작은 그대로예요.
 

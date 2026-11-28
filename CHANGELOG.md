@@ -9,7 +9,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 ## [Unreleased]
 
 ### Changed
-- Glasslet is now **Glasslet Calc**, the first app of the Glasslet Suite: the command is `glasslet-calc`, the app id `io.github.from104.glasslet.calc`, and the packages are named `glasslet-calc` (the deb and rpm replace `glasslet`; `/usr/bin/glasslet` stays as a link for one release). A taskbar pin or autostart entry made for the old id may need to be made again.
+- Glasslet is now **Glasslet Calc**, the first app of the Glasslet Suite: the command is `glasslet-calc`, the app id `io.github.from104.glasslet.calc`, and the packages are named `glasslet-calc` (the deb and rpm replace `glasslet`; `/usr/bin/glasslet` stays as a link for one release). A taskbar pin or autostart entry made for the old id may need to be made again. The Flatpak and Snap are new apps beside the old ones and keep their own config folders, so they start without the 0.2 settings and history (export them from 0.2 and import them).
 - Settings, history and rates now live in `calc/` inside the config folder (`~/.config/glasslet/calc/`, `%APPDATA%\glasslet\calc\`). The first start copies the 0.2 files there and leaves the originals, so 0.2 still opens them.
 - Inside, the window's parts (title bar, menus, glass bar, dialogs, toasts) and the platform code moved into the shared crates `glasslet-ui` and `glasslet-shell`. Nothing looks or works differently.
 

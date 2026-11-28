@@ -28,6 +28,8 @@ export component IconButton inherits Rectangle {
     in property <bool> active;
     in property <color> accent;
     in property <bool> enabled: true;
+    // The pointer is over it.
+    out property <bool> hovered: t.has-hover;
     callback clicked;
     accessible-role: button;
     accessible-label: spoken;

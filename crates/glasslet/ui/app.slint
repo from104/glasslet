@@ -537,7 +537,28 @@ export component AppWindow inherits Window {
     in property <[DocLine]> doc;
     callback page-chose(string);
     callback page-search(string);
-    out property <bool> wide: self.width >= 660px;
+    // Windows freezes the app while the user drags the window's edge (a
+    // modal size loop), so a narrow ↔ wide change there plays its transition
+    // once the size has been still for 150 ms, instead of during the freeze
+    // where it would be lost. Set from Rust on Windows.
+    in property <bool> settle-layout;
+    property <bool> wide-now: self.width >= 660px;
+    property <bool> wide-settled;
+    out property <bool> wide: settle-layout ? wide-settled : wide-now;
+    changed width => {
+        if (settle-layout) {
+            settle-timer.running = true;
+            settle-timer.restart();
+        }
+    }
+    settle-timer := Timer {
+        interval: 150ms;
+        running: false;
+        triggered => {
+            self.running = false;
+            root.wide-settled = root.wide-now;
+        }
+    }
     // The history search bar, opened from the header (QCalc's 🔍).
     in-out property <bool> search-shown;
     property <string> search-text;
@@ -1492,5 +1513,8 @@ export component AppWindow inherits Window {
         }
     }
 
-    init => { fs.focus(); }
+    init => {
+        self.wide-settled = self.wide-now;
+        fs.focus();
+    }
 }

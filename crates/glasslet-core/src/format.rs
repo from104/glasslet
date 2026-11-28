@@ -127,6 +127,9 @@ pub struct Prefs {
     pub memory: Option<String>,
     pub tint: i32,
     pub window: Option<(u32, u32)>,
+    /// Where the window was (physical pixels, top left), where the platform
+    /// can tell (not native Wayland).
+    pub window_pos: Option<(i32, i32)>,
     pub history_open: bool,
     pub mode: Mode,
     pub radix: RadixPrefs,
@@ -301,6 +304,7 @@ impl Default for Prefs {
             memory: None,
             tint: 0,
             window: None,
+            window_pos: None,
             history_open: false,
             mode: Mode::Standard,
             radix: RadixPrefs::default(),
@@ -470,6 +474,9 @@ impl Prefs {
             if let (Some(w), Some(h)) = (int(g.get("width")), int(g.get("height"))) {
                 self.window = Some((w.clamp(200, 10_000) as u32, h.clamp(200, 10_000) as u32));
             }
+            if let (Some(x), Some(y)) = (int(g.get("x")), int(g.get("y"))) {
+                self.window_pos = Some((x.clamp(-100_000, 100_000) as i32, y.clamp(-100_000, 100_000) as i32));
+            }
             if let Some(b) = g.get("animations").and_then(Value::as_bool) {
                 self.animations = b;
             }
@@ -506,6 +513,10 @@ impl Prefs {
         g.insert("keyHints".into(), json!(self.key_hints));
         g.insert("animations".into(), json!(self.animations));
         g.insert("showTips".into(), json!(self.show_tips));
+        if let Some((x, y)) = self.window_pos {
+            g.insert("x".into(), json!(x));
+            g.insert("y".into(), json!(y));
+        }
         if let Some((w, h)) = self.window {
             g.insert("width".into(), json!(w));
             g.insert("height".into(), json!(h));
@@ -741,6 +752,7 @@ mod tests {
             memory: Some("42.5".into()),
             tint: 2,
             window: Some((720, 680)),
+            window_pos: Some((-40, 120)),
             history_open: true,
             mode: Mode::Radix,
             radix: RadixPrefs { source: 2, target: 8, word_size: 0, show: false, prefix: true },

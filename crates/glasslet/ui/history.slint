@@ -17,6 +17,9 @@ export component HistoryRow inherits Rectangle {
     callback memo(string);
     property <bool> editing;
     property <bool> held;
+    // The pointer is on this record (or its memo is being edited): only then
+    // its ⋮ and memo buttons show (기현님).
+    property <bool> hot: touch.has-hover || bottom-touch.has-hover || more.hovered || memo-btn.hovered || editing;
     // One line of memo; longer ones are cut (QCalc then shows a tooltip).
     property <bool> memo-cut: item.memo.character-count * text-size * 0.6 > root.width - 20px;
 
@@ -25,7 +28,7 @@ export component HistoryRow inherits Rectangle {
     accessible-action-default => { root.menu(self.absolute-position.x + self.width / 2, self.absolute-position.y + 20px); }
 
     border-radius: 14px;
-    background: touch.has-hover ? #ffffff12 : #ffffff00;
+    background: root.hot ? #ffffff12 : #ffffff00;
     animate background { duration: 110ms; }
 
     // QCalc: a memo cut short shows in full after 1 s of hover.
@@ -147,10 +150,15 @@ export component HistoryRow inherits Rectangle {
                 }
             }
         }
-        HorizontalLayout {
-            height: 30px;
+        bottom := Rectangle {
+          height: 30px;
+          // Hover anywhere on the row's lower line counts too.
+          bottom-touch := TouchArea {}
+          HorizontalLayout {
             spacing: 0px;
             more := IconButton {
+                opacity: root.hot ? 1 : 0;
+                animate opacity { duration: 120ms; }
                 width: 30px;
                 height: 30px;
                 icon: Icons.more-vert;
@@ -158,7 +166,9 @@ export component HistoryRow inherits Rectangle {
                 accent: accent;
                 clicked => { root.menu(self.absolute-position.x + self.width, self.absolute-position.y + self.height); }
             }
-            IconButton {
+            memo-btn := IconButton {
+                opacity: root.hot ? 1 : 0;
+                animate opacity { duration: 120ms; }
                 width: 30px;
                 height: 30px;
                 icon: Icons.edit-note;
@@ -173,6 +183,7 @@ export component HistoryRow inherits Rectangle {
                 default-font-size: max(10px, text-size * 0.75);
                 vertical-alignment: center;
             }
+          }
         }
     }
 }

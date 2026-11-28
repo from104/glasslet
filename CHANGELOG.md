@@ -8,6 +8,17 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [0.2.2] 2026-11-29
+
+### Changed
+
+- History: a record's ⋮ and memo buttons show only while the pointer is on it
+
+### Fixed
+
+- The window comes back at the size and place it had when the app closed; they are also kept every two seconds when they change, so a crash or logout loses little (place: not on native Wayland)
+- Windows: the narrow ↔ wide transition is played once the window's edge is let go, instead of being lost while Windows holds the app during the drag
+
 ## [0.2.1] 2026-11-28
 
 ### Changed

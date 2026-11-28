@@ -1839,7 +1839,8 @@ fn setting(app: &mut App, id: &str) -> Option<String> {
         }
         "reset-yes" => {
             let window = app.prefs.window;
-            app.prefs = Prefs { window, ..Prefs::default() };
+            let window_pos = app.prefs.window_pos;
+            app.prefs = Prefs { window, window_pos, ..Prefs::default() };
             app.lang_changed = true;
             app.shift = Shift::default();
             app.apply_mode();
@@ -2233,9 +2234,37 @@ fn remember_size(app: &Rc<RefCell<App>>, ui: &AppWindow) {
 }
 
 fn remember(app: &mut App, ui: &AppWindow) {
-    let size = ui.window().size().to_logical(ui.window().scale_factor());
-    app.prefs.window = Some((size.width.round() as u32, size.height.round() as u32));
+    let (size, pos) = window_geometry(ui);
+    app.prefs.window = Some(size);
+    if pos.is_some() {
+        app.prefs.window_pos = pos;
+    }
     app.save();
+}
+
+/// The window's logical size and, where the platform tells (not native
+/// Wayland), its top-left position in physical pixels.
+fn window_geometry(ui: &AppWindow) -> ((u32, u32), Option<(i32, i32)>) {
+    use slint::winit_030::WinitWindowAccessor;
+    let size = ui.window().size().to_logical(ui.window().scale_factor());
+    let pos = ui.window().with_winit_window(|w| w.outer_position().ok().map(|p| (p.x, p.y))).flatten();
+    ((size.width.round() as u32, size.height.round() as u32), pos)
+}
+
+/// Put the window back where it was, if that place is on a screen now.
+fn restore_position(ui: &AppWindow, pos: (i32, i32)) {
+    use slint::winit_030::WinitWindowAccessor;
+    use slint::winit_030::winit::dpi::PhysicalPosition;
+    ui.window().with_winit_window(|w| {
+        // At least 40 px of the title bar must be on some monitor.
+        let on_screen = w.available_monitors().any(|m| {
+            let (mp, ms) = (m.position(), m.size());
+            pos.0 + 40 > mp.x && pos.0 < mp.x + ms.width as i32 - 40 && pos.1 >= mp.y - 10 && pos.1 < mp.y + ms.height as i32 - 40
+        });
+        if on_screen {
+            w.set_outer_position(PhysicalPosition::new(pos.0, pos.1));
+        }
+    });
 }
 
 /// The help page, written for Glasslet after QCalc's HelpPage.
@@ -2867,7 +2896,42 @@ fn main() -> Result<(), slint::PlatformError> {
         let mut a = app.borrow_mut();
         a.tips_open = a.prefs.show_tips;
     }
+    ui.set_settle_layout(cfg!(windows) || std::env::var_os("GLASSLET_SETTLE_LAYOUT").is_some());
     refresh(&ui, &app.borrow(), None, None);
+    // The window's place and size come back once it is on screen (before,
+    // the platform has no window to move), and are kept every two seconds
+    // when they change, so a crash, a logout or a kill loses little.
+    let (saved_size, saved_pos) = (app.borrow().prefs.window, app.borrow().prefs.window_pos);
+    for ms in [30, 300] {
+        let weak = ui.as_weak();
+        slint::Timer::single_shot(Duration::from_millis(ms), move || {
+            let Some(ui) = weak.upgrade() else { return };
+            if let Some((w, h)) = saved_size {
+                ui.window().set_size(slint::LogicalSize::new(w as f32, h as f32));
+            }
+            if let Some(p) = saved_pos {
+                restore_position(&ui, p);
+            }
+        });
+    }
+    let keeper = slint::Timer::default();
+    keeper.start(slint::TimerMode::Repeated, Duration::from_secs(2), {
+        let app = app.clone();
+        let weak = ui.as_weak();
+        let mut last = None;
+        move || {
+            let Some(ui) = weak.upgrade() else { return };
+            let now = window_geometry(&ui);
+            if std::env::var_os("GLASSLET_DEBUG_KEYS").is_some() {
+                eprintln!("geometry {now:?} physical {:?} scale {}", ui.window().size(), ui.window().scale_factor());
+            }
+            // The first look only records where it starts.
+            if last.is_some() && last != Some(now) {
+                remember(&mut app.borrow_mut(), &ui);
+            }
+            last = Some(now);
+        }
+    });
     ui.run()
 }
 

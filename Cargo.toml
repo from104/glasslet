@@ -3,7 +3,7 @@ resolver = "2"
 members = ["crates/glasslet-core", "crates/glasslet"]
 
 [workspace.package]
-version = "0.2.1"
+version = "0.2.2"
 edition = "2024"
 license = "MIT"
 repository = "https://github.com/from104/glasslet"

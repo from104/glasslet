@@ -21,7 +21,7 @@ use glasslet_calc_core::radix;
 use glasslet_calc_core::units;
 use glasslet_calc_core::formula::{self, Input};
 use glasslet_calc_core::{BinaryOp, Calculator, Notice, RecordKind};
-use glasslet_shell::paths::{config_dir, export_dir, write_atomic};
+use glasslet_shell::paths::{app_config_dir, export_dir, write_atomic};
 use glasslet_shell::time::{date_of, datetime, now_ms};
 use glasslet_shell::window::{kde_blur_behind, x11_keep_contents};
 use glasslet_shell::{choose_display_server, open_url};
@@ -500,7 +500,7 @@ impl App {
             query: String::new(),
             saved: Default::default(),
             clipboard: None,
-            dir: config_dir(),
+            dir: app_config_dir("calc", &[SETTINGS, HISTORY, RATES]),
             picker: None,
             pick_query: String::new(),
             focus_picker: false,

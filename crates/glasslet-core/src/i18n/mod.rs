@@ -81,7 +81,8 @@ pub fn lang() -> &'static str {
 }
 
 /// The system language from the environment (`LC_ALL`, `LC_MESSAGES`,
-/// `LANG`, `LANGUAGE`), if it is one of the ten; English otherwise.
+/// `LANG`, `LANGUAGE`; the user locale on Windows), if it is one of the
+/// ten; English otherwise.
 pub fn system_lang() -> &'static str {
     for var in ["LC_ALL", "LC_MESSAGES", "LANG", "LANGUAGE"] {
         if let Ok(v) = std::env::var(var) {
@@ -91,7 +92,30 @@ pub fn system_lang() -> &'static str {
             }
         }
     }
-    "en"
+    windows_lang().unwrap_or("en")
+}
+
+/// Windows sets no `LANG`: ask for the user's locale name ("ko-KR").
+#[cfg(windows)]
+fn windows_lang() -> Option<&'static str> {
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        fn GetUserDefaultLocaleName(name: *mut u16, len: i32) -> i32;
+    }
+    let mut buf = [0u16; 85];
+    // SAFETY: the buffer holds LOCALE_NAME_MAX_LENGTH (85) wide characters.
+    let n = unsafe { GetUserDefaultLocaleName(buf.as_mut_ptr(), buf.len() as i32) };
+    if n <= 1 {
+        return None;
+    }
+    let name = String::from_utf16_lossy(&buf[..n as usize - 1]);
+    let code = name.split('-').next().unwrap_or("").to_lowercase();
+    LANGS.iter().find(|(c, _)| *c == code).map(|(c, _)| *c)
+}
+
+#[cfg(not(windows))]
+fn windows_lang() -> Option<&'static str> {
+    None
 }
 
 /// Translate interface text (English in, current language out).

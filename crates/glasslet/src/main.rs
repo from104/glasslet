@@ -1433,6 +1433,8 @@ fn kde_blur_behind(w: &slint::winit_030::winit::window::Window) {
     }
     let Ok(handle) = w.window_handle() else { return };
     let id = match handle.as_raw() {
+        // c_ulong: u64 on Linux, u32 on Windows (where this never runs).
+        #[allow(clippy::unnecessary_cast)]
         RawWindowHandle::Xlib(h) => h.window as u32,
         RawWindowHandle::Xcb(h) => h.window.get(),
         _ => return,

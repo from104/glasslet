@@ -127,7 +127,7 @@ build_nsis() {
 }
 
 build_msi() {
-  (cd "$ROOT" && cargo wix -p glasslet --nocapture --output "$DIST/Glasslet-${VERSION}-x86_64.msi")
+  (cd "$ROOT" && cargo wix -p glasslet-calc --nocapture --output "$DIST/Glasslet-${VERSION}-x86_64.msi")
 }
 
 targets=("$@")

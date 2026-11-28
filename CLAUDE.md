@@ -4,7 +4,7 @@ The successor of QCalc (`~/work/qcalc`): a Rust and Slint glass-panel calculator
 Goals, in order: pretty, powerful, small, fast.
 
 ## Rules
-- **Logic only in `glasslet-core`.** It has no UI dependency and is unit-tested. The Slint view only shows state and sends key ids.
+- **Logic only in `glasslet-calc-core`.** It has no UI dependency and is unit-tested. The Slint view only shows state and sends key ids.
 - **QCalc is the oracle.** Port behaviour from `~/work/qcalc/src/core/calculator` and its `__tests__`. Where QCalc has a bug, fix it here, note it in ROADMAP.md, and add a test.
 - **Glass is drawn.** Use translucent fills, gradients and radial light spots. Never depend on compositor blur.
 - **Size matters.** Check `target/release/glasslet` after adding a dependency or font.

@@ -12,10 +12,10 @@ Glasslet is in Korean and English. Japanese, Chinese, Hindi, German, Spanish, Fr
 
 | File | What |
 |---|---|
-| `crates/glasslet-core/src/i18n/strings.tsv` | every interface string: the English text is the key, then one column per language (`en ko ja zh hi de es fr pt ru`) |
-| `crates/glasslet-core/src/i18n/names.tsv` | unit categories, units and currency names, by id (`cat.length`, …) |
-| `crates/glasslet/docs/help-<lang>.md` | the help page |
-| `crates/glasslet/docs/tips-<lang>.md` | the short tips, one per `%%` block |
+| `crates/glasslet-calc-core/src/i18n/strings.tsv` | every interface string: the English text is the key, then one column per language (`en ko ja zh hi de es fr pt ru`) |
+| `crates/glasslet-calc-core/src/i18n/names.tsv` | unit categories, units and currency names, by id (`cat.length`, …) |
+| `crates/glasslet-calc/docs/help-<lang>.md` | the help page |
+| `crates/glasslet-calc/docs/tips-<lang>.md` | the short tips, one per `%%` block |
 
 Both tables are tab-separated text; keep the tabs. `{}` stands for a value and must stay in the translation as often as in the English. `\n` is a line break in a toast.
 
@@ -26,7 +26,7 @@ Both tables are tab-separated text; keep the tabs. `{}` stands for a value and m
 
 ### Add a language
 1. Fill the language's column in `strings.tsv` (and check `names.tsv`).
-2. Add `help-<lang>.md` and `tips-<lang>.md`, and register them in `HELP` and `TIPS` in `crates/glasslet/src/main.rs`.
+2. Add `help-<lang>.md` and `tips-<lang>.md`, and register them in `HELP` and `TIPS` in `crates/glasslet-calc/src/main.rs`.
 3. Add the code to `OFFERED` in `main.rs` so Settings → Language lists it.
 4. Build and look at every page; some languages need more room.
 

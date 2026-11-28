@@ -102,7 +102,7 @@ jobs:
           cargo install cargo-wix --locked
           VERSION=$(grep -m1 '^version' Cargo.toml | cut -d'"' -f2)
           mkdir -p dist
-          cargo wix -p glasslet --no-build --nocapture --output "dist/Glasslet-$VERSION-x86_64.msi"
+          cargo wix -p glasslet-calc --no-build --nocapture --output "dist/Glasslet-$VERSION-x86_64.msi"
       - name: setup.exe
         shell: bash
         run: |

@@ -1,5 +1,5 @@
 [package]
-name = "glasslet"
+name = "glasslet-calc"
 description = "A small, fast glass-panel calculator"
 version.workspace = true
 edition.workspace = true
@@ -8,7 +8,7 @@ rust-version.workspace = true
 
 [dependencies]
 arboard = { version = "3.7.0", default-features = false, features = ["wayland-data-control"] }
-glasslet-core = { path = "../glasslet-core" }
+glasslet-calc-core = { path = "../glasslet-calc-core" }
 raw-window-handle = "0.6"
 slint = { version = "1.19", default-features = false, features = ["std", "compat-1-2", "backend-winit", "renderer-software", "renderer-femtovg", "accessibility", "unstable-winit-030"] }
 ureq = { version = "3.5.2", default-features = false, features = ["native-tls"] }
@@ -22,3 +22,7 @@ libc = "0.2"
 slint-build = "1.19"
 # The .ico in glasslet.exe (Explorer, taskbar); used only for Windows targets.
 winresource = "0.1"
+
+[[bin]]
+name = "glasslet"
+path = "src/main.rs"

@@ -1,6 +1,6 @@
 //! Glasslet — a small, fast glass-panel calculator.
 //!
-//! The engine is `glasslet-core`; the view is `ui/app.slint`. This file only
+//! The engine is `glasslet-calc-core`; the view is `ui/app.slint`. This file only
 //! connects them: key ids to engine calls, keyboard text to key ids, engine
 //! state back to the view, plus files and the clipboard.
 
@@ -12,15 +12,15 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::time::Duration;
 
-use glasslet_core::format::Prefs;
-use glasslet_core::history;
-use glasslet_core::keys::{self, Mode, Shift};
-use glasslet_core::currency::{self, Rates};
-use glasslet_core::i18n::{self, t, tf};
-use glasslet_core::radix;
-use glasslet_core::units;
-use glasslet_core::formula::{self, Input};
-use glasslet_core::{BinaryOp, Calculator, Notice, RecordKind};
+use glasslet_calc_core::format::Prefs;
+use glasslet_calc_core::history;
+use glasslet_calc_core::keys::{self, Mode, Shift};
+use glasslet_calc_core::currency::{self, Rates};
+use glasslet_calc_core::i18n::{self, t, tf};
+use glasslet_calc_core::radix;
+use glasslet_calc_core::units;
+use glasslet_calc_core::formula::{self, Input};
+use glasslet_calc_core::{BinaryOp, Calculator, Notice, RecordKind};
 use slint::{Model, ModelRc, SharedString, VecModel};
 
 slint::include_modules!();
@@ -134,7 +134,7 @@ fn field_label(app: &App) -> String {
 
 /// The pending operator's icon in the result field (QCalc operatorIcons).
 fn op_icon(app: &App) -> &'static str {
-    use glasslet_core::radix::BitOp;
+    use glasslet_calc_core::radix::BitOp;
     if app.mode() == Mode::Formula {
         return "";
     }
@@ -191,7 +191,7 @@ fn field_radix(app: &App, sub: bool) -> u32 {
 fn paste_field(app: &mut App, sub: bool) -> Result<String, String> {
     let text = app.paste_text().unwrap_or_default();
     let radix = field_radix(app, sub);
-    let n = glasslet_core::filter_number(&text, radix);
+    let n = glasslet_calc_core::filter_number(&text, radix);
     if n.is_empty() {
         return Err(t(CLIP_BAD).into());
     }
@@ -208,7 +208,7 @@ fn paste_field(app: &mut App, sub: bool) -> Result<String, String> {
             app.calc.set_radix(src);
         }
         _ => {
-            let v: glasslet_core::BigDecimal = n.parse().map_err(|_| t(CLIP_BAD).to_string())?;
+            let v: glasslet_calc_core::BigDecimal = n.parse().map_err(|_| t(CLIP_BAD).to_string())?;
             let back = if mode == Mode::Unit {
                 let (a, b) = app.prefs.unit.pair();
                 units::convert(app.prefs.unit.category().id, b, a, &v).ok()
@@ -398,7 +398,7 @@ fn record_action(app: &mut App, ui: &AppWindow, p: &str) -> Result<Option<String
             Ok(None)
         }
         "sub" => {
-            let v: glasslet_core::BigDecimal = r.result.parse().map_err(|_| t(CLIP_BAD).to_string())?;
+            let v: glasslet_calc_core::BigDecimal = r.result.parse().map_err(|_| t(CLIP_BAD).to_string())?;
             let back_v = if app.mode() == Mode::Unit {
                 let (a, b) = app.prefs.unit.pair();
                 units::convert(app.prefs.unit.category().id, b, a, &v).ok()
@@ -468,7 +468,7 @@ fn record_menu(app: &App, id: u64) -> Vec<MenuEntry> {
 fn field_menu(app: &mut App, sub: bool) -> Vec<MenuEntry> {
     let w = if sub { "-sub" } else { "" };
     let clip = app.paste_text().unwrap_or_default();
-    let paste = glasslet_core::filter_number(&clip, field_radix(app, sub));
+    let paste = glasslet_calc_core::filter_number(&clip, field_radix(app, sub));
     let e = |id: String, label: &str, caption: String| MenuEntry { id: id.into(), label: t(label).into(), caption: caption.into(), separator: false };
     vec![
         e(format!("copy{w}"), "Copy displayed result", field_text(app, sub)),
@@ -1455,8 +1455,8 @@ const TINT_NAMES: [&str; 13] = [
 ];
 
 /// A value as decimal text, rounded to the engine's 64 digits.
-fn to_64(v: &glasslet_core::BigDecimal) -> String {
-    let r = v.with_precision_round(std::num::NonZeroU64::new(64).expect("non-zero"), glasslet_core::RoundingMode::HalfUp);
+fn to_64(v: &glasslet_calc_core::BigDecimal) -> String {
+    let r = v.with_precision_round(std::num::NonZeroU64::new(64).expect("non-zero"), glasslet_calc_core::RoundingMode::HalfUp);
     r.normalized().to_plain_string()
 }
 
@@ -1638,7 +1638,7 @@ static EMPTY: Vec<String> = Vec::new();
 
 /// ★ on a picker item.
 fn star(app: &mut App, id: &str) {
-    use glasslet_core::format::toggle_favorite;
+    use glasslet_calc_core::format::toggle_favorite;
     let p = &mut app.prefs;
     match app.picker {
         Some(Pick::Category) => toggle_favorite(&mut p.unit.favorite_categories, id),
@@ -1707,7 +1707,7 @@ rows.push((keys.join(" "), format!("{} · {}", k.label, t(k.spoken))));
         }
         Pick::Tint => (
             t("Tint").into(),
-            glasslet_core::format::TINTS
+            glasslet_calc_core::format::TINTS
                 .iter()
                 .enumerate()
                 .filter(|(_, n)| hit(n, ""))
@@ -1867,7 +1867,7 @@ fn settings_rows(app: &App) -> Vec<(&'static str, &'static str, String)> {
     let scope = if p.per_mode { format!(" ({})", app.mode().name()) } else { String::new() };
     vec![
         ("lang", "Language", lang_label(&p.language)),
-        ("tint", "Tint", glasslet_core::format::TINTS[p.tint.rem_euclid(13) as usize].to_string()),
+        ("tint", "Tint", glasslet_calc_core::format::TINTS[p.tint.rem_euclid(13) as usize].to_string()),
         ("per-mode", "Number format per mode", on(p.per_mode)),
         ("grouping", "Group digits", on(f.use_grouping) + &scope),
         ("group-unit", "Digits per group", format!("{}{scope}", f.grouping_unit)),
@@ -1946,7 +1946,7 @@ fn setting(app: &mut App, id: &str) -> Option<String> {
         "added-label" => app.prefs.show_added_label = !app.prefs.show_added_label,
         "top" => app.prefs.always_on_top = !app.prefs.always_on_top,
         "opacity" => {
-            use glasslet_core::format::GLASS_OPACITY;
+            use glasslet_calc_core::format::GLASS_OPACITY;
             let i = GLASS_OPACITY.iter().position(|o| *o == app.prefs.glass_opacity).unwrap_or(0);
             app.prefs.glass_opacity = GLASS_OPACITY[(i + 1) % GLASS_OPACITY.len()];
         }
@@ -2073,7 +2073,7 @@ fn sub_memory(app: &App) -> String {
     match app.mode() {
         Mode::Radix => f.group(&radix::decimal_text_to(&m, app.prefs.radix.target)),
         Mode::Unit | Mode::Currency => {
-            let Ok(v) = m.parse::<glasslet_core::BigDecimal>() else { return String::new() };
+            let Ok(v) = m.parse::<glasslet_calc_core::BigDecimal>() else { return String::new() };
             let out = if app.mode() == Mode::Unit {
                 let (a, b) = app.prefs.unit.pair();
                 units::convert(app.prefs.unit.category().id, a, b, &v).ok()
@@ -2088,7 +2088,7 @@ fn sub_memory(app: &App) -> String {
 }
 
 /// The converted value (unit or currency mode).
-fn sub_value(app: &App) -> Option<glasslet_core::BigDecimal> {
+fn sub_value(app: &App) -> Option<glasslet_calc_core::BigDecimal> {
     let v = app.calc.current_value()?;
     match app.mode() {
         Mode::Unit => {
@@ -3096,7 +3096,7 @@ fn main() -> Result<(), slint::PlatformError> {
 #[cfg(test)]
 mod tests {
     use super::{datetime, key_id, marked_md, percent_decode};
-    use glasslet_core::keys::{Mode, Shift};
+    use glasslet_calc_core::keys::{Mode, Shift};
 
     #[test]
     fn keyboard_map() {
@@ -3137,7 +3137,7 @@ mod tests {
     #[test]
     fn tips_parse() {
         for (lang, _) in super::TIPS {
-            glasslet_core::i18n::set_lang(lang);
+            glasslet_calc_core::i18n::set_lang(lang);
             let tips = super::tips();
             assert_eq!(tips.len(), 15, "{lang}");
             for (title, body) in &tips {

@@ -42,7 +42,7 @@ Linux에서는 fontconfig, freetype, xkbcommon, OpenGL 개발 헤더가 필요�
 
 ```
 crates/
-  glasslet-core/            엔진: UI 의존성 없음, 단위 테스트
+  glasslet-calc-core/       엔진: UI 의존성 없음, 단위 테스트
     src/lib.rs              Calculator: 입력, 연산자, 메모리, 기록
     src/keys.rs             키패드 데이터 표(모드별 기본·시프트 층)와 키 id
     src/formula.rs          수식 파서와 계산기 (mathjs 없이)
@@ -70,7 +70,7 @@ tools/vp/                   헤드리스 테스트에서 클릭하는 가상 마
 
 ## 짜임새
 
-- **엔진이 정하고 화면은 보여 준다.** 모든 규칙은 `glasslet-core`에 있어요. Slint 화면은 상태를 보여 주고 키 id(`"add"`, `"ms"`, `"page:settings"`, `"rec-del:12"` …)만 보내요.
+- **엔진이 정하고 화면은 보여 준다.** 모든 규칙은 `glasslet-calc-core`에 있어요. Slint 화면은 상태를 보여 주고 키 id(`"add"`, `"ms"`, `"page:settings"`, `"rec-del:12"` …)만 보내요.
 - **들어오는 길은 하나.** 키, 버튼, 메뉴 항목, 키보드가 모두 `main.rs`의 `press(app, ui, id)`로 들어가요. 이 함수가 `App` 상태를 바꾸고 알림이나 오류를 돌려줘요.
 - **나가는 길도 하나.** `refresh(ui, app, error, notice)`가 상태 전체를 화면에 써요: 결과 칸, 키, 기록, 화면. 오류와 알림은 토스트가 돼요.
 - **키는 데이터.** 키패드는 `keys.rs`의 `KeyDef { id, label, spoken, kind, keys }` 표예요. 모드마다 기본 층과 시프트 층이 있고, 키보드 배치, 마우스 올림 툴팁, 길게 누르기가 다 같은 표에서 나와요.
@@ -78,7 +78,7 @@ tools/vp/                   헤드리스 테스트에서 클릭하는 가상 마
 
 ## 규칙
 
-1. **로직은 `glasslet-core`에만**, 단위 테스트와 함께.
+1. **로직은 `glasslet-calc-core`에만**, 단위 테스트와 함께.
 2. **QCalc가 기준.** `~/work/qcalc/src/core/calculator`와 그 테스트에서 동작을 옮겨요. QCalc에 버그가 있으면 여기서 고치고, `ROADMAP.md`의 "Known follow-up from QCalc"에 적고, 테스트를 더해요.
 3. **유리는 그린다.** 반투명 채우기, 그러데이션, 빛 점을 써요. 컴포지터 흐림에 기대지 않아요.
 4. **크기가 중요해요.** 의존성, 글꼴, 데이터를 더하면 `target/release/glasslet` 크기를 확인해요.
@@ -98,7 +98,7 @@ tools/vp/                   헤드리스 테스트에서 클릭하는 가상 마
 2. `main.rs`의 `setting_rows`에 줄을, `setting`에 동작을 더해요.
 
 ### 문구 더하기
-`crates/glasslet-core/src/i18n/strings.tsv`에 한 줄을 더해요: 영어 문구, 탭, 한국어 문구, 그리고 다른 언어 8개를 위한 탭 8개. `{}`는 값 자리예요. 토스트 안의 줄바꿈은 `\n`으로 써요. 한국어가 빠진 줄이 있으면 `tables_are_complete` 테스트가 실패해요.
+`crates/glasslet-calc-core/src/i18n/strings.tsv`에 한 줄을 더해요: 영어 문구, 탭, 한국어 문구, 그리고 다른 언어 8개를 위한 탭 8개. `{}`는 값 자리예요. 토스트 안의 줄바꿈은 `\n`으로 써요. 한국어가 빠진 줄이 있으면 `tables_are_complete` 테스트가 실패해요.
 
 ## 데스크톱을 건드리지 않고 화면 확인하기
 
@@ -129,7 +129,7 @@ grim shot.png
 | `flatpak` | `flatpak-builder`, freedesktop 25.08 런타임·SDK·`rust-stable` 확장 | 소스에서 빌드 (`packaging/flatpak/`) |
 | `snap` | `snapcraft` | deb를 감쌈 (`packaging/snap/`) |
 | `nsis` | `makensis`, Windows 빌드 (`WIN_BIN=glasslet.exe`) | `setup.exe`, 사용자별 설치 |
-| `msi` | Windows에서 `cargo wix` | `crates/glasslet/wix/main.wxs`, UpgradeCode는 바꾸지 말 것 |
+| `msi` | Windows에서 `cargo wix` | `crates/glasslet-calc/wix/main.wxs`, UpgradeCode는 바꾸지 말 것 |
 | macOS dmg | macOS에서 `packaging/macos/make-dmg.sh` | |
 
 Linux에서 Windows 빌드: `cargo build --release --target x86_64-pc-windows-gnu` (mingw-w64). 아이콘(`packaging/icons/`, `glasslet.svg`에서 만듦)은 모든 패키지에, 그리고 `build.rs`를 거쳐 `glasslet.exe`에 들어가요. Android는 아직 패키지가 없어요. Android NDK와 이식 작업(arboard, XWayland 코드 정리)이 필요해요.

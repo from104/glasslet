@@ -1,5 +1,5 @@
 [package]
-name = "glasslet-core"
+name = "glasslet-calc-core"
 description = "Glasslet calculator engine: 64-digit decimal arithmetic and history, no UI"
 version.workspace = true
 edition.workspace = true

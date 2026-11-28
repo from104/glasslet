@@ -1,7 +1,7 @@
 //! Ported from QCalc `CalculatorMath.test.ts`, `CalculatorMemory.test.ts`
 //! and the unary part of `CalculatorOperationHandler.test.ts`.
 
-use glasslet_core::{BinaryOp, CalcError, Calculator, Constant, MemoryOp, UnaryOp};
+use glasslet_calc_core::{BinaryOp, CalcError, Calculator, Constant, MemoryOp, UnaryOp};
 
 fn with(n: &str) -> Calculator {
     let mut c = Calculator::new();
@@ -178,8 +178,8 @@ fn record_text() {
 
 #[test]
 fn radix_mode() {
-    use glasslet_core::Notice;
-    use glasslet_core::radix::BitOp;
+    use glasslet_calc_core::Notice;
+    use glasslet_calc_core::radix::BitOp;
     let mut c = Calculator::new();
     c.paste("255");
     c.set_radix(16);

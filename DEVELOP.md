@@ -42,7 +42,7 @@ On Linux you need fontconfig, freetype, xkbcommon and OpenGL headers (`libfontco
 
 ```
 crates/
-  glasslet-core/            the engine: no UI dependency, unit-tested
+  glasslet-calc-core/       the engine: no UI dependency, unit-tested
     src/lib.rs              Calculator: typing, operators, memory, history records
     src/keys.rs             keypads as data tables (per mode, base and shift layer) and key ids
     src/formula.rs          the formula parser and evaluator (no mathjs)
@@ -70,7 +70,7 @@ tools/vp/                   a virtual pointer for clicks in headless tests
 
 ## How it fits together
 
-- **The engine decides, the view shows.** `glasslet-core` holds every rule. The Slint view only shows state and sends key ids (`"add"`, `"ms"`, `"page:settings"`, `"rec-del:12"` …).
+- **The engine decides, the view shows.** `glasslet-calc-core` holds every rule. The Slint view only shows state and sends key ids (`"add"`, `"ms"`, `"page:settings"`, `"rec-del:12"` …).
 - **One way in.** Keys, buttons, menu entries and the keyboard all end in `press(app, ui, id)` in `main.rs`. It changes the `App` state and returns a notice or an error.
 - **One way out.** `refresh(ui, app, error, notice)` writes the whole state to the view: fields, keys, history, pages. Errors and notices become toasts.
 - **Keys are data.** A keypad is a table of `KeyDef { id, label, spoken, kind, keys }` in `keys.rs`, with a base layer and a shift layer per mode. The keyboard map, the hover tooltips and the long press all come from the same table.
@@ -78,7 +78,7 @@ tools/vp/                   a virtual pointer for clicks in headless tests
 
 ## Rules
 
-1. **Logic only in `glasslet-core`**, with a unit test.
+1. **Logic only in `glasslet-calc-core`**, with a unit test.
 2. **QCalc is the oracle.** Port behaviour from `~/work/qcalc/src/core/calculator` and its tests. Where QCalc has a bug, fix it here, note it in `ROADMAP.md` ("Known follow-up from QCalc") and add a test.
 3. **Glass is drawn.** Use translucent fills, gradients and light spots. Never depend on compositor blur.
 4. **Size matters.** Check `target/release/glasslet` after adding a dependency, a font or data.
@@ -98,7 +98,7 @@ tools/vp/                   a virtual pointer for clicks in headless tests
 2. Add a row in `setting_rows` and its action in `setting` in `main.rs`.
 
 ### Add a string
-Add a line to `crates/glasslet-core/src/i18n/strings.tsv`: the English text, a tab, the Korean text, then 8 tabs for the other languages. `{}` marks a value. A line break in a toast is written as `\n`. The `tables_are_complete` test fails when a row lacks Korean.
+Add a line to `crates/glasslet-calc-core/src/i18n/strings.tsv`: the English text, a tab, the Korean text, then 8 tabs for the other languages. `{}` marks a value. A line break in a toast is written as `\n`. The `tables_are_complete` test fails when a row lacks Korean.
 
 ## Check it on screen without touching your desktop
 
@@ -129,7 +129,7 @@ grim shot.png
 | `flatpak` | `flatpak-builder`, freedesktop 25.08 runtime, SDK and `rust-stable` extension | builds from source (`packaging/flatpak/`) |
 | `snap` | `snapcraft` | wraps the deb (`packaging/snap/`) |
 | `nsis` | `makensis`, a Windows build (`WIN_BIN=glasslet.exe`) | `setup.exe`, per-user install |
-| `msi` | `cargo wix` on Windows | `crates/glasslet/wix/main.wxs`; keep its UpgradeCode |
+| `msi` | `cargo wix` on Windows | `crates/glasslet-calc/wix/main.wxs`; keep its UpgradeCode |
 | macOS dmg | `packaging/macos/make-dmg.sh` on macOS | |
 
 A Windows build from Linux: `cargo build --release --target x86_64-pc-windows-gnu` (mingw-w64). The icon (`packaging/icons/`, from `glasslet.svg`) goes into every package and, through `build.rs`, into `glasslet.exe`. Android is not packaged yet: it needs the Android NDK and a port (no arboard or XWayland code there).

@@ -12,10 +12,10 @@ Glasslet은 한국어와 영어로 되어 있어요. 일본어, 중국어, 힌�
 
 | 파일 | 내용 |
 |---|---|
-| `crates/glasslet-core/src/i18n/strings.tsv` | 모든 화면 문구: 첫 열의 영어 문구가 키이고, 그 뒤로 언어마다 한 열(`en ko ja zh hi de es fr pt ru`) |
-| `crates/glasslet-core/src/i18n/names.tsv` | 단위 분류, 단위, 통화 이름, id별(`cat.length` …) |
-| `crates/glasslet/docs/help-<언어>.md` | 도움말 화면 |
-| `crates/glasslet/docs/tips-<언어>.md` | 짧은 팁, `%%` 줄로 하나씩 나눔 |
+| `crates/glasslet-calc-core/src/i18n/strings.tsv` | 모든 화면 문구: 첫 열의 영어 문구가 키이고, 그 뒤로 언어마다 한 열(`en ko ja zh hi de es fr pt ru`) |
+| `crates/glasslet-calc-core/src/i18n/names.tsv` | 단위 분류, 단위, 통화 이름, id별(`cat.length` …) |
+| `crates/glasslet-calc/docs/help-<언어>.md` | 도움말 화면 |
+| `crates/glasslet-calc/docs/tips-<언어>.md` | 짧은 팁, `%%` 줄로 하나씩 나눔 |
 
 두 표는 탭으로 나눈 글이에요. 탭을 지켜 주세요. `{}`는 값 자리라서 영어에 있는 만큼 번역에도 있어야 해요. `\n`은 토스트 안의 줄바꿈이에요.
 
@@ -26,7 +26,7 @@ Glasslet은 한국어와 영어로 되어 있어요. 일본어, 중국어, 힌�
 
 ### 새 언어 더하기
 1. `strings.tsv`의 그 언어 열을 채워요(`names.tsv`도 확인).
-2. `help-<언어>.md`와 `tips-<언어>.md`를 만들고, `crates/glasslet/src/main.rs`의 `HELP`와 `TIPS`에 등록해요.
+2. `help-<언어>.md`와 `tips-<언어>.md`를 만들고, `crates/glasslet-calc/src/main.rs`의 `HELP`와 `TIPS`에 등록해요.
 3. `main.rs`의 `OFFERED`에 언어 코드를 더해서 설정 → 언어 목록에 나오게 해요.
 4. 빌드해서 모든 화면을 둘러봐요. 언어에 따라 자리가 더 필요할 수 있어요.
 

@@ -1528,11 +1528,11 @@ dependencies = [
 ]
 
 [[package]]
-name = "glasslet"
+name = "glasslet-calc"
 version = "0.2.2"
 dependencies = [
  "arboard",
- "glasslet-core",
+ "glasslet-calc-core",
  "libc",
  "raw-window-handle",
  "slint",
@@ -1543,7 +1543,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "glasslet-core"
+name = "glasslet-calc-core"
 version = "0.2.2"
 dependencies = [
  "bigdecimal",

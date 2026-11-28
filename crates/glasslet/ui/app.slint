@@ -614,6 +614,8 @@ export component AppWindow inherits Window {
     // QCalc MenuPanel: modes, record and settings, tips, help and about,
     // each with its shortcut.
     property <[{id: string, icon: string, label: string, caption: string, key: string}]> menu-items: [
+        { id: "win:min", icon: Icons.minimize, label: Txt.minimize, caption: "", key: "" },
+        { id: "win:close", icon: Icons.close, label: Txt.close-window, caption: "", key: "q" },
         { id: "mode:calc", icon: Icons.calc, label: modes.length > 0 ? modes[0].label : "", caption: Txt.cap-calc, key: "Ctrl-1" },
         { id: "mode:unit", icon: Icons.unit, label: modes.length > 1 ? modes[1].label : "", caption: Txt.cap-unit, key: "Ctrl-2" },
         { id: "mode:currency", icon: Icons.currency, label: modes.length > 2 ? modes[2].label : "", caption: Txt.cap-currency, key: "Ctrl-3" },
@@ -624,8 +626,6 @@ export component AppWindow inherits Window {
         { id: "tips", icon: Icons.tips, label: Txt.tips, caption: Txt.cap-tips, key: "F5" },
         { id: "go:help", icon: Icons.help, label: Txt.help, caption: Txt.cap-help, key: "F1" },
         { id: "go:about", icon: Icons.info, label: Txt.about, caption: Txt.cap-about, key: "F2" },
-        { id: "win:min", icon: Icons.minimize, label: Txt.minimize, caption: "", key: "" },
-        { id: "win:close", icon: Icons.close, label: Txt.close-window, caption: "", key: "q" },
     ];
     public function open-menu() {
         menu-open = !menu-open;
@@ -794,6 +794,16 @@ export component AppWindow inherits Window {
                         accent: tint.accent;
                         clicked => { root.glass-bar-open = !root.glass-bar-open; root.tint-open = false; root.menu-open = false; }
                         Icon { x: 4px; y: 4px; width: 16px; height: 16px; d: Icons.glass-bar; fill: tint.accent.brighter(0.3); }
+                    }
+                    // Always on top: a pin, in the tint colour while on, else as
+                    // the window buttons.
+                    WindowButton {
+                        text: "";
+                        spoken: on-top ? Txt.on-top-on : Txt.on-top-off;
+                        lit: on-top;
+                        accent: tint.accent;
+                        clicked => { root.press("pin"); fs.focus(); }
+                        Icon { x: 5px; y: 5px; width: 14px; height: 14px; d: Icons.pin; fill: on-top ? tint.accent.brighter(0.4) : #ffffffd9; }
                     }
                     WindowButton { text: "–"; spoken: Txt.minimize; accent: tint.accent; clicked => { root.window-minimize(); } }
                     WindowButton { text: "✕"; spoken: Txt.close; danger: true; accent: tint.accent; clicked => { root.window-close(); } }
@@ -1067,9 +1077,9 @@ export component AppWindow inherits Window {
                     padding: 6px;
                     accessible-role: list;
                     for it[i] in menu-items: VerticalLayout {
-                        if i == 5 || i == 7 || i == 10: Rectangle { height: 9px; Rectangle { y: 4px; height: 1px; background: #ffffff26; } }
+                        if i == 2 || i == 7 || i == 9: Rectangle { height: 7px; Rectangle { y: 3px; height: 1px; background: #ffffff26; } }
                         Rectangle {
-                            height: it.caption != "" ? 46px : 40px;
+                            height: 32px;
                             border-radius: 8px;
                             background: i == root.menu-hi ? tint.accent.with-alpha(0.3) : mt.has-hover ? #ffffff1a : transparent;
                             accessible-role: list-item;
@@ -1078,13 +1088,14 @@ export component AppWindow inherits Window {
                             mt := TouchArea { clicked => { root.menu-pick(it.id); } }
                             HorizontalLayout {
                                 padding-left: 12px;
-                                spacing: 18px;
-                                VerticalLayout { alignment: center; Icon { d: it.icon; fill: it.id == "mode:" + mode ? tint.accent.brighter(0.3) : #ffffffe6; } }
+                                spacing: 14px;
+                                VerticalLayout { alignment: center; Icon { width: 20px; height: 20px; d: it.icon; fill: it.id == "mode:" + mode ? tint.accent.brighter(0.3) : #ffffffe6; } }
                                 VerticalLayout {
                                     alignment: center;
                                     horizontal-stretch: 1;
+                                    // One line per entry (the menu fits a small window);
+                                    // the caption stays for screen readers.
                                     Text { text: it.label; color: #ffffff; font-size: 14px; }
-                                    if it.caption != "": Text { text: it.caption; color: #ffffff99; font-size: 11px; }
                                 }
                                 Text { text: it.key; color: #ffffff80; font-size: 12px; vertical-alignment: center; }
                                 Rectangle { width: 4px; }
@@ -1225,14 +1236,7 @@ export component AppWindow inherits Window {
                             }
                         }
                     }
-                    // Always on top: a pin, in the tint colour while on.
-                    BarButton {
-                        icon: Icons.pin;
-                        spoken: on-top ? Txt.on-top-on : Txt.on-top-off;
-                        lit: on-top;
-                        accent: tint.accent;
-                        clicked => { root.press("pin"); fs.focus(); }
-                    }
+
                 }
             }
 

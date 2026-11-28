@@ -377,6 +377,28 @@ component CalcFace inherits VerticalLayout {
         }
 }
 
+// A drag here moves the window (the title bar, and every empty area). The
+// cursor is the usual one, a closed hand while dragging (기현님). The app
+// moves the window itself so the cursor stays its own: each move shifts the
+// window by how far the pointer left the press point.
+component MoveHandle inherits TouchArea {
+    // (dx, dy, first move of this drag)
+    callback move-by(length, length, bool);
+    property <bool> dragging;
+    mouse-cursor: self.pressed ? MouseCursor.grabbing : MouseCursor.default;
+    pointer-event(e) => {
+        if (e.kind == PointerEventKind.down) {
+            self.dragging = false;
+        }
+    }
+    moved => {
+        if (self.pressed && (self.dragging || Math.abs(self.mouse-x - self.pressed-x) > 4px || Math.abs(self.mouse-y - self.pressed-y) > 4px)) {
+            root.move-by(self.mouse-x - self.pressed-x, self.mouse-y - self.pressed-y, !self.dragging);
+            self.dragging = true;
+        }
+    }
+}
+
 export component AppWindow inherits Window {
     // The window and taskbar icon (packaging/icons, 64 px).
     icon: @image-url("icon.png");
@@ -681,25 +703,7 @@ export component AppWindow inherits Window {
 
             // Any empty part of the window moves it when dragged;
             // keys, fields, lists and buttons above take their own presses.
-            TouchArea {
-                // The usual cursor; a closed hand while dragging (기현님).
-                mouse-cursor: self.pressed ? MouseCursor.grabbing : MouseCursor.default;
-                // The app moves the window itself, so the cursor stays its own:
-                // each move shifts the window by how far the pointer left the
-                // press point (which keeps the press point under the pointer).
-                property <bool> dragging;
-                pointer-event(e) => {
-                    if (e.kind == PointerEventKind.down) {
-                        self.dragging = false;
-                    }
-                }
-                moved => {
-                    if (self.pressed && (self.dragging || Math.abs(self.mouse-x - self.pressed-x) > 4px || Math.abs(self.mouse-y - self.pressed-y) > 4px)) {
-                        root.move-by(self.mouse-x - self.pressed-x, self.mouse-y - self.pressed-y, !self.dragging);
-                        self.dragging = true;
-                    }
-                }
-            }
+            MoveHandle { move-by(dx, dy, first) => { root.move-by(dx, dy, first); } }
 
             VerticalLayout {
                 x: 0; y: 0;
@@ -718,7 +722,7 @@ export component AppWindow inherits Window {
                         horizontal-stretch: 1;
                         // Slint moves the window itself and hands the pointer back
                         // when the move ends.
-                        WindowMoveArea {}
+                        MoveHandle { move-by(dx, dy, first) => { root.move-by(dx, dy, first); } }
                         HorizontalLayout {
                             spacing: 10px;
                             Text { text: "glasslet"; font-size: 12px; font-weight: 600; letter-spacing: 1.5px; color: #ffffffa6; vertical-alignment: center; }

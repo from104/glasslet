@@ -1023,7 +1023,8 @@ fn press(app: &mut App, ui: &AppWindow, id: &str) -> Result<Option<String>, Stri
         "pin" => {
             app.prefs.always_on_top = !app.prefs.always_on_top;
             app.apply_window(ui);
-            Some(t(if app.prefs.always_on_top { "Always on top has been enabled." } else { "Always on top has been disabled." }).into())
+            // The pin in the glass bar shows the state (기현님: no toast).
+            None
         }
         "settings" => {
             app.page = "settings".into();

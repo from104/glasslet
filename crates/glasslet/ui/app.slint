@@ -377,6 +377,34 @@ component CalcFace inherits VerticalLayout {
         }
 }
 
+// A round icon button in the glass bar, centered in its row.
+component BarButton inherits Rectangle {
+    in property <string> icon;
+    in property <string> spoken;
+    in property <bool> lit;
+    in property <color> accent;
+    callback clicked;
+    accessible-role: button;
+    accessible-label: spoken;
+    accessible-action-default => { root.clicked(); }
+    width: 26px;
+    height: 26px;
+    border-radius: 13px;
+    background: lit ? accent.with-alpha(0.35) : bt.has-hover ? #ffffff1f : transparent;
+    border-width: lit ? 1px : 0px;
+    border-color: accent.with-alpha(0.8);
+    animate background { duration: 110ms; }
+    Icon {
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        width: 16px;
+        height: 16px;
+        d: icon;
+        fill: lit ? accent.brighter(0.4) : accent.brighter(0.3).with-alpha(0.85);
+    }
+    bt := TouchArea { clicked => { root.clicked(); } }
+}
+
 // A drag here moves the window (the title bar, and every empty area). The
 // cursor is the usual one, a closed hand while dragging (기현님). The app
 // moves the window itself so the cursor stays its own: each move shifts the
@@ -1142,13 +1170,11 @@ export component AppWindow inherits Window {
                     padding-bottom: 5px;
                     spacing: 8px;
                     // Tint: a drop-down list of the glass tints.
-                    WindowButton {
-                        text: "";
+                    BarButton {
+                        icon: Icons.palette;
                         spoken: Txt.color-theme;
-                        lit: tint-open;
                         accent: tint.accent;
                         clicked => { root.glass-bar-open = false; root.tint-open = true; root.menu-open = false; }
-                        Icon { x: 4px; y: 4px; width: 16px; height: 16px; d: Icons.palette; fill: tint.accent.brighter(0.3); }
                     }
                     // Glass opacity: a small slider (30–100%).
                     HorizontalLayout {
@@ -1199,8 +1225,9 @@ export component AppWindow inherits Window {
                             }
                         }
                     }
-                    WindowButton {
-                        text: on-top ? "◆" : "◇";
+                    // Always on top: a pin, in the tint colour while on.
+                    BarButton {
+                        icon: Icons.pin;
                         spoken: on-top ? Txt.on-top-on : Txt.on-top-off;
                         lit: on-top;
                         accent: tint.accent;

@@ -1,6 +1,6 @@
 [package]
 name = "glasslet-calc"
-description = "A small, fast glass-panel calculator"
+description = "Glasslet Calc: a small, fast glass-panel calculator"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -24,7 +24,3 @@ libc = "0.2"
 slint-build = "1.19"
 # The .ico in glasslet.exe (Explorer, taskbar); used only for Windows targets.
 winresource = "0.1"
-
-[[bin]]
-name = "glasslet"
-path = "src/main.rs"

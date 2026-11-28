@@ -2287,7 +2287,7 @@ fn main() -> Result<(), slint::PlatformError> {
     // Wayland app id / X11 class, so the desktop matches the .desktop file.
     // It needs the platform that AppWindow::new() starts, and must come
     // before the window is shown.
-    slint::set_xdg_app_id("io.github.from104.glasslet")?;
+    slint::set_xdg_app_id("io.github.from104.glasslet.calc")?;
     let app = Rc::new(RefCell::new(App::load()));
     let debug = std::env::var_os("GLASSLET_DEBUG_KEYS").is_some();
     if let Some((w, h)) = app.borrow().prefs.window {

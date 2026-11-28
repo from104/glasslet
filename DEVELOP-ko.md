@@ -25,7 +25,7 @@
 cargo run              # 디버그 빌드
 cargo test             # 엔진, 키 배치, 번역, 숫자 형식 테스트
 cargo clippy --all-targets
-cargo build --release  # target/release/glasslet
+cargo build --release  # target/release/glasslet-calc
 ```
 
 Linux에서는 fontconfig, freetype, xkbcommon, OpenGL 개발 헤더가 필요해요(Debian/Ubuntu: `libfontconfig-dev libfreetype-dev libxkbcommon-dev libgl-dev`).
@@ -33,7 +33,7 @@ Linux에서는 fontconfig, freetype, xkbcommon, OpenGL 개발 헤더가 필요�
 ### 환경 변수
 | 변수 | 효과 |
 |---|---|
-| `GLASSLET_CONFIG_DIR` | 설정, 기록, 환율 저장 위치 (기본 `~/.config/glasslet`) |
+| `GLASSLET_CONFIG_DIR` | 스위트의 설정 루트 (기본 `~/.config/glasslet`). Calc는 그 안의 `calc/`에 설정, 기록, 환율을 저장 |
 | `GLASSLET_WAYLAND=1` | XWayland 대신 Wayland로 바로 실행 |
 | `GLASSLET_DEBUG_KEYS=1` | 앱이 받는 키 글자를 모두 출력 |
 | `SLINT_BACKEND` | Slint 백엔드 강제 지정, 예: `winit-software` |
@@ -54,16 +54,25 @@ crates/
     src/history.rs          기록 CSV (QCalc 열 + expression)
     src/i18n/               strings.tsv(화면 문구), names.tsv(단위·통화 이름), t()/tf()
     tests/shift_layer.rs    키보드와 시프트 층 테스트
-  glasslet/                 앱
+  glasslet-calc/            Glasslet Calc 앱 (실행파일 glasslet-calc)
     src/main.rs             연결부: 키 id → 엔진, 엔진 상태 → 화면, 파일, 클립보드,
-                            토스트, 메뉴, 창과 플랫폼 코드
-    ui/app.slint            AppWindow와 CalcFace (결과 칸, 키패드, 겹쳐 뜨는 것들)
-    ui/parts.slint          전역(Txt, Tip), 구조체, GlassKey, Picker, 색조
-    ui/pages.slint          설정·도움말·정보 화면, Icon, IconButton
+                            토스트, 메뉴
+    ui/app.slint            AppWindow와 CalcFace (결과 칸, 키패드, 계산기의 겹쳐 뜨는 것들)
+    ui/parts.slint          Txt(계산기 문구), 구조체, GlassKey
     ui/history.slint        기록 화면
-    ui/icons.slint          Material 아이콘 경로
     ui/fonts/               Digital-7 Mono (결과 숫자, QCalc와 같음)
     docs/                   도움말과 팁 (한국어, 영어), 빌드에 포함
+  glasslet-shell/           스위트 앱 모두가 쓰는 부분, Slint 마크업 없음
+    src/lib.rs              디스플레이 서버 선택(XWayland), open_url
+    src/window.rs           KDE 블러, X11 화면 유지, 크기 제한, 위치, Windows 실시간 크기 조절
+    src/paths.rs            설정 루트와 앱 폴더(calc/), 0.2 파일 복사, 원자적 저장
+    src/time.rs             시간 crate 없는 로컬 시간
+  glasslet-ui/              공용 글래스 UI, "@glasslet-ui/…"로 가져옴
+    ui/shell.slint          GlassPanel, TitleBar, WindowMenu, PopupMenu, GlassBar, TintList,
+                            ConfirmDialog, KeyTooltip, ToastStack, Picker, 버튼, MoveHandle
+    ui/base.slint           UiTxt(창 껍데기 문구), Tip, Tint, Tints, PickItem
+    ui/pages.slint          설정·도움말·정보 화면, Icon, IconButton
+    ui/icons.slint          Material 아이콘 경로
 docs/                       설계 메모, 이식 계획, 헤드리스 sway 설정
 tools/vp/                   헤드리스 테스트에서 클릭하는 가상 마우스
 ```
@@ -81,7 +90,7 @@ tools/vp/                   헤드리스 테스트에서 클릭하는 가상 마
 1. **로직은 `glasslet-calc-core`에만**, 단위 테스트와 함께.
 2. **QCalc가 기준.** `~/work/qcalc/src/core/calculator`와 그 테스트에서 동작을 옮겨요. QCalc에 버그가 있으면 여기서 고치고, `ROADMAP.md`의 "Known follow-up from QCalc"에 적고, 테스트를 더해요.
 3. **유리는 그린다.** 반투명 채우기, 그러데이션, 빛 점을 써요. 컴포지터 흐림에 기대지 않아요.
-4. **크기가 중요해요.** 의존성, 글꼴, 데이터를 더하면 `target/release/glasslet` 크기를 확인해요.
+4. **크기가 중요해요.** 의존성, 글꼴, 데이터를 더하면 `target/release/glasslet-calc` 크기를 확인해요.
 5. **키는 되도록 한 글자.** 막대나 손가락 하나로 치는 사람이 있으니 조합키를 피해요.
 6. **보이는 문구는 모두 `t()`를 거치고** `strings.tsv`에 한국어 줄이 있어야 해요.
 
@@ -107,7 +116,7 @@ tools/vp/                   헤드리스 테스트에서 클릭하는 가상 마
 ```sh
 WLR_BACKENDS=headless WLR_LIBINPUT_NO_DEVICES=1 env -u DISPLAY sway -c docs/sway-headless.conf &
 export WAYLAND_DISPLAY=wayland-1          # $XDG_RUNTIME_DIR에 새로 생긴 소켓
-GLASSLET_CONFIG_DIR=/tmp/gl-test env -u DISPLAY target/release/glasslet &
+GLASSLET_CONFIG_DIR=/tmp/gl-test env -u DISPLAY target/release/glasslet-calc &
 wtype -k Delete '12*3' -k Return          # wtype은 한 번에; 호출마다 첫 키가 빠져요
 grim shot.png
 ```

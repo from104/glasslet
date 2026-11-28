@@ -76,7 +76,7 @@ jobs:
       - name: Stage the deb
         run: |
           mkdir -p packaging/snap/local
-          cp dist/*.deb packaging/snap/local/glasslet.deb
+          cp dist/*.deb packaging/snap/local/glasslet-calc.deb
           grep -m1 '^version' Cargo.toml | cut -d'"' -f2 > packaging/snap/local/version
       - uses: snapcore/action-build@v1
         id: snap
@@ -102,14 +102,14 @@ jobs:
           cargo install cargo-wix --locked
           VERSION=$(grep -m1 '^version' Cargo.toml | cut -d'"' -f2)
           mkdir -p dist
-          cargo wix -p glasslet-calc --no-build --nocapture --output "dist/Glasslet-$VERSION-x86_64.msi"
+          cargo wix -p glasslet-calc --no-build --nocapture --output "dist/GlassletCalc-$VERSION-x86_64.msi"
       - name: setup.exe
         shell: bash
         run: |
           choco install nsis -y --no-progress
           VERSION=$(grep -m1 '^version' Cargo.toml | cut -d'"' -f2)
-          "/c/Program Files (x86)/NSIS/makensis.exe" -DVERSION="$VERSION" -DBIN="$(cygpath -w "$PWD/target/release/glasslet.exe")" \
-            -DROOT="$(cygpath -w "$PWD")" -DOUT="$(cygpath -w "$PWD/dist/Glasslet-$VERSION-setup.exe")" packaging/windows/glasslet.nsi
+          "/c/Program Files (x86)/NSIS/makensis.exe" -DVERSION="$VERSION" -DBIN="$(cygpath -w "$PWD/target/release/glasslet-calc.exe")" \
+            -DROOT="$(cygpath -w "$PWD")" -DOUT="$(cygpath -w "$PWD/dist/GlassletCalc-$VERSION-setup.exe")" packaging/windows/glasslet-calc.nsi
       - uses: actions/upload-artifact@v4
         with:
           name: windows

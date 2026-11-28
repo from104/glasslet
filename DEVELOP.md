@@ -25,7 +25,7 @@ There is no web engine, no JavaScript and no async runtime. The rate fetch runs 
 cargo run              # debug build
 cargo test             # engine, key map, i18n and formatting tests
 cargo clippy --all-targets
-cargo build --release  # target/release/glasslet
+cargo build --release  # target/release/glasslet-calc
 ```
 
 On Linux you need fontconfig, freetype, xkbcommon and OpenGL headers (`libfontconfig-dev libfreetype-dev libxkbcommon-dev libgl-dev` on Debian/Ubuntu).
@@ -33,7 +33,7 @@ On Linux you need fontconfig, freetype, xkbcommon and OpenGL headers (`libfontco
 ### Environment variables
 | Variable | Effect |
 |---|---|
-| `GLASSLET_CONFIG_DIR` | where settings, history and rates are saved (default `~/.config/glasslet`) |
+| `GLASSLET_CONFIG_DIR` | the Suite's config root (default `~/.config/glasslet`); Calc saves settings, history and rates in `calc/` inside it |
 | `GLASSLET_WAYLAND=1` | run natively on Wayland instead of through XWayland |
 | `GLASSLET_DEBUG_KEYS=1` | print every key text the app receives |
 | `SLINT_BACKEND` | force a Slint backend, e.g. `winit-software` |
@@ -54,16 +54,25 @@ crates/
     src/history.rs          history CSV (QCalc columns + expression)
     src/i18n/               strings.tsv (interface), names.tsv (units, currencies), t()/tf()
     tests/shift_layer.rs    keyboard and shift-layer tests
-  glasslet/                 the app
+  glasslet-calc/            Glasslet Calc, the app (binary glasslet-calc)
     src/main.rs             glue: key ids → engine, engine state → view, files, clipboard,
-                            toasts, menus, window and platform code
-    ui/app.slint            AppWindow and CalcFace (result fields, keypad, overlays)
-    ui/parts.slint          globals (Txt, Tip), structs, GlassKey, Picker, tints
-    ui/pages.slint          settings, help and about pages, Icon, IconButton
+                            toasts, menus
+    ui/app.slint            AppWindow and CalcFace (result fields, keypad, the calculator's overlays)
+    ui/parts.slint          Txt (the calculator's words), structs, GlassKey
     ui/history.slint        the history page
-    ui/icons.slint          Material icon paths
     ui/fonts/               Digital-7 Mono (the result digits, as QCalc)
     docs/                   help and tips (ko, en), compiled in
+  glasslet-shell/           shared by every Suite app, no Slint markup
+    src/lib.rs              display server choice (XWayland), open_url
+    src/window.rs           KDE blur, X11 frame keeping, size limits, position, Windows live resize
+    src/paths.rs            config root and app folders (calc/), copying 0.2 files, atomic saves
+    src/time.rs             local time without a time crate
+  glasslet-ui/              the shared glass UI, imported as "@glasslet-ui/…"
+    ui/shell.slint          GlassPanel, TitleBar, WindowMenu, PopupMenu, GlassBar, TintList,
+                            ConfirmDialog, KeyTooltip, ToastStack, Picker, buttons, MoveHandle
+    ui/base.slint           UiTxt (the shell's words), Tip, Tint, Tints, PickItem
+    ui/pages.slint          settings, help and about pages, Icon, IconButton
+    ui/icons.slint          Material icon paths
 docs/                       design notes, the port plan, the headless sway config
 tools/vp/                   a virtual pointer for clicks in headless tests
 ```
@@ -81,7 +90,7 @@ tools/vp/                   a virtual pointer for clicks in headless tests
 1. **Logic only in `glasslet-calc-core`**, with a unit test.
 2. **QCalc is the oracle.** Port behaviour from `~/work/qcalc/src/core/calculator` and its tests. Where QCalc has a bug, fix it here, note it in `ROADMAP.md` ("Known follow-up from QCalc") and add a test.
 3. **Glass is drawn.** Use translucent fills, gradients and light spots. Never depend on compositor blur.
-4. **Size matters.** Check `target/release/glasslet` after adding a dependency, a font or data.
+4. **Size matters.** Check `target/release/glasslet-calc` after adding a dependency, a font or data.
 5. **Keys are one character where possible.** People type with a stick or one finger, so avoid modifier combinations.
 6. **Every visible string goes through `t()`** and has a Korean row in `strings.tsv`.
 
@@ -107,7 +116,7 @@ A headless sway shows the app without a monitor and needs no screenshot permissi
 ```sh
 WLR_BACKENDS=headless WLR_LIBINPUT_NO_DEVICES=1 env -u DISPLAY sway -c docs/sway-headless.conf &
 export WAYLAND_DISPLAY=wayland-1          # the new socket in $XDG_RUNTIME_DIR
-GLASSLET_CONFIG_DIR=/tmp/gl-test env -u DISPLAY target/release/glasslet &
+GLASSLET_CONFIG_DIR=/tmp/gl-test env -u DISPLAY target/release/glasslet-calc &
 wtype -k Delete '12*3' -k Return          # one wtype call; each call drops its first key
 grim shot.png
 ```

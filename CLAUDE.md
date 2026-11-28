@@ -5,9 +5,10 @@ Goals, in order: pretty, powerful, small, fast.
 
 ## Rules
 - **Logic only in `glasslet-calc-core`.** It has no UI dependency and is unit-tested. The Slint view only shows state and sends key ids.
+- **Glasslet Suite** (`/mnt/project-files/suite/SUITE-PLAN.md`): one workspace, an app per binary. What every app shares goes in `glasslet-shell` (Rust: window, config folders, time) or `glasslet-ui` (Slint parts, imported as `"@glasslet-ui/…"`), never in an app crate.
 - **QCalc is the oracle.** Port behaviour from `~/work/qcalc/src/core/calculator` and its `__tests__`. Where QCalc has a bug, fix it here, note it in ROADMAP.md, and add a test.
 - **Glass is drawn.** Use translucent fills, gradients and radial light spots. Never depend on compositor blur.
-- **Size matters.** Check `target/release/glasslet` after adding a dependency or font.
+- **Size matters.** Check `target/release/glasslet-calc` after adding a dependency or font.
 - **Renderer.** FemtoVG (OpenGL) first, because the frameless window is truly see-through (alpha) and the software renderer cannot do that (softbuffer has no alpha); software stays as the fallback. Measured: +0.67 MB.
 - **Keys are one character where possible.** The user types with a chopstick, so avoid modifier combos.
 
@@ -16,12 +17,12 @@ This does not touch the user's desktop and needs no screenshot consent:
 ```sh
 WLR_BACKENDS=headless WLR_LIBINPUT_NO_DEVICES=1 env -u DISPLAY sway -c docs/sway-headless.conf &
 export WAYLAND_DISPLAY=wayland-1   # the new socket; check $XDG_RUNTIME_DIR
-env -u DISPLAY target/release/glasslet &
+env -u DISPLAY target/release/glasslet-calc &
 wtype -k Delete '12*3' -k Return     # put keys in ONE wtype call: each call drops its first key
 grim shot.png
 ```
 - Modifiers: `wtype -M ctrl` is lost; press the key itself: `wtype -k Delete -P Control_L -k f -p Control_L` (same for `Alt_L`).
 - Pointer: `tools/vp/build.sh`, then `tools/vp/vp W H m X Y d 272 s 80 u 272` (W H = output size, `swaymsg -t get_outputs`; 272 left, 273 right; `s` ms). It is a wlr virtual pointer in the headless sway only.
-- Use a scratch `GLASSLET_CONFIG_DIR` so tests do not touch the user's history.
+- Use a scratch `GLASSLET_CONFIG_DIR` so tests do not touch the user's history. It is the Suite's root: Calc reads and writes `calc/` inside it.
 - Stop the processes by PID, never by pattern.
 - Set `GLASSLET_DEBUG_KEYS=1` to log the key text the app receives.

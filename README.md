@@ -153,12 +153,12 @@ Or build and run it from source:
 
 ```sh
 cargo build --release
-./target/release/glasslet
+./target/release/glasslet-calc
 ```
 
 On Linux you need the usual desktop libraries (fontconfig, freetype, xkbcommon, OpenGL). In a Wayland session Glasslet runs through XWayland, so that always-on-top works; set `GLASSLET_WAYLAND=1` to run natively.
 
-Settings, history and saved rates live in `~/.config/glasslet` (`%APPDATA%\glasslet` on Windows, `~/Library/Application Support/glasslet` on macOS). `GLASSLET_CONFIG_DIR` points elsewhere. Exports go to your Downloads folder.
+Settings, history and saved rates live in `~/.config/glasslet/calc` (`%APPDATA%\glasslet\calc` on Windows, `~/Library/Application Support/glasslet/calc` on macOS). `GLASSLET_CONFIG_DIR` moves the `glasslet` folder elsewhere. Exports go to your Downloads folder.
 
 ## Contributing
 

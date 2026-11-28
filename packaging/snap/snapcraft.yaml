@@ -1,8 +1,8 @@
 # Snap from the .deb that packaging/build.sh makes (copied to snap/local/).
 # Build: packaging/build.sh snap   (or `snapcraft pack` in packaging/)
-name: glasslet
+name: glasslet-calc
 base: core22
-adopt-info: glasslet
+adopt-info: glasslet-calc
 summary: A keyboard-first glass-panel calculator
 description: |
   Glasslet is the successor of QCalc: five calculators (standard, unit,
@@ -15,11 +15,11 @@ architectures:
   - build-on: amd64
 
 apps:
-  glasslet:
-    command: usr/bin/glasslet
+  glasslet-calc:
+    command: usr/bin/glasslet-calc
     extensions: [gnome]
-    common-id: io.github.from104.glasslet
-    desktop: usr/share/applications/io.github.from104.glasslet.desktop
+    common-id: io.github.from104.glasslet.calc
+    desktop: usr/share/applications/io.github.from104.glasslet.calc.desktop
     plugs:
       - network
       - desktop
@@ -30,15 +30,15 @@ apps:
       - home
 
 parts:
-  glasslet:
+  glasslet-calc:
     plugin: dump
-    source: ./snap/local/glasslet.deb
+    source: ./snap/local/glasslet-calc.deb
     source-type: deb
     stage-packages:
       - libxkbcommon-x11-0
     override-build: |
       craftctl default
       craftctl set version="$(cat "$CRAFT_PROJECT_DIR/snap/local/version")"
-      sed -i 's|^Icon=.*|Icon=${SNAP}/usr/share/icons/hicolor/256x256/apps/io.github.from104.glasslet.png|' \
-        "$CRAFT_PART_INSTALL/usr/share/applications/io.github.from104.glasslet.desktop"
-      test -x "$CRAFT_PART_INSTALL/usr/bin/glasslet"
+      sed -i 's|^Icon=.*|Icon=${SNAP}/usr/share/icons/hicolor/256x256/apps/io.github.from104.glasslet.calc.png|' \
+        "$CRAFT_PART_INSTALL/usr/share/applications/io.github.from104.glasslet.calc.desktop"
+      test -x "$CRAFT_PART_INSTALL/usr/bin/glasslet-calc"

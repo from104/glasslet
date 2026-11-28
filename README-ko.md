@@ -153,12 +153,12 @@ GitHub 릴리스마다 Linux(deb, rpm, AppImage, Flatpak, Snap), Windows(MSI, se
 
 ```sh
 cargo build --release
-./target/release/glasslet
+./target/release/glasslet-calc
 ```
 
 Linux에서는 보통의 데스크톱 라이브러리(fontconfig, freetype, xkbcommon, OpenGL)가 필요해요. Wayland 세션에서는 항상 위에 표시가 되도록 XWayland로 돌아가요. 네이티브로 돌리려면 `GLASSLET_WAYLAND=1`을 주세요.
 
-설정, 기록, 받은 환율은 `~/.config/glasslet`에 있어요(Windows는 `%APPDATA%\glasslet`, macOS는 `~/Library/Application Support/glasslet`). `GLASSLET_CONFIG_DIR`로 다른 곳을 지정할 수 있어요. 내보낸 파일은 다운로드 폴더에 저장돼요.
+설정, 기록, 받은 환율은 `~/.config/glasslet/calc`에 있어요(Windows는 `%APPDATA%\glasslet\calc`, macOS는 `~/Library/Application Support/glasslet/calc`). `GLASSLET_CONFIG_DIR`로 `glasslet` 폴더를 다른 곳에 둘 수 있어요. 내보낸 파일은 다운로드 폴더에 저장돼요.
 
 ## 기여하기
 

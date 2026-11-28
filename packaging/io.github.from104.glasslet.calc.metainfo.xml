@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <component type="desktop-application">
-  <id>io.github.from104.glasslet</id>
-  <name>Glasslet</name>
+  <id>io.github.from104.glasslet.calc</id>
+  <name>Glasslet Calc</name>
   <summary>A keyboard-first glass-panel calculator</summary>
   <metadata_license>CC0-1.0</metadata_license>
   <project_license>MIT</project_license>
@@ -23,7 +23,7 @@
       <li>Every feature from the keyboard; Korean and English</li>
     </ul>
   </description>
-  <launchable type="desktop-id">io.github.from104.glasslet.desktop</launchable>
+  <launchable type="desktop-id">io.github.from104.glasslet.calc.desktop</launchable>
   <url type="homepage">https://github.com/from104/glasslet</url>
   <url type="bugtracker">https://github.com/from104/glasslet/issues</url>
   <screenshots>
@@ -34,8 +34,12 @@
   </screenshots>
   <content_rating type="oars-1.1"/>
   <provides>
-    <binary>glasslet</binary>
+    <binary>glasslet-calc</binary>
   </provides>
+  <!-- Glasslet 0.2 was this app under its old id. -->
+  <replaces>
+    <id>io.github.from104.glasslet</id>
+  </replaces>
   <releases>
     <release version="0.2.2" date="2026-11-29"/>
     <release version="0.2.1" date="2026-11-28"/>

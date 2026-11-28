@@ -2768,15 +2768,44 @@ fn main() -> Result<(), slint::PlatformError> {
             refresh(&ui, &a, None, None);
         }
     });
-    ui.on_start_move({
+    ui.on_move_by({
         let weak = ui.as_weak();
-        move || {
+        // Where the window was at our last request, how many requests in a
+        // row left it there, and whether the window manager took over.
+        let state = Rc::new(std::cell::Cell::new((None::<(i32, i32)>, 0u8, false)));
+        move |dx, dy, first| {
             use slint::winit_030::WinitWindowAccessor;
-            if let Some(ui) = weak.upgrade() {
-                ui.window().with_winit_window(|w| {
-                    let _ = w.drag_window();
-                });
+            use slint::winit_030::winit::dpi::PhysicalPosition;
+            let Some(ui) = weak.upgrade() else { return };
+            if first {
+                state.set((None, 0, false));
             }
+            let (last, stuck, handed) = state.get();
+            if handed {
+                return;
+            }
+            ui.window().with_winit_window(|w| {
+                let k = w.scale_factor();
+                match w.outer_position() {
+                    // X11 / XWayland, Windows, macOS: the app moves the window,
+                    // so the cursor stays its own (a closed hand). Some window
+                    // managers ignore that; after a few unanswered requests the
+                    // window manager moves it instead.
+                    Ok(p) if stuck < 3 => {
+                        let stuck = if last == Some((p.x, p.y)) { stuck + 1 } else { 0 };
+                        state.set((Some((p.x, p.y)), stuck, false));
+                        w.set_outer_position(PhysicalPosition::new(
+                            p.x + (f64::from(dx) * k).round() as i32,
+                            p.y + (f64::from(dy) * k).round() as i32,
+                        ));
+                    }
+                    // Native Wayland cannot place windows: the compositor moves it.
+                    _ => {
+                        state.set((last, stuck, true));
+                        let _ = w.drag_window();
+                    }
+                }
+            });
         }
     });
     ui.on_window_minimize({

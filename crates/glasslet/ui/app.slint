@@ -500,7 +500,8 @@ export component AppWindow inherits Window {
     // region "Result: …").
     in property <string> announce;
     // A drag on an empty part of the window moves it (see the TouchArea in fs).
-    callback start-move();
+    // (dx, dy, first move of this drag)
+    callback move-by(length, length, bool);
     // QCalc's tips dialog (F5, the menu, at start).
     in property <bool> tips-open;
     in property <string> tip-title;
@@ -683,9 +684,19 @@ export component AppWindow inherits Window {
             TouchArea {
                 // The usual cursor; a closed hand while dragging (기현님).
                 mouse-cursor: self.pressed ? MouseCursor.grabbing : MouseCursor.default;
+                // The app moves the window itself, so the cursor stays its own:
+                // each move shifts the window by how far the pointer left the
+                // press point (which keeps the press point under the pointer).
+                property <bool> dragging;
+                pointer-event(e) => {
+                    if (e.kind == PointerEventKind.down) {
+                        self.dragging = false;
+                    }
+                }
                 moved => {
-                    if (self.pressed && (Math.abs(self.mouse-x - self.pressed-x) > 4px || Math.abs(self.mouse-y - self.pressed-y) > 4px)) {
-                        root.start-move();
+                    if (self.pressed && (self.dragging || Math.abs(self.mouse-x - self.pressed-x) > 4px || Math.abs(self.mouse-y - self.pressed-y) > 4px)) {
+                        root.move-by(self.mouse-x - self.pressed-x, self.mouse-y - self.pressed-y, !self.dragging);
+                        self.dragging = true;
                     }
                 }
             }

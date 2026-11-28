@@ -733,6 +733,7 @@ impl App {
             if done.is_some() {
                 self.on_top_applied = Some(want);
                 ui.window().with_winit_window(kde_blur_behind);
+                ui.window().with_winit_window(x11_keep_contents);
             }
         }
     }
@@ -1423,7 +1424,6 @@ fn to_64(v: &glasslet_core::BigDecimal) -> String {
 /// window: `_KDE_NET_WM_BLUR_BEHIND_REGION` with no rectangles means the
 /// whole window. GNOME has no such request; elsewhere this does nothing.
 fn kde_blur_behind(w: &slint::winit_030::winit::window::Window) {
-    use raw_window_handle::{HasWindowHandle, RawWindowHandle};
     use x11rb::connection::Connection;
     use x11rb::protocol::xproto::{AtomEnum, ConnectionExt, PropMode};
     use x11rb::wrapper::ConnectionExt as _;
@@ -1431,18 +1431,37 @@ fn kde_blur_behind(w: &slint::winit_030::winit::window::Window) {
     if !kde {
         return;
     }
-    let Ok(handle) = w.window_handle() else { return };
-    let id = match handle.as_raw() {
-        // c_ulong: u64 on Linux, u32 on Windows (where this never runs).
-        #[allow(clippy::unnecessary_cast)]
-        RawWindowHandle::Xlib(h) => h.window as u32,
-        RawWindowHandle::Xcb(h) => h.window.get(),
-        _ => return,
-    };
+    let Some(id) = x11_window_id(w) else { return };
     let Ok((conn, _)) = x11rb::connect(None) else { return };
     let Ok(Ok(atom)) = conn.intern_atom(false, b"_KDE_NET_WM_BLUR_BEHIND_REGION").map(|c| c.reply()) else { return };
     let empty: [u32; 0] = [];
     let _ = conn.change_property32(PropMode::REPLACE, id, atom.atom, AtomEnum::CARDINAL, &empty);
+    let _ = conn.flush();
+}
+
+/// The X11 window id (X11 or XWayland), if this is one.
+fn x11_window_id(w: &slint::winit_030::winit::window::Window) -> Option<u32> {
+    use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+    match w.window_handle().ok()?.as_raw() {
+        // c_ulong: u64 on Linux, u32 on Windows (where this never runs).
+        #[allow(clippy::unnecessary_cast)]
+        RawWindowHandle::Xlib(h) => Some(h.window as u32),
+        RawWindowHandle::Xcb(h) => Some(h.window.get()),
+        _ => None,
+    }
+}
+
+/// X11: while the window is resized, keep its old pixels instead of
+/// clearing the new size to the background (no background pixmap) and pin
+/// them to the top left (bit gravity), so nothing blinks before the app has
+/// drawn the new frame (기현님: resizing flickered on XWayland).
+fn x11_keep_contents(w: &slint::winit_030::winit::window::Window) {
+    use x11rb::connection::Connection;
+    use x11rb::protocol::xproto::{ChangeWindowAttributesAux, ConnectionExt, Gravity};
+    let Some(id) = x11_window_id(w) else { return };
+    let Ok((conn, _)) = x11rb::connect(None) else { return };
+    let aux = ChangeWindowAttributesAux::new().background_pixmap(x11rb::NONE).bit_gravity(Gravity::NORTH_WEST);
+    let _ = conn.change_window_attributes(id, &aux);
     let _ = conn.flush();
 }
 

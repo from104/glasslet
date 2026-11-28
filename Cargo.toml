@@ -15,3 +15,8 @@ lto = "fat"
 codegen-units = 1
 panic = "abort"
 strip = true
+
+# winit with _NET_WM_SYNC_REQUEST (X11 frame sync), so resizing does not
+# flicker on XWayland/GNOME; see vendor/winit (search "Glasslet patch").
+[patch.crates-io]
+winit = { path = "vendor/winit" }

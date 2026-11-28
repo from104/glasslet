@@ -1,0 +1,16 @@
+[package]
+name = "glasslet-shell"
+description = "Glasslet Suite shell: display server, window helpers, config folders, local time"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+raw-window-handle = "0.6"
+slint = { version = "1.19", default-features = false, features = ["std", "backend-winit", "unstable-winit-030"] }
+x11rb = "0.13"
+
+# Local time (already in the tree via winit/arboard).
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"

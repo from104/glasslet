@@ -21,6 +21,10 @@ use glasslet_calc_core::radix;
 use glasslet_calc_core::units;
 use glasslet_calc_core::formula::{self, Input};
 use glasslet_calc_core::{BinaryOp, Calculator, Notice, RecordKind};
+use glasslet_shell::paths::{config_dir, export_dir, write_atomic};
+use glasslet_shell::time::{date_of, datetime, now_ms};
+use glasslet_shell::window::{kde_blur_behind, x11_keep_contents};
+use glasslet_shell::{choose_display_server, open_url};
 use slint::{Model, ModelRc, SharedString, VecModel};
 
 slint::include_modules!();
@@ -238,73 +242,6 @@ fn show_confirm(ui: &AppWindow, id: &str) {
     ui.set_confirm_text(t(text).into());
     ui.set_confirm_yes(false);
     ui.set_confirm_id(id.into());
-}
-
-/// QCalc's time of a record, local: `YYYY-MM-DD HH:MM:SS.mmm`.
-fn datetime(ms: i64) -> String {
-    let local = ms + local_offset_secs(ms.div_euclid(1000)) * 1000;
-    let t = local.rem_euclid(86_400_000);
-    format!(
-        "{} {:02}:{:02}:{:02}.{:03}",
-        date_of(local),
-        t / 3_600_000,
-        t / 60_000 % 60,
-        t / 1000 % 60,
-        t % 1000
-    )
-}
-
-/// Seconds east of UTC at `secs` (the system time zone).
-#[cfg(unix)]
-fn local_offset_secs(secs: i64) -> i64 {
-    // SAFETY: localtime_r only writes the tm we hand it.
-    unsafe {
-        let t = secs as libc::time_t;
-        let mut tm: libc::tm = std::mem::zeroed();
-        if libc::localtime_r(&t, &mut tm).is_null() {
-            return 0;
-        }
-        tm.tm_gmtoff
-    }
-}
-
-/// Windows: the time zone's bias now (minutes west of UTC), with daylight
-/// saving when it is in effect.
-#[cfg(windows)]
-fn local_offset_secs(_secs: i64) -> i64 {
-    #[repr(C)]
-    struct SystemTime([u16; 8]);
-    #[repr(C)]
-    struct TimeZoneInformation {
-        bias: i32,
-        standard_name: [u16; 32],
-        standard_date: SystemTime,
-        standard_bias: i32,
-        daylight_name: [u16; 32],
-        daylight_date: SystemTime,
-        daylight_bias: i32,
-    }
-    #[link(name = "kernel32")]
-    unsafe extern "system" {
-        fn GetTimeZoneInformation(info: *mut TimeZoneInformation) -> u32;
-    }
-    // SAFETY: the call fills the struct we hand it, laid out as the Win32 one.
-    unsafe {
-        let mut tz: TimeZoneInformation = std::mem::zeroed();
-        let id = GetTimeZoneInformation(&mut tz);
-        let bias = match id {
-            1 => tz.bias + tz.standard_bias,
-            2 => tz.bias + tz.daylight_bias,
-            0 => tz.bias,
-            _ => return 0,
-        };
-        -i64::from(bias) * 60
-    }
-}
-
-#[cfg(not(any(unix, windows)))]
-fn local_offset_secs(_secs: i64) -> i64 {
-    0
 }
 
 /// `text` as styled text with every match of `q` marked, ignoring case
@@ -554,42 +491,6 @@ fn mode_available(m: Mode) -> bool {
     MODES.iter().any(|(x, _)| *x == m)
 }
 
-/// `$GLASSLET_CONFIG_DIR`, else the platform config folder + `glasslet`.
-fn config_dir() -> Option<PathBuf> {
-    if let Some(d) = std::env::var_os("GLASSLET_CONFIG_DIR") {
-        return Some(d.into());
-    }
-    let base = if cfg!(windows) {
-        std::env::var_os("APPDATA").map(PathBuf::from)
-    } else if cfg!(target_os = "macos") {
-        std::env::var_os("HOME").map(|h| PathBuf::from(h).join("Library/Application Support"))
-    } else {
-        std::env::var_os("XDG_CONFIG_HOME")
-            .map(PathBuf::from)
-            .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".config")))
-    };
-    base.map(|b| b.join("glasslet"))
-}
-
-/// Exports go to Downloads when it exists, else home.
-fn export_dir() -> PathBuf {
-    let home = std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" })
-        .map(PathBuf::from)
-        .unwrap_or_else(|| ".".into());
-    let downloads = home.join("Downloads");
-    if downloads.is_dir() { downloads } else { home }
-}
-
-/// Write via a temporary file and rename, so a crash never leaves half a file.
-fn write_atomic(path: &Path, text: &str) -> std::io::Result<()> {
-    if let Some(dir) = path.parent() {
-        std::fs::create_dir_all(dir)?;
-    }
-    let tmp = path.with_extension("tmp");
-    std::fs::write(&tmp, text)?;
-    std::fs::rename(&tmp, path)
-}
-
 impl App {
     fn load() -> Self {
         let mut app = App {
@@ -770,7 +671,14 @@ impl App {
                 ui.window().with_winit_window(x11_keep_contents);
                 apply_size_limits(ui);
                 #[cfg(windows)]
-                if live_resize::install(ui) {
+                if glasslet_shell::window::live_resize::install(ui.window(), {
+                    let weak = ui.as_weak();
+                    move || {
+                        if let Some(ui) = weak.upgrade() {
+                            ui.window().request_redraw();
+                        }
+                    }
+                }) {
                     // Animations run during the drag now: no need to wait.
                     ui.set_settle_layout(false);
                 }
@@ -1231,27 +1139,6 @@ fn key_id(text: &str, ctrl: bool, alt: bool, shift: Shift, mode: Mode) -> Option
     Some(own.into())
 }
 
-/// `YYYY-MM-DD` (UTC) of a millisecond timestamp.
-fn date_of(ms: i64) -> String {
-    // Civil-from-days (Howard Hinnant), no time crate needed.
-    let z = ms.div_euclid(86_400_000) + 719_468;
-    let era = z.div_euclid(146_097);
-    let doe = z - era * 146_097;
-    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
-    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-    let mp = (5 * doy + 2) / 153;
-    let d = doy - (153 * mp + 2) / 5 + 1;
-    let m = if mp < 10 { mp + 3 } else { mp - 9 };
-    let y = yoe + era * 400 + i64::from(m <= 2);
-    format!("{y:04}-{m:02}-{d:02}")
-}
-
-fn now_ms() -> i64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |d| d.as_millis() as i64)
-}
-
 fn get_text(agent: &ureq::Agent, url: &str) -> Option<String> {
     agent.get(url).call().ok()?.body_mut().read_to_string().ok()
 }
@@ -1458,128 +1345,6 @@ const TINT_NAMES: [&str; 13] = [
 fn to_64(v: &glasslet_calc_core::BigDecimal) -> String {
     let r = v.with_precision_round(std::num::NonZeroU64::new(64).expect("non-zero"), glasslet_calc_core::RoundingMode::HalfUp);
     r.normalized().to_plain_string()
-}
-
-/// On KDE Plasma (X11 or XWayland), ask KWin to blur what is behind the
-/// window: `_KDE_NET_WM_BLUR_BEHIND_REGION` with no rectangles means the
-/// whole window. GNOME has no such request; elsewhere this does nothing.
-fn kde_blur_behind(w: &slint::winit_030::winit::window::Window) {
-    use x11rb::connection::Connection;
-    use x11rb::protocol::xproto::{AtomEnum, ConnectionExt, PropMode};
-    use x11rb::wrapper::ConnectionExt as _;
-    let kde = std::env::var("XDG_CURRENT_DESKTOP").is_ok_and(|d| d.to_uppercase().contains("KDE"));
-    if !kde {
-        return;
-    }
-    let Some(id) = x11_window_id(w) else { return };
-    let Ok((conn, _)) = x11rb::connect(None) else { return };
-    let Ok(Ok(atom)) = conn.intern_atom(false, b"_KDE_NET_WM_BLUR_BEHIND_REGION").map(|c| c.reply()) else { return };
-    let empty: [u32; 0] = [];
-    let _ = conn.change_property32(PropMode::REPLACE, id, atom.atom, AtomEnum::CARDINAL, &empty);
-    let _ = conn.flush();
-}
-
-/// Windows holds the app in its own modal loop while the user drags the
-/// window's edge, and Slint's clock stops there, so transitions (narrow ↔
-/// wide) froze until the drag ended. A window subclass starts a 16 ms timer
-/// when the drag starts; each tick advances Slint's timers and animations
-/// and asks for a redraw, which winit renders from WM_PAINT inside the loop.
-#[cfg(windows)]
-mod live_resize {
-    use super::AppWindow;
-    use slint::ComponentHandle;
-    use std::cell::RefCell;
-
-    type Proc = unsafe extern "system" fn(isize, u32, usize, isize, usize, usize) -> isize;
-    #[link(name = "comctl32")]
-    unsafe extern "system" {
-        fn SetWindowSubclass(hwnd: isize, proc_: Proc, id: usize, data: usize) -> i32;
-        fn DefSubclassProc(hwnd: isize, msg: u32, wparam: usize, lparam: isize) -> isize;
-    }
-    #[link(name = "user32")]
-    unsafe extern "system" {
-        fn SetTimer(hwnd: isize, id: usize, ms: u32, func: usize) -> usize;
-        fn KillTimer(hwnd: isize, id: usize) -> i32;
-    }
-    const WM_TIMER: u32 = 0x0113;
-    const WM_ENTERSIZEMOVE: u32 = 0x0231;
-    const WM_EXITSIZEMOVE: u32 = 0x0232;
-    const TICK: usize = 0x6C61;
-
-    thread_local!(static UI: RefCell<Option<slint::Weak<AppWindow>>> = const { RefCell::new(None) });
-
-    unsafe extern "system" fn proc_(hwnd: isize, msg: u32, wparam: usize, lparam: isize, _id: usize, _data: usize) -> isize {
-        match msg {
-            // SAFETY: plain Win32 calls on our own window.
-            WM_ENTERSIZEMOVE => unsafe {
-                SetTimer(hwnd, TICK, 16, 0);
-            },
-            WM_EXITSIZEMOVE => unsafe {
-                KillTimer(hwnd, TICK);
-            },
-            WM_TIMER if wparam == TICK => {
-                slint::platform::update_timers_and_animations();
-                UI.with(|u| {
-                    if let Some(ui) = u.borrow().as_ref().and_then(|w| w.upgrade()) {
-                        ui.window().request_redraw();
-                    }
-                });
-                return 0;
-            }
-            _ => {}
-        }
-        // SAFETY: hands every message on to the window's own procedure.
-        unsafe { DefSubclassProc(hwnd, msg, wparam, lparam) }
-    }
-
-    /// Subclass the window once; false when it could not be done.
-    pub fn install(ui: &AppWindow) -> bool {
-        use raw_window_handle::{HasWindowHandle, RawWindowHandle};
-        use slint::winit_030::WinitWindowAccessor;
-        if UI.with(|u| u.borrow().is_some()) {
-            return true;
-        }
-        let hwnd = ui
-            .window()
-            .with_winit_window(|w| match w.window_handle().ok()?.as_raw() {
-                RawWindowHandle::Win32(h) => Some(h.hwnd.get()),
-                _ => None,
-            })
-            .flatten();
-        let Some(hwnd) = hwnd else { return false };
-        // SAFETY: subclassing our own top-level window on its own thread.
-        let ok = unsafe { SetWindowSubclass(hwnd, proc_, TICK, 0) } != 0;
-        if ok {
-            UI.with(|u| *u.borrow_mut() = Some(ui.as_weak()));
-        }
-        ok
-    }
-}
-
-/// The X11 window id (X11 or XWayland), if this is one.
-fn x11_window_id(w: &slint::winit_030::winit::window::Window) -> Option<u32> {
-    use raw_window_handle::{HasWindowHandle, RawWindowHandle};
-    match w.window_handle().ok()?.as_raw() {
-        // c_ulong: u64 on Linux, u32 on Windows (where this never runs).
-        #[allow(clippy::unnecessary_cast)]
-        RawWindowHandle::Xlib(h) => Some(h.window as u32),
-        RawWindowHandle::Xcb(h) => Some(h.window.get()),
-        _ => None,
-    }
-}
-
-/// X11: while the window is resized, keep its old pixels instead of
-/// clearing the new size to the background (no background pixmap) and pin
-/// them to the top left (bit gravity), so nothing blinks before the app has
-/// drawn the new frame (기현님: resizing flickered on XWayland).
-fn x11_keep_contents(w: &slint::winit_030::winit::window::Window) {
-    use x11rb::connection::Connection;
-    use x11rb::protocol::xproto::{ChangeWindowAttributesAux, ConnectionExt, Gravity};
-    let Some(id) = x11_window_id(w) else { return };
-    let Ok((conn, _)) = x11rb::connect(None) else { return };
-    let aux = ChangeWindowAttributesAux::new().background_pixmap(x11rb::NONE).bit_gravity(Gravity::NORTH_WEST);
-    let _ = conn.change_window_attributes(id, &aux);
-    let _ = conn.flush();
 }
 
 /// A category's name in the current language.
@@ -2378,51 +2143,20 @@ fn remember(app: &mut App, ui: &AppWindow) {
     app.save();
 }
 
-/// The window's logical size and, where the platform tells (not native
-/// Wayland), its top-left position in physical pixels.
 fn window_geometry(ui: &AppWindow) -> ((u32, u32), Option<(i32, i32)>) {
-    use slint::winit_030::WinitWindowAccessor;
-    let size = ui.window().size().to_logical(ui.window().scale_factor());
-    let pos = ui.window().with_winit_window(|w| w.outer_position().ok().map(|p| (p.x, p.y))).flatten();
-    ((size.width.round() as u32, size.height.round() as u32), pos)
+    glasslet_shell::window::geometry(ui.window())
 }
 
-/// QCalc's window limits: at most half the monitor's width and two thirds
-/// of its height on a landscape screen (two thirds × one third on a portrait
-/// one), never below the minimum and never beyond the screen.
+/// QCalc's window limits (at least 400 × 604 here); Rust sets the maximum.
 fn apply_size_limits(ui: &AppWindow) {
-    use slint::winit_030::WinitWindowAccessor;
-    let screen = ui
-        .window()
-        .with_winit_window(|w| {
-            let m = w.current_monitor().or_else(|| w.available_monitors().next())?;
-            let k = m.scale_factor();
-            let k = if k.is_finite() && k > 0.0 { k } else { 1.0 };
-            let s = m.size();
-            Some((f64::from(s.width) / k, f64::from(s.height) / k))
-        })
-        .flatten();
-    let Some((w, h)) = screen else { return };
-    let (max_w, max_h) = if w > h { (w / 2.0, h * 2.0 / 3.0) } else { (w * 2.0 / 3.0, h / 3.0) };
-    let (min_w, min_h) = (400.0_f64.min(w), 604.0_f64.min(h));
-    ui.set_max_window_width(max_w.min(w).max(min_w) as f32);
-    ui.set_max_window_height(max_h.min(h).max(min_h) as f32);
+    if let Some((w, h)) = glasslet_shell::window::size_limits(ui.window(), (400.0, 604.0)) {
+        ui.set_max_window_width(w);
+        ui.set_max_window_height(h);
+    }
 }
 
-/// Put the window back where it was, if that place is on a screen now.
 fn restore_position(ui: &AppWindow, pos: (i32, i32)) {
-    use slint::winit_030::WinitWindowAccessor;
-    use slint::winit_030::winit::dpi::PhysicalPosition;
-    ui.window().with_winit_window(|w| {
-        // At least 40 px of the title bar must be on some monitor.
-        let on_screen = w.available_monitors().any(|m| {
-            let (mp, ms) = (m.position(), m.size());
-            pos.0 + 40 > mp.x && pos.0 < mp.x + ms.width as i32 - 40 && pos.1 >= mp.y - 10 && pos.1 < mp.y + ms.height as i32 - 40
-        });
-        if on_screen {
-            w.set_outer_position(PhysicalPosition::new(pos.0, pos.1));
-        }
-    });
+    glasslet_shell::window::restore_position(ui.window(), pos);
 }
 
 /// The help page, written for Glasslet after QCalc's HelpPage.
@@ -2535,58 +2269,6 @@ fn doc_rows(app: &App, page: &str) -> (String, Vec<DocRow>) {
         rows.push(doc_row(kind, &clean(body), "", "", "", false));
     }
     (intro, rows)
-}
-
-/// Open a web page in the system browser.
-fn open_url(url: &str) {
-    let cmd = if cfg!(windows) { "explorer" } else if cfg!(target_os = "macos") { "open" } else { "xdg-open" };
-    let _ = std::process::Command::new(cmd).arg(url).spawn();
-}
-
-/// Glasslet runs on X11 (XWayland) in a Wayland session (기현님,
-/// 2026-11-26): Wayland has no "always on top" request, and nothing else
-/// differs for Glasslet. `GLASSLET_WAYLAND=1` keeps native Wayland.
-fn choose_display_server() {
-    if !cfg!(target_os = "linux")
-        || std::env::var_os("WAYLAND_DISPLAY").is_none()
-        || std::env::var_os("DISPLAY").is_none()
-        || std::env::var_os("GLASSLET_WAYLAND").is_some()
-    {
-        return;
-    }
-    let scale = xwayland_scale();
-    // SAFETY: nothing else runs yet; winit reads these when it starts.
-    unsafe {
-        std::env::remove_var("WAYLAND_DISPLAY");
-        if let Some(f) = scale {
-            std::env::set_var("WINIT_X11_SCALE_FACTOR", f.to_string());
-        }
-    }
-}
-
-/// The scale for an X11 window that matches the Wayland one. winit reads
-/// Xft.dpi / 96, but GNOME folds its text scaling into Xft.dpi (240 =
-/// 96 × 2 × 1.25 here), which made the window 1.25 times too big; take
-/// the text factor out. KDE puts only the screen scale in Xft.dpi, so
-/// without GNOME's setting nothing changes. WINIT_X11_SCALE_FACTOR set by
-/// the user wins.
-fn xwayland_scale() -> Option<f64> {
-    if std::env::var_os("WINIT_X11_SCALE_FACTOR").is_some() {
-        return None;
-    }
-    let out = |cmd: &str, args: &[&str]| {
-        std::process::Command::new(cmd).args(args).output().ok().map(|o| String::from_utf8_lossy(&o.stdout).into_owned())
-    };
-    let dpi: f64 = out("xrdb", &["-query"])?
-        .lines()
-        .find_map(|l| l.strip_prefix("Xft.dpi:").map(|v| v.trim().parse().ok()))
-        .flatten()?;
-    let text: f64 = out("gsettings", &["get", "org.gnome.desktop.interface", "text-scaling-factor"])
-        .and_then(|v| v.trim().parse().ok())
-        .filter(|t: &f64| *t > 0.0)
-        .unwrap_or(1.0);
-    let scale = dpi / 96.0 / text;
-    (scale >= 0.5).then(|| (scale * 100.0).round() / 100.0)
 }
 
 fn main() -> Result<(), slint::PlatformError> {
@@ -3095,7 +2777,7 @@ fn main() -> Result<(), slint::PlatformError> {
 
 #[cfg(test)]
 mod tests {
-    use super::{datetime, key_id, marked_md, percent_decode};
+    use super::{key_id, marked_md, percent_decode};
     use glasslet_calc_core::keys::{Mode, Shift};
 
     #[test]
@@ -3145,13 +2827,6 @@ mod tests {
                 assert!(slint::StyledText::from_markdown(body).is_ok(), "{lang}: {title}");
             }
         }
-    }
-
-    #[test]
-    fn local_time_format() {
-        let s = datetime(0);
-        assert_eq!(s.len(), "1970-01-01 00:00:00.000".len(), "{s}");
-        assert!(s.ends_with(".000"));
     }
 
     #[test]

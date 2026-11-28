@@ -580,6 +580,8 @@ export component AppWindow inherits Window {
 
     // The ≡ drop-down menu (QCalc's menu): modes, then pages.
     property <bool> menu-open;
+    // The glass bar under its title-bar button is open.
+    property <bool> glass-bar-open;
     property <int> menu-hi: 0;
     // QCalc MenuPanel: modes, record and settings, tips, help and about,
     // each with its shortcut.
@@ -594,6 +596,8 @@ export component AppWindow inherits Window {
         { id: "tips", icon: Icons.tips, label: Txt.tips, caption: Txt.cap-tips, key: "F5" },
         { id: "go:help", icon: Icons.help, label: Txt.help, caption: Txt.cap-help, key: "F1" },
         { id: "go:about", icon: Icons.info, label: Txt.about, caption: Txt.cap-about, key: "F2" },
+        { id: "win:min", icon: Icons.minimize, label: Txt.minimize, caption: "", key: "" },
+        { id: "win:close", icon: Icons.close, label: Txt.close-window, caption: "", key: "q" },
     ];
     public function open-menu() {
         menu-open = !menu-open;
@@ -603,7 +607,13 @@ export component AppWindow inherits Window {
     function menu-pick(id: string) {
         menu-open = false;
         fs.focus();
-        root.press(id);
+        if (id == "win:min") {
+            root.window-minimize();
+        } else if (id == "win:close") {
+            root.window-close();
+        } else {
+            root.press(id);
+        }
     }
 
     // Screen transitions, as QCalc (Settings → Screen transitions).
@@ -717,7 +727,17 @@ export component AppWindow inherits Window {
                 HorizontalLayout {
                     height: 30px;
                     spacing: 8px;
-                    padding-left: 8px;
+                    padding-left: 2px;
+                    // The window menu (≡), as a usual window's: modes, pages, tips,
+                    // then minimize and close.
+                    WindowButton {
+                        text: "";
+                        spoken: Txt.menu;
+                        lit: menu-open;
+                        accent: tint.accent;
+                        clicked => { root.glass-bar-open = false; root.tint-open = false; root.open-menu(); }
+                        Icon { x: 3px; y: 3px; width: 18px; height: 18px; d: Icons.menu; fill: #ffffffe6; }
+                    }
                     Rectangle {
                         horizontal-stretch: 1;
                         // Slint moves the window itself and hands the pointer back
@@ -737,72 +757,15 @@ export component AppWindow inherits Window {
                             Rectangle {}
                         }
                     }
-                    // Tint: a drop-down list of the glass tints.
+                    // The glass controls (tint, opacity, always on top) open in a
+                    // small bar under this button.
                     WindowButton {
                         text: "";
-                        spoken: Txt.color-theme;
-                        lit: tint-open;
+                        spoken: Txt.glass-controls;
+                        lit: glass-bar-open;
                         accent: tint.accent;
-                        clicked => { root.tint-open = !root.tint-open; root.menu-open = false; }
-                        Icon { x: 4px; y: 4px; width: 16px; height: 16px; d: Icons.palette; fill: tint.accent.brighter(0.3); }
-                    }
-                    // Glass opacity: a small slider (30–100%).
-                    HorizontalLayout {
-                        spacing: 4px;
-                        // The icon steps the opacity down by 10%, back to 100% after 30%.
-                        VerticalLayout {
-                            alignment: center;
-                            Rectangle {
-                                width: 22px;
-                                height: 22px;
-                                border-radius: 11px;
-                                background: op-step.has-hover ? #ffffff1f : transparent;
-                                accessible-role: button;
-                                accessible-label: Txt.glass-opacity;
-                                accessible-action-default => { root.step-opacity(); }
-                                Icon { x: 3px; y: 3px; d: Icons.opacity; width: 16px; height: 16px; fill: tint.accent.brighter(0.3); }
-                                op-step := TouchArea { clicked => { root.step-opacity(); } }
-                            }
-                        }
-                        op-track := Rectangle {
-                            width: 74px;
-                            accessible-role: slider;
-                            accessible-label: Txt.glass-opacity;
-                            accessible-value: Math.round(glass-alpha * 100) + "%";
-                            accessible-value-minimum: 30;
-                            accessible-value-maximum: 100;
-                            accessible-value-step: 5;
-                            accessible-action-increment => { root.set-opacity(Math.min(100, Math.round(glass-alpha * 100) + 5)); }
-                            accessible-action-decrement => { root.set-opacity(Math.max(30, Math.round(glass-alpha * 100) - 5)); }
-                            property <float> frac: (glass-alpha - 0.3) / 0.7;
-                            Rectangle { y: parent.height / 2 - 1.5px; height: 3px; border-radius: 1.5px; background: #ffffff40; }
-                            Rectangle {
-                                x: parent.width * parent.frac - 7px;
-                                y: parent.height / 2 - 7px;
-                                width: 14px;
-                                height: 14px;
-                                border-radius: 7px;
-                                background: op-ta.pressed || op-ta.has-hover ? tint.accent.brighter(0.5) : tint.accent.brighter(0.3);
-                                drop-shadow-blur: 3px;
-                                drop-shadow-color: #00000066;
-                            }
-                            op-ta := TouchArea {
-                                function apply() {
-                                    root.set-opacity(Math.round(30 + 70 * Math.clamp(self.mouse-x / self.width, 0, 1)));
-                                }
-                                pointer-event(e) => { if (e.kind == PointerEventKind.down) { self.apply(); } }
-                                moved => { if (self.pressed) { self.apply(); } }
-                            }
-                        }
-                    }
-                    // A little room between the glass controls and the window buttons.
-                    Rectangle { width: 14px; }
-                    WindowButton {
-                        text: on-top ? "◆" : "◇";
-                        spoken: on-top ? Txt.on-top-on : Txt.on-top-off;
-                        lit: on-top;
-                        accent: tint.accent;
-                        clicked => { root.press("pin"); fs.focus(); }
+                        clicked => { root.glass-bar-open = !root.glass-bar-open; root.tint-open = false; root.menu-open = false; }
+                        Icon { x: 4px; y: 4px; width: 16px; height: 16px; d: Icons.glass-bar; fill: tint.accent.brighter(0.3); }
                     }
                     WindowButton { text: "–"; spoken: Txt.minimize; accent: tint.accent; clicked => { root.window-minimize(); } }
                     WindowButton { text: "✕"; spoken: Txt.close; danger: true; accent: tint.accent; clicked => { root.window-close(); } }
@@ -829,8 +792,7 @@ export component AppWindow inherits Window {
                                 padding-left: 4px;
                                 padding-right: 4px;
                                 spacing: 2px;
-                                VerticalLayout { alignment: center; IconButton { icon: Icons.menu; spoken: Txt.menu; accent: tint.accent; active: menu-open; clicked => { root.open-menu(); } } }
-                                for m in modes: Tab {
+                                                for m in modes: Tab {
                                     text: m.label;
                                     icon: m.id == "calc" ? Icons.calc : m.id == "unit" ? Icons.unit : m.id == "currency" ? Icons.currency : m.id == "radix" ? Icons.radix : Icons.formula;
                                     active: m.id == mode;
@@ -1000,8 +962,8 @@ export component AppWindow inherits Window {
                 clicked => { root.menu-open = false; root.tint-open = false; fs.focus(); }
             }
             Rectangle {
-                x: parent.width - self.width - 60px;
-                y: tint-open ? 40px : 32px;
+                x: parent.width - self.width - 66px;
+                y: tint-open ? 80px : 72px;
                 animate y { duration: root.fade; easing: ease-out; }
                 opacity: tint-open ? 1 : 0;
                 visible: self.opacity > 0.01;
@@ -1048,8 +1010,8 @@ export component AppWindow inherits Window {
                 }
             }
             menu-keys := FocusScope {
-                x: 24px;
-                y: menu-open ? 84px : 76px;
+                x: 8px;
+                y: menu-open ? 40px : 32px;
                 animate y { duration: root.fade; easing: ease-out; }
                 width: 220px;
                 height: menu-col.preferred-height;
@@ -1077,7 +1039,7 @@ export component AppWindow inherits Window {
                     padding: 6px;
                     accessible-role: list;
                     for it[i] in menu-items: VerticalLayout {
-                        if i == 5 || i == 7: Rectangle { height: 9px; Rectangle { y: 4px; height: 1px; background: #ffffff26; } }
+                        if i == 5 || i == 7 || i == 10: Rectangle { height: 9px; Rectangle { y: 4px; height: 1px; background: #ffffff26; } }
                         Rectangle {
                             height: it.caption != "" ? 46px : 40px;
                             border-radius: 8px;
@@ -1145,6 +1107,104 @@ export component AppWindow inherits Window {
                                 if it.caption != "": Text { text: it.caption; color: #ffffff99; font-size: 11px; overflow: elide; }
                             }
                         }
+                    }
+                }
+            }
+
+            // The glass bar: tint, opacity slider and always on top, right under
+            // its title-bar button.
+            if glass-bar-open: TouchArea {
+                clicked => { root.glass-bar-open = false; fs.focus(); }
+            }
+            Rectangle {
+                x: parent.width - self.width - 66px;
+                y: glass-bar-open ? 40px : 34px;
+                animate y { duration: root.fade; easing: ease-out; }
+                opacity: glass-bar-open ? 1 : 0;
+                visible: self.opacity > 0.01;
+                animate opacity { duration: root.fade; easing: ease-out; }
+                width: glass-row.preferred-width;
+                height: 36px;
+                border-radius: 18px;
+                background: @linear-gradient(160deg, tint.top.with-alpha(0.97) 0%, tint.bottom.with-alpha(0.97) 100%);
+                border-width: 1px;
+                border-color: #ffffff33;
+                drop-shadow-blur: 12px;
+                drop-shadow-offset-y: 4px;
+                drop-shadow-color: #00000080;
+                accessible-role: groupbox;
+                accessible-label: Txt.glass-controls;
+                TouchArea {}
+                glass-row := HorizontalLayout {
+                    padding-left: 8px;
+                    padding-right: 8px;
+                    padding-top: 5px;
+                    padding-bottom: 5px;
+                    spacing: 8px;
+                    // Tint: a drop-down list of the glass tints.
+                    WindowButton {
+                        text: "";
+                        spoken: Txt.color-theme;
+                        lit: tint-open;
+                        accent: tint.accent;
+                        clicked => { root.glass-bar-open = false; root.tint-open = true; root.menu-open = false; }
+                        Icon { x: 4px; y: 4px; width: 16px; height: 16px; d: Icons.palette; fill: tint.accent.brighter(0.3); }
+                    }
+                    // Glass opacity: a small slider (30–100%).
+                    HorizontalLayout {
+                        spacing: 4px;
+                        // The icon steps the opacity down by 10%, back to 100% after 30%.
+                        VerticalLayout {
+                            alignment: center;
+                            Rectangle {
+                                width: 22px;
+                                height: 22px;
+                                border-radius: 11px;
+                                background: op-step.has-hover ? #ffffff1f : transparent;
+                                accessible-role: button;
+                                accessible-label: Txt.glass-opacity;
+                                accessible-action-default => { root.step-opacity(); }
+                                Icon { x: 3px; y: 3px; d: Icons.opacity; width: 16px; height: 16px; fill: tint.accent.brighter(0.3); }
+                                op-step := TouchArea { clicked => { root.step-opacity(); } }
+                            }
+                        }
+                        op-track := Rectangle {
+                            width: 74px;
+                            accessible-role: slider;
+                            accessible-label: Txt.glass-opacity;
+                            accessible-value: Math.round(glass-alpha * 100) + "%";
+                            accessible-value-minimum: 30;
+                            accessible-value-maximum: 100;
+                            accessible-value-step: 5;
+                            accessible-action-increment => { root.set-opacity(Math.min(100, Math.round(glass-alpha * 100) + 5)); }
+                            accessible-action-decrement => { root.set-opacity(Math.max(30, Math.round(glass-alpha * 100) - 5)); }
+                            property <float> frac: (glass-alpha - 0.3) / 0.7;
+                            Rectangle { y: parent.height / 2 - 1.5px; height: 3px; border-radius: 1.5px; background: #ffffff40; }
+                            Rectangle {
+                                x: parent.width * parent.frac - 7px;
+                                y: parent.height / 2 - 7px;
+                                width: 14px;
+                                height: 14px;
+                                border-radius: 7px;
+                                background: op-ta.pressed || op-ta.has-hover ? tint.accent.brighter(0.5) : tint.accent.brighter(0.3);
+                                drop-shadow-blur: 3px;
+                                drop-shadow-color: #00000066;
+                            }
+                            op-ta := TouchArea {
+                                function apply() {
+                                    root.set-opacity(Math.round(30 + 70 * Math.clamp(self.mouse-x / self.width, 0, 1)));
+                                }
+                                pointer-event(e) => { if (e.kind == PointerEventKind.down) { self.apply(); } }
+                                moved => { if (self.pressed) { self.apply(); } }
+                            }
+                        }
+                    }
+                    WindowButton {
+                        text: on-top ? "◆" : "◇";
+                        spoken: on-top ? Txt.on-top-on : Txt.on-top-off;
+                        lit: on-top;
+                        accent: tint.accent;
+                        clicked => { root.press("pin"); fs.focus(); }
                     }
                 }
             }

@@ -1377,6 +1377,8 @@ fn apply_lang(app: &App, ui: &AppWindow) {
     x.set_text_smaller(t("Smaller text").into());
     x.set_text_size(t("Text size").into());
     x.set_yes(t("Yes").into());
+    x.set_glass_controls(t("Tint, opacity and always on top").into());
+    x.set_close_window(t("Close window").into());
     x.set_tips(t("Tips").into());
     x.set_cap_calc(t("Calculator").into());
     x.set_cap_unit(t("Unit Converter").into());

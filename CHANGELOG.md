@@ -12,6 +12,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Changed
 
+- Window size limits as QCalc: at least 400 × 604, at most half the screen's width and two thirds of its height (portrait: two thirds × one third)
 - History: a record's ⋮ and memo buttons show only while the pointer is on it
 
 ### Fixed

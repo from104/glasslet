@@ -768,6 +768,7 @@ impl App {
                 self.on_top_applied = Some(want);
                 ui.window().with_winit_window(kde_blur_behind);
                 ui.window().with_winit_window(x11_keep_contents);
+                apply_size_limits(ui);
                 #[cfg(windows)]
                 if live_resize::install(ui) {
                     // Animations run during the drag now: no need to wait.
@@ -2384,6 +2385,28 @@ fn window_geometry(ui: &AppWindow) -> ((u32, u32), Option<(i32, i32)>) {
     let size = ui.window().size().to_logical(ui.window().scale_factor());
     let pos = ui.window().with_winit_window(|w| w.outer_position().ok().map(|p| (p.x, p.y))).flatten();
     ((size.width.round() as u32, size.height.round() as u32), pos)
+}
+
+/// QCalc's window limits: at most half the monitor's width and two thirds
+/// of its height on a landscape screen (two thirds × one third on a portrait
+/// one), never below the minimum and never beyond the screen.
+fn apply_size_limits(ui: &AppWindow) {
+    use slint::winit_030::WinitWindowAccessor;
+    let screen = ui
+        .window()
+        .with_winit_window(|w| {
+            let m = w.current_monitor().or_else(|| w.available_monitors().next())?;
+            let k = m.scale_factor();
+            let k = if k.is_finite() && k > 0.0 { k } else { 1.0 };
+            let s = m.size();
+            Some((f64::from(s.width) / k, f64::from(s.height) / k))
+        })
+        .flatten();
+    let Some((w, h)) = screen else { return };
+    let (max_w, max_h) = if w > h { (w / 2.0, h * 2.0 / 3.0) } else { (w * 2.0 / 3.0, h / 3.0) };
+    let (min_w, min_h) = (400.0_f64.min(w), 604.0_f64.min(h));
+    ui.set_max_window_width(max_w.min(w).max(min_w) as f32);
+    ui.set_max_window_height(max_h.min(h).max(min_h) as f32);
 }
 
 /// Put the window back where it was, if that place is on a screen now.

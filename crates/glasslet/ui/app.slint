@@ -607,7 +607,14 @@ export component AppWindow inherits Window {
     // Wide enough for the title bar and the header band (menu, five tabs,
     // history, settings) without clipping.
     min-width: 400px;
-    min-height: 560px;
+    // QCalc: at least 384 × 604 (the width here is Glasslet's own need), at
+    // most half the screen's width and two thirds of its height (portrait:
+    // two thirds × one third); Rust sets the maximum from the monitor.
+    min-height: 604px;
+    in property <length> max-window-width: 100000px;
+    in property <length> max-window-height: 100000px;
+    max-width: max-window-width;
+    max-height: max-window-height;
     default-font-family: "Noto Sans";
     // Frameless and see-through: the rounded glass panel below is the
     // whole window, with its own title bar.

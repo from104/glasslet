@@ -999,54 +999,6 @@ export component AppWindow inherits Window {
             if menu-open || tint-open: TouchArea {
                 clicked => { root.menu-open = false; root.tint-open = false; fs.focus(); }
             }
-            Rectangle {
-                x: parent.width - self.width - 66px;
-                y: tint-open ? 80px : 72px;
-                animate y { duration: root.fade; easing: ease-out; }
-                opacity: tint-open ? 1 : 0;
-                visible: self.opacity > 0.01;
-                animate opacity { duration: root.fade; easing: ease-out; }
-
-                width: 200px;
-                height: tint-col.preferred-height;
-                border-radius: 12px;
-                background: @linear-gradient(160deg, tint.top.with-alpha(0.97) 0%, tint.bottom.with-alpha(0.97) 100%);
-                border-width: 1px;
-                border-color: #ffffff33;
-                drop-shadow-blur: 16px;
-                drop-shadow-offset-y: 6px;
-                drop-shadow-color: #00000080;
-                tint-col := VerticalLayout {
-                    padding: 6px;
-                    accessible-role: list;
-                    for tt[i] in Tints.all: Rectangle {
-                        height: 34px;
-                        border-radius: 8px;
-                        background: Math.mod(tint-index, Tints.all.length) == i ? #ffffff26 : tta.has-hover ? #ffffff1a : transparent;
-                        accessible-role: list-item;
-                        accessible-label: i < tint-names.length ? tint-names[i] : tt.name;
-                        accessible-action-default => { root.tint-open = false; root.set-tint(i); fs.focus(); }
-                        tta := TouchArea { clicked => { root.tint-open = false; root.set-tint(i); fs.focus(); } }
-                        HorizontalLayout {
-                            padding-left: 10px;
-                            spacing: 12px;
-                            // A swatch of the tint: its gradient and accent.
-                            VerticalLayout {
-                                alignment: center;
-                                Rectangle {
-                                    width: 22px;
-                                    height: 22px;
-                                    border-radius: 11px;
-                                    background: @linear-gradient(135deg, tt.top 0%, tt.spot-a 50%, tt.accent 100%);
-                                    border-width: 1px;
-                                    border-color: #ffffff4d;
-                                }
-                            }
-                            Text { text: i < tint-names.length ? tint-names[i] : tt.name; color: #ffffff; font-size: 13px; vertical-alignment: center; }
-                        }
-                    }
-                }
-            }
             menu-keys := FocusScope {
                 x: 8px;
                 y: menu-open ? 40px : 32px;
@@ -1153,7 +1105,7 @@ export component AppWindow inherits Window {
             // The glass bar: tint, opacity slider and always on top, right under
             // its title-bar button.
             if glass-bar-open: TouchArea {
-                clicked => { root.glass-bar-open = false; fs.focus(); }
+                clicked => { root.glass-bar-open = false; root.tint-open = false; fs.focus(); }
             }
             Rectangle {
                 x: parent.width - self.width - 66px;
@@ -1185,7 +1137,9 @@ export component AppWindow inherits Window {
                         icon: Icons.palette;
                         spoken: Txt.color-theme;
                         accent: tint.accent;
-                        clicked => { root.glass-bar-open = false; root.tint-open = true; root.menu-open = false; }
+                        lit: tint-open;
+                        // The tint list opens under the bar, which stays (a submenu).
+                        clicked => { root.tint-open = !root.tint-open; root.menu-open = false; }
                     }
                     // Glass opacity: a small slider (30–100%).
                     HorizontalLayout {
@@ -1240,6 +1194,55 @@ export component AppWindow inherits Window {
                 }
             }
 
+            // The tint list, under the glass bar (its submenu).
+            Rectangle {
+                x: parent.width - self.width - 66px;
+                y: tint-open ? 80px : 72px;
+                animate y { duration: root.fade; easing: ease-out; }
+                opacity: tint-open ? 1 : 0;
+                visible: self.opacity > 0.01;
+                animate opacity { duration: root.fade; easing: ease-out; }
+
+                width: 200px;
+                height: tint-col.preferred-height;
+                border-radius: 12px;
+                background: @linear-gradient(160deg, tint.top.with-alpha(0.97) 0%, tint.bottom.with-alpha(0.97) 100%);
+                border-width: 1px;
+                border-color: #ffffff33;
+                drop-shadow-blur: 16px;
+                drop-shadow-offset-y: 6px;
+                drop-shadow-color: #00000080;
+                tint-col := VerticalLayout {
+                    padding: 6px;
+                    accessible-role: list;
+                    for tt[i] in Tints.all: Rectangle {
+                        height: 34px;
+                        border-radius: 8px;
+                        background: Math.mod(tint-index, Tints.all.length) == i ? #ffffff26 : tta.has-hover ? #ffffff1a : transparent;
+                        accessible-role: list-item;
+                        accessible-label: i < tint-names.length ? tint-names[i] : tt.name;
+                        accessible-action-default => { root.tint-open = false; root.set-tint(i); fs.focus(); }
+                        tta := TouchArea { clicked => { root.tint-open = false; root.set-tint(i); fs.focus(); } }
+                        HorizontalLayout {
+                            padding-left: 10px;
+                            spacing: 12px;
+                            // A swatch of the tint: its gradient and accent.
+                            VerticalLayout {
+                                alignment: center;
+                                Rectangle {
+                                    width: 22px;
+                                    height: 22px;
+                                    border-radius: 11px;
+                                    background: @linear-gradient(135deg, tt.top 0%, tt.spot-a 50%, tt.accent 100%);
+                                    border-width: 1px;
+                                    border-color: #ffffff4d;
+                                }
+                            }
+                            Text { text: i < tint-names.length ? tint-names[i] : tt.name; color: #ffffff; font-size: 13px; vertical-alignment: center; }
+                        }
+                    }
+                }
+            }
             // QCalc ShowTips: one tip at a time, ‹ › (or ← →) to page, the
             // start checkbox; Escape or ✕ closes it.
             if tips-open: TouchArea {

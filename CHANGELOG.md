@@ -8,6 +8,23 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [0.2.1] 2026-11-28
+
+### Changed
+
+- The icon is QCalc's four keys (+, M², $, C) on tinted glass
+- ≡ sits at the far left of the title bar and opens a window menu: Minimize and Close window first, then modes, pages, tips, help and about, one line each
+- Tint and opacity moved into a small bar under one title-bar button; the tint list opens under it as a submenu
+- Always on top is a pin next to Minimize, in the tint colour while on; it no longer shows a toast
+
+### Added
+
+- Drag any empty part of the window, or the title bar, to move it; the cursor is a closed hand while dragging
+
+### Fixed
+
+- The short tips failed to load from a Windows checkout (CRLF line ends)
+
 ## [0.2.0] 2026-11-27
 
 Everything of QCalc 0.13.7, rebuilt in Rust and Slint.

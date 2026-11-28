@@ -412,15 +412,24 @@ component BarButton inherits Rectangle {
 component MoveHandle inherits TouchArea {
     // (dx, dy, first move of this drag)
     callback move-by(length, length, bool);
+    // The window's size: a press within its resize border (plus a little)
+    // belongs to resizing, not moving (else both fight and it flickers).
+    in property <length> window-width;
+    in property <length> window-height;
     property <bool> dragging;
-    mouse-cursor: self.pressed ? MouseCursor.grabbing : MouseCursor.default;
+    property <bool> armed;
+    mouse-cursor: self.pressed && self.armed ? MouseCursor.grabbing : MouseCursor.default;
     pointer-event(e) => {
         if (e.kind == PointerEventKind.down) {
             self.dragging = false;
+            self.armed = self.absolute-position.x + self.mouse-x > 10px
+                && self.absolute-position.y + self.mouse-y > 10px
+                && self.absolute-position.x + self.mouse-x < root.window-width - 10px
+                && self.absolute-position.y + self.mouse-y < root.window-height - 10px;
         }
     }
     moved => {
-        if (self.pressed && (self.dragging || Math.abs(self.mouse-x - self.pressed-x) > 4px || Math.abs(self.mouse-y - self.pressed-y) > 4px)) {
+        if (self.pressed && self.armed && (self.dragging || Math.abs(self.mouse-x - self.pressed-x) > 4px || Math.abs(self.mouse-y - self.pressed-y) > 4px)) {
             root.move-by(self.mouse-x - self.pressed-x, self.mouse-y - self.pressed-y, !self.dragging);
             self.dragging = true;
         }
@@ -762,7 +771,7 @@ export component AppWindow inherits Window {
 
             // Any empty part of the window moves it when dragged;
             // keys, fields, lists and buttons above take their own presses.
-            MoveHandle { move-by(dx, dy, first) => { root.move-by(dx, dy, first); } }
+            MoveHandle { window-width: root.width; window-height: root.height; move-by(dx, dy, first) => { root.move-by(dx, dy, first); } }
 
             VerticalLayout {
                 x: 0; y: 0;
@@ -791,7 +800,7 @@ export component AppWindow inherits Window {
                         horizontal-stretch: 1;
                         // Slint moves the window itself and hands the pointer back
                         // when the move ends.
-                        MoveHandle { move-by(dx, dy, first) => { root.move-by(dx, dy, first); } }
+                        MoveHandle { window-width: root.width; window-height: root.height; move-by(dx, dy, first) => { root.move-by(dx, dy, first); } }
                         HorizontalLayout {
                             spacing: 10px;
                             Text { text: "glasslet"; font-size: 12px; font-weight: 600; letter-spacing: 1.5px; color: #ffffffa6; vertical-alignment: center; }

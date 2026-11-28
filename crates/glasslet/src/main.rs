@@ -2250,7 +2250,9 @@ const TIPS: [(&str, &str); 2] = [("ko", include_str!("../docs/tips-ko.md")), ("e
 fn tips() -> Vec<(String, String)> {
     let lang = i18n::lang();
     let src = TIPS.iter().find(|(l, _)| *l == lang).unwrap_or(&TIPS[1]).1;
-    src.split("\n%%\n")
+    // A Windows checkout may turn the files' line ends into CRLF.
+    src.replace("\r\n", "\n")
+        .split("\n%%\n")
         .map(|tip| {
             let mut title = String::new();
             let mut body = Vec::new();

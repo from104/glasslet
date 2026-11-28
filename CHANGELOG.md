@@ -20,7 +20,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - Windows: ⌫, ⇧, ⇪, ✕ and the favourite stars were missing (the fonts lack them); they are drawn now
 - Linux (XWayland): resizing the window no longer flickers; the window manager now waits for each new frame (X11 frame sync added to a vendored winit)
 - The window comes back at the size and place it had when the app closed; they are also kept every two seconds when they change, so a crash or logout loses little (place: not on native Wayland)
-- Windows: the narrow ↔ wide transition is played once the window's edge is let go, instead of being lost while Windows holds the app during the drag
+- Windows: the narrow ↔ wide transition plays while the window's edge is dragged (a 16 ms tick keeps animations running inside Windows' size loop)
 
 ## [0.2.1] 2026-11-28
 

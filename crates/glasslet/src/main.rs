@@ -768,6 +768,11 @@ impl App {
                 self.on_top_applied = Some(want);
                 ui.window().with_winit_window(kde_blur_behind);
                 ui.window().with_winit_window(x11_keep_contents);
+                #[cfg(windows)]
+                if live_resize::install(ui) {
+                    // Animations run during the drag now: no need to wait.
+                    ui.set_settle_layout(false);
+                }
             }
         }
     }
@@ -1471,6 +1476,83 @@ fn kde_blur_behind(w: &slint::winit_030::winit::window::Window) {
     let empty: [u32; 0] = [];
     let _ = conn.change_property32(PropMode::REPLACE, id, atom.atom, AtomEnum::CARDINAL, &empty);
     let _ = conn.flush();
+}
+
+/// Windows holds the app in its own modal loop while the user drags the
+/// window's edge, and Slint's clock stops there, so transitions (narrow ↔
+/// wide) froze until the drag ended. A window subclass starts a 16 ms timer
+/// when the drag starts; each tick advances Slint's timers and animations
+/// and asks for a redraw, which winit renders from WM_PAINT inside the loop.
+#[cfg(windows)]
+mod live_resize {
+    use super::AppWindow;
+    use slint::ComponentHandle;
+    use std::cell::RefCell;
+
+    type Proc = unsafe extern "system" fn(isize, u32, usize, isize, usize, usize) -> isize;
+    #[link(name = "comctl32")]
+    unsafe extern "system" {
+        fn SetWindowSubclass(hwnd: isize, proc_: Proc, id: usize, data: usize) -> i32;
+        fn DefSubclassProc(hwnd: isize, msg: u32, wparam: usize, lparam: isize) -> isize;
+    }
+    #[link(name = "user32")]
+    unsafe extern "system" {
+        fn SetTimer(hwnd: isize, id: usize, ms: u32, func: usize) -> usize;
+        fn KillTimer(hwnd: isize, id: usize) -> i32;
+    }
+    const WM_TIMER: u32 = 0x0113;
+    const WM_ENTERSIZEMOVE: u32 = 0x0231;
+    const WM_EXITSIZEMOVE: u32 = 0x0232;
+    const TICK: usize = 0x6C61;
+
+    thread_local!(static UI: RefCell<Option<slint::Weak<AppWindow>>> = const { RefCell::new(None) });
+
+    unsafe extern "system" fn proc_(hwnd: isize, msg: u32, wparam: usize, lparam: isize, _id: usize, _data: usize) -> isize {
+        match msg {
+            // SAFETY: plain Win32 calls on our own window.
+            WM_ENTERSIZEMOVE => unsafe {
+                SetTimer(hwnd, TICK, 16, 0);
+            },
+            WM_EXITSIZEMOVE => unsafe {
+                KillTimer(hwnd, TICK);
+            },
+            WM_TIMER if wparam == TICK => {
+                slint::platform::update_timers_and_animations();
+                UI.with(|u| {
+                    if let Some(ui) = u.borrow().as_ref().and_then(|w| w.upgrade()) {
+                        ui.window().request_redraw();
+                    }
+                });
+                return 0;
+            }
+            _ => {}
+        }
+        // SAFETY: hands every message on to the window's own procedure.
+        unsafe { DefSubclassProc(hwnd, msg, wparam, lparam) }
+    }
+
+    /// Subclass the window once; false when it could not be done.
+    pub fn install(ui: &AppWindow) -> bool {
+        use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+        use slint::winit_030::WinitWindowAccessor;
+        if UI.with(|u| u.borrow().is_some()) {
+            return true;
+        }
+        let hwnd = ui
+            .window()
+            .with_winit_window(|w| match w.window_handle().ok()?.as_raw() {
+                RawWindowHandle::Win32(h) => Some(h.hwnd.get()),
+                _ => None,
+            })
+            .flatten();
+        let Some(hwnd) = hwnd else { return false };
+        // SAFETY: subclassing our own top-level window on its own thread.
+        let ok = unsafe { SetWindowSubclass(hwnd, proc_, TICK, 0) } != 0;
+        if ok {
+            UI.with(|u| *u.borrow_mut() = Some(ui.as_weak()));
+        }
+        ok
+    }
 }
 
 /// The X11 window id (X11 or XWayland), if this is one.

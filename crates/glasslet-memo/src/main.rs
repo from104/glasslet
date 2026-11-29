@@ -306,6 +306,9 @@ fn make_win(app: &Shared, path: &str) -> Option<usize> {
         ui.set_rendered(card.as_ref().is_some_and(|c| c.view == "render") || a.prefs.view == "render" || a.prefs.view == "live");
         let p = a.prefs.memos.get(path).cloned().unwrap_or_default();
         ui.set_on_top(p.on_top);
+        if let Some(alpha) = p.alpha {
+            ui.set_glass_alpha(alpha as f32);
+        }
         let (w, h) = p.size.or_else(|| card.as_ref().map(|c| (c.w as u32, c.h as u32 + 30))).unwrap_or((260, 240));
         ui.window().set_size(slint::LogicalSize::new(w.max(200) as f32, h.max(110) as f32));
         a.wins.push(Win { id, path: path.into(), ui: ui.clone_strong(), mover: Mover::default(), dirty: false, edited_at: Instant::now(), held: false, failed: false, deleted: None });
@@ -437,6 +440,16 @@ fn wire_memo(app: &Shared, ui: &MemoWindow, id: i32) {
         move |key, anchor, cursor| -> bool {
             let Some(app) = weak.upgrade() else { return false };
             live_key(&app, id, &key, anchor.max(0) as usize, cursor.max(0) as usize)
+        }
+    });
+    ui.on_alpha_chosen({
+        let weak = weak.clone();
+        move |alpha| {
+            with_win(&weak, id, |a, i| {
+                let path = a.wins[i].path.clone();
+                a.prefs.memos.entry(path).or_default().alpha = Some(f64::from(alpha));
+                a.save_prefs();
+            })
         }
     });
     ui.on_save_as({
@@ -1111,8 +1124,8 @@ fn new_memo(app: &Shared, from: Option<&str>, folder: Option<&str>) {
     });
     {
         let mut a = app.borrow_mut();
-        let size = from.and_then(|p| a.prefs.memos.get(p)).and_then(|m| m.size);
-        a.prefs.memos.insert(path.clone(), MemoPrefs { state: WinState::Float, pos, size, on_top: false, monitor: None });
+        let (size, alpha) = from.and_then(|p| a.prefs.memos.get(p)).map_or((None, None), |m| (m.size, m.alpha));
+        a.prefs.memos.insert(path.clone(), MemoPrefs { state: WinState::Float, pos, size, on_top: false, monitor: None, alpha });
         a.save_prefs();
     }
     open_memo(app, &path, true);

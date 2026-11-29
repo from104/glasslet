@@ -14,8 +14,9 @@ export component MemoWindow inherits Window {
     no-frame: true;
     background: transparent;
     resize-border-width: 6px;
-    min-width: 200px;
-    min-height: 110px;
+    // Never smaller than the … menu, which opens inside the window.
+    min-width: 260px;
+    min-height: 270px;
     preferred-width: 260px;
     preferred-height: 240px;
 
@@ -24,7 +25,11 @@ export component MemoWindow inherits Window {
     in property <Tint> tint: Tints.all[0];
     in property <[Tint]> memo-tints;
     in property <int> tint-pick;
-    in property <float> glass-alpha: 0.82;
+    in-out property <float> glass-alpha: 0.82;
+    // The glass's opacity was set on the band's slider (on release).
+    callback alpha-chosen(float);
+    // The glass bar (colour and opacity), under its band button.
+    property <bool> glass-open;
     in property <bool> motion: true;
     in property <bool> on-top;
     in property <bool> read-only;
@@ -89,7 +94,7 @@ export component MemoWindow inherits Window {
     // The band shows while focused or hovered, or while its menu is open.
     // At its smallest only the band is left: it stays, with the title.
     property <bool> collapsed: root.height <= 120px;
-    property <bool> band: active || menu-open || collapsed;
+    property <bool> band: active || menu-open || glass-open || collapsed;
     in-out property <bool> menu-open;
     // auto: the source while typing, rendered otherwise. Ctrl+E flips a
     // memo's own choice (source / render modes).
@@ -156,14 +161,15 @@ export component MemoWindow inherits Window {
             band-hover := TouchArea {
                 x: 0;
                 y: 0;
-                height: 34px;
+                height: 40px;
               Rectangle {
                 opacity: root.band ? 1 : 0;
                 animate opacity { duration: root.fade; easing: ease-out; }
+                // [ + pin ··· tint opacity … × ]
                 HorizontalLayout {
-                    padding-left: 8px;
-                    padding-right: 8px;
-                    padding-top: 4px;
+                    padding-left: 10px;
+                    padding-right: 10px;
+                    padding-top: 8px;
                     spacing: 6px;
                     WindowButton {
                         spoken: @tr("New memo");
@@ -171,27 +177,30 @@ export component MemoWindow inherits Window {
                         clicked => { root.new-memo(); }
                         Icon { x: 3px; y: 3px; width: 18px; height: 18px; d: Icons.add; fill: #ffffffe6; }
                     }
+                    // Always on top: lit in the tint while on.
+                    WindowButton {
+                        spoken: root.on-top ? @tr("Always on top, on") : @tr("Always on top, off");
+                        lit: root.on-top;
+                        accent: root.tint.accent;
+                        clicked => { root.menu-chose("on-top"); }
+                        Icon { x: 5px; y: 5px; width: 14px; height: 14px; d: Icons.pin; fill: root.on-top ? root.tint.accent.brighter(0.4) : #ffffffd9; }
+                    }
                     Rectangle {
                         horizontal-stretch: 1;
                         MoveHandle { window-width: root.width; window-height: root.height; move-by(dx, dy, first) => { root.move-by(dx, dy, first); } }
-                        // Always on top: a small pin in the tint.
-                        if root.on-top: Icon { x: 4px; y: 6px; width: 14px; height: 14px; d: Icons.pin; fill: root.tint.accent.brighter(0.3); }
-                        if root.collapsed: Text {
-                            x: root.on-top ? 22px : 4px;
-                            width: parent.width - self.x - 4px;
-                            height: parent.height;
-                            text: root.memo-title;
-                            color: #ffffffd9;
-                            font-size: 12px;
-                            overflow: elide;
-                            vertical-alignment: center;
-                        }
+                    }
+                    WindowButton {
+                        spoken: @tr("Color and opacity");
+                        lit: root.glass-open;
+                        accent: root.tint.accent;
+                        clicked => { root.menu-open = false; root.glass-open = !root.glass-open; }
+                        Icon { x: 4px; y: 4px; width: 16px; height: 16px; d: Icons.palette; fill: root.tint.accent.brighter(0.3); }
                     }
                     WindowButton {
                         spoken: @tr("Menu");
                         lit: root.menu-open;
                         accent: root.tint.accent;
-                        clicked => { root.menu-open = !root.menu-open; }
+                        clicked => { root.glass-open = false; root.menu-open = !root.menu-open; }
                         Icon { x: 3px; y: 3px; width: 18px; height: 18px; d: Icons.more-vert; fill: #ffffffe6; }
                     }
                     WindowButton {
@@ -210,9 +219,9 @@ export component MemoWindow inherits Window {
                 // A scrolled memo never runs over the band.
                 clip: true;
                 x: 12px;
-                y: 34px;
+                y: 42px;
                 width: parent.width - 18px;
-                height: parent.height - 34px - 10px;
+                height: parent.height - 42px - 10px;
                 visible: parent.height > 120px;
 
                 // Source: what is typed is what is saved.
@@ -493,17 +502,97 @@ export component MemoWindow inherits Window {
                 }
             }
 
-            // The … menu: tints, always on top, list, board, delete.
+            // A press outside the bar closes it.
+            if root.glass-open: TouchArea { clicked => { root.glass-open = false; } }
+
+            // The glass bar, under its button: the seven colours, then the
+            // opacity (30–100 %).
+            Rectangle {
+                x: parent.width - self.width - 8px;
+                y: 40px + (root.glass-open ? 0px : -6px);
+                animate y { duration: root.fade; easing: ease-out; }
+                width: tint-row.preferred-width + 4px;
+                height: 82px;
+                opacity: root.glass-open ? 1 : 0;
+                visible: self.opacity > 0.01;
+                animate opacity { duration: root.fade; easing: ease-out; }
+                border-radius: 16px;
+                background: @linear-gradient(160deg, root.tint.top.with-alpha(0.98) 0%, root.tint.bottom.with-alpha(0.98) 100%);
+                border-width: 1px;
+                border-color: #ffffff33;
+                drop-shadow-blur: 14px;
+                drop-shadow-offset-y: 4px;
+                drop-shadow-color: #00000080;
+                TouchArea {}
+                tint-row := HorizontalLayout {
+                    x: 2px;
+                    y: 2px;
+                    height: 40px;
+                    padding: 7px;
+                    spacing: 5px;
+                    for t[i] in root.memo-tints: Swatch {
+                        tint: t;
+                        current: i == root.tint-pick;
+                        spoken: t.name;
+                        clicked => { root.menu-chose("tint:" + i); }
+                    }
+                }
+                // Opacity.
+                Rectangle {
+                    y: 42px;
+                    height: 36px;
+                    accessible-role: slider;
+                    accessible-label: @tr("Glass opacity");
+                    accessible-value: Math.round(root.glass-alpha * 100) + "%";
+                    property <length> track-x: 18px;
+                    property <length> track-w: self.width - 18px - 54px;
+                    property <float> t: (root.glass-alpha - 0.3) / 0.7;
+                    Rectangle { x: parent.track-x; y: 17px; width: parent.track-w; height: 2px; background: #ffffff40; }
+                    Rectangle { x: parent.track-x; y: 17px; width: parent.track-w * parent.t; height: 2px; background: root.tint.accent; }
+                    Rectangle {
+                        x: parent.track-x + parent.track-w * parent.t - 8px;
+                        y: 10px;
+                        width: 16px;
+                        height: 16px;
+                        border-radius: 8px;
+                        background: root.tint.accent.brighter(0.2);
+                        border-width: 1px;
+                        border-color: #ffffff;
+                    }
+                    Text {
+                        x: parent.width - 50px;
+                        width: 40px;
+                        height: parent.height;
+                        text: Math.round(root.glass-alpha * 100) + "%";
+                        color: #ffffffc0;
+                        font-size: 11px;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                    }
+                    TouchArea {
+                        x: parent.track-x - 8px;
+                        width: parent.track-w + 16px;
+                        function at(x: length) -> float { return Math.clamp(0.3 + 0.7 * (x - 8px) / (self.width - 16px), 0.3, 1.0); }
+                        pointer-event(e) => {
+                            if (e.kind == PointerEventKind.down) { root.glass-alpha = self.at(self.mouse-x); }
+                            if (e.kind == PointerEventKind.up) { root.alpha-chosen(root.glass-alpha); }
+                        }
+                        moved => { if (self.pressed) { root.glass-alpha = self.at(self.mouse-x); } }
+                    }
+                }
+            }
+
+            // The … menu: view, save as, list, board, delete.
             if root.menu-open || menu.opacity > 0.01: TouchArea {
                 // A press outside the menu closes it.
                 clicked => { root.menu-open = false; }
             }
             menu := Rectangle {
                 x: parent.width - self.width - 8px;
-                y: 34px + (root.menu-open ? 0px : -6px);
+                y: 40px + (root.menu-open ? 0px : -6px);
                 animate y { duration: root.fade; easing: ease-out; }
                 width: min(parent.width - 16px, 240px);
-                height: min(menu-col.preferred-height, parent.height - 42px);
+                height: min(menu-col.preferred-height, parent.height - 48px);
                 clip: true;
                 opacity: root.menu-open ? 1 : 0;
                 visible: self.opacity > 0.01;
@@ -523,26 +612,6 @@ export component MemoWindow inherits Window {
                     width: parent.width;
                     padding: 6px;
                     spacing: 2px;
-                    HorizontalLayout {
-                        padding: 4px;
-                        spacing: 4px;
-                        alignment: space-between;
-                        for t[i] in root.memo-tints: Swatch {
-                            tint: t;
-                            current: i == root.tint-pick;
-                            spoken: t.name;
-                            clicked => { root.menu-chose("tint:" + i); }
-                        }
-                    }
-                    Rectangle { height: 1px; background: #ffffff26; }
-                    MenuLine {
-                        icon: Icons.pin;
-                        label: @tr("Always on top");
-                        show-check: true;
-                        checked: root.on-top;
-                        accent: root.tint.accent;
-                        clicked => { root.menu-chose("on-top"); }
-                    }
                     MenuLine {
                         icon: root.show-source ? Icons.article : Icons.edit;
                         label: root.show-source ? @tr("Show rendered") : @tr("Show source");

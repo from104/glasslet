@@ -1,0 +1,125 @@
+//! File names from memo titles (MEMO-DESIGN §4).
+
+/// The title of a memo: its first line with text, without md heading marks,
+/// list marks or a checkbox.
+pub fn title_of(text: &str) -> String {
+    let line = text.lines().map(str::trim).find(|l| !l.is_empty()).unwrap_or("");
+    let line = line.trim_start_matches('#').trim_start();
+    let line = strip_list_mark(line);
+    line.trim().to_string()
+}
+
+fn strip_list_mark(line: &str) -> &str {
+    let rest = line
+        .strip_prefix("- ")
+        .or_else(|| line.strip_prefix("* "))
+        .or_else(|| line.strip_prefix("+ "))
+        .or_else(|| line.strip_prefix("> "))
+        .unwrap_or(line);
+    rest.strip_prefix("[ ] ")
+        .or_else(|| rest.strip_prefix("[x] "))
+        .or_else(|| rest.strip_prefix("[X] "))
+        .unwrap_or(rest)
+}
+
+/// Longest file stem, in characters (paths stay well under Windows' 260).
+pub const MAX_STEM: usize = 60;
+
+/// A file stem from a title: characters Windows forbids (`\/:*?"<>|` and
+/// control characters) become spaces, runs of spaces become one, and the
+/// stem never ends in a dot or a space (Windows drops those) nor starts
+/// with a dot (a hidden file). An empty result is `fallback`.
+pub fn stem_from_title(title: &str, fallback: &str) -> String {
+    let mut out = String::new();
+    for c in title.chars() {
+        let c = if matches!(c, '\\' | '/' | ':' | '*' | '?' | '"' | '<' | '>' | '|') || c.is_control() { ' ' } else { c };
+        if c == ' ' && (out.is_empty() || out.ends_with(' ')) {
+            continue;
+        }
+        out.push(c);
+    }
+    let mut stem: String = out.chars().take(MAX_STEM).collect();
+    while stem.ends_with([' ', '.']) {
+        stem.pop();
+    }
+    let stem = stem.trim_start_matches('.').trim_start().to_string();
+    // Names Windows keeps for devices.
+    let upper = stem.to_uppercase();
+    let reserved = matches!(upper.as_str(), "CON" | "PRN" | "AUX" | "NUL")
+        || ((upper.starts_with("COM") || upper.starts_with("LPT")) && upper.len() == 4 && upper.as_bytes()[3].is_ascii_digit());
+    if stem.is_empty() {
+        fallback.to_string()
+    } else if reserved {
+        format!("{stem}_")
+    } else {
+        stem
+    }
+}
+
+/// `stem.md`, or `stem (2).md`, `stem (3).md`, … : the first that `taken`
+/// does not hold. Names compare without case (Windows, macOS).
+pub fn unique_name(stem: &str, ext: &str, taken: impl Fn(&str) -> bool) -> String {
+    let first = format!("{stem}{ext}");
+    if !taken(&first) {
+        return first;
+    }
+    (2..).map(|n| format!("{stem} ({n}){ext}")).find(|n| !taken(n)).unwrap_or(first)
+}
+
+/// The stem without a ` (n)` that [`unique_name`] added.
+pub fn base_stem(stem: &str) -> &str {
+    if let Some(open) = stem.rfind(" (")
+        && stem.ends_with(')')
+        && stem[open + 2..stem.len() - 1].chars().all(|c| c.is_ascii_digit())
+        && stem.len() > open + 3
+    {
+        return &stem[..open];
+    }
+    stem
+}
+
+/// A sync client's conflict copy: Syncthing `x.sync-conflict-….md`,
+/// Dropbox `x (… conflicted copy …).md`, OneDrive `x-PCNAME.md` cannot be
+/// told apart from a name, so only the first two and a plain `(conflict)`.
+pub fn is_conflict_copy(name: &str) -> bool {
+    let n = name.to_lowercase();
+    n.contains(".sync-conflict-") || n.contains("conflicted copy") || n.contains("(conflict")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn titles() {
+        assert_eq!(title_of("\n\n# 회의 메모\n본문"), "회의 메모");
+        assert_eq!(title_of("- [ ] 장보기\n"), "장보기");
+        assert_eq!(title_of(""), "");
+    }
+
+    #[test]
+    fn stems() {
+        assert_eq!(stem_from_title("a/b:c*d?", "x"), "a b c d");
+        assert_eq!(stem_from_title("  ...hidden. ", "x"), "hidden");
+        assert_eq!(stem_from_title("???", "Untitled"), "Untitled");
+        assert_eq!(stem_from_title("con", "x"), "con_");
+        assert_eq!(stem_from_title(&"가".repeat(100), "x").chars().count(), MAX_STEM);
+    }
+
+    #[test]
+    fn unique() {
+        let taken = ["a.md", "a (2).md"];
+        assert_eq!(unique_name("a", ".md", |n| taken.contains(&n)), "a (3).md");
+        assert_eq!(unique_name("b", ".md", |n| taken.contains(&n)), "b.md");
+        assert_eq!(base_stem("a (12)"), "a");
+        assert_eq!(base_stem("a (x)"), "a (x)");
+        assert_eq!(base_stem("(2)"), "(2)");
+    }
+
+    #[test]
+    fn conflicts() {
+        assert!(is_conflict_copy("a.sync-conflict-20261129-101010-ABC.md"));
+        assert!(is_conflict_copy("a (Kim's conflicted copy 2026-11-29).md"));
+        assert!(!is_conflict_copy("a.md"));
+    }
+}

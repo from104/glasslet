@@ -1,0 +1,224 @@
+//! `settings.json` in the config folder (`~/.config/glasslet/memo/`): what
+//! differs per machine, so it stays out of the data folder: the language,
+//! the data folder itself, and each memo window's place on this screen.
+
+use serde_json::{Map, Value, json};
+use std::collections::BTreeMap;
+
+/// Where a memo is (MEMO-DESIGN §2): a window on the desktop, a card on
+/// its board only, or hidden. Every memo is in the list whatever it is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub enum WinState {
+    #[default]
+    Float,
+    Board,
+    Hidden,
+}
+
+impl WinState {
+    fn name(self) -> &'static str {
+        match self {
+            WinState::Float => "float",
+            WinState::Board => "board",
+            WinState::Hidden => "hidden",
+        }
+    }
+    fn from_name(s: &str) -> Self {
+        match s {
+            "board" => WinState::Board,
+            "hidden" => WinState::Hidden,
+            _ => WinState::Float,
+        }
+    }
+}
+
+/// One memo window on this machine. Position in physical pixels (None:
+/// not known, as on native Wayland), size in logical pixels.
+#[derive(Clone, Debug, PartialEq, Default)]
+pub struct MemoPrefs {
+    pub state: WinState,
+    pub pos: Option<(i32, i32)>,
+    pub size: Option<(u32, u32)>,
+    pub on_top: bool,
+}
+
+/// A window's place: physical position (if known) and logical size.
+#[derive(Clone, Copy, Debug, PartialEq, Default)]
+pub struct Geometry {
+    pub pos: Option<(i32, i32)>,
+    pub size: Option<(u32, u32)>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Prefs {
+    /// "" = the system's.
+    pub lang: String,
+    /// Start at login, memo windows where they were.
+    pub autostart: bool,
+    /// Rename a memo's file when its title changes.
+    pub rename_with_title: bool,
+    /// How a memo shows: "auto" (source while focused, rendered when not),
+    /// "source" or "render".
+    pub view: String,
+    /// The data folder; "" = the default one.
+    pub data_dir: String,
+    /// Animations (off = instant, for those who prefer less motion).
+    pub motion: bool,
+    pub list: Geometry,
+    pub board: Geometry,
+    /// The board the board window shows.
+    pub board_folder: String,
+    /// Keyed by memo path relative to the data folder.
+    pub memos: BTreeMap<String, MemoPrefs>,
+    other: Map<String, Value>,
+}
+
+impl Default for Prefs {
+    fn default() -> Self {
+        Prefs {
+            lang: String::new(),
+            autostart: true,
+            rename_with_title: true,
+            view: "auto".into(),
+            data_dir: String::new(),
+            motion: true,
+            list: Geometry::default(),
+            board: Geometry::default(),
+            board_folder: String::new(),
+            memos: BTreeMap::new(),
+            other: Map::new(),
+        }
+    }
+}
+
+fn geom_from(v: Option<&Value>) -> Geometry {
+    let Some(o) = v.and_then(Value::as_object) else { return Geometry::default() };
+    let i = |k: &str| o.get(k).and_then(Value::as_i64);
+    let pos = match (i("x"), i("y")) {
+        (Some(x), Some(y)) => Some((x as i32, y as i32)),
+        _ => None,
+    };
+    let size = match (i("w"), i("h")) {
+        (Some(w), Some(h)) if w > 0 && h > 0 => Some((w as u32, h as u32)),
+        _ => None,
+    };
+    Geometry { pos, size }
+}
+
+fn geom_into(o: &mut Map<String, Value>, g: Geometry) {
+    if let Some((x, y)) = g.pos {
+        o.insert("x".into(), json!(x));
+        o.insert("y".into(), json!(y));
+    }
+    if let Some((w, h)) = g.size {
+        o.insert("w".into(), json!(w));
+        o.insert("h".into(), json!(h));
+    }
+}
+
+impl Prefs {
+    pub fn parse(text: &str) -> Self {
+        let Ok(Value::Object(mut o)) = serde_json::from_str::<Value>(text) else { return Prefs::default() };
+        let mut p = Prefs::default();
+        let s = |o: &Map<String, Value>, k: &str| o.get(k).and_then(Value::as_str).map(str::to_string);
+        let b = |o: &Map<String, Value>, k: &str| o.get(k).and_then(Value::as_bool);
+        p.lang = s(&o, "lang").unwrap_or_default();
+        p.autostart = b(&o, "autostart").unwrap_or(true);
+        p.rename_with_title = b(&o, "renameWithTitle").unwrap_or(true);
+        p.view = s(&o, "view").filter(|v| matches!(v.as_str(), "auto" | "source" | "render")).unwrap_or_else(|| "auto".into());
+        p.data_dir = s(&o, "dataDir").unwrap_or_default();
+        p.motion = b(&o, "motion").unwrap_or(true);
+        p.list = geom_from(o.get("list"));
+        p.board = geom_from(o.get("board"));
+        p.board_folder = o.get("board").and_then(|v| v.get("folder")).and_then(Value::as_str).unwrap_or("").into();
+        if let Some(Value::Object(m)) = o.get("memos") {
+            for (k, v) in m {
+                let g = geom_from(Some(v));
+                p.memos.insert(
+                    k.clone(),
+                    MemoPrefs {
+                        state: WinState::from_name(v.get("state").and_then(Value::as_str).unwrap_or("float")),
+                        pos: g.pos,
+                        size: g.size,
+                        on_top: v.get("onTop").and_then(Value::as_bool).unwrap_or(false),
+                    },
+                );
+            }
+        }
+        for k in ["v", "lang", "autostart", "renameWithTitle", "view", "dataDir", "motion", "list", "board", "memos"] {
+            o.remove(k);
+        }
+        p.other = o;
+        p
+    }
+
+    pub fn to_json(&self) -> String {
+        let mut o = self.other.clone();
+        o.insert("v".into(), json!(1));
+        o.insert("lang".into(), json!(self.lang));
+        o.insert("autostart".into(), json!(self.autostart));
+        o.insert("renameWithTitle".into(), json!(self.rename_with_title));
+        o.insert("view".into(), json!(self.view));
+        o.insert("dataDir".into(), json!(self.data_dir));
+        o.insert("motion".into(), json!(self.motion));
+        let mut l = Map::new();
+        geom_into(&mut l, self.list);
+        o.insert("list".into(), Value::Object(l));
+        let mut b = Map::new();
+        geom_into(&mut b, self.board);
+        b.insert("folder".into(), json!(self.board_folder));
+        o.insert("board".into(), Value::Object(b));
+        let memos: Map<String, Value> = self
+            .memos
+            .iter()
+            .map(|(k, m)| {
+                let mut e = Map::new();
+                e.insert("state".into(), json!(m.state.name()));
+                geom_into(&mut e, Geometry { pos: m.pos, size: m.size });
+                e.insert("onTop".into(), json!(m.on_top));
+                (k.clone(), Value::Object(e))
+            })
+            .collect();
+        o.insert("memos".into(), Value::Object(memos));
+        serde_json::to_string_pretty(&Value::Object(o)).unwrap_or_default() + "\n"
+    }
+
+    /// A memo was renamed or moved: its window follows.
+    pub fn rename(&mut self, from: &str, to: &str) {
+        if let Some(m) = self.memos.remove(from) {
+            self.memos.insert(to.into(), m);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn round_trip() {
+        let mut p = Prefs { lang: "ko".into(), autostart: false, ..Prefs::default() };
+        p.list = Geometry { pos: Some((10, -20)), size: Some((336, 640)) };
+        p.board_folder = "업무".into();
+        p.memos.insert("a.md".into(), MemoPrefs { state: WinState::Hidden, pos: Some((5, 6)), size: Some((240, 180)), on_top: true });
+        p.memos.insert("b.md".into(), MemoPrefs::default());
+        let q = Prefs::parse(&p.to_json());
+        assert_eq!(q, p);
+    }
+
+    #[test]
+    fn broken_or_old_is_default() {
+        assert_eq!(Prefs::parse("nope"), Prefs::default());
+        let p = Prefs::parse(r#"{"view":"weird","future":[1]}"#);
+        assert_eq!(p.view, "auto");
+        assert!(p.to_json().contains("\"future\""));
+    }
+
+    #[test]
+    fn rename_moves_window() {
+        let mut p = Prefs::default();
+        p.memos.insert("a.md".into(), MemoPrefs { on_top: true, ..MemoPrefs::default() });
+        p.rename("a.md", "b/a.md");
+        assert!(p.memos["b/a.md"].on_top && !p.memos.contains_key("a.md"));
+    }
+}

@@ -28,7 +28,7 @@
 
 ## 기존 사용자 이전 (정보 유실 방지)
 - 계산기가 처음 뜰 때 `~/.config/glasslet/settings.json`, `history.csv`, `rates.json`이 있고 `calc/`가 없으면 `calc/`로 **복사**(이동 아님), 원본은 한 릴리스 동안 남김.
-- 패키지: deb/flatpak/snap/winget 이름이 `glasslet` → `glasslet-calc`. deb는 `Replaces/Conflicts: glasslet`, 옛 실행파일 이름 `glasslet`은 한 릴리스 동안 링크로 유지.
+- 패키지(기현님 2026-11-29): 모든 형식(deb/flatpak/snap/winget/zip)에서 `glasslet` → **`glasslet-suite` 하나**, 안에 앱별 실행파일. deb는 `Replaces/Conflicts: glasslet`, 옛 실행파일 이름 `glasslet`은 한 릴리스 동안 링크로 유지.
 - 앱 ID가 바뀌면 고정된 작업표시줄 아이콘, 자동 시작 항목이 끊길 수 있음: CHANGELOG에 안내.
 
 ## glasslet-cli (자동화용, 기현님 2026-11-28)
@@ -107,7 +107,7 @@
 0. 계산기에서 창 껍데기 분리 + 이름 변경 + 설정 이전 = glasslet-calc v0.3 (동작 변화 없음)
 1. memo: 노트마다 작은 글래스 창, 노트별 틴트, 고정, 자동 저장(노트당 .md 하나), ≡ 메뉴(새 노트, 전체 목록, 삭제 후 되돌리기), 재시작 시 복원. Wayland는 위치 복원·항상 위 불가.
 2. todo: 창 하나, 목록 여러 개, 추가·체크·삭제·순서, 마감일, 검색, JSON 저장.
-3. clock: 시계, 알람, 타이머, 스톱워치. 알람은 앱이 켜져 있어야 울림(트레이 상주 검토).
+3. clock: 시계, 알람, 타이머(스톱워치 겸용). 트레이 상주, 스위트 알림 허브. 상세는 [CLOCK-DESIGN.md](CLOCK-DESIGN.md).
 4. day: 월·주 보기, 일정 CRUD, 로컬 .ics, 한국 공휴일. todo 마감일 읽어 표시는 파일 공유로. 구글 동기화는 나중.
 5. files: 나중에.
 

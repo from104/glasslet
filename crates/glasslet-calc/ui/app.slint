@@ -11,7 +11,7 @@ import { Txt, KeyDef, DocLine, ConvButton, ModeTab, HistoryItem, GlassKey } from
 import {
     Icons, UiTxt, Tip, Tint, Tints, PickItem,
     SmallButton, Picker, MoveHandle, Toast, MenuEntry, WindowMenuItem,
-    GlassPanel, TitleBar, WindowMenu, PopupMenu, GlassBar, TintList, ConfirmDialog, KeyTooltip, ToastStack,
+    GlassPanel, Motion, TitleBar, WindowMenu, PopupMenu, GlassBar, TintList, ConfirmDialog, KeyTooltip, ToastStack,
 } from "@glasslet-ui/shell.slint";
 import { HistoryPanel } from "history.slint";
 import { Icon, IconButton, SettingsPage, SettingRow, DocPage, DocRow, DocButton } from "@glasslet-ui/pages.slint";
@@ -384,6 +384,7 @@ export component AppWindow inherits Window {
     in-out property <bool> popup-open;
     // Overlays fade (and slide a little) in and out; none with motion off.
     property <duration> fade: motion ? 150ms : 0ms;
+    changed motion => { Motion.on = root.motion; }
     changed tips-open => {
         if (tips-open) {
             tips-keys.focus();
@@ -639,9 +640,17 @@ export component AppWindow inherits Window {
                     popup-open = false;
                     return accept;
                 }
+                // So do the glass bar and the tint list, before the page under them.
+                if ((root.glass-bar-open || root.tint-open) && event.text == Key.Escape) {
+                    root.close-popups();
+                    return accept;
+                }
                 // QCalc: Shift+Insert pastes, Alt+Shift+Insert into the sub field.
                 if (event.text == Key.Insert && event.modifiers.shift) {
                     return root.key-text(event.text + "S", event.modifiers.control, event.modifiers.alt) ? EventResult.accept : EventResult.reject;
+                }
+                if (event.text == Key.Escape && show-page && shown-page == "record" && record-list.close-fab()) {
+                    return accept;
                 }
                 // QCalc's keys on the record page scroll it.
                 if (show-page && shown-page == "record" && !event.modifiers.control && !event.modifiers.alt) {
@@ -1031,6 +1040,7 @@ export component AppWindow inherits Window {
                 tint: root.tint;
                 fade: root.fade;
                 open: root.confirm-id != "";
+                danger: root.confirm-id != "import";
                 title: root.confirm-title;
                 text: root.confirm-text;
                 yes <=> root.confirm-yes;
@@ -1091,6 +1101,7 @@ export component AppWindow inherits Window {
     }
 
     init => {
+        Motion.on = root.motion;
         self.wide-settled = self.wide-now;
         fs.focus();
     }

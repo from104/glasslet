@@ -2,10 +2,10 @@
 // buttons, the title bar, menus, the glass bar, dialogs, toasts, lists.
 
 import { Icons } from "icons.slint";
-import { UiTxt, Tip, Tint, Tints, PickItem } from "base.slint";
+import { UiTxt, Motion, Tip, Tint, Tints, PickItem } from "base.slint";
 import { Icon } from "pages.slint";
 
-export { Icons, UiTxt, Tip, Tint, Tints, PickItem }
+export { Icons, UiTxt, Motion, Tip, Tint, Tints, PickItem }
 
 // A small text button on glass.
 export component SmallButton inherits Rectangle {
@@ -154,6 +154,8 @@ export component WindowButton inherits Rectangle {
     in property <bool> danger;
     in property <color> accent;
     callback clicked;
+    // Pressed since the pointer came: no tip over what it opened.
+    property <bool> used;
     accessible-role: button;
     accessible-label: spoken;
     accessible-action-default => { root.clicked(); }
@@ -162,7 +164,7 @@ export component WindowButton inherits Rectangle {
     y: 2px;
     border-radius: 12px;
     background: t.has-hover ? (danger ? #ff5f6dcc : #ffffff2e) : lit ? accent.with-alpha(0.35) : #ffffff12;
-    animate background { duration: 110ms; }
+    animate background { duration: Motion.on ? 110ms : 0ms; }
     Text {
         text: root.text;
         color: #ffffffd9;
@@ -171,7 +173,35 @@ export component WindowButton inherits Rectangle {
         vertical-alignment: center;
     }
     @children
-    t := TouchArea { clicked => { root.clicked(); } }
+    // 28 px to hit, 24 px to see (checklist: targets >= 28 px).
+    t := TouchArea {
+        x: -2px;
+        y: -2px;
+        width: parent.width + 4px;
+        height: parent.height + 4px;
+        clicked => {
+            Tip.unhover(root.spoken);
+            root.used = true;
+            root.clicked();
+        }
+        changed has-hover => {
+            if (!self.has-hover) {
+                Tip.unhover(root.spoken);
+                root.used = false;
+            }
+        }
+    }
+    // What the button does, after 0.5 s (as IconButton).
+    Timer {
+        interval: 500ms;
+        running: t.has-hover && !t.pressed && !root.used && root.spoken != "";
+        triggered => {
+            self.running = false;
+            Tip.hover(root.spoken, root.absolute-position.x + root.width / 2,
+                root.absolute-position.y + (root.absolute-position.y < 120px ? root.height : 0px),
+                root.absolute-position.y < 120px);
+        }
+    }
 }
 
 // A round icon button in the glass bar, centered in its row.
@@ -190,7 +220,7 @@ export component BarButton inherits Rectangle {
     background: lit ? accent.with-alpha(0.35) : bt.has-hover ? #ffffff1f : transparent;
     border-width: lit ? 1px : 0px;
     border-color: accent.with-alpha(0.8);
-    animate background { duration: 110ms; }
+    animate background { duration: Motion.on ? 110ms : 0ms; }
     Icon {
         x: (parent.width - self.width) / 2;
         y: (parent.height - self.height) / 2;
@@ -249,6 +279,8 @@ export struct MenuEntry {
     label: string,
     caption: string,
     separator: bool,
+    // Deletes or resets: drawn red.
+    danger: bool,
 }
 
 // One entry of the window menu (≡); `group` draws a line above it.
@@ -271,7 +303,7 @@ export component GlassPanel inherits Rectangle {
     border-width: 1px;
     border-color: #ffffff3d;
     background: @linear-gradient(150deg, tint.top.with-alpha(glass-alpha) 0%, tint.bottom.with-alpha(glass-alpha) 100%);
-    animate background { duration: 400ms; }
+    animate background { duration: Motion.on ? 400ms : 0ms; }
 
     // Soft light spots behind the glass.
     Rectangle {
@@ -523,7 +555,7 @@ export component PopupMenu inherits Rectangle {
                     padding-left: 10px;
                     padding-right: 10px;
                     alignment: center;
-                    Text { text: it.label; color: #ffffff; font-size: 13px; }
+                    Text { text: it.label; color: it.danger ? #ff8a94 : #ffffff; font-size: 13px; }
                     if it.caption != "": Text { text: it.caption; color: #ffffff99; font-size: 11px; overflow: elide; }
                 }
             }
@@ -704,6 +736,8 @@ export component ConfirmDialog inherits Rectangle {
     in property <bool> open;
     in property <string> title;
     in property <string> text;
+    // Yes deletes or resets: drawn red.
+    in property <bool> danger;
     // The chosen button (Enter).
     in-out property <bool> yes;
     in property <length> area-width;
@@ -754,11 +788,11 @@ export component ConfirmDialog inherits Rectangle {
                     border-radius: 8px;
                     background: bt.has-hover ? #ffffff26 : root.yes == b.yes ? #ffffff1a : transparent;
                     border-width: root.yes == b.yes ? 1px : 0px;
-                    border-color: tint.accent.with-alpha(0.8);
+                    border-color: b.yes && root.danger ? #ff6b78cc : tint.accent.with-alpha(0.8);
                     accessible-role: button;
                     accessible-label: b.label;
                     accessible-action-default => { root.chose(b.yes); }
-                    bl := Text { text: b.label; color: tint.accent.brighter(0.4); font-size: 14px; font-weight: 600; horizontal-alignment: center; vertical-alignment: center; }
+                    bl := Text { text: b.label; color: b.yes && root.danger ? #ff8a94 : tint.accent.brighter(0.4); font-size: 14px; font-weight: 600; horizontal-alignment: center; vertical-alignment: center; }
                     bt := TouchArea { enabled: root.open; clicked => { root.chose(b.yes); } }
                 }
             }
@@ -873,7 +907,7 @@ export component ToastStack inherits VerticalLayout {
                 accessible-label: at.text;
                 accessible-action-default => { root.action(t.id, t.action); }
                 at := Text { text: UiTxt.undo; color: #ffffff; font-size: 13px; font-weight: 700; horizontal-alignment: center; vertical-alignment: center; }
-                ab := TouchArea { clicked => { root.action(t.id, t.action); } }
+                ab := TouchArea { enabled: !t.leaving; clicked => { root.action(t.id, t.action); } }
             }
             // × lets it go (action "": nothing else happens).
             Rectangle {
@@ -884,7 +918,7 @@ export component ToastStack inherits VerticalLayout {
                 accessible-label: UiTxt.close;
                 accessible-action-default => { root.action(t.id, ""); }
                 Icon { x: 6px; y: (parent.height - 14px) / 2; width: 14px; height: 14px; d: Icons.close; fill: #ffffffd9; }
-                xt := TouchArea { clicked => { root.action(t.id, ""); } }
+                xt := TouchArea { enabled: !t.leaving; clicked => { root.action(t.id, ""); } }
             }
         }
     }

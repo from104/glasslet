@@ -1,4 +1,4 @@
-import { Icons, Tip } from "@glasslet-ui/shell.slint";
+import { Icons, Tip, Motion } from "@glasslet-ui/shell.slint";
 // Glasslet — a glass-panel calculator.
 // The view only: all arithmetic lives in glasslet-calc-core.
 //
@@ -159,7 +159,7 @@ export component GlassKey inherits Rectangle {
         : #ffffff.with-alpha(root.base + root.lift);
     border-width: 1px;
     border-color: def.kind == 2 || (def.kind == 3 && lit) ? accent.with-alpha(0.55) : #ffffff26;
-    animate background { duration: 110ms; easing: ease-out; }
+    animate background { duration: Motion.on ? 110ms : 0ms; easing: ease-out; }
 
     // Light catching the top edge of the glass.
     Rectangle {
@@ -208,7 +208,7 @@ export component GlassKey inherits Rectangle {
         vertical-alignment: center;
         // Below the added label when there is one; pressing sinks it a little.
         y: (def.alt-label != "" ? parent.height * 0.14 : 0px) + (touch.pressed ? 1px : 0px);
-        animate y { duration: 60ms; }
+        animate y { duration: Motion.on ? 60ms : 0ms; }
     }
     if glyph(def.label) != "": Path {
         property <length> size: clamp(min(root.height, root.width * 0.75) * 0.36, 14px, 52px) * (def.alt-label != "" ? 0.85 : 1);

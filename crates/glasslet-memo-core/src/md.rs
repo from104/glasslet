@@ -497,9 +497,68 @@ pub fn enter(src: &str, cursor: usize) -> Option<Edit> {
     Some(Edit { text, anchor: cur, cursor: cur })
 }
 
+/// A memo's text as one line of plain words, for the list's previews:
+/// no md signs, a box for a task, a dot for a bullet.
+pub fn plain(src: &str) -> String {
+    let mut out: Vec<String> = Vec::new();
+    for b in blocks(src) {
+        let lead = match &b.kind {
+            Kind::Blank | Kind::Rule | Kind::Fence | Kind::TableSep => continue,
+            Kind::Task(c) => if *c { "☑ " } else { "☐ " }.to_string(),
+            Kind::Bullet => "• ".to_string(),
+            Kind::Number(m) => format!("{m} "),
+            _ => String::new(),
+        };
+        let text = if let Kind::TableRow { cells, .. } = &b.kind {
+            cells.iter().map(|c| plain_inline(c)).collect::<Vec<_>>().join(" · ")
+        } else if matches!(b.kind, Kind::Code) {
+            b.text.clone()
+        } else {
+            plain_inline(&b.text)
+        };
+        if !text.trim().is_empty() {
+            out.push(lead + text.trim());
+        }
+    }
+    out.join("  ")
+}
+
+/// Inline md without its signs: `**`, `~~`, `` ` ``, paired `*`/`_`, and
+/// `[words](url)` → words.
+fn plain_inline(s: &str) -> String {
+    let mut t = s.replace("**", "").replace("__", "").replace("~~", "").replace('`', "");
+    if t.matches('*').count().is_multiple_of(2) {
+        t = t.replace('*', "");
+    }
+    let mut out = String::with_capacity(t.len());
+    let mut rest = t.as_str();
+    while let Some(open) = rest.find('[') {
+        let after = &rest[open + 1..];
+        if let Some(close) = after.find("](")
+            && let Some(end) = after[close + 2..].find(')')
+        {
+            out.push_str(&rest[..open]);
+            out.push_str(&after[..close]);
+            rest = &after[close + 2 + end + 1..];
+        } else {
+            out.push_str(&rest[..open + 1]);
+            rest = after;
+        }
+    }
+    out.push_str(rest);
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn plain_previews() {
+        assert_eq!(plain("- [ ] 우유\n- [x] 빵\n\n**plan** and [docs](http://x)"), "☐ 우유  ☑ 빵  plan and docs");
+        assert_eq!(plain("1. a*b\n> *q*"), "1. a*b  q");
+        assert_eq!(plain("| a | b |\n|---|---|"), "a · b");
+    }
 
     #[test]
     fn kinds() {

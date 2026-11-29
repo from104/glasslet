@@ -2,7 +2,7 @@
 // settings (SettingCard), help (HelpPage), about (AboutPage).
 
 import { Icons } from "icons.slint";
-import { Tip } from "base.slint";
+import { Tip, Motion } from "base.slint";
 
 // A Material icon drawn from its path data.
 export component Icon inherits Rectangle {
@@ -48,18 +48,22 @@ export component IconButton inherits Rectangle {
         enabled: root.enabled;
         clicked => {
             Tip.unhover(root.spoken);
+            root.used = true;
             root.clicked();
         }
         changed has-hover => {
             if (!self.has-hover) {
                 Tip.unhover(root.spoken);
+                root.used = false;
             }
         }
     }
+    // Pressed since the pointer came: no tip over what it opened.
+    property <bool> used;
     // QCalc's header tooltips: what the button does, after 0.5 s.
     Timer {
         interval: 500ms;
-        running: t.has-hover && !t.pressed && root.spoken != "";
+        running: t.has-hover && !t.pressed && !root.used && root.spoken != "";
         triggered => {
             self.running = false;
             Tip.hover(root.spoken, root.absolute-position.x + root.width / 2,
@@ -101,7 +105,7 @@ component Toggle inherits Rectangle {
         background: on ? accent : #e8e8e8;
         drop-shadow-blur: 3px;
         drop-shadow-color: #00000059;
-        animate x { duration: 120ms; }
+        animate x { duration: Motion.on ? 120ms : 0ms; }
     }
 }
 
@@ -175,7 +179,7 @@ export component SettingsPage inherits Flickable {
                                 height: 16px;
                                 border-radius: 8px;
                                 background: root.accent;
-                                animate x { duration: 120ms; }
+                                animate x { duration: Motion.on ? 120ms : 0ms; }
                             }
                             // Press or drag anywhere on the track: the nearest tick.
                             TouchArea {

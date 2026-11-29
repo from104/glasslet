@@ -3,9 +3,9 @@
 // it, the cork to pan; the wheel pans, Ctrl+wheel zooms. Search lights the
 // matching cards and dims the rest; Enter flies to the next one.
 
-import { GlassPanel, MoveHandle, WindowButton, PopupMenu, MenuEntry, ToastStack, Toast, Icons, Tint, Tints, UiTxt } from "@glasslet-ui/shell.slint";
+import { GlassPanel, MoveHandle, WindowButton, PopupMenu, MenuEntry, ToastStack, Toast, KeyTooltip, Icons, Tint, Tints, UiTxt, Motion } from "@glasslet-ui/shell.slint";
 import { Icon } from "@glasslet-ui/pages.slint";
-import { MdView, MdLine, SearchField } from "parts.slint";
+import { MdView, MdLine, SearchField, MemoIcons } from "parts.slint";
 
 export struct CardItem {
     path: string,
@@ -53,11 +53,11 @@ component Card inherits Rectangle {
     background: @linear-gradient(150deg, card.tint.top.with-alpha(0.92) 0%, card.tint.bottom.with-alpha(0.92) 100%);
     border-width: card.hit || current ? 2px : 1px;
     border-color: card.hit ? card.tint.accent.brighter(0.6) : current ? #ffffffa0 : #ffffff38;
-    animate border-color { duration: 200ms; }
+    animate border-color { duration: Motion.on ? 200ms : 0ms; }
     drop-shadow-blur: lifted ? 22px : card.hit ? 18px : 8px;
     drop-shadow-offset-y: lifted ? 10px : 3px;
     drop-shadow-color: card.hit ? card.tint.accent.with-alpha(0.7) : #00000080;
-    animate drop-shadow-blur, drop-shadow-offset-y { duration: 120ms; easing: ease-out; }
+    animate drop-shadow-blur, drop-shadow-offset-y { duration: Motion.on ? 120ms : 0ms; easing: ease-out; }
     accessible-role: list-item;
     accessible-label: card.lines.length > 0 ? card.lines[0].plain : "";
     accessible-action-default => { root.float(); }
@@ -114,11 +114,12 @@ component Card inherits Rectangle {
         background: card.tint.accent;
     }
     // The corner to size it.
+    // 28 px to hit, half of it outside the card (checklist).
     size := TouchArea {
         x: parent.width - 18px;
         y: parent.height - 18px;
-        width: 18px;
-        height: 18px;
+        width: 28px;
+        height: 28px;
         mouse-cursor: MouseCursor.nwse-resize;
         // Never below the smallest card: no dead zone when it grows back.
         moved => {
@@ -194,8 +195,11 @@ export component BoardWindow inherits Window {
     callback popup-chose(string);
     callback move-by(length, length, bool);
     public function focus-search() { search.focus-field(); }
+    public function focus-keys() { keys.focus(); }
 
     property <duration> fade: motion ? 150ms : 0ms;
+    init => { Motion.on = root.motion; }
+    changed motion => { Motion.on = root.motion; }
     // A pan while the cork is dragged.
     property <length> drag-x;
     property <length> drag-y;
@@ -237,6 +241,7 @@ export component BoardWindow inherits Window {
         keys := FocusScope {
             key-pressed(e) => {
                 if (e.text == Key.Escape && root.popup-open) { root.popup-open = false; return accept; }
+                if (e.text == Key.F1) { root.header("help", 0, 0); return accept; }
                 if (e.modifiers.control) {
                     if (e.text.to-lowercase() == "f") { search.focus-field(); return accept; }
                     if (e.text.to-lowercase() == "n") { root.header("new", 0, 0); return accept; }
@@ -262,7 +267,7 @@ export component BoardWindow inherits Window {
                         width: bn.preferred-width + 34px;
                         border-radius: 10px;
                         background: bt.has-hover || root.popup-open ? #ffffff26 : #ffffff12;
-                        animate background { duration: 110ms; }
+                        animate background { duration: Motion.on ? 110ms : 0ms; }
                         accessible-role: button;
                         accessible-label: @tr("Boards");
                         HorizontalLayout {
@@ -273,8 +278,10 @@ export component BoardWindow inherits Window {
                         }
                         bt := TouchArea { clicked => { root.header("boards", self.absolute-position.x + 220px, self.absolute-position.y + self.height); } }
                     }
-                    Rectangle {
+                    middle := Rectangle {
                         horizontal-stretch: 1;
+                        // A narrow window shortens the search, never overlaps the buttons.
+                        clip: true;
                         MoveHandle { window-width: root.width; window-height: root.height; move-by(dx, dy, first) => { root.move-by(dx, dy, first); } }
                         HorizontalLayout {
                             x: 0;
@@ -282,14 +289,14 @@ export component BoardWindow inherits Window {
                             alignment: center;
                             spacing: 8px;
                             search := SearchField {
-                                width: max(96px, min(root.width - 440px, 280px));
+                                width: max(72px, min(280px, middle.width - (root.others-text != "" ? 140px : 48px)));
                                 text <=> root.query;
-                                placeholder: @tr("Search this board");
+                                placeholder: self.width < 170px ? @tr("Search") : @tr("Search this board");
                                 accent: root.tint.accent;
                                 edited(q) => { root.search(q); }
                                 accepted => { root.next-hit(true); }
                                 down => { root.next-hit(true); }
-                                escape => { root.query = ""; root.search(""); keys.focus(); }
+                                escape => { if (root.popup-open) { root.popup-open = false; return; } root.query = ""; root.search(""); keys.focus(); }
                             }
                             Text { text: root.hits-text; color: root.tint.accent; font-size: 11px; vertical-alignment: center; }
                             // Matches on other boards: a chip that goes there.
@@ -307,28 +314,44 @@ export component BoardWindow inherits Window {
                             }
                         }
                     }
-                    WindowButton {
-                        text: "−";
-                        spoken: @tr("Zoom out");
-                        accent: root.tint.accent;
-                        clicked => { root.zoom-to(max(0.25, root.zoom / 1.2), board.width / 2, board.height / 2); }
-                    }
+                    // Zoom: − 100% + in one pill, apart from the window's buttons.
                     Rectangle {
-                        width: 40px;
-                        Text { text: Math.round(root.zoom * 100) + "%"; color: #ffffffb0; font-size: 11px; horizontal-alignment: center; vertical-alignment: center; }
-                        TouchArea { clicked => { root.zoom-to(1, board.width / 2, board.height / 2); } }
+                        width: 112px;
+                        border-radius: 14px;
+                        background: #ffffff0d;
+                        HorizontalLayout {
+                            padding-left: 4px;
+                            padding-right: 4px;
+                            alignment: space-between;
+                            WindowButton {
+                                text: "−";
+                                spoken: @tr("Zoom out");
+                                accent: root.tint.accent;
+                                y: 4px;
+                                clicked => { root.zoom-to(max(0.25, root.zoom / 1.2), board.width / 2, board.height / 2); }
+                            }
+                            Rectangle {
+                                width: 40px;
+                                accessible-role: button;
+                                accessible-label: @tr("Zoom 100%");
+                                Text { text: Math.round(root.zoom * 100) + "%"; color: #ffffffb0; font-size: 11px; horizontal-alignment: center; vertical-alignment: center; }
+                                TouchArea { clicked => { root.zoom-to(1, board.width / 2, board.height / 2); } }
+                            }
+                            WindowButton {
+                                text: "+";
+                                spoken: @tr("Zoom in");
+                                accent: root.tint.accent;
+                                y: 4px;
+                                clicked => { root.zoom-to(min(3, root.zoom * 1.2), board.width / 2, board.height / 2); }
+                            }
+                        }
                     }
-                    WindowButton {
-                        text: "+";
-                        spoken: @tr("Zoom in");
-                        accent: root.tint.accent;
-                        clicked => { root.zoom-to(min(3, root.zoom * 1.2), board.width / 2, board.height / 2); }
-                    }
+                    Rectangle { width: 4px; }
                     WindowButton {
                         spoken: @tr("New memo");
                         accent: root.tint.accent;
                         clicked => { root.header("new", 0, 0); }
-                        Icon { x: 3px; y: 3px; width: 18px; height: 18px; d: Icons.add; fill: #ffffffe6; }
+                        Icon { x: 3px; y: 3px; width: 18px; height: 18px; d: MemoIcons.note-add; fill: #ffffffe6; }
                     }
                     WindowButton { text: "–"; spoken: UiTxt.minimize; accent: root.tint.accent; clicked => { root.header("minimize", 0, 0); } }
                     WindowButton {
@@ -372,6 +395,9 @@ export component BoardWindow inherits Window {
                         }
                         pointer-event(e) => {
                             if (e.kind == PointerEventKind.down) { keys.focus(); }
+                            if (e.kind == PointerEventKind.up && e.button == PointerEventButton.right) {
+                                root.card-menu("", self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y);
+                            }
                             if (e.kind == PointerEventKind.up && (root.drag-x != 0 || root.drag-y != 0)) {
                                 root.pan-x += root.drag-x;
                                 root.pan-y += root.drag-y;
@@ -444,6 +470,9 @@ export component BoardWindow inherits Window {
                 chose(id) => { root.popup-open = false; keys.focus(); root.popup-chose(id); }
                 dismiss => { root.popup-open = false; keys.focus(); }
             }
+
+            // Hover tips of the band buttons (Tip).
+            KeyTooltip { tint: root.tint; fade: root.fade; area-width: root.width; area-height: root.height; }
         }
     }
 }

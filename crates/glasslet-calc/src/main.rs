@@ -371,7 +371,8 @@ fn record_menu(app: &App, id: u64) -> Vec<MenuEntry> {
         id: format!("rec-{kind}:{id}").into(),
         label: t(label).into(),
         caption: caption.into(),
-        separator: false,
+        danger: kind == "delete",
+        ..Default::default()
     };
     let sep = || MenuEntry { separator: true, ..Default::default() };
     let mut v = Vec::new();
@@ -406,7 +407,7 @@ fn field_menu(app: &mut App, sub: bool) -> Vec<MenuEntry> {
     let w = if sub { "-sub" } else { "" };
     let clip = app.paste_text().unwrap_or_default();
     let paste = glasslet_calc_core::filter_number(&clip, field_radix(app, sub));
-    let e = |id: String, label: &str, caption: String| MenuEntry { id: id.into(), label: t(label).into(), caption: caption.into(), separator: false };
+    let e = |id: String, label: &str, caption: String| MenuEntry { id: id.into(), label: t(label).into(), caption: caption.into(), ..Default::default() };
     vec![
         e(format!("copy{w}"), "Copy displayed result", field_text(app, sub)),
         e(format!("copy-num{w}"), "Copy result number", field_number(app, sub)),

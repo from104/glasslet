@@ -3,7 +3,7 @@
 // window has focus or the pointer is over it (+ new, … menu, × hide), the
 // memo below as md source or rendered.
 
-import { GlassPanel, MoveHandle, WindowButton, PopupMenu, Icons, Tint, Tints, MenuEntry } from "@glasslet-ui/shell.slint";
+import { GlassPanel, MoveHandle, WindowButton, PopupMenu, KeyTooltip, Icons, Tint, Tints, MenuEntry, Motion } from "@glasslet-ui/shell.slint";
 import { Icon } from "@glasslet-ui/pages.slint";
 import { MdView, MdLine, Swatch, MenuLine, MemoIcons } from "parts.slint";
 
@@ -24,6 +24,7 @@ export component MemoWindow inherits Window {
     in property <int> win-id;
     in property <Tint> tint: Tints.all[0];
     in property <[Tint]> memo-tints;
+    in property <[string]> tint-names;
     in property <int> tint-pick;
     in-out property <float> glass-alpha: 0.82;
     // The glass's opacity was set on the band's slider (on release).
@@ -80,9 +81,40 @@ export component MemoWindow inherits Window {
     in property <length> ctx-y;
     out property <bool> source-shown: root.show-source;
     out property <bool> has-selection: editor.has-selection;
+    // Live view: the line being edited takes the menu's edits.
+    out property <bool> line-editing: root.view-mode == "live" && !root.show-source && root.edit-line >= 0;
+    out property <bool> line-has-selection: md.edit-has-selection;
+    out property <int> line-anchor: md.edit-anchor;
+    out property <int> line-cursor: md.edit-at;
+    // The selection when the menu opened (Rust sets them on the right press).
+    in property <int> ctx-anchor;
+    in property <int> ctx-cursor;
+    property <string> line-op;
+    property <int> line-op-seq;
+    // The menu closes without a choice: the keys go back where they were.
+    function ctx-close() {
+        root.ctx-open = false;
+        if (root.show-source) {
+            editor.focus();
+            editor.set-selection-offsets(root.ctx-anchor, root.ctx-cursor);
+        } else if (root.view-mode == "live" && root.edit-line >= 0) { root.line-op = ""; root.line-op-seq += 1; } else { keys.focus(); }
+    }
     public function context-action(id: string) {
         root.ctx-open = false;
-        if (root.show-source) { editor.focus(); }
+        // The … menu's actions, also in the right-press menu.
+        if (id == "menu:save-as") { root.menu-act(0); return; }
+        if (id == "menu:list") { root.menu-chose("list"); return; }
+        if (id == "menu:delete") { root.menu-chose("delete"); return; }
+        if (id == "menu:new") { root.new-memo(); return; }
+        if (!root.show-source && root.view-mode == "live" && root.edit-line >= 0) {
+            root.line-op = id;
+            root.line-op-seq += 1;
+            return;
+        }
+        if (root.show-source) {
+            editor.focus();
+            if (id != "select-all" && id != "undo") { editor.set-selection-offsets(root.ctx-anchor, root.ctx-cursor); }
+        }
         if (id == "undo") { editor.undo(); }
         if (id == "cut") { editor.cut(); }
         if (id == "copy") {
@@ -142,6 +174,8 @@ export component MemoWindow inherits Window {
     callback outside-choice(bool);
 
     property <duration> fade: motion ? 150ms : 0ms;
+    init => { Motion.on = root.motion; }
+    changed motion => { Motion.on = root.motion; }
     property <bool> active: root.has-focus-in || band-hover.has-hover;
     // The band shows while focused or hovered, or while its menu is open.
     // At its smallest only the band is left: it stays, with the title.
@@ -151,7 +185,7 @@ export component MemoWindow inherits Window {
     // auto: the source while typing, rendered otherwise. Ctrl+E flips a
     // memo's own choice (source / render modes).
     property <bool> show-source: root.read-only ? false : view-mode == "auto" ? editor.has-focus : !root.rendered;
-    property <bool> has-focus-in: editor.has-focus || keys.has-focus || md.edit-focused;
+    property <bool> has-focus-in: editor.has-focus || keys.has-focus || md.edit-focused || root.ctx-open;
     property <bool> selecting: show-source && editor.anchor-position-byte-offset != editor.cursor-position-byte-offset && editor.has-focus;
     changed has-focus-in => { root.focus-changed(has-focus-in); }
     changed show-source => { if (!show-source) { root.render-now(); } }
@@ -189,7 +223,7 @@ export component MemoWindow inherits Window {
         glass-alpha: root.glass-alpha;
         border-color: root.glow ? root.tint.accent.brighter(0.5) : #ffffff3d;
         border-width: root.glow ? 2px : 1px;
-        animate border-color { duration: 200ms; }
+        animate border-color { duration: Motion.on ? 200ms : 0ms; }
         drop-shadow-blur: 0px;
 
         // The glow: a soft ring inside the border while search matches.
@@ -197,12 +231,17 @@ export component MemoWindow inherits Window {
             border-radius: 22px;
             border-width: 6px;
             border-color: root.tint.accent.with-alpha(root.glow ? 0.25 : 0);
-            animate border-color { duration: 240ms; }
+            animate border-color { duration: Motion.on ? 240ms : 0ms; }
         }
 
         keys := FocusScope {
             key-pressed(e) => {
-                if (e.text == Key.Escape && root.menu-open) { root.menu-open = false; return accept; }
+                if (e.text == Key.Escape && (root.menu-open || root.glass-open || root.ctx-open || root.saving-as)) {
+                    root.close-popups();
+                    if (root.show-source) { editor.focus(); } else { keys.focus(); }
+                    return accept;
+                }
+                if (e.text == Key.F1) { root.command("help", 0, 0); return accept; }
                 if (e.modifiers.control) {
                     if (e.text.to-lowercase() == "e") { root.toggle-view(); return accept; }
                     if (e.text.to-lowercase() == "n") { root.new-memo(); return accept; }
@@ -384,6 +423,10 @@ export component MemoWindow inherits Window {
                         accent: root.tint.accent;
                         edit-on-click: (root.view-mode == "auto" || root.view-mode == "live") && !root.read-only;
                         edit-line: root.view-mode == "live" ? root.edit-line : -1;
+                        line-op: root.line-op;
+                        op-anchor: root.ctx-anchor;
+                        op-cursor: root.ctx-cursor;
+                        line-op-seq: root.line-op-seq;
                         edit-text: root.edit-text;
                         edit-cursor: root.edit-cursor;
                         selection: root.tint.accent.with-alpha(0.45);
@@ -664,7 +707,7 @@ export component MemoWindow inherits Window {
                         enabled: root.glass-open;
                         tint: t;
                         current: i == root.tint-pick;
-                        spoken: t.name;
+                        spoken: root.tint-names[i];
                         clicked => { root.menu-chose("tint:" + i); }
                     }
                 }
@@ -715,7 +758,7 @@ export component MemoWindow inherits Window {
             }
 
             // The right-press menu, in glass.
-            if root.ctx-open: TouchArea { y: 46px; height: parent.height - 46px; clicked => { root.ctx-open = false; } }
+            if root.ctx-open: TouchArea { y: 46px; height: parent.height - 46px; clicked => { root.ctx-close(); } }
             PopupMenu {
                 tint: root.tint;
                 fade: root.fade;
@@ -726,7 +769,7 @@ export component MemoWindow inherits Window {
                 area-width: root.width;
                 area-height: root.height;
                 chose(id) => { root.context-action(id); }
-                dismiss => { root.ctx-open = false; keys.focus(); }
+                dismiss => { root.ctx-close(); }
             }
 
             // The … menu: view, save as, list, board, delete.
@@ -832,6 +875,9 @@ export component MemoWindow inherits Window {
                 }
                 }
             }
+
+            // Hover tips of the band buttons (Tip).
+            KeyTooltip { tint: root.tint; fade: root.fade; area-width: root.width; area-height: root.height; }
         }
     }
 }

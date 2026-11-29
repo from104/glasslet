@@ -2,7 +2,7 @@
 // first, grouped by board, with instant search. Settings, the trash and
 // help are pages in this window, as Sticky Notes' are.
 
-import { GlassPanel, MoveHandle, WindowButton, PopupMenu, MenuEntry, WindowMenu, WindowMenuItem, ToastStack, Toast, ConfirmDialog, Icons, Tint, Tints, UiTxt } from "@glasslet-ui/shell.slint";
+import { GlassPanel, MoveHandle, WindowButton, PopupMenu, MenuEntry, WindowMenu, WindowMenuItem, ToastStack, Toast, ConfirmDialog, KeyTooltip, Icons, Tint, Tints, UiTxt, Motion } from "@glasslet-ui/shell.slint";
 import { Icon, IconButton, SettingsPage, SettingRow } from "@glasslet-ui/pages.slint";
 import { SearchField, MemoIcons } from "parts.slint";
 
@@ -45,7 +45,7 @@ component MemoRow inherits Rectangle {
     background: item.selected ? item.tint.accent.with-alpha(rt.has-hover ? 0.36 : 0.28) : rt.pressed ? #ffffff2e : rt.has-hover || current ? #ffffff1f : #ffffff0f;
     border-width: 1px;
     border-color: item.selected ? item.tint.accent.with-alpha(0.9) : current ? item.tint.accent.with-alpha(0.7) : #ffffff1a;
-    animate background, border-color { duration: 110ms; }
+    animate background, border-color { duration: Motion.on ? 110ms : 0ms; }
     // Appears with a short rise.
     property <bool> shown;
     init => { self.shown = true; }
@@ -165,6 +165,8 @@ export component ListWindow inherits Window {
     callback key(string) -> bool;
 
     property <duration> fade: motion ? 150ms : 0ms;
+    init => { Motion.on = root.motion; }
+    changed motion => { Motion.on = root.motion; }
     public function focus-search() { root.page = ""; search.focus-field(); }
     public function focus-keys() { keys.focus(); }
     changed confirm-id => { if (confirm-id != "") { confirm.focus-keys(); } }
@@ -191,6 +193,10 @@ export component ListWindow inherits Window {
                 if (root.page == "") {
                     if (e.text == Key.DownArrow) { return root.key("down") ? accept : reject; }
                     if (e.text == Key.UpArrow) { return root.key("up") ? accept : reject; }
+                    if (e.text == Key.Home) { return root.key("first") ? accept : reject; }
+                    if (e.text == Key.End) { return root.key("last") ? accept : reject; }
+                    if (e.text == Key.PageDown) { return root.key("page-down") ? accept : reject; }
+                    if (e.text == Key.PageUp) { return root.key("page-up") ? accept : reject; }
                     if (e.text == Key.Return) { return root.key("open") ? accept : reject; }
                     if (e.text == Key.Delete) { return root.key("delete") ? accept : reject; }
                     if (e.text == Key.Escape) { return root.key("unselect") ? accept : reject; }
@@ -242,7 +248,7 @@ export component ListWindow inherits Window {
                         HorizontalLayout {
                             spacing: 10px;
                             Text {
-                                text: root.page == "settings" ? @tr("Settings") : root.page == "trash" ? @tr("Trash") : root.page == "help" ? @tr("Help") : "Memo";
+                                text: root.page == "settings" ? @tr("Settings") : root.page == "trash" ? @tr("Trash") : root.page == "help" ? @tr("Help") : @tr("Memos");
                                 font-size: 12px;
                                 font-weight: 600;
                                 letter-spacing: 1.5px;
@@ -297,17 +303,38 @@ export component ListWindow inherits Window {
                             edited(q) => { root.search(q); }
                             accepted => { root.key("open"); }
                             down => { root.key("down"); keys.focus(); }
-                            escape => { if (root.query != "") { root.query = ""; root.search(""); } else { keys.focus(); } }
+                            escape => { if (root.menu-open || root.popup-open) { root.menu-open = false; root.popup-open = false; } else if (root.query != "") { root.query = ""; root.search(""); } else { keys.focus(); } }
                         }
                         Rectangle {
                             vertical-stretch: 1;
-                                Flickable {
+                                list-flick := Flickable {
                                 content-height: list-col.preferred-height;
+                                // The right button on the empty part: New memo, New board, ….
+                                TouchArea {
+                                    width: parent.width;
+                                    height: max(list-col.preferred-height, list-flick.height);
+                                    pointer-event(e) => {
+                                        if (e.button == PointerEventButton.right && e.kind == PointerEventKind.up) {
+                                            root.item-menu("", self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y);
+                                        }
+                                    }
+                                }
                                 list-col := VerticalLayout {
                                     width: parent.width;
                                     spacing: 6px;
                                     alignment: start;
                                     for it[i] in root.items: VerticalLayout {
+                                        // Keys move the cursor: keep its row in sight.
+                                        property <bool> cur: i == root.current;
+                                        changed cur => {
+                                            if (self.cur) {
+                                                if (self.y + list-flick.content-y < 0) {
+                                                    list-flick.content-y = -self.y;
+                                                } else if (self.y + self.height + list-flick.content-y > list-flick.height) {
+                                                    list-flick.content-y = list-flick.height - self.y - self.height;
+                                                }
+                                            }
+                                        }
                                         if it.kind == 1: Text {
                                             height: 22px;
                                             text: it.plain;
@@ -379,6 +406,14 @@ export component ListWindow inherits Window {
                                         background: #ffffff0f;
                                         border-width: 1px;
                                         border-color: #ffffff1a;
+                                        // The right button: Restore, Delete for good.
+                                        TouchArea {
+                                            pointer-event(e) => {
+                                                if (e.button == PointerEventButton.right && e.kind == PointerEventKind.up) {
+                                                    root.item-menu("trash:" + r.path, self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y);
+                                                }
+                                            }
+                                        }
                                         HorizontalLayout {
                                             padding: 8px;
                                             padding-left: 12px;
@@ -479,11 +514,12 @@ export component ListWindow inherits Window {
                 dismiss => { root.popup-open = false; keys.focus(); }
             }
 
-            if root.confirm-id != "": Rectangle { background: #00000060; TouchArea {} }
+            if root.confirm-id != "": Rectangle { background: #00000060; TouchArea { clicked => { root.confirm-chose(false); } } }
             confirm := ConfirmDialog {
                 tint: root.tint;
                 fade: root.fade;
                 open: root.confirm-id != "";
+                danger: true;
                 title: root.confirm-title;
                 text: root.confirm-text;
                 yes <=> root.confirm-yes;
@@ -491,6 +527,9 @@ export component ListWindow inherits Window {
                 area-height: root.height;
                 chose(y) => { root.confirm-chose(y); }
             }
+
+            // Hover tips of the band buttons (Tip).
+            KeyTooltip { tint: root.tint; fade: root.fade; area-width: root.width; area-height: root.height; }
         }
     }
 }

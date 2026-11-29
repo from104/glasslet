@@ -36,6 +36,12 @@ export struct PickItem {
 // pointer leaves. Kind 1: the action a key ran, over the key for 1 s.
 // x, y: the anchor's top middle in the window (its bottom middle when
 // `below`, for the header buttons).
+// "Animation off" in the app's settings: every shared part reads it, so
+// buttons, rows and the glass itself stop moving too. Each window sets it.
+export global Motion {
+    in-out property <bool> on: true;
+}
+
 export global Tip {
     in-out property <string> text;
     in-out property <int> kind;

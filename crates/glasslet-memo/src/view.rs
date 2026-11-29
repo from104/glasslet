@@ -180,16 +180,26 @@ pub fn ranges_in(ranges: &[Range<usize>], span: &Range<usize>) -> Vec<Range<usiz
         .collect()
 }
 
-/// "14:05" today, "11-28" this year, "2025-11-28" before.
+/// "14:05" today; "11월 28일" / "Nov 28" this year; "2025. 11. 28." /
+/// "Nov 28, 2025" before.
 pub fn when(ms: u64) -> String {
     let now = glasslet_shell::time::datetime(glasslet_shell::time::now_ms());
     let then = glasslet_shell::time::datetime(ms as i64);
+    when_in(&now, &then, glasslet_memo_core::i18n::lang())
+}
+
+fn when_in(now: &str, then: &str, lang: &str) -> String {
     if now[..10] == then[..10] {
-        then[11..16].to_string()
-    } else if now[..4] == then[..4] {
-        then[5..10].to_string()
+        return then[11..16].to_string();
+    }
+    let (y, m, d) = (&then[..4], then[5..7].parse::<usize>().unwrap_or(1), then[8..10].parse::<u32>().unwrap_or(1));
+    let same_year = now[..4] == then[..4];
+    if lang == "ko" {
+        if same_year { format!("{m}월 {d}일") } else { format!("{y}. {m}. {d}.") }
     } else {
-        then[..10].to_string()
+        const MON: [&str; 12] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+        let mon = MON[m.clamp(1, 12) - 1];
+        if same_year { format!("{mon} {d}") } else { format!("{mon} {d}, {y}") }
     }
 }
 
@@ -222,6 +232,16 @@ mod tests {
         let (a, _) = excerpt(t, &[]);
         assert_eq!(a, 6..7);
         assert_eq!(ranges_in(&[2..6, 20..22], &(4..10)), vec![0..2]);
+    }
+
+    #[test]
+    fn dates() {
+        let now = "2026-11-30 10:00:00";
+        assert_eq!(when_in(now, "2026-11-30 09:05:00", "ko"), "09:05");
+        assert_eq!(when_in(now, "2026-11-08 09:05:00", "ko"), "11월 8일");
+        assert_eq!(when_in(now, "2026-11-08 09:05:00", "en"), "Nov 8");
+        assert_eq!(when_in(now, "2025-01-02 09:05:00", "ko"), "2025. 1. 2.");
+        assert_eq!(when_in(now, "2025-01-02 09:05:00", "en"), "Jan 2, 2025");
     }
 
     #[test]

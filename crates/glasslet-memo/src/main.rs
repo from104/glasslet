@@ -320,6 +320,7 @@ fn make_win(app: &Shared, path: &str) -> Option<usize> {
         let tint = a.tint_of(&tint_name);
         ui.set_win_id(id);
         ui.set_memo_tints(a.memo_tints.clone());
+        ui.set_tint_names(tint_names());
         ui.set_tint_pick(glasslet_memo_core::TINTS.iter().position(|t| *t == tint_name).map_or(-1, |i| i as i32));
         ui.set_lines(view::md_lines(&memo.text, tint.accent, 400));
         ui.set_tint(tint);
@@ -385,22 +386,41 @@ fn wire_context_menu(ui: &MemoWindow) {
                 if at.1 < 48.0 || at.0 < 6.0 || at.0 > f64::from(size.width) - 6.0 || at.1 > f64::from(size.height) - 6.0 {
                     return EventResult::Propagate;
                 }
-                let e = |id: &str, label: &str| MenuEntry { id: id.into(), label: t(label).into(), ..Default::default() };
+                let e = |id: &str, label: &str| MenuEntry { id: id.into(), label: t(label).into(), danger: id.starts_with("delete"), ..Default::default() };
                 let source = ui.get_source_shown();
+                // The edited line of the live view, or the source editor.
+                let line = ui.get_line_editing();
+                let selected = (source && ui.get_has_selection()) || (line && ui.get_line_has_selection());
+                // Focus moves to the menu and clears the selection: keep it.
+                let (sa, sc) = if line { (ui.get_line_anchor(), ui.get_line_cursor()) } else { (ui.invoke_anchor(), ui.invoke_cursor()) };
+                ui.set_ctx_anchor(sa);
+                ui.set_ctx_cursor(sc);
+                let editing = (source || line) && !ui.get_read_only();
+                let sep = || MenuEntry { separator: true, ..Default::default() };
                 let mut items = Vec::new();
-                if !ui.get_read_only() {
+                if editing {
                     items.push(e("undo", "Undo"));
-                    items.push(MenuEntry { separator: true, ..Default::default() });
-                    if source && ui.get_has_selection() {
+                    items.push(sep());
+                    if selected {
                         items.push(e("cut", "Cut"));
                     }
                 }
-                items.push(e("copy", if source && ui.get_has_selection() { "Copy" } else { "Copy all" }));
-                if !ui.get_read_only() {
+                items.push(e("copy", if selected { "Copy" } else if line { "Copy line" } else { "Copy all" }));
+                if editing {
                     items.push(e("paste", "Paste"));
                 }
-                items.push(MenuEntry { separator: true, ..Default::default() });
-                items.push(e("select-all", "Select all"));
+                if source || line {
+                    items.push(sep());
+                    items.push(e("select-all", if line { "Select line" } else { "Select all" }));
+                }
+                // The … menu's actions, as in the band.
+                items.push(sep());
+                if !ui.get_read_only() {
+                    items.push(e("menu:new", "New memo"));
+                }
+                items.push(e("menu:save-as", "Save as…"));
+                items.push(e("menu:list", "Open memo list"));
+                items.push(MenuEntry { id: "menu:delete".into(), label: t("Delete memo").into(), danger: true, ..Default::default() });
                 ui.set_ctx_items(ModelRc::new(VecModel::from(items)));
                 ui.set_ctx_x(at.0 as f32);
                 ui.set_ctx_y(at.1 as f32);
@@ -891,7 +911,7 @@ fn memo_command(app: &Shared, id: i32, cmd: &str, anchor: usize, cursor: usize) 
     let i = app.borrow().win(id);
     let Some(i) = i else { return false };
     let ui = app.borrow().wins[i].ui.clone_strong();
-    if ui.get_read_only() && !matches!(cmd, "delete" | "find") {
+    if ui.get_read_only() && !matches!(cmd, "delete" | "find" | "help") {
         return false;
     }
     let src = ui.get_source().to_string();
@@ -906,6 +926,10 @@ fn memo_command(app: &Shared, id: i32, cmd: &str, anchor: usize, cursor: usize) 
         "h1" | "h2" | "h3" => Some(md::heading(&src, cursor, cmd.as_bytes()[1] - b'0')),
         "delete" => {
             delete_memo(app, id);
+            return true;
+        }
+        "help" => {
+            show_page(app, "help");
             return true;
         }
         "find" => {
@@ -1386,7 +1410,12 @@ fn refresh_list(app: &Shared) {
         let (ts, ss) = view::excerpt(text, &ranges);
         let title_plain = if ts.is_empty() { fallback.clone() } else { text[ts.clone()].to_string() };
         let title = if ts.is_empty() { slint::StyledText::from_plain_text(&fallback) } else { view::marked(&text[ts.clone()], &view::ranges_in(&ranges, &ts)) };
-        let snippet = view::marked(&text[ss.clone()], &view::ranges_in(&ranges, &ss));
+        // A search shows the words as typed, with the hits; else the md signs go.
+        let snippet = if ranges.is_empty() {
+            slint::StyledText::from_plain_text(&md::plain(&text[ss.clone()]))
+        } else {
+            view::marked(&text[ss.clone()], &view::ranges_in(&ranges, &ss))
+        };
         let state = match a.prefs.memos.get(path).map(|m| m.state) {
             Some(WinState::Float) => 0,
             Some(WinState::Hidden) => 2,
@@ -1426,7 +1455,7 @@ fn refresh_list(app: &Shared) {
 
 fn list_menu(app: &Shared, x: f32, y: f32) {
     let a = app.borrow();
-    let e = |id: &str, label: &str, caption: &str| MenuEntry { id: id.into(), label: t(label).into(), caption: caption.into(), separator: false };
+    let e = |id: &str, label: &str, caption: &str| MenuEntry { id: id.into(), label: t(label).into(), caption: caption.into(), danger: id.starts_with("delete"), ..Default::default() };
     let sep = MenuEntry { separator: true, ..Default::default() };
     let items = vec![
         e("new", "New memo", "Ctrl+N"),
@@ -1534,6 +1563,27 @@ fn delete_many(app: &Shared, paths: &[String]) {
 }
 
 fn item_menu(app: &Shared, path: &str, x: f32, y: f32) {
+    let show = |a: &App, items: Vec<MenuEntry>, target: &str| {
+        a.list.set_popup_items(ModelRc::new(VecModel::from(items)));
+        a.list.set_popup_x(x + 220.0);
+        a.list.set_popup_y(y);
+        a.list.set_popup_open(true);
+        target.to_string()
+    };
+    let e = |id: &str, label: &str| MenuEntry { id: id.into(), label: t(label).into(), danger: id == "purge", ..Default::default() };
+    // The empty part of the list: what the ≡ menu starts with.
+    if path.is_empty() {
+        let items = vec![e("new", "New memo"), e("new-board", "New board"), MenuEntry { separator: true, ..Default::default() }, e("show-all", "Show all memos"), e("hide-all", "Hide all memos")];
+        let target = show(&app.borrow(), items, "menu");
+        app.borrow_mut().popup_target = target;
+        return;
+    }
+    if path.starts_with("trash:") {
+        let items = vec![e("restore", "Restore"), MenuEntry { separator: true, ..Default::default() }, e("purge", "Delete for good")];
+        let target = show(&app.borrow(), items, path);
+        app.borrow_mut().popup_target = target;
+        return;
+    }
     // A right press on a memo that is not picked picks it alone.
     if !app.borrow().selected.contains(path) {
         let i = app.borrow().list_paths.iter().position(|p| p == path);
@@ -1544,7 +1594,7 @@ fn item_menu(app: &Shared, path: &str, x: f32, y: f32) {
     let n = picked(&app.borrow(), path).len();
     if n > 1 {
         let mut a = app.borrow_mut();
-        let e = |id: &str, label: String| MenuEntry { id: id.into(), label: label.into(), caption: SharedString::default(), separator: false };
+        let e = |id: &str, label: String| MenuEntry { id: id.into(), label: label.into(), caption: SharedString::default(), danger: id.starts_with("delete"), ..Default::default() };
         let items = vec![
             e("open-picked", tf("Open {} memos", &[&n.to_string()])),
             e("hide-picked", tf("Hide {} memos", &[&n.to_string()])),
@@ -1562,7 +1612,7 @@ fn item_menu(app: &Shared, path: &str, x: f32, y: f32) {
         return;
     }
     let mut a = app.borrow_mut();
-    let e = |id: &str, label: &str| MenuEntry { id: id.into(), label: t(label).into(), caption: SharedString::default(), separator: false };
+    let e = |id: &str, label: &str| MenuEntry { id: id.into(), label: t(label).into(), caption: SharedString::default(), danger: id.starts_with("delete"), ..Default::default() };
     let floating = a.prefs.memos.get(path).is_some_and(|m| m.state == WinState::Float);
     let mut items = vec![e("open", "Open")];
     if floating {
@@ -1574,7 +1624,7 @@ fn item_menu(app: &Shared, path: &str, x: f32, y: f32) {
     // Into another basket: the desktop or a board.
     for b in baskets(&a, path) {
         let folder = b.id.strip_prefix("board:").unwrap_or("").to_string();
-        items.push(MenuEntry { id: format!("move:{folder}").into(), label: tf("Move to {}", &[&b.label]).into(), caption: SharedString::default(), separator: false });
+        items.push(MenuEntry { id: format!("move:{folder}").into(), label: tf("Move to {}", &[&b.label]).into(), caption: SharedString::default(), ..Default::default() });
     }
     items.push(MenuEntry { separator: true, ..Default::default() });
     items.push(e("select-all", "Select all"));
@@ -1589,6 +1639,10 @@ fn item_menu(app: &Shared, path: &str, x: f32, y: f32) {
 
 fn list_popup(app: &Shared, id: &str) {
     let target = app.borrow().popup_target.clone();
+    if let Some(p) = target.strip_prefix("trash:") {
+        trash_action(app, id, p);
+        return;
+    }
     if target == "menu" {
         match id {
             "new" => new_memo(app, None, None),
@@ -1731,6 +1785,19 @@ fn show_page(app: &Shared, page: &str) {
     app.borrow().list.set_page(page.into());
 }
 
+/// The memo tints' names, as spoken on the swatches.
+fn tint_names() -> ModelRc<SharedString> {
+    let names: Vec<SharedString> = glasslet_memo_core::TINTS
+        .iter()
+        .map(|n| {
+            let mut c = n.chars();
+            let cap = c.next().map(|f| f.to_uppercase().collect::<String>() + c.as_str()).unwrap_or_default();
+            t(&cap).into()
+        })
+        .collect();
+    ModelRc::new(VecModel::from(names))
+}
+
 fn help_text() -> String {
     [
         t("Each memo is a small glass window on the desktop. It stays where you left it, also after a restart."),
@@ -1749,8 +1816,11 @@ fn help_text() -> String {
             ("Ctrl+Shift+C", "Checkbox"),
             ("Ctrl+1 … 3", "Heading"),
             ("Ctrl+W", "Hide memo"),
+            ("Ctrl+T", "Strikethrough"),
             ("Ctrl+D", "Delete memo"),
             ("Ctrl+F", "Search memos"),
+            ("Esc", "Close a pop-up"),
+            ("F1", "Help"),
         ]
         .iter()
         .map(|(k, v)| format!("{k}  —  {}", t(v)))
@@ -1759,7 +1829,24 @@ fn help_text() -> String {
         + "\n\n"
         + t("Keys in the list")
         + "\n"
-        + &[("/ · Ctrl+F", "Search"), ("↑ ↓ · Enter", "Choose, open"), ("Delete", "Delete memo"), ("Ctrl+Z", "Undo delete"), ("Esc", "Back")]
+        + &[
+            ("/ · Ctrl+F", "Search"),
+            ("↑ ↓ · Enter", "Choose, open"),
+            ("Home End PgUp PgDn", "Jump in the list"),
+            ("Ctrl+click · Shift+click", "Pick several"),
+            ("Ctrl+A", "Pick all"),
+            ("Delete", "Delete memo"),
+            ("Ctrl+Z", "Undo delete"),
+            ("Esc", "Back"),
+        ]
+        .iter()
+        .map(|(k, v)| format!("{k}  —  {}", t(v)))
+        .collect::<Vec<_>>()
+        .join("\n")
+        + "\n\n"
+        + t("Keys on a board")
+        + "\n"
+        + &[("Ctrl+N", "New memo"), ("Ctrl+F", "Search"), ("Ctrl+= · Ctrl+- · Ctrl+0", "Zoom in, out, reset"), ("F1", "Help")]
             .iter()
             .map(|(k, v)| format!("{k}  —  {}", t(v)))
             .collect::<Vec<_>>()
@@ -1845,7 +1932,10 @@ fn setting(app: &Shared, id: &str) {
                 a.prefs.lang = ["", "ko", "en"][i.min(2)].into();
                 set_language(&a.prefs.lang.clone());
                 ui_words(a.list.global::<UiTxt>());
-                a.wins.iter().for_each(|w| ui_words(w.ui.global::<UiTxt>()));
+                a.wins.iter().for_each(|w| {
+                    ui_words(w.ui.global::<UiTxt>());
+                    w.ui.set_tint_names(tint_names());
+                });
                 if let Some(b) = &a.board {
                     ui_words(b.global::<UiTxt>());
                 }
@@ -1884,6 +1974,11 @@ fn setting(app: &Shared, id: &str) {
     refresh_settings(app);
     if key == "lang" {
         refresh_list(app);
+        // An open board shows its words in the new language too.
+        let board_shown = app.borrow().board.as_ref().is_some_and(|b| b.window().is_visible());
+        if board_shown {
+            refresh_board(app);
+        }
         if app.borrow().list.get_page() == "help" {
             app.borrow().list.set_help_text(help_text().into());
         }
@@ -1979,6 +2074,13 @@ fn list_key(app: &Shared, key: &str) -> bool {
     match key {
         "down" => app.borrow().list.set_current(step(cur, 1)),
         "up" => app.borrow().list.set_current(step(cur, -1)),
+        "first" => app.borrow().list.set_current(step(-1, 1)),
+        "last" => app.borrow().list.set_current(step(paths.len() as i32, -1)),
+        "page-down" | "page-up" => {
+            let by = if key == "page-down" { 1 } else { -1 };
+            let at = (0..8).fold(cur, |i, _| step(i, by));
+            app.borrow().list.set_current(at);
+        }
         "open" => {
             let many: Vec<String> = { let a = app.borrow(); a.list_paths.iter().filter(|p| a.selected.contains(*p)).cloned().collect() };
             if many.len() > 1 {
@@ -2260,6 +2362,8 @@ fn open_board(app: &Shared, folder: &str, focus: Option<&str>) {
         });
     }
     bring_to_front(ui.window());
+    // Its keys work at once, without a click first.
+    ui.invoke_focus_keys();
     if let Some(p) = focus {
         fly_to(app, p);
     }
@@ -2522,7 +2626,20 @@ fn wire_board(app: &Shared, ui: &BoardWindow) {
         move |p, x, y| {
             let Some(app) = up() else { return };
             let a = app.borrow();
-            let e = |id: &str, label: &str| MenuEntry { id: id.into(), label: t(label).into(), caption: SharedString::default(), separator: false };
+            let e = |id: &str, label: &str| MenuEntry { id: id.into(), label: t(label).into(), caption: SharedString::default(), danger: id.starts_with("delete"), ..Default::default() };
+            // The empty cork: what the header's buttons do.
+            if p.is_empty() {
+                let items = vec![e("new-here", "New memo"), e("new-board", "New board")];
+                if let Some(b) = &a.board {
+                    b.set_popup_items(ModelRc::new(VecModel::from(items)));
+                    b.set_popup_x(x + 220.0);
+                    b.set_popup_y(y);
+                    b.set_popup_open(true);
+                }
+                drop(a);
+                app.borrow_mut().popup_target = String::new();
+                return;
+            }
             let mut items = vec![e("open", "Open as a window"), e("desktop", "Move to the desktop")];
             items.push(MenuEntry { separator: true, ..Default::default() });
             items.push(e("tint", "Next tint"));
@@ -2556,6 +2673,7 @@ fn wire_board(app: &Shared, ui: &BoardWindow) {
                 b.set_popup_open(false);
             }
             match what.as_str() {
+                "help" => show_page(&app, "help"),
                 "boards" if was_open => {}
                 "boards" => {
                     let a = app.borrow();
@@ -2568,7 +2686,7 @@ fn wire_board(app: &Shared, ui: &BoardWindow) {
                             id: format!("go:{b}").into(),
                             label: b.replace('/', " › ").into(),
                             caption: tf("{} memos", &[&a.store.memos.iter().filter(|m| m.board() == b).count().to_string()]).into(),
-                            separator: false,
+                            ..Default::default()
                         })
                         .collect();
                     items.push(MenuEntry { separator: true, ..Default::default() });
@@ -2622,6 +2740,12 @@ fn wire_board(app: &Shared, ui: &BoardWindow) {
                 return;
             }
             match id.as_str() {
+                "new-here" => {
+                    let b = app.borrow().board.as_ref().map(|b| b.clone_strong());
+                    if let Some(b) = b {
+                        b.invoke_header("new".into(), 0.0, 0.0);
+                    }
+                }
                 "new-board" => {
                     let r = app.borrow_mut().store.new_board("", t("New board"), t("Board"));
                     if let Ok(b) = r {

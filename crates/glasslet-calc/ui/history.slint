@@ -2,7 +2,7 @@
 // memo, calculation and time; a menu per record, memo editing, search with
 // marked matches, a button back to the top and the text-size FAB.
 
-import { Icons, UiTxt, Tip } from "@glasslet-ui/shell.slint";
+import { Icons, UiTxt, Tip, Motion } from "@glasslet-ui/shell.slint";
 import { Icon, IconButton } from "@glasslet-ui/pages.slint";
 import { Txt, HistoryItem } from "parts.slint";
 
@@ -29,7 +29,7 @@ export component HistoryRow inherits Rectangle {
 
     border-radius: 14px;
     background: root.hot ? #ffffff12 : #ffffff00;
-    animate background { duration: 110ms; }
+    animate background { duration: Motion.on ? 110ms : 0ms; }
 
     // QCalc: a memo cut short shows in full after 1 s of hover.
     Timer {
@@ -158,7 +158,7 @@ export component HistoryRow inherits Rectangle {
             spacing: 0px;
             more := IconButton {
                 opacity: root.hot ? 1 : 0;
-                animate opacity { duration: 120ms; }
+                animate opacity { duration: Motion.on ? 120ms : 0ms; }
                 width: 30px;
                 height: 30px;
                 icon: Icons.more-vert;
@@ -168,7 +168,7 @@ export component HistoryRow inherits Rectangle {
             }
             memo-btn := IconButton {
                 opacity: root.hot ? 1 : 0;
-                animate opacity { duration: 120ms; }
+                animate opacity { duration: Motion.on ? 120ms : 0ms; }
                 width: 30px;
                 height: 30px;
                 icon: Icons.edit-note;
@@ -205,6 +205,14 @@ export component HistoryPanel inherits Rectangle {
     // Enter (false) or Escape / ✕ (true, closes the bar) in the search field.
     callback search-done(bool);
     public function focus-search() { search.focus(); }
+    // Esc: the open text-size FAB closes first.
+    public function close-fab() -> bool {
+        if (root.fab-open) {
+            root.fab-open = false;
+            return true;
+        }
+        false
+    }
     // QCalc's keys on the record page: ↑ ↓ 50, PgUp PgDn 400, Home End.
     public function scroll-by(dy: length) {
         list-view.content-y = clamp(list-view.content-y - dy, min(0px, list-view.height - list-view.content-height), 0px);

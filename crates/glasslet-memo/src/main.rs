@@ -81,6 +81,8 @@ struct App {
     board_stale: bool,
     /// A test run (scratch folders): no autostart entry.
     scratch: bool,
+    /// A tray icon is up: closing every window leaves the app there.
+    has_tray: bool,
 }
 
 type Shared = Rc<RefCell<App>>;
@@ -683,7 +685,13 @@ fn hide_memo(app: &Shared, id: i32) {
     quit_if_nothing_shown(app);
 }
 
+/// The last window closed: the app stays in the tray (Quit is there). Only
+/// without a tray does it end, so it never runs unseen.
 fn quit_if_nothing_shown(app: &Shared) {
+    if app.borrow().has_tray {
+        save_all(app);
+        return;
+    }
     if !app.borrow().any_visible() {
         save_all(app);
         let _ = slint::quit_event_loop();
@@ -2356,10 +2364,12 @@ fn main() -> Result<(), slint::PlatformError> {
         list_stale: true,
         board_stale: false,
         scratch,
+        has_tray: false,
     }));
     wire_list(&app);
     // The tray: kept alive as long as the app (None where there is none).
     let _tray = make_tray(&app);
+    app.borrow_mut().has_tray = _tray.is_some();
 
     // First run: one welcome memo on the desktop, and autostart as chosen.
     if first_run {
@@ -2389,11 +2399,13 @@ fn main() -> Result<(), slint::PlatformError> {
     for p in &floating {
         open_memo(&app, p, false);
     }
-    // Started at login with nothing on the desktop: nothing to show.
-    if floating.is_empty() && std::env::args().any(|a| a == "--autostart") {
+    // Started at login with nothing on the desktop: it waits in the tray
+    // (no tray: nothing to show, so it ends).
+    let autostart = std::env::args().any(|a| a == "--autostart");
+    if floating.is_empty() && autostart && !app.borrow().has_tray {
         return Ok(());
     }
-    if floating.is_empty() || std::env::args().any(|a| a == "--list") {
+    if (floating.is_empty() && !autostart) || std::env::args().any(|a| a == "--list") {
         show_list(&app, false);
     }
 

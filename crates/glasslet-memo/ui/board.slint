@@ -189,10 +189,23 @@ export component BoardWindow inherits Window {
     // A pan while the cork is dragged.
     property <length> drag-x;
     property <length> drag-y;
-    // Rust sets pan-x/y to fly; these follow with an ease.
+    // The board glides to a search hit (fly-to); a drag, the wheel and
+    // zoom move it at once.
+    property <bool> flying;
     property <length> shown-x: pan-x;
     property <length> shown-y: pan-y;
-    animate shown-x, shown-y { duration: motion ? 260ms : 0ms; easing: ease-in-out; }
+    animate shown-x, shown-y { duration: flying && motion ? 280ms : 0ms; easing: ease-in-out; }
+    public function fly-to(x: length, y: length) {
+        root.flying = true;
+        root.pan-x = x;
+        root.pan-y = y;
+        land.restart();
+    }
+    land := Timer {
+        interval: 320ms;
+        running: false;
+        triggered => { self.running = false; root.flying = false; root.view-changed(root.zoom, root.pan-x, root.pan-y); }
+    }
 
     function zoom-to(z: float, cx: length, cy: length) {
         // Keep the point under the pointer (or the middle) where it is.

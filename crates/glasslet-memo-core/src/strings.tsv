@@ -92,3 +92,7 @@ Each memo is a small glass window. Type here; it saves itself.	메모 하나가 
 - [ ] Try … for tints and always on top	- [ ] … 에서 색과 항상 위 써 보기
 - [ ] Ctrl+E shows the memo rendered	- [ ] Ctrl+E 로 렌더 보기
 Memos are plain .md files in a folder: #tags, **bold** and checkboxes are just md.	메모는 폴더 안의 평범한 .md 파일이에요. #태그, **굵게**, 체크박스 모두 그냥 md 예요.
+Close	닫기
+Minimize	최소화
+Yes	예
+No	아니요

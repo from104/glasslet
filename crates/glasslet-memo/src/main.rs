@@ -106,6 +106,16 @@ fn set_language(code: &str) {
     let _ = slint::select_bundled_translation(lang);
 }
 
+/// The shared glass parts' words (glasslet-ui UiTxt), per window.
+fn ui_words(g: UiTxt<'_>) {
+    g.set_close(t("Close").into());
+    g.set_menu(t("Menu").into());
+    g.set_minimize(t("Minimize").into());
+    g.set_undo(t("Undo").into());
+    g.set_yes(t("Yes").into());
+    g.set_no(t("No").into());
+}
+
 impl App {
     fn save_prefs(&self) {
         if let Some(f) = &self.prefs_file {
@@ -223,6 +233,7 @@ fn apply_on_top(w: &slint::Window, on: bool) {
 
 fn make_win(app: &Shared, path: &str) -> Option<usize> {
     let ui = MemoWindow::new().ok()?;
+    ui_words(ui.global::<UiTxt>());
     let id;
     {
         let mut a = app.borrow_mut();
@@ -1062,16 +1073,20 @@ fn refresh_settings(app: &Shared) {
         "render" => 2,
         _ => 0,
     };
-    let root = a.store.root.display().to_string();
+    // The folder's last two parts (the row has no room for a whole path).
+    let parts: Vec<String> = a.store.root.components().map(|c| c.as_os_str().to_string_lossy().into_owned()).collect();
+    let short = if parts.len() > 2 { format!("…/{}", parts[parts.len() - 2..].join("/")) } else { a.store.root.display().to_string() };
+    let lang_name = [t("System"), "한국어", "English"][lang as usize];
+    let view_name = t(["Auto", "Source", "Rendered"][view as usize]);
     let rows = vec![
-        row("lang", "Language", 4, false, "", &["System", "한국어", "English"], lang),
-        row("view", "How memos show", 4, false, "", &["Auto", "Source", "Rendered"], view),
+        row("lang", "Language", 2, false, lang_name, &[], 0),
+        row("view", "How memos show", 2, false, view_name, &[], 0),
         row("", "", 0, false, "", &[], 0),
         row("rename", "Rename the file when the title changes", 1, p.rename_with_title, "", &[], 0),
         row("autostart", "Start at login", 1, p.autostart, "", &[], 0),
         row("motion", "Animations", 1, p.motion, "", &[], 0),
         row("", "", 0, false, "", &[], 0),
-        row("folder", "Data folder", 5, false, &root, &[], 0),
+        row("folder", "Data folder", 5, false, &short, &[], 0),
         row("open-folder", "Open the data folder", 6, false, "", &[], 0),
     ];
     a.list.set_settings(ModelRc::new(VecModel::from(rows)));
@@ -1079,12 +1094,26 @@ fn refresh_settings(app: &Shared) {
 
 fn setting(app: &Shared, id: &str) {
     let (key, idx) = id.split_once(':').map_or((id, None), |(k, i)| (k, i.parse::<usize>().ok()));
+    // A select row cycles on each press.
+    let idx = idx.or_else(|| {
+        let a = app.borrow();
+        match key {
+            "lang" => Some((["", "ko", "en"].iter().position(|l| *l == a.prefs.lang).unwrap_or(0) + 1) % 3),
+            "view" => Some((["auto", "source", "render"].iter().position(|v| *v == a.prefs.view).unwrap_or(0) + 1) % 3),
+            _ => None,
+        }
+    });
     {
         let mut a = app.borrow_mut();
         match (key, idx) {
             ("lang", Some(i)) => {
                 a.prefs.lang = ["", "ko", "en"][i.min(2)].into();
                 set_language(&a.prefs.lang.clone());
+                ui_words(a.list.global::<UiTxt>());
+                a.wins.iter().for_each(|w| ui_words(w.ui.global::<UiTxt>()));
+                if let Some(b) = &a.board {
+                    ui_words(b.global::<UiTxt>());
+                }
             }
             ("view", Some(i)) => {
                 a.prefs.view = ["auto", "source", "render"][i.min(2)].into();
@@ -1127,7 +1156,15 @@ fn trash_action(app: &Shared, action: &str, path: &str) {
         "restore" => {
             let r = app.borrow_mut().store.restore(path);
             match r {
-                Ok(p) => app.borrow_mut().toast(&tf("Restored \u{201c}{}\u{201d}", &[&short_title(&p)]), 0, ""),
+                Ok(p) => {
+                    app.borrow_mut().toast(&tf("Restored \u{201c}{}\u{201d}", &[&short_title(&p)]), 0, "");
+                    // Back on the desktop if that is where it was.
+                    let floating = app.borrow().prefs.memos.get(path).is_some_and(|m| m.state == WinState::Float);
+                    app.borrow_mut().prefs.rename(path, &p);
+                    if floating {
+                        open_memo(app, &p, false);
+                    }
+                }
                 Err(_) => app.borrow_mut().toast(t("Could not restore the memo."), 1, ""),
             }
             app.borrow_mut().list_stale = true;
@@ -1159,17 +1196,23 @@ fn confirm(app: &Shared, yes: bool) {
     }
     let arg = app.borrow().confirm_arg.clone();
     let mut a = app.borrow_mut();
-    match id.as_str() {
-        "purge" => {
-            let _ = a.store.purge(&arg);
+    // Gone for good: so is the memo's place on this screen (a memo now at
+    // that path keeps its own).
+    let forget = |a: &mut App, p: &str| {
+        if a.store.purge(p).is_ok() && a.store.get(p).is_none() {
+            a.prefs.memos.remove(p);
         }
+    };
+    match id.as_str() {
+        "purge" => forget(&mut a, &arg),
         "empty" => {
             for it in a.store.trash_list() {
-                let _ = a.store.purge(&it.path);
+                forget(&mut a, &it.path);
             }
         }
         _ => {}
     }
+    a.save_prefs();
     a.undo.clear();
     drop(a);
     refresh_trash(app);
@@ -1343,6 +1386,7 @@ fn open_board(app: &Shared, folder: &str, focus: Option<&str>) {
     let made = app.borrow().board.is_none();
     if made {
         let Ok(ui) = BoardWindow::new() else { return };
+        ui_words(ui.global::<UiTxt>());
         {
             let mut a = app.borrow_mut();
             ui.set_motion(a.prefs.motion);
@@ -1483,8 +1527,7 @@ fn fly_to(app: &Shared, path: &str) {
     let size = ui.window().size().to_logical(ui.window().scale_factor());
     let (bw, bh) = (size.width - 16.0, size.height - 66.0);
     let z = ui.get_zoom();
-    ui.set_pan_x(bw / 2.0 - (c.x + c.w / 2.0) * z);
-    ui.set_pan_y(bh / 2.0 - (c.y + c.h / 2.0) * z);
+    ui.invoke_fly_to(bw / 2.0 - (c.x + c.w / 2.0) * z, bh / 2.0 - (c.y + c.h / 2.0) * z);
     ui.set_current_path(path.into());
 }
 
@@ -1944,6 +1987,7 @@ fn main() -> Result<(), slint::PlatformError> {
     let list = ListWindow::new()?;
     slint::set_xdg_app_id(APP_ID)?;
     set_language(&prefs.lang);
+    ui_words(list.global::<UiTxt>());
 
     let root = data_root(&prefs);
     let store = match Store::open(&root) {
@@ -2039,14 +2083,9 @@ fn main() -> Result<(), slint::PlatformError> {
                 save_win(&app, i);
             }
             let gone: Vec<i32> = app.borrow().wins.iter().filter(|w| w.deleted.as_ref().is_some_and(|d| Instant::now() >= d.0)).map(|w| w.id).collect();
+            // Its place stays in the settings: Undo later brings it back there.
             for id in gone {
-                let path = app.borrow().win(id).map(|i| app.borrow().wins[i].path.clone());
                 close_win(&app, id);
-                if let Some(p) = path {
-                    let mut a = app.borrow_mut();
-                    a.prefs.memos.remove(&p);
-                    a.save_prefs();
-                }
                 quit_if_nothing_shown(&app);
             }
             {
@@ -2097,4 +2136,47 @@ fn main() -> Result<(), slint::PlatformError> {
         instance::release(d);
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    /// Every English text the windows or Rust show has its Korean.
+    #[test]
+    fn every_word_is_translated() {
+        let tsv = include_str!("../../glasslet-memo-core/src/strings.tsv");
+        let keys: std::collections::HashSet<&str> = tsv.lines().filter(|l| !l.starts_with("##")).filter_map(|l| l.split('\t').next()).collect();
+        let sources = [
+            include_str!("main.rs"),
+            include_str!("../ui/memo.slint"),
+            include_str!("../ui/list.slint"),
+            include_str!("../ui/board.slint"),
+            include_str!("../ui/parts.slint"),
+        ];
+        let mut missing = Vec::new();
+        for src in sources {
+            for marker in ["@tr(\"", " t(\"", "(t(\"", "tf(\""] {
+                for part in src.split(marker).skip(1) {
+                    let Some(end) = part.find('"') else { continue };
+                    let en = part[..end].replace("\\u{201c}", "\u{201c}").replace("\\u{201d}", "\u{201d}");
+                    if !en.is_empty() && !keys.contains(en.as_str()) {
+                        missing.push(en);
+                    }
+                }
+            }
+        }
+        // Labels handed to helpers: row("id", "Label" …), e("id", "Label").
+        for marker in ["row(\"", " e(\""] {
+            for part in sources[0].split(marker).skip(1) {
+                let mut q = part.split('"');
+                let (Some(_id), Some(_comma), Some(en)) = (q.next(), q.next(), q.next()) else { continue };
+                if !en.is_empty() && en != "Label" && !keys.contains(en) {
+                    missing.push(en.to_string());
+                }
+            }
+        }
+        assert!(keys.len() > 80);
+        missing.sort();
+        missing.dedup();
+        assert!(missing.is_empty(), "no Korean for: {missing:?}");
+    }
 }

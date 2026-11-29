@@ -102,3 +102,59 @@ export global Tints {
         { name: "highcontrast", top: #000000, bottom: #000000, spot-a: #000000, spot-b: #000000, spot-c: #000000, accent: #ffd600 },
     ];
 }
+
+// How many KeyFocus hold the keys (0 or 1): a window counts as focused then
+// (Memo's band stays shown while Tab walks its buttons).
+export global KeyNav {
+    in-out property <int> focused;
+}
+
+// Puts its parent in the Tab order (checklist §3): Enter or Space presses
+// it, ← → step it (`arrows`), and a ring shows where the keys are. A click
+// never moves the focus here, so the editor or list keeps it.
+export component KeyFocus inherits FocusScope {
+    in property <length> radius: 8px;
+    in property <color> ring: #ffffffd9;
+    in property <bool> arrows;
+    callback press;
+    callback step(int);
+    focus-on-click: false;
+    changed has-focus => { KeyNav.focused = Math.max(0, KeyNav.focused + (self.has-focus ? 1 : -1)); }
+    key-pressed(e) => {
+        if (e.modifiers.control || e.modifiers.alt) { return reject; }
+        if (e.text == Key.Return || e.text == " ") { root.press(); return accept; }
+        if (root.arrows && e.text == Key.LeftArrow) { root.step(-1); return accept; }
+        if (root.arrows && e.text == Key.RightArrow) { root.step(1); return accept; }
+        reject
+    }
+    Rectangle {
+        x: -3px;
+        y: -3px;
+        width: parent.width + 6px;
+        height: parent.height + 6px;
+        visible: root.has-focus;
+        border-width: 2px;
+        border-color: root.ring;
+        border-radius: root.radius + 3px;
+    }
+}
+
+// A thin bar at the right edge of a scrolled area: where the view is in
+// the whole (checklist §2). Put it beside the Flickable, not inside it.
+export component ScrollHint inherits Rectangle {
+    in property <length> view-height;
+    in property <length> content-height;
+    // The Flickable's viewport-y (0 or less).
+    in property <length> content-y;
+    property <bool> needed: content-height > view-height + 1px;
+    property <length> thumb: needed ? max(24px, view-height * view-height / content-height) : 0px;
+    width: 4px;
+    height: view-height;
+    visible: needed;
+    Rectangle {
+        y: needed ? Math.clamp(-content-y / (content-height - view-height), 0, 1) * (view-height - thumb) : 0px;
+        height: thumb;
+        border-radius: 2px;
+        background: #ffffff4d;
+    }
+}

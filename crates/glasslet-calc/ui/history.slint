@@ -2,7 +2,7 @@
 // memo, calculation and time; a menu per record, memo editing, search with
 // marked matches, a button back to the top and the text-size FAB.
 
-import { Icons, UiTxt, Tip, Motion } from "@glasslet-ui/shell.slint";
+import { Icons, UiTxt, Tip, Motion, ScrollHint } from "@glasslet-ui/shell.slint";
 import { Icon, IconButton } from "@glasslet-ui/pages.slint";
 import { Txt, HistoryItem } from "parts.slint";
 
@@ -304,6 +304,7 @@ export component HistoryPanel inherits Rectangle {
             }
         }
     }
+    ScrollHint { x: list-view.x + list-view.width - 2px; y: list-view.y; view-height: list-view.height; content-height: list-view.content-height; content-y: list-view.content-y; }
     // QCalc's empty state: a line near the top, centered.
     if items.length == 0: Text {
         y: show-search ? 70px : 40px;

@@ -3,11 +3,13 @@
 // window has focus or the pointer is over it (+ new, … menu, × hide), the
 // memo below as md source or rendered.
 
-import { GlassPanel, MoveHandle, WindowButton, PopupMenu, KeyTooltip, Icons, Tint, Tints, MenuEntry, Motion } from "@glasslet-ui/shell.slint";
+import { KeyFocus, KeyNav, GlassPanel, MoveHandle, WindowButton, PopupMenu, KeyTooltip, Icons, Tint, Tints, MenuEntry, Motion } from "@glasslet-ui/shell.slint";
 import { Icon } from "@glasslet-ui/pages.slint";
 import { MdView, MdLine, Swatch, MenuLine, MemoIcons } from "parts.slint";
 
 export component MemoWindow inherits Window {
+    // As Calc (tone and manner).
+    default-font-family: "Noto Sans";
     // The window and taskbar icon.
     icon: @image-url("icon.png");
     title: root.memo-title == "" ? "Glasslet Memo" : root.memo-title;
@@ -65,7 +67,7 @@ export component MemoWindow inherits Window {
     }
     // A short note at the bottom: a failed save (red), or where a copy
     // went (notice-ok, green).
-    in property <string> notice;
+    in-out property <string> notice;
     in property <bool> notice-ok;
     // "Save as": a named copy (the memo itself has no name, only an id).
     callback save-as(string);
@@ -185,7 +187,7 @@ export component MemoWindow inherits Window {
     // auto: the source while typing, rendered otherwise. Ctrl+E flips a
     // memo's own choice (source / render modes).
     property <bool> show-source: root.read-only ? false : view-mode == "auto" ? editor.has-focus : !root.rendered;
-    property <bool> has-focus-in: editor.has-focus || keys.has-focus || md.edit-focused || root.ctx-open;
+    property <bool> has-focus-in: editor.has-focus || keys.has-focus || md.edit-focused || root.ctx-open || KeyNav.focused > 0;
     property <bool> selecting: show-source && editor.anchor-position-byte-offset != editor.cursor-position-byte-offset && editor.has-focus;
     changed has-focus-in => { root.focus-changed(has-focus-in); }
     changed show-source => { if (!show-source) { root.render-now(); } }
@@ -560,13 +562,27 @@ export component MemoWindow inherits Window {
                 height: nt.preferred-height + 12px;
                 border-radius: 10px;
                 background: root.notice-ok ? #2e7d32e6 : #c62828e6;
-                nt := Text { x: 10px; width: parent.width - 20px; text: root.notice; color: #ffffff; font-size: 12px; wrap: word-wrap; vertical-alignment: center; }
+                nt := Text { x: 10px; width: parent.width - 44px; text: root.notice; color: #ffffff; font-size: 12px; wrap: word-wrap; vertical-alignment: center; }
+                // × : the note goes (a failed save keeps retrying anyway).
+                Rectangle {
+                    x: parent.width - 30px;
+                    y: (parent.height - 24px) / 2;
+                    width: 24px;
+                    height: 24px;
+                    border-radius: 12px;
+                    background: nx.has-hover ? #ffffff33 : transparent;
+                    accessible-role: button;
+                    accessible-label: @tr("Close");
+                    Icon { x: 6px; y: 6px; width: 12px; height: 12px; d: Icons.close; fill: #ffffff; }
+                    nx := TouchArea { x: -2px; y: -2px; width: 28px; height: 28px; clicked => { root.notice = ""; } }
+                }
             }
 
             // A sync conflict copy: say so, merging is the user's.
+            // Under the band, clear of its buttons.
             if root.conflict: Rectangle {
-                x: parent.width - self.width - 44px;
-                y: 9px;
+                x: parent.width - self.width - 12px;
+                y: 50px;
                 width: cf.preferred-width + 12px;
                 height: 18px;
                 border-radius: 9px;
@@ -760,6 +776,18 @@ export component MemoWindow inherits Window {
                             if (e.kind == PointerEventKind.up) { root.alpha-chosen(root.glass-alpha); }
                         }
                         moved => { if (self.pressed) { root.glass-alpha = self.at(self.mouse-x); } }
+                    }
+                    // ← → by 5%.
+                    KeyFocus {
+                        enabled: root.glass-open;
+                        x: parent.track-x - 8px;
+                        width: parent.track-w + 16px;
+                        arrows: true;
+                        radius: 6px;
+                        step(d) => {
+                            root.glass-alpha = Math.clamp(Math.round(root.glass-alpha * 20 + d) / 20, 0.3, 1.0);
+                            root.alpha-chosen(root.glass-alpha);
+                        }
                     }
                 }
             }

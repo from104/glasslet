@@ -2,7 +2,7 @@
 // first, grouped by board, with instant search. Settings, the trash and
 // help are pages in this window, as Sticky Notes' are.
 
-import { GlassPanel, MoveHandle, WindowButton, PopupMenu, MenuEntry, WindowMenu, WindowMenuItem, ToastStack, Toast, ConfirmDialog, KeyTooltip, Icons, Tint, Tints, UiTxt, Motion } from "@glasslet-ui/shell.slint";
+import { ScrollHint, GlassPanel, MoveHandle, WindowButton, PopupMenu, MenuEntry, WindowMenu, WindowMenuItem, ToastStack, Toast, ConfirmDialog, KeyTooltip, Icons, Tint, Tints, UiTxt, Motion } from "@glasslet-ui/shell.slint";
 import { Icon, IconButton, SettingsPage, SettingRow } from "@glasslet-ui/pages.slint";
 import { SearchField, MemoIcons } from "parts.slint";
 
@@ -112,6 +112,8 @@ component MemoRow inherits Rectangle {
 }
 
 export component ListWindow inherits Window {
+    // As Calc (tone and manner).
+    default-font-family: "Noto Sans";
     icon: @image-url("icon.png");
     title: "Glasslet Memo";
     no-frame: true;
@@ -355,6 +357,7 @@ export component ListWindow inherits Window {
                                     }
                                 }
                             }
+                            ScrollHint { x: list-flick.width - 4px; view-height: list-flick.height; content-height: list-flick.content-height; content-y: list-flick.content-y; }
                             if root.items.length == 0: Text {
                                 y: 24px;
                                 width: parent.width;
@@ -394,7 +397,7 @@ export component ListWindow inherits Window {
                         }
                         Rectangle {
                             vertical-stretch: 1;
-                                Flickable {
+                                trash-flick := Flickable {
                                 content-height: trash-col.preferred-height;
                                 trash-col := VerticalLayout {
                                     width: parent.width;
@@ -440,6 +443,7 @@ export component ListWindow inherits Window {
                                     }
                                 }
                             }
+                            ScrollHint { x: trash-flick.width - 4px; view-height: trash-flick.height; content-height: trash-flick.content-height; content-y: trash-flick.content-y; }
                             if root.trash.length == 0: Text {
                                 y: 24px;
                                 width: parent.width;
@@ -452,18 +456,21 @@ export component ListWindow inherits Window {
                     }
 
                     // Help.
-                    if root.page == "help": Flickable {
-                        width: parent.width;
-                        height: parent.height;
-                        content-height: help.preferred-height + 16px;
-                        help := Text {
-                            x: 6px;
-                            width: parent.width - 12px;
-                            text: root.help-text;
-                            color: #ffffffd9;
-                            font-size: 13px;
-                            wrap: word-wrap;
+                    if root.page == "help": Rectangle {
+                        help-flick := Flickable {
+                            width: parent.width;
+                            height: parent.height;
+                            content-height: help.preferred-height + 16px;
+                            help := Text {
+                                x: 6px;
+                                width: parent.width - 12px;
+                                text: root.help-text;
+                                color: #ffffffd9;
+                                font-size: 13px;
+                                wrap: word-wrap;
+                            }
                         }
+                        ScrollHint { x: help-flick.width - 4px; view-height: help-flick.height; content-height: help-flick.content-height; content-y: help-flick.content-y; }
                     }
                 }
             }

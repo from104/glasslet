@@ -1,7 +1,7 @@
 // Glasslet Memo — parts the memo, list and board windows share.
 
 import { Icon } from "@glasslet-ui/pages.slint";
-import { Icons, Tint, Motion } from "@glasslet-ui/shell.slint";
+import { Icons, Tint, Motion, KeyFocus } from "@glasslet-ui/shell.slint";
 
 // Icons Memo adds to glasslet-ui's (Material, 24 × 24): drawn, because
 // fonts lack such signs on some systems.
@@ -269,6 +269,7 @@ export component Swatch inherits Rectangle {
     animate border-color { duration: Motion.on ? 110ms : 0ms; }
     if current: Icon { x: 5px; y: 5px; width: 16px; height: 16px; d: Icons.check; fill: #ffffff; }
     // 28 px to hit (checklist), 26 to see; the row's spacing leaves room.
+    KeyFocus { enabled: root.enabled; radius: 13px; press => { root.clicked(); } }
     st := TouchArea { x: -1px; y: -1px; width: parent.width + 2px; height: parent.height + 2px; enabled: root.enabled; clicked => { root.clicked(); } }
 }
 

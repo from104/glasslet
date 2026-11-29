@@ -409,6 +409,8 @@ export component AppWindow inherits Window {
     in property <string> memory;
     in-out property <int> tint-index: 0;
     in property <[HistoryItem]> records;
+    // All records, also those a search hides (Export and Clear act on all).
+    in property <int> record-total;
     in property <[KeyDef]> keys;
     in property <[ModeTab]> modes;
     in property <string> mode;
@@ -815,9 +817,9 @@ export component AppWindow inherits Window {
                                 if wide && shown-page != "settings": VerticalLayout { alignment: center; IconButton { icon: Icons.settings; spoken: Txt.settings; accent: tint.accent; clicked => { root.press("page:settings"); } } }
                                 if wide: Rectangle { width: 9px; Rectangle { x: 4px; y: 10px; width: 1px; height: parent.height - 20px; background: #ffffff59; } }
                                 if shown-page == "record": VerticalLayout { alignment: center; IconButton { icon: Icons.search; spoken: Txt.search-history; accent: tint.accent; active: search-shown; clicked => { root.search-shown = !root.search-shown; root.search-edited(root.search-text); if (root.search-shown) { record-list.focus-search(); } else { fs.focus(); } } } }
-                                if shown-page == "record": VerticalLayout { alignment: center; IconButton { icon: Icons.download; spoken: Txt.export-csv; accent: tint.accent; enabled: records.length > 0; clicked => { root.history-action("export", -1, ""); } } }
+                                if shown-page == "record": VerticalLayout { alignment: center; IconButton { icon: Icons.download; spoken: Txt.export-csv; accent: tint.accent; enabled: record-total > 0; clicked => { root.history-action("export", -1, ""); } } }
                                 if shown-page == "record": VerticalLayout { alignment: center; IconButton { icon: Icons.upload; spoken: Txt.import; accent: tint.accent; clicked => { root.history-action("import", -1, ""); } } }
-                                if shown-page == "record": VerticalLayout { alignment: center; IconButton { icon: Icons.delete; spoken: Txt.clear-history; accent: tint.accent; enabled: records.length > 0; clicked => { root.history-action("clear", -1, ""); } } }
+                                if shown-page == "record": VerticalLayout { alignment: center; IconButton { icon: Icons.delete; spoken: Txt.clear-history; accent: tint.accent; enabled: record-total > 0; clicked => { root.history-action("clear", -1, ""); } } }
                                 if wide && shown-page != "record": VerticalLayout { alignment: center; IconButton { icon: Icons.close; spoken: UiTxt.close; accent: tint.accent; clicked => { root.press("page:"); fs.focus(); } } }
                             }
                         }

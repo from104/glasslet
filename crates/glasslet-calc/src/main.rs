@@ -226,6 +226,23 @@ fn paste_field(app: &mut App, sub: bool) -> Result<String, String> {
     Ok(t("The number has been pasted\\nfrom the clipboard to the sub panel.").into())
 }
 
+/// New rows for a list the user may be stepping through with the keys:
+/// same length, the rows change in place (the focused one stays); else a
+/// new model.
+fn keep_rows<T: Clone + PartialEq + 'static>(cur: ModelRc<T>, new: Vec<T>) -> Option<ModelRc<T>> {
+    use slint::Model;
+    if cur.row_count() == new.len() && !new.is_empty() {
+        for (i, r) in new.into_iter().enumerate() {
+            if cur.row_data(i).as_ref() != Some(&r) {
+                cur.set_row_data(i, r);
+            }
+        }
+        None
+    } else {
+        Some(ModelRc::new(VecModel::from(new)))
+    }
+}
+
 /// QCalc's yes/no dialogs.
 fn show_confirm(ui: &AppWindow, id: &str) {
     let (title, text) = match id {
@@ -314,7 +331,7 @@ fn record_action(app: &mut App, ui: &AppWindow, p: &str) -> Result<Option<String
     // Narrow: back to the calculator to see the number (QCalc navigateToPath).
     let back = |app: &mut App| {
         if !ui.get_wide() {
-            app.page.clear();
+            app.open_page("");
         }
     };
     let copy = |app: &mut App, text: String| -> Result<Option<String>, String> {
@@ -446,6 +463,9 @@ struct App {
     formula: Input,
     /// The page beside or instead of the calculator ("" = none).
     page: String,
+    /// The pages Back returns to, the last on top (History → Settings →
+    /// Back = History).
+    page_back: Vec<String>,
     page_query: String,
     /// What the view showed last, to pick the transition (mode, page).
     shown: std::cell::RefCell<(Option<Mode>, String)>,
@@ -501,6 +521,26 @@ fn mode_available(m: Mode) -> bool {
 }
 
 impl App {
+    /// Show a page ("" = the calculator); the one shown goes on the Back stack.
+    fn open_page(&mut self, p: &str) {
+        if p == self.page {
+            return;
+        }
+        if p.is_empty() {
+            self.page_back.clear();
+        } else if !self.page.is_empty() {
+            let was = std::mem::take(&mut self.page);
+            self.page_back.retain(|x| x != p && *x != was);
+            self.page_back.push(was);
+        }
+        self.page = p.to_string();
+    }
+
+    /// Back: the page before, or the calculator.
+    fn close_page(&mut self) {
+        self.page = self.page_back.pop().unwrap_or_default();
+    }
+
     fn load() -> Self {
         let mut app = App {
             calc: Calculator::new(),
@@ -520,6 +560,7 @@ impl App {
             focus_picker: false,
             formula: Input::default(),
             page: String::new(),
+            page_back: Vec::new(),
             page_query: String::new(),
             doc_open: Default::default(),
             shown: Default::default(),
@@ -898,18 +939,20 @@ fn press(app: &mut App, ui: &AppWindow, id: &str) -> Result<Option<String>, Stri
             None
         }
         "history" => {
-            app.page = if app.page == "record" { String::new() } else { "record".into() };
+            if app.page == "record" { app.close_page() } else { app.open_page("record") }
             None
         }
         p if p.starts_with("page:") => {
             let want = &p[5..];
-            // The same page again closes it (back to the calculator).
-            app.page = if app.page == want { String::new() } else { want.to_string() };
+            // Back ("page:"), or the same page again, closes it: back where it was.
+            if want.is_empty() || app.page == want { app.close_page() } else { app.open_page(want) }
             app.page_query.clear();
             None
         }
         p if p.starts_with("go:") => {
-            app.page = p[3..].to_string();
+            // F1–F4: a second press closes the page (as its button).
+            let want = p[3..].to_string();
+            if app.page == want { app.close_page() } else { app.open_page(&want) }
             app.page_query.clear();
             None
         }
@@ -918,7 +961,7 @@ fn press(app: &mut App, ui: &AppWindow, id: &str) -> Result<Option<String>, Stri
             if app.page.is_empty() || (ui.get_wide() && app.page == "record") {
                 return Ok(Some(String::new()));
             }
-            app.page.clear();
+            app.close_page();
             None
         }
         "tips" => {
@@ -975,7 +1018,7 @@ fn press(app: &mut App, ui: &AppWindow, id: &str) -> Result<Option<String>, Stri
         }
         "search" => {
             if !ui.get_wide() {
-                app.page = "record".into();
+                app.open_page("record");
             }
             ui.set_search_shown(true);
             ui.invoke_focus_search();
@@ -1139,7 +1182,7 @@ fn press(app: &mut App, ui: &AppWindow, id: &str) -> Result<Option<String>, Stri
             None
         }
         "settings" => {
-            app.page = "settings".into();
+            app.open_page("settings");
             None
         }
         "help" => {
@@ -1683,12 +1726,12 @@ fn chose(app: &mut App, id: &str) -> Option<String> {
     }
     if pick == Some(Pick::Menu) {
         if let Some(p) = id.strip_prefix("page:") {
-            app.page = p.into();
+            app.open_page(p);
         } else if let Some(m) = id.strip_prefix("mode:").and_then(Mode::from_name) {
             app.prefs.mode = m;
             app.apply_mode();
             if !app.page.is_empty() && app.page != "record" {
-                app.page.clear();
+                app.open_page("");
             }
         }
         return None;
@@ -1852,7 +1895,7 @@ fn setting(app: &mut App, id: &str) -> Option<String> {
             app.picker = Some(Pick::Keys);
             app.focus_picker = true;
         }
-        "about" => app.page = "about".into(),
+        "about" => app.open_page("about"),
         "lang" => {
             let i = OFFERED.iter().position(|l| *l == app.prefs.language).unwrap_or(0);
             app.prefs.language = OFFERED[(i + 1) % OFFERED.len()].into();
@@ -2221,7 +2264,9 @@ fn refresh(ui: &AppWindow, app: &App, error: Option<String>, notice: Option<Stri
     );
     let q = app.page_query.trim().to_lowercase();
     let _ = q;
-    ui.set_setting_rows(ModelRc::new(VecModel::from(if shown == "settings" { setting_rows(app) } else { Vec::new() })));
+    if let Some(m) = keep_rows(ui.get_setting_rows(), if shown == "settings" { setting_rows(app) } else { Vec::new() }) {
+        ui.set_setting_rows(m);
+    }
     let (intro, rows) = if shown == "help" || shown == "about" { doc_rows(app, shown) } else { Default::default() };
     ui.set_doc_intro(intro.into());
     ui.set_doc_rows(ModelRc::new(VecModel::from(rows)));
@@ -2275,6 +2320,7 @@ fn refresh(ui: &AppWindow, app: &App, error: Option<String>, notice: Option<Stri
         })
         .collect();
     ui.set_records(ModelRc::new(VecModel::from(items)));
+    ui.set_record_total(calc.records().len() as i32);
     ui.set_record_font_size(app.prefs.record_font_size as i32);
     ui.set_history_open(app.prefs.history_open);
     ui.set_tint_index(app.prefs.tint);
@@ -2777,7 +2823,7 @@ fn main() -> Result<(), slint::PlatformError> {
                 a.prefs.mode = m;
                 a.apply_mode();
                 if !ui.get_wide() {
-                    a.page.clear();
+                    a.open_page("");
                 }
             } else if id == "link:github" {
                 open_url("https://github.com/from104/glasslet");

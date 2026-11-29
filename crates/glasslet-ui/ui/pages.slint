@@ -2,7 +2,7 @@
 // settings (SettingCard), help (HelpPage), about (AboutPage).
 
 import { Icons } from "icons.slint";
-import { Tip, Motion } from "base.slint";
+import { Tip, Motion, KeyFocus, ScrollHint } from "base.slint";
 
 // A Material icon drawn from its path data.
 export component Icon inherits Rectangle {
@@ -44,6 +44,7 @@ export component IconButton inherits Rectangle {
         d: icon;
         fill: active ? accent.brighter(0.3) : #ffffffeb;
     }
+    KeyFocus { enabled: root.enabled; radius: 18px; press => { root.clicked(); } }
     t := TouchArea {
         enabled: root.enabled;
         clicked => {
@@ -109,137 +110,145 @@ component Toggle inherits Rectangle {
     }
 }
 
-export component SettingsPage inherits Flickable {
+export component SettingsPage inherits Rectangle {
     in property <[SettingRow]> rows;
     in property <color> accent;
     callback chose(string);
-    content-height: col.preferred-height;
-    col := VerticalLayout {
-        alignment: start;
-        padding-left: 18px;
-        padding-right: 18px;
-        padding-top: 4px;
-        padding-bottom: 16px;
-        for r in rows: VerticalLayout {
-            // divider between groups
-            if r.kind == 0: Rectangle {
-                height: 17px;
-                Rectangle { y: 8px; height: 1px; background: #ffffff26; }
-            }
-            if r.kind == 1 || r.kind == 2 || r.kind == 5: Rectangle {
-                height: 46px;
-                opacity: r.enabled ? 1 : 0.45;
-                accessible-role: button;
-                accessible-label: r.label;
-                accessible-checked: r.on;
-                accessible-value: r.value;
-                accessible-action-default => { if (r.enabled) { root.chose(r.id); } }
-                ta := TouchArea { enabled: r.enabled && r.kind != 5; clicked => { root.chose(r.id); } }
-                HorizontalLayout {
-                    spacing: 10px;
-                    Text { text: r.label; color: #ffffffeb; font-size: 14px; vertical-alignment: center; horizontal-stretch: 1; wrap: word-wrap; }
-                    if r.kind == 1: VerticalLayout { alignment: center; Toggle { on: r.on; accent: root.accent; } }
-                    if r.kind == 2: Rectangle {
-                        width: max(96px, sel.preferred-width + 40px);
-                        height: 32px;
-                        y: 7px;
-                        border-radius: 6px;
-                        background: ta.has-hover ? #ffffff2e : #ffffff1a;
-                        sel := Text { x: 10px; text: r.value; color: #ffffff; font-size: 14px; vertical-alignment: center; height: parent.height; }
-                        // The tint opens a list; the others cycle on each press.
-                        Icon { x: parent.width - 26px; y: 7px; width: 18px; height: 18px; fill: #ffffffb3; d: r.id == "tint" ? Icons.list : Icons.loop; }
-                    }
-                    if r.kind == 5: Text { text: r.value; color: #ffffffb3; font-size: 14px; vertical-alignment: center; }
+    fl := Flickable {
+        content-height: col.preferred-height;
+        col := VerticalLayout {
+            alignment: start;
+            padding-left: 18px;
+            padding-right: 18px;
+            padding-top: 4px;
+            padding-bottom: 16px;
+            for r in rows: VerticalLayout {
+                // divider between groups
+                if r.kind == 0: Rectangle {
+                    height: 17px;
+                    Rectangle { y: 8px; height: 1px; background: #ffffff26; }
                 }
-            }
-            if r.kind == 3: VerticalLayout {
-                padding-top: 6px;
-                padding-bottom: 6px;
-                HorizontalLayout {
-                    spacing: 10px;
-                    Text { text: r.label; color: #ffffffeb; font-size: 14px; vertical-alignment: center; horizontal-stretch: 1; }
-                    // A stepped slider: a track with QCalc's tick labels under it.
-                    VerticalLayout {
-                        width: r.options.length * 26px;
-                        spacing: 2px;
-                        Rectangle {
-                            height: 20px;
-                            Rectangle { y: 9px; height: 2px; x: 13px; width: parent.width - 26px; background: #ffffff40; }
-                            Rectangle {
-                                y: 9px;
-                                height: 2px;
-                                x: 13px;
-                                width: r.index * 26px;
-                                background: root.accent;
-                            }
-                            Rectangle {
-                                x: 13px + r.index * 26px - 8px;
-                                y: 2px;
-                                width: 16px;
-                                height: 16px;
-                                border-radius: 8px;
-                                background: root.accent;
-                                animate x { duration: Motion.on ? 120ms : 0ms; }
-                            }
-                            // Press or drag anywhere on the track: the nearest tick.
-                            TouchArea {
-                                property <int> at: Math.clamp(Math.round((self.mouse-x - 13px) / 26px), 0, r.options.length - 1);
-                                pointer-event(e) => { if (e.kind == PointerEventKind.down && self.at != r.index) { root.chose(r.id + ":" + self.at); } }
-                                moved => { if (self.pressed && self.at != r.index) { root.chose(r.id + ":" + self.at); } }
-                            }
-                        }
-                        HorizontalLayout {
-                            for o[i] in r.options: Rectangle {
-                                width: 26px;
-                                height: 20px;
-                                accessible-role: button;
-                                accessible-label: r.label + " " + o;
-                                accessible-action-default => { root.chose(r.id + ":" + i); }
-                                Text { text: o; color: i == r.index ? #ffffff : #ffffffa6; font-size: 12px; horizontal-alignment: center; }
-                                TouchArea { clicked => { root.chose(r.id + ":" + i); } }
-                            }
-                        }
-                    }
-                }
-            }
-            if r.kind == 4: VerticalLayout {
-                padding-top: 8px;
-                padding-bottom: 8px;
-                spacing: 10px;
-                Text { text: r.label; color: #ffffffeb; font-size: 14px; }
-                Rectangle {
-                    height: 36px;
-                    border-radius: 8px;
-                    background: #ffffff1a;
-                    HorizontalLayout {
-                        for o[i] in r.options: Rectangle {
-                            accessible-role: button;
-                            accessible-label: o;
-                            accessible-action-default => { root.chose(r.id + ":" + i); }
-                            background: bt.has-hover ? #ffffff1f : transparent;
-                            border-radius: 8px;
-                            Text { text: o; color: #ffffff; font-size: 14px; horizontal-alignment: center; vertical-alignment: center; }
-                            bt := TouchArea { clicked => { root.chose(r.id + ":" + i); } }
-                        }
-                    }
-                }
-            }
-            if r.kind == 6: Rectangle {
-                height: 44px;
-                Rectangle {
-                    y: 6px;
-                    height: 32px;
-                    border-radius: 6px;
-                    background: wb.has-hover ? #ffffff2e : #ffffff1a;
+                if r.kind == 1 || r.kind == 2 || r.kind == 5: Rectangle {
+                    height: 46px;
+                    opacity: r.enabled ? 1 : 0.45;
                     accessible-role: button;
                     accessible-label: r.label;
-                    accessible-action-default => { root.chose(r.id); }
-                    Text { text: r.label; color: #ffffff; font-size: 14px; horizontal-alignment: center; vertical-alignment: center; }
-                    wb := TouchArea { clicked => { root.chose(r.id); } }
+                    accessible-checked: r.on;
+                    accessible-value: r.value;
+                    accessible-action-default => { if (r.enabled) { root.chose(r.id); } }
+                    ta := TouchArea { enabled: r.enabled && r.kind != 5; clicked => { root.chose(r.id); } }
+                    KeyFocus { enabled: r.enabled && r.kind != 5; radius: 6px; press => { root.chose(r.id); } }
+                    HorizontalLayout {
+                        spacing: 10px;
+                        Text { text: r.label; color: #ffffffeb; font-size: 14px; vertical-alignment: center; horizontal-stretch: 1; wrap: word-wrap; }
+                        if r.kind == 1: VerticalLayout { alignment: center; Toggle { on: r.on; accent: root.accent; } }
+                        if r.kind == 2: Rectangle {
+                            width: max(96px, sel.preferred-width + 40px);
+                            height: 32px;
+                            y: 7px;
+                            border-radius: 6px;
+                            background: ta.has-hover ? #ffffff2e : #ffffff1a;
+                            sel := Text { x: 10px; text: r.value; color: #ffffff; font-size: 14px; vertical-alignment: center; height: parent.height; }
+                            // The tint opens a list; the others cycle on each press.
+                            Icon { x: parent.width - 26px; y: 7px; width: 18px; height: 18px; fill: #ffffffb3; d: r.id == "tint" ? Icons.list : Icons.loop; }
+                        }
+                        if r.kind == 5: Text { text: r.value; color: #ffffffb3; font-size: 14px; vertical-alignment: center; }
+                    }
+                }
+                if r.kind == 3: VerticalLayout {
+                    padding-top: 6px;
+                    padding-bottom: 6px;
+                    HorizontalLayout {
+                        spacing: 10px;
+                        Text { text: r.label; color: #ffffffeb; font-size: 14px; vertical-alignment: center; horizontal-stretch: 1; }
+                        // A stepped slider: a track with QCalc's tick labels under it.
+                        VerticalLayout {
+                            width: r.options.length * 26px;
+                            spacing: 2px;
+                            Rectangle {
+                                height: 20px;
+                                // ← → move it a tick.
+                                KeyFocus { arrows: true; radius: 6px; step(d) => { if (r.index + d >= 0 && r.index + d < r.options.length) { root.chose(r.id + ":" + (r.index + d)); } } }
+                                Rectangle { y: 9px; height: 2px; x: 13px; width: parent.width - 26px; background: #ffffff40; }
+                                Rectangle {
+                                    y: 9px;
+                                    height: 2px;
+                                    x: 13px;
+                                    width: r.index * 26px;
+                                    background: root.accent;
+                                }
+                                Rectangle {
+                                    x: 13px + r.index * 26px - 8px;
+                                    y: 2px;
+                                    width: 16px;
+                                    height: 16px;
+                                    border-radius: 8px;
+                                    background: root.accent;
+                                    animate x { duration: Motion.on ? 120ms : 0ms; }
+                                }
+                                // Press or drag anywhere on the track: the nearest tick.
+                                TouchArea {
+                                    property <int> at: Math.clamp(Math.round((self.mouse-x - 13px) / 26px), 0, r.options.length - 1);
+                                    pointer-event(e) => { if (e.kind == PointerEventKind.down && self.at != r.index) { root.chose(r.id + ":" + self.at); } }
+                                    moved => { if (self.pressed && self.at != r.index) { root.chose(r.id + ":" + self.at); } }
+                                }
+                            }
+                            HorizontalLayout {
+                                for o[i] in r.options: Rectangle {
+                                    width: 26px;
+                                    height: 20px;
+                                    accessible-role: button;
+                                    accessible-label: r.label + " " + o;
+                                    accessible-action-default => { root.chose(r.id + ":" + i); }
+                                    Text { text: o; color: i == r.index ? #ffffff : #ffffffa6; font-size: 12px; horizontal-alignment: center; }
+                                    TouchArea { clicked => { root.chose(r.id + ":" + i); } }
+                                }
+                            }
+                        }
+                    }
+                }
+                if r.kind == 4: VerticalLayout {
+                    padding-top: 8px;
+                    padding-bottom: 8px;
+                    spacing: 10px;
+                    Text { text: r.label; color: #ffffffeb; font-size: 14px; }
+                    Rectangle {
+                        height: 36px;
+                        border-radius: 8px;
+                        background: #ffffff1a;
+                        HorizontalLayout {
+                            for o[i] in r.options: Rectangle {
+                                accessible-role: button;
+                                accessible-label: o;
+                                accessible-action-default => { root.chose(r.id + ":" + i); }
+                                background: bt.has-hover ? #ffffff1f : transparent;
+                                border-radius: 8px;
+                                Text { text: o; color: #ffffff; font-size: 14px; horizontal-alignment: center; vertical-alignment: center; }
+                                bt := TouchArea { clicked => { root.chose(r.id + ":" + i); } }
+                                KeyFocus { press => { root.chose(r.id + ":" + i); } }
+                            }
+                        }
+                    }
+                }
+                if r.kind == 6: Rectangle {
+                    height: 44px;
+                    Rectangle {
+                        y: 6px;
+                        height: 32px;
+                        border-radius: 6px;
+                        background: wb.has-hover ? #ffffff2e : #ffffff1a;
+                        accessible-role: button;
+                        accessible-label: r.label;
+                        accessible-action-default => { root.chose(r.id); }
+                        Text { text: r.label; color: #ffffff; font-size: 14px; horizontal-alignment: center; vertical-alignment: center; }
+                        wb := TouchArea { clicked => { root.chose(r.id); } }
+                        KeyFocus { radius: 6px; press => { root.chose(r.id); } }
+                    }
                 }
             }
         }
     }
+    ScrollHint { x: fl.width - 6px; view-height: fl.height; content-height: fl.content-height; content-y: fl.content-y; }
 }
 
 // Help and about content. kind: 1 title, 2 section (expandable: on = open),
@@ -281,119 +290,122 @@ component OutlineButton inherits Rectangle {
     t := TouchArea { clicked => { root.clicked(); } }
 }
 
-export component DocPage inherits Flickable {
+export component DocPage inherits Rectangle {
     in property <[DocRow]> rows;
     // QCalc's help shows the five calculators as buttons under the intro.
     in property <[DocButton]> buttons;
     in property <string> intro;
     in property <color> accent;
     callback chose(string);
-    content-height: col.preferred-height;
-    col := VerticalLayout {
-        alignment: start;
-        padding-bottom: 16px;
-        if intro != "": HorizontalLayout {
-            padding: 20px;
-            padding-bottom: 8px;
-            Text { text: intro; color: #ffffffd9; font-size: 13px; wrap: word-wrap; }
-        }
-        if buttons.length > 0: VerticalLayout {
-            padding: 12px;
-            spacing: 10px;
-            HorizontalLayout {
-                alignment: center;
-                spacing: 0px;
-                for b[i] in buttons: HorizontalLayout { padding-left: i < 3 ? 4px : 0px; padding-right: i < 3 ? 4px : 0px; if i < 3: OutlineButton { b: b; clicked => { root.chose(b.id); } } }
-            }
-            HorizontalLayout {
-                alignment: center;
-                spacing: 0px;
-                for b[i] in buttons: HorizontalLayout { padding-left: i >= 3 ? 4px : 0px; padding-right: i >= 3 ? 4px : 0px; if i >= 3: OutlineButton { b: b; clicked => { root.chose(b.id); } } }
-            }
-        }
-        for r in rows: VerticalLayout {
-            if r.kind == 1: VerticalLayout {
-                padding: 16px;
-                spacing: 6px;
-                Text { text: r.text; color: #ffffff; font-size: 26px; font-weight: 700; horizontal-alignment: center; wrap: word-wrap; }
-                if r.value != "": HorizontalLayout {
-                    alignment: center;
-                    Rectangle {
-                        border-radius: 6px;
-                        background: root.accent.with-alpha(0.4);
-                        width: ver.preferred-width + 12px;
-                        height: 20px;
-                        ver := Text { text: r.value; color: #ffffff; font-size: 12px; font-weight: 700; horizontal-alignment: center; vertical-alignment: center; }
-                    }
-                }
-            }
-            if r.kind == 2: Rectangle {
-                height: 48px;
-                accessible-role: button;
-                accessible-label: r.text;
-                accessible-expanded: r.open;
-                accessible-action-default => { root.chose(r.id); }
-                Rectangle { y: 0; height: 1px; background: #ffffff1f; }
-                st := TouchArea { clicked => { root.chose(r.id); } }
-                background: st.has-hover ? #ffffff12 : transparent;
-                HorizontalLayout {
-                    padding-left: 16px;
-                    padding-right: 16px;
-                    spacing: 30px;
-                    if r.icon != "": VerticalLayout { alignment: center; Icon { d: Icons.by-name(r.icon); } }
-                    Text { text: r.text; color: #ffffff; font-size: 14px; font-weight: 600; vertical-alignment: center; horizontal-stretch: 1; }
-                    VerticalLayout { alignment: center; Icon { d: r.open ? Icons.up : Icons.expand; } }
-                }
-            }
-            if r.kind == 3: HorizontalLayout {
-                padding-left: 20px;
-                padding-right: 20px;
-                padding-top: 10px;
-                padding-bottom: 2px;
-                Text { text: r.text; color: #ffffff; font-size: 15px; font-weight: 700; wrap: word-wrap; }
-            }
-            if r.kind == 4: HorizontalLayout {
-                padding-left: 28px;
-                padding-right: 20px;
-                spacing: 8px;
-                Text { text: "•"; color: root.accent; font-size: 13px; }
-                Text { text: r.text; color: #ffffffd9; font-size: 13px; wrap: word-wrap; horizontal-stretch: 1; }
-            }
-            if r.kind == 5: HorizontalLayout {
-                padding-left: 20px;
-                padding-right: 20px;
-                padding-top: 4px;
+    fl := Flickable {
+        content-height: col.preferred-height;
+        col := VerticalLayout {
+            alignment: start;
+            padding-bottom: 16px;
+            if intro != "": HorizontalLayout {
+                padding: 20px;
                 padding-bottom: 8px;
-                Text { text: r.text; color: #ffffffd9; font-size: 13px; wrap: word-wrap; horizontal-alignment: center; }
+                Text { text: intro; color: #ffffffd9; font-size: 13px; wrap: word-wrap; }
             }
-            if r.kind == 7: Rectangle {
-                height: 52px;
-                accessible-role: button;
-                accessible-label: r.text + ", " + r.value;
-                accessible-action-default => { if (r.id != "") { root.chose(r.id); } }
-                it := TouchArea { enabled: r.id != ""; clicked => { root.chose(r.id); } }
-                background: r.id != "" && it.has-hover ? #ffffff12 : transparent;
+            if buttons.length > 0: VerticalLayout {
+                padding: 12px;
+                spacing: 10px;
                 HorizontalLayout {
-                    padding-left: 16px;
-                    padding-right: 16px;
-                    spacing: 30px;
-                    VerticalLayout { alignment: center; Icon { d: Icons.by-name(r.icon); fill: root.accent.brighter(0.2); } }
-                    VerticalLayout {
-                        alignment: center;
-                        horizontal-stretch: 1;
-                        Text { text: r.text; color: #ffffff; font-size: 14px; font-weight: 600; }
-                        Text { text: r.value; color: #ffffffa6; font-size: 12px; }
-                    }
+                    alignment: center;
+                    spacing: 0px;
+                    for b[i] in buttons: HorizontalLayout { padding-left: i < 3 ? 4px : 0px; padding-right: i < 3 ? 4px : 0px; if i < 3: OutlineButton { b: b; clicked => { root.chose(b.id); } } }
+                }
+                HorizontalLayout {
+                    alignment: center;
+                    spacing: 0px;
+                    for b[i] in buttons: HorizontalLayout { padding-left: i >= 3 ? 4px : 0px; padding-right: i >= 3 ? 4px : 0px; if i >= 3: OutlineButton { b: b; clicked => { root.chose(b.id); } } }
                 }
             }
-            if r.kind == 9: Text {
-                text: r.text;
-                color: #ffffff8c;
-                font-size: 12px;
-                horizontal-alignment: center;
-                height: 40px;
-                vertical-alignment: center;
+            for r in rows: VerticalLayout {
+                if r.kind == 1: VerticalLayout {
+                    padding: 16px;
+                    spacing: 6px;
+                    Text { text: r.text; color: #ffffff; font-size: 26px; font-weight: 700; horizontal-alignment: center; wrap: word-wrap; }
+                    if r.value != "": HorizontalLayout {
+                        alignment: center;
+                        Rectangle {
+                            border-radius: 6px;
+                            background: root.accent.with-alpha(0.4);
+                            width: ver.preferred-width + 12px;
+                            height: 20px;
+                            ver := Text { text: r.value; color: #ffffff; font-size: 12px; font-weight: 700; horizontal-alignment: center; vertical-alignment: center; }
+                        }
+                    }
+                }
+                if r.kind == 2: Rectangle {
+                    height: 48px;
+                    accessible-role: button;
+                    accessible-label: r.text;
+                    accessible-expanded: r.open;
+                    accessible-action-default => { root.chose(r.id); }
+                    Rectangle { y: 0; height: 1px; background: #ffffff1f; }
+                    st := TouchArea { clicked => { root.chose(r.id); } }
+                    background: st.has-hover ? #ffffff12 : transparent;
+                    HorizontalLayout {
+                        padding-left: 16px;
+                        padding-right: 16px;
+                        spacing: 30px;
+                        if r.icon != "": VerticalLayout { alignment: center; Icon { d: Icons.by-name(r.icon); } }
+                        Text { text: r.text; color: #ffffff; font-size: 14px; font-weight: 600; vertical-alignment: center; horizontal-stretch: 1; }
+                        VerticalLayout { alignment: center; Icon { d: r.open ? Icons.up : Icons.expand; } }
+                    }
+                }
+                if r.kind == 3: HorizontalLayout {
+                    padding-left: 20px;
+                    padding-right: 20px;
+                    padding-top: 10px;
+                    padding-bottom: 2px;
+                    Text { text: r.text; color: #ffffff; font-size: 15px; font-weight: 700; wrap: word-wrap; }
+                }
+                if r.kind == 4: HorizontalLayout {
+                    padding-left: 28px;
+                    padding-right: 20px;
+                    spacing: 8px;
+                    Text { text: "•"; color: root.accent; font-size: 13px; }
+                    Text { text: r.text; color: #ffffffd9; font-size: 13px; wrap: word-wrap; horizontal-stretch: 1; }
+                }
+                if r.kind == 5: HorizontalLayout {
+                    padding-left: 20px;
+                    padding-right: 20px;
+                    padding-top: 4px;
+                    padding-bottom: 8px;
+                    Text { text: r.text; color: #ffffffd9; font-size: 13px; wrap: word-wrap; horizontal-alignment: center; }
+                }
+                if r.kind == 7: Rectangle {
+                    height: 52px;
+                    accessible-role: button;
+                    accessible-label: r.text + ", " + r.value;
+                    accessible-action-default => { if (r.id != "") { root.chose(r.id); } }
+                    it := TouchArea { enabled: r.id != ""; clicked => { root.chose(r.id); } }
+                    background: r.id != "" && it.has-hover ? #ffffff12 : transparent;
+                    HorizontalLayout {
+                        padding-left: 16px;
+                        padding-right: 16px;
+                        spacing: 30px;
+                        VerticalLayout { alignment: center; Icon { d: Icons.by-name(r.icon); fill: root.accent.brighter(0.2); } }
+                        VerticalLayout {
+                            alignment: center;
+                            horizontal-stretch: 1;
+                            Text { text: r.text; color: #ffffff; font-size: 14px; font-weight: 600; }
+                            Text { text: r.value; color: #ffffffa6; font-size: 12px; }
+                        }
+                    }
+                }
+                if r.kind == 9: Text {
+                    text: r.text;
+                    color: #ffffff8c;
+                    font-size: 12px;
+                    horizontal-alignment: center;
+                    height: 40px;
+                    vertical-alignment: center;
+                }
             }
         }
     }
+    ScrollHint { x: fl.width - 6px; view-height: fl.height; content-height: fl.content-height; content-y: fl.content-y; }
 }

@@ -328,6 +328,10 @@ fn make_win(app: &Shared, path: &str) -> Option<usize> {
         sync_src_lines(&ui);
         ui.set_memo_title(memo.title().into());
         ui.set_read_only(memo.lossy);
+        if memo.lossy {
+            // Say why it cannot be edited (× closes the note).
+            ui.set_notice(t("Read only: this file is not plain UTF-8 text, and saving it here could damage it.").into());
+        }
         ui.set_conflict(memo.conflict);
         ui.set_motion(a.prefs.motion);
         ui.set_view_mode(a.prefs.view.clone().into());
@@ -337,7 +341,7 @@ fn make_win(app: &Shared, path: &str) -> Option<usize> {
         if let Some(alpha) = p.alpha {
             ui.set_glass_alpha(alpha as f32);
         }
-        let (w, h) = p.size.or_else(|| card.as_ref().map(|c| (c.w as u32, c.h as u32 + 30))).unwrap_or((260, 240));
+        let (w, h) = p.size.or_else(|| card.as_ref().map(|c| (c.w as u32, c.h as u32 + 30))).unwrap_or((260, 280));
         ui.window().set_size(slint::LogicalSize::new(w.max(200) as f32, h.max(110) as f32));
         a.wins.push(Win { id, path: path.into(), ui: ui.clone_strong(), mover: Mover::default(), dirty: false, edited_at: Instant::now(), held: false, failed: false, rows: Vec::new(), gutter_from: 0, deleted: None });
     }
@@ -421,7 +425,7 @@ fn wire_context_menu(ui: &MemoWindow) {
                 items.push(e("menu:save-as", "Save as…"));
                 items.push(e("menu:list", "Open memo list"));
                 items.push(MenuEntry { id: "menu:delete".into(), label: t("Delete memo").into(), danger: true, ..Default::default() });
-                ui.set_ctx_items(ModelRc::new(VecModel::from(items)));
+                ui.set_ctx_items(ModelRc::new(VecModel::from(with_keys(items))));
                 ui.set_ctx_x(at.0 as f32);
                 ui.set_ctx_y(at.1 as f32);
                 ui.set_ctx_open(true);
@@ -630,11 +634,13 @@ fn wire_memo(app: &Shared, ui: &MemoWindow, id: i32) {
                     ui.set_notice(t("Could not save the copy.").into());
                 }
             }
-            // The note goes after a while.
+            // The note goes after a while (a failure stays a little longer).
             let weak = ui.as_weak();
-            slint::Timer::single_shot(Duration::from_secs(5), move || {
+            let shown = ui.get_notice();
+            let wait = if ui.get_notice_ok() { 5 } else { 10 };
+            slint::Timer::single_shot(Duration::from_secs(wait), move || {
                 if let Some(ui) = weak.upgrade()
-                    && ui.get_notice_ok()
+                    && ui.get_notice() == shown
                 {
                     ui.set_notice("".into());
                     ui.set_notice_ok(false);
@@ -1469,7 +1475,7 @@ fn list_menu(app: &Shared, x: f32, y: f32) {
         e("settings", "Settings", ""),
         e("help", "Help", "F1"),
     ];
-    a.list.set_popup_items(ModelRc::new(VecModel::from(items)));
+    a.list.set_popup_items(ModelRc::new(VecModel::from(with_keys(items))));
     a.list.set_popup_x(x);
     a.list.set_popup_y(y);
     a.list.set_popup_open(true);
@@ -1564,7 +1570,7 @@ fn delete_many(app: &Shared, paths: &[String]) {
 
 fn item_menu(app: &Shared, path: &str, x: f32, y: f32) {
     let show = |a: &App, items: Vec<MenuEntry>, target: &str| {
-        a.list.set_popup_items(ModelRc::new(VecModel::from(items)));
+        a.list.set_popup_items(ModelRc::new(VecModel::from(with_keys(items))));
         a.list.set_popup_x(x + 220.0);
         a.list.set_popup_y(y);
         a.list.set_popup_open(true);
@@ -1604,7 +1610,7 @@ fn item_menu(app: &Shared, path: &str, x: f32, y: f32) {
             MenuEntry { separator: true, ..Default::default() },
             e("delete-picked", tf("Delete {} memos", &[&n.to_string()])),
         ];
-        a.list.set_popup_items(ModelRc::new(VecModel::from(items)));
+        a.list.set_popup_items(ModelRc::new(VecModel::from(with_keys(items))));
         a.list.set_popup_x(x + 220.0);
         a.list.set_popup_y(y);
         a.list.set_popup_open(true);
@@ -1630,7 +1636,7 @@ fn item_menu(app: &Shared, path: &str, x: f32, y: f32) {
     items.push(e("select-all", "Select all"));
     items.push(MenuEntry { separator: true, ..Default::default() });
     items.push(e("delete", "Delete"));
-    a.list.set_popup_items(ModelRc::new(VecModel::from(items)));
+    a.list.set_popup_items(ModelRc::new(VecModel::from(with_keys(items))));
     a.list.set_popup_x(x + 220.0);
     a.list.set_popup_y(y);
     a.list.set_popup_open(true);
@@ -1798,6 +1804,46 @@ fn tint_names() -> ModelRc<SharedString> {
     ModelRc::new(VecModel::from(names))
 }
 
+/// The shortcut shown at the right of a menu line, by its id.
+fn with_keys(mut items: Vec<MenuEntry>) -> Vec<MenuEntry> {
+    for it in &mut items {
+        let k = match it.id.as_str() {
+            "undo" => "Ctrl+Z",
+            "cut" => "Ctrl+X",
+            // Ctrl+C copies the selection only, not "Copy all".
+            "copy" if it.label.as_str() == t("Copy") => "Ctrl+C",
+            "paste" => "Ctrl+V",
+            "select-all" => "Ctrl+A",
+            "new" | "menu:new" => "Ctrl+N",
+            "menu:delete" => "Ctrl+D",
+            "menu:list" => "Ctrl+F",
+            "open" => "Enter",
+            "delete" => "Delete",
+            "unselect" => "Esc",
+            _ => "",
+        };
+        it.key = k.into();
+    }
+    items
+}
+
+/// New rows for a list the user may be stepping through with the keys:
+/// same length, the rows change in place (the focused one stays); else a
+/// new model.
+fn keep_rows<T: Clone + PartialEq + 'static>(cur: ModelRc<T>, new: Vec<T>) -> Option<ModelRc<T>> {
+    use slint::Model;
+    if cur.row_count() == new.len() && !new.is_empty() {
+        for (i, r) in new.into_iter().enumerate() {
+            if cur.row_data(i).as_ref() != Some(&r) {
+                cur.set_row_data(i, r);
+            }
+        }
+        None
+    } else {
+        Some(ModelRc::new(VecModel::from(new)))
+    }
+}
+
 fn help_text() -> String {
     [
         t("Each memo is a small glass window on the desktop. It stays where you left it, also after a restart."),
@@ -1901,7 +1947,7 @@ fn refresh_settings(app: &Shared) {
     let short = if parts.len() > 2 { format!("…/{}", parts[parts.len() - 2..].join("/")) } else { a.store.root.display().to_string() };
     let lang_name = [t("System"), "한국어", "English"][lang as usize];
     let view_name = t(["Live", "Auto", "Source", "Rendered"][view as usize]);
-    let rows = vec![
+    let mut rows = vec![
         row("lang", "Language", 2, false, lang_name, &[], 0),
         row("view", "How memos show", 2, false, view_name, &[], 0),
         row("", "", 0, false, "", &[], 0),
@@ -1911,7 +1957,13 @@ fn refresh_settings(app: &Shared) {
         row("folder", "Data folder", 5, false, &short, &[], 0),
         row("open-folder", "Open the data folder", 6, false, "", &[], 0),
     ];
-    a.list.set_settings(ModelRc::new(VecModel::from(rows)));
+    // Start at login does nothing on macOS yet: no row for it there.
+    if cfg!(target_os = "macos") {
+        rows.retain(|r| r.id != "autostart");
+    }
+    if let Some(m) = keep_rows(a.list.get_settings(), rows) {
+        a.list.set_settings(m);
+    }
 }
 
 fn setting(app: &Shared, id: &str) {

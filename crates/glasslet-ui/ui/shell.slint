@@ -2,10 +2,10 @@
 // buttons, the title bar, menus, the glass bar, dialogs, toasts, lists.
 
 import { Icons } from "icons.slint";
-import { UiTxt, Motion, Tip, Tint, Tints, PickItem } from "base.slint";
+import { ScrollHint, KeyFocus, KeyNav, UiTxt, Motion, Tip, Tint, Tints, PickItem } from "base.slint";
 import { Icon } from "pages.slint";
 
-export { Icons, UiTxt, Motion, Tip, Tint, Tints, PickItem }
+export { Icons, ScrollHint, KeyFocus, KeyNav, UiTxt, Motion, Tip, Tint, Tints, PickItem }
 
 // A small text button on glass.
 export component SmallButton inherits Rectangle {
@@ -143,6 +143,7 @@ export component Picker inherits Rectangle {
                 }
             }
         }
+        ScrollHint { x: scroller.x + scroller.width + 3px; y: scroller.y; view-height: scroller.height; content-height: scroller.content-height; content-y: scroller.content-y; }
     }
 }
 
@@ -172,6 +173,7 @@ export component WindowButton inherits Rectangle {
         horizontal-alignment: center;
         vertical-alignment: center;
     }
+    KeyFocus { radius: 12px; press => { root.clicked(); } }
     @children
     // 28 px to hit, 24 px to see (checklist: targets >= 28 px).
     t := TouchArea {
@@ -210,6 +212,8 @@ export component BarButton inherits Rectangle {
     in property <string> spoken;
     in property <bool> lit;
     in property <color> accent;
+    // False while its bar is closed: out of the Tab order.
+    in property <bool> enabled: true;
     callback clicked;
     accessible-role: button;
     accessible-label: spoken;
@@ -229,6 +233,7 @@ export component BarButton inherits Rectangle {
         d: icon;
         fill: lit ? accent.brighter(0.4) : accent.brighter(0.3).with-alpha(0.85);
     }
+    KeyFocus { enabled: root.enabled; radius: 13px; press => { root.clicked(); } }
     bt := TouchArea { clicked => { root.clicked(); } }
 }
 
@@ -281,6 +286,8 @@ export struct MenuEntry {
     separator: bool,
     // Deletes or resets: drawn red.
     danger: bool,
+    // Its shortcut, at the right (as Calc's menu lines).
+    key: string,
 }
 
 // One entry of the window menu (≡); `group` draws a line above it.
@@ -303,7 +310,7 @@ export component GlassPanel inherits Rectangle {
     border-width: 1px;
     border-color: #ffffff3d;
     background: @linear-gradient(150deg, tint.top.with-alpha(glass-alpha) 0%, tint.bottom.with-alpha(glass-alpha) 100%);
-    animate background { duration: Motion.on ? 400ms : 0ms; }
+    animate background { duration: Motion.on ? 280ms : 0ms; }
 
     // Soft light spots behind the glass.
     Rectangle {
@@ -551,12 +558,17 @@ export component PopupMenu inherits Rectangle {
                 accessible-label: it.label + (it.caption != "" ? ", " + it.caption : "");
                 accessible-action-default => { root.chose(it.id); }
                 pt := TouchArea { enabled: root.open; clicked => { root.chose(it.id); } }
-                VerticalLayout {
+                HorizontalLayout {
                     padding-left: 10px;
                     padding-right: 10px;
-                    alignment: center;
-                    Text { text: it.label; color: it.danger ? #ff8a94 : #ffffff; font-size: 13px; }
-                    if it.caption != "": Text { text: it.caption; color: #ffffff99; font-size: 11px; overflow: elide; }
+                    spacing: 8px;
+                    VerticalLayout {
+                        alignment: center;
+                        horizontal-stretch: 1;
+                        Text { text: it.label; color: it.danger ? #ff8a94 : #ffffff; font-size: 13px; }
+                        if it.caption != "": Text { text: it.caption; color: #ffffff99; font-size: 11px; overflow: elide; }
+                    }
+                    if it.key != "": Text { text: it.key; color: #ffffff80; font-size: 11px; vertical-alignment: center; }
                 }
             }
         }
@@ -613,6 +625,7 @@ export component GlassBar inherits Rectangle {
             spoken: UiTxt.color-theme;
             accent: tint.accent;
             lit: root.tint-open;
+            enabled: root.open;
             // The tint list opens under the bar, which stays (a submenu).
             clicked => { root.tint-clicked(); }
         }
@@ -632,6 +645,7 @@ export component GlassBar inherits Rectangle {
                     accessible-action-default => { root.step-opacity(); }
                     Icon { x: 3px; y: 3px; d: Icons.opacity; width: 16px; height: 16px; fill: tint.accent.brighter(0.3); }
                     op-step := TouchArea { enabled: root.open; clicked => { root.step-opacity(); } }
+                    KeyFocus { enabled: root.open; radius: 11px; press => { root.step-opacity(); } }
                 }
             }
             op-track := Rectangle {
@@ -645,6 +659,13 @@ export component GlassBar inherits Rectangle {
                 accessible-action-increment => { root.set-opacity(Math.min(100, Math.round(glass-alpha * 100) + 5)); }
                 accessible-action-decrement => { root.set-opacity(Math.max(30, Math.round(glass-alpha * 100) - 5)); }
                 property <float> frac: (glass-alpha - 0.3) / 0.7;
+                // ← → by 5%.
+                KeyFocus {
+                    enabled: root.open;
+                    arrows: true;
+                    radius: 4px;
+                    step(d) => { root.set-opacity(Math.clamp(Math.round(glass-alpha * 100) + 5 * d, 30, 100)); }
+                }
                 Rectangle { y: parent.height / 2 - 1.5px; height: 3px; border-radius: 1.5px; background: #ffffff40; }
                 Rectangle {
                     x: parent.width * parent.frac - 7px;
@@ -707,6 +728,7 @@ export component TintList inherits Rectangle {
             accessible-label: i < names.length ? names[i] : tt.name;
             accessible-action-default => { root.chose(i); }
             tta := TouchArea { enabled: root.open; clicked => { root.chose(i); } }
+            KeyFocus { enabled: root.open; radius: 6px; press => { root.chose(i); } }
             HorizontalLayout {
                 padding-left: 10px;
                 spacing: 12px;

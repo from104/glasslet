@@ -233,6 +233,27 @@ impl Store {
         Ok(())
     }
 
+    /// The file changed on disk (or went) since the store last read or
+    /// wrote it: someone else's change that a save would overwrite.
+    pub fn changed_on_disk(&self, path: &str) -> bool {
+        let Some(m) = self.get(path) else { return false };
+        match std::fs::metadata(self.abs(path)) {
+            Ok(meta) => stamp(&meta) != m.modified || meta.len() != m.len,
+            Err(_) => true,
+        }
+    }
+
+    /// Read one memo again from disk (after someone else changed it).
+    pub fn reload(&mut self, path: &str) -> Option<&Memo> {
+        let meta = std::fs::metadata(self.abs(path)).ok()?;
+        let m = self.read(path, &meta)?;
+        match self.index(path) {
+            Some(i) => self.memos[i] = m,
+            None => self.memos.push(m),
+        }
+        self.get(path)
+    }
+
     /// Save a memo's text. A memo that was not UTF-8 is never written.
     pub fn write(&mut self, path: &str, text: &str) -> io::Result<()> {
         if self.get(path).is_some_and(|m| m.lossy) {
@@ -490,6 +511,24 @@ mod tests {
         assert_eq!(s.get("a.md").unwrap().text, "aa");
         std::fs::remove_file(d.join("a.md")).unwrap();
         assert_eq!(s.scan(), vec![Change::Removed("a.md".into())]);
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn outside_change_is_noticed_before_a_save() {
+        let d = temp();
+        let mut s = Store::open(&d).unwrap();
+        let p = s.create("", "mine", "Untitled", None).unwrap();
+        assert!(!s.changed_on_disk(&p));
+        // A sync writes between two scans (different size, so no clock games).
+        std::fs::write(d.join(&p), "theirs, longer").unwrap();
+        assert!(s.changed_on_disk(&p));
+        assert_eq!(s.reload(&p).unwrap().text, "theirs, longer");
+        assert!(!s.changed_on_disk(&p));
+        s.write(&p, "mine again").unwrap();
+        assert!(!s.changed_on_disk(&p));
+        std::fs::remove_file(d.join(&p)).unwrap();
+        assert!(s.changed_on_disk(&p));
         let _ = std::fs::remove_dir_all(&d);
     }
 

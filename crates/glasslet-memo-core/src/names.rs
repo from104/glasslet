@@ -6,7 +6,8 @@ pub fn title_of(text: &str) -> String {
     let line = text.lines().map(str::trim).find(|l| !l.is_empty()).unwrap_or("");
     let line = line.trim_start_matches('#').trim_start();
     let line = strip_list_mark(line);
-    line.trim().to_string()
+    // Emphasis around the whole title (**bold**, `code`) is not part of it.
+    line.trim().trim_matches(['*', '_', '`', '~']).trim().to_string()
 }
 
 fn strip_list_mark(line: &str) -> &str {
@@ -95,6 +96,8 @@ mod tests {
         assert_eq!(title_of("\n\n# 회의 메모\n본문"), "회의 메모");
         assert_eq!(title_of("- [ ] 장보기\n"), "장보기");
         assert_eq!(title_of(""), "");
+        assert_eq!(title_of("**굵은 제목** \n"), "굵은 제목");
+        assert_eq!(title_of("a*b*c"), "a*b*c");
     }
 
     #[test]

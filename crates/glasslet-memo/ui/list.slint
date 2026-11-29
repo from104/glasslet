@@ -4,7 +4,7 @@
 
 import { GlassPanel, MoveHandle, WindowButton, PopupMenu, MenuEntry, ToastStack, Toast, ConfirmDialog, Icons, Tint, Tints, UiTxt } from "@glasslet-ui/shell.slint";
 import { Icon, IconButton, SettingsPage, SettingRow } from "@glasslet-ui/pages.slint";
-import { SearchField } from "parts.slint";
+import { SearchField, MemoIcons } from "parts.slint";
 
 // A row of the list: kind 0 memo, 1 board heading.
 export struct ListItem {
@@ -85,11 +85,10 @@ component MemoRow inherits Rectangle {
                 background: #ef6c00cc;
                 cf := Text { text: @tr("Conflict copy"); color: #ffffff; font-size: 10px; horizontal-alignment: center; vertical-alignment: center; }
             }
-            Text {
-                text: item.state == 0 ? "" : item.state == 1 ? "▦" : "◌";
-                color: #ffffff70;
-                font-size: 11px;
-                vertical-alignment: center;
+            // Only on its board, or hidden.
+            if item.state != 0: VerticalLayout {
+                alignment: center;
+                Icon { width: 13px; height: 13px; d: item.state == 1 ? Icons.book : MemoIcons.hidden; fill: #ffffff70; }
             }
             Text { text: item.date; color: #ffffff80; font-size: 11px; vertical-alignment: center; }
         }

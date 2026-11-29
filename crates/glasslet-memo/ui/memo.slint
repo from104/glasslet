@@ -5,7 +5,7 @@
 
 import { GlassPanel, MoveHandle, WindowButton, Icons, Tint, Tints } from "@glasslet-ui/shell.slint";
 import { Icon } from "@glasslet-ui/pages.slint";
-import { MdView, MdLine, Swatch, MenuLine } from "parts.slint";
+import { MdView, MdLine, Swatch, MenuLine, MemoIcons } from "parts.slint";
 
 export component MemoWindow inherits Window {
     // The window and taskbar icon.
@@ -56,6 +56,8 @@ export component MemoWindow inherits Window {
     // "delete", "hide", "find", "view". Returns true when handled.
     callback command(string, int, int) -> bool;
     callback focus-changed(bool);
+    // The view turns rendered: Rust makes the lines from the source now.
+    callback render-now();
     callback outside-choice(bool);
 
     property <duration> fade: motion ? 150ms : 0ms;
@@ -69,6 +71,7 @@ export component MemoWindow inherits Window {
     property <bool> has-focus-in: editor.has-focus || keys.has-focus;
     property <bool> selecting: show-source && editor.anchor-position-byte-offset != editor.cursor-position-byte-offset && editor.has-focus;
     changed has-focus-in => { root.focus-changed(has-focus-in); }
+    changed show-source => { if (!show-source) { root.render-now(); } }
 
     public function toggle-view() {
         if (root.view-mode == "auto") {
@@ -143,14 +146,8 @@ export component MemoWindow inherits Window {
                     Rectangle {
                         horizontal-stretch: 1;
                         MoveHandle { window-width: root.width; window-height: root.height; move-by(dx, dy, first) => { root.move-by(dx, dy, first); } }
-                        Text {
-                            x: 4px;
-                            width: parent.width - 8px;
-                            text: root.on-top ? "📌" : "";
-                            font-size: 11px;
-                            color: root.tint.accent;
-                            vertical-alignment: center;
-                        }
+                        // Always on top: a small pin in the tint.
+                        if root.on-top: Icon { x: 4px; y: 6px; width: 14px; height: 14px; d: Icons.pin; fill: root.tint.accent.brighter(0.3); }
                     }
                     WindowButton {
                         spoken: @tr("Menu");
@@ -274,24 +271,25 @@ export component MemoWindow inherits Window {
                     padding: 4px;
                     spacing: 2px;
                     for b in [
-                        { id: "bold", label: "B", spoken: @tr("Bold") },
-                        { id: "code", label: "</>", spoken: @tr("Code") },
-                        { id: "link", label: "🔗", spoken: @tr("Link") },
-                        { id: "check", label: "☑", spoken: @tr("Checkbox") },
+                        { id: "bold", label: "B", icon: "", spoken: @tr("Bold") },
+                        { id: "code", label: "", icon: Icons.code, spoken: @tr("Code") },
+                        { id: "link", label: "", icon: MemoIcons.link, spoken: @tr("Link") },
+                        { id: "check", label: "", icon: MemoIcons.check-box, spoken: @tr("Checkbox") },
                     ]: Rectangle {
                         width: 30px;
                         border-radius: 12px;
                         background: bt.has-hover ? #ffffff2e : transparent;
                         accessible-role: button;
                         accessible-label: b.spoken;
-                        Text {
+                        if b.label != "": Text {
                             text: b.label;
                             color: #ffffff;
-                            font-size: 13px;
-                            font-weight: b.id == "bold" ? 800 : 400;
+                            font-size: 14px;
+                            font-weight: 800;
                             horizontal-alignment: center;
                             vertical-alignment: center;
                         }
+                        if b.icon != "": Icon { x: 6px; y: 4px; width: 18px; height: 18px; d: b.icon; fill: #ffffffe6; }
                         bt := TouchArea {
                             clicked => {
                                 if (root.command(b.id, editor.anchor-position-byte-offset, editor.cursor-position-byte-offset)) {

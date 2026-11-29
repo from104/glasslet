@@ -246,3 +246,130 @@ pub mod live_resize {
         ok
     }
 }
+
+/// Sticky Ctrl and Alt inside the app (기현님 types with a chopstick: one
+/// key at a time). Ctrl pressed and let go alone holds Ctrl for the next
+/// key only (pressed alone again, it lets go): Ctrl, E acts as Ctrl+E.
+/// The system's own sticky keys may not reach the app's shortcuts (on
+/// XWayland the held Ctrl does not), so the app does it itself. A key
+/// pressed while Ctrl is down is an ordinary chord, untouched.
+///
+/// Call [`StickyKeys::handle`] from the window's winit event hook.
+#[derive(Default)]
+pub struct StickyKeys {
+    /// The modifier pressed with no other key yet.
+    pending: Option<slint::platform::Key>,
+    /// The modifier held for the next key.
+    latched: Option<slint::platform::Key>,
+    /// The key we sent as a chord: its release is ours too.
+    swallow: Option<slint::winit_030::winit::keyboard::PhysicalKey>,
+}
+
+impl StickyKeys {
+    /// A modifier is being held for the next key.
+    pub fn latched(&self) -> bool {
+        self.latched.is_some()
+    }
+
+    pub fn handle(&mut self, w: &slint::Window, ev: &slint::winit_030::winit::event::WindowEvent) -> slint::winit_030::EventResult {
+        use slint::platform::{Key, WindowEvent as SE};
+        use slint::winit_030::EventResult;
+        use slint::winit_030::winit::event::{ElementState, WindowEvent};
+        use slint::winit_030::winit::keyboard::{Key as WK, NamedKey};
+        let WindowEvent::KeyboardInput { event, .. } = ev else {
+            if matches!(ev, WindowEvent::Focused(false)) {
+                self.pending = None;
+                self.latched = None;
+            }
+            return EventResult::Propagate;
+        };
+        let modifier = match &event.logical_key {
+            WK::Named(NamedKey::Control) => Some(Key::Control),
+            WK::Named(NamedKey::Alt) => Some(Key::Alt),
+            _ => None,
+        };
+        if let Some(m) = modifier {
+            match event.state {
+                ElementState::Pressed if !event.repeat => self.pending = Some(m),
+                ElementState::Released => {
+                    if self.pending == Some(m) {
+                        // A second tap lets go.
+                        self.latched = if self.latched == Some(m) { None } else { Some(m) };
+                    }
+                    self.pending = None;
+                }
+                _ => {}
+            }
+            return EventResult::Propagate;
+        }
+        // Another key: a chord while a modifier is down is not a tap.
+        self.pending = None;
+        if event.state == ElementState::Released {
+            if self.swallow == Some(event.physical_key) {
+                self.swallow = None;
+                return EventResult::PreventDefault;
+            }
+            return EventResult::Propagate;
+        }
+        let Some(m) = self.latched else { return EventResult::Propagate };
+        if matches!(event.logical_key, WK::Named(NamedKey::Shift)) {
+            return EventResult::Propagate;
+        }
+        self.latched = None;
+        let Some(text) = key_text(event) else { return EventResult::Propagate };
+        let m: slint::SharedString = m.into();
+        w.dispatch_event(SE::KeyPressed { text: m.clone() });
+        w.dispatch_event(SE::KeyPressed { text: text.clone() });
+        w.dispatch_event(SE::KeyReleased { text });
+        w.dispatch_event(SE::KeyReleased { text: m });
+        self.swallow = Some(event.physical_key);
+        EventResult::PreventDefault
+    }
+}
+
+/// The key's text for a shortcut: a letter or digit as typed, or by its
+/// place on the keyboard when the layout types something else (Korean),
+/// else what the key types, else its named key.
+fn key_text(event: &slint::winit_030::winit::event::KeyEvent) -> Option<slint::SharedString> {
+    use slint::platform::Key;
+    use slint::winit_030::winit::keyboard::{Key as WK, NamedKey, PhysicalKey};
+    // What the key types, when that is a plain letter or digit.
+    if let WK::Character(c) = &event.logical_key
+        && c.chars().count() == 1
+        && c.chars().all(|ch| ch.is_ascii_alphanumeric())
+    {
+        return Some(c.to_lowercase().into());
+    }
+    // Else its place (a Korean layout or an input method gives "ㄷ" for E).
+    if let PhysicalKey::Code(code) = event.physical_key {
+        let name = format!("{code:?}");
+        if let Some(l) = name.strip_prefix("Key").filter(|l| l.len() == 1) {
+            return Some(l.to_lowercase().into());
+        }
+        if let Some(d) = name.strip_prefix("Digit").filter(|d| d.len() == 1) {
+            return Some(d.into());
+        }
+    }
+    match &event.logical_key {
+        WK::Character(c) => Some(c.as_str().into()),
+        WK::Named(n) => Some(
+            match n {
+                NamedKey::Enter => Key::Return,
+                NamedKey::Escape => Key::Escape,
+                NamedKey::Tab => Key::Tab,
+                NamedKey::Backspace => Key::Backspace,
+                NamedKey::Delete => Key::Delete,
+                NamedKey::ArrowUp => Key::UpArrow,
+                NamedKey::ArrowDown => Key::DownArrow,
+                NamedKey::ArrowLeft => Key::LeftArrow,
+                NamedKey::ArrowRight => Key::RightArrow,
+                NamedKey::Home => Key::Home,
+                NamedKey::End => Key::End,
+                NamedKey::Space => return Some(" ".into()),
+                _ => return None,
+            }
+            .into(),
+        ),
+        _ => None,
+    }
+}

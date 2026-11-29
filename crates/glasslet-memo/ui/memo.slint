@@ -163,6 +163,8 @@ export component MemoWindow inherits Window {
         editor.set-selection-offsets(anchor, cursor);
     }
     public function is-focused() -> bool { root.has-focus-in }
+    // The window keeps the keys (Ctrl+E…) when no line is being edited.
+    public function focus-keys() { keys.focus(); }
     public function cursor() -> int { editor.cursor-position-byte-offset }
     public function anchor() -> int { editor.anchor-position-byte-offset }
 

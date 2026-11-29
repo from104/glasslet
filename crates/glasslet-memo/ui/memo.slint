@@ -16,7 +16,7 @@ export component MemoWindow inherits Window {
     resize-border-width: 6px;
     // Never smaller than the … menu, which opens inside the window.
     min-width: 260px;
-    min-height: 270px;
+    min-height: 276px;
     preferred-width: 260px;
     preferred-height: 240px;
 
@@ -161,15 +161,18 @@ export component MemoWindow inherits Window {
             band-hover := TouchArea {
                 x: 0;
                 y: 0;
-                height: 40px;
+                height: 46px;
               Rectangle {
                 opacity: root.band ? 1 : 0;
                 animate opacity { duration: root.fade; easing: ease-out; }
                 // [ + pin ··· tint opacity … × ]
+                // The buttons sit 10 px below the window's top (WindowButton
+                // fixes its own y, so the row itself moves down).
                 HorizontalLayout {
-                    padding-left: 10px;
-                    padding-right: 10px;
-                    padding-top: 8px;
+                    y: 10px;
+                    height: 28px;
+                    padding-left: 12px;
+                    padding-right: 12px;
                     spacing: 6px;
                     WindowButton {
                         spoken: @tr("New memo");
@@ -188,6 +191,14 @@ export component MemoWindow inherits Window {
                     Rectangle {
                         horizontal-stretch: 1;
                         MoveHandle { window-width: root.width; window-height: root.height; move-by(dx, dy, first) => { root.move-by(dx, dy, first); } }
+                    }
+                    // Source ↔ rendered (Ctrl+E).
+                    WindowButton {
+                        spoken: root.show-source ? @tr("Show rendered") : @tr("Show source");
+                        lit: !root.show-source;
+                        accent: root.tint.accent;
+                        clicked => { root.menu-open = false; root.glass-open = false; root.toggle-view(); }
+                        Icon { x: 4px; y: 4px; width: 16px; height: 16px; d: root.show-source ? Icons.article : Icons.code; fill: #ffffffd9; }
                     }
                     WindowButton {
                         spoken: @tr("Color and opacity");
@@ -219,9 +230,9 @@ export component MemoWindow inherits Window {
                 // A scrolled memo never runs over the band.
                 clip: true;
                 x: 12px;
-                y: 42px;
+                y: 48px;
                 width: parent.width - 18px;
-                height: parent.height - 42px - 10px;
+                height: parent.height - 48px - 10px;
                 visible: parent.height > 120px;
 
                 // Source: what is typed is what is saved.
@@ -509,7 +520,7 @@ export component MemoWindow inherits Window {
             // opacity (30–100 %).
             Rectangle {
                 x: parent.width - self.width - 8px;
-                y: 40px + (root.glass-open ? 0px : -6px);
+                y: 46px + (root.glass-open ? 0px : -6px);
                 animate y { duration: root.fade; easing: ease-out; }
                 width: tint-row.preferred-width + 4px;
                 height: 82px;
@@ -589,10 +600,10 @@ export component MemoWindow inherits Window {
             }
             menu := Rectangle {
                 x: parent.width - self.width - 8px;
-                y: 40px + (root.menu-open ? 0px : -6px);
+                y: 46px + (root.menu-open ? 0px : -6px);
                 animate y { duration: root.fade; easing: ease-out; }
                 width: min(parent.width - 16px, 240px);
-                height: min(menu-col.preferred-height, parent.height - 48px);
+                height: min(menu-col.preferred-height, parent.height - 54px);
                 clip: true;
                 opacity: root.menu-open ? 1 : 0;
                 visible: self.opacity > 0.01;
@@ -612,13 +623,6 @@ export component MemoWindow inherits Window {
                     width: parent.width;
                     padding: 6px;
                     spacing: 2px;
-                    MenuLine {
-                        icon: root.show-source ? Icons.article : Icons.edit;
-                        label: root.show-source ? @tr("Show rendered") : @tr("Show source");
-                        key: "Ctrl+E";
-                        accent: root.tint.accent;
-                        clicked => { root.menu-open = false; root.toggle-view(); }
-                    }
                     MenuLine {
                         icon: Icons.download;
                         label: @tr("Save as…");

@@ -434,7 +434,14 @@ export component MemoWindow inherits Window {
                         link(url) => { root.open-link(url); }
                         edit(line) => { if (root.view-mode == "live") { root.line-start(line, -1); } else { root.focus-editor(); } }
                         line-edited(t) => { root.line-edited(t); }
-                        line-key(k, a, c) => { return root.line-key(k, a, c); }
+                        line-key(k, a, c) => {
+                            // Esc closes an open pop-up before it ends the line's edit.
+                            if (k == "done" && (root.glass-open || root.saving-as || root.menu-open || root.ctx-open)) {
+                                root.close-popups();
+                                return true;
+                            }
+                            return root.line-key(k, a, c);
+                        }
                         ctrl-link(url) => { root.open-link(url); }
                     }
                 }

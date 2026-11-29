@@ -833,6 +833,7 @@ export component AppWindow inherits Window {
                             height: parent.height;
                             record-list := HistoryPanel {
                                 visible: shown-page == "record";
+                                popup-shown: root.glass-bar-open || root.tint-open || root.popup-open || root.menu-open;
                                 width: parent.width;
                                 height: parent.height;
                                 items: records;
@@ -1040,7 +1041,7 @@ export component AppWindow inherits Window {
                 tint: root.tint;
                 fade: root.fade;
                 open: root.confirm-id != "";
-                danger: root.confirm-id != "import";
+                danger: root.confirm-id == "clear" || root.confirm-id == "reset";
                 title: root.confirm-title;
                 text: root.confirm-text;
                 yes <=> root.confirm-yes;

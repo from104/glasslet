@@ -190,6 +190,8 @@ export component HistoryRow inherits Rectangle {
 
 export component HistoryPanel inherits Rectangle {
     in property <[HistoryItem]> items;
+    // A pop-up of the window is open: Esc is its, not the search field's.
+    in property <bool> popup-shown;
     in property <color> accent;
     in property <int> font-level: 1;
     // QCalc keeps the search bar hidden until 🔍 in the header.
@@ -261,7 +263,7 @@ export component HistoryPanel inherits Rectangle {
                     // QCalc: Enter leaves the field, Escape closes the bar.
                     accepted => { root.search-done(false); }
                     key-pressed(e) => {
-                        if (e.text == Key.Escape) {
+                        if (e.text == Key.Escape && !root.popup-shown) {
                             root.search-done(true);
                             return accept;
                         }

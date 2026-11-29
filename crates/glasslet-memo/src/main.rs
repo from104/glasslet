@@ -395,6 +395,41 @@ fn wire_memo(app: &Shared, ui: &MemoWindow, id: i32) {
             });
         }
     });
+    ui.on_save_as({
+        let weak = weak.clone();
+        move |name| {
+            let Some(app) = weak.upgrade() else { return };
+            let i = app.borrow().win(id);
+            let Some(i) = i else { return };
+            save_win(&app, i);
+            let (ui, path) = {
+                let a = app.borrow();
+                (a.wins[i].ui.clone_strong(), a.wins[i].path.clone())
+            };
+            let dir = glasslet_shell::paths::export_dir();
+            let r = app.borrow().store.save_as(&path, &dir, &name, t("Untitled"));
+            match r {
+                Ok(f) => {
+                    ui.set_notice_ok(true);
+                    ui.set_notice(tf("Saved as {}", &[&f.display().to_string()]).into());
+                }
+                Err(_) => {
+                    ui.set_notice_ok(false);
+                    ui.set_notice(t("Could not save the copy.").into());
+                }
+            }
+            // The note goes after a while.
+            let weak = ui.as_weak();
+            slint::Timer::single_shot(Duration::from_secs(5), move || {
+                if let Some(ui) = weak.upgrade()
+                    && ui.get_notice_ok()
+                {
+                    ui.set_notice("".into());
+                    ui.set_notice_ok(false);
+                }
+            });
+        }
+    });
     ui.on_view_chosen({
         let weak = weak.clone();
         move |rendered| {
@@ -580,16 +615,9 @@ fn save_win_as(app: &Shared, i: usize, force: bool, rename: bool) {
         a.list_stale = true;
         a.board_stale = true;
     }
-    if rename && a.prefs.rename_with_title {
-        let fallback = t("Untitled").to_string();
-        if let Ok(Some(new)) = a.store.rename_for_title(&path, &fallback) {
-            a.prefs.rename(&path, &new);
-            a.save_prefs();
-            a.wins[i].path = new;
-            a.list_stale = true;
-            a.board_stale = true;
-        }
-    }
+    // Memos have no names (files are ids, 기현님 2026-11-29): nothing to
+    // rename. "Save as" makes a named copy instead.
+    let _ = (rename, path);
 }
 
 fn save_all(app: &Shared) {
@@ -1285,7 +1313,6 @@ fn refresh_settings(app: &Shared) {
         row("lang", "Language", 2, false, lang_name, &[], 0),
         row("view", "How memos show", 2, false, view_name, &[], 0),
         row("", "", 0, false, "", &[], 0),
-        row("rename", "Rename the file when the title changes", 1, p.rename_with_title, "", &[], 0),
         row("autostart", "Start at login", 1, p.autostart, "", &[], 0),
         row("motion", "Animations", 1, p.motion, "", &[], 0),
         row("", "", 0, false, "", &[], 0),
@@ -1328,7 +1355,6 @@ fn setting(app: &Shared, id: &str) {
                     w.ui.set_rendered(render);
                 });
             }
-            ("rename", _) => a.prefs.rename_with_title = !a.prefs.rename_with_title,
             ("autostart", _) => {
                 a.prefs.autostart = !a.prefs.autostart;
                 if !a.scratch {

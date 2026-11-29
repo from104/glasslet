@@ -46,8 +46,13 @@ export component MemoWindow inherits Window {
     // This memo is in a board (not on the desktop).
     in property <bool> in-board;
     property <bool> board-pick;
-    // A short warning at the bottom (a save that failed).
+    // A short note at the bottom: a failed save (red), or where a copy
+    // went (notice-ok, green).
     in property <string> notice;
+    in property <bool> notice-ok;
+    // "Save as": a named copy (the memo itself has no name, only an id).
+    callback save-as(string);
+    property <bool> saving-as;
     // Just deleted: the memo shows "in the trash · Undo" for a moment.
     in property <bool> deleted;
     callback undo-delete();
@@ -364,7 +369,7 @@ export component MemoWindow inherits Window {
                 width: parent.width - 20px;
                 height: nt.preferred-height + 12px;
                 border-radius: 10px;
-                background: #c62828e6;
+                background: root.notice-ok ? #2e7d32e6 : #c62828e6;
                 nt := Text { x: 10px; width: parent.width - 20px; text: root.notice; color: #ffffff; font-size: 12px; wrap: word-wrap; vertical-alignment: center; }
             }
 
@@ -377,6 +382,63 @@ export component MemoWindow inherits Window {
                 border-radius: 9px;
                 background: #ef6c00cc;
                 cf := Text { text: @tr("Conflict copy"); color: #ffffff; font-size: 10px; horizontal-alignment: center; vertical-alignment: center; }
+            }
+
+            // Save as: the name, the first line to start with. Enter saves,
+            // Esc leaves it.
+            Rectangle {
+                x: 10px;
+                y: parent.height - self.height - 8px + (root.saving-as ? 0px : 8px);
+                animate y { duration: root.fade; easing: ease-out; }
+                width: parent.width - 20px;
+                height: 66px;
+                opacity: root.saving-as ? 1 : 0;
+                visible: self.opacity > 0.01;
+                animate opacity { duration: root.fade; easing: ease-out; }
+                border-radius: 12px;
+                background: @linear-gradient(160deg, root.tint.top.with-alpha(0.98) 0%, root.tint.bottom.with-alpha(0.98) 100%);
+                border-width: 1px;
+                border-color: root.tint.accent.with-alpha(0.7);
+                drop-shadow-blur: 12px;
+                drop-shadow-color: #00000080;
+                TouchArea {}
+                VerticalLayout {
+                    padding: 8px;
+                    spacing: 6px;
+                    Text { text: @tr("Save a copy as (in Downloads)"); color: #ffffffb0; font-size: 11px; }
+                    HorizontalLayout {
+                        spacing: 6px;
+                        Rectangle {
+                            horizontal-stretch: 1;
+                            border-radius: 6px;
+                            background: #ffffff1f;
+                            name-field := TextInput {
+                                x: 6px;
+                                width: parent.width - 12px;
+                                height: parent.height;
+                                vertical-alignment: center;
+                                single-line: true;
+                                color: #ffffff;
+                                font-size: 13px;
+                                selection-background-color: root.tint.accent.with-alpha(0.5);
+                                accepted => { root.saving-as = false; root.save-as(self.text); editor.focus(); }
+                                key-pressed(e) => {
+                                    if (e.text == Key.Escape) { root.saving-as = false; editor.focus(); return accept; }
+                                    reject
+                                }
+                            }
+                        }
+                        Rectangle {
+                            width: sv.preferred-width + 18px;
+                            border-radius: 6px;
+                            background: svt.has-hover ? root.tint.accent.with-alpha(0.6) : root.tint.accent.with-alpha(0.4);
+                            accessible-role: button;
+                            accessible-label: sv.text;
+                            sv := Text { text: @tr("Save"); color: #ffffff; font-size: 12px; horizontal-alignment: center; vertical-alignment: center; }
+                            svt := TouchArea { clicked => { root.saving-as = false; root.save-as(name-field.text); } }
+                        }
+                    }
+                }
             }
 
             // Deleted: Undo, before the window goes.
@@ -467,6 +529,18 @@ export component MemoWindow inherits Window {
                         key: "Ctrl+E";
                         accent: root.tint.accent;
                         clicked => { root.menu-open = false; root.toggle-view(); }
+                    }
+                    MenuLine {
+                        icon: Icons.download;
+                        label: @tr("Save as…");
+                        accent: root.tint.accent;
+                        clicked => {
+                            root.menu-open = false;
+                            root.saving-as = true;
+                            name-field.text = root.memo-title;
+                            name-field.focus();
+                            name-field.select-all();
+                        }
                     }
                     MenuLine {
                         icon: Icons.list;

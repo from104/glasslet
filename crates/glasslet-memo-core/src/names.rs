@@ -23,6 +23,24 @@ fn strip_list_mark(line: &str) -> &str {
         .unwrap_or(rest)
 }
 
+/// A new memo's file stem: an id, not its title (기현님 2026-11-29: memos
+/// have no names; "Save as" makes a named copy). Local time to the second,
+/// then four letters so two memos made in one second differ:
+/// `20261129-203614-k3x9`. Sorts by when it was made.
+pub fn new_id(now_ms: i64, salt: u64) -> String {
+    let t = glasslet_shell::time::datetime(now_ms);
+    // "YYYY-MM-DD HH:MM:SS.mmm" → "YYYYMMDD-HHMMSS"
+    let digits: String = t.chars().filter(char::is_ascii_digit).collect();
+    let stamp = format!("{}-{}", &digits[..8], &digits[8..14]);
+    let mut x = salt ^ (now_ms as u64).rotate_left(17) ^ u64::from(std::process::id()).rotate_left(41);
+    let mut tail = String::new();
+    for _ in 0..4 {
+        x = x.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+        tail.push(b"0123456789abcdefghjkmnpqrstvwxyz"[(x >> 59) as usize] as char);
+    }
+    format!("{stamp}-{tail}")
+}
+
 /// Longest file stem, in characters (paths stay well under Windows' 260).
 pub const MAX_STEM: usize = 60;
 
@@ -115,6 +133,14 @@ mod tests {
         assert_eq!(stem_from_title("com1.backup", "x"), "com1_.backup");
         assert_eq!(stem_from_title("console", "x"), "console");
         assert_eq!(stem_from_title(&"가".repeat(100), "x").chars().count(), MAX_STEM);
+    }
+
+    #[test]
+    fn ids() {
+        let a = new_id(1_795_000_000_000, 1);
+        assert_eq!(a.len(), "20261129-203614-k3x9".len());
+        assert!(a.chars().all(|c| c.is_ascii_alphanumeric() || c == '-'));
+        assert_ne!(a, new_id(1_795_000_000_000, 2));
     }
 
     #[test]

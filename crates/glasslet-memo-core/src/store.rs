@@ -326,9 +326,17 @@ impl Store {
         names::unique_name(&stem, ".md", |n| self.taken(folder, n))
     }
 
-    /// Make a memo in `folder`. Its card takes `card` (place, tint).
-    pub fn create(&mut self, folder: &str, text: &str, fallback: &str, card: Option<Card>) -> io::Result<String> {
-        let name = self.name_for(folder, text, fallback);
+    /// Make a memo in `folder`, its file named by a new id (memos have no
+    /// names; see [`Store::save_as`]). Its card takes `card` (place, tint).
+    pub fn create(&mut self, folder: &str, text: &str, _fallback: &str, card: Option<Card>) -> io::Result<String> {
+        let mut salt = self.memos.len() as u64;
+        let name = loop {
+            let n = format!("{}.md", names::new_id(glasslet_shell::time::now_ms(), salt));
+            if !self.taken(folder, &n) {
+                break n;
+            }
+            salt += 1;
+        };
         let path = join(folder, &name);
         self.write_file(&path, text)?;
         if let Some(c) = card {
@@ -379,6 +387,17 @@ impl Store {
             return Err(io::Error::new(io::ErrorKind::InvalidData, "not UTF-8"));
         }
         self.write_file(path, text)
+    }
+
+    /// "Save as": a copy of the memo as `<name>.md` in `dir` (a free name
+    /// there; Windows-safe). The memo itself keeps its id file.
+    pub fn save_as(&self, path: &str, dir: &Path, name: &str, fallback: &str) -> io::Result<PathBuf> {
+        let m = self.get(path).ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "no such memo"))?;
+        let stem = names::stem_from_title(name, fallback);
+        let file = names::unique_name(&stem, ".md", |n| dir.join(n).exists());
+        let to = dir.join(file);
+        crate::write_atomic(&to, &m.text)?;
+        Ok(to)
     }
 
     /// Rename a memo after its title, if the title no longer matches the
@@ -624,8 +643,9 @@ mod tests {
         let mut s = Store::open(&d).unwrap();
         let text = "# 제목\r\n  *굵게 아님*  \n\n- [ ] 할 일\n끝에 공백   ";
         let p = s.create("", text, "Untitled", None).unwrap();
-        assert_eq!(p, "제목.md");
-        assert_eq!(std::fs::read(d.join("제목.md")).unwrap(), text.as_bytes());
+        // Named by an id, not by its title.
+        assert!(p.ends_with(".md") && !p.contains("제목"));
+        assert_eq!(std::fs::read(d.join(&p)).unwrap(), text.as_bytes());
         assert!(s.scan().is_empty(), "our own write is not an outside change");
         let _ = std::fs::remove_dir_all(&d);
     }
@@ -732,10 +752,12 @@ mod tests {
         assert_eq!(q, "마트 목록.md");
         assert!(d.join("마트 목록.md").exists() && !d.join("장보기.md").exists());
         assert_eq!(s.card(&q).unwrap().x, 5.0);
-        // A second memo with the same title gets " (2)", and keeps it.
-        let r = s.create("", "마트 목록", "Untitled", None).unwrap();
-        assert_eq!(r, "마트 목록 (2).md");
-        assert_eq!(s.rename_for_title(&r, "Untitled").unwrap(), None);
+        // Save as: a named copy elsewhere, the memo keeps its own file.
+        let out = d.join("out");
+        let copy = s.save_as(&q, &out, "마트: 목록", "memo").unwrap();
+        assert_eq!(copy, out.join("마트 목록.md"));
+        assert_eq!(std::fs::read_to_string(&copy).unwrap(), "# 마트 목록\n우유");
+        assert_eq!(s.save_as(&q, &out, "마트: 목록", "memo").unwrap(), out.join("마트 목록 (2).md"));
         let _ = std::fs::remove_dir_all(&d);
     }
 
@@ -764,7 +786,7 @@ mod tests {
         let b = s.new_board("", "업무", "Board").unwrap();
         let p = s.create("", "회의", "Untitled", Some(Card::new(0.0, 0.0, "ocean"))).unwrap();
         let q = s.move_to(&p, &b).unwrap();
-        assert_eq!(q, "업무/회의.md");
+        assert_eq!(q, format!("업무/{p}"));
         assert!(s.card(&q).is_some() && s.card(&p).is_none());
         let _ = std::fs::remove_dir_all(&d);
     }

@@ -1,0 +1,249 @@
+// Glasslet Memo — parts the memo, list and board windows share.
+
+import { Icon } from "@glasslet-ui/pages.slint";
+import { Icons, Tint } from "@glasslet-ui/shell.slint";
+
+// Icons Memo adds to glasslet-ui's (Material, 24 × 24): drawn, because
+// fonts lack such signs on some systems.
+export global MemoIcons {
+    out property <string> link: "M3.9 12c0-1.71 1.39-3.1 3.1-3.1h4V7H7c-2.76 0-5 2.24-5 5s2.24 5 5 5h4v-1.9H7c-1.71 0-3.1-1.39-3.1-3.1zM8 13h8v-2H8v2zm9-6h-4v1.9h4c1.71 0 3.1 1.39 3.1 3.1s-1.39 3.1-3.1 3.1h-4V17h4c2.76 0 5-2.24 5-5s-2.24-5-5-5z";
+    out property <string> check-box: "M19 3H5c-1.11 0-2 .9-2 2v14c0 1.1.89 2 2 2h14c1.11 0 2-.9 2-2V5c0-1.1-.89-2-2-2zm-9 14l-5-5 1.41-1.41L10 14.17l7.59-7.59L19 8l-9 9z";
+    out property <string> hidden: "M12 7c2.76 0 5 2.24 5 5 0 .65-.13 1.26-.36 1.83l2.92 2.92c1.51-1.26 2.7-2.89 3.43-4.75-1.73-4.39-6-7.5-11-7.5-1.4 0-2.74.25-3.98.7l2.16 2.16C10.74 7.13 11.35 7 12 7zM2 4.27l2.28 2.28.46.46C3.08 8.3 1.78 10.02 1 12c1.73 4.39 6 7.5 11 7.5 1.55 0 3.03-.3 4.38-.84l.42.42L19.73 22 21 20.73 3.27 3 2 4.27zM7.53 9.8l1.55 1.55c-.05.21-.08.43-.08.65 0 1.66 1.34 3 3 3 .22 0 .44-.03.65-.08l1.55 1.55c-.67.33-1.41.53-2.2.53-2.76 0-5-2.24-5-5 0-.79.2-1.53.53-2.2zm4.31-.78l3.15 3.15.02-.16c0-1.66-1.34-3-3-3l-.17.01z";
+}
+
+// One line of a rendered memo (memo-core md::blocks). kind: 0 text,
+// 1 blank, 2 heading, 3 bullet, 4 number, 5 task, 6 quote, 7 code,
+// 8 fence, 9 rule.
+export struct MdLine {
+    kind: int,
+    level: int,
+    indent: int,
+    checked: bool,
+    mark: string,
+    line: int,
+    text: styled-text,
+    plain: string,
+}
+
+// A memo's rendered md, line by line, as typed. Checkboxes tick; links
+// open; a press anywhere else asks to edit (source view).
+export component MdView inherits VerticalLayout {
+    in property <[MdLine]> lines;
+    in property <color> accent;
+    in property <float> font-scale: 1;
+    // A press on the words asks to edit (links then open from the source).
+    in property <bool> edit-on-click;
+    callback toggle(int);
+    callback link(string);
+    callback edit();
+    spacing: 2px;
+    alignment: start;
+    for l in lines: HorizontalLayout {
+        padding-left: l.indent * 14px;
+        spacing: 6px;
+        // Bullet, number or checkbox.
+        if l.kind == 3: Rectangle {
+            width: 12px;
+            Rectangle {
+                x: 3px;
+                y: 7px * font-scale;
+                width: 5px;
+                height: 5px;
+                border-radius: 2.5px;
+                background: accent.brighter(0.3);
+            }
+        }
+        if l.kind == 4: Text {
+            text: l.mark;
+            color: accent.brighter(0.4);
+            font-size: 14px * font-scale;
+            vertical-alignment: top;
+        }
+        if l.kind == 5: Rectangle {
+            width: 18px;
+            height: 18px * font-scale;
+            box := Rectangle {
+                x: 1px;
+                y: 2px * font-scale;
+                width: 15px;
+                height: 15px;
+                border-radius: 4px;
+                border-width: 1.5px;
+                border-color: l.checked ? accent : #ffffffa0;
+                background: l.checked ? accent.with-alpha(0.85) : bt.has-hover ? #ffffff26 : transparent;
+                animate background, border-color { duration: 120ms; }
+                if l.checked: Icon { x: 1px; y: 1px; width: 13px; height: 13px; d: Icons.check; fill: #ffffff; }
+            }
+            bt := TouchArea { mouse-cursor: pointer; clicked => { root.toggle(l.line); } }
+        }
+        if l.kind == 6: Rectangle { width: 3px; border-radius: 1.5px; background: accent.with-alpha(0.7); }
+        if l.kind == 9: Rectangle {
+            height: 13px;
+            Rectangle { y: 6px; height: 1px; background: #ffffff40; }
+        }
+        if l.kind == 1: Rectangle { height: 8px * font-scale; }
+        if l.kind == 7 || l.kind == 8: Rectangle {
+            background: #00000040;
+            border-radius: l.kind == 8 ? 0px : 0px;
+            height: l.kind == 8 ? 6px : ct.preferred-height + 2px;
+            ct := Text {
+                x: 6px;
+                width: parent.width - 12px;
+                visible: l.kind == 7;
+                text: l.plain;
+                color: #ffffffd9;
+                font-family: "monospace";
+                font-size: 12.5px * font-scale;
+                wrap: word-wrap;
+            }
+        }
+        if l.kind == 0 || l.kind == 2 || l.kind == 3 || l.kind == 4 || l.kind == 5 || l.kind == 6: Rectangle {
+            horizontal-stretch: 1;
+            min-height: st.preferred-height;
+            st := StyledText {
+                width: parent.width;
+                text: l.text;
+                default-color: l.kind == 5 && l.checked ? #ffffff80 : l.kind == 6 ? #ffffffbf : #fffffff0;
+                default-font-size: (l.kind != 2 ? 14px : l.level == 1 ? 20px : l.level == 2 ? 17px : 15px) * font-scale;
+                link-color: accent.brighter(0.5);
+                link-clicked(url) => { root.link(url); }
+            }
+            // StyledText takes every press: a press on the words edits.
+            if root.edit-on-click: TouchArea { mouse-cursor: MouseCursor.text; clicked => { root.edit(); } }
+        }
+    }
+}
+
+// A round glass swatch of a tint (the `…` menu, the list's menu).
+export component Swatch inherits Rectangle {
+    in property <Tint> tint;
+    in property <bool> current;
+    in property <string> spoken;
+    callback clicked;
+    accessible-role: button;
+    accessible-label: spoken;
+    accessible-checked: current;
+    accessible-action-default => { root.clicked(); }
+    width: 26px;
+    height: 26px;
+    border-radius: 13px;
+    background: @linear-gradient(150deg, tint.spot-a 0%, tint.top 55%, tint.bottom 100%);
+    border-width: current ? 2px : 1px;
+    border-color: current ? #ffffff : st.has-hover ? #ffffffb0 : #ffffff40;
+    animate border-color { duration: 110ms; }
+    if current: Icon { x: 5px; y: 5px; width: 16px; height: 16px; d: Icons.check; fill: #ffffff; }
+    st := TouchArea { clicked => { root.clicked(); } }
+}
+
+// A search field on glass, with its icon and a clear button.
+export component SearchField inherits Rectangle {
+    in-out property <string> text;
+    in property <string> placeholder;
+    in property <color> accent;
+    callback edited(string);
+    callback accepted();
+    callback down();
+    callback escape();
+    public function focus-field() { field.focus(); }
+    out property <bool> focused: field.has-focus;
+    height: 32px;
+    border-radius: 10px;
+    background: field.has-focus ? #ffffff24 : #ffffff14;
+    border-width: 1px;
+    border-color: field.has-focus ? accent.with-alpha(0.8) : #ffffff26;
+    animate background, border-color { duration: 120ms; }
+    Icon { x: 8px; y: 7px; width: 18px; height: 18px; d: Icons.search; fill: #ffffffa0; }
+    if text == "": Text {
+        x: 32px;
+        text: root.placeholder;
+        color: #ffffff70;
+        font-size: 13px;
+        vertical-alignment: center;
+        height: parent.height;
+    }
+    field := TextInput {
+        x: 32px;
+        width: parent.width - 32px - 30px;
+        height: parent.height;
+        text <=> root.text;
+        color: #ffffff;
+        font-size: 13px;
+        vertical-alignment: center;
+        single-line: true;
+        selection-background-color: accent.with-alpha(0.5);
+        accessible-label: root.placeholder;
+        edited => { root.edited(self.text); }
+        accepted => { root.accepted(); }
+        key-pressed(e) => {
+            if (e.text == Key.DownArrow) { root.down(); return accept; }
+            if (e.text == Key.Escape) { root.escape(); return accept; }
+            reject
+        }
+    }
+    if text != "": Rectangle {
+        x: parent.width - 28px;
+        y: 4px;
+        width: 24px;
+        height: 24px;
+        border-radius: 12px;
+        background: ct.has-hover ? #ffffff2e : transparent;
+        accessible-role: button;
+        accessible-label: @tr("Clear search");
+        Icon { x: 5px; y: 5px; width: 14px; height: 14px; d: Icons.close; fill: #ffffffc0; }
+        ct := TouchArea {
+            clicked => {
+                root.text = "";
+                root.edited("");
+                field.focus();
+            }
+        }
+    }
+}
+
+// A line in a menu panel: an icon, its words, and a check or a key.
+export component MenuLine inherits Rectangle {
+    in property <string> icon;
+    in property <string> label;
+    in property <string> key;
+    in property <bool> checked;
+    in property <bool> show-check;
+    in property <bool> danger;
+    in property <color> accent;
+    callback clicked;
+    accessible-role: button;
+    accessible-label: label;
+    accessible-checked: checked;
+    accessible-action-default => { root.clicked(); }
+    height: 34px;
+    border-radius: 7px;
+    background: mt.has-hover ? (danger ? #ff5f6d40 : #ffffff1f) : transparent;
+    animate background { duration: 100ms; }
+    HorizontalLayout {
+        padding-left: 8px;
+        padding-right: 10px;
+        spacing: 10px;
+        if icon != "": VerticalLayout { alignment: center; Icon { width: 18px; height: 18px; d: root.icon; fill: danger ? #ff8a94 : #ffffffd9; } }
+        Text { text: root.label; color: danger ? #ff9aa2 : #ffffff; font-size: 13px; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
+        if key != "": Text { text: root.key; color: #ffffff70; font-size: 11px; vertical-alignment: center; }
+        if show-check: VerticalLayout {
+            alignment: center;
+            Rectangle {
+                width: 30px;
+                height: 18px;
+                border-radius: 9px;
+                background: checked ? accent.with-alpha(0.85) : #ffffff26;
+                animate background { duration: 140ms; }
+                Rectangle {
+                    x: checked ? 14px : 2px;
+                    animate x { duration: 140ms; easing: ease-out; }
+                    y: 2px;
+                    width: 14px;
+                    height: 14px;
+                    border-radius: 7px;
+                    background: #ffffff;
+                }
+            }
+        }
+    }
+    mt := TouchArea { clicked => { root.clicked(); } }
+}

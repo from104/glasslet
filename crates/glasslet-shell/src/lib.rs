@@ -2,6 +2,8 @@
 //! window helpers (X11, KDE, Windows), config folders and atomic saves,
 //! local time. No app logic and no Slint markup lives here.
 
+#[cfg(feature = "window")]
+pub mod drag;
 pub mod paths;
 pub mod time;
 #[cfg(feature = "window")]

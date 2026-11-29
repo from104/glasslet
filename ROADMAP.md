@@ -92,3 +92,16 @@ Each item is checked against QCalc's behaviour and tests, which are the oracle.
 Full feature inventory and phase plan: `docs/PORT-PLAN.md`.
 - QCalc's record undo puts a record back at its old index, which lands in the wrong place when two deletes are undone out of order; Glasslet keeps each deleted record and restores it by id order.
 - QCalc's radix prefixes were shifted by one (decimal showed `0x`, hex nothing); Glasslet uses `0b` `0o` `0x`.
+
+## Glasslet Memo (memo-v0.1, 2026-11-29)
+Design: MEMO-DESIGN.md (project files). Crates `glasslet-memo-core` (logic, tested) and `glasslet-memo` (windows).
+
+Done: memo windows (band on focus/hover, + … ×, seven tints, always on top, hide, delete to the trash with Undo), md source while typing and rendered otherwise (Ctrl+E), clickable checkboxes, list continuation, the selection bar (bold, code, link, checkbox), autosave after 500 ms, file renamed after its title, the list (grouped by board, instant search with initial consonants and typos, settings, trash, help), the cork board (drag, size, pan, zoom, search glow and fly), outside changes every 2 s (asks before overwriting typing), one instance (a second start shows the list), autostart (Linux .desktop, Windows Run key), ko/en from one table.
+
+Left:
+- `glasslet-cli memo …` (waits for the CLI crate to land).
+- Window places are saved and restored through X11 (XWayland, as Calc); headless sway ignores client moves, so restore and "new memo to the right" are unverified on a real desktop (GNOME, KDE, Windows).
+- The half-character margin for line selection, dimmed md signs in the source view, Alt+↑/↓ line moves (need an own text widget).
+- Dragging a card off the board onto the desktop (now: double-click or "Open as a window").
+- Light theme; changing the data folder from the settings page (settings.json `dataDir` for now); a Memo icon and packages.
+- Phase 2 per the design: lock, tag and filter syntax, board switcher thumbnails, card stacks.

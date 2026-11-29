@@ -1,0 +1,409 @@
+// Glasslet Memo — the board (cork board, MEMO-DESIGN §2–§5): one folder's
+// memos as cards to arrange. Drag a card to move it, its corner to size
+// it, the cork to pan; the wheel pans, Ctrl+wheel zooms. Search lights the
+// matching cards and dims the rest; Enter flies to the next one.
+
+import { GlassPanel, MoveHandle, WindowButton, PopupMenu, MenuEntry, Icons, Tint, Tints, UiTxt } from "@glasslet-ui/shell.slint";
+import { Icon } from "@glasslet-ui/pages.slint";
+import { MdView, MdLine, SearchField } from "parts.slint";
+
+export struct CardItem {
+    path: string,
+    x: length,
+    y: length,
+    w: length,
+    h: length,
+    z: int,
+    tint: Tint,
+    lines: [MdLine],
+    // Search: lit, or dimmed (another card matches and this does not).
+    hit: bool,
+    dim: bool,
+    // Also a window on the desktop.
+    floating: bool,
+}
+
+component Card inherits Rectangle {
+    in property <CardItem> card;
+    in property <float> zoom;
+    in property <duration> fade;
+    in property <bool> current;
+    callback moved(length, length);
+    callback resized(length, length);
+    callback front();
+    callback float();
+    callback menu(length, length);
+    callback toggle(int);
+
+    // The drag in progress, in screen pixels.
+    property <length> dx;
+    property <length> dy;
+    property <length> dw;
+    property <length> dh;
+    property <bool> lifted: drag.pressed || size.pressed;
+    x: card.x * zoom + dx;
+    y: card.y * zoom + dy;
+    // The last touched card is drawn on top; a dragged one above all.
+    z: lifted ? 100000 : card.z;
+    width: max(80px, card.w * zoom + dw);
+    height: max(60px, card.h * zoom + dh);
+    opacity: card.dim ? 0.35 : 1;
+    animate opacity { duration: root.fade * 1.5; }
+    border-radius: 14px * min(1, zoom);
+    background: @linear-gradient(150deg, card.tint.top.with-alpha(0.92) 0%, card.tint.bottom.with-alpha(0.92) 100%);
+    border-width: card.hit || current ? 2px : 1px;
+    border-color: card.hit ? card.tint.accent.brighter(0.6) : current ? #ffffffa0 : #ffffff38;
+    animate border-color { duration: 200ms; }
+    drop-shadow-blur: lifted ? 22px : card.hit ? 18px : 8px;
+    drop-shadow-offset-y: lifted ? 10px : 3px;
+    drop-shadow-color: card.hit ? card.tint.accent.with-alpha(0.7) : #00000080;
+    animate drop-shadow-blur, drop-shadow-offset-y { duration: 120ms; easing: ease-out; }
+    accessible-role: list-item;
+    accessible-label: card.lines.length > 0 ? card.lines[0].plain : "";
+    accessible-action-default => { root.float(); }
+    clip: true;
+
+    // A light spot, as on all glass.
+    Rectangle {
+        x: -40px; y: -50px; width: 180px; height: 180px;
+        background: @radial-gradient(circle, card.tint.spot-a.with-alpha(0.45) 0%, card.tint.spot-a.with-alpha(0) 70%);
+    }
+
+    drag := TouchArea {
+        mouse-cursor: self.pressed ? MouseCursor.grabbing : MouseCursor.grab;
+        pointer-event(e) => {
+            if (e.kind == PointerEventKind.down && e.button == PointerEventButton.left) {
+                root.front();
+            }
+            if (e.kind == PointerEventKind.up && e.button == PointerEventButton.right) {
+                root.menu(self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y);
+            }
+            if (e.kind == PointerEventKind.up && e.button == PointerEventButton.left && (root.dx != 0 || root.dy != 0)) {
+                root.moved(card.x + root.dx / zoom, card.y + root.dy / zoom);
+                root.dx = 0;
+                root.dy = 0;
+            }
+        }
+        // The card moves under the pointer, so each move adds what is new.
+        moved => {
+            if (self.pressed) {
+                root.dx += self.mouse-x - self.pressed-x;
+                root.dy += self.mouse-y - self.pressed-y;
+            }
+        }
+        double-clicked => { root.float(); }
+    }
+    MdView {
+        x: 12px * min(1, zoom);
+        y: 16px * min(1, zoom);
+        width: parent.width - 24px * min(1, zoom);
+        lines: card.lines;
+        accent: card.tint.accent;
+        font-scale: zoom;
+        toggle(l) => { root.toggle(l); }
+    }
+    // On the desktop too.
+    if card.floating: Rectangle {
+        x: parent.width - 16px;
+        y: 6px;
+        width: 8px;
+        height: 8px;
+        border-radius: 4px;
+        background: card.tint.accent;
+    }
+    // The corner to size it.
+    size := TouchArea {
+        x: parent.width - 18px;
+        y: parent.height - 18px;
+        width: 18px;
+        height: 18px;
+        mouse-cursor: MouseCursor.nwse-resize;
+        moved => {
+            if (self.pressed) {
+                root.dw += self.mouse-x - self.pressed-x;
+                root.dh += self.mouse-y - self.pressed-y;
+            }
+        }
+        pointer-event(e) => {
+            if (e.kind == PointerEventKind.up && (root.dw != 0 || root.dh != 0)) {
+                root.resized(root.width / zoom, root.height / zoom);
+                root.dw = 0;
+                root.dh = 0;
+            }
+        }
+        Path {
+            width: 10px;
+            height: 10px;
+            x: 4px;
+            y: 4px;
+            commands: "M 10 0 L 10 10 L 0 10 Z";
+            fill: #ffffff40;
+        }
+    }
+}
+
+export component BoardWindow inherits Window {
+    icon: @image-url("icon.png");
+    title: "Glasslet Memo — " + root.board-name;
+    no-frame: true;
+    background: transparent;
+    resize-border-width: 6px;
+    min-width: 360px;
+    min-height: 280px;
+    preferred-width: 900px;
+    preferred-height: 620px;
+
+    in property <Tint> tint: Tints.all[6];
+    in property <float> glass-alpha: 0.86;
+    in property <bool> motion: true;
+    in property <string> board-name;
+    in property <[CardItem]> cards;
+    in-out property <float> zoom: 1;
+    // Where the board's origin is on screen (from Rust when it flies).
+    in-out property <length> pan-x;
+    in-out property <length> pan-y;
+    in-out property <string> query;
+    in property <string> hits-text;
+    in property <string> current-path;
+    in property <[MenuEntry]> popup-items;
+    in-out property <bool> popup-open;
+    in property <length> popup-x;
+    in property <length> popup-y;
+
+    callback search(string);
+    callback next-hit(bool);
+    callback card-moved(string, length, length);
+    callback card-resized(string, length, length);
+    callback card-front(string);
+    callback card-float(string);
+    callback card-menu(string, length, length);
+    callback card-toggle(string, int);
+    callback view-changed(float, length, length);
+    // "boards", "new", "minimize", "close".
+    callback header(string, length, length);
+    callback popup-chose(string);
+    callback move-by(length, length, bool);
+    public function focus-search() { search.focus-field(); }
+
+    property <duration> fade: motion ? 150ms : 0ms;
+    // A pan while the cork is dragged.
+    property <length> drag-x;
+    property <length> drag-y;
+    // The board glides to a search hit (fly-to); a drag, the wheel and
+    // zoom move it at once.
+    property <bool> flying;
+    property <length> shown-x: pan-x;
+    property <length> shown-y: pan-y;
+    animate shown-x, shown-y { duration: flying && motion ? 280ms : 0ms; easing: ease-in-out; }
+    public function fly-to(x: length, y: length) {
+        root.flying = true;
+        root.pan-x = x;
+        root.pan-y = y;
+        land.restart();
+    }
+    land := Timer {
+        interval: 320ms;
+        running: false;
+        triggered => { self.running = false; root.flying = false; root.view-changed(root.zoom, root.pan-x, root.pan-y); }
+    }
+
+    function zoom-to(z: float, cx: length, cy: length) {
+        // Keep the point under the pointer (or the middle) where it is.
+        root.pan-x = cx - (cx - root.pan-x) * z / root.zoom;
+        root.pan-y = cy - (cy - root.pan-y) * z / root.zoom;
+        root.zoom = z;
+        root.view-changed(root.zoom, root.pan-x, root.pan-y);
+    }
+
+    GlassPanel {
+        tint: root.tint;
+        glass-alpha: root.glass-alpha;
+
+        keys := FocusScope {
+            key-pressed(e) => {
+                if (e.text == Key.Escape && root.popup-open) { root.popup-open = false; return accept; }
+                if (e.modifiers.control) {
+                    if (e.text == "f") { search.focus-field(); return accept; }
+                    if (e.text == "n") { root.header("new", 0, 0); return accept; }
+                    if (e.text == "=" || e.text == "+") { root.zoom-to(min(3, root.zoom * 1.2), board.width / 2, board.height / 2); return accept; }
+                    if (e.text == "-") { root.zoom-to(max(0.25, root.zoom / 1.2), board.width / 2, board.height / 2); return accept; }
+                    if (e.text == "0") { root.zoom-to(1, board.width / 2, board.height / 2); return accept; }
+                }
+                reject
+            }
+            MoveHandle { window-width: root.width; window-height: root.height; move-by(dx, dy, first) => { root.move-by(dx, dy, first); } }
+
+            VerticalLayout {
+                padding: 8px;
+                padding-bottom: 10px;
+                spacing: 8px;
+
+                // board name ▾ · search · − % + · – ×
+                HorizontalLayout {
+                    height: 32px;
+                    spacing: 8px;
+                    padding-left: 2px;
+                    Rectangle {
+                        width: bn.preferred-width + 34px;
+                        border-radius: 10px;
+                        background: bt.has-hover || root.popup-open ? #ffffff26 : #ffffff12;
+                        animate background { duration: 110ms; }
+                        accessible-role: button;
+                        accessible-label: @tr("Boards");
+                        HorizontalLayout {
+                            padding-left: 10px;
+                            spacing: 4px;
+                            bn := Text { text: root.board-name; color: #ffffff; font-size: 13px; font-weight: 600; vertical-alignment: center; }
+                            VerticalLayout { alignment: center; Icon { width: 18px; height: 18px; d: Icons.dropdown; fill: #ffffffc0; } }
+                        }
+                        bt := TouchArea { clicked => { root.header("boards", self.absolute-position.x + 220px, self.absolute-position.y + self.height); } }
+                    }
+                    Rectangle {
+                        horizontal-stretch: 1;
+                        MoveHandle { window-width: root.width; window-height: root.height; move-by(dx, dy, first) => { root.move-by(dx, dy, first); } }
+                        HorizontalLayout {
+                            x: 0;
+                            width: parent.width;
+                            alignment: center;
+                            spacing: 8px;
+                            search := SearchField {
+                                width: min(root.width - 420px, 280px);
+                                text <=> root.query;
+                                placeholder: @tr("Search this board");
+                                accent: root.tint.accent;
+                                edited(q) => { root.search(q); }
+                                accepted => { root.next-hit(true); }
+                                down => { root.next-hit(true); }
+                                escape => { root.query = ""; root.search(""); keys.focus(); }
+                            }
+                            Text { text: root.hits-text; color: root.tint.accent; font-size: 11px; vertical-alignment: center; }
+                        }
+                    }
+                    WindowButton {
+                        text: "−";
+                        spoken: @tr("Zoom out");
+                        accent: root.tint.accent;
+                        clicked => { root.zoom-to(max(0.25, root.zoom / 1.2), board.width / 2, board.height / 2); }
+                    }
+                    Rectangle {
+                        width: 40px;
+                        Text { text: Math.round(root.zoom * 100) + "%"; color: #ffffffb0; font-size: 11px; horizontal-alignment: center; vertical-alignment: center; }
+                        TouchArea { clicked => { root.zoom-to(1, board.width / 2, board.height / 2); } }
+                    }
+                    WindowButton {
+                        text: "+";
+                        spoken: @tr("Zoom in");
+                        accent: root.tint.accent;
+                        clicked => { root.zoom-to(min(3, root.zoom * 1.2), board.width / 2, board.height / 2); }
+                    }
+                    WindowButton {
+                        spoken: @tr("New memo");
+                        accent: root.tint.accent;
+                        clicked => { root.header("new", 0, 0); }
+                        Icon { x: 3px; y: 3px; width: 18px; height: 18px; d: Icons.add; fill: #ffffffe6; }
+                    }
+                    WindowButton { text: "–"; spoken: UiTxt.minimize; accent: root.tint.accent; clicked => { root.header("minimize", 0, 0); } }
+                    WindowButton {
+                        spoken: UiTxt.close;
+                        danger: true;
+                        accent: root.tint.accent;
+                        clicked => { root.header("close", 0, 0); }
+                        Icon { x: 5px; y: 5px; width: 14px; height: 14px; d: Icons.close; fill: #ffffffd9; }
+                    }
+                }
+
+                // The cork.
+                board := Rectangle {
+                    vertical-stretch: 1;
+                    border-radius: 14px;
+                    clip: true;
+                    background: @linear-gradient(160deg, #8a6a46e6 0%, #6b4e31e6 55%, #5a4029e6 100%);
+                    border-width: 1px;
+                    border-color: #ffffff2a;
+                    // The cork's grain: soft light and dark patches.
+                    Rectangle {
+                        x: -120px; y: -100px; width: 520px; height: 520px;
+                        background: @radial-gradient(circle, #c9a27255 0%, #c9a27200 70%);
+                    }
+                    Rectangle {
+                        x: parent.width - 380px; y: parent.height - 360px; width: 560px; height: 560px;
+                        background: @radial-gradient(circle, #3a281855 0%, #3a281800 70%);
+                    }
+                    Rectangle {
+                        x: parent.width * 0.45; y: -160px; width: 420px; height: 420px;
+                        background: @radial-gradient(circle, #e0bb8a30 0%, #e0bb8a00 70%);
+                    }
+                    // Pan by dragging the cork; the wheel pans, Ctrl zooms.
+                    pan := TouchArea {
+                        mouse-cursor: self.pressed ? MouseCursor.grabbing : MouseCursor.default;
+                        moved => {
+                            if (self.pressed) {
+                                root.drag-x = self.mouse-x - self.pressed-x;
+                                root.drag-y = self.mouse-y - self.pressed-y;
+                            }
+                        }
+                        pointer-event(e) => {
+                            if (e.kind == PointerEventKind.down) { keys.focus(); }
+                            if (e.kind == PointerEventKind.up && (root.drag-x != 0 || root.drag-y != 0)) {
+                                root.pan-x += root.drag-x;
+                                root.pan-y += root.drag-y;
+                                root.drag-x = 0;
+                                root.drag-y = 0;
+                                root.view-changed(root.zoom, root.pan-x, root.pan-y);
+                            }
+                        }
+                        scroll-event(e) => {
+                            if (e.modifiers.control) {
+                                root.zoom-to(Math.clamp(root.zoom * (e.delta-y > 0 ? 1.1 : 1 / 1.1), 0.25, 3), self.mouse-x, self.mouse-y);
+                            } else {
+                                root.pan-x += e.delta-x;
+                                root.pan-y += e.delta-y;
+                                root.view-changed(root.zoom, root.pan-x, root.pan-y);
+                            }
+                            accept
+                        }
+                    }
+                    Rectangle {
+                        x: root.shown-x + root.drag-x;
+                        y: root.shown-y + root.drag-y;
+                        width: 0;
+                        height: 0;
+                        for c in root.cards: Card {
+                            card: c;
+                            zoom: root.zoom;
+                            fade: root.fade;
+                            current: c.path == root.current-path;
+                            moved(x, y) => { root.card-moved(c.path, x, y); }
+                            resized(w, h) => { root.card-resized(c.path, w, h); }
+                            front => { root.card-front(c.path); }
+                            float => { root.card-float(c.path); }
+                            menu(x, y) => { root.card-menu(c.path, x, y); }
+                            toggle(l) => { root.card-toggle(c.path, l); }
+                        }
+                    }
+                    if root.cards.length == 0: Text {
+                        text: @tr("No memos on this board. Press + to write one.");
+                        color: #ffffffb0;
+                        font-size: 13px;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                        wrap: word-wrap;
+                    }
+                }
+            }
+
+            if root.popup-open: TouchArea { clicked => { root.popup-open = false; } }
+            PopupMenu {
+                tint: root.tint;
+                fade: root.fade;
+                open: root.popup-open;
+                items: root.popup-items;
+                at-x: root.popup-x;
+                at-y: root.popup-y;
+                area-width: root.width;
+                area-height: root.height;
+                chose(id) => { root.popup-open = false; root.popup-chose(id); }
+            }
+        }
+    }
+}

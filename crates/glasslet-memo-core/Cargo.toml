@@ -1,0 +1,10 @@
+[package]
+name = "glasslet-memo-core"
+description = "Glasslet Memo logic: md files in folders, boards, search, trash (no UI)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+serde_json = { version = "1.0.154", default-features = false, features = ["std"] }

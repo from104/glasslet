@@ -1,0 +1,18 @@
+[package]
+name = "glasslet-memo"
+description = "Glasslet Memo: glass sticky notes kept as plain md files"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+arboard = { version = "3.7.0", default-features = false, features = ["wayland-data-control"] }
+glasslet-memo-core = { path = "../glasslet-memo-core" }
+glasslet-shell = { path = "../glasslet-shell" }
+glasslet-ui = { path = "../glasslet-ui" }
+slint = { version = "1.19", default-features = false, features = ["std", "compat-1-2", "backend-winit", "renderer-software", "renderer-femtovg", "accessibility", "unstable-winit-030"] }
+
+[build-dependencies]
+slint-build = "1.19"
+winresource = "0.1"

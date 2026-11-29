@@ -1563,6 +1563,26 @@ dependencies = [
 ]
 
 [[package]]
+name = "glasslet-memo"
+version = "0.2.2"
+dependencies = [
+ "arboard",
+ "glasslet-memo-core",
+ "glasslet-shell",
+ "glasslet-ui",
+ "slint",
+ "slint-build",
+ "winresource",
+]
+
+[[package]]
+name = "glasslet-memo-core"
+version = "0.2.2"
+dependencies = [
+ "serde_json",
+]
+
+[[package]]
 name = "glasslet-shell"
 version = "0.2.2"
 dependencies = [

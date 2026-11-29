@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/glasslet-shell", "crates/glasslet-ui", "crates/glasslet-calc-core", "crates/glasslet-calc", "crates/glasslet-cli"]
+members = ["crates/glasslet-shell", "crates/glasslet-ui", "crates/glasslet-calc-core", "crates/glasslet-calc", "crates/glasslet-memo-core", "crates/glasslet-memo", "crates/glasslet-cli"]
 
 [workspace.package]
 version = "0.2.2"

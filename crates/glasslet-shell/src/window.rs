@@ -4,6 +4,27 @@
 use slint::winit_030::WinitWindowAccessor;
 use slint::winit_030::winit::window::Window as WinitWindow;
 
+/// FemtoVG (OpenGL) first, for see-through glass; else the software
+/// renderer. winit's event loop can be made only once in a process, and a
+/// failed OpenGL start has already made it, so the software fallback runs
+/// as a fresh process with `SLINT_BACKEND=winit-software` (selecting it
+/// here would fail: "EventLoop can't be recreated"). `SLINT_BACKEND` set
+/// by the user wins.
+pub fn select_renderer() {
+    if std::env::var_os("SLINT_BACKEND").is_some() {
+        return;
+    }
+    if slint::BackendSelector::new().backend_name("winit".into()).renderer_name("femtovg".into()).select().is_ok() {
+        return;
+    }
+    if let Ok(exe) = std::env::current_exe()
+        && let Ok(status) = std::process::Command::new(exe).args(std::env::args_os().skip(1)).env("SLINT_BACKEND", "winit-software").status()
+    {
+        std::process::exit(status.code().unwrap_or(1));
+    }
+    let _ = slint::BackendSelector::new().backend_name("winit".into()).renderer_name("software".into()).select();
+}
+
 /// On KDE Plasma (X11 or XWayland), ask KWin to blur what is behind the
 /// window: `_KDE_NET_WM_BLUR_BEHIND_REGION` with no rectangles means the
 /// whole window. GNOME has no such request; elsewhere this does nothing.

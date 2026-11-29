@@ -1,0 +1,408 @@
+//! The md a memo shows when rendered, line by line (MEMO-DESIGN §6).
+//!
+//! A memo is a sticky note: each line of source is one line on screen, as
+//! typed. Block marks (heading, list, checkbox, quote, rule, code fence)
+//! are read here; what is left of the line is inline md (bold, italic,
+//! strikethrough, code, links) for Slint's StyledText. Tables and HTML are
+//! shown as written.
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Kind {
+    Text,
+    Blank,
+    /// 1–6.
+    Heading(u8),
+    Bullet,
+    /// "1." or "1)" as written.
+    Number(String),
+    Task(bool),
+    Quote,
+    /// A line inside a ``` fence (the fence lines themselves are Fence).
+    Code,
+    Fence,
+    Rule,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Block {
+    pub kind: Kind,
+    /// List nesting, from leading spaces (two per level, a tab is one).
+    pub indent: u8,
+    /// Source line number (0-based).
+    pub line: usize,
+    /// The rest of the line: inline md (or plain text for Code).
+    pub text: String,
+}
+
+fn indent_of(line: &str) -> (u8, &str) {
+    let mut cols = 0usize;
+    for (i, c) in line.char_indices() {
+        match c {
+            ' ' => cols += 1,
+            '\t' => cols += 2,
+            _ => return ((cols / 2).min(8) as u8, &line[i..]),
+        }
+    }
+    (0, "")
+}
+
+fn is_rule(s: &str) -> bool {
+    let t: String = s.chars().filter(|c| !c.is_whitespace()).collect();
+    t.len() >= 3 && (t.chars().all(|c| c == '-') || t.chars().all(|c| c == '*') || t.chars().all(|c| c == '_'))
+}
+
+/// `- `, `* `, `+ ` and the rest after it.
+fn bullet(s: &str) -> Option<&str> {
+    for m in ["- ", "* ", "+ "] {
+        if let Some(r) = s.strip_prefix(m) {
+            return Some(r);
+        }
+    }
+    if matches!(s, "-" | "*" | "+") { Some("") } else { None }
+}
+
+/// `1. ` / `1) ` → ("1.", rest).
+fn number(s: &str) -> Option<(&str, &str)> {
+    let digits = s.bytes().take_while(u8::is_ascii_digit).count();
+    if digits == 0 || digits > 9 {
+        return None;
+    }
+    let after = &s[digits..];
+    let mark = after.chars().next()?;
+    if mark != '.' && mark != ')' {
+        return None;
+    }
+    let rest = &after[1..];
+    if rest.is_empty() || rest.starts_with(' ') {
+        Some((&s[..digits + 1], rest.strip_prefix(' ').unwrap_or(rest)))
+    } else {
+        None
+    }
+}
+
+/// `[ ] ` / `[x] ` after a list mark → (checked, rest).
+fn task(s: &str) -> Option<(bool, &str)> {
+    let checked = match s.get(..3)? {
+        "[ ]" => false,
+        "[x]" | "[X]" => true,
+        _ => return None,
+    };
+    let rest = &s[3..];
+    (rest.is_empty() || rest.starts_with(' ')).then(|| (checked, rest.strip_prefix(' ').unwrap_or(rest)))
+}
+
+/// The blocks of a memo, one per source line.
+pub fn blocks(src: &str) -> Vec<Block> {
+    let mut out = Vec::new();
+    let mut fenced = false;
+    for (n, raw) in src.lines().enumerate() {
+        let raw = raw.strip_suffix('\r').unwrap_or(raw);
+        let (indent, s) = indent_of(raw);
+        let b = |kind, text: &str| Block { kind, indent, line: n, text: text.to_string() };
+        if s.starts_with("```") || s.starts_with("~~~") {
+            fenced = !fenced;
+            out.push(b(Kind::Fence, s[3..].trim()));
+            continue;
+        }
+        if fenced {
+            out.push(Block { kind: Kind::Code, indent: 0, line: n, text: raw.to_string() });
+            continue;
+        }
+        if s.is_empty() {
+            out.push(b(Kind::Blank, ""));
+        } else if let Some(level) = Some(s.bytes().take_while(|&c| c == b'#').count()).filter(|l| (1..=6).contains(l))
+            && (s.len() == level || s[level..].starts_with(' '))
+        {
+            out.push(b(Kind::Heading(level as u8), s[level..].trim()));
+        } else if is_rule(s) {
+            out.push(b(Kind::Rule, ""));
+        } else if let Some(rest) = s.strip_prefix('>') {
+            out.push(b(Kind::Quote, rest.trim_start()));
+        } else if let Some(rest) = bullet(s) {
+            match task(rest) {
+                Some((c, r)) => out.push(b(Kind::Task(c), r)),
+                None => out.push(b(Kind::Bullet, rest)),
+            }
+        } else if let Some((mark, rest)) = number(s) {
+            match task(rest) {
+                Some((c, r)) => out.push(b(Kind::Task(c), r)),
+                None => out.push(b(Kind::Number(mark.into()), rest)),
+            }
+        } else {
+            out.push(b(Kind::Text, s));
+        }
+    }
+    out
+}
+
+/// Tick or untick the checkbox on `line`: only its one letter changes,
+/// every other byte stays (line endings included). None if no checkbox.
+pub fn toggle_task(src: &str, line: usize) -> Option<String> {
+    let start: usize = src.split_inclusive('\n').take(line).map(str::len).sum();
+    let this = src[start..].split('\n').next()?;
+    let (_, s) = indent_of(this);
+    let lead = this.len() - s.len();
+    let after_mark = bullet(s).map(|r| s.len() - r.len()).or_else(|| number(s).map(|(_, r)| s.len() - r.len()))?;
+    let rest = &s[after_mark..];
+    let (checked, _) = task(rest)?;
+    let at = start + lead + after_mark + 1;
+    let mut out = String::with_capacity(src.len());
+    out.push_str(&src[..at]);
+    out.push(if checked { ' ' } else { 'x' });
+    out.push_str(&src[at + 1..]);
+    Some(out)
+}
+
+/// Enter at the end of a list line: what the next line starts with
+/// (`- `, `- [ ] `, `2. ` and the indent), or Some("") when the item is
+/// empty and its mark should go. None: not a list line.
+pub fn continue_list(line: &str) -> Option<String> {
+    let (_, s) = indent_of(line);
+    let lead = &line[..line.len() - s.len()];
+    if let Some(rest) = bullet(s) {
+        let mark = &s[..1];
+        return Some(match task(rest) {
+            Some((_, r)) if r.trim().is_empty() => String::new(),
+            Some(_) => format!("{lead}{mark} [ ] "),
+            None if rest.trim().is_empty() => String::new(),
+            None => format!("{lead}{mark} "),
+        });
+    }
+    let (mark, rest) = number(s)?;
+    if rest.trim().is_empty() || task(rest).is_some_and(|(_, r)| r.trim().is_empty()) {
+        return Some(String::new());
+    }
+    let n: u64 = mark[..mark.len() - 1].parse().ok()?;
+    let sep = &mark[mark.len() - 1..];
+    let check = if task(rest).is_some() { "[ ] " } else { "" };
+    Some(format!("{lead}{}{sep} {check}", n + 1))
+}
+
+/// Inline md a StyledText can take, with `#tags` in a colour: the tags of
+/// a line outside code spans. (The caller falls back to plain text if
+/// StyledText still refuses the line.)
+pub fn inline_with_tags(text: &str, color: &str) -> String {
+    let mut out = String::with_capacity(text.len() + 16);
+    let mut code = false;
+    let mut chars = text.char_indices().peekable();
+    let mut prev = ' ';
+    while let Some((i, c)) = chars.next() {
+        if c == '`' {
+            code = !code;
+        }
+        if !code && c == '#' && !prev.is_alphanumeric() && chars.peek().is_some_and(|(_, n)| n.is_alphanumeric()) {
+            let end = text[i + 1..].find(|ch: char| !(ch.is_alphanumeric() || ch == '_' || ch == '-' || ch == '/')).map_or(text.len(), |e| i + 1 + e);
+            out.push_str(&format!("<font color=\"{color}\">{}</font>", &text[i..end]));
+            while chars.peek().is_some_and(|(j, _)| *j < end) {
+                chars.next();
+            }
+            prev = 'a';
+            continue;
+        }
+        out.push(c);
+        prev = c;
+    }
+    out
+}
+
+/// The `#tags` in a text (without '#'), for search.
+pub fn tags(text: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut prev = ' ';
+    for (i, c) in text.char_indices() {
+        if c == '#' && !prev.is_alphanumeric() {
+            let t: String = text[i + 1..].chars().take_while(|ch| ch.is_alphanumeric() || *ch == '_' || *ch == '-' || *ch == '/').collect();
+            if !t.is_empty() && t.chars().any(|c| !c.is_ascii_digit()) {
+                out.push(t);
+            }
+        }
+        prev = c;
+    }
+    out
+}
+
+/// An edit: the new text and the selection after it (byte offsets).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Edit {
+    pub text: String,
+    pub anchor: usize,
+    pub cursor: usize,
+}
+
+fn clamp_char(s: &str, mut i: usize) -> usize {
+    i = i.min(s.len());
+    while !s.is_char_boundary(i) {
+        i -= 1;
+    }
+    i
+}
+
+/// Put `mark` on both sides of the selection (`**` bold, `*` italic, `` ` ``
+/// code, `~~` strike), or take it away when it is already there.
+pub fn wrap(src: &str, anchor: usize, cursor: usize, mark: &str) -> Edit {
+    let (a, b) = (clamp_char(src, anchor.min(cursor)), clamp_char(src, anchor.max(cursor)));
+    let m = mark.len();
+    if a >= m && src[..a].ends_with(mark) && src[b..].starts_with(mark) {
+        let text = format!("{}{}{}", &src[..a - m], &src[a..b], &src[b + m..]);
+        return Edit { text, anchor: a - m, cursor: b - m };
+    }
+    let text = format!("{}{mark}{}{mark}{}", &src[..a], &src[a..b], &src[b..]);
+    Edit { text, anchor: a + m, cursor: b + m }
+}
+
+/// `[selection](url)`, with the url part selected for typing.
+pub fn link(src: &str, anchor: usize, cursor: usize) -> Edit {
+    let (a, b) = (clamp_char(src, anchor.min(cursor)), clamp_char(src, anchor.max(cursor)));
+    let text = format!("{}[{}](https://){}", &src[..a], &src[a..b], &src[b..]);
+    let start = b + 3;
+    Edit { text, anchor: start, cursor: start + "https://".len() }
+}
+
+/// The byte range of the whole lines the selection touches.
+fn line_span(src: &str, a: usize, b: usize) -> (usize, usize) {
+    let start = src[..a].rfind('\n').map_or(0, |i| i + 1);
+    let end = src[b..].find('\n').map_or(src.len(), |i| b + i);
+    (start, end)
+}
+
+/// Make the selected lines checkbox items, or plain again when they all
+/// are already.
+pub fn toggle_checkbox(src: &str, anchor: usize, cursor: usize) -> Edit {
+    let (a, b) = (clamp_char(src, anchor.min(cursor)), clamp_char(src, anchor.max(cursor)));
+    let (start, end) = line_span(src, a, b);
+    let lines: Vec<&str> = src[start..end].split('\n').collect();
+    let all = lines.iter().all(|l| {
+        let (_, s) = indent_of(l);
+        bullet(s).and_then(task).is_some()
+    });
+    let changed: Vec<String> = lines
+        .iter()
+        .map(|l| {
+            let (_, s) = indent_of(l);
+            let lead = &l[..l.len() - s.len()];
+            if all {
+                let rest = bullet(s).and_then(task).map_or(s, |(_, r)| r);
+                format!("{lead}{rest}")
+            } else if let Some(rest) = bullet(s) {
+                if task(rest).is_some() { l.to_string() } else { format!("{lead}- [ ] {rest}") }
+            } else if let Some((_, rest)) = number(s) {
+                format!("{lead}- [ ] {rest}")
+            } else {
+                format!("{lead}- [ ] {s}")
+            }
+        })
+        .collect();
+    let body = changed.join("\n");
+    let text = format!("{}{}{}", &src[..start], body, &src[end..]);
+    let cur = start + body.len();
+    Edit { text, anchor: if a == b { cur } else { start }, cursor: cur }
+}
+
+/// Make the cursor's line a heading of `level` (1–3), or plain text when
+/// it already is one of that level.
+pub fn heading(src: &str, cursor: usize, level: u8) -> Edit {
+    let c = clamp_char(src, cursor);
+    let (start, end) = line_span(src, c, c);
+    let line = &src[start..end];
+    let hashes = line.bytes().take_while(|&b| b == b'#').count();
+    let rest = if (1..=6).contains(&hashes) && line[hashes..].starts_with(' ') { &line[hashes + 1..] } else { line };
+    let new = if hashes == level as usize { rest.to_string() } else { format!("{} {rest}", "#".repeat(level as usize)) };
+    let text = format!("{}{}{}", &src[..start], new, &src[end..]);
+    let cur = start + new.len();
+    Edit { text, anchor: cur, cursor: cur }
+}
+
+/// Enter pressed with the cursor at `cursor` and no selection: continue a
+/// list (or end it on an empty item). None: an ordinary new line.
+pub fn enter(src: &str, cursor: usize) -> Option<Edit> {
+    let c = clamp_char(src, cursor);
+    let (start, end) = line_span(src, c, c);
+    if c != end {
+        return None;
+    }
+    let next = continue_list(&src[start..end])?;
+    if next.is_empty() {
+        let text = format!("{}{}", &src[..start], &src[end..]);
+        return Some(Edit { text, anchor: start, cursor: start });
+    }
+    let text = format!("{}\n{next}{}", &src[..c], &src[c..]);
+    let cur = c + 1 + next.len();
+    Some(Edit { text, anchor: cur, cursor: cur })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn kinds() {
+        let b = blocks("# 제목\n- 사과\n  - [x] 배\n1. 하나\n> 인용\n---\n```\n# 코드\n```\n\n#태그 글");
+        let k: Vec<_> = b.iter().map(|b| (b.kind.clone(), b.indent, b.text.as_str())).collect();
+        assert_eq!(
+            k,
+            vec![
+                (Kind::Heading(1), 0, "제목"),
+                (Kind::Bullet, 0, "사과"),
+                (Kind::Task(true), 1, "배"),
+                (Kind::Number("1.".into()), 0, "하나"),
+                (Kind::Quote, 0, "인용"),
+                (Kind::Rule, 0, ""),
+                (Kind::Fence, 0, ""),
+                (Kind::Code, 0, "# 코드"),
+                (Kind::Fence, 0, ""),
+                (Kind::Blank, 0, ""),
+                (Kind::Text, 0, "#태그 글"),
+            ]
+        );
+    }
+
+    #[test]
+    fn toggle_changes_one_letter() {
+        let src = "할 일\r\n- [ ] 우유\r\n  - [x] 빵\r\n";
+        let a = toggle_task(src, 1).unwrap();
+        assert_eq!(a, "할 일\r\n- [x] 우유\r\n  - [x] 빵\r\n");
+        let b = toggle_task(&a, 2).unwrap();
+        assert_eq!(b, "할 일\r\n- [x] 우유\r\n  - [ ] 빵\r\n");
+        assert_eq!(toggle_task(src, 0), None);
+        assert_eq!(toggle_task("1. [ ] a", 0).unwrap(), "1. [x] a");
+    }
+
+    #[test]
+    fn lists_continue() {
+        assert_eq!(continue_list("- 사과").as_deref(), Some("- "));
+        assert_eq!(continue_list("  * [x] 배").as_deref(), Some("  * [ ] "));
+        assert_eq!(continue_list("9) 아홉").as_deref(), Some("10) "));
+        assert_eq!(continue_list("- ").as_deref(), Some(""));
+        assert_eq!(continue_list("- [ ] ").as_deref(), Some(""));
+        assert_eq!(continue_list("그냥 글"), None);
+        assert_eq!(continue_list("-5도"), None);
+    }
+
+    #[test]
+    fn editing() {
+        let e = wrap("ab cd", 3, 5, "**");
+        assert_eq!((e.text.as_str(), e.anchor, e.cursor), ("ab **cd**", 5, 7));
+        let back = wrap(&e.text, e.anchor, e.cursor, "**");
+        assert_eq!(back.text, "ab cd");
+        let l = link("go here", 3, 7);
+        assert_eq!(&l.text, "go [here](https://)");
+        assert_eq!(&l.text[l.anchor..l.cursor], "https://");
+        let c = toggle_checkbox("a\nb\nc", 0, 3);
+        assert_eq!(c.text, "- [ ] a\n- [ ] b\nc");
+        assert_eq!(toggle_checkbox(&c.text, 0, 9).text, "a\nb\nc");
+        assert_eq!(heading("x\ntitle", 3, 2).text, "x\n## title");
+        assert_eq!(heading("## title", 0, 2).text, "title");
+        assert_eq!(heading("# title", 0, 3).text, "### title");
+        let e = enter("- a", 3).unwrap();
+        assert_eq!((e.text.as_str(), e.cursor), ("- a\n- ", 6));
+        assert_eq!(enter("- a\n- ", 6).unwrap().text, "- a\n");
+        assert_eq!(enter("plain", 5), None);
+        assert_eq!(enter("- a", 1), None);
+    }
+
+    #[test]
+    fn tags_found_and_coloured() {
+        assert_eq!(tags("회의 #업무 와 #to-do, 이슈#1 #2026"), vec!["업무", "to-do"]);
+        assert_eq!(inline_with_tags("a #b `#c`", "#fff"), "a <font color=\"#fff\">#b</font> `#c`");
+    }
+}

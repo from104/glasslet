@@ -1,0 +1,186 @@
+//! From memo-core's data to what the Slint windows show.
+
+use crate::{MdLine, Tint};
+use glasslet_memo_core::md::{self, Kind};
+use slint::{ModelRc, SharedString, StyledText, VecModel};
+use std::ops::Range;
+
+/// Lines of a rendered memo. `max` caps how many (cards show the start).
+pub fn md_lines(text: &str, accent: slint::Color, max: usize) -> ModelRc<MdLine> {
+    let tag = format!("#{:02x}{:02x}{:02x}", accent.red(), accent.green(), accent.blue());
+    let lines: Vec<MdLine> = md::blocks(text)
+        .into_iter()
+        .take(max)
+        .map(|b| {
+            let (kind, level, checked, mark) = match &b.kind {
+                Kind::Text => (0, 0, false, String::new()),
+                Kind::Blank => (1, 0, false, String::new()),
+                Kind::Heading(l) => (2, i32::from(*l), false, String::new()),
+                Kind::Bullet => (3, 0, false, String::new()),
+                Kind::Number(m) => (4, 0, false, m.clone()),
+                Kind::Task(c) => (5, 0, *c, String::new()),
+                Kind::Quote => (6, 0, false, String::new()),
+                Kind::Code => (7, 0, false, String::new()),
+                Kind::Fence => (8, 0, false, String::new()),
+                Kind::Rule => (9, 0, false, String::new()),
+            };
+            let styled = if matches!(b.kind, Kind::Code | Kind::Fence | Kind::Blank | Kind::Rule) {
+                StyledText::default()
+            } else {
+                let mut inline = md::inline_with_tags(&b.text, &tag);
+                // Checked items are struck through, as on paper.
+                if checked && !inline.is_empty() {
+                    inline = format!("~~{inline}~~");
+                }
+                StyledText::from_markdown(&inline).unwrap_or_else(|_| StyledText::from_plain_text(&b.text))
+            };
+            MdLine {
+                kind,
+                level,
+                indent: i32::from(b.indent),
+                checked,
+                mark: mark.into(),
+                line: b.line as i32,
+                text: styled,
+                plain: b.text.into(),
+            }
+        })
+        .collect();
+    ModelRc::new(VecModel::from(lines))
+}
+
+/// md for StyledText: the text as plain letters (md signs escaped), with
+/// `ranges` (byte ranges into `text`) bold in the highlight colour.
+pub fn marked_md(text: &str, ranges: &[Range<usize>]) -> String {
+    fn esc(out: &mut String, s: &str) {
+        for c in s.chars() {
+            match c {
+                '\n' | '\r' => out.push(' '),
+                '<' => out.push_str("&lt;"),
+                '>' => out.push_str("&gt;"),
+                '&' => out.push_str("&amp;"),
+                c if c.is_ascii_punctuation() => {
+                    out.push('\\');
+                    out.push(c);
+                }
+                c => out.push(c),
+            }
+        }
+    }
+    let mut out = String::with_capacity(text.len() + 32);
+    let mut at = 0;
+    for r in ranges {
+        let (s, e) = (r.start.clamp(at, text.len()), r.end.min(text.len()));
+        if s >= e || !text.is_char_boundary(s) || !text.is_char_boundary(e) {
+            continue;
+        }
+        esc(&mut out, &text[at..s]);
+        out.push_str("<font color=\"#ffd54f\">**");
+        esc(&mut out, &text[s..e]);
+        out.push_str("**</font>");
+        at = e;
+    }
+    esc(&mut out, &text[at..]);
+    out
+}
+
+pub fn marked(text: &str, ranges: &[Range<usize>]) -> StyledText {
+    StyledText::from_markdown(&marked_md(text, ranges)).unwrap_or_else(|_| StyledText::from_plain_text(text))
+}
+
+/// A memo's title and a snippet for the list, as (start, end) byte spans
+/// of the text: the title's line, then what follows (or, if a match lies
+/// further on, the part around it).
+pub fn excerpt(text: &str, ranges: &[Range<usize>]) -> (Range<usize>, Range<usize>) {
+    let title = glasslet_memo_core::names::title_of(text);
+    let tstart = if title.is_empty() { 0 } else { text.find(title.as_str()).unwrap_or(0) };
+    let tend = tstart + title.len();
+    let line_end = text[tend..].find('\n').map_or(text.len(), |i| tend + i);
+    let mut s = line_end;
+    while s < text.len() && text[s..].starts_with(['\n', '\r', ' ']) {
+        s += 1;
+    }
+    if let Some(r) = ranges.iter().find(|r| r.start >= s) {
+        // Some 30 characters before the match.
+        let mut back = r.start;
+        for _ in 0..30 {
+            if back <= s {
+                break;
+            }
+            back -= 1;
+            while !text.is_char_boundary(back) {
+                back -= 1;
+            }
+        }
+        s = back.max(s);
+    }
+    let mut e = s;
+    for (n, (i, _)) in text[s..].char_indices().enumerate() {
+        if n >= 160 {
+            break;
+        }
+        e = s + i;
+    }
+    if let Some(c) = text[e..].chars().next() {
+        e += c.len_utf8();
+    }
+    (tstart..tend, s..e.min(text.len()))
+}
+
+/// The ranges that fall in `span`, moved to start at it.
+pub fn ranges_in(ranges: &[Range<usize>], span: &Range<usize>) -> Vec<Range<usize>> {
+    ranges
+        .iter()
+        .filter(|r| r.end > span.start && r.start < span.end)
+        .map(|r| r.start.max(span.start) - span.start..r.end.min(span.end) - span.start)
+        .collect()
+}
+
+/// "14:05" today, "11-28" this year, "2025-11-28" before.
+pub fn when(ms: u64) -> String {
+    let now = glasslet_shell::time::datetime(glasslet_shell::time::now_ms());
+    let then = glasslet_shell::time::datetime(ms as i64);
+    if now[..10] == then[..10] {
+        then[11..16].to_string()
+    } else if now[..4] == then[..4] {
+        then[5..10].to_string()
+    } else {
+        then[..10].to_string()
+    }
+}
+
+pub fn strings(items: &[&str]) -> ModelRc<SharedString> {
+    ModelRc::new(VecModel::from(items.iter().map(|s| SharedString::from(*s)).collect::<Vec<_>>()))
+}
+
+pub fn tint_named(all: &[Tint], name: &str) -> Tint {
+    all.iter().find(|t| t.name == name).or_else(|| all.first()).cloned().unwrap_or_default()
+}
+
+#[cfg(test)]
+#[allow(clippy::single_range_in_vec_init)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn marks_escape_md() {
+        assert_eq!(marked_md("a*b <c>", &[2..3]), "a\\*<font color=\"#ffd54f\">**b**</font> &lt;c&gt;");
+        assert!(StyledText::from_markdown(&marked_md("# 1. *x* [y](z) `q`\n- r", &[0..3])).is_ok());
+    }
+
+    #[test]
+    fn excerpts() {
+        let t = "# 장보기\n\n우유와 빵, 그리고 아주 긴 줄";
+        let (a, b) = excerpt(t, &[]);
+        assert_eq!(&t[a], "장보기");
+        assert!(t[b].starts_with("우유"));
+        assert_eq!(ranges_in(&[2..6, 20..22], &(4..10)), vec![0..2]);
+    }
+
+    #[test]
+    fn lines_never_fail() {
+        let m = md_lines("# 제목\n- [x] *끝*\n```\n<b>\n```\n| a | b |\n> 인용\n1) 하나\n***", slint::Color::from_rgb_u8(1, 2, 3), 100);
+        use slint::Model;
+        assert_eq!(m.row_count(), 9);
+    }
+}

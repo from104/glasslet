@@ -1,0 +1,455 @@
+// Glasslet Memo — one memo as a small glass window on the desktop (the
+// Sticky Notes model, MEMO-DESIGN §2): a band on top that shows while the
+// window has focus or the pointer is over it (+ new, … menu, × hide), the
+// memo below as md source or rendered.
+
+import { GlassPanel, MoveHandle, WindowButton, Icons, Tint, Tints } from "@glasslet-ui/shell.slint";
+import { Icon } from "@glasslet-ui/pages.slint";
+import { MdView, MdLine, Swatch, MenuLine, MemoIcons } from "parts.slint";
+
+export component MemoWindow inherits Window {
+    // The window and taskbar icon.
+    icon: @image-url("icon.png");
+    title: root.memo-title == "" ? "Glasslet Memo" : root.memo-title;
+    no-frame: true;
+    background: transparent;
+    resize-border-width: 6px;
+    min-width: 200px;
+    min-height: 110px;
+    preferred-width: 260px;
+    preferred-height: 240px;
+
+    // Which window this is, for Rust.
+    in property <int> win-id;
+    in property <Tint> tint: Tints.all[0];
+    in property <[Tint]> memo-tints;
+    in property <int> tint-pick;
+    in property <float> glass-alpha: 0.82;
+    in property <bool> motion: true;
+    in property <bool> on-top;
+    in property <bool> read-only;
+    in-out property <string> source;
+    in property <string> memo-title;
+    // "auto": source while focused, rendered when not; "source"; "render".
+    in property <string> view-mode: "auto";
+    // This memo's own toggle (Ctrl+E): true = rendered.
+    in-out property <bool> rendered;
+    in property <[MdLine]> lines;
+    // The list's search matches this memo: the border glows.
+    in property <bool> glow;
+    // Someone else changed the file while it was being typed in.
+    in property <bool> outside-change;
+    in property <bool> conflict;
+    // Just deleted: the memo shows "in the trash · Undo" for a moment.
+    in property <bool> deleted;
+    callback undo-delete();
+
+    callback edited(string);
+    callback new-memo();
+    callback hide-memo();
+    callback move-by(length, length, bool);
+    callback menu-chose(string);
+    callback toggle-task(int);
+    callback open-link(string);
+    // Key shortcuts that need Rust: "enter" (list continuation), "bold",
+    // "italic", "code", "strike", "link", "check", "h1".."h3", "new",
+    // "delete", "hide", "find", "view". Returns true when handled.
+    callback command(string, int, int) -> bool;
+    callback focus-changed(bool);
+    // The view turns rendered: Rust makes the lines from the source now.
+    callback render-now();
+    callback outside-choice(bool);
+
+    property <duration> fade: motion ? 150ms : 0ms;
+    property <bool> active: root.has-focus-in || band-hover.has-hover;
+    // The band shows while focused or hovered, or while its menu is open.
+    property <bool> band: active || menu-open;
+    in-out property <bool> menu-open;
+    // auto: the source while typing, rendered otherwise. Ctrl+E flips a
+    // memo's own choice (source / render modes).
+    property <bool> show-source: root.read-only ? false : view-mode == "auto" ? editor.has-focus : !root.rendered;
+    property <bool> has-focus-in: editor.has-focus || keys.has-focus;
+    property <bool> selecting: show-source && editor.anchor-position-byte-offset != editor.cursor-position-byte-offset && editor.has-focus;
+    changed has-focus-in => { root.focus-changed(has-focus-in); }
+    changed show-source => { if (!show-source) { root.render-now(); } }
+
+    public function toggle-view() {
+        if (root.view-mode == "auto") {
+            if (editor.has-focus) { keys.focus(); } else { editor.focus(); }
+        } else {
+            root.rendered = !root.rendered;
+            if (root.rendered) { keys.focus(); } else { editor.focus(); }
+        }
+    }
+    public function focus-editor() {
+        root.rendered = false;
+        editor.focus();
+    }
+    public function select(anchor: int, cursor: int) {
+        editor.set-selection-offsets(anchor, cursor);
+    }
+    public function cursor() -> int { editor.cursor-position-byte-offset }
+    public function anchor() -> int { editor.anchor-position-byte-offset }
+
+    GlassPanel {
+        tint: root.tint;
+        glass-alpha: root.glass-alpha;
+        border-color: root.glow ? root.tint.accent.brighter(0.5) : #ffffff3d;
+        border-width: root.glow ? 2px : 1px;
+        animate border-color { duration: 200ms; }
+        drop-shadow-blur: 0px;
+
+        // The glow: a soft ring inside the border while search matches.
+        Rectangle {
+            border-radius: 22px;
+            border-width: 6px;
+            border-color: root.tint.accent.with-alpha(root.glow ? 0.25 : 0);
+            animate border-color { duration: 240ms; }
+        }
+
+        keys := FocusScope {
+            key-pressed(e) => {
+                if (e.text == Key.Escape && root.menu-open) { root.menu-open = false; return accept; }
+                if (e.modifiers.control) {
+                    if (e.text == "e") { root.toggle-view(); return accept; }
+                    if (e.text == "n") { root.new-memo(); return accept; }
+                    if (e.text == "w") { root.hide-memo(); return accept; }
+                    if (e.text == "d") { return root.command("delete", 0, 0) ? accept : reject; }
+                    if (e.text == "f") { return root.command("find", 0, 0) ? accept : reject; }
+                }
+                reject
+            }
+
+            // Drag anywhere empty to move the window.
+            MoveHandle { window-width: root.width; window-height: root.height; move-by(dx, dy, first) => { root.move-by(dx, dy, first); } }
+
+            // The band: + · (drag) · … · ×. The pointer over it shows it
+            // (a TouchArea sees the pointer before its children do).
+            band-hover := TouchArea {
+                x: 0;
+                y: 0;
+                height: 34px;
+              Rectangle {
+                opacity: root.band ? 1 : 0;
+                animate opacity { duration: root.fade; easing: ease-out; }
+                HorizontalLayout {
+                    padding-left: 8px;
+                    padding-right: 8px;
+                    padding-top: 4px;
+                    spacing: 6px;
+                    WindowButton {
+                        spoken: @tr("New memo");
+                        accent: root.tint.accent;
+                        clicked => { root.new-memo(); }
+                        Icon { x: 3px; y: 3px; width: 18px; height: 18px; d: Icons.add; fill: #ffffffe6; }
+                    }
+                    Rectangle {
+                        horizontal-stretch: 1;
+                        MoveHandle { window-width: root.width; window-height: root.height; move-by(dx, dy, first) => { root.move-by(dx, dy, first); } }
+                        // Always on top: a small pin in the tint.
+                        if root.on-top: Icon { x: 4px; y: 6px; width: 14px; height: 14px; d: Icons.pin; fill: root.tint.accent.brighter(0.3); }
+                    }
+                    WindowButton {
+                        spoken: @tr("Menu");
+                        lit: root.menu-open;
+                        accent: root.tint.accent;
+                        clicked => { root.menu-open = !root.menu-open; }
+                        Icon { x: 3px; y: 3px; width: 18px; height: 18px; d: Icons.more-vert; fill: #ffffffe6; }
+                    }
+                    WindowButton {
+                        spoken: @tr("Hide memo");
+                        danger: true;
+                        accent: root.tint.accent;
+                        clicked => { root.hide-memo(); }
+                        Icon { x: 5px; y: 5px; width: 14px; height: 14px; d: Icons.close; fill: #ffffffd9; }
+                    }
+                }
+            }
+            }
+
+            // The memo.
+            body := Rectangle {
+                x: 12px;
+                y: 34px;
+                width: parent.width - 18px;
+                height: parent.height - 34px - 10px;
+                visible: parent.height > 120px;
+
+                // Source: what is typed is what is saved.
+                // (Only faded, never hidden: a hidden input cannot take focus.)
+                src-flick := Flickable {
+                    opacity: root.show-source ? 1 : 0;
+                    animate opacity { duration: root.fade; }
+                    content-height: max(self.height, editor.preferred-height + 8px);
+                    content-width: self.width;
+                    editor := TextInput {
+                        width: src-flick.width - 6px;
+                        height: max(src-flick.height, self.preferred-height + 8px);
+                        text <=> root.source;
+                        color: #fffffff0;
+                        font-size: 14px;
+                        wrap: word-wrap;
+                        single-line: false;
+                        read-only: root.read-only;
+                        selection-background-color: root.tint.accent.with-alpha(0.45);
+                        accessible-label: root.memo-title;
+                        edited => { root.edited(self.text); }
+                        cursor-position-changed(p) => {
+                            // Keep the cursor in view.
+                            if (p.y + src-flick.content-y < 0) {
+                                src-flick.content-y = -p.y;
+                            } else if (p.y + 22px + src-flick.content-y > src-flick.height) {
+                                src-flick.content-y = src-flick.height - p.y - 22px;
+                            }
+                        }
+                        key-pressed(e) => {
+                            if (e.text == Key.Return && !e.modifiers.shift && !e.modifiers.control
+                                && self.anchor-position-byte-offset == self.cursor-position-byte-offset) {
+                                return root.command("enter", self.anchor-position-byte-offset, self.cursor-position-byte-offset) ? accept : reject;
+                            }
+                            if (e.modifiers.control && !e.modifiers.alt) {
+                                if (e.text == "e") { root.toggle-view(); return accept; }
+                                if (e.text == "b") { return root.command("bold", self.anchor-position-byte-offset, self.cursor-position-byte-offset) ? accept : reject; }
+                                if (e.text == "i") { return root.command("italic", self.anchor-position-byte-offset, self.cursor-position-byte-offset) ? accept : reject; }
+                                if (e.text == "k") { return root.command("link", self.anchor-position-byte-offset, self.cursor-position-byte-offset) ? accept : reject; }
+                                if (e.text == "C" || (e.text == "c" && e.modifiers.shift)) { return root.command("check", self.anchor-position-byte-offset, self.cursor-position-byte-offset) ? accept : reject; }
+                                if (e.text == "1") { return root.command("h1", self.anchor-position-byte-offset, self.cursor-position-byte-offset) ? accept : reject; }
+                                if (e.text == "2") { return root.command("h2", self.anchor-position-byte-offset, self.cursor-position-byte-offset) ? accept : reject; }
+                                if (e.text == "3") { return root.command("h3", self.anchor-position-byte-offset, self.cursor-position-byte-offset) ? accept : reject; }
+                            }
+                            reject
+                        }
+                    }
+                }
+
+                // Rendered: a press on the text (not a box or link) edits.
+                ren-flick := Flickable {
+                    opacity: root.show-source ? 0 : 1;
+                    visible: self.opacity > 0.01;
+                    animate opacity { duration: root.fade; }
+                    content-height: max(self.height, md.preferred-height + 8px);
+                    TouchArea {
+                        enabled: !root.read-only;
+                        double-clicked => { root.focus-editor(); }
+                        clicked => { if (root.view-mode == "auto") { root.focus-editor(); } }
+                    }
+                    md := MdView {
+                        width: ren-flick.width - 6px;
+                        lines: root.lines;
+                        accent: root.tint.accent;
+                        edit-on-click: root.view-mode == "auto" && !root.read-only;
+                        toggle(line) => { root.toggle-task(line); }
+                        link(url) => { root.open-link(url); }
+                        edit => { root.focus-editor(); }
+                    }
+                }
+                if root.source == "" && !editor.has-focus && !root.read-only: Text {
+                    text: @tr("Write something…");
+                    color: #ffffff60;
+                    font-size: 14px;
+                    vertical-alignment: top;
+                }
+            }
+
+            // The selection's small bar (bold, code, link, checkbox).
+            Rectangle {
+                x: (parent.width - self.width) / 2;
+                y: parent.height - self.height - 10px + (root.selecting ? 0px : 6px);
+                animate y { duration: root.fade; easing: ease-out; }
+                width: sel-row.preferred-width;
+                height: 32px;
+                opacity: root.selecting ? 1 : 0;
+                visible: self.opacity > 0.01;
+                animate opacity { duration: root.fade; easing: ease-out; }
+                border-radius: 16px;
+                background: @linear-gradient(160deg, root.tint.top.with-alpha(0.97) 0%, root.tint.bottom.with-alpha(0.97) 100%);
+                border-width: 1px;
+                border-color: #ffffff40;
+                drop-shadow-blur: 10px;
+                drop-shadow-color: #00000066;
+                sel-row := HorizontalLayout {
+                    padding: 4px;
+                    spacing: 2px;
+                    for b in [
+                        { id: "bold", label: "B", icon: "", spoken: @tr("Bold") },
+                        { id: "code", label: "", icon: Icons.code, spoken: @tr("Code") },
+                        { id: "link", label: "", icon: MemoIcons.link, spoken: @tr("Link") },
+                        { id: "check", label: "", icon: MemoIcons.check-box, spoken: @tr("Checkbox") },
+                    ]: Rectangle {
+                        width: 30px;
+                        border-radius: 12px;
+                        background: bt.has-hover ? #ffffff2e : transparent;
+                        accessible-role: button;
+                        accessible-label: b.spoken;
+                        if b.label != "": Text {
+                            text: b.label;
+                            color: #ffffff;
+                            font-size: 14px;
+                            font-weight: 800;
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
+                        }
+                        if b.icon != "": Icon { x: 6px; y: 4px; width: 18px; height: 18px; d: b.icon; fill: #ffffffe6; }
+                        bt := TouchArea {
+                            clicked => {
+                                if (root.command(b.id, editor.anchor-position-byte-offset, editor.cursor-position-byte-offset)) {
+                                    editor.focus();
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Changed outside (another program, a sync): keep mine or take theirs.
+            if root.outside-change: Rectangle {
+                x: 10px;
+                y: parent.height - self.height - 8px;
+                width: parent.width - 20px;
+                height: oc-row.preferred-height;
+                border-radius: 10px;
+                background: #ef6c00e6;
+                oc-row := HorizontalLayout {
+                    padding: 6px;
+                    padding-left: 10px;
+                    spacing: 6px;
+                    Text { text: @tr("Changed outside"); color: #ffffff; font-size: 12px; vertical-alignment: center; horizontal-stretch: 1; wrap: word-wrap; }
+                    Rectangle {
+                        width: k1.preferred-width + 14px;
+                        border-radius: 6px;
+                        background: kt1.has-hover ? #ffffff33 : #ffffff1a;
+                        k1 := Text { text: @tr("Keep mine"); color: #ffffff; font-size: 12px; horizontal-alignment: center; vertical-alignment: center; }
+                        kt1 := TouchArea { clicked => { root.outside-choice(false); } }
+                    }
+                    Rectangle {
+                        width: k2.preferred-width + 14px;
+                        border-radius: 6px;
+                        background: kt2.has-hover ? #ffffff33 : #ffffff1a;
+                        k2 := Text { text: @tr("Load theirs"); color: #ffffff; font-size: 12px; horizontal-alignment: center; vertical-alignment: center; }
+                        kt2 := TouchArea { clicked => { root.outside-choice(true); } }
+                    }
+                }
+            }
+
+            // A sync conflict copy: say so, merging is the user's.
+            if root.conflict: Rectangle {
+                x: parent.width - self.width - 44px;
+                y: 9px;
+                width: cf.preferred-width + 12px;
+                height: 18px;
+                border-radius: 9px;
+                background: #ef6c00cc;
+                cf := Text { text: @tr("Conflict copy"); color: #ffffff; font-size: 10px; horizontal-alignment: center; vertical-alignment: center; }
+            }
+
+            // Deleted: Undo, before the window goes.
+            Rectangle {
+                opacity: root.deleted ? 1 : 0;
+                visible: self.opacity > 0.01;
+                animate opacity { duration: root.fade; easing: ease-out; }
+                border-radius: 22px;
+                background: #000000a0;
+                TouchArea {}
+                VerticalLayout {
+                    alignment: center;
+                    spacing: 10px;
+                    padding: 12px;
+                    Text { text: @tr("Moved to the trash"); color: #ffffff; font-size: 13px; horizontal-alignment: center; wrap: word-wrap; }
+                    HorizontalLayout {
+                        alignment: center;
+                        Rectangle {
+                            width: ut.preferred-width + 28px;
+                            height: 30px;
+                            border-radius: 10px;
+                            background: utt.has-hover ? root.tint.accent.with-alpha(0.6) : root.tint.accent.with-alpha(0.4);
+                            border-width: 1px;
+                            border-color: root.tint.accent;
+                            accessible-role: button;
+                            accessible-label: ut.text;
+                            accessible-action-default => { root.undo-delete(); }
+                            ut := Text { text: @tr("Undo"); color: #ffffff; font-size: 13px; font-weight: 700; horizontal-alignment: center; vertical-alignment: center; }
+                            utt := TouchArea { clicked => { root.undo-delete(); } }
+                        }
+                    }
+                }
+            }
+
+            // The … menu: tints, always on top, list, board, delete.
+            if root.menu-open || menu.opacity > 0.01: TouchArea {
+                // A press outside the menu closes it.
+                clicked => { root.menu-open = false; }
+            }
+            menu := Rectangle {
+                x: parent.width - self.width - 8px;
+                y: 34px + (root.menu-open ? 0px : -6px);
+                animate y { duration: root.fade; easing: ease-out; }
+                width: min(parent.width - 16px, 240px);
+                height: min(menu-col.preferred-height, parent.height - 42px);
+                clip: true;
+                opacity: root.menu-open ? 1 : 0;
+                visible: self.opacity > 0.01;
+                animate opacity { duration: root.fade; easing: ease-out; }
+                border-radius: 12px;
+                background: @linear-gradient(160deg, root.tint.top.with-alpha(0.98) 0%, root.tint.bottom.with-alpha(0.98) 100%);
+                border-width: 1px;
+                border-color: #ffffff33;
+                drop-shadow-blur: 16px;
+                drop-shadow-offset-y: 6px;
+                drop-shadow-color: #00000080;
+                TouchArea {}
+                menu-col := VerticalLayout {
+                    padding: 6px;
+                    spacing: 2px;
+                    HorizontalLayout {
+                        padding: 4px;
+                        spacing: 4px;
+                        alignment: space-between;
+                        for t[i] in root.memo-tints: Swatch {
+                            tint: t;
+                            current: i == root.tint-pick;
+                            spoken: t.name;
+                            clicked => { root.menu-chose("tint:" + i); }
+                        }
+                    }
+                    Rectangle { height: 1px; background: #ffffff26; }
+                    MenuLine {
+                        icon: Icons.pin;
+                        label: @tr("Always on top");
+                        show-check: true;
+                        checked: root.on-top;
+                        accent: root.tint.accent;
+                        clicked => { root.menu-chose("on-top"); }
+                    }
+                    MenuLine {
+                        icon: root.show-source ? Icons.article : Icons.edit;
+                        label: root.show-source ? @tr("Show rendered") : @tr("Show source");
+                        key: "Ctrl+E";
+                        accent: root.tint.accent;
+                        clicked => { root.menu-open = false; root.toggle-view(); }
+                    }
+                    MenuLine {
+                        icon: Icons.list;
+                        label: @tr("Open memo list");
+                        accent: root.tint.accent;
+                        clicked => { root.menu-chose("list"); }
+                    }
+                    MenuLine {
+                        icon: Icons.book;
+                        label: @tr("Put on the board");
+                        accent: root.tint.accent;
+                        clicked => { root.menu-chose("board"); }
+                    }
+                    Rectangle { height: 1px; background: #ffffff26; }
+                    MenuLine {
+                        icon: Icons.delete;
+                        label: @tr("Delete memo");
+                        key: "Ctrl+D";
+                        danger: true;
+                        accent: root.tint.accent;
+                        clicked => { root.menu-chose("delete"); }
+                    }
+                }
+            }
+        }
+    }
+}

@@ -16,6 +16,16 @@ codegen-units = 1
 panic = "abort"
 strip = true
 
+# Everyday runs (`cargo run --profile fast -p glasslet-memo`): optimized,
+# but no whole-program LTO and parallel codegen, so a change rebuilds in
+# seconds instead of the release profile's ~100 s. Packages stay on release.
+[profile.fast]
+inherits = "release"
+lto = false
+codegen-units = 16
+incremental = true
+strip = false
+
 # winit with _NET_WM_SYNC_REQUEST (X11 frame sync), so resizing does not
 # flicker on XWayland/GNOME; see vendor/winit (search "Glasslet patch").
 [patch.crates-io]

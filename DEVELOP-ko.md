@@ -22,10 +22,11 @@
 ## 시작하기
 
 ```sh
-cargo run              # 디버그 빌드
+cargo run -p glasslet-calc                 # 디버그 빌드 (앱 이름을 줘요: -p glasslet-memo, -p glasslet-cli)
+cargo run --profile fast -p glasslet-calc  # 최적화, 몇 초 만에 다시 빌드 (target/fast/)
 cargo test             # 엔진, 키 배치, 번역, 숫자 형식 테스트
 cargo clippy --all-targets
-cargo build --release  # target/release/glasslet-calc
+cargo build --release  # 모든 앱, target/release/ (glasslet-calc, glasslet-memo, glasslet-cli)
 ```
 
 Linux에서는 fontconfig, freetype, xkbcommon, OpenGL 개발 헤더가 필요해요(Debian/Ubuntu: `libfontconfig-dev libfreetype-dev libxkbcommon-dev libgl-dev`).
@@ -67,10 +68,20 @@ crates/
     src/cli.rs              공통 옵션 파싱, stdin, JSON 출력, Windows UTF-8 콘솔
     src/calc.rs             `calc` 하위 명령 (수식, 단위, 환율, 진법, 기록·휴지통, 메모리)
     tests/cli.rs            CLI 통합 테스트
+  glasslet-memo-core/       Memo 로직, UI 없음: 폴더 속 md 파일, 보드, 검색, 휴지통
+    src/store.rs            데이터 폴더 (보드는 폴더, 메모는 .md 파일)
+    src/board.rs            보드의 카드 배치 (.glasslet/board.json)
+    src/md.rs               줄 단위 md 렌더
+    src/search.rs           글자 일부, 초성, 작은 오타
+    src/prefs.rs            설정과 창 위치 (memo/settings.json)
+  glasslet-memo/            앱 Glasslet Memo (실행파일 glasslet-memo)
+    src/main.rs             연결: 창, 목록, 보드, 휴지통, 트레이, 키
+    ui/                     메모 창, 목록, 보드 (Slint)
   glasslet-shell/           스위트 앱 모두가 쓰는 부분, Slint 마크업 없음
     src/lib.rs              디스플레이 서버 선택(XWayland), open_url
     src/window.rs           KDE 블러, X11 화면 유지, 크기 제한, 위치, Windows 실시간 크기 조절
-    src/paths.rs            설정 루트와 앱 폴더(calc/), 0.2 파일 복사, 원자적 저장
+    src/drag.rs             테두리 없는 창을 유리를 끌어 옮기기
+    src/paths.rs            설정 루트와 앱 폴더(calc/, memo/), 0.2 파일 복사, 원자적 저장
     src/time.rs             시간 crate 없는 로컬 시간
   glasslet-ui/              공용 글래스 UI, "@glasslet-ui/…"로 가져옴
     ui/shell.slint          GlassPanel, TitleBar, WindowMenu, PopupMenu, GlassBar, TintList,

@@ -1,184 +1,83 @@
-# Glasslet
+# Glasslet Suite
 
 [English](README.md)
 
-키보드로 다 쓰는, 유리판 같은 계산기예요.
+키보드로 다 쓰는, 유리판 같은 작은 데스크톱 앱 모음이에요.
 
-![넓은 창의 Glasslet: 단위 모드와 옆의 기록](docs/screenshot.png)
+![넓은 창의 Glasslet Calc: 단위 모드와 옆의 기록](docs/screenshot.png)
 
-Glasslet은 [QCalc](https://github.com/from104/qcalc)의 후속작이에요. QCalc 0.13.7의 기능을 QCalc의 배치와 단축키 그대로 다 담았고, Rust와 [Slint](https://slint.dev)로 만든 네이티브 프로그램 하나로 돌아가요. 안에 웹 엔진이 없어요.
+Glasslet은 Rust와 [Slint](https://slint.dev)로 만든 네이티브 프로그램 모음이에요. 안에 웹 엔진이 없어요. 앱마다 작은 실행 파일이 따로 있고, 생김새와 설정 폴더와 유리 부품은 함께 써요.
 
 ## Glasslet을 쓰는 이유
 
-- **모든 기능을 키보드로.** 키, 모드, 화면, 목록마다 한 키나 짧은 단축키가 있어요. 손가락 하나, 입에 문 젓가락, 스위치로 쓰는 사람을 위해 만들었어요.
-- **정확해요.** 숫자를 유효숫자 64자리까지 다뤄서 `0.1 + 0.2`가 정확히 `0.3`이에요.
-- **파일 하나.** 릴리스 빌드는 15MB짜리 실행 파일 하나예요.
-- **비쳐 보이는 유리.** 테두리 없는 반투명 창에 색조 13가지와 투명도 슬라이더가 있어요. 유리는 앱이 직접 그려서 어느 데스크톱에서나 똑같이 보여요.
-- **QCalc 자료 그대로.** QCalc의 설정 JSON과 기록 CSV를 읽고 써요.
+- **모든 기능을 키보드로.** 동작마다 한 키나 짧은 단축키가 있어요. 손가락 하나, 입에 문 젓가락, 스위치로 쓰는 사람을 위해 만들었어요. 데스크톱의 고정 키도 그대로 통해요.
+- **비쳐 보이는 유리.** 테두리 없는 반투명 창에 색조와 투명도 슬라이더가 있어요. 유리는 앱이 직접 그려서 어느 데스크톱에서나 똑같이 보여요.
+- **작고 빨라요.** 웹 엔진도, JavaScript도, 비동기 런타임도 없어요.
+- **파일은 평범한 그대로.** Calc는 QCalc의 JSON과 CSV를 읽고 쓰고, Memo는 메모 하나를 보통 `.md` 파일 하나로 둬요.
+- **한국어와 영어.** 시스템을 따르거나 설정에서 골라요.
 
-## 주요 기능
+## 앱
 
-### 다섯 가지 계산기
-
-| 모드 | 하는 일 |
-|---|---|
-| 계산 | `+ − × ÷`, `%`, `x²`, `√x`, `1/x`, `±`. 시프트 층에 `xⁿ`, `ⁿ√x`, `10ⁿ`, `x%y`, `x!`, `sin`/`cos`/`tan`(도), `int`, `frac`, π, φ, e, π/2, ln 10, ln 2 |
-| 단위 | QCalc의 16개 분류, 175개 단위. 온도는 정확한 식으로 바꿔요. 빠른 키 `×2 … ÷1000` |
-| 환율 | QCalc의 340개 통화. 환율은 Frankfurter에서 받고, 안 되면 fawazahmed0(와 그 jsDelivr 사본)에서 받아요. 12시간에 한 번까지만 받고, 오프라인으로 시작해도 내장 환율로 돌아가요. 빠른 키 `+5 … −100`, `×10 … ÷1000` |
-| 진법 | 2·8·10·16진수, 워드 크기 ∞/4/8/16/32/64, `<<` `>>` `AND` `OR` `XOR` `NOT` `NAND` `NOR` `XNOR`, 시프트 층의 A–F |
-| 수식 | 식 전체를 한 번에: `+ − × ÷ ^ % !`, 괄호, 곱셈 생략(`2pi`), `@`(현재 숫자), `$`(메모리), `deg`/`rad`, π e φ τ, 함수 26개(`sqrt`, `nthRoot`, `log`, `gcd`, `round`, `sin`, `asin` …). `?`로 목록을 봐요. |
-
-### 결과 칸
-- 숫자 위 줄에 방금 한 계산(`12 + 3 =`)이나, 두 번째 숫자를 치는 동안 첫 숫자가 보여요. 칸 높이는 바뀌지 않아요.
-- 기다리는 연산자가 아이콘으로 보여요. 메모리를 쓰는 중이면 칩이 보이고, 칩을 누르면 메모리 값을 3초 동안 보여 줘요.
-- 칸을 클릭하거나 오른쪽 클릭하면 **표시된 결과 복사**, **결과 숫자 복사**, **붙여넣기**가 나와요. 보조 칸에 붙여넣으면 거꾸로 바꿔서 넣어요.
-- 긴 숫자는 칸에 맞게 작아지고, 마우스를 올리면 전체 숫자를 보여 줘요.
-
-### 키
-- **시프트:** `'`을 한 번 누르면 다음 키 하나, 두 번 누르면 잠금이에요. 시프트 기능은 키 위에 작게 보이고, 이 표시를 끄면 시프트 중에 글자가 바뀌어요.
-- **길게 누르기:** 키를 0.6초 누르면 반대 층 기능이 실행되고, 그 기능이 1초 동안 키 위에 떠요.
-- **마우스 올리기:** 0.5초 뒤에 그 키의 단축키가 툴팁으로 떠요.
-- 지금 진법에서 못 쓰는 키는 그렇다고 알려 줘요.
-
-### 기록
-- 모든 계산을 로컬 시간(`2026-11-27 00:42:05.441`)과 함께 100개까지 남겨요.
-- 기록마다 메뉴가 있어요(오른쪽 클릭, 길게 누르기, ⋮): 메모, 표시된 결과, 결과 숫자, 시간, 수식 복사 / 메인 칸, 보조 칸, 수식 칸에 불러오기 / 삭제. 삭제는 8초 동안 토스트에서 되돌릴 수 있어요.
-- 메모, 메모·계산·시간 검색과 일치 부분 강조, 맨 위로 버튼, 글자 크기 3단계.
-- CSV 내보내기와 가져오기, 전체 삭제(가져오기와 삭제는 먼저 물어봐요).
-
-### 그 밖에
-- 동작마다 위쪽에 토스트가 떠요: 완료, 오류, 실행취소가 있는 경고.
-- 시작할 때 짧은 팁(QCalc의 팁 15개)이 떠요. 끌 수 있어요.
-- 좁은 화면, 그리고 660px부터는 기록이 키 옆에 붙는 넓은 화면.
-- 끌 수 있는 화면 전환 효과와, 메뉴·대화상자·툴팁의 페이드 효과.
-- 한국어와 영어. 시스템을 따르거나 설정에서 골라요.
-- 화면 낭독기: 모든 키와 칸에 이름이 있고, 계산이 끝나면 결과를 읽어 줘요.
-- 항상 위에 표시.
-
-## 키보드 단축키
-
-### 어디서나
-
-| 키 | 동작 |
-|---|---|
-| `←` `→`, `Ctrl+Tab` | 이전 / 다음 모드 |
-| `Ctrl+1` … `Ctrl+5` | 계산, 단위, 환율, 진법, 수식 |
-| `F1` `F2` `F3` `F4` `F5` | 도움말, 정보, 설정, 기록, 팁 |
-| `Esc` | 화면, 목록, 메뉴 닫기 |
-| `y` | 기록 |
-| `o` | 설정 |
-| `p` | 다음 색조 |
-| `;` | 키 위 시프트 표시 켜고 끄기 |
-| `,` | 자릿수 묶기 켜고 끄기 |
-| `Alt+,` | 3자리 / 4자리 묶기 |
-| `[` `]` | 소수 자릿수 줄이기 / 늘리기 |
-| `Alt+t` | 항상 위에 표시 |
-| `Alt+i` | 0에서 시작 |
-| `Alt+n` | 모드마다 따로 숫자 형식 |
-| `q` | 끝내기 |
-
-### 계산
-
-| 키 | 동작 | 시프트 키 | 동작 |
+| 앱 | 실행 파일 | 하는 일 | 상태 |
 |---|---|---|---|
-| `0`–`9` `.` | 숫자 | `z` `x` `c` | π, φ, e |
-| `+` `-` `*` `/` | 연산자 | `a` `s` `d` | π/2, ln 10, ln 2 |
-| `Enter` `=` | 계산 | `r` `t` | xⁿ, ⁿ√x |
-| `Backspace` | 한 글자 지우기 | `f` `g` `h` | 10ⁿ, x%y, x! |
-| `Delete` | 지우기 | `Q` `W` `E` | sin, cos, tan |
-| `u` `i` `j` `k` `l` | x², √x, ±, %, 1/x | `v` `b` | int, frac |
+| [Glasslet Calc](crates/glasslet-calc/README-ko.md) | `glasslet-calc` | [QCalc](https://github.com/from104/qcalc)의 후속작. 계산·단위·환율·진법·수식 다섯 계산기, 64자리 정밀도, 기록 | 동작함, QCalc 0.13.7 기능 전부 |
+| [Glasslet Memo](crates/glasslet-memo/README-ko.md) | `glasslet-memo` | 바탕화면의 유리 스티커 메모. md 파일로 저장하고, 목록·코르크 보드·휴지통이 있어요 | v0.1, 만드는 중 |
+| [glasslet-cli](crates/glasslet-cli/README-ko.md) | `glasslet-cli` | 스크립트용 명령줄 도구 하나에 앱마다 하위 명령 | `calc` 동작, 나머지는 앱과 함께 |
+| Glasslet Clock | `glasslet-clock` | 트레이에 사는 시계·알람·타이머 | 설계만 ([CLOCK-DESIGN.md](docs/CLOCK-DESIGN.md)) |
+| Glasslet Day, Todo | | 일정과 할 일 | 계획만 ([SUITE-PLAN.md](docs/SUITE-PLAN.md)) |
 
-`×`나 `÷` 뒤의 `%`: `a × b %`는 a의 b퍼센트, `a ÷ b %`는 a가 b의 몇 퍼센트인지예요.
+## 빌드와 실행
 
-### 메모리
+Rust 1.88 이상이 필요해요. Linux에서는 fontconfig, freetype, xkbcommon, OpenGL 개발 헤더도 필요해요(Debian/Ubuntu: `libfontconfig-dev libfreetype-dev libxkbcommon-dev libgl-dev`).
 
-| 키 | 동작 |
-|---|---|
-| `Ctrl+Enter` | MS (저장) |
-| `Ctrl+Backspace` | MR (불러오기) |
-| `Ctrl+Delete` | MC (지우기) |
-| `Ctrl++` `Ctrl+-` `Ctrl+*` `Ctrl+/` | M+ M− M× M÷ |
-
-`'` 다음에 키를 누르면 같은 자리의 시프트 키예요. 그래서 `'` `Delete`가 MC예요.
-
-### 단위, 환율, 진법
-
-| 키 | 동작 |
-|---|---|
-| `#` | 단위 분류 / 환율 새로 받기 / 워드 크기 |
-| `<` `>` | 원본 / 대상 고르기 |
-| `\` | 서로 바꾸기 (바뀐 값이 숫자가 돼요) |
-| `Alt+\` | 단위, 기호, 진법 표시 켜고 끄기 |
-| `Ctrl+Alt+\` | 진법 표시를 앞 / 뒤로 |
-| `f g h`, `Q W E`, `a s d`, `z x c` | 시프트 층의 빠른 키 (×2, ÷2, ×10, ÷10 …; 환율은 +5, −5) |
-| 진법: `u` `i` `j` `k` `l` | x<<y, x>>y, AND, OR, XOR |
-| 진법 시프트: `r` `t` `f` `g` `h`, `Q` `W` `E`, `a s d z x c` | x<<1, x>>1, x<<4, x>>4, NOT, NAND, NOR, XNOR, D E F A B C |
-
-목록에서는 글자를 쳐서 찾고, `↑` `↓`로 옮기고, `Enter`로 고르고, `*`로 즐겨찾기를 하고, `Esc`로 닫아요.
-
-### 수식
-
-| 키 | 동작 |
-|---|---|
-| `Space` | 수식 편집 |
-| `Enter` | 계산 |
-| `↑` `↓` (편집 중) | 이전 수식 |
-| `?` | 함수와 상수 |
-| `@` `$` | 현재 숫자, 메모리 |
-| `Esc` | 편집 끝내기 |
-
-### 클립보드
-
-| 키 | 동작 |
-|---|---|
-| `Ctrl+C`, `Ctrl+Insert` | 표시된 결과 복사 |
-| `Ctrl+V`, `Shift+Insert` | 숫자 붙여넣기 |
-| `Ctrl+Shift+C`, `Ctrl+Alt+Insert` | 보조 칸 결과 복사 |
-| `Ctrl+Shift+V`, `Alt+Shift+Insert` | 보조 칸에 붙여넣기 |
-
-### 기록
-
-| 키 | 동작 |
-|---|---|
-| `Ctrl+F` | 검색 |
-| `Ctrl+Z` | 마지막 삭제 되돌리기 |
-| `Ctrl+[` `Ctrl+]` | 글자 작게 / 크게 |
-| `↑` `↓`, `PgUp` `PgDn`, `Home` `End` | 스크롤 |
-
-## 설치
-
-GitHub 릴리스마다 Linux(deb, rpm, AppImage, Flatpak, Snap), Windows(MSI, setup.exe), macOS(dmg) 패키지가 있어요. Linux 패키지는 `packaging/build.sh deb rpm appimage flatpak snap`으로 직접 만들 수도 있어요. [DEVELOP-ko.md](DEVELOP-ko.md#패키지)를 보세요.
-
-소스에서 빌드해서 실행할 수도 있어요:
+워크스페이스에 프로그램이 여럿이라 `-p`로 실행할 것을 골라요:
 
 ```sh
-cargo build --release
-./target/release/glasslet-calc
-./target/release/glasslet-cli calc "2^64+1"
+cargo run --profile fast -p glasslet-calc    # 평소 실행: 고치면 몇 초 만에 다시 빌드
+cargo run --profile fast -p glasslet-memo
+cargo run --profile fast -p glasslet-cli -- calc "2^64+1"
 ```
 
-### 명령줄 도구 (`glasslet-cli`)
-
-`glasslet-cli`는 UI 의존성 없이 같은 64자리 엔진(`glasslet-calc-core`)과 설정 폴더를 써요:
+`fast` 프로필은 최적화는 하되 전체 LTO를 건너뛰고, `target/fast/`에 빌드해요. 패키지에 들어가는 작은 실행 파일은 `release` 프로필로 만들어요:
 
 ```sh
-glasslet-cli calc "2^64+1"              # 64자리 수식 계산
-glasslet-cli calc unit 10 km mi         # 단위 변환
-glasslet-cli calc cur 100 USD KRW       # 환율 변환 (`cur update`로 갱신)
-glasslet-cli calc radix ff --to 2       # 진법 변환·비트 연산
-glasslet-cli calc history ls            # 기록·휴지통·복원 (영구 삭제는 `--purge`)
-echo "sin(30)+cos(60)" | glasslet-cli calc --json
+cargo build --release      # 모든 앱, target/release/
+cargo test                 # 모든 crate
 ```
 
-공통 옵션: `--json`, `--config-dir <DIR>`, 표준입력(`-` 또는 파이프), 종료 코드 `0`(성공) / `1`(오류) / `2`(잘못된 사용법).
+코드 구조, 규칙, 헤드리스 화면에서 확인하는 법은 [DEVELOP-ko.md](DEVELOP-ko.md)를 보세요.
 
-Linux에서는 보통의 데스크톱 라이브러리(fontconfig, freetype, xkbcommon, OpenGL)가 필요해요. Wayland 세션에서는 항상 위에 표시가 되도록 XWayland로 돌아가요. 네이티브로 돌리려면 `GLASSLET_WAYLAND=1`을 주세요.
+## 저장 위치
 
-설정, 기록, 받은 환율은 `~/.config/glasslet/calc`에 있어요(Windows는 `%APPDATA%\glasslet\calc`, macOS는 `~/Library/Application Support/glasslet/calc`). `GLASSLET_CONFIG_DIR`로 `glasslet` 폴더를 다른 곳에 둘 수 있어요. 내보낸 파일은 다운로드 폴더에 저장돼요.
+| 무엇 | Linux | Windows | macOS |
+|---|---|---|---|
+| 설정 (앱마다 폴더: `calc/`, `memo/` …) | `~/.config/glasslet/` | `%APPDATA%\glasslet\` | `~/Library/Application Support/glasslet/` |
+| Memo의 메모 (md 파일) | `~/.local/share/glasslet/memo/` | `%APPDATA%\glasslet\memo\` | `~/Library/Application Support/glasslet/memo/` |
+
+`GLASSLET_CONFIG_DIR`로 설정 폴더를, `GLASSLET_MEMO_DIR`나 Memo 설정으로 메모 폴더를 옮길 수 있어요.
+
+## 패키지
+
+GitHub 릴리스마다 Linux(deb, rpm, AppImage, Flatpak, Snap), Windows(MSI, setup.exe), macOS(dmg) 패키지가 있어요. `packaging/build.sh <대상>`으로 직접 만들 수도 있어요. [DEVELOP-ko.md](DEVELOP-ko.md#패키지)를 보세요.
+
+지금 패키지에는 Glasslet Calc가 들어 있어요. 앞으로는 모든 형식에서 **`glasslet-suite`** 패키지 하나에 앱을 다 넣고, 이 패키지가 옛 `glasslet` 패키지를 대신할 계획이에요([SUITE-PLAN.md](docs/SUITE-PLAN.md)).
+
+## Crate
+
+| Crate | 담긴 것 |
+|---|---|
+| [glasslet-shell](crates/glasslet-shell/README.md) | 모든 앱이 함께 쓰는 Rust 부분: 디스플레이 서버 선택, 창 도우미, 설정 폴더, 원자적 저장, 로컬 시간, 고정 키 |
+| [glasslet-ui](crates/glasslet-ui/README.md) | 함께 쓰는 Slint 유리 UI: 창 껍데기, 메뉴, 대화상자, 토스트, 색조, 아이콘, 설정·도움말 화면 |
+| [glasslet-calc-core](crates/glasslet-calc-core/README.md) | Calc 엔진: 64자리 연산, 단위, 환율, 진법, 수식, 기록. UI 없음 |
+| [glasslet-memo-core](crates/glasslet-memo-core/README.md) | Memo 로직: 폴더 속 md 파일, 보드, 검색, 휴지통. UI 없음 |
+
+## 문서
+
+설계, 계획, 검토 문서는 [docs/](docs/README.md)에 있어요. 바뀐 점은 [CHANGELOG-ko.md](CHANGELOG-ko.md)에, 계획은 [ROADMAP.md](ROADMAP.md)에 있어요.
 
 ## 기여하기
 
-번역, 접근성, 버그 신고는 [CONTRIBUTING-ko.md](CONTRIBUTING-ko.md)를, 빌드와 코드 구조는 [DEVELOP-ko.md](DEVELOP-ko.md)를 보세요. 바뀐 점은 [CHANGELOG-ko.md](CHANGELOG-ko.md)에, 계획은 [ROADMAP.md](ROADMAP.md)에 있어요.
+번역, 접근성, 버그 신고는 [CONTRIBUTING-ko.md](CONTRIBUTING-ko.md)를, 빌드와 코드 구조는 [DEVELOP-ko.md](DEVELOP-ko.md)를 보세요.
 
 ## 라이선스
 

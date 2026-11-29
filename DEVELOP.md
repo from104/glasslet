@@ -22,10 +22,11 @@ There is no web engine, no JavaScript and no async runtime. The rate fetch runs 
 ## Getting started
 
 ```sh
-cargo run              # debug build
+cargo run -p glasslet-calc                 # debug build (name the app: -p glasslet-memo, -p glasslet-cli)
+cargo run --profile fast -p glasslet-calc  # optimized, rebuilds in seconds (target/fast/)
 cargo test             # engine, key map, i18n and formatting tests
 cargo clippy --all-targets
-cargo build --release  # target/release/glasslet-calc
+cargo build --release  # every app in target/release/ (glasslet-calc, glasslet-memo, glasslet-cli)
 ```
 
 On Linux you need fontconfig, freetype, xkbcommon and OpenGL headers (`libfontconfig-dev libfreetype-dev libxkbcommon-dev libgl-dev` on Debian/Ubuntu).
@@ -62,10 +63,25 @@ crates/
     ui/history.slint        the history page
     ui/fonts/               Digital-7 Mono (the result digits, as QCalc)
     docs/                   help and tips (ko, en), compiled in
+  glasslet-cli/             the Suite's command line (binary glasslet-cli, no UI dependency)
+    src/main.rs             a subcommand per app, global options (`--json`, `--config-dir`), exit codes
+    src/cli.rs              shared option parsing, stdin, JSON output, the UTF-8 console on Windows
+    src/calc.rs             the `calc` subcommand (formulas, units, currency, radix, history, memory)
+    tests/cli.rs            CLI integration tests
+  glasslet-memo-core/       Memo's logic, no UI: md files in folders, boards, search, trash
+    src/store.rs            the data folder (boards are folders, memos are .md files)
+    src/board.rs            a board's card layout (.glasslet/board.json)
+    src/md.rs               rendered md, line by line
+    src/search.rs           part of the text, Hangul initials, small typos
+    src/prefs.rs            settings and window places (memo/settings.json)
+  glasslet-memo/            Glasslet Memo, the app (binary glasslet-memo)
+    src/main.rs             glue: windows, list, boards, trash, tray, keys
+    ui/                     memo window, list, board (Slint)
   glasslet-shell/           shared by every Suite app, no Slint markup
     src/lib.rs              display server choice (XWayland), open_url
     src/window.rs           KDE blur, X11 frame keeping, size limits, position, Windows live resize
-    src/paths.rs            config root and app folders (calc/), copying 0.2 files, atomic saves
+    src/drag.rs             moving a frameless window by a drag on its glass
+    src/paths.rs            config root and app folders (calc/, memo/), copying 0.2 files, atomic saves
     src/time.rs             local time without a time crate
   glasslet-ui/              the shared glass UI, imported as "@glasslet-ui/…"
     ui/shell.slint          GlassPanel, TitleBar, WindowMenu, PopupMenu, GlassBar, TintList,

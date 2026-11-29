@@ -1,0 +1,42 @@
+# Glasslet docs
+
+Design notes, plans and reviews for the [Glasslet Suite](../README.md). Most are written in Korean. How to build and the code rules are in [DEVELOP.md](../DEVELOP.md) ([한국어](../DEVELOP-ko.md)).
+
+설계, 계획, 검토 문서 모음이에요. 대부분 한국어로 썼어요. 빌드와 코드 규칙은 [DEVELOP-ko.md](../DEVELOP-ko.md)에 있어요.
+
+## Suite
+
+| Document | What | Status |
+|---|---|---|
+| [SUITE-PLAN.md](SUITE-PLAN.md) | The Suite: app names and ids, shared crates, config folders, `glasslet-cli`, the one `glasslet-suite` package, moving old users | Plan; the workspace split is done |
+| [UI-CHECKLIST.md](UI-CHECKLIST.md) | What every window, page and pop-up must have before it is called done | Rule |
+| [UI-AUDIT-2026-11-30.md](UI-AUDIT-2026-11-30.md) | Memo, Calc and the shared crates checked against the checklist | Audit; P1 fixed |
+| [slint-research.md](slint-research.md) | Slint, glass and blur: what is possible | Research notes |
+
+## Calc
+
+| Document | What | Status |
+|---|---|---|
+| [PORT-PLAN.md](PORT-PLAN.md) | Porting QCalc 0.13.7 to Glasslet, step by step | Done |
+
+Calc's help and tips (`crates/glasslet-calc/docs/`) are compiled into the app.
+
+## Memo
+
+| Document | What | Status |
+|---|---|---|
+| [MEMO-DESIGN.md](MEMO-DESIGN.md) | Glasslet Memo: windows, list, boards, search, files | Design; v0.1 built, some parts changed (memos are ids, live view) |
+| [STICKY-NOTES-ANALYSIS.md](STICKY-NOTES-ANALYSIS.md) | How Microsoft Sticky Notes behaves, as a reference | Analysis |
+| [MEMO-REVIEW.md](MEMO-REVIEW.md) | An outside review of the design and the first build | Review; findings fixed |
+
+## Clock
+
+| Document | What | Status |
+|---|---|---|
+| [CLOCK-DESIGN.md](CLOCK-DESIGN.md) | Glasslet Clock: clock, alarms, timers in the tray | Design, not built |
+| [CLOCK-DESIGN-REVIEW.md](CLOCK-DESIGN-REVIEW.md) | An outside review of the Clock design | Review; folded into the design |
+
+## Other files
+
+- `screenshot.png`: the picture in the README.
+- `sway-headless.conf`: a sway config for testing on a headless display (see [DEVELOP.md](../DEVELOP.md#check-it-on-screen-without-touching-your-desktop)).

@@ -2,3 +2,6 @@ target/
 
 # graft's local graph cache — regenerable, not committed (run `graft build`).
 /graft/
+
+# Built packages (release artifacts), not source.
+/dist/

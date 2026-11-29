@@ -342,11 +342,7 @@ fn wire_context_menu(ui: &MemoWindow) {
     use slint::winit_030::{EventResult, WinitWindowAccessor};
     let weak = ui.as_weak();
     let mut at = (0.0f64, 0.0f64);
-    let mut sticky = glasslet_shell::window::StickyKeys::default();
     ui.window().on_winit_window_event(move |w, ev| {
-        if let EventResult::PreventDefault = sticky.handle(w, ev) {
-            return EventResult::PreventDefault;
-        }
         match ev {
             WindowEvent::CursorMoved { position, .. } => {
                 let k = w.scale_factor() as f64;
@@ -386,14 +382,6 @@ fn wire_context_menu(ui: &MemoWindow) {
         }
         EventResult::Propagate
     });
-}
-
-/// Sticky Ctrl / Alt for a window with no other window-event hook (the list,
-/// the board): Ctrl, then a key, acts as Ctrl+key.
-fn wire_sticky<C: ComponentHandle>(ui: &C) {
-    use slint::winit_030::WinitWindowAccessor;
-    let mut sticky = glasslet_shell::window::StickyKeys::default();
-    ui.window().on_winit_window_event(move |w, ev| sticky.handle(w, ev));
 }
 
 fn wire_memo(app: &Shared, ui: &MemoWindow, id: i32) {
@@ -832,7 +820,6 @@ fn live_key(app: &Shared, id: i32, key: &str, anchor: usize, cursor: usize) -> b
         "done" => {
             ui.set_edit_line(-1);
             live_relines(&ui);
-            ui.invoke_focus_keys();
         }
         cmd => {
             let e = match cmd {
@@ -1815,7 +1802,6 @@ fn list_key(app: &Shared, key: &str) -> bool {
 
 fn wire_list(app: &Shared) {
     let ui = app.borrow().list.clone_strong();
-    wire_sticky(&ui);
     let weak = Rc::downgrade(app);
     let up = move || weak.upgrade();
     ui.on_search({
@@ -2133,7 +2119,6 @@ fn board_card(app: &Shared, path: &str, f: impl FnOnce(&mut Card)) {
 }
 
 fn wire_board(app: &Shared, ui: &BoardWindow) {
-    wire_sticky(ui);
     let weak = Rc::downgrade(app);
     let up = move || weak.upgrade();
     ui.on_search({

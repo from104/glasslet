@@ -164,6 +164,12 @@ export component MemoWindow inherits Window {
     }
     public function is-focused() -> bool { root.has-focus-in }
     public function focus-keys() { keys.focus(); }
+    // Every pop-up closes (a band button pressed, the window left).
+    public function close-popups() {
+        root.menu-open = false;
+        root.glass-open = false;
+        root.ctx-open = false;
+    }
     public function cursor() -> int { editor.cursor-position-byte-offset }
     public function anchor() -> int { editor.anchor-position-byte-offset }
 
@@ -220,7 +226,7 @@ export component MemoWindow inherits Window {
                     WindowButton {
                         spoken: @tr("New memo");
                         accent: root.tint.accent;
-                        clicked => { root.new-memo(); }
+                        clicked => { root.close-popups(); root.new-memo(); }
                         Icon { x: 3px; y: 3px; width: 18px; height: 18px; d: Icons.add; fill: #ffffffe6; }
                     }
                     // Always on top: lit in the tint while on.
@@ -228,7 +234,7 @@ export component MemoWindow inherits Window {
                         spoken: root.on-top ? @tr("Always on top, on") : @tr("Always on top, off");
                         lit: root.on-top;
                         accent: root.tint.accent;
-                        clicked => { root.menu-chose("on-top"); }
+                        clicked => { root.close-popups(); root.menu-chose("on-top"); }
                         Icon { x: 5px; y: 5px; width: 14px; height: 14px; d: Icons.pin; fill: root.on-top ? root.tint.accent.brighter(0.4) : #ffffffd9; }
                     }
                     Rectangle {
@@ -240,28 +246,28 @@ export component MemoWindow inherits Window {
                         spoken: root.show-source ? @tr("Show rendered") : @tr("Show source");
                         lit: !root.show-source;
                         accent: root.tint.accent;
-                        clicked => { root.menu-open = false; root.glass-open = false; root.toggle-view(); }
+                        clicked => { root.close-popups(); root.toggle-view(); }
                         Icon { x: 4px; y: 4px; width: 16px; height: 16px; d: root.show-source ? Icons.article : Icons.code; fill: #ffffffd9; }
                     }
                     WindowButton {
                         spoken: @tr("Color and opacity");
                         lit: root.glass-open;
                         accent: root.tint.accent;
-                        clicked => { root.menu-open = false; root.glass-open = !root.glass-open; }
+                        clicked => { let open = !root.glass-open; root.close-popups(); root.glass-open = open; }
                         Icon { x: 4px; y: 4px; width: 16px; height: 16px; d: Icons.palette; fill: root.tint.accent.brighter(0.3); }
                     }
                     WindowButton {
                         spoken: @tr("Menu");
                         lit: root.menu-open;
                         accent: root.tint.accent;
-                        clicked => { root.glass-open = false; root.menu-open = !root.menu-open; }
+                        clicked => { let open = !root.menu-open; root.close-popups(); root.menu-open = open; }
                         Icon { x: 3px; y: 3px; width: 18px; height: 18px; d: Icons.more-vert; fill: #ffffffe6; }
                     }
                     WindowButton {
                         spoken: @tr("Hide memo");
                         danger: true;
                         accent: root.tint.accent;
-                        clicked => { root.hide-memo(); }
+                        clicked => { root.close-popups(); root.hide-memo(); }
                         Icon { x: 5px; y: 5px; width: 14px; height: 14px; d: Icons.close; fill: #ffffffd9; }
                     }
                 }
@@ -597,7 +603,9 @@ export component MemoWindow inherits Window {
             }
 
             // A press outside the bar closes it.
-            if root.glass-open: TouchArea { clicked => { root.glass-open = false; } }
+            // Below the band, so its buttons (×, pin, …) still work while a
+            // pop-up is open.
+            if root.glass-open: TouchArea { y: 46px; height: parent.height - 46px; clicked => { root.glass-open = false; } }
 
             // The glass bar, under its button: the seven colours, then the
             // opacity (30–100 %).
@@ -677,7 +685,7 @@ export component MemoWindow inherits Window {
             }
 
             // The right-press menu, in glass.
-            if root.ctx-open: TouchArea { clicked => { root.ctx-open = false; } }
+            if root.ctx-open: TouchArea { y: 46px; height: parent.height - 46px; clicked => { root.ctx-open = false; } }
             PopupMenu {
                 tint: root.tint;
                 fade: root.fade;
@@ -692,7 +700,9 @@ export component MemoWindow inherits Window {
 
             // The … menu: view, save as, list, board, delete.
             if root.menu-open || menu.opacity > 0.01: TouchArea {
-                // A press outside the menu closes it.
+                // A press outside the menu closes it (the band stays usable).
+                y: 46px;
+                height: parent.height - 46px;
                 clicked => { root.menu-open = false; }
             }
             menu := Rectangle {

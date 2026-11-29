@@ -418,7 +418,8 @@ export component BoardWindow inherits Window {
                 }
             }
 
-            if root.popup-open: TouchArea { clicked => { root.popup-open = false; } }
+            // Below the header, so its buttons still work while the menu is open.
+            if root.popup-open: TouchArea { y: 44px; height: parent.height - 44px; clicked => { root.popup-open = false; } }
             PopupMenu {
                 tint: root.tint;
                 fade: root.fade;

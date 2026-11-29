@@ -417,7 +417,8 @@ export component ListWindow inherits Window {
                 action(id, a) => { root.toast-action(id, a); }
             }
 
-            if root.popup-open: TouchArea { clicked => { root.popup-open = false; } }
+            // Below the header, so its buttons still work while the menu is open.
+            if root.popup-open: TouchArea { y: 40px; height: parent.height - 40px; clicked => { root.popup-open = false; } }
             PopupMenu {
                 tint: root.tint;
                 fade: root.fade;

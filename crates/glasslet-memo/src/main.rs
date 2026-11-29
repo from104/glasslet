@@ -346,6 +346,12 @@ fn wire_context_menu(ui: &MemoWindow) {
     ui.window().on_winit_window_event(move |w, ev| {
         mods.handle(w, ev);
         match ev {
+            // A press on the desktop or another window closes the pop-ups.
+            WindowEvent::Focused(false) => {
+                if let Some(ui) = weak.upgrade() {
+                    ui.invoke_close_popups();
+                }
+            }
             WindowEvent::CursorMoved { position, .. } => {
                 let k = w.scale_factor() as f64;
                 at = (position.x / k, position.y / k);
@@ -388,11 +394,17 @@ fn wire_context_menu(ui: &MemoWindow) {
 
 /// The system's modifiers (sticky Ctrl included) for a window with no other
 /// window-event hook (the list, the board).
-fn wire_os_modifiers<C: ComponentHandle>(ui: &C) {
+/// `on_blur` runs when the window loses the focus (a press on the desktop
+/// or another window): its pop-up menus close.
+fn wire_os_modifiers<C: ComponentHandle>(ui: &C, on_blur: impl Fn() + 'static) {
     use slint::winit_030::WinitWindowAccessor;
+    use slint::winit_030::winit::event::WindowEvent;
     let mut mods = glasslet_shell::window::OsModifiers::default();
     ui.window().on_winit_window_event(move |w, ev| {
         mods.handle(w, ev);
+        if matches!(ev, WindowEvent::Focused(false)) {
+            on_blur();
+        }
         slint::winit_030::EventResult::Propagate
     });
 }
@@ -1817,7 +1829,14 @@ fn list_key(app: &Shared, key: &str) -> bool {
 
 fn wire_list(app: &Shared) {
     let ui = app.borrow().list.clone_strong();
-    wire_os_modifiers(&ui);
+    wire_os_modifiers(&ui, {
+        let weak = ui.as_weak();
+        move || {
+            if let Some(ui) = weak.upgrade() {
+                ui.set_popup_open(false);
+            }
+        }
+    });
     let weak = Rc::downgrade(app);
     let up = move || weak.upgrade();
     ui.on_search({
@@ -1849,7 +1868,10 @@ fn wire_list(app: &Shared) {
         let up = up.clone();
         move |what, x, y| {
             let Some(app) = up() else { return };
+            let was_open = app.borrow().list.get_popup_open();
+            app.borrow().list.set_popup_open(false);
             match what.as_str() {
+                "menu" if was_open => {}
                 "menu" => list_menu(&app, x, y),
                 "new" => new_memo(&app, None, None),
                 "board" => {
@@ -2135,7 +2157,14 @@ fn board_card(app: &Shared, path: &str, f: impl FnOnce(&mut Card)) {
 }
 
 fn wire_board(app: &Shared, ui: &BoardWindow) {
-    wire_os_modifiers(ui);
+    wire_os_modifiers(ui, {
+        let weak = ui.as_weak();
+        move || {
+            if let Some(ui) = weak.upgrade() {
+                ui.set_popup_open(false);
+            }
+        }
+    });
     let weak = Rc::downgrade(app);
     let up = move || weak.upgrade();
     ui.on_search({
@@ -2288,7 +2317,13 @@ fn wire_board(app: &Shared, ui: &BoardWindow) {
         let up = up.clone();
         move |what, x, y| {
             let Some(app) = up() else { return };
+            // Any header button closes an open menu; ▾ again just closes it.
+            let was_open = app.borrow().board.as_ref().is_some_and(|b| b.get_popup_open());
+            if let Some(b) = app.borrow().board.as_ref() {
+                b.set_popup_open(false);
+            }
             match what.as_str() {
+                "boards" if was_open => {}
                 "boards" => {
                     let a = app.borrow();
                     let mut items: Vec<MenuEntry> = a

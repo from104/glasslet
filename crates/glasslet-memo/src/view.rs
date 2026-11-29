@@ -29,7 +29,7 @@ pub fn md_lines(text: &str, accent: slint::Color, max: usize) -> ModelRc<MdLine>
             } else {
                 let mut inline = md::inline_with_tags(&b.text, &tag);
                 // Checked items are struck through, as on paper.
-                if checked && !inline.is_empty() {
+                if checked && !inline.is_empty() && !inline.contains("~~") {
                     inline = format!("~~{inline}~~");
                 }
                 StyledText::from_markdown(&inline).unwrap_or_else(|_| StyledText::from_plain_text(&b.text))
@@ -42,6 +42,7 @@ pub fn md_lines(text: &str, accent: slint::Color, max: usize) -> ModelRc<MdLine>
                 mark: mark.into(),
                 line: b.line as i32,
                 text: styled,
+                link: if matches!(b.kind, Kind::Code | Kind::Fence) { SharedString::default() } else { md::first_link(&b.text).into() },
                 plain: b.text.into(),
             }
         })
@@ -93,7 +94,13 @@ pub fn marked(text: &str, ranges: &[Range<usize>]) -> StyledText {
 /// further on, the part around it).
 pub fn excerpt(text: &str, ranges: &[Range<usize>]) -> (Range<usize>, Range<usize>) {
     let title = glasslet_memo_core::names::title_of(text);
-    let tstart = if title.is_empty() { 0 } else { text.find(title.as_str()).unwrap_or(0) };
+    // The title is the end of the first line with text, after its marks
+    // ("- [x] x": the last x, not the one in the box).
+    let first = text.lines().map(|l| l.as_ptr() as usize - text.as_ptr() as usize).zip(text.lines()).find(|(_, l)| !l.trim().is_empty());
+    let tstart = match first {
+        Some((at, line)) if !title.is_empty() => line.rfind(title.as_str()).map_or(at, |k| at + k),
+        _ => 0,
+    };
     let tend = tstart + title.len();
     let line_end = text[tend..].find('\n').map_or(text.len(), |i| tend + i);
     let mut s = line_end;
@@ -174,6 +181,9 @@ mod tests {
         let (a, b) = excerpt(t, &[]);
         assert_eq!(&t[a], "장보기");
         assert!(t[b].starts_with("우유"));
+        let t = "- [x] x\nbody";
+        let (a, _) = excerpt(t, &[]);
+        assert_eq!(a, 6..7);
         assert_eq!(ranges_in(&[2..6, 20..22], &(4..10)), vec![0..2]);
     }
 

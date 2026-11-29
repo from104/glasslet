@@ -94,17 +94,29 @@ fn task(s: &str) -> Option<(bool, &str)> {
 /// The blocks of a memo, one per source line.
 pub fn blocks(src: &str) -> Vec<Block> {
     let mut out = Vec::new();
-    let mut fenced = false;
+    // The open fence: its letter and length (CommonMark: closed only by the
+    // same letter, at least as many).
+    let mut fence: Option<(char, usize)> = None;
     for (n, raw) in src.lines().enumerate() {
         let raw = raw.strip_suffix('\r').unwrap_or(raw);
         let (indent, s) = indent_of(raw);
         let b = |kind, text: &str| Block { kind, indent, line: n, text: text.to_string() };
-        if s.starts_with("```") || s.starts_with("~~~") {
-            fenced = !fenced;
-            out.push(b(Kind::Fence, s[3..].trim()));
-            continue;
+        let mark = s.chars().next().filter(|c| *c == '`' || *c == '~');
+        let run = mark.map_or(0, |m| s.chars().take_while(|c| *c == m).count());
+        match (fence, mark) {
+            (None, Some(m)) if run >= 3 => {
+                fence = Some((m, run));
+                out.push(b(Kind::Fence, s[run..].trim()));
+                continue;
+            }
+            (Some((f, len)), Some(m)) if m == f && run >= len && s[run..].trim().is_empty() => {
+                fence = None;
+                out.push(b(Kind::Fence, ""));
+                continue;
+            }
+            _ => {}
         }
-        if fenced {
+        if fence.is_some() {
             out.push(Block { kind: Kind::Code, indent: 0, line: n, text: raw.to_string() });
             continue;
         }
@@ -178,20 +190,44 @@ pub fn continue_list(line: &str) -> Option<String> {
     Some(format!("{lead}{}{sep} {check}", n + 1))
 }
 
-/// Inline md a StyledText can take, with `#tags` in a colour: the tags of
-/// a line outside code spans. (The caller falls back to plain text if
-/// StyledText still refuses the line.)
+/// A tag starts at `#` after a space (or the line's start), runs over
+/// letters, digits, `_ - /`, and has a letter in it (`#2026` is not one).
+fn tag_at(text: &str, i: usize, prev: char) -> Option<usize> {
+    if !(prev.is_whitespace() || prev == '\0') {
+        return None;
+    }
+    let rest = &text[i + 1..];
+    let len = rest.find(|ch: char| !(ch.is_alphanumeric() || ch == '_' || ch == '-' || ch == '/')).unwrap_or(rest.len());
+    let tag = &rest[..len];
+    (len > 0 && tag.chars().next().is_some_and(char::is_alphanumeric) && tag.chars().any(|c| !c.is_ascii_digit() && c.is_alphanumeric())).then_some(i + 1 + len)
+}
+
+/// Inline md a StyledText can take: HTML signs shown as written (MEMO-DESIGN
+/// §6), and `#tags` in a colour, outside code spans and links. (The caller
+/// falls back to plain text if StyledText still refuses the line.)
 pub fn inline_with_tags(text: &str, color: &str) -> String {
     let mut out = String::with_capacity(text.len() + 16);
     let mut code = false;
+    // Inside a link's (destination): no tags there.
+    let mut dest = 0usize;
     let mut chars = text.char_indices().peekable();
-    let mut prev = ' ';
+    let mut prev = '\0';
     while let Some((i, c)) = chars.next() {
-        if c == '`' {
+        if c == '`' && dest == 0 {
             code = !code;
         }
-        if !code && c == '#' && !prev.is_alphanumeric() && chars.peek().is_some_and(|(_, n)| n.is_alphanumeric()) {
-            let end = text[i + 1..].find(|ch: char| !(ch.is_alphanumeric() || ch == '_' || ch == '-' || ch == '/')).map_or(text.len(), |e| i + 1 + e);
+        if !code {
+            if c == '(' && prev == ']' {
+                dest = 1;
+            } else if dest > 0 && c == '(' {
+                dest += 1;
+            } else if dest > 0 && c == ')' {
+                dest -= 1;
+            }
+        }
+        if !code && dest == 0 && c == '#'
+            && let Some(end) = tag_at(text, i, prev)
+        {
             out.push_str(&format!("<font color=\"{color}\">{}</font>", &text[i..end]));
             while chars.peek().is_some_and(|(j, _)| *j < end) {
                 chars.next();
@@ -199,22 +235,45 @@ pub fn inline_with_tags(text: &str, color: &str) -> String {
             prev = 'a';
             continue;
         }
-        out.push(c);
+        match c {
+            '<' if !code => out.push_str("&lt;"),
+            '>' if !code => out.push_str("&gt;"),
+            c => out.push(c),
+        }
         prev = c;
     }
     out
 }
 
-/// The `#tags` in a text (without '#'), for search.
+/// A line's first link: an md link's destination, else a bare http(s) or
+/// mailto address. Empty when there is none.
+pub fn first_link(text: &str) -> String {
+    if let Some(at) = text.find("](") {
+        let rest = &text[at + 2..];
+        if let Some(end) = rest.find(')') {
+            return rest[..end].trim().to_string();
+        }
+    }
+    for scheme in ["https://", "http://", "mailto:"] {
+        if let Some(at) = text.find(scheme) {
+            let rest = &text[at..];
+            let end = rest.find(|c: char| c.is_whitespace() || c == '>' || c == ')').unwrap_or(rest.len());
+            return rest[..end].to_string();
+        }
+    }
+    String::new()
+}
+
+/// The `#tags` in a text (without '#'), for search; the same rule as the
+/// colour (see `tag_at`).
 pub fn tags(text: &str) -> Vec<String> {
     let mut out = Vec::new();
-    let mut prev = ' ';
+    let mut prev = '\0';
     for (i, c) in text.char_indices() {
-        if c == '#' && !prev.is_alphanumeric() {
-            let t: String = text[i + 1..].chars().take_while(|ch| ch.is_alphanumeric() || *ch == '_' || *ch == '-' || *ch == '/').collect();
-            if !t.is_empty() && t.chars().any(|c| !c.is_ascii_digit()) {
-                out.push(t);
-            }
+        if c == '#'
+            && let Some(end) = tag_at(text, i, prev)
+        {
+            out.push(text[i + 1..end].to_string());
         }
         prev = c;
     }
@@ -357,6 +416,19 @@ mod tests {
     }
 
     #[test]
+    fn links() {
+        assert_eq!(first_link("see [doc](https://a.b/#c) and x"), "https://a.b/#c");
+        assert_eq!(first_link("go https://x.kr/a?b=1 now"), "https://x.kr/a?b=1");
+        assert_eq!(first_link("plain"), "");
+    }
+
+    #[test]
+    fn fences_close_only_on_their_own_kind() {
+        let k: Vec<Kind> = blocks("```\n~~~\nx\n````\n```\ny").into_iter().map(|b| b.kind).collect();
+        assert_eq!(k, vec![Kind::Fence, Kind::Code, Kind::Code, Kind::Fence, Kind::Fence, Kind::Code]);
+    }
+
+    #[test]
     fn toggle_changes_one_letter() {
         let src = "할 일\r\n- [ ] 우유\r\n  - [x] 빵\r\n";
         let a = toggle_task(src, 1).unwrap();
@@ -404,5 +476,9 @@ mod tests {
     fn tags_found_and_coloured() {
         assert_eq!(tags("회의 #업무 와 #to-do, 이슈#1 #2026"), vec!["업무", "to-do"]);
         assert_eq!(inline_with_tags("a #b `#c`", "#fff"), "a <font color=\"#fff\">#b</font> `#c`");
+        // Links keep their anchors; numbers and mid-word # are not tags.
+        assert_eq!(inline_with_tags("[문서](https://x.com/#sec) #2026 a#b", "#fff"), "[문서](https://x.com/#sec) #2026 a#b");
+        assert_eq!(inline_with_tags("<b>x</b> `<i>`", "#fff"), "&lt;b&gt;x&lt;/b&gt; `<i>`");
+        assert_eq!(tags("#a/b c#d #3"), vec!["a/b"]);
     }
 }

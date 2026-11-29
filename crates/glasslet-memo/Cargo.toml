@@ -7,11 +7,14 @@ license.workspace = true
 rust-version.workspace = true
 
 [dependencies]
-arboard = { version = "3.7.0", default-features = false, features = ["wayland-data-control"] }
 glasslet-memo-core = { path = "../glasslet-memo-core" }
 glasslet-shell = { path = "../glasslet-shell" }
 glasslet-ui = { path = "../glasslet-ui" }
 slint = { version = "1.19", default-features = false, features = ["std", "compat-1-2", "backend-winit", "renderer-software", "renderer-femtovg", "accessibility", "unstable-winit-030"] }
+
+# The single-instance lock (flock); already in the tree via winit.
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
 
 [build-dependencies]
 slint-build = "1.19"

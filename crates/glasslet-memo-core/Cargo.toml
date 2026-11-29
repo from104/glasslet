@@ -7,4 +7,6 @@ license.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+# Atomic saves shared with every Suite app (UI-free without "window").
+glasslet-shell = { path = "../glasslet-shell", default-features = false }
 serde_json = { version = "1.0.154", default-features = false, features = ["std"] }

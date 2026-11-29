@@ -40,6 +40,8 @@ export component MemoWindow inherits Window {
     // Someone else changed the file while it was being typed in.
     in property <bool> outside-change;
     in property <bool> conflict;
+    // A short warning at the bottom (a save that failed).
+    in property <string> notice;
     // Just deleted: the memo shows "in the trash · Undo" for a moment.
     in property <bool> deleted;
     callback undo-delete();
@@ -58,12 +60,16 @@ export component MemoWindow inherits Window {
     callback focus-changed(bool);
     // The view turns rendered: Rust makes the lines from the source now.
     callback render-now();
+    // Ctrl+E in source/render mode: the memo's own choice, kept on its card.
+    callback view-chosen(bool);
     callback outside-choice(bool);
 
     property <duration> fade: motion ? 150ms : 0ms;
     property <bool> active: root.has-focus-in || band-hover.has-hover;
     // The band shows while focused or hovered, or while its menu is open.
-    property <bool> band: active || menu-open;
+    // At its smallest only the band is left: it stays, with the title.
+    property <bool> collapsed: root.height <= 120px;
+    property <bool> band: active || menu-open || collapsed;
     in-out property <bool> menu-open;
     // auto: the source while typing, rendered otherwise. Ctrl+E flips a
     // memo's own choice (source / render modes).
@@ -78,6 +84,7 @@ export component MemoWindow inherits Window {
             if (editor.has-focus) { keys.focus(); } else { editor.focus(); }
         } else {
             root.rendered = !root.rendered;
+            root.view-chosen(root.rendered);
             if (root.rendered) { keys.focus(); } else { editor.focus(); }
         }
     }
@@ -111,11 +118,11 @@ export component MemoWindow inherits Window {
             key-pressed(e) => {
                 if (e.text == Key.Escape && root.menu-open) { root.menu-open = false; return accept; }
                 if (e.modifiers.control) {
-                    if (e.text == "e") { root.toggle-view(); return accept; }
-                    if (e.text == "n") { root.new-memo(); return accept; }
-                    if (e.text == "w") { root.hide-memo(); return accept; }
-                    if (e.text == "d") { return root.command("delete", 0, 0) ? accept : reject; }
-                    if (e.text == "f") { return root.command("find", 0, 0) ? accept : reject; }
+                    if (e.text.to-lowercase() == "e") { root.toggle-view(); return accept; }
+                    if (e.text.to-lowercase() == "n") { root.new-memo(); return accept; }
+                    if (e.text.to-lowercase() == "w") { root.hide-memo(); return accept; }
+                    if (e.text.to-lowercase() == "d") { return root.command("delete", 0, 0) ? accept : reject; }
+                    if (e.text.to-lowercase() == "f") { return root.command("find", 0, 0) ? accept : reject; }
                 }
                 reject
             }
@@ -148,6 +155,16 @@ export component MemoWindow inherits Window {
                         MoveHandle { window-width: root.width; window-height: root.height; move-by(dx, dy, first) => { root.move-by(dx, dy, first); } }
                         // Always on top: a small pin in the tint.
                         if root.on-top: Icon { x: 4px; y: 6px; width: 14px; height: 14px; d: Icons.pin; fill: root.tint.accent.brighter(0.3); }
+                        if root.collapsed: Text {
+                            x: root.on-top ? 22px : 4px;
+                            width: parent.width - self.x - 4px;
+                            height: parent.height;
+                            text: root.memo-title;
+                            color: #ffffffd9;
+                            font-size: 12px;
+                            overflow: elide;
+                            vertical-alignment: center;
+                        }
                     }
                     WindowButton {
                         spoken: @tr("Menu");
@@ -208,11 +225,12 @@ export component MemoWindow inherits Window {
                                 return root.command("enter", self.anchor-position-byte-offset, self.cursor-position-byte-offset) ? accept : reject;
                             }
                             if (e.modifiers.control && !e.modifiers.alt) {
-                                if (e.text == "e") { root.toggle-view(); return accept; }
-                                if (e.text == "b") { return root.command("bold", self.anchor-position-byte-offset, self.cursor-position-byte-offset) ? accept : reject; }
-                                if (e.text == "i") { return root.command("italic", self.anchor-position-byte-offset, self.cursor-position-byte-offset) ? accept : reject; }
-                                if (e.text == "k") { return root.command("link", self.anchor-position-byte-offset, self.cursor-position-byte-offset) ? accept : reject; }
-                                if (e.text == "C" || (e.text == "c" && e.modifiers.shift)) { return root.command("check", self.anchor-position-byte-offset, self.cursor-position-byte-offset) ? accept : reject; }
+                                if (e.text.to-lowercase() == "e") { root.toggle-view(); return accept; }
+                                if (e.text.to-lowercase() == "b") { return root.command("bold", self.anchor-position-byte-offset, self.cursor-position-byte-offset) ? accept : reject; }
+                                if (e.text.to-lowercase() == "t") { return root.command("strike", self.anchor-position-byte-offset, self.cursor-position-byte-offset) ? accept : reject; }
+                                if (e.text.to-lowercase() == "i") { return root.command("italic", self.anchor-position-byte-offset, self.cursor-position-byte-offset) ? accept : reject; }
+                                if (e.text.to-lowercase() == "k") { return root.command("link", self.anchor-position-byte-offset, self.cursor-position-byte-offset) ? accept : reject; }
+                                if (e.text.to-lowercase() == "c" && e.modifiers.shift) { return root.command("check", self.anchor-position-byte-offset, self.cursor-position-byte-offset) ? accept : reject; }
                                 if (e.text == "1") { return root.command("h1", self.anchor-position-byte-offset, self.cursor-position-byte-offset) ? accept : reject; }
                                 if (e.text == "2") { return root.command("h2", self.anchor-position-byte-offset, self.cursor-position-byte-offset) ? accept : reject; }
                                 if (e.text == "3") { return root.command("h3", self.anchor-position-byte-offset, self.cursor-position-byte-offset) ? accept : reject; }
@@ -241,6 +259,7 @@ export component MemoWindow inherits Window {
                         toggle(line) => { root.toggle-task(line); }
                         link(url) => { root.open-link(url); }
                         edit => { root.focus-editor(); }
+                        ctrl-link(url) => { root.open-link(url); }
                     }
                 }
                 if root.source == "" && !editor.has-focus && !root.read-only: Text {
@@ -329,6 +348,16 @@ export component MemoWindow inherits Window {
                         kt2 := TouchArea { clicked => { root.outside-choice(true); } }
                     }
                 }
+            }
+
+            if root.notice != "" && !root.outside-change: Rectangle {
+                x: 10px;
+                y: parent.height - self.height - 8px;
+                width: parent.width - 20px;
+                height: nt.preferred-height + 12px;
+                border-radius: 10px;
+                background: #c62828e6;
+                nt := Text { x: 10px; width: parent.width - 20px; text: root.notice; color: #ffffff; font-size: 12px; wrap: word-wrap; vertical-alignment: center; }
             }
 
             // A sync conflict copy: say so, merging is the user's.

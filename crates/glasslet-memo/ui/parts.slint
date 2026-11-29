@@ -23,6 +23,8 @@ export struct MdLine {
     line: int,
     text: styled-text,
     plain: string,
+    // The line's first link (Ctrl+click opens it where a press edits).
+    link: string,
 }
 
 // A memo's rendered md, line by line, as typed. Checkboxes tick; links
@@ -31,11 +33,12 @@ export component MdView inherits VerticalLayout {
     in property <[MdLine]> lines;
     in property <color> accent;
     in property <float> font-scale: 1;
-    // A press on the words asks to edit (links then open from the source).
+    // A press on the words asks to edit; Ctrl+press opens the line's link.
     in property <bool> edit-on-click;
     callback toggle(int);
     callback link(string);
     callback edit();
+    callback ctrl-link(string);
     spacing: 2px;
     alignment: start;
     for l in lines: HorizontalLayout {
@@ -109,7 +112,14 @@ export component MdView inherits VerticalLayout {
                 link-clicked(url) => { root.link(url); }
             }
             // StyledText takes every press: a press on the words edits.
-            if root.edit-on-click: TouchArea { mouse-cursor: MouseCursor.text; clicked => { root.edit(); } }
+            if root.edit-on-click: TouchArea {
+                mouse-cursor: MouseCursor.text;
+                pointer-event(e) => {
+                    if (e.kind == PointerEventKind.up && e.button == PointerEventButton.left) {
+                        if (e.modifiers.control && l.link != "") { root.ctrl-link(l.link); } else { root.edit(); }
+                    }
+                }
+            }
         }
     }
 }

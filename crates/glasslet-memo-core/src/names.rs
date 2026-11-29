@@ -45,13 +45,18 @@ pub fn stem_from_title(title: &str, fallback: &str) -> String {
     }
     let stem = stem.trim_start_matches('.').trim_start().to_string();
     // Names Windows keeps for devices.
-    let upper = stem.to_uppercase();
-    let reserved = matches!(upper.as_str(), "CON" | "PRN" | "AUX" | "NUL")
-        || ((upper.starts_with("COM") || upper.starts_with("LPT")) && upper.len() == 4 && upper.as_bytes()[3].is_ascii_digit());
+    // Windows refuses a device name before the first dot too (CON.txt).
+    let upper = stem.split('.').next().unwrap_or("").trim_end().to_uppercase();
+    let reserved = matches!(upper.as_str(), "CON" | "PRN" | "AUX" | "NUL" | "CONIN$" | "CONOUT$")
+        || ((upper.starts_with("COM") || upper.starts_with("LPT"))
+            && upper.chars().count() == 4
+            && upper.chars().nth(3).is_some_and(|c| c.is_ascii_digit() || "¹²³".contains(c)));
     if stem.is_empty() {
         fallback.to_string()
     } else if reserved {
-        format!("{stem}_")
+        // After the device name itself: "CON.txt" → "CON_.txt".
+        let cut = stem.find('.').unwrap_or(stem.len());
+        format!("{}_{}", &stem[..cut], &stem[cut..])
     } else {
         stem
     }
@@ -106,6 +111,9 @@ mod tests {
         assert_eq!(stem_from_title("  ...hidden. ", "x"), "hidden");
         assert_eq!(stem_from_title("???", "Untitled"), "Untitled");
         assert_eq!(stem_from_title("con", "x"), "con_");
+        assert_eq!(stem_from_title("CON.txt", "x"), "CON_.txt");
+        assert_eq!(stem_from_title("com1.backup", "x"), "com1_.backup");
+        assert_eq!(stem_from_title("console", "x"), "console");
         assert_eq!(stem_from_title(&"가".repeat(100), "x").chars().count(), MAX_STEM);
     }
 

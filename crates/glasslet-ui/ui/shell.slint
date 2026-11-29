@@ -465,15 +465,20 @@ export component PopupMenu inherits Rectangle {
     animate opacity { duration: root.fade; easing: ease-out; }
 
     width: 220px;
-    height: pop-col.preferred-height;
+    // A long menu scrolls instead of leaving the window.
+    height: min(pop-col.preferred-height, area-height - 16px);
     border-radius: 10px;
+    clip: true;
     background: @linear-gradient(160deg, tint.top.with-alpha(0.97) 0%, tint.bottom.with-alpha(0.97) 100%);
     border-width: 1px;
     border-color: #ffffff33;
     drop-shadow-blur: 16px;
     drop-shadow-offset-y: 6px;
     drop-shadow-color: #00000080;
+    Flickable {
+    content-height: pop-col.preferred-height;
     pop-col := VerticalLayout {
+        width: parent.width;
         padding: 6px;
         accessible-role: list;
         for it in items: VerticalLayout {
@@ -495,6 +500,7 @@ export component PopupMenu inherits Rectangle {
                 }
             }
         }
+    }
     }
 }
 

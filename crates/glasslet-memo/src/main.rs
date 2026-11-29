@@ -38,6 +38,8 @@ struct Win {
     edited_at: Instant,
     /// Changed outside while typed in: no autosave until the user chooses.
     held: bool,
+    /// The last save failed: tried again a little later, said in the window.
+    failed: bool,
     /// Deleted, showing Undo until this time.
     deleted: Option<(Instant, Trashed)>,
 }
@@ -64,6 +66,8 @@ struct App {
     board_mover: Mover,
     board_model: Rc<VecModel<CardItem>>,
     board_hits: Vec<String>,
+    /// The first other board where the board's search also finds memos.
+    board_others: Option<String>,
     board_hit: usize,
     prepared: HashMap<String, (u64, usize, Prepared)>,
     undo: Vec<Trashed>,
@@ -75,7 +79,7 @@ struct App {
     /// The list needs building again (after saves, scans, renames).
     list_stale: bool,
     board_stale: bool,
-    /// For a test run: no autostart entry, no single-instance lock.
+    /// A test run (scratch folders): no autostart entry.
     scratch: bool,
 }
 
@@ -121,7 +125,7 @@ fn ui_words(g: UiTxt<'_>) {
 impl App {
     fn save_prefs(&self) {
         if let Some(f) = &self.prefs_file {
-            let _ = glasslet_memo_core::write_atomic(f, self.prefs.to_json().as_bytes());
+            let _ = glasslet_memo_core::write_atomic(f, &self.prefs.to_json());
         }
     }
 
@@ -291,7 +295,7 @@ fn make_win(app: &Shared, path: &str) -> Option<usize> {
         ui.set_on_top(p.on_top);
         let (w, h) = p.size.or_else(|| card.as_ref().map(|c| (c.w as u32, c.h as u32 + 30))).unwrap_or((260, 240));
         ui.window().set_size(slint::LogicalSize::new(w.max(200) as f32, h.max(110) as f32));
-        a.wins.push(Win { id, path: path.into(), ui: ui.clone_strong(), mover: Mover::default(), dirty: false, edited_at: Instant::now(), held: false, deleted: None });
+        a.wins.push(Win { id, path: path.into(), ui: ui.clone_strong(), mover: Mover::default(), dirty: false, edited_at: Instant::now(), held: false, failed: false, deleted: None });
     }
     wire_memo(app, &ui, id);
     app.borrow().win(id)
@@ -361,7 +365,7 @@ fn wire_memo(app: &Shared, ui: &MemoWindow, id: i32) {
                     let i = app.borrow().win(id);
                     if let Some(i) = i {
                         if !focused {
-                            save_win(&app, i);
+                            save_and_name(&app, i);
                         }
                         let a = app.borrow();
                         let w = &a.wins[i];
@@ -372,6 +376,15 @@ fn wire_memo(app: &Shared, ui: &MemoWindow, id: i32) {
                     }
                 }
             });
+        }
+    });
+    ui.on_view_chosen({
+        let weak = weak.clone();
+        move |rendered| {
+            with_win(&weak, id, |a, i| {
+                let path = a.wins[i].path.clone();
+                let _ = a.store.update_card(&path, |c| c.view = if rendered { "render" } else { "source" }.into());
+            })
         }
     });
     ui.on_render_now({
@@ -442,7 +455,15 @@ fn wire_memo(app: &Shared, ui: &MemoWindow, id: i32) {
             if theirs {
                 // From the disk itself: the store may not have looked yet.
                 let path = app.borrow().wins[i].path.clone();
-                let text = app.borrow_mut().store.reload(&path).map(|m| m.text.clone()).unwrap_or_default();
+                let theirs = app.borrow_mut().store.reload(&path).map(|m| m.text.clone());
+                let Some(text) = theirs else {
+                    // Deleted outside, and that is what the user takes.
+                    let id = app.borrow().wins[i].id;
+                    app.borrow_mut().prefs.memos.remove(&path);
+                    close_win(&app, id);
+                    quit_if_nothing_shown(&app);
+                    return;
+                };
                 ui.set_source(text.clone().into());
                 ui.set_lines(view::md_lines(&text, ui.get_tint().accent, 400));
                 let mut a = app.borrow_mut();
@@ -451,7 +472,9 @@ fn wire_memo(app: &Shared, ui: &MemoWindow, id: i32) {
                 a.list_stale = true;
             } else {
                 app.borrow_mut().wins[i].dirty = true;
-                save_win_as(&app, i, true);
+                save_win_as(&app, i, true, false);
+                // Its file was gone (deleted outside): the store knows it again.
+                app.borrow_mut().list_stale = true;
             }
         }
     });
@@ -493,50 +516,69 @@ fn memo_command(app: &Shared, id: i32, cmd: &str, anchor: usize, cursor: usize) 
     true
 }
 
-/// Save a window's memo if it changed, renaming the file after its title.
+/// Save a window's memo if it changed (autosave: the file keeps its name).
 /// A file someone else changed since we last saw it is not overwritten:
 /// the window asks first (Keep mine / Load theirs).
 fn save_win(app: &Shared, i: usize) {
-    save_win_as(app, i, false);
+    save_win_as(app, i, false, false);
 }
 
-fn save_win_as(app: &Shared, i: usize, force: bool) {
+/// Save, and rename the file after its title: when the window is left or
+/// hidden, not while the title is being typed (each rename is a sync event).
+fn save_and_name(app: &Shared, i: usize) {
+    save_win_as(app, i, false, true);
+}
+
+fn save_win_as(app: &Shared, i: usize, force: bool, rename: bool) {
     let mut a = app.borrow_mut();
-    if !a.wins[i].dirty || a.wins[i].deleted.is_some() || (a.wins[i].held && !force) {
+    if a.wins[i].deleted.is_some() || (a.wins[i].held && !force) {
         return;
     }
     let ui = a.wins[i].ui.clone_strong();
-    let text = ui.get_source().to_string();
     let path = a.wins[i].path.clone();
-    if !force && a.store.changed_on_disk(&path) {
-        a.wins[i].held = true;
-        ui.set_outside_change(true);
-        return;
+    if a.wins[i].dirty {
+        let text = ui.get_source().to_string();
+        if !force && a.store.changed_on_disk(&path) {
+            a.wins[i].held = true;
+            ui.set_outside_change(true);
+            return;
+        }
+        // Clean only once it is on disk: a failed save is tried again.
+        if a.store.write(&path, &text).is_err() {
+            a.wins[i].edited_at = Instant::now() + Duration::from_secs(3);
+            if !a.wins[i].failed {
+                a.wins[i].failed = true;
+                ui.set_notice(t("Could not save. Trying again…").into());
+                a.toast(t("Could not save the memo."), 1, "");
+            }
+            return;
+        }
+        a.wins[i].held = false;
+        a.wins[i].dirty = false;
+        if a.wins[i].failed {
+            a.wins[i].failed = false;
+            ui.set_notice("".into());
+        }
+        ui.set_memo_title(glasslet_memo_core::names::title_of(&text).into());
+        a.list_stale = true;
+        a.board_stale = true;
     }
-    a.wins[i].held = false;
-    a.wins[i].dirty = false;
-    if a.store.write(&path, &text).is_err() {
-        a.toast(t("Could not save the memo."), 1, "");
-        return;
-    }
-    if a.prefs.rename_with_title {
+    if rename && a.prefs.rename_with_title {
         let fallback = t("Untitled").to_string();
         if let Ok(Some(new)) = a.store.rename_for_title(&path, &fallback) {
             a.prefs.rename(&path, &new);
             a.save_prefs();
             a.wins[i].path = new;
+            a.list_stale = true;
+            a.board_stale = true;
         }
     }
-    let title = glasslet_memo_core::names::title_of(&text);
-    ui.set_memo_title(title.into());
-    a.list_stale = true;
-    a.board_stale = true;
 }
 
 fn save_all(app: &Shared) {
     let n = app.borrow().wins.len();
     for i in 0..n {
-        save_win(app, i);
+        save_and_name(app, i);
     }
     remember_geometry(app);
 }
@@ -593,7 +635,7 @@ fn hide_memo(app: &Shared, id: i32) {
     if app.borrow().wins[i].deleted.is_some() {
         return;
     }
-    save_win(app, i);
+    save_and_name(app, i);
     // Changed outside while typed in: it stays until the user chooses.
     if app.borrow().wins[i].held {
         let ui = app.borrow().wins[i].ui.clone_strong();
@@ -632,7 +674,10 @@ fn quit_if_nothing_shown(app: &Shared) {
 fn delete_memo(app: &Shared, id: i32) {
     let i = app.borrow().win(id);
     let Some(i) = i else { return };
-    save_win(app, i);
+    // What the window shows is what goes to the trash (also when the file
+    // changed outside meanwhile).
+    let held = app.borrow().wins[i].held;
+    save_win_as(app, i, held, false);
     let mut a = app.borrow_mut();
     let path = a.wins[i].path.clone();
     match a.store.trash(&path) {
@@ -1184,7 +1229,12 @@ fn setting(app: &Shared, id: &str) {
             ("view", Some(i)) => {
                 a.prefs.view = ["auto", "source", "render"][i.min(2)].into();
                 let v: SharedString = a.prefs.view.clone().into();
-                a.wins.iter().for_each(|w| w.ui.set_view_mode(v.clone()));
+                // Each window shows the chosen view at once.
+                let render = a.prefs.view == "render";
+                a.wins.iter().for_each(|w| {
+                    w.ui.set_view_mode(v.clone());
+                    w.ui.set_rendered(render);
+                });
             }
             ("rename", _) => a.prefs.rename_with_title = !a.prefs.rename_with_title,
             ("autostart", _) => {
@@ -1318,6 +1368,7 @@ fn list_key(app: &Shared, key: &str) -> bool {
         }
         "new" => new_memo(app, None, None),
         "undo" => return undo_delete(app),
+        "help" => show_page(app, "help"),
         _ => return false,
     }
     true
@@ -1553,23 +1604,26 @@ fn refresh_board(app: &Shared) {
     // Same cards as shown: change rows in place, so a card being dragged
     // keeps its drag (drawing order comes from `z`, not the row order).
     cards.sort_by(|x, y| x.path.cmp(&y.path));
-    // Matches on other boards, as a hint.
-    let others = if query.trim().is_empty() {
-        0
-    } else {
-        let paths: Vec<String> = a.store.memos.iter().filter(|m| m.board() != folder).map(|m| m.path.clone()).collect();
-        paths.iter().filter(|p| a.prepared(p).and_then(|pr| search::find_prepared(pr, &query)).is_some()).count()
-    };
+    // Matches on other boards: a chip that goes to the first of them.
+    let mut others: Vec<String> = Vec::new();
+    if !query.trim().is_empty() {
+        let paths: Vec<(String, String)> = a.store.memos.iter().filter(|m| m.board() != folder).map(|m| (m.path.clone(), m.board().to_string())).collect();
+        for (p, b) in paths {
+            if a.prepared(&p).and_then(|pr| search::find_prepared(pr, &query)).is_some() {
+                others.push(b);
+            }
+        }
+    }
     let hits_text = if query.trim().is_empty() {
         String::new()
+    } else if hits.is_empty() {
+        t("None here").to_string()
     } else {
-        let mut s = if hits.is_empty() { t("None here").to_string() } else { format!("{}/{}", (a.board_hit % hits.len().max(1)) + 1, hits.len()) };
-        if others > 0 {
-            s += &format!(" · {}", tf("{} on other boards", &[&others.to_string()]));
-        }
-        s
+        format!("{}/{}", (a.board_hit % hits.len().max(1)) + 1, hits.len())
     };
     ui.set_hits_text(hits_text.into());
+    ui.set_others_text(if others.is_empty() { String::new() } else { tf("{} on other boards", &[&others.len().to_string()]) }.into());
+    a.board_others = others.first().cloned();
     let name = if folder.is_empty() { t("Memos").to_string() } else { folder.replace('/', " › ") };
     ui.set_board_name(name.into());
     let model = a.board_model.clone();
@@ -1620,6 +1674,27 @@ fn wire_board(app: &Shared, ui: &BoardWindow) {
         let up = up.clone();
         move |_| {
             if let Some(app) = up() {
+                app.borrow_mut().board_hit = 0;
+                refresh_board(&app);
+                let first = app.borrow().board_hits.first().cloned();
+                if let Some(p) = first {
+                    fly_to(&app, &p);
+                }
+            }
+        }
+    });
+    ui.on_other_boards({
+        let up = up.clone();
+        move || {
+            let Some(app) = up() else { return };
+            let target = app.borrow().board_others.clone();
+            let query = app.borrow().board.as_ref().map(|b| b.get_query());
+            if let (Some(f), Some(q)) = (target, query) {
+                open_board(&app, &f, None);
+                // Keep the search on the board it goes to, and fly to its first hit.
+                if let Some(b) = app.borrow().board.as_ref() {
+                    b.set_query(q);
+                }
                 app.borrow_mut().board_hit = 0;
                 refresh_board(&app);
                 let first = app.borrow().board_hits.first().cloned();
@@ -1719,12 +1794,7 @@ fn wire_board(app: &Shared, ui: &BoardWindow) {
             let a = app.borrow();
             let e = |id: &str, label: &str| MenuEntry { id: id.into(), label: t(label).into(), caption: SharedString::default(), separator: false };
             let mut items = vec![e("open", "Open as a window")];
-            for (k, name) in glasslet_memo_core::TINTS.iter().enumerate() {
-                let _ = name;
-                if k == 0 {
-                    items.push(MenuEntry { separator: true, ..Default::default() });
-                }
-            }
+            items.push(MenuEntry { separator: true, ..Default::default() });
             items.push(e("tint", "Next tint"));
             items.push(MenuEntry { separator: true, ..Default::default() });
             items.push(e("delete", "Delete"));
@@ -1861,16 +1931,28 @@ fn hide_board(app: &Shared) {
 /// The folder changed outside the app (an editor, a sync, the CLI): take
 /// it in. A file renamed outside keeps its window (same text, gone + new).
 fn apply_scan(app: &Shared) {
+    let boards_changed = app.borrow_mut().store.reload_changed_boards();
     let changes = app.borrow_mut().store.scan();
     if changes.is_empty() {
+        if boards_changed {
+            let mut a = app.borrow_mut();
+            a.list_stale = true;
+            a.board_stale = true;
+        }
         return;
     }
-    let mut added: Vec<String> = Vec::new();
-    let mut removed: Vec<String> = Vec::new();
     for c in &changes {
         match c {
-            Change::Added(p) => added.push(p.clone()),
-            Change::Removed(p) => removed.push(p.clone()),
+            Change::Added(_) => {}
+            // Renamed or moved outside: the window and its place follow.
+            Change::Renamed(from, to) => {
+                let mut a = app.borrow_mut();
+                a.prefs.rename(from, to);
+                a.prepared.remove(from);
+                if let Some(i) = a.win_of(from) {
+                    a.wins[i].path = to.clone();
+                }
+            }
             Change::Changed(p) => {
                 let i = app.borrow().win_of(p);
                 if let Some(i) = i {
@@ -1892,27 +1974,28 @@ fn apply_scan(app: &Shared) {
                     }
                 }
             }
-        }
-    }
-    // Renamed outside: same text gone from one name and new at another.
-    for r in removed {
-        let open = app.borrow().win_of(&r);
-        let Some(i) = open else {
-            app.borrow_mut().prefs.memos.remove(&r);
-            continue;
-        };
-        let text = app.borrow().wins[i].ui.get_source().to_string();
-        let twin = added.iter().position(|p| app.borrow().store.get(p).is_some_and(|m| m.text == text));
-        let mut a = app.borrow_mut();
-        if let Some(k) = twin {
-            let to = added.remove(k);
-            a.prefs.rename(&r, &to);
-            a.wins[i].path = to;
-        } else {
-            // Gone: its window goes too (it is in the trash of whoever did it).
-            let w = a.wins.remove(i);
-            let _ = w.ui.hide();
-            a.prefs.memos.remove(&r);
+            // Deleted outside. A window on the desktop never just goes: it
+            // asks (Keep mine writes it back, Load theirs closes it).
+            Change::Removed(p) => {
+                let open = app.borrow().win_of(p);
+                let mut a = app.borrow_mut();
+                a.prepared.remove(p);
+                match open {
+                    Some(i) if a.wins[i].ui.window().is_visible() || a.wins[i].dirty => {
+                        a.wins[i].held = true;
+                        a.wins[i].dirty = true;
+                        a.wins[i].ui.set_outside_change(true);
+                    }
+                    Some(i) => {
+                        let w = a.wins.remove(i);
+                        let _ = w.ui.hide();
+                        a.prefs.memos.remove(p);
+                    }
+                    None => {
+                        a.prefs.memos.remove(p);
+                    }
+                }
+            }
         }
     }
     let mut a = app.borrow_mut();
@@ -1924,40 +2007,52 @@ fn apply_scan(app: &Shared) {
 // ---------------------------------------------------------------- one instance
 
 mod instance {
+    //! One Memo per config folder: an OS lock on `instance.lock`, held while
+    //! the app runs. The system lets go of it when the app ends, also by a
+    //! crash, so a new start is never blocked and nothing is written while
+    //! it runs. A second start leaves `raise` for the first to see.
+    use std::fs::{File, OpenOptions};
     use std::path::{Path, PathBuf};
-    use std::time::{Duration, SystemTime};
 
-    /// Fresh while its app is running: the running app touches it often.
-    const FRESH: Duration = Duration::from_secs(6);
-
-    pub fn lock(dir: &Path) -> PathBuf {
-        dir.join("instance.lock")
-    }
     pub fn raise(dir: &Path) -> PathBuf {
         dir.join("raise")
     }
 
-    /// Another Memo is running (its lock is fresh).
-    pub fn running(dir: &Path) -> bool {
-        std::fs::metadata(lock(dir))
-            .and_then(|m| m.modified())
-            .ok()
-            .and_then(|t| SystemTime::now().duration_since(t).ok())
-            .is_some_and(|age| age < FRESH)
-    }
+    /// Another Memo holds the lock.
+    pub struct Busy;
 
-    pub fn touch(dir: &Path) {
+    /// The lock (None if the file cannot be made: run without one), or
+    /// Busy when another Memo holds it.
+    pub fn acquire(dir: &Path) -> Result<Option<File>, Busy> {
         let _ = std::fs::create_dir_all(dir);
-        let _ = std::fs::write(lock(dir), std::process::id().to_string());
+        let mut opts = OpenOptions::new();
+        opts.create(true).truncate(false).write(true);
+        #[cfg(windows)]
+        {
+            use std::os::windows::fs::OpenOptionsExt;
+            // No sharing: a second open fails while this one is held.
+            opts.share_mode(0);
+        }
+        let file = match opts.open(dir.join("instance.lock")) {
+            Ok(f) => f,
+            // Windows: held by the running Memo. Elsewhere: cannot tell, run.
+            Err(_) if cfg!(windows) => return Err(Busy),
+            Err(_) => return Ok(None),
+        };
+        #[cfg(unix)]
+        {
+            use std::os::fd::AsRawFd;
+            // SAFETY: flock on a descriptor this File owns.
+            if unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } != 0 {
+                return Err(Busy);
+            }
+        }
+        Ok(Some(file))
     }
 
-    pub fn release(dir: &Path) {
-        let _ = std::fs::remove_file(lock(dir));
-    }
-
-    /// Ask the running one to show its list; true when asked.
-    pub fn ask_raise(dir: &Path) -> bool {
-        std::fs::write(raise(dir), "").is_ok()
+    /// Ask the running one to show its list.
+    pub fn ask_raise(dir: &Path) {
+        let _ = std::fs::write(raise(dir), "");
     }
 
     /// Someone asked us to show the list.
@@ -1970,7 +2065,12 @@ mod autostart {
     /// Start at login, memo windows where they were (MEMO-DESIGN §2).
     #[cfg(all(unix, not(target_os = "macos")))]
     pub fn set(on: bool) {
+        // In Flatpak XDG_CONFIG_HOME is the sandbox's own; the session
+        // reads the host's ~/.config/autostart (the manifest grants
+        // --filesystem=xdg-config/autostart:create).
+        let flatpak = std::env::var_os("FLATPAK_ID").is_some();
         let Some(dir) = std::env::var_os("XDG_CONFIG_HOME")
+            .filter(|_| !flatpak)
             .map(std::path::PathBuf::from)
             .or_else(|| std::env::var_os("HOME").map(|h| std::path::PathBuf::from(h).join(".config")))
         else {
@@ -1985,19 +2085,22 @@ mod autostart {
         if super::dev_build(&exe) {
             return;
         }
-        // Flatpak and Snap start through their own launchers.
-        let exec = if std::env::var_os("FLATPAK_ID").is_some() {
-            format!("flatpak run {}", super::APP_ID)
+        // Flatpak and Snap start through their own launchers; an AppImage
+        // through its file (current_exe is inside a mount that goes away).
+        let exec = if flatpak {
+            format!("flatpak run {} --autostart", super::APP_ID)
         } else if std::env::var_os("SNAP").is_some() {
-            "glasslet-memo".into()
+            "glasslet-memo --autostart".into()
+        } else if let Some(img) = std::env::var_os("APPIMAGE") {
+            format!("\"{}\" --autostart", std::path::Path::new(&img).display())
         } else {
-            format!("\"{}\"", exe.display())
+            format!("\"{}\" --autostart", exe.display())
         };
         let text = format!(
             "[Desktop Entry]\nType=Application\nName=Glasslet Memo\nExec={exec}\nIcon={}\nX-GNOME-Autostart-enabled=true\nNoDisplay=false\n",
             super::APP_ID
         );
-        let _ = glasslet_memo_core::write_atomic(&file, text.as_bytes());
+        let _ = glasslet_memo_core::write_atomic(&file, &text);
     }
 
     #[cfg(windows)]
@@ -2009,11 +2112,14 @@ mod autostart {
             if super::dev_build(&exe) {
                 return;
             }
-            cmd.args(["add", key, "/v", "Glasslet Memo", "/t", "REG_SZ", "/d", &format!("\"{}\"", exe.display()), "/f"]);
+            cmd.args(["add", key, "/v", "Glasslet Memo", "/t", "REG_SZ", "/d", &format!("\"{}\" --autostart", exe.display()), "/f"]);
         } else {
             cmd.args(["delete", key, "/v", "Glasslet Memo", "/f"]);
         }
-        let _ = cmd.output();
+        // reg.exe is a console program: no console window flashing up.
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        let _ = cmd.creation_flags(CREATE_NO_WINDOW).output();
     }
 
     #[cfg(target_os = "macos")]
@@ -2046,17 +2152,21 @@ fn welcome_text() -> String {
 
 fn main() -> Result<(), slint::PlatformError> {
     glasslet_shell::choose_display_server();
-    glasslet_shell::window::select_renderer();
-
     let app_dir = glasslet_shell::paths::config_root().map(|r| r.join("memo"));
     let scratch = std::env::var_os("GLASSLET_CONFIG_DIR").is_some() || std::env::var_os("GLASSLET_MEMO_DIR").is_some();
-    if let Some(d) = &app_dir
-        && instance::running(d)
-    {
-        // Another Memo runs: it shows its list, we leave.
-        instance::ask_raise(d);
-        return Ok(());
-    }
+    // Held until the app ends.
+    let _lock = match &app_dir {
+        Some(d) => match instance::acquire(d) {
+            Ok(l) => l,
+            Err(instance::Busy) => {
+                // Another Memo runs: it shows its list, we leave.
+                instance::ask_raise(d);
+                return Ok(());
+            }
+        },
+        None => None,
+    };
+    glasslet_shell::window::select_renderer();
     let prefs_file = app_dir.as_ref().map(|d| d.join("settings.json"));
     let prefs = prefs_file.as_ref().and_then(|f| std::fs::read_to_string(f).ok()).map(|t| Prefs::parse(&t)).unwrap_or_default();
     let first_run = prefs_file.as_ref().is_none_or(|f| !f.exists());
@@ -2098,6 +2208,7 @@ fn main() -> Result<(), slint::PlatformError> {
         board_mover: Mover::default(),
         board_model: Rc::new(VecModel::default()),
         board_hits: Vec::new(),
+        board_others: None,
         board_hit: 0,
         prepared: HashMap::new(),
         undo: Vec::new(),
@@ -2110,9 +2221,6 @@ fn main() -> Result<(), slint::PlatformError> {
         scratch,
     }));
     wire_list(&app);
-    if let Some(d) = &app_dir {
-        instance::touch(d);
-    }
 
     // First run: one welcome memo on the desktop, and autostart as chosen.
     if first_run {
@@ -2141,6 +2249,10 @@ fn main() -> Result<(), slint::PlatformError> {
     };
     for p in &floating {
         open_memo(&app, p, false);
+    }
+    // Started at login with nothing on the desktop: nothing to show.
+    if floating.is_empty() && std::env::args().any(|a| a == "--autostart") {
+        return Ok(());
     }
     if floating.is_empty() || std::env::args().any(|a| a == "--list") {
         show_list(&app, false);
@@ -2198,20 +2310,16 @@ fn main() -> Result<(), slint::PlatformError> {
             apply_scan(&app);
             remember_geometry(&app);
             let dir = app.borrow().app_dir.clone();
-            if let Some(d) = dir {
-                instance::touch(&d);
-                if instance::take_raise(&d) {
-                    show_list(&app, false);
-                }
+            if let Some(d) = dir
+                && instance::take_raise(&d)
+            {
+                show_list(&app, false);
             }
         }
     });
 
     slint::run_event_loop_until_quit()?;
     save_all(&app);
-    if let Some(d) = &app_dir {
-        instance::release(d);
-    }
     Ok(())
 }
 

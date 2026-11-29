@@ -118,10 +118,11 @@ component Card inherits Rectangle {
         width: 18px;
         height: 18px;
         mouse-cursor: MouseCursor.nwse-resize;
+        // Never below the smallest card: no dead zone when it grows back.
         moved => {
             if (self.pressed) {
-                root.dw += self.mouse-x - self.pressed-x;
-                root.dh += self.mouse-y - self.pressed-y;
+                root.dw = max(root.dw + self.mouse-x - self.pressed-x, 80px - card.w * zoom);
+                root.dh = max(root.dh + self.mouse-y - self.pressed-y, 60px - card.h * zoom);
             }
         }
         pointer-event(e) => {
@@ -148,7 +149,7 @@ export component BoardWindow inherits Window {
     no-frame: true;
     background: transparent;
     resize-border-width: 6px;
-    min-width: 360px;
+    min-width: 560px;
     min-height: 280px;
     preferred-width: 900px;
     preferred-height: 620px;
@@ -164,6 +165,8 @@ export component BoardWindow inherits Window {
     in-out property <length> pan-y;
     in-out property <string> query;
     in property <string> hits-text;
+    in property <string> others-text;
+    callback other-boards();
     in property <string> current-path;
     in property <[MenuEntry]> popup-items;
     in-out property <bool> popup-open;
@@ -201,6 +204,11 @@ export component BoardWindow inherits Window {
         root.pan-y = y;
         land.restart();
     }
+    settle := Timer {
+        interval: 400ms;
+        running: false;
+        triggered => { self.running = false; root.view-changed(root.zoom, root.pan-x, root.pan-y); }
+    }
     land := Timer {
         interval: 320ms;
         running: false;
@@ -212,7 +220,7 @@ export component BoardWindow inherits Window {
         root.pan-x = cx - (cx - root.pan-x) * z / root.zoom;
         root.pan-y = cy - (cy - root.pan-y) * z / root.zoom;
         root.zoom = z;
-        root.view-changed(root.zoom, root.pan-x, root.pan-y);
+        settle.restart();
     }
 
     GlassPanel {
@@ -223,8 +231,8 @@ export component BoardWindow inherits Window {
             key-pressed(e) => {
                 if (e.text == Key.Escape && root.popup-open) { root.popup-open = false; return accept; }
                 if (e.modifiers.control) {
-                    if (e.text == "f") { search.focus-field(); return accept; }
-                    if (e.text == "n") { root.header("new", 0, 0); return accept; }
+                    if (e.text.to-lowercase() == "f") { search.focus-field(); return accept; }
+                    if (e.text.to-lowercase() == "n") { root.header("new", 0, 0); return accept; }
                     if (e.text == "=" || e.text == "+") { root.zoom-to(min(3, root.zoom * 1.2), board.width / 2, board.height / 2); return accept; }
                     if (e.text == "-") { root.zoom-to(max(0.25, root.zoom / 1.2), board.width / 2, board.height / 2); return accept; }
                     if (e.text == "0") { root.zoom-to(1, board.width / 2, board.height / 2); return accept; }
@@ -267,7 +275,7 @@ export component BoardWindow inherits Window {
                             alignment: center;
                             spacing: 8px;
                             search := SearchField {
-                                width: min(root.width - 420px, 280px);
+                                width: max(96px, min(root.width - 440px, 280px));
                                 text <=> root.query;
                                 placeholder: @tr("Search this board");
                                 accent: root.tint.accent;
@@ -277,6 +285,19 @@ export component BoardWindow inherits Window {
                                 escape => { root.query = ""; root.search(""); keys.focus(); }
                             }
                             Text { text: root.hits-text; color: root.tint.accent; font-size: 11px; vertical-alignment: center; }
+                            // Matches on other boards: a chip that goes there.
+                            if root.others-text != "": Rectangle {
+                                width: ot.preferred-width + 16px;
+                                height: 24px;
+                                y: 4px;
+                                border-radius: 12px;
+                                background: ott.has-hover ? root.tint.accent.with-alpha(0.5) : root.tint.accent.with-alpha(0.28);
+                                accessible-role: button;
+                                accessible-label: ot.text;
+                                accessible-action-default => { root.other-boards(); }
+                                ot := Text { text: root.others-text; color: #ffffff; font-size: 11px; horizontal-alignment: center; vertical-alignment: center; }
+                                ott := TouchArea { clicked => { root.other-boards(); } }
+                            }
                         }
                     }
                     WindowButton {
@@ -358,7 +379,8 @@ export component BoardWindow inherits Window {
                             } else {
                                 root.pan-x += e.delta-x;
                                 root.pan-y += e.delta-y;
-                                root.view-changed(root.zoom, root.pan-x, root.pan-y);
+                                // Saved once the wheel rests, not on every tick.
+                                settle.restart();
                             }
                             accept
                         }

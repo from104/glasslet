@@ -105,3 +105,9 @@ Left:
 - Dragging a card off the board onto the desktop (now: double-click or "Open as a window").
 - Light theme; changing the data folder from the settings page (settings.json `dataDir` for now); a Memo icon and packages.
 - Phase 2 per the design: lock, tag and filter syntax, board switcher thumbnails, card stacks.
+
+MEMO-REVIEW.md (Antigravity, 2026-11-29): fixed the data-loss findings (outside rename/delete, failed saves, board.json from elsewhere, rename on leave not per keystroke), paths kept inside the data folder, Windows names, the shared atomic write, md (anchors, number tags, fences, HTML, strikes), views (Ctrl+click links in auto, the render setting, the card's view), board (wheel saves once at rest, search width, resize, other-boards chip), keys (CapsLock, F1, Ctrl+T), the collapsed title, an OS lock instead of a lock file touched every 2 s, Korean typos by letters, autostart (Flatpak host path, AppImage, no console on Windows, nothing shown at login when no memo is out). Still open from it:
+- The 2 s scan runs on the UI thread (stat only for unchanged files); notify or a scan thread later. A same-size edit in the same millisecond is not seen.
+- Snap autostart (confinement), the Background portal for Flatpak instead of a filesystem grant.
+- Monitor id and pulling an off-screen window back in; Windows live resize for several windows; a tray icon.
+- Design decisions for 기현님: file name = title vs a fixed id (SUITE-PLAN), light theme or not, the lock's KEK/DEK spec, modifier-free ways to every action (CLAUDE.md chopstick rule).

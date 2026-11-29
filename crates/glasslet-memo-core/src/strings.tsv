@@ -1,5 +1,94 @@
-# English	Korean
+## English	Korean (Glasslet Memo; one table for Rust and Slint)
 New memo	새 메모
 {} memos	메모 {}장
 Untitled	제목 없음
 Board	보드
+Boards	보드
+Board view	보드로 보기
+Always on top	항상 위
+A memo is a plain .md file, a board is a folder: open them with any editor.	메모는 그냥 .md 파일, 보드는 폴더예요. 어떤 편집기로도 열 수 있어요.
+Animations	애니메이션
+Auto	자동
+Back	뒤로
+Bold	굵게
+Bold / italic	굵게 / 기울임
+Changed outside	밖에서 바뀌었어요
+Checkbox	체크박스
+Choose, open	고르기, 열기
+Clear search	검색 지우기
+Code	코드
+Conflict copy	충돌 사본
+Could not delete the memo.	메모를 지우지 못했어요.
+Could not make a board.	보드를 만들지 못했어요.
+Could not make a memo.	메모를 만들지 못했어요.
+Could not move the memo.	메모를 옮기지 못했어요.
+Could not restore the memo.	메모를 되살리지 못했어요.
+Could not save the memo.	메모를 저장하지 못했어요.
+Data folder	데이터 폴더
+Delete	삭제
+Delete for good	영구 삭제
+Delete for good?	영구 삭제할까요?
+Delete memo	메모 삭제
+Each memo is a small glass window on the desktop. It stays where you left it, also after a restart.	메모 하나하나가 바탕화면 위 작은 유리 창이에요. 다시 켜도 놓아둔 그 자리에 있어요.
+Empty the trash	휴지통 비우기
+Empty the trash?	휴지통을 비울까요?
+Every memo in the trash will be gone for good. This cannot be undone.	휴지통의 메모가 모두 영구히 사라져요. 되돌릴 수 없어요.
+Heading	제목
+Help	도움말
+Hide	숨기기
+Hide all memos	모든 메모 숨기기
+Hide memo	메모 숨기기
+How memos show	메모 보기 방식
+Keep mine	내 것 유지
+Keys in a memo	메모 창 단축키
+Keys in the list	목록 단축키
+Language	언어
+Link	링크
+Load theirs	바뀐 것 불러오기
+Memos	메모
+Menu	메뉴
+Moved to the trash	휴지통으로 옮겼어요
+Moved “{}” to the trash	“{}”을(를) 휴지통으로 옮겼어요
+Move to {}	{}(으)로 옮기기
+New board	새 보드
+Next tint	다음 색
+No memo matches	맞는 메모가 없어요
+No memos on this board. Press + to write one.	이 보드엔 메모가 없어요. + 를 눌러 써 보세요.
+No memos yet. Press + to write one.	아직 메모가 없어요. + 를 눌러 써 보세요.
+None here	여기엔 없음
+{} on other boards	다른 보드 {}장
+Open	열기
+Open as a window	창으로 열기
+Open memo list	메모 목록 열기
+Open the data folder	데이터 폴더 열기
+Put on the board	보드에 넣기
+Rename the file when the title changes	제목을 바꾸면 파일 이름도 바꾸기
+Rendered	렌더
+Restore	되살리기
+Restored “{}”	“{}”을(를) 되살렸어요
+Search	검색
+Search memos	메모 검색
+Search this board	이 보드에서 검색
+Settings	설정
+Show all memos	모든 메모 보이기
+Show on the board	보드에서 보기
+Show rendered	렌더로 보기
+Show source	원문으로 보기
+Source	원문
+Source ↔ rendered	원문 ↔ 렌더
+Start at login	로그인할 때 시작
+System	시스템
+The trash is empty.	휴지통이 비었어요.
+This memo will be gone for good. This cannot be undone.	이 메모가 영구히 사라져요. 되돌릴 수 없어요.
+Trash	휴지통
+Undo	되돌리기
+Undo delete	삭제 되돌리기
+Write something…	무엇이든 적어 보세요…
+Zoom in	확대
+Zoom out	축소
+# Welcome to Glasslet Memo	# Glasslet Memo에 오신 걸 환영해요
+Each memo is a small glass window. Type here; it saves itself.	메모 하나가 작은 유리 창이에요. 여기에 적으면 알아서 저장돼요.
+- [ ] Press + above to make the next memo	- [ ] 위의 + 를 눌러 다음 메모 만들기
+- [ ] Try … for tints and always on top	- [ ] … 에서 색과 항상 위 써 보기
+- [ ] Ctrl+E shows the memo rendered	- [ ] Ctrl+E 로 렌더 보기
+Memos are plain .md files in a folder: #tags, **bold** and checkboxes are just md.	메모는 폴더 안의 평범한 .md 파일이에요. #태그, **굵게**, 체크박스 모두 그냥 md 예요.

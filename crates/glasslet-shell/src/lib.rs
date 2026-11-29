@@ -2,6 +2,7 @@
 //! window helpers (X11, KDE, Windows), config folders and atomic saves,
 //! local time. No app logic and no Slint markup lives here.
 
+pub mod drag;
 pub mod paths;
 pub mod time;
 pub mod window;

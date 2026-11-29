@@ -221,6 +221,115 @@ pub fn tags(text: &str) -> Vec<String> {
     out
 }
 
+/// An edit: the new text and the selection after it (byte offsets).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Edit {
+    pub text: String,
+    pub anchor: usize,
+    pub cursor: usize,
+}
+
+fn clamp_char(s: &str, mut i: usize) -> usize {
+    i = i.min(s.len());
+    while !s.is_char_boundary(i) {
+        i -= 1;
+    }
+    i
+}
+
+/// Put `mark` on both sides of the selection (`**` bold, `*` italic, `` ` ``
+/// code, `~~` strike), or take it away when it is already there.
+pub fn wrap(src: &str, anchor: usize, cursor: usize, mark: &str) -> Edit {
+    let (a, b) = (clamp_char(src, anchor.min(cursor)), clamp_char(src, anchor.max(cursor)));
+    let m = mark.len();
+    if a >= m && src[..a].ends_with(mark) && src[b..].starts_with(mark) {
+        let text = format!("{}{}{}", &src[..a - m], &src[a..b], &src[b + m..]);
+        return Edit { text, anchor: a - m, cursor: b - m };
+    }
+    let text = format!("{}{mark}{}{mark}{}", &src[..a], &src[a..b], &src[b..]);
+    Edit { text, anchor: a + m, cursor: b + m }
+}
+
+/// `[selection](url)`, with the url part selected for typing.
+pub fn link(src: &str, anchor: usize, cursor: usize) -> Edit {
+    let (a, b) = (clamp_char(src, anchor.min(cursor)), clamp_char(src, anchor.max(cursor)));
+    let text = format!("{}[{}](https://){}", &src[..a], &src[a..b], &src[b..]);
+    let start = b + 3;
+    Edit { text, anchor: start, cursor: start + "https://".len() }
+}
+
+/// The byte range of the whole lines the selection touches.
+fn line_span(src: &str, a: usize, b: usize) -> (usize, usize) {
+    let start = src[..a].rfind('\n').map_or(0, |i| i + 1);
+    let end = src[b..].find('\n').map_or(src.len(), |i| b + i);
+    (start, end)
+}
+
+/// Make the selected lines checkbox items, or plain again when they all
+/// are already.
+pub fn toggle_checkbox(src: &str, anchor: usize, cursor: usize) -> Edit {
+    let (a, b) = (clamp_char(src, anchor.min(cursor)), clamp_char(src, anchor.max(cursor)));
+    let (start, end) = line_span(src, a, b);
+    let lines: Vec<&str> = src[start..end].split('\n').collect();
+    let all = lines.iter().all(|l| {
+        let (_, s) = indent_of(l);
+        bullet(s).and_then(task).is_some()
+    });
+    let changed: Vec<String> = lines
+        .iter()
+        .map(|l| {
+            let (_, s) = indent_of(l);
+            let lead = &l[..l.len() - s.len()];
+            if all {
+                let rest = bullet(s).and_then(task).map_or(s, |(_, r)| r);
+                format!("{lead}{rest}")
+            } else if let Some(rest) = bullet(s) {
+                if task(rest).is_some() { l.to_string() } else { format!("{lead}- [ ] {rest}") }
+            } else if let Some((_, rest)) = number(s) {
+                format!("{lead}- [ ] {rest}")
+            } else {
+                format!("{lead}- [ ] {s}")
+            }
+        })
+        .collect();
+    let body = changed.join("\n");
+    let text = format!("{}{}{}", &src[..start], body, &src[end..]);
+    let cur = start + body.len();
+    Edit { text, anchor: if a == b { cur } else { start }, cursor: cur }
+}
+
+/// Make the cursor's line a heading of `level` (1–3), or plain text when
+/// it already is one of that level.
+pub fn heading(src: &str, cursor: usize, level: u8) -> Edit {
+    let c = clamp_char(src, cursor);
+    let (start, end) = line_span(src, c, c);
+    let line = &src[start..end];
+    let hashes = line.bytes().take_while(|&b| b == b'#').count();
+    let rest = if (1..=6).contains(&hashes) && line[hashes..].starts_with(' ') { &line[hashes + 1..] } else { line };
+    let new = if hashes == level as usize { rest.to_string() } else { format!("{} {rest}", "#".repeat(level as usize)) };
+    let text = format!("{}{}{}", &src[..start], new, &src[end..]);
+    let cur = start + new.len();
+    Edit { text, anchor: cur, cursor: cur }
+}
+
+/// Enter pressed with the cursor at `cursor` and no selection: continue a
+/// list (or end it on an empty item). None: an ordinary new line.
+pub fn enter(src: &str, cursor: usize) -> Option<Edit> {
+    let c = clamp_char(src, cursor);
+    let (start, end) = line_span(src, c, c);
+    if c != end {
+        return None;
+    }
+    let next = continue_list(&src[start..end])?;
+    if next.is_empty() {
+        let text = format!("{}{}", &src[..start], &src[end..]);
+        return Some(Edit { text, anchor: start, cursor: start });
+    }
+    let text = format!("{}\n{next}{}", &src[..c], &src[c..]);
+    let cur = c + 1 + next.len();
+    Some(Edit { text, anchor: cur, cursor: cur })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -267,6 +376,28 @@ mod tests {
         assert_eq!(continue_list("- [ ] ").as_deref(), Some(""));
         assert_eq!(continue_list("그냥 글"), None);
         assert_eq!(continue_list("-5도"), None);
+    }
+
+    #[test]
+    fn editing() {
+        let e = wrap("ab cd", 3, 5, "**");
+        assert_eq!((e.text.as_str(), e.anchor, e.cursor), ("ab **cd**", 5, 7));
+        let back = wrap(&e.text, e.anchor, e.cursor, "**");
+        assert_eq!(back.text, "ab cd");
+        let l = link("go here", 3, 7);
+        assert_eq!(&l.text, "go [here](https://)");
+        assert_eq!(&l.text[l.anchor..l.cursor], "https://");
+        let c = toggle_checkbox("a\nb\nc", 0, 3);
+        assert_eq!(c.text, "- [ ] a\n- [ ] b\nc");
+        assert_eq!(toggle_checkbox(&c.text, 0, 9).text, "a\nb\nc");
+        assert_eq!(heading("x\ntitle", 3, 2).text, "x\n## title");
+        assert_eq!(heading("## title", 0, 2).text, "title");
+        assert_eq!(heading("# title", 0, 3).text, "### title");
+        let e = enter("- a", 3).unwrap();
+        assert_eq!((e.text.as_str(), e.cursor), ("- a\n- ", 6));
+        assert_eq!(enter("- a\n- ", 6).unwrap().text, "- a\n");
+        assert_eq!(enter("plain", 5), None);
+        assert_eq!(enter("- a", 1), None);
     }
 
     #[test]

@@ -1,6 +1,7 @@
 //! Memo's words in English and Korean (기현님: ko + en for now).
 //!
-//! `strings.tsv`: the English text is the key, then Korean. A missing
+//! `strings.tsv`: the English text is the key, then Korean (`##` starts a
+//! comment line, so a key may begin with one `#`). A missing
 //! translation falls back to English. (Calc keeps its own table in
 //! glasslet-calc-core; the Suite plan moves both into the shell later.)
 
@@ -18,7 +19,7 @@ fn table() -> &'static HashMap<&'static str, &'static str> {
     T.get_or_init(|| {
         STRINGS
             .lines()
-            .filter(|l| !l.is_empty() && !l.starts_with('#'))
+            .filter(|l| !l.is_empty() && !l.starts_with("##"))
             .filter_map(|l| {
                 let mut c = l.split('\t');
                 Some((c.next()?, c.next().filter(|k| !k.is_empty())?))
@@ -109,7 +110,7 @@ mod tests {
     #[test]
     fn every_line_has_both() {
         for (n, l) in STRINGS.lines().enumerate() {
-            if l.is_empty() || l.starts_with('#') {
+            if l.is_empty() || l.starts_with("##") {
                 continue;
             }
             let cols: Vec<&str> = l.split('\t').collect();

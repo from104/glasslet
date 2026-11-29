@@ -1,0 +1,416 @@
+// Glasslet Memo — the memo list (home, MEMO-DESIGN §3): every memo, newest
+// first, grouped by board, with instant search. Settings, the trash and
+// help are pages in this window, as Sticky Notes' are.
+
+import { GlassPanel, MoveHandle, WindowButton, PopupMenu, MenuEntry, ToastStack, Toast, ConfirmDialog, Icons, Tint, Tints, UiTxt } from "@glasslet-ui/shell.slint";
+import { Icon, IconButton, SettingsPage, SettingRow } from "@glasslet-ui/pages.slint";
+import { SearchField } from "parts.slint";
+
+// A row of the list: kind 0 memo, 1 board heading.
+export struct ListItem {
+    kind: int,
+    path: string,
+    title: styled-text,
+    plain: string,
+    snippet: styled-text,
+    date: string,
+    tint: Tint,
+    // 0 on the desktop, 1 on its board only, 2 hidden.
+    state: int,
+    conflict: bool,
+}
+
+export struct TrashRow {
+    path: string,
+    title: string,
+    snippet: string,
+    date: string,
+}
+
+component MemoRow inherits Rectangle {
+    in property <ListItem> item;
+    in property <bool> current;
+    in property <duration> fade;
+    callback open();
+    callback menu(length, length);
+    accessible-role: list-item;
+    accessible-label: item.plain + ", " + item.date;
+    accessible-action-default => { root.open(); }
+    height: max(48px, row-col.preferred-height);
+    border-radius: 12px;
+    background: rt.pressed ? #ffffff2e : rt.has-hover || current ? #ffffff1f : #ffffff0f;
+    border-width: 1px;
+    border-color: current ? item.tint.accent.with-alpha(0.7) : #ffffff1a;
+    animate background, border-color { duration: 110ms; }
+    // Appears with a short rise.
+    property <bool> shown;
+    init => { self.shown = true; }
+    opacity: shown ? 1 : 0;
+    animate opacity { duration: root.fade; easing: ease-out; }
+    // The tint as a glass strip on the left.
+    Rectangle {
+        x: 0;
+        width: 6px;
+        border-radius: 3px;
+        background: @linear-gradient(180deg, item.tint.spot-a 0%, item.tint.accent 100%);
+        opacity: item.state == 2 ? 0.45 : 1;
+    }
+    rt := TouchArea {
+        clicked => { root.open(); }
+        pointer-event(e) => {
+            if (e.button == PointerEventButton.right && e.kind == PointerEventKind.up) {
+                root.menu(self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y);
+            }
+        }
+    }
+    row-col := VerticalLayout {
+        padding-left: 16px;
+        padding-right: 10px;
+        padding-top: 8px;
+        padding-bottom: 8px;
+        spacing: 3px;
+        HorizontalLayout {
+            spacing: 6px;
+            StyledText {
+                text: item.title;
+                default-color: item.state == 2 ? #ffffffa0 : #ffffff;
+                default-font-size: 14px;
+                horizontal-stretch: 1;
+                max-lines: 1;
+            }
+            if item.conflict: Rectangle {
+                width: cf.preferred-width + 10px;
+                height: 16px;
+                border-radius: 8px;
+                background: #ef6c00cc;
+                cf := Text { text: @tr("Conflict copy"); color: #ffffff; font-size: 10px; horizontal-alignment: center; vertical-alignment: center; }
+            }
+            Text {
+                text: item.state == 0 ? "" : item.state == 1 ? "▦" : "◌";
+                color: #ffffff70;
+                font-size: 11px;
+                vertical-alignment: center;
+            }
+            Text { text: item.date; color: #ffffff80; font-size: 11px; vertical-alignment: center; }
+        }
+        StyledText {
+            text: item.snippet;
+            default-color: #ffffffa8;
+            default-font-size: 12px;
+            max-lines: 2;
+        }
+    }
+}
+
+export component ListWindow inherits Window {
+    icon: @image-url("icon.png");
+    title: "Glasslet Memo";
+    no-frame: true;
+    background: transparent;
+    resize-border-width: 6px;
+    min-width: 280px;
+    min-height: 320px;
+    preferred-width: 336px;
+    preferred-height: 600px;
+
+    in property <Tint> tint: Tints.all[10];
+    in property <float> glass-alpha: 0.86;
+    in property <bool> motion: true;
+    in property <[ListItem]> items;
+    in property <string> count;
+    in-out property <string> query;
+    in-out property <int> current: -1;
+    // "" the list, "settings", "trash", "help".
+    in-out property <string> page;
+    in property <[SettingRow]> settings;
+    in property <[TrashRow]> trash;
+    in property <string> help-text;
+    in property <[Toast]> toasts;
+    in property <[MenuEntry]> popup-items;
+    in-out property <bool> popup-open;
+    in property <length> popup-x;
+    in property <length> popup-y;
+    // A yes/no question (empty trash, delete for good); "" = none.
+    in property <string> confirm-id;
+    in property <string> confirm-title;
+    in property <string> confirm-text;
+    in-out property <bool> confirm-yes;
+
+    callback search(string);
+    callback open(string);
+    callback item-menu(string, length, length);
+    // "menu" (≡), "new", "board", "minimize", "close".
+    callback header(string, length, length);
+    callback popup-chose(string);
+    callback setting(string);
+    callback trash-action(string, string);
+    callback toast-action(int, string);
+    callback confirm-chose(bool);
+    callback move-by(length, length, bool);
+    callback key(string) -> bool;
+
+    property <duration> fade: motion ? 150ms : 0ms;
+    public function focus-search() { root.page = ""; search.focus-field(); }
+    public function focus-keys() { keys.focus(); }
+    changed confirm-id => { if (confirm-id != "") { confirm.focus-keys(); } }
+
+    GlassPanel {
+        tint: root.tint;
+        glass-alpha: root.glass-alpha;
+
+        keys := FocusScope {
+            key-pressed(e) => {
+                if (e.text == Key.Escape) {
+                    if (root.popup-open) { root.popup-open = false; return accept; }
+                    if (root.page != "") { root.page = ""; return accept; }
+                }
+                if (e.modifiers.control) {
+                    if (e.text == "f") { root.focus-search(); return accept; }
+                    if (e.text == "n") { return root.key("new") ? accept : reject; }
+                    if (e.text == "z") { return root.key("undo") ? accept : reject; }
+                    return reject;
+                }
+                if (root.page == "") {
+                    if (e.text == Key.DownArrow) { return root.key("down") ? accept : reject; }
+                    if (e.text == Key.UpArrow) { return root.key("up") ? accept : reject; }
+                    if (e.text == Key.Return) { return root.key("open") ? accept : reject; }
+                    if (e.text == Key.Delete) { return root.key("delete") ? accept : reject; }
+                    if (e.text == "/") { root.focus-search(); return accept; }
+                }
+                reject
+            }
+
+            MoveHandle { window-width: root.width; window-height: root.height; move-by(dx, dy, first) => { root.move-by(dx, dy, first); } }
+
+            VerticalLayout {
+                padding: 8px;
+                padding-bottom: 10px;
+                spacing: 8px;
+
+                // ≡ · Memo · + · board · – · ×
+                HorizontalLayout {
+                    height: 30px;
+                    spacing: 8px;
+                    padding-left: 2px;
+                    menu-btn := WindowButton {
+                        spoken: UiTxt.menu;
+                        lit: root.popup-open;
+                        accent: root.tint.accent;
+                        clicked => { root.header("menu", self.absolute-position.x + 220px, self.absolute-position.y + self.height); }
+                        Icon { x: 3px; y: 3px; width: 18px; height: 18px; d: Icons.menu; fill: #ffffffe6; }
+                    }
+                    Rectangle {
+                        horizontal-stretch: 1;
+                        MoveHandle { window-width: root.width; window-height: root.height; move-by(dx, dy, first) => { root.move-by(dx, dy, first); } }
+                        HorizontalLayout {
+                            spacing: 10px;
+                            Text {
+                                text: root.page == "settings" ? @tr("Settings") : root.page == "trash" ? @tr("Trash") : root.page == "help" ? @tr("Help") : "Memo";
+                                font-size: 12px;
+                                font-weight: 600;
+                                letter-spacing: 1.5px;
+                                color: #ffffffa6;
+                                vertical-alignment: center;
+                            }
+                            Text { text: root.page == "" ? root.count : ""; font-size: 11px; color: root.tint.accent; vertical-alignment: center; }
+                            Rectangle {}
+                        }
+                    }
+                    WindowButton {
+                        spoken: @tr("New memo");
+                        accent: root.tint.accent;
+                        clicked => { root.header("new", 0, 0); }
+                        Icon { x: 3px; y: 3px; width: 18px; height: 18px; d: Icons.add; fill: #ffffffe6; }
+                    }
+                    WindowButton {
+                        spoken: @tr("Board");
+                        accent: root.tint.accent;
+                        clicked => { root.header("board", 0, 0); }
+                        Icon { x: 4px; y: 4px; width: 16px; height: 16px; d: Icons.book; fill: #ffffffe6; }
+                    }
+                    WindowButton { text: "–"; spoken: UiTxt.minimize; accent: root.tint.accent; clicked => { root.header("minimize", 0, 0); } }
+                    WindowButton {
+                        spoken: UiTxt.close;
+                        danger: true;
+                        accent: root.tint.accent;
+                        clicked => { root.header("close", 0, 0); }
+                        Icon { x: 5px; y: 5px; width: 14px; height: 14px; d: Icons.close; fill: #ffffffd9; }
+                    }
+                }
+
+                // The pages slide over the list.
+                Rectangle {
+                    vertical-stretch: 1;
+                    clip: true;
+
+                    // The list.
+                    list-page := VerticalLayout {
+                        x: root.page == "" ? 0px : -24px;
+                        animate x { duration: root.fade; easing: ease-out; }
+                        opacity: root.page == "" ? 1 : 0;
+                        visible: self.opacity > 0.01;
+                        animate opacity { duration: root.fade; easing: ease-out; }
+                        spacing: 8px;
+                        search := SearchField {
+                            text <=> root.query;
+                            placeholder: @tr("Search memos");
+                            accent: root.tint.accent;
+                            edited(q) => { root.search(q); }
+                            accepted => { root.key("open"); }
+                            down => { root.key("down"); keys.focus(); }
+                            escape => { if (root.query != "") { root.query = ""; root.search(""); } else { keys.focus(); } }
+                        }
+                        Flickable {
+                            vertical-stretch: 1;
+                            content-height: list-col.preferred-height;
+                            list-col := VerticalLayout {
+                                width: parent.width;
+                                spacing: 6px;
+                                alignment: start;
+                                for it[i] in root.items: VerticalLayout {
+                                    if it.kind == 1: Text {
+                                        height: 22px;
+                                        text: it.plain;
+                                        color: root.tint.accent.brighter(0.3);
+                                        font-size: 11px;
+                                        font-weight: 600;
+                                        letter-spacing: 1px;
+                                        vertical-alignment: bottom;
+                                    }
+                                    if it.kind == 0: MemoRow {
+                                        item: it;
+                                        current: i == root.current;
+                                        fade: root.fade;
+                                        open => { root.current = i; root.open(it.path); }
+                                        menu(x, y) => { root.current = i; root.item-menu(it.path, x, y); }
+                                    }
+                                }
+                            }
+                        }
+                        if root.items.length == 0: Text {
+                            text: root.query != "" ? @tr("No memo matches") : @tr("No memos yet. Press + to write one.");
+                            color: #ffffff90;
+                            font-size: 13px;
+                            horizontal-alignment: center;
+                            wrap: word-wrap;
+                        }
+                    }
+
+                    // Settings.
+                    if root.page == "settings": SettingsPage {
+                        rows: root.settings;
+                        accent: root.tint.accent;
+                        chose(id) => { root.setting(id); }
+                    }
+
+                    // The trash.
+                    if root.page == "trash": VerticalLayout {
+                        spacing: 6px;
+                        HorizontalLayout {
+                            alignment: end;
+                            if root.trash.length > 0: Rectangle {
+                                width: et.preferred-width + 20px;
+                                height: 28px;
+                                border-radius: 8px;
+                                background: ett.has-hover ? #ff5f6d55 : #ffffff14;
+                                et := Text { text: @tr("Empty the trash"); color: #ff9aa2; font-size: 12px; horizontal-alignment: center; vertical-alignment: center; }
+                                ett := TouchArea { clicked => { root.trash-action("empty", ""); } }
+                            }
+                        }
+                        Flickable {
+                            vertical-stretch: 1;
+                            content-height: trash-col.preferred-height;
+                            trash-col := VerticalLayout {
+                                width: parent.width;
+                                spacing: 6px;
+                                alignment: start;
+                                for r in root.trash: Rectangle {
+                                    height: 58px;
+                                    border-radius: 12px;
+                                    background: #ffffff0f;
+                                    border-width: 1px;
+                                    border-color: #ffffff1a;
+                                    HorizontalLayout {
+                                        padding: 8px;
+                                        padding-left: 12px;
+                                        spacing: 6px;
+                                        VerticalLayout {
+                                            horizontal-stretch: 1;
+                                            spacing: 2px;
+                                            Text { text: r.title; color: #ffffff; font-size: 13px; overflow: elide; }
+                                            Text { text: r.date + "  " + r.snippet; color: #ffffff90; font-size: 11px; overflow: elide; }
+                                        }
+                                        IconButton {
+                                            icon: Icons.undo;
+                                            spoken: @tr("Restore");
+                                            accent: root.tint.accent;
+                                            clicked => { root.trash-action("restore", r.path); }
+                                        }
+                                        IconButton {
+                                            icon: Icons.delete;
+                                            spoken: @tr("Delete for good");
+                                            accent: root.tint.accent;
+                                            clicked => { root.trash-action("purge", r.path); }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        if root.trash.length == 0: Text {
+                            text: @tr("The trash is empty.");
+                            color: #ffffff90;
+                            font-size: 13px;
+                            horizontal-alignment: center;
+                        }
+                    }
+
+                    // Help.
+                    if root.page == "help": Flickable {
+                        content-height: help.preferred-height + 16px;
+                        help := Text {
+                            x: 6px;
+                            width: parent.width - 12px;
+                            text: root.help-text;
+                            color: #ffffffd9;
+                            font-size: 13px;
+                            wrap: word-wrap;
+                        }
+                    }
+                }
+            }
+
+            ToastStack {
+                fade: root.fade;
+                toasts: root.toasts;
+                area-width: root.width;
+                action(id, a) => { root.toast-action(id, a); }
+            }
+
+            if root.popup-open: TouchArea { clicked => { root.popup-open = false; } }
+            PopupMenu {
+                tint: root.tint;
+                fade: root.fade;
+                open: root.popup-open;
+                items: root.popup-items;
+                at-x: root.popup-x;
+                at-y: root.popup-y;
+                area-width: root.width;
+                area-height: root.height;
+                chose(id) => { root.popup-open = false; root.popup-chose(id); }
+            }
+
+            if root.confirm-id != "": Rectangle { background: #00000060; TouchArea {} }
+            confirm := ConfirmDialog {
+                tint: root.tint;
+                fade: root.fade;
+                open: root.confirm-id != "";
+                title: root.confirm-title;
+                text: root.confirm-text;
+                yes <=> root.confirm-yes;
+                area-width: root.width;
+                area-height: root.height;
+                chose(y) => { root.confirm-chose(y); }
+            }
+        }
+    }
+}

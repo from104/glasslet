@@ -248,6 +248,45 @@ export component MemoWindow inherits Window {
                 height: parent.height - 48px - 10px;
                 visible: parent.height > 120px;
 
+                // A right press: undo, cut, copy, paste, select all, as in any
+                // text field. In the rendered views they act on the whole
+                // memo (its source, unseen).
+                ContextMenuArea {
+                    Menu {
+                        MenuItem { title: @tr("Undo"); enabled: !root.read-only; activated => { editor.undo(); } }
+                        MenuSeparator {}
+                        MenuItem { title: @tr("Cut"); enabled: !root.read-only && root.show-source; activated => { editor.cut(); } }
+                        MenuItem {
+                            title: @tr("Copy");
+                            activated => {
+                                if (root.show-source && editor.has-selection) {
+                                    editor.copy();
+                                } else {
+                                    editor.select-all();
+                                    editor.copy();
+                                    editor.clear-selection();
+                                }
+                            }
+                        }
+                        MenuItem {
+                            title: @tr("Paste");
+                            enabled: !root.read-only;
+                            activated => {
+                                if (!root.show-source) { root.focus-editor(); }
+                                editor.paste();
+                            }
+                        }
+                        MenuSeparator {}
+                        MenuItem {
+                            title: @tr("Select all");
+                            activated => {
+                                if (!root.show-source) { root.focus-editor(); }
+                                editor.select-all();
+                            }
+                        }
+                    }
+
+
                 // Source: what is typed is what is saved.
                 // (Only faded, never hidden: a hidden input cannot take focus.)
                 src-flick := Flickable {
@@ -353,6 +392,7 @@ export component MemoWindow inherits Window {
                     color: #ffffff60;
                     font-size: 14px;
                     vertical-alignment: top;
+                }
                 }
             }
 

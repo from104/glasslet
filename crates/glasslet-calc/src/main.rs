@@ -2450,6 +2450,23 @@ fn main() -> Result<(), slint::PlatformError> {
     // It needs the platform that AppWindow::new() starts, and must come
     // before the window is shown.
     slint::set_xdg_app_id("io.github.from104.glasslet.calc")?;
+    // The desktop's sticky Ctrl/Alt reach the keys (Slint follows only key
+    // presses), and leaving the window closes its pop-ups.
+    {
+        use slint::winit_030::WinitWindowAccessor;
+        use slint::winit_030::winit::event::WindowEvent;
+        let weak = ui.as_weak();
+        let mut mods = glasslet_shell::window::OsModifiers::default();
+        ui.window().on_winit_window_event(move |w, ev| {
+            mods.handle(w, ev);
+            if matches!(ev, WindowEvent::Focused(false))
+                && let Some(ui) = weak.upgrade()
+            {
+                ui.invoke_close_popups();
+            }
+            slint::winit_030::EventResult::Propagate
+        });
+    }
     let app = Rc::new(RefCell::new(App::load()));
     let debug = std::env::var_os("GLASSLET_DEBUG_KEYS").is_some();
     if let Some((w, h)) = app.borrow().prefs.window {

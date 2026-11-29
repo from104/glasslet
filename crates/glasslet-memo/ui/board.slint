@@ -3,7 +3,7 @@
 // it, the cork to pan; the wheel pans, Ctrl+wheel zooms. Search lights the
 // matching cards and dims the rest; Enter flies to the next one.
 
-import { GlassPanel, MoveHandle, WindowButton, PopupMenu, MenuEntry, Icons, Tint, Tints, UiTxt } from "@glasslet-ui/shell.slint";
+import { GlassPanel, MoveHandle, WindowButton, PopupMenu, MenuEntry, ToastStack, Toast, Icons, Tint, Tints, UiTxt } from "@glasslet-ui/shell.slint";
 import { Icon } from "@glasslet-ui/pages.slint";
 import { MdView, MdLine, SearchField } from "parts.slint";
 
@@ -171,6 +171,9 @@ export component BoardWindow inherits Window {
     in property <string> hits-text;
     in property <string> others-text;
     callback other-boards();
+    // The same toasts as the list (a card deleted here gets its Undo here).
+    in property <[Toast]> toasts;
+    callback toast-action(int, string);
     in property <string> current-path;
     in property <[MenuEntry]> popup-items;
     in-out property <bool> popup-open;
@@ -418,6 +421,15 @@ export component BoardWindow inherits Window {
                 }
             }
 
+            ToastStack {
+                fade: root.fade;
+                toasts: root.toasts;
+                area-width: root.width;
+                area-height: root.height;
+                at-bottom: true;
+                action(id, a) => { root.toast-action(id, a); }
+            }
+
             // Below the header, so its buttons still work while the menu is open.
             if root.popup-open: TouchArea { y: 44px; height: parent.height - 44px; clicked => { root.popup-open = false; } }
             PopupMenu {
@@ -429,7 +441,8 @@ export component BoardWindow inherits Window {
                 at-y: root.popup-y;
                 area-width: root.width;
                 area-height: root.height;
-                chose(id) => { root.popup-open = false; root.popup-chose(id); }
+                chose(id) => { root.popup-open = false; keys.focus(); root.popup-chose(id); }
+                dismiss => { root.popup-open = false; keys.focus(); }
             }
         }
     }

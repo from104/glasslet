@@ -558,6 +558,13 @@ export component AppWindow inherits Window {
         { id: "go:help", icon: Icons.help, label: Txt.help, caption: Txt.cap-help, key: "F1" },
         { id: "go:about", icon: Icons.info, label: Txt.about, caption: Txt.cap-about, key: "F2" },
     ];
+    // Every pop-up closes: a title-band button pressed, the window left.
+    public function close-popups() {
+        root.menu-open = false;
+        root.tint-open = false;
+        root.glass-bar-open = false;
+        root.popup-open = false;
+    }
     public function open-menu() {
         menu-open = !menu-open;
         menu-hi = 0;
@@ -674,11 +681,11 @@ export component AppWindow inherits Window {
                     on-top: root.on-top;
                     window-width: root.width;
                     window-height: root.height;
-                    menu-clicked => { root.glass-bar-open = false; root.tint-open = false; root.open-menu(); }
-                    glass-clicked => { root.glass-bar-open = !root.glass-bar-open; root.tint-open = false; root.menu-open = false; }
-                    pin-clicked => { root.press("pin"); fs.focus(); }
-                    minimize => { root.window-minimize(); }
-                    close => { root.window-close(); }
+                    menu-clicked => { root.glass-bar-open = false; root.tint-open = false; root.popup-open = false; root.open-menu(); }
+                    glass-clicked => { let open = !root.glass-bar-open; root.close-popups(); root.glass-bar-open = open; }
+                    pin-clicked => { root.close-popups(); root.press("pin"); fs.focus(); }
+                    minimize => { root.close-popups(); root.window-minimize(); }
+                    close => { root.close-popups(); root.window-close(); }
                     move-by(dx, dy, first) => { root.move-by(dx, dy, first); }
                 }
 
@@ -869,7 +876,11 @@ export component AppWindow inherits Window {
 
 
             // The drop-down menus; a click elsewhere closes them.
+            // Below the title band, so its buttons still work while a pop-up
+            // is open (they close it themselves).
             if menu-open || tint-open: TouchArea {
+                y: 40px;
+                height: parent.height - 40px;
                 clicked => { root.menu-open = false; root.tint-open = false; fs.focus(); }
             }
             menu-keys := WindowMenu {
@@ -885,6 +896,8 @@ export component AppWindow inherits Window {
 
             // Pop-up menu (result field, history item), QCalc's q-menu.
             if popup-open: TouchArea {
+                y: 40px;
+                height: parent.height - 40px;
                 clicked => { root.popup-open = false; fs.focus(); }
             }
             PopupMenu {
@@ -897,11 +910,14 @@ export component AppWindow inherits Window {
                 area-width: parent.width;
                 area-height: parent.height;
                 chose(id) => { root.popup-open = false; root.popup-chose(id); fs.focus(); }
+                dismiss => { root.popup-open = false; fs.focus(); }
             }
 
             // The glass bar: tint, opacity slider and always on top, right under
             // its title-bar button.
             if glass-bar-open: TouchArea {
+                y: 40px;
+                height: parent.height - 40px;
                 clicked => { root.glass-bar-open = false; root.tint-open = false; fs.focus(); }
             }
             GlassBar {

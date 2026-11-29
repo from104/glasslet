@@ -2,7 +2,7 @@
 // first, grouped by board, with instant search. Settings, the trash and
 // help are pages in this window, as Sticky Notes' are.
 
-import { GlassPanel, MoveHandle, WindowButton, PopupMenu, MenuEntry, ToastStack, Toast, ConfirmDialog, Icons, Tint, Tints, UiTxt } from "@glasslet-ui/shell.slint";
+import { GlassPanel, MoveHandle, WindowButton, PopupMenu, MenuEntry, WindowMenu, WindowMenuItem, ToastStack, Toast, ConfirmDialog, Icons, Tint, Tints, UiTxt } from "@glasslet-ui/shell.slint";
 import { Icon, IconButton, SettingsPage, SettingRow } from "@glasslet-ui/pages.slint";
 import { SearchField, MemoIcons } from "parts.slint";
 
@@ -153,6 +153,10 @@ export component ListWindow inherits Window {
     // "menu" (≡), "new", "board", "minimize", "close".
     callback header(string, length, length);
     callback popup-chose(string);
+    // The ≡ menu (Calc's window menu: icons, keys, ↑ ↓ Enter Esc).
+    in-out property <bool> menu-open;
+    property <int> menu-hi;
+    callback menu-pick(string);
     callback setting(string);
     callback trash-action(string, string);
     callback toast-action(int, string);
@@ -173,6 +177,7 @@ export component ListWindow inherits Window {
             key-pressed(e) => {
                 if (e.text == Key.F1) { return root.key("help") ? accept : reject; }
                 if (e.text == Key.Escape) {
+                    if (root.menu-open) { root.menu-open = false; return accept; }
                     if (root.popup-open) { root.popup-open = false; return accept; }
                     if (root.page != "") { root.page = ""; return accept; }
                 }
@@ -209,14 +214,17 @@ export component ListWindow inherits Window {
                     // ≡ on the list; ← back to it on a page (settings, trash, help).
                     menu-btn := WindowButton {
                         spoken: root.page != "" ? @tr("Back") : UiTxt.menu;
-                        lit: root.popup-open;
+                        lit: root.menu-open;
                         accent: root.tint.accent;
                         clicked => {
                             if (root.page != "") {
                                 root.page = "";
                                 keys.focus();
                             } else {
-                                root.header("menu", self.absolute-position.x + 220px, self.absolute-position.y + self.height);
+                                root.popup-open = false;
+                                root.menu-open = !root.menu-open;
+                                root.menu-hi = 0;
+                                if (root.menu-open) { wmenu.focus(); } else { keys.focus(); }
                             }
                         }
                         Icon {
@@ -429,7 +437,31 @@ export component ListWindow inherits Window {
                 fade: root.fade;
                 toasts: root.toasts;
                 area-width: root.width;
+                // At the foot: the search field and page buttons stay free.
+                area-height: root.height;
+                at-bottom: true;
                 action(id, a) => { root.toast-action(id, a); }
+            }
+
+            if root.menu-open: TouchArea { y: 40px; height: parent.height - 40px; clicked => { root.menu-open = false; keys.focus(); } }
+            wmenu := WindowMenu {
+                tint: root.tint;
+                fade: root.fade;
+                open: root.menu-open;
+                current: "";
+                hi <=> root.menu-hi;
+                items: [
+                    { id: "new", icon: Icons.add, label: @tr("New memo"), key: "Ctrl+N" },
+                    { id: "new-board", icon: Icons.book, label: @tr("New board"), key: "" },
+                    { id: "board", icon: Icons.book, label: @tr("Board view"), key: "" },
+                    { id: "show-all", icon: Icons.article, label: @tr("Show all memos"), key: "", group: true },
+                    { id: "hide-all", icon: Icons.minimize, label: @tr("Hide all memos"), key: "" },
+                    { id: "trash", icon: Icons.delete, label: @tr("Trash"), key: "", group: true },
+                    { id: "settings", icon: Icons.settings, label: @tr("Settings"), key: "" },
+                    { id: "help", icon: Icons.help, label: @tr("Help"), key: "F1" },
+                ];
+                pick(id) => { root.menu-open = false; keys.focus(); root.menu-pick(id); }
+                dismiss => { root.menu-open = false; keys.focus(); }
             }
 
             // Below the header, so its buttons still work while the menu is open.
@@ -443,7 +475,8 @@ export component ListWindow inherits Window {
                 at-y: root.popup-y;
                 area-width: root.width;
                 area-height: root.height;
-                chose(id) => { root.popup-open = false; root.popup-chose(id); }
+                chose(id) => { root.popup-open = false; keys.focus(); root.popup-chose(id); }
+                dismiss => { root.popup-open = false; keys.focus(); }
             }
 
             if root.confirm-id != "": Rectangle { background: #00000060; TouchArea {} }

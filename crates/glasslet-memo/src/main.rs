@@ -187,9 +187,14 @@ impl App {
         self.show_toasts();
     }
 
+    /// Toasts show in the list and on the board (wherever the user is).
     fn show_toasts(&self) {
         let v: Vec<Toast> = self.toasts.iter().map(|t| t.toast.clone()).collect();
-        self.list.set_toasts(ModelRc::new(VecModel::from(v)));
+        let model = ModelRc::new(VecModel::from(v));
+        self.list.set_toasts(model.clone());
+        if let Some(b) = &self.board {
+            b.set_toasts(model);
+        }
     }
 }
 
@@ -224,7 +229,17 @@ fn open_memo(app: &Shared, path: &str, focus: bool) {
     }
     if focus {
         bring_to_front(ui.window());
-        ui.invoke_focus_editor();
+        // Live view: it opens rendered; an empty memo starts on its first
+        // line. Other views: the source editor, ready to type.
+        if ui.get_view_mode() == "live" && !ui.get_read_only() {
+            if ui.get_source().trim().is_empty() {
+                line_start(&ui, 0, 0);
+            } else {
+                ui.invoke_focus_keys();
+            }
+        } else {
+            ui.invoke_focus_editor();
+        }
     }
     let mut a = app.borrow_mut();
     a.list_stale = true;
@@ -1078,6 +1093,7 @@ fn delete_memo(app: &Shared, id: i32) {
     save_win_as(app, i, held, false);
     let mut a = app.borrow_mut();
     let path = a.wins[i].path.clone();
+    let label = memo_label(&a, &path);
     match a.store.trash(&path) {
         Ok(tr) => {
             a.undo.push(tr.clone());
@@ -1088,18 +1104,18 @@ fn delete_memo(app: &Shared, id: i32) {
             let ui = a.wins[i].ui.clone_strong();
             ui.set_menu_open(false);
             ui.set_deleted(true);
-            if a.list.window().is_visible() {
-                a.toast(&tf("Moved \u{201c}{}\u{201d} to the trash", &[&short_title(&path)]), 2, "undo");
+            if a.list.window().is_visible() || a.board.as_ref().is_some_and(|b| b.window().is_visible()) {
+                a.toast(&tf("Moved \u{201c}{}\u{201d} to the trash", &[&label]), 2, "undo");
             }
         }
         Err(_) => a.toast(t("Could not delete the memo."), 1, ""),
     }
 }
 
-fn short_title(path: &str) -> String {
-    let name = path.rsplit('/').next().unwrap_or(path);
-    let stem = name.strip_suffix(".md").unwrap_or(name);
-    if stem.chars().count() > 24 { stem.chars().take(23).collect::<String>() + "…" } else { stem.to_string() }
+/// What a toast calls a memo: its title (the file name is an id).
+fn memo_label(a: &App, path: &str) -> String {
+    let title = a.store.get(path).map(|m| m.title()).filter(|t| !t.is_empty()).unwrap_or_else(|| t("Untitled").to_string());
+    if title.chars().count() > 24 { title.chars().take(23).collect::<String>() + "…" } else { title }
 }
 
 /// Undo the last delete (Ctrl+Z, a toast's Undo): every memo it took.
@@ -1492,9 +1508,13 @@ fn delete_many(app: &Shared, paths: &[String]) {
     }
     let mut done = 0;
     for p in paths {
-        // An open window just closes (its Undo is the list's).
-        let open = app.borrow().win_of(p).map(|i| app.borrow().wins[i].id);
-        if let Some(id) = open {
+        // An open window saves what is typed (that is what goes to the
+        // trash and what Undo brings back), then closes.
+        let open = app.borrow().win_of(p);
+        if let Some(i) = open {
+            let held = app.borrow().wins[i].held;
+            save_win_as(app, i, held, false);
+            let id = app.borrow().wins[i].id;
             close_win(app, id);
         }
         let r = app.borrow_mut().store.trash(p);
@@ -1683,6 +1703,7 @@ fn delete_path(app: &Shared, path: &str) {
         delete_memo(app, id);
         return;
     }
+    let label = memo_label(&app.borrow(), path);
     let r = app.borrow_mut().store.trash(path);
     let mut a = app.borrow_mut();
     match r {
@@ -1691,7 +1712,7 @@ fn delete_path(app: &Shared, path: &str) {
             a.save_prefs();
             a.undo.push(tr);
             a.undo_groups.push(1);
-            a.toast(&tf("Moved \u{201c}{}\u{201d} to the trash", &[&short_title(path)]), 2, "undo");
+            a.toast(&tf("Moved \u{201c}{}\u{201d} to the trash", &[&label]), 2, "undo");
             a.list_stale = true;
             a.board_stale = true;
         }
@@ -1875,7 +1896,8 @@ fn trash_action(app: &Shared, action: &str, path: &str) {
             let r = app.borrow_mut().store.restore(path);
             match r {
                 Ok(p) => {
-                    app.borrow_mut().toast(&tf("Restored \u{201c}{}\u{201d}", &[&short_title(&p)]), 0, "");
+                    let label = memo_label(&app.borrow(), &p);
+                    app.borrow_mut().toast(&tf("Restored \u{201c}{}\u{201d}", &[&label]), 0, "");
                     // Back on the desktop if that is where it was.
                     let floating = app.borrow().prefs.memos.get(path).is_some_and(|m| m.state == WinState::Float);
                     app.borrow_mut().prefs.rename(path, &p);
@@ -2008,6 +2030,7 @@ fn wire_list(app: &Shared) {
         move || {
             if let Some(ui) = weak.upgrade() {
                 ui.set_popup_open(false);
+                ui.set_menu_open(false);
             }
         }
     });
@@ -2052,6 +2075,7 @@ fn wire_list(app: &Shared) {
             let Some(app) = up() else { return };
             let was_open = app.borrow().list.get_popup_open();
             app.borrow().list.set_popup_open(false);
+            app.borrow().list.set_menu_open(false);
             match what.as_str() {
                 "menu" if was_open => {}
                 "menu" => list_menu(&app, x, y),
@@ -2086,6 +2110,15 @@ fn wire_list(app: &Shared) {
             }
         }
     });
+    ui.on_menu_pick({
+        let up = up.clone();
+        move |id| {
+            if let Some(app) = up() {
+                app.borrow_mut().popup_target = "menu".into();
+                list_popup(&app, &id);
+            }
+        }
+    });
     ui.on_setting({
         let up = up.clone();
         move |id| {
@@ -2104,11 +2137,9 @@ fn wire_list(app: &Shared) {
     });
     ui.on_toast_action({
         let up = up.clone();
-        move |_, action| {
-            if let Some(app) = up()
-                && action == "undo"
-            {
-                undo_delete(&app);
+        move |id, action| {
+            if let Some(app) = up() {
+                toast_action(&app, id, &action);
             }
         }
     });
@@ -2153,6 +2184,18 @@ fn make_tray(app: &Shared) -> Option<MemoTray> {
         }
     });
     Some(tray)
+}
+
+/// A toast's button: its action (Undo), or × (no action): it goes.
+fn toast_action(app: &Shared, id: i32, action: &str) {
+    {
+        let mut a = app.borrow_mut();
+        a.toasts.iter_mut().filter(|t| t.toast.id == id).for_each(|t| t.toast.leaving = true);
+        a.show_toasts();
+    }
+    if action == "undo" {
+        undo_delete(app);
+    }
 }
 
 fn hide_list(app: &Shared) {
@@ -2359,6 +2402,14 @@ fn wire_board(app: &Shared, ui: &BoardWindow) {
                 if let Some(p) = first {
                     fly_to(&app, &p);
                 }
+            }
+        }
+    });
+    ui.on_toast_action({
+        let up = up.clone();
+        move |id, action| {
+            if let Some(app) = up() {
+                toast_action(&app, id, &action);
             }
         }
     });

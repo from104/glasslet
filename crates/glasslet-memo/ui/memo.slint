@@ -53,6 +53,15 @@ export component MemoWindow inherits Window {
     // This memo is in a board (not on the desktop).
     in property <bool> in-board;
     property <bool> board-pick;
+    // The … menu's keys: ↑ ↓ over its four lines, Enter, Esc.
+    property <int> menu-hi: -1;
+    changed menu-open => { if (menu-open) { root.menu-hi = -1; menu-keys.focus(); } else if (menu-keys.has-focus) { keys.focus(); } }
+    function menu-act(k: int) {
+        if (k == 0) { root.menu-open = false; root.saving-as = true; name-field.text = root.memo-title; name-field.focus(); name-field.select-all(); }
+        if (k == 1) { root.menu-chose("list"); }
+        if (k == 2) { root.board-pick = !root.board-pick; }
+        if (k == 3) { root.menu-chose("delete"); }
+    }
     // A short note at the bottom: a failed save (red), or where a copy
     // went (notice-ok, green).
     in property <string> notice;
@@ -73,6 +82,7 @@ export component MemoWindow inherits Window {
     out property <bool> has-selection: editor.has-selection;
     public function context-action(id: string) {
         root.ctx-open = false;
+        if (root.show-source) { editor.focus(); }
         if (id == "undo") { editor.undo(); }
         if (id == "cut") { editor.cut(); }
         if (id == "copy") {
@@ -166,6 +176,7 @@ export component MemoWindow inherits Window {
     public function focus-keys() { keys.focus(); }
     // Every pop-up closes (a band button pressed, the window left).
     public function close-popups() {
+        root.saving-as = false;
         root.menu-open = false;
         root.glass-open = false;
         root.ctx-open = false;
@@ -513,6 +524,9 @@ export component MemoWindow inherits Window {
                 cf := Text { text: @tr("Conflict copy"); color: #ffffff; font-size: 10px; horizontal-alignment: center; vertical-alignment: center; }
             }
 
+            // A press outside "Save as" leaves it (as Esc and × do).
+            if root.saving-as: TouchArea { y: 46px; height: parent.height - 46px; clicked => { root.saving-as = false; } }
+
             // Save as: the name, the first line to start with. Enter saves,
             // Esc leaves it.
             Rectangle {
@@ -520,7 +534,7 @@ export component MemoWindow inherits Window {
                 y: parent.height - self.height - 8px + (root.saving-as ? 0px : 8px);
                 animate y { duration: root.fade; easing: ease-out; }
                 width: parent.width - 20px;
-                height: 66px;
+                height: 70px;
                 opacity: root.saving-as ? 1 : 0;
                 visible: self.opacity > 0.01;
                 animate opacity { duration: root.fade; easing: ease-out; }
@@ -530,11 +544,25 @@ export component MemoWindow inherits Window {
                 border-color: root.tint.accent.with-alpha(0.7);
                 drop-shadow-blur: 12px;
                 drop-shadow-color: #00000080;
-                TouchArea {}
+                TouchArea { enabled: root.saving-as; }
                 VerticalLayout {
                     padding: 8px;
                     spacing: 6px;
-                    Text { text: @tr("Save a copy as (in Downloads)"); color: #ffffffb0; font-size: 11px; }
+                    HorizontalLayout {
+                        Text { text: @tr("Save a copy as (in Downloads)"); color: #ffffffb0; font-size: 11px; vertical-alignment: center; horizontal-stretch: 1; }
+                        // × leaves it without saving.
+                        Rectangle {
+                            width: 18px;
+                            height: 18px;
+                            border-radius: 9px;
+                            background: sx.has-hover ? #ffffff33 : transparent;
+                            accessible-role: button;
+                            accessible-label: @tr("Cancel");
+                            accessible-action-default => { root.saving-as = false; }
+                            Icon { x: 3px; y: 3px; width: 12px; height: 12px; d: Icons.close; fill: #ffffffc0; }
+                            sx := TouchArea { enabled: root.saving-as; clicked => { root.saving-as = false; editor.focus(); } }
+                        }
+                    }
                     HorizontalLayout {
                         spacing: 6px;
                         Rectangle {
@@ -564,7 +592,7 @@ export component MemoWindow inherits Window {
                             accessible-role: button;
                             accessible-label: sv.text;
                             sv := Text { text: @tr("Save"); color: #ffffff; font-size: 12px; horizontal-alignment: center; vertical-alignment: center; }
-                            svt := TouchArea { clicked => { root.saving-as = false; root.save-as(name-field.text); } }
+                            svt := TouchArea { enabled: root.saving-as; clicked => { root.saving-as = false; root.save-as(name-field.text); } }
                         }
                     }
                 }
@@ -577,7 +605,7 @@ export component MemoWindow inherits Window {
                 animate opacity { duration: root.fade; easing: ease-out; }
                 border-radius: 22px;
                 background: #000000a0;
-                TouchArea {}
+                TouchArea { enabled: root.deleted; }
                 VerticalLayout {
                     alignment: center;
                     spacing: 10px;
@@ -596,7 +624,7 @@ export component MemoWindow inherits Window {
                             accessible-label: ut.text;
                             accessible-action-default => { root.undo-delete(); }
                             ut := Text { text: @tr("Undo"); color: #ffffff; font-size: 13px; font-weight: 700; horizontal-alignment: center; vertical-alignment: center; }
-                            utt := TouchArea { clicked => { root.undo-delete(); } }
+                            utt := TouchArea { enabled: root.deleted; clicked => { root.undo-delete(); } }
                         }
                     }
                 }
@@ -625,7 +653,7 @@ export component MemoWindow inherits Window {
                 drop-shadow-blur: 14px;
                 drop-shadow-offset-y: 4px;
                 drop-shadow-color: #00000080;
-                TouchArea {}
+                TouchArea { enabled: root.glass-open; }
                 tint-row := HorizontalLayout {
                     x: 2px;
                     y: 2px;
@@ -633,6 +661,7 @@ export component MemoWindow inherits Window {
                     padding: 7px;
                     spacing: 5px;
                     for t[i] in root.memo-tints: Swatch {
+                        enabled: root.glass-open;
                         tint: t;
                         current: i == root.tint-pick;
                         spoken: t.name;
@@ -672,6 +701,7 @@ export component MemoWindow inherits Window {
                         vertical-alignment: center;
                     }
                     TouchArea {
+                        enabled: root.glass-open;
                         x: parent.track-x - 8px;
                         width: parent.track-w + 16px;
                         function at(x: length) -> float { return Math.clamp(0.3 + 0.7 * (x - 8px) / (self.width - 16px), 0.3, 1.0); }
@@ -696,6 +726,7 @@ export component MemoWindow inherits Window {
                 area-width: root.width;
                 area-height: root.height;
                 chose(id) => { root.context-action(id); }
+                dismiss => { root.ctx-open = false; keys.focus(); }
             }
 
             // The … menu: view, save as, list, board, delete.
@@ -704,6 +735,16 @@ export component MemoWindow inherits Window {
                 y: 46px;
                 height: parent.height - 46px;
                 clicked => { root.menu-open = false; }
+            }
+            menu-keys := FocusScope {
+                enabled: root.menu-open;
+                capture-key-pressed(e) => {
+                    if (e.text == Key.DownArrow) { root.menu-hi = Math.mod(root.menu-hi + 1, 4); return accept; }
+                    if (e.text == Key.UpArrow) { root.menu-hi = Math.mod(root.menu-hi + 3, 4); return accept; }
+                    if (e.text == Key.Return && root.menu-hi >= 0) { root.menu-act(root.menu-hi); return accept; }
+                    if (e.text == Key.Escape) { root.menu-open = false; keys.focus(); return accept; }
+                    reject
+                }
             }
             menu := Rectangle {
                 x: parent.width - self.width - 8px;
@@ -722,7 +763,7 @@ export component MemoWindow inherits Window {
                 drop-shadow-blur: 16px;
                 drop-shadow-offset-y: 6px;
                 drop-shadow-color: #00000080;
-                TouchArea {}
+                TouchArea { enabled: root.menu-open; }
                 // A long basket list scrolls inside the menu.
                 Flickable {
                 content-height: menu-col.preferred-height;
@@ -731,6 +772,8 @@ export component MemoWindow inherits Window {
                     padding: 6px;
                     spacing: 2px;
                     MenuLine {
+                        lit: root.menu-hi == 0;
+                        enabled: root.menu-open;
                         icon: Icons.download;
                         label: @tr("Save as…");
                         accent: root.tint.accent;
@@ -743,12 +786,16 @@ export component MemoWindow inherits Window {
                         }
                     }
                     MenuLine {
+                        lit: root.menu-hi == 1;
+                        enabled: root.menu-open;
                         icon: Icons.list;
                         label: @tr("Open memo list");
                         accent: root.tint.accent;
                         clicked => { root.menu-chose("list"); }
                     }
                     MenuLine {
+                        lit: root.menu-hi == 2;
+                        enabled: root.menu-open;
                         icon: Icons.book;
                         label: root.in-board ? @tr("Move to…") : @tr("Put on a board");
                         key: root.board-pick ? "▴" : "▾";
@@ -758,11 +805,13 @@ export component MemoWindow inherits Window {
                     if root.board-pick: VerticalLayout {
                         padding-left: 18px;
                         for b in root.baskets: MenuLine {
+                            enabled: root.menu-open;
                             label: b.label;
                             accent: root.tint.accent;
                             clicked => { root.board-pick = false; root.menu-chose(b.id); }
                         }
                         MenuLine {
+                        enabled: root.menu-open;
                             icon: Icons.add;
                             label: @tr("New board");
                             accent: root.tint.accent;
@@ -771,6 +820,8 @@ export component MemoWindow inherits Window {
                     }
                     Rectangle { height: 1px; background: #ffffff26; }
                     MenuLine {
+                        lit: root.menu-hi == 3;
+                        enabled: root.menu-open;
                         icon: Icons.delete;
                         label: @tr("Delete memo");
                         key: "Ctrl+D";

@@ -425,7 +425,7 @@ export component WindowMenu inherits FocusScope {
                 accessible-role: list-item;
                 accessible-label: it.label + (it.caption != "" ? ", " + it.caption : "") + ", " + it.key;
                 accessible-action-default => { root.pick(it.id); }
-                mt := TouchArea { clicked => { root.pick(it.id); } }
+                mt := TouchArea { enabled: root.open; clicked => { root.pick(it.id); } }
                 HorizontalLayout {
                     padding-left: 12px;
                     spacing: 14px;
@@ -457,6 +457,24 @@ export component PopupMenu inherits Rectangle {
     in property <length> area-width;
     in property <length> area-height;
     callback chose(string);
+    // Esc: the app closes it.
+    callback dismiss;
+    // The entry the keys are on (↑ ↓, Enter); -1 before any key.
+    in-out property <int> hi: -1;
+    changed open => {
+        if (open) {
+            root.hi = -1;
+            menu-keys.focus();
+        }
+    }
+    // One step through the entries, over a line between groups.
+    function step(d: int) {
+        let n = root.items.length;
+        if (n == 0) { return; }
+        let from = root.hi < 0 ? (d > 0 ? -1 : n) : root.hi;
+        let i = Math.mod(from + d + n, n);
+        root.hi = root.items[i].separator ? Math.mod(i + d + n, n) : i;
+    }
 
     x: min(max(8px, at-x - self.width), area-width - self.width - 8px);
     y: min(at-y + 6px, area-height - self.height - 8px) + (open ? 0px : -6px);
@@ -475,22 +493,32 @@ export component PopupMenu inherits Rectangle {
     drop-shadow-blur: 16px;
     drop-shadow-offset-y: 6px;
     drop-shadow-color: #00000080;
+    menu-keys := FocusScope {
+        enabled: root.open;
+        capture-key-pressed(e) => {
+            if (e.text == Key.DownArrow) { root.step(1); return accept; }
+            if (e.text == Key.UpArrow) { root.step(-1); return accept; }
+            if (e.text == Key.Return && root.hi >= 0) { root.chose(root.items[root.hi].id); return accept; }
+            if (e.text == Key.Escape) { root.dismiss(); return accept; }
+            reject
+        }
+    }
     Flickable {
     content-height: pop-col.preferred-height;
     pop-col := VerticalLayout {
         width: parent.width;
         padding: 6px;
         accessible-role: list;
-        for it in items: VerticalLayout {
+        for it[i] in items: VerticalLayout {
             if it.separator: Rectangle { height: 9px; Rectangle { y: 4px; height: 1px; background: #ffffff26; } }
             if !it.separator: Rectangle {
                 height: it.caption != "" ? 46px : 34px;
                 border-radius: 6px;
-                background: pt.has-hover ? #ffffff1f : transparent;
+                background: i == root.hi ? tint.accent.with-alpha(0.3) : pt.has-hover ? #ffffff1f : transparent;
                 accessible-role: list-item;
                 accessible-label: it.label + (it.caption != "" ? ", " + it.caption : "");
                 accessible-action-default => { root.chose(it.id); }
-                pt := TouchArea { clicked => { root.chose(it.id); } }
+                pt := TouchArea { enabled: root.open; clicked => { root.chose(it.id); } }
                 VerticalLayout {
                     padding-left: 10px;
                     padding-right: 10px;
@@ -540,7 +568,7 @@ export component GlassBar inherits Rectangle {
     drop-shadow-color: #00000080;
     accessible-role: groupbox;
     accessible-label: UiTxt.glass-controls;
-    TouchArea {}
+    TouchArea { enabled: root.open; }
     glass-row := HorizontalLayout {
         padding-left: 8px;
         padding-right: 8px;
@@ -571,7 +599,7 @@ export component GlassBar inherits Rectangle {
                     accessible-label: UiTxt.glass-opacity;
                     accessible-action-default => { root.step-opacity(); }
                     Icon { x: 3px; y: 3px; d: Icons.opacity; width: 16px; height: 16px; fill: tint.accent.brighter(0.3); }
-                    op-step := TouchArea { clicked => { root.step-opacity(); } }
+                    op-step := TouchArea { enabled: root.open; clicked => { root.step-opacity(); } }
                 }
             }
             op-track := Rectangle {
@@ -596,7 +624,7 @@ export component GlassBar inherits Rectangle {
                     drop-shadow-blur: 3px;
                     drop-shadow-color: #00000066;
                 }
-                op-ta := TouchArea {
+                op-ta := TouchArea { enabled: root.open;
                     function apply() {
                         root.set-opacity(Math.round(30 + 70 * Math.clamp(self.mouse-x / self.width, 0, 1)));
                     }
@@ -646,7 +674,7 @@ export component TintList inherits Rectangle {
             accessible-role: list-item;
             accessible-label: i < names.length ? names[i] : tt.name;
             accessible-action-default => { root.chose(i); }
-            tta := TouchArea { clicked => { root.chose(i); } }
+            tta := TouchArea { enabled: root.open; clicked => { root.chose(i); } }
             HorizontalLayout {
                 padding-left: 10px;
                 spacing: 12px;
@@ -701,7 +729,7 @@ export component ConfirmDialog inherits Rectangle {
     drop-shadow-color: #00000099;
     accessible-role: groupbox;
     accessible-label: root.title;
-    TouchArea {}
+    TouchArea { enabled: root.open; }
     conf-col := VerticalLayout {
         padding: 18px;
         padding-bottom: 10px;
@@ -731,7 +759,7 @@ export component ConfirmDialog inherits Rectangle {
                     accessible-label: b.label;
                     accessible-action-default => { root.chose(b.yes); }
                     bl := Text { text: b.label; color: tint.accent.brighter(0.4); font-size: 14px; font-weight: 600; horizontal-alignment: center; vertical-alignment: center; }
-                    bt := TouchArea { clicked => { root.chose(b.yes); } }
+                    bt := TouchArea { enabled: root.open; clicked => { root.chose(b.yes); } }
                 }
             }
         }
@@ -804,11 +832,15 @@ export component ToastStack inherits VerticalLayout {
     in property <duration> fade;
     in property <[Toast]> toasts;
     in property <length> area-width;
+    // At the window's foot instead of under the title (Memo: the search
+    // field and page buttons stay free).
+    in property <bool> at-bottom;
+    in property <length> area-height;
     // A toast's action button (Undo): its id and action.
     callback action(int, string);
 
     x: (area-width - self.width) / 2;
-    y: 40px;
+    y: at-bottom ? area-height - self.height - 14px : 40px;
     width: min(area-width - 32px, 340px);
     height: self.preferred-height;
     spacing: 6px;
@@ -833,6 +865,7 @@ export component ToastStack inherits VerticalLayout {
             spacing: 8px;
             tl := Text { text: t.text; color: #ffffff; font-size: 13px; wrap: word-wrap; vertical-alignment: center; horizontal-alignment: center; }
             if t.action != "": Rectangle {
+                // (its action button)
                 width: at.preferred-width + 20px;
                 border-radius: 6px;
                 background: ab.has-hover ? #ffffff33 : transparent;
@@ -841,6 +874,17 @@ export component ToastStack inherits VerticalLayout {
                 accessible-action-default => { root.action(t.id, t.action); }
                 at := Text { text: UiTxt.undo; color: #ffffff; font-size: 13px; font-weight: 700; horizontal-alignment: center; vertical-alignment: center; }
                 ab := TouchArea { clicked => { root.action(t.id, t.action); } }
+            }
+            // × lets it go (action "": nothing else happens).
+            Rectangle {
+                width: 26px;
+                border-radius: 6px;
+                background: xt.has-hover ? #ffffff33 : transparent;
+                accessible-role: button;
+                accessible-label: UiTxt.close;
+                accessible-action-default => { root.action(t.id, ""); }
+                Icon { x: 6px; y: (parent.height - 14px) / 2; width: 14px; height: 14px; d: Icons.close; fill: #ffffffd9; }
+                xt := TouchArea { clicked => { root.action(t.id, ""); } }
             }
         }
     }

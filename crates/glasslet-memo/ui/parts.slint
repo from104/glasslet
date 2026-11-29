@@ -220,6 +220,8 @@ export component Swatch inherits Rectangle {
     in property <Tint> tint;
     in property <bool> current;
     in property <string> spoken;
+    // False while its pop-up fades out: no presses then.
+    in property <bool> enabled: true;
     callback clicked;
     accessible-role: button;
     accessible-label: spoken;
@@ -233,7 +235,7 @@ export component Swatch inherits Rectangle {
     border-color: current ? #ffffff : st.has-hover ? #ffffffb0 : #ffffff40;
     animate border-color { duration: 110ms; }
     if current: Icon { x: 5px; y: 5px; width: 16px; height: 16px; d: Icons.check; fill: #ffffff; }
-    st := TouchArea { clicked => { root.clicked(); } }
+    st := TouchArea { enabled: root.enabled; clicked => { root.clicked(); } }
 }
 
 // A search field on glass, with its icon and a clear button.
@@ -310,6 +312,10 @@ export component MenuLine inherits Rectangle {
     in property <bool> show-check;
     in property <bool> danger;
     in property <color> accent;
+    // False while its pop-up fades out: no presses then.
+    in property <bool> enabled: true;
+    // The keys are on it (↑ ↓ in its menu).
+    in property <bool> lit;
     callback clicked;
     accessible-role: button;
     accessible-label: label;
@@ -317,7 +323,7 @@ export component MenuLine inherits Rectangle {
     accessible-action-default => { root.clicked(); }
     height: 34px;
     border-radius: 7px;
-    background: mt.has-hover ? (danger ? #ff5f6d40 : #ffffff1f) : transparent;
+    background: root.lit ? accent.with-alpha(0.3) : mt.has-hover ? (danger ? #ff5f6d40 : #ffffff1f) : transparent;
     animate background { duration: 100ms; }
     HorizontalLayout {
         padding-left: 8px;
@@ -346,5 +352,5 @@ export component MenuLine inherits Rectangle {
             }
         }
     }
-    mt := TouchArea { clicked => { root.clicked(); } }
+    mt := TouchArea { enabled: root.enabled; clicked => { root.clicked(); } }
 }

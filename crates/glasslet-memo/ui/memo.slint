@@ -64,6 +64,19 @@ export component MemoWindow inherits Window {
     in property <string> edit-text;
     in property <int> edit-cursor;
     callback line-start(int, int);
+    // Source view: its lines (the left margin selects them whole) and where
+    // each lies, measured by a hidden copy laid out like the editor.
+    in property <[string]> src-lines;
+    callback row-geom(int, length, length);
+    // "down" / "move" in the margin, at a y in the source's own space.
+    callback gutter(string, length);
+    out property <length> editor-h: editor.preferred-height;
+    out property <length> rows-h: rows-layout.preferred-height;
+    // A y in the editor to the same place in the hidden copy (a Text's
+    // lines are a little taller than a TextInput's; the wrapping is alike).
+    function to-rows(y: length) -> length {
+        return editor.preferred-height > 0 ? y * rows-layout.preferred-height / editor.preferred-height : y;
+    }
     callback line-edited(string);
     callback line-key(string, int, int) -> bool;
     property <bool> saving-as;
@@ -242,6 +255,26 @@ export component MemoWindow inherits Window {
                     animate opacity { duration: root.fade; }
                     content-height: max(self.height, editor.preferred-height + 8px);
                     content-width: self.width;
+                    // The same lines, laid out as the editor lays them out
+                    // (same width, font and wrap), unseen: their places tell
+                    // which line the margin's pointer is on.
+                    rows-layout := VerticalLayout {
+                        x: 0;
+                        y: 0;
+                        width: editor.width;
+                        // Its own height, not stretched to the editor's.
+                        height: self.preferred-height;
+                        alignment: start;
+                        for ln[i] in root.src-lines: Text {
+                            text: ln == "" ? " " : ln;
+                            wrap: word-wrap;
+                            font-size: 14px;
+                            color: transparent;
+                            init => { root.row-geom(i, self.y, self.height); }
+                            changed y => { root.row-geom(i, self.y, self.height); }
+                            changed height => { root.row-geom(i, self.y, self.height); }
+                        }
+                    }
                     editor := TextInput {
                         width: src-flick.width - 6px;
                         height: max(src-flick.height, self.preferred-height + 8px);
@@ -321,6 +354,26 @@ export component MemoWindow inherits Window {
                     font-size: 14px;
                     vertical-alignment: top;
                 }
+            }
+
+            // The left margin of the source: a press selects the whole line,
+            // a drag selects lines.
+            if root.show-source: TouchArea {
+                x: 0;
+                y: body.y;
+                width: body.x + 1px;
+                height: body.height;
+                mouse-cursor: MouseCursor.default;
+                pointer-event(e) => {
+                    if (e.kind == PointerEventKind.down && e.button == PointerEventButton.left) {
+                        root.gutter("down", root.to-rows(self.mouse-y - src-flick.content-y));
+                    }
+                    // The release's place counts too (the last move may not have come).
+                    if (e.kind == PointerEventKind.up && e.button == PointerEventButton.left) {
+                        root.gutter("move", root.to-rows(self.mouse-y - src-flick.content-y));
+                    }
+                }
+                moved => { if (self.pressed) { root.gutter("move", root.to-rows(self.mouse-y - src-flick.content-y)); } }
             }
 
             // The selection's small bar (bold, code, link, checkbox).

@@ -40,6 +40,10 @@ struct Win {
     held: bool,
     /// The last save failed: tried again a little later, said in the window.
     failed: bool,
+    /// Source view: where each source line lies (y, height), and the line
+    /// a margin drag started on.
+    rows: Vec<(f32, f32)>,
+    gutter_from: usize,
     /// Deleted, showing Undo until this time.
     deleted: Option<(Instant, Trashed)>,
 }
@@ -298,6 +302,7 @@ fn make_win(app: &Shared, path: &str) -> Option<usize> {
         ui.set_lines(view::md_lines(&memo.text, tint.accent, 400));
         ui.set_tint(tint);
         ui.set_source(memo.text.clone().into());
+        sync_src_lines(&ui);
         ui.set_memo_title(memo.title().into());
         ui.set_read_only(memo.lossy);
         ui.set_conflict(memo.conflict);
@@ -311,7 +316,7 @@ fn make_win(app: &Shared, path: &str) -> Option<usize> {
         }
         let (w, h) = p.size.or_else(|| card.as_ref().map(|c| (c.w as u32, c.h as u32 + 30))).unwrap_or((260, 240));
         ui.window().set_size(slint::LogicalSize::new(w.max(200) as f32, h.max(110) as f32));
-        a.wins.push(Win { id, path: path.into(), ui: ui.clone_strong(), mover: Mover::default(), dirty: false, edited_at: Instant::now(), held: false, failed: false, deleted: None });
+        a.wins.push(Win { id, path: path.into(), ui: ui.clone_strong(), mover: Mover::default(), dirty: false, edited_at: Instant::now(), held: false, failed: false, rows: Vec::new(), gutter_from: 0, deleted: None });
     }
     wire_memo(app, &ui, id);
     let i = app.borrow().win(id);
@@ -337,6 +342,7 @@ fn wire_memo(app: &Shared, ui: &MemoWindow, id: i32) {
             with_win(&weak, id, |a, i| {
                 a.wins[i].dirty = true;
                 a.wins[i].edited_at = Instant::now();
+                sync_src_lines(&a.wins[i].ui);
             })
         }
     });
@@ -395,6 +401,37 @@ fn wire_memo(app: &Shared, ui: &MemoWindow, id: i32) {
                     }
                 }
             });
+        }
+    });
+    ui.on_row_geom({
+        let weak = weak.clone();
+        move |k, y, h| {
+            with_win(&weak, id, |a, i| {
+                let rows = &mut a.wins[i].rows;
+                let k = k.max(0) as usize;
+                if rows.len() <= k {
+                    rows.resize(k + 1, (0.0, 0.0));
+                }
+                rows[k] = (y, h);
+                if std::env::var_os("GLASSLET_DEBUG_KEYS").is_some() {
+                    eprintln!("row {k}: y {y} h {h}");
+                }
+            })
+        }
+    });
+    ui.on_gutter({
+        let weak = weak.clone();
+        move |kind, y| {
+            if let Some(app) = weak.upgrade() {
+                if std::env::var_os("GLASSLET_DEBUG_KEYS").is_some() {
+                    let i = app.borrow().win(id);
+                    if let Some(i) = i {
+                        let a = app.borrow();
+                        eprintln!("gutter {kind} y {y} editor {} rows {} rows {:?}", a.wins[i].ui.get_editor_h(), a.wins[i].ui.get_rows_h(), a.wins[i].rows);
+                    }
+                }
+                gutter(&app, id, &kind, y);
+            }
         }
     });
     ui.on_line_start({
@@ -575,6 +612,7 @@ fn wire_memo(app: &Shared, ui: &MemoWindow, id: i32) {
                 ui.set_source(text.clone().into());
                 ui.set_edit_line(-1);
                 ui.set_lines(view::md_lines(&text, ui.get_tint().accent, 400));
+                sync_src_lines(&ui);
                 let mut a = app.borrow_mut();
                 a.wins[i].dirty = false;
                 a.wins[i].held = false;
@@ -589,6 +627,46 @@ fn wire_memo(app: &Shared, ui: &MemoWindow, id: i32) {
     });
 }
 
+// ---------------------------------------------------------------- the source's margin
+
+/// The source view's lines for its margin (kept with the text).
+fn sync_src_lines(ui: &MemoWindow) {
+    let src = ui.get_source();
+    let lines: Vec<SharedString> = md::source_lines(&src).into_iter().map(SharedString::from).collect();
+    ui.set_src_lines(ModelRc::new(VecModel::from(lines)));
+}
+
+/// A press or drag in the margin at `y`: whole lines selected, from the
+/// line the press was on to the one under the pointer.
+fn gutter(app: &Shared, id: i32, kind: &str, y: f32) {
+    let i = app.borrow().win(id);
+    let Some(i) = i else { return };
+    let (ui, row) = {
+        let a = app.borrow();
+        let w = &a.wins[i];
+        let n = w.rows.len();
+        let row = w.rows.iter().position(|(ry, rh)| y < ry + rh).unwrap_or(n.saturating_sub(1));
+        (w.ui.clone_strong(), row)
+    };
+    if kind == "down" {
+        app.borrow_mut().wins[i].gutter_from = row;
+    }
+    let from = app.borrow().wins[i].gutter_from;
+    let (a, b) = (from.min(row), from.max(row));
+    // Byte offsets of each line's start.
+    let src = ui.get_source();
+    let starts: Vec<usize> = std::iter::once(0).chain(src.match_indices('\n').map(|(k, _)| k + 1)).collect();
+    let start = starts.get(a).copied().unwrap_or(src.len());
+    let end = starts.get(b + 1).copied().unwrap_or(src.len());
+    ui.invoke_focus_editor();
+    // Dragging up keeps the cursor at the top, as a selection does.
+    if row < from {
+        ui.invoke_select(end as i32, start as i32);
+    } else {
+        ui.invoke_select(start as i32, end as i32);
+    }
+}
+
 // ---------------------------------------------------------------- live editing
 
 /// The live view's lines: rendered, with a row for the line being edited.
@@ -596,6 +674,7 @@ fn live_relines(ui: &MemoWindow) {
     let l = ui.get_edit_line();
     let edit = (l >= 0 && ui.get_view_mode() == "live").then_some(l as usize);
     ui.set_lines(view::md_lines_with(&ui.get_source(), ui.get_tint().accent, 400, edit));
+    sync_src_lines(ui);
 }
 
 /// Start editing source line `line` (-1: the last) with the cursor at
@@ -737,6 +816,7 @@ fn memo_command(app: &Shared, id: i32, cmd: &str, anchor: usize, cursor: usize) 
     };
     let Some(e) = edit else { return false };
     ui.set_source(e.text.into());
+    sync_src_lines(&ui);
     ui.invoke_select(e.anchor as i32, e.cursor as i32);
     let mut a = app.borrow_mut();
     a.wins[i].dirty = true;
@@ -2313,6 +2393,7 @@ fn apply_scan(app: &Shared, started: Instant, listing: glasslet_memo_core::store
                         ui.set_source(text.clone().into());
                         ui.set_edit_line(-1);
                 ui.set_lines(view::md_lines(&text, ui.get_tint().accent, 400));
+                sync_src_lines(&ui);
                         ui.set_memo_title(glasslet_memo_core::names::title_of(&text).into());
                     }
                 }

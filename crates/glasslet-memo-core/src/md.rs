@@ -21,6 +21,69 @@ pub enum Kind {
     Code,
     Fence,
     Rule,
+    /// A row of a GFM table: its cells (inline md), whether it is the
+    /// header, and each column's alignment.
+    TableRow { cells: Vec<String>, header: bool, align: Vec<Align> },
+    /// The `|---|:--:|` line under a table's header.
+    TableSep,
+}
+
+/// A table column's alignment, from its separator (`:--`, `:-:`, `--:`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Align {
+    Left,
+    Center,
+    Right,
+}
+
+/// The cells of a table line: split on `|` that are not escaped (`\|`)
+/// or in a code span; the outer pipes are optional.
+pub fn table_cells(line: &str) -> Vec<String> {
+    let t = line.trim();
+    let t = t.strip_prefix('|').unwrap_or(t);
+    let t = if t.ends_with('|') && !t.ends_with("\\|") { &t[..t.len() - 1] } else { t };
+    let mut cells = Vec::new();
+    let mut cur = String::new();
+    let mut code = false;
+    let mut prev = ' ';
+    for c in t.chars() {
+        if c == '`' {
+            code = !code;
+        }
+        if c == '|' && !code && prev != '\\' {
+            cells.push(cur.trim().to_string());
+            cur.clear();
+        } else {
+            cur.push(c);
+        }
+        prev = c;
+    }
+    cells.push(cur.trim().to_string());
+    cells
+}
+
+/// A separator line: every cell is dashes with optional colons; Some with
+/// the alignments.
+fn table_sep(line: &str) -> Option<Vec<Align>> {
+    if !line.contains('-') || !line.contains('|') && line.trim().chars().filter(|c| *c == '-').count() < 3 {
+        return None;
+    }
+    let cells = table_cells(line);
+    cells
+        .iter()
+        .map(|c| {
+            let c = c.trim();
+            let inner = c.trim_start_matches(':').trim_end_matches(':');
+            if inner.is_empty() || !inner.chars().all(|ch| ch == '-') {
+                return None;
+            }
+            Some(match (c.starts_with(':'), c.ends_with(':')) {
+                (true, true) => Align::Center,
+                (false, true) => Align::Right,
+                _ => Align::Left,
+            })
+        })
+        .collect()
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -97,6 +160,9 @@ pub fn blocks(src: &str) -> Vec<Block> {
     // The open fence: its letter and length (CommonMark: closed only by the
     // same letter, at least as many).
     let mut fence: Option<(char, usize)> = None;
+    let lines: Vec<&str> = src.lines().collect();
+    // The table in progress: its alignments (None: not in a table).
+    let mut table: Option<Vec<Align>> = None;
     for (n, raw) in src.lines().enumerate() {
         let raw = raw.strip_suffix('\r').unwrap_or(raw);
         let (indent, s) = indent_of(raw);
@@ -119,6 +185,30 @@ pub fn blocks(src: &str) -> Vec<Block> {
         if fence.is_some() {
             out.push(Block { kind: Kind::Code, indent: 0, line: n, text: raw.to_string() });
             continue;
+        }
+        // GFM tables: a header line with pipes, then a separator, then
+        // rows with pipes.
+        if let Some(align) = &table {
+            if matches!(out.last(), Some(Block { kind: Kind::TableRow { header: true, .. }, .. })) && table_sep(s).is_some() {
+                out.push(b(Kind::TableSep, s));
+                continue;
+            }
+            if s.contains('|') {
+                let align = align.clone();
+                out.push(b(Kind::TableRow { cells: table_cells(s), header: false, align }, s));
+                continue;
+            }
+            table = None;
+        } else if s.contains('|')
+            && let Some(align) = lines.get(n + 1).and_then(|next| table_sep(next.strip_suffix('\r').unwrap_or(next)))
+            && align.len() == table_cells(s).len()
+        {
+            out.push(b(Kind::TableRow { cells: table_cells(s), header: true, align: align.clone() }, s));
+            table = Some(align);
+            continue;
+        }
+        if table.is_some() {
+            table = None;
         }
         if s.is_empty() {
             out.push(b(Kind::Blank, ""));
@@ -420,6 +510,28 @@ mod tests {
         assert_eq!(first_link("see [doc](https://a.b/#c) and x"), "https://a.b/#c");
         assert_eq!(first_link("go https://x.kr/a?b=1 now"), "https://x.kr/a?b=1");
         assert_eq!(first_link("plain"), "");
+    }
+
+    #[test]
+    fn tables() {
+        let src = "앞\n| 이름 | 값 |\n|:--|--:|\n| a | **1** |\n| `x|y` | 2 \\| 3 |\n뒤";
+        let b = blocks(src);
+        assert_eq!(b[0].kind, Kind::Text);
+        match &b[1].kind {
+            Kind::TableRow { cells, header, align } => {
+                assert_eq!(cells, &vec!["이름".to_string(), "값".to_string()]);
+                assert!(*header);
+                assert_eq!(align, &vec![Align::Left, Align::Right]);
+            }
+            k => panic!("{k:?}"),
+        }
+        assert_eq!(b[2].kind, Kind::TableSep);
+        assert!(matches!(&b[3].kind, Kind::TableRow { header: false, cells, .. } if cells[1] == "**1**"));
+        assert!(matches!(&b[4].kind, Kind::TableRow { cells, .. } if cells == &vec!["`x|y`".to_string(), "2 \\| 3".to_string()]));
+        assert_eq!(b[5].kind, Kind::Text);
+        // A lone line with a pipe is not a table.
+        assert_eq!(blocks("a | b\nc")[0].kind, Kind::Text);
+        assert_eq!(b.iter().map(|x| x.line).collect::<Vec<_>>(), vec![0, 1, 2, 3, 4, 5]);
     }
 
     #[test]

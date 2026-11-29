@@ -25,6 +25,10 @@ export struct MdLine {
     plain: string,
     // The line's first link (Ctrl+click opens it where a press edits).
     link: string,
+    // A table row (kind 10, level 1 = header; kind 11 = the |---| line):
+    // its cells and each column's alignment (0 left, 1 centre, 2 right).
+    cells: [styled-text],
+    aligns: [int],
 }
 
 // A memo's rendered md, line by line, as typed. Checkboxes tick; links
@@ -85,6 +89,34 @@ export component MdView inherits VerticalLayout {
             Rectangle { y: 6px; height: 1px; background: #ffffff40; }
         }
         if l.kind == 1: Rectangle { height: 8px * font-scale; }
+        // A table row: cells of equal width, lines between them; the header
+        // a little brighter. The |---| line is the header's lower edge.
+        if l.kind == 10: Rectangle {
+            horizontal-stretch: 1;
+            min-height: row.preferred-height;
+            background: l.level == 1 ? #ffffff1f : #ffffff0a;
+            border-width: 1px;
+            border-color: #ffffff2a;
+            row := HorizontalLayout {
+                for c[k] in l.cells: Rectangle {
+                    horizontal-stretch: 1;
+                    min-height: cell-text.preferred-height + 8px;
+                    cell-text := StyledText {
+                        x: 6px;
+                        width: parent.width - 12px;
+                        y: 4px;
+                        text: c;
+                        horizontal-alignment: k < l.aligns.length && l.aligns[k] == 1 ? TextHorizontalAlignment.center : k < l.aligns.length && l.aligns[k] == 2 ? TextHorizontalAlignment.right : TextHorizontalAlignment.left;
+                        default-color: #fffffff0;
+                        default-font-size: 13px * font-scale;
+                        link-color: accent.brighter(0.5);
+                    }
+                    if k > 0: Rectangle { x: 0; width: 1px; background: #ffffff2a; }
+                }
+            }
+            if root.edit-on-click: TouchArea { mouse-cursor: MouseCursor.text; clicked => { root.edit(); } }
+        }
+        if l.kind == 11: Rectangle { height: 2px; background: accent.with-alpha(0.6); horizontal-stretch: 1; }
         if l.kind == 7 || l.kind == 8: Rectangle {
             background: #00000040;
             border-radius: l.kind == 8 ? 0px : 0px;

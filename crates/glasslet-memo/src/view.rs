@@ -23,8 +23,29 @@ pub fn md_lines(text: &str, accent: slint::Color, max: usize) -> ModelRc<MdLine>
                 Kind::Code => (7, 0, false, String::new()),
                 Kind::Fence => (8, 0, false, String::new()),
                 Kind::Rule => (9, 0, false, String::new()),
+                // level 1 = the header row.
+                Kind::TableRow { header, .. } => (10, i32::from(*header), false, String::new()),
+                Kind::TableSep => (11, 0, false, String::new()),
             };
-            let styled = if matches!(b.kind, Kind::Code | Kind::Fence | Kind::Blank | Kind::Rule) {
+            // A cell is inline only: a leading "-", "1." or "#" is a letter,
+            // not a list or heading.
+            let inline_styled = |text: &str| {
+                let lead = text.starts_with(['-', '*', '+', '#', '>']) || text.split_once('.').is_some_and(|(n, _)| !n.is_empty() && n.chars().all(|c| c.is_ascii_digit()));
+                let md_text = if lead { format!("\\{text}") } else { text.to_string() };
+                StyledText::from_markdown(&md::inline_with_tags(&md_text, &tag)).unwrap_or_else(|_| StyledText::from_plain_text(text))
+            };
+            let (cells, aligns): (Vec<StyledText>, Vec<i32>) = match &b.kind {
+                Kind::TableRow { cells, align, .. } => (
+                    cells.iter().map(|c| inline_styled(c)).collect(),
+                    (0..cells.len()).map(|k| match align.get(k) {
+                        Some(md::Align::Center) => 1,
+                        Some(md::Align::Right) => 2,
+                        _ => 0,
+                    }).collect(),
+                ),
+                _ => (Vec::new(), Vec::new()),
+            };
+            let styled = if matches!(b.kind, Kind::Code | Kind::Fence | Kind::Blank | Kind::Rule | Kind::TableRow { .. } | Kind::TableSep) {
                 StyledText::default()
             } else {
                 let mut inline = md::inline_with_tags(&b.text, &tag);
@@ -44,6 +65,8 @@ pub fn md_lines(text: &str, accent: slint::Color, max: usize) -> ModelRc<MdLine>
                 text: styled,
                 link: if matches!(b.kind, Kind::Code | Kind::Fence) { SharedString::default() } else { md::first_link(&b.text).into() },
                 plain: b.text.into(),
+                cells: ModelRc::new(VecModel::from(cells)),
+                aligns: ModelRc::new(VecModel::from(aligns)),
             }
         })
         .collect();
@@ -192,5 +215,11 @@ mod tests {
         let m = md_lines("# 제목\n- [x] *끝*\n```\n<b>\n```\n| a | b |\n> 인용\n1) 하나\n***", slint::Color::from_rgb_u8(1, 2, 3), 100);
         use slint::Model;
         assert_eq!(m.row_count(), 9);
+        let t = md_lines("| a | **b** |\n|---|:-:|\n| 1 | 2 |", slint::Color::from_rgb_u8(1, 2, 3), 100);
+        let rows: Vec<MdLine> = (0..t.row_count()).filter_map(|i| t.row_data(i)).collect();
+        assert_eq!(rows.iter().map(|r| r.kind).collect::<Vec<_>>(), vec![10, 11, 10]);
+        assert_eq!(rows[0].level, 1);
+        assert_eq!(rows[2].cells.row_count(), 2);
+        assert_eq!(rows[0].aligns.row_data(1), Some(1));
     }
 }

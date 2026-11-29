@@ -30,7 +30,9 @@ export component MemoWindow inherits Window {
     in property <bool> read-only;
     in-out property <string> source;
     in property <string> memo-title;
-    // "auto": source while focused, rendered when not; "source"; "render".
+    // "live": rendered, the pressed line edited as source in place (like
+    // Obsidian's live preview); "auto": source while focused, rendered
+    // when not; "source"; "render".
     in property <string> view-mode: "auto";
     // This memo's own toggle (Ctrl+E): true = rendered.
     in-out property <bool> rendered;
@@ -52,6 +54,13 @@ export component MemoWindow inherits Window {
     in property <bool> notice-ok;
     // "Save as": a named copy (the memo itself has no name, only an id).
     callback save-as(string);
+    // Live editing: the line being edited (-1 none), its text and cursor.
+    in-out property <int> edit-line: -1;
+    in property <string> edit-text;
+    in property <int> edit-cursor;
+    callback line-start(int, int);
+    callback line-edited(string);
+    callback line-key(string, int, int) -> bool;
     property <bool> saving-as;
     // Just deleted: the memo shows "in the trash · Undo" for a moment.
     in property <bool> deleted;
@@ -85,7 +94,7 @@ export component MemoWindow inherits Window {
     // auto: the source while typing, rendered otherwise. Ctrl+E flips a
     // memo's own choice (source / render modes).
     property <bool> show-source: root.read-only ? false : view-mode == "auto" ? editor.has-focus : !root.rendered;
-    property <bool> has-focus-in: editor.has-focus || keys.has-focus;
+    property <bool> has-focus-in: editor.has-focus || keys.has-focus || md.edit-focused;
     property <bool> selecting: show-source && editor.anchor-position-byte-offset != editor.cursor-position-byte-offset && editor.has-focus;
     changed has-focus-in => { root.focus-changed(has-focus-in); }
     changed show-source => { if (!show-source) { root.render-now(); } }
@@ -106,6 +115,7 @@ export component MemoWindow inherits Window {
     public function select(anchor: int, cursor: int) {
         editor.set-selection-offsets(anchor, cursor);
     }
+    public function is-focused() -> bool { root.has-focus-in }
     public function cursor() -> int { editor.cursor-position-byte-offset }
     public function anchor() -> int { editor.anchor-position-byte-offset }
 
@@ -261,21 +271,31 @@ export component MemoWindow inherits Window {
                     content-height: max(self.height, md.preferred-height + 8px);
                     TouchArea {
                         enabled: !root.read-only;
-                        double-clicked => { root.focus-editor(); }
-                        clicked => { if (root.view-mode == "auto") { root.focus-editor(); } }
+                        double-clicked => { if (root.view-mode != "live") { root.focus-editor(); } }
+                        // Live: a press below the last line edits the last one.
+                        clicked => {
+                            if (root.view-mode == "live") { root.line-start(-1, -1); }
+                            else if (root.view-mode == "auto") { root.focus-editor(); }
+                        }
                     }
                     md := MdView {
                         width: ren-flick.width - 6px;
                         lines: root.lines;
                         accent: root.tint.accent;
-                        edit-on-click: root.view-mode == "auto" && !root.read-only;
+                        edit-on-click: (root.view-mode == "auto" || root.view-mode == "live") && !root.read-only;
+                        edit-line: root.view-mode == "live" ? root.edit-line : -1;
+                        edit-text: root.edit-text;
+                        edit-cursor: root.edit-cursor;
+                        selection: root.tint.accent.with-alpha(0.45);
                         toggle(line) => { root.toggle-task(line); }
                         link(url) => { root.open-link(url); }
-                        edit => { root.focus-editor(); }
+                        edit(line) => { if (root.view-mode == "live") { root.line-start(line, -1); } else { root.focus-editor(); } }
+                        line-edited(t) => { root.line-edited(t); }
+                        line-key(k, a, c) => { return root.line-key(k, a, c); }
                         ctrl-link(url) => { root.open-link(url); }
                     }
                 }
-                if root.source == "" && !editor.has-focus && !root.read-only: Text {
+                if root.source == "" && !editor.has-focus && !root.read-only && root.edit-line < 0: Text {
                     text: @tr("Write something…");
                     color: #ffffff60;
                     font-size: 14px;

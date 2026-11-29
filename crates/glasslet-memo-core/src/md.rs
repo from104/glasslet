@@ -370,6 +370,24 @@ pub fn tags(text: &str) -> Vec<String> {
     out
 }
 
+/// The memo's lines for line editing (the live view): split on `\n`, a
+/// `\r` before it dropped. A text ending in a newline has an empty last
+/// line, so there is always a line to type a new one into.
+pub fn source_lines(src: &str) -> Vec<&str> {
+    src.split('\n').map(|l| l.strip_suffix('\r').unwrap_or(l)).collect()
+}
+
+/// Put `new` in place of lines `at..at + count` (at may be the line after
+/// the last one), keeping the text's own line ending (`\r\n` or `\n`).
+pub fn replace_lines(src: &str, at: usize, count: usize, new: &[&str]) -> String {
+    let nl = if src.contains("\r\n") { "\r\n" } else { "\n" };
+    let mut lines = source_lines(src);
+    let at = at.min(lines.len());
+    let end = (at + count).min(lines.len());
+    lines.splice(at..end, new.iter().copied());
+    lines.join(nl)
+}
+
 /// An edit: the new text and the selection after it (byte offsets).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Edit {
@@ -510,6 +528,18 @@ mod tests {
         assert_eq!(first_link("see [doc](https://a.b/#c) and x"), "https://a.b/#c");
         assert_eq!(first_link("go https://x.kr/a?b=1 now"), "https://x.kr/a?b=1");
         assert_eq!(first_link("plain"), "");
+    }
+
+    #[test]
+    fn line_editing() {
+        assert_eq!(source_lines("a\r\nb\n"), vec!["a", "b", ""]);
+        assert_eq!(replace_lines("a\nb\nc", 1, 1, &["B"]), "a\nB\nc");
+        assert_eq!(replace_lines("a\r\nb", 1, 1, &["b1", "b2"]), "a\r\nb1\r\nb2");
+        assert_eq!(replace_lines("a\nb", 0, 2, &["ab"]), "ab");
+        assert_eq!(replace_lines("a", 1, 0, &["new"]), "a\nnew");
+        // Every byte not on the line stays.
+        let src = "# t\n- [ ] x  \n\n끝";
+        assert_eq!(replace_lines(src, 1, 1, &[source_lines(src)[1]]), src);
     }
 
     #[test]

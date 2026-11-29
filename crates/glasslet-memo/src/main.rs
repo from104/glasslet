@@ -303,7 +303,7 @@ fn make_win(app: &Shared, path: &str) -> Option<usize> {
         ui.set_conflict(memo.conflict);
         ui.set_motion(a.prefs.motion);
         ui.set_view_mode(a.prefs.view.clone().into());
-        ui.set_rendered(card.as_ref().is_some_and(|c| c.view == "render") || a.prefs.view == "render");
+        ui.set_rendered(card.as_ref().is_some_and(|c| c.view == "render") || a.prefs.view == "render" || a.prefs.view == "live");
         let p = a.prefs.memos.get(path).cloned().unwrap_or_default();
         ui.set_on_top(p.on_top);
         let (w, h) = p.size.or_else(|| card.as_ref().map(|c| (c.w as u32, c.h as u32 + 30))).unwrap_or((260, 240));
@@ -381,18 +381,62 @@ fn wire_memo(app: &Shared, ui: &MemoWindow, id: i32) {
                 if let Some(app) = weak.upgrade() {
                     let i = app.borrow().win(id);
                     if let Some(i) = i {
-                        if !focused {
+                        let ui = app.borrow().wins[i].ui.clone_strong();
+                        // Moving between lines of the live view hands the focus
+                        // from one row to the next: only a real leave counts.
+                        if !focused && !ui.invoke_is_focused() {
                             save_and_name(&app, i);
-                        }
-                        let a = app.borrow();
-                        let w = &a.wins[i];
-                        if !focused {
-                            let tint = w.ui.get_tint();
-                            w.ui.set_lines(view::md_lines(&w.ui.get_source(), tint.accent, 400));
+                            ui.set_edit_line(-1);
+                            live_relines(&ui);
                         }
                     }
                 }
             });
+        }
+    });
+    ui.on_line_start({
+        let weak = weak.clone();
+        move |line, cursor| {
+            let Some(app) = weak.upgrade() else { return };
+            let i = app.borrow().win(id);
+            if let Some(i) = i {
+                let ui = app.borrow().wins[i].ui.clone_strong();
+                if !ui.get_read_only() {
+                    line_start(&ui, line, cursor);
+                }
+            }
+        }
+    });
+    ui.on_line_edited({
+        let weak = weak.clone();
+        move |text| {
+            let Some(app) = weak.upgrade() else { return };
+            let i = app.borrow().win(id);
+            let Some(i) = i else { return };
+            let ui = app.borrow().wins[i].ui.clone_strong();
+            let l = ui.get_edit_line();
+            if l < 0 {
+                return;
+            }
+            if text.contains('\n') {
+                // A paste of several lines: they become lines.
+                let t = text.replace("\r\n", "\n");
+                let len = t.len();
+                line_replace(&app, id, &ui, l as usize, 1, &t, len);
+                return;
+            }
+            let src = md::replace_lines(&ui.get_source(), l as usize, 1, &[text.as_str()]);
+            ui.set_source(src.into());
+            let mut a = app.borrow_mut();
+            a.wins[i].dirty = true;
+            a.wins[i].edited_at = Instant::now();
+        }
+    });
+    ui.on_line_key({
+        let weak = weak.clone();
+        move |key, anchor, cursor| -> bool {
+            let Some(app) = weak.upgrade() else { return false };
+            live_key(&app, id, &key, anchor.max(0) as usize, cursor.max(0) as usize)
         }
     });
     ui.on_save_as({
@@ -443,8 +487,7 @@ fn wire_memo(app: &Shared, ui: &MemoWindow, id: i32) {
         let weak = weak.clone();
         move || {
             with_win(&weak, id, |a, i| {
-                let ui = &a.wins[i].ui;
-                ui.set_lines(view::md_lines(&ui.get_source(), ui.get_tint().accent, 400));
+                live_relines(&a.wins[i].ui);
             })
         }
     });
@@ -465,7 +508,7 @@ fn wire_memo(app: &Shared, ui: &MemoWindow, id: i32) {
                     let ui = app.borrow().wins[i].ui.clone_strong();
                     if let Some(new) = md::toggle_task(&ui.get_source(), line as usize) {
                         ui.set_source(new.clone().into());
-                        ui.set_lines(view::md_lines(&new, ui.get_tint().accent, 400));
+                        live_relines(&ui);
                         app.borrow_mut().wins[i].dirty = true;
                         save_win(&app, i);
                     }
@@ -517,6 +560,7 @@ fn wire_memo(app: &Shared, ui: &MemoWindow, id: i32) {
                     return;
                 };
                 ui.set_source(text.clone().into());
+                ui.set_edit_line(-1);
                 ui.set_lines(view::md_lines(&text, ui.get_tint().accent, 400));
                 let mut a = app.borrow_mut();
                 a.wins[i].dirty = false;
@@ -530,6 +574,125 @@ fn wire_memo(app: &Shared, ui: &MemoWindow, id: i32) {
             }
         }
     });
+}
+
+// ---------------------------------------------------------------- live editing
+
+/// The live view's lines: rendered, with a row for the line being edited.
+fn live_relines(ui: &MemoWindow) {
+    let l = ui.get_edit_line();
+    let edit = (l >= 0 && ui.get_view_mode() == "live").then_some(l as usize);
+    ui.set_lines(view::md_lines_with(&ui.get_source(), ui.get_tint().accent, 400, edit));
+}
+
+/// Start editing source line `line` (-1: the last) with the cursor at
+/// `cursor` (-1: its end).
+fn line_start(ui: &MemoWindow, line: i32, cursor: i32) {
+    let src = ui.get_source().to_string();
+    let lines = md::source_lines(&src);
+    let l = if line < 0 { lines.len() - 1 } else { (line as usize).min(lines.len() - 1) };
+    let text = lines[l];
+    let mut c = if cursor < 0 { text.len() } else { (cursor as usize).min(text.len()) };
+    while !text.is_char_boundary(c) {
+        c -= 1;
+    }
+    ui.set_edit_text(text.into());
+    ui.set_edit_cursor(c as i32);
+    // Another row becomes the editor: the rows are made again so the new
+    // one takes the focus where the cursor goes.
+    ui.set_edit_line(-1);
+    live_relines(ui);
+    ui.set_edit_line(l as i32);
+    live_relines(ui);
+}
+
+/// Put `new` (one or more lines, joined by \n) in place of source lines
+/// `at..at + count` and edit the line holding byte `cursor` of `new`.
+fn line_replace(app: &Shared, id: i32, ui: &MemoWindow, at: usize, count: usize, new: &str, cursor: usize) {
+    let parts: Vec<&str> = new.split('\n').collect();
+    let src = md::replace_lines(&ui.get_source(), at, count, &parts);
+    ui.set_source(src.into());
+    // Which of the new lines the cursor is on, and where in it.
+    let (mut k, mut c) = (0usize, cursor.min(new.len()));
+    for p in &parts {
+        if c <= p.len() {
+            break;
+        }
+        c -= p.len() + 1;
+        k += 1;
+    }
+    let k = k.min(parts.len() - 1);
+    with_win(&Rc::downgrade(app), id, |a, i| {
+        a.wins[i].dirty = true;
+        a.wins[i].edited_at = Instant::now();
+    });
+    line_start(ui, (at + k) as i32, c as i32);
+}
+
+fn live_key(app: &Shared, id: i32, key: &str, anchor: usize, cursor: usize) -> bool {
+    let i = app.borrow().win(id);
+    let Some(i) = i else { return false };
+    let ui = app.borrow().wins[i].ui.clone_strong();
+    let l = ui.get_edit_line();
+    if l < 0 {
+        return false;
+    }
+    let l = l as usize;
+    let src = ui.get_source().to_string();
+    let lines = md::source_lines(&src);
+    let Some(&cur) = lines.get(l) else { return false };
+    match key {
+        "enter" => {
+            // A list goes on (or ends on an empty item); else the line splits.
+            let e = md::enter(cur, cursor).unwrap_or_else(|| {
+                let c = cursor.min(cur.len());
+                md::Edit { text: format!("{}\n{}", &cur[..c], &cur[c..]), anchor: c + 1, cursor: c + 1 }
+            });
+            line_replace(app, id, &ui, l, 1, &e.text, e.cursor);
+        }
+        "join-up" => {
+            if l == 0 {
+                return false;
+            }
+            let prev = lines[l - 1];
+            let joined = format!("{prev}{cur}");
+            line_replace(app, id, &ui, l - 1, 2, &joined, prev.len());
+        }
+        "join-down" => {
+            if cursor < cur.len() || l + 1 >= lines.len() {
+                return false;
+            }
+            let joined = format!("{cur}{}", lines[l + 1]);
+            line_replace(app, id, &ui, l, 2, &joined, cur.len());
+        }
+        "up" | "down" => {
+            let to = if key == "up" { l.checked_sub(1) } else { Some(l + 1).filter(|n| *n < lines.len()) };
+            let Some(to) = to else { return true };
+            // The same column, by letters.
+            let col = cur[..cursor.min(cur.len())].chars().count();
+            let target = lines[to];
+            let c = target.char_indices().nth(col).map_or(target.len(), |(b, _)| b);
+            line_start(&ui, to as i32, c as i32);
+        }
+        "done" => {
+            ui.set_edit_line(-1);
+            live_relines(&ui);
+        }
+        cmd => {
+            let e = match cmd {
+                "bold" => md::wrap(cur, anchor, cursor, "**"),
+                "italic" => md::wrap(cur, anchor, cursor, "*"),
+                "code" => md::wrap(cur, anchor, cursor, "`"),
+                "strike" => md::wrap(cur, anchor, cursor, "~~"),
+                "link" => md::link(cur, anchor, cursor),
+                "check" => md::toggle_checkbox(cur, anchor, cursor),
+                "h1" | "h2" | "h3" => md::heading(cur, cursor, cmd.as_bytes()[1] - b'0'),
+                _ => return false,
+            };
+            line_replace(app, id, &ui, l, 1, &e.text, e.cursor);
+        }
+    }
+    true
 }
 
 fn memo_command(app: &Shared, id: i32, cmd: &str, anchor: usize, cursor: usize) -> bool {
@@ -821,8 +984,8 @@ fn memo_menu(app: &Shared, id: i32, what: &str) {
         let mut a = app.borrow_mut();
         let _ = a.store.update_card(&path, |c| c.tint = (*name).to_string());
         let tint = a.tint_of(name);
-        ui.set_lines(view::md_lines(&ui.get_source(), tint.accent, 400));
         ui.set_tint(tint);
+        live_relines(&ui);
         ui.set_tint_pick(n.parse().unwrap_or(0));
         a.list_stale = true;
         a.board_stale = true;
@@ -1300,15 +1463,16 @@ fn refresh_settings(app: &Shared) {
         _ => 0,
     };
     let view = match p.view.as_str() {
-        "source" => 1,
-        "render" => 2,
+        "auto" => 1,
+        "source" => 2,
+        "render" => 3,
         _ => 0,
     };
     // The folder's last two parts (the row has no room for a whole path).
     let parts: Vec<String> = a.store.root.components().map(|c| c.as_os_str().to_string_lossy().into_owned()).collect();
     let short = if parts.len() > 2 { format!("…/{}", parts[parts.len() - 2..].join("/")) } else { a.store.root.display().to_string() };
     let lang_name = [t("System"), "한국어", "English"][lang as usize];
-    let view_name = t(["Auto", "Source", "Rendered"][view as usize]);
+    let view_name = t(["Live", "Auto", "Source", "Rendered"][view as usize]);
     let rows = vec![
         row("lang", "Language", 2, false, lang_name, &[], 0),
         row("view", "How memos show", 2, false, view_name, &[], 0),
@@ -1329,7 +1493,7 @@ fn setting(app: &Shared, id: &str) {
         let a = app.borrow();
         match key {
             "lang" => Some((["", "ko", "en"].iter().position(|l| *l == a.prefs.lang).unwrap_or(0) + 1) % 3),
-            "view" => Some((["auto", "source", "render"].iter().position(|v| *v == a.prefs.view).unwrap_or(0) + 1) % 3),
+            "view" => Some((["live", "auto", "source", "render"].iter().position(|v| *v == a.prefs.view).unwrap_or(0) + 1) % 4),
             _ => None,
         }
     });
@@ -1346,10 +1510,10 @@ fn setting(app: &Shared, id: &str) {
                 }
             }
             ("view", Some(i)) => {
-                a.prefs.view = ["auto", "source", "render"][i.min(2)].into();
+                a.prefs.view = ["live", "auto", "source", "render"][i.min(3)].into();
                 let v: SharedString = a.prefs.view.clone().into();
                 // Each window shows the chosen view at once.
-                let render = a.prefs.view == "render";
+                let render = a.prefs.view == "render" || a.prefs.view == "live";
                 a.wins.iter().for_each(|w| {
                     w.ui.set_view_mode(v.clone());
                     w.ui.set_rendered(render);
@@ -2134,7 +2298,8 @@ fn apply_scan(app: &Shared, started: Instant, listing: glasslet_memo_core::store
                         app.borrow_mut().wins[i].held = true;
                     } else {
                         ui.set_source(text.clone().into());
-                        ui.set_lines(view::md_lines(&text, ui.get_tint().accent, 400));
+                        ui.set_edit_line(-1);
+                ui.set_lines(view::md_lines(&text, ui.get_tint().accent, 400));
                         ui.set_memo_title(glasslet_memo_core::names::title_of(&text).into());
                     }
                 }

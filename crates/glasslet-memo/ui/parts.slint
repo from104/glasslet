@@ -41,11 +41,69 @@ export component MdView inherits VerticalLayout {
     in property <bool> edit-on-click;
     callback toggle(int);
     callback link(string);
-    callback edit();
+    // A press on a line asks to edit it (its source line number).
+    callback edit(int);
+    // Live editing (MEMO view "live"): the source line being edited, shown
+    // as its md source in place; -1 = none. Rust owns the text.
+    in property <int> edit-line: -1;
+    in property <string> edit-text;
+    in property <int> edit-cursor;
+    in property <color> selection: accent.with-alpha(0.45);
+    out property <bool> edit-focused;
+    callback line-edited(string);
+    // "enter", "join-up", "join-down", "up", "down", "done", or a format
+    // command ("bold", "italic", "code", "strike", "link", "check", "h1".."h3"),
+    // with the selection. True when Rust took it.
+    callback line-key(string, int, int) -> bool;
     callback ctrl-link(string);
     spacing: 2px;
     alignment: start;
-    for l in lines: HorizontalLayout {
+    for l in lines: VerticalLayout {
+        // The line being edited: its source, in place.
+        if l.line == root.edit-line: Rectangle {
+            min-height: line-input.preferred-height + 4px;
+            border-radius: 4px;
+            background: #ffffff10;
+            line-input := TextInput {
+                x: 2px;
+                width: parent.width - 4px;
+                y: 2px;
+                text: root.edit-text;
+                color: #fffffff0;
+                font-size: 14px * font-scale;
+                wrap: word-wrap;
+                single-line: false;
+                selection-background-color: root.selection;
+                init => {
+                    self.focus();
+                    self.set-selection-offsets(root.edit-cursor, root.edit-cursor);
+                }
+                changed has-focus => { root.edit-focused = self.has-focus; }
+                edited => { root.line-edited(self.text); }
+                key-pressed(e) => {
+                    let a = self.anchor-position-byte-offset;
+                    let c = self.cursor-position-byte-offset;
+                    if (e.text == Key.Return && !e.modifiers.control) { return root.line-key("enter", a, c) ? accept : reject; }
+                    if (e.text == Key.Backspace && a == 0 && c == 0) { return root.line-key("join-up", a, c) ? accept : reject; }
+                    if (e.text == Key.Delete && a == c) { return root.line-key("join-down", a, c) ? accept : reject; }
+                    if (e.text == Key.UpArrow && !e.modifiers.shift) { return root.line-key("up", a, c) ? accept : reject; }
+                    if (e.text == Key.DownArrow && !e.modifiers.shift) { return root.line-key("down", a, c) ? accept : reject; }
+                    if (e.text == Key.Escape) { return root.line-key("done", a, c) ? accept : reject; }
+                    if (e.modifiers.control && !e.modifiers.alt) {
+                        if (e.text.to-lowercase() == "b") { return root.line-key("bold", a, c) ? accept : reject; }
+                        if (e.text.to-lowercase() == "i") { return root.line-key("italic", a, c) ? accept : reject; }
+                        if (e.text.to-lowercase() == "t") { return root.line-key("strike", a, c) ? accept : reject; }
+                        if (e.text.to-lowercase() == "k") { return root.line-key("link", a, c) ? accept : reject; }
+                        if (e.text.to-lowercase() == "c" && e.modifiers.shift) { return root.line-key("check", a, c) ? accept : reject; }
+                        if (e.text == "1") { return root.line-key("h1", a, c) ? accept : reject; }
+                        if (e.text == "2") { return root.line-key("h2", a, c) ? accept : reject; }
+                        if (e.text == "3") { return root.line-key("h3", a, c) ? accept : reject; }
+                    }
+                    reject
+                }
+            }
+        }
+        if l.line != root.edit-line: HorizontalLayout {
         padding-left: l.indent * 14px;
         spacing: 6px;
         // Bullet, number or checkbox.
@@ -114,7 +172,7 @@ export component MdView inherits VerticalLayout {
                     if k > 0: Rectangle { x: 0; width: 1px; background: #ffffff2a; }
                 }
             }
-            if root.edit-on-click: TouchArea { mouse-cursor: MouseCursor.text; clicked => { root.edit(); } }
+            if root.edit-on-click: TouchArea { mouse-cursor: MouseCursor.text; clicked => { root.edit(l.line); } }
         }
         if l.kind == 11: Rectangle { height: 2px; background: accent.with-alpha(0.6); horizontal-stretch: 1; }
         if l.kind == 7 || l.kind == 8: Rectangle {
@@ -148,11 +206,12 @@ export component MdView inherits VerticalLayout {
                 mouse-cursor: MouseCursor.text;
                 pointer-event(e) => {
                     if (e.kind == PointerEventKind.up && e.button == PointerEventButton.left) {
-                        if (e.modifiers.control && l.link != "") { root.ctrl-link(l.link); } else { root.edit(); }
+                        if (e.modifiers.control && l.link != "") { root.ctrl-link(l.link); } else { root.edit(l.line); }
                     }
                 }
             }
         }
+    }
     }
 }
 

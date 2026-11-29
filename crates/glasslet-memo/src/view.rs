@@ -7,6 +7,12 @@ use std::ops::Range;
 
 /// Lines of a rendered memo. `max` caps how many (cards show the start).
 pub fn md_lines(text: &str, accent: slint::Color, max: usize) -> ModelRc<MdLine> {
+    md_lines_with(text, accent, max, None)
+}
+
+/// [`md_lines`] for live editing: a row for source line `edit` is there
+/// even when it is an empty last line (the place to type the next one).
+pub fn md_lines_with(text: &str, accent: slint::Color, max: usize, edit: Option<usize>) -> ModelRc<MdLine> {
     let tag = format!("#{:02x}{:02x}{:02x}", accent.red(), accent.green(), accent.blue());
     let lines: Vec<MdLine> = md::blocks(text)
         .into_iter()
@@ -30,7 +36,9 @@ pub fn md_lines(text: &str, accent: slint::Color, max: usize) -> ModelRc<MdLine>
             // A cell is inline only: a leading "-", "1." or "#" is a letter,
             // not a list or heading.
             let inline_styled = |text: &str| {
-                let lead = text.starts_with(['-', '*', '+', '#', '>']) || text.split_once('.').is_some_and(|(n, _)| !n.is_empty() && n.chars().all(|c| c.is_ascii_digit()));
+                let mark = ["-", "*", "+", "#", ">"].iter().any(|m| text == *m || text.starts_with(&format!("{m} ")));
+                let number = text.split_once(". ").is_some_and(|(n, _)| !n.is_empty() && n.chars().all(|c| c.is_ascii_digit()));
+                let lead = mark || number;
                 let md_text = if lead { format!("\\{text}") } else { text.to_string() };
                 StyledText::from_markdown(&md::inline_with_tags(&md_text, &tag)).unwrap_or_else(|_| StyledText::from_plain_text(text))
             };
@@ -69,7 +77,13 @@ pub fn md_lines(text: &str, accent: slint::Color, max: usize) -> ModelRc<MdLine>
                 aligns: ModelRc::new(VecModel::from(aligns)),
             }
         })
-        .collect();
+        .collect::<Vec<MdLine>>();
+    let mut lines = lines;
+    if let Some(l) = edit
+        && !lines.iter().any(|m| m.line as usize == l)
+    {
+        lines.push(MdLine { kind: 1, line: l as i32, ..Default::default() });
+    }
     ModelRc::new(VecModel::from(lines))
 }
 

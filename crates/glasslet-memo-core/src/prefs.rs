@@ -60,7 +60,8 @@ pub struct Prefs {
     pub autostart: bool,
     /// Rename a memo's file when its title changes.
     pub rename_with_title: bool,
-    /// How a memo shows: "auto" (source while focused, rendered when not),
+    /// How a memo shows: "live" (rendered; the pressed line edited as its
+    /// source in place), "auto" (source while focused, rendered when not),
     /// "source" or "render".
     pub view: String,
     /// The data folder; "" = the default one.
@@ -82,7 +83,7 @@ impl Default for Prefs {
             lang: String::new(),
             autostart: true,
             rename_with_title: true,
-            view: "auto".into(),
+            view: "live".into(),
             data_dir: String::new(),
             motion: true,
             list: Geometry::default(),
@@ -128,7 +129,7 @@ impl Prefs {
         p.lang = s(&o, "lang").unwrap_or_default();
         p.autostart = b(&o, "autostart").unwrap_or(true);
         p.rename_with_title = b(&o, "renameWithTitle").unwrap_or(true);
-        p.view = s(&o, "view").filter(|v| matches!(v.as_str(), "auto" | "source" | "render")).unwrap_or_else(|| "auto".into());
+        p.view = s(&o, "view").filter(|v| matches!(v.as_str(), "live" | "auto" | "source" | "render")).unwrap_or_else(|| "live".into());
         p.data_dir = s(&o, "dataDir").unwrap_or_default();
         p.motion = b(&o, "motion").unwrap_or(true);
         p.list = geom_from(o.get("list"));
@@ -222,7 +223,7 @@ mod tests {
     fn broken_or_old_is_default() {
         assert_eq!(Prefs::parse("nope"), Prefs::default());
         let p = Prefs::parse(r#"{"view":"weird","future":[1]}"#);
-        assert_eq!(p.view, "auto");
+        assert_eq!(p.view, "live");
         assert!(p.to_json().contains("\"future\""));
     }
 

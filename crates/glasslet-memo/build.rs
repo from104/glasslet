@@ -9,7 +9,7 @@ fn main() {
     // Windows: put the app icon and version info into glasslet-memo.exe.
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows") {
         let mut res = winresource::WindowsResource::new();
-        res.set_icon("../../packaging/icons/glasslet.ico");
+        res.set_icon("../../packaging/icons/glasslet-memo.ico");
         res.set("ProductName", "Glasslet Memo");
         res.set("FileDescription", "Glasslet Memo");
         res.compile().expect("windows resource");

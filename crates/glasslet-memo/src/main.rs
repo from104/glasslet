@@ -75,6 +75,13 @@ struct App {
     board_hit: usize,
     prepared: HashMap<String, (u64, usize, Prepared)>,
     undo: Vec<Trashed>,
+    /// How many of `undo`'s last entries each delete took (a delete of
+    /// several picked memos is undone at once).
+    undo_groups: Vec<usize>,
+    /// The memos picked in the list (by path), and where a Shift range starts.
+    selected: std::collections::HashSet<String>,
+    sel_anchor: Option<usize>,
+    list_model: Rc<VecModel<ListItem>>,
     toasts: Vec<ToastEntry>,
     toast_seq: i32,
     /// What a pop-up menu is about (a memo's path, a board).
@@ -1074,6 +1081,7 @@ fn delete_memo(app: &Shared, id: i32) {
     match a.store.trash(&path) {
         Ok(tr) => {
             a.undo.push(tr.clone());
+            a.undo_groups.push(1);
             a.wins[i].deleted = Some((Instant::now() + UNDO_FOR, tr));
             a.list_stale = true;
             a.board_stale = true;
@@ -1094,13 +1102,18 @@ fn short_title(path: &str) -> String {
     if stem.chars().count() > 24 { stem.chars().take(23).collect::<String>() + "…" } else { stem.to_string() }
 }
 
-/// Undo the last delete (Ctrl+Z, a toast's Undo).
+/// Undo the last delete (Ctrl+Z, a toast's Undo): every memo it took.
 fn undo_delete(app: &Shared) -> bool {
-    let tr = app.borrow().undo.last().cloned();
-    match tr {
-        Some(tr) => undo_trash(app, &tr),
-        None => false,
+    let n = app.borrow_mut().undo_groups.pop().unwrap_or(1);
+    let mut any = false;
+    for _ in 0..n {
+        let tr = app.borrow().undo.last().cloned();
+        match tr {
+            Some(tr) => any |= undo_trash(app, &tr),
+            None => break,
+        }
     }
+    any
 }
 
 /// Bring one deleted memo back where it was; a window still showing Undo
@@ -1339,6 +1352,9 @@ fn refresh_list(app: &Shared) {
         let boards = a.store.boards.clone();
         order.sort_by_key(|&k| (boards.iter().position(|b| *b == memos[k].4).unwrap_or(usize::MAX), k));
     }
+    // Picks of memos that are gone (deleted, moved) drop.
+    let alive: std::collections::HashSet<String> = memos.iter().map(|m| m.0.clone()).collect();
+    a.selected.retain(|p| alive.contains(p));
     let grouped = query.trim().is_empty() && a.store.boards.len() > 1;
     let mut last_board: Option<String> = None;
     let fallback = t("Untitled").to_string();
@@ -1371,12 +1387,13 @@ fn refresh_list(app: &Shared) {
             tint: a.tint_of(&tint_name),
             state,
             conflict: *conflict,
+            selected: a.selected.contains(path),
         });
         paths.push(path.clone());
     }
     let n = a.store.memos.len();
     a.list.set_count(if query.trim().is_empty() { n.to_string() } else { format!("{} / {n}", found.len()) }.into());
-    a.list.set_items(ModelRc::new(VecModel::from(items)));
+    a.list_model.set_vec(items);
     let cur = a.list.get_current();
     if cur >= paths.len() as i32 {
         a.list.set_current(-1);
@@ -1415,7 +1432,115 @@ fn list_menu(app: &Shared, x: f32, y: f32) {
     app.borrow_mut().popup_target = "menu".into();
 }
 
+/// Show the picks on the rows (in place: a row being double-clicked stays).
+fn show_picks(a: &App) {
+    for i in 0..a.list_model.row_count() {
+        if let Some(mut r) = a.list_model.row_data(i) {
+            let on = r.kind == 0 && a.selected.contains(r.path.as_str());
+            if r.selected != on {
+                r.selected = on;
+                a.list_model.set_row_data(i, r);
+            }
+        }
+    }
+}
+
+/// A row pressed: it alone is picked; Ctrl adds or removes it; Shift picks
+/// every memo from the last pick to it.
+fn list_pick(app: &Shared, i: usize, ctrl: bool, shift: bool) {
+    let mut a = app.borrow_mut();
+    let paths = a.list_paths.clone();
+    let Some(p) = paths.get(i).filter(|p| !p.is_empty()).cloned() else { return };
+    match (shift, a.sel_anchor) {
+        (true, Some(from)) => {
+            if !ctrl {
+                a.selected.clear();
+            }
+            let (lo, hi) = (from.min(i), from.max(i));
+            for q in paths[lo..=hi.min(paths.len() - 1)].iter().filter(|q| !q.is_empty()) {
+                a.selected.insert(q.clone());
+            }
+        }
+        _ if ctrl => {
+            if !a.selected.remove(&p) {
+                a.selected.insert(p);
+            }
+            a.sel_anchor = Some(i);
+        }
+        _ => {
+            a.selected.clear();
+            a.selected.insert(p);
+            a.sel_anchor = Some(i);
+        }
+    }
+    show_picks(&a);
+}
+
+/// The picked memos in list order (or `path` alone when it is not picked).
+fn picked(a: &App, path: &str) -> Vec<String> {
+    if !a.selected.contains(path) {
+        return vec![path.to_string()];
+    }
+    a.list_paths.iter().filter(|p| a.selected.contains(*p)).cloned().collect()
+}
+
+/// Delete several memos at once: one toast, one Undo for all.
+fn delete_many(app: &Shared, paths: &[String]) {
+    if paths.len() == 1 {
+        delete_path(app, &paths[0]);
+        return;
+    }
+    let mut done = 0;
+    for p in paths {
+        // An open window just closes (its Undo is the list's).
+        let open = app.borrow().win_of(p).map(|i| app.borrow().wins[i].id);
+        if let Some(id) = open {
+            close_win(app, id);
+        }
+        let r = app.borrow_mut().store.trash(p);
+        if let Ok(tr) = r {
+            let mut a = app.borrow_mut();
+            a.undo.push(tr);
+            done += 1;
+        }
+    }
+    let mut a = app.borrow_mut();
+    a.undo_groups.push(done);
+    a.selected.clear();
+    a.save_prefs();
+    a.toast(&tf("Moved {} memos to the trash", &[&done.to_string()]), 2, "undo");
+    a.list_stale = true;
+    a.board_stale = true;
+}
+
 fn item_menu(app: &Shared, path: &str, x: f32, y: f32) {
+    // A right press on a memo that is not picked picks it alone.
+    if !app.borrow().selected.contains(path) {
+        let i = app.borrow().list_paths.iter().position(|p| p == path);
+        if let Some(i) = i {
+            list_pick(app, i, false, false);
+        }
+    }
+    let n = picked(&app.borrow(), path).len();
+    if n > 1 {
+        let mut a = app.borrow_mut();
+        let e = |id: &str, label: String| MenuEntry { id: id.into(), label: label.into(), caption: SharedString::default(), separator: false };
+        let items = vec![
+            e("open-picked", tf("Open {} memos", &[&n.to_string()])),
+            e("hide-picked", tf("Hide {} memos", &[&n.to_string()])),
+            MenuEntry { separator: true, ..Default::default() },
+            e("select-all", t("Select all").into()),
+            e("unselect", t("Clear the selection").into()),
+            MenuEntry { separator: true, ..Default::default() },
+            e("delete-picked", tf("Delete {} memos", &[&n.to_string()])),
+        ];
+        a.list.set_popup_items(ModelRc::new(VecModel::from(items)));
+        a.list.set_popup_x(x + 220.0);
+        a.list.set_popup_y(y);
+        a.list.set_popup_open(true);
+        a.popup_target = path.into();
+        return;
+    }
     let mut a = app.borrow_mut();
     let e = |id: &str, label: &str| MenuEntry { id: id.into(), label: t(label).into(), caption: SharedString::default(), separator: false };
     let floating = a.prefs.memos.get(path).is_some_and(|m| m.state == WinState::Float);
@@ -1431,6 +1556,8 @@ fn item_menu(app: &Shared, path: &str, x: f32, y: f32) {
         let folder = b.id.strip_prefix("board:").unwrap_or("").to_string();
         items.push(MenuEntry { id: format!("move:{folder}").into(), label: tf("Move to {}", &[&b.label]).into(), caption: SharedString::default(), separator: false });
     }
+    items.push(MenuEntry { separator: true, ..Default::default() });
+    items.push(e("select-all", "Select all"));
     items.push(MenuEntry { separator: true, ..Default::default() });
     items.push(e("delete", "Delete"));
     a.list.set_popup_items(ModelRc::new(VecModel::from(items)));
@@ -1476,6 +1603,27 @@ fn list_popup(app: &Shared, id: &str) {
         return;
     }
     match id {
+        "open-picked" => {
+            for p in picked(&app.borrow(), &target) {
+                open_memo(app, &p, false);
+            }
+        }
+        "hide-picked" => {
+            let ids: Vec<i32> = picked(&app.borrow(), &target).iter().filter_map(|p| app.borrow().win_of(p).map(|i| app.borrow().wins[i].id)).collect();
+            for id in ids {
+                hide_memo(app, id);
+            }
+        }
+        "delete-picked" => {
+            let ps = picked(&app.borrow(), &target);
+            delete_many(app, &ps);
+        }
+        "select-all" => {
+            list_key(app, "select-all");
+        }
+        "unselect" => {
+            list_key(app, "unselect");
+        }
         "open" => open_memo(app, &target, true),
         "hide" => {
             let w = app.borrow().win_of(&target).map(|i| app.borrow().wins[i].id);
@@ -1542,6 +1690,7 @@ fn delete_path(app: &Shared, path: &str) {
             a.prefs.memos.remove(path);
             a.save_prefs();
             a.undo.push(tr);
+            a.undo_groups.push(1);
             a.toast(&tf("Moved \u{201c}{}\u{201d} to the trash", &[&short_title(path)]), 2, "undo");
             a.list_stale = true;
             a.board_stale = true;
@@ -1809,15 +1958,40 @@ fn list_key(app: &Shared, key: &str) -> bool {
         "down" => app.borrow().list.set_current(step(cur, 1)),
         "up" => app.borrow().list.set_current(step(cur, -1)),
         "open" => {
+            let many: Vec<String> = { let a = app.borrow(); a.list_paths.iter().filter(|p| a.selected.contains(*p)).cloned().collect() };
+            if many.len() > 1 {
+                for p in many {
+                    open_memo(app, &p, false);
+                }
+                return true;
+            }
             let i = if cur < 0 { step(-1, 1) } else { cur };
             if let Some(p) = paths.get(i.max(0) as usize).filter(|p| !p.is_empty()) {
                 open_memo(app, p, true);
             }
         }
         "delete" => {
+            let many: Vec<String> = { let a = app.borrow(); a.list_paths.iter().filter(|p| a.selected.contains(*p)).cloned().collect() };
+            if many.len() > 1 {
+                delete_many(app, &many);
+                return true;
+            }
             if let Some(p) = paths.get(cur.max(0) as usize).filter(|p| !p.is_empty() && cur >= 0) {
                 delete_path(app, p);
             }
+        }
+        "select-all" => {
+            let mut a = app.borrow_mut();
+            a.selected = paths.iter().filter(|p| !p.is_empty()).cloned().collect();
+            show_picks(&a);
+        }
+        "unselect" => {
+            let mut a = app.borrow_mut();
+            if a.selected.is_empty() {
+                return false;
+            }
+            a.selected.clear();
+            show_picks(&a);
         }
         "new" => new_memo(app, None, None),
         "undo" => return undo_delete(app),
@@ -1853,6 +2027,14 @@ fn wire_list(app: &Shared) {
         move |p| {
             if let Some(app) = up() {
                 open_memo(&app, &p, true);
+            }
+        }
+    });
+    ui.on_pick({
+        let up = up.clone();
+        move |i, ctrl, shift| {
+            if let Some(app) = up() {
+                list_pick(&app, i.max(0) as usize, ctrl, shift);
             }
         }
     });
@@ -2745,6 +2927,10 @@ fn main() -> Result<(), slint::PlatformError> {
         board_hit: 0,
         prepared: HashMap::new(),
         undo: Vec::new(),
+        undo_groups: Vec::new(),
+        selected: std::collections::HashSet::new(),
+        sel_anchor: None,
+        list_model: Rc::new(VecModel::default()),
         toasts: Vec::new(),
         toast_seq: 0,
         popup_target: String::new(),
@@ -2754,6 +2940,10 @@ fn main() -> Result<(), slint::PlatformError> {
         scratch,
         has_tray: false,
     }));
+    {
+        let a = app.borrow();
+        a.list.set_items(ModelRc::from(a.list_model.clone()));
+    }
     wire_list(&app);
     // The tray: kept alive as long as the app (None where there is none).
     let _tray = make_tray(&app);

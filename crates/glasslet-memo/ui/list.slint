@@ -18,6 +18,8 @@ export struct ListItem {
     // 0 on the desktop, 1 on its board only, 2 hidden.
     state: int,
     conflict: bool,
+    // Picked for an action on several at once.
+    selected: bool,
 }
 
 export struct TrashRow {
@@ -32,15 +34,17 @@ component MemoRow inherits Rectangle {
     in property <bool> current;
     in property <duration> fade;
     callback open();
+    // A press: pick it (Ctrl adds or removes, Shift picks the range).
+    callback pick(bool, bool);
     callback menu(length, length);
     accessible-role: list-item;
     accessible-label: item.plain + ", " + item.date;
     accessible-action-default => { root.open(); }
     height: max(48px, row-col.preferred-height);
     border-radius: 12px;
-    background: rt.pressed ? #ffffff2e : rt.has-hover || current ? #ffffff1f : #ffffff0f;
+    background: item.selected ? item.tint.accent.with-alpha(rt.has-hover ? 0.36 : 0.28) : rt.pressed ? #ffffff2e : rt.has-hover || current ? #ffffff1f : #ffffff0f;
     border-width: 1px;
-    border-color: current ? item.tint.accent.with-alpha(0.7) : #ffffff1a;
+    border-color: item.selected ? item.tint.accent.with-alpha(0.9) : current ? item.tint.accent.with-alpha(0.7) : #ffffff1a;
     animate background, border-color { duration: 110ms; }
     // Appears with a short rise.
     property <bool> shown;
@@ -55,14 +59,7 @@ component MemoRow inherits Rectangle {
         background: @linear-gradient(180deg, item.tint.spot-a 0%, item.tint.accent 100%);
         opacity: item.state == 2 ? 0.45 : 1;
     }
-    rt := TouchArea {
-        clicked => { root.open(); }
-        pointer-event(e) => {
-            if (e.button == PointerEventButton.right && e.kind == PointerEventKind.up) {
-                root.menu(self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y);
-            }
-        }
-    }
+
     row-col := VerticalLayout {
         padding-left: 16px;
         padding-right: 10px;
@@ -97,6 +94,19 @@ component MemoRow inherits Rectangle {
             default-color: #ffffffa8;
             default-font-size: 12px;
             max-lines: 2;
+        }
+    }
+    // Over the words (StyledText takes every press).
+    // One press picks, two open, the right button opens the menu.
+    rt := TouchArea {
+        double-clicked => { root.open(); }
+        pointer-event(e) => {
+            if (e.button == PointerEventButton.left && e.kind == PointerEventKind.down) {
+                root.pick(e.modifiers.control, e.modifiers.shift);
+            }
+            if (e.button == PointerEventButton.right && e.kind == PointerEventKind.up) {
+                root.menu(self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y);
+            }
         }
     }
 }
@@ -138,6 +148,8 @@ export component ListWindow inherits Window {
     callback search(string);
     callback open(string);
     callback item-menu(string, length, length);
+    // A row pressed: its index, Ctrl held, Shift held.
+    callback pick(int, bool, bool);
     // "menu" (≡), "new", "board", "minimize", "close".
     callback header(string, length, length);
     callback popup-chose(string);
@@ -168,6 +180,7 @@ export component ListWindow inherits Window {
                     if (e.text.to-lowercase() == "f") { root.focus-search(); return accept; }
                     if (e.text.to-lowercase() == "n") { return root.key("new") ? accept : reject; }
                     if (e.text.to-lowercase() == "z") { return root.key("undo") ? accept : reject; }
+                    if (e.text.to-lowercase() == "a" && root.page == "") { return root.key("select-all") ? accept : reject; }
                     return reject;
                 }
                 if (root.page == "") {
@@ -175,6 +188,7 @@ export component ListWindow inherits Window {
                     if (e.text == Key.UpArrow) { return root.key("up") ? accept : reject; }
                     if (e.text == Key.Return) { return root.key("open") ? accept : reject; }
                     if (e.text == Key.Delete) { return root.key("delete") ? accept : reject; }
+                    if (e.text == Key.Escape) { return root.key("unselect") ? accept : reject; }
                     if (e.text == "/") { root.focus-search(); return accept; }
                 }
                 reject
@@ -300,6 +314,7 @@ export component ListWindow inherits Window {
                                             current: i == root.current;
                                             fade: root.fade;
                                             open => { root.current = i; root.open(it.path); }
+                                            pick(ctrl, shift) => { root.current = i; root.pick(i, ctrl, shift); }
                                             menu(x, y) => { root.current = i; root.item-menu(it.path, x, y); }
                                         }
                                     }

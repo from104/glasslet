@@ -40,6 +40,9 @@ pub struct MemoPrefs {
     pub pos: Option<(i32, i32)>,
     pub size: Option<(u32, u32)>,
     pub on_top: bool,
+    /// The monitor it was on (name) and its logical place there: put back
+    /// on that monitor even when monitors moved or scale differently.
+    pub monitor: Option<(String, (f64, f64))>,
 }
 
 /// A window's place: physical position (if known) and logical size.
@@ -141,6 +144,10 @@ impl Prefs {
                         pos: g.pos,
                         size: g.size,
                         on_top: v.get("onTop").and_then(Value::as_bool).unwrap_or(false),
+                        monitor: match (v.get("mon").and_then(Value::as_str), v.get("mx").and_then(Value::as_f64), v.get("my").and_then(Value::as_f64)) {
+                            (Some(n), Some(x), Some(y)) => Some((n.to_string(), (x, y))),
+                            _ => None,
+                        },
                     },
                 );
             }
@@ -176,6 +183,11 @@ impl Prefs {
                 e.insert("state".into(), json!(m.state.name()));
                 geom_into(&mut e, Geometry { pos: m.pos, size: m.size });
                 e.insert("onTop".into(), json!(m.on_top));
+                if let Some((n, (x, y))) = &m.monitor {
+                    e.insert("mon".into(), json!(n));
+                    e.insert("mx".into(), json!(x.round()));
+                    e.insert("my".into(), json!(y.round()));
+                }
                 (k.clone(), Value::Object(e))
             })
             .collect();
@@ -200,7 +212,7 @@ mod tests {
         let mut p = Prefs { lang: "ko".into(), autostart: false, ..Prefs::default() };
         p.list = Geometry { pos: Some((10, -20)), size: Some((336, 640)) };
         p.board_folder = "업무".into();
-        p.memos.insert("a.md".into(), MemoPrefs { state: WinState::Hidden, pos: Some((5, 6)), size: Some((240, 180)), on_top: true });
+        p.memos.insert("a.md".into(), MemoPrefs { state: WinState::Hidden, pos: Some((5, 6)), size: Some((240, 180)), on_top: true, monitor: Some(("DP-1".into(), (12.0, 34.0))) });
         p.memos.insert("b.md".into(), MemoPrefs::default());
         let q = Prefs::parse(&p.to_json());
         assert_eq!(q, p);

@@ -113,6 +113,62 @@ pub fn restore_position(window: &slint::Window, pos: (i32, i32)) {
     });
 }
 
+/// The monitor a window is on, by name, and the window's place on it in
+/// logical pixels: a place that survives monitors moving around or a
+/// different scale on each (MEMO-DESIGN §2).
+pub fn monitor_place(window: &slint::Window) -> Option<(String, (f64, f64))> {
+    window
+        .with_winit_window(|w| {
+            let m = w.current_monitor()?;
+            let name = m.name()?;
+            let p = w.outer_position().ok()?;
+            let k = m.scale_factor();
+            let mp = m.position();
+            Some((name, (f64::from(p.x - mp.x) / k, f64::from(p.y - mp.y) / k)))
+        })
+        .flatten()
+}
+
+/// Put a window back: on its monitor (by name, logical place) when that is
+/// there, else at its physical place; and if that is off every screen now,
+/// pulled inside the nearest one instead of left out of reach.
+pub fn restore_place(window: &slint::Window, pos: Option<(i32, i32)>, monitor: Option<(&str, (f64, f64))>) {
+    use slint::winit_030::winit::dpi::PhysicalPosition;
+    window.with_winit_window(|w| {
+        let mons: Vec<_> = w.available_monitors().collect();
+        let want = monitor
+            .and_then(|(name, (x, y))| {
+                let m = mons.iter().find(|m| m.name().as_deref() == Some(name))?;
+                let (mp, k) = (m.position(), m.scale_factor());
+                Some((mp.x + (x * k).round() as i32, mp.y + (y * k).round() as i32))
+            })
+            .or(pos);
+        let Some((x, y)) = want else { return };
+        let size = w.outer_size();
+        let (ww, wh) = (size.width as i32, size.height as i32);
+        let fits = |m: &slint::winit_030::winit::monitor::MonitorHandle| {
+            let (mp, ms) = (m.position(), m.size());
+            x + 40 > mp.x && x < mp.x + ms.width as i32 - 40 && y >= mp.y - 10 && y < mp.y + ms.height as i32 - 40
+        };
+        let (x, y) = if mons.is_empty() || mons.iter().any(fits) {
+            (x, y)
+        } else {
+            // The nearest monitor (by its middle), and inside it.
+            let m = mons
+                .iter()
+                .min_by_key(|m| {
+                    let (mp, ms) = (m.position(), m.size());
+                    let (cx, cy) = (mp.x + ms.width as i32 / 2, mp.y + ms.height as i32 / 2);
+                    (i64::from(cx - x)).pow(2) + (i64::from(cy - y)).pow(2)
+                })
+                .expect("not empty");
+            let (mp, ms) = (m.position(), m.size());
+            (x.clamp(mp.x, (mp.x + ms.width as i32 - ww).max(mp.x)), y.clamp(mp.y, (mp.y + ms.height as i32 - wh).max(mp.y)))
+        };
+        w.set_outer_position(PhysicalPosition::new(x, y));
+    });
+}
+
 /// Windows holds the app in its own modal loop while the user drags the
 /// window's edge, and Slint's clock stops there, so transitions (narrow ↔
 /// wide) froze until the drag ended. A window subclass starts a 16 ms timer
@@ -138,9 +194,10 @@ pub mod live_resize {
     const WM_EXITSIZEMOVE: u32 = 0x0232;
     const TICK: usize = 0x6C61;
 
-    /// Asks the app's window to redraw (the app holds the only handle to it).
+    /// Asks a window to redraw (the app holds the only handle to it); one
+    /// per subclassed window, by its HWND (Memo has many windows).
     type Redraw = Box<dyn Fn()>;
-    thread_local!(static UI: RefCell<Option<Redraw>> = const { RefCell::new(None) });
+    thread_local!(static UI: RefCell<Vec<(isize, Redraw)>> = const { RefCell::new(Vec::new()) });
 
     unsafe extern "system" fn proc_(hwnd: isize, msg: u32, wparam: usize, lparam: isize, _id: usize, _data: usize) -> isize {
         match msg {
@@ -154,7 +211,7 @@ pub mod live_resize {
             WM_TIMER if wparam == TICK => {
                 slint::platform::update_timers_and_animations();
                 UI.with(|u| {
-                    if let Some(redraw) = u.borrow().as_ref() {
+                    if let Some((_, redraw)) = u.borrow().iter().find(|(h, _)| *h == hwnd) {
                         redraw();
                     }
                 });
@@ -166,14 +223,11 @@ pub mod live_resize {
         unsafe { DefSubclassProc(hwnd, msg, wparam, lparam) }
     }
 
-    /// Subclass the window once; false when it could not be done. `redraw`
-    /// asks the app's window for a new frame on each tick.
+    /// Subclass a window once; false when it could not be done. `redraw`
+    /// asks that window for a new frame on each tick.
     pub fn install(window: &slint::Window, redraw: impl Fn() + 'static) -> bool {
         use raw_window_handle::{HasWindowHandle, RawWindowHandle};
         use slint::winit_030::WinitWindowAccessor;
-        if UI.with(|u| u.borrow().is_some()) {
-            return true;
-        }
         let hwnd = window
             .with_winit_window(|w| match w.window_handle().ok()?.as_raw() {
                 RawWindowHandle::Win32(h) => Some(h.hwnd.get()),
@@ -181,10 +235,13 @@ pub mod live_resize {
             })
             .flatten();
         let Some(hwnd) = hwnd else { return false };
+        if UI.with(|u| u.borrow().iter().any(|(h, _)| *h == hwnd)) {
+            return true;
+        }
         // SAFETY: subclassing our own top-level window on its own thread.
         let ok = unsafe { SetWindowSubclass(hwnd, proc_, TICK, 0) } != 0;
         if ok {
-            UI.with(|u| *u.borrow_mut() = Some(Box::new(redraw)));
+            UI.with(|u| u.borrow_mut().push((hwnd, Box::new(redraw))));
         }
         ok
     }

@@ -86,6 +86,7 @@ struct App {
 type Shared = Rc<RefCell<App>>;
 type Size = (u32, u32);
 type Pos = (i32, i32);
+type MonitorPlace = (String, (f64, f64));
 
 fn data_root(prefs: &Prefs) -> PathBuf {
     if let Some(d) = std::env::var_os("GLASSLET_MEMO_DIR") {
@@ -194,7 +195,7 @@ fn open_memo(app: &Shared, path: &str, focus: bool) {
     let mut a = app.borrow_mut();
     let state = a.prefs.memos.entry(path.to_string()).or_default();
     state.state = WinState::Float;
-    let (pos, on_top) = (state.pos, state.on_top);
+    let (pos, on_top, monitor) = (state.pos, state.on_top, state.monitor.clone());
     a.save_prefs();
     let ui = a.wins[idx].ui.clone_strong();
     let was = ui.window().is_visible();
@@ -202,11 +203,10 @@ fn open_memo(app: &Shared, path: &str, focus: bool) {
     if !was {
         let _ = ui.show();
         when_ready(&ui, move |ui| {
-            if let Some(p) = pos {
-                glasslet_shell::window::restore_position(ui.window(), p);
-            }
+            let mon = monitor.as_ref().map(|(n, p)| (n.as_str(), *p));
+            glasslet_shell::window::restore_place(ui.window(), pos, mon);
             apply_on_top(ui.window(), on_top);
-            after_show(ui.window());
+            after_show(ui);
         });
     }
     if focus {
@@ -248,10 +248,21 @@ fn when_ready<C: ComponentHandle + 'static>(ui: &C, f: impl FnOnce(&C) + 'static
 
 /// The glass window's requests once it exists: KDE's blur behind it, and
 /// keeping its pixels while it is resized on X11 (no blink).
-fn after_show(w: &slint::Window) {
+fn after_show<C: ComponentHandle + 'static>(ui: &C) {
     use slint::winit_030::WinitWindowAccessor;
+    let w = ui.window();
     w.with_winit_window(glasslet_shell::window::kde_blur_behind);
     w.with_winit_window(glasslet_shell::window::x11_keep_contents);
+    // Windows: animations keep running while an edge is dragged.
+    #[cfg(windows)]
+    {
+        let weak = ui.as_weak();
+        glasslet_shell::window::live_resize::install(w, move || {
+            if let Some(ui) = weak.upgrade() {
+                ui.window().request_redraw();
+            }
+        });
+    }
 }
 
 fn bring_to_front(w: &slint::Window) {
@@ -587,21 +598,25 @@ fn save_all(app: &Shared) {
 fn remember_geometry(app: &Shared) {
     let mut a = app.borrow_mut();
     let mut changed = false;
-    let geo: Vec<(String, Size, Option<Pos>)> = a
+    let geo: Vec<(String, Size, Option<Pos>, Option<MonitorPlace>)> = a
         .wins
         .iter()
         .filter(|w| w.ui.window().is_visible() && w.deleted.is_none())
         .map(|w| {
             let (s, p) = glasslet_shell::window::geometry(w.ui.window());
-            (w.path.clone(), s, p)
+            (w.path.clone(), s, p, glasslet_shell::window::monitor_place(w.ui.window()))
         })
         .collect();
-    for (path, size, pos) in geo {
+    for (path, size, pos, mon) in geo {
         let e = a.prefs.memos.entry(path).or_default();
         let pos = pos.or(e.pos);
-        if e.size != Some(size) || e.pos != pos {
+        let mon = mon.or_else(|| e.monitor.clone());
+        // Rounded as saved, so an unmoved window writes nothing.
+        let mon = mon.map(|(n, (x, y))| (n, (x.round(), y.round())));
+        if e.size != Some(size) || e.pos != pos || e.monitor != mon {
             e.size = Some(size);
             e.pos = pos;
+            e.monitor = mon;
             changed = true;
         }
     }
@@ -841,7 +856,7 @@ fn new_memo(app: &Shared, from: Option<&str>, folder: Option<&str>) {
     {
         let mut a = app.borrow_mut();
         let size = from.and_then(|p| a.prefs.memos.get(p)).and_then(|m| m.size);
-        a.prefs.memos.insert(path.clone(), MemoPrefs { state: WinState::Float, pos, size, on_top: false });
+        a.prefs.memos.insert(path.clone(), MemoPrefs { state: WinState::Float, pos, size, on_top: false, monitor: None });
         a.save_prefs();
     }
     open_memo(app, &path, true);
@@ -858,10 +873,8 @@ fn show_list(app: &Shared, search: bool) {
     if first {
         let _ = ui.show();
         when_ready(&ui, move |ui| {
-            if let Some(p) = pos {
-                glasslet_shell::window::restore_position(ui.window(), p);
-            }
-            after_show(ui.window());
+            glasslet_shell::window::restore_place(ui.window(), pos, None);
+            after_show(ui);
         });
     }
     bring_to_front(ui.window());
@@ -1489,6 +1502,26 @@ fn wire_list(app: &Shared) {
     });
 }
 
+fn make_tray(app: &Shared) -> Option<MemoTray> {
+    let tray = MemoTray::new().ok()?;
+    let weak = Rc::downgrade(app);
+    tray.on_chose(move |what| {
+        let Some(app) = weak.upgrade() else { return };
+        match what.as_str() {
+            "list" => show_list(&app, false),
+            "quit" => {
+                save_all(&app);
+                let _ = slint::quit_event_loop();
+            }
+            other => {
+                app.borrow_mut().popup_target = "menu".into();
+                list_popup(&app, other);
+            }
+        }
+    });
+    Some(tray)
+}
+
 fn hide_list(app: &Shared) {
     remember_geometry(app);
     let ui = app.borrow().list.clone_strong();
@@ -1546,10 +1579,8 @@ fn open_board(app: &Shared, folder: &str, focus: Option<&str>) {
     if !ui.window().is_visible() {
         let _ = ui.show();
         when_ready(&ui, move |ui| {
-            if let Some(p) = pos {
-                glasslet_shell::window::restore_position(ui.window(), p);
-            }
-            after_show(ui.window());
+            glasslet_shell::window::restore_place(ui.window(), pos, None);
+            after_show(ui);
         });
     }
     bring_to_front(ui.window());
@@ -1930,9 +1961,9 @@ fn hide_board(app: &Shared) {
 
 /// The folder changed outside the app (an editor, a sync, the CLI): take
 /// it in. A file renamed outside keeps its window (same text, gone + new).
-fn apply_scan(app: &Shared) {
+fn apply_scan(app: &Shared, started: Instant, listing: glasslet_memo_core::store::Listing) {
     let boards_changed = app.borrow_mut().store.reload_changed_boards();
-    let changes = app.borrow_mut().store.scan();
+    let changes = app.borrow_mut().store.apply_if_fresh(started, listing);
     if changes.is_empty() {
         if boards_changed {
             let mut a = app.borrow_mut();
@@ -2068,15 +2099,21 @@ mod autostart {
         // In Flatpak XDG_CONFIG_HOME is the sandbox's own; the session
         // reads the host's ~/.config/autostart (the manifest grants
         // --filesystem=xdg-config/autostart:create).
+        // Snap: snapd starts what the app puts in $SNAP_USER_DATA/.config/
+        // autostart under the name snapcraft.yaml gives (`autostart:
+        // glasslet-memo.desktop`).
         let flatpak = std::env::var_os("FLATPAK_ID").is_some();
-        let Some(dir) = std::env::var_os("XDG_CONFIG_HOME")
-            .filter(|_| !flatpak)
-            .map(std::path::PathBuf::from)
+        let snap = std::env::var_os("SNAP_USER_DATA");
+        let Some(dir) = snap
+            .clone()
+            .map(|d| std::path::PathBuf::from(d).join(".config"))
+            .or_else(|| std::env::var_os("XDG_CONFIG_HOME").filter(|_| !flatpak).map(std::path::PathBuf::from))
             .or_else(|| std::env::var_os("HOME").map(|h| std::path::PathBuf::from(h).join(".config")))
         else {
             return;
         };
-        let file = dir.join("autostart").join(format!("{}.desktop", super::APP_ID));
+        let name = if snap.is_some() { "glasslet-memo.desktop".to_string() } else { format!("{}.desktop", super::APP_ID) };
+        let file = dir.join("autostart").join(name);
         if !on {
             let _ = std::fs::remove_file(file);
             return;
@@ -2089,7 +2126,7 @@ mod autostart {
         // through its file (current_exe is inside a mount that goes away).
         let exec = if flatpak {
             format!("flatpak run {} --autostart", super::APP_ID)
-        } else if std::env::var_os("SNAP").is_some() {
+        } else if snap.is_some() {
             "glasslet-memo --autostart".into()
         } else if let Some(img) = std::env::var_os("APPIMAGE") {
             format!("\"{}\" --autostart", std::path::Path::new(&img).display())
@@ -2221,6 +2258,8 @@ fn main() -> Result<(), slint::PlatformError> {
         scratch,
     }));
     wire_list(&app);
+    // The tray: kept alive as long as the app (None where there is none).
+    let _tray = make_tray(&app);
 
     // First run: one welcome memo on the desktop, and autostart as chosen.
     if first_run {
@@ -2301,13 +2340,35 @@ fn main() -> Result<(), slint::PlatformError> {
         }
     });
 
+    // The folder is walked on a thread every 2 s (a big or slow folder never
+    // stalls the windows); here only the newest walk is taken in.
+    let (tx, rx) = std::sync::mpsc::channel();
+    {
+        let root = app.borrow().store.root.clone();
+        std::thread::spawn(move || {
+            loop {
+                std::thread::sleep(Duration::from_secs(2));
+                let started = Instant::now();
+                if tx.send((started, glasslet_memo_core::store::list(&root))).is_err() {
+                    break;
+                }
+            }
+        });
+    }
     // The folder, window places, and a second start asking for the list.
     let poll = slint::Timer::default();
-    poll.start(slint::TimerMode::Repeated, Duration::from_secs(2), {
+    poll.start(slint::TimerMode::Repeated, Duration::from_millis(500), {
         let weak = Rc::downgrade(&app);
+        let mut ticks = 0u32;
         move || {
             let Some(app) = weak.upgrade() else { return };
-            apply_scan(&app);
+            if let Some((started, listing)) = rx.try_iter().last() {
+                apply_scan(&app, started, listing);
+            }
+            ticks += 1;
+            if !ticks.is_multiple_of(4) {
+                return;
+            }
             remember_geometry(&app);
             let dir = app.borrow().app_dir.clone();
             if let Some(d) = dir

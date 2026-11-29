@@ -77,6 +77,9 @@ pub struct Store {
     /// Each loaded board.json's (time, size) when read or written, to see
     /// another program's change.
     layout_stamps: HashMap<String, (u64, u64)>,
+    /// When the store last changed files itself: a listing begun before
+    /// that is out of date (it could see our own rename as someone else's).
+    touched: std::time::Instant,
 }
 
 /// "a/b/c.md" → "a/b"; "c.md" → "".
@@ -136,12 +139,50 @@ fn stamp(meta: &std::fs::Metadata) -> u64 {
     meta.modified().ok().and_then(|t| t.duration_since(UNIX_EPOCH).ok()).map_or(0, |d| d.as_millis() as u64)
 }
 
+/// What a scan sees: every memo file (path, time, size) and every board.
+/// Made without the store, so a thread can make it.
+pub struct Listing {
+    pub files: Vec<(String, u64, u64)>,
+    pub boards: Vec<String>,
+}
+
+/// Walk the data folder (hidden folders, `node_modules` and anything past
+/// eight levels left out).
+pub fn list(root: &Path) -> Listing {
+    let mut files = Vec::new();
+    let mut boards = vec![String::new()];
+    walk(root, "", 0, &mut files, &mut boards);
+    boards[1..].sort();
+    Listing { files, boards }
+}
+
+fn walk(dir: &Path, rel: &str, depth: usize, files: &mut Vec<(String, u64, u64)>, boards: &mut Vec<String>) {
+    let Ok(rd) = std::fs::read_dir(dir) else { return };
+    for e in rd.flatten() {
+        let name = e.file_name().to_string_lossy().into_owned();
+        let Ok(ft) = e.file_type() else { continue };
+        let path = join(rel, &name);
+        if ft.is_dir() {
+            if !skip_dir(&name) && depth < MAX_DEPTH {
+                boards.push(path.clone());
+                walk(&e.path(), &path, depth + 1, files, boards);
+            }
+        } else if ft.is_file()
+            && is_md(&name)
+            && !name.starts_with('.')
+            && let Ok(meta) = e.metadata()
+        {
+            files.push((path, stamp(&meta), meta.len()));
+        }
+    }
+}
+
 impl Store {
     /// Open (and create) the data folder.
     pub fn open(root: impl Into<PathBuf>) -> io::Result<Self> {
         let root = root.into();
         std::fs::create_dir_all(&root)?;
-        let mut s = Store { root, memos: Vec::new(), boards: vec![String::new()], layouts: HashMap::new(), layout_stamps: HashMap::new() };
+        let mut s = Store { root, memos: Vec::new(), boards: vec![String::new()], layouts: HashMap::new(), layout_stamps: HashMap::new(), touched: std::time::Instant::now() };
         s.scan();
         Ok(s)
     }
@@ -175,35 +216,16 @@ impl Store {
         self.memos.iter().position(|m| m.path == path)
     }
 
-    fn walk(&self, dir: &Path, rel: &str, depth: usize, files: &mut Vec<(String, std::fs::Metadata)>, boards: &mut Vec<String>) {
-        let Ok(rd) = std::fs::read_dir(dir) else { return };
-        for e in rd.flatten() {
-            let name = e.file_name().to_string_lossy().into_owned();
-            let Ok(ft) = e.file_type() else { continue };
-            let path = join(rel, &name);
-            if ft.is_dir() {
-                if !skip_dir(&name) && depth < MAX_DEPTH {
-                    boards.push(path.clone());
-                    self.walk(&e.path(), &path, depth + 1, files, boards);
-                }
-            } else if ft.is_file()
-                && is_md(&name)
-                && !name.starts_with('.')
-                && let Ok(meta) = e.metadata()
-            {
-                files.push((path, meta));
-            }
-        }
-    }
-
-    fn read(&self, path: &str, meta: &std::fs::Metadata) -> Option<Memo> {
-        let bytes = std::fs::read(self.abs(path)).ok()?;
+    fn read(&self, path: &str) -> Option<Memo> {
+        let abs = self.abs(path);
+        let meta = std::fs::metadata(&abs).ok()?;
+        let bytes = std::fs::read(&abs).ok()?;
         let (text, lossy) = match String::from_utf8(bytes) {
             Ok(t) => (t, false),
             Err(e) => (String::from_utf8_lossy(e.as_bytes()).into_owned(), true),
         };
         let name = path.rsplit('/').next().unwrap_or(path);
-        Some(Memo { path: path.into(), text, modified: stamp(meta), len: meta.len(), conflict: names::is_conflict_copy(name), lossy })
+        Some(Memo { path: path.into(), text, modified: stamp(&meta), len: meta.len(), conflict: names::is_conflict_copy(name), lossy })
     }
 
     /// Look at the folder again; only files whose time or size changed are
@@ -211,31 +233,44 @@ impl Store {
     /// text was renamed or moved outside: its card follows it. Memos stay
     /// newest first.
     pub fn scan(&mut self) -> Vec<Change> {
-        let mut files = Vec::new();
-        let mut boards = vec![String::new()];
-        self.walk(&self.root.clone(), "", 0, &mut files, &mut boards);
-        boards[1..].sort();
+        let listing = list(&self.root);
+        self.apply(listing)
+    }
+
+    /// A [`list`] begun at `started` on another thread: dropped when the
+    /// store changed files since (the next one sees them), else applied.
+    pub fn apply_if_fresh(&mut self, started: std::time::Instant, listing: Listing) -> Vec<Change> {
+        if started <= self.touched {
+            return Vec::new();
+        }
+        self.apply(listing)
+    }
+
+    /// [`Store::scan`] with a [`list`] made elsewhere: only the files whose
+    /// time or size changed are read here.
+    pub fn apply(&mut self, listing: Listing) -> Vec<Change> {
+        let Listing { files, boards } = listing;
         self.boards = boards;
         let known: HashMap<String, usize> = self.memos.iter().enumerate().map(|(i, m)| (m.path.clone(), i)).collect();
         let mut seen = vec![false; self.memos.len()];
         let mut changes = Vec::new();
         let mut added = Vec::new();
         let mut next = Vec::with_capacity(files.len());
-        for (path, meta) in files {
+        for (path, modified, len) in files {
             match known.get(&path).copied() {
-                Some(i) if self.memos[i].modified == stamp(&meta) && self.memos[i].len == meta.len() => {
+                Some(i) if self.memos[i].modified == modified && self.memos[i].len == len => {
                     seen[i] = true;
                     next.push(self.memos[i].clone());
                 }
                 Some(i) => {
                     seen[i] = true;
-                    if let Some(m) = self.read(&path, &meta) {
+                    if let Some(m) = self.read(&path) {
                         changes.push(Change::Changed(path));
                         next.push(m);
                     }
                 }
                 None => {
-                    if let Some(m) = self.read(&path, &meta) {
+                    if let Some(m) = self.read(&path) {
                         added.push(next.len());
                         next.push(m);
                     }
@@ -304,6 +339,7 @@ impl Store {
     }
 
     fn write_file(&mut self, path: &str, text: &str) -> io::Result<()> {
+        self.touched = std::time::Instant::now();
         let abs = self.abs(path);
         crate::write_atomic(&abs, text)?;
         let meta = std::fs::metadata(&abs)?;
@@ -329,8 +365,7 @@ impl Store {
 
     /// Read one memo again from disk (after someone else changed it).
     pub fn reload(&mut self, path: &str) -> Option<&Memo> {
-        let meta = std::fs::metadata(self.abs(path)).ok()?;
-        let m = self.read(path, &meta)?;
+        let m = self.read(path)?;
         match self.index(path) {
             Some(i) => self.memos[i] = m,
             None => self.memos.push(m),
@@ -370,6 +405,7 @@ impl Store {
     }
 
     fn move_file(&mut self, from: &str, to: &str) -> io::Result<()> {
+        self.touched = std::time::Instant::now();
         if !is_safe(from) || !is_safe(to) {
             return Err(unsafe_path(to));
         }
@@ -402,6 +438,7 @@ impl Store {
 
     /// Make a board: a folder under `parent`.
     pub fn new_board(&mut self, parent: &str, name: &str, fallback: &str) -> io::Result<String> {
+        self.touched = std::time::Instant::now();
         let stem = names::stem_from_title(name, fallback);
         let rel = names::unique_name(&stem, "", |n| self.abs(&join(parent, n)).exists());
         let path = join(parent, &rel);
@@ -413,6 +450,7 @@ impl Store {
     /// Move a memo to the trash (`.glasslet/trash/` + its path). No
     /// question asked: the caller offers Undo.
     pub fn trash(&mut self, path: &str) -> io::Result<Trashed> {
+        self.touched = std::time::Instant::now();
         let folder = parent_of(path).to_string();
         let name = path.rsplit('/').next().unwrap_or(path).to_string();
         let troot = self.trash_root();
@@ -446,17 +484,17 @@ impl Store {
 
     /// Everything in the trash, newest first.
     pub fn trash_list(&self) -> Vec<TrashItem> {
+        let troot = self.trash_root();
         let mut files = Vec::new();
         let mut boards = Vec::new();
-        let troot = self.trash_root();
-        self.walk(&troot, "", 0, &mut files, &mut boards);
+        walk(&troot, "", 0, &mut files, &mut boards);
         let mut out: Vec<TrashItem> = files
             .into_iter()
-            .map(|(p, meta)| {
+            .map(|(p, modified, _)| {
                 let mut abs = troot.clone();
                 p.split('/').for_each(|s| abs.push(s));
                 let text = std::fs::read(&abs).map(|b| String::from_utf8_lossy(&b).into_owned()).unwrap_or_default();
-                TrashItem { path: p, text, modified: stamp(&meta) }
+                TrashItem { path: p, text, modified }
             })
             .collect();
         out.sort_by_key(|t| std::cmp::Reverse(t.modified));
@@ -465,6 +503,7 @@ impl Store {
 
     /// Take a memo out of the trash, to its old folder.
     pub fn restore(&mut self, trash_path: &str) -> io::Result<String> {
+        self.touched = std::time::Instant::now();
         if !is_safe(trash_path) {
             return Err(unsafe_path(trash_path));
         }
@@ -486,6 +525,7 @@ impl Store {
 
     /// Delete a memo in the trash for good.
     pub fn purge(&mut self, trash_path: &str) -> io::Result<()> {
+        self.touched = std::time::Instant::now();
         if !is_safe(trash_path) {
             return Err(unsafe_path(trash_path));
         }

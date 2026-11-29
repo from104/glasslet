@@ -3,7 +3,7 @@
 // window has focus or the pointer is over it (+ new, … menu, × hide), the
 // memo below as md source or rendered.
 
-import { GlassPanel, MoveHandle, WindowButton, Icons, Tint, Tints, MenuEntry } from "@glasslet-ui/shell.slint";
+import { GlassPanel, MoveHandle, WindowButton, PopupMenu, Icons, Tint, Tints, MenuEntry } from "@glasslet-ui/shell.slint";
 import { Icon } from "@glasslet-ui/pages.slint";
 import { MdView, MdLine, Swatch, MenuLine, MemoIcons } from "parts.slint";
 
@@ -64,6 +64,35 @@ export component MemoWindow inherits Window {
     in property <string> edit-text;
     in property <int> edit-cursor;
     callback line-start(int, int);
+    // The right-press menu (Rust catches the press before the editor does).
+    in property <[MenuEntry]> ctx-items;
+    in-out property <bool> ctx-open;
+    in property <length> ctx-x;
+    in property <length> ctx-y;
+    out property <bool> source-shown: root.show-source;
+    out property <bool> has-selection: editor.has-selection;
+    public function context-action(id: string) {
+        root.ctx-open = false;
+        if (id == "undo") { editor.undo(); }
+        if (id == "cut") { editor.cut(); }
+        if (id == "copy") {
+            if (root.show-source && editor.has-selection) {
+                editor.copy();
+            } else {
+                editor.select-all();
+                editor.copy();
+                editor.clear-selection();
+            }
+        }
+        if (id == "paste") {
+            if (!root.show-source) { root.focus-editor(); }
+            editor.paste();
+        }
+        if (id == "select-all") {
+            if (!root.show-source) { root.focus-editor(); }
+            editor.select-all();
+        }
+    }
     // Source view: its lines (the left margin selects them whole) and where
     // each lies, measured by a hidden copy laid out like the editor.
     in property <[string]> src-lines;
@@ -248,45 +277,6 @@ export component MemoWindow inherits Window {
                 height: parent.height - 48px - 10px;
                 visible: parent.height > 120px;
 
-                // A right press: undo, cut, copy, paste, select all, as in any
-                // text field. In the rendered views they act on the whole
-                // memo (its source, unseen).
-                ContextMenuArea {
-                    Menu {
-                        MenuItem { title: @tr("Undo"); enabled: !root.read-only; activated => { editor.undo(); } }
-                        MenuSeparator {}
-                        MenuItem { title: @tr("Cut"); enabled: !root.read-only && root.show-source; activated => { editor.cut(); } }
-                        MenuItem {
-                            title: @tr("Copy");
-                            activated => {
-                                if (root.show-source && editor.has-selection) {
-                                    editor.copy();
-                                } else {
-                                    editor.select-all();
-                                    editor.copy();
-                                    editor.clear-selection();
-                                }
-                            }
-                        }
-                        MenuItem {
-                            title: @tr("Paste");
-                            enabled: !root.read-only;
-                            activated => {
-                                if (!root.show-source) { root.focus-editor(); }
-                                editor.paste();
-                            }
-                        }
-                        MenuSeparator {}
-                        MenuItem {
-                            title: @tr("Select all");
-                            activated => {
-                                if (!root.show-source) { root.focus-editor(); }
-                                editor.select-all();
-                            }
-                        }
-                    }
-
-
                 // Source: what is typed is what is saved.
                 // (Only faded, never hidden: a hidden input cannot take focus.)
                 src-flick := Flickable {
@@ -392,7 +382,6 @@ export component MemoWindow inherits Window {
                     color: #ffffff60;
                     font-size: 14px;
                     vertical-alignment: top;
-                }
                 }
             }
 
@@ -684,6 +673,20 @@ export component MemoWindow inherits Window {
                         moved => { if (self.pressed) { root.glass-alpha = self.at(self.mouse-x); } }
                     }
                 }
+            }
+
+            // The right-press menu, in glass.
+            if root.ctx-open: TouchArea { clicked => { root.ctx-open = false; } }
+            PopupMenu {
+                tint: root.tint;
+                fade: root.fade;
+                open: root.ctx-open;
+                items: root.ctx-items;
+                at-x: root.ctx-x + 220px;
+                at-y: root.ctx-y - 6px;
+                area-width: root.width;
+                area-height: root.height;
+                chose(id) => { root.context-action(id); }
             }
 
             // The … menu: view, save as, list, board, delete.

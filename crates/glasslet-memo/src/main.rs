@@ -334,7 +334,58 @@ fn with_win(app: &Weak<RefCell<App>>, id: i32, f: impl FnOnce(&mut App, usize)) 
     }
 }
 
+/// A right press in a memo's body opens the glass menu (undo, cut, copy,
+/// paste, select all). It is caught from the window's events before the
+/// editor sees it: Slint's own context menu cannot take the glass look.
+fn wire_context_menu(ui: &MemoWindow) {
+    use slint::winit_030::winit::event::{ElementState, MouseButton, WindowEvent};
+    use slint::winit_030::{EventResult, WinitWindowAccessor};
+    let weak = ui.as_weak();
+    let mut at = (0.0f64, 0.0f64);
+    ui.window().on_winit_window_event(move |w, ev| {
+        match ev {
+            WindowEvent::CursorMoved { position, .. } => {
+                let k = w.scale_factor() as f64;
+                at = (position.x / k, position.y / k);
+            }
+            WindowEvent::MouseInput { state: ElementState::Pressed, button: MouseButton::Right, .. } => {
+                let Some(ui) = weak.upgrade() else { return EventResult::Propagate };
+                let size = w.size().to_logical(w.scale_factor());
+                // The body only: below the band, inside the edges.
+                if at.1 < 48.0 || at.0 < 6.0 || at.0 > f64::from(size.width) - 6.0 || at.1 > f64::from(size.height) - 6.0 {
+                    return EventResult::Propagate;
+                }
+                let e = |id: &str, label: &str| MenuEntry { id: id.into(), label: t(label).into(), ..Default::default() };
+                let source = ui.get_source_shown();
+                let mut items = Vec::new();
+                if !ui.get_read_only() {
+                    items.push(e("undo", "Undo"));
+                    items.push(MenuEntry { separator: true, ..Default::default() });
+                    if source && ui.get_has_selection() {
+                        items.push(e("cut", "Cut"));
+                    }
+                }
+                items.push(e("copy", if source && ui.get_has_selection() { "Copy" } else { "Copy all" }));
+                if !ui.get_read_only() {
+                    items.push(e("paste", "Paste"));
+                }
+                items.push(MenuEntry { separator: true, ..Default::default() });
+                items.push(e("select-all", "Select all"));
+                ui.set_ctx_items(ModelRc::new(VecModel::from(items)));
+                ui.set_ctx_x(at.0 as f32);
+                ui.set_ctx_y(at.1 as f32);
+                ui.set_ctx_open(true);
+                return EventResult::PreventDefault;
+            }
+            WindowEvent::MouseInput { button: MouseButton::Right, .. } => return EventResult::PreventDefault,
+            _ => {}
+        }
+        EventResult::Propagate
+    });
+}
+
 fn wire_memo(app: &Shared, ui: &MemoWindow, id: i32) {
+    wire_context_menu(ui);
     let weak = Rc::downgrade(app);
     ui.on_edited({
         let weak = weak.clone();

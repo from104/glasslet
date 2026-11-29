@@ -342,7 +342,9 @@ fn wire_context_menu(ui: &MemoWindow) {
     use slint::winit_030::{EventResult, WinitWindowAccessor};
     let weak = ui.as_weak();
     let mut at = (0.0f64, 0.0f64);
+    let mut mods = glasslet_shell::window::OsModifiers::default();
     ui.window().on_winit_window_event(move |w, ev| {
+        mods.handle(w, ev);
         match ev {
             WindowEvent::CursorMoved { position, .. } => {
                 let k = w.scale_factor() as f64;
@@ -381,6 +383,17 @@ fn wire_context_menu(ui: &MemoWindow) {
             _ => {}
         }
         EventResult::Propagate
+    });
+}
+
+/// The system's modifiers (sticky Ctrl included) for a window with no other
+/// window-event hook (the list, the board).
+fn wire_os_modifiers<C: ComponentHandle>(ui: &C) {
+    use slint::winit_030::WinitWindowAccessor;
+    let mut mods = glasslet_shell::window::OsModifiers::default();
+    ui.window().on_winit_window_event(move |w, ev| {
+        mods.handle(w, ev);
+        slint::winit_030::EventResult::Propagate
     });
 }
 
@@ -820,6 +833,8 @@ fn live_key(app: &Shared, id: i32, key: &str, anchor: usize, cursor: usize) -> b
         "done" => {
             ui.set_edit_line(-1);
             live_relines(&ui);
+            // The window keeps the keys (Ctrl+E…) once no line is edited.
+            ui.invoke_focus_keys();
         }
         cmd => {
             let e = match cmd {
@@ -1802,6 +1817,7 @@ fn list_key(app: &Shared, key: &str) -> bool {
 
 fn wire_list(app: &Shared) {
     let ui = app.borrow().list.clone_strong();
+    wire_os_modifiers(&ui);
     let weak = Rc::downgrade(app);
     let up = move || weak.upgrade();
     ui.on_search({
@@ -2119,6 +2135,7 @@ fn board_card(app: &Shared, path: &str, f: impl FnOnce(&mut Card)) {
 }
 
 fn wire_board(app: &Shared, ui: &BoardWindow) {
+    wire_os_modifiers(ui);
     let weak = Rc::downgrade(app);
     let up = move || weak.upgrade();
     ui.on_search({

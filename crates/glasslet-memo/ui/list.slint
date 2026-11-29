@@ -192,12 +192,27 @@ export component ListWindow inherits Window {
                     height: 30px;
                     spacing: 8px;
                     padding-left: 2px;
+                    // ≡ on the list; ← back to it on a page (settings, trash, help).
                     menu-btn := WindowButton {
-                        spoken: UiTxt.menu;
+                        spoken: root.page != "" ? @tr("Back") : UiTxt.menu;
                         lit: root.popup-open;
                         accent: root.tint.accent;
-                        clicked => { root.header("menu", self.absolute-position.x + 220px, self.absolute-position.y + self.height); }
-                        Icon { x: 3px; y: 3px; width: 18px; height: 18px; d: Icons.menu; fill: #ffffffe6; }
+                        clicked => {
+                            if (root.page != "") {
+                                root.page = "";
+                                keys.focus();
+                            } else {
+                                root.header("menu", self.absolute-position.x + 220px, self.absolute-position.y + self.height);
+                            }
+                        }
+                        Icon {
+                            x: 3px;
+                            y: 3px;
+                            width: 18px;
+                            height: 18px;
+                            d: root.page != "" ? Icons.back : Icons.menu;
+                            fill: #ffffffe6;
+                        }
                     }
                     Rectangle {
                         horizontal-stretch: 1;

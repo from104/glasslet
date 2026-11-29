@@ -69,6 +69,17 @@ component Card inherits Rectangle {
         background: @radial-gradient(circle, card.tint.spot-a.with-alpha(0.45) 0%, card.tint.spot-a.with-alpha(0) 70%);
     }
 
+
+    MdView {
+        x: 12px * min(1, zoom);
+        y: 16px * min(1, zoom);
+        width: parent.width - 24px * min(1, zoom);
+        lines: card.lines;
+        accent: card.tint.accent;
+        font-scale: zoom;
+    }
+    // Over the words (a card is a preview: words take no presses), so a
+    // press anywhere drags, a right press opens the menu, two open it.
     drag := TouchArea {
         mouse-cursor: self.pressed ? MouseCursor.grabbing : MouseCursor.grab;
         pointer-event(e) => {
@@ -92,15 +103,6 @@ component Card inherits Rectangle {
             }
         }
         double-clicked => { root.float(); }
-    }
-    MdView {
-        x: 12px * min(1, zoom);
-        y: 16px * min(1, zoom);
-        width: parent.width - 24px * min(1, zoom);
-        lines: card.lines;
-        accent: card.tint.accent;
-        font-scale: zoom;
-        toggle(l) => { root.toggle(l); }
     }
     // On the desktop too.
     if card.floating: Rectangle {
@@ -158,6 +160,8 @@ export component BoardWindow inherits Window {
     in property <float> glass-alpha: 0.86;
     in property <bool> motion: true;
     in property <string> board-name;
+    // False while there is no board (folder) at all.
+    in property <bool> has-board: true;
     in property <[CardItem]> cards;
     in-out property <float> zoom: 1;
     // Where the board's origin is on screen (from Rust when it flies).
@@ -404,7 +408,7 @@ export component BoardWindow inherits Window {
                         }
                     }
                     if root.cards.length == 0: Text {
-                        text: @tr("No memos on this board. Press + to write one.");
+                        text: root.has-board ? @tr("No memos on this board. Press + to write one.") : @tr("No boards yet. Make one from ▾ above, or put a memo on a board from its … menu.");
                         color: #ffffffb0;
                         font-size: 13px;
                         horizontal-alignment: center;

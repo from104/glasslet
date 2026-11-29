@@ -3,7 +3,7 @@
 // window has focus or the pointer is over it (+ new, … menu, × hide), the
 // memo below as md source or rendered.
 
-import { GlassPanel, MoveHandle, WindowButton, Icons, Tint, Tints } from "@glasslet-ui/shell.slint";
+import { GlassPanel, MoveHandle, WindowButton, Icons, Tint, Tints, MenuEntry } from "@glasslet-ui/shell.slint";
 import { Icon } from "@glasslet-ui/pages.slint";
 import { MdView, MdLine, Swatch, MenuLine, MemoIcons } from "parts.slint";
 
@@ -40,6 +40,12 @@ export component MemoWindow inherits Window {
     // Someone else changed the file while it was being typed in.
     in property <bool> outside-change;
     in property <bool> conflict;
+    // Where it can go (MEMO-DESIGN: a board is a folder, a basket of its
+    // own): "board:<folder>" ids, "board:" = the desktop.
+    in property <[MenuEntry]> baskets;
+    // This memo is in a board (not on the desktop).
+    in property <bool> in-board;
+    property <bool> board-pick;
     // A short warning at the bottom (a save that failed).
     in property <string> notice;
     // Just deleted: the memo shows "in the trash · Undo" for a moment.
@@ -186,6 +192,8 @@ export component MemoWindow inherits Window {
 
             // The memo.
             body := Rectangle {
+                // A scrolled memo never runs over the band.
+                clip: true;
                 x: 12px;
                 y: 34px;
                 width: parent.width - 18px;
@@ -426,7 +434,11 @@ export component MemoWindow inherits Window {
                 drop-shadow-offset-y: 6px;
                 drop-shadow-color: #00000080;
                 TouchArea {}
+                // A long basket list scrolls inside the menu.
+                Flickable {
+                content-height: menu-col.preferred-height;
                 menu-col := VerticalLayout {
+                    width: parent.width;
                     padding: 6px;
                     spacing: 2px;
                     HorizontalLayout {
@@ -464,9 +476,24 @@ export component MemoWindow inherits Window {
                     }
                     MenuLine {
                         icon: Icons.book;
-                        label: @tr("Put on the board");
+                        label: root.in-board ? @tr("Move to…") : @tr("Put on a board");
+                        key: root.board-pick ? "▴" : "▾";
                         accent: root.tint.accent;
-                        clicked => { root.menu-chose("board"); }
+                        clicked => { root.board-pick = !root.board-pick; }
+                    }
+                    if root.board-pick: VerticalLayout {
+                        padding-left: 18px;
+                        for b in root.baskets: MenuLine {
+                            label: b.label;
+                            accent: root.tint.accent;
+                            clicked => { root.board-pick = false; root.menu-chose(b.id); }
+                        }
+                        MenuLine {
+                            icon: Icons.add;
+                            label: @tr("New board");
+                            accent: root.tint.accent;
+                            clicked => { root.board-pick = false; root.menu-chose("board-new"); }
+                        }
                     }
                     Rectangle { height: 1px; background: #ffffff26; }
                     MenuLine {
@@ -477,6 +504,7 @@ export component MemoWindow inherits Window {
                         accent: root.tint.accent;
                         clicked => { root.menu-chose("delete"); }
                     }
+                }
                 }
             }
         }

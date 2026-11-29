@@ -6,10 +6,14 @@ edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
 
+[features]
+default = ["window"]
+window = ["dep:raw-window-handle", "dep:slint", "dep:x11rb"]
+
 [dependencies]
-raw-window-handle = "0.6"
-slint = { version = "1.19", default-features = false, features = ["std", "backend-winit", "unstable-winit-030"] }
-x11rb = "0.13"
+raw-window-handle = { version = "0.6", optional = true }
+slint = { version = "1.19", default-features = false, features = ["std", "backend-winit", "unstable-winit-030"], optional = true }
+x11rb = { version = "0.13", optional = true }
 
 # Local time (already in the tree via winit/arboard).
 [target.'cfg(unix)'.dependencies]

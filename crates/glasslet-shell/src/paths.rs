@@ -1,11 +1,19 @@
-//! Config folders and saving.
+//! Config folders, atomic saving, and lock files.
 
+use std::ffi::OsString;
+use std::fs::{self, OpenOptions};
+use std::io::{self, Write};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::{Duration, Instant, SystemTime};
 
-/// The Suite's config root: `$GLASSLET_CONFIG_DIR`, else the platform
-/// config folder + `glasslet`. Each app keeps its files in a folder of its
-/// own under it (`calc/`, `memo/`, …); see [`app_config_dir`].
-pub fn config_root() -> Option<PathBuf> {
+/// The Suite's config root: `override_dir` if given, else `$GLASSLET_CONFIG_DIR`,
+/// else the platform config folder + `glasslet`. Each app keeps its files in a
+/// folder of its own under it (`calc/`, `memo/`, …); see [`app_config_dir`].
+pub fn config_root_or(override_dir: Option<&Path>) -> Option<PathBuf> {
+    if let Some(d) = override_dir {
+        return Some(d.to_path_buf());
+    }
     if let Some(d) = std::env::var_os("GLASSLET_CONFIG_DIR") {
         return Some(d.into());
     }
@@ -21,6 +29,11 @@ pub fn config_root() -> Option<PathBuf> {
     base.map(|b| b.join("glasslet"))
 }
 
+/// The Suite's config root using environment and platform defaults.
+pub fn config_root() -> Option<PathBuf> {
+    config_root_or(None)
+}
+
 /// Exports go to Downloads when it exists, else home.
 pub fn export_dir() -> PathBuf {
     let home = std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" })
@@ -30,14 +43,153 @@ pub fn export_dir() -> PathBuf {
     if downloads.is_dir() { downloads } else { home }
 }
 
-/// Write via a temporary file and rename, so a crash never leaves half a file.
-pub fn write_atomic(path: &Path, text: &str) -> std::io::Result<()> {
+static TMP_SEQ: AtomicU64 = AtomicU64::new(0);
+
+fn temp_path_for(path: &Path) -> PathBuf {
+    let seq = TMP_SEQ.fetch_add(1, Ordering::Relaxed);
+    let mut name = OsString::from(path.as_os_str());
+    name.push(format!(".{}.{}.tmp", std::process::id(), seq));
+    PathBuf::from(name)
+}
+
+/// Write via a unique temporary file and rename, so a crash never leaves half
+/// a file. Retries briefly if another process momentarily holds the target open
+/// (common on Windows with sync folders or antivirus).
+pub fn write_atomic(path: &Path, text: &str) -> io::Result<()> {
     if let Some(dir) = path.parent() {
-        std::fs::create_dir_all(dir)?;
+        fs::create_dir_all(dir)?;
     }
-    let tmp = path.with_extension("tmp");
-    std::fs::write(&tmp, text)?;
-    std::fs::rename(&tmp, path)
+    let tmp = temp_path_for(path);
+    fs::write(&tmp, text)?;
+    let delays = [10u64, 25, 50, 100];
+    let mut last_err = None;
+    for (i, &ms) in delays.iter().enumerate() {
+        match fs::rename(&tmp, path) {
+            Ok(()) => return Ok(()),
+            Err(e) if cfg!(windows) && i + 1 < delays.len() => {
+                last_err = Some(e);
+                std::thread::sleep(Duration::from_millis(ms));
+            }
+            Err(e) => {
+                let _ = fs::remove_file(&tmp);
+                return Err(e);
+            }
+        }
+    }
+    let _ = fs::remove_file(&tmp);
+    Err(last_err.unwrap_or_else(|| io::Error::other("atomic rename failed")))
+}
+
+/// Last modification time of `path`, used by GUIs to notice external CLI edits.
+pub fn mtime(path: &Path) -> Option<SystemTime> {
+    fs::metadata(path).ok()?.modified().ok()
+}
+
+/// Exclusive advisory lock file `<dir>/.lock` for coordinating concurrent writes
+/// between GUI apps and `glasslet-cli`.
+#[derive(Debug)]
+pub struct DirLock {
+    path: PathBuf,
+}
+
+const LOCK_TIMEOUT: Duration = Duration::from_secs(3);
+const LOCK_STALE_AFTER: Duration = Duration::from_secs(30);
+
+impl DirLock {
+    /// Acquire `<dir>/.lock`, waiting up to 3 seconds if another process holds
+    /// it and recovering stale locks left behind by crashed processes.
+    pub fn acquire(dir: &Path) -> io::Result<Self> {
+        Self::acquire_with_timeout(dir, LOCK_TIMEOUT)
+    }
+
+    /// Acquire `<dir>/.lock`, waiting at most `timeout`. Returns `Ok(None)` if
+    /// the lock stays held by a live process beyond `timeout`, so a GUI thread
+    /// never blocks for long and never writes without holding the lock.
+    pub fn try_acquire_for(dir: &Path, timeout: Duration) -> io::Result<Option<Self>> {
+        match Self::acquire_with_timeout(dir, timeout) {
+            Ok(lock) => Ok(Some(lock)),
+            Err(e) if e.kind() == io::ErrorKind::TimedOut => Ok(None),
+            Err(e) => Err(e),
+        }
+    }
+
+    /// Acquire `<dir>/.lock` with a caller-chosen timeout.
+    pub fn acquire_with_timeout(dir: &Path, timeout: Duration) -> io::Result<Self> {
+        fs::create_dir_all(dir)?;
+        let path = dir.join(".lock");
+        let start = Instant::now();
+        let mut backoff = 10u64;
+        loop {
+            match OpenOptions::new().write(true).create_new(true).open(&path) {
+                Ok(mut f) => {
+                    let _ = writeln!(f, "{}\n{}", std::process::id(), crate::time::now_ms());
+                    return Ok(Self { path });
+                }
+                Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {
+                    if is_stale_lock(&path) {
+                        let _ = fs::remove_file(&path);
+                        continue;
+                    }
+                    if start.elapsed() >= timeout {
+                        return Err(io::Error::new(
+                            io::ErrorKind::TimedOut,
+                            format!("timed out waiting for lock {}", path.display()),
+                        ));
+                    }
+                    let remaining = timeout.saturating_sub(start.elapsed());
+                    std::thread::sleep(Duration::from_millis(backoff).min(remaining));
+                    backoff = (backoff * 2).min(100);
+                }
+                Err(e) => return Err(e),
+            }
+        }
+    }
+}
+
+impl Drop for DirLock {
+    fn drop(&mut self) {
+        let _ = fs::remove_file(&self.path);
+    }
+}
+
+fn is_stale_lock(path: &Path) -> bool {
+    if let Ok(text) = fs::read_to_string(path)
+        && let Some(pid_line) = text.lines().next()
+        && let Ok(pid) = pid_line.trim().parse::<u32>()
+        && !process_alive(pid)
+    {
+        return true;
+    }
+    fs::metadata(path)
+        .and_then(|m| m.modified())
+        .ok()
+        .and_then(|t| t.elapsed().ok())
+        .is_some_and(|age| age >= LOCK_STALE_AFTER)
+}
+
+#[cfg(unix)]
+fn process_alive(pid: u32) -> bool {
+    if pid == 0 || pid > i32::MAX as u32 {
+        return false;
+    }
+    // SAFETY: kill with signal 0 only checks whether the process exists.
+    let rc = unsafe { libc::kill(pid as libc::pid_t, 0) };
+    if rc == 0 {
+        return true;
+    }
+    io::Error::last_os_error().raw_os_error() != Some(libc::ESRCH)
+}
+
+#[cfg(not(unix))]
+fn process_alive(_pid: u32) -> bool {
+    true
+}
+
+/// One app's config folder under an explicit `root`, copying `legacy` files once
+/// if `root/app` does not exist yet.
+pub fn app_config_dir_in(root: &Path, app: &str, legacy: &[&str]) -> PathBuf {
+    let _ = copy_legacy(root, app, legacy);
+    root.join(app)
 }
 
 /// One app's config folder under the root, e.g. `~/.config/glasslet/calc`.
@@ -46,8 +198,7 @@ pub fn write_atomic(path: &Path, text: &str) -> std::io::Result<()> {
 /// copied into it (see [`copy_legacy`]).
 pub fn app_config_dir(app: &str, legacy: &[&str]) -> Option<PathBuf> {
     let root = config_root()?;
-    let _ = copy_legacy(&root, app, legacy);
-    Some(root.join(app))
+    Some(app_config_dir_in(&root, app, legacy))
 }
 
 /// Copy (never move) the `legacy` files found in `root` into `root/app`,
@@ -55,7 +206,7 @@ pub fn app_config_dir(app: &str, legacy: &[&str]) -> Option<PathBuf> {
 /// Glasslet still finds them. The copy is made in a side folder and renamed
 /// into place, so an interrupted copy is redone next time instead of
 /// leaving half the files. Returns how many files were copied.
-pub fn copy_legacy(root: &Path, app: &str, legacy: &[&str]) -> std::io::Result<usize> {
+pub fn copy_legacy(root: &Path, app: &str, legacy: &[&str]) -> io::Result<usize> {
     let dir = root.join(app);
     if dir.exists() {
         return Ok(0);
@@ -66,19 +217,19 @@ pub fn copy_legacy(root: &Path, app: &str, legacy: &[&str]) -> std::io::Result<u
     }
     let side = root.join(format!(".{app}.copying"));
     if side.exists() {
-        std::fs::remove_dir_all(&side)?;
+        fs::remove_dir_all(&side)?;
     }
-    std::fs::create_dir_all(&side)?;
+    fs::create_dir_all(&side)?;
     for f in &found {
-        std::fs::copy(root.join(f), side.join(f))?;
+        fs::copy(root.join(f), side.join(f))?;
     }
-    std::fs::rename(&side, &dir)?;
+    fs::rename(&side, &dir)?;
     Ok(found.len())
 }
 
 #[cfg(test)]
 mod tests {
-    use super::copy_legacy;
+    use super::{DirLock, copy_legacy, write_atomic};
 
     fn scratch(name: &str) -> std::path::PathBuf {
         let d = std::env::temp_dir().join(format!("glasslet-shell-{name}-{}", std::process::id()));
@@ -125,6 +276,37 @@ mod tests {
         std::fs::write(root.join(".calc.copying/stale"), "?").unwrap();
         assert_eq!(copy_legacy(&root, "calc", &["settings.json"]).unwrap(), 1);
         assert!(!root.join("calc/stale").exists());
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn dir_lock_creates_and_releases_and_recovers_dead_pid() {
+        let root = scratch("lock");
+        {
+            let _guard = DirLock::acquire(&root).unwrap();
+            assert!(root.join(".lock").is_file());
+        }
+        assert!(!root.join(".lock").exists());
+
+        #[cfg(unix)]
+        {
+            // A lock held by a nonexistent PID is recovered immediately.
+            std::fs::write(root.join(".lock"), "99999999\n0\n").unwrap();
+            let _guard = DirLock::acquire(&root).unwrap();
+            assert!(root.join(".lock").is_file());
+        }
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn write_atomic_replaces_file_cleanly() {
+        let root = scratch("atomic");
+        let p = root.join("sub/data.json");
+        write_atomic(&p, "{\"v\":1}").unwrap();
+        write_atomic(&p, "{\"v\":2}").unwrap();
+        assert_eq!(std::fs::read_to_string(&p).unwrap(), "{\"v\":2}");
+        let leftovers: Vec<_> = std::fs::read_dir(root.join("sub")).unwrap().collect();
+        assert_eq!(leftovers.len(), 1);
         let _ = std::fs::remove_dir_all(root);
     }
 }

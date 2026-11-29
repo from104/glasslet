@@ -4,6 +4,7 @@
 
 pub mod paths;
 pub mod time;
+#[cfg(feature = "window")]
 pub mod window;
 
 /// Open a web page in the system browser.

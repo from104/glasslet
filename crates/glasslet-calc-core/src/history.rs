@@ -3,8 +3,13 @@
 //! `id,previousNumber,operator,argumentNumber,resultNumber,memo,timestamp`,
 //! newest first. Operator codes are QCalc's `Operator` enum values.
 
+use serde_json::{Value, json};
+
 use crate::radix::BitOp;
 use crate::{BinaryOp, Record, RecordKind, UnaryOp};
+
+/// Schema version for `trash/history.json` (shared between GUI and CLI).
+pub const TRASH_SCHEMA_VERSION: u32 = 1;
 
 /// QCalc's columns, then `expression` (formula text), which QCalc's
 /// importer ignores.
@@ -215,6 +220,210 @@ pub fn from_csv(text: &str) -> Result<Vec<Record>, CsvError> {
         .collect())
 }
 
+/// Parse a QCalc or Glasslet history CSV (newest first), keeping positive
+/// unique `id` values when present and otherwise assigning sequential ids
+/// oldest-first (`1..=n`).
+pub fn from_csv_with_ids(text: &str) -> Result<Vec<Record>, CsvError> {
+    let mut rows_iter = rows(text).into_iter();
+    let header = rows_iter.next().ok_or(CsvError)?;
+    let col = |name: &str| header.iter().position(|h| h.trim() == name);
+    let (prev, op, res) = match (col("previousNumber"), col("operator"), col("resultNumber")) {
+        (Some(p), Some(o), Some(r)) => (p, o, r),
+        _ => return Err(CsvError),
+    };
+    let (id_col, arg, memo, ts, expr) =
+        (col("id"), col("argumentNumber"), col("memo"), col("timestamp"), col("expression"));
+    let get = |row: &Vec<String>, i: Option<usize>| i.and_then(|i| row.get(i)).cloned().unwrap_or_default();
+    let mut out: Vec<Record> = rows_iter
+        .filter(|row| row.get(res).is_some_and(|r| !r.trim().is_empty()))
+        .map(|row| {
+            let argument = get(&row, arg);
+            let code = get(&row, Some(op));
+            let formula = get(&row, expr);
+            Record {
+                kind: if code == "formula" || (code.is_empty() && !formula.is_empty()) {
+                    RecordKind::Formula(formula)
+                } else {
+                    kind(&code)
+                },
+                left: get(&row, Some(prev)),
+                argument: (!argument.is_empty()).then_some(argument),
+                result: get(&row, Some(res)),
+                id: get(&row, id_col).trim().parse().unwrap_or(0),
+                memo: get(&row, memo),
+                timestamp: get(&row, ts).trim().parse().unwrap_or(0),
+            }
+        })
+        .collect();
+    let mut seen = std::collections::HashSet::new();
+    let valid_ids = out.iter().all(|r| r.id > 0 && seen.insert(r.id));
+    if !valid_ids {
+        for (i, r) in out.iter_mut().rev().enumerate() {
+            r.id = (i + 1) as u64;
+        }
+    }
+    Ok(out)
+}
+
+/// Three-way merge of `local` (e.g. GUI in-memory records) onto `disk` (e.g.
+/// `history.csv` modified concurrently by `glasslet-cli`) relative to `base`
+/// (the last disk snapshot `local` loaded or saved).
+///
+/// - External additions, deletions, and memo edits present in `disk` are kept.
+/// - Local deletions (present in `base`, absent from `local`) remove that ID.
+/// - Local memo edits (changed between `base` and `local`) update that ID.
+/// - Local additions (absent from `base`) are inserted without clobbering
+///   external records; if an ID collides with an external addition, the local
+///   addition gets `max_id + 1`.
+/// - Result is ordered newest-first (`timestamp` desc, `id` desc) and capped
+///   at [`crate::MAX_RECORDS`].
+pub fn merge_records(base: &[Record], local: &[Record], disk: &[Record]) -> Vec<Record> {
+    use std::collections::{HashMap, HashSet};
+
+    let base_by_id: HashMap<u64, &Record> = base.iter().map(|r| (r.id, r)).collect();
+    let local_by_id: HashMap<u64, &Record> = local.iter().map(|r| (r.id, r)).collect();
+
+    // Start from `disk`, applying local deletions and local memo edits.
+    let mut merged: Vec<Record> = Vec::with_capacity(disk.len() + local.len());
+    for d in disk {
+        if let Some(b) = base_by_id.get(&d.id) {
+            match local_by_id.get(&d.id) {
+                None => continue, // deleted locally
+                Some(l) => {
+                    let mut r = d.clone();
+                    if l.memo != b.memo {
+                        r.memo = l.memo.clone();
+                    }
+                    merged.push(r);
+                }
+            }
+        } else {
+            // Externally added record: preserve as-is (including its ID).
+            merged.push(d.clone());
+        }
+    }
+
+    let mut used_ids: HashSet<u64> = merged.iter().map(|r| r.id).collect();
+    let mut next_id = used_ids.iter().copied().max().unwrap_or(0) + 1;
+
+    // Append records newly created locally (oldest-first so IDs grow with time).
+    for l in local.iter().rev() {
+        if base_by_id.contains_key(&l.id) {
+            continue;
+        }
+        // Avoid duplicating an identical record already on disk.
+        let dup = merged.iter().any(|m| {
+            m.timestamp == l.timestamp && m.kind == l.kind && m.left == l.left && m.argument == l.argument && m.result == l.result
+        });
+        if dup {
+            continue;
+        }
+        let mut r = l.clone();
+        if r.id == 0 || used_ids.contains(&r.id) {
+            r.id = next_id;
+            next_id += 1;
+        } else {
+            next_id = next_id.max(r.id + 1);
+        }
+        used_ids.insert(r.id);
+        merged.push(r);
+    }
+
+    merged.sort_by(|a, b| b.timestamp.cmp(&a.timestamp).then_with(|| b.id.cmp(&a.id)));
+    merged.truncate(crate::MAX_RECORDS);
+    merged
+}
+
+/// One record stored in `<config-dir>/calc/trash/history.json`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TrashEntry {
+    pub deleted_at: i64,
+    pub record: Record,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub struct TrashError;
+
+impl std::fmt::Display for TrashError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Invalid history trash file")
+    }
+}
+
+impl std::error::Error for TrashError {}
+
+/// Serialize trashed history entries to a versioned JSON document.
+pub fn trash_to_json(entries: &[TrashEntry]) -> String {
+    let items: Vec<Value> = entries
+        .iter()
+        .map(|e| {
+            let formula = match &e.record.kind {
+                RecordKind::Formula(f) => f.as_str(),
+                _ => "",
+            };
+            json!({
+                "deletedAt": e.deleted_at,
+                "record": {
+                    "id": e.record.id,
+                    "previousNumber": e.record.left,
+                    "operator": code(&e.record.kind),
+                    "argumentNumber": e.record.argument.as_deref().unwrap_or(""),
+                    "resultNumber": e.record.result,
+                    "memo": e.record.memo,
+                    "timestamp": e.record.timestamp,
+                    "expression": formula,
+                }
+            })
+        })
+        .collect();
+    let doc = json!({
+        "schemaVersion": TRASH_SCHEMA_VERSION,
+        "app": "glasslet-calc",
+        "entries": items,
+    });
+    serde_json::to_string_pretty(&doc).unwrap_or_default()
+}
+
+/// Parse a versioned `trash/history.json` document.
+pub fn trash_from_json(text: &str) -> Result<Vec<TrashEntry>, TrashError> {
+    let v: Value = serde_json::from_str(text).map_err(|_| TrashError)?;
+    let ver = v.get("schemaVersion").and_then(Value::as_u64).ok_or(TrashError)?;
+    if ver != u64::from(TRASH_SCHEMA_VERSION) {
+        return Err(TrashError);
+    }
+    let arr = v.get("entries").and_then(Value::as_array).ok_or(TrashError)?;
+    let mut out = Vec::with_capacity(arr.len());
+    for item in arr {
+        let deleted_at = item.get("deletedAt").and_then(Value::as_i64).unwrap_or(0);
+        let rec = item.get("record").ok_or(TrashError)?;
+        let s = |k: &str| rec.get(k).and_then(Value::as_str).unwrap_or_default().to_string();
+        let op = s("operator");
+        let expr = s("expression");
+        let arg = s("argumentNumber");
+        let result = s("resultNumber");
+        if result.is_empty() {
+            continue;
+        }
+        out.push(TrashEntry {
+            deleted_at,
+            record: Record {
+                kind: if op == "formula" || (op.is_empty() && !expr.is_empty()) {
+                    RecordKind::Formula(expr)
+                } else {
+                    kind(&op)
+                },
+                left: s("previousNumber"),
+                argument: (!arg.is_empty()).then_some(arg),
+                result,
+                id: rec.get("id").and_then(Value::as_u64).unwrap_or(0),
+                memo: s("memo"),
+                timestamp: rec.get("timestamp").and_then(Value::as_i64).unwrap_or(0),
+            },
+        });
+    }
+    Ok(out)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -260,5 +469,72 @@ mod tests {
         assert_eq!(rs[2].timestamp, 1_731_200_000_000);
         assert_eq!(from_csv("a,b\n1,2"), Err(CsvError));
         assert_eq!(from_csv(""), Err(CsvError));
+    }
+
+    #[test]
+    fn trash_json_versioned_round_trip() {
+        let entries = vec![
+            TrashEntry {
+                deleted_at: 1_700_000_005_000,
+                record: Record {
+                    kind: RecordKind::Binary(BinaryOp::Add),
+                    left: "12".into(),
+                    argument: Some("3".into()),
+                    result: "15".into(),
+                    id: 7,
+                    memo: "sum".into(),
+                    timestamp: 1_700_000_000_000,
+                },
+            },
+            TrashEntry {
+                deleted_at: 1_700_000_006_000,
+                record: Record {
+                    kind: RecordKind::Formula("2^64+1".into()),
+                    left: String::new(),
+                    argument: None,
+                    result: "18446744073709551617".into(),
+                    id: 8,
+                    memo: String::new(),
+                    timestamp: 1_700_000_001_000,
+                },
+            },
+        ];
+        let json_text = trash_to_json(&entries);
+        assert!(json_text.contains("\"schemaVersion\": 1"));
+        assert_eq!(trash_from_json(&json_text).unwrap(), entries);
+        assert_eq!(trash_from_json(r#"{"schemaVersion":99,"entries":[]}"#), Err(TrashError));
+        assert_eq!(trash_from_json("{}"), Err(TrashError));
+    }
+
+    #[test]
+    fn merge_records_keeps_concurrent_cli_and_gui_writes_and_preserves_ids() {
+        let mk = |id, expr: &str, res: &str, ts, memo: &str| Record {
+            kind: RecordKind::Formula(expr.into()),
+            left: String::new(),
+            argument: None,
+            result: res.into(),
+            id,
+            memo: memo.into(),
+            timestamp: ts,
+        };
+        let base = vec![mk(1, "1+1", "2", 1000, "")];
+        // CLI added id=2 ("100+1"=101) to disk.
+        let disk = vec![mk(2, "100+1", "101", 2000, "cli"), mk(1, "1+1", "2", 1000, "")];
+        // Before GUI reloaded, GUI also added a record (locally id=2, "5+5"=10)
+        // and edited memo on id=1.
+        let local = vec![mk(2, "5+5", "10", 2500, "gui"), mk(1, "1+1", "2", 1000, "edited")];
+
+        let merged = merge_records(&base, &local, &disk);
+        assert_eq!(merged.len(), 3);
+        // Newest first: GUI's record reassigned to id=3; CLI's id=2 stays id=2!
+        assert_eq!((merged[0].id, merged[0].result.as_str()), (3, "10"));
+        assert_eq!((merged[1].id, merged[1].result.as_str(), merged[1].memo.as_str()), (2, "101", "cli"));
+        assert_eq!((merged[2].id, merged[2].memo.as_str()), (1, "edited"));
+
+        // Local deletion of id=1 removes id=1 while keeping CLI's id=2.
+        let local_del = vec![];
+        let merged_del = merge_records(&base, &local_del, &disk);
+        assert_eq!(merged_del.len(), 1);
+        assert_eq!(merged_del[0].id, 2);
     }
 }

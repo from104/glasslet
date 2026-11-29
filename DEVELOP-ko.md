@@ -62,6 +62,11 @@ crates/
     ui/history.slint        기록 화면
     ui/fonts/               Digital-7 Mono (결과 숫자, QCalc와 같음)
     docs/                   도움말과 팁 (한국어, 영어), 빌드에 포함
+  glasslet-cli/             Glasslet Suite CLI (실행파일 glasslet-cli, UI 의존성 없음)
+    src/main.rs             앱별 하위 명령 분기, 전역 옵션(`--json`, `--config-dir`), 종료 코드
+    src/cli.rs              공통 옵션 파싱, stdin, JSON 출력, Windows UTF-8 콘솔
+    src/calc.rs             `calc` 하위 명령 (수식, 단위, 환율, 진법, 기록·휴지통, 메모리)
+    tests/cli.rs            CLI 통합 테스트
   glasslet-shell/           스위트 앱 모두가 쓰는 부분, Slint 마크업 없음
     src/lib.rs              디스플레이 서버 선택(XWayland), open_url
     src/window.rs           KDE 블러, X11 화면 유지, 크기 제한, 위치, Windows 실시간 크기 조절

@@ -1,0 +1,13 @@
+[package]
+name = "glasslet-cli"
+description = "Glasslet Suite command-line interface (automation, scripts, no UI)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+glasslet-calc-core = { path = "../glasslet-calc-core" }
+glasslet-shell = { path = "../glasslet-shell", default-features = false }
+serde_json = { version = "1.0.154", default-features = false, features = ["std"] }
+ureq = { version = "3.5.2", default-features = false, features = ["native-tls"] }

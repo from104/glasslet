@@ -1553,6 +1553,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "glasslet-cli"
+version = "0.2.2"
+dependencies = [
+ "glasslet-calc-core",
+ "glasslet-shell",
+ "serde_json",
+ "ureq",
+]
+
+[[package]]
 name = "glasslet-shell"
 version = "0.2.2"
 dependencies = [

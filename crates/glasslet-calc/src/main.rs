@@ -20,8 +20,8 @@ use glasslet_calc_core::i18n::{self, t, tf};
 use glasslet_calc_core::radix;
 use glasslet_calc_core::units;
 use glasslet_calc_core::formula::{self, Input};
-use glasslet_calc_core::{BinaryOp, Calculator, Notice, RecordKind};
-use glasslet_shell::paths::{app_config_dir, export_dir, write_atomic};
+use glasslet_calc_core::{BinaryOp, Calculator, Notice, Record, RecordKind};
+use glasslet_shell::paths::{DirLock, app_config_dir, export_dir, mtime, write_atomic};
 use glasslet_shell::time::{date_of, datetime, now_ms};
 use glasslet_shell::window::{kde_blur_behind, x11_keep_contents};
 use glasslet_shell::{choose_display_server, open_url};
@@ -426,6 +426,14 @@ struct App {
     query: String,
     /// What is on disk, to skip writes that change nothing.
     saved: (String, String),
+    /// Baseline prefs and records matching `saved`, for 3-way merge on concurrent CLI writes.
+    saved_prefs: Prefs,
+    saved_records: Vec<Record>,
+    /// Deferred save flags when `.lock` was briefly held by another process.
+    dirty: bool,
+    rates_dirty: bool,
+    /// Last seen file mtimes (settings, history, rates) to detect CLI edits.
+    mtimes: (Option<std::time::SystemTime>, Option<std::time::SystemTime>, Option<std::time::SystemTime>),
     /// Kept alive: on X11 and Wayland the copied text lives as long as this.
     clipboard: Option<arboard::Clipboard>,
     dir: Option<PathBuf>,
@@ -499,6 +507,11 @@ impl App {
             prefs: Prefs::default(),
             query: String::new(),
             saved: Default::default(),
+            saved_prefs: Prefs::default(),
+            saved_records: Vec::new(),
+            dirty: false,
+            rates_dirty: false,
+            mtimes: Default::default(),
             clipboard: None,
             dir: app_config_dir("calc", &[SETTINGS, HISTORY, RATES]),
             picker: None,
@@ -529,11 +542,14 @@ impl App {
                 app.rates = r;
             }
             if let Ok(text) = std::fs::read_to_string(dir.join(HISTORY)) {
-                if let Ok(records) = history::from_csv(&text) {
-                    app.calc.load_records(records);
+                if let Ok(records) = history::from_csv_with_ids(&text) {
+                    app.calc.load_records_preserving_ids(records);
                 }
                 app.saved.1 = text;
             }
+            app.saved_prefs = app.prefs.clone();
+            app.saved_records = app.calc.records().to_vec();
+            app.mtimes = (mtime(&dir.join(SETTINGS)), mtime(&dir.join(HISTORY)), mtime(&dir.join(RATES)));
         }
         app.calc.set_memory(app.prefs.memory.as_deref());
         if let Some(c) = app.prefs.current.clone().filter(|_| !app.prefs.init_panel) {
@@ -574,19 +590,165 @@ impl App {
         }
     }
 
-    fn save(&mut self) {
-        let Some(dir) = self.dir.clone() else { return };
-        self.prefs.memory = self.calc.memory();
+    /// Save modified settings/history/rates under a short-timeout lock,
+    /// performing a 3-way merge if `glasslet-cli` updated files on disk since
+    /// our last sync. Never blocks the UI for long and never writes without
+    /// holding the lock; if the lock is busy, marks `dirty` for retry on the
+    /// next tick. Returns `true` when external CLI state was merged in.
+    fn save(&mut self) -> bool {
+        let Some(dir) = self.dir.clone() else { return false };
+        let gui_memory = self.calc.memory();
+        let gui_current = (!self.prefs.init_panel).then(|| self.calc.current_number());
+        self.prefs.memory = gui_memory.clone();
         self.prefs.shift_locked = self.shift.locked;
-        self.prefs.current = (!self.prefs.init_panel).then(|| self.calc.current_number());
-        let settings = self.prefs.to_json(None);
-        if settings != self.saved.0 && write_atomic(&dir.join(SETTINGS), &settings).is_ok() {
-            self.saved.0 = settings;
+        self.prefs.current = gui_current.clone();
+
+        let pending_settings = self.prefs.to_json(None) != self.saved.0;
+        let pending_history = history::to_csv(self.calc.records()) != self.saved.1;
+        if !pending_settings && !pending_history && !self.dirty && !self.rates_dirty {
+            return false;
         }
-        let csv = history::to_csv(self.calc.records());
-        if csv != self.saved.1 && write_atomic(&dir.join(HISTORY), &csv).is_ok() {
-            self.saved.1 = csv;
+
+        let Ok(Some(_lock)) = DirLock::try_acquire_for(&dir, Duration::from_millis(50)) else {
+            self.dirty = true;
+            return false;
+        };
+
+        let mut merged_external = false;
+        let mut all_ok = true;
+
+        // 1. History: 3-way merge if disk changed externally since last sync.
+        let hist_path = dir.join(HISTORY);
+        let disk_csv = std::fs::read_to_string(&hist_path).unwrap_or_default();
+        if !disk_csv.is_empty()
+            && disk_csv != self.saved.1
+            && let Ok(disk_records) = history::from_csv_with_ids(&disk_csv)
+        {
+            let merged = history::merge_records(&self.saved_records, self.calc.records(), &disk_records);
+            if merged != self.calc.records() {
+                self.calc.load_records_preserving_ids(merged);
+                merged_external = true;
+            }
         }
+        let final_csv = history::to_csv(self.calc.records());
+        if final_csv != disk_csv {
+            if write_atomic(&hist_path, &final_csv).is_ok() {
+                self.saved.1 = final_csv;
+                self.saved_records = self.calc.records().to_vec();
+                self.mtimes.1 = mtime(&hist_path);
+            } else {
+                all_ok = false;
+            }
+        } else {
+            self.saved.1 = disk_csv;
+            self.saved_records = self.calc.records().to_vec();
+            self.mtimes.1 = mtime(&hist_path);
+        }
+
+        // 2. Settings: preserve external CLI updates (memory / currentNumber)
+        // when the GUI did not change those fields since last sync.
+        let set_path = dir.join(SETTINGS);
+        let disk_settings = std::fs::read_to_string(&set_path).unwrap_or_default();
+        if !disk_settings.is_empty() && disk_settings != self.saved.0 {
+            let mut disk_prefs = Prefs::default();
+            if disk_prefs.merge_json(&disk_settings).is_ok() {
+                if gui_memory == self.saved_prefs.memory && disk_prefs.memory != self.saved_prefs.memory {
+                    self.prefs.memory = disk_prefs.memory.clone();
+                    self.calc.set_memory(disk_prefs.memory.as_deref());
+                    merged_external = true;
+                }
+                if gui_current == self.saved_prefs.current && disk_prefs.current != self.saved_prefs.current {
+                    self.prefs.current = disk_prefs.current;
+                }
+            }
+        }
+        let final_settings = self.prefs.to_json(None);
+        if final_settings != disk_settings {
+            if write_atomic(&set_path, &final_settings).is_ok() {
+                self.saved.0 = final_settings;
+                self.saved_prefs = self.prefs.clone();
+                self.mtimes.0 = mtime(&set_path);
+            } else {
+                all_ok = false;
+            }
+        } else {
+            self.saved.0 = disk_settings;
+            self.saved_prefs = self.prefs.clone();
+            self.mtimes.0 = mtime(&set_path);
+        }
+
+        // 3. Rates: flush deferred rate update under the same lock.
+        if self.rates_dirty {
+            let rates_path = dir.join(RATES);
+            if write_atomic(&rates_path, &self.rates.to_json()).is_ok() {
+                self.mtimes.2 = mtime(&rates_path);
+                self.rates_dirty = false;
+            } else {
+                all_ok = false;
+            }
+        }
+
+        self.dirty = !all_ok;
+        merged_external
+    }
+
+    /// Reload history, rates, or settings if an external process (e.g.
+    /// `glasslet-cli`) modified the files on disk. Preserves record IDs.
+    fn reload_external(&mut self) -> bool {
+        let Some(dir) = self.dir.clone() else { return false };
+        let hist_path = dir.join(HISTORY);
+        let rates_path = dir.join(RATES);
+        let set_path = dir.join(SETTINGS);
+        let hm = mtime(&hist_path);
+        let rm = mtime(&rates_path);
+        let sm = mtime(&set_path);
+        if hm == self.mtimes.1 && rm == self.mtimes.2 && sm == self.mtimes.0 {
+            return false;
+        }
+        // Wait briefly so we do not observe a mid-transaction CLI update.
+        let Ok(Some(_lock)) = DirLock::try_acquire_for(&dir, Duration::from_millis(20)) else {
+            return false;
+        };
+        let mut changed = false;
+
+        let hm = mtime(&hist_path);
+        if hm != self.mtimes.1 {
+            self.mtimes.1 = hm;
+            if let Ok(text) = std::fs::read_to_string(&hist_path)
+                && text != self.saved.1
+                && let Ok(records) = history::from_csv_with_ids(&text)
+            {
+                self.calc.load_records_preserving_ids(records);
+                self.saved.1 = text;
+                self.saved_records = self.calc.records().to_vec();
+                changed = true;
+            }
+        }
+
+        let rm = mtime(&rates_path);
+        if rm != self.mtimes.2 {
+            self.mtimes.2 = rm;
+            if let Some(r) = std::fs::read_to_string(&rates_path).ok().and_then(|t| Rates::from_json(&t)) {
+                self.rates = r;
+                changed = true;
+            }
+        }
+
+        let sm = mtime(&set_path);
+        if sm != self.mtimes.0 {
+            self.mtimes.0 = sm;
+            if let Ok(text) = std::fs::read_to_string(&set_path)
+                && text != self.saved.0
+                && self.prefs.merge_json(&text).is_ok()
+            {
+                self.calc.set_memory(self.prefs.memory.as_deref());
+                self.saved.0 = text;
+                self.saved_prefs = self.prefs.clone();
+                changed = true;
+            }
+        }
+
+        changed
     }
 
     fn clipboard(&mut self) -> Option<&mut arboard::Clipboard> {
@@ -2357,7 +2519,9 @@ fn main() -> Result<(), slint::PlatformError> {
                 if std::mem::take(&mut a.edit_formula) {
                     ui.invoke_edit_formula();
                 }
-                a.save();
+                if a.save() {
+                    refresh(&ui, &a, None, None);
+                }
             }
             used
         }
@@ -2399,7 +2563,9 @@ fn main() -> Result<(), slint::PlatformError> {
             if let Some(id) = a.confirm.take() {
                 show_confirm(&ui, &id);
             }
-            a.save();
+            if a.save() {
+                refresh(&ui, &a, None, None);
+            }
         }
     });
     ui.on_confirm_chose({
@@ -2501,9 +2667,8 @@ fn main() -> Result<(), slint::PlatformError> {
             let notice = match Rates::from_json(&json) {
                 Some(r) => {
                     a.rates = r;
-                    if let Some(dir) = a.dir.clone() {
-                        let _ = write_atomic(&dir.join(RATES), &a.rates.to_json());
-                    }
+                    a.rates_dirty = true;
+                    a.save();
                     t("Rates updated")
                 }
                 None => t("Could not update rates; using saved rates"),
@@ -2772,6 +2937,17 @@ fn main() -> Result<(), slint::PlatformError> {
                 remember(&mut app.borrow_mut(), &ui);
             }
             last = Some(now);
+            let mut needs_refresh = false;
+            {
+                let mut a = app.borrow_mut();
+                if a.dirty || a.rates_dirty {
+                    needs_refresh |= a.save();
+                }
+                needs_refresh |= a.reload_external();
+            }
+            if needs_refresh {
+                refresh(&ui, &app.borrow(), None, None);
+            }
         }
     });
     ui.run()

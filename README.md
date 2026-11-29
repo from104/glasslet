@@ -154,7 +154,23 @@ Or build and run it from source:
 ```sh
 cargo build --release
 ./target/release/glasslet-calc
+./target/release/glasslet-cli calc "2^64+1"
 ```
+
+### CLI (`glasslet-cli`)
+
+`glasslet-cli` shares the same 64-digit engine (`glasslet-calc-core`) and config folder without any UI dependency:
+
+```sh
+glasslet-cli calc "2^64+1"              # 64-digit formula evaluation
+glasslet-cli calc unit 10 km mi         # unit conversion
+glasslet-cli calc cur 100 USD KRW       # currency conversion (`cur update` refreshes rates)
+glasslet-cli calc radix ff --to 2       # base conversion & bit ops
+glasslet-cli calc history ls            # history, trash & restore (`--purge` to delete permanently)
+echo "sin(30)+cos(60)" | glasslet-cli calc --json
+```
+
+Common options: `--json`, `--config-dir <DIR>`, stdin (`-` or piped), exit codes `0` (ok) / `1` (error) / `2` (usage).
 
 On Linux you need the usual desktop libraries (fontconfig, freetype, xkbcommon, OpenGL). In a Wayland session Glasslet runs through XWayland, so that always-on-top works; set `GLASSLET_WAYLAND=1` to run natively.
 

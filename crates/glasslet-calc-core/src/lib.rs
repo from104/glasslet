@@ -200,6 +200,16 @@ impl Record {
     }
 }
 
+/// Round a decimal to Glasslet's 64 significant digits.
+pub fn round_precision(n: BigDecimal) -> BigDecimal {
+    round(n)
+}
+
+/// Canonical plain string of a 64-digit rounded decimal.
+pub fn plain_number(n: &BigDecimal) -> String {
+    plain(&round(n.clone()))
+}
+
 pub(crate) fn round(n: BigDecimal) -> BigDecimal {
     let prec = NonZeroU64::new(PRECISION).expect("non-zero precision");
     n.with_precision_round(prec, RoundingMode::HalfUp).normalized()
@@ -475,6 +485,22 @@ impl Calculator {
             self.next_id += 1;
         }
         self.deleted.clear();
+    }
+
+    /// Replace the history while preserving positive unique record IDs from
+    /// disk, so reloading `history.csv` never shifts IDs seen by `glasslet-cli`.
+    pub fn load_records_preserving_ids(&mut self, mut records: Vec<Record>) {
+        records.truncate(MAX_RECORDS);
+        let mut seen = std::collections::HashSet::new();
+        let valid = records.iter().all(|r| r.id > 0 && seen.insert(r.id));
+        if valid {
+            let max_id = records.iter().map(|r| r.id).max().unwrap_or(0);
+            self.records = records;
+            self.next_id = self.next_id.max(max_id + 1);
+            self.deleted.clear();
+        } else {
+            self.load_records(records);
+        }
     }
 
     pub fn record(&self, id: u64) -> Option<&Record> {

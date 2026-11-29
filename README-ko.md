@@ -154,7 +154,23 @@ GitHub 릴리스마다 Linux(deb, rpm, AppImage, Flatpak, Snap), Windows(MSI, se
 ```sh
 cargo build --release
 ./target/release/glasslet-calc
+./target/release/glasslet-cli calc "2^64+1"
 ```
+
+### 명령줄 도구 (`glasslet-cli`)
+
+`glasslet-cli`는 UI 의존성 없이 같은 64자리 엔진(`glasslet-calc-core`)과 설정 폴더를 써요:
+
+```sh
+glasslet-cli calc "2^64+1"              # 64자리 수식 계산
+glasslet-cli calc unit 10 km mi         # 단위 변환
+glasslet-cli calc cur 100 USD KRW       # 환율 변환 (`cur update`로 갱신)
+glasslet-cli calc radix ff --to 2       # 진법 변환·비트 연산
+glasslet-cli calc history ls            # 기록·휴지통·복원 (영구 삭제는 `--purge`)
+echo "sin(30)+cos(60)" | glasslet-cli calc --json
+```
+
+공통 옵션: `--json`, `--config-dir <DIR>`, 표준입력(`-` 또는 파이프), 종료 코드 `0`(성공) / `1`(오류) / `2`(잘못된 사용법).
 
 Linux에서는 보통의 데스크톱 라이브러리(fontconfig, freetype, xkbcommon, OpenGL)가 필요해요. Wayland 세션에서는 항상 위에 표시가 되도록 XWayland로 돌아가요. 네이티브로 돌리려면 `GLASSLET_WAYLAND=1`을 주세요.
 

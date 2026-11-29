@@ -1,0 +1,81 @@
+//! Glasslet Suite command-line tool (`glasslet-cli`).
+//!
+//! One UI-free binary with a subcommand per Suite app (`calc` first; `memo`,
+//! `todo`, `day`, `clock` follow with their respective apps).
+
+mod calc;
+mod cli;
+
+use cli::{EXIT_OK, CliError, extract_global_opts, init_console, is_help, print_err};
+
+const VERSION: &str = env!("CARGO_PKG_VERSION");
+
+const TOP_HELP: &str = "\
+Glasslet Suite CLI — automation and scripting interface (no UI)
+
+Usage:
+  glasslet-cli [GLOBAL OPTIONS] <APP> [ARGS...]
+
+Apps:
+  calc                     64-digit calculator, units, currency, radix, history, memory
+
+Planned Suite apps:
+  memo, todo, day, clock   Added alongside each Suite app
+
+Global options:
+      --json               Machine-readable JSON output
+      --config-dir <DIR>   Override Glasslet Suite config root
+  -h, --help               Show this help
+  -V, --version            Show version
+
+Exit codes:
+  0  Success
+  1  Runtime, calculation, or I/O error
+  2  Invalid command-line usage
+
+Examples:
+  glasslet-cli calc \"2^64+1\"
+  glasslet-cli calc unit 10 km mi
+  glasslet-cli calc cur 100 USD KRW
+  glasslet-cli calc radix ff --to 2
+  echo \"sin(30) + cos(60)\" | glasslet-cli calc --json";
+
+fn main() {
+    init_console();
+    let raw_args: Vec<String> = std::env::args().skip(1).collect();
+    let (opts, args) = match extract_global_opts(&raw_args) {
+        Ok(v) => v,
+        Err(e) => {
+            print_err(&cli::GlobalOpts::default(), &e);
+            std::process::exit(e.code);
+        }
+    };
+
+    if args.is_empty() || is_help(&args[0]) {
+        println!("{TOP_HELP}");
+        std::process::exit(EXIT_OK);
+    }
+    if args[0] == "-V" || args[0] == "--version" {
+        if opts.json {
+            println!("{{\"name\":\"glasslet-cli\",\"version\":\"{VERSION}\"}}");
+        } else {
+            println!("glasslet-cli {VERSION}");
+        }
+        std::process::exit(EXIT_OK);
+    }
+
+    let res = match args[0].as_str() {
+        "calc" => calc::run(&args[1..], &opts),
+        planned @ ("memo" | "todo" | "day" | "clock") => Err(CliError::err(format!(
+            "'{planned}' is not yet implemented (planned in Glasslet Suite)"
+        ))),
+        other => Err(CliError::usage(format!(
+            "Unknown command '{other}' (try `glasslet-cli --help`)"
+        ))),
+    };
+
+    if let Err(e) = res {
+        print_err(&opts, &e);
+        std::process::exit(e.code);
+    }
+}

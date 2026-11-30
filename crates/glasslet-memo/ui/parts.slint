@@ -133,7 +133,6 @@ export component MdView inherits VerticalLayout {
     }
     // A press on the words of a line, in window coordinates, and its offset.
     function down(line: int, off: int, x: length, y: length, shift: bool) {
-        root.pressed-words();
         root.press-x = x;
         root.press-y = y;
         if (shift && root.anc-line >= 0) {
@@ -151,15 +150,22 @@ export component MdView inherits VerticalLayout {
         root.foc-off = off;
     }
     function moved(x: length, y: length) {
-        if (!root.dragging && (abs(x - root.press-x) > 3px || abs(y - root.press-y) > 3px)) { root.dragging = true; }
+        if (!root.dragging && (abs(x - root.press-x) > 6px || abs(y - root.press-y) > 6px)) { root.dragging = true; }
         if (root.dragging) { root.probe(x, y, root.by-lines, 1); }
     }
     // The release: no drag = a click, which edits there.
     function up(line: int, off: int, x: length, y: length, ctrl: bool, link: string) {
-        if (root.dragging) {
+        // A shaky press that stayed on its letter is a click too.
+        if (root.dragging && !(line == root.anc-line && off == root.anc-off && root.foc-line == line && root.foc-off == off)) {
             root.probe(x, y, root.by-lines, 2);
+            // The keys come to the window (Ctrl+C) only now: moving the
+            // focus ends an edited line, which makes the rows again, and
+            // the pressed row would lose its press.
+            if (root.edit-line >= 0) { root.line-key("done", root.edit-anchor, root.edit-at); }
+            root.pressed-words();
             return;
         }
+        root.dragging = false;
         root.clear-sel();
         if (ctrl && link != "") { root.ctrl-link(link); return; }
         if (root.edit-on-click) { root.edit-here(line, off); }

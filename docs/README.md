@@ -28,6 +28,7 @@ Calc's help and tips (`crates/glasslet-calc/docs/`) are compiled into the app.
 | [MEMO-DESIGN.md](MEMO-DESIGN.md) | Glasslet Memo: windows, list, boards, search, files | Design; v0.1 built, some parts changed (memos are ids, live view) |
 | [STICKY-NOTES-ANALYSIS.md](STICKY-NOTES-ANALYSIS.md) | How Microsoft Sticky Notes behaves, as a reference | Analysis |
 | [MEMO-REVIEW.md](MEMO-REVIEW.md) | An outside review of the design and the first build | Review; findings fixed |
+| [MEMO-RENDER-ANALYSIS.md](MEMO-RENDER-ANALYSIS.md) | Why rendered text cannot be selected, and whether WYSIWYG is possible in Slint | Analysis; waiting for a decision |
 
 ## Clock
 

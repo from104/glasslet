@@ -664,7 +664,7 @@ export component AppWindow inherits Window {
                     if (event.text == Key.End) { record-list.scroll-to(false); return accept; }
                 }
                 root.key-text(event.text,
-                    event.modifiers.control, event.modifiers.alt || event.modifiers.meta)
+                    event.modifiers.control, event.modifiers.alt)
                     ? EventResult.accept : EventResult.reject
             }
 
@@ -682,8 +682,8 @@ export component AppWindow inherits Window {
 
                 TitleBar {
                     tint: root.tint;
-                    title: "Calc";
-                    status: shift-locked ? "LOCK" : shifted ? "SHIFT" : "";
+                    title: Txt.app-title;
+                    status: shift-locked ? Txt.lock-mark : shifted ? Txt.shift-mark : "";
                     status-spoken: shift-locked ? Txt.shift-locked : shifted ? Txt.shift-on : "";
                     menu-open: root.menu-open;
                     glass-open: root.glass-bar-open;

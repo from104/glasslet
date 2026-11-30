@@ -142,6 +142,7 @@ Glasslet Calc는 [QCalc](https://github.com/from104/qcalc)의 후속작이에요
 |---|---|
 | `Ctrl+F` | 검색 |
 | `Ctrl+Z` | 마지막 삭제 되돌리기 |
+| 클릭, `Ctrl`+클릭, `Shift`+클릭, `Ctrl+A` | 기록 고르기 (`Delete` 로 지우기, `Esc` 로 풀기); 두 번 클릭하면 숫자를 계산기로 |
 | `Ctrl+[` `Ctrl+]` | 글자 작게 / 크게 |
 | `↑` `↓`, `PgUp` `PgDn`, `Home` `End` | 스크롤 |
 

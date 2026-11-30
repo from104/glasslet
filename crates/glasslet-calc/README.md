@@ -142,6 +142,7 @@ In the lists, type to search, `↑` `↓` to move, `Enter` to choose, `*` to sta
 |---|---|
 | `Ctrl+F` | search |
 | `Ctrl+Z` | undo the last delete |
+| Click, `Ctrl`+click, `Shift`+click, `Ctrl+A` | pick history records (`Delete` deletes them, `Esc` lets go); double click puts the number in |
 | `Ctrl+[` `Ctrl+]` | smaller / larger text |
 | `↑` `↓`, `PgUp` `PgDn`, `Home` `End` | scroll |
 

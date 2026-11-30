@@ -131,6 +131,8 @@ pub struct Prefs {
     /// can tell (not native Wayland).
     pub window_pos: Option<(i32, i32)>,
     pub history_open: bool,
+    /// The formula being typed and not yet sent, so a restart keeps it.
+    pub formula_draft: String,
     pub mode: Mode,
     pub radix: RadixPrefs,
     pub unit: UnitPrefs,
@@ -306,6 +308,7 @@ impl Default for Prefs {
             window: None,
             window_pos: None,
             history_open: false,
+            formula_draft: String::new(),
             mode: Mode::Standard,
             radix: RadixPrefs::default(),
             unit: UnitPrefs::default(),
@@ -486,8 +489,11 @@ impl Prefs {
             if let Some(b) = g.get("showTips").and_then(Value::as_bool) {
                 self.show_tips = b;
             }
-            if let Some(o) = int(g.get("glassOpacity")).filter(|o| (30..=100).contains(o)) {
+            if let Some(o) = int(g.get("glassOpacity")).filter(|o| (30..=100).contains(o)).map(|o| o.max(50)) {
                 self.glass_opacity = o as u8;
+            }
+            if let Some(s) = g.get("formulaDraft").and_then(Value::as_str) {
+                self.formula_draft = s.to_string();
             }
             if let Some(b) = g.get("historyOpen").and_then(Value::as_bool) {
                 self.history_open = b;
@@ -509,6 +515,9 @@ impl Prefs {
         let mut g = Map::new();
         g.insert("tint".into(), json!(self.tint));
         g.insert("historyOpen".into(), json!(self.history_open));
+        if !self.formula_draft.is_empty() {
+            g.insert("formulaDraft".into(), json!(self.formula_draft));
+        }
         g.insert("glassOpacity".into(), json!(self.glass_opacity));
         g.insert("keyHints".into(), json!(self.key_hints));
         g.insert("animations".into(), json!(self.animations));
@@ -754,6 +763,7 @@ mod tests {
             window: Some((720, 680)),
             window_pos: Some((-40, 120)),
             history_open: true,
+            formula_draft: "2*(3+".into(),
             mode: Mode::Radix,
             radix: RadixPrefs { source: 2, target: 8, word_size: 0, show: false, prefix: true },
             unit: UnitPrefs {

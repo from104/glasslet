@@ -653,18 +653,18 @@ export component GlassBar inherits Rectangle {
                 accessible-role: slider;
                 accessible-label: UiTxt.glass-opacity;
                 accessible-value: Math.round(glass-alpha * 100) + "%";
-                accessible-value-minimum: 30;
+                accessible-value-minimum: 50;
                 accessible-value-maximum: 100;
                 accessible-value-step: 5;
                 accessible-action-increment => { root.set-opacity(Math.min(100, Math.round(glass-alpha * 100) + 5)); }
-                accessible-action-decrement => { root.set-opacity(Math.max(30, Math.round(glass-alpha * 100) - 5)); }
-                property <float> frac: (glass-alpha - 0.3) / 0.7;
+                accessible-action-decrement => { root.set-opacity(Math.max(50, Math.round(glass-alpha * 100) - 5)); }
+                property <float> frac: (glass-alpha - 0.5) / 0.5;
                 // ← → by 5%.
                 KeyFocus {
                     enabled: root.open;
                     arrows: true;
                     radius: 4px;
-                    step(d) => { root.set-opacity(Math.clamp(Math.round(glass-alpha * 100) + 5 * d, 30, 100)); }
+                    step(d) => { root.set-opacity(Math.clamp(Math.round(glass-alpha * 100) + 5 * d, 50, 100)); }
                 }
                 Rectangle { y: parent.height / 2 - 1.5px; height: 3px; border-radius: 1.5px; background: #ffffff40; }
                 Rectangle {
@@ -679,7 +679,7 @@ export component GlassBar inherits Rectangle {
                 }
                 op-ta := TouchArea { enabled: root.open;
                     function apply() {
-                        root.set-opacity(Math.round(30 + 70 * Math.clamp(self.mouse-x / self.width, 0, 1)));
+                        root.set-opacity(Math.round(50 + 50 * Math.clamp(self.mouse-x / self.width, 0, 1)));
                     }
                     pointer-event(e) => { if (e.kind == PointerEventKind.down) { self.apply(); } }
                     moved => { if (self.pressed) { self.apply(); } }

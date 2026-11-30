@@ -39,6 +39,9 @@ export global Txt {
     in property <string> settings-word: "settings";
     in property <string> shift-locked: "Shift locked";
     in property <string> shift-on: "Shift on";
+    in property <string> app-title: "Calc";
+    in property <string> shift-mark: "SHIFT";
+    in property <string> lock-mark: "LOCK";
     in property <string> show-history: "Show history";
     in property <string> undo-delete: "Undo delete";
     in property <string> use: "Use";
@@ -129,6 +132,8 @@ export struct HistoryItem {
     expr-st: styled-text,
     result-st: styled-text,
     time-st: styled-text,
+    // Picked (Ctrl/Shift+click, Ctrl+A) for a delete or copy of several.
+    picked: bool,
 }
 
 export component GlassKey inherits Rectangle {

@@ -22,7 +22,7 @@ use glasslet_calc_core::units;
 use glasslet_calc_core::formula::{self, Input};
 use glasslet_calc_core::{BinaryOp, Calculator, Notice, Record, RecordKind};
 use glasslet_shell::paths::{DirLock, app_config_dir, export_dir, mtime, write_atomic};
-use glasslet_shell::time::{date_of, datetime, now_ms};
+use glasslet_shell::time::{datetime, now_ms};
 use glasslet_shell::window::{kde_blur_behind, x11_keep_contents};
 use glasslet_shell::{choose_display_server, open_url};
 use slint::{Model, ModelRc, SharedString, VecModel};
@@ -246,7 +246,7 @@ fn keep_rows<T: Clone + PartialEq + 'static>(cur: ModelRc<T>, new: Vec<T>) -> Op
 /// QCalc's yes/no dialogs.
 fn show_confirm(ui: &AppWindow, id: &str) {
     let (title, text) = match id {
-        "clear" => ("Confirm Clear Records", "Are you sure you want to clear all calculation records? This action cannot be undone."),
+        "clear" => ("Confirm Clear Records", "Clear all calculation records? You can undo it right after."),
         "import" => (
             "Confirm Import Records",
             "Are you sure you want to overwrite current calculation records with the ones from the selected file?",
@@ -381,14 +381,46 @@ fn record_action(app: &mut App, ui: &AppWindow, p: &str) -> Result<Option<String
     }
 }
 
+/// A click on a history record: alone it picks just that one, Ctrl adds or
+/// drops it, Shift takes the run from the last click (`ids`: the records as
+/// shown).
+fn pick(app: &mut App, ids: &[u64], id: u64, ctrl: bool, shift: bool) {
+    let at = |x: u64| ids.iter().position(|i| *i == x);
+    match (shift, app.pick_anchor.and_then(at), at(id)) {
+        (true, Some(a), Some(b)) => {
+            if !ctrl {
+                app.picked.clear();
+            }
+            app.picked.extend(&ids[a.min(b)..=a.max(b)]);
+            return;
+        }
+        _ if ctrl => {
+            if !app.picked.remove(&id) {
+                app.picked.insert(id);
+            }
+        }
+        _ => {
+            app.picked.clear();
+            app.picked.insert(id);
+        }
+    }
+    app.pick_anchor = Some(id);
+}
+
 /// A record's menu (QCalc RecordCard q-menu).
 fn record_menu(app: &App, id: u64) -> Vec<MenuEntry> {
     let Some(r) = app.calc.record(id) else { return Vec::new() };
+    // Right-clicked within several picked records: act on all of them.
+    if app.picked.len() > 1 && app.picked.contains(&id) {
+        let n = app.picked.len().to_string();
+        let e = |kind: &str, label: &str, danger: bool| MenuEntry { id: kind.into(), label: tf(label, &[&n]).into(), danger, ..Default::default() };
+        return vec![e("recs-copy", "Copy {} results", false), MenuEntry { separator: true, ..Default::default() }, e("recs-del", "Delete {} records", true)];
+    }
     let e = |kind: &str, label: &str, caption: String| MenuEntry {
         id: format!("rec-{kind}:{id}").into(),
         label: t(label).into(),
         caption: caption.into(),
-        danger: kind == "delete",
+        danger: kind == "del",
         ..Default::default()
     };
     let sep = || MenuEntry { separator: true, ..Default::default() };
@@ -466,6 +498,10 @@ struct App {
     /// The pages Back returns to, the last on top (History → Settings →
     /// Back = History).
     page_back: Vec<String>,
+    /// History records picked (Ctrl/Shift+click, Ctrl+A) and the click a
+    /// Shift+click ranges from.
+    picked: std::collections::BTreeSet<u64>,
+    pick_anchor: Option<u64>,
     page_query: String,
     /// What the view showed last, to pick the transition (mode, page).
     shown: std::cell::RefCell<(Option<Mode>, String)>,
@@ -539,6 +575,7 @@ impl App {
     /// Back: the page before, or the calculator.
     fn close_page(&mut self) {
         self.page = self.page_back.pop().unwrap_or_default();
+        self.picked.clear();
     }
 
     fn load() -> Self {
@@ -561,6 +598,8 @@ impl App {
             formula: Input::default(),
             page: String::new(),
             page_back: Vec::new(),
+            picked: Default::default(),
+            pick_anchor: None,
             page_query: String::new(),
             doc_open: Default::default(),
             shown: Default::default(),
@@ -579,6 +618,7 @@ impl App {
             if let Ok(text) = std::fs::read_to_string(dir.join(SETTINGS)) {
                 let _ = app.prefs.merge_json(&text);
                 app.saved.0 = text;
+                app.formula.expr = app.prefs.formula_draft.clone();
             }
             if let Some(r) = std::fs::read_to_string(dir.join(RATES)).ok().and_then(|t| Rates::from_json(&t)) {
                 app.rates = r;
@@ -644,6 +684,7 @@ impl App {
         self.prefs.memory = gui_memory.clone();
         self.prefs.shift_locked = self.shift.locked;
         self.prefs.current = gui_current.clone();
+        self.prefs.formula_draft = self.formula.expr.clone();
 
         let pending_settings = self.prefs.to_json(None) != self.saved.0;
         let pending_history = history::to_csv(self.calc.records()) != self.saved.1;
@@ -1041,9 +1082,38 @@ fn press(app: &mut App, ui: &AppWindow, id: &str) -> Result<Option<String>, Stri
         "disabled" => Some(t("Disabled button").into()),
         p if p.starts_with("rec-") => return record_action(app, ui, p),
         p if p.starts_with("restore:") => {
-            if let Ok(id) = p[8..].parse() {
+            // One id, or several (a picked set), put back last first.
+            for id in p[8..].split(',').rev().filter_map(|s| s.parse().ok()) {
                 app.calc.restore_deleted(id);
             }
+            None
+        }
+        "unclear" => {
+            app.calc.undo_clear();
+            None
+        }
+        "recs-all" => {
+            app.picked = ui.get_records().iter().map(|r| r.id as u64).collect();
+            None
+        }
+        "recs-none" => {
+            app.picked.clear();
+            None
+        }
+        "recs-copy" => {
+            let text: Vec<String> = app.calc.records().iter().filter(|r| app.picked.contains(&r.id)).map(|r| r.result.clone()).collect();
+            match app.clipboard().map(|c| c.set_text(text.join("\n"))) {
+                Some(Ok(())) => Some(t("Copied to clipboard.").into()),
+                _ => return Err(t("Failed to copy to clipboard.").into()),
+            }
+        }
+        "recs-del" => {
+            let ids: Vec<u64> = std::mem::take(&mut app.picked).into_iter().collect();
+            for id in &ids {
+                app.calc.delete_record(*id);
+            }
+            let list: Vec<String> = ids.iter().map(u64::to_string).collect();
+            toast(2, &tf("{} records deleted.", &[&ids.len().to_string()]), &format!("restore:{}", list.join(",")));
             None
         }
         p if p.starts_with("long:") => {
@@ -1253,7 +1323,9 @@ fn history_action(app: &mut App, kind: &str, id: u64, text: &str) -> Option<Stri
         }
         "clear-yes" => {
             app.calc.clear_records();
-            Some(t("Calculation records have been successfully cleared.").into())
+            app.picked.clear();
+            toast(2, t("Calculation records have been successfully cleared."), "unclear");
+            None
         }
         "import-yes" => match app.import() {
             Ok(m) => Some(m),
@@ -1500,6 +1572,9 @@ fn apply_lang(app: &App, ui: &AppWindow) {
     x.set_settings(t("Settings").into());
     x.set_shift_locked(t("Shift locked").into());
     x.set_shift_on(t("Shift on").into());
+    x.set_app_title(t("Calculator").into());
+    x.set_shift_mark(t("SHIFT").into());
+    x.set_lock_mark(t("LOCK").into());
     x.set_show_history(t("Show history").into());
     x.set_formula_hint(t("Space: type a formula").into());
     s.set_undo(t("Undo").into());
@@ -2194,7 +2269,7 @@ fn refresh(ui: &AppWindow, app: &App, error: Option<String>, notice: Option<Stri
             } else if app.rates.fetched_at == 0 {
                 tf("rates {}", &[&currency::FALLBACK_DATE[..10]])
             } else {
-                tf("rates {}", &[&date_of(app.rates.fetched_at)])
+                tf("rates {}", &[&glasslet_shell::time::day(app.rates.fetched_at, i18n::lang())])
             };
             vec![
                 select("cur-src", name(&cp.source), &cp.source, &tf("From {}, change", &[name(&cp.source)])),
@@ -2303,9 +2378,10 @@ fn refresh(ui: &AppWindow, app: &App, error: Option<String>, notice: Option<Stri
         .filter_map(|r| {
             let expr = r.expression_with(&|s| app.num(s));
             let result = format!("= {}", record_result(app, &r.result, false));
-            let time = datetime(r.timestamp);
+            let stamp = datetime(r.timestamp);
+            let time = glasslet_shell::time::when(r.timestamp, i18n::lang(), true);
             let hit = |s: &str| s.to_lowercase().contains(&q);
-            if !(q.is_empty() || r.matches(&q) || hit(&expr) || hit(&result) || hit(&time) || hit(&r.memo)) {
+            if !(q.is_empty() || r.matches(&q) || hit(&expr) || hit(&result) || hit(&time) || hit(&stamp) || hit(&r.memo)) {
                 return None;
             }
             Some(HistoryItem {
@@ -2318,6 +2394,7 @@ fn refresh(ui: &AppWindow, app: &App, error: Option<String>, notice: Option<Stri
                 result: result.into(),
                 memo: r.memo.clone().into(),
                 time: time.into(),
+                picked: app.picked.contains(&r.id),
             })
         })
         .collect();
@@ -2610,6 +2687,20 @@ fn main() -> Result<(), slint::PlatformError> {
                 let a = app.borrow();
                 (a.shift, a.mode())
             };
+            // On the history with records picked: Delete and Esc act on them;
+            // Ctrl+A picks every record shown.
+            let (on_record, picks) = {
+                let a = app.borrow();
+                (a.page == "record", !a.picked.is_empty())
+            };
+            if on_record && !alt {
+                match (ctrl, text.as_str()) {
+                    (false, "\u{7f}") if picks => return run("recs-del"),
+                    (false, "\u{1b}") if picks => return run("recs-none"),
+                    (true, "a" | "A") => return run("recs-all"),
+                    _ => {}
+                }
+            }
             key_id(&text, ctrl, alt, shift, mode).is_some_and(|id| run(&id))
         }
     });
@@ -2619,6 +2710,18 @@ fn main() -> Result<(), slint::PlatformError> {
         move |kind, id, text| {
             let Some(ui) = weak.upgrade() else { return };
             let mut a = app.borrow_mut();
+            if kind == "pick" {
+                let ids: Vec<u64> = ui.get_records().iter().map(|r| r.id as u64).collect();
+                pick(&mut a, &ids, id as u64, text.contains('c'), text.contains('s'));
+                refresh(&ui, &a, None, None);
+                return;
+            }
+            if kind == "use" {
+                // A double click: the record's number into the calculator.
+                let r = record_action(&mut a, &ui, &format!("rec-main:{id}"));
+                refresh(&ui, &a, r.as_ref().err().cloned(), r.ok().flatten());
+                return;
+            }
             let mut notice = history_action(&mut a, &kind, id as u64, &text);
             if kind == "delete" {
                 // QCalc: a warning with Undo for 8 s.
@@ -2707,7 +2810,7 @@ fn main() -> Result<(), slint::PlatformError> {
         move |v| {
             let Some(ui) = weak.upgrade() else { return };
             let mut a = app.borrow_mut();
-            a.prefs.glass_opacity = v.clamp(30, 100) as u8;
+            a.prefs.glass_opacity = v.clamp(50, 100) as u8;
             refresh(&ui, &a, None, None);
             a.save();
         }

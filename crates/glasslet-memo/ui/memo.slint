@@ -702,7 +702,7 @@ export component MemoWindow inherits Window {
             if root.glass-open: TouchArea { y: 46px; height: parent.height - 46px; clicked => { root.glass-open = false; } }
 
             // The glass bar, under its button: the seven colours, then the
-            // opacity (30–100 %).
+            // opacity (50–100 %: below that, text on a white desktop is unreadable).
             Rectangle {
                 x: parent.width - self.width - 8px;
                 y: 46px + (root.glass-open ? 0px : -6px);
@@ -743,7 +743,7 @@ export component MemoWindow inherits Window {
                     accessible-value: Math.round(root.glass-alpha * 100) + "%";
                     property <length> track-x: 18px;
                     property <length> track-w: self.width - 18px - 54px;
-                    property <float> t: (root.glass-alpha - 0.3) / 0.7;
+                    property <float> t: (root.glass-alpha - 0.5) / 0.5;
                     Rectangle { x: parent.track-x; y: 17px; width: parent.track-w; height: 2px; background: #ffffff40; }
                     Rectangle { x: parent.track-x; y: 17px; width: parent.track-w * parent.t; height: 2px; background: root.tint.accent; }
                     Rectangle {
@@ -770,7 +770,7 @@ export component MemoWindow inherits Window {
                         enabled: root.glass-open;
                         x: parent.track-x - 8px;
                         width: parent.track-w + 16px;
-                        function at(x: length) -> float { return Math.clamp(0.3 + 0.7 * (x - 8px) / (self.width - 16px), 0.3, 1.0); }
+                        function at(x: length) -> float { return Math.clamp(0.5 + 0.5 * (x - 8px) / (self.width - 16px), 0.5, 1.0); }
                         pointer-event(e) => {
                             if (e.kind == PointerEventKind.down) { root.glass-alpha = self.at(self.mouse-x); }
                             if (e.kind == PointerEventKind.up) { root.alpha-chosen(root.glass-alpha); }
@@ -785,7 +785,7 @@ export component MemoWindow inherits Window {
                         arrows: true;
                         radius: 6px;
                         step(d) => {
-                            root.glass-alpha = Math.clamp(Math.round(root.glass-alpha * 20 + d) / 20, 0.3, 1.0);
+                            root.glass-alpha = Math.clamp(Math.round(root.glass-alpha * 20 + d) / 20, 0.5, 1.0);
                             root.alpha-chosen(root.glass-alpha);
                         }
                     }

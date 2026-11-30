@@ -322,6 +322,8 @@ pub struct Calculator {
     /// Deleted records, newest last, for undo (each delete's toast can put
     /// its own record back).
     deleted: Vec<Record>,
+    /// The records a clear removed, for its Undo.
+    cleared: Vec<Record>,
 }
 
 impl Default for Calculator {
@@ -347,6 +349,7 @@ impl Calculator {
             word_size: 32,
             notice: None,
             deleted: Vec::new(),
+            cleared: Vec::new(),
         }
     }
 
@@ -465,9 +468,21 @@ impl Calculator {
         self.deleted = deleted;
     }
 
+    /// Clear the history; [`Calculator::undo_clear`] brings it back.
     pub fn clear_records(&mut self) {
-        self.records.clear();
+        self.cleared = std::mem::take(&mut self.records);
         self.deleted.clear();
+    }
+
+    /// Put back what the last clear removed, behind any record made since.
+    /// Returns whether there was something.
+    pub fn undo_clear(&mut self) -> bool {
+        if self.cleared.is_empty() {
+            return false;
+        }
+        let mut old = std::mem::take(&mut self.cleared);
+        self.records.append(&mut old);
+        true
     }
 
     /// Restore saved memory (persistence, settings import).
@@ -1237,6 +1252,25 @@ mod tests {
         assert!(c.undo_delete());
         assert_eq!(c.records().iter().map(|r| r.id).collect::<Vec<_>>(), ids);
         assert!(!c.restore_deleted(ids[0]));
+    }
+
+    #[test]
+    fn clear_is_undone_behind_newer_records() {
+        let mut c = Calculator::new();
+        for _ in 0..2 {
+            c.add_digit(3).unwrap();
+            c.unary(UnaryOp::Square).unwrap();
+        }
+        let old: Vec<u64> = c.records().iter().map(|r| r.id).collect();
+        c.clear_records();
+        assert!(c.records().is_empty());
+        c.add_digit(4).unwrap();
+        c.unary(UnaryOp::Square).unwrap();
+        assert!(c.undo_clear());
+        let now: Vec<u64> = c.records().iter().map(|r| r.id).collect();
+        assert_eq!(now.len(), 3);
+        assert_eq!(&now[1..], &old[..]);
+        assert!(!c.undo_clear());
     }
 
     #[test]

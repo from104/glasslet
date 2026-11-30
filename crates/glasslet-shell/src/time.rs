@@ -36,6 +36,65 @@ pub fn datetime(ms: i64) -> String {
     )
 }
 
+/// A local timestamp as people read it, by language (`"ko"` or else
+/// English): "14:05" today, "11월 28일 14:05" / "Nov 28, 14:05" this year,
+/// "2025. 11. 28. 14:05" / "Nov 28, 2025, 14:05" before. `clock: false`
+/// leaves the time out except for today.
+pub fn when(ms: i64, lang: &str, clock: bool) -> String {
+    when_in(&datetime(now_ms()), &datetime(ms), lang, clock)
+}
+
+/// The local day of a timestamp, by language: "11월 28일" / "Nov 28" this
+/// year, with the year before.
+pub fn day(ms: i64, lang: &str) -> String {
+    let now = datetime(now_ms());
+    let then = datetime(ms);
+    let (y, m, d) = parts(&then);
+    let same_year = now[..4] == then[..4];
+    day_text(y, m, d, same_year, lang)
+}
+
+fn parts(t: &str) -> (&str, usize, u32) {
+    (&t[..4], t[5..7].parse().unwrap_or(1), t[8..10].parse().unwrap_or(1))
+}
+
+fn day_text(y: &str, m: usize, d: u32, same_year: bool, lang: &str) -> String {
+    const MON: [&str; 12] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+    match (lang == "ko", same_year) {
+        (true, true) => format!("{m}월 {d}일"),
+        (true, false) => format!("{y}. {m}. {d}."),
+        (false, true) => format!("{} {d}", MON[m.clamp(1, 12) - 1]),
+        (false, false) => format!("{} {d}, {y}", MON[m.clamp(1, 12) - 1]),
+    }
+}
+
+fn when_in(now: &str, then: &str, lang: &str, clock: bool) -> String {
+    let hm = &then[11..16];
+    if now[..10] == then[..10] {
+        return hm.to_string();
+    }
+    let (y, m, d) = parts(then);
+    let day = day_text(y, m, d, now[..4] == then[..4], lang);
+    match (clock, lang == "ko") {
+        (false, _) => day,
+        (true, true) => format!("{day} {hm}"),
+        (true, false) => format!("{day}, {hm}"),
+    }
+}
+
+#[cfg(test)]
+mod when_tests {
+    #[test]
+    fn by_language() {
+        let now = "2026-11-30 10:00:00.000";
+        assert_eq!(super::when_in(now, "2026-11-30 09:05:00.000", "ko", true), "09:05");
+        assert_eq!(super::when_in(now, "2026-11-28 14:05:00.000", "ko", true), "11월 28일 14:05");
+        assert_eq!(super::when_in(now, "2026-11-28 14:05:00.000", "en", true), "Nov 28, 14:05");
+        assert_eq!(super::when_in(now, "2025-11-28 14:05:00.000", "en", true), "Nov 28, 2025, 14:05");
+        assert_eq!(super::when_in(now, "2025-11-28 14:05:00.000", "ko", false), "2025. 11. 28.");
+    }
+}
+
 /// Seconds east of UTC at `secs` (the system time zone).
 #[cfg(unix)]
 pub fn local_offset_secs(secs: i64) -> i64 {

@@ -147,7 +147,7 @@ impl Prefs {
                         pos: g.pos,
                         size: g.size,
                         on_top: v.get("onTop").and_then(Value::as_bool).unwrap_or(false),
-                        alpha: v.get("alpha").and_then(Value::as_f64).map(|a| a.clamp(0.3, 1.0)),
+                        alpha: v.get("alpha").and_then(Value::as_f64).map(|a| a.clamp(0.5, 1.0)),
                         monitor: match (v.get("mon").and_then(Value::as_str), v.get("mx").and_then(Value::as_f64), v.get("my").and_then(Value::as_f64)) {
                             (Some(n), Some(x), Some(y)) => Some((n.to_string(), (x, y))),
                             _ => None,

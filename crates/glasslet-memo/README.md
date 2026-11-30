@@ -26,7 +26,7 @@ Memos have no names: the file name is an id. *Save as* makes a named copy.
 | `Ctrl+E` | source ↔ rendered | `↑` `↓`, `Enter` | choose, open |
 | `Ctrl+B` `Ctrl+I` `Ctrl+T` | bold, italic, strikethrough | `Home` `End` `PgUp` `PgDn` | jump |
 | `Ctrl+K` | link | `Ctrl+click`, `Shift+click` | pick several |
-| `Ctrl+Shift+C` | checkbox | `Ctrl+A` | pick all |
+| `Ctrl+L` | checkbox | `Ctrl+A` | pick all |
 | `Ctrl+1` … `Ctrl+3` | heading | `Delete` | delete |
 | `Ctrl+W` | hide the memo | `Ctrl+Z` | undo the delete |
 | `Ctrl+D` | delete the memo | `Esc` | back |

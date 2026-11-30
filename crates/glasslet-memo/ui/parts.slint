@@ -127,7 +127,7 @@ export component MdView inherits VerticalLayout {
                         if (e.text.to-lowercase() == "i") { return root.line-key("italic", a, c) ? accept : reject; }
                         if (e.text.to-lowercase() == "t") { return root.line-key("strike", a, c) ? accept : reject; }
                         if (e.text.to-lowercase() == "k") { return root.line-key("link", a, c) ? accept : reject; }
-                        if (e.text.to-lowercase() == "c" && e.modifiers.shift) { return root.line-key("check", a, c) ? accept : reject; }
+                        if (e.text.to-lowercase() == "l") { return root.line-key("check", a, c) ? accept : reject; }
                         if (e.text == "1") { return root.line-key("h1", a, c) ? accept : reject; }
                         if (e.text == "2") { return root.line-key("h2", a, c) ? accept : reject; }
                         if (e.text == "3") { return root.line-key("h3", a, c) ? accept : reject; }

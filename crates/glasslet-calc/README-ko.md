@@ -61,7 +61,7 @@ Glasslet Calc는 [QCalc](https://github.com/from104/qcalc)의 후속작이에요
 
 | 키 | 동작 |
 |---|---|
-| `←` `→`, `Ctrl+Tab` | 이전 / 다음 모드 |
+| `←` `→`, `Ctrl+PgUp` `Ctrl+PgDn`, `Ctrl+Tab` | 이전 / 다음 모드 |
 | `Ctrl+1` … `Ctrl+5` | 계산, 단위, 환율, 진법, 수식 |
 | `F1` `F2` `F3` `F4` `F5` | 도움말, 정보, 설정, 기록, 팁 |
 | `Esc` | 화면, 목록, 메뉴 닫기 |
@@ -109,7 +109,7 @@ Glasslet Calc는 [QCalc](https://github.com/from104/qcalc)의 후속작이에요
 | `<` `>` | 원본 / 대상 고르기 |
 | `\` | 서로 바꾸기 (바뀐 값이 숫자가 돼요) |
 | `Alt+\` | 단위, 기호, 진법 표시 켜고 끄기 |
-| `Ctrl+Alt+\` | 진법 표시를 앞 / 뒤로 |
+| `Ctrl+\` | 진법 표시를 앞 / 뒤로 |
 | `f g h`, `Q W E`, `a s d`, `z x c` | 시프트 층의 빠른 키 (×2, ÷2, ×10, ÷10 …; 환율은 +5, −5) |
 | 진법: `u` `i` `j` `k` `l` | x<<y, x>>y, AND, OR, XOR |
 | 진법 시프트: `r` `t` `f` `g` `h`, `Q` `W` `E`, `a s d z x c` | x<<1, x>>1, x<<4, x>>4, NOT, NAND, NOR, XNOR, D E F A B C |
@@ -133,8 +133,8 @@ Glasslet Calc는 [QCalc](https://github.com/from104/qcalc)의 후속작이에요
 |---|---|
 | `Ctrl+C`, `Ctrl+Insert` | 표시된 결과 복사 |
 | `Ctrl+V`, `Shift+Insert` | 숫자 붙여넣기 |
-| `Ctrl+Shift+C`, `Ctrl+Alt+Insert` | 보조 칸 결과 복사 |
-| `Ctrl+Shift+V`, `Alt+Shift+Insert` | 보조 칸에 붙여넣기 |
+| `Alt+C`, `Alt+Insert` | 보조 칸 결과 복사 |
+| `Alt+V` | 보조 칸에 붙여넣기 |
 
 ### 기록
 

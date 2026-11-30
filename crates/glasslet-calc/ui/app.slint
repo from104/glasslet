@@ -647,7 +647,7 @@ export component AppWindow inherits Window {
                     root.close-popups();
                     return accept;
                 }
-                // QCalc: Shift+Insert pastes, Alt+Shift+Insert into the sub field.
+                // QCalc: Shift+Insert pastes.
                 if (event.text == Key.Insert && event.modifiers.shift) {
                     return root.key-text(event.text + "S", event.modifiers.control, event.modifiers.alt) ? EventResult.accept : EventResult.reject;
                 }
@@ -663,9 +663,7 @@ export component AppWindow inherits Window {
                     if (event.text == Key.Home) { record-list.scroll-to(true); return accept; }
                     if (event.text == Key.End) { record-list.scroll-to(false); return accept; }
                 }
-                // With Ctrl held, the platform gives the unshifted letter: put
-                // the shift back (Ctrl+Shift+C/V = the converted field).
-                root.key-text(event.modifiers.control && event.modifiers.shift ? event.text.to-uppercase() : event.text,
+                root.key-text(event.text,
                     event.modifiers.control, event.modifiers.alt || event.modifiers.meta)
                     ? EventResult.accept : EventResult.reject
             }

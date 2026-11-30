@@ -1859,7 +1859,7 @@ fn help_text() -> String {
             ("Ctrl+E", "Source ↔ rendered"),
             ("Ctrl+B / Ctrl+I", "Bold / italic"),
             ("Ctrl+K", "Link"),
-            ("Ctrl+Shift+C", "Checkbox"),
+            ("Ctrl+L", "Checkbox"),
             ("Ctrl+1 … 3", "Heading"),
             ("Ctrl+W", "Hide memo"),
             ("Ctrl+T", "Strikethrough"),

@@ -26,7 +26,7 @@
 | `Ctrl+E` | 원문 ↔ 렌더 | `↑` `↓`, `Enter` | 고르기, 열기 |
 | `Ctrl+B` `Ctrl+I` `Ctrl+T` | 굵게, 기울임, 취소선 | `Home` `End` `PgUp` `PgDn` | 건너뛰기 |
 | `Ctrl+K` | 링크 | `Ctrl+클릭`, `Shift+클릭` | 여럿 고르기 |
-| `Ctrl+Shift+C` | 체크박스 | `Ctrl+A` | 모두 고르기 |
+| `Ctrl+L` | 체크박스 | `Ctrl+A` | 모두 고르기 |
 | `Ctrl+1` … `Ctrl+3` | 제목 | `Delete` | 지우기 |
 | `Ctrl+W` | 메모 숨기기 | `Ctrl+Z` | 지운 것 되돌리기 |
 | `Ctrl+D` | 메모 지우기 | `Esc` | 뒤로 |

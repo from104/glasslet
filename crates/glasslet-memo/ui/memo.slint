@@ -394,7 +394,7 @@ export component MemoWindow inherits Window {
                                 if (e.text.to-lowercase() == "t") { return root.command("strike", self.anchor-position-byte-offset, self.cursor-position-byte-offset) ? accept : reject; }
                                 if (e.text.to-lowercase() == "i") { return root.command("italic", self.anchor-position-byte-offset, self.cursor-position-byte-offset) ? accept : reject; }
                                 if (e.text.to-lowercase() == "k") { return root.command("link", self.anchor-position-byte-offset, self.cursor-position-byte-offset) ? accept : reject; }
-                                if (e.text.to-lowercase() == "c" && e.modifiers.shift) { return root.command("check", self.anchor-position-byte-offset, self.cursor-position-byte-offset) ? accept : reject; }
+                                if (e.text.to-lowercase() == "l") { return root.command("check", self.anchor-position-byte-offset, self.cursor-position-byte-offset) ? accept : reject; }
                                 if (e.text == "1") { return root.command("h1", self.anchor-position-byte-offset, self.cursor-position-byte-offset) ? accept : reject; }
                                 if (e.text == "2") { return root.command("h2", self.anchor-position-byte-offset, self.cursor-position-byte-offset) ? accept : reject; }
                                 if (e.text == "3") { return root.command("h3", self.anchor-position-byte-offset, self.cursor-position-byte-offset) ? accept : reject; }

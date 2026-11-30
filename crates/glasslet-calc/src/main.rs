@@ -1273,8 +1273,10 @@ fn history_action(app: &mut App, kind: &str, id: u64, text: &str) -> Option<Stri
 /// Keyboard text → key id. `p` cycles the tint (QCalc's `t` is ⁿ√x), `y`
 /// shows the history, ← → change the mode (QCalc). With Ctrl: QCalc's C/V,
 /// F (search), Z (undo), [ ] (history text size), 1–5 (mode), Tab.
-/// With Alt: `,` switches 3/4-digit grouping, `\` shows the base mark,
-/// Ctrl+Alt+`\` prefix/suffix. Radix mode: `\` swaps the bases, `<` `>`
+/// Ctrl+PgUp/PgDn change the mode. With Alt: `,` switches 3/4-digit
+/// grouping, `\` shows the base mark, C/V (and Insert) copy and paste the
+/// converted field; Ctrl+`\` puts the base mark before or after. No
+/// three-key chords: the user types with a chopstick. Radix mode: `\` swaps the bases, `<` `>`
 /// change them, `#` the word size.
 fn key_id(text: &str, ctrl: bool, alt: bool, shift: Shift, mode: Mode) -> Option<String> {
     if ctrl && !alt && let Some(m) = text.parse::<usize>().ok().filter(|n| (1..=5).contains(n)) {
@@ -1289,7 +1291,8 @@ fn key_id(text: &str, ctrl: bool, alt: bool, shift: Shift, mode: Mode) -> Option
         (_, false, "\u{f702}") => "mode-prev",
         (_, false, "\u{f703}") => "mode-next",
         (true, false, "\t") => "mode-next",
-        (true, false, "\u{19}") => "mode-prev",
+        (true, false, "\u{f72c}") => "mode-prev",
+        (true, false, "\u{f72d}") => "mode-next",
         (false, false, "\\") if cur => "cur-swap",
         (false, false, "<") if cur => "cur-src",
         (false, false, ">") if cur => "cur-tgt",
@@ -1305,7 +1308,7 @@ fn key_id(text: &str, ctrl: bool, alt: bool, shift: Shift, mode: Mode) -> Option
         (false, false, ">") if radix => "radix-tgt",
         (false, false, "#") if radix => "word",
         (false, true, "\\") => "radix-show",
-        (true, true, "\\") => "radix-affix",
+        (true, false, "\\") => "radix-affix",
         (false, false, "p") => "tint",
         (false, false, "y") => "page:record",
         (false, false, "o") => "page:settings",
@@ -1327,13 +1330,12 @@ fn key_id(text: &str, ctrl: bool, alt: bool, shift: Shift, mode: Mode) -> Option
         (false, true, "n") => "toggle-per-mode",
         (true, false, "c") => "copy",
         (true, false, "v") => "paste",
-        (true, false, "C") => "copy-sub",
-        (true, false, "V") => "paste-sub",
+        (false, true, "c" | "C") => "copy-sub",
+        (false, true, "v" | "V") => "paste-sub",
         (true, false, "\u{f727}") => "copy",
-        (true, true, "\u{f727}") => "copy-sub",
+        (false, true, "\u{f727}") => "copy-sub",
         // Shift+Insert (the view adds "S" for the shift).
         (false, false, "\u{f727}S") => "paste",
-        (false, true, "\u{f727}S") => "paste-sub",
         (true, false, "f" | "F") => "search",
         (true, false, "z" | "Z") => "undo",
         (true, false, "[") => "font-",
@@ -3031,9 +3033,11 @@ mod tests {
         assert_eq!(k("y", false, false).as_deref(), Some("page:record"));
         assert_eq!(k("t", false, false).as_deref(), Some("root"));
         assert_eq!(k("c", true, false).as_deref(), Some("copy"));
-        assert_eq!(k("C", true, false).as_deref(), Some("copy-sub"));
+        assert_eq!(k("c", false, true).as_deref(), Some("copy-sub"));
+        assert_eq!(k("\\", true, false).as_deref(), Some("radix-affix"));
+        assert_eq!(k("\u{f72c}", true, false).as_deref(), Some("mode-prev"));
         assert_eq!(k("v", true, false).as_deref(), Some("paste"));
-        assert_eq!(k("V", true, false).as_deref(), Some("paste-sub"));
+        assert_eq!(k("v", false, true).as_deref(), Some("paste-sub"));
         assert_eq!(k("+", true, false).as_deref(), Some("madd"));
         assert_eq!(k(",", false, true).as_deref(), Some("group-unit"));
         assert_eq!(k("4", true, false).as_deref(), Some("mode:radix"));

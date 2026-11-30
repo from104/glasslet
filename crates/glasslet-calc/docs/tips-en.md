@@ -39,7 +39,7 @@
 - **Hexadecimal Input**: Enter A-F using z, x, c, a, s, d keys
 - **Swap Radix**: Use '\' key to swap original/converted radix
 - **Radix Symbol**: Toggle unit symbol display/hide with Alt+\ key
-- **Symbol Position**: Toggle unit symbol position (front/back) with Alt+Ctrl+\ key
+- **Symbol Position**: Toggle unit symbol position (front/back) with Alt+\ key
 
 %%
 
@@ -68,7 +68,7 @@
 #### Using Shortcuts
 
 - **Shift Mode**: Activate with ' key to access advanced functions
-- **Tab Navigation**: Move between tabs with Ctrl+Tab (→), Ctrl+Shift+Tab (←)
+- **Tab Navigation**: Move between tabs with Ctrl+PgDn or Ctrl+Tab (→), Ctrl+PgUp (←)
 - **Direct Tab Access**: Jump to any calculator tab with Ctrl+[1-5] keys
 - **Screen Switch**: F1 (Help), F2 (Info), F3 (Settings), F4 (History), F5 (Tips)
 
@@ -77,9 +77,9 @@
 #### Copy & Paste
 
 - **Copy Main Panel**: Ctrl+C, Ctrl+Insert
-- **Copy Sub Panel**: Shift+Ctrl+C, Alt+Ctrl+Insert
+- **Copy Sub Panel**: Alt+C, Alt+Insert
 - **Paste to Main Panel**: Ctrl+V, Shift+Insert
-- **Paste to Sub Panel**: Shift+Ctrl+V, Alt+Shift+Insert
+- **Paste to Sub Panel**: Alt+V
 - **Open Menu**: Click the panel and use the menu to copy/paste
 
 %%

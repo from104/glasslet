@@ -61,7 +61,7 @@ Glasslet Calc is the successor of [QCalc](https://github.com/from104/qcalc). It 
 
 | Key | Action |
 |---|---|
-| `←` `→`, `Ctrl+Tab` | previous / next mode |
+| `←` `→`, `Ctrl+PgUp` `Ctrl+PgDn`, `Ctrl+Tab` | previous / next mode |
 | `Ctrl+1` … `Ctrl+5` | calculator, unit, currency, radix, formula |
 | `F1` `F2` `F3` `F4` `F5` | help, about, settings, history, tips |
 | `Esc` | close the page, list or menu |
@@ -109,7 +109,7 @@ Glasslet Calc is the successor of [QCalc](https://github.com/from104/qcalc). It 
 | `<` `>` | choose the source / target |
 | `\` | swap (the converted value becomes the number) |
 | `Alt+\` | show or hide the unit, symbol or base mark |
-| `Ctrl+Alt+\` | base mark as prefix or suffix |
+| `Ctrl+\` | base mark as prefix or suffix |
 | `f g h`, `Q W E`, `a s d`, `z x c` | the quick keys on the shift layer (×2, ÷2, ×10, ÷10 …; +5, −5 in currency) |
 | radix: `u` `i` `j` `k` `l` | x<<y, x>>y, AND, OR, XOR |
 | radix shift: `r` `t` `f` `g` `h`, `Q` `W` `E`, `a s d z x c` | x<<1, x>>1, x<<4, x>>4, NOT, NAND, NOR, XNOR, D E F A B C |
@@ -133,8 +133,8 @@ In the lists, type to search, `↑` `↓` to move, `Enter` to choose, `*` to sta
 |---|---|
 | `Ctrl+C`, `Ctrl+Insert` | copy the shown result |
 | `Ctrl+V`, `Shift+Insert` | paste a number |
-| `Ctrl+Shift+C`, `Ctrl+Alt+Insert` | copy the converted result |
-| `Ctrl+Shift+V`, `Alt+Shift+Insert` | paste into the converted field |
+| `Alt+C`, `Alt+Insert` | copy the converted result |
+| `Alt+V` | paste into the converted field |
 
 ### History
 

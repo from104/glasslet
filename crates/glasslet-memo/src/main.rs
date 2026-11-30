@@ -394,7 +394,7 @@ fn wire_context_menu(ui: &MemoWindow) {
                 let source = ui.get_source_shown();
                 // The edited line of the live view, or the source editor.
                 let line = ui.get_line_editing();
-                let selected = (source && ui.get_has_selection()) || (line && ui.get_line_has_selection());
+                let selected = (source && ui.get_has_selection()) || (line && ui.get_line_has_selection()) || ui.get_render_has_selection();
                 // Focus moves to the menu and clears the selection: keep it.
                 let (sa, sc) = if line { (ui.get_line_anchor(), ui.get_line_cursor()) } else { (ui.invoke_anchor(), ui.invoke_cursor()) };
                 ui.set_ctx_anchor(sa);
@@ -567,6 +567,38 @@ fn wire_memo(app: &Shared, ui: &MemoWindow, id: i32) {
                     line_start(&ui, line, cursor);
                 }
             }
+        }
+    });
+    ui.on_edit_here({
+        let weak = weak.clone();
+        move |line, off| {
+            let Some(app) = weak.upgrade() else { return };
+            let i = app.borrow().win(id);
+            if let Some(i) = i {
+                let ui = app.borrow().wins[i].ui.clone_strong();
+                if ui.get_read_only() {
+                    return;
+                }
+                let at = source_offset(&ui, line, off);
+                if ui.get_view_mode() == "live" {
+                    let src = ui.get_source().to_string();
+                    let start = md::source_line_span(&src, line.max(0) as usize).0;
+                    line_start(&ui, line, if off < 0 { -1 } else { (at - start) as i32 });
+                } else {
+                    ui.invoke_focus_editor();
+                    ui.invoke_select(at as i32, at as i32);
+                }
+            }
+        }
+    });
+    ui.on_source_offset({
+        let weak = weak.clone();
+        move |line, off| {
+            let Some(app) = weak.upgrade() else { return 0 };
+            let i = app.borrow().win(id);
+            let Some(i) = i else { return 0 };
+            let ui = app.borrow().wins[i].ui.clone_strong();
+            source_offset(&ui, line, off) as i32
         }
     });
     ui.on_line_edited({
@@ -799,6 +831,18 @@ fn live_relines(ui: &MemoWindow) {
     let edit = (l >= 0 && ui.get_view_mode() == "live").then_some(l as usize);
     ui.set_lines(view::md_lines_with(&ui.get_source(), ui.get_tint().accent, 400, edit));
     sync_src_lines(ui);
+}
+
+/// The offset in the memo's source of a place in a rendered line: `off`
+/// counts in the line's words as shown (no md signs); -1 = the line's start,
+/// past the words = its end.
+fn source_offset(ui: &MemoWindow, line: i32, off: i32) -> usize {
+    use slint::Model;
+    let src = ui.get_source().to_string();
+    let (start, end) = md::source_line_span(&src, line.max(0) as usize);
+    let row = ui.get_lines().iter().find(|l| l.line == line);
+    let (words, raw) = row.map(|l| (l.plain.to_string(), l.text.raw_text())).unwrap_or_default();
+    start + md::source_offset_of(&src[start..end], &words, &raw, i64::from(off))
 }
 
 /// Start editing source line `line` (-1: the last) with the cursor at

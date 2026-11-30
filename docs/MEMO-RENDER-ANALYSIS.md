@@ -72,6 +72,17 @@
 2. S5 전까지는 렌더 보기(설정 "렌더")에서만 글자 선택이 된다. 그동안 라이브 보기는 지금처럼 둔다(제안).
 3. 줄을 넘는 선택을 블록 단위(S3)로 충분하다고 볼지.
 
+## 구현 (2026-12-01, 기현님 승인)
+
+S5(a)로 S1·S3까지 한 번에 했다. S1(`selectable`)은 따로 켜지 않았다: 선택은 MdView가 직접 칠한다.
+- Slint 포크: `vendor/slint/`(i-slint-common·core·compiler 1.19.1), 바뀐 곳은 "Glasslet patch"로 찾는다. `StyledText.byte-offset-at(x, y)`과 Rust `StyledText::raw_text()`. 워크스페이스 `Cargo.toml`의 `[patch.crates-io]`.
+- MdView(`parts.slint`): 줄마다 누름을 받아 그 줄의 글자 위치로 시작하고, 끌면 포인터 아래 줄이 스스로 글자 위치를 찾아 알린다. 선택은 걸친 줄마다 `set-selection-offsets`로 칠하고, 글자 없는 줄(빈 줄·구분선·표)은 배경으로 보인다. 드래그 없는 클릭은 그 글자 자리에서 편집(라이브: 그 줄, auto: 원문 편집기).
+- 왼쪽 여백 누름·끌기 = 줄 단위 선택. `Ctrl+A` 전부, `Ctrl+C`와 우클릭 복사 = 원문 md(목록·제목 기호 포함), `Esc` 풀기, `Shift+클릭` 넓히기. 글이 바뀌면 선택은 풀린다.
+- 위치 변환은 `memo-core md::source_offset_of`, `source_line_span`(테스트 있음).
+- 코드 블록 줄도 `StyledText`(고정폭)로 바뀌어 선택된다.
+- 헤드리스 확인: 라이브·렌더·auto에서 여러 줄 드래그 선택과 복사, 누른 자리 편집(라이브·auto), 여백 선택, Ctrl+A.
+- 알려진 점: 글자 선택이 굵게 등의 가운데서 끝나면 복사한 md에 여는 기호만 남는다(예: `**굵`). 렌더 보기에서 링크는 `Ctrl+클릭`으로 연다(그냥 클릭은 선택·편집).
+
 ## 교차 검토
 
 Antigravity(`agy -p`)가 Slint 소스와 대조해 검토했다. 반영: 클릭/드래그 구분은 winit 이벤트로 가능, 여러 `StyledText`에 동시 선택 표시 가능, IME 근거 줄 번호 정정, S1의 포커스·우클릭 복사 보완, 순서를 S1 → S3 → S5로. 유지: `TextInput` 단일 서식, W1 유지 결론(agy도 동의).

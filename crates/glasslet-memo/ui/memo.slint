@@ -76,6 +76,20 @@ export component MemoWindow inherits Window {
     in property <string> edit-text;
     in property <int> edit-cursor;
     callback line-start(int, int);
+    // A click on rendered words (line, offset in its words): edit there.
+    callback edit-here(int, int);
+    // The source offset of (line, offset in its rendered words); -1 = the
+    // line's start, past the words = its end.
+    callback source-offset(int, int) -> int;
+    out property <bool> render-has-selection: !root.show-source && md.has-sel;
+    // The rendered selection's offsets are the old text's.
+    changed source => { md.clear-sel(); }
+    // Copies the rendered selection as its md source.
+    function copy-rendered() {
+        editor.set-selection-offsets(root.source-offset(md.sel-a-line, md.sel-a-off), root.source-offset(md.sel-b-line, md.sel-b-off));
+        editor.copy();
+        editor.clear-selection();
+    }
     // The right-press menu (Rust catches the press before the editor does).
     in property <[MenuEntry]> ctx-items;
     in-out property <bool> ctx-open;
@@ -120,7 +134,9 @@ export component MemoWindow inherits Window {
         if (id == "undo") { editor.undo(); }
         if (id == "cut") { editor.cut(); }
         if (id == "copy") {
-            if (root.show-source && editor.has-selection) {
+            if (root.render-has-selection) {
+                root.copy-rendered();
+            } else if (root.show-source && editor.has-selection) {
                 editor.copy();
             } else {
                 editor.select-all();
@@ -244,6 +260,11 @@ export component MemoWindow inherits Window {
                     return accept;
                 }
                 if (e.text == Key.F1) { root.command("help", 0, 0); return accept; }
+                if (e.text == Key.Escape && root.render-has-selection) { md.clear-sel(); return accept; }
+                if (e.modifiers.control && !root.show-source && !root.line-editing) {
+                    if (e.text.to-lowercase() == "c" && md.has-sel) { root.copy-rendered(); return accept; }
+                    if (e.text.to-lowercase() == "a") { md.select-all-lines(); return accept; }
+                }
                 if (e.modifiers.control) {
                     if (e.text.to-lowercase() == "e") { root.toggle-view(); return accept; }
                     if (e.text.to-lowercase() == "n") { root.new-memo(); return accept; }
@@ -434,7 +455,10 @@ export component MemoWindow inherits Window {
                         selection: root.tint.accent.with-alpha(0.45);
                         toggle(line) => { root.toggle-task(line); }
                         link(url) => { root.open-link(url); }
+                        can-select: true;
                         edit(line) => { if (root.view-mode == "live") { root.line-start(line, -1); } else { root.focus-editor(); } }
+                        edit-here(line, off) => { root.edit-here(line, off); }
+                        pressed-words => { keys.focus(); }
                         line-edited(t) => { root.line-edited(t); }
                         line-key(k, a, c) => {
                             // Esc closes an open pop-up before it ends the line's edit.
@@ -455,6 +479,25 @@ export component MemoWindow inherits Window {
                 }
             }
 
+            // The left margin of the rendered view: the same, by the lines
+            // the rendered rows show.
+            if !root.show-source: TouchArea {
+                x: 0;
+                y: body.y;
+                width: body.x + 1px;
+                height: body.height;
+                mouse-cursor: MouseCursor.default;
+                pointer-event(e) => {
+                    if (e.kind == PointerEventKind.down && e.button == PointerEventButton.left) {
+                        keys.focus();
+                        md.probe(self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y, true, 0);
+                    }
+                    if (e.kind == PointerEventKind.up && e.button == PointerEventButton.left) {
+                        md.probe(self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y, true, 2);
+                    }
+                }
+                moved => { if (self.pressed) { md.probe(self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y, true, 1); } }
+            }
             // The left margin of the source: a press selects the whole line,
             // a drag selects lines.
             if root.show-source: TouchArea {

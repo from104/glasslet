@@ -53,7 +53,9 @@ pub fn md_lines_with(text: &str, accent: slint::Color, max: usize, edit: Option<
                 ),
                 _ => (Vec::new(), Vec::new()),
             };
-            let styled = if matches!(b.kind, Kind::Code | Kind::Fence | Kind::Blank | Kind::Rule | Kind::TableRow { .. } | Kind::TableSep) {
+            let styled = if matches!(b.kind, Kind::Code) {
+                StyledText::from_plain_text(&b.text)
+            } else if matches!(b.kind, Kind::Fence | Kind::Blank | Kind::Rule | Kind::TableRow { .. } | Kind::TableSep) {
                 StyledText::default()
             } else {
                 let mut inline = md::inline_with_tags(&b.text, &tag);

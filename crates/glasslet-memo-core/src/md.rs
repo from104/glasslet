@@ -377,6 +377,49 @@ pub fn source_lines(src: &str) -> Vec<&str> {
     src.split('\n').map(|l| l.strip_suffix('\r').unwrap_or(l)).collect()
 }
 
+/// Where an offset in a rendered line's words (its text without md signs,
+/// as Slint's `StyledText` shows it: `raw`) is in its source line `src`.
+/// `words` is the block's text, the end of `src` after its list or heading
+/// mark. A negative offset is the line's start (mark included); one at or
+/// past the words' end is the line's end. The letters of `raw` are found in
+/// order in `words`, so md signs before a letter stay before the offset.
+pub fn source_offset_of(src: &str, words: &str, raw: &str, off: i64) -> usize {
+    if off < 0 {
+        return 0;
+    }
+    let off = off as usize;
+    if off >= raw.len() {
+        return src.len();
+    }
+    let base = if src.ends_with(words) { src.len() - words.len() } else { 0 };
+    let words = &src[base..];
+    let mut j = 0;
+    let mut off = off;
+    while !raw.is_char_boundary(off) {
+        off -= 1;
+    }
+    for c in raw[..off].chars() {
+        match words[j..].find(c) {
+            Some(k) => j += k + c.len_utf8(),
+            None => break,
+        }
+    }
+    base + j
+}
+
+/// The byte offset in `src` where source line `line` starts, and where it
+/// ends (before its `\r\n` or `\n`). Past the last line: the text's end.
+pub fn source_line_span(src: &str, line: usize) -> (usize, usize) {
+    let mut start = 0;
+    for (i, l) in src.split('\n').enumerate() {
+        if i == line {
+            return (start, start + l.strip_suffix('\r').unwrap_or(l).len());
+        }
+        start += l.len() + 1;
+    }
+    (src.len(), src.len())
+}
+
 /// Put `new` in place of lines `at..at + count` (at may be the line after
 /// the last one), keeping the text's own line ending (`\r\n` or `\n`).
 pub fn replace_lines(src: &str, at: usize, count: usize, new: &[&str]) -> String {
@@ -551,6 +594,35 @@ fn plain_inline(s: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn source_offsets() {
+        // "- a **bold** x" renders as "a bold x".
+        let src = "- a **bold** x";
+        let words = "a **bold** x";
+        let raw = "a bold x";
+        assert_eq!(source_offset_of(src, words, raw, -1), 0);
+        assert_eq!(source_offset_of(src, words, raw, 0), 2);
+        assert_eq!(source_offset_of(src, words, raw, 2), 4); // before "**bold"
+        assert_eq!(source_offset_of(src, words, raw, 3), 7); // after "b"
+        assert_eq!(source_offset_of(src, words, raw, 8), src.len());
+        // Escapes and Korean.
+        assert_eq!(source_offset_of("가 \\*나", "가 \\*나", "가 *나", 5), "가 \\*".len());
+        // Words that are not the line's end: offsets from its start.
+        assert_eq!(source_offset_of("abc", "zz", "abc", 1), 1);
+        // A selection inside a letter's bytes rounds down.
+        assert_eq!(source_offset_of("가나", "가나", "가나", 4), 3);
+    }
+
+    #[test]
+    fn line_spans() {
+        let src = "ab\r\ncd\n\nef";
+        assert_eq!(source_line_span(src, 0), (0, 2));
+        assert_eq!(source_line_span(src, 1), (4, 6));
+        assert_eq!(source_line_span(src, 2), (7, 7));
+        assert_eq!(source_line_span(src, 3), (8, 10));
+        assert_eq!(source_line_span(src, 9), (10, 10));
+    }
+
     use super::*;
 
     #[test]

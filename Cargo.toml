@@ -30,3 +30,9 @@ strip = false
 # flicker on XWayland/GNOME; see vendor/winit (search "Glasslet patch").
 [patch.crates-io]
 winit = { path = "vendor/winit" }
+# Slint 1.19.1 with StyledText's `byte-offset-at(x, y)` and
+# `StyledText::raw_text()` (search "Glasslet patch"), for selecting rendered
+# memo text across lines. Drop when upstream has them.
+i-slint-common = { path = "vendor/slint/i-slint-common" }
+i-slint-core = { path = "vendor/slint/i-slint-core" }
+i-slint-compiler = { path = "vendor/slint/i-slint-compiler" }

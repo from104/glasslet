@@ -69,9 +69,122 @@ export component MdView inherits VerticalLayout {
     // with the selection. True when Rust took it.
     callback line-key(string, int, int) -> bool;
     callback ctrl-link(string);
+
+    // Selecting the rendered words (memo windows; cards do not). A press and
+    // drag selects across lines by letter; a press on the left margin
+    // (memo.slint calls `probe` with lines) selects whole lines. A press
+    // with no drag edits there: `edit-here` with the line and the offset in
+    // its words without md signs (Rust maps it to the source).
+    in property <bool> can-select;
+    callback edit-here(int, int);
+    // A press on the words or the margin: the window's keys take the focus
+    // (Ctrl+C, Esc), so an edited line ends.
+    callback pressed-words();
+    // The selection: anchor and focus (line, offset in its words); the
+    // anchor line is -1 when nothing is selected. by-lines = whole lines.
+    in-out property <int> anc-line: -1;
+    in-out property <int> anc-off;
+    in-out property <int> foc-line: -1;
+    in-out property <int> foc-off;
+    in-out property <bool> by-lines;
+    property <bool> fwd: anc-line < foc-line || (anc-line == foc-line && anc-off <= foc-off);
+    out property <bool> has-sel: anc-line >= 0 && foc-line >= 0 && (by-lines || anc-line != foc-line || anc-off != foc-off);
+    out property <int> sel-a-line: fwd ? anc-line : foc-line;
+    out property <int> sel-b-line: fwd ? foc-line : anc-line;
+    // -1 = the line's start, 1000000 = its end (the md signs included).
+    out property <int> sel-a-off: by-lines ? -1 : fwd ? anc-off : foc-off;
+    out property <int> sel-b-off: by-lines ? 1000000 : fwd ? foc-off : anc-off;
+    public function clear-sel() { root.anc-line = -1; root.foc-line = -1; root.by-lines = false; }
+    public function select-all-lines() {
+        if (root.lines.length == 0) { return; }
+        root.by-lines = true;
+        root.anc-line = root.lines[0].line;
+        root.foc-line = root.lines[root.lines.length - 1].line;
+    }
+    // A drag under way (past a few pixels), and where the pointer is, in
+    // window coordinates: each line checks whether it is under it.
+    property <bool> dragging;
+    property <length> press-x;
+    property <length> press-y;
+    property <length> probe-x;
+    property <length> probe-y;
+    property <int> probe-seq;
+    // The margin's press waits for its line (-2) until the probe finds it.
+    property <bool> ending;
+    // `phase`: 0 press, 1 move, 2 release.
+    public function probe(x: length, y: length, lines: bool, phase: int) {
+        if (phase == 0) {
+            root.by-lines = lines;
+            root.anc-line = -2;
+            root.dragging = true;
+            root.ending = false;
+        }
+        if (phase == 2) { root.ending = true; }
+        root.probe-x = x;
+        root.probe-y = y;
+        root.probe-seq += 1;
+    }
+    function hit(line: int, off: int) {
+        if (!root.dragging) { return; }
+        if (root.anc-line == -2) { root.anc-line = line; root.anc-off = 0; }
+        root.foc-line = line;
+        root.foc-off = off;
+        if (root.ending) { root.dragging = false; root.ending = false; }
+    }
+    // A press on the words of a line, in window coordinates, and its offset.
+    function down(line: int, off: int, x: length, y: length, shift: bool) {
+        root.pressed-words();
+        root.press-x = x;
+        root.press-y = y;
+        if (shift && root.anc-line >= 0) {
+            root.dragging = true;
+            root.foc-line = line;
+            root.foc-off = off;
+            return;
+        }
+        root.dragging = false;
+        root.ending = false;
+        root.by-lines = false;
+        root.anc-line = line;
+        root.anc-off = off;
+        root.foc-line = line;
+        root.foc-off = off;
+    }
+    function moved(x: length, y: length) {
+        if (!root.dragging && (abs(x - root.press-x) > 3px || abs(y - root.press-y) > 3px)) { root.dragging = true; }
+        if (root.dragging) { root.probe(x, y, root.by-lines, 1); }
+    }
+    // The release: no drag = a click, which edits there.
+    function up(line: int, off: int, x: length, y: length, ctrl: bool, link: string) {
+        if (root.dragging) {
+            root.probe(x, y, root.by-lines, 2);
+            return;
+        }
+        root.clear-sel();
+        if (ctrl && link != "") { root.ctrl-link(link); return; }
+        if (root.edit-on-click) { root.edit-here(line, off); }
+    }
+
     spacing: 2px;
     alignment: start;
-    for l in lines: VerticalLayout {
+    for l[i] in lines: ln := Rectangle {
+    // Selected lines without words (blank, rule, code fence, table) show
+    // the selection as their background.
+    property <bool> in-sel: root.has-sel && l.line >= root.sel-a-line && l.line <= root.sel-b-line;
+    background: self.in-sel && (l.kind == 1 || l.kind >= 8 || l.line == root.edit-line) ? root.selection.with-alpha(0.3) : transparent;
+    border-radius: 3px;
+    // The pointer's place during a drag: the line under it (the gap below
+    // counts, and the first and last lines take what is above and below).
+    property <int> seq: root.probe-seq;
+    property <int> mine;
+    property <bool> words: (l.kind <= 7 && l.kind != 1) && l.line != root.edit-line;
+    changed seq => {
+        let top = self.absolute-position.y;
+        if ((root.probe-y >= top || i == 0) && (root.probe-y < top + self.height + 2px || i == root.lines.length - 1)) {
+            if (self.words && !root.by-lines) { self.mine += 1; } else { root.hit(l.line, root.probe-y < top + self.height / 2 ? 0 : 1000000); }
+        }
+    }
+    VerticalLayout {
         // The line being edited: its source, in place.
         if l.line == root.edit-line: Rectangle {
             min-height: line-input.preferred-height + 4px;
@@ -205,47 +318,67 @@ export component MdView inherits VerticalLayout {
                     if k > 0: Rectangle { x: 0; width: 1px; background: #ffffff2a; }
                 }
             }
-            if root.edit-on-click: TouchArea { mouse-cursor: MouseCursor.text; clicked => { root.edit(l.line); } }
-        }
-        if l.kind == 11: Rectangle { height: 2px; background: accent.with-alpha(0.6); horizontal-stretch: 1; }
-        if l.kind == 7 || l.kind == 8: Rectangle {
-            background: #00000040;
-            border-radius: l.kind == 8 ? 0px : 0px;
-            height: l.kind == 8 ? 6px : ct.preferred-height + 2px;
-            ct := Text {
-                x: 6px;
-                width: parent.width - 12px;
-                visible: l.kind == 7;
-                text: l.plain;
-                color: #ffffffd9;
-                font-family: "monospace";
-                font-size: 12.5px * font-scale;
-                wrap: word-wrap;
-            }
-        }
-        if l.kind == 0 || l.kind == 2 || l.kind == 3 || l.kind == 4 || l.kind == 5 || l.kind == 6: Rectangle {
-            horizontal-stretch: 1;
-            min-height: st.preferred-height;
-            st := StyledText {
-                width: parent.width;
-                text: l.text;
-                default-color: l.kind == 5 && l.checked ? #ffffff80 : l.kind == 6 ? #ffffffbf : #fffffff0;
-                default-font-size: (l.kind != 2 ? 14px : l.level == 1 ? 20px : l.level == 2 ? 17px : 15px) * font-scale;
-                link-color: accent.brighter(0.5);
-                link-clicked(url) => { root.link(url); }
-            }
-            // StyledText takes every press: a press on the words edits.
-            if root.edit-on-click: TouchArea {
+            // A row is selected whole; a press edits its source.
+            if root.edit-on-click || root.can-select: TouchArea {
                 mouse-cursor: MouseCursor.text;
                 pointer-event(e) => {
-                    if (e.kind == PointerEventKind.up && e.button == PointerEventButton.left) {
-                        if (e.modifiers.control && l.link != "") { root.ctrl-link(l.link); } else { root.edit(l.line); }
-                    }
+                    if (e.button != PointerEventButton.left) { return; }
+                    if (e.kind == PointerEventKind.down) { root.down(l.line, 0, self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y, e.modifiers.shift); }
+                    if (e.kind == PointerEventKind.up) { root.up(l.line, -1, self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y, e.modifiers.control, ""); }
                 }
+                moved => { if (self.pressed) { root.moved(self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y); } }
+            }
+        }
+        if l.kind == 11: Rectangle { height: 2px; background: accent.with-alpha(0.6); horizontal-stretch: 1; }
+        if l.kind == 8: Rectangle { background: #00000040; height: 6px; }
+        // The words of a line (a code line too: its text is plain).
+        if l.kind == 0 || l.kind == 2 || l.kind == 3 || l.kind == 4 || l.kind == 5 || l.kind == 6 || l.kind == 7: Rectangle {
+            horizontal-stretch: 1;
+            min-height: st.preferred-height + (l.kind == 7 ? 2px : 0px);
+            background: l.kind == 7 ? #00000040 : transparent;
+            st := StyledText {
+                x: l.kind == 7 ? 6px : 0px;
+                width: parent.width - 2 * self.x;
+                text: l.text;
+                default-color: l.kind == 7 ? #ffffffd9 : l.kind == 5 && l.checked ? #ffffff80 : l.kind == 6 ? #ffffffbf : #fffffff0;
+                default-font-family: l.kind == 7 ? "monospace" : "";
+                default-font-size: (l.kind == 7 ? 12.5px : l.kind != 2 ? 14px : l.level == 1 ? 20px : l.level == 2 ? 17px : 15px) * font-scale;
+                link-color: accent.brighter(0.5);
+                selection-background-color: root.selection;
+                selection-foreground-color: #ffffff;
+                link-clicked(url) => { root.link(url); }
+            }
+            // The selection on this line, from the MdView's.
+            property <bool> on: ln.in-sel && !root.by-lines;
+            property <int> from: !self.on ? 0 : l.line == root.sel-a-line ? root.sel-a-off : 0;
+            property <int> to: !self.on ? 0 : l.line == root.sel-b-line ? root.sel-b-off : 1000000;
+            function paint() {
+                if (root.has-sel && ln.in-sel && root.by-lines) { st.select-all(); } else { st.set-selection-offsets(self.from, self.to); }
+            }
+            init => { self.paint(); }
+            changed from => { self.paint(); }
+            changed to => { self.paint(); }
+            changed on => { self.paint(); }
+            property <bool> whole: root.has-sel && ln.in-sel && root.by-lines;
+            changed whole => { self.paint(); }
+            // A drag over this line: the letter under the pointer.
+            property <int> mine: ln.mine;
+            changed mine => { root.hit(l.line, st.byte-offset-at(root.probe-x - st.absolute-position.x, root.probe-y - st.absolute-position.y)); }
+            // The words take no press of their own: a press here selects
+            // (drag) or edits (click); Ctrl+click opens the line's link.
+            if root.edit-on-click || root.can-select: TouchArea {
+                mouse-cursor: MouseCursor.text;
+                pointer-event(e) => {
+                    if (e.button != PointerEventButton.left) { return; }
+                    if (e.kind == PointerEventKind.down) { root.down(l.line, st.byte-offset-at(self.mouse-x - st.x, self.mouse-y - st.y), self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y, e.modifiers.shift); }
+                    if (e.kind == PointerEventKind.up) { root.up(l.line, st.byte-offset-at(self.mouse-x - st.x, self.mouse-y - st.y), self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y, e.modifiers.control, l.link); }
+                }
+                moved => { if (self.pressed) { root.moved(self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y); } }
             }
         }
     }
     }
+}
 }
 
 // A round glass swatch of a tint (the `…` menu, the list's menu).

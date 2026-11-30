@@ -33,6 +33,8 @@ Memos have no names: the file name is an id. *Save as* makes a named copy.
 | `Ctrl+F` | search memos | | |
 | `Esc`, `F1` | close a pop-up, help | | |
 
+Tables: *Insert table* in the right-press menu (an empty three-column table). `Enter` at a row's end adds a row; `Enter` on an empty last row ends the table.
+
 In the rendered text: a press edits right there, a drag selects letters across lines, a press or drag in the left margin selects whole lines, `Shift+click` extends, `Ctrl+A` selects all, `Ctrl+C` copies the md source, `Esc` clears, `Ctrl+click` opens a link.
 
 On a board: `Ctrl+N` new memo, `Ctrl+F` search, `Ctrl+=` `Ctrl+-` `Ctrl+0` zoom, `F1` help.

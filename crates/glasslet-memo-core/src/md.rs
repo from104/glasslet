@@ -468,6 +468,42 @@ pub fn link(src: &str, anchor: usize, cursor: usize) -> Edit {
     Edit { text, anchor: start, cursor: start + "https://".len() }
 }
 
+/// Enter at the end of a table line (`| a | b |`): the next row, empty,
+/// with as many cells, and where its first cell's text goes. An empty
+/// last row ends the table: "" (it becomes an empty line).
+fn table_next_row(line: &str, last_row: bool) -> Option<(String, usize)> {
+    let t = line.trim();
+    if t.len() < 2 || !t.starts_with('|') || !t.ends_with('|') {
+        return None;
+    }
+    let cells = table_cells(line);
+    if last_row && table_sep(t).is_none() && cells.iter().all(|c| c.is_empty()) {
+        return Some((String::new(), 0));
+    }
+    let lead = &line[..line.len() - line.trim_start().len()];
+    Some((format!("{lead}|{}", "  |".repeat(cells.len().max(1))), lead.len() + 2))
+}
+
+/// An empty table of three columns (a header, its line, two rows) after
+/// the line the cursor is on; the cursor goes in the header's first cell.
+/// A blank line keeps it apart from words above.
+pub fn insert_table(src: &str, cursor: usize) -> Edit {
+    let c = clamp_char(src, cursor);
+    let (start, end) = line_span(src, c, c);
+    let nl = if src.contains("\r\n") { "\r\n" } else { "\n" };
+    let table = ["|  |  |  |", "|---|---|---|", "|  |  |  |", "|  |  |  |"].join(nl);
+    let blank_above = start == 0 || src[..start - 1].trim_end_matches('\r').rsplit('\n').next().is_none_or(|l| l.trim().is_empty());
+    // An empty line: the table takes it. Else it goes after the line.
+    let (from, to, before) = if src[start..end].trim().is_empty() {
+        (start, end, if blank_above { String::new() } else { nl.to_string() })
+    } else {
+        (end, end, format!("{nl}{nl}"))
+    };
+    let text = format!("{}{before}{table}{}", &src[..from], &src[to..]);
+    let at = from + before.len() + 2;
+    Edit { text, anchor: at, cursor: at }
+}
+
 /// The byte range of the whole lines the selection touches.
 fn line_span(src: &str, a: usize, b: usize) -> (usize, usize) {
     let start = src[..a].rfind('\n').map_or(0, |i| i + 1);
@@ -529,6 +565,16 @@ pub fn enter(src: &str, cursor: usize) -> Option<Edit> {
     let (start, end) = line_span(src, c, c);
     if c != end {
         return None;
+    }
+    let last_row = !src[end..].trim_start_matches(['\r', '\n']).starts_with('|') || !src[end..].starts_with(['\r', '\n']);
+    if let Some((next, at)) = table_next_row(&src[start..end], last_row) {
+        if next.is_empty() {
+            let text = format!("{}{}", &src[..start], &src[end..]);
+            return Some(Edit { text, anchor: start, cursor: start });
+        }
+        let text = format!("{}\n{next}{}", &src[..c], &src[c..]);
+        let cur = c + 1 + at;
+        return Some(Edit { text, anchor: cur, cursor: cur });
     }
     let next = continue_list(&src[start..end])?;
     if next.is_empty() {
@@ -594,6 +640,32 @@ fn plain_inline(s: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn tables_go_on() {
+        let e = enter("| a | b |\n|---|---|\n| 1 | 2 |", 29).unwrap();
+        assert_eq!(e.text, "| a | b |\n|---|---|\n| 1 | 2 |\n|  |  |");
+        assert_eq!(e.cursor, 32);
+        // After the separator too, and an empty row ends the table.
+        assert_eq!(enter("| a |\n|---|", 11).unwrap().text, "| a |\n|---|\n|  |");
+        assert_eq!(enter("| a |\n|---|\n|  |", 16).unwrap().text, "| a |\n|---|\n");
+        // An empty row with rows below: one more row.
+        assert_eq!(enter("| a |\n|---|\n|  |\n|  |", 16).unwrap().text, "| a |\n|---|\n|  |\n|  |\n|  |");
+        let e = insert_table("words", 2);
+        assert_eq!(e.text, "words\n\n|  |  |  |\n|---|---|---|\n|  |  |  |\n|  |  |  |");
+        assert_eq!(&e.text[e.cursor - 2..e.cursor + 1], "|  ");
+        let e = insert_table("a\n\nb", 2);
+        assert_eq!(e.text, "a\n\n|  |  |  |\n|---|---|---|\n|  |  |  |\n|  |  |  |\nb");
+        assert_eq!(e.cursor, 5);
+        let e = insert_table("\n\nb", 1);
+        assert_eq!(e.text, "\n|  |  |  |\n|---|---|---|\n|  |  |  |\n|  |  |  |\nb");
+        assert_eq!(e.cursor, 3);
+        // An empty last line right under words: a blank line first.
+        let e = insert_table("a\n", 2);
+        assert_eq!(e.text, "a\n\n|  |  |  |\n|---|---|---|\n|  |  |  |\n|  |  |  |");
+        assert_eq!(e.cursor, 5);
+        assert_eq!(insert_table("", 0).cursor, 2);
+    }
+
     #[test]
     fn source_offsets() {
         // "- a **bold** x" renders as "a bold x".

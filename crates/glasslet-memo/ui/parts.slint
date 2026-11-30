@@ -208,6 +208,8 @@ export component MdView inherits VerticalLayout {
                 selection-background-color: root.selection;
                 init => {
                     self.focus();
+                    // `changed has-focus` does not see the focus it starts with.
+                    root.edit-focused = true;
                     self.set-selection-offsets(root.edit-cursor, root.edit-cursor);
                     root.edit-anchor = root.edit-cursor;
                     root.edit-at = root.edit-cursor;

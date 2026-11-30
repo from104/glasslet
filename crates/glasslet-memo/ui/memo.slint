@@ -122,6 +122,9 @@ export component MemoWindow inherits Window {
         if (id == "menu:list") { root.menu-chose("list"); return; }
         if (id == "menu:delete") { root.menu-chose("delete"); return; }
         if (id == "menu:new") { root.new-memo(); return; }
+        // The keys hold the focus until the new row takes it, so the window
+        // does not count as left (which ends a live edit).
+        if (id == "table") { if (root.show-source) { editor.focus(); } else { keys.focus(); } root.command("table", root.ctx-anchor, root.ctx-cursor); return; }
         if (!root.show-source && root.view-mode == "live" && root.edit-line >= 0) {
             root.line-op = id;
             root.line-op-seq += 1;

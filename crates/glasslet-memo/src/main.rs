@@ -413,6 +413,9 @@ fn wire_context_menu(ui: &MemoWindow) {
                 if editing {
                     items.push(e("paste", "Paste"));
                 }
+                if !ui.get_read_only() {
+                    items.push(e("table", "Insert table"));
+                }
                 if source || line {
                     items.push(sep());
                     items.push(e("select-all", if line { "Select line" } else { "Select all" }));
@@ -904,11 +907,16 @@ fn live_key(app: &Shared, id: i32, key: &str, anchor: usize, cursor: usize) -> b
     match key {
         "enter" => {
             // A list goes on (or ends on an empty item); else the line splits.
-            let e = md::enter(cur, cursor).unwrap_or_else(|| {
+            // With the next line, so a table row knows whether it is the last.
+            let (with, count) = match lines.get(l + 1) {
+                Some(next) => (format!("{cur}\n{next}"), 2),
+                None => (cur.to_string(), 1),
+            };
+            let e = md::enter(&with, cursor).unwrap_or_else(|| {
                 let c = cursor.min(cur.len());
-                md::Edit { text: format!("{}\n{}", &cur[..c], &cur[c..]), anchor: c + 1, cursor: c + 1 }
+                md::Edit { text: format!("{}\n{}", &with[..c], &with[c..]), anchor: c + 1, cursor: c + 1 }
             });
-            line_replace(app, id, &ui, l, 1, &e.text, e.cursor);
+            line_replace(app, id, &ui, l, count, &e.text, e.cursor);
         }
         "join-up" => {
             if l == 0 {
@@ -965,6 +973,38 @@ fn memo_command(app: &Shared, id: i32, cmd: &str, anchor: usize, cursor: usize) 
         return false;
     }
     let src = ui.get_source().to_string();
+    if cmd == "table" {
+        // The source: at the cursor. Rendered: after the edited line, else
+        // at the end; then the header's first cell is edited.
+        let shown = ui.get_source_shown();
+        let at = if shown {
+            cursor
+        } else if ui.get_edit_line() >= 0 {
+            md::source_line_span(&src, ui.get_edit_line() as usize).1
+        } else {
+            src.len()
+        };
+        let e = md::insert_table(&src, at);
+        ui.set_source(e.text.clone().into());
+        sync_src_lines(&ui);
+        {
+            let mut a = app.borrow_mut();
+            a.wins[i].dirty = true;
+            a.wins[i].edited_at = Instant::now();
+        }
+        if shown {
+            ui.invoke_select(e.cursor as i32, e.cursor as i32);
+        } else {
+            let line = e.text[..e.cursor].matches('\n').count();
+            let start = md::source_line_span(&e.text, line).0;
+            if ui.get_view_mode() == "live" {
+                line_start(&ui, line as i32, (e.cursor - start) as i32);
+            } else {
+                live_relines(&ui);
+            }
+        }
+        return true;
+    }
     let edit = match cmd {
         "enter" => md::enter(&src, cursor),
         "bold" => Some(md::wrap(&src, anchor, cursor, "**")),

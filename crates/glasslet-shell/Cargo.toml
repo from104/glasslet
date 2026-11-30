@@ -8,12 +8,15 @@ rust-version.workspace = true
 
 [features]
 default = ["window"]
-window = ["dep:raw-window-handle", "dep:slint", "dep:x11rb"]
+window = ["dep:raw-window-handle", "dep:slint", "dep:x11rb", "dep:zbus", "dep:futures-util"]
 
 [dependencies]
 raw-window-handle = { version = "0.6", optional = true }
 slint = { version = "1.19", default-features = false, features = ["std", "backend-winit", "unstable-winit-030"], optional = true }
 x11rb = { version = "0.13", optional = true }
+# The desktop's light or dark choice (look.rs); both already in the tree via accesskit.
+zbus = { version = "5", default-features = false, features = ["async-io"], optional = true }
+futures-util = { version = "0.3", default-features = false, optional = true }
 
 # Local time (already in the tree via winit/arboard).
 [target.'cfg(unix)'.dependencies]

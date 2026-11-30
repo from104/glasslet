@@ -2,7 +2,7 @@
 // first, grouped by board, with instant search. Settings, the trash and
 // help are pages in this window, as Sticky Notes' are.
 
-import { ScrollHint, GlassPanel, MoveHandle, WindowButton, PopupMenu, MenuEntry, WindowMenu, WindowMenuItem, ToastStack, Toast, ConfirmDialog, KeyTooltip, Icons, Tint, Tints, UiTxt, Motion } from "@glasslet-ui/shell.slint";
+import { Look, ScrollHint, GlassPanel, MoveHandle, WindowButton, PopupMenu, MenuEntry, WindowMenu, WindowMenuItem, ToastStack, Toast, ConfirmDialog, KeyTooltip, Icons, Tint, Tints, UiTxt, Motion } from "@glasslet-ui/shell.slint";
 import { Icon, IconButton, SettingsPage, SettingRow } from "@glasslet-ui/pages.slint";
 import { SearchField, MemoIcons } from "parts.slint";
 
@@ -42,9 +42,9 @@ component MemoRow inherits Rectangle {
     accessible-action-default => { root.open(); }
     height: max(48px, row-col.preferred-height);
     border-radius: 12px;
-    background: item.selected ? item.tint.accent.with-alpha(rt.has-hover ? 0.36 : 0.28) : rt.pressed ? #ffffff2e : rt.has-hover || current ? #ffffff1f : #ffffff0f;
+    background: item.selected ? item.tint.accent.with-alpha(rt.has-hover ? 0.36 : 0.28) : rt.pressed ? Look.fg.with-alpha(0.18) : rt.has-hover || current ? Look.fg.with-alpha(0.122) : Look.fg.with-alpha(0.059);
     border-width: 1px;
-    border-color: item.selected ? item.tint.accent.with-alpha(0.9) : current ? item.tint.accent.with-alpha(0.7) : #ffffff1a;
+    border-color: item.selected ? item.tint.accent.with-alpha(0.9) : current ? item.tint.accent.with-alpha(0.7) : Look.fg.with-alpha(0.102);
     animate background, border-color { duration: Motion.on ? 110ms : 0ms; }
     // Appears with a short rise.
     property <bool> shown;
@@ -70,7 +70,7 @@ component MemoRow inherits Rectangle {
             spacing: 6px;
             StyledText {
                 text: item.title;
-                default-color: item.state == 2 ? #ffffffa0 : #ffffff;
+                default-color: item.state == 2 ? Look.fg.with-alpha(0.627) : Look.fg;
                 default-font-size: 14px;
                 horizontal-stretch: 1;
                 max-lines: 1;
@@ -80,18 +80,18 @@ component MemoRow inherits Rectangle {
                 height: 16px;
                 border-radius: 8px;
                 background: #ef6c00cc;
-                cf := Text { text: @tr("Conflict copy"); color: #ffffff; font-size: 10px; horizontal-alignment: center; vertical-alignment: center; }
+                cf := Text { text: @tr("Conflict copy"); color: Look.on-solid; font-size: 10px; horizontal-alignment: center; vertical-alignment: center; }
             }
             // Only on its board, or hidden.
             if item.state != 0: VerticalLayout {
                 alignment: center;
-                Icon { width: 13px; height: 13px; d: item.state == 1 ? Icons.book : MemoIcons.hidden; fill: #ffffff70; }
+                Icon { width: 13px; height: 13px; d: item.state == 1 ? Icons.book : MemoIcons.hidden; fill: Look.fg.with-alpha(0.439); }
             }
-            Text { text: item.date; color: #ffffff80; font-size: 11px; vertical-alignment: center; }
+            Text { text: item.date; color: Look.fg.with-alpha(0.502); font-size: 11px; vertical-alignment: center; }
         }
         StyledText {
             text: item.snippet;
-            default-color: #ffffffa8;
+            default-color: Look.fg.with-alpha(0.659);
             default-font-size: 12px;
             max-lines: 2;
         }
@@ -178,6 +178,11 @@ export component ListWindow inherits Window {
         glass-alpha: root.glass-alpha;
 
         keys := FocusScope {
+            capture-key-pressed(e) => {
+                // QCalc Alt+D: light or dark, for the whole Suite (before a field takes it).
+                if (e.modifiers.alt && !e.modifiers.control && e.text.to-lowercase() == "d") { root.key("look"); return accept; }
+                return reject;
+            }
             key-pressed(e) => {
                 if (e.text == Key.F1) { return root.key("help") ? accept : reject; }
                 if (e.text == Key.Escape) {
@@ -241,7 +246,7 @@ export component ListWindow inherits Window {
                             width: 18px;
                             height: 18px;
                             d: root.page != "" ? Icons.back : Icons.menu;
-                            fill: #ffffffe6;
+                            fill: Look.fg.with-alpha(0.902);
                         }
                     }
                     Rectangle {
@@ -254,10 +259,10 @@ export component ListWindow inherits Window {
                                 font-size: 12px;
                                 font-weight: 600;
                                 letter-spacing: 1.5px;
-                                color: #ffffffa6;
+                                color: Look.fg.with-alpha(0.651);
                                 vertical-alignment: center;
                             }
-                            Text { text: root.page == "" ? root.count : ""; font-size: 11px; color: root.tint.accent; vertical-alignment: center; }
+                            Text { text: root.page == "" ? root.count : ""; font-size: 11px; color: Look.ink(root.tint.accent); vertical-alignment: center; }
                             Rectangle {}
                         }
                     }
@@ -265,13 +270,13 @@ export component ListWindow inherits Window {
                         spoken: @tr("New memo");
                         accent: root.tint.accent;
                         clicked => { root.header("new", 0, 0); }
-                        Icon { x: 3px; y: 3px; width: 18px; height: 18px; d: Icons.add; fill: #ffffffe6; }
+                        Icon { x: 3px; y: 3px; width: 18px; height: 18px; d: Icons.add; fill: Look.fg.with-alpha(0.902); }
                     }
                     WindowButton {
                         spoken: @tr("Board");
                         accent: root.tint.accent;
                         clicked => { root.header("board", 0, 0); }
-                        Icon { x: 4px; y: 4px; width: 16px; height: 16px; d: Icons.book; fill: #ffffffe6; }
+                        Icon { x: 4px; y: 4px; width: 16px; height: 16px; d: Icons.book; fill: Look.fg.with-alpha(0.902); }
                     }
                     WindowButton { text: "–"; spoken: UiTxt.minimize; accent: root.tint.accent; clicked => { root.header("minimize", 0, 0); } }
                     WindowButton {
@@ -279,7 +284,7 @@ export component ListWindow inherits Window {
                         danger: true;
                         accent: root.tint.accent;
                         clicked => { root.header("close", 0, 0); }
-                        Icon { x: 5px; y: 5px; width: 14px; height: 14px; d: Icons.close; fill: #ffffffd9; }
+                        Icon { x: 5px; y: 5px; width: 14px; height: 14px; d: Icons.close; fill: Look.fg.with-alpha(0.851); }
                     }
                 }
 
@@ -340,7 +345,7 @@ export component ListWindow inherits Window {
                                         if it.kind == 1: Text {
                                             height: 22px;
                                             text: it.plain;
-                                            color: root.tint.accent.brighter(0.3);
+                                            color: Look.lift(root.tint.accent, 0.3);
                                             font-size: 11px;
                                             font-weight: 600;
                                             letter-spacing: 1px;
@@ -362,7 +367,7 @@ export component ListWindow inherits Window {
                                 y: 24px;
                                 width: parent.width;
                                 text: root.query != "" ? @tr("No memo matches") : @tr("No memos yet. Press + to write one.");
-                                color: #ffffff90;
+                                color: Look.fg.with-alpha(0.565);
                                 font-size: 13px;
                                 horizontal-alignment: center;
                                 wrap: word-wrap;
@@ -390,8 +395,8 @@ export component ListWindow inherits Window {
                                 width: et.preferred-width + 20px;
                                 height: 28px;
                                 border-radius: 8px;
-                                background: ett.has-hover ? #ff5f6d55 : #ffffff14;
-                                et := Text { text: @tr("Empty the trash"); color: #ff9aa2; font-size: 12px; horizontal-alignment: center; vertical-alignment: center; }
+                                background: ett.has-hover ? #ff5f6d55 : Look.fg.with-alpha(0.078);
+                                et := Text { text: @tr("Empty the trash"); color: Look.light ? #b3261e : #ff9aa2; font-size: 12px; horizontal-alignment: center; vertical-alignment: center; }
                                 ett := TouchArea { clicked => { root.trash-action("empty", ""); } }
                             }
                         }
@@ -406,9 +411,9 @@ export component ListWindow inherits Window {
                                     for r in root.trash: Rectangle {
                                         height: 58px;
                                         border-radius: 12px;
-                                        background: #ffffff0f;
+                                        background: Look.fg.with-alpha(0.059);
                                         border-width: 1px;
-                                        border-color: #ffffff1a;
+                                        border-color: Look.fg.with-alpha(0.102);
                                         // The right button: Restore, Delete for good.
                                         TouchArea {
                                             pointer-event(e) => {
@@ -424,8 +429,8 @@ export component ListWindow inherits Window {
                                             VerticalLayout {
                                                 horizontal-stretch: 1;
                                                 spacing: 2px;
-                                                Text { text: r.title; color: #ffffff; font-size: 13px; overflow: elide; }
-                                                Text { text: r.date + "  " + r.snippet; color: #ffffff90; font-size: 11px; overflow: elide; }
+                                                Text { text: r.title; color: Look.fg; font-size: 13px; overflow: elide; }
+                                                Text { text: r.date + "  " + r.snippet; color: Look.fg.with-alpha(0.565); font-size: 11px; overflow: elide; }
                                             }
                                             IconButton {
                                                 icon: Icons.undo;
@@ -448,7 +453,7 @@ export component ListWindow inherits Window {
                                 y: 24px;
                                 width: parent.width;
                                 text: @tr("The trash is empty.");
-                                color: #ffffff90;
+                                color: Look.fg.with-alpha(0.565);
                                 font-size: 13px;
                                 horizontal-alignment: center;
                             }
@@ -465,7 +470,7 @@ export component ListWindow inherits Window {
                                 x: 6px;
                                 width: parent.width - 12px;
                                 text: root.help-text;
-                                color: #ffffffd9;
+                                color: Look.fg.with-alpha(0.851);
                                 font-size: 13px;
                                 wrap: word-wrap;
                             }

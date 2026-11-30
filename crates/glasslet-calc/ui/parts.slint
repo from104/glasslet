@@ -1,4 +1,4 @@
-import { Icons, Tip, Motion } from "@glasslet-ui/shell.slint";
+import { Look, Icons, Tip, Motion } from "@glasslet-ui/shell.slint";
 // Glasslet — a glass-panel calculator.
 // The view only: all arithmetic lives in glasslet-calc-core.
 //
@@ -159,12 +159,18 @@ export component GlassKey inherits Rectangle {
     property <float> lift: touch.pressed ? 0.16 : touch.has-hover ? 0.07 : 0.0;
 
     border-radius: 18px;
-    background: def.kind == 2 || (def.kind == 3 && lit)
-        ? accent.with-alpha(0.30 + root.lift * 1.6)
-        : #ffffff.with-alpha(root.base + root.lift);
+    // The plate under the key's veil (Look.plate: only at low opacity).
+    background: Look.plate;
     border-width: 1px;
-    border-color: def.kind == 2 || (def.kind == 3 && lit) ? accent.with-alpha(0.55) : #ffffff26;
-    animate background { duration: Motion.on ? 110ms : 0ms; easing: ease-out; }
+    border-color: def.kind == 2 || (def.kind == 3 && lit) ? accent.with-alpha(0.55) : Look.fg.with-alpha(0.149);
+
+    Rectangle {
+        border-radius: 18px;
+        background: def.kind == 2 || (def.kind == 3 && lit)
+            ? accent.with-alpha(0.30 + root.lift * 1.6)
+            : Look.fg.with-alpha(root.base + root.lift);
+        animate background { duration: Motion.on ? 110ms : 0ms; easing: ease-out; }
+    }
 
     // Light catching the top edge of the glass.
     Rectangle {
@@ -172,7 +178,7 @@ export component GlassKey inherits Rectangle {
         height: 50%;
         border-top-left-radius: 18px;
         border-top-right-radius: 18px;
-        background: @linear-gradient(180deg, #ffffff14 0%, #ffffff00 100%);
+        background: @linear-gradient(180deg, Look.fg.with-alpha(0.078) 0%, Look.fg.with-alpha(0.0) 100%);
     }
 
     // QCalc's added label: the shift function, small above the main label.
@@ -189,13 +195,13 @@ export component GlassKey inherits Rectangle {
         viewbox-width: 24;
         viewbox-height: 24;
         commands: glyph(def.alt-label);
-        fill: def.alt-active ? accent.brighter(0.3) : #ffffff99;
+        fill: def.alt-active ? Look.lift(accent, 0.3) : Look.fg.with-alpha(0.6);
     }
     if def.alt-label != "" && glyph(def.alt-label) == "": Text {
         width: parent.width;
         y: max(2px, parent.height * 0.12) + (touch.pressed ? 1px : 0px);
         text: def.alt-label;
-        color: def.alt-active ? accent.brighter(0.3) : #ffffff99;
+        color: def.alt-active ? Look.lift(accent, 0.3) : Look.fg.with-alpha(0.6);
         font-size: clamp(parent.height * 0.24, 9px, 14px);
         font-weight: def.alt-active ? 700 : 400;
         horizontal-alignment: center;
@@ -205,7 +211,7 @@ export component GlassKey inherits Rectangle {
         width: parent.width;
         height: parent.height;
         text: glyph(def.label) == "" ? def.label : "";
-        color: def.alt-active ? #ffffff66 : def.kind == 1 ? #ffffffd9 : #fffffff7;
+        color: def.alt-active ? Look.fg.with-alpha(0.4) : def.kind == 1 ? Look.fg.with-alpha(0.851) : Look.fg.with-alpha(0.969);
         // Grows with the key (26 px digits, 20 px functions on a 60 px key).
         font-size: clamp(min(root.height, root.width * 0.75) * (def.kind == 0 || def.id == "eq" ? 0.43 : 0.33), 14px, 64px) * (def.alt-label != "" ? 0.85 : 1);
         font-weight: def.id == "eq" ? 600 : 400;
@@ -224,7 +230,7 @@ export component GlassKey inherits Rectangle {
         viewbox-width: 24;
         viewbox-height: 24;
         commands: glyph(def.label);
-        fill: def.alt-active ? #ffffff66 : #ffffffd9;
+        fill: def.alt-active ? Look.fg.with-alpha(0.4) : Look.fg.with-alpha(0.851);
     }
 
 

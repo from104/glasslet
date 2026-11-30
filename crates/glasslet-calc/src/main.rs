@@ -40,6 +40,17 @@ thread_local! {
     static MEMORY_TIMER: slint::Timer = slint::Timer::default();
 }
 
+/// The Suite's light-or-dark modes, as words (glasslet_shell::look).
+const LOOK_WORDS: [&str; 3] = ["Follow the desktop", "Light", "Dark"];
+
+/// Alt+D and the setting: the next mode, saved for every app and shown now.
+fn look_next() {
+    use glasslet_shell::look;
+    let m = look::next(look::current().0);
+    look::set_mode(m);
+    toast(0, t(LOOK_WORDS[m as usize]), "");
+}
+
 /// QCalc's notifications (NotificationUtils): kind 0 done and 1 error for
 /// 2 s, 2 a warning with an action (Undo) for 8 s. `\n` breaks the line.
 fn toast(kind: i32, text: &str, action: &str) {
@@ -292,7 +303,7 @@ fn marked_md(text: &str, q: &str) -> String {
     while !ql.is_empty() && i + ql.len() <= low.len() {
         if low[i..i + ql.len()] == ql[..] {
             esc(&mut out, &chars[from..i]);
-            out.push_str("<font color=\"#ffd54f\"><u>");
+            out.push_str(&format!("<font color=\"{}\"><u>", glasslet_shell::look::mark()));
             esc(&mut out, &chars[i..i + ql.len()]);
             out.push_str("</u></font>");
             i += ql.len();
@@ -1245,6 +1256,10 @@ fn press(app: &mut App, ui: &AppWindow, id: &str) -> Result<Option<String>, Stri
             app.apply_mode();
             None
         }
+        "look" => {
+            look_next();
+            None
+        }
         "pin" => {
             app.prefs.always_on_top = !app.prefs.always_on_top;
             app.apply_window(ui);
@@ -1398,6 +1413,8 @@ fn key_id(text: &str, ctrl: bool, alt: bool, shift: Shift, mode: Mode) -> Option
         (false, false, "\u{f708}") => "tips",
         (false, false, "\u{1b}") => "close-page",
         (false, true, "t") => "pin",
+        // QCalc Alt+D: the desktop's look → light → dark (Suite-wide).
+        (false, true, "d" | "D") => "look",
         (false, true, "i") => "toggle-init",
         (false, true, "n") => "toggle-per-mode",
         (true, false, "c") => "copy",
@@ -1460,6 +1477,7 @@ const APP_KEYS: &[(&str, &str)] = &[
     ("y", "History"),
     ("o", "Settings"),
     ("p", "Change tint"),
+    ("Alt+D", "Light or dark"),
     ("Ctrl+C", "Copy result"),
     ("Ctrl+V", "Paste a number"),
     ("Ctrl+F", "Search history"),
@@ -1918,6 +1936,7 @@ fn settings_rows(app: &App) -> Vec<(&'static str, &'static str, String)> {
     vec![
         ("lang", "Language", lang_label(&p.language)),
         ("tint", "Tint", glasslet_calc_core::format::TINTS[p.tint.rem_euclid(13) as usize].to_string()),
+        ("look", "Light or dark", t(LOOK_WORDS[glasslet_shell::look::current().0.clamp(0, 2) as usize]).into()),
         ("per-mode", "Number format per mode", on(p.per_mode)),
         ("grouping", "Group digits", on(f.use_grouping) + &scope),
         ("group-unit", "Digits per group", format!("{}{scope}", f.grouping_unit)),
@@ -1995,6 +2014,7 @@ fn setting(app: &mut App, id: &str) -> Option<String> {
         "animations" => app.prefs.animations = !app.prefs.animations,
         "added-label" => app.prefs.show_added_label = !app.prefs.show_added_label,
         "top" => app.prefs.always_on_top = !app.prefs.always_on_top,
+        "look" => look_next(),
         "opacity" => {
             use glasslet_calc_core::format::GLASS_OPACITY;
             let i = GLASS_OPACITY.iter().position(|o| *o == app.prefs.glass_opacity).unwrap_or(0);
@@ -2591,6 +2611,17 @@ fn main() -> Result<(), slint::PlatformError> {
                 ui.invoke_close_popups();
             }
             slint::winit_030::EventResult::Propagate
+        });
+    }
+    // Light or dark: the Suite's mode and the desktop's choice.
+    {
+        let weak = ui.as_weak();
+        glasslet_shell::look::follow(move |mode, light| {
+            if let Some(ui) = weak.upgrade() {
+                let g = ui.global::<Look>();
+                g.set_mode(mode);
+                g.set_system_light(light);
+            }
         });
     }
     let app = Rc::new(RefCell::new(App::load()));

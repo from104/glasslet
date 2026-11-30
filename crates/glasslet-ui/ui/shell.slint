@@ -2,10 +2,10 @@
 // buttons, the title bar, menus, the glass bar, dialogs, toasts, lists.
 
 import { Icons } from "icons.slint";
-import { ScrollHint, KeyFocus, KeyNav, UiTxt, Motion, Tip, Tint, Tints, PickItem } from "base.slint";
+import { Look, ScrollHint, KeyFocus, KeyNav, UiTxt, Motion, Tip, Tint, Tints, PickItem } from "base.slint";
 import { Icon } from "pages.slint";
 
-export { Icons, ScrollHint, KeyFocus, KeyNav, UiTxt, Motion, Tip, Tint, Tints, PickItem }
+export { Look, Icons, ScrollHint, KeyFocus, KeyNav, UiTxt, Motion, Tip, Tint, Tints, PickItem }
 
 // A small text button on glass.
 export component SmallButton inherits Rectangle {
@@ -18,13 +18,13 @@ export component SmallButton inherits Rectangle {
     height: 30px;
     min-width: 30px;
     border-radius: 10px;
-    background: #ffffff.with-alpha(t.pressed ? 0.24 : t.has-hover ? 0.16 : 0.09);
+    background: Look.fg.with-alpha(t.pressed ? 0.24 : t.has-hover ? 0.16 : 0.09);
     border-width: 1px;
-    border-color: #ffffff26;
+    border-color: Look.fg.with-alpha(0.149);
     HorizontalLayout {
         padding-left: 10px;
         padding-right: 10px;
-        Text { text: root.text; color: #ffffffe6; font-size: 12px; vertical-alignment: center; horizontal-alignment: center; }
+        Text { text: root.text; color: Look.fg.with-alpha(0.902); font-size: 12px; vertical-alignment: center; horizontal-alignment: center; }
     }
     t := TouchArea { clicked => { root.clicked(); } }
 }
@@ -50,9 +50,9 @@ export component Picker inherits Rectangle {
     Rectangle { border-radius: parent.border-radius; background: base; }
     Rectangle {
         border-radius: parent.border-radius;
-        background: @linear-gradient(160deg, #ffffff24 0%, #ffffff0d 100%);
+        background: @linear-gradient(160deg, Look.fg.with-alpha(0.141) 0%, Look.fg.with-alpha(0.051) 100%);
         border-width: 1px;
-        border-color: #ffffff33;
+        border-color: Look.fg.with-alpha(0.2);
     }
     keys := FocusScope {
         // Before the search box sees them: arrows move, Escape closes.
@@ -80,17 +80,17 @@ export component Picker inherits Rectangle {
             spacing: 8px;
             HorizontalLayout {
                 spacing: 6px;
-                Text { text: title; color: #ffffffcc; font-size: 13px; vertical-alignment: center; }
+                Text { text: title; color: Look.fg.with-alpha(0.8); font-size: 13px; vertical-alignment: center; }
                 Rectangle {
                     height: 30px;
                     border-radius: 10px;
-                    background: #00000033;
+                    background: Look.well(0.2);
                     border-width: 1px;
                     border-color: accent.with-alpha(0.7);
                     search := TextInput {
                         x: 10px;
                         width: parent.width - 20px;
-                        color: #ffffff;
+                        color: Look.fg;
                         font-size: 13px;
                         vertical-alignment: center;
                         single-line: true;
@@ -110,7 +110,7 @@ export component Picker inherits Rectangle {
                     for it[i] in items: Rectangle {
                         height: 40px;
                         border-radius: 12px;
-                        background: i == root.highlight ? accent.with-alpha(0.3) : it.id == root.current ? #ffffff1f : t.has-hover ? #ffffff12 : transparent;
+                        background: i == root.highlight ? accent.with-alpha(0.3) : it.id == root.current ? Look.fg.with-alpha(0.122) : t.has-hover ? Look.fg.with-alpha(0.071) : transparent;
                         accessible-role: list-item;
                         accessible-label: (it.fav == 1 ? UiTxt.favorite : "") + it.label + (it.detail == "" ? "" : ", " + it.detail);
                         accessible-action-default => { root.chose(it.id); }
@@ -129,15 +129,15 @@ export component Picker inherits Rectangle {
                                     viewbox-width: 24;
                                     viewbox-height: 24;
                                     commands: it.fav == 1 ? Icons.star : Icons.star-border;
-                                    fill: it.fav == 1 ? accent : #ffffff59;
+                                    fill: it.fav == 1 ? Look.ink(accent) : Look.fg.with-alpha(0.349);
                                 }
                                 accessible-role: button;
                                 accessible-label: it.fav == 1 ? UiTxt.remove-favorite : UiTxt.add-favorite;
                                 accessible-action-default => { root.star(it.id); }
                                 TouchArea { clicked => { root.star(it.id); } }
                             }
-                            Text { text: it.label; color: #ffffff; font-size: 15px; vertical-alignment: center; horizontal-stretch: 0; }
-                            Text { horizontal-stretch: 1; text: it.detail; color: #ffffff8c; font-size: 12px; vertical-alignment: center; horizontal-alignment: right; overflow: elide; }
+                            Text { text: it.label; color: Look.fg; font-size: 15px; vertical-alignment: center; horizontal-stretch: 0; }
+                            Text { horizontal-stretch: 1; text: it.detail; color: Look.fg.with-alpha(0.549); font-size: 12px; vertical-alignment: center; horizontal-alignment: right; overflow: elide; }
                         }
                     }
                 }
@@ -164,11 +164,11 @@ export component WindowButton inherits Rectangle {
     height: 24px;
     y: 2px;
     border-radius: 12px;
-    background: t.has-hover ? (danger ? #ff5f6dcc : #ffffff2e) : lit ? accent.with-alpha(0.35) : #ffffff12;
+    background: t.has-hover ? (danger ? #ff5f6dcc : Look.fg.with-alpha(0.18)) : lit ? accent.with-alpha(0.35) : Look.fg.with-alpha(0.071);
     animate background { duration: Motion.on ? 110ms : 0ms; }
     Text {
         text: root.text;
-        color: #ffffffd9;
+        color: danger && t.has-hover ? Look.on-solid : Look.fg.with-alpha(0.851);
         font-size: 12px;
         horizontal-alignment: center;
         vertical-alignment: center;
@@ -221,7 +221,7 @@ export component BarButton inherits Rectangle {
     width: 26px;
     height: 26px;
     border-radius: 13px;
-    background: lit ? accent.with-alpha(0.35) : bt.has-hover ? #ffffff1f : transparent;
+    background: lit ? accent.with-alpha(0.35) : bt.has-hover ? Look.fg.with-alpha(0.122) : transparent;
     border-width: lit ? 1px : 0px;
     border-color: accent.with-alpha(0.8);
     animate background { duration: Motion.on ? 110ms : 0ms; }
@@ -231,7 +231,7 @@ export component BarButton inherits Rectangle {
         width: 16px;
         height: 16px;
         d: icon;
-        fill: lit ? accent.brighter(0.4) : accent.brighter(0.3).with-alpha(0.85);
+        fill: lit ? Look.lift(accent, 0.4) : Look.lift(accent, 0.3).with-alpha(0.85);
     }
     KeyFocus { enabled: root.enabled; radius: 13px; press => { root.clicked(); } }
     bt := TouchArea { clicked => { root.clicked(); } }
@@ -305,25 +305,36 @@ export struct WindowMenuItem {
 export component GlassPanel inherits Rectangle {
     in property <Tint> tint;
     in property <float> glass-alpha;
+    // Light glass: the tint's hue, almost white (docs/LIGHT-THEME-DESIGN.md §3).
+    property <color> top: Look.pale(tint.top);
+    property <color> bottom: Look.pale(tint.bottom);
+    // Light spots are half as strong on light glass, where they read as stains.
+    property <float> spot: Look.light ? 0.5 : 1;
     border-radius: 22px;
     clip: true;
     border-width: 1px;
-    border-color: #ffffff3d;
-    background: @linear-gradient(150deg, tint.top.with-alpha(glass-alpha) 0%, tint.bottom.with-alpha(glass-alpha) 100%);
+    border-color: Look.edge;
+    init => {
+        Look.glass-alpha = glass-alpha;
+        Look.glass-top = tint.top;
+    }
+    changed glass-alpha => { Look.glass-alpha = glass-alpha; }
+    changed tint => { Look.glass-top = tint.top; }
+    background: @linear-gradient(150deg, top.with-alpha(glass-alpha) 0%, bottom.with-alpha(glass-alpha) 100%);
     animate background { duration: Motion.on ? 280ms : 0ms; }
 
     // Soft light spots behind the glass.
     Rectangle {
         x: -130px; y: -120px; width: 380px; height: 380px;
-        background: @radial-gradient(circle, tint.spot-a.with-alpha(0.55) 0%, tint.spot-a.with-alpha(0) 70%);
+        background: @radial-gradient(circle, tint.spot-a.with-alpha(0.55 * spot) 0%, tint.spot-a.with-alpha(0) 70%);
     }
     Rectangle {
         x: parent.width - 220px; y: parent.height * 0.38; width: 400px; height: 400px;
-        background: @radial-gradient(circle, tint.spot-b.with-alpha(0.45) 0%, tint.spot-b.with-alpha(0) 70%);
+        background: @radial-gradient(circle, tint.spot-b.with-alpha(0.45 * spot) 0%, tint.spot-b.with-alpha(0) 70%);
     }
     Rectangle {
         x: -80px; y: parent.height - 280px; width: 340px; height: 340px;
-        background: @radial-gradient(circle, tint.spot-c.with-alpha(0.35) 0%, tint.spot-c.with-alpha(0) 70%);
+        background: @radial-gradient(circle, tint.spot-c.with-alpha(0.35 * spot) 0%, tint.spot-c.with-alpha(0) 70%);
     }
 
     @children
@@ -362,7 +373,7 @@ export component TitleBar inherits HorizontalLayout {
         lit: root.menu-open;
         accent: tint.accent;
         clicked => { root.menu-clicked(); }
-        Icon { x: 3px; y: 3px; width: 18px; height: 18px; d: Icons.menu; fill: #ffffffe6; }
+        Icon { x: 3px; y: 3px; width: 18px; height: 18px; d: Icons.menu; fill: Look.fg.with-alpha(0.902); }
     }
     Rectangle {
         horizontal-stretch: 1;
@@ -371,11 +382,11 @@ export component TitleBar inherits HorizontalLayout {
         MoveHandle { window-width: root.window-width; window-height: root.window-height; move-by(dx, dy, first) => { root.move-by(dx, dy, first); } }
         HorizontalLayout {
             spacing: 10px;
-            Text { text: root.title; font-size: 12px; font-weight: 600; letter-spacing: 1.5px; color: #ffffffa6; vertical-alignment: center; }
+            Text { text: root.title; font-size: 12px; font-weight: 600; letter-spacing: 1.5px; color: Look.fg.with-alpha(0.651); vertical-alignment: center; }
             Text {
                 text: root.status;
                 font-size: 11px;
-                color: tint.accent;
+                color: Look.ink(tint.accent);
                 vertical-alignment: center;
                 accessible-role: text;
                 accessible-label: root.status-spoken;
@@ -391,7 +402,7 @@ export component TitleBar inherits HorizontalLayout {
         lit: root.glass-open;
         accent: tint.accent;
         clicked => { root.glass-clicked(); }
-        Icon { x: 4px; y: 4px; width: 16px; height: 16px; d: Icons.glass-bar; fill: tint.accent.brighter(0.3); }
+        Icon { x: 4px; y: 4px; width: 16px; height: 16px; d: Icons.glass-bar; fill: Look.lift(tint.accent, 0.3); }
     }
     // Always on top: a pin, in the tint colour while on, else as
     // the window buttons.
@@ -401,7 +412,7 @@ export component TitleBar inherits HorizontalLayout {
         lit: root.on-top;
         accent: tint.accent;
         clicked => { root.pin-clicked(); }
-        Icon { x: 5px; y: 5px; width: 14px; height: 14px; d: Icons.pin; fill: root.on-top ? tint.accent.brighter(0.4) : #ffffffd9; }
+        Icon { x: 5px; y: 5px; width: 14px; height: 14px; d: Icons.pin; fill: root.on-top ? Look.lift(tint.accent, 0.4) : Look.fg.with-alpha(0.851); }
     }
     WindowButton { text: "–"; spoken: UiTxt.minimize; accent: tint.accent; clicked => { root.minimize(); } }
     // ✕ is drawn: Windows' fonts lack it.
@@ -411,7 +422,7 @@ export component TitleBar inherits HorizontalLayout {
         danger: true;
         accent: tint.accent;
         clicked => { root.close(); }
-        Icon { x: 5px; y: 5px; width: 14px; height: 14px; d: Icons.close; fill: #ffffffd9; }
+        Icon { x: 5px; y: 5px; width: 14px; height: 14px; d: Icons.close; fill: Look.fg.with-alpha(0.851); }
     }
 }
 
@@ -445,9 +456,9 @@ export component WindowMenu inherits FocusScope {
     }
     Rectangle {
         border-radius: 12px;
-        background: @linear-gradient(160deg, tint.top.with-alpha(0.97) 0%, tint.bottom.with-alpha(0.97) 100%);
+        background: @linear-gradient(160deg, Look.pale(tint.top).with-alpha(0.97) 0%, Look.pale(tint.bottom).with-alpha(0.97) 100%);
         border-width: 1px;
-        border-color: #ffffff33;
+        border-color: Look.fg.with-alpha(0.2);
         drop-shadow-blur: 16px;
         drop-shadow-offset-y: 6px;
         drop-shadow-color: #00000080;
@@ -456,11 +467,11 @@ export component WindowMenu inherits FocusScope {
         padding: 6px;
         accessible-role: list;
         for it[i] in items: VerticalLayout {
-            if it.group: Rectangle { height: 7px; Rectangle { y: 3px; height: 1px; background: #ffffff26; } }
+            if it.group: Rectangle { height: 7px; Rectangle { y: 3px; height: 1px; background: Look.fg.with-alpha(0.149); } }
             Rectangle {
                 height: 32px;
                 border-radius: 8px;
-                background: i == root.hi ? tint.accent.with-alpha(0.3) : mt.has-hover ? #ffffff1a : transparent;
+                background: i == root.hi ? tint.accent.with-alpha(0.3) : mt.has-hover ? Look.fg.with-alpha(0.102) : transparent;
                 accessible-role: list-item;
                 accessible-label: it.label + (it.caption != "" ? ", " + it.caption : "") + ", " + it.key;
                 accessible-action-default => { root.pick(it.id); }
@@ -468,15 +479,15 @@ export component WindowMenu inherits FocusScope {
                 HorizontalLayout {
                     padding-left: 12px;
                     spacing: 14px;
-                    VerticalLayout { alignment: center; Icon { width: 20px; height: 20px; d: it.icon; fill: it.id == root.current ? tint.accent.brighter(0.3) : #ffffffe6; } }
+                    VerticalLayout { alignment: center; Icon { width: 20px; height: 20px; d: it.icon; fill: it.id == root.current ? Look.lift(tint.accent, 0.3) : Look.fg.with-alpha(0.902); } }
                     VerticalLayout {
                         alignment: center;
                         horizontal-stretch: 1;
                         // One line per entry (the menu fits a small window);
                         // the caption stays for screen readers.
-                        Text { text: it.label; color: #ffffff; font-size: 14px; }
+                        Text { text: it.label; color: Look.fg; font-size: 14px; }
                     }
-                    Text { text: it.key; color: #ffffff80; font-size: 12px; vertical-alignment: center; }
+                    Text { text: it.key; color: Look.fg.with-alpha(0.502); font-size: 12px; vertical-alignment: center; }
                     Rectangle { width: 4px; }
                 }
             }
@@ -526,9 +537,9 @@ export component PopupMenu inherits Rectangle {
     height: min(pop-col.preferred-height, area-height - 16px);
     border-radius: 10px;
     clip: true;
-    background: @linear-gradient(160deg, tint.top.with-alpha(0.97) 0%, tint.bottom.with-alpha(0.97) 100%);
+    background: @linear-gradient(160deg, Look.pale(tint.top).with-alpha(0.97) 0%, Look.pale(tint.bottom).with-alpha(0.97) 100%);
     border-width: 1px;
-    border-color: #ffffff33;
+    border-color: Look.fg.with-alpha(0.2);
     drop-shadow-blur: 16px;
     drop-shadow-offset-y: 6px;
     drop-shadow-color: #00000080;
@@ -549,11 +560,11 @@ export component PopupMenu inherits Rectangle {
         padding: 6px;
         accessible-role: list;
         for it[i] in items: VerticalLayout {
-            if it.separator: Rectangle { height: 9px; Rectangle { y: 4px; height: 1px; background: #ffffff26; } }
+            if it.separator: Rectangle { height: 9px; Rectangle { y: 4px; height: 1px; background: Look.fg.with-alpha(0.149); } }
             if !it.separator: Rectangle {
                 height: it.caption != "" ? 46px : 34px;
                 border-radius: 6px;
-                background: i == root.hi ? tint.accent.with-alpha(0.3) : pt.has-hover ? #ffffff1f : transparent;
+                background: i == root.hi ? tint.accent.with-alpha(0.3) : pt.has-hover ? Look.fg.with-alpha(0.122) : transparent;
                 accessible-role: list-item;
                 accessible-label: it.label + (it.caption != "" ? ", " + it.caption : "");
                 accessible-action-default => { root.chose(it.id); }
@@ -565,10 +576,10 @@ export component PopupMenu inherits Rectangle {
                     VerticalLayout {
                         alignment: center;
                         horizontal-stretch: 1;
-                        Text { text: it.label; color: it.danger ? #ff8a94 : #ffffff; font-size: 13px; }
-                        if it.caption != "": Text { text: it.caption; color: #ffffff99; font-size: 11px; overflow: elide; }
+                        Text { text: it.label; color: it.danger ? Look.danger-ink : Look.fg; font-size: 13px; }
+                        if it.caption != "": Text { text: it.caption; color: Look.fg.with-alpha(0.6); font-size: 11px; overflow: elide; }
                     }
-                    if it.key != "": Text { text: it.key; color: #ffffff80; font-size: 11px; vertical-alignment: center; }
+                    if it.key != "": Text { text: it.key; color: Look.fg.with-alpha(0.502); font-size: 11px; vertical-alignment: center; }
                 }
             }
         }
@@ -604,9 +615,9 @@ export component GlassBar inherits Rectangle {
     width: glass-row.preferred-width;
     height: 36px;
     border-radius: 18px;
-    background: @linear-gradient(160deg, tint.top.with-alpha(0.97) 0%, tint.bottom.with-alpha(0.97) 100%);
+    background: @linear-gradient(160deg, Look.pale(tint.top).with-alpha(0.97) 0%, Look.pale(tint.bottom).with-alpha(0.97) 100%);
     border-width: 1px;
-    border-color: #ffffff33;
+    border-color: Look.fg.with-alpha(0.2);
     drop-shadow-blur: 12px;
     drop-shadow-offset-y: 4px;
     drop-shadow-color: #00000080;
@@ -639,11 +650,11 @@ export component GlassBar inherits Rectangle {
                     width: 22px;
                     height: 22px;
                     border-radius: 11px;
-                    background: op-step.has-hover ? #ffffff1f : transparent;
+                    background: op-step.has-hover ? Look.fg.with-alpha(0.122) : transparent;
                     accessible-role: button;
                     accessible-label: UiTxt.glass-opacity;
                     accessible-action-default => { root.step-opacity(); }
-                    Icon { x: 3px; y: 3px; d: Icons.opacity; width: 16px; height: 16px; fill: tint.accent.brighter(0.3); }
+                    Icon { x: 3px; y: 3px; d: Icons.opacity; width: 16px; height: 16px; fill: Look.lift(tint.accent, 0.3); }
                     op-step := TouchArea { enabled: root.open; clicked => { root.step-opacity(); } }
                     KeyFocus { enabled: root.open; radius: 11px; press => { root.step-opacity(); } }
                 }
@@ -666,14 +677,14 @@ export component GlassBar inherits Rectangle {
                     radius: 4px;
                     step(d) => { root.set-opacity(Math.clamp(Math.round(glass-alpha * 100) + 5 * d, 50, 100)); }
                 }
-                Rectangle { y: parent.height / 2 - 1.5px; height: 3px; border-radius: 1.5px; background: #ffffff40; }
+                Rectangle { y: parent.height / 2 - 1.5px; height: 3px; border-radius: 1.5px; background: Look.fg.with-alpha(0.251); }
                 Rectangle {
                     x: parent.width * parent.frac - 7px;
                     y: parent.height / 2 - 7px;
                     width: 14px;
                     height: 14px;
                     border-radius: 7px;
-                    background: op-ta.pressed || op-ta.has-hover ? tint.accent.brighter(0.5) : tint.accent.brighter(0.3);
+                    background: op-ta.pressed || op-ta.has-hover ? Look.lift(tint.accent, 0.5) : Look.lift(tint.accent, 0.3);
                     drop-shadow-blur: 3px;
                     drop-shadow-color: #00000066;
                 }
@@ -711,9 +722,9 @@ export component TintList inherits Rectangle {
     width: 200px;
     height: tint-col.preferred-height;
     border-radius: 12px;
-    background: @linear-gradient(160deg, tint.top.with-alpha(0.97) 0%, tint.bottom.with-alpha(0.97) 100%);
+    background: @linear-gradient(160deg, Look.pale(tint.top).with-alpha(0.97) 0%, Look.pale(tint.bottom).with-alpha(0.97) 100%);
     border-width: 1px;
-    border-color: #ffffff33;
+    border-color: Look.fg.with-alpha(0.2);
     drop-shadow-blur: 16px;
     drop-shadow-offset-y: 6px;
     drop-shadow-color: #00000080;
@@ -723,7 +734,7 @@ export component TintList inherits Rectangle {
         for tt[i] in Tints.all: Rectangle {
             height: 34px;
             border-radius: 8px;
-            background: Math.mod(tint-index, Tints.all.length) == i ? #ffffff26 : tta.has-hover ? #ffffff1a : transparent;
+            background: Math.mod(tint-index, Tints.all.length) == i ? Look.fg.with-alpha(0.149) : tta.has-hover ? Look.fg.with-alpha(0.102) : transparent;
             accessible-role: list-item;
             accessible-label: i < names.length ? names[i] : tt.name;
             accessible-action-default => { root.chose(i); }
@@ -741,10 +752,10 @@ export component TintList inherits Rectangle {
                         border-radius: 11px;
                         background: @linear-gradient(135deg, tt.top 0%, tt.spot-a 50%, tt.accent 100%);
                         border-width: 1px;
-                        border-color: #ffffff4d;
+                        border-color: Look.fg.with-alpha(0.302);
                     }
                 }
-                Text { text: i < names.length ? names[i] : tt.name; color: #ffffff; font-size: 13px; vertical-alignment: center; }
+                Text { text: i < names.length ? names[i] : tt.name; color: Look.fg; font-size: 13px; vertical-alignment: center; }
             }
         }
     }
@@ -777,9 +788,9 @@ export component ConfirmDialog inherits Rectangle {
     width: min(area-width - 48px, 320px);
     height: conf-col.preferred-height;
     border-radius: 12px;
-    background: @linear-gradient(160deg, tint.top.with-alpha(0.98) 0%, tint.bottom.with-alpha(0.98) 100%);
+    background: @linear-gradient(160deg, Look.pale(tint.top).with-alpha(0.98) 0%, Look.pale(tint.bottom).with-alpha(0.98) 100%);
     border-width: 1px;
-    border-color: #ffffff33;
+    border-color: Look.fg.with-alpha(0.2);
     drop-shadow-blur: 20px;
     drop-shadow-offset-y: 8px;
     drop-shadow-color: #00000099;
@@ -790,8 +801,8 @@ export component ConfirmDialog inherits Rectangle {
         padding: 18px;
         padding-bottom: 10px;
         spacing: 12px;
-        if root.title != "": Text { text: root.title; color: #ffffff; font-size: 16px; font-weight: 600; wrap: word-wrap; }
-        Text { text: root.text; color: #ffffffd9; font-size: 14px; wrap: word-wrap; }
+        if root.title != "": Text { text: root.title; color: Look.fg; font-size: 16px; font-weight: 600; wrap: word-wrap; }
+        Text { text: root.text; color: Look.fg.with-alpha(0.851); font-size: 14px; wrap: word-wrap; }
         conf-keys := FocusScope {
             height: 36px;
             key-pressed(e) => {
@@ -808,13 +819,13 @@ export component ConfirmDialog inherits Rectangle {
                 for b in [{ yes: false, label: UiTxt.no }, { yes: true, label: UiTxt.yes }]: Rectangle {
                     width: max(64px, bl.preferred-width + 24px);
                     border-radius: 8px;
-                    background: bt.has-hover ? #ffffff26 : root.yes == b.yes ? #ffffff1a : transparent;
+                    background: bt.has-hover ? Look.fg.with-alpha(0.149) : root.yes == b.yes ? Look.fg.with-alpha(0.102) : transparent;
                     border-width: root.yes == b.yes ? 1px : 0px;
                     border-color: b.yes && root.danger ? #ff6b78cc : tint.accent.with-alpha(0.8);
                     accessible-role: button;
                     accessible-label: b.label;
                     accessible-action-default => { root.chose(b.yes); }
-                    bl := Text { text: b.label; color: b.yes && root.danger ? #ff8a94 : tint.accent.brighter(0.4); font-size: 14px; font-weight: 600; horizontal-alignment: center; vertical-alignment: center; }
+                    bl := Text { text: b.label; color: b.yes && root.danger ? Look.danger-ink : Look.lift(tint.accent, 0.4); font-size: 14px; font-weight: 600; horizontal-alignment: center; vertical-alignment: center; }
                     bt := TouchArea { enabled: root.open; clicked => { root.chose(b.yes); } }
                 }
             }
@@ -867,15 +878,15 @@ export component KeyTooltip inherits Rectangle {
     border-radius: Tip.kind == 0 ? 6px : 10px;
     // The tint's glass, near opaque, edged with its accent.
     background: Tip.kind == 0
-        ? @linear-gradient(160deg, tint.top.mix(tint.accent, 0.8).with-alpha(0.97) 0%, tint.bottom.mix(tint.accent, 0.8).with-alpha(0.97) 100%)
-        : tint.accent.mix(tint.top, 0.35).with-alpha(0.96);
+        ? @linear-gradient(160deg, Look.pale(tint.top).mix(tint.accent, 0.8).with-alpha(0.97) 0%, Look.pale(tint.bottom).mix(tint.accent, 0.8).with-alpha(0.97) 100%)
+        : tint.accent.mix(Look.pale(tint.top), 0.35).with-alpha(0.96);
     border-width: Tip.kind == 0 ? 1px : 2px;
-    border-color: Tip.kind == 0 ? tint.accent.with-alpha(0.7) : tint.accent.brighter(0.3);
+    border-color: Tip.kind == 0 ? tint.accent.with-alpha(0.7) : Look.lift(tint.accent, 0.3);
     drop-shadow-blur: 6px;
     drop-shadow-color: #00000066;
     tip-label := Text {
         text: tip-last;
-        color: Tip.kind == 0 ? tint.accent.brighter(0.6) : #ffffff;
+        color: Tip.kind == 0 ? Look.lift(tint.accent, 0.6) : Look.fg;
         font-size: Tip.kind == 0 ? 12px : 16px;
         wrap: word-wrap;
         horizontal-alignment: center;
@@ -919,27 +930,27 @@ export component ToastStack inherits VerticalLayout {
             padding-left: 14px;
             padding-right: 8px;
             spacing: 8px;
-            tl := Text { text: t.text; color: #ffffff; font-size: 13px; wrap: word-wrap; vertical-alignment: center; horizontal-alignment: center; }
+            tl := Text { text: t.text; color: Look.on-solid; font-size: 13px; wrap: word-wrap; vertical-alignment: center; horizontal-alignment: center; }
             if t.action != "": Rectangle {
                 // (its action button)
                 width: at.preferred-width + 20px;
                 border-radius: 6px;
-                background: ab.has-hover ? #ffffff33 : transparent;
+                background: ab.has-hover ? Look.fg.with-alpha(0.2) : transparent;
                 accessible-role: button;
                 accessible-label: at.text;
                 accessible-action-default => { root.action(t.id, t.action); }
-                at := Text { text: UiTxt.undo; color: #ffffff; font-size: 13px; font-weight: 700; horizontal-alignment: center; vertical-alignment: center; }
+                at := Text { text: UiTxt.undo; color: Look.fg; font-size: 13px; font-weight: 700; horizontal-alignment: center; vertical-alignment: center; }
                 ab := TouchArea { enabled: !t.leaving; clicked => { root.action(t.id, t.action); } }
             }
             // × lets it go (action "": nothing else happens).
             Rectangle {
                 width: 26px;
                 border-radius: 6px;
-                background: xt.has-hover ? #ffffff33 : transparent;
+                background: xt.has-hover ? Look.fg.with-alpha(0.2) : transparent;
                 accessible-role: button;
                 accessible-label: UiTxt.close;
                 accessible-action-default => { root.action(t.id, ""); }
-                Icon { x: 6px; y: (parent.height - 14px) / 2; width: 14px; height: 14px; d: Icons.close; fill: #ffffffd9; }
+                Icon { x: 6px; y: (parent.height - 14px) / 2; width: 14px; height: 14px; d: Icons.close; fill: Look.fg.with-alpha(0.851); }
                 xt := TouchArea { enabled: !t.leaving; clicked => { root.action(t.id, ""); } }
             }
         }

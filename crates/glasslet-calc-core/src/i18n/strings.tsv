@@ -366,3 +366,7 @@ LOCK	고정
 Copy {} results	결과 {}개 복사								
 Delete {} records	기록 {}개 삭제								
 Clear all calculation records? You can undo it right after.	계산 기록을 모두 지울까요? 바로 되돌릴 수 있어요.								
+Light or dark	밝기								
+Follow the desktop	데스크톱 따라가기								
+Light	밝게								
+Dark	어둡게								

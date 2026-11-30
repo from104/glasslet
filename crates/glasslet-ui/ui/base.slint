@@ -1,6 +1,57 @@
 // Glasslet Suite — what every app's view shares: the glass tints, the
 // tooltip, the shell's own words. No components here (see shell.slint).
 
+// Light or dark (docs/LIGHT-THEME-DESIGN.md). `mode`: 0 follows the system
+// (the desktop portal's color-scheme, read in Rust by glasslet_shell::look
+// and set as `system-light`; std-widgets' Palette would cost 0.5 MB), 1 light, 2 dark. Every shared part
+// and app colours its ink, veils and lines from `fg`, never from #ffffff.
+export global Look {
+    in-out property <int> mode;
+    in-out property <bool> system-light;
+    out property <bool> light: mode == 1 || (mode == 0 && system-light);
+    // Ink on the glass: text, icons, and (with alpha) hover, lines, rings.
+    out property <color> fg: light ? #1b1530 : #ffffff;
+    // Text on a solid status fill (toasts, notices): white in both.
+    out property <color> on-solid: #ffffff;
+    // Red text and icons for delete and errors.
+    out property <color> danger-ink: light ? #b3261e : #ff8a94;
+    // Search hits.
+    out property <color> mark: light ? #b26a00 : #ffd54f;
+    // The glass's own edge.
+    out property <color> edge: light ? #1b15302e : #ffffff3d;
+    // The window's glass (GlassPanel keeps these), for the plate.
+    in-out property <float> glass-alpha: 1;
+    in-out property <color> glass-top;
+    // A faint pane of the glass's own colour behind text (keys, a memo's
+    // body), so a see-through window stays readable over any wallpaper:
+    // none from 80% opacity, 0.55 at 50% (docs/LIGHT-THEME-DESIGN.md §4).
+    out property <float> plate-alpha: max(0, min(1, (0.8 - glass-alpha) / 0.3)) * 0.55;
+    out property <color> plate: pale(glass-top).with-alpha(plate-alpha);
+    // Accent as ink: lighter on dark glass, darker on light glass.
+    public pure function lift(c: color, n: float) -> color {
+        return light ? c.darker(0.9) : c.brighter(n);
+    }
+    // Accent as ink, unchanged on dark glass (lift's n = 0). On light glass
+    // value / 1.9: contrast about 5 for the tints' accents (4 for yellow).
+    public pure function ink(c: color) -> color {
+        return light ? c.darker(0.9) : c;
+    }
+    // A tint's glass colour (top, bottom) for this look: on light glass, its
+    // hue, almost white.
+    public pure function pale(c: color) -> color {
+        return light ? #ffffff.mix(c, 0.88) : c;
+    }
+    // A recessed field (the display, code blocks): darker on dark glass,
+    // whiter on light glass. `a` is the dark alpha.
+    public pure function well(a: float) -> color {
+        // Deeper at low opacity, like the plate.
+        return light ? #ffffff.with-alpha(a * 2.4 + plate-alpha * 0.6) : #000000.with-alpha(a + plate-alpha * 0.6);
+    }
+    public pure function sink(c: color, n: float) -> color {
+        return light ? c.brighter(n) : c.darker(n);
+    }
+}
+
 // The shell's words (window buttons, menus, dialogs), set from Rust in the
 // chosen language (English here).
 export global UiTxt {
@@ -114,7 +165,7 @@ export global KeyNav {
 // never moves the focus here, so the editor or list keeps it.
 export component KeyFocus inherits FocusScope {
     in property <length> radius: 8px;
-    in property <color> ring: #ffffffd9;
+    in property <color> ring: Look.fg.with-alpha(0.851);
     in property <bool> arrows;
     callback press;
     callback step(int);
@@ -155,6 +206,6 @@ export component ScrollHint inherits Rectangle {
         y: needed ? Math.clamp(-content-y / (content-height - view-height), 0, 1) * (view-height - thumb) : 0px;
         height: thumb;
         border-radius: 2px;
-        background: #ffffff4d;
+        background: Look.fg.with-alpha(0.302);
     }
 }

@@ -1605,10 +1605,12 @@ dependencies = [
 name = "glasslet-shell"
 version = "0.2.2"
 dependencies = [
+ "futures-util",
  "libc",
  "raw-window-handle",
  "slint",
  "x11rb",
+ "zbus",
 ]
 
 [[package]]

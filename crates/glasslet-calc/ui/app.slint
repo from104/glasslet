@@ -8,7 +8,7 @@
 
 import "fonts/digital-7.monoitalic.ttf";
 import { Txt, KeyDef, DocLine, ConvButton, ModeTab, HistoryItem, GlassKey } from "parts.slint";
-import {
+import { Look,
     Icons, UiTxt, Tip, Tint, Tints, PickItem,
     SmallButton, Picker, MoveHandle, Toast, MenuEntry, WindowMenuItem,
     GlassPanel, Motion, TitleBar, WindowMenu, PopupMenu, GlassBar, TintList, ConfirmDialog, KeyTooltip, ToastStack,
@@ -16,7 +16,7 @@ import {
 import { HistoryPanel } from "history.slint";
 import { Icon, IconButton, SettingsPage, SettingRow, DocPage, DocRow, DocButton } from "@glasslet-ui/pages.slint";
 
-export { Txt, UiTxt, Tip, Toast, MenuEntry, SettingRow, DocRow, DocButton }
+export { Look, Txt, UiTxt, Tip, Toast, MenuEntry, SettingRow, DocRow, DocButton }
 
 // A mode tab with QCalc's underline.
 component Tab inherits Rectangle {
@@ -32,7 +32,7 @@ component Tab inherits Rectangle {
     width: 48px;
     Icon {
         d: icon;
-        fill: active ? #ffffff : #ffffffb3;
+        fill: active ? Look.fg : Look.fg.with-alpha(0.702);
     }
     Rectangle {
         y: parent.height - 4px;
@@ -48,9 +48,14 @@ component Tab inherits Rectangle {
 // A light glass box for results, like QCalc's result fields.
 component ResultBox inherits Rectangle {
     border-radius: 14px;
-    background: @linear-gradient(160deg, #ffffff26 0%, #ffffff0f 100%);
+    // A sheen of white on dark glass, a whiter pane on light glass; both
+    // deepen at low opacity (Look.plate-alpha) so the digits stay readable.
+    property <float> deep: Look.plate-alpha / 0.55;
+    background: Look.light
+        ? @linear-gradient(160deg, #ffffff.with-alpha(0.55 + deep * 0.3) 0%, #ffffff.with-alpha(0.3 + deep * 0.45) 100%)
+        : @linear-gradient(160deg, #ffffff26.mix(#00000080, 1 - deep) 0%, #ffffff0f.mix(#00000080, 1 - deep) 100%);
     border-width: 1px;
-    border-color: #ffffff33;
+    border-color: Look.fg.with-alpha(0.2);
 }
 
 // The calculator face: result field, formula field, converter, keypad.
@@ -148,13 +153,13 @@ component CalcFace inherits VerticalLayout {
                         accessible-role: button;
                         accessible-label: Txt.memory + memory;
                         accessible-action-default => { root.press("mem-show"); }
-                        Icon { d: Icons.chip; fill: face.memory-shown ? accent.brighter(0.3) : #ffffffcc; }
+                        Icon { d: Icons.chip; fill: face.memory-shown ? Look.lift(accent, 0.3) : Look.fg.with-alpha(0.8); }
                         TouchArea { clicked => { root.press("mem-show"); } }
                     } }
                     // The operator waiting for its second number (not in formula mode).
                     if face.op-icon != "" && !face.memory-shown && mode != "formula": VerticalLayout { alignment: center; Icon {
                         d: Icons.by-name(face.op-icon);
-                        fill: #ffffffcc;
+                        fill: Look.fg.with-alpha(0.8);
                     } }
                 }
                 VerticalLayout {
@@ -163,7 +168,7 @@ component CalcFace inherits VerticalLayout {
                     Text {
                         height: 16px;
                         text: face.memory-shown ? "" : line;
-                        color: accent.brighter(0.4).with-alpha(0.8);
+                        color: Look.lift(accent, 0.4).with-alpha(0.8);
                         font-size: 15px;
                         horizontal-alignment: right;
                         overflow: elide;
@@ -176,7 +181,7 @@ component CalcFace inherits VerticalLayout {
                         accessible-label: Txt.result + display-prefix + display + " " + display-suffix;
                         // The digits' ink centered in the row (see sub-row.lift).
                         property <length> lift: 0.126 * dnum.font-size;
-                        if display-prefix != "": Rectangle { width: dp-t.preferred-width; dp-t := Text { text: display-prefix; font-size: 30px; color: accent.brighter(0.4); vertical-alignment: center; height: parent.height; y: 0.4535 * dnum.font-size - 0.388 * 30px - main-row.lift; } }
+                        if display-prefix != "": Rectangle { width: dp-t.preferred-width; dp-t := Text { text: display-prefix; font-size: 30px; color: Look.lift(accent, 0.4); vertical-alignment: center; height: parent.height; y: 0.4535 * dnum.font-size - 0.388 * 30px - main-row.lift; } }
                         // A unit, symbol or base mark sits on the digits' baseline: centered,
                         // Digital-7's baseline is 0.4535em below the middle and Noto Sans's
                         // 0.388em (font metrics), so the affix moves down by the difference.
@@ -189,12 +194,12 @@ component CalcFace inherits VerticalLayout {
                                 font-family: "Digital-7 Mono";
                                 // QCalc uses 36px; shrink long numbers instead of clipping.
                                 font-size: clamp((root.width - 124px - display-suffix.character-count * 12px) / (max(self.text.character-count, 1) * 0.55), 20px, 36px);
-                                color: accent.brighter(0.4);
+                                color: Look.lift(accent, 0.4);
                                 horizontal-alignment: right;
                                 vertical-alignment: center;
                             }
                         }
-                        if display-suffix != "": Rectangle { width: ds-t.preferred-width; ds-t := Text { text: display-suffix; font-size: 20px; color: accent.brighter(0.4); vertical-alignment: center; height: parent.height; y: 0.4535 * dnum.font-size - 0.388 * 20px - main-row.lift; } }
+                        if display-suffix != "": Rectangle { width: ds-t.preferred-width; ds-t := Text { text: display-suffix; font-size: 20px; color: Look.lift(accent, 0.4); vertical-alignment: center; height: parent.height; y: 0.4535 * dnum.font-size - 0.388 * 20px - main-row.lift; } }
                     }
                 }
             }
@@ -231,7 +236,7 @@ component CalcFace inherits VerticalLayout {
                 formula-input := TextInput {
                     x: 14px;
                     width: parent.width - 28px;
-                    color: accent;
+                    color: Look.ink(accent);
                     font-size: 18px;
                     horizontal-alignment: right;
                     vertical-alignment: center;
@@ -244,7 +249,7 @@ component CalcFace inherits VerticalLayout {
                     x: 14px;
                     width: parent.width - 28px;
                     text: Txt.formula-hint;
-                    color: #ffffff59;
+                    color: Look.fg.with-alpha(0.349);
                     font-size: 13px;
                     horizontal-alignment: right;
                     vertical-alignment: center;
@@ -263,7 +268,7 @@ component CalcFace inherits VerticalLayout {
                 min-width: b.caption != "" ? 70px : (b.label == "⇄" ? 30px : sel-label.preferred-width + 20px);
                 max-width: b.caption != "" ? 1000px : (b.label == "⇄" ? 30px : sel-label.preferred-width + 20px);
                 border-radius: 6px;
-                background: b.label == "⇄" ? transparent : ct.has-hover ? #ffffff2e : #ffffff1a;
+                background: b.label == "⇄" ? transparent : ct.has-hover ? Look.fg.with-alpha(0.18) : Look.fg.with-alpha(0.102);
                 accessible-role: button;
                 accessible-label: b.spoken;
                 accessible-action-default => { root.press(b.id); }
@@ -273,8 +278,8 @@ component CalcFace inherits VerticalLayout {
                     padding-left: 8px;
                     padding-right: 22px;
                     padding-top: 3px;
-                    Text { text: b.caption; color: #ffffffa6; font-size: 10px; overflow: elide; }
-                    Text { text: b.label; color: #ffffff; font-size: 14px; overflow: elide; }
+                    Text { text: b.caption; color: Look.fg.with-alpha(0.651); font-size: 10px; overflow: elide; }
+                    Text { text: b.label; color: Look.fg; font-size: 14px; overflow: elide; }
                 }
                 // A list icon: this opens a list; a loop icon: this cycles.
                 if b.caption != "": Icon {
@@ -283,12 +288,12 @@ component CalcFace inherits VerticalLayout {
                     d: b.id == "radix-src" || b.id == "radix-tgt" || b.id == "word" ? Icons.loop : Icons.list;
                     width: 18px;
                     height: 18px;
-                    fill: #ffffffb3;
+                    fill: Look.fg.with-alpha(0.702);
                 }
                 sel-label := Text {
                     visible: b.caption == "" && b.label != "⇄";
                     text: b.label;
-                    color: #ffffff;
+                    color: Look.fg;
                     font-size: 12px;
                     horizontal-alignment: center;
                     vertical-alignment: center;
@@ -315,7 +320,7 @@ component CalcFace inherits VerticalLayout {
                 // line (ink 0–720 of 1100 units, baseline 0.4535em down), so
                 // the row moves up by that much: the same space above and below.
                 property <length> lift: 0.126 * snum.font-size;
-                if sub-prefix != "": Rectangle { width: sp-t.preferred-width; sp-t := Text { text: sub-prefix; font-size: 22px; color: face.memory-shown ? accent.brighter(0.4) : #ffffffcc; vertical-alignment: center; height: parent.height; y: 0.4535 * snum.font-size - 0.388 * 22px - sub-row.lift; } }
+                if sub-prefix != "": Rectangle { width: sp-t.preferred-width; sp-t := Text { text: sub-prefix; font-size: 22px; color: face.memory-shown ? Look.lift(accent, 0.4) : Look.fg.with-alpha(0.8); vertical-alignment: center; height: parent.height; y: 0.4535 * snum.font-size - 0.388 * 22px - sub-row.lift; } }
                 Rectangle {
                     width: snum.preferred-width;
                     snum := Text {
@@ -324,11 +329,11 @@ component CalcFace inherits VerticalLayout {
                         text: face.memory-shown && face.sub-memory != "" ? face.sub-memory : sub-display;
                         font-family: "Digital-7 Mono";
                         font-size: clamp((sub-row.width - 40px - sub-suffix.character-count * 10px) / (max(sub-display.character-count, 1) * 0.55), 16px, 36px);
-                        color: face.memory-shown ? accent.brighter(0.4) : #fffffff5;
+                        color: face.memory-shown ? Look.lift(accent, 0.4) : Look.fg.with-alpha(0.961);
                         vertical-alignment: center;
                     }
                 }
-                if sub-suffix != "": Rectangle { width: ss-t.preferred-width; ss-t := Text { text: sub-suffix; font-size: 16px; color: face.memory-shown ? accent.brighter(0.4) : #ffffffcc; vertical-alignment: center; height: parent.height; y: 0.4535 * snum.font-size - 0.388 * 16px - sub-row.lift; } }
+                if sub-suffix != "": Rectangle { width: ss-t.preferred-width; ss-t := Text { text: sub-suffix; font-size: 16px; color: face.memory-shown ? Look.lift(accent, 0.4) : Look.fg.with-alpha(0.8); vertical-alignment: center; height: parent.height; y: 0.4535 * snum.font-size - 0.388 * 16px - sub-row.lift; } }
             }
         }
 
@@ -714,7 +719,7 @@ export component AppWindow inherits Window {
                         Rectangle {
                             height: 48px;
                             border-radius: 12px;
-                            background: #0000002e;
+                            background: Look.well(0.18);
                             HorizontalLayout {
                                 padding-left: 4px;
                                 padding-right: 4px;
@@ -780,7 +785,7 @@ export component AppWindow inherits Window {
                         }
                     }
 
-                    if wide: Rectangle { width: 1px; background: #ffffff26; }
+                    if wide: Rectangle { width: 1px; background: Look.fg.with-alpha(0.149); }
 
                     // ---- the page: history, settings, help, about ----------
                     page-pane := VerticalLayout {
@@ -795,7 +800,7 @@ export component AppWindow inherits Window {
                         Rectangle {
                             height: 48px;
                             border-radius: 12px;
-                            background: #0000002e;
+                            background: Look.well(0.18);
                             HorizontalLayout {
                                 padding-left: 4px;
                                 padding-right: 4px;
@@ -804,7 +809,7 @@ export component AppWindow inherits Window {
                                 if !wide: VerticalLayout { alignment: center; IconButton { icon: Icons.back; spoken: Txt.back; accent: tint.accent; clicked => { root.press("page:"); fs.focus(); } } }
                                 Text {
                                     text: page-title;
-                                    color: #ffffff;
+                                    color: Look.fg;
                                     font-size: 16px;
                                     vertical-alignment: center;
                                     horizontal-stretch: 1;
@@ -813,7 +818,7 @@ export component AppWindow inherits Window {
                                 if wide && shown-page != "help": VerticalLayout { alignment: center; IconButton { icon: Icons.help; spoken: Txt.help; accent: tint.accent; clicked => { root.press("page:help"); } } }
                                 if wide && shown-page != "about": VerticalLayout { alignment: center; IconButton { icon: Icons.info; spoken: Txt.about; accent: tint.accent; clicked => { root.press("page:about"); } } }
                                 if wide && shown-page != "settings": VerticalLayout { alignment: center; IconButton { icon: Icons.settings; spoken: Txt.settings; accent: tint.accent; clicked => { root.press("page:settings"); } } }
-                                if wide: Rectangle { width: 9px; Rectangle { x: 4px; y: 10px; width: 1px; height: parent.height - 20px; background: #ffffff59; } }
+                                if wide: Rectangle { width: 9px; Rectangle { x: 4px; y: 10px; width: 1px; height: parent.height - 20px; background: Look.fg.with-alpha(0.349); } }
                                 if shown-page == "record": VerticalLayout { alignment: center; IconButton { icon: Icons.search; spoken: Txt.search-history; accent: tint.accent; active: search-shown; clicked => { root.search-shown = !root.search-shown; root.search-edited(root.search-text); if (root.search-shown) { record-list.focus-search(); } else { fs.focus(); } } } }
                                 if shown-page == "record": VerticalLayout { alignment: center; IconButton { icon: Icons.download; spoken: Txt.export-csv; accent: tint.accent; enabled: record-total > 0; clicked => { root.history-action("export", -1, ""); } } }
                                 if shown-page == "record": VerticalLayout { alignment: center; IconButton { icon: Icons.upload; spoken: Txt.import; accent: tint.accent; clicked => { root.history-action("import", -1, ""); } } }
@@ -967,9 +972,9 @@ export component AppWindow inherits Window {
                 width: wide ? parent.width * 0.5 : min(parent.width - 32px, 380px);
                 height: min(parent.height - 80px, tips-col.preferred-height);
                 border-radius: 12px;
-                background: @linear-gradient(160deg, tint.top.with-alpha(0.98) 0%, tint.bottom.with-alpha(0.98) 100%);
+                background: @linear-gradient(160deg, Look.pale(tint.top).with-alpha(0.98) 0%, Look.pale(tint.bottom).with-alpha(0.98) 100%);
                 border-width: 1px;
-                border-color: #ffffff33;
+                border-color: Look.fg.with-alpha(0.2);
                 drop-shadow-blur: 20px;
                 drop-shadow-offset-y: 8px;
                 drop-shadow-color: #00000099;
@@ -988,17 +993,17 @@ export component AppWindow inherits Window {
                         spacing: 8px;
                         HorizontalLayout {
                             spacing: 8px;
-                            Icon { d: Icons.tips; fill: tint.accent.brighter(0.3); }
-                            Text { text: Txt.tips-title; color: #ffffff; font-size: 15px; font-weight: 600; vertical-alignment: center; horizontal-stretch: 1; }
+                            Icon { d: Icons.tips; fill: Look.lift(tint.accent, 0.3); }
+                            Text { text: Txt.tips-title; color: Look.fg; font-size: 15px; font-weight: 600; vertical-alignment: center; horizontal-stretch: 1; }
                             IconButton { width: 30px; height: 30px; icon: Icons.close; spoken: UiTxt.close; accent: tint.accent; clicked => { root.press("tips-close"); fs.focus(); } }
                         }
-                        Rectangle { height: 1px; background: #ffffff26; }
+                        Rectangle { height: 1px; background: Look.fg.with-alpha(0.149); }
                         VerticalLayout {
                             padding-left: 6px;
                             padding-right: 6px;
                             spacing: 8px;
-                            Text { text: tip-title; color: tint.accent.brighter(0.4); font-size: 15px; font-weight: 600; wrap: word-wrap; }
-                            StyledText { text: tip-body; default-color: #ffffffe6; default-font-size: 13px; }
+                            Text { text: tip-title; color: Look.lift(tint.accent, 0.4); font-size: 15px; font-weight: 600; wrap: word-wrap; }
+                            StyledText { text: tip-body; default-color: Look.fg.with-alpha(0.902); default-font-size: 13px; }
                         }
                         HorizontalLayout {
                             spacing: 4px;
@@ -1022,8 +1027,8 @@ export component AppWindow inherits Window {
                                         background: tips-on-start ? tint.accent : transparent;
                                         if tips-on-start: Icon { width: 14px; height: 14px; x: 1px; y: 1px; d: Icons.check; fill: #000000cc; }
                                     }
-                                    Text { text: Txt.show-tips-on-start; color: #ffffffd9; font-size: 12px; vertical-alignment: center; }
-                                    Text { text: tip-page; color: #ffffff80; font-size: 12px; vertical-alignment: center; }
+                                    Text { text: Txt.show-tips-on-start; color: Look.fg.with-alpha(0.851); font-size: 12px; vertical-alignment: center; }
+                                    Text { text: tip-page; color: Look.fg.with-alpha(0.502); font-size: 12px; vertical-alignment: center; }
                                 }
                                 TouchArea { clicked => { root.press("tips-on-start"); } }
                             }
@@ -1092,7 +1097,7 @@ export component AppWindow inherits Window {
                 items: picker-items;
                 current: picker-current;
                 accent: tint.accent;
-                base: @linear-gradient(160deg, tint.top.with-alpha(0.96) 0%, tint.bottom.with-alpha(0.96) 100%);
+                base: @linear-gradient(160deg, Look.pale(tint.top).with-alpha(0.96) 0%, Look.pale(tint.bottom).with-alpha(0.96) 100%);
                 chose(id) => { root.picker-chose(id); if (picker-title == "") { fs.focus(); } }
                 star(id) => { root.picker-star(id); }
                 query-edited(q) => { root.picker-search(q); }

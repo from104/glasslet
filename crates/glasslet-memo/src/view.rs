@@ -115,7 +115,7 @@ pub fn marked_md(text: &str, ranges: &[Range<usize>]) -> String {
             continue;
         }
         esc(&mut out, &text[at..s]);
-        out.push_str("<font color=\"#ffd54f\">**");
+        out.push_str(&format!("<font color=\"{}\">**", glasslet_shell::look::mark()));
         esc(&mut out, &text[s..e]);
         out.push_str("**</font>");
         at = e;

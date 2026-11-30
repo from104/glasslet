@@ -4,6 +4,8 @@
 
 #[cfg(feature = "window")]
 pub mod drag;
+#[cfg(feature = "window")]
+pub mod look;
 pub mod paths;
 pub mod time;
 #[cfg(feature = "window")]

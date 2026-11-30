@@ -127,6 +127,26 @@ fn set_language(code: &str) {
 }
 
 /// The shared glass parts' words (glasslet-ui UiTxt), per window.
+/// The Suite's light-or-dark modes, as words (glasslet_shell::look).
+const LOOK_WORDS: [&str; 3] = ["Follow the desktop", "Light", "Dark"];
+
+/// Alt+D (QCalc's key) and the setting: the next mode for every app.
+fn look_next(app: &Shared) {
+    let m = glasslet_shell::look::next(glasslet_shell::look::current().0);
+    glasslet_shell::look::set_mode(m);
+    app.borrow_mut().toast(t(LOOK_WORDS[m as usize]), 0, "");
+    if app.borrow().list.get_page() == "settings" {
+        refresh_settings(app);
+    }
+}
+
+/// The Suite's light or dark into one window's `Look` (glasslet_shell::look).
+fn look_into(g: Look<'_>) {
+    let (mode, light) = glasslet_shell::look::current();
+    g.set_mode(mode);
+    g.set_system_light(light);
+}
+
 fn ui_words(g: UiTxt<'_>) {
     g.set_close(t("Close").into());
     g.set_menu(t("Menu").into());
@@ -309,6 +329,7 @@ fn apply_on_top(w: &slint::Window, on: bool) {
 fn make_win(app: &Shared, path: &str) -> Option<usize> {
     let ui = MemoWindow::new().ok()?;
     ui_words(ui.global::<UiTxt>());
+    look_into(ui.global::<Look>());
     let id;
     {
         let mut a = app.borrow_mut();
@@ -1020,6 +1041,10 @@ fn memo_command(app: &Shared, id: i32, cmd: &str, anchor: usize, cursor: usize) 
         }
         "help" => {
             show_page(app, "help");
+            return true;
+        }
+        "look" => {
+            look_next(app);
             return true;
         }
         "find" => {
@@ -2034,6 +2059,7 @@ fn refresh_settings(app: &Shared) {
     let mut rows = vec![
         row("lang", "Language", 2, false, lang_name, &[], 0),
         row("view", "How memos show", 2, false, view_name, &[], 0),
+        row("look", "Light or dark", 2, false, t(LOOK_WORDS[glasslet_shell::look::current().0.clamp(0, 2) as usize]), &[], 0),
         row("", "", 0, false, "", &[], 0),
         row("autostart", "Start at login", 1, p.autostart, "", &[], 0),
         row("motion", "Animations", 1, p.motion, "", &[], 0),
@@ -2058,6 +2084,7 @@ fn setting(app: &Shared, id: &str) {
         match key {
             "lang" => Some((["", "ko", "en"].iter().position(|l| *l == a.prefs.lang).unwrap_or(0) + 1) % 3),
             "view" => Some((["live", "auto", "source", "render"].iter().position(|v| *v == a.prefs.view).unwrap_or(0) + 1) % 4),
+            "look" => Some(glasslet_shell::look::next(glasslet_shell::look::current().0) as usize),
             _ => None,
         }
     });
@@ -2076,6 +2103,7 @@ fn setting(app: &Shared, id: &str) {
                     ui_words(b.global::<UiTxt>());
                 }
             }
+            ("look", Some(i)) => glasslet_shell::look::set_mode(i.min(2) as i32),
             ("view", Some(i)) => {
                 a.prefs.view = ["live", "auto", "source", "render"][i.min(3)].into();
                 let v: SharedString = a.prefs.view.clone().into();
@@ -2256,6 +2284,7 @@ fn list_key(app: &Shared, key: &str) -> bool {
         "new" => new_memo(app, None, None),
         "undo" => return undo_delete(app),
         "help" => show_page(app, "help"),
+        "look" => look_next(app),
         _ => return false,
     }
     true
@@ -2451,6 +2480,7 @@ fn open_board(app: &Shared, folder: &str, focus: Option<&str>) {
     if made {
         let Ok(ui) = BoardWindow::new() else { return };
         ui_words(ui.global::<UiTxt>());
+        look_into(ui.global::<Look>());
         {
             let mut a = app.borrow_mut();
             ui.set_motion(a.prefs.motion);
@@ -2810,6 +2840,7 @@ fn wire_board(app: &Shared, ui: &BoardWindow) {
             }
             match what.as_str() {
                 "help" => show_page(&app, "help"),
+                "look" => look_next(&app),
                 "boards" if was_open => {}
                 "boards" => {
                     let a = app.borrow();
@@ -3376,6 +3407,19 @@ fn main() -> Result<(), slint::PlatformError> {
                 && instance::take_raise(&d)
             {
                 show_list(&app, false);
+            }
+        }
+    });
+
+    // Light or dark: the Suite's mode and the desktop's choice, on every window.
+    glasslet_shell::look::follow({
+        let app = app.clone();
+        move |_, _| {
+            let a = app.borrow();
+            look_into(a.list.global::<Look>());
+            a.wins.iter().for_each(|w| look_into(w.ui.global::<Look>()));
+            if let Some(b) = &a.board {
+                look_into(b.global::<Look>());
             }
         }
     });

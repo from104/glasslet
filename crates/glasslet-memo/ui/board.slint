@@ -3,7 +3,7 @@
 // it, the cork to pan; the wheel pans, Ctrl+wheel zooms. Search lights the
 // matching cards and dims the rest; Enter flies to the next one.
 
-import { GlassPanel, MoveHandle, WindowButton, PopupMenu, MenuEntry, ToastStack, Toast, KeyTooltip, Icons, Tint, Tints, UiTxt, Motion } from "@glasslet-ui/shell.slint";
+import { Look, GlassPanel, MoveHandle, WindowButton, PopupMenu, MenuEntry, ToastStack, Toast, KeyTooltip, Icons, Tint, Tints, UiTxt, Motion } from "@glasslet-ui/shell.slint";
 import { Icon } from "@glasslet-ui/pages.slint";
 import { MdView, MdLine, SearchField, MemoIcons } from "parts.slint";
 
@@ -50,9 +50,9 @@ component Card inherits Rectangle {
     opacity: card.dim ? 0.35 : 1;
     animate opacity { duration: root.fade * 1.5; }
     border-radius: 14px * min(1, zoom);
-    background: @linear-gradient(150deg, card.tint.top.with-alpha(0.92) 0%, card.tint.bottom.with-alpha(0.92) 100%);
+    background: @linear-gradient(150deg, Look.pale(card.tint.top).with-alpha(0.92) 0%, Look.pale(card.tint.bottom).with-alpha(0.92) 100%);
     border-width: card.hit || current ? 2px : 1px;
-    border-color: card.hit ? card.tint.accent.brighter(0.6) : current ? #ffffffa0 : #ffffff38;
+    border-color: card.hit ? Look.lift(card.tint.accent, 0.6) : current ? Look.fg.with-alpha(0.627) : Look.fg.with-alpha(0.22);
     animate border-color { duration: Motion.on ? 200ms : 0ms; }
     drop-shadow-blur: lifted ? 22px : card.hit ? 18px : 8px;
     drop-shadow-offset-y: lifted ? 10px : 3px;
@@ -141,7 +141,7 @@ component Card inherits Rectangle {
             x: 4px;
             y: 4px;
             commands: "M 10 0 L 10 10 L 0 10 Z";
-            fill: #ffffff40;
+            fill: Look.fg.with-alpha(0.251);
         }
     }
 }
@@ -241,6 +241,11 @@ export component BoardWindow inherits Window {
         glass-alpha: root.glass-alpha;
 
         keys := FocusScope {
+            capture-key-pressed(e) => {
+                // QCalc Alt+D: light or dark, for the whole Suite (before a field takes it).
+                if (e.modifiers.alt && !e.modifiers.control && e.text.to-lowercase() == "d") { root.header("look", 0, 0); return accept; }
+                return reject;
+            }
             key-pressed(e) => {
                 if (e.text == Key.Escape && root.popup-open) { root.popup-open = false; return accept; }
                 if (e.text == Key.F1) { root.header("help", 0, 0); return accept; }
@@ -268,15 +273,15 @@ export component BoardWindow inherits Window {
                     Rectangle {
                         width: bn.preferred-width + 34px;
                         border-radius: 10px;
-                        background: bt.has-hover || root.popup-open ? #ffffff26 : #ffffff12;
+                        background: bt.has-hover || root.popup-open ? Look.fg.with-alpha(0.149) : Look.fg.with-alpha(0.071);
                         animate background { duration: Motion.on ? 110ms : 0ms; }
                         accessible-role: button;
                         accessible-label: @tr("Boards");
                         HorizontalLayout {
                             padding-left: 10px;
                             spacing: 4px;
-                            bn := Text { text: root.board-name; color: #ffffff; font-size: 13px; font-weight: 600; vertical-alignment: center; }
-                            VerticalLayout { alignment: center; Icon { width: 18px; height: 18px; d: Icons.dropdown; fill: #ffffffc0; } }
+                            bn := Text { text: root.board-name; color: Look.fg; font-size: 13px; font-weight: 600; vertical-alignment: center; }
+                            VerticalLayout { alignment: center; Icon { width: 18px; height: 18px; d: Icons.dropdown; fill: Look.fg.with-alpha(0.753); } }
                         }
                         bt := TouchArea { clicked => { root.header("boards", self.absolute-position.x + 220px, self.absolute-position.y + self.height); } }
                     }
@@ -300,7 +305,7 @@ export component BoardWindow inherits Window {
                                 down => { root.next-hit(true); }
                                 escape => { if (root.popup-open) { root.popup-open = false; return; } root.query = ""; root.search(""); keys.focus(); }
                             }
-                            Text { text: root.hits-text; color: root.tint.accent; font-size: 11px; vertical-alignment: center; }
+                            Text { text: root.hits-text; color: Look.ink(root.tint.accent); font-size: 11px; vertical-alignment: center; }
                             // Matches on other boards: a chip that goes there.
                             if root.others-text != "": Rectangle {
                                 width: ot.preferred-width + 16px;
@@ -311,7 +316,7 @@ export component BoardWindow inherits Window {
                                 accessible-role: button;
                                 accessible-label: ot.text;
                                 accessible-action-default => { root.other-boards(); }
-                                ot := Text { text: root.others-text; color: #ffffff; font-size: 11px; horizontal-alignment: center; vertical-alignment: center; }
+                                ot := Text { text: root.others-text; color: Look.fg; font-size: 11px; horizontal-alignment: center; vertical-alignment: center; }
                                 ott := TouchArea { clicked => { root.other-boards(); } }
                             }
                         }
@@ -320,7 +325,7 @@ export component BoardWindow inherits Window {
                     Rectangle {
                         width: 112px;
                         border-radius: 14px;
-                        background: #ffffff0d;
+                        background: Look.fg.with-alpha(0.051);
                         HorizontalLayout {
                             padding-left: 4px;
                             padding-right: 4px;
@@ -336,7 +341,7 @@ export component BoardWindow inherits Window {
                                 width: 40px;
                                 accessible-role: button;
                                 accessible-label: @tr("Zoom 100%");
-                                Text { text: Math.round(root.zoom * 100) + "%"; color: #ffffffb0; font-size: 11px; horizontal-alignment: center; vertical-alignment: center; }
+                                Text { text: Math.round(root.zoom * 100) + "%"; color: Look.fg.with-alpha(0.69); font-size: 11px; horizontal-alignment: center; vertical-alignment: center; }
                                 TouchArea { clicked => { root.zoom-to(1, board.width / 2, board.height / 2); } }
                             }
                             WindowButton {
@@ -353,7 +358,7 @@ export component BoardWindow inherits Window {
                         spoken: @tr("New memo");
                         accent: root.tint.accent;
                         clicked => { root.header("new", 0, 0); }
-                        Icon { x: 3px; y: 3px; width: 18px; height: 18px; d: MemoIcons.note-add; fill: #ffffffe6; }
+                        Icon { x: 3px; y: 3px; width: 18px; height: 18px; d: MemoIcons.note-add; fill: Look.fg.with-alpha(0.902); }
                     }
                     WindowButton { text: "–"; spoken: UiTxt.minimize; accent: root.tint.accent; clicked => { root.header("minimize", 0, 0); } }
                     WindowButton {
@@ -361,7 +366,7 @@ export component BoardWindow inherits Window {
                         danger: true;
                         accent: root.tint.accent;
                         clicked => { root.header("close", 0, 0); }
-                        Icon { x: 5px; y: 5px; width: 14px; height: 14px; d: Icons.close; fill: #ffffffd9; }
+                        Icon { x: 5px; y: 5px; width: 14px; height: 14px; d: Icons.close; fill: Look.fg.with-alpha(0.851); }
                     }
                 }
 
@@ -372,7 +377,7 @@ export component BoardWindow inherits Window {
                     clip: true;
                     background: @linear-gradient(160deg, #8a6a46e6 0%, #6b4e31e6 55%, #5a4029e6 100%);
                     border-width: 1px;
-                    border-color: #ffffff2a;
+                    border-color: Look.fg.with-alpha(0.165);
                     // The cork's grain: soft light and dark patches.
                     Rectangle {
                         x: -120px; y: -100px; width: 520px; height: 520px;
@@ -440,7 +445,7 @@ export component BoardWindow inherits Window {
                     }
                     if root.cards.length == 0: Text {
                         text: root.has-board ? @tr("No memos on this board. Press + to write one.") : @tr("No boards yet. Make one from ▾ above, or put a memo on a board from its … menu.");
-                        color: #ffffffb0;
+                        color: Look.fg.with-alpha(0.69);
                         font-size: 13px;
                         horizontal-alignment: center;
                         vertical-alignment: center;

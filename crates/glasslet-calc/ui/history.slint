@@ -2,7 +2,7 @@
 // memo, calculation and time; a menu per record, memo editing, search with
 // marked matches, a button back to the top and the text-size FAB.
 
-import { Icons, UiTxt, Tip, Motion, ScrollHint } from "@glasslet-ui/shell.slint";
+import { Look, Icons, UiTxt, Tip, Motion, ScrollHint } from "@glasslet-ui/shell.slint";
 import { Icon, IconButton } from "@glasslet-ui/pages.slint";
 import { Txt, HistoryItem } from "parts.slint";
 
@@ -31,7 +31,7 @@ export component HistoryRow inherits Rectangle {
     accessible-action-default => { root.menu(self.absolute-position.x + self.width / 2, self.absolute-position.y + 20px); }
 
     border-radius: 14px;
-    background: item.picked ? accent.with-alpha(root.hot ? 0.3 : 0.22) : root.hot ? #ffffff12 : #ffffff00;
+    background: item.picked ? accent.with-alpha(root.hot ? 0.3 : 0.22) : root.hot ? Look.fg.with-alpha(0.071) : Look.fg.with-alpha(0.0);
     border-width: item.picked ? 1px : 0px;
     border-color: accent.with-alpha(0.6);
     animate background { duration: Motion.on ? 110ms : 0ms; }
@@ -65,20 +65,20 @@ export component HistoryRow inherits Rectangle {
                 spacing: 2px;
                 if item.memo != "" && !editing: memo-text := StyledText {
                     text: item.memo-st;
-                    default-color: accent;
+                    default-color: Look.ink(accent);
                     default-font-size: text-size * 0.85;
                     horizontal-alignment: right;
                     max-lines: 1;
                 }
                 StyledText {
                     text: item.expr-st;
-                    default-color: #ffffff99;
+                    default-color: Look.fg.with-alpha(0.6);
                     default-font-size: text-size * 0.9;
                     horizontal-alignment: right;
                 }
                 StyledText {
                     text: item.result-st;
-                    default-color: #fffffff2;
+                    default-color: Look.fg.with-alpha(0.949);
                     default-font-size: text-size * 1.25;
                     horizontal-alignment: right;
                 }
@@ -118,14 +118,14 @@ export component HistoryRow inherits Rectangle {
             }
             Rectangle {
                 border-radius: 10px;
-                background: #00000033;
+                background: Look.well(0.2);
                 border-width: 1px;
                 border-color: accent.with-alpha(0.6);
                 memo-input := TextInput {
                     x: 10px;
                     width: parent.width - 20px;
                     text: item.memo;
-                    color: #ffffff;
+                    color: Look.fg;
                     font-size: 13px;
                     vertical-alignment: center;
                     single-line: true;
@@ -188,7 +188,7 @@ export component HistoryRow inherits Rectangle {
             Rectangle { horizontal-stretch: 1; }
             StyledText {
                 text: item.time-st;
-                default-color: #ffffff80;
+                default-color: Look.fg.with-alpha(0.502);
                 default-font-size: max(10px, text-size * 0.75);
                 vertical-alignment: center;
             }
@@ -244,7 +244,7 @@ export component HistoryPanel inherits Rectangle {
     }
     Rectangle {
         border-radius: parent.border-radius;
-        background: @linear-gradient(160deg, #ffffff14 0%, #ffffff05 100%);
+        background: @linear-gradient(160deg, Look.fg.with-alpha(0.078) 0%, Look.fg.with-alpha(0.02) 100%);
     }
 
     VerticalLayout {
@@ -257,13 +257,13 @@ export component HistoryPanel inherits Rectangle {
             Rectangle {
                 height: 30px;
                 border-radius: 10px;
-                background: #00000033;
+                background: Look.well(0.2);
                 border-width: 1px;
-                border-color: search.has-focus ? accent.with-alpha(0.7) : #ffffff26;
+                border-color: search.has-focus ? accent.with-alpha(0.7) : Look.fg.with-alpha(0.149);
                 search := TextInput {
                     x: 10px;
                     width: parent.width - 20px;
-                    color: #ffffff;
+                    color: Look.fg;
                     font-size: 13px;
                     vertical-alignment: center;
                     single-line: true;
@@ -282,7 +282,7 @@ export component HistoryPanel inherits Rectangle {
                 if search.text == "": Text {
                     x: 10px;
                     text: Txt.search;
-                    color: #ffffff66;
+                    color: Look.fg.with-alpha(0.4);
                     font-size: 13px;
                     vertical-alignment: center;
                     height: parent.height;
@@ -321,7 +321,7 @@ export component HistoryPanel inherits Rectangle {
         y: show-search ? 70px : 40px;
         width: parent.width;
         text: searching ? Txt.no-search-result : Txt.no-history;
-        color: #ffffffe6;
+        color: Look.fg.with-alpha(0.902);
         font-size: 18px;
         horizontal-alignment: center;
     }
@@ -338,7 +338,7 @@ export component HistoryPanel inherits Rectangle {
         accessible-role: button;
         accessible-label: Txt.scroll-to-top;
         accessible-action-default => { root.scroll-to(true); }
-        Icon { x: 9px; y: 9px; d: Icons.publish; fill: #ffffff; }
+        Icon { x: 9px; y: 9px; d: Icons.publish; fill: Look.fg; }
         TouchArea { clicked => { root.scroll-to(true); } }
     }
     // QCalc's text-size FAB, bottom left: opens − and + above it.
@@ -348,13 +348,13 @@ export component HistoryPanel inherits Rectangle {
         width: 32px;
         height: 32px;
         border-radius: 16px;
-        background: #ffffff2e;
+        background: Look.fg.with-alpha(0.18);
         opacity: b.on ? 1 : 0.4;
         accessible-role: button;
         accessible-label: b.spoken;
         accessible-enabled: b.on;
         accessible-action-default => { if (b.on) { root.action(b.id, -1, ""); } }
-        Icon { x: 5px; y: 5px; d: b.icon; fill: #ffffff; }
+        Icon { x: 5px; y: 5px; d: b.icon; fill: Look.fg; }
         TouchArea { enabled: b.on; clicked => { root.action(b.id, -1, ""); } }
     }
     Rectangle {
@@ -369,7 +369,7 @@ export component HistoryPanel inherits Rectangle {
         accessible-role: button;
         accessible-label: Txt.text-size;
         accessible-action-default => { root.fab-open = !root.fab-open; }
-        Icon { x: 9px; y: 9px; d: Icons.format-size; fill: #ffffff; }
+        Icon { x: 9px; y: 9px; d: Icons.format-size; fill: Look.fg; }
         TouchArea { clicked => { root.fab-open = !root.fab-open; } }
     }
 }

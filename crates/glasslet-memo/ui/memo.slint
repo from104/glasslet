@@ -500,10 +500,12 @@ export component MemoWindow inherits Window {
             }
             // The left margin of the source: a press selects the whole line,
             // a drag selects lines.
+            // It reaches one letter (14 px) into the text: the band left of
+            // the body is mostly the window's resize edge.
             if root.show-source: TouchArea {
                 x: 0;
                 y: body.y;
-                width: body.x + 1px;
+                width: body.x + 14px;
                 height: body.height;
                 mouse-cursor: MouseCursor.default;
                 pointer-event(e) => {

@@ -1,6 +1,6 @@
 //! A board's layout: `<folder>/.glasslet/board.json`, keyed by file name.
 //!
-//! `{"v":1, "bg":"cork", "zoom":1, "pan":[0,0], "cards":{"a.md":{"x":120,
+//! `{"v":1, "bg":"autumn", "zoom":1, "pan":[0,0], "cards":{"a.md":{"x":120,
 //! "y":80,"w":240,"h":180,"z":3,"tint":"ocean","view":"render"}}}`.
 //! Keys this version does not know are kept as they were.
 
@@ -9,6 +9,9 @@ use std::collections::BTreeMap;
 
 /// The board file's format version.
 pub const VERSION: i64 = 1;
+
+/// A board's colour when its file names none (or the old "cork").
+pub const DEFAULT_BG: &str = "autumn";
 
 /// A card's size when nothing else is known (also a new memo window's).
 pub const CARD_W: f64 = 240.0;
@@ -81,7 +84,7 @@ pub struct Board {
 
 impl Default for Board {
     fn default() -> Self {
-        Board { bg: "cork".into(), zoom: 1.0, pan: (0.0, 0.0), cards: BTreeMap::new(), other: Map::new() }
+        Board { bg: DEFAULT_BG.into(), zoom: 1.0, pan: (0.0, 0.0), cards: BTreeMap::new(), other: Map::new() }
     }
 }
 
@@ -125,11 +128,12 @@ impl Board {
         serde_json::to_string_pretty(&Value::Object(o)).unwrap_or_default() + "\n"
     }
 
-    /// The board's own colour (MEMO-DESIGN §2): `bg` is "cork" or one of
-    /// the memo tints. A value this version does not know (a later
-    /// background) is kept in the file and shown as cork.
-    pub fn bg_tint(&self) -> Option<&'static str> {
-        glasslet_shell::tint::canonical(&self.bg)
+    /// The board's own colour (MEMO-DESIGN §2): one of the memo tints. The
+    /// old "cork" (gone since the board became a big memo), a missing `bg`
+    /// or a value this version does not know is shown as autumn, the
+    /// cork's glass; an unknown value is kept in the file as written.
+    pub fn bg_tint(&self) -> &'static str {
+        glasslet_shell::tint::canonical(&self.bg).unwrap_or(DEFAULT_BG)
     }
 
     /// The highest z, so a card brought forward goes above all others.
@@ -195,16 +199,16 @@ mod tests {
     }
 
     #[test]
-    fn bg_is_cork_or_a_tint() {
-        // Old files (no bg, or cork) stay cork.
-        assert_eq!(Board::parse("{}").bg_tint(), None);
-        assert_eq!(Board::parse(r#"{"bg":"cork"}"#).bg_tint(), None);
+    fn bg_is_a_tint() {
+        // Old files (no bg, or the cork that is gone) show autumn.
+        assert_eq!(Board::parse("{}").bg_tint(), "autumn");
+        assert_eq!(Board::parse(r#"{"bg":"cork"}"#).bg_tint(), "autumn");
         let b = Board::parse(r#"{"bg":"ocean"}"#);
-        assert_eq!(b.bg_tint(), Some("ocean"));
+        assert_eq!(b.bg_tint(), "ocean");
         assert_eq!(Board::parse(&b.to_json()).bg, "ocean");
-        // Unknown: kept as written, shown as cork.
+        // Unknown: kept as written, shown as autumn.
         let later = Board::parse(r#"{"bg":"dots"}"#);
-        assert_eq!((later.bg.as_str(), later.bg_tint()), ("dots", None));
+        assert_eq!((later.bg.as_str(), later.bg_tint()), ("dots", "autumn"));
         assert!(later.to_json().contains("\"bg\": \"dots\""));
     }
 

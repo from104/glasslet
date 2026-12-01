@@ -71,6 +71,10 @@ pub struct Prefs {
     /// Animations (off = instant, for those who prefer less motion).
     pub motion: bool,
     pub list: Geometry,
+    /// The list window's tint (one of the six) and glass opacity, 0.5–1
+    /// (None: the app's default): as a memo window's.
+    pub list_tint: String,
+    pub list_alpha: Option<f64>,
     pub board: Geometry,
     /// The board window's glass opacity, 0.5–1 (None: the app's default),
     /// and always on top: as a memo window's.
@@ -93,6 +97,8 @@ impl Default for Prefs {
             data_dir: String::new(),
             motion: true,
             list: Geometry::default(),
+            list_tint: "grey".into(),
+            list_alpha: None,
             board: Geometry::default(),
             board_alpha: None,
             board_on_top: false,
@@ -141,6 +147,8 @@ impl Prefs {
         p.data_dir = s(&o, "dataDir").unwrap_or_default();
         p.motion = b(&o, "motion").unwrap_or(true);
         p.list = geom_from(o.get("list"));
+        p.list_tint = o.get("list").and_then(|v| v.get("tint")).and_then(Value::as_str).and_then(glasslet_shell::tint::canonical).unwrap_or("grey").into();
+        p.list_alpha = o.get("list").and_then(|v| v.get("alpha")).and_then(Value::as_f64).map(|a| a.clamp(0.5, 1.0));
         p.board = geom_from(o.get("board"));
         p.board_folder = o.get("board").and_then(|v| v.get("folder")).and_then(Value::as_str).unwrap_or("").into();
         p.board_alpha = o.get("board").and_then(|v| v.get("alpha")).and_then(Value::as_f64).map(|a| a.clamp(0.5, 1.0));
@@ -182,6 +190,10 @@ impl Prefs {
         o.insert("motion".into(), json!(self.motion));
         let mut l = Map::new();
         geom_into(&mut l, self.list);
+        l.insert("tint".into(), json!(self.list_tint));
+        if let Some(a) = self.list_alpha {
+            l.insert("alpha".into(), json!((a * 100.0).round() / 100.0));
+        }
         o.insert("list".into(), Value::Object(l));
         let mut b = Map::new();
         geom_into(&mut b, self.board);
@@ -231,6 +243,8 @@ mod tests {
         let mut p = Prefs { lang: "ko".into(), autostart: false, ..Prefs::default() };
         p.list = Geometry { pos: Some((10, -20)), size: Some((336, 640)) };
         p.board_folder = "업무".into();
+        p.list_tint = "forest".into();
+        p.list_alpha = Some(0.8);
         p.board_alpha = Some(0.7);
         p.board_on_top = true;
         p.memos.insert("a.md".into(), MemoPrefs { state: WinState::Hidden, pos: Some((5, 6)), size: Some((240, 180)), on_top: true, monitor: Some(("DP-1".into(), (12.0, 34.0))), alpha: Some(0.65) });

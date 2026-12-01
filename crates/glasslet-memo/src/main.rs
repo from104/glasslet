@@ -129,10 +129,10 @@ fn set_language(code: &str) {
 }
 
 /// The shared glass parts' words (glasslet-ui UiTxt), per window.
-/// The Suite's light-or-dark modes, as words (glasslet_shell::look).
+/// The light-or-dark modes, as words (glasslet_shell::look).
 const LOOK_WORDS: [&str; 3] = ["Follow the desktop", "Light", "Dark"];
 
-/// Alt+D (QCalc's key) and the setting: the next mode for every app.
+/// Alt+D (QCalc's key) and the setting: the next mode, for Memo only.
 fn look_next(app: &Shared) {
     let m = glasslet_shell::look::next(glasslet_shell::look::current().0);
     glasslet_shell::look::set_mode(m);
@@ -142,7 +142,7 @@ fn look_next(app: &Shared) {
     }
 }
 
-/// The Suite's light or dark into one window's `Look` (glasslet_shell::look).
+/// Memo's light or dark into one window's `Look` (glasslet_shell::look).
 fn look_into(g: Look<'_>) {
     let (mode, light) = glasslet_shell::look::current();
     g.set_mode(mode);
@@ -2147,6 +2147,7 @@ fn setting(app: &Shared, id: &str) {
                 a.prefs.lang = ["", "ko", "en"][i.min(2)].into();
                 set_language(&a.prefs.lang.clone());
                 ui_words(a.list.global::<UiTxt>());
+                a.list.set_tint_names(tint_names());
                 a.wins.iter().for_each(|w| {
                     ui_words(w.ui.global::<UiTxt>());
                     w.ui.set_tint_names(tint_names());
@@ -2343,6 +2344,13 @@ fn list_key(app: &Shared, key: &str) -> bool {
     true
 }
 
+/// The list window's tint, from the prefs (with its pick on the glass bar).
+fn list_tint_into(a: &App) {
+    let name = a.prefs.list_tint.as_str();
+    a.list.set_tint(a.tint_of(name));
+    a.list.set_tint_pick(glasslet_memo_core::TINTS.iter().position(|t| *t == name).map_or(0, |i| i as i32));
+}
+
 fn wire_list(app: &Shared) {
     let ui = app.borrow().list.clone_strong();
     wire_os_modifiers(&ui, {
@@ -2351,11 +2359,34 @@ fn wire_list(app: &Shared) {
             if let Some(ui) = weak.upgrade() {
                 ui.set_popup_open(false);
                 ui.set_menu_open(false);
+                ui.set_glass_open(false);
             }
         }
     });
     let weak = Rc::downgrade(app);
     let up = move || weak.upgrade();
+    // The list's own colour and opacity (settings.json `list`), as a memo's.
+    ui.on_colour_chosen({
+        let up = up.clone();
+        move |i| {
+            let Some(app) = up() else { return };
+            let Some(name) = usize::try_from(i).ok().and_then(|k| glasslet_memo_core::TINTS.get(k)) else { return };
+            let mut a = app.borrow_mut();
+            a.prefs.list_tint = (*name).into();
+            a.save_prefs();
+            list_tint_into(&a);
+        }
+    });
+    ui.on_alpha_chosen({
+        let up = up.clone();
+        move |alpha| {
+            if let Some(app) = up() {
+                let mut a = app.borrow_mut();
+                a.prefs.list_alpha = Some(f64::from(alpha));
+                a.save_prefs();
+            }
+        }
+    });
     ui.on_search({
         let up = up.clone();
         move |_| {
@@ -2671,14 +2702,13 @@ fn refresh_board(app: &Shared) {
     a.board_others = others.first().cloned();
     let name = if folder.is_empty() { t("No boards yet").to_string() } else { folder.replace('/', " › ") };
     ui.set_board_name(name.into());
-    // The board's own colour: cork (autumn glass) or a memo tint.
-    let bg = if folder.is_empty() { None } else { a.store.board_mut(&folder).bg_tint() };
-    let tint = a.tint_of(bg.unwrap_or("autumn"));
+    // The board's own colour: a memo tint (autumn when none is set).
+    let bg = if folder.is_empty() { glasslet_memo_core::board::DEFAULT_BG } else { a.store.board_mut(&folder).bg_tint() };
+    let tint = a.tint_of(bg);
     if ui.get_tint() != tint {
         ui.set_tint(tint);
     }
-    ui.set_cork(bg.is_none());
-    ui.set_tint_pick(bg.and_then(|n| glasslet_memo_core::TINTS.iter().position(|t| *t == n)).map_or(-1, |i| i as i32));
+    ui.set_tint_pick(glasslet_memo_core::TINTS.iter().position(|t| *t == bg).map_or(0, |i| i as i32));
     ui.set_has_board(!folder.is_empty());
     let model = a.board_model.clone();
     let same = model.row_count() == cards.len() && cards.iter().enumerate().all(|(i, c)| model.row_data(i).is_some_and(|r| r.path == c.path));
@@ -2881,8 +2911,8 @@ fn wire_board(app: &Shared, ui: &BoardWindow) {
                 if folder.is_empty() {
                     return;
                 }
-                let bg = usize::try_from(i).ok().and_then(|k| glasslet_memo_core::TINTS.get(k)).map_or("cork", |n| n);
-                a.store.board_mut(&folder).bg = bg.into();
+                let Some(bg) = usize::try_from(i).ok().and_then(|k| glasslet_memo_core::TINTS.get(k)) else { return };
+                a.store.board_mut(&folder).bg = (*bg).into();
                 let _ = a.store.save_board(&folder);
             }
             refresh_board(&app);
@@ -3565,7 +3595,13 @@ fn main() -> Result<(), slint::PlatformError> {
     };
     let tints: Vec<Tint> = list.global::<Tints>().get_all().iter().collect();
     let memo_tints: Vec<Tint> = glasslet_memo_core::TINTS.iter().map(|n| view::tint_named(&tints, n)).collect();
-    list.set_tint(view::tint_named(&tints, "grey"));
+    list.set_tint(view::tint_named(&tints, &prefs.list_tint));
+    list.set_tint_pick(glasslet_memo_core::TINTS.iter().position(|t| *t == prefs.list_tint).map_or(0, |i| i as i32));
+    list.set_memo_tints(ModelRc::new(VecModel::from(memo_tints.clone())));
+    list.set_tint_names(tint_names());
+    if let Some(alpha) = prefs.list_alpha {
+        list.set_glass_alpha(alpha as f32);
+    }
     list.set_motion(prefs.motion);
     if let Some((w, h)) = prefs.list.size {
         list.window().set_size(slint::LogicalSize::new(w as f32, h as f32));
@@ -3734,8 +3770,8 @@ fn main() -> Result<(), slint::PlatformError> {
         }
     });
 
-    // Light or dark: the Suite's mode and the desktop's choice, on every window.
-    glasslet_shell::look::follow({
+    // Light or dark: Memo's own mode and the desktop's choice, on every window.
+    glasslet_shell::look::follow("memo", {
         let app = app.clone();
         move |_, _| {
             let a = app.borrow();

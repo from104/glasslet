@@ -40,10 +40,10 @@ thread_local! {
     static MEMORY_TIMER: slint::Timer = slint::Timer::default();
 }
 
-/// The Suite's light-or-dark modes, as words (glasslet_shell::look).
+/// The light-or-dark modes, as words (glasslet_shell::look).
 const LOOK_WORDS: [&str; 3] = ["Follow the desktop", "Light", "Dark"];
 
-/// Alt+D and the setting: the next mode, saved for every app and shown now.
+/// Alt+D and the setting: the next mode, saved for Calc only and shown now.
 fn look_next() {
     use glasslet_shell::look;
     let m = look::next(look::current().0);
@@ -1413,7 +1413,7 @@ fn key_id(text: &str, ctrl: bool, alt: bool, shift: Shift, mode: Mode) -> Option
         (false, false, "\u{f708}") => "tips",
         (false, false, "\u{1b}") => "close-page",
         (false, true, "t") => "pin",
-        // QCalc Alt+D: the desktop's look → light → dark (Suite-wide).
+        // QCalc Alt+D: the desktop's look → light → dark (this app only).
         (false, true, "d" | "D") => "look",
         (false, true, "i") => "toggle-init",
         (false, true, "n") => "toggle-per-mode",
@@ -1896,7 +1896,7 @@ fn setting_rows(app: &App) -> Vec<SettingRow> {
         gap(),
         row("added-label", "Show button added label (;)", 1, p.show_added_label, "", &[], 0, true),
         row("animations", "Screen transitions", 1, p.animations, "", &[], 0, true),
-        // The Suite's look, as Alt+D sets it (shared by every app).
+        // Calc's own look, as Alt+D sets it (each app keeps its own).
         row("look", "Light or dark (Alt-D)", 2, false, t(LOOK_WORDS[glasslet_shell::look::current().0.clamp(0, 2) as usize]), &[], 0, true),
     ];
     match app.mode() {
@@ -2612,10 +2612,10 @@ fn main() -> Result<(), slint::PlatformError> {
             slint::winit_030::EventResult::Propagate
         });
     }
-    // Light or dark: the Suite's mode and the desktop's choice.
+    // Light or dark: Calc's own mode and the desktop's choice.
     {
         let weak = ui.as_weak();
-        glasslet_shell::look::follow(move |mode, light| {
+        glasslet_shell::look::follow("calc", move |mode, light| {
             if let Some(ui) = weak.upgrade() {
                 let g = ui.global::<Look>();
                 g.set_mode(mode);

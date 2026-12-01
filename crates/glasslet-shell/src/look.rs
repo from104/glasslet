@@ -1,7 +1,9 @@
 //! Light or dark (docs/LIGHT-THEME-DESIGN.md).
 //!
-//! The mode (auto, light, dark) is one choice for the whole Suite, in the
-//! file `look` at the config root, so Calc, Memo and Clock change together.
+//! The mode (auto, light, dark) is each app's own choice, in the file `look`
+//! in that app's config folder (`calc/look`, `memo/look`), so Calc can be
+//! dark while Memo is light. The Suite once kept one shared `look` at the
+//! config root; an app with no file of its own starts from that one.
 //! Auto follows the desktop: the xdg desktop portal's
 //! `org.freedesktop.appearance` `color-scheme` (1 dark, 2 light, 0 none).
 //! Slint reads that too but shows it only through std-widgets' `Palette`, so
@@ -12,6 +14,7 @@
 
 use std::cell::RefCell;
 use std::path::PathBuf;
+use std::sync::OnceLock;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::mpsc;
 use std::time::Duration;
@@ -26,8 +29,33 @@ pub const DARK: i32 = 2;
 const NS: &str = "org.freedesktop.appearance";
 const KEY: &str = "color-scheme";
 
+// The app whose mode this process keeps (set by `follow`).
+static APP: OnceLock<String> = OnceLock::new();
+
 fn file() -> Option<PathBuf> {
+    let app = APP.get()?;
+    crate::paths::config_root().map(|r| r.join(app).join("look"))
+}
+
+/// The Suite's old shared file (before each app kept its own).
+fn shared_file() -> Option<PathBuf> {
     crate::paths::config_root().map(|r| r.join("look"))
+}
+
+/// An app with no `look` of its own takes the old shared one's word, once.
+fn seed() {
+    if let (Some(own), Some(old)) = (file(), shared_file()) {
+        seed_from(&own, &old);
+    }
+}
+
+fn seed_from(own: &std::path::Path, old: &std::path::Path) {
+    if own.exists() {
+        return;
+    }
+    if let Ok(word) = std::fs::read_to_string(old) {
+        let _ = crate::paths::write_atomic(own, &format!("{}\n", ["auto", "light", "dark"][parse(&word) as usize]));
+    }
 }
 
 fn parse(s: &str) -> i32 {
@@ -38,19 +66,20 @@ fn parse(s: &str) -> i32 {
     }
 }
 
-/// The Suite's mode, from its file (auto when there is none).
+/// This app's mode, from its file (auto when there is none).
 pub fn mode() -> i32 {
     file().and_then(|f| std::fs::read_to_string(f).ok()).map_or(AUTO, |s| parse(&s))
 }
 
-/// Saves the mode for every app and applies it here (through `follow`'s
-/// `apply`); the other apps pick it up within a second.
+/// Saves this app's mode and applies it to its windows (through `follow`'s
+/// `apply`). Other apps keep theirs.
 pub fn set_mode(m: i32) {
     if let Some(f) = file() {
         let word = ["auto", "light", "dark"][m.clamp(0, 2) as usize];
         let _ = crate::paths::write_atomic(&f, &format!("{word}\n"));
     }
-    // This app's windows now (after `follow`), the others from the file.
+    // This app's windows now (after `follow`); another copy of the same app
+    // follows the file.
     if store(Some(m), None) {
         changed();
     }
@@ -103,12 +132,15 @@ fn changed() {
     });
 }
 
-/// Call once on the UI thread, after the first window exists. `apply(mode,
+/// Call once on the UI thread, after the first window exists, with the app's
+/// config folder name (`"calc"`, `"memo"`). `apply(mode,
 /// system_light)` runs now and on every change, on the UI thread; it should
 /// set `Look.mode` and `Look.system-light` on every open window (new windows
 /// take `current()`). Waits at most 150 ms for the desktop's answer, so the
 /// first frame is already in the right colours.
-pub fn follow(apply: impl Fn(i32, bool) + 'static) {
+pub fn follow(app: &str, apply: impl Fn(i32, bool) + 'static) {
+    let _ = APP.set(app.to_owned());
+    seed();
     store(Some(mode()), None);
     let (tx, rx) = mpsc::channel::<()>();
     if let Some(v) = std::env::var_os("GLASSLET_SYSTEM_LOOK") {
@@ -122,7 +154,8 @@ pub fn follow(apply: impl Fn(i32, bool) + 'static) {
     let (m, l) = current();
     apply(m, l);
     APPLY.with(|a| *a.borrow_mut() = Some(Box::new(apply)));
-    // Another app changed the mode: look at the file's time once a second.
+    // Another copy of this app changed the mode: look at the file's time
+    // once a second.
     let _ = std::thread::Builder::new().name("glasslet-look-file".into()).spawn(|| {
         let mut seen = file().and_then(|f| crate::paths::mtime(&f));
         loop {
@@ -193,5 +226,28 @@ mod tests {
         assert_eq!(parse("dark"), DARK);
         assert_eq!(parse("?"), AUTO);
         assert_eq!(next(DARK), AUTO);
+    }
+
+    #[test]
+    fn own_file_starts_from_the_shared_one() {
+        let dir = std::env::temp_dir().join(format!("glasslet-look-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let old = dir.join("look");
+        std::fs::write(&old, "light\n").unwrap();
+        let calc = dir.join("calc").join("look");
+        seed_from(&calc, &old);
+        assert_eq!(parse(&std::fs::read_to_string(&calc).unwrap()), LIGHT);
+        // Once it has its own, the shared file no longer speaks for it.
+        std::fs::write(&calc, "dark\n").unwrap();
+        std::fs::write(&old, "auto\n").unwrap();
+        seed_from(&calc, &old);
+        assert_eq!(parse(&std::fs::read_to_string(&calc).unwrap()), DARK);
+        // No shared file: no own file either (auto).
+        let memo = dir.join("memo").join("look");
+        std::fs::remove_file(&old).unwrap();
+        seed_from(&memo, &old);
+        assert!(!memo.exists());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

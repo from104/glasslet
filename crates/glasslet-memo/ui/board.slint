@@ -5,7 +5,7 @@
 
 import { Look, GlassPanel, MoveHandle, WindowButton, PopupMenu, MenuEntry, ToastStack, Toast, KeyTooltip, Icons, Tint, Tints, UiTxt, Motion } from "@glasslet-ui/shell.slint";
 import { Icon } from "@glasslet-ui/pages.slint";
-import { MdView, MdLine, SearchField, MemoIcons, ColourBar, Cork } from "parts.slint";
+import { MdView, MdLine, SearchField, MemoIcons, ColourBar } from "parts.slint";
 
 export struct CardItem {
     path: string,
@@ -182,14 +182,13 @@ export component BoardWindow inherits Window {
     preferred-width: 900px;
     preferred-height: 620px;
 
-    // The board's own colour, as a memo's (docs/MEMO-BOARD.md): the cork, or
-    // one of the memo tints. `tint` is the window's glass (autumn on cork).
+    // The board's own colour, as a memo's (docs/MEMO-BOARD.md): one of the
+    // memo tints, which is also the window's glass.
     in property <Tint> tint: Tints.all[0];
-    in property <bool> cork: true;
     in property <[Tint]> memo-tints;
     in property <[string]> tint-names;
-    // Which of `memo-tints` (-1: the cork).
-    in property <int> tint-pick: -1;
+    // Which of `memo-tints`.
+    in property <int> tint-pick: 0;
     in-out property <float> glass-alpha: 0.86;
     in property <bool> on-top;
     // The glass bar (colour and opacity), under its band button.
@@ -451,30 +450,28 @@ export component BoardWindow inherits Window {
                     }
                 }
 
-                // The board: cork, or a memo's colour one shade deeper than
-                // its cards (they lie on it), like a big memo.
+                // The board: a memo's colour one shade deeper than its cards
+                // (they lie on it), like a big memo.
                 board := Rectangle {
                     vertical-stretch: 1;
                     border-radius: 14px;
                     clip: true;
-                    background: root.cork
-                        ? (Look.light ? @linear-gradient(160deg, #eadbbde6 0%, #dfc9a2e6 55%, #d6bd92e6 100%) : @linear-gradient(160deg, #8a6a46e6 0%, #6b4e31e6 55%, #5a4029e6 100%))
-                        : (Look.light ? @linear-gradient(160deg, root.tint.note.darker(0.1).with-alpha(0.92) 0%, root.tint.note.darker(0.16).with-alpha(0.92) 100%)
-                                      : @linear-gradient(160deg, root.tint.top.darker(0.55).with-alpha(0.9) 0%, root.tint.bottom.darker(0.65).with-alpha(0.9) 100%));
+                    background: Look.light ? @linear-gradient(160deg, root.tint.note.darker(0.1).with-alpha(0.92) 0%, root.tint.note.darker(0.16).with-alpha(0.92) 100%)
+                                           : @linear-gradient(160deg, root.tint.top.darker(0.55).with-alpha(0.9) 0%, root.tint.bottom.darker(0.65).with-alpha(0.9) 100%);
                     border-width: 1px;
                     border-color: Look.fg.with-alpha(0.165);
-                    // Grain (cork) or light spots (glass): soft light and dark patches.
+                    // Light spots on the glass: soft light and dark patches.
                     Rectangle {
                         x: -120px; y: -100px; width: 520px; height: 520px;
-                        background: root.cork ? @radial-gradient(circle, #c9a27255 0%, #c9a27200 70%) : @radial-gradient(circle, root.tint.spot-a.with-alpha(Look.light ? 0.12 : 0.3) 0%, root.tint.spot-a.with-alpha(0) 70%);
+                        background: @radial-gradient(circle, root.tint.spot-a.with-alpha(Look.light ? 0.12 : 0.3) 0%, root.tint.spot-a.with-alpha(0) 70%);
                     }
                     Rectangle {
                         x: parent.width - 380px; y: parent.height - 360px; width: 560px; height: 560px;
-                        background: root.cork ? @radial-gradient(circle, (Look.light ? #a07a4a30 : #3a281855) 0%, #3a281800 70%) : @radial-gradient(circle, (Look.light ? #00000000 : #00000022) 0%, #00000000 70%);
+                        background: @radial-gradient(circle, (Look.light ? #00000000 : #00000022) 0%, #00000000 70%);
                     }
                     Rectangle {
                         x: parent.width * 0.45; y: -160px; width: 420px; height: 420px;
-                        background: root.cork ? @radial-gradient(circle, #e0bb8a30 0%, #e0bb8a00 70%) : @radial-gradient(circle, root.tint.spot-c.with-alpha(Look.light ? 0.08 : 0.18) 0%, root.tint.spot-c.with-alpha(0) 70%);
+                        background: @radial-gradient(circle, root.tint.spot-c.with-alpha(Look.light ? 0.08 : 0.18) 0%, root.tint.spot-c.with-alpha(0) 70%);
                     }
                     // Pan by dragging the cork; the wheel pans, Ctrl zooms.
                     pan := TouchArea {
@@ -567,8 +564,6 @@ export component BoardWindow inherits Window {
                 tints: root.memo-tints;
                 names: root.tint-names;
                 pick: root.tint-pick;
-                cork: true;
-                cork-name: @tr("Cork");
                 glass-alpha <=> root.glass-alpha;
                 chose(i) => { root.colour-chosen(i); }
                 alpha-chosen(a) => { root.alpha-chosen(a); }

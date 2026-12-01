@@ -21,7 +21,7 @@ Glasslet은 Rust와 [Slint](https://slint.dev)로 만든 네이티브 프로그�
 | 앱 | 실행 파일 | 하는 일 | 상태 |
 |---|---|---|---|
 | [Glasslet Calc](crates/glasslet-calc/README-ko.md) | `glasslet-calc` | [QCalc](https://github.com/from104/qcalc)의 후속작. 계산·단위·환율·진법·수식 다섯 계산기, 64자리 정밀도, 기록 | 동작함, QCalc 0.13.7 기능 전부 |
-| [Glasslet Memo](crates/glasslet-memo/README-ko.md) | `glasslet-memo` | 바탕화면의 유리 스티커 메모. md 파일로 저장하고, 목록·코르크 보드·휴지통이 있어요 | v0.1, 만드는 중 |
+| [Glasslet Memo](crates/glasslet-memo/README-ko.md) | `glasslet-memo` | 바탕화면의 유리 스티커 메모. md 파일로 저장하고, 목록·보드·휴지통이 있어요 | v0.1, 만드는 중 |
 | [glasslet-cli](crates/glasslet-cli/README-ko.md) | `glasslet-cli` | 스크립트용 명령줄 도구 하나에 앱마다 하위 명령 | `calc` 동작, 나머지는 앱과 함께 |
 | Glasslet Clock | `glasslet-clock` | 트레이에 사는 시계·알람·타이머 | 설계만 ([CLOCK-DESIGN.md](docs/CLOCK-DESIGN.md)) |
 | Glasslet Day, Todo | | 일정과 할 일 | 계획만 ([SUITE-PLAN.md](docs/SUITE-PLAN.md)) |

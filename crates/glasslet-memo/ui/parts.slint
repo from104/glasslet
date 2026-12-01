@@ -414,25 +414,9 @@ export component Swatch inherits Rectangle {
     st := TouchArea { x: -1px; y: -1px; width: parent.width + 2px; height: parent.height + 2px; enabled: root.enabled; clicked => { root.clicked(); } }
 }
 
-// The board's cork, as a swatch and a surface: brown cork on dark glass,
-// pale cork board on light glass (its `note`).
-export global Cork {
-    out property <Tint> tint: {
-        name: "cork",
-        top: #8a6a46,
-        bottom: #5a4029,
-        spot-a: #c9a272,
-        spot-b: #3a2818,
-        spot-c: #e0bb8a,
-        accent: #ffb74d,
-        note: #e3cfa8,
-    };
-}
-
 // The glass bar of a memo or the board: colours, then the opacity
 // (50–100 %: below that, text on a white desktop is unreadable). Shown under
-// its band button; the window places it. With `cork`, the board's cork comes
-// first (pick -1).
+// its band button; the window places it.
 export component ColourBar inherits Rectangle {
     in property <Tint> tint;
     in property <duration> fade;
@@ -440,10 +424,8 @@ export component ColourBar inherits Rectangle {
     in property <[Tint]> tints;
     in property <[string]> names;
     in property <int> pick;
-    in property <bool> cork;
-    in property <string> cork-name;
     in-out property <float> glass-alpha;
-    // A colour was pressed: its index in `tints`, or -1 for the cork.
+    // A colour was pressed: its index in `tints`.
     callback chose(int);
     // The opacity was set (on release, or by a key).
     callback alpha-chosen(float);
@@ -472,13 +454,6 @@ export component ColourBar inherits Rectangle {
         height: 40px;
         padding: 7px;
         spacing: 5px;
-        if root.cork: Swatch {
-            enabled: root.open;
-            tint: Cork.tint;
-            current: root.pick < 0;
-            spoken: root.cork-name;
-            clicked => { root.chose(-1); }
-        }
         for t[i] in root.tints: Swatch {
             enabled: root.open;
             tint: t;

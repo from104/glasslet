@@ -4,7 +4,7 @@
 
 import { Look, ScrollHint, GlassPanel, MoveHandle, WindowButton, PopupMenu, MenuEntry, WindowMenu, WindowMenuItem, ToastStack, Toast, ConfirmDialog, KeyTooltip, Icons, Tint, Tints, UiTxt, Motion } from "@glasslet-ui/shell.slint";
 import { Icon, IconButton, SettingsPage, SettingRow } from "@glasslet-ui/pages.slint";
-import { SearchField, MemoIcons } from "parts.slint";
+import { SearchField, MemoIcons, ColourBar } from "parts.slint";
 
 // A row of the list: kind 0 memo, 1 board heading.
 export struct ListItem {
@@ -125,7 +125,14 @@ export component ListWindow inherits Window {
     preferred-height: 600px;
 
     in property <Tint> tint: Tints.all[5]; // grey
-    in property <float> glass-alpha: 0.86;
+    in-out property <float> glass-alpha: 0.86;
+    // The list's own colour and opacity, as a memo window's (its glass bar).
+    in property <[Tint]> memo-tints;
+    in property <[string]> tint-names;
+    in property <int> tint-pick: 5;
+    in-out property <bool> glass-open;
+    callback colour-chosen(int);
+    callback alpha-chosen(float);
     in property <bool> motion: true;
     in property <[ListItem]> items;
     in property <string> count;
@@ -159,9 +166,10 @@ export component ListWindow inherits Window {
     in-out property <bool> menu-open;
     // A press on the title row or an empty edge closes the pop-ups (기현님).
     function dismiss-popups() {
-        if (root.menu-open || root.popup-open) {
+        if (root.menu-open || root.popup-open || root.glass-open) {
             root.menu-open = false;
             root.popup-open = false;
+            root.glass-open = false;
             keys.focus();
         }
     }
@@ -196,6 +204,7 @@ export component ListWindow inherits Window {
                 if (e.text == Key.Escape) {
                     if (root.menu-open) { root.menu-open = false; return accept; }
                     if (root.popup-open) { root.popup-open = false; return accept; }
+                    if (root.glass-open) { root.glass-open = false; return accept; }
                     if (root.page != "") { root.page = ""; return accept; }
                 }
                 if (e.modifiers.control) {
@@ -243,6 +252,7 @@ export component ListWindow inherits Window {
                                 keys.focus();
                             } else {
                                 root.popup-open = false;
+                                root.glass-open = false;
                                 root.menu-open = !root.menu-open;
                                 root.menu-hi = 0;
                                 if (root.menu-open) { wmenu.focus(); } else { keys.focus(); }
@@ -277,16 +287,29 @@ export component ListWindow inherits Window {
                     WindowButton {
                         spoken: @tr("New memo");
                         accent: root.tint.accent;
-                        clicked => { root.header("new", 0, 0); }
+                        clicked => { root.glass-open = false; root.header("new", 0, 0); }
                         Icon { x: 3px; y: 3px; width: 18px; height: 18px; d: Icons.add; fill: Look.fg.with-alpha(0.902); }
                     }
                     WindowButton {
                         spoken: @tr("Board");
                         accent: root.tint.accent;
-                        clicked => { root.header("board", 0, 0); }
+                        clicked => { root.glass-open = false; root.header("board", 0, 0); }
                         Icon { x: 4px; y: 4px; width: 16px; height: 16px; d: Icons.book; fill: Look.fg.with-alpha(0.902); }
                     }
-                    WindowButton { text: "–"; spoken: UiTxt.minimize; accent: root.tint.accent; clicked => { root.header("minimize", 0, 0); } }
+                    WindowButton {
+                        spoken: @tr("Color and opacity");
+                        lit: root.glass-open;
+                        accent: root.tint.accent;
+                        clicked => {
+                            let open = !root.glass-open;
+                            root.menu-open = false;
+                            root.popup-open = false;
+                            root.glass-open = open;
+                            keys.focus();
+                        }
+                        Icon { x: 4px; y: 4px; width: 16px; height: 16px; d: Icons.palette; fill: Look.lift(root.tint.accent, 0.3); }
+                    }
+                    WindowButton { text: "–"; spoken: UiTxt.minimize; accent: root.tint.accent; clicked => { root.glass-open = false; root.header("minimize", 0, 0); } }
                     WindowButton {
                         spoken: UiTxt.close;
                         danger: true;
@@ -318,7 +341,7 @@ export component ListWindow inherits Window {
                             edited(q) => { root.search(q); }
                             accepted => { root.key("open"); }
                             down => { root.key("down"); keys.focus(); }
-                            escape => { if (root.menu-open || root.popup-open) { root.menu-open = false; root.popup-open = false; } else if (root.query != "") { root.query = ""; root.search(""); } else { keys.focus(); } }
+                            escape => { if (root.menu-open || root.popup-open || root.glass-open) { root.menu-open = false; root.popup-open = false; root.glass-open = false; } else if (root.query != "") { root.query = ""; root.search(""); } else { keys.focus(); } }
                         }
                         Rectangle {
                             vertical-stretch: 1;
@@ -496,6 +519,22 @@ export component ListWindow inherits Window {
                 area-height: root.height;
                 at-bottom: true;
                 action(id, a) => { root.toast-action(id, a); }
+            }
+
+            // The glass bar, under its button (at the right, as a memo's).
+            if root.glass-open: TouchArea { y: 40px; height: parent.height - 40px; clicked => { root.glass-open = false; keys.focus(); } }
+            ColourBar {
+                x: parent.width - self.width - 8px;
+                at-y: 42px;
+                tint: root.tint;
+                fade: root.fade;
+                open: root.glass-open;
+                tints: root.memo-tints;
+                names: root.tint-names;
+                pick: root.tint-pick;
+                glass-alpha <=> root.glass-alpha;
+                chose(i) => { root.colour-chosen(i); }
+                alpha-chosen(a) => { root.alpha-chosen(a); }
             }
 
             if root.menu-open: TouchArea { y: 40px; height: parent.height - 40px; clicked => { root.menu-open = false; keys.focus(); } }

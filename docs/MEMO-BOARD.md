@@ -8,22 +8,20 @@ records what that means and where each piece lives.
 
 | Memo window | Board | Stored |
 |---|---|---|
-| Colour (6 tints) on the palette button | Cork + the same 6 tints, same `ColourBar` | `board.json` `bg` (travels with the folder) |
+| Colour (6 tints) on the palette button | The same 6 tints, same `ColourBar` (the cork is gone; old boards show autumn) | `board.json` `bg` (travels with the folder) |
 | Glass opacity 50–100 % | Same slider | `settings.json` `board.alpha` (this machine) |
 | Always on top (pin) | Pin button in the header | `settings.json` `board.onTop` |
 | Right press menu | Card menu, empty-cork menu (now with Select all, Color and opacity) | — |
 | F1, Esc, Alt+D | Same | — |
 
 - `bg` was already in `board.json` (MEMO-DESIGN §2, always `"cork"`). It now
-  takes `"cork"` or a tint name. A value this version does not know is kept
-  in the file and shown as cork, so a later background type does not break
-  older builds. Old files without `bg` stay cork.
-- The window's glass takes the board's tint (autumn on cork). The board
-  surface is the tint one shade deeper than its cards (they lie on it): on
-  dark glass the tint's `top/bottom` darkened, on light glass its sticky-note
-  `note` darkened. The cork is brown on dark glass and pale cork on light
-  glass (before, the empty-board hint in `Look.fg` was dark on dark brown in
-  the light look).
+  takes a tint name. The cork choice is gone (기현님, 2026-12-01): `"cork"`,
+  a missing `bg` and a value this version does not know all show autumn, the
+  cork's old glass. An unknown value is kept in the file as written, so a
+  later background type does not break older builds.
+- The window's glass takes the board's tint. The board surface is the tint
+  one shade deeper than its cards (they lie on it): on dark glass the tint's
+  `top/bottom` darkened, on light glass its sticky-note `note` darkened.
 - `ColourBar` (`glasslet-memo/ui/parts.slint`) is the memo window's glass bar
   moved out, not a copy; the memo window uses it too. It is still separate
   from Calc's `GlassBar` (a tint list submenu), as UI-AUDIT-2026-11-30 notes.

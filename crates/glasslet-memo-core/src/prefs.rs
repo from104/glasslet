@@ -72,6 +72,10 @@ pub struct Prefs {
     pub motion: bool,
     pub list: Geometry,
     pub board: Geometry,
+    /// The board window's glass opacity, 0.5–1 (None: the app's default),
+    /// and always on top: as a memo window's.
+    pub board_alpha: Option<f64>,
+    pub board_on_top: bool,
     /// The board the board window shows.
     pub board_folder: String,
     /// Keyed by memo path relative to the data folder.
@@ -90,6 +94,8 @@ impl Default for Prefs {
             motion: true,
             list: Geometry::default(),
             board: Geometry::default(),
+            board_alpha: None,
+            board_on_top: false,
             board_folder: String::new(),
             memos: BTreeMap::new(),
             other: Map::new(),
@@ -137,6 +143,8 @@ impl Prefs {
         p.list = geom_from(o.get("list"));
         p.board = geom_from(o.get("board"));
         p.board_folder = o.get("board").and_then(|v| v.get("folder")).and_then(Value::as_str).unwrap_or("").into();
+        p.board_alpha = o.get("board").and_then(|v| v.get("alpha")).and_then(Value::as_f64).map(|a| a.clamp(0.5, 1.0));
+        p.board_on_top = o.get("board").and_then(|v| v.get("onTop")).and_then(Value::as_bool).unwrap_or(false);
         if let Some(Value::Object(m)) = o.get("memos") {
             for (k, v) in m {
                 let g = geom_from(Some(v));
@@ -178,6 +186,10 @@ impl Prefs {
         let mut b = Map::new();
         geom_into(&mut b, self.board);
         b.insert("folder".into(), json!(self.board_folder));
+        if let Some(a) = self.board_alpha {
+            b.insert("alpha".into(), json!((a * 100.0).round() / 100.0));
+        }
+        b.insert("onTop".into(), json!(self.board_on_top));
         o.insert("board".into(), Value::Object(b));
         let memos: Map<String, Value> = self
             .memos
@@ -219,6 +231,8 @@ mod tests {
         let mut p = Prefs { lang: "ko".into(), autostart: false, ..Prefs::default() };
         p.list = Geometry { pos: Some((10, -20)), size: Some((336, 640)) };
         p.board_folder = "업무".into();
+        p.board_alpha = Some(0.7);
+        p.board_on_top = true;
         p.memos.insert("a.md".into(), MemoPrefs { state: WinState::Hidden, pos: Some((5, 6)), size: Some((240, 180)), on_top: true, monitor: Some(("DP-1".into(), (12.0, 34.0))), alpha: Some(0.65) });
         p.memos.insert("b.md".into(), MemoPrefs::default());
         let q = Prefs::parse(&p.to_json());

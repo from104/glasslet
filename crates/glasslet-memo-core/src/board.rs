@@ -122,6 +122,13 @@ impl Board {
         serde_json::to_string_pretty(&Value::Object(o)).unwrap_or_default() + "\n"
     }
 
+    /// The board's own colour (MEMO-DESIGN §2): `bg` is "cork" or one of
+    /// the memo tints. A value this version does not know (a later
+    /// background) is kept in the file and shown as cork.
+    pub fn bg_tint(&self) -> Option<&'static str> {
+        crate::TINTS.iter().copied().find(|t| *t == self.bg)
+    }
+
     /// The highest z, so a card brought forward goes above all others.
     pub fn top_z(&self) -> i64 {
         self.cards.values().map(|c| c.z).max().unwrap_or(0)
@@ -182,6 +189,20 @@ mod tests {
         assert!(b.to_json().contains("\"later\": true"));
         assert!(b.to_json().contains("\"pinned\": 1"));
         assert!(b.to_json().contains("\"v\": 1"));
+    }
+
+    #[test]
+    fn bg_is_cork_or_a_tint() {
+        // Old files (no bg, or cork) stay cork.
+        assert_eq!(Board::parse("{}").bg_tint(), None);
+        assert_eq!(Board::parse(r#"{"bg":"cork"}"#).bg_tint(), None);
+        let b = Board::parse(r#"{"bg":"ocean"}"#);
+        assert_eq!(b.bg_tint(), Some("ocean"));
+        assert_eq!(Board::parse(&b.to_json()).bg, "ocean");
+        // Unknown: kept as written, shown as cork.
+        let later = Board::parse(r#"{"bg":"dots"}"#);
+        assert_eq!((later.bg.as_str(), later.bg_tint()), ("dots", None));
+        assert!(later.to_json().contains("\"bg\": \"dots\""));
     }
 
     #[test]

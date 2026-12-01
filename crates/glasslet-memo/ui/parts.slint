@@ -414,6 +414,137 @@ export component Swatch inherits Rectangle {
     st := TouchArea { x: -1px; y: -1px; width: parent.width + 2px; height: parent.height + 2px; enabled: root.enabled; clicked => { root.clicked(); } }
 }
 
+// The board's cork, as a swatch and a surface: brown cork on dark glass,
+// pale cork board on light glass (its `note`).
+export global Cork {
+    out property <Tint> tint: {
+        name: "cork",
+        top: #8a6a46,
+        bottom: #5a4029,
+        spot-a: #c9a272,
+        spot-b: #3a2818,
+        spot-c: #e0bb8a,
+        accent: #ffb74d,
+        note: #e3cfa8,
+    };
+}
+
+// The glass bar of a memo or the board: colours, then the opacity
+// (50–100 %: below that, text on a white desktop is unreadable). Shown under
+// its band button; the window places it. With `cork`, the board's cork comes
+// first (pick -1).
+export component ColourBar inherits Rectangle {
+    in property <Tint> tint;
+    in property <duration> fade;
+    in property <bool> open;
+    in property <[Tint]> tints;
+    in property <[string]> names;
+    in property <int> pick;
+    in property <bool> cork;
+    in property <string> cork-name;
+    in-out property <float> glass-alpha;
+    // A colour was pressed: its index in `tints`, or -1 for the cork.
+    callback chose(int);
+    // The opacity was set (on release, or by a key).
+    callback alpha-chosen(float);
+    // Where it sits open; it slides down to there as it opens.
+    in property <length> at-y;
+    y: root.at-y + (root.open ? 0px : -6px);
+    animate y { duration: root.fade; easing: ease-out; }
+    width: tint-row.preferred-width + 4px;
+    height: 82px;
+    opacity: root.open ? 1 : 0;
+    visible: self.opacity > 0.01;
+    animate opacity { duration: root.fade; easing: ease-out; }
+    border-radius: 16px;
+    background: @linear-gradient(160deg, Look.paper(root.tint.top, root.tint.note).with-alpha(0.98) 0%, Look.paper(root.tint.bottom, root.tint.note.darker(0.04)).with-alpha(0.98) 100%);
+    border-width: 1px;
+    border-color: Look.fg.with-alpha(0.2);
+    drop-shadow-blur: 14px;
+    drop-shadow-offset-y: 4px;
+    drop-shadow-color: #00000080;
+    accessible-role: groupbox;
+    accessible-label: @tr("Color and opacity");
+    TouchArea { enabled: root.open; }
+    tint-row := HorizontalLayout {
+        x: 2px;
+        y: 2px;
+        height: 40px;
+        padding: 7px;
+        spacing: 5px;
+        if root.cork: Swatch {
+            enabled: root.open;
+            tint: Cork.tint;
+            current: root.pick < 0;
+            spoken: root.cork-name;
+            clicked => { root.chose(-1); }
+        }
+        for t[i] in root.tints: Swatch {
+            enabled: root.open;
+            tint: t;
+            current: i == root.pick;
+            spoken: root.names[i];
+            clicked => { root.chose(i); }
+        }
+    }
+    // Opacity.
+    Rectangle {
+        y: 42px;
+        height: 36px;
+        accessible-role: slider;
+        accessible-label: @tr("Glass opacity");
+        accessible-value: Math.round(root.glass-alpha * 100) + "%";
+        property <length> track-x: 18px;
+        property <length> track-w: self.width - 18px - 54px;
+        property <float> t: (root.glass-alpha - 0.5) / 0.5;
+        Rectangle { x: parent.track-x; y: 17px; width: parent.track-w; height: 2px; background: Look.fg.with-alpha(0.251); }
+        Rectangle { x: parent.track-x; y: 17px; width: parent.track-w * parent.t; height: 2px; background: root.tint.accent; }
+        Rectangle {
+            x: parent.track-x + parent.track-w * parent.t - 8px;
+            y: 10px;
+            width: 16px;
+            height: 16px;
+            border-radius: 8px;
+            background: Look.lift(root.tint.accent, 0.2);
+            border-width: 1px;
+            border-color: Look.fg;
+        }
+        Text {
+            x: parent.width - 50px;
+            width: 40px;
+            height: parent.height;
+            text: Math.round(root.glass-alpha * 100) + "%";
+            color: Look.fg.with-alpha(0.753);
+            font-size: 11px;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+        TouchArea {
+            enabled: root.open;
+            x: parent.track-x - 8px;
+            width: parent.track-w + 16px;
+            function at(x: length) -> float { return Math.clamp(0.5 + 0.5 * (x - 8px) / (self.width - 16px), 0.5, 1.0); }
+            pointer-event(e) => {
+                if (e.kind == PointerEventKind.down) { root.glass-alpha = self.at(self.mouse-x); }
+                if (e.kind == PointerEventKind.up) { root.alpha-chosen(root.glass-alpha); }
+            }
+            moved => { if (self.pressed) { root.glass-alpha = self.at(self.mouse-x); } }
+        }
+        // ← → by 5%.
+        KeyFocus {
+            enabled: root.open;
+            x: parent.track-x - 8px;
+            width: parent.track-w + 16px;
+            arrows: true;
+            radius: 6px;
+            step(d) => {
+                root.glass-alpha = Math.clamp(Math.round(root.glass-alpha * 20 + d) / 20, 0.5, 1.0);
+                root.alpha-chosen(root.glass-alpha);
+            }
+        }
+    }
+}
+
 // A search field on glass, with its icon and a clear button.
 export component SearchField inherits Rectangle {
     in-out property <string> text;

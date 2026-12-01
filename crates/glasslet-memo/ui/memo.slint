@@ -5,7 +5,7 @@
 
 import { Look, KeyFocus, KeyNav, GlassPanel, MoveHandle, WindowButton, PopupMenu, KeyTooltip, Icons, Tint, Tints, MenuEntry, Motion } from "@glasslet-ui/shell.slint";
 import { Icon } from "@glasslet-ui/pages.slint";
-import { MdView, MdLine, Swatch, MenuLine, MemoIcons } from "parts.slint";
+import { MdView, MdLine, Swatch, MenuLine, MemoIcons, ColourBar } from "parts.slint";
 
 export component MemoWindow inherits Window {
     // As Calc (tone and manner).
@@ -758,93 +758,18 @@ export component MemoWindow inherits Window {
 
             // The glass bar, under its button: the seven colours, then the
             // opacity (50–100 %: below that, text on a white desktop is unreadable).
-            Rectangle {
+            ColourBar {
                 x: parent.width - self.width - 8px;
-                y: 46px + (root.glass-open ? 0px : -6px);
-                animate y { duration: root.fade; easing: ease-out; }
-                width: tint-row.preferred-width + 4px;
-                height: 82px;
-                opacity: root.glass-open ? 1 : 0;
-                visible: self.opacity > 0.01;
-                animate opacity { duration: root.fade; easing: ease-out; }
-                border-radius: 16px;
-                background: @linear-gradient(160deg, Look.paper(root.tint.top, root.tint.note).with-alpha(0.98) 0%, Look.paper(root.tint.bottom, root.tint.note.darker(0.04)).with-alpha(0.98) 100%);
-                border-width: 1px;
-                border-color: Look.fg.with-alpha(0.2);
-                drop-shadow-blur: 14px;
-                drop-shadow-offset-y: 4px;
-                drop-shadow-color: #00000080;
-                TouchArea { enabled: root.glass-open; }
-                tint-row := HorizontalLayout {
-                    x: 2px;
-                    y: 2px;
-                    height: 40px;
-                    padding: 7px;
-                    spacing: 5px;
-                    for t[i] in root.memo-tints: Swatch {
-                        enabled: root.glass-open;
-                        tint: t;
-                        current: i == root.tint-pick;
-                        spoken: root.tint-names[i];
-                        clicked => { root.menu-chose("tint:" + i); }
-                    }
-                }
-                // Opacity.
-                Rectangle {
-                    y: 42px;
-                    height: 36px;
-                    accessible-role: slider;
-                    accessible-label: @tr("Glass opacity");
-                    accessible-value: Math.round(root.glass-alpha * 100) + "%";
-                    property <length> track-x: 18px;
-                    property <length> track-w: self.width - 18px - 54px;
-                    property <float> t: (root.glass-alpha - 0.5) / 0.5;
-                    Rectangle { x: parent.track-x; y: 17px; width: parent.track-w; height: 2px; background: Look.fg.with-alpha(0.251); }
-                    Rectangle { x: parent.track-x; y: 17px; width: parent.track-w * parent.t; height: 2px; background: root.tint.accent; }
-                    Rectangle {
-                        x: parent.track-x + parent.track-w * parent.t - 8px;
-                        y: 10px;
-                        width: 16px;
-                        height: 16px;
-                        border-radius: 8px;
-                        background: Look.lift(root.tint.accent, 0.2);
-                        border-width: 1px;
-                        border-color: Look.fg;
-                    }
-                    Text {
-                        x: parent.width - 50px;
-                        width: 40px;
-                        height: parent.height;
-                        text: Math.round(root.glass-alpha * 100) + "%";
-                        color: Look.fg.with-alpha(0.753);
-                        font-size: 11px;
-                        horizontal-alignment: center;
-                        vertical-alignment: center;
-                    }
-                    TouchArea {
-                        enabled: root.glass-open;
-                        x: parent.track-x - 8px;
-                        width: parent.track-w + 16px;
-                        function at(x: length) -> float { return Math.clamp(0.5 + 0.5 * (x - 8px) / (self.width - 16px), 0.5, 1.0); }
-                        pointer-event(e) => {
-                            if (e.kind == PointerEventKind.down) { root.glass-alpha = self.at(self.mouse-x); }
-                            if (e.kind == PointerEventKind.up) { root.alpha-chosen(root.glass-alpha); }
-                        }
-                        moved => { if (self.pressed) { root.glass-alpha = self.at(self.mouse-x); } }
-                    }
-                    // ← → by 5%.
-                    KeyFocus {
-                        enabled: root.glass-open;
-                        x: parent.track-x - 8px;
-                        width: parent.track-w + 16px;
-                        arrows: true;
-                        radius: 6px;
-                        step(d) => {
-                            root.glass-alpha = Math.clamp(Math.round(root.glass-alpha * 20 + d) / 20, 0.5, 1.0);
-                            root.alpha-chosen(root.glass-alpha);
-                        }
-                    }
-                }
+                at-y: 46px;
+                tint: root.tint;
+                fade: root.fade;
+                open: root.glass-open;
+                tints: root.memo-tints;
+                names: root.tint-names;
+                pick: root.tint-pick;
+                glass-alpha <=> root.glass-alpha;
+                chose(i) => { root.menu-chose("tint:" + i); }
+                alpha-chosen(a) => { root.alpha-chosen(a); }
             }
 
             // The right-press menu, in glass.

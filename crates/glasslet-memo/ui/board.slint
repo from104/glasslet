@@ -5,7 +5,7 @@
 
 import { Look, GlassPanel, MoveHandle, WindowButton, PopupMenu, MenuEntry, ToastStack, Toast, KeyTooltip, Icons, Tint, Tints, UiTxt, Motion } from "@glasslet-ui/shell.slint";
 import { Icon } from "@glasslet-ui/pages.slint";
-import { MdView, MdLine, SearchField, MemoIcons } from "parts.slint";
+import { MdView, MdLine, SearchField, MemoIcons, ColourBar, Cork } from "parts.slint";
 
 export struct CardItem {
     path: string,
@@ -159,8 +159,20 @@ export component BoardWindow inherits Window {
     preferred-width: 900px;
     preferred-height: 620px;
 
-    in property <Tint> tint: Tints.all[6];
-    in property <float> glass-alpha: 0.86;
+    // The board's own colour, as a memo's (docs/MEMO-BOARD.md): the cork, or
+    // one of the memo tints. `tint` is the window's glass (autumn on cork).
+    in property <Tint> tint: Tints.all[0];
+    in property <bool> cork: true;
+    in property <[Tint]> memo-tints;
+    in property <[string]> tint-names;
+    // Which of `memo-tints` (-1: the cork).
+    in property <int> tint-pick: -1;
+    in-out property <float> glass-alpha: 0.86;
+    in property <bool> on-top;
+    // The glass bar (colour and opacity), under its band button.
+    in-out property <bool> glass-open;
+    callback colour-chosen(int);
+    callback alpha-chosen(float);
     in property <bool> motion: true;
     in property <string> board-name;
     // False while there is no board (folder) at all.
@@ -198,6 +210,9 @@ export component BoardWindow inherits Window {
     callback move-by(length, length, bool);
     public function focus-search() { search.focus-field(); }
     public function focus-keys() { keys.focus(); }
+    // Every pop-up of this window: one is open at a time.
+    public function close-popups() { root.popup-open = false; root.glass-open = false; }
+    property <bool> any-popup: root.popup-open || root.glass-open;
 
     property <duration> fade: motion ? 150ms : 0ms;
     init => { Motion.on = root.motion; }
@@ -247,7 +262,7 @@ export component BoardWindow inherits Window {
                 return reject;
             }
             key-pressed(e) => {
-                if (e.text == Key.Escape && root.popup-open) { root.popup-open = false; return accept; }
+                if (e.text == Key.Escape && root.any-popup) { root.close-popups(); keys.focus(); return accept; }
                 if (e.text == Key.F1) { root.header("help", 0, 0); return accept; }
                 if (e.modifiers.control) {
                     if (e.text.to-lowercase() == "f") { search.focus-field(); return accept; }
@@ -283,7 +298,7 @@ export component BoardWindow inherits Window {
                             bn := Text { text: root.board-name; color: Look.fg; font-size: 13px; font-weight: 600; vertical-alignment: center; }
                             VerticalLayout { alignment: center; Icon { width: 18px; height: 18px; d: Icons.dropdown; fill: Look.fg.with-alpha(0.753); } }
                         }
-                        bt := TouchArea { clicked => { root.header("boards", self.absolute-position.x + 220px, self.absolute-position.y + self.height); } }
+                        bt := TouchArea { clicked => { root.glass-open = false; root.header("boards", self.absolute-position.x + 220px, self.absolute-position.y + self.height); } }
                     }
                     middle := Rectangle {
                         horizontal-stretch: 1;
@@ -303,7 +318,7 @@ export component BoardWindow inherits Window {
                                 edited(q) => { root.search(q); }
                                 accepted => { root.next-hit(true); }
                                 down => { root.next-hit(true); }
-                                escape => { if (root.popup-open) { root.popup-open = false; return; } root.query = ""; root.search(""); keys.focus(); }
+                                escape => { if (root.any-popup) { root.close-popups(); return; } root.query = ""; root.search(""); keys.focus(); }
                             }
                             Text { text: root.hits-text; color: Look.ink(root.tint.accent); font-size: 11px; vertical-alignment: center; }
                             // Matches on other boards: a chip that goes there.
@@ -357,39 +372,58 @@ export component BoardWindow inherits Window {
                     WindowButton {
                         spoken: @tr("New memo");
                         accent: root.tint.accent;
-                        clicked => { root.header("new", 0, 0); }
+                        clicked => { root.glass-open = false; root.header("new", 0, 0); }
                         Icon { x: 3px; y: 3px; width: 18px; height: 18px; d: MemoIcons.note-add; fill: Look.fg.with-alpha(0.902); }
                     }
-                    WindowButton { text: "–"; spoken: UiTxt.minimize; accent: root.tint.accent; clicked => { root.header("minimize", 0, 0); } }
+                    // Always on top: lit in the tint while on (as a memo's).
+                    WindowButton {
+                        spoken: root.on-top ? @tr("Always on top, on") : @tr("Always on top, off");
+                        lit: root.on-top;
+                        accent: root.tint.accent;
+                        clicked => { root.close-popups(); root.header("on-top", 0, 0); }
+                        Icon { x: 5px; y: 5px; width: 14px; height: 14px; d: Icons.pin; fill: root.on-top ? Look.lift(root.tint.accent, 0.4) : Look.fg.with-alpha(0.851); }
+                    }
+                    WindowButton {
+                        spoken: @tr("Color and opacity");
+                        lit: root.glass-open;
+                        accent: root.tint.accent;
+                        clicked => { let open = !root.glass-open; root.close-popups(); root.glass-open = open; }
+                        Icon { x: 4px; y: 4px; width: 16px; height: 16px; d: Icons.palette; fill: Look.lift(root.tint.accent, 0.3); }
+                    }
+                    WindowButton { text: "–"; spoken: UiTxt.minimize; accent: root.tint.accent; clicked => { root.glass-open = false; root.header("minimize", 0, 0); } }
                     WindowButton {
                         spoken: UiTxt.close;
                         danger: true;
                         accent: root.tint.accent;
-                        clicked => { root.header("close", 0, 0); }
+                        clicked => { root.glass-open = false; root.header("close", 0, 0); }
                         Icon { x: 5px; y: 5px; width: 14px; height: 14px; d: Icons.close; fill: Look.fg.with-alpha(0.851); }
                     }
                 }
 
-                // The cork.
+                // The board: cork, or a memo's colour one shade deeper than
+                // its cards (they lie on it), like a big memo.
                 board := Rectangle {
                     vertical-stretch: 1;
                     border-radius: 14px;
                     clip: true;
-                    background: @linear-gradient(160deg, #8a6a46e6 0%, #6b4e31e6 55%, #5a4029e6 100%);
+                    background: root.cork
+                        ? (Look.light ? @linear-gradient(160deg, #eadbbde6 0%, #dfc9a2e6 55%, #d6bd92e6 100%) : @linear-gradient(160deg, #8a6a46e6 0%, #6b4e31e6 55%, #5a4029e6 100%))
+                        : (Look.light ? @linear-gradient(160deg, root.tint.note.darker(0.07).with-alpha(0.92) 0%, root.tint.note.darker(0.12).with-alpha(0.92) 100%)
+                                      : @linear-gradient(160deg, root.tint.top.darker(0.3).with-alpha(0.9) 0%, root.tint.bottom.darker(0.4).with-alpha(0.9) 100%));
                     border-width: 1px;
                     border-color: Look.fg.with-alpha(0.165);
-                    // The cork's grain: soft light and dark patches.
+                    // Grain (cork) or light spots (glass): soft light and dark patches.
                     Rectangle {
                         x: -120px; y: -100px; width: 520px; height: 520px;
-                        background: @radial-gradient(circle, #c9a27255 0%, #c9a27200 70%);
+                        background: root.cork ? @radial-gradient(circle, #c9a27255 0%, #c9a27200 70%) : @radial-gradient(circle, root.tint.spot-a.with-alpha(Look.light ? 0.12 : 0.3) 0%, root.tint.spot-a.with-alpha(0) 70%);
                     }
                     Rectangle {
                         x: parent.width - 380px; y: parent.height - 360px; width: 560px; height: 560px;
-                        background: @radial-gradient(circle, #3a281855 0%, #3a281800 70%);
+                        background: root.cork ? @radial-gradient(circle, (Look.light ? #a07a4a30 : #3a281855) 0%, #3a281800 70%) : @radial-gradient(circle, (Look.light ? #00000000 : #00000022) 0%, #00000000 70%);
                     }
                     Rectangle {
                         x: parent.width * 0.45; y: -160px; width: 420px; height: 420px;
-                        background: @radial-gradient(circle, #e0bb8a30 0%, #e0bb8a00 70%);
+                        background: root.cork ? @radial-gradient(circle, #e0bb8a30 0%, #e0bb8a00 70%) : @radial-gradient(circle, root.tint.spot-c.with-alpha(Look.light ? 0.08 : 0.18) 0%, root.tint.spot-c.with-alpha(0) 70%);
                     }
                     // Pan by dragging the cork; the wheel pans, Ctrl zooms.
                     pan := TouchArea {
@@ -401,7 +435,7 @@ export component BoardWindow inherits Window {
                             }
                         }
                         pointer-event(e) => {
-                            if (e.kind == PointerEventKind.down) { keys.focus(); }
+                            if (e.kind == PointerEventKind.down) { root.glass-open = false; keys.focus(); }
                             if (e.kind == PointerEventKind.up && e.button == PointerEventButton.right) {
                                 root.card-menu("", self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y);
                             }
@@ -463,8 +497,24 @@ export component BoardWindow inherits Window {
                 action(id, a) => { root.toast-action(id, a); }
             }
 
-            // Below the header, so its buttons still work while the menu is open.
-            if root.popup-open: TouchArea { y: 44px; height: parent.height - 44px; clicked => { root.popup-open = false; } }
+            // Below the header, so its buttons still work while a pop-up is open.
+            if root.any-popup: TouchArea { y: 44px; height: parent.height - 44px; clicked => { root.close-popups(); keys.focus(); } }
+            // The glass bar, under its button (at the right, as a memo's).
+            ColourBar {
+                x: parent.width - self.width - 8px;
+                at-y: 46px;
+                tint: root.tint;
+                fade: root.fade;
+                open: root.glass-open;
+                tints: root.memo-tints;
+                names: root.tint-names;
+                pick: root.tint-pick;
+                cork: true;
+                cork-name: @tr("Cork");
+                glass-alpha <=> root.glass-alpha;
+                chose(i) => { root.colour-chosen(i); }
+                alpha-chosen(a) => { root.alpha-chosen(a); }
+            }
             PopupMenu {
                 tint: root.tint;
                 fade: root.fade;

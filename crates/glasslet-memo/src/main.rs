@@ -2101,6 +2101,7 @@ fn setting(app: &Shared, id: &str) {
                 });
                 if let Some(b) = &a.board {
                     ui_words(b.global::<UiTxt>());
+                    b.set_tint_names(tint_names());
                 }
             }
             ("look", Some(i)) => glasslet_shell::look::set_mode(i.min(2) as i32),
@@ -2484,8 +2485,12 @@ fn open_board(app: &Shared, folder: &str, focus: Option<&str>) {
         {
             let mut a = app.borrow_mut();
             ui.set_motion(a.prefs.motion);
-            let tint = a.tint_of("autumn");
-            ui.set_tint(tint);
+            ui.set_memo_tints(a.memo_tints.clone());
+            ui.set_tint_names(tint_names());
+            ui.set_on_top(a.prefs.board_on_top);
+            if let Some(alpha) = a.prefs.board_alpha {
+                ui.set_glass_alpha(alpha as f32);
+            }
             if let Some((w, h)) = a.prefs.board.size {
                 ui.window().set_size(slint::LogicalSize::new(w as f32, h as f32));
             }
@@ -2515,15 +2520,16 @@ fn open_board(app: &Shared, folder: &str, focus: Option<&str>) {
         }
     }
     refresh_board(app);
-    let (ui, pos) = {
+    let (ui, pos, on_top) = {
         let a = app.borrow();
-        (a.board.as_ref().map(|b| b.clone_strong()), a.prefs.board.pos)
+        (a.board.as_ref().map(|b| b.clone_strong()), a.prefs.board.pos, a.prefs.board_on_top)
     };
     let Some(ui) = ui else { return };
     if !ui.window().is_visible() {
         let _ = ui.show();
         when_ready(&ui, move |ui| {
             glasslet_shell::window::restore_place(ui.window(), pos, None);
+            apply_on_top(ui.window(), on_top);
             after_show(ui);
         });
     }
@@ -2609,6 +2615,14 @@ fn refresh_board(app: &Shared) {
     a.board_others = others.first().cloned();
     let name = if folder.is_empty() { t("No boards yet").to_string() } else { folder.replace('/', " › ") };
     ui.set_board_name(name.into());
+    // The board's own colour: cork (autumn glass) or a memo tint.
+    let bg = if folder.is_empty() { None } else { a.store.board_mut(&folder).bg_tint() };
+    let tint = a.tint_of(bg.unwrap_or("autumn"));
+    if ui.get_tint() != tint {
+        ui.set_tint(tint);
+    }
+    ui.set_cork(bg.is_none());
+    ui.set_tint_pick(bg.and_then(|n| glasslet_memo_core::TINTS.iter().position(|t| *t == n)).map_or(-1, |i| i as i32));
     ui.set_has_board(!folder.is_empty());
     let model = a.board_model.clone();
     let same = model.row_count() == cards.len() && cards.iter().enumerate().all(|(i, c)| model.row_data(i).is_some_and(|r| r.path == c.path));
@@ -2656,12 +2670,41 @@ fn wire_board(app: &Shared, ui: &BoardWindow) {
         let weak = ui.as_weak();
         move || {
             if let Some(ui) = weak.upgrade() {
-                ui.set_popup_open(false);
+                ui.invoke_close_popups();
             }
         }
     });
     let weak = Rc::downgrade(app);
     let up = move || weak.upgrade();
+    // The board's colour (board.json `bg`, so it travels with the folder).
+    ui.on_colour_chosen({
+        let up = up.clone();
+        move |i| {
+            let Some(app) = up() else { return };
+            {
+                let mut a = app.borrow_mut();
+                let folder = a.prefs.board_folder.clone();
+                if folder.is_empty() {
+                    return;
+                }
+                let bg = usize::try_from(i).ok().and_then(|k| glasslet_memo_core::TINTS.get(k)).map_or("cork", |n| n);
+                a.store.board_mut(&folder).bg = bg.into();
+                let _ = a.store.save_board(&folder);
+            }
+            refresh_board(&app);
+        }
+    });
+    // The glass's opacity, this machine's (as a memo window's).
+    ui.on_alpha_chosen({
+        let up = up.clone();
+        move |alpha| {
+            if let Some(app) = up() {
+                let mut a = app.borrow_mut();
+                a.prefs.board_alpha = Some(f64::from(alpha));
+                a.save_prefs();
+            }
+        }
+    });
     ui.on_search({
         let up = up.clone();
         move |_| {
@@ -2841,6 +2884,16 @@ fn wire_board(app: &Shared, ui: &BoardWindow) {
             match what.as_str() {
                 "help" => show_page(&app, "help"),
                 "look" => look_next(&app),
+                "on-top" => {
+                    let mut a = app.borrow_mut();
+                    a.prefs.board_on_top = !a.prefs.board_on_top;
+                    let on = a.prefs.board_on_top;
+                    a.save_prefs();
+                    if let Some(b) = &a.board {
+                        b.set_on_top(on);
+                        apply_on_top(b.window(), on);
+                    }
+                }
                 "boards" if was_open => {}
                 "boards" => {
                     let a = app.borrow();

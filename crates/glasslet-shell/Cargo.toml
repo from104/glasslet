@@ -11,6 +11,8 @@ default = ["window"]
 window = ["dep:raw-window-handle", "dep:slint", "dep:x11rb", "dep:zbus", "dep:futures-util"]
 
 [dependencies]
+# Reminders files (reminders.rs); already in every app.
+serde_json = { version = "1.0.154", default-features = false, features = ["std"] }
 raw-window-handle = { version = "0.6", optional = true }
 slint = { version = "1.19", default-features = false, features = ["std", "backend-winit", "unstable-winit-030"], optional = true }
 x11rb = { version = "0.13", optional = true }

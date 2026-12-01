@@ -3,10 +3,14 @@
 //! local time. No app logic and no Slint markup lives here.
 
 #[cfg(feature = "window")]
+pub mod desktop;
+#[cfg(feature = "window")]
 pub mod drag;
 #[cfg(feature = "window")]
 pub mod look;
+pub mod instance;
 pub mod paths;
+pub mod reminders;
 pub mod time;
 pub mod tint;
 #[cfg(feature = "window")]

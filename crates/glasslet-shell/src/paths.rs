@@ -34,6 +34,58 @@ pub fn config_root() -> Option<PathBuf> {
     config_root_or(None)
 }
 
+/// The Suite's data root (files worth syncing: reminders, presets):
+/// `$GLASSLET_DATA_DIR`, else `<$GLASSLET_CONFIG_DIR>/data` when only the
+/// config root is overridden (a scratch run never touches the real data),
+/// else `~/.local/share/glasslet` (`%APPDATA%\glasslet` on Windows).
+pub fn data_root() -> Option<PathBuf> {
+    if let Some(d) = std::env::var_os("GLASSLET_DATA_DIR") {
+        return Some(d.into());
+    }
+    if let Some(d) = std::env::var_os("GLASSLET_CONFIG_DIR") {
+        return Some(PathBuf::from(d).join("data"));
+    }
+    let base = if cfg!(windows) {
+        std::env::var_os("APPDATA").map(PathBuf::from)
+    } else if cfg!(target_os = "macos") {
+        std::env::var_os("HOME").map(|h| PathBuf::from(h).join("Library/Application Support"))
+    } else {
+        std::env::var_os("XDG_DATA_HOME")
+            .map(PathBuf::from)
+            .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".local/share")))
+    };
+    base.map(|b| b.join("glasslet"))
+}
+
+/// The Suite's runtime root (this PC only: locks, inboxes, running timers):
+/// `$GLASSLET_STATE_DIR`, else `<$GLASSLET_CONFIG_DIR>/state` when only the
+/// config root is overridden, else `~/.local/state/glasslet`
+/// (`%LOCALAPPDATA%\glasslet` on Windows).
+pub fn state_root() -> Option<PathBuf> {
+    if let Some(d) = std::env::var_os("GLASSLET_STATE_DIR") {
+        return Some(d.into());
+    }
+    if let Some(d) = std::env::var_os("GLASSLET_CONFIG_DIR") {
+        return Some(PathBuf::from(d).join("state"));
+    }
+    let base = if cfg!(windows) {
+        std::env::var_os("LOCALAPPDATA").map(PathBuf::from)
+    } else if cfg!(target_os = "macos") {
+        std::env::var_os("HOME").map(|h| PathBuf::from(h).join("Library/Application Support"))
+    } else {
+        std::env::var_os("XDG_STATE_HOME")
+            .map(PathBuf::from)
+            .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".local/state")))
+    };
+    base.map(|b| b.join("glasslet"))
+}
+
+/// A run with any Suite folder overridden (tests, headless checks): it must
+/// not ring aloud, notify the desktop or register itself to start at login.
+pub fn is_scratch() -> bool {
+    ["GLASSLET_CONFIG_DIR", "GLASSLET_DATA_DIR", "GLASSLET_STATE_DIR"].iter().any(|v| std::env::var_os(v).is_some())
+}
+
 /// Exports go to Downloads when it exists, else home.
 pub fn export_dir() -> PathBuf {
     let home = std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" })

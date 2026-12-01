@@ -69,8 +69,6 @@ struct App {
     board: Option<BoardWindow>,
     board_mover: Mover,
     board_hits: Vec<String>,
-    /// The first other board where the board's search also finds memos.
-    board_others: Option<String>,
     board_hit: usize,
     /// The board's memos are being put in place: their moves are ours,
     /// not the user's (nothing to save).
@@ -1412,8 +1410,9 @@ fn set_baskets(a: &App, i: usize) {
 }
 
 /// Move a memo window's memo to another place (docs/MEMO-BOARD.md): the
-/// file moves to that folder. To a board, the board opens and the memo is
-/// there, at a free place, its size kept; to the desktop, the window stays
+/// file moves to that folder, at a free place there with its size kept. On
+/// the open board it shows at once; to another board it goes with that board
+/// (boards open from the memo list only); to the desktop, the window stays
 /// where it is on screen.
 fn move_to_basket(app: &Shared, id: i32, folder: &str) {
     let i = app.borrow().win(id);
@@ -1456,8 +1455,17 @@ fn move_to_basket(app: &Shared, id: i32, folder: &str) {
         remember_geometry(app);
         bring_to_front(ui.window());
     } else {
+        // Into a board: it shows there when that board is open (boards
+        // open from the memo list only, 기현님); else it goes with it.
         let _ = ui.hide();
-        open_board(app, folder, Some(&new));
+        let open = { let a = app.borrow(); a.prefs.board_folder == folder && a.board.as_ref().is_some_and(|b| b.window().is_visible()) };
+        if open {
+            place_board_memos(app);
+            raise_board_memos(app, Some(&new));
+        } else {
+            let label = folder.replace('/', " › ");
+            app.borrow_mut().toast(&tf("Moved to {}", &[&label]), 0, "");
+        }
     }
 }
 
@@ -1573,11 +1581,17 @@ fn refresh_list(app: &Shared) {
         let (path, text, modified, conflict, board) = &memos[k];
         if grouped && last_board.as_deref() != Some(board.as_str()) {
             let name = if board.is_empty() { t("Desktop").to_string() } else { board.replace('/', " › ") };
-            // A board's heading opens it (its path says which).
+            // A board's heading opens it (its path says which); `date`
+            // carries the place for folding.
             let head = if board.is_empty() { String::new() } else { format!("board:{board}") };
-            items.push(ListItem { kind: 1, plain: name.to_uppercase().into(), path: head.into(), ..Default::default() });
+            let folded = a.prefs.list_folded.contains(board);
+            items.push(ListItem { kind: 1, plain: name.to_uppercase().into(), path: head.into(), date: board.clone().into(), folded, ..Default::default() });
             paths.push(String::new());
             last_board = Some(board.clone());
+        }
+        // A folded place shows its heading only.
+        if grouped && a.prefs.list_folded.contains(board) {
+            continue;
         }
         let ranges = found.get(path).map(|f| f.ranges.clone()).unwrap_or_default();
         let (ts, ss) = view::excerpt(text, &ranges);
@@ -1589,11 +1603,8 @@ fn refresh_list(app: &Shared) {
         } else {
             view::marked(&text[ss.clone()], &view::ranges_in(&ranges, &ss))
         };
-        let state = match a.prefs.memos.get(path).map(|m| m.state) {
-            Some(WinState::Float) => 0,
-            Some(WinState::Hidden) => 2,
-            _ => 1,
-        };
+        // Shown in its place, or hidden (the heading says which place).
+        let state = if a.prefs.memos.get(path).is_some_and(|m| m.state == WinState::Hidden) { 2 } else { 0 };
         let tint_name = a.card_tint(path);
         items.push(ListItem {
             kind: 0,
@@ -1606,6 +1617,7 @@ fn refresh_list(app: &Shared) {
             state,
             conflict: *conflict,
             selected: a.selected.contains(path),
+            folded: false,
         });
         paths.push(path.clone());
     }
@@ -1613,7 +1625,8 @@ fn refresh_list(app: &Shared) {
     if grouped {
         let empty: Vec<String> = a.store.boards.iter().filter(|b| !b.is_empty() && !a.store.memos.iter().any(|m| m.board() == b.as_str())).cloned().collect();
         for b in empty {
-            items.push(ListItem { kind: 1, plain: b.replace('/', " › ").to_uppercase().into(), path: format!("board:{b}").into(), ..Default::default() });
+            let folded = a.prefs.list_folded.contains(&b);
+            items.push(ListItem { kind: 1, plain: b.replace('/', " › ").to_uppercase().into(), path: format!("board:{b}").into(), date: b.clone().into(), folded, ..Default::default() });
             paths.push(String::new());
         }
     }
@@ -2423,6 +2436,21 @@ fn wire_list(app: &Shared) {
         let up = up.clone();
         move |p| {
             if let Some(app) = up() {
+                if let Some(f) = p.strip_prefix("fold:") {
+                    // Fold or unfold a place's memos; kept for the next start.
+                    {
+                        let mut a = app.borrow_mut();
+                        match a.prefs.list_folded.iter().position(|x| x == f) {
+                            Some(i) => {
+                                a.prefs.list_folded.remove(i);
+                            }
+                            None => a.prefs.list_folded.push(f.to_string()),
+                        }
+                        a.save_prefs();
+                    }
+                    refresh_list(&app);
+                    return;
+                }
                 match p.strip_prefix("board:") {
                     Some(f) => open_board(&app, f, None),
                     None => open_memo(&app, &p, true),
@@ -2731,6 +2759,7 @@ fn place_board_memos(app: &Shared) {
                 let s = ui.window().size();
                 let (x, y) = drag::clamp_into((area.0 + px(c.x), area.1 + px(c.y), s.width, s.height), Some(area));
                 drag::place(ui.window(), x, y);
+
             }
             if let Some(b) = &board {
                 glasslet_shell::window::keep_above(ui.window(), Some(b.window()));
@@ -2834,17 +2863,6 @@ fn refresh_board(app: &Shared) {
             w.ui.set_glow(hits.contains(&w.path));
         }
     }
-    // Matches on other boards: a chip that goes to the first of them.
-    let mut others: Vec<String> = Vec::new();
-    if !query.trim().is_empty() {
-        let paths: Vec<(String, String)> =
-            a.store.memos.iter().filter(|m| m.board() != folder && !m.board().is_empty()).map(|m| (m.path.clone(), m.board().to_string())).collect();
-        for (p, b) in paths {
-            if a.prepared(&p).and_then(|pr| search::find_prepared(pr, &query)).is_some() {
-                others.push(b);
-            }
-        }
-    }
     let hits_text = if query.trim().is_empty() {
         String::new()
     } else if hits.is_empty() {
@@ -2853,8 +2871,6 @@ fn refresh_board(app: &Shared) {
         format!("{}/{}", (a.board_hit % hits.len().max(1)) + 1, hits.len())
     };
     ui.set_hits_text(hits_text.into());
-    ui.set_others_text(if others.is_empty() { String::new() } else { tf("{} on other boards", &[&others.len().to_string()]) }.into());
-    a.board_others = others.first().cloned();
     let name = if folder.is_empty() { t("No boards yet").to_string() } else { folder.replace('/', " › ") };
     ui.set_board_name(name.into());
     // The board's own colour: a memo tint (autumn when none is set).
@@ -2914,6 +2930,13 @@ fn rename_board(app: &Shared, name: &str) {
             }
         }
         a.prefs.board_folder = to.clone();
+        for f in &mut a.prefs.list_folded {
+            if *f == folder {
+                *f = to.clone();
+            } else if let Some(n) = moved(f) {
+                *f = n;
+            }
+        }
         a.save_prefs();
         a.list_stale = true;
         for i in 0..a.wins.len() {
@@ -2961,7 +2984,7 @@ fn wire_board(app: &Shared, ui: &BoardWindow) {
             let Some(app) = up() else { return };
             let e = |id: &str, label: &str| MenuEntry { id: id.into(), label: t(label).into(), ..Default::default() };
             let sep = || MenuEntry { separator: true, ..Default::default() };
-            let items = vec![e("new-here", "New memo"), e("new-board", "New board"), sep(), e("rename-board", "Rename board"), e("colour", "Color and opacity")];
+            let items = vec![e("new-here", "New memo"), sep(), e("rename-board", "Rename board"), e("colour", "Color and opacity")];
             if let Some(b) = app.borrow().board.as_ref() {
                 b.set_popup_items(ModelRc::new(VecModel::from(with_keys(items))));
                 b.set_popup_x(x + 220.0);
@@ -3025,23 +3048,6 @@ fn wire_board(app: &Shared, ui: &BoardWindow) {
             }
         }
     });
-    ui.on_other_boards({
-        let up = up.clone();
-        move || {
-            let Some(app) = up() else { return };
-            let target = app.borrow().board_others.clone();
-            let query = app.borrow().board.as_ref().map(|b| b.get_query());
-            if let (Some(f), Some(q)) = (target, query) {
-                open_board(&app, &f, None);
-                // Keep the search on the board it goes to, and fly to its first hit.
-                if let Some(b) = app.borrow().board.as_ref() {
-                    b.set_query(q);
-                }
-                app.borrow_mut().board_hit = 0;
-                refresh_board(&app);
-            }
-        }
-    });
     ui.on_next_hit({
         let up = up.clone();
         move |_| {
@@ -3064,10 +3070,9 @@ fn wire_board(app: &Shared, ui: &BoardWindow) {
     });
     ui.on_header({
         let up = up.clone();
-        move |what, x, y| {
+        move |what, _x, _y| {
             let Some(app) = up() else { return };
-            // Any header button closes an open menu; ▾ again just closes it.
-            let was_open = app.borrow().board.as_ref().is_some_and(|b| b.get_popup_open());
+            // Any header button closes an open menu.
             if let Some(b) = app.borrow().board.as_ref() {
                 b.set_popup_open(false);
             }
@@ -3083,35 +3088,6 @@ fn wire_board(app: &Shared, ui: &BoardWindow) {
                         b.set_on_top(on);
                         apply_on_top(b.window(), on);
                     }
-                }
-                "boards" if was_open => {}
-                "boards" => {
-                    let a = app.borrow();
-                    let mut items: Vec<MenuEntry> = a
-                        .store
-                        .boards
-                        .iter()
-                        .filter(|b| !b.is_empty())
-                        .map(|b| MenuEntry {
-                            id: format!("go:{b}").into(),
-                            label: b.replace('/', " › ").into(),
-                            caption: tf("{} memos", &[&a.store.memos.iter().filter(|m| m.board() == b).count().to_string()]).into(),
-                            ..Default::default()
-                        })
-                        .collect();
-                    items.push(MenuEntry { separator: true, ..Default::default() });
-                    if !a.prefs.board_folder.is_empty() {
-                        items.push(MenuEntry { id: "rename-board".into(), label: t("Rename board").into(), key: "F2".into(), ..Default::default() });
-                    }
-                    items.push(MenuEntry { id: "new-board".into(), label: t("New board").into(), ..Default::default() });
-                    if let Some(b) = &a.board {
-                        b.set_popup_items(ModelRc::new(VecModel::from(items)));
-                        b.set_popup_x(x);
-                        b.set_popup_y(y);
-                        b.set_popup_open(true);
-                    }
-                    drop(a);
-                    app.borrow_mut().popup_target = "boards".into();
                 }
                 "new" => {
                     let mut f = app.borrow().prefs.board_folder.clone();
@@ -3147,21 +3123,11 @@ fn wire_board(app: &Shared, ui: &BoardWindow) {
         let up = up.clone();
         move |id| {
             let Some(app) = up() else { return };
-            if let Some(f) = id.strip_prefix("go:") {
-                open_board(&app, f, None);
-                return;
-            }
             match id.as_str() {
                 "new-here" => {
                     let b = app.borrow().board.as_ref().map(|b| b.clone_strong());
                     if let Some(b) = b {
                         b.invoke_header("new".into(), 0.0, 0.0);
-                    }
-                }
-                "new-board" => {
-                    let r = app.borrow_mut().store.new_board("", t("New board"), t("Board"));
-                    if let Ok(b) = r {
-                        open_board(&app, &b, None);
                     }
                 }
                 "rename-board" => {
@@ -3505,7 +3471,6 @@ fn main() -> Result<(), slint::PlatformError> {
         board_mover: Mover::default(),
         board_hits: Vec::new(),
         board_placing: false,
-        board_others: None,
         board_hit: 0,
         prepared: HashMap::new(),
         undo: Vec::new(),

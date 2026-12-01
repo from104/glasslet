@@ -20,9 +20,12 @@
   desktop memo keeps its screen place in `settings.json` as before.
 - **Shown or hidden.** `settings.json` memo `state` is `float` (shown in its
   place) or `hidden` (×). The old `board` state (card only) reads as shown.
-- **One board window.** It shows one board at a time; ▾ switches. Switching
-  hides the old board's memos and shows the new one's. The open board and
-  whether it was open come back at the next start.
+- **One board window, opened from the list only** (기현님, 12-02). The
+  board window is that one board: no switcher in it, no way to another board
+  from it (no ▾, no "other boards" chip, no New board there). A board opens
+  from the memo list (its heading); opening another replaces it, hiding the
+  old board's memos. A memo moved to a board that is not open goes with that
+  board (a toast says where). The open board comes back at the next start.
 - **Board smaller than its memos.** On a board resize the memos move back
   inside; one larger than the board keeps its top left inside.
 - **Moving between places.** The memo's ⋯ menu *Move to…* (desktop or a
@@ -32,8 +35,14 @@
   and the right-press menu) to rename it in place: the folder is renamed,
   open memos follow. Colour and opacity: the palette button; always on top:
   the pin.
-- **The list** groups memos by place, the desktop first, then each board;
-  a board's heading opens that board.
+- **The list** groups memos by place, the desktop first, then each board
+  (empty ones too); a board's heading opens that board, the ▾ before it
+  folds the group (kept in `settings.json` `list.folded`).
+- **Kept inside, also at the edge.** The app moves a board memo itself and
+  never hands the drag to the window manager: pushed against the board's
+  edge the window stands still, which the old "the window manager ignores
+  us" guess took for a refusal, so it handed over and the memo got out
+  (기현님, 12-02; seen with a real pointer on KWin before and after).
 - **Search on a board** lights the matching memo windows (glow); Enter
   brings the next to the front. The chip for other boards stays.
 - **Native Wayland** (no window places): the memos still belong to their

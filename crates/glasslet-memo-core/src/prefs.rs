@@ -70,6 +70,8 @@ pub struct Prefs {
     /// Animations (off = instant, for those who prefer less motion).
     pub motion: bool,
     pub list: Geometry,
+    /// The places folded in the list ("" the desktop, else a board).
+    pub list_folded: Vec<String>,
     /// The list window's tint (one of the six) and glass opacity, 0.5–1
     /// (None: the app's default): as a memo window's.
     pub list_tint: String,
@@ -98,6 +100,7 @@ impl Default for Prefs {
             data_dir: String::new(),
             motion: true,
             list: Geometry::default(),
+            list_folded: Vec::new(),
             list_tint: "grey".into(),
             list_alpha: None,
             board: Geometry::default(),
@@ -149,6 +152,12 @@ impl Prefs {
         p.data_dir = s(&o, "dataDir").unwrap_or_default();
         p.motion = b(&o, "motion").unwrap_or(true);
         p.list = geom_from(o.get("list"));
+        p.list_folded = o
+            .get("list")
+            .and_then(|v| v.get("folded"))
+            .and_then(Value::as_array)
+            .map(|a| a.iter().filter_map(Value::as_str).map(str::to_string).collect())
+            .unwrap_or_default();
         p.list_tint = o.get("list").and_then(|v| v.get("tint")).and_then(Value::as_str).and_then(glasslet_shell::tint::canonical).unwrap_or("grey").into();
         p.list_alpha = o.get("list").and_then(|v| v.get("alpha")).and_then(Value::as_f64).map(|a| a.clamp(0.5, 1.0));
         p.board = geom_from(o.get("board"));
@@ -193,6 +202,9 @@ impl Prefs {
         o.insert("motion".into(), json!(self.motion));
         let mut l = Map::new();
         geom_into(&mut l, self.list);
+        if !self.list_folded.is_empty() {
+            l.insert("folded".into(), json!(self.list_folded));
+        }
         l.insert("tint".into(), json!(self.list_tint));
         if let Some(a) = self.list_alpha {
             l.insert("alpha".into(), json!((a * 100.0).round() / 100.0));
@@ -252,6 +264,7 @@ mod tests {
         p.board_alpha = Some(0.7);
         p.board_on_top = true;
         p.board_open = true;
+        p.list_folded = vec!["".into(), "업무".into()];
         p.memos.insert("a.md".into(), MemoPrefs { state: WinState::Hidden, pos: Some((5, 6)), size: Some((240, 180)), on_top: true, monitor: Some(("DP-1".into(), (12.0, 34.0))), alpha: Some(0.65) });
         p.memos.insert("b.md".into(), MemoPrefs::default());
         let q = Prefs::parse(&p.to_json());

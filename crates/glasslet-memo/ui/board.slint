@@ -41,8 +41,6 @@ export component BoardWindow inherits Window {
     in property <int> memo-count;
     in-out property <string> query;
     in property <string> hits-text;
-    in property <string> others-text;
-    callback other-boards();
     // The same toasts as the list (a card deleted here gets its Undo here).
     in property <[Toast]> toasts;
     callback toast-action(int, string);
@@ -109,28 +107,29 @@ export component BoardWindow inherits Window {
                 padding-bottom: 10px;
                 spacing: 8px;
 
-                // board name ▾ · search · − % + · – ×
+                // board name · search · + pin colour – ×
                 HorizontalLayout {
                     height: 32px;
                     spacing: 8px;
                     padding-left: 2px;
+                    // This board's name (a board window is that one board; boards
+                    // open from the memo list only). Double-click: rename.
                     Rectangle {
-                        width: root.renaming ? max(bn.preferred-width + 34px, 180px) : bn.preferred-width + 34px;
+                        width: root.renaming ? max(bn.preferred-width + 20px, 180px) : bn.preferred-width + 20px;
                         border-radius: 10px;
-                        background: bt.has-hover || root.popup-open ? Look.fg.with-alpha(0.149) : Look.fg.with-alpha(0.071);
+                        background: bt.has-hover ? Look.fg.with-alpha(0.11) : Look.fg.with-alpha(0.051);
                         animate background { duration: Motion.on ? 110ms : 0ms; }
-                        accessible-role: button;
-                        accessible-label: @tr("Boards");
+                        accessible-role: text;
+                        accessible-label: root.board-name;
                         HorizontalLayout {
                             padding-left: 10px;
-                            spacing: 4px;
+                            padding-right: 10px;
                             bn := Text { text: root.board-name; color: root.renaming ? transparent : Look.fg; font-size: 13px; font-weight: 600; vertical-alignment: center; }
-                            VerticalLayout { alignment: center; Icon { width: 18px; height: 18px; d: Icons.dropdown; fill: Look.fg.with-alpha(0.753); } }
                         }
-                        // Click: other boards. Double-click: rename in place.
                         bt := TouchArea {
                             enabled: !root.renaming;
-                            clicked => { root.glass-open = false; root.header("boards", self.absolute-position.x + 220px, self.absolute-position.y + self.height); }
+                            mouse-cursor: MouseCursor.text;
+                            clicked => { root.dismiss-popups(); }
                             double-clicked => { root.start-rename(); }
                         }
                         // The name being edited, over the name.
@@ -175,7 +174,7 @@ export component BoardWindow inherits Window {
                             alignment: center;
                             spacing: 8px;
                             search := SearchField {
-                                width: max(72px, min(280px, middle.width - (root.others-text != "" ? 140px : 48px)));
+                                width: max(72px, min(280px, middle.width - 48px));
                                 text <=> root.query;
                                 placeholder: self.width < 170px ? @tr("Search") : @tr("Search this board");
                                 accent: root.tint.accent;
@@ -185,19 +184,6 @@ export component BoardWindow inherits Window {
                                 escape => { if (root.any-popup) { root.close-popups(); return; } root.query = ""; root.search(""); keys.focus(); }
                             }
                             Text { text: root.hits-text; color: Look.ink(root.tint.accent); font-size: 11px; vertical-alignment: center; }
-                            // Matches on other boards: a chip that goes there.
-                            if root.others-text != "": Rectangle {
-                                width: ot.preferred-width + 16px;
-                                height: 24px;
-                                y: 4px;
-                                border-radius: 12px;
-                                background: ott.has-hover ? root.tint.accent.with-alpha(0.5) : root.tint.accent.with-alpha(0.28);
-                                accessible-role: button;
-                                accessible-label: ot.text;
-                                accessible-action-default => { root.other-boards(); }
-                                ot := Text { text: root.others-text; color: Look.fg; font-size: 11px; horizontal-alignment: center; vertical-alignment: center; }
-                                ott := TouchArea { clicked => { root.other-boards(); } }
-                            }
                         }
                     }
                     Rectangle { width: 4px; }
@@ -266,7 +252,7 @@ export component BoardWindow inherits Window {
                         double-clicked => { root.header("new", 0, 0); }
                     }
                     if root.memo-count == 0: Text {
-                        text: root.has-board ? @tr("No memos on this board. Press + or double-click here to write one.") : @tr("No boards yet. Make one from ▾ above, or move a memo to a board from its … menu.");
+                        text: root.has-board ? @tr("No memos on this board. Press + or double-click here to write one.") : @tr("This board is gone. Open a board from the memo list.");
                         color: Look.fg.with-alpha(0.69);
                         font-size: 13px;
                         horizontal-alignment: center;

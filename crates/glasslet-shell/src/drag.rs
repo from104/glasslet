@@ -38,12 +38,22 @@ impl Mover {
         window.with_winit_window(|w| {
             let k = w.scale_factor();
             match w.outer_position() {
-                Ok(p) if stuck < 3 => {
-                    let stuck = if last == Some((p.x, p.y)) { stuck + 1 } else { 0 };
-                    self.state.set((Some((p.x, p.y)), stuck, false));
+                // Kept in bounds: never handed to the window manager, which would
+                // not keep it there.
+                Ok(p) if stuck < 3 || bounds.is_some() => {
                     let (x, y) = (p.x + (f64::from(dx) * k).round() as i32, p.y + (f64::from(dy) * k).round() as i32);
                     let s = w.outer_size();
                     let (x, y) = clamp_into((x, y, s.width, s.height), bounds);
+                    // Held at the bounds' edge: nothing to ask, and not a
+                    // window manager that ignores us. (Counted as one, the
+                    // drag went to the window manager, which let a memo out
+                    // of its board: 기현님.)
+                    if (x, y) == (p.x, p.y) {
+                        self.state.set((None, 0, false));
+                        return;
+                    }
+                    let stuck = if last == Some((p.x, p.y)) { stuck + 1 } else { 0 };
+                    self.state.set((Some((p.x, p.y)), stuck, false));
                     w.set_outer_position(PhysicalPosition::new(x, y));
                 }
                 _ => {

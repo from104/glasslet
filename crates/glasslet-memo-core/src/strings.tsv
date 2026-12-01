@@ -158,3 +158,7 @@ Open board	보드 열기
 Could not rename the board.	보드 이름을 바꾸지 못했어요.
 No memos on this board. Press + or double-click here to write one.	이 보드에 메모가 없어요. +를 누르거나 여기를 두 번 클릭해 써 보세요.
 No boards yet. Make one from ▾ above, or move a memo to a board from its … menu.	보드가 아직 없어요. 위의 ▾에서 만들거나, 메모의 … 메뉴에서 보드로 옮겨 보세요.
+Moved to {}	옮김: {}
+This board is gone. Open a board from the memo list.	이 보드는 없어졌어요. 메모 목록에서 보드를 여세요.
+Fold	접기
+Unfold	펴기

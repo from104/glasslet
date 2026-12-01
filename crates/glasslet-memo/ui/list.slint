@@ -15,11 +15,13 @@ export struct ListItem {
     snippet: styled-text,
     date: string,
     tint: Tint,
-    // 0 on the desktop, 1 on its board only, 2 hidden.
+    // 0 shown in its place (the desktop or its board), 2 hidden.
     state: int,
     conflict: bool,
     // Picked for an action on several at once.
     selected: bool,
+    // A place's heading (kind 1) whose memos are folded away.
+    folded: bool,
 }
 
 export struct TrashRow {
@@ -384,6 +386,23 @@ export component ListWindow inherits Window {
                                                 padding-left: 2px;
                                                 padding-right: 6px;
                                                 spacing: 5px;
+                                                // Fold or unfold this place's memos.
+                                                Rectangle {
+                                                    width: 22px;
+                                                    border-radius: 6px;
+                                                    background: ft.has-hover ? Look.fg.with-alpha(0.12) : transparent;
+                                                    accessible-role: button;
+                                                    accessible-label: it.folded ? @tr("Unfold") : @tr("Fold");
+                                                    accessible-action-default => { root.open("fold:" + it.date); }
+                                                    Text {
+                                                        text: it.folded ? "▸" : "▾";
+                                                        color: Look.lift(root.tint.accent, 0.3);
+                                                        font-size: 12px;
+                                                        horizontal-alignment: center;
+                                                        vertical-alignment: bottom;
+                                                    }
+                                                    ft := TouchArea { clicked => { root.current = i; root.open("fold:" + it.date); } }
+                                                }
                                                 VerticalLayout { alignment: end; padding-bottom: 3px; Icon { width: 14px; height: 14px; d: it.path != "" ? Icons.book : MemoIcons.desktop; fill: Look.lift(root.tint.accent, 0.3); } }
                                                 Text {
                                                     horizontal-stretch: 1;
@@ -401,10 +420,12 @@ export component ListWindow inherits Window {
                                                     vertical-alignment: bottom;
                                                 }
                                             }
+                                            // A board's name opens it; the desktop's folds it.
                                             ht := TouchArea {
-                                                enabled: it.path != "";
-                                                mouse-cursor: it.path != "" ? MouseCursor.pointer : MouseCursor.default;
-                                                clicked => { root.current = i; root.open(it.path); }
+                                                x: 24px;
+                                                width: parent.width - 24px;
+                                                mouse-cursor: MouseCursor.pointer;
+                                                clicked => { root.current = i; root.open(it.path != "" ? it.path : "fold:" + it.date); }
                                             }
                                         }
                                         if it.kind == 0: MemoRow {

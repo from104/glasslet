@@ -39,6 +39,17 @@ export component BoardWindow inherits Window {
     in property <bool> has-board: true;
     // How many memos the board holds (0: a hint to start).
     in property <int> memo-count;
+    // A memo is being dragged near the board: 1 a desktop memo that can be
+    // dropped in, 2 one of its memos that can be taken out to the desktop.
+    // The anchor at the top shows then; `drop-hot` while the memo is over it.
+    in property <int> drop-mode;
+    in property <bool> drop-hot;
+    // Where the anchor is, in window coordinates (Rust tests the memo's
+    // place against it).
+    out property <length> anchor-x: middle.absolute-position.x + anchor.x;
+    out property <length> anchor-y: middle.absolute-position.y + anchor.y;
+    out property <length> anchor-w: anchor.width;
+    out property <length> anchor-h: anchor.height;
     in-out property <string> query;
     in property <string> hits-text;
     // The same toasts as the list (a card deleted here gets its Undo here).
@@ -172,6 +183,8 @@ export component BoardWindow inherits Window {
                             x: 0;
                             width: parent.width;
                             alignment: center;
+                            opacity: root.drop-mode != 0 ? 0 : 1;
+                            animate opacity { duration: Motion.on ? 120ms : 0ms; }
                             spacing: 8px;
                             search := SearchField {
                                 width: max(72px, min(280px, middle.width - 48px));
@@ -184,6 +197,45 @@ export component BoardWindow inherits Window {
                                 escape => { if (root.any-popup) { root.close-popups(); return; } root.query = ""; root.search(""); keys.focus(); }
                             }
                             Text { text: root.hits-text; color: Look.ink(root.tint.accent); font-size: 11px; vertical-alignment: center; }
+                        }
+                        // The drop anchor, in the header's middle (no memo can lie
+                        // over the header): it takes the search's place.
+                        anchor := Rectangle {
+                            property <bool> shown: root.drop-mode != 0;
+                            width: min(parent.width, root.drop-hot ? 380px : 300px);
+                            height: root.drop-hot ? 32px : 28px;
+                            x: (parent.width - self.width) / 2;
+                            y: (parent.height - self.height) / 2;
+                            animate width, height { duration: Motion.on ? 140ms : 0ms; easing: ease-out; }
+                            opacity: self.shown ? 1 : 0;
+                            animate opacity { duration: Motion.on ? 160ms : 0ms; easing: ease-out; }
+                            visible: self.opacity > 0.01;
+                            border-radius: self.height / 2;
+                            background: root.drop-hot ? root.tint.accent.with-alpha(0.42) : Look.fg.with-alpha(0.1);
+                            animate background { duration: Motion.on ? 140ms : 0ms; }
+                            border-width: 2px;
+                            border-color: root.drop-hot ? Look.lift(root.tint.accent, 0.4) : Look.fg.with-alpha(0.35);
+                            drop-shadow-blur: root.drop-hot ? 18px : 0px;
+                            drop-shadow-color: root.tint.accent.with-alpha(0.7);
+                            accessible-role: text;
+                            accessible-label: anchor-text.text;
+                            HorizontalLayout {
+                                alignment: center;
+                                spacing: 6px;
+                                Text {
+                                    text: root.drop-mode == 2 ? "↑" : "↓";
+                                    color: Look.fg;
+                                    font-size: root.drop-hot ? 18px : 15px;
+                                    vertical-alignment: center;
+                                }
+                                anchor-text := Text {
+                                    text: root.drop-mode == 2 ? (root.drop-hot ? @tr("Let go: out to the desktop") : @tr("Drop here to take it out")) : (root.drop-hot ? @tr("Let go: into this board") : @tr("Drop here to put it on this board"));
+                                    color: Look.fg;
+                                    font-size: 12px;
+                                    font-weight: root.drop-hot ? 700 : 500;
+                                    vertical-alignment: center;
+                                }
+                            }
                         }
                     }
                     Rectangle { width: 4px; }

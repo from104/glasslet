@@ -73,6 +73,12 @@ struct App {
     /// The board's memos are being put in place: their moves are ours,
     /// not the user's (nothing to save).
     board_placing: bool,
+    /// A memo window being dragged near the open board: (its id, 1 in from
+    /// the desktop or 2 out of the board), and whether it is over the anchor.
+    board_drop: Option<(i32, i32)>,
+    board_drop_hot: bool,
+    /// The glide of a memo dropped into or out of the board (kept alive).
+    glide: Option<slint::Timer>,
     prepared: HashMap<String, (u64, usize, Prepared)>,
     undo: Vec<Trashed>,
     /// How many of `undo`'s last entries each delete took (a delete of
@@ -543,7 +549,16 @@ fn wire_memo(app: &Shared, ui: &MemoWindow, id: i32) {
                 let bounds = if board_paths(a).contains(&a.wins[i].path) { board_area(a) } else { None };
                 let w = &a.wins[i];
                 w.mover.move_within(w.ui.window(), dx, dy, first, bounds);
+                drop_hint(a, i);
             })
+        }
+    });
+    ui.on_move_end({
+        let weak = weak.clone();
+        move || {
+            if let Some(app) = weak.upgrade() {
+                drop_end(&app, id);
+            }
         }
     });
     ui.on_new_memo({
@@ -1435,13 +1450,19 @@ fn set_baskets(a: &App, i: usize) {
 /// (boards open from the memo list only); to the desktop, the window stays
 /// where it is on screen.
 fn move_to_basket(app: &Shared, id: i32, folder: &str) {
+    move_to_basket_at(app, id, folder, None);
+}
+
+/// [`move_to_basket`], to a board at `at` (board-relative logical pixels)
+/// instead of a free place: where it was dropped.
+fn move_to_basket_at(app: &Shared, id: i32, folder: &str, at: Option<(f64, f64)>) {
     let i = app.borrow().win(id);
     let Some(i) = i else { return };
     save_and_name(app, i);
     remember_geometry(app);
     let (path, ui) = { let a = app.borrow(); (a.wins[i].path.clone(), a.wins[i].ui.clone_strong()) };
     let size = ui.window().size().to_logical(ui.window().scale_factor());
-    let spot = (!folder.is_empty()).then(|| app.borrow_mut().store.board_mut(folder).free_spot(4));
+    let spot = (!folder.is_empty()).then(|| at.unwrap_or_else(|| app.borrow_mut().store.board_mut(folder).free_spot(4)));
     let r = app.borrow_mut().store.move_to(&path, folder);
     let new = match r {
         Ok(n) => n,
@@ -1480,12 +1501,13 @@ fn move_to_basket(app: &Shared, id: i32, folder: &str) {
     } else {
         // Into a board: it shows there when that board is open (boards
         // open from the memo list only, 기현님); else it goes with it.
-        let _ = ui.hide();
         let open = { let a = app.borrow(); a.prefs.board_folder == folder && a.board.as_ref().is_some_and(|b| b.window().is_visible()) };
         if open {
+            apply_on_top(ui.window(), false);
             place_board_memos(app);
             raise_board_memos(app, Some(&new));
         } else {
+            let _ = ui.hide();
             let label = folder.replace('/', " › ");
             app.borrow_mut().toast(&tf("Moved to {}", &[&label]), 0, "");
         }
@@ -2840,6 +2862,151 @@ fn raise_board_memos(app: &Shared, focus: Option<&str>) {
     }
 }
 
+/// The board's drop anchor on screen (physical pixels).
+fn anchor_rect(a: &App) -> Option<(i32, i32, u32, u32)> {
+    let b = a.board.as_ref()?;
+    if !b.window().is_visible() {
+        return None;
+    }
+    let (x, y, _, _) = drag::outer_rect(b.window())?;
+    let k = f64::from(b.window().scale_factor());
+    let px = |v: f32| (f64::from(v) * k).round() as i32;
+    Some((x + px(b.get_anchor_x()), y + px(b.get_anchor_y()), px(b.get_anchor_w()).max(1) as u32, px(b.get_anchor_h()).max(1) as u32))
+}
+
+/// While a memo window is dragged: near the open board, its anchor shows
+/// (a desktop memo can go in, one of the board's memos can come out), lit
+/// while the memo's grip (top middle) is over it (기현님).
+fn drop_hint(a: &mut App, i: usize) {
+    let id = a.wins[i].id;
+    let path = a.wins[i].path.clone();
+    let folder = glasslet_memo_core::store::parent_of(&path).to_string();
+    let (mode, hot) = (|| {
+        let b = a.board.as_ref()?;
+        if !b.window().is_visible() || a.prefs.board_folder.is_empty() {
+            return None;
+        }
+        let k = f64::from(b.window().scale_factor());
+        let (mx, my, mw, mh) = drag::outer_rect(a.wins[i].ui.window())?;
+        let (bx, by, bw, bh) = drag::outer_rect(b.window())?;
+        let mode = if folder.is_empty() {
+            // Near the board: the memo overlaps it, or nearly.
+            let pad = (60.0 * k) as i32;
+            let near = mx < bx + bw as i32 + pad && mx + mw as i32 > bx - pad && my < by + bh as i32 + pad && my + mh as i32 > by - pad;
+            if !near {
+                return None;
+            }
+            1
+        } else if folder == a.prefs.board_folder {
+            2
+        } else {
+            return None;
+        };
+        let (ax, ay, aw, ah) = anchor_rect(a)?;
+        let grip = (mx + mw as i32 / 2, my + (20.0 * k) as i32);
+        // The anchor sits in the header; a board memo stops at the board's
+        // top, so the zone reaches a little below the header.
+        let pad = (28.0 * k) as i32;
+        let below = (72.0 * k) as i32;
+        let hot = grip.0 > ax - pad && grip.0 < ax + aw as i32 + pad && grip.1 > ay - pad && grip.1 < ay + ah as i32 + below;
+        Some((mode, hot))
+    })()
+    .unwrap_or((0, false));
+    a.board_drop = (mode != 0).then_some((id, mode));
+    a.board_drop_hot = hot;
+    if let Some(b) = &a.board {
+        if b.get_drop_mode() != mode {
+            b.set_drop_mode(mode);
+        }
+        if b.get_drop_hot() != hot {
+            b.set_drop_hot(hot);
+        }
+    }
+}
+
+/// A memo's drag ended: over the anchor it goes in (or out), gliding there.
+fn drop_end(app: &Shared, id: i32) {
+    let (drop, hot) = {
+        let mut a = app.borrow_mut();
+        let d = (a.board_drop.take(), std::mem::take(&mut a.board_drop_hot));
+        if let Some(b) = &a.board {
+            b.set_drop_mode(0);
+            b.set_drop_hot(false);
+        }
+        d
+    };
+    let Some((did, mode)) = drop else { return };
+    if did != id || !hot {
+        return;
+    }
+    let (ui, anchor, area, board_rect, k, folder) = {
+        let a = app.borrow();
+        let Some(i) = a.win(id) else { return };
+        let Some(b) = a.board.as_ref() else { return };
+        (a.wins[i].ui.clone_strong(), anchor_rect(&a), board_area(&a), drag::outer_rect(b.window()), f64::from(b.window().scale_factor()), a.prefs.board_folder.clone())
+    };
+    let (Some(anchor), Some(area), Some(board_rect), Some(me)) = (anchor, area, board_rect, drag::outer_rect(ui.window())) else { return };
+    let gap = (8.0 * k) as i32;
+    if mode == 1 {
+        // In: under the anchor, at the top of the board.
+        let to = drag::clamp_into((anchor.0 + anchor.2 as i32 / 2 - me.2 as i32 / 2, area.1 + gap, me.2, me.3), Some(area));
+        let at = (f64::from(to.0 - area.0) / k, f64::from(to.1 - area.1) / k);
+        glide(app, &ui, to, move |app| move_to_basket_at(app, id, &folder, Some(at)));
+    } else {
+        // Out: up through the anchor to just above the board (or beside it
+        // when the board is at the top of the screen).
+        let mon = drag::monitor_at(ui.window(), me.0, me.1);
+        let top = mon.map_or(0, |m| m.1);
+        let above = board_rect.1 - me.3 as i32 - gap;
+        let to = if above >= top { (me.0, above) } else { (board_rect.0 + board_rect.2 as i32 + gap, me.1) };
+        move_to_basket(app, id, "");
+        glide(app, &ui, to, |app| remember_geometry(app));
+    }
+}
+
+/// Slide a memo window to `to` (physical) in a fifth of a second, eased,
+/// then `done`; at once when animation is off.
+fn glide(app: &Shared, ui: &MemoWindow, to: (i32, i32), done: impl FnOnce(&Shared) + 'static) {
+    let from = drag::outer_rect(ui.window()).map_or(to, |r| (r.0, r.1));
+    if !app.borrow().prefs.motion || from == to {
+        drag::place(ui.window(), to.0, to.1);
+        done(app);
+        return;
+    }
+    const STEPS: u32 = 12;
+    let step = std::cell::Cell::new(0u32);
+    let done = std::cell::RefCell::new(Some(done));
+    let weak_ui = ui.as_weak();
+    let weak = Rc::downgrade(app);
+    let timer = slint::Timer::default();
+    timer.start(slint::TimerMode::Repeated, Duration::from_millis(16), move || {
+        let n = step.get() + 1;
+        if n > STEPS {
+            return;
+        }
+        step.set(n);
+        let p = f64::from(n) / f64::from(STEPS);
+        let e = 1.0 - (1.0 - p).powi(3);
+        if let Some(ui) = weak_ui.upgrade() {
+            let x = from.0 + (f64::from(to.0 - from.0) * e).round() as i32;
+            let y = from.1 + (f64::from(to.1 - from.1) * e).round() as i32;
+            drag::place(ui.window(), x, y);
+        }
+        if n >= STEPS {
+            if let (Some(app), Some(f)) = (weak.upgrade(), done.borrow_mut().take()) {
+                // Out of this timer's own call before it is dropped.
+                slint::Timer::single_shot(Duration::ZERO, move || {
+                    if let Some(t) = app.borrow_mut().glide.take() {
+                        t.stop();
+                    }
+                    f(&app);
+                });
+            }
+        }
+    });
+    app.borrow_mut().glide = Some(timer);
+}
+
 /// A board memo window moved or changed size (by the user): keep its place
 /// on the board, and keep it inside.
 fn board_memo_moved(app: &Shared, id: i32) {
@@ -3523,6 +3690,9 @@ fn main() -> Result<(), slint::PlatformError> {
         board_mover: Mover::default(),
         board_hits: Vec::new(),
         board_placing: false,
+        board_drop: None,
+        board_drop_hot: false,
+        glide: None,
         board_hit: 0,
         prepared: HashMap::new(),
         undo: Vec::new(),

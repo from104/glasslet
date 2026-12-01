@@ -180,6 +180,8 @@ export component MemoWindow inherits Window {
     callback new-memo();
     callback hide-memo();
     callback move-by(length, length, bool);
+    // A drag of the window ended (a drop on a board's anchor).
+    callback move-end();
     callback menu-chose(string);
     callback toggle-task(int);
     callback open-link(string);
@@ -284,7 +286,7 @@ export component MemoWindow inherits Window {
             }
 
             // Drag anywhere empty to move the window.
-            MoveHandle { window-width: root.width; window-height: root.height; press-down => { root.close-popups(); } move-by(dx, dy, first) => { root.move-by(dx, dy, first); } }
+            MoveHandle { window-width: root.width; window-height: root.height; press-down => { root.close-popups(); } move-by(dx, dy, first) => { root.move-by(dx, dy, first); } move-end => { root.move-end(); } }
 
             // The band: + · (drag) · … · ×. The pointer over it shows it
             // (a TouchArea sees the pointer before its children do).
@@ -323,7 +325,7 @@ export component MemoWindow inherits Window {
                     }
                     Rectangle {
                         horizontal-stretch: 1;
-                        MoveHandle { window-width: root.width; window-height: root.height; press-down => { root.close-popups(); } move-by(dx, dy, first) => { root.move-by(dx, dy, first); } }
+                        MoveHandle { window-width: root.width; window-height: root.height; press-down => { root.close-popups(); } move-by(dx, dy, first) => { root.move-by(dx, dy, first); } move-end => { root.move-end(); } }
                     }
                     // Source ↔ rendered (Ctrl+E).
                     WindowButton {

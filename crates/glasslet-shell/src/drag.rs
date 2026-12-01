@@ -39,8 +39,11 @@ impl Mover {
             let k = w.scale_factor();
             match w.outer_position() {
                 // Kept in bounds: never handed to the window manager, which would
-                // not keep it there.
-                Ok(p) if stuck < 3 || bounds.is_some() => {
+                // not keep it there. Eight unmoved reads, not three: a fast drag
+                // reads the old place while the window manager is still busy,
+                // and a handed-over drag ends without the app (no drop on a
+                // board's anchor).
+                Ok(p) if stuck < 8 || bounds.is_some() => {
                     let (x, y) = (p.x + (f64::from(dx) * k).round() as i32, p.y + (f64::from(dy) * k).round() as i32);
                     let s = w.outer_size();
                     let (x, y) = clamp_into((x, y, s.width, s.height), bounds);

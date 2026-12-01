@@ -38,6 +38,18 @@
 - **The list** groups memos by place, the desktop first, then each board
   (empty ones too); a board's heading opens that board, the ▾ before it
   folds the group (kept in `settings.json` `list.folded`).
+- **Drag in and out** (기현님, 12-02). While a memo window is dragged near
+  the open board, an anchor shows in the middle of the board's header (no
+  memo can lie over the header): "drop here to put it on this board" for a
+  desktop memo, "drop here to take it out" for one of the board's memos
+  (they stop at the board's top, so the zone reaches a little below the
+  header). Over it the anchor grows and lights up. Let go there and the memo
+  glides (a fifth of a second, eased; at once with animation off): into the
+  top of the board, then it is a board memo; or out above the board (beside
+  it when the board is at the top of the screen), then it is a desktop memo.
+  The drag's end comes from `MoveHandle::move-end`. A desktop memo's drag is
+  handed to the window manager only after eight unmoved reads (was three: a
+  fast drag lost its drop). Seen with a real pointer on KWin.
 - **A pin on a board holds on that board only** (기현님, 12-02). A board
   memo's "always on top" keeps it above that board's other memos, never
   above other apps: its window level stays normal and it is restacked

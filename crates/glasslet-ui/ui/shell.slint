@@ -244,6 +244,8 @@ export component BarButton inherits Rectangle {
 export component MoveHandle inherits TouchArea {
     // (dx, dy, first move of this drag)
     callback move-by(length, length, bool);
+    // The drag ended (released after moving): Memo drops a memo on a board.
+    callback move-end;
     // Any press here, before a drag: the app closes its pop-ups, as a press
     // on a usual window's title bar closes its menus (기현님).
     callback press-down;
@@ -255,6 +257,10 @@ export component MoveHandle inherits TouchArea {
     property <bool> armed;
     mouse-cursor: self.pressed && self.armed ? MouseCursor.grabbing : MouseCursor.default;
     pointer-event(e) => {
+        if (e.kind == PointerEventKind.up && self.dragging) {
+            self.dragging = false;
+            root.move-end();
+        }
         if (e.kind == PointerEventKind.down) {
             root.press-down();
             self.dragging = false;

@@ -806,12 +806,12 @@ pub fn copy_text(text: &str) {
 
 /// Laps as an md table in a new memo (CLOCK-DESIGN §6.3), then open it.
 fn laps_to_memo(app: &Shared, id: &str) {
-    let (text, scratch) = {
+    let text = {
         let a = app.borrow();
         let Some(w) = a.state.stopwatches.iter().find(|x| x.id == id) else { return };
         let title = if w.label.is_empty() { t("Stopwatch").to_string() } else { w.label.clone() };
         let now = glasslet_shell::time::now_ms();
-        (w.laps_md(&format!("{title} {}", glasslet_shell::time::datetime(now).get(..16).unwrap_or(""))), a.scratch)
+        w.laps_md(&format!("{title} {}", glasslet_shell::time::datetime(now).get(..16).unwrap_or("")))
     };
     let root = glasslet_memo_core::data_root_saved();
     let made = glasslet_memo_core::Store::open(&root).and_then(|mut s| s.create("", &text, "laps", None));
@@ -819,9 +819,7 @@ fn laps_to_memo(app: &Shared, id: &str) {
     match made {
         Ok(path) => {
             a.toast(t("Sent to a new memo"), 0, "");
-            if !scratch {
-                reminders::open(&reminders::Open { app: "memo".into(), id: path });
-            }
+            reminders::open(&reminders::Open { app: "memo".into(), id: path });
         }
         Err(e) => a.toast(&tf("Could not make the memo: {}", &[&e.to_string()]), 1, ""),
     }

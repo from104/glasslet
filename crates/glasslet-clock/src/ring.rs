@@ -267,9 +267,9 @@ pub fn act(app: &Shared, what: &str, key: &str) {
                     a.ack(&r.key, "done", None);
                 }
                 store::log(&a.paths, "done", &r.key, &r.title, now);
+                // The child gets this run's folders (a scratch run stays scratch).
                 if let Some(o) = &r.open
                     && o.app == "todo"
-                    && !a.scratch
                 {
                     let _ = std::process::Command::new(reminders::app_exe("todo")).args(["--done", "--", &o.id]).spawn();
                 }
@@ -289,7 +289,7 @@ pub fn act(app: &Shared, what: &str, key: &str) {
                 store::log(&a.paths, "dismissed", &r.key, &r.title, now);
             }
         }
-        if what == "open" && !a.scratch
+        if what == "open"
             && let Some(o) = &r.open
                 && !reminders::open(o)
             {

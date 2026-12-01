@@ -101,7 +101,7 @@ export component RingWindow inherits Window {
     width: 340px;
     height: root.items.length > 1 && root.expanded ? 250px + min(4, root.items.length - 1) * 40px : 250px;
     in property <Tint> tint: Tints.all[0];
-    in property <float> glass-alpha: 0.94;
+    in property <float> glass-alpha: 1.0;
     in property <[RingItem]> items;
     in property <float> hours;
     in property <float> minutes;

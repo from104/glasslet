@@ -202,8 +202,7 @@ fn open_other(app: &Shared, row_id: &str) {
     let Some(i) = row_id.strip_prefix("other:").and_then(|n| n.parse::<usize>().ok()) else { return };
     let Some(o) = a.others.get(i) else { return };
     match o.item.open.clone().filter(reminders::valid_open) {
-        Some(op) if !a.scratch
-            && !reminders::open(&op) => {
+        Some(op) if !reminders::open(&op) => {
                 drop(a);
                 app.borrow_mut().toast(t("Could not open it"), 1, "");
             }

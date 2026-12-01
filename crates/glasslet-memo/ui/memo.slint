@@ -56,14 +56,20 @@ export component MemoWindow inherits Window {
     // This memo is in a board (not on the desktop).
     in property <bool> in-board;
     property <bool> board-pick;
-    // The … menu's keys: ↑ ↓ over its four lines, Enter, Esc.
+    // Its reminder (Glasslet Clock rings it): "21:00", "" none; and the
+    // choices of "Remind me".
+    in property <string> remind-text;
+    in property <[MenuEntry]> reminds;
+    property <bool> remind-pick;
+    // The … menu's keys: ↑ ↓ over its five lines, Enter, Esc.
     property <int> menu-hi: -1;
     changed menu-open => { if (menu-open) { root.menu-hi = -1; menu-keys.focus(); } else if (menu-keys.has-focus) { keys.focus(); } }
     function menu-act(k: int) {
         if (k == 0) { root.menu-open = false; root.saving-as = true; name-field.text = root.memo-title; name-field.focus(); name-field.select-all(); }
         if (k == 1) { root.menu-chose("list"); }
-        if (k == 2) { root.board-pick = !root.board-pick; }
-        if (k == 3) { root.menu-chose("delete"); }
+        if (k == 2) { root.remind-pick = !root.remind-pick; }
+        if (k == 3) { root.board-pick = !root.board-pick; }
+        if (k == 4) { root.menu-chose("delete"); }
     }
     // A short note at the bottom: a failed save (red), or where a copy
     // went (notice-ok, green).
@@ -326,6 +332,15 @@ export component MemoWindow inherits Window {
                     Rectangle {
                         horizontal-stretch: 1;
                         MoveHandle { window-width: root.width; window-height: root.height; press-down => { root.close-popups(); } move-by(dx, dy, first) => { root.move-by(dx, dy, first); } move-end => { root.move-end(); } }
+                        // A small bell and when its reminder rings.
+                        if root.remind-text != "": HorizontalLayout {
+                            alignment: center;
+                            spacing: 3px;
+                            accessible-role: text;
+                            accessible-label: @tr("Reminder") + " " + root.remind-text;
+                            VerticalLayout { alignment: center; Icon { width: 13px; height: 13px; d: Icons.history; fill: Look.ink(root.tint.accent); } }
+                            Text { text: root.remind-text; color: Look.fg.with-alpha(0.8); font-size: 11px; vertical-alignment: center; }
+                        }
                     }
                     // Source ↔ rendered (Ctrl+E).
                     WindowButton {
@@ -802,8 +817,8 @@ export component MemoWindow inherits Window {
             menu-keys := FocusScope {
                 enabled: root.menu-open;
                 capture-key-pressed(e) => {
-                    if (e.text == Key.DownArrow) { root.menu-hi = Math.mod(root.menu-hi + 1, 4); return accept; }
-                    if (e.text == Key.UpArrow) { root.menu-hi = Math.mod(root.menu-hi + 3, 4); return accept; }
+                    if (e.text == Key.DownArrow) { root.menu-hi = Math.mod(root.menu-hi + 1, 5); return accept; }
+                    if (e.text == Key.UpArrow) { root.menu-hi = Math.mod(root.menu-hi + 4, 5); return accept; }
                     if (e.text == Key.Return && root.menu-hi >= 0) { root.menu-act(root.menu-hi); return accept; }
                     if (e.text == Key.Escape) { root.menu-open = false; keys.focus(); return accept; }
                     reject
@@ -859,6 +874,25 @@ export component MemoWindow inherits Window {
                     MenuLine {
                         lit: root.menu-hi == 2;
                         enabled: root.menu-open;
+                        icon: Icons.history;
+                        label: root.remind-text != "" ? @tr("Reminder") + " · " + root.remind-text : @tr("Remind me");
+                        key: root.remind-pick ? "▴" : "▾";
+                        accent: root.tint.accent;
+                        clicked => { root.remind-pick = !root.remind-pick; }
+                    }
+                    if root.remind-pick: VerticalLayout {
+                        padding-left: 18px;
+                        for r in root.reminds: MenuLine {
+                            enabled: root.menu-open;
+                            label: r.label;
+                            danger: r.danger;
+                            accent: root.tint.accent;
+                            clicked => { root.remind-pick = false; root.menu-chose(r.id); }
+                        }
+                    }
+                    MenuLine {
+                        lit: root.menu-hi == 3;
+                        enabled: root.menu-open;
                         icon: Icons.book;
                         label: root.in-board ? @tr("Move to…") : @tr("Put on a board");
                         key: root.board-pick ? "▴" : "▾";
@@ -883,7 +917,7 @@ export component MemoWindow inherits Window {
                     }
                     Rectangle { height: 1px; background: Look.fg.with-alpha(0.149); }
                     MenuLine {
-                        lit: root.menu-hi == 3;
+                        lit: root.menu-hi == 4;
                         enabled: root.menu-open;
                         icon: Icons.delete;
                         label: @tr("Delete memo");

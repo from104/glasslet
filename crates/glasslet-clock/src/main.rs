@@ -445,6 +445,15 @@ fn inbox(app: &Shared) {
             "reload" => {
                 app.borrow_mut().alarms_seen = None;
             }
+            "alarm.new" => {
+                show(app, Some(1));
+                sheet::open_alarm(app, None);
+                let memo = s("memo");
+                let o = reminders::Open { app: "memo".into(), id: memo.clone() };
+                if reminders::valid_open(&o) {
+                    sheet::attach_memo(app, &memo);
+                }
+            }
             "quiet" => {
                 let mut a = app.borrow_mut();
                 a.state.quiet_until = v.get("until").and_then(|x| x.as_i64());
@@ -513,6 +522,12 @@ fn inbox(app: &Shared) {
 // ---------------------------------------------------------------- start
 
 fn args_command(args: &[String]) -> String {
+    // Memo's "Other time or repeat…": the alarm sheet with that memo.
+    if let Some(i) = args.iter().position(|a| a == "--remind-memo")
+        && let Some(m) = args.get(i + 1)
+    {
+        return serde_json::json!({"v": 1, "cmd": "alarm.new", "memo": m}).to_string();
+    }
     if let Some(i) = args.iter().position(|a| a == "--timer")
         && let Some(d) = args.get(i + 1).and_then(|d| glasslet_clock_core::parse::duration(d))
     {
@@ -526,7 +541,7 @@ fn args_command(args: &[String]) -> String {
 fn main() -> Result<(), slint::PlatformError> {
     let args: Vec<String> = std::env::args().collect();
     if args.iter().any(|a| a == "--help" || a == "-h") {
-        println!("glasslet-clock [--background] [--tab clock|alarms|timers|stopwatch] [--timer 25m [--label L]]\n\nMore: glasslet-cli clock --help");
+        println!("glasslet-clock [--background] [--tab clock|alarms|timers|stopwatch] [--timer 25m [--label L]] [--remind-memo PATH]\n\nMore: glasslet-cli clock --help");
         return Ok(());
     }
     glasslet_shell::choose_display_server();

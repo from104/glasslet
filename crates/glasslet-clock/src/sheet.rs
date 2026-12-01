@@ -200,6 +200,19 @@ pub fn open_city(app: &Shared) {
     show_sheet(app, "city");
 }
 
+/// An alarm for this memo (Memo's "Other time or repeat…").
+pub fn attach_memo(app: &Shared, id: &str) {
+    {
+        let mut a = app.borrow_mut();
+        a.sheet.memo = Some(id.into());
+        a.sheet.label = memo_title(id);
+        let l = a.sheet.label.clone();
+        a.ui.set_sheet_label(l.into());
+        a.ui.set_sheet_more(true);
+    }
+    refresh(app);
+}
+
 fn open_memo_pick(app: &Shared) {
     {
         let mut a = app.borrow_mut();

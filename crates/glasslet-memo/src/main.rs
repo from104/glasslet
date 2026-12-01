@@ -9,6 +9,7 @@
 
 slint::include_modules!();
 
+mod remind;
 mod view;
 
 use glasslet_memo_core::i18n::{self, t, tf};
@@ -258,6 +259,85 @@ fn open_memo(app: &Shared, path: &str, focus: bool) {
         bring_to_front(ui.window());
         ready_to_type(&ui);
     }
+    refresh_reminds(app, idx);
+}
+
+/// Open a memo asked for from outside (a reminder's Open): only a path in
+/// the data folder that exists; else the list.
+fn open_from_outside(app: &Shared, id: &str) {
+    let known = glasslet_memo_core::store::is_safe(id) && app.borrow().store.get(id).is_some();
+    if known {
+        open_memo(app, id, true);
+    } else {
+        show_list(app, false);
+    }
+}
+
+/// A memo window's reminder: the bell's time and the "Remind me" choices.
+fn refresh_reminds(app: &Shared, i: usize) {
+    let a = app.borrow();
+    let Some(w) = a.wins.get(i) else { return };
+    let next = remind::next_of(&w.path);
+    let text = next.map(|t| if remind::later_day(t) { format!("{} {}", t_day(t), remind::hm(t)) } else { remind::hm(t) }).unwrap_or_default();
+    let now = glasslet_shell::time::now_ms();
+    let mut items: Vec<MenuEntry> = remind::choices(now)
+        .into_iter()
+        .map(|(id, at)| {
+            let label = match id.as_str() {
+                "in10" => t("In 10 minutes").to_string(),
+                "in30" => t("In 30 minutes").to_string(),
+                "in60" => t("In an hour").to_string(),
+                "evening" => tf("This evening, {}", &[&remind::hm(at)]),
+                _ => tf("Tomorrow, {}", &[&remind::hm(at)]),
+            };
+            MenuEntry { id: format!("remind:{id}").into(), label: label.into(), ..Default::default() }
+        })
+        .collect();
+    items.push(MenuEntry { id: "remind:other".into(), label: t("Other time or repeat…").into(), ..Default::default() });
+    if next.is_some() {
+        items.push(MenuEntry { id: "remind:off".into(), label: t("No reminder").into(), danger: true, ..Default::default() });
+    }
+    if w.ui.get_remind_text() != text.as_str() {
+        w.ui.set_remind_text(text.into());
+    }
+    w.ui.set_reminds(ModelRc::new(VecModel::from(items)));
+}
+
+/// `12/3` of a day that is not today.
+fn t_day(t: i64) -> String {
+    let d = glasslet_shell::time::date_of(t + glasslet_shell::time::local_offset_secs(t / 1000) * 1000);
+    let (m, dd) = (d.get(5..7).unwrap_or("").trim_start_matches('0'), d.get(8..10).unwrap_or("").trim_start_matches('0'));
+    format!("{m}/{dd}")
+}
+
+/// "Remind me": a quick choice, Clock's sheet for any time or repeat, or off.
+fn remind_chose(app: &Shared, i: usize, what: &str) {
+    let (path, title) = {
+        let a = app.borrow();
+        let Some(w) = a.wins.get(i) else { return };
+        (w.path.clone(), memo_label(&a, &w.path))
+    };
+    match what {
+        "off" => {
+            remind::remove(&path);
+        }
+        "other" => {
+            // Clock's own alarm sheet, with this memo attached.
+            let exe = glasslet_shell::reminders::app_exe("clock");
+            if std::process::Command::new(exe).args(["--remind-memo", &path]).spawn().is_err() {
+                app.borrow_mut().toast(t("Glasslet Clock is not installed."), 1, "");
+            }
+        }
+        id => {
+            let now = glasslet_shell::time::now_ms();
+            let Some((_, at)) = remind::choices(now).into_iter().find(|(c, _)| c == id) else { return };
+            remind::set(&path, &title, at);
+            let running = glasslet_shell::paths::state_root().is_some_and(|d| glasslet_shell::instance::running(&d.join("clock")));
+            let msg = if running { tf("Reminder at {}", &[&remind::hm(at)]) } else { tf("Reminder at {}. Glasslet Clock rings it; start Clock.", &[&remind::hm(at)]) };
+            app.borrow_mut().toast(&msg, 0, "");
+        }
+    }
+    refresh_reminds(app, i);
 }
 
 /// Live view: it opens rendered; an empty memo starts on its first line.
@@ -1287,6 +1367,8 @@ fn delete_memo(app: &Shared, id: i32) {
     let label = memo_label(&a, &path);
     match a.store.trash(&path) {
         Ok(tr) => {
+            // Its reminder goes with it (and comes back with Undo).
+            remind::trashed(&path);
             a.undo.push(tr.clone());
             a.undo_groups.push(1);
             a.wins[i].deleted = Some((Instant::now() + UNDO_FOR, tr));
@@ -1339,6 +1421,7 @@ fn undo_trash(app: &Shared, tr: &Trashed) -> bool {
         }
     };
     a.prefs.rename(&tr.path, &path);
+    remind::untrashed(&tr.path, &path);
     a.list_stale = true;
     a.board_stale = true;
     let win = a.wins.iter().position(|w| w.deleted.as_ref().is_some_and(|d| d.1.trash_path == tr.trash_path));
@@ -1410,6 +1493,7 @@ fn memo_menu(app: &Shared, id: i32, what: &str) {
             }
         }
         other if other.starts_with("board:") => move_to_basket(app, id, &other["board:".len()..]),
+        other if other.starts_with("remind:") => remind_chose(app, i, &other["remind:".len()..]),
         "delete" => delete_memo(app, id),
         _ => {}
     }
@@ -1475,6 +1559,7 @@ fn move_to_basket_at(app: &Shared, id: i32, folder: &str, at: Option<(f64, f64)>
     {
         let mut a = app.borrow_mut();
         a.prefs.rename(&path, &new);
+        remind::moved(&path, &new);
         a.prefs.memos.entry(new.clone()).or_default().state = WinState::Float;
         a.save_prefs();
         a.wins[i].path = new.clone();
@@ -1966,6 +2051,7 @@ fn move_memo(app: &Shared, path: &str, folder: &str) {
         Ok(new) => {
             let mut a = app.borrow_mut();
             a.prefs.rename(path, &new);
+            remind::moved(path, &new);
             let shown = a.prefs.memos.get(&new).is_none_or(|m| m.state == WinState::Float);
             if let Some(i) = a.win_of(path) {
                 a.wins[i].path = new.clone();
@@ -1999,6 +2085,7 @@ fn delete_path(app: &Shared, path: &str) {
     let mut a = app.borrow_mut();
     match r {
         Ok(tr) => {
+            remind::trashed(path);
             a.prefs.memos.remove(path);
             a.save_prefs();
             a.undo.push(tr);
@@ -2285,6 +2372,7 @@ fn trash_action(app: &Shared, action: &str, path: &str) {
                     // Back on the desktop if that is where it was.
                     let floating = app.borrow().prefs.memos.get(path).is_some_and(|m| m.state == WinState::Float);
                     app.borrow_mut().prefs.rename(path, &p);
+                    remind::untrashed(path, &p);
                     if floating {
                         open_memo(app, &p, false);
                     }
@@ -3134,7 +3222,11 @@ fn rename_board(app: &Shared, id: i32, name: &str) {
     }
     let r = app.borrow_mut().store.rename_board(&folder, name);
     let to = match r {
-        Ok(to) => to,
+        Ok(to) => {
+            // Reminders of every memo in it follow the folder.
+            remind::moved(&folder, &to);
+            to
+        }
         Err(_) => {
             app.borrow_mut().toast(t("Could not rename the board."), 1, "");
             return;
@@ -3427,6 +3519,7 @@ fn apply_scan(app: &Shared, started: Instant, listing: glasslet_memo_core::store
             Change::Renamed(from, to) => {
                 let mut a = app.borrow_mut();
                 a.prefs.rename(from, to);
+                remind::moved(from, to);
                 a.prepared.remove(from);
                 if let Some(i) = a.win_of(from) {
                     a.wins[i].path = to.clone();
@@ -3486,61 +3579,6 @@ fn apply_scan(app: &Shared, started: Instant, listing: glasslet_memo_core::store
 }
 
 // ---------------------------------------------------------------- one instance
-
-mod instance {
-    //! One Memo per config folder: an OS lock on `instance.lock`, held while
-    //! the app runs. The system lets go of it when the app ends, also by a
-    //! crash, so a new start is never blocked and nothing is written while
-    //! it runs. A second start leaves `raise` for the first to see.
-    use std::fs::{File, OpenOptions};
-    use std::path::{Path, PathBuf};
-
-    pub fn raise(dir: &Path) -> PathBuf {
-        dir.join("raise")
-    }
-
-    /// Another Memo holds the lock.
-    pub struct Busy;
-
-    /// The lock (None if the file cannot be made: run without one), or
-    /// Busy when another Memo holds it.
-    pub fn acquire(dir: &Path) -> Result<Option<File>, Busy> {
-        let _ = std::fs::create_dir_all(dir);
-        let mut opts = OpenOptions::new();
-        opts.create(true).truncate(false).write(true);
-        #[cfg(windows)]
-        {
-            use std::os::windows::fs::OpenOptionsExt;
-            // No sharing: a second open fails while this one is held.
-            opts.share_mode(0);
-        }
-        let file = match opts.open(dir.join("instance.lock")) {
-            Ok(f) => f,
-            // Windows: held by the running Memo. Elsewhere: cannot tell, run.
-            Err(_) if cfg!(windows) => return Err(Busy),
-            Err(_) => return Ok(None),
-        };
-        #[cfg(unix)]
-        {
-            use std::os::fd::AsRawFd;
-            // SAFETY: flock on a descriptor this File owns.
-            if unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } != 0 {
-                return Err(Busy);
-            }
-        }
-        Ok(Some(file))
-    }
-
-    /// Ask the running one to show its list.
-    pub fn ask_raise(dir: &Path) {
-        let _ = std::fs::write(raise(dir), "");
-    }
-
-    /// Someone asked us to show the list.
-    pub fn take_raise(dir: &Path) -> bool {
-        std::fs::remove_file(raise(dir)).is_ok()
-    }
-}
 
 mod autostart {
     /// Start at login, memo windows where they were (MEMO-DESIGN §2).
@@ -3642,12 +3680,21 @@ fn main() -> Result<(), slint::PlatformError> {
     let app_dir = glasslet_shell::paths::config_root().map(|r| r.join("memo"));
     let scratch = std::env::var_os("GLASSLET_CONFIG_DIR").is_some() || std::env::var_os("GLASSLET_MEMO_DIR").is_some();
     // Held until the app ends.
+    // `--open -- <memo>` (Glasslet Clock's Open on a reminder).
+    let open_arg: Option<String> = {
+        let args: Vec<String> = std::env::args().collect();
+        args.iter().position(|a| a == "--open").and_then(|i| args.get(i + 1..)).and_then(|rest| rest.iter().find(|a| *a != "--").cloned())
+    };
     let _lock = match &app_dir {
-        Some(d) => match instance::acquire(d) {
+        Some(d) => match glasslet_shell::instance::acquire(d) {
             Ok(l) => l,
-            Err(instance::Busy) => {
-                // Another Memo runs: it shows its list, we leave.
-                instance::ask_raise(d);
+            Err(glasslet_shell::instance::Busy) => {
+                // Another Memo runs: it opens the memo or shows its list, we leave.
+                let cmd = match &open_arg {
+                    Some(id) => serde_json::json!({"v": 1, "cmd": "open", "id": id}),
+                    None => serde_json::json!({"v": 1, "cmd": "show"}),
+                };
+                let _ = glasslet_shell::instance::send(d, &cmd.to_string());
                 return Ok(());
             }
         },
@@ -3771,6 +3818,10 @@ fn main() -> Result<(), slint::PlatformError> {
         show_list(&app, false);
     }
 
+    if let Some(id) = &open_arg {
+        open_from_outside(&app, id);
+    }
+
     // Autosave, toasts, deleted windows' fade.
     let tick = slint::Timer::default();
     tick.start(slint::TimerMode::Repeated, Duration::from_millis(200), {
@@ -3845,10 +3896,24 @@ fn main() -> Result<(), slint::PlatformError> {
             }
             remember_geometry(&app);
             let dir = app.borrow().app_dir.clone();
-            if let Some(d) = dir
-                && instance::take_raise(&d)
-            {
-                show_list(&app, false);
+            if let Some(d) = dir {
+                // A second start (or Clock's Open): its commands.
+                for text in glasslet_shell::instance::take(&d) {
+                    let v: serde_json::Value = serde_json::from_str(&text).unwrap_or_default();
+                    match (v.get("cmd").and_then(|c| c.as_str()), v.get("id").and_then(|c| c.as_str())) {
+                        (Some("open"), Some(id)) => open_from_outside(&app, id),
+                        _ => show_list(&app, false),
+                    }
+                }
+                // An older Memo's way of asking.
+                if std::fs::remove_file(d.join("raise")).is_ok() {
+                    show_list(&app, false);
+                }
+            }
+            // The bells: a reminder set or rung elsewhere.
+            let n = app.borrow().wins.len();
+            for i in 0..n {
+                refresh_reminds(&app, i);
             }
         }
     });

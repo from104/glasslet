@@ -2755,18 +2755,14 @@ fn place_board_memos(app: &Shared) {
     });
 }
 
-/// Bring the board's memos above it (after the board came to the front),
-/// `focus` last so it has the keys.
+/// Bring the memo the board was opened for to the front, so it has the
+/// keys. The others need nothing: the window manager keeps a board's memos
+/// just above it (keep_above), and raising them would put them over other
+/// windows too.
 fn raise_board_memos(app: &Shared, focus: Option<&str>) {
-    let wins: Vec<(String, MemoWindow)> = {
-        let a = app.borrow();
-        let here = board_paths(&a);
-        a.wins.iter().filter(|w| here.contains(&w.path)).map(|w| (w.path.clone(), w.ui.clone_strong())).collect()
-    };
-    for (_, ui) in wins.iter().filter(|(p, _)| Some(p.as_str()) != focus) {
-        bring_to_front(ui.window());
-    }
-    if let Some((_, ui)) = wins.iter().find(|(p, _)| Some(p.as_str()) == focus) {
+    let Some(focus) = focus else { return };
+    let ui = app.borrow().win_of(focus).map(|i| app.borrow().wins[i].ui.clone_strong());
+    if let Some(ui) = ui {
         bring_to_front(ui.window());
     }
 }

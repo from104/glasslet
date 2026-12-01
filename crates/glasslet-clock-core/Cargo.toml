@@ -1,0 +1,16 @@
+[package]
+name = "glasslet-clock-core"
+description = "Glasslet Clock core: alarms, next-time queue, timers, stopwatches, saved formats"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+glasslet-cal-core = { path = "../glasslet-cal-core" }
+glasslet-shell = { path = "../glasslet-shell", default-features = false }
+serde_json = { version = "1.0.154", default-features = false, features = ["std"] }
+# Search with 초성 and typos, and new memos for "send to memo" (Memo's core, UI-free).
+glasslet-memo-core = { path = "../glasslet-memo-core" }
+# Time zones and DST (CLOCK-DESIGN §5): system zoneinfo on Linux, bundled tzdb on Windows.
+jiff = { version = "0.2", default-features = false, features = ["std", "tz-system", "tzdb-zoneinfo", "tzdb-bundle-platform"] }

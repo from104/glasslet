@@ -1,0 +1,60 @@
+//! Clock's words: English in the code, Korean from `strings.tsv` (one table
+//! for Rust and Slint; the app's build turns it into Slint's .po).
+
+use std::collections::HashMap;
+use std::sync::OnceLock;
+use std::sync::atomic::{AtomicBool, Ordering};
+
+const STRINGS: &str = include_str!("strings.tsv");
+static KO: AtomicBool = AtomicBool::new(false);
+
+fn table() -> &'static HashMap<&'static str, &'static str> {
+    static T: OnceLock<HashMap<&'static str, &'static str>> = OnceLock::new();
+    T.get_or_init(|| {
+        STRINGS
+            .lines()
+            .filter(|l| !l.is_empty() && !l.starts_with("##"))
+            .filter_map(|l| {
+                let mut c = l.split('\t');
+                Some((c.next()?, c.next().filter(|k| !k.is_empty())?))
+            })
+            .collect()
+    })
+}
+
+/// "ko" or "en" ("" = the system's). Returns the language in use.
+pub fn set_lang(code: &str) -> &'static str {
+    let code = if code.is_empty() { glasslet_memo_core::i18n::system_lang() } else { code };
+    let ko = code.starts_with("ko");
+    KO.store(ko, Ordering::Relaxed);
+    if ko { "ko" } else { "en" }
+}
+
+pub fn lang() -> &'static str {
+    if KO.load(Ordering::Relaxed) { "ko" } else { "en" }
+}
+
+/// Translate (English in, the current language out).
+pub fn t(en: &str) -> &str {
+    if KO.load(Ordering::Relaxed) { table().get(en).copied().unwrap_or(en) } else { en }
+}
+
+/// Translate, then fill each `{}` in order.
+pub fn tf(en: &str, args: &[&str]) -> String {
+    let mut out = String::new();
+    let mut it = args.iter();
+    let mut parts = t(en).split("{}");
+    if let Some(first) = parts.next() {
+        out.push_str(first);
+    }
+    for p in parts {
+        out.push_str(it.next().copied().unwrap_or(""));
+        out.push_str(p);
+    }
+    out
+}
+
+/// The whole table, for the build script and the "every word" test.
+pub fn all() -> &'static str {
+    STRINGS
+}

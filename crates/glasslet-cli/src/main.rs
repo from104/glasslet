@@ -5,6 +5,7 @@
 
 mod calc;
 mod cli;
+mod clock;
 
 use cli::{EXIT_OK, CliError, extract_global_opts, init_console, is_help, print_err};
 
@@ -18,9 +19,10 @@ Usage:
 
 Apps:
   calc                     64-digit calculator, units, currency, radix, history, memory
+  clock                    alarms, timers, stopwatches, lunar dates, holidays
 
 Planned Suite apps:
-  memo, todo, day, clock   Added alongside each Suite app
+  memo, todo, day          Added alongside each Suite app
 
 Global options:
       --json               Machine-readable JSON output
@@ -32,6 +34,7 @@ Exit codes:
   0  Success
   1  Runtime, calculation, or I/O error
   2  Invalid command-line usage
+  3  The app must be running (clock timer, stopwatch)
 
 Examples:
   glasslet-cli calc \"2^64+1\"
@@ -66,7 +69,8 @@ fn main() {
 
     let res = match args[0].as_str() {
         "calc" => calc::run(&args[1..], &opts),
-        planned @ ("memo" | "todo" | "day" | "clock") => Err(CliError::err(format!(
+        "clock" => clock::run(&args[1..], &opts),
+        planned @ ("memo" | "todo" | "day") => Err(CliError::err(format!(
             "'{planned}' is not yet implemented (planned in Glasslet Suite)"
         ))),
         other => Err(CliError::usage(format!(

@@ -8,6 +8,8 @@ rust-version.workspace = true
 
 [dependencies]
 glasslet-calc-core = { path = "../glasslet-calc-core" }
+glasslet-clock-core = { path = "../glasslet-clock-core" }
+glasslet-memo-core = { path = "../glasslet-memo-core" }
 glasslet-shell = { path = "../glasslet-shell", default-features = false }
 serde_json = { version = "1.0.154", default-features = false, features = ["std"] }
 ureq = { version = "3.5.2", default-features = false, features = ["native-tls"] }

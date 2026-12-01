@@ -1,0 +1,356 @@
+// Glasslet Clock — rows, cards and icons of the main window.
+
+import { Look, Icons, Tint, Motion, KeyFocus } from "@glasslet-ui/shell.slint";
+import { Icon, IconButton } from "@glasslet-ui/pages.slint";
+import { Ring, Switch } from "@glasslet-ui/time.slint";
+
+// Material icons Clock adds (24 × 24).
+export global ClockIcons {
+    out property <string> clock: "M11.99 2C6.47 2 2 6.48 2 12s4.47 10 9.99 10C17.52 22 22 17.52 22 12S17.52 2 11.99 2zM12 20c-4.42 0-8-3.58-8-8s3.58-8 8-8 8 3.58 8 8-3.58 8-8 8zm.5-13H11v6l5.25 3.15.75-1.23-4.5-2.67z";
+    out property <string> alarm: "M22 5.72l-4.6-3.86-1.29 1.53 4.6 3.86L22 5.72zM7.88 3.39L6.6 1.86 2 5.71l1.29 1.53 4.59-3.85zM12.5 8H11v6l4.75 2.85.75-1.23-4-2.37V8zM12 4c-4.97 0-9 4.03-9 9s4.02 9 9 9c4.97 0 9-4.03 9-9s-4.03-9-9-9zm0 16c-3.87 0-7-3.13-7-7s3.13-7 7-7 7 3.13 7 7-3.13 7-7 7z";
+    out property <string> timer: "M6 2v6h.01L6 8.01 10 12l-4 4 .01.01H6V22h12v-5.99h-.01L18 16l-4-4 4-3.99-.01-.01H18V2H6zm10 14.5V20H8v-3.5l4-4 4 4zm-4-5l-4-4V4h8v3.5l-4 4z";
+    out property <string> stopwatch: "M15 1H9v2h6V1zm-4 13h2V8h-2v6zm8.03-6.61l1.42-1.42c-.43-.51-.9-.99-1.41-1.41l-1.42 1.42C16.07 4.74 14.12 4 12 4c-4.97 0-9 4.03-9 9s4.02 9 9 9 9-4.03 9-9c0-2.12-.74-4.07-1.97-5.61zM12 20c-3.87 0-7-3.13-7-7s3.13-7 7-7 7 3.13 7 7-3.13 7-7 7z";
+    out property <string> play: "M8 5v14l11-7z";
+    out property <string> pause: "M6 19h4V5H6v14zm8-14v14h4V5h-4z";
+    out property <string> flag: "M14.4 6L14 4H5v17h2v-7h5.6l.4 2h7V6z";
+    out property <string> snooze: "M7.88 3.39L6.6 1.86 2 5.71l1.29 1.53 4.59-3.85zM22 5.72l-4.6-3.86-1.29 1.53 4.6 3.86L22 5.72zM12 4c-4.97 0-9 4.03-9 9s4.02 9 9 9c4.97 0 9-4.03 9-9s-4.03-9-9-9zm0 16c-3.87 0-7-3.13-7-7s3.13-7 7-7 7 3.13 7 7-3.13 7-7 7zm-3-9h3.63L9 15.2V17h6v-2h-3.63L15 10.8V9H9v2z";
+    out property <string> world: "M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm-1 17.93c-3.95-.49-7-3.85-7-7.93 0-.62.08-1.21.21-1.79L9 15v1c0 1.1.9 2 2 2v1.93zm6.9-2.54c-.26-.81-1-1.39-1.9-1.39h-1v-3c0-.55-.45-1-1-1H8v-2h2c.55 0 1-.45 1-1V7h2c1.1 0 2-.9 2-2v-.41c2.93 1.19 5 4.06 5 7.41 0 2.08-.8 3.97-2.1 5.39z";
+    out property <string> note: "M14 2H6c-1.1 0-1.99.9-1.99 2L4 20c0 1.1.89 2 1.99 2H18c1.1 0 2-.9 2-2V8l-6-6zm2 16H8v-2h8v2zm0-4H8v-2h8v2zm-3-5V3.5L18.5 9H13z";
+    out property <string> repeat: "M7 7h10v3l4-4-4-4v3H5v6h2V7zm10 10H7v-3l-4 4 4 4v-3h12v-6h-2v4z";
+}
+
+// A row of the alarm list. kind 0 an alarm, 1 a group heading, 2 another
+// app's reminder (read only; opens in its app).
+export struct AlarmRow {
+    kind: int,
+    id: string,
+    time: string,
+    ampm: string,
+    label: string,
+    repeat: string,
+    next: string,
+    on: bool,
+    selected: bool,
+    // A memo is attached (alarm) / the source app (reminder).
+    memo: bool,
+}
+
+export struct TimerCard {
+    id: string,
+    label: string,
+    left: string,
+    total: string,
+    progress: float,
+    running: bool,
+    done: bool,
+    repeat: bool,
+    selected: bool,
+}
+
+export struct SwCard {
+    id: string,
+    label: string,
+    time: string,
+    running: bool,
+    laps: int,
+    selected: bool,
+}
+
+// kind 0 plain, 1 fastest, 2 slowest.
+export struct LapRow {
+    n: string,
+    lap: string,
+    total: string,
+    kind: int,
+}
+
+export struct WorldClock {
+    tz: string,
+    name: string,
+    offset: string,
+    time: string,
+    hours: float,
+    minutes: float,
+    night: bool,
+    // "Tomorrow" / "Yesterday" when its date differs from here.
+    day: string,
+}
+
+// A row of a picker sheet (cities, memos).
+export struct PickRow {
+    id: string,
+    title: string,
+    sub: string,
+}
+
+// One alarm in the list.
+export component AlarmLine inherits Rectangle {
+    in property <AlarmRow> item;
+    in property <bool> current;
+    in property <Tint> tint;
+    in property <bool> h24;
+    callback pick(bool, bool);
+    callback open();
+    callback toggle();
+    callback menu(length, length);
+    accessible-role: list-item;
+    accessible-label: item.time + " " + item.label + ", " + item.repeat;
+    accessible-checked: item.on;
+    accessible-action-default => { root.open(); }
+    height: 58px;
+    border-radius: 12px;
+    background: item.selected ? tint.accent.with-alpha(ta.has-hover ? 0.36 : 0.28) : ta.pressed ? Look.fg.with-alpha(0.18) : ta.has-hover || current ? Look.fg.with-alpha(0.122) : Look.fg.with-alpha(0.059);
+    border-width: 1px;
+    border-color: item.selected ? tint.accent.with-alpha(0.9) : current ? tint.accent.with-alpha(0.7) : Look.fg.with-alpha(0.102);
+    animate background, border-color { duration: Motion.on ? 110ms : 0ms; }
+    ta := TouchArea {
+        double-clicked => { root.open(); }
+        pointer-event(e) => {
+            if (e.button == PointerEventButton.left && e.kind == PointerEventKind.down) {
+                root.pick(e.modifiers.control, e.modifiers.shift);
+            }
+            if (e.button == PointerEventButton.right && e.kind == PointerEventKind.up) {
+                root.menu(self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y);
+            }
+        }
+    }
+    HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 8px;
+        spacing: 10px;
+        HorizontalLayout {
+            spacing: 3px;
+            alignment: start;
+            Text {
+                text: item.time;
+                color: item.on ? Look.fg : Look.fg.with-alpha(0.45);
+                font-size: 26px;
+                font-weight: 300;
+                vertical-alignment: center;
+            }
+            if item.ampm != "": Text { text: item.ampm; color: Look.fg.with-alpha(item.on ? 0.7 : 0.4); font-size: 11px; vertical-alignment: center; }
+        }
+        VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: center;
+            spacing: 1px;
+            HorizontalLayout {
+                spacing: 4px;
+                if item.memo: Icon { width: 12px; height: 12px; y: 2px; d: ClockIcons.note; fill: Look.fg.with-alpha(0.6); }
+                Text { text: item.label; color: Look.fg.with-alpha(item.on ? 0.9 : 0.45); font-size: 13px; overflow: elide; horizontal-stretch: 1; }
+            }
+            Text { text: item.repeat; color: Look.fg.with-alpha(item.on ? 0.62 : 0.38); font-size: 11px; overflow: elide; }
+            if item.next != "" && item.on: Text { text: item.next; color: Look.ink(root.tint.accent); font-size: 10px; overflow: elide; }
+        }
+        VerticalLayout {
+            alignment: center;
+            Switch {
+                on: item.on;
+                accent: root.tint.accent;
+                spoken: item.on ? @tr("On") : @tr("Off");
+                toggled => { root.toggle(); }
+            }
+        }
+    }
+}
+
+// Another app's reminder (Memo now; Day and Todo later): read only.
+export component OtherLine inherits Rectangle {
+    in property <AlarmRow> item;
+    callback open();
+    callback menu(length, length);
+    accessible-role: list-item;
+    accessible-label: item.time + " " + item.label;
+    accessible-action-default => { root.open(); }
+    height: 44px;
+    border-radius: 10px;
+    background: ot.has-hover ? Look.fg.with-alpha(0.1) : Look.fg.with-alpha(0.04);
+    border-width: 1px;
+    border-color: Look.fg.with-alpha(0.08);
+    ot := TouchArea {
+        double-clicked => { root.open(); }
+        pointer-event(e) => {
+            if (e.button == PointerEventButton.right && e.kind == PointerEventKind.up) {
+                root.menu(self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y);
+            }
+        }
+    }
+    HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 10px;
+        spacing: 8px;
+        VerticalLayout { alignment: center; Icon { width: 16px; height: 16px; d: ClockIcons.note; fill: Look.fg.with-alpha(0.7); } }
+        VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: center;
+            Text { text: item.label; color: Look.fg.with-alpha(0.88); font-size: 13px; overflow: elide; }
+            Text { text: item.time + " · " + item.repeat; color: Look.fg.with-alpha(0.58); font-size: 11px; overflow: elide; }
+        }
+        VerticalLayout { alignment: center; Text { text: "›"; color: Look.fg.with-alpha(0.5); font-size: 16px; } }
+    }
+}
+
+// A small round button with an icon (play, pause, lap …).
+export component RoundButton inherits Rectangle {
+    in property <string> icon;
+    in property <string> spoken;
+    in property <color> accent;
+    in property <bool> strong;
+    in property <length> size: 40px;
+    in property <bool> enabled: true;
+    callback clicked;
+    accessible-role: button;
+    accessible-label: spoken;
+    accessible-action-default => { root.clicked(); }
+    width: size;
+    height: size;
+    border-radius: size / 2;
+    opacity: enabled ? 1 : 0.4;
+    background: strong ? accent.with-alpha(rt.pressed ? 0.85 : rt.has-hover ? 0.75 : 0.6) : rt.pressed ? Look.fg.with-alpha(0.24) : rt.has-hover ? Look.fg.with-alpha(0.16) : Look.fg.with-alpha(0.09);
+    border-width: 1px;
+    border-color: strong ? accent : Look.fg.with-alpha(0.18);
+    animate background { duration: Motion.on ? 100ms : 0ms; }
+    Icon { x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; width: root.size * 0.5; height: root.size * 0.5; d: root.icon; fill: Look.fg.with-alpha(0.92); }
+    KeyFocus { enabled: root.enabled; radius: root.size / 2; press => { root.clicked(); } }
+    rt := TouchArea { enabled: root.enabled; clicked => { root.clicked(); } }
+}
+
+// A timer in the list: a small ring, the time left, its name.
+export component TimerLine inherits Rectangle {
+    in property <TimerCard> card;
+    in property <Tint> tint;
+    callback pick();
+    callback action(string);
+    callback menu(length, length);
+    accessible-role: list-item;
+    accessible-label: card.label + " " + card.left;
+    accessible-action-default => { root.action("toggle"); }
+    height: 56px;
+    border-radius: 12px;
+    background: card.selected ? tint.accent.with-alpha(0.24) : tl.has-hover ? Look.fg.with-alpha(0.11) : Look.fg.with-alpha(0.055);
+    border-width: 1px;
+    border-color: card.done ? Look.mark.with-alpha(0.8) : card.selected ? tint.accent.with-alpha(0.7) : Look.fg.with-alpha(0.1);
+    tl := TouchArea {
+        clicked => { root.pick(); }
+        double-clicked => { root.action("edit"); }
+        pointer-event(e) => {
+            if (e.button == PointerEventButton.right && e.kind == PointerEventKind.up) {
+                root.menu(self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y);
+            }
+        }
+    }
+    HorizontalLayout {
+        padding-left: 10px;
+        padding-right: 8px;
+        spacing: 10px;
+        VerticalLayout {
+            alignment: center;
+            Ring {
+                width: 38px;
+                progress: card.progress;
+                thickness: 4px;
+                tone: card.done ? Look.mark : Look.ink(root.tint.accent);
+                if card.repeat: Icon { x: 11px; y: 11px; width: 16px; height: 16px; d: ClockIcons.repeat; fill: Look.fg.with-alpha(0.6); }
+            }
+        }
+        VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: center;
+            Text { text: card.left; color: card.done ? Look.mark : Look.fg; font-size: 20px; font-weight: 300; }
+            Text { text: card.label; color: Look.fg.with-alpha(0.6); font-size: 11px; overflow: elide; }
+        }
+        VerticalLayout {
+            alignment: center;
+            RoundButton {
+                size: 34px;
+                icon: card.running ? ClockIcons.pause : card.done ? Icons.replay : ClockIcons.play;
+                spoken: card.running ? @tr("Pause") : card.done ? @tr("Start again") : @tr("Start");
+                accent: root.tint.accent;
+                strong: !card.running;
+                clicked => { root.action(card.done ? "restart" : "toggle"); }
+            }
+        }
+    }
+}
+
+// A stopwatch in the list.
+export component SwLine inherits Rectangle {
+    in property <SwCard> card;
+    in property <Tint> tint;
+    callback pick();
+    callback action(string);
+    callback menu(length, length);
+    accessible-role: list-item;
+    accessible-label: card.label + " " + card.time;
+    accessible-action-default => { root.action("toggle"); }
+    height: 48px;
+    border-radius: 12px;
+    background: card.selected ? tint.accent.with-alpha(0.24) : sl.has-hover ? Look.fg.with-alpha(0.11) : Look.fg.with-alpha(0.055);
+    border-width: 1px;
+    border-color: card.selected ? tint.accent.with-alpha(0.7) : Look.fg.with-alpha(0.1);
+    sl := TouchArea {
+        clicked => { root.pick(); }
+        double-clicked => { root.action("rename"); }
+        pointer-event(e) => {
+            if (e.button == PointerEventButton.right && e.kind == PointerEventKind.up) {
+                root.menu(self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y);
+            }
+        }
+    }
+    HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 8px;
+        spacing: 10px;
+        VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: center;
+            Text { text: card.time; color: Look.fg; font-size: 18px; font-weight: 300; }
+            Text { text: card.label; color: Look.fg.with-alpha(0.6); font-size: 11px; overflow: elide; }
+        }
+        VerticalLayout {
+            alignment: center;
+            RoundButton {
+                size: 32px;
+                icon: card.running ? ClockIcons.pause : ClockIcons.play;
+                spoken: card.running ? @tr("Stop") : @tr("Start");
+                accent: root.tint.accent;
+                strong: !card.running;
+                clicked => { root.action("toggle"); }
+            }
+        }
+    }
+}
+
+// A tab of the four (an icon over its name).
+export component ClockTab inherits Rectangle {
+    in property <string> text;
+    in property <string> icon;
+    in property <bool> active;
+    in property <color> accent;
+    callback clicked;
+    accessible-role: tab;
+    accessible-label: text;
+    accessible-item-selected: active;
+    accessible-action-default => { root.clicked(); }
+    height: 44px;
+    border-radius: 10px;
+    background: active ? Look.fg.with-alpha(0.12) : tt.has-hover ? Look.fg.with-alpha(0.07) : transparent;
+    animate background { duration: Motion.on ? 110ms : 0ms; }
+    VerticalLayout {
+        padding-top: 5px;
+        spacing: 1px;
+        alignment: start;
+        HorizontalLayout { alignment: center; Icon { width: 18px; height: 18px; d: root.icon; fill: root.active ? Look.ink(root.accent) : Look.fg.with-alpha(0.7); } }
+        Text { text: root.text; color: root.active ? Look.fg : Look.fg.with-alpha(0.65); font-size: 10px; horizontal-alignment: center; }
+    }
+    Rectangle {
+        y: parent.height - 3px;
+        x: parent.width * 0.3;
+        width: parent.width * 0.4;
+        height: 2px;
+        border-radius: 1px;
+        background: root.active ? root.accent : transparent;
+    }
+    KeyFocus { radius: 10px; press => { root.clicked(); } }
+    tt := TouchArea { clicked => { root.clicked(); } }
+}

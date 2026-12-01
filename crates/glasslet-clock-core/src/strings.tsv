@@ -1,0 +1,229 @@
+## English	Korean (Glasslet Clock; one table for Rust and Slint)
++ or N: add (a world clock, an alarm, a timer, a stopwatch).	+ 또는 N: 추가(세계 시계, 알람, 타이머, 스톱워치).
+/ or Ctrl+F: search alarms · Ctrl+A: select all · Esc: close or clear.	/ 또는 Ctrl+F: 알람 검색 · Ctrl+A: 모두 고르기 · Esc: 닫기 또는 지우기.
+12 · 3 · 6 · 9	12 · 3 · 6 · 9
+24-hour time	24시간제
+A reminders file was damaged; kept as {}	알림 파일이 깨져서 {}(으)로 보관했습니다
+Add a world clock	세계 시계 추가
+After some times	몇 번 뒤
+Again in {} min	{}분 뒤 다시
+Alarm	알람
+Alarm deleted	알람을 지웠습니다
+Alarm restored	알람을 되살렸습니다
+Alarm sound	알람 소리
+Alarms	알람
+Alarms and timers will not ring until Clock runs again.	Clock을 다시 켤 때까지 알람과 타이머가 울리지 않습니다.
+Alarms in order of	알람 순서
+Alarms: type the time on the keypad (0730 is 07:30), press the days, Save. More options holds every repeat: every few days or weeks, a day of the month, the last Friday, yearly, and lunar dates (leap months ring only when you ask).	알람: 키패드로 시각을 누르고(0730은 07:30) 요일을 고른 뒤 저장. 더보기에 모든 반복이 있습니다: 며칠·몇 주마다, 매월 며칠, 마지막 금요일, 매년, 음력(윤달은 고를 때만 울림).
+All alarms quiet until {}	{}까지 모든 알람 쉼
+All twelve	12개 모두
+Also in leap months	윤달에도 울림
+Always on top, off	항상 위, 꺼짐
+Always on top, on	항상 위, 켜짐
+Amethyst	자수정
+Animations	애니메이션
+Attach a memo	메모 붙이기
+Attach a memo…	메모 붙이기…
+Autumn	가을
+Azalea	진달래
+Back	뒤로
+Beep	삐
+Cancel	취소
+Chime	차임
+City, country or time zone	도시, 나라 또는 시간대
+Clear search	검색 지우기
+Clock	시계
+Close	닫기
+Color and opacity	색과 불투명도
+Copy laps	랩 복사
+Copy laps as CSV	랩을 CSV로 복사
+Could not make the memo: {}	메모를 만들지 못했습니다: {}
+Could not open it	열지 못했습니다
+Could not save: {}	저장하지 못했습니다: {}
+Ctrl+Z: undo · Ctrl+,: settings · Alt+D: light or dark · F1: this help.	Ctrl+Z: 되돌리기 · Ctrl+,: 설정 · Alt+D: 밝게/어둡게 · F1: 이 도움말.
+Dark	어둡게
+Date	날짜
+Date on the face	시계판에 날짜
+Day	Day
+Day of the month	날짜(일)
+Days above	위의 요일
+Delete	지우기
+Delete a digit	한 자리 지우기
+Delete alarm	알람 지우기
+Delete for good	영구히 지우기
+Delete these	고른 것 지우기
+Digital time under the face	시계판 아래 디지털 시각
+Dismiss	끄기
+Dismiss all	모두 끄기
+Do not start again	다시 시작하지 않기
+Done	완료
+Duplicate	복제
+Edit	편집
+Edit alarm	알람 편집
+Edit timer	타이머 편집
+Empty the trash	휴지통 비우기
+Empty the trash?	휴지통을 비울까요?
+Ends	끝
+Every few days	며칠마다
+Every few weeks	몇 주마다
+Every … days	…일마다
+Every … weeks	…주마다
+Five more minutes	5분 더
+Follow the desktop	데스크톱 따라
+Forest	숲
+From other apps	다른 앱 알림
+Glass	유리
+Glass opacity	유리 불투명도
+Glasslet Clock	Glasslet Clock
+Grey	회색
+Help	도움말
+Hide the digital time	디지털 시각 숨기기
+Hide the lunar date	음력 날짜 숨기기
+Holidays	공휴일
+It starts again by itself.	저절로 다시 시작합니다.
+It would never ring.	이대로는 울리지 않습니다.
+Keep as a preset	프리셋으로 남기기
+Korea, built in + holidays.json	한국, 내장 + holidays.json
+L: lap · R: reset · E: edit · Enter: open · Delete: delete (to the trash).	L: 랩 · R: 재설정 · E: 편집 · Enter: 열기 · Delete: 지우기(휴지통으로).
+Language	언어
+Lap	랩
+Laps copied	랩을 복사했습니다
+Last	마지막
+Last day	마지막 날
+Later	나중
+Less	접기
+Light	밝게
+Light or dark	밝게/어둡게
+Lunar date on the face	시계판에 음력 날짜
+Lunar day	음력 일
+Lunar month	음력 월
+Lunar monthly	음력 매월
+Lunar yearly	음력 매년
+Memo	메모
+Menu	메뉴
+Minimize	최소화
+Missed alarm	놓친 알람
+Missed alarm: {} {}	놓친 알람: {} {}
+Missed reminder: {}	놓친 알림: {}
+Month	월
+Monthly on a day	매월 며칠
+Monthly on a weekday	매월 몇째 요일
+More	더보기
+More options	더보기
+Morning or afternoon	오전 또는 오후
+Move left	왼쪽으로
+Move right	오른쪽으로
+Name	이름
+Name (optional)	이름(선택)
+Never	끝없음
+New alarm	새 알람
+New stopwatch	새 스톱워치
+New timer	새 타이머
+Next alarm: {} {} ({})	다음 알람: {} {} ({})
+Next to ring	울릴 순
+Next:	다음:
+No	아니요
+No alarm is on	켜진 알람이 없습니다
+No alarm matches	맞는 알람이 없습니다
+No alarms yet. Press + to add one.	알람이 없습니다. +를 눌러 추가하세요.
+No answer: stopped {}	응답 없음: {} 멈춤
+No stopwatch yet. Press + to start one.	스톱워치가 없습니다. +를 눌러 시작하세요.
+No timers. Press a time above, or + for your own.	타이머가 없습니다. 위의 시간을 누르거나 +로 직접 정하세요.
+No tray here: Clock stays open (minimized) so alarms ring. Quit from the ≡ menu.	트레이가 없어서 알람이 울리도록 Clock은 최소화된 채 남습니다. 종료는 ≡ 메뉴에서.
+None	없음
+Not a time of day	시각이 아닙니다
+Not on public holidays	공휴일에는 건너뛰기
+Nothing matches	맞는 것이 없습니다
+Numbers on the face	시계판 숫자
+Ocean	바다
+Off	꺼짐
+On	켜짐
+On a date	날짜까지
+One more minute	1분 더
+Open	열기
+Open in its app	그 앱에서 열기
+Open the data folder	데이터 폴더 열기
+Pause	일시정지
+Quit	종료
+Quit Glasslet Clock?	Glasslet Clock을 종료할까요?
+Reminders set in Memo show under From other apps and ring here.	Memo에서 설정한 알림은 '다른 앱 알림'에 보이고 여기서 울립니다.
+Remove	빼기
+Remove the memo	메모 떼기
+Remove the preset	프리셋 빼기
+Rename	이름 바꾸기
+Repeat	반복
+Reset	재설정
+Restore	되살리기
+Right-click anything for its menu. Ctrl+click and Shift+click pick several alarms.	무엇이든 오른쪽 클릭하면 메뉴가 열립니다. Ctrl+클릭, Shift+클릭으로 알람을 여러 개 고릅니다.
+Ring late alarms up to (min)	늦은 알람 허용(분)
+Ringing: Enter dismisses, S or Esc snoozes (keys work after a moment, so a key meant for another window does not answer it).	울릴 때: Enter는 끄기, S나 Esc는 다시 알림(잠깐 뒤부터 키가 먹어서, 다른 창에 치던 키가 대답하지 않습니다).
+Rings {} {} ({})	{} {}에 울립니다({})
+Save	저장
+Search alarms	알람 검색
+Search memos	메모 검색
+Seconds hand sweeps	초침 부드럽게
+Select all	모두 고르기
+Send laps to a new memo	랩을 새 메모로 보내기
+Sent to a new memo	새 메모로 보냈습니다
+Settings	설정
+Show Clock	Clock 보이기
+Show the digital time	디지털 시각 보이기
+Show the lunar date	음력 날짜 보이기
+Skip the next one	다음 한 번 건너뛰기
+Snooze	다시 알림
+Snooze minutes	다시 알림 간격(분)
+Sort by time / next	시각 순 / 울릴 순
+Sound	소리
+Sounds are off in this test run	이 시험 실행에서는 소리가 꺼져 있습니다
+Space: switch the chosen alarm on or off; start or pause the chosen timer or stopwatch.	Space: 고른 알람 켜기·끄기, 고른 타이머·스톱워치 시작·정지.
+Start	시작
+Start a timer of {}	{} 타이머 시작
+Start again	다시 시작
+Start again when it ends	끝나면 다시
+Start at login	로그인할 때 시작
+Stop	정지
+Stopwatch	스톱워치
+Stopwatch deleted	스톱워치를 지웠습니다
+Stopwatch {}	스톱워치 {}
+Sweeping seconds hand	초침 부드럽게
+System	시스템
+Tabs: 1 Clock · 2 Alarms · 3 Timers · 4 Stopwatch, or ← →.	탭: 1 시계 · 2 알람 · 3 타이머 · 4 스톱워치, 또는 ← →.
+The alarms file was damaged; kept as {}	알람 파일이 깨져서 {}(으)로 보관했습니다
+The alarms in the trash will be gone for good.	휴지통의 알람이 영구히 지워집니다.
+The command line: glasslet-cli clock --help	명령줄: glasslet-cli clock --help
+The trash is empty.	휴지통이 비었습니다.
+This PC rings alarms	이 PC에서 알람 울림
+This PC's	이 PC
+This week	이번 주
+Ticking seconds hand	초침 똑딱
+Time of day	시각 순
+Time zone	시간대
+Timer	타이머
+Timer deleted	타이머를 지웠습니다
+Timers	타이머
+Times	횟수
+Today	오늘
+Todo	Todo
+Tomorrow	내일
+Trash	휴지통
+Try the sound	소리 들어 보기
+Turn off	끄기
+Turn on	켜기
+Type a length	길이를 누르세요
+Undo	되돌리기
+Undone	되돌렸습니다
+Unknown time zone: {}	모르는 시간대: {}
+Volume	음량
+Weekday	요일
+Which week	몇째 주
+World clock removed	세계 시계를 뺐습니다
+Yearly	매년
+Yes	예
+Yesterday	어제
+deleted {}	{} 지움
+holidays.json was not read: {}	holidays.json을 읽지 못했습니다: {}
+next one skipped	다음 한 번 건너뜀
+{} alarms deleted	알람 {}개를 지웠습니다
+{} min late	{}분 늦음
+{} more	외 {}건
+…	…

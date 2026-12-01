@@ -1,0 +1,787 @@
+// Glasslet Clock: a glass analog clock, alarms, timers and stopwatches
+// (docs/CLOCK-DESIGN.md). One process stays in the tray and rings; the
+// window is shown when asked. All rules live in glasslet-clock-core.
+
+#![cfg_attr(windows, windows_subsystem = "windows")]
+
+mod menus;
+mod ring;
+mod sheet;
+mod sound;
+mod view;
+
+slint::include_modules!();
+
+use glasslet_clock_core::alarm::Alarm;
+use glasslet_clock_core::cal::holidays::Holidays;
+use glasslet_clock_core::i18n::t;
+use glasslet_clock_core::schedule::{Fire, Schedule};
+use glasslet_clock_core::settings::Settings;
+use glasslet_clock_core::store::{self, Alarms, Other, Paths, Snooze, State};
+use glasslet_clock_core::timers::{Stopwatch, Timer};
+use glasslet_clock_core::{cmd, zone};
+use glasslet_shell::drag::Mover;
+use glasslet_shell::reminders::{self, Ack};
+use slint::{ComponentHandle, ModelRc, VecModel};
+use std::cell::RefCell;
+use std::collections::HashSet;
+use std::rc::{Rc, Weak};
+use std::time::{Duration, Instant, SystemTime};
+
+pub const APP_ID: &str = "io.github.from104.glasslet.clock";
+pub const UNDO_FOR: Duration = Duration::from_secs(6);
+
+pub struct ToastEntry {
+    pub toast: Toast,
+    pub until: Instant,
+}
+
+/// What Ctrl+Z puts back.
+pub enum Undo {
+    /// Deleted alarms (they are in the trash).
+    Alarms(Vec<Alarm>),
+    Timer(Timer, usize),
+    Stopwatch(Stopwatch, usize),
+    World(String, usize),
+}
+
+pub struct App {
+    pub paths: Paths,
+    pub settings: Settings,
+    pub lang: &'static str,
+    pub alarms: Alarms,
+    pub alarms_seen: Option<SystemTime>,
+    pub holidays: Holidays,
+    pub sched: Schedule,
+    pub state: State,
+    pub state_dirty: bool,
+    pub others: Vec<Other>,
+    pub others_seen: Vec<Option<SystemTime>>,
+    pub acks: Vec<Ack>,
+    pub device: String,
+    pub world: Vec<String>,
+    pub presets: Vec<i64>,
+
+    pub ui: ClockWindow,
+    pub mover: Mover,
+    pub tray: Option<ClockTray>,
+    pub has_tray: bool,
+    pub ring_ui: Option<RingWindow>,
+    pub ring_mover: Mover,
+    pub ringing: Vec<ring::Ringing>,
+    pub ring_since: Option<Instant>,
+    pub player: sound::Player,
+    pub notes: (std::sync::mpsc::Sender<glasslet_shell::desktop::Answer>, std::sync::mpsc::Receiver<glasslet_shell::desktop::Answer>),
+
+    /// The steady clock: wall time at start plus a monotonic count, for
+    /// timers and stopwatches (a change of the system time does not move them).
+    pub wall0: i64,
+    pub mono0: Instant,
+
+    /// Ids behind the alarm list's rows ("" heading, "other:N" another app's).
+    pub row_ids: Vec<String>,
+    pub selected: HashSet<String>,
+    pub sel_anchor: Option<usize>,
+    pub timer_sel: Option<String>,
+    pub sw_sel: Option<String>,
+    pub sheet: sheet::Draft,
+    pub undo: Vec<Undo>,
+    pub toasts: Vec<ToastEntry>,
+    pub toast_seq: i32,
+    pub popup: (String, String),
+    pub confirm: String,
+    pub scratch: bool,
+    pub first_tick: bool,
+}
+
+pub type Shared = Rc<RefCell<App>>;
+
+impl App {
+    pub fn steady(&self) -> i64 {
+        self.wall0 + self.mono0.elapsed().as_millis() as i64
+    }
+
+    pub fn toast(&mut self, text: &str, kind: i32, action: &str) {
+        self.toast_seq += 1;
+        let toast = Toast { id: self.toast_seq, text: text.into(), kind, action: action.into(), leaving: false };
+        self.toasts.retain(|t| !t.toast.leaving);
+        self.toasts.push(ToastEntry { toast, until: Instant::now() + UNDO_FOR });
+        if self.toasts.len() > 3 {
+            self.toasts.remove(0);
+        }
+        self.show_toasts();
+    }
+
+    pub fn show_toasts(&self) {
+        let v: Vec<Toast> = self.toasts.iter().map(|t| t.toast.clone()).collect();
+        self.ui.set_toasts(ModelRc::new(VecModel::from(v)));
+    }
+
+    /// Save the alarms and re-plan them (each change of an alarm ends here).
+    pub fn save_alarms(&mut self) {
+        let now = glasslet_shell::time::now_ms();
+        if let Err(e) = store::save_alarms(&self.paths, &self.alarms, &self.holidays, now) {
+            self.toast(&glasslet_clock_core::i18n::tf("Could not save: {}", &[&e.to_string()]), 1, "");
+        }
+        self.alarms_seen = glasslet_shell::paths::mtime(&reminders::file(&self.paths.reminders, "clock"));
+        self.sched = Schedule::build(&self.alarms.list, &self.holidays, now);
+    }
+
+    pub fn save_settings(&self) {
+        if let Err(e) = self.settings.save(&self.paths) {
+            eprintln!("glasslet-clock: cannot save settings: {e}");
+        }
+    }
+
+    pub fn save_state(&mut self) {
+        if let Err(e) = self.state.save(&self.paths) {
+            eprintln!("glasslet-clock: cannot save state: {e}");
+        }
+        self.state_dirty = false;
+    }
+
+    pub fn save_acks(&self) {
+        let _ = reminders::save_acks(&self.paths.reminders, &self.device, &self.acks);
+    }
+
+    pub fn ack(&mut self, key: &str, state: &str, until: Option<i64>) {
+        let now = glasslet_shell::time::now_ms();
+        self.acks.retain(|a| a.key != key);
+        self.acks.push(Ack { key: key.into(), state: state.into(), when: now, until });
+        self.save_acks();
+    }
+
+    /// Anything that would be lost by quitting (asked once before quit).
+    pub fn busy(&self) -> bool {
+        self.alarms.list.iter().any(|a| a.on) || self.state.timers.iter().any(Timer::running)
+    }
+}
+
+/// The language for Rust and Slint words.
+pub fn set_language(code: &str) -> &'static str {
+    let lang = glasslet_clock_core::i18n::set_lang(code);
+    let _ = slint::select_bundled_translation(lang);
+    lang
+}
+
+pub fn ui_words(g: UiTxt<'_>) {
+    g.set_close(t("Close").into());
+    g.set_menu(t("Menu").into());
+    g.set_minimize(t("Minimize").into());
+    g.set_undo(t("Undo").into());
+    g.set_yes(t("Yes").into());
+    g.set_no(t("No").into());
+    g.set_on_top_on(t("Always on top, on").into());
+    g.set_on_top_off(t("Always on top, off").into());
+}
+
+pub fn look_into(g: Look<'_>) {
+    let (mode, light) = glasslet_shell::look::current();
+    g.set_mode(mode);
+    g.set_system_light(light);
+}
+
+/// The window's requests once it exists (KDE blur, no blink on resize), as
+/// Memo's windows.
+pub fn after_show<C: ComponentHandle + 'static>(ui: &C) {
+    use slint::winit_030::WinitWindowAccessor;
+    let w = ui.window();
+    w.with_winit_window(glasslet_shell::window::kde_blur_behind);
+    w.with_winit_window(glasslet_shell::window::x11_keep_contents);
+}
+
+/// Sticky keys reach Slint (UX §3): every window's winit hook.
+pub fn wire_os_modifiers<C: ComponentHandle>(ui: &C, on_blur: impl Fn() + 'static) {
+    use slint::winit_030::WinitWindowAccessor;
+    use slint::winit_030::winit::event::WindowEvent;
+    let mut mods = glasslet_shell::window::OsModifiers::default();
+    ui.window().on_winit_window_event(move |w, ev| {
+        mods.handle(w, ev);
+        if matches!(ev, WindowEvent::Focused(false)) {
+            on_blur();
+        }
+        slint::winit_030::EventResult::Propagate
+    });
+}
+
+pub fn apply_on_top(w: &slint::Window, on: bool) {
+    use slint::winit_030::{WinitWindowAccessor, winit::window::WindowLevel};
+    w.with_winit_window(|w| w.set_window_level(if on { WindowLevel::AlwaysOnTop } else { WindowLevel::Normal }));
+}
+
+/// Show the main window and bring it forward.
+pub fn show(app: &Shared, tab: Option<i32>) {
+    let ui = app.borrow().ui.clone_strong();
+    if let Some(t) = tab {
+        view::set_tab(app, t);
+    }
+    let was = ui.window().is_visible();
+    if !was {
+        let _ = ui.show();
+        let on_top = app.borrow().settings.on_top;
+        let weak = ui.as_weak();
+        slint::Timer::single_shot(Duration::from_millis(30), move || {
+            if let Some(ui) = weak.upgrade() {
+                after_show(&ui);
+                apply_on_top(ui.window(), on_top);
+            }
+        });
+    }
+    {
+        use slint::winit_030::WinitWindowAccessor;
+        ui.window().with_winit_window(|w| {
+            w.set_minimized(false);
+            w.focus_window();
+        });
+    }
+    view::refresh_all(app);
+    ui.invoke_focus_keys();
+}
+
+/// Close: to the tray when there is one; else minimize (UX: no ghost).
+pub fn close(app: &Shared) {
+    remember_geometry(app);
+    let (tray, ui) = {
+        let a = app.borrow();
+        (a.has_tray, a.ui.clone_strong())
+    };
+    if tray {
+        let _ = ui.hide();
+        return;
+    }
+    {
+        use slint::winit_030::WinitWindowAccessor;
+        ui.window().with_winit_window(|w| w.set_minimized(true));
+    }
+    let told = app.borrow().settings.no_tray_told;
+    if !told {
+        let mut a = app.borrow_mut();
+        a.settings.no_tray_told = true;
+        a.save_settings();
+        a.toast(t("No tray here: Clock stays open (minimized) so alarms ring. Quit from the ≡ menu."), 0, "");
+    }
+}
+
+pub fn quit(app: &Shared) {
+    remember_geometry(app);
+    {
+        let mut a = app.borrow_mut();
+        a.state.last_check = glasslet_shell::time::now_ms();
+        a.save_state();
+        a.player.stop();
+    }
+    let _ = slint::quit_event_loop();
+}
+
+pub fn remember_geometry(app: &Shared) {
+    let mut a = app.borrow_mut();
+    if !a.ui.window().is_visible() {
+        return;
+    }
+    let ((w, h), pos) = glasslet_shell::window::geometry(a.ui.window());
+    let size = Some((w, h));
+    if a.settings.size != size || (pos.is_some() && a.settings.pos != pos) {
+        a.settings.size = size;
+        if pos.is_some() {
+            a.settings.pos = pos;
+        }
+        a.save_settings();
+    }
+}
+
+// ---------------------------------------------------------------- the beat
+
+/// Once a second: alarms, timers, snoozes, the inbox, files changed outside.
+fn beat(app: &Shared) {
+    let now = glasslet_shell::time::now_ms();
+    let steady = app.borrow().steady();
+    reload_if_changed(app, now);
+
+    // Alarms. A clock that went back re-plans from here.
+    let mut fires = Vec::new();
+    {
+        let mut a = app.borrow_mut();
+        if now + 5_000 < a.state.last_check {
+            a.sched = Schedule::build(&a.alarms.list, &a.holidays, now);
+        }
+        let window = i64::from(a.settings.late_min) * 60_000;
+        let ring_here = a.settings.ring_here;
+        let App { sched, alarms, holidays, .. } = &mut *a;
+        if ring_here {
+            let list = &alarms.list;
+            fires = sched.due(now, window, holidays, |id| list.iter().find(|x| x.id == id));
+        }
+        a.state.last_check = now;
+        a.first_tick = false;
+    }
+    for f in fires {
+        ring::alarm_fired(app, f, now);
+    }
+
+    // Other apps' reminders and snoozes.
+    ring::others_due(app, now);
+    ring::snoozes_due(app, now);
+
+    // Timers.
+    let ended: Vec<Timer> = {
+        let mut a = app.borrow_mut();
+        let mut out = Vec::new();
+        for tm in a.state.timers.iter_mut() {
+            if tm.tick(steady) {
+                out.push(tm.clone());
+            }
+        }
+        if !out.is_empty() {
+            a.state_dirty = true;
+        }
+        out
+    };
+    for tm in ended {
+        ring::timer_ended(app, &tm, now);
+    }
+
+    // Desktop notification buttons.
+    let answers: Vec<glasslet_shell::desktop::Answer> = app.borrow().notes.1.try_iter().collect();
+    for ans in answers {
+        match ans.action.as_str() {
+            "snooze" => ring::act(app, "snooze", &ans.tag),
+            "dismiss" | "default" => ring::act(app, "dismiss", &ans.tag),
+            _ => {}
+        }
+    }
+
+    ring::beat(app);
+    inbox(app);
+
+    let dirty = app.borrow().state_dirty;
+    if dirty {
+        app.borrow_mut().save_state();
+    } else if now / 60_000 != (now - 1000) / 60_000 {
+        // The last check, once a minute: missed alarms after a crash.
+        app.borrow_mut().save_state();
+    }
+    view::beat(app);
+}
+
+/// The alarms file, the other apps' files, and the holidays: read again
+/// when changed outside (the CLI, another PC through sync).
+fn reload_if_changed(app: &Shared, now: i64) {
+    let (alarm_file, other_files, seen, others_seen) = {
+        let a = app.borrow();
+        let r = &a.paths.reminders;
+        (reminders::file(r, "clock"), ["memo", "day", "todo"].map(|s| reminders::file(r, s)), a.alarms_seen, a.others_seen.clone())
+    };
+    let m = glasslet_shell::paths::mtime(&alarm_file);
+    if m != seen {
+        let loaded = store::load_alarms(&app.borrow().paths);
+        let mut a = app.borrow_mut();
+        a.alarms_seen = m;
+        match loaded {
+            Ok(al) => {
+                a.alarms = al;
+                a.sched = Schedule::build(&a.alarms.list, &a.holidays, now);
+            }
+            Err(reminders::LoadError::Bad(f)) => {
+                let name = f.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+                a.toast(&glasslet_clock_core::i18n::tf("The alarms file was damaged; kept as {}", &[&name]), 1, "");
+                a.alarms = Alarms::default();
+            }
+            Err(_) => {}
+        }
+        drop(a);
+        view::refresh_alarms(app);
+    }
+    let now_seen: Vec<Option<SystemTime>> = other_files.iter().map(|f| glasslet_shell::paths::mtime(f)).collect();
+    if now_seen != others_seen {
+        let (others, bad) = store::others(&app.borrow().paths);
+        let mut a = app.borrow_mut();
+        a.others = others;
+        a.others_seen = now_seen;
+        for b in bad {
+            a.toast(&glasslet_clock_core::i18n::tf("A reminders file was damaged; kept as {}", &[&b]), 1, "");
+        }
+        // Acks of reminders that are gone or moved.
+        let live: HashSet<String> = a
+            .others
+            .iter()
+            .map(|o| reminders::ack_key(&o.source, &o.item.id, &o.item.at))
+            .chain(a.state.snoozes.iter().map(|s| s.key.clone()))
+            .collect();
+        let before = a.acks.len();
+        reminders::clean_acks(&mut a.acks, &live, now);
+        if a.acks.len() != before {
+            a.save_acks();
+        }
+        // A snooze of a reminder that was cancelled or moved goes too.
+        let keep: HashSet<String> = a.others.iter().map(|o| reminders::ack_key(&o.source, &o.item.id, &o.item.at)).collect();
+        let n = a.state.snoozes.len();
+        a.state.snoozes.retain(|s| s.source == "clock" || s.source == "timer" || keep.contains(&s.key));
+        if n != a.state.snoozes.len() {
+            a.state_dirty = true;
+        }
+        drop(a);
+        view::refresh_alarms(app);
+    }
+}
+
+/// Commands left in the inbox (a second start, the CLI, another app).
+fn inbox(app: &Shared) {
+    let dir = app.borrow().paths.state.clone();
+    for text in glasslet_shell::instance::take(&dir) {
+        let Some((c, v)) = cmd::parse(&text) else { continue };
+        let s = |k: &str| v.get(k).and_then(|x| x.as_str()).unwrap_or("").to_string();
+        let id = s("id");
+        match c.as_str() {
+            "show" => {
+                let tab = match s("tab").as_str() {
+                    "clock" => Some(0),
+                    "alarm" | "alarms" => Some(1),
+                    "timer" | "timers" => Some(2),
+                    "sw" | "stopwatch" => Some(3),
+                    _ => None,
+                };
+                show(app, tab);
+            }
+            "reload" => {
+                app.borrow_mut().alarms_seen = None;
+            }
+            "quiet" => {
+                let mut a = app.borrow_mut();
+                a.state.quiet_until = v.get("until").and_then(|x| x.as_i64());
+                a.state_dirty = true;
+            }
+            "timer.start" => {
+                let dur = v.get("dur_ms").and_then(|x| x.as_i64()).unwrap_or(0);
+                let link = v.get("link").and_then(|l| {
+                    Some(reminders::Open { app: l.get("app")?.as_str()?.into(), id: l.get("id")?.as_str()?.into() })
+                });
+                if dur > 0 {
+                    view::start_timer(app, dur, &s("label"), v.get("repeat").and_then(|x| x.as_bool()).unwrap_or(false), link);
+                }
+            }
+            "timer.pause" | "timer.resume" | "timer.stop" | "timer.reset" => {
+                let steady = app.borrow().steady();
+                let mut a = app.borrow_mut();
+                if c == "timer.stop" {
+                    a.state.timers.retain(|x| x.id != id);
+                } else if let Some(tm) = a.state.timers.iter_mut().find(|x| x.id == id) {
+                    match c.as_str() {
+                        "timer.pause" => tm.pause(steady),
+                        "timer.resume" => tm.start(steady),
+                        _ => tm.reset(),
+                    }
+                }
+                a.state_dirty = true;
+            }
+            "timer.add" => {
+                let steady = app.borrow().steady();
+                let ms = v.get("ms").and_then(|x| x.as_i64()).unwrap_or(0);
+                let mut a = app.borrow_mut();
+                if let Some(tm) = a.state.timers.iter_mut().find(|x| x.id == id) {
+                    tm.add(ms, steady);
+                }
+                a.state_dirty = true;
+            }
+            "sw.start" => view::new_stopwatch(app, &s("label"), true),
+            "sw.lap" | "sw.stop" | "sw.reset" | "sw.resume" | "sw.rm" => {
+                let steady = app.borrow().steady();
+                let mut a = app.borrow_mut();
+                if c == "sw.rm" {
+                    a.state.stopwatches.retain(|x| x.id != id);
+                } else if let Some(w) = a.state.stopwatches.iter_mut().find(|x| x.id == id) {
+                    match c.as_str() {
+                        "sw.lap" => w.lap(steady),
+                        "sw.stop" if w.running() => w.toggle(steady),
+                        "sw.resume" if !w.running() => w.toggle(steady),
+                        "sw.reset" => w.reset(),
+                        _ => {}
+                    }
+                }
+                a.state_dirty = true;
+            }
+            _ => {}
+        }
+    }
+    let dirty = app.borrow().state_dirty;
+    if dirty {
+        app.borrow_mut().save_state();
+        view::refresh_timers(app);
+        view::refresh_sws(app);
+    }
+}
+
+// ---------------------------------------------------------------- start
+
+fn args_command(args: &[String]) -> String {
+    if let Some(i) = args.iter().position(|a| a == "--timer")
+        && let Some(d) = args.get(i + 1).and_then(|d| glasslet_clock_core::parse::duration(d))
+    {
+        let label = args.iter().position(|a| a == "--label").and_then(|j| args.get(j + 1)).cloned().unwrap_or_default();
+        return cmd::timer_start(d, &label, false, None);
+    }
+    let tab = args.iter().position(|a| a == "--tab").and_then(|i| args.get(i + 1)).cloned().unwrap_or_default();
+    cmd::show(&tab)
+}
+
+fn main() -> Result<(), slint::PlatformError> {
+    let args: Vec<String> = std::env::args().collect();
+    if args.iter().any(|a| a == "--help" || a == "-h") {
+        println!("glasslet-clock [--background] [--tab clock|alarms|timers|stopwatch] [--timer 25m [--label L]]\n\nMore: glasslet-cli clock --help");
+        return Ok(());
+    }
+    glasslet_shell::choose_display_server();
+    let Some(paths) = Paths::new(None, None) else {
+        eprintln!("glasslet-clock: no home folder");
+        return Ok(());
+    };
+    // One Clock per PC: a second start hands over its request and ends.
+    let _lock = match glasslet_shell::instance::acquire(&paths.state) {
+        Ok(l) => l,
+        Err(glasslet_shell::instance::Busy) => {
+            let _ = glasslet_shell::instance::send(&paths.state, &args_command(&args));
+            return Ok(());
+        }
+    };
+    let background = args.iter().any(|a| a == "--background" || a == "--autostart");
+    let scratch = glasslet_shell::paths::is_scratch();
+    glasslet_shell::window::select_renderer();
+
+    let settings = Settings::load(&paths);
+    let first_run = !paths.settings().exists();
+    let lang = set_language(&settings.lang);
+    let ui = ClockWindow::new()?;
+    slint::set_xdg_app_id(APP_ID)?;
+    // Slint's words: after the first window exists.
+    let _ = slint::select_bundled_translation(lang);
+    ui_words(ui.global::<UiTxt>());
+
+    let now = glasslet_shell::time::now_ms();
+    let (holidays, hol_err) = store::load_holidays(&paths);
+    let (alarms, alarm_err) = match store::load_alarms(&paths) {
+        Ok(a) => (a, None),
+        Err(reminders::LoadError::Bad(f)) => (Alarms::default(), Some(f.display().to_string())),
+        Err(reminders::LoadError::Io(e)) => (Alarms::default(), Some(e)),
+    };
+    let mut state = State::load(&paths);
+    // Missed alarms since the app last looked (sleep, PC off, crash).
+    if state.last_check <= 0 || state.last_check > now {
+        state.last_check = now;
+    }
+    let sched = Schedule::build(&alarms.list, &holidays, state.last_check);
+    let device = reminders::device_id(&paths.state);
+    let acks = reminders::load_acks(&paths.reminders, &device);
+    let world = store::load_cities(&paths);
+    let presets = store::load_presets(&paths);
+    let has_tray = !scratch && glasslet_shell::desktop::tray_host() || std::env::var_os("GLASSLET_CLOCK_TRAY").is_some();
+    let silent = scratch && std::env::var_os("GLASSLET_CLOCK_SOUND").is_none();
+    let timer_sel = state.timers.first().map(|t| t.id.clone());
+    let sw_sel = state.stopwatches.first().map(|s| s.id.clone());
+
+    let app: Shared = Rc::new(RefCell::new(App {
+        paths,
+        settings,
+        lang,
+        alarms,
+        alarms_seen: None,
+        holidays,
+        sched,
+        state,
+        state_dirty: false,
+        others: Vec::new(),
+        others_seen: Vec::new(),
+        acks,
+        device,
+        world,
+        presets,
+        ui,
+        mover: Mover::default(),
+        tray: None,
+        has_tray,
+        ring_ui: None,
+        ring_mover: Mover::default(),
+        ringing: Vec::new(),
+        ring_since: None,
+        player: sound::Player::new(silent),
+        notes: std::sync::mpsc::channel(),
+        wall0: now,
+        mono0: Instant::now(),
+        row_ids: Vec::new(),
+        selected: HashSet::new(),
+        sel_anchor: None,
+        timer_sel,
+        sw_sel,
+        sheet: sheet::Draft::default(),
+        undo: Vec::new(),
+        toasts: Vec::new(),
+        toast_seq: 0,
+        popup: (String::new(), String::new()),
+        confirm: String::new(),
+        scratch,
+        first_tick: true,
+    }));
+    let seen = glasslet_shell::paths::mtime(&reminders::file(&app.borrow().paths.reminders, "clock"));
+    app.borrow_mut().alarms_seen = seen;
+
+    view::setup(&app);
+    menus::wire(&app);
+    sheet::wire(&app);
+    if has_tray {
+        app.borrow_mut().tray = menus::make_tray(&app);
+    }
+    if let Some(e) = alarm_err {
+        app.borrow_mut().toast(&glasslet_clock_core::i18n::tf("The alarms file was damaged; kept as {}", &[&e]), 1, "");
+    }
+    if let Some(e) = hol_err {
+        app.borrow_mut().toast(&glasslet_clock_core::i18n::tf("holidays.json was not read: {}", &[&e]), 1, "");
+    }
+    if first_run {
+        let a = app.borrow();
+        if !a.scratch {
+            menus::autostart(a.settings.autostart);
+        }
+        a.save_settings();
+    }
+
+    // Light or dark: Clock's own mode and the desktop's, on every window.
+    glasslet_shell::look::follow("clock", {
+        let app = app.clone();
+        move |_, _| {
+            let a = app.borrow();
+            look_into(a.ui.global::<Look>());
+            if let Some(r) = &a.ring_ui {
+                look_into(r.global::<Look>());
+            }
+        }
+    });
+
+    // Started at login: the tray only (no tray: minimized, so it can be found).
+    let first_cmd = args_command(&args);
+    if background {
+        if !app.borrow().has_tray {
+            show(&app, None);
+            let ui = app.borrow().ui.clone_strong();
+            use slint::winit_030::WinitWindowAccessor;
+            ui.window().with_winit_window(|w| w.set_minimized(true));
+        }
+    } else {
+        show(&app, None);
+        // `--timer`, `--tab` on a first start.
+        let dir = app.borrow().paths.state.clone();
+        if first_cmd != cmd::show("") {
+            let _ = glasslet_shell::instance::send(&dir, &first_cmd);
+        }
+    }
+
+    // Once a second: the beat (cheap: a sorted list and a few file times).
+    let tick = slint::Timer::default();
+    tick.start(slint::TimerMode::Repeated, Duration::from_millis(1000), {
+        let weak: Weak<RefCell<App>> = Rc::downgrade(&app);
+        move || {
+            if let Some(app) = weak.upgrade() {
+                beat(&app);
+            }
+        }
+    });
+    beat(&app);
+
+    // The hands and running numbers: smooth only while the window shows.
+    let frame = slint::Timer::default();
+    frame.start(slint::TimerMode::Repeated, Duration::from_millis(16), {
+        let weak: Weak<RefCell<App>> = Rc::downgrade(&app);
+        let mut last = Instant::now();
+        move || {
+            let Some(app) = weak.upgrade() else { return };
+            if view::wants_frames(&app) || last.elapsed() >= Duration::from_millis(250) {
+                last = Instant::now();
+                view::frame(&app);
+            }
+        }
+    });
+
+    // Toasts fade on their own.
+    let toast_tick = slint::Timer::default();
+    toast_tick.start(slint::TimerMode::Repeated, Duration::from_millis(200), {
+        let weak: Weak<RefCell<App>> = Rc::downgrade(&app);
+        move || {
+            let Some(app) = weak.upgrade() else { return };
+            let mut a = app.borrow_mut();
+            let now = Instant::now();
+            let before = a.toasts.len();
+            let leaving = a.toasts.iter().any(|t| !t.toast.leaving && now >= t.until);
+            a.toasts.iter_mut().filter(|t| now >= t.until).for_each(|t| t.toast.leaving = true);
+            a.toasts.retain(|t| now < t.until + Duration::from_millis(300));
+            if leaving || before != a.toasts.len() {
+                a.show_toasts();
+            }
+        }
+    });
+
+    slint::run_event_loop_until_quit()?;
+    let mut a = app.borrow_mut();
+    a.state.last_check = glasslet_shell::time::now_ms();
+    a.save_state();
+    Ok(())
+}
+
+pub fn dev_build(exe: &std::path::Path) -> bool {
+    exe.components().any(|c| c.as_os_str() == "target")
+}
+
+#[cfg(test)]
+mod tests {
+    /// Every @tr in the Slint files and every t("…"), tf("…") and menu or
+    /// settings row label in the Rust files has a Korean line in
+    /// strings.tsv (UI-CHECKLIST §5).
+    #[test]
+    fn every_word_is_translated() {
+        let tsv = glasslet_clock_core::i18n::all();
+        let have: std::collections::HashSet<&str> = tsv.lines().filter(|l| !l.starts_with("##")).filter_map(|l| l.split('\t').next()).collect();
+        let mut words: Vec<String> = Vec::new();
+        // The string right after `pat`, when `pat` starts a call.
+        let take = |text: &str, pat: &str, second: bool, out: &mut Vec<String>| {
+            let mut from = 0;
+            while let Some(i) = text[from..].find(pat) {
+                let at = from + i;
+                from = at + pat.len();
+                if at > 0 && text[..at].chars().last().is_some_and(|c| c.is_alphanumeric() || c == '_' || c == '.') {
+                    continue;
+                }
+                let mut rest = &text[from..];
+                if second {
+                    let Some(j) = rest.find("\", \"") else { continue };
+                    if rest[..j].contains('"') || rest[..j].contains(')') {
+                        continue;
+                    }
+                    rest = &rest[j + 4..];
+                }
+                if let Some(end) = rest.find('"') {
+                    out.push(rest[..end].to_string());
+                }
+            }
+        };
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+        for (dir, ext) in [("src", "rs"), ("ui", "slint"), ("../glasslet-ui/ui", "slint")] {
+            for e in std::fs::read_dir(root.join(dir)).unwrap().flatten() {
+                if e.path().extension().is_none_or(|x| x != ext) {
+                    continue;
+                }
+                let text = std::fs::read_to_string(e.path()).unwrap_or_default();
+                if ext == "slint" {
+                    take(&text, "@tr(\"", false, &mut words);
+                } else {
+                    for p in ["t(\"", "tf(\""] {
+                        take(&text, p, false, &mut words);
+                    }
+                    for p in ["row(\"", "entry(\"", "danger(\""] {
+                        take(&text, p, true, &mut words);
+                    }
+                }
+            }
+        }
+        words.extend(crate::sheet::REPEATS.iter().chain(crate::menus::LOOK_WORDS.iter()).map(|w| w.to_string()));
+        let mut missing: Vec<String> = words.into_iter().filter(|w| !w.is_empty() && !w.contains('\\') && !have.contains(w.as_str())).collect();
+        missing.sort();
+        missing.dedup();
+        assert!(missing.is_empty(), "no Korean for:\n{}", missing.join("\n"));
+    }
+}

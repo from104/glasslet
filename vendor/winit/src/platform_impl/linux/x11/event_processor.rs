@@ -112,7 +112,13 @@ impl EventProcessor {
                     self.ime_preedit = None;
                     WindowEvent::Ime(Ime::Preedit("".to_owned(), None))
                 },
-                ImeEvent::Update(text, position) if self.is_composing => {
+                // Glasslet patch: a server may keep its PreeditStart/Done
+                // cycle open across commits (UNIM does) and send no new
+                // Start: a preedit with text after a commit starts composing
+                // again, else every word after the first showed no preedit
+                // (기현님, 2026-12-02).
+                ImeEvent::Update(text, position) if self.is_composing || !text.is_empty() => {
+                    self.is_composing = true;
                     self.ime_preedit = Some((text.clone(), position));
                     WindowEvent::Ime(Ime::Preedit(text, Some((position, position))))
                 },

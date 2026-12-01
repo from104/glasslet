@@ -12,6 +12,9 @@ use std::cell::Cell;
 #[derive(Default)]
 pub struct Mover {
     state: Cell<DragState>,
+    /// Where the last move asked the window to go (the window manager may
+    /// not be there yet): a drop target tests this, not the lagging place.
+    target: Cell<Option<(i32, i32)>>,
 }
 
 /// Where the window was at the last request, how many requests in a row
@@ -30,6 +33,7 @@ impl Mover {
     pub fn move_within(&self, window: &slint::Window, dx: f32, dy: f32, first: bool, bounds: Option<(i32, i32, u32, u32)>) {
         if first {
             self.state.set((None, 0, false));
+            self.target.set(None);
         }
         let (last, stuck, handed) = self.state.get();
         if handed {
@@ -57,6 +61,7 @@ impl Mover {
                     }
                     let stuck = if last == Some((p.x, p.y)) { stuck + 1 } else { 0 };
                     self.state.set((Some((p.x, p.y)), stuck, false));
+                    self.target.set(Some((x, y)));
                     w.set_outer_position(PhysicalPosition::new(x, y));
                 }
                 _ => {
@@ -65,6 +70,13 @@ impl Mover {
                 }
             }
         });
+    }
+}
+
+impl Mover {
+    /// The place this drag last asked for (physical), if any.
+    pub fn target(&self) -> Option<(i32, i32)> {
+        self.target.get()
     }
 }
 

@@ -46,6 +46,17 @@ pub struct MemoPrefs {
     pub alpha: Option<f64>,
 }
 
+/// One board's window: its place, glass opacity (0.5–1, None: the app's
+/// default), always on top, and whether it was open at quit (it opens again
+/// at the start).
+#[derive(Clone, Debug, PartialEq, Default)]
+pub struct BoardPrefs {
+    pub geom: Geometry,
+    pub alpha: Option<f64>,
+    pub on_top: bool,
+    pub open: bool,
+}
+
 /// A window's place: physical position (if known) and logical size.
 #[derive(Clone, Copy, Debug, PartialEq, Default)]
 pub struct Geometry {
@@ -76,15 +87,9 @@ pub struct Prefs {
     /// (None: the app's default): as a memo window's.
     pub list_tint: String,
     pub list_alpha: Option<f64>,
-    pub board: Geometry,
-    /// The board window's glass opacity, 0.5–1 (None: the app's default),
-    /// and always on top: as a memo window's.
-    pub board_alpha: Option<f64>,
-    pub board_on_top: bool,
-    /// The board window was open at quit: it opens again at the start.
-    pub board_open: bool,
-    /// The board the board window shows.
-    pub board_folder: String,
+    /// Each board's window on this machine, by its folder (one window per
+    /// board; several can be open).
+    pub boards: BTreeMap<String, BoardPrefs>,
     /// Keyed by memo path relative to the data folder.
     pub memos: BTreeMap<String, MemoPrefs>,
     other: Map<String, Value>,
@@ -103,11 +108,7 @@ impl Default for Prefs {
             list_folded: Vec::new(),
             list_tint: "grey".into(),
             list_alpha: None,
-            board: Geometry::default(),
-            board_alpha: None,
-            board_on_top: false,
-            board_open: false,
-            board_folder: String::new(),
+            boards: BTreeMap::new(),
             memos: BTreeMap::new(),
             other: Map::new(),
         }
@@ -160,11 +161,23 @@ impl Prefs {
             .unwrap_or_default();
         p.list_tint = o.get("list").and_then(|v| v.get("tint")).and_then(Value::as_str).and_then(glasslet_shell::tint::canonical).unwrap_or("grey").into();
         p.list_alpha = o.get("list").and_then(|v| v.get("alpha")).and_then(Value::as_f64).map(|a| a.clamp(0.5, 1.0));
-        p.board = geom_from(o.get("board"));
-        p.board_folder = o.get("board").and_then(|v| v.get("folder")).and_then(Value::as_str).unwrap_or("").into();
-        p.board_alpha = o.get("board").and_then(|v| v.get("alpha")).and_then(Value::as_f64).map(|a| a.clamp(0.5, 1.0));
-        p.board_on_top = o.get("board").and_then(|v| v.get("onTop")).and_then(Value::as_bool).unwrap_or(false);
-        p.board_open = o.get("board").and_then(|v| v.get("open")).and_then(Value::as_bool).unwrap_or(false);
+        let board_of = |v: &Value| BoardPrefs {
+            geom: geom_from(Some(v)),
+            alpha: v.get("alpha").and_then(Value::as_f64).map(|a| a.clamp(0.5, 1.0)),
+            on_top: v.get("onTop").and_then(Value::as_bool).unwrap_or(false),
+            open: v.get("open").and_then(Value::as_bool).unwrap_or(false),
+        };
+        if let Some(Value::Object(m)) = o.get("boards") {
+            for (k, v) in m {
+                p.boards.insert(k.clone(), board_of(v));
+            }
+        }
+        // Before 12-02 there was one board window ("board", its folder).
+        if let Some(v) = o.get("board")
+            && let Some(f) = v.get("folder").and_then(Value::as_str).filter(|f| !f.is_empty())
+        {
+            p.boards.entry(f.to_string()).or_insert_with(|| board_of(v));
+        }
         if let Some(Value::Object(m)) = o.get("memos") {
             for (k, v) in m {
                 let g = geom_from(Some(v));
@@ -184,7 +197,7 @@ impl Prefs {
                 );
             }
         }
-        for k in ["v", "lang", "autostart", "renameWithTitle", "view", "dataDir", "motion", "list", "board", "memos"] {
+        for k in ["v", "lang", "autostart", "renameWithTitle", "view", "dataDir", "motion", "list", "board", "boards", "memos"] {
             o.remove(k);
         }
         p.other = o;
@@ -210,15 +223,21 @@ impl Prefs {
             l.insert("alpha".into(), json!((a * 100.0).round() / 100.0));
         }
         o.insert("list".into(), Value::Object(l));
-        let mut b = Map::new();
-        geom_into(&mut b, self.board);
-        b.insert("folder".into(), json!(self.board_folder));
-        if let Some(a) = self.board_alpha {
-            b.insert("alpha".into(), json!((a * 100.0).round() / 100.0));
-        }
-        b.insert("onTop".into(), json!(self.board_on_top));
-        b.insert("open".into(), json!(self.board_open));
-        o.insert("board".into(), Value::Object(b));
+        let boards: Map<String, Value> = self
+            .boards
+            .iter()
+            .map(|(k, b)| {
+                let mut e = Map::new();
+                geom_into(&mut e, b.geom);
+                if let Some(a) = b.alpha {
+                    e.insert("alpha".into(), json!((a * 100.0).round() / 100.0));
+                }
+                e.insert("onTop".into(), json!(b.on_top));
+                e.insert("open".into(), json!(b.open));
+                (k.clone(), Value::Object(e))
+            })
+            .collect();
+        o.insert("boards".into(), Value::Object(boards));
         let memos: Map<String, Value> = self
             .memos
             .iter()
@@ -258,17 +277,23 @@ mod tests {
     fn round_trip() {
         let mut p = Prefs { lang: "ko".into(), autostart: false, ..Prefs::default() };
         p.list = Geometry { pos: Some((10, -20)), size: Some((336, 640)) };
-        p.board_folder = "업무".into();
         p.list_tint = "forest".into();
         p.list_alpha = Some(0.8);
-        p.board_alpha = Some(0.7);
-        p.board_on_top = true;
-        p.board_open = true;
+        p.boards.insert("업무".into(), BoardPrefs { geom: Geometry { pos: Some((40, 50)), size: Some((900, 600)) }, alpha: Some(0.7), on_top: true, open: true });
+        p.boards.insert("집".into(), BoardPrefs::default());
         p.list_folded = vec!["".into(), "업무".into()];
         p.memos.insert("a.md".into(), MemoPrefs { state: WinState::Hidden, pos: Some((5, 6)), size: Some((240, 180)), on_top: true, monitor: Some(("DP-1".into(), (12.0, 34.0))), alpha: Some(0.65) });
         p.memos.insert("b.md".into(), MemoPrefs::default());
         let q = Prefs::parse(&p.to_json());
         assert_eq!(q, p);
+    }
+
+    #[test]
+    fn one_old_board_window_becomes_its_entry() {
+        let p = Prefs::parse(r#"{"board":{"folder":"업무","x":1,"y":2,"w":800,"h":500,"alpha":0.7,"onTop":true,"open":true}}"#);
+        let b = &p.boards["업무"];
+        assert_eq!((b.geom.pos, b.geom.size, b.alpha, b.on_top, b.open), (Some((1, 2)), Some((800, 500)), Some(0.7), true, true));
+        assert!(!p.to_json().contains("\"board\""));
     }
 
     #[test]

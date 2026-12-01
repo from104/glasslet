@@ -14,7 +14,7 @@ pub mod search;
 pub mod store;
 
 pub use board::{Board, Card};
-pub use prefs::{MemoPrefs, Prefs, WinState};
+pub use prefs::{BoardPrefs, MemoPrefs, Prefs, WinState};
 pub use store::{Memo, Store};
 
 /// The six tints a memo can take: the Suite's, shared with Calc

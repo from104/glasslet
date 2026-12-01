@@ -118,7 +118,12 @@ impl EventProcessor {
                 // again, else every word after the first showed no preedit
                 // (기현님, 2026-12-02).
                 ImeEvent::Update(text, position) if self.is_composing || !text.is_empty() => {
-                    self.is_composing = true;
+                    // An emptied preedit is not composing: keys the server
+                    // hands back (Enter, BackSpace after a commit) go to the
+                    // app as keys again, not into a lookup that turned them
+                    // into text or nothing (기현님: Enter after 한글 did not
+                    // break the line; a stray \x08 landed in the text).
+                    self.is_composing = !text.is_empty();
                     self.ime_preedit = Some((text.clone(), position));
                     WindowEvent::Ime(Ime::Preedit(text, Some((position, position))))
                 },

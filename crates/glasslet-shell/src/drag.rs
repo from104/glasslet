@@ -22,6 +22,12 @@ impl Mover {
     /// The pointer left the press point by (dx, dy) logical pixels;
     /// `first` on the first move of a drag.
     pub fn move_by(&self, window: &slint::Window, dx: f32, dy: f32, first: bool) {
+        self.move_within(window, dx, dy, first, None);
+    }
+
+    /// As [`Mover::move_by`], kept inside `bounds` (x, y, w, h, physical):
+    /// a memo on its board never leaves it.
+    pub fn move_within(&self, window: &slint::Window, dx: f32, dy: f32, first: bool, bounds: Option<(i32, i32, u32, u32)>) {
         if first {
             self.state.set((None, 0, false));
         }
@@ -35,10 +41,10 @@ impl Mover {
                 Ok(p) if stuck < 3 => {
                     let stuck = if last == Some((p.x, p.y)) { stuck + 1 } else { 0 };
                     self.state.set((Some((p.x, p.y)), stuck, false));
-                    w.set_outer_position(PhysicalPosition::new(
-                        p.x + (f64::from(dx) * k).round() as i32,
-                        p.y + (f64::from(dy) * k).round() as i32,
-                    ));
+                    let (x, y) = (p.x + (f64::from(dx) * k).round() as i32, p.y + (f64::from(dy) * k).round() as i32);
+                    let s = w.outer_size();
+                    let (x, y) = clamp_into((x, y, s.width, s.height), bounds);
+                    w.set_outer_position(PhysicalPosition::new(x, y));
                 }
                 _ => {
                     self.state.set((last, stuck, true));
@@ -47,6 +53,14 @@ impl Mover {
             }
         });
     }
+}
+
+/// Where a rectangle (x, y, w, h) goes to lie inside `bounds`; one larger
+/// than the bounds keeps its top left inside.
+pub fn clamp_into(r: (i32, i32, u32, u32), bounds: Option<(i32, i32, u32, u32)>) -> (i32, i32) {
+    let Some((bx, by, bw, bh)) = bounds else { return (r.0, r.1) };
+    let fit = |p: i32, len: u32, b: i32, blen: u32| p.min(b + blen as i32 - len as i32).max(b);
+    (fit(r.0, r.2, bx, bw), fit(r.1, r.3, by, bh))
 }
 
 /// The window's outer rectangle in physical pixels, where the platform
@@ -84,4 +98,20 @@ pub fn monitor_at(window: &slint::Window, x: i32, y: i32) -> Option<(i32, i32, u
 /// place windows).
 pub fn place(window: &slint::Window, x: i32, y: i32) {
     window.with_winit_window(|w| w.set_outer_position(PhysicalPosition::new(x, y)));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::clamp_into;
+
+    #[test]
+    fn clamps_inside() {
+        let b = Some((100, 50, 800, 600));
+        assert_eq!(clamp_into((0, 0, 200, 100), b), (100, 50));
+        assert_eq!(clamp_into((850, 600, 200, 100), b), (700, 550));
+        assert_eq!(clamp_into((300, 300, 200, 100), b), (300, 300));
+        // Larger than the board: its top left stays in.
+        assert_eq!(clamp_into((0, 0, 900, 700), b), (100, 50));
+        assert_eq!(clamp_into((5, 5, 10, 10), None), (5, 5));
+    }
 }

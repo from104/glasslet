@@ -1,4 +1,68 @@
-# Memo board: a big memo window
+# Memo board: a small desktop
+
+> **2026-12-01 evening, 기현님:** the board is not a basket of cards but a
+> **sub-desktop**. This section replaces the card board below (kept as
+> history; cards, zoom and card picking are gone).
+
+## The model
+
+- **One place.** A memo lives in exactly one place: the desktop (the data
+  folder's top) or one board (a sub-folder). The file's folder *is* the
+  place; nothing is shown in two places at once.
+- **Same window.** On a board a memo is the same memo window as on the
+  desktop (same look, band, menus, keys), only kept inside the board: it
+  cannot be dragged out, it moves with the board, it hides and comes back
+  with the board, and it stays just above the board (X11
+  `WM_TRANSIENT_FOR`, Windows owner window: `glasslet_shell::window::keep_above`).
+- **Places are relative.** A board memo's place and size are kept in the
+  board's `board.json` card (`x y w h`, logical pixels from the board's
+  inner top left), so the board can move or open on another monitor. A
+  desktop memo keeps its screen place in `settings.json` as before.
+- **Shown or hidden.** `settings.json` memo `state` is `float` (shown in its
+  place) or `hidden` (×). The old `board` state (card only) reads as shown.
+- **One board window.** It shows one board at a time; ▾ switches. Switching
+  hides the old board's memos and shows the new one's. The open board and
+  whether it was open come back at the next start.
+- **Board smaller than its memos.** On a board resize the memos move back
+  inside; one larger than the board keeps its top left inside.
+- **Moving between places.** The memo's ⋯ menu *Move to…* (desktop or a
+  board) moves the file; to a board, the board opens and the memo appears
+  there; to the desktop, the window stays where it is on screen.
+- **Board properties.** Double-click the board name (or *Rename board* in ▾
+  and the right-press menu) to rename it in place: the folder is renamed,
+  open memos follow. Colour and opacity: the palette button; always on top:
+  the pin.
+- **The list** groups memos by place, the desktop first, then each board;
+  a board's heading opens that board.
+- **Search on a board** lights the matching memo windows (glow); Enter
+  brings the next to the front. The chip for other boards stays.
+- **Native Wayland** (no window places): the memos still belong to their
+  board (shown and hidden with it) but the system places them.
+- **Migration.** Old `board` and `float` states of board memos become shown
+  board memos at their card's place (clamped inside). Zoom and pan stay in
+  `board.json` untouched and unused.
+
+### Checked (2026-12-01, KWin X11 on a headless Xwayland)
+
+Seen: board memos open in the board at their place and only there (the
+desktop shows only desktop memos); they follow a board moved by the window
+manager; a memo moved past the board's edge by the window manager comes back
+inside and its place is saved; activating the board brings its memos up with
+it, other windows can go between only above the board's group; minimising
+the board minimises its memos and restoring brings them back; closing the
+board hides them and the board (with them) comes back at the next start;
+F2 renames the board in place (folder, settings and open windows follow);
++ makes a memo on the board at a free place; the list shows the desktop and
+each board as groups and a board's heading opens it.
+
+Found on the way: `WM_TRANSIENT_FOR` set over a connection dropped right
+after the request was lost on KWin; the request is now waited for.
+
+Not seen: the app's own drag of a memo inside the board (xdotool drags did
+not move any Glasslet window here, desktop memos included; the clamp is unit
+tested), GNOME (mutter) and Windows, native Wayland.
+
+# Before: a big memo window (2026-12-01 morning)
 
 The board (one folder's memos as cards) is treated as a big memo window:
 whatever a memo window can do to itself, the board can do too. This note

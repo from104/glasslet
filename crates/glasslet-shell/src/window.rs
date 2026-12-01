@@ -70,6 +70,53 @@ pub fn x11_keep_contents(w: &WinitWindow) {
     let _ = conn.flush();
 }
 
+/// Keep `child` above `parent` and with it (a memo on its board, the
+/// board being a small desktop): X11 `WM_TRANSIENT_FOR`, Windows' owner
+/// window (above it, minimised and closed with it). `None` lets it go.
+/// Native Wayland has no such request here.
+pub fn keep_above(child: &slint::Window, parent: Option<&slint::Window>) {
+    use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+    use slint::winit_030::WinitWindowAccessor;
+    let raw = |w: &slint::Window| w.with_winit_window(|w| w.window_handle().ok().map(|h| h.as_raw())).flatten();
+    let Some(c) = raw(child) else { return };
+    let p = parent.and_then(raw);
+    match c {
+        #[allow(clippy::unnecessary_cast)]
+        RawWindowHandle::Xlib(_) | RawWindowHandle::Xcb(_) => {
+            use x11rb::protocol::xproto::{AtomEnum, ConnectionExt, PropMode};
+            use x11rb::wrapper::ConnectionExt as _;
+            let id = |h: RawWindowHandle| match h {
+                RawWindowHandle::Xlib(h) => Some(h.window as u32),
+                RawWindowHandle::Xcb(h) => Some(h.window.get()),
+                _ => None,
+            };
+            let Some(cid) = id(c) else { return };
+            let Ok((conn, _)) = x11rb::connect(None) else { return };
+            // Waited for: a connection dropped right after its request
+            // lost it now and then (seen on KWin).
+            let _ = match p.and_then(id) {
+                Some(pid) => conn.change_property32(PropMode::REPLACE, cid, AtomEnum::WM_TRANSIENT_FOR, AtomEnum::WINDOW, &[pid]).map(|c| c.check()),
+                None => conn.delete_property(cid, AtomEnum::WM_TRANSIENT_FOR.into()).map(|c| c.check()),
+            };
+        }
+        #[cfg(windows)]
+        RawWindowHandle::Win32(h) => {
+            #[link(name = "user32")]
+            unsafe extern "system" {
+                fn SetWindowLongPtrW(hwnd: isize, index: i32, value: isize) -> isize;
+            }
+            const GWLP_HWNDPARENT: i32 = -8;
+            let owner = match p {
+                Some(RawWindowHandle::Win32(o)) => o.hwnd.get(),
+                _ => 0,
+            };
+            // SAFETY: both are this app's own top-level windows.
+            unsafe { SetWindowLongPtrW(h.hwnd.get(), GWLP_HWNDPARENT, owner) };
+        }
+        _ => {}
+    }
+}
+
 /// The window's logical size and, where the platform tells (not native
 /// Wayland), its top-left position in physical pixels.
 pub fn geometry(window: &slint::Window) -> ((u32, u32), Option<(i32, i32)>) {

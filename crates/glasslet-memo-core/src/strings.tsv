@@ -152,3 +152,9 @@ Move {} memos to the desktop	메모 {}장을 데스크톱으로
 Choose a card, open it	카드 고르기, 열기
 Pick or unpick	고르기, 풀기
 Close a pop-up, then unpick	팝업 닫기, 다음엔 고른 것 풀기
+Rename board	보드 이름 바꾸기
+Board name	보드 이름
+Open board	보드 열기
+Could not rename the board.	보드 이름을 바꾸지 못했어요.
+No memos on this board. Press + or double-click here to write one.	이 보드에 메모가 없어요. +를 누르거나 여기를 두 번 클릭해 써 보세요.
+No boards yet. Make one from ▾ above, or move a memo to a board from its … menu.	보드가 아직 없어요. 위의 ▾에서 만들거나, 메모의 … 메뉴에서 보드로 옮겨 보세요.

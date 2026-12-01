@@ -1,173 +1,11 @@
-// Glasslet Memo — the board (cork board, MEMO-DESIGN §2–§5): one folder's
-// memos as cards to arrange. Drag a card to move it, its corner to size
-// it, the cork to pan; the wheel pans, Ctrl+wheel zooms. Search lights the
-// matching cards and dims the rest; Enter flies to the next one.
+// Glasslet Memo — the board: a small desktop (docs/MEMO-BOARD.md). Its
+// memos are ordinary memo windows kept inside it (Rust places them over
+// `area-*`); the board itself is the glass they lie on, with the board's
+// name, search, new memo, pin, colour and the window buttons above.
 
 import { Look, GlassPanel, MoveHandle, WindowButton, PopupMenu, MenuEntry, ToastStack, Toast, KeyTooltip, Icons, Tint, Tints, UiTxt, Motion } from "@glasslet-ui/shell.slint";
 import { Icon } from "@glasslet-ui/pages.slint";
-import { MdView, MdLine, SearchField, MemoIcons, ColourBar } from "parts.slint";
-
-export struct CardItem {
-    path: string,
-    x: length,
-    y: length,
-    w: length,
-    h: length,
-    z: int,
-    tint: Tint,
-    lines: [MdLine],
-    // Search: lit, or dimmed (another card matches and this does not).
-    hit: bool,
-    dim: bool,
-    // Also a window on the desktop.
-    floating: bool,
-    // Picked (Ctrl/Shift+click, Ctrl+A): moves and acts with the others.
-    selected: bool,
-}
-
-component Card inherits Rectangle {
-    in property <CardItem> card;
-    in property <float> zoom;
-    in property <duration> fade;
-    in property <bool> current;
-    // Another picked card is being dragged this far (screen pixels).
-    in property <length> group-dx;
-    in property <length> group-dy;
-    // A press picks: "toggle" (Ctrl), "add" (Shift), "only".
-    callback pick(string);
-    callback dragging(length, length);
-    callback moved(length, length);
-    callback resized(length, length);
-    callback front();
-    callback float();
-    callback menu(length, length);
-    callback toggle(int);
-
-    // The drag in progress, in screen pixels.
-    property <length> dx;
-    property <length> dy;
-    property <length> dw;
-    property <length> dh;
-    property <bool> lifted: drag.pressed || size.pressed;
-    // Picked before this press: a plain click (no drag) then picks it alone.
-    property <bool> was-picked;
-    property <bool> follows: card.selected && !lifted;
-    x: card.x * zoom + dx + (follows ? group-dx : 0);
-    y: card.y * zoom + dy + (follows ? group-dy : 0);
-    // The last touched card is drawn on top; a dragged one above all.
-    z: lifted ? 100000 : card.z;
-    width: max(80px, card.w * zoom + dw);
-    height: max(60px, card.h * zoom + dh);
-    opacity: card.dim ? 0.35 : 1;
-    animate opacity { duration: root.fade * 1.5; }
-    border-radius: 14px * min(1, zoom);
-    background: @linear-gradient(150deg, Look.paper(card.tint.top, card.tint.note).with-alpha(0.92) 0%, Look.paper(card.tint.bottom, card.tint.note.darker(0.04)).with-alpha(0.92) 100%);
-    border-width: card.selected ? 3px : card.hit || current ? 2px : 1px;
-    border-color: card.selected ? Look.lift(card.tint.accent, 0.3) : card.hit ? Look.lift(card.tint.accent, 0.6) : current ? Look.fg.with-alpha(0.627) : Look.fg.with-alpha(0.22);
-    animate border-color { duration: Motion.on ? 200ms : 0ms; }
-    drop-shadow-blur: lifted ? 22px : card.hit ? 18px : 8px;
-    drop-shadow-offset-y: lifted ? 10px : 3px;
-    drop-shadow-color: card.hit ? card.tint.accent.with-alpha(0.7) : #00000080;
-    animate drop-shadow-blur, drop-shadow-offset-y { duration: Motion.on ? 120ms : 0ms; easing: ease-out; }
-    accessible-role: list-item;
-    accessible-label: card.lines.length > 0 ? card.lines[0].plain : "";
-    accessible-action-default => { root.float(); }
-    clip: true;
-
-    // A light spot, as on all glass; none on light paper (it blots the words).
-    Rectangle {
-        visible: !Look.light;
-        x: -40px; y: -50px; width: 180px; height: 180px;
-        background: @radial-gradient(circle, card.tint.spot-a.with-alpha(0.45) 0%, card.tint.spot-a.with-alpha(0) 70%);
-    }
-
-
-    MdView {
-        x: 12px * min(1, zoom);
-        y: 16px * min(1, zoom);
-        width: parent.width - 24px * min(1, zoom);
-        lines: card.lines;
-        accent: card.tint.accent;
-        font-scale: zoom;
-    }
-    // Over the words (a card is a preview: words take no presses), so a
-    // press anywhere drags, a right press opens the menu, two open it.
-    drag := TouchArea {
-        mouse-cursor: self.pressed ? MouseCursor.grabbing : MouseCursor.grab;
-        pointer-event(e) => {
-            if (e.kind == PointerEventKind.down && e.button == PointerEventButton.left) {
-                root.was-picked = card.selected;
-                if (e.modifiers.control) { root.pick("toggle"); }
-                else if (e.modifiers.shift) { root.pick("add"); }
-                else if (!card.selected) { root.pick("only"); }
-                root.front();
-            }
-            if (e.kind == PointerEventKind.up && e.button == PointerEventButton.left && root.dx == 0 && root.dy == 0
-                && root.was-picked && !e.modifiers.control && !e.modifiers.shift) {
-                root.pick("only");
-            }
-            if (e.kind == PointerEventKind.up && e.button == PointerEventButton.right) {
-                root.menu(self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y);
-            }
-            if (e.kind == PointerEventKind.up && e.button == PointerEventButton.left && (root.dx != 0 || root.dy != 0)) {
-                root.moved(card.x + root.dx / zoom, card.y + root.dy / zoom);
-                root.dx = 0;
-                root.dy = 0;
-            }
-        }
-        // The card moves under the pointer, so each move adds what is new.
-        moved => {
-            if (self.pressed) {
-                root.dx += self.mouse-x - self.pressed-x;
-                root.dy += self.mouse-y - self.pressed-y;
-                if (card.selected) { root.dragging(root.dx, root.dy); }
-            }
-        }
-        double-clicked => { root.float(); }
-    }
-    // Picked: a wash of its accent over the words.
-    if card.selected: Rectangle { background: card.tint.accent.with-alpha(0.14); }
-    // On the desktop too.
-    if card.floating: Rectangle {
-        x: parent.width - 16px;
-        y: 6px;
-        width: 8px;
-        height: 8px;
-        border-radius: 4px;
-        background: card.tint.accent;
-    }
-    // The corner to size it.
-    // 28 px to hit, half of it outside the card (checklist).
-    size := TouchArea {
-        x: parent.width - 18px;
-        y: parent.height - 18px;
-        width: 28px;
-        height: 28px;
-        mouse-cursor: MouseCursor.nwse-resize;
-        // Never below the smallest card: no dead zone when it grows back.
-        moved => {
-            if (self.pressed) {
-                root.dw = max(root.dw + self.mouse-x - self.pressed-x, 80px - card.w * zoom);
-                root.dh = max(root.dh + self.mouse-y - self.pressed-y, 60px - card.h * zoom);
-            }
-        }
-        pointer-event(e) => {
-            if (e.kind == PointerEventKind.up && (root.dw != 0 || root.dh != 0)) {
-                root.resized(root.width / zoom, root.height / zoom);
-                root.dw = 0;
-                root.dh = 0;
-            }
-        }
-        Path {
-            width: 10px;
-            height: 10px;
-            x: 4px;
-            y: 4px;
-            commands: "M 10 0 L 10 10 L 0 10 Z";
-            fill: Look.fg.with-alpha(0.251);
-        }
-    }
-}
+import { SearchField, MemoIcons, ColourBar } from "parts.slint";
 
 export component BoardWindow inherits Window {
     // As Calc (tone and manner).
@@ -199,11 +37,8 @@ export component BoardWindow inherits Window {
     in property <string> board-name;
     // False while there is no board (folder) at all.
     in property <bool> has-board: true;
-    in property <[CardItem]> cards;
-    in-out property <float> zoom: 1;
-    // Where the board's origin is on screen (from Rust when it flies).
-    in-out property <length> pan-x;
-    in-out property <length> pan-y;
+    // How many memos the board holds (0: a hint to start).
+    in property <int> memo-count;
     in-out property <string> query;
     in property <string> hits-text;
     in property <string> others-text;
@@ -211,7 +46,6 @@ export component BoardWindow inherits Window {
     // The same toasts as the list (a card deleted here gets its Undo here).
     in property <[Toast]> toasts;
     callback toast-action(int, string);
-    in property <string> current-path;
     in property <[MenuEntry]> popup-items;
     in-out property <bool> popup-open;
     in property <length> popup-x;
@@ -219,22 +53,19 @@ export component BoardWindow inherits Window {
 
     callback search(string);
     callback next-hit(bool);
-    callback card-moved(string, length, length);
-    callback card-resized(string, length, length);
-    callback card-front(string);
-    callback card-float(string);
-    callback card-menu(string, length, length);
-    callback card-toggle(string, int);
-    // Picking cards: (path, "toggle" | "add" | "only"); "" path clears.
-    callback card-pick(string, string);
-    // Keys on the cards: "select-all", "unselect", "delete", "open",
-    // "toggle" (Space), "left" | "right" | "up" | "down". True if used.
-    callback card-key(string) -> bool;
-    // The picked cards follow a dragged one.
-    property <length> group-dx;
-    property <length> group-dy;
-    callback view-changed(float, length, length);
-    // "boards", "new", "minimize", "close".
+    // A right press on the bare board (window coordinates).
+    callback area-menu(length, length);
+    // The board's name was edited in place (Enter or leaving the field).
+    callback rename(string);
+    public function start-rename() { root.close-popups(); root.renaming = true; name-edit.text = root.board-name; name-edit.focus(); name-edit.select-all(); }
+    in-out property <bool> renaming;
+    // Where the memos may be, in window coordinates (Rust turns it into
+    // screen pixels).
+    out property <length> area-x: board.absolute-position.x;
+    out property <length> area-y: board.absolute-position.y;
+    out property <length> area-w: board.width;
+    out property <length> area-h: board.height;
+    // "boards", "new", "on-top", "minimize", "close", "help", "look".
     callback header(string, length, length);
     callback popup-chose(string);
     callback move-by(length, length, bool);
@@ -249,43 +80,6 @@ export component BoardWindow inherits Window {
     property <duration> fade: motion ? 150ms : 0ms;
     init => { Motion.on = root.motion; }
     changed motion => { Motion.on = root.motion; }
-    // A pan while the cork is dragged.
-    property <length> drag-x;
-    property <length> drag-y;
-    // The board glides to a search hit (fly-to); a drag, the wheel and
-    // zoom move it at once.
-    property <bool> flying;
-    property <length> shown-x: pan-x;
-    property <length> shown-y: pan-y;
-    animate shown-x, shown-y { duration: flying && motion ? 280ms : 0ms; easing: ease-in-out; }
-    public function fly-to(x: length, y: length) {
-        root.flying = true;
-        root.pan-x = x;
-        root.pan-y = y;
-        root.rearm-land();
-    }
-    // A Timer declared not running was never started, and restart() does
-    // nothing then (Slint): start it, or move its time on if it runs.
-    function rearm-settle() { if (settle.running) { settle.restart(); } else { settle.running = true; } }
-    function rearm-land() { if (land.running) { land.restart(); } else { land.running = true; } }
-    settle := Timer {
-        interval: 400ms;
-        running: false;
-        triggered => { self.running = false; root.view-changed(root.zoom, root.pan-x, root.pan-y); }
-    }
-    land := Timer {
-        interval: 320ms;
-        running: false;
-        triggered => { self.running = false; root.flying = false; root.view-changed(root.zoom, root.pan-x, root.pan-y); }
-    }
-
-    function zoom-to(z: float, cx: length, cy: length) {
-        // Keep the point under the pointer (or the middle) where it is.
-        root.pan-x = cx - (cx - root.pan-x) * z / root.zoom;
-        root.pan-y = cy - (cy - root.pan-y) * z / root.zoom;
-        root.zoom = z;
-        root.rearm-settle();
-    }
 
     GlassPanel {
         tint: root.tint;
@@ -300,26 +94,11 @@ export component BoardWindow inherits Window {
             key-pressed(e) => {
                 if (e.text == Key.Escape && root.any-popup) { root.close-popups(); keys.focus(); return accept; }
                 if (e.text == Key.F1) { root.header("help", 0, 0); return accept; }
-                // Card keys: never while the search field has the keys, nor
-                // under an open pop-up.
-                if (!search.focused && !root.any-popup) {
-                    if (e.modifiers.control && e.text.to-lowercase() == "a") { return root.card-key("select-all") ? accept : reject; }
-                    if (e.text == Key.Escape) { return root.card-key("unselect") ? accept : reject; }
-                    if (e.text == Key.Delete) { return root.card-key("delete") ? accept : reject; }
-                    if (e.text == Key.Return) { return root.card-key("open") ? accept : reject; }
-                    if (e.text == " ") { return root.card-key("toggle") ? accept : reject; }
-                    if (e.text == Key.LeftArrow) { return root.card-key("left") ? accept : reject; }
-                    if (e.text == Key.RightArrow) { return root.card-key("right") ? accept : reject; }
-                    if (e.text == Key.UpArrow) { return root.card-key("up") ? accept : reject; }
-                    if (e.text == Key.DownArrow) { return root.card-key("down") ? accept : reject; }
-                }
+                // F2 renames, as in a file manager.
+                if (e.text == Key.F2 && !root.renaming) { root.start-rename(); return accept; }
                 if (e.modifiers.control) {
                     if (e.text.to-lowercase() == "f") { search.focus-field(); return accept; }
                     if (e.text.to-lowercase() == "n") { root.header("new", 0, 0); return accept; }
-                    if (e.text.to-lowercase() == "z" && !search.focused && !root.any-popup) { return root.card-key("undo") ? accept : reject; }
-                    if (e.text == "=" || e.text == "+") { root.zoom-to(min(3, root.zoom * 1.2), board.width / 2, board.height / 2); return accept; }
-                    if (e.text == "-") { root.zoom-to(max(0.25, root.zoom / 1.2), board.width / 2, board.height / 2); return accept; }
-                    if (e.text == "0") { root.zoom-to(1, board.width / 2, board.height / 2); return accept; }
                 }
                 reject
             }
@@ -336,7 +115,7 @@ export component BoardWindow inherits Window {
                     spacing: 8px;
                     padding-left: 2px;
                     Rectangle {
-                        width: bn.preferred-width + 34px;
+                        width: root.renaming ? max(bn.preferred-width + 34px, 180px) : bn.preferred-width + 34px;
                         border-radius: 10px;
                         background: bt.has-hover || root.popup-open ? Look.fg.with-alpha(0.149) : Look.fg.with-alpha(0.071);
                         animate background { duration: Motion.on ? 110ms : 0ms; }
@@ -345,10 +124,45 @@ export component BoardWindow inherits Window {
                         HorizontalLayout {
                             padding-left: 10px;
                             spacing: 4px;
-                            bn := Text { text: root.board-name; color: Look.fg; font-size: 13px; font-weight: 600; vertical-alignment: center; }
+                            bn := Text { text: root.board-name; color: root.renaming ? transparent : Look.fg; font-size: 13px; font-weight: 600; vertical-alignment: center; }
                             VerticalLayout { alignment: center; Icon { width: 18px; height: 18px; d: Icons.dropdown; fill: Look.fg.with-alpha(0.753); } }
                         }
-                        bt := TouchArea { clicked => { root.glass-open = false; root.header("boards", self.absolute-position.x + 220px, self.absolute-position.y + self.height); } }
+                        // Click: other boards. Double-click: rename in place.
+                        bt := TouchArea {
+                            enabled: !root.renaming;
+                            clicked => { root.glass-open = false; root.header("boards", self.absolute-position.x + 220px, self.absolute-position.y + self.height); }
+                            double-clicked => { root.start-rename(); }
+                        }
+                        // The name being edited, over the name.
+                        if root.renaming: Rectangle {
+                            x: 4px;
+                            width: max(parent.width - 8px, 160px);
+                            y: 3px;
+                            height: parent.height - 6px;
+                            border-radius: 7px;
+                            background: Look.well(0.25);
+                            border-width: 1px;
+                            border-color: root.tint.accent.with-alpha(0.8);
+                        }
+                        name-edit := TextInput {
+                            x: 10px;
+                            width: max(parent.width - 20px, 148px);
+                            visible: root.renaming;
+                            enabled: root.renaming;
+                            single-line: true;
+                            color: Look.fg;
+                            font-size: 13px;
+                            font-weight: 600;
+                            vertical-alignment: center;
+                            selection-background-color: root.tint.accent.with-alpha(0.45);
+                            accessible-label: @tr("Board name");
+                            accepted => { root.renaming = false; root.rename(self.text); keys.focus(); }
+                            key-pressed(e) => {
+                                if (e.text == Key.Escape) { root.renaming = false; keys.focus(); return accept; }
+                                reject
+                            }
+                            changed has-focus => { if (!self.has-focus && root.renaming) { root.renaming = false; root.rename(self.text); } }
+                        }
                     }
                     middle := Rectangle {
                         horizontal-stretch: 1;
@@ -386,38 +200,6 @@ export component BoardWindow inherits Window {
                             }
                         }
                     }
-                    // Zoom: − 100% + in one pill, apart from the window's buttons.
-                    Rectangle {
-                        width: 112px;
-                        border-radius: 14px;
-                        background: Look.fg.with-alpha(0.051);
-                        HorizontalLayout {
-                            padding-left: 4px;
-                            padding-right: 4px;
-                            alignment: space-between;
-                            WindowButton {
-                                text: "−";
-                                spoken: @tr("Zoom out");
-                                accent: root.tint.accent;
-                                y: 4px;
-                                clicked => { root.zoom-to(max(0.25, root.zoom / 1.2), board.width / 2, board.height / 2); }
-                            }
-                            Rectangle {
-                                width: 40px;
-                                accessible-role: button;
-                                accessible-label: @tr("Zoom 100%");
-                                Text { text: Math.round(root.zoom * 100) + "%"; color: Look.fg.with-alpha(0.69); font-size: 11px; horizontal-alignment: center; vertical-alignment: center; }
-                                TouchArea { clicked => { root.zoom-to(1, board.width / 2, board.height / 2); } }
-                            }
-                            WindowButton {
-                                text: "+";
-                                spoken: @tr("Zoom in");
-                                accent: root.tint.accent;
-                                y: 4px;
-                                clicked => { root.zoom-to(min(3, root.zoom * 1.2), board.width / 2, board.height / 2); }
-                            }
-                        }
-                    }
                     Rectangle { width: 4px; }
                     WindowButton {
                         spoken: @tr("New memo");
@@ -450,8 +232,8 @@ export component BoardWindow inherits Window {
                     }
                 }
 
-                // The board: a memo's colour one shade deeper than its cards
-                // (they lie on it), like a big memo.
+                // The board: a memo's colour one shade deeper than its memos
+                // (they lie on it), with soft light spots.
                 board := Rectangle {
                     vertical-stretch: 1;
                     border-radius: 14px;
@@ -460,7 +242,6 @@ export component BoardWindow inherits Window {
                                            : @linear-gradient(160deg, root.tint.top.darker(0.55).with-alpha(0.9) 0%, root.tint.bottom.darker(0.65).with-alpha(0.9) 100%);
                     border-width: 1px;
                     border-color: Look.fg.with-alpha(0.165);
-                    // Light spots on the glass: soft light and dark patches.
                     Rectangle {
                         x: -120px; y: -100px; width: 520px; height: 520px;
                         background: @radial-gradient(circle, root.tint.spot-a.with-alpha(Look.light ? 0.12 : 0.3) 0%, root.tint.spot-a.with-alpha(0) 70%);
@@ -473,67 +254,19 @@ export component BoardWindow inherits Window {
                         x: parent.width * 0.45; y: -160px; width: 420px; height: 420px;
                         background: @radial-gradient(circle, root.tint.spot-c.with-alpha(Look.light ? 0.08 : 0.18) 0%, root.tint.spot-c.with-alpha(0) 70%);
                     }
-                    // Pan by dragging the cork; the wheel pans, Ctrl zooms.
-                    pan := TouchArea {
-                        mouse-cursor: self.pressed ? MouseCursor.grabbing : MouseCursor.default;
-                        moved => {
-                            if (self.pressed) {
-                                root.drag-x = self.mouse-x - self.pressed-x;
-                                root.drag-y = self.mouse-y - self.pressed-y;
-                            }
-                        }
+                    // The bare board: a press takes the keys, a right press
+                    // offers New memo and the board's own settings.
+                    TouchArea {
                         pointer-event(e) => {
                             if (e.kind == PointerEventKind.down) { root.glass-open = false; keys.focus(); }
                             if (e.kind == PointerEventKind.up && e.button == PointerEventButton.right) {
-                                root.card-menu("", self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y);
-                            }
-                            if (e.kind == PointerEventKind.up && e.button == PointerEventButton.left && root.drag-x == 0 && root.drag-y == 0 && !e.modifiers.control && !e.modifiers.shift) {
-                                root.card-pick("", "only");
-                            }
-                            if (e.kind == PointerEventKind.up && (root.drag-x != 0 || root.drag-y != 0)) {
-                                root.pan-x += root.drag-x;
-                                root.pan-y += root.drag-y;
-                                root.drag-x = 0;
-                                root.drag-y = 0;
-                                root.view-changed(root.zoom, root.pan-x, root.pan-y);
+                                root.area-menu(self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y);
                             }
                         }
-                        scroll-event(e) => {
-                            if (e.modifiers.control) {
-                                root.zoom-to(Math.clamp(root.zoom * (e.delta-y > 0 ? 1.1 : 1 / 1.1), 0.25, 3), self.mouse-x, self.mouse-y);
-                            } else {
-                                root.pan-x += e.delta-x;
-                                root.pan-y += e.delta-y;
-                                // Saved once the wheel rests, not on every tick.
-                                root.rearm-settle();
-                            }
-                            accept
-                        }
+                        double-clicked => { root.header("new", 0, 0); }
                     }
-                    Rectangle {
-                        x: root.shown-x + root.drag-x;
-                        y: root.shown-y + root.drag-y;
-                        width: 0;
-                        height: 0;
-                        for c in root.cards: Card {
-                            card: c;
-                            zoom: root.zoom;
-                            fade: root.fade;
-                            current: c.path == root.current-path;
-                            group-dx: root.group-dx;
-                            group-dy: root.group-dy;
-                            pick(how) => { root.close-popups(); keys.focus(); root.card-pick(c.path, how); }
-                            dragging(x, y) => { root.group-dx = x; root.group-dy = y; }
-                            moved(x, y) => { root.card-moved(c.path, x, y); root.group-dx = 0; root.group-dy = 0; }
-                            resized(w, h) => { root.card-resized(c.path, w, h); }
-                            front => { root.card-front(c.path); }
-                            float => { root.card-float(c.path); }
-                            menu(x, y) => { root.card-menu(c.path, x, y); }
-                            toggle(l) => { root.card-toggle(c.path, l); }
-                        }
-                    }
-                    if root.cards.length == 0: Text {
-                        text: root.has-board ? @tr("No memos on this board. Press + to write one.") : @tr("No boards yet. Make one from ▾ above, or put a memo on a board from its … menu.");
+                    if root.memo-count == 0: Text {
+                        text: root.has-board ? @tr("No memos on this board. Press + or double-click here to write one.") : @tr("No boards yet. Make one from ▾ above, or move a memo to a board from its … menu.");
                         color: Look.fg.with-alpha(0.69);
                         font-size: 13px;
                         horizontal-alignment: center;

@@ -466,6 +466,55 @@ impl Store {
         Ok(path)
     }
 
+    /// Rename a board (its folder) to `name` (made safe and free), keeping
+    /// its memos, sub-boards and layout. Returns the new folder path; the
+    /// caller moves what it keys by path (settings, open windows).
+    pub fn rename_board(&mut self, folder: &str, name: &str) -> io::Result<String> {
+        if folder.is_empty() || !is_safe(folder) {
+            return Err(unsafe_path(folder));
+        }
+        let parent = parent_of(folder).to_string();
+        let stem = names::stem_from_title(name, "Board");
+        let old_name = folder.rsplit('/').next().unwrap_or(folder);
+        if stem == old_name {
+            return Ok(folder.into());
+        }
+        let free = names::unique_name(&stem, "", |n| self.abs(&join(&parent, n)).exists());
+        let to = join(&parent, &free);
+        self.touched = std::time::Instant::now();
+        rename(&self.abs(folder), &self.abs(&to))?;
+        let moved = |p: &str| -> Option<String> {
+            if p == folder {
+                Some(to.clone())
+            } else {
+                p.strip_prefix(folder).filter(|r| r.starts_with('/')).map(|r| format!("{to}{r}"))
+            }
+        };
+        for m in &mut self.memos {
+            if let Some(n) = moved(&m.path) {
+                m.path = n;
+            }
+        }
+        for b in &mut self.boards {
+            if let Some(n) = moved(b) {
+                *b = n;
+            }
+        }
+        // Layouts follow without a read (the files moved with the folder).
+        let keys: Vec<String> = self.layouts.keys().filter(|k| moved(k).is_some()).cloned().collect();
+        for k in keys {
+            let n = moved(&k).unwrap_or_default();
+            if let Some(l) = self.layouts.remove(&k) {
+                self.layouts.insert(n.clone(), l);
+            }
+            if let Some(st) = self.layout_stamps.remove(&k) {
+                self.layout_stamps.insert(n, st);
+            }
+        }
+        self.boards.sort();
+        Ok(to)
+    }
+
     /// Move a memo to the trash (`.glasslet/trash/` + its path). No
     /// question asked: the caller offers Undo.
     pub fn trash(&mut self, path: &str) -> io::Result<Trashed> {
@@ -647,6 +696,33 @@ mod tests {
         assert!(p.ends_with(".md") && !p.contains("제목"));
         assert_eq!(std::fs::read(d.join(&p)).unwrap(), text.as_bytes());
         assert!(s.scan().is_empty(), "our own write is not an outside change");
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn rename_board_keeps_memos_and_layout() {
+        let d = temp();
+        std::fs::create_dir_all(d.join("업무/견적")).unwrap();
+        std::fs::write(d.join("업무/회의.md"), "회의").unwrap();
+        std::fs::write(d.join("업무/견적/a.md"), "a").unwrap();
+        std::fs::write(d.join("개인.md"), "x").unwrap();
+        let mut s = Store::open(&d).unwrap();
+        s.board_mut("업무").bg = "ocean".into();
+        let _ = s.update_card("업무/회의.md", |c| c.x = 77.0);
+        let to = s.rename_board("업무", "회사 일").unwrap();
+        assert_eq!(to, "회사 일");
+        assert!(d.join("회사 일/회의.md").exists() && !d.join("업무").exists());
+        assert!(s.get("회사 일/회의.md").is_some() && s.get("회사 일/견적/a.md").is_some());
+        assert!(s.boards.contains(&"회사 일/견적".to_string()) && !s.boards.contains(&"업무".to_string()));
+        assert_eq!(s.board_mut("회사 일").bg, "ocean");
+        assert_eq!(s.card("회사 일/회의.md").map(|c| c.x), Some(77.0));
+        assert!(s.scan().is_empty(), "nothing looks changed outside");
+        // A taken name gets a free one; the same name is a no-op.
+        std::fs::create_dir_all(d.join("집")).unwrap();
+        s.scan();
+        let again = s.rename_board("회사 일", "집").unwrap();
+        assert_ne!(again, "집");
+        assert_eq!(s.rename_board(&again, &again).unwrap(), again);
         let _ = std::fs::remove_dir_all(&d);
     }
 

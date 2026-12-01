@@ -5,13 +5,13 @@
 use serde_json::{Map, Value, json};
 use std::collections::BTreeMap;
 
-/// Where a memo is (MEMO-DESIGN §2): a window on the desktop, a card on
-/// its board only, or hidden. Every memo is in the list whatever it is.
+/// Whether a memo's window is shown in its place (the desktop or its
+/// board: the file's folder says which, docs/MEMO-BOARD.md) or hidden.
+/// Every memo is in the list whatever it is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub enum WinState {
     #[default]
     Float,
-    Board,
     Hidden,
 }
 
@@ -19,13 +19,12 @@ impl WinState {
     fn name(self) -> &'static str {
         match self {
             WinState::Float => "float",
-            WinState::Board => "board",
             WinState::Hidden => "hidden",
         }
     }
     fn from_name(s: &str) -> Self {
         match s {
-            "board" => WinState::Board,
+            // The old "card only on its board" is a shown board memo now.
             "hidden" => WinState::Hidden,
             _ => WinState::Float,
         }
@@ -80,6 +79,8 @@ pub struct Prefs {
     /// and always on top: as a memo window's.
     pub board_alpha: Option<f64>,
     pub board_on_top: bool,
+    /// The board window was open at quit: it opens again at the start.
+    pub board_open: bool,
     /// The board the board window shows.
     pub board_folder: String,
     /// Keyed by memo path relative to the data folder.
@@ -102,6 +103,7 @@ impl Default for Prefs {
             board: Geometry::default(),
             board_alpha: None,
             board_on_top: false,
+            board_open: false,
             board_folder: String::new(),
             memos: BTreeMap::new(),
             other: Map::new(),
@@ -153,6 +155,7 @@ impl Prefs {
         p.board_folder = o.get("board").and_then(|v| v.get("folder")).and_then(Value::as_str).unwrap_or("").into();
         p.board_alpha = o.get("board").and_then(|v| v.get("alpha")).and_then(Value::as_f64).map(|a| a.clamp(0.5, 1.0));
         p.board_on_top = o.get("board").and_then(|v| v.get("onTop")).and_then(Value::as_bool).unwrap_or(false);
+        p.board_open = o.get("board").and_then(|v| v.get("open")).and_then(Value::as_bool).unwrap_or(false);
         if let Some(Value::Object(m)) = o.get("memos") {
             for (k, v) in m {
                 let g = geom_from(Some(v));
@@ -202,6 +205,7 @@ impl Prefs {
             b.insert("alpha".into(), json!((a * 100.0).round() / 100.0));
         }
         b.insert("onTop".into(), json!(self.board_on_top));
+        b.insert("open".into(), json!(self.board_open));
         o.insert("board".into(), Value::Object(b));
         let memos: Map<String, Value> = self
             .memos
@@ -247,10 +251,19 @@ mod tests {
         p.list_alpha = Some(0.8);
         p.board_alpha = Some(0.7);
         p.board_on_top = true;
+        p.board_open = true;
         p.memos.insert("a.md".into(), MemoPrefs { state: WinState::Hidden, pos: Some((5, 6)), size: Some((240, 180)), on_top: true, monitor: Some(("DP-1".into(), (12.0, 34.0))), alpha: Some(0.65) });
         p.memos.insert("b.md".into(), MemoPrefs::default());
         let q = Prefs::parse(&p.to_json());
         assert_eq!(q, p);
+    }
+
+    #[test]
+    fn old_board_state_is_shown() {
+        let p = Prefs::parse(r#"{"memos":{"업무/a.md":{"state":"board"},"b.md":{"state":"hidden"},"업무/c.md":{"state":"float","x":5,"y":6}}}"#);
+        assert_eq!(p.memos["업무/a.md"].state, WinState::Float);
+        assert_eq!(p.memos["b.md"].state, WinState::Hidden);
+        assert_eq!((p.memos["업무/c.md"].state, p.memos["업무/c.md"].pos), (WinState::Float, Some((5, 6))));
     }
 
     #[test]

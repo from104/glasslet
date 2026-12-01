@@ -21,6 +21,8 @@ export struct CardItem {
     dim: bool,
     // Also a window on the desktop.
     floating: bool,
+    // Picked (Ctrl/Shift+click, Ctrl+A): moves and acts with the others.
+    selected: bool,
 }
 
 component Card inherits Rectangle {
@@ -28,6 +30,12 @@ component Card inherits Rectangle {
     in property <float> zoom;
     in property <duration> fade;
     in property <bool> current;
+    // Another picked card is being dragged this far (screen pixels).
+    in property <length> group-dx;
+    in property <length> group-dy;
+    // A press picks: "toggle" (Ctrl), "add" (Shift), "only".
+    callback pick(string);
+    callback dragging(length, length);
     callback moved(length, length);
     callback resized(length, length);
     callback front();
@@ -41,8 +49,11 @@ component Card inherits Rectangle {
     property <length> dw;
     property <length> dh;
     property <bool> lifted: drag.pressed || size.pressed;
-    x: card.x * zoom + dx;
-    y: card.y * zoom + dy;
+    // Picked before this press: a plain click (no drag) then picks it alone.
+    property <bool> was-picked;
+    property <bool> follows: card.selected && !lifted;
+    x: card.x * zoom + dx + (follows ? group-dx : 0);
+    y: card.y * zoom + dy + (follows ? group-dy : 0);
     // The last touched card is drawn on top; a dragged one above all.
     z: lifted ? 100000 : card.z;
     width: max(80px, card.w * zoom + dw);
@@ -51,8 +62,8 @@ component Card inherits Rectangle {
     animate opacity { duration: root.fade * 1.5; }
     border-radius: 14px * min(1, zoom);
     background: @linear-gradient(150deg, Look.paper(card.tint.top, card.tint.note).with-alpha(0.92) 0%, Look.paper(card.tint.bottom, card.tint.note.darker(0.04)).with-alpha(0.92) 100%);
-    border-width: card.hit || current ? 2px : 1px;
-    border-color: card.hit ? Look.lift(card.tint.accent, 0.6) : current ? Look.fg.with-alpha(0.627) : Look.fg.with-alpha(0.22);
+    border-width: card.selected ? 3px : card.hit || current ? 2px : 1px;
+    border-color: card.selected ? Look.lift(card.tint.accent, 0.3) : card.hit ? Look.lift(card.tint.accent, 0.6) : current ? Look.fg.with-alpha(0.627) : Look.fg.with-alpha(0.22);
     animate border-color { duration: Motion.on ? 200ms : 0ms; }
     drop-shadow-blur: lifted ? 22px : card.hit ? 18px : 8px;
     drop-shadow-offset-y: lifted ? 10px : 3px;
@@ -84,7 +95,15 @@ component Card inherits Rectangle {
         mouse-cursor: self.pressed ? MouseCursor.grabbing : MouseCursor.grab;
         pointer-event(e) => {
             if (e.kind == PointerEventKind.down && e.button == PointerEventButton.left) {
+                root.was-picked = card.selected;
+                if (e.modifiers.control) { root.pick("toggle"); }
+                else if (e.modifiers.shift) { root.pick("add"); }
+                else if (!card.selected) { root.pick("only"); }
                 root.front();
+            }
+            if (e.kind == PointerEventKind.up && e.button == PointerEventButton.left && root.dx == 0 && root.dy == 0
+                && root.was-picked && !e.modifiers.control && !e.modifiers.shift) {
+                root.pick("only");
             }
             if (e.kind == PointerEventKind.up && e.button == PointerEventButton.right) {
                 root.menu(self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y);
@@ -100,10 +119,13 @@ component Card inherits Rectangle {
             if (self.pressed) {
                 root.dx += self.mouse-x - self.pressed-x;
                 root.dy += self.mouse-y - self.pressed-y;
+                if (card.selected) { root.dragging(root.dx, root.dy); }
             }
         }
         double-clicked => { root.float(); }
     }
+    // Picked: a wash of its accent over the words.
+    if card.selected: Rectangle { background: card.tint.accent.with-alpha(0.14); }
     // On the desktop too.
     if card.floating: Rectangle {
         x: parent.width - 16px;
@@ -203,6 +225,14 @@ export component BoardWindow inherits Window {
     callback card-float(string);
     callback card-menu(string, length, length);
     callback card-toggle(string, int);
+    // Picking cards: (path, "toggle" | "add" | "only"); "" path clears.
+    callback card-pick(string, string);
+    // Keys on the cards: "select-all", "unselect", "delete", "open",
+    // "toggle" (Space), "left" | "right" | "up" | "down". True if used.
+    callback card-key(string) -> bool;
+    // The picked cards follow a dragged one.
+    property <length> group-dx;
+    property <length> group-dy;
     callback view-changed(float, length, length);
     // "boards", "new", "minimize", "close".
     callback header(string, length, length);
@@ -264,9 +294,22 @@ export component BoardWindow inherits Window {
             key-pressed(e) => {
                 if (e.text == Key.Escape && root.any-popup) { root.close-popups(); keys.focus(); return accept; }
                 if (e.text == Key.F1) { root.header("help", 0, 0); return accept; }
+                // Card keys: never while the search field has the keys.
+                if (!search.focused) {
+                    if (e.modifiers.control && e.text.to-lowercase() == "a") { return root.card-key("select-all") ? accept : reject; }
+                    if (e.text == Key.Escape) { return root.card-key("unselect") ? accept : reject; }
+                    if (e.text == Key.Delete) { return root.card-key("delete") ? accept : reject; }
+                    if (e.text == Key.Return) { return root.card-key("open") ? accept : reject; }
+                    if (e.text == " ") { return root.card-key("toggle") ? accept : reject; }
+                    if (e.text == Key.LeftArrow) { return root.card-key("left") ? accept : reject; }
+                    if (e.text == Key.RightArrow) { return root.card-key("right") ? accept : reject; }
+                    if (e.text == Key.UpArrow) { return root.card-key("up") ? accept : reject; }
+                    if (e.text == Key.DownArrow) { return root.card-key("down") ? accept : reject; }
+                }
                 if (e.modifiers.control) {
                     if (e.text.to-lowercase() == "f") { search.focus-field(); return accept; }
                     if (e.text.to-lowercase() == "n") { root.header("new", 0, 0); return accept; }
+                    if (e.text.to-lowercase() == "z" && !search.focused) { return root.card-key("undo") ? accept : reject; }
                     if (e.text == "=" || e.text == "+") { root.zoom-to(min(3, root.zoom * 1.2), board.width / 2, board.height / 2); return accept; }
                     if (e.text == "-") { root.zoom-to(max(0.25, root.zoom / 1.2), board.width / 2, board.height / 2); return accept; }
                     if (e.text == "0") { root.zoom-to(1, board.width / 2, board.height / 2); return accept; }
@@ -439,6 +482,9 @@ export component BoardWindow inherits Window {
                             if (e.kind == PointerEventKind.up && e.button == PointerEventButton.right) {
                                 root.card-menu("", self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y);
                             }
+                            if (e.kind == PointerEventKind.up && e.button == PointerEventButton.left && root.drag-x == 0 && root.drag-y == 0 && !e.modifiers.control && !e.modifiers.shift) {
+                                root.card-pick("", "only");
+                            }
                             if (e.kind == PointerEventKind.up && (root.drag-x != 0 || root.drag-y != 0)) {
                                 root.pan-x += root.drag-x;
                                 root.pan-y += root.drag-y;
@@ -469,7 +515,11 @@ export component BoardWindow inherits Window {
                             zoom: root.zoom;
                             fade: root.fade;
                             current: c.path == root.current-path;
-                            moved(x, y) => { root.card-moved(c.path, x, y); }
+                            group-dx: root.group-dx;
+                            group-dy: root.group-dy;
+                            pick(how) => { root.close-popups(); keys.focus(); root.card-pick(c.path, how); }
+                            dragging(x, y) => { root.group-dx = x; root.group-dy = y; }
+                            moved(x, y) => { root.card-moved(c.path, x, y); root.group-dx = 0; root.group-dy = 0; }
                             resized(w, h) => { root.card-resized(c.path, w, h); }
                             front => { root.card-front(c.path); }
                             float => { root.card-float(c.path); }

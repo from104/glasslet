@@ -73,6 +73,8 @@ struct App {
     /// The first other board where the board's search also finds memos.
     board_others: Option<String>,
     board_hit: usize,
+    /// The cards picked on the board (by path).
+    board_sel: std::collections::HashSet<String>,
     prepared: HashMap<String, (u64, usize, Prepared)>,
     undo: Vec<Trashed>,
     /// How many of `undo`'s last entries each delete took (a delete of
@@ -2001,7 +2003,19 @@ fn help_text() -> String {
         + "\n\n"
         + t("Keys on a board")
         + "\n"
-        + &[("Ctrl+N", "New memo"), ("Ctrl+F", "Search"), ("Ctrl+= · Ctrl+- · Ctrl+0", "Zoom in, out, reset"), ("F1", "Help")]
+        + &[
+            ("Ctrl+N", "New memo"),
+            ("Ctrl+F", "Search"),
+            ("← → ↑ ↓ · Enter", "Choose a card, open it"),
+            ("Space", "Pick or unpick"),
+            ("Ctrl+click · Shift+click", "Pick several"),
+            ("Ctrl+A", "Pick all"),
+            ("Delete", "Delete memo"),
+            ("Ctrl+Z", "Undo delete"),
+            ("Esc", "Close a pop-up, then unpick"),
+            ("Ctrl+= · Ctrl+- · Ctrl+0", "Zoom in, out, reset"),
+            ("F1", "Help"),
+        ]
             .iter()
             .map(|(k, v)| format!("{k}  —  {}", t(v)))
             .collect::<Vec<_>>()
@@ -2567,6 +2581,9 @@ fn refresh_board(app: &Shared) {
         }
     }
     let cards_layout = a.store.board_mut(&folder).cards.clone();
+    // Picks stay only on cards still on this board.
+    let here: std::collections::HashSet<&String> = memos.iter().map(|(p, _)| p).collect();
+    a.board_sel.retain(|p| here.contains(p));
     let mut cards: Vec<CardItem> = memos
         .iter()
         .filter_map(|(p, text)| {
@@ -2586,6 +2603,7 @@ fn refresh_board(app: &Shared) {
                 hit: hits.contains(p),
                 dim: !query.trim().is_empty() && !hits.contains(p),
                 floating: a.prefs.memos.get(p).is_some_and(|m| m.state == WinState::Float),
+                selected: a.board_sel.contains(p),
             })
         })
         .collect();
@@ -2658,6 +2676,144 @@ fn board_view_changed(app: &Shared, zoom: f32, x: f32, y: f32) {
     b.zoom = f64::from(zoom);
     b.pan = (f64::from(x), f64::from(y));
     let _ = a.store.save_board(&folder);
+}
+
+/// Show the board's picks on its cards, in place.
+fn show_board_picks(a: &App) {
+    for i in 0..a.board_model.row_count() {
+        if let Some(mut c) = a.board_model.row_data(i) {
+            let on = a.board_sel.contains(c.path.as_str());
+            if c.selected != on {
+                c.selected = on;
+                a.board_model.set_row_data(i, c);
+            }
+        }
+    }
+}
+
+/// A card pressed: "toggle" (Ctrl), "add" (Shift) or "only"; an empty path
+/// (the bare cork) clears the picks.
+fn board_pick(app: &Shared, path: &str, how: &str) {
+    let mut a = app.borrow_mut();
+    if path.is_empty() {
+        a.board_sel.clear();
+    } else {
+        match how {
+            "toggle" => {
+                if !a.board_sel.remove(path) {
+                    a.board_sel.insert(path.into());
+                }
+            }
+            "add" => {
+                a.board_sel.insert(path.into());
+            }
+            _ => {
+                a.board_sel.clear();
+                a.board_sel.insert(path.into());
+            }
+        }
+    }
+    show_board_picks(&a);
+}
+
+/// What a card action works on: the picks when `path` is one of them (in
+/// card order), else `path` alone.
+fn board_targets(a: &App, path: &str) -> Vec<String> {
+    if !path.is_empty() && !a.board_sel.contains(path) {
+        return vec![path.to_string()];
+    }
+    (0..a.board_model.row_count()).filter_map(|i| a.board_model.row_data(i)).map(|c| c.path.to_string()).filter(|p| a.board_sel.contains(p)).collect()
+}
+
+/// The next card from `from` (its middle) in direction `dir`: the nearest
+/// one whose middle lies that way, straight lines weighted over slants.
+fn card_toward(cards: &[CardItem], from: &str, dir: &str) -> Option<String> {
+    let mid = |c: &CardItem| (c.x + c.w / 2.0, c.y + c.h / 2.0);
+    let Some(start) = cards.iter().find(|c| c.path == from) else {
+        // Nothing current yet: the top-left card.
+        return cards.iter().min_by(|a, b| (a.y + a.x).total_cmp(&(b.y + b.x))).map(|c| c.path.to_string());
+    };
+    let (sx, sy) = mid(start);
+    cards
+        .iter()
+        .filter(|c| c.path != from)
+        .filter_map(|c| {
+            let (x, y) = mid(c);
+            let (along, across) = match dir {
+                "left" => (sx - x, (y - sy).abs()),
+                "right" => (x - sx, (y - sy).abs()),
+                "up" => (sy - y, (x - sx).abs()),
+                _ => (y - sy, (x - sx).abs()),
+            };
+            (along > 1.0).then_some((along + across * 2.0, c.path.to_string()))
+        })
+        .min_by(|a, b| a.0.total_cmp(&b.0))
+        .map(|(_, p)| p)
+}
+
+/// Keys on the board's cards; false when the key does nothing here.
+fn board_key(app: &Shared, key: &str) -> bool {
+    let Some(ui) = app.borrow().board.as_ref().map(|b| b.clone_strong()) else { return false };
+    let current = ui.get_current_path().to_string();
+    let cards: Vec<CardItem> = { let a = app.borrow(); (0..a.board_model.row_count()).filter_map(|i| a.board_model.row_data(i)).collect() };
+    match key {
+        "select-all" => {
+            let mut a = app.borrow_mut();
+            a.board_sel = cards.iter().map(|c| c.path.to_string()).collect();
+            show_board_picks(&a);
+            !cards.is_empty()
+        }
+        "unselect" => {
+            let mut a = app.borrow_mut();
+            if a.board_sel.is_empty() {
+                return false;
+            }
+            a.board_sel.clear();
+            show_board_picks(&a);
+            true
+        }
+        "toggle" if !current.is_empty() => {
+            board_pick(app, &current, "toggle");
+            true
+        }
+        "open" | "delete" => {
+            let targets = {
+                let a = app.borrow();
+                if !a.board_sel.is_empty() {
+                    board_targets(&a, "")
+                } else if current.is_empty() {
+                    Vec::new()
+                } else {
+                    vec![current.clone()]
+                }
+            };
+            if targets.is_empty() {
+                return false;
+            }
+            if key == "open" {
+                for p in &targets {
+                    open_memo(app, p, true);
+                }
+            } else {
+                delete_many(app, &targets);
+                app.borrow_mut().board_sel.clear();
+                refresh_board(app);
+            }
+            true
+        }
+        "undo" => {
+            let done = undo_delete(app);
+            refresh_board(app);
+            done
+        }
+        "left" | "right" | "up" | "down" => {
+            let Some(next) = card_toward(&cards, &current, key) else { return false };
+            ui.set_current_path(next.clone().into());
+            fly_to(app, &next);
+            true
+        }
+        _ => false,
+    }
 }
 
 fn board_card(app: &Shared, path: &str, f: impl FnOnce(&mut Card)) {
@@ -2763,10 +2919,36 @@ fn wire_board(app: &Shared, ui: &BoardWindow) {
             fly_to(&app, &next);
         }
     });
+    ui.on_card_pick({
+        let up = up.clone();
+        move |p, how| {
+            if let Some(app) = up() {
+                board_pick(&app, &p, &how);
+            }
+        }
+    });
+    ui.on_card_key({
+        let up = up.clone();
+        move |key| up().is_some_and(|app| board_key(&app, &key))
+    });
     ui.on_card_moved({
         let up = up.clone();
         move |p, x, y| {
             if let Some(app) = up() {
+                // A picked card dragged: all the picks move by as much.
+                let group = board_targets(&app.borrow(), &p);
+                let old = app.borrow_mut().store.card(&p).map(|c| (c.x, c.y));
+                if let (true, Some((ox, oy))) = (group.len() > 1, old) {
+                    let (dx, dy) = (f64::from(x) - ox, f64::from(y) - oy);
+                    for q in &group {
+                        let _ = app.borrow_mut().store.update_card(q, |c| {
+                            c.x += dx;
+                            c.y += dy;
+                        });
+                    }
+                    refresh_board(&app);
+                    return;
+                }
                 board_card(&app, &p, |c| {
                     c.x = f64::from(x);
                     c.y = f64::from(y);
@@ -2838,9 +3020,10 @@ fn wire_board(app: &Shared, ui: &BoardWindow) {
             let e = |id: &str, label: &str| MenuEntry { id: id.into(), label: t(label).into(), caption: SharedString::default(), danger: id.starts_with("delete"), ..Default::default() };
             // The empty cork: what the header's buttons do.
             if p.is_empty() {
-                let items = vec![e("new-here", "New memo"), e("new-board", "New board")];
+                let sep = || MenuEntry { separator: true, ..Default::default() };
+                let items = vec![e("new-here", "New memo"), e("new-board", "New board"), sep(), e("select-all", "Select all"), e("colour", "Color and opacity")];
                 if let Some(b) = &a.board {
-                    b.set_popup_items(ModelRc::new(VecModel::from(items)));
+                    b.set_popup_items(ModelRc::new(VecModel::from(with_keys(items))));
                     b.set_popup_x(x + 220.0);
                     b.set_popup_y(y);
                     b.set_popup_open(true);
@@ -2849,13 +3032,32 @@ fn wire_board(app: &Shared, ui: &BoardWindow) {
                 app.borrow_mut().popup_target = String::new();
                 return;
             }
-            let mut items = vec![e("open", "Open as a window"), e("desktop", "Move to the desktop")];
-            items.push(MenuEntry { separator: true, ..Default::default() });
-            items.push(e("tint", "Next tint"));
-            items.push(MenuEntry { separator: true, ..Default::default() });
-            items.push(e("delete", "Delete"));
+            // A right press on a card that is not picked picks it alone.
+            drop(a);
+            if !app.borrow().board_sel.contains(p.as_str()) {
+                board_pick(&app, &p, "only");
+            }
+            let a = app.borrow();
+            let n = board_targets(&a, &p).len();
+            let sep = || MenuEntry { separator: true, ..Default::default() };
+            let items = if n > 1 {
+                let f = |id: &str, label: String| MenuEntry { id: id.into(), label: label.into(), danger: id.starts_with("delete"), ..Default::default() };
+                vec![
+                    f("open", tf("Open {} memos", &[&n.to_string()])),
+                    f("desktop", tf("Move {} memos to the desktop", &[&n.to_string()])),
+                    sep(),
+                    e("tint", "Next tint"),
+                    sep(),
+                    e("select-all", "Select all"),
+                    e("unselect", "Clear the selection"),
+                    sep(),
+                    f("delete", tf("Delete {} memos", &[&n.to_string()])),
+                ]
+            } else {
+                vec![e("open", "Open as a window"), e("desktop", "Move to the desktop"), sep(), e("tint", "Next tint"), sep(), e("select-all", "Select all"), sep(), e("delete", "Delete")]
+            };
             if let Some(b) = &a.board {
-                b.set_popup_items(ModelRc::new(VecModel::from(items)));
+                b.set_popup_items(ModelRc::new(VecModel::from(with_keys(items))));
                 b.set_popup_x(x + 220.0);
                 b.set_popup_y(y);
                 b.set_popup_open(true);
@@ -2972,36 +3174,65 @@ fn wire_board(app: &Shared, ui: &BoardWindow) {
                         open_board(&app, &b, None);
                     }
                 }
-                "open" => open_memo(&app, &target, true),
+                // A card's actions take every pick when it is one of them.
+                "open" => {
+                    let all = board_targets(&app.borrow(), &target);
+                    for p in &all {
+                        open_memo(&app, p, true);
+                    }
+                }
                 // Out of this basket: the file goes to the top folder and floats.
                 "desktop" => {
-                    let open = app.borrow().win_of(&target).map(|i| app.borrow().wins[i].id);
-                    match open {
-                        Some(w) => {
-                            move_to_basket(&app, w, "");
-                            let i = app.borrow().win(w);
-                            if let Some(i) = i {
-                                let ui = app.borrow().wins[i].ui.clone_strong();
-                                bring_to_front(ui.window());
+                    let all = board_targets(&app.borrow(), &target);
+                    for p in &all {
+                        let open = app.borrow().win_of(p).map(|i| app.borrow().wins[i].id);
+                        match open {
+                            Some(w) => {
+                                move_to_basket(&app, w, "");
+                                let i = app.borrow().win(w);
+                                if let Some(i) = i {
+                                    let ui = app.borrow().wins[i].ui.clone_strong();
+                                    bring_to_front(ui.window());
+                                }
                             }
+                            None => move_memo(&app, p, ""),
                         }
-                        None => move_memo(&app, &target, ""),
                     }
                     refresh_board(&app);
                 }
+                // All take the tint after the pressed card's.
                 "tint" => {
                     let cur = app.borrow_mut().card_tint(&target);
                     let k = glasslet_memo_core::TINTS.iter().position(|t| *t == cur).map_or(0, |k| (k + 1) % 7);
-                    let open = app.borrow().win_of(&target).map(|i| app.borrow().wins[i].id);
-                    if let Some(id) = open {
-                        memo_menu(&app, id, &format!("tint:{k}"));
-                    } else {
-                        let _ = app.borrow_mut().store.update_card(&target, |c| c.tint = glasslet_memo_core::TINTS[k].into());
-                        app.borrow_mut().list_stale = true;
+                    let all = board_targets(&app.borrow(), &target);
+                    for p in &all {
+                        let open = app.borrow().win_of(p).map(|i| app.borrow().wins[i].id);
+                        if let Some(id) = open {
+                            memo_menu(&app, id, &format!("tint:{k}"));
+                        } else {
+                            let _ = app.borrow_mut().store.update_card(p, |c| c.tint = glasslet_memo_core::TINTS[k].into());
+                            app.borrow_mut().list_stale = true;
+                        }
                     }
                     refresh_board(&app);
                 }
-                "delete" => delete_path(&app, &target),
+                "select-all" => {
+                    board_key(&app, "select-all");
+                }
+                "colour" => {
+                    if let Some(b) = app.borrow().board.as_ref() {
+                        b.set_glass_open(true);
+                    }
+                }
+                "unselect" => {
+                    board_key(&app, "unselect");
+                }
+                "delete" => {
+                    let all = board_targets(&app.borrow(), &target);
+                    delete_many(&app, &all);
+                    app.borrow_mut().board_sel.clear();
+                    refresh_board(&app);
+                }
                 _ => {}
             }
         }
@@ -3318,6 +3549,7 @@ fn main() -> Result<(), slint::PlatformError> {
         board_mover: Mover::default(),
         board_model: Rc::new(VecModel::default()),
         board_hits: Vec::new(),
+        board_sel: std::collections::HashSet::new(),
         board_others: None,
         board_hit: 0,
         prepared: HashMap::new(),

@@ -252,8 +252,9 @@ pub mod live_resize {
 /// Slint follows Ctrl and Alt only by their own key presses, and takes from
 /// the system's modifier state only what was let go. A modifier the system
 /// keeps for the next key (sticky keys: Ctrl, then E) is then lost: the E
-/// arrives without Ctrl. Shift was not affected, as the system already
-/// types the shifted letter. This passes the system's state on as a press
+/// arrives without Ctrl. For keys Shift was not affected, as the system
+/// already types the shifted letter; a pointer press (Shift+click, Ctrl+click,
+/// Ctrl+wheel) lost all three. This passes the system's state on as a press
 /// of the modifier, and its end as the release: nothing of the app's own,
 /// only what the desktop says.
 ///
@@ -263,20 +264,38 @@ pub struct OsModifiers {
     /// What the system last said is on.
     ctrl: bool,
     alt: bool,
+    shift: bool,
     /// What this has told Slint is pressed.
     sent_ctrl: bool,
     sent_alt: bool,
+    sent_shift: bool,
 }
 
 impl OsModifiers {
     pub fn handle(&mut self, w: &slint::Window, ev: &slint::winit_030::winit::event::WindowEvent) {
         use slint::platform::{Key, WindowEvent as SE};
         use slint::winit_030::winit::event::{ElementState, WindowEvent};
+        // Before a key or a press of the pointer (Ctrl+click picks several,
+        // Ctrl+wheel zooms): the modifiers the system holds are pressed for
+        // Slint too.
+        let press = |me: &mut Self| {
+            for (on, sent, key) in [(me.ctrl, &mut me.sent_ctrl, Key::Control), (me.alt, &mut me.sent_alt, Key::Alt), (me.shift, &mut me.sent_shift, Key::Shift)] {
+                if on && !*sent {
+                    *sent = true;
+                    w.dispatch_event(SE::KeyPressed { text: key.into() });
+                }
+            }
+        };
         use slint::winit_030::winit::keyboard::{Key as WK, NamedKey};
         match ev {
             WindowEvent::ModifiersChanged(m) => {
                 let s = m.state();
                 (self.ctrl, self.alt) = if cfg!(target_os = "macos") { (s.super_key(), s.alt_key()) } else { (s.control_key(), s.alt_key()) };
+                self.shift = s.shift_key();
+                if !self.shift && self.sent_shift {
+                    self.sent_shift = false;
+                    w.dispatch_event(SE::KeyReleased { text: Key::Shift.into() });
+                }
                 if !self.ctrl && self.sent_ctrl {
                     self.sent_ctrl = false;
                     w.dispatch_event(SE::KeyReleased { text: Key::Control.into() });
@@ -286,26 +305,21 @@ impl OsModifiers {
                     w.dispatch_event(SE::KeyReleased { text: Key::Alt.into() });
                 }
             }
-            // Before a key that is not a modifier: the modifiers the system
-            // holds are pressed for Slint too.
+            // Before a key that is not a modifier.
             WindowEvent::KeyboardInput { event, .. }
                 if event.state == ElementState::Pressed
                     && !matches!(event.logical_key, WK::Named(NamedKey::Control | NamedKey::Alt | NamedKey::Shift | NamedKey::Super)) =>
             {
-                if self.ctrl {
-                    self.sent_ctrl = true;
-                    w.dispatch_event(SE::KeyPressed { text: Key::Control.into() });
-                }
-                if self.alt {
-                    self.sent_alt = true;
-                    w.dispatch_event(SE::KeyPressed { text: Key::Alt.into() });
-                }
+                press(self);
             }
+            WindowEvent::MouseInput { state: ElementState::Pressed, .. } | WindowEvent::MouseWheel { .. } => press(self),
             WindowEvent::Focused(false) => {
                 self.ctrl = false;
                 self.alt = false;
+                self.shift = false;
                 self.sent_ctrl = false;
                 self.sent_alt = false;
+                self.sent_shift = false;
             }
             _ => {}
         }

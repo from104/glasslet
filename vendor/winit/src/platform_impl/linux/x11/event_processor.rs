@@ -144,6 +144,53 @@ impl EventProcessor {
         }
     }
 
+    /// While composing, a key press that ends the syllable without typing:
+    /// commit the preedit (reset the input context) and let the key through.
+    /// True when it did.
+    fn ime_ends_syllable<T: 'static, F>(&mut self, xev: &mut XEvent, callback: &mut F) -> bool
+    where
+        F: FnMut(&RootAEL, Event<T>),
+    {
+        if !self.is_composing || self.ime_preedit.as_ref().is_none_or(|(t, _)| t.is_empty()) {
+            return false;
+        }
+        let wt = Self::window_target(&self.target);
+        let key: &mut XKeyEvent = xev.as_mut();
+        // Ctrl/Alt chords stay with the input method and the app as before.
+        if key.state & (xlib::ControlMask | xlib::Mod1Mask) != 0 {
+            return false;
+        }
+        let keysym = unsafe { (wt.xconn.xlib.XLookupKeysym)(key, 0) } as u32;
+        use x11_dl::keysym as k;
+        let ends = [
+            k::XK_Return, k::XK_KP_Enter, k::XK_Tab, k::XK_ISO_Left_Tab, k::XK_Left, k::XK_Right, k::XK_Up, k::XK_Down,
+            k::XK_Home, k::XK_End, k::XK_Page_Up, k::XK_Page_Down, k::XK_Escape,
+        ];
+        if !ends.contains(&keysym) {
+            return false;
+        }
+        let window = key.window;
+        let Some(ic) = wt.ime.as_ref().and_then(|ime| ime.borrow().get_context(window as XWindow)) else { return false };
+        let text = unsafe {
+            let p = (wt.xconn.xlib.Xutf8ResetIC)(ic);
+            if p.is_null() {
+                String::new()
+            } else {
+                let s = std::ffi::CStr::from_ptr(p).to_string_lossy().into_owned();
+                (wt.xconn.xlib.XFree)(p.cast());
+                s
+            }
+        };
+        let window_id = mkwid(window as xproto::Window);
+        callback(&self.target, Event::WindowEvent { window_id, event: WindowEvent::Ime(Ime::Preedit(String::new(), None)) });
+        if !text.is_empty() {
+            callback(&self.target, Event::WindowEvent { window_id, event: WindowEvent::Ime(Ime::Commit(text)) });
+        }
+        self.is_composing = false;
+        self.ime_preedit = None;
+        true
+    }
+
     /// XFilterEvent tells us when an event has been discarded by the input method.
     /// Specifically, this involves all of the KeyPress events in compose/pre-edit sequences,
     /// along with an extra copy of the KeyRelease events. This also prevents backspace and
@@ -177,7 +224,15 @@ impl EventProcessor {
                 .and_then(|ime| window.map(|window| ime.borrow().is_ime_allowed(window)))
                 .unwrap_or(false);
 
-            let filtered = forward_to_ime && self.filter_event(xev);
+            // Glasslet patch: a key that ends a syllable without typing
+            // (Enter, Tab, arrows, Home/End, PgUp/PgDn, Esc) does not go to
+            // the input method while composing. The syllable is taken with a
+            // reset (Xutf8ResetIC hands back the preedit) and the key comes
+            // to the app now. UNIM, given such a key, commits and swallows
+            // it, then replays it with XTest, which GNOME's Xwayland drops:
+            // Enter, Tab and arrows after 한글 did nothing (기현님, 2026-12-02).
+            let ends_syllable = forward_to_ime && event_type == xlib::KeyPress && self.ime_ends_syllable(xev, &mut callback);
+            let filtered = forward_to_ime && !ends_syllable && self.filter_event(xev);
             if filtered {
                 let xev: &XKeyEvent = xev.as_ref();
                 if self.xmodmap.is_modifier(xev.keycode as u8) {

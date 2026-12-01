@@ -224,6 +224,12 @@ impl App {
 
 /// Show a memo's window (made if needed), where it was.
 fn open_memo(app: &Shared, path: &str, focus: bool) {
+    open_memo_as(app, path, focus, true);
+}
+
+/// Show a memo's window; `float` makes it a desktop memo (back at the next
+/// start), else it stays a card of its board that is open for now.
+fn open_memo_as(app: &Shared, path: &str, focus: bool, float: bool) {
     let existing = app.borrow().win_of(path);
     let idx = match existing {
         Some(i) => i,
@@ -234,7 +240,9 @@ fn open_memo(app: &Shared, path: &str, focus: bool) {
     };
     let mut a = app.borrow_mut();
     let state = a.prefs.memos.entry(path.to_string()).or_default();
-    state.state = WinState::Float;
+    if float {
+        state.state = WinState::Float;
+    }
     let (pos, on_top, monitor) = (state.pos, state.on_top, state.monitor.clone());
     a.save_prefs();
     let ui = a.wins[idx].ui.clone_strong();
@@ -1414,7 +1422,13 @@ fn move_to_basket(app: &Shared, id: i32, folder: &str) {
 }
 
 /// A new memo: beside `from` (same tint and board), as Sticky Notes does.
+/// A new memo. From the board (`on_board`) it is a card there, and its
+/// window opens over the card for typing, not as a desktop memo.
 fn new_memo(app: &Shared, from: Option<&str>, folder: Option<&str>) {
+    new_memo_in(app, from, folder, false);
+}
+
+fn new_memo_in(app: &Shared, from: Option<&str>, folder: Option<&str>, on_board: bool) {
     let (folder, tint) = {
         let mut a = app.borrow_mut();
         let folder = folder.map(str::to_string).or_else(|| from.map(|p| glasslet_memo_core::store::parent_of(p).to_string())).unwrap_or_default();
@@ -1438,7 +1452,8 @@ fn new_memo(app: &Shared, from: Option<&str>, folder: Option<&str>) {
         }
     };
     // Where: right of the memo it came from, else below it (screen edge).
-    let pos = place.and_then(|w| {
+    let pos = if on_board { over_card(app, &path) } else { None };
+    let pos = pos.or_else(|| place.and_then(|w| {
         let (x, y, ww, wh) = drag::outer_rect(w.window())?;
         let (mx, my, mw, mh) = drag::monitor_at(w.window(), x, y)?;
         let gap = (12.0 * w.window().scale_factor()) as i32;
@@ -1449,14 +1464,37 @@ fn new_memo(app: &Shared, from: Option<&str>, folder: Option<&str>) {
         } else {
             Some((x + 3 * gap, y + 3 * gap))
         }
-    });
+    }));
     {
         let mut a = app.borrow_mut();
         let (size, alpha) = from.and_then(|p| a.prefs.memos.get(p)).map_or((None, None), |m| (m.size, m.alpha));
-        a.prefs.memos.insert(path.clone(), MemoPrefs { state: WinState::Float, pos, size, on_top: false, monitor: None, alpha });
+        let state = if on_board { WinState::Board } else { WinState::Float };
+        // Over the board: on top as the board is, or it would open behind it.
+        let on_top = on_board && a.prefs.board_on_top;
+        a.prefs.memos.insert(path.clone(), MemoPrefs { state, pos, size, on_top, monitor: None, alpha });
         a.save_prefs();
     }
-    open_memo(app, &path, true);
+    open_memo_as(app, &path, true, !on_board);
+}
+
+/// Where a new card's window goes so it lies over the card on the board
+/// (physical pixels); the board first flies to the card. None where the
+/// system does not say where windows are (native Wayland).
+fn over_card(app: &Shared, path: &str) -> Option<(i32, i32)> {
+    refresh_board(app);
+    let b = app.borrow().board.as_ref().map(|b| b.clone_strong())?;
+    if !b.window().is_visible() {
+        return None;
+    }
+    fly_to(app, path);
+    let c = app.borrow_mut().store.card(path)?;
+    let (bx, by, _, _) = drag::outer_rect(b.window())?;
+    let s = f64::from(b.window().scale_factor());
+    let z = f64::from(b.get_zoom());
+    // The board area starts 8 px in and 48 px down (header 32 + gaps).
+    let x = 8.0 + f64::from(b.get_pan_x()) + c.x * z;
+    let y = 48.0 + f64::from(b.get_pan_y()) + c.y * z;
+    Some((bx + (x * s) as i32, by + (y * s) as i32))
 }
 
 // ---------------------------------------------------------------- the list
@@ -3130,7 +3168,7 @@ fn wire_board(app: &Shared, ui: &BoardWindow) {
                         f = b;
                         app.borrow_mut().prefs.board_folder = f.clone();
                     }
-                    new_memo(&app, None, Some(&f));
+                    new_memo_in(&app, None, Some(&f), true);
                 }
                 "minimize" => {
                     use slint::winit_030::WinitWindowAccessor;

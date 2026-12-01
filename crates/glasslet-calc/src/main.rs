@@ -1899,6 +1899,8 @@ fn setting_rows(app: &App) -> Vec<SettingRow> {
         gap(),
         row("added-label", "Show button added label (;)", 1, p.show_added_label, "", &[], 0, true),
         row("animations", "Screen transitions", 1, p.animations, "", &[], 0, true),
+        // The Suite's look, as Alt+D sets it (shared by every app).
+        row("look", "Light or dark (Alt-D)", 2, false, t(LOOK_WORDS[glasslet_shell::look::current().0.clamp(0, 2) as usize]), &[], 0, true),
     ];
     match app.mode() {
         Mode::Unit => v.push(row("show-unit", "Show unit (Alt-\\)", 1, p.unit.show, "", &[], 0, true)),

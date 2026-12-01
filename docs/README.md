@@ -9,6 +9,7 @@ Design notes, plans and reviews for the [Glasslet Suite](../README.md). Most are
 | Document | What | Status |
 |---|---|---|
 | [SUITE-PLAN.md](SUITE-PLAN.md) | The Suite: app names and ids, shared crates, config folders, `glasslet-cli`, the one `glasslet-suite` package, moving old users | Plan; the workspace split is done |
+| [UX-GUIDELINES.md](UX-GUIDELINES.md) | UX rules for every Suite app and why: pop-ups, pointer, keys and sticky keys, tints and light/dark, boards | Rule |
 | [UI-CHECKLIST.md](UI-CHECKLIST.md) | What every window, page and pop-up must have before it is called done | Rule |
 | [UI-AUDIT-2026-11-30.md](UI-AUDIT-2026-11-30.md) | Memo, Calc and the shared crates checked against the checklist | Audit; P1 fixed |
 | [slint-research.md](slint-research.md) | Slint, glass and blur: what is possible | Research notes |

@@ -5,6 +5,9 @@ pop-up or button is called done. It is the list of things the user should
 never have to ask for. Go through it for **each** window, page and pop-up,
 in Korean and in English.
 
+Why each rule is there, and the Suite-wide decisions (tints, light/dark,
+sticky keys, boards): [UX-GUIDELINES.md](UX-GUIDELINES.md) (Korean).
+
 How to use it: copy the table of section 0 into the review note, one row
 per screen or pop-up, and mark each item ✓ / ✗ / n/a. An ✗ is a bug, not a
 wish.

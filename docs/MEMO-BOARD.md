@@ -61,8 +61,42 @@ Note for headless tests: a `wtype -M ctrl` in its own call ends with the
 call (the virtual keyboard goes), so keep the modifier in a background
 `wtype` that sleeps (`-s`) while the pointer clicks.
 
+## Self-audit (UI-CHECKLIST, 2026-12-01, headless sway)
+
+✓ seen working, ✗ missing, n/a, ? not checked here.
+
+| Screen / pop-up | Leave (Esc, outside, re-press, focus loss) | Right press | Keyboard | Light + dark | Korean + English |
+|---|---|---|---|---|---|
+| Board window | ✓ × and – (unchanged) | ✓ card, picks, empty cork | ✓ arrows, Enter, Space, Ctrl+A, Delete, Ctrl+Z, Esc, F1, Alt+D | ✓ | ✓ |
+| Colour bar | ✓ Esc, ✓ outside, ✓ re-press, ? focus loss (wired through `close-popups`) | n/a | ? swatches and slider have `KeyFocus`, Tab into them not tried | ✓ | ✓ |
+| ▾ board menu | ✓ (unchanged), switching boards re-applies the colour ✓ | n/a | ✗ no keys (UI-AUDIT row 2, shared `PopupMenu`) | ✓ | ✓ |
+| Card menu (one / picks) | ✓ outside | ✓ | ✗ same shared `PopupMenu` | ✓ | ✓ |
+| Empty-cork menu | ✓ outside | ✓ | ✗ same | ✓ | ✓ |
+| Toast (delete) | ✓ Undo, Ctrl+Z on the board | n/a | ✓ Ctrl+Z | ✓ dark | ✓ |
+
+Also seen: Delete and arrows do nothing under an open pop-up; opacity saved
+(`board.alpha`) and restored after a restart with the board, its folder and
+its colour; Ctrl+click and Shift+click, Ctrl+wheel with the modifier held only
+as system state; picks follow a dragged card; list Ctrl+click and typing in a
+memo window still work with the changed `OsModifiers`.
+
+Not seen headless: always on top's real effect and its restore after a
+restart (the pin lights and `onTop` is saved), the desktop's real sticky
+keys, F1 while the board is on top (help opens in the list, which the board
+then covers).
+
+Found and fixed on the way: the board's `settle` and `land` timers were
+declared not running and only `restart()`ed, which does nothing on a timer
+never started (Slint). So wheel pan and zoom were never saved, and after the
+first search fly-to every pan kept animating. They are started now.
+
 ## Not done
 
 - Shift+click takes no range (cards have no order); it adds.
 - No rubber-band (lasso) pick: a drag on the cork pans.
 - Calc does not wire `OsModifiers` yet (CLAUDE.md).
+- Menus (`PopupMenu`) have no keys yet, and moving, sizing and switching
+  boards have no keyboard path (UI-AUDIT-2026-11-30 row 2).
+- A card in the board's own colour sits on the same hue: the board is a
+  deep shade of it (dark) or a darker paper (light), so the card still shows,
+  but less than other colours.

@@ -260,8 +260,12 @@ export component BoardWindow inherits Window {
         root.flying = true;
         root.pan-x = x;
         root.pan-y = y;
-        land.restart();
+        root.rearm-land();
     }
+    // A Timer declared not running was never started, and restart() does
+    // nothing then (Slint): start it, or move its time on if it runs.
+    function rearm-settle() { if (settle.running) { settle.restart(); } else { settle.running = true; } }
+    function rearm-land() { if (land.running) { land.restart(); } else { land.running = true; } }
     settle := Timer {
         interval: 400ms;
         running: false;
@@ -278,7 +282,7 @@ export component BoardWindow inherits Window {
         root.pan-x = cx - (cx - root.pan-x) * z / root.zoom;
         root.pan-y = cy - (cy - root.pan-y) * z / root.zoom;
         root.zoom = z;
-        settle.restart();
+        root.rearm-settle();
     }
 
     GlassPanel {
@@ -294,8 +298,9 @@ export component BoardWindow inherits Window {
             key-pressed(e) => {
                 if (e.text == Key.Escape && root.any-popup) { root.close-popups(); keys.focus(); return accept; }
                 if (e.text == Key.F1) { root.header("help", 0, 0); return accept; }
-                // Card keys: never while the search field has the keys.
-                if (!search.focused) {
+                // Card keys: never while the search field has the keys, nor
+                // under an open pop-up.
+                if (!search.focused && !root.any-popup) {
                     if (e.modifiers.control && e.text.to-lowercase() == "a") { return root.card-key("select-all") ? accept : reject; }
                     if (e.text == Key.Escape) { return root.card-key("unselect") ? accept : reject; }
                     if (e.text == Key.Delete) { return root.card-key("delete") ? accept : reject; }
@@ -309,7 +314,7 @@ export component BoardWindow inherits Window {
                 if (e.modifiers.control) {
                     if (e.text.to-lowercase() == "f") { search.focus-field(); return accept; }
                     if (e.text.to-lowercase() == "n") { root.header("new", 0, 0); return accept; }
-                    if (e.text.to-lowercase() == "z" && !search.focused) { return root.card-key("undo") ? accept : reject; }
+                    if (e.text.to-lowercase() == "z" && !search.focused && !root.any-popup) { return root.card-key("undo") ? accept : reject; }
                     if (e.text == "=" || e.text == "+") { root.zoom-to(min(3, root.zoom * 1.2), board.width / 2, board.height / 2); return accept; }
                     if (e.text == "-") { root.zoom-to(max(0.25, root.zoom / 1.2), board.width / 2, board.height / 2); return accept; }
                     if (e.text == "0") { root.zoom-to(1, board.width / 2, board.height / 2); return accept; }
@@ -451,8 +456,8 @@ export component BoardWindow inherits Window {
                     clip: true;
                     background: root.cork
                         ? (Look.light ? @linear-gradient(160deg, #eadbbde6 0%, #dfc9a2e6 55%, #d6bd92e6 100%) : @linear-gradient(160deg, #8a6a46e6 0%, #6b4e31e6 55%, #5a4029e6 100%))
-                        : (Look.light ? @linear-gradient(160deg, root.tint.note.darker(0.07).with-alpha(0.92) 0%, root.tint.note.darker(0.12).with-alpha(0.92) 100%)
-                                      : @linear-gradient(160deg, root.tint.top.darker(0.3).with-alpha(0.9) 0%, root.tint.bottom.darker(0.4).with-alpha(0.9) 100%));
+                        : (Look.light ? @linear-gradient(160deg, root.tint.note.darker(0.1).with-alpha(0.92) 0%, root.tint.note.darker(0.16).with-alpha(0.92) 100%)
+                                      : @linear-gradient(160deg, root.tint.top.darker(0.55).with-alpha(0.9) 0%, root.tint.bottom.darker(0.65).with-alpha(0.9) 100%));
                     border-width: 1px;
                     border-color: Look.fg.with-alpha(0.165);
                     // Grain (cork) or light spots (glass): soft light and dark patches.
@@ -500,7 +505,7 @@ export component BoardWindow inherits Window {
                                 root.pan-x += e.delta-x;
                                 root.pan-y += e.delta-y;
                                 // Saved once the wheel rests, not on every tick.
-                                settle.restart();
+                                root.rearm-settle();
                             }
                             accept
                         }

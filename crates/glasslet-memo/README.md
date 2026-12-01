@@ -11,7 +11,7 @@ Each memo is a small glass window that stays where you left it, also after a res
 - **Memos on the desktop.** Each window remembers its place, size, tint and always-on-top, per monitor. The band on top holds `+` (new memo), pin, the tint and opacity bar, `…` and `×` (hide, not delete).
 - **Live view.** A memo shows rendered md and you edit it in place, line by line. `Ctrl+E` switches to the source. Headings, lists, checkboxes, quotes, code, links and tables are drawn as glass.
 - **The list.** Every memo, newest first, with a search that finds part of the text, Hangul initials (`ㄱㅎ` finds `기현`) and small typos. Pick several with `Ctrl` or `Shift` and open or delete them together.
-- **Boards.** A board is a sub-folder shown as a cork board of cards, with zoom. *Put on a board* moves the file there; *Move to the desktop* moves it back.
+- **Boards.** A board is a sub-folder shown as a cork board of cards, with zoom. *Put on a board* moves the file there; *Move to the desktop* moves it back. A board is a big memo window: its own colour (cork or a memo tint, kept in the folder), glass opacity and always on top. Pick several cards (Ctrl/Shift+click, Ctrl+A) to move, open, colour or delete them together.
 - **Trash.** A delete goes to the trash with an Undo toast and `Ctrl+Z`; the trash page restores.
 - **Safe with other editors.** Memo never rewrites a file it did not change, and notices when another program changes one.
 - **Seven tints**, a tray icon (closing every window leaves Memo there), Korean and English.
@@ -37,7 +37,7 @@ Tables: *Insert table* in the right-press menu (an empty three-column table). `E
 
 In the rendered text: a press edits right there, a drag selects letters across lines, a press or drag in the left margin selects whole lines, `Shift+click` extends, `Ctrl+A` selects all, `Ctrl+C` copies the md source, `Esc` clears, `Ctrl+click` opens a link.
 
-On a board: `Ctrl+N` new memo, `Ctrl+F` search, `Ctrl+=` `Ctrl+-` `Ctrl+0` zoom, `F1` help.
+On a board: `Ctrl+N` new memo, `Ctrl+F` search, arrows choose a card, `Enter` opens, `Space` picks, `Ctrl+A` picks all, `Delete` deletes, `Ctrl+Z` undoes, `Esc` unpicks, `Ctrl+=` `Ctrl+-` `Ctrl+0` zoom, `F1` help.
 
 ## Run
 

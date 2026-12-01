@@ -3297,7 +3297,10 @@ fn wire_board(app: &Shared, ui: &BoardWindow, id: i32) {
         let up = up.clone();
         move |_| {
             if let Some(app) = up() {
-                if let Some(i) = app.borrow().bw(id) {
+                // Looked up first: the shared borrow must end before the
+                // mutable one (it crashed the app, 기현님).
+                let i = app.borrow().bw(id);
+                if let Some(i) = i {
                     app.borrow_mut().boards[i].hit = 0;
                 }
                 refresh_board(&app, id);

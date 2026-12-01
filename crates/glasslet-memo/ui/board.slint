@@ -462,19 +462,15 @@ export component BoardWindow inherits Window {
                     border-width: 1px;
                     border-color: Look.fg.with-alpha(0.165);
                     // Grain (cork) or light spots (glass): soft light and dark patches.
-                    // None on the light look: flat paper reads better.
                     Rectangle {
-                        visible: !Look.light;
                         x: -120px; y: -100px; width: 520px; height: 520px;
                         background: root.cork ? @radial-gradient(circle, #c9a27255 0%, #c9a27200 70%) : @radial-gradient(circle, root.tint.spot-a.with-alpha(Look.light ? 0.12 : 0.3) 0%, root.tint.spot-a.with-alpha(0) 70%);
                     }
                     Rectangle {
-                        visible: !Look.light;
                         x: parent.width - 380px; y: parent.height - 360px; width: 560px; height: 560px;
                         background: root.cork ? @radial-gradient(circle, (Look.light ? #a07a4a30 : #3a281855) 0%, #3a281800 70%) : @radial-gradient(circle, (Look.light ? #00000000 : #00000022) 0%, #00000000 70%);
                     }
                     Rectangle {
-                        visible: !Look.light;
                         x: parent.width * 0.45; y: -160px; width: 420px; height: 420px;
                         background: root.cork ? @radial-gradient(circle, #e0bb8a30 0%, #e0bb8a00 70%) : @radial-gradient(circle, root.tint.spot-c.with-alpha(Look.light ? 0.08 : 0.18) 0%, root.tint.spot-c.with-alpha(0) 70%);
                     }

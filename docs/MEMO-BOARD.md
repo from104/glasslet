@@ -38,6 +38,13 @@
 - **The list** groups memos by place, the desktop first, then each board
   (empty ones too); a board's heading opens that board, the ▾ before it
   folds the group (kept in `settings.json` `list.folded`).
+- **A pin on a board holds on that board only** (기현님, 12-02). A board
+  memo's "always on top" keeps it above that board's other memos, never
+  above other apps: its window level stays normal and it is restacked
+  (`glasslet_shell::window::raise`, no focus taken) whenever the board or
+  one of its memos gets the focus. Moved to the desktop, the pin is a real
+  always-on-top again. Seen on KWin: the pinned memo stays above a focused
+  board memo; a desktop memo raised goes above it.
 - **Kept inside, also at the edge.** The app moves a board memo itself and
   never hands the drag to the window manager: pushed against the board's
   edge the window stands still, which the old "the window manager ignores

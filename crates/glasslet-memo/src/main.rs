@@ -403,7 +403,7 @@ fn with_win(app: &Weak<RefCell<App>>, id: i32, f: impl FnOnce(&mut App, usize)) 
 /// A right press in a memo's body opens the glass menu (undo, cut, copy,
 /// paste, select all). It is caught from the window's events before the
 /// editor sees it: Slint's own context menu cannot take the glass look.
-fn wire_context_menu(ui: &MemoWindow, moved: impl Fn() + 'static) {
+fn wire_context_menu(ui: &MemoWindow, moved: impl Fn() + 'static, focused: impl Fn() + 'static) {
     use slint::winit_030::winit::event::{ElementState, MouseButton, WindowEvent};
     use slint::winit_030::{EventResult, WinitWindowAccessor};
     let weak = ui.as_weak();
@@ -421,6 +421,8 @@ fn wire_context_menu(ui: &MemoWindow, moved: impl Fn() + 'static) {
             // Its place on its board is kept (after this event, outside
             // any borrow of the app).
             WindowEvent::Moved(_) | WindowEvent::Resized(_) => moved(),
+            // Pinned memos of its board stay above it.
+            WindowEvent::Focused(true) => focused(),
             WindowEvent::CursorMoved { position, .. } => {
                 let k = w.scale_factor() as f64;
                 at = (position.x / k, position.y / k);
@@ -509,6 +511,16 @@ fn wire_memo(app: &Shared, ui: &MemoWindow, id: i32) {
             slint::Timer::single_shot(Duration::ZERO, move || {
                 if let Some(app) = weak.upgrade() {
                     board_memo_moved(&app, id);
+                }
+            });
+        }
+    }, {
+        let weak = weak.clone();
+        move || {
+            let weak = weak.clone();
+            slint::Timer::single_shot(Duration::ZERO, move || {
+                if let Some(app) = weak.upgrade() {
+                    raise_pinned(&app);
                 }
             });
         }
@@ -1366,12 +1378,20 @@ fn memo_menu(app: &Shared, id: i32, what: &str) {
     match what {
         "on-top" => {
             let mut a = app.borrow_mut();
-            let e = a.prefs.memos.entry(path).or_default();
+            let e = a.prefs.memos.entry(path.clone()).or_default();
             e.on_top = !e.on_top;
             let on = e.on_top;
             a.save_prefs();
             ui.set_on_top(on);
-            apply_on_top(ui.window(), on);
+            // On a board the pin keeps it above that board's memos only.
+            let on_board = board_paths(&a).contains(&path);
+            drop(a);
+            if on_board {
+                apply_on_top(ui.window(), false);
+                raise_pinned(app);
+            } else {
+                apply_on_top(ui.window(), on);
+            }
         }
         "list" => show_list(app, false),
         "board-new" => {
@@ -1450,9 +1470,12 @@ fn move_to_basket(app: &Shared, id: i32, folder: &str) {
     }
     glasslet_shell::window::keep_above(ui.window(), None);
     if folder.is_empty() {
-        // Out of its board: a desktop memo where it stands.
+        // Out of its board: a desktop memo where it stands, its pin over
+        // every app again.
         place_board_memos(app);
         remember_geometry(app);
+        let on_top = app.borrow().prefs.memos.get(&new).is_some_and(|m| m.on_top);
+        apply_on_top(ui.window(), on_top);
         bring_to_front(ui.window());
     } else {
         // Into a board: it shows there when that board is open (boards
@@ -2764,6 +2787,8 @@ fn place_board_memos(app: &Shared) {
             if let Some(b) = &board {
                 glasslet_shell::window::keep_above(ui.window(), Some(b.window()));
             }
+            // Never above other apps from a board (its pin holds on the board).
+            apply_on_top(ui.window(), false);
         };
         if ui.window().is_visible() {
             place(&ui);
@@ -2775,6 +2800,7 @@ fn place_board_memos(app: &Shared) {
             });
         }
     }
+    raise_pinned(app);
     // Our own moves land as window events later: stop ignoring them then.
     let weak = Rc::downgrade(app);
     slint::Timer::single_shot(Duration::from_millis(300), move || {
@@ -2782,6 +2808,24 @@ fn place_board_memos(app: &Shared) {
             app.borrow_mut().board_placing = false;
         }
     });
+}
+
+/// The open board's pinned memos (always on top) above its other memos:
+/// a pin on a board holds on that board only, not over other apps
+/// (기현님). Their window level stays normal.
+fn raise_pinned(app: &Shared) {
+    let pinned: Vec<MemoWindow> = {
+        let Ok(a) = app.try_borrow() else { return };
+        let here = board_paths(&a);
+        a.wins
+            .iter()
+            .filter(|w| here.contains(&w.path) && w.ui.window().is_visible() && a.prefs.memos.get(&w.path).is_some_and(|m| m.on_top))
+            .map(|w| w.ui.clone_strong())
+            .collect()
+    };
+    for ui in pinned {
+        glasslet_shell::window::raise(ui.window());
+    }
 }
 
 /// Bring the memo the board was opened for to the front, so it has the
@@ -2960,6 +3004,14 @@ fn wire_board(app: &Shared, ui: &BoardWindow) {
                     if let Some(ui) = weak_ui.upgrade() {
                         ui.invoke_close_popups();
                     }
+                }
+                WindowEvent::Focused(true) => {
+                    let weak_app = weak_app.clone();
+                    slint::Timer::single_shot(Duration::ZERO, move || {
+                        if let Some(app) = weak_app.upgrade() {
+                            raise_pinned(&app);
+                        }
+                    });
                 }
                 // Its memos move and stay inside with it (after this event,
                 // outside any borrow of the app).

@@ -117,6 +117,43 @@ pub fn keep_above(child: &slint::Window, parent: Option<&slint::Window>) {
     }
 }
 
+/// Put a window above its siblings without giving it the keys: a memo
+/// pinned on its board stays above that board's other memos (only there,
+/// not above other apps). X11: a restack request; Windows: `HWND_TOP`
+/// without activation. Native Wayland: nothing.
+pub fn raise(window: &slint::Window) {
+    use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+    use slint::winit_030::WinitWindowAccessor;
+    let Some(h) = window.with_winit_window(|w| w.window_handle().ok().map(|h| h.as_raw())).flatten() else { return };
+    match h {
+        #[allow(clippy::unnecessary_cast)]
+        RawWindowHandle::Xlib(_) | RawWindowHandle::Xcb(_) => {
+            use x11rb::protocol::xproto::{ConfigureWindowAux, ConnectionExt, StackMode};
+            let id = match h {
+                RawWindowHandle::Xlib(h) => h.window as u32,
+                RawWindowHandle::Xcb(h) => h.window.get(),
+                _ => return,
+            };
+            let Ok((conn, _)) = x11rb::connect(None) else { return };
+            // Waited for, as in keep_above.
+            let _ = conn.configure_window(id, &ConfigureWindowAux::new().stack_mode(StackMode::ABOVE)).map(|c| c.check());
+        }
+        #[cfg(windows)]
+        RawWindowHandle::Win32(h) => {
+            #[link(name = "user32")]
+            unsafe extern "system" {
+                fn SetWindowPos(hwnd: isize, after: isize, x: i32, y: i32, cx: i32, cy: i32, flags: u32) -> i32;
+            }
+            const SWP_NOSIZE: u32 = 0x1;
+            const SWP_NOMOVE: u32 = 0x2;
+            const SWP_NOACTIVATE: u32 = 0x10;
+            // SAFETY: this app's own window; HWND_TOP is 0.
+            unsafe { SetWindowPos(h.hwnd.get(), 0, 0, 0, 0, 0, SWP_NOSIZE | SWP_NOMOVE | SWP_NOACTIVATE) };
+        }
+        _ => {}
+    }
+}
+
 /// The window's logical size and, where the platform tells (not native
 /// Wayland), its top-left position in physical pixels.
 pub fn geometry(window: &slint::Window) -> ((u32, u32), Option<(i32, i32)>) {

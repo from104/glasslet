@@ -1,0 +1,405 @@
+// Time parts for Glasslet Clock, Day and Todo (CLOCK-DESIGN §11): the glass
+// clock face, the progress ring, the time keypad, chips and a switch.
+// Everything is drawn (paths and gradients), so it is crisp at any size
+// and looks the same on every renderer.
+
+import { Look, Tint, Motion, KeyFocus, Tip } from "base.slint";
+
+// A small dot on the rim: an alarm in the next 12 hours.
+export struct DialMark {
+    // Degrees from 12 o'clock, clockwise.
+    angle: float,
+    label: string,
+}
+
+// The glass clock face. Hands from `hours` (0–12), `minutes`, `seconds`
+// (fractions move them smoothly). Square: give it a width; it keeps height
+// equal.
+export component ClockFace inherits Rectangle {
+    in property <Tint> tint;
+    in property <float> hours;
+    in property <float> minutes;
+    in property <float> seconds;
+    in property <bool> show-seconds: true;
+    // 0 none, 1 = 12·3·6·9, 2 = all twelve.
+    in property <int> numbers: 1;
+    // Small faces (world clocks, the ringing window) drop the fine ticks.
+    in property <bool> small;
+    // A world clock at night: a darker face.
+    in property <bool> night;
+    // Lines inside the face: above the centre, and two below it.
+    in property <string> top-text;
+    in property <string> bottom-text;
+    in property <string> foot-text;
+    in property <color> foot-color: Look.ink(tint.accent);
+    in property <[DialMark]> marks;
+    height: self.width;
+    border-radius: self.width / 2;
+    property <float> k: self.width / 200px;
+    property <brush> face: night
+        ? @linear-gradient(160deg, Look.paper(tint.bottom, tint.note.darker(0.25)).darker(0.35) 0%, Look.paper(tint.bottom, tint.note.darker(0.3)).darker(0.5) 100%)
+        : @linear-gradient(160deg, Look.fg.with-alpha(Look.light ? 0.06 : 0.16) 0%, Look.fg.with-alpha(Look.light ? 0.02 : 0.05) 100%);
+    background: face;
+    border-width: max(1px, 1.2px * k);
+    border-color: Look.fg.with-alpha(Look.light ? 0.22 : 0.3);
+    drop-shadow-blur: small ? 4px : 14px;
+    drop-shadow-offset-y: small ? 1px : 4px;
+    drop-shadow-color: Look.light ? #0000001f : #00000059;
+    accessible-role: image;
+    accessible-label: Math.floor(root.hours) + ":" + Math.floor(root.minutes);
+
+    // The glass light: a soft spot top left, an edge highlight on top.
+    if !Look.light: Rectangle {
+        width: parent.width;
+        height: parent.height;
+        border-radius: parent.border-radius;
+        background: @radial-gradient(circle, root.tint.spot-a.with-alpha(0.35) 0%, transparent 60%);
+        opacity: root.small ? 0.4 : 0.7;
+    }
+    Rectangle {
+        x: parent.width * 0.12;
+        y: parent.height * 0.03;
+        width: parent.width * 0.76;
+        height: parent.height * 0.42;
+        border-radius: self.height / 2;
+        background: @linear-gradient(180deg, Look.fg.with-alpha(Look.light ? 0.0 : 0.14) 0%, transparent 100%);
+    }
+
+    // Ticks: 48 fine, 12 strong.
+    if !root.small: Path {
+        width: parent.width;
+        height: parent.height;
+        viewbox-width: 200;
+        viewbox-height: 200;
+        stroke: Look.fg.with-alpha(0.38);
+        stroke-width: max(1px, 1px * root.k);
+        commands: "M 109.3 11.5 L 109.7 7.5 M 118.5 12.9 L 119.3 9.0 M 127.5 15.4 L 128.7 11.6 M 136.2 18.7 L 137.8 15.0 M 152.3 28.0 L 154.7 24.8 M 159.6 33.9 L 162.2 30.9 M 166.1 40.4 L 169.1 37.8 M 172.0 47.7 L 175.2 45.3 M 181.3 63.8 L 185.0 62.2 M 184.6 72.5 L 188.4 71.3 M 187.1 81.5 L 191.0 80.7 M 188.5 90.7 L 192.5 90.3 M 188.5 109.3 L 192.5 109.7 M 187.1 118.5 L 191.0 119.3 M 184.6 127.5 L 188.4 128.7 M 181.3 136.2 L 185.0 137.8 M 172.0 152.3 L 175.2 154.7 M 166.1 159.6 L 169.1 162.2 M 159.6 166.1 L 162.2 169.1 M 152.3 172.0 L 154.7 175.2 M 136.2 181.3 L 137.8 185.0 M 127.5 184.6 L 128.7 188.4 M 118.5 187.1 L 119.3 191.0 M 109.3 188.5 L 109.7 192.5 M 90.7 188.5 L 90.3 192.5 M 81.5 187.1 L 80.7 191.0 M 72.5 184.6 L 71.3 188.4 M 63.8 181.3 L 62.2 185.0 M 47.7 172.0 L 45.3 175.2 M 40.4 166.1 L 37.8 169.1 M 33.9 159.6 L 30.9 162.2 M 28.0 152.3 L 24.8 154.7 M 18.7 136.2 L 15.0 137.8 M 15.4 127.5 L 11.6 128.7 M 12.9 118.5 L 9.0 119.3 M 11.5 109.3 L 7.5 109.7 M 11.5 90.7 L 7.5 90.3 M 12.9 81.5 L 9.0 80.7 M 15.4 72.5 L 11.6 71.3 M 18.7 63.8 L 15.0 62.2 M 28.0 47.7 L 24.8 45.3 M 33.9 40.4 L 30.9 37.8 M 40.4 33.9 L 37.8 30.9 M 47.7 28.0 L 45.3 24.8 M 63.8 18.7 L 62.2 15.0 M 72.5 15.4 L 71.3 11.6 M 81.5 12.9 L 80.7 9.0 M 90.7 11.5 L 90.3 7.5";
+    }
+    Path {
+        width: parent.width;
+        height: parent.height;
+        viewbox-width: 200;
+        viewbox-height: 200;
+        stroke: Look.fg.with-alpha(root.small ? 0.55 : 0.75);
+        stroke-width: max(1.5px, 2.6px * root.k);
+        stroke-line-cap: round;
+        commands: root.small ? "M 100.0 20.0 L 100.0 8.0 M 140.0 30.7 L 146.0 20.3 M 169.3 60.0 L 179.7 54.0 M 180.0 100.0 L 192.0 100.0 M 169.3 140.0 L 179.7 146.0 M 140.0 169.3 L 146.0 179.7 M 100.0 180.0 L 100.0 192.0 M 60.0 169.3 L 54.0 179.7 M 30.7 140.0 L 20.3 146.0 M 20.0 100.0 L 8.0 100.0 M 30.7 60.0 L 20.3 54.0 M 60.0 30.7 L 54.0 20.3" : "M 100.0 18.0 L 100.0 7.0 M 141.0 29.0 L 146.5 19.5 M 171.0 59.0 L 180.5 53.5 M 182.0 100.0 L 193.0 100.0 M 171.0 141.0 L 180.5 146.5 M 141.0 171.0 L 146.5 180.5 M 100.0 182.0 L 100.0 193.0 M 59.0 171.0 L 53.5 180.5 M 29.0 141.0 L 19.5 146.5 M 18.0 100.0 L 7.0 100.0 M 29.0 59.0 L 19.5 53.5 M 59.0 29.0 L 53.5 19.5";
+    }
+
+    // Numbers.
+    for i in (root.numbers == 0 || root.small ? 0 : 12): Text {
+        property <int> n: i == 0 ? 12 : i;
+        property <bool> shown: root.numbers == 2 || Math.mod(i, 3) == 0;
+        visible: shown;
+        width: 30px * root.k;
+        height: 22px * root.k;
+        x: root.width / 2 + root.width * 0.355 * Math.sin(i * 30deg) - self.width / 2;
+        y: root.height / 2 - root.height * 0.355 * Math.cos(i * 30deg) - self.height / 2;
+        text: n;
+        color: Look.fg.with-alpha(0.85);
+        font-size: 17px * root.k;
+        font-weight: 300;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+
+    // The inner lines.
+    if root.top-text != "": Text {
+        y: root.height * 0.27;
+        width: root.width;
+        text: root.top-text;
+        color: Look.fg.with-alpha(0.72);
+        font-size: max(9px, 11px * root.k);
+        horizontal-alignment: center;
+    }
+    if root.bottom-text != "": Text {
+        y: root.height * 0.63;
+        width: root.width;
+        text: root.bottom-text;
+        color: Look.fg.with-alpha(0.62);
+        font-size: max(9px, 10px * root.k);
+        horizontal-alignment: center;
+    }
+    if root.foot-text != "": Text {
+        y: root.height * 0.70;
+        width: root.width;
+        text: root.foot-text;
+        color: root.foot-color;
+        font-size: max(9px, 10px * root.k);
+        font-weight: 600;
+        horizontal-alignment: center;
+    }
+
+    // Alarm marks on the rim, with their label on hover.
+    for m in root.marks: Rectangle {
+        property <length> r: root.width * 0.455;
+        x: root.width / 2 + r * Math.sin(m.angle * 1deg) - self.width / 2;
+        y: root.height / 2 - r * Math.cos(m.angle * 1deg) - self.height / 2;
+        width: max(6px, 7px * root.k);
+        height: self.width;
+        border-radius: self.width / 2;
+        background: Look.ink(root.tint.accent);
+        border-width: 1px;
+        border-color: Look.fg.with-alpha(0.6);
+        mt := TouchArea { width: 20px; height: 20px; x: (parent.width - 20px) / 2; y: (parent.height - 20px) / 2; }
+        if mt.has-hover: Rectangle {
+            x: -lbl.preferred-width / 2;
+            y: -26px;
+            width: lbl.preferred-width + 12px;
+            height: 20px;
+            border-radius: 6px;
+            background: Look.paper(root.tint.top, root.tint.note).with-alpha(0.95);
+            lbl := Text { text: m.label; color: Look.fg; font-size: 11px; horizontal-alignment: center; vertical-alignment: center; }
+        }
+    }
+
+    // Hands: a shadow, then the hand; rounded ends.
+    property <angle> ha: root.hours * 30deg;
+    property <angle> ma: root.minutes * 6deg;
+    property <angle> sa: root.seconds * 6deg;
+    property <float> hl: 50;
+    property <float> ml: root.small ? 76 : 72;
+    // Hour.
+    Path {
+        width: parent.width;
+        height: parent.height;
+        viewbox-width: 200;
+        viewbox-height: 200;
+        stroke: #00000040;
+        stroke-width: 7px * root.k;
+        stroke-line-cap: round;
+        MoveTo { x: 100.8; y: 101.6; }
+        LineTo { x: 100.8 + root.hl * Math.sin(root.ha); y: 101.6 - root.hl * Math.cos(root.ha); }
+    }
+    Path {
+        width: parent.width;
+        height: parent.height;
+        viewbox-width: 200;
+        viewbox-height: 200;
+        stroke: Look.fg.with-alpha(0.92);
+        stroke-width: 6.5px * root.k;
+        stroke-line-cap: round;
+        MoveTo { x: 100; y: 100; }
+        LineTo { x: 100 + root.hl * Math.sin(root.ha); y: 100 - root.hl * Math.cos(root.ha); }
+    }
+    // Minute.
+    Path {
+        width: parent.width;
+        height: parent.height;
+        viewbox-width: 200;
+        viewbox-height: 200;
+        stroke: #00000038;
+        stroke-width: 4.5px * root.k;
+        stroke-line-cap: round;
+        MoveTo { x: 100.8; y: 101.6; }
+        LineTo { x: 100.8 + root.ml * Math.sin(root.ma); y: 101.6 - root.ml * Math.cos(root.ma); }
+    }
+    Path {
+        width: parent.width;
+        height: parent.height;
+        viewbox-width: 200;
+        viewbox-height: 200;
+        stroke: Look.fg.with-alpha(0.85);
+        stroke-width: 4px * root.k;
+        stroke-line-cap: round;
+        MoveTo { x: 100; y: 100; }
+        LineTo { x: 100 + root.ml * Math.sin(root.ma); y: 100 - root.ml * Math.cos(root.ma); }
+    }
+    // Seconds, in the tint, with a short tail.
+    if root.show-seconds: Path {
+        width: parent.width;
+        height: parent.height;
+        viewbox-width: 200;
+        viewbox-height: 200;
+        stroke: Look.ink(root.tint.accent);
+        stroke-width: max(1px, 1.6px * root.k);
+        stroke-line-cap: round;
+        MoveTo { x: 100 - 16 * Math.sin(root.sa); y: 100 + 16 * Math.cos(root.sa); }
+        LineTo { x: 100 + 84 * Math.sin(root.sa); y: 100 - 84 * Math.cos(root.sa); }
+    }
+    // The cap.
+    Rectangle {
+        width: 9px * root.k;
+        height: self.width;
+        border-radius: self.width / 2;
+        background: root.show-seconds ? Look.ink(root.tint.accent) : Look.fg.with-alpha(0.9);
+        border-width: 1px;
+        border-color: Look.fg.with-alpha(0.7);
+    }
+}
+
+// A progress ring (timers): `progress` 0–1 of the way round, clockwise from
+// the top. A full ring is drawn as two halves (an arc of 360° is empty).
+export component Ring inherits Rectangle {
+    in property <float> progress;
+    in property <color> tone;
+    in property <length> thickness: 6px;
+    height: self.width;
+    property <float> p: Math.clamp(progress, 0, 0.99999);
+    property <float> r: 100 - self.thickness / self.width * 100;
+    property <angle> a: p * 360deg;
+    // The track.
+    Rectangle {
+        x: root.thickness / 2;
+        y: root.thickness / 2;
+        width: parent.width - root.thickness;
+        height: self.width;
+        border-radius: self.width / 2;
+        border-width: root.thickness;
+        border-color: Look.fg.with-alpha(0.12);
+    }
+    if root.p > 0.0005: Path {
+        width: parent.width;
+        height: parent.height;
+        viewbox-width: 200;
+        viewbox-height: 200;
+        stroke: root.tone;
+        stroke-width: root.thickness;
+        stroke-line-cap: round;
+        MoveTo { x: 100; y: 100 - root.r; }
+        ArcTo {
+            x: 100 + root.r * Math.sin(root.a);
+            y: 100 - root.r * Math.cos(root.a);
+            radius-x: root.r;
+            radius-y: root.r;
+            large-arc: root.p > 0.5;
+            sweep: true;
+        }
+    }
+    @children
+}
+
+// A chip: a small rounded choice (weekday, preset, option).
+export component Chip inherits Rectangle {
+    in property <string> text;
+    in property <string> spoken: text;
+    in property <bool> on;
+    in property <color> accent;
+    in property <bool> enabled: true;
+    callback clicked;
+    callback right-clicked(length, length);
+    accessible-role: button;
+    accessible-label: spoken;
+    accessible-checked: on;
+    accessible-action-default => { root.clicked(); }
+    min-width: max(32px, label.preferred-width + 18px);
+    height: 30px;
+    border-radius: 15px;
+    background: on ? accent.with-alpha(ta.has-hover ? 0.62 : 0.5) : ta.has-hover ? Look.fg.with-alpha(0.16) : Look.fg.with-alpha(0.08);
+    border-width: 1px;
+    border-color: on ? accent.with-alpha(0.95) : Look.fg.with-alpha(0.16);
+    opacity: enabled ? 1 : 0.45;
+    animate background, border-color { duration: Motion.on ? 110ms : 0ms; }
+    label := Text {
+        text: root.text;
+        color: root.on ? Look.fg : Look.fg.with-alpha(0.82);
+        font-size: 12px;
+        font-weight: root.on ? 600 : 400;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+    KeyFocus { enabled: root.enabled; radius: 15px; press => { root.clicked(); } }
+    ta := TouchArea {
+        enabled: root.enabled;
+        clicked => { root.clicked(); }
+        pointer-event(e) => {
+            if (e.button == PointerEventButton.right && e.kind == PointerEventKind.up) {
+                root.right-clicked(self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y);
+            }
+        }
+    }
+}
+
+// An on/off switch whose state is always visible.
+export component Switch inherits Rectangle {
+    in property <bool> on;
+    in property <color> accent;
+    in property <string> spoken;
+    callback toggled;
+    accessible-role: switch;
+    accessible-label: spoken;
+    accessible-checked: on;
+    accessible-action-default => { root.toggled(); }
+    width: 44px;
+    height: 28px;
+    Rectangle {
+        y: 4px;
+        height: 20px;
+        border-radius: 10px;
+        background: root.on ? root.accent.with-alpha(0.75) : Look.fg.with-alpha(0.16);
+        border-width: 1px;
+        border-color: root.on ? root.accent : Look.fg.with-alpha(0.25);
+        animate background { duration: Motion.on ? 120ms : 0ms; }
+        Rectangle {
+            x: root.on ? parent.width - 18px : 2px;
+            animate x { duration: Motion.on ? 120ms : 0ms; easing: ease-out; }
+            y: 2px;
+            width: 16px;
+            height: 16px;
+            border-radius: 8px;
+            background: root.on ? Look.on-solid : Look.fg.with-alpha(0.7);
+        }
+    }
+    KeyFocus { radius: 10px; press => { root.toggled(); } }
+    TouchArea { clicked => { root.toggled(); } }
+}
+
+component KeypadKey inherits Rectangle {
+    in property <string> text;
+    in property <string> spoken: text;
+    in property <color> accent;
+    in property <bool> enabled: true;
+    callback clicked;
+    accessible-role: button;
+    accessible-label: spoken;
+    accessible-action-default => { root.clicked(); }
+    min-height: 36px;
+    min-width: 52px;
+    border-radius: 10px;
+    opacity: enabled ? 1 : 0;
+    background: kt.pressed ? accent.with-alpha(0.45) : kt.has-hover ? Look.fg.with-alpha(0.16) : Look.fg.with-alpha(0.08);
+    border-width: 1px;
+    border-color: Look.fg.with-alpha(0.14);
+    animate background { duration: Motion.on ? 90ms : 0ms; }
+    Rectangle {
+        y: 1px;
+        x: 6px;
+        width: parent.width - 12px;
+        height: parent.height * 0.45;
+        border-radius: 8px;
+        background: @linear-gradient(180deg, Look.fg.with-alpha(Look.light ? 0.0 : 0.08) 0%, transparent 100%);
+    }
+    Text { text: root.text; color: Look.fg; font-size: 17px; horizontal-alignment: center; vertical-alignment: center; }
+    kt := TouchArea { enabled: root.enabled; clicked => { root.clicked(); } }
+}
+
+// The time keypad (Calc's glass keys): digits fill from the right, as a
+// microwave's. `digits` holds what was typed; the owner formats it.
+export component TimeKeypad inherits GridLayout {
+    in property <color> accent;
+    // Shows a "00" key (durations) instead of nothing.
+    in property <bool> double-zero: true;
+    callback key(string);
+    spacing: 6px;
+    Row {
+        KeypadKey { text: "1"; accent: root.accent; clicked => { root.key("1"); } }
+        KeypadKey { text: "2"; accent: root.accent; clicked => { root.key("2"); } }
+        KeypadKey { text: "3"; accent: root.accent; clicked => { root.key("3"); } }
+    }
+    Row {
+        KeypadKey { text: "4"; accent: root.accent; clicked => { root.key("4"); } }
+        KeypadKey { text: "5"; accent: root.accent; clicked => { root.key("5"); } }
+        KeypadKey { text: "6"; accent: root.accent; clicked => { root.key("6"); } }
+    }
+    Row {
+        KeypadKey { text: "7"; accent: root.accent; clicked => { root.key("7"); } }
+        KeypadKey { text: "8"; accent: root.accent; clicked => { root.key("8"); } }
+        KeypadKey { text: "9"; accent: root.accent; clicked => { root.key("9"); } }
+    }
+    Row {
+        KeypadKey { text: root.double-zero ? "00" : ""; enabled: root.double-zero; accent: root.accent; clicked => { root.key("00"); } }
+        KeypadKey { text: "0"; accent: root.accent; clicked => { root.key("0"); } }
+        KeypadKey { text: "⌫"; spoken: @tr("Delete a digit"); accent: root.accent; clicked => { root.key("back"); } }
+    }
+}
+

@@ -30,3 +30,35 @@ pub const DEFAULT_TINT: &str = "autumn";
 pub fn write_atomic(path: &std::path::Path, text: &str) -> std::io::Result<()> {
     glasslet_shell::paths::write_atomic(path, text)
 }
+
+/// Memo's data folder: `$GLASSLET_MEMO_DIR`, else the folder chosen in
+/// Memo's settings, else `~/.local/share/glasslet/memo` (`%APPDATA%` on
+/// Windows). Clock uses it too (attach a memo, send laps to a new memo).
+pub fn data_root(prefs: &Prefs) -> std::path::PathBuf {
+    use std::path::PathBuf;
+    if let Some(d) = std::env::var_os("GLASSLET_MEMO_DIR") {
+        return d.into();
+    }
+    if !prefs.data_dir.is_empty() {
+        return prefs.data_dir.clone().into();
+    }
+    let base = if cfg!(windows) {
+        std::env::var_os("APPDATA").map(PathBuf::from)
+    } else if cfg!(target_os = "macos") {
+        std::env::var_os("HOME").map(|h| PathBuf::from(h).join("Library/Application Support"))
+    } else {
+        std::env::var_os("XDG_DATA_HOME")
+            .map(PathBuf::from)
+            .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".local/share")))
+    };
+    base.unwrap_or_else(|| ".".into()).join("glasslet").join("memo")
+}
+
+/// [`data_root`] from Memo's saved settings (for other Suite apps).
+pub fn data_root_saved() -> std::path::PathBuf {
+    let prefs = glasslet_shell::paths::config_root()
+        .and_then(|r| std::fs::read_to_string(r.join("memo").join("settings.json")).ok())
+        .map(|t| Prefs::parse(&t))
+        .unwrap_or_default();
+    data_root(&prefs)
+}

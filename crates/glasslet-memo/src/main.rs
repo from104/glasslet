@@ -107,22 +107,7 @@ type Pos = (i32, i32);
 type MonitorPlace = (String, (f64, f64));
 
 fn data_root(prefs: &Prefs) -> PathBuf {
-    if let Some(d) = std::env::var_os("GLASSLET_MEMO_DIR") {
-        return d.into();
-    }
-    if !prefs.data_dir.is_empty() {
-        return prefs.data_dir.clone().into();
-    }
-    let base = if cfg!(windows) {
-        std::env::var_os("APPDATA").map(PathBuf::from)
-    } else if cfg!(target_os = "macos") {
-        std::env::var_os("HOME").map(|h| PathBuf::from(h).join("Library/Application Support"))
-    } else {
-        std::env::var_os("XDG_DATA_HOME")
-            .map(PathBuf::from)
-            .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".local/share")))
-    };
-    base.unwrap_or_else(|| ".".into()).join("glasslet").join("memo")
+    glasslet_memo_core::data_root(prefs)
 }
 
 fn set_language(code: &str) {

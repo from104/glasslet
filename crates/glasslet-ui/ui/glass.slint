@@ -1,0 +1,205 @@
+// Glass parts every Suite app shares: a tint swatch, the glass bar (six
+// tints and the opacity), and a search field. First made for Memo.
+
+import { Icon } from "pages.slint";
+import { Look, Icons, Tint, Motion, KeyFocus } from "shell.slint";
+
+export component Swatch inherits Rectangle {
+    in property <Tint> tint;
+    in property <bool> current;
+    in property <string> spoken;
+    // False while its pop-up fades out: no presses then.
+    in property <bool> enabled: true;
+    callback clicked;
+    accessible-role: button;
+    accessible-label: spoken;
+    accessible-checked: current;
+    accessible-action-default => { root.clicked(); }
+    width: 26px;
+    height: 26px;
+    border-radius: 13px;
+    background: @linear-gradient(150deg, tint.spot-a 0%, Look.paper(tint.top, tint.note) 55%, Look.paper(tint.bottom, tint.note.darker(0.04)) 100%);
+    border-width: current ? 2px : 1px;
+    border-color: current ? Look.fg : st.has-hover ? Look.fg.with-alpha(0.69) : Look.fg.with-alpha(0.251);
+    animate border-color { duration: Motion.on ? 110ms : 0ms; }
+    if current: Icon { x: 5px; y: 5px; width: 16px; height: 16px; d: Icons.check; fill: Look.fg; }
+    // 28 px to hit (checklist), 26 to see; the row's spacing leaves room.
+    KeyFocus { enabled: root.enabled; radius: 13px; press => { root.clicked(); } }
+    st := TouchArea { x: -1px; y: -1px; width: parent.width + 2px; height: parent.height + 2px; enabled: root.enabled; clicked => { root.clicked(); } }
+}
+
+// The glass bar of a memo or the board: colours, then the opacity
+// (50–100 %: below that, text on a white desktop is unreadable). Shown under
+// its band button; the window places it.
+export component ColourBar inherits Rectangle {
+    in property <Tint> tint;
+    in property <duration> fade;
+    in property <bool> open;
+    in property <[Tint]> tints;
+    in property <[string]> names;
+    in property <int> pick;
+    in-out property <float> glass-alpha;
+    // A colour was pressed: its index in `tints`.
+    callback chose(int);
+    // The opacity was set (on release, or by a key).
+    callback alpha-chosen(float);
+    // Where it sits open; it slides down to there as it opens.
+    in property <length> at-y;
+    y: root.at-y + (root.open ? 0px : -6px);
+    animate y { duration: root.fade; easing: ease-out; }
+    width: tint-row.preferred-width + 4px;
+    height: 82px;
+    opacity: root.open ? 1 : 0;
+    visible: self.opacity > 0.01;
+    animate opacity { duration: root.fade; easing: ease-out; }
+    border-radius: 16px;
+    background: @linear-gradient(160deg, Look.paper(root.tint.top, root.tint.note).with-alpha(0.98) 0%, Look.paper(root.tint.bottom, root.tint.note.darker(0.04)).with-alpha(0.98) 100%);
+    border-width: 1px;
+    border-color: Look.fg.with-alpha(0.2);
+    drop-shadow-blur: 14px;
+    drop-shadow-offset-y: 4px;
+    drop-shadow-color: #00000080;
+    accessible-role: groupbox;
+    accessible-label: @tr("Color and opacity");
+    TouchArea { enabled: root.open; }
+    tint-row := HorizontalLayout {
+        x: 2px;
+        y: 2px;
+        height: 40px;
+        padding: 7px;
+        spacing: 5px;
+        for t[i] in root.tints: Swatch {
+            enabled: root.open;
+            tint: t;
+            current: i == root.pick;
+            spoken: root.names[i];
+            clicked => { root.chose(i); }
+        }
+    }
+    // Opacity.
+    Rectangle {
+        y: 42px;
+        height: 36px;
+        accessible-role: slider;
+        accessible-label: @tr("Glass opacity");
+        accessible-value: Math.round(root.glass-alpha * 100) + "%";
+        property <length> track-x: 18px;
+        property <length> track-w: self.width - 18px - 54px;
+        property <float> t: (root.glass-alpha - 0.5) / 0.5;
+        Rectangle { x: parent.track-x; y: 17px; width: parent.track-w; height: 2px; background: Look.fg.with-alpha(0.251); }
+        Rectangle { x: parent.track-x; y: 17px; width: parent.track-w * parent.t; height: 2px; background: root.tint.accent; }
+        Rectangle {
+            x: parent.track-x + parent.track-w * parent.t - 8px;
+            y: 10px;
+            width: 16px;
+            height: 16px;
+            border-radius: 8px;
+            background: Look.lift(root.tint.accent, 0.2);
+            border-width: 1px;
+            border-color: Look.fg;
+        }
+        Text {
+            x: parent.width - 50px;
+            width: 40px;
+            height: parent.height;
+            text: Math.round(root.glass-alpha * 100) + "%";
+            color: Look.fg.with-alpha(0.753);
+            font-size: 11px;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+        TouchArea {
+            enabled: root.open;
+            x: parent.track-x - 8px;
+            width: parent.track-w + 16px;
+            function at(x: length) -> float { return Math.clamp(0.5 + 0.5 * (x - 8px) / (self.width - 16px), 0.5, 1.0); }
+            pointer-event(e) => {
+                if (e.kind == PointerEventKind.down) { root.glass-alpha = self.at(self.mouse-x); }
+                if (e.kind == PointerEventKind.up) { root.alpha-chosen(root.glass-alpha); }
+            }
+            moved => { if (self.pressed) { root.glass-alpha = self.at(self.mouse-x); } }
+        }
+        // ← → by 5%.
+        KeyFocus {
+            enabled: root.open;
+            x: parent.track-x - 8px;
+            width: parent.track-w + 16px;
+            arrows: true;
+            radius: 6px;
+            step(d) => {
+                root.glass-alpha = Math.clamp(Math.round(root.glass-alpha * 20 + d) / 20, 0.5, 1.0);
+                root.alpha-chosen(root.glass-alpha);
+            }
+        }
+    }
+}
+
+// A search field on glass, with its icon and a clear button.
+export component SearchField inherits Rectangle {
+    in-out property <string> text;
+    in property <string> placeholder;
+    in property <color> accent;
+    callback edited(string);
+    callback accepted();
+    callback down();
+    callback escape();
+    public function focus-field() { field.focus(); }
+    out property <bool> focused: field.has-focus;
+    height: 32px;
+    border-radius: 10px;
+    background: field.has-focus ? Look.fg.with-alpha(0.141) : Look.fg.with-alpha(0.078);
+    border-width: 1px;
+    border-color: field.has-focus ? accent.with-alpha(0.8) : Look.fg.with-alpha(0.149);
+    animate background, border-color { duration: Motion.on ? 120ms : 0ms; }
+    Icon { x: 8px; y: 7px; width: 18px; height: 18px; d: Icons.search; fill: Look.fg.with-alpha(0.627); }
+    if text == "": Text {
+        x: 32px;
+        text: root.placeholder;
+        color: Look.fg.with-alpha(0.439);
+        font-size: 13px;
+        vertical-alignment: center;
+        height: parent.height;
+    }
+    field := TextInput {
+        x: 32px;
+        width: parent.width - 32px - 30px;
+        height: parent.height;
+        text <=> root.text;
+        color: Look.fg;
+        font-size: 13px;
+        vertical-alignment: center;
+        single-line: true;
+        selection-background-color: accent.with-alpha(0.5);
+        accessible-label: root.placeholder;
+        edited => { root.edited(self.text); }
+        accepted => { root.accepted(); }
+        key-pressed(e) => {
+            if (e.text == Key.DownArrow) { root.down(); return accept; }
+            if (e.text == Key.Escape) { root.escape(); return accept; }
+            reject
+        }
+    }
+    if text != "": Rectangle {
+        x: parent.width - 28px;
+        y: 4px;
+        width: 24px;
+        height: 24px;
+        border-radius: 12px;
+        background: ct.has-hover ? Look.fg.with-alpha(0.18) : transparent;
+        accessible-role: button;
+        accessible-label: @tr("Clear search");
+        Icon { x: 5px; y: 5px; width: 14px; height: 14px; d: Icons.close; fill: Look.fg.with-alpha(0.753); }
+        ct := TouchArea {
+            x: -2px;
+            y: -2px;
+            width: parent.width + 4px;
+            height: parent.height + 4px;
+            clicked => {
+                root.text = "";
+                root.edited("");
+                field.focus();
+            }
+        }
+    }
+}
+

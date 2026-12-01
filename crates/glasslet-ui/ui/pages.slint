@@ -75,7 +75,8 @@ export component IconButton inherits Rectangle {
 }
 
 // One settings row. kind: 0 gap/divider, 1 toggle, 2 select, 3 slider
-// (options as ticks), 4 button group, 5 info, 6 wide button.
+// (options as ticks), 4 button group, 5 info, 6 wide button, 7 stepper
+// (− value +: chose("id:-1") / chose("id:+1"); wheel and ← → too).
 export struct SettingRow {
     id: string,
     label: string,
@@ -110,10 +111,34 @@ component Toggle inherits Rectangle {
     }
 }
 
+// − or + of a stepper row.
+component StepButton inherits Rectangle {
+    in property <bool> minus;
+    in property <string> label;
+    in property <bool> enabled: true;
+    callback clicked;
+    callback step(int);
+    width: 30px;
+    accessible-role: button;
+    accessible-label: (minus ? "− " : "+ ") + label;
+    accessible-action-default => { root.clicked(); }
+    Rectangle {
+        y: (parent.height - 30px) / 2;
+        height: 30px;
+        border-radius: 15px;
+        background: sb.has-hover ? Look.fg.with-alpha(0.18) : Look.fg.with-alpha(0.09);
+        Icon { x: 6px; y: 6px; width: 18px; height: 18px; d: root.minus ? Icons.remove : Icons.add; fill: Look.fg.with-alpha(0.85); }
+        sb := TouchArea { enabled: root.enabled; clicked => { root.clicked(); } }
+        KeyFocus { enabled: root.enabled; radius: 15px; arrows: true; press => { root.clicked(); } step(k) => { root.step(k); } }
+    }
+}
+
 export component SettingsPage inherits Rectangle {
     in property <[SettingRow]> rows;
     in property <color> accent;
     callback chose(string);
+    // The rows' whole height (to embed the page in a scrolled sheet).
+    out property <length> content-height: col.preferred-height;
     fl := Flickable {
         content-height: col.preferred-height;
         col := VerticalLayout {
@@ -228,6 +253,34 @@ export component SettingsPage inherits Rectangle {
                                 KeyFocus { press => { root.chose(r.id + ":" + i); } }
                             }
                         }
+                    }
+                }
+                if r.kind == 7: Rectangle {
+                    height: 46px;
+                    opacity: r.enabled ? 1 : 0.45;
+                    accessible-role: spinbox;
+                    accessible-label: r.label;
+                    accessible-value: r.value;
+                    accessible-action-increment => { root.chose(r.id + ":+1"); }
+                    accessible-action-decrement => { root.chose(r.id + ":-1"); }
+                    // The wheel steps it.
+                    TouchArea {
+                        enabled: r.enabled;
+                        scroll-event(e) => {
+                            if (e.delta-y > 0) { root.chose(r.id + ":+1"); return accept; }
+                            if (e.delta-y < 0) { root.chose(r.id + ":-1"); return accept; }
+                            reject
+                        }
+                    }
+                    HorizontalLayout {
+                        spacing: 6px;
+                        Text { text: r.label; color: Look.fg.with-alpha(0.922); font-size: 14px; vertical-alignment: center; horizontal-stretch: 1; wrap: word-wrap; }
+                        StepButton { minus: true; label: r.label; enabled: r.enabled; clicked => { root.chose(r.id + ":-1"); } step(k) => { root.chose(r.id + (k > 0 ? ":+1" : ":-1")); } }
+                        Rectangle {
+                            width: max(44px, sv.preferred-width + 12px);
+                            sv := Text { text: r.value; color: Look.fg; font-size: 14px; font-weight: 600; horizontal-alignment: center; vertical-alignment: center; }
+                        }
+                        StepButton { minus: false; label: r.label; enabled: r.enabled; clicked => { root.chose(r.id + ":+1"); } step(k) => { root.chose(r.id + (k > 0 ? ":+1" : ":-1")); } }
                     }
                 }
                 if r.kind == 6: Rectangle {

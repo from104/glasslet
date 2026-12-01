@@ -541,7 +541,7 @@ export component MemoWindow inherits Window {
                 visible: self.opacity > 0.01;
                 animate opacity { duration: root.fade; easing: ease-out; }
                 border-radius: 16px;
-                background: @linear-gradient(160deg, Look.pale(root.tint.top).with-alpha(0.97) 0%, Look.pale(root.tint.bottom).with-alpha(0.97) 100%);
+                background: @linear-gradient(160deg, Look.paper(root.tint.top, root.tint.note).with-alpha(0.97) 0%, Look.paper(root.tint.bottom, root.tint.note.darker(0.04)).with-alpha(0.97) 100%);
                 border-width: 1px;
                 border-color: Look.fg.with-alpha(0.251);
                 drop-shadow-blur: 10px;
@@ -660,7 +660,7 @@ export component MemoWindow inherits Window {
                 visible: self.opacity > 0.01;
                 animate opacity { duration: root.fade; easing: ease-out; }
                 border-radius: 12px;
-                background: @linear-gradient(160deg, Look.pale(root.tint.top).with-alpha(0.98) 0%, Look.pale(root.tint.bottom).with-alpha(0.98) 100%);
+                background: @linear-gradient(160deg, Look.paper(root.tint.top, root.tint.note).with-alpha(0.98) 0%, Look.paper(root.tint.bottom, root.tint.note.darker(0.04)).with-alpha(0.98) 100%);
                 border-width: 1px;
                 border-color: root.tint.accent.with-alpha(0.7);
                 drop-shadow-blur: 12px;
@@ -768,7 +768,7 @@ export component MemoWindow inherits Window {
                 visible: self.opacity > 0.01;
                 animate opacity { duration: root.fade; easing: ease-out; }
                 border-radius: 16px;
-                background: @linear-gradient(160deg, Look.pale(root.tint.top).with-alpha(0.98) 0%, Look.pale(root.tint.bottom).with-alpha(0.98) 100%);
+                background: @linear-gradient(160deg, Look.paper(root.tint.top, root.tint.note).with-alpha(0.98) 0%, Look.paper(root.tint.bottom, root.tint.note.darker(0.04)).with-alpha(0.98) 100%);
                 border-width: 1px;
                 border-color: Look.fg.with-alpha(0.2);
                 drop-shadow-blur: 14px;
@@ -890,7 +890,7 @@ export component MemoWindow inherits Window {
                 visible: self.opacity > 0.01;
                 animate opacity { duration: root.fade; easing: ease-out; }
                 border-radius: 12px;
-                background: @linear-gradient(160deg, Look.pale(root.tint.top).with-alpha(0.98) 0%, Look.pale(root.tint.bottom).with-alpha(0.98) 100%);
+                background: @linear-gradient(160deg, Look.paper(root.tint.top, root.tint.note).with-alpha(0.98) 0%, Look.paper(root.tint.bottom, root.tint.note.darker(0.04)).with-alpha(0.98) 100%);
                 border-width: 1px;
                 border-color: Look.fg.with-alpha(0.2);
                 drop-shadow-blur: 16px;

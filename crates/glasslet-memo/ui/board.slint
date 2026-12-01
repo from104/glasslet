@@ -50,7 +50,7 @@ component Card inherits Rectangle {
     opacity: card.dim ? 0.35 : 1;
     animate opacity { duration: root.fade * 1.5; }
     border-radius: 14px * min(1, zoom);
-    background: @linear-gradient(150deg, Look.pale(card.tint.top).with-alpha(0.92) 0%, Look.pale(card.tint.bottom).with-alpha(0.92) 100%);
+    background: @linear-gradient(150deg, Look.paper(card.tint.top, card.tint.note).with-alpha(0.92) 0%, Look.paper(card.tint.bottom, card.tint.note.darker(0.04)).with-alpha(0.92) 100%);
     border-width: card.hit || current ? 2px : 1px;
     border-color: card.hit ? Look.lift(card.tint.accent, 0.6) : current ? Look.fg.with-alpha(0.627) : Look.fg.with-alpha(0.22);
     animate border-color { duration: Motion.on ? 200ms : 0ms; }

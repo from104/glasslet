@@ -972,7 +972,7 @@ export component AppWindow inherits Window {
                 width: wide ? parent.width * 0.5 : min(parent.width - 32px, 380px);
                 height: min(parent.height - 80px, tips-col.preferred-height);
                 border-radius: 12px;
-                background: @linear-gradient(160deg, Look.pale(tint.top).with-alpha(0.98) 0%, Look.pale(tint.bottom).with-alpha(0.98) 100%);
+                background: @linear-gradient(160deg, Look.paper(tint.top, tint.note).with-alpha(0.98) 0%, Look.paper(tint.bottom, tint.note.darker(0.04)).with-alpha(0.98) 100%);
                 border-width: 1px;
                 border-color: Look.fg.with-alpha(0.2);
                 drop-shadow-blur: 20px;
@@ -1097,7 +1097,7 @@ export component AppWindow inherits Window {
                 items: picker-items;
                 current: picker-current;
                 accent: tint.accent;
-                base: @linear-gradient(160deg, Look.pale(tint.top).with-alpha(0.96) 0%, Look.pale(tint.bottom).with-alpha(0.96) 100%);
+                base: @linear-gradient(160deg, Look.paper(tint.top, tint.note).with-alpha(0.96) 0%, Look.paper(tint.bottom, tint.note.darker(0.04)).with-alpha(0.96) 100%);
                 chose(id) => { root.picker-chose(id); if (picker-title == "") { fs.focus(); } }
                 star(id) => { root.picker-star(id); }
                 query-edited(q) => { root.picker-search(q); }

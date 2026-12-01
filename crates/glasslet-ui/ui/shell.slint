@@ -305,11 +305,11 @@ export struct WindowMenuItem {
 export component GlassPanel inherits Rectangle {
     in property <Tint> tint;
     in property <float> glass-alpha;
-    // Light glass: the tint's hue, almost white (docs/LIGHT-THEME-DESIGN.md §3).
-    property <color> top: Look.pale(tint.top);
-    property <color> bottom: Look.pale(tint.bottom);
-    // Light spots are half as strong on light glass, where they read as stains.
-    property <float> spot: Look.light ? 0.5 : 1;
+    // Light glass: the tint's sticky-note paper (docs/LIGHT-THEME-DESIGN.md §11).
+    property <color> top: Look.paper(tint.top, tint.note);
+    property <color> bottom: Look.paper(tint.bottom, tint.note.darker(0.04));
+    // Light glass has no light spots (flat paper) but faint concentric rings.
+    property <float> spot: Look.light ? 0 : 1;
     border-radius: 22px;
     clip: true;
     border-width: 1px;
@@ -317,11 +317,27 @@ export component GlassPanel inherits Rectangle {
     init => {
         Look.glass-alpha = glass-alpha;
         Look.glass-top = tint.top;
+        Look.glass-note = tint.note;
     }
     changed glass-alpha => { Look.glass-alpha = glass-alpha; }
-    changed tint => { Look.glass-top = tint.top; }
+    changed tint => {
+        Look.glass-top = tint.top;
+        Look.glass-note = tint.note;
+    }
     background: @linear-gradient(150deg, top.with-alpha(glass-alpha) 0%, bottom.with-alpha(glass-alpha) 100%);
     animate background { duration: Motion.on ? 280ms : 0ms; }
+
+    // Light look: very faint concentric rings from the top left (기현님 2026-12-01).
+    property <float> rings: Look.light ? 1 : 0;
+    // One gradient of constant stops: faint dark rings over the paper.
+    // (Stops computed from the tint, or a repeater of circles, cost about
+    // 0.5 MB of code, since GlassPanel is inlined in every window.)
+    Rectangle {
+        visible: rings > 0;
+        x: 60px - 1400px; y: 70px - 1400px; width: 2800px; height: 2800px;
+        opacity: rings;
+        background: @radial-gradient(circle, #00000000 0.0%, #0000000b 1.2%, #00000000 2.5%, #0000000b 3.8%, #00000000 5.0%, #0000000b 6.2%, #00000000 7.5%, #0000000b 8.8%, #00000000 10.0%, #0000000b 11.2%, #00000000 12.5%, #0000000b 13.8%, #00000000 15.0%, #0000000a 16.2%, #00000000 17.5%, #0000000a 18.8%, #00000000 20.0%, #0000000a 21.2%, #00000000 22.5%, #0000000a 23.8%, #00000000 25.0%, #0000000a 26.2%, #00000000 27.5%, #0000000a 28.8%, #00000000 30.0%, #00000009 31.2%, #00000000 32.5%, #00000009 33.8%, #00000000 35.0%, #00000009 36.2%, #00000000 37.5%, #00000009 38.8%, #00000000 40.0%, #00000009 41.2%, #00000000 42.5%, #00000009 43.8%, #00000000 45.0%, #00000008 46.2%, #00000000 47.5%, #00000008 48.8%, #00000000 50.0%, #00000008 51.2%, #00000000 52.5%, #00000008 53.8%, #00000000 55.0%, #00000008 56.2%, #00000000 57.5%, #00000008 58.8%, #00000000 60.0%, #00000007 61.2%, #00000000 62.5%, #00000007 63.8%, #00000000 65.0%, #00000007 66.2%, #00000000 67.5%, #00000007 68.8%, #00000000 70.0%, #00000007 71.2%, #00000000 72.5%, #00000006 73.8%, #00000000 75.0%, #00000006 76.2%, #00000000 77.5%, #00000006 78.8%, #00000000 80.0%, #00000006 81.2%, #00000000 82.5%, #00000006 83.8%, #00000000 85.0%, #00000006 86.2%, #00000000 87.5%, #00000005 88.8%, #00000000 90.0%, #00000005 91.2%, #00000000 92.5%, #00000005 93.8%, #00000000 95.0%, #00000005 96.2%, #00000000 97.5%, #00000005 98.8%, #00000000 100%);
+    }
 
     // Soft light spots behind the glass.
     Rectangle {
@@ -456,7 +472,7 @@ export component WindowMenu inherits FocusScope {
     }
     Rectangle {
         border-radius: 12px;
-        background: @linear-gradient(160deg, Look.pale(tint.top).with-alpha(0.97) 0%, Look.pale(tint.bottom).with-alpha(0.97) 100%);
+        background: @linear-gradient(160deg, Look.paper(tint.top, tint.note).with-alpha(0.97) 0%, Look.paper(tint.bottom, tint.note.darker(0.04)).with-alpha(0.97) 100%);
         border-width: 1px;
         border-color: Look.fg.with-alpha(0.2);
         drop-shadow-blur: 16px;
@@ -537,7 +553,7 @@ export component PopupMenu inherits Rectangle {
     height: min(pop-col.preferred-height, area-height - 16px);
     border-radius: 10px;
     clip: true;
-    background: @linear-gradient(160deg, Look.pale(tint.top).with-alpha(0.97) 0%, Look.pale(tint.bottom).with-alpha(0.97) 100%);
+    background: @linear-gradient(160deg, Look.paper(tint.top, tint.note).with-alpha(0.97) 0%, Look.paper(tint.bottom, tint.note.darker(0.04)).with-alpha(0.97) 100%);
     border-width: 1px;
     border-color: Look.fg.with-alpha(0.2);
     drop-shadow-blur: 16px;
@@ -615,7 +631,7 @@ export component GlassBar inherits Rectangle {
     width: glass-row.preferred-width;
     height: 36px;
     border-radius: 18px;
-    background: @linear-gradient(160deg, Look.pale(tint.top).with-alpha(0.97) 0%, Look.pale(tint.bottom).with-alpha(0.97) 100%);
+    background: @linear-gradient(160deg, Look.paper(tint.top, tint.note).with-alpha(0.97) 0%, Look.paper(tint.bottom, tint.note.darker(0.04)).with-alpha(0.97) 100%);
     border-width: 1px;
     border-color: Look.fg.with-alpha(0.2);
     drop-shadow-blur: 12px;
@@ -722,7 +738,7 @@ export component TintList inherits Rectangle {
     width: 200px;
     height: tint-col.preferred-height;
     border-radius: 12px;
-    background: @linear-gradient(160deg, Look.pale(tint.top).with-alpha(0.97) 0%, Look.pale(tint.bottom).with-alpha(0.97) 100%);
+    background: @linear-gradient(160deg, Look.paper(tint.top, tint.note).with-alpha(0.97) 0%, Look.paper(tint.bottom, tint.note.darker(0.04)).with-alpha(0.97) 100%);
     border-width: 1px;
     border-color: Look.fg.with-alpha(0.2);
     drop-shadow-blur: 16px;
@@ -788,7 +804,7 @@ export component ConfirmDialog inherits Rectangle {
     width: min(area-width - 48px, 320px);
     height: conf-col.preferred-height;
     border-radius: 12px;
-    background: @linear-gradient(160deg, Look.pale(tint.top).with-alpha(0.98) 0%, Look.pale(tint.bottom).with-alpha(0.98) 100%);
+    background: @linear-gradient(160deg, Look.paper(tint.top, tint.note).with-alpha(0.98) 0%, Look.paper(tint.bottom, tint.note.darker(0.04)).with-alpha(0.98) 100%);
     border-width: 1px;
     border-color: Look.fg.with-alpha(0.2);
     drop-shadow-blur: 20px;
@@ -878,8 +894,8 @@ export component KeyTooltip inherits Rectangle {
     border-radius: Tip.kind == 0 ? 6px : 10px;
     // The tint's glass, near opaque, edged with its accent.
     background: Tip.kind == 0
-        ? @linear-gradient(160deg, Look.pale(tint.top).mix(tint.accent, 0.8).with-alpha(0.97) 0%, Look.pale(tint.bottom).mix(tint.accent, 0.8).with-alpha(0.97) 100%)
-        : tint.accent.mix(Look.pale(tint.top), 0.35).with-alpha(0.96);
+        ? @linear-gradient(160deg, Look.paper(tint.top, tint.note).mix(tint.accent, 0.8).with-alpha(0.97) 0%, Look.paper(tint.bottom, tint.note.darker(0.04)).mix(tint.accent, 0.8).with-alpha(0.97) 100%)
+        : tint.accent.mix(Look.paper(tint.top, tint.note), 0.35).with-alpha(0.96);
     border-width: Tip.kind == 0 ? 1px : 2px;
     border-color: Tip.kind == 0 ? tint.accent.with-alpha(0.7) : Look.lift(tint.accent, 0.3);
     drop-shadow-blur: 6px;

@@ -404,7 +404,7 @@ export component Swatch inherits Rectangle {
     width: 26px;
     height: 26px;
     border-radius: 13px;
-    background: @linear-gradient(150deg, tint.spot-a 0%, Look.pale(tint.top) 55%, Look.pale(tint.bottom) 100%);
+    background: @linear-gradient(150deg, tint.spot-a 0%, Look.paper(tint.top, tint.note) 55%, Look.paper(tint.bottom, tint.note.darker(0.04)) 100%);
     border-width: current ? 2px : 1px;
     border-color: current ? Look.fg : st.has-hover ? Look.fg.with-alpha(0.69) : Look.fg.with-alpha(0.251);
     animate border-color { duration: Motion.on ? 110ms : 0ms; }

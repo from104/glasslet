@@ -244,6 +244,9 @@ export component BarButton inherits Rectangle {
 export component MoveHandle inherits TouchArea {
     // (dx, dy, first move of this drag)
     callback move-by(length, length, bool);
+    // Any press here, before a drag: the app closes its pop-ups, as a press
+    // on a usual window's title bar closes its menus (기현님).
+    callback press-down;
     // The window's size: a press within its resize border (plus a little)
     // belongs to resizing, not moving (else both fight and it flickers).
     in property <length> window-width;
@@ -253,6 +256,7 @@ export component MoveHandle inherits TouchArea {
     mouse-cursor: self.pressed && self.armed ? MouseCursor.grabbing : MouseCursor.default;
     pointer-event(e) => {
         if (e.kind == PointerEventKind.down) {
+            root.press-down();
             self.dragging = false;
             self.armed = self.absolute-position.x + self.mouse-x > 10px
                 && self.absolute-position.y + self.mouse-y > 10px
@@ -345,7 +349,10 @@ export component GlassPanel inherits Rectangle {
 }
 
 // Title bar: drag anywhere on it; pin, minimize, close on the right.
-export component TitleBar inherits HorizontalLayout {
+// A press anywhere on it but a button (the name, the gaps) closes every
+// pop-up (`dismiss`); so do pin, minimize and close. ≡ and the glass button
+// toggle their own pop-up, so the app closes the others there.
+export component TitleBar inherits Rectangle {
     in property <Tint> tint;
     // The app's name, small, after the menu button.
     in property <string> title;
@@ -365,68 +372,78 @@ export component TitleBar inherits HorizontalLayout {
     callback minimize;
     callback close;
     callback move-by(length, length, bool);
+    // Close every pop-up the app has open.
+    callback dismiss;
 
     height: 30px;
-    spacing: 8px;
-    padding-left: 2px;
-    // The window menu (≡), as a usual window's: modes, pages, tips,
-    // then minimize and close.
-    WindowButton {
-        text: "";
-        spoken: UiTxt.menu;
-        lit: root.menu-open;
-        accent: tint.accent;
-        clicked => { root.menu-clicked(); }
-        Icon { x: 3px; y: 3px; width: 18px; height: 18px; d: Icons.menu; fill: Look.fg.with-alpha(0.902); }
+    // Under the whole bar, so the gaps between the buttons also move the
+    // window and close pop-ups.
+    MoveHandle {
+        window-width: root.window-width;
+        window-height: root.window-height;
+        press-down => { root.dismiss(); }
+        move-by(dx, dy, first) => { root.move-by(dx, dy, first); }
     }
-    Rectangle {
-        horizontal-stretch: 1;
-        // Slint moves the window itself and hands the pointer back
-        // when the move ends.
-        MoveHandle { window-width: root.window-width; window-height: root.window-height; move-by(dx, dy, first) => { root.move-by(dx, dy, first); } }
-        HorizontalLayout {
-            spacing: 10px;
-            Text { text: root.title; font-size: 12px; font-weight: 600; letter-spacing: 1.5px; color: Look.fg.with-alpha(0.651); vertical-alignment: center; }
-            Text {
-                text: root.status;
-                font-size: 11px;
-                color: Look.ink(tint.accent);
-                vertical-alignment: center;
-                accessible-role: text;
-                accessible-label: root.status-spoken;
-            }
-            Rectangle {}
+    HorizontalLayout {
+        spacing: 8px;
+        padding-left: 2px;
+        // The window menu (≡), as a usual window's: modes, pages, tips,
+        // then minimize and close.
+        WindowButton {
+            text: "";
+            spoken: UiTxt.menu;
+            lit: root.menu-open;
+            accent: tint.accent;
+            clicked => { root.menu-clicked(); }
+            Icon { x: 3px; y: 3px; width: 18px; height: 18px; d: Icons.menu; fill: Look.fg.with-alpha(0.902); }
         }
-    }
-    // The glass controls (tint, opacity, always on top) open in a
-    // small bar under this button.
-    WindowButton {
-        text: "";
-        spoken: UiTxt.glass-controls;
-        lit: root.glass-open;
-        accent: tint.accent;
-        clicked => { root.glass-clicked(); }
-        Icon { x: 4px; y: 4px; width: 16px; height: 16px; d: Icons.glass-bar; fill: Look.lift(tint.accent, 0.3); }
-    }
-    // Always on top: a pin, in the tint colour while on, else as
-    // the window buttons.
-    WindowButton {
-        text: "";
-        spoken: root.on-top ? UiTxt.on-top-on : UiTxt.on-top-off;
-        lit: root.on-top;
-        accent: tint.accent;
-        clicked => { root.pin-clicked(); }
-        Icon { x: 5px; y: 5px; width: 14px; height: 14px; d: Icons.pin; fill: root.on-top ? Look.lift(tint.accent, 0.4) : Look.fg.with-alpha(0.851); }
-    }
-    WindowButton { text: "–"; spoken: UiTxt.minimize; accent: tint.accent; clicked => { root.minimize(); } }
-    // ✕ is drawn: Windows' fonts lack it.
-    WindowButton {
-        text: "";
-        spoken: UiTxt.close;
-        danger: true;
-        accent: tint.accent;
-        clicked => { root.close(); }
-        Icon { x: 5px; y: 5px; width: 14px; height: 14px; d: Icons.close; fill: Look.fg.with-alpha(0.851); }
+        Rectangle {
+            horizontal-stretch: 1;
+            // The bar's MoveHandle, under it, takes presses here.
+            HorizontalLayout {
+                spacing: 10px;
+                Text { text: root.title; font-size: 12px; font-weight: 600; letter-spacing: 1.5px; color: Look.fg.with-alpha(0.651); vertical-alignment: center; }
+                Text {
+                    text: root.status;
+                    font-size: 11px;
+                    color: Look.ink(tint.accent);
+                    vertical-alignment: center;
+                    accessible-role: text;
+                    accessible-label: root.status-spoken;
+                }
+                Rectangle {}
+            }
+        }
+        // The glass controls (tint, opacity, always on top) open in a
+        // small bar under this button.
+        WindowButton {
+            text: "";
+            spoken: UiTxt.glass-controls;
+            lit: root.glass-open;
+            accent: tint.accent;
+            clicked => { root.glass-clicked(); }
+            Icon { x: 4px; y: 4px; width: 16px; height: 16px; d: Icons.glass-bar; fill: Look.lift(tint.accent, 0.3); }
+        }
+        // Always on top: a pin, in the tint colour while on, else as
+        // the window buttons.
+        WindowButton {
+            text: "";
+            spoken: root.on-top ? UiTxt.on-top-on : UiTxt.on-top-off;
+            lit: root.on-top;
+            accent: tint.accent;
+            clicked => { root.dismiss(); root.pin-clicked(); }
+            Icon { x: 5px; y: 5px; width: 14px; height: 14px; d: Icons.pin; fill: root.on-top ? Look.lift(tint.accent, 0.4) : Look.fg.with-alpha(0.851); }
+        }
+        WindowButton { text: "–"; spoken: UiTxt.minimize; accent: tint.accent; clicked => { root.dismiss(); root.minimize(); } }
+        // ✕ is drawn: Windows' fonts lack it.
+        WindowButton {
+            text: "";
+            spoken: UiTxt.close;
+            danger: true;
+            accent: tint.accent;
+            clicked => { root.dismiss(); root.close(); }
+            Icon { x: 5px; y: 5px; width: 14px; height: 14px; d: Icons.close; fill: Look.fg.with-alpha(0.851); }
+        }
     }
 }
 

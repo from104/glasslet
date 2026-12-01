@@ -567,6 +567,14 @@ export component AppWindow inherits Window {
         { id: "go:about", icon: Icons.info, label: Txt.about, caption: Txt.cap-about, key: "F2" },
     ];
     // Every pop-up closes: a title-band button pressed, the window left.
+    // A press on the title bar or an empty edge: every pop-up closes and the
+    // keys come back.
+    function dismiss-popups() {
+        if (root.menu-open || root.tint-open || root.glass-bar-open || root.popup-open) {
+            root.close-popups();
+            fs.focus();
+        }
+    }
     public function close-popups() {
         root.menu-open = false;
         root.tint-open = false;
@@ -675,7 +683,8 @@ export component AppWindow inherits Window {
 
             // Any empty part of the window moves it when dragged;
             // keys, fields, lists and buttons above take their own presses.
-            MoveHandle { window-width: root.width; window-height: root.height; move-by(dx, dy, first) => { root.move-by(dx, dy, first); } }
+            // A press here (the title band's edges) closes the pop-ups too.
+            MoveHandle { window-width: root.width; window-height: root.height; press-down => { root.dismiss-popups(); } move-by(dx, dy, first) => { root.move-by(dx, dy, first); } }
 
             VerticalLayout {
                 x: 0; y: 0;
@@ -697,9 +706,10 @@ export component AppWindow inherits Window {
                     window-height: root.height;
                     menu-clicked => { root.glass-bar-open = false; root.tint-open = false; root.popup-open = false; root.open-menu(); }
                     glass-clicked => { let open = !root.glass-bar-open; root.close-popups(); root.glass-bar-open = open; }
-                    pin-clicked => { root.close-popups(); root.press("pin"); fs.focus(); }
-                    minimize => { root.close-popups(); root.window-minimize(); }
-                    close => { root.close-popups(); root.window-close(); }
+                    dismiss => { root.dismiss-popups(); }
+                    pin-clicked => { root.press("pin"); fs.focus(); }
+                    minimize => { root.window-minimize(); }
+                    close => { root.window-close(); }
                     move-by(dx, dy, first) => { root.move-by(dx, dy, first); }
                 }
 

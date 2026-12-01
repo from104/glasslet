@@ -157,6 +157,14 @@ export component ListWindow inherits Window {
     callback popup-chose(string);
     // The ≡ menu (Calc's window menu: icons, keys, ↑ ↓ Enter Esc).
     in-out property <bool> menu-open;
+    // A press on the title row or an empty edge closes the pop-ups (기현님).
+    function dismiss-popups() {
+        if (root.menu-open || root.popup-open) {
+            root.menu-open = false;
+            root.popup-open = false;
+            keys.focus();
+        }
+    }
     property <int> menu-hi;
     callback menu-pick(string);
     callback setting(string);
@@ -212,7 +220,7 @@ export component ListWindow inherits Window {
                 reject
             }
 
-            MoveHandle { window-width: root.width; window-height: root.height; move-by(dx, dy, first) => { root.move-by(dx, dy, first); } }
+            MoveHandle { window-width: root.width; window-height: root.height; press-down => { root.dismiss-popups(); } move-by(dx, dy, first) => { root.move-by(dx, dy, first); } }
 
             VerticalLayout {
                 padding: 8px;
@@ -251,7 +259,7 @@ export component ListWindow inherits Window {
                     }
                     Rectangle {
                         horizontal-stretch: 1;
-                        MoveHandle { window-width: root.width; window-height: root.height; move-by(dx, dy, first) => { root.move-by(dx, dy, first); } }
+                        MoveHandle { window-width: root.width; window-height: root.height; press-down => { root.dismiss-popups(); } move-by(dx, dy, first) => { root.move-by(dx, dy, first); } }
                         HorizontalLayout {
                             spacing: 10px;
                             Text {

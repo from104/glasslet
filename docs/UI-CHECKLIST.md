@@ -26,6 +26,11 @@ wish.
 - [ ] **Outside click** closes a pop-up. The click is eaten (it does not also
       press what is under it), except the title band, whose buttons (×, pin,
       +) keep working while a pop-up is open.
+- [ ] **Title band click** closes every pop-up too: its name, the gaps
+      between its buttons and its edges, not only its buttons. A drag there
+      still moves the window. Shared: `MoveHandle.press-down` and
+      `TitleBar.dismiss` (glasslet-ui); an app wires each to its own
+      close-the-pop-ups function, on every MoveHandle it has.
 - [ ] **Focus loss** (clicking another window or the desktop) closes the app's
       pop-ups.
 - [ ] **Repeat press** of the button that opened a pop-up closes it (toggle).

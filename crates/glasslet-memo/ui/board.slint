@@ -244,6 +244,8 @@ export component BoardWindow inherits Window {
     // Every pop-up of this window: one is open at a time.
     public function close-popups() { root.popup-open = false; root.glass-open = false; }
     property <bool> any-popup: root.popup-open || root.glass-open;
+    // A press on the title row or an empty edge closes the pop-ups (기현님).
+    function dismiss-popups() { if (root.any-popup) { root.close-popups(); keys.focus(); } }
 
     property <duration> fade: motion ? 150ms : 0ms;
     init => { Motion.on = root.motion; }
@@ -322,7 +324,7 @@ export component BoardWindow inherits Window {
                 }
                 reject
             }
-            MoveHandle { window-width: root.width; window-height: root.height; move-by(dx, dy, first) => { root.move-by(dx, dy, first); } }
+            MoveHandle { window-width: root.width; window-height: root.height; press-down => { root.dismiss-popups(); } move-by(dx, dy, first) => { root.move-by(dx, dy, first); } }
 
             VerticalLayout {
                 padding: 8px;
@@ -353,7 +355,7 @@ export component BoardWindow inherits Window {
                         horizontal-stretch: 1;
                         // A narrow window shortens the search, never overlaps the buttons.
                         clip: true;
-                        MoveHandle { window-width: root.width; window-height: root.height; move-by(dx, dy, first) => { root.move-by(dx, dy, first); } }
+                        MoveHandle { window-width: root.width; window-height: root.height; press-down => { root.dismiss-popups(); } move-by(dx, dy, first) => { root.move-by(dx, dy, first); } }
                         HorizontalLayout {
                             x: 0;
                             width: parent.width;

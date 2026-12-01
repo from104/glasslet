@@ -284,7 +284,7 @@ export component MemoWindow inherits Window {
             }
 
             // Drag anywhere empty to move the window.
-            MoveHandle { window-width: root.width; window-height: root.height; move-by(dx, dy, first) => { root.move-by(dx, dy, first); } }
+            MoveHandle { window-width: root.width; window-height: root.height; press-down => { root.close-popups(); } move-by(dx, dy, first) => { root.move-by(dx, dy, first); } }
 
             // The band: + · (drag) · … · ×. The pointer over it shows it
             // (a TouchArea sees the pointer before its children do).
@@ -292,6 +292,9 @@ export component MemoWindow inherits Window {
                 x: 0;
                 y: 0;
                 height: 46px;
+                // A press on the band's edge (no button there) closes the
+                // pop-ups, as the title bar does.
+                pointer-event(e) => { if (e.kind == PointerEventKind.down) { root.close-popups(); } }
               Rectangle {
                 opacity: root.band ? 1 : 0;
                 animate opacity { duration: root.fade; easing: ease-out; }
@@ -320,7 +323,7 @@ export component MemoWindow inherits Window {
                     }
                     Rectangle {
                         horizontal-stretch: 1;
-                        MoveHandle { window-width: root.width; window-height: root.height; move-by(dx, dy, first) => { root.move-by(dx, dy, first); } }
+                        MoveHandle { window-width: root.width; window-height: root.height; press-down => { root.close-popups(); } move-by(dx, dy, first) => { root.move-by(dx, dy, first); } }
                     }
                     // Source ↔ rendered (Ctrl+E).
                     WindowButton {

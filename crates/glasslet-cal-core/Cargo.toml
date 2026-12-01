@@ -1,0 +1,10 @@
+[package]
+name = "glasslet-cal-core"
+description = "Glasslet Suite calendar core: civil dates, RRULE subset, Korean lunar calendar, Korean holidays"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+serde_json = { version = "1.0.154", default-features = false, features = ["std"] }

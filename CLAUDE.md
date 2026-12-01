@@ -12,7 +12,7 @@ Goals, in order: pretty, powerful, small, fast.
 - **Size matters.** Check `target/release/glasslet-calc` after adding a dependency or font.
 - **Renderer.** FemtoVG (OpenGL) first, because the frameless window is truly see-through (alpha) and the software renderer cannot do that (softbuffer has no alpha); software stays as the fallback. Measured: +0.67 MB.
 - **Keys are one character where possible.** The user types with a chopstick, so avoid modifier combos.
-- **System accessibility first.** The user relies on the desktop's sticky keys. Slint ignores a latched Ctrl/Alt; every app's winit event hook must call `glasslet_shell::window::OsModifiers::handle` (Memo does; Calc not yet). Fix why a system feature does not reach the app; never add an in-app substitute.
+- **System accessibility first.** The user relies on the desktop's sticky keys. Slint ignores a latched Ctrl/Alt; every app's winit event hook must call `glasslet_shell::window::OsModifiers::handle` (Calc and Memo do). Fix why a system feature does not reach the app; never add an in-app substitute.
 
 ## Verify on a headless display
 This does not touch the user's desktop and needs no screenshot consent:
@@ -23,7 +23,7 @@ env -u DISPLAY target/release/glasslet-calc &
 wtype -k Delete '12*3' -k Return     # put keys in ONE wtype call: each call drops its first key
 grim shot.png
 ```
-- Modifiers: `wtype -M ctrl` (state only) works where `OsModifiers` is wired (Memo); elsewhere press the key itself: `wtype -k Delete -P Control_L -k f -p Control_L` (same for `Alt_L`).
+- Modifiers: `wtype -M ctrl` (state only) works where `OsModifiers` is wired (Calc, Memo); elsewhere press the key itself: `wtype -k Delete -P Control_L -k f -p Control_L` (same for `Alt_L`).
 - Pointer: `tools/vp/build.sh`, then `tools/vp/vp W H m X Y d 272 s 80 u 272` (W H = output size, `swaymsg -t get_outputs`; 272 left, 273 right; `s` ms). It is a wlr virtual pointer in the headless sway only.
 - Use a scratch `GLASSLET_CONFIG_DIR` so tests do not touch the user's history. It is the Suite's root: Calc reads and writes `calc/` inside it.
 - Memo: also a scratch `GLASSLET_MEMO_DIR` (the data folder of md files; else the real `~/.local/share/glasslet/memo/` is used). `target/debug/glasslet-memo --list` opens the list too. Headless sway centres windows and ignores X11 moves: test window places on a rootful `Xwayland :9` (no window manager) with `DISPLAY=:9`, `env -u WAYLAND_DISPLAY`.

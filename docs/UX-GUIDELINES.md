@@ -62,7 +62,7 @@ Glasslet Suite의 모든 앱(Calc, Memo, Clock, 이후 Day·Todo)이 따르는 �
 - 스위트 전체가 **같은 여섯 틴트**를 쓴다: autumn, forest, azalea, amethyst, ocean, grey(`813b5b6`). 이름 목록은 `glasslet_shell::tint::TINTS` 한 곳, 색은 `Tints.all`(`glasslet-ui/ui/base.slint`) 한 곳, 순서가 같다.
 - 틴트는 이름으로 저장한다. 없어진 이름은 `tint::canonical`이 가까운 틴트로 옮긴다. 모르는 값은 지우지 말고 화면에서만 기본값으로 보인다.
 - 틴트를 고를 수 있는 창(메모, 보드, 목록, Calc)은 모두 공용 글래스 막대(틴트 여섯 + 불투명도)를 쓴다. 메모 목록 창도 자기 틴트를 가진다(`84254f7`). 보드의 코르크 색은 없어졌다.
-- 앱 아이콘마다 다른 틴트를 하나씩 쓰는 안은 **제안, 미확정**(기현님 확인 대기).
+- 앱 아이콘은 각기 다른 메모 틴트를 하나씩 쓴다(기현님 결정): Calc amethyst, Memo autumn, Clock ocean, Day azalea, Todo forest. 새 앱은 아직 안 쓴 틴트를 고른다.
 
 ### 밝기 모드(다크·라이트)
 - **자동 / 라이트 / 다크** 3단, 기본은 자동(데스크톱 밝기를 포털로 읽음). **앱마다 따로** 저장한다(`<app>/look`). 키는 모든 창에서 `Alt+D`, 설정 화면에 "밝기" 줄. 자기 파일이 없는 새 앱은 예전 공통 값에서 한 번 시작한다.

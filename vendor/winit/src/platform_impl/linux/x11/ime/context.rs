@@ -207,7 +207,30 @@ impl ImeContext {
 
         let style = if allowed { im.preedit_style } else { im.none_style };
 
-        let ic = match style as _ {
+        // Glasslet patch: ask for on-the-spot (preedit callbacks) even when
+        // the server does not list it. UNIM leaves it off its list (GTK3's
+        // im-xim wedges on it) yet serves it to a client that asks, and
+        // without it the preedit is the server's own box over the window
+        // instead of the text in the line (기현님, 2026-12-02). A server that
+        // refuses gets the style it listed, as before.
+        let asked = if allowed && !matches!(style, Style::Preedit(_)) {
+            unsafe {
+                ImeContext::create_preedit_ic(
+                    xconn,
+                    im.im,
+                    super::input_method::XIM_PREEDIT_STYLE,
+                    window,
+                    client_data as ffi::XPointer,
+                )
+            }
+            .filter(|_| xconn.check_errors().is_ok())
+        } else {
+            None
+        };
+
+        let ic = match asked {
+            Some(ic) => Some(ic),
+            None => match style as _ {
             Style::Preedit(style) => unsafe {
                 ImeContext::create_preedit_ic(
                     xconn,
@@ -222,6 +245,7 @@ impl ImeContext {
             },
             Style::None(style) => unsafe {
                 ImeContext::create_none_ic(xconn, im.im, style, window)
+            },
             },
         }
         .ok_or(ImeContextCreationError::Null)?;

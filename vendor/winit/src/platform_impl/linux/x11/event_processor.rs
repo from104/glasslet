@@ -72,6 +72,8 @@ pub struct EventProcessor {
     pub xfiltered_modifiers: VecDeque<u8>,
     pub xmodmap: util::ModifierKeymap,
     pub is_composing: bool,
+    /// The preedit last sent (text, cursor), while composing (Glasslet patch).
+    pub ime_preedit: Option<(String, usize)>,
 }
 
 impl EventProcessor {
@@ -107,13 +109,16 @@ impl EventProcessor {
                 ImeEvent::Enabled => WindowEvent::Ime(Ime::Enabled),
                 ImeEvent::Start => {
                     self.is_composing = true;
+                    self.ime_preedit = None;
                     WindowEvent::Ime(Ime::Preedit("".to_owned(), None))
                 },
                 ImeEvent::Update(text, position) if self.is_composing => {
+                    self.ime_preedit = Some((text.clone(), position));
                     WindowEvent::Ime(Ime::Preedit(text, Some((position, position))))
                 },
                 ImeEvent::End => {
                     self.is_composing = false;
+                    self.ime_preedit = None;
                     // Issue empty preedit on `Done`.
                     WindowEvent::Ime(Ime::Preedit(String::new(), None))
                 },
@@ -1012,11 +1017,27 @@ impl EventProcessor {
                 };
                 callback(&self.target, event);
 
+                // Glasslet patch: an XIM commit comes as a key event, read
+                // after the preedit callbacks the server sent with it. A
+                // server that commits one syllable and goes on composing the
+                // next (UNIM, on-the-spot) has then already shown the new
+                // preedit: it must come back after the commit, or the text
+                // lands out of order (기현님, 2026-12-02).
+                let next = self.ime_preedit.take().filter(|(t, _)| self.is_composing && !t.is_empty() && *t != written);
                 let event =
                     Event::WindowEvent { window_id, event: WindowEvent::Ime(Ime::Commit(written)) };
-
-                self.is_composing = false;
                 callback(&self.target, event);
+                match next {
+                    Some((text, position)) => {
+                        self.ime_preedit = Some((text.clone(), position));
+                        let event = Event::WindowEvent {
+                            window_id,
+                            event: WindowEvent::Ime(Ime::Preedit(text, Some((position, position)))),
+                        };
+                        callback(&self.target, event);
+                    },
+                    None => self.is_composing = false,
+                }
             }
         }
     }

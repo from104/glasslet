@@ -323,6 +323,9 @@ pub fn show_page(app: &Shared, page: &str) {
 
 /// One-key shortcuts (CLOCK-DESIGN §3.6). True when handled.
 pub fn key(app: &Shared, k: &str) -> bool {
+    if std::env::var_os("GLASSLET_DEBUG_KEYS").is_some() {
+        eprintln!("key: {k:?}");
+    }
     let tab = app.borrow().ui.get_tab();
     match k {
         "look" => {

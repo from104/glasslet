@@ -76,7 +76,7 @@ pub struct App {
     /// The steady clock: wall time at start plus a monotonic count, for
     /// timers and stopwatches (a change of the system time does not move them).
     pub wall0: i64,
-    pub mono0: Instant,
+    pub boot0: i64,
 
     /// Ids behind the alarm list's rows ("" heading, "other:N" another app's).
     pub row_ids: Vec<String>,
@@ -98,7 +98,7 @@ pub type Shared = Rc<RefCell<App>>;
 
 impl App {
     pub fn steady(&self) -> i64 {
-        self.wall0 + self.mono0.elapsed().as_millis() as i64
+        self.wall0 + boot_ms() - self.boot0
     }
 
     pub fn toast(&mut self, text: &str, kind: i32, action: &str) {
@@ -313,6 +313,11 @@ fn beat(app: &Shared) {
         }
         a.state.last_check = now;
         a.first_tick = false;
+    }
+    // What rang is written down at once: a crash or kill right after
+    // must not ring it again on the next start.
+    if !fires.is_empty() {
+        app.borrow_mut().state_dirty = true;
     }
     for f in fires {
         ring::alarm_fired(app, f, now);
@@ -619,7 +624,7 @@ fn main() -> Result<(), slint::PlatformError> {
         player: sound::Player::new(silent),
         notes: std::sync::mpsc::channel(),
         wall0: now,
-        mono0: Instant::now(),
+        boot0: boot_ms(),
         row_ids: Vec::new(),
         selected: HashSet::new(),
         sel_anchor: None,
@@ -700,8 +705,10 @@ fn main() -> Result<(), slint::PlatformError> {
     beat(&app);
 
     // The hands and running numbers: smooth only while the window shows.
-    let frame = slint::Timer::default();
-    frame.start(slint::TimerMode::Repeated, Duration::from_millis(16), {
+    // The hands and running numbers: smooth only while the window shows;
+    // hidden, minimized or in the tray, nothing runs but the 1 s beat.
+    let frame = Rc::new(slint::Timer::default());
+    let frame_tick = {
         let weak: Weak<RefCell<App>> = Rc::downgrade(&app);
         let mut last = Instant::now();
         move || {
@@ -709,6 +716,21 @@ fn main() -> Result<(), slint::PlatformError> {
             if view::wants_frames(&app) || last.elapsed() >= Duration::from_millis(250) {
                 last = Instant::now();
                 view::frame(&app);
+            }
+        }
+    };
+    frame.start(slint::TimerMode::Repeated, Duration::from_millis(16), frame_tick);
+    let frame_gate = slint::Timer::default();
+    frame_gate.start(slint::TimerMode::Repeated, Duration::from_millis(500), {
+        let weak: Weak<RefCell<App>> = Rc::downgrade(&app);
+        let frame = frame.clone();
+        move || {
+            let Some(app) = weak.upgrade() else { return };
+            let shown = view::shown(&app);
+            if shown && !frame.running() {
+                frame.restart();
+            } else if !shown && frame.running() {
+                frame.stop();
             }
         }
     });
@@ -736,6 +758,26 @@ fn main() -> Result<(), slint::PlatformError> {
     a.state.last_check = glasslet_shell::time::now_ms();
     a.save_state();
     Ok(())
+}
+
+/// A clock that never jumps with the system time and keeps counting while
+/// the PC sleeps (a timer set before a suspend ends on time after it).
+#[cfg(target_os = "linux")]
+pub fn boot_ms() -> i64 {
+    let mut ts = libc::timespec { tv_sec: 0, tv_nsec: 0 };
+    // SAFETY: clock_gettime only writes the timespec we hand it.
+    if unsafe { libc::clock_gettime(libc::CLOCK_BOOTTIME, &mut ts) } != 0 {
+        return glasslet_shell::time::now_ms();
+    }
+    ts.tv_sec * 1000 + ts.tv_nsec / 1_000_000
+}
+
+/// Windows' and macOS's monotonic clocks keep counting through sleep.
+#[cfg(not(target_os = "linux"))]
+pub fn boot_ms() -> i64 {
+    use std::sync::OnceLock;
+    static START: OnceLock<Instant> = OnceLock::new();
+    START.get_or_init(Instant::now).elapsed().as_millis() as i64
 }
 
 pub fn dev_build(exe: &std::path::Path) -> bool {

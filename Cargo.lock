@@ -1598,6 +1598,7 @@ dependencies = [
  "glasslet-memo-core",
  "glasslet-shell",
  "glasslet-ui",
+ "libc",
  "serde_json",
  "slint",
  "slint-build",

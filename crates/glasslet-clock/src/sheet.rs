@@ -382,13 +382,18 @@ pub fn refresh(app: &Shared) {
 }
 
 /// `07:30` / `7:30` + `오전`, or `--:--` while nothing is typed.
+/// The time as Save will read it (`7` is 07:00, `730` is 07:30); while
+/// the digits are no time yet, the digits as typed.
 fn alarm_time_text(d: &Draft, h24: bool, lang: &str) -> (String, String) {
     let ampm = if h24 { String::new() } else if lang == "ko" { (if d.pm { "오후" } else { "오전" }).into() } else { (if d.pm { "PM" } else { "AM" }).into() };
     if d.digits.is_empty() {
         return ("--:--".into(), ampm);
     }
-    let p: String = format!("{:0>4}", d.digits);
-    (format!("{}:{}", &p[..2], &p[2..]), ampm)
+    if let Some((h, m)) = draft_time(d, h24) {
+        let shown = if h24 { h } else if h % 12 == 0 { 12 } else { h % 12 };
+        return (format!("{shown:02}:{m:02}"), ampm);
+    }
+    (d.digits.clone(), ampm)
 }
 
 fn timer_text(digits: &str) -> String {
@@ -875,6 +880,20 @@ pub fn wire(app: &Shared) {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn short_alarm_digits_show_what_save_stores() {
+        let d = |digits: &str| super::Draft { digits: digits.into(), ..Default::default() };
+        assert_eq!(super::alarm_time_text(&d("7"), true, "en").0, "07:00");
+        assert_eq!(super::alarm_time_text(&d("730"), true, "en").0, "07:30");
+        assert_eq!(super::alarm_time_text(&d("19"), true, "en").0, "19:00");
+        assert_eq!(super::alarm_time_text(&d("99"), true, "en").0, "99");
+        assert_eq!(super::draft_time(&d("7"), true), Some((7, 0)));
+        let mut pm = d("730");
+        pm.pm = true;
+        assert_eq!(super::draft_time(&pm, false), Some((19, 30)));
+        assert_eq!(super::alarm_time_text(&pm, false, "en"), ("07:30".into(), "PM".into()));
+    }
+
     #[test]
     fn timer_digits() {
         assert_eq!(super::timer_text("2530"), "25:30");

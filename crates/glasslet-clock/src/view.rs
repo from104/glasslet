@@ -174,6 +174,14 @@ pub fn refresh_face(app: &Shared) {
     a.ui.set_world(ModelRc::new(VecModel::from(world)));
 }
 
+/// The window is on screen (shown and not minimized).
+pub fn shown(app: &Shared) -> bool {
+    use slint::winit_030::WinitWindowAccessor;
+    let a = app.borrow();
+    let w = a.ui.window();
+    w.is_visible() && w.with_winit_window(|x| x.is_minimized() != Some(true)).unwrap_or(true)
+}
+
 /// Whether the hands or numbers should move every frame now.
 pub fn wants_frames(app: &Shared) -> bool {
     let a = app.borrow();

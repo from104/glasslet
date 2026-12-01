@@ -167,6 +167,18 @@ pub fn keep_bad(f: &Path) -> LoadError {
     }
 }
 
+/// Read another app's file: like [`load`], but a bad file is left where it
+/// is (only its owner sets it aside) and reported as `Bad(its path)`.
+pub fn read(dir: &Path, source: &str) -> Result<Vec<Item>, LoadError> {
+    let f = file(dir, source);
+    let text = match std::fs::read_to_string(&f) {
+        Ok(t) => t,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(e) => return Err(LoadError::Io(e.to_string())),
+    };
+    parse(&text).map_err(|_| LoadError::Bad(f))
+}
+
 /// Save one source's items under the folder lock, atomically.
 pub fn save(dir: &Path, source: &str, items: &[Item]) -> std::io::Result<()> {
     std::fs::create_dir_all(dir)?;
@@ -437,6 +449,8 @@ mod tests {
         let _ = std::fs::remove_dir_all(&d);
         std::fs::create_dir_all(&d).unwrap();
         std::fs::write(file(&d, "memo"), "{oops").unwrap();
+        assert!(matches!(read(&d, "memo"), Err(LoadError::Bad(_))));
+        assert!(file(&d, "memo").exists(), "a reader leaves another app's file alone");
         assert!(matches!(load(&d, "memo"), Err(LoadError::Bad(_))));
         assert!(!file(&d, "memo").exists());
         assert_eq!(load(&d, "memo"), Ok(Vec::new()));

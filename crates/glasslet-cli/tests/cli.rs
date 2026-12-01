@@ -260,3 +260,69 @@ fn corrupted_settings_file_is_not_overwritten() {
     assert_eq!(o.status.code(), Some(1));
     assert_eq!(std::fs::read_to_string(&settings).unwrap(), "{not valid json");
 }
+
+// ---------------------------------------------------------------- clock
+
+/// The clock commands with every Suite folder in a scratch place.
+fn clock(dir: &Path, args: &[&str]) -> Output {
+    Command::new(bin())
+        .arg("--config-dir")
+        .arg(dir)
+        .arg("clock")
+        .args(args)
+        .env("GLASSLET_DATA_DIR", dir.join("data"))
+        .env("GLASSLET_STATE_DIR", dir.join("state"))
+        .env("GLASSLET_MEMO_DIR", dir.join("memo"))
+        .output()
+        .expect("run glasslet-cli clock")
+}
+
+#[test]
+fn clock_alarm_add_ls_rm_restore() {
+    let t = TempDir::new("clock-alarm");
+    let out = clock(t.path(), &["--json", "alarm", "add", "07:30", "--label", "wake", "--days", "mon-fri", "--skip-holidays"]);
+    assert_eq!(out.status.code(), Some(0), "{}", String::from_utf8_lossy(&out.stderr));
+    let v: Value = serde_json::from_slice(&out.stdout).unwrap();
+    // The saved format's names (CLOCK-DESIGN §7), pinned.
+    for k in ["id", "at", "title", "rrule", "time", "tz", "start", "lunar", "skip_holidays", "skip_next", "on", "sound", "snooze", "memo", "next"] {
+        assert!(v.get(k).is_some(), "missing {k} in {v}");
+    }
+    assert_eq!(v["time"], "07:30");
+    assert_eq!(v["rrule"], "FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR");
+    let id = v["id"].as_str().unwrap().to_string();
+
+    let ls: Value = serde_json::from_slice(&clock(t.path(), &["--json", "alarm", "ls"]).stdout).unwrap();
+    assert_eq!(ls.as_array().unwrap().len(), 1);
+
+    assert_eq!(clock(t.path(), &["alarm", "rm", &id[..5]]).status.code(), Some(0));
+    let ls: Value = serde_json::from_slice(&clock(t.path(), &["--json", "alarm", "ls"]).stdout).unwrap();
+    assert!(ls.as_array().unwrap().is_empty());
+    assert_eq!(clock(t.path(), &["alarm", "restore", &id]).status.code(), Some(0));
+    let ls: Value = serde_json::from_slice(&clock(t.path(), &["--json", "alarm", "ls"]).stdout).unwrap();
+    assert_eq!(ls.as_array().unwrap().len(), 1);
+}
+
+#[test]
+fn clock_exit_codes() {
+    let t = TempDir::new("clock-exit");
+    // 2: bad usage.
+    assert_eq!(clock(t.path(), &["alarm", "add", "25:99"]).status.code(), Some(2));
+    assert_eq!(clock(t.path(), &["bogus"]).status.code(), Some(2));
+    assert_eq!(clock(t.path(), &["now", "--format", "%H"]).status.code(), Some(2));
+    // 1: an error (no such alarm).
+    assert_eq!(clock(t.path(), &["alarm", "on", "zzzz"]).status.code(), Some(1));
+    // 3: the command needs a running Clock.
+    assert_eq!(clock(t.path(), &["timer", "start", "5m"]).status.code(), Some(3));
+}
+
+#[test]
+fn clock_lunar_and_holidays() {
+    let t = TempDir::new("clock-lunar");
+    let out = clock(t.path(), &["--json", "lunar", "2026-09-25"]);
+    let v: Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!((v["lunar"]["month"].as_u64(), v["lunar"]["day"].as_u64()), (Some(8), Some(15)), "2026 추석");
+    let out = clock(t.path(), &["lunar", "--to-solar", "1.1", "--year", "2027"]);
+    assert_eq!(String::from_utf8_lossy(&out.stdout).trim(), "2027-02-07");
+    let h: Value = serde_json::from_slice(&clock(t.path(), &["--json", "holidays", "--year", "2026"]).stdout).unwrap();
+    assert!(h.as_array().unwrap().iter().any(|x| x["date"] == "2026-06-03"));
+}

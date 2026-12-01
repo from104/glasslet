@@ -175,13 +175,14 @@ pub struct Other {
     pub at: i64,
 }
 
-/// Memo's, Day's and Todo's reminders, soonest first. Bad files are kept
-/// aside by `reminders::load`, and reported in the second list.
+/// Memo's, Day's and Todo's reminders, soonest first. Bad files are
+/// reported in the second list (and left for their owner).
 pub fn others(p: &Paths) -> (Vec<Other>, Vec<String>) {
     let mut out = Vec::new();
     let mut bad = Vec::new();
     for src in ["memo", "day", "todo"] {
-        match reminders::load(&p.reminders, src) {
+        // Read only: a bad file is its owner's to set aside.
+        match reminders::read(&p.reminders, src) {
             Ok(items) => out.extend(items.into_iter().filter_map(|item| Some(Other { source: src.into(), at: item.at_ms()?, item }))),
             Err(LoadError::Bad(f)) => bad.push(f.display().to_string()),
             Err(LoadError::Io(_)) => {}

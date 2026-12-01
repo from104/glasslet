@@ -33,7 +33,7 @@ pub fn next_of(path: &str) -> Option<i64> {
     let now = glasslet_shell::time::now_ms();
     let d = dir()?;
     let own = load().into_iter().filter(|i| i.id == path).filter_map(|i| i.at_ms()).filter(|t| *t > now - 60_000);
-    let clock = reminders::load(&d, "clock")
+    let clock = reminders::read(&d, "clock")
         .unwrap_or_default()
         .into_iter()
         .filter(|i| i.open.as_ref().is_some_and(|o| o.app == "memo" && o.id == path))
@@ -134,4 +134,36 @@ pub fn later_day(t: i64) -> bool {
     let now = glasslet_shell::time::now_ms();
     let d = |x: i64| (x + glasslet_shell::time::local_offset_secs(x / 1000) * 1000).div_euclid(86_400_000);
     d(t) > d(now)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn follows_the_memo_and_the_trash() {
+        let d = std::env::temp_dir().join(format!("glasslet-memo-remind-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        // SAFETY: the only test in this binary that reads the variable.
+        unsafe { std::env::set_var("GLASSLET_DATA_DIR", &d) };
+        let at = glasslet_shell::time::now_ms() + 3_600_000;
+        set("a.md", "A", at);
+        set("work/b.md", "B", at);
+        assert!(next_of("a.md").is_some());
+        // Moved onto a board, then the board renamed.
+        moved("a.md", "work/a.md");
+        assert!(next_of("a.md").is_none() && next_of("work/a.md").is_some());
+        moved("work", "job");
+        assert!(next_of("job/a.md").is_some() && next_of("job/b.md").is_some());
+        // To the trash and back with Undo (to another name).
+        trashed("job/b.md");
+        assert!(next_of("job/b.md").is_none());
+        untrashed("job/b.md", "job/b 2.md");
+        assert!(next_of("job/b 2.md").is_some());
+        let items = load();
+        assert!(items.iter().all(|i| i.open.as_ref().is_some_and(|o| o.id == i.id)), "open follows the id");
+        assert!(remove("job/a.md"));
+        assert_eq!(load().len(), 1);
+        let _ = std::fs::remove_dir_all(&d);
+    }
 }

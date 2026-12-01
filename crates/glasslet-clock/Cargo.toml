@@ -17,3 +17,7 @@ slint = { version = "1.19", default-features = false, features = ["std", "compat
 [build-dependencies]
 slint-build = "1.19"
 winresource = "0.1"
+
+# CLOCK_BOOTTIME for timers across a suspend; already in the tree via winit.
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"

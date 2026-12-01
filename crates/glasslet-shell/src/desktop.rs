@@ -3,6 +3,12 @@
 //! there to show a tray icon. Elsewhere these do nothing.
 
 use std::sync::mpsc::Sender;
+#[cfg(all(unix, not(target_os = "macos")))]
+use std::sync::Mutex;
+
+/// Shown notifications by the caller's tag, to close them later.
+#[cfg(all(unix, not(target_os = "macos")))]
+static SHOWN: Mutex<Vec<(String, u32)>> = Mutex::new(Vec::new());
 
 /// A notification's button was pressed (`action`), or it was closed
 /// (`action` = ""). `tag` is what the caller gave.
@@ -33,10 +39,14 @@ async fn notify_async(app: String, icon: String, summary: String, body: String, 
     let invoked = proxy.receive_signal("ActionInvoked").await?;
     let closed = proxy.receive_signal("NotificationClosed").await?;
     let mut hints: HashMap<&str, Value> = HashMap::new();
-    // Critical: stays until answered (alarms).
-    hints.insert("urgency", Value::U8(2));
+    // Normal: the app's own window is where it is answered; the desktop
+    // lets this one go by itself, and the app closes it when answered.
+    hints.insert("urgency", Value::U8(1));
     hints.insert("category", Value::from("x-glasslet.alarm"));
     let id: u32 = proxy.call("Notify", &(app.as_str(), 0u32, icon.as_str(), summary.as_str(), body.as_str(), &actions, hints, -1i32)).await?;
+    if let Ok(mut v) = SHOWN.lock() {
+        v.push((tag.clone(), id));
+    }
     let Some(reply) = reply else { return Ok(()) };
     // Both signals in one stream: (closed?, message).
     let mut both = futures_util::stream::select(invoked.map(|m| (false, m)), closed.map(|m| (true, m)));
@@ -57,11 +67,38 @@ async fn notify_async(app: String, icon: String, summary: String, body: String, 
             break;
         }
     }
+    if let Ok(mut v) = SHOWN.lock() {
+        v.retain(|(_, n)| *n != id);
+    }
     Ok(())
 }
 
-/// Close notifications this app showed with `notify` is not tracked: the
-/// desktop drops them when the app answers in its own window.
+/// Close the notification shown with `tag` (it was answered in the app).
+#[cfg(all(unix, not(target_os = "macos")))]
+pub fn close(tag: &str) {
+    let ids: Vec<u32> = SHOWN.lock().map(|mut v| {
+        let ids = v.iter().filter(|(t, _)| t == tag).map(|(_, n)| *n).collect();
+        v.retain(|(t, _)| t != tag);
+        ids
+    }).unwrap_or_default();
+    if ids.is_empty() {
+        return;
+    }
+    let _ = std::thread::Builder::new().name("glasslet-notify-close".into()).spawn(move || {
+        let _ = zbus::block_on(async move {
+            let conn = zbus::Connection::session().await?;
+            let proxy = zbus::Proxy::new(&conn, "org.freedesktop.Notifications", "/org/freedesktop/Notifications", "org.freedesktop.Notifications").await?;
+            for id in ids {
+                let _: zbus::Result<()> = proxy.call("CloseNotification", &(id,)).await;
+            }
+            zbus::Result::Ok(())
+        });
+    });
+}
+
+#[cfg(not(all(unix, not(target_os = "macos"))))]
+pub fn close(_tag: &str) {}
+
 #[cfg(not(all(unix, not(target_os = "macos"))))]
 pub fn notify(_app: &str, _icon: &str, _summary: &str, _body: &str, _actions: &[(&str, &str)], _tag: &str, _reply: Option<Sender<Answer>>) {}
 

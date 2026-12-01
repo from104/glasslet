@@ -239,6 +239,8 @@ pub fn act(app: &Shared, what: &str, key: &str) {
         let Some(i) = i else { return };
         a.ringing.remove(i)
     };
+    // Answered here: its desktop notification goes too.
+    glasslet_shell::desktop::close(&r.key);
     {
         let mut a = app.borrow_mut();
         match what {

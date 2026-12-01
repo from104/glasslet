@@ -159,7 +159,9 @@ fn now(ctx: &Ctx, args: &[String]) -> CliResult<()> {
     let mut a = args.to_vec();
     let zones = take_all(&mut a, "--tz")?;
     let with_lunar = take_flag(&mut a, "--lunar");
-    let _format = take_opt(&mut a, "--format")?;
+    if take_opt(&mut a, "--format")?.is_some() {
+        return Err(CliError::usage("--format is not supported yet; use --json"));
+    }
     no_more(&a)?;
     let t = now_ms();
     let mut list = vec![String::new()];

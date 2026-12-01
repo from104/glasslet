@@ -916,9 +916,8 @@ export component ClockWindow inherits Window {
                         accent: root.tint.accent;
                         chose(id) => { root.setting(id); }
                     }
-                    if root.page == "trash": VerticalLayout {
-                        width: parent.width;
-                        height: parent.height;
+                    if root.page == "trash": Rectangle {
+                      VerticalLayout {
                         spacing: 6px;
                         HorizontalLayout {
                             alignment: end;
@@ -968,16 +967,18 @@ export component ClockWindow inherits Window {
                                 }
                             }
                             ScrollHint { x: tr-flick.width - 4px; view-height: tr-flick.height; content-height: tr-flick.content-height; content-y: tr-flick.content-y; }
-                            if root.trash.length == 0: Text {
-                                y: 24px;
-                                width: parent.width;
-                                text: @tr("The trash is empty.");
-                                color: Look.fg.with-alpha(0.565);
-                                font-size: 13px;
-                                horizontal-alignment: center;
-                            }
                         }
                     }
+                      if root.trash.length == 0: Text {
+                        y: 40px;
+                        width: parent.width;
+                        text: @tr("The trash is empty.");
+                        color: Look.fg.with-alpha(0.565);
+                        font-size: 13px;
+                        horizontal-alignment: center;
+                      }
+                    }
+
                     if root.page == "help": Rectangle {
                         help-flick := Flickable {
                             width: parent.width;

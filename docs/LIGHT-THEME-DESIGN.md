@@ -109,3 +109,11 @@ Memo 코르크판(`board.slint`의 갈색 `#8a6a46`…)과 메모지 색은 **�
   노랑 `#fff7d1`, 초록 `#e4f9e0`, 분홍 `#ffe4f1`, 보라 `#f2e6ff`, 파랑 `#e2f1ff`, 회색 `#f3f2f1`.
   짝: autumn·ember → 노랑, forest·default·lagoon → 초록, azalea → 분홍, amethyst·aurora → 보라, ocean·dusk → 파랑, slate → 회색, grey → 조금 짙은 회색 `#ebeae8`(스티커 메모의 차콜은 어두운 색이라 라이트에 맞지 않아 뺐다), highcontrast → 흰색.
 - 빛 번짐은 라이트에서 끈다(종이는 평평). 동심원을 잠깐 넣었다가 기현님 지시로 뺐다(2026-12-01).
+
+## 12. 틴트 여섯 개로 통일 (2026-12-01, 기현님)
+
+- Calc와 Memo가 같은 여섯 틴트를 쓴다: autumn·forest·azalea·amethyst·ocean·grey. 회색 계열(slate·grey)은 grey 하나로 합쳤다.
+- 이름 목록은 `glasslet_shell::tint::TINTS` 한 곳, 색은 `Tints.all`(base.slint) 한 곳. 순서가 같다(Calc는 색인으로 고른다).
+- 없어진 틴트는 라이트 종이 색이 같던 틴트로 옮긴다(`tint::canonical`): aurora→amethyst, ember→autumn, lagoon·default→forest, dusk→ocean, slate·highcontrast→grey. 위 §11의 aurora·highcontrast 예시는 기록으로만 남는다.
+- Calc는 이제 틴트를 이름으로 저장한다(`glasslet.tint: "ocean"`). 예전 파일의 숫자는 옛 13개 순서로 읽어 옮긴다. 새 Calc는 아이콘 색인 amethyst로 시작한다.
+- 고대비 틴트도 빠졌다. 고대비가 필요하면 데스크톱 고대비 설정을 따르게 하는 것이 맞다(앱 안 대체물 금지 원칙).

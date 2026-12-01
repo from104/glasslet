@@ -8,7 +8,7 @@ records what that means and where each piece lives.
 
 | Memo window | Board | Stored |
 |---|---|---|
-| Colour (7 tints) on the palette button | Cork + the same 7 tints, same `ColourBar` | `board.json` `bg` (travels with the folder) |
+| Colour (6 tints) on the palette button | Cork + the same 6 tints, same `ColourBar` | `board.json` `bg` (travels with the folder) |
 | Glass opacity 50–100 % | Same slider | `settings.json` `board.alpha` (this machine) |
 | Always on top (pin) | Pin button in the header | `settings.json` `board.onTop` |
 | Right press menu | Card menu, empty-cork menu (now with Select all, Color and opacity) | — |

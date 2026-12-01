@@ -8,6 +8,7 @@ pub mod drag;
 pub mod look;
 pub mod paths;
 pub mod time;
+pub mod tint;
 #[cfg(feature = "window")]
 pub mod window;
 

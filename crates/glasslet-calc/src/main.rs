@@ -1638,11 +1638,8 @@ fn apply_lang(app: &App, ui: &AppWindow) {
     ui.set_tint_names(ModelRc::new(VecModel::from(names)));
 }
 
-/// Tint names as shown, in `format::TINTS` order (QCalc's theme names).
-const TINT_NAMES: [&str; 13] = [
-    "Aurora", "Ember", "Lagoon", "Dusk", "Sprout", "Azalea", "Autumn", "Forest", "Ocean", "Amethyst", "Slate", "Grey",
-    "High contrast",
-];
+/// Tint names as shown, in `format::TINTS` order (Memo's names too).
+const TINT_NAMES: [&str; 6] = ["Autumn", "Forest", "Azalea", "Amethyst", "Ocean", "Grey"];
 
 /// A value as decimal text, rounded to the engine's 64 digits.
 fn to_64(v: &glasslet_calc_core::BigDecimal) -> String {
@@ -1779,9 +1776,9 @@ rows.push((keys.join(" "), format!("{} · {}", k.label, t(k.spoken))));
                 .iter()
                 .enumerate()
                 .filter(|(_, n)| hit(n, ""))
-                .map(|(i, n)| item(&i.to_string(), n, if i < 4 { "Glasslet" } else { t("from QCalc") }))
+                .map(|(i, n)| item(&i.to_string(), n, t(TINT_NAMES[i])))
                 .collect(),
-            app.prefs.tint.rem_euclid(13).to_string(),
+            app.prefs.tint.rem_euclid(glasslet_calc_core::format::TINTS.len() as i32).to_string(),
         ),
         Pick::CurFrom | Pick::CurTo => (
             t(if pick == Pick::CurFrom { "From" } else { "To" }).into(),
@@ -1937,7 +1934,7 @@ fn settings_rows(app: &App) -> Vec<(&'static str, &'static str, String)> {
     let scope = if p.per_mode { format!(" ({})", app.mode().name()) } else { String::new() };
     vec![
         ("lang", "Language", lang_label(&p.language)),
-        ("tint", "Tint", glasslet_calc_core::format::TINTS[p.tint.rem_euclid(13) as usize].to_string()),
+        ("tint", "Tint", p.tint_name().to_string()),
         ("look", "Light or dark", t(LOOK_WORDS[glasslet_shell::look::current().0.clamp(0, 2) as usize]).into()),
         ("per-mode", "Number format per mode", on(p.per_mode)),
         ("grouping", "Group digits", on(f.use_grouping) + &scope),

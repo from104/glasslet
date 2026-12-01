@@ -3241,7 +3241,7 @@ fn wire_board(app: &Shared, ui: &BoardWindow) {
                 // All take the tint after the pressed card's.
                 "tint" => {
                     let cur = app.borrow_mut().card_tint(&target);
-                    let k = glasslet_memo_core::TINTS.iter().position(|t| *t == cur).map_or(0, |k| (k + 1) % 7);
+                    let k = glasslet_memo_core::TINTS.iter().position(|t| *t == cur).map_or(0, |k| (k + 1) % glasslet_memo_core::TINTS.len());
                     let all = board_targets(&app.borrow(), &target);
                     for p in &all {
                         let open = app.borrow().win_of(p).map(|i| app.borrow().wins[i].id);
@@ -3565,7 +3565,7 @@ fn main() -> Result<(), slint::PlatformError> {
     };
     let tints: Vec<Tint> = list.global::<Tints>().get_all().iter().collect();
     let memo_tints: Vec<Tint> = glasslet_memo_core::TINTS.iter().map(|n| view::tint_named(&tints, n)).collect();
-    list.set_tint(view::tint_named(&tints, "slate"));
+    list.set_tint(view::tint_named(&tints, "grey"));
     list.set_motion(prefs.motion);
     if let Some((w, h)) = prefs.list.size {
         list.window().set_size(slint::LogicalSize::new(w as f32, h as f32));

@@ -48,7 +48,10 @@ impl Card {
             w: num("w", CARD_W).max(60.0),
             h: num("h", CARD_H).max(40.0),
             z: o.get("z").and_then(Value::as_i64).unwrap_or(0),
-            tint: text("tint", crate::DEFAULT_TINT),
+            tint: {
+                let t = text("tint", crate::DEFAULT_TINT);
+                glasslet_shell::tint::canonical(&t).map_or(t, Into::into)
+            },
             view: text("view", "source"),
             other,
         })
@@ -126,7 +129,7 @@ impl Board {
     /// the memo tints. A value this version does not know (a later
     /// background) is kept in the file and shown as cork.
     pub fn bg_tint(&self) -> Option<&'static str> {
-        crate::TINTS.iter().copied().find(|t| *t == self.bg)
+        glasslet_shell::tint::canonical(&self.bg)
     }
 
     /// The highest z, so a card brought forward goes above all others.

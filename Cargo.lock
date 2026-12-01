@@ -1567,6 +1567,7 @@ name = "glasslet-calc-core"
 version = "0.2.2"
 dependencies = [
  "bigdecimal",
+ "glasslet-shell",
  "serde_json",
 ]
 

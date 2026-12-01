@@ -14,7 +14,7 @@ Each memo is a small glass window that stays where you left it, also after a res
 - **Boards.** A board is a sub-folder shown as a cork board of cards, with zoom. *Put on a board* moves the file there; *Move to the desktop* moves it back. A board is a big memo window: its own colour (cork or a memo tint, kept in the folder), glass opacity and always on top. Pick several cards (Ctrl/Shift+click, Ctrl+A) to move, open, colour or delete them together.
 - **Trash.** A delete goes to the trash with an Undo toast and `Ctrl+Z`; the trash page restores.
 - **Safe with other editors.** Memo never rewrites a file it did not change, and notices when another program changes one.
-- **Seven tints**, a tray icon (closing every window leaves Memo there), Korean and English.
+- **Six tints** (the same as Calc's), a tray icon (closing every window leaves Memo there), Korean and English.
 
 Memos have no names: the file name is an id. *Save as* makes a named copy.
 

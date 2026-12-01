@@ -17,9 +17,9 @@ pub use board::{Board, Card};
 pub use prefs::{MemoPrefs, Prefs, WinState};
 pub use store::{Memo, Store};
 
-/// The seven tints a memo can take (Sticky Notes has seven colours, one of
-/// them dark): names from Glasslet's glass tints (`Tints` in glasslet-ui).
-pub const TINTS: [&str; 7] = ["autumn", "forest", "azalea", "amethyst", "ocean", "slate", "grey"];
+/// The six tints a memo can take: the Suite's, shared with Calc
+/// (`Tints` in glasslet-ui). An old "slate" reads as grey.
+pub use glasslet_shell::tint::TINTS;
 
 /// The tint of a new memo with no other to follow.
 pub const DEFAULT_TINT: &str = "autumn";

@@ -210,6 +210,7 @@ pub fn strings(items: &[&str]) -> ModelRc<SharedString> {
 }
 
 pub fn tint_named(all: &[Tint], name: &str) -> Tint {
+    let name = glasslet_shell::tint::canonical(name).unwrap_or(name);
     all.iter().find(|t| t.name == name).or_else(|| all.first()).cloned().unwrap_or_default()
 }
 

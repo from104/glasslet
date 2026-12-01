@@ -17,12 +17,11 @@ use crate::radix;
 use crate::units;
 use crate::{DISPLAY_DIGITS, Record, RecordKind};
 
-/// Glass tints, in the view's order: Glasslet's four, then QCalc's nine
-/// themes (so a QCalc `themes.currentTheme` picks the same look).
-pub const TINTS: [&str; 13] = [
-    "aurora", "ember", "lagoon", "dusk", "default", "azalea", "autumn", "forest", "ocean", "amethyst", "slate", "grey",
-    "highcontrast",
-];
+/// Glass tints, in the view's order: the Suite's six, shared with Memo.
+pub use glasslet_shell::tint::TINTS;
+
+/// The tint a new Calc starts with (its icon's colour).
+pub const DEFAULT_TINT: i32 = 3;
 
 /// QCalc `DECIMAL_PLACES`: setting level → places (−1 = as many as needed).
 pub const DECIMAL_PLACES: [i32; 7] = [-1, 0, 2, 4, 6, 8, 16];
@@ -304,7 +303,7 @@ impl Default for Prefs {
             record_font_size: 1,
             shift_locked: false,
             memory: None,
-            tint: 0,
+            tint: DEFAULT_TINT,
             window: None,
             window_pos: None,
             history_open: false,
@@ -351,6 +350,11 @@ impl std::fmt::Display for SettingsError {
 }
 
 impl Prefs {
+    /// The tint's name (saved by name, so the list can change).
+    pub fn tint_name(&self) -> &'static str {
+        TINTS[self.tint.rem_euclid(TINTS.len() as i32) as usize]
+    }
+
     /// Read a Glasslet settings file or a QCalc settings export. Missing
     /// keys keep their current value. Records inside (QCalc `calc.records`)
     /// come back separately, newest first.
@@ -402,7 +406,7 @@ impl Prefs {
         if let Some(m) = get(&v, &["calc", "memory"]) {
             self.memory = m.as_str().filter(|s| !s.is_empty()).map(Into::into);
         }
-        if let Some(i) = get(&v, &["themes", "currentTheme"]).and_then(Value::as_str).and_then(|t| TINTS.iter().position(|n| *n == t)) {
+        if let Some(i) = get(&v, &["themes", "currentTheme"]).and_then(Value::as_str).and_then(glasslet_shell::tint::index) {
             self.tint = i as i32;
         }
         if let Some(m) = get(&v, &["ui", "currentTab"]).and_then(Value::as_str).and_then(Mode::from_name) {
@@ -471,8 +475,11 @@ impl Prefs {
             }
         }
         if let Some(g) = v.get("glasslet") {
-            if let Some(t) = int(g.get("tint")) {
-                self.tint = t as i32;
+            // A name since the six tints; an index into the old thirteen before.
+            let old = |i: i64| glasslet_shell::tint::OLD_CALC_TINTS.get(usize::try_from(i).ok()?).copied();
+            let name = g.get("tint").and_then(|t| t.as_str().or_else(|| old(t.as_i64()?)));
+            if let Some(i) = name.and_then(glasslet_shell::tint::index) {
+                self.tint = i as i32;
             }
             if let (Some(w), Some(h)) = (int(g.get("width")), int(g.get("height"))) {
                 self.window = Some((w.clamp(200, 10_000) as u32, h.clamp(200, 10_000) as u32));
@@ -513,7 +520,7 @@ impl Prefs {
             calc.insert("records".into(), Value::Array(rs.iter().map(record_to_json).collect()));
         }
         let mut g = Map::new();
-        g.insert("tint".into(), json!(self.tint));
+        g.insert("tint".into(), json!(self.tint_name()));
         g.insert("historyOpen".into(), json!(self.history_open));
         if !self.formula_draft.is_empty() {
             g.insert("formulaDraft".into(), json!(self.formula_draft));
@@ -551,7 +558,7 @@ impl Prefs {
             },
             "calc": Value::Object(calc),
             "ui": { "currentTab": self.mode.name() },
-            "themes": { "currentTheme": TINTS[self.tint.rem_euclid(TINTS.len() as i32) as usize] },
+            "themes": { "currentTheme": self.tint_name() },
             "currency": {
                 "sourceCurrency": self.currency.source,
                 "targetCurrency": self.currency.target,
@@ -750,6 +757,23 @@ mod tests {
         assert_eq!(p.format.grouping_unit, 3);
         p.per_mode = false;
         assert!(p.format_for(Mode::Standard).use_grouping);
+    }
+
+    #[test]
+    fn old_tints_move_to_the_six() {
+        let mut p = Prefs::default();
+        assert_eq!(p.tint_name(), "amethyst");
+        p.merge_json(r#"{"glasslet":{"tint":10}}"#).unwrap(); // slate
+        assert_eq!(p.tint_name(), "grey");
+        p.merge_json(r#"{"glasslet":{"tint":8}}"#).unwrap(); // ocean
+        assert_eq!(p.tint_name(), "ocean");
+        p.merge_json(r#"{"glasslet":{"tint":"forest"}}"#).unwrap();
+        assert_eq!(p.tint_name(), "forest");
+        p.merge_json(r#"{"settings":{},"themes":{"currentTheme":"default"}}"#).unwrap(); // QCalc's green
+        assert_eq!(p.tint_name(), "forest");
+        let mut q = Prefs::default();
+        q.merge_json(&p.to_json(None)).unwrap();
+        assert_eq!(q.tint_name(), "forest");
     }
 
     #[test]

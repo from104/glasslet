@@ -439,7 +439,18 @@ pub fn refresh_alarms(app: &Shared) {
     if cur >= rows.len() as i32 {
         a.ui.set_current(rows.len() as i32 - 1);
     }
-    a.ui.set_alarms(ModelRc::new(VecModel::from(rows)));
+    // Same number of rows: change them in place, so a row being clicked
+    // (a double-click on it) is not made anew between the two presses.
+    let cur = a.ui.get_alarms();
+    if cur.row_count() == rows.len() && !rows.is_empty() {
+        for (i, r) in rows.into_iter().enumerate() {
+            if cur.row_data(i).as_ref() != Some(&r) {
+                cur.set_row_data(i, r);
+            }
+        }
+    } else {
+        a.ui.set_alarms(ModelRc::new(VecModel::from(rows)));
+    }
     a.row_ids = ids;
 }
 
@@ -548,6 +559,8 @@ pub fn undo(app: &Shared) -> bool {
                 let _ = store::save_cities(&a.paths, &a.world);
             }
         }
+        // The toast that offered this Undo goes.
+        a.toasts.iter_mut().filter(|x| x.toast.action == "undo").for_each(|x| x.toast.leaving = true);
         a.toast(t("Undone"), 0, "");
     }
     refresh_all(app);

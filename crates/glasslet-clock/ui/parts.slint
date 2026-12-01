@@ -99,7 +99,7 @@ export component AlarmLine inherits Rectangle {
     accessible-action-default => { root.open(); }
     height: 58px;
     border-radius: 12px;
-    background: item.selected ? tint.accent.with-alpha(ta.has-hover ? 0.36 : 0.28) : ta.pressed ? Look.fg.with-alpha(0.18) : ta.has-hover || current ? Look.fg.with-alpha(0.122) : Look.fg.with-alpha(0.059);
+    background: item.selected ? tint.accent.with-alpha(ta.has-hover ? 0.48 : 0.4) : ta.pressed ? Look.fg.with-alpha(0.18) : ta.has-hover || current ? Look.fg.with-alpha(0.122) : Look.fg.with-alpha(0.059);
     border-width: 1px;
     border-color: item.selected ? tint.accent.with-alpha(0.9) : current ? tint.accent.with-alpha(0.7) : Look.fg.with-alpha(0.102);
     animate background, border-color { duration: Motion.on ? 110ms : 0ms; }

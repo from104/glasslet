@@ -139,7 +139,10 @@ export component SettingsPage inherits Rectangle {
     callback chose(string);
     // The rows' whole height (to embed the page in a scrolled sheet).
     out property <length> content-height: col.preferred-height;
+    // False inside a sheet that scrolls itself: the wheel goes to the sheet.
+    in property <bool> scrolls: true;
     fl := Flickable {
+        interactive: root.scrolls;
         content-height: col.preferred-height;
         col := VerticalLayout {
             alignment: start;

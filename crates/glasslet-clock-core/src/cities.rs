@@ -273,9 +273,11 @@ fn is_initial(c: char) -> bool {
     ('ㄱ'..='ㅎ').contains(&c)
 }
 
-/// The first city of a zone.
+/// The city a zone is named after (Europe/London → London), else the
+/// first city in it.
 pub fn by_tz(tz: &str) -> Option<&'static City> {
-    CITIES.iter().find(|c| c.tz == tz)
+    let last = tz.rsplit('/').next().unwrap_or(tz).replace('_', " ");
+    CITIES.iter().find(|c| c.tz == tz && c.en == last).or_else(|| CITIES.iter().find(|c| c.tz == tz))
 }
 
 /// A name for a zone: the city's, else the last part of the id.
@@ -310,5 +312,7 @@ mod tests {
         assert!(search("Asia/Kolkata").iter().any(|c| c.country_en == "India"));
         assert!(search("new").iter().take(3).all(|c| c.en.to_lowercase().starts_with("new") || c.country_en.starts_with("New")));
         assert_eq!(name_of("Etc/GMT+5", "en"), "GMT+5");
+        assert_eq!(name_of("Europe/London", "ko"), "런던");
+        assert_eq!(name_of("Asia/Seoul", "en"), "Seoul");
     }
 }

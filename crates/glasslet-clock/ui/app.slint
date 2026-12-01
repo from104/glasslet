@@ -99,7 +99,7 @@ export component RingWindow inherits Window {
     background: transparent;
     always-on-top: true;
     width: 340px;
-    height: root.items.length > 1 && root.expanded ? 300px + min(4, root.items.length - 1) * 40px : 300px;
+    height: root.items.length > 1 && root.expanded ? 250px + min(4, root.items.length - 1) * 40px : 250px;
     in property <Tint> tint: Tints.all[0];
     in property <float> glass-alpha: 0.94;
     in property <[RingItem]> items;
@@ -116,6 +116,7 @@ export component RingWindow inherits Window {
     // Breathing glow, 2 s; still when motion is off.
     property <float> breath: Motion.on && root.motion ? (1 - Math.cos(animation-tick() / 2s * 360deg)) / 2 : 0.5;
     init => { Motion.on = root.motion; }
+    forward-focus: ring-keys;
 
     GlassPanel {
         tint: root.tint;
@@ -124,7 +125,7 @@ export component RingWindow inherits Window {
             border-radius: 18px;
             background: root.tint.accent.with-alpha(0.08 + 0.12 * root.breath);
         }
-        FocusScope {
+        ring-keys := FocusScope {
             key-pressed(e) => {
                 if (!root.armed) { return accept; }
                 if (e.text == Key.Return) { return root.key("dismiss") ? accept : reject; }
@@ -363,9 +364,11 @@ export component ClockWindow inherits Window {
     changed motion => { Motion.on = root.motion; }
     public function focus-keys() { keys.focus(); }
     public function focus-search() { if (root.tab == 1) { search.focus-field(); } }
-    public function focus-sheet() { if (root.sheet == "alarm" || root.sheet == "timer") { sheet-keys.focus(); } }
+    public function focus-sheet() { if (root.sheet == "city" || root.sheet == "memo") { pick-search.focus-field(); } else if (root.sheet == "label") { label-field.focus(); } else { sheet-keys.focus(); } }
     changed confirm-id => { if (confirm-id != "") { confirm.focus-keys(); } }
 
+    // Back to the keys of what is showing: the sheet, else the window.
+    function refocus() { if (root.sheet != "") { sheet-keys.focus(); } else { keys.focus(); } }
     // A press on the title row or an empty edge closes the pop-ups.
     function dismiss-popups() {
         if (root.menu-open || root.popup-open || root.glass-open) {
@@ -403,6 +406,7 @@ export component ClockWindow inherits Window {
                     if (e.text.to-lowercase() == "f") { return root.key("search") ? accept : reject; }
                     return reject;
                 }
+                if (root.sheet != "" && e.text == Key.Return) { root.sheet-done(true); return accept; }
                 if (root.page != "" || root.sheet != "") { return reject; }
                 if (e.text == Key.LeftArrow) { return root.key("tab-prev") ? accept : reject; }
                 if (e.text == Key.RightArrow) { return root.key("tab-next") ? accept : reject; }
@@ -531,7 +535,7 @@ export component ClockWindow inherits Window {
                                 }
                             }
                         }
-                        property <length> foot: (root.digital != "" ? 34px : 0px) + (root.today-line != "" ? 20px : 0px) + (root.world.length > 0 && !root.compact ? 104px : 0px) + (root.compact ? 0px : 12px);
+                        property <length> foot: (root.digital != "" ? 34px : 0px) + (root.today-line != "" ? 20px : 0px) + (root.world.length > 0 && !root.compact ? 116px : 0px) + (root.compact ? 0px : 12px);
                         property <length> face: max(80px, min(parent.width - 24px, parent.height - foot - 12px));
                         face := ClockFace {
                             x: (parent.width - self.width) / 2;
@@ -571,13 +575,13 @@ export component ClockWindow inherits Window {
                             }
                             // World clocks: small faces in a row, scroll sideways.
                             if root.world.length > 0 && !root.compact: Rectangle {
-                                height: 98px;
+                                height: 110px;
                                 wf := Flickable {
-                                    content-width: max(self.width, root.world.length * 80px);
+                                    content-width: max(self.width, root.world.length * 92px);
                                     HorizontalLayout {
-                                        alignment: root.world.length * 80px < wf.width ? center : start;
+                                        alignment: root.world.length * 92px < wf.width ? center : start;
                                         for w in root.world: Rectangle {
-                                            width: 80px;
+                                            width: 92px;
                                             accessible-role: list-item;
                                             accessible-label: w.name + " " + w.time + " " + w.offset;
                                             TouchArea {
@@ -595,7 +599,8 @@ export component ClockWindow inherits Window {
                                                     ClockFace { width: 50px; small: true; night: w.night; tint: root.tint; hours: w.hours; minutes: w.minutes; show-seconds: false; }
                                                 }
                                                 Text { text: w.name; color: Look.fg.with-alpha(0.85); font-size: 11px; horizontal-alignment: center; overflow: elide; }
-                                                Text { text: w.time + " " + w.offset + (w.day != "" ? " · " + w.day : ""); color: Look.fg.with-alpha(0.6); font-size: 10px; horizontal-alignment: center; overflow: elide; }
+                                                Text { text: w.time; color: Look.fg.with-alpha(0.75); font-size: 10px; horizontal-alignment: center; overflow: elide; }
+                                                Text { text: w.offset + (w.day != "" ? " · " + w.day : ""); color: Look.fg.with-alpha(0.55); font-size: 10px; horizontal-alignment: center; overflow: elide; }
                                             }
                                         }
                                     }
@@ -713,6 +718,7 @@ export component ClockWindow inherits Window {
                         if root.timer-sel >= 0 && root.timer-sel < root.timers.length: VerticalLayout {
                             property <TimerCard> c: root.timers[root.timer-sel];
                             spacing: 6px;
+                            vertical-stretch: 0;
                             HorizontalLayout {
                                 alignment: center;
                                 Ring {
@@ -816,6 +822,7 @@ export component ClockWindow inherits Window {
                         if root.sw-sel >= 0 && root.sw-sel < root.sws.length: VerticalLayout {
                             property <SwCard> c: root.sws[root.sw-sel];
                             spacing: 6px;
+                            vertical-stretch: 0;
                             Text { text: root.sw-big; color: Look.fg; font-size: 40px; font-weight: 300; horizontal-alignment: center; }
                             if c.label != "": Text { text: c.label; color: Look.fg.with-alpha(0.62); font-size: 12px; horizontal-alignment: center; }
                             HorizontalLayout {
@@ -1006,7 +1013,7 @@ export component ClockWindow inherits Window {
                 animate y { duration: root.motion ? 160ms : 0ms; easing: ease-out; }
                 visible: open || self.y < parent.height - 1px;
                 border-radius: 16px;
-                background: @linear-gradient(160deg, Look.paper(root.tint.top, root.tint.note).with-alpha(0.985) 0%, Look.paper(root.tint.bottom, root.tint.note.darker(0.04)).with-alpha(0.985) 100%);
+                background: @linear-gradient(160deg, Look.paper(root.tint.top, root.tint.note) 0%, Look.paper(root.tint.bottom, root.tint.note.darker(0.04)) 100%);
                 border-width: 1px;
                 border-color: Look.fg.with-alpha(0.2);
                 drop-shadow-blur: 16px;
@@ -1124,7 +1131,9 @@ export component ClockWindow inherits Window {
                                     KeyFocus { radius: 8px; press => { root.sheet-more = !root.sheet-more; } }
                                 }
                                 if root.sheet-more: SettingsPage {
-                                    height: self.content-height;
+                                    min-height: self.content-height;
+                                    preferred-height: self.content-height;
+                                    scrolls: false;
                                     rows: root.sheet-rows;
                                     accent: root.tint.accent;
                                     chose(id) => { root.sheet-chose(id); }
@@ -1143,14 +1152,14 @@ export component ClockWindow inherits Window {
                             }
                         }
                         // A short name (stopwatch, timer, world clock rename).
-                        if root.sheet == "label": Rectangle {
-                            height: 36px;
+                        Rectangle {
+                            visible: root.sheet == "label";
+                            height: self.visible ? 36px : 0px;
                             border-radius: 10px;
                             background: Look.fg.with-alpha(0.1);
                             border-width: 1px;
                             border-color: root.tint.accent;
                             label-field := TextInput {
-                                init => { self.focus(); }
                                 x: 10px;
                                 width: parent.width - 20px;
                                 height: parent.height;
@@ -1168,11 +1177,12 @@ export component ClockWindow inherits Window {
                             }
                         }
                         // Pickers (a city for the world clock, a memo).
-                        if root.sheet == "city" || root.sheet == "memo": VerticalLayout {
-                            vertical-stretch: 1;
+                        VerticalLayout {
+                            visible: root.sheet == "city" || root.sheet == "memo";
+                            vertical-stretch: self.visible ? 1 : 0;
+                            height: self.visible ? self.preferred-height : 0px;
                             spacing: 6px;
                             pick-search := SearchField {
-                                init => { self.focus-field(); }
                                 text <=> root.sheet-query;
                                 placeholder: root.sheet == "city" ? @tr("City, country or time zone") : @tr("Search memos");
                                 accent: root.tint.accent;
@@ -1268,8 +1278,8 @@ export component ClockWindow inherits Window {
                 at-y: root.popup-y;
                 area-width: root.width;
                 area-height: root.height;
-                chose(id) => { root.popup-open = false; keys.focus(); root.popup-chose(id); }
-                dismiss => { root.popup-open = false; keys.focus(); }
+                chose(id) => { root.popup-open = false; root.refocus(); root.popup-chose(id); }
+                dismiss => { root.popup-open = false; root.refocus(); }
             }
 
             if root.confirm-id != "": Rectangle { background: #00000060; TouchArea { clicked => { root.confirm-chose(false); } } }

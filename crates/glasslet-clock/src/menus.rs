@@ -17,7 +17,7 @@ fn sep() -> MenuEntry {
     MenuEntry { separator: true, ..Default::default() }
 }
 
-fn popup(app: &Shared, kind: &str, id: &str, items: Vec<MenuEntry>, x: f32, y: f32) {
+pub fn popup(app: &Shared, kind: &str, id: &str, items: Vec<MenuEntry>, x: f32, y: f32) {
     let mut a = app.borrow_mut();
     a.popup = (kind.into(), id.into());
     a.ui.set_menu_open(false);
@@ -146,6 +146,7 @@ fn popup_chose(app: &Shared, what: &str) {
             }
         }
         "other" => open_other(app, &id),
+        "sheet" => sheet::chose(app, what),
         "timer" => view::timer_act(app, &id, what),
         "sw" => view::sw_act(app, &id, what),
         "world" => view::world_act(app, &id, what),

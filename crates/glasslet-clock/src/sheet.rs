@@ -552,11 +552,23 @@ fn step_i(v: i64, by: i64, lo: i64, hi: i64) -> i64 {
     if n < lo { hi } else if n > hi { lo } else { n }
 }
 
-fn chose(app: &Shared, id: &str) {
+pub fn chose(app: &Shared, id: &str) {
     let (key, arg) = id.split_once(':').map_or((id, ""), |(k, v)| (k, v));
     let by: i64 = arg.trim_start_matches('+').parse().unwrap_or(1);
     match key {
         "memo" => return open_memo_pick(app),
+        // Eight kinds: a list to pick from, not eight presses.
+        "repeat" if arg.is_empty() => {
+            let cur = app.borrow().sheet.repeat;
+            let items: Vec<MenuEntry> = REPEATS
+                .iter()
+                .enumerate()
+                .map(|(i, r)| MenuEntry { id: format!("repeat:={i}").into(), label: format!("{}{}", if i == cur { "✓ " } else { "" }, t(r)).into(), ..Default::default() })
+                .collect();
+            let w = app.borrow().ui.window().size().to_logical(app.borrow().ui.window().scale_factor()).width;
+            menus::popup(app, "sheet", "", items, (w / 2.0 - 90.0).max(8.0), 120.0);
+            return;
+        }
         "delete" => {
             let id = app.borrow().sheet.target.clone();
             close(app);
@@ -581,7 +593,7 @@ fn chose(app: &Shared, id: &str) {
         let snooze_default = a.settings.snooze;
         let d = &mut a.sheet;
         match key {
-            "repeat" => d.repeat = (d.repeat + 1) % REPEATS.len(),
+            "repeat" => d.repeat = arg.strip_prefix('=').and_then(|i| i.parse().ok()).unwrap_or(d.repeat + 1) % REPEATS.len(),
             "interval" => d.interval = step_i(i64::from(d.interval), by, 1, 99) as u32,
             "mday" => {
                 // 1 … 31, then "last" (-1).

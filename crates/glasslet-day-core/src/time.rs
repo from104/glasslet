@@ -72,8 +72,14 @@ impl Wall {
             return None;
         }
         let n = |r: std::ops::Range<usize>| s.get(r)?.parse::<u8>().ok();
+        if !(s.len() == 16 || s.len() == 19) || s.as_bytes()[13] != b':' || (s.len() == 19 && s.as_bytes()[16] != b':') {
+            return None;
+        }
         let (h, m) = (n(11..13)?, n(14..16)?);
-        let sec = if s.len() >= 19 { n(17..19)? } else { 0 };
+        let sec = if s.len() == 19 { n(17..19)? } else { 0 };
+        if h > 23 || m > 59 || sec > 59 {
+            return None;
+        }
         Some(Wall { date, h, m, s: sec })
     }
 
@@ -143,6 +149,21 @@ pub fn parse_ics_wall(v: &str) -> Option<(Wall, bool)> {
         return None;
     }
     Some((w, utc))
+}
+
+/// The system zone's name now, and forgetting cached zone data when it
+/// changed (DAY-DESIGN §15). Returns true when it changed since `last`.
+pub fn zone_changed(last: &mut String) -> bool {
+    let now = TimeZone::system().iana_name().unwrap_or("").to_string();
+    if *last == now {
+        return false;
+    }
+    let first = last.is_empty();
+    *last = now;
+    if !first {
+        jiff::tz::db().reset();
+    }
+    !first
 }
 
 /// The time now (injected for tests).

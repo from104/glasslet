@@ -91,7 +91,19 @@ fn base_dates(ev: &Event, from: Date, until: Date) -> Vec<Date> {
         }
         v.into_iter().take_while(|d| *d <= until).collect()
     } else if let Some(r) = &ev.rule {
-        r.dates(start, from).take_while(|d| *d <= until).take(5000).collect()
+        // DTSTART is the first occurrence even when the rule would not pick
+        // it, and it counts toward COUNT (RFC 5545).
+        let picks_start = r.next_on_or_after(start, start) == Some(start);
+        let r2;
+        let r = if !picks_start && r.count.is_some() {
+            let mut c = r.clone();
+            c.count = c.count.map(|n| n.saturating_sub(1));
+            r2 = c;
+            &r2
+        } else {
+            r
+        };
+        if r.count == Some(0) { Vec::new() } else { r.dates(start, from).take_while(|d| *d <= until).take(5000).collect() }
     } else if start >= from && start <= until {
         vec![start]
     } else {
@@ -149,11 +161,14 @@ pub fn occurrences(ev: &Event, from_ms: i64, to_ms: i64) -> Vec<Occurrence> {
 /// The occurrence with id part `rid`, wherever it is (also outside a window).
 pub fn find(ev: &Event, rid: &str) -> Option<Occurrence> {
     let m = Moment::parse_rid(rid)?;
-    if let Some(x) = ev.overrides.iter().find(|o| o.rid == m) {
-        return Some(occ(ev, Some(x.rid.rid()), x.start, x.end, &x.title, &x.location, true));
-    }
     if ev.exdates.contains(&m) {
         return None;
+    }
+    if let Some(x) = ev.overrides.iter().find(|o| o.rid == m) {
+        if x.cancelled {
+            return None;
+        }
+        return Some(occ(ev, Some(x.rid.rid()), x.start, x.end, &x.title, &x.location, true));
     }
     let d = m.date();
     if base_dates(ev, d, d).contains(&d) && at_date(ev.start, d) == m {
@@ -178,6 +193,11 @@ pub fn next(ev: &Event, after_ms: i64, count: usize) -> Vec<Occurrence> {
             break;
         }
         if !ev.recurring() && to > ev.start.ms(&ev.zone) {
+            break;
+        }
+        // A series that has ended (UNTIL) or the lunar table's end: stop.
+        let last = ev.rule.as_ref().and_then(|r| r.until).or(ev.lunar.as_ref().map(|_| Date { y: crate::event::LUNAR_LAST_YEAR, m: 12, d: 31 }));
+        if last.is_some_and(|u| crate::time::day_ms(u.add_days(1)) < to) && ev.overrides.iter().all(|o| o.start.ms(&ev.zone) < to) && ev.rdates.iter().all(|r| r.ms(&ev.zone) < to) {
             break;
         }
         from = to;
@@ -223,6 +243,17 @@ mod tests {
         assert!(find(&ev, "2026-12-10T15:00").is_some());
         assert!(find(&ev, "2026-12-24T15:00").is_none());
         assert!(find(&ev, "2026-12-11T15:00").is_none());
+    }
+
+    #[test]
+    fn count_includes_a_start_the_rule_would_not_pick() {
+        // 2026-12-03 is a Thursday; BYDAY=MO;COUNT=2 → 12-03 and 12-07 only.
+        let mut ev = Event::new("c", "x", Moment::Day(d("2026-12-03")), Moment::Day(d("2026-12-04")), Zone::Floating);
+        let mut r = glasslet_cal_core::rule::Rule::weekly(&[0]);
+        r.count = Some(2);
+        ev.rule = Some(r);
+        let all = occurrences(&ev, crate::time::day_ms(d("2026-12-01")), crate::time::day_ms(d("2027-01-01")));
+        assert_eq!(all.len(), 2);
     }
 
     #[test]

@@ -47,7 +47,7 @@ fn to_utc(ev: &mut Event) {
 pub fn import(store: &mut Store, cal: &str, text: &str, now: i64, dry_run: bool) -> Result<Report, WriteError> {
     let mut rep = Report { skipped: text.matches("BEGIN:VTODO").count() + text.matches("BEGIN:VJOURNAL").count(), ..Report::default() };
     let events = read(text).map_err(WriteError::Usage)?;
-    if store.cal(cal).is_none() {
+    if store.cal(cal).is_none() && !dry_run {
         return Err(WriteError::NotFound(cal.into()));
     }
     for mut ev in events {

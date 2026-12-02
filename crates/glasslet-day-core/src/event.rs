@@ -130,22 +130,31 @@ impl Remind {
         };
         let mut mins = 0i64;
         let mut n = String::new();
+        // Checked: a huge TRIGGER is not a reminder (no overflow).
+        let mut add = |n: &mut String, per: i64, div: i64| -> Option<()> {
+            let v = std::mem::take(n).parse::<i64>().ok()?;
+            mins = mins.checked_add(v.checked_mul(per)? / div)?;
+            Some(())
+        };
         for c in days.chars() {
             match c {
                 '0'..='9' => n.push(c),
-                'W' => mins += std::mem::take(&mut n).parse::<i64>().ok()? * 7 * 1440,
-                'D' => mins += std::mem::take(&mut n).parse::<i64>().ok()? * 1440,
+                'W' => add(&mut n, 7 * 1440, 1)?,
+                'D' => add(&mut n, 1440, 1)?,
                 _ => return None,
             }
         }
         for c in t.chars() {
             match c {
                 '0'..='9' => n.push(c),
-                'H' => mins += std::mem::take(&mut n).parse::<i64>().ok()? * 60,
-                'M' => mins += std::mem::take(&mut n).parse::<i64>().ok()?,
-                'S' => mins += std::mem::take(&mut n).parse::<i64>().ok()? / 60,
+                'H' => add(&mut n, 60, 1)?,
+                'M' => add(&mut n, 1, 1)?,
+                'S' => add(&mut n, 1, 60)?,
                 _ => return None,
             }
+        }
+        if mins.abs() > 3660 * 1440 {
+            return None;
         }
         Some(Remind::Before(if neg { mins } else { -mins }))
     }
@@ -316,8 +325,12 @@ fn lunar_text(l: &LunarRule) -> String {
 const KNOWN: &[&str] = &[
     "UID", "DTSTAMP", "LAST-MODIFIED", "SEQUENCE", "X-GLASSLET-V", "SUMMARY", "DTSTART", "DTEND", "DURATION", "RRULE",
     "RDATE", "EXDATE", "X-GLASSLET-LUNAR", "LOCATION", "DESCRIPTION", "CATEGORIES", "X-GLASSLET-LINK",
-    "X-GLASSLET-ORIG-UID", "X-GLASSLET-DELETED", "RECURRENCE-ID", "STATUS",
+    "X-GLASSLET-ORIG-UID", "X-GLASSLET-DELETED", "RECURRENCE-ID",
 ];
+
+/// What an override (RECURRENCE-ID) VEVENT has that this reader writes back;
+/// everything else (STATUS, alarms, categories …) is kept as it was.
+const OVERRIDE_KNOWN: &[&str] = &["UID", "DTSTAMP", "RECURRENCE-ID", "SEQUENCE", "SUMMARY", "DTSTART", "DTEND", "DURATION", "LOCATION", "DESCRIPTION"];
 
 /// A DISPLAY alarm → a reminder; other alarms are kept as unknown.
 fn alarm(c: &Component) -> Option<Remind> {
@@ -374,15 +387,27 @@ fn span(c: &Component) -> Option<(Moment, Moment, Zone)> {
     Some((start, end, zone))
 }
 
-fn unknown(c: &Component, known: &[&str]) -> Vec<Node> {
+fn unknown(c: &Component, known: &[&str], alarms_known: bool) -> Vec<Node> {
     c.children
         .iter()
         .filter(|n| match n {
+            // RDATE periods are not read: kept as they are.
+            Node::Prop(p) if p.name == "RDATE" && p.param("VALUE").is_some_and(|v| v.eq_ignore_ascii_case("PERIOD")) => true,
             Node::Prop(p) => !known.contains(&p.name.as_str()),
-            Node::Comp(s) => !(s.name == "VALARM" && alarm(s).is_some()),
+            Node::Comp(s) => !(alarms_known && s.name == "VALARM" && alarm(s).is_some()),
         })
         .cloned()
         .collect()
+}
+
+/// UNTIL written in UTC (`…Z`) is a moment: its date in the series' zone.
+fn until_in_zone(rrule: &str, z: &Zone) -> Option<Date> {
+    let v = rrule.split(';').find_map(|p| p.trim().strip_prefix("UNTIL="))?;
+    let (w, utc) = parse_ics_wall(v)?;
+    if !utc {
+        return None;
+    }
+    Some(from_ms(to_ms(w, &Zone::Utc), z).date)
 }
 
 /// Reads the events of one .ics text (one series per UID; overrides join
@@ -390,7 +415,9 @@ fn unknown(c: &Component, known: &[&str]) -> Vec<Node> {
 pub fn read(text: &str) -> Result<Vec<Event>, String> {
     let top = crate::ics::parse(text)?;
     let mut out: Vec<Event> = Vec::new();
-    let mut pending: Vec<(String, Override)> = Vec::new();
+    // Overrides wait for their series; their times are moved into the
+    // series' zone when joined (an override may be written in UTC).
+    let mut pending: Vec<(String, Override, Zone, Zone, Prop)> = Vec::new();
     for cal in top.iter().filter(|c| c.name == "VCALENDAR") {
         let cal_extra: Vec<Node> = cal
             .children
@@ -412,15 +439,18 @@ pub fn read(text: &str) -> Result<Vec<Event>, String> {
                 pending.push((
                     uid,
                     Override {
-                        rid: in_zone(rid, &rz, &zone),
+                        rid,
                         start,
                         end,
                         title: text("SUMMARY"),
                         location: text("LOCATION"),
                         note: text("DESCRIPTION"),
                         cancelled: c.prop("STATUS").is_some_and(|s| s.value.trim().eq_ignore_ascii_case("CANCELLED")),
-                        extra: unknown(c, KNOWN),
+                        extra: unknown(c, OVERRIDE_KNOWN, false),
                     },
+                    rz,
+                    zone.clone(),
+                    rp.clone(),
                 ));
                 continue;
             }
@@ -435,7 +465,12 @@ pub fn read(text: &str) -> Result<Vec<Event>, String> {
             ev.lunar = c.prop("X-GLASSLET-LUNAR").and_then(|p| lunar_rule(&p.value));
             if let Some(r) = c.prop("RRULE") {
                 match Rule::parse(&r.value) {
-                    Ok(rule) => ev.rule = Some(rule),
+                    Ok(mut rule) => {
+                        if let Some(u) = until_in_zone(&r.value, &ev.zone) {
+                            rule.until = Some(u);
+                        }
+                        ev.rule = Some(rule);
+                    }
                     Err(_) => ev.rule_raw = Some(r.value.clone()),
                 }
             }
@@ -453,13 +488,24 @@ pub fn read(text: &str) -> Result<Vec<Event>, String> {
                 ev.rdates.clear();
             }
             ev.reminders = c.comps().filter(|s| s.name == "VALARM").filter_map(alarm).collect();
-            ev.extra = unknown(c, KNOWN);
+            ev.extra = unknown(c, KNOWN, true);
             out.push(ev);
         }
     }
-    for (uid, o) in pending {
+    for (uid, mut o, rz, oz, rp) in pending {
         if let Some(ev) = out.iter_mut().find(|e| e.uid == uid) {
+            o.rid = in_zone(o.rid, &rz, &ev.zone);
+            o.start = in_zone(o.start, &oz, &ev.zone);
+            o.end = in_zone(o.end, &oz, &ev.zone);
             ev.overrides.push(o);
+        } else {
+            // A changed occurrence without its series (an invitation for one
+            // date): an event of its own, its RECURRENCE-ID kept as it was.
+            let mut ev = Event::new(&uid, &o.title, o.start, o.end, oz);
+            ev.location = o.location;
+            ev.note = o.note;
+            ev.extra = std::iter::once(Node::Prop(rp)).chain(o.extra).collect();
+            out.push(ev);
         }
     }
     Ok(out)
@@ -559,7 +605,7 @@ pub fn write(ev: &Event, now_ms: i64) -> String {
     }
     if let Some(l) = &ev.lunar {
         // Other apps see the solar dates; Glasslet computes from the lunar rule.
-        for d in lunar_dates(l, ev.start.date(), ev.start.date()).into_iter().skip(1) {
+        for d in lunar_dates(l, ev.start.date(), ev.start.date()).into_iter().filter(|d| *d != ev.start.date()) {
             let m = match ev.start {
                 Moment::Day(_) => Moment::Day(d),
                 Moment::At(w) => Moment::At(Wall { date: d, ..w }),
@@ -613,9 +659,7 @@ pub fn write(ev: &Event, now_ms: i64) -> String {
         if !o.note.is_empty() {
             x.push(Prop::new("DESCRIPTION", &escape(&o.note)));
         }
-        if o.cancelled {
-            x.push(Prop::new("STATUS", "CANCELLED"));
-        }
+        // STATUS (cancelled or not) stays in `extra` as it was read.
         x.children.extend(o.extra.iter().cloned());
         cal.children.push(Node::Comp(x));
     }
@@ -698,6 +742,32 @@ mod tests {
         }
         assert_eq!(Remind::from_trigger("-P1DT2H"), Some(Remind::Before(1560)));
         assert_eq!(Remind::from_trigger("PT15M"), Some(Remind::Before(-15)));
+    }
+
+    #[test]
+    fn utc_until_and_utc_override_stay_in_the_series_zone() {
+        // 08:00 in Seoul is the day before in UTC.
+        let t = "BEGIN:VCALENDAR\nBEGIN:VEVENT\nUID:m\nSUMMARY:Morning\nDTSTART;TZID=Asia/Seoul:20261203T080000\nDTEND;TZID=Asia/Seoul:20261203T090000\nRRULE:FREQ=WEEKLY;UNTIL=20261223T230000Z\nSTATUS:CONFIRMED\nRDATE;VALUE=PERIOD:20261205T010000Z/PT1H\nEND:VEVENT\nBEGIN:VEVENT\nUID:m\nRECURRENCE-ID:20261209T230000Z\nDTSTART:20261210T000000Z\nDTEND:20261210T010000Z\nSUMMARY:Later\nSTATUS:CONFIRMED\nBEGIN:VALARM\nACTION:DISPLAY\nTRIGGER:-PT5M\nEND:VALARM\nEND:VEVENT\nEND:VCALENDAR\n";
+        let e = read(t).unwrap().remove(0);
+        assert_eq!(e.rule.as_ref().unwrap().until, Some(d("2026-12-24")));
+        assert_eq!(e.overrides[0].rid, Moment::At(Wall::new(d("2026-12-10"), 8, 0)));
+        assert_eq!(e.overrides[0].start, Moment::At(Wall::new(d("2026-12-10"), 9, 0)));
+        // Written and read again: the same (no day lost per save).
+        let back = read(&write(&e, 0)).unwrap().remove(0);
+        assert_eq!(back.rule.as_ref().unwrap().until, Some(d("2026-12-24")));
+        assert_eq!(back.overrides[0].start, e.overrides[0].start);
+        let text = write(&back, 0);
+        assert!(text.contains("STATUS:CONFIRMED"));
+        assert!(text.contains("RDATE;VALUE=PERIOD:20261205T010000Z/PT1H"));
+        assert_eq!(text.matches("ACTION:DISPLAY").count(), 1);
+    }
+
+    #[test]
+    fn orphan_override_is_an_event_of_its_own() {
+        let t = "BEGIN:VCALENDAR\nBEGIN:VEVENT\nUID:o\nRECURRENCE-ID:20261209T230000Z\nDTSTART:20261210T000000Z\nDTEND:20261210T010000Z\nSUMMARY:One time\nEND:VEVENT\nEND:VCALENDAR\n";
+        let e = read(t).unwrap().remove(0);
+        assert_eq!(e.title, "One time");
+        assert!(write(&e, 0).contains("RECURRENCE-ID:20261209T230000Z"));
     }
 
     #[test]

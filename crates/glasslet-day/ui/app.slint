@@ -186,6 +186,7 @@ export component DayWindow inherits Window {
     public function focus-quick() { quick-field.focus(); }
     public function focus-sheet() { s-title-field.focus-field(); }
     public function focus-scope() { sheet-keys.focus(); }
+    public function focus-tk() { tk-keys.focus(); }
     public function focus-dp() { dp.focus-keys(); }
     changed confirm-id => { if (confirm-id != "") { confirm.focus-keys(); } }
     changed dp-open => { if (dp-open) { dp.focus-keys(); } }
@@ -204,6 +205,8 @@ export component DayWindow inherits Window {
             root.dp-open = false;
             root.tk-open = false;
             root.refocus();
+        } else if (root.quick-open) {
+            root.quick-done(false);
         }
     }
 
@@ -241,6 +244,14 @@ export component DayWindow inherits Window {
                 // The sheet's keys when the focus is elsewhere in it.
                 if (root.sheet-open && e.text == Key.Escape) { root.sheet-act(root.s-scope ? "scope-cancel" : "close"); return accept; }
                 if (root.sheet-open && root.s-scope && e.text == Key.Return) { root.sheet-act("scope-this"); return accept; }
+                if (e.text == Key.Escape && root.dp-open) { root.dp-open = false; root.refocus(); return accept; }
+                if (e.text == Key.Escape && root.tk-open) { root.tk-key("cancel"); return accept; }
+                if (e.text == Key.Escape && root.confirm-id != "") { root.confirm-chose(false); return accept; }
+                // The window's shortcuts do not act behind the sheet (§11).
+                if (root.sheet-open) {
+                    if (e.text.to-lowercase() == "u" || (e.modifiers.control && e.text.to-lowercase() == "z")) { return root.key("undo") ? accept : reject; }
+                    return reject;
+                }
                 if (e.text == Key.F1) { return root.key("help") ? accept : reject; }
                 if (e.text == Key.F2) { return root.key("rename") ? accept : reject; }
                 if (e.text == Key.Escape) {
@@ -250,6 +261,7 @@ export component DayWindow inherits Window {
                     if (root.glass-open) { root.glass-open = false; return accept; }
                     if (root.day-open) { root.day-open = false; return accept; }
                     if (root.cals-open) { root.cals-open = false; return accept; }
+                    if (root.quick-open) { root.quick-done(false); return accept; }
                     if (root.page != "") { root.page = ""; return accept; }
                     return root.key("unselect") ? accept : reject;
                 }
@@ -707,6 +719,7 @@ export component DayWindow inherits Window {
                         Text { text: root.sheet-heading; font-size: 13px; font-weight: 700; color: Look.fg.with-alpha(0.75); vertical-alignment: center; }
                         Text { horizontal-stretch: 1; text: root.s-state; font-size: 11px; color: root.s-unsaved ? Look.danger-ink : Look.fg.with-alpha(0.5); vertical-alignment: center; horizontal-alignment: right; animate color { duration: Motion.hover; } }
                         if root.s-unsaved: SheetButton { text: @tr("Try again"); accent: root.tint.accent; clicked => { root.sheet-act("retry"); } }
+                        if root.s-is-new: SheetButton { text: @tr("Create") + " ↵"; strong: true; accent: root.tint.accent; clicked => { root.sheet-act("create"); } }
                         WindowButton {
                             spoken: UiTxt.close + " (Esc)";
                             accent: root.tint.accent;
@@ -760,7 +773,7 @@ export component DayWindow inherits Window {
                                 text <=> root.s-title;
                                 placeholder: @tr("Title");
                                 edited(t) => { root.sheet-edit("title", t); }
-                                done => { root.sheet-act(root.s-scope ? "scope-this" : "close"); }
+                                done => { root.sheet-act(root.s-scope ? "scope-this" : root.s-is-new ? "create" : "close"); }
                             }
                             HorizontalLayout {
                                 height: 32px;
@@ -931,7 +944,7 @@ export component DayWindow inherits Window {
                 dismiss => { root.menu-open = false; keys.focus(); }
             }
 
-            if root.popup-open: TouchArea { clicked => { root.popup-open = false; } }
+            if root.popup-open: TouchArea { clicked => { root.popup-open = false; root.refocus(); } }
             PopupMenu {
                 tint: root.tint;
                 fade: root.fade;

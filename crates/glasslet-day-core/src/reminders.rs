@@ -114,7 +114,18 @@ pub fn items(store: &Store, now: i64, previous: &[Item]) -> Vec<Item> {
             .max()
             .unwrap_or(0)
             .max(0);
-        let occs = expand::next(ev, now - DAY_MS, 64);
+        // The earliest start that can still remind after now (a lead of 70 days
+        // looks from 70 days ahead, not 64 occurrences from today).
+        let min_lead = ev
+            .reminders
+            .iter()
+            .map(|r| match *r {
+                Remind::Before(m) => m * 60_000,
+                Remind::DayAt { days, .. } => (days - 1) * DAY_MS,
+            })
+            .min()
+            .unwrap_or(0);
+        let occs = expand::next(ev, now + min_lead - 2 * DAY_MS, 64);
         for r in &ev.reminders {
             if let Some((o, at)) = occs.iter().filter(|o| o.start_ms + DAY_MS + lead > now).map(|o| (o, r.at(o.start, &ev.zone))).find(|(_, at)| *at > now) {
                 let item = make(o, r, at);
@@ -157,7 +168,8 @@ pub(crate) fn sync_locked(store: &Store, now: i64) -> io::Result<bool> {
 
 /// Reads Day's data and writes `day.json` (Clock, Day at start, the CLI).
 pub fn sync(roots: &Roots, now: i64) -> io::Result<bool> {
-    let _l = DirLock::acquire(&roots.state)?;
+    // Short wait: Clock calls this on its own beat and tries again later.
+    let _l = DirLock::try_acquire_for(&roots.state, std::time::Duration::from_millis(400))?.ok_or_else(|| io::Error::new(io::ErrorKind::TimedOut, "Day's data is busy"))?;
     let store = Store::load(roots.clone());
     sync_locked(&store, now)
 }

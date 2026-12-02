@@ -220,10 +220,12 @@ export component MonthCellView inherits Rectangle {
     Text {
         x: parent.width - self.preferred-width - 4px;
         y: parent.height - 14px;
-        text: "+" + root.c.more;
+        // What does not fit: the cell's own count plus chips past its room.
+        property <int> hidden: root.c.more + max(0, root.c.chips.length - root.chip-room);
+        text: "+" + self.hidden;
         font-size: 9px;
         color: Look.fg.with-alpha(0.6);
-        opacity: root.c.more > 0 ? 1 : 0;
+        opacity: self.hidden > 0 ? 1 : 0;
         animate opacity { duration: Motion.pop; }
     }
     HorizontalLayout {

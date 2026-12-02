@@ -142,7 +142,10 @@ pub fn run(args: &[String], opts: &GlobalOpts) -> CliResult<()> {
         "open" => open(&ctx, rest),
         "cal" | "cals" => cal(&mut ctx, rest),
         "import" => import(&mut ctx, rest),
-        "doctor" => doctor(&ctx),
+        "doctor" => {
+            no_more(rest)?;
+            doctor(&ctx)
+        }
         other => Err(CliError::usage(format!("unknown day command '{other}' (try `glasslet-cli day --help`)"))),
     }
 }
@@ -158,7 +161,8 @@ pub fn agenda(args: &[String], opts: &GlobalOpts) -> CliResult<()> {
     let strict = take_flag(&mut args, "--strict");
     let holidays = take_flag(&mut args, "--holidays");
     let roots = Roots::resolve_with(opts.config_dir.as_deref(), data_dir.as_deref()).ok_or_else(|| CliError::err("no home folder"))?;
-    let ctx = Ctx { opts, store: Store::load(roots), strict, lang: "ko" };
+    let lang = if std::env::var("LANG").unwrap_or_default().starts_with("ko") { "ko" } else { "en" };
+    let ctx = Ctx { opts, store: Store::load(roots), strict, lang };
     let (from, to) = period(&ctx, &mut args)?;
     no_more(&args)?;
     let mut rows: Vec<(i64, Value, String)> = Vec::new();
@@ -168,15 +172,21 @@ pub fn agenda(args: &[String], opts: &GlobalOpts) -> CliResult<()> {
     let (fd, td) = (from_ms(from, &Zone::Floating).date, from_ms(to - 1, &Zone::Floating).date);
     for t in NoTodo.due_between(fd, td) {
         let at = Moment::At(Wall::new(t.due, t.time.map_or(0, |x| x.0), t.time.map_or(0, |x| x.1))).ms(&Zone::Floating);
-        let v = json!({"kind": "todo", "id": t.id, "title": t.title, "due": t.due.to_string(), "done": t.done, "list": {"id": t.list.0, "name": t.list.1}, "tint": t.tint, "star": t.star, "recurring": t.recurring});
+        let due = match t.time {
+            Some(_) => rfc3339(at, &Zone::Floating),
+            None => t.due.to_string(),
+        };
+        let v = json!({"kind": "todo", "id": t.id, "title": t.title, "due": due, "tz": null, "done": t.done, "list": {"id": t.list.0, "name": t.list.1}, "tint": t.tint, "star": t.star, "recurring": t.recurring});
         rows.push((at, v, format!("{}  ○ {}", t.due, t.title)));
     }
     if holidays {
-        let h = Holidays::builtin();
+        let data = glasslet_shell::paths::data_root().unwrap_or_default();
+        let h = std::fs::read_to_string(data.join("clock/holidays.json")).ok().and_then(|t| Holidays::with_overrides(&t).ok()).unwrap_or_else(Holidays::builtin);
         let mut d = fd;
         while d <= td {
             for x in h.in_year(d.y).into_iter().filter(|x| x.date == d) {
-                rows.push((glasslet_day_core::time::day_ms(d), json!({"kind": "holiday", "date": d.to_string(), "title": x.name_ko}), format!("{d}  ★ {}", x.name_ko)));
+                let name = if ctx.lang == "ko" { x.name_ko.clone() } else { x.name_en.clone() };
+                rows.push((glasslet_day_core::time::day_ms(d), json!({"kind": "holiday", "date": d.to_string(), "title": name}), format!("{d}  ★ {name}")));
             }
             d = d.add_days(1);
         }
@@ -286,7 +296,7 @@ fn occ_json(ctx: &Ctx, o: &Occurrence, cal: &str) -> Value {
         "recurring": o.recurring,
         "changed": o.changed,
         "tags": ev.as_ref().map(|e| e.tags.clone()).unwrap_or_default(),
-        "links": ev.as_ref().map(|e| e.links.clone()).unwrap_or_default(),
+        "links": links_json(&ev.as_ref().map(|e| e.links.clone()).unwrap_or_default()),
         "reminders": ev.as_ref().map(|e| e.reminders.iter().map(Remind::text).collect::<Vec<_>>()).unwrap_or_default(),
     })
 }
@@ -303,6 +313,19 @@ fn occ_line(ctx: &Ctx, o: &Occurrence, cal: &str) -> String {
     let name = ctx.store.cal(cal).map(|c| c.name.as_str()).unwrap_or(cal);
     let rep = if o.recurring { " ↻" } else { "" };
     format!("{when}  {}{rep}  [{name}]  {}", o.title, short(&o.id()))
+}
+
+/// `glasslet:todo/ID` → `{"app":"todo","id":"ID"}` (CONTRACT §2).
+fn links_json(links: &[String]) -> Value {
+    Value::Array(
+        links
+            .iter()
+            .map(|l| match l.strip_prefix("glasslet:").and_then(|r| r.split_once('/')) {
+                Some((app, id)) => json!({"app": app, "id": id}),
+                None => json!({"uri": l}),
+            })
+            .collect(),
+    )
 }
 
 fn short(id: &str) -> String {
@@ -325,6 +348,8 @@ fn event_json(ctx: &Ctx, ev: &Event, cal: &str) -> Value {
         "end": moment_json(ev.end, ev.end.ms(z), z),
         "tz": if ev.all_day() { None } else { z.name() },
         "cal": cal_json(ctx, cal),
+        "tint": ctx.store.cal(cal).map(|c| c.tint.clone()).unwrap_or_default(),
+        "lunar": ev.lunar.as_ref().map(|l| json!({"month": l.month, "day": l.day, "leap": if l.leap == LeapMode::Both { "both" } else { "normal" }})),
         "repeat": ev.rule.as_ref().map(|r| r.describe(ctx.lang)).or_else(|| ev.lunar.as_ref().map(|l| format!("lunar {}-{}", l.month.unwrap_or(0), l.day))).or_else(|| ev.rule_raw.clone()),
         "rrule": ev.rule.as_ref().map(Rule::to_rrule).or_else(|| ev.rule_raw.clone()),
         "exdates": ev.exdates.iter().map(Moment::rid).collect::<Vec<_>>(),
@@ -332,7 +357,7 @@ fn event_json(ctx: &Ctx, ev: &Event, cal: &str) -> Value {
         "location": ev.location,
         "note": ev.note,
         "tags": ev.tags,
-        "links": ev.links,
+        "links": links_json(&ev.links),
         "reminders": ev.reminders.iter().map(Remind::text).collect::<Vec<_>>(),
         "seq": ev.seq,
         "read_only": ev.read_only(),
@@ -399,7 +424,7 @@ fn show(ctx: &Ctx, args: &[String]) -> CliResult<()> {
 }
 
 /// Reads the shared options of add/edit into a change.
-fn change_from(ctx: &Ctx, a: &mut Vec<String>, base_start: Option<Moment>) -> CliResult<Change> {
+fn change_from(ctx: &Ctx, a: &mut Vec<String>, base_start: Option<Moment>, base_rule: Option<Rule>) -> CliResult<Change> {
     let mut ch = Change::default();
     if let Some(t) = take_opt(a, "--title")? {
         ch.title = Some(t);
@@ -474,6 +499,9 @@ fn change_from(ctx: &Ctx, a: &mut Vec<String>, base_start: Option<Moment>) -> Cl
         if ml == "last" {
             r.by_month_day = vec![-1];
         } else if let Ok(d) = ml.parse::<i8>() {
+            if !(1..=31).contains(&d) {
+                return Err(CliError::usage("--monthly 1..31, last, or \"3rd tue\""));
+            }
             r.by_month_day = vec![d];
         } else {
             let mut it = ml.split_whitespace();
@@ -492,7 +520,11 @@ fn change_from(ctx: &Ctx, a: &mut Vec<String>, base_start: Option<Moment>) -> Cl
         rule = Some(r);
     }
     if let Some(y) = &yearly {
-        let (m, d) = y.split_once(['-', '.', '/']).and_then(|(m, d)| Some((m.parse::<u8>().ok()?, d.parse::<i8>().ok()?))).ok_or_else(|| CliError::usage("--yearly MM-DD"))?;
+        let (m, d) = y
+            .split_once(['-', '.', '/'])
+            .and_then(|(m, d)| Some((m.parse::<u8>().ok()?, d.parse::<i8>().ok()?)))
+            .filter(|(m, d)| (1..=12).contains(m) && (1..=31).contains(d))
+            .ok_or_else(|| CliError::usage("--yearly MM-DD"))?;
         let mut r = Rule::daily();
         r.freq = Freq::Yearly;
         r.by_month = vec![m];
@@ -502,12 +534,21 @@ fn change_from(ctx: &Ctx, a: &mut Vec<String>, base_start: Option<Moment>) -> Cl
     if let Some(r) = &rrule {
         rule = Some(Rule::parse(r).map_err(|e| CliError::usage(format!("--rrule: {e}")))?);
     }
+    // --until/--count alone change the event's own rule (edit).
+    if rule.is_none() && (until.is_some() || count.is_some()) {
+        rule = base_rule.clone();
+        if rule.is_none() {
+            return Err(CliError::usage("--until/--count need a repeat (--days, --every, --monthly, --yearly, --rrule)"));
+        }
+    }
     if let Some(r) = rule.as_mut() {
         if let Some(u) = &until {
             r.until = Some(when_arg(ctx, u)?.0);
+            r.count = None;
         }
         if let Some(c) = &count {
-            r.count = Some(c.parse().map_err(|_| CliError::usage("--count N"))?);
+            r.count = Some(c.parse().ok().filter(|n| *n >= 1).ok_or_else(|| CliError::usage("--count N (1 or more)"))?);
+            r.until = None;
         }
     }
     if no_repeat {
@@ -518,7 +559,11 @@ fn change_from(ctx: &Ctx, a: &mut Vec<String>, base_start: Option<Moment>) -> Cl
         ch.lunar = Some(None);
     }
     if let Some(l) = &lunar {
-        let (m, d) = l.split_once(['-', '.', '/']).and_then(|(m, d)| Some((m.parse::<u8>().ok()?, d.parse::<u8>().ok()?))).ok_or_else(|| CliError::usage("--lunar MM-DD"))?;
+        let (m, d) = l
+            .split_once(['-', '.', '/'])
+            .and_then(|(m, d)| Some((m.parse::<u8>().ok()?, d.parse::<u8>().ok()?)))
+            .filter(|(m, d)| (1..=12).contains(m) && (1..=30).contains(d))
+            .ok_or_else(|| CliError::usage("--lunar MM-DD (lunar month 1..12, day 1..30)"))?;
         let leap = match leap.as_deref() {
             None | Some("normal") => LeapMode::Normal,
             Some("both") => LeapMode::Both,
@@ -580,7 +625,7 @@ fn add(ctx: &mut Ctx, args: &[String]) -> CliResult<()> {
     if !a.iter().any(|x| x == "--at" || x.starts_with("--at=")) {
         return Err(CliError::usage("day add needs --at WHEN"));
     }
-    let ch = change_from(ctx, &mut a, None)?;
+    let ch = change_from(ctx, &mut a, None, None)?;
     no_more(&a)?;
     let start = ch.start.ok_or_else(|| CliError::usage("--at WHEN"))?;
     let end = ch.end.unwrap_or(match start {
@@ -670,24 +715,31 @@ fn edit(ctx: &mut Ctx, args: &[String], mv: bool) -> CliResult<()> {
     };
     let scope = take_opt(&mut a, "--scope")?.map(|s| Scope::parse(&s).ok_or_else(|| CliError::usage("--scope this|all"))).transpose()?;
     let cal = take_opt(&mut a, "--cal")?;
-    let (base, rid) = {
+    let (base, rid, base_rule) = {
         let (it, rid) = ctx.store.resolve(&id).map_err(werr)?;
         let base = match &rid {
             Some(r) => expand::find(&it.event, r).map(|o| o.start),
             None => Some(it.event.start),
         };
-        (base, rid)
+        (base, rid, it.event.rule.clone())
     };
+    let all_day = a.iter().any(|x| x == "--all-day");
     if mv && !a.iter().any(|x| x == "--at" || x.starts_with("--at=")) {
         return Err(CliError::usage("day mv ID --at WHEN"));
     }
-    let mut ch = change_from(ctx, &mut a, base)?;
+    let mut ch = change_from(ctx, &mut a, base, base_rule)?;
     no_more(&a)?;
-    // A time alone on a timed event keeps its day; a date alone keeps its time.
-    if let (Some(Moment::Day(d)), Some(Moment::At(w))) = (ch.start, base)
-        && !a.iter().any(|x| x == "--all-day")
-    {
-        ch.start = Some(Moment::At(Wall { date: d, ..w }));
+    // A date alone on a timed event keeps its time; --all-day makes it all-day.
+    match (ch.start, base) {
+        (Some(Moment::Day(d)), Some(Moment::At(w))) if !all_day => ch.start = Some(Moment::At(Wall { date: d, ..w })),
+        (None, Some(Moment::At(w))) if all_day => {
+            ch.start = Some(Moment::Day(w.date));
+            ch.end = ch.end.or(Some(Moment::Day(w.date.add_days(1))));
+        }
+        _ => {}
+    }
+    if all_day && ch.zone.is_none() {
+        ch.zone = Some(Zone::Floating);
     }
     let scope = scope.unwrap_or(if rid.is_some() { Scope::This } else { Scope::All });
     let now = now_ms();
@@ -713,9 +765,18 @@ fn rm(ctx: &mut Ctx, args: &[String]) -> CliResult<()> {
     let mut done = Vec::new();
     for id in &a {
         if purge {
-            let uid = ctx.store.resolve(id).map(|(i, _)| i.event.uid.clone()).or_else(|_| {
-                ctx.store.trash.iter().find(|t| t.event.uid.starts_with(id.as_str())).map(|t| t.event.uid.clone()).ok_or_else(|| WriteError::NotFound(id.clone()))
-            });
+            let uid = match ctx.store.resolve(id) {
+                Ok((i, _)) => Ok(i.event.uid.clone()),
+                Err(WriteError::NotFound(_)) => {
+                    let hits: Vec<String> = ctx.store.trash.iter().filter(|t| t.event.uid.starts_with(id.as_str())).map(|t| t.event.uid.clone()).collect();
+                    match hits.len() {
+                        0 => Err(WriteError::NotFound(id.clone())),
+                        1 => Ok(hits[0].clone()),
+                        _ => Err(WriteError::Ambiguous(hits)),
+                    }
+                }
+                Err(e) => Err(e),
+            };
             ctx.store.purge(&uid.map_err(werr)?, now).map_err(werr)?;
         } else {
             let rid = glasslet_shell::id::split(id).1.is_some();
@@ -765,6 +826,7 @@ fn next(ctx: &Ctx, args: &[String]) -> CliResult<()> {
 
 fn todo(ctx: &Ctx, args: &[String]) -> CliResult<()> {
     let id = args.first().ok_or_else(|| CliError::usage("day todo ID[@OCC]"))?;
+    no_more(&args[1..])?;
     let (it, rid) = ctx.store.resolve(id).map_err(werr)?;
     let start = match &rid {
         Some(r) => expand::find(&it.event, r).map(|o| o.start).ok_or_else(|| CliError::err("no such occurrence"))?,
@@ -782,6 +844,7 @@ fn todo(ctx: &Ctx, args: &[String]) -> CliResult<()> {
 
 fn open(ctx: &Ctx, args: &[String]) -> CliResult<()> {
     let id = args.first().ok_or_else(|| CliError::usage("day open ID[@OCC]"))?;
+    no_more(&args[1..])?;
     let (it, rid) = ctx.store.resolve(id).map_err(werr)?;
     let full = match rid {
         Some(r) => format!("{}@{r}", it.event.uid),
@@ -801,6 +864,7 @@ fn cal(ctx: &mut Ctx, args: &[String]) -> CliResult<()> {
     let find = |ctx: &Ctx, q: &str| ctx.store.find_cal(q).map(|c| c.id.clone()).ok_or_else(|| CliError::err(format!("no calendar {q}")));
     match sub {
         "ls" => {
+            no_more(&rest)?;
             let def = ctx.store.default_cal().map(|c| c.id.clone());
             let js: Vec<Value> = ctx
                 .store
@@ -815,6 +879,7 @@ fn cal(ctx: &mut Ctx, args: &[String]) -> CliResult<()> {
             let mut a = rest;
             let tint = take_opt(&mut a, "--tint")?.unwrap_or_else(|| "azalea".into());
             let name = a.first().cloned().ok_or_else(|| CliError::usage("day cal add NAME [--tint T]"))?;
+            no_more(&a[1..])?;
             if glasslet_shell::tint::canonical(&tint).is_none() {
                 return Err(CliError::usage(format!("--tint {}", glasslet_shell::tint::TINTS.join("|"))));
             }
@@ -824,24 +889,28 @@ fn cal(ctx: &mut Ctx, args: &[String]) -> CliResult<()> {
         "rename" => {
             let (c, n) = (rest.first(), rest.get(1));
             let (Some(c), Some(n)) = (c, n) else { return Err(CliError::usage("day cal rename C NAME")) };
+            no_more(&rest[2..])?;
             let id = find(ctx, c)?;
             ctx.store.cal_rename(&id, n).map_err(werr)?;
             print_out(ctx.opts, &json!({"v": 1, "id": id}), "renamed");
         }
         "tint" => {
             let (Some(c), Some(t)) = (rest.first(), rest.get(1)) else { return Err(CliError::usage("day cal tint C TINT")) };
+            no_more(&rest[2..])?;
             let id = find(ctx, c)?;
             ctx.store.cal_tint(&id, t).map_err(werr)?;
             print_out(ctx.opts, &json!({"v": 1, "id": id}), "tint set");
         }
         "default" => {
             let c = rest.first().ok_or_else(|| CliError::usage("day cal default C"))?;
+            no_more(&rest[1..])?;
             let id = find(ctx, c)?;
             ctx.store.set_default(&id).map_err(werr)?;
             print_out(ctx.opts, &json!({"v": 1, "id": id}), "default set");
         }
         "rm" => {
             let c = rest.first().ok_or_else(|| CliError::usage("day cal rm C"))?;
+            no_more(&rest[1..])?;
             let id = find(ctx, c)?;
             let n = ctx.store.cal_remove(&id, now_ms()).map_err(werr)?;
             print_out(ctx.opts, &json!({"v": 1, "id": id, "events": n}), &format!("calendar {id} and {n} events moved to the trash folder"));
@@ -858,7 +927,8 @@ fn import(ctx: &mut Ctx, args: &[String]) -> CliResult<()> {
     let f = a.first().cloned().ok_or_else(|| CliError::usage("day import FILE.ics|-"))?;
     no_more(&a[1..])?;
     let text = if f == "-" { read_stdin_all()? } else { std::fs::read_to_string(&f).map_err(|e| CliError::err(format!("{f}: {e}")))? };
-    let cal = pick_cal(ctx, cal.as_deref())?;
+    // A dry run never writes, not even the first calendar.
+    let cal = if dry && cal.is_none() && ctx.store.default_cal().is_none() { String::new() } else { pick_cal(ctx, cal.as_deref())? };
     let r = glasslet_day_core::import::import(&mut ctx.store, &cal, &text, now_ms(), dry).map_err(werr)?;
     let v = json!({"v": 1, "dry_run": dry, "added": r.added, "updated": r.updated, "kept": r.kept, "new_ids": r.new_ids, "to_utc": r.to_utc, "skipped": r.skipped});
     print_out(

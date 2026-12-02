@@ -52,13 +52,13 @@ pub struct Quick {
 pub fn minutes(s: &str) -> Option<i64> {
     let s = s.trim();
     if let Ok(n) = s.parse::<i64>() {
-        return Some(n);
+        return Some(n).filter(|m| m.abs() <= 3660 * 1440);
     }
     if let Some(n) = s.strip_suffix('d').or_else(|| s.strip_suffix('일')).and_then(|n| n.parse::<i64>().ok()) {
-        return Some(n * 1440);
+        return n.checked_mul(1440).filter(|m| m.abs() <= 3660 * 1440);
     }
     if let Some(n) = s.strip_suffix('w').or_else(|| s.strip_suffix('주')).and_then(|n| n.parse::<i64>().ok()) {
-        return Some(n * 7 * 1440);
+        return n.checked_mul(7 * 1440).filter(|m| m.abs() <= 3660 * 1440);
     }
     let now = Civil { date: Date { y: 2000, m: 1, d: 1 }, h: 0, m: 0 };
     match parse_span(s, now)?.kind {
@@ -135,7 +135,9 @@ pub fn parse(text: &str, now: Civil, d: &Defaults) -> Quick {
         used.extend(w.spans.iter().cloned());
         chips.push((Chip::When, w.spans.clone()));
     }
-    let date = when.as_ref().filter(|w| w.date_given).map(|w| w.date).unwrap_or(d.date);
+    // A time alone on today's page: the reader's "nearest ahead" day (3시 at
+    // 18:00 is tomorrow); on another chosen day, that day.
+    let date = when.as_ref().filter(|w| w.date_given || (w.time.is_some() && d.date == now.date)).map(|w| w.date).unwrap_or(d.date);
     let time = when.as_ref().and_then(|w| w.time).or(if when.as_ref().is_some_and(|w| w.date_given) { None } else { d.time });
     let len = |m: u32| i64::from(m) * 60;
     let (start, end) = match span.as_ref().map(|s| &s.kind) {
@@ -167,7 +169,7 @@ pub fn parse(text: &str, now: Civil, d: &Defaults) -> Quick {
     let ambiguous = when.as_ref().is_some_and(|w| w.ambiguous) || span.as_ref().is_some_and(|s| s.ambiguous);
     let alts = when
         .as_ref()
-        .map(|w| w.alts.iter().filter_map(|(dt, t)| t.map(|t| Moment::At(Wall::new(if w.date_given { *dt } else { date }, t.0, t.1)))).collect())
+        .map(|w| w.alts.iter().filter_map(|(dt, t)| t.map(|t| Moment::At(Wall::new(if w.date_given || d.date == now.date { *dt } else { date }, t.0, t.1)))).collect())
         .unwrap_or_default();
     let title = cut(text, &used).replace('"', "").trim().to_string();
     Quick { title, start, end, cal, tags, chips, ambiguous, alts }
@@ -219,6 +221,15 @@ mod tests {
         let q = parse("\"내일\" 쓰기 #글", now(), &def());
         assert_eq!(q.title, "내일 쓰기");
         assert_eq!(q.start, Moment::Day(d("2026-12-03")));
+    }
+
+    #[test]
+    fn a_passed_hour_today_is_tomorrow() {
+        let q = parse("3시 회의", Civil { date: d("2026-12-03"), h: 18, m: 0 }, &def());
+        assert_eq!(q.start, at("2026-12-04", 15, 0));
+        let q = parse("오후 3시~5시 회의", now(), &def());
+        assert_eq!((q.start, q.end), (at("2026-12-03", 15, 0), at("2026-12-03", 17, 0)));
+        assert_eq!(q.title, "회의");
     }
 
     #[test]

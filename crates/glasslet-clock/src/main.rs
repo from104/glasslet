@@ -456,17 +456,23 @@ fn day_sync(app: &Shared, now: i64) {
     if !due {
         return;
     }
-    {
-        let mut a = app.borrow_mut();
-        a.day_sync_due = false;
-        a.day_synced_on = today;
-    }
-    // Only when Day has data here; never makes Day's folders.
-    if let Some(roots) = glasslet_day_core::Roots::resolve(None)
-        && roots.day.is_dir()
-        && let Err(e) = glasslet_day_core::reminders::sync(&roots, now)
-    {
-        eprintln!("glasslet-clock: Day reminders: {e}");
+    // Only when Day has data here; never makes Day's folders. A failed
+    // write (Day's lock busy) is tried again on the next beat.
+    let r = match glasslet_day_core::Roots::resolve(None) {
+        Some(roots) if roots.day.is_dir() => glasslet_day_core::reminders::sync(&roots, now),
+        _ => Ok(false),
+    };
+    let mut a = app.borrow_mut();
+    match r {
+        Ok(changed) => {
+            a.day_sync_due = false;
+            a.day_synced_on = today;
+            // Read day.json again even within the same mtime second.
+            if changed {
+                a.others_seen.clear();
+            }
+        }
+        Err(e) => eprintln!("glasslet-clock: Day reminders: {e}"),
     }
 }
 

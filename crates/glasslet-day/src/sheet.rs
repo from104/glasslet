@@ -44,6 +44,9 @@ pub struct Draft {
     pub unsaved: Option<Change>,
     pub conflict: bool,
     pub state: String,
+    /// The file as this sheet last saw it (a change outside is noticed even
+    /// after the window reloaded, CONTRACT §10.1).
+    pub base_seen: Option<glasslet_day_core::store::Seen>,
 }
 
 fn start_of(d: &Draft) -> Moment {
@@ -80,11 +83,8 @@ pub fn open_new(app: &Shared, start: Moment, end: Option<Moment>, title: &str, c
             ..Draft::default()
         };
     }
+    // Made on the first change, Enter in the title, or "Create" (§5, §19).
     show(app);
-    // A title given (quick add's Ctrl+E, the inbox): made at once.
-    if !title.is_empty() {
-        commit(app, Change::default());
-    }
 }
 
 /// Opens an event or occurrence (`uid[@rid]`).
@@ -120,6 +120,7 @@ pub fn open_id(app: &Shared, id: &str) -> bool {
             tags: ev.tags.join(", "),
             links: ev.links.clone(),
             read_only: ev.read_only(),
+            base_seen: Some(it.seen),
             ..Draft::default()
         }
     };
@@ -329,7 +330,7 @@ fn commit_scoped(app: &Shared, ch: Change, force: Option<Scope>) {
     write(app, &id, scope, ch);
 }
 
-fn merge(mut a: Change, b: Change) -> Change {
+pub fn merge(mut a: Change, b: Change) -> Change {
     macro_rules! m {
         ($($f:ident),*) => { $( if b.$f.is_some() { a.$f = b.$f; } )* };
     }
@@ -342,13 +343,16 @@ fn write(app: &Shared, id: &str, scope: Scope, ch: Change) {
     let now = glasslet_shell::time::now_ms();
     let uid = glasslet_shell::id::split(id).0.to_string();
     let before = app.borrow().store.text_of(&uid);
-    let r = app.borrow_mut().store.edit(id, scope, &ch, now);
+    let expect = app.borrow().draft.base_seen;
+    let r = app.borrow_mut().store.edit_expect(id, scope, &ch, expect, now);
     match r {
         Ok(shown) => {
             let mut a = app.borrow_mut();
+            let after = a.store.seen_of(&uid);
             if let Some(text) = before {
-                a.push_undo(Undo::Text { uid: uid.clone(), text });
+                a.push_undo(Undo::Text { uid: uid.clone(), text, after });
             }
+            a.draft.base_seen = after;
             a.draft.unsaved = None;
             a.draft.state = t("Saved").into();
             // "All": the opened occurrence follows the series.
@@ -362,12 +366,14 @@ fn write(app: &Shared, id: &str, scope: Scope, ch: Change) {
         Err(WriteError::Changed(_)) => {
             let mut a = app.borrow_mut();
             a.draft.conflict = true;
-            a.draft.unsaved = Some(ch);
+            let prev = a.draft.unsaved.take().unwrap_or_default();
+            a.draft.unsaved = Some(merge(prev, ch));
             a.draft.state = t("Not saved").into();
         }
         Err(e) => {
             let mut a = app.borrow_mut();
-            a.draft.unsaved = Some(ch);
+            let prev = a.draft.unsaved.take().unwrap_or_default();
+            a.draft.unsaved = Some(merge(prev, ch));
             a.draft.state = format!("{} ({e})", t("Not saved"));
         }
     }
@@ -403,6 +409,7 @@ fn create(app: &Shared) {
         Ok(uid) => {
             let mut a = app.borrow_mut();
             a.draft.uid = Some(uid.clone());
+            a.draft.base_seen = a.store.seen_of(&uid);
             a.draft.cal = a.store.item(&uid).map(|i| i.cal.clone()).unwrap_or_default();
             a.draft.state = t("Saved").into();
             a.draft.unsaved = None;
@@ -531,7 +538,8 @@ pub fn toggle_all_day(app: &Shared) {
         // Reminders of the other kind do not fit.
         a.draft.reminders.clear();
     }
-    commit(app, Change { start: Some(ns), end: Some(ne), zone: Some(z), reminders: Some(Vec::new()), ..Change::default() });
+    // Zone and reminders belong to the series: all of it (§16).
+    commit_scoped(app, Change { start: Some(ns), end: Some(ne), zone: Some(z), reminders: Some(Vec::new()), ..Change::default() }, Some(Scope::All));
 }
 
 pub fn set_length(app: &Shared, mins: i64) {
@@ -606,6 +614,15 @@ pub fn scope(app: &Shared, s: Option<Scope>) {
             }
         }
         _ => show(app),
+    }
+}
+
+/// Makes a new event now ("Create", Enter in its title).
+pub fn create_now(app: &Shared) {
+    let new = app.borrow().draft.uid.is_none();
+    if new {
+        app.borrow_mut().sheet_dirty.clear();
+        commit(app, Change::default());
     }
 }
 

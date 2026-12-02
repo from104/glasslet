@@ -286,6 +286,9 @@ fn confirm(app: &Shared, yes: bool) {
     let what = std::mem::take(&mut app.borrow_mut().confirm);
     app.borrow().ui.set_confirm_id("".into());
     app.borrow().ui.set_confirm_danger(true);
+    if !yes && what == "update" {
+        crate::update::decline(app);
+    }
     if !yes {
         app.borrow().ui.invoke_focus_keys();
         return;

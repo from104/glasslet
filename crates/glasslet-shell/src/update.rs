@@ -183,18 +183,40 @@ fn stamp(state_root: &Path) -> PathBuf {
     state_root.join("update.json")
 }
 
-/// Whether a daily check is due.
-pub fn due(state_root: &Path, now_ms: i64) -> bool {
-    let last = std::fs::read_to_string(stamp(state_root))
+fn read_stamp(state_root: &Path) -> serde_json::Map<String, serde_json::Value> {
+    std::fs::read_to_string(stamp(state_root))
         .ok()
         .and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok())
-        .and_then(|v| v.get("checked").and_then(|c| c.as_i64()));
+        .and_then(|v| v.as_object().cloned())
+        .unwrap_or_default()
+}
+
+fn write_stamp(state_root: &Path, key: &str, value: serde_json::Value) {
+    let mut o = read_stamp(state_root);
+    o.insert("v".into(), 1.into());
+    o.insert(key.into(), value);
+    let _ = crate::paths::write_atomic(&stamp(state_root), &serde_json::Value::Object(o).to_string());
+}
+
+/// Whether a daily check is due.
+pub fn due(state_root: &Path, now_ms: i64) -> bool {
+    let last = read_stamp(state_root).get("checked").and_then(|c| c.as_i64());
     // Never checked, a day gone, or a clock set back.
     last.is_none_or(|last| now_ms - last >= EVERY_MS || now_ms < last)
 }
 
+/// A check got its answer (only then: a failed one is tried again soon).
 pub fn mark_checked(state_root: &Path, now_ms: i64) {
-    let _ = crate::paths::write_atomic(&stamp(state_root), &serde_json::json!({ "v": 1, "checked": now_ms }).to_string());
+    write_stamp(state_root, "checked", now_ms.into());
+}
+
+/// The version the person said no to: the daily check does not offer it again.
+pub fn skipped(state_root: &Path) -> Option<String> {
+    read_stamp(state_root).get("skip").and_then(|v| v.as_str()).map(String::from)
+}
+
+pub fn skip(state_root: &Path, version: &str) {
+    write_stamp(state_root, "skip", version.into());
 }
 
 /// Whether this run may reach the network: never in a test run (scratch
@@ -406,9 +428,9 @@ pub enum Started {
     Package,
 }
 
-/// Install a checked download. MSI: closes Calc, asks Memo to quit
-/// (`memo_state`: Memo's state folder), runs the MSI, then starts Clock
-/// again whatever the MSI did. deb, rpm: `pkexec` with the package manager on
+/// Install a checked download. MSI: closes Calc and Memo (`memo_state`:
+/// Memo's instance folder) when they run, runs the MSI, then starts Clock,
+/// and Calc and Memo if they ran, again whatever the MSI did. deb, rpm: `pkexec` with the package manager on
 /// a thread; `done` gets the result. Never in a test run.
 pub fn install(format: Format, file: &Path, memo_state: Option<&Path>, done: impl FnOnce(Result<(), String>) + Send + 'static) -> Result<Started, String> {
     if !allowed() {
@@ -443,25 +465,43 @@ pub fn install(format: Format, file: &Path, memo_state: Option<&Path>, done: imp
 #[cfg(windows)]
 fn install_msi(file: &Path, memo_state: Option<&Path>) -> Result<(), String> {
     use std::os::windows::process::CommandExt;
+    // Alone: with DETACHED_PROCESS it would be ignored and consoles flash.
     const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-    const DETACHED_PROCESS: u32 = 0x0000_0008;
-    if let Some(d) = memo_state {
-        let _ = crate::instance::send(d, r#"{"v":1,"cmd":"quit"}"#);
-    }
     let exe = std::env::current_exe().map_err(|e| e.to_string())?;
-    let clock = exe.with_file_name("glasslet-clock.exe");
+    let at = |name: &str| exe.with_file_name(name).display().to_string();
+    // Memo leaves through its inbox (it saves first); only when it runs, or
+    // a left-over quit would close the next Memo that starts.
+    let memo = memo_state.is_some_and(crate::instance::running);
+    if memo {
+        if let Some(d) = memo_state {
+            let msg = serde_json::json!({ "v": 1, "cmd": "quit", "at": crate::time::now_ms() });
+            let _ = crate::instance::send(d, &msg.to_string());
+        }
+    }
+    let calc = std::process::Command::new("tasklist")
+        .args(["/FI", "IMAGENAME eq glasslet-calc.exe", "/NH"])
+        .creation_flags(CREATE_NO_WINDOW)
+        .output()
+        .is_ok_and(|o| String::from_utf8_lossy(&o.stdout).to_ascii_lowercase().contains("glasslet-calc.exe"));
     // taskkill without /F asks Calc's window to close (it saves as it goes).
-    // `&` (not `&&`): Clock starts again even when the MSI fails or the
+    // `&` (not `&&`): the apps start again even when the MSI fails or the
     // person says no at the UAC prompt.
-    let script = format!(
-        "taskkill /IM glasslet-calc.exe >nul 2>&1 & ping -n 3 127.0.0.1 >nul & start \"\" /wait msiexec /i \"{}\" /passive /norestart & start \"\" \"{}\" --background",
-        file.display(),
-        clock.display()
-    );
+    let mut script = String::new();
+    if calc {
+        script.push_str("taskkill /IM glasslet-calc.exe >nul 2>&1 & ");
+    }
+    script.push_str(&format!("ping -n 4 127.0.0.1 >nul & start \"\" /wait msiexec /i \"{}\" /passive /norestart", file.display()));
+    script.push_str(&format!(" & start \"\" \"{}\" --background", at("glasslet-clock.exe")));
+    if memo {
+        script.push_str(&format!(" & start \"\" \"{}\" --autostart", at("glasslet-memo.exe")));
+    }
+    if calc {
+        script.push_str(&format!(" & start \"\" \"{}\"", at("glasslet-calc.exe")));
+    }
     std::process::Command::new("cmd")
         .arg("/C")
         .raw_arg(&script)
-        .creation_flags(CREATE_NO_WINDOW | DETACHED_PROCESS)
+        .creation_flags(CREATE_NO_WINDOW)
         .spawn()
         .map(|_| ())
         .map_err(|e| e.to_string())
@@ -562,6 +602,9 @@ mod tests {
         assert!(!due(&dir, 1_000 + EVERY_MS - 1));
         assert!(due(&dir, 1_000 + EVERY_MS));
         assert!(due(&dir, 10), "a clock set back checks again");
+        skip(&dir, "0.3.1");
+        assert_eq!(skipped(&dir).as_deref(), Some("0.3.1"));
+        assert!(!due(&dir, 1_000), "skipping keeps the check time");
         let _ = std::fs::remove_dir_all(dir);
     }
 }

@@ -25,6 +25,12 @@ use std::rc::{Rc, Weak};
 use std::time::{Duration, Instant};
 
 const APP_ID: &str = "io.github.from104.glasslet.memo";
+
+/// When this Memo started (wall clock, ms): older inbox commands to quit are stale.
+fn started_ms() -> i64 {
+    static AT: std::sync::OnceLock<i64> = std::sync::OnceLock::new();
+    *AT.get_or_init(glasslet_shell::time::now_ms)
+}
 /// Save this long after the last key (MEMO-DESIGN §4).
 const SAVE_AFTER: Duration = Duration::from_millis(500);
 /// A deleted memo's window offers Undo this long before it goes.
@@ -3953,6 +3959,7 @@ fn welcome_text() -> String {
 
 fn main() -> Result<(), slint::PlatformError> {
     glasslet_shell::choose_display_server();
+    let _ = started_ms();
     let app_dir = glasslet_shell::paths::config_root().map(|r| r.join("memo"));
     let scratch = std::env::var_os("GLASSLET_CONFIG_DIR").is_some() || std::env::var_os("GLASSLET_MEMO_DIR").is_some();
     // Held until the app ends.
@@ -4182,12 +4189,14 @@ fn main() -> Result<(), slint::PlatformError> {
                     let v: serde_json::Value = serde_json::from_str(&text).unwrap_or_default();
                     match (v.get("cmd").and_then(|c| c.as_str()), v.get("id").and_then(|c| c.as_str())) {
                         (Some("open"), Some(id)) => open_from_outside(&app, id),
-                        // Clock's update: save and leave before the installer runs.
-                        (Some("quit"), _) => {
+                        // Clock's update: save and leave before the installer runs
+                        // (not a quit left from before this Memo started).
+                        (Some("quit"), _) if v.get("at").and_then(|a| a.as_i64()).unwrap_or(0) >= started_ms() => {
                             save_all(&app);
                             let _ = slint::quit_event_loop();
                             return;
                         }
+                        (Some("quit"), _) => {}
                         _ => show_list(&app, false),
                     }
                 }

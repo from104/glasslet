@@ -29,7 +29,7 @@ Checked on a headless Linux desktop. Not checked yet: Clock on X11 (tray, always
   - A ringing window and system notifications; alarms missed while the computer was off or asleep are shown when it comes back
   - A trash for alarms with Undo, Korean and English
 - **`glasslet-cli clock`**: the time in several zones, lunar dates and holidays, alarms, timers, stopwatches and one-off reminders from scripts
-- **Updates**: Clock looks for a new release once a day (settings: *Look for updates every day*, *Look for updates now*). The MSI, deb and rpm update in place after a yes (the apps close and start again; Linux asks for the password); the Flatpak and Snap show the file and the command to install it. The download is checked against the release's `SHA256SUMS`
+- **Updates**: Clock looks for a new release once a day (settings: *Look for updates every day*, *Look for updates now*). After a yes the MSI updates in place (Calc and Memo close and open again), and the deb and rpm too (Linux asks for the password; Clock starts again, Calc and Memo take the new version when opened again); the Flatpak and Snap show the file and the command to install it. A no is not asked again for that version. The download is checked against the release's `SHA256SUMS`
 - **Light look** for every app: follow the desktop's light or dark, or set light or dark for each app (`Alt+D`, or the settings page)
 - **Motion**: every change of state animates, short and smooth, with timings shared by all apps. When the desktop asks for reduced motion, moves and slides stop and only fades are left
 - **Keyboard**: `Tab` reaches every button and shows a focus ring; `Esc` and `F1` work in every window; every menu shows its keys; right-press menus; Calc's Back has a history; scroll bars

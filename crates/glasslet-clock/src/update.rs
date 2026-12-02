@@ -21,7 +21,16 @@ pub struct Upd {
     /// The release offered in the dialog.
     offer: Option<Release>,
     busy: bool,
+    /// Steady ms of the next look at the daily stamp (0: not yet planned).
+    next: i64,
 }
+
+/// After a start, wait this long (the network may not be up at login).
+const FIRST_MS: i64 = 2 * 60 * 1000;
+/// After a check that failed.
+const RETRY_MS: i64 = 60 * 60 * 1000;
+/// How often to look at the daily stamp otherwise.
+const LOOK_MS: i64 = 10 * 60 * 1000;
 
 fn post(mail: &Arc<Mutex<Vec<Mail>>>, m: Mail) {
     if let Ok(mut v) = mail.lock() {
@@ -38,11 +47,23 @@ pub fn beat(app: &Shared) {
     for m in mail {
         receive(app, m);
     }
-    let (on, busy, state) = {
+    let (on, busy, state, now) = {
         let a = app.borrow();
-        (a.settings.update_check, a.upd.busy, a.paths.state.clone())
+        (a.settings.update_check, a.upd.busy, a.paths.state.clone(), a.steady())
     };
-    if on && !busy && up::may_check() && up::due(&state, glasslet_shell::time::now_ms()) {
+    if !on || busy || !up::may_check() {
+        return;
+    }
+    let next = app.borrow().upd.next;
+    if next == 0 {
+        app.borrow_mut().upd.next = now + FIRST_MS;
+        return;
+    }
+    if now < next {
+        return;
+    }
+    app.borrow_mut().upd.next = now + LOOK_MS;
+    if up::due(&state, glasslet_shell::time::now_ms()) {
         check(app, false);
     }
 }
@@ -59,7 +80,6 @@ pub fn check(app: &Shared, manual: bool) {
         return;
     }
     a.upd.busy = true;
-    up::mark_checked(&a.paths.state, glasslet_shell::time::now_ms());
     if manual {
         a.toast(t("Looking for a new version…"), 0, "");
     }
@@ -73,8 +93,20 @@ pub fn check(app: &Shared, manual: bool) {
 fn receive(app: &Shared, m: Mail) {
     match m {
         Mail::Checked { manual, result } => {
-            app.borrow_mut().upd.busy = false;
+            {
+                let mut a = app.borrow_mut();
+                a.upd.busy = false;
+                let state = a.paths.state.clone();
+                if result.is_ok() {
+                    up::mark_checked(&state, glasslet_shell::time::now_ms());
+                } else {
+                    a.upd.next = a.steady() + RETRY_MS;
+                }
+            }
+            let skipped = up::skipped(&app.borrow().paths.state);
             match result {
+                // The daily check leaves a version the person said no to.
+                Ok(Some(r)) if !manual && skipped.as_deref() == Some(r.version.as_str()) => {}
                 Ok(Some(r)) => offer(app, r),
                 Ok(None) if manual => app.borrow_mut().toast(&tf("Glasslet {} is the newest", &[up::current()]), 0, ""),
                 Err(e) if manual => app.borrow_mut().toast(&tf("Could not look for updates: {}", &[&e]), 1, ""),
@@ -102,8 +134,10 @@ fn offer(app: &Shared, r: Release) {
         text.push_str("\n\n");
     }
     let file = up::asset_name(format, &r.version).unwrap_or_default();
-    if format.installs() {
-        text.push_str(t("Install it now? The Glasslet apps close and start again."));
+    if format == Format::Msi {
+        text.push_str(t("Install it now? Calc and Memo close and open again."));
+    } else if format.installs() {
+        text.push_str(t("Install it now? Clock starts again; open Calc and Memo again to use the new version."));
     } else if let Some(cmd) = up::manual_command(format, &file) {
         text.push_str(&tf("Download {} from the release page, then run: {}", &[&file, &cmd]));
         text.push_str("\n\n");
@@ -111,6 +145,8 @@ fn offer(app: &Shared, r: Release) {
     } else {
         text.push_str(t("Open the release page?"));
     }
+    text.push_str("\n");
+    text.push_str(t("No: this version is not offered again (Settings can still look)."));
     show(app, None);
     let mut a = app.borrow_mut();
     a.confirm = "update".into();
@@ -120,6 +156,12 @@ fn offer(app: &Shared, r: Release) {
     a.ui.set_confirm_danger(false);
     a.ui.set_confirm_id("update".into());
     a.upd.offer = Some(r);
+}
+
+/// No in the dialog: not this version again (the settings button still finds it).
+pub fn decline(app: &Shared) {
+    let Some(r) = app.borrow_mut().upd.offer.take() else { return };
+    up::skip(&app.borrow().paths.state, &r.version);
 }
 
 /// Yes in the dialog.

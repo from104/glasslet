@@ -1,7 +1,7 @@
-# Glasslet Day 설계 (초안 2, 구현 전)
+# Glasslet Day 설계 (초안 3, 구현 전)
 
 기준 문서: [SUITE-PLAN.md](SUITE-PLAN.md), 연동은 [DAY-TODO-CONTRACT.md](DAY-TODO-CONTRACT.md)(이하 "계약", v3)를 그대로 따른다. 계약 10절은 앞 절보다 우선한다. 화면·조작은 [UX-GUIDELINES.md](UX-GUIDELINES.md)와 [UI-CHECKLIST.md](UI-CHECKLIST.md), 반복·음력·공휴일·알림은 [CLOCK-DESIGN.md](CLOCK-DESIGN.md) 4~6절과 같은 코드. Todo 쪽은 [TODO-DESIGN.md](TODO-DESIGN.md).
-결정 표시: 기현님이 정한 것만 "(기현님 날짜)", 나머지는 이 문서의 제안이고 28절 열린 결정에 모았다. 초안 2는 Fable 감수(수정 필요)와 계약 v3를 반영했다(29절).
+결정 표시: 기현님이 정한 것만 "(기현님 날짜)", 나머지는 이 문서의 제안이고 28절 열린 결정에 모았다. 초안 2·3은 Fable 감수 두 번과 계약 v3를 반영했다(29절).
 
 ## 1. 목표와 하지 않는 것
 목표(스위트 순서: 예쁘고, 힘 있고, 작고, 빠르게):
@@ -21,8 +21,8 @@
 - `glasslet-day` 한 프로세스, **주 창 하나**(GlassWindow: 제목 띠, ≡ 메뉴, 핀·최소화·닫기, 틴트·불투명도 막대). 아이콘 틴트 azalea(UX-GUIDELINES 4절, 기현님 결정).
 - 닫기 = 종료. 상주하지 않는다. 알림은 day-core가 `reminders/day.json`에 쓰고 Clock이 울린다(18절).
 - 단일 인스턴스: `instance::acquire`로 `<state>/day/instance.lock`. 두 번째 실행은 수신함에 `show`(또는 인자에 맞는 화면 명령)를 두고 끝난다. 수신함은 1초 mtime 확인.
-- **데이터 폴더 찾기**는 day-core `paths::day_dir()` 한 함수: `GLASSLET_DAY_DIR` → CLI `--data-dir` 아래 `day/` → `~/.config/glasslet/day/settings.json`의 `data_dir` → `<data>/glasslet/day/`. GUI·CLI·Clock·Todo 앱이 모두 이것을 부른다(같은 PC에서 같은 폴더).
-- 자동 시작은 설정에 있지만 기본 끔(제안). 위치·크기·핀·불투명도는 `settings.json`, XWayland 위치 복원(`restore_place`).
+- **데이터 폴더 찾기**는 day-core `paths::day_dir()` 한 함수: `GLASSLET_DAY_DIR` → CLI `--data-dir` 아래 `day/` → `~/.config/glasslet/day/settings.json`의 `data_dir` → `<data>/glasslet/day/`. `<state>`의 색인·창 상태는 파일 안에 이 경로를 적고, 다르면 버리고 다시 만든다(계약 10.1). GUI·CLI·Clock·Todo 앱이 모두 이것을 부른다(같은 PC에서 같은 폴더).
+- 자동 시작은 설정에 있지만 기본 끔(제안). 창 상태(위치·크기·핀·불투명도)는 `<state>/day/window.json`(기기마다, 계약 10.1), XWayland 위치 복원(`restore_place`).
 - **위젯 창은 따로 만들지 않는다**(제안). Clock처럼 창을 좁히면(폭 520 px 미만) **오늘판**(3.5절). 창 하나라 위치·상태 기억, 고정 키, 수신함 길이 늘지 않는다.
 - 기본 크기 약 760×580, 최소 약 340×420. 모든 창(주 창, 앞으로 생길 메뉴 창)의 winit 훅은 `OsModifiers::handle`을 가장 먼저 부른다.
 
@@ -36,8 +36,8 @@
 ### 3.2 월 보기
 - 6×7 칸. 주 시작은 공통 `week_start`(shared.json). 앞뒤 달은 흐리게.
 - 칸: 날짜 숫자(일요일·공휴일 `Look.danger-ink`, 토요일 파랑은 열린 결정 7), 음력 작은 글씨(7절), 공휴일 이름, 일정 칩(틴트 점 + 시각 + 제목, 종일·여러 날은 칸을 잇는 띠), 맨 아래 할일 동그라미 줄(8절), 넘치면 "+3". **칩과 동그라미는 표시만**(28 px보다 작음).
-- **칸 클릭 = 고르기 + 그날 목록 팝업.** 팝업 줄은 28 px 이상: 일정(틴트 점·시각·제목, `⋯`), 할일(체크 동그라미 28 px, 제목), 맨 아래 "+ 이 날에 일정". 줄 클릭 고르기, 더블클릭·Enter 시트(할일은 Todo에서 열기), 오른쪽 클릭 메뉴. 다시 누르거나 다른 칸을 누르면 그 칸으로 바뀐다.
-- 오늘은 틴트 원, 고른 칸은 테두리. 칸 더블클릭 = 그 날에 빠른 추가.
+- **칸 클릭 = 고르기 + 그날 목록 팝업.** 팝업 줄은 28 px 이상: 일정(틴트 점·시각·제목, `⋯`), 할일(체크 동그라미 28 px, 제목), 맨 아래 "+ 이 날에 일정". 줄 클릭 고르기, 더블클릭·Enter 시트(할일은 Todo에서 열기), 오른쪽 클릭 메뉴. 같은 칸을 다시 누르면 닫히고, 다른 칸을 누르면 그 칸의 목록으로 바뀐다.
+- 오늘은 틴트 원, 고른 칸은 테두리. 새 일정은 팝업의 "+ 이 날에 일정" 또는 `N`(칸 더블클릭에는 따로 뜻을 두지 않음).
 - 빈 달: 격자 아래 흐린 한 줄 "N을 눌러 일정을 더하세요".
 
 ### 3.3 목록 보기(일정표)
@@ -117,7 +117,7 @@
 | `←` `→` `↑` `↓` | 고르기 이동: 월은 하루·한 주, 목록·팝업은 줄, 격자는 하루·30분 |
 | `Shift+화살표` | 고르기 넓히기: 월은 여러 날(그 범위로 `N`이면 여러 날 일정), 목록은 여러 줄 |
 | `Alt+화살표` | 고른 일정 옮기기: 월 ←→ 하루·↑↓ 한 주, 격자 ←→ 하루·↑↓ 30분 |
-| `V` | **옮기기 모드**: 화살표가 고른 일정을 옮기고 Enter 확정, Esc 취소(수정 키 없이 여러 번) |
+| `V` | **옮기기 모드**: 화살표가 고른 일정을 옮기고 Enter 확정, Esc 취소(수정 키 없이 여러 번). `V`·`Alt+화살표`를 시작하면 그날 목록 팝업은 닫히고 칩이 칸 사이를 눈에 보이게 옮겨 가며, 확정하면 새 칸이 골라진다 |
 | `[` `]` | 고른 일정 길이 30분 줄이기·늘리기(종일은 하루) |
 | `Enter` | 연다: 칸 → 그날 목록 팝업, 일정 → 시트, 할일 → Todo |
 | `N` `+` | 빠른 추가(고른 날·시각) |
@@ -130,17 +130,17 @@
 | `/` | 검색 |
 | `C` · `L` · `H` · `K` | 캘린더 패널 · 음력 표시 돌리기 · 공휴일 · 할일 마감 |
 | `Z` | 격자 높이(1.5차) |
-| `Ctrl+A` | 목록 전체 고르기 |
-| `Ctrl+C` `Ctrl+V` | 일정 복사 · 고른 날에 붙여넣기 |
+| `Ctrl+A` | 목록 전체 고르기(1.5차, 일괄 동작과 함께) |
+| `Ctrl+C` `Ctrl+V` | 일정 복사 · 고른 날에 붙여넣기(1차) |
 | `F2` · `F1` · `Ctrl+,` · `Alt+D` | 캘린더 이름 · 도움말 · 설정 · 밝기 |
-| `Esc` | 맨 위 하나만: 팝업 → 옮기기 모드 → 입력 → 시트 → 페이지 → 선택 |
+| `Esc` | 맨 위 하나만: 옮기기 모드(제자리로) → 팝업 → 입력 → 시트 → 페이지 → 선택 |
 | `Tab` | 모든 버튼에 포커스(링 보임) |
 - 걸린 수정 키는 한 번에 풀리므로(고정 키) 여러 번 옮기기는 `V` 또는 `E`가 주 길이고 `Alt+화살표`는 보조. 두 키 조합은 `OsModifiers`로 걸린 키에서도 된다(`wtype -M`).
 
 ## 10. 마우스
 - 한 번 클릭 고르기, 더블클릭 열기. 오른쪽 클릭은 칸·팝업 줄·목록 줄·빈 격자·캘린더 줄 모두에 공용 글래스 메뉴, 내용은 `O`·`⋯` 메뉴와 같다.
   - 칸: 새 일정 · 새 종일 일정 · 붙여넣기 · (1.5차) 일 보기. 일정: 열기 · 옮기기 모드 · 복제 · 할일로 · 캘린더 옮기기 · 이번 회차 건너뛰기 · 휴지통. 할일: 완료 · Todo에서 열기.
-- 끌기(1.5차 격자, 월 팝업 줄 → 다른 칸): 손 떨림 문턱은 Memo 값(`b4ae6dd`), 30분 맞춤. 반복 회차는 범위 줄.
+- 끌기(1.5차 격자만; 월 보기 옮기기는 `V`·`Alt+화살표`·`E`): 손 떨림 문턱은 Memo 값(`b4ae6dd`), 30분 맞춤. 반복 회차는 범위 줄.
 - 휠: 월은 달 넘기기, 목록·격자는 스크롤, `Ctrl+휠` 격자 높이. 빈 글래스·제목 띠 끌기는 창 이동. 아이콘 버튼은 풍선 도움말.
 
 ## 11. 빠져나오기
@@ -151,7 +151,7 @@
 | 그날 목록 팝업 | 다른 칸 클릭은 그 칸으로 | 고른 칸 유지 |
 | 빠른 추가 줄 | Enter 저장, `Ctrl+E` 시트로 | 쓰던 글 남김 |
 | 일정 시트 | × 버튼, 제목 띠, Esc | 이미 저장됨, 되돌리기 토스트 |
-| 반복 범위 줄 | 이번만(기본)·모두 | Esc는 고친 것을 되돌리고 닫기 |
+| 반복 범위 줄 | 이번만(기본)·모두 | 첫 Esc는 범위 줄만 닫고 시트로(쓴 글 그대로, 저장 대기), 그다음 Esc는 고친 것을 버리고 닫기("되돌리기" 토스트·`U`로 되살림) |
 | 옮기기 모드 | Enter 확정 | Esc 제자리로 |
 | DatePicker·TimeKeypad·반복·알림 시트 | 고르면 바로 반영 | `U`로 되돌림 |
 | 캘린더 패널 | `C`, 버튼 | 상태 기억 |
@@ -206,10 +206,10 @@ Memo의 "메모 하나 = 파일 하나"와 같은 생각이고 계약 2절 "id =
     .glasslet/calendar.json      # {"v":1,"name":"내 일정","tint":"azalea","order":0}
     displayname  color           # vdir 관례(khal용)
     01JX8Y…Q.ics                 # 일정 하나 = 파일 하나
-<state>/day/                     # 이 PC만: lock, instance.lock, inbox/, index.json
+<state>/day/                     # 이 PC만: lock, instance.lock, inbox/, index.json, window.json
 ```
 - 파일 이름은 만들 때의 안전한 이름(새 것은 ULID, 가져온 것은 UID를 쓸 수 있는 글자로). 진짜 id는 파일 안 UID.
-- 설정(이 PC): `~/.config/glasslet/day/settings.json`(창, 보기, 숨긴 캘린더, 표시, `data_dir`).
+- 설정(이 PC): `~/.config/glasslet/day/settings.json`(보기, 숨긴 캘린더, 표시, `data_dir`). 창 상태는 `<state>/day/window.json`.
 
 ### 14.3 일정 파일
 ```
@@ -287,20 +287,20 @@ END:VCALENDAR
 - **회차 id가 움직일 때**: 모르는 rid는 (1) 나눈 사슬(`X-GLASSLET-SPLIT`)에서 그 날짜를 가진 쪽, (2) 같은 날의 회차, (3) 시리즈 순으로 찾는다. 링크를 고쳐 쓰지 않는다.
 - 실행 취소: 고치기 하나(여러 파일) = 한 단계, 메모리에만.
 
-## 17. .ics 가져오기·내보내기(1.5차, CLI 먼저)
+## 17. .ics 가져오기·내보내기(1차: CLI `day import`, IANA TZID만 / 1.5차: GUI·내보내기·외부 VTIMEZONE)
 - 가져오기(≡ 메뉴, CLI, 파일 끌어놓기는 23절 시험 뒤): VEVENT만. 캘린더 고르기 또는 새로.
 - 같은 UID(또는 `X-GLASSLET-ORIG-UID`)가 있으면 `SEQUENCE`, 같으면 `LAST-MODIFIED`가 큰 쪽을 남긴다. 로컬 편집이 SEQUENCE를 올리므로 옛 파일이 덮지 못한다. `--dry-run`이 같은 요약.
 - **새 id를 주는 UID**: `valid_open` 실패(비었음, 512자 초과, 제어 문자, `/`·`\` 시작, `X:` 드라이브, `..`) 또는 마지막 `@` 뒤가 날짜로 읽히는 것. 원래 값은 `X-GLASSLET-ORIG-UID`, 내보낼 때 되돌림.
-- VTIMEZONE: IANA 이름이면 그대로. 아니면 1.5차에서 오프셋 규칙으로 맞는 IANA를 찾고, 실패하면(1차 CLI도) UTC로 바꾸고 원문 보존.
+- VTIMEZONE: IANA 이름이면 그대로. 아니면 1.5차에서 오프셋 규칙으로 맞는 IANA를 찾고, 실패하면 UTC로 바꾸고 원문 보존. 1차 CLI는 IANA가 아닌 TZID를 바로 UTC로 바꾸고 수를 알려 준다.
 - VALARM `DISPLAY` → 알림, 나머지는 보존. VTODO는 건너뛰고 수를 알려 줌(2차: Todo로).
 - 내보내기: 캘린더 또는 고른 일정을 .ics 한 파일로(`paths::export_dir()` 또는 `-o`). 음력은 RDATE(2050까지). VTIMEZONE은 넣지 않음(IANA TZID만), 엄격한 것은 2차.
 
 ## 18. 알림(Clock이 울린다, 계약 5·10.2절)
 - 저장은 일정의 VALARM(상대값). `reminders/day.json`에는 절대 시각만. 쓰는 코드는 **day-core `reminders::sync()` 하나**.
 - 부르는 때: 일정을 쓸 때마다(GUI·CLI·Todo의 "시간 잡기", 같은 잠금 안), Day가 켜질 때, **Clock이 그 회차의 최종 ack를 쓴 뒤와 하루 한 번**(Clock은 day-core를 링크).
-- 쓰는 것: 일정 × 알림마다 **끝나지 않은 지난 항목**(최종 ack `done|dismissed`가 없고 `at`+24시간 안) + **다음 회차**. 다시 알림·놓친 알람 표시가 sync로 지워지지 않는다. 출력은 정렬해 결정적, 내용이 같으면 쓰지 않는다. 자기 `day.json`의 동기화 충돌 사본은 지운다.
-- 항목 id `<uid>@<rid>#-10m`(회차 + 상대값, 순번 없음). `open {"app":"day","id":"<uid>@<rid>"}`, `actions ["open"]`, note = 시각·장소 한 줄.
-- 보조 `rrule`(sync를 부르지 않는 옛 Clock용)은 다섯 조건을 모두 채울 때만: 예외·음력·RDATE·읽기 전용 규칙 없음, **COUNT 없음**(UNTIL은 됨), 일정 시간대 = 시스템 시간대, 알림이 회차와 같은 날(`-10m`은 되고 `-1d@09:00`은 안 됨). Clock `other_next`가 지난 `at`에서 시스템 시간대로 다시 세기 때문이다. rrule 항목의 `open.id`는 시리즈 `<uid>`(열면 다음 회차).
+- 쓰는 것: 일정 × 알림마다 **다음 회차** + **끝나지 않은 지난 항목**. 지난 항목은 (1) 그 회차가 아직 열려 있고(안 지움·안 옮김) 알림 값이 그대로, (2) **모든 기기의** `acks/*.json`(읽기만)에 그 회차의 최종 ack `done|dismissed`가 없음, (3) `at`+24시간 안일 때만 남긴다(계약 10.2). 그래서 다시 알림·놓친 알람 표시가 sync로 지워지지 않는다. 출력은 정렬해 결정적, 내용이 같으면 쓰지 않는다. 자기 `day.json`의 동기화 충돌 사본은 지운다.
+- 항목 id `<uid>@<rid>#-10m`(회차 + 상대값, 순번 없음). `open.id` = `<uid>@<rid>`(계약 5절), `open {"app":"day","id":"<uid>@<rid>"}`, `actions ["open"]`, note = 시각·장소 한 줄.
+- 항목에 `rrule`은 넣지 않는다(계약 5·10.2). 반복이 이어지는 것은 Clock이 부르는 sync 덕분이다.
 - 울림 창 "열기" → Day 수신함 `open`(꺼져 있으면 `glasslet-day --open -- <id>`) → 그 날로 가서 시트를 연다.
 
 ## 19. 수신함·열기·링크
@@ -308,7 +308,7 @@ END:VCALENDAR
 - 명령: 공통 `show` · `open` · `quit`, Day `new {at, end|for, all_day, cal, title}`(값 채운 시트를 열 뿐, Enter·"만들기"·첫 고침 때 만들어짐, `end`는 포함), `goto {date}`.
 - `open`의 id: `uid`이면 다음(없으면 마지막) 회차, `uid@rid`면 그 회차(못 찾으면 16절 순서). 없으면 "찾을 수 없음" 토스트(휴지통에 있으면 "되돌리기" 버튼).
 - 실행 인자 `--open -- <id>`, `--goto DATE`, `--new [TEXT]`은 수신함 명령으로 바꿔 같은 길. 모르는 명령은 무시하고 로그.
-- 링크는 `X-GLASSLET-LINK`(URI 꼴), 만든 쪽 항목에만 저장. 역방향은 `todo_core::links_to`, 다른 앱을 위해 `day_core::links_to(target)`을 낸다. Memo가 이름을 바꾸면 `day_core::relink(old, new)`를 부른다(계약 10.5, 같은 잠금 규칙으로 해당 일정만 다시 씀).
+- 링크는 `X-GLASSLET-LINK`(URI 꼴), **한쪽에만** 저장: 서로 만들기면 새로 만든 항목, 사용자가 직접 붙이면 붙인 항목(계약 2절). 역방향은 `todo_core::links_to`, 다른 앱을 위해 `day_core::links_to(app, id)`을 낸다(색인 요약의 `links`로 찾아 파일 5,000개를 훑지 않음). Memo가 이름을 바꾸면 `day_core::relink(old, new)`를 부른다(계약 10.5, 같은 잠금 규칙으로 해당 일정만 다시 씀).
 
 ## 20. CLI: `glasslet-cli day`, `glasslet-cli agenda`
 공통(계약 8·10.6절): `--json`(`{"v":1,…}`), `--config-dir`, `--data-dir`(루트), `GLASSLET_DAY_DIR`, 표준입력, 종료 0 / 1 / 2(잘못된 사용법)만. 모호한 날짜는 10.4 기본값 + stderr 경고, `--strict`면 종료 2와 후보. Day가 켜져 있을 필요 없음. id는 앞부분만 써도 됨(겹치면 2). `--to`는 기간 끝(종일은 포함)에만.
@@ -321,11 +321,11 @@ day add "제목" --at WHEN [--for 1h|--to WHEN] [--all-day] [--cal C] [--tz ZONE
 day quick "내일 3시 회의 1시간 @업무 #주간" [--dry-run]    빠른 추가와 같은 해석, --json은 조각별 칩
 day edit ID[@회차] [add 옵션] [--scope this|all|following]
 day mv ID[@회차] --at WHEN [--scope …]
-day rm ID[@회차]... [--scope …] | day restore ID... | day trash ls | day rm ID --purge
+day rm ID[@회차]... [--scope …] | day restore ID... | day rm ID --purge | day trash ls(1.5차)
 day skip ID@회차 | day next ID [--count 5] | day todo ID[@회차] | day open ID
 day cal ls | cal add NAME [--tint T] | cal rename C NAME | cal tint C T | cal rm C
-day import FILE.ics|- [--cal C] [--dry-run] | day export [--cal C]... [--from --to] [-o FILE]
-day conflicts [--keep FILE] | day doctor        충돌, 읽을 수 없는 파일, day.json, 경로
+day import FILE.ics|- [--cal C] [--dry-run](1차, 17절) | day export(1.5차) [--cal C]... [--from --to] [-o FILE]
+day doctor                                     충돌, 읽을 수 없는 파일, day.json, 경로(1차) | day conflicts [--keep FILE](1.5차)
 agenda [--today|--week|--from --to] [--holidays] [--json]   일정 + 할일 마감(+ 공휴일), 섞어 보기는 이것만
 ```
 - `C`는 캘린더 id 또는 이름(앞부분). 반복 옵션 이름과 뜻은 `clock alarm add`와 같다(해석 함수를 cal-core로 옮김). `add`·`edit`은 "12/3(목) 15:00–16:00 팀 회의 (01JX8Y)"를 출력.
@@ -355,7 +355,7 @@ agenda [--today|--week|--from --to] [--holidays] [--json]   일정 + 할일 마�
 
 ## 22. 성능
 - 목표: 일정 파일 5,000개 + 반복 500개에서 시작 < 300 ms(색인 있으면 < 100 ms), 기간 넘기기 < 5 ms, 메모리 < 80 MB(실측 후 조정).
-- **색인 `<state>/day/index.json`**: 경로·mtime·크기·해시·요약(UID, 시작·끝, 반복 여부, 캘린더). Day·CLI·Clock이 같이 쓰므로 day 잠금 안에서 `write_atomic`(파생 값이라 데이터 쓰기가 아님, 지우면 전체 훑기). Clock이 이것을 읽는 비용(RSS, 하루 한 번 sync 시간)을 재서 CLOCK 문서에 기록.
+- **색인 `<state>/day/index.json`**: 경로·mtime·크기·해시·요약(UID, 시작·끝, 반복 여부, 캘린더, `links`)과 데이터 폴더 경로(다르면 다시 만듦). Day·CLI·Clock이 같이 쓰므로 day 잠금 안에서 `write_atomic`(파생 값이라 데이터 쓰기가 아님, 지우면 전체 훑기). Clock이 이것을 읽는 비용(RSS, 하루 한 번 sync 시간)을 재서 CLOCK 문서에 기록.
 - 단일 일정은 시작 순 + 끝 최대값으로 기간 찾기. 반복은 **보이는 기간 ± 한 달만** 펼치고 기간 키로 캐시, 바뀐 시리즈만 버림.
 - 그리기: 월 칸 칩은 보이는 수만, 목록은 보이는 줄만(가상화, 23절 시험), 격자 선은 한 장.
 
@@ -383,7 +383,7 @@ agenda [--today|--week|--from --to] [--holidays] [--json]   일정 + 할일 마�
 - 충돌 사본·같은 UID 감지, 휴지통 `X-GLASSLET-DELETED`와 30일 비움, 캘린더 이름 바꾸기가 폴더를 안 바꿈, khal `color` → 틴트.
 - 가져오기: 구글·Thunderbird·Apple 표본(UID `@`, VTIMEZONE, VALARM), SEQUENCE로 새 것만, 나쁜 UID 교체·되돌림, 왕복.
 - 빠른 추가: 한·영 문장 표, `@`·`#`·따옴표, 1~6시 규칙, 칩 ×.
-- 알림: 항목 id `#-10m`, 지난 미완 항목 유지, 내용 같으면 안 씀, 충돌 사본 지움, rrule 다섯 조건(COUNT 있으면 없음), Clock 최종 ack 뒤 sync로 예외 시리즈 다음 회차, 휴지통·되돌리기.
+- 알림: 항목 id `#-10m`, 지난 미완 항목 유지, 내용 같으면 안 씀, 충돌 사본 지움, 항목에 rrule 없음, 모든 기기 acks 읽기·지난 항목 세 조건(옮긴·지운 회차, 바뀐 알림 값 제외), Clock 최종 ack 뒤 sync로 예외 시리즈 다음 회차, 휴지통·되돌리기.
 - 성능: 22절 목표(릴리스), 색인 공유.
 - CLI: 모든 명령 `--json` 스냅샷, 종료 0/1/2, `--strict`, `agenda` 순서와 `--holidays`.
 - UI(헤드리스 sway, CLAUDE.md 방법, `GLASSLET_CONFIG_DIR`·`GLASSLET_DAY_DIR`·`GLASSLET_TODO_DIR`·`GLASSLET_STATE_DIR`은 임시): 월·목록·오늘판(1.5차 주·일) × 라이트·다크 × 한·영, 그날 목록 팝업, 시트·범위 줄·공용 시트, 처음 켤 때·빈 달, 키 전부 한 번의 `wtype`, `wtype -M ctrl|shift|alt`, `tools/vp/vp`로 칸 클릭·끌기, 28 px 측정, 자정 넘김(시계 주입), `grim` 중간 프레임, `GLASSLET_SYSTEM_MOTION=reduce`. 실제 GNOME·고정 키·Windows는 "미확인".
@@ -391,8 +391,8 @@ agenda [--today|--week|--from --to] [--holidays] [--json]   일정 + 할일 마�
 
 ## 26. 단계
 - **0차(공용, 계약 10.8)**: 21절 목록. todo-core가 늦으면 Day는 `due_between` 빈 결과 플래그로 먼저.
-- **1차 (day-v0.1)**: vdir 저장·색인·휴지통·충돌 사본 알림, 월·목록·오늘판(그날 목록 팝업), 빠른 추가, 일정 시트(반복·음력·알림·링크), 이번만·모두, 캘린더 패널, 공휴일·음력, 할일 마감 표시·체크·할일로, 알림 sync, 수신함·열기, CLI core(`ls show add quick edit mv rm restore skip next todo open cal doctor`, `agenda`), 23절 시험, 헤드리스 시험.
-- **1.5차**: 주·일 격자 + 끌기·`Z`, 이후 모두, 충돌 정리 페이지, 여러 개 고르기·일괄 동작, .ics 가져오기·내보내기(GUI·CLI)와 외부 VTIMEZONE 맞추기.
+- **1차 (day-v0.1)**: vdir 저장·색인·휴지통·충돌 사본 알림, 월·목록·오늘판(그날 목록 팝업), 빠른 추가, 일정 시트(반복·음력·알림·링크), 이번만·모두, 캘린더 패널, 공휴일·음력, 할일 마감 표시·체크·할일로, 알림 sync, 수신함·열기, CLI core(`ls show add quick edit mv rm restore skip next todo open cal doctor import`, `agenda`), `Ctrl+C/V`, 23절 시험, 헤드리스 시험.
+- **1.5차**: 주·일 격자 + 끌기·`Z`, 이후 모두, 충돌 정리 페이지와 `day conflicts`, 휴지통 `trash ls`, 여러 개 고르기·`Ctrl+A`·일괄 동작, .ics 가져오기·내보내기(GUI·CLI)와 외부 VTIMEZONE 맞추기.
 - **2차**: 연 보기, 엄격한 VTIMEZONE 내보내기, VTODO → Todo, 검색 필터 문법(`@캘린더`, 기간), 인쇄용 md 표.
 - **3차**: 동기화(CalDAV·구글, 계약 9절 따로 결정), 정말 필요하면 위젯 창.
 
@@ -404,6 +404,7 @@ agenda [--today|--week|--from --to] [--holidays] [--json]   일정 + 할일 마�
 - **기기 사이 동시 편집.** 잠금은 한 PC 안만 → 충돌 사본 감지·알림이 유일한 방어, 시험으로 고정.
 - **음력 2050 한계**, 시트·doctor에 표시.
 - **발 마우스와 끌기.** 작은 칩·손잡이 → 그날 목록 팝업, 28 px, `V`·`E` 키 길.
+- **Memo 링크 끊김.** Day의 메모 링크 칩은 1차지만 Memo의 `relink` 호출은 Memo 다음 판에 들어온다. 그때까지 메모 이름을 바꾸거나 옮기면 Day 쪽 링크는 "찾을 수 없음"으로 보인다(지우지 않음, relink가 오면 다시 맞춤).
 - **Clock 크기·메모리.** day-core·색인 읽기가 상주 메모리를 늘림 → 재서 기록, 넘으면 sync만 떼어 낸 작은 함수로.
 
 ## 28. 열린 결정
@@ -421,5 +422,6 @@ agenda [--today|--week|--from --to] [--holidays] [--json]   일정 + 할일 마�
 12. 단축키 글자 `A`·`D`·`K`·`L`·`H`·`Z`·`G`: 이대로(제안) / 다른 글자.
 
 ## 29. 바뀐 점
+- 초안 3(2026-12-02, Fable 2회차·계약 갱신): 알림 항목 `rrule` 없앰, sync는 모든 기기 acks를 읽고 지난 항목 세 조건, `open.id` = 회차, 창 상태는 `<state>/day/window.json`, `<state>` 파일에 데이터 폴더 경로, 링크는 한쪽(만든 항목 또는 붙인 항목), 색인 요약에 `links`, 칸 더블클릭 뜻 없앰·같은 칸 다시 = 닫기, Esc는 옮기기 모드 먼저·옮길 때 팝업 닫고 칩 이동, 범위 줄 첫 Esc는 시트로, 월 팝업 끌기 없앰, `day import` 1차·`trash ls`·`conflicts`·`Ctrl+A`는 1.5차, Memo relink 전 링크 끊김 위험.
 - 초안 2(2026-12-02): 계약 v2·v3 반영(데이터 변경은 주인 core 직접, 수신함은 화면 일, 잠금 `<state>`·잠금 안 다시 읽기, 읽기는 안 씀, 충돌 사본 1차 알림, 휴지통 색인 없음, sync = 지난 미완 + 다음·최종 ack 뒤 Clock 호출·rrule은 COUNT 없이, 항목 id `#-10m`, 링크는 만든 쪽만 + `links_to`, `relink`, 포함 입력·배타 저장, 모호 규칙·`--strict`, CLI 표, 공통 키 `U`·`Alt+화살표`·`[` `]`·`O`, 공용 시트 바로 반영, 28 px, 공용 0차). Fable 감수 반영: 캘린더 폴더 = 바뀌지 않는 id + `cal:{id,name}`, 색인 잠금·Clock 비용 측정, 음력은 RRULE 없이, "모두" 고치기 세부(BYDAY·VALUE=DATE·UNTIL UTC·SEQUENCE)·비DISPLAY VALARM 보존, 월 칸 = 그날 목록 팝업·격자 최소 크기, `V` 옮기기 모드·키 길, 1차 축소와 1.5차, 23절 Slint 시험, 빈 화면·khal 색·자정·지난 할일·Clock 꺼짐 표시·바깥 변경 뒤 되돌리기·데이터 폴더 찾기, `valid_open` 조건과 날짜 꼴 UID, 공휴일 `Look.danger-ink`, 공통 설정 줄, 범위 고르기 전 시트 유지.
 - 초안 1(2026-12-02): 처음 씀. 계약 변경 제안 다섯은 계약 v2가 받아들임.

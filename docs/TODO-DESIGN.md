@@ -61,7 +61,7 @@
 | `tags` | 태그 이름 목록 | 빠른 추가 `#말`(계약 6절). 색 없음, 거르기·검색용 |
 | `order` | 손 순서 키(문자열) | 6절 |
 | `links` | `[{"app","id"}]` | 계약 2절·v3: **새로 만들어진 쪽에만** 저장 |
-| `done`, `done_at` | 끝남과 그 시각 | `done_at`은 시간대 있는 실제 순간 |
+| `done`, `done_at`, `undone_at` | 끝남, 끝낸 순간, 마지막으로 되살린 순간 | 시간대 있는 실제 순간. `undone_at`은 v1부터(합치기 13.4) |
 | `created`, `updated` | RFC 3339 순간 | 합치기에 씀(13.4) |
 
 결정과 이유(제안):
@@ -106,17 +106,19 @@
 - 위에서부터: 제목(그 자리 편집) · 칩 줄(마감, 알림, 반복, 목록, 별, 태그 — 누르면 각 시트) · 메모(md) · 링크 칩 · "시간 잡기"·"집중" 버튼 · 만든·끝낸 시각(흐리게).
 - 메모 칸: 원문 편집칸 + 포커스를 잃으면 렌더. 렌더는 Memo 앱 안의 md 렌더를 `glasslet-ui` 부품으로 꺼낸 것(공용 0차, 계약 10.8). 렌더에서 체크박스를 누르면 그 한 글자만 바뀐다(MEMO §6). 링크는 Ctrl+클릭.
 - 입력 멈춘 뒤 500ms 저장(13.2 규칙). 밖에서 같은 할일이 바뀌었으면 덮지 않고 "바깥 변경 있음" → 고르기(MEMO §4).
-- 링크 칩: 이 할일의 `links` + 이 할일을 가리키는 것(`day_core::links_to`, Memo 본문의 `glasslet:todo/<id>`, 앱 안 캐시). 누르면 `reminders::open`, 없으면 흐리게 "찾을 수 없음"(계약 2절). 더하기는 칩 줄 `+` → "메모 고르기" / "글 붙여넣기"(`glasslet:` URI).
+- 링크 칩: 이 할일의 `links` + 이 할일을 가리키는 것(`day_core::links_to`, Memo의 역색인). 누르면 `reminders::open`, 없으면 흐리게 "찾을 수 없음"(계약 2절). 더하기는 칩 줄 `+` → "메모 고르기" / "글 붙여넣기"(`glasslet:` URI). 사용자가 붙인 링크는 이 할일에만 저장(계약 2절).
+- `todo_core::links_to(app, id)`의 찾는 범위: 모든 목록의 열린 할일·최근 완료(`lists/*.json`)와 `.done.json`의 `links`. 메모 본문은 Todo가 찾지 않는다(Memo가 자기 쪽 `links_to`로). 역색인은 `<state>/todo/links.json`(데이터 폴더 경로와 각 파일 mtime을 적고, 다르면 그 파일만 다시 읽어 고침). 처음 한 번 5,000개 기준 < 30ms 목표.
 
 ## 8. 검색
 - `/`로 검색칸. 입력 즉시 **모든 목록**의 결과(안 끝난 것 먼저, 끝난 것은 아래 흐리게). Esc로 원래 보기.
 - 매칭은 `glasslet-shell::search`(Memo core에서 옮김, 공용 0차): 부분 문자열 → 한글 초성 → 오타 허용 퍼지, 점수 순. 제목 > 태그 > 메모 글 가중치.
+- 범위: 열린 할일과 최근 완료는 바로, 오래된 완료(`.done.json`)는 첫 검색 때 읽어 메모리에 두고 같이 찾는다(결과 맨 아래 "오래된 완료" 묶음).
 - 거르기 말: `@목록`, `#태그`, `!`(별), `완료`, `지남`, 날짜 말(`오늘`, `이번주`, `12월`). 빠른 추가와 같은 기호.
 
 ## 9. 다른 앱과
 ### 9.1 Day (계약 3·4절)
 - `todo_core::due_between(from, to) -> Vec<DueItem>`: 기간 안 마감 할일, 끝난 것도 `done` 값과 함께(계약 10.6). `DueItem = {id, title, due, done, list, tint, star, recurring}`. 반복은 열린 회차 하나만, `history`는 내지 않는다. Clock의 "오늘 한 줄"·시계판 점도 이 함수.
-- Day에서 체크: Todo가 켜져 있든 아니든 todo-core `done(id, expect_due)`/`undone` 직접(계약 1절). 켜진 Todo는 mtime으로 다시 읽는다.
+- Day에서 체크: Todo가 켜져 있든 아니든 todo-core `done(id, expect_due)`/`undone(id, expect_due)` 직접(계약 1절·10.3, 마감이 다르면 아무것도 안 함). 켜진 Todo는 mtime으로 다시 읽는다.
 - **시간 잡기**(`P`, 자세히 판 버튼): 시트에 `DatePicker` + `TimeKeypad` + 길이 칩(15분·30분·1시간·2시간·직접). 기본값 = 마감 날짜(없으면 오늘)의 다음 정각, 30분.
   - 앱 crate가 todo 잠금을 놓은 뒤 `day_core::create`를 부르고, 새 일정의 `links`에 할일을 넣는다. 할일 쪽에는 쓰지 않는다(링크는 새로 만든 쪽에만, 계약 v3). Todo는 `links_to`로 그 일정을 칩으로 보인다.
   - `todo-core`는 `day-core`에 기대지 않는다(Day가 todo-core를 쓰므로 고리 없음). 앱 crate와 CLI만 둘 다 쓴다.
@@ -125,17 +127,16 @@
 
 ### 9.2 Clock 알림 (계약 5절, 10.2·10.3)
 - `reminders/todo.json`은 **todo-core `reminders::sync()` 한 함수만** 쓴다. GUI·CLI가 데이터를 쓸 때마다 같은 잠금 안에서, Clock이 그 회차의 **최종 ack를 쓴 뒤**와 하루 한 번.
-- sync가 쓰는 것: **끝나지 않은 지난 항목**(그 회차에 최종 ack `done|dismissed`가 없고 `at`+24시간 안) + 할일마다 **다음 회차**. 그래서 다시 알림과 놓친 알림 표시가 sync로 사라지지 않는다.
-- 항목: `{"v":1,"id":"<id>@<회차>#-10m","at":"…","title":"…","open":{"app":"todo","id":"<id>"},"actions":["done","open"],"due":"<회차 마감>"}`. `at`은 떠 있는 마감 + 상대값을 **sync 순간의 현지 시간대**로 절대 시각으로 바꾼 것. `due`는 Clock이 `expect_due`로 넘길 값.
+- sync가 쓰는 것: 할일마다 **열린 회차의 알림 하나**(반복이든 아니든 지금 열린 회차만, 앞날 회차는 쓰지 않음) + **끝나지 않은 지난 항목**. 지난 항목은 (1) 그 회차가 아직 열려 있고(안 끝남·안 지움) 알림 값이 그대로이며 (2) **어느 기기의** `acks/*.json`에도 그 회차의 최종 ack(`done|dismissed`)가 없고 (3) `at`+24시간 안일 때만 남는다. 24시간이 지나면 빠진다. acks는 모든 기기 것을 읽기만(계약 10.2).
+- 항목: `{"v":1,"id":"<id>@<회차>#-10m","at":"…","title":"…","open":{"app":"todo","id":"<id>@<회차>"},"actions":["done","open"]}`. 새 필드는 없다. `at`은 떠 있는 마감 + 상대값을 **sync 순간의 현지 시간대**로 절대 시각으로 바꾼 것(15절). `rrule`은 넣지 않는다(계약 5절).
 - 출력은 정렬된 결정적 내용, 같으면 쓰지 않는다. 자기 파일의 동기화 충돌 사본은 sync가 지운다(파생 값).
-- 보조 `rrule`은 마감일 기준 반복이고 COUNT가 없는(UNTIL로 바꿔 쓴) 단순 규칙에만. 완료일 기준은 넣지 않는다.
-- Clock 울림 창 "완료" → Clock이 `done(id, expect_due)`를 직접 부르고 ack `done`도 남긴다. 직접 `done`은 같은 쓰기에서 ack 키를 `<state>/todo/acked.json`에 남긴다.
-- `apply_acks()`는 **이 기기의** `acks/<기기 id>.json`만 읽어(옛 Clock 대비), `acked.json`에 없는 `done` 키를 `done(id, 항목의 due)`로 반영. 같은 키 두 번이면 한 번만. 다른 기기의 완료는 목록 파일 동기화로 온다(계약 10.3).
-- "열기"는 `glasslet-todo --open -- <id>` 또는 수신함 `open` → 그 할일 목록으로 가서 고르고 자세히 판.
+- Clock 울림 창 "완료" → Clock이 `open.id`를 `id::split`으로 나눠 `done(id, expect_due = 회차)`를 직접 부르고 ack `done`도 남긴다. 직접 `done`은 같은 쓰기에서 ack 키를 `<state>/todo/acked.json`에 남긴다.
+- `apply_acks()`는 **이 기기의** `acks/<기기 id>.json`만 읽어(옛 Clock 대비) `acked.json`에 없는 `done` 키를 반영한다. 키(`todo:<id>@<회차>#…@<at>`)에 회차가 들어 있어 키만으로 `done(id, 회차)`를 부른다. 같은 키 두 번이면 한 번만. 다른 기기의 완료는 목록 파일 동기화로 온다(계약 10.3).
+- "열기"는 `glasslet-todo --open -- <id>@<회차>` 또는 수신함 `open` → 그 할일 목록으로 가서 고르고 자세히 판(회차가 이미 넘어갔으면 지금 열린 회차, 토스트 "이미 끝낸 회차예요").
 - 알림 시트(`B`): 공용 `TimeKeypad` 시트에 상대 칩(시각 있는 마감: 정각, 10분 전, 1시간 전, 전날 9시 / 날짜만: 그날 9시 `0d@09:00`, 전날 9시 `-1d@09:00` / 직접). Clock이 실행 중이 아니면 "Clock이 꺼져 있어 울리지 않아요 · 켜기".
 
 ### 9.3 집중 타이머 (계약 10.3, CLOCK 6.4)
-- `F` 또는 버튼 → 작은 시트(25분 기본, 15·50분 칩, 키패드). Clock 수신함에 Clock 코드의 실제 꼴 `timer.start`(`dur_ms`, `label`, `link {"app":"todo","id"}`, 회차 `due`)를 보낸다.
+- `F` 또는 버튼 → 작은 시트(25분 기본, 15·50분 칩, 키패드). Clock의 기존 `timer.start`(`dur_ms`, `label`, `link`) 그대로, `link = {"app":"todo","id":"<id>@<회차>"}`(계약 5절). 바꾸는 것 없음.
 - Clock이 꺼져 있으면 `glasslet-clock --background`를 띄운 뒤 보낸다(`current_exe()` 옆, 허용 목록). 토스트 "25분 타이머 시작".
 - 끝나면 Clock 울림 창의 "할일 완료"가 `done(id, expect_due)`를 직접 부른다. 켜진 Todo는 다시 읽어 체크 움직임을 보인다.
 
@@ -231,11 +232,14 @@
   trash/list-<목록 id>/            # 지운 목록 통째(두 파일 그대로 + deleted_at)
   trash/conflicts/                 # 동기화 충돌 사본 원본 보관
 <data>/glasslet/reminders/todo.json   # todo-core sync만 씀
-<state>/glasslet/todo/              # 기기마다(동기화하지 않음, 계약 10.1)
-  lock  acked.json  window.json  view.json(접힌 묶음·마지막 보기·옆줄 폭)
+<state>/todo/                       # state_root() 아래, 기기마다(동기화하지 않음, 계약 10.1)
+  lock  acked.json  links.json  window.json  view.json(접힌 묶음·마지막 보기·옆줄 폭)
+                                    # 색인·기록 파일은 데이터 폴더 경로를 적고, 다르면 버리고 다시 만든다
 ~/.config/glasslet/todo/settings.json, look
 ```
-- **목록마다 파일 둘**(제안). 한 파일이면 어디서 고쳐도 같은 파일이 충돌하고, 할일마다 파일이면 5,000개를 열어야 한다. 끝난 것을 `.done.json`으로 나눠 매일 쓰는 파일을 작게 둔다. 7일 지난 완료는 다음 사용자 쓰기 때 옮긴다(읽기는 쓰지 않음).
+- **목록마다 파일 둘**(제안). 한 파일이면 어디서 고쳐도 같은 파일이 충돌하고, 할일마다 파일이면 5,000개를 열어야 한다. 끝난 것을 `.done.json`으로 나눠 매일 쓰는 파일을 작게 둔다.
+- 7일 지난 완료 옮기기(다음 사용자 쓰기 때, 같은 잠금 안): **`.done.json`을 먼저 쓰고** 그다음 `lists/<id>.json`에서 뺀다. 중간에 죽어 둘 다에 있으면 읽을 때 id로 하나만 보이고(완료 쪽), 다음 쓰기 때 정리.
+- `.done.json`은 끝난 것만 쌓이는 파일이라 충돌 사본은 **id 합집합**으로 1차부터 자동으로 합친다(원본은 `trash/conflicts/`, 토스트).
 - 목록 파일 예(`v:1`):
 ```json
 {"v":1,"id":"01JFQ2Y8M3T9V6S2N1K7P0ABCD","name":"업무","tint":"forest","order":"b",
@@ -243,7 +247,7 @@
  "items":[{"id":"01JFQ3K8ZC4T9V6S2N1M7P0XYZ","title":"주간 보고","note":"- [x] 표\n- [ ] 그림",
    "due":"2026-12-24T14:00","remind":"-10m","repeat":{"rrule":"FREQ=WEEKLY;BYDAY=TH","from":"due"},
    "star":true,"tags":["보고"],"order":"h","links":[{"app":"memo","id":"업무/회의 메모.md"}],
-   "done":false,"done_at":null,"created":"2026-12-02T10:00:00+09:00","updated":"2026-12-02T10:05:00+09:00"}],
+   "done":false,"done_at":null,"undone_at":null,"created":"2026-12-02T10:00:00+09:00","updated":"2026-12-02T10:05:00+09:00"}],
  "gone":[{"id":"…","at":"…","why":"deleted|moved","to":"<목록 id>"}]}
 ```
 - `.done.json`: `{"v":1,"items":[…끝난 할일…],"history":[{"id":"01JFQ3K8…@2026-12-17T14:00","title":"주간 보고","done_at":"2026-12-17T15:10:00+09:00"}]}`.
@@ -251,7 +255,7 @@
 - `gone`은 묘비(30일): 지움과 다른 목록으로 옮김을 가른다(13.4).
 
 ### 13.2 쓰기와 동시성 (계약 10.1)
-- 모든 쓰기 = `<state>/glasslet/todo/lock`을 잡고(기본 2초) → 파일을 다시 읽어 고칠 때 본 (mtime, 크기, 해시)와 비교 → 같으면 바꿔서 `write_atomic` + `reminders::sync()` → 풀기. 다르면 덮지 않고 그 할일만 id로 다시 합쳐 본 뒤, 같은 필드가 겹치면 "바깥 변경 있음".
+- 모든 쓰기 = `<state>/todo/lock`을 잡고(기본 2초) → 파일을 다시 읽어 고칠 때 본 (mtime, 크기, 해시)와 비교 → 같으면 바꿔서 `write_atomic` + `reminders::sync()` → 풀기. 다르면 덮지 않고 그 할일만 id로 다시 합쳐 본 뒤, 같은 필드가 겹치면 "바깥 변경 있음".
 - 한 번에 잠금 하나. 시간 잡기처럼 Day core를 부를 때는 todo 잠금을 놓은 뒤.
 - 잠금 실패·디스크 가득·읽기 전용: 편집은 메모리에, 제목 띠에 "저장 안 됨" + 재시도(지수 대기), 닫을 때 경고. CLI는 종료 1과 이유.
 - **목록 사이 옮기기**: 받는 쪽에 쓰고(`updated` 올림) 보내는 쪽에서 빼며 `gone`에 `why:"moved"`를 남긴다. 같은 잠금 안에서 두 파일을 차례로. 중간에 죽어 둘 다에 있으면 **읽을 때는 `updated`가 새 쪽만 보이고**(쓰지 않음) 다음 쓰기 때 정리.
@@ -259,7 +263,7 @@
 
 ### 13.3 동기화 충돌 (1차)
 - `lists/`·`trash/` 안의 `*.sync-conflict-*`(Syncthing), `*-<PC이름>.json`(OneDrive), `* (conflict*)*`를 찾는다.
-- **1차는 감지 + 알림 + 원본 보관**: 토스트 "업무 목록에 동기화 충돌이 있어요 · 보기", `doctor`에도. 충돌 사본은 화면에 따로 보이는 "충돌 사본" 묶음(읽기 전용, 줄마다 "이걸로 쓰기"). 사용자가 고르거나 다음 쓰기 때 사본을 `trash/conflicts/`로 옮긴다(지우지 않음).
+- **1차는 감지 + 알림 + 원본 보관**(`.done.json`만 예외, 13.1): 토스트 "업무 목록에 동기화 충돌이 있어요 · 보기", `doctor`에도. 충돌 사본은 목록 안 "충돌 사본" 묶음(읽기 전용, 줄마다 "이걸로 쓰기")과 옆줄 목록의 표시로 보인다. **사용자가 "이걸로 쓰기"나 묶음의 "닫기"를 누를 때까지** 묶음과 표시가 남는다. 쓰기 때 저절로 치우지 않는다. 고르거나 닫으면 사본을 `trash/conflicts/`로 옮긴다(지우지 않음, Day §14.6과 같음).
 - 읽을 수 없는 파일은 `.bad`로 옆에 남기는 일을 다음 쓰기 때 하고, 그 목록만 빼고 뜬다. 토스트.
 
 ### 13.4 자동 합치기 규칙 (2차, 규칙은 지금 정함)
@@ -267,7 +271,7 @@
 |---|---|
 | 할일 필드(제목·메모·별·태그·알림·순서) | 할일 `updated`가 새 쪽 통째 |
 | 반복 할일의 `due` | 어느 쪽이든 `history`의 모든 회차보다 늦은 `due`가 이김. 다른 기기에서 제목만 새로 고쳤어도 마감이 뒤로 감기지 않는다 |
-| `done` | 끝난 쪽이 이김(`done_at`이 있으면), 단 반대쪽 `updated`가 `done_at`보다 새롭고 `done:false`면 되살림 |
+| `done` | `done_at`과 `undone_at` 중 늦은 쪽이 이김. 되살림은 `undone_at` > `done_at`일 때만 |
 | `history`, `gone`, `acked` | 합집합(`acked`는 기기마다라 합칠 일 없음) |
 | 한쪽에만 있는 할일 | 반대쪽 `gone`에 있으면 지움/옮김, 없으면 새로 생긴 것 |
 | 목록 이름·틴트·순서 | 목록 `updated`가 새 쪽 |
@@ -322,6 +326,7 @@ todo doctor                          경로, 잠금, 충돌 사본, .bad, remind
 
 ## 15. crate·의존성·크기
 - `glasslet-todo-core`(UI 없음, Slint 없음): 모델, 저장·잠금·충돌 감지·합치기, 보기 계산, 빠른 추가 기호(`@`, `#`, `!`, 따옴표; 날짜는 cal-core), 반복 진행, `done(id, expect_due)`, `due_between`, `links_to`, `relink`, `reminders::sync()`, `apply_acks`, 휴지통. 의존: `glasslet-shell`(default-features 없이: paths, reminders, instance, id, search), `glasslet-cal-core`, `serde_json`. 현재 시각·시간대는 주입해서 시험. Clock·Day·Memo·CLI가 링크하므로 작게 둔다.
+- **떠 있는 시각 → 절대 시각**(알림 `at`, "지남" 판정): `jiff`(`tz-system`, Clock core가 이미 쓰는 같은 판·기능)로 현지 시간대 규칙을 읽어 바꾼다. 서머타임 틈의 없는 시각은 앞으로 밀고, 겹친 시각은 앞의 것(jiff `compatible`). shell `time::local_offset_secs`는 순간 → 오프셋만 알아 거꾸로 바꾸기에 틈·겹침을 못 다루므로 쓰지 않는다. Clock·CLI는 이미 jiff를 링크하고, Todo 앱에 더해지는 크기는 재서 기록.
 - `glasslet-todo`(앱): Slint UI, 1초 mtime 확인, 수신함, `glasslet-day-core`(시간 잡기, `links_to`), `glasslet-memo-core`(메모 고르기·만들기).
 - **공용 0차**(계약 10.8, 먼저 착수하는 앱의 첫 단계): cal-core `parse_when`·`parse_span`·`phrase::relative` / shell `id`(ULID), `search`(Memo core에서 옮김), 잠금 위치 `<state>` / ui `DatePicker`, 반복 시트(Clock에서 꺼냄), md 렌더 부품(Memo 앱에서 꺼냄) / Clock: 두 core 링크, sync 호출, `done(id, expect_due)` 호출.
 - 새 의존성 없음(`notify`도 쓰지 않음, 13.2).
@@ -349,7 +354,7 @@ todo doctor                          경로, 잠금, 충돌 사본, .bad, remind
 - 모든 문자열 `@tr` + `strings.tsv`(ko·en). 날짜·요일·상대 문구는 언어와 `date_style`·`week_start`·12/24시간(`shared.json`). 빠른 추가는 한·영 말을 둘 다 받는다.
 
 ## 18. 시험
-- **core 단위**: 형식 왕복과 `v` 고정, 모르는 필드 보존, 분수 순서 키, 보기 경계(자정, 시각 있는/없는 마감, 시간대를 바꿔 평가), 반복 진행(`due`/`done`, 밀린 회차, 일찍 끝냄, `UNTIL`/`COUNT`, 말일, 음력), `done(id, expect_due)` 어긋남은 그대로, 되살리기로 회차 되돌림, 빠른 추가 기호(`@ㅇㅁ`, `#태그` 여러 개, `끝!`, 따옴표, 1~6시 오후 규칙), `reminders::sync()`(지난 미완료 24시간 유지, 같으면 안 씀, COUNT 규칙은 rrule 없음, 항목 id 모양), `apply_acks` 멱등(같은 키 두 번, 직접 `done` 뒤 같은 ack), 읽기는 파일을 바꾸지 않음(mtime 그대로), 잠금 안 다시 읽기 어긋남, 옮기기 중 죽음 → 보이는 것은 하나, 충돌 사본 감지, 합치기 표 줄마다, 7일 지난 완료 → `.done.json`, 휴지통 30일, 두 프로세스 잠금 경합.
+- **core 단위**: 형식 왕복과 `v` 고정, 모르는 필드 보존, 분수 순서 키, 보기 경계(자정, 시각 있는/없는 마감, 시간대를 바꿔 평가), 반복 진행(`due`/`done`, 밀린 회차, 일찍 끝냄, `UNTIL`/`COUNT`, 말일, 음력), `done`/`undone(id, expect_due)` 어긋남은 그대로, `undone_at`·`done_at` 합치기, 되살리기로 회차 되돌림, 빠른 추가 기호(`@ㅇㅁ`, `#태그` 여러 개, `끝!`, 따옴표, 1~6시 오후 규칙), `reminders::sync()`(모든 기기 acks 읽기, 지난 미완료 24시간 유지·조건 하나라도 어긋나면 빠짐, 같으면 안 씀, `rrule` 없음, 항목 id·`open.id` 모양), 서머타임 틈·겹침, `<state>` 색인의 데이터 폴더 경로가 다르면 다시 만듦, `links_to` 범위, `.done.json` 먼저 쓰기와 id 합집합, `apply_acks` 멱등(같은 키 두 번, 직접 `done` 뒤 같은 ack), 읽기는 파일을 바꾸지 않음(mtime 그대로), 잠금 안 다시 읽기 어긋남, 옮기기 중 죽음 → 보이는 것은 하나, 충돌 사본 감지, 합치기 표 줄마다, 7일 지난 완료 → `.done.json`, 휴지통 30일, 두 프로세스 잠금 경합.
 - **CLI**: 명령마다 `--json` 스냅샷, 종료 코드 0/1/2, `--strict`, `batch` 전부 또는 없음, id 앞부분 모호함, `add -`, 스크래치 `GLASSLET_TODO_DIR`. Windows CI에서도 core·CLI.
 - **헤드리스 UI**(CLAUDE.md 방식, 스크래치 `GLASSLET_CONFIG_DIR`·`GLASSLET_TODO_DIR`): `wtype`으로 `보고서 내일 3시 @업무 #보고` → 칩과 줄, `Space` → 중간 프레임 `grim`으로 접힘, `V`·`Alt+↑`(`wtype -M alt`)로 순서, `Delete` → 토스트 → `U`, `/` 초성 검색, `Q` 작은 창, `GLASSLET_SYSTEM_LOOK=light|dark`, `GLASSLET_SYSTEM_MOTION=reduce`, 한·영. 끌기는 `tools/vp/vp`.
 - **연동**: 다른 프로세스가 `done`을 쓴 뒤 1초 안에 GUI가 다시 읽는지, `reminders/todo.json` 내용, Clock 수신함 `timer.start`(`dur_ms`), 헤드리스 sway에서 Clock과 같이 띄워 울림 창 "완료".
@@ -358,9 +363,9 @@ todo doctor                          경로, 잠금, 충돌 사본, .bad, remind
 ## 19. 단계
 - **0차(공용, 15절)**: Todo가 Day보다 먼저면 Todo가 한다. 15.1 시험도 여기.
 - **1차 (todo-v0.1)**: 창(큰 창, 옆줄, 좁은 창), 목록 CRUD·틴트·순서, 보기 다섯, 빠른 추가(`@` `#` `!`, 모호 칩), 태그, 마감 날짜·시각, 완료·되살리기·완료 묶음·`.done.json`, 손 순서(끌기·`Alt+↑↓`·`V`), 휴지통 30일·되돌리기(`U`), 자세히 판, 검색, 별, 저장·잠금·1초 감시·충돌 감지와 알림, `due_between`·`done(id, expect_due)`, 알림(`B`)과 `reminders::sync()`, CLI add/ls/show/open/edit/done/undone/mv/order/rm/restore/trash ls·empty/list/due/doctor, 밝기·틴트·움직임, 한·영.
-  - **Clock 쪽 일(같은 단계)**: todo-core 링크, 최종 ack 뒤와 하루 한 번 `todo_core::reminders::sync()`, 울림 창 "완료" = `done(id, expect_due)` + ack, "오늘 한 줄"·시계판 점은 `due_between`, 크기 기록.
-- **2차**: 반복(공용 반복 시트, `skip`), 작은 창(`Q`), 집중 타이머(Clock 타이머 끝 "할일 완료"도), 시간 잡기(Day 나온 뒤), 충돌 자동 합치기(13.4), 링크 칩·메모 가져오기·메모로 만들기, CLI `batch`·`plan`·`focus`·`import`·`export`, 거르기 말.
-- **3차**: 다른 앱 형식 가져오기(todo.txt·CSV·VTODO), Memo 쪽 "할일로 보내기"와 `relink` 호출(Memo 작업).
+  - **Clock 쪽 일(같은 단계)**: todo-core 링크, 최종 ack 뒤와 하루 한 번 `todo_core::reminders::sync()`, 울림 창 "완료" = `open.id`를 나눠 `done(id, expect_due)` + ack, "오늘 한 줄"·시계판 점은 `due_between`, 크기 기록.
+- **2차**: 반복(공용 반복 시트, `skip`), 작은 창(`Q`), 집중 타이머(Clock 타이머 끝 "할일 완료"도), 시간 잡기(Day 나온 뒤), 충돌 자동 합치기(13.4), 링크 칩·메모 가져오기·메모로 만들기와 **Memo 쪽 `relink` 호출**(같은 단계, 링크 칩이 이름 바뀐 메모에서 끊기지 않게, Memo 작업), CLI `batch`·`plan`·`focus`·`import`·`export`, 거르기 말.
+- **3차**: 다른 앱 형식 가져오기(todo.txt·CSV·VTODO), Memo 쪽 "할일로 보내기"(Memo 작업).
 
 ## 20. 위험
 - **공용 0차가 길어짐**: Day와 동시에 만들면 서로 기다린다 → 먼저 가는 앱이 만들고 다른 쪽은 쓰기만(21절 1).
@@ -369,6 +374,7 @@ todo doctor                          경로, 잠금, 충돌 사본, .bad, remind
 - **Clock이 꺼진 PC**: 알림이 안 울린다 → 알림 시트와 `doctor`에서 알린다.
 - **여러 기기**: 기기 사이 잠금이 없다. 동시 편집은 충돌 사본으로 오고 1차는 알림만, 2차 자동 합치기에서도 같은 할일의 같은 필드는 나중 것이 이긴다(앞 것은 `trash/conflicts/`).
 - **떠 있는 시각**: 시간대를 옮기면 알림 절대 시각이 바뀐다. 다음 sync(쓰기, Clock의 하루 한 번)까지 옛 시각이 남을 수 있다.
+- **Memo `relink`가 늦으면**: 메모 이름을 바꿀 때 Todo의 메모 링크가 끊겨 "찾을 수 없음"이 된다. 그래서 2차에서 링크 칩과 같이 낸다. 못 맞추면 링크 칩에 "다시 찾기"(같은 제목의 메모 고르기).
 - **core 링크로 크기 증가**: Todo 앱은 day-core·memo-core, Clock은 todo-core. 각각 재서 기록.
 - **포커스**: 수신함 `show`/`open`으로 창을 올릴 때 포커스 빼앗기 방지에 막힐 수 있다(CLOCK 리뷰 1-5). `window::raise` + 작업표시줄 깜빡임까지만.
 - **Flatpak/Snap**: Suite 패키지 하나라 앱 사이 실행·폴더 공유가 된다(기현님 2026-11-29, CLOCK §14-5).
@@ -388,5 +394,6 @@ todo doctor                          경로, 잠금, 충돌 사본, .bad, remind
 
 ## 22. 계약 반영 (v2·v3, 2026-12-02)
 - v2: 데이터 변경은 언제나 주인 core로 직접, 수신함은 화면 일만(9.5). Clock이 todo-core를 링크해 "완료"를 직접 쓴다. 기호 `@목록`·`#태그`·`!`. CLI `--today|--week|--month|--from/--to`, `--view`, `--repeat-from`. `DueItem.star`.
-- v3(10절): 한 잠금 안 읽기-고치기-쓰기와 `<state>` 잠금(13.2), 충돌 감지·알림 1차(13.3), 읽기는 쓰지 않음, 기기별 값은 `<state>`, 1초 mtime 확인(`notify` 없음), 휴지통 30일, sync는 지난 미완료 + 다음 회차, Clock은 최종 ack 뒤 sync, COUNT 없는 rrule만, `done(id, expect_due)`, 다른 기기 acks 반영 안 함, 타이머 `dur_ms`, 떠 있는 시각 `tz:null`(13.5), 모호한 말 규칙과 `--strict`, 끝 포함 입력·배타 저장, 링크는 새로 만든 쪽에만 + `links_to`, Memo `relink`, CLI 종료 코드 0/1/2·`--data-dir`·`--link` URI·`mv --at`·`todo open`, 공통 키(`U`, `Alt+화살표`, `Shift+화살표`, `O`), 공용 시트 바로 반영 + `U`, 28px, 공용 0차.
+- v3(10절): 한 잠금 안 읽기-고치기-쓰기와 `<state>` 잠금(13.2), 충돌 감지·알림 1차(13.3), 읽기는 쓰지 않음, 기기별 값은 `<state>`, 1초 mtime 확인(`notify` 없음), 휴지통 30일, sync는 지난 미완료 + 다음 회차, Clock은 최종 ack 뒤 sync, `done(id, expect_due)`, 다른 기기 acks 반영 안 함, 타이머 `dur_ms`, 떠 있는 시각 `tz:null`(13.5), 모호한 말 규칙과 `--strict`, 끝 포함 입력·배타 저장, 링크는 새로 만든 쪽에만 + `links_to`, Memo `relink`, CLI 종료 코드 0/1/2·`--data-dir`·`--link` URI·`mv --at`·`todo open`, 공통 키(`U`, `Alt+화살표`, `Shift+화살표`, `O`), 공용 시트 바로 반영 + `U`, 28px, 공용 0차.
+- v3 2회차: 알림 항목에 `rrule` 없음, sync는 모든 기기 acks를 읽기만 하고 지난 항목은 네 조건일 때만, `open.id`·타이머 `link.id` = `<id>@<회차>`(새 필드·`timer.start` 바뀜 없음), ack 키만으로 `apply_acks`, `undone(id, expect_due)`, 링크는 만든 쪽 또는 붙인 쪽에만, `<state>/todo/` 색인은 데이터 폴더 경로로 확인. Todo 쪽: 충돌 묶음은 사용자가 닫을 때까지, `undone_at`, `links_to` 범위·역색인, `.done.json` 옮기기 순서·합집합, jiff로 시간 바꾸기.
 - 남은 제안 없음.

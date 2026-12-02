@@ -1,7 +1,7 @@
 # Day·Todo 연동 계약 (설계, 구현 전) — v3
 
 v2(2026-12-02): 두 설계서의 계약 변경 제안을 받아 정리. 데이터 변경은 언제나 주인 core로, 수신함은 화면 일만.
-v3(2026-12-02): Fable 감수 1회차 반영. 10절이 앞 절보다 우선한다.
+v3(2026-12-02): Fable 감수 1·2회차 반영. 앞 절도 10절에 맞춰 고쳤고, 어긋나면 10절이 우선한다.
 
 Glasslet Day(일정)와 Glasslet Todo(할일)가 서로, 그리고 Clock·Memo·CLI와 맞물리는 약속.
 두 앱의 설계서 [DAY-DESIGN.md](DAY-DESIGN.md), [TODO-DESIGN.md](TODO-DESIGN.md)는 이 문서를 따른다. 여기서 바꾸면 두 문서를 같이 고친다.
@@ -20,7 +20,7 @@ Glasslet Day(일정)와 Glasslet Todo(할일)가 서로, 그리고 Clock·Memo·
 - 나누기: **마지막 `@`**에서 나누되 오른쪽이 `YYYY-MM-DD` 또는 `YYYY-MM-DDTHH:MM[:SS]`로 읽힐 때만 회차. 아니면 전체가 id(가져온 UID `x@google.com`).
 - 링크로 쓸 수 없는 UID(`valid_open` 실패)는 가져올 때 새 id를 주고 원래 값은 `X-GLASSLET-ORIG-UID`에 둔다(다시 가져올 때 같은 일정으로 알아봄).
 - **링크 하나의 모양**: 객체는 `{"app":"day|todo|memo|clock","id":"…"}`(CLOCK 6.1의 `open`과 같음), 글 속에서는 URI `glasslet:<app>/<id>`(id는 퍼센트 인코딩). Memo md 본문, CLI 출력, .ics(`X-GLASSLET-LINK`)가 모두 이 모양을 쓴다. 검증은 `reminders::valid_open`.
-- 일정·할일은 `links: [링크 객체…]`를 가질 수 있다. **링크는 새로 만들어진 항목 한쪽에만 저장**("시간 잡기"면 새 일정이 할일을, "할일로"면 새 할일이 일정을 가리킴). 반대쪽 표시는 상대 core의 `links_to(app,id)`로 그때 계산(역색인 캐시는 각 앱 안에서만). 두 잠금에 걸친 반쪽 쓰기가 생기지 않는다.
+- 일정·할일은 `links: [링크 객체…]`를 가질 수 있다. **링크는 한쪽에만 저장**: 서로 만들기면 새로 만들어진 항목("시간 잡기"면 새 일정이 할일을, "할일로"면 새 할일이 일정을 가리킴), 사용자가 직접 붙이면 붙인 항목. 반대쪽 표시는 상대 core의 `links_to(app,id)`로 그때 계산(역색인 캐시는 각 앱 안에서만). 두 잠금에 걸친 반쪽 쓰기가 생기지 않는다.
 - 대상이 사라진 링크는 지우지 않고 흐리게 "찾을 수 없음"으로 보인다(휴지통에서 되돌리면 다시 살아남).
 
 ## 3. Todo 마감 → Day 표시
@@ -36,11 +36,12 @@ Glasslet Day(일정)와 Glasslet Todo(할일)가 서로, 그리고 Clock·Memo·
 - 둘 다 CLI로도: `todo plan ID --at … --for …`, `day todo ID`.
 
 ## 5. 알림 (Clock이 울린다)
-- Day는 `reminders/day.json`, Todo는 `reminders/todo.json`에 다음 울릴 회차만 쓴다(CLOCK 6.1). 쓰는 코드는 주인 core의 `reminders::sync()` 하나: GUI·CLI가 데이터를 쓸 때마다 같은 잠금 안에서 부른다.
-- 주인 앱이 꺼져 있어도 반복이 이어지도록 **Clock이 그 항목을 울린 뒤와 하루 한 번 `day_core::reminders::sync()`·`todo_core::reminders::sync()`를 부른다**(쓰기는 여전히 주인 core, 1절과 맞음). 항목의 `rrule`은 이 호출이 없는 옛 Clock을 위한 보조이고, 예외·음력이 없는 단순 시리즈와 **마감일 기준** 반복 할일에만 넣는다(완료일 기준은 다음 날짜를 미리 알 수 없음).
-- `actions`: Day `["open"]`, Todo `["done","open"]`. Clock 울림 창(알림이든 집중 타이머 끝이든)의 "완료"는 todo-core `done`을 직접 부르고 ack `done`도 남긴다. Todo의 `apply_acks`는 키 `todo:<id>@<at>`로 멱등이라 두 번 와도 같다. "완료"는 열린 회차 하나만 끝낸다.
+- Day는 `reminders/day.json`, Todo는 `reminders/todo.json`을 쓴다(CLOCK 6.1). 쓰는 코드는 주인 core의 `reminders::sync()` 하나(10.2): GUI·CLI가 데이터를 쓸 때마다 같은 잠금 안에서, 그리고 Clock이 최종 ack를 쓴 뒤와 하루 한 번 부른다. 그래서 주인 앱이 꺼져 있어도 반복 알림이 이어진다.
+- 항목에 `rrule`을 넣지 않는다. 스위트는 패키지 하나라 sync를 부르는 Clock과 Day·Todo가 함께 나간다.
+- 항목의 `open.id` = `<id>@<회차>`(2절 모양). Clock은 회차를 떼어 `done(id, expect_due)`에 넘기고(10.3), ack 키에도 회차가 들어 있다.
+- `actions`: Day `["open"]`, Todo `["done","open"]`. "완료"는 열린 회차 하나만 끝낸다.
 - 알림 시각은 상대값으로 저장(`-10m`, 종일은 `-1d@09:00`)하고 `reminders/*.json`에는 계산된 절대 시각만.
-- 할일 → 집중 타이머: Clock 수신함 `{"cmd":"timer.start","dur":"25m","label":…,"link":{"app":"todo","id":…}}`(CLOCK 6.4).
+- 할일 → 집중 타이머: Clock의 기존 `timer.start`(`dur_ms`, `label`, `link`) 그대로, `link.id` = `<id>@<회차>`.
 
 ## 6. 공용 로직과 부품
 - `glasslet-cal-core`에 더한다: **날짜 말 해석기** `parse_when("내일 3시", now) -> When`(`When`은 원문에서 쓴 글자 범위를 함께 돌려줘 두 앱이 제목을 같은 방법으로 떼어 냄), **길이·범위** `parse_span`(`1시간`, `3시~5시`; CLI `--for`도 이것)(오늘·내일·모레·요일·`+3d`·`12/24`·`14:00`·`오후 2시`·`다음주 월`·영어 동등어), **상대 문구** `phrase::relative`("내일", "3일 후", "2일 지남"). Day 빠른 추가, Todo 빠른 추가, CLI `--at/--due`가 같은 함수.
@@ -59,9 +60,9 @@ Glasslet Day(일정)와 Glasslet Todo(할일)가 서로, 그리고 Clock·Memo·
 데이터를 바꾸는 명령(`done` 등)은 수신함에 없다(1절).
 
 ## 8. CLI (`glasslet-cli day|todo`)
-- 공통 옵션은 SUITE-PLAN 그대로: `--json`, `--config-dir`, 표준입력, 종료 코드 0/1/2, 삭제는 휴지통 + `restore`, `--purge`만 영구.
+- 공통 옵션은 SUITE-PLAN 그대로: `--json`, `--config-dir`, `--data-dir`, 표준입력, 종료 코드 0/1/2(day·todo 하위 명령), 삭제는 휴지통 + `restore`, `--purge`만 영구.
 - `--json` 출력은 버전 필드 `{"v":1,…}`를 가진 객체 또는 배열, 시각은 RFC 3339(오프셋 포함) + 따로 `tz`(IANA 이름) 필드, 날짜만이면 `YYYY-MM-DD`. **`end`는 배타**: 종일 일정의 `end`는 마지막 날의 다음 날짜. 두 앱이 같은 필드 이름(`id`, `title`, `start`, `end`, `due`, `done`, `links`, `tint`)을 쓴다.
-- 날짜 인자는 6절 `parse_when`(`--at 내일 3시` 가능). 해석 결과가 모호하면 종료 코드 2와 후보를 알려 준다.
+- 날짜 인자는 6절 `parse_when`(`--at 내일 3시` 가능). 모호하면 10.4의 기본값을 쓰고 stderr에 후보를 경고, `--strict`일 때만 종료 2.
 - 사람용 출력은 표, 에이전트용은 `--json`. `ls`는 기간 거르기(`--today|--week|--month|--from/--to`)를 두 앱이 같은 문법으로. Todo는 보기 거르기 `--view today|upcoming|overdue|done|all`을 더한다. 반복 할일의 기준은 `--repeat-from due|done`.
 - 함께 보기: `glasslet-cli agenda [--today|--week] [--holidays]` = Day 일정 + Todo 마감(+ 공휴일)을 시각순으로 섞은 한 목록(cli가 두 core를 읽음). 줄마다 `kind: event|todo|holiday`.
 
@@ -77,21 +78,21 @@ Glasslet Day(일정)와 Glasslet Todo(할일)가 서로, 그리고 Clock·Memo·
 - **한 번에 잠금 하나.** day 잠금과 todo 잠금을 겹쳐 잡지 않는다(교착 방지). 남의 core를 부를 때는 내 잠금을 놓은 뒤.
 - 잠금 실패(기본 2초)·디스크 가득·읽기 전용: GUI는 편집을 메모리에 두고 "저장 안 됨" 표시와 재시도(지수 대기), 창을 닫을 때 경고. CLI는 종료 1과 이유.
 - **읽기는 쓰지 않는다.** 읽다가 고칠 것(중복, 낡은 값)을 찾으면 표시만 하고 다음 사용자 쓰기 때 반영.
-- 기기마다 다른 값(ack 반영 기록, 색인, 창 상태)은 `<state>`에. 동기화 폴더에 두지 않는다.
+- 기기마다 다른 값(ack 반영 기록, 색인, 창 상태·크기)은 `<state>/day|todo/`(`state_root()` 아래)에. 동기화 폴더나 config에 두지 않는다. `<state>`의 색인·기록은 파일 안에 데이터 폴더 경로를 적고, 다르면 버리고 다시 만든다.
 - 변경 감지: 새 의존성(`notify`) 없이 **1초 mtime 확인**(데이터 폴더와 `reminders/`), 창이 포커스를 얻을 때 전체 stat 한 번. 두 앱이 같다.
 - 휴지통 보관은 두 앱 모두 30일, 색인 파일 없이 항목 파일 안에 지운 시각.
 
 ### 10.2 알림 sync (5절 고침)
-- `reminders::sync()`가 쓰는 것 = **끝나지 않은 지난 항목**(그 회차에 최종 ack `done|dismissed`가 없고 `at`+24시간 안) + **다음 회차**. 그래서 다시 알림(스누즈)과 놓친 알람 표시가 sync로 사라지지 않는다.
+- `reminders::sync()`가 쓰는 것 = **끝나지 않은 지난 항목** + **다음 회차**. 지난 항목은 (1) 원본 회차가 아직 열려 있고(안 끝남·안 지움) 알림 값이 그대로이며 (2) **어느 기기의** `acks/*.json`에도 그 회차의 최종 ack(`done|dismissed`)가 없고 (3) `at`+24시간 안일 때만 남긴다. acks는 모든 기기 것을 읽기만 한다. 그래서 다시 알림(스누즈)과 놓친 알람 표시가 sync로 사라지지 않고, 기기마다 결과가 같아 서로 되쓰지 않는다.
 - Clock이 sync를 부르는 때: 울린 직후가 아니라 **그 회차의 최종 ack를 쓴 뒤**, 그리고 하루 한 번.
 - 출력은 결정적(정렬), **내용이 같으면 쓰지 않는다**. sync는 자기 `reminders/<앱>.json`의 동기화 충돌 사본을 지운다(파생 값이라 잃을 것이 없음).
-- 보조 `rrule`은 COUNT가 없는(UNTIL로 바꿔 쓴) 단순 규칙에만. Clock의 `other_next`는 항목 `at`부터 다시 세므로 COUNT가 있으면 끝난 뒤에도 울린다.
+- 항목에 `rrule`을 넣지 않는다(v3 2회차). Clock의 `other_next`는 `rrule`이 있는 지난 항목을 다음 날짜로 굴리므로, 지난 항목 유지와 겹치면 같은 회차가 두 번 울린다.
 - 알림 항목 id는 회차와 상대값으로 만든다(`<id>@<회차>#-10m`). 순번을 쓰지 않는다.
 
 ### 10.3 Clock의 "완료"
-- `todo_core::done(id, expect_due)`: 열린 회차의 마감이 `expect_due`와 다르면 아무것도 안 한다(이미 넘어간 회차를 두 번 끝내지 않음). Clock은 알림 항목·타이머 링크에 실린 회차 값을 넘긴다. 직접 `done`은 같은 쓰기에서 ack 키를 `<state>`의 반영 기록에 남긴다.
+- `todo_core::done(id, expect_due)`·`undone(id, expect_due)`: 열린(또는 되돌릴) 회차의 마감이 `expect_due`와 다르면 아무것도 안 한다(이미 넘어간 회차를 두 번 끝내거나 되돌리지 않음). Clock은 알림 항목 `open.id`·타이머 `link.id`의 `<id>@<회차>`를 `id::split`으로 나눠 넘긴다. 새 필드는 없다. 직접 `done`은 같은 쓰기에서 ack 키를 `<state>`의 반영 기록에 남긴다.
 - 다른 기기의 완료는 할일 목록 파일의 동기화로 온다. 다른 기기 acks를 반영하지 않는다.
-- 집중 타이머 명령은 Clock 코드의 실제 꼴(`clock_core` 수신함 `timer.start`, `dur_ms`)을 쓴다. 5절의 `"dur":"25m"`는 설명용이고 정의는 Clock 코드.
+- 집중 타이머 명령은 Clock 코드의 실제 꼴(`clock_core::cmd::timer_start(dur_ms, label, repeat, link)`)을 바꾸지 않고 쓴다.
 
 ### 10.4 시간
 - **할일 시각은 떠 있는 벽시계**(`2026-12-24T14:00`, 시간대 없음, 종일은 날짜). JSON 출력은 현지 오프셋을 붙이고 `tz:null`. 일정은 시간대가 있다(`tz` = IANA, 종일은 날짜).
@@ -105,7 +106,7 @@ Glasslet Day(일정)와 Glasslet Todo(할일)가 서로, 그리고 Clock·Memo·
 ### 10.6 CLI 공통 (8절 보충)
 | 항목 | 정함 |
 |---|---|
-| 종료 코드 | 0 성공, 1 오류, 2 잘못된 사용법(`glasslet-cli/src/cli.rs`의 상수). 다른 값을 만들지 않는다 |
+| 종료 코드 | day·todo 하위 명령은 0 성공, 1 오류, 2 잘못된 사용법(`cli.rs` 상수). 새 값을 만들지 않는다(clock의 3은 clock 것) |
 | 데이터 폴더 | 공통 `--data-dir`(루트), 앱별 `GLASSLET_DAY_DIR`·`GLASSLET_TODO_DIR` |
 | 링크 인자 | `--link glasslet:todo/<id>`(URI 하나) |
 | 시각 옮기기 | `mv ID --at …`(`--to`는 기간 끝에만 씀) |

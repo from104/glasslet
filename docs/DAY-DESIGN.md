@@ -426,3 +426,16 @@ agenda [--today|--week|--from --to] [--holidays] [--json]   일정 + 할일 마�
 - 초안 4(2026-12-02, Fable 3회차): sync는 acks를 읽지 않고 지난 항목은 두 조건(회차 열림·알림 값 그대로, at+24시간)으로 ack와 상관없이 남김. Fable 4회차 통과.
 - 초안 2(2026-12-02): 계약 v2·v3 반영(데이터 변경은 주인 core 직접, 수신함은 화면 일, 잠금 `<state>`·잠금 안 다시 읽기, 읽기는 안 씀, 충돌 사본 1차 알림, 휴지통 색인 없음, sync = 지난 미완 + 다음·최종 ack 뒤 Clock 호출·rrule은 COUNT 없이, 항목 id `#-10m`, 링크는 만든 쪽만 + `links_to`, `relink`, 포함 입력·배타 저장, 모호 규칙·`--strict`, CLI 표, 공통 키 `U`·`Alt+화살표`·`[` `]`·`O`, 공용 시트 바로 반영, 28 px, 공용 0차). Fable 감수 반영: 캘린더 폴더 = 바뀌지 않는 id + `cal:{id,name}`, 색인 잠금·Clock 비용 측정, 음력은 RRULE 없이, "모두" 고치기 세부(BYDAY·VALUE=DATE·UNTIL UTC·SEQUENCE)·비DISPLAY VALARM 보존, 월 칸 = 그날 목록 팝업·격자 최소 크기, `V` 옮기기 모드·키 길, 1차 축소와 1.5차, 23절 Slint 시험, 빈 화면·khal 색·자정·지난 할일·Clock 꺼짐 표시·바깥 변경 뒤 되돌리기·데이터 폴더 찾기, `valid_open` 조건과 날짜 꼴 UID, 공휴일 `Look.danger-ink`, 공통 설정 줄, 범위 고르기 전 시트 유지.
 - 초안 1(2026-12-02): 처음 씀. 계약 변경 제안 다섯은 계약 v2가 받아들임.
+
+## 30. 1차 구현 메모 (2026-12-03)
+구현: `glasslet-day-core`, `glasslet-cli day|agenda`, `glasslet-day`, 공용 0차 일부. 설계와 다르게 한 것과 남은 것:
+- **공용 0차 범위**: Day가 먼저라 Day에 필요한 것만 했다(cal-core `when`·`month_grid`, shell `id`·`shared`, ui `DatePicker`·`Look.sat-ink`). Memo 검색 옮기기·md 렌더 부품은 Todo 때. 초성 찾기는 Clock처럼 memo-core를 쓴다.
+- **반복 시트**: Clock 알람 시트의 반복 "더보기"를 꺼내지 않았다. Day는 메뉴(반복 안 함·매일·평일·매주·매월·매년·음력 매년)로 고르고, 복잡한 규칙은 CLI `--rrule`. 공용 반복 시트는 Todo 때 Clock과 같이 꺼낸다.
+- **색인 파일**(`<state>/day/index.json`) 없음: 매번 폴더 전체를 읽는다. `links_to`도 전체에서 찾는다. 일정 수천 개에서 느리면(22절) 그때 만든다.
+- **속성 단위 합치기**(14.5) 없음: 바깥에서 바뀌면 쓰지 않고 시트에 "바깥에서 바뀜 · 바깥 것 보기 / 내 것으로 덮기".
+- **빠른 추가 밑줄**(23절 시험): 칩만(대안). 목록은 Flickable(일정 두 달치씩). 파일 끌어놓기 없음(가져오기는 CLI).
+- **할일**: Todo가 아직 없어 `NoTodo`(빈 결과, "할일로"는 "Todo가 설치되지 않았어요"). 마감 표시·체크·할일로는 todo-core가 생기면 `TodoSource`로 붙는다.
+- **Clock**: 최종 ack(`done|dismissed|missed`)를 쓴 뒤와 날이 바뀔 때 `day_core::reminders::sync()`를 부른다. 헤드리스에서 확인: 울림 → 끄기 → 다음 날 알림이 써짐 → 다른 수정 뒤에도 끈 알림이 다시 울리지 않음.
+- **sync 보충(계약 10.2)**: 지난 항목은 이미 `day.json`에 있던 것만 남긴다. 알림 시각이 지난 뒤에 만든 일정의 알림은 쓰지 않는다(Clock이 "놓친 알림"으로 띄우지 않게).
+- **모두 고치기**: 제목·장소·메모를 바꿀 때, 같은 값을 갖고 있던 바뀐 회차(RECURRENCE-ID)도 따라 바뀐다.
+- 창 가져오기(≡ ".ics 가져오기")는 CLI 안내만(1.5차).

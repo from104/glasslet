@@ -9,6 +9,11 @@ What every [Glasslet Suite](../../README.md) app shares in Rust. No Slint markup
 | `src/drag.rs` | moving a frameless window by a drag on its glass |
 | `src/paths.rs` | the config root (`GLASSLET_CONFIG_DIR`) and app folders (`calc/`, `memo/` …), copying 0.2 files, atomic saves |
 | `src/time.rs` | local time without a time crate |
+| `src/instance.rs` | one running copy per app, and an inbox other processes write to |
+| `src/reminders.rs` | the reminders folder Memo writes and Clock rings |
+| `src/desktop.rs` | system notifications with buttons, and whether a tray host is there (Linux, D-Bus) |
+| `src/look.rs` | light or dark per app, and the desktop's reduced motion |
+| `src/tint.rs` | the six shared tints, and old tint names |
 
 Every app's winit event hook must call `OsModifiers::handle`, so that the system's sticky keys reach it.
 

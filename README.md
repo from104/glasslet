@@ -12,7 +12,7 @@ Glasslet is a family of native programs written in Rust with a [Slint](https://s
 
 - **Everything from the keyboard.** Every action has a one-key or short shortcut, because the apps are built for people who type with one finger, a stick or a switch. The desktop's own sticky keys reach the apps.
 - **Glass you can see through.** Frameless, translucent windows with tints and an opacity slider. The glass is drawn by the app, so it looks the same on every desktop.
-- **Small and fast.** No web engine, no JavaScript, no async runtime.
+- **Small and fast.** No web engine and no JavaScript.
 - **Your files stay plain.** Calc reads and writes QCalc's JSON and CSV; Memo keeps each note as an ordinary `.md` file.
 - **Korean and English**, chosen from the system or in Settings.
 

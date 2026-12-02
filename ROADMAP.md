@@ -107,11 +107,11 @@ Design: MEMO-DESIGN.md (project files). Crates `glasslet-memo-core` (logic, test
 Done: memo windows (band on focus/hover, + … ×, six tints shared with Calc (slate merged into grey), always on top, hide, delete to the trash with Undo), md source while typing and rendered otherwise (Ctrl+E), clickable checkboxes, list continuation, the selection bar (bold, code, link, checkbox), autosave after 500 ms, file renamed after its title, the list (grouped by board, instant search with initial consonants and typos, settings, trash, help), the cork board (drag, size, pan, zoom, search glow and fly), outside changes every 2 s (asks before overwriting typing), one instance (a second start shows the list), autostart (Linux .desktop, Windows Run key), ko/en from one table.
 
 Left:
-- `glasslet-cli memo …` (waits for the CLI crate to land).
+- `glasslet-cli memo …` (the CLI has landed; `memo` still answers that it is planned).
 - Window places are saved and restored through X11 (XWayland, as Calc); headless sway ignores client moves, so restore and "new memo to the right" are unverified on a real desktop (GNOME, KDE, Windows).
-- The half-character margin for line selection, dimmed md signs in the source view, Alt+↑/↓ line moves (need an own text widget).
-- Dragging a card off the board onto the desktop (now: double-click or "Open as a window").
-- Light theme; changing the data folder from the settings page (settings.json `dataDir` for now); a Memo icon and packages.
+- Dimmed md signs in the source view, Alt+↑/↓ line moves (need an own text widget). The margin that selects lines is done (0.3.0).
+- ~~Dragging a memo off the board onto the desktop~~: done in 0.3.0 (boards are small desktops; drag onto or off the board's anchor).
+- Changing the data folder from the settings page (settings.json `dataDir` for now); packages. The light look and the Memo icon are done (0.3.0).
 - Phase 2 per the design: lock, tag and filter syntax, board switcher thumbnails, card stacks.
 
 MEMO-REVIEW.md (Antigravity, 2026-11-29): fixed the data-loss findings (outside rename/delete, failed saves, board.json from elsewhere, rename on leave not per keystroke), paths kept inside the data folder, Windows names, the shared atomic write, md (anchors, number tags, fences, HTML, strikes), views (Ctrl+click links in auto, the render setting, the card's view), board (wheel saves once at rest, search width, resize, other-boards chip), keys (CapsLock, F1, Ctrl+T), the collapsed title, an OS lock instead of a lock file touched every 2 s, Korean typos by letters, autostart (Flatpak host path, AppImage, no console on Windows, nothing shown at login when no memo is out). Second pass (2026-11-29): the folder walk runs on a thread (a walk begun before the app's own change is dropped); windows keep their monitor by name and a logical place there, and a place off every screen is pulled into the nearest one (checked on X11); Windows live resize for every window; a tray icon (list, new memo, show/hide all, quit; GNOME needs the AppIndicator extension); Snap autostart via $SNAP_USER_DATA (snapcraft.yaml must name `autostart: glasslet-memo.desktop`). Still open:

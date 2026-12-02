@@ -5,9 +5,11 @@ The glass UI every [Glasslet Suite](../../README.md) app shares, as Slint files 
 | File | What |
 |---|---|
 | `ui/shell.slint` | GlassPanel, TitleBar, WindowMenu, PopupMenu, GlassBar, TintList, ConfirmDialog, KeyTooltip, ToastStack, Picker, buttons, MoveHandle |
-| `ui/base.slint` | UiTxt (the shell's words), Tip, Tint, Tints, PickItem, Motion |
+| `ui/base.slint` | UiTxt (the shell's words), Tip, Tint, Tints, PickItem, Motion, Ease |
 | `ui/pages.slint` | settings, help and about pages, Icon, IconButton |
 | `ui/icons.slint` | Material icon paths |
+| `ui/glass.slint` | ColourBar, SearchField |
+| `ui/time.slint` | ClockFace, Ring, TimeKeypad, Chip, Switch |
 
 An app depends on this crate and maps the library name in its `build.rs`:
 

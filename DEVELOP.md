@@ -67,6 +67,7 @@ crates/
     src/main.rs             a subcommand per app, global options (`--json`, `--config-dir`), exit codes
     src/cli.rs              shared option parsing, stdin, JSON output, the UTF-8 console on Windows
     src/calc.rs             the `calc` subcommand (formulas, units, currency, radix, history, memory)
+    src/clock.rs            the `clock` subcommand (time, lunar dates, alarms, timers, stopwatches, reminders)
     tests/cli.rs            CLI integration tests
   glasslet-memo-core/       Memo's logic, no UI: md files in folders, boards, search, trash
     src/store.rs            the data folder (boards are folders, memos are .md files)
@@ -77,18 +78,31 @@ crates/
   glasslet-memo/            Glasslet Memo, the app (binary glasslet-memo)
     src/main.rs             glue: windows, list, boards, trash, tray, keys
     ui/                     memo window, list, board (Slint)
+  glasslet-cal-core/        the shared calendar, no UI: Korean lunar dates (1900–2050), holidays, repeat rules
+  glasslet-clock-core/      Clock's logic, no UI: alarms, timers, stopwatches, reminders, its files
+  glasslet-clock/           Glasslet Clock, the app (binary glasslet-clock)
+    src/main.rs             glue: the window, tray, ringing, keys
+    src/ring.rs, sound.rs   the ringing window and the alarm sounds
+    ui/                     the face, tabs, sheets (Slint)
   glasslet-shell/           shared by every Suite app, no Slint markup
     src/lib.rs              display server choice (XWayland), open_url
     src/window.rs           KDE blur, X11 frame keeping, size limits, position, Windows live resize
     src/drag.rs             moving a frameless window by a drag on its glass
     src/paths.rs            config root and app folders (calc/, memo/), copying 0.2 files, atomic saves
     src/time.rs             local time without a time crate
+    src/instance.rs         one running copy per app, and an inbox other processes write to
+    src/reminders.rs        the reminders folder Memo writes and Clock rings
+    src/desktop.rs          notifications with buttons, whether a tray host is there (D-Bus)
+    src/look.rs             light or dark per app, and the desktop's reduced motion
+    src/tint.rs             the six shared tints, and old tint names
   glasslet-ui/              the shared glass UI, imported as "@glasslet-ui/…"
     ui/shell.slint          GlassPanel, TitleBar, WindowMenu, PopupMenu, GlassBar, TintList,
                             ConfirmDialog, KeyTooltip, ToastStack, Picker, buttons, MoveHandle
-    ui/base.slint           UiTxt (the shell's words), Tip, Tint, Tints, PickItem
+    ui/base.slint           UiTxt (the shell's words), Tip, Tint, Tints, PickItem, Motion, Ease
     ui/pages.slint          settings, help and about pages, Icon, IconButton
     ui/icons.slint          Material icon paths
+    ui/glass.slint          ColourBar, SearchField
+    ui/time.slint           ClockFace, Ring, TimeKeypad, Chip, Switch
 docs/                       design notes, the port plan, the headless sway config
 tools/vp/                   a virtual pointer for clicks in headless tests
 ```

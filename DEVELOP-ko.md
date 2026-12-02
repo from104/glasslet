@@ -67,6 +67,7 @@ crates/
     src/main.rs             앱별 하위 명령 분기, 전역 옵션(`--json`, `--config-dir`), 종료 코드
     src/cli.rs              공통 옵션 파싱, stdin, JSON 출력, Windows UTF-8 콘솔
     src/calc.rs             `calc` 하위 명령 (수식, 단위, 환율, 진법, 기록·휴지통, 메모리)
+    src/clock.rs            `clock` 하위 명령 (시각, 음력, 알람, 타이머, 스톱워치, 알림)
     tests/cli.rs            CLI 통합 테스트
   glasslet-memo-core/       Memo 로직, UI 없음: 폴더 속 md 파일, 보드, 검색, 휴지통
     src/store.rs            데이터 폴더 (보드는 폴더, 메모는 .md 파일)
@@ -77,18 +78,31 @@ crates/
   glasslet-memo/            앱 Glasslet Memo (실행파일 glasslet-memo)
     src/main.rs             연결: 창, 목록, 보드, 휴지통, 트레이, 키
     ui/                     메모 창, 목록, 보드 (Slint)
+  glasslet-cal-core/        공용 달력, UI 없음: 음력(1900~2050), 공휴일, 반복 규칙
+  glasslet-clock-core/      Clock 로직, UI 없음: 알람, 타이머, 스톱워치, 알림, 파일
+  glasslet-clock/           앱 Glasslet Clock (실행파일 glasslet-clock)
+    src/main.rs             연결: 창, 트레이, 울림, 키
+    src/ring.rs, sound.rs   울림 창과 알람 소리
+    ui/                     시계판, 탭, 시트 (Slint)
   glasslet-shell/           스위트 앱 모두가 쓰는 부분, Slint 마크업 없음
     src/lib.rs              디스플레이 서버 선택(XWayland), open_url
     src/window.rs           KDE 블러, X11 화면 유지, 크기 제한, 위치, Windows 실시간 크기 조절
     src/drag.rs             테두리 없는 창을 유리를 끌어 옮기기
     src/paths.rs            설정 루트와 앱 폴더(calc/, memo/), 0.2 파일 복사, 원자적 저장
     src/time.rs             시간 crate 없는 로컬 시간
+    src/instance.rs         앱마다 하나만 실행, 다른 프로세스가 쓰는 수신함
+    src/reminders.rs        Memo가 쓰고 Clock이 울리는 알림 폴더
+    src/desktop.rs          버튼 있는 시스템 알림, 트레이 호스트 유무 (D-Bus)
+    src/look.rs             앱별 라이트·다크, 바탕화면의 동작 줄이기
+    src/tint.rs             공용 틴트 여섯 가지와 옛 틴트 이름
   glasslet-ui/              공용 글래스 UI, "@glasslet-ui/…"로 가져옴
     ui/shell.slint          GlassPanel, TitleBar, WindowMenu, PopupMenu, GlassBar, TintList,
                             ConfirmDialog, KeyTooltip, ToastStack, Picker, 버튼, MoveHandle
-    ui/base.slint           UiTxt(창 껍데기 문구), Tip, Tint, Tints, PickItem
+    ui/base.slint           UiTxt(창 껍데기 문구), Tip, Tint, Tints, PickItem, Motion, Ease
     ui/pages.slint          설정·도움말·정보 화면, Icon, IconButton
     ui/icons.slint          Material 아이콘 경로
+    ui/glass.slint          ColourBar, SearchField
+    ui/time.slint           ClockFace, Ring, TimeKeypad, Chip, Switch
 docs/                       설계 메모, 이식 계획, 헤드리스 sway 설정
 tools/vp/                   헤드리스 테스트에서 클릭하는 가상 마우스
 ```

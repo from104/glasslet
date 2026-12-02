@@ -1,0 +1,2225 @@
+//! Glasslet Day: a glass calendar (docs/DAY-DESIGN.md).
+//!
+//! The logic is in glasslet-day-core; this crate shows it and sends what the
+//! user does. Reading never writes; every write goes through the core's
+//! lock (DAY-TODO-CONTRACT §1, §10.1). Clock rings the reminders.
+
+#![cfg_attr(windows, windows_subsystem = "windows")]
+
+mod i18n;
+mod settings;
+mod sheet;
+mod view;
+
+use std::cell::RefCell;
+use std::collections::HashSet;
+use std::path::PathBuf;
+use std::rc::Rc;
+use std::time::Duration;
+
+use glasslet_cal_core::Date;
+use glasslet_cal_core::holidays::Holidays;
+use glasslet_cal_core::when::Civil;
+use glasslet_day_core::event::{Event, Moment};
+use glasslet_day_core::expand;
+use glasslet_day_core::quick::{self, Defaults};
+use glasslet_day_core::store::{Change, Roots, Scope, Store, WriteError};
+use glasslet_day_core::time::{Wall, Zone, from_ms};
+use glasslet_day_core::todo::{NoTodo, TodoSource};
+use glasslet_shell::drag::Mover;
+use slint::{ComponentHandle, Model, SharedString};
+
+use i18n::{t, tf};
+use settings::Settings;
+use view::{model, today};
+
+slint::include_modules!();
+
+const APP_ID: &str = "io.github.from104.glasslet.day";
+
+pub type Shared = Rc<RefCell<App>>;
+
+/// What `U` puts back.
+#[derive(Clone, Debug)]
+pub enum Undo {
+    /// The file's text before a change.
+    Text { uid: String, text: String },
+    /// Moved to another calendar (from `cal`).
+    Moved { uid: String, cal: String },
+    Created { uid: String },
+    Trashed { uid: String },
+}
+
+/// `V`: an event on its way to a new day or time.
+pub struct Moving {
+    pub id: String,
+    pub from: Moment,
+    pub to: Moment,
+}
+
+pub struct App {
+    pub ui: DayWindow,
+    pub roots: Roots,
+    pub store: Store,
+    pub settings: Settings,
+    pub shared: glasslet_shell::shared::Shared,
+    pub config: PathBuf,
+    pub config_root: PathBuf,
+    pub clock_state: PathBuf,
+    pub scratch_clock_ok: bool,
+    pub holidays: Holidays,
+    pub todo: Box<dyn TodoSource>,
+    pub month: (i32, u8),
+    pub cursor: Date,
+    pub list_from: Date,
+    pub list_to: Date,
+    pub sel: Option<String>,
+    pub day_ids: Vec<String>,
+    pub list_ids: Vec<String>,
+    pub search: String,
+    pub quick_mode: String,
+    pub draft: sheet::Draft,
+    pub sheet_timer: Rc<slint::Timer>,
+    pub sheet_dirty: HashSet<String>,
+    pub dp_for: String,
+    pub dp_month: (i32, u8),
+    pub tk_for: String,
+    pub tk_digits: String,
+    pub undo: Vec<Undo>,
+    pub redo: Vec<Undo>,
+    pub toasts: Vec<Toast>,
+    pub toast_seq: i32,
+    pub popup: (String, String),
+    pub confirm: String,
+    pub moving: Option<Moving>,
+    pub clip: Option<Event>,
+    pub mover: Mover,
+    pub compact: bool,
+    pub last_day: Date,
+    pub slide_seq: i32,
+}
+
+impl App {
+    pub fn save_settings(&self) {
+        self.settings.save(&self.config);
+    }
+
+    pub fn push_undo(&mut self, u: Undo) {
+        self.undo.push(u);
+        if self.undo.len() > 100 {
+            self.undo.remove(0);
+        }
+        self.redo.clear();
+    }
+
+    /// A toast; `action` "undo" adds the button. Gone after 4 s (7 s with an action).
+    pub fn toast(&mut self, text: &str, kind: i32, action: &str) {
+        self.toast_seq += 1;
+        let id = self.toast_seq;
+        self.toasts.push(Toast { id, text: text.into(), kind, action: action.into(), leaving: false });
+        if self.toasts.len() > 3 {
+            self.toasts.remove(0);
+        }
+        self.ui.set_toasts(model(self.toasts.clone()));
+        let w = self.ui.as_weak();
+        let life = if action.is_empty() { 4000 } else { 7000 };
+        slint::Timer::single_shot(Duration::from_millis(life), move || {
+            if let Some(ui) = w.upgrade() {
+                let v: Vec<Toast> = ui.get_toasts().iter().map(|mut x| {
+                    if x.id == id {
+                        x.leaving = true;
+                    }
+                    x
+                }).collect();
+                ui.set_toasts(model(v));
+                let w2 = ui.as_weak();
+                slint::Timer::single_shot(Duration::from_millis(220), move || {
+                    if let Some(ui) = w2.upgrade() {
+                        let v: Vec<Toast> = ui.get_toasts().iter().filter(|x| x.id != id).collect();
+                        ui.set_toasts(model(v));
+                    }
+                });
+            }
+        });
+    }
+}
+
+fn now_ms() -> i64 {
+    glasslet_shell::time::now_ms()
+}
+
+fn civil_now() -> Civil {
+    let w = from_ms(now_ms(), &Zone::Floating);
+    Civil { date: w.date, h: w.h, m: w.m }
+}
+
+fn werr(e: &WriteError) -> String {
+    match e {
+        WriteError::Busy => t("Another program is writing; try again").into(),
+        WriteError::Changed(_) => t("It changed outside; shown again").into(),
+        WriteError::NotFound(_) => t("Not found").into(),
+        WriteError::ReadOnly => t("This repeat came from another app; change one occurrence instead").into(),
+        e => e.to_string(),
+    }
+}
+
+fn look_into(g: Look<'_>) {
+    let (mode, light) = glasslet_shell::look::current();
+    g.set_mode(mode);
+    g.set_system_light(light);
+    g.set_system_reduce_motion(glasslet_shell::look::reduce_motion());
+}
+
+fn ui_words(g: UiTxt<'_>) {
+    g.set_close(t("Close").into());
+    g.set_menu(t("Menu").into());
+    g.set_minimize(t("Minimize").into());
+    g.set_undo(t("Undo").into());
+    g.set_yes(t("Yes").into());
+    g.set_no(t("No").into());
+    g.set_on_top_on(t("Always on top, on").into());
+    g.set_on_top_off(t("Always on top, off").into());
+    g.set_glass_opacity(t("Glass opacity").into());
+    g.set_color_theme(t("Color theme").into());
+}
+
+// ---------------------------------------------------------------- moving about
+
+fn set_month(app: &Shared, y: i32, m: u8, dir: i32) {
+    {
+        let mut a = app.borrow_mut();
+        if a.month == (y, m) {
+            return;
+        }
+        a.month = (y, m);
+        a.slide_seq += 1;
+        a.ui.set_slide(dir);
+        a.ui.set_slide_seq(a.slide_seq);
+        a.ui.set_day_open(false);
+    }
+    view::refresh_all(app);
+}
+
+/// Moves the picked day; the month follows.
+fn set_cursor(app: &Shared, d: Date) {
+    let (old, month) = {
+        let a = app.borrow();
+        (a.cursor, a.month)
+    };
+    app.borrow_mut().cursor = d;
+    if (d.y, d.m) != month {
+        let dir = if d > old { 1 } else { -1 };
+        set_month(app, d.y, d.m, dir);
+    } else {
+        view::refresh_month(app);
+        if app.borrow().ui.get_day_open() {
+            view::refresh_day(app);
+        }
+    }
+}
+
+fn step_period(app: &Shared, n: i32) {
+    let (view, cursor) = {
+        let a = app.borrow();
+        (a.settings.view.clone(), a.cursor)
+    };
+    if view == "month" && !app.borrow().compact {
+        let d = Date { d: 1, ..cursor }.add_months(n);
+        let d = Date::new(d.y, d.m, cursor.d.min(glasslet_cal_core::days_in_month(d.y, d.m))).unwrap_or(d);
+        set_cursor(app, d);
+    } else {
+        let d = cursor.add_days(7 * i64::from(n));
+        {
+            let mut a = app.borrow_mut();
+            a.cursor = d;
+            a.list_from = d;
+            a.list_to = d.add_days(60);
+        }
+        view::refresh_all(app);
+        app.borrow().ui.set_list_scroll(0.0);
+    }
+}
+
+fn go_today(app: &Shared) {
+    let d = today();
+    {
+        let mut a = app.borrow_mut();
+        a.list_from = d;
+        a.list_to = d.add_days(60);
+    }
+    set_cursor(app, d);
+    view::refresh_all(app);
+    app.borrow().ui.set_list_scroll(0.0);
+}
+
+fn set_view(app: &Shared, v: &str) {
+    {
+        let mut a = app.borrow_mut();
+        a.settings.view = v.into();
+        a.ui.set_day_open(false);
+        a.ui.set_page(SharedString::new());
+        if v == "list" {
+            let c = a.cursor;
+            a.list_from = c.min(today());
+            a.list_to = a.list_from.add_days(60);
+        }
+        a.save_settings();
+    }
+    view::refresh_all(app);
+    app.borrow().ui.set_list_scroll(0.0);
+}
+
+// ---------------------------------------------------------------- selection
+
+/// The ids shown where the keys work: the day pop-up's, else the list's.
+fn current_ids(app: &Shared) -> Vec<String> {
+    let a = app.borrow();
+    let ids = if a.ui.get_day_open() { &a.day_ids } else { &a.list_ids };
+    ids.iter().filter(|x| !x.is_empty() && *x != "earlier").cloned().collect()
+}
+
+fn select_step(app: &Shared, n: i32) -> bool {
+    let ids = current_ids(app);
+    if ids.is_empty() {
+        return false;
+    }
+    let cur = app.borrow().sel.clone();
+    let i = cur.and_then(|c| ids.iter().position(|x| *x == c)).map_or(if n > 0 { 0 } else { ids.len() as i32 - 1 }, |i| (i as i32 + n).clamp(0, ids.len() as i32 - 1));
+    app.borrow_mut().sel = Some(ids[i as usize].clone());
+    refresh_rows(app);
+    true
+}
+
+fn refresh_rows(app: &Shared) {
+    if app.borrow().ui.get_day_open() {
+        view::refresh_day(app);
+    }
+    let list = {
+        let a = app.borrow();
+        a.settings.view == "list" || a.compact
+    };
+    if list {
+        view::refresh_list(app);
+    }
+}
+
+/// The selected event's id (`uid[@rid]`), not a task.
+fn selected_event(app: &Shared) -> Option<String> {
+    app.borrow().sel.clone().filter(|s| !s.starts_with("todo:"))
+}
+
+fn open_selected(app: &Shared) -> bool {
+    let Some(sel) = app.borrow().sel.clone() else { return false };
+    if let Some(tid) = sel.strip_prefix("todo:") {
+        glasslet_shell::reminders::open(&glasslet_shell::reminders::Open { app: "todo".into(), id: tid.into() });
+        return true;
+    }
+    sheet::open_id(app, &sel)
+}
+
+// ---------------------------------------------------------------- writes
+
+fn undo(app: &Shared) {
+    let Some(u) = app.borrow_mut().undo.pop() else {
+        app.borrow_mut().toast(t("Nothing to undo"), 0, "");
+        return;
+    };
+    let now = now_ms();
+    let r = {
+        let mut a = app.borrow_mut();
+        match &u {
+            Undo::Text { uid, text } => {
+                let cur = a.store.text_of(uid);
+                let r = a.store.put_back(uid, text, now);
+                if let (Ok(()), Some(c)) = (&r, cur) {
+                    a.redo.push(Undo::Text { uid: uid.clone(), text: c });
+                }
+                r
+            }
+            Undo::Moved { uid, cal } => {
+                let now_cal = a.store.item(uid).map(|i| i.cal.clone()).unwrap_or_default();
+                a.store.move_to_cal(uid, cal, now).map(|_| a.redo.push(Undo::Moved { uid: uid.clone(), cal: now_cal }))
+            }
+            Undo::Created { uid } => a.store.remove(uid, Scope::All, now).map(|_| a.redo.push(Undo::Trashed { uid: uid.clone() })),
+            Undo::Trashed { uid } => a.store.restore(uid, now).map(|_| a.redo.push(Undo::Created { uid: uid.clone() })),
+        }
+    };
+    match r {
+        Ok(()) => app.borrow_mut().toast(t("Undone"), 0, ""),
+        Err(WriteError::Changed(_)) => app.borrow_mut().toast(t("It changed outside, so it cannot be undone"), 1, ""),
+        Err(e) => app.borrow_mut().toast(&werr(&e), 1, ""),
+    }
+    if app.borrow().draft.open {
+        let id = app.borrow().draft.uid.clone();
+        if let Some(id) = id.filter(|u| app.borrow().store.item(u).is_some()) {
+            sheet::open_id(app, &id);
+        } else {
+            sheet::close(app);
+        }
+    }
+    view::refresh_all(app);
+}
+
+fn redo(app: &Shared) {
+    let Some(u) = app.borrow_mut().redo.pop() else { return };
+    let now = now_ms();
+    let mut a = app.borrow_mut();
+    let r = match &u {
+        Undo::Text { uid, text } => a.store.put_back(uid, text, now),
+        Undo::Trashed { uid } => a.store.restore(uid, now),
+        Undo::Created { uid } => a.store.remove(uid, Scope::All, now),
+        Undo::Moved { uid, cal } => a.store.move_to_cal(uid, cal, now),
+    };
+    if let Err(e) = r {
+        a.toast(&werr(&e), 1, "");
+    }
+    drop(a);
+    view::refresh_all(app);
+}
+
+/// Delete: an occurrence of a repeat asks which (a menu); else to the trash.
+fn delete(app: &Shared, id: &str, scope: Option<Scope>) {
+    let (uid, rid) = {
+        let (u, r) = glasslet_shell::id::split(id);
+        (u.to_string(), r.map(str::to_string))
+    };
+    let recurring = app.borrow().store.item(&uid).is_some_and(|i| i.event.recurring());
+    if recurring && rid.is_some() && scope.is_none() {
+        popup(app, "delete", id, vec![("this", t("Only this one")), ("all", t("All of the repeat"))], None);
+        return;
+    }
+    let now = now_ms();
+    let before = app.borrow().store.text_of(&uid);
+    let scope = scope.unwrap_or(Scope::All);
+    let r = app.borrow_mut().store.remove(id, scope, now);
+    match r {
+        Ok(()) => {
+            let mut a = app.borrow_mut();
+            if scope == Scope::This && rid.is_some() {
+                if let Some(text) = before {
+                    a.push_undo(Undo::Text { uid: uid.clone(), text });
+                }
+                a.toast(t("Occurrence removed"), 0, "undo");
+            } else {
+                a.push_undo(Undo::Trashed { uid: uid.clone() });
+                a.toast(t("Moved to the trash"), 0, "undo");
+            }
+            a.sel = None;
+            if a.draft.uid.as_deref() == Some(uid.as_str()) {
+                a.draft.open = false;
+                a.ui.set_sheet_open(false);
+            }
+        }
+        Err(e) => app.borrow_mut().toast(&werr(&e), 1, ""),
+    }
+    view::refresh_all(app);
+    app.borrow().ui.invoke_focus_keys();
+}
+
+/// Moves an event or occurrence to a new start (V, Alt+arrows, the keypad).
+fn move_to(app: &Shared, id: &str, to: Moment) {
+    let (uid, rid) = {
+        let (u, r) = glasslet_shell::id::split(id);
+        (u.to_string(), r.map(str::to_string))
+    };
+    let recurring = app.borrow().store.item(&uid).is_some_and(|i| i.event.recurring());
+    let scope = if recurring && rid.is_some() { Scope::This } else { Scope::All };
+    let before = app.borrow().store.text_of(&uid);
+    let r = app.borrow_mut().store.edit(id, scope, &Change { start: Some(to), ..Change::default() }, now_ms());
+    match r {
+        Ok(shown) => {
+            let mut a = app.borrow_mut();
+            if let Some(text) = before {
+                a.push_undo(Undo::Text { uid, text });
+            }
+            a.sel = Some(shown);
+            a.toast(&tf("Moved to {}", &[&view::day_text(to.date())]), 0, "undo");
+        }
+        Err(e) => app.borrow_mut().toast(&werr(&e), 1, ""),
+    }
+    view::refresh_all(app);
+}
+
+fn occurrence_start(app: &Shared, id: &str) -> Option<Moment> {
+    let a = app.borrow();
+    let (it, rid) = a.store.resolve(id).ok()?;
+    match rid {
+        Some(r) => expand::find(&it.event, &r).map(|o| o.start),
+        None => Some(it.event.start),
+    }
+}
+
+fn shift(m: Moment, days: i64, mins: i64) -> Moment {
+    match m {
+        Moment::Day(d) => Moment::Day(d.add_days(days + mins / 1440)),
+        Moment::At(w) => Moment::At(w.add_secs(days * 86_400 + mins * 60)),
+    }
+}
+
+/// `[` `]`: shorter / longer by 30 minutes (all-day: a day).
+fn resize(app: &Shared, more: bool) -> bool {
+    let Some(id) = selected_event(app) else { return false };
+    let Some(occ) = ({
+        let a = app.borrow();
+        a.store.resolve(&id).ok().and_then(|(it, rid)| match rid {
+            Some(r) => expand::find(&it.event, &r),
+            None => expand::occurrences(&it.event, it.event.start.ms(&it.event.zone) - 1, it.event.end.ms(&it.event.zone) + 1).into_iter().next(),
+        })
+    }) else {
+        return false;
+    };
+    let end = match (occ.start, occ.end) {
+        (Moment::Day(s), Moment::Day(e)) => Moment::Day(if more { e.add_days(1) } else { e.add_days(-1).max(s.add_days(1)) }),
+        (Moment::At(s), Moment::At(e)) => {
+            let n = if more { e.add_secs(1800) } else { e.add_secs(-1800) };
+            Moment::At(if n.secs() - s.secs() < 900 { s.add_secs(900) } else { n })
+        }
+        _ => return false,
+    };
+    let uid = occ.uid.clone();
+    let scope = if occ.recurring { Scope::This } else { Scope::All };
+    let before = app.borrow().store.text_of(&uid);
+    let r = app.borrow_mut().store.edit(&id, scope, &Change { end: Some(end), ..Change::default() }, now_ms());
+    match r {
+        Ok(_) => {
+            if let Some(text) = before {
+                app.borrow_mut().push_undo(Undo::Text { uid, text });
+            }
+        }
+        Err(e) => app.borrow_mut().toast(&werr(&e), 1, ""),
+    }
+    view::refresh_all(app);
+    true
+}
+
+fn copy(app: &Shared) -> bool {
+    let Some(id) = selected_event(app) else { return false };
+    let ev = {
+        let a = app.borrow();
+        let Ok((it, rid)) = a.store.resolve(&id) else { return false };
+        let mut ev = it.event.clone();
+        if let Some(o) = rid.as_deref().and_then(|r| expand::find(&it.event, r)) {
+            ev.start = o.start;
+            ev.end = o.end;
+            ev.title = o.title;
+        }
+        ev
+    };
+    let mut a = app.borrow_mut();
+    a.toast(&tf("Copied: {}", &[&ev.title]), 0, "");
+    a.clip = Some(ev);
+    true
+}
+
+/// A copy of the copied event on the picked day (one time, same hours).
+fn paste(app: &Shared) -> bool {
+    let Some(ev) = app.borrow().clip.clone() else { return false };
+    let day = app.borrow().cursor;
+    let len = ev.length_secs();
+    let start = match ev.start {
+        Moment::Day(_) => Moment::Day(day),
+        Moment::At(w) => Moment::At(Wall { date: day, ..w }),
+    };
+    let end = match start {
+        Moment::Day(d) => Moment::Day(d.add_days((len / 86_400).max(1))),
+        Moment::At(w) => Moment::At(w.add_secs(len)),
+    };
+    let mut n = Event::new("", &ev.title, start, end, ev.zone.clone());
+    n.location = ev.location.clone();
+    n.note = ev.note.clone();
+    n.reminders = ev.reminders.clone();
+    n.tags = ev.tags.clone();
+    let cal = {
+        let a = app.borrow();
+        a.store.resolve(&ev.uid).map(|(i, _)| i.cal.clone()).ok().or_else(|| a.store.default_cal().map(|c| c.id.clone()))
+    };
+    let Some(cal) = cal else { return false };
+    let r = app.borrow_mut().store.create(&cal, n, now_ms());
+    match r {
+        Ok(uid) => {
+            let mut a = app.borrow_mut();
+            a.push_undo(Undo::Created { uid: uid.clone() });
+            a.sel = Some(uid);
+            a.toast(t("Pasted"), 0, "undo");
+        }
+        Err(e) => app.borrow_mut().toast(&werr(&e), 1, ""),
+    }
+    view::refresh_all(app);
+    true
+}
+
+// ---------------------------------------------------------------- pop-ups
+
+fn popup(app: &Shared, kind: &str, id: &str, items: Vec<(&str, &str)>, at: Option<(f32, f32)>) {
+    let a = &mut *app.borrow_mut();
+    a.popup = (kind.into(), id.into());
+    let entries: Vec<MenuEntry> = items
+        .iter()
+        .map(|(i, l)| MenuEntry { id: (*i).into(), label: (*l).into(), caption: SharedString::new(), separator: i.is_empty(), danger: *i == "delete" || *i == "all-delete", key: SharedString::new() })
+        .collect();
+    a.ui.set_popup_items(model(entries));
+    let size = a.ui.window().size().to_logical(a.ui.window().scale_factor());
+    let (x, y) = at.unwrap_or((size.width / 2.0 - 90.0, size.height / 3.0));
+    a.ui.set_popup_x(x);
+    a.ui.set_popup_y(y);
+    a.ui.set_popup_open(true);
+}
+
+/// The ⋯ menu of an event (O, the menu key, a right click): everything that
+/// is only in a menu has a key here (§9).
+fn event_menu(app: &Shared, id: &str, at: Option<(f32, f32)>) {
+    if let Some(tid) = id.strip_prefix("todo:") {
+        popup(app, "todo", tid, vec![("done", t("Done / not done")), ("open-todo", t("Open in Todo"))], at);
+        return;
+    }
+    let recurring = app.borrow().store.resolve(id).is_ok_and(|(i, _)| i.event.recurring());
+    let mut items = vec![("open", t("Open")), ("move", t("Move (V)")), ("copy", t("Copy (Ctrl+C)")), ("duplicate", t("Duplicate"))];
+    if app.borrow().todo.available() {
+        items.push(("todo", t("Make a task")));
+    }
+    if recurring {
+        items.push(("skip", t("Skip this occurrence")));
+    }
+    let conflict = app.borrow().store.resolve(id).is_ok_and(|(i, _)| app.borrow().store.conflicts.iter().any(|c| c.uid == i.event.uid));
+    if conflict {
+        items.push(("keep", t("Keep this copy (other copy to the trash)")));
+    }
+    items.push(("cal", t("Move to calendar…")));
+    items.push(("", ""));
+    items.push(("delete", t("To the trash")));
+    popup(app, "event", id, items, at);
+}
+
+fn popup_chose(app: &Shared, choice: &str) {
+    let (kind, id) = app.borrow().popup.clone();
+    match (kind.as_str(), choice) {
+        ("event", "open") => {
+            sheet::open_id(app, &id);
+        }
+        ("event", "move") => start_move(app, &id),
+        ("event", "copy") => {
+            app.borrow_mut().sel = Some(id);
+            copy(app);
+        }
+        ("event", "duplicate") => {
+            app.borrow_mut().sel = Some(id.clone());
+            copy(app);
+            paste(app);
+        }
+        ("event", "skip") => delete(app, &id, Some(Scope::This)),
+        ("event", "delete") => delete(app, &id, None),
+        ("event", "keep") => {
+            let file = {
+                let a = app.borrow();
+                a.store.resolve(&id).map(|(i, _)| i.file.clone()).ok()
+            };
+            if let Some(f) = file {
+                let r = app.borrow_mut().store.keep_conflict(&f, now_ms());
+                if let Err(e) = r {
+                    app.borrow_mut().toast(&werr(&e), 1, "");
+                }
+                view::refresh_all(app);
+            }
+        }
+        ("event", "cal") => {
+            let cals: Vec<(String, String)> = app.borrow().store.cals.iter().map(|c| (c.id.clone(), c.name.clone())).collect();
+            let items: Vec<(&str, &str)> = cals.iter().map(|(i, n)| (i.as_str(), n.as_str())).collect();
+            popup(app, "to-cal", &id, items, None);
+        }
+        ("event", "todo") => make_task(app, &id),
+        ("to-cal", c) => {
+            let uid = glasslet_shell::id::split(&id).0.to_string();
+            let from = app.borrow().store.item(&uid).map(|i| i.cal.clone()).unwrap_or_default();
+            let r = app.borrow_mut().store.move_to_cal(&uid, c, now_ms());
+            match r {
+                Ok(()) => app.borrow_mut().push_undo(Undo::Moved { uid, cal: from }),
+                Err(e) => app.borrow_mut().toast(&werr(&e), 1, ""),
+            }
+            view::refresh_all(app);
+        }
+        ("delete", "this") => delete(app, &id, Some(Scope::This)),
+        ("delete", "all") => delete(app, &id, Some(Scope::All)),
+        ("todo", "done") => check_task(app, &id),
+        ("todo", "open-todo") => {
+            glasslet_shell::reminders::open(&glasslet_shell::reminders::Open { app: "todo".into(), id });
+        }
+        ("cell", "new") => new_on_cursor(app, None),
+        ("cell", "new-all-day") => {
+            let d = app.borrow().cursor;
+            sheet::open_new(app, Moment::Day(d), None, "", None);
+        }
+        ("cell", "paste") => {
+            paste(app);
+        }
+        ("repeat", r) => sheet::set_repeat(app, r),
+        ("cal-menu", c) => cal_menu_chose(app, &id, c),
+        ("settings", v) => setting_value(app, &id, v),
+        _ => {}
+    }
+}
+
+fn make_task(app: &Shared, id: &str) {
+    let r = {
+        let a = app.borrow();
+        let Ok((it, rid)) = a.store.resolve(id) else { return };
+        let start = rid.as_deref().and_then(|r| expand::find(&it.event, r)).map(|o| o.start).unwrap_or(it.event.start);
+        let time = match start {
+            Moment::At(w) => Some((w.h, w.m)),
+            Moment::Day(_) => None,
+        };
+        a.todo.create(&it.event.title, start.date(), time, &format!("glasslet:day/{id}"))
+    };
+    match r {
+        Ok(_) => app.borrow_mut().toast(t("Task made"), 0, ""),
+        Err(e) => app.borrow_mut().toast(&e, 1, ""),
+    }
+}
+
+fn check_task(app: &Shared, tid: &str) {
+    let done = {
+        let a = app.borrow();
+        let today = today();
+        a.todo.due_between(today.add_days(-400), today.add_days(400)).into_iter().find(|t| t.id == tid).map(|t| (t.done, t.due))
+    };
+    let Some((was, due)) = done else { return };
+    let r = app.borrow().todo.set_done(tid, Some(due), !was);
+    if let Err(e) = r {
+        app.borrow_mut().toast(&e, 1, "");
+    }
+    view::refresh_all(app);
+}
+
+fn start_move(app: &Shared, id: &str) {
+    let Some(from) = occurrence_start(app, id) else { return };
+    {
+        let mut a = app.borrow_mut();
+        a.moving = Some(Moving { id: id.to_string(), from, to: from });
+        a.sel = Some(id.to_string());
+        a.ui.set_day_open(false);
+        a.ui.set_moving(true);
+    }
+    moving_text(app);
+    view::refresh_all(app);
+}
+
+fn moving_text(app: &Shared) {
+    let a = app.borrow();
+    if let Some(m) = &a.moving {
+        let when = match m.to {
+            Moment::Day(d) => view::day_text_y(d),
+            Moment::At(w) => format!("{} {}", view::day_text_y(w.date), view::hm(w.h, w.m, a.shared.h24)),
+        };
+        a.ui.set_moving_text(tf("Moving to {} · arrows move · Enter: here · Esc: back", &[&when]).into());
+    }
+}
+
+fn move_step(app: &Shared, days: i64, mins: i64) {
+    {
+        let mut a = app.borrow_mut();
+        let Some(m) = a.moving.as_mut() else { return };
+        m.to = shift(m.to, days, mins);
+        let d = m.to.date();
+        a.cursor = d;
+    }
+    let d = app.borrow().cursor;
+    let month = app.borrow().month;
+    if (d.y, d.m) != month {
+        set_month(app, d.y, d.m, if days > 0 { 1 } else { -1 });
+    }
+    moving_text(app);
+    view::refresh_month(app);
+}
+
+fn finish_move(app: &Shared, keep: bool) {
+    let m = {
+        let mut a = app.borrow_mut();
+        a.ui.set_moving(false);
+        a.moving.take()
+    };
+    if let Some(m) = m {
+        if keep && m.to != m.from {
+            move_to(app, &m.id, m.to);
+        } else {
+            let d = m.from.date();
+            set_cursor(app, d);
+        }
+    }
+    view::refresh_all(app);
+}
+
+// ---------------------------------------------------------------- new events
+
+fn new_on_cursor(app: &Shared, text: Option<&str>) {
+    open_quick(app, "add");
+    if let Some(t) = text {
+        app.borrow().ui.set_quick_text(t.into());
+        quick_edited(app, t);
+    }
+}
+
+fn open_quick(app: &Shared, mode: &str) {
+    {
+        let mut a = app.borrow_mut();
+        a.quick_mode = mode.into();
+        a.ui.set_day_open(false);
+        a.ui.set_quick_open(true);
+        if mode == "search" {
+            a.ui.set_quick_text(a.search.clone().into());
+        }
+    }
+    let w = app.borrow().ui.as_weak();
+    slint::Timer::single_shot(Duration::from_millis(20), move || {
+        if let Some(ui) = w.upgrade() {
+            ui.invoke_focus_quick();
+        }
+    });
+    let t0 = app.borrow().ui.get_quick_text().to_string();
+    quick_edited(app, &t0);
+}
+
+/// Renaming a calendar uses the quick line (F2, the calendar's menu).
+fn start_rename(app: &Shared, id: &str, name: &str) {
+    app.borrow().ui.set_quick_text(name.into());
+    open_quick(app, &format!("rename:{id}"));
+}
+
+fn quick_defaults(app: &Shared) -> Defaults {
+    let a = app.borrow();
+    Defaults { date: a.cursor, time: None, minutes: a.settings.minutes as u32 }
+}
+
+fn quick_edited(app: &Shared, text: &str) {
+    if app.borrow().quick_mode.starts_with("rename:") {
+        let a = app.borrow();
+        a.ui.set_quick_chips(model(vec![]));
+        a.ui.set_quick_hint(t("Calendar name · Enter keeps · Esc cancels").into());
+        return;
+    }
+    if app.borrow().quick_mode == "search" {
+        app.borrow_mut().search = text.trim().to_string();
+        if app.borrow().settings.view != "list" {
+            set_view(app, "list");
+        }
+        view::refresh_header(app);
+        view::refresh_list(app);
+        app.borrow().ui.set_quick_chips(model(vec![]));
+        app.borrow().ui.set_quick_hint(t("Search: titles and places · Esc clears").into());
+        return;
+    }
+    if text.trim().is_empty() {
+        let a = app.borrow();
+        a.ui.set_quick_chips(model(vec![]));
+        a.ui.set_quick_hint(tf("On {} · Enter adds · Ctrl+E: more", &[&view::day_text(a.cursor)]).into());
+        return;
+    }
+    let d = quick_defaults(app);
+    let q = quick::parse(text, civil_now(), &d);
+    let h24 = app.borrow().shared.h24;
+    let when = match (q.start, q.end) {
+        (Moment::Day(a), Moment::Day(b)) if b.days() - a.days() > 1 => format!("{} – {}", view::day_text(a), view::day_text(b.add_days(-1))),
+        (Moment::Day(a), _) => format!("{} · {}", view::day_text(a), t("All day")),
+        (Moment::At(a), Moment::At(b)) => format!("{} {}–{}", view::day_text(a.date), view::hm(a.h, a.m, h24), view::hm(b.h, b.m, h24)),
+        _ => String::new(),
+    };
+    let mut chips = vec![QuickChip { kind: "when".into(), text: when.into(), alt: false }];
+    for alt in &q.alts {
+        if let Moment::At(w) = alt {
+            chips.push(QuickChip { kind: "alt".into(), text: format!("↓ {}", view::hm(w.h, w.m, h24)).into(), alt: true });
+        }
+    }
+    if let Some(c) = &q.cal {
+        let known = app.borrow().store.find_cal(c).map(|x| x.name.clone());
+        let label = match known {
+            Some(n) => format!("@{n}"),
+            None => tf("@{} (new calendar)", &[c]),
+        };
+        chips.push(QuickChip { kind: "cal".into(), text: label.into(), alt: false });
+    }
+    for tg in &q.tags {
+        chips.push(QuickChip { kind: "tag".into(), text: format!("#{tg}").into(), alt: false });
+    }
+    let a = app.borrow();
+    a.ui.set_quick_chips(model(chips));
+    a.ui.set_quick_hint(if q.title.is_empty() { t("Then a title").into() } else { format!("“{}”", q.title).into() });
+}
+
+/// Removes what a chip read: its words become title text in quotes.
+fn quick_chip(app: &Shared, i: i32) {
+    let text = app.borrow().ui.get_quick_text().to_string();
+    let q = quick::parse(&text, civil_now(), &quick_defaults(app));
+    let kind = app.borrow().ui.get_quick_chips().row_data(i as usize).map(|c| c.kind.to_string()).unwrap_or_default();
+    if kind == "alt" {
+        // The other reading: write the hour as 24-hour time.
+        if let Some(Moment::At(w)) = q.alts.first() {
+            let spans: Vec<_> = q.chips.iter().filter(|(c, _)| *c == quick::Chip::When).flat_map(|(_, r)| r.clone()).collect();
+            let new = replace_spans(&text, &spans, &format!("{} {:02}:{:02}", w.date, w.h, w.m));
+            app.borrow().ui.set_quick_text(new.clone().into());
+            quick_edited(app, &new);
+        }
+        return;
+    }
+    let want = match kind.as_str() {
+        "when" => vec![quick::Chip::When, quick::Chip::Span],
+        "cal" => q.chips.iter().filter(|(c, _)| matches!(c, quick::Chip::Cal(_))).map(|(c, _)| c.clone()).collect(),
+        "tag" => q.chips.iter().filter(|(c, _)| matches!(c, quick::Chip::Tag(_))).map(|(c, _)| c.clone()).take(1).collect(),
+        _ => vec![],
+    };
+    let spans: Vec<std::ops::Range<usize>> = q.chips.iter().filter(|(c, _)| want.contains(c)).flat_map(|(_, r)| r.clone()).collect();
+    let mut out = text.clone();
+    let mut sorted = spans.clone();
+    sorted.sort_by_key(|r| std::cmp::Reverse(r.start));
+    for r in sorted {
+        let piece = text[r.clone()].trim_start_matches(['@', '#']).to_string();
+        out.replace_range(r, &format!("\"{piece}\""));
+    }
+    app.borrow().ui.set_quick_text(out.clone().into());
+    quick_edited(app, &out);
+}
+
+fn replace_spans(text: &str, spans: &[std::ops::Range<usize>], with: &str) -> String {
+    let rest = glasslet_cal_core::when::cut(text, spans);
+    format!("{with} {rest}").trim().to_string()
+}
+
+fn quick_done(app: &Shared, ok: bool) {
+    let mode = app.borrow().quick_mode.clone();
+    if let Some(cal) = mode.strip_prefix("rename:") {
+        let name = app.borrow().ui.get_quick_text().trim().to_string();
+        if ok && !name.is_empty() {
+            let r = app.borrow_mut().store.cal_rename(cal, &name);
+            if let Err(e) = r {
+                app.borrow_mut().toast(&werr(&e), 1, "");
+            }
+        }
+        {
+            let mut a = app.borrow_mut();
+            a.quick_mode = "add".into();
+            a.ui.set_quick_text(SharedString::new());
+            a.ui.set_quick_open(false);
+        }
+        view::refresh_all(app);
+        app.borrow().ui.invoke_focus_keys();
+        return;
+    }
+    if mode == "search" {
+        if !ok {
+            let empty = app.borrow().search.is_empty();
+            if empty {
+                app.borrow().ui.set_quick_open(false);
+                app.borrow().ui.invoke_focus_keys();
+            } else {
+                app.borrow_mut().search.clear();
+                app.borrow().ui.set_quick_text(SharedString::new());
+                quick_edited(app, "");
+            }
+        } else {
+            app.borrow().ui.invoke_focus_keys();
+        }
+        view::refresh_all(app);
+        return;
+    }
+    if !ok {
+        // Esc: closes; the text stays for next time (§4).
+        app.borrow().ui.set_quick_open(false);
+        app.borrow().ui.invoke_focus_keys();
+        return;
+    }
+    let text = app.borrow().ui.get_quick_text().to_string();
+    if text.trim().is_empty() {
+        return;
+    }
+    let q = quick::parse(&text, civil_now(), &quick_defaults(app));
+    let now = now_ms();
+    let cal = {
+        let q_cal = q.cal.clone();
+        let found = q_cal.as_ref().and_then(|c| app.borrow().store.find_cal(c).map(|x| x.id.clone()));
+        match (q_cal, found) {
+            (_, Some(id)) => Ok(id),
+            (Some(name), None) => app.borrow_mut().store.cal_add(&name, "azalea"),
+            (None, None) => app.borrow_mut().store.ensure_calendar(t("My events")),
+        }
+    };
+    let cal = match cal {
+        Ok(c) => c,
+        Err(e) => {
+            app.borrow_mut().toast(&werr(&e), 1, "");
+            return;
+        }
+    };
+    let zone = if matches!(q.start, Moment::Day(_)) { Zone::Floating } else { Zone::system() };
+    let mut ev = Event::new("", if q.title.is_empty() { t("(No title)") } else { &q.title }, q.start, q.end, zone);
+    ev.tags = q.tags.clone();
+    let remind = app.borrow().settings.remind.clone();
+    if let Some(r) = glasslet_day_core::Remind::parse(&remind).filter(|_| !remind.is_empty() && matches!(q.start, Moment::At(_))) {
+        ev.reminders = vec![r];
+    }
+    let r = app.borrow_mut().store.create(&cal, ev, now);
+    match r {
+        Ok(uid) => {
+            {
+                let mut a = app.borrow_mut();
+                a.push_undo(Undo::Created { uid: uid.clone() });
+                a.sel = Some(uid);
+                a.ui.set_quick_text(SharedString::new());
+                a.toast(&tf("Added on {}", &[&view::day_text(q.start.date())]), 0, "undo");
+            }
+            set_cursor(app, q.start.date());
+            quick_edited(app, "");
+        }
+        Err(e) => app.borrow_mut().toast(&werr(&e), 1, ""),
+    }
+    view::refresh_all(app);
+}
+
+fn quick_to_sheet(app: &Shared) {
+    let text = app.borrow().ui.get_quick_text().to_string();
+    let q = quick::parse(&text, civil_now(), &quick_defaults(app));
+    let cal = q.cal.as_ref().and_then(|c| app.borrow().store.find_cal(c).map(|x| x.id.clone()));
+    {
+        let a = app.borrow();
+        a.ui.set_quick_open(false);
+        a.ui.set_quick_text(SharedString::new());
+    }
+    sheet::open_new(app, q.start, Some(q.end), &q.title, cal);
+}
+
+// ---------------------------------------------------------------- date picker, keypad
+
+fn dp_open(app: &Shared, for_: &str, d: Date) {
+    {
+        let mut a = app.borrow_mut();
+        a.dp_for = for_.into();
+        a.dp_month = (d.y, d.m);
+        a.ui.set_dp_can_clear(false);
+    }
+    dp_fill(app, Some(d));
+    app.borrow().ui.set_dp_open(true);
+}
+
+fn dp_fill(app: &Shared, cursor_on: Option<Date>) {
+    let a = app.borrow();
+    let (y, m) = a.dp_month;
+    let grid = glasslet_cal_core::month_grid(y, m, a.shared.week_start);
+    let picked = match a.dp_for.as_str() {
+        "start" => Some(sheet::start_moment_of(&a.draft)),
+        "end" => Some(sheet::end_day_of(&a.draft)),
+        _ => Some(a.cursor),
+    };
+    let today = today();
+    let cells: Vec<DateCell> = grid
+        .iter()
+        .map(|d| {
+            let hol = a.holidays.is_holiday(*d);
+            let l = glasslet_cal_core::lunar::to_lunar(*d).filter(|l| l.day == 1 || l.day == 15).map(|l| format!("{}.{}", l.month, l.day)).unwrap_or_default();
+            DateCell {
+                day: i32::from(d.d),
+                dim: d.m != m,
+                today: *d == today,
+                picked: Some(*d) == picked,
+                kind: if d.weekday() == 6 || hol { 2 } else if d.weekday() == 5 { 1 } else { 0 },
+                lunar: if a.settings.lunar > 0 { l.into() } else { SharedString::new() },
+                spoken: view::day_text_y(*d).into(),
+            }
+        })
+        .collect();
+    a.ui.set_dp_cells(model(cells));
+    a.ui.set_dp_title(view::month_title(y, m).into());
+    if let Some(c) = cursor_on
+        && let Some(i) = grid.iter().position(|x| *x == c)
+    {
+        a.ui.set_dp_cursor(i as i32);
+    }
+}
+
+fn dp_pick(app: &Shared, d: Date) {
+    let for_ = app.borrow().dp_for.clone();
+    app.borrow().ui.set_dp_open(false);
+    match for_.as_str() {
+        "goto" => {
+            set_cursor(app, d);
+            let mut a = app.borrow_mut();
+            a.list_from = d;
+            a.list_to = d.add_days(60);
+            drop(a);
+            view::refresh_all(app);
+            app.borrow().ui.invoke_focus_keys();
+        }
+        "start" => {
+            let m = match sheet::start_moment(app) {
+                Moment::Day(_) => Moment::Day(d),
+                Moment::At(w) => Moment::At(Wall { date: d, ..w }),
+            };
+            sheet::set_time(app, "start", m);
+        }
+        "end" => {
+            let m = match sheet::end_moment(app) {
+                Moment::Day(_) => Moment::Day(d),
+                Moment::At(w) => Moment::At(Wall { date: d, ..w }),
+            };
+            sheet::set_time(app, "end", m);
+        }
+        _ => {}
+    }
+}
+
+fn tk_open(app: &Shared, for_: &str, title: &str) {
+    let mut a = app.borrow_mut();
+    a.tk_for = for_.into();
+    a.tk_digits.clear();
+    a.ui.set_tk_title(title.into());
+    a.ui.set_tk_text("--:--".into());
+    a.ui.set_tk_open(true);
+}
+
+fn tk_key(app: &Shared, k: &str) {
+    match k {
+        "cancel" => {
+            app.borrow().ui.set_tk_open(false);
+            app.borrow().ui.invoke_focus_sheet();
+        }
+        "back" => {
+            app.borrow_mut().tk_digits.pop();
+        }
+        "ok" => {
+            let digits = app.borrow().tk_digits.clone();
+            let (h, m) = match digits.len() {
+                1 | 2 => (digits.parse::<u8>().unwrap_or(0), 0),
+                3 => (digits[..1].parse::<u8>().unwrap_or(0), digits[1..].parse::<u8>().unwrap_or(0)),
+                4 => (digits[..2].parse::<u8>().unwrap_or(0), digits[2..].parse::<u8>().unwrap_or(0)),
+                _ => return,
+            };
+            if h > 23 || m > 59 {
+                app.borrow_mut().toast(t("Not a time"), 1, "");
+                return;
+            }
+            let for_ = app.borrow().tk_for.clone();
+            app.borrow().ui.set_tk_open(false);
+            let base = if for_ == "start" { sheet::start_moment(app) } else { sheet::end_moment(app) };
+            let date = match base {
+                Moment::At(w) => w.date,
+                Moment::Day(d) => d,
+            };
+            sheet::set_time(app, &for_, Moment::At(Wall::new(date, h, m)));
+            app.borrow().ui.invoke_focus_sheet();
+            return;
+        }
+        d if d.chars().all(|c| c.is_ascii_digit()) => {
+            let mut a = app.borrow_mut();
+            for c in d.chars() {
+                if a.tk_digits.len() < 4 {
+                    a.tk_digits.push(c);
+                }
+            }
+        }
+        _ => {}
+    }
+    let a = app.borrow();
+    let dg = &a.tk_digits;
+    let shown = match dg.len() {
+        0 => "--:--".to_string(),
+        1 | 2 => format!("{dg}:--"),
+        3 => format!("{}:{}", &dg[..1], &dg[1..]),
+        _ => format!("{}:{}", &dg[..2], &dg[2..]),
+    };
+    a.ui.set_tk_text(shown.into());
+}
+
+// ---------------------------------------------------------------- keys
+
+fn key(app: &Shared, k: &str) -> bool {
+    if std::env::var_os("GLASSLET_DEBUG_KEYS").is_some() {
+        eprintln!("key {k:?}");
+    }
+    // V: the arrows move the event (§9).
+    if app.borrow().moving.is_some() {
+        let week = 7;
+        match k {
+            "left" => move_step(app, -1, 0),
+            "right" => move_step(app, 1, 0),
+            "up" => move_step(app, -week, 0),
+            "down" => move_step(app, week, 0),
+            "[" => move_step(app, 0, -30),
+            "]" => move_step(app, 0, 30),
+            "enter" => finish_move(app, true),
+            "move-cancel" | "v" => finish_move(app, false),
+            _ => return true,
+        }
+        return true;
+    }
+    let compact = app.borrow().compact;
+    let month = app.borrow().settings.view == "month" && !compact;
+    let day_open = app.borrow().ui.get_day_open();
+    match k {
+        "m" | "1" => set_view(app, "month"),
+        "a" | "2" => set_view(app, "list"),
+        "t" => go_today(app),
+        "," | "prev" => step_period(app, -1),
+        "." | "next" => step_period(app, 1),
+        "left" | "right" | "up" | "down" if month && !day_open => {
+            let c = app.borrow().cursor;
+            let n = match k {
+                "left" => -1,
+                "right" => 1,
+                "up" => -7,
+                _ => 7,
+            };
+            set_cursor(app, c.add_days(n));
+        }
+        "up" => return select_step(app, -1),
+        "down" => return select_step(app, 1),
+        "left" | "right" if day_open => {
+            let c = app.borrow().cursor;
+            set_cursor(app, c.add_days(if k == "left" { -1 } else { 1 }));
+            app.borrow_mut().sel = None;
+            view::refresh_day(app);
+        }
+        "enter" => {
+            if month && !day_open {
+                app.borrow_mut().sel = None;
+                app.borrow().ui.set_day_open(true);
+                view::refresh_day(app);
+                select_step(app, 1);
+            } else if !open_selected(app) {
+                return false;
+            }
+        }
+        "n" => new_on_cursor(app, None),
+        "e" | "edit" => return open_selected(app),
+        "o" => {
+            let Some(id) = app.borrow().sel.clone() else {
+                // A day's menu.
+                popup(app, "cell", "", vec![("new", t("New event")), ("new-all-day", t("New all-day event")), ("paste", t("Paste (Ctrl+V)"))], None);
+                return true;
+            };
+            event_menu(app, &id, None);
+        }
+        "space" => {
+            let Some(sel) = app.borrow().sel.clone() else { return false };
+            if let Some(tid) = sel.strip_prefix("todo:") {
+                check_task(app, tid);
+            } else {
+                return false;
+            }
+        }
+        "delete" => {
+            let Some(id) = selected_event(app) else { return false };
+            delete(app, &id, None);
+        }
+        "u" | "undo" => undo(app),
+        "redo" => redo(app),
+        "g" => {
+            let c = app.borrow().cursor;
+            dp_open(app, "goto", c);
+        }
+        "search" => open_quick(app, "search"),
+        "c" => {
+            let open = !app.borrow().ui.get_cals_open();
+            app.borrow().ui.set_cals_open(open);
+        }
+        "l" => {
+            let mut a = app.borrow_mut();
+            a.settings.lunar = (a.settings.lunar + 1) % 3;
+            let note = [t("Lunar dates: off"), t("Lunar dates: 1st and 15th"), t("Lunar dates: every day")][a.settings.lunar as usize];
+            a.toast(note, 0, "");
+            a.save_settings();
+            drop(a);
+            view::refresh_all(app);
+        }
+        "h" => {
+            let mut a = app.borrow_mut();
+            a.settings.holidays = !a.settings.holidays;
+            a.save_settings();
+            drop(a);
+            view::refresh_all(app);
+        }
+        "k" => {
+            let mut a = app.borrow_mut();
+            a.settings.todos = !a.settings.todos;
+            a.save_settings();
+            drop(a);
+            view::refresh_all(app);
+        }
+        "v" => {
+            let Some(id) = selected_event(app) else { return false };
+            start_move(app, &id);
+        }
+        "[" => return resize(app, false),
+        "]" => return resize(app, true),
+        "alt-left" | "alt-right" | "alt-up" | "alt-down" => {
+            let Some(id) = selected_event(app) else { return false };
+            let Some(from) = occurrence_start(app, &id) else { return false };
+            let to = match k {
+                "alt-left" => shift(from, -1, 0),
+                "alt-right" => shift(from, 1, 0),
+                "alt-up" => shift(from, -7, 0),
+                _ => shift(from, 7, 0),
+            };
+            move_to(app, &id, to);
+            set_cursor(app, to.date());
+        }
+        "copy" => return copy(app),
+        "paste" => return paste(app),
+        "quick-sheet" => quick_to_sheet(app),
+        "quick-alt" => {
+            let has = app.borrow().ui.get_quick_chips().iter().position(|c| c.kind == "alt");
+            if let Some(i) = has {
+                quick_chip(app, i as i32);
+            }
+        }
+        "help" => show_page(app, "help"),
+        "settings" => show_page(app, "settings"),
+        "look" => glasslet_shell::look::set_mode(glasslet_shell::look::next(glasslet_shell::look::current().0)),
+        "rename" => {
+            let i = app.borrow().ui.get_cal_sel();
+            let cal = app.borrow().store.cals.get(i.max(0) as usize).map(|c| (c.id.clone(), c.name.clone()));
+            let Some((id, name)) = cal else { return false };
+            start_rename(app, &id, &name);
+        }
+        "unselect" => {
+            let had = app.borrow().sel.is_some();
+            app.borrow_mut().sel = None;
+            refresh_rows(app);
+            return had;
+        }
+        _ => return false,
+    }
+    true
+}
+
+// ---------------------------------------------------------------- pages
+
+fn show_page(app: &Shared, page: &str) {
+    match page {
+        "settings" => settings_rows(app),
+        "help" => help_rows(app),
+        "trash" => trash_rows(app),
+        _ => {}
+    }
+    let a = app.borrow();
+    a.ui.set_day_open(false);
+    a.ui.set_cals_open(false);
+    a.ui.set_page(page.into());
+}
+
+fn srow(id: &str, label: &str, kind: i32, on: bool, value: &str) -> SettingRow {
+    SettingRow { id: id.into(), label: t(label).into(), kind, on, value: value.into(), options: Default::default(), index: 0, enabled: true }
+}
+
+fn group(id: &str, label: &str, options: &[&str], index: i32) -> SettingRow {
+    SettingRow {
+        id: id.into(),
+        label: t(label).into(),
+        kind: 4,
+        on: false,
+        value: SharedString::new(),
+        options: model(options.iter().map(|o| SharedString::from(t(o))).collect()),
+        index,
+        enabled: true,
+    }
+}
+
+fn settings_rows(app: &Shared) {
+    let a = app.borrow();
+    let s = &a.settings;
+    let lang = match s.lang.as_str() {
+        "ko" => 1,
+        "en" => 2,
+        _ => 0,
+    };
+    let look = glasslet_shell::look::current().0;
+    let def_cal = a.store.default_cal().map(|c| c.name.clone()).unwrap_or_default();
+    let remind = match s.remind.as_str() {
+        "-10m" => 1,
+        "-1h" => 2,
+        _ => 0,
+    };
+    let rows = vec![
+        group("lang", "Language", &["System", "한국어", "English"], lang),
+        group("look", "Light or dark", &["Auto", "Light", "Dark"], look),
+        srow("motion", "Animation", 1, s.motion, ""),
+        srow("", "", 0, false, ""),
+        group("week", "Week starts on (all Glasslet apps)", &["Sunday", "Monday"], if a.shared.week_start == 0 { 1 } else { 0 }),
+        group("h24", "Clock (all Glasslet apps)", &["24-hour", "12-hour"], if a.shared.h24 { 0 } else { 1 }),
+        group("lunar", "Lunar dates", &["Off", "1st and 15th", "Every day"], s.lunar),
+        srow("holidays", "Korean holidays", 1, s.holidays, ""),
+        srow("todos", "Task due dates (Glasslet Todo)", 1, s.todos, ""),
+        srow("", "", 0, false, ""),
+        srow("defcal", "Default calendar", 2, false, &def_cal),
+        group("minutes", "New event length", &["30 min", "1 hour", "2 hours"], match s.minutes { 30 => 0, 120 => 2, _ => 1 }),
+        group("remind", "New event reminder", &["None", "10 min before", "1 hour before"], remind),
+        srow("", "", 0, false, ""),
+        srow("folder", "Data folder", 5, false, &a.roots.day.display().to_string()),
+    ];
+    a.ui.set_settings(model(rows));
+}
+
+fn setting(app: &Shared, id: &str) {
+    let (key, idx) = match id.split_once(':') {
+        Some((k, i)) => (k, i.parse::<i32>().ok()),
+        None => (id, None),
+    };
+    {
+        let mut a = app.borrow_mut();
+        match (key, idx) {
+            ("lang", Some(i)) => {
+                a.settings.lang = ["", "ko", "en"][i.clamp(0, 2) as usize].into();
+                let l = i18n::set_lang(&a.settings.lang);
+                let _ = slint::select_bundled_translation(l);
+                ui_words(a.ui.global::<UiTxt>());
+            }
+            ("look", Some(i)) => glasslet_shell::look::set_mode(i),
+            ("motion", _) => {
+                a.settings.motion = !a.settings.motion;
+                a.ui.set_motion(a.settings.motion);
+            }
+            ("week", Some(i)) => {
+                a.shared.week_start = if i == 1 { 0 } else { 6 };
+                let _ = a.shared.save(&a.config_root);
+            }
+            ("h24", Some(i)) => {
+                a.shared.h24 = i == 0;
+                let _ = a.shared.save(&a.config_root);
+            }
+            ("lunar", Some(i)) => a.settings.lunar = i,
+            ("holidays", _) => a.settings.holidays = !a.settings.holidays,
+            ("todos", _) => a.settings.todos = !a.settings.todos,
+            ("minutes", Some(i)) => a.settings.minutes = [30, 60, 120][i.clamp(0, 2) as usize],
+            ("remind", Some(i)) => a.settings.remind = ["", "-10m", "-1h"][i.clamp(0, 2) as usize].into(),
+            ("defcal", _) => {
+                drop(a);
+                let cals: Vec<(String, String)> = app.borrow().store.cals.iter().map(|c| (c.id.clone(), c.name.clone())).collect();
+                let items: Vec<(&str, &str)> = cals.iter().map(|(i, n)| (i.as_str(), n.as_str())).collect();
+                popup(app, "settings", "defcal", items, None);
+                return;
+            }
+            _ => return,
+        }
+        a.save_settings();
+    }
+    settings_rows(app);
+    view::refresh_all(app);
+}
+
+fn setting_value(app: &Shared, id: &str, v: &str) {
+    if id == "defcal" {
+        let r = app.borrow_mut().store.set_default(v);
+        if let Err(e) = r {
+            app.borrow_mut().toast(&werr(&e), 1, "");
+        }
+        settings_rows(app);
+        view::refresh_cals(app);
+    }
+}
+
+fn help_rows(app: &Shared) {
+    let keys: [(&str, &str); 22] = [
+        ("M · A", "Month · list"),
+        ("T", "Today"),
+        (", .  PgUp PgDn", "Previous · next month (list: week)"),
+        ("← → ↑ ↓", "Move the picked day (list: rows)"),
+        ("Enter", "Open: the day's list, then the event"),
+        ("N  +", "Quick add on the picked day"),
+        ("E · Ctrl+E", "Open the event's sheet"),
+        ("O · Menu key", "The picked event's menu"),
+        ("V", "Move mode: arrows move, Enter keeps, Esc back"),
+        ("Alt+arrows", "Move the picked event a day or a week"),
+        ("[  ]", "30 min shorter · longer (all-day: a day)"),
+        ("Space", "Task done / not done"),
+        ("Delete", "To the trash (a repeat asks which)"),
+        ("U · Ctrl+Z · Ctrl+Y", "Undo · redo"),
+        ("G", "Go to a date (picker: T today, M next month, W next week)"),
+        ("/", "Search"),
+        ("C · L · H · K", "Calendars · lunar dates · holidays · task due dates"),
+        ("Ctrl+C · Ctrl+V", "Copy an event · paste on the picked day"),
+        ("F1 · Ctrl+, · Alt+D", "Help · settings · light or dark"),
+        ("Esc", "Closes the top thing first"),
+        ("Tab", "Every button, with a ring"),
+        ("Quick add", "내일 3시 회의 1시간 @업무 #주간 · 12/24~12/26 여행 · \"quoted\" stays text"),
+    ];
+    let rows: Vec<DocRow> = keys.iter().map(|(k, d)| DocRow { kind: 7, text: t(d).into(), value: (*k).into(), icon: SharedString::new(), id: SharedString::new(), open: false }).collect();
+    let a = app.borrow();
+    a.ui.set_help_rows(model(rows));
+    a.ui.set_help_intro(t("Every action has one key (two at most). Sticky keys work: press Alt or Ctrl, then the key.").into());
+}
+
+fn trash_rows(app: &Shared) {
+    let a = app.borrow();
+    let mut rows: Vec<DayRow> = a
+        .store
+        .trash
+        .iter()
+        .map(|it| DayRow {
+            kind: 1,
+            id: it.event.uid.clone().into(),
+            title: it.event.title.clone().into(),
+            time: view::day_text_y(it.event.start.date()).into(),
+            sub: a.store.cal(&it.cal).map(|c| c.name.clone()).unwrap_or_default().into(),
+            accent: view::accent(&a.ui, &a.store.cal(&it.cal).map(|c| c.tint.clone()).unwrap_or_default()),
+            ..DayRow::default()
+        })
+        .collect();
+    if !rows.is_empty() {
+        rows.insert(0, DayRow { kind: 4, title: t("Kept for 30 days, then deleted.").into(), ..DayRow::default() });
+    }
+    a.ui.set_trash_rows(model(rows));
+}
+
+fn trash_act(app: &Shared, act: &str, uid: &str) {
+    match act {
+        "restore" => {
+            let r = app.borrow_mut().store.restore(uid, now_ms());
+            match r {
+                Ok(()) => app.borrow_mut().toast(t("Restored"), 0, ""),
+                Err(e) => app.borrow_mut().toast(&werr(&e), 1, ""),
+            }
+        }
+        "purge" => {
+            let mut a = app.borrow_mut();
+            a.confirm = format!("purge:{uid}");
+            let title = a.store.trash.iter().find(|x| x.event.uid == uid).map(|x| x.event.title.clone()).unwrap_or_default();
+            a.ui.set_confirm_title(t("Delete for good?").into());
+            a.ui.set_confirm_text(tf("\"{}\" cannot be brought back.", &[&title]).into());
+            a.ui.set_confirm_danger(true);
+            a.ui.set_confirm_yes(false);
+            a.ui.set_confirm_id(a.confirm.clone().into());
+            return;
+        }
+        _ => {}
+    }
+    trash_rows(app);
+    view::refresh_all(app);
+}
+
+fn confirm_chose(app: &Shared, yes: bool) {
+    let c = std::mem::take(&mut app.borrow_mut().confirm);
+    app.borrow().ui.set_confirm_id(SharedString::new());
+    if !yes {
+        app.borrow().ui.invoke_focus_keys();
+        return;
+    }
+    if let Some(uid) = c.strip_prefix("purge:") {
+        let r = app.borrow_mut().store.purge(uid, now_ms());
+        if let Err(e) = r {
+            app.borrow_mut().toast(&werr(&e), 1, "");
+        }
+        trash_rows(app);
+    } else if let Some(cal) = c.strip_prefix("cal-rm:") {
+        let r = app.borrow_mut().store.cal_remove(cal, now_ms());
+        if let Err(e) = r {
+            app.borrow_mut().toast(&werr(&e), 1, "");
+        }
+    }
+    view::refresh_all(app);
+    app.borrow().ui.invoke_focus_keys();
+}
+
+// ---------------------------------------------------------------- calendars
+
+fn cal_act(app: &Shared, act: &str, id: &str) {
+    match act {
+        "toggle" => {
+            let mut a = app.borrow_mut();
+            match id {
+                "!holidays" => a.settings.holidays = !a.settings.holidays,
+                "!todos" => a.settings.todos = !a.settings.todos,
+                _ => {
+                    if let Some(p) = a.settings.hidden.iter().position(|h| h == id) {
+                        a.settings.hidden.remove(p);
+                    } else {
+                        a.settings.hidden.push(id.to_string());
+                    }
+                }
+            }
+            a.save_settings();
+        }
+        "add" => {
+            let n = app.borrow().store.cals.len() + 1;
+            let tint = glasslet_shell::tint::TINTS[n % 6];
+            let r = app.borrow_mut().store.cal_add(&tf("Calendar {}", &[&n.to_string()]), tint);
+            if let Err(e) = r {
+                app.borrow_mut().toast(&werr(&e), 1, "");
+            }
+        }
+        a if a.starts_with("menu:") => {
+            let mut p = a.split(':').skip(1);
+            let x = p.next().and_then(|v| v.parse::<f32>().ok()).unwrap_or(0.0);
+            let y = p.next().and_then(|v| v.parse::<f32>().ok()).unwrap_or(0.0);
+            let mut items: Vec<(&str, &str)> = glasslet_shell::tint::TINTS.iter().map(|t0| (*t0, i18n::t(tint_word(t0)))).collect();
+            items.push(("", ""));
+            items.push(("rename", t("Rename (F2)")));
+            items.push(("default", t("Make default")));
+            items.push(("delete", t("To the trash (with its events)")));
+            popup(app, "cal-menu", id, items, Some((x, y)));
+            return;
+        }
+        _ => {}
+    }
+    view::refresh_all(app);
+}
+
+fn tint_word(t0: &str) -> &'static str {
+    match t0 {
+        "autumn" => "Autumn",
+        "forest" => "Forest",
+        "azalea" => "Azalea",
+        "amethyst" => "Amethyst",
+        "ocean" => "Ocean",
+        _ => "Grey",
+    }
+}
+
+fn cal_menu_chose(app: &Shared, cal: &str, c: &str) {
+    match c {
+        "rename" => {
+            let name = app.borrow().store.cal(cal).map(|x| x.name.clone()).unwrap_or_default();
+            start_rename(app, cal, &name);
+            return;
+        }
+        "default" => {
+            let r = app.borrow_mut().store.set_default(cal);
+            if let Err(e) = r {
+                app.borrow_mut().toast(&werr(&e), 1, "");
+            }
+        }
+        "delete" => {
+            let mut a = app.borrow_mut();
+            let n = a.store.items.iter().filter(|i| i.cal == cal).count();
+            let name = a.store.cal(cal).map(|x| x.name.clone()).unwrap_or_default();
+            a.confirm = format!("cal-rm:{cal}");
+            a.ui.set_confirm_title(tf("Move \"{}\" to the trash?", &[&name]).into());
+            a.ui.set_confirm_text(tf("Its {} events go with it.", &[&n.to_string()]).into());
+            a.ui.set_confirm_danger(false);
+            a.ui.set_confirm_yes(false);
+            a.ui.set_confirm_id(a.confirm.clone().into());
+            return;
+        }
+        tint if glasslet_shell::tint::canonical(tint).is_some() => {
+            let r = app.borrow_mut().store.cal_tint(cal, tint);
+            if let Err(e) = r {
+                app.borrow_mut().toast(&werr(&e), 1, "");
+            }
+        }
+        _ => {}
+    }
+    view::refresh_all(app);
+}
+
+// ---------------------------------------------------------------- inbox, beat
+
+/// Commands from a second start or other apps (screen work only, §19).
+fn inbox(app: &Shared) {
+    let dir = app.borrow().roots.state.clone();
+    for text in glasslet_shell::instance::take(&dir) {
+        let Ok(v) = serde_json::from_str::<serde_json::Value>(&text) else { continue };
+        let s = |k: &str| v.get(k).and_then(|x| x.as_str()).unwrap_or("").to_string();
+        match s("cmd").as_str() {
+            "show" => show(app),
+            "quit" => quit(app),
+            "open" => {
+                show(app);
+                let id = s("id");
+                if !sheet::open_id(app, &id) {
+                    app.borrow_mut().toast(t("That event was not found"), 1, "");
+                } else if let Some(m) = occurrence_start(app, &id) {
+                    set_cursor(app, m.date());
+                }
+            }
+            "goto" => {
+                show(app);
+                if let Some(d) = Date::parse(&s("date")) {
+                    set_cursor(app, d);
+                }
+            }
+            "new" => {
+                show(app);
+                let title = s("title");
+                let at = s("at");
+                let start = if at.len() >= 16 {
+                    Wall::parse_rid(&at[..16]).map(Moment::At)
+                } else {
+                    Date::parse(&at).map(Moment::Day)
+                };
+                if v.get("all_day").and_then(|x| x.as_bool()) == Some(true) || start.is_none() {
+                    let d = start.map(|m| m.date()).unwrap_or_else(|| app.borrow().cursor);
+                    sheet::open_new(app, Moment::Day(d), None, &title, None);
+                } else if let Some(m) = start {
+                    sheet::open_new(app, m, None, &title, None);
+                }
+            }
+            other => eprintln!("glasslet-day: unknown command {other}"),
+        }
+    }
+}
+
+fn args_command(args: &[String]) -> String {
+    let after = |flag: &str| args.iter().position(|a| a == flag).and_then(|i| {
+        let mut j = i + 1;
+        if args.get(j).map(String::as_str) == Some("--") {
+            j += 1;
+        }
+        args.get(j).cloned()
+    });
+    if let Some(id) = after("--open") {
+        return serde_json::json!({"v": 1, "cmd": "open", "id": id}).to_string();
+    }
+    if let Some(d) = after("--goto") {
+        return serde_json::json!({"v": 1, "cmd": "goto", "date": d}).to_string();
+    }
+    if args.iter().any(|a| a == "--new") {
+        return serde_json::json!({"v": 1, "cmd": "new", "title": after("--new").unwrap_or_default()}).to_string();
+    }
+    serde_json::json!({"v": 1, "cmd": "show"}).to_string()
+}
+
+/// Once a second: the inbox, files changed outside, midnight.
+fn beat(app: &Shared) {
+    inbox(app);
+    let changed = app.borrow().store.changed_outside();
+    if changed {
+        app.borrow_mut().store.reload();
+        view::refresh_all(app);
+        if app.borrow().ui.get_page() == "trash" {
+            trash_rows(app);
+        }
+    }
+    let d = today();
+    if d != app.borrow().last_day {
+        app.borrow_mut().last_day = d;
+        view::refresh_all(app);
+    }
+}
+
+fn show(app: &Shared) {
+    let ui = app.borrow().ui.clone_strong();
+    if !ui.window().is_visible() {
+        let _ = ui.show();
+    }
+    use slint::winit_030::WinitWindowAccessor;
+    ui.window().with_winit_window(|w| {
+        w.set_minimized(false);
+        w.focus_window();
+    });
+}
+
+fn remember_geometry(app: &Shared) {
+    let a = app.borrow();
+    if !a.ui.window().is_visible() {
+        return;
+    }
+    let (size, pos) = glasslet_shell::window::geometry(a.ui.window());
+    settings::save_window(&a.roots.state, size, pos);
+}
+
+fn quit(app: &Shared) {
+    sheet::flush(app);
+    remember_geometry(app);
+    let _ = slint::quit_event_loop();
+}
+
+fn apply_on_top(w: &slint::Window, on: bool) {
+    use slint::winit_030::{WinitWindowAccessor, winit::window::WindowLevel};
+    w.with_winit_window(|w| w.set_window_level(if on { WindowLevel::AlwaysOnTop } else { WindowLevel::Normal }));
+}
+
+// ---------------------------------------------------------------- wiring
+
+fn wire(app: &Shared) {
+    let ui = app.borrow().ui.clone_strong();
+    let weak = Rc::downgrade(app);
+    let up = move || weak.upgrade();
+    macro_rules! on {
+        ($m:ident, |$a:ident $(, $p:ident)*| $body:block) => {{
+            let up = up.clone();
+            ui.$m(move |$($p),*| {
+                if let Some($a) = up() {
+                    $body
+                }
+            });
+        }};
+    }
+    macro_rules! on_ret {
+        ($m:ident, $def:expr, |$a:ident $(, $p:ident)*| $body:block) => {{
+            let up = up.clone();
+            ui.$m(move |$($p),*| match up() {
+                Some($a) => $body,
+                None => $def,
+            });
+        }};
+    }
+    on_ret!(on_key, false, |app, k| { key(&app, &k) });
+    on!(on_header, |app, h| {
+        match h.as_str() {
+            "add" => new_on_cursor(&app, None),
+            "add-day" => new_on_cursor(&app, None),
+            "prev" => step_period(&app, -1),
+            "next" => step_period(&app, 1),
+            "today" => go_today(&app),
+            "month" => set_view(&app, "month"),
+            "list" => set_view(&app, "list"),
+            "cals" => {
+                key(&app, "c");
+            }
+            "goto" => {
+                key(&app, "g");
+            }
+            "pin" => {
+                let mut a = app.borrow_mut();
+                a.settings.on_top = !a.settings.on_top;
+                a.ui.set_on_top(a.settings.on_top);
+                apply_on_top(a.ui.window(), a.settings.on_top);
+                a.save_settings();
+            }
+            "minimize" => {
+                use slint::winit_030::WinitWindowAccessor;
+                app.borrow().ui.window().with_winit_window(|w| w.set_minimized(true));
+            }
+            "close" => quit(&app),
+            _ => {}
+        }
+    });
+    on!(on_menu_pick, |app, id| {
+        match id.as_str() {
+            "add" => new_on_cursor(&app, None),
+            "month" | "list" => set_view(&app, &id),
+            "goto" => {
+                key(&app, "g");
+            }
+            "cals" => {
+                key(&app, "c");
+            }
+            "import" => app.borrow_mut().toast(t("Import: glasslet-cli day import FILE.ics (the window's import comes in 1.5)"), 0, ""),
+            "trash" | "settings" | "help" => show_page(&app, &id),
+            "quit" => quit(&app),
+            _ => {}
+        }
+    });
+    on!(on_popup_chose, |app, id| { popup_chose(&app, &id) });
+    on!(on_cell_pressed, |app, i, x, y| {
+        let _ = (x, y);
+        let grid = {
+            let a = app.borrow();
+            glasslet_cal_core::month_grid(a.month.0, a.month.1, a.shared.week_start)
+        };
+        let d = grid[i.clamp(0, 41) as usize];
+        if app.borrow().moving.is_some() {
+            // V then a press: there.
+            let to = {
+                let a = app.borrow();
+                a.moving.as_ref().map(|m| match m.to {
+                    Moment::Day(_) => Moment::Day(d),
+                    Moment::At(w) => Moment::At(Wall { date: d, ..w }),
+                })
+            };
+            if let Some(to) = to
+                && let Some(m) = app.borrow_mut().moving.as_mut()
+            {
+                m.to = to;
+            }
+            finish_move(&app, true);
+            return;
+        }
+        let (same, open) = {
+            let a = app.borrow();
+            (a.cursor == d, a.ui.get_day_open())
+        };
+        app.borrow_mut().sel = None;
+        set_cursor(&app, d);
+        // The same cell again closes; another opens its list (§3.2).
+        let ui = app.borrow().ui.clone_strong();
+        ui.set_day_open(!(same && open));
+        if ui.get_day_open() {
+            view::refresh_day(&app);
+        }
+    });
+    on!(on_cell_menu, |app, i, x, y| {
+        let grid = {
+            let a = app.borrow();
+            glasslet_cal_core::month_grid(a.month.0, a.month.1, a.shared.week_start)
+        };
+        set_cursor(&app, grid[i.clamp(0, 41) as usize]);
+        app.borrow_mut().sel = None;
+        popup(&app, "cell", "", vec![("new", t("New event")), ("new-all-day", t("New all-day event")), ("paste", t("Paste (Ctrl+V)"))], Some((x, y + 40.0)));
+    });
+    on!(on_row_act, |app, act, id, _where| {
+        match act.as_str() {
+            "pick" => {
+                app.borrow_mut().sel = Some(id.to_string());
+                refresh_rows(&app);
+            }
+            "open" => {
+                if id == "earlier" {
+                    {
+                        let mut a = app.borrow_mut();
+                        a.list_from = a.list_from.add_months(-1);
+                    }
+                    let before = app.borrow().ui.get_list_scroll();
+                    view::refresh_list(&app);
+                    // Keep the place: the rows above grew.
+                    app.borrow().ui.set_list_scroll(before);
+                } else {
+                    app.borrow_mut().sel = Some(id.to_string());
+                    open_selected(&app);
+                }
+            }
+            "check" => {
+                if let Some(tid) = id.strip_prefix("todo:") {
+                    check_task(&app, tid);
+                }
+            }
+            _ => {}
+        }
+    });
+    on!(on_row_menu, |app, id, _w, x, y| {
+        app.borrow_mut().sel = Some(id.to_string());
+        refresh_rows(&app);
+        event_menu(&app, &id, Some((x, y)));
+    });
+    on!(on_quick_edited, |app, t0| { quick_edited(&app, &t0) });
+    on!(on_quick_done, |app, ok| { quick_done(&app, ok) });
+    on!(on_quick_chip, |app, i| { quick_chip(&app, i) });
+    on!(on_sheet_edit, |app, f, v| { sheet::edited(&app, &f, &v) });
+    on!(on_sheet_act, |app, a0| {
+        let a0 = a0.to_string();
+        if std::env::var_os("GLASSLET_DEBUG_KEYS").is_some() {
+            eprintln!("sheet {a0:?}");
+        }
+        match a0.as_str() {
+            "close" => sheet::close(&app),
+            "retry" => {
+                let ch = app.borrow_mut().draft.unsaved.take();
+                sheet::commit(&app, ch.unwrap_or_default());
+            }
+            "all-day" => sheet::toggle_all_day(&app),
+            "start-date" => {
+                let d = sheet::start_date(&app);
+                dp_open(&app, "start", d);
+            }
+            "end-date" => {
+                let d = sheet::end_date(&app);
+                dp_open(&app, "end", d);
+            }
+            "start-time" => tk_open(&app, "start", t("Starts at")),
+            "end-time" => tk_open(&app, "end", t("Ends at")),
+            "repeat" => {
+                let items = sheet::repeat_choices(&app);
+                let refs: Vec<(&str, &str)> = items.iter().map(|(a, b)| (a.as_str(), b.as_str())).collect();
+                popup(&app, "repeat", "", refs, None);
+            }
+            "scope-this" => sheet::scope(&app, Some(Scope::This)),
+            "scope-all" => sheet::scope(&app, Some(Scope::All)),
+            "scope-cancel" => sheet::scope(&app, None),
+            "conflict-theirs" => {
+                app.borrow_mut().store.reload();
+                let id = app.borrow().draft.uid.clone();
+                if let Some(id) = id {
+                    sheet::open_id(&app, &id);
+                }
+            }
+            "conflict-mine" => {
+                app.borrow_mut().store.reload();
+                let ch = {
+                    let mut a = app.borrow_mut();
+                    a.draft.conflict = false;
+                    a.draft.unsaved.take()
+                };
+                sheet::commit(&app, ch.unwrap_or_default());
+            }
+            "start-clock" => {
+                let _ = std::process::Command::new(glasslet_shell::reminders::app_exe("clock")).arg("--background").spawn();
+                app.borrow_mut().scratch_clock_ok = true;
+                sheet::show(&app);
+            }
+            "todo" => {
+                let id = {
+                    let a = app.borrow();
+                    match (&a.draft.uid, &a.draft.rid) {
+                        (Some(u), Some(r)) => Some(format!("{u}@{r}")),
+                        (Some(u), None) => Some(u.clone()),
+                        _ => None,
+                    }
+                };
+                if let Some(id) = id {
+                    make_task(&app, &id);
+                }
+            }
+            "duplicate" => {
+                let id = app.borrow().draft.uid.clone();
+                if let Some(id) = id {
+                    app.borrow_mut().sel = Some(id);
+                    copy(&app);
+                    paste(&app);
+                }
+            }
+            "delete" => {
+                let id = {
+                    let a = app.borrow();
+                    match (&a.draft.uid, &a.draft.rid) {
+                        (Some(u), Some(r)) => Some(format!("{u}@{r}")),
+                        (Some(u), None) => Some(u.clone()),
+                        _ => None,
+                    }
+                };
+                if let Some(id) = id {
+                    delete(&app, &id, None);
+                }
+            }
+            s if s.starts_with("len:") => sheet::set_length(&app, s[4..].parse().unwrap_or(60)),
+            s if s.starts_with("cal:") => sheet::set_cal(&app, &s[4..]),
+            s if s.starts_with("remind:") => sheet::toggle_remind(&app, &s[7..]),
+            _ => {}
+        }
+    });
+    on!(on_dp_step, |app, n| {
+        {
+            let mut a = app.borrow_mut();
+            let (y, m) = a.dp_month;
+            let d = Date { y, m, d: 1 }.add_months(n);
+            a.dp_month = (d.y, d.m);
+        }
+        dp_fill(&app, None);
+    });
+    on!(on_dp_pick, |app, i| {
+        let grid = {
+            let a = app.borrow();
+            glasslet_cal_core::month_grid(a.dp_month.0, a.dp_month.1, a.shared.week_start)
+        };
+        dp_pick(&app, grid[i.clamp(0, 41) as usize]);
+    });
+    on!(on_dp_act, |app, a0| {
+        match a0.as_str() {
+            "today" => {
+                let d = today();
+                app.borrow_mut().dp_month = (d.y, d.m);
+                dp_pick(&app, d);
+            }
+            "next-week" => {
+                let d = today().add_days(7);
+                dp_pick(&app, d);
+            }
+            "close" => {
+                app.borrow().ui.set_dp_open(false);
+                let sheet = app.borrow().draft.open;
+                if sheet { app.borrow().ui.invoke_focus_sheet() } else { app.borrow().ui.invoke_focus_keys() }
+            }
+            _ => {}
+        }
+    });
+    on!(on_tk_key, |app, k| { tk_key(&app, &k) });
+    on!(on_cal_act, |app, a0, id| { cal_act(&app, &a0, &id) });
+    on!(on_setting, |app, id| { setting(&app, &id) });
+    on!(on_trash_act, |app, a0, id| { trash_act(&app, &a0, &id) });
+    on!(on_help_act, |app, _id| { let _ = app; });
+    on!(on_toast_action, |app, _id, a0| {
+        if a0 == "undo" {
+            undo(&app);
+        }
+    });
+    on!(on_confirm_chose, |app, y| { confirm_chose(&app, y) });
+    on!(on_move_by, |app, dx, dy, first| {
+        let a = app.borrow();
+        a.mover.move_by(a.ui.window(), dx, dy, first);
+    });
+    on!(on_compact_changed, |app, c| {
+        app.borrow_mut().compact = c;
+        view::refresh_all(&app);
+    });
+    on!(on_colour_chosen, |app, i| {
+        let mut a = app.borrow_mut();
+        let name = glasslet_shell::tint::TINTS.get(i.max(0) as usize).copied().unwrap_or("azalea");
+        a.settings.tint = name.into();
+        let all: Vec<Tint> = a.ui.global::<Tints>().get_all().iter().collect();
+        a.ui.set_tint(view::tint_named(&all, name));
+        a.ui.set_tint_pick(i);
+        a.save_settings();
+    });
+    on!(on_alpha_chosen, |app, v| {
+        let mut a = app.borrow_mut();
+        a.settings.alpha = v.clamp(0.5, 1.0);
+        a.save_settings();
+    });
+    // Sticky keys reach Slint (UX §3), and pop-ups close when focus goes (§1).
+    {
+        use slint::winit_030::WinitWindowAccessor;
+        use slint::winit_030::winit::event::WindowEvent;
+        let mut mods = glasslet_shell::window::OsModifiers::default();
+        let w = ui.as_weak();
+        ui.window().on_winit_window_event(move |win, ev| {
+            mods.handle(win, ev);
+            if matches!(ev, WindowEvent::Focused(false))
+                && let Some(ui) = w.upgrade()
+            {
+                ui.set_menu_open(false);
+                ui.set_popup_open(false);
+                ui.set_glass_open(false);
+            }
+            slint::winit_030::EventResult::Propagate
+        });
+    }
+    ui.window().on_close_requested({
+        let up = up.clone();
+        move || {
+            if let Some(app) = up() {
+                quit(&app);
+            }
+            slint::CloseRequestResponse::HideWindow
+        }
+    });
+}
+
+fn main() -> Result<(), slint::PlatformError> {
+    let args: Vec<String> = std::env::args().collect();
+    if args.iter().any(|a| a == "--help" || a == "-h") {
+        println!("glasslet-day [--open -- ID] [--goto YYYY-MM-DD] [--new [TITLE]]\n\nMore: glasslet-cli day --help");
+        return Ok(());
+    }
+    glasslet_shell::choose_display_server();
+    let Some(roots) = Roots::resolve(None) else {
+        eprintln!("glasslet-day: no home folder");
+        return Ok(());
+    };
+    // One Day per PC: a second start hands over its request and ends.
+    let _lock = match glasslet_shell::instance::acquire(&roots.state) {
+        Ok(l) => l,
+        Err(glasslet_shell::instance::Busy) => {
+            let _ = glasslet_shell::instance::send(&roots.state, &args_command(&args));
+            return Ok(());
+        }
+    };
+    glasslet_shell::window::select_renderer();
+    let config_root = glasslet_shell::paths::config_root().unwrap_or_else(|| PathBuf::from("."));
+    let config = config_root.join("day");
+    let settings = Settings::load(&config);
+    let shared = glasslet_shell::shared::Shared::load(&config_root);
+    let lang = i18n::set_lang(&settings.lang);
+    let ui = DayWindow::new()?;
+    slint::set_xdg_app_id(APP_ID)?;
+    let _ = slint::select_bundled_translation(lang);
+    ui_words(ui.global::<UiTxt>());
+
+    let mut store = Store::load(roots.clone());
+    if store.cals.is_empty() {
+        // First run: one calendar (§3.7); an existing vdir is read as it is.
+        if let Err(e) = store.ensure_calendar(t("My events")) {
+            eprintln!("glasslet-day: {e}");
+        }
+    }
+    let data = glasslet_shell::paths::data_root().unwrap_or_default();
+    let holidays = std::fs::read_to_string(data.join("clock/holidays.json")).ok().and_then(|t| Holidays::with_overrides(&t).ok()).unwrap_or_else(Holidays::builtin);
+    let clock_state = glasslet_shell::paths::state_root().unwrap_or_default().join("clock");
+    let today = today();
+    let all: Vec<Tint> = ui.global::<Tints>().get_all().iter().collect();
+    ui.set_all_tints(model(all.clone()));
+    ui.set_tint_names(model(glasslet_shell::tint::TINTS.iter().map(|n| SharedString::from(i18n::t(tint_word(n)))).collect()));
+    ui.set_tint(view::tint_named(&all, &settings.tint));
+    ui.set_tint_pick(glasslet_shell::tint::index(&settings.tint).unwrap_or(2) as i32);
+    ui.set_glass_alpha(settings.alpha);
+    ui.set_motion(settings.motion);
+    ui.set_on_top(settings.on_top);
+    let (size, pos) = settings::load_window(&roots.state);
+    if let Some((w, h)) = size {
+        ui.window().set_size(slint::PhysicalSize::new(w, h));
+    }
+
+    let app: Shared = Rc::new(RefCell::new(App {
+        ui,
+        roots: roots.clone(),
+        store,
+        settings,
+        shared,
+        config,
+        config_root,
+        clock_state,
+        scratch_clock_ok: false,
+        holidays,
+        todo: Box::new(NoTodo),
+        month: (today.y, today.m),
+        cursor: today,
+        list_from: today,
+        list_to: today.add_days(60),
+        sel: None,
+        day_ids: Vec::new(),
+        list_ids: Vec::new(),
+        search: String::new(),
+        quick_mode: "add".into(),
+        draft: sheet::Draft::default(),
+        sheet_timer: Rc::new(slint::Timer::default()),
+        sheet_dirty: HashSet::new(),
+        dp_for: String::new(),
+        dp_month: (today.y, today.m),
+        tk_for: String::new(),
+        tk_digits: String::new(),
+        undo: Vec::new(),
+        redo: Vec::new(),
+        toasts: Vec::new(),
+        toast_seq: 0,
+        popup: (String::new(), String::new()),
+        confirm: String::new(),
+        moving: None,
+        clip: None,
+        mover: Mover::default(),
+        compact: false,
+        last_day: today,
+        slide_seq: 0,
+    }));
+    wire(&app);
+    // Day's reminders are current from the start (§18).
+    let _ = glasslet_day_core::reminders::sync(&roots, now_ms());
+    {
+        let a = app.borrow();
+        for c in &a.store.conflicts {
+            let _ = c;
+        }
+    }
+    let conflicts = app.borrow().store.conflicts.len();
+    if conflicts > 0 {
+        app.borrow_mut().toast(&tf("{} events have a sync conflict copy (marked !)", &[&conflicts.to_string()]), 1, "");
+    }
+    let problems = app.borrow().store.problems.len();
+    if problems > 0 {
+        app.borrow_mut().toast(&tf("{} files could not be read (glasslet-cli day doctor)", &[&problems.to_string()]), 1, "");
+    }
+
+    glasslet_shell::look::follow("day", {
+        let weak = Rc::downgrade(&app);
+        move |_, _| {
+            if let Some(app) = weak.upgrade() {
+                look_into(app.borrow().ui.global::<Look>());
+            }
+        }
+    });
+    look_into(app.borrow().ui.global::<Look>());
+
+    view::refresh_all(&app);
+    let first = args_command(&args);
+    show(&app);
+    {
+        let ui = app.borrow().ui.clone_strong();
+        let weak = ui.as_weak();
+        let on_top = app.borrow().settings.on_top;
+        slint::Timer::single_shot(Duration::from_millis(30), move || {
+            if let Some(ui) = weak.upgrade() {
+                use slint::winit_030::WinitWindowAccessor;
+                ui.window().with_winit_window(glasslet_shell::window::kde_blur_behind);
+                ui.window().with_winit_window(glasslet_shell::window::x11_keep_contents);
+                apply_on_top(ui.window(), on_top);
+                if let Some(p) = pos {
+                    glasslet_shell::window::restore_position(ui.window(), p);
+                }
+                ui.invoke_focus_keys();
+            }
+        });
+    }
+    if !first.contains("\"show\"") {
+        let _ = glasslet_shell::instance::send(&roots.state, &first);
+    }
+    let timer = slint::Timer::default();
+    {
+        let weak = Rc::downgrade(&app);
+        timer.start(slint::TimerMode::Repeated, Duration::from_secs(1), move || {
+            if let Some(app) = weak.upgrade() {
+                beat(&app);
+            }
+        });
+    }
+    slint::run_event_loop()
+}

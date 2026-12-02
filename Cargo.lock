@@ -1621,6 +1621,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "glasslet-day"
+version = "0.3.0"
+dependencies = [
+ "glasslet-cal-core",
+ "glasslet-day-core",
+ "glasslet-memo-core",
+ "glasslet-shell",
+ "glasslet-ui",
+ "serde_json",
+ "slint",
+ "slint-build",
+ "winresource",
+]
+
+[[package]]
 name = "glasslet-day-core"
 version = "0.3.0"
 dependencies = [

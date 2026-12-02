@@ -1,0 +1,207 @@
+## English	Korean (Glasslet Day; one table for Rust and Slint)
+ (leap months too)	 (윤달도)
+(No title)	(제목 없음)
+, {} events	, 일정 {}개
+1 hour before	1시간 전
+10 min before	10분 전
+@{} (new calendar)	@{} (새 캘린더)
+Added on {}	{}에 더했어요
+All	모든 회차
+All day	종일
+All of the repeat	반복 전체
+Always on top, off	항상 위, 끔
+Always on top, on	항상 위, 켬
+Another program is writing; try again	다른 프로그램이 쓰는 중이에요. 다시 해 보세요
+At start	정시
+Back	뒤로
+Calendar {}	캘린더 {}
+Calendar name · Enter keeps · Esc cancels	캘린더 이름 · Enter 저장 · Esc 취소
+Calendars	캘린더
+Cancel	취소
+Changed outside while open	여는 동안 바깥에서 바뀌었어요
+Clear	지우기
+Clock is not running, so it will not ring	Clock이 꺼져 있어 울리지 않아요
+Close	닫기
+Color and opacity	색과 불투명도
+Color theme	색 테마
+Copied: {}	복사함: {}
+Copy (Ctrl+C)	복사 (Ctrl+C)
+Day	일정
+Delete	삭제
+Delete for good?	영구 삭제할까요?
+Does not repeat	반복 안 함
+Done / not done	완료 / 안 끝남
+Duplicate	복제
+Editing…	고치는 중…
+Ends	끝
+Ends at	끝나는 시각
+Event	일정
+Event (repeats)	일정 (반복)
+Every action has one key (two at most). Sticky keys work: press Alt or Ctrl, then the key.	모든 동작에 키 하나(많아야 둘)가 있어요. 고정 키도 돼요: Alt나 Ctrl을 누른 뒤 키를 누르세요.
+Every day	매일
+Every month on the {}	매월 {}일
+Every week on {}	매주 {}
+Every weekday (Mon–Fri)	평일 (월–금)
+Every year on {}	매년 {}
+Glass opacity	유리 불투명도
+Go to a date	날짜로 가기
+Help	도움말
+Hide	숨기기
+Holidays	공휴일
+Import .ics	.ics 가져오기
+Import: glasslet-cli day import FILE.ics (the window's import comes in 1.5)	가져오기: glasslet-cli day import 파일.ics (창에서 가져오기는 1.5차)
+It changed outside, so it cannot be undone	바깥에서 바뀌어 되돌릴 수 없어요
+It changed outside; shown again	바깥에서 바뀌어 다시 보여요
+Its {} events go with it.	일정 {}개도 함께 가요.
+Keep mine	내 것으로 덮기
+Keep this copy (other copy to the trash)	이쪽 남기기 (다른 사본은 휴지통으로)
+Kept for 30 days, then deleted.	30일 보관한 뒤 지워요.
+Less	접기
+Links	링크
+List	목록
+Lunar dates: 1st and 15th	음력: 1일·15일
+Lunar dates: every day	음력: 매일
+Lunar dates: off	음력: 끔
+Lunar, every month on {}	음력 매월 {}일
+Lunar, every year {}.{}	음력 매년 {}.{}
+Make a task	할일로
+Make default	기본으로
+Menu	메뉴
+Minimize	최소화
+Month	월
+More	더보기
+Move (V)	옮기기 (V)
+Move \"{}\" to the trash?	\"{}\"을(를) 휴지통으로 옮길까요?
+Move to calendar…	캘린더 옮기기…
+Moved to the trash	휴지통으로 옮겼어요
+Moved to {}	{}(으)로 옮겼어요
+Moving to {} · arrows move · Enter: here · Esc: back	{}(으)로 옮기는 중 · 화살표로 옮김 · Enter: 여기 · Esc: 제자리
+My events	내 일정
+New all-day event	새 종일 일정
+New calendar	새 캘린더
+New event	새 일정
+New event this day	이 날에 일정
+Next	다음
+Next month	다음 달
+No	아니요
+No events coming up	다가오는 일정이 없어요
+No events this day	이 날은 일정이 없어요
+None	없음
+Not a time	시각이 아니에요
+Not found	찾을 수 없음
+Not saved	저장 안 됨
+Note	메모
+Nothing found	찾은 것이 없어요
+Nothing planned	일정 없음
+Nothing to undo	되돌릴 것이 없어요
+Occurrence removed	이 회차를 뺐어요
+On {} · Enter adds · Ctrl+E: more	{} · Enter로 더하기 · Ctrl+E: 자세히
+Only this one	이번만
+Open	열기
+Open in Todo	Todo에서 열기
+Overdue tasks	지난 할일
+Paste (Ctrl+V)	붙여넣기 (Ctrl+V)
+Pasted	붙여넣었어요
+Place	장소
+Press N to add an event	N을 눌러 일정을 더하세요
+Previous	이전
+Previous month	이전 달
+Quit	끝내기
+Remind	알림
+Remove	빼기
+Rename (F2)	이름 바꾸기 (F2)
+Repeat	반복
+Repeats (rule kept as imported)	반복 (가져온 규칙 그대로)
+Restore	되돌리기
+Restored	되돌렸어요
+Saved	저장됨
+Search: titles and places · Esc clears	찾기: 제목과 장소 · Esc로 지우기
+Search: {}	찾기: {}
+Settings	설정
+Show	보이기
+Show earlier events	지난 일정 보기
+Show theirs	바깥 것 보기
+Skip this occurrence	이번 회차 건너뛰기
+Start Clock	Clock 켜기
+Starts	시작
+Starts at	시작 시각
+Tags (comma between)	태그 (쉼표로 나눔)
+Task due dates	할일 마감
+Task made	할일을 만들었어요
+That event was not found	그 일정을 찾을 수 없어요
+The trash is empty	휴지통이 비었어요
+Then a title	이어서 제목을
+This one	이번만
+This repeat came from another app; change one occurrence instead	다른 앱에서 온 반복이라 한 회차씩만 고칠 수 있어요
+This repeats. Change which ones?	반복 일정이에요. 어느 것을 고칠까요?
+Title	제목
+To the trash	휴지통으로
+To the trash (with its events)	휴지통으로 (일정과 함께)
+Today	오늘
+Tomorrow	내일
+Tomorrow 3pm meeting 1h @calendar #tag	내일 3시 회의 1시간 @캘린더 #태그
+Trash	휴지통
+Try again	다시 시도
+Undo	되돌리기
+Undone	되돌렸어요
+Yes	예
+\"{}\" cannot be brought back.	\"{}\"은(는) 되살릴 수 없어요.
+default	기본
+hidden	숨김
+{} events have a sync conflict copy (marked !)	일정 {}개에 동기화 충돌 사본이 있어요 (! 표시)
+{} files could not be read (glasslet-cli day doctor)	파일 {}개를 읽지 못했어요 (glasslet-cli day doctor)
+That day 9am	당일 9시
+Day before 9am	하루 전 9시
+Language	언어
+Light or dark	밝기
+Animation	애니메이션
+Week starts on (all Glasslet apps)	주 시작 (모든 Glasslet 앱)
+Clock (all Glasslet apps)	시계 (모든 Glasslet 앱)
+Lunar dates	음력 날짜
+Korean holidays	한국 공휴일
+Task due dates (Glasslet Todo)	할일 마감 (Glasslet Todo)
+Default calendar	기본 캘린더
+New event length	새 일정 길이
+New event reminder	새 일정 알림
+Data folder	데이터 폴더
+System	시스템
+Auto	자동
+Light	라이트
+Dark	다크
+Sunday	일요일
+Monday	월요일
+24-hour	24시간
+12-hour	12시간
+Off	끔
+1st and 15th	1일·15일
+30 min	30분
+2 hours	2시간
+Autumn	가을
+Forest	숲
+Azalea	진달래
+Amethyst	자수정
+Ocean	바다
+Grey	회색
+Month · list	월 · 목록
+Previous · next month (list: week)	이전 · 다음 달 (목록: 주)
+Move the picked day (list: rows)	고른 날 옮기기 (목록: 줄)
+Open: the day's list, then the event	열기: 그날 목록, 다음은 일정
+Quick add on the picked day	고른 날에 빠른 추가
+Open the event's sheet	일정 시트 열기
+The picked event's menu	고른 일정의 메뉴
+Move mode: arrows move, Enter keeps, Esc back	옮기기 모드: 화살표로 옮김, Enter 확정, Esc 제자리
+Move the picked event a day or a week	고른 일정을 하루·한 주 옮기기
+30 min shorter · longer (all-day: a day)	30분 줄이기 · 늘리기 (종일: 하루)
+Task done / not done	할일 완료 / 안 끝남
+To the trash (a repeat asks which)	휴지통으로 (반복은 범위를 물어요)
+Undo · redo	되돌리기 · 다시
+Go to a date (picker: T today, M next month, W next week)	날짜로 가기 (고르기 창: T 오늘, M 다음 달, W 다음 주)
+Search	찾기
+Calendars · lunar dates · holidays · task due dates	캘린더 · 음력 · 공휴일 · 할일 마감
+Copy an event · paste on the picked day	일정 복사 · 고른 날에 붙여넣기
+Help · settings · light or dark	도움말 · 설정 · 밝기
+Closes the top thing first	맨 위 하나부터 닫기
+Every button, with a ring	모든 버튼을 고리와 함께
+Quick add	빠른 추가
+Choose which ones, then it is saved	어느 것인지 고르면 저장돼요
+1 hour	1시간

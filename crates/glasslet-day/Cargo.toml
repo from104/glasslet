@@ -1,0 +1,20 @@
+[package]
+name = "glasslet-day"
+description = "Glasslet Day: a glass calendar (month, list, quick add, Korean holidays and lunar dates)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+glasslet-cal-core = { path = "../glasslet-cal-core" }
+glasslet-day-core = { path = "../glasslet-day-core" }
+glasslet-memo-core = { path = "../glasslet-memo-core" }
+glasslet-shell = { path = "../glasslet-shell" }
+glasslet-ui = { path = "../glasslet-ui" }
+serde_json = { version = "1.0.154", default-features = false, features = ["std"] }
+slint = { version = "1.19", default-features = false, features = ["std", "compat-1-2", "backend-winit", "renderer-software", "renderer-femtovg", "accessibility", "unstable-winit-030"] }
+
+[build-dependencies]
+slint-build = "1.19"
+winresource = "0.1"

@@ -1,0 +1,473 @@
+// Glasslet Day's own parts: month cells, rows, chips, fields
+// (docs/DAY-DESIGN.md §3, §12). Colours only from Look and the tints.
+
+import { Look, Motion, Ease, KeyFocus, Icons } from "@glasslet-ui/shell.slint";
+import { Icon } from "@glasslet-ui/pages.slint";
+
+export global DayIcons {
+    out property <string> today: "M19 3h-1V1h-2v2H8V1H6v2H5c-1.11 0-1.99.9-1.99 2L3 19c0 1.1.89 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zm0 16H5V8h14v11zM7 10h5v5H7z";
+    out property <string> month: "M3 4h18v16H3V4zm2 2v3h3V6H5zm5 0v3h4V6h-4zm6 0v3h3V6h-3zM5 11v3h3v-3H5zm5 0v3h4v-3h-4zm6 0v3h3v-3h-3zM5 16v2h3v-2H5zm5 0v2h4v-2h-4zm6 0v2h3v-2h-3z";
+    out property <string> agenda: "M4 6h2v2H4V6zm4 0h12v2H8V6zM4 11h2v2H4v-2zm4 0h12v2H8v-2zm-4 5h2v2H4v-2zm4 0h12v2H8v-2z";
+    out property <string> cals: "M4 5h16v2H4V5zm0 6h16v2H4v-2zm0 6h16v2H4v-2zM2 5h1v2H2V5zm0 6h1v2H2v-2zm0 6h1v2H2v-2z";
+    out property <string> bell: "M12 22c1.1 0 2-.9 2-2h-4c0 1.1.89 2 2 2zm6-6v-5c0-3.07-1.64-5.64-4.5-6.32V4c0-.83-.67-1.5-1.5-1.5s-1.5.67-1.5 1.5v.68C7.63 5.36 6 7.92 6 11v5l-2 2v1h16v-1l-2-2z";
+    out property <string> repeat: "M7 7h10v3l4-4-4-4v3H5v6h2V7zm10 10H7v-3l-4 4 4 4v-3h12v-6h-2v4z";
+    out property <string> eye: "M12 4.5C7 4.5 2.73 7.61 1 12c1.73 4.39 6 7.5 11 7.5s9.27-3.11 11-7.5c-1.73-4.39-6-7.5-11-7.5zM12 17c-2.76 0-5-2.24-5-5s2.24-5 5-5 5 2.24 5 5-2.24 5-5 5zm0-8c-1.66 0-3 1.34-3 3s1.34 3 3 3 3-1.34 3-3-1.34-3-3-3z";
+    out property <string> eye-off: "M12 7c2.76 0 5 2.24 5 5 0 .65-.13 1.26-.36 1.83l2.92 2.92c1.51-1.26 2.7-2.89 3.43-4.75-1.73-4.39-6-7.5-11-7.5-1.4 0-2.74.25-3.98.7l2.16 2.16C10.74 7.13 11.35 7 12 7zM2 4.27l2.28 2.28.46.46C3.08 8.3 1.78 10.02 1 12c1.73 4.39 6 7.5 11 7.5 1.55 0 3.03-.3 4.38-.84l.42.42L19.73 22 21 20.73 3.27 3 2 4.27z";
+    out property <string> more: "M6 10c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2zm12 0c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2zm-6 0c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2z";
+    out property <string> left: "M15.41 7.41L14 6l-6 6 6 6 1.41-1.41L10.83 12z";
+    out property <string> right: "M10 6L8.59 7.41 13.17 12l-4.58 4.59L10 18l6-6z";
+    out property <string> place: "M12 2C8.13 2 5 5.13 5 9c0 5.25 7 13 7 13s7-7.75 7-13c0-3.87-3.13-7-7-7zm0 9.5c-1.38 0-2.5-1.12-2.5-2.5s1.12-2.5 2.5-2.5 2.5 1.12 2.5 2.5-1.12 2.5-2.5 2.5z";
+}
+
+// One event on a month cell (display only: smaller than 28 px).
+export struct CellChip {
+    title: string,
+    time: string,
+    accent: color,
+    // A band over several days: joined to the day before / after.
+    join-left: bool,
+    join-right: bool,
+    all-day: bool,
+    moving: bool,
+}
+
+export struct MonthCell {
+    day: int,
+    dim: bool,
+    today: bool,
+    sel: bool,
+    // 0 weekday, 1 Saturday, 2 Sunday or holiday.
+    kind: int,
+    lunar: string,
+    holiday: string,
+    chips: [CellChip],
+    more: int,
+    todos: int,
+    spoken: string,
+}
+
+// A row of the day pop-up, the list and the today panel.
+// kind: 0 date heading, 1 event, 2 task, 3 "earlier" button, 4 note line.
+export struct DayRow {
+    kind: int,
+    id: string,
+    title: string,
+    time: string,
+    sub: string,
+    accent: color,
+    done: bool,
+    recurring: bool,
+    sel: bool,
+    today: bool,
+    conflict: bool,
+}
+
+// A piece the quick add read from the line.
+export struct QuickChip {
+    kind: string,
+    text: string,
+    alt: bool,
+}
+
+export struct CalRow {
+    id: string,
+    name: string,
+    accent: color,
+    shown: bool,
+    default: bool,
+    count: int,
+}
+
+export struct PickChip {
+    id: string,
+    label: string,
+    on: bool,
+    accent: color,
+}
+
+// The view chips at the top: 월 · 목록.
+export component ViewChip inherits Rectangle {
+    in property <string> text;
+    in property <string> icon;
+    in property <bool> active;
+    in property <color> accent;
+    in property <string> key-hint;
+    callback clicked;
+    accessible-role: tab;
+    accessible-label: text;
+    accessible-item-selected: active;
+    accessible-action-default => { root.clicked(); }
+    height: 28px;
+    horizontal-stretch: 0;
+    min-width: vl.preferred-width + 20px;
+    border-radius: 14px;
+    background: active ? accent.with-alpha(0.38) : vt.has-hover ? Look.fg.with-alpha(0.12) : Look.fg.with-alpha(0.05);
+    animate background { duration: Motion.hover; }
+    border-width: 1px;
+    border-color: active ? accent.with-alpha(0.9) : Look.fg.with-alpha(0.12);
+    animate border-color { duration: Motion.hover; }
+    vl := HorizontalLayout {
+        padding-left: 10px;
+        padding-right: 10px;
+        spacing: 4px;
+        alignment: center;
+        VerticalLayout { alignment: center; Icon { width: 14px; height: 14px; d: root.icon; fill: root.active ? Look.fg : Look.fg.with-alpha(0.7); } }
+        Text { text: root.text; color: root.active ? Look.fg : Look.fg.with-alpha(0.75); font-size: 12px; font-weight: root.active ? 600 : 400; vertical-alignment: center; }
+    }
+    KeyFocus { radius: 14px; press => { root.clicked(); } }
+    vt := TouchArea { clicked => { root.clicked(); } }
+}
+
+// A text button in the header (‹ 오늘 ›).
+export component HeadButton inherits Rectangle {
+    in property <string> text;
+    in property <string> icon;
+    in property <string> spoken;
+    in property <color> accent;
+    callback clicked;
+    accessible-role: button;
+    accessible-label: spoken;
+    accessible-action-default => { root.clicked(); }
+    height: 28px;
+    horizontal-stretch: 0;
+    min-width: root.text != "" ? ht.preferred-width + 20px : 28px;
+    border-radius: 14px;
+    background: ha.pressed ? Look.fg.with-alpha(0.22) : ha.has-hover ? Look.fg.with-alpha(0.13) : Look.fg.with-alpha(0.05);
+    animate background { duration: ha.pressed ? Motion.press : Motion.hover; }
+    if root.icon != "": Icon { x: 5px; y: 5px; width: 18px; height: 18px; d: root.icon; fill: Look.fg.with-alpha(0.85); }
+    ht := Text { text: root.text; color: Look.fg; font-size: 12px; horizontal-alignment: center; vertical-alignment: center; }
+    KeyFocus { radius: 14px; press => { root.clicked(); } }
+    ha := TouchArea { clicked => { root.clicked(); } }
+}
+
+// One day of the month grid. Chips and circles only show; a press on the
+// cell picks the day and opens its list (DAY-DESIGN §3.2: everything you
+// press is 28 px or more).
+export component MonthCellView inherits Rectangle {
+    in property <MonthCell> c;
+    in property <color> accent;
+    in property <int> chip-room;
+    callback pressed(length, length);
+    callback right-pressed(length, length);
+    accessible-role: button;
+    accessible-label: c.spoken;
+    accessible-item-selected: c.sel;
+    accessible-action-default => { root.pressed(0, 0); }
+    clip: true;
+    border-radius: 8px;
+    background: c.sel ? Look.fg.with-alpha(0.13) : ca.has-hover ? Look.fg.with-alpha(0.07) : transparent;
+    animate background { duration: Motion.hover; }
+    // The picked day's ring.
+    Rectangle {
+        border-radius: 8px;
+        border-width: 1.5px;
+        border-color: root.c.sel ? root.accent.with-alpha(0.95) : transparent;
+        animate border-color { duration: Motion.hover; }
+    }
+    // Day number (today: a tint disc), lunar and holiday.
+    Rectangle {
+        x: 4px;
+        y: 3px;
+        width: 22px;
+        height: 22px;
+        border-radius: 11px;
+        background: root.c.today ? root.accent : transparent;
+        Text {
+            text: root.c.day;
+            font-size: 12px;
+            font-weight: root.c.today ? 700 : 500;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+            color: (root.c.today ? Look.on-solid : root.c.kind == 2 ? Look.danger-ink : root.c.kind == 1 ? Look.sat-ink : Look.fg).with-alpha(root.c.dim ? 0.38 : 1);
+        }
+    }
+    Text {
+        x: 28px;
+        y: 5px;
+        width: parent.width - 30px;
+        text: root.c.holiday != "" ? root.c.holiday : root.c.lunar;
+        font-size: 9px;
+        overflow: elide;
+        color: (root.c.holiday != "" ? Look.danger-ink : Look.fg).with-alpha(root.c.dim ? 0.3 : root.c.holiday != "" ? 0.9 : 0.5);
+    }
+    for ch[i] in root.c.chips: Rectangle {
+        x: ch.join-left ? 0 : 2px;
+        y: 27px + i * 16px;
+        width: parent.width - (ch.join-left ? 0 : 2px) - (ch.join-right ? 0 : 2px);
+        height: 14px;
+        visible: i < root.chip-room;
+        border-radius: ch.join-left && ch.join-right ? 0 : 4px;
+        background: ch.all-day ? ch.accent.with-alpha(Look.light ? 0.28 : 0.4) : transparent;
+        opacity: root.c.dim ? 0.5 : 1;
+        animate opacity { duration: Motion.hover; }
+        // The moving one: a ring, so it is easy to follow.
+        border-width: ch.moving ? 1.5px : 0;
+        border-color: Look.fg.with-alpha(0.85);
+        HorizontalLayout {
+            padding-left: 3px;
+            spacing: 3px;
+            if !ch.all-day: VerticalLayout { alignment: center; Rectangle { width: 5px; height: 5px; border-radius: 2.5px; background: Look.ink(ch.accent); } }
+            Text {
+                text: ch.time != "" ? ch.time + " " + ch.title : ch.title;
+                font-size: 10px;
+                color: Look.fg.with-alpha(0.92);
+                overflow: elide;
+                vertical-alignment: center;
+            }
+        }
+    }
+    // "+3" and the task circles, kept and faded (§12).
+    Text {
+        x: parent.width - self.preferred-width - 4px;
+        y: parent.height - 14px;
+        text: "+" + root.c.more;
+        font-size: 9px;
+        color: Look.fg.with-alpha(0.6);
+        opacity: root.c.more > 0 ? 1 : 0;
+        animate opacity { duration: Motion.pop; }
+    }
+    HorizontalLayout {
+        x: 4px;
+        y: parent.height - 12px;
+        height: 8px;
+        spacing: 2px;
+        for t in min(root.c.todos, 4): Rectangle { width: 7px; height: 7px; border-radius: 3.5px; border-width: 1px; border-color: Look.fg.with-alpha(0.7); }
+    }
+    ca := TouchArea {
+        pointer-event(e) => {
+            if (e.kind == PointerEventKind.down && e.button == PointerEventButton.right) { root.right-pressed(self.mouse-x, self.mouse-y); }
+        }
+        clicked => { root.pressed(self.mouse-x, self.mouse-y); }
+    }
+}
+
+// A row of the day pop-up, list and today panel (28 px or more).
+export component RowView inherits Rectangle {
+    in property <DayRow> r;
+    in property <color> accent;
+    callback pick();
+    callback open();
+    callback check();
+    callback menu(length, length);
+    accessible-role: list-item;
+    accessible-label: r.time + " " + r.title + (r.sub != "" ? ", " + r.sub : "");
+    accessible-item-selected: r.sel;
+    accessible-action-default => { root.open(); }
+    height: r.kind == 0 ? 30px : r.kind == 4 ? 40px : 36px;
+    border-radius: 9px;
+    background: r.kind == 0 || r.kind == 4 ? transparent : r.sel ? Look.fg.with-alpha(0.15) : rt.has-hover ? Look.fg.with-alpha(0.08) : transparent;
+    animate background { duration: Motion.hover; }
+    if r.kind == 0: HorizontalLayout {
+        padding-left: 8px;
+        padding-top: 8px;
+        Text {
+            text: root.r.title;
+            font-size: 11px;
+            font-weight: 700;
+            letter-spacing: 0.6px;
+            color: root.r.today ? Look.ink(root.accent) : root.r.conflict ? Look.danger-ink : Look.fg.with-alpha(0.62);
+        }
+    }
+    if r.kind == 4: Text {
+        x: 10px;
+        width: parent.width - 20px;
+        text: root.r.title;
+        font-size: 12px;
+        wrap: word-wrap;
+        color: Look.fg.with-alpha(0.56);
+        vertical-alignment: center;
+    }
+    if r.kind == 3: HorizontalLayout {
+        alignment: center;
+        Text { text: root.r.title; font-size: 12px; color: Look.ink(root.accent); vertical-alignment: center; }
+    }
+    if r.kind == 1 || r.kind == 2: HorizontalLayout {
+        padding-left: 8px;
+        padding-right: 4px;
+        spacing: 8px;
+        // An event's tint dot; a task's circle (28 px to press).
+        if root.r.kind == 1: VerticalLayout { alignment: center; Rectangle { width: 9px; height: 9px; border-radius: 4.5px; background: Look.ink(root.r.accent); } }
+        if root.r.kind == 2: Rectangle {
+            width: 28px;
+            Rectangle {
+                x: 6px;
+                y: (parent.height - 16px) / 2;
+                width: 16px;
+                height: 16px;
+                border-radius: 8px;
+                border-width: 1.5px;
+                border-color: Look.ink(root.r.accent);
+                background: root.r.done ? Look.ink(root.r.accent) : transparent;
+                animate background { duration: Motion.press; }
+            }
+            TouchArea { clicked => { root.check(); } }
+        }
+        Text {
+            width: 74px;
+            text: root.r.time;
+            font-size: 12px;
+            color: Look.fg.with-alpha(0.7);
+            vertical-alignment: center;
+            overflow: elide;
+        }
+        VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: center;
+            Text {
+                text: (root.r.recurring ? "↻ " : "") + root.r.title;
+                font-size: 13px;
+                color: Look.fg.with-alpha(root.r.done ? 0.45 : 1);
+                animate color { duration: Motion.hover; }
+                overflow: elide;
+            }
+            if root.r.sub != "": Text { text: root.r.sub; font-size: 10px; color: Look.fg.with-alpha(0.55); overflow: elide; }
+        }
+        if root.r.conflict: VerticalLayout { alignment: center; Text { text: "!"; color: Look.danger-ink; font-weight: 700; font-size: 13px; } }
+    }
+    rt := TouchArea {
+        enabled: root.r.kind != 0 && root.r.kind != 4;
+        pointer-event(e) => {
+            if (e.kind == PointerEventKind.down && e.button == PointerEventButton.right) { root.pick(); root.menu(self.mouse-x, self.mouse-y); }
+        }
+        clicked => { if (root.r.kind == 3) { root.open(); } else { root.pick(); } }
+        double-clicked => { if (root.r.kind != 3) { root.open(); } }
+    }
+}
+
+// A chip under the quick-add line (what was read).
+export component QuickChipView inherits Rectangle {
+    in property <QuickChip> q;
+    in property <color> accent;
+    callback remove();
+    height: 24px;
+    width: qt.preferred-width + 34px;
+    border-radius: 12px;
+    background: root.q.alt ? Look.fg.with-alpha(0.06) : root.accent.with-alpha(0.22);
+    border-width: 1px;
+    border-color: root.q.alt ? Look.fg.with-alpha(0.2) : root.accent.with-alpha(0.6);
+    qt := Text { x: 10px; text: root.q.text; font-size: 11px; color: Look.fg.with-alpha(root.q.alt ? 0.6 : 0.95); vertical-alignment: center; }
+    Rectangle {
+        x: parent.width - 22px;
+        y: 2px;
+        width: 20px;
+        height: 20px;
+        border-radius: 10px;
+        accessible-role: button;
+        accessible-label: @tr("Remove");
+        background: xa.has-hover ? Look.fg.with-alpha(0.16) : transparent;
+        Icon { x: 5px; y: 5px; width: 10px; height: 10px; d: Icons.close; fill: Look.fg.with-alpha(0.7); }
+        xa := TouchArea { clicked => { root.remove(); } }
+    }
+}
+
+// A labelled one-line field in the event sheet.
+export component SheetField inherits Rectangle {
+    in property <string> label;
+    in property <string> icon;
+    in-out property <string> text;
+    in property <string> placeholder;
+    in property <bool> multi;
+    callback edited(string);
+    callback done();
+    out property <bool> focused: ti.has-focus;
+    public function focus-field() { ti.focus(); }
+    height: root.multi ? max(64px, ti.preferred-height + 16px) : 36px;
+    border-radius: 10px;
+    background: Look.well(0.18);
+    border-width: 1px;
+    border-color: ti.has-focus ? Look.fg.with-alpha(0.45) : Look.fg.with-alpha(0.1);
+    animate border-color { duration: Motion.hover; }
+    if root.icon != "": Icon { x: 9px; y: 9px; width: 18px; height: 18px; d: root.icon; fill: Look.fg.with-alpha(0.55); }
+    Text {
+        x: root.icon != "" ? 34px : 10px;
+        y: 0;
+        height: 36px;
+        text: root.placeholder;
+        font-size: 13px;
+        color: Look.fg.with-alpha(0.4);
+        vertical-alignment: center;
+        visible: root.text == "";
+    }
+    ti := TextInput {
+        x: root.icon != "" ? 34px : 10px;
+        y: root.multi ? 9px : 0;
+        width: parent.width - self.x - 10px;
+        height: root.multi ? parent.height - 18px : 36px;
+        text <=> root.text;
+        font-size: 13px;
+        color: Look.fg;
+        vertical-alignment: root.multi ? top : center;
+        single-line: !root.multi;
+        wrap: root.multi ? word-wrap : no-wrap;
+        selection-background-color: Look.fg.with-alpha(0.3);
+        edited => { root.edited(self.text); }
+        accepted => { root.done(); }
+    }
+}
+
+// A labelled row in the sheet: icon · label · value (press to change).
+export component SheetRow inherits Rectangle {
+    in property <string> icon;
+    in property <string> label;
+    in property <string> value;
+    in property <bool> enabled: true;
+    callback clicked();
+    accessible-role: button;
+    accessible-label: label + ", " + value;
+    accessible-action-default => { root.clicked(); }
+    height: 36px;
+    border-radius: 10px;
+    background: sa.has-hover && enabled ? Look.fg.with-alpha(0.1) : Look.fg.with-alpha(0.04);
+    animate background { duration: Motion.hover; }
+    opacity: enabled ? 1 : 0.55;
+    HorizontalLayout {
+        padding-left: 9px;
+        padding-right: 10px;
+        spacing: 8px;
+        if root.icon != "": VerticalLayout { alignment: center; Icon { width: 18px; height: 18px; d: root.icon; fill: Look.fg.with-alpha(0.6); } }
+        Text { text: root.label; font-size: 12px; color: Look.fg.with-alpha(0.6); vertical-alignment: center; }
+        Text { horizontal-stretch: 1; text: root.value; font-size: 13px; color: Look.fg; horizontal-alignment: right; vertical-alignment: center; overflow: elide; }
+    }
+    KeyFocus { radius: 10px; press => { if (root.enabled) { root.clicked(); } } }
+    sa := TouchArea { enabled: root.enabled; clicked => { root.clicked(); } }
+}
+
+// A calendar in the panel: dot · name · eye.
+export component CalRowView inherits Rectangle {
+    in property <CalRow> c;
+    in property <bool> sel;
+    callback pick();
+    callback toggle();
+    callback menu(length, length);
+    accessible-role: list-item;
+    accessible-label: c.name + (c.shown ? "" : ", " + @tr("hidden"));
+    accessible-item-selected: sel;
+    height: 34px;
+    border-radius: 9px;
+    background: sel ? Look.fg.with-alpha(0.14) : cr.has-hover ? Look.fg.with-alpha(0.07) : transparent;
+    animate background { duration: Motion.hover; }
+    cr := TouchArea {
+        pointer-event(e) => {
+            if (e.kind == PointerEventKind.down && e.button == PointerEventButton.right) { root.pick(); root.menu(self.mouse-x, self.mouse-y); }
+        }
+        clicked => { root.pick(); }
+        double-clicked => { root.toggle(); }
+    }
+    HorizontalLayout {
+        padding-left: 8px;
+        padding-right: 2px;
+        spacing: 8px;
+        VerticalLayout { alignment: center; Rectangle { width: 12px; height: 12px; border-radius: 6px; background: Look.ink(root.c.accent); opacity: root.c.shown ? 1 : 0.3; animate opacity { duration: Motion.pop; } } }
+        Text { horizontal-stretch: 1; text: root.c.name + (root.c.default ? "  ·  " + @tr("default") : ""); font-size: 13px; color: Look.fg.with-alpha(root.c.shown ? 1 : 0.5); animate color { duration: Motion.pop; } vertical-alignment: center; overflow: elide; }
+        Rectangle {
+            width: 30px;
+            accessible-role: button;
+            accessible-label: root.c.shown ? @tr("Hide") : @tr("Show");
+            accessible-action-default => { root.toggle(); }
+            border-radius: 15px;
+            background: et.has-hover ? Look.fg.with-alpha(0.14) : transparent;
+            Icon { x: 6px; y: (parent.height - 18px) / 2; width: 18px; height: 18px; d: root.c.shown ? DayIcons.eye : DayIcons.eye-off; fill: Look.fg.with-alpha(0.7); }
+            et := TouchArea { clicked => { root.toggle(); } }
+        }
+    }
+}

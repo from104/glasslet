@@ -481,8 +481,9 @@ impl Store {
             .filter(|it| !hidden.contains(&it.cal))
             .flat_map(|it| expand::occurrences(&it.event, from_ms, to_ms).into_iter().map(move |o| (o, it.cal.clone())))
             .collect();
+        // By first day; within a day all-day first, then by time.
         out.sort_by(|a, b| {
-            b.0.all_day().cmp(&a.0.all_day()).then(a.0.start_ms.cmp(&b.0.start_ms)).then_with(|| a.0.title.cmp(&b.0.title))
+            a.0.days().0.cmp(&b.0.days().0).then(b.0.all_day().cmp(&a.0.all_day())).then(a.0.start_ms.cmp(&b.0.start_ms)).then_with(|| a.0.title.cmp(&b.0.title))
         });
         out
     }

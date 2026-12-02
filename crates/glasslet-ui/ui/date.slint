@@ -1,0 +1,196 @@
+// The Suite's date picker (DAY-TODO-CONTRACT §6): a small month grid with
+// holidays in red, Saturdays in blue, lunar dates in small type, today
+// marked. The host gives the 42 cells (cal-core `month_grid`) and moves
+// between months; keys: arrows move, Enter picks, T today, M next month,
+// W next week, 0 clears, PgUp/PgDn months, Esc closes.
+
+import { Look, Motion, Ease, KeyFocus } from "base.slint";
+import { Icon } from "pages.slint";
+
+export struct DateCell {
+    day: int,
+    // Not in the month shown.
+    dim: bool,
+    today: bool,
+    picked: bool,
+    // 0 weekday, 1 Saturday, 2 Sunday or holiday.
+    kind: int,
+    // "10.12" (lunar), or "".
+    lunar: string,
+    // Spoken: "2026년 12월 24일 목요일".
+    spoken: string,
+}
+
+component NavButton inherits Rectangle {
+    in property <string> icon;
+    in property <string> spoken;
+    callback clicked;
+    accessible-role: button;
+    accessible-label: spoken;
+    accessible-action-default => { root.clicked(); }
+    width: 30px;
+    height: 30px;
+    border-radius: 15px;
+    background: na.has-hover ? Look.fg.with-alpha(0.14) : transparent;
+    animate background { duration: Motion.hover; }
+    Icon { x: 6px; y: 6px; width: 18px; height: 18px; d: root.icon; fill: Look.fg.with-alpha(0.85); }
+    na := TouchArea { clicked => { root.clicked(); } }
+}
+
+export component DatePicker inherits Rectangle {
+    in property <[DateCell]> cells;
+    in property <string> title;
+    // Seven short weekday names in grid order.
+    in property <[string]> weekdays;
+    in property <color> accent;
+    in property <string> clear-text;
+    in property <bool> can-clear;
+    // The keyboard cursor (0..41).
+    in-out property <int> cursor: 0;
+    // Months: -1 / +1 (the grid slides that way).
+    callback step(int);
+    callback pick(int);
+    // "today", "next-week", "clear"; "close".
+    callback act(string);
+    // The grid slides in from the side a month comes from: jump out, then
+    // ease back (UX-GUIDELINES §9).
+    property <bool> snap;
+    property <length> off;
+    property <float> seen: 1;
+    width: 7 * 34px + 16px;
+    height: col.preferred-height + 16px;
+    border-radius: 14px;
+    background: Look.light ? #ffffff.with-alpha(0.97) : #1c1c24.with-alpha(0.96);
+    border-width: 1px;
+    border-color: Look.edge;
+    drop-shadow-blur: 14px;
+    drop-shadow-color: #00000050;
+    public function focus-keys() { keys.focus(); }
+    function go(n: int) {
+        root.snap = true;
+        root.off = n * 16px * Motion.shift;
+        root.seen = Motion.fades ? 0.35 : 1;
+        root.step(n);
+        settle.running = true;
+    }
+    settle := Timer {
+        interval: 16ms;
+        running: false;
+        triggered => {
+            self.running = false;
+            root.snap = false;
+            root.off = 0;
+            root.seen = 1;
+        }
+    }
+
+    keys := FocusScope {
+        key-pressed(e) => {
+            if (e.text == Key.Escape) { root.act("close"); return accept; }
+            if (e.text == Key.Return || e.text == " ") { root.pick(root.cursor); return accept; }
+            if (e.text == Key.LeftArrow) { if (root.cursor == 0) { root.go(-1); root.cursor = 6; } else { root.cursor -= 1; } return accept; }
+            if (e.text == Key.RightArrow) { if (root.cursor == 41) { root.go(1); root.cursor = 35; } else { root.cursor += 1; } return accept; }
+            if (e.text == Key.UpArrow) { if (root.cursor < 7) { root.go(-1); } else { root.cursor -= 7; } return accept; }
+            if (e.text == Key.DownArrow) { if (root.cursor > 34) { root.go(1); } else { root.cursor += 7; } return accept; }
+            if (e.text == Key.PageUp) { root.go(-1); return accept; }
+            if (e.text == Key.PageDown || e.text.to-lowercase() == "m") { root.go(1); return accept; }
+            if (e.text.to-lowercase() == "t") { root.act("today"); return accept; }
+            if (e.text.to-lowercase() == "w") { root.act("next-week"); return accept; }
+            if (e.text == "0" && root.can-clear) { root.act("clear"); return accept; }
+            reject
+        }
+    }
+    TouchArea {
+        scroll-event(e) => {
+            if (e.delta-y > 0) { root.go(-1); return accept; }
+            if (e.delta-y < 0) { root.go(1); return accept; }
+            reject
+        }
+    }
+
+    col := VerticalLayout {
+        x: 8px;
+        y: 8px;
+        width: parent.width - 16px;
+        spacing: 2px;
+        HorizontalLayout {
+            height: 32px;
+            NavButton { icon: "M15.41 7.41L14 6l-6 6 6 6 1.41-1.41L10.83 12z"; spoken: @tr("Previous month"); clicked => { root.go(-1); keys.focus(); } }
+            Text { horizontal-stretch: 1; text: root.title; color: Look.fg; font-size: 14px; font-weight: 600; horizontal-alignment: center; vertical-alignment: center; }
+            NavButton { icon: "M10 6L8.59 7.41 13.17 12l-4.58 4.59L10 18l6-6z"; spoken: @tr("Next month"); clicked => { root.go(1); keys.focus(); } }
+        }
+        HorizontalLayout {
+            height: 20px;
+            for w[i] in root.weekdays: Text {
+                width: 34px;
+                text: w;
+                font-size: 11px;
+                color: Look.fg.with-alpha(0.6);
+                horizontal-alignment: center;
+            }
+        }
+        grid := Rectangle {
+            height: 6 * 34px;
+            clip: true;
+            Rectangle {
+            x: root.off;
+            animate x { duration: root.snap ? 0ms : Motion.move; easing: Ease.out; }
+            opacity: root.seen;
+            animate opacity { duration: root.snap ? 0ms : Motion.pop; easing: Ease.out; }
+            for c[i] in root.cells: Rectangle {
+                x: mod(i, 7) * 34px + 1px;
+                y: floor(i / 7) * 34px + 1px;
+                width: 32px;
+                height: 32px;
+                border-radius: 16px;
+                accessible-role: button;
+                accessible-label: c.spoken;
+                accessible-action-default => { root.pick(i); }
+                background: c.picked ? root.accent.with-alpha(0.75) : ct.has-hover ? Look.fg.with-alpha(0.14) : transparent;
+                animate background { duration: Motion.hover; }
+                border-width: (i == root.cursor && keys.has-focus) || c.today ? 1.5px : 0;
+                border-color: i == root.cursor && keys.has-focus ? Look.fg.with-alpha(0.85) : root.accent;
+                Text {
+                    y: c.lunar != "" ? 4px : 0;
+                    height: c.lunar != "" ? 16px : parent.height;
+                    width: parent.width;
+                    text: c.day;
+                    font-size: 13px;
+                    font-weight: c.today ? 700 : 400;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                    color: (c.picked ? Look.on-solid : c.kind == 2 ? Look.danger-ink : c.kind == 1 ? Look.sat-ink : Look.fg).with-alpha(c.dim ? 0.38 : 1);
+                }
+                if c.lunar != "": Text {
+                    y: 19px;
+                    width: parent.width;
+                    text: c.lunar;
+                    font-size: 8px;
+                    horizontal-alignment: center;
+                    color: (c.picked ? Look.on-solid : Look.fg).with-alpha(c.dim ? 0.3 : 0.55);
+                }
+                ct := TouchArea { clicked => { root.cursor = i; root.pick(i); } }
+            }
+            }
+        }
+        HorizontalLayout {
+            height: 30px;
+            spacing: 6px;
+            alignment: end;
+            if root.can-clear: Rectangle {
+                width: clt.preferred-width + 20px;
+                border-radius: 10px;
+                background: clta.has-hover ? Look.fg.with-alpha(0.14) : transparent;
+                clt := Text { text: root.clear-text; color: Look.fg.with-alpha(0.8); font-size: 12px; vertical-alignment: center; horizontal-alignment: center; }
+                clta := TouchArea { clicked => { root.act("clear"); } }
+            }
+            Rectangle {
+                width: tt.preferred-width + 20px;
+                border-radius: 10px;
+                background: tta.has-hover ? Look.fg.with-alpha(0.14) : transparent;
+                tt := Text { text: @tr("Today"); color: Look.ink(root.accent); font-size: 12px; font-weight: 600; vertical-alignment: center; horizontal-alignment: center; }
+                tta := TouchArea { clicked => { root.act("today"); } }
+            }
+        }
+    }
+}

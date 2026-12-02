@@ -120,6 +120,15 @@ impl Date {
     }
 }
 
+/// The 42 days (6 weeks) a month view shows for `y`-`m`, starting on
+/// `week_start` (0 = Monday … 6 = Sunday), with days of the months around.
+pub fn month_grid(y: i32, m: u8, week_start: u8) -> Vec<Date> {
+    let first = Date { y, m, d: 1 };
+    let back = (i64::from(first.weekday()) - i64::from(week_start % 7)).rem_euclid(7);
+    let start = first.add_days(-back);
+    (0..42).map(|i| start.add_days(i)).collect()
+}
+
 fn digits(b: &[u8]) -> Option<u32> {
     b.iter().try_fold(0u32, |acc, &c| c.is_ascii_digit().then(|| acc * 10 + u32::from(c - b'0')))
 }
@@ -160,6 +169,16 @@ mod tests {
         assert_eq!(days_in_month(2024, 2), 29);
         assert_eq!(days_in_month(2100, 2), 28);
         assert_eq!(days_in_month(2026, 13), 0);
+    }
+
+    #[test]
+    fn grid() {
+        // December 2026 starts on a Tuesday.
+        let g = month_grid(2026, 12, 6);
+        assert_eq!(g[0], d("2026-11-29"));
+        assert_eq!(g[2], d("2026-12-01"));
+        assert_eq!(g.len(), 42);
+        assert_eq!(month_grid(2026, 12, 0)[0], d("2026-11-30"));
     }
 
     #[test]

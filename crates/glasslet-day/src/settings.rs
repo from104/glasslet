@@ -1,0 +1,137 @@
+//! Day's settings on this PC: `<config>/day/settings.json` (DAY-DESIGN §3.6,
+//! §14.2). The week's first day, 12/24-hour and the date style are the
+//! Suite's shared settings (`shared.json`), not here. Window state is in
+//! `<state>/day/window.json`.
+
+use std::path::Path;
+
+use serde_json::{Value, json};
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Settings {
+    pub lang: String,
+    pub motion: bool,
+    pub tint: String,
+    pub alpha: f32,
+    pub on_top: bool,
+    /// "month" or "list".
+    pub view: String,
+    /// Calendar ids not shown.
+    pub hidden: Vec<String>,
+    /// 0 off, 1 the 1st and 15th, 2 every day.
+    pub lunar: i32,
+    pub holidays: bool,
+    pub todos: bool,
+    /// Length of a new timed event, minutes.
+    pub minutes: i64,
+    /// Reminder of a new event ("" none, "-10m"…).
+    pub remind: String,
+    pub data_dir: String,
+    pub extra: serde_json::Map<String, Value>,
+}
+
+impl Default for Settings {
+    fn default() -> Settings {
+        Settings {
+            lang: String::new(),
+            motion: true,
+            tint: "azalea".into(),
+            alpha: 0.88,
+            on_top: false,
+            view: "month".into(),
+            hidden: Vec::new(),
+            lunar: 1,
+            holidays: true,
+            todos: true,
+            minutes: 60,
+            remind: String::new(),
+            data_dir: String::new(),
+            extra: Default::default(),
+        }
+    }
+}
+
+const KNOWN: [&str; 14] = ["lang", "motion", "tint", "alpha", "onTop", "view", "hidden", "lunar", "holidays", "todos", "minutes", "remind", "data_dir", "v"];
+
+impl Settings {
+    pub fn parse(text: &str) -> Settings {
+        let d = Settings::default();
+        let Ok(Value::Object(o)) = serde_json::from_str::<Value>(text) else { return d };
+        let s = |k: &str, def: &str| o.get(k).and_then(Value::as_str).unwrap_or(def).to_string();
+        let b = |k: &str, def: bool| o.get(k).and_then(Value::as_bool).unwrap_or(def);
+        Settings {
+            lang: s("lang", ""),
+            motion: b("motion", d.motion),
+            tint: glasslet_shell::tint::canonical(&s("tint", &d.tint)).unwrap_or("azalea").to_string(),
+            alpha: o.get("alpha").and_then(Value::as_f64).map(|a| (a as f32).clamp(0.5, 1.0)).unwrap_or(d.alpha),
+            on_top: b("onTop", false),
+            view: if s("view", "month") == "list" { "list".into() } else { "month".into() },
+            hidden: o.get("hidden").and_then(Value::as_array).map(|a| a.iter().filter_map(Value::as_str).map(str::to_string).collect()).unwrap_or_default(),
+            lunar: o.get("lunar").and_then(Value::as_i64).map(|v| v.clamp(0, 2) as i32).unwrap_or(d.lunar),
+            holidays: b("holidays", true),
+            todos: b("todos", true),
+            minutes: o.get("minutes").and_then(Value::as_i64).filter(|m| *m > 0).unwrap_or(60),
+            remind: s("remind", ""),
+            data_dir: s("data_dir", ""),
+            extra: o.iter().filter(|(k, _)| !KNOWN.contains(&k.as_str())).map(|(k, v)| (k.clone(), v.clone())).collect(),
+        }
+    }
+
+    pub fn to_text(&self) -> String {
+        let mut o = self.extra.clone();
+        let v = json!({
+            "v": 1, "lang": self.lang, "motion": self.motion, "tint": self.tint, "alpha": self.alpha, "onTop": self.on_top,
+            "view": self.view, "hidden": self.hidden, "lunar": self.lunar, "holidays": self.holidays, "todos": self.todos,
+            "minutes": self.minutes, "remind": self.remind, "data_dir": self.data_dir,
+        });
+        if let Value::Object(m) = v {
+            o.extend(m);
+        }
+        serde_json::to_string_pretty(&Value::Object(o)).unwrap_or_default() + "\n"
+    }
+
+    pub fn load(dir: &Path) -> Settings {
+        std::fs::read_to_string(dir.join("settings.json")).map(|t| Settings::parse(&t)).unwrap_or_default()
+    }
+
+    pub fn save(&self, dir: &Path) {
+        let _ = std::fs::create_dir_all(dir);
+        let _ = glasslet_shell::paths::write_atomic(&dir.join("settings.json"), &self.to_text());
+    }
+}
+
+/// Window place and size (this PC only).
+/// A window's size and place.
+pub type Place = (Option<(u32, u32)>, Option<(i32, i32)>);
+
+pub fn load_window(state: &Path) -> Place {
+    let Ok(t) = std::fs::read_to_string(state.join("window.json")) else { return (None, None) };
+    let Ok(v) = serde_json::from_str::<Value>(&t) else { return (None, None) };
+    let size = (|| Some((v.get("w")?.as_u64()? as u32, v.get("h")?.as_u64()? as u32)))();
+    let pos = (|| Some((v.get("x")?.as_i64()? as i32, v.get("y")?.as_i64()? as i32)))();
+    (size, pos)
+}
+
+pub fn save_window(state: &Path, size: (u32, u32), pos: Option<(i32, i32)>) {
+    let mut v = json!({"v": 1, "w": size.0, "h": size.1});
+    if let Some((x, y)) = pos {
+        v["x"] = json!(x);
+        v["y"] = json!(y);
+    }
+    let _ = std::fs::create_dir_all(state);
+    let _ = glasslet_shell::paths::write_atomic(&state.join("window.json"), &(v.to_string() + "\n"));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn round_trip() {
+        let mut s = Settings { hidden: vec!["cal-x".into()], lunar: 2, ..Settings::default() };
+        s.extra.insert("future".into(), json!(1));
+        let back = Settings::parse(&s.to_text());
+        assert_eq!(back, s);
+        assert_eq!(Settings::parse("nope"), Settings::default());
+    }
+}

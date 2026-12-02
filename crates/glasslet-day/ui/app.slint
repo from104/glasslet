@@ -1,0 +1,965 @@
+// Glasslet Day: a glass calendar (docs/DAY-DESIGN.md). One window: the month
+// (first screen) and the list; narrowed, the today panel. Quick add, the
+// event sheet, the calendar panel, settings, trash and help.
+
+import { Look, Icons, Tint, Tints, UiTxt, Motion, Ease, KeyFocus, Scrim, Appear, GlassPanel, MoveHandle, WindowButton, PopupMenu, MenuEntry, WindowMenu, WindowMenuItem, ToastStack, Toast, ConfirmDialog, KeyTooltip } from "@glasslet-ui/shell.slint";
+import { Icon, IconButton, SettingsPage, SettingRow, DocPage, DocRow, DocButton } from "@glasslet-ui/pages.slint";
+import { ColourBar } from "@glasslet-ui/glass.slint";
+import { Chip, Switch, TimeKeypad } from "@glasslet-ui/time.slint";
+import { DatePicker, DateCell } from "@glasslet-ui/date.slint";
+import { DayIcons, CellChip, MonthCell, DayRow, QuickChip, CalRow, PickChip, ViewChip, HeadButton, MonthCellView, RowView, QuickChipView, SheetField, SheetRow, CalRowView } from "parts.slint";
+
+export { Look, UiTxt, Tints, Tint, Toast, MenuEntry, SettingRow, DocRow, DocButton, DateCell, CellChip, MonthCell, DayRow, QuickChip, CalRow, PickChip }
+
+component SheetButton inherits Rectangle {
+    in property <string> text;
+    in property <bool> strong;
+    in property <bool> danger;
+    in property <color> accent;
+    callback clicked;
+    accessible-role: button;
+    accessible-label: text;
+    accessible-action-default => { root.clicked(); }
+    min-width: sbt.preferred-width + 22px;
+    height: 32px;
+    border-radius: 10px;
+    background: danger ? (sb.has-hover ? Look.danger-ink.with-alpha(0.25) : Look.fg.with-alpha(0.08)) : strong ? accent.with-alpha(sb.has-hover ? 0.85 : 0.7) : sb.has-hover ? Look.fg.with-alpha(0.16) : Look.fg.with-alpha(0.08);
+    animate background { duration: Motion.hover; }
+    border-width: 1px;
+    border-color: strong ? accent : Look.fg.with-alpha(0.15);
+    sbt := Text { text: root.text; color: root.danger ? Look.danger-ink : root.strong ? Look.on-solid : Look.fg; font-size: 13px; font-weight: root.strong ? 600 : 400; horizontal-alignment: center; vertical-alignment: center; }
+    KeyFocus { radius: 10px; press => { root.clicked(); } }
+    sb := TouchArea { clicked => { root.clicked(); } }
+}
+
+export component DayWindow inherits Window {
+    default-font-family: "Noto Sans";
+    icon: @image-url("icon.png");
+    title: "Glasslet Day";
+    no-frame: true;
+    background: transparent;
+    resize-border-width: 6px;
+    min-width: 340px;
+    min-height: 420px;
+    preferred-width: 760px;
+    preferred-height: 580px;
+
+    // Glass.
+    in property <Tint> tint: Tints.all[2]; // azalea
+    in-out property <float> glass-alpha: 0.88;
+    in property <[Tint]> all-tints;
+    in property <[string]> tint-names;
+    in property <int> tint-pick: 2;
+    in-out property <bool> glass-open;
+    callback colour-chosen(int);
+    callback alpha-chosen(float);
+    in property <bool> motion: true;
+    in property <bool> on-top;
+
+    // Where we are: "month" | "list"; a page over it: "settings" | "trash" | "help".
+    in property <string> view: "month";
+    in-out property <string> page;
+    out property <bool> compact: root.width < 520px;
+    callback compact-changed(bool);
+    changed compact => { root.compact-changed(root.compact); }
+    in property <string> period;
+    // -1 back, +1 ahead: the grid slides that way (§12).
+    in property <int> slide;
+    in property <int> slide-seq;
+
+    // Month.
+    in property <[string]> weekdays;
+    in property <[int]> weekday-kinds;
+    in property <[MonthCell]> cells;
+    in property <bool> month-empty;
+    in property <string> hint;
+    // The day pop-up.
+    in-out property <bool> day-open;
+    in property <string> day-title;
+    in property <[DayRow]> day-rows;
+    in property <int> day-cell: -1;
+    // The list / today panel.
+    in property <[DayRow]> rows;
+    in property <string> list-empty;
+    in-out property <length> list-scroll;
+    // Moving an event with V.
+    in property <bool> moving;
+    in property <string> moving-text;
+
+    // Quick add.
+    in-out property <bool> quick-open;
+    in-out property <string> quick-text;
+    in property <[QuickChip]> quick-chips;
+    in property <string> quick-hint;
+    callback quick-edited(string);
+    callback quick-done(bool);
+    callback quick-chip(int);
+
+    // The event sheet.
+    in-out property <bool> sheet-open;
+    in property <string> sheet-heading;
+    in-out property <string> s-title;
+    in property <bool> s-all-day;
+    in property <string> s-start-date;
+    in property <string> s-start-time;
+    in property <string> s-end-date;
+    in property <string> s-end-time;
+    in property <[PickChip]> s-lengths;
+    in property <[PickChip]> s-cals;
+    in property <string> s-repeat;
+    in property <bool> s-repeat-locked;
+    in property <[PickChip]> s-reminds;
+    in property <string> s-remind-note;
+    in-out property <bool> s-more;
+    in-out property <string> s-place;
+    in-out property <string> s-note;
+    in-out property <string> s-tags;
+    in property <string> s-links;
+    in property <string> s-state;
+    in property <bool> s-unsaved;
+    in property <bool> s-scope;
+    in property <bool> s-conflict;
+    in property <bool> s-is-new;
+    in property <bool> s-can-todo;
+    callback sheet-edit(string, string);
+    callback sheet-act(string);
+
+    // The date picker and the time keypad.
+    in-out property <bool> dp-open;
+    in property <string> dp-title;
+    in property <[DateCell]> dp-cells;
+    in-out property <int> dp-cursor;
+    in property <bool> dp-can-clear;
+    callback dp-step(int);
+    callback dp-pick(int);
+    callback dp-act(string);
+    in-out property <bool> tk-open;
+    in property <string> tk-title;
+    in property <string> tk-text;
+    callback tk-key(string);
+
+    // The calendar panel.
+    in-out property <bool> cals-open;
+    in property <[CalRow]> cal-rows;
+    in-out property <int> cal-sel;
+    in property <bool> show-holidays;
+    in property <bool> show-todos;
+    callback cal-act(string, string);
+
+    // Pages, menus, toasts, confirm.
+    in property <[SettingRow]> settings;
+    in property <[DayRow]> trash-rows;
+    in property <[DocRow]> help-rows;
+    in property <string> help-intro;
+    in property <[Toast]> toasts;
+    in property <[MenuEntry]> popup-items;
+    in-out property <bool> popup-open;
+    in property <length> popup-x;
+    in property <length> popup-y;
+    in property <string> confirm-id;
+    in property <string> confirm-title;
+    in property <string> confirm-text;
+    in-out property <bool> confirm-yes;
+    in-out property <bool> confirm-danger: true;
+    in-out property <bool> menu-open;
+    in-out property <int> menu-hi;
+
+    callback header(string);
+    callback key(string) -> bool;
+    callback menu-pick(string);
+    callback popup-chose(string);
+    callback cell-pressed(int, length, length);
+    callback cell-menu(int, length, length);
+    callback row-act(string, string, string);
+    callback row-menu(string, string, length, length);
+    callback setting(string);
+    callback trash-act(string, string);
+    callback help-act(string);
+    callback toast-action(int, string);
+    callback confirm-chose(bool);
+    callback move-by(length, length, bool);
+
+    property <duration> fade: Motion.pop;
+    init => { Motion.on = root.motion; }
+    changed motion => { Motion.on = root.motion; }
+    public function focus-keys() { keys.focus(); }
+    public function focus-quick() { quick-field.focus(); }
+    public function focus-sheet() { s-title-field.focus-field(); }
+    public function focus-scope() { sheet-keys.focus(); }
+    public function focus-dp() { dp.focus-keys(); }
+    changed confirm-id => { if (confirm-id != "") { confirm.focus-keys(); } }
+    changed dp-open => { if (dp-open) { dp.focus-keys(); } }
+    changed tk-open => { if (tk-open) { tk-keys.focus(); } }
+    // The repeat's question takes the keys: Enter = this one (§5).
+    changed s-scope => { if (s-scope) { sheet-keys.focus(); } }
+
+    function refocus() { if (root.sheet-open) { sheet-keys.focus(); } else { keys.focus(); } }
+    // A press on the title row or an empty edge closes the pop-ups (UX §1).
+    function dismiss-popups() {
+        if (root.menu-open || root.popup-open || root.glass-open || root.day-open || root.dp-open || root.tk-open) {
+            root.menu-open = false;
+            root.popup-open = false;
+            root.glass-open = false;
+            root.day-open = false;
+            root.dp-open = false;
+            root.tk-open = false;
+            root.refocus();
+        }
+    }
+
+    // The grid's slide: jump to the side, then ease back (§12).
+    property <bool> snap;
+    property <length> slide-x;
+    property <float> slide-o: 1;
+    changed slide-seq => {
+        root.snap = true;
+        root.slide-x = root.slide * 16px * Motion.shift;
+        root.slide-o = Motion.fades ? 0.35 : 1;
+        settle.running = true;
+    }
+    settle := Timer {
+        interval: 16ms;
+        running: false;
+        triggered => {
+            self.running = false;
+            root.snap = false;
+            root.slide-x = 0;
+            root.slide-o = 1;
+        }
+    }
+
+    GlassPanel {
+        tint: root.tint;
+        glass-alpha: root.glass-alpha;
+
+        keys := FocusScope {
+            capture-key-pressed(e) => {
+                if (e.modifiers.alt && !e.modifiers.control && e.text.to-lowercase() == "d") { root.key("look"); return accept; }
+                reject
+            }
+            key-pressed(e) => {
+                // The sheet's keys when the focus is elsewhere in it.
+                if (root.sheet-open && e.text == Key.Escape) { root.sheet-act(root.s-scope ? "scope-cancel" : "close"); return accept; }
+                if (root.sheet-open && root.s-scope && e.text == Key.Return) { root.sheet-act("scope-this"); return accept; }
+                if (e.text == Key.F1) { return root.key("help") ? accept : reject; }
+                if (e.text == Key.F2) { return root.key("rename") ? accept : reject; }
+                if (e.text == Key.Escape) {
+                    if (root.moving) { return root.key("move-cancel") ? accept : reject; }
+                    if (root.menu-open) { root.menu-open = false; return accept; }
+                    if (root.popup-open) { root.popup-open = false; return accept; }
+                    if (root.glass-open) { root.glass-open = false; return accept; }
+                    if (root.day-open) { root.day-open = false; return accept; }
+                    if (root.cals-open) { root.cals-open = false; return accept; }
+                    if (root.page != "") { root.page = ""; return accept; }
+                    return root.key("unselect") ? accept : reject;
+                }
+                if (e.modifiers.control) {
+                    if (e.text.to-lowercase() == "z") { return root.key("undo") ? accept : reject; }
+                    if (e.text.to-lowercase() == "y") { return root.key("redo") ? accept : reject; }
+                    if (e.text == ",") { return root.key("settings") ? accept : reject; }
+                    if (e.text.to-lowercase() == "c") { return root.key("copy") ? accept : reject; }
+                    if (e.text.to-lowercase() == "v") { return root.key("paste") ? accept : reject; }
+                    if (e.text.to-lowercase() == "e") { return root.key("edit") ? accept : reject; }
+                    return reject;
+                }
+                if (root.page != "") { return reject; }
+                if (e.modifiers.alt) {
+                    if (e.text == Key.LeftArrow) { return root.key("alt-left") ? accept : reject; }
+                    if (e.text == Key.RightArrow) { return root.key("alt-right") ? accept : reject; }
+                    if (e.text == Key.UpArrow) { return root.key("alt-up") ? accept : reject; }
+                    if (e.text == Key.DownArrow) { return root.key("alt-down") ? accept : reject; }
+                    return reject;
+                }
+                if (e.text == Key.LeftArrow) { return root.key("left") ? accept : reject; }
+                if (e.text == Key.RightArrow) { return root.key("right") ? accept : reject; }
+                if (e.text == Key.UpArrow) { return root.key("up") ? accept : reject; }
+                if (e.text == Key.DownArrow) { return root.key("down") ? accept : reject; }
+                if (e.text == Key.PageUp) { return root.key("prev") ? accept : reject; }
+                if (e.text == Key.PageDown) { return root.key("next") ? accept : reject; }
+                if (e.text == Key.Return) { return root.key("enter") ? accept : reject; }
+                if (e.text == Key.Delete) { return root.key("delete") ? accept : reject; }
+                if (e.text == Key.Menu) { return root.key("o") ? accept : reject; }
+                if (e.text == " ") { return root.key("space") ? accept : reject; }
+                if (e.text == "+") { return root.key("n") ? accept : reject; }
+                if (e.text == "/") { return root.key("search") ? accept : reject; }
+                return root.key(e.text.to-lowercase()) ? accept : reject;
+            }
+
+            MoveHandle { window-width: root.width; window-height: root.height; press-down => { root.dismiss-popups(); } move-by(dx, dy, first) => { root.move-by(dx, dy, first); } }
+
+            VerticalLayout {
+                padding: 8px;
+                padding-bottom: 10px;
+                spacing: 6px;
+
+                // ≡ · title · + · colour · pin · – · ×
+                HorizontalLayout {
+                    height: 30px;
+                    spacing: 6px;
+                    padding-left: 2px;
+                    WindowButton {
+                        spoken: root.page != "" ? @tr("Back") : UiTxt.menu;
+                        lit: root.menu-open;
+                        accent: root.tint.accent;
+                        clicked => {
+                            if (root.page != "") {
+                                root.page = "";
+                                keys.focus();
+                            } else {
+                                root.popup-open = false;
+                                root.glass-open = false;
+                                root.menu-open = !root.menu-open;
+                                root.menu-hi = 0;
+                                if (root.menu-open) { wmenu.focus(); } else { keys.focus(); }
+                            }
+                        }
+                        Icon { x: 3px; y: 3px; width: 18px; height: 18px; d: root.page != "" ? Icons.back : Icons.menu; fill: Look.fg.with-alpha(0.902); }
+                    }
+                    Rectangle {
+                        horizontal-stretch: 1;
+                        MoveHandle { window-width: root.width; window-height: root.height; press-down => { root.dismiss-popups(); } move-by(dx, dy, first) => { root.move-by(dx, dy, first); } }
+                        Text {
+                            x: 0;
+                            width: parent.width;
+                            text: root.page == "settings" ? @tr("Settings") : root.page == "trash" ? @tr("Trash") : root.page == "help" ? @tr("Help") : root.compact ? @tr("Today") : @tr("Day");
+                            font-size: 12px;
+                            font-weight: 600;
+                            letter-spacing: 1.5px;
+                            color: Look.fg.with-alpha(0.651);
+                            vertical-alignment: center;
+                            overflow: elide;
+                        }
+                    }
+                    if root.page == "": WindowButton {
+                        spoken: @tr("New event") + " (N)";
+                        accent: root.tint.accent;
+                        clicked => { root.dismiss-popups(); root.header("add"); }
+                        Icon { x: 3px; y: 3px; width: 18px; height: 18px; d: Icons.add; fill: Look.fg.with-alpha(0.902); }
+                    }
+                    WindowButton {
+                        spoken: @tr("Color and opacity");
+                        lit: root.glass-open;
+                        accent: root.tint.accent;
+                        clicked => {
+                            let open = !root.glass-open;
+                            root.menu-open = false;
+                            root.popup-open = false;
+                            root.glass-open = open;
+                            keys.focus();
+                        }
+                        Icon { x: 4px; y: 4px; width: 16px; height: 16px; d: Icons.palette; fill: Look.lift(root.tint.accent, 0.3); }
+                    }
+                    WindowButton {
+                        spoken: root.on-top ? UiTxt.on-top-on : UiTxt.on-top-off;
+                        lit: root.on-top;
+                        accent: root.tint.accent;
+                        clicked => { root.dismiss-popups(); root.header("pin"); }
+                        Icon { x: 4px; y: 4px; width: 16px; height: 16px; d: Icons.pin; fill: root.on-top ? Look.ink(root.tint.accent) : Look.fg.with-alpha(0.7); }
+                    }
+                    WindowButton { text: "–"; spoken: UiTxt.minimize; accent: root.tint.accent; clicked => { root.dismiss-popups(); root.header("minimize"); } }
+                    WindowButton {
+                        spoken: UiTxt.close;
+                        danger: true;
+                        accent: root.tint.accent;
+                        clicked => { root.header("close"); }
+                        Icon { x: 5px; y: 5px; width: 14px; height: 14px; d: Icons.close; fill: Look.fg.with-alpha(0.851); }
+                    }
+                }
+
+                // ‹ 오늘 › · the period · 월 목록 · 캘린더
+                if root.page == "": HorizontalLayout {
+                    height: 30px;
+                    spacing: 6px;
+                    HeadButton { icon: DayIcons.left; spoken: @tr("Previous") + " (,)"; accent: root.tint.accent; clicked => { root.dismiss-popups(); root.header("prev"); } }
+                    HeadButton { text: @tr("Today"); spoken: @tr("Today") + " (T)"; accent: root.tint.accent; clicked => { root.dismiss-popups(); root.header("today"); } }
+                    HeadButton { icon: DayIcons.right; spoken: @tr("Next") + " (.)"; accent: root.tint.accent; clicked => { root.dismiss-popups(); root.header("next"); } }
+                    Rectangle {
+                        horizontal-stretch: 1;
+                        accessible-role: button;
+                        accessible-label: root.period + ", " + @tr("Go to a date") + " (G)";
+                        accessible-action-default => { root.header("goto"); }
+                        border-radius: 10px;
+                        background: pa.has-hover ? Look.fg.with-alpha(0.08) : transparent;
+                        animate background { duration: Motion.hover; }
+                        Text {
+                            x: 6px;
+                            width: parent.width - 12px;
+                            text: root.period;
+                            font-size: root.compact ? 14px : 17px;
+                            font-weight: 600;
+                            color: Look.fg;
+                            vertical-alignment: center;
+                            overflow: elide;
+                        }
+                        pa := TouchArea { clicked => { root.dismiss-popups(); root.header("goto"); } }
+                    }
+                    if !root.compact: ViewChip { text: @tr("Month"); icon: DayIcons.month; active: root.view == "month"; accent: root.tint.accent; clicked => { root.dismiss-popups(); root.header("month"); } }
+                    if !root.compact: ViewChip { text: @tr("List"); icon: DayIcons.agenda; active: root.view == "list"; accent: root.tint.accent; clicked => { root.dismiss-popups(); root.header("list"); } }
+                    if !root.compact: HeadButton { icon: DayIcons.cals; spoken: @tr("Calendars") + " (C)"; accent: root.tint.accent; clicked => { root.dismiss-popups(); root.header("cals"); } }
+                }
+
+                // Quick add: one line, and what it read.
+                quick := Rectangle {
+                    height: root.quick-open && root.page == "" ? (root.quick-chips.length > 0 || root.quick-hint != "" ? 70px : 40px) : 0px;
+                    animate height { duration: Motion.pop; easing: Ease.out; }
+                    clip: true;
+                    opacity: root.quick-open ? 1 : 0;
+                    animate opacity { duration: Motion.pop; }
+                    Rectangle {
+                        y: (root.quick-open ? 0px : -6px) * Motion.shift;
+                        animate y { duration: Motion.pop; easing: Ease.out; }
+                        height: 36px;
+                        border-radius: 12px;
+                        background: Look.well(0.2);
+                        border-width: 1px;
+                        border-color: quick-field.has-focus ? root.tint.accent.with-alpha(0.8) : Look.fg.with-alpha(0.15);
+                        animate border-color { duration: Motion.hover; }
+                        Icon { x: 10px; y: 9px; width: 18px; height: 18px; d: Icons.add; fill: Look.fg.with-alpha(0.6); }
+                        Text {
+                            x: 36px;
+                            height: parent.height;
+                            text: @tr("Tomorrow 3pm meeting 1h @calendar #tag");
+                            color: Look.fg.with-alpha(0.38);
+                            font-size: 13px;
+                            vertical-alignment: center;
+                            visible: root.quick-text == "";
+                        }
+                        quick-field := TextInput {
+                            x: 36px;
+                            width: parent.width - 44px;
+                            height: parent.height;
+                            text <=> root.quick-text;
+                            font-size: 13px;
+                            color: Look.fg;
+                            vertical-alignment: center;
+                            single-line: true;
+                            selection-background-color: Look.fg.with-alpha(0.3);
+                            edited => { root.quick-edited(self.text); }
+                            accepted => { root.quick-done(true); }
+                            key-pressed(e) => {
+                                if (e.text == Key.Escape) { root.quick-done(false); return accept; }
+                                if (e.modifiers.control && e.text.to-lowercase() == "e") { root.key("quick-sheet"); return accept; }
+                                if (e.text == Key.DownArrow) { root.key("quick-alt"); return accept; }
+                                reject
+                            }
+                        }
+                    }
+                    HorizontalLayout {
+                        y: 40px;
+                        height: 26px;
+                        spacing: 5px;
+                        alignment: start;
+                        for q[i] in root.quick-chips: QuickChipView { q: q; accent: root.tint.accent; remove => { root.quick-chip(i); quick-field.focus(); } }
+                        if root.quick-hint != "": Text { text: root.quick-hint; font-size: 11px; color: Look.fg.with-alpha(0.55); vertical-alignment: center; }
+                    }
+                }
+
+                // The views and pages.
+                Rectangle {
+                    vertical-stretch: 1;
+                    clip: true;
+
+                    // -------------------------------------------- month
+                    month-page := Rectangle {
+                        property <bool> here: root.page == "" && root.view == "month" && !root.compact;
+                        opacity: here ? 1 : 0;
+                        animate opacity { duration: Motion.move; easing: Ease.out; }
+                        visible: self.opacity > 0.01;
+                        y: (here ? 0px : 4px) * Motion.shift;
+                        animate y { duration: Motion.move; easing: Ease.out; }
+                        property <length> cw: self.width / 7;
+                        property <length> ch: (self.height - 20px - (root.month-empty ? 22px : 0px)) / 6;
+                        HorizontalLayout {
+                            x: 0;
+                            y: 0;
+                            height: 20px;
+                            for w[i] in root.weekdays: Text {
+                                width: month-page.cw;
+                                text: w;
+                                font-size: 11px;
+                                horizontal-alignment: center;
+                                color: (root.weekday-kinds[i] == 2 ? Look.danger-ink : root.weekday-kinds[i] == 1 ? Look.sat-ink : Look.fg).with-alpha(0.72);
+                            }
+                        }
+                        Rectangle {
+                            x: 0;
+                            y: 20px;
+                            height: 6 * month-page.ch;
+                            clip: true;
+                            Rectangle {
+                                x: root.slide-x;
+                                animate x { duration: root.snap ? 0ms : Motion.move; easing: Ease.out; }
+                                opacity: root.slide-o;
+                                animate opacity { duration: root.snap ? 0ms : Motion.pop; easing: Ease.out; }
+                                for c[i] in root.cells: MonthCellView {
+                                    x: mod(i, 7) * month-page.cw + 1px;
+                                    y: floor(i / 7) * month-page.ch + 1px;
+                                    width: month-page.cw - 2px;
+                                    height: month-page.ch - 2px;
+                                    c: c;
+                                    accent: root.tint.accent;
+                                    chip-room: max(0, floor((month-page.ch - 42px) / 16px));
+                                    pressed(x, y) => { root.cell-pressed(i, self.x + x, self.y + y + 20px); keys.focus(); }
+                                    right-pressed(x, y) => { root.cell-menu(i, self.x + x, self.y + y + 20px); }
+                                }
+                            }
+                        }
+                        Text {
+                            y: parent.height - 20px;
+                            width: parent.width;
+                            text: root.hint;
+                            font-size: 12px;
+                            horizontal-alignment: center;
+                            color: Look.fg.with-alpha(0.5);
+                            opacity: root.month-empty ? 1 : 0;
+                            animate opacity { duration: Motion.pop; }
+                        }
+                    }
+
+                    // -------------------------------------- list / today
+                    list-page := Rectangle {
+                        property <bool> here: root.page == "" && (root.view == "list" || root.compact);
+                        opacity: here ? 1 : 0;
+                        animate opacity { duration: Motion.move; easing: Ease.out; }
+                        visible: self.opacity > 0.01;
+                        y: (here ? 0px : 4px) * Motion.shift;
+                        animate y { duration: Motion.move; easing: Ease.out; }
+                        lf := Flickable {
+                            content-y <=> root.list-scroll;
+                            VerticalLayout {
+                                spacing: 2px;
+                                for r in root.rows: RowView {
+                                    r: r;
+                                    accent: root.tint.accent;
+                                    pick => { root.row-act("pick", r.id, "list"); keys.focus(); }
+                                    open => { root.row-act("open", r.id, "list"); }
+                                    check => { root.row-act("check", r.id, "list"); }
+                                    menu(x, y) => { root.row-menu(r.id, "list", self.absolute-position.x + x, self.absolute-position.y + y); }
+                                }
+                            }
+                        }
+                        VerticalLayout {
+                            alignment: center;
+                            spacing: 12px;
+                            opacity: root.rows.length == 0 ? 1 : 0;
+                            animate opacity { duration: Motion.pop; }
+                            visible: self.opacity > 0.01;
+                            Text { text: root.list-empty; font-size: 13px; color: Look.fg.with-alpha(0.55); horizontal-alignment: center; }
+                            HorizontalLayout { alignment: center; SheetButton { text: "+ " + @tr("New event"); accent: root.tint.accent; clicked => { root.header("add"); } } }
+                        }
+                    }
+
+                    // ------------------------------------------ settings
+                    if root.page == "settings": Appear {
+                        SettingsPage { rows: root.settings; accent: root.tint.accent; chose(id) => { root.setting(id); } }
+                    }
+                    // --------------------------------------------- trash
+                    if root.page == "trash": Appear {
+                        Flickable {
+                            VerticalLayout {
+                                spacing: 2px;
+                                for r in root.trash-rows: HorizontalLayout {
+                                    spacing: 6px;
+                                    RowView { horizontal-stretch: 1; r: r; accent: root.tint.accent; }
+                                    if r.kind == 1: SheetButton { text: @tr("Restore"); accent: root.tint.accent; clicked => { root.trash-act("restore", r.id); } }
+                                    if r.kind == 1: SheetButton { text: @tr("Delete"); danger: true; accent: root.tint.accent; clicked => { root.trash-act("purge", r.id); } }
+                                }
+                            }
+                        }
+                        if root.trash-rows.length == 0: Text { text: @tr("The trash is empty"); color: Look.fg.with-alpha(0.55); font-size: 13px; horizontal-alignment: center; vertical-alignment: center; }
+                    }
+                    // ---------------------------------------------- help
+                    if root.page == "help": Appear {
+                        DocPage { rows: root.help-rows; intro: root.help-intro; accent: root.tint.accent; chose(id) => { root.help-act(id); } }
+                    }
+
+                    // The calendar panel slides in from the right.
+                    cal-panel := Rectangle {
+                        width: min(250px, parent.width - 40px);
+                        x: root.cals-open && root.page == "" ? parent.width - self.width : parent.width + 8px;
+                        animate x { duration: Motion.move; easing: Ease.both; }
+                        visible: self.x < parent.width;
+                        border-radius: 14px;
+                        background: Look.paper(root.tint.top, root.tint.note).with-alpha(0.97);
+                        border-width: 1px;
+                        border-color: Look.edge;
+                        drop-shadow-blur: 12px;
+                        drop-shadow-color: #00000040;
+                        TouchArea {}
+                        VerticalLayout {
+                            padding: 8px;
+                            spacing: 2px;
+                            HorizontalLayout {
+                                height: 28px;
+                                Text { horizontal-stretch: 1; text: @tr("Calendars"); font-size: 12px; font-weight: 700; color: Look.fg.with-alpha(0.7); vertical-alignment: center; }
+                                HeadButton { icon: Icons.add; spoken: @tr("New calendar"); accent: root.tint.accent; clicked => { root.cal-act("add", ""); } }
+                            }
+                            for c[i] in root.cal-rows: CalRowView {
+                                c: c;
+                                sel: i == root.cal-sel;
+                                pick => { root.cal-sel = i; }
+                                toggle => { root.cal-act("toggle", c.id); }
+                                menu(x, y) => { root.cal-act("menu:" + (self.absolute-position.x + x) / 1px + ":" + (self.absolute-position.y + y) / 1px, c.id); }
+                            }
+                            Rectangle { height: 6px; }
+                            CalRowView { c: { id: "!holidays", name: @tr("Holidays"), accent: Look.danger-ink, shown: root.show-holidays, count: 0 }; toggle => { root.cal-act("toggle", "!holidays"); } }
+                            CalRowView { c: { id: "!todos", name: @tr("Task due dates"), accent: root.tint.accent, shown: root.show-todos, count: 0 }; toggle => { root.cal-act("toggle", "!todos"); } }
+                            Rectangle { vertical-stretch: 1; }
+                        }
+                    }
+                }
+            }
+
+            // The day pop-up (28 px rows), beside the picked cell.
+            if root.day-open: TouchArea { y: 40px; height: parent.height - 40px; clicked => { root.day-open = false; keys.focus(); } }
+            day-pop := Rectangle {
+                property <bool> shown: root.day-open && root.page == "";
+                property <int> pc: mod(max(0, root.day-cell), 7);
+                property <int> pr: floor(max(0, root.day-cell) / 7);
+                property <length> cw: (root.width - 16px) / 7;
+                width: min(300px, root.width - 24px);
+                height: min(root.height - 120px, dl.preferred-height + 16px);
+                x: max(12px, min(root.width - self.width - 12px, 8px + (pc + 1) * cw + 4px - (pc > 3 ? self.width + cw + 8px : 0px)));
+                y: max(80px, min(root.height - self.height - 12px, 110px + pr * (root.height - 140px) / 6));
+                opacity: shown ? 1 : 0;
+                animate opacity { duration: Motion.pop; easing: Ease.out; }
+                visible: self.opacity > 0.01;
+                border-radius: 14px;
+                background: Look.paper(root.tint.top, root.tint.note).with-alpha(0.98);
+                border-width: 1px;
+                border-color: Look.edge;
+                drop-shadow-blur: 14px;
+                drop-shadow-color: #00000050;
+                TouchArea {}
+                Flickable {
+                    x: 8px;
+                    y: 8px;
+                    width: parent.width - 16px;
+                    height: parent.height - 16px;
+                    content-height: dl.preferred-height;
+                    dl := VerticalLayout {
+                        y: (day-pop.shown ? 0px : -6px) * Motion.shift;
+                        animate y { duration: Motion.pop; easing: Ease.out; }
+                        spacing: 2px;
+                        Text { height: 26px; text: root.day-title; font-size: 13px; font-weight: 700; color: Look.fg; vertical-alignment: center; }
+                        for r in root.day-rows: RowView {
+                            r: r;
+                            accent: root.tint.accent;
+                            pick => { root.row-act("pick", r.id, "day"); keys.focus(); }
+                            open => { root.row-act("open", r.id, "day"); }
+                            check => { root.row-act("check", r.id, "day"); }
+                            menu(x, y) => { root.row-menu(r.id, "day", self.absolute-position.x + x, self.absolute-position.y + y); }
+                        }
+                        SheetButton { text: "+ " + @tr("New event this day"); accent: root.tint.accent; clicked => { root.day-open = false; root.header("add-day"); } }
+                    }
+                }
+            }
+
+            // Moving with V: a band says how to finish (under the header,
+            // clear of the toasts).
+            Rectangle {
+                y: 86px;
+                x: (root.width - self.width) / 2;
+                width: mt.preferred-width + 28px;
+                height: 32px;
+                border-radius: 16px;
+                background: root.tint.accent.with-alpha(0.85);
+                opacity: root.moving ? 1 : 0;
+                animate opacity { duration: Motion.pop; }
+                visible: self.opacity > 0.01;
+                mt := Text { text: root.moving-text; color: Look.on-solid; font-size: 12px; horizontal-alignment: center; vertical-alignment: center; }
+            }
+
+            // ------------------------------------------------ the sheet
+            Scrim { shown: root.sheet-open; clicked => { root.sheet-act("close"); } }
+            sheet := Rectangle {
+                width: root.compact ? root.width - 16px : min(380px, root.width - 60px);
+                height: root.height - 16px;
+                y: 8px;
+                x: root.sheet-open ? root.width - self.width - 8px : root.width + 12px;
+                animate x { duration: Motion.move; easing: Ease.out; }
+                visible: self.x < root.width;
+                border-radius: 18px;
+                background: Look.paper(root.tint.top, root.tint.note).with-alpha(0.985);
+                border-width: 1px;
+                border-color: Look.edge;
+                drop-shadow-blur: 18px;
+                drop-shadow-color: #00000060;
+                // No clicks while it slides away.
+                TouchArea { enabled: root.sheet-open; }
+                sheet-keys := FocusScope {
+                    width: parent.width;
+                    height: parent.height;
+                    key-pressed(e) => {
+                        if (e.text == Key.Escape) { root.sheet-act(root.s-scope ? "scope-cancel" : "close"); return accept; }
+                        if (root.s-scope && e.text == Key.Return) { root.sheet-act("scope-this"); return accept; }
+                        if (e.text.to-lowercase() == "u" || (e.modifiers.control && e.text.to-lowercase() == "z")) { root.key("undo"); return accept; }
+                        reject
+                    }
+                }
+                VerticalLayout {
+                    padding: 10px;
+                    spacing: 8px;
+                    // Heading row: title · state · ×.
+                    HorizontalLayout {
+                        height: 28px;
+                        spacing: 6px;
+                        Text { text: root.sheet-heading; font-size: 13px; font-weight: 700; color: Look.fg.with-alpha(0.75); vertical-alignment: center; }
+                        Text { horizontal-stretch: 1; text: root.s-state; font-size: 11px; color: root.s-unsaved ? Look.danger-ink : Look.fg.with-alpha(0.5); vertical-alignment: center; horizontal-alignment: right; animate color { duration: Motion.hover; } }
+                        if root.s-unsaved: SheetButton { text: @tr("Try again"); accent: root.tint.accent; clicked => { root.sheet-act("retry"); } }
+                        WindowButton {
+                            spoken: UiTxt.close + " (Esc)";
+                            accent: root.tint.accent;
+                            clicked => { root.sheet-act("close"); }
+                            Icon { x: 5px; y: 5px; width: 14px; height: 14px; d: Icons.close; fill: Look.fg.with-alpha(0.85); }
+                        }
+                    }
+                    // The scope row of a repeat (§5): this one (Enter) or all.
+                    Rectangle {
+                        height: root.s-scope ? 76px : 0px;
+                        animate height { duration: Motion.pop; easing: Ease.out; }
+                        clip: true;
+                        opacity: root.s-scope ? 1 : 0;
+                        animate opacity { duration: Motion.pop; }
+                        border-radius: 12px;
+                        background: root.tint.accent.with-alpha(0.18);
+                        VerticalLayout {
+                            padding: 8px;
+                            spacing: 6px;
+                            Text { text: @tr("This repeats. Change which ones?"); font-size: 12px; color: Look.fg; }
+                            HorizontalLayout {
+                                spacing: 6px;
+                                SheetButton { text: @tr("This one") + " ↵"; strong: true; accent: root.tint.accent; clicked => { root.sheet-act("scope-this"); } }
+                                SheetButton { text: @tr("All"); accent: root.tint.accent; clicked => { root.sheet-act("scope-all"); } }
+                                SheetButton { text: @tr("Cancel"); accent: root.tint.accent; clicked => { root.sheet-act("scope-cancel"); } }
+                            }
+                        }
+                    }
+                    // Changed outside while open.
+                    if root.s-conflict: Rectangle {
+                        height: 64px;
+                        border-radius: 12px;
+                        background: Look.danger-ink.with-alpha(0.15);
+                        VerticalLayout {
+                            padding: 8px;
+                            spacing: 6px;
+                            Text { text: @tr("Changed outside while open"); font-size: 12px; color: Look.fg; }
+                            HorizontalLayout {
+                                spacing: 6px;
+                                SheetButton { text: @tr("Show theirs"); accent: root.tint.accent; clicked => { root.sheet-act("conflict-theirs"); } }
+                                SheetButton { text: @tr("Keep mine"); accent: root.tint.accent; clicked => { root.sheet-act("conflict-mine"); } }
+                            }
+                        }
+                    }
+                    Flickable {
+                        vertical-stretch: 1;
+                        content-height: sc.preferred-height;
+                        sc := VerticalLayout {
+                            spacing: 8px;
+                            s-title-field := SheetField {
+                                text <=> root.s-title;
+                                placeholder: @tr("Title");
+                                edited(t) => { root.sheet-edit("title", t); }
+                                done => { root.sheet-act(root.s-scope ? "scope-this" : "close"); }
+                            }
+                            HorizontalLayout {
+                                height: 32px;
+                                spacing: 8px;
+                                Text { horizontal-stretch: 1; text: @tr("All day"); font-size: 13px; color: Look.fg; vertical-alignment: center; }
+                                VerticalLayout { alignment: center; Switch { on: root.s-all-day; accent: root.tint.accent; spoken: @tr("All day"); toggled => { root.sheet-act("all-day"); } } }
+                            }
+                            HorizontalLayout {
+                                spacing: 6px;
+                                SheetRow { horizontal-stretch: 1; icon: DayIcons.today; label: @tr("Starts"); value: root.s-start-date; clicked => { root.sheet-act("start-date"); } }
+                                if !root.s-all-day: SheetRow { width: 92px; label: ""; value: root.s-start-time; clicked => { root.sheet-act("start-time"); } }
+                            }
+                            HorizontalLayout {
+                                spacing: 6px;
+                                SheetRow { horizontal-stretch: 1; label: @tr("Ends"); value: root.s-end-date; clicked => { root.sheet-act("end-date"); } }
+                                if !root.s-all-day: SheetRow { width: 92px; label: ""; value: root.s-end-time; clicked => { root.sheet-act("end-time"); } }
+                            }
+                            if !root.s-all-day: HorizontalLayout {
+                                spacing: 6px;
+                                for c in root.s-lengths: Chip { text: c.label; on: c.on; accent: root.tint.accent; clicked => { root.sheet-act("len:" + c.id); } }
+                            }
+                            if root.s-cals.length > 1: HorizontalLayout {
+                                spacing: 6px;
+                                for c in root.s-cals: Chip { text: c.label; on: c.on; accent: c.accent; clicked => { root.sheet-act("cal:" + c.id); } }
+                            }
+                            SheetRow { icon: DayIcons.repeat; label: @tr("Repeat"); value: root.s-repeat; enabled: !root.s-repeat-locked; clicked => { root.sheet-act("repeat"); } }
+                            VerticalLayout {
+                                spacing: 4px;
+                                HorizontalLayout {
+                                    spacing: 6px;
+                                    VerticalLayout { alignment: center; Icon { width: 18px; height: 18px; d: DayIcons.bell; fill: Look.fg.with-alpha(0.6); } }
+                                    Text { text: @tr("Remind"); font-size: 12px; color: Look.fg.with-alpha(0.6); vertical-alignment: center; }
+                                }
+                                HorizontalLayout {
+                                    spacing: 6px;
+                                    for c in root.s-reminds: Chip { text: c.label; on: c.on; accent: root.tint.accent; clicked => { root.sheet-act("remind:" + c.id); } }
+                                }
+                                if root.s-remind-note != "": HorizontalLayout {
+                                    spacing: 6px;
+                                    Text { text: root.s-remind-note; font-size: 11px; color: Look.danger-ink; wrap: word-wrap; vertical-alignment: center; horizontal-stretch: 1; }
+                                    SheetButton { text: @tr("Start Clock"); accent: root.tint.accent; clicked => { root.sheet-act("start-clock"); } }
+                                }
+                            }
+                            SheetButton { text: root.s-more ? @tr("Less") : @tr("More"); accent: root.tint.accent; clicked => { root.s-more = !root.s-more; } }
+                            if root.s-more: VerticalLayout {
+                                spacing: 8px;
+                                SheetField { icon: DayIcons.place; text <=> root.s-place; placeholder: @tr("Place"); edited(t) => { root.sheet-edit("place", t); } }
+                                SheetField { multi: true; text <=> root.s-note; placeholder: @tr("Note"); edited(t) => { root.sheet-edit("note", t); } }
+                                SheetField { text <=> root.s-tags; placeholder: @tr("Tags (comma between)"); edited(t) => { root.sheet-edit("tags", t); } }
+                                if root.s-links != "": Text { text: root.s-links; font-size: 11px; color: Look.fg.with-alpha(0.6); wrap: word-wrap; }
+                                HorizontalLayout {
+                                    spacing: 6px;
+                                    if root.s-can-todo: SheetButton { text: @tr("Make a task"); accent: root.tint.accent; clicked => { root.sheet-act("todo"); } }
+                                    SheetButton { text: @tr("Duplicate"); accent: root.tint.accent; clicked => { root.sheet-act("duplicate"); } }
+                                    if !root.s-is-new: SheetButton { text: @tr("To the trash"); danger: true; accent: root.tint.accent; clicked => { root.sheet-act("delete"); } }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // The date picker and the time keypad.
+            if root.dp-open || root.tk-open: TouchArea { clicked => { root.dp-open = false; root.tk-open = false; root.refocus(); } }
+            dp := DatePicker {
+                x: (root.width - self.width) / 2;
+                y: max(44px, (root.height - self.height) / 2) + (root.dp-open ? 0px : -6px) * Motion.shift;
+                animate y { duration: Motion.pop; easing: Ease.out; }
+                opacity: root.dp-open ? 1 : 0;
+                animate opacity { duration: Motion.pop; easing: Ease.out; }
+                visible: self.opacity > 0.01;
+                cells: root.dp-cells;
+                title: root.dp-title;
+                weekdays: root.weekdays;
+                accent: root.tint.accent;
+                clear-text: @tr("Clear");
+                can-clear: root.dp-can-clear;
+                cursor <=> root.dp-cursor;
+                step(n) => { root.dp-step(n); }
+                pick(i) => { root.dp-pick(i); }
+                act(a) => { root.dp-act(a); }
+            }
+            tk := Rectangle {
+                width: 240px;
+                height: tkl.preferred-height + 20px;
+                x: (root.width - self.width) / 2;
+                y: max(44px, (root.height - self.height) / 2) + (root.tk-open ? 0px : -6px) * Motion.shift;
+                animate y { duration: Motion.pop; easing: Ease.out; }
+                opacity: root.tk-open ? 1 : 0;
+                animate opacity { duration: Motion.pop; easing: Ease.out; }
+                visible: self.opacity > 0.01;
+                border-radius: 14px;
+                background: Look.light ? #ffffff.with-alpha(0.97) : #1c1c24.with-alpha(0.96);
+                border-width: 1px;
+                border-color: Look.edge;
+                drop-shadow-blur: 14px;
+                drop-shadow-color: #00000050;
+                TouchArea {}
+                tk-keys := FocusScope {
+                    key-pressed(e) => {
+                        if (e.text == Key.Escape) { root.tk-key("cancel"); return accept; }
+                        if (e.text == Key.Return) { root.tk-key("ok"); return accept; }
+                        if (e.text == Key.Backspace) { root.tk-key("back"); return accept; }
+                        if (e.text >= "0" && e.text <= "9" && e.text.character-count == 1) { root.tk-key(e.text); return accept; }
+                        reject
+                    }
+                }
+                tkl := VerticalLayout {
+                    x: 10px;
+                    y: 10px;
+                    width: parent.width - 20px;
+                    spacing: 8px;
+                    Text { text: root.tk-title; font-size: 12px; color: Look.fg.with-alpha(0.6); horizontal-alignment: center; }
+                    Text { text: root.tk-text; font-size: 28px; font-weight: 300; color: Look.fg; horizontal-alignment: center; }
+                    TimeKeypad { accent: root.tint.accent; double-zero: true; key(k) => { root.tk-key(k); tk-keys.focus(); } }
+                    HorizontalLayout {
+                        spacing: 6px;
+                        SheetButton { horizontal-stretch: 1; text: @tr("Cancel"); accent: root.tint.accent; clicked => { root.tk-key("cancel"); } }
+                        SheetButton { horizontal-stretch: 1; text: "OK ↵"; strong: true; accent: root.tint.accent; clicked => { root.tk-key("ok"); } }
+                    }
+                }
+            }
+
+            ToastStack {
+                fade: root.fade;
+                toasts: root.toasts;
+                area-width: root.width;
+                area-height: root.height;
+                at-bottom: true;
+                action(id, a) => { root.toast-action(id, a); }
+            }
+
+            if root.glass-open: TouchArea { y: 40px; height: parent.height - 40px; clicked => { root.glass-open = false; keys.focus(); } }
+            ColourBar {
+                x: parent.width - self.width - 8px;
+                at-y: 42px;
+                tint: root.tint;
+                fade: root.fade;
+                open: root.glass-open;
+                tints: root.all-tints;
+                names: root.tint-names;
+                pick: root.tint-pick;
+                glass-alpha <=> root.glass-alpha;
+                chose(i) => { root.colour-chosen(i); }
+                alpha-chosen(a) => { root.alpha-chosen(a); }
+            }
+
+            if root.menu-open: TouchArea { y: 40px; height: parent.height - 40px; clicked => { root.menu-open = false; keys.focus(); } }
+            wmenu := WindowMenu {
+                tint: root.tint;
+                fade: root.fade;
+                open: root.menu-open;
+                current: root.view;
+                hi <=> root.menu-hi;
+                items: [
+                    { id: "add", icon: Icons.add, label: @tr("New event"), key: "N" },
+                    { id: "month", icon: DayIcons.month, label: @tr("Month"), key: "M", group: true },
+                    { id: "list", icon: DayIcons.agenda, label: @tr("List"), key: "A" },
+                    { id: "goto", icon: DayIcons.today, label: @tr("Go to a date"), key: "G" },
+                    { id: "cals", icon: DayIcons.cals, label: @tr("Calendars"), key: "C" },
+                    { id: "import", icon: Icons.upload, label: @tr("Import .ics"), key: "", group: true },
+                    { id: "trash", icon: Icons.delete, label: @tr("Trash"), key: "" },
+                    { id: "settings", icon: Icons.settings, label: @tr("Settings"), key: "Ctrl+," },
+                    { id: "help", icon: Icons.help, label: @tr("Help"), key: "F1" },
+                    { id: "quit", icon: Icons.close, label: @tr("Quit"), key: "", group: true },
+                ];
+                pick(id) => { root.menu-open = false; keys.focus(); root.menu-pick(id); }
+                dismiss => { root.menu-open = false; keys.focus(); }
+            }
+
+            if root.popup-open: TouchArea { clicked => { root.popup-open = false; } }
+            PopupMenu {
+                tint: root.tint;
+                fade: root.fade;
+                open: root.popup-open;
+                items: root.popup-items;
+                at-x: root.popup-x;
+                at-y: root.popup-y;
+                area-width: root.width;
+                area-height: root.height;
+                chose(id) => { root.popup-open = false; root.refocus(); root.popup-chose(id); }
+                dismiss => { root.popup-open = false; root.refocus(); }
+            }
+
+            Scrim { shown: root.confirm-id != ""; clicked => { root.confirm-chose(false); } }
+            confirm := ConfirmDialog {
+                tint: root.tint;
+                fade: root.fade;
+                open: root.confirm-id != "";
+                danger: root.confirm-danger;
+                title: root.confirm-title;
+                text: root.confirm-text;
+                yes <=> root.confirm-yes;
+                area-width: root.width;
+                area-height: root.height;
+                chose(y) => { root.confirm-chose(y); }
+            }
+
+            KeyTooltip { tint: root.tint; fade: root.fade; area-width: root.width; area-height: root.height; }
+        }
+    }
+}

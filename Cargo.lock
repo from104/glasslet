@@ -1582,10 +1582,13 @@ dependencies = [
 name = "glasslet-cli"
 version = "0.3.0"
 dependencies = [
+ "glasslet-cal-core",
  "glasslet-calc-core",
  "glasslet-clock-core",
+ "glasslet-day-core",
  "glasslet-memo-core",
  "glasslet-shell",
+ "jiff",
  "serde_json",
  "ureq",
 ]
@@ -1595,6 +1598,7 @@ name = "glasslet-clock"
 version = "0.3.0"
 dependencies = [
  "glasslet-clock-core",
+ "glasslet-day-core",
  "glasslet-memo-core",
  "glasslet-shell",
  "glasslet-ui",

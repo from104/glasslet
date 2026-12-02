@@ -9,6 +9,9 @@ rust-version.workspace = true
 [dependencies]
 glasslet-calc-core = { path = "../glasslet-calc-core" }
 glasslet-clock-core = { path = "../glasslet-clock-core" }
+glasslet-cal-core = { path = "../glasslet-cal-core" }
+glasslet-day-core = { path = "../glasslet-day-core" }
+jiff = { version = "0.2", default-features = false, features = ["std", "tz-system", "tzdb-zoneinfo", "tzdb-bundle-platform"] }
 glasslet-memo-core = { path = "../glasslet-memo-core" }
 glasslet-shell = { path = "../glasslet-shell", default-features = false }
 serde_json = { version = "1.0.154", default-features = false, features = ["std"] }

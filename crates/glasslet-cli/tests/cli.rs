@@ -326,3 +326,77 @@ fn clock_lunar_and_holidays() {
     let h: Value = serde_json::from_slice(&clock(t.path(), &["--json", "holidays", "--year", "2026"]).stdout).unwrap();
     assert!(h.as_array().unwrap().iter().any(|x| x["date"] == "2026-06-03"));
 }
+
+fn json(o: &Output) -> Value {
+    serde_json::from_str(&stdout(o)).unwrap_or_else(|e| panic!("not JSON ({e}): {}", stdout(o)))
+}
+
+#[test]
+fn day_add_ls_edit_rm_restore() {
+    let t = TempDir::new("day-crud");
+    let d = t.path();
+    let o = run(d, &["--json", "day", "add", "팀 회의", "--at", "2030-01-10 15:00", "--for", "1h", "--days", "thu", "--remind", "-10m", "--tag", "주간"]);
+    assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+    let v = json(&o);
+    let uid = v["item"]["id"].as_str().unwrap().to_string();
+    assert!(v["item"]["start"].as_str().unwrap().starts_with("2030-01-10T15:00:00"));
+    // Weekly: three Thursdays in the window, `end` exclusive, ids with occurrences.
+    let v = json(&run(d, &["--json", "day", "ls", "--from", "2030-01-01", "--to", "2030-01-24"]));
+    let items = v["items"].as_array().unwrap();
+    assert_eq!(items.len(), 3);
+    assert_eq!(items[0]["id"], format!("{uid}@2030-01-10T15:00"));
+    assert!(items[0]["cal"]["name"].as_str().is_some());
+    // Skip one, move one (this only), rename all.
+    assert!(run(d, &["day", "skip", &format!("{uid}@2030-01-17T15:00")]).status.success());
+    assert!(run(d, &["day", "mv", &format!("{uid}@2030-01-24T15:00"), "--at", "2030-01-24 17:00"]).status.success());
+    assert!(run(d, &["day", "edit", &uid[..12], "--title", "주간 회의"]).status.success());
+    let v = json(&run(d, &["--json", "day", "ls", "--from", "2030-01-01", "--to", "2030-01-24"]));
+    let titles: Vec<&str> = v["items"].as_array().unwrap().iter().map(|i| i["title"].as_str().unwrap()).collect();
+    assert_eq!(titles, vec!["주간 회의", "주간 회의"]);
+    assert!(v["items"][1]["start"].as_str().unwrap().starts_with("2030-01-24T17:00"));
+    // Trash and back.
+    assert!(run(d, &["day", "rm", &uid]).status.success());
+    assert_eq!(json(&run(d, &["--json", "day", "ls", "--from", "2030-01-01", "--to", "2030-01-24"]))["items"].as_array().unwrap().len(), 0);
+    assert!(run(d, &["day", "restore", &uid]).status.success());
+    assert_eq!(json(&run(d, &["--json", "day", "ls", "--from", "2030-01-01", "--to", "2030-01-24"]))["items"].as_array().unwrap().len(), 2);
+}
+
+#[test]
+fn day_all_day_ends_and_quick() {
+    let t = TempDir::new("day-quick");
+    let d = t.path();
+    let v = json(&run(d, &["--json", "day", "add", "여행", "--at", "2030-12-24", "--to", "2030-12-26"]));
+    assert_eq!(v["item"]["start"], "2030-12-24");
+    assert_eq!(v["item"]["end"], "2030-12-27");
+    let o = run(d, &["--json", "day", "quick", "--dry-run", "2030-03-05 14:00 치과 30분 @병원 #건강"]);
+    assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+    let v = json(&o);
+    assert_eq!(v["item"]["title"], "치과");
+    assert!(v["item"]["start"].as_str().unwrap().starts_with("2030-03-05T14:00"));
+    assert!(v["item"]["end"].as_str().unwrap().starts_with("2030-03-05T14:30"));
+    // An ambiguous hour: a note by default, exit 2 with --strict.
+    let o = run(d, &["day", "add", "x", "--at", "2030-03-05 3시", "--dry-run"]);
+    assert!(o.status.success());
+    assert!(String::from_utf8_lossy(&o.stderr).contains("read as"));
+    assert_eq!(run(d, &["day", "--strict", "add", "x", "--at", "2030-03-05 3시", "--dry-run"]).status.code(), Some(2));
+    // Usage errors are 2, a missing id is 1.
+    assert_eq!(run(d, &["day", "add", "x"]).status.code(), Some(2));
+    assert_eq!(run(d, &["day", "show", "nope"]).status.code(), Some(1));
+}
+
+#[test]
+fn day_import_and_agenda() {
+    let t = TempDir::new("day-import");
+    let d = t.path();
+    let ics = "BEGIN:VCALENDAR\nBEGIN:VEVENT\nUID:a@google.com\nSUMMARY:Imported\nDTSTART;TZID=Asia/Seoul:20301203T150000\nDTEND;TZID=Asia/Seoul:20301203T160000\nATTENDEE:mailto:k@x\nEND:VEVENT\nEND:VCALENDAR\n";
+    let o = run_stdin(d, &["--json", "day", "import", "-"], ics);
+    assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+    assert_eq!(json(&o)["added"], 1);
+    let v = json(&run(d, &["--json", "agenda", "--from", "2030-12-01", "--to", "2030-12-31", "--holidays"]));
+    let kinds: Vec<&str> = v["items"].as_array().unwrap().iter().map(|i| i["kind"].as_str().unwrap()).collect();
+    assert!(kinds.contains(&"event"));
+    assert!(kinds.contains(&"holiday"));
+    let v = json(&run(d, &["--json", "day", "doctor"]));
+    assert_eq!(v["events"], 1);
+    assert_eq!(v["conflicts"].as_array().unwrap().len(), 0);
+}

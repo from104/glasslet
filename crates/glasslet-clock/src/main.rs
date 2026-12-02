@@ -60,6 +60,10 @@ pub struct App {
     pub others_seen: Vec<Option<SystemTime>>,
     pub acks: Vec<Ack>,
     pub device: String,
+    /// Day's reminders need writing again (a Day reminder was answered),
+    /// and the day they were last written (once a day). CONTRACT §10.2.
+    pub day_sync_due: bool,
+    pub day_synced_on: i64,
     pub world: Vec<String>,
     pub presets: Vec<i64>,
 
@@ -152,6 +156,11 @@ impl App {
         self.acks.retain(|a| a.key != key);
         self.acks.push(Ack { key: key.into(), state: state.into(), when: now, until });
         self.save_acks();
+        // A Day reminder answered for good: Day writes its next one (Day may
+        // be closed, so Clock asks Day's core; CONTRACT §5, §10.2).
+        if key.starts_with("day:") && matches!(state, "done" | "dismissed" | "missed") {
+            self.day_sync_due = true;
+        }
     }
 
     /// Anything that would be lost by quitting (asked once before quit).
@@ -328,6 +337,8 @@ fn beat(app: &Shared) {
         ring::alarm_fired(app, f, now);
     }
 
+    day_sync(app, now);
+
     // Other apps' reminders and snoozes.
     ring::others_due(app, now);
     ring::snoozes_due(app, now);
@@ -431,6 +442,31 @@ fn reload_if_changed(app: &Shared, now: i64) {
         }
         drop(a);
         view::refresh_alarms(app);
+    }
+}
+
+/// Writes Day's reminders again after a Day reminder was answered and once
+/// a day, so a repeating event keeps reminding while Day is closed.
+fn day_sync(app: &Shared, now: i64) {
+    let today = now.div_euclid(86_400_000);
+    let due = {
+        let a = app.borrow();
+        a.day_sync_due || a.day_synced_on != today
+    };
+    if !due {
+        return;
+    }
+    {
+        let mut a = app.borrow_mut();
+        a.day_sync_due = false;
+        a.day_synced_on = today;
+    }
+    // Only when Day has data here; never makes Day's folders.
+    if let Some(roots) = glasslet_day_core::Roots::resolve(None)
+        && roots.day.is_dir()
+        && let Err(e) = glasslet_day_core::reminders::sync(&roots, now)
+    {
+        eprintln!("glasslet-clock: Day reminders: {e}");
     }
 }
 
@@ -618,6 +654,8 @@ fn main() -> Result<(), slint::PlatformError> {
         others_seen: Vec::new(),
         acks,
         device,
+        day_sync_due: true,
+        day_synced_on: 0,
         world,
         presets,
         ui,

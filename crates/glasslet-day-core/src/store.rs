@@ -41,18 +41,33 @@ impl Roots {
     /// `<data>/glasslet/day`. A scratch `GLASSLET_CONFIG_DIR` moves the
     /// reminders and state folders too, so a test never rings the real Clock.
     pub fn resolve(data_dir: Option<&Path>) -> Option<Roots> {
-        let data = data_dir.map(Path::to_path_buf).or_else(glasslet_shell::paths::data_root)?;
-        let state = glasslet_shell::paths::state_root()?.join("day");
+        Roots::resolve_with(None, data_dir)
+    }
+
+    /// [`Roots::resolve`] with the CLI's `--config-dir` (its `data/` and
+    /// `state/` then hold the data and the lock, as for Clock).
+    pub fn resolve_with(config_dir: Option<&Path>, data_dir: Option<&Path>) -> Option<Roots> {
+        let config = glasslet_shell::paths::config_root_or(config_dir)?;
+        let data = match data_dir {
+            Some(d) => d.to_path_buf(),
+            None if config_dir.is_some() => config.join("data"),
+            None => glasslet_shell::paths::data_root()?,
+        };
+        let state = if config_dir.is_some() && std::env::var_os("GLASSLET_STATE_DIR").is_none() {
+            config.join("state")
+        } else {
+            glasslet_shell::paths::state_root()?
+        };
         let day = if let Some(d) = std::env::var_os("GLASSLET_DAY_DIR") {
             PathBuf::from(d)
-        } else if let Some(d) = data_dir {
-            d.join("day")
-        } else if let Some(d) = setting_data_dir() {
+        } else if data_dir.is_some() || config_dir.is_some() {
+            data.join("day")
+        } else if let Some(d) = setting_data_dir(&config) {
             d
         } else {
             data.join("day")
         };
-        Some(Roots { day, state, reminders: glasslet_shell::reminders::dir(&data) })
+        Some(Roots { day, state: state.join("day"), reminders: glasslet_shell::reminders::dir(&data) })
     }
 
     /// Everything under one folder (tests and scratch runs).
@@ -62,8 +77,8 @@ impl Roots {
 }
 
 /// The `data_dir` from `<config>/day/settings.json`.
-fn setting_data_dir() -> Option<PathBuf> {
-    let f = glasslet_shell::paths::config_root()?.join("day/settings.json");
+fn setting_data_dir(config: &Path) -> Option<PathBuf> {
+    let f = config.join("day/settings.json");
     let v: Value = serde_json::from_str(&fs::read_to_string(f).ok()?).ok()?;
     v.get("data_dir").and_then(Value::as_str).filter(|s| !s.is_empty()).map(PathBuf::from)
 }
@@ -544,7 +559,14 @@ impl Store {
     pub fn cal_add(&mut self, name: &str, tint: &str) -> Result<String, WriteError> {
         let _l = self.lock()?;
         let tint = glasslet_shell::tint::canonical(tint).unwrap_or("azalea").to_string();
-        let id = format!("cal-{}", glasslet_shell::id::new()[..8].to_lowercase());
+        // The id's tail is its random part (the head is the time).
+        let mut id;
+        loop {
+            id = format!("cal-{}", glasslet_shell::id::new()[18..].to_lowercase());
+            if !self.roots().day.join(&id).exists() && self.cal(&id).is_none() {
+                break;
+            }
+        }
         let order = self.cals.iter().map(|c| c.order).max().map_or(0, |o| o + 1);
         let c = Calendar { id: id.clone(), name: name.trim().to_string(), tint, order, dir: self.roots().day.join(&id) };
         Self::write_cal_meta(&c)?;
@@ -832,6 +854,24 @@ impl Store {
 
 /// The whole series takes the change (DAY-DESIGN §16 "모든 회차").
 fn apply_all(e: &mut Event, ch: &Change) {
+    // Changed occurrences follow a field they did not change on their own.
+    for o in &mut e.overrides {
+        if let Some(t) = &ch.title
+            && o.title == e.title
+        {
+            o.title = t.clone();
+        }
+        if let Some(x) = &ch.location
+            && o.location == e.location
+        {
+            o.location = x.clone();
+        }
+        if let Some(x) = &ch.note
+            && o.note == e.note
+        {
+            o.note = x.clone();
+        }
+    }
     if let Some(t) = &ch.title {
         e.title = t.clone();
     }

@@ -6,6 +6,7 @@
 mod calc;
 mod cli;
 mod clock;
+mod day;
 
 use cli::{EXIT_OK, CliError, extract_global_opts, init_console, is_help, print_err};
 
@@ -20,9 +21,11 @@ Usage:
 Apps:
   calc                     64-digit calculator, units, currency, radix, history, memory
   clock                    alarms, timers, stopwatches, lunar dates, holidays
+  day                      calendar: events, repeats, quick add, .ics import
+  agenda                   events and Todo due dates in one list
 
 Planned Suite apps:
-  memo, todo, day          Added alongside each Suite app
+  memo, todo               Added alongside each Suite app
 
 Global options:
       --json               Machine-readable JSON output
@@ -70,7 +73,9 @@ fn main() {
     let res = match args[0].as_str() {
         "calc" => calc::run(&args[1..], &opts),
         "clock" => clock::run(&args[1..], &opts),
-        planned @ ("memo" | "todo" | "day") => Err(CliError::err(format!(
+        "day" => day::run(&args[1..], &opts),
+        "agenda" => day::agenda(&args[1..], &opts),
+        planned @ ("memo" | "todo") => Err(CliError::err(format!(
             "'{planned}' is not yet implemented (planned in Glasslet Suite)"
         ))),
         other => Err(CliError::usage(format!(

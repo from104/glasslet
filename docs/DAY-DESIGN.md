@@ -209,7 +209,7 @@ Memo의 "메모 하나 = 파일 하나"와 같은 생각이고 계약 2절 "id =
 <state>/day/                     # 이 PC만: lock, instance.lock, inbox/, index.json, window.json
 ```
 - 파일 이름은 만들 때의 안전한 이름(새 것은 ULID, 가져온 것은 UID를 쓸 수 있는 글자로). 진짜 id는 파일 안 UID.
-- 설정(이 PC): `~/.config/glasslet/day/settings.json`(보기, 숨긴 캘린더, 표시, `data_dir`). 창 상태는 `<state>/day/window.json`.
+- 설정(이 PC): `~/.config/glasslet/day/settings.json`(보기, 숨긴 캘린더, 표시, `data_dir`). 창 상태는 `<state>/day/window.json`(데이터 폴더 경로 검사에서 뺌).
 
 ### 14.3 일정 파일
 ```
@@ -298,7 +298,7 @@ END:VCALENDAR
 ## 18. 알림(Clock이 울린다, 계약 5·10.2절)
 - 저장은 일정의 VALARM(상대값). `reminders/day.json`에는 절대 시각만. 쓰는 코드는 **day-core `reminders::sync()` 하나**.
 - 부르는 때: 일정을 쓸 때마다(GUI·CLI·Todo의 "시간 잡기", 같은 잠금 안), Day가 켜질 때, **Clock이 그 회차의 최종 ack를 쓴 뒤와 하루 한 번**(Clock은 day-core를 링크).
-- 쓰는 것: 일정 × 알림마다 **다음 회차** + **끝나지 않은 지난 항목**. 지난 항목은 (1) 그 회차가 아직 열려 있고(안 지움·안 옮김) 알림 값이 그대로, (2) **모든 기기의** `acks/*.json`(읽기만)에 그 회차의 최종 ack `done|dismissed`가 없음, (3) `at`+24시간 안일 때만 남긴다(계약 10.2). 그래서 다시 알림·놓친 알람 표시가 sync로 지워지지 않는다. 출력은 정렬해 결정적, 내용이 같으면 쓰지 않는다. 자기 `day.json`의 동기화 충돌 사본은 지운다.
+- 쓰는 것: 일정 × 알림마다 **다음 회차** + **끝나지 않은 지난 항목**. 지난 항목은 (1) 그 회차가 아직 열려 있고(안 지움·안 옮김) 알림 값이 그대로, (2) `at`+24시간 안이면 ack와 상관없이 남긴다(계약 10.2, acks는 읽지 않음: 키가 살아 있어야 Clock이 닫음·다시 알림 ack를 지우지 않는다). 그래서 다시 알림·놓친 알람 표시가 sync로 지워지지 않는다. 출력은 정렬해 결정적, 내용이 같으면 쓰지 않는다. 자기 `day.json`의 동기화 충돌 사본은 지운다.
 - 항목 id `<uid>@<rid>#-10m`(회차 + 상대값, 순번 없음). `open.id` = `<uid>@<rid>`(계약 5절), `open {"app":"day","id":"<uid>@<rid>"}`, `actions ["open"]`, note = 시각·장소 한 줄.
 - 항목에 `rrule`은 넣지 않는다(계약 5·10.2). 반복이 이어지는 것은 Clock이 부르는 sync 덕분이다.
 - 울림 창 "열기" → Day 수신함 `open`(꺼져 있으면 `glasslet-day --open -- <id>`) → 그 날로 가서 시트를 연다.
@@ -383,7 +383,7 @@ agenda [--today|--week|--from --to] [--holidays] [--json]   일정 + 할일 마�
 - 충돌 사본·같은 UID 감지, 휴지통 `X-GLASSLET-DELETED`와 30일 비움, 캘린더 이름 바꾸기가 폴더를 안 바꿈, khal `color` → 틴트.
 - 가져오기: 구글·Thunderbird·Apple 표본(UID `@`, VTIMEZONE, VALARM), SEQUENCE로 새 것만, 나쁜 UID 교체·되돌림, 왕복.
 - 빠른 추가: 한·영 문장 표, `@`·`#`·따옴표, 1~6시 규칙, 칩 ×.
-- 알림: 항목 id `#-10m`, 지난 미완 항목 유지, 내용 같으면 안 씀, 충돌 사본 지움, 항목에 rrule 없음, 모든 기기 acks 읽기·지난 항목 세 조건(옮긴·지운 회차, 바뀐 알림 값 제외), Clock 최종 ack 뒤 sync로 예외 시리즈 다음 회차, 휴지통·되돌리기.
+- 알림: 항목 id `#-10m`, 지난 미완 항목 유지, 내용 같으면 안 씀, 충돌 사본 지움, 항목에 rrule 없음, 지난 항목 두 조건(옮긴·지운 회차, 바뀐 알림 값 제외), 닫은 알림 뒤 다른 쓰기가 와도 되살아나지 않음, Clock 최종 ack 뒤 sync로 예외 시리즈 다음 회차, 휴지통·되돌리기.
 - 성능: 22절 목표(릴리스), 색인 공유.
 - CLI: 모든 명령 `--json` 스냅샷, 종료 0/1/2, `--strict`, `agenda` 순서와 `--holidays`.
 - UI(헤드리스 sway, CLAUDE.md 방법, `GLASSLET_CONFIG_DIR`·`GLASSLET_DAY_DIR`·`GLASSLET_TODO_DIR`·`GLASSLET_STATE_DIR`은 임시): 월·목록·오늘판(1.5차 주·일) × 라이트·다크 × 한·영, 그날 목록 팝업, 시트·범위 줄·공용 시트, 처음 켤 때·빈 달, 키 전부 한 번의 `wtype`, `wtype -M ctrl|shift|alt`, `tools/vp/vp`로 칸 클릭·끌기, 28 px 측정, 자정 넘김(시계 주입), `grim` 중간 프레임, `GLASSLET_SYSTEM_MOTION=reduce`. 실제 GNOME·고정 키·Windows는 "미확인".

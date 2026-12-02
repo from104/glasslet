@@ -127,7 +127,7 @@
 
 ### 9.2 Clock 알림 (계약 5절, 10.2·10.3)
 - `reminders/todo.json`은 **todo-core `reminders::sync()` 한 함수만** 쓴다. GUI·CLI가 데이터를 쓸 때마다 같은 잠금 안에서, Clock이 그 회차의 **최종 ack를 쓴 뒤**와 하루 한 번.
-- sync가 쓰는 것: 할일마다 **열린 회차의 알림 하나**(반복이든 아니든 지금 열린 회차만, 앞날 회차는 쓰지 않음) + **끝나지 않은 지난 항목**. 지난 항목은 (1) 그 회차가 아직 열려 있고(안 끝남·안 지움) 알림 값이 그대로이며 (2) **어느 기기의** `acks/*.json`에도 그 회차의 최종 ack(`done|dismissed`)가 없고 (3) `at`+24시간 안일 때만 남는다. 24시간이 지나면 빠진다. acks는 모든 기기 것을 읽기만(계약 10.2).
+- sync가 쓰는 것: 할일마다 **열린 회차의 알림 하나**(반복이든 아니든 지금 열린 회차만, 앞날 회차는 쓰지 않음) + **끝나지 않은 지난 항목**. 지난 항목은 (1) 그 회차가 아직 열려 있고(안 끝남·안 지움) 알림 값이 그대로이며 (2) `at`+24시간 안이면 ack와 상관없이 남는다. 24시간이 지나면 빠진다. sync는 acks를 읽지 않는다(계약 10.2).
 - 항목: `{"v":1,"id":"<id>@<회차>#-10m","at":"…","title":"…","open":{"app":"todo","id":"<id>@<회차>"},"actions":["done","open"]}`. 새 필드는 없다. `at`은 떠 있는 마감 + 상대값을 **sync 순간의 현지 시간대**로 절대 시각으로 바꾼 것(15절). `rrule`은 넣지 않는다(계약 5절).
 - 출력은 정렬된 결정적 내용, 같으면 쓰지 않는다. 자기 파일의 동기화 충돌 사본은 sync가 지운다(파생 값).
 - Clock 울림 창 "완료" → Clock이 `open.id`를 `id::split`으로 나눠 `done(id, expect_due = 회차)`를 직접 부르고 ack `done`도 남긴다. 직접 `done`은 같은 쓰기에서 ack 키를 `<state>/todo/acked.json`에 남긴다.
@@ -329,7 +329,7 @@ todo doctor                          경로, 잠금, 충돌 사본, .bad, remind
 - **떠 있는 시각 → 절대 시각**(알림 `at`, "지남" 판정): `jiff`(`tz-system`, Clock core가 이미 쓰는 같은 판·기능)로 현지 시간대 규칙을 읽어 바꾼다. 서머타임 틈의 없는 시각은 앞으로 밀고, 겹친 시각은 앞의 것(jiff `compatible`). shell `time::local_offset_secs`는 순간 → 오프셋만 알아 거꾸로 바꾸기에 틈·겹침을 못 다루므로 쓰지 않는다. Clock·CLI는 이미 jiff를 링크하고, Todo 앱에 더해지는 크기는 재서 기록.
 - `glasslet-todo`(앱): Slint UI, 1초 mtime 확인, 수신함, `glasslet-day-core`(시간 잡기, `links_to`), `glasslet-memo-core`(메모 고르기·만들기).
 - **공용 0차**(계약 10.8, 먼저 착수하는 앱의 첫 단계): cal-core `parse_when`·`parse_span`·`phrase::relative` / shell `id`(ULID), `search`(Memo core에서 옮김), 잠금 위치 `<state>` / ui `DatePicker`, 반복 시트(Clock에서 꺼냄), md 렌더 부품(Memo 앱에서 꺼냄) / Clock: 두 core 링크, sync 호출, `done(id, expect_due)` 호출.
-- 새 의존성 없음(`notify`도 쓰지 않음, 13.2).
+- 새 의존성 없음(`notify`도 쓰지 않음, 13.2). `jiff`는 트리에 이미 있다(clock-core와 같은 판·기능, 13.5); Todo 앱 크기 증가는 재서 기록.
 - 크기: 기준은 지금 Memo 릴리스 약 16.0 MB. `target/release/glasslet-todo` 목표는 그 + 0.5 MB 안. Clock이 todo-core를 링크해 늘어난 크기도 재서 기록. 글꼴을 더하지 않는다.
 
 ### 15.1 구현 전 작은 시험 (Slint, 저장소에 아직 쓴 적 없음)
@@ -354,7 +354,7 @@ todo doctor                          경로, 잠금, 충돌 사본, .bad, remind
 - 모든 문자열 `@tr` + `strings.tsv`(ko·en). 날짜·요일·상대 문구는 언어와 `date_style`·`week_start`·12/24시간(`shared.json`). 빠른 추가는 한·영 말을 둘 다 받는다.
 
 ## 18. 시험
-- **core 단위**: 형식 왕복과 `v` 고정, 모르는 필드 보존, 분수 순서 키, 보기 경계(자정, 시각 있는/없는 마감, 시간대를 바꿔 평가), 반복 진행(`due`/`done`, 밀린 회차, 일찍 끝냄, `UNTIL`/`COUNT`, 말일, 음력), `done`/`undone(id, expect_due)` 어긋남은 그대로, `undone_at`·`done_at` 합치기, 되살리기로 회차 되돌림, 빠른 추가 기호(`@ㅇㅁ`, `#태그` 여러 개, `끝!`, 따옴표, 1~6시 오후 규칙), `reminders::sync()`(모든 기기 acks 읽기, 지난 미완료 24시간 유지·조건 하나라도 어긋나면 빠짐, 같으면 안 씀, `rrule` 없음, 항목 id·`open.id` 모양), 서머타임 틈·겹침, `<state>` 색인의 데이터 폴더 경로가 다르면 다시 만듦, `links_to` 범위, `.done.json` 먼저 쓰기와 id 합집합, `apply_acks` 멱등(같은 키 두 번, 직접 `done` 뒤 같은 ack), 읽기는 파일을 바꾸지 않음(mtime 그대로), 잠금 안 다시 읽기 어긋남, 옮기기 중 죽음 → 보이는 것은 하나, 충돌 사본 감지, 합치기 표 줄마다, 7일 지난 완료 → `.done.json`, 휴지통 30일, 두 프로세스 잠금 경합.
+- **core 단위**: 형식 왕복과 `v` 고정, 모르는 필드 보존, 분수 순서 키, 보기 경계(자정, 시각 있는/없는 마감, 시간대를 바꿔 평가), 반복 진행(`due`/`done`, 밀린 회차, 일찍 끝냄, `UNTIL`/`COUNT`, 말일, 음력), `done`/`undone(id, expect_due)` 어긋남은 그대로, `undone_at`·`done_at` 합치기, 되살리기로 회차 되돌림, 빠른 추가 기호(`@ㅇㅁ`, `#태그` 여러 개, `끝!`, 따옴표, 1~6시 오후 규칙), `reminders::sync()`(acks 안 읽음, 닫은 알림 뒤 다른 쓰기에도 되살아나지 않음, 지난 미완료 24시간 유지·조건 하나라도 어긋나면 빠짐, 같으면 안 씀, `rrule` 없음, 항목 id·`open.id` 모양), 서머타임 틈·겹침, `<state>` 색인의 데이터 폴더 경로가 다르면 다시 만듦, `links_to` 범위, `.done.json` 먼저 쓰기와 id 합집합, `apply_acks` 멱등(같은 키 두 번, 직접 `done` 뒤 같은 ack), 읽기는 파일을 바꾸지 않음(mtime 그대로), 잠금 안 다시 읽기 어긋남, 옮기기 중 죽음 → 보이는 것은 하나, 충돌 사본 감지, 합치기 표 줄마다, 7일 지난 완료 → `.done.json`, 휴지통 30일, 두 프로세스 잠금 경합.
 - **CLI**: 명령마다 `--json` 스냅샷, 종료 코드 0/1/2, `--strict`, `batch` 전부 또는 없음, id 앞부분 모호함, `add -`, 스크래치 `GLASSLET_TODO_DIR`. Windows CI에서도 core·CLI.
 - **헤드리스 UI**(CLAUDE.md 방식, 스크래치 `GLASSLET_CONFIG_DIR`·`GLASSLET_TODO_DIR`): `wtype`으로 `보고서 내일 3시 @업무 #보고` → 칩과 줄, `Space` → 중간 프레임 `grim`으로 접힘, `V`·`Alt+↑`(`wtype -M alt`)로 순서, `Delete` → 토스트 → `U`, `/` 초성 검색, `Q` 작은 창, `GLASSLET_SYSTEM_LOOK=light|dark`, `GLASSLET_SYSTEM_MOTION=reduce`, 한·영. 끌기는 `tools/vp/vp`.
 - **연동**: 다른 프로세스가 `done`을 쓴 뒤 1초 안에 GUI가 다시 읽는지, `reminders/todo.json` 내용, Clock 수신함 `timer.start`(`dur_ms`), 헤드리스 sway에서 Clock과 같이 띄워 울림 창 "완료".

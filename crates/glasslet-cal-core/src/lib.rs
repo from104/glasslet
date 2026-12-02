@@ -11,6 +11,7 @@ pub mod lunar;
 mod lunar_table;
 mod phrase;
 pub mod rule;
+pub mod when;
 
 use std::fmt;
 

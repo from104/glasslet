@@ -1,0 +1,16 @@
+[package]
+name = "glasslet-day-core"
+description = "Glasslet Day core: vdir calendars of .ics files, repeats and exceptions, quick add, reminders for Clock"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+glasslet-cal-core = { path = "../glasslet-cal-core" }
+glasslet-shell = { path = "../glasslet-shell", default-features = false }
+# 초성 matching of calendar names (the same search Memo and Clock use).
+glasslet-memo-core = { path = "../glasslet-memo-core" }
+serde_json = { version = "1.0.154", default-features = false, features = ["std"] }
+# Same features as glasslet-clock-core (one copy in the binaries).
+jiff = { version = "0.2", default-features = false, features = ["std", "tz-system", "tzdb-zoneinfo", "tzdb-bundle-platform"] }

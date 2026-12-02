@@ -1,0 +1,1131 @@
+//! The data folder: calendars as folders, one .ics per event (vdir),
+//! the trash, conflict copies, and every write (DAY-DESIGN §14).
+//!
+//! Rules (DAY-TODO-CONTRACT §1, §10.1):
+//! - Reading never writes.
+//! - A write takes the lock `<state>/day/.lock` (outside the synced folder),
+//!   reads the file again, and writes only when it is still what was read
+//!   (mtime, size, hash); otherwise [`WriteError::Changed`].
+//! - Every write ends with [`crate::reminders::sync`] inside the same lock.
+
+use std::collections::hash_map::DefaultHasher;
+use std::fs;
+use std::hash::{Hash, Hasher};
+use std::io;
+use std::path::{Path, PathBuf};
+use std::time::{Duration, SystemTime};
+
+use glasslet_cal_core::Date;
+use glasslet_cal_core::rule::{LunarRule, Rule};
+use glasslet_shell::paths::{DirLock, write_atomic};
+use serde_json::{Value, json};
+
+use crate::event::{Event, Moment, Override, Remind, read, write};
+use crate::expand::{self, Occurrence};
+use crate::time::{Wall, Zone, from_ms, ics_wall};
+
+/// Where Day's files live.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Roots {
+    /// The data folder (calendars).
+    pub day: PathBuf,
+    /// This PC only: the lock, the inbox, window state (`<state>/day`).
+    pub state: PathBuf,
+    /// The Suite's reminders folder (`<data>/reminders`).
+    pub reminders: PathBuf,
+}
+
+impl Roots {
+    /// The folders for this run (DAY-DESIGN §2): `GLASSLET_DAY_DIR`, else
+    /// `<data_dir>/day` (CLI `--data-dir`), else the `data_dir` setting, else
+    /// `<data>/glasslet/day`. A scratch `GLASSLET_CONFIG_DIR` moves the
+    /// reminders and state folders too, so a test never rings the real Clock.
+    pub fn resolve(data_dir: Option<&Path>) -> Option<Roots> {
+        let data = data_dir.map(Path::to_path_buf).or_else(glasslet_shell::paths::data_root)?;
+        let state = glasslet_shell::paths::state_root()?.join("day");
+        let day = if let Some(d) = std::env::var_os("GLASSLET_DAY_DIR") {
+            PathBuf::from(d)
+        } else if let Some(d) = data_dir {
+            d.join("day")
+        } else if let Some(d) = setting_data_dir() {
+            d
+        } else {
+            data.join("day")
+        };
+        Some(Roots { day, state, reminders: glasslet_shell::reminders::dir(&data) })
+    }
+
+    /// Everything under one folder (tests and scratch runs).
+    pub fn under(base: &Path) -> Roots {
+        Roots { day: base.join("day"), state: base.join("state/day"), reminders: base.join("reminders") }
+    }
+}
+
+/// The `data_dir` from `<config>/day/settings.json`.
+fn setting_data_dir() -> Option<PathBuf> {
+    let f = glasslet_shell::paths::config_root()?.join("day/settings.json");
+    let v: Value = serde_json::from_str(&fs::read_to_string(f).ok()?).ok()?;
+    v.get("data_dir").and_then(Value::as_str).filter(|s| !s.is_empty()).map(PathBuf::from)
+}
+
+/// A calendar: a folder whose name never changes, shown with a name and a tint.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Calendar {
+    pub id: String,
+    pub name: String,
+    pub tint: String,
+    pub order: i64,
+    pub dir: PathBuf,
+}
+
+/// What a file looked like when read.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub struct Seen {
+    pub mtime: Option<SystemTime>,
+    pub size: u64,
+    pub hash: u64,
+}
+
+impl Seen {
+    fn of(text: &str, path: &Path) -> Seen {
+        let mut h = DefaultHasher::new();
+        text.hash(&mut h);
+        Seen { mtime: glasslet_shell::paths::mtime(path), size: text.len() as u64, hash: h.finish() }
+    }
+}
+
+/// An event with its calendar and file.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Item {
+    pub event: Event,
+    pub cal: String,
+    pub file: PathBuf,
+    pub seen: Seen,
+}
+
+/// A conflict copy made by a sync program, or a second file with the same
+/// UID (DAY-DESIGN §14.6). Never ignored silently.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Conflict {
+    pub uid: String,
+    /// The file shown (newer).
+    pub shown: PathBuf,
+    /// The other file(s).
+    pub others: Vec<PathBuf>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum WriteError {
+    /// The lock stayed busy.
+    Busy,
+    /// The file changed since it was read (by another program or PC).
+    Changed(String),
+    NotFound(String),
+    /// More than one id starts with what was given.
+    Ambiguous(Vec<String>),
+    /// The series has rule parts this core cannot rewrite.
+    ReadOnly,
+    /// Not possible as asked (bad input, a later stage).
+    Usage(String),
+    Io(String),
+}
+
+impl std::fmt::Display for WriteError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            WriteError::Busy => write!(f, "another program is writing; try again"),
+            WriteError::Changed(id) => write!(f, "{id} changed outside since it was read"),
+            WriteError::NotFound(id) => write!(f, "no event {id}"),
+            WriteError::Ambiguous(ids) => write!(f, "several events match: {}", ids.join(", ")),
+            WriteError::ReadOnly => write!(f, "this repeat has rule parts Glasslet cannot change; edit one occurrence instead"),
+            WriteError::Usage(m) => write!(f, "{m}"),
+            WriteError::Io(e) => write!(f, "{e}"),
+        }
+    }
+}
+
+impl From<io::Error> for WriteError {
+    fn from(e: io::Error) -> Self {
+        WriteError::Io(e.to_string())
+    }
+}
+
+/// Which occurrences a change touches (DAY-DESIGN §16).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Scope {
+    This,
+    All,
+    Following,
+}
+
+impl Scope {
+    pub fn parse(s: &str) -> Option<Scope> {
+        match s {
+            "this" => Some(Scope::This),
+            "all" => Some(Scope::All),
+            "following" => Some(Scope::Following),
+            _ => None,
+        }
+    }
+}
+
+/// A change to an event; `None` leaves a field as it is.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Change {
+    pub title: Option<String>,
+    pub start: Option<Moment>,
+    /// Exclusive.
+    pub end: Option<Moment>,
+    pub zone: Option<Zone>,
+    pub location: Option<String>,
+    pub note: Option<String>,
+    pub rule: Option<Option<Rule>>,
+    pub lunar: Option<Option<LunarRule>>,
+    pub reminders: Option<Vec<Remind>>,
+    pub tags: Option<Vec<String>>,
+    pub links: Option<Vec<String>>,
+}
+
+impl Change {
+    /// Only fields one occurrence can have of its own.
+    fn occurrence_only(&self) -> bool {
+        self.zone.is_none() && self.rule.is_none() && self.lunar.is_none() && self.reminders.is_none() && self.tags.is_none() && self.links.is_none()
+    }
+}
+
+/// The trash keeps a deleted event this long.
+pub const TRASH_DAYS: i64 = 30;
+const LOCK_WAIT: Duration = Duration::from_secs(2);
+
+/// The nearest of the six tints to a `#rrggbb` colour (khal `color`).
+pub fn tint_of_color(hex: &str) -> &'static str {
+    let h = hex.trim().trim_start_matches('#');
+    let p = |i: usize| u8::from_str_radix(h.get(i..i + 2).unwrap_or("80"), 16).unwrap_or(128) as f32 / 255.0;
+    let (r, g, b) = (p(0), p(2), p(4));
+    let max = r.max(g).max(b);
+    let min = r.min(g).min(b);
+    if max - min < 0.12 {
+        return "grey";
+    }
+    let d = max - min;
+    let hue = if max == r {
+        60.0 * (((g - b) / d).rem_euclid(6.0))
+    } else if max == g {
+        60.0 * ((b - r) / d + 2.0)
+    } else {
+        60.0 * ((r - g) / d + 4.0)
+    };
+    // autumn 30, forest 140, ocean 210, amethyst 275, azalea 330.
+    let centres = [(30.0, "autumn"), (140.0, "forest"), (210.0, "ocean"), (275.0, "amethyst"), (330.0, "azalea")];
+    centres
+        .iter()
+        .min_by(|a, b| {
+            let da = (hue - a.0).abs().min(360.0 - (hue - a.0).abs());
+            let db = (hue - b.0).abs().min(360.0 - (hue - b.0).abs());
+            da.total_cmp(&db)
+        })
+        .map(|c| c.1)
+        .unwrap_or("grey")
+}
+
+/// The colour written to a khal `color` file for a tint.
+pub fn color_of_tint(t: &str) -> &'static str {
+    match t {
+        "autumn" => "#e08a3c",
+        "forest" => "#3fa66b",
+        "ocean" => "#3c8ce0",
+        "amethyst" => "#9a6be0",
+        "azalea" => "#e05c9a",
+        _ => "#8a8f98",
+    }
+}
+
+fn is_conflict_name(name: &str) -> bool {
+    let l = name.to_lowercase();
+    l.contains(".sync-conflict-") || l.contains("conflicted copy") || l.contains("(conflict") || l.contains("-conflict-")
+}
+
+fn safe_file_name(uid: &str) -> String {
+    let s: String = uid.chars().map(|c| if c.is_ascii_alphanumeric() || c == '-' || c == '_' { c } else { '_' }).take(120).collect();
+    if s.is_empty() { "event".into() } else { s }
+}
+
+/// All of Day's data, read once (and again when files change).
+#[derive(Debug, Default)]
+pub struct Store {
+    pub roots: Option<Roots>,
+    pub cals: Vec<Calendar>,
+    pub items: Vec<Item>,
+    pub trash: Vec<Item>,
+    pub conflicts: Vec<Conflict>,
+    /// Files that could not be read (kept as they are).
+    pub problems: Vec<(PathBuf, String)>,
+    /// The default calendar id (`.glasslet/day.json`).
+    pub default_cal: Option<String>,
+    /// Folder mtimes at the last read (for [`Store::changed_outside`]).
+    stamps: Vec<(PathBuf, Option<SystemTime>)>,
+}
+
+fn read_cal(dir: &Path) -> Calendar {
+    let id = dir.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    let meta: Value = fs::read_to_string(dir.join(".glasslet/calendar.json")).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or(Value::Null);
+    let name = meta
+        .get("name")
+        .and_then(Value::as_str)
+        .map(str::to_string)
+        .or_else(|| fs::read_to_string(dir.join("displayname")).ok().map(|s| s.trim().to_string()).filter(|s| !s.is_empty()))
+        .unwrap_or_else(|| id.clone());
+    let tint = meta
+        .get("tint")
+        .and_then(Value::as_str)
+        .and_then(glasslet_shell::tint::canonical)
+        .map(str::to_string)
+        .or_else(|| fs::read_to_string(dir.join("color")).ok().map(|c| tint_of_color(&c).to_string()))
+        .unwrap_or_else(|| "azalea".into());
+    let order = meta.get("order").and_then(Value::as_i64).unwrap_or(0);
+    Calendar { id, name, tint, order, dir: dir.to_path_buf() }
+}
+
+fn ics_files(dir: &Path) -> Vec<PathBuf> {
+    let mut v: Vec<PathBuf> = fs::read_dir(dir)
+        .map(|rd| rd.flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|x| x.eq_ignore_ascii_case("ics")) && p.is_file()).collect())
+        .unwrap_or_default();
+    v.sort();
+    v
+}
+
+impl Store {
+    /// Reads everything under `roots` (never writes).
+    pub fn load(roots: Roots) -> Store {
+        let mut s = Store { roots: Some(roots), ..Store::default() };
+        s.read_all();
+        s
+    }
+
+    pub fn roots(&self) -> &Roots {
+        self.roots.as_ref().expect("store without roots")
+    }
+
+    fn read_all(&mut self) {
+        let roots = self.roots().clone();
+        self.cals.clear();
+        self.items.clear();
+        self.trash.clear();
+        self.conflicts.clear();
+        self.problems.clear();
+        self.stamps.clear();
+        self.default_cal = fs::read_to_string(roots.day.join(".glasslet/day.json"))
+            .ok()
+            .and_then(|t| serde_json::from_str::<Value>(&t).ok())
+            .and_then(|v| v.get("default").and_then(Value::as_str).map(str::to_string));
+        self.stamps.push((roots.day.clone(), glasslet_shell::paths::mtime(&roots.day)));
+        let mut dirs: Vec<PathBuf> = fs::read_dir(&roots.day)
+            .map(|rd| rd.flatten().map(|e| e.path()).filter(|p| p.is_dir() && !p.file_name().is_some_and(|n| n.to_string_lossy().starts_with('.'))).collect())
+            .unwrap_or_default();
+        dirs.sort();
+        for dir in dirs {
+            let cal = read_cal(&dir);
+            self.stamps.push((dir.clone(), glasslet_shell::paths::mtime(&dir)));
+            for f in ics_files(&dir) {
+                self.read_file(&f, &cal.id, false);
+            }
+            self.cals.push(cal);
+        }
+        self.cals.sort_by(|a, b| a.order.cmp(&b.order).then_with(|| a.name.cmp(&b.name)));
+        // Trash: .glasslet/trash/<cal>/*.ics
+        let tdir = roots.day.join(".glasslet/trash");
+        if let Ok(rd) = fs::read_dir(&tdir) {
+            for e in rd.flatten() {
+                let cal = e.file_name().to_string_lossy().into_owned();
+                for f in ics_files(&e.path()) {
+                    self.read_file(&f, &cal, true);
+                }
+            }
+        }
+        self.find_conflicts();
+    }
+
+    fn read_file(&mut self, f: &Path, cal: &str, trash: bool) {
+        let text = match fs::read_to_string(f) {
+            Ok(t) => t,
+            Err(e) => {
+                self.problems.push((f.to_path_buf(), e.to_string()));
+                return;
+            }
+        };
+        match read(&text) {
+            Ok(evs) if !evs.is_empty() => {
+                let seen = Seen::of(&text, f);
+                // A file holding several series: shown, but written as one file each
+                // would split it; such files are read-only per series.
+                for ev in evs {
+                    let it = Item { event: ev, cal: cal.to_string(), file: f.to_path_buf(), seen };
+                    if trash { self.trash.push(it) } else { self.items.push(it) }
+                }
+            }
+            Ok(_) => self.problems.push((f.to_path_buf(), "no events".into())),
+            Err(e) => self.problems.push((f.to_path_buf(), e)),
+        }
+    }
+
+    /// Conflict copies and duplicate UIDs: keep the newer shown, list the rest.
+    fn find_conflicts(&mut self) {
+        let mut by_uid: std::collections::BTreeMap<String, Vec<usize>> = std::collections::BTreeMap::new();
+        for (i, it) in self.items.iter().enumerate() {
+            by_uid.entry(it.event.uid.clone()).or_default().push(i);
+        }
+        let mut drop = Vec::new();
+        for (uid, idx) in by_uid {
+            let files: Vec<&Item> = idx.iter().map(|&i| &self.items[i]).collect();
+            let distinct: std::collections::BTreeSet<&PathBuf> = files.iter().map(|i| &i.file).collect();
+            if distinct.len() < 2 {
+                continue;
+            }
+            // Newest: not a conflict-named file first, then SEQUENCE, then LAST-MODIFIED, then mtime.
+            let best = *idx
+                .iter()
+                .max_by(|&&a, &&b| {
+                    let (x, y) = (&self.items[a], &self.items[b]);
+                    (x.event.seq, &x.event.modified, x.seen.mtime).cmp(&(y.event.seq, &y.event.modified, y.seen.mtime))
+                })
+                .unwrap_or(&idx[0]);
+            let shown = self.items[best].file.clone();
+            let others: Vec<PathBuf> = idx.iter().filter(|&&i| i != best).map(|&i| self.items[i].file.clone()).collect();
+            drop.extend(idx.iter().filter(|&&i| i != best).copied());
+            self.conflicts.push(Conflict { uid, shown, others });
+        }
+        // A conflict-named file with a UID of its own is still a conflict to look at.
+        for it in &self.items {
+            let name = it.file.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+            if is_conflict_name(&name) && !self.conflicts.iter().any(|c| c.uid == it.event.uid) {
+                self.conflicts.push(Conflict { uid: it.event.uid.clone(), shown: it.file.clone(), others: vec![] });
+            }
+        }
+        drop.sort_unstable();
+        for i in drop.into_iter().rev() {
+            self.items.remove(i);
+        }
+    }
+
+    /// True when a calendar folder changed since the last read (1 s poll).
+    pub fn changed_outside(&self) -> bool {
+        let roots = self.roots();
+        let mut now: Vec<(PathBuf, Option<SystemTime>)> = vec![(roots.day.clone(), glasslet_shell::paths::mtime(&roots.day))];
+        now.extend(self.cals.iter().map(|c| (c.dir.clone(), glasslet_shell::paths::mtime(&c.dir))));
+        now != self.stamps || self.items.iter().any(|it| glasslet_shell::paths::mtime(&it.file) != it.seen.mtime)
+    }
+
+    /// Reads everything again.
+    pub fn reload(&mut self) {
+        self.read_all();
+    }
+
+    pub fn cal(&self, id: &str) -> Option<&Calendar> {
+        self.cals.iter().find(|c| c.id == id)
+    }
+
+    /// A calendar by id, name, or the start of either (also 초성).
+    pub fn find_cal(&self, q: &str) -> Option<&Calendar> {
+        let ql = q.to_lowercase();
+        self.cals
+            .iter()
+            .find(|c| c.id == q || c.name.to_lowercase() == ql)
+            .or_else(|| self.cals.iter().find(|c| c.name.to_lowercase().starts_with(&ql) || c.id.starts_with(q)))
+            .or_else(|| self.cals.iter().find(|c| glasslet_memo_core::search::find(&c.name, q).is_some()))
+    }
+
+    /// The calendar new events go to.
+    pub fn default_cal(&self) -> Option<&Calendar> {
+        self.default_cal.as_deref().and_then(|d| self.cal(d)).or_else(|| self.cals.first())
+    }
+
+    pub fn item(&self, uid: &str) -> Option<&Item> {
+        self.items.iter().find(|i| i.event.uid == uid)
+    }
+
+    /// The event for an id or the start of one (`uid[@rid]`).
+    pub fn resolve(&self, id: &str) -> Result<(&Item, Option<String>), WriteError> {
+        let (uid, rid) = glasslet_shell::id::split(id);
+        if let Some(it) = self.item(uid) {
+            return Ok((it, rid.map(str::to_string)));
+        }
+        let hits: Vec<&Item> = self.items.iter().filter(|i| i.event.uid.starts_with(uid) || i.event.orig_uid.as_deref() == Some(uid)).collect();
+        match hits.len() {
+            0 => Err(WriteError::NotFound(id.to_string())),
+            1 => Ok((hits[0], rid.map(str::to_string))),
+            _ => Err(WriteError::Ambiguous(hits.iter().map(|i| i.event.uid.clone()).collect())),
+        }
+    }
+
+    /// Occurrences overlapping `[from_ms, to_ms)`, sorted, with their calendar
+    /// id; `hidden` calendars are left out.
+    pub fn occurrences(&self, from_ms: i64, to_ms: i64, hidden: &[String]) -> Vec<(Occurrence, String)> {
+        let mut out: Vec<(Occurrence, String)> = self
+            .items
+            .iter()
+            .filter(|it| !hidden.contains(&it.cal))
+            .flat_map(|it| expand::occurrences(&it.event, from_ms, to_ms).into_iter().map(move |o| (o, it.cal.clone())))
+            .collect();
+        out.sort_by(|a, b| {
+            b.0.all_day().cmp(&a.0.all_day()).then(a.0.start_ms.cmp(&b.0.start_ms)).then_with(|| a.0.title.cmp(&b.0.title))
+        });
+        out
+    }
+
+    /// Items that link to `app/id` (CONTRACT §2: the other side's view).
+    pub fn links_to(&self, app: &str, id: &str) -> Vec<String> {
+        let want = format!("glasslet:{app}/{id}");
+        self.items.iter().filter(|it| it.event.links.iter().any(|l| l == &want || l.starts_with(&format!("{want}@")))).map(|it| it.event.uid.clone()).collect()
+    }
+
+    // ------------------------------------------------------------ writes
+
+    fn lock(&self) -> Result<DirLock, WriteError> {
+        DirLock::try_acquire_for(&self.roots().state, LOCK_WAIT)?.ok_or(WriteError::Busy)
+    }
+
+    /// Writes `ev` to `file`, checking the file is still what was `seen`.
+    fn put(&self, file: &Path, ev: &Event, seen: Option<Seen>, now: i64) -> Result<Seen, WriteError> {
+        if let Some(seen) = seen {
+            let cur = fs::read_to_string(file).map(|t| Seen::of(&t, file)).ok();
+            if cur != Some(seen) {
+                return Err(WriteError::Changed(ev.uid.clone()));
+            }
+        } else if file.exists() {
+            return Err(WriteError::Changed(ev.uid.clone()));
+        }
+        if let Some(p) = file.parent() {
+            fs::create_dir_all(p)?;
+        }
+        let text = write(ev, now);
+        write_atomic(file, &text)?;
+        Ok(Seen::of(&text, file))
+    }
+
+    /// After any write (inside the lock): empty old trash, then the reminders.
+    fn after_write(&mut self, now: i64) {
+        let cutoff = now - TRASH_DAYS * 86_400_000;
+        let old: Vec<PathBuf> = self
+            .trash
+            .iter()
+            .filter(|t| t.event.deleted.as_deref().and_then(crate::time::parse_ics_wall).is_some_and(|(w, _)| crate::time::to_ms(w, &Zone::Utc) < cutoff))
+            .map(|t| t.file.clone())
+            .collect();
+        for f in &old {
+            let _ = fs::remove_file(f);
+        }
+        self.trash.retain(|t| !old.contains(&t.file));
+        let _ = crate::reminders::sync_locked(self, now);
+        self.refresh_stamps();
+    }
+
+    fn refresh_stamps(&mut self) {
+        let roots = self.roots().clone();
+        self.stamps = vec![(roots.day.clone(), glasslet_shell::paths::mtime(&roots.day))];
+        self.stamps.extend(self.cals.iter().map(|c| (c.dir.clone(), glasslet_shell::paths::mtime(&c.dir))));
+    }
+
+    fn write_day_json(&self) -> io::Result<()> {
+        let root = &self.roots().day;
+        fs::create_dir_all(root.join(".glasslet"))?;
+        let v = json!({"v": 1, "default": self.default_cal});
+        write_atomic(&root.join(".glasslet/day.json"), &(serde_json::to_string_pretty(&v).unwrap_or_default() + "\n"))
+    }
+
+    fn write_cal_meta(c: &Calendar) -> io::Result<()> {
+        fs::create_dir_all(c.dir.join(".glasslet"))?;
+        let v = json!({"v": 1, "name": c.name, "tint": c.tint, "order": c.order});
+        write_atomic(&c.dir.join(".glasslet/calendar.json"), &(serde_json::to_string_pretty(&v).unwrap_or_default() + "\n"))?;
+        write_atomic(&c.dir.join("displayname"), &format!("{}\n", c.name))?;
+        write_atomic(&c.dir.join("color"), &format!("{}\n", color_of_tint(&c.tint)))
+    }
+
+    /// Makes a calendar; returns its id (`cal-` + 8 id characters).
+    pub fn cal_add(&mut self, name: &str, tint: &str) -> Result<String, WriteError> {
+        let _l = self.lock()?;
+        let tint = glasslet_shell::tint::canonical(tint).unwrap_or("azalea").to_string();
+        let id = format!("cal-{}", glasslet_shell::id::new()[..8].to_lowercase());
+        let order = self.cals.iter().map(|c| c.order).max().map_or(0, |o| o + 1);
+        let c = Calendar { id: id.clone(), name: name.trim().to_string(), tint, order, dir: self.roots().day.join(&id) };
+        Self::write_cal_meta(&c)?;
+        self.cals.push(c);
+        if self.default_cal.is_none() {
+            self.default_cal = Some(id.clone());
+            self.write_day_json()?;
+        }
+        self.refresh_stamps();
+        Ok(id)
+    }
+
+    /// First run: one calendar when there is none (DAY-DESIGN §3.7).
+    pub fn ensure_calendar(&mut self, name: &str) -> Result<String, WriteError> {
+        if let Some(c) = self.default_cal() {
+            return Ok(c.id.clone());
+        }
+        self.cal_add(name, "azalea")
+    }
+
+    pub fn cal_rename(&mut self, id: &str, name: &str) -> Result<(), WriteError> {
+        let _l = self.lock()?;
+        let c = self.cals.iter_mut().find(|c| c.id == id).ok_or_else(|| WriteError::NotFound(id.into()))?;
+        c.name = name.trim().to_string();
+        Self::write_cal_meta(c)?;
+        self.refresh_stamps();
+        Ok(())
+    }
+
+    pub fn cal_tint(&mut self, id: &str, tint: &str) -> Result<(), WriteError> {
+        let _l = self.lock()?;
+        let t = glasslet_shell::tint::canonical(tint).ok_or_else(|| WriteError::Usage(format!("unknown tint {tint}")))?;
+        let c = self.cals.iter_mut().find(|c| c.id == id).ok_or_else(|| WriteError::NotFound(id.into()))?;
+        c.tint = t.to_string();
+        Self::write_cal_meta(c)?;
+        self.refresh_stamps();
+        Ok(())
+    }
+
+    pub fn set_default(&mut self, id: &str) -> Result<(), WriteError> {
+        let _l = self.lock()?;
+        if self.cal(id).is_none() {
+            return Err(WriteError::NotFound(id.into()));
+        }
+        self.default_cal = Some(id.to_string());
+        self.write_day_json()?;
+        Ok(())
+    }
+
+    /// Moves a whole calendar folder to the trash.
+    pub fn cal_remove(&mut self, id: &str, now: i64) -> Result<usize, WriteError> {
+        let _l = self.lock()?;
+        let c = self.cal(id).cloned().ok_or_else(|| WriteError::NotFound(id.into()))?;
+        let n = self.items.iter().filter(|i| i.cal == id).count();
+        let dest = self.roots().day.join(".glasslet/trash-cals").join(format!("{}-{}", c.id, ics_wall(from_ms(now, &Zone::Utc), true)));
+        fs::create_dir_all(dest.parent().unwrap_or(&dest))?;
+        fs::rename(&c.dir, &dest)?;
+        self.cals.retain(|x| x.id != id);
+        self.items.retain(|i| i.cal != id);
+        if self.default_cal.as_deref() == Some(id) {
+            self.default_cal = self.cals.first().map(|c| c.id.clone());
+            self.write_day_json()?;
+        }
+        self.after_write(now);
+        Ok(n)
+    }
+
+    /// Adds a new event to `cal`; returns its uid.
+    pub fn create(&mut self, cal: &str, mut ev: Event, now: i64) -> Result<String, WriteError> {
+        let _l = self.lock()?;
+        let c = self.cal(cal).cloned().ok_or_else(|| WriteError::NotFound(cal.into()))?;
+        if ev.uid.is_empty() {
+            ev.uid = glasslet_shell::id::new_at(now);
+        }
+        ev.modified = ics_wall(from_ms(now, &Zone::Utc), true);
+        let mut file = c.dir.join(format!("{}.ics", safe_file_name(&ev.uid)));
+        let mut n = 1;
+        while file.exists() {
+            file = c.dir.join(format!("{}-{n}.ics", safe_file_name(&ev.uid)));
+            n += 1;
+        }
+        let seen = self.put(&file, &ev, None, now)?;
+        let uid = ev.uid.clone();
+        self.items.push(Item { event: ev, cal: c.id, file, seen });
+        self.after_write(now);
+        Ok(uid)
+    }
+
+    fn index(&self, uid: &str) -> Result<usize, WriteError> {
+        self.items.iter().position(|i| i.event.uid == uid).ok_or_else(|| WriteError::NotFound(uid.into()))
+    }
+
+    /// Changes the whole series with `f` (SEQUENCE and LAST-MODIFIED go up).
+    pub fn modify(&mut self, uid: &str, now: i64, f: impl FnOnce(&mut Event)) -> Result<(), WriteError> {
+        let _l = self.lock()?;
+        let i = self.index(uid)?;
+        let mut ev = self.items[i].event.clone();
+        f(&mut ev);
+        ev.touch(now);
+        let seen = self.put(&self.items[i].file.clone(), &ev, Some(self.items[i].seen), now)?;
+        self.items[i].event = ev;
+        self.items[i].seen = seen;
+        self.after_write(now);
+        Ok(())
+    }
+
+    /// Applies `ch` to the event or occurrence `id` (`uid[@rid]`) with
+    /// `scope`. Returns the id to show afterwards.
+    pub fn edit(&mut self, id: &str, scope: Scope, ch: &Change, now: i64) -> Result<String, WriteError> {
+        let (it, rid) = self.resolve(id)?;
+        let uid = it.event.uid.clone();
+        let ev = it.event.clone();
+        match (rid, scope) {
+            (Some(rid), Scope::This) if ev.recurring() => {
+                if !ch.occurrence_only() {
+                    return Err(WriteError::Usage("repeat, reminders, tags and links belong to the whole series (--scope all)".into()));
+                }
+                let occ = expand::find(&ev, &rid).ok_or_else(|| WriteError::NotFound(id.to_string()))?;
+                let rid_m = Moment::parse_rid(&rid).ok_or_else(|| WriteError::NotFound(id.into()))?;
+                self.modify(&uid, now, |e| {
+                    let pos = e.overrides.iter().position(|o| o.rid == rid_m);
+                    let mut o = pos.map(|p| e.overrides[p].clone()).unwrap_or(Override {
+                        rid: rid_m,
+                        start: occ.start,
+                        end: occ.end,
+                        title: occ.title.clone(),
+                        location: occ.location.clone(),
+                        note: e.note.clone(),
+                        cancelled: false,
+                        extra: Vec::new(),
+                    });
+                    apply_occ(&mut o, ch);
+                    match pos {
+                        Some(p) => e.overrides[p] = o,
+                        None => e.overrides.push(o),
+                    }
+                })?;
+                Ok(format!("{uid}@{rid}"))
+            }
+            (_, Scope::Following) => Err(WriteError::Usage("\"this and following\" comes in a later version (1.5)".into())),
+            _ => {
+                if ev.read_only() && (ch.start.is_some() || ch.end.is_some() || ch.rule.is_some()) {
+                    return Err(WriteError::ReadOnly);
+                }
+                self.modify(&uid, now, |e| apply_all(e, ch))?;
+                Ok(uid)
+            }
+        }
+    }
+
+    /// Removes an occurrence (EXDATE) or the whole event (to the trash).
+    pub fn remove(&mut self, id: &str, scope: Scope, now: i64) -> Result<(), WriteError> {
+        let (it, rid) = self.resolve(id)?;
+        let uid = it.event.uid.clone();
+        let recurring = it.event.recurring();
+        match (rid, scope) {
+            (Some(rid), Scope::This) if recurring => {
+                let m = Moment::parse_rid(&rid).ok_or_else(|| WriteError::NotFound(id.into()))?;
+                self.modify(&uid, now, |e| {
+                    e.overrides.retain(|o| o.rid != m);
+                    if !e.exdates.contains(&m) {
+                        e.exdates.push(m);
+                    }
+                })
+            }
+            (_, Scope::Following) => Err(WriteError::Usage("\"this and following\" comes in a later version (1.5)".into())),
+            _ => self.trash_event(&uid, now),
+        }
+    }
+
+    fn trash_event(&mut self, uid: &str, now: i64) -> Result<(), WriteError> {
+        let _l = self.lock()?;
+        let i = self.index(uid)?;
+        let it = self.items[i].clone();
+        let cur = fs::read_to_string(&it.file).map(|t| Seen::of(&t, &it.file)).ok();
+        if cur != Some(it.seen) {
+            return Err(WriteError::Changed(uid.into()));
+        }
+        let mut ev = it.event.clone();
+        ev.deleted = Some(ics_wall(from_ms(now, &Zone::Utc), true));
+        let dest = self.roots().day.join(".glasslet/trash").join(&it.cal).join(it.file.file_name().unwrap_or_default());
+        let seen = self.put(&dest, &ev, None, now).or_else(|_| {
+            let _ = fs::remove_file(&dest);
+            self.put(&dest, &ev, None, now)
+        })?;
+        fs::remove_file(&it.file)?;
+        self.items.remove(i);
+        self.trash.push(Item { event: ev, cal: it.cal, file: dest, seen });
+        self.after_write(now);
+        Ok(())
+    }
+
+    /// Brings an event back from the trash.
+    pub fn restore(&mut self, uid: &str, now: i64) -> Result<(), WriteError> {
+        let _l = self.lock()?;
+        let i = self.trash.iter().position(|t| t.event.uid == uid || t.event.uid.starts_with(uid)).ok_or_else(|| WriteError::NotFound(uid.into()))?;
+        let it = self.trash[i].clone();
+        let cal_dir = self.cal(&it.cal).map(|c| c.dir.clone()).or_else(|| self.default_cal().map(|c| c.dir.clone())).ok_or_else(|| WriteError::NotFound(it.cal.clone()))?;
+        let cal_id = cal_dir.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        let mut ev = it.event.clone();
+        ev.deleted = None;
+        let dest = cal_dir.join(it.file.file_name().unwrap_or_default());
+        let seen = self.put(&dest, &ev, None, now)?;
+        let _ = fs::remove_file(&it.file);
+        self.trash.remove(i);
+        self.items.push(Item { event: ev, cal: cal_id, file: dest, seen });
+        self.after_write(now);
+        Ok(())
+    }
+
+    /// Deletes for good (from the items or the trash).
+    pub fn purge(&mut self, uid: &str, now: i64) -> Result<(), WriteError> {
+        let _l = self.lock()?;
+        if let Some(i) = self.trash.iter().position(|t| t.event.uid == uid) {
+            fs::remove_file(&self.trash[i].file)?;
+            self.trash.remove(i);
+        } else {
+            let i = self.index(uid)?;
+            fs::remove_file(&self.items[i].file)?;
+            self.items.remove(i);
+        }
+        self.after_write(now);
+        Ok(())
+    }
+
+    /// Moves an event to another calendar (its file moves too).
+    pub fn move_to_cal(&mut self, uid: &str, cal: &str, now: i64) -> Result<(), WriteError> {
+        let _l = self.lock()?;
+        let i = self.index(uid)?;
+        let dir = self.cal(cal).map(|c| c.dir.clone()).ok_or_else(|| WriteError::NotFound(cal.into()))?;
+        let it = self.items[i].clone();
+        let cur = fs::read_to_string(&it.file).map(|t| Seen::of(&t, &it.file)).ok();
+        if cur != Some(it.seen) {
+            return Err(WriteError::Changed(uid.into()));
+        }
+        let mut ev = it.event.clone();
+        ev.touch(now);
+        let dest = dir.join(it.file.file_name().unwrap_or_default());
+        let seen = self.put(&dest, &ev, None, now)?;
+        fs::remove_file(&it.file)?;
+        self.items[i] = Item { event: ev, cal: cal.to_string(), file: dest, seen };
+        self.after_write(now);
+        Ok(())
+    }
+
+    /// Keeps one file of a conflict; the others go to the trash folder as they are.
+    pub fn keep_conflict(&mut self, keep: &Path, now: i64) -> Result<(), WriteError> {
+        let _l = self.lock()?;
+        let c = self.conflicts.iter().find(|c| c.shown == keep || c.others.iter().any(|o| o == keep)).cloned().ok_or_else(|| WriteError::NotFound(keep.display().to_string()))?;
+        let all: Vec<PathBuf> = std::iter::once(c.shown.clone()).chain(c.others.clone()).collect();
+        let tdir = self.roots().day.join(".glasslet/trash/conflicts");
+        fs::create_dir_all(&tdir)?;
+        for f in all.iter().filter(|f| *f != keep) {
+            let name = format!("{}-{}", ics_wall(from_ms(now, &Zone::Utc), true), f.file_name().unwrap_or_default().to_string_lossy());
+            fs::rename(f, tdir.join(name))?;
+        }
+        drop(_l);
+        self.read_all();
+        Ok(())
+    }
+
+    /// The file's text (for undo).
+    pub fn text_of(&self, uid: &str) -> Option<String> {
+        self.item(uid).and_then(|i| fs::read_to_string(&i.file).ok())
+    }
+
+    /// Puts back an earlier text of an event's file (undo), only when the
+    /// file is still what this store last wrote.
+    pub fn put_back(&mut self, uid: &str, text: &str, now: i64) -> Result<(), WriteError> {
+        let _l = self.lock()?;
+        let i = self.index(uid)?;
+        let it = self.items[i].clone();
+        let cur = fs::read_to_string(&it.file).map(|t| Seen::of(&t, &it.file)).ok();
+        if cur != Some(it.seen) {
+            return Err(WriteError::Changed(uid.into()));
+        }
+        let ev = read(text).map_err(WriteError::Io)?.into_iter().next().ok_or_else(|| WriteError::Io("empty".into()))?;
+        write_atomic(&it.file, text)?;
+        self.items[i].event = ev;
+        self.items[i].seen = Seen::of(text, &it.file);
+        self.after_write(now);
+        Ok(())
+    }
+}
+
+/// The whole series takes the change (DAY-DESIGN §16 "모든 회차").
+fn apply_all(e: &mut Event, ch: &Change) {
+    if let Some(t) = &ch.title {
+        e.title = t.clone();
+    }
+    if let Some(z) = &ch.zone {
+        e.zone = z.clone();
+    }
+    let old_start = e.start;
+    if let Some(s) = ch.start {
+        let len = e.length_secs();
+        e.start = s;
+        e.end = ch.end.unwrap_or(match s {
+            Moment::Day(d) => Moment::Day(d.add_days((len / 86_400).max(1))),
+            Moment::At(w) => Moment::At(w.add_secs(len.max(0))),
+        });
+        shift_series(e, old_start, s);
+    } else if let Some(en) = ch.end {
+        e.end = en;
+    }
+    if let Some(r) = &ch.rule {
+        e.rule = r.clone();
+        e.rule_raw = None;
+    }
+    if let Some(l) = &ch.lunar {
+        e.lunar = l.clone();
+        if e.lunar.is_some() {
+            e.rule = None;
+            e.rdates.clear();
+        }
+    }
+    if let Some(x) = &ch.location {
+        e.location = x.clone();
+    }
+    if let Some(x) = &ch.note {
+        e.note = x.clone();
+    }
+    if let Some(x) = &ch.reminders {
+        e.reminders = x.clone();
+    }
+    if let Some(x) = &ch.tags {
+        e.tags = x.clone();
+    }
+    if let Some(x) = &ch.links {
+        e.links = x.clone();
+    }
+    // An end not after the start: keep a sane length.
+    match (e.start, e.end) {
+        (Moment::Day(a), Moment::Day(b)) if b <= a => e.end = Moment::Day(a.add_days(1)),
+        (Moment::At(a), Moment::At(b)) if b < a => e.end = Moment::At(a.add_secs(3600)),
+        (Moment::Day(a), Moment::At(_)) => e.end = Moment::Day(a.add_days(1)),
+        (Moment::At(a), Moment::Day(_)) => e.end = Moment::At(a.add_secs(3600)),
+        _ => {}
+    }
+}
+
+/// When a series' start moves, its exceptions and weekday rule move with it
+/// (DAY-DESIGN §16).
+fn shift_series(e: &mut Event, old: Moment, new: Moment) {
+    let days = new.date().days() - old.date().days();
+    let mv = |m: Moment| -> Moment {
+        match (m, new) {
+            (Moment::Day(d), Moment::Day(_)) => Moment::Day(d.add_days(days)),
+            (Moment::At(w), Moment::At(n)) => Moment::At(Wall { date: w.date.add_days(days), h: n.h, m: n.m, s: n.s }),
+            (Moment::Day(d), Moment::At(n)) => Moment::At(Wall { date: d.add_days(days), ..n }),
+            (Moment::At(w), Moment::Day(_)) => Moment::Day(w.date.add_days(days)),
+        }
+    };
+    e.exdates = e.exdates.iter().map(|m| mv(*m)).collect();
+    for o in &mut e.overrides {
+        o.rid = mv(o.rid);
+    }
+    e.rdates = e.rdates.iter().map(|m| mv(*m)).collect();
+    if days != 0
+        && let Some(r) = &mut e.rule
+    {
+        let k = days.rem_euclid(7) as u8;
+        if !r.by_day.is_empty() && r.by_day.iter().all(|(n, _)| *n == 0) {
+            r.by_day = r.by_day.iter().map(|(n, wd)| (*n, (wd + k) % 7)).collect();
+            r.by_day.sort_by_key(|x| x.1);
+        }
+        if !r.by_month_day.is_empty() && r.by_month_day.iter().all(|d| *d > 0) {
+            r.by_month_day = r.by_month_day.iter().map(|d| (*d as i64 + days).clamp(1, 31) as i8).collect();
+        }
+    }
+}
+
+fn apply_occ(o: &mut Override, ch: &Change) {
+    if let Some(t) = &ch.title {
+        o.title = t.clone();
+    }
+    if let Some(s) = ch.start {
+        let len = match (o.start, o.end) {
+            (Moment::At(a), Moment::At(b)) => b.secs() - a.secs(),
+            (Moment::Day(a), Moment::Day(b)) => (b.days() - a.days()) * 86_400,
+            _ => 3600,
+        };
+        o.start = s;
+        o.end = ch.end.unwrap_or(match s {
+            Moment::Day(d) => Moment::Day(d.add_days((len / 86_400).max(1))),
+            Moment::At(w) => Moment::At(w.add_secs(len.max(0))),
+        });
+    } else if let Some(en) = ch.end {
+        o.end = en;
+    }
+    if let Some(x) = &ch.location {
+        o.location = x.clone();
+    }
+    if let Some(x) = &ch.note {
+        o.note = x.clone();
+    }
+}
+
+/// A day's end for inclusive human input → exclusive storage (CONTRACT §10.4).
+pub fn end_from_inclusive(last_day: Date) -> Moment {
+    Moment::Day(last_day.add_days(1))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::time::to_ms;
+
+    fn d(s: &str) -> Date {
+        Date::parse(s).unwrap()
+    }
+
+    fn tmp() -> PathBuf {
+        let p = std::env::temp_dir().join(format!("glasslet-day-test-{}", glasslet_shell::id::new()));
+        fs::create_dir_all(&p).unwrap();
+        p
+    }
+
+    fn seoul() -> Zone {
+        Zone::Named("Asia/Seoul".into())
+    }
+
+    fn timed(title: &str, day: &str, h: u8) -> Event {
+        Event::new("", title, Moment::At(Wall::new(d(day), h, 0)), Moment::At(Wall::new(d(day), h + 1, 0)), seoul())
+    }
+
+    const NOW: i64 = 1_796_000_000_000; // 2026-11-30
+
+    #[test]
+    fn create_read_edit_trash_restore() {
+        let base = tmp();
+        let mut s = Store::load(Roots::under(&base));
+        assert!(s.cals.is_empty());
+        let cal = s.ensure_calendar("내 일정").unwrap();
+        let uid = s.create(&cal, timed("회의", "2026-12-03", 15), NOW).unwrap();
+        // Another store sees it.
+        let s2 = Store::load(Roots::under(&base));
+        assert_eq!(s2.items.len(), 1);
+        assert_eq!(s2.cals[0].name, "내 일정");
+        assert_eq!(s2.cals[0].tint, "azalea");
+        s.edit(&uid, Scope::All, &Change { title: Some("팀 회의".into()), ..Change::default() }, NOW + 1).unwrap();
+        assert_eq!(s.item(&uid).unwrap().event.seq, 1);
+        s.remove(&uid, Scope::All, NOW + 2).unwrap();
+        assert!(s.items.is_empty());
+        assert_eq!(s.trash.len(), 1);
+        let s3 = Store::load(Roots::under(&base));
+        assert_eq!(s3.trash.len(), 1);
+        assert!(s3.trash[0].event.deleted.is_some());
+        s.restore(&uid, NOW + 3).unwrap();
+        assert_eq!(s.items.len(), 1);
+        assert!(s.trash.is_empty());
+        assert!(Store::load(Roots::under(&base)).trash.is_empty());
+        let _ = fs::remove_dir_all(base);
+    }
+
+    #[test]
+    fn a_change_outside_is_not_overwritten() {
+        let base = tmp();
+        let mut s = Store::load(Roots::under(&base));
+        let cal = s.ensure_calendar("c").unwrap();
+        let uid = s.create(&cal, timed("A", "2026-12-03", 9), NOW).unwrap();
+        // Another program (the CLI) changes the file.
+        let mut other = Store::load(Roots::under(&base));
+        other.edit(&uid, Scope::All, &Change { title: Some("B".into()), ..Change::default() }, NOW + 1).unwrap();
+        // This store still holds the old read: its write is refused.
+        let r = s.edit(&uid, Scope::All, &Change { title: Some("C".into()), ..Change::default() }, NOW + 2);
+        assert_eq!(r, Err(WriteError::Changed(uid.clone())));
+        assert!(s.changed_outside());
+        s.reload();
+        assert_eq!(s.item(&uid).unwrap().event.title, "B");
+        let _ = fs::remove_dir_all(base);
+    }
+
+    #[test]
+    fn this_and_all_scopes() {
+        let base = tmp();
+        let mut s = Store::load(Roots::under(&base));
+        let cal = s.ensure_calendar("c").unwrap();
+        let mut ev = timed("주간", "2026-12-01", 10); // a Tuesday
+        ev.rule = Some(Rule::weekly(&[1, 3])); // Tue, Thu
+        let uid = s.create(&cal, ev, NOW).unwrap();
+        // This one only: move the 12-03 one to 14:00.
+        let id = s
+            .edit(&format!("{uid}@2026-12-03T10:00"), Scope::This, &Change { start: Some(Moment::At(Wall::new(d("2026-12-03"), 14, 0))), ..Change::default() }, NOW + 1)
+            .unwrap();
+        assert_eq!(id, format!("{uid}@2026-12-03T10:00"));
+        s.remove(&format!("{uid}@2026-12-08T10:00"), Scope::This, NOW + 2).unwrap();
+        // All: the series moves a day later; Tue/Thu become Wed/Fri and the
+        // exceptions move with it.
+        s.edit(&uid, Scope::All, &Change { start: Some(Moment::At(Wall::new(d("2026-12-02"), 10, 0))), ..Change::default() }, NOW + 3).unwrap();
+        let e = &s.item(&uid).unwrap().event;
+        assert_eq!(e.rule.as_ref().unwrap().by_day, vec![(0, 2), (0, 4)]);
+        assert_eq!(e.overrides[0].rid, Moment::At(Wall::new(d("2026-12-04"), 10, 0)));
+        assert_eq!(e.exdates, vec![Moment::At(Wall::new(d("2026-12-09"), 10, 0))]);
+        let z = seoul();
+        let occ = s.occurrences(to_ms(Wall::new(d("2026-12-01"), 0, 0), &z), to_ms(Wall::new(d("2026-12-12"), 0, 0), &z), &[]);
+        let days: Vec<String> = occ.iter().map(|(o, _)| o.start.rid()).collect();
+        assert_eq!(days, vec!["2026-12-02T10:00", "2026-12-03T14:00", "2026-12-11T10:00"]);
+        // A scope-this change of the series' rule is refused.
+        assert!(matches!(
+            s.edit(&format!("{uid}@2026-12-11T10:00"), Scope::This, &Change { rule: Some(None), ..Change::default() }, NOW),
+            Err(WriteError::Usage(_))
+        ));
+        let _ = fs::remove_dir_all(base);
+    }
+
+    #[test]
+    fn conflict_copies_are_found() {
+        let base = tmp();
+        let mut s = Store::load(Roots::under(&base));
+        let cal = s.ensure_calendar("c").unwrap();
+        let uid = s.create(&cal, timed("A", "2026-12-03", 9), NOW).unwrap();
+        let f = s.item(&uid).unwrap().file.clone();
+        let copy = f.with_file_name(format!("{uid}.sync-conflict-20261203-111111-ABC.ics"));
+        fs::copy(&f, &copy).unwrap();
+        let s2 = Store::load(Roots::under(&base));
+        assert_eq!(s2.items.len(), 1);
+        assert_eq!(s2.conflicts.len(), 1);
+        assert_eq!(s2.conflicts[0].others.len(), 1);
+        let mut s2 = s2;
+        s2.keep_conflict(&f, NOW).unwrap();
+        assert!(s2.conflicts.is_empty());
+        assert!(!copy.exists());
+        let _ = fs::remove_dir_all(base);
+    }
+
+    #[test]
+    fn unknown_lines_survive_an_edit() {
+        let base = tmp();
+        let roots = Roots::under(&base);
+        let dir = roots.day.join("work");
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join("color"), "#3c8ce0\n").unwrap();
+        fs::write(
+            dir.join("x.ics"),
+            "BEGIN:VCALENDAR\nVERSION:2.0\nBEGIN:VEVENT\nUID:x@google.com\nSUMMARY:Old\nDTSTART:20261203T010000Z\nDTEND:20261203T020000Z\nATTENDEE;CN=Kim:mailto:k@x\nX-ODD:1\nEND:VEVENT\nEND:VCALENDAR\n",
+        )
+        .unwrap();
+        let mut s = Store::load(roots);
+        assert_eq!(s.cals[0].tint, "ocean");
+        assert_eq!(s.cals[0].name, "work");
+        s.edit("x@google.com", Scope::All, &Change { title: Some("New".into()), ..Change::default() }, NOW).unwrap();
+        let t = fs::read_to_string(dir.join("x.ics")).unwrap();
+        assert!(t.contains("ATTENDEE;CN=Kim:mailto:k@x\r\n"));
+        assert!(t.contains("X-ODD:1\r\n"));
+        assert!(t.contains("SUMMARY:New"));
+        assert!(t.contains("SEQUENCE:1"));
+        let _ = fs::remove_dir_all(base);
+    }
+
+    #[test]
+    fn two_processes_do_not_lose_writes() {
+        let base = tmp();
+        let mut s = Store::load(Roots::under(&base));
+        let cal = s.ensure_calendar("c").unwrap();
+        let roots = Roots::under(&base);
+        let handles: Vec<_> = (0..4)
+            .map(|t| {
+                let roots = roots.clone();
+                let cal = cal.clone();
+                std::thread::spawn(move || {
+                    for i in 0..5 {
+                        let mut st = Store::load(roots.clone());
+                        st.create(&cal, timed(&format!("t{t}-{i}"), "2026-12-03", 9), NOW).unwrap();
+                    }
+                })
+            })
+            .collect();
+        for h in handles {
+            h.join().unwrap();
+        }
+        assert_eq!(Store::load(roots).items.len(), 20);
+        let _ = fs::remove_dir_all(base);
+    }
+
+    #[test]
+    fn tints_from_colors() {
+        assert_eq!(tint_of_color("#3c8ce0"), "ocean");
+        assert_eq!(tint_of_color("#e05c9a"), "azalea");
+        assert_eq!(tint_of_color("#3fa66b"), "forest");
+        assert_eq!(tint_of_color("#888888"), "grey");
+        assert_eq!(tint_of_color("#e08a3c"), "autumn");
+    }
+}

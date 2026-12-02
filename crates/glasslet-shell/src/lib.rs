@@ -8,6 +8,7 @@ pub mod desktop;
 pub mod drag;
 #[cfg(feature = "window")]
 pub mod look;
+pub mod id;
 pub mod instance;
 pub mod paths;
 pub mod reminders;

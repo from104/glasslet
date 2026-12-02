@@ -8,6 +8,8 @@
 export global Look {
     in-out property <int> mode;
     in-out property <bool> system-light;
+    // The desktop asks for less motion (glasslet_shell::look::reduce_motion).
+    in-out property <bool> system-reduce-motion;
     out property <bool> light: mode == 1 || (mode == 0 && system-light);
     // Ink on the glass: text, icons, and (with alpha) hover, lines, rings.
     out property <color> fg: light ? #1b1530 : #ffffff;
@@ -93,10 +95,39 @@ export struct PickItem {
 // pointer leaves. Kind 1: the action a key ran, over the key for 1 s.
 // x, y: the anchor's top middle in the window (its bottom middle when
 // `below`, for the header buttons).
-// "Animation off" in the app's settings: every shared part reads it, so
-// buttons, rows and the glass itself stop moving too. Each window sets it.
+// Motion tokens (docs/UX-GUIDELINES.md §9). Every `animate` takes its
+// duration and easing from here, never a literal. "Animations" off in the
+// app's settings (`on`, each window sets it) stops everything. The
+// desktop's reduced motion (`Look.system-reduce-motion`) stops what moves
+// (`move`, `shift`) and keeps short fades and colour changes.
 export global Motion {
     in-out property <bool> on: true;
+    out property <bool> fades: on;
+    out property <bool> moves: on && !Look.system-reduce-motion;
+    // Press feedback: a key going down, a toggle knob. Short, so a fast
+    // typist never sees it lag.
+    out property <duration> press: fades ? 70ms : 0ms;
+    // Hover, focus ring, colour and tint of a control.
+    out property <duration> hover: fades ? 110ms : 0ms;
+    // Something small appears or goes: popup, menu, tooltip, toast, dialog,
+    // a row's buttons, a badge. Enter and exit both.
+    out property <duration> pop: fades ? 150ms : 0ms;
+    // Something moves or changes size: pages, panels, splits, tabs, lists.
+    out property <duration> move: moves ? 220ms : 0ms;
+    // Ambient: the glass's tint or brightness, a slow glow.
+    out property <duration> calm: fades ? 280ms : 0ms;
+    // Times a slide's distance: a popup that comes 6px down writes
+    // `y: shown ? 0 : -6px * Motion.shift`, so reduced motion only fades it.
+    out property <float> shift: moves ? 1 : 0;
+}
+
+// The easings of the Motion tokens: arriving and moving decelerate (`out`);
+// a move that starts and ends at rest (a split, a resize) uses `both`.
+// Nothing bounces. Apart from Motion, as an app's public API (Memo exports
+// Motion) cannot hold easings.
+export global Ease {
+    out property <easing> out: cubic-bezier(0.2, 0.8, 0.2, 1);
+    out property <easing> both: cubic-bezier(0.4, 0, 0.2, 1);
 }
 
 export global Tip {
@@ -185,7 +216,9 @@ export component KeyFocus inherits FocusScope {
         y: -3px;
         width: parent.width + 6px;
         height: parent.height + 6px;
-        visible: root.has-focus;
+        opacity: root.has-focus ? 1 : 0;
+        animate opacity { duration: Motion.hover; easing: Ease.out; }
+        visible: self.opacity > 0.01;
         border-width: 2px;
         border-color: root.ring;
         border-radius: root.radius + 3px;

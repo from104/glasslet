@@ -2,7 +2,7 @@
 // memo, calculation and time; a menu per record, memo editing, search with
 // marked matches, a button back to the top and the text-size FAB.
 
-import { Look, Icons, UiTxt, Tip, Motion, ScrollHint } from "@glasslet-ui/shell.slint";
+import { Look, Icons, UiTxt, Tip, Motion, Ease, ScrollHint } from "@glasslet-ui/shell.slint";
 import { Icon, IconButton } from "@glasslet-ui/pages.slint";
 import { Txt, HistoryItem } from "parts.slint";
 
@@ -34,7 +34,7 @@ export component HistoryRow inherits Rectangle {
     background: item.picked ? accent.with-alpha(root.hot ? 0.3 : 0.22) : root.hot ? Look.fg.with-alpha(0.071) : Look.fg.with-alpha(0.0);
     border-width: item.picked ? 1px : 0px;
     border-color: accent.with-alpha(0.6);
-    animate background { duration: Motion.on ? 110ms : 0ms; }
+    animate background { duration: Motion.hover; }
 
     // QCalc: a memo cut short shows in full after 1 s of hover.
     Timer {
@@ -105,9 +105,15 @@ export component HistoryRow inherits Rectangle {
             }
         }
         // QCalc's memo dialog, in place: ↺ cancels, ✓ (or Enter) saves.
-        if editing: HorizontalLayout {
+        // Fades in as it opens (it is made then: its field takes the focus).
+        if editing: Rectangle {
+          height: 34px;
+          property <bool> shown;
+          init => { self.shown = true; }
+          opacity: self.shown ? 1 : 0;
+          animate opacity { duration: Motion.pop; easing: Ease.out; }
+          HorizontalLayout {
             spacing: 4px;
-            height: 34px;
             IconButton {
                 width: 32px;
                 height: 32px;
@@ -158,6 +164,7 @@ export component HistoryRow inherits Rectangle {
                     root.editing = false;
                 }
             }
+          }
         }
         bottom := Rectangle {
           height: 30px;
@@ -167,7 +174,7 @@ export component HistoryRow inherits Rectangle {
             spacing: 0px;
             more := IconButton {
                 opacity: root.hot ? 1 : 0;
-                animate opacity { duration: Motion.on ? 120ms : 0ms; }
+                animate opacity { duration: Motion.pop; easing: Ease.out; }
                 width: 30px;
                 height: 30px;
                 icon: Icons.more-vert;
@@ -177,7 +184,7 @@ export component HistoryRow inherits Rectangle {
             }
             memo-btn := IconButton {
                 opacity: root.hot ? 1 : 0;
-                animate opacity { duration: Motion.on ? 120ms : 0ms; }
+                animate opacity { duration: Motion.pop; easing: Ease.out; }
                 width: 30px;
                 height: 30px;
                 icon: Icons.edit-note;
@@ -260,6 +267,7 @@ export component HistoryPanel inherits Rectangle {
                 background: Look.well(0.2);
                 border-width: 1px;
                 border-color: search.has-focus ? accent.with-alpha(0.7) : Look.fg.with-alpha(0.149);
+                animate border-color { duration: Motion.hover; }
                 search := TextInput {
                     x: 10px;
                     width: parent.width - 20px;
@@ -317,8 +325,12 @@ export component HistoryPanel inherits Rectangle {
     }
     ScrollHint { x: list-view.x + list-view.width - 2px; y: list-view.y; view-height: list-view.height; content-height: list-view.content-height; content-y: list-view.content-y; }
     // QCalc's empty state: a line near the top, centered.
-    if items.length == 0: Text {
+    Text {
+        opacity: items.length == 0 ? 1 : 0;
+        animate opacity { duration: Motion.pop; easing: Ease.out; }
+        visible: self.opacity > 0.01;
         y: show-search ? 70px : 40px;
+        animate y { duration: Motion.move; easing: Ease.out; }
         width: parent.width;
         text: searching ? Txt.no-search-result : Txt.no-history;
         color: Look.fg.with-alpha(0.902);
@@ -326,9 +338,14 @@ export component HistoryPanel inherits Rectangle {
         horizontal-alignment: center;
     }
     // Back to the top, once the list is scrolled down (QCalc scroll-top-btn).
-    if list-view.content-y < -100px: Rectangle {
+    Rectangle {
+        property <bool> shown: list-view.content-y < -100px;
+        opacity: self.shown ? 1 : 0;
+        animate opacity { duration: Motion.pop; easing: Ease.out; }
+        visible: self.opacity > 0.01;
         x: (parent.width - self.width) / 2;
-        y: show-search ? 56px : 16px;
+        y: (show-search ? 56px : 16px) - (self.shown ? 0px : 8px * Motion.shift);
+        animate y { duration: Motion.pop; easing: Ease.out; }
         width: 40px;
         height: 40px;
         border-radius: 20px;
@@ -339,23 +356,27 @@ export component HistoryPanel inherits Rectangle {
         accessible-label: Txt.scroll-to-top;
         accessible-action-default => { root.scroll-to(true); }
         Icon { x: 9px; y: 9px; d: Icons.publish; fill: Look.fg; }
-        TouchArea { clicked => { root.scroll-to(true); } }
+        TouchArea { enabled: parent.shown; clicked => { root.scroll-to(true); } }
     }
     // QCalc's text-size FAB, bottom left: opens − and + above it.
-    for b[i] in fab-open ? [{ id: "font+", icon: Icons.add, spoken: Txt.text-bigger, on: font-level < 2 }, { id: "font-", icon: Icons.remove, spoken: Txt.text-smaller, on: font-level > 0 }] : []: Rectangle {
+    // They rise out of the FAB as it opens and sink back as it closes.
+    for b[i] in [{ id: "font+", icon: Icons.add, spoken: Txt.text-bigger, on: font-level < 2 }, { id: "font-", icon: Icons.remove, spoken: Txt.text-smaller, on: font-level > 0 }]: Rectangle {
         x: 14px;
-        y: parent.height - 50px - (i + 1) * 40px;
+        y: parent.height - 46px - ((i + 1) * 40px + 4px) * (fab-open ? 1 : 1 - Motion.shift);
+        animate y { duration: Motion.pop; easing: Ease.out; }
         width: 32px;
         height: 32px;
         border-radius: 16px;
         background: Look.fg.with-alpha(0.18);
-        opacity: b.on ? 1 : 0.4;
+        opacity: !fab-open ? 0 : b.on ? 1 : 0.4;
+        animate opacity { duration: Motion.pop; easing: Ease.out; }
+        visible: self.opacity > 0.01;
         accessible-role: button;
         accessible-label: b.spoken;
-        accessible-enabled: b.on;
+        accessible-enabled: fab-open && b.on;
         accessible-action-default => { if (b.on) { root.action(b.id, -1, ""); } }
         Icon { x: 5px; y: 5px; d: b.icon; fill: Look.fg; }
-        TouchArea { enabled: b.on; clicked => { root.action(b.id, -1, ""); } }
+        TouchArea { enabled: fab-open && b.on; clicked => { root.action(b.id, -1, ""); } }
     }
     Rectangle {
         x: 10px;

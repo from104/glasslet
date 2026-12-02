@@ -3,7 +3,7 @@
 // Everything is drawn (paths and gradients), so it is crisp at any size
 // and looks the same on every renderer.
 
-import { Look, Tint, Motion, KeyFocus, Tip } from "base.slint";
+import { Look, Tint, Motion, Ease, KeyFocus, Tip } from "base.slint";
 
 // A small dot on the rim: an alarm in the next 12 hours.
 export struct DialMark {
@@ -42,6 +42,7 @@ export component ClockFace inherits Rectangle {
     background: face;
     border-width: max(1px, 1.2px * k);
     border-color: Look.fg.with-alpha(Look.light ? 0.22 : 0.3);
+    animate border-color { duration: Motion.hover; }
     drop-shadow-blur: small ? 4px : 14px;
     drop-shadow-offset-y: small ? 1px : 4px;
     drop-shadow-color: Look.light ? #0000001f : #00000059;
@@ -55,6 +56,7 @@ export component ClockFace inherits Rectangle {
         border-radius: parent.border-radius;
         background: @radial-gradient(circle, root.tint.spot-a.with-alpha(0.35) 0%, transparent 60%);
         opacity: root.small ? 0.4 : 0.7;
+        animate opacity { duration: Motion.hover; }
     }
     Rectangle {
         x: parent.width * 0.12;
@@ -63,6 +65,7 @@ export component ClockFace inherits Rectangle {
         height: parent.height * 0.42;
         border-radius: self.height / 2;
         background: @linear-gradient(180deg, Look.fg.with-alpha(Look.light ? 0.0 : 0.14) 0%, transparent 100%);
+        animate background { duration: Motion.hover; }
     }
 
     // Ticks: 48 fine, 12 strong.
@@ -142,9 +145,14 @@ export component ClockFace inherits Rectangle {
         border-width: 1px;
         border-color: Look.fg.with-alpha(0.6);
         mt := TouchArea { width: 20px; height: 20px; x: (parent.width - 20px) / 2; y: (parent.height - 20px) / 2; }
-        if mt.has-hover: Rectangle {
+        // The alarm's label: fades in over the dot while the pointer is on it.
+        Rectangle {
+            opacity: mt.has-hover ? 1 : 0;
+            animate opacity { duration: Motion.pop; easing: Ease.out; }
+            visible: self.opacity > 0.01;
             x: -lbl.preferred-width / 2;
-            y: -26px;
+            y: -26px + (mt.has-hover ? 0px : 4px * Motion.shift);
+            animate y { duration: Motion.pop; easing: Ease.out; }
             width: lbl.preferred-width + 12px;
             height: 20px;
             border-radius: 6px;
@@ -223,6 +231,7 @@ export component ClockFace inherits Rectangle {
         height: self.width;
         border-radius: self.width / 2;
         background: root.show-seconds ? Look.ink(root.tint.accent) : Look.fg.with-alpha(0.9);
+        animate background { duration: Motion.hover; }
         border-width: 1px;
         border-color: Look.fg.with-alpha(0.7);
     }
@@ -289,10 +298,12 @@ export component Chip inherits Rectangle {
     border-width: 1px;
     border-color: on ? accent.with-alpha(0.95) : Look.fg.with-alpha(0.16);
     opacity: enabled ? 1 : 0.45;
-    animate background, border-color { duration: Motion.on ? 110ms : 0ms; }
+    animate opacity { duration: Motion.hover; }
+    animate background, border-color { duration: Motion.hover; }
     label := Text {
         text: root.text;
         color: root.on ? Look.fg : Look.fg.with-alpha(0.82);
+        animate color { duration: Motion.hover; }
         font-size: 12px;
         font-weight: root.on ? 600 : 400;
         horizontal-alignment: center;
@@ -329,15 +340,17 @@ export component Switch inherits Rectangle {
         background: root.on ? root.accent.with-alpha(0.75) : Look.fg.with-alpha(0.16);
         border-width: 1px;
         border-color: root.on ? root.accent : Look.fg.with-alpha(0.25);
-        animate background { duration: Motion.on ? 120ms : 0ms; }
+        animate border-color { duration: Motion.hover; }
+        animate background { duration: Motion.hover; }
         Rectangle {
             x: root.on ? parent.width - 18px : 2px;
-            animate x { duration: Motion.on ? 120ms : 0ms; easing: ease-out; }
+            animate x { duration: Motion.hover; easing: Ease.out; }
             y: 2px;
             width: 16px;
             height: 16px;
             border-radius: 8px;
             background: root.on ? Look.on-solid : Look.fg.with-alpha(0.7);
+            animate background { duration: Motion.hover; }
         }
     }
     KeyFocus { radius: 10px; press => { root.toggled(); } }
@@ -357,10 +370,11 @@ component KeypadKey inherits Rectangle {
     min-width: 52px;
     border-radius: 10px;
     opacity: enabled ? 1 : 0;
+    animate opacity { duration: Motion.hover; }
     background: kt.pressed ? accent.with-alpha(0.45) : kt.has-hover ? Look.fg.with-alpha(0.16) : Look.fg.with-alpha(0.08);
     border-width: 1px;
     border-color: Look.fg.with-alpha(0.14);
-    animate background { duration: Motion.on ? 90ms : 0ms; }
+    animate background { duration: Motion.press; }
     Rectangle {
         y: 1px;
         x: 6px;
@@ -368,6 +382,7 @@ component KeypadKey inherits Rectangle {
         height: parent.height * 0.45;
         border-radius: 8px;
         background: @linear-gradient(180deg, Look.fg.with-alpha(Look.light ? 0.0 : 0.08) 0%, transparent 100%);
+        animate background { duration: Motion.hover; }
     }
     Text { text: root.text; color: Look.fg; font-size: 17px; horizontal-alignment: center; vertical-alignment: center; }
     kt := TouchArea { enabled: root.enabled; clicked => { root.clicked(); } }

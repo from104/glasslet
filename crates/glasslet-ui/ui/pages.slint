@@ -2,7 +2,7 @@
 // settings (SettingCard), help (HelpPage), about (AboutPage).
 
 import { Icons } from "icons.slint";
-import { Look, Tip, Motion, KeyFocus, ScrollHint } from "base.slint";
+import { Look, Tip, Motion, Ease, KeyFocus, ScrollHint } from "base.slint";
 
 // A Material icon drawn from its path data.
 export component Icon inherits Rectangle {
@@ -39,10 +39,13 @@ export component IconButton inherits Rectangle {
     height: 36px;
     border-radius: 18px;
     background: !enabled ? transparent : t.pressed ? Look.fg.with-alpha(0.2) : t.has-hover ? Look.fg.with-alpha(0.122) : transparent;
+    animate background { duration: Motion.hover; }
     opacity: enabled ? 1 : 0.4;
+    animate opacity { duration: Motion.hover; }
     Icon {
         d: icon;
         fill: active ? Look.lift(accent, 0.3) : Look.fg.with-alpha(0.922);
+        animate fill { duration: Motion.hover; }
     }
     KeyFocus { enabled: root.enabled; radius: 18px; press => { root.clicked(); } }
     t := TouchArea {
@@ -98,6 +101,7 @@ component Toggle inherits Rectangle {
         height: 14px;
         border-radius: 7px;
         background: on ? accent.with-alpha(0.55) : Look.fg.with-alpha(0.251);
+        animate background { duration: Motion.hover; }
     }
     Rectangle {
         x: on ? parent.width - 22px : 0px;
@@ -105,9 +109,10 @@ component Toggle inherits Rectangle {
         height: 22px;
         border-radius: 11px;
         background: on ? accent : #e8e8e8;
+        animate background { duration: Motion.hover; }
         drop-shadow-blur: 3px;
         drop-shadow-color: #00000059;
-        animate x { duration: Motion.on ? 120ms : 0ms; }
+        animate x { duration: Motion.hover; easing: Ease.out; }
     }
 }
 
@@ -127,6 +132,7 @@ component StepButton inherits Rectangle {
         height: 30px;
         border-radius: 15px;
         background: sb.has-hover ? Look.fg.with-alpha(0.18) : Look.fg.with-alpha(0.09);
+        animate background { duration: Motion.hover; }
         Icon { x: 6px; y: 6px; width: 18px; height: 18px; d: root.minus ? Icons.remove : Icons.add; fill: Look.fg.with-alpha(0.85); }
         sb := TouchArea { enabled: root.enabled; clicked => { root.clicked(); } }
         KeyFocus { enabled: root.enabled; radius: 15px; arrows: true; press => { root.clicked(); } step(k) => { root.step(k); } }
@@ -159,6 +165,7 @@ export component SettingsPage inherits Rectangle {
                 if r.kind == 1 || r.kind == 2 || r.kind == 5: Rectangle {
                     height: 46px;
                     opacity: r.enabled ? 1 : 0.45;
+                    animate opacity { duration: Motion.hover; }
                     accessible-role: button;
                     accessible-label: r.label;
                     accessible-checked: r.on;
@@ -176,6 +183,7 @@ export component SettingsPage inherits Rectangle {
                             y: 7px;
                             border-radius: 6px;
                             background: ta.has-hover ? Look.fg.with-alpha(0.18) : Look.fg.with-alpha(0.102);
+                            animate background { duration: Motion.hover; }
                             sel := Text { x: 10px; text: r.value; color: Look.fg; font-size: 14px; vertical-alignment: center; height: parent.height; }
                             // The tint opens a list; the others cycle on each press.
                             Icon { x: parent.width - 26px; y: 7px; width: 18px; height: 18px; fill: Look.fg.with-alpha(0.702); d: r.id == "tint" ? Icons.list : Icons.loop; }
@@ -204,6 +212,7 @@ export component SettingsPage inherits Rectangle {
                                     x: 13px;
                                     width: r.index * 26px;
                                     background: root.accent;
+                                    animate width { duration: Motion.hover; easing: Ease.out; }
                                 }
                                 Rectangle {
                                     x: 13px + r.index * 26px - 8px;
@@ -212,7 +221,7 @@ export component SettingsPage inherits Rectangle {
                                     height: 16px;
                                     border-radius: 8px;
                                     background: root.accent;
-                                    animate x { duration: Motion.on ? 120ms : 0ms; }
+                                    animate x { duration: Motion.hover; easing: Ease.out; }
                                 }
                                 // Press or drag anywhere on the track: the nearest tick.
                                 TouchArea {
@@ -250,6 +259,7 @@ export component SettingsPage inherits Rectangle {
                                 accessible-label: o;
                                 accessible-action-default => { root.chose(r.id + ":" + i); }
                                 background: bt.has-hover ? Look.fg.with-alpha(0.122) : transparent;
+                                animate background { duration: Motion.hover; }
                                 border-radius: 8px;
                                 Text { text: o; color: Look.fg; font-size: 14px; horizontal-alignment: center; vertical-alignment: center; }
                                 bt := TouchArea { clicked => { root.chose(r.id + ":" + i); } }
@@ -261,6 +271,7 @@ export component SettingsPage inherits Rectangle {
                 if r.kind == 7: Rectangle {
                     height: 46px;
                     opacity: r.enabled ? 1 : 0.45;
+                    animate opacity { duration: Motion.hover; }
                     accessible-role: spinbox;
                     accessible-label: r.label;
                     accessible-value: r.value;
@@ -293,6 +304,7 @@ export component SettingsPage inherits Rectangle {
                         height: 32px;
                         border-radius: 6px;
                         background: wb.has-hover ? Look.fg.with-alpha(0.18) : Look.fg.with-alpha(0.102);
+                        animate background { duration: Motion.hover; }
                         accessible-role: button;
                         accessible-label: r.label;
                         accessible-action-default => { root.chose(r.id); }
@@ -337,6 +349,7 @@ component OutlineButton inherits Rectangle {
     border-width: 1px;
     border-color: Look.fg.with-alpha(0.4);
     background: t.has-hover ? Look.fg.with-alpha(0.122) : transparent;
+    animate background { duration: Motion.hover; }
     row := HorizontalLayout {
         x: 14px;
         spacing: 6px;
@@ -402,6 +415,7 @@ export component DocPage inherits Rectangle {
                     Rectangle { y: 0; height: 1px; background: Look.fg.with-alpha(0.122); }
                     st := TouchArea { clicked => { root.chose(r.id); } }
                     background: st.has-hover ? Look.fg.with-alpha(0.071) : transparent;
+                    animate background { duration: Motion.hover; }
                     HorizontalLayout {
                         padding-left: 16px;
                         padding-right: 16px;
@@ -439,6 +453,7 @@ export component DocPage inherits Rectangle {
                     accessible-action-default => { if (r.id != "") { root.chose(r.id); } }
                     it := TouchArea { enabled: r.id != ""; clicked => { root.chose(r.id); } }
                     background: r.id != "" && it.has-hover ? Look.fg.with-alpha(0.071) : transparent;
+                    animate background { duration: Motion.hover; }
                     HorizontalLayout {
                         padding-left: 16px;
                         padding-right: 16px;

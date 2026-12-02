@@ -94,8 +94,9 @@ wish.
 - [ ] Text honours the system font scale and stays readable at 200 %.
 - [ ] Contrast of text on glass is readable on a white and a black desktop
       (aim for WCAG AA, 4.5:1 for body text).
-- [ ] Reduced motion (the app's motion setting, and the system one where it
-      can be read) turns off moves and keeps short fades.
+- [ ] Reduced motion: the desktop's setting (portal `reduced-motion`, see
+      UX-GUIDELINES §9) turns off moves and keeps short fades; the app's
+      own "Animations" off turns off everything.
 - [ ] Input methods: Korean IME composition works in every text field;
       Enter during composition commits the syllable, it does not submit.
 
@@ -133,6 +134,12 @@ comm -23 /tmp/tr /tmp/tsv     # must print nothing
 - [ ] No animation delays work: typing, search results and opening a memo
       are instant.
 - [ ] The motion setting off means no motion, everywhere.
+- [ ] Every `animate` takes its duration and easing from `Motion` tokens
+      (`grep -n "animate" ui/*.slint | grep "[0-9]ms"` finds nothing).
+- [ ] Nothing that appears is a bare `if cond:` with no fade: popups,
+      badges, row buttons, empty-state text all fade (and the popups slide
+      by `Motion.shift`).
+- [ ] Typed digits and text, results and search hits are never animated.
 
 ## 7. Tone and manner (match Calc)
 

@@ -11,6 +11,13 @@
 //! Each window puts both in its `Look` global (`mode`, `system-light`).
 //!
 //! `GLASSLET_SYSTEM_LOOK=light|dark` skips the portal (headless tests).
+//!
+//! The same portal says whether the desktop wants less motion:
+//! `org.freedesktop.appearance` `reduced-motion` (1 reduce), or on older
+//! GNOME portals `org.gnome.desktop.interface` `enable-animations` (false).
+//! Windows put it in `Look.system-reduce-motion`, and `Motion` in
+//! glasslet-ui stops every animation while it is on (docs/UX-GUIDELINES.md
+//! §9). `GLASSLET_SYSTEM_MOTION=reduce|full` skips the portal for it.
 
 use std::cell::RefCell;
 use std::path::PathBuf;
@@ -28,6 +35,22 @@ pub const DARK: i32 = 2;
 
 const NS: &str = "org.freedesktop.appearance";
 const KEY: &str = "color-scheme";
+const MOTION_KEY: &str = "reduced-motion";
+const GNOME_NS: &str = "org.gnome.desktop.interface";
+const GNOME_KEY: &str = "enable-animations";
+
+// The desktop wants less motion (bit 0). Kept apart from STATE so the
+// light-or-dark bits and their file stay as they are.
+static REDUCE: AtomicU32 = AtomicU32::new(0);
+
+fn store_reduce(on: bool) -> bool {
+    REDUCE.swap(on as u32, Ordering::SeqCst) != on as u32
+}
+
+/// The desktop asks for less motion (as last known).
+pub fn reduce_motion() -> bool {
+    REDUCE.load(Ordering::SeqCst) != 0
+}
 
 // The app whose mode this process keeps (set by `follow`).
 static APP: OnceLock<String> = OnceLock::new();
@@ -143,6 +166,9 @@ pub fn follow(app: &str, apply: impl Fn(i32, bool) + 'static) {
     seed();
     store(Some(mode()), None);
     let (tx, rx) = mpsc::channel::<()>();
+    if let Some(v) = std::env::var_os("GLASSLET_SYSTEM_MOTION") {
+        store_reduce(v == "reduce");
+    }
     if let Some(v) = std::env::var_os("GLASSLET_SYSTEM_LOOK") {
         store(None, Some(v == "light"));
     } else {
@@ -190,10 +216,43 @@ async fn portal(first: mpsc::Sender<()>) -> zbus::Result<()> {
     if let Ok(v) = now {
         store(None, Some(scheme(&v) == Some(2)));
     }
+    let fixed_motion = std::env::var_os("GLASSLET_SYSTEM_MOTION").is_some();
+    // Less motion: the appearance key, else GNOME's switch. A portal that
+    // knows neither leaves motion on.
+    let mut gnome_motion = false;
+    if !fixed_motion {
+        let r: zbus::Result<OwnedValue> = proxy.call("ReadOne", &(NS, MOTION_KEY)).await;
+        match r {
+            Ok(v) => {
+                store_reduce(scheme(&v) == Some(1));
+            }
+            Err(_) => {
+                let r: zbus::Result<OwnedValue> = match proxy.call("ReadOne", &(GNOME_NS, GNOME_KEY)).await {
+                    Ok(v) => Ok(v),
+                    Err(_) => proxy.call("Read", &(GNOME_NS, GNOME_KEY)).await,
+                };
+                if let Ok(v) = r {
+                    gnome_motion = true;
+                    store_reduce(flag(&v) == Some(false));
+                }
+            }
+        }
+    }
     let _ = first.send(());
     while let Some(msg) = changes.next().await {
         if let Ok((ns, key, v)) = msg.body().deserialize::<(String, String, OwnedValue)>() {
-            if ns == NS && key == KEY && store(None, Some(scheme(&v) == Some(2))) {
+            let moved = if ns == NS && key == KEY {
+                store(None, Some(scheme(&v) == Some(2)))
+            } else if fixed_motion {
+                false
+            } else if ns == NS && key == MOTION_KEY && !gnome_motion {
+                store_reduce(scheme(&v) == Some(1))
+            } else if ns == GNOME_NS && key == GNOME_KEY && gnome_motion {
+                store_reduce(flag(&v) == Some(false))
+            } else {
+                false
+            };
+            if moved {
                 changed();
             }
         }
@@ -209,6 +268,14 @@ fn scheme(v: &Value) -> Option<u32> {
     }
 }
 
+fn flag(v: &Value) -> Option<bool> {
+    match v {
+        Value::Bool(b) => Some(*b),
+        Value::Value(inner) => flag(inner),
+        _ => None,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -218,6 +285,8 @@ mod tests {
         assert_eq!(scheme(&Value::U32(2)), Some(2));
         assert_eq!(scheme(&Value::Value(Box::new(Value::U32(1)))), Some(1));
         assert_eq!(scheme(&Value::from("x")), None);
+        assert_eq!(flag(&Value::Value(Box::new(Value::Bool(false)))), Some(false));
+        assert_eq!(flag(&Value::U32(0)), None);
     }
 
     #[test]

@@ -179,6 +179,7 @@ pub fn look_into(g: Look<'_>) {
     let (mode, light) = glasslet_shell::look::current();
     g.set_mode(mode);
     g.set_system_light(light);
+    g.set_system_reduce_motion(glasslet_shell::look::reduce_motion());
 }
 
 /// The window's requests once it exists (KDE blur, no blink on resize), as

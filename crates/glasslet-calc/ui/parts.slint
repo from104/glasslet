@@ -1,4 +1,4 @@
-import { Look, Icons, Tip, Motion } from "@glasslet-ui/shell.slint";
+import { Look, Icons, Tip, Motion, Ease } from "@glasslet-ui/shell.slint";
 // Glasslet — a glass-panel calculator.
 // The view only: all arithmetic lives in glasslet-calc-core.
 //
@@ -154,6 +154,7 @@ export component GlassKey inherits Rectangle {
     accessible-enabled: def.enabled;
     accessible-action-default => { root.clicked(def.enabled ? def.id : "disabled"); }
     opacity: def.enabled ? 1 : 0.3;
+    animate opacity { duration: Motion.hover; }
 
     property <float> base: def.kind == 0 ? 0.10 : def.kind == 1 ? 0.05 : 0.0;
     property <float> lift: touch.pressed ? 0.16 : touch.has-hover ? 0.07 : 0.0;
@@ -163,13 +164,18 @@ export component GlassKey inherits Rectangle {
     background: Look.plate;
     border-width: 1px;
     border-color: def.kind == 2 || (def.kind == 3 && lit) ? accent.with-alpha(0.55) : Look.fg.with-alpha(0.149);
+    animate border-color { duration: Motion.hover; }
+    // Pressed, the key sinks a touch into the glass.
+    transform-scale: touch.pressed ? 1 - 0.035 * Motion.shift : 1;
+    animate transform-scale { duration: touch.pressed ? Motion.press : Motion.hover; easing: Ease.out; }
 
     Rectangle {
         border-radius: 18px;
         background: def.kind == 2 || (def.kind == 3 && lit)
             ? accent.with-alpha(0.30 + root.lift * 1.6)
             : Look.fg.with-alpha(root.base + root.lift);
-        animate background { duration: Motion.on ? 110ms : 0ms; easing: ease-out; }
+        // Goes down at once, comes back eased (UX-GUIDELINES §9).
+        animate background { duration: touch.pressed ? Motion.press : Motion.hover; easing: Ease.out; }
     }
 
     // Light catching the top edge of the glass.
@@ -196,12 +202,16 @@ export component GlassKey inherits Rectangle {
         viewbox-height: 24;
         commands: glyph(def.alt-label);
         fill: def.alt-active ? Look.lift(accent, 0.3) : Look.fg.with-alpha(0.6);
+        animate fill { duration: Motion.hover; }
+        animate y { duration: Motion.press; }
     }
     if def.alt-label != "" && glyph(def.alt-label) == "": Text {
         width: parent.width;
         y: max(2px, parent.height * 0.12) + (touch.pressed ? 1px : 0px);
         text: def.alt-label;
         color: def.alt-active ? Look.lift(accent, 0.3) : Look.fg.with-alpha(0.6);
+        animate color { duration: Motion.hover; }
+        animate y { duration: Motion.press; }
         font-size: clamp(parent.height * 0.24, 9px, 14px);
         font-weight: def.alt-active ? 700 : 400;
         horizontal-alignment: center;
@@ -212,6 +222,7 @@ export component GlassKey inherits Rectangle {
         height: parent.height;
         text: glyph(def.label) == "" ? def.label : "";
         color: def.alt-active ? Look.fg.with-alpha(0.4) : def.kind == 1 ? Look.fg.with-alpha(0.851) : Look.fg.with-alpha(0.969);
+        animate color { duration: Motion.hover; }
         // Grows with the key (26 px digits, 20 px functions on a 60 px key).
         font-size: clamp(min(root.height, root.width * 0.75) * (def.kind == 0 || def.id == "eq" ? 0.43 : 0.33), 14px, 64px) * (def.alt-label != "" ? 0.85 : 1);
         font-weight: def.id == "eq" ? 600 : 400;
@@ -219,7 +230,7 @@ export component GlassKey inherits Rectangle {
         vertical-alignment: center;
         // Below the added label when there is one; pressing sinks it a little.
         y: (def.alt-label != "" ? parent.height * 0.14 : 0px) + (touch.pressed ? 1px : 0px);
-        animate y { duration: Motion.on ? 60ms : 0ms; }
+        animate y { duration: Motion.press; }
     }
     if glyph(def.label) != "": Path {
         property <length> size: clamp(min(root.height, root.width * 0.75) * 0.36, 14px, 52px) * (def.alt-label != "" ? 0.85 : 1);
@@ -231,6 +242,8 @@ export component GlassKey inherits Rectangle {
         viewbox-height: 24;
         commands: glyph(def.label);
         fill: def.alt-active ? Look.fg.with-alpha(0.4) : Look.fg.with-alpha(0.851);
+        animate fill { duration: Motion.hover; }
+        animate y { duration: Motion.press; }
     }
 
 

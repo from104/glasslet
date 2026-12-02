@@ -11,7 +11,7 @@ import { Txt, KeyDef, DocLine, ConvButton, ModeTab, HistoryItem, GlassKey } from
 import { Look,
     Icons, UiTxt, Tip, Tint, Tints, PickItem,
     SmallButton, Picker, MoveHandle, Toast, MenuEntry, WindowMenuItem,
-    GlassPanel, Motion, TitleBar, WindowMenu, PopupMenu, GlassBar, TintList, ConfirmDialog, KeyTooltip, ToastStack,
+    GlassPanel, Motion, Ease, TitleBar, WindowMenu, PopupMenu, GlassBar, TintList, ConfirmDialog, KeyTooltip, ToastStack,
 } from "@glasslet-ui/shell.slint";
 import { HistoryPanel } from "history.slint";
 import { Icon, IconButton, SettingsPage, SettingRow, DocPage, DocRow, DocButton } from "@glasslet-ui/pages.slint";
@@ -33,6 +33,7 @@ component Tab inherits Rectangle {
     Icon {
         d: icon;
         fill: active ? Look.fg : Look.fg.with-alpha(0.702);
+        animate fill { duration: Motion.hover; }
     }
     Rectangle {
         y: parent.height - 4px;
@@ -41,6 +42,7 @@ component Tab inherits Rectangle {
         width: parent.width - 8px;
         border-radius: 1px;
         background: active ? accent : transparent;
+        animate background { duration: Motion.hover; }
     }
     t := TouchArea { clicked => { root.clicked(); } }
 }
@@ -147,15 +149,31 @@ component CalcFace inherits VerticalLayout {
                     alignment: start;
                     spacing: 2px;
                     // Memory chip: shown while memory holds a value; a press shows it for 3 s.
-                    if memory != "": VerticalLayout { alignment: center; Rectangle {
-                        width: 22px;
-                        height: 22px;
-                        accessible-role: button;
-                        accessible-label: Txt.memory + memory;
-                        accessible-action-default => { root.press("mem-show"); }
-                        Icon { d: Icons.chip; fill: face.memory-shown ? Look.lift(accent, 0.3) : Look.fg.with-alpha(0.8); }
-                        TouchArea { clicked => { root.press("mem-show"); } }
-                    } }
+                    // It fades in and opens its room as memory gets a value.
+                    Rectangle {
+                        property <bool> shown: memory != "";
+                        width: self.shown ? 22px : 0px;
+                        animate width { duration: Motion.move; easing: Ease.both; }
+                        clip: true;
+                        Rectangle {
+                            x: 0px;
+                            y: (parent.height - 22px) / 2;
+                            width: 22px;
+                            height: 22px;
+                            opacity: parent.shown ? 1 : 0;
+                            animate opacity { duration: Motion.pop; easing: Ease.out; }
+                            visible: self.opacity > 0.01;
+                            accessible-role: button;
+                            accessible-label: Txt.memory + memory;
+                            accessible-action-default => { root.press("mem-show"); }
+                            Icon {
+                                d: Icons.chip;
+                                fill: face.memory-shown ? Look.lift(accent, 0.3) : Look.fg.with-alpha(0.8);
+                                animate fill { duration: Motion.hover; }
+                            }
+                            TouchArea { enabled: memory != ""; clicked => { root.press("mem-show"); } }
+                        }
+                    }
                     // The operator waiting for its second number (not in formula mode).
                     if face.op-icon != "" && !face.memory-shown && mode != "formula": VerticalLayout { alignment: center; Icon {
                         d: Icons.by-name(face.op-icon);
@@ -269,6 +287,7 @@ component CalcFace inherits VerticalLayout {
                 max-width: b.caption != "" ? 1000px : (b.label == "⇄" ? 30px : sel-label.preferred-width + 20px);
                 border-radius: 6px;
                 background: b.label == "⇄" ? transparent : ct.has-hover ? Look.fg.with-alpha(0.18) : Look.fg.with-alpha(0.102);
+                animate background { duration: Motion.hover; }
                 accessible-role: button;
                 accessible-label: b.spoken;
                 accessible-action-default => { root.press(b.id); }
@@ -330,6 +349,7 @@ component CalcFace inherits VerticalLayout {
                         font-family: "Digital-7 Mono";
                         font-size: clamp((sub-row.width - 40px - sub-suffix.character-count * 10px) / (max(sub-display.character-count, 1) * 0.55), 16px, 36px);
                         color: face.memory-shown ? Look.lift(accent, 0.4) : Look.fg.with-alpha(0.961);
+                        animate color { duration: Motion.hover; }
                         vertical-alignment: center;
                     }
                 }
@@ -387,8 +407,14 @@ export component AppWindow inherits Window {
     callback toast-action(int, string);
     in property <[MenuEntry]> popup-items;
     in-out property <bool> popup-open;
-    // Overlays fade (and slide a little) in and out; none with motion off.
-    property <duration> fade: motion ? 150ms : 0ms;
+    // The list over the keypad, kept while it fades out (see `picker`).
+    property <bool> picker-open: picker-title != "";
+    property <string> picker-kept-title;
+    property <[PickItem]> picker-kept-items;
+    changed picker-title => { if (picker-title != "") { picker-kept-title = picker-title; picker-kept-items = picker-items; } }
+    changed picker-items => { if (picker-title != "") { picker-kept-items = picker-items; } }
+    // Overlays fade (and slide a little) in and out (Motion tokens).
+    property <duration> fade: Motion.pop;
     changed motion => { Motion.on = root.motion; }
     changed tips-open => {
         if (tips-open) {
@@ -602,29 +628,32 @@ export component AppWindow inherits Window {
     in property <bool> motion: true;
     // The calculator's share of the width: 1 narrow, 0.5 wide; eased.
     property <float> split: wide ? 0.5 : 1.0;
-    animate split { duration: motion ? 220ms : 0ms; easing: cubic-bezier(0.4, 0, 0.2, 1); }
+    animate split { duration: Motion.move; easing: Ease.both; }
     // Mode slide: t runs 0 → 1, dir is −1 (from the left) or 1.
     property <float> mode-t: 1;
     property <float> mode-dir: 1;
     property <bool> mode-run;
-    animate mode-t { duration: mode-run && motion ? 180ms : 0ms; easing: cubic-bezier(0.2, 0.8, 0.2, 1); }
+    animate mode-t { duration: mode-run ? Motion.move : 0ms; easing: Ease.out; }
     // Page enter: fade (history) or slide from the right.
     property <float> page-t: 1;
     property <bool> page-fade;
     property <bool> page-run;
-    animate page-t { duration: page-run && motion ? 220ms : 0ms; easing: cubic-bezier(0.2, 0.8, 0.2, 1); }
+    // A fade keeps to `pop`, so it still plays with the desktop's reduced
+    // motion; a slide is a `move`.
+    animate page-t { duration: !page-run ? 0ms : page-fade ? Motion.pop : Motion.move; easing: Ease.out; }
     public function play-mode(dir: float) {
         // Off: change in place; the 0 → 1 jump would flash for a frame.
-        if (!motion) { return; }
+        if (!Motion.moves) { return; }
         mode-run = false;
         mode-dir = dir;
         mode-t = 0;
         kick.running = true;
     }
     public function play-page(fade: bool) {
-        if (!motion) { return; }
+        if (!Motion.fades) { return; }
         page-run = false;
-        page-fade = fade;
+        // Reduced motion: every page fades instead of sliding.
+        page-fade = fade || !Motion.moves;
         page-t = 0;
         kick.running = true;
     }
@@ -753,7 +782,7 @@ export component AppWindow inherits Window {
                             vertical-stretch: 1;
                             clip: true;
                             ghost := CalcFace {
-                                visible: motion && mode-t < 1;
+                                visible: Motion.moves && mode-t < 1;
                                 live: false;
                                 x: -mode-dir * parent.width * mode-t;
                                 width: parent.width;
@@ -973,11 +1002,11 @@ export component AppWindow inherits Window {
             }
             Rectangle {
                 x: (parent.width - self.width) / 2;
-                y: max(40px, (parent.height - self.height) / 2) + (tips-open ? 0px : 12px);
-                animate y { duration: root.fade; easing: ease-out; }
+                y: max(40px, (parent.height - self.height) / 2) + (tips-open ? 0px : 12px * Motion.shift);
+                animate y { duration: root.fade; easing: Ease.out; }
                 opacity: tips-open ? 1 : 0;
                 visible: self.opacity > 0.01;
-                animate opacity { duration: root.fade; easing: ease-out; }
+                animate opacity { duration: root.fade; easing: Ease.out; }
 
                 width: wide ? parent.width * 0.5 : min(parent.width - 32px, 380px);
                 height: min(parent.height - 80px, tips-col.preferred-height);
@@ -1035,7 +1064,8 @@ export component AppWindow inherits Window {
                                         border-width: 2px;
                                         border-color: tint.accent;
                                         background: tips-on-start ? tint.accent : transparent;
-                                        if tips-on-start: Icon { width: 14px; height: 14px; x: 1px; y: 1px; d: Icons.check; fill: #000000cc; }
+                                        animate background { duration: Motion.hover; }
+                                        Icon { width: 14px; height: 14px; x: 1px; y: 1px; d: Icons.check; fill: #000000cc; opacity: tips-on-start ? 1 : 0; animate opacity { duration: Motion.hover; } }
                                     }
                                     Text { text: Txt.show-tips-on-start; color: Look.fg.with-alpha(0.851); font-size: 12px; vertical-alignment: center; }
                                     Text { text: tip-page; color: Look.fg.with-alpha(0.502); font-size: 12px; vertical-alignment: center; }
@@ -1093,18 +1123,22 @@ export component AppWindow inherits Window {
 
             // Lists over the keypad: units, currencies, tints, functions.
             picker := Picker {
-                visible: picker-title != "";
-                // Fades in (closing empties it, so it goes at once).
-                opacity: picker-title != "" ? 1 : 0;
-                animate opacity { duration: root.fade; easing: ease-out; }
+                // Fades in and out; closing empties the list, so it keeps the
+                // last one while it goes.
+                open: root.picker-open;
+                opacity: root.picker-open ? 1 : 0;
+                animate opacity { duration: Motion.pop; easing: Ease.out; }
+                visible: self.opacity > 0.01;
+                transform-scale: root.picker-open ? 1 : 1 - 0.03 * Motion.shift;
+                animate transform-scale { duration: Motion.pop; easing: Ease.out; }
                 // Over the keypad only, so the result stays in sight; wide:
                 // half the width, centered (QCalc's dialogs).
                 x: wide ? parent.width * 0.25 : 16px;
                 y: show-calc ? live-face.pad-top - root.absolute-position.y : 48px;
                 width: wide ? parent.width * 0.5 : parent.width - 32px;
                 height: show-calc ? live-face.pad-height : parent.height - 64px;
-                title: picker-title;
-                items: picker-items;
+                title: root.picker-kept-title;
+                items: root.picker-kept-items;
                 current: picker-current;
                 accent: tint.accent;
                 base: @linear-gradient(160deg, Look.paper(tint.top, tint.note).with-alpha(0.96) 0%, Look.paper(tint.bottom, tint.note.darker(0.04)).with-alpha(0.96) 100%);

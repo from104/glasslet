@@ -2620,6 +2620,7 @@ fn main() -> Result<(), slint::PlatformError> {
                 let g = ui.global::<Look>();
                 g.set_mode(mode);
                 g.set_system_light(light);
+                g.set_system_reduce_motion(glasslet_shell::look::reduce_motion());
             }
         });
     }

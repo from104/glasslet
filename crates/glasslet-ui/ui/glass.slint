@@ -2,7 +2,7 @@
 // tints and the opacity), and a search field. First made for Memo.
 
 import { Icon } from "pages.slint";
-import { Look, Icons, Tint, Motion, KeyFocus } from "shell.slint";
+import { Look, Icons, Tint, Motion, Ease, KeyFocus } from "shell.slint";
 
 export component Swatch inherits Rectangle {
     in property <Tint> tint;
@@ -21,7 +21,7 @@ export component Swatch inherits Rectangle {
     background: @linear-gradient(150deg, tint.spot-a 0%, Look.paper(tint.top, tint.note) 55%, Look.paper(tint.bottom, tint.note.darker(0.04)) 100%);
     border-width: current ? 2px : 1px;
     border-color: current ? Look.fg : st.has-hover ? Look.fg.with-alpha(0.69) : Look.fg.with-alpha(0.251);
-    animate border-color { duration: Motion.on ? 110ms : 0ms; }
+    animate border-color { duration: Motion.hover; }
     if current: Icon { x: 5px; y: 5px; width: 16px; height: 16px; d: Icons.check; fill: Look.fg; }
     // 28 px to hit (checklist), 26 to see; the row's spacing leaves room.
     KeyFocus { enabled: root.enabled; radius: 13px; press => { root.clicked(); } }
@@ -33,7 +33,7 @@ export component Swatch inherits Rectangle {
 // its band button; the window places it.
 export component ColourBar inherits Rectangle {
     in property <Tint> tint;
-    in property <duration> fade;
+    in property <duration> fade: Motion.pop;
     in property <bool> open;
     in property <[Tint]> tints;
     in property <[string]> names;
@@ -45,13 +45,13 @@ export component ColourBar inherits Rectangle {
     callback alpha-chosen(float);
     // Where it sits open; it slides down to there as it opens.
     in property <length> at-y;
-    y: root.at-y + (root.open ? 0px : -6px);
-    animate y { duration: root.fade; easing: ease-out; }
+    y: root.at-y - (root.open ? 0px : 6px * Motion.shift);
+    animate y { duration: root.fade; easing: Ease.out; }
     width: tint-row.preferred-width + 4px;
     height: 82px;
     opacity: root.open ? 1 : 0;
     visible: self.opacity > 0.01;
-    animate opacity { duration: root.fade; easing: ease-out; }
+    animate opacity { duration: root.fade; easing: Ease.out; }
     border-radius: 16px;
     background: @linear-gradient(160deg, Look.paper(root.tint.top, root.tint.note).with-alpha(0.98) 0%, Look.paper(root.tint.bottom, root.tint.note.darker(0.04)).with-alpha(0.98) 100%);
     border-width: 1px;
@@ -150,7 +150,7 @@ export component SearchField inherits Rectangle {
     background: field.has-focus ? Look.fg.with-alpha(0.141) : Look.fg.with-alpha(0.078);
     border-width: 1px;
     border-color: field.has-focus ? accent.with-alpha(0.8) : Look.fg.with-alpha(0.149);
-    animate background, border-color { duration: Motion.on ? 120ms : 0ms; }
+    animate background, border-color { duration: Motion.hover; }
     Icon { x: 8px; y: 7px; width: 18px; height: 18px; d: Icons.search; fill: Look.fg.with-alpha(0.627); }
     if text == "": Text {
         x: 32px;
@@ -186,6 +186,7 @@ export component SearchField inherits Rectangle {
         height: 24px;
         border-radius: 12px;
         background: ct.has-hover ? Look.fg.with-alpha(0.18) : transparent;
+        animate background { duration: Motion.hover; }
         accessible-role: button;
         accessible-label: @tr("Clear search");
         Icon { x: 5px; y: 5px; width: 14px; height: 14px; d: Icons.close; fill: Look.fg.with-alpha(0.753); }

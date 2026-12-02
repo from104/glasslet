@@ -21,9 +21,9 @@ Glasslet is a family of native programs written in Rust with a [Slint](https://s
 | App | Binary | What it is | Status |
 |---|---|---|---|
 | [Glasslet Calc](crates/glasslet-calc/README.md) | `glasslet-calc` | The successor of [QCalc](https://github.com/from104/qcalc): five calculators (basic, unit, currency, radix, formula) with 64-digit precision and a history | Works, QCalc 0.13.7 parity |
-| [Glasslet Memo](crates/glasslet-memo/README.md) | `glasslet-memo` | Glass sticky notes on the desktop, kept as md files, with a list, cork boards and a trash | v0.1, in progress |
-| [glasslet-cli](crates/glasslet-cli/README.md) | `glasslet-cli` | One command-line tool for scripts, a subcommand per app | `calc` works; the others come with their apps |
-| Glasslet Clock | `glasslet-clock` | Clock, alarms and timers in the tray | Designed ([CLOCK-DESIGN.md](docs/CLOCK-DESIGN.md)) |
+| [Glasslet Memo](crates/glasslet-memo/README.md) | `glasslet-memo` | Glass sticky notes on the desktop, kept as md files, with a list, boards and a trash | First version, in 0.3.0 |
+| [glasslet-cli](crates/glasslet-cli/README.md) | `glasslet-cli` | One command-line tool for scripts, a subcommand per app | `calc` and `clock` work; `memo`, `todo` and `day` come later |
+| [Glasslet Clock](crates/glasslet-clock/README.md) | `glasslet-clock` | A glass analog clock in the tray: alarms (also lunar dates), timers and stopwatches | First version, in 0.3.0 |
 | Glasslet Day, Todo | | Calendar and to-do list | Planned ([SUITE-PLAN.md](docs/SUITE-PLAN.md)) |
 
 ## Build and run
@@ -35,6 +35,7 @@ The workspace has several programs, so name the one to run with `-p`:
 ```sh
 cargo run --profile fast -p glasslet-calc    # everyday runs: a change rebuilds in seconds
 cargo run --profile fast -p glasslet-memo
+cargo run --profile fast -p glasslet-clock
 cargo run --profile fast -p glasslet-cli -- calc "2^64+1"
 ```
 
@@ -70,6 +71,8 @@ Today the packages hold Glasslet Calc. The plan is one **`glasslet-suite`** pack
 | [glasslet-ui](crates/glasslet-ui/README.md) | The shared glass UI in Slint: window shell, menus, dialogs, toasts, tints, icons, settings and help pages |
 | [glasslet-calc-core](crates/glasslet-calc-core/README.md) | Calc's engine: 64-digit arithmetic, units, currency, radix, formulas, history. No UI |
 | [glasslet-memo-core](crates/glasslet-memo-core/README.md) | Memo's logic: md files in folders, boards, search, trash. No UI |
+| glasslet-clock-core | Clock's logic: alarms, timers, stopwatches, reminders, its files. No UI |
+| glasslet-cal-core | The shared calendar: Korean lunar dates (1900–2050), public holidays, repeat rules. No UI |
 
 ## Documents
 

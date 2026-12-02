@@ -7,7 +7,8 @@ One command-line tool for the [Glasslet Suite](../../README.md), with a subcomma
 | Subcommand | Status |
 |---|---|
 | `calc` | Works: formulas, units, currency, radix and bit operations, history, memory |
-| `memo`, `todo`, `day`, `clock` | Come with their apps; today they answer that they are planned |
+| `clock` | Works: the time, lunar dates and holidays, alarms, timers, stopwatches, reminders |
+| `memo`, `todo`, `day` | Come with their apps; today they answer that they are planned |
 
 ## calc
 
@@ -22,6 +23,21 @@ echo "sin(30)+cos(60)" | glasslet-cli calc --json
 ```
 
 `-s` saves a calculation to the history, `-m <text>` adds a memo, `--lines` evaluates each line from stdin. `glasslet-cli calc --help` lists everything.
+
+## clock
+
+```sh
+glasslet-cli clock now --tz Europe/Paris --lunar   # the time here and elsewhere, with the lunar date
+glasslet-cli clock lunar --to-solar 10.12          # a lunar date to a solar one (1900–2050)
+glasslet-cli clock alarm add 07:30 --days mon-fri --skip-holidays
+glasslet-cli clock alarm add 08:00 --lunar 03-15   # every year on a lunar date
+glasslet-cli clock alarm next --count 5            # the coming ringings
+glasslet-cli clock timer start 25m --label tea     # needs a running Clock (exit code 3 if not)
+glasslet-cli clock remind "take medicine" --in 30m
+glasslet-cli clock doctor                          # is Clock running, folders, tray, sound
+```
+
+Times can be `07:30`, `7:30pm`, `0730` or `오후 7시 30분`; lengths `25m`, `1h30m`, `90s` or `1:30:00`. The start of an id is enough. `glasslet-cli clock --help` lists everything.
 
 ## Common to every subcommand
 

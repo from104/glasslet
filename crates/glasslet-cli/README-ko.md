@@ -7,7 +7,8 @@
 | 하위 명령 | 상태 |
 |---|---|
 | `calc` | 동작: 수식, 단위, 환율, 진법과 비트 연산, 기록, 메모리 |
-| `memo`, `todo`, `day`, `clock` | 앱과 함께 나와요. 지금은 계획 중이라고 답해요 |
+| `clock` | 동작: 현재 시각, 음력과 공휴일, 알람, 타이머, 스톱워치, 알림 |
+| `memo`, `todo`, `day` | 앱과 함께 나와요. 지금은 계획 중이라고 답해요 |
 
 ## calc
 
@@ -22,6 +23,21 @@ echo "sin(30)+cos(60)" | glasslet-cli calc --json
 ```
 
 `-s`는 계산을 기록에 저장하고, `-m <글>`은 메모를 붙이고, `--lines`는 표준입력의 줄마다 계산해요. `glasslet-cli calc --help`에 전부 있어요.
+
+## clock
+
+```sh
+glasslet-cli clock now --tz Europe/Paris --lunar   # 여기와 다른 곳의 시각, 음력 날짜와 함께
+glasslet-cli clock lunar --to-solar 10.12          # 음력을 양력으로(1900~2050)
+glasslet-cli clock alarm add 07:30 --days mon-fri --skip-holidays
+glasslet-cli clock alarm add 08:00 --lunar 03-15   # 매년 음력 날짜에
+glasslet-cli clock alarm next --count 5            # 다음에 울릴 시각들
+glasslet-cli clock timer start 25m --label 차      # 실행 중인 Clock이 필요해요(없으면 종료 코드 3)
+glasslet-cli clock remind "약 먹기" --in 30m
+glasslet-cli clock doctor                          # Clock 실행 여부, 폴더, 트레이, 소리 점검
+```
+
+시각은 `07:30`, `7:30pm`, `0730`, `오후 7시 30분` 모두 돼요. 길이는 `25m`, `1h30m`, `90s`, `1:30:00`. id는 앞부분만 써도 돼요. 전체 목록은 `glasslet-cli clock --help`.
 
 ## 모든 하위 명령에 공통
 

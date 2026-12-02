@@ -8,10 +8,48 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [0.3.0] 2026-12-02
+
+The first Glasslet Suite release. Glasslet becomes **Glasslet Calc**, and **Glasslet Memo** and **Glasslet Clock** join it as first versions. The packages still hold Calc only; Memo, Clock and `glasslet-cli` are built from source for now (`cargo build --release`).
+
+Checked on a headless Linux desktop. Not checked yet: Clock on X11 (tray, always on top, the ringing window), real sounds and notifications, the apps following a live change of GNOME's light/dark or reduced-motion setting, and Memo and Clock on Windows.
+
+### Added
+
+- **Glasslet Memo** (`glasslet-memo`): glass sticky notes on the desktop, each one a plain `.md` file
+  - Live view: a memo shows rendered md and you edit it in place, line by line; `Ctrl+E` shows the source. Headings, lists, checkboxes, quotes, code, links and tables are drawn as glass; *Insert table* in the right-press menu, and `Enter` at a table row's end adds a row
+  - Select rendered text across lines; the source's left margin selects whole lines
+  - The list: every memo, newest first, with a search that finds part of the text, Hangul initials (`ㄱㅎ` finds `기현`) and small typos; pick several and open or delete them together
+  - Boards: a board is a sub-folder shown as a small desktop, and its memos are real memo windows kept inside it. Several boards open at once, each in its own window, with its own tint, opacity and always on top. Drag a memo onto a board's anchor to put it in, or out to the desktop; hidden memos are one button away; board menus open in their own window over the board's memos
+  - A trash with Undo, a tray icon (closing every window leaves Memo there), autostart, and safe with other editors: Memo never rewrites a file it did not change
+  - *Remind me* in a memo's `…` menu: the reminder rings in Glasslet Clock, which opens the memo
+- **Glasslet Clock** (`glasslet-clock`): a glass analog clock in the tray
+  - Alarms without a limit: days of the week, every n days or weeks, monthly, yearly, Korean lunar dates (1900–2050), and skipping public holidays
+  - Several timers and stopwatches at once, with laps
+  - A ringing window and system notifications; alarms missed while the computer was off or asleep are shown when it comes back
+  - A trash for alarms with Undo, Korean and English
+- **`glasslet-cli clock`**: the time in several zones, lunar dates and holidays, alarms, timers, stopwatches and one-off reminders from scripts
+- **Light look** for every app: follow the desktop's light or dark, or set light or dark for each app (`Alt+D`, or the settings page)
+- **Motion**: every change of state animates, short and smooth, with timings shared by all apps. When the desktop asks for reduced motion, moves and slides stop and only fades are left
+- **Keyboard**: `Tab` reaches every button and shows a focus ring; `Esc` and `F1` work in every window; every menu shows its keys; right-press menus; Calc's Back has a history; scroll bars
+- Icons for Memo and Clock (and for the planned Day and Todo) in the Suite's tints
+
 ### Changed
 - Glasslet is now **Glasslet Calc**, the first app of the Glasslet Suite: the command is `glasslet-calc`, the app id `io.github.from104.glasslet.calc`, and the packages are named `glasslet-calc` (the deb and rpm replace `glasslet`; `/usr/bin/glasslet` stays as a link for one release). A taskbar pin or autostart entry made for the old id may need to be made again. The Flatpak and Snap are new apps beside the old ones and keep their own config folders, so they start without the 0.2 settings and history (export them from 0.2 and import them).
 - Settings, history and rates now live in `calc/` inside the config folder (`~/.config/glasslet/calc/`, `%APPDATA%\glasslet\calc\`). The first start copies the 0.2 files there and leaves the originals, so 0.2 still opens them.
 - Inside, the window's parts (title bar, menus, glass bar, dialogs, toasts) and the platform code moved into the shared crates `glasslet-ui` and `glasslet-shell`. Nothing looks or works differently.
+- Calc and Memo share six tints: autumn, forest, azalea, amethyst, ocean and grey. A saved older tint moves to the nearest of the six; the high-contrast tint is gone.
+- No three-key chords: Calc's converted number is copied and pasted with `Alt+C`, `Alt+V` and `Alt+Insert`, the base mark's place moves with `Ctrl+\`, and `Ctrl+PgUp`/`Ctrl+PgDn` change the mode; Memo's checkbox is `Ctrl+L`.
+- A press on the title bar closes every pop-up, and `Esc` closes a pop-up before it ends an edit or a search. Only Clear and Reset have a red Yes.
+- Toasts say what was done and move out of the way; buttons are at least 28 px and have tooltips.
+- Calc: clearing the history can be undone, an unsent formula is kept, dates follow the language, and its title and SHIFT/LOCK are translated. The glass's opacity is at least 50 %.
+- Super is no longer taken for Alt.
+
+### Fixed
+
+- The desktop's sticky Ctrl and Alt now reach every app (the apps have no sticky keys of their own).
+- Linux (XIM): Korean being composed shows in the line, also after the first word, and Enter, Tab, the arrows and other keys typed right after 한글 reach the app.
+- Windows with UNIM: letters that are not 한글 reach the app; they were dropped, and typing stopped.
 
 ## [0.2.2] 2026-11-29
 

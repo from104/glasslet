@@ -2,7 +2,7 @@
 
 [English](README.md)
 
-바탕화면에 붙이는 유리 스티커 메모예요. [Glasslet Suite](../../README-ko.md)의 앱이에요. 0.1 버전, 만드는 중이에요.
+바탕화면에 붙이는 유리 스티커 메모예요. [Glasslet Suite](../../README-ko.md)의 앱이에요. Suite 0.3.0에 첫 버전으로 들어 있어요.
 
 메모 하나가 작은 유리 창 하나이고, 다시 켜도 놓아둔 자리에 그대로 있어요. 메모는 평범한 `.md` 파일, 보드는 폴더라서 아무 편집기나 Obsidian, git, `cat`으로도 열려요.
 

@@ -35,6 +35,14 @@ Each item is checked against QCalc's behaviour and tests, which are the oracle.
 - [x] Korean and English (기현님: these two first): every interface string, key names for screen readers, errors, help, and QCalc's unit, category and currency names; Settings → Language: system / 한국어 / English; QCalc `useSystemLocale`/`locale` import
 - [ ] The other eight languages (ja zh hi de es fr pt ru): unit and currency names are in already; interface strings fall back to English
 
+## 0.3: Glasslet Suite (2026-12-02)
+- [x] Glasslet becomes Glasslet Calc; shared crates `glasslet-shell` and `glasslet-ui`; files in `calc/`
+- [x] Glasslet Memo, first version (see "Glasslet Memo" below)
+- [x] Glasslet Clock, first version: alarms (lunar, holidays), timers, stopwatches, Memo reminders, `glasslet-cli clock`
+- [x] Light look per app, six shared tints, motion tokens with reduced motion
+- [ ] Packages with every app: today deb, rpm, AppImage, Flatpak, Snap, MSI and setup.exe hold Calc only; the plan is one `glasslet-suite` package (docs/SUITE-PLAN.md)
+- [ ] Check on real desktops: Clock on X11, live GNOME light/dark and reduced-motion changes, Memo and Clock on Windows
+
 ## QCalc behaviour audit (기현님, 2026-11-27: "모양 말고 기능만")
 - [x] Toasts at the top as QCalc's Notify: done/error 2 s, warning with Undo 8 s, `$q.notify` ones 5 s
 - [x] Result field: fixed height; the label shows the last calculation while its result is shown or the left number while the second is typed; pending-operator icon; memory chip (shows memory 3 s); MS/MR/MC toasts
@@ -76,7 +84,7 @@ Each item is checked against QCalc's behaviour and tests, which are the oracle.
 ## Accessibility (before 1.0)
 - [x] Have the screen reader announce each result: Slint 1.19 has `accessible-live-region`, used for the result and toasts. Not yet heard with Orca: here AT-SPI reports `IsEnabled` false (no screen reader running), so AccessKit stays off the bus; check with Orca on.
 - [ ] Verify every key and the display with Orca and NVDA.
-- [ ] Respect reduced-motion.
+- [x] Respect reduced-motion: the desktop's setting (portal, else GNOME) stops moves and slides and keeps fades (0.3.0). A live change on a real GNOME desktop is not checked yet.
 
 ## Distribution
 - [ ] Windows installer, deb/rpm, Flatpak (`io.github.from104.glasslet`), Snap, winget

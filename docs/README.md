@@ -11,7 +11,8 @@ Design notes, plans and reviews for the [Glasslet Suite](../README.md). Most are
 | [SUITE-PLAN.md](SUITE-PLAN.md) | The Suite: app names and ids, shared crates, config folders, `glasslet-cli`, the one `glasslet-suite` package, moving old users | Plan; the workspace split is done |
 | [UX-GUIDELINES.md](UX-GUIDELINES.md) | UX rules for every Suite app and why: pop-ups, pointer, keys and sticky keys, tints and light/dark, boards | Rule |
 | [UI-CHECKLIST.md](UI-CHECKLIST.md) | What every window, page and pop-up must have before it is called done | Rule |
-| [UI-AUDIT-2026-11-30.md](UI-AUDIT-2026-11-30.md) | Memo, Calc and the shared crates checked against the checklist | Audit; P1 fixed |
+| [UI-AUDIT-2026-11-30.md](UI-AUDIT-2026-11-30.md) | Memo, Calc and the shared crates checked against the checklist | Audit; P1–P3 fixed |
+| [LIGHT-THEME-DESIGN.md](LIGHT-THEME-DESIGN.md) | The light look: auto, light or dark, colour tokens | Built; light or dark is per app |
 | [slint-research.md](slint-research.md) | Slint, glass and blur: what is possible | Research notes |
 
 ## Calc
@@ -26,7 +27,8 @@ Calc's help and tips (`crates/glasslet-calc/docs/`) are compiled into the app.
 
 | Document | What | Status |
 |---|---|---|
-| [MEMO-DESIGN.md](MEMO-DESIGN.md) | Glasslet Memo: windows, list, boards, search, files | Design; v0.1 built, some parts changed (memos are ids, live view) |
+| [MEMO-DESIGN.md](MEMO-DESIGN.md) | Glasslet Memo: windows, list, boards, search, files | Design; first version built (Suite 0.3.0), some parts changed (memos are ids, live view, boards are small desktops) |
+| [MEMO-BOARD.md](MEMO-BOARD.md) | The board as a small desktop: its memos are real memo windows kept inside it | Built |
 | [STICKY-NOTES-ANALYSIS.md](STICKY-NOTES-ANALYSIS.md) | How Microsoft Sticky Notes behaves, as a reference | Analysis |
 | [MEMO-REVIEW.md](MEMO-REVIEW.md) | An outside review of the design and the first build | Review; findings fixed |
 | [MEMO-RENDER-ANALYSIS.md](MEMO-RENDER-ANALYSIS.md) | Why rendered text cannot be selected, and whether WYSIWYG is possible in Slint | Analysis; S1, S3, S5(a) built |
@@ -35,8 +37,10 @@ Calc's help and tips (`crates/glasslet-calc/docs/`) are compiled into the app.
 
 | Document | What | Status |
 |---|---|---|
-| [CLOCK-DESIGN.md](CLOCK-DESIGN.md) | Glasslet Clock: clock, alarms, timers in the tray | Design, not built |
+| [CLOCK-DESIGN.md](CLOCK-DESIGN.md) | Glasslet Clock: clock, alarms, timers in the tray | Design; first version built (Suite 0.3.0), changes in §15 |
 | [CLOCK-DESIGN-REVIEW.md](CLOCK-DESIGN-REVIEW.md) | An outside review of the Clock design | Review; folded into the design |
+
+Clock's own page: [crates/glasslet-clock/README.md](../crates/glasslet-clock/README.md).
 
 ## Other files
 

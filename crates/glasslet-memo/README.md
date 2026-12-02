@@ -2,7 +2,7 @@
 
 [한국어](README-ko.md)
 
-Glass sticky notes for the desktop, part of the [Glasslet Suite](../../README.md). Version 0.1, in progress.
+Glass sticky notes for the desktop, part of the [Glasslet Suite](../../README.md). First version, in Suite 0.3.0.
 
 Each memo is a small glass window that stays where you left it, also after a restart. A memo is a plain `.md` file and a board is a folder, so any editor, Obsidian, git or `cat` can open them.
 

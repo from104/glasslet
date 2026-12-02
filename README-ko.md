@@ -21,9 +21,9 @@ Glasslet은 Rust와 [Slint](https://slint.dev)로 만든 네이티브 프로그�
 | 앱 | 실행 파일 | 하는 일 | 상태 |
 |---|---|---|---|
 | [Glasslet Calc](crates/glasslet-calc/README-ko.md) | `glasslet-calc` | [QCalc](https://github.com/from104/qcalc)의 후속작. 계산·단위·환율·진법·수식 다섯 계산기, 64자리 정밀도, 기록 | 동작함, QCalc 0.13.7 기능 전부 |
-| [Glasslet Memo](crates/glasslet-memo/README-ko.md) | `glasslet-memo` | 바탕화면의 유리 스티커 메모. md 파일로 저장하고, 목록·보드·휴지통이 있어요 | v0.1, 만드는 중 |
-| [glasslet-cli](crates/glasslet-cli/README-ko.md) | `glasslet-cli` | 스크립트용 명령줄 도구 하나에 앱마다 하위 명령 | `calc` 동작, 나머지는 앱과 함께 |
-| Glasslet Clock | `glasslet-clock` | 트레이에 사는 시계·알람·타이머 | 설계만 ([CLOCK-DESIGN.md](docs/CLOCK-DESIGN.md)) |
+| [Glasslet Memo](crates/glasslet-memo/README-ko.md) | `glasslet-memo` | 바탕화면의 유리 스티커 메모. md 파일로 저장하고, 목록·보드·휴지통이 있어요 | 첫 버전, 0.3.0에 포함 |
+| [glasslet-cli](crates/glasslet-cli/README-ko.md) | `glasslet-cli` | 스크립트용 명령줄 도구 하나에 앱마다 하위 명령 | `calc`, `clock` 동작. `memo`, `todo`, `day`는 나중에 |
+| [Glasslet Clock](crates/glasslet-clock/README-ko.md) | `glasslet-clock` | 트레이에 사는 유리 아날로그 시계. 알람(음력도), 타이머, 스톱워치 | 첫 버전, 0.3.0에 포함 |
 | Glasslet Day, Todo | | 일정과 할 일 | 계획만 ([SUITE-PLAN.md](docs/SUITE-PLAN.md)) |
 
 ## 빌드와 실행
@@ -35,6 +35,7 @@ Rust 1.88 이상이 필요해요. Linux에서는 fontconfig, freetype, xkbcommon
 ```sh
 cargo run --profile fast -p glasslet-calc    # 평소 실행: 고치면 몇 초 만에 다시 빌드
 cargo run --profile fast -p glasslet-memo
+cargo run --profile fast -p glasslet-clock
 cargo run --profile fast -p glasslet-cli -- calc "2^64+1"
 ```
 
@@ -70,6 +71,8 @@ GitHub 릴리스마다 Linux(deb, rpm, AppImage, Flatpak, Snap), Windows(MSI, se
 | [glasslet-ui](crates/glasslet-ui/README.md) | 함께 쓰는 Slint 유리 UI: 창 껍데기, 메뉴, 대화상자, 토스트, 색조, 아이콘, 설정·도움말 화면 |
 | [glasslet-calc-core](crates/glasslet-calc-core/README.md) | Calc 엔진: 64자리 연산, 단위, 환율, 진법, 수식, 기록. UI 없음 |
 | [glasslet-memo-core](crates/glasslet-memo-core/README.md) | Memo 로직: 폴더 속 md 파일, 보드, 검색, 휴지통. UI 없음 |
+| glasslet-clock-core | Clock 로직: 알람, 타이머, 스톱워치, 알림, 파일. UI 없음 |
+| glasslet-cal-core | 공용 달력: 음력(1900~2050), 공휴일, 반복 규칙. UI 없음 |
 
 ## 문서
 

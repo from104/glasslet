@@ -45,6 +45,9 @@ pub(crate) struct WindowState {
 
     pub ime_state: ImeState,
     pub ime_allowed: bool,
+    /// Glasslet patch: the result string was already read at WM_IME_ENDCOMPOSITION, so
+    /// the WM_IME_COMPOSITION that some IMEs send after it repeats that result.
+    pub ime_result_taken: bool,
 
     // Used by WM_NCACTIVATE, WM_SETFOCUS and WM_KILLFOCUS
     pub is_active: bool,
@@ -169,6 +172,7 @@ impl WindowState {
 
             ime_state: ImeState::Disabled,
             ime_allowed: false,
+            ime_result_taken: false,
 
             is_active: false,
             is_focused: false,

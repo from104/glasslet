@@ -62,6 +62,7 @@ Glasslet Suite의 모든 앱(Calc, Memo, Clock, 이후 Day·Todo)이 따르는 �
 - 순서: XIM의 확정(commit)은 키 이벤트로 오고, 같이 온 preedit 콜백보다 늦게 읽힌다. 확정 뒤에 마지막 preedit를 다시 보여 줘서 글자가 뒤섞이지 않는다(`f27ac55`).
 - 단어 뒤: UNIM은 확정 사이에 Start를 새로 보내지 않는다. 글자가 있는 preedit가 오면 조합을 다시 시작해서, 띄어쓰기나 Enter 뒤 첫 글자도 보인다(`080620a`).
 - 조합 중 Enter는 그 음절을 확정만 하고 보내기·줄바꿈을 하지 않아야 한다(UI-CHECKLIST §4). **미확인, 조사 중**(2026-12-02).
+- Windows: Linux와 다른 길이다. winit이 IMM32 메시지를 받고, UNIM(TSF)은 CUAS를 거쳐 온다. UNIM은 조합하지 않는 글자(영문, 숫자, 기호)를 조합 없이 확정해 넣는데, 이것이 `WM_IME_ENDCOMPOSITION` 다음 **시작 없이** 오는 `WM_IME_COMPOSITION`(`GCS_RESULTSTR`만)으로 온다. winit은 조합 중이 아니라며 버렸다(한글은 되고 다른 글자는 안 들어간 원인). 이제 끝낼 때 이미 읽은 확정(마이크로소프트 한글 IME가 되풀이하는 것)만 버리고 나머지는 확정으로 넘긴다(`vendor/winit` Windows `event_loop.rs`, 2026-12-02).
 - 확인: 헤드리스 Xwayland `:9` + KWin + 설치된 `unim-xim`, 빠른 입력과 한/영 섞기. 디버그 로그는 `GLASSLET_DEBUG_IME=1`(조사용, 커밋 전).
 
 ## 4. 색: 틴트 여섯, 밝기는 앱마다

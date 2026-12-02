@@ -1135,6 +1135,12 @@ unsafe fn public_window_callback_inner(
         .catch_unwind(mods_changed_callback)
         .unwrap_or_else(|| result = ProcResult::Value(-1));
 
+    // Glasslet patch: a repeat of the result read at WM_IME_ENDCOMPOSITION comes before
+    // the next key, so a later key forgets that it was read.
+    if matches!(msg, WM_KEYDOWN | WM_SYSKEYDOWN) {
+        userdata.window_state_lock().ime_result_taken = false;
+    }
+
     let keyboard_callback = || {
         use crate::event::WindowEvent::KeyboardInput;
         let events =
@@ -1513,7 +1519,10 @@ unsafe fn public_window_callback_inner(
         WM_IME_STARTCOMPOSITION => {
             let ime_allowed = userdata.window_state_lock().ime_allowed;
             if ime_allowed {
-                userdata.window_state_lock().ime_state = ImeState::Enabled;
+                let mut w = userdata.window_state_lock();
+                w.ime_state = ImeState::Enabled;
+                w.ime_result_taken = false;
+                drop(w);
 
                 userdata.send_event(Event::WindowEvent {
                     window_id: RootWindowId(WindowId(window)),
@@ -1529,6 +1538,35 @@ unsafe fn public_window_callback_inner(
                 let w = userdata.window_state_lock();
                 w.ime_allowed && w.ime_state != ImeState::Disabled
             };
+            // Glasslet patch: a result with no composition around it. A TSF text service
+            // that inserts committed text without composing (UNIM types every letter that is
+            // not a syllable this way) reaches an IMM32 window through CUAS as
+            // WM_IME_ENDCOMPOSITION, then WM_IME_COMPOSITION with only GCS_RESULTSTR, and no
+            // WM_IME_STARTCOMPOSITION. Dropping it lost every such letter. Only the result
+            // already read at WM_IME_ENDCOMPOSITION (the Microsoft Hangul IME's repeat) is
+            // dropped.
+            let standalone_result = {
+                let mut w = userdata.window_state_lock();
+                let taken = std::mem::take(&mut w.ime_result_taken);
+                w.ime_allowed
+                    && w.ime_state == ImeState::Disabled
+                    && !taken
+                    && (lparam as u32 & GCS_RESULTSTR) != 0
+            };
+            if standalone_result {
+                let ime_context = unsafe { ImeContext::current(window) };
+                if let Some(text) = unsafe { ime_context.get_composed_text() } {
+                    if !text.is_empty() {
+                        for event in [Ime::Enabled, Ime::Commit(text), Ime::Disabled] {
+                            userdata.send_event(Event::WindowEvent {
+                                window_id: RootWindowId(WindowId(window)),
+                                event: WindowEvent::Ime(event),
+                            });
+                        }
+                    }
+                }
+            }
+
             // Windows Hangul IME sends WM_IME_COMPOSITION after WM_IME_ENDCOMPOSITION, so
             // check whether composing.
             if ime_allowed_and_composing {
@@ -1589,6 +1627,7 @@ unsafe fn public_window_callback_inner(
                     // trying receiving composing result and commit if exists.
                     let ime_context = unsafe { ImeContext::current(window) };
                     if let Some(text) = unsafe { ime_context.get_composed_text() } {
+                        userdata.window_state_lock().ime_result_taken = true;
                         userdata.send_event(Event::WindowEvent {
                             window_id: RootWindowId(WindowId(window)),
                             event: WindowEvent::Ime(Ime::Preedit(String::new(), None)),

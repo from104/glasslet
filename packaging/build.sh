@@ -104,6 +104,8 @@ License: MIT
 URL: https://github.com/from104/glasslet
 Requires: openssl-libs, fontconfig, freetype, libxkbcommon, mesa-libGL, mesa-libEGL
 AutoReqProv: no
+# No /usr/lib/.build-id links: they would clash with other packages' ids.
+%define _build_id_links none
 # Glasslet 0.2 was the calculator alone, under the name glasslet.
 Provides: glasslet = %{version}-%{release}
 Obsoletes: glasslet < 0.3

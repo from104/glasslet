@@ -102,7 +102,7 @@ export component AlarmLine inherits Rectangle {
     background: item.selected ? tint.accent.with-alpha(ta.has-hover ? 0.48 : 0.4) : ta.pressed ? Look.fg.with-alpha(0.18) : ta.has-hover || current ? Look.fg.with-alpha(0.122) : Look.fg.with-alpha(0.059);
     border-width: 1px;
     border-color: item.selected ? tint.accent.with-alpha(0.9) : current ? tint.accent.with-alpha(0.7) : Look.fg.with-alpha(0.102);
-    animate background, border-color { duration: Motion.on ? 110ms : 0ms; }
+    animate background, border-color { duration: ta.pressed ? Motion.press : Motion.hover; }
     ta := TouchArea {
         double-clicked => { root.open(); }
         pointer-event(e) => {
@@ -124,6 +124,7 @@ export component AlarmLine inherits Rectangle {
             Text {
                 text: item.time;
                 color: item.on ? Look.fg : Look.fg.with-alpha(0.45);
+                animate color { duration: Motion.hover; }
                 font-size: 26px;
                 font-weight: 300;
                 vertical-alignment: center;
@@ -165,6 +166,7 @@ export component OtherLine inherits Rectangle {
     height: 44px;
     border-radius: 10px;
     background: ot.has-hover ? Look.fg.with-alpha(0.1) : Look.fg.with-alpha(0.04);
+    animate background { duration: Motion.hover; }
     border-width: 1px;
     border-color: Look.fg.with-alpha(0.08);
     ot := TouchArea {
@@ -206,10 +208,12 @@ export component RoundButton inherits Rectangle {
     height: size;
     border-radius: size / 2;
     opacity: enabled ? 1 : 0.4;
+    animate opacity { duration: Motion.hover; }
     background: strong ? accent.with-alpha(rt.pressed ? 0.85 : rt.has-hover ? 0.75 : 0.6) : rt.pressed ? Look.fg.with-alpha(0.24) : rt.has-hover ? Look.fg.with-alpha(0.16) : Look.fg.with-alpha(0.09);
     border-width: 1px;
     border-color: strong ? accent : Look.fg.with-alpha(0.18);
-    animate background { duration: Motion.on ? 100ms : 0ms; }
+    animate border-color { duration: Motion.hover; }
+    animate background { duration: rt.pressed ? Motion.press : Motion.hover; }
     Icon { x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; width: root.size * 0.5; height: root.size * 0.5; d: root.icon; fill: Look.fg.with-alpha(0.92); }
     KeyFocus { enabled: root.enabled; radius: root.size / 2; press => { root.clicked(); } }
     rt := TouchArea { enabled: root.enabled; clicked => { root.clicked(); } }
@@ -228,8 +232,10 @@ export component TimerLine inherits Rectangle {
     height: 56px;
     border-radius: 12px;
     background: card.selected ? tint.accent.with-alpha(0.24) : tl.has-hover ? Look.fg.with-alpha(0.11) : Look.fg.with-alpha(0.055);
+    animate background { duration: Motion.hover; }
     border-width: 1px;
     border-color: card.done ? Look.mark.with-alpha(0.8) : card.selected ? tint.accent.with-alpha(0.7) : Look.fg.with-alpha(0.1);
+    animate border-color { duration: Motion.hover; }
     tl := TouchArea {
         clicked => { root.pick(); }
         double-clicked => { root.action("edit"); }
@@ -286,8 +292,10 @@ export component SwLine inherits Rectangle {
     height: 48px;
     border-radius: 12px;
     background: card.selected ? tint.accent.with-alpha(0.24) : sl.has-hover ? Look.fg.with-alpha(0.11) : Look.fg.with-alpha(0.055);
+    animate background { duration: Motion.hover; }
     border-width: 1px;
     border-color: card.selected ? tint.accent.with-alpha(0.7) : Look.fg.with-alpha(0.1);
+    animate border-color { duration: Motion.hover; }
     sl := TouchArea {
         clicked => { root.pick(); }
         double-clicked => { root.action("rename"); }
@@ -335,13 +343,13 @@ export component ClockTab inherits Rectangle {
     height: 44px;
     border-radius: 10px;
     background: active ? Look.fg.with-alpha(0.12) : tt.has-hover ? Look.fg.with-alpha(0.07) : transparent;
-    animate background { duration: Motion.on ? 110ms : 0ms; }
+    animate background { duration: Motion.hover; }
     VerticalLayout {
         padding-top: 5px;
         spacing: 1px;
         alignment: start;
-        HorizontalLayout { alignment: center; Icon { width: 18px; height: 18px; d: root.icon; fill: root.active ? Look.ink(root.accent) : Look.fg.with-alpha(0.7); } }
-        Text { text: root.text; color: root.active ? Look.fg : Look.fg.with-alpha(0.65); font-size: 10px; horizontal-alignment: center; }
+        HorizontalLayout { alignment: center; Icon { width: 18px; height: 18px; d: root.icon; fill: root.active ? Look.ink(root.accent) : Look.fg.with-alpha(0.7); animate fill { duration: Motion.hover; } } }
+        Text { text: root.text; color: root.active ? Look.fg : Look.fg.with-alpha(0.65); animate color { duration: Motion.hover; } font-size: 10px; horizontal-alignment: center; }
     }
     Rectangle {
         y: parent.height - 3px;
@@ -350,6 +358,7 @@ export component ClockTab inherits Rectangle {
         height: 2px;
         border-radius: 1px;
         background: root.active ? root.accent : transparent;
+        animate background { duration: Motion.hover; }
     }
     KeyFocus { radius: 10px; press => { root.clicked(); } }
     tt := TouchArea { clicked => { root.clicked(); } }

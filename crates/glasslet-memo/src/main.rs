@@ -104,8 +104,8 @@ struct App {
     /// The last menu closed because it lost the keys: when, and whose. A
     /// press on its own button right after only closes it (toggle).
     menu_shut: Option<(Instant, i32, &'static str)>,
-    /// When the menu opened (losing the keys closes it only after a moment).
-    menu_at: Option<Instant>,
+    /// The open menu has had the keys (only then does losing them close it).
+    menu_focused: bool,
     /// A test run (scratch folders): no autostart entry.
     scratch: bool,
     /// A tray icon is up: closing every window leaves the app there.
@@ -632,11 +632,12 @@ fn wire_memo(app: &Shared, ui: &MemoWindow, id: i32) {
     });
     ui.on_resize_by({
         let weak = weak.clone();
-        move |ex, ey, dx, dy, mw, mh| {
+        move |ex, ey, dx, dy, first, mw, mh| {
             with_win(&weak, id, |a, i| {
                 let path = &a.wins[i].path;
                 let bounds = if board_paths(a).contains(path) { board_area(a, glasslet_memo_core::store::parent_of(path)) } else { None };
-                drag::resize_within(a.wins[i].ui.window(), (ex, ey), dx, dy, bounds, (mw, mh));
+                let w = &a.wins[i];
+                w.mover.resize_within(w.ui.window(), (ex, ey), dx, dy, first, bounds, (mw, mh));
             })
         }
     });
@@ -3640,20 +3641,33 @@ fn open_menu(app: &Shared, id: i32, kind: &'static str, items: Vec<MenuEntry>, a
                 use slint::winit_030::WinitWindowAccessor;
                 let weak = Rc::downgrade(app);
                 m.window().on_winit_window_event(move |_, ev| {
-                    // Another window took the keys: the menu closes.
-                    if let WindowEvent::Focused(false) = ev {
-                        let weak = weak.clone();
-                        slint::Timer::single_shot(Duration::ZERO, move || {
-                            let Some(app) = weak.upgrade() else { return };
-                            let owner = app.borrow().menu_for;
-                            // The window manager settles the keys for a moment after the
-                            // menu maps (KWin: the board takes them back once).
-                            let settled = app.borrow().menu_at.is_some_and(|t| t.elapsed() > Duration::from_millis(300));
-                            if let Some((b, k)) = owner.filter(|_| settled) {
-                                app.borrow_mut().menu_shut = Some((Instant::now(), b, k));
-                                close_menu(&app);
+                    let Some(app) = weak.upgrade() else { return slint::winit_030::EventResult::Propagate };
+                    match ev {
+                        // Whether it had the keys is read now, at the event: a new
+                        // window reports a loss before it gets them.
+                        WindowEvent::Focused(true) => {
+                            if let Ok(mut a) = app.try_borrow_mut()
+                                && a.menu_for.is_some()
+                            {
+                                a.menu_focused = true;
                             }
-                        });
+                        }
+                        // Another window took the keys: the menu closes.
+                        WindowEvent::Focused(false) => {
+                            let had = app.try_borrow_mut().is_ok_and(|mut a| std::mem::take(&mut a.menu_focused));
+                            if had {
+                                let weak = weak.clone();
+                                slint::Timer::single_shot(Duration::ZERO, move || {
+                                    let Some(app) = weak.upgrade() else { return };
+                                    let owner = app.borrow().menu_for;
+                                    if let Some((b, k)) = owner {
+                                        app.borrow_mut().menu_shut = Some((Instant::now(), b, k));
+                                        close_menu(&app);
+                                    }
+                                });
+                            }
+                        }
+                        _ => {}
                     }
                     slint::winit_030::EventResult::Propagate
                 });
@@ -3665,6 +3679,7 @@ fn open_menu(app: &Shared, id: i32, kind: &'static str, items: Vec<MenuEntry>, a
     ui_words(menu.global::<UiTxt>());
     look_into(menu.global::<Look>());
     menu.set_tint(tint);
+    menu.global::<Motion>().set_on(app.borrow().prefs.motion);
     // Its height: the entries (as PopupMenu draws them), at most 420 px
     // (it scrolls), and room for the shadow.
     let rows: f32 = items.iter().map(|e| if e.separator { 9.0 } else if e.caption.is_empty() { 34.0 } else { 46.0 }).sum();
@@ -3676,7 +3691,7 @@ fn open_menu(app: &Shared, id: i32, kind: &'static str, items: Vec<MenuEntry>, a
         let mut a = app.borrow_mut();
         a.menu_for = Some((id, kind));
         a.menu_shut = None;
-        a.menu_at = Some(Instant::now());
+        a.menu_focused = false;
     }
     board.set_hidden_menu(kind == "hidden");
     board.set_menu_open(true);
@@ -3702,15 +3717,6 @@ fn open_menu(app: &Shared, id: i32, kind: &'static str, items: Vec<MenuEntry>, a
         drag::place(m.window(), x, y);
         bring_to_front(m.window());
         m.set_open(true);
-        // Again once the window manager has settled (see menu_at).
-        let w = m.as_weak();
-        slint::Timer::single_shot(Duration::from_millis(150), move || {
-            if let Some(m) = w.upgrade()
-                && m.window().is_visible()
-            {
-                bring_to_front(m.window());
-            }
-        });
     });
 }
 
@@ -3722,7 +3728,15 @@ fn close_menu(app: &Shared) {
     };
     if let Some(m) = menu {
         m.set_open(false);
-        let _ = m.hide();
+        // After its fade out, unless it opened again meanwhile.
+        let w = m.as_weak();
+        slint::Timer::single_shot(Duration::from_millis(if app.borrow().prefs.motion { 170 } else { 0 }), move || {
+            if let Some(m) = w.upgrade()
+                && !m.get_open()
+            {
+                let _ = m.hide();
+            }
+        });
     }
     if let Some((b, _)) = owner {
         let ui = app.borrow().bw(b).map(|i| app.borrow().boards[i].ui.clone_strong());
@@ -4022,7 +4036,7 @@ fn main() -> Result<(), slint::PlatformError> {
         menu: None,
         menu_for: None,
         menu_shut: None,
-        menu_at: None,
+        menu_focused: false,
         scratch,
         has_tray: false,
     }));

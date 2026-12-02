@@ -246,7 +246,10 @@ export component ScrollHint inherits Rectangle {
     property <bool> hot: live && (drag.has-hover || drag.pressed);
     width: live ? 8px : 4px;
     height: view-height;
-    visible: needed;
+    // Fades in when the text grows past the view, out when it fits again.
+    opacity: needed ? 1 : 0;
+    animate opacity { duration: Motion.pop; easing: Ease.out; }
+    visible: self.opacity > 0.01;
     property <length> grab;
     drag := TouchArea {
         enabled: root.live;
@@ -271,11 +274,13 @@ export component ScrollHint inherits Rectangle {
     Rectangle {
         x: parent.width - self.width;
         width: root.live ? (root.hot ? 8px : 5px) : 4px;
-        animate width { duration: Motion.on ? 110ms : 0ms; }
+        animate width { duration: Motion.hover; easing: Ease.out; }
         y: root.thumb-y;
         height: root.thumb;
+        // The thumb's size eases as the text grows or shrinks.
+        animate height { duration: Motion.hover; easing: Ease.out; }
         border-radius: self.width / 2;
         background: root.live ? Look.ink(root.accent).with-alpha(root.hot ? 0.9 : 0.55) : Look.fg.with-alpha(0.302);
-        animate background { duration: Motion.on ? 110ms : 0ms; }
+        animate background { duration: Motion.hover; }
     }
 }

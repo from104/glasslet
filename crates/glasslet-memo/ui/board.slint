@@ -3,7 +3,7 @@
 // `area-*`); the board itself is the glass they lie on, with the board's
 // name, search, new memo, pin, colour and the window buttons above.
 
-import { Look, GlassPanel, MoveHandle, WindowButton, PopupMenu, MenuEntry, ToastStack, Toast, KeyTooltip, Icons, Tint, Tints, UiTxt, Motion } from "@glasslet-ui/shell.slint";
+import { Look, GlassPanel, MoveHandle, WindowButton, PopupMenu, MenuEntry, ToastStack, Toast, KeyTooltip, Icons, Tint, Tints, UiTxt, Motion, Ease } from "@glasslet-ui/shell.slint";
 import { Icon } from "@glasslet-ui/pages.slint";
 import { SearchField, MemoIcons, ColourBar } from "parts.slint";
 
@@ -246,8 +246,13 @@ export component BoardWindow inherits Window {
                     }
                     Rectangle { width: 4px; }
                     // Hidden memos of this board: the eye and how many.
-                    if root.hidden-count > 0: hb := WindowButton {
-                        width: hn.preferred-width + 34px;
+                    // It grows in and fades (no jump when the first memo hides).
+                    hb := WindowButton {
+                        visible: self.opacity > 0.01;
+                        opacity: root.hidden-count > 0 ? 1 : 0;
+                        animate opacity { duration: Motion.pop; easing: Ease.out; }
+                        width: root.hidden-count > 0 ? hn.preferred-width + 34px : 0px;
+                        animate width { duration: Motion.move; easing: Ease.out; }
                         spoken: @tr("Hidden memos: {}", root.hidden-count);
                         lit: root.menu-open && root.hidden-menu;
                         accent: root.tint.accent;
@@ -386,7 +391,9 @@ export component MenuWindow inherits Window {
     width: 252px;
     PopupMenu {
         tint: root.tint;
-        fade: 0ms;
+        // Fades and drops in as every menu does (Rust hides the window
+        // after the fade out).
+        fade: Motion.pop;
         open: root.open;
         items: root.items;
         at-x: root.width - 16px;

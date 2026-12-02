@@ -192,18 +192,24 @@ first search fly-to every pan kept animating. They are started now.
   window-manager resize border while on a board, so no edge can leave the
   board. A board made smaller crops larger memos to it. Board min height
   340 px (a memo at its least size fits under the header).
+- The resize keeps the edges that do not move where the drag found them
+  (`Mover::resize_within`): KWin applies place and size apart, and reading
+  the rectangle between the two let the bottom creep on a top-edge drag.
 - The drop zone is the memo's title row over the board's header row
   (`over_anchor`), not 72 px below the header.
 - Hidden memos: the header shows an eye and their number; its menu lists
   them (title and next line; "Show all" for two or more).
 - The board's menus (right press on the board, hidden memos) open in their
   own small window (`MenuWindow`), kept above the board (keep_above) and over
-  its memo windows. It takes the keys; another window taking them closes it,
-  but not in the first 300 ms (KWin takes the keys back once after it maps,
-  then the app gives them to the menu again at 150 ms).
+  its memo windows. It takes the keys; another window taking them closes it.
+  A new window reports a focus loss before its first focus, so only a loss
+  after the menu has had the keys counts (read at the event, not later).
+  It fades in and out (150 ms); the window hides after the fade.
 - Checked on KWin X11 headless with a real pointer: edges and corners stop at
-  the board, least size holds, out/in through the anchor, menu toggle, Esc,
-  arrows + Enter, press elsewhere, light and dark.
+  the board (top edge keeps the bottom), least size holds, out/in through the
+  anchor and resizing a memo just put in, menu toggle, Esc, arrows + Enter,
+  press elsewhere, light and dark, the scroll bar in rendered and source
+  view, the hidden-count tooltip in Korean.
 - Not checked: Windows (owner window, focus and the drop zone there), GNOME
   stacking of the menu window, a pinned memo under the menu.
 - Still drawn inside the board, so a memo can cover them: the colour bar and

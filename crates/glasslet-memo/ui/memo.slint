@@ -189,8 +189,8 @@ export component MemoWindow inherits Window {
     callback move-by(length, length, bool);
     // A drag of the window ended (a drop on a board's anchor).
     callback move-end();
-    // An edge dragged on a board: (ex, ey, dx, dy, least width, least height).
-    callback resize-by(int, int, length, length, length, length);
+    // An edge dragged on a board: (ex, ey, dx, dy, first, least width, least height).
+    callback resize-by(int, int, length, length, bool, length, length);
     callback menu-chose(string);
     callback toggle-task(int);
     callback open-link(string);
@@ -950,7 +950,7 @@ export component MemoWindow inherits Window {
 
             // On a board: the edges resize it here, inside the board.
             if root.in-board: ResizeEdges {
-                resize-by(ex, ey, dx, dy) => { root.close-popups(); root.resize-by(ex, ey, dx, dy, root.min-width, root.min-height); }
+                resize-by(ex, ey, dx, dy, first) => { root.close-popups(); root.resize-by(ex, ey, dx, dy, first, root.min-width, root.min-height); }
             }
         }
     }

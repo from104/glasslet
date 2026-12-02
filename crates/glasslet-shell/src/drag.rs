@@ -15,6 +15,8 @@ pub struct Mover {
     /// Where the last move asked the window to go (the window manager may
     /// not be there yet): a drop target tests this, not the lagging place.
     target: Cell<Option<(i32, i32)>>,
+    /// The window's rectangle when the resize drag began.
+    start: Cell<Option<(i32, i32, u32, u32)>>,
 }
 
 /// Where the window was at the last request, how many requests in a row
@@ -88,51 +90,66 @@ pub fn clamp_into(r: (i32, i32, u32, u32), bounds: Option<(i32, i32, u32, u32)>)
     (fit(r.0, r.2, bx, bw), fit(r.1, r.3, by, bh))
 }
 
-/// A window resized by the app from one of its edges, kept inside
-/// `bounds` (a memo on its board: 기현님). The window manager's resize
-/// cannot be kept in bounds, so a bounded window has no resize border and
-/// its edges call this instead. `edge` is (-1 left / 0 / 1 right,
-/// -1 top / 0 / 1 bottom); (dx, dy) the pointer's move in logical pixels
-/// since the edge last moved; `min` the window's least size (logical).
-pub fn resize_within(window: &slint::Window, edge: (i32, i32), dx: f32, dy: f32, bounds: Option<(i32, i32, u32, u32)>, min: (f32, f32)) {
-    let k = f64::from(window.scale_factor());
-    let Some(r) = outer_rect(window) else { return };
-    let px = |v: f32| (f64::from(v) * k).round() as i32;
-    let n = resize_rect(r, edge, (px(dx), px(dy)), bounds, (px(min.0).max(1) as u32, px(min.1).max(1) as u32));
-    if n == r {
-        return;
-    }
-    window.with_winit_window(|w| {
-        if (n.0, n.1) != (r.0, r.1) {
-            w.set_outer_position(PhysicalPosition::new(n.0, n.1));
+impl Mover {
+    /// A window resized by the app from one of its edges, kept inside
+    /// `bounds` (a memo on its board: 기현님). The window manager's resize
+    /// cannot be kept in bounds, so a bounded window has no resize border
+    /// and its edges call this instead. `edge` is (-1 left / 0 / 1 right,
+    /// -1 top / 0 / 1 bottom); (dx, dy) the pointer's move in logical
+    /// pixels from the edge (which moves with the window); `first` on the
+    /// first move of a drag; `min` the least size (logical).
+    #[allow(clippy::too_many_arguments)]
+    pub fn resize_within(&self, window: &slint::Window, edge: (i32, i32), dx: f32, dy: f32, first: bool, bounds: Option<(i32, i32, u32, u32)>, min: (f32, f32)) {
+        let k = f64::from(window.scale_factor());
+        let Some(r) = outer_rect(window) else { return };
+        // The edges that do not move stay where the drag found them: the
+        // window manager applies place and size apart, so a rectangle read
+        // between the two would let them creep.
+        if first || self.start.get().is_none() {
+            self.start.set(Some(r));
         }
-    });
-    if (n.2, n.3) != (r.2, r.3) {
-        window.set_size(slint::PhysicalSize::new(n.2, n.3));
+        let start = self.start.get().unwrap_or(r);
+        let px = |v: f32| (f64::from(v) * k).round() as i32;
+        let n = resize_rect(r, start, edge, (px(dx), px(dy)), bounds, (px(min.0).max(1) as u32, px(min.1).max(1) as u32));
+        if n == r {
+            return;
+        }
+        window.with_winit_window(|w| {
+            if (n.0, n.1) != (r.0, r.1) {
+                w.set_outer_position(PhysicalPosition::new(n.0, n.1));
+            }
+        });
+        if (n.2, n.3) != (r.2, r.3) {
+            window.set_size(slint::PhysicalSize::new(n.2, n.3));
+        }
     }
 }
 
-/// The rectangle (x, y, w, h) with its `edge` moved by `d`: never past
-/// `bounds`, never under `min` (the opposite edge stays put).
-pub fn resize_rect(r: (i32, i32, u32, u32), edge: (i32, i32), d: (i32, i32), bounds: Option<(i32, i32, u32, u32)>, min: (u32, u32)) -> (i32, i32, u32, u32) {
-    // One axis: start, length, edge, move, bounds start / end, least length.
-    let axis = |p: i32, len: u32, e: i32, d: i32, lo: i32, hi: i32, least: u32| -> (i32, u32) {
-        let end = p + len as i32;
+/// The rectangle `r` (x, y, w, h) with its `edge` moved by `d`, the
+/// opposite edge kept where it was at the drag's `start`: never past
+/// `bounds`, never under `min`.
+pub fn resize_rect(r: (i32, i32, u32, u32), start: (i32, i32, u32, u32), edge: (i32, i32), d: (i32, i32), bounds: Option<(i32, i32, u32, u32)>, min: (u32, u32)) -> (i32, i32, u32, u32) {
+    // One axis: now (start, length), at the drag's start, edge, move,
+    // bounds, least length.
+    let axis = |now: (i32, u32), was: (i32, u32), e: i32, d: i32, lo: i32, hi: i32, least: u32| -> (i32, u32) {
+        let end = now.0 + now.1 as i32;
         match e {
             1 => {
+                let p = was.0;
                 let e2 = (end + d).min(hi.max(end)).max(p + least as i32);
                 (p, (e2 - p) as u32)
             }
             -1 => {
-                let p2 = (p + d).max(lo.min(p)).min(end - least as i32);
+                let end = was.0 + was.1 as i32;
+                let p2 = (now.0 + d).max(lo.min(now.0)).min(end - least as i32);
                 (p2, (end - p2) as u32)
             }
-            _ => (p, len),
+            _ => now,
         }
     };
     let (bx0, by0, bx1, by1) = bounds.map_or((i32::MIN / 2, i32::MIN / 2, i32::MAX / 2, i32::MAX / 2), |(x, y, w, h)| (x, y, x + w as i32, y + h as i32));
-    let (x, w) = axis(r.0, r.2, edge.0, d.0, bx0, bx1, min.0);
-    let (y, h) = axis(r.1, r.3, edge.1, d.1, by0, by1, min.1);
+    let (x, w) = axis((r.0, r.2), (start.0, start.2), edge.0, d.0, bx0, bx1, min.0);
+    let (y, h) = axis((r.1, r.3), (start.1, start.3), edge.1, d.1, by0, by1, min.1);
     (x, y, w, h)
 }
 
@@ -181,19 +198,23 @@ mod tests {
     fn resize_stays_in_bounds() {
         let b = Some((100, 100, 500, 400));
         // Right and bottom past the edge: stop at it.
-        assert_eq!(resize_rect((300, 300, 200, 150), (1, 1), (150, 90), b, (50, 50)), (300, 300, 300, 200));
+        assert_eq!(resize_rect((300, 300, 200, 150), (300, 300, 200, 150), (1, 1), (150, 90), b, (50, 50)), (300, 300, 300, 200));
         // Left and top past the edge: stop at it, the far edges stay.
-        assert_eq!(resize_rect((150, 130, 200, 150), (-1, -1), (-90, -60), b, (50, 50)), (100, 100, 250, 180));
+        assert_eq!(resize_rect((150, 130, 200, 150), (150, 130, 200, 150), (-1, -1), (-90, -60), b, (50, 50)), (100, 100, 250, 180));
         // Inside: as asked.
-        assert_eq!(resize_rect((200, 200, 200, 150), (1, 0), (30, 40), b, (50, 50)), (200, 200, 230, 150));
+        assert_eq!(resize_rect((200, 200, 200, 150), (200, 200, 200, 150), (1, 0), (30, 40), b, (50, 50)), (200, 200, 230, 150));
         // Never under the least size.
-        assert_eq!(resize_rect((200, 200, 200, 150), (-1, 1), (400, -400), b, (60, 70)), (340, 200, 60, 70));
+        assert_eq!(resize_rect((200, 200, 200, 150), (200, 200, 200, 150), (-1, 1), (400, -400), b, (60, 70)), (340, 200, 60, 70));
         // No bounds: free.
-        assert_eq!(resize_rect((0, 0, 100, 100), (1, 1), (900, 900), None, (10, 10)), (0, 0, 1000, 1000));
+        assert_eq!(resize_rect((0, 0, 100, 100), (0, 0, 100, 100), (1, 1), (900, 900), None, (10, 10)), (0, 0, 1000, 1000));
         // Already past the edge (a shrunk board): growing outward does nothing,
         // shrinking still works.
-        assert_eq!(resize_rect((100, 100, 600, 100), (1, 0), (20, 0), b, (50, 50)), (100, 100, 600, 100));
-        assert_eq!(resize_rect((100, 100, 600, 100), (1, 0), (-150, 0), b, (50, 50)), (100, 100, 450, 100));
+        assert_eq!(resize_rect((100, 100, 600, 100), (100, 100, 600, 100), (1, 0), (20, 0), b, (50, 50)), (100, 100, 600, 100));
+        assert_eq!(resize_rect((100, 100, 600, 100), (100, 100, 600, 100), (1, 0), (-150, 0), b, (50, 50)), (100, 100, 450, 100));
+        // The window manager moved the top but has not sized it yet: the
+        // bottom stays where the drag began.
+        assert_eq!(resize_rect((200, 250, 200, 200), (200, 200, 200, 200), (0, -1), (0, 30), b, (50, 50)), (200, 280, 200, 120));
+        assert_eq!(resize_rect((200, 250, 200, 200), (200, 200, 200, 200), (0, -1), (0, 500), b, (50, 70)), (200, 330, 200, 70));
     }
 
 

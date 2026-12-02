@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">
+  <!-- Glasslet Day: a frosted glass calendar page, today lit, on azalea glass (a Memo tint). -->
+  <defs>
+    <linearGradient id="pane" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#e6306f"/>
+      <stop offset="1" stop-color="#6a1638"/>
+    </linearGradient>
+    <radialGradient id="spot" cx="0.2" cy="0.15" r="0.7">
+      <stop offset="0" stop-color="#ffc6dc" stop-opacity="0.45"/>
+      <stop offset="1" stop-color="#ffc6dc" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="shine" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ffffff" stop-opacity="0.3"/>
+      <stop offset="0.5" stop-color="#ffffff" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="key" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ffffff" stop-opacity="0.30"/>
+      <stop offset="1" stop-color="#ffffff" stop-opacity="0.12"/>
+    </linearGradient>
+  </defs>
+  <rect x="12" y="12" width="232" height="232" rx="48" fill="url(#pane)"/>
+  <rect x="12" y="12" width="232" height="232" rx="48" fill="url(#spot)"/>
+  <rect x="12" y="12" width="232" height="232" rx="48" fill="url(#shine)"/>
+  <rect x="14" y="14" width="228" height="228" rx="46" fill="none" stroke="#ffffff" stroke-opacity="0.5" stroke-width="4"/>
+  <rect x="48" y="58" width="160" height="152" rx="22" fill="url(#key)" stroke="#ffffff" stroke-opacity="0.55" stroke-width="2.5"/>
+  <path d="M48 80 Q48 58 70 58 H186 Q208 58 208 80 V104 H48 Z" fill="#ffffff" fill-opacity="0.35"/>
+  <line x1="48" y1="104" x2="208" y2="104" stroke="#ffffff" stroke-opacity="0.55" stroke-width="2.5"/>
+  <g fill="#ffffff"><rect x="86" y="42" width="14" height="34" rx="7"/><rect x="156" y="42" width="14" height="34" rx="7"/></g>
+  <g><rect x="66" y="126" width="36" height="30" rx="8" fill="#ffffff" fill-opacity="0.45"/><rect x="110" y="126" width="36" height="30" rx="8" fill="#ffffff" fill-opacity="0.45"/><rect x="154" y="126" width="36" height="30" rx="8" fill="#ffffff" fill-opacity="0.45"/><rect x="66" y="166" width="36" height="30" rx="8" fill="#ffffff" fill-opacity="0.45"/><rect x="110" y="166" width="36" height="30" rx="8" fill="#ffffff"/><rect x="154" y="166" width="36" height="30" rx="8" fill="#ffffff" fill-opacity="0.45"/></g>
+</svg>

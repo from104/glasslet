@@ -3,7 +3,7 @@
 // window has focus or the pointer is over it (+ new, … menu, × hide), the
 // memo below as md source or rendered.
 
-import { Look, KeyFocus, KeyNav, GlassPanel, MoveHandle, WindowButton, PopupMenu, KeyTooltip, Icons, Tint, Tints, MenuEntry, Motion } from "@glasslet-ui/shell.slint";
+import { Look, KeyFocus, KeyNav, GlassPanel, MoveHandle, WindowButton, PopupMenu, KeyTooltip, Icons, Tint, Tints, MenuEntry, Motion, ScrollHint } from "@glasslet-ui/shell.slint";
 import { Icon } from "@glasslet-ui/pages.slint";
 import { MdView, MdLine, Swatch, MenuLine, MemoIcons, ColourBar } from "parts.slint";
 
@@ -304,7 +304,9 @@ export component MemoWindow inherits Window {
                 // pop-ups, as the title bar does.
                 pointer-event(e) => { if (e.kind == PointerEventKind.down) { root.close-popups(); } }
               Rectangle {
-                opacity: root.band ? 1 : 0;
+                // Not focused: the band stays, faint, so the window still has
+                // its top and shows it is not the one taking keys (기현님).
+                opacity: root.band ? 1 : 0.38;
                 animate opacity { duration: root.fade; easing: ease-out; }
                 // [ + pin ··· tint opacity … × ]
                 // The buttons sit 10 px below the window's top (WindowButton
@@ -500,6 +502,16 @@ export component MemoWindow inherits Window {
                         }
                         ctrl-link(url) => { root.open-link(url); }
                     }
+                }
+                // Longer than the window: a scroll bar in the memo's tint.
+                ScrollHint {
+                    x: parent.width - self.width;
+                    y: 0;
+                    view-height: parent.height;
+                    content-height: root.show-source ? src-flick.content-height : ren-flick.content-height;
+                    content-y: root.show-source ? src-flick.content-y : ren-flick.content-y;
+                    accent: root.tint.accent;
+                    scroll-to(y) => { if (root.show-source) { src-flick.content-y = y; } else { ren-flick.content-y = y; } }
                 }
                 if root.source == "" && !editor.has-focus && !root.read-only && root.edit-line < 0: Text {
                     text: @tr("Write something…");

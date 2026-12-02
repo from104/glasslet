@@ -194,20 +194,55 @@ export component KeyFocus inherits FocusScope {
 
 // A thin bar at the right edge of a scrolled area: where the view is in
 // the whole (checklist §2). Put it beside the Flickable, not inside it.
+// With an `accent` (a memo's tint) it is a real scroll bar: drawn in the
+// tint's ink (light and dark), wider under the pointer, and its thumb drags
+// and a press on the track pages (`scroll-to` gets the new content-y).
 export component ScrollHint inherits Rectangle {
     in property <length> view-height;
     in property <length> content-height;
     // The Flickable's viewport-y (0 or less).
     in property <length> content-y;
+    in property <color> accent: transparent;
+    callback scroll-to(length);
+    property <bool> live: accent != transparent;
     property <bool> needed: content-height > view-height + 1px;
     property <length> thumb: needed ? max(24px, view-height * view-height / content-height) : 0px;
-    width: 4px;
+    property <length> room: view-height - thumb;
+    property <length> span: content-height - view-height;
+    property <length> thumb-y: needed ? Math.clamp(-content-y / span, 0, 1) * room : 0px;
+    property <bool> hot: live && (drag.has-hover || drag.pressed);
+    width: live ? 8px : 4px;
     height: view-height;
     visible: needed;
+    property <length> grab;
+    drag := TouchArea {
+        enabled: root.live;
+        mouse-cursor: MouseCursor.default;
+        pointer-event(e) => {
+            if (e.kind == PointerEventKind.down && e.button == PointerEventButton.left) {
+                if (self.mouse-y >= root.thumb-y && self.mouse-y <= root.thumb-y + root.thumb) {
+                    root.grab = self.mouse-y - root.thumb-y;
+                } else {
+                    // The track: a page toward the press.
+                    root.grab = -1px;
+                    root.scroll-to(Math.clamp(root.content-y + (self.mouse-y < root.thumb-y ? 1 : -1) * root.view-height * 0.9, -root.span, 0px));
+                }
+            }
+        }
+        moved => {
+            if (self.pressed && root.grab >= 0px && root.room > 0px) {
+                root.scroll-to(-Math.clamp((self.mouse-y - root.grab) / root.room, 0, 1) * root.span);
+            }
+        }
+    }
     Rectangle {
-        y: needed ? Math.clamp(-content-y / (content-height - view-height), 0, 1) * (view-height - thumb) : 0px;
-        height: thumb;
-        border-radius: 2px;
-        background: Look.fg.with-alpha(0.302);
+        x: parent.width - self.width;
+        width: root.live ? (root.hot ? 8px : 5px) : 4px;
+        animate width { duration: Motion.on ? 110ms : 0ms; }
+        y: root.thumb-y;
+        height: root.thumb;
+        border-radius: self.width / 2;
+        background: root.live ? Look.ink(root.accent).with-alpha(root.hot ? 0.9 : 0.55) : Look.fg.with-alpha(0.302);
+        animate background { duration: Motion.on ? 110ms : 0ms; }
     }
 }

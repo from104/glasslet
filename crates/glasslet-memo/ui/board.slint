@@ -16,7 +16,8 @@ export component BoardWindow inherits Window {
     background: transparent;
     resize-border-width: 6px;
     min-width: 560px;
-    min-height: 280px;
+    // Room for one memo at its least size under the header (276 + 58).
+    min-height: 340px;
     preferred-width: 900px;
     preferred-height: 620px;
 
@@ -39,6 +40,11 @@ export component BoardWindow inherits Window {
     in property <bool> has-board: true;
     // How many memos the board holds (0: a hint to start).
     in property <int> memo-count;
+    // How many of its memos are hidden: a button in the header shows them
+    // (its menu lists them; one picked shows again).
+    in property <int> hidden-count;
+    // The pop-up open now is that menu (the button is lit).
+    in-out property <bool> hidden-menu;
     // A memo is being dragged near the board: 1 a desktop memo that can be
     // dropped in, 2 one of its memos that can be taken out to the desktop.
     // The anchor at the top shows then; `drop-hot` while the memo is over it.
@@ -239,6 +245,24 @@ export component BoardWindow inherits Window {
                         }
                     }
                     Rectangle { width: 4px; }
+                    // Hidden memos of this board: the eye and how many.
+                    if root.hidden-count > 0: hb := WindowButton {
+                        width: hn.preferred-width + 34px;
+                        spoken: @tr("Hidden memos: {}", root.hidden-count);
+                        lit: root.popup-open && root.hidden-menu;
+                        accent: root.tint.accent;
+                        clicked => { root.glass-open = false; root.header("hidden", self.absolute-position.x + self.width, self.absolute-position.y + self.height); }
+                        Icon { x: 6px; y: 5px; width: 14px; height: 14px; d: MemoIcons.hidden; fill: Look.fg.with-alpha(0.851); }
+                        hn := Text {
+                            x: 24px;
+                            height: parent.height;
+                            text: root.hidden-count;
+                            color: Look.fg.with-alpha(0.902);
+                            font-size: 12px;
+                            font-weight: 600;
+                            vertical-alignment: center;
+                        }
+                    }
                     WindowButton {
                         spoken: @tr("New memo");
                         accent: root.tint.accent;

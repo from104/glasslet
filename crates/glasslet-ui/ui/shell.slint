@@ -277,6 +277,34 @@ export component MoveHandle inherits TouchArea {
         }
     }
 }
+// One edge or corner of ResizeEdges.
+component ResizeEdge inherits TouchArea {
+    in property <int> ex;
+    in property <int> ey;
+    callback go(int, int, length, length);
+    mouse-cursor: ex == 0 ? MouseCursor.ns-resize : ey == 0 ? MouseCursor.ew-resize : ex == ey ? MouseCursor.nwse-resize : MouseCursor.nesw-resize;
+    // The edge moves with the window, so the pointer's distance from the
+    // press is what is left to do.
+    moved => { if (self.pressed) { root.go(ex, ey, self.mouse-x - self.pressed-x, self.mouse-y - self.pressed-y); } }
+}
+
+// A window's edges resized by the app instead of the window manager, for a
+// window kept inside bounds (a memo on its board): give the window
+// `resize-border-width: 0` meanwhile and put this over everything.
+// `resize-by(ex, ey, dx, dy)`: ex -1 left, 1 right; ey -1 top, 1 bottom.
+export component ResizeEdges inherits Rectangle {
+    in property <length> thick: 6px;
+    callback resize-by(int, int, length, length);
+    property <length> c: thick * 2;
+    ResizeEdge { ex: -1; ey: 0; x: 0; y: c; width: thick; height: parent.height - c * 2; go(a, b, dx, dy) => { root.resize-by(a, b, dx, dy); } }
+    ResizeEdge { ex: 1; ey: 0; x: parent.width - thick; y: c; width: thick; height: parent.height - c * 2; go(a, b, dx, dy) => { root.resize-by(a, b, dx, dy); } }
+    ResizeEdge { ex: 0; ey: -1; x: c; y: 0; width: parent.width - c * 2; height: thick; go(a, b, dx, dy) => { root.resize-by(a, b, dx, dy); } }
+    ResizeEdge { ex: 0; ey: 1; x: c; y: parent.height - thick; width: parent.width - c * 2; height: thick; go(a, b, dx, dy) => { root.resize-by(a, b, dx, dy); } }
+    ResizeEdge { ex: -1; ey: -1; x: 0; y: 0; width: c; height: c; go(a, b, dx, dy) => { root.resize-by(a, b, dx, dy); } }
+    ResizeEdge { ex: 1; ey: -1; x: parent.width - c; y: 0; width: c; height: c; go(a, b, dx, dy) => { root.resize-by(a, b, dx, dy); } }
+    ResizeEdge { ex: -1; ey: 1; x: 0; y: parent.height - c; width: c; height: c; go(a, b, dx, dy) => { root.resize-by(a, b, dx, dy); } }
+    ResizeEdge { ex: 1; ey: 1; x: parent.width - c; y: parent.height - c; width: c; height: c; go(a, b, dx, dy) => { root.resize-by(a, b, dx, dy); } }
+}
 // A short message at the top (QCalc's Notify): kind 0 done, 1 error,
 // 2 warning with an action (Undo).
 export struct Toast {

@@ -3,7 +3,7 @@
 // window has focus or the pointer is over it (+ new, … menu, × hide), the
 // memo below as md source or rendered.
 
-import { Look, KeyFocus, KeyNav, GlassPanel, MoveHandle, WindowButton, PopupMenu, KeyTooltip, Icons, Tint, Tints, MenuEntry, Motion, ScrollHint } from "@glasslet-ui/shell.slint";
+import { Look, KeyFocus, KeyNav, GlassPanel, MoveHandle, WindowButton, PopupMenu, KeyTooltip, Icons, Tint, Tints, MenuEntry, Motion, ScrollHint, ResizeEdges } from "@glasslet-ui/shell.slint";
 import { Icon } from "@glasslet-ui/pages.slint";
 import { MdView, MdLine, Swatch, MenuLine, MemoIcons, ColourBar } from "parts.slint";
 
@@ -15,7 +15,8 @@ export component MemoWindow inherits Window {
     title: root.memo-title == "" ? "Glasslet Memo" : root.memo-title;
     no-frame: true;
     background: transparent;
-    resize-border-width: 6px;
+    // On a board the app resizes it (ResizeEdges), so it stays inside.
+    resize-border-width: root.in-board ? 0px : 6px;
     // Never smaller than the … menu, which opens inside the window.
     min-width: 260px;
     min-height: 276px;
@@ -188,6 +189,8 @@ export component MemoWindow inherits Window {
     callback move-by(length, length, bool);
     // A drag of the window ended (a drop on a board's anchor).
     callback move-end();
+    // An edge dragged on a board: (ex, ey, dx, dy, least width, least height).
+    callback resize-by(int, int, length, length, length, length);
     callback menu-chose(string);
     callback toggle-task(int);
     callback open-link(string);
@@ -944,6 +947,11 @@ export component MemoWindow inherits Window {
 
             // Hover tips of the band buttons (Tip).
             KeyTooltip { tint: root.tint; fade: root.fade; area-width: root.width; area-height: root.height; }
+
+            // On a board: the edges resize it here, inside the board.
+            if root.in-board: ResizeEdges {
+                resize-by(ex, ey, dx, dy) => { root.close-popups(); root.resize-by(ex, ey, dx, dy, root.min-width, root.min-height); }
+            }
         }
     }
 }

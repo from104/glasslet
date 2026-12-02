@@ -220,6 +220,8 @@ fn open_memo(app: &Shared, path: &str, focus: bool) {
         a.prefs.memos.entry(path.to_string()).or_default().state = WinState::Float;
         a.save_prefs();
         a.list_stale = true;
+        // Its board's count of hidden memos.
+        a.board_stale = true;
     }
     let folder = glasslet_memo_core::store::parent_of(path).to_string();
     if !folder.is_empty() {
@@ -615,6 +617,16 @@ fn wire_memo(app: &Shared, ui: &MemoWindow, id: i32) {
                 let w = &a.wins[i];
                 w.mover.move_within(w.ui.window(), dx, dy, first, bounds);
                 drop_hint(a, i);
+            })
+        }
+    });
+    ui.on_resize_by({
+        let weak = weak.clone();
+        move |ex, ey, dx, dy, mw, mh| {
+            with_win(&weak, id, |a, i| {
+                let path = &a.wins[i].path;
+                let bounds = if board_paths(a).contains(path) { board_area(a, glasslet_memo_core::store::parent_of(path)) } else { None };
+                drag::resize_within(a.wins[i].ui.window(), (ex, ey), dx, dy, bounds, (mw, mh));
             })
         }
     });
@@ -2904,7 +2916,12 @@ fn place_board_memos(app: &Shared) {
         let place = move |ui: &MemoWindow| {
             if let (Some(c), Some(area)) = (&card, area) {
                 let px = |v: f64| (v * k).round() as i32;
+                // Never larger than the board it lies on.
                 let s = ui.window().size();
+                let s = slint::PhysicalSize::new(s.width.min(area.2), s.height.min(area.3));
+                if s != ui.window().size() {
+                    ui.window().set_size(s);
+                }
                 let (x, y) = drag::clamp_into((area.0 + px(c.x), area.1 + px(c.y), s.width, s.height), Some(area));
                 drag::place(ui.window(), x, y);
             }
@@ -3002,12 +3019,8 @@ fn drop_hint(a: &mut App, i: usize) {
         } else {
             continue;
         };
-        // The anchor sits in the header; a board memo stops at the board's
-        // top, so the zone reaches a little below the header.
-        let grip = (mx + mw as i32 / 2, my + (20.0 * k) as i32);
-        let pad = (28.0 * k) as i32;
-        let below = (72.0 * k) as i32;
-        let hot = grip.0 > ax - pad && grip.0 < ax + aw as i32 + pad && grip.1 > ay - pad && grip.1 < ay + ah as i32 + below;
+        let area_top = by + (b.ui.get_area_y() as f64 * k).round() as i32;
+        let hot = over_anchor((mx, my, mw), (ax, ay, aw, ah), (by, area_top), k);
         // The lit one wins; else the first near.
         if found.is_none_or(|f| hot && !f.2) {
             found = Some((b.id, mode, hot));
@@ -3026,6 +3039,23 @@ fn drop_hint(a: &mut App, i: usize) {
             b.ui.set_drop_hot(hot);
         }
     }
+}
+
+/// Whether a dragged memo (x, y, width; physical) is over a board's anchor
+/// (x, y, w, h): its title band (the top 46 logical px) lies on the board's
+/// header row, from the board's top to the top of its area, and its middle
+/// is at the anchor. Only the title's height counts, not more below
+/// (기현님): a board memo, which stops at the area's top, has to be pushed
+/// against the header to go out.
+fn over_anchor(memo: (i32, i32, u32), anchor: (i32, i32, u32, u32), header: (i32, i32), k: f64) -> bool {
+    let (mx, my, mw) = memo;
+    let (ax, _, aw, _) = anchor;
+    let (top, area_top) = header;
+    let band = (46.0 * k) as i32;
+    let slack = (4.0 * k) as i32;
+    let pad = (28.0 * k) as i32;
+    let mid = mx + mw as i32 / 2;
+    mid > ax - pad && mid < ax + aw as i32 + pad && my < area_top + slack && my + band > top
 }
 
 /// A memo's drag ended: over an anchor it goes in (or out), gliding there.
@@ -3129,7 +3159,12 @@ fn board_memo_moved(app: &Shared, id: i32) {
     let k = a.shown_board(&folder).map_or(1.0, |b| f64::from(b.ui.window().scale_factor()));
     drop(a);
     let Some((x, y, w, h)) = drag::outer_rect(ui.window()) else { return };
-    // Resized past the board's edge (the window manager's resize): back in.
+    // Larger than the board (a board made smaller): cut to it, then back in
+    // (the app's own resize never lets it out: ResizeEdges).
+    let (w, h) = (w.min(area.2), h.min(area.3));
+    if Some((w, h)) != drag::outer_rect(ui.window()).map(|r| (r.2, r.3)) {
+        ui.window().set_size(slint::PhysicalSize::new(w, h));
+    }
     let (cx, cy) = drag::clamp_into((x, y, w, h), Some(area));
     if (cx, cy) != (x, y) {
         drag::place(ui.window(), cx, cy);
@@ -3204,6 +3239,7 @@ fn refresh_board(app: &Shared, id: i32) {
     ui.set_tint_pick(glasslet_memo_core::TINTS.iter().position(|t| *t == bg).map_or(0, |i| i as i32));
     ui.set_has_board(true);
     ui.set_memo_count(memos.len() as i32);
+    ui.set_hidden_count(hidden_of(&a, &folder).len() as i32);
     a.boards[bi].hits = hits;
 }
 
@@ -3330,6 +3366,7 @@ fn wire_board(app: &Shared, ui: &BoardWindow, id: i32) {
             let e = |id: &str, label: &str| MenuEntry { id: id.into(), label: t(label).into(), ..Default::default() };
             let sep = || MenuEntry { separator: true, ..Default::default() };
             let items = vec![e("new-here", "New memo"), sep(), e("rename-board", "Rename board"), e("colour", "Color and opacity")];
+            b.set_hidden_menu(false);
             b.set_popup_items(ModelRc::new(VecModel::from(with_keys(items))));
             b.set_popup_x(x + 220.0);
             b.set_popup_y(y);
@@ -3416,12 +3453,16 @@ fn wire_board(app: &Shared, ui: &BoardWindow, id: i32) {
     });
     ui.on_header({
         let up = up.clone();
-        move |what, _x, _y| {
+        move |what, x, y| {
             let Some(app) = up() else { return };
             let Some((b, folder)) = me(&app) else { return };
-            // Any header button closes an open menu.
+            // Any header button closes an open menu; its own button again
+            // only closes it.
+            let was_hidden = b.get_popup_open() && b.get_hidden_menu();
             b.set_popup_open(false);
             match what.as_str() {
+                "hidden" if was_hidden => {}
+                "hidden" => hidden_menu(&app, &b, &folder, x, y),
                 "help" => show_page(&app, "help"),
                 "look" => look_next(&app),
                 "on-top" => {
@@ -3456,9 +3497,21 @@ fn wire_board(app: &Shared, ui: &BoardWindow, id: i32) {
         let up = up.clone();
         move |choice| {
             let Some(app) = up() else { return };
-            let Some((b, _)) = me(&app) else { return };
+            let Some((b, folder)) = me(&app) else { return };
             match choice.as_str() {
                 "new-here" => b.invoke_header("new".into(), 0.0, 0.0),
+                "show-hidden" => {
+                    let paths = hidden_of(&app.borrow(), &folder);
+                    for p in paths {
+                        open_memo(&app, &p, false);
+                    }
+                    app.borrow_mut().board_stale = true;
+                    refresh_board(&app, id);
+                }
+                c if c.starts_with("show:") => {
+                    open_memo(&app, &c[5..], true);
+                    refresh_board(&app, id);
+                }
                 "rename-board" => b.invoke_start_rename(),
                 "colour" => b.set_glass_open(true),
                 _ => {}
@@ -3476,6 +3529,52 @@ fn wire_board(app: &Shared, ui: &BoardWindow, id: i32) {
             }
         }
     });
+}
+
+/// The hidden memos of a board (newest first).
+fn hidden_of(a: &App, folder: &str) -> Vec<String> {
+    let mut v: Vec<&glasslet_memo_core::store::Memo> = a
+        .store
+        .memos
+        .iter()
+        .filter(|m| m.board() == folder && a.prefs.memos.get(&m.path).is_some_and(|p| p.state == WinState::Hidden))
+        .collect();
+    v.sort_by(|x, y| y.modified.cmp(&x.modified));
+    v.into_iter().map(|m| m.path.clone()).collect()
+}
+
+/// The hidden memos of a board as a menu under its header button: one
+/// picked shows again (and takes the keys), or all of them.
+fn hidden_menu(app: &Shared, b: &BoardWindow, folder: &str, x: f32, y: f32) {
+    let items = {
+        let a = app.borrow();
+        let short = |s: &str, n: usize| if s.chars().count() > n { format!("{}…", s.chars().take(n).collect::<String>()) } else { s.to_string() };
+        let mut items: Vec<MenuEntry> = hidden_of(&a, folder)
+            .iter()
+            .filter_map(|p| a.store.memos.iter().find(|m| &m.path == p))
+            .map(|m| {
+                let title = m.title();
+                let label = if title.trim().is_empty() { t("Untitled").to_string() } else { short(title.trim(), 24) };
+                // The next line with words, so two memos with one title differ.
+                let next = m.text.lines().map(str::trim).filter(|l| !l.is_empty()).nth(1).unwrap_or("");
+                let next = next.trim_start_matches(['#', '-', '*', '>', ' ']);
+                MenuEntry { id: format!("show:{}", m.path).into(), label: label.into(), caption: short(next, 32).into(), ..Default::default() }
+            })
+            .collect();
+        if items.len() > 1 {
+            items.push(MenuEntry { separator: true, ..Default::default() });
+            items.push(MenuEntry { id: "show-hidden".into(), label: t("Show all").into(), ..Default::default() });
+        }
+        items
+    };
+    if items.is_empty() {
+        return;
+    }
+    b.set_hidden_menu(true);
+    b.set_popup_items(ModelRc::new(VecModel::from(items)));
+    b.set_popup_x(x);
+    b.set_popup_y(y);
+    b.set_popup_open(true);
 }
 
 /// Close a board: its memos go with it (still shown memos of the board,
@@ -3974,5 +4073,32 @@ mod tests {
         missing.sort();
         missing.dedup();
         assert!(missing.is_empty(), "no Korean for: {missing:?}");
+    }
+}
+
+// The drop zone (over_anchor).
+#[cfg(test)]
+mod drop_tests {
+    use super::over_anchor;
+
+    #[test]
+    fn anchor_zone_is_the_title_row() {
+        // Board at y 100; header row 100..148 (area top); anchor 400..700.
+        let anchor = (400, 110, 300, 28);
+        let header = (100, 148);
+        // A board memo pushed against the area's top, under the anchor: hot.
+        assert!(over_anchor((450, 148, 260), anchor, header, 1.0));
+        // A title height lower (the old zone reached 72 px below): not.
+        assert!(!over_anchor((450, 160, 260), anchor, header, 1.0));
+        assert!(!over_anchor((450, 200, 260), anchor, header, 1.0));
+        // A desktop memo whose title is on the header row: hot.
+        assert!(over_anchor((450, 90, 260), anchor, header, 1.0));
+        // Wholly above the board: not.
+        assert!(!over_anchor((450, 40, 260), anchor, header, 1.0));
+        // Beside the anchor: not.
+        assert!(over_anchor((150, 148, 260), anchor, header, 1.0) == false);
+        // Scaled: the same in logical pixels.
+        assert!(over_anchor((900, 296, 520), (800, 220, 600, 56), (200, 296), 2.0));
+        assert!(!over_anchor((900, 330, 520), (800, 220, 600, 56), (200, 296), 2.0));
     }
 }

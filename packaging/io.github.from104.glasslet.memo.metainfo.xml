@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.from104.glasslet.memo</id>
+  <name>Glasslet Memo</name>
+  <summary>Glass sticky notes on the desktop</summary>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>MIT</project_license>
+  <developer id="io.github.from104">
+    <name>Seo Kihyun</name>
+  </developer>
+  <description>
+    <p>Each memo is a small translucent window that stays where you left it. A memo is a plain md file and a board is a folder, so any editor can open them.</p>
+    <ul>
+      <li>Live view: edit rendered md in place, line by line</li>
+      <li>A list with search by text, Hangul initials and small typos</li>
+      <li>Boards: small desktops whose memos stay inside them</li>
+      <li>A trash with undo, a tray icon, Korean and English</li>
+    </ul>
+  </description>
+  <launchable type="desktop-id">io.github.from104.glasslet.memo.desktop</launchable>
+  <url type="homepage">https://github.com/from104/glasslet</url>
+  <url type="bugtracker">https://github.com/from104/glasslet/issues</url>
+  <content_rating type="oars-1.1"/>
+  <provides>
+    <binary>glasslet-memo</binary>
+  </provides>
+  <releases>
+    <release version="0.3.0" date="2026-12-02"/>
+  </releases>
+</component>

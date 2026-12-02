@@ -3887,7 +3887,9 @@ mod autostart {
         // Flatpak and Snap start through their own launchers; an AppImage
         // through its file (current_exe is inside a mount that goes away).
         let exec = if flatpak {
-            format!("flatpak run {} --autostart", super::APP_ID)
+            // One Flatpak holds the whole Suite (io.github.from104.glasslet).
+            let id = std::env::var("FLATPAK_ID").unwrap_or_else(|_| "io.github.from104.glasslet".into());
+            format!("flatpak run --command=glasslet-memo {id} --autostart")
         } else if snap.is_some() {
             "glasslet-memo --autostart".into()
         } else if let Some(img) = std::env::var_os("APPIMAGE") {

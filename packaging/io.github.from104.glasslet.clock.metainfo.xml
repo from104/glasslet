@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.from104.glasslet.clock</id>
+  <name>Glasslet Clock</name>
+  <summary>A glass analog clock with alarms, timers and stopwatches</summary>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>MIT</project_license>
+  <developer id="io.github.from104">
+    <name>Seo Kihyun</name>
+  </developer>
+  <description>
+    <p>An analog clock that lives in the tray, with alarms that ring while its window is closed.</p>
+    <ul>
+      <li>Alarms without a limit: weekdays, monthly, yearly, Korean lunar dates, skipping public holidays</li>
+      <li>Several timers and stopwatches at once</li>
+      <li>A ringing window, notifications and missed alarms</li>
+      <li>Reminders from Glasslet Memo; glasslet-cli clock for scripts</li>
+    </ul>
+  </description>
+  <launchable type="desktop-id">io.github.from104.glasslet.clock.desktop</launchable>
+  <url type="homepage">https://github.com/from104/glasslet</url>
+  <url type="bugtracker">https://github.com/from104/glasslet/issues</url>
+  <content_rating type="oars-1.1"/>
+  <provides>
+    <binary>glasslet-clock</binary>
+  </provides>
+  <releases>
+    <release version="0.3.0" date="2026-12-02"/>
+  </releases>
+</component>

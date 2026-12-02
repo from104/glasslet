@@ -1,0 +1,14 @@
+[Desktop Entry]
+Name=Glasslet Memo
+GenericName=Sticky Notes
+GenericName[ko]=스티커 메모
+Comment=Glass sticky notes on the desktop, kept as md files
+Comment[ko]=바탕화면의 유리 스티커 메모, md 파일로 저장
+Exec=glasslet-memo
+Icon=io.github.from104.glasslet.memo
+Terminal=false
+Type=Application
+Categories=Utility;TextEditor;
+Keywords=note;notes;sticky;memo;markdown;board;
+Keywords[ko]=메모;노트;스티커;마크다운;보드;
+StartupWMClass=io.github.from104.glasslet.memo

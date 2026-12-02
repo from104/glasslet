@@ -1,0 +1,91 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  The Glasslet Suite MSI (WiX 4 or newer). On Windows, after a release build (cargo build, release profile):
+    wix extension add -g WixToolset.UI.wixext
+    wix build -arch x64 -ext WixToolset.UI.wixext -d Version=0.3.0 -d Root=<repo>
+              -o dist\GlassletSuite-0.3.0-x86_64.msi packaging\windows\glasslet-suite.wxs
+  (packaging/build.sh msi, or the release workflow).
+
+  The UpgradeCode is the one Glasslet 0.2 and the Calc MSI used, and it must
+  never change: every install of any of them is replaced by this one. The
+  update check (glasslet-shell::update) runs this MSI with /passive.
+-->
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs"
+     xmlns:ui="http://wixtoolset.org/schemas/v4/wxs/ui">
+  <Package
+      Name="Glasslet Suite"
+      Manufacturer="Seo Kihyun"
+      Version="$(var.Version)"
+      UpgradeCode="CB0FD5B9-883D-465F-8555-4726C0A01CBD"
+      Scope="perMachine"
+      Compressed="yes">
+
+    <MajorUpgrade Schedule="afterInstallInitialize"
+        DowngradeErrorMessage="A newer version of [ProductName] is already installed." />
+    <MediaTemplate EmbedCab="yes" />
+
+    <Icon Id="GlassletIcon" SourceFile="$(var.Root)\packaging\icons\glasslet.ico" />
+    <Icon Id="MemoIcon" SourceFile="$(var.Root)\packaging\icons\glasslet-memo.ico" />
+    <Icon Id="ClockIcon" SourceFile="$(var.Root)\packaging\icons\glasslet-clock.ico" />
+    <Property Id="ARPPRODUCTICON" Value="GlassletIcon" />
+    <Property Id="ARPHELPLINK" Value="https://github.com/from104/glasslet" />
+
+    <StandardDirectory Id="ProgramFiles64Folder">
+      <Directory Id="INSTALLFOLDER" Name="Glasslet">
+        <Component Id="Calc">
+          <File Id="CalcExe" Source="$(var.Root)\target\release\glasslet-calc.exe" KeyPath="yes" />
+        </Component>
+        <Component Id="Memo">
+          <File Id="MemoExe" Source="$(var.Root)\target\release\glasslet-memo.exe" KeyPath="yes" />
+        </Component>
+        <Component Id="Clock">
+          <File Id="ClockExe" Source="$(var.Root)\target\release\glasslet-clock.exe" KeyPath="yes" />
+        </Component>
+        <Component Id="Cli">
+          <File Id="CliExe" Source="$(var.Root)\target\release\glasslet-cli.exe" KeyPath="yes" />
+        </Component>
+        <!-- Tells the update check this copy came from the MSI (glasslet-shell::update). -->
+        <Component Id="PackageMarker">
+          <File Id="PackageFile" Name="package.txt" Source="$(var.Root)\packaging\windows\package.txt" KeyPath="yes" />
+        </Component>
+        <Component Id="License">
+          <File Id="LicenseFile" Name="LICENSE.txt" Source="$(var.Root)\LICENSE" KeyPath="yes" />
+        </Component>
+        <!-- glasslet-cli on the PATH (a feature of its own, on by default). -->
+        <Component Id="CliPath" Guid="5E0E4C34-6A0B-4F7C-9B0B-6C1D7B2E9A41">
+          <Environment Id="PathGlasslet" Name="PATH" Value="[INSTALLFOLDER]" Permanent="no"
+              Part="last" Action="set" System="yes" />
+          <RegistryValue Root="HKLM" Key="Software\Glasslet" Name="cliPath" Type="integer" Value="1" KeyPath="yes" />
+        </Component>
+      </Directory>
+    </StandardDirectory>
+
+    <StandardDirectory Id="ProgramMenuFolder">
+      <Component Id="Shortcuts" Guid="9B62AD86-AF07-412C-AF32-3A3510094AD5">
+        <Shortcut Id="CalcShortcut" Name="Glasslet Calc" Description="A keyboard-first glass-panel calculator"
+            Target="[INSTALLFOLDER]glasslet-calc.exe" WorkingDirectory="INSTALLFOLDER" Icon="GlassletIcon" />
+        <Shortcut Id="MemoShortcut" Name="Glasslet Memo" Description="Glass sticky notes on the desktop"
+            Target="[INSTALLFOLDER]glasslet-memo.exe" WorkingDirectory="INSTALLFOLDER" Icon="MemoIcon" />
+        <Shortcut Id="ClockShortcut" Name="Glasslet Clock" Description="A glass analog clock with alarms and timers"
+            Target="[INSTALLFOLDER]glasslet-clock.exe" WorkingDirectory="INSTALLFOLDER" Icon="ClockIcon" />
+        <RegistryValue Root="HKCU" Key="Software\Glasslet" Name="installed" Type="integer" Value="1" KeyPath="yes" />
+      </Component>
+    </StandardDirectory>
+
+    <Feature Id="Suite" Title="Glasslet Suite" Level="1" ConfigurableDirectory="INSTALLFOLDER" AllowAbsent="no">
+      <ComponentRef Id="Calc" />
+      <ComponentRef Id="Memo" />
+      <ComponentRef Id="Clock" />
+      <ComponentRef Id="Cli" />
+      <ComponentRef Id="License" />
+      <ComponentRef Id="PackageMarker" />
+      <ComponentRef Id="Shortcuts" />
+      <Feature Id="PathFeature" Title="glasslet-cli on the PATH" Level="1">
+        <ComponentRef Id="CliPath" />
+      </Feature>
+    </Feature>
+
+    <ui:WixUI Id="WixUI_InstallDir" InstallDirectory="INSTALLFOLDER" />
+    <WixVariable Id="WixUILicenseRtf" Value="$(var.Root)\packaging\windows\License.rtf" />
+  </Package>
+</Wix>

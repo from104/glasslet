@@ -1,0 +1,67 @@
+# The Glasslet Suite as one Flatpak, under the 0.2 id: Calc, Memo, Clock and
+# glasslet-cli share one sandbox, so Memo's reminders reach Clock.
+# Built from source with the Rust SDK extension: packaging/build.sh flatpak.
+# Shipped as a bundle on the GitHub release (no Flathub), so the build may use
+# the network to fetch crates.
+id: io.github.from104.glasslet
+runtime: org.freedesktop.Platform
+runtime-version: '25.08'
+sdk: org.freedesktop.Sdk
+sdk-extensions:
+  - org.freedesktop.Sdk.Extension.rust-stable
+command: glasslet-calc
+
+finish-args:
+  # The apps run through XWayland in a Wayland session (always on top, window
+  # places), so they need X11 as well as Wayland.
+  - --socket=x11
+  - --socket=wayland
+  - --share=ipc
+  - --device=dri
+  # Exchange rates and the update check.
+  - --share=network
+  # Calc's exports go to Downloads.
+  - --filesystem=xdg-download
+  # Start at login (Memo, Clock) writes the host's autostart entry.
+  - --filesystem=xdg-config/autostart:create
+  # Clock's alarms and reminders.
+  - --talk-name=org.freedesktop.Notifications
+  # Memo's and Clock's tray icons.
+  - --talk-name=org.kde.StatusNotifierWatcher
+  # Clock's sounds go through the system player.
+  - --socket=pulseaudio
+
+build-options:
+  append-path: /usr/lib/sdk/rust-stable/bin
+  env:
+    CARGO_HOME: /run/build/glasslet/cargo
+  build-args:
+    - --share=network
+
+modules:
+  - name: glasslet
+    buildsystem: simple
+    sources:
+      - type: dir
+        path: ../..
+        skip:
+          - target
+          - dist
+          - dist-win
+          - .flatpak-builder
+          - packaging/flatpak/build
+          - packaging/flatpak/repo
+    build-commands:
+      - cargo build --release --locked
+      - for b in glasslet-calc glasslet-memo glasslet-clock glasslet-cli; do install -Dm755 target/release/$b /app/bin/$b; done
+      - install -Dm644 packaging/io.github.from104.glasslet.metainfo.xml /app/share/metainfo/io.github.from104.glasslet.metainfo.xml
+      - |
+        for app in calc memo clock; do
+          id=io.github.from104.glasslet.$app
+          icon=glasslet-$app; [ $app = calc ] && icon=glasslet
+          install -Dm644 packaging/$id.desktop /app/share/applications/$id.desktop
+          for n in 16 32 48 64 128 256 512; do
+            install -Dm644 packaging/icons/$icon-$n.png /app/share/icons/hicolor/${n}x${n}/apps/$id.png
+          done
+          install -Dm644 packaging/icons/$icon.svg /app/share/icons/hicolor/scalable/apps/$id.svg
+        done

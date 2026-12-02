@@ -36,10 +36,6 @@
   <provides>
     <binary>glasslet-calc</binary>
   </provides>
-  <!-- Glasslet 0.2 was this app under its old id. -->
-  <replaces>
-    <id>io.github.from104.glasslet</id>
-  </replaces>
   <releases>
     <release version="0.3.0" date="2026-12-02"/>
     <release version="0.2.2" date="2026-11-29"/>

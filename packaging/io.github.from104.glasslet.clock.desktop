@@ -1,0 +1,14 @@
+[Desktop Entry]
+Name=Glasslet Clock
+GenericName=Clock
+GenericName[ko]=시계
+Comment=A glass analog clock in the tray: alarms, timers and stopwatches
+Comment[ko]=트레이의 유리 아날로그 시계: 알람, 타이머, 스톱워치
+Exec=glasslet-clock
+Icon=io.github.from104.glasslet.clock
+Terminal=false
+Type=Application
+Categories=Utility;Clock;
+Keywords=clock;alarm;timer;stopwatch;lunar;reminder;
+Keywords[ko]=시계;알람;타이머;스톱워치;음력;알림;
+StartupWMClass=io.github.from104.glasslet.clock

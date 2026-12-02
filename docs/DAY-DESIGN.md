@@ -423,5 +423,6 @@ agenda [--today|--week|--from --to] [--holidays] [--json]   일정 + 할일 마�
 
 ## 29. 바뀐 점
 - 초안 3(2026-12-02, Fable 2회차·계약 갱신): 알림 항목 `rrule` 없앰, sync는 모든 기기 acks를 읽고 지난 항목 세 조건, `open.id` = 회차, 창 상태는 `<state>/day/window.json`, `<state>` 파일에 데이터 폴더 경로, 링크는 한쪽(만든 항목 또는 붙인 항목), 색인 요약에 `links`, 칸 더블클릭 뜻 없앰·같은 칸 다시 = 닫기, Esc는 옮기기 모드 먼저·옮길 때 팝업 닫고 칩 이동, 범위 줄 첫 Esc는 시트로, 월 팝업 끌기 없앰, `day import` 1차·`trash ls`·`conflicts`·`Ctrl+A`는 1.5차, Memo relink 전 링크 끊김 위험.
+- 초안 4(2026-12-02, Fable 3회차): sync는 acks를 읽지 않고 지난 항목은 두 조건(회차 열림·알림 값 그대로, at+24시간)으로 ack와 상관없이 남김. Fable 4회차 통과.
 - 초안 2(2026-12-02): 계약 v2·v3 반영(데이터 변경은 주인 core 직접, 수신함은 화면 일, 잠금 `<state>`·잠금 안 다시 읽기, 읽기는 안 씀, 충돌 사본 1차 알림, 휴지통 색인 없음, sync = 지난 미완 + 다음·최종 ack 뒤 Clock 호출·rrule은 COUNT 없이, 항목 id `#-10m`, 링크는 만든 쪽만 + `links_to`, `relink`, 포함 입력·배타 저장, 모호 규칙·`--strict`, CLI 표, 공통 키 `U`·`Alt+화살표`·`[` `]`·`O`, 공용 시트 바로 반영, 28 px, 공용 0차). Fable 감수 반영: 캘린더 폴더 = 바뀌지 않는 id + `cal:{id,name}`, 색인 잠금·Clock 비용 측정, 음력은 RRULE 없이, "모두" 고치기 세부(BYDAY·VALUE=DATE·UNTIL UTC·SEQUENCE)·비DISPLAY VALARM 보존, 월 칸 = 그날 목록 팝업·격자 최소 크기, `V` 옮기기 모드·키 길, 1차 축소와 1.5차, 23절 Slint 시험, 빈 화면·khal 색·자정·지난 할일·Clock 꺼짐 표시·바깥 변경 뒤 되돌리기·데이터 폴더 찾기, `valid_open` 조건과 날짜 꼴 UID, 공휴일 `Look.danger-ink`, 공통 설정 줄, 범위 고르기 전 시트 유지.
 - 초안 1(2026-12-02): 처음 씀. 계약 변경 제안 다섯은 계약 v2가 받아들임.

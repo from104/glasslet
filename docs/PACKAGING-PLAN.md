@@ -86,7 +86,7 @@ apt·dnf 저장소(GitHub Pages)를 두면 이 칸이 `apt upgrade` 한 줄로 �
 
 - 코드: `glasslet-shell::update`(feature로 켬). Calc가 이미 쓰는 `ureq` + `native-tls`를 써서 새 의존성은 없어요. 버전 비교는 semver 세 자리만 직접.
 - 확인: GitHub `releases/latest` API를 **하루 한 번**, 트레이에 늘 있는 **Clock만** 맡아요(TLS를 Clock에만 넣어 크기를 아낌, Clock +0.44 MB). 마지막 확인 시각은 `<state>/clock/update.json`. Clock 설정에 "매일 업데이트 확인"(기본 켬)과 "지금 업데이트 확인". Calc·Memo나 CLI는 Clock 수신함에 `update.check`를 보내 같은 확인을 부를 수 있어요(버튼은 아직 없음). 시험 실행·개발 빌드에서는 확인하지 않고, `GLASSLET_UPDATE_URL`(시험 실행에서만)로 가짜 릴리스를 줄 수 있어요. 그때도 설치는 절대 안 해요.
-- 새 버전이 있으면 Clock 창을 띄우고 확인 대화상자 "Glasslet 0.3.1이 나왔습니다", 릴리스 노트 첫 줄들, [예] [아니요]. Windows에는 버튼 있는 알림이 없어서 창 안에서 물어요. '아니요'면 다음 날 다시 물어요. 조용히 혼자 깔지는 않아요.
+- 새 버전이 있으면 Clock 창을 띄우고 확인 대화상자 "Glasslet 0.3.1이 나왔습니다", 릴리스 노트 첫 줄들, [예] [아니요]. Windows에는 버튼 있는 알림이 없어서 창 안에서 물어요. '아니요'면 그 버전은 매일 확인에서 다시 묻지 않아요(update.json "skip", 설정의 지금 확인은 여전히 보여 줌). 조용히 혼자 깔지는 않아요.
 - Windows 적용: MSI와 `SHA256SUMS`를 Clock의 상태 폴더(`update/`)에 받고 → 해시 확인 → Memo에 수신함으로 `quit`(저장하고 끝냄), Calc는 `taskkill`(강제 아님, 창 닫기) → `msiexec /i … /passive /norestart` → **성공하든 실패하든 UAC에서 거절하든** Clock을 다시 띄워요(`cmd`의 `&`로 이음). Clock 자신은 MSI를 띄운 뒤 끝나요. 받을 주소는 이 저장소의 `releases/download/` 아래, 정해진 파일 이름, 더 높은 버전만 받아들여요.
 - Linux 적용: 4.4의 표대로.
 - 릴리스 파일 이름을 고정해요: `GlassletSuite-<ver>-x86_64.msi`, `glasslet-suite_<ver>_amd64.deb`, `glasslet-suite-<ver>-1.x86_64.rpm`, `GlassletSuite-<ver>-x86_64.flatpak`, `glasslet_<ver>_amd64.snap`, `SHA256SUMS`. 업데이트 코드는 이 이름으로 첨부 파일을 찾아요.

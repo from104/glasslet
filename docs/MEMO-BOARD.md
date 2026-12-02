@@ -184,3 +184,27 @@ first search fly-to every pan kept animating. They are started now.
 - A card in the board's own colour sits on the same hue: the board is a
   deep shade of it (dark) or a darker paper (light), so the card still shows,
   but less than other colours.
+
+## 2026-12-02: sizes, drop zone, hidden memos, menus (기현님)
+
+- A board memo resizes in the app (`ResizeEdges` in glasslet-ui,
+  `drag::resize_within` / `resize_rect` in glasslet-shell): its window has no
+  window-manager resize border while on a board, so no edge can leave the
+  board. A board made smaller crops larger memos to it. Board min height
+  340 px (a memo at its least size fits under the header).
+- The drop zone is the memo's title row over the board's header row
+  (`over_anchor`), not 72 px below the header.
+- Hidden memos: the header shows an eye and their number; its menu lists
+  them (title and next line; "Show all" for two or more).
+- The board's menus (right press on the board, hidden memos) open in their
+  own small window (`MenuWindow`), kept above the board (keep_above) and over
+  its memo windows. It takes the keys; another window taking them closes it,
+  but not in the first 300 ms (KWin takes the keys back once after it maps,
+  then the app gives them to the menu again at 150 ms).
+- Checked on KWin X11 headless with a real pointer: edges and corners stop at
+  the board, least size holds, out/in through the anchor, menu toggle, Esc,
+  arrows + Enter, press elsewhere, light and dark.
+- Not checked: Windows (owner window, focus and the drop zone there), GNOME
+  stacking of the menu window, a pinned memo under the menu.
+- Still drawn inside the board, so a memo can cover them: the colour bar and
+  the toasts.

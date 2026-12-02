@@ -43,8 +43,8 @@ export component BoardWindow inherits Window {
     // How many of its memos are hidden: a button in the header shows them
     // (its menu lists them; one picked shows again).
     in property <int> hidden-count;
-    // The pop-up open now is that menu (the button is lit).
-    in-out property <bool> hidden-menu;
+    // The menu open now is that one (the button is lit).
+    in property <bool> hidden-menu;
     // A memo is being dragged near the board: 1 a desktop memo that can be
     // dropped in, 2 one of its memos that can be taken out to the desktop.
     // The anchor at the top shows then; `drop-hot` while the memo is over it.
@@ -61,10 +61,9 @@ export component BoardWindow inherits Window {
     // The same toasts as the list (a card deleted here gets its Undo here).
     in property <[Toast]> toasts;
     callback toast-action(int, string);
-    in property <[MenuEntry]> popup-items;
-    in-out property <bool> popup-open;
-    in property <length> popup-x;
-    in property <length> popup-y;
+    // A menu of this board is open (its own window, MenuWindow: the board's
+    // memos lie over the board, so a menu drawn in it would be under them).
+    in property <bool> menu-open;
 
     callback search(string);
     callback next-hit(bool);
@@ -82,13 +81,14 @@ export component BoardWindow inherits Window {
     out property <length> area-h: board.height;
     // "boards", "new", "on-top", "minimize", "close", "help", "look".
     callback header(string, length, length);
+    // An entry of its menu (MenuWindow) was picked.
     callback popup-chose(string);
     callback move-by(length, length, bool);
     public function focus-search() { search.focus-field(); }
     public function focus-keys() { keys.focus(); }
     // Every pop-up of this window: one is open at a time.
-    public function close-popups() { root.popup-open = false; root.glass-open = false; }
-    property <bool> any-popup: root.popup-open || root.glass-open;
+    public function close-popups() { root.glass-open = false; }
+    property <bool> any-popup: root.glass-open;
     // A press on the title row or an empty edge closes the pop-ups (기현님).
     function dismiss-popups() { if (root.any-popup) { root.close-popups(); keys.focus(); } }
 
@@ -249,7 +249,7 @@ export component BoardWindow inherits Window {
                     if root.hidden-count > 0: hb := WindowButton {
                         width: hn.preferred-width + 34px;
                         spoken: @tr("Hidden memos: {}", root.hidden-count);
-                        lit: root.popup-open && root.hidden-menu;
+                        lit: root.menu-open && root.hidden-menu;
                         accent: root.tint.accent;
                         clicked => { root.glass-open = false; root.header("hidden", self.absolute-position.x + self.width, self.absolute-position.y + self.height); }
                         Icon { x: 6px; y: 5px; width: 14px; height: 14px; d: MemoIcons.hidden; fill: Look.fg.with-alpha(0.851); }
@@ -363,21 +363,37 @@ export component BoardWindow inherits Window {
                 chose(i) => { root.colour-chosen(i); }
                 alpha-chosen(a) => { root.alpha-chosen(a); }
             }
-            PopupMenu {
-                tint: root.tint;
-                fade: root.fade;
-                open: root.popup-open;
-                items: root.popup-items;
-                at-x: root.popup-x;
-                at-y: root.popup-y;
-                area-width: root.width;
-                area-height: root.height;
-                chose(id) => { root.popup-open = false; keys.focus(); root.popup-chose(id); }
-                dismiss => { root.popup-open = false; keys.focus(); }
-            }
-
             // Hover tips of the band buttons (Tip).
             KeyTooltip { tint: root.tint; fade: root.fade; area-width: root.width; area-height: root.height; }
         }
+    }
+}
+
+// A board's menu (right press on the bare board, the hidden memos) in a
+// window of its own above the board's memo windows. Rust sizes it and puts
+// it on the screen; the menu fills it but for room for its shadow.
+export component MenuWindow inherits Window {
+    no-frame: true;
+    background: transparent;
+    title: "Glasslet Memo";
+    default-font-family: "Noto Sans";
+    icon: @image-url("icon.png");
+    in property <Tint> tint: Tints.all[0];
+    in property <[MenuEntry]> items;
+    in-out property <bool> open;
+    callback chose(string);
+    callback dismiss;
+    width: 252px;
+    PopupMenu {
+        tint: root.tint;
+        fade: 0ms;
+        open: root.open;
+        items: root.items;
+        at-x: root.width - 16px;
+        at-y: 2px;
+        area-width: root.width;
+        area-height: root.height;
+        chose(id) => { root.chose(id); }
+        dismiss => { root.dismiss(); }
     }
 }

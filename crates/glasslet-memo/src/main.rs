@@ -96,6 +96,16 @@ struct App {
     /// The list needs building again (after saves, scans, renames).
     list_stale: bool,
     board_stale: bool,
+    /// A board's menu window (one at a time, made once): over the board's
+    /// memo windows, which a menu drawn in the board would lie under.
+    menu: Option<MenuWindow>,
+    /// Whose menu is open: (board id, "hidden" or "area").
+    menu_for: Option<(i32, &'static str)>,
+    /// The last menu closed because it lost the keys: when, and whose. A
+    /// press on its own button right after only closes it (toggle).
+    menu_shut: Option<(Instant, i32, &'static str)>,
+    /// When the menu opened (losing the keys closes it only after a moment).
+    menu_at: Option<Instant>,
     /// A test run (scratch folders): no autostart entry.
     scratch: bool,
     /// A tray icon is up: closing every window leaves the app there.
@@ -3341,6 +3351,10 @@ fn wire_board(app: &Shared, ui: &BoardWindow, id: i32) {
                     let weak_app = weak_app.clone();
                     slint::Timer::single_shot(Duration::ZERO, move || {
                         if let Some(app) = weak_app.upgrade() {
+                            // Its menu does not stay behind.
+                            if app.borrow().menu_for.is_some_and(|(b, _)| b == id) {
+                                close_menu(&app);
+                            }
                             place_board_memos(&app);
                         }
                     });
@@ -3362,15 +3376,11 @@ fn wire_board(app: &Shared, ui: &BoardWindow, id: i32) {
         let up = up.clone();
         move |x, y| {
             let Some(app) = up() else { return };
-            let Some((b, _)) = me(&app) else { return };
             let e = |id: &str, label: &str| MenuEntry { id: id.into(), label: t(label).into(), ..Default::default() };
             let sep = || MenuEntry { separator: true, ..Default::default() };
             let items = vec![e("new-here", "New memo"), sep(), e("rename-board", "Rename board"), e("colour", "Color and opacity")];
-            b.set_hidden_menu(false);
-            b.set_popup_items(ModelRc::new(VecModel::from(with_keys(items))));
-            b.set_popup_x(x + 220.0);
-            b.set_popup_y(y);
-            b.set_popup_open(true);
+            // The menu's left edge at the pointer.
+            open_menu(&app, id, "area", with_keys(items), (x - 16.0, y + 6.0 - 8.0), false);
         }
     });
     ui.on_rename({
@@ -3458,11 +3468,11 @@ fn wire_board(app: &Shared, ui: &BoardWindow, id: i32) {
             let Some((b, folder)) = me(&app) else { return };
             // Any header button closes an open menu; its own button again
             // only closes it.
-            let was_hidden = b.get_popup_open() && b.get_hidden_menu();
-            b.set_popup_open(false);
+            let was_hidden = menu_was(&app, id, "hidden");
+            close_menu(&app);
             match what.as_str() {
                 "hidden" if was_hidden => {}
-                "hidden" => hidden_menu(&app, &b, &folder, x, y),
+                "hidden" => hidden_menu(&app, id, &folder, x, y),
                 "help" => show_page(&app, "help"),
                 "look" => look_next(&app),
                 "on-top" => {
@@ -3539,13 +3549,13 @@ fn hidden_of(a: &App, folder: &str) -> Vec<String> {
         .iter()
         .filter(|m| m.board() == folder && a.prefs.memos.get(&m.path).is_some_and(|p| p.state == WinState::Hidden))
         .collect();
-    v.sort_by(|x, y| y.modified.cmp(&x.modified));
+    v.sort_by_key(|m| std::cmp::Reverse(m.modified));
     v.into_iter().map(|m| m.path.clone()).collect()
 }
 
 /// The hidden memos of a board as a menu under its header button: one
 /// picked shows again (and takes the keys), or all of them.
-fn hidden_menu(app: &Shared, b: &BoardWindow, folder: &str, x: f32, y: f32) {
+fn hidden_menu(app: &Shared, id: i32, folder: &str, x: f32, y: f32) {
     let items = {
         let a = app.borrow();
         let short = |s: &str, n: usize| if s.chars().count() > n { format!("{}…", s.chars().take(n).collect::<String>()) } else { s.to_string() };
@@ -3570,16 +3580,165 @@ fn hidden_menu(app: &Shared, b: &BoardWindow, folder: &str, x: f32, y: f32) {
     if items.is_empty() {
         return;
     }
-    b.set_hidden_menu(true);
-    b.set_popup_items(ModelRc::new(VecModel::from(items)));
-    b.set_popup_x(x);
-    b.set_popup_y(y);
-    b.set_popup_open(true);
+    // Under the button, its right edge at the button's.
+    open_menu(app, id, "hidden", items, (x - 236.0, y + 6.0 - 8.0), true);
+}
+
+/// Whether `kind` of board `id` is open, or closed a moment ago by the
+/// press that is asking now (it took the keys from the menu).
+fn menu_was(app: &Shared, id: i32, kind: &str) -> bool {
+    let a = app.borrow();
+    a.menu_for.is_some_and(|(b, k)| b == id && k == kind) || a.menu_shut.is_some_and(|(t, b, k)| b == id && k == kind && t.elapsed() < Duration::from_millis(400))
+}
+
+/// Open a board's menu at `at` (logical px in the board window: the menu
+/// window's top left) in its own window, kept above the board and taking
+/// the keys. `right`: placed by its right edge when the screen is short.
+fn open_menu(app: &Shared, id: i32, kind: &'static str, items: Vec<MenuEntry>, at: (f32, f32), right: bool) {
+    close_menu(app);
+    let (board, tint) = {
+        let a = app.borrow();
+        let Some(bi) = a.bw(id) else { return };
+        (a.boards[bi].ui.clone_strong(), a.boards[bi].ui.get_tint())
+    };
+    // (Taken out first: the match must not hold the app borrowed.)
+    let made = app.borrow().menu.as_ref().map(|m| m.clone_strong());
+    let menu = match made {
+        Some(m) => m,
+        None => {
+            let Ok(m) = MenuWindow::new() else { return };
+            let weak = Rc::downgrade(app);
+            m.on_chose(move |choice| {
+                let weak = weak.clone();
+                // Out of the menu's own callback first.
+                slint::Timer::single_shot(Duration::ZERO, move || {
+                    let Some(app) = weak.upgrade() else { return };
+                    let owner = app.borrow().menu_for;
+                    close_menu(&app);
+                    let board = owner.and_then(|(b, _)| app.borrow().bw(b).map(|i| app.borrow().boards[i].ui.clone_strong()));
+                    if let Some(b) = board {
+                        b.invoke_popup_chose(choice);
+                    }
+                });
+            });
+            let weak = Rc::downgrade(app);
+            m.on_dismiss(move || {
+                let weak = weak.clone();
+                slint::Timer::single_shot(Duration::ZERO, move || {
+                    let Some(app) = weak.upgrade() else { return };
+                    let owner = app.borrow().menu_for;
+                    close_menu(&app);
+                    // The keys back to the board.
+                    if let Some(b) = owner.and_then(|(b, _)| app.borrow().bw(b).map(|i| app.borrow().boards[i].ui.clone_strong())) {
+                        bring_to_front(b.window());
+                        b.invoke_focus_keys();
+                    }
+                });
+            });
+            {
+                use slint::winit_030::winit::event::WindowEvent;
+                use slint::winit_030::WinitWindowAccessor;
+                let weak = Rc::downgrade(app);
+                m.window().on_winit_window_event(move |_, ev| {
+                    // Another window took the keys: the menu closes.
+                    if let WindowEvent::Focused(false) = ev {
+                        let weak = weak.clone();
+                        slint::Timer::single_shot(Duration::ZERO, move || {
+                            let Some(app) = weak.upgrade() else { return };
+                            let owner = app.borrow().menu_for;
+                            // The window manager settles the keys for a moment after the
+                            // menu maps (KWin: the board takes them back once).
+                            let settled = app.borrow().menu_at.is_some_and(|t| t.elapsed() > Duration::from_millis(300));
+                            if let Some((b, k)) = owner.filter(|_| settled) {
+                                app.borrow_mut().menu_shut = Some((Instant::now(), b, k));
+                                close_menu(&app);
+                            }
+                        });
+                    }
+                    slint::winit_030::EventResult::Propagate
+                });
+            }
+            app.borrow_mut().menu = Some(m.clone_strong());
+            m
+        }
+    };
+    ui_words(menu.global::<UiTxt>());
+    look_into(menu.global::<Look>());
+    menu.set_tint(tint);
+    // Its height: the entries (as PopupMenu draws them), at most 420 px
+    // (it scrolls), and room for the shadow.
+    let rows: f32 = items.iter().map(|e| if e.separator { 9.0 } else if e.caption.is_empty() { 34.0 } else { 46.0 }).sum();
+    let h = (rows + 12.0).min(420.0) + 8.0 + 24.0;
+    menu.set_items(ModelRc::new(VecModel::from(items)));
+    menu.set_open(false);
+    menu.window().set_size(slint::LogicalSize::new(252.0, h));
+    {
+        let mut a = app.borrow_mut();
+        a.menu_for = Some((id, kind));
+        a.menu_shut = None;
+        a.menu_at = Some(Instant::now());
+    }
+    board.set_hidden_menu(kind == "hidden");
+    board.set_menu_open(true);
+    let Some((bx, by, _, _)) = drag::outer_rect(board.window()) else { return };
+    let k = f64::from(board.window().scale_factor());
+    let px = |v: f32| (f64::from(v) * k).round() as i32;
+    let (mut x, mut y) = (bx + px(at.0), by + px(at.1));
+    // On the screen: a menu at the screen's right or bottom edge opens
+    // to the other side.
+    if let Some((mx, my, mw, mh)) = drag::monitor_at(board.window(), x, y) {
+        let (w, hh) = (px(252.0), px(h));
+        if x + w > mx + mw as i32 {
+            x = if right { mx + mw as i32 - w } else { x - w + px(32.0) };
+        }
+        if y + hh > my + mh as i32 {
+            y = (my + mh as i32 - hh).max(my);
+        }
+        x = x.max(mx);
+    }
+    let _ = menu.show();
+    when_ready(&menu, move |m| {
+        glasslet_shell::window::keep_above(m.window(), Some(board.window()));
+        drag::place(m.window(), x, y);
+        bring_to_front(m.window());
+        m.set_open(true);
+        // Again once the window manager has settled (see menu_at).
+        let w = m.as_weak();
+        slint::Timer::single_shot(Duration::from_millis(150), move || {
+            if let Some(m) = w.upgrade()
+                && m.window().is_visible()
+            {
+                bring_to_front(m.window());
+            }
+        });
+    });
+}
+
+/// Close the board menu (if open) and unlight its board's button.
+fn close_menu(app: &Shared) {
+    let (menu, owner) = {
+        let mut a = app.borrow_mut();
+        (a.menu.as_ref().map(|m| m.clone_strong()), a.menu_for.take())
+    };
+    if let Some(m) = menu {
+        m.set_open(false);
+        let _ = m.hide();
+    }
+    if let Some((b, _)) = owner {
+        let ui = app.borrow().bw(b).map(|i| app.borrow().boards[i].ui.clone_strong());
+        if let Some(ui) = ui {
+            ui.set_menu_open(false);
+            ui.set_hidden_menu(false);
+        }
+    }
 }
 
 /// Close a board: its memos go with it (still shown memos of the board,
 /// back when it opens again). Its window goes.
 fn hide_board(app: &Shared, id: i32) {
+    if app.borrow().menu_for.is_some_and(|(b, _)| b == id) {
+        close_menu(app);
+    }
     remember_geometry(app);
     let gone = {
         let mut a = app.borrow_mut();
@@ -3860,6 +4019,10 @@ fn main() -> Result<(), slint::PlatformError> {
         confirm_arg: String::new(),
         list_stale: true,
         board_stale: false,
+        menu: None,
+        menu_for: None,
+        menu_shut: None,
+        menu_at: None,
         scratch,
         has_tray: false,
     }));

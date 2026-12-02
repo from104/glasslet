@@ -400,3 +400,21 @@ fn day_import_and_agenda() {
     assert_eq!(v["events"], 1);
     assert_eq!(v["conflicts"].as_array().unwrap().len(), 0);
 }
+
+/// The `--json` field names are the CLI's contract (DAY-DESIGN §20, v:1).
+#[test]
+fn day_json_keys_are_fixed() {
+    let t = TempDir::new("day-json");
+    let d = t.path();
+    let v = json(&run(d, &["--json", "day", "add", "x", "--at", "2030-01-10 15:00", "--days", "thu", "--remind", "-10m"]));
+    let item = v["item"].as_object().unwrap();
+    for k in ["id", "title", "cal", "tint", "all_day", "start", "end", "tz", "rrule", "repeat", "lunar", "exdates", "reminders", "tags", "location", "note", "links", "read_only_rule"] {
+        assert!(item.contains_key(k), "event JSON lacks {k}");
+    }
+    assert_eq!(v["v"], 1);
+    let v = json(&run(d, &["--json", "day", "ls", "--from", "2030-01-01", "--to", "2030-01-12"]));
+    let o = v["items"][0].as_object().unwrap();
+    for k in ["kind", "id", "series", "title", "start", "end", "tz", "all_day", "cal", "tint", "links"] {
+        assert!(o.contains_key(k), "occurrence JSON lacks {k}");
+    }
+}

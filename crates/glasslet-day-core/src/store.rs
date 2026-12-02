@@ -704,9 +704,11 @@ impl Store {
         self.item(uid).map(|i| i.seen)
     }
 
+    /// The caller's view still matches by content (size and hash; a file
+    /// written again with the same text, as undo does, is the same).
     fn check_expect(&self, uid: &str, expect: Option<Seen>) -> Result<(), WriteError> {
         match (expect, self.seen_of(uid)) {
-            (Some(e), Some(cur)) if e != cur => Err(WriteError::Changed(uid.into())),
+            (Some(e), Some(cur)) if (e.size, e.hash) != (cur.size, cur.hash) => Err(WriteError::Changed(uid.into())),
             _ => Ok(()),
         }
     }
@@ -1335,6 +1337,16 @@ mod tests {
         Store::load(roots.clone()).edit(&uid, Scope::All, &Change { title: Some("outside".into()), ..Change::default() }, NOW).unwrap();
         s.reload();
         assert_eq!(s.edit_expect(&uid, Scope::All, &Change { title: Some("mine".into()), ..Change::default() }, held, NOW), Err(WriteError::Changed(uid.clone())));
+        // Two undos in a row on one event (each put_back rewrites the file).
+        let t0 = s.text_of(&uid).unwrap();
+        s.edit(&uid, Scope::All, &Change { title: Some("a".into()), ..Change::default() }, NOW + 5).unwrap();
+        let (t1, a1) = (s.text_of(&uid).unwrap(), s.seen_of(&uid));
+        s.edit(&uid, Scope::All, &Change { title: Some("b".into()), ..Change::default() }, NOW + 6).unwrap();
+        let a2 = s.seen_of(&uid);
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        s.put_back(&uid, &t1, a2, NOW + 7).unwrap();
+        s.put_back(&uid, &t0, a1, NOW + 8).unwrap();
+        assert_eq!(s.item(&uid).unwrap().event.title, "outside");
         // Two trashed events with the same file name both stay in the trash.
         let u1 = s.create(&cal, timed("t1", "2026-12-05", 9), NOW).unwrap();
         s.remove(&u1, Scope::All, NOW).unwrap();

@@ -283,7 +283,7 @@ fn occ_json(ctx: &Ctx, o: &Occurrence, cal: &str) -> Value {
     json!({
         "kind": "event",
         "id": o.id(),
-        "uid": o.uid,
+        "series": o.uid,
         "rid": o.rid,
         "title": o.title,
         "all_day": o.all_day(),
@@ -360,7 +360,7 @@ fn event_json(ctx: &Ctx, ev: &Event, cal: &str) -> Value {
         "links": links_json(&ev.links),
         "reminders": ev.reminders.iter().map(Remind::text).collect::<Vec<_>>(),
         "seq": ev.seq,
-        "read_only": ev.read_only(),
+        "read_only_rule": ev.read_only(),
     })
 }
 

@@ -1355,16 +1355,25 @@ fn srow(id: &str, label: &str, kind: i32, on: bool, value: &str) -> SettingRow {
     SettingRow { id: id.into(), label: t(label).into(), kind, on, value: value.into(), options: Default::default(), index: 0, enabled: true }
 }
 
+/// A choice that shows its current value and steps to the next on a press
+/// (kind 2, as Clock's settings: the state is always visible).
 fn group(id: &str, label: &str, options: &[&str], index: i32) -> SettingRow {
-    SettingRow {
-        id: id.into(),
-        label: t(label).into(),
-        kind: 4,
-        on: false,
-        value: SharedString::new(),
-        options: model(options.iter().map(|o| SharedString::from(t(o))).collect()),
-        index,
-        enabled: true,
+    let i = index.clamp(0, options.len() as i32 - 1) as usize;
+    SettingRow { id: id.into(), label: t(label).into(), kind: 2, on: false, value: t(options[i]).into(), options: Default::default(), index, enabled: true }
+}
+
+/// The next choice for a setting pressed (kind 2 rows cycle).
+fn next_choice(a: &App, key: &str) -> Option<i32> {
+    let cur_len = |cur: i32, n: i32| Some((cur + 1) % n);
+    match key {
+        "lang" => cur_len(match a.settings.lang.as_str() { "ko" => 1, "en" => 2, _ => 0 }, 3),
+        "look" => cur_len(glasslet_shell::look::current().0, 3),
+        "week" => cur_len(if a.shared.week_start == 0 { 1 } else { 0 }, 2),
+        "h24" => cur_len(if a.shared.h24 { 0 } else { 1 }, 2),
+        "lunar" => cur_len(a.settings.lunar, 3),
+        "minutes" => cur_len(match a.settings.minutes { 30 => 0, 120 => 2, _ => 1 }, 3),
+        "remind" => cur_len(match a.settings.remind.as_str() { "-10m" => 1, "-1h" => 2, _ => 0 }, 3),
+        _ => None,
     }
 }
 
@@ -1406,7 +1415,7 @@ fn settings_rows(app: &Shared) {
 fn setting(app: &Shared, id: &str) {
     let (key, idx) = match id.split_once(':') {
         Some((k, i)) => (k, i.parse::<i32>().ok()),
-        None => (id, None),
+        None => (id, next_choice(&app.borrow(), id)),
     };
     {
         let mut a = app.borrow_mut();

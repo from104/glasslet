@@ -580,7 +580,10 @@ pub fn set_cal(app: &Shared, cal: &str) {
         let from = app.borrow().store.item(&uid).map(|i| i.cal.clone()).unwrap_or_default();
         let r = app.borrow_mut().store.move_to_cal(&uid, cal, now);
         if r.is_ok() {
-            app.borrow_mut().push_undo(Undo::Moved { uid, cal: from });
+            let mut a = app.borrow_mut();
+            // The sheet's view of the file is the moved one now.
+            a.draft.base_seen = a.store.seen_of(&uid);
+            a.push_undo(Undo::Moved { uid, cal: from });
         }
     }
     show(app);

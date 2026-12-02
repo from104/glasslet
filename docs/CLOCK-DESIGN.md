@@ -125,6 +125,7 @@
 - 스톱워치 랩·타이머 기록을 "메모로 보내기": md 표로 새 메모를 만듦(Memo의 CLI `memo new`와 같은 core 함수 사용).
 
 ### 6.4 Day·Todo 준비 (앱이 나오면 바로 붙도록 지금 고정할 것)
+> [!note] Day·Todo 설계(2026-12-02)로 바뀐 점은 [DAY-TODO-CONTRACT.md](DAY-TODO-CONTRACT.md) 10절이 우선한다: Clock은 `glasslet-day-core`·`glasslet-todo-core`를 링크해 마감·일정을 읽고, 최종 ack를 쓴 뒤와 하루 한 번 각 core의 `reminders::sync()`를 부르며, 울림 창의 "완료"는 `todo_core::done(id, expect_due)`를 직접 부른다. sync는 끝나지 않은 지난 항목을 남겨 다시 알림·놓침 표시를 지킨다. 변경 감지는 1초 mtime 확인(`notify` 의존성 없음).
 - 파일: `day.json`·`todo.json` 형식과 acks 처리 = 6.1 그대로.
 - 반복·음력·공휴일 = `glasslet-cal-core`(4절). Day의 반복 일정·음력 생일, Todo의 반복 할일이 같은 규칙과 같은 문구("매월 마지막 금요일")를 씀.
 - 시간 입력 = `TimeKeypad` 공용 부품.

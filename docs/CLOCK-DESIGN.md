@@ -130,7 +130,7 @@
 - 시간 입력 = `TimeKeypad` 공용 부품.
 - 열기 = `glasslet-day --open -- <id>`, `glasslet-todo --open -- <id>`, 수신함 `{"cmd":"open"}`.
 - 할일 → 타이머: Todo가 Clock 수신함에 `{"cmd":"timer.start","dur":"25m","label":"보고서 쓰기","link":{"app":"todo","id":…}}`. 타이머가 끝나면 울림 창에 "할일 완료" 버튼.
-- 시계 탭 "오늘 한 줄", 시계판 둘레 점(다음 12시간)에 Day 일정·Todo 마감도 같이 표시(파일만 있으면 자동).
+- 시계 탭 "오늘 한 줄", 시계판 둘레 점(다음 12시간)에 Day 일정·Todo 마감도 같이 표시(Clock이 `day-core`·`todo-core`의 기간 읽기 함수로 가져옴, 데이터가 없으면 빈 결과. [DAY-TODO-CONTRACT.md](DAY-TODO-CONTRACT.md)).
 - Day·Todo가 아직 없어도 Clock은 그대로 동작하고, 해당 파일이 생기는 순간 붙음.
 
 ## 7. 데이터와 경로

@@ -46,7 +46,7 @@
 명령 예:
 - `glasslet-cli calc "2^64+1"`, `calc unit 10 km mi`, `calc cur 100 USD KRW`, `calc radix ff --to 2`
 - `memo new "내용" --tint ocean`, `memo ls`, `memo show ID`, `memo edit ID`, `memo rm ID`, `memo restore ID`
-- `todo add "할 일" --due 2026-12-01 --list 업무`, `todo done ID`, `todo ls --due today`
+- `todo add "할 일" --due 2026-12-01 --list 업무`, `todo done ID`, `todo ls --today`
 - `day add "회의" --at "2026-12-01 14:00" --for 1h`, `day ls --week`, `day import a.ics`, `day export`
 - `clock alarm add 07:30 --days mon-fri`, `clock timer 25m`, `clock ls`
 

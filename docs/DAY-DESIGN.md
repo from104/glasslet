@@ -21,7 +21,7 @@
 - `glasslet-day` 한 프로세스, **주 창 하나**(GlassWindow: 제목 띠, ≡ 메뉴, 핀·최소화·닫기, 틴트·불투명도 막대). 아이콘 틴트 azalea(UX-GUIDELINES 4절, 기현님 결정).
 - 닫기 = 종료. 상주하지 않는다. 알림은 day-core가 `reminders/day.json`에 쓰고 Clock이 울린다(18절).
 - 단일 인스턴스: `instance::acquire`로 `<state>/day/instance.lock`. 두 번째 실행은 수신함에 `show`(또는 인자에 맞는 화면 명령)를 두고 끝난다. 수신함은 1초 mtime 확인.
-- **데이터 폴더 찾기**는 day-core `paths::day_dir()` 한 함수: `GLASSLET_DAY_DIR` → CLI `--data-dir` 아래 `day/` → `~/.config/glasslet/day/settings.json`의 `data_dir` → `<data>/glasslet/day/`. `<state>`의 색인·창 상태는 파일 안에 이 경로를 적고, 다르면 버리고 다시 만든다(계약 10.1). GUI·CLI·Clock·Todo 앱이 모두 이것을 부른다(같은 PC에서 같은 폴더).
+- **데이터 폴더 찾기**는 day-core `paths::day_dir()` 한 함수: `GLASSLET_DAY_DIR` → CLI `--data-dir` 아래 `day/` → `~/.config/glasslet/day/settings.json`의 `data_dir` → `<data>/glasslet/day/`. `<state>`의 색인은 파일 안에 이 경로를 적고, 다르면 버리고 다시 만든다(창 상태는 이 검사에서 뺌, 계약 10.1). GUI·CLI·Clock·Todo 앱이 모두 이것을 부른다(같은 PC에서 같은 폴더).
 - 자동 시작은 설정에 있지만 기본 끔(제안). 창 상태(위치·크기·핀·불투명도)는 `<state>/day/window.json`(기기마다, 계약 10.1), XWayland 위치 복원(`restore_place`).
 - **위젯 창은 따로 만들지 않는다**(제안). Clock처럼 창을 좁히면(폭 520 px 미만) **오늘판**(3.5절). 창 하나라 위치·상태 기억, 고정 키, 수신함 길이 늘지 않는다.
 - 기본 크기 약 760×580, 최소 약 340×420. 모든 창(주 창, 앞으로 생길 메뉴 창)의 winit 훅은 `OsModifiers::handle`을 가장 먼저 부른다.

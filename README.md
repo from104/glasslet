@@ -59,9 +59,16 @@ See [DEVELOP.md](DEVELOP.md) for the code layout, the rules and how to test on a
 
 ## Packages
 
-Each GitHub release has packages for Linux (deb, rpm, AppImage, Flatpak, Snap), Windows (MSI, setup.exe) and macOS (dmg). `packaging/build.sh <targets>` builds them yourself; see [DEVELOP.md](DEVELOP.md#packages).
+Each GitHub release has one package per format with the whole Suite inside: deb and rpm (`glasslet-suite`), Flatpak, Snap and a Windows MSI. There is no store; Clock looks for a new release once a day and updates the MSI, deb and rpm in place. macOS has a dmg with Calc only. `packaging/build.sh <targets>` builds them yourself; see [DEVELOP.md](DEVELOP.md#packages) and [PACKAGING-PLAN.md](docs/PACKAGING-PLAN.md).
 
-Today the packages hold Glasslet Calc. The plan is one **`glasslet-suite`** package in every format, with all the apps inside it, which replaces the old `glasslet` package ([SUITE-PLAN.md](docs/SUITE-PLAN.md)).
+```sh
+sudo apt install ./glasslet-suite_0.3.0_amd64.deb
+sudo dnf install ./glasslet-suite-0.3.0-1.x86_64.rpm
+flatpak install --user GlassletSuite-0.3.0-x86_64.flatpak
+sudo snap install --dangerous glasslet_0.3.0_amd64.snap   # commands: glasslet.calc, glasslet.memo …
+```
+
+The packages are not signed. On Windows, SmartScreen warns about an unknown publisher the first time: choose *More info*, then *Run anyway*.
 
 ## Crates
 

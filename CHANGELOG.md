@@ -10,7 +10,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [0.3.0] 2026-12-02
 
-The first Glasslet Suite release. Glasslet becomes **Glasslet Calc**, and **Glasslet Memo** and **Glasslet Clock** join it as first versions. The packages still hold Calc only; Memo, Clock and `glasslet-cli` are built from source for now (`cargo build --release`).
+The first Glasslet Suite release. Glasslet becomes **Glasslet Calc**, and **Glasslet Memo** and **Glasslet Clock** join it as first versions. Every package holds the whole Suite (Calc, Memo, Clock and `glasslet-cli`), and Clock looks for a new release once a day.
 
 Checked on a headless Linux desktop. Not checked yet: Clock on X11 (tray, always on top, the ringing window), real sounds and notifications, the apps following a live change of GNOME's light/dark or reduced-motion setting, and Memo and Clock on Windows.
 
@@ -29,13 +29,15 @@ Checked on a headless Linux desktop. Not checked yet: Clock on X11 (tray, always
   - A ringing window and system notifications; alarms missed while the computer was off or asleep are shown when it comes back
   - A trash for alarms with Undo, Korean and English
 - **`glasslet-cli clock`**: the time in several zones, lunar dates and holidays, alarms, timers, stopwatches and one-off reminders from scripts
+- **Updates**: Clock looks for a new release once a day (settings: *Look for updates every day*, *Look for updates now*). The MSI, deb and rpm update in place after a yes (the apps close and start again; Linux asks for the password); the Flatpak and Snap show the file and the command to install it. The download is checked against the release's `SHA256SUMS`
 - **Light look** for every app: follow the desktop's light or dark, or set light or dark for each app (`Alt+D`, or the settings page)
 - **Motion**: every change of state animates, short and smooth, with timings shared by all apps. When the desktop asks for reduced motion, moves and slides stop and only fades are left
 - **Keyboard**: `Tab` reaches every button and shows a focus ring; `Esc` and `F1` work in every window; every menu shows its keys; right-press menus; Calc's Back has a history; scroll bars
 - Icons for Memo and Clock (and for the planned Day and Todo) in the Suite's tints
 
 ### Changed
-- Glasslet is now **Glasslet Calc**, the first app of the Glasslet Suite: the command is `glasslet-calc`, the app id `io.github.from104.glasslet.calc`, and the packages are named `glasslet-calc` (the deb and rpm replace `glasslet`; `/usr/bin/glasslet` stays as a link for one release). A taskbar pin or autostart entry made for the old id may need to be made again. The Flatpak and Snap are new apps beside the old ones and keep their own config folders, so they start without the 0.2 settings and history (export them from 0.2 and import them).
+- Glasslet is now **Glasslet Calc**, the first app of the Glasslet Suite: the command is `glasslet-calc` and the app id `io.github.from104.glasslet.calc` (`/usr/bin/glasslet` stays as a link for one release). A taskbar pin made for the old id may need to be made again.
+- Packages: one Suite package per format, only on the GitHub release (no stores): deb and rpm `glasslet-suite` (replacing `glasslet`), Flatpak `io.github.from104.glasslet` and Snap `glasslet` (the 0.2 names, so they install over 0.2 and keep its settings), and a Windows MSI that replaces 0.2's. AppImage and the Windows setup.exe are gone. The packages are not signed: Windows warns about an unknown publisher the first time.
 - Settings, history and rates now live in `calc/` inside the config folder (`~/.config/glasslet/calc/`, `%APPDATA%\glasslet\calc\`). The first start copies the 0.2 files there and leaves the originals, so 0.2 still opens them.
 - Inside, the window's parts (title bar, menus, glass bar, dialogs, toasts) and the platform code moved into the shared crates `glasslet-ui` and `glasslet-shell`. Nothing looks or works differently.
 - Calc and Memo share six tints: autumn, forest, azalea, amethyst, ocean and grey. A saved older tint moves to the nearest of the six; the high-contrast tint is gone.

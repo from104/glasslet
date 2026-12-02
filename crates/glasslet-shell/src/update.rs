@@ -1,0 +1,567 @@
+//! The update check (docs/PACKAGING-PLAN.md §5). Glasslet ships only on
+//! GitHub releases, so the apps look for a newer release themselves, once a
+//! day, from Clock (the app that stays in the tray).
+//!
+//! How a copy was installed decides what an update does:
+//! - MSI (a `package.txt` saying `msi` next to the exe): download, check,
+//!   close the apps, run the MSI, start Clock again.
+//! - deb, rpm (`/usr/share/glasslet/package`): download, check, install
+//!   with `pkexec`.
+//! - Flatpak, Snap: the sandbox cannot install, so tell the person the file
+//!   and the command.
+//! - Anything else (a zip, a build from source): only tell, never install.
+//!
+//! The parts without the network are always built and unit-tested; the
+//! download needs the `update` feature (ureq with the system TLS).
+
+use std::path::{Path, PathBuf};
+
+pub const REPO: &str = "from104/glasslet";
+#[cfg(feature = "update")]
+const API: &str = "https://api.github.com/repos/from104/glasslet/releases/latest";
+const DOWNLOADS: &str = "https://github.com/from104/glasslet/releases/download/";
+/// Check at most this often.
+pub const EVERY_MS: i64 = 24 * 60 * 60 * 1000;
+
+/// This build's version (the workspace version).
+pub fn current() -> &'static str {
+    env!("CARGO_PKG_VERSION")
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Format {
+    Msi,
+    Deb,
+    Rpm,
+    Flatpak,
+    Snap,
+    /// A zip, a build from source, macOS: tell only.
+    Other,
+}
+
+impl Format {
+    /// Whether the app can install the update itself.
+    pub fn installs(self) -> bool {
+        matches!(self, Format::Msi | Format::Deb | Format::Rpm)
+    }
+}
+
+/// How this copy was installed, from what the package put next to it.
+pub fn format() -> Format {
+    if std::env::var_os("FLATPAK_ID").is_some() {
+        return Format::Flatpak;
+    }
+    if std::env::var_os("SNAP").is_some() {
+        return Format::Snap;
+    }
+    let Ok(exe) = std::env::current_exe() else { return Format::Other };
+    format_for(&exe)
+}
+
+/// The marker for an exe at `exe`: `<dir>/package.txt` (Windows) or
+/// `<dir>/../share/glasslet/package` (Linux).
+pub fn format_for(exe: &Path) -> Format {
+    let Some(dir) = exe.parent() else { return Format::Other };
+    let marker = if cfg!(windows) { dir.join("package.txt") } else { dir.join("../share/glasslet/package") };
+    match std::fs::read_to_string(marker).map(|s| s.trim().to_string()).as_deref() {
+        Ok("msi") if cfg!(windows) => Format::Msi,
+        Ok("deb") if cfg!(target_os = "linux") => Format::Deb,
+        Ok("rpm") if cfg!(target_os = "linux") => Format::Rpm,
+        _ => Format::Other,
+    }
+}
+
+/// The release file for `format` and `version` (the names packaging/build.sh
+/// gives). None where there is none to fetch.
+pub fn asset_name(format: Format, version: &str) -> Option<String> {
+    Some(match format {
+        Format::Msi => format!("GlassletSuite-{version}-x86_64.msi"),
+        Format::Deb => format!("glasslet-suite_{version}_amd64.deb"),
+        Format::Rpm => format!("glasslet-suite-{version}-1.x86_64.rpm"),
+        Format::Flatpak => format!("GlassletSuite-{version}-x86_64.flatpak"),
+        Format::Snap => format!("glasslet_{version}_amd64.snap"),
+        Format::Other => return None,
+    })
+}
+
+/// `a.b.c` as numbers; anything after a `-` or `+` is ignored.
+fn parse(v: &str) -> Option<(u64, u64, u64)> {
+    let v = v.trim().trim_start_matches('v');
+    let core = v.split(['-', '+']).next()?;
+    let mut it = core.split('.').map(|p| p.parse::<u64>().ok());
+    let t = (it.next()??, it.next().unwrap_or(Some(0))?, it.next().unwrap_or(Some(0))?);
+    it.next().is_none().then_some(t)
+}
+
+/// Whether `latest` is newer than `current`. A version either side cannot
+/// read is never newer.
+pub fn newer(current: &str, latest: &str) -> bool {
+    matches!((parse(current), parse(latest)), (Some(c), Some(l)) if l > c)
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Release {
+    pub version: String,
+    /// The release page, to open in a browser.
+    pub page: String,
+    /// The first lines of the notes.
+    pub notes: String,
+    /// The file for this copy's format, when the release has it.
+    pub asset: Option<(String, String)>,
+    /// The SHA256SUMS file's address.
+    pub sums: Option<String>,
+}
+
+/// Read GitHub's `releases/latest` answer. Only files under this
+/// repository's release downloads count.
+pub fn parse_release(json: &str, format: Format) -> Option<Release> {
+    let v: serde_json::Value = serde_json::from_str(json).ok()?;
+    if v.get("draft").and_then(|d| d.as_bool()) == Some(true) || v.get("prerelease").and_then(|d| d.as_bool()) == Some(true) {
+        return None;
+    }
+    let tag = v.get("tag_name")?.as_str()?;
+    let version = tag.trim_start_matches('v').to_string();
+    parse(&version)?;
+    let page = v
+        .get("html_url")
+        .and_then(|u| u.as_str())
+        .filter(|u| u.starts_with("https://github.com/from104/glasslet/releases/"))
+        .map(String::from)
+        .unwrap_or_else(|| format!("https://github.com/{REPO}/releases/tag/{tag}"));
+    let notes: String = v
+        .get("body")
+        .and_then(|b| b.as_str())
+        .unwrap_or("")
+        .lines()
+        .map(str::trim)
+        .filter(|l| !l.is_empty() && !l.starts_with('#'))
+        .take(3)
+        .collect::<Vec<_>>()
+        .join("\n");
+    let want = asset_name(format, &version);
+    let mut asset = None;
+    let mut sums = None;
+    for a in v.get("assets").and_then(|a| a.as_array()).into_iter().flatten() {
+        let (Some(name), Some(url)) = (a.get("name").and_then(|n| n.as_str()), a.get("browser_download_url").and_then(|n| n.as_str())) else {
+            continue;
+        };
+        if !url.starts_with(DOWNLOADS) || !url.ends_with(&format!("/{name}")) {
+            continue;
+        }
+        if Some(name) == want.as_deref() {
+            asset = Some((name.to_string(), url.to_string()));
+        } else if name == "SHA256SUMS" {
+            sums = Some(url.to_string());
+        }
+    }
+    Some(Release { version, page, notes, asset, sums })
+}
+
+/// The hash for `name` in a SHA256SUMS file (`<hex>  <name>` lines).
+pub fn sum_for(sums: &str, name: &str) -> Option<String> {
+    sums.lines().find_map(|l| {
+        let (hash, file) = l.split_once(char::is_whitespace)?;
+        (file.trim().trim_start_matches('*') == name && hash.len() == 64).then(|| hash.to_ascii_lowercase())
+    })
+}
+
+/// The command a person runs to install `file` where the app cannot.
+pub fn manual_command(format: Format, file: &str) -> Option<String> {
+    match format {
+        Format::Flatpak => Some(format!("flatpak install --user {file}")),
+        Format::Snap => Some(format!("sudo snap install --dangerous {file}")),
+        Format::Deb => Some(format!("sudo apt install ./{file}")),
+        Format::Rpm => Some(format!("sudo dnf install ./{file}")),
+        _ => None,
+    }
+}
+
+// ---------------------------------------------------------------- when
+
+/// The file that remembers the last check (`<state>/update.json`).
+fn stamp(state_root: &Path) -> PathBuf {
+    state_root.join("update.json")
+}
+
+/// Whether a daily check is due.
+pub fn due(state_root: &Path, now_ms: i64) -> bool {
+    let last = std::fs::read_to_string(stamp(state_root))
+        .ok()
+        .and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok())
+        .and_then(|v| v.get("checked").and_then(|c| c.as_i64()));
+    // Never checked, a day gone, or a clock set back.
+    last.is_none_or(|last| now_ms - last >= EVERY_MS || now_ms < last)
+}
+
+pub fn mark_checked(state_root: &Path, now_ms: i64) {
+    let _ = crate::paths::write_atomic(&stamp(state_root), &serde_json::json!({ "v": 1, "checked": now_ms }).to_string());
+}
+
+/// Whether this run may reach the network: never in a test run (scratch
+/// folders) or a development build.
+pub fn allowed() -> bool {
+    if crate::paths::is_scratch() || std::env::var_os("GLASSLET_NO_UPDATE").is_some() {
+        return false;
+    }
+    let Ok(exe) = std::env::current_exe() else { return false };
+    !exe.components().any(|c| c.as_os_str() == "target")
+}
+
+/// Whether to check at all: a real install, or a test run pointed at a
+/// fake release with `GLASSLET_UPDATE_URL` (which never installs).
+pub fn may_check() -> bool {
+    allowed() || (crate::paths::is_scratch() && std::env::var_os("GLASSLET_UPDATE_URL").is_some())
+}
+
+// ---------------------------------------------------------------- SHA-256
+
+/// SHA-256 of `data`, as lower-case hex (FIPS 180-4; no crate for 60 lines).
+pub fn sha256_hex(data: &[u8]) -> String {
+    let mut s = Sha256::new();
+    s.update(data);
+    s.hex()
+}
+
+pub struct Sha256 {
+    h: [u32; 8],
+    buf: Vec<u8>,
+    len: u64,
+}
+
+const K: [u32; 64] = [
+    0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5, 0xd807aa98, 0x12835b01,
+    0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174, 0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc,
+    0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da, 0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147,
+    0x06ca6351, 0x14292967, 0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85,
+    0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070, 0x19a4c116, 0x1e376c08,
+    0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3, 0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208,
+    0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2,
+];
+
+impl Default for Sha256 {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl Sha256 {
+    pub fn new() -> Self {
+        Self {
+            h: [0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19],
+            buf: Vec::with_capacity(64),
+            len: 0,
+        }
+    }
+
+    pub fn update(&mut self, mut data: &[u8]) {
+        self.len += data.len() as u64;
+        if !self.buf.is_empty() {
+            let take = (64 - self.buf.len()).min(data.len());
+            self.buf.extend_from_slice(&data[..take]);
+            data = &data[take..];
+            if self.buf.len() == 64 {
+                let block: [u8; 64] = self.buf[..].try_into().unwrap_or([0; 64]);
+                self.block(&block);
+                self.buf.clear();
+            }
+        }
+        let mut chunks = data.chunks_exact(64);
+        for c in &mut chunks {
+            let block: [u8; 64] = c.try_into().unwrap_or([0; 64]);
+            self.block(&block);
+        }
+        self.buf.extend_from_slice(chunks.remainder());
+    }
+
+    pub fn hex(mut self) -> String {
+        let bits = self.len.wrapping_mul(8);
+        let mut tail = std::mem::take(&mut self.buf);
+        tail.push(0x80);
+        while tail.len() % 64 != 56 {
+            tail.push(0);
+        }
+        tail.extend_from_slice(&bits.to_be_bytes());
+        for c in tail.chunks_exact(64) {
+            let block: [u8; 64] = c.try_into().unwrap_or([0; 64]);
+            self.block(&block);
+        }
+        self.h.iter().map(|w| format!("{w:08x}")).collect()
+    }
+
+    fn block(&mut self, b: &[u8; 64]) {
+        let mut w = [0u32; 64];
+        for i in 0..16 {
+            w[i] = u32::from_be_bytes([b[4 * i], b[4 * i + 1], b[4 * i + 2], b[4 * i + 3]]);
+        }
+        for i in 16..64 {
+            let s0 = w[i - 15].rotate_right(7) ^ w[i - 15].rotate_right(18) ^ (w[i - 15] >> 3);
+            let s1 = w[i - 2].rotate_right(17) ^ w[i - 2].rotate_right(19) ^ (w[i - 2] >> 10);
+            w[i] = w[i - 16].wrapping_add(s0).wrapping_add(w[i - 7]).wrapping_add(s1);
+        }
+        let [mut a, mut b2, mut c, mut d, mut e, mut f, mut g, mut h] = self.h;
+        for i in 0..64 {
+            let s1 = e.rotate_right(6) ^ e.rotate_right(11) ^ e.rotate_right(25);
+            let ch = (e & f) ^ (!e & g);
+            let t1 = h.wrapping_add(s1).wrapping_add(ch).wrapping_add(K[i]).wrapping_add(w[i]);
+            let s0 = a.rotate_right(2) ^ a.rotate_right(13) ^ a.rotate_right(22);
+            let maj = (a & b2) ^ (a & c) ^ (b2 & c);
+            let t2 = s0.wrapping_add(maj);
+            h = g;
+            g = f;
+            f = e;
+            e = d.wrapping_add(t1);
+            d = c;
+            c = b2;
+            b2 = a;
+            a = t1.wrapping_add(t2);
+        }
+        for (x, y) in self.h.iter_mut().zip([a, b2, c, d, e, f, g, h]) {
+            *x = x.wrapping_add(y);
+        }
+    }
+}
+
+// ---------------------------------------------------------------- network
+
+#[cfg(feature = "update")]
+mod net {
+    use super::*;
+    use std::io::{Read, Write};
+
+    fn agent(secs: u64) -> ureq::Agent {
+        // The system TLS, as Calc's rates: smaller than rustls.
+        let tls = ureq::tls::TlsConfig::builder().provider(ureq::tls::TlsProvider::NativeTls).build();
+        ureq::Agent::config_builder()
+            .tls_config(tls)
+            .timeout_global(Some(std::time::Duration::from_secs(secs)))
+            .user_agent(concat!("glasslet/", env!("CARGO_PKG_VERSION")))
+            .build()
+            .into()
+    }
+
+    /// The latest release when it is newer than this build. `Ok(None)`: up
+    /// to date. The address is GitHub's, or `GLASSLET_UPDATE_URL` in a test
+    /// run (then nothing is ever installed: see `install`).
+    pub fn check(format: Format) -> Result<Option<Release>, String> {
+        let url = match std::env::var("GLASSLET_UPDATE_URL") {
+            Ok(u) if crate::paths::is_scratch() => u,
+            _ => API.to_string(),
+        };
+        let text = agent(15)
+            .get(&url)
+            .header("Accept", "application/vnd.github+json")
+            .call()
+            .map_err(|e| e.to_string())?
+            .body_mut()
+            .read_to_string()
+            .map_err(|e| e.to_string())?;
+        let r = parse_release(&text, format).ok_or("no release")?;
+        Ok(newer(current(), &r.version).then_some(r))
+    }
+
+    /// Fetch the release's file for this copy into `dir` and check it
+    /// against SHA256SUMS. Returns the file.
+    pub fn download(r: &Release, dir: &Path) -> Result<PathBuf, String> {
+        let (name, url) = r.asset.clone().ok_or("this release has no file for this kind of install")?;
+        let sums_url = r.sums.clone().ok_or("this release has no SHA256SUMS")?;
+        let a = agent(600);
+        let sums = a.get(&sums_url).call().map_err(|e| e.to_string())?.body_mut().read_to_string().map_err(|e| e.to_string())?;
+        let want = sum_for(&sums, &name).ok_or("the file is not in SHA256SUMS")?;
+        std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+        let path = dir.join(&name);
+        let part = dir.join(format!("{name}.part"));
+        let mut resp = a.get(&url).call().map_err(|e| e.to_string())?;
+        let mut reader = resp.body_mut().with_config().limit(400 * 1024 * 1024).reader();
+        let mut file = std::fs::File::create(&part).map_err(|e| e.to_string())?;
+        let mut hash = Sha256::new();
+        let mut buf = vec![0u8; 64 * 1024];
+        loop {
+            let n = reader.read(&mut buf).map_err(|e| e.to_string())?;
+            if n == 0 {
+                break;
+            }
+            hash.update(&buf[..n]);
+            file.write_all(&buf[..n]).map_err(|e| e.to_string())?;
+        }
+        file.sync_all().map_err(|e| e.to_string())?;
+        drop(file);
+        if hash.hex() != want {
+            let _ = std::fs::remove_file(&part);
+            return Err("the download does not match SHA256SUMS".into());
+        }
+        std::fs::rename(&part, &path).map_err(|e| e.to_string())?;
+        Ok(path)
+    }
+}
+
+#[cfg(feature = "update")]
+pub use net::{check, download};
+
+/// What `install` started.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Started {
+    /// The MSI runs; the caller quits now (Clock comes back after it).
+    Msi,
+    /// pkexec runs the package manager; the answer comes on `done`.
+    Package,
+}
+
+/// Install a checked download. MSI: closes Calc, asks Memo to quit
+/// (`memo_state`: Memo's state folder), runs the MSI, then starts Clock
+/// again whatever the MSI did. deb, rpm: `pkexec` with the package manager on
+/// a thread; `done` gets the result. Never in a test run.
+pub fn install(format: Format, file: &Path, memo_state: Option<&Path>, done: impl FnOnce(Result<(), String>) + Send + 'static) -> Result<Started, String> {
+    if !allowed() {
+        return Err("not in a test run or a development build".into());
+    }
+    match format {
+        Format::Msi => install_msi(file, memo_state).map(|_| Started::Msi),
+        Format::Deb | Format::Rpm => {
+            let file = file.to_path_buf();
+            let mut cmd = std::process::Command::new("pkexec");
+            if format == Format::Deb {
+                cmd.args(["apt-get", "install", "-y"]).arg(&file);
+            } else if Path::new("/usr/bin/zypper").exists() && !Path::new("/usr/bin/dnf").exists() {
+                cmd.args(["zypper", "--non-interactive", "install", "--allow-unsigned-rpm"]).arg(&file);
+            } else {
+                cmd.args(["dnf", "install", "-y"]).arg(&file);
+            }
+            std::thread::spawn(move || {
+                let r = match cmd.status() {
+                    Ok(s) if s.success() => Ok(()),
+                    Ok(s) => Err(format!("the package manager stopped ({s})")),
+                    Err(e) => Err(e.to_string()),
+                };
+                done(r);
+            });
+            Ok(Started::Package)
+        }
+        _ => Err("this kind of install updates by hand".into()),
+    }
+}
+
+#[cfg(windows)]
+fn install_msi(file: &Path, memo_state: Option<&Path>) -> Result<(), String> {
+    use std::os::windows::process::CommandExt;
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+    const DETACHED_PROCESS: u32 = 0x0000_0008;
+    if let Some(d) = memo_state {
+        let _ = crate::instance::send(d, r#"{"v":1,"cmd":"quit"}"#);
+    }
+    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+    let clock = exe.with_file_name("glasslet-clock.exe");
+    // taskkill without /F asks Calc's window to close (it saves as it goes).
+    // `&` (not `&&`): Clock starts again even when the MSI fails or the
+    // person says no at the UAC prompt.
+    let script = format!(
+        "taskkill /IM glasslet-calc.exe >nul 2>&1 & ping -n 3 127.0.0.1 >nul & start \"\" /wait msiexec /i \"{}\" /passive /norestart & start \"\" \"{}\" --background",
+        file.display(),
+        clock.display()
+    );
+    std::process::Command::new("cmd")
+        .arg("/C")
+        .raw_arg(&script)
+        .creation_flags(CREATE_NO_WINDOW | DETACHED_PROCESS)
+        .spawn()
+        .map(|_| ())
+        .map_err(|e| e.to_string())
+}
+
+#[cfg(not(windows))]
+fn install_msi(_file: &Path, _memo_state: Option<&Path>) -> Result<(), String> {
+    Err("an MSI installs only on Windows".into())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sha256_vectors() {
+        assert_eq!(sha256_hex(b""), "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855");
+        assert_eq!(sha256_hex(b"abc"), "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
+        assert_eq!(
+            sha256_hex(b"abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq"),
+            "248d6a61d20638b8e5c026930c3e6039a33ce45964ff2167f6ecedd419db06c1"
+        );
+        // A million 'a's, fed in uneven pieces.
+        let mut s = Sha256::new();
+        let piece = [b'a'; 997];
+        let mut left = 1_000_000;
+        while left > 0 {
+            let n = left.min(piece.len());
+            s.update(&piece[..n]);
+            left -= n;
+        }
+        assert_eq!(s.hex(), "cdc76e5c9914fb9281a1c7e284d73e67f1809a48a497200e046d39ccc7112cd0");
+    }
+
+    #[test]
+    fn versions() {
+        assert!(newer("0.3.0", "0.3.1"));
+        assert!(newer("0.3.0", "v0.10.0"));
+        assert!(newer("0.3.9", "1.0"));
+        assert!(!newer("0.3.0", "0.3.0"));
+        assert!(!newer("0.3.1", "0.3.0"));
+        assert!(!newer("0.3.0", "latest"));
+        assert!(!newer("0.3.0", "0.3.0.1"));
+    }
+
+    #[test]
+    fn release_json() {
+        let json = r#"{"tag_name":"v0.3.1","draft":false,"prerelease":false,
+          "html_url":"https://github.com/from104/glasslet/releases/tag/v0.3.1",
+          "body":"The first Glasslet Suite release.\n\n### Added\n- Memo",
+          "assets":[
+            {"name":"GlassletSuite-0.3.1-x86_64.msi","browser_download_url":"https://github.com/from104/glasslet/releases/download/v0.3.1/GlassletSuite-0.3.1-x86_64.msi"},
+            {"name":"glasslet-suite_0.3.1_amd64.deb","browser_download_url":"https://evil.example/glasslet-suite_0.3.1_amd64.deb"},
+            {"name":"SHA256SUMS","browser_download_url":"https://github.com/from104/glasslet/releases/download/v0.3.1/SHA256SUMS"}]}"#;
+        let r = parse_release(json, Format::Msi).unwrap();
+        assert_eq!(r.version, "0.3.1");
+        assert_eq!(r.notes, "The first Glasslet Suite release.\n- Memo");
+        assert_eq!(r.asset.unwrap().0, "GlassletSuite-0.3.1-x86_64.msi");
+        assert!(r.sums.is_some());
+        // A file outside the repository's downloads is never taken.
+        assert_eq!(parse_release(json, Format::Deb).unwrap().asset, None);
+        assert_eq!(parse_release(json, Format::Other).unwrap().asset, None);
+        assert!(parse_release(&json.replace("\"prerelease\":false", "\"prerelease\":true"), Format::Msi).is_none());
+    }
+
+    #[test]
+    fn sums_file() {
+        let h = "a".repeat(64);
+        let sums = format!("{h}  glasslet-suite_0.3.1_amd64.deb\n{}  *GlassletSuite-0.3.1-x86_64.msi\n", "B".repeat(64));
+        assert_eq!(sum_for(&sums, "glasslet-suite_0.3.1_amd64.deb"), Some(h));
+        assert_eq!(sum_for(&sums, "GlassletSuite-0.3.1-x86_64.msi"), Some("b".repeat(64)));
+        assert_eq!(sum_for(&sums, "other"), None);
+    }
+
+    #[test]
+    fn markers() {
+        let dir = std::env::temp_dir().join(format!("glasslet-update-test-{}", std::process::id()));
+        let bin = dir.join("usr/bin");
+        std::fs::create_dir_all(&bin).unwrap();
+        let exe = bin.join("glasslet-clock");
+        assert_eq!(format_for(&exe), Format::Other);
+        if cfg!(target_os = "linux") {
+            std::fs::create_dir_all(dir.join("usr/share/glasslet")).unwrap();
+            std::fs::write(dir.join("usr/share/glasslet/package"), "deb\n").unwrap();
+            assert_eq!(format_for(&exe), Format::Deb);
+            std::fs::write(dir.join("usr/share/glasslet/package"), "msi\n").unwrap();
+            assert_eq!(format_for(&exe), Format::Other);
+        }
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn daily() {
+        let dir = std::env::temp_dir().join(format!("glasslet-update-due-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        assert!(due(&dir, 1_000));
+        mark_checked(&dir, 1_000);
+        assert!(!due(&dir, 1_000 + EVERY_MS - 1));
+        assert!(due(&dir, 1_000 + EVERY_MS));
+        assert!(due(&dir, 10), "a clock set back checks again");
+        let _ = std::fs::remove_dir_all(dir);
+    }
+}

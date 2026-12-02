@@ -22,6 +22,8 @@ pub struct Settings {
     /// Ring a late alarm up to this many minutes late; later is "missed".
     pub late_min: u32,
     pub autostart: bool,
+    /// Look for a new Glasslet release once a day (glasslet-shell::update).
+    pub update_check: bool,
     /// This PC rings alarms (off on a second PC that shares the folder).
     pub ring_here: bool,
     pub tint: String,
@@ -54,6 +56,7 @@ impl Default for Settings {
             snooze: 5,
             late_min: 10,
             autostart: true,
+            update_check: true,
             ring_here: true,
             tint: "ocean".into(),
             alpha: 0.86,
@@ -82,7 +85,7 @@ impl Settings {
         };
         let tint = s("tint", &d.tint);
         let known = [
-            "lang", "h24", "numbers", "sweep", "digital", "date", "lunar", "sound", "volume", "snooze", "late", "autostart", "ringHere",
+            "lang", "h24", "numbers", "sweep", "digital", "date", "lunar", "sound", "volume", "snooze", "late", "autostart", "updateCheck", "ringHere",
             "tint", "alpha", "motion", "sort", "size", "pos", "onTop", "tab", "noTrayTold",
         ];
         Settings {
@@ -98,6 +101,7 @@ impl Settings {
             snooze: n("snooze", 5).clamp(1, 120) as u32,
             late_min: n("late", 10).min(24 * 60) as u32,
             autostart: b("autostart", d.autostart),
+            update_check: b("updateCheck", d.update_check),
             ring_here: b("ringHere", d.ring_here),
             // A tint from an older list moves to its place among the six.
             tint: glasslet_shell::tint::canonical(&tint).map_or(tint, str::to_string),
@@ -118,7 +122,7 @@ impl Settings {
         let v = json!({
             "lang": self.lang, "h24": self.h24, "numbers": self.numbers, "sweep": self.sweep, "digital": self.digital,
             "date": self.show_date, "lunar": self.show_lunar, "sound": self.sound, "volume": self.volume, "snooze": self.snooze,
-            "late": self.late_min, "autostart": self.autostart, "ringHere": self.ring_here, "tint": self.tint, "alpha": self.alpha,
+            "late": self.late_min, "autostart": self.autostart, "updateCheck": self.update_check, "ringHere": self.ring_here, "tint": self.tint, "alpha": self.alpha,
             "motion": self.motion, "sort": self.sort, "onTop": self.on_top, "tab": self.tab, "noTrayTold": self.no_tray_told,
         });
         if let Value::Object(m) = v {

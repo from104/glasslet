@@ -285,12 +285,14 @@ pub fn ask_quit(app: &Shared) {
 fn confirm(app: &Shared, yes: bool) {
     let what = std::mem::take(&mut app.borrow_mut().confirm);
     app.borrow().ui.set_confirm_id("".into());
+    app.borrow().ui.set_confirm_danger(true);
     if !yes {
         app.borrow().ui.invoke_focus_keys();
         return;
     }
     match what.as_str() {
         "quit" => quit(app),
+        "update" => crate::update::accept(app),
         "empty" => {
             {
                 let a = app.borrow();
@@ -503,6 +505,8 @@ pub fn refresh_settings(app: &Shared) {
         row("", "", 0, false, ""),
         row("autostart", "Start at login", 1, s.autostart, ""),
         row("motion", "Animations", 1, s.motion, ""),
+        row("update", "Look for updates every day", 1, s.update_check, ""),
+        row("update-now", "Look for updates now", 6, false, ""),
         row("", "", 0, false, ""),
         row("holidays-info", "Holidays", 5, false, t("Korea, built in + holidays.json")),
         row("open-data", "Open the data folder", 6, false, ""),
@@ -516,6 +520,9 @@ pub fn refresh_settings(app: &Shared) {
 pub fn setting(app: &Shared, id: &str) {
     let (key, arg) = id.split_once(':').map_or((id, ""), |(k, v)| (k, v));
     let by: i64 = arg.trim_start_matches('+').parse().unwrap_or(1);
+    if key == "update-now" {
+        return crate::update::check(app, true);
+    }
     {
         let mut a = app.borrow_mut();
         let scratch = a.scratch;
@@ -550,6 +557,7 @@ pub fn setting(app: &Shared, id: &str) {
             "snooze" => s.snooze = (i64::from(s.snooze) + by).clamp(1, 60) as u32,
             "late" => s.late_min = (i64::from(s.late_min) + by * 5).clamp(0, 240) as u32,
             "ring_here" => s.ring_here = !s.ring_here,
+            "update" => s.update_check = !s.update_check,
             "sort" => s.sort = if s.sort == "time" { "next".into() } else { "time".into() },
             "autostart" => {
                 s.autostart = !s.autostart;

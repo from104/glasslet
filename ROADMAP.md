@@ -40,7 +40,8 @@ Each item is checked against QCalc's behaviour and tests, which are the oracle.
 - [x] Glasslet Memo, first version (see "Glasslet Memo" below)
 - [x] Glasslet Clock, first version: alarms (lunar, holidays), timers, stopwatches, Memo reminders, `glasslet-cli clock`
 - [x] Light look per app, six shared tints, motion tokens with reduced motion
-- [ ] Packages with every app: today deb, rpm, AppImage, Flatpak, Snap, MSI and setup.exe hold Calc only; the plan is one `glasslet-suite` package (docs/SUITE-PLAN.md)
+- [x] One Suite package per format on the GitHub release (deb, rpm, Flatpak, Snap, MSI), AppImage and setup.exe dropped; Clock's daily update check (docs/PACKAGING-PLAN.md)
+- [ ] Build and install every package on a real system: the MSI over 0.2, the Flatpak and Snap (not built here yet), the rpm (no rpmbuild here)
 - [ ] Check on real desktops: Clock on X11, live GNOME light/dark and reduced-motion changes, Memo and Clock on Windows
 
 ## QCalc behaviour audit (기현님, 2026-11-27: "모양 말고 기능만")

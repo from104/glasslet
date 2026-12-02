@@ -83,6 +83,7 @@ crates/
   glasslet-clock/           앱 Glasslet Clock (실행파일 glasslet-clock)
     src/main.rs             연결: 창, 트레이, 울림, 키
     src/ring.rs, sound.rs   울림 창과 알람 소리
+    src/update.rs           하루 한 번 업데이트 확인과 그 대화상자
     ui/                     시계판, 탭, 시트 (Slint)
   glasslet-shell/           스위트 앱 모두가 쓰는 부분, Slint 마크업 없음
     src/lib.rs              디스플레이 서버 선택(XWayland), open_url
@@ -95,6 +96,7 @@ crates/
     src/desktop.rs          버튼 있는 시스템 알림, 트레이 호스트 유무 (D-Bus)
     src/look.rs             앱별 라이트·다크, 바탕화면의 동작 줄이기
     src/tint.rs             공용 틴트 여섯 가지와 옛 틴트 이름
+    src/update.rs           릴리스 확인, SHA-256, 업데이트 설치 (`update` 기능, Clock만)
   glasslet-ui/              공용 글래스 UI, "@glasslet-ui/…"로 가져옴
     ui/shell.slint          GlassPanel, TitleBar, WindowMenu, PopupMenu, GlassBar, TintList,
                             ConfirmDialog, KeyTooltip, ToastStack, Picker, 버튼, MoveHandle
@@ -162,18 +164,19 @@ grim shot.png
 
 | 대상 | 도구 | 참고 |
 |---|---|---|
-| `deb` | `dpkg-deb` | Linux 바이너리는 지원할 가장 오래된 배포판에서 빌드 (CI: Ubuntu 22.04) |
-| `rpm` | `rpmbuild` | |
-| `appimage` | `appimagetool` (`APPIMAGETOOL=경로`) | |
-| `flatpak` | `flatpak-builder`, freedesktop 25.08 런타임·SDK·`rust-stable` 확장 | 소스에서 빌드 (`packaging/flatpak/`) |
-| `snap` | `snapcraft` | deb를 감쌈 (`packaging/snap/`) |
-| `nsis` | `makensis`, Windows 빌드 (`WIN_BIN=glasslet.exe`) | `setup.exe`, 사용자별 설치 |
-| `msi` | Windows에서 `cargo wix` | `crates/glasslet-calc/wix/main.wxs`, UpgradeCode는 바꾸지 말 것 |
-| macOS dmg | macOS에서 `packaging/macos/make-dmg.sh` | |
+| `deb` | `dpkg-deb` | `glasslet-suite`. Linux 바이너리는 지원할 가장 오래된 배포판에서 빌드 (CI: Ubuntu 22.04). `BIN_DIR=`이면 빌드된 바이너리를 씀 |
+| `rpm` | `rpmbuild` | `glasslet-suite` |
+| `flatpak` | `flatpak-builder`, freedesktop 25.08 런타임·SDK·`rust-stable` 확장 | `io.github.from104.glasslet`, 앱 셋, 소스에서 빌드 (`packaging/flatpak/`) |
+| `snap` | `snapcraft` | `glasslet`, 앱 넷, deb를 감쌈 (`packaging/snap/`) |
+| `msi` | Windows에서 릴리스 빌드 뒤 WiX 4+ (`dotnet tool install --global wix`, `WixToolset.UI.wixext`) | `packaging/windows/glasslet-suite.wxs`, UpgradeCode(0.2의 것)는 바꾸지 말 것 |
+| `sums` | `sha256sum` | `dist/`의 `SHA256SUMS`. 업데이트 확인에 필요 |
+| macOS dmg | macOS에서 `packaging/macos/make-dmg.sh` | Calc만 |
+
+파일 이름은 고정이에요(`glasslet-suite_<v>_amd64.deb`, `GlassletSuite-<v>-x86_64.msi` …). 업데이트 확인(`glasslet-shell::update`)이 릴리스에서 이 이름을 찾아요. 패키지마다 어떻게 설치됐는지 적은 표시 파일을 남겨요(`/usr/share/glasslet/package`, 실행 파일 옆 `package.txt`). 표시가 없는 사본(zip, 소스 빌드)은 새 릴리스를 알리기만 하고 업데이트하지 않아요.
 
 Linux에서 Windows 빌드: `cargo build --release --target x86_64-pc-windows-gnu` (mingw-w64). 아이콘(`packaging/icons/`, `glasslet.svg`에서 만듦)은 모든 패키지에, 그리고 `build.rs`를 거쳐 `glasslet.exe`에 들어가요. Android는 아직 패키지가 없어요. Android NDK와 이식 작업(arboard, XWayland 코드 정리)이 필요해요.
 
-릴리스 순서: `Cargo.toml`의 `version`을 올리고, 두 changelog의 `[Unreleased]` 내용을 새 버전 아래로 옮기고, `packaging/io.github.from104.glasslet.metainfo.xml`에 `<release>`를 더하고, 커밋한 뒤 `vX.Y.Z` 태그를 만들어 태그를 push해요.
+릴리스 순서: `Cargo.toml`의 `version`을 올리고, 두 changelog의 `[Unreleased]` 내용을 새 버전 아래로 옮기고, 모든 `packaging/*.metainfo.xml`에 `<release>`를 더하고, 커밋한 뒤 `vX.Y.Z` 태그를 만들어 태그를 push해요.
 
 ## 파일과 호환성
 

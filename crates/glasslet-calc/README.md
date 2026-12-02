@@ -148,7 +148,7 @@ In the lists, type to search, `↑` `↓` to move, `Enter` to choose, `*` to sta
 
 ## Install
 
-Each release on GitHub has packages for Linux (deb, rpm, AppImage, Flatpak, Snap), Windows (MSI, setup.exe) and macOS (dmg). `packaging/build.sh deb rpm appimage flatpak snap` builds the Linux ones yourself; see [DEVELOP.md](../../DEVELOP.md#packages).
+Calc comes in the Glasslet Suite packages on each GitHub release: deb and rpm (`glasslet-suite`), Flatpak, Snap and a Windows MSI; macOS has a dmg with Calc alone. See [Packages](../../README.md#packages).
 
 Or build and run it from source:
 

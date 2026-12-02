@@ -59,9 +59,16 @@ cargo test                 # 모든 crate
 
 ## 패키지
 
-GitHub 릴리스마다 Linux(deb, rpm, AppImage, Flatpak, Snap), Windows(MSI, setup.exe), macOS(dmg) 패키지가 있어요. `packaging/build.sh <대상>`으로 직접 만들 수도 있어요. [DEVELOP-ko.md](DEVELOP-ko.md#패키지)를 보세요.
+GitHub 릴리스마다 형식별로 Suite 전체가 든 패키지 하나가 있어요: deb와 rpm(`glasslet-suite`), Flatpak, Snap, Windows MSI. 스토어는 없고, Clock이 하루 한 번 새 릴리스를 확인해서 MSI, deb, rpm은 그 자리에서 올려요. macOS는 Calc만 든 dmg예요. `packaging/build.sh <대상>`으로 직접 만들 수도 있어요. [DEVELOP-ko.md](DEVELOP-ko.md#패키지)와 [PACKAGING-PLAN.md](docs/PACKAGING-PLAN.md)를 보세요.
 
-지금 패키지에는 Glasslet Calc가 들어 있어요. 앞으로는 모든 형식에서 **`glasslet-suite`** 패키지 하나에 앱을 다 넣고, 이 패키지가 옛 `glasslet` 패키지를 대신할 계획이에요([SUITE-PLAN.md](docs/SUITE-PLAN.md)).
+```sh
+sudo apt install ./glasslet-suite_0.3.0_amd64.deb
+sudo dnf install ./glasslet-suite-0.3.0-1.x86_64.rpm
+flatpak install --user GlassletSuite-0.3.0-x86_64.flatpak
+sudo snap install --dangerous glasslet_0.3.0_amd64.snap   # 명령: glasslet.calc, glasslet.memo …
+```
+
+패키지에는 서명이 없어요. Windows에서는 처음에 SmartScreen이 '알 수 없는 게시자' 경고를 띄워요. *추가 정보*를 누른 뒤 *실행*을 고르세요.
 
 ## Crate
 

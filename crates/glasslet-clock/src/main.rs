@@ -8,6 +8,7 @@ mod menus;
 mod ring;
 mod sheet;
 mod sound;
+mod update;
 mod view;
 
 slint::include_modules!();
@@ -90,6 +91,8 @@ pub struct App {
     pub toast_seq: i32,
     pub popup: (String, String),
     pub confirm: String,
+    /// The update check (update.rs).
+    pub upd: update::Upd,
     pub scratch: bool,
     pub first_tick: bool,
 }
@@ -297,6 +300,7 @@ fn beat(app: &Shared) {
     let now = glasslet_shell::time::now_ms();
     let steady = app.borrow().steady();
     reload_if_changed(app, now);
+    update::beat(app);
 
     // Alarms. A clock that went back re-plans from here.
     let mut fires = Vec::new();
@@ -451,6 +455,8 @@ fn inbox(app: &Shared) {
             "reload" => {
                 app.borrow_mut().alarms_seen = None;
             }
+            // Calc's and Memo's "Look for updates", or `glasslet-cli`.
+            "update.check" => update::check(app, true),
             "alarm.new" => {
                 show(app, Some(1));
                 sheet::open_alarm(app, None);
@@ -637,6 +643,7 @@ fn main() -> Result<(), slint::PlatformError> {
         toast_seq: 0,
         popup: (String::new(), String::new()),
         confirm: String::new(),
+        upd: Default::default(),
         scratch,
         first_tick: true,
     }));

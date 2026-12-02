@@ -9,7 +9,7 @@ rust-version.workspace = true
 [dependencies]
 glasslet-clock-core = { path = "../glasslet-clock-core" }
 glasslet-memo-core = { path = "../glasslet-memo-core" }
-glasslet-shell = { path = "../glasslet-shell" }
+glasslet-shell = { path = "../glasslet-shell", features = ["update"] }
 glasslet-ui = { path = "../glasslet-ui" }
 serde_json = { version = "1.0.154", default-features = false, features = ["std"] }
 slint = { version = "1.19", default-features = false, features = ["std", "compat-1-2", "backend-winit", "renderer-software", "renderer-femtovg", "accessibility", "unstable-winit-030", "system-tray"] }

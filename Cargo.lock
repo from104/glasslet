@@ -1647,6 +1647,7 @@ dependencies = [
  "raw-window-handle",
  "serde_json",
  "slint",
+ "ureq",
  "x11rb",
  "zbus",
 ]

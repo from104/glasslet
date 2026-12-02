@@ -14,6 +14,7 @@ What every [Glasslet Suite](../../README.md) app shares in Rust. No Slint markup
 | `src/desktop.rs` | system notifications with buttons, and whether a tray host is there (Linux, D-Bus) |
 | `src/look.rs` | light or dark per app, and the desktop's reduced motion |
 | `src/tint.rs` | the six shared tints, and old tint names |
+| `src/update.rs` | the release check, SHA-256, installing an update by how the copy was installed (feature `update`, Clock only) |
 
 Every app's winit event hook must call `OsModifiers::handle`, so that the system's sticky keys reach it.
 

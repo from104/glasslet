@@ -10,7 +10,7 @@ Glasslet의 주목할 만한 변경 사항을 모두 여기에 적어요.
 
 ## [0.3.0] 2026-12-02
 
-Glasslet Suite의 첫 릴리스예요. Glasslet이 **Glasslet Calc**가 되고, **Glasslet Memo**와 **Glasslet Clock**이 첫 버전으로 함께해요. 패키지에는 아직 Calc만 들어 있어요. Memo, Clock, `glasslet-cli`는 당분간 소스에서 빌드해요(`cargo build --release`).
+Glasslet Suite의 첫 릴리스예요. Glasslet이 **Glasslet Calc**가 되고, **Glasslet Memo**와 **Glasslet Clock**이 첫 버전으로 함께해요. 모든 패키지에 Suite 전체(Calc, Memo, Clock, `glasslet-cli`)가 들어 있고, Clock이 하루 한 번 새 릴리스를 확인해요.
 
 헤드리스 Linux 데스크톱에서 확인했어요. 아직 확인하지 못한 것: X11에서의 Clock(트레이, 항상 위, 울림 창), 실제 소리와 알림, GNOME의 라이트/다크나 동작 줄이기 설정을 켜 둔 채 바꿀 때 앱이 따라가는지, Windows에서의 Memo와 Clock.
 
@@ -29,13 +29,15 @@ Glasslet Suite의 첫 릴리스예요. Glasslet이 **Glasslet Calc**가 되고, 
   - 울림 창과 시스템 알림. 컴퓨터가 꺼져 있거나 잠든 동안 놓친 알람은 돌아왔을 때 보여 줘요
   - 되돌리기가 되는 알람 휴지통, 한국어와 영어
 - **`glasslet-cli clock`**: 여러 시간대의 현재 시각, 음력 날짜와 공휴일, 알람, 타이머, 스톱워치, 한 번만 울리는 알림을 스크립트에서 다뤄요
+- **업데이트**: Clock이 하루 한 번 새 릴리스를 확인해요(설정: *매일 업데이트 확인*, *지금 업데이트 확인*). MSI, deb, rpm은 '예'를 누르면 그 자리에서 올라가요(앱들이 닫혔다가 다시 시작하고, Linux는 비밀번호를 물어요). Flatpak과 Snap은 받을 파일과 설치 명령을 보여 줘요. 받은 파일은 릴리스의 `SHA256SUMS`로 확인해요
 - 모든 앱에 **라이트 룩**: 바탕화면의 라이트/다크를 따르거나, 앱마다 라이트나 다크로 정해요(`Alt+D` 또는 설정 페이지)
 - **움직임**: 상태가 바뀔 때마다 짧고 부드럽게 움직이고, 시간 값은 모든 앱이 함께 써요. 바탕화면이 동작 줄이기를 원하면 이동과 미끄러짐은 멈추고 페이드만 남아요
 - **키보드**: `Tab`이 모든 버튼에 닿고 포커스 테두리를 보여 줘요. `Esc`와 `F1`은 모든 창에서 돼요. 모든 메뉴가 단축키를 보여 줘요. 오른쪽 누름 메뉴, Calc의 뒤로 가기 기록, 스크롤 바가 생겼어요
 - Memo와 Clock 아이콘(앞으로 나올 Day와 Todo 것도), Suite 틴트로
 
 ### 변경됨
-- Glasslet이 **Glasslet Calc**가 됐어요. Glasslet Suite의 첫 앱이에요. 명령은 `glasslet-calc`, 앱 ID는 `io.github.from104.glasslet.calc`, 패키지 이름은 `glasslet-calc`예요(deb와 rpm은 `glasslet`을 대신하고, `/usr/bin/glasslet`은 한 릴리스 동안 링크로 남아요). 옛 ID로 만든 작업표시줄 고정이나 자동 시작 항목은 다시 만들어야 할 수 있어요. Flatpak과 Snap은 옛 앱 옆에 새 앱으로 깔리고 설정 폴더도 따로라서, 0.2의 설정과 기록 없이 시작해요(0.2에서 내보낸 뒤 가져오면 돼요).
+- Glasslet이 **Glasslet Calc**가 됐어요. Glasslet Suite의 첫 앱이에요. 명령은 `glasslet-calc`, 앱 ID는 `io.github.from104.glasslet.calc`예요(`/usr/bin/glasslet`은 한 릴리스 동안 링크로 남아요). 옛 ID로 만든 작업표시줄 고정은 다시 만들어야 할 수 있어요.
+- 패키지: 형식마다 Suite 패키지 하나, GitHub 릴리스에만 올려요(스토어 없음). deb와 rpm은 `glasslet-suite`(`glasslet`을 대신해요), Flatpak은 `io.github.from104.glasslet`, Snap은 `glasslet`(0.2의 이름이라 0.2 위에 깔리고 설정이 그대로예요), Windows는 0.2를 대신하는 MSI예요. AppImage와 Windows setup.exe는 없어졌어요. 패키지에 서명이 없어서 Windows가 처음에 '알 수 없는 게시자' 경고를 띄워요.
 - 설정, 기록, 환율은 이제 설정 폴더 안의 `calc/`에 있어요(`~/.config/glasslet/calc/`, `%APPDATA%\glasslet\calc\`). 처음 켤 때 0.2의 파일을 그리로 복사하고 원본은 그대로 둬서, 0.2도 계속 열 수 있어요.
 - 안에서는 창의 부품(타이틀 바, 메뉴, 유리 바, 대화상자, 토스트)과 플랫폼 코드를 공용 crate `glasslet-ui`, `glasslet-shell`로 옮겼어요. 보이는 것과 동작은 그대로예요.
 - Calc와 Memo가 틴트 여섯 가지를 함께 써요: 가을, 숲, 진달래, 자수정, 바다, 회색. 저장된 옛 틴트는 여섯 중 가장 가까운 것으로 바뀌고, 고대비 틴트는 없어졌어요.

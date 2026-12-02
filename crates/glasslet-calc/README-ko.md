@@ -148,7 +148,7 @@ Glasslet Calc는 [QCalc](https://github.com/from104/qcalc)의 후속작이에요
 
 ## 설치
 
-GitHub 릴리스마다 Linux(deb, rpm, AppImage, Flatpak, Snap), Windows(MSI, setup.exe), macOS(dmg) 패키지가 있어요. Linux 패키지는 `packaging/build.sh deb rpm appimage flatpak snap`으로 직접 만들 수도 있어요. [DEVELOP-ko.md](../../DEVELOP-ko.md#패키지)를 보세요.
+Calc는 GitHub 릴리스의 Glasslet Suite 패키지에 들어 있어요: deb와 rpm(`glasslet-suite`), Flatpak, Snap, Windows MSI. macOS는 Calc만 든 dmg예요. [패키지](../../README-ko.md#패키지)를 보세요.
 
 소스에서 빌드해서 실행할 수도 있어요:
 

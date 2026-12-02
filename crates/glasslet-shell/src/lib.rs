@@ -13,6 +13,7 @@ pub mod paths;
 pub mod reminders;
 pub mod time;
 pub mod tint;
+pub mod update;
 #[cfg(feature = "window")]
 pub mod window;
 

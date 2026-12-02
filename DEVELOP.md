@@ -83,6 +83,7 @@ crates/
   glasslet-clock/           Glasslet Clock, the app (binary glasslet-clock)
     src/main.rs             glue: the window, tray, ringing, keys
     src/ring.rs, sound.rs   the ringing window and the alarm sounds
+    src/update.rs           the daily update check and its dialog
     ui/                     the face, tabs, sheets (Slint)
   glasslet-shell/           shared by every Suite app, no Slint markup
     src/lib.rs              display server choice (XWayland), open_url
@@ -95,6 +96,7 @@ crates/
     src/desktop.rs          notifications with buttons, whether a tray host is there (D-Bus)
     src/look.rs             light or dark per app, and the desktop's reduced motion
     src/tint.rs             the six shared tints, and old tint names
+    src/update.rs           the release check, SHA-256, installing an update (feature `update`, Clock only)
   glasslet-ui/              the shared glass UI, imported as "@glasslet-ui/…"
     ui/shell.slint          GlassPanel, TitleBar, WindowMenu, PopupMenu, GlassBar, TintList,
                             ConfirmDialog, KeyTooltip, ToastStack, Picker, buttons, MoveHandle
@@ -162,18 +164,19 @@ grim shot.png
 
 | Target | Tool | Notes |
 |---|---|---|
-| `deb` | `dpkg-deb` | Linux binaries: build on the oldest distribution you support (CI: Ubuntu 22.04) |
-| `rpm` | `rpmbuild` | |
-| `appimage` | `appimagetool` (`APPIMAGETOOL=path`) | |
-| `flatpak` | `flatpak-builder`, freedesktop 25.08 runtime, SDK and `rust-stable` extension | builds from source (`packaging/flatpak/`) |
-| `snap` | `snapcraft` | wraps the deb (`packaging/snap/`) |
-| `nsis` | `makensis`, a Windows build (`WIN_BIN=glasslet.exe`) | `setup.exe`, per-user install |
-| `msi` | `cargo wix` on Windows | `crates/glasslet-calc/wix/main.wxs`; keep its UpgradeCode |
-| macOS dmg | `packaging/macos/make-dmg.sh` on macOS | |
+| `deb` | `dpkg-deb` | `glasslet-suite`; Linux binaries: build on the oldest distribution you support (CI: Ubuntu 22.04). `BIN_DIR=` uses built binaries |
+| `rpm` | `rpmbuild` | `glasslet-suite` |
+| `flatpak` | `flatpak-builder`, freedesktop 25.08 runtime, SDK and `rust-stable` extension | `io.github.from104.glasslet`, three apps, builds from source (`packaging/flatpak/`) |
+| `snap` | `snapcraft` | `glasslet`, four apps, wraps the deb (`packaging/snap/`) |
+| `msi` | WiX 4+ (`dotnet tool install --global wix`, `WixToolset.UI.wixext`) on Windows, after a release build | `packaging/windows/glasslet-suite.wxs`; keep its UpgradeCode (0.2's) |
+| `sums` | `sha256sum` | `SHA256SUMS` of what is in `dist/`, which the update check needs |
+| macOS dmg | `packaging/macos/make-dmg.sh` on macOS | Calc only |
+
+The file names are fixed (`glasslet-suite_<v>_amd64.deb`, `GlassletSuite-<v>-x86_64.msi` …): the update check (`glasslet-shell::update`) looks for them on the release. Each package leaves a marker saying how it was installed (`/usr/share/glasslet/package`, `package.txt` beside the exes); a copy without one (a zip, a build from source) is only told about a release, never updated.
 
 A Windows build from Linux: `cargo build --release --target x86_64-pc-windows-gnu` (mingw-w64). The icon (`packaging/icons/`, from `glasslet.svg`) goes into every package and, through `build.rs`, into `glasslet.exe`. Android is not packaged yet: it needs the Android NDK and a port (no arboard or XWayland code there).
 
-To release: bump `version` in `Cargo.toml`, move the `[Unreleased]` notes in both changelogs under the new version, add a `<release>` to `packaging/io.github.from104.glasslet.metainfo.xml`, commit, then tag `vX.Y.Z` and push the tag.
+To release: bump `version` in `Cargo.toml`, move the `[Unreleased]` notes in both changelogs under the new version, add a `<release>` to every `packaging/*.metainfo.xml`, commit, then tag `vX.Y.Z` and push the tag.
 
 ## Files and compatibility
 

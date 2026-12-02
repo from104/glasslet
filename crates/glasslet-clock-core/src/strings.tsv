@@ -227,3 +227,17 @@ next one skipped	다음 한 번 건너뜀
 {} min late	{}분 늦음
 {} more	외 {}건
 …	…
+Look for updates every day	매일 업데이트 확인
+Look for updates now	지금 업데이트 확인
+Updates are not checked in a test run or a development build	시험 실행이나 개발 빌드에서는 업데이트를 확인하지 않습니다
+Looking for a new version…	새 버전을 찾는 중…
+Glasslet {} is the newest	Glasslet {}이 최신입니다
+Could not look for updates: {}	업데이트를 확인하지 못했습니다: {}
+The update failed: {}	업데이트하지 못했습니다: {}
+Glasslet is updated. Clock starts again.	Glasslet을 업데이트했습니다. Clock을 다시 시작합니다.
+Install it now? The Glasslet apps close and start again.	지금 설치할까요? Glasslet 앱들이 닫혔다가 다시 시작합니다.
+Download {} from the release page, then run: {}	릴리스 페이지에서 {}을 받은 뒤 다음을 실행하세요: {}
+Open the release page?	릴리스 페이지를 열까요?
+Glasslet {} is out	Glasslet {}이 나왔습니다
+Downloading the update…	업데이트를 받는 중…
+Installing the update…	업데이트를 설치하는 중…

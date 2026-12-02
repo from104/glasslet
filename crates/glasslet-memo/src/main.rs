@@ -4182,6 +4182,12 @@ fn main() -> Result<(), slint::PlatformError> {
                     let v: serde_json::Value = serde_json::from_str(&text).unwrap_or_default();
                     match (v.get("cmd").and_then(|c| c.as_str()), v.get("id").and_then(|c| c.as_str())) {
                         (Some("open"), Some(id)) => open_from_outside(&app, id),
+                        // Clock's update: save and leave before the installer runs.
+                        (Some("quit"), _) => {
+                            save_all(&app);
+                            let _ = slint::quit_event_loop();
+                            return;
+                        }
                         _ => show_list(&app, false),
                     }
                 }

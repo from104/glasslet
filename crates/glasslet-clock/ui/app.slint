@@ -340,6 +340,8 @@ export component ClockWindow inherits Window {
     in property <string> confirm-title;
     in property <string> confirm-text;
     in-out property <bool> confirm-yes;
+    // Red Yes only for what cannot be undone (UX-GUIDELINES); the update asks without it.
+    in-out property <bool> confirm-danger: true;
     in-out property <bool> menu-open;
     property <int> menu-hi;
 
@@ -1339,7 +1341,7 @@ export component ClockWindow inherits Window {
                 tint: root.tint;
                 fade: root.fade;
                 open: root.confirm-id != "";
-                danger: true;
+                danger: root.confirm-danger;
                 title: root.confirm-title;
                 text: root.confirm-text;
                 yes <=> root.confirm-yes;

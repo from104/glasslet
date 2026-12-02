@@ -146,6 +146,7 @@ fn look_into(g: Look<'_>) {
     let (mode, light) = glasslet_shell::look::current();
     g.set_mode(mode);
     g.set_system_light(light);
+    g.set_system_reduce_motion(glasslet_shell::look::reduce_motion());
 }
 
 fn ui_words(g: UiTxt<'_>) {
@@ -3113,7 +3114,8 @@ fn drop_end(app: &Shared, id: i32) {
 /// then `done`; at once when animation is off.
 fn glide(app: &Shared, ui: &MemoWindow, to: (i32, i32), done: impl FnOnce(&Shared) + 'static) {
     let from = drag::outer_rect(ui.window()).map_or(to, |r| (r.0, r.1));
-    if !app.borrow().prefs.motion || from == to {
+    // A window gliding is a move: none with the desktop's reduced motion.
+    if !app.borrow().prefs.motion || glasslet_shell::look::reduce_motion() || from == to {
         drag::place(ui.window(), to.0, to.1);
         done(app);
         return;

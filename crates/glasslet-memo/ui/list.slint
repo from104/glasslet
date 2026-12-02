@@ -2,7 +2,7 @@
 // first, grouped by board, with instant search. Settings, the trash and
 // help are pages in this window, as Sticky Notes' are.
 
-import { Look, ScrollHint, GlassPanel, MoveHandle, WindowButton, PopupMenu, MenuEntry, WindowMenu, WindowMenuItem, ToastStack, Toast, ConfirmDialog, KeyTooltip, Icons, Tint, Tints, UiTxt, Motion } from "@glasslet-ui/shell.slint";
+import { Look, Scrim, ScrollHint, GlassPanel, MoveHandle, WindowButton, PopupMenu, MenuEntry, WindowMenu, WindowMenuItem, ToastStack, Toast, ConfirmDialog, KeyTooltip, Icons, Tint, Tints, UiTxt, Motion, Ease } from "@glasslet-ui/shell.slint";
 import { Icon, IconButton, SettingsPage, SettingRow } from "@glasslet-ui/pages.slint";
 import { SearchField, MemoIcons, ColourBar } from "parts.slint";
 
@@ -47,12 +47,12 @@ component MemoRow inherits Rectangle {
     background: item.selected ? item.tint.accent.with-alpha(rt.has-hover ? 0.36 : 0.28) : rt.pressed ? Look.fg.with-alpha(0.18) : rt.has-hover || current ? Look.fg.with-alpha(0.122) : Look.fg.with-alpha(0.059);
     border-width: 1px;
     border-color: item.selected ? item.tint.accent.with-alpha(0.9) : current ? item.tint.accent.with-alpha(0.7) : Look.fg.with-alpha(0.102);
-    animate background, border-color { duration: Motion.on ? 110ms : 0ms; }
+    animate background, border-color { duration: Motion.hover; }
     // Appears with a short rise.
     property <bool> shown;
     init => { self.shown = true; }
     opacity: shown ? 1 : 0;
-    animate opacity { duration: root.fade; easing: ease-out; }
+    animate opacity { duration: root.fade; easing: Ease.out; }
     // The tint as a glass strip on the left.
     Rectangle {
         x: 0;
@@ -60,6 +60,7 @@ component MemoRow inherits Rectangle {
         border-radius: 3px;
         background: @linear-gradient(180deg, item.tint.spot-a 0%, item.tint.accent 100%);
         opacity: item.state == 2 ? 0.45 : 1;
+        animate opacity { duration: Motion.hover; }
     }
 
     row-col := VerticalLayout {
@@ -184,7 +185,7 @@ export component ListWindow inherits Window {
     callback move-by(length, length, bool);
     callback key(string) -> bool;
 
-    property <duration> fade: motion ? 150ms : 0ms;
+    property <duration> fade: Motion.pop;
     init => { Motion.on = root.motion; }
     changed motion => { Motion.on = root.motion; }
     public function focus-search() { root.page = ""; search.focus-field(); }
@@ -330,11 +331,11 @@ export component ListWindow inherits Window {
                     list-page := VerticalLayout {
                         width: parent.width;
                         height: parent.height;
-                        x: root.page == "" ? 0px : -24px;
-                        animate x { duration: root.fade; easing: ease-out; }
+                        x: root.page == "" ? 0px : -24px * Motion.shift;
+                        animate x { duration: Motion.move; easing: Ease.out; }
                         opacity: root.page == "" ? 1 : 0;
                         visible: self.opacity > 0.01;
-                        animate opacity { duration: root.fade; easing: ease-out; }
+                        animate opacity { duration: root.fade; easing: Ease.out; }
                         spacing: 8px;
                         search := SearchField {
                             text <=> root.query;
@@ -380,6 +381,7 @@ export component ListWindow inherits Window {
                                             height: 26px;
                                             border-radius: 7px;
                                             background: it.path != "" && ht.has-hover ? Look.fg.with-alpha(0.08) : transparent;
+                                            animate background { duration: Motion.hover; }
                                             accessible-role: button;
                                             accessible-label: it.plain;
                                             HorizontalLayout {
@@ -391,6 +393,7 @@ export component ListWindow inherits Window {
                                                     width: 22px;
                                                     border-radius: 6px;
                                                     background: ft.has-hover ? Look.fg.with-alpha(0.12) : transparent;
+                                                    animate background { duration: Motion.hover; }
                                                     accessible-role: button;
                                                     accessible-label: it.folded ? @tr("Unfold") : @tr("Fold");
                                                     accessible-action-default => { root.open("fold:" + it.date); }
@@ -440,7 +443,10 @@ export component ListWindow inherits Window {
                                 }
                             }
                             ScrollHint { x: list-flick.width - 4px; view-height: list-flick.height; content-height: list-flick.content-height; content-y: list-flick.content-y; }
-                            if root.items.length == 0: Text {
+                            Text {
+                                opacity: root.items.length == 0 ? 1 : 0;
+                                animate opacity { duration: Motion.pop; easing: Ease.out; }
+                                visible: self.opacity > 0.01;
                                 y: 24px;
                                 width: parent.width;
                                 text: root.query != "" ? @tr("No memo matches") : @tr("No memos yet. Press + to write one.");
@@ -452,8 +458,14 @@ export component ListWindow inherits Window {
                         }
                     }
 
-                    // Settings.
-                    if root.page == "settings": SettingsPage {
+                    // Settings (the pages come in from the right).
+                    SettingsPage {
+                        property <bool> here: root.page == "settings";
+                        x: here ? 0px : 24px * Motion.shift;
+                        animate x { duration: Motion.move; easing: Ease.out; }
+                        opacity: here ? 1 : 0;
+                        animate opacity { duration: Motion.pop; easing: Ease.out; }
+                        visible: self.opacity > 0.01;
                         width: parent.width;
                         height: parent.height;
                         rows: root.settings;
@@ -462,7 +474,13 @@ export component ListWindow inherits Window {
                     }
 
                     // The trash.
-                    if root.page == "trash": VerticalLayout {
+                    VerticalLayout {
+                        property <bool> here: root.page == "trash";
+                        x: here ? 0px : 24px * Motion.shift;
+                        animate x { duration: Motion.move; easing: Ease.out; }
+                        opacity: here ? 1 : 0;
+                        animate opacity { duration: Motion.pop; easing: Ease.out; }
+                        visible: self.opacity > 0.01;
                         width: parent.width;
                         height: parent.height;
                         spacing: 6px;
@@ -473,6 +491,7 @@ export component ListWindow inherits Window {
                                 height: 28px;
                                 border-radius: 8px;
                                 background: ett.has-hover ? #ff5f6d55 : Look.fg.with-alpha(0.078);
+                                animate background { duration: Motion.hover; }
                                 et := Text { text: @tr("Empty the trash"); color: Look.light ? #b3261e : #ff9aa2; font-size: 12px; horizontal-alignment: center; vertical-alignment: center; }
                                 ett := TouchArea { clicked => { root.trash-action("empty", ""); } }
                             }
@@ -526,7 +545,10 @@ export component ListWindow inherits Window {
                                 }
                             }
                             ScrollHint { x: trash-flick.width - 4px; view-height: trash-flick.height; content-height: trash-flick.content-height; content-y: trash-flick.content-y; }
-                            if root.trash.length == 0: Text {
+                            Text {
+                                opacity: root.trash.length == 0 ? 1 : 0;
+                                animate opacity { duration: Motion.pop; easing: Ease.out; }
+                                visible: self.opacity > 0.01;
                                 y: 24px;
                                 width: parent.width;
                                 text: @tr("The trash is empty.");
@@ -538,7 +560,13 @@ export component ListWindow inherits Window {
                     }
 
                     // Help.
-                    if root.page == "help": Rectangle {
+                    Rectangle {
+                        property <bool> here: root.page == "help";
+                        x: here ? 0px : 24px * Motion.shift;
+                        animate x { duration: Motion.move; easing: Ease.out; }
+                        opacity: here ? 1 : 0;
+                        animate opacity { duration: Motion.pop; easing: Ease.out; }
+                        visible: self.opacity > 0.01;
                         help-flick := Flickable {
                             width: parent.width;
                             height: parent.height;
@@ -619,7 +647,7 @@ export component ListWindow inherits Window {
                 dismiss => { root.popup-open = false; keys.focus(); }
             }
 
-            if root.confirm-id != "": Rectangle { background: #00000060; TouchArea { clicked => { root.confirm-chose(false); } } }
+            Scrim { shown: root.confirm-id != ""; clicked => { root.confirm-chose(false); } }
             confirm := ConfirmDialog {
                 tint: root.tint;
                 fade: root.fade;

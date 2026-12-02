@@ -92,7 +92,7 @@ export component BoardWindow inherits Window {
     // A press on the title row or an empty edge closes the pop-ups (기현님).
     function dismiss-popups() { if (root.any-popup) { root.close-popups(); keys.focus(); } }
 
-    property <duration> fade: motion ? 150ms : 0ms;
+    property <duration> fade: Motion.pop;
     init => { Motion.on = root.motion; }
     changed motion => { Motion.on = root.motion; }
 
@@ -135,7 +135,7 @@ export component BoardWindow inherits Window {
                         width: root.renaming ? max(bn.preferred-width + 20px, 180px) : bn.preferred-width + 20px;
                         border-radius: 10px;
                         background: bt.has-hover ? Look.fg.with-alpha(0.11) : Look.fg.with-alpha(0.051);
-                        animate background { duration: Motion.on ? 110ms : 0ms; }
+                        animate background { duration: Motion.hover; }
                         accessible-role: text;
                         accessible-label: root.board-name;
                         HorizontalLayout {
@@ -151,6 +151,8 @@ export component BoardWindow inherits Window {
                         }
                         // The name being edited, over the name.
                         if root.renaming: Rectangle {
+                            // Fades in as it comes.
+                            property <bool> shown; init => { self.shown = true; } opacity: self.shown ? 1 : 0; animate opacity { duration: Motion.pop; easing: Ease.out; }
                             x: 4px;
                             width: max(parent.width - 8px, 160px);
                             y: 3px;
@@ -190,7 +192,7 @@ export component BoardWindow inherits Window {
                             width: parent.width;
                             alignment: center;
                             opacity: root.drop-mode != 0 ? 0 : 1;
-                            animate opacity { duration: Motion.on ? 120ms : 0ms; }
+                            animate opacity { duration: Motion.hover; }
                             spacing: 8px;
                             search := SearchField {
                                 width: max(72px, min(280px, middle.width - 48px));
@@ -212,15 +214,16 @@ export component BoardWindow inherits Window {
                             height: root.drop-hot ? 32px : 28px;
                             x: (parent.width - self.width) / 2;
                             y: (parent.height - self.height) / 2;
-                            animate width, height { duration: Motion.on ? 140ms : 0ms; easing: ease-out; }
+                            animate width, height { duration: Motion.pop; easing: Ease.out; }
                             opacity: self.shown ? 1 : 0;
-                            animate opacity { duration: Motion.on ? 160ms : 0ms; easing: ease-out; }
+                            animate opacity { duration: Motion.pop; easing: Ease.out; }
                             visible: self.opacity > 0.01;
                             border-radius: self.height / 2;
                             background: root.drop-hot ? root.tint.accent.with-alpha(0.42) : Look.fg.with-alpha(0.1);
-                            animate background { duration: Motion.on ? 140ms : 0ms; }
+                            animate background { duration: Motion.pop; }
                             border-width: 2px;
                             border-color: root.drop-hot ? Look.lift(root.tint.accent, 0.4) : Look.fg.with-alpha(0.35);
+                            animate border-color { duration: Motion.hover; }
                             drop-shadow-blur: root.drop-hot ? 18px : 0px;
                             drop-shadow-color: root.tint.accent.with-alpha(0.7);
                             accessible-role: text;
@@ -312,14 +315,17 @@ export component BoardWindow inherits Window {
                     Rectangle {
                         x: -120px; y: -100px; width: 520px; height: 520px;
                         background: @radial-gradient(circle, root.tint.spot-a.with-alpha(Look.light ? 0.12 : 0.3) 0%, root.tint.spot-a.with-alpha(0) 70%);
+                        animate background { duration: Motion.hover; }
                     }
                     Rectangle {
                         x: parent.width - 380px; y: parent.height - 360px; width: 560px; height: 560px;
                         background: @radial-gradient(circle, (Look.light ? #00000000 : #00000022) 0%, #00000000 70%);
+                        animate background { duration: Motion.hover; }
                     }
                     Rectangle {
                         x: parent.width * 0.45; y: -160px; width: 420px; height: 420px;
                         background: @radial-gradient(circle, root.tint.spot-c.with-alpha(Look.light ? 0.08 : 0.18) 0%, root.tint.spot-c.with-alpha(0) 70%);
+                        animate background { duration: Motion.hover; }
                     }
                     // The bare board: a press takes the keys, a right press
                     // offers New memo and the board's own settings.
@@ -333,6 +339,8 @@ export component BoardWindow inherits Window {
                         double-clicked => { root.header("new", 0, 0); }
                     }
                     if root.memo-count == 0: Text {
+                        // Fades in as it comes.
+                        property <bool> shown; init => { self.shown = true; } opacity: self.shown ? 1 : 0; animate opacity { duration: Motion.pop; easing: Ease.out; }
                         text: root.has-board ? @tr("No memos on this board. Press + or double-click here to write one.") : @tr("This board is gone. Open a board from the memo list.");
                         color: Look.fg.with-alpha(0.69);
                         font-size: 13px;

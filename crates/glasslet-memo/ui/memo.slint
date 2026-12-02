@@ -3,7 +3,7 @@
 // window has focus or the pointer is over it (+ new, … menu, × hide), the
 // memo below as md source or rendered.
 
-import { Look, KeyFocus, KeyNav, GlassPanel, MoveHandle, WindowButton, PopupMenu, KeyTooltip, Icons, Tint, Tints, MenuEntry, Motion, ScrollHint, ResizeEdges } from "@glasslet-ui/shell.slint";
+import { Look, KeyFocus, KeyNav, GlassPanel, MoveHandle, WindowButton, PopupMenu, KeyTooltip, Icons, Tint, Tints, MenuEntry, Motion, Ease, ScrollHint, ResizeEdges } from "@glasslet-ui/shell.slint";
 import { Icon } from "@glasslet-ui/pages.slint";
 import { MdView, MdLine, Swatch, MenuLine, MemoIcons, ColourBar } from "parts.slint";
 
@@ -205,7 +205,7 @@ export component MemoWindow inherits Window {
     callback view-chosen(bool);
     callback outside-choice(bool);
 
-    property <duration> fade: motion ? 150ms : 0ms;
+    property <duration> fade: Motion.pop;
     init => { Motion.on = root.motion; }
     changed motion => { Motion.on = root.motion; }
     property <bool> active: root.has-focus-in || band-hover.has-hover;
@@ -255,7 +255,7 @@ export component MemoWindow inherits Window {
         glass-alpha: root.glass-alpha;
         border-color: root.glow ? Look.lift(root.tint.accent, 0.5) : Look.edge;
         border-width: root.glow ? 2px : 1px;
-        animate border-color { duration: Motion.on ? 200ms : 0ms; }
+        animate border-color { duration: Motion.move; }
         drop-shadow-blur: 0px;
 
         // The glow: a soft ring inside the border while search matches.
@@ -263,7 +263,7 @@ export component MemoWindow inherits Window {
             border-radius: 22px;
             border-width: 6px;
             border-color: root.tint.accent.with-alpha(root.glow ? 0.25 : 0);
-            animate border-color { duration: Motion.on ? 240ms : 0ms; }
+            animate border-color { duration: Motion.move; }
         }
 
         keys := FocusScope {
@@ -310,7 +310,7 @@ export component MemoWindow inherits Window {
                 // Not focused: the band stays, faint, so the window still has
                 // its top and shows it is not the one taking keys (기현님).
                 opacity: root.band ? 1 : 0.38;
-                animate opacity { duration: root.fade; easing: ease-out; }
+                animate opacity { duration: root.fade; easing: Ease.out; }
                 // [ + pin ··· tint opacity … × ]
                 // The buttons sit 10 px below the window's top (WindowButton
                 // fixes its own y, so the row itself moves down).
@@ -339,6 +339,8 @@ export component MemoWindow inherits Window {
                         MoveHandle { window-width: root.width; window-height: root.height; press-down => { root.close-popups(); } move-by(dx, dy, first) => { root.move-by(dx, dy, first); } move-end => { root.move-end(); } }
                         // A small bell and when its reminder rings.
                         if root.remind-text != "": HorizontalLayout {
+                            // Fades in as it comes.
+                            property <bool> shown; init => { self.shown = true; } opacity: self.shown ? 1 : 0; animate opacity { duration: Motion.pop; easing: Ease.out; }
                             alignment: center;
                             spacing: 3px;
                             accessible-role: text;
@@ -516,7 +518,10 @@ export component MemoWindow inherits Window {
                     accent: root.tint.accent;
                     scroll-to(y) => { if (root.show-source) { src-flick.content-y = y; } else { ren-flick.content-y = y; } }
                 }
-                if root.source == "" && !editor.has-focus && !root.read-only && root.edit-line < 0: Text {
+                Text {
+                    opacity: root.source == "" && !editor.has-focus && !root.read-only && root.edit-line < 0 ? 1 : 0;
+                    animate opacity { duration: Motion.pop; easing: Ease.out; }
+                    visible: self.opacity > 0.01;
                     text: @tr("Write something…");
                     color: Look.fg.with-alpha(0.376);
                     font-size: 14px;
@@ -569,12 +574,12 @@ export component MemoWindow inherits Window {
             Rectangle {
                 x: (parent.width - self.width) / 2;
                 y: parent.height - self.height - 10px + (root.selecting ? 0px : 6px);
-                animate y { duration: root.fade; easing: ease-out; }
+                animate y { duration: root.fade; easing: Ease.out; }
                 width: sel-row.preferred-width;
                 height: 32px;
                 opacity: root.selecting ? 1 : 0;
                 visible: self.opacity > 0.01;
-                animate opacity { duration: root.fade; easing: ease-out; }
+                animate opacity { duration: root.fade; easing: Ease.out; }
                 border-radius: 16px;
                 background: @linear-gradient(160deg, Look.paper(root.tint.top, root.tint.note).with-alpha(0.97) 0%, Look.paper(root.tint.bottom, root.tint.note.darker(0.04)).with-alpha(0.97) 100%);
                 border-width: 1px;
@@ -593,6 +598,7 @@ export component MemoWindow inherits Window {
                         width: 30px;
                         border-radius: 12px;
                         background: bt.has-hover ? Look.fg.with-alpha(0.18) : transparent;
+                        animate background { duration: Motion.hover; }
                         accessible-role: button;
                         accessible-label: b.spoken;
                         if b.label != "": Text {
@@ -617,6 +623,8 @@ export component MemoWindow inherits Window {
 
             // Changed outside (another program, a sync): keep mine or take theirs.
             if root.outside-change: Rectangle {
+                // Fades in as it comes.
+                property <bool> shown; init => { self.shown = true; } opacity: self.shown ? 1 : 0; animate opacity { duration: Motion.pop; easing: Ease.out; }
                 x: 10px;
                 y: parent.height - self.height - 8px;
                 width: parent.width - 20px;
@@ -632,6 +640,7 @@ export component MemoWindow inherits Window {
                         width: k1.preferred-width + 14px;
                         border-radius: 6px;
                         background: kt1.has-hover ? Look.on-solid.with-alpha(0.2) : Look.on-solid.with-alpha(0.102);
+                        animate background { duration: Motion.hover; }
                         k1 := Text { text: @tr("Keep mine"); color: Look.on-solid; font-size: 12px; horizontal-alignment: center; vertical-alignment: center; }
                         kt1 := TouchArea { clicked => { root.outside-choice(false); } }
                     }
@@ -639,6 +648,7 @@ export component MemoWindow inherits Window {
                         width: k2.preferred-width + 14px;
                         border-radius: 6px;
                         background: kt2.has-hover ? Look.on-solid.with-alpha(0.2) : Look.on-solid.with-alpha(0.102);
+                        animate background { duration: Motion.hover; }
                         k2 := Text { text: @tr("Load theirs"); color: Look.on-solid; font-size: 12px; horizontal-alignment: center; vertical-alignment: center; }
                         kt2 := TouchArea { clicked => { root.outside-choice(true); } }
                     }
@@ -646,12 +656,15 @@ export component MemoWindow inherits Window {
             }
 
             if root.notice != "" && !root.outside-change: Rectangle {
+                // Fades in as it comes.
+                property <bool> shown; init => { self.shown = true; } opacity: self.shown ? 1 : 0; animate opacity { duration: Motion.pop; easing: Ease.out; }
                 x: 10px;
                 y: parent.height - self.height - 8px;
                 width: parent.width - 20px;
                 height: nt.preferred-height + 12px;
                 border-radius: 10px;
                 background: root.notice-ok ? #2e7d32e6 : #c62828e6;
+                animate background { duration: Motion.hover; }
                 nt := Text { x: 10px; width: parent.width - 44px; text: root.notice; color: Look.on-solid; font-size: 12px; wrap: word-wrap; vertical-alignment: center; }
                 // × : the note goes (a failed save keeps retrying anyway).
                 Rectangle {
@@ -661,6 +674,7 @@ export component MemoWindow inherits Window {
                     height: 24px;
                     border-radius: 12px;
                     background: nx.has-hover ? Look.on-solid.with-alpha(0.2) : transparent;
+                    animate background { duration: Motion.hover; }
                     accessible-role: button;
                     accessible-label: @tr("Close");
                     Icon { x: 6px; y: 6px; width: 12px; height: 12px; d: Icons.close; fill: Look.on-solid; }
@@ -671,6 +685,8 @@ export component MemoWindow inherits Window {
             // A sync conflict copy: say so, merging is the user's.
             // Under the band, clear of its buttons.
             if root.conflict: Rectangle {
+                // Fades in as it comes.
+                property <bool> shown; init => { self.shown = true; } opacity: self.shown ? 1 : 0; animate opacity { duration: Motion.pop; easing: Ease.out; }
                 x: parent.width - self.width - 12px;
                 y: 50px;
                 width: cf.preferred-width + 12px;
@@ -688,12 +704,12 @@ export component MemoWindow inherits Window {
             Rectangle {
                 x: 10px;
                 y: parent.height - self.height - 8px + (root.saving-as ? 0px : 8px);
-                animate y { duration: root.fade; easing: ease-out; }
+                animate y { duration: root.fade; easing: Ease.out; }
                 width: parent.width - 20px;
                 height: 70px;
                 opacity: root.saving-as ? 1 : 0;
                 visible: self.opacity > 0.01;
-                animate opacity { duration: root.fade; easing: ease-out; }
+                animate opacity { duration: root.fade; easing: Ease.out; }
                 border-radius: 12px;
                 background: @linear-gradient(160deg, Look.paper(root.tint.top, root.tint.note).with-alpha(0.98) 0%, Look.paper(root.tint.bottom, root.tint.note.darker(0.04)).with-alpha(0.98) 100%);
                 border-width: 1px;
@@ -712,6 +728,7 @@ export component MemoWindow inherits Window {
                             height: 18px;
                             border-radius: 9px;
                             background: sx.has-hover ? Look.fg.with-alpha(0.2) : transparent;
+                            animate background { duration: Motion.hover; }
                             accessible-role: button;
                             accessible-label: @tr("Cancel");
                             accessible-action-default => { root.saving-as = false; }
@@ -745,6 +762,7 @@ export component MemoWindow inherits Window {
                             width: sv.preferred-width + 18px;
                             border-radius: 6px;
                             background: svt.has-hover ? root.tint.accent.with-alpha(0.6) : root.tint.accent.with-alpha(0.4);
+                            animate background { duration: Motion.hover; }
                             accessible-role: button;
                             accessible-label: sv.text;
                             sv := Text { text: @tr("Save"); color: Look.fg; font-size: 12px; horizontal-alignment: center; vertical-alignment: center; }
@@ -758,7 +776,7 @@ export component MemoWindow inherits Window {
             Rectangle {
                 opacity: root.deleted ? 1 : 0;
                 visible: self.opacity > 0.01;
-                animate opacity { duration: root.fade; easing: ease-out; }
+                animate opacity { duration: root.fade; easing: Ease.out; }
                 border-radius: 22px;
                 background: #000000a0;
                 TouchArea { enabled: root.deleted; }
@@ -774,6 +792,7 @@ export component MemoWindow inherits Window {
                             height: 30px;
                             border-radius: 10px;
                             background: utt.has-hover ? root.tint.accent.with-alpha(0.6) : root.tint.accent.with-alpha(0.4);
+                            animate background { duration: Motion.hover; }
                             border-width: 1px;
                             border-color: root.tint.accent;
                             accessible-role: button;
@@ -842,13 +861,13 @@ export component MemoWindow inherits Window {
             menu := Rectangle {
                 x: parent.width - self.width - 8px;
                 y: 46px + (root.menu-open ? 0px : -6px);
-                animate y { duration: root.fade; easing: ease-out; }
+                animate y { duration: root.fade; easing: Ease.out; }
                 width: min(parent.width - 16px, 240px);
                 height: min(menu-col.preferred-height, parent.height - 54px);
                 clip: true;
                 opacity: root.menu-open ? 1 : 0;
                 visible: self.opacity > 0.01;
-                animate opacity { duration: root.fade; easing: ease-out; }
+                animate opacity { duration: root.fade; easing: Ease.out; }
                 border-radius: 12px;
                 background: @linear-gradient(160deg, Look.paper(root.tint.top, root.tint.note).with-alpha(0.98) 0%, Look.paper(root.tint.bottom, root.tint.note.darker(0.04)).with-alpha(0.98) 100%);
                 border-width: 1px;
@@ -896,6 +915,8 @@ export component MemoWindow inherits Window {
                         clicked => { root.remind-pick = !root.remind-pick; }
                     }
                     if root.remind-pick: VerticalLayout {
+                        // Fades in as it comes.
+                        property <bool> shown; init => { self.shown = true; } opacity: self.shown ? 1 : 0; animate opacity { duration: Motion.pop; easing: Ease.out; }
                         padding-left: 18px;
                         for r in root.reminds: MenuLine {
                             enabled: root.menu-open;
@@ -915,6 +936,8 @@ export component MemoWindow inherits Window {
                         clicked => { root.board-pick = !root.board-pick; }
                     }
                     if root.board-pick: VerticalLayout {
+                        // Fades in as it comes.
+                        property <bool> shown; init => { self.shown = true; } opacity: self.shown ? 1 : 0; animate opacity { duration: Motion.pop; easing: Ease.out; }
                         padding-left: 18px;
                         for b in root.baskets: MenuLine {
                             enabled: root.menu-open;

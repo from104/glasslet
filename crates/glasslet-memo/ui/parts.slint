@@ -1,7 +1,7 @@
 // Glasslet Memo — parts the memo, list and board windows share.
 
 import { Icon } from "@glasslet-ui/pages.slint";
-import { Look, Icons, Tint, Motion, KeyFocus } from "@glasslet-ui/shell.slint";
+import { Look, Icons, Tint, Motion, Ease, KeyFocus } from "@glasslet-ui/shell.slint";
 
 // Icons Memo adds to glasslet-ui's (Material, 24 × 24): drawn, because
 // fonts lack such signs on some systems.
@@ -292,7 +292,7 @@ export component MdView inherits VerticalLayout {
                 border-width: 1.5px;
                 border-color: l.checked ? accent : Look.fg.with-alpha(0.627);
                 background: l.checked ? accent.with-alpha(0.85) : bt.has-hover ? Look.fg.with-alpha(0.149) : transparent;
-                animate background, border-color { duration: Motion.on ? 120ms : 0ms; }
+                animate background, border-color { duration: Motion.hover; }
                 if l.checked: Icon { x: 1px; y: 1px; width: 13px; height: 13px; d: Icons.check; fill: Look.fg; }
             }
             bt := TouchArea { x: -5px; y: -5px; width: parent.width + 10px; height: parent.height + 10px; mouse-cursor: pointer; clicked => { root.toggle(l.line); } }
@@ -309,6 +309,7 @@ export component MdView inherits VerticalLayout {
             horizontal-stretch: 1;
             min-height: row.preferred-height;
             background: l.level == 1 ? Look.fg.with-alpha(0.122) : Look.fg.with-alpha(0.039);
+            animate background { duration: Motion.hover; }
             border-width: 1px;
             border-color: Look.fg.with-alpha(0.165);
             row := HorizontalLayout {
@@ -346,6 +347,7 @@ export component MdView inherits VerticalLayout {
             horizontal-stretch: 1;
             min-height: st.preferred-height + (l.kind == 7 ? 2px : 0px);
             background: l.kind == 7 ? Look.well(0.25) : transparent;
+            animate background { duration: Motion.hover; }
             st := StyledText {
                 x: l.kind == 7 ? 6px : 0px;
                 width: parent.width - 2 * self.x;
@@ -416,7 +418,7 @@ export component MenuLine inherits Rectangle {
     height: 34px;
     border-radius: 7px;
     background: root.lit ? accent.with-alpha(0.3) : mt.has-hover ? (danger ? #ff5f6d40 : Look.fg.with-alpha(0.122)) : transparent;
-    animate background { duration: Motion.on ? 100ms : 0ms; }
+    animate background { duration: Motion.hover; }
     HorizontalLayout {
         padding-left: 8px;
         padding-right: 10px;
@@ -431,10 +433,10 @@ export component MenuLine inherits Rectangle {
                 height: 18px;
                 border-radius: 9px;
                 background: checked ? accent.with-alpha(0.85) : Look.fg.with-alpha(0.149);
-                animate background { duration: Motion.on ? 140ms : 0ms; }
+                animate background { duration: Motion.pop; }
                 Rectangle {
                     x: checked ? 14px : 2px;
-                    animate x { duration: Motion.on ? 140ms : 0ms; easing: ease-out; }
+                    animate x { duration: Motion.pop; easing: Ease.out; }
                     y: 2px;
                     width: 14px;
                     height: 14px;

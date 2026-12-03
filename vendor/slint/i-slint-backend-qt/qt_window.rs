@@ -497,11 +497,6 @@ cpp! {{
 
         QVariant inputMethodQuery(Qt::InputMethodQuery query) const override {
             switch (query) {
-            // Glasslet patch: QWidget answers ImEnabled with isEnabled(), so the input
-            // method got every key even when no text input had focus, and keys meant for
-            // a FocusScope (shortcuts, Calc's keys) went into the composition. Follow the
-            // Enable / Disable requests instead.
-            case Qt::ImEnabled: return testAttribute(Qt::WA_InputMethodEnabled);
             case Qt::ImCursorRectangle: return ime_position;
             case Qt::ImCursorPosition: return ime_cursor;
             case Qt::ImSurroundingText: return ime_text;

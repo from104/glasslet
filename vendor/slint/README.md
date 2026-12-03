@@ -13,4 +13,3 @@ Drop this folder when upstream Slint has the same.
 
 - Changing `always-on-top` (or `no-frame`) on a shown window no longer hides it and makes a new X11 window: the flags go to the window's `QWindow`, which updates its hints in place.
 - The system's Control / Alt / Shift state (a latched sticky key) reaches Slint before a key, a mouse press or a wheel turn, and is released when the system drops it. The same idea as `glasslet_shell::window::OsModifiers` for winit.
-- `ImEnabled` follows Slint's input method Enable / Disable, not `QWidget::isEnabled()`.

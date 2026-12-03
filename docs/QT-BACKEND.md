@@ -8,7 +8,7 @@ D-Bus and replaces text in place. Windows keeps winit.
 
 Branch `claude/project-thread-77p0yz` (clone `~/work/glasslet-qt`): memo feature `qt`
 (`cargo build -p glasslet-memo --features qt`, run with `SLINT_BACKEND=qt`), vendored
-`i-slint-backend-qt` with three patches (vendor/slint/README.md), `examples/qtprobe.rs`.
+`i-slint-backend-qt` with two patches (vendor/slint/README.md), `examples/qtprobe.rs`.
 
 ## Checked (isolated: private D-Bus, own unim-daemon, headless sway + Xwayland, KWin X11)
 
@@ -20,8 +20,9 @@ Branch `claude/project-thread-77p0yz` (clone `~/work/glasslet-qt`): memo feature
 | Glass: frameless, translucent, rounded corners | works (Qt sets `WA_TranslucentBackground`) |
 | `slint::Window::set_position` / `position` | works on X11 |
 | always-on-top changed at run time | **Qt backend bug**: the window vanished and got a new X11 id. Patched: same window, `_NET_WM_STATE_ABOVE` set and cleared |
-| Sticky keys (latched Ctrl) | Qt backend ignores `QKeyEvent::modifiers()`, same gap as winit. Patched: latched Ctrl + a reaches Slint as Ctrl+A (A/B checked) |
-| Keys with no text field focused | **UNIM bug**: its Qt plugin filters every key, even when no text input has focus, so FocusScope keys (shortcuts, Calc keys) went into the composition. One line in `filterEvent` (`if (!inputMethodAccepted()) return false;`) fixes it; checked with a scratch build of the plugin. Needs a UNIM change |
+| Sticky keys (latched Ctrl) | Qt backend ignores `QKeyEvent::modifiers()`, same gap as winit. Patched: latched Ctrl + a reaches Slint as Ctrl+A (A/B checked on the probe); in a memo, latched Ctrl + e switches the view, with the installed UNIM plugin in English mode |
+| Ctrl+key while a syllable is composing | **UNIM eats it**: it commits the syllable and reports the key consumed, so the shortcut is lost (latched Ctrl+E in a memo with ㅇ composing). Usual Korean IMEs commit and pass the key on. Daemon side, so probably the same under XIM (not checked) |
+| Keys with no text field focused | **UNIM bug**: its Qt plugin filters every key, even when no text input has focus, so FocusScope keys (shortcuts, Calc keys) went into the composition. One line in `filterEvent` (`if (!inputMethodAccepted()) return false;`) fixes it, with no Slint change (A/B: a Slint `ImEnabled` patch was not needed and was dropped); checked with a scratch build of the plugin, memo typing and typo fix still work with it. Needs a UNIM change; until then Calc keys go into the composition in Korean mode |
 | Scale on GNOME (Xft.dpi 240) | Qt takes 2.5, as winit did: 1.25× too big. `QT_SCALE_FACTOR=0.8` gives the right size; `choose_display_server` can set it the way it sets `WINIT_X11_SCALE_FACTOR` |
 | Release size, memo | winit only 15.73 MB → winit + Qt 15.93 MB (+0.2 MB). Qt 6 itself is a system library (Core, Gui, Widgets, DBus) |
 
@@ -51,11 +52,13 @@ renderer, KDE live session, GNOME live session.
 
 ## Packaging
 
-- deb / rpm / Arch: depend on Qt 6 (Core, Gui, Widgets, DBus) — present on GNOME desktops
-  with UNIM anyway, since UNIM ships its Qt 6 plugin.
+- deb / rpm / Arch: depend on Qt 6 (Core, Gui, Widgets, DBus). UNIM's own `unim-im-qt` package
+  already depends on them (checked on gofu, unim 0.4.5), but it is a separate package.
 - Flatpak (not tried): the host's `libunim.so` is not visible in the sandbox, and it links
   Qt's private GUI API, so it must be built against the runtime's exact Qt. Means: runtime
   `org.kde.Platform` 6.x instead of `org.freedesktop.Platform` (gofu has only 5.15 now), UNIM's
   qt6 front end built as a manifest module, and `--talk-name` for UNIM's D-Bus name. Without
-  that, a Qt Flatpak has no UNIM input at all (the KDE runtime carries ibus and fcitx5 plugins).
+  that, a Qt Flatpak has no UNIM input at all. Also check UNIM's global Flatpak override, which
+  blanks `QT_IM_MODULE` on GNOME Wayland (UNIM troubleshooting §12), against the manifest's own
+  value. Which IM plugins the KDE 6 runtime carries: not checked.
 - Snap: the same question with the KDE neon 6 extension.

@@ -278,6 +278,7 @@ export component TaskRowView inherits Rectangle {
         property <bool> hot: ta.has-hover || b-due.hovered || b-star.hovered || ca.has-hover;
 
         ta := TouchArea {
+            enabled: !root.r.leaving;
             mouse-cursor: pointer;
             pointer-event(e) => {
                 if (e.kind == PointerEventKind.down && e.button == PointerEventButton.left) {
@@ -321,7 +322,7 @@ export component TaskRowView inherits Rectangle {
                     animate opacity { duration: Motion.press; }
                 }
             }
-            ca := TouchArea { enabled: root.r.kind == 0; mouse-cursor: pointer; clicked => { root.check(); } }
+            ca := TouchArea { enabled: (root.r.kind == 0 || root.r.kind == 3) && !root.r.leaving; mouse-cursor: pointer; clicked => { root.check(); } }
         }
         // Title, struck through left to right when done.
         title := Text {

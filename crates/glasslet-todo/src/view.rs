@@ -313,6 +313,24 @@ pub fn empty_text(app: &App) -> String {
 
 /// The rows again from the store, then placed.
 pub fn refresh(app: &Shared) {
+    {
+        let mut a = app.borrow_mut();
+        // The list shown went (undo of its making, removed outside): Today.
+        if let Where::List(l) = &a.at
+            && a.store.list(l).is_none()
+        {
+            a.at = Where::View(View::Today);
+            a.save_view();
+        }
+        // The task in the panel went: no ghost panel whose buttons all fail.
+        if a.detail.as_deref().is_some_and(|d| a.store.get(d).is_none()) {
+            a.detail = None;
+            a.detail_dirty.clear();
+            a.detail_timer.stop();
+            a.ui.set_detail_open(false);
+            a.ui.invoke_focus_keys();
+        }
+    }
     let built = build(&mut app.borrow_mut());
     {
         let mut a = app.borrow_mut();
@@ -335,6 +353,10 @@ pub fn refresh(app: &Shared) {
         a.sel = keep.into_iter().collect();
         if a.cursor.as_deref().is_some_and(|c| !ids.contains(c)) {
             a.cursor = None;
+        }
+        // Shift+↑↓ extends from the anchor: one that went is the cursor now.
+        if a.anchor.as_deref().is_some_and(|c| !ids.contains(c)) {
+            a.anchor = a.cursor.clone();
         }
         a.built = built;
         let empty = !a.built.iter().any(|b| b.row.kind == 0 || b.row.kind == 3 || b.row.kind == 2);
@@ -441,6 +463,10 @@ pub fn keep_in_view(app: &Shared) {
         let Some(c) = a.cursor.clone() else { return };
         let Some((y, h)) = place_of(&a, &c) else { return };
         let view_h = a.ui.get_list_height();
+        // Not laid out yet (before the window shows): no height to keep in.
+        if view_h <= 1.0 {
+            return;
+        }
         let top = -a.ui.get_list_y();
         if y < top + 4.0 {
             a.ui.set_list_y(-(y - 8.0).max(0.0));

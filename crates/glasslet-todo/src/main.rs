@@ -75,6 +75,13 @@ pub struct Linger {
     pub id: String,
     pub index: usize,
     pub leaving: bool,
+    /// Which check this is: a timer of an earlier check of the same task
+    /// (checked, taken back, checked again) must not fold this one.
+    pub seq: u64,
+}
+
+thread_local! {
+    static LINGER_SEQ: Cell<u64> = const { Cell::new(0) };
 }
 
 pub struct App {
@@ -120,6 +127,8 @@ pub struct App {
     pub retry_at: i64,
     pub mover: Mover,
     pub last_day: Date,
+    /// The last beat's time: a timed due passed since then turns overdue.
+    pub last_beat: i64,
     pub slide_seq: i32,
     pub quick_alt: Option<usize>,
     pub quick_no_default: bool,
@@ -361,13 +370,33 @@ fn kept_back(e: &WriteError) -> bool {
     matches!(e, WriteError::Busy | WriteError::Io(_))
 }
 
+/// Why [`apply_r`] did not write: kept to retry, or refused (toasted).
+enum Fail {
+    Kept,
+    Refused(WriteError),
+}
+
 /// Runs ops as one undo step (extra inverse ops come first in the undo).
 /// A write that cannot reach the disk is kept and retried ("저장 안 됨").
 fn apply(app: &Shared, ops: Vec<Op>, extra_undo: Vec<Op>) -> bool {
+    apply_r(app, ops, extra_undo).is_ok()
+}
+
+fn apply_r(app: &Shared, ops: Vec<Op>, extra_undo: Vec<Op>) -> Result<(), Fail> {
+    // Writes that wait go first: a newer one must not land before them
+    // and then be overwritten by the retry.
+    if !app.borrow().pending.is_empty() {
+        drain_pending(app);
+        if !app.borrow().pending.is_empty() {
+            app.borrow_mut().pending.extend(ops);
+            unsaved_banner(app);
+            return Err(Fail::Kept);
+        }
+    }
     let now = now_ms();
     let mut done_ops = Vec::new();
     let mut undo = Vec::new();
-    let mut ok = true;
+    let mut r = Ok(());
     {
         let mut a = app.borrow_mut();
         for (i, op) in ops.iter().enumerate() {
@@ -383,13 +412,13 @@ fn apply(app: &Shared, ops: Vec<Op>, extra_undo: Vec<Op>) -> bool {
                     a.pending.extend(ops[i..].iter().cloned());
                     a.retry_wait = 1;
                     a.retry_at = now + 1000;
-                    ok = false;
+                    r = Err(Fail::Kept);
                     break;
                 }
                 Err(e) => {
                     let m = werr(&e);
                     a.toast(&m, 1, "");
-                    ok = false;
+                    r = Err(Fail::Refused(e));
                     break;
                 }
             }
@@ -401,7 +430,7 @@ fn apply(app: &Shared, ops: Vec<Op>, extra_undo: Vec<Op>) -> bool {
         }
     }
     unsaved_banner(app);
-    ok
+    r
 }
 
 fn unsaved_banner(app: &Shared) {
@@ -410,7 +439,8 @@ fn unsaved_banner(app: &Shared) {
     a.ui.set_unsaved(text.into());
 }
 
-fn retry(app: &Shared) {
+/// Writes what waits, in order, as far as it goes.
+fn drain_pending(app: &Shared) {
     let ops = std::mem::take(&mut app.borrow_mut().pending);
     if ops.is_empty() {
         return;
@@ -442,7 +472,41 @@ fn retry(app: &Shared) {
         a.pending = left;
     }
     unsaved_banner(app);
+}
+
+fn retry(app: &Shared) {
+    if app.borrow().pending.is_empty() {
+        return;
+    }
+    drain_pending(app);
     view::refresh(app);
+}
+
+/// Runs an undo or redo side; a write that cannot reach the disk waits
+/// with the rest (in order), so the step still moves to the other stack.
+fn run_step(app: &Shared, ops: &[Op]) {
+    let now = now_ms();
+    let waiting = !app.borrow().pending.is_empty();
+    let mut a = app.borrow_mut();
+    if waiting {
+        a.pending.extend(ops.iter().cloned());
+        return;
+    }
+    for (i, op) in ops.iter().enumerate() {
+        match run(&mut a.store, op, now) {
+            Ok(()) => {}
+            Err(e) if kept_back(&e) => {
+                a.pending.extend(ops[i..].iter().cloned());
+                a.retry_wait = 1;
+                a.retry_at = now + 1000;
+                break;
+            }
+            Err(e) => {
+                let m = tf("A step was skipped: {}", &[&werr(&e)]);
+                a.toast(&m, 1, "");
+            }
+        }
+    }
 }
 
 fn undo(app: &Shared) {
@@ -450,18 +514,13 @@ fn undo(app: &Shared) {
         app.borrow_mut().toast(t("Nothing to undo"), 0, "");
         return;
     };
-    let now = now_ms();
+    run_step(app, &step.undo);
     {
         let mut a = app.borrow_mut();
-        for op in &step.undo {
-            if let Err(e) = run(&mut a.store, op, now) {
-                let m = tf("A step was skipped: {}", &[&werr(&e)]);
-                a.toast(&m, 1, "");
-            }
-        }
         a.linger.clear();
         a.redo.push(step);
     }
+    unsaved_banner(app);
     // The toast's Undo is spent.
     let spent: Vec<i32> = app.borrow().toasts.iter().filter(|x| x.action == "undo").map(|x| x.id).collect();
     for id in spent {
@@ -476,17 +535,9 @@ fn redo(app: &Shared) {
         app.borrow_mut().toast(t("Nothing to redo"), 0, "");
         return;
     };
-    let now = now_ms();
-    {
-        let mut a = app.borrow_mut();
-        for op in &step.redo {
-            if let Err(e) = run(&mut a.store, op, now) {
-                let m = tf("A step was skipped: {}", &[&werr(&e)]);
-                a.toast(&m, 1, "");
-            }
-        }
-        a.undo.push(step);
-    }
+    run_step(app, &step.redo);
+    app.borrow_mut().undo.push(step);
+    unsaved_banner(app);
     view::refresh(app);
     view::fill_detail(app);
 }
@@ -536,7 +587,17 @@ fn set_cursor(app: &Shared, id: &str, extend: bool) {
     }
 }
 
+/// A row that is a task (not a heading or a repeat record).
+fn is_task_row(app: &App, id: &str) -> bool {
+    app.built.iter().any(|b| b.row.kind == 0 && b.task.as_deref() == Some(id))
+}
+
 fn pick(app: &Shared, id: &str, ctrl: bool, shift: bool) {
+    // A repeat record (`id@회차`) is not a task: picking it would let
+    // Delete or the menu act on the open task of the same id.
+    if !is_task_row(&app.borrow(), id) {
+        return;
+    }
     if ctrl {
         {
             let mut a = app.borrow_mut();
@@ -644,17 +705,28 @@ fn check(app: &Shared, id: &str) {
         view::refresh(app);
         return;
     }
+    // A repeat stays open (its next occurrence): no lingering row, whose
+    // second press would finish the next one too.
+    let next = app.borrow().store.get(id).filter(|t0| !t0.done).and_then(|t0| t0.due);
+    if let Some(d) = next {
+        let today = view::today(&app.borrow());
+        let when = view::due_text(&app.borrow(), &d, today);
+        app.borrow_mut().toast(&tf("Done; next on {}", &[&when]), 0, "undo");
+    }
     let linger = {
         let a = app.borrow();
-        !a.settings.no_linger && !matches!(a.at, Where::View(View::Done)) && a.search.is_none()
+        next.is_none() && !a.settings.no_linger && !matches!(a.at, Where::View(View::Done)) && a.search.is_none()
     };
     if linger {
-        app.borrow_mut().linger.push(Linger { id: id.to_string(), index, leaving: false });
+        let seq = LINGER_SEQ.with(|c| {
+            c.set(c.get() + 1);
+            c.get()
+        });
+        app.borrow_mut().linger.push(Linger { id: id.to_string(), index, leaving: false, seq });
         let w = Rc::downgrade(app);
-        let id2 = id.to_string();
         slint::Timer::single_shot(Duration::from_millis(LINGER_MS), move || {
             if let Some(app) = w.upgrade() {
-                fold_away(&app, &id2);
+                fold_away(&app, seq);
             }
         });
     }
@@ -662,20 +734,31 @@ fn check(app: &Shared, id: &str) {
     view::fill_detail(app);
 }
 
+/// A repeat record's circle: the open task goes back to that occurrence
+/// and the record goes (TODO-DESIGN §6).
+fn restore_record(app: &Shared, rec: &str) {
+    let (id, occ) = glasslet_shell::id::split(rec);
+    let Some(occ) = occ.and_then(Due::parse) else { return };
+    if apply(app, vec![Op::Undone(id.to_string(), Some(occ))], vec![]) {
+        app.borrow_mut().toast(t("The repeat is back at that date"), 0, "undo");
+    }
+    view::refresh(app);
+    view::fill_detail(app);
+}
+
 /// The lingering row folds (height to 0), then leaves.
-fn fold_away(app: &Shared, id: &str) {
+fn fold_away(app: &Shared, seq: u64) {
     {
         let mut a = app.borrow_mut();
-        let Some(l) = a.linger.iter_mut().find(|l| l.id == id) else { return };
+        let Some(l) = a.linger.iter_mut().find(|l| l.seq == seq) else { return };
         l.leaving = true;
     }
     view::refresh(app);
     let w = Rc::downgrade(app);
-    let id2 = id.to_string();
     let ms = if app.borrow().settings.motion { 260 } else { 0 };
     slint::Timer::single_shot(Duration::from_millis(ms), move || {
         if let Some(app) = w.upgrade() {
-            app.borrow_mut().linger.retain(|l| l.id != id2);
+            app.borrow_mut().linger.retain(|l| l.seq != seq);
             view::refresh(&app);
         }
     });
@@ -697,9 +780,11 @@ fn check_targets(app: &Shared) {
         ids.iter().map(|i| if all_done { Op::Undone(i.clone(), due_of(&a, i)) } else { Op::Done(i.clone(), due_of(&a, i)) }).filter(|op| matches!(op, Op::Undone(..)) || a.store.get(op_id(op)).is_some_and(|t0| !t0.done)).collect()
     };
     let n = ops.len();
-    apply(app, ops, vec![]);
-    app.borrow_mut().toast(&tf("{} tasks changed", &[&n.to_string()]), 0, "undo");
+    if apply(app, ops, vec![]) {
+        app.borrow_mut().toast(&tf("{} tasks changed", &[&n.to_string()]), 0, "undo");
+    }
     view::refresh(app);
+    view::fill_detail(app);
 }
 
 fn op_id(op: &Op) -> &str {
@@ -715,15 +800,20 @@ fn delete(app: &Shared, ids: Vec<String>) {
     }
     let title = app.borrow().store.get(&ids[0]).map(|t0| t0.title.clone()).unwrap_or_default();
     let ops = ids.iter().map(|i| Op::Delete(i.clone())).collect();
-    if apply(app, ops, vec![]) {
-        let msg = if ids.len() == 1 { tf("“{}” went to the trash", &[&title]) } else { tf("{} tasks went to the trash", &[&ids.len().to_string()]) };
-        app.borrow_mut().toast(&msg, 2, "undo");
+    if !apply(app, ops, vec![]) {
+        view::refresh(app);
+        return;
     }
+    let msg = if ids.len() == 1 { tf("“{}” went to the trash", &[&title]) } else { tf("{} tasks went to the trash", &[&ids.len().to_string()]) };
+    app.borrow_mut().toast(&msg, 2, "undo");
     {
         let mut a = app.borrow_mut();
         if a.detail.as_ref().is_some_and(|d| ids.contains(d)) {
             a.detail = None;
+            a.detail_dirty.clear();
             a.ui.set_detail_open(false);
+            // The panel's button had the focus; keys must still arrive.
+            a.ui.invoke_focus_keys();
         }
     }
     // The cursor goes to the next row.
@@ -936,7 +1026,8 @@ fn flush_detail(app: &Shared) {
     let (id, ch) = {
         let mut a = app.borrow_mut();
         a.detail_timer.stop();
-        if a.detail_dirty.is_empty() {
+        // Waiting for "keep mine or load the new text": nothing is written.
+        if a.detail_dirty.is_empty() || a.confirm.starts_with("detail:") {
             return;
         }
         let Some(id) = a.detail.clone() else {
@@ -962,7 +1053,23 @@ fn flush_detail(app: &Shared) {
     if ch.title.is_none() && ch.note.is_none() && ch.tags.is_none() {
         return;
     }
-    apply(app, vec![Op::Edit(id, ch)], vec![]);
+    let fields: Vec<&str> = [("title", ch.title.is_some()), ("note", ch.note.is_some()), ("tags", ch.tags.is_some())].into_iter().filter(|x| x.1).map(|x| x.0).collect();
+    let r = apply_r(app, vec![Op::Edit(id.clone(), ch)], vec![]);
+    if let Err(f) = r {
+        // What was typed stays in the fields (a reload must not overwrite it).
+        let mut a = app.borrow_mut();
+        a.detail_dirty.extend(fields.iter().map(|x| x.to_string()));
+        if matches!(f, Fail::Refused(WriteError::Changed(_))) && a.detail.as_deref() == Some(id.as_str()) {
+            // Changed outside while typing: never overwrite, ask (§7).
+            a.confirm = format!("detail:{id}");
+            a.ui.set_confirm_title(t("This task changed outside").into());
+            a.ui.set_confirm_text(t("It changed outside while you typed. OK keeps what you typed; Cancel shows the new text.").into());
+            a.ui.set_confirm_danger(false);
+            a.ui.set_confirm_yes(true);
+            let c = a.confirm.clone();
+            a.ui.set_confirm_id(c.into());
+        }
+    }
     view::refresh(app);
 }
 
@@ -1205,12 +1312,19 @@ fn list_menu(app: &Shared, kind: &str, ids: Vec<String>, at: Option<(f32, f32)>)
 }
 
 fn remind_menu(app: &Shared, ids: Vec<String>, at: Option<(f32, f32)>) {
-    let due = ids.first().and_then(|i| due_of(&app.borrow(), i));
-    let Some(due) = due else {
+    // Only tasks with a due can ring; minute offsets only when every one has a time
+    // (a date-only due starts at 00:00, so −10 min would ring the night before).
+    let (ids, timed): (Vec<String>, bool) = {
+        let a = app.borrow();
+        let dues: Vec<(String, Due)> = ids.iter().filter_map(|i| due_of(&a, i).map(|d| (i.clone(), d))).collect();
+        let timed = dues.iter().all(|(_, d)| d.time.is_some());
+        (dues.into_iter().map(|x| x.0).collect(), timed)
+    };
+    if ids.is_empty() {
         app.borrow_mut().toast(t("Set a due first (D)"), 1, "");
         return;
-    };
-    let mut items = if due.time.is_some() {
+    }
+    let mut items = if timed {
         vec![entry("0m", t("At the due time"), ""), entry("-10m", t("10 min before"), ""), entry("-1h", t("1 hour before"), ""), entry("-1d@09:00", &view::remind_text(&app.borrow(), "-1d@09:00"), "")]
     } else {
         vec![entry("0d@09:00", &view::remind_text(&app.borrow(), "0d@09:00"), ""), entry("-1d@09:00", &view::remind_text(&app.borrow(), "-1d@09:00"), "")]
@@ -1453,6 +1567,10 @@ fn quick_chip(app: &Shared, i: i32, alt: bool) {
         quick_edited(app, &text);
         return;
     }
+    // A removed date leaves the task undated, not "Today" again.
+    if c.kind == ChipKind::Due {
+        app.borrow_mut().quick_no_default = true;
+    }
     let mut out = text.clone();
     let mut spans = c.ranges.clone();
     spans.sort_by_key(|r| std::cmp::Reverse(r.start));
@@ -1470,7 +1588,8 @@ fn quick_key(app: &Shared, k: &str) {
     let text = app.borrow().ui.get_quick_text().to_string();
     let n = {
         let a = app.borrow();
-        quick::parse(&text, civil_now(&a), &lists_named(&a), default_due(&a), &[]).alts.len()
+        // Only two alternatives are shown as chips.
+        quick::parse(&text, civil_now(&a), &lists_named(&a), default_due(&a), &[]).alts.len().min(2)
     };
     if n == 0 {
         return;
@@ -1700,6 +1819,7 @@ fn key(app: &Shared, k: &str) -> bool {
             {
                 let mut a = app.borrow_mut();
                 a.sel.clear();
+                a.anchor = None;
             }
             view::mark(app);
             view::render(app);
@@ -1762,7 +1882,13 @@ fn row_act(app: &Shared, act: &str, id: &str) {
                 open_detail(app, id);
             }
         }
-        "check" => check(app, id),
+        "check" => {
+            if app.borrow().store.get(id).is_some() {
+                check(app, id);
+            } else {
+                restore_record(app, id);
+            }
+        }
         "toggle-done" => {
             if let Some(l) = id.strip_prefix("done:") {
                 toggle_done_group(app, l);
@@ -1787,10 +1913,26 @@ fn row_act(app: &Shared, act: &str, id: &str) {
 
 // ---------------------------------------------------------------- inbox, beat
 
+/// Another app's request comes first: pages, search, move mode and
+/// pop-ups are put away.
+fn to_front(app: &Shared) {
+    if app.borrow().ui.get_page() != "" {
+        app.borrow().ui.set_page(SharedString::new());
+    }
+    if app.borrow().moving.is_some() {
+        end_move(app);
+    }
+    if app.borrow().search.is_some() {
+        search_end(app);
+    }
+    let _ = app.borrow().ui.invoke_close_popups();
+}
+
 fn open_task(app: &Shared, occ: &str) {
-    let (id, due) = match occ.split_once('@') {
-        Some((i, d)) => (i.to_string(), Due::parse(d)),
-        None => (occ.to_string(), None),
+    // The last `@` only, and only before a date (CONTRACT §2).
+    let (id, due) = match glasslet_shell::id::split(occ) {
+        (i, Some(d)) => (i.to_string(), Due::parse(d)),
+        (i, None) => (i.to_string(), None),
     };
     let found = {
         let mut a = app.borrow_mut();
@@ -1827,10 +1969,12 @@ fn inbox(app: &Shared) {
             "quit" => quit(app),
             "open" => {
                 show(app);
+                to_front(app);
                 open_task(app, &s("id"));
             }
             "new" => {
                 show(app);
+                to_front(app);
                 let mut text = s("title");
                 let due = s("due");
                 if !due.is_empty() {
@@ -1838,7 +1982,13 @@ fn inbox(app: &Shared) {
                 }
                 let list = s("list");
                 if !list.is_empty() {
-                    text = format!("{text} @{list}");
+                    // The list by id or name is shown (a name may hold spaces,
+                    // which `@name` cannot); an unknown one becomes `@name`.
+                    let known = app.borrow().store.lists.iter().find(|e| e.list.id == list || e.list.name == list).map(|e| e.list.id.clone());
+                    match known {
+                        Some(l) => go(app, Where::List(l)),
+                        None => text = format!("{text} @{}", list.split_whitespace().collect::<Vec<_>>().join("_")),
+                    }
                 }
                 app.borrow().ui.set_quick_text(text.trim().into());
                 quick_edited(app, text.trim());
@@ -1898,7 +2048,24 @@ fn beat(app: &Shared) {
     if d != app.borrow().last_day {
         app.borrow_mut().last_day = d;
         view::refresh(app);
+        view::fill_detail(app);
+        // Quick add's "Today" chip is a new day too.
+        let qt = app.borrow().ui.get_quick_text();
+        quick_edited(app, &qt);
+    } else {
+        // A timed due passed while open: it is overdue now (§16).
+        let now = now_ms();
+        let passed = {
+            let a = app.borrow();
+            let prev = a.last_beat;
+            a.store.lists.iter().flat_map(|e| e.list.items.iter()).any(|t0| !t0.done && t0.due.is_some_and(|d| d.time.is_some() && !d.overdue(prev, &a.store.zone) && d.overdue(now, &a.store.zone)))
+        };
+        if passed {
+            view::refresh(app);
+            view::fill_detail(app);
+        }
     }
+    app.borrow_mut().last_beat = now_ms();
 }
 
 fn show(app: &Shared) {
@@ -1952,6 +2119,18 @@ fn apply_on_top(w: &slint::Window, on: bool) {
 fn confirm_chose(app: &Shared, yes: bool) {
     let c = std::mem::take(&mut app.borrow_mut().confirm);
     app.borrow().ui.set_confirm_id(SharedString::new());
+    if c.starts_with("detail:") {
+        // Read the new text first: then the write of what was typed goes over it.
+        app.borrow_mut().store.reload();
+        if yes {
+            flush_detail(app);
+        } else {
+            app.borrow_mut().detail_dirty.clear();
+        }
+        view::refresh(app);
+        view::fill_detail(app);
+        return;
+    }
     if !yes {
         refocus(app);
         return;
@@ -1970,6 +2149,7 @@ fn confirm_chose(app: &Shared, yes: bool) {
         };
         let r = app.borrow_mut().store.clear_finished(l, now_ms());
         match r {
+            Ok(0) => app.borrow_mut().toast(t("No finished tasks"), 0, ""),
             Ok(n) => {
                 let mut a = app.borrow_mut();
                 a.push_step(Step { undo: ids.iter().map(|i| Op::Restore(i.clone())).collect(), redo: ids.iter().map(|i| Op::Delete(i.clone())).collect() });
@@ -2066,6 +2246,9 @@ fn wire(app: &Shared) {
     on!(on_row_pick, |app, id, c, s| { pick(&app, &id, c, s) });
     on!(on_row_act, |app, a0, id| { row_act(&app, &a0, &id) });
     on!(on_row_menu, |app, id, x, y| {
+        if !is_task_row(&app.borrow(), &id) {
+            return;
+        }
         // A right click on a picked row acts on the whole selection (UI-CHECKLIST §2).
         let picked = app.borrow().sel.contains(id.as_str());
         if !picked {
@@ -2224,7 +2407,8 @@ fn main() -> Result<(), slint::PlatformError> {
     ui.set_motion(settings.motion);
     ui.set_on_top(win.on_top);
     if let Some((w, h)) = win.size {
-        ui.window().set_size(slint::PhysicalSize::new(w, h));
+        // geometry() keeps the logical size; physical would shrink it on HiDPI.
+        ui.window().set_size(slint::LogicalSize::new(w as f32, h as f32));
     }
     let at = match vs.at.split_once(':') {
         Some(("v", v)) => View::parse(v).map(Where::View),
@@ -2281,6 +2465,7 @@ fn main() -> Result<(), slint::PlatformError> {
             retry_at: 0,
             mover: Mover::default(),
             last_day: today,
+            last_beat: now_ms(),
             slide_seq: 0,
             quick_alt: None,
             quick_no_default: false,
@@ -2326,6 +2511,7 @@ fn main() -> Result<(), slint::PlatformError> {
     {
         let ui = app.borrow().ui.clone_strong();
         let weak = ui.as_weak();
+        let wapp = Rc::downgrade(&app);
         let on_top = app.borrow().win.on_top;
         slint::Timer::single_shot(Duration::from_millis(30), move || {
             if let Some(ui) = weak.upgrade() {
@@ -2338,6 +2524,11 @@ fn main() -> Result<(), slint::PlatformError> {
                 }
                 ui.invoke_focus_keys();
             }
+            // Commands left from before this start (and this start's own,
+            // like --new), after the focus above so a field keeps it.
+            if let Some(app) = wapp.upgrade() {
+                inbox(&app);
+            }
         });
     }
     if std::env::var_os("GLASSLET_TODO_PERF").is_some() {
@@ -2347,8 +2538,6 @@ fn main() -> Result<(), slint::PlatformError> {
     if !first.contains("\"cmd\":\"show\"") {
         let _ = glasslet_shell::instance::send(&roots.state, &first);
     }
-    // Commands left from before this start.
-    inbox(&app);
     let timer = slint::Timer::default();
     {
         let weak = Rc::downgrade(&app);

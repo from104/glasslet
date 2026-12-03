@@ -1,0 +1,36 @@
+// Phase-0 spike screen: glasslet-ui's hand-drawn parts, to see whether
+// TalkBack / Switch Access / Voice Access and Korean IME reach them.
+import { Look } from "@glasslet-ui/base.slint";
+import { SmallButton } from "@glasslet-ui/shell.slint";
+import { Chip, Switch } from "@glasslet-ui/time.slint";
+import { SearchField } from "@glasslet-ui/glass.slint";
+
+export component AppWindow inherits Window {
+    in-out property <string> status: "ready";
+    in-out property <int> taps;
+    in-out property <bool> sw;
+    background: Look.light ? #f4f4f6 : #1c1d22;
+    VerticalLayout {
+        padding: 24px;
+        spacing: 16px;
+        Text { text: "Glasslet spike0"; font-size: 22px; color: Look.fg; accessible-role: text; }
+        Text { text: root.status; color: Look.fg; }
+        SmallButton { text: "Tap me (" + root.taps + ")"; clicked => { root.taps += 1; root.status = "tapped " + root.taps; } }
+        Chip { text: "Chip"; on: root.sw; clicked => { root.sw = !root.sw; } }
+        Switch { spoken: "Switch"; on: root.sw; toggled => { root.sw = !root.sw; } }
+        SearchField { placeholder: "한글 입력 시험"; edited(t) => { root.status = "typed: " + t; } }
+        Rectangle {
+            height: 160px;
+            border-width: 1px;
+            border-color: Look.fg.with-alpha(0.3);
+            TextInput {
+                x: 8px; y: 8px; width: parent.width - 16px; height: parent.height - 16px;
+                single-line: false;
+                wrap: word-wrap;
+                color: Look.fg;
+                accessible-label: "memo body";
+                edited => { root.status = "body " + self.text.character-count + " chars"; }
+            }
+        }
+    }
+}

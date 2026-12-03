@@ -71,4 +71,22 @@ mod tests {
         assert!(s.put_aside(&copy).is_err());
         let _ = fs::remove_dir_all(&p);
     }
+
+    #[test]
+    fn a_kept_index_finds_what_search_finds_and_follows_edits() {
+        let p = std::env::temp_dir().join(format!("glasslet-todo-index-{}", glasslet_shell::id::new()));
+        let mut s = Store::load(Roots::under(&p));
+        let now = 1_000;
+        let a = s.create(None, crate::NewTask { title: "보고서 쓰기".into(), tags: vec!["업무".into()], ..Default::default() }, now).unwrap();
+        s.create(None, crate::NewTask { title: "장보기".into(), note: "우유 보고".into(), ..Default::default() }, now).unwrap();
+        let mut ix = crate::search::Index::default();
+        for q in ["ㅂㄱㅅ", "보고", "#업무", "우유", ""] {
+            assert_eq!(s.search(q, now), s.search_in(q, now, &mut ix), "{q}");
+        }
+        assert_eq!(ix.len(), 2);
+        s.edit(&a, &crate::Change { title: Some("회의록".into()), ..Default::default() }, now + 1).unwrap();
+        assert!(s.search_in("ㅂㄱㅅ", now, &mut ix).iter().all(|h| s.task_of(h.row).unwrap().id != a));
+        assert_eq!(s.search_in("회의", now, &mut ix).len(), 1);
+        let _ = fs::remove_dir_all(&p);
+    }
 }

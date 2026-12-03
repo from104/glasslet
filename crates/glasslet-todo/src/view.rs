@@ -213,7 +213,7 @@ pub fn build(app: &mut App) -> Vec<Built> {
         })
         .collect();
     if let Some(q) = app.search.clone() {
-        let hits = app.store.search(&q, now);
+        let hits = app.store.search_in(&q, now, &mut app.search_index);
         let mut done_head = false;
         for h in hits.iter().take(500) {
             if h.done && !done_head {

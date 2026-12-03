@@ -90,6 +90,7 @@ pub struct App {
     pub clock_state: PathBuf,
     pub at: Where,
     pub search: Option<String>,
+    pub search_index: glasslet_todo_core::search::Index,
     pub built: Vec<Built>,
     pub rows: Rc<VecModel<TaskRow>>,
     pub replace_rows: Cell<bool>,
@@ -602,8 +603,12 @@ fn go(app: &Shared, to: Where) {
     }
     let qt = app.borrow().ui.get_quick_text();
     quick_edited(app, &qt);
+    let t0 = std::time::Instant::now();
     view::refresh(app);
     step_cursor(app, 1, false);
+    if std::env::var_os("GLASSLET_TODO_PERF").is_some() {
+        eprintln!("glasslet-todo: view {:?} {:?}", app.borrow().at, t0.elapsed());
+    }
 }
 
 fn side_pick(app: &Shared, id: &str) {
@@ -2231,6 +2236,7 @@ fn main() -> Result<(), slint::PlatformError> {
             clock_state,
             at,
             search: None,
+            search_index: Default::default(),
             built: Vec::new(),
             rows,
             replace_rows: Cell::new(true),

@@ -4,7 +4,9 @@
 //! `완료`/`done` (finished only), `지남`/`overdue` (overdue only). Old
 //! finished tasks are found when `.done.json` files are loaded.
 
-use glasslet_memo_core::search::find;
+use std::collections::HashMap;
+
+use glasslet_memo_core::search::{Prepared, find, find_prepared};
 
 use crate::model::Task;
 use crate::quick::match_list;
@@ -52,18 +54,67 @@ fn filter(store: &Store, query: &str) -> Filter {
     f
 }
 
-fn score(t: &Task, text: &str) -> Option<i32> {
+/// Each task's search text made ready once (lower case, 초성) and kept
+/// between keystrokes by the app; an entry is made again when the task's
+/// text changes (TODO-DESIGN §16: one search character < 16 ms).
+#[derive(Default)]
+pub struct Index {
+    map: HashMap<String, Entry>,
+}
+
+struct Entry {
+    sum: u64,
+    title: Prepared,
+    tags: Option<Prepared>,
+    note: Option<Prepared>,
+}
+
+impl Index {
+    fn entry(&mut self, t: &Task) -> &Entry {
+        use std::hash::{Hash, Hasher};
+        let mut h = std::collections::hash_map::DefaultHasher::new();
+        (&t.title, &t.tags, &t.note).hash(&mut h);
+        let sum = h.finish();
+        let stale = self.map.get(&t.id).is_none_or(|e| e.sum != sum);
+        if stale {
+            let e = Entry {
+                sum,
+                title: Prepared::new(&t.title),
+                tags: (!t.tags.is_empty()).then(|| Prepared::new(&t.tags.join(" "))),
+                note: (!t.note.is_empty()).then(|| Prepared::new(&t.note)),
+            };
+            self.map.insert(t.id.clone(), e);
+        }
+        &self.map[&t.id]
+    }
+
+    /// How many tasks are prepared.
+    pub fn len(&self) -> usize {
+        self.map.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.map.is_empty()
+    }
+}
+
+fn score(e: &Entry, text: &str) -> Option<i32> {
     if text.is_empty() {
         return Some(0);
     }
-    let a = find(&t.title, text).map(|x| x.score * 3);
-    let b = if t.tags.is_empty() { None } else { find(&t.tags.join(" "), text).map(|x| x.score * 2) };
-    let c = if t.note.is_empty() { None } else { find(&t.note, text).map(|x| x.score) };
+    let a = find_prepared(&e.title, text).map(|x| x.score * 3);
+    let b = e.tags.as_ref().and_then(|p| find_prepared(p, text)).map(|x| x.score * 2);
+    let c = e.note.as_ref().and_then(|p| find_prepared(p, text)).map(|x| x.score);
     [a, b, c].into_iter().flatten().max()
 }
 
 impl Store {
     pub fn search(&self, query: &str, now: i64) -> Vec<Hit> {
+        self.search_in(query, now, &mut Index::default())
+    }
+
+    /// [`Store::search`] with prepared text kept in `index` (the app's).
+    pub fn search_in(&self, query: &str, now: i64, index: &mut Index) -> Vec<Hit> {
         let f = filter(self, query);
         let mut hits = Vec::new();
         for (li, at, t) in self.all_tasks() {
@@ -76,7 +127,7 @@ impl Store {
             {
                 continue;
             }
-            if let Some(s) = score(t, &f.text) {
+            if let Some(s) = score(index.entry(t), &f.text) {
                 hits.push(Hit { row: Row { list: li, at }, score: s, done: t.done });
             }
         }

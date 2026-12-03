@@ -1,0 +1,109 @@
+//! Calls into `io.github.from104.glasslet.Helper` (mobile/shared/android),
+//! which each app's Gradle build compiles in. Loaded through the activity's
+//! class loader: `FindClass` on a native thread sees only system classes.
+use jni::JavaVM;
+use jni::objects::{JObject, JString, JValue};
+
+const HELPER: &str = "io.github.from104.glasslet.Helper";
+
+fn with_env<R>(f: impl FnOnce(&mut jni::JNIEnv, &JObject, &JObject) -> jni::errors::Result<R>) -> Option<R> {
+    let app = crate::app()?;
+    let vm = unsafe { JavaVM::from_raw(app.vm_as_ptr() as _) }.ok()?;
+    let mut env = vm.attach_current_thread().ok()?;
+    let activity = unsafe { JObject::from_raw(app.activity_as_ptr() as _) };
+    let out = (|| {
+        let loader = env.call_method(&activity, "getClassLoader", "()Ljava/lang/ClassLoader;", &[])?.l()?;
+        let name = env.new_string(HELPER)?;
+        let class = env.call_method(&loader, "loadClass", "(Ljava/lang/String;)Ljava/lang/Class;", &[JValue::Object(&name)])?.l()?;
+        f(&mut env, &activity, &class)
+    })();
+    if out.is_err() && env.exception_check().unwrap_or(false) {
+        let _ = env.exception_describe();
+        let _ = env.exception_clear();
+    }
+    // The activity reference is borrowed from android-activity: do not free it.
+    std::mem::forget(activity);
+    match out {
+        Ok(r) => Some(r),
+        Err(e) => {
+            log::warn!("java call failed: {e}");
+            None
+        }
+    }
+}
+
+
+/// Puts text on the clipboard.
+pub fn set_clipboard(text: &str) -> bool {
+    with_env(|env, act, class| {
+        let s = env.new_string(text)?;
+        let class = jni::objects::JClass::from(env.new_local_ref(class)?);
+        env.call_static_method(class, "setClipboard", "(Landroid/app/Activity;Ljava/lang/String;)Z", &[JValue::Object(act), JValue::Object(&s)])?.z()
+    })
+    .unwrap_or(false)
+}
+
+/// The clipboard's text, if any (only while the app has focus).
+pub fn clipboard() -> Option<String> {
+    with_env(|env, act, class| {
+        let class = jni::objects::JClass::from(env.new_local_ref(class)?);
+        let v = env.call_static_method(class, "getClipboard", "(Landroid/app/Activity;)Ljava/lang/String;", &[JValue::Object(act)])?.l()?;
+        if v.is_null() {
+            return Ok(None);
+        }
+        let s: String = env.get_string(&JString::from(v))?.into();
+        Ok(Some(s))
+    })
+    .flatten()
+}
+
+fn act_str(method: &str, a: &str) {
+    with_env(|env, act, class| {
+        let s = env.new_string(a)?;
+        let class = jni::objects::JClass::from(env.new_local_ref(class)?);
+        env.call_static_method(class, method, "(Landroid/app/Activity;Ljava/lang/String;)V", &[JValue::Object(act), JValue::Object(&s)])?;
+        Ok(())
+    });
+}
+
+/// A short tap feel: 0 light (a key), 1 medium (copy, paste).
+pub fn haptic(strength: i32) {
+    with_env(|env, act, class| {
+        let class = jni::objects::JClass::from(env.new_local_ref(class)?);
+        env.call_static_method(class, "haptic", "(Landroid/app/Activity;I)V", &[JValue::Object(act), JValue::Int(strength)])?;
+        Ok(())
+    });
+}
+
+/// Opens a web address in the browser.
+pub fn open_url(url: &str) {
+    act_str("openUrl", url);
+}
+
+/// The system share sheet with `text` (and a file name for apps that save it).
+pub fn share_text(name: &str, text: &str) {
+    with_env(|env, act, class| {
+        let n = env.new_string(name)?;
+        let s = env.new_string(text)?;
+        let class = jni::objects::JClass::from(env.new_local_ref(class)?);
+        env.call_static_method(class, "shareText", "(Landroid/app/Activity;Ljava/lang/String;Ljava/lang/String;)V", &[JValue::Object(act), JValue::Object(&n), JValue::Object(&s)])?;
+        Ok(())
+    });
+}
+
+/// QCalc: portrait on phones; tablets turn freely.
+pub fn portrait_on_phones() {
+    with_env(|env, act, class| {
+        let class = jni::objects::JClass::from(env.new_local_ref(class)?);
+        env.call_static_method(class, "portraitOnPhones", "(Landroid/app/Activity;)V", &[JValue::Object(act)])?;
+        Ok(())
+    });
+}
+
+/// The phone is in its dark theme now.
+pub fn is_night() -> Option<bool> {
+    with_env(|env, act, class| {
+        let class = jni::objects::JClass::from(env.new_local_ref(class)?);
+        env.call_static_method(class, "isNight", "(Landroid/app/Activity;)Z", &[JValue::Object(act)])?.z()
+    })
+}

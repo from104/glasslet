@@ -1,5 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- Currency rates (only in currency mode, at most every 12 hours). -->
+    <uses-permission android:name="android.permission.INTERNET" />
     <application android:label="Glasslet Calc" android:icon="@mipmap/ic_launcher"
         android:hasCode="true" android:enableOnBackInvokedCallback="true"
         android:theme="@android:style/Theme.DeviceDefault.NoActionBar">

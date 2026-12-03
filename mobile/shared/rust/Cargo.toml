@@ -1,0 +1,14 @@
+# What every Glasslet Android app shares (MOBILE-DESIGN §3.1): the Hangul
+# font fallback, Java calls (clipboard, haptics, share, links, orientation)
+# and the app's folders. Built inside each app's workspace, so it takes
+# that app's Slint (the pinned upstream a11y series for now).
+[package]
+name = "glasslet-mobile-shell"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+slint = { git = "https://github.com/fidderr/slint", rev = "4cffa749dc", default-features = false, features = ["std", "backend-android-activity-06", "unstable-fontique-013"] }
+jni = "0.21"
+log = "0.4"

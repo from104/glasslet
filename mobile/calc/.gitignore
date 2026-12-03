@@ -1,4 +1,4 @@
-rust/target/
+rust/target*/
 android/.gradle/
 android/app/build/
 android/build/

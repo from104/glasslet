@@ -1,10 +1,11 @@
-# Glasslet Calc for Android, first cut (MOBILE-DESIGN; 기현님 asked for Calc
-# first, 2026-12-04). Its own workspace: it builds Slint from the pinned
+# Glasslet Calc for Android. The app is the desktop's own main.rs and
+# app.slint (crates/glasslet-calc), built for the phone: platform.rs there
+# holds what differs. Its own workspace: Slint comes from the pinned
 # upstream Android accessibility series (fidderr/slint 4cffa749dc, approved
-# by 기현님 for phase 0), not the desktop's vendored 1.19.1.
+# by 기현님), not the desktop's vendored 1.19.1.
 [package]
 name = "glasslet-calc-mobile"
-version = "0.1.0"
+version = "0.3.0"
 edition = "2024"
 publish = false
 
@@ -14,9 +15,14 @@ crate-type = ["cdylib"]
 
 [dependencies]
 glasslet-calc-core = { path = "../../../crates/glasslet-calc-core" }
+glasslet-shell = { path = "../../../crates/glasslet-shell", default-features = false }
 glasslet-ui = { path = "../../../crates/glasslet-ui" }
+glasslet-mobile-shell = { path = "../../shared/rust" }
 slint = { git = "https://github.com/fidderr/slint", rev = "4cffa749dc", default-features = false, features = ["std", "compat-1-2", "accessibility", "backend-android-activity-06", "unstable-fontique-013"] }
-serde_json = { version = "1", default-features = false, features = ["std"] }
+serde_json = { version = "1.0.154", default-features = false, features = ["std"] }
+# Currency rates over rustls (Android apps have no system OpenSSL).
+ureq = { version = "3.5.2", default-features = false, features = ["rustls"] }
+libc = "0.2"
 log = "0.4"
 android_logger = "0.15"
 

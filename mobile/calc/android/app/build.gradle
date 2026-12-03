@@ -6,12 +6,14 @@ android {
         applicationId "io.github.from104.glasslet.calc"
         minSdk 30
         targetSdk 36
-        versionCode 1
-        versionName "0.1.0"
+        versionCode 2
+        versionName "0.3.0"
     }
     // Test builds: the debug key. Releases switch to the shared release key
     // (MOBILE-DESIGN D14), which means uninstalling the test build first.
     buildTypes { release { signingConfig signingConfigs.debug } }
     // Compressed .so: about half the download (MOBILE-DESIGN §13.1).
     packaging { jniLibs { useLegacyPackaging true } }
+    // Java calls every Glasslet app shares (glasslet-mobile-shell java.rs).
+    sourceSets { main { java.srcDirs += ["../../../shared/android/java"] } }
 }

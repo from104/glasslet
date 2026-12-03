@@ -1,0 +1,41 @@
+//! Shared Android plumbing for the Glasslet apps.
+//!
+//! Call [`init`] first in `android_main`, before Slint starts: it keeps the
+//! activity for the Java calls and points the Suite's config folder at the
+//! app's private files (`GLASSLET_CONFIG_DIR`, read by glasslet-shell).
+pub mod hangul_font;
+pub mod java;
+
+use slint::android::AndroidApp;
+use std::sync::OnceLock;
+
+static APP: OnceLock<AndroidApp> = OnceLock::new();
+
+pub fn init(app: &AndroidApp) {
+    let _ = APP.set(app.clone());
+    // Before any thread starts, so setting the variables is sound.
+    if let Some(dir) = app.internal_data_path() {
+        unsafe { std::env::set_var("GLASSLET_CONFIG_DIR", &dir) };
+    }
+    // The phone's language where the apps look for it on Linux ("system").
+    if let Some(lang) = app.config().language() {
+        let country = app.config().country().unwrap_or_default();
+        unsafe { std::env::set_var("LANG", format!("{lang}_{country}.UTF-8")) };
+    }
+}
+
+pub fn app() -> Option<&'static AndroidApp> {
+    APP.get()
+}
+
+/// The app's language from the system ("ko", "en", …).
+pub fn language() -> Option<String> {
+    APP.get()?.config().language()
+}
+
+/// The phone is in its dark theme (None before `init`). Asks Java: the
+/// native configuration android-activity keeps does not follow a theme
+/// change while the app runs.
+pub fn system_dark() -> Option<bool> {
+    java::is_night()
+}

@@ -1,0 +1,334 @@
+// Glasslet Calc on a phone: the desktop's glass keys (GlassKey) on a
+// touch layout. The view only shows state and sends key ids; Rust runs
+// glasslet-calc-core (CLAUDE.md "Logic only in glasslet-calc-core").
+import { Look, Tints, Tint, Motion, Ease, GlassPanel, Icons } from "@glasslet-ui/shell.slint";
+import { Icon } from "@glasslet-ui/pages.slint";
+import { Palette } from "std-widgets.slint";
+import { GlassKey, KeyDef } from "@calc-ui/parts.slint";
+
+export struct Rec {
+    id: int,
+    expr: string,
+    result: string,
+}
+
+export global Txt {
+    in property <string> standard: "Standard";
+    in property <string> radix: "Programmer";
+    in property <string> history: "History";
+    in property <string> no-history: "No history";
+    in property <string> clear-history: "Clear history";
+    in property <string> back: "Back";
+    in property <string> memory: "Memory ";
+    in property <string> from: "From";
+    in property <string> to: "To";
+    in property <string> swap: "Swap bases";
+    in property <string> use-result: "Use this result";
+}
+
+// A flat pill on the glass (mode tabs, base pickers, bar buttons).
+component Pill inherits Rectangle {
+    in property <string> text;
+    // An SVG path from Icons (emoji and rare symbols are boxes on phones).
+    in property <string> icon;
+    in property <string> spoken: text;
+    in property <bool> on;
+    in property <color> accent;
+    callback clicked;
+    min-height: 44px;
+    min-width: 44px;
+    border-radius: self.height / 2;
+    background: on ? accent.with-alpha(0.35) : Look.fg.with-alpha(touch.pressed ? 0.16 : 0.07);
+    border-width: 1px;
+    border-color: on ? accent.with-alpha(0.6) : Look.fg.with-alpha(0.12);
+    accessible-role: button;
+    accessible-label: spoken;
+    accessible-checked: on;
+    accessible-action-default => { root.clicked(); }
+    animate background { duration: Motion.hover; }
+    HorizontalLayout {
+        padding-left: root.text != "" ? 16px : 10px;
+        padding-right: root.text != "" ? 16px : 10px;
+        spacing: 6px;
+        alignment: center;
+        if root.icon != "": Icon {
+            d: root.icon;
+            width: 22px;
+            height: 22px;
+            y: (parent.height - self.height) / 2;
+        }
+        if root.text != "": Text {
+            text: root.text;
+            color: Look.fg.with-alpha(0.92);
+            font-size: 15px;
+            vertical-alignment: center;
+        }
+    }
+    touch := TouchArea { clicked => { root.clicked(); } }
+}
+
+export component AppWindow inherits Window {
+    // Display
+    in property <string> expr;
+    in property <string> value;
+    in property <string> prefix;
+    in property <string> suffix;
+    in property <string> sub-value;
+    in property <string> sub-suffix;
+    in property <string> memory;
+    in property <string> notice;
+    // Mode: "calc" or "radix"; bases for the programmer mode.
+    in property <string> mode: "calc";
+    in property <string> src-label;
+    in property <string> tgt-label;
+    // Keys
+    in property <[KeyDef]> keys;
+    in property <bool> shifted;
+    // History, newest first
+    in property <[Rec]> records;
+    in-out property <bool> history-open;
+    in property <int> tint: 4;
+
+    callback press(string);
+    callback use-record(int);
+
+    property <Tint> t: Tints.all[root.tint];
+    property <color> accent: t.accent;
+    // Room the system bars and the keyboard take (edge-to-edge, API 35+).
+    property <length> pad-top: self.safe-area-insets.top;
+    property <length> pad-bottom: self.safe-area-insets.bottom;
+
+    title: "Glasslet Calc";
+    background: Look.light ? #f4f1ea : #15131c;
+    // Follow the phone's dark mode, also when it changes while open.
+    property <bool> system-light: Palette.color-scheme == ColorScheme.light;
+    changed system-light => { Look.system-light = self.system-light; }
+    init => {
+        Look.system-light = self.system-light;
+        fs.focus();
+    }
+
+    GlassPanel {
+        tint: root.t;
+        glass-alpha: 1;
+        border-radius: 0;
+        border-width: 0;
+    }
+
+    fs := FocusScope {
+        // Android's back key closes the history first, then the app.
+        key-pressed(e) => {
+            if (e.text == Key.Back && root.history-open) {
+                root.history-open = false;
+                return accept;
+            }
+            return reject;
+        }
+
+        VerticalLayout {
+            padding-left: 12px + root.safe-area-insets.left;
+            padding-right: 12px + root.safe-area-insets.right;
+            padding-top: 8px + root.pad-top;
+            padding-bottom: 12px + root.pad-bottom;
+            spacing: 10px;
+
+            // Mode tabs and the history button
+            HorizontalLayout {
+                spacing: 8px;
+                Pill {
+                    icon: Icons.calc;
+                    text: Txt.standard;
+                    on: root.mode == "calc";
+                    accent: root.accent;
+                    clicked => { root.press("mode:calc"); }
+                }
+                Pill {
+                    icon: Icons.radix;
+                    text: Txt.radix;
+                    on: root.mode == "radix";
+                    accent: root.accent;
+                    clicked => { root.press("mode:radix"); }
+                }
+                Rectangle { horizontal-stretch: 1; }
+                Pill {
+                    icon: Icons.history;
+                    spoken: Txt.history;
+                    on: root.history-open;
+                    accent: root.accent;
+                    clicked => { root.history-open = !root.history-open; }
+                }
+            }
+
+            // The display
+            Rectangle {
+                vertical-stretch: 1;
+                min-height: 120px;
+                border-radius: 22px;
+                background: Look.fg.with-alpha(0.06);
+                border-width: 1px;
+                border-color: Look.fg.with-alpha(0.12);
+                accessible-role: text;
+                accessible-label: root.expr + " " + root.prefix + root.value + root.suffix;
+
+                VerticalLayout {
+                    padding: 16px;
+                    spacing: 4px;
+                    alignment: end;
+                    HorizontalLayout {
+                        if root.memory != "": Text {
+                            text: "M " + root.memory;
+                            color: root.accent;
+                            font-size: 14px;
+                            accessible-label: Txt.memory + root.memory;
+                        }
+                        Text {
+                            horizontal-stretch: 1;
+                            text: root.notice != "" ? root.notice : root.expr;
+                            color: root.notice != "" ? Look.danger-ink : Look.fg.with-alpha(0.6);
+                            font-size: 18px;
+                            horizontal-alignment: right;
+                            overflow: elide;
+                        }
+                    }
+                    Text {
+                        text: root.prefix + root.value + root.suffix;
+                        color: Look.fg;
+                        // Shrinks for long numbers so the whole value stays visible.
+                        // Steps by length, not by width: a width here makes a binding loop.
+                        property <int> n: (root.prefix + root.value + root.suffix).character-count;
+                        font-size: self.n <= 9 ? 56px : self.n <= 12 ? 44px : self.n <= 16 ? 34px : 26px;
+                        font-weight: 300;
+                        horizontal-alignment: right;
+                        wrap: char-wrap;
+                    }
+                    if root.mode == "radix": Text {
+                        text: root.sub-value + root.sub-suffix;
+                        color: Look.fg.with-alpha(0.7);
+                        font-size: 18px;
+                        horizontal-alignment: right;
+                        wrap: char-wrap;
+                    }
+                }
+            }
+
+            // Programmer mode: the typing base and the shown base
+            if root.mode == "radix": HorizontalLayout {
+                spacing: 8px;
+                Pill {
+                    horizontal-stretch: 1;
+                    text: Txt.from + " " + root.src-label;
+                    accent: root.accent;
+                    clicked => { root.press("radix-src"); }
+                }
+                Pill {
+                    icon: Icons.swap;
+                    spoken: Txt.swap;
+                    accent: root.accent;
+                    clicked => { root.press("radix-swap"); }
+                }
+                Pill {
+                    horizontal-stretch: 1;
+                    text: Txt.to + " " + root.tgt-label;
+                    accent: root.accent;
+                    clicked => { root.press("radix-tgt"); }
+                }
+            }
+
+            // The keypad: 4 × 6 glass keys. Long press runs the shift function.
+            pad := Rectangle {
+                vertical-stretch: 2;
+                min-height: 300px;
+                property <length> gap: 8px;
+                property <length> cw: (self.width - 3 * self.gap) / 4;
+                property <length> ch: (self.height - 5 * self.gap) / 6;
+                for def[i] in root.keys: GlassKey {
+                    def: def;
+                    accent: root.accent;
+                    lit: root.shifted;
+                    x: Math.mod(i, 4) * (pad.cw + pad.gap);
+                    y: Math.floor(i / 4) * (pad.ch + pad.gap);
+                    width: pad.cw;
+                    height: pad.ch;
+                    clicked(id) => { root.press(id); }
+                    long-pressed(id) => { root.press("long:" + id); }
+                }
+            }
+        }
+    }
+
+    // History over the keys
+    if root.history-open: Rectangle {
+        background: Look.light ? #f4f1ea : #15131c;
+        TouchArea { }
+        VerticalLayout {
+            padding-left: 12px + root.safe-area-insets.left;
+            padding-right: 12px + root.safe-area-insets.right;
+            padding-top: 8px + root.pad-top;
+            padding-bottom: 12px + root.pad-bottom;
+            spacing: 10px;
+            HorizontalLayout {
+                spacing: 8px;
+                Pill {
+                    icon: Icons.back;
+                    spoken: Txt.back;
+                    accent: root.accent;
+                    clicked => { root.history-open = false; }
+                }
+                Text {
+                    text: Txt.history;
+                    color: Look.fg;
+                    font-size: 20px;
+                    vertical-alignment: center;
+                    horizontal-stretch: 1;
+                }
+                if root.records.length > 0: Pill {
+                    icon: Icons.delete;
+                    spoken: Txt.clear-history;
+                    accent: root.accent;
+                    clicked => { root.press("clear-history"); }
+                }
+            }
+            if root.records.length == 0: Text {
+                vertical-stretch: 1;
+                text: Txt.no-history;
+                color: Look.fg.with-alpha(0.6);
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+            if root.records.length > 0: Flickable {
+                vertical-stretch: 1;
+                VerticalLayout {
+                    alignment: start;
+                    spacing: 6px;
+                    for r in root.records: Rectangle {
+                        min-height: 56px;
+                        border-radius: 14px;
+                        background: Look.fg.with-alpha(rt.pressed ? 0.14 : 0.06);
+                        accessible-role: button;
+                        accessible-label: r.expr + " = " + r.result;
+                        accessible-description: Txt.use-result;
+                        accessible-action-default => { root.use-record(r.id); }
+                        VerticalLayout {
+                            padding: 10px;
+                            Text {
+                                text: r.expr;
+                                color: Look.fg.with-alpha(0.6);
+                                font-size: 14px;
+                                horizontal-alignment: right;
+                                wrap: char-wrap;
+                            }
+                            Text {
+                                text: "= " + r.result;
+                                color: Look.fg;
+                                font-size: 22px;
+                                horizontal-alignment: right;
+                                wrap: char-wrap;
+                            }
+                        }
+                        rt := TouchArea { clicked => { root.use-record(r.id); } }
+                    }
+                }
+            }
+        }
+    }
+}

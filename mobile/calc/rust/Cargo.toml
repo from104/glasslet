@@ -1,0 +1,33 @@
+# Glasslet Calc for Android, first cut (MOBILE-DESIGN; 기현님 asked for Calc
+# first, 2026-12-04). Its own workspace: it builds Slint from the pinned
+# upstream Android accessibility series (fidderr/slint 4cffa749dc, approved
+# by 기현님 for phase 0), not the desktop's vendored 1.19.1.
+[package]
+name = "glasslet-calc-mobile"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[lib]
+name = "glasslet_calc"
+crate-type = ["cdylib"]
+
+[dependencies]
+glasslet-calc-core = { path = "../../../crates/glasslet-calc-core" }
+glasslet-ui = { path = "../../../crates/glasslet-ui" }
+slint = { git = "https://github.com/fidderr/slint", rev = "4cffa749dc", default-features = false, features = ["std", "compat-1-2", "accessibility", "backend-android-activity-06", "unstable-fontique-013"] }
+serde_json = { version = "1", default-features = false, features = ["std"] }
+log = "0.4"
+android_logger = "0.15"
+
+[build-dependencies]
+slint-build = { git = "https://github.com/fidderr/slint", rev = "4cffa749dc" }
+
+[profile.release]
+opt-level = "s"
+lto = "fat"
+codegen-units = 1
+panic = "abort"
+strip = true
+
+[workspace]

@@ -147,6 +147,8 @@ pub struct Prefs {
     pub show_added_label: bool,
     /// Glasslet's own: each key shows its keyboard letter.
     pub key_hints: bool,
+    /// QCalc `hapticsMode`: a light buzz on keys, copy and paste (phones).
+    pub haptics: bool,
     /// The number on the display when the app closed.
     pub current: Option<String>,
     /// Glass opacity in percent (Glasslet's own).
@@ -318,6 +320,7 @@ impl Default for Prefs {
             init_panel: false,
             show_added_label: true,
             key_hints: false,
+            haptics: true,
             current: None,
             glass_opacity: 78,
             language: "system".into(),
@@ -381,6 +384,7 @@ impl Prefs {
                 ("alwaysOnTop", &mut self.always_on_top),
                 ("initPanel", &mut self.init_panel),
                 ("showButtonAddedLabel", &mut self.show_added_label),
+                ("hapticsMode", &mut self.haptics),
             ] {
                 if let Some(b) = st.get(key).and_then(Value::as_bool) {
                     *slot = b;
@@ -553,6 +557,7 @@ impl Prefs {
                 "alwaysOnTop": self.always_on_top,
                 "initPanel": self.init_panel,
                 "showButtonAddedLabel": self.show_added_label,
+                "hapticsMode": self.haptics,
                 "useSystemLocale": self.language == "system",
                 "locale": if self.language == "system" { crate::i18n::system_lang() } else { self.language.as_str() },
             },
@@ -808,6 +813,7 @@ mod tests {
             init_panel: true,
             show_added_label: false,
             key_hints: true,
+            haptics: true,
             current: Some("12.5".into()),
             glass_opacity: 65,
             language: "ko".into(),

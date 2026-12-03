@@ -455,7 +455,9 @@ export component AppWindow inherits Window {
     callback picker-chose(string);
     callback picker-star(string);
     callback picker-search(string);
-    public function open-picker() { picker.highlight = 0; picker.focus-search(); }
+    // A phone opens the list without the keyboard over it: its search box
+    // is a tap away.
+    public function open-picker() { picker.highlight = 0; if (mobile) { fs.focus(); } else { picker.focus-search(); } }
     in property <string> sub-display;
     in property <string> sub-memory;
     // Unit, currency symbol or base mark around the numbers, in the normal font.
@@ -484,6 +486,9 @@ export component AppWindow inherits Window {
     // once the size has been still for 150 ms, instead of during the freeze
     // where it would be lost. Set from Rust on Windows.
     in property <bool> settle-layout;
+    // The phone build (mobile/calc): no title bar, window buttons or
+    // dragging; the menu sits in the header band, as QCalc's phone app.
+    in property <bool> mobile;
     property <bool> wide-now: self.width >= 660px;
     property <bool> wide-settled;
     out property <bool> wide: settle-layout ? wide-settled : wide-now;
@@ -578,7 +583,21 @@ export component AppWindow inherits Window {
     property <int> menu-hi: 0;
     // QCalc MenuPanel: modes, record and settings, tips, help and about,
     // each with its shortcut.
-    property <[WindowMenuItem]> menu-items: [
+    property <[WindowMenuItem]> menu-items: mobile ? mobile-menu-items : desktop-menu-items;
+    property <[WindowMenuItem]> mobile-menu-items: [
+        { id: "mode:calc", icon: Icons.calc, label: modes.length > 0 ? modes[0].label : "", caption: Txt.cap-calc, key: "" },
+        { id: "mode:unit", icon: Icons.unit, label: modes.length > 1 ? modes[1].label : "", caption: Txt.cap-unit, key: "" },
+        { id: "mode:currency", icon: Icons.currency, label: modes.length > 2 ? modes[2].label : "", caption: Txt.cap-currency, key: "" },
+        { id: "mode:radix", icon: Icons.radix, label: modes.length > 3 ? modes[3].label : "", caption: Txt.cap-radix, key: "" },
+        { id: "mode:formula", icon: Icons.formula, label: modes.length > 4 ? modes[4].label : "", caption: Txt.cap-formula, key: "" },
+        { id: "go:record", icon: Icons.history, label: Txt.history-title, caption: Txt.cap-record, key: "", group: true },
+        { id: "go:settings", icon: Icons.settings, label: Txt.settings, caption: "", key: "" },
+        { id: "tint", icon: Icons.palette, label: Txt.change-tint + tint.name, caption: "", key: "" },
+        { id: "tips", icon: Icons.tips, label: Txt.tips, caption: Txt.cap-tips, key: "", group: true },
+        { id: "go:help", icon: Icons.help, label: Txt.help, caption: Txt.cap-help, key: "" },
+        { id: "go:about", icon: Icons.info, label: Txt.about, caption: Txt.cap-about, key: "" },
+    ];
+    property <[WindowMenuItem]> desktop-menu-items: [
         { id: "win:min", icon: Icons.minimize, label: UiTxt.minimize, caption: "", key: "" },
         { id: "win:close", icon: Icons.close, label: UiTxt.close-window, caption: "", key: "q" },
         { id: "mode:calc", icon: Icons.calc, label: modes.length > 0 ? modes[0].label : "", caption: Txt.cap-calc, key: "Ctrl-1", group: true },
@@ -610,7 +629,10 @@ export component AppWindow inherits Window {
     public function open-menu() {
         menu-open = !menu-open;
         menu-hi = 0;
-        if (menu-open) { menu-keys.focus(); } else { fs.focus(); }
+        // A phone keeps the focus in `fs`: Back reaches the window's key
+        // scopes only from a focused item (the menu's scope loses the focus
+        // while it fades in).
+        if (menu-open && !mobile) { menu-keys.focus(); } else { fs.focus(); }
     }
     function menu-pick(id: string) {
         menu-open = false;
@@ -673,479 +695,534 @@ export component AppWindow inherits Window {
     property <bool> show-page: wide || page != "";
     property <string> shown-page: page == "" ? "record" : page;
 
-    panel := GlassPanel {
-        tint: root.tint;
-        glass-alpha: root.glass-alpha;
-
-        fs := FocusScope {
-            key-pressed(event) => {
-                // Escape closes an open pop-up menu first (QCalc q-menu).
-                if (popup-open && event.text == Key.Escape) {
-                    popup-open = false;
-                    return accept;
-                }
-                // So do the glass bar and the tint list, before the page under them.
-                if ((root.glass-bar-open || root.tint-open) && event.text == Key.Escape) {
-                    root.close-popups();
-                    return accept;
-                }
-                // QCalc: Shift+Insert pastes.
-                if (event.text == Key.Insert && event.modifiers.shift) {
-                    return root.key-text(event.text + "S", event.modifiers.control, event.modifiers.alt) ? EventResult.accept : EventResult.reject;
-                }
-                if (event.text == Key.Escape && show-page && shown-page == "record" && record-list.close-fab()) {
-                    return accept;
-                }
-                // QCalc's keys on the record page scroll it.
-                if (show-page && shown-page == "record" && !event.modifiers.control && !event.modifiers.alt) {
-                    if (event.text == Key.UpArrow) { record-list.scroll-by(-50px); return accept; }
-                    if (event.text == Key.DownArrow) { record-list.scroll-by(50px); return accept; }
-                    if (event.text == Key.PageUp) { record-list.scroll-by(-400px); return accept; }
-                    if (event.text == Key.PageDown) { record-list.scroll-by(400px); return accept; }
-                    if (event.text == Key.Home) { record-list.scroll-to(true); return accept; }
-                    if (event.text == Key.End) { record-list.scroll-to(false); return accept; }
-                }
-                root.key-text(event.text,
-                    event.modifiers.control, event.modifiers.alt)
-                    ? EventResult.accept : EventResult.reject
+    // On a phone: an opaque window edge to edge; the system bars and the
+    // keyboard take their room (safe-area insets, targetSdk 35+).
+    property <length> keyboard-room: root.virtual-keyboard-size.height > 0 ? max(0px, root.height - root.virtual-keyboard-position.y) : 0px;
+    property <length> inset-top: mobile ? root.safe-area-insets.top : 0px;
+    property <length> inset-bottom: mobile ? max(root.safe-area-insets.bottom, keyboard-room) : 0px;
+    // Every overlay's own key scope sits inside this one, so Android's Back
+    // reaches it from anywhere: it closes what Escape would; with nothing
+    // open the key is not taken and the app goes.
+    back-keys := FocusScope {
+        // Never takes the focus itself: keys still go to `fs` and the rest.
+        focus-on-click: false;
+        focus-on-tab-navigation: false;
+        key-pressed(event) => {
+            if (!root.mobile || event.text != Key.Back) {
+                return reject;
             }
+            if (root.menu-open || root.glass-bar-open || root.tint-open || root.popup-open) {
+                root.close-popups();
+                fs.focus();
+                return accept;
+            }
+            if (root.tips-open) {
+                root.press("tips-close");
+                fs.focus();
+                return accept;
+            }
+            if (root.confirm-id != "") {
+                root.confirm-chose(root.confirm-id, false);
+                root.confirm-id = "";
+                fs.focus();
+                return accept;
+            }
+            if (root.picker-open) {
+                root.picker-chose("");
+                fs.focus();
+                return accept;
+            }
+            if (show-page && shown-page == "record" && record-list.close-fab()) {
+                return accept;
+            }
+            // A field being typed in (formula, a search, a memo): leave it.
+            if (!fs.has-focus) {
+                fs.focus();
+                return accept;
+            }
+            return root.key-text(Key.Escape, false, false) ? EventResult.accept : EventResult.reject;
+        }
+        panel := GlassPanel {
+            tint: root.tint;
+            glass-alpha: mobile ? 1 : root.glass-alpha;
+            border-radius: mobile ? 0px : 22px;
 
-            // Any empty part of the window moves it when dragged;
-            // keys, fields, lists and buttons above take their own presses.
-            // A press here (the title band's edges) closes the pop-ups too.
-            MoveHandle { window-width: root.width; window-height: root.height; press-down => { root.dismiss-popups(); } move-by(dx, dy, first) => { root.move-by(dx, dy, first); } }
-
-            VerticalLayout {
-                x: 0; y: 0;
-                width: parent.width;
-                height: parent.height;
-                padding: 8px;
-                padding-bottom: 12px;
-                spacing: 4px;
-
-                TitleBar {
-                    tint: root.tint;
-                    title: Txt.app-title;
-                    status: shift-locked ? Txt.lock-mark : shifted ? Txt.shift-mark : "";
-                    status-spoken: shift-locked ? Txt.shift-locked : shifted ? Txt.shift-on : "";
-                    menu-open: root.menu-open;
-                    glass-open: root.glass-bar-open;
-                    on-top: root.on-top;
-                    window-width: root.width;
-                    window-height: root.height;
-                    menu-clicked => { root.glass-bar-open = false; root.tint-open = false; root.popup-open = false; root.open-menu(); }
-                    glass-clicked => { let open = !root.glass-bar-open; root.close-popups(); root.glass-bar-open = open; }
-                    dismiss => { root.dismiss-popups(); }
-                    pin-clicked => { root.press("pin"); fs.focus(); }
-                    minimize => { root.window-minimize(); }
-                    close => { root.window-close(); }
-                    move-by(dx, dy, first) => { root.move-by(dx, dy, first); }
+            fs := FocusScope {
+                y: root.inset-top;
+                height: parent.height - root.inset-top - root.inset-bottom;
+                key-pressed(event) => {
+                    // Escape closes an open pop-up menu first (QCalc q-menu).
+                    if (popup-open && event.text == Key.Escape) {
+                        popup-open = false;
+                        return accept;
+                    }
+                    // So do the glass bar and the tint list, before the page under them.
+                    if ((root.glass-bar-open || root.tint-open) && event.text == Key.Escape) {
+                        root.close-popups();
+                        return accept;
+                    }
+                    // QCalc: Shift+Insert pastes.
+                    if (event.text == Key.Insert && event.modifiers.shift) {
+                        return root.key-text(event.text + "S", event.modifiers.control, event.modifiers.alt) ? EventResult.accept : EventResult.reject;
+                    }
+                    if (event.text == Key.Escape && show-page && shown-page == "record" && record-list.close-fab()) {
+                        return accept;
+                    }
+                    // QCalc's keys on the record page scroll it.
+                    if (show-page && shown-page == "record" && !event.modifiers.control && !event.modifiers.alt) {
+                        if (event.text == Key.UpArrow) { record-list.scroll-by(-50px); return accept; }
+                        if (event.text == Key.DownArrow) { record-list.scroll-by(50px); return accept; }
+                        if (event.text == Key.PageUp) { record-list.scroll-by(-400px); return accept; }
+                        if (event.text == Key.PageDown) { record-list.scroll-by(400px); return accept; }
+                        if (event.text == Key.Home) { record-list.scroll-to(true); return accept; }
+                        if (event.text == Key.End) { record-list.scroll-to(false); return accept; }
+                    }
+                    root.key-text(event.text,
+                        event.modifiers.control, event.modifiers.alt)
+                        ? EventResult.accept : EventResult.reject
                 }
 
-                HorizontalLayout {
-                    spacing: 0px;
+                // Any empty part of the window moves it when dragged;
+                // keys, fields, lists and buttons above take their own presses.
+                // A press here (the title band's edges) closes the pop-ups too.
+                if !mobile: MoveHandle { window-width: root.width; window-height: root.height; press-down => { root.dismiss-popups(); } move-by(dx, dy, first) => { root.move-by(dx, dy, first); } }
 
-                    // ---- the calculator ------------------------------------
-                    calc-pane := VerticalLayout {
-                        visible: show-calc;
-                        width: show-calc ? parent.width * split : 0px;
-                        padding-left: 8px;
-                        padding-right: 8px;
-                        spacing: 8px;
+                VerticalLayout {
+                    x: 0; y: 0;
+                    width: parent.width;
+                    height: parent.height;
+                    padding: 8px;
+                    padding-bottom: 12px;
+                    spacing: 4px;
 
-                        // Header band (QCalc's toolbar): menu, icon tabs; history and
-                        // settings in a narrow window.
-                        Rectangle {
-                            height: 48px;
-                            border-radius: 12px;
-                            background: Look.well(0.18);
-                            HorizontalLayout {
-                                padding-left: 4px;
-                                padding-right: 4px;
-                                spacing: 2px;
-                                                for m in modes: Tab {
-                                    text: m.label;
-                                    icon: m.id == "calc" ? Icons.calc : m.id == "unit" ? Icons.unit : m.id == "currency" ? Icons.currency : m.id == "radix" ? Icons.radix : Icons.formula;
-                                    active: m.id == mode;
-                                    accent: tint.accent;
-                                    clicked => { root.press("mode:" + m.id); fs.focus(); }
-                                }
-                                Rectangle { horizontal-stretch: 1; }
-                                if !wide: VerticalLayout { alignment: center; IconButton { icon: Icons.history; spoken: Txt.history-title; accent: tint.accent; clicked => { root.press("page:record"); } } }
-                                if !wide: VerticalLayout { alignment: center; IconButton { icon: Icons.settings; spoken: Txt.settings; accent: tint.accent; clicked => { root.press("page:settings"); } } }
-                            }
-                        }
-
-                        // The face swipes on a mode change: the old one leaves as the
-                        // new one comes (QCalc's animated tab panels, 180ms).
-                        Rectangle {
-                            vertical-stretch: 1;
-                            clip: true;
-                            ghost := CalcFace {
-                                visible: Motion.moves && mode-t < 1;
-                                live: false;
-                                x: -mode-dir * parent.width * mode-t;
-                                width: parent.width;
-                                height: parent.height;
-                                face: ghost-face;
-                                keys: ghost-keys;
-                                conv-bar: ghost-conv-bar;
-                                accent: tint.accent;
-                            }
-                            live-face := CalcFace {
-                                x: mode-dir * parent.width * (1 - mode-t);
-                                width: parent.width;
-                                height: parent.height;
-                                face: {
-                                    line: field-label,
-                                    op-icon: op-icon,
-                                    memory-shown: memory-shown,
-                                    sub-memory: sub-memory,
-                                    display: display,
-                                    display-prefix: display-prefix,
-                                    display-suffix: display-suffix,
-                                    sub-display: sub-display,
-                                    sub-prefix: sub-prefix,
-                                    sub-suffix: sub-suffix,
-                                    mode: mode,
-                                    memory: memory,
-                                };
-                                keys: keys;
-                                conv-bar: conv-bar;
-                                accent: tint.accent;
-                                shifted: shifted;
-                                press(id) => { root.press(id); }
-                                field-menu(which, x, y) => { root.field-menu(which, x - root.absolute-position.x, y - root.absolute-position.y); }
-                                leave => { fs.focus(); }
-                                formula-edited(t) => { root.formula-edited(t); }
-                                formula-accept => { root.formula-accept(); }
-                                formula-history(up) => { root.formula-history(up); }
-                            }
-                        }
+                    if !mobile: TitleBar {
+                        tint: root.tint;
+                        title: Txt.app-title;
+                        status: shift-locked ? Txt.lock-mark : shifted ? Txt.shift-mark : "";
+                        status-spoken: shift-locked ? Txt.shift-locked : shifted ? Txt.shift-on : "";
+                        menu-open: root.menu-open;
+                        glass-open: root.glass-bar-open;
+                        on-top: root.on-top;
+                        window-width: root.width;
+                        window-height: root.height;
+                        menu-clicked => { root.glass-bar-open = false; root.tint-open = false; root.popup-open = false; root.open-menu(); }
+                        glass-clicked => { let open = !root.glass-bar-open; root.close-popups(); root.glass-bar-open = open; }
+                        dismiss => { root.dismiss-popups(); }
+                        pin-clicked => { root.press("pin"); fs.focus(); }
+                        minimize => { root.window-minimize(); }
+                        close => { root.window-close(); }
+                        move-by(dx, dy, first) => { root.move-by(dx, dy, first); }
                     }
 
-                    if wide: Rectangle { width: 1px; background: Look.fg.with-alpha(0.149); }
+                    HorizontalLayout {
+                        spacing: 0px;
 
-                    // ---- the page: history, settings, help, about ----------
-                    page-pane := VerticalLayout {
-                        visible: show-page;
-                        width: show-page ? (wide ? parent.width * (1 - split) - 1px : parent.width) : 0px;
-                        padding-left: 8px;
-                        padding-right: 8px;
-                        spacing: 8px;
-
-                        // Page header band, as QCalc's sub toolbar: back (narrow),
-                        // title, the other pages (wide), the page's own buttons.
-                        Rectangle {
-                            height: 48px;
-                            border-radius: 12px;
-                            background: Look.well(0.18);
-                            HorizontalLayout {
-                                padding-left: 4px;
-                                padding-right: 4px;
-                                spacing: 2px;
-                                Rectangle { width: wide ? 8px : 0px; }
-                                if !wide: VerticalLayout { alignment: center; IconButton { icon: Icons.back; spoken: Txt.back; accent: tint.accent; clicked => { root.press("page:"); fs.focus(); } } }
-                                Text {
-                                    text: page-title;
-                                    color: Look.fg;
-                                    font-size: 16px;
-                                    vertical-alignment: center;
-                                    horizontal-stretch: 1;
-                                    accessible-role: text;
-                                }
-                                if wide && shown-page != "help": VerticalLayout { alignment: center; IconButton { icon: Icons.help; spoken: Txt.help; accent: tint.accent; clicked => { root.press("page:help"); } } }
-                                if wide && shown-page != "about": VerticalLayout { alignment: center; IconButton { icon: Icons.info; spoken: Txt.about; accent: tint.accent; clicked => { root.press("page:about"); } } }
-                                if wide && shown-page != "settings": VerticalLayout { alignment: center; IconButton { icon: Icons.settings; spoken: Txt.settings; accent: tint.accent; clicked => { root.press("page:settings"); } } }
-                                if wide: Rectangle { width: 9px; Rectangle { x: 4px; y: 10px; width: 1px; height: parent.height - 20px; background: Look.fg.with-alpha(0.349); } }
-                                if shown-page == "record": VerticalLayout { alignment: center; IconButton { icon: Icons.search; spoken: Txt.search-history; accent: tint.accent; active: search-shown; clicked => { root.search-shown = !root.search-shown; root.search-edited(root.search-text); if (root.search-shown) { record-list.focus-search(); } else { fs.focus(); } } } }
-                                if shown-page == "record": VerticalLayout { alignment: center; IconButton { icon: Icons.download; spoken: Txt.export-csv; accent: tint.accent; enabled: record-total > 0; clicked => { root.history-action("export", -1, ""); } } }
-                                if shown-page == "record": VerticalLayout { alignment: center; IconButton { icon: Icons.upload; spoken: Txt.import; accent: tint.accent; clicked => { root.history-action("import", -1, ""); } } }
-                                if shown-page == "record": VerticalLayout { alignment: center; IconButton { icon: Icons.delete; spoken: Txt.clear-history; accent: tint.accent; enabled: record-total > 0; clicked => { root.history-action("clear", -1, ""); } } }
-                                if wide && shown-page != "record": VerticalLayout { alignment: center; IconButton { icon: Icons.close; spoken: UiTxt.close; accent: tint.accent; clicked => { root.press("page:"); fs.focus(); } } }
-                            }
-                        }
-
-                        Rectangle {
-                            vertical-stretch: 1;
-                            clip: true;
-                            // History fades, other pages slide in from the right (QCalc, 220ms).
-                            Rectangle {
-                            x: page-fade ? 0px : parent.width * (1 - page-t);
-                            opacity: page-fade ? page-t : 1;
-                            width: parent.width;
-                            height: parent.height;
-                            record-list := HistoryPanel {
-                                visible: shown-page == "record";
-                                popup-shown: root.glass-bar-open || root.tint-open || root.popup-open || root.menu-open;
-                                width: parent.width;
-                                height: parent.height;
-                                items: records;
-                                accent: tint.accent;
-                                font-level: record-font-size;
-                                show-search: search-shown;
-                                searching: search-shown && search-text != "";
-                                action(kind, id, text) => {
-                                    if (kind == "memo") {
-                                        root.history-action(kind, id, text);
-                                    } else {
-                                        root.press(kind);
-                                    }
-                                    fs.focus();
-                                }
-                                item-menu(id, x, y) => { root.record-menu(id, x - root.absolute-position.x, y - root.absolute-position.y); }
-                                query-edited(q) => {
-                                    root.search-text = q;
-                                    root.search-edited(q);
-                                }
-                                search-done(close) => {
-                                    if (close) {
-                                        root.search-shown = false;
-                                        root.search-edited(root.search-text);
-                                    }
-                                    fs.focus();
-                                }
-                            }
-                            if shown-page == "settings": SettingsPage {
-                                width: parent.width;
-                                height: parent.height;
-                                rows: setting-rows;
-                                accent: tint.accent;
-                                chose(id) => { root.page-chose(id); }
-                            }
-                            if shown-page == "help" || shown-page == "about": DocPage {
-                                width: parent.width;
-                                height: parent.height;
-                                rows: doc-rows;
-                                buttons: shown-page == "help" ? doc-buttons : [];
-                                intro: shown-page == "help" ? doc-intro : "";
-                                accent: tint.accent;
-                                chose(id) => { root.doc-chose(id); }
-                            }
-                            }
-                        }
-                    }
-                }
-            }
-
-
-            // The drop-down menus; a click elsewhere closes them.
-            // Below the title band, so its buttons still work while a pop-up
-            // is open (they close it themselves).
-            if menu-open || tint-open: TouchArea {
-                y: 40px;
-                height: parent.height - 40px;
-                clicked => { root.menu-open = false; root.tint-open = false; fs.focus(); }
-            }
-            menu-keys := WindowMenu {
-                tint: root.tint;
-                fade: root.fade;
-                open: root.menu-open;
-                items: root.menu-items;
-                current: "mode:" + root.mode;
-                hi <=> root.menu-hi;
-                pick(id) => { root.menu-pick(id); }
-                dismiss => { root.menu-open = false; fs.focus(); }
-            }
-
-            // Pop-up menu (result field, history item), QCalc's q-menu.
-            if popup-open: TouchArea {
-                y: 40px;
-                height: parent.height - 40px;
-                clicked => { root.popup-open = false; fs.focus(); }
-            }
-            PopupMenu {
-                tint: root.tint;
-                fade: root.fade;
-                open: root.popup-open;
-                items: root.popup-items;
-                at-x: root.popup-x;
-                at-y: root.popup-y;
-                area-width: parent.width;
-                area-height: parent.height;
-                chose(id) => { root.popup-open = false; root.popup-chose(id); fs.focus(); }
-                dismiss => { root.popup-open = false; fs.focus(); }
-            }
-
-            // The glass bar: tint, opacity slider and always on top, right under
-            // its title-bar button.
-            if glass-bar-open: TouchArea {
-                y: 40px;
-                height: parent.height - 40px;
-                clicked => { root.glass-bar-open = false; root.tint-open = false; fs.focus(); }
-            }
-            GlassBar {
-                tint: root.tint;
-                fade: root.fade;
-                open: root.glass-bar-open;
-                tint-open: root.tint-open;
-                glass-alpha: root.glass-alpha;
-                area-width: parent.width;
-                tint-clicked => { root.tint-open = !root.tint-open; root.menu-open = false; }
-                set-opacity(v) => { root.set-opacity(v); }
-            }
-
-            // The tint list, under the glass bar (its submenu).
-            TintList {
-                tint: root.tint;
-                fade: root.fade;
-                open: root.tint-open;
-                tint-index: root.tint-index;
-                names: root.tint-names;
-                area-width: parent.width;
-                chose(i) => { root.tint-open = false; root.set-tint(i); fs.focus(); }
-            }
-            // QCalc ShowTips: one tip at a time, ‹ › (or ← →) to page, the
-            // start checkbox; Escape or ✕ closes it.
-            if tips-open: TouchArea {
-                clicked => { root.press("tips-close"); fs.focus(); }
-            }
-            Rectangle {
-                x: (parent.width - self.width) / 2;
-                y: max(40px, (parent.height - self.height) / 2) + (tips-open ? 0px : 12px * Motion.shift);
-                animate y { duration: root.fade; easing: Ease.out; }
-                opacity: tips-open ? 1 : 0;
-                visible: self.opacity > 0.01;
-                animate opacity { duration: root.fade; easing: Ease.out; }
-
-                width: wide ? parent.width * 0.5 : min(parent.width - 32px, 380px);
-                height: min(parent.height - 80px, tips-col.preferred-height);
-                border-radius: 12px;
-                background: @linear-gradient(160deg, Look.paper(tint.top, tint.note).with-alpha(0.98) 0%, Look.paper(tint.bottom, tint.note.darker(0.04)).with-alpha(0.98) 100%);
-                border-width: 1px;
-                border-color: Look.fg.with-alpha(0.2);
-                drop-shadow-blur: 20px;
-                drop-shadow-offset-y: 8px;
-                drop-shadow-color: #00000099;
-                accessible-role: groupbox;
-                accessible-label: Txt.tips-title;
-                TouchArea {}
-                tips-keys := FocusScope {
-                    key-pressed(e) => {
-                        if (e.text == Key.Escape || e.text == Key.F5) { root.press("tips-close"); fs.focus(); return accept; }
-                        if (e.text == Key.LeftArrow) { root.press("tip-prev"); return accept; }
-                        if (e.text == Key.RightArrow) { root.press("tip-next"); return accept; }
-                        reject
-                    }
-                    tips-col := VerticalLayout {
-                        padding: 12px;
-                        spacing: 8px;
-                        HorizontalLayout {
+                        // ---- the calculator ------------------------------------
+                        calc-pane := VerticalLayout {
+                            visible: show-calc;
+                            width: show-calc ? parent.width * split : 0px;
+                            padding-left: 8px;
+                            padding-right: 8px;
                             spacing: 8px;
-                            Icon { d: Icons.tips; fill: Look.lift(tint.accent, 0.3); }
-                            Text { text: Txt.tips-title; color: Look.fg; font-size: 15px; font-weight: 600; vertical-alignment: center; horizontal-stretch: 1; }
-                            IconButton { width: 30px; height: 30px; icon: Icons.close; spoken: UiTxt.close; accent: tint.accent; clicked => { root.press("tips-close"); fs.focus(); } }
-                        }
-                        Rectangle { height: 1px; background: Look.fg.with-alpha(0.149); }
-                        VerticalLayout {
-                            padding-left: 6px;
-                            padding-right: 6px;
-                            spacing: 8px;
-                            Text { text: tip-title; color: Look.lift(tint.accent, 0.4); font-size: 15px; font-weight: 600; wrap: word-wrap; }
-                            StyledText { text: tip-body; default-color: Look.fg.with-alpha(0.902); default-font-size: 13px; }
-                        }
-                        HorizontalLayout {
-                            spacing: 4px;
-                            IconButton { width: 32px; height: 32px; icon: Icons.chevron-left; spoken: Txt.prev-tip; accent: tint.accent; clicked => { root.press("tip-prev"); } }
+
+                            // Header band (QCalc's toolbar): menu, icon tabs; history and
+                            // settings in a narrow window.
                             Rectangle {
-                                horizontal-stretch: 1;
-                                accessible-role: checkbox;
-                                accessible-checked: tips-on-start;
-                                accessible-label: Txt.show-tips-on-start;
-                                accessible-action-default => { root.press("tips-on-start"); }
+                                height: 48px;
+                                border-radius: 12px;
+                                background: Look.well(0.18);
                                 HorizontalLayout {
-                                    alignment: center;
-                                    spacing: 6px;
-                                    Rectangle {
-                                        y: (parent.height - self.height) / 2;
-                                        width: 16px;
-                                        height: 16px;
-                                        border-radius: 3px;
-                                        border-width: 2px;
-                                        border-color: tint.accent;
-                                        background: tips-on-start ? tint.accent : transparent;
-                                        animate background { duration: Motion.hover; }
-                                        Icon { width: 14px; height: 14px; x: 1px; y: 1px; d: Icons.check; fill: #000000cc; opacity: tips-on-start ? 1 : 0; animate opacity { duration: Motion.hover; } }
+                                    padding-left: 4px;
+                                    padding-right: 4px;
+                                    spacing: 2px;
+                                    // The phone's menu (≡), where the desktop has it in the title bar.
+                                    if mobile: VerticalLayout { alignment: center; IconButton { icon: Icons.menu; spoken: UiTxt.menu; active: root.menu-open; accent: tint.accent; clicked => { root.close-popups(); root.open-menu(); } } }
+                                    for m in modes: Tab {
+                                        text: m.label;
+                                        icon: m.id == "calc" ? Icons.calc : m.id == "unit" ? Icons.unit : m.id == "currency" ? Icons.currency : m.id == "radix" ? Icons.radix : Icons.formula;
+                                        active: m.id == mode;
+                                        accent: tint.accent;
+                                        clicked => { root.press("mode:" + m.id); fs.focus(); }
                                     }
-                                    Text { text: Txt.show-tips-on-start; color: Look.fg.with-alpha(0.851); font-size: 12px; vertical-alignment: center; }
-                                    Text { text: tip-page; color: Look.fg.with-alpha(0.502); font-size: 12px; vertical-alignment: center; }
+                                    Rectangle { horizontal-stretch: 1; }
+                                    if !wide: VerticalLayout { alignment: center; IconButton { icon: Icons.history; spoken: Txt.history-title; accent: tint.accent; clicked => { root.press("page:record"); } } }
+                                    if !wide: VerticalLayout { alignment: center; IconButton { icon: Icons.settings; spoken: Txt.settings; accent: tint.accent; clicked => { root.press("page:settings"); } } }
                                 }
-                                TouchArea { clicked => { root.press("tips-on-start"); } }
                             }
-                            IconButton { width: 32px; height: 32px; icon: Icons.chevron-right; spoken: Txt.next-tip; accent: tint.accent; clicked => { root.press("tip-next"); } }
+
+                            // The face swipes on a mode change: the old one leaves as the
+                            // new one comes (QCalc's animated tab panels, 180ms).
+                            Rectangle {
+                                vertical-stretch: 1;
+                                clip: true;
+                                ghost := CalcFace {
+                                    visible: Motion.moves && mode-t < 1;
+                                    live: false;
+                                    x: -mode-dir * parent.width * mode-t;
+                                    width: parent.width;
+                                    height: parent.height;
+                                    face: ghost-face;
+                                    keys: ghost-keys;
+                                    conv-bar: ghost-conv-bar;
+                                    accent: tint.accent;
+                                }
+                                live-face := CalcFace {
+                                    x: mode-dir * parent.width * (1 - mode-t);
+                                    width: parent.width;
+                                    height: parent.height;
+                                    face: {
+                                        line: field-label,
+                                        op-icon: op-icon,
+                                        memory-shown: memory-shown,
+                                        sub-memory: sub-memory,
+                                        display: display,
+                                        display-prefix: display-prefix,
+                                        display-suffix: display-suffix,
+                                        sub-display: sub-display,
+                                        sub-prefix: sub-prefix,
+                                        sub-suffix: sub-suffix,
+                                        mode: mode,
+                                        memory: memory,
+                                    };
+                                    keys: keys;
+                                    conv-bar: conv-bar;
+                                    accent: tint.accent;
+                                    shifted: shifted;
+                                    press(id) => { root.press(id); }
+                                    field-menu(which, x, y) => { root.field-menu(which, x - root.absolute-position.x, y - root.absolute-position.y); }
+                                    leave => { fs.focus(); }
+                                    formula-edited(t) => { root.formula-edited(t); }
+                                    formula-accept => { root.formula-accept(); }
+                                    formula-history(up) => { root.formula-history(up); }
+                                }
+                            }
+                        }
+
+                        if wide: Rectangle { width: 1px; background: Look.fg.with-alpha(0.149); }
+
+                        // ---- the page: history, settings, help, about ----------
+                        page-pane := VerticalLayout {
+                            visible: show-page;
+                            width: show-page ? (wide ? parent.width * (1 - split) - 1px : parent.width) : 0px;
+                            padding-left: 8px;
+                            padding-right: 8px;
+                            spacing: 8px;
+
+                            // Page header band, as QCalc's sub toolbar: back (narrow),
+                            // title, the other pages (wide), the page's own buttons.
+                            Rectangle {
+                                height: 48px;
+                                border-radius: 12px;
+                                background: Look.well(0.18);
+                                HorizontalLayout {
+                                    padding-left: 4px;
+                                    padding-right: 4px;
+                                    spacing: 2px;
+                                    Rectangle { width: wide ? 8px : 0px; }
+                                    if !wide: VerticalLayout { alignment: center; IconButton { icon: Icons.back; spoken: Txt.back; accent: tint.accent; clicked => { root.press("page:"); fs.focus(); } } }
+                                    Text {
+                                        text: page-title;
+                                        color: Look.fg;
+                                        font-size: 16px;
+                                        vertical-alignment: center;
+                                        horizontal-stretch: 1;
+                                        accessible-role: text;
+                                    }
+                                    if wide && shown-page != "help": VerticalLayout { alignment: center; IconButton { icon: Icons.help; spoken: Txt.help; accent: tint.accent; clicked => { root.press("page:help"); } } }
+                                    if wide && shown-page != "about": VerticalLayout { alignment: center; IconButton { icon: Icons.info; spoken: Txt.about; accent: tint.accent; clicked => { root.press("page:about"); } } }
+                                    if wide && shown-page != "settings": VerticalLayout { alignment: center; IconButton { icon: Icons.settings; spoken: Txt.settings; accent: tint.accent; clicked => { root.press("page:settings"); } } }
+                                    if wide: Rectangle { width: 9px; Rectangle { x: 4px; y: 10px; width: 1px; height: parent.height - 20px; background: Look.fg.with-alpha(0.349); } }
+                                    if shown-page == "record": VerticalLayout { alignment: center; IconButton { icon: Icons.search; spoken: Txt.search-history; accent: tint.accent; active: search-shown; clicked => { root.search-shown = !root.search-shown; root.search-edited(root.search-text); if (root.search-shown) { record-list.focus-search(); } else { fs.focus(); } } } }
+                                    if shown-page == "record": VerticalLayout { alignment: center; IconButton { icon: Icons.download; spoken: Txt.export-csv; accent: tint.accent; enabled: record-total > 0; clicked => { root.history-action("export", -1, ""); } } }
+                                    if shown-page == "record": VerticalLayout { alignment: center; IconButton { icon: Icons.upload; spoken: Txt.import; accent: tint.accent; clicked => { root.history-action("import", -1, ""); } } }
+                                    if shown-page == "record": VerticalLayout { alignment: center; IconButton { icon: Icons.delete; spoken: Txt.clear-history; accent: tint.accent; enabled: record-total > 0; clicked => { root.history-action("clear", -1, ""); } } }
+                                    if wide && shown-page != "record": VerticalLayout { alignment: center; IconButton { icon: Icons.close; spoken: UiTxt.close; accent: tint.accent; clicked => { root.press("page:"); fs.focus(); } } }
+                                }
+                            }
+
+                            Rectangle {
+                                vertical-stretch: 1;
+                                clip: true;
+                                // History fades, other pages slide in from the right (QCalc, 220ms).
+                                Rectangle {
+                                x: page-fade ? 0px : parent.width * (1 - page-t);
+                                opacity: page-fade ? page-t : 1;
+                                width: parent.width;
+                                height: parent.height;
+                                record-list := HistoryPanel {
+                                    visible: shown-page == "record";
+                                    touch-ui: root.mobile;
+                                    popup-shown: root.glass-bar-open || root.tint-open || root.popup-open || root.menu-open;
+                                    width: parent.width;
+                                    height: parent.height;
+                                    items: records;
+                                    accent: tint.accent;
+                                    font-level: record-font-size;
+                                    show-search: search-shown;
+                                    searching: search-shown && search-text != "";
+                                    action(kind, id, text) => {
+                                        if (kind == "memo") {
+                                            root.history-action(kind, id, text);
+                                        } else {
+                                            root.press(kind);
+                                        }
+                                        fs.focus();
+                                    }
+                                    item-menu(id, x, y) => { root.record-menu(id, x - root.absolute-position.x, y - root.absolute-position.y); }
+                                    query-edited(q) => {
+                                        root.search-text = q;
+                                        root.search-edited(q);
+                                    }
+                                    search-done(close) => {
+                                        if (close) {
+                                            root.search-shown = false;
+                                            root.search-edited(root.search-text);
+                                        }
+                                        fs.focus();
+                                    }
+                                }
+                                if shown-page == "settings": SettingsPage {
+                                    width: parent.width;
+                                    height: parent.height;
+                                    rows: setting-rows;
+                                    accent: tint.accent;
+                                    chose(id) => { root.page-chose(id); }
+                                }
+                                if shown-page == "help" || shown-page == "about": DocPage {
+                                    width: parent.width;
+                                    height: parent.height;
+                                    rows: doc-rows;
+                                    buttons: shown-page == "help" ? doc-buttons : [];
+                                    intro: shown-page == "help" ? doc-intro : "";
+                                    accent: tint.accent;
+                                    chose(id) => { root.doc-chose(id); }
+                                }
+                                }
+                            }
                         }
                     }
                 }
-            }
 
-            // QCalc's yes/no dialog, centered; No has the focus.
-            if confirm-id != "": TouchArea {
-                clicked => { root.confirm-chose(root.confirm-id, false); root.confirm-id = ""; fs.focus(); }
-            }
-            confirm := ConfirmDialog {
-                tint: root.tint;
-                fade: root.fade;
-                open: root.confirm-id != "";
-                danger: root.confirm-id == "clear" || root.confirm-id == "reset";
-                title: root.confirm-title;
-                text: root.confirm-text;
-                yes <=> root.confirm-yes;
-                area-width: parent.width;
-                area-height: parent.height;
-                chose(b) => { root.confirm-chose(root.confirm-id, b); root.confirm-id = ""; fs.focus(); }
-            }
 
-            // Key tooltips (QCalc): the shortcut keys above a hovered key, the
-            // action a long or shifted press ran over the key for 1 s.
-            KeyTooltip {
-                tint: root.tint;
-                fade: root.fade;
-                area-width: parent.width;
-                area-height: parent.height;
-            }
+                // The drop-down menus; a click elsewhere closes them.
+                // Below the title band, so its buttons still work while a pop-up
+                // is open (they close it themselves).
+                if menu-open || tint-open: TouchArea {
+                    y: 40px;
+                    height: parent.height - 40px;
+                    clicked => { root.menu-open = false; root.tint-open = false; fs.focus(); }
+                }
+                menu-keys := WindowMenu {
+                    tint: root.tint;
+                    fade: root.fade;
+                    open: root.menu-open;
+                    items: root.menu-items;
+                    current: "mode:" + root.mode;
+                    hi <=> root.menu-hi;
+                    pick(id) => { root.menu-pick(id); }
+                    dismiss => { root.menu-open = false; fs.focus(); }
+                }
 
-            // Screen reader: polite live region with the completed result.
-            Rectangle {
-                width: 1px;
-                height: 1px;
-                accessible-role: text;
-                accessible-live-region: polite;
-                accessible-label: announce;
-            }
+                // Pop-up menu (result field, history item), QCalc's q-menu.
+                if popup-open: TouchArea {
+                    y: 40px;
+                    height: parent.height - 40px;
+                    clicked => { root.popup-open = false; fs.focus(); }
+                }
+                PopupMenu {
+                    keep-focus: root.mobile;
+                    tint: root.tint;
+                    fade: root.fade;
+                    open: root.popup-open;
+                    items: root.popup-items;
+                    at-x: root.popup-x;
+                    at-y: root.popup-y;
+                    area-width: parent.width;
+                    area-height: parent.height;
+                    chose(id) => { root.popup-open = false; root.popup-chose(id); fs.focus(); }
+                    dismiss => { root.popup-open = false; fs.focus(); }
+                }
 
-            // Toasts, top centre (QCalc: Notify at the top, 2 s; Undo 8 s).
-            ToastStack {
-                fade: root.fade;
-                toasts: root.toasts;
-                area-width: parent.width;
-                action(id, a) => { root.toast-action(id, a); }
-            }
+                // The glass bar: tint, opacity slider and always on top, right under
+                // its title-bar button.
+                if glass-bar-open: TouchArea {
+                    y: 40px;
+                    height: parent.height - 40px;
+                    clicked => { root.glass-bar-open = false; root.tint-open = false; fs.focus(); }
+                }
+                GlassBar {
+                    tint: root.tint;
+                    fade: root.fade;
+                    open: root.glass-bar-open;
+                    tint-open: root.tint-open;
+                    glass-alpha: root.glass-alpha;
+                    area-width: parent.width;
+                    tint-clicked => { root.tint-open = !root.tint-open; root.menu-open = false; }
+                    set-opacity(v) => { root.set-opacity(v); }
+                }
 
-            // Lists over the keypad: units, currencies, tints, functions.
-            picker := Picker {
-                // Fades in and out; closing empties the list, so it keeps the
-                // last one while it goes.
-                open: root.picker-open;
-                opacity: root.picker-open ? 1 : 0;
-                animate opacity { duration: Motion.pop; easing: Ease.out; }
-                visible: self.opacity > 0.01;
-                transform-scale: root.picker-open ? 1 : 1 - 0.03 * Motion.shift;
-                animate transform-scale { duration: Motion.pop; easing: Ease.out; }
-                // Over the keypad only, so the result stays in sight; wide:
-                // half the width, centered (QCalc's dialogs).
-                x: wide ? parent.width * 0.25 : 16px;
-                y: show-calc ? live-face.pad-top - root.absolute-position.y : 48px;
-                width: wide ? parent.width * 0.5 : parent.width - 32px;
-                height: show-calc ? live-face.pad-height : parent.height - 64px;
-                title: root.picker-kept-title;
-                items: root.picker-kept-items;
-                current: picker-current;
-                accent: tint.accent;
-                base: @linear-gradient(160deg, Look.paper(tint.top, tint.note).with-alpha(0.96) 0%, Look.paper(tint.bottom, tint.note.darker(0.04)).with-alpha(0.96) 100%);
-                chose(id) => { root.picker-chose(id); if (picker-title == "") { fs.focus(); } }
-                star(id) => { root.picker-star(id); }
-                query-edited(q) => { root.picker-search(q); }
-                cancel => { root.picker-chose(""); fs.focus(); }
+                // The tint list, under the glass bar (its submenu).
+                TintList {
+                    tint: root.tint;
+                    fade: root.fade;
+                    open: root.tint-open;
+                    tint-index: root.tint-index;
+                    names: root.tint-names;
+                    area-width: parent.width;
+                    chose(i) => { root.tint-open = false; root.set-tint(i); fs.focus(); }
+                }
+                // QCalc ShowTips: one tip at a time, ‹ › (or ← →) to page, the
+                // start checkbox; Escape or ✕ closes it.
+                if tips-open: TouchArea {
+                    clicked => { root.press("tips-close"); fs.focus(); }
+                }
+                Rectangle {
+                    x: (parent.width - self.width) / 2;
+                    y: max(40px, (parent.height - self.height) / 2) + (tips-open ? 0px : 12px * Motion.shift);
+                    animate y { duration: root.fade; easing: Ease.out; }
+                    opacity: tips-open ? 1 : 0;
+                    visible: self.opacity > 0.01;
+                    animate opacity { duration: root.fade; easing: Ease.out; }
+
+                    width: wide ? parent.width * 0.5 : min(parent.width - 32px, 380px);
+                    height: min(parent.height - 80px, tips-col.preferred-height);
+                    border-radius: 12px;
+                    background: @linear-gradient(160deg, Look.paper(tint.top, tint.note).with-alpha(0.98) 0%, Look.paper(tint.bottom, tint.note.darker(0.04)).with-alpha(0.98) 100%);
+                    border-width: 1px;
+                    border-color: Look.fg.with-alpha(0.2);
+                    drop-shadow-blur: 20px;
+                    drop-shadow-offset-y: 8px;
+                    drop-shadow-color: #00000099;
+                    accessible-role: groupbox;
+                    accessible-label: Txt.tips-title;
+                    TouchArea {}
+                    tips-keys := FocusScope {
+                        key-pressed(e) => {
+                            if (e.text == Key.Escape || e.text == Key.F5) { root.press("tips-close"); fs.focus(); return accept; }
+                            if (e.text == Key.LeftArrow) { root.press("tip-prev"); return accept; }
+                            if (e.text == Key.RightArrow) { root.press("tip-next"); return accept; }
+                            reject
+                        }
+                        tips-col := VerticalLayout {
+                            padding: 12px;
+                            spacing: 8px;
+                            HorizontalLayout {
+                                spacing: 8px;
+                                Icon { d: Icons.tips; fill: Look.lift(tint.accent, 0.3); }
+                                Text { text: Txt.tips-title; color: Look.fg; font-size: 15px; font-weight: 600; vertical-alignment: center; horizontal-stretch: 1; }
+                                IconButton { width: 30px; height: 30px; icon: Icons.close; spoken: UiTxt.close; accent: tint.accent; clicked => { root.press("tips-close"); fs.focus(); } }
+                            }
+                            Rectangle { height: 1px; background: Look.fg.with-alpha(0.149); }
+                            VerticalLayout {
+                                padding-left: 6px;
+                                padding-right: 6px;
+                                spacing: 8px;
+                                Text { text: tip-title; color: Look.lift(tint.accent, 0.4); font-size: 15px; font-weight: 600; wrap: word-wrap; }
+                                StyledText { text: tip-body; default-color: Look.fg.with-alpha(0.902); default-font-size: 13px; }
+                            }
+                            HorizontalLayout {
+                                spacing: 4px;
+                                IconButton { width: 32px; height: 32px; icon: Icons.chevron-left; spoken: Txt.prev-tip; accent: tint.accent; clicked => { root.press("tip-prev"); } }
+                                Rectangle {
+                                    horizontal-stretch: 1;
+                                    accessible-role: checkbox;
+                                    accessible-checked: tips-on-start;
+                                    accessible-label: Txt.show-tips-on-start;
+                                    accessible-action-default => { root.press("tips-on-start"); }
+                                    HorizontalLayout {
+                                        alignment: center;
+                                        spacing: 6px;
+                                        Rectangle {
+                                            y: (parent.height - self.height) / 2;
+                                            width: 16px;
+                                            height: 16px;
+                                            border-radius: 3px;
+                                            border-width: 2px;
+                                            border-color: tint.accent;
+                                            background: tips-on-start ? tint.accent : transparent;
+                                            animate background { duration: Motion.hover; }
+                                            Icon { width: 14px; height: 14px; x: 1px; y: 1px; d: Icons.check; fill: #000000cc; opacity: tips-on-start ? 1 : 0; animate opacity { duration: Motion.hover; } }
+                                        }
+                                        Text { text: Txt.show-tips-on-start; color: Look.fg.with-alpha(0.851); font-size: 12px; vertical-alignment: center; }
+                                        Text { text: tip-page; color: Look.fg.with-alpha(0.502); font-size: 12px; vertical-alignment: center; }
+                                    }
+                                    TouchArea { clicked => { root.press("tips-on-start"); } }
+                                }
+                                IconButton { width: 32px; height: 32px; icon: Icons.chevron-right; spoken: Txt.next-tip; accent: tint.accent; clicked => { root.press("tip-next"); } }
+                            }
+                        }
+                    }
+                }
+
+                // QCalc's yes/no dialog, centered; No has the focus.
+                if confirm-id != "": TouchArea {
+                    clicked => { root.confirm-chose(root.confirm-id, false); root.confirm-id = ""; fs.focus(); }
+                }
+                confirm := ConfirmDialog {
+                    tint: root.tint;
+                    fade: root.fade;
+                    open: root.confirm-id != "";
+                    danger: root.confirm-id == "clear" || root.confirm-id == "reset";
+                    title: root.confirm-title;
+                    text: root.confirm-text;
+                    yes <=> root.confirm-yes;
+                    area-width: parent.width;
+                    area-height: parent.height;
+                    chose(b) => { root.confirm-chose(root.confirm-id, b); root.confirm-id = ""; fs.focus(); }
+                }
+
+                // Key tooltips (QCalc): the shortcut keys above a hovered key, the
+                // action a long or shifted press ran over the key for 1 s.
+                KeyTooltip {
+                    tint: root.tint;
+                    fade: root.fade;
+                    area-width: parent.width;
+                    area-height: parent.height;
+                }
+
+                // Screen reader: polite live region with the completed result.
+                Rectangle {
+                    width: 1px;
+                    height: 1px;
+                    accessible-role: text;
+                    accessible-live-region: polite;
+                    accessible-label: announce;
+                }
+
+                // Toasts, top centre (QCalc: Notify at the top, 2 s; Undo 8 s).
+                ToastStack {
+                    fade: root.fade;
+                    toasts: root.toasts;
+                    area-width: parent.width;
+                    action(id, a) => { root.toast-action(id, a); }
+                }
+
+                // Lists over the keypad: units, currencies, tints, functions.
+                picker := Picker {
+                    // Fades in and out; closing empties the list, so it keeps the
+                    // last one while it goes.
+                    open: root.picker-open;
+                    opacity: root.picker-open ? 1 : 0;
+                    animate opacity { duration: Motion.pop; easing: Ease.out; }
+                    visible: self.opacity > 0.01;
+                    transform-scale: root.picker-open ? 1 : 1 - 0.03 * Motion.shift;
+                    animate transform-scale { duration: Motion.pop; easing: Ease.out; }
+                    // Over the keypad only, so the result stays in sight; wide:
+                    // half the width, centered (QCalc's dialogs).
+                    x: wide ? parent.width * 0.25 : 16px;
+                    y: show-calc ? live-face.pad-top - root.absolute-position.y : 48px;
+                    width: wide ? parent.width * 0.5 : parent.width - 32px;
+                    height: show-calc ? live-face.pad-height : parent.height - 64px;
+                    title: root.picker-kept-title;
+                    items: root.picker-kept-items;
+                    current: picker-current;
+                    accent: tint.accent;
+                    base: @linear-gradient(160deg, Look.paper(tint.top, tint.note).with-alpha(0.96) 0%, Look.paper(tint.bottom, tint.note.darker(0.04)).with-alpha(0.96) 100%);
+                    chose(id) => { root.picker-chose(id); if (picker-title == "") { fs.focus(); } }
+                    star(id) => { root.picker-star(id); }
+                    query-edited(q) => { root.picker-search(q); }
+                    cancel => { root.picker-chose(""); fs.focus(); }
+                }
             }
         }
     }

@@ -21,11 +21,12 @@ use glasslet_calc_core::radix;
 use glasslet_calc_core::units;
 use glasslet_calc_core::formula::{self, Input};
 use glasslet_calc_core::{BinaryOp, Calculator, Notice, Record, RecordKind};
-use glasslet_shell::paths::{DirLock, app_config_dir, export_dir, mtime, write_atomic};
+use glasslet_shell::paths::{DirLock, app_config_dir, mtime, write_atomic};
 use glasslet_shell::time::{datetime, now_ms};
-use glasslet_shell::window::{kde_blur_behind, x11_keep_contents};
-use glasslet_shell::{choose_display_server, open_url};
 use slint::{Model, ModelRc, SharedString, VecModel};
+
+mod platform;
+use platform::{look, open_url};
 
 slint::include_modules!();
 
@@ -41,11 +42,10 @@ thread_local! {
 }
 
 /// The light-or-dark modes, as words (glasslet_shell::look).
-const LOOK_WORDS: [&str; 3] = ["Follow the desktop", "Light", "Dark"];
+const LOOK_WORDS: [&str; 3] = [if platform::MOBILE { "Follow the system" } else { "Follow the desktop" }, "Light", "Dark"];
 
 /// Alt+D and the setting: the next mode, saved for Calc only and shown now.
 fn look_next() {
-    use glasslet_shell::look;
     let m = look::next(look::current().0);
     look::set_mode(m);
     toast(0, t(LOOK_WORDS[m as usize]), "");
@@ -179,10 +179,10 @@ fn op_icon(app: &App) -> &'static str {
 /// field as shown with its unit, symbol or base mark.
 fn copy_field(app: &mut App, sub: bool, number: bool) -> Result<String, String> {
     let text = if number { field_number(app, sub) } else { field_text(app, sub) };
-    match app.clipboard().map(|c| c.set_text(text.clone())) {
-        Some(Ok(())) => {}
-        _ => return Err(t("Could not copy").into()),
+    if !app.clipboard.set(&text) {
+        return Err(t("Could not copy").into());
     }
+    app.buzz(1);
     let msg = match (number, sub) {
         (false, false) => "The displayed result has been copied.\\n{}",
         (false, true) => "The sub panel result has been copied.\\n{}",
@@ -213,6 +213,7 @@ fn paste_field(app: &mut App, sub: bool) -> Result<String, String> {
     let mode = app.mode();
     if !sub {
         app.calc.paste(&text);
+        app.buzz(1);
         return Ok(t("The number has been pasted from the clipboard.").into());
     }
     match mode {
@@ -234,6 +235,7 @@ fn paste_field(app: &mut App, sub: bool) -> Result<String, String> {
             app.calc.paste(&to_64(&back.ok_or_else(|| t(CLIP_BAD).to_string())?));
         }
     }
+    app.buzz(1);
     Ok(t("The number has been pasted\\nfrom the clipboard to the sub panel.").into())
 }
 
@@ -303,7 +305,7 @@ fn marked_md(text: &str, q: &str) -> String {
     while !ql.is_empty() && i + ql.len() <= low.len() {
         if low[i..i + ql.len()] == ql[..] {
             esc(&mut out, &chars[from..i]);
-            out.push_str(&format!("<font color=\"{}\"><u>", glasslet_shell::look::mark()));
+            out.push_str(&format!("<font color=\"{}\"><u>", look::mark()));
             esc(&mut out, &chars[i..i + ql.len()]);
             out.push_str("</u></font>");
             i += ql.len();
@@ -346,9 +348,9 @@ fn record_action(app: &mut App, ui: &AppWindow, p: &str) -> Result<Option<String
         }
     };
     let copy = |app: &mut App, text: String| -> Result<Option<String>, String> {
-        match app.clipboard().map(|c| c.set_text(text)) {
-            Some(Ok(())) => Ok(Some(t("Copied to clipboard.").into())),
-            _ => Err(t("Failed to copy to clipboard.").into()),
+        match app.clipboard.set(&text) {
+            true => Ok(Some(t("Copied to clipboard.").into())),
+            false => Err(t("Failed to copy to clipboard.").into()),
         }
     };
     match kind {
@@ -522,7 +524,7 @@ struct App {
     /// Last seen file mtimes (settings, history, rates) to detect CLI edits.
     mtimes: (Option<std::time::SystemTime>, Option<std::time::SystemTime>, Option<std::time::SystemTime>),
     /// Kept alive: on X11 and Wayland the copied text lives as long as this.
-    clipboard: Option<arboard::Clipboard>,
+    clipboard: platform::Clipboard,
     dir: Option<PathBuf>,
     /// What the open picker chooses, and its search text.
     picker: Option<Pick>,
@@ -627,7 +629,7 @@ impl App {
             dirty: false,
             rates_dirty: false,
             mtimes: Default::default(),
-            clipboard: None,
+            clipboard: platform::Clipboard::default(),
             dir: app_config_dir("calc", &[SETTINGS, HISTORY, RATES]),
             picker: None,
             pick_query: String::new(),
@@ -881,22 +883,24 @@ impl App {
         changed
     }
 
-    fn clipboard(&mut self) -> Option<&mut arboard::Clipboard> {
-        if self.clipboard.is_none() {
-            self.clipboard = arboard::Clipboard::new().ok();
-        }
-        self.clipboard.as_mut()
-    }
-
     fn copy(&mut self, text: &str) -> &'static str {
-        match self.clipboard().map(|c| c.set_text(text.to_string())) {
-            Some(Ok(())) => t("Copied"),
-            _ => t("Could not copy"),
+        if self.clipboard.set(text) {
+            self.buzz(1);
+            t("Copied")
+        } else {
+            t("Could not copy")
         }
     }
 
     fn paste_text(&mut self) -> Option<String> {
-        self.clipboard()?.get_text().ok()
+        self.clipboard.get()
+    }
+
+    /// QCalc's haptics (phones; nothing on a desktop): 0 a key, 1 copy or paste.
+    fn buzz(&self, strength: i32) {
+        if self.prefs.haptics {
+            platform::haptic(strength);
+        }
     }
 
     /// Import from the clipboard: history CSV or settings JSON as text, or
@@ -936,20 +940,26 @@ impl App {
 
     /// QCalc's settings export: everything, history included.
     fn export_settings(&self) {
-        let path = export_dir().join(format!("glasslet-settings-{}.json", now_ms()));
-        match write_atomic(&path, &self.prefs.to_json(Some(self.calc.records()))) {
-            Ok(()) => toast_for(
+        let name = format!("glasslet-settings-{}.json", now_ms());
+        match platform::export(&name, &self.prefs.to_json(Some(self.calc.records()))) {
+            Ok(Some(path)) => toast_for(
                 0,
-                &format!("{}\n{}", t("Settings have been successfully exported."), tf("(Saved to: {})", &[&path.display().to_string()])),
+                &format!("{}\n{}", t("Settings have been successfully exported."), tf("(Saved to: {})", &[&path])),
                 "",
                 5000,
             ),
+            Ok(None) => {}
             Err(_) => toast_for(1, t("Failed to export settings."), "", 5000),
         }
     }
 
     /// Always on top (X11, Windows, macOS; Wayland has no such request).
+    #[cfg(target_os = "android")]
+    fn apply_window(&mut self, _ui: &AppWindow) {}
+
+    #[cfg(not(target_os = "android"))]
     fn apply_window(&mut self, ui: &AppWindow) {
+        use glasslet_shell::window::{kde_blur_behind, x11_keep_contents};
         let want = self.prefs.always_on_top;
         if self.on_top_applied != Some(want) {
             // Before the window exists there is nothing to set yet.
@@ -984,14 +994,15 @@ impl App {
         let stamp = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map_or(0, |d| d.as_millis());
-        let path = export_dir().join(format!("glasslet-records-{stamp}.csv"));
-        match write_atomic(&path, &history::to_csv(self.calc.records())) {
-            Ok(()) => toast_for(
+        let name = format!("glasslet-records-{stamp}.csv");
+        match platform::export(&name, &history::to_csv(self.calc.records())) {
+            Ok(Some(path)) => toast_for(
                 0,
-                &format!("{}\n{}", t("Calculation records have been successfully exported."), tf("(Saved to: {})", &[&path.display().to_string()])),
+                &format!("{}\n{}", t("Calculation records have been successfully exported."), tf("(Saved to: {})", &[&path])),
                 "",
                 5000,
             ),
+            Ok(None) => {}
             Err(_) => toast_for(1, t("Failed to export calculation records."), "", 5000),
         }
     }
@@ -1097,7 +1108,9 @@ fn press(app: &mut App, ui: &AppWindow, id: &str) -> Result<Option<String>, Stri
             None
         }
         "quit" => {
+            #[cfg(not(target_os = "android"))]
             remember(app, ui);
+            app.save();
             let _ = ui.hide();
             None
         }
@@ -1146,9 +1159,9 @@ fn press(app: &mut App, ui: &AppWindow, id: &str) -> Result<Option<String>, Stri
         }
         "recs-copy" => {
             let text: Vec<String> = app.calc.records().iter().filter(|r| app.picked.contains(&r.id)).map(|r| r.result.clone()).collect();
-            match app.clipboard().map(|c| c.set_text(text.join("\n"))) {
-                Some(Ok(())) => Some(t("Copied to clipboard.").into()),
-                _ => return Err(t("Failed to copy to clipboard.").into()),
+            match app.clipboard.set(&text.join("\n")) {
+                true => Some(t("Copied to clipboard.").into()),
+                false => return Err(t("Failed to copy to clipboard.").into()),
             }
         }
         "recs-del" => {
@@ -1477,9 +1490,7 @@ fn get_text(agent: &ureq::Agent, url: &str) -> Option<String> {
 /// result comes back to the UI thread through the window.
 fn fetch_rates(weak: slint::Weak<AppWindow>) {
     std::thread::spawn(move || {
-        // The system TLS (OpenSSL, Schannel, Security.framework): 0.8 MB
-        // smaller than bundling rustls.
-        let tls = ureq::tls::TlsConfig::builder().provider(ureq::tls::TlsProvider::NativeTls).build();
+        let tls = platform::tls();
         let agent: ureq::Agent = ureq::Agent::config_builder()
             .tls_config(tls)
             .timeout_global(Some(std::time::Duration::from_secs(15)))
@@ -1930,8 +1941,12 @@ fn setting_rows(app: &App) -> Vec<SettingRow> {
         row("added-label", "Show button added label (;)", 1, p.show_added_label, "", &[], 0, true),
         row("animations", "Screen transitions", 1, p.animations, "", &[], 0, true),
         // Calc's own look, as Alt+D sets it (each app keeps its own).
-        row("look", "Light or dark (Alt-D)", 2, false, t(LOOK_WORDS[glasslet_shell::look::current().0.clamp(0, 2) as usize]), &[], 0, true),
+        row("look", "Light or dark (Alt-D)", 2, false, t(LOOK_WORDS[look::current().0.clamp(0, 2) as usize]), &[], 0, true),
     ];
+    // QCalc's phone app: a buzz on keys, copy and paste.
+    if platform::MOBILE {
+        v.push(row("haptics", "Haptics mode", 1, p.haptics, "", &[], 0, true));
+    }
     match app.mode() {
         Mode::Unit => v.push(row("show-unit", "Show unit (Alt-\\)", 1, p.unit.show, "", &[], 0, true)),
         Mode::Currency => v.push(row("show-symbol", "Show symbol (Alt-\\)", 1, p.currency.show_symbol, "", &[], 0, true)),
@@ -1968,7 +1983,7 @@ fn settings_rows(app: &App) -> Vec<(&'static str, &'static str, String)> {
     vec![
         ("lang", "Language", lang_label(&p.language)),
         ("tint", "Tint", p.tint_name().to_string()),
-        ("look", "Light or dark", t(LOOK_WORDS[glasslet_shell::look::current().0.clamp(0, 2) as usize]).into()),
+        ("look", "Light or dark", t(LOOK_WORDS[look::current().0.clamp(0, 2) as usize]).into()),
         ("per-mode", "Number format per mode", on(p.per_mode)),
         ("grouping", "Group digits", on(f.use_grouping) + &scope),
         ("group-unit", "Digits per group", format!("{}{scope}", f.grouping_unit)),
@@ -2044,6 +2059,7 @@ fn setting(app: &mut App, id: &str) -> Option<String> {
         }
         "font" => app.prefs.record_font_size = (app.prefs.record_font_size + 1) % 3,
         "animations" => app.prefs.animations = !app.prefs.animations,
+        "haptics" => app.prefs.haptics = !app.prefs.haptics,
         "added-label" => app.prefs.show_added_label = !app.prefs.show_added_label,
         "top" => app.prefs.always_on_top = !app.prefs.always_on_top,
         "look" => look_next(),
@@ -2471,11 +2487,13 @@ fn refresh(ui: &AppWindow, app: &App, error: Option<String>, notice: Option<Stri
     show_tips(ui, app);
 }
 
+#[cfg(not(target_os = "android"))]
 /// Save the window size and everything else before closing.
 fn remember_size(app: &Rc<RefCell<App>>, ui: &AppWindow) {
     remember(&mut app.borrow_mut(), ui);
 }
 
+#[cfg(not(target_os = "android"))]
 fn remember(app: &mut App, ui: &AppWindow) {
     let (size, pos) = window_geometry(ui);
     app.prefs.window = Some(size);
@@ -2485,10 +2503,15 @@ fn remember(app: &mut App, ui: &AppWindow) {
     app.save();
 }
 
-fn window_geometry(ui: &AppWindow) -> ((u32, u32), Option<(i32, i32)>) {
+/// The window's size and, where the platform tells, its place.
+type Geometry = ((u32, u32), Option<(i32, i32)>);
+
+#[cfg(not(target_os = "android"))]
+fn window_geometry(ui: &AppWindow) -> Geometry {
     glasslet_shell::window::geometry(ui.window())
 }
 
+#[cfg(not(target_os = "android"))]
 /// QCalc's window limits (at least 400 × 604 here); Rust sets the maximum.
 fn apply_size_limits(ui: &AppWindow) {
     if let Some((w, h)) = glasslet_shell::window::size_limits(ui.window(), (400.0, 604.0)) {
@@ -2497,6 +2520,7 @@ fn apply_size_limits(ui: &AppWindow) {
     }
 }
 
+#[cfg(not(target_os = "android"))]
 fn restore_position(ui: &AppWindow, pos: (i32, i32)) {
     glasslet_shell::window::restore_position(ui.window(), pos);
 }
@@ -2563,7 +2587,7 @@ fn doc_rows(app: &App, page: &str) -> (String, Vec<DocRow>) {
             vec![
                 doc_row(1, "Glasslet", &v, "", "", false),
                 doc_row(5, t("The successor of QCalc: a small, fast glass-panel calculator, rebuilt in Rust and Slint."), "", "", "", false),
-                doc_row(9, "Rust · Slint · bigdecimal · FemtoVG", "", "", "", false),
+                doc_row(9, if platform::MOBILE { "Rust · Slint · bigdecimal · Skia" } else { "Rust · Slint · bigdecimal · FemtoVG" }, "", "", "", false),
                 doc_row(7, t("Developer"), "Seo Kihyun", "person", "", false),
                 doc_row(7, t("License"), "MIT License", "gavel", "", false),
                 doc_row(7, "GitHub", "from104/glasslet", "code", "link:github", false),
@@ -2613,8 +2637,9 @@ fn doc_rows(app: &App, page: &str) -> (String, Vec<DocRow>) {
     (intro, rows)
 }
 
+#[cfg(not(target_os = "android"))]
 fn main() -> Result<(), slint::PlatformError> {
-    choose_display_server();
+    glasslet_shell::choose_display_server();
     // Qt on Linux; else see-through glass needs a window with alpha: the
     // OpenGL renderer has it, the software one (no GPU, opaque) is the
     // fallback. SLINT_BACKEND still overrides.
@@ -2637,20 +2662,48 @@ fn main() -> Result<(), slint::PlatformError> {
             false
         });
     }
+    run(ui)
+}
+
+/// The phone build's start (mobile/calc calls it from `android_main`, after
+/// glasslet_mobile_shell::init and Slint's Android platform).
+#[cfg(target_os = "android")]
+pub fn android_run() -> Result<(), slint::PlatformError> {
+    let ui = AppWindow::new()?;
+    ui.set_mobile(true);
+    glasslet_mobile_shell::java::portrait_on_phones();
+    // The phone's dark theme: checked often, as Slint's Palette would cost
+    // 0.5 MB (glasslet-ui base.slint).
+    let theme = slint::Timer::default();
+    let check = || {
+        if let Some(dark) = glasslet_mobile_shell::system_dark()
+            && look::current().1 == dark
+        {
+            look::set_system_light(!dark);
+        }
+    };
+    check();
+    theme.start(slint::TimerMode::Repeated, Duration::from_secs(1), check);
+    run(ui)
+}
+
+/// Everything after the window exists, the same on the desktop and phones.
+fn run(ui: AppWindow) -> Result<(), slint::PlatformError> {
     // Light or dark: Calc's own mode and the desktop's choice.
     {
         let weak = ui.as_weak();
-        glasslet_shell::look::follow("calc", move |mode, light| {
+        look::follow("calc", move |mode, light| {
             if let Some(ui) = weak.upgrade() {
                 let g = ui.global::<Look>();
                 g.set_mode(mode);
                 g.set_system_light(light);
-                g.set_system_reduce_motion(glasslet_shell::look::reduce_motion());
+                g.set_system_reduce_motion(look::reduce_motion());
             }
         });
     }
     let app = Rc::new(RefCell::new(App::load()));
     let debug = std::env::var_os("GLASSLET_DEBUG_KEYS").is_some();
+    #[cfg(not(target_os = "android"))]
     if let Some((w, h)) = app.borrow().prefs.window {
         ui.window().set_size(slint::LogicalSize::new(w as f32, h as f32));
     }
@@ -3036,6 +3089,7 @@ fn main() -> Result<(), slint::PlatformError> {
             refresh(&ui, &a, None, None);
         }
     });
+    #[cfg(not(target_os = "android"))]
     ui.on_move_by({
         let weak = ui.as_weak();
         let mover = glasslet_shell::drag::Mover::default();
@@ -3058,11 +3112,14 @@ fn main() -> Result<(), slint::PlatformError> {
         let weak = ui.as_weak();
         move || {
             if let Some(ui) = weak.upgrade() {
+                #[cfg(not(target_os = "android"))]
                 remember_size(&app, &ui);
+                app.borrow_mut().save();
                 let _ = ui.hide();
             }
         }
     });
+    #[cfg(not(target_os = "android"))]
     ui.window().on_close_requested({
         let app = app.clone();
         let weak = ui.as_weak();
@@ -3101,15 +3158,19 @@ fn main() -> Result<(), slint::PlatformError> {
     // The window's place and size come back once it is on screen (before,
     // the platform has no window to move), and are kept every two seconds
     // when they change, so a crash, a logout or a kill loses little.
+    #[cfg(not(target_os = "android"))]
     let (saved_size, saved_pos) = (app.borrow().prefs.window, app.borrow().prefs.window_pos);
     // Created where it was, so it does not first appear where the system
     // puts new windows and then jump (Windows); checked again once shown.
+    #[cfg(not(target_os = "android"))]
     if let Some((w, h)) = saved_size {
         ui.window().set_size(slint::LogicalSize::new(w as f32, h as f32));
     }
+    #[cfg(not(target_os = "android"))]
     if let Some(p) = saved_pos {
         restore_position(&ui, p);
     }
+    #[cfg(not(target_os = "android"))]
     for ms in [30, 300] {
         let weak = ui.as_weak();
         slint::Timer::single_shot(Duration::from_millis(ms), move || {
@@ -3126,18 +3187,23 @@ fn main() -> Result<(), slint::PlatformError> {
     keeper.start(slint::TimerMode::Repeated, Duration::from_secs(2), {
         let app = app.clone();
         let weak = ui.as_weak();
-        let mut last = None;
+        let mut last: Option<Geometry> = None;
         move || {
             let Some(ui) = weak.upgrade() else { return };
-            let now = window_geometry(&ui);
-            if std::env::var_os("GLASSLET_DEBUG_KEYS").is_some() {
-                eprintln!("geometry {now:?} physical {:?} scale {}", ui.window().size(), ui.window().scale_factor());
+            #[cfg(not(target_os = "android"))]
+            {
+                let now = window_geometry(&ui);
+                if std::env::var_os("GLASSLET_DEBUG_KEYS").is_some() {
+                    eprintln!("geometry {now:?} physical {:?} scale {}", ui.window().size(), ui.window().scale_factor());
+                }
+                // The first look only records where it starts.
+                if last.is_some() && last != Some(now) {
+                    remember(&mut app.borrow_mut(), &ui);
+                }
+                last = Some(now);
             }
-            // The first look only records where it starts.
-            if last.is_some() && last != Some(now) {
-                remember(&mut app.borrow_mut(), &ui);
-            }
-            last = Some(now);
+            #[cfg(target_os = "android")]
+            let _ = &mut last;
             let mut needs_refresh = false;
             {
                 let mut a = app.borrow_mut();
@@ -3151,7 +3217,10 @@ fn main() -> Result<(), slint::PlatformError> {
             }
         }
     });
-    ui.run()
+    let r = ui.run();
+    // Android ends the loop when the app leaves (Back); keep what changed.
+    app.borrow_mut().save();
+    r
 }
 
 #[cfg(test)]

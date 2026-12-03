@@ -22,7 +22,9 @@ export component HistoryRow inherits Rectangle {
     property <bool> held;
     // The pointer is on this record (or its memo is being edited): only then
     // its ⋮ and memo buttons show (기현님).
-    property <bool> hot: touch.has-hover || bottom-touch.has-hover || more.hovered || memo-btn.hovered || editing;
+    // A phone has no hover: its buttons stay shown (QCalc's phone app).
+    in property <bool> touch-ui;
+    property <bool> hot: touch-ui || touch.has-hover || bottom-touch.has-hover || more.hovered || memo-btn.hovered || editing;
     // One line of memo; longer ones are cut (QCalc then shows a tooltip).
     property <bool> memo-cut: item.memo.character-count * text-size * 0.6 > root.width - 20px;
 
@@ -205,6 +207,7 @@ export component HistoryRow inherits Rectangle {
 }
 
 export component HistoryPanel inherits Rectangle {
+    in property <bool> touch-ui;
     in property <[HistoryItem]> items;
     // A pop-up of the window is open: Esc is its, not the search field's.
     in property <bool> popup-shown;
@@ -312,6 +315,7 @@ export component HistoryPanel inherits Rectangle {
                 spacing: 4px;
                 padding-bottom: 56px;
                 for it[i] in items: HistoryRow {
+                    touch-ui: root.touch-ui;
                     item: it;
                     accent: root.accent;
                     text-size: 11px + root.font-level * 2px;

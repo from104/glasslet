@@ -610,10 +610,15 @@ export component PopupMenu inherits Rectangle {
     callback dismiss;
     // The entry the keys are on (↑ ↓, Enter); -1 before any key.
     in-out property <int> hi: -1;
+    // Phones: the focus stays where it was, so Android's Back still reaches
+    // the app's key scopes (this scope loses the focus while it fades in).
+    in property <bool> keep-focus;
     changed open => {
         if (open) {
             root.hi = -1;
-            menu-keys.focus();
+            if (!root.keep-focus) {
+                menu-keys.focus();
+            }
         }
     }
     // One step through the entries, over a line between groups.

@@ -118,7 +118,7 @@ mod imp {
             Type: CRED_TYPE_GENERIC,
             TargetName: t.as_mut_ptr(),
             Comment: std::ptr::null_mut(),
-            LastWritten: Default::default(),
+            LastWritten: windows_sys::Win32::Foundation::FILETIME { dwLowDateTime: 0, dwHighDateTime: 0 },
             CredentialBlobSize: blob.len() as u32,
             CredentialBlob: blob.as_ptr() as *mut u8,
             Persist: CRED_PERSIST_LOCAL_MACHINE,

@@ -7,9 +7,13 @@
 //!
 //! A secret is named by a service ("glasslet-day") and a key (an account id).
 
-use std::io::{self, Write};
+use std::io;
+#[cfg(not(windows))]
+use std::io::Write;
+#[cfg(not(windows))]
 use std::process::{Command, Stdio};
 
+#[cfg(not(windows))]
 fn err(msg: impl Into<String>) -> io::Error {
     io::Error::other(msg.into())
 }
@@ -29,6 +33,7 @@ pub fn delete(service: &str, key: &str) -> io::Result<()> {
     imp::delete(service, key)
 }
 
+#[cfg(not(windows))]
 fn run(cmd: &mut Command, input: Option<&str>) -> io::Result<std::process::Output> {
     let mut child = cmd.stdin(if input.is_some() { Stdio::piped() } else { Stdio::null() }).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().map_err(|e| {
         if e.kind() == io::ErrorKind::NotFound {

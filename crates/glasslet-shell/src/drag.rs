@@ -40,7 +40,7 @@ impl Mover {
         if handed {
             return;
         }
-        let k = f64::from(window.scale_factor());
+        let k = native::scale_factor(window);
         match native::outer_position(window) {
             // Kept in bounds: never handed to the window manager, which would
             // not keep it there. Eight unmoved reads, not three: a fast drag
@@ -97,7 +97,7 @@ impl Mover {
     /// first move of a drag; `min` the least size (logical).
     #[allow(clippy::too_many_arguments)]
     pub fn resize_within(&self, window: &slint::Window, edge: (i32, i32), dx: f32, dy: f32, first: bool, bounds: Option<(i32, i32, u32, u32)>, min: (f32, f32)) {
-        let k = f64::from(window.scale_factor());
+        let k = native::scale_factor(window);
         let Some(r) = outer_rect(window) else { return };
         // The edges that do not move stay where the drag found them: the
         // window manager applies place and size apart, so a rectangle read
@@ -115,7 +115,7 @@ impl Mover {
             native::set_outer_position(window, n.0, n.1);
         }
         if (n.2, n.3) != (r.2, r.3) {
-            window.set_size(slint::PhysicalSize::new(n.2, n.3));
+            native::set_outer_size(window, n.2, n.3);
         }
     }
 }

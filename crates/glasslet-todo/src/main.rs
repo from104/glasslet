@@ -2201,7 +2201,8 @@ fn main() -> Result<(), slint::PlatformError> {
     ui.set_motion(settings.motion);
     ui.set_on_top(win.on_top);
     if let Some((w, h)) = win.size {
-        ui.window().set_size(slint::PhysicalSize::new(w, h));
+        // Saved logical (glasslet_shell::window::geometry).
+        ui.window().set_size(slint::LogicalSize::new(w as f32, h as f32));
     }
     let at = match vs.at.split_once(':') {
         Some(("v", v)) => View::parse(v).map(Where::View),

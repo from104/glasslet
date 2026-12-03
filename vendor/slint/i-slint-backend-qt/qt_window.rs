@@ -2783,8 +2783,12 @@ impl WindowAdapter for QtWindow {
         let sz: qttypes::QSize = into_qsize(logical_size);
 
         // Qt uses logical units!
-        cpp! {unsafe [widget_ptr as "QWidget*", sz as "QSize"] {
+        // Glasslet patch: Qt keeps the widget within its minimum and maximum size, so tell
+        // Slint the size the widget took, not the one asked for (a size under the minimum drew
+        // the scene smaller than the window).
+        let sz = cpp! {unsafe [widget_ptr as "QWidget*", sz as "QSize"] -> qttypes::QSize as "QSize" {
             widget_ptr->resize(sz);
+            return widget_ptr->size();
         }};
 
         self.resize_event(sz);
@@ -3564,6 +3568,35 @@ pub mod glasslet {
             }}
         })
         .unwrap_or(false)
+    }
+
+    /// Keeps `child` above `parent` and with it (Qt's transient parent: WM_TRANSIENT_FOR on
+    /// X11, which Qt rewrites whenever it maps the window, so a property set from outside
+    /// did not last). `None` lets it go.
+    pub fn set_transient_parent(child: &i_slint_core::api::Window, parent: Option<&i_slint_core::api::Window>) {
+        let pw = parent.and_then(|p| with(p, |q| q.widget_ptr()));
+        with(child, |q| {
+            let widget_ptr = q.widget_ptr();
+            let parent_ptr: *mut () = pw.map_or(core::ptr::null_mut(), |p| p.as_ptr());
+            cpp! {unsafe [widget_ptr as "QWidget*", parent_ptr as "QWidget*"] {
+                widget_ptr->winId();
+                auto h = widget_ptr->windowHandle();
+                if (!h) return;
+                QWindow *p = nullptr;
+                if (parent_ptr) { parent_ptr->winId(); p = parent_ptr->windowHandle(); }
+                if (h->transientParent() != p) h->setTransientParent(p);
+            }}
+        });
+    }
+
+    /// Qt's scale for this window (device pixels per device-independent pixel). Slint's own
+    /// `scale_factor()` stays 1 on this backend and its sizes are Qt's device-independent
+    /// pixels, while positions (patched above) and screens are in device pixels.
+    pub fn device_pixel_ratio(w: &i_slint_core::api::Window) -> Option<f64> {
+        with(w, |q| {
+            let widget_ptr = q.widget_ptr();
+            cpp! {unsafe [widget_ptr as "QWidget*"] -> f64 as "qreal" { return widget_ptr->devicePixelRatioF(); }}
+        })
     }
 
     /// Raises the window and gives it the keyboard.

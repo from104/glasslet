@@ -2512,7 +2512,8 @@ fn main() -> Result<(), slint::PlatformError> {
     ui.set_on_top(settings.on_top);
     let (size, pos) = settings::load_window(&roots.state);
     if let Some((w, h)) = size {
-        ui.window().set_size(slint::PhysicalSize::new(w, h));
+        // Saved logical (glasslet_shell::window::geometry).
+        ui.window().set_size(slint::LogicalSize::new(w as f32, h as f32));
     }
 
     let app: Shared = Rc::new_cyclic(|me| RefCell::new(App {

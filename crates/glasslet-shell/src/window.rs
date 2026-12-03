@@ -80,6 +80,13 @@ pub fn x11_keep_contents(w: &slint::Window) {
 /// window (above it, minimised and closed with it). `None` lets it go.
 /// Native Wayland has no such request here.
 pub fn keep_above(child: &slint::Window, parent: Option<&slint::Window>) {
+    #[cfg(all(target_os = "linux", feature = "qt"))]
+    if i_slint_backend_qt::glasslet::is_qt(child) {
+        // Qt's own transient parent, which it writes again on each map (and
+        // would otherwise clear), then the property now, as below: Qt
+        // writes it only when it maps the window.
+        i_slint_backend_qt::glasslet::set_transient_parent(child, parent);
+    }
     use raw_window_handle::RawWindowHandle;
     let raw = crate::native::raw;
     let Some(c) = raw(child) else { return };

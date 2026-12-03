@@ -100,8 +100,23 @@ pub fn outer_position(window: &slint::Window) -> Option<(i32, i32)> {
     window.with_winit_window(|w| w.outer_position().ok().map(|p| (p.x, p.y))).flatten()
 }
 
+/// Physical pixels per logical pixel. On Qt, Slint's own `scale_factor()`
+/// stays 1 (Qt scales the drawing itself), so this asks Qt.
+pub fn scale_factor(window: &slint::Window) -> f64 {
+    #[cfg(all(target_os = "linux", feature = "qt"))]
+    if let Some(k) = qt::device_pixel_ratio(window) {
+        return k;
+    }
+    f64::from(window.scale_factor())
+}
+
 /// The window's outer size in physical pixels.
 pub fn outer_size(window: &slint::Window) -> (u32, u32) {
+    #[cfg(all(target_os = "linux", feature = "qt"))]
+    if qt::is_qt(window) {
+        let (s, k) = (window.size(), scale_factor(window));
+        return ((f64::from(s.width) * k).round() as u32, (f64::from(s.height) * k).round() as u32);
+    }
     window.with_winit_window(|w| w.outer_size()).map_or_else(
         || {
             let s = window.size();
@@ -109,6 +124,17 @@ pub fn outer_size(window: &slint::Window) -> (u32, u32) {
         },
         |s| (s.width, s.height),
     )
+}
+
+/// Make the window (w, h) physical pixels big.
+pub fn set_outer_size(window: &slint::Window, w: u32, h: u32) {
+    #[cfg(all(target_os = "linux", feature = "qt"))]
+    if qt::is_qt(window) {
+        let k = scale_factor(window) as f32;
+        window.set_size(slint::LogicalSize::new(w as f32 / k, h as f32 / k));
+        return;
+    }
+    window.set_size(slint::PhysicalSize::new(w, h));
 }
 
 /// Put the window's top left at (x, y) physical pixels.

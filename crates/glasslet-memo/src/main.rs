@@ -1639,7 +1639,7 @@ fn new_memo(app: &Shared, from: Option<&str>, folder: Option<&str>) {
     let pos = place.filter(|_| folder.is_empty()).and_then(|w| {
         let (x, y, ww, wh) = drag::outer_rect(w.window())?;
         let (mx, my, mw, mh) = drag::monitor_at(w.window(), x, y)?;
-        let gap = (12.0 * w.window().scale_factor()) as i32;
+        let gap = (12.0 * glasslet_shell::native::scale_factor(w.window())) as i32;
         if x + ww as i32 * 2 + gap <= mx + mw as i32 {
             Some((x + ww as i32 + gap, y))
         } else if y + wh as i32 * 2 + gap <= my + mh as i32 {
@@ -2859,7 +2859,7 @@ fn open_board(app: &Shared, folder: &str, focus: Option<&str>) {
 fn board_area(a: &App, folder: &str) -> Option<(i32, i32, u32, u32)> {
     let b = &a.shown_board(folder)?.ui;
     let (x, y, _, _) = drag::outer_rect(b.window())?;
-    let k = f64::from(b.window().scale_factor());
+    let k = glasslet_shell::native::scale_factor(b.window());
     let px = |v: f32| (f64::from(v) * k).round() as i32;
     Some((x + px(b.get_area_x()), y + px(b.get_area_y()), px(b.get_area_w()).max(1) as u32, px(b.get_area_h()).max(1) as u32))
 }
@@ -2907,7 +2907,7 @@ fn place_board_memos(app: &Shared) {
             let card = a.store.card(p);
             let area = board_area(&a, &folder);
             let board = a.shown_board(&folder).map(|b| b.ui.clone_strong());
-            let k = board.as_ref().map_or(1.0, |b| f64::from(b.window().scale_factor()));
+            let k = board.as_ref().map_or(1.0, |b| glasslet_shell::native::scale_factor(b.window()));
             (a.wins[idx].ui.clone_strong(), card, area, board, k)
         };
         if let Some(c) = &card {
@@ -2917,12 +2917,12 @@ fn place_board_memos(app: &Shared) {
             if let (Some(c), Some(area)) = (&card, area) {
                 let px = |v: f64| (v * k).round() as i32;
                 // Never larger than the board it lies on.
-                let s = ui.window().size();
-                let s = slint::PhysicalSize::new(s.width.min(area.2), s.height.min(area.3));
-                if s != ui.window().size() {
-                    ui.window().set_size(s);
+                let now = glasslet_shell::native::outer_size(ui.window());
+                let s = (now.0.min(area.2), now.1.min(area.3));
+                if s != now {
+                    glasslet_shell::native::set_outer_size(ui.window(), s.0, s.1);
                 }
-                let (x, y) = drag::clamp_into((area.0 + px(c.x), area.1 + px(c.y), s.width, s.height), Some(area));
+                let (x, y) = drag::clamp_into((area.0 + px(c.x), area.1 + px(c.y), s.0, s.1), Some(area));
                 drag::place(ui.window(), x, y);
             }
             if let Some(b) = &board {
@@ -2987,7 +2987,7 @@ fn anchor_rect(b: &BoardWindow) -> Option<(i32, i32, u32, u32)> {
         return None;
     }
     let (x, y, _, _) = drag::outer_rect(b.window())?;
-    let k = f64::from(b.window().scale_factor());
+    let k = glasslet_shell::native::scale_factor(b.window());
     let px = |v: f32| (f64::from(v) * k).round() as i32;
     Some((x + px(b.get_anchor_x()), y + px(b.get_anchor_y()), px(b.get_anchor_w()).max(1) as u32, px(b.get_anchor_h()).max(1) as u32))
 }
@@ -3004,7 +3004,7 @@ fn drop_hint(a: &mut App, i: usize) {
     let me = drag::outer_rect(a.wins[i].ui.window()).map(|r| a.wins[i].mover.target().map_or(r, |(x, y)| (x, y, r.2, r.3)));
     let mut found: Option<(i32, i32, bool)> = None;
     for b in a.boards.iter().filter(|b| b.ui.window().is_visible()) {
-        let k = f64::from(b.ui.window().scale_factor());
+        let k = glasslet_shell::native::scale_factor(b.ui.window());
         let (Some((mx, my, mw, mh)), Some((bx, by, bw, bh)), Some((ax, ay, aw, ah))) = (me, drag::outer_rect(b.ui.window()), anchor_rect(&b.ui)) else { continue };
         let mode = if folder.is_empty() {
             // Near the board: the memo overlaps it, or nearly.
@@ -3077,7 +3077,7 @@ fn drop_end(app: &Shared, id: i32) {
         let Some(i) = a.win(id) else { return };
         let Some(bi) = a.bw(bid) else { return };
         let b = &a.boards[bi];
-        (a.wins[i].ui.clone_strong(), anchor_rect(&b.ui), board_area(&a, &b.folder), drag::outer_rect(b.ui.window()), f64::from(b.ui.window().scale_factor()), b.folder.clone())
+        (a.wins[i].ui.clone_strong(), anchor_rect(&b.ui), board_area(&a, &b.folder), drag::outer_rect(b.ui.window()), glasslet_shell::native::scale_factor(b.ui.window()), b.folder.clone())
     };
     let (Some(anchor), Some(area), Some(board_rect), Some(me)) = (anchor, area, board_rect, drag::outer_rect(ui.window())) else { return };
     let gap = (8.0 * k) as i32;
@@ -3157,14 +3157,14 @@ fn board_memo_moved(app: &Shared, id: i32) {
     let folder = glasslet_memo_core::store::parent_of(&path).to_string();
     let Some(area) = board_area(&a, &folder) else { return };
     let ui = a.wins[i].ui.clone_strong();
-    let k = a.shown_board(&folder).map_or(1.0, |b| f64::from(b.ui.window().scale_factor()));
+    let k = a.shown_board(&folder).map_or(1.0, |b| glasslet_shell::native::scale_factor(b.ui.window()));
     drop(a);
     let Some((x, y, w, h)) = drag::outer_rect(ui.window()) else { return };
     // Larger than the board (a board made smaller): cut to it, then back in
     // (the app's own resize never lets it out: ResizeEdges).
     let (w, h) = (w.min(area.2), h.min(area.3));
     if Some((w, h)) != drag::outer_rect(ui.window()).map(|r| (r.2, r.3)) {
-        ui.window().set_size(slint::PhysicalSize::new(w, h));
+        glasslet_shell::native::set_outer_size(ui.window(), w, h);
     }
     let (cx, cy) = drag::clamp_into((x, y, w, h), Some(area));
     if (cx, cy) != (x, y) {
@@ -3681,7 +3681,7 @@ fn open_menu(app: &Shared, id: i32, kind: &'static str, items: Vec<MenuEntry>, a
     board.set_hidden_menu(kind == "hidden");
     board.set_menu_open(true);
     let Some((bx, by, _, _)) = drag::outer_rect(board.window()) else { return };
-    let k = f64::from(board.window().scale_factor());
+    let k = glasslet_shell::native::scale_factor(board.window());
     let px = |v: f32| (f64::from(v) * k).round() as i32;
     let (mut x, mut y) = (bx + px(at.0), by + px(at.1));
     // On the screen: a menu at the screen's right or bottom edge opens

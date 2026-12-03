@@ -70,6 +70,9 @@ pub fn add_caldav(store: &mut Store, config_day: &Path, state_day: &Path, url: &
     if !allowed(&url) {
         return Err("only https:// addresses (or this computer)".into());
     }
+    if Accounts::load(config_day).list.iter().any(|a| a.kind == Kind::CalDav && a.url.trim_end_matches('/') == url.trim_end_matches('/') && a.user == user) {
+        return Err(format!("{user} @ {url} is already added"));
+    }
     let t = Ureq::default();
     let mut probe = CalDav { t: &t, url: url.clone(), user: user.into(), password: password.into() };
     let cals = probe.calendars().map_err(|e| e.to_string())?;

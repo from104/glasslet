@@ -9,6 +9,7 @@
 mod i18n;
 mod settings;
 mod sheet;
+mod sync;
 mod view;
 
 use std::cell::RefCell;
@@ -89,6 +90,7 @@ pub struct App {
     pub quick_mode: String,
     pub draft: sheet::Draft,
     pub sheet_timer: Rc<slint::Timer>,
+    pub sync: sync::Sync,
     pub sheet_dirty: HashSet<String>,
     pub dp_for: String,
     pub dp_month: (i32, u8),
@@ -758,6 +760,16 @@ fn popup_chose(app: &Shared, choice: &str) {
         ("repeat", r) => sheet::set_repeat(app, r),
         ("cal-menu", c) => cal_menu_chose(app, &id, c),
         ("settings", v) => setting_value(app, &id, v),
+        ("account", "sync") => sync::start(app, true),
+        ("account", "remove") => {
+            let mut a = app.borrow_mut();
+            a.confirm = format!("acct-rm:{id}");
+            a.ui.set_confirm_title(t("Remove this account?").into());
+            a.ui.set_confirm_text(t("Its calendars stay here but stop syncing. Nothing changes in the cloud.").into());
+            a.ui.set_confirm_danger(true);
+            a.ui.set_confirm_yes(false);
+            a.ui.set_confirm_id(a.confirm.clone().into());
+        }
         _ => {}
     }
 }
@@ -898,7 +910,36 @@ fn quick_defaults(app: &Shared) -> Defaults {
     Defaults { date: a.cursor, time, minutes: a.settings.minutes as u32 }
 }
 
+/// Adding a CalDAV account asks in the quick line: the address (unless
+/// known), the user, then the app password (hidden).
+fn ask_caldav(app: &Shared, url: &str) {
+    // The quick line is on the main page.
+    app.borrow().ui.set_page(SharedString::new());
+    app.borrow().ui.set_quick_text(SharedString::new());
+    app.borrow().ui.set_quick_secret(false);
+    if url.is_empty() {
+        open_quick(app, "dav-url");
+    } else {
+        open_quick(app, &format!("dav-user:{url}"));
+    }
+}
+
 fn quick_edited(app: &Shared, text: &str) {
+    let mode = app.borrow().quick_mode.clone();
+    app.borrow().ui.set_quick_plain(mode == "add");
+    if mode.starts_with("dav-") {
+        let a = app.borrow();
+        a.ui.set_quick_chips(model(vec![]));
+        let hint = if mode == "dav-url" {
+            t("CalDAV address (https://…) · Enter: next · Esc cancels").to_string()
+        } else if let Some(url) = mode.strip_prefix("dav-user:") {
+            tf("User name for {} · Enter: next", &[url])
+        } else {
+            t("App password (hidden; kept in the system keychain) · Enter signs in").to_string()
+        };
+        a.ui.set_quick_hint(hint.into());
+        return;
+    }
     if app.borrow().quick_mode.starts_with("rename:") {
         let a = app.borrow();
         a.ui.set_quick_chips(model(vec![]));
@@ -998,6 +1039,36 @@ fn replace_spans(text: &str, spans: &[std::ops::Range<usize>], with: &str) -> St
 
 fn quick_done(app: &Shared, ok: bool) {
     let mode = app.borrow().quick_mode.clone();
+    if mode.starts_with("dav-") {
+        let text = app.borrow().ui.get_quick_text().to_string();
+        let next = if !ok || text.trim().is_empty() {
+            None
+        } else if mode == "dav-url" {
+            Some(format!("dav-user:{}", text.trim()))
+        } else if let Some(url) = mode.strip_prefix("dav-user:") {
+            Some(format!("dav-pw:{url}\n{}", text.trim()))
+        } else {
+            if let Some((url, user)) = mode.strip_prefix("dav-pw:").and_then(|r| r.split_once('\n')) {
+                sync::add_caldav(app, url.to_string(), user.to_string(), text.clone());
+            }
+            None
+        };
+        {
+            let a = app.borrow();
+            a.ui.set_quick_text(SharedString::new());
+            a.ui.set_quick_secret(next.as_deref().is_some_and(|n| n.starts_with("dav-pw:")));
+        }
+        match next {
+            Some(n) => open_quick(app, &n),
+            None => {
+                let mut a = app.borrow_mut();
+                a.quick_mode = "add".into();
+                a.ui.set_quick_open(false);
+                a.ui.invoke_focus_keys();
+            }
+        }
+        return;
+    }
     if let Some(cal) = mode.strip_prefix("rename:") {
         let name = app.borrow().ui.get_quick_text().trim().to_string();
         if ok && !name.is_empty() {
@@ -1442,6 +1513,7 @@ fn key(app: &Shared, k: &str) -> bool {
             }
         }
         "help" => show_page(app, "help"),
+        "sync" => sync::start(app, true),
         "settings" => show_page(app, "settings"),
         "look" => glasslet_shell::look::set_mode(glasslet_shell::look::next(glasslet_shell::look::current().0)),
         "rename" => {
@@ -1531,13 +1603,23 @@ fn settings_rows(app: &Shared) {
         srow("defcal", "Default calendar", 2, false, &def_cal),
         group("minutes", "New event length", &["30 min", "1 hour", "2 hours"], match s.minutes { 30 => 0, 120 => 2, _ => 1 }),
         group("remind", "New event reminder", &["None", "10 min before", "1 hour before"], remind),
-        srow("", "", 0, false, ""),
-        srow("folder", "Data folder", 5, false, &a.roots.day.display().to_string()),
     ];
+    let mut rows = rows;
+    rows.extend(sync::rows(app));
+    rows.push(srow("", "", 0, false, ""));
+    rows.push(srow("folder", "Data folder", 5, false, &a.roots.day.display().to_string()));
     a.ui.set_settings(model(rows));
 }
 
 fn setting(app: &Shared, id: &str) {
+    if id.starts_with("acct") {
+        let (key, idx) = match id.strip_prefix("acct-add:") {
+            Some(i) => ("acct-add", i.parse::<i32>().ok()),
+            None => (id, None),
+        };
+        sync::setting(app, key, idx);
+        return;
+    }
     let (key, idx) = match id.split_once(':') {
         Some((k, i)) => (k, i.parse::<i32>().ok()),
         None => (id, next_choice(&app.borrow(), id)),
@@ -1691,6 +1773,9 @@ fn confirm_chose(app: &Shared, yes: bool) {
             app.borrow_mut().toast(&werr(&e), 1, "");
         }
         trash_rows(app);
+    } else if let Some(acc) = c.strip_prefix("acct-rm:") {
+        sync::remove(app, acc);
+        settings_rows(app);
     } else if let Some(cal) = c.strip_prefix("cal-rm:") {
         let r = app.borrow_mut().store.cal_remove(cal, now_ms());
         if let Err(e) = r {
@@ -1872,6 +1957,7 @@ fn args_command(args: &[String]) -> String {
 /// Once a second: the inbox, files changed outside, midnight.
 fn beat(app: &Shared) {
     inbox(app);
+    sync::tick(app);
     let zone = {
         let mut a = app.borrow_mut();
         let mut z = std::mem::take(&mut a.zone_name);
@@ -2013,6 +2099,7 @@ fn wire(app: &Shared) {
                 app.borrow().ui.window().with_winit_window(|w| w.set_minimized(true));
             }
             "close" => quit(&app),
+            "sync" => sync::start(&app, true),
             _ => {}
         }
     });
@@ -2028,6 +2115,7 @@ fn wire(app: &Shared) {
             }
             "import" => app.borrow_mut().toast(t("Import: glasslet-cli day import FILE.ics (the window's import comes in 1.5)"), 0, ""),
             "trash" | "settings" | "help" => show_page(&app, &id),
+            "sync" => sync::start(&app, true),
             "quit" => quit(&app),
             _ => {}
         }
@@ -2448,6 +2536,7 @@ fn main() -> Result<(), slint::PlatformError> {
         quick_mode: "add".into(),
         draft: sheet::Draft::default(),
         sheet_timer: Rc::new(slint::Timer::default()),
+        sync: Default::default(),
         sheet_dirty: HashSet::new(),
         dp_for: String::new(),
         dp_month: (today.y, today.m),
@@ -2495,6 +2584,7 @@ fn main() -> Result<(), slint::PlatformError> {
     look_into(app.borrow().ui.global::<Look>());
 
     view::refresh_all(&app);
+    sync::load(&app);
     let first = args_command(&args);
     show(&app);
     {

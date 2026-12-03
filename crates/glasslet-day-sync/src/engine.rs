@@ -54,8 +54,15 @@ fn same_text(a: &str, b: &str) -> bool {
     a.replace("\r\n", "\n") == b.replace("\r\n", "\n")
 }
 
-fn text_of(store: &Store, uid: &str) -> Option<String> {
-    store.text_of(uid)
+/// The event's text when it is in this calendar.
+fn text_in(store: &Store, uid: &str, cal: &str) -> Option<String> {
+    store.items.iter().any(|i| i.event.uid == uid && i.cal == cal).then(|| store.text_of(uid)).flatten()
+}
+
+/// The same UID lives in another local calendar (the same remote calendar
+/// linked twice, or a copy): this one leaves it alone.
+fn elsewhere(store: &Store, uid: &str, cal: &str) -> bool {
+    store.items.iter().chain(store.trash.iter()).any(|i| i.event.uid == uid && i.cal != cal)
 }
 
 /// Syncs one linked calendar.
@@ -82,7 +89,11 @@ pub fn sync_calendar(store: &mut Store, remote: &mut dyn Remote, link: &Link, cs
             continue;
         }
         listed.insert(item.href.clone());
-        let local = text_of(store, &item.uid);
+        if elsewhere(store, &item.uid, &link.local) {
+            rep.errors.push(format!("{}: already in another calendar here; not synced", item.uid));
+            continue;
+        }
+        let local = text_in(store, &item.uid, &link.local);
         let st = cs.items.get(&item.uid).cloned();
         let write = match (&local, &st) {
             // Unchanged there since we last agreed: only local changes, sent below.
@@ -129,7 +140,7 @@ pub fn sync_calendar(store: &mut Store, remote: &mut dyn Remote, link: &Link, cs
     };
     for uid in gone {
         let st = cs.items.remove(&uid).unwrap_or_default();
-        if let Some(text) = text_of(store, &uid) {
+        if let Some(text) = text_in(store, &uid, &link.local) {
             if hash(&text) == st.hash {
                 match store.remove(&uid, Scope::All, now) {
                     Ok(()) => rep.removed_here += 1,
@@ -337,11 +348,37 @@ mod tests {
         let r = sync_account(&mut store, &mut acc, &mut srv, &mut state, 0);
         assert_eq!(r.conflicts, 1);
         assert!(store.conflicts.iter().any(|c| c.uid == "s1"));
+        assert!(store.text_of("s1").unwrap().contains("Server again"), "the server's copy is the one shown");
+        // ... and the next sync sends nothing back.
+        srv.log.clear();
+        let r = sync_account(&mut store, &mut acc, &mut srv, &mut state, 0);
+        assert_eq!((r.pushed, r.pulled), (0, 0));
+        assert!(srv.log.is_empty(), "{:?}", srv.log);
         // 5. Deleted on the server → to the trash here; deleted here → deleted there.
         srv.server_delete(&format!("/cal/{uid}.ics"));
         let r = sync_account(&mut store, &mut acc, &mut srv, &mut state, 0);
         assert_eq!(r.removed_here, 1);
         assert!(store.item(&uid).is_none());
+        let _ = std::fs::remove_dir_all(base);
+    }
+
+    /// The same server calendar linked by two accounts: the second leaves
+    /// the first one's events alone and never deletes them there.
+    #[test]
+    fn linked_twice_deletes_nothing() {
+        let base = std::env::temp_dir().join(format!("glasslet-sync-{}", glasslet_shell::id::new()));
+        let mut store = Store::load(Roots::under(&base));
+        let mk = |id: &str| Account { id: id.into(), kind: crate::account::Kind::CalDav, name: id.into(), url: String::new(), user: String::new(), calendars: vec![], on: true };
+        let (mut a1, mut a2) = (mk("a1"), mk("a2"));
+        let (mut s1, mut s2) = (State::default(), State::default());
+        let mut srv = Fake::default();
+        srv.server_put("/cal/s1.ics", &ics("s1", "From server"));
+        sync_account(&mut store, &mut a1, &mut srv, &mut s1, 0);
+        let r = sync_account(&mut store, &mut a2, &mut srv, &mut s2, 0);
+        assert_eq!(r.errors.len(), 1);
+        sync_account(&mut store, &mut a2, &mut srv, &mut s2, 0);
+        assert!(!srv.log.iter().any(|l| l.starts_with("delete")), "{:?}", srv.log);
+        assert!(srv.items.contains_key("/cal/s1.ics"));
         let _ = std::fs::remove_dir_all(base);
     }
 }

@@ -213,3 +213,34 @@ Create	만들기
 Week	주
 Day · week · month · 4 days · list	일 · 주 · 월 · 4일 · 목록
 Move the picked day (list: rows; week, 4 days, day: ↑ ↓ a 30-minute slot)	고른 날 옮기기 (목록: 줄, 주·4일·일: ↑ ↓ 30분 칸)
+## cloud sync (§31.8)
+Add a cloud calendar	클라우드 캘린더 추가
+Added {}: {} events	{} 추가함: 일정 {}개
+App password (hidden; kept in the system keychain) · Enter signs in	앱 비밀번호 (가려짐, 시스템 키체인에 보관) · Enter 로그인
+CalDAV address (https://…) · Enter: next · Esc cancels	CalDAV 주소 (https://…) · Enter 다음 · Esc 취소
+Could not add the account: {}	계정을 추가하지 못했어요: {}
+Failed: {}	실패: {}
+Its calendars stay here but stop syncing. Nothing changes in the cloud.	캘린더는 여기 남고 동기화만 멈춰요. 클라우드에서는 아무것도 바뀌지 않아요.
+Naver	네이버
+Not synced yet	아직 동기화 안 함
+Remove this account?	이 계정을 뺄까요?
+Remove this account…	이 계정 빼기…
+Removed {} (its calendars stay here, no longer synced)	{} 뺌 (캘린더는 여기 남고 동기화만 멈춤)
+Sync failed: {}	동기화 실패: {}
+Sync now	지금 동기화
+Synced {}	{} 동기화함
+Synced: up to date	동기화: 최신 상태
+Synced: {} changes from the cloud	동기화: 클라우드에서 {}건 바뀜
+Syncing…	동기화 중…
+User name for {} · Enter: next	{} 사용자 이름 · Enter 다음
+just now	방금
+the sync stopped	동기화가 멈췄어요
+{} calendars	캘린더 {}개
+{} events changed both here and there: both kept (marked !)	일정 {}개가 양쪽에서 바뀌어 둘 다 남겼어요 (! 표시)
+{} h ago	{}시간 전
+{} min ago	{}분 전
+Already syncing	이미 동기화 중이에요
+No cloud calendars yet: add one in Settings	클라우드 캘린더가 아직 없어요: 설정에서 추가하세요
+First download the Google client file (client_secret_….json) to Downloads: see Help › Google Calendar	먼저 구글 클라이언트 파일(client_secret_….json)을 다운로드 폴더에 받아 두세요: 도움말 › 구글 캘린더
+Sign in to Google in your browser…	브라우저에서 구글에 로그인하세요…
+Signing in…	로그인 중…

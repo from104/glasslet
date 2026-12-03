@@ -131,13 +131,23 @@ pub fn sign_in(t: &dyn Transport, c: &Client, open: &dyn Fn(&str), now: impl Fn(
         form(&[("client_id", &c.id), ("redirect_uri", &redirect), ("response_type", "code"), ("scope", SCOPES), ("code_challenge", &challenge), ("code_challenge_method", "S256"), ("state", &state), ("access_type", "offline"), ("prompt", "consent")])
     );
     open(&url);
-    listener.set_nonblocking(false).ok();
+    // Polled, so a browser that never comes back ends at the deadline.
+    listener.set_nonblocking(true).map_err(|e| NetError::Net(e.to_string()))?;
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(300);
     let code = loop {
         if std::time::Instant::now() > deadline {
             return Err(NetError::Auth("timed out waiting for the browser".into()));
         }
-        let (mut s, _) = listener.accept().map_err(|e| NetError::Net(e.to_string()))?;
+        let mut s = match listener.accept() {
+            Ok((s, _)) => s,
+            Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
+                std::thread::sleep(std::time::Duration::from_millis(150));
+                continue;
+            }
+            Err(e) => return Err(NetError::Net(e.to_string())),
+        };
+        let _ = s.set_nonblocking(false);
+        let _ = s.set_read_timeout(Some(std::time::Duration::from_secs(5)));
         let mut buf = [0u8; 4096];
         let n = s.read(&mut buf).unwrap_or(0);
         let req = String::from_utf8_lossy(&buf[..n]).to_string();
@@ -165,8 +175,8 @@ fn unpct(s: &str) -> String {
     let mut out = Vec::new();
     let mut i = 0;
     while i < b.len() {
-        if b[i] == b'%' && i + 2 < b.len() + 0 && i + 2 <= b.len() - 1 {
-            if let Ok(x) = u8::from_str_radix(&s[i + 1..i + 3], 16) {
+        if b[i] == b'%' && i + 3 <= b.len() {
+            if let Some(Ok(x)) = s.get(i + 1..i + 3).map(|h| u8::from_str_radix(h, 16)) {
                 out.push(x);
                 i += 3;
                 continue;

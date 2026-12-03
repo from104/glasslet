@@ -108,6 +108,11 @@ export component DayWindow inherits Window {
     // Quick add.
     in-out property <bool> quick-open;
     in-out property <string> quick-text;
+    in property <bool> quick-secret;
+    in property <bool> quick-plain: true; // the add example shows when empty
+    // Cloud sync (§31.8): 0 no accounts, 1 syncing, 2 fine, 3 failed.
+    in property <int> sync-state;
+    in property <string> sync-note;
     in property <[QuickChip]> quick-chips;
     in property <string> quick-hint;
     callback quick-edited(string);
@@ -272,6 +277,7 @@ export component DayWindow inherits Window {
                     return reject;
                 }
                 if (e.text == Key.F1) { return root.key("help") ? accept : reject; }
+                if (e.text == Key.F5) { return root.key("sync") ? accept : reject; }
                 if (e.text == Key.F2) { return root.key("rename") ? accept : reject; }
                 if (e.text == Key.Escape) {
                     if (root.moving) { return root.key("move-cancel") ? accept : reject; }
@@ -359,6 +365,21 @@ export component DayWindow inherits Window {
                             color: Look.fg.with-alpha(0.651);
                             vertical-alignment: center;
                             overflow: elide;
+                        }
+                    }
+                    if root.page == "" && root.sync-state != 0: WindowButton {
+                        spoken: root.sync-note + " (F5)";
+                        accent: root.tint.accent;
+                        clicked => { root.dismiss-popups(); root.header("sync"); }
+                        si := Icon {
+                            x: 4px;
+                            y: 4px;
+                            width: 16px;
+                            height: 16px;
+                            d: Icons.refresh;
+                            fill: root.sync-state == 3 ? Look.danger-ink : root.sync-state == 1 ? Look.ink(root.tint.accent) : Look.fg.with-alpha(0.55);
+                            // A slow breath while it syncs (still with less motion).
+                            opacity: root.sync-state == 1 && root.motion ? 0.45 + 0.55 * abs(sin(animation-tick() / 1ms * 0.18deg)) : 1;
                         }
                     }
                     if root.page == "": WindowButton {
@@ -456,13 +477,14 @@ export component DayWindow inherits Window {
                             color: Look.fg.with-alpha(0.38);
                             font-size: 13px;
                             vertical-alignment: center;
-                            visible: root.quick-text == "";
+                            visible: root.quick-text == "" && root.quick-plain;
                         }
                         quick-field := TextInput {
                             x: 36px;
                             width: parent.width - 44px;
                             height: parent.height;
                             text <=> root.quick-text;
+                            input-type: root.quick-secret ? InputType.password : InputType.text;
                             font-size: 13px;
                             color: Look.fg;
                             vertical-alignment: center;
@@ -1022,6 +1044,7 @@ export component DayWindow inherits Window {
                     { id: "goto", icon: DayIcons.today, label: @tr("Go to a date"), key: "G" },
                     { id: "cals", icon: DayIcons.cals, label: @tr("Calendars"), key: "C" },
                     { id: "import", icon: Icons.upload, label: @tr("Import .ics"), key: "", group: true },
+                    { id: "sync", icon: Icons.refresh, label: @tr("Sync now"), key: "F5" },
                     { id: "trash", icon: Icons.delete, label: @tr("Trash"), key: "" },
                     { id: "settings", icon: Icons.settings, label: @tr("Settings"), key: "Ctrl+," },
                     { id: "help", icon: Icons.help, label: @tr("Help"), key: "F1" },

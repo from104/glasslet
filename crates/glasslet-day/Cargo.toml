@@ -9,6 +9,7 @@ rust-version.workspace = true
 [dependencies]
 glasslet-cal-core = { path = "../glasslet-cal-core" }
 glasslet-day-core = { path = "../glasslet-day-core" }
+glasslet-day-sync = { path = "../glasslet-day-sync" }
 glasslet-memo-core = { path = "../glasslet-memo-core" }
 glasslet-shell = { path = "../glasslet-shell" }
 glasslet-ui = { path = "../glasslet-ui" }

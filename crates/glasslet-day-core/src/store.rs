@@ -282,6 +282,8 @@ pub struct Store {
     pub default_cal: Option<String>,
     /// Folder mtimes at the last read (for [`Store::changed_outside`]).
     stamps: Vec<(PathBuf, Option<SystemTime>)>,
+    /// Counts this store's own writes (the app syncs a few seconds after one).
+    pub writes: u64,
 }
 
 fn read_cal(dir: &Path) -> Calendar {
@@ -524,6 +526,7 @@ impl Store {
 
     /// After any write (inside the lock): empty old trash, then the reminders.
     fn after_write(&mut self, now: i64) {
+        self.writes += 1;
         let cutoff = now - TRASH_DAYS * 86_400_000;
         let old: Vec<PathBuf> = self
             .trash

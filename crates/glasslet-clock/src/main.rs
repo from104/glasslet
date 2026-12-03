@@ -671,6 +671,10 @@ fn main() -> Result<(), slint::PlatformError> {
         eprintln!("glasslet-clock: no home folder");
         return Ok(());
     };
+    // The renderer first: when OpenGL fails it starts this program again
+    // with the software one and waits, so the lock must not be held yet
+    // (the second copy would see it taken and end at once).
+    glasslet_shell::window::select_renderer();
     // One Clock per PC: a second start hands over its request and ends.
     let _lock = match glasslet_shell::instance::acquire(&paths.state) {
         Ok(l) => l,
@@ -681,7 +685,6 @@ fn main() -> Result<(), slint::PlatformError> {
     };
     let background = args.iter().any(|a| a == "--background" || a == "--autostart");
     let scratch = glasslet_shell::paths::is_scratch();
-    glasslet_shell::window::select_renderer();
 
     let settings = Settings::load(&paths);
     let first_run = !paths.settings().exists();

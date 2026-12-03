@@ -3988,6 +3988,10 @@ fn main() -> Result<(), slint::PlatformError> {
         let args: Vec<String> = std::env::args().collect();
         args.iter().position(|a| a == "--open").and_then(|i| args.get(i + 1..)).and_then(|rest| rest.iter().find(|a| *a != "--").cloned())
     };
+    // The renderer first: when OpenGL fails it starts this program again
+    // with the software one and waits, so the lock must not be held yet
+    // (the second copy would see it taken and end at once).
+    glasslet_shell::window::select_renderer();
     let _lock = match &app_dir {
         Some(d) => match glasslet_shell::instance::acquire(d) {
             Ok(l) => l,
@@ -4003,7 +4007,6 @@ fn main() -> Result<(), slint::PlatformError> {
         },
         None => None,
     };
-    glasslet_shell::window::select_renderer();
     let prefs_file = app_dir.as_ref().map(|d| d.join("settings.json"));
     let prefs = prefs_file.as_ref().and_then(|f| std::fs::read_to_string(f).ok()).map(|t| Prefs::parse(&t)).unwrap_or_default();
     let first_run = prefs_file.as_ref().is_none_or(|f| !f.exists());

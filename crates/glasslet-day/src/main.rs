@@ -2484,6 +2484,10 @@ fn main() -> Result<(), slint::PlatformError> {
         eprintln!("glasslet-day: no home folder");
         return Ok(());
     };
+    // The renderer first: when OpenGL fails it starts this program again
+    // with the software one and waits, so the lock must not be held yet
+    // (the second copy would see it taken and end at once).
+    glasslet_shell::window::select_renderer();
     // One Day per PC: a second start hands over its request and ends.
     let _lock = match glasslet_shell::instance::acquire(&roots.state) {
         Ok(l) => l,
@@ -2492,7 +2496,6 @@ fn main() -> Result<(), slint::PlatformError> {
             return Ok(());
         }
     };
-    glasslet_shell::window::select_renderer();
     let config_root = glasslet_shell::paths::config_root().unwrap_or_else(|| PathBuf::from("."));
     let config = config_root.join("day");
     let settings = Settings::load(&config);

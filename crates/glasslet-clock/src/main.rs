@@ -8,6 +8,7 @@ mod menus;
 mod ring;
 mod sheet;
 mod sound;
+mod todo;
 mod update;
 mod view;
 
@@ -64,6 +65,11 @@ pub struct App {
     /// and the day they were last written (once a day). CONTRACT §10.2.
     pub day_sync_due: bool,
     pub day_synced_on: i64,
+    /// The same for Todo's reminders (TODO-DESIGN §9.2); `todo_acks_due`:
+    /// a "완료" could not be written, so this PC's acks are applied again.
+    pub todo_sync_due: bool,
+    pub todo_acks_due: bool,
+    pub todo_synced_on: i64,
     pub world: Vec<String>,
     pub presets: Vec<i64>,
 
@@ -160,6 +166,9 @@ impl App {
         // be closed, so Clock asks Day's core; CONTRACT §5, §10.2).
         if key.starts_with("day:") && matches!(state, "done" | "dismissed" | "missed") {
             self.day_sync_due = true;
+        }
+        if key.starts_with("todo:") && matches!(state, "done" | "dismissed" | "missed") {
+            self.todo_sync_due = true;
         }
     }
 
@@ -338,6 +347,7 @@ fn beat(app: &Shared) {
     }
 
     day_sync(app, now);
+    todo_sync(app, now);
 
     // Other apps' reminders and snoozes.
     ring::others_due(app, now);
@@ -473,6 +483,56 @@ fn day_sync(app: &Shared, now: i64) {
             }
         }
         Err(e) => eprintln!("glasslet-clock: Day reminders: {e}"),
+    }
+}
+
+/// Writes Todo's reminders again after a Todo reminder was answered and
+/// once a day (also at start), and applies this PC's `done` acks once a day
+/// and after a "완료" that could not be written (TODO-DESIGN §9.2).
+fn todo_sync(app: &Shared, now: i64) {
+    let today = now.div_euclid(86_400_000);
+    let (due, acks) = {
+        let a = app.borrow();
+        let new_day = a.todo_synced_on != today;
+        (a.todo_sync_due || a.todo_acks_due || new_day, a.todo_acks_due || new_day)
+    };
+    if !due {
+        return;
+    }
+    // Only when Todo has data here; a failed write (Todo's lock busy) is
+    // tried again on the next beat.
+    let r = match todo::roots() {
+        Some(roots) => todo::sync(&roots, now, acks),
+        None => Ok(false),
+    };
+    let mut a = app.borrow_mut();
+    match r {
+        Ok(changed) => {
+            a.todo_sync_due = false;
+            a.todo_acks_due = false;
+            a.todo_synced_on = today;
+            if changed {
+                a.others_seen.clear();
+            }
+        }
+        Err(e) => eprintln!("glasslet-clock: Todo reminders: {e}"),
+    }
+}
+
+/// "완료" on a ringing whose target is a Todo task (a Todo reminder, or a
+/// focus timer linked to one): Todo's core finishes that occurrence and
+/// records the ack key (CONTRACT §10.3). Called with no borrow held.
+pub fn todo_done(app: &Shared, open_id: &str, ack_key: Option<&str>, now: i64) {
+    let Some(roots) = todo::roots() else { return };
+    match todo::done(&roots, open_id, ack_key, now) {
+        Ok(_) => app.borrow_mut().todo_sync_due = true,
+        Err(e) => {
+            eprintln!("glasslet-clock: Todo done {open_id}: {e}");
+            // The ack is written: apply_acks finishes it on a later beat.
+            let mut a = app.borrow_mut();
+            a.todo_acks_due = ack_key.is_some();
+            a.todo_sync_due = true;
+        }
     }
 }
 
@@ -662,6 +722,9 @@ fn main() -> Result<(), slint::PlatformError> {
         device,
         day_sync_due: true,
         day_synced_on: 0,
+        todo_sync_due: true,
+        todo_acks_due: false,
+        todo_synced_on: 0,
         world,
         presets,
         ui,

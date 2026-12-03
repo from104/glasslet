@@ -241,6 +241,7 @@ pub fn act(app: &Shared, what: &str, key: &str) {
     };
     // Answered here: its desktop notification goes too.
     glasslet_shell::desktop::close(&r.key);
+    let mut todo_done: Option<(String, Option<String>)> = None;
     {
         let mut a = app.borrow_mut();
         match what {
@@ -269,11 +270,12 @@ pub fn act(app: &Shared, what: &str, key: &str) {
                     a.ack(&r.key, "done", None);
                 }
                 store::log(&a.paths, "done", &r.key, &r.title, now);
-                // The child gets this run's folders (a scratch run stays scratch).
+                // A Todo reminder or a focus timer on a task: finished below,
+                // through Todo's core, once this borrow is let go.
                 if let Some(o) = &r.open
                     && o.app == "todo"
                 {
-                    let _ = std::process::Command::new(reminders::app_exe("todo")).args(["--done", "--", &o.id]).spawn();
+                    todo_done = Some((o.id.clone(), (r.source == "todo").then(|| r.key.clone())));
                 }
             }
             "auto" => {
@@ -308,6 +310,9 @@ pub fn act(app: &Shared, what: &str, key: &str) {
             a.player.stop();
             a.ring_since = None;
         }
+    }
+    if let Some((id, key)) = todo_done {
+        crate::todo_done(app, &id, key.as_deref(), now);
     }
     show_ring(app);
     view::refresh_alarms(app);

@@ -74,11 +74,11 @@ renderer, KDE live session, GNOME live session.
 
 - deb / rpm / Arch: depend on Qt 6 (Core, Gui, Widgets, DBus). UNIM's own `unim-im-qt` package
   already depends on them (checked on gofu, unim 0.4.5), but it is a separate package.
-- Flatpak (not tried): the host's `libunim.so` is not visible in the sandbox, and it links
-  Qt's private GUI API, so it must be built against the runtime's exact Qt. Means: runtime
-  `org.kde.Platform` 6.x instead of `org.freedesktop.Platform` (gofu has only 5.15 now), UNIM's
-  qt6 front end built as a manifest module, and `--talk-name` for UNIM's D-Bus name. Without
-  that, a Qt Flatpak has no UNIM input at all. Also check UNIM's global Flatpak override, which
-  blanks `QT_IM_MODULE` on GNOME Wayland (UNIM troubleshooting §12), against the manifest's own
-  value. Which IM plugins the KDE 6 runtime carries: not checked.
+- Flatpak (built and run, 2026-12-03): runtime `org.kde.Platform` 6.10, UNIM's qt6 module built
+  in the manifest from from104/unim d8dca28 with `packaging/flatpak/unim-qt6-input-method-accepted.patch`
+  (drop it once UNIM ships the fix), `--talk-name=org.atit.unim(.*)`. Checked with `flatpak build`
+  on the bundle in an isolated session: with `QT_IM_MODULE=` (UNIM's global override) and the
+  host's `QT_IM_MODULES="wayland;unim"`, Qt picks unim; typo fix English → 한글 and Korean typing
+  land in a memo; Calc keys in Korean mode reach Calc. Bundle 19 MB; the KDE runtime is ~1.1 GB
+  on a machine that does not have it.
 - Snap: the same question with the KDE neon 6 extension.

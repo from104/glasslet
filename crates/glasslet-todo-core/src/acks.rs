@@ -108,6 +108,13 @@ impl Store {
                     match s.done_in(id, expect, now, tx) {
                         Ok(true) => n += 1,
                         Ok(false) | Err(WriteError::NotFound(_)) => {}
+                        // A list from a newer Glasslet (or a done file that
+                        // could not be read): this key waits, not recorded,
+                        // and the others still go (tried again the next day).
+                        Err(WriteError::ReadOnly(m)) => {
+                            eprintln!("glasslet-todo: ack {k} waits: {m}");
+                            continue;
+                        }
                         Err(e) => return Err(e),
                     }
                 }

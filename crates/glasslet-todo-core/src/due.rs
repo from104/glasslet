@@ -58,10 +58,11 @@ impl Store {
     /// Tasks that link to `app/id` (also to an occurrence `id@…` of it), over
     /// what is loaded: open and recent tasks, and `.done.json` when loaded.
     pub fn links_to(&self, app: &str, id: &str) -> Vec<String> {
-        let occ = format!("{id}@");
+        // `@` starts an occurrence only before a date (CONTRACT §2): `ev1`
+        // is not `ev1@google.com`.
         let mut out: Vec<String> = self
             .all_tasks()
-            .filter(|(_, _, t)| t.links.iter().any(|l| l.app == app && (l.id == id || l.id.starts_with(&occ))))
+            .filter(|(_, _, t)| t.links.iter().any(|l| l.app == app && (l.id == id || glasslet_shell::id::split(&l.id).0 == id)))
             .map(|(_, _, t)| t.id.clone())
             .collect();
         out.dedup();
@@ -79,6 +80,10 @@ impl Store {
             let under = format!("{}/", old.trim_end_matches('/'));
             let mut n = 0;
             for e in &mut s.lists {
+                // A newer format is never written (the others still follow).
+                if e.read_only() {
+                    continue;
+                }
                 let lid = e.list.id.clone();
                 let fix = |t: &mut Task| {
                     let mut hit = false;
@@ -97,7 +102,7 @@ impl Store {
                     hit
                 };
                 let a = e.list.items.iter_mut().map(fix).filter(|h| *h).count();
-                let b = e.done.as_mut().map_or(0, |d| d.data.items.iter_mut().map(fix).filter(|h| *h).count());
+                let b = e.done.as_mut().filter(|d| !d.bad).map_or(0, |d| d.data.items.iter_mut().map(fix).filter(|h| *h).count());
                 if a > 0 {
                     tx.touch(Key::List(lid.clone()));
                 }

@@ -137,6 +137,12 @@ impl Seen {
         fs::read_to_string(path).ok().map(|t| Seen::of(&t, path))
     }
 
+    /// Same text (read again: inside the lock a change within one mtime
+    /// tick of the same size is not missed). Returns the file now.
+    fn same_text(&self, path: &Path) -> Option<Seen> {
+        Seen::now(path).filter(|s| (s.size, s.hash) == (self.size, self.hash))
+    }
+
     /// Same mtime and size (the cheap check before reading again).
     fn same_stat(&self, path: &Path) -> bool {
         fs::metadata(path).ok().is_some_and(|m| m.modified().ok() == self.mtime && m.len() == self.size)
@@ -189,6 +195,8 @@ pub struct DoneEntry {
     pub bad: bool,
     /// Memory differs from the file (a duplicate hidden on read).
     pub(crate) hidden: bool,
+    /// Why it could not be read (corrupt or unreadable; not a newer version).
+    pub(crate) error: Option<String>,
 }
 
 /// A list file as read.
@@ -322,6 +330,7 @@ pub struct Store {
     /// Files that could not be read; renamed to `.bad` at the next write.
     pub problems: Vec<(PathBuf, String)>,
     stamps: Vec<(PathBuf, Option<SystemTime>)>,
+    lock_wait: Duration,
 }
 
 pub(crate) fn is_conflict_name(name: &str) -> bool {
@@ -338,12 +347,12 @@ fn read_done(path: &Path) -> DoneEntry {
         Ok(t) => match DoneFile::parse(&t) {
             Ok(d) => {
                 let bad = d.v > VERSION;
-                DoneEntry { data: d, seen: Some(Seen::of(&t, path)), bad, hidden: false }
+                DoneEntry { data: d, seen: Some(Seen::of(&t, path)), bad, hidden: false, error: None }
             }
-            Err(_) => DoneEntry { data: DoneFile::default(), seen: Some(Seen::of(&t, path)), bad: true, hidden: false },
+            Err(e) => DoneEntry { data: DoneFile::default(), seen: Some(Seen::of(&t, path)), bad: true, hidden: false, error: Some(e) },
         },
-        Err(e) if e.kind() == io::ErrorKind::NotFound => DoneEntry { data: DoneFile { v: VERSION, ..DoneFile::default() }, seen: None, bad: false, hidden: false },
-        Err(_) => DoneEntry { data: DoneFile::default(), seen: None, bad: true, hidden: false },
+        Err(e) if e.kind() == io::ErrorKind::NotFound => DoneEntry { data: DoneFile { v: VERSION, ..DoneFile::default() }, seen: None, bad: false, hidden: false, error: None },
+        Err(e) => DoneEntry { data: DoneFile::default(), seen: None, bad: true, hidden: false, error: Some(e.to_string()) },
     }
 }
 
@@ -360,6 +369,7 @@ impl Store {
             conflicts: Vec::new(),
             problems: Vec::new(),
             stamps: Vec::new(),
+            lock_wait: LOCK_WAIT,
         };
         s.scan(false);
         s
@@ -374,6 +384,13 @@ impl Store {
 
     pub fn roots(&self) -> &Roots {
         &self.roots
+    }
+
+    /// How long a write waits for the lock (2 s; Clock's UI thread waits
+    /// about 0.4 s and tries again on its next beat, CONTRACT §10.2).
+    pub fn with_lock_wait(mut self, wait: Duration) -> Store {
+        self.lock_wait = wait;
+        self
     }
 
     /// Reads everything again (keeping `.done.json` files loaded if they were).
@@ -399,6 +416,19 @@ impl Store {
         }
         let path = self.roots.done_file(&self.lists[li].list.id);
         let mut d = read_done(&path);
+        if let Some(err) = &d.error
+            && !self.problems.iter().any(|p| p.0 == path)
+        {
+            self.problems.push((path.clone(), err.clone()));
+        }
+        // A finished task moved to another list, cut short before this file
+        // was written: the copy in the other list (newer) shows.
+        let elsewhere: HashMap<&str, i64> = self.lists.iter().enumerate().filter(|(i, _)| *i != li).flat_map(|(_, e)| e.list.items.iter().map(|t| (t.id.as_str(), t.updated_ms()))).collect();
+        let before = d.data.items.len();
+        d.data.items.retain(|t| elsewhere.get(t.id.as_str()).is_none_or(|&u| u < t.updated_ms()));
+        if d.data.items.len() != before {
+            d.hidden = true;
+        }
         // After a crash a task can be in both files: the finished copy shows,
         // unless the list copy was brought back later (undone after done).
         let e = &mut self.lists[li];
@@ -454,17 +484,20 @@ impl Store {
             }
             let path = roots.lists().join(name);
             if let Some(mut e) = old.remove(stem)
-                && e.seen.same_stat(&path)
+                && let Some(now) = e.seen.same_text(&path)
             {
+                e.seen = now;
                 // Its .done.json is checked the same way.
                 let dpath = roots.done_file(stem);
-                if let Some(d) = &e.done {
+                if let Some(d) = &mut e.done {
                     let same = match d.seen {
-                        Some(s) => s.same_stat(&dpath),
+                        Some(s) => s.same_text(&dpath).map(|n| d.seen = Some(n)).is_some(),
                         None => !dpath.exists(),
                     };
                     if !same {
                         e.done = None;
+                    } else if let Some(err) = &d.error {
+                        self.problems.push((dpath, err.clone()));
                     }
                 }
                 self.lists.push(e);
@@ -491,8 +524,15 @@ impl Store {
             {
                 continue;
             }
-            let known = self.lists.iter().map(|e| e.list.id.as_str()).filter(|id| stem.starts_with(id)).max_by_key(|id| id.len()).map(str::to_string);
             let kind = if stem.contains(".done") { ConflictKind::Done } else { ConflictKind::List };
+            // Its list: the id, then `.done` (a done copy) or a delimiter;
+            // `tasks2.done.json` is not a copy of `tasks`.
+            let owns = |id: &str| match stem.strip_prefix(id) {
+                Some(rest) if kind == ConflictKind::Done => rest.starts_with(".done"),
+                Some(rest) => rest.starts_with(['.', '-', ' ', '(', '_']),
+                None => false,
+            };
+            let known = self.lists.iter().map(|e| e.list.id.as_str()).filter(|id| owns(id)).max_by_key(|id| id.len()).map(str::to_string);
             self.conflicts.push(Conflict { kind, list: known, file: roots.lists().join(&name) });
         }
         self.lists.sort_by(|a, b| a.list.order.cmp(&b.list.order).then_with(|| a.list.id.cmp(&b.list.id)));
@@ -538,6 +578,9 @@ impl Store {
         self.trash.clear();
         self.trash_lists.clear();
         let dir = self.roots.trash();
+        // Its own reports go first (read again, not added twice).
+        self.conflicts.retain(|c| c.kind != ConflictKind::Trash);
+        self.problems.retain(|p| !p.0.starts_with(&dir));
         let Ok(rd) = fs::read_dir(&dir) else { return };
         let mut entries: Vec<_> = rd.flatten().collect();
         entries.sort_by_key(|e| e.file_name());
@@ -545,8 +588,15 @@ impl Store {
             let name = e.file_name().to_string_lossy().into_owned();
             let path = e.path();
             if path.is_dir() {
-                if let Some(id) = name.strip_prefix("list-") {
+                if let Some(dir_id) = name.strip_prefix("list-") {
                     let meta: Value = read_text(&path.join("deleted.json")).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or(Value::Null);
+                    // The id as written (the folder can be `list-<id>-1`);
+                    // older folders: the one list file in it.
+                    let id = meta.get("id").and_then(Value::as_str).map(str::to_string).filter(|id| path.join(format!("{id}.json")).exists()).or_else(|| {
+                        let files: Vec<String> = fs::read_dir(&path).into_iter().flatten().flatten().filter_map(|f| f.file_name().to_str()?.strip_suffix(".json").map(str::to_string)).filter(|n| n != "deleted" && !n.ends_with(".done")).collect();
+                        if files.iter().any(|f| f == dir_id) || files.len() != 1 { None } else { files.into_iter().next() }
+                    });
+                    let id = id.unwrap_or_else(|| dir_id.to_string());
                     let list = read_text(&path.join(format!("{id}.json"))).ok().and_then(|t| List::parse(&t).ok());
                     self.trash_lists.push(TrashList {
                         id: id.to_string(),
@@ -566,6 +616,10 @@ impl Store {
             }
             let v: Option<Value> = read_text(&path).ok().and_then(|t| serde_json::from_str(&t).ok());
             match v.as_ref().and_then(|v| Some((Task::from_json(v.get("item")?)?, v))) {
+                // Not its own name: a sync program's copy (OneDrive `<id>-<PC>.json`).
+                Some((task, _)) if name.strip_suffix(".json") != Some(safe_name(&task.id).as_str()) => {
+                    self.conflicts.push(Conflict { kind: ConflictKind::Trash, list: None, file: path });
+                }
                 Some((task, v)) => self.trash.push(TrashItem {
                     task,
                     list: v.get("list").and_then(Value::as_str).unwrap_or_default().to_string(),
@@ -679,7 +733,7 @@ impl Store {
     // ------------------------------------------------------------ writes
 
     pub(crate) fn lock(&self) -> Result<DirLock, WriteError> {
-        DirLock::try_acquire_for(&self.roots.state, LOCK_WAIT)?.ok_or(WriteError::Busy)
+        DirLock::try_acquire_for(&self.roots.state, self.lock_wait)?.ok_or(WriteError::Busy)
     }
 
     /// What a guard compares: the task's or list's stored form.
@@ -744,11 +798,13 @@ impl Store {
         if !tx.renames.is_empty() || !tx.soft_renames.is_empty() || !tx.remove_dirs.is_empty() {
             self.scan(true);
         } else {
-            if !tx.trash_put.is_empty() || !tx.remove.is_empty() {
-                self.read_trash();
-            }
             let r = &self.roots;
             self.stamps = vec![(r.lists(), glasslet_shell::paths::mtime(&r.lists())), (r.trash(), glasslet_shell::paths::mtime(&r.trash()))];
+        }
+        // The trash this write changed is read again even when its folder's
+        // mtime did not move (one coarse tick).
+        if !tx.trash_put.is_empty() || !tx.remove.is_empty() || !tx.remove_dirs.is_empty() || !tx.renames.is_empty() || !tx.soft_renames.is_empty() {
+            self.read_trash();
         }
         self.lists.sort_by(|a, b| a.list.order.cmp(&b.list.order).then_with(|| a.list.id.cmp(&b.list.id)));
         if user_change {
@@ -817,12 +873,25 @@ impl Store {
         let copies: Vec<Conflict> = self.conflicts.iter().filter(|c| c.kind == ConflictKind::Done && c.list.is_some()).cloned().collect();
         for c in copies {
             let Some(li) = c.list.as_deref().and_then(|id| self.list_index(id)) else { continue };
-            let Ok(other) = read_text(&c.file).map_err(|e| e.to_string()).and_then(|t| DoneFile::parse(&t)) else { continue };
-            self.ensure_done(li);
+            let Ok(mut other) = read_text(&c.file).map_err(|e| e.to_string()).and_then(|t| DoneFile::parse(&t)) else { continue };
+            // Not into a newer format, and not while this write brings a
+            // finished task back (`undone`): the next write merges it.
             let id = self.lists[li].list.id.clone();
+            if other.v > VERSION || self.lists[li].read_only() || tx.no_migrate.contains(&id) {
+                continue;
+            }
+            self.ensure_done(li);
+            let Some(li) = self.list_index(&id) else { continue };
+            // What is open in the list, or gone from it (deleted, moved), is
+            // not brought back by an old copy.
+            let e = &self.lists[li];
+            let live: HashSet<&str> = e.list.items.iter().map(|t| t.id.as_str()).chain(e.list.gone.iter().map(|g| g.id.as_str())).collect();
+            other.items.retain(|t| !live.contains(t.id.as_str()));
+            other.history.retain(|h| !e.list.gone.iter().any(|g| g.id == glasslet_shell::id::split(&h.id).0));
             let Some(d) = self.lists[li].done.as_mut().filter(|d| !d.bad) else { continue };
             d.data.union(&other);
-            tx.touch_before(Key::Done(id.clone()), &Key::List(id));
+            // Where the op put it, when it did: never ahead of its list.
+            tx.touch(Key::Done(id));
             tx.soft_renames.push((c.file.clone(), free_name(&roots.trash().join("conflicts"), &c.file)));
             self.conflicts.retain(|x| x.file != c.file);
         }
@@ -831,7 +900,8 @@ impl Store {
             if p.starts_with(roots.lists()) && p.exists() {
                 let mut bad = p.as_os_str().to_owned();
                 bad.push(".bad");
-                tx.soft_renames.push((p.clone(), PathBuf::from(bad)));
+                // A `.bad` from before is kept: the next free name.
+                tx.soft_renames.push((p.clone(), free_name(&roots.lists(), Path::new(&bad))));
             }
         }
         // The trash empties after 30 days.

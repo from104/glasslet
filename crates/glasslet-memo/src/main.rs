@@ -376,8 +376,7 @@ fn ready_to_type(ui: &MemoWindow) {
 /// Run `f` once the platform window exists (Slint makes it lazily, after
 /// show(), from the event loop), trying every frame for a second.
 fn when_ready<C: ComponentHandle + 'static>(ui: &C, f: impl FnOnce(&C) + 'static) {
-    use slint::winit_030::WinitWindowAccessor;
-    if ui.window().with_winit_window(|_| ()).is_some() {
+    if glasslet_shell::native::exists(ui.window()) {
         f(ui);
         return;
     }
@@ -392,7 +391,7 @@ fn when_ready<C: ComponentHandle + 'static>(ui: &C, f: impl FnOnce(&C) + 'static
             keep.stop();
             return;
         };
-        if ui.window().with_winit_window(|_| ()).is_some() || tries > 60 {
+        if glasslet_shell::native::exists(ui.window()) || tries > 60 {
             if let Some(f) = f.take() {
                 f(&ui);
             }
@@ -404,10 +403,9 @@ fn when_ready<C: ComponentHandle + 'static>(ui: &C, f: impl FnOnce(&C) + 'static
 /// The glass window's requests once it exists: KDE's blur behind it, and
 /// keeping its pixels while it is resized on X11 (no blink).
 fn after_show<C: ComponentHandle + 'static>(ui: &C) {
-    use slint::winit_030::WinitWindowAccessor;
     let w = ui.window();
-    w.with_winit_window(glasslet_shell::window::kde_blur_behind);
-    w.with_winit_window(glasslet_shell::window::x11_keep_contents);
+    glasslet_shell::window::kde_blur_behind(w);
+    glasslet_shell::window::x11_keep_contents(w);
     // Windows: animations keep running while an edge is dragged.
     #[cfg(windows)]
     {
@@ -421,16 +419,12 @@ fn after_show<C: ComponentHandle + 'static>(ui: &C) {
 }
 
 fn bring_to_front(w: &slint::Window) {
-    use slint::winit_030::WinitWindowAccessor;
-    w.with_winit_window(|w| {
-        w.set_minimized(false);
-        w.focus_window();
-    });
+    w.set_minimized(false);
+    glasslet_shell::native::focus(w);
 }
 
 fn apply_on_top(w: &slint::Window, on: bool) {
-    use slint::winit_030::{WinitWindowAccessor, winit::window::WindowLevel};
-    w.with_winit_window(|w| w.set_window_level(if on { WindowLevel::AlwaysOnTop } else { WindowLevel::Normal }));
+    glasslet_shell::native::set_on_top(w, on);
 }
 
 fn make_win(app: &Shared, path: &str) -> Option<usize> {
@@ -493,35 +487,28 @@ fn with_win(app: &Weak<RefCell<App>>, id: i32, f: impl FnOnce(&mut App, usize)) 
 /// paste, select all). It is caught from the window's events before the
 /// editor sees it: Slint's own context menu cannot take the glass look.
 fn wire_context_menu(ui: &MemoWindow, moved: impl Fn() + 'static, focused: impl Fn() + 'static) {
-    use slint::winit_030::winit::event::{ElementState, MouseButton, WindowEvent};
-    use slint::winit_030::{EventResult, WinitWindowAccessor};
+    use glasslet_shell::native::Event;
     let weak = ui.as_weak();
-    let mut at = (0.0f64, 0.0f64);
-    let mut mods = glasslet_shell::window::OsModifiers::default();
-    ui.window().on_winit_window_event(move |w, ev| {
-        mods.handle(w, ev);
-        match ev {
+    glasslet_shell::native::on_event(ui.window(), move |w, ev| {
+        match *ev {
             // A press on the desktop or another window closes the pop-ups.
-            WindowEvent::Focused(false) => {
+            Event::Focused(false) => {
                 if let Some(ui) = weak.upgrade() {
                     ui.invoke_close_popups();
                 }
             }
             // Its place on its board is kept (after this event, outside
             // any borrow of the app).
-            WindowEvent::Moved(_) | WindowEvent::Resized(_) => moved(),
+            Event::Moved | Event::Resized => moved(),
             // Pinned memos of its board stay above it.
-            WindowEvent::Focused(true) => focused(),
-            WindowEvent::CursorMoved { position, .. } => {
-                let k = w.scale_factor() as f64;
-                at = (position.x / k, position.y / k);
-            }
-            WindowEvent::MouseInput { state: ElementState::Pressed, button: MouseButton::Right, .. } => {
-                let Some(ui) = weak.upgrade() else { return EventResult::Propagate };
+            Event::Focused(true) => focused(),
+            Event::RightPress(x, y) => {
+                let at = (f64::from(x), f64::from(y));
+                let Some(ui) = weak.upgrade() else { return false };
                 let size = w.size().to_logical(w.scale_factor());
                 // The body only: below the band, inside the edges.
                 if at.1 < 48.0 || at.0 < 6.0 || at.0 > f64::from(size.width) - 6.0 || at.1 > f64::from(size.height) - 6.0 {
-                    return EventResult::Propagate;
+                    return false;
                 }
                 let e = |id: &str, label: &str| MenuEntry { id: id.into(), label: t(label).into(), danger: id.starts_with("delete"), ..Default::default() };
                 let source = ui.get_source_shown();
@@ -565,12 +552,12 @@ fn wire_context_menu(ui: &MemoWindow, moved: impl Fn() + 'static, focused: impl 
                 ui.set_ctx_x(at.0 as f32);
                 ui.set_ctx_y(at.1 as f32);
                 ui.set_ctx_open(true);
-                return EventResult::PreventDefault;
+                return true;
             }
-            WindowEvent::MouseInput { button: MouseButton::Right, .. } => return EventResult::PreventDefault,
+            Event::RightRelease => return true,
             _ => {}
         }
-        EventResult::Propagate
+        false
     });
 }
 
@@ -579,15 +566,11 @@ fn wire_context_menu(ui: &MemoWindow, moved: impl Fn() + 'static, focused: impl 
 /// `on_blur` runs when the window loses the focus (a press on the desktop
 /// or another window): its pop-up menus close.
 fn wire_os_modifiers<C: ComponentHandle>(ui: &C, on_blur: impl Fn() + 'static) {
-    use slint::winit_030::WinitWindowAccessor;
-    use slint::winit_030::winit::event::WindowEvent;
-    let mut mods = glasslet_shell::window::OsModifiers::default();
-    ui.window().on_winit_window_event(move |w, ev| {
-        mods.handle(w, ev);
-        if matches!(ev, WindowEvent::Focused(false)) {
+    glasslet_shell::native::on_event(ui.window(), move |_, ev| {
+        if *ev == glasslet_shell::native::Event::Focused(false) {
             on_blur();
         }
-        slint::winit_030::EventResult::Propagate
+        false
     });
 }
 
@@ -2645,8 +2628,7 @@ fn wire_list(app: &Shared) {
                     }
                 }
                 "minimize" => {
-                    use slint::winit_030::WinitWindowAccessor;
-                    app.borrow().list.window().with_winit_window(|w| w.set_minimized(true));
+                    app.borrow().list.window().set_minimized(true);
                 }
                 "close" => hide_list(&app),
                 _ => {}
@@ -3333,20 +3315,17 @@ fn rename_board(app: &Shared, id: i32, name: &str) {
 
 fn wire_board(app: &Shared, ui: &BoardWindow, id: i32) {
     {
-        use slint::winit_030::WinitWindowAccessor;
-        use slint::winit_030::winit::event::WindowEvent;
+        use glasslet_shell::native::Event;
         let weak_ui = ui.as_weak();
         let weak_app = Rc::downgrade(app);
-        let mut mods = glasslet_shell::window::OsModifiers::default();
-        ui.window().on_winit_window_event(move |w, ev| {
-            mods.handle(w, ev);
-            match ev {
-                WindowEvent::Focused(false) => {
+        glasslet_shell::native::on_event(ui.window(), move |_, ev| {
+            match *ev {
+                Event::Focused(false) => {
                     if let Some(ui) = weak_ui.upgrade() {
                         ui.invoke_close_popups();
                     }
                 }
-                WindowEvent::Focused(true) => {
+                Event::Focused(true) => {
                     let weak_app = weak_app.clone();
                     slint::Timer::single_shot(Duration::ZERO, move || {
                         if let Some(app) = weak_app.upgrade() {
@@ -3356,7 +3335,7 @@ fn wire_board(app: &Shared, ui: &BoardWindow, id: i32) {
                 }
                 // Its memos move and stay inside with it (after this event,
                 // outside any borrow of the app).
-                WindowEvent::Moved(_) | WindowEvent::Resized(_) => {
+                Event::Moved | Event::Resized => {
                     let weak_app = weak_app.clone();
                     slint::Timer::single_shot(Duration::ZERO, move || {
                         if let Some(app) = weak_app.upgrade() {
@@ -3370,7 +3349,7 @@ fn wire_board(app: &Shared, ui: &BoardWindow, id: i32) {
                 }
                 _ => {}
             }
-            slint::winit_030::EventResult::Propagate
+            false
         });
     }
     let weak = Rc::downgrade(app);
@@ -3495,8 +3474,7 @@ fn wire_board(app: &Shared, ui: &BoardWindow, id: i32) {
                 }
                 "new" => new_memo(&app, None, Some(&folder)),
                 "minimize" => {
-                    use slint::winit_030::WinitWindowAccessor;
-                    b.window().with_winit_window(|w| w.set_minimized(true));
+                    b.window().set_minimized(true);
                 }
                 "close" => hide_board(&app, id),
                 _ => {}
@@ -3645,15 +3623,14 @@ fn open_menu(app: &Shared, id: i32, kind: &'static str, items: Vec<MenuEntry>, a
                 });
             });
             {
-                use slint::winit_030::winit::event::WindowEvent;
-                use slint::winit_030::WinitWindowAccessor;
+                use glasslet_shell::native::Event;
                 let weak = Rc::downgrade(app);
-                m.window().on_winit_window_event(move |_, ev| {
-                    let Some(app) = weak.upgrade() else { return slint::winit_030::EventResult::Propagate };
-                    match ev {
+                glasslet_shell::native::on_event(m.window(), move |_, ev| {
+                    let Some(app) = weak.upgrade() else { return false };
+                    match *ev {
                         // Whether it had the keys is read now, at the event: a new
                         // window reports a loss before it gets them.
-                        WindowEvent::Focused(true) => {
+                        Event::Focused(true) => {
                             if let Ok(mut a) = app.try_borrow_mut()
                                 && a.menu_for.is_some()
                             {
@@ -3661,7 +3638,7 @@ fn open_menu(app: &Shared, id: i32, kind: &'static str, items: Vec<MenuEntry>, a
                             }
                         }
                         // Another window took the keys: the menu closes.
-                        WindowEvent::Focused(false) => {
+                        Event::Focused(false) => {
                             let had = app.try_borrow_mut().is_ok_and(|mut a| std::mem::take(&mut a.menu_focused));
                             if had {
                                 let weak = weak.clone();
@@ -3677,7 +3654,7 @@ fn open_menu(app: &Shared, id: i32, kind: &'static str, items: Vec<MenuEntry>, a
                         }
                         _ => {}
                     }
-                    slint::winit_030::EventResult::Propagate
+                    false
                 });
             }
             app.borrow_mut().menu = Some(m.clone_strong());

@@ -19,6 +19,8 @@ pub mod tint;
 pub mod update;
 #[cfg(feature = "window")]
 pub mod window;
+#[cfg(feature = "window")]
+pub mod native;
 
 /// Open a web page in the system browser.
 pub fn open_url(url: &str) {
@@ -38,13 +40,36 @@ pub fn choose_display_server() {
         return;
     }
     let scale = xwayland_scale();
-    // SAFETY: nothing else runs yet; winit reads these when it starts.
+    // Qt takes its scale from Xft.dpi / 96 as winit does: the same text
+    // factor comes out through QT_SCALE_FACTOR (1 / 1.25 here). Set by the
+    // user, it wins.
+    let qt_factor = match (std::env::var_os("QT_SCALE_FACTOR"), scale, xft_dpi()) {
+        (None, Some(f), Some(dpi)) if (f - dpi / 96.0).abs() > 0.01 => Some(((f / (dpi / 96.0)) * 1000.0).round() / 1000.0),
+        _ => None,
+    };
+    // SAFETY: nothing else runs yet; winit and Qt read these when they start.
     unsafe {
         std::env::remove_var("WAYLAND_DISPLAY");
         if let Some(f) = scale {
             std::env::set_var("WINIT_X11_SCALE_FACTOR", f.to_string());
         }
+        if let Some(f) = qt_factor {
+            std::env::set_var("QT_SCALE_FACTOR", f.to_string());
+        }
+        // Qt picks Wayland from XDG_SESSION_TYPE even without WAYLAND_DISPLAY.
+        if std::env::var_os("QT_QPA_PLATFORM").is_none() {
+            std::env::set_var("QT_QPA_PLATFORM", "xcb");
+        }
     }
+}
+
+fn out(cmd: &str, args: &[&str]) -> Option<String> {
+    std::process::Command::new(cmd).args(args).output().ok().map(|o| String::from_utf8_lossy(&o.stdout).into_owned())
+}
+
+/// The X server's Xft.dpi (96 is scale 1).
+fn xft_dpi() -> Option<f64> {
+    out("xrdb", &["-query"])?.lines().find_map(|l| l.strip_prefix("Xft.dpi:").map(|v| v.trim().parse().ok())).flatten()
 }
 
 /// The scale for an X11 window that matches the Wayland one. winit reads
@@ -57,13 +82,7 @@ pub fn xwayland_scale() -> Option<f64> {
     if std::env::var_os("WINIT_X11_SCALE_FACTOR").is_some() {
         return None;
     }
-    let out = |cmd: &str, args: &[&str]| {
-        std::process::Command::new(cmd).args(args).output().ok().map(|o| String::from_utf8_lossy(&o.stdout).into_owned())
-    };
-    let dpi: f64 = out("xrdb", &["-query"])?
-        .lines()
-        .find_map(|l| l.strip_prefix("Xft.dpi:").map(|v| v.trim().parse().ok()))
-        .flatten()?;
+    let dpi = xft_dpi()?;
     let text: f64 = out("gsettings", &["get", "org.gnome.desktop.interface", "text-scaling-factor"])
         .and_then(|v| v.trim().parse().ok())
         .filter(|t: &f64| *t > 0.0)

@@ -34,6 +34,9 @@ mod qt_accessible;
 mod qt_widgets;
 #[cfg(not(no_qt))]
 mod qt_window;
+/// Glasslet patch: what Glasslet's shell needs from a Qt window (see `qt_window::glasslet`).
+#[cfg(not(no_qt))]
+pub use qt_window::glasslet;
 
 mod accessible_generated;
 mod key_generated;

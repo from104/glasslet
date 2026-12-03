@@ -126,6 +126,21 @@ cpp! {{
         int ime_cursor = 0;
         int ime_anchor = 0;
 
+        // Glasslet patch: the window-event hook (crate::glasslet::on_event). kind: 0 focus out,
+        // 1 focus in, 2 moved, 3 resized, 4 pointer at (x, y), 5 right press at (x, y), 6 right
+        // release. True: the hook took the event and Slint does not see it.
+        bool glassletHook(int kind, double x, double y) {
+            if (!rust_window) return false;
+            return rust!(Slint_glassletHook [rust_window: *const QtWindow as "void*", kind: i32 as "int", x: f64 as "double", y: f64 as "double"] -> bool as "bool" {
+                let rust_window = unsafe { QtWindow::from_widget(rust_window) };
+                rust_window.glasslet_hook(kind, x, y)
+            });
+        }
+        void moveEvent(QMoveEvent *event) override {
+            glassletHook(2, 0, 0);
+            QWidget::moveEvent(event);
+        }
+
         SlintWidget() {
             setMouseTracking(true);
             setFocusPolicy(Qt::StrongFocus);
@@ -183,6 +198,7 @@ cpp! {{
                 let rust_window = unsafe { QtWindow::from_widget(rust_window) };
                 rust_window.resize_event(size)
             });
+            glassletHook(3, 0, 0);
         }
 
         /// If this window is a PopupWindow and the mouse event is outside of the popup, then adjust the event to map to the parent window
@@ -210,6 +226,9 @@ cpp! {{
             isMouseButtonDown = true;
             auto [pos, rust_window] = adjust_mouse_event_to_popup_parent(event);
             if (!rust_window)
+                return;
+            if (rust_window == this->rust_window && event->button() == Qt::RightButton
+                && glassletHook(5, event->position().x(), event->position().y()))
                 return;
             // Glasslet patch: the system's modifier state (sticky keys) reaches Slint.
             if (rust_window) { int mods = int(event->modifiers()); int k = 0;
@@ -247,6 +266,8 @@ cpp! {{
                 return;
             }
             isMouseButtonDown = event->button() != Qt::NoButton;
+            if (rust_window == this->rust_window && event->button() == Qt::RightButton && glassletHook(6, 0, 0))
+                return;
 
             int button = event->button();
             rust!(Slint_mouseReleaseEvent [rust_window: *const QtWindow as "void*", pos: qttypes::QPoint as "QPoint", button: u32 as "int" ] {
@@ -260,6 +281,8 @@ cpp! {{
             auto [pos, rust_window] = adjust_mouse_event_to_popup_parent(event);
             if (!rust_window)
                 return;
+            if (rust_window == this->rust_window)
+                glassletHook(4, event->position().x(), event->position().y());
             rust!(Slint_mouseMoveEvent [rust_window: *const QtWindow as "void*", pos: qttypes::QPoint as "QPoint"] {
                 let rust_window = unsafe { QtWindow::from_widget(rust_window) };
                 let position = LogicalPoint::new(pos.x as _, pos.y as _);
@@ -434,6 +457,7 @@ cpp! {{
                     let rust_window = unsafe { QtWindow::from_widget(rust_window) };
                     rust_window.window.dispatch_event(WindowEvent::WindowActiveChanged(active));
                 });
+                glassletHook(active ? 1 : 0, 0, 0);
             }
 
             // Entering fullscreen, maximizing or minimizing the window will
@@ -2359,6 +2383,9 @@ pub struct QtWindow {
     /// Glasslet patch: Control, Alt and Shift (bits 0, 1, 2) that this pressed for Slint
     /// because the system said they were on (a latched sticky key) while Slint did not.
     sent_modifiers: Cell<u8>,
+
+    /// Glasslet patch: see [`crate::glasslet::on_event`].
+    glasslet_hook: RefCell<Option<Box<dyn FnMut(&i_slint_core::api::Window, &crate::glasslet::Event) -> bool>>>,
 }
 
 impl Drop for QtWindow {
@@ -2396,6 +2423,7 @@ impl QtWindow {
                 window_icon_cache_key: Default::default(),
                 parent,
                 sent_modifiers: Cell::new(0),
+                glasslet_hook: Default::default(),
             }
         });
         let widget_ptr = rc.widget_ptr();
@@ -2562,6 +2590,27 @@ impl QtWindow {
     /// sticky key) was lost. Before a key that is not a modifier, a mouse press or a wheel
     /// turn, press for Slint what the system has on; release what this pressed once the
     /// system says it is off.
+    fn glasslet_hook(&self, kind: i32, x: f64, y: f64) -> bool {
+        use crate::glasslet::Event;
+        let ev = match kind {
+            0 => Event::Focused(false),
+            1 => Event::Focused(true),
+            2 => Event::Moved,
+            3 => Event::Resized,
+            4 => Event::Pointer(x as f32, y as f32),
+            5 => Event::RightPress(x as f32, y as f32),
+            _ => Event::RightRelease,
+        };
+        // Taken out while it runs: it may show, hide or move this window.
+        let Some(mut hook) = self.glasslet_hook.borrow_mut().take() else { return false };
+        let took = hook(&self.window, &ev);
+        let mut slot = self.glasslet_hook.borrow_mut();
+        if slot.is_none() {
+            *slot = Some(hook);
+        }
+        took
+    }
+
     fn sync_os_modifiers(&self, mods: u32, key: i32) {
         const SHIFT: u32 = 0x0200_0000;
         const CONTROL: u32 = 0x0400_0000;
@@ -2697,21 +2746,27 @@ impl WindowAdapter for QtWindow {
         }
     }
 
+    // Glasslet patch: Qt places windows in device-independent pixels. `set_position` handed
+    // physical pixels to QWidget::move (twice too far at scale 2), and `position` scaled by
+    // Slint's scale factor, which is not always Qt's. Both now go through the widget's own
+    // devicePixelRatio, so a position read back is the one written.
     fn position(&self) -> Option<i_slint_core::api::PhysicalPosition> {
         let widget_ptr = self.widget_ptr();
         let qp = cpp! {unsafe [widget_ptr as "QWidget*"] -> qttypes::QPoint as "QPoint" {
-            return widget_ptr->pos();
+            const qreal dpr = widget_ptr->devicePixelRatioF();
+            const QPoint p = widget_ptr->pos();
+            return QPoint(qRound(p.x() * dpr), qRound(p.y() * dpr));
         }};
-        // Qt returns logical coordinates, so scale those!
-        i_slint_core::api::LogicalPosition::new(qp.x as _, qp.y as _)
-            .to_physical(self.window().scale_factor())
-            .into()
+        Some(i_slint_core::api::PhysicalPosition::new(qp.x as _, qp.y as _))
     }
 
     fn set_position(&self, position: i_slint_core::api::WindowPosition) {
-        let physical_position = position.to_physical(self.window().scale_factor());
         let widget_ptr = self.widget_ptr();
-        let pos = qttypes::QPoint { x: physical_position.x as _, y: physical_position.y as _ };
+        let dpr = cpp! {unsafe [widget_ptr as "QWidget*"] -> f64 as "qreal" {
+            return widget_ptr->devicePixelRatioF();
+        }};
+        let physical_position = position.to_physical(dpr as f32);
+        let pos = qttypes::QPoint { x: (physical_position.x as f64 / dpr).round() as _, y: (physical_position.y as f64 / dpr).round() as _ };
         cpp! {unsafe [widget_ptr as "QWidget*", pos as "QPoint"] {
             const auto* parent = widget_ptr->parentWidget();
             if (parent) {
@@ -3423,5 +3478,142 @@ mod tests {
             ("Regular", normal_weight),
             "a variable font with no variations must be its default instance"
         );
+    }
+}
+
+
+/// Glasslet patch: what Glasslet's shell needs from a Qt window that Slint's public API does
+/// not give (the X11 id, a window-event hook, the screens, in-place always-on-top, a system
+/// move). Everything is a no-op (or `None`) for a window that is not a Qt one.
+pub mod glasslet {
+    use super::*;
+
+    /// The window events Glasslet listens to. Positions are logical, inside the window.
+    #[derive(Debug, Clone, Copy, PartialEq)]
+    pub enum Event {
+        Focused(bool),
+        Moved,
+        Resized,
+        Pointer(f32, f32),
+        RightPress(f32, f32),
+        RightRelease,
+    }
+
+    fn qt(w: &i_slint_core::api::Window) -> Option<Rc<dyn WindowAdapter>> {
+        let a = WindowInner::from_pub(w).window_adapter();
+        let is_qt = a
+            .internal(i_slint_core::InternalToken)
+            .is_some_and(|i| (i as &dyn core::any::Any).downcast_ref::<QtWindow>().is_some());
+        is_qt.then_some(a)
+    }
+
+    fn with<T>(w: &i_slint_core::api::Window, f: impl FnOnce(&QtWindow) -> T) -> Option<T> {
+        let a = qt(w)?;
+        let i = a.internal(i_slint_core::InternalToken)?;
+        (i as &dyn core::any::Any).downcast_ref::<QtWindow>().map(f)
+    }
+
+    /// True when the window is a Qt one.
+    pub fn is_qt(w: &i_slint_core::api::Window) -> bool {
+        qt(w).is_some()
+    }
+
+    /// Calls `hook` for each [`Event`]; it returns true to keep the event from Slint
+    /// (right press and release only). One hook per window; a new one replaces the old.
+    pub fn on_event(w: &i_slint_core::api::Window, hook: impl FnMut(&i_slint_core::api::Window, &Event) -> bool + 'static) {
+        with(w, |q| *q.glasslet_hook.borrow_mut() = Some(Box::new(hook)));
+    }
+
+    /// The native window id (an X11 window on xcb). None before the window was shown.
+    pub fn native_id(w: &i_slint_core::api::Window) -> Option<u64> {
+        with(w, |q| {
+            let widget_ptr = q.widget_ptr();
+            cpp! {unsafe [widget_ptr as "QWidget*"] -> u64 as "quint64" {
+                if (!widget_ptr->testAttribute(Qt::WA_WState_Created)) return 0;
+                return quint64(widget_ptr->winId());
+            }}
+        })
+        .filter(|&id| id != 0)
+    }
+
+    /// Always on top, changed in place (no new native window).
+    pub fn set_on_top(w: &i_slint_core::api::Window, on: bool) {
+        with(w, |q| {
+            let widget_ptr = q.widget_ptr();
+            cpp! {unsafe [widget_ptr as "QWidget*", on as "bool"] {
+                auto flags = widget_ptr->windowFlags();
+                flags.setFlag(Qt::WindowStaysOnTopHint, on);
+                if (flags == widget_ptr->windowFlags()) return;
+                if (widget_ptr->isVisible() && widget_ptr->windowHandle()) {
+                    widget_ptr->overrideWindowFlags(flags);
+                    widget_ptr->windowHandle()->setFlags(flags);
+                } else {
+                    widget_ptr->setWindowFlags(flags);
+                }
+            }}
+        });
+    }
+
+    /// Asks the window manager to move the window with the pointer (a press is held).
+    pub fn start_system_move(w: &i_slint_core::api::Window) -> bool {
+        with(w, |q| {
+            let widget_ptr = q.widget_ptr();
+            cpp! {unsafe [widget_ptr as "QWidget*"] -> bool as "bool" {
+                auto h = widget_ptr->windowHandle();
+                return h && h->startSystemMove();
+            }}
+        })
+        .unwrap_or(false)
+    }
+
+    /// Raises the window and gives it the keyboard.
+    pub fn activate(w: &i_slint_core::api::Window) {
+        with(w, |q| {
+            let widget_ptr = q.widget_ptr();
+            cpp! {unsafe [widget_ptr as "QWidget*"] {
+                widget_ptr->raise();
+                widget_ptr->activateWindow();
+            }}
+        });
+    }
+
+    /// A screen: name, rectangle in physical pixels, and its scale.
+    #[derive(Debug, Clone, PartialEq)]
+    pub struct Screen {
+        pub name: String,
+        pub x: i32,
+        pub y: i32,
+        pub width: u32,
+        pub height: u32,
+        pub scale: f64,
+        /// The screen the window is on (most of it).
+        pub current: bool,
+    }
+
+    /// The screens, as Qt sees them; empty for a window that is not a Qt one.
+    pub fn screens(w: &i_slint_core::api::Window) -> Vec<Screen> {
+        with(w, |q| {
+            let widget_ptr = q.widget_ptr();
+            let n = cpp! {unsafe [] -> i32 as "int" { return QGuiApplication::screens().size(); }};
+            (0..n)
+                .map(|i| {
+                    let name: qttypes::QString = cpp! {unsafe [i as "int"] -> qttypes::QString as "QString" {
+                        return QGuiApplication::screens().value(i)->name();
+                    }};
+                    let r = cpp! {unsafe [i as "int"] -> qttypes::QRectF as "QRectF" {
+                        auto s = QGuiApplication::screens().value(i);
+                        const qreal k = s->devicePixelRatio();
+                        const QRect g = s->geometry();
+                        return QRectF(g.x() * k, g.y() * k, g.width() * k, g.height() * k);
+                    }};
+                    let scale = cpp! {unsafe [i as "int"] -> f64 as "qreal" { return QGuiApplication::screens().value(i)->devicePixelRatio(); }};
+                    let current = cpp! {unsafe [widget_ptr as "QWidget*", i as "int"] -> bool as "bool" {
+                        return widget_ptr->screen() == QGuiApplication::screens().value(i);
+                    }};
+                    Screen { name: name.into(), x: r.x.round() as i32, y: r.y.round() as i32, width: r.width.round() as u32, height: r.height.round() as u32, scale, current }
+                })
+                .collect()
+        })
+        .unwrap_or_default()
     }
 }

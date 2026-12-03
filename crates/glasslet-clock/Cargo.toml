@@ -18,6 +18,9 @@ glasslet-ui = { path = "../glasslet-ui" }
 serde_json = { version = "1.0.154", default-features = false, features = ["std"] }
 slint = { version = "1.19", default-features = false, features = ["std", "compat-1-2", "backend-winit", "renderer-software", "renderer-femtovg", "accessibility", "unstable-winit-030", "system-tray"] }
 
+[features]
+qt = ["slint/backend-qt", "glasslet-shell/qt"]
+
 [build-dependencies]
 slint-build = "1.19"
 winresource = "0.1"

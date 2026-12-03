@@ -1,7 +1,6 @@
 //! Window helpers for the frameless glass windows: X11 and KDE requests,
 //! size limits, saved geometry, and Windows' live resize.
 
-use slint::winit_030::WinitWindowAccessor;
 use slint::winit_030::winit::window::Window as WinitWindow;
 
 /// FemtoVG (OpenGL) first, for see-through glass; else the software
@@ -12,6 +11,12 @@ use slint::winit_030::winit::window::Window as WinitWindow;
 /// by the user wins.
 pub fn select_renderer() {
     if std::env::var_os("SLINT_BACKEND").is_some() {
+        return;
+    }
+    // Linux: Qt, for its input method modules (docs/QT-BACKEND.md); winit
+    // when Qt cannot start.
+    #[cfg(all(target_os = "linux", feature = "qt"))]
+    if slint::BackendSelector::new().backend_name("qt".into()).select().is_ok() {
         return;
     }
     if slint::BackendSelector::new().backend_name("winit".into()).renderer_name("femtovg".into()).select().is_ok() {
@@ -28,7 +33,7 @@ pub fn select_renderer() {
 /// On KDE Plasma (X11 or XWayland), ask KWin to blur what is behind the
 /// window: `_KDE_NET_WM_BLUR_BEHIND_REGION` with no rectangles means the
 /// whole window. GNOME has no such request; elsewhere this does nothing.
-pub fn kde_blur_behind(w: &WinitWindow) {
+pub fn kde_blur_behind(w: &slint::Window) {
     use x11rb::connection::Connection;
     use x11rb::protocol::xproto::{AtomEnum, ConnectionExt, PropMode};
     use x11rb::wrapper::ConnectionExt as _;
@@ -36,7 +41,7 @@ pub fn kde_blur_behind(w: &WinitWindow) {
     if !kde {
         return;
     }
-    let Some(id) = x11_window_id(w) else { return };
+    let Some(id) = crate::native::x11_id(w) else { return };
     let Ok((conn, _)) = x11rb::connect(None) else { return };
     let Ok(Ok(atom)) = conn.intern_atom(false, b"_KDE_NET_WM_BLUR_BEHIND_REGION").map(|c| c.reply()) else { return };
     let empty: [u32; 0] = [];
@@ -60,10 +65,10 @@ pub fn x11_window_id(w: &WinitWindow) -> Option<u32> {
 /// clearing the new size to the background (no background pixmap) and pin
 /// them to the top left (bit gravity), so nothing blinks before the app has
 /// drawn the new frame (기현님: resizing flickered on XWayland).
-pub fn x11_keep_contents(w: &WinitWindow) {
+pub fn x11_keep_contents(w: &slint::Window) {
     use x11rb::connection::Connection;
     use x11rb::protocol::xproto::{ChangeWindowAttributesAux, ConnectionExt, Gravity};
-    let Some(id) = x11_window_id(w) else { return };
+    let Some(id) = crate::native::x11_id(w) else { return };
     let Ok((conn, _)) = x11rb::connect(None) else { return };
     let aux = ChangeWindowAttributesAux::new().background_pixmap(x11rb::NONE).bit_gravity(Gravity::NORTH_WEST);
     let _ = conn.change_window_attributes(id, &aux);
@@ -75,9 +80,8 @@ pub fn x11_keep_contents(w: &WinitWindow) {
 /// window (above it, minimised and closed with it). `None` lets it go.
 /// Native Wayland has no such request here.
 pub fn keep_above(child: &slint::Window, parent: Option<&slint::Window>) {
-    use raw_window_handle::{HasWindowHandle, RawWindowHandle};
-    use slint::winit_030::WinitWindowAccessor;
-    let raw = |w: &slint::Window| w.with_winit_window(|w| w.window_handle().ok().map(|h| h.as_raw())).flatten();
+    use raw_window_handle::RawWindowHandle;
+    let raw = crate::native::raw;
     let Some(c) = raw(child) else { return };
     let p = parent.and_then(raw);
     match c {
@@ -122,9 +126,8 @@ pub fn keep_above(child: &slint::Window, parent: Option<&slint::Window>) {
 /// not above other apps). X11: a restack request; Windows: `HWND_TOP`
 /// without activation. Native Wayland: nothing.
 pub fn raise(window: &slint::Window) {
-    use raw_window_handle::{HasWindowHandle, RawWindowHandle};
-    use slint::winit_030::WinitWindowAccessor;
-    let Some(h) = window.with_winit_window(|w| w.window_handle().ok().map(|h| h.as_raw())).flatten() else { return };
+    use raw_window_handle::RawWindowHandle;
+    let Some(h) = crate::native::raw(window) else { return };
     match h {
         #[allow(clippy::unnecessary_cast)]
         RawWindowHandle::Xlib(_) | RawWindowHandle::Xcb(_) => {
@@ -158,7 +161,7 @@ pub fn raise(window: &slint::Window) {
 /// Wayland), its top-left position in physical pixels.
 pub fn geometry(window: &slint::Window) -> ((u32, u32), Option<(i32, i32)>) {
     let size = window.size().to_logical(window.scale_factor());
-    let pos = window.with_winit_window(|w| w.outer_position().ok().map(|p| (p.x, p.y))).flatten();
+    let pos = crate::native::outer_position(window);
     ((size.width.round() as u32, size.height.round() as u32), pos)
 }
 
@@ -167,16 +170,8 @@ pub fn geometry(window: &slint::Window) -> ((u32, u32), Option<(i32, i32)>) {
 /// one), never below the minimum and never beyond the screen. The largest
 /// logical size, or None before the window has a monitor.
 pub fn size_limits(window: &slint::Window, min: (f64, f64)) -> Option<(f32, f32)> {
-    let screen = window
-        .with_winit_window(|w| {
-            let m = w.current_monitor().or_else(|| w.available_monitors().next())?;
-            let k = m.scale_factor();
-            let k = if k.is_finite() && k > 0.0 { k } else { 1.0 };
-            let s = m.size();
-            Some((f64::from(s.width) / k, f64::from(s.height) / k))
-        })
-        .flatten();
-    let (w, h) = screen?;
+    let m = crate::native::current_monitor(window)?;
+    let (w, h) = (f64::from(m.width) / m.scale, f64::from(m.height) / m.scale);
     let (max_w, max_h) = if w > h { (w / 2.0, h * 2.0 / 3.0) } else { (w * 2.0 / 3.0, h / 3.0) };
     let (min_w, min_h) = (min.0.min(w), min.1.min(h));
     Some((max_w.min(w).max(min_w) as f32, max_h.min(h).max(min_h) as f32))
@@ -184,73 +179,56 @@ pub fn size_limits(window: &slint::Window, min: (f64, f64)) -> Option<(f32, f32)
 
 /// Put the window back where it was, if that place is on a screen now.
 pub fn restore_position(window: &slint::Window, pos: (i32, i32)) {
-    use slint::winit_030::winit::dpi::PhysicalPosition;
-    window.with_winit_window(|w| {
-        // At least 40 px of the title bar must be on some monitor.
-        let on_screen = w.available_monitors().any(|m| {
-            let (mp, ms) = (m.position(), m.size());
-            pos.0 + 40 > mp.x && pos.0 < mp.x + ms.width as i32 - 40 && pos.1 >= mp.y - 10 && pos.1 < mp.y + ms.height as i32 - 40
-        });
-        if on_screen {
-            w.set_outer_position(PhysicalPosition::new(pos.0, pos.1));
-        }
-    });
+    // At least 40 px of the title bar must be on some monitor.
+    let on_screen = crate::native::monitors(window)
+        .0
+        .iter()
+        .any(|m| pos.0 + 40 > m.x && pos.0 < m.x + m.width as i32 - 40 && pos.1 >= m.y - 10 && pos.1 < m.y + m.height as i32 - 40);
+    if on_screen {
+        crate::native::set_outer_position(window, pos.0, pos.1);
+    }
 }
 
 /// The monitor a window is on, by name, and the window's place on it in
 /// logical pixels: a place that survives monitors moving around or a
 /// different scale on each (MEMO-DESIGN §2).
 pub fn monitor_place(window: &slint::Window) -> Option<(String, (f64, f64))> {
-    window
-        .with_winit_window(|w| {
-            let m = w.current_monitor()?;
-            let name = m.name()?;
-            let p = w.outer_position().ok()?;
-            let k = m.scale_factor();
-            let mp = m.position();
-            Some((name, (f64::from(p.x - mp.x) / k, f64::from(p.y - mp.y) / k)))
-        })
-        .flatten()
+    let (list, current) = crate::native::monitors(window);
+    let m = list.get(current?)?;
+    let name = m.name.clone()?;
+    let (x, y) = crate::native::outer_position(window)?;
+    Some((name, (f64::from(x - m.x) / m.scale, f64::from(y - m.y) / m.scale)))
 }
 
 /// Put a window back: on its monitor (by name, logical place) when that is
 /// there, else at its physical place; and if that is off every screen now,
 /// pulled inside the nearest one instead of left out of reach.
 pub fn restore_place(window: &slint::Window, pos: Option<(i32, i32)>, monitor: Option<(&str, (f64, f64))>) {
-    use slint::winit_030::winit::dpi::PhysicalPosition;
-    window.with_winit_window(|w| {
-        let mons: Vec<_> = w.available_monitors().collect();
-        let want = monitor
-            .and_then(|(name, (x, y))| {
-                let m = mons.iter().find(|m| m.name().as_deref() == Some(name))?;
-                let (mp, k) = (m.position(), m.scale_factor());
-                Some((mp.x + (x * k).round() as i32, mp.y + (y * k).round() as i32))
+    let mons = crate::native::monitors(window).0;
+    let want = monitor
+        .and_then(|(name, (x, y))| {
+            let m = mons.iter().find(|m| m.name.as_deref() == Some(name))?;
+            Some((m.x + (x * m.scale).round() as i32, m.y + (y * m.scale).round() as i32))
+        })
+        .or(pos);
+    let Some((x, y)) = want else { return };
+    let (ww, wh) = crate::native::outer_size(window);
+    let (ww, wh) = (ww as i32, wh as i32);
+    let fits = |m: &crate::native::Monitor| x + 40 > m.x && x < m.x + m.width as i32 - 40 && y >= m.y - 10 && y < m.y + m.height as i32 - 40;
+    let (x, y) = if mons.is_empty() || mons.iter().any(fits) {
+        (x, y)
+    } else {
+        // The nearest monitor (by its middle), and inside it.
+        let m = mons
+            .iter()
+            .min_by_key(|m| {
+                let (cx, cy) = (m.x + m.width as i32 / 2, m.y + m.height as i32 / 2);
+                (i64::from(cx - x)).pow(2) + (i64::from(cy - y)).pow(2)
             })
-            .or(pos);
-        let Some((x, y)) = want else { return };
-        let size = w.outer_size();
-        let (ww, wh) = (size.width as i32, size.height as i32);
-        let fits = |m: &slint::winit_030::winit::monitor::MonitorHandle| {
-            let (mp, ms) = (m.position(), m.size());
-            x + 40 > mp.x && x < mp.x + ms.width as i32 - 40 && y >= mp.y - 10 && y < mp.y + ms.height as i32 - 40
-        };
-        let (x, y) = if mons.is_empty() || mons.iter().any(fits) {
-            (x, y)
-        } else {
-            // The nearest monitor (by its middle), and inside it.
-            let m = mons
-                .iter()
-                .min_by_key(|m| {
-                    let (mp, ms) = (m.position(), m.size());
-                    let (cx, cy) = (mp.x + ms.width as i32 / 2, mp.y + ms.height as i32 / 2);
-                    (i64::from(cx - x)).pow(2) + (i64::from(cy - y)).pow(2)
-                })
-                .expect("not empty");
-            let (mp, ms) = (m.position(), m.size());
-            (x.clamp(mp.x, (mp.x + ms.width as i32 - ww).max(mp.x)), y.clamp(mp.y, (mp.y + ms.height as i32 - wh).max(mp.y)))
-        };
-        w.set_outer_position(PhysicalPosition::new(x, y));
-    });
+            .expect("not empty");
+        (x.clamp(m.x, (m.x + m.width as i32 - ww).max(m.x)), y.clamp(m.y, (m.y + m.height as i32 - wh).max(m.y)))
+    };
+    crate::native::set_outer_position(window, x, y);
 }
 
 /// Windows holds the app in its own modal loop while the user drags the

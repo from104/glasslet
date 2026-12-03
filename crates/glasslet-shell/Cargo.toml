@@ -9,6 +9,8 @@ rust-version.workspace = true
 [features]
 default = ["window"]
 window = ["dep:raw-window-handle", "dep:slint", "dep:x11rb", "dep:zbus", "dep:futures-util"]
+# Linux: Slint's Qt backend (input method modules instead of XIM; docs/QT-BACKEND.md).
+qt = ["window", "slint/backend-qt", "dep:i-slint-backend-qt"]
 # The update download (update.rs); only Clock turns it on.
 update = ["dep:ureq"]
 
@@ -23,6 +25,10 @@ zbus = { version = "5", default-features = false, features = ["async-io"], optio
 futures-util = { version = "0.3", default-features = false, optional = true }
 # The system TLS, as Calc's rates (already in the tree).
 ureq = { version = "3.5.2", default-features = false, features = ["native-tls"], optional = true }
+
+# The Glasslet patch's window helpers (vendor/slint/i-slint-backend-qt, `glasslet` module).
+[target.'cfg(target_os = "linux")'.dependencies]
+i-slint-backend-qt = { version = "=1.19.1", optional = true }
 
 # Local time (already in the tree via winit/arboard).
 [target.'cfg(unix)'.dependencies]

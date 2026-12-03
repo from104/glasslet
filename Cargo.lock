@@ -1642,6 +1642,7 @@ dependencies = [
  "glasslet-day-sync",
  "glasslet-memo-core",
  "glasslet-shell",
+ "glasslet-todo-core",
  "jiff",
  "serde_json",
  "ureq",
@@ -1655,6 +1656,7 @@ dependencies = [
  "glasslet-day-core",
  "glasslet-memo-core",
  "glasslet-shell",
+ "glasslet-todo-core",
  "glasslet-ui",
  "libc",
  "serde_json",
@@ -1741,6 +1743,7 @@ name = "glasslet-shell"
 version = "0.3.0"
 dependencies = [
  "futures-util",
+ "i-slint-backend-qt",
  "libc",
  "raw-window-handle",
  "serde_json",

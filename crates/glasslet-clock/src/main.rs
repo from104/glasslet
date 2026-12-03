@@ -206,29 +206,24 @@ pub fn look_into(g: Look<'_>) {
 /// The window's requests once it exists (KDE blur, no blink on resize), as
 /// Memo's windows.
 pub fn after_show<C: ComponentHandle + 'static>(ui: &C) {
-    use slint::winit_030::WinitWindowAccessor;
     let w = ui.window();
-    w.with_winit_window(glasslet_shell::window::kde_blur_behind);
-    w.with_winit_window(glasslet_shell::window::x11_keep_contents);
+    glasslet_shell::window::kde_blur_behind(w);
+    glasslet_shell::window::x11_keep_contents(w);
 }
 
-/// Sticky keys reach Slint (UX §3): every window's winit hook.
+/// Sticky keys reach Slint (UX §3) through the shell's window hook, which
+/// also tells when the window loses the keys.
 pub fn wire_os_modifiers<C: ComponentHandle>(ui: &C, on_blur: impl Fn() + 'static) {
-    use slint::winit_030::WinitWindowAccessor;
-    use slint::winit_030::winit::event::WindowEvent;
-    let mut mods = glasslet_shell::window::OsModifiers::default();
-    ui.window().on_winit_window_event(move |w, ev| {
-        mods.handle(w, ev);
-        if matches!(ev, WindowEvent::Focused(false)) {
+    glasslet_shell::native::on_event(ui.window(), move |_, ev| {
+        if *ev == glasslet_shell::native::Event::Focused(false) {
             on_blur();
         }
-        slint::winit_030::EventResult::Propagate
+        false
     });
 }
 
 pub fn apply_on_top(w: &slint::Window, on: bool) {
-    use slint::winit_030::{WinitWindowAccessor, winit::window::WindowLevel};
-    w.with_winit_window(|w| w.set_window_level(if on { WindowLevel::AlwaysOnTop } else { WindowLevel::Normal }));
+    glasslet_shell::native::set_on_top(w, on);
 }
 
 /// Show the main window and bring it forward.
@@ -249,13 +244,8 @@ pub fn show(app: &Shared, tab: Option<i32>) {
             }
         });
     }
-    {
-        use slint::winit_030::WinitWindowAccessor;
-        ui.window().with_winit_window(|w| {
-            w.set_minimized(false);
-            w.focus_window();
-        });
-    }
+    ui.window().set_minimized(false);
+    glasslet_shell::native::focus(ui.window());
     view::refresh_all(app);
     ui.invoke_focus_keys();
 }
@@ -271,10 +261,7 @@ pub fn close(app: &Shared) {
         let _ = ui.hide();
         return;
     }
-    {
-        use slint::winit_030::WinitWindowAccessor;
-        ui.window().with_winit_window(|w| w.set_minimized(true));
-    }
+    ui.window().set_minimized(true);
     let told = app.borrow().settings.no_tray_told;
     if !told {
         let mut a = app.borrow_mut();
@@ -795,8 +782,7 @@ fn main() -> Result<(), slint::PlatformError> {
         if !app.borrow().has_tray {
             show(&app, None);
             let ui = app.borrow().ui.clone_strong();
-            use slint::winit_030::WinitWindowAccessor;
-            ui.window().with_winit_window(|w| w.set_minimized(true));
+            ui.window().set_minimized(true);
         }
     } else {
         show(&app, None);

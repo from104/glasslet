@@ -6,3 +6,11 @@
 - Rust `StyledText::raw_text()`: that text without markup.
 
 Drop this folder when upstream Slint has the same.
+
+## `i-slint-backend-qt` (Linux Qt prototype, memo feature `qt`)
+
+1.19.1 from crates.io, for the Qt backend experiment (Qt input method modules instead of XIM; see docs/QT-BACKEND.md). Search "Glasslet patch":
+
+- Changing `always-on-top` (or `no-frame`) on a shown window no longer hides it and makes a new X11 window: the flags go to the window's `QWindow`, which updates its hints in place.
+- The system's Control / Alt / Shift state (a latched sticky key) reaches Slint before a key, a mouse press or a wheel turn, and is released when the system drops it. The same idea as `glasslet_shell::window::OsModifiers` for winit.
+- `ImEnabled` follows Slint's input method Enable / Disable, not `QWidget::isEnabled()`.

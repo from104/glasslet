@@ -36,3 +36,5 @@ winit = { path = "vendor/winit" }
 i-slint-common = { path = "vendor/slint/i-slint-common" }
 i-slint-core = { path = "vendor/slint/i-slint-core" }
 i-slint-compiler = { path = "vendor/slint/i-slint-compiler" }
+# Qt backend (Linux prototype, memo feature `qt`): see vendor/slint/README.md.
+i-slint-backend-qt = { path = "vendor/slint/i-slint-backend-qt" }

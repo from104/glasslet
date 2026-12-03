@@ -1234,7 +1234,7 @@ fn remind_menu(app: &Shared, ids: Vec<String>, at: Option<(f32, f32)>) {
 fn side_menu(app: &Shared, id: &str, at: Option<(f32, f32)>) {
     let Some(l) = id.strip_prefix("l:") else { return };
     let is_default = l == glasslet_todo_core::store::DEFAULT_LIST;
-    let mut items = vec![entry("rename", t("Rename"), "F2"), entry("tint", t("Tint…"), ""), entry("up", t("Move up"), ""), entry("down", t("Move down"), ""), sep(), entry("clear", t("Finished to the trash…"), "")];
+    let mut items = vec![entry("rename", t("Rename"), ""), entry("tint", t("Tint…"), ""), entry("up", t("Move up"), ""), entry("down", t("Move down"), ""), sep(), entry("clear", t("Finished to the trash…"), "")];
     if !is_default {
         let mut d = entry("remove", t("List to the trash"), "");
         d.danger = true;

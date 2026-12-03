@@ -192,6 +192,31 @@ pub fn tick(app: &Shared) {
     }
 }
 
+/// What sync.json says now (another app may have changed it).
+fn take_config(s: &mut Sync, c: &Config) {
+    if s.email != c.email || s.google != c.google {
+        s.auth = false;
+    }
+    s.google = c.google;
+    s.on = c.google && c.todo;
+    s.email = c.email.clone();
+}
+
+/// The question before a stopped sync goes on: the many tasks to the
+/// trash when that is the stop, else the stop's own words.
+fn deletes_text(r: &Report, why: &str) -> String {
+    if r.trash_stop { tf("This sync sends {} tasks to the trash.", &[&r.to_trash.to_string()]) } else { tf("The sync stopped to ask first: {}", &[why]) }
+}
+
+/// The Google button: sign out, or sign in (again, when it stopped working).
+pub fn google_button(google: bool, auth: bool) -> (&'static str, bool) {
+    match (google, auth) {
+        (true, false) => ("Sign out of Google (all Glasslet apps)", false),
+        (true, true) => ("Sign in to Google again", true),
+        (false, _) => ("Sign in to Google", true),
+    }
+}
+
 /// Sync now (F5, the cloud, settings, a question's yes).
 pub fn start(app: &Shared, manual: bool, allow_deletes: bool, join_account: bool) {
     let paths = {
@@ -201,6 +226,10 @@ pub fn start(app: &Shared, manual: bool, allow_deletes: bool, join_account: bool
                 a.toast(t("Already syncing"), 0, "");
             }
             return;
+        }
+        // The CLI, Memo or Settings may have signed out or in meanwhile.
+        if let Some(p) = a.sync.paths.clone() {
+            take_config(&mut a.sync, &Config::load(&p));
         }
         if !a.sync.on {
             if manual {
@@ -231,6 +260,9 @@ pub fn start(app: &Shared, manual: bool, allow_deletes: bool, join_account: bool
 fn finished(app: &Shared, m: Msg) {
     match m {
         Msg::Synced { manual, out } => {
+            // A write here the sync did not make (it wrote nothing) is sent next.
+            let wrote = matches!(&out, Ok((r, _)) if r.changed);
+            let before = stamps(app);
             let mut a = app.borrow_mut();
             match out {
                 Ok((r, m)) => {
@@ -256,7 +288,7 @@ fn finished(app: &Shared, m: Msg) {
                         a.ui.set_confirm_id("sync-join".into());
                     } else if let (Some(b), true) = (&r.blocked, r.can_allow) {
                         a.sync.error = b.clone();
-                        let text = if r.to_trash > 0 { tf("This sync sends {} tasks to the trash.", &[&r.to_trash.to_string()]) } else { tf("The sync stopped to ask first: {}", &[b]) };
+                        let text = deletes_text(&r, b);
                         a.confirm = "sync-deletes".into();
                         a.ui.set_confirm_title(t("Go on with the sync?").into());
                         a.ui.set_confirm_text(text.into());
@@ -313,11 +345,17 @@ fn finished(app: &Shared, m: Msg) {
                     }
                 }
             }
+            let user_wrote = !wrote && a.sync.seen.is_some_and(|s| s != before);
             drop(a);
-            // What the sync wrote is read now (and not sent back as a write).
+            // What the sync wrote is read now (and not sent back as a write);
+            // what reading it flushes (the detail panel's text) is sent.
             crate::reload_if_changed(app);
             let st = stamps(app);
-            app.borrow_mut().sync.seen = Some(st);
+            let mut a = app.borrow_mut();
+            if user_wrote || st != before {
+                a.sync.dirty_at = Some(now_ms());
+            }
+            a.sync.seen = Some(st);
         }
         Msg::SignedOut(r) => {
             let mut a = app.borrow_mut();
@@ -519,9 +557,9 @@ fn client_text(p: &Paths) -> Option<Option<String>> {
 
 /// Sign in (the Suite's one sign-in; tasks sync turns on) or out.
 pub fn sign_in_or_out(app: &Shared) {
-    let (google, paths, busy) = {
+    let (sign_in, paths, busy) = {
         let a = app.borrow();
-        (a.sync.google, a.sync.paths.clone(), a.sync.rx.is_some() || a.sync.signing_in)
+        (google_button(a.sync.google, a.sync.auth).1, a.sync.paths.clone(), a.sync.rx.is_some() || a.sync.signing_in)
     };
     let Some(paths) = paths else { return };
     if busy {
@@ -529,7 +567,7 @@ pub fn sign_in_or_out(app: &Shared) {
         return;
     }
     let (tx, rx) = channel();
-    if google {
+    if !sign_in {
         std::thread::spawn(move || {
             let r = account::sign_out(&paths).map(|_| service::clear(&paths));
             let _ = tx.send(Msg::SignedOut(r));
@@ -598,5 +636,35 @@ pub fn finish_before_quit(app: &Shared) {
     let rx = app.borrow_mut().sync.rx.take();
     if let (Some(rx), false) = (rx, signing) {
         let _ = rx.recv_timeout(std::time::Duration::from_secs(8));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_stopped_sign_in_offers_signing_in_again() {
+        assert_eq!(google_button(true, false), ("Sign out of Google (all Glasslet apps)", false));
+        assert_eq!(google_button(true, true), ("Sign in to Google again", true));
+        assert_eq!(google_button(false, false).1, true);
+    }
+
+    #[test]
+    fn the_question_tells_the_stop_it_is() {
+        let r = Report { to_trash: 1, blocked: Some("this sync would delete 50 tasks for good (emptied on another PC)".into()), ..Report::default() };
+        assert!(deletes_text(&r, r.blocked.as_deref().unwrap()).contains("50"));
+        let r = Report { to_trash: 12, trash_stop: true, ..Report::default() };
+        assert!(deletes_text(&r, "").contains("12"));
+    }
+
+    #[test]
+    fn sync_json_changed_elsewhere_is_taken() {
+        let mut s = Sync { google: true, on: true, email: "alice@example.com".into(), auth: true, ..Sync::default() };
+        let c = Config { google: true, todo: true, email: "bob@example.com".into(), ..Config::default() };
+        take_config(&mut s, &c);
+        assert!(s.email == "bob@example.com" && !s.auth && s.on);
+        take_config(&mut s, &Config::default());
+        assert!(!s.google && !s.on);
     }
 }

@@ -1,4 +1,4 @@
-//! A small HTTP client for CalDAV and Google (ureq with the system TLS, as
+//! A small HTTP client for CalDAV and Google APIs (ureq with the system TLS, as
 //! Calc's rates and Clock's update check). Any method, redirects followed
 //! by hand (keeping the method: PROPFIND on `/.well-known/caldav`), status
 //! codes returned, not raised.
@@ -67,7 +67,7 @@ impl Default for Ureq {
             .max_redirects(0)
             .allow_non_standard_methods(true)
             .timeout_global(Some(Duration::from_secs(40)))
-            .user_agent(concat!("glasslet-day/", env!("CARGO_PKG_VERSION")))
+            .user_agent(concat!("glasslet/", env!("CARGO_PKG_VERSION")))
             .build()
             .into();
         Ureq { agent }

@@ -1711,8 +1711,19 @@ dependencies = [
  "getrandom",
  "glasslet-cal-core",
  "glasslet-day-core",
+ "glasslet-google",
  "glasslet-shell",
  "roxmltree",
+ "serde_json",
+ "ureq",
+]
+
+[[package]]
+name = "glasslet-google"
+version = "0.3.0"
+dependencies = [
+ "getrandom",
+ "glasslet-shell",
  "serde_json",
  "ureq",
 ]
@@ -1735,6 +1746,16 @@ dependencies = [
 name = "glasslet-memo-core"
 version = "0.3.0"
 dependencies = [
+ "glasslet-shell",
+ "serde_json",
+]
+
+[[package]]
+name = "glasslet-memo-sync"
+version = "0.3.0"
+dependencies = [
+ "glasslet-google",
+ "glasslet-memo-core",
  "glasslet-shell",
  "serde_json",
 ]

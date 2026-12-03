@@ -10,6 +10,7 @@ rust-version.workspace = true
 glasslet-cal-core = { path = "../glasslet-cal-core" }
 glasslet-day-core = { path = "../glasslet-day-core" }
 glasslet-shell = { path = "../glasslet-shell", default-features = false }
+glasslet-google = { path = "../glasslet-google" }
 serde_json = { version = "1.0.154", default-features = false, features = ["std"] }
 # HTTPS with the system TLS (as Calc's rates and Clock's update check).
 ureq = { version = "3.5.2", default-features = false, features = ["native-tls"] }

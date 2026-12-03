@@ -1,0 +1,218 @@
+//! Google OAuth 2.0 for installed apps (shared by Day and Memo): the
+//! client file, PKCE with a loopback redirect in the system browser, and
+//! refreshing. Each app asks for its own scopes and keeps its own refresh
+//! token in the OS keychain.
+
+use std::io::{Read, Write};
+use std::net::TcpListener;
+use std::path::{Path, PathBuf};
+
+use serde_json::Value;
+
+use crate::http::{NetError, Transport, base64url, form};
+
+/// The Suite's Google OAuth client file: `<config>/google-client.json`,
+/// else Day's older place `<config>/day/google-client.json`. Returns the
+/// first that exists, or the Suite place when neither does.
+pub fn client_file(config_root: &Path) -> PathBuf {
+    let suite = config_root.join("google-client.json");
+    let day = config_root.join("day").join("google-client.json");
+    if !suite.exists() && day.exists() { day } else { suite }
+}
+
+/// Reads and checks a client file (see [`client_file`]).
+pub fn load_client(config_root: &Path) -> Result<Client, String> {
+    let f = client_file(config_root);
+    Client::parse(&std::fs::read_to_string(&f).map_err(|_| "no Google OAuth client file yet; give it once (see Help)".to_string())?)
+}
+
+/// Keeps a client file for the whole Suite (checked first).
+pub fn save_client(config_root: &Path, text: &str) -> Result<Client, String> {
+    let c = Client::parse(text)?;
+    std::fs::create_dir_all(config_root).map_err(|e| e.to_string())?;
+    glasslet_shell::paths::write_atomic(&config_root.join("google-client.json"), text).map_err(|e| e.to_string())?;
+    Ok(c)
+}
+
+/// The OAuth client from Google Cloud (the downloaded JSON).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Client {
+    pub id: String,
+    pub secret: String,
+    pub auth_uri: String,
+    pub token_uri: String,
+}
+
+impl Client {
+    /// Reads Google's `client_secret_….json` ("installed" app).
+    pub fn parse(text: &str) -> Result<Client, String> {
+        let v: Value = serde_json::from_str(text).map_err(|e| e.to_string())?;
+        let o = v.get("installed").or_else(|| v.get("web")).ok_or("not a Google OAuth client file (no \"installed\")")?;
+        let s = |k: &str, d: &str| o.get(k).and_then(Value::as_str).unwrap_or(d).to_string();
+        let id = s("client_id", "");
+        if id.is_empty() {
+            return Err("no client_id in the file".into());
+        }
+        // Google's own addresses always: a file never decides where the
+        // sign-in or the tokens go.
+        Ok(Client { id, secret: s("client_secret", ""), auth_uri: "https://accounts.google.com/o/oauth2/v2/auth".into(), token_uri: "https://oauth2.googleapis.com/token".into() })
+    }
+}
+
+// ---------------------------------------------------------------- PKCE
+
+/// SHA-256 (FIPS 180-4), for the PKCE challenge only.
+pub fn sha256(data: &[u8]) -> [u8; 32] {
+    const K: [u32; 64] = [
+        0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5, 0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
+        0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da, 0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967,
+        0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85, 0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,
+        0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3, 0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2,
+    ];
+    let mut h: [u32; 8] = [0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19];
+    let mut msg = data.to_vec();
+    let bits = (data.len() as u64).wrapping_mul(8);
+    msg.push(0x80);
+    while msg.len() % 64 != 56 {
+        msg.push(0);
+    }
+    msg.extend_from_slice(&bits.to_be_bytes());
+    for block in msg.chunks(64) {
+        let mut w = [0u32; 64];
+        for i in 0..16 {
+            w[i] = u32::from_be_bytes([block[4 * i], block[4 * i + 1], block[4 * i + 2], block[4 * i + 3]]);
+        }
+        for i in 16..64 {
+            let s0 = w[i - 15].rotate_right(7) ^ w[i - 15].rotate_right(18) ^ (w[i - 15] >> 3);
+            let s1 = w[i - 2].rotate_right(17) ^ w[i - 2].rotate_right(19) ^ (w[i - 2] >> 10);
+            w[i] = w[i - 16].wrapping_add(s0).wrapping_add(w[i - 7]).wrapping_add(s1);
+        }
+        let mut v = h;
+        for i in 0..64 {
+            let s1 = v[4].rotate_right(6) ^ v[4].rotate_right(11) ^ v[4].rotate_right(25);
+            let ch = (v[4] & v[5]) ^ (!v[4] & v[6]);
+            let t1 = v[7].wrapping_add(s1).wrapping_add(ch).wrapping_add(K[i]).wrapping_add(w[i]);
+            let s0 = v[0].rotate_right(2) ^ v[0].rotate_right(13) ^ v[0].rotate_right(22);
+            let maj = (v[0] & v[1]) ^ (v[0] & v[2]) ^ (v[1] & v[2]);
+            let t2 = s0.wrapping_add(maj);
+            v = [t1.wrapping_add(t2), v[0], v[1], v[2], v[3].wrapping_add(t1), v[4], v[5], v[6]];
+        }
+        for i in 0..8 {
+            h[i] = h[i].wrapping_add(v[i]);
+        }
+    }
+    let mut out = [0u8; 32];
+    for (i, x) in h.iter().enumerate() {
+        out[4 * i..4 * i + 4].copy_from_slice(&x.to_be_bytes());
+    }
+    out
+}
+
+/// A random-enough PKCE verifier (from the id noise, 3 × 26 chars).
+/// 32 random bytes from the system (RFC 7636 §4.1), base64url: 43 characters.
+pub fn verifier() -> String {
+    let mut b = [0u8; 32];
+    getrandom::fill(&mut b).expect("the system's random numbers");
+    base64url(&b)
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Tokens {
+    pub access: String,
+    pub refresh: String,
+    /// When the access token stops working (ms).
+    pub expires: i64,
+}
+
+fn tokens_from(v: &Value, now: i64, old_refresh: &str) -> Result<Tokens, NetError> {
+    let access = v.get("access_token").and_then(Value::as_str).ok_or_else(|| NetError::Auth(v.get("error_description").or(v.get("error")).and_then(Value::as_str).unwrap_or("no token").to_string()))?;
+    Ok(Tokens {
+        access: access.to_string(),
+        refresh: v.get("refresh_token").and_then(Value::as_str).unwrap_or(old_refresh).to_string(),
+        expires: now + v.get("expires_in").and_then(Value::as_i64).unwrap_or(3600) * 1000 - 60_000,
+    })
+}
+
+/// Signs in in the system browser for `scopes` (`app` names the app on
+/// the page the browser lands on): listens on 127.0.0.1, opens Google's
+/// page with `open`, and waits for the code (5 minutes). Returns tokens.
+pub fn sign_in(t: &dyn Transport, c: &Client, scopes: &str, app: &str, open: &dyn Fn(&str), now: impl Fn() -> i64) -> Result<Tokens, NetError> {
+    let listener = TcpListener::bind("127.0.0.1:0").map_err(|e| NetError::Net(e.to_string()))?;
+    let port = listener.local_addr().map_err(|e| NetError::Net(e.to_string()))?.port();
+    let redirect = format!("http://127.0.0.1:{port}");
+    let ver = verifier();
+    let challenge = base64url(&sha256(ver.as_bytes()));
+    let state = verifier();
+    let url = format!(
+        "{}?{}",
+        c.auth_uri,
+        form(&[("client_id", &c.id), ("redirect_uri", &redirect), ("response_type", "code"), ("scope", scopes), ("code_challenge", &challenge), ("code_challenge_method", "S256"), ("state", &state), ("access_type", "offline"), ("prompt", "consent")])
+    );
+    open(&url);
+    // Polled, so a browser that never comes back ends at the deadline.
+    listener.set_nonblocking(true).map_err(|e| NetError::Net(e.to_string()))?;
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(300);
+    let code = loop {
+        if std::time::Instant::now() > deadline {
+            return Err(NetError::Auth("timed out waiting for the browser".into()));
+        }
+        let mut s = match listener.accept() {
+            Ok((s, _)) => s,
+            Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
+                std::thread::sleep(std::time::Duration::from_millis(150));
+                continue;
+            }
+            Err(e) => return Err(NetError::Net(e.to_string())),
+        };
+        let _ = s.set_nonblocking(false);
+        let _ = s.set_read_timeout(Some(std::time::Duration::from_secs(5)));
+        let mut buf = [0u8; 4096];
+        let n = s.read(&mut buf).unwrap_or(0);
+        let req = String::from_utf8_lossy(&buf[..n]).to_string();
+        let path = req.split_whitespace().nth(1).unwrap_or("").to_string();
+        let q = path.split_once('?').map(|x| x.1).unwrap_or("");
+        let get = |k: &str| q.split('&').find_map(|p| p.strip_prefix(&format!("{k}="))).map(unpct);
+        let ok = get("state").as_deref() == Some(state.as_str()) && get("code").is_some();
+        let page = if ok { format!("{app} is signed in. You can close this tab.") } else { format!("{app}: sign-in did not finish. You can close this tab.") };
+        let _ = s.write_all(format!("HTTP/1.1 200 OK\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{page}", page.len()).as_bytes());
+        if let Some(err) = get("error").filter(|_| get("state").as_deref() == Some(state.as_str())) {
+            return Err(NetError::Auth(err));
+        }
+        if ok {
+            break get("code").unwrap_or_default();
+        }
+    };
+    let body = form(&[("code", &code), ("client_id", &c.id), ("client_secret", &c.secret), ("redirect_uri", &redirect), ("grant_type", "authorization_code"), ("code_verifier", &ver)]);
+    let r = t.send("POST", &c.token_uri, &[("Content-Type".into(), "application/x-www-form-urlencoded".into())], Some(&body))?;
+    let v: Value = serde_json::from_str(&r.body).map_err(|e| NetError::Parse(e.to_string()))?;
+    tokens_from(&v, now(), "")
+}
+
+fn unpct(s: &str) -> String {
+    let b = s.as_bytes();
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i < b.len() {
+        if b[i] == b'%' && i + 3 <= b.len() {
+            if let Some(Ok(x)) = s.get(i + 1..i + 3).map(|h| u8::from_str_radix(h, 16)) {
+                out.push(x);
+                i += 3;
+                continue;
+            }
+        }
+        out.push(if b[i] == b'+' { b' ' } else { b[i] });
+        i += 1;
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+/// A fresh access token from the refresh token.
+pub fn refresh(t: &dyn Transport, c: &Client, refresh: &str, now: i64) -> Result<Tokens, NetError> {
+    let body = form(&[("client_id", &c.id), ("client_secret", &c.secret), ("refresh_token", refresh), ("grant_type", "refresh_token")]);
+    let r = t.send("POST", &c.token_uri, &[("Content-Type".into(), "application/x-www-form-urlencoded".into())], Some(&body))?;
+    if r.status == 400 || r.status == 401 {
+        return Err(NetError::Auth("Google sign-in expired; sign in again".into()));
+    }
+    let v: Value = serde_json::from_str(&r.body).map_err(|e| NetError::Parse(e.to_string()))?;
+    tokens_from(&v, now, refresh)
+}

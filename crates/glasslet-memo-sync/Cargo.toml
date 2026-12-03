@@ -1,0 +1,13 @@
+[package]
+name = "glasslet-memo-sync"
+description = "Glasslet Memo sync: Google Drive app data folder (two-way, never loses a memo) and moving the data folder into a synced folder"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+glasslet-google = { path = "../glasslet-google" }
+glasslet-memo-core = { path = "../glasslet-memo-core" }
+glasslet-shell = { path = "../glasslet-shell", default-features = false }
+serde_json = { version = "1.0.154", default-features = false, features = ["std"] }

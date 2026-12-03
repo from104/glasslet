@@ -12,9 +12,11 @@ use crate::http::{Transport, Ureq, allowed};
 use crate::remote::Remote;
 
 /// Where the Google OAuth client file is kept (not a secret by Google's
-/// rules for installed apps, but not shared either).
+/// rules for installed apps, but not shared either): the Suite's place
+/// next to Day's config folder, shared with Memo; Day's older place still
+/// reads (`glasslet_google::oauth::client_file`).
 pub fn google_client_file(config_day: &Path) -> std::path::PathBuf {
-    config_day.join("google-client.json")
+    glasslet_google::oauth::client_file(config_day.parent().unwrap_or(config_day))
 }
 
 /// One sync at a time on this PC (the window and the CLI), and no account
@@ -119,15 +121,13 @@ pub fn add_caldav(store: &mut Store, config_day: &Path, state_day: &Path, url: &
 
 /// Adds a Google account: keeps the client file, signs in in the browser.
 pub fn add_google(store: &mut Store, config_day: &Path, state_day: &Path, client_text: Option<&str>, open: &dyn Fn(&str), now: impl Fn() -> i64) -> Result<(Account, Report), String> {
-    let file = google_client_file(config_day);
+    let suite = config_day.parent().unwrap_or(config_day);
     let text = match client_text {
         Some(t) => {
-            Client::parse(t)?;
-            std::fs::create_dir_all(config_day).map_err(|e| e.to_string())?;
-            glasslet_shell::paths::write_atomic(&file, t).map_err(|e| e.to_string())?;
+            glasslet_google::oauth::save_client(suite, t)?;
             t.to_string()
         }
-        None => std::fs::read_to_string(&file).map_err(|_| "first give the Google OAuth client file (DAY-DESIGN §31.6)".to_string())?,
+        None => std::fs::read_to_string(google_client_file(config_day)).map_err(|_| "first give the Google OAuth client file (DAY-DESIGN §31.6)".to_string())?,
     };
     let client = Client::parse(&text)?;
     let t = Ureq::default();

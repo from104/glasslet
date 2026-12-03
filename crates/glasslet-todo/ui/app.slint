@@ -243,6 +243,7 @@ export component TodoWindow inherits Window {
                     if (root.moving-text != "") { return root.key("move-end") ? accept : reject; }
                     if (root.side-edit-id != "") { root.side-edit-done(false); return accept; }
                     if (root.detail-open) { root.detail-act("close"); return accept; }
+                    if (root.page == "settings" && root.key("sign-in-cancel")) { return accept; }
                     if (root.page != "") { root.page = ""; root.key("page-closed"); return accept; }
                     if (root.searching) { root.key("search-end"); return accept; }
                     return root.key("unselect") ? accept : reject;

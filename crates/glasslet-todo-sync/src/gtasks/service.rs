@@ -172,6 +172,11 @@ pub fn sign_in(p: &Paths, open: &dyn Fn(&str)) -> Result<String, String> {
     account::sign_in(p, None, &[SCOPE], open)
 }
 
+/// [`sign_in`] that ends as soon as `cancel` is set.
+pub fn sign_in_until(p: &Paths, open: &dyn Fn(&str), cancel: &std::sync::atomic::AtomicBool) -> Result<String, String> {
+    account::sign_in_until(p, None, &[SCOPE], open, cancel)
+}
+
 /// Has the sign-in Tasks access (as far as this PC knows).
 pub fn has_scope(p: &Paths) -> bool {
     Config::load(p).scopes.iter().any(|s| s == SCOPE)

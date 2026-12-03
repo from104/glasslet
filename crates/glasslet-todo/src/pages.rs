@@ -117,7 +117,7 @@ pub fn settings_rows(app: &Shared) {
     let wide = |id: &str, label: String| SettingRow { id: id.into(), label: label.into(), kind: 6, on: false, value: SharedString::new(), options: Default::default(), index: 0, enabled: true };
     rows.push(wide("sync-now", t("Sync now (F5)").into()));
     rows.push(wide("sync-kept", tf("Open kept values ({})", &[&sy.aside.to_string()])));
-    rows.push(wide("sync-google", t(crate::sync::google_button(sy.google, sy.auth).0).into()));
+    rows.push(wide("sync-google", t(crate::sync::google_label(sy)).into()));
     a.ui.set_settings(model(rows));
 }
 

@@ -49,6 +49,8 @@ pub struct Sync {
     pub auth: bool,
     pub last_ok: i64,
     pub signing_in: bool,
+    /// Set to stop waiting for the browser.
+    cancel: Option<std::sync::Arc<std::sync::atomic::AtomicBool>>,
     /// Losing values kept by merges so far.
     pub aside: usize,
     /// Also shown in Google Tasks (TODO-SYNC-DESIGN §12).
@@ -217,6 +219,28 @@ pub fn google_button(google: bool, auth: bool) -> (&'static str, bool) {
     }
 }
 
+/// A sign-in that ended because the person cancelled it (no error to show).
+fn was_cancelled<T>(r: &Result<T, String>) -> bool {
+    matches!(r, Err(e) if e.contains("cancelled"))
+}
+
+/// The settings button's words: while the browser is open, cancelling.
+pub fn google_label(s: &Sync) -> &'static str {
+    if s.signing_in { "Cancel sign-in" } else { google_button(s.google, s.auth).0 }
+}
+
+/// Stops waiting for the browser (button, Esc, closing). False when no sign-in waits.
+pub fn cancel_sign_in(app: &Shared) -> bool {
+    let mut a = app.borrow_mut();
+    if !a.sync.signing_in {
+        return false;
+    }
+    if let Some(c) = a.sync.cancel.take() {
+        c.store(true, std::sync::atomic::Ordering::Relaxed);
+    }
+    true
+}
+
 /// Sync now (F5, the cloud, settings, a question's yes).
 pub fn start(app: &Shared, manual: bool, allow_deletes: bool, join_account: bool) {
     let paths = {
@@ -373,6 +397,14 @@ fn finished(app: &Shared, m: Msg) {
         Msg::TasksOn(r) => {
             let mut a = app.borrow_mut();
             a.sync.signing_in = false;
+            a.sync.cancel = None;
+            if was_cancelled(&r) {
+                a.toast(t("Sign-in cancelled."), 0, "");
+                drop(a);
+                show(app);
+                refresh_settings(app);
+                return;
+            }
             match r {
                 Ok(()) => {
                     a.sync.gtasks = true;
@@ -390,6 +422,14 @@ fn finished(app: &Shared, m: Msg) {
         Msg::SignedIn(r) => {
             let mut a = app.borrow_mut();
             a.sync.signing_in = false;
+            a.sync.cancel = None;
+            if was_cancelled(&r) {
+                a.toast(t("Sign-in cancelled."), 0, "");
+                drop(a);
+                show(app);
+                refresh_settings(app);
+                return;
+            }
             match r {
                 Ok(email) => {
                     a.sync.on = true;
@@ -478,6 +518,9 @@ pub fn toggle_gtasks(app: &Shared) {
         (a.sync.paths.clone(), !a.sync.gtasks, a.sync.google, a.sync.rx.is_some() || a.sync.signing_in)
     };
     let Some(paths) = paths else { return };
+    if cancel_sign_in(app) {
+        return;
+    }
     if on && !google {
         app.borrow_mut().toast(t("Sign in to Google first."), 1, "");
         return;
@@ -490,13 +533,16 @@ pub fn toggle_gtasks(app: &Shared) {
             return;
         }
         let (tx, rx) = channel();
+        let cancel = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let stop = cancel.clone();
         std::thread::spawn(move || {
             let open = |url: &str| glasslet_shell::open_url(url);
-            let r = gtasks::sign_in(&paths, &open).and_then(|_| if gtasks::has_scope(&paths) { gtasks::set_on(&paths, true, &[]) } else { Err(t("Google did not grant Tasks access").to_string()) });
+            let r = gtasks::sign_in_until(&paths, &open, &stop).and_then(|_| if gtasks::has_scope(&paths) { gtasks::set_on(&paths, true, &[]) } else { Err(t("Google did not grant Tasks access").to_string()) });
             let _ = tx.send(Msg::TasksOn(r));
         });
         let mut a = app.borrow_mut();
         a.sync.signing_in = true;
+        a.sync.cancel = Some(cancel);
         a.sync.rx = Some(rx);
         a.toast(t("Allow Google Tasks in your browser."), 0, "");
         drop(a);
@@ -562,6 +608,10 @@ pub fn sign_in_or_out(app: &Shared) {
         (google_button(a.sync.google, a.sync.auth).1, a.sync.paths.clone(), a.sync.rx.is_some() || a.sync.signing_in)
     };
     let Some(paths) = paths else { return };
+    // The button while the browser is open: stop waiting for it.
+    if cancel_sign_in(app) {
+        return;
+    }
     if busy {
         app.borrow_mut().toast(t("Already syncing"), 0, "");
         return;
@@ -577,13 +627,16 @@ pub fn sign_in_or_out(app: &Shared) {
             app.borrow_mut().toast(t("First download the Google OAuth client file (glasslet-cli sync --help)."), 1, "");
             return;
         };
+        let cancel = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let stop = cancel.clone();
         std::thread::spawn(move || {
             let open = |url: &str| glasslet_shell::open_url(url);
-            let r = account::sign_in(&paths, client.as_deref(), &[], &open).and_then(|email| service::set_on(&paths, true).map(|_| email));
+            let r = account::sign_in_until(&paths, client.as_deref(), &[], &open, &stop).and_then(|email| service::set_on(&paths, true).map(|_| email));
             let _ = tx.send(Msg::SignedIn(r));
         });
         let mut a = app.borrow_mut();
         a.sync.signing_in = true;
+        a.sync.cancel = Some(cancel);
         a.toast(t("Finish signing in to Google in your browser."), 0, "");
     }
     app.borrow_mut().sync.rx = Some(rx);
@@ -633,6 +686,7 @@ fn refresh_settings(app: &Shared) {
 /// remembered (else the next sync settles it again, safely).
 pub fn finish_before_quit(app: &Shared) {
     let signing = app.borrow().sync.signing_in;
+    cancel_sign_in(app);
     let rx = app.borrow_mut().sync.rx.take();
     if let (Some(rx), false) = (rx, signing) {
         let _ = rx.recv_timeout(std::time::Duration::from_secs(8));
@@ -648,6 +702,16 @@ mod tests {
         assert_eq!(google_button(true, false), ("Sign out of Google (all Glasslet apps)", false));
         assert_eq!(google_button(true, true), ("Sign in to Google again", true));
         assert_eq!(google_button(false, false).1, true);
+    }
+
+    #[test]
+    fn a_waiting_sign_in_offers_cancelling() {
+        let s = Sync { signing_in: true, ..Sync::default() };
+        assert_eq!(google_label(&s), "Cancel sign-in");
+        assert_eq!(google_label(&Sync::default()), "Sign in to Google");
+        assert!(was_cancelled::<String>(&Err("cancelled".into())));
+        assert!(!was_cancelled::<String>(&Err("Google refused".into())));
+        assert!(!was_cancelled(&Ok("a@b.c".to_string())));
     }
 
     #[test]

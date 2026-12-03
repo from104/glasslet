@@ -1888,6 +1888,7 @@ fn key(app: &Shared, k: &str) -> bool {
         "settings" => pages::show(app, "settings"),
         "help" => pages::show(app, "help"),
         "page-closed" => {}
+        "sign-in-cancel" => return sync::cancel_sign_in(app),
         "search" => search_start(app),
         "sync" => sync::start(app, true, false, false),
         "search-end" => search_end(app),

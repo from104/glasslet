@@ -42,6 +42,7 @@ Usage:
   todo list ls | list add NAME [--tint T] | list rename L NAME | list tint L T | list rm L | list restore L
   todo due [--from WHEN --to WHEN]   due tasks, finished ones too (what Day shows)
   todo doctor                        folders, conflict copies, unreadable files, reminders
+  todo sync [now|status|on|off|backups]   with Google Drive (todo sync --help)
 
 RULE: daily|매일, weekdays|평일, weekend|주말, weekly|매주 [mon,wed|월,수], mon-fri|월-금,
   every 2w|3d (2주, 3일), monthly|매월, yearly|매년, or an RRULE (FREQ=WEEKLY;BYDAY=MO).
@@ -107,6 +108,9 @@ pub fn run(args: &[String], opts: &GlobalOpts) -> CliResult<()> {
     if args.is_empty() || is_help(&args[0]) {
         println!("{HELP}");
         return Ok(());
+    }
+    if args[0] == "sync" {
+        return crate::todo_sync::run(&args[1..], opts);
     }
     let roots = Roots::resolve_with(opts.config_dir.as_deref(), data_dir.as_deref()).ok_or_else(|| CliError::err("no home folder"))?;
     let lang = if std::env::var("LANG").unwrap_or_default().starts_with("ko") { "ko" } else { "en" };
@@ -1078,12 +1082,16 @@ fn doctor(ctx: &mut Ctx) -> CliResult<()> {
     let running = glasslet_shell::instance::running(&r.state);
     let clock_running = r.state.parent().is_some_and(|p| glasslet_shell::instance::running(&p.join("clock")));
     let tasks: usize = s.lists.iter().map(|e| e.list.items.len()).sum();
+    // Drive sync (TODO-SYNC-DESIGN §14): its state, frozen documents, values kept aside.
+    let sync = glasslet_todo_sync::State::load(&r.state);
+    let kept = std::fs::read_dir(r.trash().join("conflicts")).map(|d| d.count()).unwrap_or(0);
+    let sync_v = json!({"last_ok": sync.last_ok, "last_error": sync.last_error, "docs": sync.docs.len(), "frozen": sync.frozen, "kept_aside": kept});
     let v = json!({
         "v": 1,
         "data": r.todo, "state": r.state, "reminders": r.reminders,
         "lists": s.lists.len(), "tasks": tasks, "trash": s.trash.len() + s.trash_lists.len(),
         "conflicts": conflicts, "problems": problems, "reminders_ok": reminders_ok,
-        "todo_running": running, "clock_running": clock_running,
+        "todo_running": running, "clock_running": clock_running, "sync": sync_v,
     });
     let mut lines = vec![
         format!("data:      {}", r.todo.display()),
@@ -1091,6 +1099,16 @@ fn doctor(ctx: &mut Ctx) -> CliResult<()> {
         format!("reminders: {} ({})", r.reminders.display(), if reminders_ok { "up to date" } else { "out of date: written at the next change" }),
         format!("{} lists, {} tasks, {} in the trash; Todo {}, Clock {}", s.lists.len(), tasks, s.trash.len() + s.trash_lists.len(), if running { "running" } else { "not running" }, if clock_running { "running" } else { "not running" }),
     ];
+    if sync.last_ok > 0 || !sync.last_error.is_empty() {
+        let when = if sync.last_ok > 0 { glasslet_shell::time::datetime(sync.last_ok) } else { "never".into() };
+        lines.push(format!("Drive sync: last {when}, {} documents{}", sync.docs.len(), if sync.last_error.is_empty() { String::new() } else { format!(" · last error: {}", sync.last_error) }));
+    }
+    for f in &sync.frozen {
+        lines.push(format!("frozen in sync: {f}"));
+    }
+    if kept > 0 {
+        lines.push(format!("kept aside by merges: {kept} in {}", r.trash().join("conflicts").display()));
+    }
     for c in &s.conflicts {
         lines.push(format!("conflict copy: {}", c.file.display()));
     }

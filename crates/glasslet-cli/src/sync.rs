@@ -26,7 +26,7 @@ fn paths(opts: &GlobalOpts) -> CliResult<Paths> {
 
 /// Every part the Suite has (Todo adds its own here).
 fn parts() -> Vec<Box<dyn Part>> {
-    vec![Box::new(glasslet_memo_sync::service::MemoPart), Box::new(glasslet_settings_sync::SettingsPart)]
+    vec![Box::new(glasslet_memo_sync::service::MemoPart), Box::new(glasslet_settings_sync::SettingsPart), Box::new(glasslet_todo_sync::service::TodoPart)]
 }
 
 pub fn run(args: &[String], opts: &GlobalOpts) -> CliResult<()> {

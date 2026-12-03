@@ -1658,6 +1658,7 @@ dependencies = [
  "glasslet-settings-sync",
  "glasslet-shell",
  "glasslet-todo-core",
+ "glasslet-todo-sync",
  "jiff",
  "serde_json",
  "ureq",

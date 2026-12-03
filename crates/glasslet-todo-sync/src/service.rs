@@ -70,8 +70,11 @@ pub fn clear(p: &Paths) {
 /// Sync now (the Suite's sync lock held for the whole run).
 pub fn sync_now(p: &Paths, allow_deletes: bool, join_account: bool) -> Result<Report, String> {
     let c = Config::load(p);
-    if !c.google || !c.todo {
-        return Err("Google Drive sync of tasks is off (glasslet-cli sync todo on)".into());
+    if !c.google {
+        return Err("Google sync is off on this PC (glasslet-cli sync google)".into());
+    }
+    if !c.todo {
+        return Err("Google Drive sync of tasks is off (glasslet-cli todo sync on)".into());
     }
     let roots = roots(p).ok_or("no data folder")?;
     let _lock = account::lock(p)?;

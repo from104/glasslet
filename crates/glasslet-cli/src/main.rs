@@ -11,6 +11,7 @@ mod memo;
 mod sync;
 mod todo;
 mod todo_source;
+mod todo_sync;
 
 use cli::{EXIT_OK, CliError, extract_global_opts, init_console, is_help, print_err};
 

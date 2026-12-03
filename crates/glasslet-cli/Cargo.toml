@@ -13,6 +13,7 @@ glasslet-cal-core = { path = "../glasslet-cal-core" }
 glasslet-day-core = { path = "../glasslet-day-core" }
 glasslet-day-sync = { path = "../glasslet-day-sync" }
 glasslet-todo-core = { path = "../glasslet-todo-core" }
+glasslet-todo-sync = { path = "../glasslet-todo-sync" }
 jiff = { version = "0.2", default-features = false, features = ["std", "tz-system", "tzdb-zoneinfo", "tzdb-bundle-platform"] }
 glasslet-memo-core = { path = "../glasslet-memo-core" }
 glasslet-memo-sync = { path = "../glasslet-memo-sync" }

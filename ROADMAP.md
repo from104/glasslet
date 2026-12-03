@@ -107,6 +107,8 @@ Design: MEMO-DESIGN.md (project files). Crates `glasslet-memo-core` (logic, test
 
 Done: memo windows (band on focus/hover, + … ×, six tints shared with Calc (slate merged into grey), always on top, hide, delete to the trash with Undo), md source while typing and rendered otherwise (Ctrl+E), clickable checkboxes, list continuation, the selection bar (bold, code, link, checkbox), autosave after 500 ms, file renamed after its title, the list (grouped by board, instant search with initial consonants and typos, settings, trash, help), the cork board (drag, size, pan, zoom, search glow and fly), outside changes every 2 s (asks before overwriting typing), one instance (a second start shows the list), autostart (Linux .desktop, Windows Run key), ko/en from one table.
 
+Sync (2026-12-03, docs/MEMO-SYNC-DESIGN.md): Google Drive app data folder (one file per memo, tombstones for deletes, conflict copies, safety stops, write lock shared with saves), "Move to a synced folder…", `glasslet-cli memo sync`. Shared Google OAuth moved to `glasslet-google` (Day uses it too). Not yet checked against a real Google account (needs the OAuth client file and the Drive API on). Fixed while there: `Store::save_board` could undo a board.json change made by another program (it now re-reads first); `write_atomic` now syncs to disk before the rename.
+
 Left:
 - `glasslet-cli memo …` (the CLI has landed; `memo` still answers that it is planned).
 - Window places are saved and restored through X11 (XWayland, as Calc); headless sway ignores client moves, so restore and "new memo to the right" are unverified on a real desktop (GNOME, KDE, Windows).

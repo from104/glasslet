@@ -466,7 +466,7 @@ Day가 켜질 때, 로컬 쓰기 3초 뒤(모아서), 5분마다(설정), ≡ "�
 
 ### 31.4 구글
 - OAuth 2.0 설치형 앱: PKCE + 루프백(`http://127.0.0.1:<임의 포트>`)으로 시스템 브라우저에서 로그인. 범위는 `calendar.events`와 `calendar.calendarlist.readonly`(최소).
-- 클라이언트 정보는 `<config>/day/google-client.json`(Cloud 콘솔에서 내려받은 JSON). 갱신 토큰은 키체인.
+- 클라이언트 정보는 Suite 공용 `<config>/google-client.json`(Cloud 콘솔에서 내려받은 JSON, Memo 드라이브 동기화와 같이 씀; 옛 자리 `<config>/day/google-client.json`도 읽음). 갱신 토큰은 키체인(앱마다 따로).
 - 변환: `start.date|dateTime+timeZone`, `recurrence[]`(RRULE·EXDATE·RDATE 문자열), 바뀐 회차는 `recurringEventId`+`originalStartTime`, 알림은 `reminders.overrides`(popup), 색은 캘린더 색 → 가장 가까운 틴트.
 
 ### 31.5 CalDAV

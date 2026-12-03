@@ -115,6 +115,10 @@ struct App {
     menu_focused: bool,
     /// A test run (scratch folders): no autostart entry.
     scratch: bool,
+    /// settings.json as this app last wrote or read it, and whether synced
+    /// keys were taken in and the windows still show the old ones.
+    prefs_mtime: Option<std::time::SystemTime>,
+    prefs_ui: bool,
     /// Google Drive sync (MEMO-SYNC-DESIGN).
     sync: sync::Sync,
     /// A tray icon is up: closing every window leaves the app there.
@@ -168,10 +172,39 @@ fn ui_words(g: UiTxt<'_>) {
 }
 
 impl App {
-    fn save_prefs(&self) {
+    fn save_prefs(&mut self) {
+        // The sync writes this file under the same lock (for a moment only).
+        let _lock = self.prefs_file.as_ref().and_then(|f| f.parent()).and_then(|d| glasslet_shell::paths::DirLock::try_acquire_for(d, Duration::from_secs(1)).ok().flatten());
+        // Settings synced from another PC since our last write: take them in
+        // first, so this write does not undo them (SUITE-SYNC-DESIGN §6).
+        if self.absorb_prefs() {
+            self.prefs_ui = true;
+        }
         if let Some(f) = &self.prefs_file {
             let _ = glasslet_memo_core::write_atomic(f, &self.prefs.to_json());
+            self.prefs_mtime = glasslet_shell::paths::mtime(f);
         }
+    }
+
+    /// The keys that sync between PCs (language, view, animations, rename,
+    /// the list's tint) from settings.json when another program changed it.
+    /// True when one changed.
+    fn absorb_prefs(&mut self) -> bool {
+        let Some(f) = self.prefs_file.clone() else { return false };
+        let m = glasslet_shell::paths::mtime(&f);
+        if m == self.prefs_mtime {
+            return false;
+        }
+        self.prefs_mtime = m;
+        let Some(disk) = std::fs::read_to_string(&f).ok().map(|t| Prefs::parse(&t)) else { return false };
+        let p = &mut self.prefs;
+        let changed = p.lang != disk.lang || p.view != disk.view || p.motion != disk.motion || p.rename_with_title != disk.rename_with_title || p.list_tint != disk.list_tint;
+        p.lang = disk.lang;
+        p.view = disk.view;
+        p.motion = disk.motion;
+        p.rename_with_title = disk.rename_with_title;
+        p.list_tint = disk.list_tint;
+        changed
     }
 
     fn tint_of(&self, name: &str) -> Tint {
@@ -2434,6 +2467,37 @@ fn setting(app: &Shared, id: &str) {
     }
 }
 
+/// Show settings another PC changed (through the sync): language, view,
+/// animations, the list's tint.
+fn apply_synced_prefs(app: &Shared) {
+    {
+        let a = app.borrow();
+        set_language(&a.prefs.lang.clone());
+        ui_words(a.list.global::<UiTxt>());
+        a.list.set_tint_names(tint_names());
+        let v: SharedString = a.prefs.view.clone().into();
+        let render = a.prefs.view == "render" || a.prefs.view == "live";
+        let m = a.prefs.motion;
+        a.list.set_motion(m);
+        for w in &a.wins {
+            ui_words(w.ui.global::<UiTxt>());
+            w.ui.set_tint_names(tint_names());
+            w.ui.set_view_mode(v.clone());
+            w.ui.set_rendered(render);
+            w.ui.set_motion(m);
+        }
+        for b in &a.boards {
+            ui_words(b.ui.global::<UiTxt>());
+            b.ui.set_tint_names(tint_names());
+            b.ui.set_motion(m);
+        }
+        list_tint_into(&a);
+    }
+    app.borrow_mut().list_stale = true;
+    refresh_settings(app);
+    refresh_boards(app);
+}
+
 fn trash_action(app: &Shared, action: &str, path: &str) {
     match action {
         "restore" => {
@@ -4120,7 +4184,13 @@ fn main() -> Result<(), slint::PlatformError> {
         scratch,
         has_tray: false,
         sync: sync::Sync::load(),
+        prefs_mtime: None,
+        prefs_ui: false,
     }));
+    {
+        let mut a = app.borrow_mut();
+        a.prefs_mtime = a.prefs_file.as_ref().and_then(|f| glasslet_shell::paths::mtime(f));
+    }
     {
         let a = app.borrow();
         a.list.set_items(ModelRc::from(a.list_model.clone()));
@@ -4143,7 +4213,7 @@ fn main() -> Result<(), slint::PlatformError> {
                 app.borrow_mut().prefs.memos.insert(p, MemoPrefs { state: WinState::Float, size: Some((300, 260)), ..Default::default() });
             }
         }
-        let a = app.borrow();
+        let mut a = app.borrow_mut();
         if !a.scratch {
             autostart::set(a.prefs.autostart);
         }
@@ -4252,6 +4322,14 @@ fn main() -> Result<(), slint::PlatformError> {
             ticks += 1;
             if ticks.is_multiple_of(2) {
                 sync::tick(&app);
+                let ui = {
+                    let mut a = app.borrow_mut();
+                    let changed = a.absorb_prefs();
+                    std::mem::take(&mut a.prefs_ui) || changed
+                };
+                if ui {
+                    apply_synced_prefs(&app);
+                }
             }
             if !ticks.is_multiple_of(4) {
                 return;

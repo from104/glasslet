@@ -20,6 +20,9 @@ use serde_json::{Map, Value, json};
 pub enum Form {
     /// JSON settings, key by key; `device` (JSON pointers) stay on this PC.
     Prefs { device: &'static [&'static str] },
+    /// JSON settings where only `only` (JSON pointers) sync; the rest of
+    /// the file is this PC's (Memo: window places of every memo).
+    Keys { only: &'static [&'static str] },
     /// Calc's history CSV, entry by entry.
     CalcHistory,
 }
@@ -60,6 +63,9 @@ pub const DOCS: &[Doc] = &[
         lock: Some("calc"),
     },
     Doc { file: "calc/history.csv", form: Form::CalcHistory, lock: Some("calc") },
+    // Memo reads these again when changed (absorb_prefs) and saves under
+    // the memo/ lock.
+    Doc { file: "memo/settings.json", form: Form::Keys { only: &["/lang", "/view", "/motion", "/renameWithTitle", "/list/tint"] }, lock: Some("memo") },
 ];
 
 /// Days a replaced file is kept in the backup folder.
@@ -139,6 +145,10 @@ fn project(doc: &Doc, text: &str) -> Option<String> {
             }
             Some(merge::canon(&p))
         }
+        Form::Keys { only } => {
+            let v: Value = serde_json::from_str(text).ok()?;
+            Some(merge::canon(&merge::pick(&v, only)))
+        }
         Form::CalcHistory => Some(history::to_doc(&history::from_doc(text)?)),
     }
 }
@@ -146,7 +156,7 @@ fn project(doc: &Doc, text: &str) -> Option<String> {
 /// Merge three projections; returns the merged projection.
 fn merge_doc(doc: &Doc, base: Option<&str>, here: &str, there: &str) -> Option<String> {
     match doc.form {
-        Form::Prefs { .. } => {
+        Form::Prefs { .. } | Form::Keys { .. } => {
             let b = base.and_then(|b| serde_json::from_str::<Value>(b).ok());
             let (h, t): (Value, Value) = (serde_json::from_str(here).ok()?, serde_json::from_str(there).ok()?);
             Some(merge::canon(&merge::merge(b.as_ref(), &h, &t)))
@@ -161,7 +171,7 @@ fn merge_doc(doc: &Doc, base: Option<&str>, here: &str, there: &str) -> Option<S
 /// This PC's file with the merged projection in it.
 fn apply(doc: &Doc, local: Option<&str>, merged: &str) -> Option<String> {
     match doc.form {
-        Form::Prefs { .. } => {
+        Form::Prefs { .. } | Form::Keys { .. } => {
             let m: Value = serde_json::from_str(merged).ok()?;
             let full = match local {
                 Some(l) => merge::overlay(&serde_json::from_str(l).ok()?, &m),

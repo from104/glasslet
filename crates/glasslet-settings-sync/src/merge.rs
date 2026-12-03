@@ -60,6 +60,27 @@ pub fn strip(v: &Value, pointers: &[&str]) -> Value {
     v
 }
 
+/// Only `pointers` of `v` (the rest left out).
+pub fn pick(v: &Value, pointers: &[&str]) -> Value {
+    let mut out = Value::Object(Map::new());
+    for p in pointers {
+        let Some(x) = v.pointer(p) else { continue };
+        let parts: Vec<&str> = p.split('/').skip(1).collect();
+        let mut cur = &mut out;
+        for part in &parts[..parts.len() - 1] {
+            let o = cur.as_object_mut().expect("objects all the way");
+            cur = o.entry(part.to_string()).or_insert_with(|| Value::Object(Map::new()));
+            if !cur.is_object() {
+                *cur = Value::Object(Map::new());
+            }
+        }
+        if let (Some(o), Some(last)) = (cur.as_object_mut(), parts.last()) {
+            o.insert(last.to_string(), x.clone());
+        }
+    }
+    out
+}
+
 /// Put every value of `synced` into `full` (this PC's whole file), keeping
 /// the keys `synced` does not have (this PC's window places and the like).
 pub fn overlay(full: &Value, synced: &Value) -> Value {
@@ -109,6 +130,7 @@ mod tests {
         let full = json!({"glasslet": {"x": 10, "tint": "grey"}, "settings": {"locale": "ko"}});
         let s = strip(&full, &["/glasslet/x", "/nope/z"]);
         assert_eq!(s, json!({"glasslet": {"tint": "grey"}, "settings": {"locale": "ko"}}));
+        assert_eq!(pick(&full, &["/glasslet/tint", "/none"]), json!({"glasslet": {"tint": "grey"}}));
         let back = overlay(&full, &json!({"glasslet": {"tint": "ocean"}}));
         assert_eq!(back, json!({"glasslet": {"x": 10, "tint": "ocean"}, "settings": {"locale": "ko"}}));
     }

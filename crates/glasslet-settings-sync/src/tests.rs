@@ -150,3 +150,21 @@ fn shared_settings_sync_and_unreadable_files_are_left_alone() {
     assert_eq!(r.skipped, vec!["shared.json".to_string()]);
     assert_eq!(std::fs::read_to_string(c.cfg.join("shared.json")).unwrap(), "not json");
 }
+
+#[test]
+fn memo_keeps_its_window_places() {
+    let b = base("memo");
+    let d = Fake::new();
+    let (a, c) = (Pc::new(&b, "a"), Pc::new(&b, "c"));
+    std::fs::create_dir_all(a.cfg.join("memo")).unwrap();
+    std::fs::create_dir_all(c.cfg.join("memo")).unwrap();
+    std::fs::write(a.cfg.join("memo/settings.json"), r#"{"lang":"en","view":"live","list":{"x":1,"tint":"ocean"},"memos":{"a.md":{"x":5}}}"#).unwrap();
+    std::fs::write(c.cfg.join("memo/settings.json"), r#"{"lang":"ko","list":{"x":900,"tint":"grey"},"memos":{"b.md":{"x":7}}}"#).unwrap();
+    a.sync(&d);
+    c.sync(&d);
+    let v: Value = serde_json::from_str(&std::fs::read_to_string(c.cfg.join("memo/settings.json")).unwrap()).unwrap();
+    assert_eq!(v["lang"], "en");
+    assert_eq!(v["list"]["tint"], "ocean");
+    assert_eq!(v["list"]["x"], 900);
+    assert!(v["memos"].get("a.md").is_none() && v["memos"].get("b.md").is_some());
+}

@@ -1682,7 +1682,7 @@ fn new_memo(app: &Shared, from: Option<&str>, folder: Option<&str>) {
 
 // ---------------------------------------------------------------- the list
 
-fn show_list(app: &Shared, search: bool) {
+pub(crate) fn show_list(app: &Shared, search: bool) {
     refresh_list(app);
     let (ui, pos, first) = {
         let a = app.borrow();

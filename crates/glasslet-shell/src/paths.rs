@@ -147,6 +147,8 @@ pub fn mtime(path: &Path) -> Option<SystemTime> {
 #[derive(Debug)]
 pub struct DirLock {
     path: PathBuf,
+    /// Set by [`DirLock::keep_fresh`]: tells its heartbeat thread to stop.
+    beat: Option<std::sync::Arc<std::sync::atomic::AtomicBool>>,
 }
 
 const LOCK_TIMEOUT: Duration = Duration::from_secs(3);
@@ -180,7 +182,7 @@ impl DirLock {
             match OpenOptions::new().write(true).create_new(true).open(&path) {
                 Ok(mut f) => {
                     let _ = writeln!(f, "{}\n{}", std::process::id(), crate::time::now_ms());
-                    return Ok(Self { path });
+                    return Ok(Self { path, beat: None });
                 }
                 Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {
                     if is_stale_lock(&path) {
@@ -203,8 +205,36 @@ impl DirLock {
     }
 }
 
+impl DirLock {
+    /// For a lock held longer than [`LOCK_STALE_AFTER`] (a sync over the
+    /// network): touches the lock file every few seconds while held, so
+    /// another process never takes a live holder's lock for a stale one.
+    pub fn keep_fresh(mut self) -> Self {
+        let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let (flag, path) = (stop.clone(), self.path.clone());
+        std::thread::spawn(move || {
+            let mut slept = Duration::ZERO;
+            while !flag.load(std::sync::atomic::Ordering::Relaxed) {
+                std::thread::sleep(Duration::from_millis(250));
+                slept += Duration::from_millis(250);
+                if slept >= LOCK_STALE_AFTER / 4 {
+                    slept = Duration::ZERO;
+                    if let Ok(f) = OpenOptions::new().write(true).open(&path) {
+                        let _ = f.set_modified(SystemTime::now());
+                    }
+                }
+            }
+        });
+        self.beat = Some(stop);
+        self
+    }
+}
+
 impl Drop for DirLock {
     fn drop(&mut self) {
+        if let Some(b) = &self.beat {
+            b.store(true, std::sync::atomic::Ordering::Relaxed);
+        }
         let _ = fs::remove_file(&self.path);
     }
 }

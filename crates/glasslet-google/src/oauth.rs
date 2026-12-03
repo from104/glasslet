@@ -215,3 +215,26 @@ pub fn refresh(t: &dyn Transport, c: &Client, refresh: &str, now: i64) -> Result
     let v: Value = serde_json::from_str(&r.body).map_err(|e| NetError::Parse(e.to_string()))?;
     tokens_from(&v, now, refresh)
 }
+
+/// Where a Google client gets its access tokens. Desktop apps keep a
+/// refresh token ([`RefreshToken`]); a phone can hand in tokens from its
+/// own sign-in (MOBILE-DESIGN), so API clients never own the refresh token.
+pub trait TokenSource {
+    /// An `Authorization` header value valid now.
+    fn bearer(&mut self, t: &dyn Transport, now: i64) -> Result<String, NetError>;
+}
+
+/// A refresh token and the client it belongs to; refreshes when needed.
+pub struct RefreshToken {
+    pub client: Client,
+    pub tokens: Tokens,
+}
+
+impl TokenSource for RefreshToken {
+    fn bearer(&mut self, t: &dyn Transport, now: i64) -> Result<String, NetError> {
+        if self.tokens.access.is_empty() || now >= self.tokens.expires {
+            self.tokens = refresh(t, &self.client, &self.tokens.refresh, now)?;
+        }
+        Ok(format!("Bearer {}", self.tokens.access))
+    }
+}

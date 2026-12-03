@@ -7,7 +7,7 @@ use std::collections::BTreeMap;
 use serde_json::{Value, json};
 
 use crate::http::{NetError, Transport, pct};
-use crate::oauth::{Client, Tokens, refresh};
+use crate::oauth::{Client, RefreshToken, TokenSource, Tokens};
 
 /// The one scope Memo asks for.
 pub const SCOPE_APPDATA: &str = "https://www.googleapis.com/auth/drive.appdata";
@@ -46,8 +46,7 @@ impl File {
 /// addresses (a test points them at a fake).
 pub struct Drive<'t> {
     pub t: &'t dyn Transport,
-    pub client: Client,
-    pub tokens: Tokens,
+    pub auth: Box<dyn TokenSource + 't>,
     pub now: i64,
     pub api: String,
 }
@@ -58,15 +57,23 @@ pub fn not_found(e: &NetError) -> bool {
 }
 
 impl<'t> Drive<'t> {
+    /// With a refresh token (desktop).
     pub fn new(t: &'t dyn Transport, client: Client, refresh_token: &str, now: i64) -> Self {
-        Drive { t, client, tokens: Tokens { refresh: refresh_token.to_string(), ..Tokens::default() }, now, api: "https://www.googleapis.com".into() }
+        Self::with_tokens(t, client, Tokens { refresh: refresh_token.to_string(), ..Tokens::default() }, now)
+    }
+
+    /// With tokens just got from a sign-in.
+    pub fn with_tokens(t: &'t dyn Transport, client: Client, tokens: Tokens, now: i64) -> Self {
+        Self::with_source(t, Box::new(RefreshToken { client, tokens }), now)
+    }
+
+    /// With any token source (a phone's own sign-in).
+    pub fn with_source(t: &'t dyn Transport, auth: Box<dyn TokenSource + 't>, now: i64) -> Self {
+        Drive { t, auth, now, api: "https://www.googleapis.com".into() }
     }
 
     fn bearer(&mut self) -> Result<String, NetError> {
-        if self.tokens.access.is_empty() || self.now >= self.tokens.expires {
-            self.tokens = refresh(self.t, &self.client, &self.tokens.refresh, self.now)?;
-        }
-        Ok(format!("Bearer {}", self.tokens.access))
+        self.auth.bearer(self.t, self.now)
     }
 
     /// One call; any status but 2xx is an error (401/403 auth, else Status).

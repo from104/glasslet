@@ -95,10 +95,10 @@ pub fn sign_in(p: &Paths, client_text: Option<&str>, open: &dyn Fn(&str)) -> Res
     if tokens.refresh.is_empty() {
         return Err("Google gave no refresh token; remove Glasslet from your Google account's third-party access and try again".into());
     }
-    let mut d = Drive::new(&t, client, &tokens.refresh, now());
-    d.tokens = tokens.clone();
+    let refresh = tokens.refresh.clone();
+    let mut d = Drive::with_tokens(&t, client, tokens, now());
     let email = d.email().map_err(|e| format!("Drive: {e} (is the Google Drive API on in your Cloud project?)"))?;
-    glasslet_shell::secrets::set(SECRET_SERVICE, SECRET_KEY, &tokens.refresh).map_err(|e| format!("keychain: {e}"))?;
+    glasslet_shell::secrets::set(SECRET_SERVICE, SECRET_KEY, &refresh).map_err(|e| format!("keychain: {e}"))?;
     Config { google: true, email: email.clone() }.save(p)?;
     Ok(email)
 }
@@ -116,6 +116,8 @@ fn lock(p: &Paths) -> Result<glasslet_shell::paths::DirLock, String> {
     glasslet_shell::paths::DirLock::try_acquire_for(&p.state.join("sync"), std::time::Duration::from_secs(10))
         .map_err(|e| e.to_string())?
         .ok_or_else(|| "another sync is running; trying again soon".to_string())
+        // Held over the network: kept fresh so it never looks stale.
+        .map(glasslet_shell::paths::DirLock::keep_fresh)
 }
 
 /// Sync the data folder `root` with Drive now.

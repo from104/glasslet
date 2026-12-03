@@ -25,6 +25,8 @@ fn sync_lock(state_day: &Path) -> Result<glasslet_shell::paths::DirLock, String>
     glasslet_shell::paths::DirLock::try_acquire_for(&state_day.join("sync"), std::time::Duration::from_secs(10))
         .map_err(|e| e.to_string())?
         .ok_or_else(|| "another sync is running; trying again soon".to_string())
+        // Held over the network: kept fresh so it never looks stale.
+        .map(glasslet_shell::paths::DirLock::keep_fresh)
 }
 
 fn secret(acc: &Account) -> Result<String, String> {

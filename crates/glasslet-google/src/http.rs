@@ -60,7 +60,11 @@ pub struct Ureq {
 
 impl Default for Ureq {
     fn default() -> Self {
-        let tls = ureq::tls::TlsConfig::builder().provider(ureq::tls::TlsProvider::NativeTls).build();
+        #[cfg(feature = "tls-native")]
+        let provider = ureq::tls::TlsProvider::NativeTls;
+        #[cfg(all(feature = "tls-rustls", not(feature = "tls-native")))]
+        let provider = ureq::tls::TlsProvider::Rustls;
+        let tls = ureq::tls::TlsConfig::builder().provider(provider).build();
         let agent = ureq::Agent::config_builder()
             .tls_config(tls)
             .http_status_as_error(false)

@@ -11,7 +11,7 @@ use std::time::Instant;
 use glasslet_memo_core::i18n::{t, tf};
 use glasslet_memo_sync::Report;
 use glasslet_memo_sync::service::{self, Paths};
-use slint::SharedString;
+use slint::{ComponentHandle, SharedString};
 
 use crate::Shared;
 
@@ -265,6 +265,12 @@ fn finished(app: &Shared, m: Msg) {
                 }
             }
         }
+    }
+    // A safety stop asks in the list: bring it up if it is hidden (a
+    // background sync must not wait unseen).
+    let ask = app.borrow().list.get_confirm_id() == "sync-deletes";
+    if ask && !app.borrow().list.window().is_visible() {
+        crate::show_list(app, false);
     }
     show(app);
     crate::refresh_settings(app);

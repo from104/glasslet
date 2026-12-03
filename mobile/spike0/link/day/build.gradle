@@ -1,0 +1,7 @@
+plugins { id "com.android.application" }
+android {
+    namespace "spike.day"
+    compileSdk 36
+    defaultConfig { applicationId "io.github.from104.glasslet.spike.day"; minSdk 30; targetSdk 36; versionCode 1; versionName "0" }
+    
+}

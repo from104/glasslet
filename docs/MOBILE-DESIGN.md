@@ -365,7 +365,11 @@ Memo 엔진·드라이브 모양·묘비·충돌·안전 장치는 [MEMO-SYNC-DE
 | ⑥ 렌더러 | **Skia만.** Android 백엔드는 `i-slint-renderer-skia`에만 의존, FemtoVG 선택지가 없음 → D10 닫음 | 소스 |
 | ⑥ 크기 | arm64 `.so` **11.0MB**(빈 화면 + glasslet-ui), gzip 6.0MB. AGP 기본은 `.so`를 압축 없이 넣어 APK도 11MB. `useLegacyPackaging`이면 내려받기 약 6MB, 설치 뒤 11MB. "APK마다 10MB"는 압축 기준으로만 맞음 | 실측 |
 | ⑥ 시작 | 냉시작 0.74–0.77초(에뮬레이터) | `am start -W` |
-| ⓪ ② ④ | 아직 | ②·④는 A35 필요 |
+| ⓪ 서명 권한 provider | **된다.** 같은 키의 Day가 Todo provider를 읽음. **Day를 Todo보다 먼저 깔아도** 읽힘. 다른 키로 서명한 앱은 `SecurityException`, `adb shell`도 거부 | `mobile/spike0/link`, 에뮬레이터 |
+| ⓪ `<queries>` | 이 provider 조회에는 **없어도 읽혔다**(권한을 받은 앱이라 보이는 것으로 보임). 그래도 "Todo가 깔렸나" 확인 등을 위해 넣어 둔다 | 실측 |
+| ⓪ 자동화 열쇠 provider | **된다.** 서명 권한 provider와 함께 있고, `adb shell content query`가 열쇠 없으면 빈손, 열쇠 있으면 행을 받음 | 실측 |
+| ⓪ Todo 정확한 알람 | **설계대로.** 새로 깔면 `canScheduleExactAlarms()=false`(Android 14+ 기본 거부). 허용하면 `SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED`를 받음. **회수하면 방송 없이 프로세스가 죽음** → 다음 시작 때마다 다시 확인 | 실측 |
+| ② ④ | 아직 | A35 필요 |
 
 ## 14. 열린 결정 (각각 추천)
 

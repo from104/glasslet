@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- Only apps signed with the same key may hold this (§4.2). -->
+    <permission android:name="io.github.from104.glasslet.permission.TODO_DATA" android:protectionLevel="signature" />
+    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
+    <application android:label="spike todo">
+        <provider android:name="spike.DueProvider" android:authorities="${applicationId}.due" android:exported="true"
+            android:readPermission="io.github.from104.glasslet.permission.TODO_DATA"
+            android:writePermission="io.github.from104.glasslet.permission.TODO_DATA" />
+        <!-- Outside automation: no permission, a key in the URI (§9). -->
+        <provider android:name="spike.AutoProvider" android:authorities="${applicationId}.auto" android:exported="true" />
+        <receiver android:name="spike.AlarmPermReceiver" android:exported="false">
+            <intent-filter><action android:name="android.app.action.SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED" /></intent-filter>
+        </receiver>
+        <activity android:name="spike.Main" android:exported="true">
+            <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter>
+        </activity>
+    </application>
+</manifest>

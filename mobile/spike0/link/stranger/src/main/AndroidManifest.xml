@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <uses-permission android:name="io.github.from104.glasslet.permission.TODO_DATA" />
+    <queries><package android:name="io.github.from104.glasslet.spike.todo" /></queries>
+    <application android:label="spike stranger">
+        <activity android:name="spike.Main" android:exported="true">
+            <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter>
+        </activity>
+    </application>
+</manifest>

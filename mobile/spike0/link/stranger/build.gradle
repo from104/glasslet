@@ -1,0 +1,8 @@
+plugins { id "com.android.application" }
+android {
+    namespace "spike.stranger"
+    compileSdk 36
+    defaultConfig { applicationId "io.github.from104.glasslet.spike.stranger"; minSdk 30; targetSdk 36; versionCode 1; versionName "0" }
+    signingConfigs { other { storeFile file(System.getenv("STRANGER_KS")); storePassword "spike-only"; keyAlias "other"; keyPassword "spike-only" } }
+    buildTypes { debug { signingConfig signingConfigs.other } }
+}

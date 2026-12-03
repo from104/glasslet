@@ -923,12 +923,21 @@ impl Store {
             self.conflicts.retain(|x| x.file != c.file);
         }
         // Unreadable files: kept beside as `.bad`.
+        // A trash file that does not read too (else it stops every Drive
+        // sync, and emptying the trash never takes it).
         for (p, _) in &self.problems {
-            if p.starts_with(roots.lists()) && p.exists() {
+            let dir = if p.starts_with(roots.lists()) {
+                roots.lists()
+            } else if p.parent() == Some(roots.trash().as_path()) && p.is_file() {
+                roots.trash()
+            } else {
+                continue;
+            };
+            if p.exists() {
                 let mut bad = p.as_os_str().to_owned();
                 bad.push(".bad");
                 // A `.bad` from before is kept: the next free name.
-                tx.soft_renames.push((p.clone(), free_name(&roots.lists(), Path::new(&bad))));
+                tx.soft_renames.push((p.clone(), free_name(&dir, Path::new(&bad))));
             }
         }
         // The trash empties after 30 days.

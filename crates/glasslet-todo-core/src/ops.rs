@@ -816,6 +816,13 @@ impl Store {
                 return Err(WriteError::Usage(format!("{} is not in the trash any more", t.id)));
             }
             let roots = s.roots().clone();
+            // `updated` moves: a restore is an edit (a sync without a base
+            // tells it from an older copy by this), and the bytes change.
+            let lp = t.dir.join(format!("{}.json", t.id));
+            if let Ok(mut l) = std::fs::read_to_string(&lp).map_err(|e| e.to_string()).and_then(|x| List::parse(&x)) {
+                l.updated = s.stamp(now);
+                tx.trash_put.push((lp, l.to_text()));
+            }
             let done = t.dir.join(format!("{}.done.json", t.id));
             // The list file last: until it is back, a done file alone is not shown.
             if done.exists() {

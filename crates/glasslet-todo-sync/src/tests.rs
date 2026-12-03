@@ -745,3 +745,118 @@ fn a_clock_probe_that_tells_nothing_clears_the_old_measure() {
     assert!(r.clock.is_none() && r.ok(), "{r:?}");
     assert!(a.st.skew.is_none());
 }
+
+// ------------------------------------------------ Antigravity review (2026-12)
+
+fn drive_doc(d: &Fake, name: &str) -> Option<(RFile, String)> {
+    d.0.borrow().files.values().find(|(f, _)| f.name == name).cloned()
+}
+
+#[test]
+fn one_list_deleted_on_two_pcs_settles_on_one_time() {
+    // #16: both delete work offline; the later time wins and stays.
+    let d = Fake::new();
+    let (mut a, mut b) = (Pc::new(), Pc::new());
+    let w = a.store().list_add("work", None, NOW).unwrap();
+    a.add(Some(&w), "w1", NOW);
+    settle(&mut [&mut a, &mut b], &d, NOW + MIN);
+    a.store().list_remove(&w, NOW + 2 * MIN).unwrap();
+    b.store().list_remove(&w, NOW + 3 * MIN).unwrap();
+    settle(&mut [&mut a, &mut b], &d, NOW + 4 * MIN);
+    assert_eq!(a.ok(&d, NOW + 5 * MIN).up, 0, "a sends nothing more");
+    assert_eq!(b.ok(&d, NOW + 5 * MIN).up, 0, "b sends nothing more");
+}
+
+#[test]
+fn a_deleted_list_without_its_time_is_not_from_1970() {
+    // #14: deleted.json has not come yet (Syncthing).
+    let d = Fake::new();
+    let mut a = Pc::new();
+    let w = a.store().list_add("work", None, NOW).unwrap();
+    a.store().list_remove(&w, NOW).unwrap();
+    for e in std::fs::read_dir(a.roots.trash()).unwrap().flatten() {
+        if e.path().is_dir() {
+            std::fs::remove_file(e.path().join("deleted.json")).unwrap();
+        }
+    }
+    a.ok(&d, NOW + MIN);
+    let (f, _) = drive_doc(&d, &format!("todo/lists/{w}.json")).unwrap();
+    let gone: i64 = f.props["gone"].parse().unwrap();
+    assert!(gone > NOW - DAY_MS * 365, "gone = {gone}");
+}
+
+#[test]
+fn a_restored_list_stays_when_the_pc_lost_its_base() {
+    // #17
+    let d = Fake::new();
+    let (mut a, mut b) = (Pc::new(), Pc::new());
+    let w = a.store().list_add("work", None, NOW).unwrap();
+    a.add(Some(&w), "w1", NOW);
+    a.store().list_remove(&w, NOW + MIN).unwrap();
+    settle(&mut [&mut a, &mut b], &d, NOW + 2 * MIN);
+    b.store().list_restore(&w, NOW + 3 * MIN).unwrap();
+    b.st = State::default();
+    b.ok(&d, NOW + 4 * MIN);
+    settle(&mut [&mut a, &mut b], &d, NOW + 5 * MIN);
+    assert!(a.store().list(&w).is_some(), "restored everywhere");
+}
+
+#[test]
+fn a_broken_trash_file_goes_aside_at_the_next_write() {
+    // #18: it stopped every sync, and emptying the trash never took it.
+    let d = Fake::new();
+    let mut a = Pc::new();
+    a.add(None, "x", NOW);
+    std::fs::create_dir_all(a.roots.trash()).unwrap();
+    std::fs::write(a.roots.trash().join("BROKEN.json"), "{half").unwrap();
+    assert!(!a.sync(&d, NOW + MIN).ok());
+    a.add(None, "y", NOW + 2 * MIN);
+    a.ok(&d, NOW + 3 * MIN);
+    assert!(a.roots.trash().join("BROKEN.json.bad").exists());
+}
+
+#[test]
+fn a_list_deleted_twice_on_one_pc_is_purged_whole() {
+    // #28: two folders for one list.
+    let d = Fake::new();
+    let (mut a, mut b) = (Pc::new(), Pc::new());
+    let w = a.store().list_add("work", None, NOW).unwrap();
+    a.add(Some(&w), "w1", NOW);
+    a.store().list_remove(&w, NOW + MIN).unwrap();
+    settle(&mut [&mut a, &mut b], &d, NOW + 2 * MIN);
+    let dir = a.roots.trash().join(format!("list-{w}"));
+    let copy = a.roots.trash().join(format!("list-{w}-1"));
+    std::fs::create_dir_all(&copy).unwrap();
+    for f in std::fs::read_dir(&dir).unwrap().flatten() {
+        std::fs::copy(f.path(), copy.join(f.file_name())).unwrap();
+    }
+    b.store().empty_trash(NOW + 3 * MIN).unwrap();
+    settle(&mut [&mut a, &mut b], &d, NOW + 4 * MIN);
+    assert!(a.store().trash_lists.is_empty() && !dir.exists() && !copy.exists(), "{:?} {} {}", a.store().trash_lists, dir.exists(), copy.exists());
+}
+
+#[test]
+fn an_undo_out_of_a_done_file_survives_a_crash_at_any_request() {
+    // #8: the done file loses the task before the list gains it.
+    for k in 1..30 {
+        let d = Fake::new();
+        let (mut a, mut b) = (Pc::new(), Pc::new());
+        let x = a.add(None, "x", NOW - 9 * DAY_MS);
+        a.store().done(&x, Expect::Any, NOW - 8 * DAY_MS).unwrap();
+        a.add(None, "y", NOW); // a write: x moves to tasks.done.json
+        assert!(std::fs::read_to_string(a.roots.done_file("tasks")).unwrap().contains(&x));
+        settle(&mut [&mut a, &mut b], &d, NOW + MIN);
+        assert!(b.store().undone(&x, Expect::Any, NOW + 2 * MIN).unwrap());
+        let start = d.0.borrow().calls;
+        d.0.borrow_mut().fail_at = Some(start + k);
+        let r = b.sync(&d, NOW + 3 * MIN);
+        d.0.borrow_mut().fail_at = None;
+        a.ok(&d, NOW + 4 * MIN);
+        assert!(a.tasks().contains_key(&x) || a.store().get(&x).is_some(), "k={k}");
+        settle(&mut [&mut a, &mut b], &d, NOW + 5 * MIN);
+        assert!(!a.store().get(&x).unwrap().done, "k={k}");
+        if r.ok() {
+            break;
+        }
+    }
+}

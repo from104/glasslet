@@ -30,6 +30,9 @@ pub struct LocalDocs {
     pub files: BTreeMap<PathBuf, u64>,
     /// A deleted list's folder in the trash, by list id.
     pub list_dirs: BTreeMap<String, PathBuf>,
+    /// Older folders of the same deleted list (deleted twice, a sync
+    /// program's copy): they go with it when it is restored or purged.
+    pub old_list_dirs: BTreeMap<String, Vec<PathBuf>>,
     /// What could not be read (files left alone).
     pub problems: Vec<String>,
     /// A trash file did not read: the trash document is frozen this time.
@@ -53,6 +56,11 @@ fn hash(text: &str) -> u64 {
 /// own `.bad` files and hidden files (§8).
 fn skipped(name: &str) -> bool {
     name.starts_with('.') || name.ends_with('~') || name.ends_with(".tmp") || name.ends_with(".bad") || is_conflict_name(name) || !name.ends_with(".json")
+}
+
+fn file_ms(path: &Path) -> Option<i64> {
+    let t = fs::metadata(path).and_then(|m| m.modified()).ok()?;
+    Some(t.duration_since(std::time::UNIX_EPOCH).ok()?.as_millis() as i64)
 }
 
 fn read(path: &Path, files: &mut BTreeMap<PathBuf, u64>) -> io::Result<String> {
@@ -111,10 +119,22 @@ pub fn read_local(roots: &Roots) -> io::Result<LocalDocs> {
                 l.problems.push(format!("{}: not a deleted list", path.display()));
                 continue;
             }
-            let at = meta.get("deleted_at").and_then(Value::as_str).and_then(|s| ms_of(Some(s))).unwrap_or(1);
+            // No readable `deleted_at` (a sync program has not brought
+            // `deleted.json` yet, or it broke): the list file's time, never
+            // a made-up 1970 one (old enough for every PC to drop it).
+            let at = meta.get("deleted_at").and_then(Value::as_str).and_then(|s| ms_of(Some(s))).or_else(|| file_ms(&path.join(format!("{id}.json"))));
+            let Some(at) = at else {
+                l.problems.push(format!("{}: no time of deletion", path.display()));
+                continue;
+            };
             // The same list deleted twice: the newest.
-            if dead.get(&id).is_none_or(|(a, _)| at > *a) {
-                dead.insert(id, (at, path));
+            match dead.get(&id) {
+                Some((a, _)) if at <= *a => l.old_list_dirs.entry(id).or_default().push(path),
+                _ => {
+                    if let Some((_, old)) = dead.insert(id.clone(), (at, path)) {
+                        l.old_list_dirs.entry(id).or_default().push(old);
+                    }
+                }
             }
             continue;
         }
@@ -292,6 +312,7 @@ fn plan(roots: &Roots, a: &Apply) -> Result<Vec<Op>, WriteError> {
         let (al, ad) = (after.get(&ln), after.get(&dn));
         let was_live = bl.is_some_and(|d| d.deleted.is_none());
         let old_dir = a.before.list_dirs.get(lid);
+        let older = a.before.old_list_dirs.get(lid).into_iter().flatten().cloned();
         match al {
             None => {
                 if was_live {
@@ -300,6 +321,7 @@ fn plan(roots: &Roots, a: &Apply) -> Result<Vec<Op>, WriteError> {
                 if let Some(d) = old_dir {
                     remove_dirs.push(d.clone());
                 }
+                remove_dirs.extend(older);
             }
             Some(al) if al.deleted.is_none() => {
                 let same_list = was_live && bl.is_some_and(|b| same(&ln, &b.text, &al.text));
@@ -317,6 +339,7 @@ fn plan(roots: &Roots, a: &Apply) -> Result<Vec<Op>, WriteError> {
                 if let Some(d) = old_dir {
                     remove_dirs.push(d.clone());
                 }
+                remove_dirs.extend(older);
             }
             Some(al) => {
                 let at = al.deleted.unwrap_or(a.now);
@@ -325,7 +348,9 @@ fn plan(roots: &Roots, a: &Apply) -> Result<Vec<Op>, WriteError> {
                     None => free_name(&roots.trash(), &roots.trash().join(format!("list-{lid}"))),
                 };
                 let meta = serde_json::to_string_pretty(&json!({"v": VERSION, "id": lid, "deleted_at": zone.rfc3339(at)})).unwrap_or_default() + "\n";
-                if old_dir.is_none() {
+                // A later deletion elsewhere moves the time (else this PC
+                // sends its older time back up, and again).
+                if old_dir.is_none() || bl.and_then(|b| b.deleted) != Some(at) {
                     dirs_put.push(Op::Write(dir.join("deleted.json"), meta));
                 }
                 if !(old_dir.is_some() && bl.is_some_and(|b| same(&ln, &b.text, &al.text))) {

@@ -84,6 +84,8 @@ pub struct Report {
     pub blocked: Option<String>,
     /// `allow_deletes` would go on.
     pub can_allow: bool,
+    /// The stop is the many tasks to the trash (`to_trash` says how many).
+    pub trash_stop: bool,
     /// Stopped: another account's data (`join_account` goes on).
     pub join: bool,
     /// Stopped: this PC's clock is more than a day off Google's.
@@ -241,28 +243,21 @@ fn aside_file(a: &merge::Aside, now: i64) -> (String, String) {
 
 fn run(roots: &Roots, st: &mut State, save: &mut dyn FnMut(&State), remote: &mut dyn Remote, o: &Opts, r: &mut Report) -> Result<(), String> {
     let root = roots.todo.to_string_lossy().into_owned();
-    if st.root != root {
-        // Another data folder: a first sync (a union), never a mass delete.
-        st.forget_docs(&o.state_dir);
-        st.root = root;
+    let other_account = !st.account.is_empty() && st.account != o.account;
+    if other_account && !o.join_account {
+        r.join = true;
+        r.blocked = Some(format!("this PC's tasks were synced with {}; join them with {}?", st.account, o.account));
+        return Ok(());
     }
-    if !st.account.is_empty() && st.account != o.account {
-        if !o.join_account {
-            r.join = true;
-            r.blocked = Some(format!("this PC's tasks were synced with {}; join them with {}?", st.account, o.account));
-            return Ok(());
-        }
-        st.forget_docs(&o.state_dir);
-    }
-    st.account = o.account.clone();
 
     // 1. Drive, to the end.
     let files = remote.list().map_err(|e| net(e, r))?;
     let (live, dups) = listed(files);
+    let server_now = o.server_now.or_else(|| remote.server_now());
 
     // The clock (§7.4): Google's, else no Drive file is from the future.
     let latest = live.values().flatten().filter_map(modified_ms).max();
-    let mut skew = match o.server_now {
+    let mut skew = match server_now {
         Some(s) => Some(o.now - s),
         None => match latest {
             Some(m) if m > o.now + CLOCK_STOP_MS => Some(o.now - m),
@@ -271,12 +266,14 @@ fn run(roots: &Roots, st: &mut State, save: &mut dyn FnMut(&State), remote: &mut
     };
     // Off by a day at the last upload: measure again (the clock may be set
     // now) by touching one document's metadata.
-    if o.server_now.is_none() && skew == st.skew && skew.is_some_and(|s| s.abs() > CLOCK_STOP_MS) {
+    if server_now.is_none() && skew == st.skew && skew.is_some_and(|s| s.abs() > CLOCK_STOP_MS) {
         let probe = live.values().flatten().next().cloned();
         skew = match probe {
             Some(f) => {
                 let after = remote.update(&f.id, None, &BTreeMap::new(), None).map_err(|e| net(e, r))?;
-                // Not moved: Drive did not stamp it now, so it tells nothing.
+                // Not moved: Drive did not stamp it now, so it tells nothing
+                // (Drive's answers carry Google's clock, `server_now`, so
+                // this probe is only for a remote without one).
                 if after.modified == f.modified { None } else { after.modified.as_str().pipe_ms().map(|m| o.now - m) }
             }
             None => None,
@@ -292,17 +289,21 @@ fn run(roots: &Roots, st: &mut State, save: &mut dyn FnMut(&State), remote: &mut
             r.clock_warn = Some(format!("this PC's clock is {} minutes off", s.abs() / 60_000));
         }
     }
+    if server_now.is_some() {
+        st.skew = skew;
+    }
+
+    // Another data folder or a joined account: a first sync (a union), never
+    // a mass delete. Forgotten only now that Drive answered and the clock is right.
+    if st.root != root || other_account {
+        st.forget_docs(&o.state_dir);
+    }
+    st.root = root;
+    st.account = o.account.clone();
 
     // 2. This PC.
     let mut local = read_local(roots, o)?;
-    if local.trash_unreadable {
-        r.frozen.push(TRASH_DOC.into());
-        return Err(format!("a trash file does not read; nothing synced ({})", local.problems.join("; ")));
-    }
-    let tracked_lists = st.docs.iter().any(|(n, d)| matches!(merge::parse_name(n), Some(DocName::List(_))) && d.deleted.is_none());
-    if tracked_lists && local.live_lists() == 0 && !o.allow_deletes {
-        r.blocked = Some("the data folder has no lists (a folder not there?)".into());
-        r.can_allow = true;
+    if local_stop(st, &local, o, r)? {
         return Ok(());
     }
 
@@ -338,27 +339,59 @@ fn run(roots: &Roots, st: &mut State, save: &mut dyn FnMut(&State), remote: &mut
 
     // 5. Bases.
     let mut base_docs: BTreeMap<String, Doc> = BTreeMap::new();
+    // Lists with a document this PC agreed on whose base is lost: no base
+    // for the whole list (a list file without its done file's base would
+    // read as "the done file was empty").
+    let mut no_base: BTreeSet<String> = BTreeSet::new();
     for (name, (f, _)) in &drive {
-        let Some(ds) = st.docs.get(name).filter(|d| d.id == f.id) else { continue };
-        let text = if f.md5 == ds.drive_md5 {
-            st.base(&o.state_dir, name)
+        let Some(ds) = st.docs.get(name) else { continue };
+        let doc = if ds.id != f.id {
+            None
+        } else if f.md5 == ds.drive_md5 {
+            st.base(&o.state_dir, name).map(|text| Doc { text, deleted: ds.deleted })
         } else {
             let h = generations(f);
             let ours = h.iter().find(|(n, _)| *n == ds.n);
+            // Only generations after ours, and all eight: ours aged out.
+            let aged_out = h.len() >= GENERATIONS && h.iter().all(|(n, _)| *n > ds.n);
+            let prev = || {
+                let prev_fits = h.iter().any(|(n, m)| *n == ds.prev_n && !m.is_empty() && ds.prev_md5.starts_with(m.as_str()));
+                if prev_fits { st.prev_base(&o.state_dir, name).map(|text| Doc { text, deleted: ds.prev_deleted }) } else { None }
+            };
             match ours {
                 // Our upload was overwritten: the base before it, if it fits.
-                Some((_, m)) if !ds.drive_md5.starts_with(m.as_str()) => {
-                    let prev_fits = h.iter().any(|(n, m)| *n == ds.prev_n && !m.is_empty() && ds.prev_md5.starts_with(m.as_str()));
-                    if prev_fits { st.prev_base(&o.state_dir, name) } else { None }
-                }
-                _ => st.base(&o.state_dir, name),
+                Some((_, m)) if !ds.drive_md5.starts_with(m.as_str()) => prev(),
+                Some(_) => st.base(&o.state_dir, name).map(|text| Doc { text, deleted: ds.deleted }),
+                None if aged_out => st.base(&o.state_dir, name).map(|text| Doc { text, deleted: ds.deleted }),
+                // Ours is not there but older ones are: an upload that saw an
+                // older generation overwrote ours.
+                None => prev(),
             }
         };
-        if let Some(text) = text {
-            base_docs.insert(name.clone(), Doc { text, deleted: ds.deleted });
+        match doc {
+            Some(d) => {
+                base_docs.insert(name.clone(), d);
+            }
+            None => {
+                if let Some(DocName::List(id) | DocName::Done(id)) = merge::parse_name(name) {
+                    no_base.insert(id);
+                }
+            }
         }
     }
-    let drive_docs: BTreeMap<String, Doc> = drive.iter().map(|(n, (f, t))| (n.clone(), Doc { text: t.clone(), deleted: gone_prop(f) })).collect();
+    base_docs.retain(|n, _| !matches!(merge::parse_name(n), Some(DocName::List(id) | DocName::Done(id)) if no_base.contains(&id)));
+    let mut drive_docs: BTreeMap<String, Doc> = drive.iter().map(|(n, (f, t))| (n.clone(), Doc { text: t.clone(), deleted: gone_prop(f) })).collect();
+    // A done file on Drive without its list (an upload cut short): this
+    // PC's list stands for it, so the list goes up instead of freezing.
+    let orphans: Vec<String> = drive_docs.keys().filter_map(|n| match merge::parse_name(n) {
+        Some(DocName::Done(id)) if !drive_docs.contains_key(&merge::list_doc(&id)) => Some(id),
+        _ => None,
+    }).collect();
+    for id in orphans {
+        if let Some(l) = local.docs.get(&merge::list_doc(&id)) {
+            drive_docs.insert(merge::list_doc(&id), l.clone());
+        }
+    }
 
     // 6–7. Merge, check, write this PC (again when an app saved meanwhile).
     let mut tries = 0;
@@ -366,23 +399,51 @@ fn run(roots: &Roots, st: &mut State, save: &mut dyn FnMut(&State), remote: &mut
         let mut here = merge::decode(&local.docs);
         let mut there = merge::decode(&drive_docs);
         let mut base = merge::decode(&base_docs);
-        if here.trash_frozen || there.trash_frozen {
-            r.frozen.push(TRASH_DOC.into());
-            return Err(format!("the trash does not read; nothing synced ({})", here.problems.iter().chain(there.problems.iter()).cloned().collect::<Vec<_>>().join("; ")));
+        // Twins read first: one that does not read freezes its list too
+        // (never merged away and marked).
+        let mut t2s = Vec::new();
+        for (name, f, text) in &twins {
+            let mut docs = drive_docs.clone();
+            if let Some(d) = docs.get_mut(name) {
+                d.text = text.clone();
+                d.deleted = gone_prop(f);
+            }
+            t2s.push(merge::decode(&docs));
         }
-        let frozen: BTreeSet<String> = here.frozen.union(&there.frozen).cloned().collect();
+        if here.trash_frozen || there.trash_frozen || t2s.iter().any(|t| t.trash_frozen) {
+            r.frozen.push(TRASH_DOC.into());
+            return Err(format!("the trash does not read; nothing synced ({})", here.problems.iter().chain(there.problems.iter()).chain(t2s.iter().flat_map(|t| t.problems.iter())).cloned().collect::<Vec<_>>().join("; ")));
+        }
+        let mut frozen: BTreeSet<String> = here.frozen.union(&there.frozen).cloned().collect();
         r.frozen = here.problems.iter().chain(there.problems.iter()).cloned().collect();
+        for t2 in &t2s {
+            frozen.extend(t2.frozen.iter().cloned());
+            r.frozen.extend(t2.problems.iter().map(|p| format!("{p} (a twin)")));
+        }
+        // A task moved into a frozen list: the list it left is left alone
+        // too (else this PC sends it back there and drops the move, §7.2 5).
+        loop {
+            let more: Vec<(String, String)> = [&here, &there]
+                .iter()
+                .flat_map(|d| d.snap.lists.iter())
+                .filter(|(lid, _)| !frozen.contains(*lid))
+                .filter_map(|(lid, ls)| ls.list.gone.iter().find_map(|g| g.to.as_ref().filter(|to| g.why == "moved" && frozen.contains(*to)).map(|to| (lid.clone(), to.clone()))))
+                .collect();
+            if more.is_empty() {
+                break;
+            }
+            for (lid, to) in more {
+                if frozen.insert(lid.clone()) {
+                    r.frozen.push(format!("{}: a task moved to {to}, which is left alone", merge::list_doc(&lid)));
+                }
+            }
+        }
         strip(&mut here, &frozen);
         strip(&mut there, &frozen);
         strip(&mut base, &frozen);
         let mo = merge::Opts { now: o.now, frozen: frozen.clone() };
         let mut twin_aside = Vec::new();
-        for (name, _, text) in &twins {
-            let mut docs = drive_docs.clone();
-            if let Some(d) = docs.get_mut(name) {
-                d.text = text.clone();
-            }
-            let mut t2 = merge::decode(&docs);
+        for mut t2 in t2s.clone() {
             strip(&mut t2, &frozen);
             let tm = merge::merge(None, &there.snap, &t2.snap, &mo)?;
             twin_aside.extend(tm.aside);
@@ -398,13 +459,19 @@ fn run(roots: &Roots, st: &mut State, save: &mut dyn FnMut(&State), remote: &mut
         let aside: BTreeSet<&str> = m.aside.iter().map(|a| a.id.as_str()).collect();
         let result_all = all_ids(&m.result);
         let purged = all_ids(&here.snap).iter().filter(|id| !result_all.contains(*id) && !aside.contains(id.as_str())).count();
+        // Live tasks deleted for good count as going too.
+        let purged_live = lh.iter().filter(|id| !result_all.contains(*id) && !aside.contains(id.as_str())).count();
         r.to_trash = to_trash;
         r.purged = purged;
         if !o.allow_deletes {
             let n = lh.len();
-            let mass = (to_trash > 10 && to_trash * 2 >= n) || (to_trash >= 3 && to_trash == n);
+            let going = to_trash + purged_live;
+            let mass = (going > 10 && going * 2 >= n) || (going >= 3 && going == n);
+            r.trash_stop = mass && purged_live == 0;
             let open_list = here.snap.lists.iter().filter(|(id, l)| l.deleted.is_none() && m.result.lists.get(*id).is_some_and(|x| x.deleted.is_some()) && l.list.items.iter().any(|t| !t.done)).map(|(_, l)| l.list.name.clone()).next();
-            let stop = if mass {
+            let stop = if mass && purged_live > 0 {
+                Some(format!("this sync would take {going} of {n} tasks away ({purged_live} for good, emptied on another PC)"))
+            } else if mass {
                 Some(format!("this sync would move {to_trash} of {n} tasks to the trash"))
             } else if let Some(name) = open_list {
                 Some(format!("this sync would move the list {name} with open tasks to the trash"))
@@ -456,6 +523,9 @@ fn run(roots: &Roots, st: &mut State, save: &mut dyn FnMut(&State), remote: &mut
             Err(WriteError::Changed(_) | WriteError::Busy) if tries < 2 => {
                 tries += 1;
                 local = read_local(roots, o)?;
+                if local_stop(st, &local, o, r)? {
+                    return Ok(());
+                }
             }
             Err(e) => return Err(format!("writing this PC's tasks: {e}")),
         }
@@ -491,10 +561,15 @@ fn run(roots: &Roots, st: &mut State, save: &mut dyn FnMut(&State), remote: &mut
             trash_last = Some(TRASH_DOC.to_string());
         }
     }
-    let (mut gain, mut other) = (Vec::new(), Vec::new());
+    let (mut gain, mut other, mut late_done) = (Vec::new(), Vec::new(), Vec::new());
     for (n, d) in &want {
         match merge::parse_name(n) {
-            Some(DocName::Done(_)) if up_needed(n, d, &drive) => order.push((n.clone(), None)),
+            // A done file goes before its list (what a list loses is there
+            // first), but never ahead of a list Drive does not have yet: a
+            // done file alone is left alone everywhere.
+            Some(DocName::Done(id)) if up_needed(n, d, &drive) => {
+                if drive.contains_key(&merge::list_doc(&id)) { order.push((n.clone(), None)) } else { late_done.push((n.clone(), None)) }
+            }
             Some(DocName::List(_)) if up_needed(n, d, &drive) => {
                 let had = drive.get(n).map(|(_, t)| list_ids(t)).unwrap_or_default();
                 if list_ids(&d.text).is_subset(&had) { other.push((n.clone(), None)) } else { gain.push((n.clone(), None)) }
@@ -504,6 +579,7 @@ fn run(roots: &Roots, st: &mut State, save: &mut dyn FnMut(&State), remote: &mut
     }
     order.extend(gain);
     order.extend(other);
+    order.extend(late_done);
     if let Some(t) = trash_last {
         order.push((t, None));
     }
@@ -519,6 +595,10 @@ fn run(roots: &Roots, st: &mut State, save: &mut dyn FnMut(&State), remote: &mut
             None => {
                 skipped.insert(name);
             }
+        }
+        if r.clock.is_some() {
+            // This PC's clock is off: nothing more, no cleanup by its clock.
+            return Ok(());
         }
     }
     for (name, d) in &want {
@@ -536,7 +616,11 @@ fn run(roots: &Roots, st: &mut State, save: &mut dyn FnMut(&State), remote: &mut
     save(st);
     // Twins: marked, never deleted at once (another PC may still track one).
     for (name, f, _) in &twins {
-        if !skipped.contains(name) {
+        if want.contains_key(name) && !frozen_doc(name, &frozen) && !skipped.contains(name) {
+            // Changed meanwhile (another PC still writes it): next time.
+            if !remote.get(&f.id).map_err(|e| net(e, r))?.is_some_and(|n| n.md5 == f.md5 && n.props == f.props) {
+                continue;
+            }
             let mut props = BTreeMap::new();
             props.insert("dup".to_string(), Some(o.now.to_string()));
             remote.update(&f.id, None, &props, None).map_err(|e| net(e, r))?;
@@ -547,6 +631,22 @@ fn run(roots: &Roots, st: &mut State, save: &mut dyn FnMut(&State), remote: &mut
     }
     cleanup(remote, &live, &dups, &disk, o);
     Ok(())
+}
+
+/// This PC's folder as read stops the sync: a trash file that does not
+/// read, or no lists at all where lists were synced (a folder not there?).
+fn local_stop(st: &State, local: &LocalDocs, o: &Opts, r: &mut Report) -> Result<bool, String> {
+    if local.trash_unreadable {
+        r.frozen.push(TRASH_DOC.into());
+        return Err(format!("a trash file does not read; nothing synced ({})", local.problems.join("; ")));
+    }
+    let tracked_lists = st.docs.iter().any(|(n, d)| matches!(merge::parse_name(n), Some(DocName::List(_))) && d.deleted.is_none());
+    if tracked_lists && local.live_lists() == 0 && !o.allow_deletes {
+        r.blocked = Some("the data folder has no lists (a folder not there?)".into());
+        r.can_allow = true;
+        return Ok(true);
+    }
+    Ok(false)
 }
 
 /// One document up: checked unchanged since the list, then written with

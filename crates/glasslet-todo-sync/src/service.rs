@@ -7,7 +7,10 @@ use std::time::Duration;
 
 use glasslet_drive::account::{self, Need};
 use glasslet_drive::{Config, Paths};
-use glasslet_google::http::Ureq;
+use std::collections::BTreeMap;
+
+use glasslet_drive::{RFile, Remote};
+use glasslet_google::http::{NetError, Resp, Transport, Ureq};
 use glasslet_todo_core::Roots;
 
 use crate::engine::{self, Opts, Report};
@@ -89,13 +92,14 @@ pub fn sync_all(p: &Paths, allow_deletes: bool, join_account: bool) -> Result<(R
     }
     let roots = roots(p).ok_or("no data folder")?;
     let _lock = account::lock(p)?;
-    let t = Ureq::default();
+    let t = Clocked { inner: Ureq::default(), date: std::cell::Cell::new(None) };
     let now = glasslet_shell::time::now_ms();
-    let mut d = match account::drive(p, &t, now) {
-        Ok(d) => d,
+    let source = match account::token_source(p) {
+        Ok(s) => s,
         Err(Need::SignIn) => return Ok((Report { auth: true, errors: vec![Need::SignIn.to_string()], ..Report::default() }, None)),
         Err(e) => return Err(e.to_string()),
     };
+    let mut d = Timed { d: glasslet_google::drive::Drive::with_source(&t, Box::new(source), now), clock: &t };
     let mut r = drive_round(p, &roots, &mut d, &c, now, allow_deletes, join_account);
     let mut m = None;
     if mirror_may_run(&c, &r) {
@@ -125,6 +129,63 @@ pub fn sync_all(p: &Paths, allow_deletes: bool, join_account: bool) -> Result<(R
 /// from stale pairs or tasks.
 pub fn mirror_may_run(c: &Config, r: &Report) -> bool {
     c.gtasks && r.ok() && r.frozen.is_empty() && !r.join && r.blocked.is_none()
+}
+
+/// A transport that keeps the `Date` of Google's last answer: the sync
+/// checks this PC's clock by it (TODO-SYNC-DESIGN §7.4).
+pub struct Clocked {
+    pub inner: Ureq,
+    pub date: std::cell::Cell<Option<i64>>,
+}
+
+impl Transport for Clocked {
+    fn send(&self, method: &str, url: &str, headers: &[(String, String)], body: Option<&str>) -> Result<Resp, NetError> {
+        let r = self.inner.send(method, url, headers, body)?;
+        if let Some(ms) = r.header("date").and_then(http_date_ms) {
+            self.date.set(Some(ms));
+        }
+        Ok(r)
+    }
+}
+
+/// `Wed, 03 Dec 2026 10:00:00 GMT` (RFC 9110's IMF-fixdate) as ms.
+pub fn http_date_ms(s: &str) -> Option<i64> {
+    let p: Vec<&str> = s.split_whitespace().collect();
+    let [_, day, mon, year, hms, "GMT"] = p.as_slice() else { return None };
+    let m = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"].iter().position(|x| x == mon)? + 1;
+    let day: u32 = day.parse().ok()?;
+    let year: u32 = year.parse().ok()?;
+    glasslet_todo_core::model::ms_of(Some(&format!("{year:04}-{m:02}-{day:02}T{hms}Z")))
+}
+
+/// Drive with Google's clock.
+struct Timed<'a> {
+    d: glasslet_google::drive::Drive<'a>,
+    clock: &'a Clocked,
+}
+
+impl Remote for Timed<'_> {
+    fn list(&mut self) -> Result<Vec<RFile>, NetError> {
+        self.d.list()
+    }
+    fn get(&mut self, id: &str) -> Result<Option<RFile>, NetError> {
+        Remote::get(&mut self.d, id)
+    }
+    fn download(&mut self, id: &str) -> Result<String, NetError> {
+        self.d.download(id)
+    }
+    fn create(&mut self, name: &str, props: &BTreeMap<String, String>, content: &str) -> Result<RFile, NetError> {
+        self.d.create(name, props, content)
+    }
+    fn update(&mut self, id: &str, name: Option<&str>, props: &BTreeMap<String, Option<String>>, content: Option<&str>) -> Result<RFile, NetError> {
+        self.d.update(id, name, props, content)
+    }
+    fn delete(&mut self, id: &str) -> Result<(), NetError> {
+        self.d.delete(id)
+    }
+    fn server_now(&self) -> Option<i64> {
+        self.clock.date.get()
+    }
 }
 
 fn drive_round(p: &Paths, roots: &Roots, d: &mut dyn glasslet_drive::Remote, c: &Config, now: i64, allow_deletes: bool, join_account: bool) -> Report {

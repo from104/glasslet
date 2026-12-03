@@ -860,3 +860,263 @@ fn an_undo_out_of_a_done_file_survives_a_crash_at_any_request() {
         }
     }
 }
+
+/// A Drive with Google's clock: `server_now`, and created or updated files
+/// stamped with it.
+struct Clocked {
+    inner: Fake,
+    now: i64,
+    tell: bool,
+}
+
+impl Remote for Clocked {
+    fn list(&mut self) -> Result<Vec<RFile>, NetError> {
+        self.inner.list()
+    }
+    fn get(&mut self, id: &str) -> Result<Option<RFile>, NetError> {
+        self.inner.get(id)
+    }
+    fn download(&mut self, id: &str) -> Result<String, NetError> {
+        self.inner.download(id)
+    }
+    fn create(&mut self, name: &str, props: &BTreeMap<String, String>, content: &str) -> Result<RFile, NetError> {
+        let mut f = self.inner.create(name, props, content)?;
+        f.modified = glasslet_todo_core::Zone::utc().rfc3339(self.now);
+        Ok(f)
+    }
+    fn update(&mut self, id: &str, name: Option<&str>, props: &BTreeMap<String, Option<String>>, content: Option<&str>) -> Result<RFile, NetError> {
+        let mut f = self.inner.update(id, name, props, content)?;
+        f.modified = glasslet_todo_core::Zone::utc().rfc3339(self.now);
+        Ok(f)
+    }
+    fn delete(&mut self, id: &str) -> Result<(), NetError> {
+        self.inner.delete(id)
+    }
+    fn server_now(&self) -> Option<i64> {
+        self.tell.then_some(self.now)
+    }
+}
+
+#[test]
+fn an_upload_overwritten_by_an_older_generation_is_noticed() {
+    // #1: a uploads twice (gen 2, 3) while b's gen 2 is on its way.
+    let d = Fake::new();
+    let (mut a, mut b) = (Pc::new(), Pc::new());
+    let x = a.add(None, "x", NOW);
+    let y = a.add(None, "y", NOW);
+    settle(&mut [&mut a, &mut b], &d, NOW + MIN);
+    edit(&b, &y, Change { note: Some("y note by b".into()), ..Change::default() }, NOW + 2 * MIN);
+    {
+        let d2 = d.clone();
+        let x2 = x.clone();
+        let a_ref = &mut a;
+        let hook = move || {
+            edit(a_ref, &x2, Change { title: Some("x by a".into()), ..Change::default() }, NOW + 3 * MIN);
+            assert!(a_ref.sync(&d2, NOW + 3 * MIN).ok());
+            edit(a_ref, &x2, Change { note: Some("x note by a".into()), ..Change::default() }, NOW + 4 * MIN);
+            assert!(a_ref.sync(&d2, NOW + 4 * MIN).ok());
+        };
+        let mut spy = Spy { inner: d.clone(), hook: Some(Box::new(hook)), on_download: false, lock: None, held: Rc::default() };
+        let o = b.opts(NOW + 5 * MIN);
+        assert!(b.sync_with(&mut spy, o).ok());
+    }
+    let (f, on_drive) = drive_doc(&d, "todo/lists/tasks.json").unwrap();
+    assert!(!on_drive.contains("x by a") && f.props["n"] == "2", "the race did not happen: {:?}", f.props);
+    a.ok(&d, NOW + 6 * MIN);
+    settle(&mut [&mut a, &mut b], &d, NOW + 6 * MIN);
+    let t = b.tasks();
+    assert_eq!((t[&x].1.as_str(), t[&x].2.as_str()), ("x by a", "x note by a"));
+    assert_eq!(t[&y].2, "y note by b");
+}
+
+/// A deleted list's first sync with a finished repeat (a done file).
+fn work_with_history(a: &Pc) -> String {
+    let w = a.store().list_add("work", None, NOW).unwrap();
+    let rule = glasslet_cal_core::rule::Rule::parse("FREQ=DAILY").unwrap();
+    let rep = glasslet_todo_core::Repeat::new(&rule, glasslet_todo_core::RepeatFrom::Due, None);
+    let r = a.store().create(Some(&w), NewTask { title: "water".into(), due: Due::parse("2026-11-28"), repeat: Some(rep), ..NewTask::default() }, NOW).unwrap();
+    assert!(a.store().done(&r, Expect::Any, NOW).unwrap());
+    assert!(a.roots.done_file(&w).exists());
+    w
+}
+
+#[test]
+fn a_new_list_never_leaves_its_done_file_alone_on_drive() {
+    // #2: the done file went up first, the list did not: frozen for good.
+    for k in 1..12 {
+        let d = Fake::new();
+        let a = Pc::new();
+        let w = work_with_history(&a);
+        let mut a = a;
+        let start = d.0.borrow().calls;
+        d.0.borrow_mut().fail_at = Some(start + k);
+        let r = a.sync(&d, NOW + MIN);
+        d.0.borrow_mut().fail_at = None;
+        let n = names(&d);
+        assert!(!n.contains(&format!("todo/lists/{w}.done.json")) || n.contains(&format!("todo/lists/{w}.json")), "k={k}: {n:?}");
+        if r.ok() {
+            break;
+        }
+    }
+    // One left alone from before: this PC's list goes up, nothing frozen.
+    let d = Fake::new();
+    let (mut a, mut b) = (Pc::new(), Pc::new());
+    let w = work_with_history(&a);
+    a.ok(&d, NOW + MIN);
+    d.0.borrow_mut().files.retain(|_, (f, _)| f.name != format!("todo/lists/{w}.json"));
+    a.st = State::default();
+    let r = a.ok(&d, NOW + 2 * MIN);
+    assert!(r.frozen.is_empty(), "{r:?}");
+    b.ok(&d, NOW + 3 * MIN);
+    assert!(b.store().list(&w).is_some());
+}
+
+#[test]
+fn a_clock_a_year_ahead_stops_by_google_s_clock_and_mid_upload() {
+    // #3: Drive's times are all in this PC's past: only Google's clock tells.
+    let d = Fake::new();
+    let mut a = Pc::new();
+    a.add(None, "x", NOW);
+    let year = 365 * DAY_MS;
+    let mut c = Clocked { inner: d.clone(), now: NOW, tell: true };
+    let r = a.sync_with(&mut c, a.opts(NOW + year));
+    assert!(r.clock.is_some() && names(&d).is_empty(), "{r:?}");
+    // Without Google's clock, the first upload's time tells: it stops there.
+    let mut c = Clocked { inner: d.clone(), now: NOW, tell: false };
+    let r = a.sync_with(&mut c, a.opts(NOW + year));
+    assert!(r.clock.is_some() && r.up == 1, "{r:?}");
+}
+
+#[test]
+fn a_twin_that_does_not_read_is_not_merged_away() {
+    // #4
+    let d = Fake::new();
+    let (mut a, mut b) = (Pc::new(), Pc::new());
+    a.add(None, "x", NOW);
+    settle(&mut [&mut a, &mut b], &d, NOW + MIN);
+    let (_, text) = drive_doc(&d, "todo/lists/tasks.json").unwrap();
+    let props: BTreeMap<String, String> = [("k".to_string(), "todo-list".to_string())].into();
+    d.clone().create("todo/lists/tasks.json", &props, &text.replace("\"v\": 1", "\"v\": 2")).unwrap();
+    let r = b.sync(&d, NOW + 2 * MIN);
+    assert!(!r.frozen.is_empty(), "{r:?}");
+    assert_eq!(d.0.borrow().files.values().filter(|(f, _)| f.props.contains_key("dup")).count(), 0);
+}
+
+#[test]
+fn a_lost_done_file_base_does_not_bring_a_deleted_list_back() {
+    // #10: the list file's base without its done file's read as "empty".
+    let d = Fake::new();
+    let (mut a, mut b) = (Pc::new(), Pc::new());
+    let w = work_with_history(&a);
+    settle(&mut [&mut a, &mut b], &d, NOW + MIN);
+    std::fs::remove_file(b.dir.join("sync-base").join(format!("todo/lists/{w}.done.json"))).unwrap();
+    a.store().list_remove(&w, NOW + 2 * MIN).unwrap();
+    a.ok(&d, NOW + 3 * MIN);
+    let mut o = b.opts(NOW + 4 * MIN);
+    o.allow_deletes = true; // its open repeat goes to the trash with it
+    let r = b.sync_with(&mut d.clone(), o);
+    assert!(r.ok() && r.restored_lists.is_empty() && b.store().list(&w).is_none(), "{r:?}");
+}
+
+#[test]
+fn a_task_moved_into_a_list_this_pc_cannot_read_is_not_sent_back() {
+    // #11: a newer Glasslet moved x from tasks into its v2 list work.
+    let d = Fake::new();
+    let (mut a, mut b) = (Pc::new(), Pc::new());
+    let w = a.store().list_add("work", None, NOW).unwrap();
+    let x = a.add(None, "x", NOW);
+    let y = a.add(None, "y", NOW);
+    settle(&mut [&mut a, &mut b], &d, NOW + MIN);
+    let doc = |n: &str| drive_doc(&d, n).unwrap();
+    let (tf, tt) = doc("todo/lists/tasks.json");
+    let (wf, wt) = doc(&format!("todo/lists/{w}.json"));
+    let mut tv: serde_json::Value = serde_json::from_str(&tt).unwrap();
+    let mut wv: serde_json::Value = serde_json::from_str(&wt).unwrap();
+    let items = tv["items"].as_array_mut().unwrap();
+    let p = items.iter().position(|t| t["id"] == x.as_str()).unwrap();
+    let item = items.remove(p);
+    tv["gone"] = serde_json::json!([{"id": x, "at": glasslet_todo_core::Zone::utc().rfc3339(NOW + 2 * MIN), "why": "moved", "to": w}]);
+    wv["v"] = serde_json::json!(2);
+    wv["items"].as_array_mut().unwrap().push(item);
+    let (tt2, wt2) = (serde_json::to_string_pretty(&tv).unwrap() + "\n", serde_json::to_string_pretty(&wv).unwrap() + "\n");
+    d.clone().update(&tf.id, None, &BTreeMap::new(), Some(&tt2)).unwrap();
+    d.clone().update(&wf.id, None, &BTreeMap::new(), Some(&wt2)).unwrap();
+    edit(&b, &y, Change { title: Some("y2".into()), ..Change::default() }, NOW + 3 * MIN);
+    let r = b.sync(&d, NOW + 4 * MIN);
+    assert!(b.tasks().contains_key(&x), "x stays on b");
+    assert_eq!(doc("todo/lists/tasks.json").1, tt2, "x not sent back into tasks: {r:?}");
+}
+
+#[test]
+fn a_new_tombstone_alone_makes_a_new_base() {
+    // #15: a restore changes only the tombstone; the base before it is kept.
+    let dir = std::env::temp_dir().join(format!("glasslet-todo-sync-st-{}", glasslet_shell::id::new()));
+    let mut st = State::default();
+    st.agree(&dir, "todo/lists/w.json", "F", 1, "m", "text", Some(5)).unwrap();
+    st.agree(&dir, "todo/lists/w.json", "F", 2, "m", "text", None).unwrap();
+    let ds = &st.docs["todo/lists/w.json"];
+    assert_eq!((ds.prev_n, ds.prev_deleted, ds.deleted), (1, Some(5), None));
+    assert!(st.prev_base(&dir, "todo/lists/w.json").is_some());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_bad_trash_file_seen_on_a_second_read_still_stops() {
+    // #20: the guards run again after an app saved meanwhile.
+    let d = Fake::new();
+    let (mut a, mut b) = (Pc::new(), Pc::new());
+    let x = a.add(None, "x", NOW);
+    settle(&mut [&mut a, &mut b], &d, NOW + MIN);
+    edit(&a, &x, Change { title: Some("x by a".into()), ..Change::default() }, NOW + 2 * MIN);
+    a.ok(&d, NOW + 2 * MIN);
+    let trash = b.roots.trash();
+    let mut spy = Spy {
+        inner: d.clone(),
+        hook: Some(Box::new(move || {
+            std::fs::create_dir_all(&trash).unwrap();
+            std::fs::write(trash.join("BROKEN.json"), "{half").unwrap();
+        })),
+        on_download: true,
+        lock: None,
+        held: Rc::default(),
+    };
+    let o = b.opts(NOW + 3 * MIN);
+    let r = b.sync_with(&mut spy, o);
+    assert!(!r.ok() && r.frozen.iter().any(|f| f == "todo/trash.json"), "{r:?}");
+}
+
+#[test]
+fn live_tasks_deleted_for_good_elsewhere_ask_first() {
+    // #23 (a): purging every live task is a mass delete too.
+    let d = Fake::new();
+    let (mut a, mut b) = (Pc::new(), Pc::new());
+    let ids: Vec<String> = (0..4).map(|i| a.add(None, &format!("t{i}"), NOW)).collect();
+    settle(&mut [&mut a, &mut b], &d, NOW + MIN);
+    for id in &ids {
+        b.store().purge(id, NOW + 2 * MIN).unwrap();
+    }
+    b.ok(&d, NOW + 3 * MIN);
+    let r = a.sync(&d, NOW + 4 * MIN);
+    assert!(r.blocked.is_some() && r.can_allow && !r.trash_stop, "{r:?}");
+    assert_eq!(a.tasks().len(), 4);
+}
+
+#[test]
+fn a_sync_that_never_reached_drive_keeps_the_bases() {
+    // #30
+    let d = Fake::new();
+    let mut a = Pc::new();
+    a.add(None, "x", NOW);
+    a.ok(&d, NOW);
+    a.st.root = "/elsewhere".into();
+    let start = d.0.borrow().calls;
+    d.0.borrow_mut().fail_at = Some(start + 1);
+    assert!(!a.sync(&d, NOW + MIN).ok());
+    assert!(a.dir.join("sync-base").exists() && !a.st.docs.is_empty() && a.st.root == "/elsewhere");
+}
+
+#[test]
+fn http_dates_read() {
+    assert_eq!(crate::service::http_date_ms("Thu, 03 Dec 2026 10:00:00 GMT"), glasslet_todo_core::model::ms_of(Some("2026-12-03T10:00:00Z")));
+    assert_eq!(crate::service::http_date_ms("nonsense"), None);
+}

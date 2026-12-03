@@ -17,6 +17,11 @@ pub trait Remote {
     fn create(&mut self, name: &str, props: &BTreeMap<String, String>, content: &str) -> Result<File, NetError>;
     fn update(&mut self, id: &str, name: Option<&str>, props: &BTreeMap<String, Option<String>>, content: Option<&str>) -> Result<File, NetError>;
     fn delete(&mut self, id: &str) -> Result<(), NetError>;
+    /// Google's clock (ms) as its last answer gave it, when known (the
+    /// HTTP `Date`): a sync checks this PC's clock by it.
+    fn server_now(&self) -> Option<i64> {
+        None
+    }
 }
 
 impl Remote for Drive<'_> {

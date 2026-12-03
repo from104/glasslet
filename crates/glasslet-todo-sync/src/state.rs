@@ -23,6 +23,8 @@ pub struct DocState {
     /// The base before this one: its generation and Drive md5.
     pub prev_n: u64,
     pub prev_md5: String,
+    /// The previous base's tombstone.
+    pub prev_deleted: Option<i64>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -63,7 +65,7 @@ impl State {
             .map(|m| {
                 m.iter()
                     .map(|(k, d)| {
-                        (k.clone(), DocState { id: s(d, "id"), n: d.get("n").and_then(Value::as_u64).unwrap_or(0), local_md5: s(d, "local_md5"), drive_md5: s(d, "drive_md5"), deleted: i(d, "deleted"), prev_n: d.get("prev_n").and_then(Value::as_u64).unwrap_or(0), prev_md5: s(d, "prev_md5") })
+                        (k.clone(), DocState { id: s(d, "id"), n: d.get("n").and_then(Value::as_u64).unwrap_or(0), local_md5: s(d, "local_md5"), drive_md5: s(d, "drive_md5"), deleted: i(d, "deleted"), prev_n: d.get("prev_n").and_then(Value::as_u64).unwrap_or(0), prev_md5: s(d, "prev_md5"), prev_deleted: i(d, "prev_deleted") })
                     })
                     .collect()
             })
@@ -83,7 +85,7 @@ impl State {
     pub fn save(&self, dir: &Path) -> std::io::Result<()> {
         let mut docs = Map::new();
         for (k, d) in &self.docs {
-            docs.insert(k.clone(), json!({"id": d.id, "n": d.n, "local_md5": d.local_md5, "drive_md5": d.drive_md5, "deleted": d.deleted, "prev_n": d.prev_n, "prev_md5": d.prev_md5}));
+            docs.insert(k.clone(), json!({"id": d.id, "n": d.n, "local_md5": d.local_md5, "drive_md5": d.drive_md5, "deleted": d.deleted, "prev_n": d.prev_n, "prev_md5": d.prev_md5, "prev_deleted": d.prev_deleted}));
         }
         let v = json!({"v": 1, "root": self.root, "account": self.account, "docs": docs, "last_ok": self.last_ok, "last_error": self.last_error, "skew": self.skew, "aside": self.aside, "frozen": self.frozen});
         write_atomic(&State::file(dir), &(serde_json::to_string_pretty(&v).unwrap_or_default() + "\n"))
@@ -109,7 +111,9 @@ impl State {
     pub fn agree(&mut self, dir: &Path, name: &str, id: &str, n: u64, local_md5: &str, text: &str, deleted: Option<i64>) -> std::io::Result<()> {
         let md5 = md5_hex(text.as_bytes());
         let old = self.docs.get(name).cloned().unwrap_or_default();
-        if old.drive_md5 != md5 {
+        // A new base when the text or the tombstone changed (a restore).
+        let moved = old.drive_md5 != md5 || old.deleted != deleted;
+        if moved {
             if let Some(t) = self.base(dir, name) {
                 write_atomic(&base_path(dir, true, name), &t)?;
             }
@@ -117,8 +121,8 @@ impl State {
         } else if self.base(dir, name).is_none() {
             write_atomic(&base_path(dir, false, name), text)?;
         }
-        let (prev_n, prev_md5) = if old.drive_md5 != md5 && !old.drive_md5.is_empty() { (old.n, old.drive_md5.clone()) } else { (old.prev_n, old.prev_md5.clone()) };
-        self.docs.insert(name.to_string(), DocState { id: id.to_string(), n, local_md5: local_md5.to_string(), drive_md5: md5, deleted, prev_n, prev_md5 });
+        let (prev_n, prev_md5, prev_deleted) = if moved && !old.drive_md5.is_empty() { (old.n, old.drive_md5.clone(), old.deleted) } else { (old.prev_n, old.prev_md5.clone(), old.prev_deleted) };
+        self.docs.insert(name.to_string(), DocState { id: id.to_string(), n, local_md5: local_md5.to_string(), drive_md5: md5, deleted, prev_n, prev_md5, prev_deleted });
         Ok(())
     }
 

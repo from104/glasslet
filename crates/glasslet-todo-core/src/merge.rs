@@ -246,8 +246,9 @@ pub fn decode(docs: &BTreeMap<String, Doc>) -> Decoded {
     for (id, x) in dones {
         match d.snap.lists.get_mut(&id) {
             Some(ls) => ls.done = Some(x),
-            // A done file without its list: left alone.
+            // A done file without its list: left alone (and told).
             None => {
+                d.problems.push(format!("{}: a done file without its list", done_doc(&id)));
                 d.frozen.insert(id);
             }
         }

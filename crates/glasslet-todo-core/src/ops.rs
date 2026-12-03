@@ -346,11 +346,20 @@ impl Store {
                 }
                 return Ok(true);
             }
-            // A repeat's finished occurrence.
-            let Expect::Due(Some(occ)) = expect else { return Ok(false) };
+            // A repeat's finished occurrence (Any: the latest one).
             let At::Open(i) = at else { return Ok(false) };
-            let hid = format!("{id}@{}", occ.text());
-            let Some(hi) = s.lists[li].done.as_ref().and_then(|d| d.data.history.iter().position(|h| h.id == hid)) else { return Ok(false) };
+            let prefix = format!("{id}@");
+            let hist = s.lists[li].done.as_ref().map(|d| &d.data.history);
+            let hi = match expect {
+                Expect::Due(Some(occ)) => {
+                    let hid = format!("{id}@{}", occ.text());
+                    hist.and_then(|h| h.iter().position(|x| x.id == hid))
+                }
+                Expect::Any => hist.and_then(|h| h.iter().enumerate().filter(|(_, x)| x.id.starts_with(&prefix)).max_by_key(|(_, x)| x.done_ms().unwrap_or(0)).map(|(i, _)| i)),
+                Expect::Due(None) => None,
+            };
+            let Some(hi) = hi else { return Ok(false) };
+            let Some(occ) = s.lists[li].done.as_ref().and_then(|d| d.data.history[hi].split().1) else { return Ok(false) };
             if let Some(d) = s.lists[li].done.as_mut() {
                 d.data.history.remove(hi);
             }
@@ -624,10 +633,17 @@ impl Store {
 
     pub fn list_reorder(&mut self, list: &str, place: Place, now: i64) -> Result<(), WriteError> {
         let lid = self.find_list(list).map(|l| l.id.clone()).ok_or_else(|| WriteError::NotFound(list.into()))?;
-        let keys: Vec<(String, String)> = self.lists.iter().map(|e| (e.list.id.clone(), e.list.order.clone())).collect();
-        let k = key_for(&keys, &lid, &place)?.ok_or_else(|| WriteError::Usage("list order is being repaired; try again".into()))?;
-        self.list_change(&lid, now, |l| {
+        self.write(now, &[&lid], |s, tx| {
+            let li = s.list_index(&lid).ok_or_else(|| WriteError::NotFound(lid.clone()))?;
+            s.writable(li)?;
+            let mut keys: Vec<(String, String)> = s.lists.iter().map(|e| (e.list.id.clone(), e.list.order.clone())).collect();
+            keys.sort_by(|a, b| a.1.cmp(&b.1).then_with(|| a.0.cmp(&b.0)));
+            let k = key_for(&keys, &lid, &place)?.ok_or_else(|| WriteError::Usage("list order is being repaired; try again".into()))?;
+            let stamp = s.stamp(now);
+            let l = &mut s.lists[li].list;
             l.order = k;
+            l.updated = stamp;
+            tx.touch(Key::List(lid.clone()));
             Ok(())
         })
     }

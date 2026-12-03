@@ -272,6 +272,8 @@ pub(crate) struct Tx {
     pub remove: Vec<PathBuf>,
     /// Renames after the data files are written (from, to).
     pub renames: Vec<(PathBuf, PathBuf)>,
+    /// Tidying renames (`.bad`, conflict copies aside): best effort.
+    pub soft_renames: Vec<(PathBuf, PathBuf)>,
     pub remove_dirs: Vec<PathBuf>,
     /// Lists whose old finished tasks wait (their files go the other way this time).
     pub no_migrate: HashSet<String>,
@@ -432,6 +434,11 @@ impl Store {
         let roots = self.roots.clone();
         let old: Vec<ListEntry> = if reuse { std::mem::take(&mut self.lists) } else { Vec::new() };
         let mut old: HashMap<String, ListEntry> = old.into_iter().map(|e| (e.list.id.clone(), e)).collect();
+        let old_trash = self.stamps.get(1).and_then(|s| s.1);
+        let old_trash = if self.stamps.len() > 1 { old_trash } else { Some(SystemTime::UNIX_EPOCH) };
+        let trash_dir = roots.trash();
+        let keep_c: Vec<Conflict> = self.conflicts.iter().filter(|c| c.kind == ConflictKind::Trash).cloned().collect();
+        let keep_p: Vec<(PathBuf, String)> = self.problems.iter().filter(|p| p.0.starts_with(&trash_dir)).cloned().collect();
         self.lists.clear();
         self.problems.clear();
         self.conflicts.clear();
@@ -490,7 +497,13 @@ impl Store {
         }
         self.lists.sort_by(|a, b| a.list.order.cmp(&b.list.order).then_with(|| a.list.id.cmp(&b.list.id)));
         self.dedupe_lists();
-        self.read_trash();
+        // The trash is read again only when its folder changed.
+        if reuse && old_trash == self.stamps[1].1 {
+            self.conflicts.extend(keep_c);
+            self.problems.extend(keep_p);
+        } else {
+            self.read_trash();
+        }
     }
 
     /// A task in two list files (a move cut short): the newer `updated` shows.
@@ -728,7 +741,7 @@ impl Store {
             self.reload();
             return Err(e);
         }
-        if !tx.renames.is_empty() || !tx.remove_dirs.is_empty() {
+        if !tx.renames.is_empty() || !tx.soft_renames.is_empty() || !tx.remove_dirs.is_empty() {
             self.scan(true);
         } else {
             if !tx.trash_put.is_empty() || !tx.remove.is_empty() {
@@ -737,6 +750,7 @@ impl Store {
             let r = &self.roots;
             self.stamps = vec![(r.lists(), glasslet_shell::paths::mtime(&r.lists())), (r.trash(), glasslet_shell::paths::mtime(&r.trash()))];
         }
+        self.lists.sort_by(|a, b| a.list.order.cmp(&b.list.order).then_with(|| a.list.id.cmp(&b.list.id)));
         if user_change {
             let _ = crate::reminders::sync_locked(self, now);
         }
@@ -809,7 +823,7 @@ impl Store {
             let Some(d) = self.lists[li].done.as_mut().filter(|d| !d.bad) else { continue };
             d.data.union(&other);
             tx.touch_before(Key::Done(id.clone()), &Key::List(id));
-            tx.renames.push((c.file.clone(), free_name(&roots.trash().join("conflicts"), &c.file)));
+            tx.soft_renames.push((c.file.clone(), free_name(&roots.trash().join("conflicts"), &c.file)));
             self.conflicts.retain(|x| x.file != c.file);
         }
         // Unreadable files: kept beside as `.bad`.
@@ -817,7 +831,7 @@ impl Store {
             if p.starts_with(roots.lists()) && p.exists() {
                 let mut bad = p.as_os_str().to_owned();
                 bad.push(".bad");
-                tx.renames.push((p.clone(), PathBuf::from(bad)));
+                tx.soft_renames.push((p.clone(), PathBuf::from(bad)));
             }
         }
         // The trash empties after 30 days.
@@ -894,6 +908,12 @@ impl Store {
                 fs::create_dir_all(dir)?;
             }
             fs::rename(a, b)?;
+        }
+        for (a, b) in &tx.soft_renames {
+            if let Some(dir) = b.parent() {
+                let _ = fs::create_dir_all(dir);
+            }
+            let _ = fs::rename(a, b);
         }
         for d in &tx.remove_dirs {
             let _ = fs::remove_dir_all(d);

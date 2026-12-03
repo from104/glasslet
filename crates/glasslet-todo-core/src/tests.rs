@@ -607,6 +607,69 @@ fn quick_add_with_a_new_list() {
     assert_eq!(open(&r).list_of(&id).unwrap().name, "업무");
 }
 
+#[test]
+fn list_operations_and_the_rest() {
+    let (_t, r) = tmp();
+    let mut s = open(&r);
+    let now = at(T0, 9, 0);
+    s.create(None, task("x", None), now).unwrap();
+    let b = s.list_add("B", None, now).unwrap();
+    let c = s.list_add("C", None, now).unwrap();
+    let names = |s: &Store| s.lists.iter().map(|e| e.list.name.clone()).collect::<Vec<_>>().join(",");
+    assert_eq!(names(&s), "할일,B,C");
+    s.list_reorder(&c, Place::Top, now).unwrap();
+    assert_eq!(names(&s), "C,할일,B");
+    s.list_reorder(&b, Place::Top, now).unwrap();
+    assert_eq!(names(&s), "B,C,할일");
+    assert_eq!(names(&open(&r)), "B,C,할일");
+    s.list_rename(&b, "업무", now).unwrap();
+    s.list_tint("업무", "ocean", now).unwrap();
+    assert!(matches!(s.list_tint("업무", "neon", now), Err(WriteError::Usage(_))));
+    let l = open(&r).list(&b).cloned().unwrap();
+    assert_eq!((l.name.as_str(), l.tint.as_str()), ("업무", "ocean"));
+    // Finished ones to the trash; purge and empty.
+    let x1 = s.create(Some(&b), task("끝1", None), now).unwrap();
+    let x2 = s.create(Some(&b), task("끝2", None), now).unwrap();
+    let keep = s.create(Some(&b), task("남음", None), now).unwrap();
+    s.done(&x1, Expect::Any, now).unwrap();
+    s.done(&x2, Expect::Any, now).unwrap();
+    assert_eq!(s.clear_finished("업무", now).unwrap(), 2);
+    assert_eq!(s.trash.len(), 2);
+    s.purge(&x1, now).unwrap();
+    assert_eq!(s.trash.len(), 1);
+    s.purge(&keep, now).unwrap();
+    assert!(s.get(&keep).is_none());
+    assert_eq!(s.empty_trash(now).unwrap(), 1);
+    assert!(open(&r).trash.is_empty());
+    // A change made elsewhere is noticed.
+    let mut other = open(&r);
+    assert!(!s.changed_outside());
+    other.create(None, task("밖", None), at(T0, 9, 5)).unwrap();
+    assert!(s.changed_outside());
+    // A newer format is shown but never written.
+    let mut l = List::parse(&fs::read_to_string(r.list_file(&c)).unwrap()).unwrap();
+    l.v = 2;
+    let text = l.to_text().replace("\"v\": 1", "\"v\": 2");
+    fs::write(r.list_file(&c), &text).unwrap();
+    let mut s = open(&r);
+    assert!(s.lists.iter().any(|e| e.list.id == c && e.read_only()));
+    assert!(matches!(s.create(Some(&c), task("no", None), now), Err(WriteError::ReadOnly(_))));
+    assert_eq!(fs::read_to_string(r.list_file(&c)).unwrap(), text);
+}
+
+#[test]
+fn undone_without_an_expectation_reverts_the_latest_repeat() {
+    let (_t, r) = tmp();
+    let mut s = open(&r);
+    let rep = Repeat::new(&Rule::daily(), RepeatFrom::Due, None);
+    let id = s.create(None, NewTask { repeat: Some(rep), ..task("물", Some(Due::day(d(T0)))) }, at(T0, 9, 0)).unwrap();
+    s.done(&id, Expect::Any, at(T0, 9, 0)).unwrap();
+    s.done(&id, Expect::Any, at("2026-12-04", 9, 0)).unwrap();
+    assert_eq!(s.get(&id).unwrap().due, Some(Due::day(d("2026-12-05"))));
+    assert!(s.undone(&id, Expect::Any, at("2026-12-04", 9, 1)).unwrap());
+    assert_eq!(open(&r).get(&id).unwrap().due, Some(Due::day(d("2026-12-04"))));
+}
+
 /// 5,000 tasks over 50 lists: load < 30 ms, one write < 10 ms (release).
 /// `cargo test -p glasslet-todo-core --release -- --ignored --nocapture perf`
 #[test]
@@ -646,6 +709,13 @@ fn perf() {
     let _ = s.search("ㅂㄱㅅ", now);
     let search = t.elapsed();
     s.create(Some("L00"), task("warm", None), now).unwrap();
+    // A trash of 300 deleted tasks.
+    for l in 2..5 {
+        let ids: Vec<String> = s.lists[l].list.items.iter().take(100).map(|t| t.id.clone()).collect();
+        for id in ids {
+            s.delete(&id, now).unwrap();
+        }
+    }
     let t = std::time::Instant::now();
     s.create(Some("L01"), task("새 일", None), now).unwrap();
     let write = t.elapsed();

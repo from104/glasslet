@@ -3737,6 +3737,8 @@ fn open_menu(app: &Shared, id: i32, kind: &'static str, items: Vec<MenuEntry>, a
         }
         x = x.max(mx);
     }
+    // Created at its place (no flash elsewhere first).
+    drag::place(menu.window(), x, y);
     let _ = menu.show();
     when_ready(&menu, move |m| {
         glasslet_shell::window::keep_above(m.window(), Some(board.window()));

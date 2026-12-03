@@ -232,23 +232,11 @@ fn move_to(w: &slint::winit_030::winit::window::Window, x: i32, y: i32) {
     w.set_outer_position(PhysicalPosition::new(x, y));
 }
 
-/// Put the window back where it was, if that place is on a screen now.
-/// Called before `show`, the window opens there (see `place_before_show`).
+/// Put the window back where it was; a place off every screen now is
+/// pulled inside the nearest one. Called before `show`, the window opens
+/// there (see `place_before_show`).
 pub fn restore_position(window: &slint::Window, pos: (i32, i32)) {
-    if place_before_show(window, Some(pos), None) {
-        return;
-    }
-    window.with_winit_window(|w| {
-        remember_monitors(w);
-        // At least 40 px of the title bar must be on some monitor.
-        let on_screen = w.available_monitors().any(|m| {
-            let (mp, ms) = (m.position(), m.size());
-            pos.0 + 40 > mp.x && pos.0 < mp.x + ms.width as i32 - 40 && pos.1 >= mp.y - 10 && pos.1 < mp.y + ms.height as i32 - 40
-        });
-        if on_screen {
-            move_to(w, pos.0, pos.1);
-        }
-    });
+    restore_place(window, Some(pos), None);
 }
 
 /// The monitor a window is on, by name, and the window's place on it in

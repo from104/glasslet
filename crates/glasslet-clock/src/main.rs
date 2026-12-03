@@ -239,13 +239,21 @@ pub fn show(app: &Shared, tab: Option<i32>) {
     }
     let was = ui.window().is_visible();
     if !was {
+        let (on_top, pos) = (app.borrow().settings.on_top, app.borrow().settings.pos);
+        // Created there (no jump from the system's place); checked against
+        // the monitors once it shows.
+        if let Some(p) = pos {
+            glasslet_shell::window::restore_position(ui.window(), p);
+        }
         let _ = ui.show();
-        let on_top = app.borrow().settings.on_top;
         let weak = ui.as_weak();
         slint::Timer::single_shot(Duration::from_millis(30), move || {
             if let Some(ui) = weak.upgrade() {
                 after_show(&ui);
                 apply_on_top(ui.window(), on_top);
+                if let Some(p) = pos {
+                    glasslet_shell::window::restore_position(ui.window(), p);
+                }
             }
         });
     }

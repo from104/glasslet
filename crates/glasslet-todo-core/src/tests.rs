@@ -846,8 +846,15 @@ fn review_a_list_deleted_twice_comes_back() {
     assert!(r.trash().join(format!("list-{w}-1")).join(format!("{w}.json")).exists());
     let t = s.trash_lists.iter().find(|t| t.name == "업무").unwrap();
     assert_eq!(t.id, w);
-    s.list_restore("업무", at(T0, 9, 2)).unwrap();
+    // By id too (the CLI resolves the name to the id first): one list, not two.
+    s.list_restore(&w, at(T0, 9, 2)).unwrap();
     assert!(open(&r).get(&c).is_some());
+    // Two different lists of one name in the trash: ambiguous.
+    let x = s.list_add("같은 이름", None, now).unwrap();
+    let y = s.list_add("같은 이름", None, now).unwrap();
+    s.list_remove(&x, now).unwrap();
+    s.list_remove(&y, now).unwrap();
+    assert!(matches!(s.list_restore("같은 이름", now), Err(WriteError::Ambiguous(_))));
 }
 
 #[test]
@@ -956,6 +963,9 @@ fn review_skip_never_moves_a_due_back_and_a_huge_interval_ends() {
     let huge = Rule::parse("FREQ=YEARLY;INTERVAL=4294967295").unwrap();
     let t = crate::model::Task { due: Some(Due::day(d(T0))), repeat: Some(Repeat::new(&huge, RepeatFrom::Done, None)), ..crate::model::Task::default() };
     assert_eq!(crate::repeat::next_due(&t, d(T0), 0), None);
+    // From the due: no panic either (cal-core's dates).
+    let t = crate::model::Task { repeat: Some(Repeat::new(&huge, RepeatFrom::Due, None)), ..t };
+    let _ = crate::repeat::next_due(&t, d(T0), 0);
 }
 
 #[test]
@@ -1017,6 +1027,16 @@ fn review_a_corrupt_done_file_is_reported_and_set_aside() {
     assert!(s.problems.iter().any(|p| p.0 == r.done_file(DEFAULT_LIST)));
     s.create(None, task("b", None), now).unwrap();
     assert!(!r.done_file(DEFAULT_LIST).exists());
+    // A fresh process finishing a repeat over a corrupt done file: it is set
+    // aside in that write and the repeat moves on.
+    let rule = Rule::daily();
+    let rep = s.create(None, NewTask { title: "매일".into(), due: Some(Due::day(d(T0))), repeat: Some(Repeat::new(&rule, RepeatFrom::Due, None)), ..NewTask::default() }, now).unwrap();
+    fs::remove_file(r.lists().join("tasks.done.json.bad-1")).unwrap();
+    fs::write(r.done_file(DEFAULT_LIST), "{oops").unwrap();
+    let mut s = open(&r);
+    assert!(s.done(&rep, Expect::Any, now).unwrap());
+    assert_eq!(open(&r).get(&rep).unwrap().due, Some(Due::day(d("2026-12-04"))));
+    assert_eq!(fs::read_to_string(r.lists().join("tasks.done.json.bad-1")).unwrap(), "{oops");
     // The older .bad is kept; this one takes the next free name.
     assert_eq!(fs::read_to_string(r.lists().join("tasks.done.json.bad")).unwrap(), "older");
     assert_eq!(fs::read_to_string(r.lists().join("tasks.done.json.bad-1")).unwrap(), "{oops");
@@ -1047,4 +1067,60 @@ fn review_a_read_only_ack_waits_and_the_others_go() {
     assert!(open(&r).get(&a).unwrap().done);
     let rec = crate::acks::recorded(&r);
     assert!(rec.contains_key(&ka) && !rec.contains_key(&kb));
+}
+
+#[test]
+fn review_a_same_size_change_in_one_mtime_tick_is_read_in_the_lock() {
+    let (_t, r) = tmp();
+    let mut a = open(&r);
+    let now = at(T0, 9, 0);
+    let x = a.create(None, task("xxxx", None), now).unwrap();
+    let y = a.create(None, task("y", None), now).unwrap();
+    // Another process: the same length, and the old mtime put back.
+    let path = r.list_file(DEFAULT_LIST);
+    let mtime = fs::metadata(&path).unwrap().modified().unwrap();
+    let text = fs::read_to_string(&path).unwrap().replace("\"xxxx\"", "\"zzzz\"");
+    fs::write(&path, &text).unwrap();
+    fs::File::options().write(true).open(&path).unwrap().set_modified(mtime).unwrap();
+    a.edit(&y, &Change { title: Some("y2".into()), ..Change::default() }, now).unwrap();
+    let s = open(&r);
+    assert_eq!(s.get(&x).unwrap().title, "zzzz");
+    assert_eq!(s.get(&y).unwrap().title, "y2");
+}
+
+#[test]
+fn review_a_finished_task_moved_and_cut_short_shows_once() {
+    let (_t, r) = tmp();
+    let mut s = open(&r);
+    let now = at(T0, 9, 0);
+    let w = s.list_add("업무", None, now).unwrap();
+    let id = s.create(None, task("끝남", None), at("2026-11-01", 9, 0)).unwrap();
+    s.done(&id, Expect::Any, at("2026-11-01", 10, 0)).unwrap();
+    s.create(None, task("x", None), now).unwrap();
+    // It is in tasks.done.json; a move to 업무 wrote the new list, then stopped.
+    let df = DoneFile::parse(&fs::read_to_string(r.done_file(DEFAULT_LIST)).unwrap()).unwrap();
+    let mut t = df.items.iter().find(|t| t.id == id).unwrap().clone();
+    t.updated = "2026-12-03T09:30:00+09:00".into();
+    let mut wl = List::parse(&fs::read_to_string(r.list_file(&w)).unwrap()).unwrap();
+    wl.items.push(t);
+    fs::write(r.list_file(&w), wl.to_text()).unwrap();
+    let s = Store::load_all(r.clone());
+    assert_eq!(s.all_tasks().filter(|(_, _, t)| t.id == id).count(), 1);
+    assert_eq!(s.find(&id).map(|(li, _)| s.lists[li].list.id.clone()), Some(w));
+}
+
+#[test]
+fn review_undone_finds_history_moved_by_another_process() {
+    let (_t, r) = tmp();
+    let mut a = open(&r);
+    let now = at(T0, 9, 0);
+    let w = a.list_add("업무", None, now).unwrap();
+    let due = Due::day(d(T0));
+    let id = a.create(None, NewTask { title: "매일".into(), due: Some(due), repeat: Some(Repeat::new(&Rule::daily(), RepeatFrom::Due, None)), ..NewTask::default() }, now).unwrap();
+    assert!(a.done(&id, Expect::Any, now).unwrap());
+    let mut a = open(&r);
+    let mut b = open(&r);
+    b.move_to(&id, &w, at(T0, 10, 0)).unwrap();
+    assert!(a.undone(&id, Expect::Due(Some(due)), at(T0, 11, 0)).unwrap());
+    assert_eq!(open(&r).get(&id).unwrap().due, Some(due));
 }

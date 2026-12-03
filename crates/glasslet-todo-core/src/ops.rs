@@ -295,6 +295,8 @@ impl Store {
         };
         match next {
             Some(nd) => {
+                // A corrupt history file never blocks finishing a repeat.
+                self.done_set_aside(li)?;
                 let d = self.lists[li].done.as_ref().filter(|d| !d.bad);
                 if d.is_none() {
                     return Err(WriteError::ReadOnly(format!("{lid}.done.json could not be read")));
@@ -803,13 +805,18 @@ impl Store {
     }
 
     /// A deleted list by id, name or id prefix; two matches are an error.
+    /// The same list deleted twice (two folders) is one: the folder that has
+    /// its list file, the newest.
     pub fn trash_list(&self, q: &str) -> Result<TrashList, WriteError> {
         let exact: Vec<&TrashList> = self.trash_lists.iter().filter(|t| t.id == q || t.name == q).collect();
-        let hits = if exact.is_empty() { self.trash_lists.iter().filter(|t| t.id.starts_with(q)).collect() } else { exact };
-        match hits.len() {
+        let hits: Vec<&TrashList> = if exact.is_empty() { self.trash_lists.iter().filter(|t| t.id.starts_with(q)).collect() } else { exact };
+        let mut ids: Vec<&str> = hits.iter().map(|t| t.id.as_str()).collect();
+        ids.sort_unstable();
+        ids.dedup();
+        match ids.len() {
             0 => Err(WriteError::NotFound(q.into())),
-            1 => Ok(hits[0].clone()),
-            _ => Err(WriteError::Ambiguous(hits.iter().map(|t| t.id.clone()).collect())),
+            1 => Ok(hits.iter().max_by_key(|t| (t.dir.join(format!("{}.json", t.id)).exists(), t.deleted_at.clone())).map(|t| (*t).clone()).unwrap_or_else(|| hits[0].clone())),
+            _ => Err(WriteError::Ambiguous(ids.iter().map(|s| s.to_string()).collect())),
         }
     }
 

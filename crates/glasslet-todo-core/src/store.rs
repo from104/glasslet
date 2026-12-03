@@ -425,7 +425,9 @@ impl Store {
         // was written: the copy in the other list (newer) shows.
         let elsewhere: HashMap<&str, i64> = self.lists.iter().enumerate().filter(|(i, _)| *i != li).flat_map(|(_, e)| e.list.items.iter().map(|t| (t.id.as_str(), t.updated_ms()))).collect();
         let before = d.data.items.len();
-        d.data.items.retain(|t| elsewhere.get(t.id.as_str()).is_none_or(|&u| u < t.updated_ms()));
+        if !d.bad {
+            d.data.items.retain(|t| elsewhere.get(t.id.as_str()).is_none_or(|&u| u < t.updated_ms()));
+        }
         if d.data.items.len() != before {
             d.hidden = true;
         }
@@ -456,6 +458,25 @@ impl Store {
             d.hidden = true;
         }
         e.done = Some(d);
+    }
+
+    /// Inside a write: a `.done.json` that could not be read (corrupt, not
+    /// a newer version) is set aside as `.bad` now and an empty one starts,
+    /// so a repeat can still be finished (TODO-DESIGN §13).
+    pub(crate) fn done_set_aside(&mut self, li: usize) -> Result<(), WriteError> {
+        self.ensure_done(li);
+        let path = self.roots.done_file(&self.lists[li].list.id);
+        if self.lists[li].done.as_ref().is_some_and(|d| d.error.is_some()) && path.exists() {
+            let bad = PathBuf::from({
+                let mut b = path.as_os_str().to_owned();
+                b.push(".bad");
+                b
+            });
+            fs::rename(&path, free_name(&self.roots.lists(), &bad))?;
+            self.problems.retain(|p| p.0 != path);
+            self.lists[li].done = Some(DoneEntry { data: DoneFile { v: VERSION, ..DoneFile::default() }, seen: None, bad: false, hidden: false, error: None });
+        }
+        Ok(())
     }
 
     /// Reads the folder. `reuse`: keep files whose mtime and size did not
@@ -887,6 +908,9 @@ impl Store {
             let e = &self.lists[li];
             let live: HashSet<&str> = e.list.items.iter().map(|t| t.id.as_str()).chain(e.list.gone.iter().map(|g| g.id.as_str())).collect();
             other.items.retain(|t| !live.contains(t.id.as_str()));
+            // Nor the history row of an occurrence that is open again.
+            let open: HashSet<String> = e.list.items.iter().map(|t| t.occ_id()).collect();
+            other.history.retain(|h| !open.contains(&h.id));
             other.history.retain(|h| !e.list.gone.iter().any(|g| g.id == glasslet_shell::id::split(&h.id).0));
             let Some(d) = self.lists[li].done.as_mut().filter(|d| !d.bad) else { continue };
             d.data.union(&other);

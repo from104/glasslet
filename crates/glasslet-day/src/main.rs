@@ -63,6 +63,11 @@ pub struct App {
     pub me: std::rc::Weak<RefCell<App>>,
     pub search_prev_view: Option<String>,
     pub zone_name: String,
+    /// The grid's key cursor: a 30-minute slot of the picked day.
+    pub slot_min: i64,
+    pub slot_shown: bool,
+    /// The 4-day view's first day (the picked day moves inside it).
+    pub grid_from: Option<Date>,
     pub roots: Roots,
     pub store: Store,
     pub settings: Settings,
@@ -218,6 +223,31 @@ fn set_cursor(app: &Shared, d: Date) {
         (a.cursor, a.month)
     };
     app.borrow_mut().cursor = d;
+    let grid = view::is_grid(&app.borrow().settings.view) && !app.borrow().compact;
+    if grid {
+        // The grid follows the picked day (a slide toward it when the range moves).
+        let (from0, n) = view::grid_range(&app.borrow());
+        let mut a = app.borrow_mut();
+        if a.settings.view == "4day" {
+            let f = a.grid_from.unwrap_or(d);
+            if d < f || d >= f.add_days(4) {
+                a.grid_from = Some(if d < f { d.add_days(-3) } else { d });
+            }
+        }
+        a.month = (d.y, d.m);
+        drop(a);
+        let (from1, _) = view::grid_range(&app.borrow());
+        if from1 != from0 {
+            let mut a = app.borrow_mut();
+            a.slide_seq += 1;
+            a.ui.set_slide(if from1 > from0 { 1 } else { -1 });
+            a.ui.set_slide_seq(a.slide_seq);
+        }
+        let _ = n;
+        view::refresh_header(app);
+        view::refresh_grid(app);
+        return;
+    }
     if (d.y, d.m) != month {
         let dir = if d > old { 1 } else { -1 };
         set_month(app, d.y, d.m, dir);
@@ -234,6 +264,22 @@ fn step_period(app: &Shared, n: i32) {
         let a = app.borrow();
         (a.settings.view.clone(), a.cursor)
     };
+    if view::is_grid(&view) && !app.borrow().compact {
+        let step = match view.as_str() {
+            "week" => 7,
+            "4day" => 4,
+            _ => 1,
+        };
+        {
+            let mut a = app.borrow_mut();
+            if view == "4day" {
+                let f = a.grid_from.unwrap_or(cursor);
+                a.grid_from = Some(f.add_days(4 * i64::from(n)));
+            }
+        }
+        set_cursor(app, cursor.add_days(step * i64::from(n)));
+        return;
+    }
     if view == "month" && !app.borrow().compact {
         let d = Date { d: 1, ..cursor }.add_months(n);
         let d = Date::new(d.y, d.m, cursor.d.min(glasslet_cal_core::days_in_month(d.y, d.m))).unwrap_or(d);
@@ -257,6 +303,9 @@ fn go_today(app: &Shared) {
         let mut a = app.borrow_mut();
         a.list_from = d;
         a.list_to = d.add_days(60);
+        if a.settings.view == "4day" {
+            a.grid_from = Some(d);
+        }
     }
     set_cursor(app, d);
     view::refresh_all(app);
@@ -274,10 +323,22 @@ fn set_view(app: &Shared, v: &str) {
             a.list_from = c.min(today());
             a.list_to = a.list_from.add_days(60);
         }
+        if v == "4day" {
+            a.grid_from = Some(a.cursor);
+        }
         a.save_settings();
     }
     view::refresh_all(app);
     app.borrow().ui.set_list_scroll(0.0);
+    if view::is_grid(v) {
+        // Open at the working hours (or an hour before now on today).
+        let start = {
+            let a = app.borrow();
+            let now = from_ms(now_ms(), &Zone::Floating);
+            if a.cursor == now.date { (i64::from(now.h) - 1).max(0) } else { 7 }
+        };
+        app.borrow().ui.set_grid_scroll(-((start as f32) * 48.0 - 10.0).max(0.0));
+    }
 }
 
 // ---------------------------------------------------------------- selection
@@ -287,6 +348,34 @@ fn current_ids(app: &Shared) -> Vec<String> {
     let a = app.borrow();
     let ids = if a.ui.get_day_open() { &a.day_ids } else { &a.list_ids };
     ids.iter().filter(|x| !x.is_empty() && *x != "earlier").cloned().collect()
+}
+
+/// The event under the grid's slot cursor becomes the picked one.
+fn select_at_slot(app: &Shared) {
+    let (d, m) = {
+        let a = app.borrow();
+        (a.cursor, a.slot_min)
+    };
+    let at = glasslet_day_core::time::to_ms(Wall::new(d, (m / 60) as u8, (m % 60) as u8), &Zone::Floating);
+    let hit = {
+        let a = app.borrow();
+        view::occs(&a, d, d.add_days(1)).into_iter().find(|(o, _)| !o.all_day() && o.start_ms <= at && at < o.end_ms.max(o.start_ms + 1)).map(|(o, _)| o.id())
+    };
+    app.borrow_mut().sel = hit;
+}
+
+/// Scrolls the grid so the slot cursor is in view.
+fn keep_slot_in_view(app: &Shared) {
+    let a = app.borrow();
+    let y = a.slot_min as f32 / 60.0 * 48.0;
+    let top = -a.ui.get_grid_scroll();
+    let size = a.ui.window().size().to_logical(a.ui.window().scale_factor());
+    let view_h = (size.height - 260.0).max(120.0);
+    if y < top {
+        a.ui.set_grid_scroll(-(y - 24.0).max(0.0));
+    } else if y + 24.0 > top + view_h {
+        a.ui.set_grid_scroll(-(y + 48.0 - view_h).max(0.0));
+    }
 }
 
 fn select_step(app: &Shared, n: i32) -> bool {
@@ -738,6 +827,11 @@ fn move_step(app: &Shared, days: i64, mins: i64) {
     }
     let d = app.borrow().cursor;
     let month = app.borrow().month;
+    if view::is_grid(&app.borrow().settings.view) {
+        moving_text(app);
+        set_cursor(app, d);
+        return;
+    }
     if (d.y, d.m) != month {
         set_month(app, d.y, d.m, if days > 0 { 1 } else { -1 });
     }
@@ -800,7 +894,8 @@ fn start_rename(app: &Shared, id: &str, name: &str) {
 
 fn quick_defaults(app: &Shared) -> Defaults {
     let a = app.borrow();
-    Defaults { date: a.cursor, time: None, minutes: a.settings.minutes as u32 }
+    let time = (view::is_grid(&a.settings.view) && !a.compact && a.slot_shown).then(|| ((a.slot_min / 60) as u8, (a.slot_min % 60) as u8));
+    Defaults { date: a.cursor, time, minutes: a.settings.minutes as u32 }
 }
 
 fn quick_edited(app: &Shared, text: &str) {
@@ -1164,12 +1259,15 @@ fn key(app: &Shared, k: &str) -> bool {
     }
     // V: the arrows move the event (§9).
     if app.borrow().moving.is_some() {
-        let week = 7;
+        let grid = view::is_grid(&app.borrow().settings.view);
+        let timed = app.borrow().moving.as_ref().is_some_and(|m| matches!(m.to, Moment::At(_)));
         match k {
             "left" => move_step(app, -1, 0),
             "right" => move_step(app, 1, 0),
-            "up" => move_step(app, -week, 0),
-            "down" => move_step(app, week, 0),
+            "up" if grid && timed => move_step(app, 0, -30),
+            "down" if grid && timed => move_step(app, 0, 30),
+            "up" => move_step(app, -7, 0),
+            "down" => move_step(app, 7, 0),
             "[" => move_step(app, 0, -30),
             "]" => move_step(app, 0, 30),
             "enter" => finish_move(app, true),
@@ -1199,12 +1297,39 @@ fn key(app: &Shared, k: &str) -> bool {
     let compact = app.borrow().compact;
     let month = app.borrow().settings.view == "month" && !compact;
     let day_open = app.borrow().ui.get_day_open();
+    let grid = view::is_grid(&app.borrow().settings.view) && !compact;
     match k {
-        "m" | "1" => set_view(app, "month"),
-        "a" | "2" => set_view(app, "list"),
+        // Google Calendar's keys: 1/D day, 2/W week, 3/M month, 4/X 4 days, 5/A list.
+        "d" | "1" => set_view(app, "day"),
+        "w" | "2" => set_view(app, "week"),
+        "m" | "3" => set_view(app, "month"),
+        "x" | "4" => set_view(app, "4day"),
+        "a" | "5" => set_view(app, "list"),
         "t" => go_today(app),
         "," | "prev" => step_period(app, -1),
         "." | "next" => step_period(app, 1),
+        "left" | "right" if grid => {
+            let c = app.borrow().cursor;
+            app.borrow_mut().sel = None;
+            set_cursor(app, c.add_days(if k == "left" { -1 } else { 1 }));
+        }
+        "up" | "down" if grid => {
+            {
+                let mut a = app.borrow_mut();
+                if a.slot_shown {
+                    a.slot_min = (a.slot_min + if k == "up" { -30 } else { 30 }).clamp(0, 23 * 60 + 30);
+                }
+                a.slot_shown = true;
+            }
+            select_at_slot(app);
+            view::refresh_grid(app);
+            keep_slot_in_view(app);
+        }
+        "enter" if grid => {
+            if !open_selected(app) {
+                new_on_cursor(app, None);
+            }
+        }
         "left" | "right" | "up" | "down" if month && !day_open => {
             let c = app.borrow().cursor;
             let n = match k {
@@ -1472,10 +1597,10 @@ fn setting_value(app: &Shared, id: &str, v: &str) {
 
 fn help_rows(app: &Shared) {
     let keys: [(&str, &str); 22] = [
-        ("M · A", "Month · list"),
+        ("1·D 2·W 3·M 4·X 5·A", "Day · week · month · 4 days · list"),
         ("T", "Today"),
         (", .  PgUp PgDn", "Previous · next month (list: week)"),
-        ("← → ↑ ↓", "Move the picked day (list: rows)"),
+        ("← → ↑ ↓", "Move the picked day (list: rows; week, 4 days, day: ↑ ↓ a 30-minute slot)"),
         ("Enter", "Open: the day's list, then the event"),
         ("N  +", "Quick add on the picked day"),
         ("E · Ctrl+E", "Open the event's sheet"),
@@ -1869,8 +1994,7 @@ fn wire(app: &Shared) {
             "prev" => step_period(&app, -1),
             "next" => step_period(&app, 1),
             "today" => go_today(&app),
-            "month" => set_view(&app, "month"),
-            "list" => set_view(&app, "list"),
+            "month" | "list" | "week" | "4day" | "day" => set_view(&app, &h),
             "cals" => {
                 key(&app, "c");
             }
@@ -1895,7 +2019,7 @@ fn wire(app: &Shared) {
     on!(on_menu_pick, |app, id| {
         match id.as_str() {
             "add" => new_on_cursor(&app, None),
-            "month" | "list" => set_view(&app, &id),
+            "month" | "list" | "week" | "4day" | "day" => set_view(&app, &id),
             "goto" => {
                 key(&app, "g");
             }
@@ -1988,6 +2112,55 @@ fn wire(app: &Shared) {
         app.borrow_mut().sel = Some(id.to_string());
         refresh_rows(&app);
         event_menu(&app, &id, Some((x, y)));
+    });
+    on!(on_grid_act, |app, act, id| {
+        match act.as_str() {
+            "pick" => {
+                {
+                    let mut a = app.borrow_mut();
+                    a.sel = Some(id.to_string());
+                    a.slot_shown = false;
+                }
+                view::refresh_grid(&app);
+            }
+            _ => {
+                app.borrow_mut().sel = Some(id.to_string());
+                open_selected(&app);
+            }
+        }
+    });
+    on!(on_grid_menu, |app, id, x, y| {
+        app.borrow_mut().sel = Some(id.to_string());
+        view::refresh_grid(&app);
+        event_menu(&app, &id, Some((x, y)));
+    });
+    on!(on_grid_slot, |app, col, min, open| {
+        let (from, n) = view::grid_range(&app.borrow());
+        let d = from.add_days(i64::from(col).clamp(0, n - 1));
+        {
+            let mut a = app.borrow_mut();
+            a.slot_min = (min as i64).clamp(0, 23 * 60 + 30);
+            a.slot_shown = true;
+            a.sel = None;
+        }
+        // V: a press on a slot moves there.
+        if app.borrow().moving.is_some() {
+            let to = Moment::At(Wall::new(d, (min as i64 / 60) as u8, (min as i64 % 60) as u8));
+            if let Some(m) = app.borrow_mut().moving.as_mut() {
+                m.to = to;
+            }
+            finish_move(&app, true);
+            return;
+        }
+        set_cursor(&app, d);
+        if open {
+            new_on_cursor(&app, None);
+        }
+    });
+    on!(on_grid_head, |app, col| {
+        let (from, _) = view::grid_range(&app.borrow());
+        app.borrow_mut().cursor = from.add_days(i64::from(col));
+        set_view(&app, "day");
     });
     on!(on_quick_edited, |app, t0| { quick_edited(&app, &t0) });
     on!(on_quick_done, |app, ok| { quick_done(&app, ok) });
@@ -2251,6 +2424,9 @@ fn main() -> Result<(), slint::PlatformError> {
         me: me.clone(),
         search_prev_view: None,
         zone_name: String::new(),
+        slot_min: 9 * 60,
+        slot_shown: false,
+        grid_from: None,
         roots: roots.clone(),
         store,
         settings,

@@ -111,7 +111,7 @@ export component ViewChip inherits Rectangle {
         padding-right: 10px;
         spacing: 4px;
         alignment: center;
-        VerticalLayout { alignment: center; Icon { width: 14px; height: 14px; d: root.icon; fill: root.active ? Look.fg : Look.fg.with-alpha(0.7); } }
+        if root.icon != "": VerticalLayout { alignment: center; Icon { width: 14px; height: 14px; d: root.icon; fill: root.active ? Look.fg : Look.fg.with-alpha(0.7); } }
         Text { text: root.text; color: root.active ? Look.fg : Look.fg.with-alpha(0.75); font-size: 12px; font-weight: root.active ? 600 : 400; vertical-alignment: center; }
     }
     KeyFocus { radius: 14px; press => { root.clicked(); } }
@@ -154,45 +154,51 @@ export component MonthCellView inherits Rectangle {
     accessible-item-selected: c.sel;
     accessible-action-default => { root.pressed(0, 0); }
     clip: true;
-    border-radius: 8px;
-    background: c.sel ? Look.fg.with-alpha(0.13) : ca.has-hover ? Look.fg.with-alpha(0.07) : transparent;
+    // A table cell (the grid draws the lines): days of other months greyed,
+    // the picked day softly filled (Google Calendar's month).
+    background: c.sel ? root.accent.with-alpha(Look.light ? 0.14 : 0.2) : ca.has-hover ? Look.fg.with-alpha(0.06) : c.dim ? Look.fg.with-alpha(Look.light ? 0.035 : 0.045) : transparent;
     animate background { duration: Motion.hover; }
-    // The picked day's ring.
+    // Day number at the top centre (today: a tint disc; picked: a ring).
     Rectangle {
-        border-radius: 8px;
-        border-width: 1.5px;
-        border-color: root.c.sel ? root.accent.with-alpha(0.95) : transparent;
-        animate border-color { duration: Motion.hover; }
-    }
-    // Day number (today: a tint disc), lunar and holiday.
-    Rectangle {
-        x: 4px;
+        x: (parent.width - self.width) / 2;
         y: 3px;
-        width: 22px;
-        height: 22px;
-        border-radius: 11px;
+        width: 24px;
+        height: 24px;
+        border-radius: 12px;
         background: root.c.today ? root.accent : transparent;
+        border-width: root.c.sel && !root.c.today ? 1.5px : 0;
+        border-color: root.accent;
         Text {
             text: root.c.day;
             font-size: 12px;
-            font-weight: root.c.today ? 700 : 500;
+            font-weight: root.c.today ? 700 : 600;
             horizontal-alignment: center;
             vertical-alignment: center;
             color: (root.c.today ? Look.on-solid : root.c.kind == 2 ? Look.danger-ink : root.c.kind == 1 ? Look.sat-ink : Look.fg).with-alpha(root.c.dim ? 0.38 : 1);
         }
     }
+    // Lunar date at the left, holiday name at the right of the number.
     Text {
-        x: 28px;
-        y: 5px;
-        width: parent.width - 30px;
-        text: root.c.holiday != "" ? root.c.holiday : root.c.lunar;
+        x: 4px;
+        y: 8px;
+        width: parent.width / 2 - 16px;
+        text: root.c.holiday != "" ? "" : root.c.lunar;
+        font-size: 9px;
+        overflow: elide;
+        color: Look.fg.with-alpha(root.c.dim ? 0.3 : 0.5);
+    }
+    Text {
+        x: parent.width / 2 + 14px;
+        y: 8px;
+        width: parent.width / 2 - 16px;
+        text: root.c.holiday;
         font-size: 9px;
         overflow: elide;
         color: (root.c.holiday != "" ? Look.danger-ink : Look.fg).with-alpha(root.c.dim ? 0.3 : root.c.holiday != "" ? 0.9 : 0.5);
     }
     for ch[i] in root.c.chips: Rectangle {
         x: ch.join-left ? 0 : 2px;
-        y: 27px + i * 16px;
+        y: 30px + i * 16px;
         width: parent.width - (ch.join-left ? 0 : 2px) - (ch.join-right ? 0 : 2px);
         height: 14px;
         visible: i < root.chip-room;

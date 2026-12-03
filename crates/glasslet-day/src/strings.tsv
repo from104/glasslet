@@ -208,3 +208,8 @@ Choose which ones, then it is saved	어느 것인지 고르면 저장돼요
 Quit without saving?	저장하지 않고 끝낼까요?
 A change in the open event is not saved yet.	열린 일정의 변경이 아직 저장되지 않았어요.
 Create	만들기
+1 day	일
+4 days	4일
+Week	주
+Day · week · month · 4 days · list	일 · 주 · 월 · 4일 · 목록
+Move the picked day (list: rows; week, 4 days, day: ↑ ↓ a 30-minute slot)	고른 날 옮기기 (목록: 줄, 주·4일·일: ↑ ↓ 30분 칸)

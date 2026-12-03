@@ -1,0 +1,278 @@
+// The time grid of the week, 4-day and day views (Google Calendar's
+// layout): day heads, an all-day band, hours down the side, events as
+// blocks side by side when they overlap, the now line, and a slot cursor
+// for the keys. Everything pressable is 28 px or more (a 30-minute slot is
+// at least 28 px high).
+
+import { Look, Motion, Ease } from "@glasslet-ui/shell.slint";
+
+export struct GridDay {
+    label: string,
+    num: int,
+    today: bool,
+    sel: bool,
+    // 0 weekday, 1 Saturday, 2 Sunday or holiday.
+    kind: int,
+    holiday: string,
+    lunar: string,
+    spoken: string,
+}
+
+export struct GridBlock {
+    id: string,
+    col: int,
+    // Minutes from the day's midnight.
+    top: float,
+    len: float,
+    lane: int,
+    lanes: int,
+    title: string,
+    time: string,
+    sub: string,
+    accent: color,
+    sel: bool,
+    moving: bool,
+    task: bool,
+    done: bool,
+}
+
+export struct GridBand {
+    id: string,
+    col: int,
+    span: int,
+    row: int,
+    title: string,
+    accent: color,
+    sel: bool,
+    task: bool,
+    done: bool,
+}
+
+export component TimeGrid inherits Rectangle {
+    in property <[GridDay]> days;
+    in property <[GridBlock]> blocks;
+    in property <[GridBand]> bands;
+    in property <int> band-rows;
+    in property <[string]> hours;
+    in property <color> accent;
+    in property <length> hour-h: 48px;
+    // The now line (minutes; -1: not in range) and its column.
+    in property <float> now-min: -1;
+    in property <int> now-col: -1;
+    // The key cursor: a 30-minute slot.
+    in property <int> slot-col;
+    in property <float> slot-min;
+    in property <bool> slot-shown;
+    in-out property <length> scroll-y;
+    in property <string> zone-label;
+    callback pick(string);
+    callback open(string);
+    callback menu(string, length, length);
+    callback slot(int, float);
+    callback slot-open(int, float);
+    callback head(int);
+
+    property <length> gutter: 54px;
+    property <int> n: max(1, root.days.length);
+    property <length> cw: (root.width - root.gutter - 8px) / root.n;
+    property <length> band-h: max(24px, root.band-rows * 22px + 6px);
+    property <length> head-h: 54px;
+    property <color> line: Look.fg.with-alpha(Look.light ? 0.16 : 0.15);
+    property <color> half: Look.fg.with-alpha(Look.light ? 0.07 : 0.06);
+
+    // Day heads: weekday, the date (today in a disc), a holiday's name.
+    for d[i] in root.days: Rectangle {
+        x: root.gutter + i * root.cw;
+        y: 0;
+        width: root.cw;
+        height: root.head-h;
+        accessible-role: button;
+        accessible-label: d.spoken;
+        accessible-action-default => { root.head(i); }
+        background: ha.has-hover ? Look.fg.with-alpha(0.06) : transparent;
+        animate background { duration: Motion.hover; }
+        Text {
+            y: 4px;
+            width: parent.width;
+            text: d.label;
+            font-size: 11px;
+            font-weight: 600;
+            horizontal-alignment: center;
+            color: (d.today ? Look.ink(root.accent) : d.kind == 2 ? Look.danger-ink : d.kind == 1 ? Look.sat-ink : Look.fg).with-alpha(0.8);
+        }
+        Rectangle {
+            x: (parent.width - self.width) / 2;
+            y: 20px;
+            width: 30px;
+            height: 30px;
+            border-radius: 15px;
+            background: d.today ? root.accent : transparent;
+            border-width: d.sel && !d.today ? 1.5px : 0;
+            border-color: root.accent;
+            Text {
+                text: d.num;
+                font-size: 17px;
+                font-weight: 600;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+                color: d.today ? Look.on-solid : d.kind == 2 ? Look.danger-ink : d.kind == 1 ? Look.sat-ink : Look.fg;
+            }
+        }
+        if d.holiday != "" || d.lunar != "": Text {
+            x: parent.width / 2 + 18px;
+            y: 27px;
+            width: parent.width / 2 - 20px;
+            text: d.holiday != "" ? d.holiday : d.lunar;
+            font-size: 9px;
+            overflow: elide;
+            color: d.holiday != "" ? Look.danger-ink : Look.fg.with-alpha(0.5);
+        }
+        ha := TouchArea { clicked => { root.head(i); } }
+    }
+
+    // The all-day band.
+    band := Rectangle {
+        x: 0;
+        y: root.head-h;
+        width: root.width;
+        height: root.band-h;
+        Text {
+            x: 0;
+            width: root.gutter - 6px;
+            y: 4px;
+            text: root.zone-label;
+            font-size: 9px;
+            horizontal-alignment: right;
+            color: Look.fg.with-alpha(0.5);
+        }
+        for b in root.bands: Rectangle {
+            x: root.gutter + b.col * root.cw + 2px;
+            y: 3px + b.row * 22px;
+            width: b.span * root.cw - 4px;
+            height: 20px;
+            border-radius: 5px;
+            accessible-role: button;
+            accessible-label: b.title;
+            background: b.task ? transparent : b.accent.with-alpha(Look.light ? 0.3 : 0.45);
+            border-width: b.sel ? 2px : b.task ? 1px : 0;
+            border-color: b.sel ? Look.fg.with-alpha(0.9) : Look.ink(b.accent);
+            Text {
+                x: 6px;
+                width: parent.width - 10px;
+                text: (b.task ? (b.done ? "● " : "○ ") : "") + b.title;
+                font-size: 11px;
+                color: Look.fg.with-alpha(b.done ? 0.5 : 0.95);
+                vertical-alignment: center;
+                overflow: elide;
+            }
+            TouchArea {
+                pointer-event(e) => {
+                    if (e.kind == PointerEventKind.down && e.button == PointerEventButton.right) { root.pick(b.id); root.menu(b.id, self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y); }
+                }
+                clicked => { root.pick(b.id); }
+                double-clicked => { root.open(b.id); }
+            }
+        }
+    }
+    Rectangle { x: 0; y: root.head-h + root.band-h - 1px; width: root.width; height: 1px; background: root.line; }
+
+    // Hours.
+    body := Flickable {
+        x: 0;
+        y: root.head-h + root.band-h;
+        width: root.width;
+        height: root.height - self.y;
+        viewport-height: 24 * root.hour-h;
+        viewport-y <=> root.scroll-y;
+        Rectangle {
+            height: 24 * root.hour-h;
+            // Hour labels in the gutter.
+            for h[i] in root.hours: Text {
+                x: 0;
+                y: i * root.hour-h - 7px;
+                width: root.gutter - 8px;
+                visible: i > 0;
+                text: h;
+                font-size: 10px;
+                horizontal-alignment: right;
+                color: Look.fg.with-alpha(0.55);
+            }
+            // Lines: hours, half hours, days.
+            for i in 24: Rectangle { x: root.gutter - 6px; y: i * root.hour-h; width: root.width - root.gutter - 2px; height: 1px; background: root.line; }
+            for i in 24: Rectangle { x: root.gutter; y: i * root.hour-h + root.hour-h / 2; width: root.width - root.gutter - 8px; height: 1px; background: root.half; }
+            for i in root.n + 1: Rectangle { x: root.gutter + i * root.cw; y: 0; width: 1px; height: parent.height; background: root.line; }
+            // Empty slots: a press picks, a double press makes an event there.
+            slots := TouchArea {
+                x: root.gutter;
+                width: root.n * root.cw;
+                clicked => { root.slot(floor(self.mouse-x / root.cw), floor(self.mouse-y / (root.hour-h / 2)) * 30); }
+                double-clicked => { root.slot-open(floor(self.mouse-x / root.cw), floor(self.mouse-y / (root.hour-h / 2)) * 30); }
+            }
+            // The key cursor (a 30-minute slot).
+            Rectangle {
+                x: root.gutter + root.slot-col * root.cw + 1px;
+                y: root.slot-min / 60 * root.hour-h + 1px;
+                animate y { duration: Motion.hover; easing: Ease.out; }
+                animate x { duration: Motion.hover; easing: Ease.out; }
+                width: root.cw - 2px;
+                height: root.hour-h / 2 - 2px;
+                border-radius: 4px;
+                border-width: 1.5px;
+                border-color: root.accent.with-alpha(0.8);
+                background: root.accent.with-alpha(0.12);
+                opacity: root.slot-shown ? 1 : 0;
+                animate opacity { duration: Motion.pop; }
+            }
+            // Events.
+            for b in root.blocks: Rectangle {
+                property <length> lane-w: (root.cw - 6px) / max(1, b.lanes);
+                x: root.gutter + b.col * root.cw + 2px + b.lane * self.lane-w;
+                y: b.top / 60 * root.hour-h + 1px;
+                width: self.lane-w - 2px;
+                height: max(20px, b.len / 60 * root.hour-h - 2px);
+                animate x, y, height { duration: Motion.hover; easing: Ease.out; }
+                border-radius: 6px;
+                accessible-role: button;
+                accessible-label: b.time + " " + b.title;
+                accessible-item-selected: b.sel;
+                background: b.task ? Look.fg.with-alpha(0.06) : b.accent.with-alpha(Look.light ? (b.sel ? 0.5 : 0.32) : (b.sel ? 0.7 : 0.5));
+                animate background { duration: Motion.hover; }
+                border-width: b.sel ? 2px : 1px;
+                border-color: b.sel ? Look.fg.with-alpha(0.9) : Look.ink(b.accent).with-alpha(0.7);
+                opacity: b.moving ? 0.85 : 1;
+                clip: true;
+                VerticalLayout {
+                    padding-left: 5px;
+                    padding-right: 4px;
+                    padding-top: 2px;
+                    alignment: start;
+                    Text {
+                        text: (b.task ? (b.done ? "● " : "○ ") : "") + b.title;
+                        font-size: 11px;
+                        font-weight: 600;
+                        color: Look.fg.with-alpha(b.done ? 0.5 : 1);
+                        overflow: elide;
+                        wrap: b.len >= 45 ? word-wrap : no-wrap;
+                    }
+                    if b.len >= 40: Text { text: b.time + (b.sub != "" ? ", " + b.sub : ""); font-size: 10px; color: Look.fg.with-alpha(0.75); overflow: elide; }
+                }
+                TouchArea {
+                    pointer-event(e) => {
+                        if (e.kind == PointerEventKind.down && e.button == PointerEventButton.right) { root.pick(b.id); root.menu(b.id, self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y); }
+                    }
+                    clicked => { root.pick(b.id); }
+                    double-clicked => { root.open(b.id); }
+                }
+            }
+            // Now.
+            if root.now-min >= 0 && root.now-col >= 0: Rectangle {
+                x: root.gutter + root.now-col * root.cw - 4px;
+                y: root.now-min / 60 * root.hour-h - 4px;
+                width: root.cw + 4px;
+                height: 9px;
+                Rectangle { x: 0; y: 0; width: 9px; height: 9px; border-radius: 4.5px; background: Look.danger-ink; }
+                Rectangle { x: 4px; y: 3.5px; width: parent.width - 4px; height: 2px; background: Look.danger-ink; }
+            }
+        }
+    }
+}

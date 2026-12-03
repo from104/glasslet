@@ -7,9 +7,10 @@ import { Icon, IconButton, SettingsPage, SettingRow, DocPage, DocRow, DocButton 
 import { ColourBar } from "@glasslet-ui/glass.slint";
 import { Chip, Switch, TimeKeypad } from "@glasslet-ui/time.slint";
 import { DatePicker, DateCell } from "@glasslet-ui/date.slint";
+import { TimeGrid, GridDay, GridBlock, GridBand } from "grid.slint";
 import { DayIcons, CellChip, MonthCell, DayRow, QuickChip, CalRow, PickChip, ViewChip, HeadButton, MonthCellView, RowView, QuickChipView, SheetField, SheetRow, CalRowView } from "parts.slint";
 
-export { Look, UiTxt, Tints, Tint, Toast, MenuEntry, SettingRow, DocRow, DocButton, DateCell, CellChip, MonthCell, DayRow, QuickChip, CalRow, PickChip }
+export { Look, UiTxt, Tints, Tint, Toast, MenuEntry, SettingRow, DocRow, DocButton, DateCell, GridDay, GridBlock, GridBand, CellChip, MonthCell, DayRow, QuickChip, CalRow, PickChip }
 
 component SheetButton inherits Rectangle {
     in property <string> text;
@@ -66,6 +67,24 @@ export component DayWindow inherits Window {
     // -1 back, +1 ahead: the grid slides that way (§12).
     in property <int> slide;
     in property <int> slide-seq;
+
+    // Week, 4 days, day: the time grid.
+    in property <[GridDay]> grid-days;
+    in property <[GridBlock]> grid-blocks;
+    in property <[GridBand]> grid-bands;
+    in property <int> grid-band-rows;
+    in property <[string]> hours;
+    in property <float> now-min: -1;
+    in property <int> now-col: -1;
+    in property <int> slot-col;
+    in property <float> slot-min;
+    in property <bool> slot-shown;
+    in-out property <length> grid-scroll;
+    in property <string> zone-label;
+    callback grid-act(string, string);
+    callback grid-menu(string, length, length);
+    callback grid-slot(int, float, bool);
+    callback grid-head(int);
 
     // Month.
     in property <[string]> weekdays;
@@ -405,6 +424,9 @@ export component DayWindow inherits Window {
                         }
                         pa := TouchArea { clicked => { root.dismiss-popups(); root.header("goto"); } }
                     }
+                    if !root.compact: ViewChip { text: @tr("1 day"); icon: ""; active: root.view == "day"; accent: root.tint.accent; clicked => { root.dismiss-popups(); root.header("day"); } }
+                    if !root.compact: ViewChip { text: @tr("4 days"); icon: ""; active: root.view == "4day"; accent: root.tint.accent; clicked => { root.dismiss-popups(); root.header("4day"); } }
+                    if !root.compact: ViewChip { text: @tr("Week"); icon: ""; active: root.view == "week"; accent: root.tint.accent; clicked => { root.dismiss-popups(); root.header("week"); } }
                     if !root.compact: ViewChip { text: @tr("Month"); icon: DayIcons.month; active: root.view == "month"; accent: root.tint.accent; clicked => { root.dismiss-popups(); root.header("month"); } }
                     if !root.compact: ViewChip { text: @tr("List"); icon: DayIcons.agenda; active: root.view == "list"; accent: root.tint.accent; clicked => { root.dismiss-popups(); root.header("list"); } }
                     if !root.compact: HeadButton { icon: DayIcons.cals; spoken: @tr("Calendars") + " (C)"; accent: root.tint.accent; clicked => { root.dismiss-popups(); root.header("cals"); } }
@@ -480,22 +502,37 @@ export component DayWindow inherits Window {
                         y: (here ? 0px : 4px) * Motion.shift;
                         animate y { duration: Motion.move; easing: Ease.out; }
                         property <length> cw: self.width / 7;
-                        property <length> ch: (self.height - 20px - (root.month-empty ? 22px : 0px)) / 6;
+                        property <length> ch: (self.height - 26px - (root.month-empty ? 22px : 0px)) / 6;
+                        // A clear table: a framed grid with a line between every
+                        // day and week (Google Calendar's month).
+                        property <color> line: Look.fg.with-alpha(Look.light ? 0.16 : 0.15);
+                        Rectangle {
+                            x: 0;
+                            y: 0;
+                            width: parent.width;
+                            height: 26px + 6 * month-page.ch;
+                            border-radius: 12px;
+                            border-width: 1px;
+                            border-color: month-page.line;
+                            background: Look.plate;
+                        }
                         HorizontalLayout {
                             x: 0;
                             y: 0;
-                            height: 20px;
+                            height: 26px;
                             for w[i] in root.weekdays: Text {
                                 width: month-page.cw;
                                 text: w;
                                 font-size: 11px;
+                                font-weight: 600;
                                 horizontal-alignment: center;
-                                color: (root.weekday-kinds[i] == 2 ? Look.danger-ink : root.weekday-kinds[i] == 1 ? Look.sat-ink : Look.fg).with-alpha(0.72);
+                                vertical-alignment: center;
+                                color: (root.weekday-kinds[i] == 2 ? Look.danger-ink : root.weekday-kinds[i] == 1 ? Look.sat-ink : Look.fg).with-alpha(0.75);
                             }
                         }
                         Rectangle {
                             x: 0;
-                            y: 20px;
+                            y: 26px;
                             height: 6 * month-page.ch;
                             clip: true;
                             Rectangle {
@@ -504,17 +541,20 @@ export component DayWindow inherits Window {
                                 opacity: root.slide-o;
                                 animate opacity { duration: root.snap ? 0ms : Motion.pop; easing: Ease.out; }
                                 for c[i] in root.cells: MonthCellView {
-                                    x: mod(i, 7) * month-page.cw + 1px;
-                                    y: floor(i / 7) * month-page.ch + 1px;
-                                    width: month-page.cw - 2px;
-                                    height: month-page.ch - 2px;
+                                    x: mod(i, 7) * month-page.cw;
+                                    y: floor(i / 7) * month-page.ch;
+                                    width: month-page.cw;
+                                    height: month-page.ch;
                                     c: c;
                                     accent: root.tint.accent;
                                     chip-room: max(0, floor((month-page.ch - 42px) / 16px));
-                                    pressed(x, y) => { root.cell-pressed(i, self.x + x, self.y + y + 20px); keys.focus(); }
-                                    right-pressed(x, y) => { root.cell-menu(i, self.x + x, self.y + y + 20px); }
+                                    pressed(x, y) => { root.cell-pressed(i, self.x + x, self.y + y + 26px); keys.focus(); }
+                                    right-pressed(x, y) => { root.cell-menu(i, self.x + x, self.y + y + 26px); }
                                 }
                             }
+                            // The table's lines over the cells: weeks, then days.
+                            for r in 6: Rectangle { x: 0; y: r * month-page.ch; width: parent.width; height: 1px; background: month-page.line; }
+                            for c in 6: Rectangle { x: (c + 1) * month-page.cw; y: 0; width: 1px; height: parent.height; background: month-page.line; }
                         }
                         Text {
                             y: parent.height - 20px;
@@ -525,6 +565,50 @@ export component DayWindow inherits Window {
                             color: Look.fg.with-alpha(0.5);
                             opacity: root.month-empty ? 1 : 0;
                             animate opacity { duration: Motion.pop; }
+                        }
+                    }
+
+                    // ----------------------------------- week, 4 days, day
+                    grid-page := Rectangle {
+                        property <bool> here: root.page == "" && (root.view == "week" || root.view == "4day" || root.view == "day") && !root.compact;
+                        opacity: here ? 1 : 0;
+                        animate opacity { duration: Motion.move; easing: Ease.out; }
+                        visible: self.opacity > 0.01;
+                        y: (here ? 0px : 4px) * Motion.shift;
+                        animate y { duration: Motion.move; easing: Ease.out; }
+                        Rectangle {
+                            border-radius: 12px;
+                            border-width: 1px;
+                            border-color: Look.fg.with-alpha(Look.light ? 0.16 : 0.15);
+                            background: Look.plate;
+                            clip: true;
+                            Rectangle {
+                                x: root.slide-x;
+                                animate x { duration: root.snap ? 0ms : Motion.move; easing: Ease.out; }
+                                opacity: root.slide-o;
+                                animate opacity { duration: root.snap ? 0ms : Motion.pop; easing: Ease.out; }
+                                TimeGrid {
+                                    days: root.grid-days;
+                                    blocks: root.grid-blocks;
+                                    bands: root.grid-bands;
+                                    band-rows: root.grid-band-rows;
+                                    hours: root.hours;
+                                    accent: root.tint.accent;
+                                    now-min: root.now-min;
+                                    now-col: root.now-col;
+                                    slot-col: root.slot-col;
+                                    slot-min: root.slot-min;
+                                    slot-shown: root.slot-shown;
+                                    scroll-y <=> root.grid-scroll;
+                                    zone-label: root.zone-label;
+                                    pick(id) => { root.grid-act("pick", id); keys.focus(); }
+                                    open(id) => { root.grid-act("open", id); }
+                                    menu(id, x, y) => { root.grid-menu(id, x, y); }
+                                    slot(c, m) => { root.grid-slot(c, m, false); keys.focus(); }
+                                    slot-open(c, m) => { root.grid-slot(c, m, true); }
+                                    head(c) => { root.grid-head(c); keys.focus(); }
+                                }
+                            }
                         }
                     }
 
@@ -930,7 +1014,10 @@ export component DayWindow inherits Window {
                 hi <=> root.menu-hi;
                 items: [
                     { id: "add", icon: Icons.add, label: @tr("New event"), key: "N" },
-                    { id: "month", icon: DayIcons.month, label: @tr("Month"), key: "M", group: true },
+                    { id: "day", icon: DayIcons.today, label: @tr("1 day"), key: "D", group: true },
+                    { id: "4day", icon: DayIcons.today, label: @tr("4 days"), key: "X" },
+                    { id: "week", icon: DayIcons.today, label: @tr("Week"), key: "W" },
+                    { id: "month", icon: DayIcons.month, label: @tr("Month"), key: "M" },
                     { id: "list", icon: DayIcons.agenda, label: @tr("List"), key: "A" },
                     { id: "goto", icon: DayIcons.today, label: @tr("Go to a date"), key: "G" },
                     { id: "cals", icon: DayIcons.cals, label: @tr("Calendars"), key: "C" },

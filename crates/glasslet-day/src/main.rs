@@ -2606,6 +2606,11 @@ fn main() -> Result<(), slint::PlatformError> {
     view::refresh_all(&app);
     sync::load(&app);
     let first = args_command(&args);
+    // Created where it was (no jump from the system's place); checked
+    // again against the monitors once it shows.
+    if let Some(p) = pos {
+        glasslet_shell::window::restore_position(app.borrow().ui.window(), p);
+    }
     show(&app);
     {
         let ui = app.borrow().ui.clone_strong();

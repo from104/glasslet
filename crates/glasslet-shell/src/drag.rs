@@ -185,9 +185,12 @@ pub fn monitor_at(window: &slint::Window, x: i32, y: i32) -> Option<(i32, i32, u
 }
 
 /// Put the window at a physical position (where the platform lets apps
-/// place windows).
+/// place windows). Before `show` it becomes the place the window is created
+/// at, so it does not first appear elsewhere.
 pub fn place(window: &slint::Window, x: i32, y: i32) {
-    window.with_winit_window(|w| w.set_outer_position(PhysicalPosition::new(x, y)));
+    if window.with_winit_window(|w| w.set_outer_position(PhysicalPosition::new(x, y))).is_none() {
+        window.set_position(slint::PhysicalPosition::new(x, y));
+    }
 }
 
 #[cfg(test)]

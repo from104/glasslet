@@ -182,17 +182,71 @@ pub fn size_limits(window: &slint::Window, min: (f64, f64)) -> Option<(f32, f32)
     Some((max_w.min(w).max(min_w) as f32, max_h.min(h).max(min_h) as f32))
 }
 
-/// Put the window back where it was, if that place is on a screen now.
-pub fn restore_position(window: &slint::Window, pos: (i32, i32)) {
+/// Before the platform window exists (before `show`), a place handed to
+/// Slint becomes the window's place at creation, so it opens there and does
+/// not first appear where the system puts new windows and then jump
+/// (Windows). Monitors are not known yet: the ones last seen are used, and
+/// the caller moves the window once more after it shows, a no-op when the
+/// place was right.
+fn place_before_show(window: &slint::Window, pos: Option<(i32, i32)>, monitor: Option<(&str, (f64, f64))>) -> bool {
+    if window.with_winit_window(|_| ()).is_some() {
+        return false;
+    }
+    let want = monitor
+        .and_then(|(name, (x, y))| {
+            SEEN_MONITORS.with(|m| {
+                let m = m.borrow();
+                let (_, mp, k) = m.iter().find(|(n, _, _)| n == name)?;
+                Some((mp.0 + (x * k).round() as i32, mp.1 + (y * k).round() as i32))
+            })
+        })
+        .or(pos);
+    if let Some((x, y)) = want {
+        window.set_position(slint::PhysicalPosition::new(x, y));
+    }
+    true
+}
+
+thread_local! {
+    /// Monitors seen by a shown window: (name, physical top-left, scale).
+    static SEEN_MONITORS: std::cell::RefCell<Vec<(String, (i32, i32), f64)>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+fn remember_monitors(w: &slint::winit_030::winit::window::Window) {
+    let seen: Vec<_> = w.available_monitors().filter_map(|m| Some((m.name()?, (m.position().x, m.position().y), m.scale_factor()))).collect();
+    if !seen.is_empty() {
+        SEEN_MONITORS.with(|m| *m.borrow_mut() = seen);
+    }
+}
+
+/// Moves a shown window unless it already stands there (a pixel or two of
+/// rounding is no reason to move it again).
+fn move_to(w: &slint::winit_030::winit::window::Window, x: i32, y: i32) {
     use slint::winit_030::winit::dpi::PhysicalPosition;
+    if let Ok(p) = w.outer_position()
+        && (p.x - x).abs() <= 2
+        && (p.y - y).abs() <= 2
+    {
+        return;
+    }
+    w.set_outer_position(PhysicalPosition::new(x, y));
+}
+
+/// Put the window back where it was, if that place is on a screen now.
+/// Called before `show`, the window opens there (see `place_before_show`).
+pub fn restore_position(window: &slint::Window, pos: (i32, i32)) {
+    if place_before_show(window, Some(pos), None) {
+        return;
+    }
     window.with_winit_window(|w| {
+        remember_monitors(w);
         // At least 40 px of the title bar must be on some monitor.
         let on_screen = w.available_monitors().any(|m| {
             let (mp, ms) = (m.position(), m.size());
             pos.0 + 40 > mp.x && pos.0 < mp.x + ms.width as i32 - 40 && pos.1 >= mp.y - 10 && pos.1 < mp.y + ms.height as i32 - 40
         });
         if on_screen {
-            w.set_outer_position(PhysicalPosition::new(pos.0, pos.1));
+            move_to(w, pos.0, pos.1);
         }
     });
 }
@@ -216,9 +270,14 @@ pub fn monitor_place(window: &slint::Window) -> Option<(String, (f64, f64))> {
 /// Put a window back: on its monitor (by name, logical place) when that is
 /// there, else at its physical place; and if that is off every screen now,
 /// pulled inside the nearest one instead of left out of reach.
+/// Called before `show`, the window opens there (see `place_before_show`);
+/// call it again once it shows, to check the place against the monitors.
 pub fn restore_place(window: &slint::Window, pos: Option<(i32, i32)>, monitor: Option<(&str, (f64, f64))>) {
-    use slint::winit_030::winit::dpi::PhysicalPosition;
+    if place_before_show(window, pos, monitor) {
+        return;
+    }
     window.with_winit_window(|w| {
+        remember_monitors(w);
         let mons: Vec<_> = w.available_monitors().collect();
         let want = monitor
             .and_then(|(name, (x, y))| {
@@ -249,7 +308,7 @@ pub fn restore_place(window: &slint::Window, pos: Option<(i32, i32)>, monitor: O
             let (mp, ms) = (m.position(), m.size());
             (x.clamp(mp.x, (mp.x + ms.width as i32 - ww).max(mp.x)), y.clamp(mp.y, (mp.y + ms.height as i32 - wh).max(mp.y)))
         };
-        w.set_outer_position(PhysicalPosition::new(x, y));
+        move_to(w, x, y);
     });
 }
 

@@ -3109,6 +3109,14 @@ fn main() -> Result<(), slint::PlatformError> {
     // the platform has no window to move), and are kept every two seconds
     // when they change, so a crash, a logout or a kill loses little.
     let (saved_size, saved_pos) = (app.borrow().prefs.window, app.borrow().prefs.window_pos);
+    // Created where it was, so it does not first appear where the system
+    // puts new windows and then jump (Windows); checked again once shown.
+    if let Some((w, h)) = saved_size {
+        ui.window().set_size(slint::LogicalSize::new(w as f32, h as f32));
+    }
+    if let Some(p) = saved_pos {
+        restore_position(&ui, p);
+    }
     for ms in [30, 300] {
         let weak = ui.as_weak();
         slint::Timer::single_shot(Duration::from_millis(ms), move || {

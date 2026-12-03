@@ -81,6 +81,9 @@ pub struct Prefs {
     /// Animations (off = instant, for those who prefer less motion).
     pub motion: bool,
     pub list: Geometry,
+    /// The list window was open at quit: it opens again at the start, with
+    /// the memos and boards.
+    pub list_open: bool,
     /// The places folded in the list ("" the desktop, else a board).
     pub list_folded: Vec<String>,
     /// The list window's tint (one of the six) and glass opacity, 0.5–1
@@ -105,6 +108,7 @@ impl Default for Prefs {
             data_dir: String::new(),
             motion: true,
             list: Geometry::default(),
+            list_open: false,
             list_folded: Vec::new(),
             list_tint: "grey".into(),
             list_alpha: None,
@@ -153,6 +157,7 @@ impl Prefs {
         p.data_dir = s(&o, "dataDir").unwrap_or_default();
         p.motion = b(&o, "motion").unwrap_or(true);
         p.list = geom_from(o.get("list"));
+        p.list_open = o.get("list").and_then(|v| v.get("open")).and_then(Value::as_bool).unwrap_or(false);
         p.list_folded = o
             .get("list")
             .and_then(|v| v.get("folded"))
@@ -215,6 +220,9 @@ impl Prefs {
         o.insert("motion".into(), json!(self.motion));
         let mut l = Map::new();
         geom_into(&mut l, self.list);
+        if self.list_open {
+            l.insert("open".into(), json!(true));
+        }
         if !self.list_folded.is_empty() {
             l.insert("folded".into(), json!(self.list_folded));
         }
@@ -278,6 +286,7 @@ mod tests {
         let mut p = Prefs { lang: "ko".into(), autostart: false, ..Prefs::default() };
         p.list = Geometry { pos: Some((10, -20)), size: Some((336, 640)) };
         p.list_tint = "forest".into();
+        p.list_open = true;
         p.list_alpha = Some(0.8);
         p.boards.insert("업무".into(), BoardPrefs { geom: Geometry { pos: Some((40, 50)), size: Some((900, 600)) }, alpha: Some(0.7), on_top: true, open: true });
         p.boards.insert("집".into(), BoardPrefs::default());

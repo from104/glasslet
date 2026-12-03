@@ -266,6 +266,9 @@ fn open_memo(app: &Shared, path: &str, focus: bool) {
     let was = ui.window().is_visible();
     drop(a);
     if !was {
+        // Created where it was (no jump from the system's place), checked
+        // again against the monitors once it shows.
+        glasslet_shell::window::restore_place(ui.window(), pos, monitor.as_ref().map(|(n, p)| (n.as_str(), *p)));
         let _ = ui.show();
         when_ready(&ui, move |ui| {
             let mon = monitor.as_ref().map(|(n, p)| (n.as_str(), *p));
@@ -1683,6 +1686,12 @@ fn show_list(app: &Shared, search: bool) {
         (a.list.clone_strong(), a.prefs.list.pos, !a.list.window().is_visible())
     };
     if first {
+        if !app.borrow().prefs.list_open {
+            let mut a = app.borrow_mut();
+            a.prefs.list_open = true;
+            a.save_prefs();
+        }
+        glasslet_shell::window::restore_place(ui.window(), pos, None);
         let _ = ui.show();
         when_ready(&ui, move |ui| {
             glasslet_shell::window::restore_place(ui.window(), pos, None);
@@ -2760,6 +2769,11 @@ fn toast_action(app: &Shared, id: i32, action: &str) {
 
 fn hide_list(app: &Shared) {
     remember_geometry(app);
+    {
+        let mut a = app.borrow_mut();
+        a.prefs.list_open = false;
+        a.save_prefs();
+    }
     let ui = app.borrow().list.clone_strong();
     ui.set_page("".into());
     let _ = ui.hide();
@@ -2844,6 +2858,7 @@ fn open_board(app: &Shared, folder: &str, focus: Option<&str>) {
         bring_to_front(ui.window());
         raise_board_memos(app, focus);
     } else {
+        glasslet_shell::window::restore_place(ui.window(), pos, None);
         let _ = ui.show();
         let weak = Rc::downgrade(app);
         let focus = focus.map(str::to_string);
@@ -2937,7 +2952,8 @@ fn place_board_memos(app: &Shared) {
                 // Never larger than the board it lies on.
                 let s = ui.window().size();
                 let s = slint::PhysicalSize::new(s.width.min(area.2), s.height.min(area.3));
-                if s != ui.window().size() {
+                // (Before it shows the window may not know its size yet.)
+                if s.width > 0 && s.height > 0 && s != ui.window().size() {
                     ui.window().set_size(s);
                 }
                 let (x, y) = drag::clamp_into((area.0 + px(c.x), area.1 + px(c.y), s.width, s.height), Some(area));
@@ -2952,6 +2968,8 @@ fn place_board_memos(app: &Shared) {
         if ui.window().is_visible() {
             place(&ui);
         } else {
+            // Created on its spot on the board, then placed again once shown.
+            place(&ui);
             let _ = ui.show();
             when_ready(&ui, move |ui| {
                 place(ui);
@@ -4095,13 +4113,15 @@ fn main() -> Result<(), slint::PlatformError> {
         open_board(&app, f, None);
     }
     let floating = if boards.is_empty() { floating } else { vec![String::new()] };
+    // The list comes back too when it was open at quit (기현님 12-03).
+    let list_open = app.borrow().prefs.list_open;
     // Started at login with nothing on the desktop: it waits in the tray
     // (no tray: nothing to show, so it ends).
     let autostart = std::env::args().any(|a| a == "--autostart");
-    if floating.is_empty() && autostart && !app.borrow().has_tray {
+    if floating.is_empty() && !list_open && autostart && !app.borrow().has_tray {
         return Ok(());
     }
-    if (floating.is_empty() && !autostart) || std::env::args().any(|a| a == "--list") {
+    if (floating.is_empty() && !autostart) || list_open || std::env::args().any(|a| a == "--list") {
         show_list(&app, false);
     }
 

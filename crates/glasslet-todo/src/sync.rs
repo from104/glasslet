@@ -165,7 +165,8 @@ pub fn tick(app: &Shared) {
         let mut a = app.borrow_mut();
         let s = &mut a.sync;
         if s.seen != Some(st) {
-            if s.seen.is_some() && s.rx.is_none() {
+            // A write while a sync runs is sent too (5 s after it ends).
+            if s.seen.is_some() {
                 s.dirty_at = Some(now);
             }
             s.seen = Some(st);
@@ -225,6 +226,9 @@ fn finished(app: &Shared, m: Msg) {
                     if let Some(c) = &r.clock {
                         a.sync.error = c.clone();
                         a.toast(t("Set this PC's clock: it is more than a day off, so tasks do not sync."), 1, "");
+                    } else if (r.join || r.blocked.is_some()) && !a.confirm.is_empty() {
+                        // Another question is open: this one comes again at the next run.
+                        a.sync.error = r.blocked.clone().unwrap_or_default();
                     } else if r.join {
                         a.sync.error = r.blocked.clone().unwrap_or_default();
                         let n = a.store.all_tasks().count();

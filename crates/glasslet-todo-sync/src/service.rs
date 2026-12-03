@@ -59,12 +59,14 @@ pub fn set_on(p: &Paths, on: bool) -> Result<(), String> {
 }
 
 /// Forgets the last-sync state (signing out): the next sync is a first
-/// one, a union. Nothing in the data folder or on Drive changes.
+/// one, a union. The account is kept, so signing in as someone else still
+/// asks first. Nothing in the data folder or on Drive changes.
 pub fn clear(p: &Paths) {
     let d = state_dir(p);
     let mut st = State::load(&d);
     st.forget_docs(&d);
-    let _ = std::fs::remove_file(State::file(&d));
+    let keep = State { account: st.account, root: st.root, ..State::default() };
+    let _ = keep.save(&d);
 }
 
 /// Sync now (the Suite's sync lock held for the whole run).

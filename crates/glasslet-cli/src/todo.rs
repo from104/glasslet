@@ -110,6 +110,9 @@ pub fn run(args: &[String], opts: &GlobalOpts) -> CliResult<()> {
         return Ok(());
     }
     if args[0] == "sync" {
+        if data_dir.is_some() {
+            return Err(CliError::usage("todo sync syncs the data folder of the settings (GLASSLET_TODO_DIR or --config-dir), not --data-dir"));
+        }
         return crate::todo_sync::run(&args[1..], opts);
     }
     let roots = Roots::resolve_with(opts.config_dir.as_deref(), data_dir.as_deref()).ok_or_else(|| CliError::err("no home folder"))?;

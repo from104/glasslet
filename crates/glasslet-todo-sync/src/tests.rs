@@ -337,6 +337,8 @@ fn a_crash_while_writing_this_pc_converges() {
 struct Spy<'a> {
     inner: Fake,
     hook: Option<Box<dyn FnMut() + 'a>>,
+    /// Run the hook after the first download instead.
+    on_download: bool,
     lock: Option<PathBuf>,
     held: Rc<Cell<usize>>,
 }
@@ -360,14 +362,22 @@ impl Remote for Spy<'_> {
     fn get(&mut self, id: &str) -> Result<Option<RFile>, NetError> {
         self.check();
         let r = self.inner.get(id);
-        if let Some(mut h) = self.hook.take() {
+        if !self.on_download
+            && let Some(mut h) = self.hook.take()
+        {
             h();
         }
         r
     }
     fn download(&mut self, id: &str) -> Result<String, NetError> {
         self.check();
-        self.inner.download(id)
+        let r = self.inner.download(id);
+        if self.on_download
+            && let Some(mut h) = self.hook.take()
+        {
+            h();
+        }
+        r
     }
     fn create(&mut self, name: &str, props: &BTreeMap<String, String>, content: &str) -> Result<RFile, NetError> {
         self.check();
@@ -396,7 +406,7 @@ fn an_upload_overwritten_right_after_is_noticed_and_the_edit_survives() {
         let d2 = d.clone();
         let a_ref = &mut a;
         // b checks tasks.json, then a uploads its edit, then b overwrites it.
-        let mut spy = Spy { inner: d.clone(), hook: Some(Box::new(move || assert!(a_ref.sync(&d2, NOW + 4 * MIN).ok()))), lock: None, held: Rc::default() };
+        let mut spy = Spy { inner: d.clone(), hook: Some(Box::new(move || assert!(a_ref.sync(&d2, NOW + 4 * MIN).ok()))), on_download: false, lock: None, held: Rc::default() };
         let o = b.opts(NOW + 5 * MIN);
         let r = b.sync_with(&mut spy, o);
         assert!(r.ok(), "{r:?}");
@@ -421,7 +431,7 @@ fn todo_s_lock_is_never_held_during_a_request() {
     b.add(None, "y", NOW);
     a.ok(&d, NOW + MIN);
     let held = Rc::new(Cell::new(0));
-    let mut spy = Spy { inner: d.clone(), hook: None, lock: Some(b.roots.state.clone()), held: held.clone() };
+    let mut spy = Spy { inner: d.clone(), hook: None, on_download: false, lock: Some(b.roots.state.clone()), held: held.clone() };
     let o = b.opts(NOW + 2 * MIN);
     assert!(b.sync_with(&mut spy, o).ok());
     assert_eq!(held.get(), 0);
@@ -663,4 +673,75 @@ fn backups_never_overwrite_an_earlier_copy() {
     assert_eq!(std::fs::read_to_string(&a).unwrap(), "one");
     assert_eq!(crate::backup::list(&root.join("b")).len(), 2);
     let _ = std::fs::remove_dir_all(root);
+}
+
+#[test]
+fn a_loser_is_kept_even_when_this_pc_changes_nothing() {
+    let d = Fake::new();
+    let (mut a, mut b) = (Pc::new(), Pc::new());
+    let y = a.add(None, "y", NOW);
+    settle(&mut [&mut a, &mut b], &d, NOW + MIN);
+    edit(&b, &y, Change { title: Some("y by b (older)".into()), ..Change::default() }, NOW + 2 * MIN);
+    edit(&a, &y, Change { title: Some("y by a (newer)".into()), ..Change::default() }, NOW + 3 * MIN);
+    b.ok(&d, NOW + 4 * MIN);
+    let r = a.ok(&d, NOW + 5 * MIN);
+    assert_eq!(r.aside.len(), 1, "{r:?}");
+    let kept: String = std::fs::read_dir(a.roots.trash().join("conflicts")).unwrap().flatten().map(|e| std::fs::read_to_string(e.path()).unwrap()).collect();
+    assert!(kept.contains("y by b (older)"));
+    settle(&mut [&mut a, &mut b], &d, NOW + 6 * MIN);
+    assert_eq!(b.tasks()[&y].1, "y by a (newer)");
+}
+
+#[test]
+fn signing_out_keeps_the_account_so_another_one_still_asks() {
+    let d = Fake::new();
+    let mut a = Pc::new();
+    a.add(None, "x", NOW);
+    a.ok(&d, NOW);
+    let p = glasslet_drive::Paths { config_root: a.base.join("cfg"), state_root: a.base.join("state") };
+    crate::service::clear(&p);
+    a.st = State::load(&a.dir);
+    assert!(a.st.docs.is_empty() && a.st.account == "me@example.com");
+    a.account = "other@example.com".into();
+    let r = a.sync(&Fake::new(), NOW + MIN);
+    assert!(r.join);
+}
+
+#[test]
+fn an_app_save_during_a_sync_is_merged_again_not_lost() {
+    let d = Fake::new();
+    let (mut a, mut b) = (Pc::new(), Pc::new());
+    let x = a.add(None, "x", NOW);
+    settle(&mut [&mut a, &mut b], &d, NOW + MIN);
+    edit(&a, &x, Change { title: Some("x by a".into()), ..Change::default() }, NOW + 2 * MIN);
+    a.ok(&d, NOW + 3 * MIN);
+    let roots = b.roots.clone();
+    let saved = Rc::new(Cell::new(false));
+    let s2 = saved.clone();
+    // While b downloads, b's app saves a new task.
+    let mut spy = Spy { inner: d.clone(), hook: Some(Box::new(move || {
+        Store::load_all(roots.clone()).create(None, NewTask { title: "saved meanwhile".into(), ..NewTask::default() }, NOW + 4 * MIN).unwrap();
+        s2.set(true);
+    })), on_download: true, lock: None, held: Rc::default() };
+    let o = b.opts(NOW + 5 * MIN);
+    let r = b.sync_with(&mut spy, o);
+    assert!(saved.get() && r.ok(), "{r:?}");
+    let t = b.tasks();
+    assert_eq!(t[&x].1, "x by a");
+    assert!(t.values().any(|v| v.1 == "saved meanwhile"));
+    settle(&mut [&mut a, &mut b], &d, NOW + 6 * MIN);
+    assert!(a.tasks().values().any(|v| v.1 == "saved meanwhile"));
+}
+
+#[test]
+fn a_clock_probe_that_tells_nothing_clears_the_old_measure() {
+    let d = Fake::new();
+    let mut a = Pc::new();
+    a.add(None, "x", NOW);
+    a.ok(&d, NOW);
+    // The last upload measured two days off; Drive's times do not move.
+    a.st.skew = Some(2 * DAY_MS);
+    let r = a.sync(&d, NOW + MIN);
+    assert!(r.clock.is_none() && r.ok(), "{r:?}");
+    assert!(a.st.skew.is_none());
 }

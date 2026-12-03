@@ -272,9 +272,13 @@ fn run(roots: &Roots, st: &mut State, save: &mut dyn FnMut(&State), remote: &mut
     // Off by a day at the last upload: measure again (the clock may be set
     // now) by touching one document's metadata.
     if o.server_now.is_none() && skew == st.skew && skew.is_some_and(|s| s.abs() > CLOCK_STOP_MS) {
-        let probe = live.values().flatten().next().map(|f| f.id.clone());
+        let probe = live.values().flatten().next().cloned();
         skew = match probe {
-            Some(id) => remote.update(&id, None, &BTreeMap::new(), None).map_err(|e| net(e, r))?.modified.as_str().pipe_ms().map(|m| o.now - m),
+            Some(f) => {
+                let after = remote.update(&f.id, None, &BTreeMap::new(), None).map_err(|e| net(e, r))?;
+                // Not moved: Drive did not stamp it now, so it tells nothing.
+                if after.modified == f.modified { None } else { after.modified.as_str().pipe_ms().map(|m| o.now - m) }
+            }
             None => None,
         };
         st.skew = skew;
@@ -372,6 +376,7 @@ fn run(roots: &Roots, st: &mut State, save: &mut dyn FnMut(&State), remote: &mut
         strip(&mut there, &frozen);
         strip(&mut base, &frozen);
         let mo = merge::Opts { now: o.now, frozen: frozen.clone() };
+        let mut twin_aside = Vec::new();
         for (name, _, text) in &twins {
             let mut docs = drive_docs.clone();
             if let Some(d) = docs.get_mut(name) {
@@ -379,7 +384,9 @@ fn run(roots: &Roots, st: &mut State, save: &mut dyn FnMut(&State), remote: &mut
             }
             let mut t2 = merge::decode(&docs);
             strip(&mut t2, &frozen);
-            there.snap = merge::merge(None, &there.snap, &t2.snap, &mo)?.result;
+            let tm = merge::merge(None, &there.snap, &t2.snap, &mo)?;
+            twin_aside.extend(tm.aside);
+            there.snap = tm.result;
         }
         let base = (!base_docs.is_empty()).then_some(&base.snap);
         let m = merge::merge(base, &here.snap, &there.snap, &mo)?;
@@ -420,12 +427,15 @@ fn run(roots: &Roots, st: &mut State, save: &mut dyn FnMut(&State), remote: &mut
         r.restored_lists = m.restored_lists.clone();
 
         let after: BTreeMap<String, Doc> = merge::encode(&m.result).into_iter().filter(|(n, _)| !frozen_doc(n, &frozen)).collect();
-        let needs = after.iter().any(|(n, d)| local.docs.get(n).is_none_or(|l| l.deleted != d.deleted || !same(n, &l.text, &d.text)))
+        // Values that lost are kept even when nothing else changes here.
+        let all_aside: Vec<&merge::Aside> = m.aside.iter().chain(twin_aside.iter()).collect();
+        let needs = !all_aside.is_empty()
+            || after.iter().any(|(n, d)| local.docs.get(n).is_none_or(|l| l.deleted != d.deleted || !same(n, &l.text, &d.text)))
             || local.docs.keys().any(|n| !frozen_doc(n, &frozen) && !after.contains_key(n) && merge::parse_name(n) != Some(DocName::Trash));
         if !needs {
             break (local.clone(), frozen);
         }
-        let aside: Vec<(String, String)> = m.aside.iter().map(|a| aside_file(a, o.now)).collect();
+        let aside: Vec<(String, String)> = all_aside.iter().map(|a| aside_file(a, o.now)).collect();
         let apply = Apply { before: &local, after: &after, frozen: &frozen, aside: &aside, now: o.now };
         let mut kept = 0;
         let mut keep = |p: &std::path::Path, t: &str| {

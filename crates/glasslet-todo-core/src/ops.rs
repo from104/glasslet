@@ -154,6 +154,20 @@ impl Store {
 
     /// Adds a task (to the top of `list`, or the default list); returns its id.
     pub fn create(&mut self, list: Option<&str>, new: NewTask, now: i64) -> Result<String, WriteError> {
+        self.create_as(list, None, new, now)
+    }
+
+    /// [`Store::create`] with a given id (a sync that must make the same id
+    /// on every PC, TODO-SYNC-DESIGN §12.2). Fails when the id is taken
+    /// anywhere (lists, finished, trash) or cannot be a file name.
+    pub fn create_with_id(&mut self, list: Option<&str>, id: &str, new: NewTask, now: i64) -> Result<String, WriteError> {
+        if !crate::merge::valid_task_id(id) {
+            return Err(WriteError::Usage(format!("not a task id: {id}")));
+        }
+        self.create_as(list, Some(id.to_string()), new, now)
+    }
+
+    fn create_as(&mut self, list: Option<&str>, id: Option<String>, new: NewTask, now: i64) -> Result<String, WriteError> {
         let title = new.title.trim().to_string();
         if title.is_empty() {
             return Err(WriteError::Usage("a task needs a title".into()));
@@ -163,6 +177,11 @@ impl Store {
         }
         let list = list.map(str::to_string);
         self.write(now, &[], move |s, tx| {
+            if let Some(id) = &id
+                && (s.find(id).is_some() || s.trash.iter().any(|t| t.task.id == *id))
+            {
+                return Err(WriteError::Usage(format!("task {id} is there already")));
+            }
             let li = s.list_or_default(list.as_deref(), now, tx)?;
             s.writable(li)?;
             let stamp = s.stamp(now);
@@ -173,7 +192,7 @@ impl Store {
                 r.start = Some(d.date);
             }
             let t = Task {
-                id: glasslet_shell::id::new_at(now),
+                id: id.unwrap_or_else(|| glasslet_shell::id::new_at(now)),
                 title,
                 note: new.note,
                 due: new.due,

@@ -1218,3 +1218,21 @@ fn local_documents_round_trip_and_apply_writes_only_changes() {
     let e = Store::apply_sync(&r, std::time::Duration::from_secs(1), &crate::sync::Apply { before: &stale, after: &after, frozen: &frozen, aside: &[], now }, &mut |_, _| Ok(()));
     assert!(matches!(e, Err(WriteError::Changed(_))));
 }
+
+#[test]
+fn create_with_id_uses_the_id_once() {
+    let (_t, r) = tmp();
+    let mut s = open(&r);
+    let now = at("2026-12-03", 9, 0);
+    let id = s.create_with_id(None, "GT0123456789ABCDEFGHJKMNPQ", task("from Tasks", None), now).unwrap();
+    assert_eq!(id, "GT0123456789ABCDEFGHJKMNPQ");
+    assert_eq!(s.get(&id).unwrap().title, "from Tasks");
+    // Taken (open, then in the trash), or not a file name: refused.
+    assert!(matches!(s.create_with_id(None, &id, task("again", None), now), Err(WriteError::Usage(_))));
+    s.delete(&id, now).unwrap();
+    assert!(matches!(s.create_with_id(None, &id, task("again", None), now), Err(WriteError::Usage(_))));
+    assert!(matches!(s.create_with_id(None, "../x", task("bad", None), now), Err(WriteError::Usage(_))));
+    let mut s2 = open(&r);
+    assert!(s2.get(&id).is_none() && s2.trash.iter().any(|t| t.task.id == id));
+    assert!(s2.create(None, task("plain", None), now).is_ok());
+}

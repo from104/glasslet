@@ -193,7 +193,22 @@ pub fn start(app: &Shared, manual: bool, allow_deletes: bool) {
     };
     let (tx, rx) = channel();
     std::thread::spawn(move || {
-        let out = service::sync_now(&paths, &root, allow_deletes);
+        let mut out = service::sync_now(&paths, &root, allow_deletes);
+        // Every app's settings and histories ride along (SUITE-SYNC-DESIGN):
+        // Memo is the app that stays on in the tray.
+        let sp = paths.suite();
+        if glasslet_memo_sync::glasslet_drive::Config::load(&sp).settings
+            && let Ok(r) = out.as_mut()
+            && !r.auth
+        {
+            match glasslet_settings_sync::sync_now(&sp) {
+                Ok(s) => {
+                    r.auth |= s.auth;
+                    r.errors.extend(s.errors.into_iter().map(|e| format!("settings: {e}")));
+                }
+                Err(e) => r.errors.push(format!("settings: {e}")),
+            }
+        }
         let _ = tx.send(Msg::Synced { manual, out });
     });
     app.borrow_mut().sync.rx = Some(rx);

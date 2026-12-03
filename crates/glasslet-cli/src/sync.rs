@@ -1,6 +1,6 @@
 //! `glasslet-cli sync …`: the Suite's one Google Drive sign-in and every
-//! part that syncs through it (SUITE-SYNC-DESIGN §7): memos now; settings
-//! and Todo join as their parts land.
+//! part that syncs through it (SUITE-SYNC-DESIGN §7): memos, settings and
+//! histories; Todo joins as its part lands.
 
 use glasslet_drive::account;
 use glasslet_drive::{Config, Part, Paths};
@@ -26,7 +26,7 @@ fn paths(opts: &GlobalOpts) -> CliResult<Paths> {
 
 /// Every part the Suite has (Todo adds its own here).
 fn parts() -> Vec<Box<dyn Part>> {
-    vec![Box::new(glasslet_memo_sync::service::MemoPart)]
+    vec![Box::new(glasslet_memo_sync::service::MemoPart), Box::new(glasslet_settings_sync::SettingsPart)]
 }
 
 pub fn run(args: &[String], opts: &GlobalOpts) -> CliResult<()> {

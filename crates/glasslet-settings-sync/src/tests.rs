@@ -1,0 +1,152 @@
+//! Two PCs, one fake Drive.
+
+use std::path::{Path, PathBuf};
+
+use glasslet_calc_core::format::Prefs;
+use glasslet_calc_core::{BinaryOp, Record, RecordKind};
+use glasslet_drive::fake::Fake;
+use serde_json::Value;
+
+use crate::{DOCS, Report, history, sync};
+
+struct Pc {
+    cfg: PathBuf,
+    state: PathBuf,
+}
+
+impl Pc {
+    fn new(base: &Path, n: &str) -> Pc {
+        let cfg = base.join(n).join("cfg");
+        std::fs::create_dir_all(cfg.join("calc")).unwrap();
+        Pc { state: base.join(n).join("state"), cfg }
+    }
+    fn prefs(&self) -> Prefs {
+        let mut p = Prefs::default();
+        if let Ok(t) = std::fs::read_to_string(self.cfg.join("calc/settings.json")) {
+            p.merge_json(&t).unwrap();
+        }
+        p
+    }
+    fn set(&self, f: impl FnOnce(&mut Prefs)) {
+        let mut p = self.prefs();
+        f(&mut p);
+        std::fs::write(self.cfg.join("calc/settings.json"), p.to_json(None)).unwrap();
+    }
+    fn hist(&self) -> Vec<Record> {
+        std::fs::read_to_string(self.cfg.join("calc/history.csv")).ok().and_then(|t| history::from_doc(&t)).unwrap_or_default()
+    }
+    fn set_hist(&self, r: &[Record]) {
+        std::fs::write(self.cfg.join("calc/history.csv"), history::to_csv_ids(r)).unwrap();
+    }
+    fn sync(&self, d: &Fake) -> Report {
+        let mut r = d.clone();
+        let rep = sync(&self.cfg, &self.state, DOCS, &mut r, "me@x", 1);
+        assert!(rep.errors.is_empty(), "{:?}", rep.errors);
+        rep
+    }
+}
+
+fn base(name: &str) -> PathBuf {
+    let b = std::env::temp_dir().join(format!("glasslet-settings-sync-{}-{name}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&b);
+    b
+}
+
+fn rec(ts: i64, left: &str, id: u64) -> Record {
+    Record { kind: RecordKind::Binary(BinaryOp::Add), left: left.into(), argument: Some("2".into()), result: "r".into(), id, memo: String::new(), timestamp: ts }
+}
+
+#[test]
+fn a_new_pc_takes_the_settings_and_keeps_its_window() {
+    let b = base("new");
+    let d = Fake::new();
+    let (a, n) = (Pc::new(&b, "a"), Pc::new(&b, "n"));
+    a.set(|p| {
+        p.tint = 3;
+        p.key_hints = true;
+        p.window_pos = Some((10, 20));
+        p.language = "ko".into();
+    });
+    a.sync(&d);
+    // The window place never went to Drive.
+    let on_drive: Value = serde_json::from_str(&d.texts().into_iter().find(|t| t.contains("schemaVersion")).unwrap()).unwrap();
+    assert!(on_drive.pointer("/glasslet/x").is_none());
+    // A new PC with its defaults and its own window place.
+    n.set(|p| p.window_pos = Some((500, 600)));
+    n.sync(&d);
+    let np = n.prefs();
+    assert_eq!(np.tint, 3, "the new PC's default must not win");
+    assert!(np.key_hints);
+    assert_eq!(np.language, "ko");
+    assert_eq!(np.window_pos, Some((500, 600)));
+    // Quiet after that, both sides.
+    assert_eq!(n.sync(&d), Report::default());
+    assert_eq!(a.sync(&d), Report::default());
+}
+
+#[test]
+fn both_pcs_keep_what_each_changed() {
+    let b = base("both");
+    let d = Fake::new();
+    let (a, c) = (Pc::new(&b, "a"), Pc::new(&b, "c"));
+    a.set(|p| p.tint = 1);
+    a.sync(&d);
+    c.sync(&d);
+    a.set(|p| p.key_hints = true);
+    c.set(|p| p.show_tips = false);
+    a.sync(&d);
+    c.sync(&d);
+    a.sync(&d);
+    assert!(a.prefs().key_hints && c.prefs().key_hints);
+    assert!(!a.prefs().show_tips && !c.prefs().show_tips);
+    assert_eq!(a.prefs().tint, 1);
+    // An app that does not know a key (older) does not delete it elsewhere.
+    let f = a.cfg.join("calc/settings.json");
+    let mut v: Value = serde_json::from_str(&std::fs::read_to_string(&f).unwrap()).unwrap();
+    v.as_object_mut().unwrap().remove("radix");
+    std::fs::write(&f, serde_json::to_string(&v).unwrap()).unwrap();
+    a.sync(&d);
+    c.sync(&d);
+    let cv: Value = serde_json::from_str(&std::fs::read_to_string(c.cfg.join("calc/settings.json")).unwrap()).unwrap();
+    assert!(cv.get("radix").is_some());
+}
+
+#[test]
+fn histories_merge_by_entry_with_each_pcs_ids() {
+    let b = base("hist");
+    let d = Fake::new();
+    let (a, c) = (Pc::new(&b, "a"), Pc::new(&b, "c"));
+    a.set_hist(&[rec(2, "a2", 2), rec(1, "a1", 1)]);
+    c.set_hist(&[rec(3, "c3", 1)]);
+    a.sync(&d);
+    c.sync(&d);
+    a.sync(&d);
+    let lefts = |v: Vec<Record>| v.iter().map(|r| r.left.clone()).collect::<Vec<_>>();
+    assert_eq!(lefts(a.hist()), vec!["c3", "a2", "a1"]);
+    assert_eq!(lefts(c.hist()), vec!["c3", "a2", "a1"]);
+    // c keeps its own id 1 for c3; a's new entry gets a's next id.
+    assert_eq!(c.hist().iter().find(|r| r.left == "c3").unwrap().id, 1);
+    assert_eq!(a.hist().iter().find(|r| r.left == "c3").unwrap().id, 3);
+    // A delete on one PC goes everywhere.
+    a.set_hist(&a.hist().into_iter().filter(|r| r.left != "a1").collect::<Vec<_>>());
+    a.sync(&d);
+    c.sync(&d);
+    assert_eq!(lefts(c.hist()), vec!["c3", "a2"]);
+    assert_eq!(c.sync(&d), Report::default());
+}
+
+#[test]
+fn shared_settings_sync_and_unreadable_files_are_left_alone() {
+    let b = base("shared");
+    let d = Fake::new();
+    let (a, c) = (Pc::new(&b, "a"), Pc::new(&b, "c"));
+    std::fs::write(a.cfg.join("shared.json"), r#"{"week_start":"sun","h24":true}"#).unwrap();
+    a.sync(&d);
+    c.sync(&d);
+    let v: Value = serde_json::from_str(&std::fs::read_to_string(c.cfg.join("shared.json")).unwrap()).unwrap();
+    assert_eq!(v["week_start"], "sun");
+    std::fs::write(c.cfg.join("shared.json"), "not json").unwrap();
+    let r = c.sync(&d);
+    assert_eq!(r.skipped, vec!["shared.json".to_string()]);
+    assert_eq!(std::fs::read_to_string(c.cfg.join("shared.json")).unwrap(), "not json");
+}

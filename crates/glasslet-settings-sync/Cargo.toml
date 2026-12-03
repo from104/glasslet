@@ -1,0 +1,14 @@
+[package]
+name = "glasslet-settings-sync"
+description = "Glasslet Suite: every app's settings and histories over Google Drive (keys and entries merged three ways; this PC's window places stay here)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+glasslet-calc-core = { path = "../glasslet-calc-core" }
+glasslet-drive = { path = "../glasslet-drive" }
+glasslet-google = { path = "../glasslet-google" }
+glasslet-shell = { path = "../glasslet-shell", default-features = false }
+serde_json = { version = "1.0.154", default-features = false, features = ["std"] }

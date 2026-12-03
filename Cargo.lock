@@ -1654,6 +1654,7 @@ dependencies = [
  "glasslet-drive",
  "glasslet-memo-core",
  "glasslet-memo-sync",
+ "glasslet-settings-sync",
  "glasslet-shell",
  "glasslet-todo-core",
  "jiff",
@@ -1755,6 +1756,7 @@ version = "0.3.0"
 dependencies = [
  "glasslet-memo-core",
  "glasslet-memo-sync",
+ "glasslet-settings-sync",
  "glasslet-shell",
  "glasslet-ui",
  "libc",
@@ -1779,6 +1781,17 @@ dependencies = [
  "glasslet-drive",
  "glasslet-google",
  "glasslet-memo-core",
+ "glasslet-shell",
+ "serde_json",
+]
+
+[[package]]
+name = "glasslet-settings-sync"
+version = "0.3.0"
+dependencies = [
+ "glasslet-calc-core",
+ "glasslet-drive",
+ "glasslet-google",
  "glasslet-shell",
  "serde_json",
 ]

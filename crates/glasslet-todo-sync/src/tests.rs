@@ -1,0 +1,666 @@
+//! The engine against a fake Drive, with two or three PCs as temporary
+//! folders (TODO-SYNC-DESIGN §15). No network, no Google account.
+
+use std::cell::Cell;
+use std::collections::{BTreeMap, BTreeSet};
+use std::path::{Path, PathBuf};
+use std::rc::Rc;
+use std::time::Duration;
+
+use glasslet_drive::fake::Fake;
+use glasslet_drive::remote::{RFile, Remote};
+use glasslet_google::http::NetError;
+use glasslet_todo_core::store::DAY_MS;
+use glasslet_todo_core::{Change, Due, Expect, NewTask, Remind, Roots, Store};
+
+use crate::engine::{self, Opts, Report};
+use crate::state::State;
+
+const NOW: i64 = 1_796_000_000_000;
+const MIN: i64 = 60_000;
+
+struct Pc {
+    base: PathBuf,
+    roots: Roots,
+    st: State,
+    dir: PathBuf,
+    account: String,
+}
+
+impl Drop for Pc {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.base);
+    }
+}
+
+impl Pc {
+    fn new() -> Pc {
+        let base = std::env::temp_dir().join(format!("glasslet-todo-sync-{}", glasslet_shell::id::new()));
+        std::fs::create_dir_all(&base).unwrap();
+        let roots = Roots::under(&base);
+        let dir = base.join("state/todo");
+        Pc { base, roots, st: State::default(), dir, account: "me@example.com".into() }
+    }
+    fn opts(&self, now: i64) -> Opts {
+        Opts { now, account: self.account.clone(), allow_deletes: false, join_account: false, server_now: None, lock_wait: Duration::from_millis(500), state_dir: self.dir.clone(), backup_root: self.base.join("backup"), crash_after: None }
+    }
+    fn sync_with(&mut self, r: &mut dyn Remote, o: Opts) -> Report {
+        let dir = self.dir.clone();
+        let mut save = |s: &State| s.save(&dir).unwrap();
+        let mut st = std::mem::take(&mut self.st);
+        let rep = engine::sync(&self.roots, &mut st, &mut save, r, &o);
+        self.st = st;
+        rep
+    }
+    fn sync(&mut self, d: &Fake, now: i64) -> Report {
+        let o = self.opts(now);
+        self.sync_with(&mut d.clone(), o)
+    }
+    fn ok(&mut self, d: &Fake, now: i64) -> Report {
+        let r = self.sync(d, now);
+        assert!(r.ok(), "{r:?}");
+        r
+    }
+    fn store(&self) -> Store {
+        Store::load_all(self.roots.clone())
+    }
+    fn add(&self, list: Option<&str>, title: &str, now: i64) -> String {
+        self.store().create(list, NewTask { title: title.into(), ..NewTask::default() }, now).unwrap()
+    }
+    /// Live tasks: id → (list, title, note).
+    fn tasks(&self) -> BTreeMap<String, (String, String, String)> {
+        let s = self.store();
+        s.all_tasks().map(|(li, _, t)| (t.id.clone(), (s.lists[li].list.id.clone(), t.title.clone(), t.note.clone()))).collect()
+    }
+    fn trash(&self) -> BTreeSet<String> {
+        self.store().trash.iter().map(|t| t.task.id.clone()).collect()
+    }
+    /// Every text this PC keeps: data, trash, conflicts, backups.
+    fn everything(&self) -> String {
+        let mut out = String::new();
+        for p in walk(&self.base) {
+            if p.starts_with(self.base.join("state")) {
+                continue;
+            }
+            out += &std::fs::read_to_string(&p).unwrap_or_default();
+        }
+        out
+    }
+}
+
+fn walk(dir: &Path) -> Vec<PathBuf> {
+    let mut out = Vec::new();
+    for e in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+        let p = e.path();
+        if p.is_dir() { out.extend(walk(&p)) } else { out.push(p) }
+    }
+    out
+}
+
+/// Syncs every PC until a round changes nothing.
+fn settle(pcs: &mut [&mut Pc], d: &Fake, now: i64) {
+    for _ in 0..4 {
+        for p in pcs.iter_mut() {
+            p.ok(d, now);
+        }
+    }
+    let first = pcs[0].tasks();
+    for p in pcs.iter() {
+        assert_eq!(p.tasks(), first, "PCs differ");
+        assert_eq!(p.trash(), pcs[0].trash());
+    }
+}
+
+fn edit(pc: &Pc, id: &str, ch: Change, now: i64) {
+    pc.store().edit(id, &ch, now).unwrap();
+}
+
+fn names(d: &Fake) -> BTreeSet<String> {
+    d.0.borrow().files.values().filter(|(f, _)| f.props.get("k").is_some_and(|k| k.starts_with("todo-"))).map(|(f, _)| f.name.clone()).collect()
+}
+
+#[test]
+fn first_sync_of_two_pcs_with_data_meets_in_one_default_list() {
+    let d = Fake::new();
+    let (mut a, mut b) = (Pc::new(), Pc::new());
+    let a1 = a.add(None, "a1", NOW);
+    let w = a.store().list_add("업무", None, NOW).unwrap();
+    a.add(Some(&w), "a2", NOW);
+    let b1 = b.add(None, "b1", NOW + MIN);
+    let w2 = b.store().list_add("업무", None, NOW).unwrap();
+    a.ok(&d, NOW + 2 * MIN);
+    let r = b.ok(&d, NOW + 3 * MIN);
+    assert!(r.changed && r.same_names == ["업무"], "{r:?}");
+    settle(&mut [&mut a, &mut b], &d, NOW + 4 * MIN);
+    let t = a.tasks();
+    assert_eq!(t[&a1].0, "tasks");
+    assert_eq!(t[&b1].0, "tasks");
+    assert_eq!(a.store().lists.len(), 3, "two 업무 lists stay two");
+    assert!(names(&d).contains(&format!("todo/lists/{w}.json")) && names(&d).contains(&format!("todo/lists/{w2}.json")));
+    // No change: one request (the list).
+    let calls = d.0.borrow().calls;
+    let r = a.ok(&d, NOW + 5 * MIN);
+    assert_eq!((r.up, r.down, d.0.borrow().calls - calls), (0, 0, 1));
+}
+
+#[test]
+fn edits_on_both_sides_merge_by_field_and_losers_are_kept() {
+    let d = Fake::new();
+    let (mut a, mut b) = (Pc::new(), Pc::new());
+    let x = a.add(None, "x", NOW);
+    let y = a.add(None, "y", NOW);
+    settle(&mut [&mut a, &mut b], &d, NOW + MIN);
+    edit(&a, &x, Change { title: Some("x by a".into()), ..Change::default() }, NOW + 2 * MIN);
+    edit(&b, &x, Change { note: Some("note by b".into()), ..Change::default() }, NOW + 3 * MIN);
+    edit(&a, &y, Change { title: Some("y by a".into()), ..Change::default() }, NOW + 2 * MIN);
+    edit(&b, &y, Change { title: Some("y by b".into()), ..Change::default() }, NOW + 4 * MIN);
+    a.ok(&d, NOW + 5 * MIN);
+    let r = b.ok(&d, NOW + 6 * MIN);
+    assert_eq!(r.aside.len(), 1, "{r:?}");
+    settle(&mut [&mut a, &mut b], &d, NOW + 7 * MIN);
+    let t = a.tasks();
+    assert_eq!((t[&x].1.as_str(), t[&x].2.as_str()), ("x by a", "note by b"));
+    assert_eq!(t[&y].1, "y by b");
+    // The losing title is kept on the PC that merged it.
+    let kept = std::fs::read_dir(b.roots.trash().join("conflicts")).unwrap().flatten().map(|e| std::fs::read_to_string(e.path()).unwrap()).collect::<String>();
+    assert!(kept.contains("y by a"));
+}
+
+#[test]
+fn delete_against_edit_keeps_the_task_and_a_plain_delete_travels() {
+    let d = Fake::new();
+    let (mut a, mut b) = (Pc::new(), Pc::new());
+    let x = a.add(None, "x", NOW);
+    let y = a.add(None, "y", NOW);
+    let z = a.add(None, "z", NOW);
+    settle(&mut [&mut a, &mut b], &d, NOW + MIN);
+    a.store().delete(&x, NOW + 2 * MIN).unwrap();
+    a.store().delete(&y, NOW + 2 * MIN).unwrap();
+    edit(&b, &x, Change { title: Some("x edited".into()), ..Change::default() }, NOW + 3 * MIN);
+    a.ok(&d, NOW + 4 * MIN);
+    b.ok(&d, NOW + 5 * MIN);
+    settle(&mut [&mut a, &mut b], &d, NOW + 6 * MIN);
+    let t = a.tasks();
+    assert_eq!(t[&x].1, "x edited");
+    assert!(!t.contains_key(&y) && t.contains_key(&z));
+    assert_eq!(b.trash(), [y].into());
+}
+
+#[test]
+fn a_move_between_lists_travels_with_an_edit() {
+    let d = Fake::new();
+    let (mut a, mut b) = (Pc::new(), Pc::new());
+    let x = a.add(None, "x", NOW);
+    let w = a.store().list_add("work", None, NOW).unwrap();
+    settle(&mut [&mut a, &mut b], &d, NOW + MIN);
+    a.store().move_to(&x, &w, NOW + 2 * MIN).unwrap();
+    edit(&b, &x, Change { note: Some("n".into()), ..Change::default() }, NOW + 3 * MIN);
+    settle(&mut [&mut a, &mut b], &d, NOW + 4 * MIN);
+    let t = b.tasks();
+    assert_eq!((t[&x].0.as_str(), t[&x].2.as_str()), (w.as_str(), "n"));
+    assert_eq!(t.len(), 1);
+}
+
+fn daily(pc: &Pc, title: &str, due: &str, now: i64) -> String {
+    let rule = glasslet_cal_core::rule::Rule::parse("FREQ=DAILY").unwrap();
+    let rep = glasslet_todo_core::Repeat::new(&rule, glasslet_todo_core::RepeatFrom::Due, None);
+    pc.store().create(None, NewTask { title: title.into(), due: Due::parse(due), repeat: Some(rep), ..NewTask::default() }, now).unwrap()
+}
+
+#[test]
+fn repeats_and_their_history_travel_and_an_undone_stays_undone() {
+    let d = Fake::new();
+    let (mut a, mut b) = (Pc::new(), Pc::new());
+    let r = daily(&a, "water", "2026-11-28", NOW);
+    settle(&mut [&mut a, &mut b], &d, NOW + MIN);
+    assert!(a.store().done(&r, Expect::Any, NOW + 2 * MIN).unwrap());
+    settle(&mut [&mut a, &mut b], &d, NOW + 3 * MIN);
+    let due = |pc: &Pc| pc.store().get(&r).unwrap().due.unwrap().text();
+    assert_ne!(due(&a), "2026-11-28");
+    assert_eq!(due(&b), due(&a));
+    let hist = |pc: &Pc| pc.store().lists.iter().flat_map(|e| e.done.iter().flat_map(|d| d.data.history.iter().map(|h| h.id.clone()))).collect::<Vec<_>>();
+    assert_eq!(hist(&b), [format!("{r}@2026-11-28")]);
+    // b takes it back: the row goes everywhere, the due stays back.
+    assert!(b.store().undone(&format!("{r}@2026-11-28"), Expect::Any, NOW + 4 * MIN).unwrap());
+    settle(&mut [&mut a, &mut b], &d, NOW + 5 * MIN);
+    assert_eq!(due(&a), "2026-11-28");
+    assert!(hist(&a).is_empty());
+}
+
+#[test]
+fn the_trash_travels_purges_travel_and_a_lost_trash_is_not_a_purge() {
+    let d = Fake::new();
+    let (mut a, mut b) = (Pc::new(), Pc::new());
+    let x = a.add(None, "x", NOW);
+    let y = a.add(None, "y", NOW);
+    let z = a.add(None, "z", NOW);
+    let w = a.store().list_add("work", None, NOW).unwrap();
+    a.store().delete(&x, NOW).unwrap();
+    a.store().delete(&y, NOW).unwrap();
+    settle(&mut [&mut a, &mut b], &d, NOW + MIN);
+    assert_eq!(b.trash(), [x.clone(), y.clone()].into());
+    // b's trash folder vanishes (a restore from an old copy): put back.
+    std::fs::remove_dir_all(b.roots.trash()).unwrap();
+    settle(&mut [&mut a, &mut b], &d, NOW + 2 * MIN);
+    assert_eq!(b.trash(), [x.clone(), y.clone()].into());
+    // a purges x, b deletes the list work, then a empties the trash.
+    a.store().purge(&x, NOW + 3 * MIN).unwrap();
+    a.store().purge(&z, NOW + 3 * MIN).unwrap(); // a live one, for good
+    settle(&mut [&mut a, &mut b], &d, NOW + 4 * MIN);
+    assert_eq!(b.trash(), [y.clone()].into());
+    assert!(!b.tasks().contains_key(&z));
+    b.store().list_remove(&w, NOW + 5 * MIN).unwrap();
+    settle(&mut [&mut a, &mut b], &d, NOW + 6 * MIN);
+    assert_eq!(a.store().trash_lists.len(), 1);
+    a.store().empty_trash(NOW + 7 * MIN).unwrap();
+    settle(&mut [&mut a, &mut b], &d, NOW + 8 * MIN);
+    let s = b.store();
+    assert!(s.trash.is_empty() && s.trash_lists.is_empty(), "{:?}", s.trash_lists);
+    // What went is in b's backups.
+    assert!(b.everything().contains("\"y\""));
+}
+
+#[test]
+fn a_deleted_list_comes_back_when_another_pc_edited_it() {
+    let d = Fake::new();
+    let (mut a, mut b) = (Pc::new(), Pc::new());
+    let w = a.store().list_add("work", None, NOW).unwrap();
+    let x = a.add(Some(&w), "x", NOW);
+    settle(&mut [&mut a, &mut b], &d, NOW + MIN);
+    a.store().list_remove(&w, NOW + 2 * MIN).unwrap();
+    edit(&b, &x, Change { title: Some("x edited".into()), ..Change::default() }, NOW + 3 * MIN);
+    a.ok(&d, NOW + 4 * MIN);
+    let r = b.ok(&d, NOW + 5 * MIN);
+    assert_eq!(r.restored_lists, std::slice::from_ref(&w));
+    settle(&mut [&mut a, &mut b], &d, NOW + 6 * MIN);
+    assert!(a.store().list(&w).is_some() && a.store().trash_lists.is_empty());
+    assert_eq!(a.tasks()[&x].1, "x edited");
+}
+
+#[test]
+fn a_crash_at_any_request_converges_and_loses_nothing() {
+    for k in 1..40 {
+        let d = Fake::new();
+        let (mut a, mut b) = (Pc::new(), Pc::new());
+        let x = a.add(None, "x", NOW);
+        let y = a.add(None, "y", NOW);
+        let w = a.store().list_add("work", None, NOW).unwrap();
+        settle(&mut [&mut a, &mut b], &d, NOW + MIN);
+        edit(&a, &x, Change { title: Some("x by a".into()), ..Change::default() }, NOW + 2 * MIN);
+        a.store().move_to(&y, &w, NOW + 2 * MIN).unwrap();
+        let n1 = a.add(None, "new on a", NOW + 2 * MIN);
+        b.store().delete(&x, NOW + 3 * MIN).unwrap();
+        let n2 = b.add(Some(&w), "new on b", NOW + 3 * MIN);
+        a.ok(&d, NOW + 4 * MIN);
+        let start = d.0.borrow().calls;
+        d.0.borrow_mut().fail_at = Some(start + k);
+        let r = b.sync(&d, NOW + 5 * MIN);
+        d.0.borrow_mut().fail_at = None;
+        let cut = !r.ok();
+        settle(&mut [&mut a, &mut b], &d, NOW + 6 * MIN);
+        let t = a.tasks();
+        assert_eq!(t[&x].1, "x by a", "k={k}");
+        assert_eq!(t[&y].0, w);
+        assert!(t.contains_key(&n1) && t.contains_key(&n2), "k={k}");
+        if !cut {
+            break;
+        }
+    }
+}
+
+#[test]
+fn a_crash_while_writing_this_pc_converges() {
+    for n in 0..6 {
+        let d = Fake::new();
+        let (mut a, mut b) = (Pc::new(), Pc::new());
+        let x = a.add(None, "x", NOW);
+        let w = a.store().list_add("work", None, NOW).unwrap();
+        let y = a.add(Some(&w), "y", NOW);
+        settle(&mut [&mut a, &mut b], &d, NOW + MIN);
+        a.store().move_to(&x, &w, NOW + 2 * MIN).unwrap();
+        a.store().delete(&y, NOW + 2 * MIN).unwrap();
+        a.ok(&d, NOW + 3 * MIN);
+        let mut o = b.opts(NOW + 4 * MIN);
+        o.crash_after = Some(n);
+        b.sync_with(&mut d.clone(), o);
+        // Never a hole: x is somewhere on b.
+        assert!(b.tasks().contains_key(&x), "n={n}");
+        settle(&mut [&mut a, &mut b], &d, NOW + 5 * MIN);
+        assert_eq!(b.tasks()[&x].0, w);
+        assert_eq!(b.trash(), [y].into());
+    }
+}
+
+/// A Drive that runs `hook` once, right after the first `get` (between a
+/// sync's last check and its upload), and checks Todo's lock is free on
+/// every request.
+struct Spy<'a> {
+    inner: Fake,
+    hook: Option<Box<dyn FnMut() + 'a>>,
+    lock: Option<PathBuf>,
+    held: Rc<Cell<usize>>,
+}
+
+impl Spy<'_> {
+    fn check(&self) {
+        if let Some(dir) = &self.lock {
+            match glasslet_shell::paths::DirLock::try_acquire_for(dir, Duration::from_millis(0)) {
+                Ok(Some(_)) => {}
+                _ => self.held.set(self.held.get() + 1),
+            }
+        }
+    }
+}
+
+impl Remote for Spy<'_> {
+    fn list(&mut self) -> Result<Vec<RFile>, NetError> {
+        self.check();
+        self.inner.list()
+    }
+    fn get(&mut self, id: &str) -> Result<Option<RFile>, NetError> {
+        self.check();
+        let r = self.inner.get(id);
+        if let Some(mut h) = self.hook.take() {
+            h();
+        }
+        r
+    }
+    fn download(&mut self, id: &str) -> Result<String, NetError> {
+        self.check();
+        self.inner.download(id)
+    }
+    fn create(&mut self, name: &str, props: &BTreeMap<String, String>, content: &str) -> Result<RFile, NetError> {
+        self.check();
+        self.inner.create(name, props, content)
+    }
+    fn update(&mut self, id: &str, name: Option<&str>, props: &BTreeMap<String, Option<String>>, content: Option<&str>) -> Result<RFile, NetError> {
+        self.check();
+        self.inner.update(id, name, props, content)
+    }
+    fn delete(&mut self, id: &str) -> Result<(), NetError> {
+        self.check();
+        self.inner.delete(id)
+    }
+}
+
+#[test]
+fn an_upload_overwritten_right_after_is_noticed_and_the_edit_survives() {
+    let d = Fake::new();
+    let (mut a, mut b) = (Pc::new(), Pc::new());
+    let x = a.add(None, "x", NOW);
+    let y = a.add(None, "y", NOW);
+    settle(&mut [&mut a, &mut b], &d, NOW + MIN);
+    edit(&a, &x, Change { title: Some("x by a".into()), ..Change::default() }, NOW + 2 * MIN);
+    edit(&b, &y, Change { note: Some("y note by b".into()), ..Change::default() }, NOW + 3 * MIN);
+    {
+        let d2 = d.clone();
+        let a_ref = &mut a;
+        // b checks tasks.json, then a uploads its edit, then b overwrites it.
+        let mut spy = Spy { inner: d.clone(), hook: Some(Box::new(move || assert!(a_ref.sync(&d2, NOW + 4 * MIN).ok()))), lock: None, held: Rc::default() };
+        let o = b.opts(NOW + 5 * MIN);
+        let r = b.sync_with(&mut spy, o);
+        assert!(r.ok(), "{r:?}");
+    }
+    // Drive now has b's text without a's edit; a notices by the generations.
+    let on_drive = d.0.borrow().files.values().find(|(f, _)| f.name == "todo/lists/tasks.json").unwrap().1.clone();
+    assert!(!on_drive.contains("x by a") && on_drive.contains("y note by b"), "the race did not happen");
+    assert!(a.tasks()[&x].1 == "x by a");
+    let r = a.ok(&d, NOW + 6 * MIN);
+    assert!(r.up > 0, "a uploads its edit again: {r:?}");
+    settle(&mut [&mut a, &mut b], &d, NOW + 6 * MIN);
+    let t = b.tasks();
+    assert_eq!(t[&x].1, "x by a");
+    assert_eq!(t[&y].2, "y note by b");
+}
+
+#[test]
+fn todo_s_lock_is_never_held_during_a_request() {
+    let d = Fake::new();
+    let (mut a, mut b) = (Pc::new(), Pc::new());
+    a.add(None, "x", NOW);
+    b.add(None, "y", NOW);
+    a.ok(&d, NOW + MIN);
+    let held = Rc::new(Cell::new(0));
+    let mut spy = Spy { inner: d.clone(), hook: None, lock: Some(b.roots.state.clone()), held: held.clone() };
+    let o = b.opts(NOW + 2 * MIN);
+    assert!(b.sync_with(&mut spy, o).ok());
+    assert_eq!(held.get(), 0);
+    // And a Clock "done" during a sync is not kept waiting (0.4 s).
+    let id = b.tasks().keys().next().unwrap().clone();
+    let mut s = Store::load_all(b.roots.clone()).with_lock_wait(Duration::from_millis(400));
+    assert!(s.done(&id, Expect::Any, NOW + 3 * MIN).is_ok());
+}
+
+#[test]
+fn the_clock_guard_stops_and_warns() {
+    let d = Fake::new();
+    let mut a = Pc::new();
+    a.add(None, "x", NOW);
+    let mut o = a.opts(NOW);
+    o.server_now = Some(NOW - 2 * DAY_MS);
+    let r = a.sync_with(&mut d.clone(), o.clone());
+    assert!(r.clock.is_some() && !r.ok());
+    assert!(names(&d).is_empty(), "nothing uploaded");
+    o.allow_deletes = true; // not waved through
+    assert!(a.sync_with(&mut d.clone(), o.clone()).clock.is_some());
+    o.server_now = Some(NOW - 20 * MIN);
+    let r = a.sync_with(&mut d.clone(), o);
+    assert!(r.ok() && r.clock_warn.is_some());
+    // A Drive file from more than a day in the future: this PC is behind.
+    d.0.borrow_mut().files.values_mut().for_each(|(f, _)| f.modified = glasslet_todo_core::Zone::utc().rfc3339(NOW + 3 * DAY_MS));
+    assert!(a.sync(&d, NOW + MIN).clock.is_some());
+}
+
+#[test]
+fn clocks_a_day_or_a_year_apart_do_not_decide_one_sided_edits() {
+    for skew in [DAY_MS, -DAY_MS, 365 * DAY_MS] {
+        let d = Fake::new();
+        let (mut a, mut b) = (Pc::new(), Pc::new());
+        let x = a.add(None, "x", NOW);
+        let y = a.add(None, "y", NOW);
+        settle(&mut [&mut a, &mut b], &d, NOW + MIN);
+        // b's clock is off (its guard needs Google's clock; none here).
+        edit(&b, &x, Change { title: Some("x by b".into()), ..Change::default() }, NOW + skew);
+        b.store().delete(&y, NOW + skew).unwrap();
+        b.ok(&d, NOW + skew + MIN);
+        a.ok(&d, NOW + 2 * MIN);
+        assert_eq!(a.tasks()[&x].1, "x by b", "skew {skew}");
+        assert!(a.trash().contains(&y));
+    }
+}
+
+#[test]
+fn safety_stops_ask_first_and_go_on_when_allowed() {
+    let d = Fake::new();
+    let (mut a, mut b) = (Pc::new(), Pc::new());
+    let ids: Vec<String> = (0..4).map(|i| a.add(None, &format!("t{i}"), NOW)).collect();
+    settle(&mut [&mut a, &mut b], &d, NOW + MIN);
+    for id in &ids {
+        b.store().delete(id, NOW + 2 * MIN).unwrap();
+    }
+    b.ok(&d, NOW + 3 * MIN);
+    let r = a.sync(&d, NOW + 4 * MIN);
+    assert!(r.blocked.is_some() && r.can_allow && r.to_trash == 4, "{r:?}");
+    assert_eq!(a.tasks().len(), 4, "nothing changed");
+    let mut o = a.opts(NOW + 5 * MIN);
+    o.allow_deletes = true;
+    assert!(a.sync_with(&mut d.clone(), o).ok());
+    assert_eq!(a.trash().len(), 4);
+    // An empty lists/ folder (not mounted): stop.
+    std::fs::remove_dir_all(a.roots.lists()).unwrap();
+    let r = a.sync(&d, NOW + 6 * MIN);
+    assert!(r.blocked.is_some() && r.can_allow);
+}
+
+#[test]
+fn another_account_asks_first() {
+    let d = Fake::new();
+    let mut a = Pc::new();
+    a.add(None, "x", NOW);
+    a.ok(&d, NOW);
+    a.account = "other@example.com".into();
+    let d2 = Fake::new();
+    let r = a.sync(&d2, NOW + MIN);
+    assert!(r.join && !r.can_allow && names(&d2).is_empty());
+    let mut o = a.opts(NOW + 2 * MIN);
+    o.join_account = true;
+    assert!(a.sync_with(&mut d2.clone(), o).ok());
+    assert!(!names(&d2).is_empty());
+}
+
+#[test]
+fn twins_from_two_first_uploads_are_merged_and_marked() {
+    let d = Fake::new();
+    let (mut a, mut b) = (Pc::new(), Pc::new());
+    let x = a.add(None, "x", NOW);
+    let y = b.add(None, "y", NOW);
+    // Both upload first at the same time: two tasks.json on Drive.
+    let mut d1 = Fake::new();
+    a.sync_with(&mut d1, a.opts(NOW + MIN));
+    for (f, t) in d1.0.borrow().files.values() {
+        let props = f.props.clone();
+        d.clone().create(&f.name, &props, t).unwrap();
+    }
+    b.ok(&d, NOW + MIN); // b sees a's docs as live ones: merges
+    // Now plant a twin of tasks.json made by a third PC.
+    let twin_text = d.0.borrow().files.values().find(|(f, _)| f.name == "todo/lists/tasks.json").unwrap().1.clone();
+    let mut l = glasslet_todo_core::List::parse(&twin_text).unwrap();
+    let mut z = l.items[0].clone();
+    z.id = "ZTWIN".into();
+    z.title = "z".into();
+    l.items.push(z);
+    let props: BTreeMap<String, String> = [("k".to_string(), "todo-list".to_string())].into();
+    d.clone().create("todo/lists/tasks.json", &props, &l.to_text()).unwrap();
+    let r = b.ok(&d, NOW + 2 * MIN);
+    assert!(r.ok());
+    let dups = d.0.borrow().files.values().filter(|(f, _)| f.props.contains_key("dup")).count();
+    assert_eq!(dups, 1);
+    a.st = State::default(); // a tracked another file: starts over, no base
+    settle(&mut [&mut a, &mut b], &d, NOW + 3 * MIN);
+    let t = a.tasks();
+    assert!(t.contains_key(&x) && t.contains_key(&y) && t.contains_key("ZTWIN"));
+    assert!(a.store().trash_lists.is_empty());
+}
+
+#[test]
+fn a_frozen_list_is_left_alone_and_others_sync() {
+    let d = Fake::new();
+    let (mut a, mut b) = (Pc::new(), Pc::new());
+    let w = a.store().list_add("work", None, NOW).unwrap();
+    a.add(Some(&w), "w1", NOW);
+    let x = a.add(None, "x", NOW);
+    settle(&mut [&mut a, &mut b], &d, NOW + MIN);
+    // A newer Glasslet writes work as v2 on Drive.
+    let name = format!("todo/lists/{w}.json");
+    let (id, text) = d.0.borrow().files.values().find(|(f, _)| f.name == name).map(|(f, t)| (f.id.clone(), t.clone())).unwrap();
+    let newer = text.replace("\"v\": 1", "\"v\": 2");
+    d.clone().update(&id, None, &BTreeMap::new(), Some(&newer)).unwrap();
+    edit(&a, &x, Change { title: Some("x2".into()), ..Change::default() }, NOW + 2 * MIN);
+    a.ok(&d, NOW + 3 * MIN);
+    let r = b.ok(&d, NOW + 4 * MIN);
+    assert_eq!(r.frozen.len(), 1);
+    assert_eq!(b.tasks()[&x].1, "x2");
+    assert!(std::fs::read_to_string(b.roots.list_file(&w)).unwrap().contains("\"v\": 1"), "b's own file untouched");
+    assert_eq!(d.0.borrow().files[&id].1, newer, "Drive's untouched");
+}
+
+#[test]
+fn conflict_copies_of_a_sync_program_stay_and_are_not_uploaded() {
+    let d = Fake::new();
+    let mut a = Pc::new();
+    a.add(None, "x", NOW);
+    let copy = a.roots.lists().join("tasks.sync-conflict-20261130-101010-ABCDEFG.json");
+    std::fs::write(&copy, std::fs::read_to_string(a.roots.list_file("tasks")).unwrap()).unwrap();
+    std::fs::write(a.roots.lists().join(".syncthing.tasks.json.tmp"), "half").unwrap();
+    a.ok(&d, NOW + MIN);
+    assert!(copy.exists());
+    assert_eq!(names(&d), ["todo/lists/tasks.json".to_string(), "todo/trash.json".to_string()].into());
+}
+
+#[test]
+fn reminders_are_written_after_a_pull() {
+    let d = Fake::new();
+    let (mut a, mut b) = (Pc::new(), Pc::new());
+    a.ok(&d, NOW);
+    let due = Due::parse(&glasslet_todo_core::Zone::system().rfc3339(NOW + DAY_MS)[..16]);
+    b.store().create(None, NewTask { title: "call".into(), due, remind: Remind::parse("0m"), ..NewTask::default() }, NOW).unwrap();
+    b.ok(&d, NOW + MIN);
+    let file = a.roots.reminders.join("todo.json");
+    assert!(!std::fs::read_to_string(&file).unwrap_or_default().contains("call"));
+    a.ok(&d, NOW + 2 * MIN);
+    assert!(std::fs::read_to_string(&file).unwrap().contains("call"));
+}
+
+#[test]
+fn three_pcs_and_a_lost_state_meet_without_losing_anything() {
+    let d = Fake::new();
+    let (mut a, mut b, mut c) = (Pc::new(), Pc::new(), Pc::new());
+    let mut titles = Vec::new();
+    for (i, pc) in [&a, &b, &c].iter().enumerate() {
+        for j in 0..3 {
+            let t = format!("pc{i} task{j}");
+            pc.add(None, &t, NOW + i as i64);
+            titles.push(t);
+        }
+    }
+    settle(&mut [&mut a, &mut b, &mut c], &d, NOW + MIN);
+    let ids: Vec<String> = a.tasks().keys().cloned().collect();
+    edit(&a, &ids[0], Change { title: Some("edit a".into()), ..Change::default() }, NOW + 2 * MIN);
+    edit(&b, &ids[0], Change { title: Some("edit b".into()), ..Change::default() }, NOW + 3 * MIN);
+    c.store().delete(&ids[1], NOW + 2 * MIN).unwrap();
+    edit(&b, &ids[1], Change { note: Some("b note".into()), ..Change::default() }, NOW + 3 * MIN);
+    // c loses its sync state (a new PC from a backup).
+    let _ = std::fs::remove_dir_all(&c.dir);
+    c.st = State::default();
+    settle(&mut [&mut a, &mut b, &mut c], &d, NOW + 4 * MIN);
+    assert_eq!(a.tasks().len(), 9);
+    assert_eq!(a.tasks()[&ids[0]].1, "edit b");
+    assert_eq!(a.tasks()[&ids[1]].2, "b note");
+    let all = format!("{}{}{}", a.everything(), b.everything(), c.everything());
+    for t in titles.iter().chain(["edit a".to_string()].iter()) {
+        assert!(all.contains(t.as_str()), "{t} lost");
+    }
+}
+
+#[test]
+fn memo_and_todo_share_drive_without_touching_each_other() {
+    let d = Fake::new();
+    let mut a = Pc::new();
+    a.add(None, "x", NOW);
+    // A memo document already there.
+    let props: BTreeMap<String, String> = [("k".to_string(), "memo".to_string())].into();
+    d.clone().create("note.md", &props, "# memo").unwrap();
+    a.ok(&d, NOW);
+    let before: BTreeMap<String, String> = d.0.borrow().files.values().map(|(f, t)| (f.name.clone(), t.clone())).collect();
+    assert_eq!(before["note.md"], "# memo");
+    // Memo's engine over the same Drive with an empty folder: Todo's stay.
+    let memo = a.base.join("memo");
+    std::fs::create_dir_all(&memo).unwrap();
+    let mut st = glasslet_memo_sync::State::default();
+    let mut save = |_: &glasslet_memo_sync::State| {};
+    let r = glasslet_memo_sync::engine::sync(&memo, &mut st, &mut save, &mut d.clone(), &glasslet_memo_sync::Opts { allow_deletes: false, now: NOW, account: "me@example.com".into() });
+    assert!(r.errors.is_empty(), "{:?}", r.errors);
+    for (f, t) in d.0.borrow().files.values().filter(|(f, _)| f.name.starts_with("todo/")) {
+        assert_eq!(&before[&f.name], t);
+        assert!(!f.props.contains_key("gone"));
+    }
+    // And Todo's sync again changes nothing of Memo's.
+    a.add(None, "y", NOW + MIN);
+    a.ok(&d, NOW + MIN);
+    assert!(d.0.borrow().files.values().any(|(f, t)| f.name == "note.md" && t == "# memo" && !f.props.contains_key("gone")));
+}
+
+#[test]
+fn backups_never_overwrite_an_earlier_copy() {
+    let root = std::env::temp_dir().join(format!("glasslet-todo-backup-{}", glasslet_shell::id::new()));
+    let data = root.join("data");
+    let f = data.join("lists/tasks.json");
+    let a = crate::backup::keep(&root.join("b"), &data, &f, "one", NOW).unwrap();
+    let b = crate::backup::keep(&root.join("b"), &data, &f, "two", NOW + 1000).unwrap();
+    let c = crate::backup::keep(&root.join("b"), &data, &f, "one", NOW + 2000).unwrap();
+    assert_ne!(a, b);
+    assert_eq!(a, c, "the same content once");
+    assert_eq!(std::fs::read_to_string(&a).unwrap(), "one");
+    assert_eq!(crate::backup::list(&root.join("b")).len(), 2);
+    let _ = std::fs::remove_dir_all(root);
+}

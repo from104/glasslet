@@ -124,7 +124,6 @@ pub struct App {
     pub quick_alt: Option<usize>,
     pub quick_no_default: bool,
     pub side_edit: String,
-    pub focused: bool,
 }
 
 impl App {
@@ -1545,8 +1544,10 @@ fn quick_done(app: &Shared, ok: bool) {
                 let _ = app.borrow_mut().store.reorder(&id, Place::Bottom, now);
             }
             let mut undo = vec![Op::Delete(id.clone())];
+            let mut redo: Vec<Op> = undo_extra.iter().filter_map(|op| if let Op::ListRemove(l) = op { Some(Op::ListRestore(l.clone())) } else { None }).collect();
+            redo.push(Op::Restore(id.clone()));
             undo.extend(undo_extra);
-            app.borrow_mut().push_step(Step { undo, redo: vec![Op::Restore(id.clone())] });
+            app.borrow_mut().push_step(Step { undo, redo });
             {
                 let mut a = app.borrow_mut();
                 a.fresh.insert(id.clone());
@@ -1642,12 +1643,6 @@ fn search_end(app: &Shared) {
 fn key(app: &Shared, k: &str) -> bool {
     if std::env::var_os("GLASSLET_DEBUG_KEYS").is_some() {
         eprintln!("glasslet-todo: key {k:?}");
-        let w = app.borrow().ui.as_weak();
-        slint::Timer::single_shot(Duration::from_millis(300), move || {
-            if let Some(ui) = w.upgrade() {
-                eprintln!("  popup {} menu {} dp {}", ui.get_popup_open(), ui.get_menu_open(), ui.get_dp_open());
-            }
-        });
     }
     // V: arrows move the task, Enter or Esc end.
     if app.borrow().moving.is_some() {
@@ -2044,6 +2039,16 @@ fn wire(app: &Shared) {
             }
             "new-list" => start_list_edit(&app, "+new"),
             "search" => search_start(&app),
+            "list-menu" => {
+                let l = match &app.borrow().at {
+                    Where::List(l) => Some(l.clone()),
+                    _ => None,
+                };
+                match l {
+                    Some(l) => side_menu(&app, &format!("l:{l}"), Some((260.0, 90.0))),
+                    None => app.borrow_mut().toast(t("Open a list first (G)"), 0, ""),
+                }
+            }
             "trash" | "settings" | "help" => pages::show(&app, &id),
             "quit" => quit(&app),
             _ => {}
@@ -2060,7 +2065,14 @@ fn wire(app: &Shared) {
     on!(on_list_scrolled, |app, _y| { view::render(&app) });
     on!(on_row_pick, |app, id, c, s| { pick(&app, &id, c, s) });
     on!(on_row_act, |app, a0, id| { row_act(&app, &a0, &id) });
-    on!(on_row_menu, |app, _id, x, y| { row_menu(&app, Some((x, y))) });
+    on!(on_row_menu, |app, id, x, y| {
+        // A right click on a picked row acts on the whole selection (UI-CHECKLIST §2).
+        let picked = app.borrow().sel.contains(id.as_str());
+        if !picked {
+            set_cursor(&app, &id, false);
+        }
+        row_menu(&app, Some((x, y)))
+    });
     on!(on_detail_edit, |app, f, _v| { detail_edit(&app, &f) });
     on!(on_detail_act, |app, a0| { detail_act(&app, &a0) });
     on!(on_dp_step, |app, n| {
@@ -2270,7 +2282,6 @@ fn main() -> Result<(), slint::PlatformError> {
             quick_alt: None,
             quick_no_default: false,
             side_edit: String::new(),
-            focused: true,
         })
     });
     wire(&app);

@@ -208,7 +208,7 @@ export component TodoWindow inherits Window {
         keys := FocusScope {
             capture-key-pressed(e) => {
                 if (e.modifiers.alt && !e.modifiers.control && e.text.to-lowercase() == "d") { root.key("look"); return accept; }
-                if (e.modifiers.control && !e.modifiers.alt && e.text.to-lowercase() == "z" && !quick-field.has-focus && !d-title-field.focused && !d-note-field.focused && !d-tags-field.focused) { root.key("undo"); return accept; }
+                if (e.modifiers.control && !e.modifiers.alt && e.text.to-lowercase() == "z" && !quick-field.has-focus && !d-title-field.focused && !d-note-field.focused && !d-tags-field.focused && !search.focused && !side-field.has-focus) { root.key("undo"); return accept; }
                 reject
             }
             key-pressed(e) => {
@@ -359,7 +359,12 @@ export component TodoWindow inherits Window {
 
                 // The narrow window: views and lists as one row of chips.
                 if root.narrow && root.page == "": Flickable {
+                    // Fades in when the window narrows (a mode, not a pop-up).
+                    property <bool> shown;
+                    init => { self.shown = true; }
                     height: 30px;
+                    opacity: self.shown ? 1 : 0;
+                    animate opacity { duration: Motion.pop; }
                     content-width: chips.preferred-width;
                     chips := HorizontalLayout {
                         spacing: 5px;
@@ -391,8 +396,11 @@ export component TodoWindow inherits Window {
                         animate width { duration: Motion.move; easing: Ease.both; }
                         clip: true;
                         visible: self.width > 1px;
+                        Rectangle {
+                          height: parent.height - 38px;
+                          y: 0;
+                          clip: true;
                         sf := Flickable {
-                            height: parent.height - 36px;
                             Rectangle {
                                 // The current item's band slides (§11).
                                 x: 0;
@@ -419,11 +427,14 @@ export component TodoWindow inherits Window {
                                 }
                             }
                         }
+                        }
                         // + 목록, or the name field (new list or rename).
                         Rectangle {
                             y: root.side-edit-id != "" && root.side-edit-id != "+new" ? root.side-band-y + sf.content-y : parent.height - 34px;
                             height: 32px;
-                            visible: root.side-edit-id != "";
+                            opacity: root.side-edit-id != "" ? 1 : 0;
+                            animate opacity { duration: Motion.pop; }
+                            visible: self.opacity > 0.01;
                             border-radius: 9px;
                             background: Look.well(0.2);
                             border-width: 1px;
@@ -444,7 +455,10 @@ export component TodoWindow inherits Window {
                                 }
                             }
                         }
-                        if root.side-edit-id == "": SheetButton {
+                        SheetButton {
+                            opacity: root.side-edit-id == "" ? 1 : 0;
+                            animate opacity { duration: Motion.pop; }
+                            visible: self.opacity > 0.01;
                             y: parent.height - 34px;
                             width: parent.width;
                             text: "+ " + @tr("List");
@@ -558,7 +572,7 @@ export component TodoWindow inherits Window {
                                     pick(c, s) => { root.close-popups(); root.row-pick(r.id, c, s); keys.focus(); }
                                     open => { root.row-act("open", r.id); }
                                     check => { root.row-act("check", r.id); }
-                                    menu(x, y) => { root.row-pick(r.id, false, false); root.row-menu(r.id, self.absolute-position.x + x, self.absolute-position.y + y); }
+                                    menu(x, y) => { root.close-popups(); root.row-menu(r.id, self.absolute-position.x + x, self.absolute-position.y + y); keys.focus(); }
                                     act(a) => { root.row-act(a, r.id); }
                                 }
                             }
@@ -675,7 +689,10 @@ export component TodoWindow inherits Window {
                                 accent: root.tint.accent;
                                 clicked => { root.detail-act("due"); }
                             }
-                            if root.d-due-on: FieldChip {
+                            FieldChip {
+                                opacity: root.d-due-on ? 1 : 0;
+                                animate opacity { duration: Motion.pop; }
+                                visible: self.opacity > 0.01;
                                 icon: TodoIcons.clock;
                                 text: root.d-time;
                                 spoken: @tr("Time") + ", " + root.d-time;
@@ -864,6 +881,7 @@ export component TodoWindow inherits Window {
                 items: [
                     { id: "add", icon: Icons.add, label: @tr("New task"), key: "N" },
                     { id: "new-list", icon: TodoIcons.all, label: @tr("New list"), key: "" },
+                    { id: "list-menu", icon: Icons.more-vert, label: @tr("This list…"), key: "" },
                     { id: "search", icon: Icons.search, label: @tr("Search"), key: "/" },
                     { id: "trash", icon: Icons.delete, label: @tr("Trash"), key: "", group: true },
                     { id: "settings", icon: Icons.settings, label: @tr("Settings"), key: "Ctrl+," },

@@ -215,7 +215,7 @@ pub fn build(app: &mut App) -> Vec<Built> {
     if let Some(q) = app.search.clone() {
         let hits = app.store.search_in(&q, now, &mut app.search_index);
         let mut done_head = false;
-        for h in hits.iter().take(500) {
+        for h in hits.iter() {
             if h.done && !done_head {
                 out.push(plain(1, "h:done", t("Finished")));
                 done_head = true;
@@ -239,7 +239,7 @@ pub fn build(app: &mut App) -> Vec<Built> {
                 let mut h = plain(1, &format!("h:{:?}", g.head), &head_text(app, &g.head, today));
                 h.row.overdue = g.head == Head::Overdue;
                 out.push(h);
-                for r in g.rows.iter().take(2000) {
+                for r in g.rows.iter() {
                     if let Some(b) = row_built(app, *r, today, now) {
                         out.push(b);
                     }
@@ -268,7 +268,7 @@ pub fn build(app: &mut App) -> Vec<Built> {
                 g.row.spoken = format!("{}, {}", g.row.title, if open_done { t("open") } else { t("closed") }).into();
                 out.push(g);
                 if open_done {
-                    for r in done.iter().take(2000) {
+                    for r in done.iter() {
                         if let Some(b) = row_built(app, *r, today, now) {
                             out.push(b);
                         }

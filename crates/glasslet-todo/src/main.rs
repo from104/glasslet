@@ -2196,11 +2196,8 @@ fn show(app: &Shared) {
     if !ui.window().is_visible() {
         let _ = ui.show();
     }
-    use slint::winit_030::WinitWindowAccessor;
-    ui.window().with_winit_window(|w| {
-        w.set_minimized(false);
-        w.focus_window();
-    });
+    ui.window().set_minimized(false);
+    glasslet_shell::native::focus(ui.window());
 }
 
 fn remember_window(app: &Shared) {
@@ -2237,8 +2234,7 @@ fn quit_now(app: &Shared) {
 }
 
 fn apply_on_top(w: &slint::Window, on: bool) {
-    use slint::winit_030::{WinitWindowAccessor, winit::window::WindowLevel};
-    w.with_winit_window(|w| w.set_window_level(if on { WindowLevel::AlwaysOnTop } else { WindowLevel::Normal }));
+    glasslet_shell::native::set_on_top(w, on);
 }
 
 fn confirm_chose(app: &Shared, yes: bool) {
@@ -2331,8 +2327,7 @@ fn wire(app: &Shared) {
                 a.win.save(&a.roots.state);
             }
             "minimize" => {
-                use slint::winit_030::WinitWindowAccessor;
-                app.borrow().ui.window().with_winit_window(|w| w.set_minimized(true));
+                app.borrow().ui.window().set_minimized(true);
             }
             "close" => quit(&app),
             _ => {}
@@ -2465,16 +2460,13 @@ fn wire(app: &Shared) {
     // Sticky keys reach Slint (UX §3); pop-ups close when focus goes (§1);
     // a regained focus reads changed files at once (§13.2).
     {
-        use slint::winit_030::WinitWindowAccessor;
-        use slint::winit_030::winit::event::WindowEvent;
-        let mut mods = glasslet_shell::window::OsModifiers::default();
+        use glasslet_shell::native::Event;
         let up = up.clone();
-        ui.window().on_winit_window_event(move |win, ev| {
-            mods.handle(win, ev);
-            if let WindowEvent::Focused(f) = ev
+        glasslet_shell::native::on_event(ui.window(), move |_, ev| {
+            if let Event::Focused(f) = *ev
                 && let Some(app) = up()
             {
-                if !*f {
+                if !f {
                     let _ = app.borrow().ui.invoke_close_popups();
                 } else {
                     let w = Rc::downgrade(&app);
@@ -2485,7 +2477,7 @@ fn wire(app: &Shared) {
                     });
                 }
             }
-            slint::winit_030::EventResult::Propagate
+            false
         });
     }
     ui.window().on_close_requested({
@@ -2647,9 +2639,8 @@ fn main() -> Result<(), slint::PlatformError> {
         let on_top = app.borrow().win.on_top;
         slint::Timer::single_shot(Duration::from_millis(30), move || {
             if let Some(ui) = weak.upgrade() {
-                use slint::winit_030::WinitWindowAccessor;
-                ui.window().with_winit_window(glasslet_shell::window::kde_blur_behind);
-                ui.window().with_winit_window(glasslet_shell::window::x11_keep_contents);
+                glasslet_shell::window::kde_blur_behind(ui.window());
+                glasslet_shell::window::x11_keep_contents(ui.window());
                 apply_on_top(ui.window(), on_top);
                 if let Some(p) = pos {
                     glasslet_shell::window::restore_position(ui.window(), p);

@@ -914,17 +914,14 @@ impl App {
 
     /// Always on top (X11, Windows, macOS; Wayland has no such request).
     fn apply_window(&mut self, ui: &AppWindow) {
-        use slint::winit_030::{WinitWindowAccessor, winit::window::WindowLevel};
         let want = self.prefs.always_on_top;
         if self.on_top_applied != Some(want) {
-            let done = ui.window().with_winit_window(|w| {
-                w.set_window_level(if want { WindowLevel::AlwaysOnTop } else { WindowLevel::Normal });
-            });
             // Before the window exists there is nothing to set yet.
-            if done.is_some() {
+            if glasslet_shell::native::exists(ui.window()) {
+                glasslet_shell::native::set_on_top(ui.window(), want);
                 self.on_top_applied = Some(want);
-                ui.window().with_winit_window(kde_blur_behind);
-                ui.window().with_winit_window(x11_keep_contents);
+                kde_blur_behind(ui.window());
+                x11_keep_contents(ui.window());
                 apply_size_limits(ui);
                 #[cfg(windows)]
                 if glasslet_shell::window::live_resize::install(ui.window(), {
@@ -2582,14 +2579,10 @@ fn doc_rows(app: &App, page: &str) -> (String, Vec<DocRow>) {
 
 fn main() -> Result<(), slint::PlatformError> {
     choose_display_server();
-    // See-through glass needs a window with alpha: the OpenGL renderer has
-    // it, the software one (no GPU, opaque) is the fallback.
-    // SLINT_BACKEND still overrides both.
-    if std::env::var_os("SLINT_BACKEND").is_none()
-        && slint::BackendSelector::new().backend_name("winit".into()).renderer_name("femtovg".into()).select().is_err()
-    {
-        let _ = slint::BackendSelector::new().backend_name("winit".into()).renderer_name("software".into()).select();
-    }
+    // Qt on Linux; else see-through glass needs a window with alpha: the
+    // OpenGL renderer has it, the software one (no GPU, opaque) is the
+    // fallback. SLINT_BACKEND still overrides.
+    glasslet_shell::window::select_renderer();
     let ui = AppWindow::new()?;
     // Wayland app id / X11 class, so the desktop matches the .desktop file.
     // It needs the platform that AppWindow::new() starts, and must come
@@ -2598,18 +2591,14 @@ fn main() -> Result<(), slint::PlatformError> {
     // The desktop's sticky Ctrl/Alt reach the keys (Slint follows only key
     // presses), and leaving the window closes its pop-ups.
     {
-        use slint::winit_030::WinitWindowAccessor;
-        use slint::winit_030::winit::event::WindowEvent;
         let weak = ui.as_weak();
-        let mut mods = glasslet_shell::window::OsModifiers::default();
-        ui.window().on_winit_window_event(move |w, ev| {
-            mods.handle(w, ev);
-            if matches!(ev, WindowEvent::Focused(false))
+        glasslet_shell::native::on_event(ui.window(), move |_, ev| {
+            if *ev == glasslet_shell::native::Event::Focused(false)
                 && let Some(ui) = weak.upgrade()
             {
                 ui.invoke_close_popups();
             }
-            slint::winit_030::EventResult::Propagate
+            false
         });
     }
     // Light or dark: Calc's own mode and the desktop's choice.
@@ -3013,50 +3002,18 @@ fn main() -> Result<(), slint::PlatformError> {
     });
     ui.on_move_by({
         let weak = ui.as_weak();
-        // Where the window was at our last request, how many requests in a
-        // row left it there, and whether the window manager took over.
-        let state = Rc::new(std::cell::Cell::new((None::<(i32, i32)>, 0u8, false)));
+        let mover = glasslet_shell::drag::Mover::default();
         move |dx, dy, first| {
-            use slint::winit_030::WinitWindowAccessor;
-            use slint::winit_030::winit::dpi::PhysicalPosition;
-            let Some(ui) = weak.upgrade() else { return };
-            if first {
-                state.set((None, 0, false));
+            if let Some(ui) = weak.upgrade() {
+                mover.move_by(ui.window(), dx, dy, first);
             }
-            let (last, stuck, handed) = state.get();
-            if handed {
-                return;
-            }
-            ui.window().with_winit_window(|w| {
-                let k = w.scale_factor();
-                match w.outer_position() {
-                    // X11 / XWayland, Windows, macOS: the app moves the window,
-                    // so the cursor stays its own (a closed hand). Some window
-                    // managers ignore that; after a few unanswered requests the
-                    // window manager moves it instead.
-                    Ok(p) if stuck < 3 => {
-                        let stuck = if last == Some((p.x, p.y)) { stuck + 1 } else { 0 };
-                        state.set((Some((p.x, p.y)), stuck, false));
-                        w.set_outer_position(PhysicalPosition::new(
-                            p.x + (f64::from(dx) * k).round() as i32,
-                            p.y + (f64::from(dy) * k).round() as i32,
-                        ));
-                    }
-                    // Native Wayland cannot place windows: the compositor moves it.
-                    _ => {
-                        state.set((last, stuck, true));
-                        let _ = w.drag_window();
-                    }
-                }
-            });
         }
     });
     ui.on_window_minimize({
         let weak = ui.as_weak();
         move || {
-            use slint::winit_030::WinitWindowAccessor;
             if let Some(ui) = weak.upgrade() {
-                ui.window().with_winit_window(|w| w.set_minimized(true));
+                ui.window().set_minimized(true);
             }
         }
     });

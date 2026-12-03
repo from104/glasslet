@@ -1,8 +1,7 @@
 //! Moving a frameless window by a drag on its glass, and asking where it
 //! is: shared by every Suite window with a MoveHandle.
 
-use slint::winit_030::WinitWindowAccessor;
-use slint::winit_030::winit::dpi::PhysicalPosition;
+use crate::native;
 use std::cell::Cell;
 
 /// One window's drag. On X11 / XWayland, Windows and macOS the app moves
@@ -41,37 +40,35 @@ impl Mover {
         if handed {
             return;
         }
-        window.with_winit_window(|w| {
-            let k = w.scale_factor();
-            match w.outer_position() {
-                // Kept in bounds: never handed to the window manager, which would
-                // not keep it there. Eight unmoved reads, not three: a fast drag
-                // reads the old place while the window manager is still busy,
-                // and a handed-over drag ends without the app (no drop on a
-                // board's anchor).
-                Ok(p) if stuck < 8 || bounds.is_some() => {
-                    let (x, y) = (p.x + (f64::from(dx) * k).round() as i32, p.y + (f64::from(dy) * k).round() as i32);
-                    let s = w.outer_size();
-                    let (x, y) = clamp_into((x, y, s.width, s.height), bounds);
-                    // Held at the bounds' edge: nothing to ask, and not a
-                    // window manager that ignores us. (Counted as one, the
-                    // drag went to the window manager, which let a memo out
-                    // of its board: 기현님.)
-                    if (x, y) == (p.x, p.y) {
-                        self.state.set((None, 0, false));
-                        return;
-                    }
-                    let stuck = if last == Some((p.x, p.y)) { stuck + 1 } else { 0 };
-                    self.state.set((Some((p.x, p.y)), stuck, false));
-                    self.target.set(Some((x, y)));
-                    w.set_outer_position(PhysicalPosition::new(x, y));
+        let k = native::scale_factor(window);
+        match native::outer_position(window) {
+            // Kept in bounds: never handed to the window manager, which would
+            // not keep it there. Eight unmoved reads, not three: a fast drag
+            // reads the old place while the window manager is still busy,
+            // and a handed-over drag ends without the app (no drop on a
+            // board's anchor).
+            Some(p) if stuck < 8 || bounds.is_some() => {
+                let (x, y) = (p.0 + (f64::from(dx) * k).round() as i32, p.1 + (f64::from(dy) * k).round() as i32);
+                let s = native::outer_size(window);
+                let (x, y) = clamp_into((x, y, s.0, s.1), bounds);
+                // Held at the bounds' edge: nothing to ask, and not a
+                // window manager that ignores us. (Counted as one, the
+                // drag went to the window manager, which let a memo out
+                // of its board: 기현님.)
+                if (x, y) == p {
+                    self.state.set((None, 0, false));
+                    return;
                 }
-                _ => {
-                    self.state.set((last, stuck, true));
-                    let _ = w.drag_window();
-                }
+                let stuck = if last == Some(p) { stuck + 1 } else { 0 };
+                self.state.set((Some(p), stuck, false));
+                self.target.set(Some((x, y)));
+                native::set_outer_position(window, x, y);
             }
-        });
+            _ => {
+                self.state.set((last, stuck, true));
+                native::start_system_move(window);
+            }
+        }
     }
 }
 
@@ -100,7 +97,7 @@ impl Mover {
     /// first move of a drag; `min` the least size (logical).
     #[allow(clippy::too_many_arguments)]
     pub fn resize_within(&self, window: &slint::Window, edge: (i32, i32), dx: f32, dy: f32, first: bool, bounds: Option<(i32, i32, u32, u32)>, min: (f32, f32)) {
-        let k = f64::from(window.scale_factor());
+        let k = native::scale_factor(window);
         let Some(r) = outer_rect(window) else { return };
         // The edges that do not move stay where the drag found them: the
         // window manager applies place and size apart, so a rectangle read
@@ -114,13 +111,11 @@ impl Mover {
         if n == r {
             return;
         }
-        window.with_winit_window(|w| {
-            if (n.0, n.1) != (r.0, r.1) {
-                w.set_outer_position(PhysicalPosition::new(n.0, n.1));
-            }
-        });
+        if (n.0, n.1) != (r.0, r.1) {
+            native::set_outer_position(window, n.0, n.1);
+        }
         if (n.2, n.3) != (r.2, r.3) {
-            window.set_size(slint::PhysicalSize::new(n.2, n.3));
+            native::set_outer_size(window, n.2, n.3);
         }
     }
 }
@@ -156,41 +151,24 @@ pub fn resize_rect(r: (i32, i32, u32, u32), start: (i32, i32, u32, u32), edge: (
 /// The window's outer rectangle in physical pixels, where the platform
 /// tells (not native Wayland).
 pub fn outer_rect(window: &slint::Window) -> Option<(i32, i32, u32, u32)> {
-    window
-        .with_winit_window(|w| {
-            let p = w.outer_position().ok()?;
-            let s = w.outer_size();
-            Some((p.x, p.y, s.width, s.height))
-        })
-        .flatten()
+    let (x, y) = native::outer_position(window)?;
+    let (w, h) = native::outer_size(window);
+    Some((x, y, w, h))
 }
 
 /// The work area of the monitor holding the point (physical pixels):
 /// (x, y, width, height).
 pub fn monitor_at(window: &slint::Window, x: i32, y: i32) -> Option<(i32, i32, u32, u32)> {
-    window
-        .with_winit_window(|w| {
-            let mut best = None;
-            for m in w.available_monitors() {
-                let (p, s) = (m.position(), m.size());
-                let r = (p.x, p.y, s.width, s.height);
-                if x >= p.x && x < p.x + s.width as i32 && y >= p.y && y < p.y + s.height as i32 {
-                    return Some(r);
-                }
-                best.get_or_insert(r);
-            }
-            best
-        })
-        .flatten()
+    let list = native::monitors(window).0;
+    let m = list.iter().find(|m| m.holds(x, y)).or(list.first())?;
+    Some((m.x, m.y, m.width, m.height))
 }
 
 /// Put the window at a physical position (where the platform lets apps
 /// place windows). Before `show` it becomes the place the window is created
 /// at, so it does not first appear elsewhere.
 pub fn place(window: &slint::Window, x: i32, y: i32) {
-    if window.with_winit_window(|w| w.set_outer_position(PhysicalPosition::new(x, y))).is_none() {
-        window.set_position(slint::PhysicalPosition::new(x, y));
-    }
+    native::set_outer_position(window, x, y);
 }
 
 #[cfg(test)]

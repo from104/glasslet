@@ -237,8 +237,7 @@ pub fn header(app: &Shared, what: &str) {
             a.save_settings();
         }
         "minimize" => {
-            use slint::winit_030::WinitWindowAccessor;
-            app.borrow().ui.window().with_winit_window(|w| w.set_minimized(true));
+            app.borrow().ui.window().set_minimized(true);
         }
         "close" => close(app),
         _ => {}

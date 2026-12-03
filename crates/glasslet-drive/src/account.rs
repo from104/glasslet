@@ -62,8 +62,13 @@ impl Config {
     }
 
     pub fn load(p: &Paths) -> Config {
-        let text = std::fs::read_to_string(Self::file(p)).ok();
-        let Some(Value::Object(mut o)) = text.and_then(|t| serde_json::from_str(&t).ok()) else { return Self::migrated(p) };
+        let text = match std::fs::read_to_string(Self::file(p)) {
+            Ok(t) => t,
+            // Only a missing sync.json takes Memo's older one; a broken one is off.
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Self::migrated(p),
+            Err(_) => return Config::default(),
+        };
+        let Some(Value::Object(mut o)) = serde_json::from_str(&text).ok() else { return Config::default() };
         let b = |o: &mut Map<String, Value>, k: &str, d: bool| o.remove(k).and_then(|v| v.as_bool()).unwrap_or(d);
         let google = b(&mut o, "google", false);
         let memos = b(&mut o, "memos", true);
@@ -80,12 +85,13 @@ impl Config {
     fn migrated(p: &Paths) -> Config {
         let old = p.config_root.join("memo").join("sync.json");
         let v: Value = std::fs::read_to_string(old).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or(Value::Null);
+        let google = v.get("google").and_then(Value::as_bool).unwrap_or(false);
         Config {
-            google: v.get("google").and_then(Value::as_bool).unwrap_or(false),
+            google,
             email: v.get("email").and_then(Value::as_str).unwrap_or("").into(),
             memos: true,
             settings: true,
-            scopes: vec![SCOPE_APPDATA.into()],
+            scopes: if google { vec![SCOPE_APPDATA.into()] } else { vec![] },
             ..Config::default()
         }
     }
@@ -117,8 +123,10 @@ pub struct Status {
     pub has_client: bool,
 }
 
+/// Reads only (never moves Memo's older keychain entry).
 pub fn status(p: &Paths) -> Status {
-    Status { config: Config::load(p), signed_in: refresh_token().ok().flatten().is_some(), has_client: oauth::client_file(&p.config_root).exists() }
+    let has = |s, k| glasslet_shell::secrets::get(s, k).ok().flatten().is_some();
+    Status { config: Config::load(p), signed_in: has(SECRET_SERVICE, SECRET_KEY) || has(OLD_SERVICE, OLD_KEY), has_client: oauth::client_file(&p.config_root).exists() }
 }
 
 /// The refresh token (moves Memo's older entry once).
@@ -126,7 +134,7 @@ pub fn refresh_token() -> Result<Option<String>, String> {
     if let Some(t) = glasslet_shell::secrets::get(SECRET_SERVICE, SECRET_KEY).map_err(|e| format!("keychain: {e}"))? {
         return Ok(Some(t));
     }
-    let old = glasslet_shell::secrets::get(OLD_SERVICE, OLD_KEY).ok().flatten();
+    let old = glasslet_shell::secrets::get(OLD_SERVICE, OLD_KEY).map_err(|e| format!("keychain: {e}"))?;
     if let Some(t) = &old {
         glasslet_shell::secrets::set(SECRET_SERVICE, SECRET_KEY, t).map_err(|e| format!("keychain: {e}"))?;
         let _ = glasslet_shell::secrets::delete(OLD_SERVICE, OLD_KEY);
@@ -176,6 +184,9 @@ pub fn sign_out(p: &Paths) -> Result<(), String> {
     let _ = glasslet_shell::secrets::delete(OLD_SERVICE, OLD_KEY);
     let mut c = Config::load(p);
     c.google = false;
+    // The next sign-in may be another account: ask only for what is needed then.
+    c.email.clear();
+    c.scopes.clear();
     c.save(p)
 }
 

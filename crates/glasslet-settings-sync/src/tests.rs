@@ -168,3 +168,27 @@ fn memo_keeps_its_window_places() {
     assert_eq!(v["list"]["x"], 900);
     assert!(v["memos"].get("a.md").is_none() && v["memos"].get("b.md").is_some());
 }
+
+#[test]
+fn following_the_system_language_is_no_endless_change() {
+    let b = base("locale");
+    let d = Fake::new();
+    let (a, n) = (Pc::new(&b, "a"), Pc::new(&b, "n"));
+    a.set(|p| p.language = "system".into());
+    a.sync(&d);
+    n.set(|p| p.language = "en".into());
+    n.sync(&d);
+    assert_eq!(n.prefs().language, "system");
+    assert_eq!(n.sync(&d), Report::default());
+    assert_eq!(a.sync(&d), Report::default());
+    // Choosing a language goes across; going back to the system's too.
+    n.set(|p| p.language = "ko".into());
+    n.sync(&d);
+    a.sync(&d);
+    assert_eq!(a.prefs().language, "ko");
+    a.set(|p| p.language = "system".into());
+    a.sync(&d);
+    n.sync(&d);
+    assert_eq!(n.prefs().language, "system");
+    assert_eq!(n.sync(&d), Report::default());
+}

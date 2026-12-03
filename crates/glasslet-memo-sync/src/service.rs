@@ -200,6 +200,40 @@ pub fn set_data_dir(p: &Paths, dir: &Path) -> Result<(), String> {
     glasslet_shell::paths::write_atomic(&file, &prefs.to_json()).map_err(|e| e.to_string())
 }
 
+/// Memo's part of `glasslet-cli sync` (SUITE-SYNC-DESIGN §7).
+pub struct MemoPart;
+
+impl glasslet_drive::Part for MemoPart {
+    fn name(&self) -> &'static str {
+        "memos"
+    }
+    fn on(&self, c: &Config) -> bool {
+        c.memos
+    }
+    fn clear(&self, p: &glasslet_drive::Paths) {
+        let _ = std::fs::remove_file(State::file(&p.state("memo")));
+    }
+    fn status(&self, p: &glasslet_drive::Paths) -> serde_json::Value {
+        let st = State::load(&p.state("memo"));
+        serde_json::json!({"last_ok": st.last_ok, "last_error": st.last_error, "tracked": st.items.values().filter(|e| e.kind == crate::state::Kind::Memo).count()})
+    }
+    fn run(&self, p: &glasslet_drive::Paths, allow_deletes: bool) -> glasslet_drive::PartReport {
+        let mp = Paths { config_root: p.config_root.clone(), config: p.config_root.join("memo"), state: p.state("memo") };
+        let prefs = std::fs::read_to_string(mp.config.join("settings.json")).map(|t| glasslet_memo_core::Prefs::parse(&t)).unwrap_or_default();
+        let root = glasslet_memo_core::data_root(&prefs);
+        match sync_now(&mp, &root, allow_deletes) {
+            Ok(r) => glasslet_drive::PartReport {
+                line: format!("↑{} ↓{} moved {} · to trash {} · deleted on Drive {} · conflict copies {}{}", r.up, r.down, r.moved, r.trashed, r.tombstoned, r.conflicts.len(), r.blocked.as_ref().map(|b| format!(" · stopped: {b}")).unwrap_or_default()),
+                json: serde_json::json!({"up": r.up, "down": r.down, "moved": r.moved, "conflicts": r.conflicts, "trashed": r.trashed, "deleted_on_drive": r.tombstoned, "frozen": r.frozen, "blocked": r.blocked, "errors": r.errors}),
+                ok: r.ok(),
+                blocked: r.blocked.is_some() && r.can_allow,
+                auth: r.auth,
+            },
+            Err(e) => glasslet_drive::PartReport { line: e.clone(), json: serde_json::json!({"error": e}), ok: false, ..Default::default() },
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -225,32 +259,5 @@ mod tests {
         let prefs = glasslet_memo_core::Prefs::parse(&std::fs::read_to_string(p.config.join("settings.json")).unwrap());
         assert_eq!(prefs.data_dir, to.to_string_lossy());
         let _ = std::fs::remove_dir_all(base);
-    }
-}
-
-/// Memo's part of `glasslet-cli sync` (SUITE-SYNC-DESIGN §7).
-pub struct MemoPart;
-
-impl glasslet_drive::Part for MemoPart {
-    fn name(&self) -> &'static str {
-        "memos"
-    }
-    fn on(&self, c: &Config) -> bool {
-        c.memos
-    }
-    fn run(&self, p: &glasslet_drive::Paths, allow_deletes: bool) -> glasslet_drive::PartReport {
-        let mp = Paths { config_root: p.config_root.clone(), config: p.config_root.join("memo"), state: p.state("memo") };
-        let prefs = std::fs::read_to_string(mp.config.join("settings.json")).map(|t| glasslet_memo_core::Prefs::parse(&t)).unwrap_or_default();
-        let root = glasslet_memo_core::data_root(&prefs);
-        match sync_now(&mp, &root, allow_deletes) {
-            Ok(r) => glasslet_drive::PartReport {
-                line: format!("↑{} ↓{} moved {} · to trash {} · deleted on Drive {} · conflict copies {}{}", r.up, r.down, r.moved, r.trashed, r.tombstoned, r.conflicts.len(), r.blocked.as_ref().map(|b| format!(" · stopped: {b}")).unwrap_or_default()),
-                json: serde_json::json!({"up": r.up, "down": r.down, "moved": r.moved, "conflicts": r.conflicts, "trashed": r.trashed, "deleted_on_drive": r.tombstoned, "frozen": r.frozen, "blocked": r.blocked, "errors": r.errors}),
-                ok: r.ok(),
-                blocked: r.blocked.is_some() && r.can_allow,
-                auth: r.auth,
-            },
-            Err(e) => glasslet_drive::PartReport { line: e.clone(), json: serde_json::json!({"error": e}), ok: false, ..Default::default() },
-        }
     }
 }

@@ -23,6 +23,12 @@ pub trait Part {
     fn name(&self) -> &'static str;
     /// On in sync.json.
     fn on(&self, c: &Config) -> bool;
+    /// Forget this part's last-sync state (signing out).
+    fn clear(&self, _p: &Paths) {}
+    /// Last sync and error, as JSON (`glasslet-cli sync status`).
+    fn status(&self, _p: &Paths) -> serde_json::Value {
+        serde_json::Value::Null
+    }
     /// Sync now. `allow_deletes`: the user said go on past a safety stop.
     fn run(&self, p: &Paths, allow_deletes: bool) -> PartReport;
 }

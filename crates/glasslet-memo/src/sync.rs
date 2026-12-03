@@ -62,7 +62,8 @@ impl Sync {
         if let Some(p) = &paths {
             let c = service::Config::load(&p.suite());
             let st = glasslet_memo_sync::State::load(&p.state);
-            s.on = c.google && c.memos;
+            // Memo runs the memos and every app's settings; on when either is.
+            s.on = c.google && (c.memos || c.settings);
             s.email = c.email;
             s.last_ok = st.last_ok;
             s.error = st.last_error;
@@ -193,11 +194,13 @@ pub fn start(app: &Shared, manual: bool, allow_deletes: bool) {
     };
     let (tx, rx) = channel();
     std::thread::spawn(move || {
-        let mut out = service::sync_now(&paths, &root, allow_deletes);
+        let sp = paths.suite();
+        // sync.json again (the CLI or another app may have changed it).
+        let c = glasslet_memo_sync::glasslet_drive::Config::load(&sp);
+        let mut out = if c.memos { service::sync_now(&paths, &root, allow_deletes) } else { Ok(glasslet_memo_sync::Report::default()) };
         // Every app's settings and histories ride along (SUITE-SYNC-DESIGN):
         // Memo is the app that stays on in the tray.
-        let sp = paths.suite();
-        if glasslet_memo_sync::glasslet_drive::Config::load(&sp).settings
+        if c.settings
             && let Ok(r) = out.as_mut()
             && !r.auth
         {
@@ -359,7 +362,11 @@ pub fn toggle(app: &Shared) {
         // The keychain and the sync lock may wait: not on this thread.
         let (tx, rx) = channel();
         std::thread::spawn(move || {
-            let _ = tx.send(Msg::SignedOut(service::sign_out(&paths)));
+            let r = service::sign_out(&paths);
+            if r.is_ok() {
+                glasslet_settings_sync::clear_state(&paths.suite());
+            }
+            let _ = tx.send(Msg::SignedOut(r));
         });
         app.borrow_mut().sync.rx = Some(rx);
         show(app);

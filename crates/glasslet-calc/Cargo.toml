@@ -7,6 +7,8 @@ license.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+# Settings merged three ways against outside changes (already in the tree via calc-core).
+serde_json = { version = "1.0.154", default-features = false, features = ["std"] }
 arboard = { version = "3.7.0", default-features = false, features = ["wayland-data-control"] }
 glasslet-calc-core = { path = "../glasslet-calc-core" }
 glasslet-shell = { path = "../glasslet-shell" }

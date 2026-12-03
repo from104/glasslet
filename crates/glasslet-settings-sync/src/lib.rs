@@ -300,7 +300,15 @@ fn run(config_root: &Path, backup: &Path, docs: &[Doc], r: &mut dyn Remote, st: 
                     rep.errors.push(format!("{}: download did not match Drive's checksum", doc.file));
                     continue;
                 }
-                Some(t)
+                // Drive's text through the same lens (a newer app's device
+                // keys or an older form never reach this PC's file).
+                match project(doc, &t) {
+                    Some(p) => Some(p),
+                    None => {
+                        rep.skipped.push(doc.file.into());
+                        continue;
+                    }
+                }
             }
             None => None,
         };
@@ -317,29 +325,22 @@ fn run(config_root: &Path, backup: &Path, docs: &[Doc], r: &mut dyn Remote, st: 
                 }
             },
         };
-        // This PC.
-        if here.as_deref() != Some(merged.as_str()) {
-            let Some(text) = apply(doc, local.as_deref(), &merged) else {
-                rep.skipped.push(doc.file.into());
-                continue;
-            };
-            match write_local(config_root, backup, doc, local.as_deref(), &text) {
-                Ok(true) => rep.down.push(doc.file.into()),
-                Ok(false) => continue, // the app wrote meanwhile: next run
-                Err(e) => {
-                    rep.errors.push(format!("{}: {e}", doc.file));
-                    continue;
-                }
-            }
-        }
-        // Drive.
+        // The merge through the lens again (a key the merge kept that the
+        // lens drops, such as Calc's system locale).
+        let Some(merged) = project(doc, &merged) else {
+            rep.skipped.push(doc.file.into());
+            continue;
+        };
+        // Drive first: if it changed meanwhile nothing is written anywhere
+        // and the next run merges again (a local write with an old base
+        // could later undo another PC's change).
         if there.as_deref() != Some(merged.as_str()) {
             match &remote {
                 Some(it) => {
                     // No If-Match on Drive: look again just before.
                     let now = r.get(&it.id)?;
                     if now.as_ref().map(|x| x.md5.as_str()) != Some(it.md5.as_str()) {
-                        continue; // changed meanwhile: next run merges it
+                        continue;
                     }
                     r.update(&it.id, None, &BTreeMap::new(), Some(&merged))?;
                 }
@@ -349,6 +350,19 @@ fn run(config_root: &Path, backup: &Path, docs: &[Doc], r: &mut dyn Remote, st: 
                 }
             }
             rep.up.push(doc.file.into());
+        }
+        // This PC. If the app wrote meanwhile, its file wins here and goes
+        // up next run against this base (the app merges on save).
+        if here.as_deref() != Some(merged.as_str()) {
+            let Some(text) = apply(doc, local.as_deref(), &merged) else {
+                rep.skipped.push(doc.file.into());
+                continue;
+            };
+            match write_local(config_root, backup, doc, local.as_deref(), &text) {
+                Ok(true) => rep.down.push(doc.file.into()),
+                Ok(false) => {}
+                Err(e) => rep.errors.push(format!("{}: {e}", doc.file)),
+            }
         }
         st.base.insert(doc.file.into(), merged);
         let _ = st.save(state_dir);
@@ -366,6 +380,13 @@ impl glasslet_drive::Part for SettingsPart {
     fn on(&self, c: &Config) -> bool {
         c.settings
     }
+    fn clear(&self, p: &Paths) {
+        clear_state(p);
+    }
+    fn status(&self, p: &Paths) -> Value {
+        let st = State::load(&p.state("settings"));
+        json!({"last_ok": st.last_ok, "last_error": st.last_error, "docs": st.base.keys().collect::<Vec<_>>()})
+    }
     fn run(&self, p: &Paths, _allow_deletes: bool) -> PartReport {
         let r = sync_now(p);
         let line = match &r {
@@ -378,6 +399,12 @@ impl glasslet_drive::Part for SettingsPart {
             Err(e) => PartReport { line, json: json!({"error": e}), ok: false, ..PartReport::default() },
         }
     }
+}
+
+/// Forget the last sync (after signing out: the next sign-in is a first
+/// sync, Drive's values first).
+pub fn clear_state(p: &Paths) {
+    let _ = std::fs::remove_file(State::file(&p.state("settings")));
 }
 
 /// Sync every document now with the signed-in account.

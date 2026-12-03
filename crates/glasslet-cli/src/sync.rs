@@ -58,6 +58,9 @@ pub fn run(args: &[String], opts: &GlobalOpts) -> CliResult<()> {
                 failed |= !r.ok;
                 blocked |= r.blocked;
                 auth |= r.auth;
+                if r.auth {
+                    break; // the same sign-in: the other parts would fail too
+                }
             }
             print_out(opts, &json!({"v": 1, "parts": Value::Object(js)}), &plain.join("\n"));
             if blocked {
@@ -84,7 +87,18 @@ pub fn run(args: &[String], opts: &GlobalOpts) -> CliResult<()> {
                 onoff(c.todo),
                 if c.gtasks { " (Google Tasks)" } else { "" }
             );
-            print_out(opts, &json!({"v": 1, "google": c.google, "email": c.email, "signed_in": s.signed_in, "client_file": s.has_client, "memos": c.memos, "settings": c.settings, "todo": c.todo, "gtasks": c.gtasks, "scopes": c.scopes}), &plain);
+            let mut plain = plain;
+            let mut parts_js = serde_json::Map::new();
+            for part in parts() {
+                let st = part.status(&p);
+                if let Some(o) = st.as_object() {
+                    let when = o.get("last_ok").and_then(Value::as_i64).filter(|t| *t > 0).map(glasslet_shell::time::datetime).unwrap_or_else(|| "never".into());
+                    let err = o.get("last_error").and_then(Value::as_str).filter(|e| !e.is_empty()).map(|e| format!(" · last error: {e}")).unwrap_or_default();
+                    plain.push_str(&format!("\n{}: last sync {when}{err}", part.name()));
+                }
+                parts_js.insert(part.name().into(), st);
+            }
+            print_out(opts, &json!({"v": 1, "google": c.google, "email": c.email, "signed_in": s.signed_in, "client_file": s.has_client, "memos": c.memos, "settings": c.settings, "todo": c.todo, "gtasks": c.gtasks, "scopes": c.scopes, "parts": Value::Object(parts_js)}), &plain);
         }
         "google" => {
             let client = take_opt(&mut rest, "--client")?;
@@ -100,6 +114,10 @@ pub fn run(args: &[String], opts: &GlobalOpts) -> CliResult<()> {
         "off" => {
             no_more(&rest)?;
             account::sign_out(&p).map_err(CliError::err)?;
+            // The next sign-in starts each part over (a first sync, nothing lost).
+            for part in parts() {
+                part.clear(&p);
+            }
             print_out(opts, &json!({"v": 1, "google": false}), "Google sync is off on this PC (nothing deleted anywhere)");
         }
         part => {

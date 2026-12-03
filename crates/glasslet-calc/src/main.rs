@@ -477,6 +477,32 @@ fn field_menu(app: &mut App, sub: bool) -> Vec<MenuEntry> {
 }
 
 const SETTINGS: &str = "settings.json";
+
+/// Three-way merge of two JSON settings against the last read (objects
+/// key by key; a side that changed a key wins; both: `here`; a key one
+/// side lacks keeps the other's).
+fn merge3(b: &serde_json::Value, h: &serde_json::Value, t: &serde_json::Value) -> serde_json::Value {
+    use serde_json::Value;
+    if h == t {
+        return h.clone();
+    }
+    match (h, t) {
+        (Value::Object(ho), Value::Object(to)) => {
+            let mut out = ho.clone();
+            for (k, tv) in to {
+                let v = match ho.get(k) {
+                    Some(hv) => merge3(b.get(k).unwrap_or(hv), hv, tv),
+                    None => tv.clone(),
+                };
+                out.insert(k.clone(), v);
+            }
+            Value::Object(out)
+        }
+        _ => {
+            if h == b { t.clone() } else { h.clone() }
+        }
+    }
+}
 const RATES: &str = "rates.json";
 const HISTORY: &str = "history.csv";
 
@@ -692,9 +718,9 @@ impl App {
         let Some(dir) = self.dir.clone() else { return false };
         let gui_memory = self.calc.memory();
         let gui_current = (!self.prefs.init_panel).then(|| self.calc.current_number());
-        self.prefs.memory = gui_memory.clone();
+        self.prefs.memory = gui_memory;
         self.prefs.shift_locked = self.shift.locked;
-        self.prefs.current = gui_current.clone();
+        self.prefs.current = gui_current;
         self.prefs.formula_draft = self.formula.expr.clone();
 
         let pending_settings = self.prefs.to_json(None) != self.saved.0;
@@ -744,15 +770,22 @@ impl App {
         let set_path = dir.join(SETTINGS);
         let disk_settings = std::fs::read_to_string(&set_path).unwrap_or_default();
         if !disk_settings.is_empty() && disk_settings != self.saved.0 {
-            let mut disk_prefs = Prefs::default();
-            if disk_prefs.merge_json(&disk_settings).is_ok() {
-                if gui_memory == self.saved_prefs.memory && disk_prefs.memory != self.saved_prefs.memory {
-                    self.prefs.memory = disk_prefs.memory.clone();
-                    self.calc.set_memory(disk_prefs.memory.as_deref());
+            // Changed outside since our last read or write (the CLI, or the
+            // Suite's sync from another PC): every key merges three ways, so a
+            // save here never undoes theirs (SUITE-SYNC-DESIGN §6).
+            let parse = |t: &str| serde_json::from_str::<serde_json::Value>(t).ok();
+            if let (Some(base), Some(here), Some(there)) = (parse(&self.saved.0), parse(&self.prefs.to_json(None)), parse(&disk_settings)) {
+                let merged = merge3(&base, &here, &there);
+                let lang = self.prefs.language.clone();
+                let mut p = self.prefs.clone();
+                if p.merge_json(&merged.to_string()).is_ok() {
+                    self.prefs = p;
+                    self.calc.set_memory(self.prefs.memory.as_deref());
+                    if self.prefs.language != lang {
+                        self.lang_changed = true;
+                    }
+                    self.apply_mode();
                     merged_external = true;
-                }
-                if gui_current == self.saved_prefs.current && disk_prefs.current != self.saved_prefs.current {
-                    self.prefs.current = disk_prefs.current;
                 }
             }
         }
@@ -836,6 +869,9 @@ impl App {
                 && self.prefs.merge_json(&text).is_ok()
             {
                 self.calc.set_memory(self.prefs.memory.as_deref());
+                // A tab, word size or language from another PC shows at once.
+                self.apply_mode();
+                self.lang_changed = true;
                 self.saved.0 = text;
                 self.saved_prefs = self.prefs.clone();
                 changed = true;

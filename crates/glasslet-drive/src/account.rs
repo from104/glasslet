@@ -3,7 +3,7 @@
 use std::path::PathBuf;
 
 use glasslet_google::drive::{Drive, SCOPE_APPDATA};
-use glasslet_google::http::{NetError, Ureq};
+use glasslet_google::http::{NetError, Transport, Ureq};
 use glasslet_google::oauth::{self, RefreshToken, Tokens};
 use serde_json::{Map, Value, json};
 
@@ -151,7 +151,7 @@ pub fn sign_in(p: &Paths, client_text: Option<&str>, extra: &[&str], open: &dyn 
         Some(t) => oauth::save_client(&p.config_root, t)?,
         None => oauth::load_client(&p.config_root)?,
     };
-    let mut c = Config::load(p);
+    let c = Config::load(p);
     let mut scopes: Vec<String> = vec![SCOPE_APPDATA.to_string()];
     for s in c.scopes.iter().map(String::as_str).chain(extra.iter().copied()) {
         if !scopes.iter().any(|x| x == s) {
@@ -164,16 +164,43 @@ pub fn sign_in(p: &Paths, client_text: Option<&str>, extra: &[&str], open: &dyn 
     if tokens.refresh.is_empty() {
         return Err("Google gave no refresh token; remove Glasslet from your Google account's third-party access and try again".into());
     }
+    // Google's consent screen lets a person untick a scope: record what it
+    // granted, not what was asked (unknown: what was asked, as before).
+    let scopes = match granted_scopes(&t, &tokens.access) {
+        Some(g) => {
+            if !g.iter().any(|s| s == SCOPE_APPDATA) {
+                return Err("Google did not give access to Glasslet's Drive folder; sign in again and allow it".into());
+            }
+            scopes.into_iter().filter(|s| g.contains(s)).collect()
+        }
+        None => scopes,
+    };
     let refresh = tokens.refresh.clone();
     let mut d = Drive::with_tokens(&t, client, tokens, now());
     let email = d.email().map_err(|e| format!("Drive: {e} (is the Google Drive API on in your Cloud project?)"))?;
     glasslet_shell::secrets::set(SECRET_SERVICE, SECRET_KEY, &refresh).map_err(|e| format!("keychain: {e}"))?;
+    // Read again: the browser took minutes, another app may have saved.
+    let mut c = Config::load(p);
     c.google = true;
     c.email = email.clone();
     c.scopes = scopes;
     c.save(p)?;
     Ok(email)
 }
+
+/// The scopes an access token carries (Google's token info), `None` when
+/// that cannot be asked. The token goes in the body, never the address.
+pub fn granted_scopes(t: &dyn Transport, access: &str) -> Option<Vec<String>> {
+    let headers = [("Content-Type".to_string(), "application/x-www-form-urlencoded".to_string())];
+    let r = t.send("POST", TOKEN_INFO, &headers, Some(&glasslet_google::http::form(&[("access_token", access)]))).ok()?;
+    if !r.ok() {
+        return None;
+    }
+    let v: Value = serde_json::from_str(&r.body).ok()?;
+    Some(v.get("scope")?.as_str()?.split_whitespace().map(str::to_string).collect())
+}
+
+const TOKEN_INFO: &str = "https://oauth2.googleapis.com/tokeninfo";
 
 /// Turns Drive sync off and forgets the sign-in on this PC (nothing on
 /// Drive or on this PC is deleted). Each part's state is the part's to
@@ -262,5 +289,23 @@ mod tests {
         let d = Config::load(&p);
         assert_eq!(d, c);
         let _ = std::fs::remove_dir_all(base);
+    }
+
+    struct Answer(u16, &'static str, std::cell::RefCell<Vec<(String, String, String)>>);
+
+    impl Transport for Answer {
+        fn send(&self, method: &str, url: &str, _h: &[(String, String)], body: Option<&str>) -> Result<glasslet_google::http::Resp, NetError> {
+            self.2.borrow_mut().push((method.into(), url.into(), body.unwrap_or_default().into()));
+            Ok(glasslet_google::http::Resp { status: self.0, body: self.1.into(), ..Default::default() })
+        }
+    }
+
+    #[test]
+    fn granted_scopes_are_what_google_says() {
+        let t = Answer(200, r#"{"scope": "https://www.googleapis.com/auth/drive.appdata openid", "expires_in": 3000}"#, Default::default());
+        assert_eq!(granted_scopes(&t, "TOKEN"), Some(vec![SCOPE_APPDATA.to_string(), "openid".to_string()]));
+        let (m, url, body) = t.2.borrow()[0].clone();
+        assert!(m == "POST" && !url.contains("TOKEN") && body.contains("TOKEN"), "the token is never in the address");
+        assert_eq!(granted_scopes(&Answer(400, "{}", Default::default()), "T"), None);
     }
 }

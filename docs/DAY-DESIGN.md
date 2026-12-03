@@ -443,3 +443,39 @@ agenda [--today|--week|--from --to] [--holidays] [--json]   일정 + 할일 마�
 - **agy 교차 검증(2026-12-03)**: 치명 5·중요 약 25를 고침(2f52c54 외). 남긴 사소한 것: `--strict --json`의 후보 목록 객체, 서머타임을 넘는 `V` 옮기기의 미리보기 시각, 시간 키패드 포커스를 한 박자 늦추기.
 - **1차에서 아직 없는 것**: 시트의 링크 고르기(지금은 보기만), 시간대 줄(다른 시간대 일정은 시스템 시각으로 보임), 자동 시작 설정, 저장 실패의 자동 재시도(지금은 "다시 시도" 버튼), 월 보기 `Shift+화살표` 여러 날 고르기. 실제 GNOME·KDE·Windows, 다시 알림이 sync를 넘어 살아남는지의 실측, 고친 뒤 Clock 연동 재실측, `Alt` 조합·움직임 줄이기 확인은 미확인.
 - 패키지(deb·rpm·MSI·Flatpak·Snap)에 아직 `glasslet-day`를 넣지 않았다.
+
+## 31. 클라우드 동기화 (기현님 2026-12-03: "각종 클라우드 캘린더 서비스와 공식 API로 동기화", "추천대로")
+결정: ① 구글 캘린더(Google Calendar API v3) ② CalDAV(RFC 4791, 6578: iCloud·네이버·Nextcloud·Fastmail…) ③ Microsoft 365(Graph)는 그다음. 구글 OAuth 클라이언트는 기현님 계정으로 등록(안내는 §31.6). 비밀(토큰·앱 비밀번호)은 OS 키체인. 스위트 원칙 "네트워크는 계산기 환율만"은 Day에서 바뀐다: 사용자가 더한 서비스와만 통신한다.
+
+### 31.1 구조
+- 새 crate `glasslet-day-sync`(UI 없음): HTTP(`ureq`, 이미 트리에 있음), XML(`roxmltree`, 트리에 있음), 계정·상태 저장, CalDAV, 구글, 동기화 엔진. day-core는 네트워크를 모른다(Clock은 계속 day-core만 링크).
+- **비밀은 `glasslet-shell::secrets`**: 리눅스 Secret Service(D-Bus, zbus는 이미 트리에), Windows 자격 증명 관리자, macOS `security`. 열쇠 이름 `glasslet-day:<계정 id>`. 데이터 폴더·설정 파일·로그에 비밀을 쓰지 않는다.
+- 계정: `<config>/day/accounts.json` `{v, accounts:[{id, kind:"google"|"caldav", name, url, user, calendars:[{remote, local, name}]}]}`.
+- 원격 캘린더 하나 = 로컬 캘린더 폴더 하나(새 id, `calendar.json`에 `"remote":{"account","id"}`). 그래서 기존 화면·CLI·알림이 그대로 동작한다.
+- 동기화 상태(기기마다): `<state>/day/sync/<계정 id>.json` = 캘린더마다 동기화 토큰(구글 `syncToken`, CalDAV `sync-token` 또는 ctag)과 일정마다 `{href·원격 id, etag, 마지막으로 맞춘 내용 해시}`.
+
+### 31.2 한 번의 동기화(캘린더마다, Day 잠금 안에서 쓰기)
+1. **받기**: 토큰 이후 바뀐 것(없으면 전체). 원격만 바뀜 → 로컬 파일을 원격 내용으로. 원격에서 지워짐 → 로컬을 휴지통으로.
+2. **올리기**: 로컬 해시가 기록과 다름 → PUT(CalDAV, `If-Match: etag`)/PATCH(구글). 새 로컬 파일 → 만들기. 기록에 있는데 로컬에 없음(휴지통) → 원격 지우기.
+3. **둘 다 바뀜**: 원격을 제자리에, 로컬 것은 충돌 사본으로 남긴다(§14.6 "이쪽 남기기"로 고름). 조용히 버리지 않는다.
+4. 412(etag 어긋남)·410(토큰 만료) → 그 캘린더를 전체 다시 받기로.
+- 모르는 iCalendar 줄은 CalDAV에서 그대로 오간다(파일 = 원격 .ics). 구글은 JSON이라 아는 필드만 바꾸고(PATCH) 나머지는 건드리지 않는다.
+
+### 31.3 언제
+Day가 켜질 때, 로컬 쓰기 3초 뒤(모아서), 5분마다(설정), ≡ "지금 동기화", CLI `day sync`. 실패하면 머리 줄에 작은 표시와 다음 시도(1·2·4…최대 30분). 오프라인이면 조용히 기다린다.
+
+### 31.4 구글
+- OAuth 2.0 설치형 앱: PKCE + 루프백(`http://127.0.0.1:<임의 포트>`)으로 시스템 브라우저에서 로그인. 범위는 `calendar.events`와 `calendar.calendarlist.readonly`(최소).
+- 클라이언트 정보는 `<config>/day/google-client.json`(Cloud 콘솔에서 내려받은 JSON). 갱신 토큰은 키체인.
+- 변환: `start.date|dateTime+timeZone`, `recurrence[]`(RRULE·EXDATE·RDATE 문자열), 바뀐 회차는 `recurringEventId`+`originalStartTime`, 알림은 `reminders.overrides`(popup), 색은 캘린더 색 → 가장 가까운 틴트.
+
+### 31.5 CalDAV
+- 발견: `/.well-known/caldav` → `current-user-principal` → `calendar-home-set` → `PROPFIND Depth:1`(VEVENT를 담는 캘린더만).
+- 바뀐 것: `sync-collection`(RFC 6578), 없으면 `getctag`/`getetag` 비교. 일정 = .ics 하나(`GET`/`PUT`/`DELETE`, `If-Match`·`If-None-Match: *`).
+- 로그인: 사용자 이름 + 앱 비밀번호(iCloud·네이버는 앱 전용 비밀번호). HTTPS만 받는다(로컬 주소 제외).
+
+### 31.6 구글 OAuth 클라이언트 만들기(기현님이 한 번)
+Google Cloud 콘솔 → 새 프로젝트 → "Google Calendar API" 사용 설정 → OAuth 동의 화면(외부, 테스트 사용자에 본인 계정) → 사용자 인증 정보 → OAuth 클라이언트 ID(데스크톱 앱) → JSON 내려받기 → Day 설정 "구글 계정 더하기"에서 그 파일 고르기(또는 `glasslet-cli day account add google --client FILE`).
+
+### 31.7 CLI
+`day account ls | add caldav URL --user U [--password -] | add google [--client FILE] | rm ID`, `day sync [--account ID] [--dry-run]`. 비밀번호는 표준입력이나 키체인으로만 받는다(명령줄 인자 금지).

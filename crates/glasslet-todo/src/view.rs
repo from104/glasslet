@@ -318,6 +318,19 @@ pub fn refresh(app: &Shared) {
         let mut a = app.borrow_mut();
         // The cursor and selection only hold tasks still shown.
         let ids: std::collections::HashSet<&str> = built.iter().filter_map(|b| b.task.as_deref()).collect();
+        // A cursor whose row went (done, deleted, moved) goes to the row now at its place.
+        let lost = a.cursor.as_deref().is_some_and(|c| !ids.contains(c));
+        if lost {
+            let old: Vec<&str> = a.built.iter().filter(|b| b.row.kind == 0).filter_map(|b| b.task.as_deref()).collect();
+            let i = a.cursor.as_deref().and_then(|c| old.iter().position(|x| *x == c)).unwrap_or(0);
+            let new: Vec<&str> = built.iter().filter(|b| b.row.kind == 0).filter_map(|b| b.task.as_deref()).collect();
+            let next = new.get(i).or(new.last()).map(|s| s.to_string());
+            a.sel.clear();
+            if let Some(n) = &next {
+                a.sel.insert(n.clone());
+            }
+            a.cursor = next;
+        }
         let keep: Vec<String> = a.sel.iter().filter(|s| ids.contains(s.as_str())).cloned().collect();
         a.sel = keep.into_iter().collect();
         if a.cursor.as_deref().is_some_and(|c| !ids.contains(c)) {

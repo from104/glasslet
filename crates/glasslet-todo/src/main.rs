@@ -462,6 +462,11 @@ fn undo(app: &Shared) {
         a.linger.clear();
         a.redo.push(step);
     }
+    // The toast's Undo is spent.
+    let spent: Vec<i32> = app.borrow().toasts.iter().filter(|x| x.action == "undo").map(|x| x.id).collect();
+    for id in spent {
+        drop_toast(app, id);
+    }
     view::refresh(app);
     view::fill_detail(app);
 }
@@ -595,7 +600,8 @@ fn go(app: &Shared, to: Where) {
         a.ui.set_slide_seq(a.slide_seq);
         a.save_view();
     }
-    quick_edited(app, &app.borrow().ui.get_quick_text());
+    let qt = app.borrow().ui.get_quick_text();
+    quick_edited(app, &qt);
     view::refresh(app);
     step_cursor(app, 1, false);
 }
@@ -1139,7 +1145,7 @@ fn show_popup(app: &Shared, kind: &str, id: &str, items: Vec<MenuEntry>, at: Opt
     a.popup = (kind.into(), id.into());
     let (x, y) = at.unwrap_or_else(|| {
         let y = a.cursor.as_deref().and_then(|c| view::place_of(&a, c)).map(|(y, _)| y + a.ui.get_list_y() + 120.0).unwrap_or(120.0);
-        (a.ui.window().size().to_logical(a.ui.window().scale_factor()).width * 0.3, y)
+        (a.ui.window().size().to_logical(a.ui.window().scale_factor()).width * 0.3 + 200.0, y)
     });
     a.ui.set_menu_open(false);
     a.ui.set_glass_open(false);
@@ -1629,6 +1635,15 @@ fn search_end(app: &Shared) {
 // ---------------------------------------------------------------- keys
 
 fn key(app: &Shared, k: &str) -> bool {
+    if std::env::var_os("GLASSLET_DEBUG_KEYS").is_some() {
+        eprintln!("glasslet-todo: key {k:?}");
+        let w = app.borrow().ui.as_weak();
+        slint::Timer::single_shot(Duration::from_millis(300), move || {
+            if let Some(ui) = w.upgrade() {
+                eprintln!("  popup {} menu {} dp {}", ui.get_popup_open(), ui.get_menu_open(), ui.get_dp_open());
+            }
+        });
+    }
     // V: arrows move the task, Enter or Esc end.
     if app.borrow().moving.is_some() {
         match k {
@@ -1786,8 +1801,12 @@ fn open_task(app: &Shared, occ: &str) {
         return;
     };
     go(app, Where::List(list));
-    if app.borrow().store.get(&id).is_some_and(|t0| t0.done) && !app.borrow().done_open.iter().any(|x| app.borrow().at == Where::List(x.clone())) {
-        let l = app.borrow().store.list_of(&id).map(|l| l.id.clone()).unwrap_or_default();
+    let fold = {
+        let a = app.borrow();
+        let l = a.store.list_of(&id).map(|l| l.id.clone()).unwrap_or_default();
+        (a.store.get(&id).is_some_and(|t0| t0.done) && !a.done_open.contains(&l)).then_some(l)
+    };
+    if let Some(l) = fold {
         toggle_done_group(app, &l);
     }
     set_cursor(app, &id, false);

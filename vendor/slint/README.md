@@ -13,3 +13,5 @@ Drop this folder when upstream Slint has the same.
 
 - Changing `always-on-top` (or `no-frame`) on a shown window no longer hides it and makes a new X11 window: the flags go to the window's `QWindow`, which updates its hints in place.
 - The system's Control / Alt / Shift state (a latched sticky key) reaches Slint before a key, a mouse press or a wheel turn, and is released when the system drops it. The same idea as `glasslet_shell::window::OsModifiers` for winit.
+- `position` / `set_position` in physical pixels at any scale (Qt places in device-independent pixels; at scale 2 windows went twice too far).
+- A `glasslet` module (`i_slint_backend_qt::glasslet`): window-event hook (focus, moved, resized, pointer, right press/release), native window id, screens, always-on-top in place, system move, activate. `glasslet_shell::native` is its only user.

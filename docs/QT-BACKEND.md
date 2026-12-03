@@ -1,4 +1,13 @@
-# Slint Qt backend on Linux — prototype findings (2026-12-03)
+# Slint Qt backend on Linux (2026-12-03)
+
+**Status:** 기현님 decided (2026-12-03) to move Linux fully to the Qt backend. Done on branch
+`claude/project-thread-77p0yz`: every app (Calc, Memo, Clock, Day, Todo) builds Slint's Qt
+backend on Linux by default and picks it first (`glasslet_shell::window::select_renderer`);
+winit stays for Windows and as Linux's fallback. Apps call only `glasslet_shell::native`
+(window events, X11 id, place, monitors, always on top, focus, system move) and never winit
+or Qt directly. Left: Flatpak/Snap (below), UNIM's two fixes, dropping winit from Linux.
+
+The prototype findings follow.
 
 Why: on GNOME Wayland, Glasslet runs on X11 (XWayland) and gets Korean input through XIM.
 UNIM's XIM front end corrects typos by sending BackSpace through XTest, and on GNOME that
@@ -26,7 +35,18 @@ Branch `claude/project-thread-77p0yz` (clone `~/work/glasslet-qt`): memo feature
 | Scale on GNOME (Xft.dpi 240) | Qt takes 2.5, as winit did: 1.25× too big. `QT_SCALE_FACTOR=0.8` gives the right size; `choose_display_server` can set it the way it sets `WINIT_X11_SCALE_FACTOR` |
 | Release size, memo | winit only 15.73 MB → winit + Qt 15.93 MB (+0.2 MB). Qt 6 itself is a system library (Core, Gui, Widgets, DBus) |
 
-## Not working yet under Qt (all through winit today)
+## Ported (was winit-only)
+
+`glasslet_shell::native` + the vendored backend's `glasslet` module replace every
+`with_winit_window` / `on_winit_window_event` call. Checked on KWin X11 (isolated): Memo drag,
+place restore after restart, pin in place, glass right-click menu, Korean input; Calc typing,
+drag, pin; Clock, Day, Todo open and draw. Not checked: board keep-above (same XID path as
+winit), Day/Todo interactions, multi-monitor, a live GNOME or KDE session.
+
+Release sizes with Qt + winit on Linux: Calc 15.83, Memo 15.42, Clock 16.02, Day 16.34,
+Todo 15.25 MB. Build needs `qt6-base-dev` and `qmake6` (CI and release jobs updated).
+
+## Before the port (kept for the record)
 
 `with_winit_window` / `on_winit_window_event` return nothing on the Qt backend:
 

@@ -1,0 +1,269 @@
+//! The pages over the list: settings, trash, help (TODO-DESIGN §3, §10).
+
+use glasslet_todo_core::store::{DAY_MS, TRASH_DAYS};
+use slint::{ComponentHandle, SharedString};
+
+use crate::i18n::{t, tf};
+use crate::view::{self, model};
+use crate::{DocRow, Shared, SettingRow, TaskRow, UiTxt, now_ms, ui_words, werr};
+
+/// The keys (the help page shows this table, so help and code agree).
+pub const KEYS: [(&str, &str); 22] = [
+    ("N  +", "Quick add (Enter adds, the field stays)"),
+    ("/", "Search all lists"),
+    ("1 2 3 4 5", "Today · upcoming · overdue · finished · all"),
+    ("↑ ↓  Home End", "Pick a task"),
+    ("Shift+↑↓ · Ctrl+A", "Pick more · pick all (Ctrl+click, Shift+click too)"),
+    ("Enter", "Details"),
+    ("E  F2", "Edit the title"),
+    ("Space", "Done / not done"),
+    ("Delete", "To the trash (undo with U)"),
+    ("Alt+↑ ↓", "Move one place (lists and All)"),
+    ("V", "Move mode: ↑ ↓ move, Enter or Esc ends"),
+    ("D", "Due (picker: T today, W next week, 0 none)"),
+    ("B", "Reminder (Clock rings it)"),
+    ("S", "Star"),
+    ("M · G", "Move to a list · go to a list"),
+    ("H", "Fold or open the finished group"),
+    ("O · Menu key", "The task menu (right click too)"),
+    ("U · Ctrl+Z · Ctrl+Y", "Undo · redo (20 steps)"),
+    ("Esc", "Closes the top thing first"),
+    ("F1 · Ctrl+, · Alt+D", "Help · settings · light or dark"),
+    ("Tab", "Every button, with a ring"),
+    ("Quick add", "보고서 내일 3시 @업무 #보고 ! · \"3월 보고서\" stays text"),
+];
+
+pub fn show(app: &Shared, page: &str) {
+    match page {
+        "settings" => settings_rows(app),
+        "help" => help_rows(app),
+        "trash" => trash_rows(app),
+        _ => {}
+    }
+    let a = app.borrow();
+    a.ui.set_detail_open(false);
+    a.ui.set_popup_open(false);
+    a.ui.set_menu_open(false);
+    a.ui.set_page(page.into());
+}
+
+fn srow(id: &str, label: &str, kind: i32, on: bool, value: &str) -> SettingRow {
+    SettingRow { id: id.into(), label: t(label).into(), kind, on, value: value.into(), options: Default::default(), index: 0, enabled: true }
+}
+
+/// A choice that shows its value and steps to the next on a press.
+fn group(id: &str, label: &str, options: &[&str], index: i32) -> SettingRow {
+    let i = index.clamp(0, options.len() as i32 - 1) as usize;
+    SettingRow { id: id.into(), label: t(label).into(), kind: 2, on: false, value: t(options[i]).into(), options: Default::default(), index, enabled: true }
+}
+
+const REMINDS: [&str; 4] = ["", "0m", "-10m", "-1h"];
+
+pub fn settings_rows(app: &Shared) {
+    let a = app.borrow();
+    let s = &a.settings;
+    let lang = match s.lang.as_str() {
+        "ko" => 1,
+        "en" => 2,
+        _ => 0,
+    };
+    let def = a.store.list(&s.default_list).map(|l| l.name.clone()).unwrap_or_else(|| a.store.lists.first().map(|l| l.list.name.clone()).unwrap_or_else(|| t("Tasks").into()));
+    let remind = REMINDS.iter().position(|r| *r == s.remind).unwrap_or(0) as i32;
+    let rows = vec![
+        group("lang", "Language", &["System", "한국어", "English"], lang),
+        group("look", "Light or dark", &["Auto", "Light", "Dark"], glasslet_shell::look::current().0),
+        srow("motion", "Animation", 1, s.motion, ""),
+        srow("", "", 0, false, ""),
+        srow("deflist", "Default list", 2, false, &def),
+        group("newpos", "New tasks go", &["To the top", "To the bottom"], i32::from(s.new_bottom)),
+        srow("linger", "Clear finished rows at once", 1, s.no_linger, ""),
+        group("remind", "Default reminder (a due with a time)", &["None", "At the due time", "10 min before", "1 hour before"], remind),
+        srow("", "", 0, false, ""),
+        group("week", "Week starts on (all Glasslet apps)", &["Sunday", "Monday"], if a.shared.week_start == 0 { 1 } else { 0 }),
+        group("h24", "Clock (all Glasslet apps)", &["24-hour", "12-hour"], if a.shared.h24 { 0 } else { 1 }),
+        group("datestyle", "Dates (all Glasslet apps)", &["12/24", "2026-12-24"], if a.shared.date_style == "ymd" { 1 } else { 0 }),
+        srow("", "", 0, false, ""),
+        srow("folder", "Data folder", 5, false, &a.roots.todo.display().to_string()),
+    ];
+    a.ui.set_settings(model(rows));
+}
+
+pub fn setting(app: &Shared, id: &str) {
+    let (key, idx) = match id.split_once(':') {
+        Some((k, i)) => (k, i.parse::<i32>().ok()),
+        None => (id, None),
+    };
+    {
+        let mut a = app.borrow_mut();
+        let next = |cur: i32, n: i32| idx.unwrap_or((cur + 1) % n);
+        match key {
+            "lang" => {
+                let cur = match a.settings.lang.as_str() {
+                    "ko" => 1,
+                    "en" => 2,
+                    _ => 0,
+                };
+                a.settings.lang = ["", "ko", "en"][next(cur, 3).clamp(0, 2) as usize].into();
+                let l = crate::i18n::set_lang(&a.settings.lang);
+                let _ = slint::select_bundled_translation(l);
+                ui_words(a.ui.global::<UiTxt>());
+            }
+            "look" => glasslet_shell::look::set_mode(next(glasslet_shell::look::current().0, 3)),
+            "motion" => {
+                a.settings.motion = !a.settings.motion;
+                a.ui.set_motion(a.settings.motion);
+            }
+            "linger" => a.settings.no_linger = !a.settings.no_linger,
+            "newpos" => a.settings.new_bottom = next(i32::from(a.settings.new_bottom), 2) == 1,
+            "remind" => {
+                let cur = REMINDS.iter().position(|r| *r == a.settings.remind).unwrap_or(0) as i32;
+                a.settings.remind = REMINDS[next(cur, 4).clamp(0, 3) as usize].into();
+            }
+            "week" => {
+                let cur = if a.shared.week_start == 0 { 1 } else { 0 };
+                a.shared.week_start = if next(cur, 2) == 1 { 0 } else { 6 };
+                let _ = a.shared.save(&a.config_root);
+            }
+            "h24" => {
+                let cur = if a.shared.h24 { 0 } else { 1 };
+                a.shared.h24 = next(cur, 2) == 0;
+                let _ = a.shared.save(&a.config_root);
+            }
+            "datestyle" => {
+                let cur = i32::from(a.shared.date_style == "ymd");
+                a.shared.date_style = if next(cur, 2) == 1 { "ymd" } else { "md" }.into();
+                let _ = a.shared.save(&a.config_root);
+            }
+            "deflist" => {
+                drop(a);
+                let items = {
+                    let a = app.borrow();
+                    a.store.lists.iter().map(|e| crate::MenuEntry { id: e.list.id.clone().into(), label: e.list.name.clone().into(), ..Default::default() }).collect()
+                };
+                crate::show_popup(app, "deflist", "", items, None);
+                return;
+            }
+            _ => return,
+        }
+        a.save_settings();
+    }
+    crate::words(app);
+    settings_rows(app);
+    view::refresh(app);
+}
+
+pub fn help_rows(app: &Shared) {
+    let rows: Vec<DocRow> = KEYS.iter().map(|(k, d)| DocRow { kind: 7, text: t(d).into(), value: (*k).into(), icon: SharedString::new(), id: SharedString::new(), open: false }).collect();
+    let a = app.borrow();
+    a.ui.set_help_rows(model(rows));
+    a.ui.set_help_intro(t("Every action has one key. Sticky keys work: press Alt or Ctrl, then the key. Repeats, focus timers and the small window come in the next release.").into());
+}
+
+pub fn trash_rows(app: &Shared) {
+    let a = app.borrow();
+    let now = now_ms();
+    let left = |at: &str| {
+        let ms = glasslet_todo_core::model::ms_of(Some(at)).unwrap_or(now);
+        ((ms + TRASH_DAYS * DAY_MS - now) / DAY_MS).max(0)
+    };
+    let mut rows: Vec<TaskRow> = Vec::new();
+    if !a.store.trash.is_empty() || !a.store.trash_lists.is_empty() {
+        rows.push(TaskRow { kind: 1, id: "h:trash".into(), title: t("Kept for 30 days, then deleted").into(), ..TaskRow::default() });
+    }
+    for l in &a.store.trash_lists {
+        rows.push(TaskRow {
+            kind: 3,
+            id: format!("list:{}", l.id).into(),
+            title: tf("List {}", &[&l.name]).into(),
+            sub: tf("{} days left", &[&left(&l.deleted_at).to_string()]).into(),
+            spoken: tf("List {}", &[&l.name]).into(),
+            ..TaskRow::default()
+        });
+    }
+    for it in &a.store.trash {
+        let list = a.store.list(&it.list);
+        rows.push(TaskRow {
+            kind: 3,
+            id: it.task.id.clone().into(),
+            title: it.task.title.clone().into(),
+            sub: tf("{} days left", &[&left(&it.deleted_at).to_string()]).into(),
+            list: list.map(|l| l.name.clone()).unwrap_or_default().into(),
+            accent: list.map(|l| view::accent(&a, &l.tint)).unwrap_or_default(),
+            spoken: it.task.title.clone().into(),
+            ..TaskRow::default()
+        });
+    }
+    a.ui.set_trash_rows(model(rows));
+}
+
+fn ask(app: &Shared, id: &str, title: &str, text: &str) {
+    let mut a = app.borrow_mut();
+    a.confirm = id.into();
+    a.ui.set_confirm_title(title.into());
+    a.ui.set_confirm_text(text.into());
+    a.ui.set_confirm_danger(true);
+    a.ui.set_confirm_yes(false);
+    a.ui.set_confirm_id(id.into());
+}
+
+pub fn trash_act(app: &Shared, act: &str, id: &str) {
+    match act {
+        "restore" => {
+            let r = {
+                let mut a = app.borrow_mut();
+                match id.strip_prefix("list:") {
+                    Some(l) => a.store.list_restore(l, now_ms()),
+                    None => a.store.restore(id, now_ms()),
+                }
+            };
+            match r {
+                Ok(()) => {
+                    let mut a = app.borrow_mut();
+                    let s = crate::Step {
+                        undo: vec![match id.strip_prefix("list:") {
+                            Some(l) => crate::Op::ListRemove(l.into()),
+                            None => crate::Op::Delete(id.into()),
+                        }],
+                        redo: vec![],
+                    };
+                    a.push_step(s);
+                    a.toast(t("Restored"), 0, "");
+                }
+                Err(e) => app.borrow_mut().toast(&werr(&e), 1, ""),
+            }
+        }
+        "purge" => {
+            if id.starts_with("list:") {
+                app.borrow_mut().toast(t("A list leaves with Empty the trash"), 0, "");
+                return;
+            }
+            let title = app.borrow().store.trash.iter().find(|x| x.task.id == id).map(|x| x.task.title.clone()).unwrap_or_default();
+            ask(app, &format!("purge:{id}"), t("Delete for good?"), &tf("“{}” cannot be brought back.", &[&title]));
+            return;
+        }
+        "empty" => {
+            let n = { app.borrow().store.trash.len() + app.borrow().store.trash_lists.len() };
+            ask(app, "empty", t("Empty the trash?"), &tf("{} items are deleted for good. This cannot be undone.", &[&n.to_string()]));
+            return;
+        }
+        _ => {}
+    }
+    trash_rows(app);
+    view::refresh(app);
+}
+
+/// A confirm answered yes (trash).
+pub fn confirmed(app: &Shared, c: &str) {
+    let r = if let Some(id) = c.strip_prefix("purge:") {
+        app.borrow_mut().store.purge(id, now_ms())
+    } else if c == "empty" {
+        app.borrow_mut().store.empty_trash(now_ms()).map(|_| ())
+    } else {
+        return;
+    };
+    if let Err(e) = r {
+        app.borrow_mut().toast(&werr(&e), 1, "");
+    }
+    trash_rows(app);
+    view::refresh(app);
+}

@@ -1,0 +1,552 @@
+//! What the window shows: the side bar, the rows (a window of them, each at
+//! its place), the detail panel. Built from the core's views; nothing here
+//! changes data.
+
+use std::rc::Rc;
+
+use glasslet_cal_core::Date;
+use glasslet_todo_core::{At, Due, Head, Row, Task, View};
+use slint::{Color, ComponentHandle, Model, ModelRc, SharedString, VecModel};
+
+use crate::i18n::{lang, t, tf};
+use crate::{App, Shared, SideItem, Tint, Tints, TaskRow, Where};
+
+pub fn model<T: Clone + 'static>(v: Vec<T>) -> ModelRc<T> {
+    ModelRc::new(VecModel::from(v))
+}
+
+pub fn tint_named(all: &[Tint], name: &str) -> Tint {
+    all.iter().find(|t| t.name == name).cloned().unwrap_or_else(|| all.get(1).cloned().unwrap_or_default())
+}
+
+pub fn accent(app: &App, tint: &str) -> Color {
+    let all: Vec<Tint> = app.ui.global::<Tints>().get_all().iter().collect();
+    tint_named(&all, tint).accent
+}
+
+const KO_WD: [&str; 7] = ["월", "화", "수", "목", "금", "토", "일"];
+const EN_WD: [&str; 7] = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+const EN_M: [&str; 12] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+pub fn wd_name(w: u8) -> &'static str {
+    if lang() == "ko" { KO_WD[w as usize % 7] } else { EN_WD[w as usize % 7] }
+}
+
+/// "12/24 (목)" / "Thu 12/24" ("ymd": "2026-12-24 (목)"); the year only when
+/// it is not this year's.
+pub fn date_text(d: Date, today: Date, style: &str) -> String {
+    let core = if style == "ymd" || d.y != today.y { format!("{}-{:02}-{:02}", d.y, d.m, d.d) } else { format!("{}/{}", d.m, d.d) };
+    if lang() == "ko" { format!("{core} ({})", wd_name(d.weekday())) } else { format!("{} {core}", wd_name(d.weekday())) }
+}
+
+pub fn hm(h: u8, m: u8, h24: bool) -> String {
+    if h24 {
+        format!("{h:02}:{m:02}")
+    } else if lang() == "ko" {
+        format!("{} {}:{m:02}", if h < 12 { "오전" } else { "오후" }, if h % 12 == 0 { 12 } else { h % 12 })
+    } else {
+        format!("{}:{m:02}{}", if h % 12 == 0 { 12 } else { h % 12 }, if h < 12 { "am" } else { "pm" })
+    }
+}
+
+/// A due as a row shows it: "오늘 15:00", "내일", "12/24 (목)".
+pub fn due_text(app: &App, due: &Due, today: Date) -> String {
+    let day = match due.date.days() - today.days() {
+        0 => t("Today").to_string(),
+        1 => t("Tomorrow").to_string(),
+        -1 => t("Yesterday").to_string(),
+        _ => date_text(due.date, today, &app.shared.date_style),
+    };
+    match due.time {
+        Some((h, m)) => format!("{day} {}", hm(h, m, app.shared.h24)),
+        None => day,
+    }
+}
+
+/// A reminder in words: "10분 전", "전날 9:00".
+pub fn remind_text(app: &App, r: &str) -> String {
+    match r {
+        "0m" => t("At the due time").into(),
+        "-10m" => t("10 min before").into(),
+        "-1h" => t("1 hour before").into(),
+        "-1d@09:00" => tf("The day before, {}", &[&hm(9, 0, app.shared.h24)]),
+        "0d@09:00" => tf("That day, {}", &[&hm(9, 0, app.shared.h24)]),
+        other => {
+            if let Some((d, hm0)) = other.split_once('@') {
+                let (h, m) = hm0.split_once(':').map(|(h, m)| (h.parse().unwrap_or(9), m.parse().unwrap_or(0))).unwrap_or((9, 0));
+                if d == "0d" { tf("That day, {}", &[&hm(h, m, app.shared.h24)]) } else { tf("{} days before, {}", &[d.trim_start_matches('-').trim_end_matches('d'), &hm(h, m, app.shared.h24)]) }
+            } else if let Some(n) = other.strip_prefix('-').and_then(|x| x.strip_suffix('m')) {
+                tf("{} min before", &[n])
+            } else if let Some(n) = other.strip_prefix('-').and_then(|x| x.strip_suffix('h')) {
+                tf("{} hours before", &[n])
+            } else {
+                other.to_string()
+            }
+        }
+    }
+}
+
+pub fn today(app: &App) -> Date {
+    app.store.zone.today(crate::now_ms())
+}
+
+fn head_text(app: &App, h: &Head, today: Date) -> String {
+    match h {
+        Head::Overdue => t("Overdue").into(),
+        Head::Today => t("Today").into(),
+        Head::Tomorrow => t("Tomorrow").into(),
+        Head::ThisWeek => t("Later this week").into(),
+        Head::NextWeek => t("Next week").into(),
+        Head::Month(y, m) => {
+            if lang() == "ko" {
+                if *y == today.y { format!("{m}월") } else { format!("{y}년 {m}월") }
+            } else if *y == today.y {
+                EN_M[(*m as usize).saturating_sub(1) % 12].to_string()
+            } else {
+                format!("{} {y}", EN_M[(*m as usize).saturating_sub(1) % 12])
+            }
+        }
+        Head::List(id) => app.store.list(id).map(|l| l.name.clone()).unwrap_or_default(),
+        Head::Day(d) => date_text(*d, today, &app.shared.date_style),
+    }
+}
+
+/// One row before it is placed: its key, height and (for a task) its id.
+#[derive(Clone)]
+pub struct Built {
+    pub row: TaskRow,
+    pub key: String,
+    pub h: f32,
+    /// A task the keys can pick (open or finished tasks, not headings).
+    pub task: Option<String>,
+}
+
+fn height(kind: i32) -> f32 {
+    match kind {
+        1 => 30.0,
+        2 => 34.0,
+        4 => 40.0,
+        _ => 46.0,
+    }
+}
+
+fn plain(kind: i32, id: &str, title: &str) -> Built {
+    let row = TaskRow { kind, id: id.into(), title: title.into(), spoken: title.into(), ..TaskRow::default() };
+    Built { key: format!("{kind}:{id}"), h: height(kind), row, task: None }
+}
+
+/// A task's row.
+pub fn task_row(app: &App, li: usize, t0: &Task, today: Date, now: i64) -> Built {
+    let list = &app.store.lists[li].list;
+    let overdue = !t0.done && t0.due.is_some_and(|d| d.overdue(now, &app.store.zone));
+    let sub = t0.due.map(|d| due_text(app, &d, today)).unwrap_or_default();
+    let (ticked, all) = glasslet_todo_core::extra::steps(&t0.note);
+    let steps = if all > 0 { format!("{ticked}/{all}") } else { String::new() };
+    let tags = t0.tags.iter().map(|x| format!("#{x}")).collect::<Vec<_>>().join(" ");
+    let mut spoken = t0.title.clone();
+    if !sub.is_empty() {
+        spoken += &format!(", {} {sub}", t("due"));
+    }
+    if t0.star {
+        spoken += &format!(", {}", t("starred"));
+    }
+    spoken += &format!(", {}", if t0.done { t("done") } else { t("not done") });
+    let row = TaskRow {
+        kind: 0,
+        id: t0.id.clone().into(),
+        title: t0.title.clone().into(),
+        sub: sub.into(),
+        list: list.name.clone().into(),
+        tags: tags.into(),
+        steps: steps.into(),
+        accent: accent(app, &list.tint),
+        overdue,
+        done: t0.done,
+        star: t0.star,
+        remind: t0.remind.is_some() && !t0.done,
+        selected: app.sel.contains(&t0.id),
+        cursor: app.cursor.as_deref() == Some(t0.id.as_str()),
+        moving: app.moving.as_deref() == Some(t0.id.as_str()),
+        fresh: app.fresh.contains(&t0.id),
+        spoken: spoken.into(),
+        ..TaskRow::default()
+    };
+    Built { key: format!("0:{}", t0.id), h: 46.0, row, task: Some(t0.id.clone()) }
+}
+
+fn row_built(app: &App, r: Row, today: Date, now: i64) -> Option<Built> {
+    match r.at {
+        At::History(i) => {
+            let h = app.store.lists[r.list].done.as_ref()?.data.history.get(i)?;
+            let (id, due) = h.split();
+            let mut b = plain(3, &h.id, &h.title);
+            b.row.sub = due.map(|d| due_text(app, &d, today)).unwrap_or_default().into();
+            b.row.done = true;
+            b.row.accent = accent(app, &app.store.lists[r.list].list.tint);
+            b.row.list = app.store.lists[r.list].list.name.clone().into();
+            b.row.spoken = format!("{}, {}", h.title, t("repeat record")).into();
+            let _ = id;
+            Some(b)
+        }
+        _ => app.store.task_of(r).map(|t0| task_row(app, r.list, t0, today, now)),
+    }
+}
+
+/// Every row of what the window shows now (before lingering rows).
+pub fn build(app: &mut App) -> Vec<Built> {
+    let now = crate::now_ms();
+    let today = today(app);
+    let mut out: Vec<Built> = Vec::new();
+    // Conflict copies: a notice until the user puts them aside (§13.3).
+    let notices: Vec<(String, String)> = app
+        .store
+        .conflicts
+        .iter()
+        .filter(|c| match (&app.at, &c.list) {
+            (Where::List(l), Some(cl)) => l == cl,
+            (Where::View(View::All), _) => true,
+            _ => false,
+        })
+        .map(|c| {
+            let name = c.list.as_deref().and_then(|l| app.store.list(l)).map(|l| l.name.clone()).unwrap_or_default();
+            (c.file.display().to_string(), tf("A sync conflict copy of {} is kept aside: {}", &[&name, &c.file.file_name().map(|f| f.to_string_lossy().into_owned()).unwrap_or_default()]))
+        })
+        .collect();
+    if let Some(q) = app.search.clone() {
+        let hits = app.store.search(&q, now);
+        let mut done_head = false;
+        for h in hits.iter().take(500) {
+            if h.done && !done_head {
+                out.push(plain(1, "h:done", t("Finished")));
+                done_head = true;
+            }
+            if let Some(b) = row_built(app, h.row, today, now) {
+                out.push(b);
+            }
+        }
+        return out;
+    }
+    for (file, text) in notices {
+        out.push(plain(4, &file, &text));
+    }
+    match app.at.clone() {
+        Where::View(v) => {
+            if v == View::Done {
+                app.store.load_done();
+            }
+            let groups = app.store.view(v, now, app.shared.week_start);
+            for g in groups {
+                let mut h = plain(1, &format!("h:{:?}", g.head), &head_text(app, &g.head, today));
+                h.row.overdue = g.head == Head::Overdue;
+                out.push(h);
+                for r in g.rows.iter().take(2000) {
+                    if let Some(b) = row_built(app, *r, today, now) {
+                        out.push(b);
+                    }
+                }
+            }
+        }
+        Where::List(id) => {
+            let open_done = app.done_open.contains(&id);
+            if open_done && let Some(li) = app.store.list_index(&id) {
+                if app.store.lists[li].done.is_none() {
+                    app.store.load_done();
+                }
+            }
+            let (open, done) = app.store.list_rows(&id);
+            for r in open {
+                if let Some(b) = row_built(app, r, today, now) {
+                    out.push(b);
+                }
+            }
+            let lingering: Vec<&str> = app.linger.iter().map(|l| l.id.as_str()).collect();
+            let done: Vec<Row> = done.into_iter().filter(|r| app.store.task_of(*r).is_none_or(|t0| !lingering.contains(&t0.id.as_str()))).collect();
+            if !done.is_empty() {
+                let mut g = plain(2, &format!("done:{id}"), &tf("Finished {}", &[&done.len().to_string()]));
+                g.row.open = open_done;
+                g.row.count = done.len() as i32;
+                g.row.spoken = format!("{}, {}", g.row.title, if open_done { t("open") } else { t("closed") }).into();
+                out.push(g);
+                if open_done {
+                    for r in done.iter().take(2000) {
+                        if let Some(b) = row_built(app, *r, today, now) {
+                            out.push(b);
+                        }
+                    }
+                }
+            }
+        }
+    }
+    // A task just finished stays where it was for a moment (§6).
+    let lingers = app.linger.clone();
+    for l in lingers {
+        let shown = out.iter().position(|b| b.task.as_deref() == Some(l.id.as_str()));
+        let Some((li, at)) = app.store.find(&l.id) else { continue };
+        let Some(t0) = app.store.task(li, at) else { continue };
+        let mut b = task_row(app, li, t0, today, now);
+        b.row.leaving = l.leaving;
+        if l.leaving {
+            b.h = 0.0;
+        }
+        match shown {
+            Some(i) => out[i] = b,
+            None => {
+                let at = l.index.min(out.len());
+                out.insert(at, b);
+            }
+        }
+    }
+    out
+}
+
+pub fn empty_text(app: &App) -> String {
+    if app.search.is_some() {
+        return t("No task matches. Words: @list #tag ! done overdue").into();
+    }
+    match &app.at {
+        Where::View(View::Upcoming) => t("Nothing due later. Tasks with a due after today show here.").into(),
+        Where::View(View::Overdue) => t("Nothing overdue.").into(),
+        Where::View(View::Done) => t("Finished tasks gather here.").into(),
+        _ => t("Press N or write in the field above").into(),
+    }
+}
+
+/// The rows again from the store, then placed.
+pub fn refresh(app: &Shared) {
+    let built = build(&mut app.borrow_mut());
+    {
+        let mut a = app.borrow_mut();
+        // The cursor and selection only hold tasks still shown.
+        let ids: std::collections::HashSet<&str> = built.iter().filter_map(|b| b.task.as_deref()).collect();
+        let keep: Vec<String> = a.sel.iter().filter(|s| ids.contains(s.as_str())).cloned().collect();
+        a.sel = keep.into_iter().collect();
+        if a.cursor.as_deref().is_some_and(|c| !ids.contains(c)) {
+            a.cursor = None;
+        }
+        a.built = built;
+        let empty = !a.built.iter().any(|b| b.row.kind == 0 || b.row.kind == 3 || b.row.kind == 2);
+        a.ui.set_empty(empty);
+        let et = empty_text(&a);
+        a.ui.set_empty_text(et.into());
+        a.ui.set_show_list(!matches!(a.at, Where::List(_)) || a.search.is_some());
+    }
+    // Rows that changed state (selection, cursor) are rebuilt with flags.
+    mark(app);
+    render(app);
+    side(app);
+    heading(app);
+}
+
+/// Selection, cursor and move flags on the built rows (no store reads).
+pub fn mark(app: &Shared) {
+    let mut a = app.borrow_mut();
+    let a = &mut *a;
+    for b in &mut a.built {
+        if let Some(id) = &b.task {
+            b.row.selected = a.sel.contains(id);
+            b.row.cursor = a.cursor.as_deref() == Some(id.as_str());
+            b.row.moving = a.moving.as_deref() == Some(id.as_str());
+            b.row.fresh = a.fresh.contains(id);
+        }
+    }
+}
+
+/// Places the rows and hands the window only those near the visible part.
+pub fn render(app: &Shared) {
+    let a = app.borrow();
+    let mut y = 4.0f32;
+    let mut placed: Vec<TaskRow> = Vec::with_capacity(a.built.len());
+    let top = -a.ui.get_list_y() - 300.0;
+    let bottom = -a.ui.get_list_y() + a.ui.get_list_height().max(400.0) + 300.0;
+    for b in &a.built {
+        if y + b.h >= top && y <= bottom {
+            let mut r = b.row.clone();
+            r.y = y;
+            placed.push(r);
+        }
+        y += b.h;
+    }
+    a.ui.set_rows_height(y);
+    let m = a.rows.clone();
+    let replace = a.replace_rows.get();
+    drop(a);
+    if replace {
+        app.borrow().replace_rows.set(false);
+        m.set_vec(placed);
+        return;
+    }
+    sync_rows(&m, placed);
+}
+
+fn row_key(r: &TaskRow) -> String {
+    format!("{}:{}", r.kind, r.id)
+}
+
+/// Updates the window's rows by key: kept rows change in place (so their
+/// place and state animate), gone rows go, new rows are added.
+fn sync_rows(m: &Rc<VecModel<TaskRow>>, new: Vec<TaskRow>) {
+    let mut want: std::collections::HashMap<String, TaskRow> = new.into_iter().map(|r| (row_key(&r), r)).collect();
+    let mut order: Vec<String> = Vec::new();
+    for i in (0..m.row_count()).rev() {
+        let Some(old) = m.row_data(i) else { continue };
+        match want.remove(&row_key(&old)) {
+            Some(r) => {
+                if r != old {
+                    m.set_row_data(i, r);
+                }
+            }
+            None => {
+                m.remove(i);
+            }
+        }
+    }
+    order.extend(want.keys().cloned());
+    order.sort();
+    for k in order {
+        if let Some(r) = want.remove(&k) {
+            m.push(r);
+        }
+    }
+}
+
+/// The y of a task's row, and its height.
+pub fn place_of(app: &App, id: &str) -> Option<(f32, f32)> {
+    let mut y = 4.0f32;
+    for b in &app.built {
+        if b.task.as_deref() == Some(id) {
+            return Some((y, b.h));
+        }
+        y += b.h;
+    }
+    None
+}
+
+/// Scrolls so the cursor's row is in view.
+pub fn keep_in_view(app: &Shared) {
+    let moved = {
+        let a = app.borrow();
+        let Some(c) = a.cursor.clone() else { return };
+        let Some((y, h)) = place_of(&a, &c) else { return };
+        let view_h = a.ui.get_list_height();
+        let top = -a.ui.get_list_y();
+        if y < top + 4.0 {
+            a.ui.set_list_y(-(y - 8.0).max(0.0));
+            true
+        } else if y + h > top + view_h - 4.0 {
+            a.ui.set_list_y(-(y + h - view_h + 8.0).max(0.0));
+            true
+        } else {
+            false
+        }
+    };
+    if moved {
+        render(app);
+    }
+}
+
+/// The side bar: five views, then the lists.
+pub fn side(app: &Shared) {
+    let a = app.borrow();
+    let now = crate::now_ms();
+    let (today_n, overdue_n) = a.store.counts(now);
+    let counts = glasslet_todo_core::due::open_counts(&a.store);
+    let mut items = vec![
+        SideItem { id: "v:today".into(), kind: 0, label: t("Today").into(), icon: crate::icon(&a, "today"), count: today_n as i32, key: "1".into(), ..SideItem::default() },
+        SideItem { id: "v:upcoming".into(), kind: 0, label: t("Upcoming").into(), icon: crate::icon(&a, "upcoming"), key: "2".into(), ..SideItem::default() },
+        SideItem { id: "v:overdue".into(), kind: 0, label: t("Overdue").into(), icon: crate::icon(&a, "overdue"), count: overdue_n as i32, danger: overdue_n > 0, key: "3".into(), ..SideItem::default() },
+        SideItem { id: "v:done".into(), kind: 0, label: t("Finished").into(), icon: crate::icon(&a, "done"), key: "4".into(), ..SideItem::default() },
+        SideItem { id: "v:all".into(), kind: 0, label: t("All").into(), icon: crate::icon(&a, "all"), key: "5".into(), ..SideItem::default() },
+        SideItem { id: "h:lists".into(), kind: 2, label: t("LISTS").into(), ..SideItem::default() },
+    ];
+    for e in &a.store.lists {
+        let l = &e.list;
+        items.push(SideItem {
+            id: format!("l:{}", l.id).into(),
+            kind: 1,
+            label: l.name.clone().into(),
+            count: counts.get(&l.id).copied().unwrap_or(0) as i32,
+            accent: accent(&a, &l.tint),
+            mark: a.store.conflicts.iter().any(|c| c.list.as_deref() == Some(l.id.as_str())),
+            ..SideItem::default()
+        });
+    }
+    let cur = match (&a.search, &a.at) {
+        (Some(_), _) => String::new(),
+        (None, Where::View(v)) => format!("v:{}", crate::view_word(*v)),
+        (None, Where::List(l)) => format!("l:{l}"),
+    };
+    let mut y = 0.0f32;
+    let mut band = -1.0f32;
+    for it in &items {
+        let h = if it.kind == 2 { 26.0 } else { 32.0 };
+        if it.id == cur.as_str() {
+            band = y;
+        }
+        y += h;
+    }
+    a.ui.set_side_band_y(band);
+    a.ui.set_side_current(cur.into());
+    a.ui.set_side_items(model(items));
+}
+
+pub fn heading(app: &Shared) {
+    let a = app.borrow();
+    let h = match (&a.search, &a.at) {
+        (Some(_), _) => t("Search").to_string(),
+        (None, Where::View(v)) => crate::view_name(*v).to_string(),
+        (None, Where::List(l)) => a.store.list(l).map(|l| l.name.clone()).unwrap_or_default(),
+    };
+    a.ui.set_heading(h.into());
+}
+
+/// The detail panel from the task it shows.
+pub fn fill_detail(app: &Shared) {
+    let a = app.borrow();
+    let Some(id) = a.detail.clone() else { return };
+    let Some((li, at)) = a.store.find(&id) else { return };
+    let Some(t0) = a.store.task(li, at) else { return };
+    let now = crate::now_ms();
+    let today = today(&a);
+    let list = &a.store.lists[li].list;
+    let ui = &a.ui;
+    if !a.detail_dirty.contains("title") {
+        ui.set_d_title(t0.title.clone().into());
+    }
+    if !a.detail_dirty.contains("note") {
+        ui.set_d_note(t0.note.clone().into());
+    }
+    if !a.detail_dirty.contains("tags") {
+        ui.set_d_tags(t0.tags.join(" ").into());
+    }
+    match t0.due {
+        Some(d) => {
+            ui.set_d_due(due_text(&a, &Due::day(d.date), today).into());
+            ui.set_d_due_on(true);
+            ui.set_d_overdue(!t0.done && d.overdue(now, &a.store.zone));
+            ui.set_d_time(d.time.map(|(h, m)| hm(h, m, a.shared.h24)).unwrap_or_else(|| t("Any time").into()).into());
+            ui.set_d_time_on(d.time.is_some());
+        }
+        None => {
+            ui.set_d_due(t("No due").into());
+            ui.set_d_due_on(false);
+            ui.set_d_overdue(false);
+            ui.set_d_time_on(false);
+        }
+    }
+    ui.set_d_remind(t0.remind.as_ref().map(|r| remind_text(&a, r.text())).unwrap_or_else(|| t("No reminder").into()).into());
+    ui.set_d_remind_on(t0.remind.is_some());
+    ui.set_d_list(list.name.clone().into());
+    ui.set_d_list_accent(accent(&a, &list.tint));
+    ui.set_d_star(t0.star);
+    ui.set_d_done(t0.done);
+    let (ticked, all) = glasslet_todo_core::extra::steps(&t0.note);
+    ui.set_d_steps(if all > 0 { tf("Steps {} of {} done", &[&ticked.to_string(), &all.to_string()]).into() } else { SharedString::new() });
+    let when = |s: &str| glasslet_todo_core::model::ms_of(Some(s)).map(|ms| glasslet_shell::time::when(ms, lang(), true)).unwrap_or_default();
+    let mut meta = tf("Made {}", &[&when(&t0.created)]);
+    if let Some(d) = &t0.done_at
+        && t0.done
+    {
+        meta += &format!(" · {}", tf("Finished {}", &[&when(d)]));
+    }
+    ui.set_d_meta(meta.into());
+}

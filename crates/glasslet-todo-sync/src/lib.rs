@@ -9,6 +9,7 @@
 
 pub mod backup;
 pub mod engine;
+pub mod gtasks;
 pub mod service;
 pub mod state;
 

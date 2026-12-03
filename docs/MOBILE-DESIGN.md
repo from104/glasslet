@@ -357,6 +357,7 @@ Memo 엔진·드라이브 모양·묘비·충돌·안전 장치는 [MEMO-SYNC-DE
 | 빌드 함정 | NDK **r30 이상**(r29는 Skia 미리 빌드본이 쓰는 `std::__ndk1::__hash_memory`가 없어 `dlopen` 실패). Slint Java 도우미가 API 33 클래스를 써서 `ANDROID_JAR`를 android-36으로. 기본 JDK 25는 Java 8 소스를 못 받아 JDK 21 | 실측 |
 | ① 접근성 | **안 된다(1.19.1).** Android 백엔드에 접근성 코드가 없다(소스: `i-slint-backend-android-activity` 1.19.1에 accesskit·`AccessibilityNodeProvider` 없음). `uiautomator dump`에 Slint 화면이 이름 없는 View 하나 | 소스 + 실측 |
 | ① 길 | **upstream에 진행 중**: AccessKit으로 Android 접근성을 붙이는 PR 묶음 7개(1/7 병합, [#14976](https://github.com/slint-ui/slint/pull/14976) 6/7, [#15059](https://github.com/slint-ui/slint/pull/15059) 7/7, 작성자가 Android 12·16 TalkBack·uiautomator로 시험). D2는 "직접 다리"보다 **이 묶음을 얹어 실측**이 먼저. 병합 안 된 포크 코드라 기현님 결정 대기 | GitHub |
+| ① 접근성 PR 묶음 | **트리가 생긴다(기현님 승인으로 포크 `4cffa749dc`에 고정해 실측).** `uiautomator dump`에 Button "Tap me (0)"·"Chip", ToggleButton "Switch", EditText "한글 입력 시험"·"memo body", 글자 둘이 이름과 함께 나옴(glasslet-ui의 `accessible-*` 그대로). TalkBack 읽기·누르기 동작은 A35에서 확인. arm64 APK 12.3MB(+약 1.3MB). 이 판의 첫 냉시작 2.4초(설치 직후 첫 실행, 다시 잴 것) | 에뮬레이터 |
 | ① 한글 | **미확인.** Slint Java 도우미가 `InputConnection`(조합 지원 경로)을 갖고 있고, 영문은 칸에 들어감(`adb input text`, 키 이벤트라 조합 경로는 아님). 한글 조합은 A35 삼성 키보드로 | 소스 + 부분 실측 |
 | 화면 여백 | **된다, 앱이 해야 함.** targetSdk 36은 edge-to-edge 강제. `Window.safe-area-insets`와 `virtual-keyboard-position/size`로 여백을 주면 상태 표시줄·키보드를 피함. 모바일 셸 부품에 넣을 것 | 실측(스크린샷) |
 | ③ 시간대 | **`tzdb-concatenated` 필요(확인).** 없으면 시스템 시간대 None, `Asia/Seoul`도 못 찾음. 켜면 시스템 시간대(Asia/Seoul)와 다른 시간대 모두 됨 | `mobile/spike0/tzcheck`, 에뮬레이터 |

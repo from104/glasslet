@@ -11,12 +11,12 @@ crate-type = ["cdylib"]
 
 [dependencies]
 glasslet-ui = { path = "../../../crates/glasslet-ui" }
-slint = { version = "1.19", default-features = false, features = ["std", "compat-1-2", "accessibility", "backend-android-activity-06"] }
+slint = { git = "https://github.com/fidderr/slint", rev = "4cffa749dc", default-features = false, features = ["std", "compat-1-2", "accessibility", "backend-android-activity-06"] }
 log = "0.4"
 android_logger = "0.15"
 
 [build-dependencies]
-slint-build = "1.19"
+slint-build = { git = "https://github.com/fidderr/slint", rev = "4cffa749dc" }
 
 [profile.release]
 opt-level = "s"
@@ -27,7 +27,7 @@ strip = true
 
 [workspace]
 
-[patch.crates-io]
-i-slint-common = { path = "../../../vendor/slint/i-slint-common" }
-i-slint-core = { path = "../../../vendor/slint/i-slint-core" }
-i-slint-compiler = { path = "../../../vendor/slint/i-slint-compiler" }
+# Phase-0 ① (기현님 approved 2026-12-03): slint and slint-build above come
+# from the open upstream Android accessibility series (slint-ui/slint
+# #15055..#15059), pinned to one commit of fidderr's branch. Spike only;
+# the desktop keeps vendored 1.19.1.

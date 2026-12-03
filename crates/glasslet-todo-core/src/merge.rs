@@ -377,9 +377,7 @@ fn merge_map(base: Option<&Map<String, Value>>, a: &Map<String, Value>, b: &Map<
             va
         } else if vbase == Some(va) {
             vb
-        } else if vbase == Some(vb) {
-            va
-        } else if va.map(json_text) >= vb.map(json_text) {
+        } else if vbase == Some(vb) || va.map(json_text) >= vb.map(json_text) {
             va
         } else {
             vb
@@ -980,7 +978,7 @@ pub fn merge(base: Option<&Snapshot>, here: &Snapshot, there: &Snapshot, o: &Opt
             }
         }
         out.retain(|_, st| !matches!(st, State::Live { list, .. } if list == lid));
-        rows.retain(|_, (l, r)| !(l == lid && !out.contains_key(r.split().0)));
+        rows.retain(|_, (l, r)| l != lid || out.contains_key(r.split().0));
     }
     // A purged list goes with its tasks; a live one drops its record. A task
     // the purging side has live in another list goes there; one changed on

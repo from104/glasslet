@@ -1734,6 +1734,7 @@ name = "glasslet-memo"
 version = "0.3.0"
 dependencies = [
  "glasslet-memo-core",
+ "glasslet-memo-sync",
  "glasslet-shell",
  "glasslet-ui",
  "libc",

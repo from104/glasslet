@@ -157,6 +157,15 @@ export component ListWindow inherits Window {
     in property <string> confirm-text;
     in-out property <bool> confirm-yes;
 
+    // Google Drive sync (MEMO-SYNC-DESIGN §10): 0 off, 1 syncing, 2 fine,
+    // 3 failed, 4 sign in again.
+    in property <int> sync-state;
+    in property <string> sync-note;
+    // A sync went well: the cloud shows a check for a moment.
+    callback sync-done();
+    property <bool> sync-flash;
+    sync-done => { root.sync-flash = true; flash-off.running = false; flash-off.running = true; }
+    flash-off := Timer { interval: 1400ms; running: false; triggered => { self.running = false; root.sync-flash = false; } }
     callback search(string);
     callback open(string);
     callback item-menu(string, length, length);
@@ -285,6 +294,38 @@ export component ListWindow inherits Window {
                             }
                             Text { text: root.page == "" ? root.count : ""; font-size: 11px; color: Look.ink(root.tint.accent); vertical-alignment: center; }
                             Rectangle {}
+                        }
+                    }
+                    if root.sync-state != 0: WindowButton {
+                        spoken: root.sync-note;
+                        accent: root.tint.accent;
+                        clicked => { root.glass-open = false; root.header("sync", 0, 0); }
+                        Icon {
+                            x: 3px;
+                            y: 3px;
+                            width: 18px;
+                            height: 18px;
+                            d: Icons.cloud;
+                            fill: root.sync-state == 3 ? Look.danger-ink : root.sync-state == 4 ? Look.danger-ink.with-alpha(0.75) : root.sync-state == 1 || root.sync-flash ? Look.ink(root.tint.accent) : Look.fg.with-alpha(0.55);
+                            animate fill { duration: Motion.calm; easing: ease-in-out; }
+                            // A slow breath while it syncs (steady with less motion).
+                            opacity: root.sync-state == 1 && Motion.moves ? 0.45 + 0.55 * abs(sin(animation-tick() / 1ms * 0.18deg)) : 1;
+                        }
+                        // The mark on the cloud: a check after a good sync, ! when it failed.
+                        Rectangle {
+                            property <bool> shown: root.sync-flash || root.sync-state >= 3;
+                            x: 12px;
+                            y: 12px;
+                            width: 11px;
+                            height: 11px;
+                            border-radius: 5.5px;
+                            background: root.sync-state >= 3 ? Look.danger-ink : Look.ink(root.tint.accent);
+                            opacity: shown ? 1 : 0;
+                            transform-scale: shown ? 1 : 0.4;
+                            animate opacity { duration: Motion.calm; easing: Ease.out; }
+                            animate transform-scale { duration: Motion.move; easing: Ease.out; }
+                            if root.sync-state < 3: Icon { x: 1px; y: 1px; width: 9px; height: 9px; d: Icons.check; fill: Look.light ? Look.on-solid : #1b1530; }
+                            if root.sync-state >= 3: Text { text: "!"; font-size: 9px; font-weight: 800; color: Look.light ? Look.on-solid : #1b1530; horizontal-alignment: center; vertical-alignment: center; }
                         }
                     }
                     WindowButton {

@@ -208,6 +208,12 @@ impl Store {
         self.root.join(APP_DIR).join("trash")
     }
 
+    /// When the store last changed a file itself (a save, a move, the
+    /// trash): the app's sync starts a little after it.
+    pub fn touched(&self) -> std::time::Instant {
+        self.touched
+    }
+
     pub fn get(&self, path: &str) -> Option<&Memo> {
         self.memos.iter().find(|m| m.path == path)
     }
@@ -672,6 +678,7 @@ impl Store {
 
     pub fn save_board(&mut self, folder: &str) -> io::Result<()> {
         let _lock = crate::write_lock(&self.root)?;
+        self.touched = std::time::Instant::now();
         let text = self.board_mut(folder).to_json();
         let file = self.board_file(folder);
         crate::write_atomic(&file, &text)?;

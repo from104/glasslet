@@ -1,0 +1,468 @@
+//! Google Drive sync in the app (MEMO-SYNC-DESIGN §7, §10). The network
+//! work runs on a thread; the files it writes reach the windows as outside
+//! changes (the folder scan). Syncs on start, 5 s after a change here, every
+//! 3 minutes, and on demand; backs off after errors; never retries a
+//! sign-in that stopped working.
+
+use std::path::PathBuf;
+use std::sync::mpsc::{Receiver, TryRecvError, channel};
+use std::time::Instant;
+
+use glasslet_memo_core::i18n::{t, tf};
+use glasslet_memo_sync::Report;
+use glasslet_memo_sync::service::{self, Paths};
+use slint::SharedString;
+
+use crate::Shared;
+
+const EVERY: i64 = 3 * 60_000;
+const AFTER_WRITE: i64 = 5_000;
+const MAX_WAIT: i64 = 30 * 60_000;
+
+enum Msg {
+    Synced { manual: bool, out: Result<Report, String> },
+    SignedIn(Result<String, String>),
+}
+
+#[derive(Default)]
+pub struct Sync {
+    rx: Option<Receiver<Msg>>,
+    paths: Option<Paths>,
+    /// Drive sync is on (sync.json).
+    pub on: bool,
+    pub email: String,
+    next: i64,
+    fails: u32,
+    seen: Option<Instant>,
+    dirty_at: Option<i64>,
+    /// The last error, "" when the last sync went well.
+    pub error: String,
+    /// The sign-in stopped working: paused until signing in again.
+    pub auth: bool,
+    pub last_ok: i64,
+    /// Signing in in the browser.
+    pub signing_in: bool,
+    /// A folder picker is open.
+    folder_rx: Option<Receiver<Option<PathBuf>>>,
+}
+
+fn now_ms() -> i64 {
+    glasslet_shell::time::now_ms()
+}
+
+impl Sync {
+    pub fn load() -> Sync {
+        let paths = Paths::default_places();
+        let mut s = Sync { paths: paths.clone(), ..Sync::default() };
+        if let Some(p) = &paths {
+            let st = service::status(p);
+            s.on = st.google && st.signed_in;
+            s.email = st.email;
+            s.last_ok = st.last_ok;
+            s.error = st.last_error;
+        }
+        s
+    }
+}
+
+/// The header button and the settings rows show this.
+pub fn show(app: &Shared) {
+    let a = app.borrow();
+    let s = &a.sync;
+    // 0 off, 1 syncing, 2 fine, 3 failed, 4 sign in again.
+    let (state, note) = if s.signing_in {
+        (1, t("Signing in to Google…").to_string())
+    } else if !s.on {
+        (0, String::new())
+    } else if s.rx.is_some() {
+        (1, t("Syncing…").to_string())
+    } else if s.auth {
+        (4, t("Sign in to Google again").to_string())
+    } else if !s.error.is_empty() {
+        (3, tf("Sync failed: {}", &[&s.error]))
+    } else if s.last_ok > 0 {
+        (2, tf("Synced {}", &[&ago(now_ms() - s.last_ok)]))
+    } else {
+        (2, t("Sync now").to_string())
+    };
+    a.list.set_sync_state(state);
+    a.list.set_sync_note(SharedString::from(note));
+}
+
+/// The settings row's words.
+pub fn summary(s: &Sync) -> String {
+    if s.signing_in {
+        return t("Signing in to Google…").to_string();
+    }
+    if !s.on {
+        return t("Off").to_string();
+    }
+    let when = if s.rx.is_some() {
+        t("Syncing…").to_string()
+    } else if s.auth {
+        t("Sign in to Google again").to_string()
+    } else if !s.error.is_empty() {
+        tf("Sync failed: {}", &[&s.error])
+    } else if s.last_ok > 0 {
+        tf("Synced {}", &[&ago(now_ms() - s.last_ok)])
+    } else {
+        t("Not synced yet").to_string()
+    };
+    // An error first (the row is short); else whose Drive.
+    if s.email.is_empty() || s.auth || !s.error.is_empty() { when } else { format!("{} · {when}", s.email) }
+}
+
+fn ago(ms: i64) -> String {
+    let m = ms / 60_000;
+    if m < 1 {
+        t("just now").to_string()
+    } else if m < 60 {
+        tf("{} min ago", &[&m.to_string()])
+    } else {
+        tf("{} h ago", &[&(m / 60).to_string()])
+    }
+}
+
+/// Every second: a finished sync, and the next one when due.
+pub fn tick(app: &Shared) {
+    folder_tick(app);
+    let msg = {
+        let mut a = app.borrow_mut();
+        match a.sync.rx.as_ref().map(|r| r.try_recv()) {
+            Some(Ok(m)) => {
+                a.sync.rx = None;
+                Some(m)
+            }
+            Some(Err(TryRecvError::Disconnected)) => {
+                a.sync.rx = None;
+                a.sync.signing_in = false;
+                a.sync.error = t("the sync stopped").to_string();
+                a.sync.fails += 1;
+                a.sync.next = now_ms() + (60_000i64 << a.sync.fails.min(4)).min(MAX_WAIT);
+                None
+            }
+            _ => None,
+        }
+    };
+    if let Some(m) = msg {
+        finished(app, m);
+    }
+    let now = now_ms();
+    let due = {
+        let mut a = app.borrow_mut();
+        let touched = a.store.touched();
+        let s = &mut a.sync;
+        if s.seen != Some(touched) {
+            if s.seen.is_some() {
+                s.dirty_at = Some(now);
+            }
+            s.seen = Some(touched);
+        }
+        s.on && !s.auth && s.rx.is_none() && (now >= s.next || s.dirty_at.is_some_and(|d| now - d >= AFTER_WRITE))
+    };
+    if due {
+        start(app, false, false);
+    } else if now % 30_000 < 1_000 {
+        show(app); // "n min ago" moves on
+    }
+}
+
+/// Sync now (the header button, settings, the safety question's yes).
+pub fn start(app: &Shared, manual: bool, allow_deletes: bool) {
+    let (paths, root) = {
+        let mut a = app.borrow_mut();
+        if a.sync.rx.is_some() {
+            if manual {
+                a.toast(t("Already syncing"), 0, "");
+            }
+            return;
+        }
+        let Some(p) = a.sync.paths.clone() else { return };
+        a.sync.dirty_at = None;
+        a.sync.next = now_ms() + EVERY;
+        if manual {
+            a.sync.auth = false;
+        }
+        (p, a.store.root.clone())
+    };
+    let (tx, rx) = channel();
+    std::thread::spawn(move || {
+        let out = service::sync_now(&paths, &root, allow_deletes);
+        let _ = tx.send(Msg::Synced { manual, out });
+    });
+    app.borrow_mut().sync.rx = Some(rx);
+    show(app);
+    crate::refresh_settings(app);
+}
+
+fn finished(app: &Shared, m: Msg) {
+    match m {
+        Msg::Synced { manual, out } => {
+            let mut a = app.borrow_mut();
+            match out {
+                Ok(r) => {
+                    a.sync.auth = r.auth;
+                    if let Some(b) = &r.blocked {
+                        a.sync.error = b.clone();
+                        a.confirm_arg = String::new();
+                        a.list.set_confirm_title(t("Delete these memos everywhere?").into());
+                        a.list.set_confirm_text(tf("The sync stopped to ask first: {}", &[b]).into());
+                        a.list.set_confirm_yes(false);
+                        a.list.set_confirm_id("sync-deletes".into());
+                    } else if r.auth {
+                        a.sync.error = t("Google sign-in stopped working").to_string();
+                        a.toast(t("Sign in to Google again to keep syncing."), 1, "sync-signin");
+                    } else if let Some(e) = r.errors.first() {
+                        a.sync.error = e.clone();
+                    } else {
+                        a.sync.error.clear();
+                        a.sync.last_ok = now_ms();
+                    }
+                    if !r.conflicts.is_empty() {
+                        a.toast(&tf("Edited on two PCs: kept both ({} conflict copies)", &[&r.conflicts.len().to_string()]), 1, "");
+                    }
+                    if !r.frozen.is_empty() && manual {
+                        a.toast(&tf("{} memos left alone (see the CLI status)", &[&r.frozen.len().to_string()]), 1, "");
+                    }
+                    if r.ok() {
+                        a.sync.fails = 0;
+                        a.list.invoke_sync_done();
+                    } else if !r.auth {
+                        a.sync.fails += 1;
+                        a.sync.next = now_ms() + (60_000i64 << a.sync.fails.min(4)).min(MAX_WAIT);
+                    }
+                    if r.changed() {
+                        a.list_stale = true;
+                        a.board_stale = true;
+                    }
+                }
+                Err(e) => {
+                    a.sync.error = e;
+                    a.sync.fails += 1;
+                    a.sync.next = now_ms() + (60_000i64 << a.sync.fails.min(4)).min(MAX_WAIT);
+                    if manual {
+                        let msg = tf("Sync failed: {}", &[&a.sync.error]);
+                        a.toast(&msg, 1, "");
+                    }
+                }
+            }
+        }
+        Msg::SignedIn(r) => {
+            let mut a = app.borrow_mut();
+            a.sync.signing_in = false;
+            match r {
+                Ok(email) => {
+                    a.sync.on = true;
+                    a.sync.auth = false;
+                    a.sync.error.clear();
+                    a.sync.email = email.clone();
+                    a.sync.next = 0; // the first sync now
+                    a.toast(&tf("Google Drive sync is on ({})", &[&email]), 0, "");
+                }
+                Err(e) => {
+                    let msg = tf("Google sign-in failed: {}", &[&e]);
+                    a.toast(&msg, 1, "");
+                }
+            }
+        }
+    }
+    show(app);
+    crate::refresh_settings(app);
+}
+
+/// A Google OAuth client file: the Suite's, else the newest
+/// `client_secret_*.json` in Downloads (MEMO-SYNC-DESIGN §3).
+fn client_text(p: &Paths) -> Option<Option<String>> {
+    if glasslet_google_client_exists(p) {
+        return Some(None);
+    }
+    let home = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE"))?;
+    let dl = PathBuf::from(home).join("Downloads");
+    let mut found: Vec<(std::time::SystemTime, PathBuf)> = std::fs::read_dir(dl)
+        .ok()?
+        .flatten()
+        .filter(|e| {
+            let n = e.file_name().to_string_lossy().to_string();
+            n.starts_with("client_secret") && n.ends_with(".json")
+        })
+        .filter_map(|e| Some((e.metadata().ok()?.modified().ok()?, e.path())))
+        .collect();
+    found.sort();
+    let (_, f) = found.pop()?;
+    std::fs::read_to_string(f).ok().map(Some)
+}
+
+fn glasslet_google_client_exists(p: &Paths) -> bool {
+    service::status(p).has_client
+}
+
+/// Turn Drive sync on (sign in in the browser) or off (forget the sign-in
+/// here; nothing deleted anywhere).
+pub fn toggle(app: &Shared) {
+    let (on, paths, busy) = {
+        let a = app.borrow();
+        (a.sync.on, a.sync.paths.clone(), a.sync.rx.is_some() || a.sync.signing_in)
+    };
+    let Some(paths) = paths else { return };
+    if busy {
+        app.borrow_mut().toast(t("Already syncing"), 0, "");
+        return;
+    }
+    if on {
+        let r = service::sign_out(&paths);
+        let mut a = app.borrow_mut();
+        match r {
+            Ok(()) => {
+                a.sync = Sync::load();
+                a.toast(t("Google Drive sync is off on this PC. Nothing was deleted."), 0, "");
+            }
+            Err(e) => {
+                let msg = tf("Could not turn sync off: {}", &[&e]);
+                a.toast(&msg, 1, "");
+            }
+        }
+        drop(a);
+        show(app);
+        crate::refresh_settings(app);
+        return;
+    }
+    sign_in(app, paths);
+}
+
+pub fn sign_in(app: &Shared, paths: Paths) {
+    let Some(client) = client_text(&paths) else {
+        app.borrow_mut().toast(t("First download the Google OAuth client file (see Help)."), 1, "");
+        crate::show_page(app, "help");
+        return;
+    };
+    let (tx, rx) = channel();
+    std::thread::spawn(move || {
+        let open = |url: &str| glasslet_shell::open_url(url);
+        let r = service::sign_in(&paths, client.as_deref(), &open);
+        let _ = tx.send(Msg::SignedIn(r));
+    });
+    {
+        let mut a = app.borrow_mut();
+        a.sync.signing_in = true;
+        a.sync.rx = Some(rx);
+        a.toast(t("Finish signing in to Google in your browser."), 0, "");
+    }
+    show(app);
+    crate::refresh_settings(app);
+}
+
+/// The toast's "Sign in" button.
+pub fn sign_in_again(app: &Shared) {
+    let paths = app.borrow().sync.paths.clone();
+    if let Some(p) = paths {
+        sign_in(app, p);
+    }
+}
+
+/// Quitting: waits a little for a sync in flight, so what it did is
+/// remembered (else the next sync settles it again, safely).
+pub fn finish_before_quit(app: &Shared) {
+    let signing = app.borrow().sync.signing_in;
+    let rx = app.borrow_mut().sync.rx.take();
+    if let (Some(rx), false) = (rx, signing) {
+        let _ = rx.recv_timeout(std::time::Duration::from_secs(8));
+    }
+}
+
+/// Ask for a folder (Linux: kdialog or zenity when there), else None.
+pub fn pick_folder(title: &str) -> Option<PathBuf> {
+    if !cfg!(target_os = "linux") {
+        return None;
+    }
+    for (cmd, args) in [("kdialog", vec!["--getexistingdirectory", "~", "--title", title]), ("zenity", vec!["--file-selection", "--directory", "--title", title])] {
+        if let Ok(out) = std::process::Command::new(cmd).args(&args).output() {
+            if out.status.success() {
+                let s = String::from_utf8_lossy(&out.stdout).trim().to_string();
+                return (!s.is_empty()).then(|| PathBuf::from(s));
+            }
+            return None; // cancelled
+        }
+    }
+    None
+}
+
+/// "Move to a synced folder…": ask for the folder on a thread (the
+/// dialog is another program), then confirm.
+pub fn pick_folder_start(app: &Shared) {
+    if app.borrow().sync.folder_rx.is_some() {
+        return;
+    }
+    if std::env::var_os("GLASSLET_MEMO_DIR").is_some() {
+        app.borrow_mut().toast(t("GLASSLET_MEMO_DIR decides the data folder here."), 1, "");
+        return;
+    }
+    let (tx, rx) = channel();
+    let title = t("Folder for the memos (in Dropbox, OneDrive, Syncthing…)").to_string();
+    std::thread::spawn(move || {
+        let _ = tx.send(pick_folder(&title));
+    });
+    app.borrow_mut().sync.folder_rx = Some(rx);
+}
+
+/// A picked folder: ask before moving.
+pub fn folder_tick(app: &Shared) {
+    let got = {
+        let mut a = app.borrow_mut();
+        match a.sync.folder_rx.as_ref().map(|r| r.try_recv()) {
+            Some(Ok(p)) => {
+                a.sync.folder_rx = None;
+                Some(p)
+            }
+            Some(Err(TryRecvError::Disconnected)) => {
+                a.sync.folder_rx = None;
+                Some(None)
+            }
+            _ => None,
+        }
+    };
+    let Some(picked) = got else { return };
+    let mut a = app.borrow_mut();
+    let Some(to) = picked else {
+        if !cfg!(target_os = "linux") || (which("kdialog") || which("zenity")) {
+            return; // cancelled
+        }
+        a.toast(t("No folder picker here: use glasslet-cli memo sync folder PATH."), 1, "");
+        return;
+    };
+    a.confirm_arg = to.to_string_lossy().into_owned();
+    a.list.set_confirm_title(t("Move the memos?").into());
+    a.list.set_confirm_text(tf("Memos are copied to {} and checked; the old folder stays as it is. Memo then starts again from there.", &[&to.display().to_string()]).into());
+    a.list.set_confirm_yes(true);
+    a.list.set_confirm_id("move-folder".into());
+}
+
+fn which(cmd: &str) -> bool {
+    std::env::var_os("PATH").is_some_and(|p| std::env::split_paths(&p).any(|d| d.join(cmd).is_file()))
+}
+
+/// The confirmed move: copy and check, point the settings there, restart.
+pub fn move_folder(app: &Shared, to: &str) {
+    let (paths, from) = {
+        let a = app.borrow();
+        (a.sync.paths.clone(), a.store.root.clone())
+    };
+    let Some(paths) = paths else { return };
+    crate::save_all(app);
+    match service::move_folder(&paths, &from, std::path::Path::new(to)) {
+        Ok(m) => {
+            {
+                let mut a = app.borrow_mut();
+                a.prefs.data_dir = to.to_string();
+                a.save_prefs();
+            }
+            if !m.renamed.is_empty() {
+                app.borrow_mut().toast(&tf("{} memos had a name taken there and came in under a new name.", &[&m.renamed.len().to_string()]), 1, "");
+            }
+            crate::restart(app);
+        }
+        Err(e) => {
+            let msg = tf("Could not move the memos: {}", &[&e]);
+            app.borrow_mut().toast(&msg, 1, "");
+        }
+    }
+}

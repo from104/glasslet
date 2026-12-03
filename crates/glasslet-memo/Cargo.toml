@@ -8,6 +8,7 @@ rust-version.workspace = true
 
 [dependencies]
 glasslet-memo-core = { path = "../glasslet-memo-core" }
+glasslet-memo-sync = { path = "../glasslet-memo-sync" }
 glasslet-shell = { path = "../glasslet-shell" }
 glasslet-ui = { path = "../glasslet-ui" }
 serde_json = { version = "1.0.154", default-features = false, features = ["std"] }

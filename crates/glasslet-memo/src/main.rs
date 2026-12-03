@@ -10,6 +10,7 @@
 slint::include_modules!();
 
 mod remind;
+mod sync;
 mod view;
 
 use glasslet_memo_core::i18n::{self, t, tf};
@@ -114,6 +115,8 @@ struct App {
     menu_focused: bool,
     /// A test run (scratch folders): no autostart entry.
     scratch: bool,
+    /// Google Drive sync (MEMO-SYNC-DESIGN).
+    sync: sync::Sync,
     /// A tray icon is up: closing every window leaves the app there.
     has_tray: bool,
 }
@@ -1264,6 +1267,15 @@ fn save_win_as(app: &Shared, i: usize, force: bool, rename: bool) {
     let _ = (rename, path);
 }
 
+/// Start again after this run ends (a new data folder).
+static RESTART: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+fn restart(app: &Shared) {
+    save_all(app);
+    RESTART.store(true, std::sync::atomic::Ordering::Relaxed);
+    let _ = slint::quit_event_loop();
+}
+
 fn save_all(app: &Shared) {
     let n = app.borrow().wins.len();
     for i in 0..n {
@@ -2251,6 +2263,17 @@ fn help_text() -> String {
             .map(|(k, v)| format!("{k}  —  {}", t(v)))
             .collect::<Vec<_>>()
             .join("\n")
+        + "\n\n"
+        + &[
+            t("Sync"),
+            "",
+            t("Google Drive: Settings → Google Drive sync. Memos go to a hidden app folder in your Drive; every PC signed in to the same account gets them."),
+            t("Once, in Google Cloud Console (the same project as Glasslet Day): turn on the Google Drive API, add the drive.appdata scope to the consent screen, make a Desktop OAuth client and download its JSON to Downloads. Put the consent screen in production, or Google ends the sign-in after 7 days."),
+            t("Nothing is lost: a memo edited on two PCs keeps both (a conflict copy), a memo deleted on one PC goes to the trash on the others, and an edit wins over a delete."),
+            t("A synced folder instead: Settings → Move to a synced folder… (Dropbox, OneDrive, Syncthing). That program does the syncing; its conflict copies show apart."),
+            t("Command line: glasslet-cli memo sync, memo sync status."),
+        ]
+        .join("\n")
 }
 
 fn refresh_trash(app: &Shared) {
@@ -2311,7 +2334,18 @@ fn refresh_settings(app: &Shared) {
         row("", "", 0, false, "", &[], 0),
         row("folder", "Data folder", 5, false, &short, &[], 0),
         row("open-folder", "Open the data folder", 6, false, "", &[], 0),
+        row("move-folder", "Move to a synced folder…", 6, false, "", &[], 0),
+        row("", "", 0, false, "", &[], 0),
+        row("sync-google", "Google Drive sync", 1, a.sync.on || a.sync.signing_in, "", &[], 0),
+        row("sync-status", "Sync", 5, false, &sync::summary(&a.sync), &[], 0),
     ];
+    if a.sync.on {
+        rows.push(row("sync-now", "Sync now", 6, false, "", &[], 0));
+    }
+    // A folder picker only where one can be asked for (else the CLI).
+    if !cfg!(target_os = "linux") {
+        rows.retain(|r| r.id != "move-folder");
+    }
     // Start at login does nothing on macOS yet: no row for it there.
     if cfg!(target_os = "macos") {
         rows.retain(|r| r.id != "autostart");
@@ -2375,6 +2409,15 @@ fn setting(app: &Shared, id: &str) {
                 a.boards.iter().for_each(|b| b.ui.set_motion(m));
             }
             ("open-folder", _) => glasslet_shell::open_url(&a.store.root.display().to_string()),
+            ("sync-google" | "sync-now" | "move-folder", _) => {
+                drop(a);
+                match key {
+                    "sync-google" => sync::toggle(app),
+                    "sync-now" => sync::start(app, true, false),
+                    _ => sync::pick_folder_start(app),
+                }
+                return;
+            }
             _ => return,
         }
         a.save_prefs();
@@ -2437,6 +2480,11 @@ fn confirm(app: &Shared, yes: bool) {
         return;
     }
     let arg = app.borrow().confirm_arg.clone();
+    match id.as_str() {
+        "sync-deletes" => return sync::start(app, true, true),
+        "move-folder" => return sync::move_folder(app, &arg),
+        _ => {}
+    }
     let mut a = app.borrow_mut();
     // Gone for good: so is the memo's place on this screen (a memo now at
     // that path keeps its own).
@@ -2648,6 +2696,16 @@ fn wire_list(app: &Shared) {
                     app.borrow().list.window().set_minimized(true);
                 }
                 "close" => hide_list(&app),
+                "sync" => {
+                    let (auth, on) = (app.borrow().sync.auth, app.borrow().sync.on);
+                    if auth {
+                        sync::sign_in_again(&app);
+                    } else if on {
+                        sync::start(&app, true, false);
+                    } else {
+                        show_page(&app, "settings");
+                    }
+                }
                 _ => {}
             }
         }
@@ -2754,6 +2812,9 @@ fn toast_action(app: &Shared, id: i32, action: &str) {
     }
     if action == "undo" {
         undo_delete(app);
+    }
+    if action == "sync-signin" {
+        sync::sign_in_again(app);
     }
 }
 
@@ -3977,7 +4038,7 @@ fn main() -> Result<(), slint::PlatformError> {
     // with the software one and waits, so the lock must not be held yet
     // (the second copy would see it taken and end at once).
     glasslet_shell::window::select_renderer();
-    let _lock = match &app_dir {
+    let lock = match &app_dir {
         Some(d) => match glasslet_shell::instance::acquire(d) {
             Ok(l) => l,
             Err(glasslet_shell::instance::Busy) => {
@@ -4058,6 +4119,7 @@ fn main() -> Result<(), slint::PlatformError> {
         menu_focused: false,
         scratch,
         has_tray: false,
+        sync: sync::Sync::load(),
     }));
     {
         let a = app.borrow();
@@ -4188,6 +4250,9 @@ fn main() -> Result<(), slint::PlatformError> {
                 apply_scan(&app, started, listing);
             }
             ticks += 1;
+            if ticks.is_multiple_of(2) {
+                sync::tick(&app);
+            }
             if !ticks.is_multiple_of(4) {
                 return;
             }
@@ -4236,6 +4301,14 @@ fn main() -> Result<(), slint::PlatformError> {
 
     slint::run_event_loop_until_quit()?;
     save_all(&app);
+    sync::finish_before_quit(&app);
+    if RESTART.load(std::sync::atomic::Ordering::Relaxed) {
+        // The new copy takes the single-instance lock: let it go first.
+        drop(lock);
+        if let Ok(exe) = std::env::current_exe() {
+            let _ = std::process::Command::new(exe).spawn();
+        }
+    }
     Ok(())
 }
 

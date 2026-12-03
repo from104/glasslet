@@ -75,6 +75,17 @@ pub struct Linger {
     pub id: String,
     pub index: usize,
     pub leaving: bool,
+    /// Which check this is: a timer of an earlier check of the same task
+    /// (checked, taken back, checked again) must not fold this one.
+    pub seq: u64,
+}
+
+thread_local! {
+    static LINGER_SEQ: Cell<u64> = const { Cell::new(0) };
+    /// The "changed outside" question waits for the key to be let go.
+    static ASK_ON_UP: Cell<bool> = const { Cell::new(false) };
+    /// A menu's choice is running: the menu just closed in this same turn.
+    static IN_CHOSE: Cell<bool> = const { Cell::new(false) };
 }
 
 pub struct App {
@@ -101,6 +112,8 @@ pub struct App {
     pub fresh: HashSet<String>,
     pub done_open: Vec<String>,
     pub moving: Option<String>,
+    /// Where the moving task was when V started (Esc puts it back).
+    pub move_start: Option<Place>,
     pub detail: Option<String>,
     pub detail_dirty: HashSet<String>,
     pub detail_timer: Rc<slint::Timer>,
@@ -120,11 +133,16 @@ pub struct App {
     pub retry_at: i64,
     pub mover: Mover,
     pub last_day: Date,
+    /// Conflict copies already told in a toast (a new one is told while running).
+    pub told_conflicts: HashSet<PathBuf>,
+    /// Public holidays (red in the date picker, CONTRACT §6), with Clock's overrides.
+    pub holidays: glasslet_cal_core::holidays::Holidays,
+    /// The last beat's time: a timed due passed since then turns overdue.
+    pub last_beat: i64,
     pub slide_seq: i32,
     pub quick_alt: Option<usize>,
     pub quick_no_default: bool,
     pub side_edit: String,
-    pub focused: bool,
 }
 
 impl App {
@@ -362,13 +380,34 @@ fn kept_back(e: &WriteError) -> bool {
     matches!(e, WriteError::Busy | WriteError::Io(_))
 }
 
+/// Why [`apply_r`] did not write: kept to retry, or refused (toasted).
+enum Fail {
+    Kept,
+    Refused(WriteError),
+}
+
 /// Runs ops as one undo step (extra inverse ops come first in the undo).
 /// A write that cannot reach the disk is kept and retried ("저장 안 됨").
 fn apply(app: &Shared, ops: Vec<Op>, extra_undo: Vec<Op>) -> bool {
+    apply_r(app, ops, extra_undo, false).is_ok()
+}
+
+/// `asks`: the caller asks about an outside change itself (no toast for it).
+fn apply_r(app: &Shared, ops: Vec<Op>, extra_undo: Vec<Op>, asks: bool) -> Result<(), Fail> {
+    // Writes that wait go first: a newer one must not land before them
+    // and then be overwritten by the retry.
+    if !app.borrow().pending.is_empty() {
+        drain_pending(app);
+        if !app.borrow().pending.is_empty() {
+            app.borrow_mut().pending.extend(ops);
+            unsaved_banner(app);
+            return Err(Fail::Kept);
+        }
+    }
     let now = now_ms();
     let mut done_ops = Vec::new();
     let mut undo = Vec::new();
-    let mut ok = true;
+    let mut r = Ok(());
     {
         let mut a = app.borrow_mut();
         for (i, op) in ops.iter().enumerate() {
@@ -384,13 +423,15 @@ fn apply(app: &Shared, ops: Vec<Op>, extra_undo: Vec<Op>) -> bool {
                     a.pending.extend(ops[i..].iter().cloned());
                     a.retry_wait = 1;
                     a.retry_at = now + 1000;
-                    ok = false;
+                    r = Err(Fail::Kept);
                     break;
                 }
                 Err(e) => {
-                    let m = werr(&e);
-                    a.toast(&m, 1, "");
-                    ok = false;
+                    if !(asks && matches!(e, WriteError::Changed(_))) {
+                        let m = werr(&e);
+                        a.toast(&m, 1, "");
+                    }
+                    r = Err(Fail::Refused(e));
                     break;
                 }
             }
@@ -402,7 +443,7 @@ fn apply(app: &Shared, ops: Vec<Op>, extra_undo: Vec<Op>) -> bool {
         }
     }
     unsaved_banner(app);
-    ok
+    r
 }
 
 fn unsaved_banner(app: &Shared) {
@@ -411,7 +452,8 @@ fn unsaved_banner(app: &Shared) {
     a.ui.set_unsaved(text.into());
 }
 
-fn retry(app: &Shared) {
+/// Writes what waits, in order, as far as it goes.
+fn drain_pending(app: &Shared) {
     let ops = std::mem::take(&mut app.borrow_mut().pending);
     if ops.is_empty() {
         return;
@@ -443,7 +485,41 @@ fn retry(app: &Shared) {
         a.pending = left;
     }
     unsaved_banner(app);
+}
+
+fn retry(app: &Shared) {
+    if app.borrow().pending.is_empty() {
+        return;
+    }
+    drain_pending(app);
     view::refresh(app);
+}
+
+/// Runs an undo or redo side; a write that cannot reach the disk waits
+/// with the rest (in order), so the step still moves to the other stack.
+fn run_step(app: &Shared, ops: &[Op]) {
+    let now = now_ms();
+    let waiting = !app.borrow().pending.is_empty();
+    let mut a = app.borrow_mut();
+    if waiting {
+        a.pending.extend(ops.iter().cloned());
+        return;
+    }
+    for (i, op) in ops.iter().enumerate() {
+        match run(&mut a.store, op, now) {
+            Ok(()) => {}
+            Err(e) if kept_back(&e) => {
+                a.pending.extend(ops[i..].iter().cloned());
+                a.retry_wait = 1;
+                a.retry_at = now + 1000;
+                break;
+            }
+            Err(e) => {
+                let m = tf("A step was skipped: {}", &[&werr(&e)]);
+                a.toast(&m, 1, "");
+            }
+        }
+    }
 }
 
 fn undo(app: &Shared) {
@@ -451,18 +527,13 @@ fn undo(app: &Shared) {
         app.borrow_mut().toast(t("Nothing to undo"), 0, "");
         return;
     };
-    let now = now_ms();
+    run_step(app, &step.undo);
     {
         let mut a = app.borrow_mut();
-        for op in &step.undo {
-            if let Err(e) = run(&mut a.store, op, now) {
-                let m = tf("A step was skipped: {}", &[&werr(&e)]);
-                a.toast(&m, 1, "");
-            }
-        }
         a.linger.clear();
         a.redo.push(step);
     }
+    unsaved_banner(app);
     // The toast's Undo is spent.
     let spent: Vec<i32> = app.borrow().toasts.iter().filter(|x| x.action == "undo").map(|x| x.id).collect();
     for id in spent {
@@ -477,17 +548,9 @@ fn redo(app: &Shared) {
         app.borrow_mut().toast(t("Nothing to redo"), 0, "");
         return;
     };
-    let now = now_ms();
-    {
-        let mut a = app.borrow_mut();
-        for op in &step.redo {
-            if let Err(e) = run(&mut a.store, op, now) {
-                let m = tf("A step was skipped: {}", &[&werr(&e)]);
-                a.toast(&m, 1, "");
-            }
-        }
-        a.undo.push(step);
-    }
+    run_step(app, &step.redo);
+    app.borrow_mut().undo.push(step);
+    unsaved_banner(app);
     view::refresh(app);
     view::fill_detail(app);
 }
@@ -537,7 +600,17 @@ fn set_cursor(app: &Shared, id: &str, extend: bool) {
     }
 }
 
+/// A row that is a task (not a heading or a repeat record).
+fn is_task_row(app: &App, id: &str) -> bool {
+    app.built.iter().any(|b| b.row.kind == 0 && b.task.as_deref() == Some(id))
+}
+
 fn pick(app: &Shared, id: &str, ctrl: bool, shift: bool) {
+    // A repeat record (`id@회차`) is not a task: picking it would let
+    // Delete or the menu act on the open task of the same id.
+    if !is_task_row(&app.borrow(), id) {
+        return;
+    }
     if ctrl {
         {
             let mut a = app.borrow_mut();
@@ -585,6 +658,9 @@ fn step_cursor(app: &Shared, n: i32, extend: bool) -> bool {
 
 fn go(app: &Shared, to: Where) {
     flush_detail(app);
+    if app.borrow().moving.is_some() {
+        end_move(app);
+    }
     {
         let mut a = app.borrow_mut();
         a.search = None;
@@ -645,17 +721,28 @@ fn check(app: &Shared, id: &str) {
         view::refresh(app);
         return;
     }
+    // A repeat stays open (its next occurrence): no lingering row, whose
+    // second press would finish the next one too.
+    let next = app.borrow().store.get(id).filter(|t0| !t0.done).and_then(|t0| t0.due);
+    if let Some(d) = next {
+        let today = view::today(&app.borrow());
+        let when = view::due_text(&app.borrow(), &d, today);
+        app.borrow_mut().toast(&tf("Done; next on {}", &[&when]), 0, "undo");
+    }
     let linger = {
         let a = app.borrow();
-        !a.settings.no_linger && !matches!(a.at, Where::View(View::Done)) && a.search.is_none()
+        next.is_none() && !a.settings.no_linger && !matches!(a.at, Where::View(View::Done)) && a.search.is_none()
     };
     if linger {
-        app.borrow_mut().linger.push(Linger { id: id.to_string(), index, leaving: false });
+        let seq = LINGER_SEQ.with(|c| {
+            c.set(c.get() + 1);
+            c.get()
+        });
+        app.borrow_mut().linger.push(Linger { id: id.to_string(), index, leaving: false, seq });
         let w = Rc::downgrade(app);
-        let id2 = id.to_string();
         slint::Timer::single_shot(Duration::from_millis(LINGER_MS), move || {
             if let Some(app) = w.upgrade() {
-                fold_away(&app, &id2);
+                fold_away(&app, seq);
             }
         });
     }
@@ -663,20 +750,31 @@ fn check(app: &Shared, id: &str) {
     view::fill_detail(app);
 }
 
+/// A repeat record's circle: the open task goes back to that occurrence
+/// and the record goes (TODO-DESIGN §6).
+fn restore_record(app: &Shared, rec: &str) {
+    let (id, occ) = glasslet_shell::id::split(rec);
+    let Some(occ) = occ.and_then(Due::parse) else { return };
+    if apply(app, vec![Op::Undone(id.to_string(), Some(occ))], vec![]) {
+        app.borrow_mut().toast(t("The repeat is back at that date"), 0, "undo");
+    }
+    view::refresh(app);
+    view::fill_detail(app);
+}
+
 /// The lingering row folds (height to 0), then leaves.
-fn fold_away(app: &Shared, id: &str) {
+fn fold_away(app: &Shared, seq: u64) {
     {
         let mut a = app.borrow_mut();
-        let Some(l) = a.linger.iter_mut().find(|l| l.id == id) else { return };
+        let Some(l) = a.linger.iter_mut().find(|l| l.seq == seq) else { return };
         l.leaving = true;
     }
     view::refresh(app);
     let w = Rc::downgrade(app);
-    let id2 = id.to_string();
     let ms = if app.borrow().settings.motion { 260 } else { 0 };
     slint::Timer::single_shot(Duration::from_millis(ms), move || {
         if let Some(app) = w.upgrade() {
-            app.borrow_mut().linger.retain(|l| l.id != id2);
+            app.borrow_mut().linger.retain(|l| l.seq != seq);
             view::refresh(&app);
         }
     });
@@ -698,9 +796,11 @@ fn check_targets(app: &Shared) {
         ids.iter().map(|i| if all_done { Op::Undone(i.clone(), due_of(&a, i)) } else { Op::Done(i.clone(), due_of(&a, i)) }).filter(|op| matches!(op, Op::Undone(..)) || a.store.get(op_id(op)).is_some_and(|t0| !t0.done)).collect()
     };
     let n = ops.len();
-    apply(app, ops, vec![]);
-    app.borrow_mut().toast(&tf("{} tasks changed", &[&n.to_string()]), 0, "undo");
+    if apply(app, ops, vec![]) {
+        app.borrow_mut().toast(&tf("{} tasks changed", &[&n.to_string()]), 0, "undo");
+    }
     view::refresh(app);
+    view::fill_detail(app);
 }
 
 fn op_id(op: &Op) -> &str {
@@ -716,15 +816,20 @@ fn delete(app: &Shared, ids: Vec<String>) {
     }
     let title = app.borrow().store.get(&ids[0]).map(|t0| t0.title.clone()).unwrap_or_default();
     let ops = ids.iter().map(|i| Op::Delete(i.clone())).collect();
-    if apply(app, ops, vec![]) {
-        let msg = if ids.len() == 1 { tf("“{}” went to the trash", &[&title]) } else { tf("{} tasks went to the trash", &[&ids.len().to_string()]) };
-        app.borrow_mut().toast(&msg, 2, "undo");
+    if !apply(app, ops, vec![]) {
+        view::refresh(app);
+        return;
     }
+    let msg = if ids.len() == 1 { tf("“{}” went to the trash", &[&title]) } else { tf("{} tasks went to the trash", &[&ids.len().to_string()]) };
+    app.borrow_mut().toast(&msg, 2, "undo");
     {
         let mut a = app.borrow_mut();
         if a.detail.as_ref().is_some_and(|d| ids.contains(d)) {
             a.detail = None;
+            a.detail_dirty.clear();
             a.ui.set_detail_open(false);
+            // The panel's button had the focus; keys must still arrive.
+            a.ui.invoke_focus_keys();
         }
     }
     // The cursor goes to the next row.
@@ -775,7 +880,16 @@ fn shift_order(app: &Shared, n: i32) -> bool {
         (id, same[j as usize].clone(), n < 0)
     };
     let place = if up { Place::Before(other) } else { Place::After(other) };
+    let moving = app.borrow().moving.is_some();
+    let before = app.borrow().undo.len();
     apply(app, vec![Op::Order(id.clone(), place)], vec![]);
+    if moving {
+        // V makes one undo step when it ends, not one per arrow.
+        let mut a = app.borrow_mut();
+        if a.undo.len() > before {
+            a.undo.pop();
+        }
+    }
     view::refresh(app);
     view::keep_in_view(app);
     true
@@ -792,9 +906,14 @@ fn start_move(app: &Shared) -> bool {
         app.borrow_mut().toast(t("Date views cannot be reordered"), 0, "");
         return true;
     }
+    // A finished task has no hand order to move in.
+    if app.borrow().store.get(&id).is_none_or(|t0| t0.done) {
+        return false;
+    }
     {
         let mut a = app.borrow_mut();
         let title = a.store.get(&id).map(|t0| t0.title.clone()).unwrap_or_default();
+        a.move_start = place_now(&a.store, &id);
         a.moving = Some(id);
         a.ui.set_moving_text(tf("Moving “{}”: ↑ ↓, then Enter or Esc", &[&title]).into());
     }
@@ -803,12 +922,41 @@ fn start_move(app: &Shared) -> bool {
     true
 }
 
+/// V ends: where the task is now stays, as one undo step.
 fn end_move(app: &Shared) {
     {
         let mut a = app.borrow_mut();
-        a.moving = None;
+        let id = a.moving.take();
+        let start = a.move_start.take();
+        if let (Some(id), Some(start)) = (id, start) {
+            let now = place_now(&a.store, &id);
+            if let Some(now) = now.filter(|p| *p != start) {
+                a.push_step(Step { undo: vec![Op::Order(id.clone(), start)], redo: vec![Op::Order(id, now)] });
+            }
+        }
         a.ui.set_moving_text(SharedString::new());
     }
+    view::mark(app);
+    view::render(app);
+}
+
+fn cancel_move(app: &Shared) {
+    let back = {
+        let mut a = app.borrow_mut();
+        let id = a.moving.take();
+        let start = a.move_start.take();
+        a.ui.set_moving_text(SharedString::new());
+        id.zip(start).filter(|(id, start)| place_now(&a.store, id).as_ref() != Some(start))
+    };
+    if let Some((id, start)) = back {
+        let before = app.borrow().undo.len();
+        apply(app, vec![Op::Order(id, start)], vec![]);
+        let mut a = app.borrow_mut();
+        if a.undo.len() > before {
+            a.undo.pop();
+        }
+    }
+    view::refresh(app);
     view::mark(app);
     view::render(app);
 }
@@ -902,7 +1050,9 @@ fn set_remind(app: &Shared, ids: Vec<String>, r: &str) {
 // ---------------------------------------------------------------- detail
 
 fn open_detail(app: &Shared, id: &str) {
-    flush_detail(app);
+    if !flush_detail(app) {
+        return;
+    }
     {
         let mut a = app.borrow_mut();
         a.detail = Some(id.to_string());
@@ -913,7 +1063,9 @@ fn open_detail(app: &Shared, id: &str) {
 }
 
 fn close_detail(app: &Shared) {
-    flush_detail(app);
+    if !flush_detail(app) {
+        return;
+    }
     let mut a = app.borrow_mut();
     a.detail = None;
     a.ui.set_detail_open(false);
@@ -933,16 +1085,22 @@ fn detail_edit(app: &Shared, field: &str) {
 }
 
 /// Writes what was typed in the detail panel (one undo step).
-fn flush_detail(app: &Shared) {
+/// False while the "changed outside" question is up: the caller must then
+/// keep the panel (closing it would drop what was typed).
+fn flush_detail(app: &Shared) -> bool {
     let (id, ch) = {
         let mut a = app.borrow_mut();
         a.detail_timer.stop();
+        // Waiting for "keep mine or load the new text": nothing is written.
+        if a.confirm.starts_with("detail:") {
+            return false;
+        }
         if a.detail_dirty.is_empty() {
-            return;
+            return true;
         }
         let Some(id) = a.detail.clone() else {
             a.detail_dirty.clear();
-            return;
+            return true;
         };
         let dirty = std::mem::take(&mut a.detail_dirty);
         let mut ch = Change::default();
@@ -961,10 +1119,34 @@ fn flush_detail(app: &Shared) {
         (id, ch)
     };
     if ch.title.is_none() && ch.note.is_none() && ch.tags.is_none() {
-        return;
+        return true;
     }
-    apply(app, vec![Op::Edit(id, ch)], vec![]);
+    let fields: Vec<&str> = [("title", ch.title.is_some()), ("note", ch.note.is_some()), ("tags", ch.tags.is_some())].into_iter().filter(|x| x.1).map(|x| x.0).collect();
+    let r = apply_r(app, vec![Op::Edit(id.clone(), ch)], vec![], true);
+    if let Err(f) = r {
+        // What was typed stays in the fields (a reload must not overwrite it).
+        let mut a = app.borrow_mut();
+        a.detail_dirty.extend(fields.iter().map(|x| x.to_string()));
+        if matches!(f, Fail::Refused(WriteError::Changed(_))) && a.detail.as_deref() == Some(id.as_str()) {
+            // Changed outside while typing: never overwrite, ask (§7).
+            a.confirm = format!("detail:{id}");
+            a.ui.set_confirm_title(t("This task changed outside").into());
+            a.ui.set_confirm_text(t("It changed outside while you typed. Yes keeps what you typed; No shows the new text.").into());
+            a.ui.set_confirm_danger(false);
+            a.ui.set_confirm_yes(true);
+            // Raised by a key (Esc in the field, Esc or a click to close):
+            // shown when the key is let go, else its release would also
+            // answer the question (no) and drop the text.
+            if a.ui.get_held() {
+                ASK_ON_UP.with(|x| x.set(true));
+            } else {
+                let c = a.confirm.clone();
+                a.ui.set_confirm_id(c.into());
+            }
+        }
+    }
     view::refresh(app);
+    !app.borrow().confirm.starts_with("detail:")
 }
 
 fn detail_act(app: &Shared, act: &str) {
@@ -1031,7 +1213,7 @@ fn dp_fill(app: &Shared, cursor_on: Option<Date>) {
             dim: d.m != m,
             today: *d == today,
             picked: Some(*d) == picked,
-            kind: if d.weekday() == 6 { 2 } else if d.weekday() == 5 { 1 } else { 0 },
+            kind: if d.weekday() == 6 || a.holidays.is_holiday(*d) { 2 } else if d.weekday() == 5 { 1 } else { 0 },
             lunar: SharedString::new(),
             spoken: view::date_text(*d, today, "ymd").into(),
         })
@@ -1152,12 +1334,26 @@ fn show_popup(app: &Shared, kind: &str, id: &str, items: Vec<MenuEntry>, at: Opt
         let y = a.cursor.as_deref().and_then(|c| view::place_of(&a, c)).map(|(y, _)| y + a.ui.get_list_y() + 120.0).unwrap_or(120.0);
         (a.ui.window().size().to_logical(a.ui.window().scale_factor()).width * 0.3 + 200.0, y)
     });
+    // A cursor row scrolled above the list would put the menu off the top.
+    let y = y.max(44.0);
     a.ui.set_menu_open(false);
     a.ui.set_glass_open(false);
     a.ui.set_popup_items(model(items));
     a.ui.set_popup_x(x);
     a.ui.set_popup_y(y);
-    a.ui.set_popup_open(true);
+    if IN_CHOSE.with(|c| c.get()) {
+        // A sub-menu from a menu's choice: open = false → true in one turn
+        // would not count as a change, so the menu would get no focus and
+        // keep the old highlight. Open it on the next turn.
+        let w = a.ui.as_weak();
+        slint::Timer::single_shot(Duration::from_millis(16), move || {
+            if let Some(ui) = w.upgrade() {
+                ui.set_popup_open(true);
+            }
+        });
+    } else {
+        a.ui.set_popup_open(true);
+    }
 }
 
 fn row_menu(app: &Shared, at: Option<(f32, f32)>) {
@@ -1206,12 +1402,19 @@ fn list_menu(app: &Shared, kind: &str, ids: Vec<String>, at: Option<(f32, f32)>)
 }
 
 fn remind_menu(app: &Shared, ids: Vec<String>, at: Option<(f32, f32)>) {
-    let due = ids.first().and_then(|i| due_of(&app.borrow(), i));
-    let Some(due) = due else {
+    // Only tasks with a due can ring; minute offsets only when every one has a time
+    // (a date-only due starts at 00:00, so −10 min would ring the night before).
+    let (ids, timed): (Vec<String>, bool) = {
+        let a = app.borrow();
+        let dues: Vec<(String, Due)> = ids.iter().filter_map(|i| due_of(&a, i).map(|d| (i.clone(), d))).collect();
+        let timed = dues.iter().all(|(_, d)| d.time.is_some());
+        (dues.into_iter().map(|x| x.0).collect(), timed)
+    };
+    if ids.is_empty() {
         app.borrow_mut().toast(t("Set a due first (D)"), 1, "");
         return;
-    };
-    let mut items = if due.time.is_some() {
+    }
+    let mut items = if timed {
         vec![entry("0m", t("At the due time"), ""), entry("-10m", t("10 min before"), ""), entry("-1h", t("1 hour before"), ""), entry("-1d@09:00", &view::remind_text(&app.borrow(), "-1d@09:00"), "")]
     } else {
         vec![entry("0d@09:00", &view::remind_text(&app.borrow(), "0d@09:00"), ""), entry("-1d@09:00", &view::remind_text(&app.borrow(), "-1d@09:00"), "")]
@@ -1351,6 +1554,10 @@ fn start_list_edit(app: &Shared, l: &str) {
     let mut a = app.borrow_mut();
     let name = if l == "+new" { String::new() } else { a.store.list(l).map(|x| x.name.clone()).unwrap_or_default() };
     a.side_edit = l.to_string();
+    // Five views, the LISTS heading, then the lists (as view::side lays them).
+    if let Some(i) = a.store.list_index(l) {
+        a.ui.set_side_edit_y(5.0 * 32.0 + 26.0 + i as f32 * 32.0);
+    }
     a.ui.set_side_edit_text(name.into());
     a.ui.set_side_edit_id(if l == "+new" { "+new".into() } else { format!("l:{l}").into() });
 }
@@ -1454,6 +1661,10 @@ fn quick_chip(app: &Shared, i: i32, alt: bool) {
         quick_edited(app, &text);
         return;
     }
+    // A removed date leaves the task undated, not "Today" again.
+    if c.kind == ChipKind::Due {
+        app.borrow_mut().quick_no_default = true;
+    }
     let mut out = text.clone();
     let mut spans = c.ranges.clone();
     spans.sort_by_key(|r| std::cmp::Reverse(r.start));
@@ -1471,7 +1682,8 @@ fn quick_key(app: &Shared, k: &str) {
     let text = app.borrow().ui.get_quick_text().to_string();
     let n = {
         let a = app.borrow();
-        quick::parse(&text, civil_now(&a), &lists_named(&a), default_due(&a), &[]).alts.len()
+        // Only two alternatives are shown as chips.
+        quick::parse(&text, civil_now(&a), &lists_named(&a), default_due(&a), &[]).alts.len().min(2)
     };
     if n == 0 {
         return;
@@ -1545,8 +1757,10 @@ fn quick_done(app: &Shared, ok: bool) {
                 let _ = app.borrow_mut().store.reorder(&id, Place::Bottom, now);
             }
             let mut undo = vec![Op::Delete(id.clone())];
+            let mut redo: Vec<Op> = undo_extra.iter().filter_map(|op| if let Op::ListRemove(l) = op { Some(Op::ListRestore(l.clone())) } else { None }).collect();
+            redo.push(Op::Restore(id.clone()));
             undo.extend(undo_extra);
-            app.borrow_mut().push_step(Step { undo, redo: vec![Op::Restore(id.clone())] });
+            app.borrow_mut().push_step(Step { undo, redo });
             {
                 let mut a = app.borrow_mut();
                 a.fresh.insert(id.clone());
@@ -1642,12 +1856,6 @@ fn search_end(app: &Shared) {
 fn key(app: &Shared, k: &str) -> bool {
     if std::env::var_os("GLASSLET_DEBUG_KEYS").is_some() {
         eprintln!("glasslet-todo: key {k:?}");
-        let w = app.borrow().ui.as_weak();
-        slint::Timer::single_shot(Duration::from_millis(300), move || {
-            if let Some(ui) = w.upgrade() {
-                eprintln!("  popup {} menu {} dp {}", ui.get_popup_open(), ui.get_menu_open(), ui.get_dp_open());
-            }
-        });
     }
     // V: arrows move the task, Enter or Esc end.
     if app.borrow().moving.is_some() {
@@ -1658,7 +1866,14 @@ fn key(app: &Shared, k: &str) -> bool {
             "down" | "alt-down" => {
                 shift_order(app, 1);
             }
-            "enter" | "move-end" | "v" | "escape" => end_move(app),
+            "enter" | "v" => end_move(app),
+            // Esc: back where it was (§10.7).
+            "move-end" | "escape" => cancel_move(app),
+            // Help and settings still open (the move ends where it is).
+            "help" | "settings" => {
+                end_move(app);
+                return key(app, k);
+            }
             _ => {}
         }
         return true;
@@ -1705,6 +1920,7 @@ fn key(app: &Shared, k: &str) -> bool {
             {
                 let mut a = app.borrow_mut();
                 a.sel.clear();
+                a.anchor = None;
             }
             view::mark(app);
             view::render(app);
@@ -1767,12 +1983,20 @@ fn row_act(app: &Shared, act: &str, id: &str) {
                 open_detail(app, id);
             }
         }
-        "check" => check(app, id),
+        "check" => {
+            if app.borrow().store.get(id).is_some() {
+                check(app, id);
+            } else {
+                restore_record(app, id);
+            }
+        }
         "toggle-done" => {
             if let Some(l) = id.strip_prefix("done:") {
                 toggle_done_group(app, l);
             }
         }
+        // A repeat record's row (`id@회차`) is no task: its end buttons do nothing.
+        "due" | "star" if !is_task_row(&app.borrow(), id) => {}
         "due" => dp_open(app, "due", vec![id.to_string()]),
         "star" => star(app, vec![id.to_string()]),
         "aside" => {
@@ -1792,10 +2016,26 @@ fn row_act(app: &Shared, act: &str, id: &str) {
 
 // ---------------------------------------------------------------- inbox, beat
 
+/// Another app's request comes first: pages, search, move mode and
+/// pop-ups are put away.
+fn to_front(app: &Shared) {
+    if app.borrow().ui.get_page() != "" {
+        app.borrow().ui.set_page(SharedString::new());
+    }
+    if app.borrow().moving.is_some() {
+        end_move(app);
+    }
+    if app.borrow().search.is_some() {
+        search_end(app);
+    }
+    let _ = app.borrow().ui.invoke_close_popups();
+}
+
 fn open_task(app: &Shared, occ: &str) {
-    let (id, due) = match occ.split_once('@') {
-        Some((i, d)) => (i.to_string(), Due::parse(d)),
-        None => (occ.to_string(), None),
+    // The last `@` only, and only before a date (CONTRACT §2).
+    let (id, due) = match glasslet_shell::id::split(occ) {
+        (i, Some(d)) => (i.to_string(), Due::parse(d)),
+        (i, None) => (i.to_string(), None),
     };
     let found = {
         let mut a = app.borrow_mut();
@@ -1832,10 +2072,12 @@ fn inbox(app: &Shared) {
             "quit" => quit(app),
             "open" => {
                 show(app);
+                to_front(app);
                 open_task(app, &s("id"));
             }
             "new" => {
                 show(app);
+                to_front(app);
                 let mut text = s("title");
                 let due = s("due");
                 if !due.is_empty() {
@@ -1843,7 +2085,13 @@ fn inbox(app: &Shared) {
                 }
                 let list = s("list");
                 if !list.is_empty() {
-                    text = format!("{text} @{list}");
+                    // The list by id or name is shown (a name may hold spaces,
+                    // which `@name` cannot); an unknown one becomes `@name`.
+                    let known = app.borrow().store.lists.iter().find(|e| e.list.id == list || e.list.name == list).map(|e| e.list.id.clone());
+                    match known {
+                        Some(l) => go(app, Where::List(l)),
+                        None => text = format!("{text} @{}", list.split_whitespace().collect::<Vec<_>>().join("_")),
+                    }
                 }
                 app.borrow().ui.set_quick_text(text.trim().into());
                 quick_edited(app, text.trim());
@@ -1881,10 +2129,30 @@ fn reload_if_changed(app: &Shared) {
     }
     flush_detail(app);
     app.borrow_mut().store.reload();
+    tell_conflicts(app);
     view::refresh(app);
     view::fill_detail(app);
     if app.borrow().ui.get_page() == "trash" {
         pages::trash_rows(app);
+    }
+}
+
+/// A toast for sync conflict copies not told yet (at start and when one
+/// arrives while running, CONTRACT §10.1).
+fn tell_conflicts(app: &Shared) {
+    let names: Vec<String> = {
+        let mut a = app.borrow_mut();
+        let new: Vec<(Option<String>, PathBuf)> = a.store.conflicts.iter().filter(|c| !a.told_conflicts.contains(&c.file)).map(|c| (c.list.clone(), c.file.clone())).collect();
+        let mut n = Vec::new();
+        for (l, f) in new {
+            n.push(view::conflict_name(&a, l.as_deref(), &f));
+            a.told_conflicts.insert(f);
+        }
+        n.dedup();
+        n
+    };
+    if !names.is_empty() {
+        app.borrow_mut().toast(&tf("Sync conflict in {} (marked !)", &[&names.join(", ")]), 2, "");
     }
 }
 
@@ -1903,7 +2171,24 @@ fn beat(app: &Shared) {
     if d != app.borrow().last_day {
         app.borrow_mut().last_day = d;
         view::refresh(app);
+        view::fill_detail(app);
+        // Quick add's "Today" chip is a new day too.
+        let qt = app.borrow().ui.get_quick_text();
+        quick_edited(app, &qt);
+    } else {
+        // A timed due passed while open: it is overdue now (§16).
+        let now = now_ms();
+        let passed = {
+            let a = app.borrow();
+            let prev = a.last_beat;
+            a.store.lists.iter().flat_map(|e| e.list.items.iter()).any(|t0| !t0.done && t0.due.is_some_and(|d| d.time.is_some() && !d.overdue(prev, &a.store.zone) && d.overdue(now, &a.store.zone)))
+        };
+        if passed {
+            view::refresh(app);
+            view::fill_detail(app);
+        }
     }
+    app.borrow_mut().last_beat = now_ms();
 }
 
 fn show(app: &Shared) {
@@ -1926,7 +2211,9 @@ fn remember_window(app: &Shared) {
 }
 
 fn quit(app: &Shared) {
-    flush_detail(app);
+    if !flush_detail(app) {
+        return;
+    }
     let waiting = !app.borrow().pending.is_empty();
     if waiting {
         let mut a = app.borrow_mut();
@@ -1953,6 +2240,19 @@ fn apply_on_top(w: &slint::Window, on: bool) {
 fn confirm_chose(app: &Shared, yes: bool) {
     let c = std::mem::take(&mut app.borrow_mut().confirm);
     app.borrow().ui.set_confirm_id(SharedString::new());
+    if c.starts_with("detail:") {
+        // Read the new text first: then the write of what was typed goes over it.
+        app.borrow_mut().store.reload();
+        if yes {
+            flush_detail(app);
+        } else {
+            app.borrow_mut().detail_dirty.clear();
+        }
+        view::refresh(app);
+        view::fill_detail(app);
+        refocus(app);
+        return;
+    }
     if !yes {
         refocus(app);
         return;
@@ -1971,6 +2271,7 @@ fn confirm_chose(app: &Shared, yes: bool) {
         };
         let r = app.borrow_mut().store.clear_finished(l, now_ms());
         match r {
+            Ok(0) => app.borrow_mut().toast(t("No finished tasks"), 0, ""),
             Ok(n) => {
                 let mut a = app.borrow_mut();
                 a.push_step(Step { undo: ids.iter().map(|i| Op::Restore(i.clone())).collect(), redo: ids.iter().map(|i| Op::Delete(i.clone())).collect() });
@@ -2039,6 +2340,16 @@ fn wire(app: &Shared) {
             }
             "new-list" => start_list_edit(&app, "+new"),
             "search" => search_start(&app),
+            "list-menu" => {
+                let l = match &app.borrow().at {
+                    Where::List(l) => Some(l.clone()),
+                    _ => None,
+                };
+                match l {
+                    Some(l) => side_menu(&app, &format!("l:{l}"), Some((260.0, 90.0))),
+                    None => app.borrow_mut().toast(t("Open a list first (G)"), 0, ""),
+                }
+            }
             "trash" | "settings" | "help" => pages::show(&app, &id),
             "quit" => quit(&app),
             _ => {}
@@ -2055,7 +2366,17 @@ fn wire(app: &Shared) {
     on!(on_list_scrolled, |app, _y| { view::render(&app) });
     on!(on_row_pick, |app, id, c, s| { pick(&app, &id, c, s) });
     on!(on_row_act, |app, a0, id| { row_act(&app, &a0, &id) });
-    on!(on_row_menu, |app, _id, x, y| { row_menu(&app, Some((x, y))) });
+    on!(on_row_menu, |app, id, x, y| {
+        if !is_task_row(&app.borrow(), &id) {
+            return;
+        }
+        // A right click on a picked row acts on the whole selection (UI-CHECKLIST §2).
+        let picked = app.borrow().sel.contains(id.as_str());
+        if !picked {
+            set_cursor(&app, &id, false);
+        }
+        row_menu(&app, Some((x, y)))
+    });
     on!(on_detail_edit, |app, f, _v| { detail_edit(&app, &f) });
     on!(on_detail_act, |app, a0| { detail_act(&app, &a0) });
     on!(on_dp_step, |app, n| {
@@ -2093,7 +2414,11 @@ fn wire(app: &Shared) {
         }
     });
     on!(on_tk_key, |app, k| { tk_key(&app, &k) });
-    on!(on_popup_chose, |app, c| { popup_chose(&app, &c) });
+    on!(on_popup_chose, |app, c| {
+        IN_CHOSE.with(|x| x.set(true));
+        popup_chose(&app, &c);
+        IN_CHOSE.with(|x| x.set(false));
+    });
     on!(on_setting, |app, id| { pages::setting(&app, &id) });
     on!(on_trash_act, |app, a0, id| { pages::trash_act(&app, &a0, &id) });
     on!(on_toast_action, |app, id, a0| {
@@ -2103,6 +2428,14 @@ fn wire(app: &Shared) {
         drop_toast(&app, id);
     });
     on!(on_confirm_chose, |app, y| { confirm_chose(&app, y) });
+    on!(on_key_up, |app| {
+        if ASK_ON_UP.with(|x| x.replace(false)) {
+            let a = app.borrow();
+            if a.confirm.starts_with("detail:") {
+                a.ui.set_confirm_id(a.confirm.clone().into());
+            }
+        }
+    });
     on!(on_move_by, |app, dx, dy, first| {
         let a = app.borrow();
         a.mover.move_by(a.ui.window(), dx, dy, first);
@@ -2170,6 +2503,10 @@ fn main() -> Result<(), slint::PlatformError> {
         eprintln!("glasslet-todo: no home folder");
         return Ok(());
     };
+    // The renderer first: when OpenGL fails it starts this program again
+    // with the software one and waits, so the lock must not be held yet
+    // (the second copy would see it taken and end at once).
+    glasslet_shell::window::select_renderer();
     // One Todo per PC: a second start hands over its request and ends.
     let _lock = match glasslet_shell::instance::acquire(&roots.state) {
         Ok(l) => l,
@@ -2178,7 +2515,6 @@ fn main() -> Result<(), slint::PlatformError> {
             return Ok(());
         }
     };
-    glasslet_shell::window::select_renderer();
     let config_root = glasslet_shell::paths::config_root().unwrap_or_else(|| PathBuf::from("."));
     let config = config_root.join("todo");
     let settings = Settings::load(&config);
@@ -2201,7 +2537,7 @@ fn main() -> Result<(), slint::PlatformError> {
     ui.set_motion(settings.motion);
     ui.set_on_top(win.on_top);
     if let Some((w, h)) = win.size {
-        // Saved logical (glasslet_shell::window::geometry).
+        // geometry() keeps the logical size; physical would shrink it on HiDPI.
         ui.window().set_size(slint::LogicalSize::new(w as f32, h as f32));
     }
     let at = match vs.at.split_once(':') {
@@ -2240,6 +2576,7 @@ fn main() -> Result<(), slint::PlatformError> {
             fresh: HashSet::new(),
             done_open: vs.done_open,
             moving: None,
+            move_start: None,
             detail: None,
             detail_dirty: HashSet::new(),
             detail_timer: Rc::new(slint::Timer::default()),
@@ -2259,25 +2596,18 @@ fn main() -> Result<(), slint::PlatformError> {
             retry_at: 0,
             mover: Mover::default(),
             last_day: today,
+            told_conflicts: HashSet::new(),
+            holidays: std::fs::read_to_string(glasslet_shell::paths::data_root().unwrap_or_default().join("clock/holidays.json")).ok().and_then(|t| glasslet_cal_core::holidays::Holidays::with_overrides(&t).ok()).unwrap_or_else(glasslet_cal_core::holidays::Holidays::builtin),
+            last_beat: now_ms(),
             slide_seq: 0,
             quick_alt: None,
             quick_no_default: false,
             side_edit: String::new(),
-            focused: true,
         })
     });
     wire(&app);
     words(&app);
-    let conflicts = app.borrow().store.conflicts.len();
-    if conflicts > 0 {
-        let names: Vec<String> = {
-            let a = app.borrow();
-            let mut n: Vec<String> = a.store.conflicts.iter().filter_map(|c| c.list.as_deref().and_then(|l| a.store.list(l)).map(|l| l.name.clone())).collect();
-            n.dedup();
-            n
-        };
-        app.borrow_mut().toast(&tf("Sync conflict in {} (marked !)", &[&names.join(", ")]), 2, "");
-    }
+    tell_conflicts(&app);
     let problems = app.borrow().store.problems.len();
     if problems > 0 {
         app.borrow_mut().toast(&tf("{} files could not be read (glasslet-cli todo doctor)", &[&problems.to_string()]), 1, "");
@@ -2296,10 +2626,16 @@ fn main() -> Result<(), slint::PlatformError> {
     view::refresh(&app);
     step_cursor(&app, 1, false);
     let first = args_command(&args);
+    // Created where it was (no jump from the system's place); checked
+    // again against the monitors once it shows.
+    if let Some(p) = pos {
+        glasslet_shell::window::restore_position(app.borrow().ui.window(), p);
+    }
     show(&app);
     {
         let ui = app.borrow().ui.clone_strong();
         let weak = ui.as_weak();
+        let wapp = Rc::downgrade(&app);
         let on_top = app.borrow().win.on_top;
         slint::Timer::single_shot(Duration::from_millis(30), move || {
             if let Some(ui) = weak.upgrade() {
@@ -2311,6 +2647,11 @@ fn main() -> Result<(), slint::PlatformError> {
                 }
                 ui.invoke_focus_keys();
             }
+            // Commands left from before this start (and this start's own,
+            // like --new), after the focus above so a field keeps it.
+            if let Some(app) = wapp.upgrade() {
+                inbox(&app);
+            }
         });
     }
     if std::env::var_os("GLASSLET_TODO_PERF").is_some() {
@@ -2320,8 +2661,6 @@ fn main() -> Result<(), slint::PlatformError> {
     if !first.contains("\"cmd\":\"show\"") {
         let _ = glasslet_shell::instance::send(&roots.state, &first);
     }
-    // Commands left from before this start.
-    inbox(&app);
     let timer = slint::Timer::default();
     {
         let weak = Rc::downgrade(&app);

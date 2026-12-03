@@ -10,6 +10,7 @@ mod i18n;
 mod settings;
 mod sheet;
 mod sync;
+mod todo_source;
 mod view;
 
 use std::cell::RefCell;
@@ -26,7 +27,7 @@ use glasslet_day_core::expand;
 use glasslet_day_core::quick::{self, Defaults};
 use glasslet_day_core::store::{Change, Roots, Scope, Store, WriteError};
 use glasslet_day_core::time::{Wall, Zone, from_ms};
-use glasslet_day_core::todo::{NoTodo, TodoSource};
+use glasslet_day_core::todo::TodoSource;
 use glasslet_shell::drag::Mover;
 use slint::{ComponentHandle, Model, SharedString};
 
@@ -783,7 +784,7 @@ fn make_task(app: &Shared, id: &str) {
             Moment::At(w) => Some((w.h, w.m)),
             Moment::Day(_) => None,
         };
-        a.todo.create(&it.event.title, start.date(), time, &format!("glasslet:day/{id}"))
+        a.todo.create(&it.event.title, start.date(), time, &glasslet_todo_core::Link::new("day", id).uri())
     };
     match r {
         Ok(_) => app.borrow_mut().toast(t("Task made"), 0, ""),
@@ -1982,6 +1983,9 @@ fn beat(app: &Shared) {
     if zone {
         view::refresh_all(app);
     }
+    if todo_source::todo_changed() {
+        view::refresh_all(app);
+    }
     let changed = app.borrow().store.changed_outside();
     if changed {
         app.borrow_mut().store.reload();
@@ -2472,6 +2476,10 @@ fn main() -> Result<(), slint::PlatformError> {
         eprintln!("glasslet-day: no home folder");
         return Ok(());
     };
+    // The renderer first: when OpenGL fails it starts this program again
+    // with the software one and waits, so the lock must not be held yet
+    // (the second copy would see it taken and end at once).
+    glasslet_shell::window::select_renderer();
     // One Day per PC: a second start hands over its request and ends.
     let _lock = match glasslet_shell::instance::acquire(&roots.state) {
         Ok(l) => l,
@@ -2480,7 +2488,6 @@ fn main() -> Result<(), slint::PlatformError> {
             return Ok(());
         }
     };
-    glasslet_shell::window::select_renderer();
     let config_root = glasslet_shell::paths::config_root().unwrap_or_else(|| PathBuf::from("."));
     let config = config_root.join("day");
     let settings = Settings::load(&config);
@@ -2533,7 +2540,7 @@ fn main() -> Result<(), slint::PlatformError> {
         clock_state,
         scratch_clock_ok: false,
         holidays,
-        todo: Box::new(NoTodo),
+        todo: Box::new(todo_source::TodoCore::new(None, None, lang)),
         month: (today.y, today.m),
         cursor: today,
         list_from: today,
@@ -2595,6 +2602,11 @@ fn main() -> Result<(), slint::PlatformError> {
     view::refresh_all(&app);
     sync::load(&app);
     let first = args_command(&args);
+    // Created where it was (no jump from the system's place); checked
+    // again against the monitors once it shows.
+    if let Some(p) = pos {
+        glasslet_shell::window::restore_position(app.borrow().ui.window(), p);
+    }
     show(&app);
     {
         let ui = app.borrow().ui.clone_strong();

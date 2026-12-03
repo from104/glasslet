@@ -90,3 +90,13 @@ mod tests {
         let _ = fs::remove_dir_all(&p);
     }
 }
+
+impl Store {
+    /// Reads one list's `.done.json` (once): a list's "Finished N" counts
+    /// and shows the older finished tasks too, without reading every list's.
+    pub fn ensure_done_of(&mut self, list: &str) {
+        if let Some(li) = self.list_index(list) {
+            self.ensure_done(li);
+        }
+    }
+}

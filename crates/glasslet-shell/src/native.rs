@@ -144,7 +144,10 @@ pub fn set_outer_position(window: &slint::Window, x: i32, y: i32) {
         window.set_position(slint::PhysicalPosition::new(x, y));
         return;
     }
-    window.with_winit_window(|w| w.set_outer_position(PhysicalPosition::new(x, y)));
+    // Before the window exists, Slint keeps the place for its creation.
+    if window.with_winit_window(|w| w.set_outer_position(PhysicalPosition::new(x, y))).is_none() {
+        window.set_position(slint::PhysicalPosition::new(x, y));
+    }
 }
 
 /// Let the window manager move the window with the pointer (a press is held).

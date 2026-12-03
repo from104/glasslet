@@ -64,6 +64,10 @@ impl Remind {
             }
             RemindKind::DayAt { days: signed(d)?, h, m }
         } else {
+            // ASCII only: a byte split inside a character would panic ("10분").
+            if !t.is_ascii() {
+                return None;
+            }
             let (n, unit) = t.split_at(t.len().checked_sub(1)?);
             let n = signed(n)?;
             match unit {

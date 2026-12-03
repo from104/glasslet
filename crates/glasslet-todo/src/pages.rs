@@ -34,6 +34,15 @@ pub const KEYS: [(&str, &str); 22] = [
 ];
 
 pub fn show(app: &Shared, page: &str) {
+    // What the page covers is put away: typed text written, the panel
+    // closed, move mode and pop-ups ended.
+    if !crate::flush_detail(app) {
+        return;
+    }
+    if app.borrow().moving.is_some() {
+        crate::end_move(app);
+    }
+    app.borrow_mut().detail = None;
     match page {
         "settings" => settings_rows(app),
         "help" => help_rows(app),
@@ -42,9 +51,10 @@ pub fn show(app: &Shared, page: &str) {
     }
     let a = app.borrow();
     a.ui.set_detail_open(false);
-    a.ui.set_popup_open(false);
-    a.ui.set_menu_open(false);
+    let _ = a.ui.invoke_close_popups();
     a.ui.set_page(page.into());
+    // The focused field may hide under the page; keys must still arrive.
+    a.ui.invoke_focus_keys();
 }
 
 fn srow(id: &str, label: &str, kind: i32, on: bool, value: &str) -> SettingRow {
@@ -224,7 +234,10 @@ pub fn trash_act(app: &Shared, act: &str, id: &str) {
                             Some(l) => crate::Op::ListRemove(l.into()),
                             None => crate::Op::Delete(id.into()),
                         }],
-                        redo: vec![],
+                        redo: vec![match id.strip_prefix("list:") {
+                            Some(l) => crate::Op::ListRestore(l.into()),
+                            None => crate::Op::Restore(id.into()),
+                        }],
                     };
                     a.push_step(s);
                     a.toast(t("Restored"), 0, "");

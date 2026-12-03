@@ -1685,6 +1685,7 @@ dependencies = [
  "glasslet-day-sync",
  "glasslet-memo-core",
  "glasslet-shell",
+ "glasslet-todo-core",
  "glasslet-ui",
  "serde_json",
  "slint",

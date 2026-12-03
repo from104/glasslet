@@ -186,16 +186,60 @@ pub fn size_limits(window: &slint::Window, min: (f64, f64)) -> Option<(f32, f32)
     Some((max_w.min(w).max(min_w) as f32, max_h.min(h).max(min_h) as f32))
 }
 
-/// Put the window back where it was, if that place is on a screen now.
-pub fn restore_position(window: &slint::Window, pos: (i32, i32)) {
-    // At least 40 px of the title bar must be on some monitor.
-    let on_screen = crate::native::monitors(window)
-        .0
-        .iter()
-        .any(|m| pos.0 + 40 > m.x && pos.0 < m.x + m.width as i32 - 40 && pos.1 >= m.y - 10 && pos.1 < m.y + m.height as i32 - 40);
-    if on_screen {
-        crate::native::set_outer_position(window, pos.0, pos.1);
+/// Before the platform window exists (before `show`), a place handed to
+/// Slint becomes the window's place at creation, so it opens there and does
+/// not first appear where the system puts new windows and then jump
+/// (Windows). Monitors are not known yet: the ones last seen are used, and
+/// the caller moves the window once more after it shows, a no-op when the
+/// place was right.
+fn place_before_show(window: &slint::Window, pos: Option<(i32, i32)>, monitor: Option<(&str, (f64, f64))>) -> bool {
+    if crate::native::exists(window) {
+        return false;
     }
+    let want = monitor
+        .and_then(|(name, (x, y))| {
+            SEEN_MONITORS.with(|m| {
+                let m = m.borrow();
+                let (_, mp, k) = m.iter().find(|(n, _, _)| n == name)?;
+                Some((mp.0 + (x * k).round() as i32, mp.1 + (y * k).round() as i32))
+            })
+        })
+        .or(pos);
+    if let Some((x, y)) = want {
+        window.set_position(slint::PhysicalPosition::new(x, y));
+    }
+    true
+}
+
+thread_local! {
+    /// Monitors seen by a shown window: (name, physical top-left, scale).
+    static SEEN_MONITORS: std::cell::RefCell<Vec<(String, (i32, i32), f64)>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+fn remember_monitors(mons: &[crate::native::Monitor]) {
+    let seen: Vec<_> = mons.iter().filter_map(|m| Some((m.name.clone()?, (m.x, m.y), m.scale))).collect();
+    if !seen.is_empty() {
+        SEEN_MONITORS.with(|m| *m.borrow_mut() = seen);
+    }
+}
+
+/// Moves a shown window unless it already stands there (a pixel or two of
+/// rounding is no reason to move it again).
+fn move_to(window: &slint::Window, x: i32, y: i32) {
+    if let Some(p) = crate::native::outer_position(window)
+        && (p.0 - x).abs() <= 2
+        && (p.1 - y).abs() <= 2
+    {
+        return;
+    }
+    crate::native::set_outer_position(window, x, y);
+}
+
+/// Put the window back where it was; a place off every screen now is
+/// pulled inside the nearest one. Called before `show`, the window opens
+/// there (see `place_before_show`).
+pub fn restore_position(window: &slint::Window, pos: (i32, i32)) {
+    restore_place(window, Some(pos), None);
 }
 
 /// The monitor a window is on, by name, and the window's place on it in
@@ -212,8 +256,14 @@ pub fn monitor_place(window: &slint::Window) -> Option<(String, (f64, f64))> {
 /// Put a window back: on its monitor (by name, logical place) when that is
 /// there, else at its physical place; and if that is off every screen now,
 /// pulled inside the nearest one instead of left out of reach.
+/// Called before `show`, the window opens there (see `place_before_show`);
+/// call it again once it shows, to check the place against the monitors.
 pub fn restore_place(window: &slint::Window, pos: Option<(i32, i32)>, monitor: Option<(&str, (f64, f64))>) {
+    if place_before_show(window, pos, monitor) {
+        return;
+    }
     let mons = crate::native::monitors(window).0;
+    remember_monitors(&mons);
     let want = monitor
         .and_then(|(name, (x, y))| {
             let m = mons.iter().find(|m| m.name.as_deref() == Some(name))?;
@@ -237,7 +287,7 @@ pub fn restore_place(window: &slint::Window, pos: Option<(i32, i32)>, monitor: O
             .expect("not empty");
         (x.clamp(m.x, (m.x + m.width as i32 - ww).max(m.x)), y.clamp(m.y, (m.y + m.height as i32 - wh).max(m.y)))
     };
-    crate::native::set_outer_position(window, x, y);
+    move_to(window, x, y);
 }
 
 /// Windows holds the app in its own modal loop while the user drags the

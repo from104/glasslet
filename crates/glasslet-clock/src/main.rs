@@ -70,6 +70,9 @@ pub struct App {
     pub todo_sync_due: bool,
     pub todo_acks_due: bool,
     pub todo_synced_on: i64,
+    /// Focus timers' "완료" that found Todo's lock busy: `(open_id, since)`,
+    /// tried again on each beat (a timer writes no ack to fall back on).
+    pub todo_retry: Vec<(String, i64)>,
     pub world: Vec<String>,
     pub presets: Vec<i64>,
 
@@ -234,13 +237,21 @@ pub fn show(app: &Shared, tab: Option<i32>) {
     }
     let was = ui.window().is_visible();
     if !was {
+        let (on_top, pos) = (app.borrow().settings.on_top, app.borrow().settings.pos);
+        // Created there (no jump from the system's place); checked against
+        // the monitors once it shows.
+        if let Some(p) = pos {
+            glasslet_shell::window::restore_position(ui.window(), p);
+        }
         let _ = ui.show();
-        let on_top = app.borrow().settings.on_top;
         let weak = ui.as_weak();
         slint::Timer::single_shot(Duration::from_millis(30), move || {
             if let Some(ui) = weak.upgrade() {
                 after_show(&ui);
                 apply_on_top(ui.window(), on_top);
+                if let Some(p) = pos {
+                    glasslet_shell::window::restore_position(ui.window(), p);
+                }
             }
         });
     }
@@ -477,6 +488,17 @@ fn day_sync(app: &Shared, now: i64) {
 /// once a day (also at start), and applies this PC's `done` acks once a day
 /// and after a "완료" that could not be written (TODO-DESIGN §9.2).
 fn todo_sync(app: &Shared, now: i64) {
+    let retry = std::mem::take(&mut app.borrow_mut().todo_retry);
+    if !retry.is_empty() {
+        let mut retry = retry;
+        let finished = todo::roots().is_some_and(|roots| todo::retry(&roots, &mut retry, now));
+        let mut a = app.borrow_mut();
+        a.todo_retry.extend(retry);
+        if finished {
+            a.todo_sync_due = true;
+            a.others_seen.clear();
+        }
+    }
     let today = now.div_euclid(86_400_000);
     let (due, acks) = {
         let a = app.borrow();
@@ -512,12 +534,24 @@ fn todo_sync(app: &Shared, now: i64) {
 pub fn todo_done(app: &Shared, open_id: &str, ack_key: Option<&str>, now: i64) {
     let Some(roots) = todo::roots() else { return };
     match todo::done(&roots, open_id, ack_key, now) {
-        Ok(_) => app.borrow_mut().todo_sync_due = true,
+        Ok(finished) => {
+            let mut a = app.borrow_mut();
+            a.todo_sync_due = true;
+            // todo.json was written in that write: read it again even within
+            // the same mtime tick.
+            if finished {
+                a.others_seen.clear();
+            }
+        }
         Err(e) => {
             eprintln!("glasslet-clock: Todo done {open_id}: {e}");
-            // The ack is written: apply_acks finishes it on a later beat.
+            // A reminder's ack is written: apply_acks finishes it on a later
+            // beat. A timer has none: it waits in todo_retry.
             let mut a = app.borrow_mut();
             a.todo_acks_due |= ack_key.is_some();
+            if ack_key.is_none() && e == glasslet_todo_core::WriteError::Busy {
+                a.todo_retry.push((open_id.to_string(), now));
+            }
             a.todo_sync_due = true;
         }
     }
@@ -650,6 +684,10 @@ fn main() -> Result<(), slint::PlatformError> {
         eprintln!("glasslet-clock: no home folder");
         return Ok(());
     };
+    // The renderer first: when OpenGL fails it starts this program again
+    // with the software one and waits, so the lock must not be held yet
+    // (the second copy would see it taken and end at once).
+    glasslet_shell::window::select_renderer();
     // One Clock per PC: a second start hands over its request and ends.
     let _lock = match glasslet_shell::instance::acquire(&paths.state) {
         Ok(l) => l,
@@ -660,7 +698,6 @@ fn main() -> Result<(), slint::PlatformError> {
     };
     let background = args.iter().any(|a| a == "--background" || a == "--autostart");
     let scratch = glasslet_shell::paths::is_scratch();
-    glasslet_shell::window::select_renderer();
 
     let settings = Settings::load(&paths);
     let first_run = !paths.settings().exists();
@@ -712,6 +749,7 @@ fn main() -> Result<(), slint::PlatformError> {
         todo_sync_due: true,
         todo_acks_due: false,
         todo_synced_on: 0,
+        todo_retry: Vec::new(),
         world,
         presets,
         ui,

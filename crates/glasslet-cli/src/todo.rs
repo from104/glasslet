@@ -56,6 +56,8 @@ Exit codes: 0 ok, 1 error, 2 usage.";
 struct Ctx<'a> {
     opts: &'a GlobalOpts,
     store: Store,
+    /// `--data-dir` (Day's folder for `show`'s incoming links).
+    data_dir: Option<PathBuf>,
     strict: bool,
     lang: &'static str,
     now: i64,
@@ -110,7 +112,7 @@ pub fn run(args: &[String], opts: &GlobalOpts) -> CliResult<()> {
     let lang = if std::env::var("LANG").unwrap_or_default().starts_with("ko") { "ko" } else { "en" };
     let mut store = Store::load(roots);
     store.default_name = if lang == "ko" { "할일" } else { "Tasks" }.into();
-    let mut ctx = Ctx { opts, store, strict, lang, now: glasslet_shell::time::now_ms() };
+    let mut ctx = Ctx { opts, store, data_dir, strict, lang, now: glasslet_shell::time::now_ms() };
     let rest = &args[1..];
     match args[0].as_str() {
         "add" => add(&mut ctx, rest),
@@ -130,7 +132,7 @@ pub fn run(args: &[String], opts: &GlobalOpts) -> CliResult<()> {
         "due" => due(&mut ctx, rest),
         "doctor" => {
             no_more(rest)?;
-            doctor(&ctx)
+            doctor(&mut ctx)
         }
         other => Err(CliError::usage(format!("unknown todo command '{other}' (try `glasslet-cli todo --help`)"))),
     }
@@ -565,14 +567,26 @@ fn edit(ctx: &mut Ctx, args: &[String]) -> CliResult<()> {
         if let Some(x) = &ch.note {
             n.note = x.clone();
         }
+        // The same rules as the real edit (ops::edit): no due, no reminder
+        // or repeat; an empty title or a reminder without a due is refused.
+        if ch.title.as_deref().is_some_and(|x| x.trim().is_empty()) {
+            return Err(CliError::usage("a task needs a title"));
+        }
         if let Some(x) = ch.due {
             n.due = x;
+            if x.is_none() {
+                n.remind = None;
+                n.repeat = None;
+            }
         }
         if let Some(x) = &ch.remind {
             n.remind = x.clone();
         }
         if let Some(x) = &ch.repeat {
             n.repeat = x.clone();
+        }
+        if n.due.is_none() && (n.remind.is_some() || n.repeat.is_some()) {
+            return Err(CliError::usage("a reminder or a repeat needs a due"));
         }
         if let Some(x) = ch.star {
             n.star = x;
@@ -682,8 +696,13 @@ fn show(ctx: &mut Ctx, args: &[String]) -> CliResult<()> {
     let (li, at) = ctx.store.find(&id).ok_or_else(|| CliError::err(format!("no task {id}")))?;
     let t = ctx.store.task(li, at).ok_or_else(|| CliError::err(format!("no task {id}")))?;
     let mut v = task_json(&ctx.store, t);
-    let from = ctx.store.links_to("todo", &id);
-    v["linked_from"] = json!(from.iter().map(|x| Link::new("todo", x).uri()).collect::<Vec<_>>());
+    // Incoming: other tasks, and Day events (a "시간 잡기" link lives only
+    // on the event, CONTRACT §2), when Day has data here.
+    let mut from: Vec<String> = ctx.store.links_to("todo", &id).iter().map(|x| Link::new("todo", x).uri()).collect();
+    if let Some(dr) = glasslet_day_core::store::Roots::resolve_with(ctx.opts.config_dir.as_deref(), ctx.data_dir.as_deref()).filter(|r| r.day.is_dir()) {
+        from.extend(glasslet_day_core::store::Store::load(dr).links_to("todo", &id).iter().map(|u| Link::new("day", u).uri()));
+    }
+    v["linked_from"] = json!(from);
     let mut lines = vec![format!("{} {}  ({})", if t.done { "●" } else { "○" }, t.title, t.id)];
     lines.push(format!("list: {}", list_name(ctx, li)));
     if let Some(d) = t.due {
@@ -706,7 +725,7 @@ fn show(ctx: &mut Ctx, args: &[String]) -> CliResult<()> {
         lines.push(format!("link: {}", l.uri()));
     }
     for x in &from {
-        lines.push(format!("linked from: {}", Link::new("todo", x).uri()));
+        lines.push(format!("linked from: {x}"));
     }
     if !t.note.is_empty() {
         lines.push(t.note.clone());
@@ -880,19 +899,17 @@ fn rm(ctx: &mut Ctx, args: &[String]) -> CliResult<()> {
     let mut a = args.to_vec();
     let purge = take_flag(&mut a, "--purge");
     let ids = ids_of(&a, "todo rm ID... [--purge]")?;
-    let mut done = Vec::new();
+    // Every id is resolved before anything is deleted (one bad id: none go).
+    // --purge: a task in the trash or a live one, one match over both.
+    let mut full = Vec::new();
     for q in &ids {
+        full.push(if purge { ctx.store.purge_target(q).map(|x| x.1) } else { ctx.store.resolve_loading(q) }.map_err(werr)?);
+    }
+    let mut done = Vec::new();
+    for id in full {
         if purge {
-            // A task in the trash, or a live one.
-            let id = match ctx.store.resolve_loading(q) {
-                Ok(id) => id,
-                Err(WriteError::NotFound(_)) => q.clone(),
-                Err(e) => return Err(werr(e)),
-            };
-            ctx.store.purge(&id, ctx.now).map_err(werr)?;
-            done.push(id);
+            done.push(ctx.store.purge_id(&id, ctx.now).map_err(werr)?);
         } else {
-            let id = ctx.store.resolve_loading(q).map_err(werr)?;
             ctx.store.delete(&id, ctx.now).map_err(werr)?;
             done.push(id);
         }
@@ -909,14 +926,25 @@ fn rm(ctx: &mut Ctx, args: &[String]) -> CliResult<()> {
 
 fn restore(ctx: &mut Ctx, args: &[String]) -> CliResult<()> {
     let ids = ids_of(args, "todo restore ID...")?;
+    // Every id is resolved in the trash first (one bad id: none come back).
     let mut back = Vec::new();
     for q in &ids {
-        let id = ctx.store.trash.iter().map(|t| t.task.id.clone()).find(|t| t == q).or_else(|| {
-            let hits: Vec<String> = ctx.store.trash.iter().filter(|t| t.task.id.starts_with(q.as_str())).map(|t| t.task.id.clone()).collect();
-            (hits.len() == 1).then(|| hits[0].clone())
-        });
-        ctx.store.restore(q, ctx.now).map_err(werr)?;
-        back.push(id.unwrap_or_else(|| q.clone()));
+        let id = ctx.store.trash.iter().map(|t| t.task.id.clone()).find(|t| t == q);
+        let id = match id {
+            Some(id) => id,
+            None => {
+                let hits: Vec<String> = ctx.store.trash.iter().filter(|t| t.task.id.starts_with(q.as_str())).map(|t| t.task.id.clone()).collect();
+                match hits.len() {
+                    0 => return Err(werr(WriteError::NotFound(q.clone()))),
+                    1 => hits[0].clone(),
+                    _ => return Err(werr(WriteError::Ambiguous(hits))),
+                }
+            }
+        };
+        back.push(id);
+    }
+    for id in &back {
+        ctx.store.restore(id, ctx.now).map_err(werr)?;
     }
     let items: Vec<Value> = back.iter().filter_map(|id| ctx.store.get(id).map(|t| task_json(&ctx.store, t))).collect();
     let word = if ctx.ko() { "되돌림" } else { "restored" };
@@ -1017,9 +1045,8 @@ fn list(ctx: &mut Ctx, args: &[String]) -> CliResult<()> {
         "restore" => {
             let l = first_arg(&mut rest, "todo list restore L")?;
             no_more(&rest)?;
-            let id = ctx.store.trash_lists.iter().find(|t| t.id == l || t.name == l).or_else(|| ctx.store.trash_lists.iter().find(|t| t.id.starts_with(&l))).map(|t| t.id.clone());
-            ctx.store.list_restore(&l, now).map_err(werr)?;
-            let id = id.unwrap_or(l);
+            let id = ctx.store.trash_list(&l).map_err(werr)?.id;
+            ctx.store.list_restore(&id, now).map_err(werr)?;
             print_out(ctx.opts, &json!({"v": 1, "item": list_json(ctx, &id)}), &format!("restored list {id}"));
         }
         other => return Err(CliError::usage(format!("todo list ls|add|rename|tint|rm|restore, not {other}"))),
@@ -1027,13 +1054,27 @@ fn list(ctx: &mut Ctx, args: &[String]) -> CliResult<()> {
     Ok(())
 }
 
-fn doctor(ctx: &Ctx) -> CliResult<()> {
+fn doctor(ctx: &mut Ctx) -> CliResult<()> {
+    // The done files too: one that cannot be read is a problem.
+    ctx.store.load_done();
     let s = &ctx.store;
     let r = s.roots();
     let conflicts: Vec<Value> = s.conflicts.iter().map(|c| json!({"kind": format!("{:?}", c.kind).to_lowercase(), "list": c.list, "file": c.file})).collect();
-    let problems: Vec<Value> = s.problems.iter().map(|(f, e)| json!({"file": f, "error": e})).collect();
-    let written = glasslet_shell::reminders::read(&r.reminders, "todo").unwrap_or_default();
-    let reminders_ok = glasslet_todo_core::reminders::items(s, ctx.now, &written) == written;
+    let mut problems_l: Vec<(PathBuf, String)> = s.problems.clone();
+    // A reminders file that cannot be read is not "up to date".
+    let written = match glasslet_shell::reminders::read(&r.reminders, "todo") {
+        Ok(w) => Some(w),
+        Err(e) => {
+            let why = match e {
+                glasslet_shell::reminders::LoadError::Bad(_) => "corrupt reminders file".to_string(),
+                glasslet_shell::reminders::LoadError::Io(e) => e,
+            };
+            problems_l.push((glasslet_shell::reminders::file(&r.reminders, "todo"), why));
+            None
+        }
+    };
+    let reminders_ok = written.as_ref().is_some_and(|w| glasslet_todo_core::reminders::items(s, ctx.now, w) == *w);
+    let problems: Vec<Value> = problems_l.iter().map(|(f, e)| json!({"file": f, "error": e})).collect();
     let running = glasslet_shell::instance::running(&r.state);
     let clock_running = r.state.parent().is_some_and(|p| glasslet_shell::instance::running(&p.join("clock")));
     let tasks: usize = s.lists.iter().map(|e| e.list.items.len()).sum();
@@ -1053,7 +1094,7 @@ fn doctor(ctx: &Ctx) -> CliResult<()> {
     for c in &s.conflicts {
         lines.push(format!("conflict copy: {}", c.file.display()));
     }
-    for (f, e) in &s.problems {
+    for (f, e) in &problems_l {
         lines.push(format!("unreadable: {} ({e})", f.display()));
     }
     print_out(ctx.opts, &v, &lines.join("\n"));

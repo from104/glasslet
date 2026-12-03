@@ -155,14 +155,21 @@ pub fn parse(text: &str, now: Civil, lists: &[(String, String)], default_due: Op
                 used.push(r);
             }
         } else if let Some(tag) = w.strip_prefix('#').filter(|n| !n.is_empty()) {
-            if !tags.iter().any(|t| t == tag) {
-                tags.push(tag.to_string());
+            // The same tag or `!` twice: one chip with both ranges, so its
+            // × gives both back.
+            let kind = ChipKind::Tag(tag.to_string());
+            match chips.iter_mut().find(|c| c.kind == kind) {
+                Some(c) => c.ranges.push(r.clone()),
+                None => {
+                    tags.push(tag.to_string());
+                    chips.push(Chip { kind, ranges: vec![r.clone()] });
+                }
             }
-            chips.push(Chip { kind: ChipKind::Tag(tag.to_string()), ranges: vec![r.clone()] });
             used.push(r);
         } else if w == "!" {
-            if !star {
-                chips.push(Chip { kind: ChipKind::Star, ranges: vec![r.clone()] });
+            match chips.iter_mut().find(|c| c.kind == ChipKind::Star) {
+                Some(c) => c.ranges.push(r.clone()),
+                None => chips.push(Chip { kind: ChipKind::Star, ranges: vec![r.clone()] }),
             }
             star = true;
             used.push(r);
@@ -202,6 +209,17 @@ mod tests {
     }
     fn q(s: &str) -> Quick {
         parse(s, now(), &lists(), None, &[])
+    }
+
+    #[test]
+    fn a_doubled_star_or_tag_is_one_chip_given_back_whole() {
+        let x = q("보고서 ! ! #업무 #업무");
+        assert_eq!(x.chips.iter().filter(|c| c.kind == ChipKind::Star).count(), 1);
+        assert_eq!(x.chips.iter().filter(|c| matches!(c.kind, ChipKind::Tag(_))).count(), 1);
+        assert_eq!(x.tags, vec!["업무"]);
+        let star = x.chips.iter().find(|c| c.kind == ChipKind::Star).unwrap().ranges.clone();
+        let y = parse("보고서 ! ! #업무 #업무", now(), &lists(), None, &star);
+        assert!(!y.star);
     }
 
     #[test]

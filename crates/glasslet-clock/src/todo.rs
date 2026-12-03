@@ -4,8 +4,20 @@
 //! of its own while calling it (§10.1).
 
 use std::io;
+use std::time::Duration;
 
 use glasslet_todo_core::{Roots, Store, WriteError};
+
+/// Clock's UI thread waits this long for Todo's lock and tries again on a
+/// later beat (CONTRACT §10.2), never the 2 s other writers wait.
+const LOCK_WAIT: Duration = Duration::from_millis(400);
+
+/// A timer's "완료" that found Todo's lock busy is tried again this long.
+const RETRY_MS: i64 = 10 * 60_000;
+
+fn store(roots: &Roots) -> Store {
+    Store::load(roots.clone()).with_lock_wait(LOCK_WAIT)
+}
 
 /// Todo's folders, only when Todo has data here (never makes them).
 pub fn roots() -> Option<Roots> {
@@ -18,7 +30,7 @@ pub fn roots() -> Option<Roots> {
 pub fn sync(roots: &Roots, now: i64, acks: bool) -> io::Result<bool> {
     // The reminders are written even when the acks could not be applied
     // (a list from a newer Glasslet, a busy lock); the error still comes back.
-    let applied = if acks { Store::load(roots.clone()).apply_acks(now).map(|_| ()) } else { Ok(()) };
+    let applied = if acks { store(roots).apply_acks(now).map(|_| ()) } else { Ok(()) };
     let changed = glasslet_todo_core::reminders::sync(roots, now)?;
     applied.map_err(|e| io::Error::other(e.to_string()))?;
     Ok(changed)
@@ -28,7 +40,26 @@ pub fn sync(roots: &Roots, now: i64, acks: bool) -> io::Result<bool> {
 /// (`<id>[@<occurrence>]`) when that occurrence is still open, and records
 /// `ack_key` (a Todo reminder's ack; none for a timer) in the same write.
 pub fn done(roots: &Roots, open_id: &str, ack_key: Option<&str>, now: i64) -> Result<bool, WriteError> {
-    Store::load(roots.clone()).done_from_clock(open_id, ack_key, now)
+    store(roots).done_from_clock(open_id, ack_key, now)
+}
+
+/// A focus timer's "완료" has no ack to fall back on: when Todo's lock was
+/// busy it waits in `pending` (`(open_id, first try)`) and is tried again
+/// here on later beats, for up to 10 minutes. Returns whether one finished.
+pub fn retry(roots: &Roots, pending: &mut Vec<(String, i64)>, now: i64) -> bool {
+    let mut finished = false;
+    pending.retain(|(id, since)| match done(roots, id, None, now) {
+        Ok(f) => {
+            finished |= f;
+            false
+        }
+        Err(WriteError::Busy) if now - since < RETRY_MS => true,
+        Err(e) => {
+            eprintln!("glasslet-clock: Todo done {id}: {e} (given up)");
+            false
+        }
+    });
+    finished
 }
 
 #[cfg(test)]
@@ -79,6 +110,28 @@ mod tests {
         // The finished task's reminder is gone; a second sync changes nothing.
         assert!(reminder_ids(&roots).is_empty());
         assert!(!sync(&roots, now, true).unwrap());
+    }
+
+    #[test]
+    fn a_timer_done_on_a_busy_lock_is_tried_again() {
+        let (_t, roots, id, now) = setup("retry");
+        let occ = format!("{id}@2030-01-10T15:00");
+        let lock = glasslet_shell::paths::DirLock::try_acquire_for(&roots.state, Duration::from_millis(100)).unwrap().unwrap();
+        let t0 = std::time::Instant::now();
+        assert_eq!(done(&roots, &occ, None, now), Err(WriteError::Busy));
+        assert!(t0.elapsed() < Duration::from_millis(1500), "the short wait");
+        let mut pending = vec![(occ.clone(), now)];
+        assert!(!retry(&roots, &mut pending, now + 1000));
+        assert_eq!(pending.len(), 1);
+        drop(lock);
+        assert!(retry(&roots, &mut pending, now + 2000));
+        assert!(pending.is_empty());
+        assert!(Store::load(roots.clone()).get(&id).unwrap().done);
+        // Past ten minutes a busy one is given up.
+        let mut old = vec![(occ, now)];
+        let _lock = glasslet_shell::paths::DirLock::try_acquire_for(&roots.state, Duration::from_millis(100)).unwrap().unwrap();
+        assert!(!retry(&roots, &mut old, now + RETRY_MS + 1));
+        assert!(old.is_empty());
     }
 
     #[test]

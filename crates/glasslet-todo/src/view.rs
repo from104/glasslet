@@ -193,6 +193,12 @@ fn row_built(app: &App, r: Row, today: Date, now: i64) -> Option<Built> {
 }
 
 /// Every row of what the window shows now (before lingering rows).
+/// What a conflict copy belongs to: its list's name, else the file's name
+/// (a trash or unknown copy).
+pub fn conflict_name(app: &App, list: Option<&str>, file: &std::path::Path) -> String {
+    list.and_then(|l| app.store.list(l)).map(|l| l.name.clone()).unwrap_or_else(|| file.file_name().map(|f| f.to_string_lossy().into_owned()).unwrap_or_default())
+}
+
 pub fn build(app: &mut App) -> Vec<Built> {
     let now = crate::now_ms();
     let today = today(app);
@@ -208,14 +214,14 @@ pub fn build(app: &mut App) -> Vec<Built> {
             _ => false,
         })
         .map(|c| {
-            let name = c.list.as_deref().and_then(|l| app.store.list(l)).map(|l| l.name.clone()).unwrap_or_default();
+            let name = conflict_name(app, c.list.as_deref(), &c.file);
             (c.file.display().to_string(), tf("{}: a sync conflict copy waits (this list shows this PC's version)", &[&name]))
         })
         .collect();
     if let Some(q) = app.search.clone() {
         let hits = app.store.search_in(&q, now, &mut app.search_index);
         let mut done_head = false;
-        for h in hits.iter().take(500) {
+        for h in hits.iter() {
             if h.done && !done_head {
                 out.push(plain(1, "h:done", t("Finished")));
                 done_head = true;
@@ -239,7 +245,7 @@ pub fn build(app: &mut App) -> Vec<Built> {
                 let mut h = plain(1, &format!("h:{:?}", g.head), &head_text(app, &g.head, today));
                 h.row.overdue = g.head == Head::Overdue;
                 out.push(h);
-                for r in g.rows.iter().take(2000) {
+                for r in g.rows.iter() {
                     if let Some(b) = row_built(app, *r, today, now) {
                         out.push(b);
                     }
@@ -248,11 +254,8 @@ pub fn build(app: &mut App) -> Vec<Built> {
         }
         Where::List(id) => {
             let open_done = app.done_open.contains(&id);
-            if open_done && let Some(li) = app.store.list_index(&id) {
-                if app.store.lists[li].done.is_none() {
-                    app.store.load_done();
-                }
-            }
+            // Older finished tasks count while the group is folded too.
+            app.store.ensure_done_of(&id);
             let (open, done) = app.store.list_rows(&id);
             for r in open {
                 if let Some(b) = row_built(app, r, today, now) {
@@ -268,7 +271,7 @@ pub fn build(app: &mut App) -> Vec<Built> {
                 g.row.spoken = format!("{}, {}", g.row.title, if open_done { t("open") } else { t("closed") }).into();
                 out.push(g);
                 if open_done {
-                    for r in done.iter().take(2000) {
+                    for r in done.iter() {
                         if let Some(b) = row_built(app, *r, today, now) {
                             out.push(b);
                         }
@@ -313,6 +316,24 @@ pub fn empty_text(app: &App) -> String {
 
 /// The rows again from the store, then placed.
 pub fn refresh(app: &Shared) {
+    {
+        let mut a = app.borrow_mut();
+        // The list shown went (undo of its making, removed outside): Today.
+        if let Where::List(l) = &a.at
+            && a.store.list(l).is_none()
+        {
+            a.at = Where::View(View::Today);
+            a.save_view();
+        }
+        // The task in the panel went: no ghost panel whose buttons all fail.
+        if a.detail.as_deref().is_some_and(|d| a.store.get(d).is_none()) {
+            a.detail = None;
+            a.detail_dirty.clear();
+            a.detail_timer.stop();
+            a.ui.set_detail_open(false);
+            a.ui.invoke_focus_keys();
+        }
+    }
     let built = build(&mut app.borrow_mut());
     {
         let mut a = app.borrow_mut();
@@ -335,6 +356,10 @@ pub fn refresh(app: &Shared) {
         a.sel = keep.into_iter().collect();
         if a.cursor.as_deref().is_some_and(|c| !ids.contains(c)) {
             a.cursor = None;
+        }
+        // Shift+↑↓ extends from the anchor: one that went is the cursor now.
+        if a.anchor.as_deref().is_some_and(|c| !ids.contains(c)) {
+            a.anchor = a.cursor.clone();
         }
         a.built = built;
         let empty = !a.built.iter().any(|b| b.row.kind == 0 || b.row.kind == 3 || b.row.kind == 2);
@@ -441,6 +466,10 @@ pub fn keep_in_view(app: &Shared) {
         let Some(c) = a.cursor.clone() else { return };
         let Some((y, h)) = place_of(&a, &c) else { return };
         let view_h = a.ui.get_list_height();
+        // Not laid out yet (before the window shows): no height to keep in.
+        if view_h <= 1.0 {
+            return;
+        }
         let top = -a.ui.get_list_y();
         if y < top + 4.0 {
             a.ui.set_list_y(-(y - 8.0).max(0.0));

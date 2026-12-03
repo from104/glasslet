@@ -7,7 +7,7 @@ use serde_json::Value;
 use crate::model::{Gone, History, Link, List, Remind, Repeat, Task, VERSION};
 use crate::order;
 use crate::repeat;
-use crate::store::{At, DEFAULT_LIST, Key, ListEntry, Seen, Store, Tx, WriteError, free_name};
+use crate::store::{At, DEFAULT_LIST, Key, ListEntry, Seen, Store, TrashList, Tx, WriteError, free_name};
 use crate::time::Due;
 
 /// A new task (fields left default are empty).
@@ -96,6 +96,12 @@ fn key_for(keys: &[(String, String)], me: &str, place: &Place) -> Result<Option<
     };
     let lo = pos.checked_sub(1).map(|p| ks[p].1.as_str());
     let hi = ks.get(pos).map(|x| x.1.as_str());
+    // The same key twice (two PCs): no key fits between; number again first.
+    if let (Some(l), Some(h)) = (lo, hi)
+        && l >= h
+    {
+        return Ok(None);
+    }
     Ok(Some(order::between(lo, hi)))
 }
 
@@ -263,6 +269,13 @@ impl Store {
     }
 
     pub(crate) fn done_in(&mut self, id: &str, expect: Expect, now: i64, tx: &mut Tx) -> Result<bool, WriteError> {
+        // A repeat's .done.json first: reading it can drop a crash duplicate
+        // from the list, so the index is taken after (Antigravity review).
+        if let Some((li, At::Open(i))) = self.find(id)
+            && self.lists[li].list.items[i].recurring()
+        {
+            self.ensure_done(li);
+        }
         let Some((li, at)) = self.find(id) else { return Err(WriteError::NotFound(id.into())) };
         let At::Open(i) = at else { return Ok(false) };
         self.writable(li)?;
@@ -274,7 +287,6 @@ impl Store {
         let lid = self.lists[li].list.id.clone();
         let today = self.zone.today(now);
         let next = if t.recurring() {
-            self.ensure_done(li);
             let prefix = format!("{id}@");
             let finished = self.lists[li].done.as_ref().map_or(0, |d| d.data.history.iter().filter(|h| h.id.starts_with(&prefix)).count());
             repeat::next_due(&self.lists[li].list.items[i], today, finished)
@@ -283,6 +295,8 @@ impl Store {
         };
         match next {
             Some(nd) => {
+                // A corrupt history file never blocks finishing a repeat.
+                self.done_set_aside(li)?;
                 let d = self.lists[li].done.as_ref().filter(|d| !d.bad);
                 if d.is_none() {
                     return Err(WriteError::ReadOnly(format!("{lid}.done.json could not be read")));
@@ -317,6 +331,11 @@ impl Store {
         let Some((li, _)) = self.find(&id) else { return Err(WriteError::NotFound(id)) };
         self.ensure_done(li);
         self.write(now, &[], |s, tx| {
+            // Moved to another list meanwhile: that list's .done.json too,
+            // read before the index is taken (reading can drop a duplicate).
+            if let Some((li, _)) = s.find(&id) {
+                s.ensure_done(li);
+            }
             let Some((li, at)) = s.find(&id) else { return Err(WriteError::NotFound(id.clone())) };
             s.writable(li)?;
             let lid = s.lists[li].list.id.clone();
@@ -347,7 +366,12 @@ impl Store {
                 return Ok(true);
             }
             // A repeat's finished occurrence (Any: the latest one).
+            // A finished repeat (past its end) keeps its last occurrence
+            // done: reopening an earlier one would lose that (review #6).
             let At::Open(i) = at else { return Ok(false) };
+            if t.done {
+                return Ok(false);
+            }
             let prefix = format!("{id}@");
             let hist = s.lists[li].done.as_ref().map(|d| &d.data.history);
             let hi = match expect {
@@ -378,15 +402,18 @@ impl Store {
     pub fn skip(&mut self, id: &str, now: i64) -> Result<bool, WriteError> {
         let id = self.resolve_loading(id)?;
         self.write(now, &[&id], |s, tx| {
+            if let Some((li, _)) = s.find(&id) {
+                s.ensure_done(li);
+            }
             let Some((li, At::Open(i))) = s.find(&id) else { return Ok(false) };
             s.writable(li)?;
             if !s.lists[li].list.items[i].recurring() || s.lists[li].list.items[i].done {
                 return Ok(false);
             }
-            s.ensure_done(li);
             let prefix = format!("{id}@");
             let finished = s.lists[li].done.as_ref().map_or(0, |d| d.data.history.iter().filter(|h| h.id.starts_with(&prefix)).count());
-            let today = s.zone.today(now);
+            // Skipping never moves a due back: on from the later of it and today.
+            let today = s.lists[li].list.items[i].due.map_or(s.zone.today(now), |d| d.date.max(s.zone.today(now)));
             let stamp = s.stamp(now);
             let Some(nd) = repeat::next_due(&s.lists[li].list.items[i], today, finished) else { return Ok(false) };
             let t = &mut s.lists[li].list.items[i];
@@ -403,6 +430,14 @@ impl Store {
         let id = self.resolve_loading(id)?;
         let to = self.find_list(list).map(|l| l.id.clone()).ok_or_else(|| WriteError::NotFound(list.into()))?;
         self.write(now, &[&id], |s, tx| {
+            // Both .done.json files first (a repeat's history moves with it);
+            // reading them can drop a duplicate, so the indexes come after.
+            if let Some((li, _)) = s.find(&id) {
+                s.ensure_done(li);
+            }
+            if let Some(ti) = s.list_index(&to) {
+                s.ensure_done(ti);
+            }
             let (li, at) = s.find(&id).ok_or_else(|| WriteError::NotFound(id.clone()))?;
             let ti = s.list_index(&to).ok_or_else(|| WriteError::NotFound(to.clone()))?;
             if li == ti {
@@ -414,19 +449,40 @@ impl Store {
             let from = s.lists[li].list.id.clone();
             let mut t = match at {
                 At::Open(i) => s.lists[li].list.items.remove(i),
-                At::Done(i) => {
-                    tx.touch(Key::Done(from.clone()));
-                    s.lists[li].done.as_mut().map(|d| d.data.items.remove(i)).ok_or_else(|| WriteError::NotFound(id.clone()))?
-                }
+                At::Done(i) => s.lists[li].done.as_mut().map(|d| d.data.items.remove(i)).ok_or_else(|| WriteError::NotFound(id.clone()))?,
                 At::History(_) => return Err(WriteError::NotFound(id.clone())),
             };
+            let prefix = format!("{id}@");
+            let hist: Vec<History> = match s.lists[li].done.as_mut().filter(|d| !d.bad) {
+                Some(d) => {
+                    let (m, k): (Vec<History>, Vec<History>) = std::mem::take(&mut d.data.history).into_iter().partition(|h| h.id.starts_with(&prefix));
+                    d.data.history = k;
+                    m
+                }
+                None => Vec::new(),
+            };
+            if !hist.is_empty() {
+                let d = s.lists[ti].done.as_mut().filter(|d| !d.bad).ok_or_else(|| WriteError::ReadOnly(format!("{to}.done.json could not be read")))?;
+                for h in hist.iter() {
+                    if !d.data.history.iter().any(|x| x.id == h.id) {
+                        d.data.history.push(h.clone());
+                    }
+                }
+            }
             t.order = Self::end_key(&s.lists[ti].list, true);
             t.updated = stamp.clone();
             s.lists[ti].list.items.push(t);
             s.lists[li].list.gone.retain(|g| g.id != id);
             s.lists[li].list.gone.push(Gone { id: id.clone(), at: stamp, why: "moved".into(), to: Some(to.clone()), extra: Default::default() });
             s.lists[ti].list.gone.retain(|g| g.id != id);
-            tx.touch_before(Key::List(to.clone()), &Key::Done(from.clone()));
+            // The gaining side first, then the losing one.
+            tx.touch(Key::List(to.clone()));
+            if !hist.is_empty() {
+                tx.touch(Key::Done(to.clone()));
+            }
+            if matches!(at, At::Done(_)) || !hist.is_empty() {
+                tx.touch(Key::Done(from.clone()));
+            }
             tx.touch(Key::List(from));
             Ok(())
         })
@@ -531,19 +587,61 @@ impl Store {
 
     /// Deletes for good (from the trash, or a live task).
     pub fn purge(&mut self, id: &str, now: i64) -> Result<(), WriteError> {
-        if let Ok(ti) = self.trash_index(id) {
+        self.purge_id(id, now).map(|_| ())
+    }
+
+    /// [`Store::purge`] by id or prefix over the trash and live tasks
+    /// together (one match, else an error); returns the full id.
+    pub fn purge_id(&mut self, id: &str, now: i64) -> Result<String, WriteError> {
+        let (in_trash, full) = self.purge_target(id)?;
+        if in_trash {
+            let ti = self.trash_index(&full)?;
             let f = self.trash[ti].file.clone();
-            return self.write(now, &[], |_, tx| {
+            self.write(now, &[], |_, tx| {
                 tx.remove.push(f);
                 Ok(())
-            });
+            })?;
+            return Ok(full);
         }
-        let id = self.resolve_loading(id)?;
+        let id = full;
         self.write(now, &[&id], |s, tx| {
             s.delete_in(&id, now, tx)?;
             tx.trash_put.pop();
             Ok(())
-        })
+        })?;
+        Ok(id)
+    }
+
+    /// What [`Store::purge_id`] would delete: (in the trash, full id).
+    pub fn purge_target(&mut self, id: &str) -> Result<(bool, String), WriteError> {
+        self.load_done();
+        let trash = match self.trash_index(id) {
+            Ok(ti) => vec![self.trash[ti].task.id.clone()],
+            Err(WriteError::NotFound(_)) => Vec::new(),
+            Err(WriteError::Ambiguous(v)) => v,
+            Err(e) => return Err(e),
+        };
+        let live = match self.resolve(id) {
+            Ok(l) => vec![l],
+            Err(WriteError::NotFound(_)) => Vec::new(),
+            Err(WriteError::Ambiguous(v)) => v,
+            Err(e) => return Err(e),
+        };
+        // An exact id wins over prefixes elsewhere.
+        let exact_trash = trash.iter().any(|t| t == id);
+        let exact_live = live.iter().any(|t| t == id);
+        let (trash, live) = match (exact_trash, exact_live) {
+            (true, false) => (vec![id.to_string()], Vec::new()),
+            (false, true) => (Vec::new(), vec![id.to_string()]),
+            _ => (trash, live),
+        };
+        if trash.len() + live.len() > 1 {
+            return Err(WriteError::Ambiguous(trash.into_iter().chain(live).collect()));
+        }
+        if let Some(full) = trash.into_iter().next() {
+            return Ok((true, full));
+        }
+        live.into_iter().next().map(|l| (false, l)).ok_or_else(|| WriteError::NotFound(id.into()))
     }
 
     /// Empties the trash (tasks and lists); returns how many went.
@@ -638,7 +736,23 @@ impl Store {
             s.writable(li)?;
             let mut keys: Vec<(String, String)> = s.lists.iter().map(|e| (e.list.id.clone(), e.list.order.clone())).collect();
             keys.sort_by(|a, b| a.1.cmp(&b.1).then_with(|| a.0.cmp(&b.0)));
-            let k = key_for(&keys, &lid, &place)?.ok_or_else(|| WriteError::Usage("list order is being repaired; try again".into()))?;
+            let k = match key_for(&keys, &lid, &place)? {
+                Some(k) => k,
+                None => {
+                    // Bad or doubled keys: number the lists again first.
+                    for ((id, _), k) in keys.iter().zip(order::spread(keys.len())) {
+                        if let Some(j) = s.list_index(id)
+                            && !s.lists[j].read_only()
+                            && s.lists[j].list.order != k
+                        {
+                            s.lists[j].list.order = k;
+                            tx.touch(Key::List(id.clone()));
+                        }
+                    }
+                    let keys: Vec<(String, String)> = keys.iter().map(|(id, _)| (id.clone(), s.list(id).map(|l| l.order.clone()).unwrap_or_default())).collect();
+                    key_for(&keys, &lid, &place)?.unwrap_or_default()
+                }
+            };
             let stamp = s.stamp(now);
             let l = &mut s.lists[li].list;
             l.order = k;
@@ -656,11 +770,12 @@ impl Store {
         }
         self.write(now, &[&lid], |s, tx| {
             let li = s.list_index(&lid).ok_or_else(|| WriteError::NotFound(lid.clone()))?;
+            s.writable(li)?;
             let n = s.lists[li].list.items.iter().filter(|t| !t.done).count();
             let roots = s.roots().clone();
             let dir = free_name(&roots.trash(), &roots.trash().join(format!("list-{lid}")));
             let stamp = s.stamp(now);
-            tx.trash_put.push((dir.join("deleted.json"), serde_json::to_string_pretty(&serde_json::json!({"v": VERSION, "deleted_at": stamp})).unwrap_or_default() + "\n"));
+            tx.trash_put.push((dir.join("deleted.json"), serde_json::to_string_pretty(&serde_json::json!({"v": VERSION, "id": lid, "deleted_at": stamp})).unwrap_or_default() + "\n"));
             if roots.done_file(&lid).exists() {
                 tx.renames.push((roots.done_file(&lid), dir.join(format!("{lid}.done.json"))));
             }
@@ -672,13 +787,7 @@ impl Store {
 
     /// A list back from the trash.
     pub fn list_restore(&mut self, list: &str, now: i64) -> Result<(), WriteError> {
-        let t = self
-            .trash_lists
-            .iter()
-            .find(|t| t.id == list || t.name == list)
-            .or_else(|| self.trash_lists.iter().find(|t| t.id.starts_with(list)))
-            .cloned()
-            .ok_or_else(|| WriteError::NotFound(list.into()))?;
+        let t = self.trash_list(list)?;
         self.write(now, &[], |s, tx| {
             if s.list_index(&t.id).is_some() {
                 return Err(WriteError::Usage(format!("{} is not in the trash any more", t.id)));
@@ -693,6 +802,22 @@ impl Store {
             tx.remove_dirs.push(t.dir.clone());
             Ok(())
         })
+    }
+
+    /// A deleted list by id, name or id prefix; two matches are an error.
+    /// The same list deleted twice (two folders) is one: the folder that has
+    /// its list file, the newest.
+    pub fn trash_list(&self, q: &str) -> Result<TrashList, WriteError> {
+        let exact: Vec<&TrashList> = self.trash_lists.iter().filter(|t| t.id == q || t.name == q).collect();
+        let hits: Vec<&TrashList> = if exact.is_empty() { self.trash_lists.iter().filter(|t| t.id.starts_with(q)).collect() } else { exact };
+        let mut ids: Vec<&str> = hits.iter().map(|t| t.id.as_str()).collect();
+        ids.sort_unstable();
+        ids.dedup();
+        match ids.len() {
+            0 => Err(WriteError::NotFound(q.into())),
+            1 => Ok(hits.iter().max_by_key(|t| (t.dir.join(format!("{}.json", t.id)).exists(), t.deleted_at.clone())).map(|t| (*t).clone()).unwrap_or_else(|| hits[0].clone())),
+            _ => Err(WriteError::Ambiguous(ids.iter().map(|s| s.to_string()).collect())),
+        }
     }
 
     /// The list a task is in.

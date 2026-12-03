@@ -398,3 +398,20 @@ todo doctor                          경로, 잠금, 충돌 사본, .bad, remind
 - v3 2회차: 알림 항목에 `rrule` 없음, sync는 모든 기기 acks를 읽기만 하고 지난 항목은 네 조건일 때만, `open.id`·타이머 `link.id` = `<id>@<회차>`(새 필드·`timer.start` 바뀜 없음), ack 키만으로 `apply_acks`, `undone(id, expect_due)`, 링크는 만든 쪽 또는 붙인 쪽에만, `<state>/todo/` 색인은 데이터 폴더 경로로 확인. Todo 쪽: 충돌 묶음은 사용자가 닫을 때까지, `undone_at`, `links_to` 범위·역색인, `.done.json` 옮기기 순서·합집합, jiff로 시간 바꾸기.
 - v3 3회차: sync는 acks를 읽지 않고 지난 항목은 ack와 상관없이 남김(닫은 알림이 되살아나던 결함), ack 키에서 회차 떼는 순서, 마감 없는 할일의 `done`, jiff 표기. Fable 4회차 통과.
 - 남은 제안 없음.
+
+## 23. 1차 구현 메모 (2026-12-03)
+구현: `glasslet-todo-core`, `glasslet-cli todo`, `glasslet-todo`, Clock·Day·`agenda` 연동. 설계와 다르게 한 것과 남은 것:
+- **기본 목록 id는 `tasks`로 고정**: 두 PC가 따로 처음 쓸 때 "할일" 목록이 둘 생기지 않게.
+- **`repeat.start`**(규칙 첫 날)를 더했다. `COUNT`·n주마다 반복이 여기서 센다. 없으면 마감 날짜.
+- **`!`는 따로 선 단어일 때만 별**(`끝!`은 제목). **바깥 변경 판정은 할일 단위**(같은 목록의 다른 할일 변경은 합쳐 씀). `links_to`·`relink`는 `due` 모듈.
+- `.done.json`은 필요할 때만 읽는다(완료 보기·검색·`due_between`의 지난 기간·Clock "완료"·반복 진행 전).
+- **공용 0차 남은 것**: 검색은 Day처럼 memo-core를 쓴다(shell로 옮기지 않음). md 렌더 부품은 꺼내지 않아 **메모는 원문 칸 + 줄의 "n/m"**. 반복 시트는 2차(CLI `--repeat`만).
+- **15.1 시험은 대체로**: 끌어 순서·옆줄 위에 놓기 없음(`V`, `Alt+↑↓`, "맨 위로/맨 아래로", `M`), 입력칸 밑줄 없이 칩만. 줄은 보이는 것만 그리는 자체 창(5,000개 스크롤 확인).
+- 알림 고르기는 키패드 시트 대신 메뉴. 좁은 창 칩은 옆줄을 꺼내지 않고 보기를 바로 바꾼다. 포인터가 머무는 줄의 0.8초 머묾 연장 없음.
+- 충돌 사본은 "치우기"(`trash/conflicts/`)만, "이걸로 쓰기"는 2차. 자동 합치기(13.4)는 `.done.json` id 합집합만.
+- P·F·R·Q, 자동 시작, 메모에서 가져오기, 링크 칩, 시간 잡기·집중 버튼은 2차라 숨김.
+- **Clock**: todo-core 링크, 최종 ack 뒤·하루 한 번 sync, 울림 창 "완료"는 `done_from_clock` 직접 + ack(잠금 0.4초, 바쁘면 다시 시도), 시작 때 `apply_acks`. "오늘 한 줄"·시계판 점은 그대로(Clock에 Day 쪽 대응이 없음).
+- **Day**: `TodoCore`(cli `todo_source.rs`와 같은 파일)로 마감 표시·체크·"할일로". Day의 1초 확인이 Todo 목록 파일도 본다.
+- **크기·속도**(릴리스, 할일 5,000개·목록 50개): 앱 15.07 MB(Memo 15.96 MB보다 작음), 시작 87 ms, 읽기 22 ms, 쓰기+sync 약 9 ms, 보기 바꿈 2~8 ms, 검색 한 글자 약 5 ms. cli +0.56 MB, clock +0.16 MB.
+- **agy 교차 검증(2026-12-03)**: core·CLI·Clock 28건 중 27 고침, 앱 약 30건 고침. 남긴 것: 일부 쓰기 실패(새 목록·영구 삭제·휴지통 비우기·완료 정리)는 대기열 대신 오류 토스트, 완료 정리와 동시 변경 경합(core가 지운 id를 돌려줘야 함), 틴트 막대로 Tab 포커스 이동, 밝은 강조색 위 흰 글자 대비(`glasslet-ui`), 너비 700 px 설정 페이지 오른쪽 값 잘림, `--new`의 커서가 글 앞.
+- **미확인**: 실제 고정 키, GNOME 밝기 따라가기, 조합 중 Enter, X11 창 자리, Clock 타이머 "완료" GUI·하루 한 번 sync·dismissed/missed 뒤 sync, `todo open`의 실제 실행, Windows. 패키지에 아직 `glasslet-todo`를 넣지 않았다. Linux Qt 백엔드 이관(별도 브랜치)이 병합되면 winit 훅을 `glasslet_shell::native`로 옮겨야 한다.

@@ -11,6 +11,7 @@ glasslet-cal-core = { path = "../glasslet-cal-core" }
 glasslet-day-core = { path = "../glasslet-day-core" }
 glasslet-day-sync = { path = "../glasslet-day-sync" }
 glasslet-memo-core = { path = "../glasslet-memo-core" }
+glasslet-todo-core = { path = "../glasslet-todo-core" }
 glasslet-shell = { path = "../glasslet-shell" }
 glasslet-ui = { path = "../glasslet-ui" }
 serde_json = { version = "1.0.154", default-features = false, features = ["std"] }

@@ -28,13 +28,18 @@ pub fn next_due(task: &Task, today: Date, finished: usize) -> Option<Due> {
             rule.dates(anchor, after).next()?
         }
         RepeatFrom::Done => {
-            let n = rule.interval.max(1);
-            let next = match rule.freq {
-                Freq::Daily => today.add_days(i64::from(n)),
-                Freq::Weekly => today.add_days(7 * i64::from(n)),
-                Freq::Monthly => today.add_months(n as i32),
-                Freq::Yearly => today.add_months(12 * n as i32),
+            // An interval past 100 years is not a repeat (and would overflow).
+            let n = i64::from(rule.interval.max(1));
+            let (days, months) = match rule.freq {
+                Freq::Daily => (n, 0),
+                Freq::Weekly => (7 * n, 0),
+                Freq::Monthly => (0, n),
+                Freq::Yearly => (0, 12 * n),
             };
+            if days > 36_600 || months > 1_200 {
+                return None;
+            }
+            let next = if months > 0 { today.add_months(months as i32) } else { today.add_days(days) };
             if rule.until.is_some_and(|u| next > u) || rule.count.is_some_and(|c| finished as u64 + 1 >= u64::from(c)) {
                 return None;
             }

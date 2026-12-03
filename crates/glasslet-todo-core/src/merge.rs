@@ -357,6 +357,39 @@ fn same_but_updated(a: &Task, b: &Task) -> bool {
     x == *b
 }
 
+/// `t` was edited since `base`: an order key alone is not an edit
+/// (`Store::tidy` numbers a list again without bumping `updated`).
+fn edited_since(base: &Task, t: &Task) -> bool {
+    let mut x = t.clone();
+    x.order = base.order.clone();
+    x != *base
+}
+
+/// Unknown keys of two copies by key: one side changed → that side, both →
+/// the larger JSON (the same on every PC).
+fn merge_map(base: Option<&Map<String, Value>>, a: &Map<String, Value>, b: &Map<String, Value>) -> Map<String, Value> {
+    let mut out = Map::new();
+    for k in a.keys().chain(b.keys()).collect::<BTreeSet<_>>() {
+        let (va, vb) = (a.get(k), b.get(k));
+        let vbase = base.map(|m| m.get(k));
+        let pick = if va == vb {
+            va
+        } else if vbase == Some(va) {
+            vb
+        } else if vbase == Some(vb) {
+            va
+        } else if va.map(json_text) >= vb.map(json_text) {
+            va
+        } else {
+            vb
+        };
+        if let Some(v) = pick {
+            out.insert(k.clone(), v.clone());
+        }
+    }
+    out
+}
+
 fn push_aside(out: &mut Vec<Aside>, list: &str, t: &Task) {
     out.push(Aside { id: t.id.clone(), list: list.to_string(), task: t.to_json() });
 }
@@ -373,9 +406,13 @@ fn index(s: &Snapshot, aside: &mut Vec<Aside>) -> Side {
             return;
         };
         let (State::Live { list: la, in_done: da, task: ta }, State::Live { list: lb, in_done: db, task: tb }) = (old, &st) else { return };
-        // The done file wins, then the newer, then the smaller list id.
+        // As todo-core reads it (`Store::ensure_done`): the done file wins,
+        // unless the list copy was undone after (same list) or is not older
+        // (another list: moved after); then the newer, then the smaller list id.
         let new_wins = if da != db {
-            *db
+            let (lt, dt) = if *db { (ta, tb) } else { (tb, ta) };
+            let list_wins = if la == lb { !lt.done && lt.undone_ms().unwrap_or(i64::MIN) > dt.done_ms().unwrap_or(i64::MIN) } else { lt.updated_ms() >= dt.updated_ms() };
+            if *db { !list_wins } else { list_wins }
         } else if ta.updated_ms() != tb.updated_ms() {
             tb.updated_ms() > ta.updated_ms()
         } else {
@@ -459,7 +496,7 @@ struct Fields {
 /// Field by field (§5): one side changed → that side; both changed → the
 /// newer task's value (equal `updated`: the larger JSON); `done` by the
 /// latest instant; a repeat's `due` by its history first.
-fn fields(base: Option<&Task>, a: &Task, b: &Task, last_occ: Option<&str>) -> Fields {
+fn fields(base: Option<&Task>, a: &Task, b: &Task, last_occ: Option<&str>, reopened: Option<&str>) -> Fields {
     if a == b {
         return Fields { task: a.clone(), lost_a: false, lost_b: false };
     }
@@ -492,7 +529,15 @@ fn fields(base: Option<&Task>, a: &Task, b: &Task, last_occ: Option<&str>) -> Fi
         } else if vbase == Some(vb) {
             va
         } else {
-            let rule = if k == "due" && recurring { due_rule(va, vb, last_occ) } else { None };
+            // An occurrence undone after it was finished: its due wins.
+            let undone = |v: Option<&Value>| reopened.is_some() && v.and_then(Value::as_str) == reopened;
+            let rule = if k == "due" && recurring && undone(va) != undone(vb) {
+                Some(undone(va))
+            } else if k == "due" && recurring {
+                due_rule(va, vb, last_occ)
+            } else {
+                None
+            };
             if rule.unwrap_or_else(|| a_newer(va, vb)) {
                 lost_b = true;
                 va
@@ -517,7 +562,15 @@ fn fields(base: Option<&Task>, a: &Task, b: &Task, last_occ: Option<&str>) -> Fi
     } else {
         let inst = |t: &Task| t.done_ms().unwrap_or(i64::MIN).max(t.undone_ms().unwrap_or(i64::MIN));
         let (ja, jb) = (json!(ta).to_string(), json!(tb).to_string());
-        let a_wins = if inst(a) != inst(b) { inst(a) > inst(b) } else { ja >= jb };
+        // Done and undone in the same second (1 s stamps): the undo is later.
+        let undone_last = |t: &Task| !t.done && t.undone_ms().is_some_and(|u| u == inst(t));
+        let a_wins = if inst(a) != inst(b) {
+            inst(a) > inst(b)
+        } else if undone_last(a) != undone_last(b) {
+            undone_last(a)
+        } else {
+            ja >= jb
+        };
         if a_wins {
             lost_b = true;
             ta.clone()
@@ -529,6 +582,37 @@ fn fields(base: Option<&Task>, a: &Task, b: &Task, last_occ: Option<&str>) -> Fi
     for (k, v) in ["done", "done_at", "undone_at"].iter().zip(pick) {
         if let Some(v) = v {
             out.insert((*k).into(), v);
+        }
+    }
+    // A reminder or a repeat needs a due (`Store::edit` refuses one without):
+    // one side cleared the due while the other set a reminder or a repeat →
+    // the due stays, the clearing side's copy is kept aside.
+    let set = |m: &Map<String, Value>, k: &str| m.get(k).is_some_and(|v| !v.is_null());
+    if !set(&out, "due") && (set(&out, "remind") || set(&out, "repeat")) {
+        let from_a = match (set(&aj, "due"), set(&bj, "due")) {
+            (true, true) => Some(a_newer(aj.get("due"), bj.get("due"))),
+            (true, false) => Some(true),
+            (false, true) => Some(false),
+            (false, false) => None,
+        };
+        match from_a {
+            Some(true) => {
+                out.insert("due".into(), aj["due"].clone());
+                lost_b = true;
+            }
+            Some(false) => {
+                out.insert("due".into(), bj["due"].clone());
+                lost_a = true;
+            }
+            None => {
+                for k in ["remind", "repeat"] {
+                    if set(&out, k) {
+                        out.remove(k);
+                        lost_a = true;
+                        lost_b = true;
+                    }
+                }
+            }
         }
     }
     out.insert("id".into(), json!(a.id));
@@ -603,9 +687,12 @@ fn list_meta(base: Option<&List>, a: &List, b: &List) -> List {
 /// A list's data without its tasks' places elsewhere: what "changed since
 /// the base" compares.
 fn list_changed(x: &ListSet, base: &ListSet) -> bool {
+    // Order keys are not edits (`Store::tidy` numbers again without `updated`).
     let norm = |l: &ListSet| {
         let mut l = l.clone();
         l.deleted = None;
+        l.list.order.clear();
+        l.list.items.iter_mut().for_each(|t| t.order.clear());
         l.sort();
         if l.done.as_ref().is_some_and(|d| d.items.is_empty() && d.history.is_empty() && d.extra.is_empty()) {
             l.done = None;
@@ -677,6 +764,25 @@ pub fn merge(base: Option<&Snapshot>, here: &Snapshot, there: &Snapshot, o: &Opt
         };
         rows.insert(rid.clone(), (list, pick.1.clone()));
     }
+    // A row only one side has (no base for it) whose occurrence the other
+    // side undid after it was finished: the undo is later, the row goes and
+    // that side's due wins.
+    let mut reopened: BTreeMap<String, String> = BTreeMap::new();
+    for rid in row_new.clone() {
+        let Some((_, r)) = rows.get(&rid) else { continue };
+        let (tid, occ) = glasslet_shell::id::split(&r.id);
+        let Some(occ) = occ else { continue };
+        let other = if h.rows.contains_key(&rid) { &t } else { &h };
+        if let Some(State::Live { task, .. }) = other.tasks.get(tid)
+            && !task.done
+            && task.due.map(|d| d.text()).as_deref() == Some(occ)
+            && task.undone_ms().is_some_and(|u| u > ms(&r.done_at))
+        {
+            reopened.insert(tid.to_string(), occ.to_string());
+            rows.remove(&rid);
+            row_new.remove(&rid);
+        }
+    }
     let last_occ = |id: &str, rows: &BTreeMap<String, (String, History)>| -> Option<String> { rows.values().filter_map(|(_, r)| r.split().0.eq(id).then(|| glasslet_shell::id::split(&r.id).1.map(str::to_string)).flatten()).max() };
 
     // Tasks.
@@ -690,7 +796,7 @@ pub fn merge(base: Option<&Snapshot>, here: &Snapshot, there: &Snapshot, o: &Opt
         if let Some(at) = purged.get(id) {
             let at = ms(at);
             let survives = |s: Option<&State>| match s {
-                Some(State::Live { task, .. }) => sb.is_some_and(|b| b.task() != task) || task.updated_ms() > at,
+                Some(State::Live { task, .. }) => sb.is_some_and(|b| edited_since(b.task(), task)) || task.updated_ms() > at,
                 Some(State::Trash(e)) => e.deleted_ms() > at,
                 None => false,
             };
@@ -709,7 +815,7 @@ pub fn merge(base: Option<&Snapshot>, here: &Snapshot, there: &Snapshot, o: &Opt
         }
         let decided = match (sh, st) {
             (None, None) => continue,
-            (Some(x @ State::Live { .. }), Some(y @ State::Live { .. })) => live_live(x, y, sb, &h, &t, last_occ(id, &rows).as_deref(), &mut aside),
+            (Some(x @ State::Live { .. }), Some(y @ State::Live { .. })) => live_live(x, y, sb, &h, &t, last_occ(id, &rows).as_deref(), reopened.get(id).map(String::as_str), &mut aside),
             (Some(State::Trash(x)), Some(State::Trash(y))) => {
                 if x == y {
                     State::Trash(x.clone())
@@ -781,6 +887,7 @@ pub fn merge(base: Option<&Snapshot>, here: &Snapshot, there: &Snapshot, o: &Opt
     // Lists.
     let mut result = Snapshot::default();
     let mut restored = Vec::new();
+    let mut expired: BTreeSet<String> = BTreeSet::new();
     let lids: BTreeSet<String> = here.lists.keys().chain(there.lists.keys()).cloned().collect();
     for lid in &lids {
         let (la, lb) = (here.lists.get(lid), there.lists.get(lid));
@@ -796,23 +903,52 @@ pub fn merge(base: Option<&Snapshot>, here: &Snapshot, there: &Snapshot, o: &Opt
             }
             (None, None) => continue,
         };
+        // Edited after `d` on the live side: the list stays.
+        let edited_after = |live: &ListSet, d: i64| {
+            let late = |u: &str| ms(u) > d;
+            late(&live.list.updated) || live.list.items.iter().any(|t| late(&t.updated)) || live.done.iter().flat_map(|x| x.items.iter()).any(|t| late(&t.updated))
+        };
+        let purged_at = purged.get(&format!("list:{lid}")).map(|at| ms(at));
         let deleted = if lid == DEFAULT_LIST {
             None
         } else {
             match (la.map(|x| x.deleted), lb.map(|x| x.deleted)) {
                 (Some(Some(x)), Some(Some(y))) => Some(x.max(y)),
-                (Some(Some(x)), None) | (None, Some(Some(x))) => Some(x),
-                (Some(None), None) | (None, Some(None)) | (Some(None), Some(None)) => None,
+                (Some(Some(x)), None) | (None, Some(Some(x))) => {
+                    // A deleted list one side no longer has, long in the trash:
+                    // expired there (`tidy`), not put back (as trash items, §5).
+                    // (Not when the side without it has one of its tasks live.)
+                    let lacking = if la.is_none() { &h } else { &t };
+                    let side_had = out.iter().any(|(id, s)| matches!(s, State::Live { list, .. } if list == lid) && matches!(lacking.tasks.get(id), Some(State::Live { .. })));
+                    if !side_had && ((lbase.is_some() && x < now - READD_DAYS * DAY_MS) || x < now - TRASH_DAYS * DAY_MS) {
+                        expired.insert(lid.clone());
+                        continue;
+                    }
+                    Some(x)
+                }
+                (Some(None), None) | (None, Some(None)) => {
+                    // Deleted and emptied out of the trash on the other side
+                    // (a purge record): gone, unless edited since.
+                    let live = la.or(lb).unwrap_or_else(|| unreachable!());
+                    match purged_at {
+                        Some(at) => {
+                            let edited = match lbase {
+                                Some(bs) => bs.deleted.is_some() || list_changed(live, bs),
+                                None => edited_after(live, at),
+                            };
+                            if edited { None } else { Some(at) }
+                        }
+                        None => None,
+                    }
+                }
+                (Some(None), Some(None)) => None,
                 (Some(Some(d)), Some(None)) | (Some(None), Some(Some(d))) => {
                     let live = if la.is_some_and(|x| x.deleted.is_none()) { la } else { lb };
                     let live = live.unwrap_or_else(|| unreachable!());
                     let edited = match lbase {
                         Some(bs) if bs.deleted.is_some() => true,
                         Some(bs) => list_changed(live, bs),
-                        None => {
-                            let late = |u: &str| ms(u) > d;
-                            late(&live.list.updated) || live.list.items.iter().any(|t| late(&t.updated)) || live.done.iter().flat_map(|x| x.items.iter()).any(|t| late(&t.updated))
-                        }
+                        None => edited_after(live, d),
                     };
                     if edited {
                         restored.push(lid.clone());
@@ -827,22 +963,67 @@ pub fn merge(base: Option<&Snapshot>, here: &Snapshot, there: &Snapshot, o: &Opt
         let done_extra = |x: Option<&ListSet>| x.and_then(|x| x.done.as_ref()).map(|d| d.extra.clone());
         let done = match (done_extra(la), done_extra(lb)) {
             (None, None) => None,
+            (Some(x), Some(y)) => {
+                let bx = lbase.and_then(|b| b.done.as_ref()).map(|d| &d.extra);
+                Some(DoneFile { v: VERSION, items: Vec::new(), history: Vec::new(), extra: merge_map(bx, &x, &y) })
+            }
             (x, y) => Some(DoneFile { v: VERSION, items: Vec::new(), history: Vec::new(), extra: x.or(y).unwrap_or_default() }),
         };
         result.lists.insert(lid.clone(), ListSet { list: meta, done, deleted });
     }
-    // A purged list goes with its tasks; a live one drops its record.
+    // An expired list goes with its tasks (they were only in it).
+    for lid in &expired {
+        for (id, st) in &out {
+            if matches!(st, State::Live { list, .. } if list == lid) {
+                gone_lost.insert(id.clone());
+            }
+        }
+        out.retain(|_, st| !matches!(st, State::Live { list, .. } if list == lid));
+        rows.retain(|_, (l, r)| !(l == lid && !out.contains_key(r.split().0)));
+    }
+    // A purged list goes with its tasks; a live one drops its record. A task
+    // the purging side has live in another list goes there; one changed on
+    // the live side since the purging side's copy is kept aside, never
+    // dropped silently.
     for (key, at) in &purged {
         let Some(lid) = key.strip_prefix("list:") else { continue };
         match result.lists.get(lid) {
             Some(ls) if ls.deleted.is_some_and(|d| d <= ms(at)) => {
+                let live_h = here.lists.get(lid).is_some_and(|l| l.deleted.is_none());
+                let live_t = there.lists.get(lid).is_some_and(|l| l.deleted.is_none());
+                let purging = match (live_h, live_t) {
+                    (true, false) => Some(&t),
+                    (false, true) => Some(&h),
+                    _ => None,
+                };
                 result.lists.remove(lid);
+                let mut moved_back = Vec::new();
                 for (id, st) in &out {
-                    if matches!(st, State::Live { list, .. } if list == lid) {
-                        purged_away.insert(id.clone());
+                    let State::Live { list, task, .. } = st else { continue };
+                    if list != lid {
+                        continue;
                     }
+                    if let Some(p) = purging {
+                        match p.tasks.get(id) {
+                            Some(o @ State::Live { list: ol, task: ot, .. }) if ol != lid && result.lists.get(ol).is_some_and(|l| l.deleted.is_none()) && !purged.contains_key(&format!("list:{ol}")) => {
+                                if edited_since(ot, task) {
+                                    push_aside(&mut aside, lid, task);
+                                }
+                                moved_back.push((id.clone(), o.clone()));
+                                continue;
+                            }
+                            other => {
+                                let same = other.is_some_and(|o| !edited_since(o.task(), task)) || b.as_ref().and_then(|b| b.tasks.get(id)).is_some_and(|o| !edited_since(o.task(), task));
+                                if !same {
+                                    push_aside(&mut aside, lid, task);
+                                }
+                            }
+                        }
+                    }
+                    purged_away.insert(id.clone());
                 }
                 out.retain(|_, st| !matches!(st, State::Live { list, .. } if list == lid));
+                out.extend(moved_back);
             }
             Some(ls) if ls.deleted.is_none() => {
                 drop_purge.insert(key.clone());
@@ -850,7 +1031,6 @@ pub fn merge(base: Option<&Snapshot>, here: &Snapshot, there: &Snapshot, o: &Opt
             _ => {}
         }
     }
-
     // Tasks into their places.
     for (id, st) in &out {
         match st {
@@ -867,7 +1047,13 @@ pub fn merge(base: Option<&Snapshot>, here: &Snapshot, there: &Snapshot, o: &Opt
             }
         }
     }
-    for ((lid, _), g) in gones {
+    for ((lid, tid), g) in gones {
+        // (Checked again: a purged list may have sent a task back.)
+        if let Some(State::Live { list, .. }) = out.get(&tid)
+            && (list == &lid || g.why == "deleted")
+        {
+            continue;
+        }
         if let Some(ls) = result.lists.get_mut(&lid) {
             ls.list.gone.push(g);
         }
@@ -966,9 +1152,10 @@ fn base_list(sb: Option<&State>) -> Option<&str> {
     }
 }
 
-fn live_live(x: &State, y: &State, sb: Option<&State>, h: &Side, t: &Side, last_occ: Option<&str>, aside: &mut Vec<Aside>) -> State {
+#[allow(clippy::too_many_arguments)]
+fn live_live(x: &State, y: &State, sb: Option<&State>, h: &Side, t: &Side, last_occ: Option<&str>, reopened: Option<&str>, aside: &mut Vec<Aside>) -> State {
     let ((la, da, ta), (lb, db, tb)) = (live_parts(x), live_parts(y));
-    let f = fields(sb.map(State::task), ta, tb, last_occ);
+    let f = fields(sb.map(State::task), ta, tb, last_occ, reopened);
     if f.lost_a {
         push_aside(aside, la, ta);
     }
@@ -1008,7 +1195,7 @@ fn live_live(x: &State, y: &State, sb: Option<&State>, h: &Side, t: &Side, last_
 fn live_trash(l: &State, x: &TrashEntry, sb: Option<&State>, aside: &mut Vec<Aside>) -> State {
     let (list, in_done, task) = live_parts(l);
     let live_wins = match sb {
-        Some(State::Live { list: bl, task: bt, .. }) => bt != task || bl != list,
+        Some(State::Live { list: bl, task: bt, .. }) => edited_since(bt, task) || bl != list,
         Some(State::Trash(_)) => true,
         None => task.updated_ms() >= x.deleted_ms(),
     };
@@ -1018,7 +1205,7 @@ fn live_trash(l: &State, x: &TrashEntry, sb: Option<&State>, aside: &mut Vec<Asi
         }
         l.clone()
     } else {
-        if !same_but_updated(task, &x.task) && sb.is_none_or(|b| b.task() != task) {
+        if !same_but_updated(task, &x.task) && sb.is_none_or(|b| edited_since(b.task(), task)) {
             push_aside(aside, list, task);
         }
         let _ = in_done;
@@ -1032,7 +1219,7 @@ fn live_none(l: &State, other: &Side, sb: Option<&State>, frozen: &BTreeSet<Stri
         Some((_, g)) if g.why == "moved" && g.to.as_ref().is_some_and(|x| frozen.contains(x)) => l.clone(),
         Some((glist, g)) if g.why == "deleted" => {
             let edited = match sb {
-                Some(State::Live { list: bl, task: bt, .. }) => bt != task || bl != list,
+                Some(State::Live { list: bl, task: bt, .. }) => edited_since(bt, task) || bl != list,
                 Some(State::Trash(_)) => true,
                 None => task.updated_ms() > ms(&g.at),
             };

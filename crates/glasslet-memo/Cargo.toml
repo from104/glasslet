@@ -17,6 +17,10 @@ slint = { version = "1.19", default-features = false, features = ["std", "compat
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
 
+[features]
+# Linux prototype: Slint's Qt backend (Qt input method modules instead of XIM).
+qt = ["slint/backend-qt"]
+
 [build-dependencies]
 slint-build = "1.19"
 winresource = "0.1"

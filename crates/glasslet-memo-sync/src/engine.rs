@@ -95,6 +95,33 @@ fn item(f: RFile) -> Option<Item> {
     Some(Item { f, kind, gone })
 }
 
+/// How many earlier versions an item remembers (`appProperties.h`, eight
+/// hex digits each: within Drive's 124 bytes).
+const HISTORY: usize = 10;
+
+/// The `h` property for writing over `it`: its MD5 first, then its own
+/// history. A PC whose last known version is in there built on it.
+fn history_after(it: &Item) -> BTreeMap<String, Option<String>> {
+    let mut v: Vec<String> = vec![it.md5()[..8].to_string()];
+    for x in it.f.props.get("h").map(String::as_str).unwrap_or("").split(',').filter(|x| x.len() == 8) {
+        if !v.iter().any(|y| y == x) {
+            v.push(x.to_string());
+        }
+    }
+    v.truncate(HISTORY);
+    BTreeMap::from([("h".to_string(), Some(v.join(",")))])
+}
+
+/// Drive's version was written over one this PC never knew while this PC
+/// thought its own upload was the latest: `base` (this PC's last synced
+/// MD5) is not among the versions the writer built on.
+fn lost_update(it: &Item, base: &str) -> bool {
+    match it.f.props.get("h") {
+        Some(h) => it.md5() != base && !h.split(',').any(|x| x.len() == 8 && base.starts_with(x)),
+        None => false,
+    }
+}
+
 fn props(kind: Kind) -> BTreeMap<String, String> {
     BTreeMap::from([("k".to_string(), kind.name().to_string())])
 }
@@ -396,6 +423,9 @@ fn memos(run: &mut Run, loc: &Local, remote: &mut BTreeMap<String, Item>, opts: 
                     match (lc, rc) {
                         (false, false) => Act::Keep { lpath: lp.clone() },
                         (true, false) => Act::Upload { lpath: lp.clone() },
+                        // Drive's text was written by a PC that never saw this
+                        // PC's last upload (two uploads at once): keep both.
+                        (false, true) if lost_update(it, &e.md5) => Act::Conflict { lpath: lp.clone() },
                         (false, true) => Act::Download { lpath: lp.clone() },
                         (true, true) if lm == it.md5() => Act::Settle { lpath: lp.clone() },
                         (true, true) => Act::Conflict { lpath: lp.clone() },
@@ -565,7 +595,7 @@ fn apply(run: &mut Run, remote: &mut BTreeMap<String, Item>, id: &str, e: &Entry
             }
             let it = remote[id].clone();
             let name = path_choice(e, &lpath, &it);
-            let f = run.upd(remote, id, (name != it.f.name).then_some(name.as_str()), &BTreeMap::new(), Some(&text))?;
+            let f = run.upd(remote, id, (name != it.f.name).then_some(name.as_str()), &history_after(&it), Some(&text))?;
             run.rep.up += 1;
             let rmd5 = if f.md5.is_empty() { md5.clone() } else { f.md5.clone() };
             let final_path = local_path_follow(run, &lpath, &name, &rmd5);
@@ -626,7 +656,7 @@ fn apply(run: &mut Run, remote: &mut BTreeMap<String, Item>, id: &str, e: &Entry
                 return Ok(());
             }
             let name = path_choice(e, &lpath, &it);
-            let f = run.upd(remote, id, (name != it.f.name).then_some(name.as_str()), &BTreeMap::new(), Some(&ltext))?;
+            let f = run.upd(remote, id, (name != it.f.name).then_some(name.as_str()), &history_after(&it), Some(&ltext))?;
             run.rep.up += 1;
             let md5 = if f.md5.is_empty() { lmd5 } else { f.md5.clone() };
             let final_path = local_path_follow(run, &lpath, &name, &md5);
@@ -653,7 +683,9 @@ fn apply(run: &mut Run, remote: &mut BTreeMap<String, Item>, id: &str, e: &Entry
             if !run.fresh(remote, id)? {
                 return Ok(());
             }
-            let f = run.upd(remote, id, Some(&lpath), &ungone(), Some(&text))?;
+            let mut props = history_after(&remote[id]);
+            props.insert("gone".into(), None);
+            let f = run.upd(remote, id, Some(&lpath), &props, Some(&text))?;
             run.rep.up += 1;
             let md5 = if f.md5.is_empty() { md5 } else { f.md5.clone() };
             run.track(id, Kind::Memo, &lpath, &md5, "");

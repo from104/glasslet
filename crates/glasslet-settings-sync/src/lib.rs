@@ -63,6 +63,14 @@ pub const DOCS: &[Doc] = &[
         lock: Some("calc"),
     },
     Doc { file: "calc/history.csv", form: Form::CalcHistory, lock: Some("calc") },
+    // Clock reads its settings again when changed (absorb_settings) and
+    // saves under the clock/ lock. Alarms (reminders/clock.json, a file
+    // the Suite shares) come later.
+    Doc {
+        file: "clock/settings.json",
+        form: Form::Prefs { device: &["/size", "/pos", "/onTop", "/tab", "/alpha", "/autostart", "/updateCheck", "/ringHere", "/noTrayTold"] },
+        lock: Some("clock"),
+    },
     // Memo reads these again when changed (absorb_prefs) and saves under
     // the memo/ lock.
     Doc { file: "memo/settings.json", form: Form::Keys { only: &["/lang", "/view", "/motion", "/renameWithTitle", "/list/tint"] }, lock: Some("memo") },
@@ -92,6 +100,9 @@ impl Report {
 pub struct State {
     pub account: String,
     pub base: BTreeMap<String, String>,
+    /// The base before this PC's last upload of each document: the right
+    /// base when another PC's upload raced ours (see `lost`).
+    pub prev: BTreeMap<String, String>,
     pub last_ok: i64,
     pub last_error: String,
 }
@@ -102,10 +113,11 @@ impl State {
     }
     pub fn load(dir: &Path) -> State {
         let v: Value = std::fs::read_to_string(Self::file(dir)).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or(Value::Null);
-        let base = v.get("base").and_then(Value::as_object).map(|o| o.iter().filter_map(|(k, v)| v.as_str().map(|s| (k.clone(), s.to_string()))).collect()).unwrap_or_default();
+        let map = |k: &str| -> BTreeMap<String, String> { v.get(k).and_then(Value::as_object).map(|o| o.iter().filter_map(|(k, v)| v.as_str().map(|s| (k.clone(), s.to_string()))).collect()).unwrap_or_default() };
         State {
             account: v.get("account").and_then(Value::as_str).unwrap_or("").into(),
-            base,
+            base: map("base"),
+            prev: map("prev"),
             last_ok: v.get("lastOk").and_then(Value::as_i64).unwrap_or(0),
             last_error: v.get("lastError").and_then(Value::as_str).unwrap_or("").into(),
         }
@@ -113,7 +125,8 @@ impl State {
     pub fn save(&self, dir: &Path) -> std::io::Result<()> {
         std::fs::create_dir_all(dir)?;
         let base: Map<String, Value> = self.base.iter().map(|(k, v)| (k.clone(), json!(v))).collect();
-        let v = json!({"v": 1, "account": self.account, "base": base, "lastOk": self.last_ok, "lastError": self.last_error});
+        let prev: Map<String, Value> = self.prev.iter().map(|(k, v)| (k.clone(), json!(v))).collect();
+        let v = json!({"v": 1, "account": self.account, "base": base, "prev": prev, "lastOk": self.last_ok, "lastError": self.last_error});
         let f = Self::file(dir);
         glasslet_shell::paths::write_atomic(&f, &(serde_json::to_string_pretty(&v).unwrap_or_default() + "\n"))?;
         #[cfg(unix)]
@@ -123,6 +136,30 @@ impl State {
         }
         Ok(())
     }
+}
+
+/// The `h` property for writing over `it`: its MD5 (8 digits) first, then
+/// its own history, ten at most.
+fn history_after(it: &RFile) -> BTreeMap<String, Option<String>> {
+    let mut v: Vec<String> = vec![it.md5.chars().take(8).collect()];
+    for x in it.props.get("h").map(String::as_str).unwrap_or("").split(',').filter(|x| x.len() == 8) {
+        if !v.iter().any(|y| y == x) {
+            v.push(x.to_string());
+        }
+    }
+    v.truncate(10);
+    BTreeMap::from([("h".to_string(), Some(v.join(",")))])
+}
+
+fn in_history(it: &RFile, text: &str) -> bool {
+    let m = md5_hex(text.as_bytes());
+    it.md5 == m || it.props.get("h").is_some_and(|h| h.split(',').any(|x| x.len() == 8 && m.starts_with(x)))
+}
+
+/// Drive's version was written by a PC that never saw `base` (this PC's
+/// last synced text).
+fn lost(it: &RFile, base: &str) -> bool {
+    it.props.contains_key("h") && !in_history(it, base)
 }
 
 fn props() -> BTreeMap<String, String> {
@@ -312,7 +349,15 @@ fn run(config_root: &Path, backup: &Path, docs: &[Doc], r: &mut dyn Remote, st: 
             }
             None => None,
         };
-        let base = st.base.get(doc.file).cloned();
+        let mut base = st.base.get(doc.file).cloned();
+        // Two uploads at once: Drive's writer never saw this PC's last
+        // upload. Merge against the version both built on (or as a first
+        // sync when that is unknown), never "only Drive changed".
+        if let (Some(it), Some(b)) = (&remote, &base)
+            && lost(it, b)
+        {
+            base = st.prev.get(doc.file).filter(|p| in_history(it, p)).cloned();
+        }
         let merged = match (&here, &there) {
             (None, None) => continue,
             (Some(h), None) => h.clone(),
@@ -342,7 +387,7 @@ fn run(config_root: &Path, backup: &Path, docs: &[Doc], r: &mut dyn Remote, st: 
                     if now.as_ref().map(|x| x.md5.as_str()) != Some(it.md5.as_str()) {
                         continue;
                     }
-                    r.update(&it.id, None, &BTreeMap::new(), Some(&merged))?;
+                    r.update(&it.id, None, &history_after(it), Some(&merged))?;
                 }
                 None => {
                     let made = r.create(&name, &props(), &merged)?;
@@ -350,6 +395,9 @@ fn run(config_root: &Path, backup: &Path, docs: &[Doc], r: &mut dyn Remote, st: 
                 }
             }
             rep.up.push(doc.file.into());
+            if let Some(b) = &base {
+                st.prev.insert(doc.file.into(), b.clone());
+            }
         }
         // This PC. If the app wrote meanwhile, its file wins here and goes
         // up next run against this base (the app merges on save).

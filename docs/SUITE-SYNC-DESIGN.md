@@ -35,7 +35,7 @@
 | Clock | `history.jsonl`(타이머·스톱워치 기록) | 기록 | — |
 | Day | `day/settings.json` | 설정 | `on_top` `alpha`(창 투명도) `data_dir` |
 | Day | `day/window.json` | **동기화 안 함**(전부 기기 값) | |
-| Todo | `todo/settings.json` | 설정 | — |
+| Todo | `todo/settings.json` | 설정 | `data_dir` (Todo 스레드 지적: 이 PC의 경로) |
 | Todo | `todo/window.json`, `todo/view.json` | **안 함**(창·펼침 상태) | |
 | Memo | `memo/settings.json` | 설정 | `dataDir` `list` `listOpen` `listFolded` `boards` `memos` `autostart` |
 
@@ -100,3 +100,13 @@ Fable 하위 에이전트 호출이 자동 모드에서 막혀, 상위 검토(ad
 - **키체인은 UI 스레드에서 읽지 않는다.** 동기화 스레드만 읽는다.
 - **실행:** `glasslet-cli sync`(모든 부분), Memo 앱의 동기화 루프(트레이에 늘 있는 앱)가 메모 다음에 설정도 돌린다. 둘째 PC의 설정 변경은 3분 안에 들어온다.
 - 구현: crate `glasslet-settings-sync`(merge, history, DOCS 표, `SettingsPart`). 시험: 새 PC 합류(기본값이 안 이김, 창 위치 유지), 양쪽이 다른 키, 옛 앱이 모르는 키, 기록 합집합·삭제·PC별 id, 읽을 수 없는 파일.
+
+## 12. 두 PC가 동시에 올릴 때 (Todo 스레드 지적, 2026-12-03)
+드라이브에는 조건부 쓰기가 없어서, 두 PC가 거의 같은 순간에 같은 항목을 올리면 나중 것이 먼저 것을 덮는다. 먼저 올린 PC는 자기가 올린 내용을 base로 알고 있어서, 다음 회차에 "드라이브만 바뀜"으로 보고 자기 편집을 잃을 수 있었다.
+- **해결:** 올릴 때마다 `appProperties.h`에 덮어쓴 판들의 MD5 앞 8자리를 최근 10개까지 남긴다. 이 PC의 base가 그 목록에 없으면 "내가 올린 판을 못 본 PC가 덮었다"로 본다.
+- **Memo:** 그 경우 "드라이브만 바뀜"이 아니라 충돌로 처리한다. 두 내용이 다 남는다(충돌 사본).
+- **설정:** 직전에 올리기 전의 base(`prev`)가 그 목록에 있으면 그것을 base로 3방향 병합한다. 그래서 두 PC가 바꾼 키가 다 남는다. 없으면 첫 동기화처럼 합친다.
+- 시험: 두 경우 모두 동시 업로드를 흉내 내어 두 편집이 다 남는지 확인한다.
+
+## 13. Clock 추가
+Clock 설정(`clock/settings.json`)이 들어갔다. Clock이 밖의 변경을 다시 읽고(`absorb_settings`) `clock/` 잠금 안에서 저장한다. 기기 값은 `size` `pos` `onTop` `tab` `alpha` `autostart` `updateCheck` `ringHere` `noTrayTold`. 알람(`reminders/clock.json`, Suite가 같이 쓰는 파일)·프리셋·도시는 다음 단계.

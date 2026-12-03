@@ -366,3 +366,26 @@ fn three_pcs_revive_a_delete_without_losing_either_edit() {
     assert_eq!(b.memos(), c.memos());
     assert!(a.memos().values().any(|t| t == "b edit") && a.memos().values().any(|t| t == "c edit"));
 }
+
+#[test]
+fn two_uploads_at_once_keep_both() {
+    let dir = tmp("race");
+    let d = Fake::new();
+    let (mut a, mut b) = (Pc::new(&dir, "a"), Pc::new(&dir, "b"));
+    a.put("m.md", "x");
+    settle(&mut a, &mut b, &d);
+    a.put("m.md", "a's");
+    a.sync(&d);
+    // b uploaded at the same moment, over "x" (it never saw "a's"): what
+    // its write leaves on Drive.
+    {
+        let mut r = d.clone();
+        let id = d.0.borrow().files.iter().find(|(_, (f, _))| f.name == "m.md").map(|(k, _)| k.clone()).unwrap();
+        let h = BTreeMap::from([("h".to_string(), Some(md5_hex(b"x")[..8].to_string()))]);
+        r.update(&id, None, &h, Some("b's")).unwrap();
+    }
+    let r = a.sync(&d);
+    assert_eq!(r.conflicts.len(), 1, "{r:?}");
+    let texts: Vec<String> = a.memos().into_values().collect();
+    assert!(texts.contains(&"a's".to_string()) && texts.contains(&"b's".to_string()));
+}

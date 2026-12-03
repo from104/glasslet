@@ -53,6 +53,10 @@ pub struct App {
     pub lang: &'static str,
     pub alarms: Alarms,
     pub alarms_seen: Option<SystemTime>,
+    /// settings.json as last written or read here, and whether synced keys
+    /// came in and the window still shows the old ones.
+    pub settings_seen: Option<SystemTime>,
+    pub settings_ui: bool,
     pub holidays: Holidays,
     pub sched: Schedule,
     pub state: State,
@@ -143,10 +147,48 @@ impl App {
         self.sched = Schedule::build(&self.alarms.list, &self.holidays, now);
     }
 
-    pub fn save_settings(&self) {
+    pub fn save_settings(&mut self) {
+        // The Suite's sync writes this file under the same lock, for a moment.
+        let _lock = glasslet_shell::paths::DirLock::try_acquire_for(&self.paths.config, std::time::Duration::from_secs(1)).ok().flatten();
+        // Settings another PC changed (through the sync) since our last
+        // write: take them in first, so this save does not undo them.
+        if self.absorb_settings() {
+            self.settings_ui = true;
+        }
         if let Err(e) = self.settings.save(&self.paths) {
             eprintln!("glasslet-clock: cannot save settings: {e}");
         }
+        self.settings_seen = glasslet_shell::paths::mtime(&self.paths.settings());
+    }
+
+    /// The keys that sync between PCs, from settings.json when another
+    /// program changed it (SUITE-SYNC-DESIGN §6). True when one changed.
+    pub fn absorb_settings(&mut self) -> bool {
+        let f = self.paths.settings();
+        let m = glasslet_shell::paths::mtime(&f);
+        if m == self.settings_seen {
+            return false;
+        }
+        self.settings_seen = m;
+        let Ok(text) = std::fs::read_to_string(&f) else { return false };
+        let d = Settings::parse(&text);
+        let s = &mut self.settings;
+        let before = s.clone();
+        s.lang = d.lang;
+        s.h24 = d.h24;
+        s.numbers = d.numbers;
+        s.sweep = d.sweep;
+        s.digital = d.digital;
+        s.show_date = d.show_date;
+        s.show_lunar = d.show_lunar;
+        s.sound = d.sound;
+        s.volume = d.volume;
+        s.snooze = d.snooze;
+        s.late_min = d.late_min;
+        s.tint = d.tint;
+        s.motion = d.motion;
+        s.sort = d.sort;
+        *s != before
     }
 
     pub fn save_state(&mut self) {
@@ -392,9 +434,38 @@ fn beat(app: &Shared) {
     view::beat(app);
 }
 
+/// Show settings another PC changed: language, dial, tint, animations.
+fn apply_synced_settings(app: &Shared) {
+    {
+        use slint::Model;
+        let mut a = app.borrow_mut();
+        let code = a.settings.lang.clone();
+        a.lang = set_language(&code);
+        let all: Vec<Tint> = a.ui.global::<Tints>().get_all().iter().collect();
+        a.ui.set_tint(view::tint_named(&all, &a.settings.tint));
+        a.ui.set_tint_pick(glasslet_shell::tint::index(&a.settings.tint).unwrap_or(4) as i32);
+        a.ui.set_motion(a.settings.motion);
+        a.ui.set_h24(a.settings.h24);
+        a.ui.set_numbers(i32::from(a.settings.numbers));
+    }
+    view::words(app);
+    if app.borrow().ui.get_page() == "settings" {
+        menus::refresh_settings(app);
+    }
+    view::refresh_all(app);
+}
+
 /// The alarms file, the other apps' files, and the holidays: read again
 /// when changed outside (the CLI, another PC through sync).
 fn reload_if_changed(app: &Shared, now: i64) {
+    let show = {
+        let mut a = app.borrow_mut();
+        let changed = a.absorb_settings();
+        std::mem::take(&mut a.settings_ui) || changed
+    };
+    if show {
+        apply_synced_settings(app);
+    }
     let (alarm_file, other_files, seen, others_seen) = {
         let a = app.borrow();
         let r = &a.paths.reminders;
@@ -700,6 +771,7 @@ fn main() -> Result<(), slint::PlatformError> {
     let scratch = glasslet_shell::paths::is_scratch();
 
     let settings = Settings::load(&paths);
+    let settings_mtime = glasslet_shell::paths::mtime(&paths.settings());
     let first_run = !paths.settings().exists();
     let lang = set_language(&settings.lang);
     let ui = ClockWindow::new()?;
@@ -736,6 +808,8 @@ fn main() -> Result<(), slint::PlatformError> {
         lang,
         alarms,
         alarms_seen: None,
+        settings_seen: settings_mtime,
+        settings_ui: false,
         holidays,
         sched,
         state,
@@ -795,7 +869,7 @@ fn main() -> Result<(), slint::PlatformError> {
         app.borrow_mut().toast(&glasslet_clock_core::i18n::tf("holidays.json was not read: {}", &[&e]), 1, "");
     }
     if first_run {
-        let a = app.borrow();
+        let mut a = app.borrow_mut();
         if !a.scratch {
             menus::autostart(a.settings.autostart);
         }

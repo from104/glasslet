@@ -6,6 +6,9 @@ use glasslet_calc_core::format::Prefs;
 use glasslet_calc_core::{BinaryOp, Record, RecordKind};
 use glasslet_drive::fake::Fake;
 use serde_json::Value;
+use std::collections::BTreeMap;
+use glasslet_google::hash::md5_hex;
+use glasslet_drive::Remote;
 
 use crate::{DOCS, Report, history, sync};
 
@@ -191,4 +194,36 @@ fn following_the_system_language_is_no_endless_change() {
     n.sync(&d);
     assert_eq!(n.prefs().language, "system");
     assert_eq!(n.sync(&d), Report::default());
+}
+
+#[test]
+fn two_uploads_at_once_lose_no_key() {
+    let b = base("race");
+    let d = Fake::new();
+    let (a, c) = (Pc::new(&b, "a"), Pc::new(&b, "c"));
+    a.set(|p| p.tint = 1);
+    a.sync(&d);
+    c.sync(&d);
+    // Both change a different key; a's upload lands, then c's lands over
+    // the version before it (c never saw a's).
+    a.set(|p| p.key_hints = true);
+    let before_c = std::fs::read_to_string(c.cfg.join("calc/settings.json")).unwrap();
+    a.sync(&d);
+    {
+        let mut r = d.clone();
+        let (id, old) = d.0.borrow().files.iter().find(|(_, (f, _))| f.name == "cfg/calc/settings.json").map(|(k, (_, t))| (k.clone(), t.clone())).unwrap();
+        let _ = old;
+        let mut p = Prefs::default();
+        p.merge_json(&before_c).unwrap();
+        p.show_tips = false;
+        let proj = crate::project(&DOCS[1], &p.to_json(None)).unwrap();
+        let first = crate::project(&DOCS[1], &before_c).unwrap();
+        let h = BTreeMap::from([("h".to_string(), Some(md5_hex(first.as_bytes())[..8].to_string()))]);
+        r.update(&id, None, &h, Some(&proj)).unwrap();
+    }
+    a.sync(&d);
+    c.sync(&d);
+    a.sync(&d);
+    assert!(a.prefs().key_hints && !a.prefs().show_tips, "a lost a key");
+    assert!(c.prefs().key_hints && !c.prefs().show_tips, "c lost a key");
 }

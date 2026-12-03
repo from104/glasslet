@@ -318,7 +318,7 @@ Memo 엔진·드라이브 모양·묘비·충돌·안전 장치는 [MEMO-SYNC-DE
 
 ## 11. 크기·속도·빌드·시험
 
-- 목표: **APK마다(arm64) 10MB 이하**, 다섯을 다 깔아도 50MB 안. 첫 화면 1초 이하. core·Slint·std가 앱마다 들어가 합계는 한 앱보다 크다(앱을 나눈 값). 렌더러(FemtoVG GL / Skia)는 0단계 ⑥에서 둘 다 재고 고른다(D10). 글꼴은 시스템 글꼴.
+- 목표: **APK마다(arm64) 10MB 이하**, 다섯을 다 깔아도 50MB 안. 첫 화면 1초 이하. core·Slint·std가 앱마다 들어가 합계는 한 앱보다 크다(앱을 나눈 값). 렌더러는 Skia뿐(0단계 ⑥, D10 닫음). 크기 실측은 §13.1. 글꼴은 시스템 글꼴.
 - 빌드: 앱마다 `cargo ndk -t arm64-v8a -p glasslet-<app>-mobile …` → Gradle 다중 모듈 한 번에. CI에 Android 빌드 하나(다섯 APK). NDK·SDK는 이 PC에 아직 없다.
 - 업데이트: 사이드로드 다섯 개를 손으로 올리는 것은 부담 → D20.
 - FFI: 수동 JNI + JSON(D22). Compose로 가면 UniFFI를 다시 본다.
@@ -349,6 +349,24 @@ Memo 엔진·드라이브 모양·묘비·충돌·안전 장치는 [MEMO-SYNC-DE
 
 ---
 
+### 13.1 0단계 결과 (2026-12-03, 에뮬레이터 Android 15 x86_64, 시험 앱 `mobile/spike0`)
+
+| 실측 | 결과 | 근거 |
+|---|---|---|
+| 빌드 | **된다.** `cargo ndk` + Gradle(AGP 8.13, Gradle 8.14.3), JDK 21, minSdk 30. Slint 1.19.1 + glasslet-ui 부품 그대로 컴파일 | `mobile/spike0/build.sh` |
+| 빌드 함정 | NDK **r30 이상**(r29는 Skia 미리 빌드본이 쓰는 `std::__ndk1::__hash_memory`가 없어 `dlopen` 실패). Slint Java 도우미가 API 33 클래스를 써서 `ANDROID_JAR`를 android-36으로. 기본 JDK 25는 Java 8 소스를 못 받아 JDK 21 | 실측 |
+| ① 접근성 | **안 된다(1.19.1).** Android 백엔드에 접근성 코드가 없다(소스: `i-slint-backend-android-activity` 1.19.1에 accesskit·`AccessibilityNodeProvider` 없음). `uiautomator dump`에 Slint 화면이 이름 없는 View 하나 | 소스 + 실측 |
+| ① 길 | **upstream에 진행 중**: AccessKit으로 Android 접근성을 붙이는 PR 묶음 7개(1/7 병합, [#14976](https://github.com/slint-ui/slint/pull/14976) 6/7, [#15059](https://github.com/slint-ui/slint/pull/15059) 7/7, 작성자가 Android 12·16 TalkBack·uiautomator로 시험). D2는 "직접 다리"보다 **이 묶음을 얹어 실측**이 먼저. 병합 안 된 포크 코드라 기현님 결정 대기 | GitHub |
+| ① 한글 | **미확인.** Slint Java 도우미가 `InputConnection`(조합 지원 경로)을 갖고 있고, 영문은 칸에 들어감(`adb input text`, 키 이벤트라 조합 경로는 아님). 한글 조합은 A35 삼성 키보드로 | 소스 + 부분 실측 |
+| 화면 여백 | **된다, 앱이 해야 함.** targetSdk 36은 edge-to-edge 강제. `Window.safe-area-insets`와 `virtual-keyboard-position/size`로 여백을 주면 상태 표시줄·키보드를 피함. 모바일 셸 부품에 넣을 것 | 실측(스크린샷) |
+| ③ 시간대 | **`tzdb-concatenated` 필요(확인).** 없으면 시스템 시간대 None, `Asia/Seoul`도 못 찾음. 켜면 시스템 시간대(Asia/Seoul)와 다른 시간대 모두 됨 | `mobile/spike0/tzcheck`, 에뮬레이터 |
+| ③ core | calc·memo·todo·clock·day·cal core **그대로 Android에서 컴파일됨**. `glasslet-shell`은 winit 때문에 안 됨(§3대로 나눔). sync·google·drive 크레이트는 **openssl-sys에서 실패** → §3의 TLS 고침(rustls) 필요(확인) | `cargo ndk check` |
+| ⑤ 뒤로 | **된다.** 뒤로 한 번은 키보드 닫기, 또 한 번은 Activity 끝 → `android_main` 반환, 프로세스는 남음. 다시 열면 같은 프로세스에서 `android_main` 재진입, 새 창이 그려지고 탭이 먹음(따뜻한 시작 0.12초) | 실측 |
+| ⑥ 렌더러 | **Skia만.** Android 백엔드는 `i-slint-renderer-skia`에만 의존, FemtoVG 선택지가 없음 → D10 닫음 | 소스 |
+| ⑥ 크기 | arm64 `.so` **11.0MB**(빈 화면 + glasslet-ui), gzip 6.0MB. AGP 기본은 `.so`를 압축 없이 넣어 APK도 11MB. `useLegacyPackaging`이면 내려받기 약 6MB, 설치 뒤 11MB. "APK마다 10MB"는 압축 기준으로만 맞음 | 실측 |
+| ⑥ 시작 | 냉시작 0.74–0.77초(에뮬레이터) | `am start -W` |
+| ⓪ ② ④ | 아직 | ②·④는 A35 필요 |
+
 ## 14. 열린 결정 (각각 추천)
 
 | # | 결정 | 추천 | 이유 |
@@ -362,7 +380,7 @@ Memo 엔진·드라이브 모양·묘비·충돌·안전 장치는 [MEMO-SYNC-DE
 | **D7** | Todo·Clock·Calc 동기화 | `appDataFolder`에 종류별 항목, **항목 단위 병합**을 MEMO-SYNC 엔진 옆에 새로 설계 | JSON 한 파일은 파일 해시 충돌로는 쓸모없는 사본만 생긴다 |
 | D8 | 동기화가 꺼진 사용자의 유실 방지 | 첫 실행 안내 + 쌓이면 한 번 권함 + 앱 밖으로 내보내기 | 앱 삭제 = 데이터 삭제 |
 | D9 | 아이콘 | 데스크톱과 같은 앱별 틴트 | 데스크톱과 같은 앱임이 보인다 |
-| D10 | 렌더러 | 0단계 ⑥에서 FemtoVG vs Skia를 재고 작은 쪽 | 크기 원칙, 다섯 배로 늘어남 |
+| ~~D10~~ | 렌더러 | **닫음: Skia.** Slint Android 백엔드에 다른 렌더러가 없다(§13.1) | 고를 것이 없음 |
 | D11 | 배경화면 비침 | **기본 끔**, 설정에서 켬 | 합성 비용·깜빡임·가독성 위험 |
 | D12 | 자동화 권한 | 공유·`PROCESS_TEXT`는 늘 열림, 그 밖은 앱마다 "자동화 허용"(기본 끔) + 열쇠, 읽기는 provider, 지우기 없음 | 에이전트 친화와 남의 앱의 오용 사이 |
 | ~~D13~~ | 지원 Android 판 | **정함(판 5): minSdk 30(Android 11), targetSdk는 그때의 최신.** 0단계 실측 실기기는 **기현님이 지금 쓰는 삼성 Galaxy A35**(Android 판은 실측 때 `adb shell getprop ro.build.version.release`로 확인). 삼성 배터리 관리(잠자는 앱)·삼성 키보드 한글·One UI 잠금 화면을 ④·①에서 함께 본다 | 구글 집계(2026-10-01)로 Android 11 이상 88.2%, 12 이상 77.7%. 30을 넣으면 10%를 더 품고, 늘어나는 분기는 API 30 백업 규칙·위젯 목록 둘뿐(정확한 알람은 30에서 허락 없이 됨) |

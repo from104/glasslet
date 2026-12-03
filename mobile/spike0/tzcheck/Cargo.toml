@@ -1,0 +1,15 @@
+# Phase-0 ③: does jiff find Android's time zones? Run with and without
+# `tzdb-concatenated` (Android keeps tzdata in one concatenated file).
+[package]
+name = "tzcheck"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[features]
+concat = ["jiff/tzdb-concatenated"]
+
+[dependencies]
+jiff = { version = "0.2", default-features = false, features = ["std", "tz-system", "tzdb-zoneinfo", "tzdb-bundle-platform"] }
+
+[workspace]

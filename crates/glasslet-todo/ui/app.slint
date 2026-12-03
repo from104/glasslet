@@ -354,7 +354,7 @@ export component TodoWindow inherits Window {
                     accessible-role: text;
                     accessible-label: root.unsaved;
                     Text { x: 10px; width: parent.width - 110px; text: root.unsaved; font-size: 12px; color: Look.fg; vertical-alignment: center; overflow: elide; }
-                    SheetButton { x: parent.width - self.width - 2px; y: 0px; height: 32px; text: @tr("Try again"); accent: root.tint.accent; clicked => { root.header("retry"); } }
+                    SheetButton { width: 100px; x: parent.width - self.width; y: 0px; height: 32px; text: @tr("Try again"); accent: root.tint.accent; clicked => { root.header("retry"); } }
                 }
 
                 // The narrow window: views and lists as one row of chips.
@@ -376,8 +376,13 @@ export component TodoWindow inherits Window {
                     }
                 }
 
-                body := HorizontalLayout {
-                    vertical-stretch: 1;
+                body := Rectangle {
+                  vertical-stretch: 1;
+                  // A page covers the list: the list fades out under it.
+                  opacity: root.page == "" ? 1 : 0;
+                  animate opacity { duration: Motion.pop; }
+                  visible: self.opacity > 0.01;
+                  HorizontalLayout {
                     spacing: 8px;
 
                     // ------------------------------------------ side bar
@@ -582,6 +587,7 @@ export component TodoWindow inherits Window {
                         clip: true;
                         visible: self.width > 1px;
                     }
+                  }
                 }
             }
 

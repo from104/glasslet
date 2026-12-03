@@ -2283,7 +2283,7 @@ fn main() -> Result<(), slint::PlatformError> {
             n.dedup();
             n
         };
-        app.borrow_mut().toast(&tf("A sync conflict copy is kept for: {} (marked !; glasslet-cli todo doctor)", &[&names.join(", ")]), 2, "");
+        app.borrow_mut().toast(&tf("Sync conflict in {} (marked !)", &[&names.join(", ")]), 2, "");
     }
     let problems = app.borrow().store.problems.len();
     if problems > 0 {

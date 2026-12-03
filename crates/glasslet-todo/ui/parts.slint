@@ -258,7 +258,7 @@ export component TaskRowView inherits Rectangle {
         border-width: 1px;
         border-color: Look.danger-ink.with-alpha(0.4);
         Text { x: 10px; width: parent.width - 110px; text: root.r.title; font-size: 12px; color: Look.fg; vertical-alignment: center; overflow: elide; }
-        SheetButton { x: parent.width - self.width - 4px; y: 1px; text: @tr("Put aside"); accent: root.accent; clicked => { root.act("aside"); } }
+        SheetButton { width: 96px; x: parent.width - self.width - 1px; y: 1px; text: @tr("Put aside"); spoken: @tr("Put the copy aside (kept in trash/conflicts)"); accent: root.accent; clicked => { root.act("aside"); } }
     }
     // A task (or a repeat record).
     if r.kind == 0 || r.kind == 3: Rectangle {

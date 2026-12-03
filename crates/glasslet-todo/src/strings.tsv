@@ -21,8 +21,9 @@ Clock was not found next to Todo	Todo 옆에서 Clock을 찾지 못했어요
 A scratch run does not start Clock	시험 실행에서는 Clock을 켜지 않아요
 A list leaves with Empty the trash	목록은 휴지통 비우기로 지워져요
 A step was skipped: {}	한 단계를 건너뛰었어요: {}
-A sync conflict copy is kept for: {} (marked !; glasslet-cli todo doctor)	동기화 충돌 사본이 있어요: {} (! 표시, glasslet-cli todo doctor)
-A sync conflict copy of {} is kept aside: {}	{} 목록의 동기화 충돌 사본이 있어요: {}
+Sync conflict in {} (marked !)	{} 목록에 동기화 충돌이 있어요 (! 표시)
+{}: a sync conflict copy waits (this list shows this PC's version)	{}: 동기화 충돌 사본이 있어요 (이 목록은 이 PC의 것)
+Put the copy aside (kept in trash/conflicts)	사본 치우기 (trash/conflicts에 보관)
 A task needs a title	제목이 있어야 해요
 Added to {}	{}에 추가했어요
 All	전체

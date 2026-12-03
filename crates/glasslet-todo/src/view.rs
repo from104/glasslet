@@ -209,7 +209,7 @@ pub fn build(app: &mut App) -> Vec<Built> {
         })
         .map(|c| {
             let name = c.list.as_deref().and_then(|l| app.store.list(l)).map(|l| l.name.clone()).unwrap_or_default();
-            (c.file.display().to_string(), tf("A sync conflict copy of {} is kept aside: {}", &[&name, &c.file.file_name().map(|f| f.to_string_lossy().into_owned()).unwrap_or_default()]))
+            (c.file.display().to_string(), tf("{}: a sync conflict copy waits (this list shows this PC's version)", &[&name]))
         })
         .collect();
     if let Some(q) = app.search.clone() {

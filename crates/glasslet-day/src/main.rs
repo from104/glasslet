@@ -1702,7 +1702,21 @@ fn help_rows(app: &Shared) {
         ("Tab", "Every button, with a ring"),
         ("Quick add", "내일 3시 회의 1시간 @업무 #주간 · 12/24~12/26 여행 · \"quoted\" stays text"),
     ];
-    let rows: Vec<DocRow> = keys.iter().map(|(k, d)| DocRow { kind: 7, text: t(d).into(), value: (*k).into(), icon: SharedString::new(), id: SharedString::new(), open: false }).collect();
+    let mut rows: Vec<DocRow> = keys.iter().map(|(k, d)| DocRow { kind: 7, text: t(d).into(), value: (*k).into(), icon: SharedString::new(), id: SharedString::new(), open: false }).collect();
+    // Cloud calendars (DAY-DESIGN §31.6): Google needs a client file made once.
+    let doc = |kind: i32, text: &str| DocRow { kind, text: text.into(), value: SharedString::new(), icon: SharedString::new(), id: SharedString::new(), open: false };
+    rows.push(doc(3, t("Google Calendar")));
+    for step in [
+        t("1. console.cloud.google.com: make a project and turn on the Google Calendar API."),
+        t("2. OAuth consent screen: External; add your own Google account as a test user."),
+        t("3. Credentials › Create OAuth client ID › Desktop app, then download the JSON."),
+        t("4. Leave client_secret_….json in Downloads and press Settings › Google."),
+    ] {
+        rows.push(doc(4, step));
+    }
+    rows.push(doc(3, t("iCloud, Naver, other CalDAV")));
+    rows.push(doc(4, t("Make an app password at the service (iCloud: appleid.apple.com; Naver: the security settings), then Settings › iCloud or Naver.")));
+    rows.push(doc(4, t("Passwords and Google sign-ins stay in the system keychain, never in Day's files.")));
     let a = app.borrow();
     a.ui.set_help_rows(model(rows));
     a.ui.set_help_intro(t("Every action has one key (two at most). Sticky keys work: press Alt or Ctrl, then the key.").into());

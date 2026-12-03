@@ -10,6 +10,7 @@ mod i18n;
 mod settings;
 mod sheet;
 mod sync;
+mod todo_source;
 mod view;
 
 use std::cell::RefCell;
@@ -26,7 +27,7 @@ use glasslet_day_core::expand;
 use glasslet_day_core::quick::{self, Defaults};
 use glasslet_day_core::store::{Change, Roots, Scope, Store, WriteError};
 use glasslet_day_core::time::{Wall, Zone, from_ms};
-use glasslet_day_core::todo::{NoTodo, TodoSource};
+use glasslet_day_core::todo::TodoSource;
 use glasslet_shell::drag::Mover;
 use slint::{ComponentHandle, Model, SharedString};
 
@@ -1982,6 +1983,9 @@ fn beat(app: &Shared) {
     if zone {
         view::refresh_all(app);
     }
+    if todo_source::todo_changed() {
+        view::refresh_all(app);
+    }
     let changed = app.borrow().store.changed_outside();
     if changed {
         app.borrow_mut().store.reload();
@@ -2540,7 +2544,7 @@ fn main() -> Result<(), slint::PlatformError> {
         clock_state,
         scratch_clock_ok: false,
         holidays,
-        todo: Box::new(NoTodo),
+        todo: Box::new(todo_source::TodoCore::new(None, None, lang)),
         month: (today.y, today.m),
         cursor: today,
         list_from: today,

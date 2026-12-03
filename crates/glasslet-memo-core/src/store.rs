@@ -347,6 +347,11 @@ impl Store {
     }
 
     fn write_file(&mut self, path: &str, text: &str) -> io::Result<()> {
+        let _lock = crate::write_lock(&self.root)?;
+        self.write_file_locked(path, text)
+    }
+
+    fn write_file_locked(&mut self, path: &str, text: &str) -> io::Result<()> {
         self.touched = std::time::Instant::now();
         let abs = self.abs(path);
         crate::write_atomic(&abs, text)?;
@@ -387,6 +392,22 @@ impl Store {
             return Err(io::Error::new(io::ErrorKind::InvalidData, "not UTF-8"));
         }
         self.write_file(path, text)
+    }
+
+    /// Save a memo's text unless the file changed on disk since the store
+    /// last read or wrote it: the check and the write happen under the
+    /// data folder's write lock, so a sync cannot slip in between.
+    /// `Ok(false)` = changed outside, nothing written.
+    pub fn write_checked(&mut self, path: &str, text: &str) -> io::Result<bool> {
+        if self.get(path).is_some_and(|m| m.lossy) {
+            return Err(io::Error::new(io::ErrorKind::InvalidData, "not UTF-8"));
+        }
+        let _lock = crate::write_lock(&self.root)?;
+        if self.changed_on_disk(path) {
+            return Ok(false);
+        }
+        self.write_file_locked(path, text)?;
+        Ok(true)
     }
 
     /// "Save as": a copy of the memo as `<name>.md` in `dir` (a free name
@@ -605,6 +626,11 @@ impl Store {
     /// A board's layout, read on first use and kept in step with its memos
     /// (new files get a free place, gone files lose their card).
     pub fn board_mut(&mut self, folder: &str) -> &mut Board {
+        // Changed on disk since (a sync, the CLI): read it again first, so
+        // a change here lands on top of theirs instead of undoing it.
+        if self.layout_stamps.get(folder).is_some_and(|st| *st != file_stamp(&self.board_file(folder))) {
+            self.layouts.remove(folder);
+        }
         if !self.layouts.contains_key(folder) {
             let file = self.board_file(folder);
             let b = std::fs::read_to_string(&file).map(|t| Board::parse(&t)).unwrap_or_default();
@@ -645,6 +671,7 @@ impl Store {
     }
 
     pub fn save_board(&mut self, folder: &str) -> io::Result<()> {
+        let _lock = crate::write_lock(&self.root)?;
         let text = self.board_mut(folder).to_json();
         let file = self.board_file(folder);
         crate::write_atomic(&file, &text)?;

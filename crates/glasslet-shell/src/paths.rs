@@ -112,7 +112,12 @@ pub fn write_atomic(path: &Path, text: &str) -> io::Result<()> {
         fs::create_dir_all(dir)?;
     }
     let tmp = temp_path_for(path);
-    fs::write(&tmp, text)?;
+    {
+        // On disk before the rename: a power cut must not leave an empty file.
+        let mut f = fs::File::create(&tmp)?;
+        f.write_all(text.as_bytes())?;
+        f.sync_all()?;
+    }
     let delays = [10u64, 25, 50, 100];
     let mut last_err = None;
     for (i, &ms) in delays.iter().enumerate() {

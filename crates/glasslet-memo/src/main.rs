@@ -1231,8 +1231,16 @@ fn save_win_as(app: &Shared, i: usize, force: bool, rename: bool) {
             ui.set_outside_change(true);
             return;
         }
-        // Clean only once it is on disk: a failed save is tried again.
-        if a.store.write(&path, &text).is_err() {
+        // Clean only once it is on disk: a failed save is tried again. The
+        // check is made again under the write lock (a sync may have written
+        // the file since the check above).
+        let wrote = if force { a.store.write(&path, &text).map(|_| true) } else { a.store.write_checked(&path, &text) };
+        if matches!(wrote, Ok(false)) {
+            a.wins[i].held = true;
+            ui.set_outside_change(true);
+            return;
+        }
+        if wrote.is_err() {
             a.wins[i].edited_at = Instant::now() + Duration::from_secs(3);
             if !a.wins[i].failed {
                 a.wins[i].failed = true;

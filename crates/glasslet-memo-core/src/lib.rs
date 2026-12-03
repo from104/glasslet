@@ -62,3 +62,26 @@ pub fn data_root_saved() -> std::path::PathBuf {
         .unwrap_or_default();
     data_root(&prefs)
 }
+
+/// The lock every writer of a data folder takes for the moment it writes
+/// one file: the app's saves and the sync (MEMO-SYNC-DESIGN §13), so a
+/// sync never replaces a memo between the app's check and its write. Kept
+/// in the state folder, not the data folder (a folder sync must not copy
+/// it to another PC).
+pub fn write_lock_dir(root: &std::path::Path) -> std::path::PathBuf {
+    // FNV-1a of the folder's path: one lock per data folder.
+    let mut h: u64 = 0xcbf29ce484222325;
+    for b in root.to_string_lossy().as_bytes() {
+        h = (h ^ u64::from(*b)).wrapping_mul(0x100000001b3);
+    }
+    let name = format!("write-{h:016x}");
+    match glasslet_shell::paths::state_root() {
+        Some(s) => s.join("memo").join(name),
+        None => root.join(store::APP_DIR).join(name),
+    }
+}
+
+/// Take [`write_lock_dir`] (waits up to two seconds).
+pub fn write_lock(root: &std::path::Path) -> std::io::Result<glasslet_shell::paths::DirLock> {
+    glasslet_shell::paths::DirLock::acquire_with_timeout(&write_lock_dir(root), std::time::Duration::from_secs(2))
+}

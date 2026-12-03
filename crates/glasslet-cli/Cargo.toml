@@ -15,6 +15,7 @@ glasslet-day-sync = { path = "../glasslet-day-sync" }
 glasslet-todo-core = { path = "../glasslet-todo-core" }
 jiff = { version = "0.2", default-features = false, features = ["std", "tz-system", "tzdb-zoneinfo", "tzdb-bundle-platform"] }
 glasslet-memo-core = { path = "../glasslet-memo-core" }
+glasslet-memo-sync = { path = "../glasslet-memo-sync" }
 glasslet-shell = { path = "../glasslet-shell", default-features = false }
 serde_json = { version = "1.0.154", default-features = false, features = ["std"] }
 ureq = { version = "3.5.2", default-features = false, features = ["native-tls"] }

@@ -1641,6 +1641,7 @@ dependencies = [
  "glasslet-day-core",
  "glasslet-day-sync",
  "glasslet-memo-core",
+ "glasslet-memo-sync",
  "glasslet-shell",
  "glasslet-todo-core",
  "jiff",

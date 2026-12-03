@@ -7,6 +7,7 @@ mod calc;
 mod cli;
 mod clock;
 mod day;
+mod memo;
 mod todo;
 mod todo_source;
 
@@ -27,8 +28,7 @@ Apps:
   todo                     tasks: lists, dues, reminders, repeats, quick add
   agenda                   events and Todo due dates in one list
 
-Planned Suite apps:
-  memo                     Added alongside its Suite app
+  memo                     memos: Google Drive sync, moving the data folder
 
 Global options:
       --json               Machine-readable JSON output
@@ -79,9 +79,7 @@ fn main() {
         "day" => day::run(&args[1..], &opts),
         "agenda" => day::agenda(&args[1..], &opts),
         "todo" => todo::run(&args[1..], &opts),
-        planned @ "memo" => Err(CliError::err(format!(
-            "'{planned}' is not yet implemented (planned in Glasslet Suite)"
-        ))),
+        "memo" => memo::run(&args[1..], &opts),
         other => Err(CliError::usage(format!(
             "Unknown command '{other}' (try `glasslet-cli --help`)"
         ))),

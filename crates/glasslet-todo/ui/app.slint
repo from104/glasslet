@@ -1,0 +1,12 @@
+// Glasslet Todo (docs/TODO-DESIGN.md).
+import { GlassPanel, Tints, Tint } from "@glasslet-ui/shell.slint";
+
+export component TodoWindow inherits Window {
+    title: "Glasslet Todo";
+    icon: @image-url("icon.png");
+    no-frame: true;
+    background: transparent;
+    preferred-width: 440px;
+    preferred-height: 620px;
+    GlassPanel { tint: Tints.all[1]; glass-alpha: 0.88; Text { text: @tr("Todo"); } }
+}

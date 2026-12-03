@@ -1698,6 +1698,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "glasslet-todo"
+version = "0.3.0"
+dependencies = [
+ "glasslet-cal-core",
+ "glasslet-memo-core",
+ "glasslet-shell",
+ "glasslet-todo-core",
+ "glasslet-ui",
+ "serde_json",
+ "slint",
+ "slint-build",
+ "winresource",
+]
+
+[[package]]
 name = "glasslet-todo-core"
 version = "0.3.0"
 dependencies = [

@@ -130,6 +130,18 @@ Android 타깃이 이 PC에 없어 `cargo check`는 하지 않았다. 아래 "�
 - **쓰기는 늘 주인 앱이 한다.** 다른 앱은 provider의 `call`/`insert`로 부탁만 하고, 주인 앱이 자기 잠금 안에서 쓴다. 그래서 다른 프로세스끼리 같은 파일을 쓰는 일이 없다.
 - 한 앱만 깔려 있어도 그 앱은 온전히 돈다. 연결은 있으면 쓰는 덤이다.
 
+### 4.3 앱을 나눠서 생긴 규칙 (판 4 agy 검토)
+
+- **서명 권한과 자동화 열쇠는 다른 문으로.** provider·Receiver에 `signature` 권한을 걸면 Tasker와 `adb shell`은 열쇠를 보기 전에 막힌다. 그래서 Glasslet 앱끼리 쓰는 provider(`…/internal`, 서명 권한)와 바깥 자동화용 provider(`…/automation`, 권한 없음 + 열쇠)를 **따로** 둔다.
+- **`<queries>`:** Android 11+에서는 다른 앱 패키지를 매니페스트 `<queries>`에 적어야 보인다. Day는 Todo를, Clock은 Memo를 적는다. 빠지면 조용히 "없음"이 된다.
+- **provider 이름에 `${applicationId}`**: `glasslet-android`가 provider·권한을 선언하면 이름이 앱마다 달라야 한다(같으면 둘째 앱 설치가 `INSTALL_FAILED_CONFLICTING_PROVIDER`). 서명 `<permission>`은 각 앱이 자기 것을 선언한다.
+- **공통 Gradle 모듈은 나눈다:** `glasslet-android`(기반: Application, 백업, 리소스 생성), `-alarm`(정확한 알람·포그라운드 서비스), `-auth`(Play 서비스 로그인), `-sync`(WorkManager). Calc가 로그인·알람 권한과 Play 서비스를 끌고 오지 않게.
+- **앱 사이 계약에 판 번호:** 다섯 APK가 따로 갱신되므로 provider와 인텐트에 `schema` 판을 붙이고, 모르는 판이면 연결만 끈다(앱은 정상).
+- **다른 앱 위젯 갱신:** Todo가 바뀌면 Day에 명시적 방송(서명 권한)을 보내 Day 위젯을 갱신하게 한다. Day 위젯은 자정과 열 때도 갱신.
+- **계정:** 앱마다 로그인하므로 다른 계정을 고를 수 있다. 동기화 화면에 계정을 늘 보이고, 다른 Glasslet 앱과 계정이 다르면 경고(provider로 계정 이메일만 비교).
+- **자동 내보내기(D19)는 앱별 하위 폴더·날짜 파일 이름**, 오래된 것은 30개까지 보관. 서로 덮지 않게.
+- **Play로 옮길 때(D5):** Play App Signing은 기본으로 앱마다 새 키를 만든다. **기존 릴리스 키를 직접 올려야**(앱 다섯 모두) GitHub 판에서 Play 판으로 업데이트되고 서명 권한도 유지된다. 키를 잃거나 다른 키로 가면 재설치 = 로컬 삭제.
+
 ---
 
 ## 5. 모양: 글래스를 싸게, 틴트 여섯, 앱마다 밝기
@@ -167,7 +179,7 @@ Android 타깃이 이 PC에 없어 `cargo check`는 하지 않았다. 아래 "�
 |---|---|---|---|
 | 알람 예약 | Clock | `AlarmManager.setAlarmClock` | `Schedule::build`로 **다음 N개**를 계산해 돌려줌. Kotlin은 전부 다시 예약(멱등) |
 | 리마인더 예약 | Day · Todo | `setExactAndAllowWhileIdle`(상태바 "다음 알람" 자리를 차지하지 않게) | 자기 reminders 파일에서 다가오는 N개 |
-| 다시 예약하는 때 | 셋 다 | 앱 열 때, 데이터 바뀔 때, `BOOT_COMPLETED`, **`LOCKED_BOOT_COMPLETED`**, `MY_PACKAGE_REPLACED`, `TIMEZONE_CHANGED`, `TIME_SET`, 울린 뒤 | 같은 계산. "울린 뒤 하나 예약"에만 기대지 않는다 |
+| 다시 예약하는 때 | 셋 다 | 앱 열 때, 데이터 바뀔 때, `BOOT_COMPLETED`, `MY_PACKAGE_REPLACED`, `TIMEZONE_CHANGED`, `TIME_SET`, `ACTION_SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED`, 울린 뒤. **`LOCKED_BOOT_COMPLETED`는 Clock만**(D21) | 같은 계산. "울린 뒤 하나 예약"에만 기대지 않는다. 다시 예약할 때 **놓친 것**(전원 꺼짐·잠금 중 지난 리마인더)도 계산해 "놓친 알림"으로 한 번 낸다 |
 | 잠금 해제 전 재부팅 | Clock(D21: Day·Todo도) | Direct Boot: `filesDir`를 못 읽음 | 예약할 때마다 **다음 알람 표 사본**을 device-protected 저장소에. 잠금 전엔 그 사본으로만 울림 |
 | 알람 울림 | Clock | Receiver → **포그라운드 서비스**(소리·진동, `USAGE_ALARM`; `foregroundServiceType`은 `mediaPlayback`과 알람 앱용 `systemExempted` 중 0단계 ④에서 정함, 미확인) + 전체 화면 알림 → **Kotlin 알람 Activity**(잠금 화면 위, 큰 단추 둘) | 울릴 항목, 끄기/다시 울림 |
 | 진행 중 타이머 | Clock | 포그라운드 서비스 + 진행 알림 | 남은 시간 |
@@ -179,7 +191,7 @@ Android 타깃이 이 PC에 없어 `cargo check`는 하지 않았다. 아래 "�
 
 ### 6.3 권한
 
-- 정확한 알람: API 33+ `USE_EXACT_ALARM`(시계·캘린더 앱 용도, 설치 때 부여), **API 31–32는 `SCHEDULE_EXACT_ALARM`**(사용자 허용, 꺼지면 알리고 설정으로 안내). 출처: [Android 14 정확한 알람](https://developer.android.com/about/versions/14/changes/schedule-exact-alarms), [알람 예약](https://developer.android.com/training/scheduling/alarms). 앱을 나눠서 **Clock·Day는 "시계·캘린더 앱" 자격이 분명해졌다**(Play 심사에도 유리). Todo 리마인더는 이 자격이 애매하다 → Todo는 `SCHEDULE_EXACT_ALARM`(사용자 허용)으로, 허용 없으면 정확하지 않은 알림(몇 분 늦을 수 있음)과 안내.
+- 정확한 알람: API 33+ `USE_EXACT_ALARM`(시계·캘린더 앱 용도, 설치 때 부여), **API 31–32는 `SCHEDULE_EXACT_ALARM`**(사용자 허용, 꺼지면 알리고 설정으로 안내). 출처: [Android 14 정확한 알람](https://developer.android.com/about/versions/14/changes/schedule-exact-alarms), [알람 예약](https://developer.android.com/training/scheduling/alarms). 앱을 나눠서 **Clock·Day는 "시계·캘린더 앱" 자격이 분명해졌다**(Play 심사에도 유리). Todo 리마인더는 이 자격이 애매하다 → Todo는 `SCHEDULE_EXACT_ALARM`(사용자 허용, Android 14+ 기본 거부). 예약 전 늘 `canScheduleExactAlarms()`를 보고, 없으면 정확하지 않은 알림으로 예약하고 "도즈에서 수십 분 이상 늦을 수 있음"을 Todo 첫 화면에 알리고 설정으로 안내.
 - 전체 화면 알림(Clock만): **`USE_FULL_SCREEN_INTENT`**. AOSP 문서: Android 14에 설치되는 앱은 기본 켜짐, **Play 스토어가 설치 때** 통화·알람 기능이 없는 앱에서 거둔다. 13 이하는 계속 켜짐. `canUseFullScreenIntent()`로 확인, 안 되면 설정(`ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT`)으로 안내, 그동안 헤드업 알림. 출처: [AOSP 전체 화면 인텐트 제한](https://source.android.com/docs/core/permissions/fsi-limits).
 - 알림: API 33+ `POST_NOTIFICATIONS`(앱마다 사용자 동의). 거부되면 그 앱 첫 화면에 경고 띠.
 - 배터리 최적화·제조사 절전: 앱 안에서 우회하지 않는다. 늦었던 기록이 있으면 시스템 설정으로 안내만.
@@ -324,7 +336,7 @@ Memo 엔진·드라이브 모양·묘비·충돌·안전 장치는 [MEMO-SYNC-DE
 
 | 단계 | 내용 | 끝 조건 |
 |---|---|---|
-| **0. 실측** | ① 접근성·한글(glasslet-ui 부품, `uiautomator dump`, 상한 에이전트 이틀) ② `appDataFolder`(+`drive.file`) 공유 ③ jiff 시간대·core 크레이트 `cargo check` ④ 실기기 알람 사슬: 도즈, 잠금 화면 전체 화면, 재부팅(잠금 전·후), 앱 업데이트 뒤 ⑤ 뒤로 가기, 그리고 "뒤로 닫기 → 서비스가 산 채로 다시 열기"(`android_main` 재진입) ⑥ 렌더러·크기·배경 비침, JNI 진입점이 GL 없이 도는지 | 여섯 다 통과, 또는 해당 결정 |
+| **0. 실측** | ⓪ 앱 둘(예: Todo·Day)로 서명 권한 provider·`<queries>`·자동화 열쇠 provider 공존, Todo 정확한 알람 거부·회수 ① 접근성·한글(glasslet-ui 부품, `uiautomator dump`, 상한 에이전트 이틀) ② `appDataFolder`(+`drive.file`) 공유 ③ jiff 시간대·core 크레이트 `cargo check` ④ 실기기 알람 사슬: 도즈, 잠금 화면 전체 화면, 재부팅(잠금 전·후), 앱 업데이트 뒤 ⑤ 뒤로 가기, 그리고 "뒤로 닫기 → 서비스가 산 채로 다시 열기"(`android_main` 재진입) ⑥ 렌더러·크기·배경 비침, JNI 진입점이 GL 없이 도는지 | 여섯 다 통과, 또는 해당 결정 |
 | 1. 공통 층 | `glasslet-mobile-shell`, `android/` + `glasslet-android`, shell 고침(§3), 터치 부품, 내보내기 | 빈 앱 하나가 열리고, 프로세스를 죽였다 열어도 같은 화면 |
 | 2. 첫 앱(D3, 추천 Memo) + 그 동기화 | 목록·편집·휴지통·실행 취소, 공유 받기, 드라이브 동기화 | UI 감사(§8.2), MEMO-SYNC 불변식 시험을 모바일 경로로, **"백업 복원 뒤 첫 동기화" 시험**(그 규칙이 MEMO-SYNC에 생기기 전에는 모바일 드라이브 동기화를 내보내지 않음) |
 | 3. 둘째 앱(Todo) | 리마인더, 알림 액션, provider | 0단계 ④를 리마인더로 다시 |
@@ -358,7 +370,7 @@ Memo 엔진·드라이브 모양·묘비·충돌·안전 장치는 [MEMO-SYNC-DE
 | D17 | 같은 알람이 PC와 휴대폰에서 둘 다 울리나 | 알람마다 "울릴 곳"(이 기기/모든 기기), 기본은 만든 기기 | 둘 다 울리면 시끄럽고, 하나만 울리면 놓친다 |
 | D18 | 알람 정책(소리·진동·방해 금지) | 시스템 알람 소리와 알람 스트림, 앱 자체 소리는 2차 | 시스템 설정을 따름 |
 | D19 | 동기화 없는 앱(Todo·Clock·Calc)의 데이터 | 매일 자동 내보내기(앱 밖 폴더, SAF로 한 번 고름) | D7 전까지 잃지 않게 |
-| D20 | 다섯 APK 업데이트 | 앱 안 "새 판 확인"(데스크톱 Clock의 업데이트 확인과 같은 GitHub 릴리스 조회) + 설치 화면 열기. 또는 Obtainium 같은 바깥 업데이트 앱 | 사이드로드 다섯을 손으로 올리는 부담 |
+| D20 | 다섯 APK 업데이트 | 앱 안 "새 판 확인"(데스크톱 Clock의 업데이트 확인과 같은 GitHub 릴리스 조회) + 설치 화면 열기. 또는 Obtainium 같은 바깥 업데이트 앱 | 사이드로드 다섯을 손으로 올리는 부담. 앱 안 설치는 `REQUEST_INSTALL_PACKAGES`가 필요해 Play 판에서는 빼야 한다(`direct`·`play` 빌드 둘) |
 | D21 | 재부팅 직후(잠금 해제 전) Day·Todo 리마인더도 울리나 | Clock 알람만. Day·Todo는 잠금 해제 뒤 바로 다시 예약 | device-protected 저장소에 일정 내용을 두지 않는다(잠금 화면 노출) |
 | D22 | FFI | 수동 JNI + JSON | 의존성 0, 앱마다 함수가 적음. Compose로 가면 다시 봄 |
 
@@ -370,6 +382,7 @@ Memo 엔진·드라이브 모양·묘비·충돌·안전 장치는 [MEMO-SYNC-DE
 2. `AccessTokenProvider` 트레이트(갱신 토큰 보유를 클라이언트 밖으로).
 3. "복원 뒤 첫 동기화" 규칙(§7.3).
 4. Worker에서 안전 장치에 걸렸을 때 회차를 멈추고 확인을 앱에 넘기는 상태 값.
+6. **같은 `appDataFolder`에 여러 앱:** Cloud 프로젝트가 하나라 Todo·Clock 동기화(D7)가 생기면 같은 공간을 쓴다. Memo 엔진은 자기 종류(`appProperties.k`가 memo·board·dir)가 아닌 항목을 **목록·고아 정리·묘비 만료에서 건드리지 않아야** 한다. 지금 엔진이 그런지 확인할 것.
 5. `DirLock` 30초 강제 해제 문제(§3.2) — 데스크톱 동기화에도 해당. 그리고 **회차 내내 잠금을 쥐지 말 것**: 로컬 읽기·적용 순간만 쥐고 네트워크는 잠금 밖에서(§6.1-2).
 
 ---
@@ -382,3 +395,4 @@ Memo 엔진·드라이브 모양·묘비·충돌·안전 장치는 [MEMO-SYNC-DE
 - 판 3(`c9f01b2`): 검토자가 말한 사실을 소스와 웹으로 직접 다시 봤다. 사이드로드 전체 화면 인텐트는 "기본 켜짐", 백업 규칙은 정적이라 `BackupAgent`, 맞춤 권한 대신 자동화 열쇠, §0.1 추가.
 - 판 4: 기현님 결정으로 앱 하나 → 앱 다섯. 바뀐 곳: §0, §1, §3.1(공통 크레이트·Gradle 모듈), §4(앱 사이 연결: 서명 권한 provider, 쓰기는 주인 앱, 알림은 각자), §5(아이콘 앱별 틴트, 밝기 앱별 — `look`의 "프로세스당 앱 하나"가 그대로 맞음), §6(진입점을 앱별로, Todo 정확한 알람 권한), §7.2(OAuth 클라이언트 앱마다), §9·§10(앱별), §11(APK마다 크기, 업데이트), §13(앱 순서대로 단계), §14(D3·D4·D9·D14 바뀜, D20·D21 새로).
 - 판 3 확인 검토(Fable): 반영 — 잠금은 네트워크 밖·짧게(새 치명), id 단위 변경 함수, `onPause`는 Kotlin이 JNI `flush()`를 직접(상한 1초), Direct Boot 두 단계 초기화, 백업 중 Application 미호출, `fullBackupOnly`, `android_main` 재진입 실측, 시간대 id를 인자로, 자동화는 명시적 인텐트·열쇠는 백업 제외, 딥 링크는 열기 전용, "복원 뒤 첫 동기화" 시험을 2단계 끝 조건에. 같은 때 돌린 agy 확인 검토는 출력 없이 끝나(백그라운드 셸이 먼저 닫힘) 판 4에서 다시 돌렸다.
+- 판 4 agy 검토(앱 분리만): 반영 — 서명 권한 provider와 자동화 provider 분리, `<queries>`, provider 이름 `${applicationId}`, Gradle 모듈 분리, 앱 사이 계약 판 번호, 다른 앱 위젯 갱신 방송, 계정 불일치 경고, 내보내기 폴더 분리, Play App Signing에 기존 키 올리기, Todo 정확한 알람 권한 확인·회수 방송, 놓친 리마인더, `LOCKED_BOOT_COMPLETED`는 Clock만, 같은 `appDataFolder`의 다른 종류 항목을 Memo 엔진이 건드리지 않기(§15-6), D20 빌드 둘, 0단계 ⓪.

@@ -7,6 +7,7 @@
 
 pub mod acks;
 pub mod due;
+pub mod merge;
 pub mod extra;
 pub mod model;
 pub mod ops;
@@ -16,9 +17,12 @@ pub mod reminders;
 pub mod repeat;
 pub mod search;
 pub mod store;
+pub mod sync;
 pub mod time;
 pub mod views;
 
+#[cfg(test)]
+mod merge_tests;
 #[cfg(test)]
 mod tests;
 

@@ -1124,3 +1124,97 @@ fn review_undone_finds_history_moved_by_another_process() {
     assert!(a.undone(&id, Expect::Due(Some(due)), at(T0, 11, 0)).unwrap());
     assert_eq!(open(&r).get(&id).unwrap().due, Some(due));
 }
+
+// ------------------------------------------------------------ sync (TODO-SYNC-DESIGN §5, §7)
+
+#[test]
+fn purge_and_empty_trash_leave_records_and_expiry_does_not() {
+    let (_t, r) = tmp();
+    let mut s = open(&r);
+    let now = at(T0, 9, 0);
+    let a = s.create(None, task("a", None), now).unwrap();
+    let b = s.create(None, task("b", None), now).unwrap();
+    let c = s.create(None, task("c", None), now).unwrap();
+    let w = s.list_add("work", None, now).unwrap();
+    s.delete(&a, now).unwrap();
+    s.purge(&a, now).unwrap(); // from the trash
+    s.purge(&b, now).unwrap(); // live, for good
+    s.delete(&c, now).unwrap();
+    s.list_remove(&w, now).unwrap();
+    s.empty_trash(now).unwrap();
+    let p = crate::store::read_purged(&r);
+    let keys: Vec<&str> = p.keys().map(String::as_str).collect();
+    let mut want = vec![a.as_str(), b.as_str(), c.as_str()];
+    let lw = format!("list:{w}");
+    want.push(&lw);
+    want.sort();
+    assert_eq!(keys, want);
+    // Not a trash item, not a problem.
+    let s = open(&r);
+    assert!(s.problems.is_empty() && s.trash.is_empty());
+    // Records older than 30 days go at the next record.
+    let mut s = open(&r);
+    let later = now + 31 * crate::store::DAY_MS;
+    let d = s.create(None, task("d", None), later).unwrap();
+    s.purge(&d, later).unwrap();
+    assert_eq!(crate::store::read_purged(&r).len(), 1);
+    // The 30-day expiry of the trash records nothing.
+    let e = s.create(None, task("e", None), later).unwrap();
+    s.delete(&e, later).unwrap();
+    s.create(None, task("f", None), later + 31 * crate::store::DAY_MS).unwrap();
+    assert!(!crate::store::read_purged(&r).contains_key(&e));
+}
+
+#[test]
+fn local_documents_round_trip_and_apply_writes_only_changes() {
+    use crate::merge::{decode, encode};
+    let (_t, r) = tmp();
+    let mut s = open(&r);
+    let now = at(T0, 9, 0);
+    let a = s.create(None, task("a", None), now).unwrap();
+    let b = s.create(None, task("b", None), now).unwrap();
+    let w = s.list_add("work", None, now).unwrap();
+    s.delete(&b, now).unwrap();
+    s.list_remove(&w, now).unwrap();
+    let docs = Store::read_sync(&r, std::time::Duration::from_secs(1)).unwrap();
+    let d = decode(&docs.docs);
+    assert!(d.frozen.is_empty() && !d.trash_frozen);
+    assert_eq!(d.snap.lists.len(), 2);
+    assert!(d.snap.lists[&w].deleted.is_some());
+    assert!(d.snap.trash.contains_key(&b));
+    // The same data back: nothing written.
+    let before = mtimes(&r.todo);
+    let after = encode(&d.snap);
+    let frozen = Default::default();
+    let mut backups = Vec::new();
+    let again = Store::apply_sync(&r, std::time::Duration::from_secs(1), &crate::sync::Apply { before: &docs, after: &after, frozen: &frozen, aside: &[], now }, &mut |p, _| {
+        backups.push(p.to_path_buf());
+        Ok(())
+    })
+    .unwrap();
+    assert_eq!(mtimes(&r.todo), before);
+    assert!(backups.is_empty());
+    assert_eq!(again.files, docs.files);
+    // Restore the list, retitle a, empty the trash: backed up, then written.
+    let mut snap = d.snap.clone();
+    snap.lists.get_mut(&w).unwrap().deleted = None;
+    snap.lists.get_mut("tasks").unwrap().list.items[0].title = "a2".into();
+    snap.trash.clear();
+    let after = encode(&snap);
+    Store::apply_sync(&r, std::time::Duration::from_secs(1), &crate::sync::Apply { before: &again, after: &after, frozen: &frozen, aside: &[("x.json".into(), "{}".into())], now }, &mut |p, _| {
+        backups.push(p.to_path_buf());
+        Ok(())
+    })
+    .unwrap();
+    let s = open(&r);
+    assert!(s.list(&w).is_some() && s.trash_lists.is_empty() && s.trash.is_empty());
+    assert_eq!(s.get(&a).unwrap().title, "a2");
+    assert!(r.trash().join("conflicts/x.json").exists());
+    assert_eq!(backups.len(), 4, "{backups:?}"); // tasks.json, b's trash file, the list folder's two files
+    // An app saved meanwhile: refused.
+    let stale = again;
+    let mut s = open(&r);
+    s.create(None, task("c", None), now).unwrap();
+    let e = Store::apply_sync(&r, std::time::Duration::from_secs(1), &crate::sync::Apply { before: &stale, after: &after, frozen: &frozen, aside: &[], now }, &mut |_, _| Ok(()));
+    assert!(matches!(e, Err(WriteError::Changed(_))));
+}

@@ -287,6 +287,9 @@ pub(crate) struct Tx {
     pub no_migrate: HashSet<String>,
     /// Ack keys to record in `acked.json`.
     pub acked: Vec<String>,
+    /// Ids deleted for good by the user (`list:<id>` for a list), recorded
+    /// in `trash/purged.json` last, so other PCs learn of it (TODO-SYNC §5).
+    pub purged: Vec<String>,
 }
 
 impl Tx {
@@ -306,7 +309,7 @@ impl Tx {
     }
 
     fn data_changed(&self) -> bool {
-        !(self.dirty.is_empty() && self.trash_put.is_empty() && self.remove.is_empty() && self.renames.is_empty() && self.remove_dirs.is_empty())
+        !(self.dirty.is_empty() && self.trash_put.is_empty() && self.remove.is_empty() && self.renames.is_empty() && self.remove_dirs.is_empty() && self.purged.is_empty())
     }
 
     fn is_empty(&self) -> bool {
@@ -628,7 +631,7 @@ impl Store {
                 }
                 continue;
             }
-            if !name.ends_with(".json") {
+            if !name.ends_with(".json") || name == PURGED_FILE {
                 continue;
             }
             if is_conflict_name(&name) {
@@ -1012,6 +1015,9 @@ impl Store {
         for d in &tx.remove_dirs {
             let _ = fs::remove_dir_all(d);
         }
+        if !tx.purged.is_empty() {
+            record_purged(&roots, &tx.purged, &self.zone.rfc3339(now), now)?;
+        }
         if !tx.acked.is_empty() {
             crate::acks::record(&roots, &tx.acked, now)?;
         }
@@ -1046,6 +1052,29 @@ impl Store {
     pub(crate) fn trash_text(t: &Task, list: &str, deleted_at: &str) -> String {
         serde_json::to_string_pretty(&json!({"v": VERSION, "item": t.to_json(), "list": list, "deleted_at": deleted_at})).unwrap_or_default() + "\n"
     }
+}
+
+/// `trash/purged.json`: what the user deleted for good, `{"v":1,"ids":{"<id>":"<at>"}}`.
+pub const PURGED_FILE: &str = "purged.json";
+
+/// The purge records (empty when there is no file or it does not read).
+pub fn read_purged(roots: &Roots) -> std::collections::BTreeMap<String, String> {
+    let v: Value = read_text(&roots.trash().join(PURGED_FILE)).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or(Value::Null);
+    v.get("ids").and_then(Value::as_object).map(|o| o.iter().filter_map(|(k, v)| Some((k.clone(), v.as_str()?.to_string()))).collect()).unwrap_or_default()
+}
+
+pub fn purged_text(ids: &std::collections::BTreeMap<String, String>) -> String {
+    serde_json::to_string_pretty(&json!({"v": VERSION, "ids": ids})).unwrap_or_default() + "\n"
+}
+
+/// Adds records (30 days; older ones go at this write).
+fn record_purged(roots: &Roots, ids: &[String], stamp: &str, now: i64) -> io::Result<()> {
+    let mut all = read_purged(roots);
+    all.retain(|_, at| ms_of(Some(at)).is_none_or(|a| a >= now - TRASH_DAYS * DAY_MS));
+    for id in ids {
+        all.insert(id.clone(), stamp.to_string());
+    }
+    write_atomic(&roots.trash().join(PURGED_FILE), &purged_text(&all))
 }
 
 pub(crate) fn safe_name(id: &str) -> String {

@@ -13,7 +13,7 @@ use crate::time::{Due, Zone};
 /// The file format version written.
 pub const VERSION: u64 = 1;
 
-fn s(o: &Map<String, Value>, k: &str) -> String {
+pub(crate) fn s(o: &Map<String, Value>, k: &str) -> String {
     o.get(k).and_then(Value::as_str).unwrap_or_default().to_string()
 }
 
@@ -22,7 +22,7 @@ fn opt_s(o: &Map<String, Value>, k: &str) -> Option<String> {
 }
 
 /// Removes the known keys; what is left is kept as it is.
-fn rest(o: &Map<String, Value>, known: &[&str]) -> Map<String, Value> {
+pub(crate) fn rest(o: &Map<String, Value>, known: &[&str]) -> Map<String, Value> {
     o.iter().filter(|(k, _)| !known.contains(&k.as_str())).map(|(k, v)| (k.clone(), v.clone())).collect()
 }
 
@@ -361,12 +361,12 @@ pub struct Gone {
 }
 
 impl Gone {
-    fn from_json(v: &Value) -> Option<Gone> {
+    pub(crate) fn from_json(v: &Value) -> Option<Gone> {
         let o = v.as_object()?;
         Some(Gone { id: o.get("id")?.as_str()?.into(), at: s(o, "at"), why: s(o, "why"), to: opt_s(o, "to"), extra: rest(o, &["id", "at", "why", "to"]) })
     }
 
-    fn to_json(&self) -> Value {
+    pub(crate) fn to_json(&self) -> Value {
         let mut o = self.extra.clone();
         o.insert("id".into(), json!(self.id));
         o.insert("at".into(), json!(self.at));
@@ -445,12 +445,12 @@ impl History {
         ms_of(Some(&self.done_at))
     }
 
-    fn from_json(v: &Value) -> Option<History> {
+    pub(crate) fn from_json(v: &Value) -> Option<History> {
         let o = v.as_object()?;
         Some(History { id: o.get("id")?.as_str()?.into(), title: s(o, "title"), done_at: s(o, "done_at"), extra: rest(o, &["id", "title", "done_at"]) })
     }
 
-    fn to_json(&self) -> Value {
+    pub(crate) fn to_json(&self) -> Value {
         let mut o = self.extra.clone();
         o.insert("id".into(), json!(self.id));
         o.insert("title".into(), json!(self.title));

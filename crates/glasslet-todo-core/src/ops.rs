@@ -599,6 +599,7 @@ impl Store {
             let f = self.trash[ti].file.clone();
             self.write(now, &[], |_, tx| {
                 tx.remove.push(f);
+                tx.purged.push(full.clone());
                 Ok(())
             })?;
             return Ok(full);
@@ -607,6 +608,7 @@ impl Store {
         self.write(now, &[&id], |s, tx| {
             s.delete_in(&id, now, tx)?;
             tx.trash_put.pop();
+            tx.purged.push(id.clone());
             Ok(())
         })?;
         Ok(id)
@@ -649,6 +651,8 @@ impl Store {
         self.write(now, &[], |s, tx| {
             tx.remove.extend(s.trash.iter().map(|t| t.file.clone()));
             tx.remove_dirs.extend(s.trash_lists.iter().map(|t| t.dir.clone()));
+            tx.purged.extend(s.trash.iter().map(|t| t.task.id.clone()));
+            tx.purged.extend(s.trash_lists.iter().map(|t| format!("list:{}", t.id)));
             Ok(s.trash.len() + s.trash_lists.len())
         })
     }

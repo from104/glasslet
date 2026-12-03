@@ -1,0 +1,696 @@
+//! Every change to tasks and lists (TODO-DESIGN §6, CONTRACT §10.3). Each
+//! is one [`Store`] write: lock, read again, change, tidy, write, sync.
+
+use glasslet_cal_core::Date;
+use serde_json::Value;
+
+use crate::model::{Gone, History, Link, List, Remind, Repeat, Task, VERSION};
+use crate::order;
+use crate::repeat;
+use crate::store::{At, DEFAULT_LIST, Key, ListEntry, Seen, Store, Tx, WriteError, free_name};
+use crate::time::Due;
+
+/// A new task (fields left default are empty).
+#[derive(Clone, Debug, Default)]
+pub struct NewTask {
+    pub title: String,
+    pub note: String,
+    pub due: Option<Due>,
+    pub remind: Option<Remind>,
+    pub repeat: Option<Repeat>,
+    pub star: bool,
+    pub tags: Vec<String>,
+    pub links: Vec<Link>,
+}
+
+/// A change to a task; `None` leaves a field as it is.
+#[derive(Clone, Debug, Default)]
+pub struct Change {
+    pub title: Option<String>,
+    pub note: Option<String>,
+    pub due: Option<Option<Due>>,
+    pub remind: Option<Option<Remind>>,
+    pub repeat: Option<Option<Repeat>>,
+    pub star: Option<bool>,
+    pub tags: Option<Vec<String>>,
+    pub links: Option<Vec<Link>>,
+}
+
+/// What `done`/`undone` expect the occurrence to be (CONTRACT §10.3).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Expect {
+    /// No check (the CLI without `--expect-due`).
+    Any,
+    /// This due; `None` = a task without a due (a focus timer's link).
+    Due(Option<Due>),
+}
+
+impl Expect {
+    /// From an occurrence id `<id>[@<occ>]` (Clock's `open.id`, a timer's `link.id`).
+    pub fn of_occ(occ: Option<&str>) -> Option<Expect> {
+        match occ {
+            None => Some(Expect::Due(None)),
+            Some(o) => Due::parse(o).map(|d| Expect::Due(Some(d))),
+        }
+    }
+
+    fn fits(&self, due: Option<Due>) -> bool {
+        match self {
+            Expect::Any => true,
+            Expect::Due(e) => *e == due,
+        }
+    }
+}
+
+/// Where a task or list goes in hand order.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Place {
+    Top,
+    Bottom,
+    Before(String),
+    After(String),
+}
+
+fn clean_tags(tags: &[String]) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for t in tags {
+        let t = t.trim().trim_start_matches('#').trim();
+        if !t.is_empty() && !out.iter().any(|x| x == t) {
+            out.push(t.to_string());
+        }
+    }
+    out
+}
+
+/// The key for `place` among `keys` (sorted), leaving out `me`.
+fn key_for(keys: &[(String, String)], me: &str, place: &Place) -> Result<Option<String>, WriteError> {
+    let ks: Vec<&(String, String)> = keys.iter().filter(|(id, _)| id != me).collect();
+    if ks.iter().any(|(_, k)| !order::valid(k)) {
+        return Ok(None);
+    }
+    let pos = match place {
+        Place::Top => 0,
+        Place::Bottom => ks.len(),
+        Place::Before(o) => ks.iter().position(|(id, _)| id == o).ok_or_else(|| WriteError::NotFound(o.clone()))?,
+        Place::After(o) => ks.iter().position(|(id, _)| id == o).ok_or_else(|| WriteError::NotFound(o.clone()))? + 1,
+    };
+    let lo = pos.checked_sub(1).map(|p| ks[p].1.as_str());
+    let hi = ks.get(pos).map(|x| x.1.as_str());
+    Ok(Some(order::between(lo, hi)))
+}
+
+/// The list's items sorted by hand order: (id, key).
+fn item_keys(l: &List) -> Vec<(String, String)> {
+    let mut v: Vec<(String, String)> = l.items.iter().map(|t| (t.id.clone(), t.order.clone())).collect();
+    v.sort_by(|a, b| a.1.cmp(&b.1).then_with(|| a.0.cmp(&b.0)));
+    v
+}
+
+impl Store {
+    /// [`Store::resolve`], reading the `.done.json` files when not found.
+    pub fn resolve_loading(&mut self, q: &str) -> Result<String, WriteError> {
+        match self.resolve(q) {
+            Err(WriteError::NotFound(_)) => {
+                self.load_done();
+                self.resolve(q)
+            }
+            r => r,
+        }
+    }
+
+    fn stamp(&self, now: i64) -> String {
+        self.zone.rfc3339(now)
+    }
+
+    fn list_or_default(&mut self, list: Option<&str>, now: i64, tx: &mut Tx) -> Result<usize, WriteError> {
+        match list {
+            Some(q) => {
+                let id = self.find_list(q).map(|l| l.id.clone()).ok_or_else(|| WriteError::NotFound(q.to_string()))?;
+                self.list_index(&id).ok_or(WriteError::NotFound(id))
+            }
+            None => Ok(self.default_list(now, tx)),
+        }
+    }
+
+    fn writable(&self, li: usize) -> Result<(), WriteError> {
+        if self.lists[li].read_only() {
+            return Err(WriteError::ReadOnly(format!("{} is from a newer Glasslet", self.lists[li].list.name)));
+        }
+        Ok(())
+    }
+
+    /// A key at the top or bottom of a list.
+    fn end_key(l: &List, top: bool) -> String {
+        let keys = item_keys(l);
+        let valid: Vec<&str> = keys.iter().map(|k| k.1.as_str()).filter(|k| order::valid(k)).collect();
+        if top { order::between(None, valid.first().copied()) } else { order::between(valid.last().copied(), None) }
+    }
+
+    /// Adds a task (to the top of `list`, or the default list); returns its id.
+    pub fn create(&mut self, list: Option<&str>, new: NewTask, now: i64) -> Result<String, WriteError> {
+        let title = new.title.trim().to_string();
+        if title.is_empty() {
+            return Err(WriteError::Usage("a task needs a title".into()));
+        }
+        if new.due.is_none() && (new.remind.is_some() || new.repeat.is_some()) {
+            return Err(WriteError::Usage("a reminder or a repeat needs a due".into()));
+        }
+        let list = list.map(str::to_string);
+        self.write(now, &[], move |s, tx| {
+            let li = s.list_or_default(list.as_deref(), now, tx)?;
+            s.writable(li)?;
+            let stamp = s.stamp(now);
+            let mut repeat = new.repeat;
+            if let (Some(r), Some(d)) = (repeat.as_mut(), new.due)
+                && r.start.is_none()
+            {
+                r.start = Some(d.date);
+            }
+            let t = Task {
+                id: glasslet_shell::id::new_at(now),
+                title,
+                note: new.note,
+                due: new.due,
+                remind: new.remind,
+                repeat,
+                star: new.star,
+                tags: clean_tags(&new.tags),
+                order: Self::end_key(&s.lists[li].list, true),
+                links: new.links,
+                created: stamp.clone(),
+                updated: stamp,
+                ..Task::default()
+            };
+            let id = t.id.clone();
+            s.lists[li].list.items.push(t);
+            tx.touch(Key::List(s.lists[li].list.id.clone()));
+            Ok(id)
+        })
+    }
+
+    /// Changes fields of a task.
+    pub fn edit(&mut self, id: &str, ch: &Change, now: i64) -> Result<(), WriteError> {
+        let id = self.resolve_loading(id)?;
+        let ch = ch.clone();
+        self.write(now, &[&id], |s, tx| {
+            let (li, at) = s.find(&id).ok_or_else(|| WriteError::NotFound(id.clone()))?;
+            s.writable(li)?;
+            let stamp = s.stamp(now);
+            let key = match at {
+                At::Done(_) => Key::Done(s.lists[li].list.id.clone()),
+                _ => Key::List(s.lists[li].list.id.clone()),
+            };
+            let t = s.task_mut(li, at).ok_or_else(|| WriteError::NotFound(id.clone()))?;
+            if let Some(x) = &ch.title {
+                let x = x.trim();
+                if x.is_empty() {
+                    return Err(WriteError::Usage("a task needs a title".into()));
+                }
+                t.title = x.to_string();
+            }
+            if let Some(x) = &ch.note {
+                t.note = x.clone();
+            }
+            if let Some(x) = ch.due {
+                t.forget_unread("due");
+                t.due = x;
+                if x.is_none() {
+                    t.remind = None;
+                    t.repeat = None;
+                }
+            }
+            if let Some(x) = &ch.remind {
+                t.forget_unread("remind");
+                t.remind = x.clone();
+            }
+            if let Some(x) = &ch.repeat {
+                t.forget_unread("repeat");
+                t.repeat = x.clone();
+                if let (Some(r), Some(d)) = (t.repeat.as_mut(), t.due)
+                    && r.start.is_none()
+                {
+                    r.start = Some(d.date);
+                }
+            }
+            if t.due.is_none() && (t.remind.is_some() || t.repeat.is_some()) {
+                return Err(WriteError::Usage("a reminder or a repeat needs a due".into()));
+            }
+            if let Some(x) = ch.star {
+                t.star = x;
+            }
+            if let Some(x) = &ch.tags {
+                t.tags = clean_tags(x);
+            }
+            if let Some(x) = &ch.links {
+                t.links = x.clone();
+            }
+            t.updated = stamp;
+            tx.touch(key);
+            Ok(())
+        })
+    }
+
+    pub fn set_star(&mut self, id: &str, star: bool, now: i64) -> Result<(), WriteError> {
+        self.edit(id, &Change { star: Some(star), ..Change::default() }, now)
+    }
+
+    /// Finishes the open occurrence when it is the expected one; a repeat
+    /// records history and moves on. Returns false (and writes nothing)
+    /// when the occurrence is not the expected one or already finished.
+    pub fn done(&mut self, id: &str, expect: Expect, now: i64) -> Result<bool, WriteError> {
+        let id = self.resolve_loading(id)?;
+        self.write(now, &[], |s, tx| s.done_in(&id, expect, now, tx))
+    }
+
+    pub(crate) fn done_in(&mut self, id: &str, expect: Expect, now: i64, tx: &mut Tx) -> Result<bool, WriteError> {
+        let Some((li, at)) = self.find(id) else { return Err(WriteError::NotFound(id.into())) };
+        let At::Open(i) = at else { return Ok(false) };
+        self.writable(li)?;
+        let t = &self.lists[li].list.items[i];
+        if t.done || !expect.fits(t.due) {
+            return Ok(false);
+        }
+        let stamp = self.stamp(now);
+        let lid = self.lists[li].list.id.clone();
+        let today = self.zone.today(now);
+        let next = if t.recurring() {
+            self.ensure_done(li);
+            let prefix = format!("{id}@");
+            let finished = self.lists[li].done.as_ref().map_or(0, |d| d.data.history.iter().filter(|h| h.id.starts_with(&prefix)).count());
+            repeat::next_due(&self.lists[li].list.items[i], today, finished)
+        } else {
+            None
+        };
+        match next {
+            Some(nd) => {
+                let d = self.lists[li].done.as_ref().filter(|d| !d.bad);
+                if d.is_none() {
+                    return Err(WriteError::ReadOnly(format!("{lid}.done.json could not be read")));
+                }
+                let t = &mut self.lists[li].list.items[i];
+                let h = History { id: t.occ_id(), title: t.title.clone(), done_at: stamp.clone(), extra: Default::default() };
+                t.due = Some(nd);
+                t.updated = stamp;
+                if let Some(d) = self.lists[li].done.as_mut() {
+                    d.data.history.retain(|x| x.id != h.id);
+                    d.data.history.push(h);
+                }
+                tx.touch(Key::List(lid.clone()));
+                tx.touch_before(Key::Done(lid.clone()), &Key::List(lid));
+            }
+            None => {
+                let t = &mut self.lists[li].list.items[i];
+                t.done = true;
+                t.done_at = Some(stamp.clone());
+                t.updated = stamp;
+                tx.touch(Key::List(lid));
+            }
+        }
+        Ok(true)
+    }
+
+    /// Opens again a finished task, or a repeat's finished occurrence (its
+    /// history row goes and the open occurrence goes back to it). Returns
+    /// false when nothing matches `expect`.
+    pub fn undone(&mut self, id: &str, expect: Expect, now: i64) -> Result<bool, WriteError> {
+        let id = self.resolve_loading(id)?;
+        let Some((li, _)) = self.find(&id) else { return Err(WriteError::NotFound(id)) };
+        self.ensure_done(li);
+        self.write(now, &[], |s, tx| {
+            let Some((li, at)) = s.find(&id) else { return Err(WriteError::NotFound(id.clone())) };
+            s.writable(li)?;
+            let lid = s.lists[li].list.id.clone();
+            let stamp = s.stamp(now);
+            let t = s.task(li, at).cloned().ok_or_else(|| WriteError::NotFound(id.clone()))?;
+            if t.done && expect.fits(t.due) {
+                let mut t = t;
+                t.done = false;
+                t.undone_at = Some(stamp.clone());
+                t.updated = stamp;
+                match at {
+                    At::Open(i) => {
+                        s.lists[li].list.items[i] = t;
+                        tx.touch(Key::List(lid));
+                    }
+                    At::Done(i) => {
+                        // Back to the list file: written first, then the done file.
+                        if let Some(d) = s.lists[li].done.as_mut() {
+                            d.data.items.remove(i);
+                        }
+                        s.lists[li].list.items.push(t);
+                        tx.no_migrate.insert(lid.clone());
+                        tx.touch(Key::List(lid.clone()));
+                        tx.touch(Key::Done(lid));
+                    }
+                    At::History(_) => {}
+                }
+                return Ok(true);
+            }
+            // A repeat's finished occurrence.
+            let Expect::Due(Some(occ)) = expect else { return Ok(false) };
+            let At::Open(i) = at else { return Ok(false) };
+            let hid = format!("{id}@{}", occ.text());
+            let Some(hi) = s.lists[li].done.as_ref().and_then(|d| d.data.history.iter().position(|h| h.id == hid)) else { return Ok(false) };
+            if let Some(d) = s.lists[li].done.as_mut() {
+                d.data.history.remove(hi);
+            }
+            let t = &mut s.lists[li].list.items[i];
+            t.due = Some(occ);
+            t.undone_at = Some(stamp.clone());
+            t.updated = stamp;
+            tx.touch(Key::List(lid.clone()));
+            tx.touch(Key::Done(lid.clone()));
+            tx.no_migrate.insert(lid);
+            Ok(true)
+        })
+    }
+
+    /// A repeat's open occurrence moves to the next without history.
+    pub fn skip(&mut self, id: &str, now: i64) -> Result<bool, WriteError> {
+        let id = self.resolve_loading(id)?;
+        self.write(now, &[&id], |s, tx| {
+            let Some((li, At::Open(i))) = s.find(&id) else { return Ok(false) };
+            s.writable(li)?;
+            if !s.lists[li].list.items[i].recurring() || s.lists[li].list.items[i].done {
+                return Ok(false);
+            }
+            s.ensure_done(li);
+            let prefix = format!("{id}@");
+            let finished = s.lists[li].done.as_ref().map_or(0, |d| d.data.history.iter().filter(|h| h.id.starts_with(&prefix)).count());
+            let today = s.zone.today(now);
+            let stamp = s.stamp(now);
+            let Some(nd) = repeat::next_due(&s.lists[li].list.items[i], today, finished) else { return Ok(false) };
+            let t = &mut s.lists[li].list.items[i];
+            t.due = Some(nd);
+            t.updated = stamp;
+            tx.touch(Key::List(s.lists[li].list.id.clone()));
+            Ok(true)
+        })
+    }
+
+    /// Moves a task to another list: written to the new list first, then
+    /// removed from the old one with a `moved` tombstone.
+    pub fn move_to(&mut self, id: &str, list: &str, now: i64) -> Result<(), WriteError> {
+        let id = self.resolve_loading(id)?;
+        let to = self.find_list(list).map(|l| l.id.clone()).ok_or_else(|| WriteError::NotFound(list.into()))?;
+        self.write(now, &[&id], |s, tx| {
+            let (li, at) = s.find(&id).ok_or_else(|| WriteError::NotFound(id.clone()))?;
+            let ti = s.list_index(&to).ok_or_else(|| WriteError::NotFound(to.clone()))?;
+            if li == ti {
+                return Ok(());
+            }
+            s.writable(li)?;
+            s.writable(ti)?;
+            let stamp = s.stamp(now);
+            let from = s.lists[li].list.id.clone();
+            let mut t = match at {
+                At::Open(i) => s.lists[li].list.items.remove(i),
+                At::Done(i) => {
+                    tx.touch(Key::Done(from.clone()));
+                    s.lists[li].done.as_mut().map(|d| d.data.items.remove(i)).ok_or_else(|| WriteError::NotFound(id.clone()))?
+                }
+                At::History(_) => return Err(WriteError::NotFound(id.clone())),
+            };
+            t.order = Self::end_key(&s.lists[ti].list, true);
+            t.updated = stamp.clone();
+            s.lists[ti].list.items.push(t);
+            s.lists[li].list.gone.retain(|g| g.id != id);
+            s.lists[li].list.gone.push(Gone { id: id.clone(), at: stamp, why: "moved".into(), to: Some(to.clone()), extra: Default::default() });
+            s.lists[ti].list.gone.retain(|g| g.id != id);
+            tx.touch_before(Key::List(to.clone()), &Key::Done(from.clone()));
+            tx.touch(Key::List(from));
+            Ok(())
+        })
+    }
+
+    /// Hand order within its list.
+    pub fn reorder(&mut self, id: &str, place: Place, now: i64) -> Result<(), WriteError> {
+        let id = self.resolve_loading(id)?;
+        self.write(now, &[&id], |s, tx| {
+            let Some((li, At::Open(i))) = s.find(&id) else { return Err(WriteError::NotFound(id.clone())) };
+            s.writable(li)?;
+            let keys = item_keys(&s.lists[li].list);
+            let k = match key_for(&keys, &id, &place)? {
+                Some(k) => k,
+                None => {
+                    // Bad keys: number the list again first.
+                    let e = &mut s.lists[li].list;
+                    let ord = item_keys(e);
+                    for ((tid, _), k) in ord.iter().zip(order::spread(ord.len())) {
+                        if let Some(t) = e.items.iter_mut().find(|t| &t.id == tid) {
+                            t.order = k;
+                        }
+                    }
+                    key_for(&item_keys(e), &id, &place)?.unwrap_or_default()
+                }
+            };
+            let stamp = s.stamp(now);
+            let t = &mut s.lists[li].list.items[i];
+            t.order = k;
+            t.updated = stamp;
+            tx.touch(Key::List(s.lists[li].list.id.clone()));
+            Ok(())
+        })
+    }
+
+    /// To the trash (the trash file first, then the list).
+    pub fn delete(&mut self, id: &str, now: i64) -> Result<(), WriteError> {
+        let id = self.resolve_loading(id)?;
+        self.write(now, &[&id], |s, tx| s.delete_in(&id, now, tx))
+    }
+
+    fn delete_in(&mut self, id: &str, now: i64, tx: &mut Tx) -> Result<(), WriteError> {
+        let (li, at) = self.find(id).ok_or_else(|| WriteError::NotFound(id.into()))?;
+        self.writable(li)?;
+        let stamp = self.stamp(now);
+        let lid = self.lists[li].list.id.clone();
+        let t = match at {
+            At::Open(i) => {
+                tx.touch(Key::List(lid.clone()));
+                self.lists[li].list.items.remove(i)
+            }
+            At::Done(i) => {
+                tx.touch(Key::Done(lid.clone()));
+                self.lists[li].done.as_mut().map(|d| d.data.items.remove(i)).ok_or_else(|| WriteError::NotFound(id.into()))?
+            }
+            At::History(_) => return Err(WriteError::NotFound(id.into())),
+        };
+        self.lists[li].list.gone.retain(|g| g.id != id);
+        self.lists[li].list.gone.push(Gone { id: id.into(), at: stamp.clone(), why: "deleted".into(), to: None, extra: Default::default() });
+        tx.touch(Key::List(lid.clone()));
+        tx.trash_put.push((self.trash_file(id), Self::trash_text(&t, &lid, &stamp)));
+        Ok(())
+    }
+
+    /// Back from the trash, to its list (or the default list).
+    pub fn restore(&mut self, id: &str, now: i64) -> Result<(), WriteError> {
+        let ti = self.trash_index(id)?;
+        let tid = self.trash[ti].task.id.clone();
+        self.write(now, &[], |s, tx| {
+            let ti = s.trash_index(&tid)?;
+            let it = s.trash[ti].clone();
+            if s.find(&it.task.id).is_some() {
+                return Err(WriteError::Usage(format!("{} is not in the trash any more", it.task.id)));
+            }
+            let li = match s.list_index(&it.list) {
+                Some(li) => li,
+                None => s.default_list(now, tx),
+            };
+            s.writable(li)?;
+            let mut t = it.task.clone();
+            t.updated = s.stamp(now);
+            let lid = s.lists[li].list.id.clone();
+            s.lists[li].list.gone.retain(|g| g.id != t.id);
+            s.lists[li].list.items.push(t);
+            tx.touch(Key::List(lid));
+            tx.remove.push(it.file.clone());
+            Ok(())
+        })
+    }
+
+    fn trash_index(&self, id: &str) -> Result<usize, WriteError> {
+        if let Some(i) = self.trash.iter().position(|t| t.task.id == id) {
+            return Ok(i);
+        }
+        let hits: Vec<usize> = (0..self.trash.len()).filter(|&i| self.trash[i].task.id.starts_with(id)).collect();
+        match hits.len() {
+            0 => Err(WriteError::NotFound(id.into())),
+            1 => Ok(hits[0]),
+            _ => Err(WriteError::Ambiguous(hits.iter().map(|&i| self.trash[i].task.id.clone()).collect())),
+        }
+    }
+
+    /// Deletes for good (from the trash, or a live task).
+    pub fn purge(&mut self, id: &str, now: i64) -> Result<(), WriteError> {
+        if let Ok(ti) = self.trash_index(id) {
+            let f = self.trash[ti].file.clone();
+            return self.write(now, &[], |_, tx| {
+                tx.remove.push(f);
+                Ok(())
+            });
+        }
+        let id = self.resolve_loading(id)?;
+        self.write(now, &[&id], |s, tx| {
+            s.delete_in(&id, now, tx)?;
+            tx.trash_put.pop();
+            Ok(())
+        })
+    }
+
+    /// Empties the trash (tasks and lists); returns how many went.
+    pub fn empty_trash(&mut self, now: i64) -> Result<usize, WriteError> {
+        self.write(now, &[], |s, tx| {
+            tx.remove.extend(s.trash.iter().map(|t| t.file.clone()));
+            tx.remove_dirs.extend(s.trash_lists.iter().map(|t| t.dir.clone()));
+            Ok(s.trash.len() + s.trash_lists.len())
+        })
+    }
+
+    /// Finished tasks of a list (recent and old) to the trash.
+    pub fn clear_finished(&mut self, list: &str, now: i64) -> Result<usize, WriteError> {
+        let lid = self.find_list(list).map(|l| l.id.clone()).ok_or_else(|| WriteError::NotFound(list.into()))?;
+        if let Some(li) = self.list_index(&lid) {
+            self.ensure_done(li);
+        }
+        self.write(now, &[], |s, tx| {
+            let li = s.list_index(&lid).ok_or_else(|| WriteError::NotFound(lid.clone()))?;
+            s.ensure_done(li);
+            let ids: Vec<String> = s.all_tasks().filter(|(l, _, t)| *l == li && t.done).map(|(_, _, t)| t.id.clone()).collect();
+            for id in &ids {
+                s.delete_in(id, now, tx)?;
+            }
+            Ok(ids.len())
+        })
+    }
+
+    // ------------------------------------------------------------ lists
+
+    /// Makes a list (with a tint not used yet when none is given); returns its id.
+    pub fn list_add(&mut self, name: &str, tint: Option<&str>, now: i64) -> Result<String, WriteError> {
+        let name = name.trim().to_string();
+        if name.is_empty() {
+            return Err(WriteError::Usage("a list needs a name".into()));
+        }
+        let tint = match tint {
+            Some(t) => Some(glasslet_shell::tint::canonical(t).ok_or_else(|| WriteError::Usage(format!("unknown tint {t}")))?.to_string()),
+            None => None,
+        };
+        self.write(now, &[], |s, tx| {
+            s.default_list(now, tx);
+            let tint = tint.unwrap_or_else(|| {
+                let used: Vec<&str> = s.lists.iter().map(|e| e.list.tint.as_str()).collect();
+                glasslet_shell::tint::TINTS.iter().find(|t| !used.contains(t)).unwrap_or(&"forest").to_string()
+            });
+            let last = s.lists.iter().map(|e| e.list.order.as_str()).filter(|k| order::valid(k)).max().map(str::to_string);
+            let id = glasslet_shell::id::new_at(now);
+            let list = List { v: VERSION, id: id.clone(), name, tint, order: order::between(last.as_deref(), None), updated: s.stamp(now), ..List::default() };
+            s.lists.push(ListEntry { list, seen: Seen::default(), done: None, hidden: false });
+            tx.touch(Key::List(id.clone()));
+            Ok(id)
+        })
+    }
+
+    fn list_change(&mut self, list: &str, now: i64, f: impl FnOnce(&mut List) -> Result<(), WriteError>) -> Result<(), WriteError> {
+        let lid = self.find_list(list).map(|l| l.id.clone()).ok_or_else(|| WriteError::NotFound(list.into()))?;
+        self.write(now, &[&lid], |s, tx| {
+            let li = s.list_index(&lid).ok_or_else(|| WriteError::NotFound(lid.clone()))?;
+            s.writable(li)?;
+            let stamp = s.stamp(now);
+            f(&mut s.lists[li].list)?;
+            s.lists[li].list.updated = stamp;
+            tx.touch(Key::List(lid.clone()));
+            Ok(())
+        })
+    }
+
+    pub fn list_rename(&mut self, list: &str, name: &str, now: i64) -> Result<(), WriteError> {
+        let name = name.trim().to_string();
+        if name.is_empty() {
+            return Err(WriteError::Usage("a list needs a name".into()));
+        }
+        self.list_change(list, now, |l| {
+            l.name = name;
+            Ok(())
+        })
+    }
+
+    pub fn list_tint(&mut self, list: &str, tint: &str, now: i64) -> Result<(), WriteError> {
+        let t = glasslet_shell::tint::canonical(tint).ok_or_else(|| WriteError::Usage(format!("unknown tint {tint}")))?.to_string();
+        self.list_change(list, now, |l| {
+            l.tint = t;
+            Ok(())
+        })
+    }
+
+    pub fn list_reorder(&mut self, list: &str, place: Place, now: i64) -> Result<(), WriteError> {
+        let lid = self.find_list(list).map(|l| l.id.clone()).ok_or_else(|| WriteError::NotFound(list.into()))?;
+        let keys: Vec<(String, String)> = self.lists.iter().map(|e| (e.list.id.clone(), e.list.order.clone())).collect();
+        let k = key_for(&keys, &lid, &place)?.ok_or_else(|| WriteError::Usage("list order is being repaired; try again".into()))?;
+        self.list_change(&lid, now, |l| {
+            l.order = k;
+            Ok(())
+        })
+    }
+
+    /// A whole list to the trash (not the default list).
+    pub fn list_remove(&mut self, list: &str, now: i64) -> Result<usize, WriteError> {
+        let lid = self.find_list(list).map(|l| l.id.clone()).ok_or_else(|| WriteError::NotFound(list.into()))?;
+        if lid == DEFAULT_LIST {
+            return Err(WriteError::Usage("the default list cannot be deleted".into()));
+        }
+        self.write(now, &[&lid], |s, tx| {
+            let li = s.list_index(&lid).ok_or_else(|| WriteError::NotFound(lid.clone()))?;
+            let n = s.lists[li].list.items.iter().filter(|t| !t.done).count();
+            let roots = s.roots().clone();
+            let dir = free_name(&roots.trash(), &roots.trash().join(format!("list-{lid}")));
+            let stamp = s.stamp(now);
+            tx.trash_put.push((dir.join("deleted.json"), serde_json::to_string_pretty(&serde_json::json!({"v": VERSION, "deleted_at": stamp})).unwrap_or_default() + "\n"));
+            if roots.done_file(&lid).exists() {
+                tx.renames.push((roots.done_file(&lid), dir.join(format!("{lid}.done.json"))));
+            }
+            tx.renames.push((roots.list_file(&lid), dir.join(format!("{lid}.json"))));
+            s.lists.remove(li);
+            Ok(n)
+        })
+    }
+
+    /// A list back from the trash.
+    pub fn list_restore(&mut self, list: &str, now: i64) -> Result<(), WriteError> {
+        let t = self
+            .trash_lists
+            .iter()
+            .find(|t| t.id == list || t.name == list)
+            .or_else(|| self.trash_lists.iter().find(|t| t.id.starts_with(list)))
+            .cloned()
+            .ok_or_else(|| WriteError::NotFound(list.into()))?;
+        self.write(now, &[], |s, tx| {
+            if s.list_index(&t.id).is_some() {
+                return Err(WriteError::Usage(format!("{} is not in the trash any more", t.id)));
+            }
+            let roots = s.roots().clone();
+            let done = t.dir.join(format!("{}.done.json", t.id));
+            // The list file last: until it is back, a done file alone is not shown.
+            if done.exists() {
+                tx.renames.push((done, roots.done_file(&t.id)));
+            }
+            tx.renames.push((t.dir.join(format!("{}.json", t.id)), roots.list_file(&t.id)));
+            tx.remove_dirs.push(t.dir.clone());
+            Ok(())
+        })
+    }
+
+    /// The list a task is in.
+    pub fn list_of(&self, id: &str) -> Option<&List> {
+        self.find(id).map(|(li, _)| &self.lists[li].list)
+    }
+
+    /// The local date today (in the store's zone).
+    pub fn today(&self, now: i64) -> Date {
+        self.zone.today(now)
+    }
+
+    /// A task's stored JSON (for undo and `show`).
+    pub fn task_json(&self, id: &str) -> Option<Value> {
+        self.get(id).map(Task::to_json)
+    }
+}

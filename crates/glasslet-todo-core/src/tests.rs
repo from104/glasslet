@@ -1,0 +1,666 @@
+//! Store-level tests (TODO-DESIGN §18). Every test works in its own
+//! scratch folder; nothing touches the real data, state or reminders.
+
+use std::fs;
+use std::path::{Path, PathBuf};
+
+use glasslet_cal_core::Date;
+use glasslet_cal_core::rule::Rule;
+use glasslet_shell::reminders::{self as rem, Ack, Item};
+
+use crate::model::{DoneFile, List, Remind, Repeat, RepeatFrom};
+use crate::ops::{Change, Expect, NewTask, Place};
+use crate::store::{At, ConflictKind, DEFAULT_LIST, Roots, Store, WriteError};
+use crate::time::{Due, Zone};
+use crate::views::{Head, View};
+
+fn d(s: &str) -> Date {
+    Date::parse(s).unwrap()
+}
+fn seoul() -> Zone {
+    Zone::named("Asia/Seoul").unwrap()
+}
+/// Local Seoul time in ms.
+fn at(day: &str, h: u8, m: u8) -> i64 {
+    seoul().wall_ms(d(day), h, m)
+}
+struct Tmp(PathBuf);
+impl Drop for Tmp {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+fn tmp() -> (Tmp, Roots) {
+    let p = std::env::temp_dir().join(format!("glasslet-todo-test-{}", glasslet_shell::id::new()));
+    fs::create_dir_all(&p).unwrap();
+    let r = Roots::under(&p);
+    (Tmp(p), r)
+}
+fn open(r: &Roots) -> Store {
+    let mut s = Store::load(r.clone());
+    s.zone = seoul();
+    s
+}
+fn task(title: &str, due: Option<Due>) -> NewTask {
+    NewTask { title: title.into(), due, ..NewTask::default() }
+}
+fn reminded(title: &str, due: Due, r: &str) -> NewTask {
+    NewTask { title: title.into(), due: Some(due), remind: Remind::parse(r), ..NewTask::default() }
+}
+fn file_items(r: &Roots) -> Vec<Item> {
+    rem::read(&r.reminders, "todo").unwrap_or_default()
+}
+fn mtimes(dir: &Path) -> Vec<(PathBuf, Option<std::time::SystemTime>)> {
+    let mut v: Vec<_> = walk(dir).into_iter().map(|p| (p.clone(), glasslet_shell::paths::mtime(&p))).collect();
+    v.sort();
+    v
+}
+fn walk(dir: &Path) -> Vec<PathBuf> {
+    let mut out = Vec::new();
+    if let Ok(rd) = fs::read_dir(dir) {
+        for e in rd.flatten() {
+            let p = e.path();
+            if p.is_dir() {
+                out.extend(walk(&p));
+            } else {
+                out.push(p);
+            }
+        }
+    }
+    out
+}
+
+const T0: &str = "2026-12-03";
+
+#[test]
+fn first_write_makes_the_default_list_and_reads_never_write() {
+    let (t, r) = tmp();
+    let s = open(&r);
+    assert!(s.lists.is_empty());
+    assert!(!r.todo.exists(), "a read made the data folder");
+    let mut s = s;
+    let id = s.create(None, task("우유", None), at(T0, 9, 0)).unwrap();
+    assert_eq!(s.lists[0].list.id, DEFAULT_LIST);
+    assert_eq!(s.lists[0].list.name, "할일");
+    assert!(r.list_file(DEFAULT_LIST).exists());
+    // Reading again changes no file.
+    let before = mtimes(&t.0);
+    let mut s2 = open(&r);
+    s2.load_done();
+    let _ = s2.view(View::All, at(T0, 9, 0), 0);
+    let _ = s2.search("우", at(T0, 9, 0));
+    let _ = s2.due_between(d(T0), d(T0));
+    assert_eq!(mtimes(&t.0), before);
+    assert_eq!(s2.get(&id).unwrap().title, "우유");
+    // A no-op writes nothing either.
+    assert!(!s2.done(&id, Expect::Due(Some(Due::day(d(T0)))), at(T0, 9, 1)).unwrap());
+    assert_eq!(mtimes(&t.0), before);
+    // The default list cannot go.
+    assert!(matches!(s2.list_remove(DEFAULT_LIST, at(T0, 9, 2)), Err(WriteError::Usage(_))));
+}
+
+#[test]
+fn done_and_undone_check_the_expected_due() {
+    let (_t, r) = tmp();
+    let mut s = open(&r);
+    let due = Due::at(d(T0), 14, 0);
+    let a = s.create(None, task("보고", Some(due)), at(T0, 9, 0)).unwrap();
+    let b = s.create(None, task("집중", None), at(T0, 9, 0)).unwrap();
+    // Another occurrence: nothing happens.
+    assert!(!s.done(&a, Expect::Due(Some(Due::at(d(T0), 15, 0))), at(T0, 10, 0)).unwrap());
+    assert!(!s.done(&a, Expect::Due(None), at(T0, 10, 0)).unwrap());
+    assert!(s.done(&a, Expect::Due(Some(due)), at(T0, 10, 0)).unwrap());
+    // Twice: nothing more.
+    assert!(!s.done(&a, Expect::Due(Some(due)), at(T0, 10, 1)).unwrap());
+    // Without a due: only "no due" fits.
+    assert!(!s.done(&b, Expect::Due(Some(due)), at(T0, 10, 0)).unwrap());
+    assert!(s.done(&b, Expect::Due(None), at(T0, 10, 0)).unwrap());
+    // undone checks the same way, and sets undone_at after done_at.
+    assert!(!s.undone(&a, Expect::Due(Some(Due::day(d(T0)))), at(T0, 11, 0)).unwrap());
+    assert!(s.undone(&a, Expect::Due(Some(due)), at(T0, 11, 0)).unwrap());
+    let t = open(&r).get(&a).cloned().unwrap();
+    assert!(!t.done);
+    assert!(t.undone_ms().unwrap() > t.done_ms().unwrap());
+    // Any: the CLI without --expect-due.
+    assert!(s.done(&a, Expect::Any, at(T0, 12, 0)).unwrap());
+}
+
+#[test]
+fn repeat_records_history_and_undone_of_a_history_row_goes_back() {
+    let (_t, r) = tmp();
+    let mut s = open(&r);
+    let due = Due::at(d(T0), 14, 0);
+    let rep = Repeat::new(&Rule::weekly(&[3]), RepeatFrom::Due, None);
+    let id = s.create(None, NewTask { title: "주간 보고".into(), due: Some(due), repeat: Some(rep), remind: Remind::parse("-10m"), ..NewTask::default() }, at(T0, 9, 0)).unwrap();
+    assert!(s.done(&id, Expect::Due(Some(due)), at(T0, 15, 0)).unwrap());
+    let next = Due::at(d("2026-12-10"), 14, 0);
+    let mut s2 = open(&r);
+    assert_eq!(s2.get(&id).unwrap().due, Some(next));
+    assert!(!s2.get(&id).unwrap().done);
+    // History is in .done.json, written there.
+    let df = DoneFile::parse(&fs::read_to_string(r.done_file(DEFAULT_LIST)).unwrap()).unwrap();
+    assert_eq!(df.history[0].id, format!("{id}@2026-12-03T14:00"));
+    // Clock's "완료" for the old occurrence again: nothing.
+    assert!(!s2.done(&id, Expect::Due(Some(due)), at(T0, 15, 5)).unwrap());
+    // The done view shows the history row.
+    s2.load_done();
+    let g = s2.view(View::Done, at(T0, 16, 0), 0);
+    assert!(matches!(g[0].rows[0].at, At::History(_)));
+    // Bringing the history row back reopens that occurrence.
+    assert!(s2.undone(&id, Expect::Due(Some(due)), at(T0, 16, 0)).unwrap());
+    let s3 = Store::load_all(r.clone());
+    assert_eq!(s3.get(&id).unwrap().due, Some(due));
+    assert!(s3.lists[0].done.as_ref().unwrap().data.history.is_empty());
+    // Skip: on to the next without history.
+    let mut s3 = s3;
+    s3.zone = seoul();
+    assert!(s3.skip(&id, at(T0, 16, 1)).unwrap());
+    assert_eq!(open(&r).get(&id).unwrap().due, Some(next));
+}
+
+#[test]
+fn a_repeat_past_its_end_finishes() {
+    let (_t, r) = tmp();
+    let mut s = open(&r);
+    let rule = Rule::parse("FREQ=DAILY;COUNT=2").unwrap();
+    let id = s.create(None, NewTask { title: "약".into(), due: Some(Due::day(d(T0))), repeat: Some(Repeat::new(&rule, RepeatFrom::Due, None)), ..NewTask::default() }, at(T0, 9, 0)).unwrap();
+    assert!(s.done(&id, Expect::Any, at(T0, 9, 0)).unwrap());
+    assert_eq!(s.get(&id).unwrap().due, Some(Due::day(d("2026-12-04"))));
+    assert!(s.done(&id, Expect::Any, at("2026-12-04", 9, 0)).unwrap());
+    assert!(s.get(&id).unwrap().done);
+}
+
+#[test]
+fn views_at_their_edges() {
+    let (_t, r) = tmp();
+    let mut s = open(&r);
+    let now = at(T0, 13, 0);
+    let past_time = s.create(None, task("아침", Some(Due::at(d(T0), 9, 0))), now).unwrap();
+    let later = s.create(None, task("저녁", Some(Due::at(d(T0), 18, 0))), now).unwrap();
+    let today_untimed = s.create(None, task("오늘", Some(Due::day(d(T0)))), now).unwrap();
+    let starred = s.create(None, NewTask { star: true, ..task("별", Some(Due::day(d(T0)))) }, now).unwrap();
+    let yesterday = s.create(None, task("어제", Some(Due::day(d("2026-12-02")))), now).unwrap();
+    let tomorrow = s.create(None, task("내일", Some(Due::day(d("2026-12-04")))), now).unwrap();
+    let midnight = s.create(None, task("자정", Some(Due::at(d("2026-12-04"), 0, 0))), now).unwrap();
+    s.create(None, task("다음주", Some(Due::day(d("2026-12-08")))), now).unwrap();
+    s.create(None, task("내년", Some(Due::day(d("2027-01-15")))), now).unwrap();
+    s.create(None, task("마감 없음", None), now).unwrap();
+    let ids = |s: &Store, g: &crate::views::Group| g.rows.iter().map(|r| s.task_of(*r).unwrap().id.clone()).collect::<Vec<_>>();
+    let g = s.view(View::Today, now, 0);
+    assert_eq!(g[0].head, Head::Overdue);
+    assert_eq!(ids(&s, &g[0]), vec![past_time.clone(), yesterday.clone()]);
+    assert_eq!(g[1].head, Head::Today);
+    // Star first, timed by time, then hand order (newest on top).
+    assert_eq!(ids(&s, &g[1]), vec![starred, later, today_untimed]);
+    // Overdue: oldest first.
+    assert_eq!(ids(&s, &s.view(View::Overdue, now, 0)[0]), vec![yesterday.clone(), past_time]);
+    // Upcoming (Thursday 12/3, weeks from Monday): tomorrow, this week, next week, months.
+    let g = s.view(View::Upcoming, now, 0);
+    let heads: Vec<Head> = g.iter().map(|x| x.head.clone()).collect();
+    assert_eq!(heads, vec![Head::Tomorrow, Head::NextWeek, Head::Month(2027, 1)]);
+    assert_eq!(ids(&s, &g[0]), vec![midnight.clone(), tomorrow.clone()]);
+    // At midnight "tomorrow" becomes today; 00:00 is due right then.
+    let g = s.view(View::Today, at("2026-12-04", 0, 0), 0);
+    assert!(ids(&s, g.iter().find(|x| x.head == Head::Today).unwrap()).contains(&midnight));
+    let g = s.view(View::Today, at("2026-12-04", 0, 1), 0);
+    assert!(ids(&s, g.iter().find(|x| x.head == Head::Overdue).unwrap()).contains(&midnight));
+    // The same floating dues in New York, at the same instant (12/2 23:00 there).
+    s.zone = Zone::named("America/New_York").unwrap();
+    let g = s.view(View::Today, now, 0);
+    let all: Vec<String> = g.iter().flat_map(|x| ids(&s, x)).collect();
+    assert_eq!(all, vec![yesterday]);
+    // A week starting on Sunday moves 12/8 (Tue) into next week either way; 12/6 (Sun) differs.
+    s.zone = seoul();
+    let sun = s.create(None, task("일요일", Some(Due::day(d("2026-12-06")))), now).unwrap();
+    let g = s.view(View::Upcoming, now, 0);
+    assert!(ids(&s, g.iter().find(|x| x.head == Head::ThisWeek).unwrap()).contains(&sun));
+    let g = s.view(View::Upcoming, now, 6);
+    assert!(ids(&s, g.iter().find(|x| x.head == Head::NextWeek).unwrap()).contains(&sun));
+    assert_eq!(s.counts(now), (5, 2));
+}
+
+#[test]
+fn hand_order_and_moves() {
+    let (_t, r) = tmp();
+    let mut s = open(&r);
+    let now = at(T0, 9, 0);
+    let a = s.create(None, task("a", None), now).unwrap();
+    let b = s.create(None, task("b", None), now).unwrap();
+    let c = s.create(None, task("c", None), now).unwrap();
+    let order = |s: &Store| {
+        let g = s.view(View::All, now, 0);
+        g[0].rows.iter().map(|r| s.task_of(*r).unwrap().title.clone()).collect::<String>()
+    };
+    assert_eq!(order(&s), "cba");
+    s.reorder(&c, Place::Bottom, now).unwrap();
+    assert_eq!(order(&s), "bac");
+    s.reorder(&c, Place::Before(a.clone()), now).unwrap();
+    assert_eq!(order(&s), "bca");
+    s.reorder(&b, Place::After(a.clone()), now).unwrap();
+    assert_eq!(order(&s), "cab");
+    // Many moves into one gap: keys grow, the next write numbers again.
+    for _ in 0..30 {
+        s.reorder(&b, Place::Before(a.clone()), now).unwrap();
+        s.reorder(&a, Place::Before(b.clone()), now).unwrap();
+    }
+    assert!(open(&r).lists[0].list.items.iter().all(|t| t.order.len() <= crate::order::MAX_LEN));
+    // To another list: a tombstone stays behind.
+    let w = s.list_add("업무", None, now).unwrap();
+    s.move_to(&a, "ㅇㅁ", now).unwrap();
+    let s2 = open(&r);
+    assert_eq!(s2.list_of(&a).unwrap().id, w);
+    let src = s2.list(DEFAULT_LIST).unwrap();
+    assert!(src.gone.iter().any(|g| g.id == a && g.why == "moved" && g.to.as_deref() == Some(w.as_str())));
+    assert_ne!(s2.list(&w).unwrap().tint, src.tint);
+}
+
+#[test]
+fn a_move_cut_short_shows_one_and_is_tidied() {
+    let (_t, r) = tmp();
+    let mut s = open(&r);
+    let now = at(T0, 9, 0);
+    let id = s.create(None, task("옮길 것", None), now).unwrap();
+    let w = s.list_add("업무", None, now).unwrap();
+    // The receiver was written, the sender not (crash between): hand-made.
+    let mut src = List::parse(&fs::read_to_string(r.list_file(DEFAULT_LIST)).unwrap()).unwrap();
+    let mut dst = List::parse(&fs::read_to_string(r.list_file(&w)).unwrap()).unwrap();
+    let mut t = src.items[0].clone();
+    t.updated = "2026-12-03T09:05:00+09:00".into();
+    t.title = "옮긴 것".into();
+    dst.items.push(t);
+    src.items[0].updated = "2026-12-03T09:00:00+09:00".into();
+    fs::write(r.list_file(&w), dst.to_text()).unwrap();
+    fs::write(r.list_file(DEFAULT_LIST), src.to_text()).unwrap();
+    let before = mtimes(&r.todo);
+    let mut s = open(&r);
+    let hits: Vec<_> = s.all_tasks().filter(|(_, _, t)| t.id == id).collect();
+    assert_eq!(hits.len(), 1);
+    assert_eq!(hits[0].2.title, "옮긴 것");
+    assert_eq!(mtimes(&r.todo), before, "the read tidied");
+    // The next write tidies the old copy away.
+    s.create(None, task("x", None), now).unwrap();
+    assert!(!fs::read_to_string(r.list_file(DEFAULT_LIST)).unwrap().contains(&id));
+}
+
+#[test]
+fn old_finished_tasks_go_to_done_json_first() {
+    let (_t, r) = tmp();
+    let mut s = open(&r);
+    let id = s.create(None, task("끝난 일", None), at("2026-11-01", 9, 0)).unwrap();
+    s.done(&id, Expect::Any, at("2026-11-01", 10, 0)).unwrap();
+    assert!(!r.done_file(DEFAULT_LIST).exists());
+    // Eight days later, the next write moves it.
+    s.create(None, task("새 일", None), at("2026-11-09", 10, 0)).unwrap();
+    assert!(!fs::read_to_string(r.list_file(DEFAULT_LIST)).unwrap().contains(&id));
+    let df = DoneFile::parse(&fs::read_to_string(r.done_file(DEFAULT_LIST)).unwrap()).unwrap();
+    assert_eq!(df.items[0].id, id);
+    // A crash after the done file and before the list file: one visible, the finished one.
+    let mut l = List::parse(&fs::read_to_string(r.list_file(DEFAULT_LIST)).unwrap()).unwrap();
+    let mut copy = df.items[0].clone();
+    copy.done = true;
+    l.items.push(copy);
+    fs::write(r.list_file(DEFAULT_LIST), l.to_text()).unwrap();
+    let s = Store::load_all(r.clone());
+    assert_eq!(s.all_tasks().filter(|(_, _, t)| t.id == id).count(), 1);
+    assert!(matches!(s.find(&id), Some((_, At::Done(_)))));
+    // A list copy brought back later than it was finished wins (undone cut short).
+    let mut l = List::parse(&fs::read_to_string(r.list_file(DEFAULT_LIST)).unwrap()).unwrap();
+    let c = l.items.iter_mut().find(|t| t.id == id).unwrap();
+    c.done = false;
+    c.undone_at = Some("2026-11-20T10:00:00+09:00".into());
+    fs::write(r.list_file(DEFAULT_LIST), l.to_text()).unwrap();
+    let s = Store::load_all(r.clone());
+    assert!(matches!(s.find(&id), Some((_, At::Open(_)))));
+    assert!(!s.get(&id).unwrap().done);
+}
+
+#[test]
+fn undone_of_an_old_finished_task_comes_back_to_the_list() {
+    let (_t, r) = tmp();
+    let mut s = open(&r);
+    let id = s.create(None, task("오래된 일", None), at("2026-11-01", 9, 0)).unwrap();
+    s.done(&id, Expect::Any, at("2026-11-01", 10, 0)).unwrap();
+    s.create(None, task("x", None), at("2026-11-20", 10, 0)).unwrap();
+    let mut s = open(&r);
+    assert!(s.undone(&id, Expect::Any, at("2026-11-20", 11, 0)).unwrap());
+    let s = Store::load_all(r.clone());
+    assert!(matches!(s.find(&id), Some((_, At::Open(_)))));
+    assert!(s.lists[0].done.as_ref().unwrap().data.items.is_empty());
+}
+
+#[test]
+fn conflict_copies_are_reported_and_done_copies_merged() {
+    let (_t, r) = tmp();
+    let mut s = open(&r);
+    let now = at(T0, 9, 0);
+    let id = s.create(None, task("a", None), now).unwrap();
+    s.done(&id, Expect::Any, at("2026-11-01", 9, 0)).unwrap();
+    s.create(None, task("b", None), now).unwrap();
+    let lists = r.lists();
+    let text = fs::read_to_string(r.list_file(DEFAULT_LIST)).unwrap();
+    fs::write(lists.join("tasks.sync-conflict-20261203-101010-ABCDEFG.json"), &text).unwrap();
+    fs::write(lists.join("tasks-OFFICE-PC.json"), &text).unwrap();
+    fs::write(lists.join("tasks (conflict 2026-12-03).json"), &text).unwrap();
+    let extra = r#"{"v":1,"items":[{"id":"OTHER","title":"다른 PC에서 끝냄","done":true,"done_at":"2026-11-02T09:00:00+09:00"}],"history":[]}"#;
+    fs::write(lists.join("tasks.done.sync-conflict-20261203-101010-ABCDEFG.json"), extra).unwrap();
+    fs::write(lists.join("broken.json"), "{not json").unwrap();
+    let mut s = open(&r);
+    let kinds: Vec<ConflictKind> = s.conflicts.iter().map(|c| c.kind).collect();
+    assert_eq!(kinds.iter().filter(|k| **k == ConflictKind::List).count(), 3);
+    assert_eq!(kinds.iter().filter(|k| **k == ConflictKind::Done).count(), 1);
+    assert!(s.conflicts.iter().all(|c| c.list.as_deref() == Some(DEFAULT_LIST)));
+    assert_eq!(s.problems.len(), 1);
+    // The next write: the done copy is merged (the copy kept aside), the
+    // broken file becomes .bad, list copies stay until the user chooses.
+    s.create(None, task("c", None), now).unwrap();
+    let df = DoneFile::parse(&fs::read_to_string(r.done_file(DEFAULT_LIST)).unwrap()).unwrap();
+    assert!(df.items.iter().any(|t| t.id == "OTHER") && df.items.iter().any(|t| t.id == id));
+    assert_eq!(walk(&r.trash().join("conflicts")).len(), 1);
+    assert!(lists.join("broken.json.bad").exists());
+    let s = open(&r);
+    assert_eq!(s.conflicts.len(), 3);
+    assert!(s.problems.is_empty());
+}
+
+#[test]
+fn trash_keeps_30_days() {
+    let (_t, r) = tmp();
+    let mut s = open(&r);
+    let a = s.create(None, task("지울 것", None), at(T0, 9, 0)).unwrap();
+    let b = s.create(None, task("또", None), at(T0, 9, 0)).unwrap();
+    s.delete(&a, at(T0, 9, 1)).unwrap();
+    assert!(s.get(&a).is_none());
+    assert_eq!(s.trash.len(), 1);
+    s.restore(&a[..10], at(T0, 9, 2)).unwrap();
+    assert!(s.get(&a).is_some());
+    assert!(s.trash.is_empty());
+    s.delete(&a, at(T0, 9, 3)).unwrap();
+    s.delete(&b, at("2026-12-20", 9, 0)).unwrap();
+    // 31 days later: the first goes, the second stays.
+    s.create(None, task("x", None), at("2027-01-03", 9, 0)).unwrap();
+    let ids: Vec<String> = open(&r).trash.iter().map(|t| t.task.id.clone()).collect();
+    assert_eq!(ids, vec![b.clone()]);
+    // A deleted list comes back with its tasks.
+    let w = s.list_add("업무", None, at("2027-01-03", 9, 0)).unwrap();
+    let c = s.create(Some(&w), task("업무 일", None), at("2027-01-03", 9, 0)).unwrap();
+    assert_eq!(s.list_remove("업무", at("2027-01-03", 9, 1)).unwrap(), 1);
+    assert!(s.get(&c).is_none());
+    assert_eq!(s.trash_lists.len(), 1);
+    s.list_restore("업무", at("2027-01-03", 9, 2)).unwrap();
+    assert!(s.get(&c).is_some());
+    assert!(s.trash_lists.is_empty());
+}
+
+#[test]
+fn a_change_outside_in_the_lock() {
+    let (_t, r) = tmp();
+    let mut a = open(&r);
+    let now = at(T0, 9, 0);
+    let x = a.create(None, task("x", None), now).unwrap();
+    let y = a.create(None, task("y", None), now).unwrap();
+    // Another process changes x.
+    let mut b = open(&r);
+    b.edit(&x, &Change { title: Some("x2".into()), ..Change::default() }, at(T0, 9, 1)).unwrap();
+    // This store still had the old x: its edit of x is refused…
+    let e = a.edit(&x, &Change { title: Some("x3".into()), ..Change::default() }, at(T0, 9, 2));
+    assert_eq!(e, Err(WriteError::Changed(x.clone())));
+    // …and after b changes x again, an edit of y keeps b's change.
+    b.edit(&x, &Change { star: Some(true), ..Change::default() }, at(T0, 9, 3)).unwrap();
+    a.edit(&y, &Change { title: Some("y2".into()), ..Change::default() }, at(T0, 9, 4)).unwrap();
+    let s = open(&r);
+    assert_eq!(s.get(&x).unwrap().title, "x2");
+    assert!(s.get(&x).unwrap().star);
+    assert_eq!(s.get(&y).unwrap().title, "y2");
+}
+
+#[test]
+fn two_processes_adding_to_one_list_lose_nothing() {
+    let (_t, r) = tmp();
+    open(&r).create(None, task("first", None), at(T0, 9, 0)).unwrap();
+    let handles: Vec<_> = (0..4)
+        .map(|n| {
+            let r = r.clone();
+            std::thread::spawn(move || {
+                let mut s = open(&r);
+                for i in 0..6 {
+                    // A stale store each time: the write reads again in the lock.
+                    s.create(None, task(&format!("t{n}-{i}"), None), at(T0, 9, 1)).unwrap();
+                }
+            })
+        })
+        .collect();
+    for h in handles {
+        h.join().unwrap();
+    }
+    assert_eq!(open(&r).lists[0].list.items.len(), 25);
+}
+
+#[test]
+fn reminders_follow_the_contract() {
+    let (_t, r) = tmp();
+    let mut s = open(&r);
+    let due = Due::at(d(T0), 15, 0);
+    let id = s.create(None, reminded("회의 준비", due, "-10m"), at(T0, 9, 0)).unwrap();
+    let f = file_items(&r);
+    assert_eq!(f.len(), 1);
+    assert_eq!(f[0].id, format!("{id}@2026-12-03T15:00#-10m"));
+    assert_eq!(f[0].at, "2026-12-03T14:50:00+09:00");
+    let o = f[0].open.as_ref().unwrap();
+    assert_eq!((o.app.as_str(), o.id.clone()), ("todo", format!("{id}@2026-12-03T15:00")));
+    assert_eq!(f[0].actions, vec!["done", "open"]);
+    assert!(f[0].rrule.is_none());
+    let text = fs::read_to_string(rem::file(&r.reminders, "todo")).unwrap();
+    assert!(!text.contains("rrule"));
+    // Unchanged → not written.
+    assert!(!crate::reminders::sync_in(&r, at(T0, 9, 5), seoul()).unwrap());
+    // It rang and was dismissed (an ack exists; sync does not read it): the
+    // past item stays after other writes, with the same key.
+    let key = rem::ack_key("todo", &f[0].id, &f[0].at);
+    fs::create_dir_all(r.reminders.join("acks")).unwrap();
+    rem::save_acks(&r.reminders, "pc1", &[Ack { key: key.clone(), state: "dismissed".into(), when: at(T0, 14, 51), until: None }]).unwrap();
+    s.create(None, task("다른 일", None), at(T0, 14, 55)).unwrap();
+    let g = file_items(&r);
+    assert_eq!(g.len(), 1);
+    assert_eq!(rem::ack_key("todo", &g[0].id, &g[0].at), key);
+    // 24 hours later it goes.
+    crate::reminders::sync_in(&r, at("2026-12-04", 14, 51), seoul()).unwrap();
+    assert!(file_items(&r).is_empty());
+}
+
+#[test]
+fn a_past_reminder_goes_when_any_condition_breaks() {
+    let (_t, r) = tmp();
+    let now = at(T0, 9, 0);
+    let rang = at(T0, 14, 55);
+    let mut s = open(&r);
+    let due = Due::at(d(T0), 15, 0);
+    let a = s.create(None, reminded("a", due, "-10m"), now).unwrap();
+    let b = s.create(None, reminded("b", due, "-10m"), now).unwrap();
+    let c = s.create(None, reminded("c", due, "-10m"), now).unwrap();
+    let e = s.create(None, reminded("e", due, "-10m"), now).unwrap();
+    assert_eq!(file_items(&r).len(), 4);
+    s.done(&a, Expect::Due(Some(due)), rang).unwrap();
+    s.edit(&b, &Change { remind: Some(Remind::parse("-5m")), ..Change::default() }, rang).unwrap();
+    s.delete(&c, rang).unwrap();
+    s.edit(&e, &Change { due: Some(Some(Due::at(d(T0), 16, 0))), ..Change::default() }, rang).unwrap();
+    let ids: Vec<String> = file_items(&r).iter().map(|i| i.id.clone()).collect();
+    // b's -5m (14:55) is now; it was never written before its time: not written.
+    assert_eq!(ids, vec![format!("{e}@2026-12-03T16:00#-10m")]);
+    // A reminder made after its time is never written.
+    let (_t2, r2) = tmp();
+    let mut s2 = open(&r2);
+    s2.create(None, reminded("late", due, "-10m"), rang).unwrap();
+    assert!(file_items(&r2).is_empty());
+}
+
+#[test]
+fn reminders_in_dst_and_day_reminders() {
+    let (_t, r) = tmp();
+    let mut s = open(&r);
+    s.zone = Zone::named("America/New_York").unwrap();
+    let now = s.zone.wall_ms(d("2026-03-07"), 9, 0);
+    s.create(None, reminded("gap", Due::at(d("2026-03-08"), 2, 30), "0m"), now).unwrap();
+    s.create(None, reminded("day", Due::day(d("2026-03-09")), "-1d@09:00"), now).unwrap();
+    let f = file_items(&r);
+    assert_eq!(f[0].at, "2026-03-08T03:30:00-04:00");
+    assert_eq!(f[1].at, "2026-03-08T09:00:00-04:00");
+    assert!(f[1].id.ends_with("@2026-03-09#-1d@09:00"));
+}
+
+#[test]
+fn acks_apply_once() {
+    let (_t, r) = tmp();
+    let mut s = open(&r);
+    let due = Due::at(d(T0), 15, 0);
+    let rule = Rule::daily();
+    let id = s.create(None, NewTask { repeat: Some(Repeat::new(&rule, RepeatFrom::Due, None)), ..reminded("약", due, "-10m") }, at(T0, 9, 0)).unwrap();
+    let item = file_items(&r)[0].clone();
+    let key = rem::ack_key("todo", &item.id, &item.at);
+    // No Clock on this PC yet: nothing read, nothing written.
+    assert_eq!(s.apply_acks(at(T0, 15, 0)).unwrap(), 0);
+    assert!(!r.state.join("acked.json").exists());
+    fs::create_dir_all(r.state.parent().unwrap().join("clock")).unwrap();
+    fs::write(r.state.parent().unwrap().join("clock/device-id"), "pc1").unwrap();
+    // Another PC's acks are not read.
+    rem::save_acks(&r.reminders, "pc2", &[Ack { key: key.clone(), state: "done".into(), when: 1, until: None }]).unwrap();
+    assert_eq!(s.apply_acks(at(T0, 15, 0)).unwrap(), 0);
+    // This PC's: applied once (the repeat moves one step), then never again.
+    rem::save_acks(&r.reminders, "pc1", &[Ack { key: key.clone(), state: "done".into(), when: 1, until: None }]).unwrap();
+    assert_eq!(s.apply_acks(at(T0, 15, 0)).unwrap(), 1);
+    assert_eq!(s.get(&id).unwrap().due, Some(Due::at(d("2026-12-04"), 15, 0)));
+    let before = mtimes(&r.todo);
+    assert_eq!(s.apply_acks(at(T0, 15, 1)).unwrap(), 0);
+    assert_eq!(s.get(&id).unwrap().due, Some(Due::at(d("2026-12-04"), 15, 0)));
+    assert_eq!(mtimes(&r.todo), before);
+    // Clock's direct done, then the same ack: once.
+    let item = file_items(&r).into_iter().find(|i| i.id.contains("2026-12-04")).unwrap();
+    let key2 = rem::ack_key("todo", &item.id, &item.at);
+    assert!(s.done_from_clock(&item.open.as_ref().unwrap().id, Some(&key2), at("2026-12-04", 15, 0)).unwrap());
+    rem::save_acks(&r.reminders, "pc1", &[Ack { key: key.clone(), state: "done".into(), when: 1, until: None }, Ack { key: key2, state: "done".into(), when: 2, until: None }]).unwrap();
+    assert_eq!(s.apply_acks(at("2026-12-04", 15, 1)).unwrap(), 0);
+    assert_eq!(open(&r).get(&id).unwrap().due, Some(Due::at(d("2026-12-05"), 15, 0)));
+}
+
+#[test]
+fn due_between_and_links() {
+    let (_t, r) = tmp();
+    let mut s = open(&r);
+    let now = at(T0, 9, 0);
+    let rule = Rule::daily();
+    let a = s.create(None, NewTask { links: vec![crate::Link::new("day", "ev1@2026-12-03T10:00")], ..task("a", Some(Due::at(d(T0), 10, 0))) }, now).unwrap();
+    let b = s.create(None, NewTask { repeat: Some(Repeat::new(&rule, RepeatFrom::Due, None)), ..task("b", Some(Due::day(d(T0)))) }, now).unwrap();
+    let old = s.create(None, NewTask { links: vec![crate::Link::new("memo", "업무/회의.md")], ..task("old", Some(Due::day(d("2026-11-01")))) }, at("2026-11-01", 9, 0)).unwrap();
+    s.done(&old, Expect::Any, at("2026-11-01", 10, 0)).unwrap();
+    s.done(&a, Expect::Any, now).unwrap();
+    let items = s.due_between(d(T0), d("2026-12-31"));
+    // a (finished, with its done value) and b's open occurrence only.
+    assert_eq!(items.len(), 2);
+    assert!(items.iter().any(|i| i.id == a && i.done && i.time == Some((10, 0))));
+    assert!(items.iter().any(|i| i.id == b && i.recurring && !i.done && i.list.1 == "할일" && i.tint == "forest"));
+    assert_eq!(s.links_to("day", "ev1"), vec![a.clone()]);
+    // An old finished one (moved to .done.json by the writes above) needs the done files.
+    let mut s2 = open(&r);
+    assert!(s2.links_to("memo", "업무/회의.md").is_empty());
+    s2.load_done();
+    assert_eq!(s2.links_to("memo", "업무/회의.md"), vec![old.clone()]);
+    assert_eq!(s2.due_between(d("2026-11-01"), d("2026-11-01")).len(), 1);
+    // A memo folder renamed: links follow.
+    assert_eq!(s2.relink("업무", "회사", at(T0, 10, 0)).unwrap(), 1);
+    assert_eq!(Store::load_all(r.clone()).links_to("memo", "회사/회의.md"), vec![old]);
+}
+
+#[test]
+fn search_finds_titles_tags_notes_and_filters() {
+    let (_t, r) = tmp();
+    let mut s = open(&r);
+    let now = at(T0, 9, 0);
+    let w = s.list_add("업무", None, now).unwrap();
+    let a = s.create(Some(&w), NewTask { tags: vec!["보고".into()], star: true, ..task("주간 보고서", Some(Due::day(d("2026-12-01")))) }, now).unwrap();
+    let b = s.create(None, NewTask { note: "보고서 그림 넣기".into(), ..task("그림", None) }, now).unwrap();
+    let c = s.create(None, task("보고 끝", None), now).unwrap();
+    s.done(&c, Expect::Any, now).unwrap();
+    let ids = |q: &str| s.search(q, now).iter().map(|h| s.task_of(h.row).unwrap().id.clone()).collect::<Vec<_>>();
+    assert_eq!(ids("보고"), vec![a.clone(), b.clone(), c.clone()]);
+    assert_eq!(ids("ㅈㄱ"), vec![a.clone()]);
+    assert_eq!(ids("@ㅇㅁ"), vec![a.clone()]);
+    assert_eq!(ids("#보고 !"), vec![a.clone()]);
+    assert_eq!(ids("지남"), vec![a]);
+    assert_eq!(ids("완료"), vec![c]);
+    assert!(ids("@없는목록").is_empty());
+}
+
+#[test]
+fn quick_add_with_a_new_list() {
+    let (_t, r) = tmp();
+    let mut s = open(&r);
+    let now = at(T0, 10, 0);
+    let names: Vec<(String, String)> = Vec::new();
+    let q = crate::quick::parse("보고서 내일 3시 @업무 #보고", s.zone.civil(now), &names, None, &[]);
+    let list = match q.list.unwrap() {
+        crate::quick::ListPick::New(n) => s.list_add(&n, None, now).unwrap(),
+        crate::quick::ListPick::Existing(id) => id,
+    };
+    let id = s.create(Some(&list), NewTask { title: q.title, due: q.due, tags: q.tags, star: q.star, ..NewTask::default() }, now).unwrap();
+    let t = open(&r).get(&id).cloned().unwrap();
+    assert_eq!(t.title, "보고서");
+    assert_eq!(t.due, Some(Due::at(d("2026-12-04"), 15, 0)));
+    assert_eq!(open(&r).list_of(&id).unwrap().name, "업무");
+}
+
+/// 5,000 tasks over 50 lists: load < 30 ms, one write < 10 ms (release).
+/// `cargo test -p glasslet-todo-core --release -- --ignored --nocapture perf`
+#[test]
+#[ignore]
+fn perf() {
+    let (_t, r) = tmp();
+    fs::create_dir_all(r.lists()).unwrap();
+    for l in 0..50 {
+        let id = format!("L{l:02}");
+        let mut list = List { v: 1, id: id.clone(), name: format!("목록 {l}"), tint: "forest".into(), order: crate::order::spread(50)[l].clone(), updated: "2026-12-01T09:00:00+09:00".into(), ..List::default() };
+        let keys = crate::order::spread(100);
+        for (i, key) in keys.iter().enumerate() {
+            list.items.push(crate::Task {
+                id: glasslet_shell::id::new_at(1_700_000_000_000 + (l * 100 + i) as i64),
+                title: format!("할일 {l}-{i} 보고서 정리"),
+                note: "- [ ] 하나\n- [ ] 둘".into(),
+                due: Some(Due::at(d(T0).add_days((i % 40) as i64 - 10), 14, 0)),
+                remind: if i % 5 == 0 { Remind::parse("-10m") } else { None },
+                tags: vec!["업무".into()],
+                order: key.clone(),
+                created: "2026-12-01T09:00:00+09:00".into(),
+                updated: "2026-12-01T09:00:00+09:00".into(),
+                ..crate::Task::default()
+            });
+        }
+        fs::write(r.list_file(&id), list.to_text()).unwrap();
+    }
+    let t = std::time::Instant::now();
+    let mut s = open(&r);
+    let load = t.elapsed();
+    assert_eq!(s.all_tasks().count(), 5000);
+    let now = at(T0, 9, 0);
+    let t = std::time::Instant::now();
+    let _ = s.view(View::Today, now, 0);
+    let view = t.elapsed();
+    let t = std::time::Instant::now();
+    let _ = s.search("ㅂㄱㅅ", now);
+    let search = t.elapsed();
+    s.create(Some("L00"), task("warm", None), now).unwrap();
+    let t = std::time::Instant::now();
+    s.create(Some("L01"), task("새 일", None), now).unwrap();
+    let write = t.elapsed();
+    let t = std::time::Instant::now();
+    let _ = s.due_between(d(T0), d("2026-12-31"));
+    let due = t.elapsed();
+    let t = std::time::Instant::now();
+    let _ = s.links_to("memo", "x");
+    let links = t.elapsed();
+    let t = std::time::Instant::now();
+    let _ = crate::reminders::items(&s, now, &[]);
+    let rem_items = t.elapsed();
+    let t = std::time::Instant::now();
+    let _ = crate::reminders::sync_in(&r, now, seoul());
+    let sync = t.elapsed();
+    eprintln!("reminder items {rem_items:?} · sync (load + compare) {sync:?}");
+    eprintln!("load {load:?} · today view {view:?} · search {search:?} · write {write:?} · due_between {due:?} · links_to {links:?}");
+}

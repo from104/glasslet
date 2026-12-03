@@ -209,7 +209,7 @@ Every button, with a ring	모든 버튼, 테두리로 표시
 Open a list first (G)	목록을 먼저 여세요 (G)
 This list…	이 목록…
 Done; next on {}	끝냈어요. 다음은 {}
-It changed outside while you typed. OK keeps what you typed; Cancel shows the new text.	쓰는 사이 밖에서 바뀌었어요. 확인은 쓴 글을 지키고, 취소는 새 글을 보여 줘요.
+It changed outside while you typed. Yes keeps what you typed; No shows the new text.	쓰는 사이 밖에서 바뀌었어요. 예는 쓴 글을 지키고, 아니요는 새 글을 보여 줘요.
 No finished tasks	끝낸 할일이 없어요
 The repeat is back at that date	반복을 그 회차로 되돌렸어요
 This task changed outside	이 할일이 밖에서 바뀌었어요

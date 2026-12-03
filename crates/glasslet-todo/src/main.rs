@@ -82,6 +82,8 @@ pub struct Linger {
 
 thread_local! {
     static LINGER_SEQ: Cell<u64> = const { Cell::new(0) };
+    /// A menu's choice is running: the menu just closed in this same turn.
+    static IN_CHOSE: Cell<bool> = const { Cell::new(false) };
 }
 
 pub struct App {
@@ -108,6 +110,8 @@ pub struct App {
     pub fresh: HashSet<String>,
     pub done_open: Vec<String>,
     pub moving: Option<String>,
+    /// Where the moving task was when V started (Esc puts it back).
+    pub move_start: Option<Place>,
     pub detail: Option<String>,
     pub detail_dirty: HashSet<String>,
     pub detail_timer: Rc<slint::Timer>,
@@ -379,10 +383,11 @@ enum Fail {
 /// Runs ops as one undo step (extra inverse ops come first in the undo).
 /// A write that cannot reach the disk is kept and retried ("저장 안 됨").
 fn apply(app: &Shared, ops: Vec<Op>, extra_undo: Vec<Op>) -> bool {
-    apply_r(app, ops, extra_undo).is_ok()
+    apply_r(app, ops, extra_undo, false).is_ok()
 }
 
-fn apply_r(app: &Shared, ops: Vec<Op>, extra_undo: Vec<Op>) -> Result<(), Fail> {
+/// `asks`: the caller asks about an outside change itself (no toast for it).
+fn apply_r(app: &Shared, ops: Vec<Op>, extra_undo: Vec<Op>, asks: bool) -> Result<(), Fail> {
     // Writes that wait go first: a newer one must not land before them
     // and then be overwritten by the retry.
     if !app.borrow().pending.is_empty() {
@@ -416,8 +421,10 @@ fn apply_r(app: &Shared, ops: Vec<Op>, extra_undo: Vec<Op>) -> Result<(), Fail> 
                     break;
                 }
                 Err(e) => {
-                    let m = werr(&e);
-                    a.toast(&m, 1, "");
+                    if !(asks && matches!(e, WriteError::Changed(_))) {
+                        let m = werr(&e);
+                        a.toast(&m, 1, "");
+                    }
                     r = Err(Fail::Refused(e));
                     break;
                 }
@@ -645,6 +652,9 @@ fn step_cursor(app: &Shared, n: i32, extend: bool) -> bool {
 
 fn go(app: &Shared, to: Where) {
     flush_detail(app);
+    if app.borrow().moving.is_some() {
+        end_move(app);
+    }
     {
         let mut a = app.borrow_mut();
         a.search = None;
@@ -864,7 +874,16 @@ fn shift_order(app: &Shared, n: i32) -> bool {
         (id, same[j as usize].clone(), n < 0)
     };
     let place = if up { Place::Before(other) } else { Place::After(other) };
+    let moving = app.borrow().moving.is_some();
+    let before = app.borrow().undo.len();
     apply(app, vec![Op::Order(id.clone(), place)], vec![]);
+    if moving {
+        // V makes one undo step when it ends, not one per arrow.
+        let mut a = app.borrow_mut();
+        if a.undo.len() > before {
+            a.undo.pop();
+        }
+    }
     view::refresh(app);
     view::keep_in_view(app);
     true
@@ -881,9 +900,14 @@ fn start_move(app: &Shared) -> bool {
         app.borrow_mut().toast(t("Date views cannot be reordered"), 0, "");
         return true;
     }
+    // A finished task has no hand order to move in.
+    if app.borrow().store.get(&id).is_none_or(|t0| t0.done) {
+        return false;
+    }
     {
         let mut a = app.borrow_mut();
         let title = a.store.get(&id).map(|t0| t0.title.clone()).unwrap_or_default();
+        a.move_start = place_now(&a.store, &id);
         a.moving = Some(id);
         a.ui.set_moving_text(tf("Moving “{}”: ↑ ↓, then Enter or Esc", &[&title]).into());
     }
@@ -892,12 +916,41 @@ fn start_move(app: &Shared) -> bool {
     true
 }
 
+/// V ends: where the task is now stays, as one undo step.
 fn end_move(app: &Shared) {
     {
         let mut a = app.borrow_mut();
-        a.moving = None;
+        let id = a.moving.take();
+        let start = a.move_start.take();
+        if let (Some(id), Some(start)) = (id, start) {
+            let now = place_now(&a.store, &id);
+            if let Some(now) = now.filter(|p| *p != start) {
+                a.push_step(Step { undo: vec![Op::Order(id.clone(), start)], redo: vec![Op::Order(id, now)] });
+            }
+        }
         a.ui.set_moving_text(SharedString::new());
     }
+    view::mark(app);
+    view::render(app);
+}
+
+fn cancel_move(app: &Shared) {
+    let back = {
+        let mut a = app.borrow_mut();
+        let id = a.moving.take();
+        let start = a.move_start.take();
+        a.ui.set_moving_text(SharedString::new());
+        id.zip(start).filter(|(id, start)| place_now(&a.store, id).as_ref() != Some(start))
+    };
+    if let Some((id, start)) = back {
+        let before = app.borrow().undo.len();
+        apply(app, vec![Op::Order(id, start)], vec![]);
+        let mut a = app.borrow_mut();
+        if a.undo.len() > before {
+            a.undo.pop();
+        }
+    }
+    view::refresh(app);
     view::mark(app);
     view::render(app);
 }
@@ -1054,7 +1107,7 @@ fn flush_detail(app: &Shared) {
         return;
     }
     let fields: Vec<&str> = [("title", ch.title.is_some()), ("note", ch.note.is_some()), ("tags", ch.tags.is_some())].into_iter().filter(|x| x.1).map(|x| x.0).collect();
-    let r = apply_r(app, vec![Op::Edit(id.clone(), ch)], vec![]);
+    let r = apply_r(app, vec![Op::Edit(id.clone(), ch)], vec![], true);
     if let Err(f) = r {
         // What was typed stays in the fields (a reload must not overwrite it).
         let mut a = app.borrow_mut();
@@ -1063,7 +1116,7 @@ fn flush_detail(app: &Shared) {
             // Changed outside while typing: never overwrite, ask (§7).
             a.confirm = format!("detail:{id}");
             a.ui.set_confirm_title(t("This task changed outside").into());
-            a.ui.set_confirm_text(t("It changed outside while you typed. OK keeps what you typed; Cancel shows the new text.").into());
+            a.ui.set_confirm_text(t("It changed outside while you typed. Yes keeps what you typed; No shows the new text.").into());
             a.ui.set_confirm_danger(false);
             a.ui.set_confirm_yes(true);
             let c = a.confirm.clone();
@@ -1258,12 +1311,26 @@ fn show_popup(app: &Shared, kind: &str, id: &str, items: Vec<MenuEntry>, at: Opt
         let y = a.cursor.as_deref().and_then(|c| view::place_of(&a, c)).map(|(y, _)| y + a.ui.get_list_y() + 120.0).unwrap_or(120.0);
         (a.ui.window().size().to_logical(a.ui.window().scale_factor()).width * 0.3 + 200.0, y)
     });
+    // A cursor row scrolled above the list would put the menu off the top.
+    let y = y.max(44.0);
     a.ui.set_menu_open(false);
     a.ui.set_glass_open(false);
     a.ui.set_popup_items(model(items));
     a.ui.set_popup_x(x);
     a.ui.set_popup_y(y);
-    a.ui.set_popup_open(true);
+    if IN_CHOSE.with(|c| c.get()) {
+        // A sub-menu from a menu's choice: open = false → true in one turn
+        // would not count as a change, so the menu would get no focus and
+        // keep the old highlight. Open it on the next turn.
+        let w = a.ui.as_weak();
+        slint::Timer::single_shot(Duration::from_millis(16), move || {
+            if let Some(ui) = w.upgrade() {
+                ui.set_popup_open(true);
+            }
+        });
+    } else {
+        a.ui.set_popup_open(true);
+    }
 }
 
 fn row_menu(app: &Shared, at: Option<(f32, f32)>) {
@@ -1464,6 +1531,10 @@ fn start_list_edit(app: &Shared, l: &str) {
     let mut a = app.borrow_mut();
     let name = if l == "+new" { String::new() } else { a.store.list(l).map(|x| x.name.clone()).unwrap_or_default() };
     a.side_edit = l.to_string();
+    // Five views, the LISTS heading, then the lists (as view::side lays them).
+    if let Some(i) = a.store.list_index(l) {
+        a.ui.set_side_edit_y(5.0 * 32.0 + 26.0 + i as f32 * 32.0);
+    }
     a.ui.set_side_edit_text(name.into());
     a.ui.set_side_edit_id(if l == "+new" { "+new".into() } else { format!("l:{l}").into() });
 }
@@ -1772,7 +1843,14 @@ fn key(app: &Shared, k: &str) -> bool {
             "down" | "alt-down" => {
                 shift_order(app, 1);
             }
-            "enter" | "move-end" | "v" | "escape" => end_move(app),
+            "enter" | "v" => end_move(app),
+            // Esc: back where it was (§10.7).
+            "move-end" | "escape" => cancel_move(app),
+            // Help and settings still open (the move ends where it is).
+            "help" | "settings" => {
+                end_move(app);
+                return key(app, k);
+            }
             _ => {}
         }
         return true;
@@ -2293,7 +2371,11 @@ fn wire(app: &Shared) {
         }
     });
     on!(on_tk_key, |app, k| { tk_key(&app, &k) });
-    on!(on_popup_chose, |app, c| { popup_chose(&app, &c) });
+    on!(on_popup_chose, |app, c| {
+        IN_CHOSE.with(|x| x.set(true));
+        popup_chose(&app, &c);
+        IN_CHOSE.with(|x| x.set(false));
+    });
     on!(on_setting, |app, id| { pages::setting(&app, &id) });
     on!(on_trash_act, |app, a0, id| { pages::trash_act(&app, &a0, &id) });
     on!(on_toast_action, |app, id, a0| {
@@ -2446,6 +2528,7 @@ fn main() -> Result<(), slint::PlatformError> {
             fresh: HashSet::new(),
             done_open: vs.done_open,
             moving: None,
+            move_start: None,
             detail: None,
             detail_dirty: HashSet::new(),
             detail_timer: Rc::new(slint::Timer::default()),

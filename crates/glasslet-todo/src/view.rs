@@ -193,6 +193,12 @@ fn row_built(app: &App, r: Row, today: Date, now: i64) -> Option<Built> {
 }
 
 /// Every row of what the window shows now (before lingering rows).
+/// What a conflict copy belongs to: its list's name, else the file's name
+/// (a trash or unknown copy).
+pub fn conflict_name(app: &App, list: Option<&str>, file: &std::path::Path) -> String {
+    list.and_then(|l| app.store.list(l)).map(|l| l.name.clone()).unwrap_or_else(|| file.file_name().map(|f| f.to_string_lossy().into_owned()).unwrap_or_default())
+}
+
 pub fn build(app: &mut App) -> Vec<Built> {
     let now = crate::now_ms();
     let today = today(app);
@@ -208,7 +214,7 @@ pub fn build(app: &mut App) -> Vec<Built> {
             _ => false,
         })
         .map(|c| {
-            let name = c.list.as_deref().and_then(|l| app.store.list(l)).map(|l| l.name.clone()).unwrap_or_default();
+            let name = conflict_name(app, c.list.as_deref(), &c.file);
             (c.file.display().to_string(), tf("{}: a sync conflict copy waits (this list shows this PC's version)", &[&name]))
         })
         .collect();
@@ -248,11 +254,8 @@ pub fn build(app: &mut App) -> Vec<Built> {
         }
         Where::List(id) => {
             let open_done = app.done_open.contains(&id);
-            if open_done && let Some(li) = app.store.list_index(&id) {
-                if app.store.lists[li].done.is_none() {
-                    app.store.load_done();
-                }
-            }
+            // Older finished tasks count while the group is folded too.
+            app.store.ensure_done_of(&id);
             let (open, done) = app.store.list_rows(&id);
             for r in open {
                 if let Some(b) = row_built(app, r, today, now) {

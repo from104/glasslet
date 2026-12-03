@@ -131,6 +131,10 @@ pub struct App {
     pub retry_at: i64,
     pub mover: Mover,
     pub last_day: Date,
+    /// Conflict copies already told in a toast (a new one is told while running).
+    pub told_conflicts: HashSet<PathBuf>,
+    /// Public holidays (red in the date picker, CONTRACT §6), with Clock's overrides.
+    pub holidays: glasslet_cal_core::holidays::Holidays,
     /// The last beat's time: a timed due passed since then turns overdue.
     pub last_beat: i64,
     pub slide_seq: i32,
@@ -1190,7 +1194,7 @@ fn dp_fill(app: &Shared, cursor_on: Option<Date>) {
             dim: d.m != m,
             today: *d == today,
             picked: Some(*d) == picked,
-            kind: if d.weekday() == 6 { 2 } else if d.weekday() == 5 { 1 } else { 0 },
+            kind: if d.weekday() == 6 || a.holidays.is_holiday(*d) { 2 } else if d.weekday() == 5 { 1 } else { 0 },
             lunar: SharedString::new(),
             spoken: view::date_text(*d, today, "ymd").into(),
         })
@@ -2104,10 +2108,30 @@ fn reload_if_changed(app: &Shared) {
     }
     flush_detail(app);
     app.borrow_mut().store.reload();
+    tell_conflicts(app);
     view::refresh(app);
     view::fill_detail(app);
     if app.borrow().ui.get_page() == "trash" {
         pages::trash_rows(app);
+    }
+}
+
+/// A toast for sync conflict copies not told yet (at start and when one
+/// arrives while running, CONTRACT §10.1).
+fn tell_conflicts(app: &Shared) {
+    let names: Vec<String> = {
+        let mut a = app.borrow_mut();
+        let new: Vec<(Option<String>, PathBuf)> = a.store.conflicts.iter().filter(|c| !a.told_conflicts.contains(&c.file)).map(|c| (c.list.clone(), c.file.clone())).collect();
+        let mut n = Vec::new();
+        for (l, f) in new {
+            n.push(view::conflict_name(&a, l.as_deref(), &f));
+            a.told_conflicts.insert(f);
+        }
+        n.dedup();
+        n
+    };
+    if !names.is_empty() {
+        app.borrow_mut().toast(&tf("Sync conflict in {} (marked !)", &[&names.join(", ")]), 2, "");
     }
 }
 
@@ -2548,6 +2572,8 @@ fn main() -> Result<(), slint::PlatformError> {
             retry_at: 0,
             mover: Mover::default(),
             last_day: today,
+            told_conflicts: HashSet::new(),
+            holidays: std::fs::read_to_string(glasslet_shell::paths::data_root().unwrap_or_default().join("clock/holidays.json")).ok().and_then(|t| glasslet_cal_core::holidays::Holidays::with_overrides(&t).ok()).unwrap_or_else(glasslet_cal_core::holidays::Holidays::builtin),
             last_beat: now_ms(),
             slide_seq: 0,
             quick_alt: None,
@@ -2557,16 +2583,7 @@ fn main() -> Result<(), slint::PlatformError> {
     });
     wire(&app);
     words(&app);
-    let conflicts = app.borrow().store.conflicts.len();
-    if conflicts > 0 {
-        let names: Vec<String> = {
-            let a = app.borrow();
-            let mut n: Vec<String> = a.store.conflicts.iter().filter_map(|c| c.list.as_deref().and_then(|l| a.store.list(l)).map(|l| l.name.clone())).collect();
-            n.dedup();
-            n
-        };
-        app.borrow_mut().toast(&tf("Sync conflict in {} (marked !)", &[&names.join(", ")]), 2, "");
-    }
+    tell_conflicts(&app);
     let problems = app.borrow().store.problems.len();
     if problems > 0 {
         app.borrow_mut().toast(&tf("{} files could not be read (glasslet-cli todo doctor)", &[&problems.to_string()]), 1, "");

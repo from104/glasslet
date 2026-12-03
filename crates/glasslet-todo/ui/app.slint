@@ -392,37 +392,40 @@ export component TodoWindow inherits Window {
                     }
                 }
 
-                // The narrow window has no side bar: the list name is typed here.
-                Rectangle {
-                    height: root.narrow && root.side-edit-id != "" ? 32px : 0px;
-                    visible: self.height > 0;
-                    border-radius: 9px;
-                    background: Look.well(0.2);
-                    border-width: 1px;
-                    border-color: root.tint.accent.with-alpha(0.8);
-                    narrow-field := TextInput {
-                        x: 10px;
-                        width: parent.width - 20px;
-                        text <=> root.side-edit-text;
-                        font-size: 13px;
-                        color: Look.fg;
-                        single-line: true;
-                        vertical-alignment: center;
-                        accessible-label: @tr("List name");
-                        accepted => { root.side-edit-done(true); keys.focus(); }
-                        key-pressed(e) => {
-                            if (e.text == Key.Escape) { root.side-edit-done(false); keys.focus(); return accept; }
-                            reject
-                        }
-                    }
-                }
-
                 body := Rectangle {
                   vertical-stretch: 1;
                   // A page covers the list: the list fades out under it.
                   opacity: root.page == "" ? 1 : 0;
                   animate opacity { duration: Motion.pop; }
                   visible: self.opacity > 0.01;
+                  // The narrow window has no side bar: the list name is typed here.
+                  Rectangle {
+                      // Over the top of the list area (not in the column: no gap when hidden).
+                      y: 0;
+                      z: 10;
+                      height: 32px;
+                      visible: root.narrow && root.side-edit-id != "";
+                      border-radius: 9px;
+                      // Opaque like a pop-up: the quick-add field under it must not show through.
+                      background: @linear-gradient(160deg, Look.paper(root.tint.top, root.tint.note).with-alpha(0.97) 0%, Look.paper(root.tint.bottom, root.tint.note.darker(0.04)).with-alpha(0.97) 100%);
+                      border-width: 1px;
+                      border-color: root.tint.accent.with-alpha(0.8);
+                      narrow-field := TextInput {
+                          x: 10px;
+                          width: parent.width - 20px;
+                          text <=> root.side-edit-text;
+                          font-size: 13px;
+                          color: Look.fg;
+                          single-line: true;
+                          vertical-alignment: center;
+                          accessible-label: @tr("List name");
+                          accepted => { root.side-edit-done(true); keys.focus(); }
+                          key-pressed(e) => {
+                              if (e.text == Key.Escape) { root.side-edit-done(false); keys.focus(); return accept; }
+                              reject
+                          }
+                      }
+                  }
                   HorizontalLayout {
                     spacing: 8px;
 
@@ -662,7 +665,7 @@ export component TodoWindow inherits Window {
                 border-width: 1px;
                 border-color: Look.edge;
                 drop-shadow-blur: as-panel ? 0px : 12px;
-                drop-shadow-color: #00000040;
+                drop-shadow-color: Look.light ? #0000001f : #00000040;
                 TouchArea {}
                 Flickable {
                     content-height: dl.preferred-height + 20px;
@@ -673,9 +676,10 @@ export component TodoWindow inherits Window {
                         HorizontalLayout {
                             height: 30px;
                             spacing: 6px;
-                            RoundButton { icon: Icons.back; spoken: @tr("Back") + " (Esc)"; clicked => { root.detail-act("close"); } }
+                            RoundButton { tab: true; icon: Icons.back; spoken: @tr("Back") + " (Esc)"; clicked => { root.detail-act("close"); } }
                             Text { horizontal-stretch: 1; text: @tr("Details"); font-size: 12px; font-weight: 600; letter-spacing: 1px; color: Look.fg.with-alpha(0.6); vertical-alignment: center; }
                             RoundButton {
+                                tab: true;
                                 icon: root.d-star ? Icons.star : Icons.star-border;
                                 spoken: (root.d-star ? @tr("Starred") : @tr("Star")) + " (S)";
                                 tone: root.d-star ? Look.mark : Look.fg.with-alpha(0.75);
@@ -704,6 +708,7 @@ export component TodoWindow inherits Window {
                                     Icon { x: 2px; y: 2px; width: 14px; height: 14px; d: Icons.check; fill: Look.on-solid; opacity: root.d-done ? 1 : 0; animate opacity { duration: Motion.press; } }
                                 }
                                 TouchArea { mouse-cursor: pointer; clicked => { root.detail-act("check"); } }
+                                KeyFocus { radius: 9px; press => { root.detail-act("check"); } }
                             }
                             d-title-field := FieldBox {
                                 horizontal-stretch: 1;
@@ -860,7 +865,7 @@ export component TodoWindow inherits Window {
                 border-width: 1px;
                 border-color: Look.edge;
                 drop-shadow-blur: 14px;
-                drop-shadow-color: #00000050;
+                drop-shadow-color: Look.light ? #00000026 : #00000050;
                 TouchArea {}
                 tk-keys := FocusScope {
                     key-pressed(e) => {

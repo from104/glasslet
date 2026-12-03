@@ -189,7 +189,7 @@ export component SettingsPage inherits Rectangle {
                             Icon { x: parent.width - 26px; y: 7px; width: 18px; height: 18px; fill: Look.fg.with-alpha(0.702); d: r.id == "tint" ? Icons.list : Icons.loop; }
                         }
                         // A long value (an error, a path) is cut short, never widening the page.
-                        if r.kind == 5: Text { text: r.value; color: Look.fg.with-alpha(0.702); font-size: 14px; vertical-alignment: center; horizontal-alignment: right; overflow: elide; min-width: 40px; max-width: root.width * 0.62; }
+                        if r.kind == 5: Text { text: r.value; color: Look.fg.with-alpha(0.702); font-size: 14px; vertical-alignment: center; horizontal-alignment: right; overflow: elide; min-width: 40px; horizontal-stretch: 0; }
                     }
                 }
                 if r.kind == 3: VerticalLayout {

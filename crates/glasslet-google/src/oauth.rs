@@ -30,7 +30,13 @@ pub fn load_client(config_root: &Path) -> Result<Client, String> {
 pub fn save_client(config_root: &Path, text: &str) -> Result<Client, String> {
     let c = Client::parse(text)?;
     std::fs::create_dir_all(config_root).map_err(|e| e.to_string())?;
-    glasslet_shell::paths::write_atomic(&config_root.join("google-client.json"), text).map_err(|e| e.to_string())?;
+    let f = config_root.join("google-client.json");
+    glasslet_shell::paths::write_atomic(&f, text).map_err(|e| e.to_string())?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = std::fs::set_permissions(&f, std::fs::Permissions::from_mode(0o600));
+    }
     Ok(c)
 }
 
@@ -116,12 +122,19 @@ pub fn verifier() -> String {
     base64url(&b)
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Default, PartialEq, Eq)]
 pub struct Tokens {
     pub access: String,
     pub refresh: String,
     /// When the access token stops working (ms).
     pub expires: i64,
+}
+
+impl std::fmt::Debug for Tokens {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        // Never a token in a log or a panic message.
+        f.debug_struct("Tokens").field("access", &"…").field("refresh", &"…").field("expires", &self.expires).finish()
+    }
 }
 
 fn tokens_from(v: &Value, now: i64, old_refresh: &str) -> Result<Tokens, NetError> {
@@ -211,6 +224,10 @@ pub fn refresh(t: &dyn Transport, c: &Client, refresh: &str, now: i64) -> Result
     let r = t.send("POST", &c.token_uri, &[("Content-Type".into(), "application/x-www-form-urlencoded".into())], Some(&body))?;
     if r.status == 400 || r.status == 401 {
         return Err(NetError::Auth("Google sign-in expired; sign in again".into()));
+    }
+    // Google busy or down: try later, the sign-in is fine.
+    if !r.ok() {
+        return Err(NetError::Status(r.status, r.body.chars().take(200).collect()));
     }
     let v: Value = serde_json::from_str(&r.body).map_err(|e| NetError::Parse(e.to_string()))?;
     tokens_from(&v, now, refresh)

@@ -33,12 +33,18 @@ fn data_root(p: &Paths) -> PathBuf {
 
 pub fn run(args: &[String], opts: &GlobalOpts) -> CliResult<()> {
     match args.first().map(String::as_str) {
+        Some("sync") if args.get(1).is_some_and(|a| matches!(a.as_str(), "-h" | "--help" | "help")) => {
+            println!("{HELP}");
+            Ok(())
+        }
         Some("sync") => sync(&args[1..], opts),
         None | Some("-h") | Some("--help") | Some("help") => {
             println!("{HELP}");
             Ok(())
         }
-        Some(other) => Err(CliError::usage(format!("memo sync … (other memo commands are planned), not {other}"))),
+        // The other memo commands are planned (SUITE-PLAN): a runtime error,
+        // as before, not a usage one.
+        Some(other) => Err(CliError::err(format!("'memo {other}' is not yet implemented (planned in Glasslet Suite); memo sync is here"))),
     }
 }
 
@@ -68,7 +74,8 @@ fn sync(args: &[String], opts: &GlobalOpts) -> CliResult<()> {
             }
             print_out(opts, &json!({"v": 1, "root": root, "report": report_json(&r)}), &plain);
             if let Some(b) = &r.blocked {
-                return Err(CliError { code: 3, message: format!("stopped: {b} (run again with --allow-deletes to go on)") });
+                let hint = if r.can_allow { " (run again with --allow-deletes to go on)" } else { "" };
+                return Err(CliError { code: 3, message: format!("stopped: {b}{hint}") });
             }
             if r.auth {
                 return Err(CliError::err("Google sign-in no longer works; run `glasslet-cli memo sync google` again"));

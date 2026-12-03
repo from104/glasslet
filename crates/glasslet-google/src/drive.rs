@@ -73,7 +73,9 @@ impl<'t> Drive<'t> {
     }
 
     fn bearer(&mut self) -> Result<String, NetError> {
-        self.auth.bearer(self.t, self.now)
+        // The clock now, not when the run began (a long run outlives a token).
+        let now = self.now.max(glasslet_shell::time::now_ms());
+        self.auth.bearer(self.t, now)
     }
 
     /// One call; any status but 2xx is an error (401/403 auth, else Status).
@@ -86,18 +88,13 @@ impl<'t> Drive<'t> {
         if r.ok() {
             return Ok(r.body);
         }
-        let reason = serde_json::from_str::<Value>(&r.body)
-            .ok()
-            .and_then(|v| v.pointer("/error/message").and_then(Value::as_str).map(str::to_string))
-            .unwrap_or_else(|| r.body.chars().take(200).collect());
-        // 403 is also Drive's rate limit and "API not enabled": only a
-        // plain refusal counts as a sign-in problem.
-        let rate = reason.contains("ate limit") || reason.contains("quota");
-        Err(match r.status {
-            401 => NetError::Auth(reason),
-            403 if !rate => NetError::Auth(reason),
-            s => NetError::Status(s, reason),
-        })
+        let v = serde_json::from_str::<Value>(&r.body).ok();
+        let message = v.as_ref().and_then(|v| v.pointer("/error/message").and_then(Value::as_str).map(str::to_string)).unwrap_or_else(|| r.body.chars().take(200).collect());
+        let reason = v.as_ref().and_then(|v| v.pointer("/error/errors/0/reason").and_then(Value::as_str)).unwrap_or("");
+        // 403 is also Drive's rate limits, quotas and "API not enabled": only
+        // a refused permission is a sign-in problem (that pauses the sync).
+        let auth = r.status == 401 || (r.status == 403 && matches!(reason, "insufficientPermissions" | "authError" | "appNotAuthorizedToFile"));
+        Err(if auth { NetError::Auth(message) } else { NetError::Status(r.status, if reason.is_empty() { message } else { format!("{message} ({reason})") }) })
     }
 
     fn json(&mut self, method: &str, url: &str, body: Option<&Value>) -> Result<Value, NetError> {
@@ -232,7 +229,7 @@ mod tests {
             } else if url.contains("/drive/v3/files?") && !url.contains("upload") {
                 r#"{"nextPageToken":"p2","files":[{"id":"1","name":"업무/a.md","md5Checksum":"y","appProperties":{"k":"memo"}}]}"#.to_string()
             } else if url.contains("/x?") {
-                return Ok(Resp { status: 403, body: r#"{"error":{"message":"User rate limit exceeded"}}"#.into(), ..Resp::default() });
+                return Ok(Resp { status: 403, body: r#"{"error":{"message":"Quota exceeded","errors":[{"reason":"userRateLimitExceeded"}]}}"#.into(), ..Resp::default() });
             } else {
                 r#"{"id":"9","name":"n.md","md5Checksum":"z"}"#.to_string()
             };

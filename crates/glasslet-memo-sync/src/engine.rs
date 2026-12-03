@@ -45,6 +45,9 @@ pub struct Report {
     pub frozen: Vec<String>,
     /// Stopped before changing anything, and why (a safety stop).
     pub blocked: Option<String>,
+    /// The stop was about many deletes: the user may say go on
+    /// (`allow_deletes`). Other stops (an empty or unreadable folder) not.
+    pub can_allow: bool,
     /// The sign-in no longer works: sync is paused until signing in again.
     pub auth: bool,
     pub errors: Vec<String>,
@@ -170,6 +173,31 @@ impl Run<'_> {
         self.rep.errors.push(format!("{what}: {e}"));
     }
 
+    /// Change an item on Drive and keep the run's picture of Drive in step
+    /// (a later step of the same run must see the tombstone or new name).
+    fn upd(&mut self, remote: &mut BTreeMap<String, Item>, id: &str, name: Option<&str>, props: &BTreeMap<String, Option<String>>, content: Option<&str>) -> Result<RFile, Stop> {
+        let f = self.r.update(id, name, props, content)?;
+        match item(f.clone()) {
+            Some(it) => {
+                remote.insert(id.to_string(), it);
+            }
+            None => {
+                remote.remove(id);
+            }
+        }
+        Ok(f)
+    }
+
+    /// Drive's item is still what the run listed (content and live/gone):
+    /// Drive has no If-Match, so look again just before writing over it.
+    fn fresh(&mut self, remote: &BTreeMap<String, Item>, id: &str) -> Result<bool, Stop> {
+        let Some(was) = remote.get(id) else { return Ok(self.r.get(id)?.is_none()) };
+        Ok(match self.r.get(id)?.and_then(item) {
+            Some(now) => now.md5() == was.md5() && now.live() == was.live() && now.f.name == was.f.name,
+            None => false,
+        })
+    }
+
     /// Create on Drive, unless a live item already holds the same name and
     /// content.
     fn create(&mut self, remote: &mut BTreeMap<String, Item>, kind: Kind, name: &str, text: &str) -> Result<RFile, Stop> {
@@ -256,10 +284,11 @@ fn dedupe(run: &mut Run, remote: &mut BTreeMap<String, Item>) -> Result<(), Stop
     for ids in groups.into_values().filter(|v| v.len() > 1) {
         let keep = ids.iter().min().cloned().expect("two or more");
         for id in ids.into_iter().filter(|i| *i != keep) {
-            run.r.update(&id, None, &gone_now(run.now), None)?;
-            if let Some(it) = remote.get_mut(&id) {
-                it.gone = Some(run.now);
+            // Another PC may have edited this twin meanwhile: then it is no twin.
+            if !run.fresh(remote, &id)? {
+                continue;
             }
+            run.upd(remote, &id, None, &gone_now(run.now), None)?;
             if let Some(e) = run.st.items.remove(&id) {
                 if !run.st.items.contains_key(&keep) {
                     run.st.items.insert(keep.clone(), e);
@@ -280,7 +309,7 @@ fn dirs_create(run: &mut Run, loc: &Local, remote: &mut BTreeMap<String, Item>) 
         }
         let f = run.create(remote, Kind::Dir, d, "")?;
         if remote.get(&f.id).is_some_and(|i| !i.live()) {
-            run.r.update(&f.id, None, &ungone(), None)?;
+            run.upd(remote, &f.id, None, &ungone(), None)?;
         }
         run.track(&f.id, Kind::Dir, d, EMPTY_MD5, "");
     }
@@ -391,6 +420,7 @@ fn memos(run: &mut Run, loc: &Local, remote: &mut BTreeMap<String, Item>, opts: 
     let deletes = plan.iter().filter(|(_, _, a)| matches!(a, Act::Trash { .. } | Act::Tombstone)).count();
     if !opts.allow_deletes && deletes > 0 && ((deletes > 10 && deletes * 2 >= tracked_paths.len()) || (tracked_paths.len() >= 3 && deletes == tracked_paths.len())) {
         run.rep.blocked = Some(format!("this sync would delete {deletes} of {} memos; confirm to go on", tracked_paths.len()));
+        run.rep.can_allow = true;
         return Ok(());
     }
 
@@ -427,7 +457,7 @@ fn memos(run: &mut Run, loc: &Local, remote: &mut BTreeMap<String, Item>, opts: 
                     match local::write_if(run.root, &path, None, &text) {
                         Ok(w) => {
                             if w {
-                                run.r.update(&it.f.id, Some(&path), &BTreeMap::new(), None)?;
+                                run.upd(remote, &it.f.id, Some(&path), &BTreeMap::new(), None)?;
                             }
                             w
                         }
@@ -481,13 +511,21 @@ fn new_local(run: &mut Run, loc: &Local, remote: &mut BTreeMap<String, Item>, p:
         if !restored && first && it.md5() == lf.md5 {
             // Deleted on another PC while this PC knew nothing: to the trash.
             match local::trash_if(run.root, p, &lf.md5) {
-                Ok(Some(_)) => run.rep.trashed += 1,
+                Ok(Some(_)) => {
+                    run.rep.trashed += 1;
+                    // Restored from the trash later: that is the user's wish.
+                    run.st.seen_gone.push(it.f.id.clone());
+                    run.save();
+                }
                 Ok(None) => {}
                 Err(e) => run.io(p, e),
             }
             return Ok(());
         }
-        let f = run.r.update(&it.f.id, Some(p), &ungone(), Some(&lf.text))?;
+        if !run.fresh(remote, &it.f.id)? {
+            return Ok(());
+        }
+        let f = run.upd(remote, &it.f.id, Some(p), &ungone(), Some(&lf.text))?;
         run.st.seen_gone.retain(|g| *g != it.f.id);
         run.rep.up += 1;
         let md5 = if f.md5.is_empty() { lf.md5.clone() } else { f.md5.clone() };
@@ -512,19 +550,22 @@ fn apply(run: &mut Run, remote: &mut BTreeMap<String, Item>, id: &str, e: &Entry
         Act::Keep { lpath } | Act::Settle { lpath } => {
             let it = remote[id].clone();
             let md5 = it.md5().to_string();
-            let final_path = paths(run, id, e, &lpath, &it, &md5)?;
+            let final_path = paths(run, remote, id, e, &lpath, &it, &md5)?;
             run.track(id, Kind::Memo, &final_path, &md5, "");
         }
         Act::Upload { lpath } => {
             let Some((text, md5)) = lfile(run, &lpath) else { return Ok(()) };
+            if text.is_empty() && e.md5 != EMPTY_MD5 {
+                run.rep.frozen.push(format!("{lpath}: empty now; not sent (edit it to send)"));
+                return Ok(());
+            }
             // Drive has no If-Match: look again just before (§4).
-            let Some(now) = run.r.get(id)?.and_then(item) else { return Ok(()) };
-            if now.md5() != e.md5 || !now.live() {
+            if !run.fresh(remote, id)? {
                 return Ok(()); // changed meanwhile: the next run sorts it out
             }
             let it = remote[id].clone();
             let name = path_choice(e, &lpath, &it);
-            let f = run.r.update(id, (name != it.f.name).then_some(name.as_str()), &BTreeMap::new(), Some(&text))?;
+            let f = run.upd(remote, id, (name != it.f.name).then_some(name.as_str()), &BTreeMap::new(), Some(&text))?;
             run.rep.up += 1;
             let rmd5 = if f.md5.is_empty() { md5.clone() } else { f.md5.clone() };
             let final_path = local_path_follow(run, &lpath, &name, &rmd5);
@@ -541,7 +582,7 @@ fn apply(run: &mut Run, remote: &mut BTreeMap<String, Item>, id: &str, e: &Entry
                 Ok(true) => {
                     run.rep.down += 1;
                     let md5 = it.md5().to_string();
-                    let final_path = paths(run, id, e, &lpath, &it, &md5)?;
+                    let final_path = paths(run, remote, id, e, &lpath, &it, &md5)?;
                     run.track(id, Kind::Memo, &final_path, &md5, "");
                 }
                 Ok(false) => {} // the window saved meanwhile: a conflict next run
@@ -579,9 +620,13 @@ fn apply(run: &mut Run, remote: &mut BTreeMap<String, Item>, id: &str, e: &Entry
             }
             run.track(&cf.id, Kind::Memo, &cpath, &rmd5, "");
             run.rep.conflicts.push(cpath);
-            // Only now this PC's text goes over Drive's.
+            // Only now this PC's text goes over Drive's (unless a third PC
+            // changed it meanwhile: then the next run makes another copy).
+            if !run.fresh(remote, id)? {
+                return Ok(());
+            }
             let name = path_choice(e, &lpath, &it);
-            let f = run.r.update(id, (name != it.f.name).then_some(name.as_str()), &BTreeMap::new(), Some(&ltext))?;
+            let f = run.upd(remote, id, (name != it.f.name).then_some(name.as_str()), &BTreeMap::new(), Some(&ltext))?;
             run.rep.up += 1;
             let md5 = if f.md5.is_empty() { lmd5 } else { f.md5.clone() };
             let final_path = local_path_follow(run, &lpath, &name, &md5);
@@ -601,7 +646,14 @@ fn apply(run: &mut Run, remote: &mut BTreeMap<String, Item>, id: &str, e: &Entry
         }
         Act::Revive { lpath } => {
             let Some((text, md5)) = lfile(run, &lpath) else { return Ok(()) };
-            let f = run.r.update(id, Some(&lpath), &ungone(), Some(&text))?;
+            if text.is_empty() && e.md5 != EMPTY_MD5 {
+                run.rep.frozen.push(format!("{lpath}: empty now; not sent (edit it to send)"));
+                return Ok(());
+            }
+            if !run.fresh(remote, id)? {
+                return Ok(());
+            }
+            let f = run.upd(remote, id, Some(&lpath), &ungone(), Some(&text))?;
             run.rep.up += 1;
             let md5 = if f.md5.is_empty() { md5 } else { f.md5.clone() };
             run.track(id, Kind::Memo, &lpath, &md5, "");
@@ -614,7 +666,10 @@ fn apply(run: &mut Run, remote: &mut BTreeMap<String, Item>, id: &str, e: &Entry
             run.track(&f.id, Kind::Memo, &lpath, &md5, "");
         }
         Act::Tombstone => {
-            run.r.update(id, None, &gone_now(run.now), None)?;
+            if !run.fresh(remote, id)? {
+                return Ok(()); // edited elsewhere meanwhile: restored next run
+            }
+            run.upd(remote, id, None, &gone_now(run.now), None)?;
             run.rep.tombstoned += 1;
             run.untrack(id);
         }
@@ -632,7 +687,7 @@ fn apply(run: &mut Run, remote: &mut BTreeMap<String, Item>, id: &str, e: &Entry
             match local::write_if(run.root, &path, None, &text) {
                 Ok(true) => {
                     if path != it.f.name {
-                        run.r.update(id, Some(&path), &BTreeMap::new(), None)?;
+                        run.upd(remote, id, Some(&path), &BTreeMap::new(), None)?;
                     }
                     run.rep.down += 1;
                     run.track(id, Kind::Memo, &path, it.md5(), "");
@@ -667,14 +722,14 @@ fn local_path_follow(run: &mut Run, lpath: &str, want: &str, md5: &str) -> Strin
 }
 
 /// Settle the path of an item whose content is the same on both sides.
-fn paths(run: &mut Run, id: &str, e: &Entry, lpath: &str, it: &Item, md5: &str) -> Result<String, Stop> {
+fn paths(run: &mut Run, remote: &mut BTreeMap<String, Item>, id: &str, e: &Entry, lpath: &str, it: &Item, md5: &str) -> Result<String, Stop> {
     let want = path_choice(e, lpath, it);
     let mut have = lpath.to_string();
     if have != want {
         have = local_path_follow(run, lpath, &want, md5);
     }
     if have != it.f.name {
-        run.r.update(id, Some(&have), &BTreeMap::new(), None)?;
+        run.upd(remote, id, Some(&have), &BTreeMap::new(), None)?;
         run.rep.moved += 1;
     }
     Ok(have)
@@ -755,14 +810,14 @@ fn boards(run: &mut Run, remote: &mut BTreeMap<String, Item>) -> Result<(), Stop
                     if !local::write_if(run.root, &e.path, Some(&l.md5), &merged).unwrap_or(false) {
                         continue;
                     }
-                    let f = run.r.update(&id, None, &BTreeMap::new(), Some(&merged))?;
+                    let f = run.upd(remote, &id, None, &BTreeMap::new(), Some(&merged))?;
                     let md5 = md5_hex(merged.as_bytes());
                     let _ = f;
                     run.track(&id, Kind::Board, &e.path, &md5, &merged);
                 } else if lc && rc {
                     run.track(&id, Kind::Board, &e.path, &l.md5, &l.text);
                 } else if lc {
-                    run.r.update(&id, None, &BTreeMap::new(), Some(&l.text))?;
+                    run.upd(remote, &id, None, &BTreeMap::new(), Some(&l.text))?;
                     run.track(&id, Kind::Board, &e.path, &l.md5, &l.text);
                 } else if rc {
                     let there = run.r.download(&id)?;
@@ -773,7 +828,7 @@ fn boards(run: &mut Run, remote: &mut BTreeMap<String, Item>) -> Result<(), Stop
             }
             (Some(l), Some(_)) => {
                 // Tombstoned elsewhere but the board is here: take it back.
-                run.r.update(&id, None, &ungone(), Some(&l.text))?;
+                run.upd(remote, &id, None, &ungone(), Some(&l.text))?;
                 run.track(&id, Kind::Board, &e.path, &l.md5, &l.text);
             }
             (Some(l), None) => {
@@ -788,7 +843,7 @@ fn boards(run: &mut Run, remote: &mut BTreeMap<String, Item>) -> Result<(), Stop
                         run.track(&id, Kind::Board, &e.path, it.md5(), &there);
                     }
                 } else {
-                    run.r.update(&id, None, &gone_now(run.now), None)?;
+                    run.upd(remote, &id, None, &gone_now(run.now), None)?;
                     run.untrack(&id);
                 }
             }
@@ -811,7 +866,7 @@ fn boards(run: &mut Run, remote: &mut BTreeMap<String, Item>) -> Result<(), Stop
                     continue;
                 }
                 if md5_hex(merged.as_bytes()) != it.md5() {
-                    run.r.update(&it.f.id, None, &BTreeMap::new(), Some(&merged))?;
+                    run.upd(remote, &it.f.id, None, &BTreeMap::new(), Some(&merged))?;
                 }
                 run.track(&it.f.id, Kind::Board, &bp, &md5_hex(merged.as_bytes()), &merged);
             }
@@ -839,7 +894,9 @@ fn boards(run: &mut Run, remote: &mut BTreeMap<String, Item>) -> Result<(), Stop
 /// Board folders gone here get a tombstone; tombstoned ones go here only
 /// when empty (I5); else the tombstone comes off.
 fn dirs_remove(run: &mut Run, remote: &mut BTreeMap<String, Item>) -> Result<(), Stop> {
-    let entries: Vec<(String, Entry)> = run.st.items.iter().filter(|(_, e)| e.kind == Kind::Dir).map(|(i, e)| (i.clone(), e.clone())).collect();
+    let mut entries: Vec<(String, Entry)> = run.st.items.iter().filter(|(_, e)| e.kind == Kind::Dir).map(|(i, e)| (i.clone(), e.clone())).collect();
+    // Deepest first: a board's sub-boards go before it can be empty.
+    entries.sort_by_key(|(_, e)| std::cmp::Reverse(e.path.matches('/').count()));
     for (id, e) in entries {
         let here = local::abs(run.root, &e.path);
         let r = match remote.get(&id) {
@@ -851,7 +908,7 @@ fn dirs_remove(run: &mut Run, remote: &mut BTreeMap<String, Item>) -> Result<(),
                 if local::remove_empty_dir(run.root, &e.path) {
                     run.untrack(&id);
                 } else {
-                    run.r.update(&id, None, &ungone(), None)?;
+                    run.upd(remote, &id, None, &ungone(), None)?;
                 }
             }
             (true, None) => {
@@ -863,7 +920,7 @@ fn dirs_remove(run: &mut Run, remote: &mut BTreeMap<String, Item>) -> Result<(),
             (false, Some(it)) if it.live() => {
                 // Gone here: only when the file system says so.
                 if matches!(std::fs::metadata(&here), Err(err) if err.kind() == std::io::ErrorKind::NotFound) {
-                    run.r.update(&id, None, &gone_now(run.now), None)?;
+                    run.upd(remote, &id, None, &gone_now(run.now), None)?;
                     run.untrack(&id);
                 }
             }

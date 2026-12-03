@@ -107,7 +107,7 @@ pub fn sign_in(p: &Paths, client_text: Option<&str>, open: &dyn Fn(&str)) -> Res
 /// Drive or in the data folder changes.
 pub fn sign_out(p: &Paths) -> Result<(), String> {
     let _lock = lock(p)?;
-    let _ = glasslet_shell::secrets::delete(SECRET_SERVICE, SECRET_KEY);
+    glasslet_shell::secrets::delete(SECRET_SERVICE, SECRET_KEY).map_err(|e| format!("keychain: {e}"))?;
     let _ = std::fs::remove_file(State::file(&p.state));
     Config::default().save(p)
 }
@@ -127,18 +127,31 @@ pub fn sync_now(p: &Paths, root: &Path, allow_deletes: bool) -> Result<Report, S
         return Err("Google Drive sync is off (glasslet-cli memo sync google)".into());
     }
     let _lock = lock(p)?;
-    let refresh = glasslet_shell::secrets::get(SECRET_SERVICE, SECRET_KEY).map_err(|e| format!("keychain: {e}"))?.ok_or("no saved Google sign-in; sign in again")?;
+    let refresh = match glasslet_shell::secrets::get(SECRET_SERVICE, SECRET_KEY).map_err(|e| format!("keychain: {e}"))? {
+        Some(r) => r,
+        // Signed out on this PC: a paused sync that asks to sign in again.
+        None => return Ok(Report { auth: true, errors: vec!["no saved Google sign-in on this PC".into()], ..Report::default() }),
+    };
     let client = oauth::load_client(&p.config_root)?;
     let t = Ureq::default();
     let now = glasslet_shell::time::now_ms();
     let mut d = Drive::new(&t, client, &refresh, now);
     let mut st = State::load(&p.state);
     let state_dir = p.state.clone();
+    let mut save_err = None;
     let mut save = |s: &State| {
-        let _ = s.save(&state_dir);
+        if let Err(e) = s.save(&state_dir) {
+            save_err = Some(e.to_string());
+        }
     };
     let opts = Opts { allow_deletes, now, account: c.email };
-    Ok(engine::sync(root, &mut st, &mut save, &mut d, &opts))
+    let mut rep = engine::sync(root, &mut st, &mut save, &mut d, &opts);
+    if let Some(e) = save_err {
+        // The next run would not know what this one did: say so (it settles
+        // safely, by content, but may make conflict copies).
+        rep.errors.push(format!("could not save the sync state: {e}"));
+    }
+    Ok(rep)
 }
 
 // ---------------------------------------------------------------- folder
@@ -159,6 +172,9 @@ pub struct Moved {
 /// syncs), check every copy by reading it back, and only then point Memo's
 /// settings at `to` (MEMO-SYNC-DESIGN §8). `from` is never changed.
 pub fn move_folder(p: &Paths, from: &Path, to: &Path) -> Result<Moved, String> {
+    let canon = |x: &Path| std::fs::canonicalize(x).unwrap_or_else(|_| x.to_path_buf());
+    std::fs::create_dir_all(to).map_err(|e| format!("{}: {e}", to.display()))?;
+    let (from, to) = (&canon(from), &canon(to));
     if to.starts_with(from) && to != from {
         return Err("the new folder cannot be inside the old one".into());
     }
@@ -192,7 +208,8 @@ fn copy_tree(from: &Path, to: &Path, rel: &Path, m: &mut Moved) -> Result<(), St
             if have.as_ref().is_some_and(|h| *h != src) {
                 // Another memo by that name there: this one comes in next to it.
                 let n = name.to_string_lossy();
-                if let Some(stem) = n.strip_suffix(".md") {
+                let is_md = n.len() > 3 && n.as_bytes()[n.len() - 3..].eq_ignore_ascii_case(b".md");
+                if let Some(stem) = is_md.then(|| &n[..n.len() - 3]) {
                     let dir = dest.parent().unwrap_or(to).to_path_buf();
                     dest = dir.join(glasslet_memo_core::names::unique_name(stem, ".md", |x| dir.join(x).exists()));
                     m.renamed.push(dest.strip_prefix(to).unwrap_or(&dest).to_string_lossy().into_owned());

@@ -97,7 +97,15 @@ impl State {
             })
             .collect();
         let v = json!({ "v": 1, "root": self.root, "account": self.account, "lastOk": self.last_ok, "lastError": self.last_error, "items": items, "seenGone": self.seen_gone });
-        glasslet_shell::paths::write_atomic(&Self::file(state_memo), &(serde_json::to_string_pretty(&v).unwrap_or_default() + "\n"))
+        let f = Self::file(state_memo);
+        glasslet_shell::paths::write_atomic(&f, &(serde_json::to_string_pretty(&v).unwrap_or_default() + "\n"))?;
+        // Only this user reads it (paths and hashes of their memos).
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let _ = std::fs::set_permissions(&f, std::fs::Permissions::from_mode(0o600));
+        }
+        Ok(())
     }
 
     /// The entry tracking `path` (and its id).

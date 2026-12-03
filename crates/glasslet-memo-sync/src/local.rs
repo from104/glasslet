@@ -276,6 +276,7 @@ pub fn remove_empty_dir(root: &Path, rel: &str) -> bool {
     if !is_safe(rel) || rel.is_empty() {
         return false;
     }
+    let Ok(_lock) = lock(root) else { return false };
     let p = abs(root, rel);
     // Its own app folder may hold only a board.json and an empty trash.
     let only_app = std::fs::read_dir(&p).map(|rd| rd.flatten().all(|e| e.file_name() == APP_DIR)).unwrap_or(false);

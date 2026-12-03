@@ -255,6 +255,7 @@ fn deletes_go_to_the_trash_and_edits_beat_deletes() {
     settle(&mut a, &mut b, &d);
     a.rm("x.md");
     a.sync(&d);
+    assert!(a.get("x.md").is_none(), "came back in the same run");
     let r = b.sync(&d);
     assert_eq!(r.trashed, 1);
     assert!(b.get("x.md").is_none());
@@ -312,7 +313,7 @@ fn moves_and_board_renames_follow_with_edits() {
 
 #[test]
 fn a_run_cut_short_anywhere_loses_nothing_and_settles() {
-    for k in 1..40 {
+    for k in 1..60 {
         let dir = tmp(&format!("cut{k}"));
         let d = Fake::new();
         let (mut a, mut b) = (Pc::new(&dir, "a"), Pc::new(&dir, "b"));
@@ -417,4 +418,33 @@ fn board_layouts_merge_per_card() {
     assert_eq!(m["cards"]["a.md"]["x"], 5);
     assert_eq!(m["cards"]["b.md"]["tint"], "rose");
     assert_eq!(m["cards"]["c.md"]["x"], 3);
+}
+
+#[test]
+fn three_pcs_revive_a_delete_without_losing_either_edit() {
+    let dir = tmp("three");
+    let d = Fake::new();
+    let (mut a, mut b, mut c) = (Pc::new(&dir, "a"), Pc::new(&dir, "b"), Pc::new(&dir, "c"));
+    a.put("m.md", "base");
+    a.put("k.md", "keep");
+    a.sync(&d);
+    b.sync(&d);
+    c.sync(&d);
+    a.rm("m.md");
+    a.sync(&d);
+    b.put("m.md", "b edit");
+    c.put("m.md", "c edit");
+    let before = all_texts(&[&a, &b, &c], &d);
+    // b revives; c's run had listed the tombstone before b's write lands.
+    b.sync(&d);
+    c.sync(&d);
+    for _ in 0..3 {
+        a.sync(&d);
+        b.sync(&d);
+        c.sync(&d);
+    }
+    invariant(&before, &[&a, &b, &c], &d);
+    assert_eq!(a.memos(), b.memos());
+    assert_eq!(b.memos(), c.memos());
+    assert!(a.memos().values().any(|t| t == "b edit") && a.memos().values().any(|t| t == "c edit"));
 }

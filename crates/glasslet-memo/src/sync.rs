@@ -22,6 +22,7 @@ const MAX_WAIT: i64 = 30 * 60_000;
 enum Msg {
     Synced { manual: bool, out: Result<Report, String> },
     SignedIn(Result<String, String>),
+    SignedOut(Result<(), String>),
 }
 
 #[derive(Default)]
@@ -44,6 +45,8 @@ pub struct Sync {
     pub signing_in: bool,
     /// A folder picker is open.
     folder_rx: Option<Receiver<Option<PathBuf>>>,
+    /// Waits for a folder move's copy.
+    move_timer: Option<slint::Timer>,
 }
 
 fn now_ms() -> i64 {
@@ -54,10 +57,13 @@ impl Sync {
     pub fn load() -> Sync {
         let paths = Paths::default_places();
         let mut s = Sync { paths: paths.clone(), ..Sync::default() };
+        // Files only: the keychain is read by the sync thread (a missing
+        // sign-in shows as "sign in again", never a silent off).
         if let Some(p) = &paths {
-            let st = service::status(p);
-            s.on = st.google && st.signed_in;
-            s.email = st.email;
+            let c = service::Config::load(p);
+            let st = glasslet_memo_sync::State::load(&p.state);
+            s.on = c.google;
+            s.email = c.email;
             s.last_ok = st.last_ok;
             s.error = st.last_error;
         }
@@ -202,7 +208,14 @@ fn finished(app: &Shared, m: Msg) {
             match out {
                 Ok(r) => {
                     a.sync.auth = r.auth;
-                    if let Some(b) = &r.blocked {
+                    if let (Some(b), false) = (&r.blocked, r.can_allow) {
+                        // An empty or unreadable folder: nothing to confirm.
+                        a.sync.error = b.clone();
+                        if manual {
+                            let msg = tf("Sync failed: {}", &[b]);
+                            a.toast(&msg, 1, "");
+                        }
+                    } else if let Some(b) = &r.blocked {
                         a.sync.error = b.clone();
                         a.confirm_arg = String::new();
                         a.list.set_confirm_title(t("Delete these memos everywhere?").into());
@@ -244,6 +257,19 @@ fn finished(app: &Shared, m: Msg) {
                         let msg = tf("Sync failed: {}", &[&a.sync.error]);
                         a.toast(&msg, 1, "");
                     }
+                }
+            }
+        }
+        Msg::SignedOut(r) => {
+            let mut a = app.borrow_mut();
+            match r {
+                Ok(()) => {
+                    a.sync = Sync::load();
+                    a.toast(t("Google Drive sync is off on this PC. Nothing was deleted."), 0, "");
+                }
+                Err(e) => {
+                    let msg = tf("Could not turn sync off: {}", &[&e]);
+                    a.toast(&msg, 1, "");
                 }
             }
         }
@@ -299,7 +325,7 @@ fn client_text(p: &Paths) -> Option<Option<String>> {
 }
 
 fn glasslet_google_client_exists(p: &Paths) -> bool {
-    service::status(p).has_client
+    glasslet_memo_sync::glasslet_google::oauth::client_file(&p.config_root).exists()
 }
 
 /// Turn Drive sync on (sign in in the browser) or off (forget the sign-in
@@ -315,21 +341,13 @@ pub fn toggle(app: &Shared) {
         return;
     }
     if on {
-        let r = service::sign_out(&paths);
-        let mut a = app.borrow_mut();
-        match r {
-            Ok(()) => {
-                a.sync = Sync::load();
-                a.toast(t("Google Drive sync is off on this PC. Nothing was deleted."), 0, "");
-            }
-            Err(e) => {
-                let msg = tf("Could not turn sync off: {}", &[&e]);
-                a.toast(&msg, 1, "");
-            }
-        }
-        drop(a);
+        // The keychain and the sync lock may wait: not on this thread.
+        let (tx, rx) = channel();
+        std::thread::spawn(move || {
+            let _ = tx.send(Msg::SignedOut(service::sign_out(&paths)));
+        });
+        app.borrow_mut().sync.rx = Some(rx);
         show(app);
-        crate::refresh_settings(app);
         return;
     }
     sign_in(app, paths);
@@ -454,7 +472,30 @@ pub fn move_folder(app: &Shared, to: &str) {
     };
     let Some(paths) = paths else { return };
     crate::save_all(app);
-    match service::move_folder(&paths, &from, std::path::Path::new(to)) {
+    // Copying a big folder takes a while: on a thread, then back here.
+    let (tx, rx) = channel();
+    let to_owned = to.to_string();
+    std::thread::spawn(move || {
+        let _ = tx.send(service::move_folder(&paths, &from, std::path::Path::new(&to_owned)));
+    });
+    app.borrow_mut().toast(t("Copying the memos…"), 0, "");
+    let weak = std::rc::Rc::downgrade(app);
+    let to = to.to_string();
+    let timer = slint::Timer::default();
+    timer.start(slint::TimerMode::Repeated, std::time::Duration::from_millis(200), move || {
+        let Some(app) = weak.upgrade() else { return };
+        match rx.try_recv() {
+            Ok(r) => moved(&app, &to, r),
+            Err(TryRecvError::Empty) => return,
+            Err(TryRecvError::Disconnected) => moved(&app, &to, Err(t("the copy stopped").to_string())),
+        }
+        app.borrow_mut().sync.move_timer = None;
+    });
+    app.borrow_mut().sync.move_timer = Some(timer);
+}
+
+fn moved(app: &Shared, to: &str, r: Result<service::Moved, String>) {
+    match r {
         Ok(m) => {
             {
                 let mut a = app.borrow_mut();

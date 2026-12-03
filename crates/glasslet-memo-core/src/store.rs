@@ -208,6 +208,13 @@ impl Store {
         self.root.join(APP_DIR).join("trash")
     }
 
+    /// A rename under the data folder's write lock (a sync never moves or
+    /// writes the same file at that moment).
+    fn locked_rename(&self, from: &Path, to: &Path) -> io::Result<()> {
+        let _lock = crate::write_lock(&self.root)?;
+        rename(from, to)
+    }
+
     /// When the store last changed a file itself (a save, a move, the
     /// trash): the app's sync starts a little after it.
     pub fn touched(&self) -> std::time::Instant {
@@ -409,8 +416,16 @@ impl Store {
             return Err(io::Error::new(io::ErrorKind::InvalidData, "not UTF-8"));
         }
         let _lock = crate::write_lock(&self.root)?;
+        // Time and size, then the bytes themselves (a change within one
+        // clock tick and of the same length is still a change).
         if self.changed_on_disk(path) {
             return Ok(false);
+        }
+        if let Some(m) = self.get(path) {
+            match std::fs::read(self.abs(path)) {
+                Ok(b) if b == m.text.as_bytes() => {}
+                _ => return Ok(false),
+            }
         }
         self.write_file_locked(path, text)?;
         Ok(true)
@@ -459,7 +474,7 @@ impl Store {
         if let Some(d) = b.parent() {
             std::fs::create_dir_all(d)?;
         }
-        rename(&a, &b)?;
+        self.locked_rename(&a, &b)?;
         self.move_card(from, to)?;
         let tname = to.rsplit('/').next().unwrap_or(to).to_string();
         if let Some(i) = self.index(from) {
@@ -509,7 +524,7 @@ impl Store {
         let free = names::unique_name(&stem, "", |n| self.abs(&join(&parent, n)).exists());
         let to = join(&parent, &free);
         self.touched = std::time::Instant::now();
-        rename(&self.abs(folder), &self.abs(&to))?;
+        self.locked_rename(&self.abs(folder), &self.abs(&to))?;
         let moved = |p: &str| -> Option<String> {
             if p == folder {
                 Some(to.clone())
@@ -556,7 +571,7 @@ impl Store {
         if !is_safe(path) {
             return Err(unsafe_path(path));
         }
-        rename(&self.abs(path), &tfolder.join(&tname))?;
+        self.locked_rename(&self.abs(path), &tfolder.join(&tname))?;
         let card = self.board_mut(&folder).cards.remove(&name);
         if card.is_some() {
             self.save_board(&folder)?;
@@ -613,7 +628,7 @@ impl Store {
         if let Some(d) = abs.parent() {
             std::fs::create_dir_all(d)?;
         }
-        rename(&from, &abs)?;
+        self.locked_rename(&from, &abs)?;
         self.scan();
         Ok(to)
     }
@@ -679,7 +694,12 @@ impl Store {
     pub fn save_board(&mut self, folder: &str) -> io::Result<()> {
         let _lock = crate::write_lock(&self.root)?;
         self.touched = std::time::Instant::now();
-        let text = self.board_mut(folder).to_json();
+        // What is in memory now (board_mut would read the disk again and
+        // drop the change just made).
+        let text = match self.layouts.get(folder) {
+            Some(b) => b.to_json(),
+            None => self.board_mut(folder).to_json(),
+        };
         let file = self.board_file(folder);
         crate::write_atomic(&file, &text)?;
         self.layout_stamps.insert(folder.to_string(), file_stamp(&file));
@@ -715,6 +735,12 @@ mod tests {
     use super::*;
 
     fn temp() -> PathBuf {
+        static ONCE: std::sync::Once = std::sync::Once::new();
+        ONCE.call_once(|| {
+            // SAFETY: set once before any test takes a write lock; the locks
+            // stay out of the real state folder.
+            unsafe { std::env::set_var("GLASSLET_STATE_DIR", std::env::temp_dir().join(format!("glasslet-memo-test-state-{}", std::process::id()))) };
+        });
         let d = std::env::temp_dir().join(format!("glasslet-memo-test-{}-{:?}", std::process::id(), std::thread::current().id()));
         let _ = std::fs::remove_dir_all(&d);
         d

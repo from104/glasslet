@@ -221,3 +221,5 @@ Once, in Google Cloud Console (the same project as Glasslet Day): turn on the Go
 Nothing is lost: a memo edited on two PCs keeps both (a conflict copy), a memo deleted on one PC goes to the trash on the others, and an edit wins over a delete.	잃는 것은 없습니다: 두 PC에서 고친 메모는 둘 다 남고(충돌 사본), 한 PC에서 지운 메모는 다른 PC의 휴지통으로 가며, 고친 쪽이 지운 쪽을 이깁니다.
 A synced folder instead: Settings → Move to a synced folder… (Dropbox, OneDrive, Syncthing). That program does the syncing; its conflict copies show apart.	동기화 폴더를 쓰려면: 설정 → 동기화 폴더로 옮기기…(Dropbox, OneDrive, Syncthing). 동기화는 그 프로그램이 하고, 그쪽 충돌 사본은 따로 보입니다.
 Command line: glasslet-cli memo sync, memo sync status.	명령줄: glasslet-cli memo sync, memo sync status
+Copying the memos…	메모를 복사하는 중…
+the copy stopped	복사가 멈췄습니다

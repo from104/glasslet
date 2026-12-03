@@ -1727,7 +1727,6 @@ dependencies = [
  "glasslet-shell",
  "roxmltree",
  "serde_json",
- "ureq",
 ]
 
 [[package]]

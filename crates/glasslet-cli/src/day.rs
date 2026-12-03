@@ -854,7 +854,8 @@ fn todo(ctx: &Ctx, args: &[String]) -> CliResult<()> {
         Moment::At(w) => Some((w.h, w.m)),
         Moment::Day(_) => None,
     };
-    let link = format!("glasslet:day/{}", match &rid { Some(r) => format!("{}@{r}", it.event.uid), None => it.event.uid.clone() });
+    // Percent-encoded (CONTRACT §2): a UID may hold `%` or spaces.
+    let link = glasslet_todo_core::Link::new("day", &match &rid { Some(r) => format!("{}@{r}", it.event.uid), None => it.event.uid.clone() }).uri();
     let title = it.event.title.clone();
     // Day's store is only read here; Todo's core takes its own lock (§10.1).
     let tid = ctx.todo.create(&title, start.date(), time, &link).map_err(CliError::err)?;

@@ -624,3 +624,46 @@ fn todo_data_dir_and_day_links() {
     let kinds: Vec<&str> = v["items"].as_array().unwrap().iter().map(|i| i["kind"].as_str().unwrap()).collect();
     assert_eq!(kinds, vec!["event", "todo"]);
 }
+
+/// Antigravity review (2026-12-03): rm/restore resolve every id first,
+/// `--purge` is one match over trash and list, edit --dry-run follows the
+/// real edit's rules, doctor sees corrupt files, `show` lists Day's links,
+/// and `day todo` encodes the event id.
+#[test]
+fn todo_review_fixes() {
+    let t = TempDir::new("todo-review");
+    let d = t.path();
+    let a = ok(&run(d, &["--json", "todo", "add", "하나", "--due", "2030-01-10 15:00", "--remind", "-10m"]))["item"]["id"].as_str().unwrap().to_string();
+    // One bad id: nothing is deleted.
+    let o = run(d, &["todo", "rm", &a, "NOSUCH"]);
+    assert!(!o.status.success());
+    assert!(ok(&run(d, &["--json", "todo", "show", &a]))["item"]["id"] == a.as_str());
+    // A reminder needs a due, also in a dry run; an empty title is refused.
+    let v = ok(&run(d, &["--json", "todo", "edit", &a, "--no-due", "--dry-run"]));
+    assert!(v["item"]["remind"].is_null(), "{v}");
+    assert_eq!(run(d, &["todo", "edit", &a, "--title", "", "--dry-run"]).status.code(), Some(2));
+    // --purge by the full id of a trashed task prints the full id.
+    okp(&run(d, &["todo", "rm", &a]));
+    let v = ok(&run(d, &["--json", "todo", "rm", "--purge", &a[..20]]));
+    assert_eq!(v["removed"][0], a.as_str());
+    // doctor: a corrupt done file and a corrupt reminders file.
+    let b = ok(&run(d, &["--json", "todo", "add", "둘"]))["item"]["id"].as_str().unwrap().to_string();
+    std::fs::write(d.join("todo-data/lists/tasks.done.json"), "{oops").unwrap();
+    let v = ok(&run(d, &["--json", "todo", "doctor"]));
+    let rem = PathBuf::from(v["reminders"].as_str().unwrap());
+    assert!(v["problems"].as_array().unwrap().iter().any(|p| p["file"].as_str().unwrap().ends_with("tasks.done.json")), "{v}");
+    std::fs::create_dir_all(&rem).unwrap();
+    std::fs::write(rem.join("todo.json"), "{oops").unwrap();
+    let v = ok(&run(d, &["--json", "todo", "doctor"]));
+    assert_eq!(v["reminders_ok"], false);
+    // A Day event linking to the task shows in `todo show`.
+    let ev = ok(&run(d, &["--json", "day", "add", "시간 잡기", "--at", "2030-01-11 10:00", "--link", &format!("glasslet:todo/{b}")]))["item"]["id"].as_str().unwrap().to_string();
+    let v = ok(&run(d, &["--json", "todo", "show", &b]));
+    assert!(v["item"]["linked_from"].as_array().unwrap().iter().any(|x| x.as_str().unwrap().ends_with(&ev)), "{v}");
+    // `day todo` of an event whose UID holds `%`: the task links to that UID.
+    let ics = "BEGIN:VCALENDAR\nBEGIN:VEVENT\nUID:100%done\nSUMMARY:Imported\nDTSTART;TZID=Asia/Seoul:20301203T150000\nDTEND;TZID=Asia/Seoul:20301203T160000\nEND:VEVENT\nEND:VCALENDAR\n";
+    ok(&run_stdin(d, &["--json", "day", "import", "-"], ics));
+    let tid = ok(&run(d, &["--json", "day", "todo", "100%done"]))["todo"].as_str().unwrap().to_string();
+    let v = ok(&run(d, &["--json", "todo", "show", &tid]));
+    assert_eq!(v["item"]["links"][0]["id"], "100%done");
+}

@@ -591,6 +591,27 @@ impl Store {
     /// [`Store::purge`] by id or prefix over the trash and live tasks
     /// together (one match, else an error); returns the full id.
     pub fn purge_id(&mut self, id: &str, now: i64) -> Result<String, WriteError> {
+        let (in_trash, full) = self.purge_target(id)?;
+        if in_trash {
+            let ti = self.trash_index(&full)?;
+            let f = self.trash[ti].file.clone();
+            self.write(now, &[], |_, tx| {
+                tx.remove.push(f);
+                Ok(())
+            })?;
+            return Ok(full);
+        }
+        let id = full;
+        self.write(now, &[&id], |s, tx| {
+            s.delete_in(&id, now, tx)?;
+            tx.trash_put.pop();
+            Ok(())
+        })?;
+        Ok(id)
+    }
+
+    /// What [`Store::purge_id`] would delete: (in the trash, full id).
+    pub fn purge_target(&mut self, id: &str) -> Result<(bool, String), WriteError> {
         self.load_done();
         let trash = match self.trash_index(id) {
             Ok(ti) => vec![self.trash[ti].task.id.clone()],
@@ -616,21 +637,9 @@ impl Store {
             return Err(WriteError::Ambiguous(trash.into_iter().chain(live).collect()));
         }
         if let Some(full) = trash.into_iter().next() {
-            let ti = self.trash_index(&full)?;
-            let f = self.trash[ti].file.clone();
-            self.write(now, &[], |_, tx| {
-                tx.remove.push(f);
-                Ok(())
-            })?;
-            return Ok(full);
+            return Ok((true, full));
         }
-        let id = live.into_iter().next().ok_or_else(|| WriteError::NotFound(id.into()))?;
-        self.write(now, &[&id], |s, tx| {
-            s.delete_in(&id, now, tx)?;
-            tx.trash_put.pop();
-            Ok(())
-        })?;
-        Ok(id)
+        live.into_iter().next().map(|l| (false, l)).ok_or_else(|| WriteError::NotFound(id.into()))
     }
 
     /// Empties the trash (tasks and lists); returns how many went.

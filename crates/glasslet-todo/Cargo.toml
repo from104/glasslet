@@ -15,9 +15,11 @@ glasslet-ui = { path = "../glasslet-ui" }
 serde_json = { version = "1.0.154", default-features = false, features = ["std"] }
 slint = { version = "1.19", default-features = false, features = ["std", "compat-1-2", "backend-winit", "renderer-software", "renderer-femtovg", "accessibility", "unstable-winit-030"] }
 
-[features]
-# Linux: Slint's Qt backend (docs/QT-BACKEND.md).
-qt = ["slint/backend-qt", "glasslet-shell/qt"]
+# Linux: Slint's Qt backend, for the input method modules (no XIM);
+# docs/QT-BACKEND.md. winit stays for Windows and as Linux's fallback.
+[target.'cfg(target_os = "linux")'.dependencies]
+slint = { version = "1.19", default-features = false, features = ["backend-qt"] }
+glasslet-shell = { path = "../glasslet-shell", features = ["qt"] }
 
 [build-dependencies]
 slint-build = "1.19"

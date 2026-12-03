@@ -29,19 +29,27 @@ impl Drop for TempDir {
     }
 }
 
-fn run(dir: &Path, args: &[&str]) -> Output {
-    Command::new(bin())
-        .arg("--config-dir")
+/// The CLI with every folder in `dir`: the config root, Todo's and Day's
+/// data, state (never the user's real ones, whatever the environment holds).
+fn cmd(dir: &Path) -> Command {
+    let mut c = Command::new(bin());
+    c.arg("--config-dir")
         .arg(dir)
-        .args(args)
-        .output()
-        .expect("run glasslet-cli")
+        .env("GLASSLET_CONFIG_DIR", dir)
+        .env("GLASSLET_TODO_DIR", dir.join("todo-data"))
+        .env("GLASSLET_DAY_DIR", dir.join("day-data"))
+        .env_remove("GLASSLET_STATE_DIR")
+        .env_remove("GLASSLET_DATA_DIR")
+        .env("LANG", "en_US.UTF-8");
+    c
+}
+
+fn run(dir: &Path, args: &[&str]) -> Output {
+    cmd(dir).args(args).output().expect("run glasslet-cli")
 }
 
 fn run_stdin(dir: &Path, args: &[&str], input: &str) -> Output {
-    let mut child = Command::new(bin())
-        .arg("--config-dir")
-        .arg(dir)
+    let mut child = cmd(dir)
         .args(args)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -417,4 +425,202 @@ fn day_json_keys_are_fixed() {
     for k in ["kind", "id", "series", "title", "start", "end", "tz", "all_day", "cal", "tint", "links"] {
         assert!(o.contains_key(k), "occurrence JSON lacks {k}");
     }
+}
+
+// ---------------------------------------------------------------- todo
+
+fn okp(o: &Output) {
+    assert!(o.status.success(), "exit {:?}: {}", o.status.code(), String::from_utf8_lossy(&o.stderr));
+}
+
+fn ok(o: &Output) -> Value {
+    assert!(o.status.success(), "exit {:?}: {}", o.status.code(), String::from_utf8_lossy(&o.stderr));
+    json(o)
+}
+
+#[test]
+fn todo_add_parse_ls_show_and_json_keys() {
+    let t = TempDir::new("todo-add");
+    let d = t.path();
+    let v = ok(&run(d, &["--json", "todo", "add", "보고서 2030-01-10 15:00 @업무 #보고 !", "--parse", "--remind", "-10m"]));
+    assert_eq!(v["v"], 1);
+    let it = &v["item"];
+    for k in ["id", "title", "due", "tz", "done", "star", "tags", "list", "tint", "recurring", "remind_at", "links", "uri", "note", "repeat", "remind"] {
+        assert!(it.get(k).is_some(), "task JSON lacks {k}");
+    }
+    assert_eq!(it["title"], "보고서");
+    assert!(it["due"].as_str().unwrap().starts_with("2030-01-10T15:00:00"));
+    assert!(it["remind_at"].as_str().unwrap().starts_with("2030-01-10T14:50:00"));
+    assert_eq!(it["tz"], Value::Null);
+    assert_eq!(it["list"]["name"], "업무");
+    assert_eq!(it["tags"][0], "보고");
+    assert_eq!(it["star"], true);
+    let id = it["id"].as_str().unwrap().to_string();
+    assert_eq!(it["uri"], format!("glasslet:todo/{id}"));
+    // Without --parse the marks stay in the title.
+    let v = ok(&run(d, &["--json", "todo", "add", "끝! @업무", "--due", "2030-01-11"]));
+    assert_eq!(v["item"]["title"], "끝! @업무");
+    assert_eq!(v["item"]["due"], "2030-01-11");
+    assert_eq!(v["item"]["list"]["id"], "tasks");
+    // ls: by list (초성 and name), by tag, by period; show by a prefix.
+    assert_eq!(ok(&run(d, &["--json", "todo", "ls"]))["items"].as_array().unwrap().len(), 2);
+    assert_eq!(ok(&run(d, &["--json", "todo", "ls", "--list", "ㅇㅁ"]))["items"].as_array().unwrap().len(), 1);
+    assert_eq!(ok(&run(d, &["--json", "todo", "ls", "--tag", "보고"]))["items"][0]["id"], id.as_str());
+    assert_eq!(ok(&run(d, &["--json", "todo", "ls", "--from", "2030-01-11", "--to", "2030-01-11"]))["items"].as_array().unwrap().len(), 1);
+    assert_eq!(ok(&run(d, &["--json", "todo", "show", &id[..18]]))["item"]["id"], id.as_str());
+    let plain = stdout(&run(d, &["todo", "ls"]));
+    assert!(plain.contains("○ 보고서 ★"), "{plain}");
+    assert!(plain.ends_with("2 tasks"), "{plain}");
+    // Reading never writes: no list from a --list that is not there.
+    assert_eq!(run(d, &["todo", "ls", "--list", "없는목록"]).status.code(), Some(1));
+    assert_eq!(ok(&run(d, &["--json", "todo", "list", "ls"]))["items"].as_array().unwrap().len(), 2);
+}
+
+#[test]
+fn todo_exit_codes_strict_and_ambiguous_ids() {
+    let t = TempDir::new("todo-exit");
+    let d = t.path();
+    // Usage is 2, a missing task is 1.
+    assert_eq!(run(d, &["todo", "add"]).status.code(), Some(2));
+    assert_eq!(run(d, &["todo", "bogus"]).status.code(), Some(2));
+    assert_eq!(run(d, &["todo", "show", "nope"]).status.code(), Some(1));
+    assert_eq!(run(d, &["todo", "add", "x", "--remind", "-10m"]).status.code(), Some(2), "a reminder needs a due");
+    assert_eq!(run(d, &["todo", "add", "x", "--due", "2030-01-10", "--repeat", "every fortnight"]).status.code(), Some(2));
+    // An hour alone: a note by default, 2 with --strict (nothing written either way: --dry-run).
+    let o = run(d, &["todo", "add", "x 2030-01-10 3시", "--parse", "--dry-run"]);
+    assert!(o.status.success());
+    assert!(String::from_utf8_lossy(&o.stderr).contains("read as"));
+    assert_eq!(run(d, &["todo", "--strict", "add", "x 2030-01-10 3시", "--parse", "--dry-run"]).status.code(), Some(2));
+    assert_eq!(run(d, &["todo", "--strict", "add", "x", "--due", "2030-01-10 3시"]).status.code(), Some(2));
+    assert!(!d.join("todo-data/lists").exists(), "a dry run and a usage error write nothing");
+    // Two tasks made in one go share the time part of their ids.
+    let v = ok(&run_stdin(d, &["--json", "todo", "add", "-"], "a\nb\n"));
+    let ids: Vec<String> = v["items"].as_array().unwrap().iter().map(|i| i["id"].as_str().unwrap().to_string()).collect();
+    let common = ids[0].chars().zip(ids[1].chars()).take_while(|(a, b)| a == b).count();
+    assert!(common >= 1);
+    let o = run(d, &["--json", "todo", "done", &ids[0][..common]]);
+    assert_eq!(o.status.code(), Some(2), "an ambiguous prefix");
+    let err = String::from_utf8_lossy(&o.stderr);
+    assert!(err.contains(&ids[0]) && err.contains(&ids[1]), "the candidates: {err}");
+    assert_eq!(ok(&run(d, &["--json", "todo", "ls", "--view", "done"]))["items"].as_array().unwrap().len(), 0);
+}
+
+#[test]
+fn todo_stdin_lines_and_strict_all_or_nothing() {
+    let t = TempDir::new("todo-stdin");
+    let d = t.path();
+    // One ambiguous line with --strict: none of the lines is added.
+    let o = run_stdin(d, &["todo", "--strict", "add", "-", "--parse"], "우유 2030-01-10\n빵 2030-01-10 3시\n");
+    assert_eq!(o.status.code(), Some(2));
+    assert_eq!(ok(&run(d, &["--json", "todo", "ls"]))["items"].as_array().unwrap().len(), 0);
+    let v = ok(&run_stdin(d, &["--json", "todo", "add", "-", "--parse", "--tag", "장보기"], "우유 @장보기\n\n빵 @장보기 #아침\n"));
+    let items = v["items"].as_array().unwrap();
+    assert_eq!(items.len(), 2);
+    // `@장보기` made one list, used by both lines.
+    assert_eq!(items[0]["list"]["id"], items[1]["list"]["id"]);
+    assert_eq!(items[0]["list"]["name"], "장보기");
+    assert_eq!(items[1]["tags"], serde_json::json!(["아침", "장보기"]));
+}
+
+#[test]
+fn todo_done_undone_repeat_skip_and_expect_due() {
+    let t = TempDir::new("todo-done");
+    let d = t.path();
+    let v = ok(&run(d, &["--json", "todo", "add", "주간 보고", "--due", "2030-01-07 10:00", "--repeat", "매주 월"]));
+    let id = v["item"]["id"].as_str().unwrap().to_string();
+    assert_eq!(v["item"]["recurring"], true);
+    assert_eq!(v["item"]["repeat"]["rrule"], "FREQ=WEEKLY;BYDAY=MO");
+    // Not the open occurrence: nothing changes (exit 0, listed as unchanged).
+    let v = ok(&run(d, &["--json", "todo", "done", &id, "--expect-due", "2030-01-14T10:00"]));
+    assert_eq!(v["unchanged"][0], id.as_str());
+    let v = ok(&run(d, &["--json", "todo", "done", &id, "--expect-due", "2030-01-07 10:00"]));
+    assert!(v["items"][0]["due"].as_str().unwrap().starts_with("2030-01-14T10:00"));
+    assert_eq!(v["unchanged"].as_array().unwrap().len(), 0);
+    // The finished occurrence is in the done view; undone brings it back.
+    let done = ok(&run(d, &["--json", "todo", "ls", "--view", "done"]));
+    assert_eq!(done["items"][0]["occurrence"], format!("{id}@2030-01-07T10:00"));
+    let v = ok(&run(d, &["--json", "todo", "undone", &id]));
+    assert!(v["items"][0]["due"].as_str().unwrap().starts_with("2030-01-07T10:00"));
+    // skip moves on without history; mv --at keeps the time for a date alone.
+    let v = ok(&run(d, &["--json", "todo", "skip", &id]));
+    assert!(v["item"]["due"].as_str().unwrap().starts_with("2030-01-14T10:00"));
+    let v = ok(&run(d, &["--json", "todo", "mv", &id, "--at", "2030-02-03"]));
+    assert!(v["items"][0]["due"].as_str().unwrap().starts_with("2030-02-03T10:00"));
+    assert_eq!(run(d, &["todo", "skip", "nope"]).status.code(), Some(1));
+    // due: what Day shows, finished ones too.
+    let v = ok(&run(d, &["--json", "todo", "add", "x", "--due", "2030-02-04"]));
+    let x = v["item"]["id"].as_str().unwrap().to_string();
+    okp(&run(d, &["todo", "done", &x]));
+    let v = ok(&run(d, &["--json", "todo", "due", "--from", "2030-02-01", "--to", "2030-02-28"]));
+    let items = v["items"].as_array().unwrap();
+    assert_eq!(items.len(), 2);
+    assert_eq!(items[1]["done"], true);
+    for k in ["id", "title", "due", "tz", "done", "list", "tint", "star", "recurring"] {
+        assert!(items[0].get(k).is_some(), "due JSON lacks {k}");
+    }
+}
+
+#[test]
+fn todo_edit_order_trash_and_lists() {
+    let t = TempDir::new("todo-edit");
+    let d = t.path();
+    let a = ok(&run(d, &["--json", "todo", "add", "a", "--tag", "x"]))["item"]["id"].as_str().unwrap().to_string();
+    let b = ok(&run(d, &["--json", "todo", "add", "b"]))["item"]["id"].as_str().unwrap().to_string();
+    let v = ok(&run(d, &["--json", "todo", "edit", &a, "--title", "A", "--tag", "y", "--untag", "x", "--star", "--due", "2030-03-01", "--link", "glasslet:memo/회의.md"]));
+    assert_eq!(v["item"]["title"], "A");
+    assert_eq!(v["item"]["tags"], serde_json::json!(["y"]));
+    assert_eq!(v["item"]["links"][0]["app"], "memo");
+    let v = ok(&run(d, &["--json", "todo", "edit", &a, "--no-due", "--unstar", "--dry-run"]));
+    assert_eq!(v["item"]["due"], Value::Null);
+    assert_eq!(ok(&run(d, &["--json", "todo", "show", &a]))["item"]["star"], true, "a dry run writes nothing");
+    // Hand order: the newest is on top; b goes below a.
+    okp(&run(d, &["todo", "order", &b, "--after", &a]));
+    let ids: Vec<String> = ok(&run(d, &["--json", "todo", "ls", "--list", "tasks"]))["items"].as_array().unwrap().iter().map(|i| i["id"].as_str().unwrap().to_string()).collect();
+    assert_eq!(ids, vec![a.clone(), b.clone()]);
+    assert_eq!(run(d, &["todo", "order", &a]).status.code(), Some(2));
+    // Lists.
+    let l = ok(&run(d, &["--json", "todo", "list", "add", "집", "--tint", "ocean"]))["item"]["id"].as_str().unwrap().to_string();
+    assert_eq!(run(d, &["todo", "list", "add", "y", "--tint", "sky"]).status.code(), Some(2));
+    okp(&run(d, &["todo", "mv", &b, "--list", "집"]));
+    assert_eq!(ok(&run(d, &["--json", "todo", "show", &b]))["item"]["list"]["id"], l.as_str());
+    okp(&run(d, &["todo", "list", "rename", "집", "우리집"]));
+    assert_eq!(ok(&run(d, &["--json", "todo", "list", "tint", "우리집", "forest"]))["item"]["tint"], "forest");
+    okp(&run(d, &["todo", "list", "rm", "우리집"]));
+    assert_eq!(run(d, &["todo", "show", &b]).status.code(), Some(1));
+    okp(&run(d, &["todo", "list", "restore", "우리집"]));
+    assert_eq!(ok(&run(d, &["--json", "todo", "show", &b]))["item"]["title"], "b");
+    assert_eq!(run(d, &["todo", "list", "rm", "tasks"]).status.code(), Some(2), "not the default list");
+    // Trash: rm, restore by a prefix, purge.
+    okp(&run(d, &["todo", "rm", &a]));
+    let v = ok(&run(d, &["--json", "todo", "trash", "ls"]));
+    assert_eq!(v["items"][0]["id"], a.as_str());
+    okp(&run(d, &["todo", "restore", &a[..20]]));
+    assert_eq!(ok(&run(d, &["--json", "todo", "show", &a]))["item"]["title"], "A");
+    okp(&run(d, &["todo", "rm", &a]));
+    assert_eq!(ok(&run(d, &["--json", "todo", "trash", "empty"]))["purged"], 1);
+    okp(&run(d, &["todo", "rm", "--purge", &b]));
+    assert_eq!(ok(&run(d, &["--json", "todo", "trash", "ls"]))["items"].as_array().unwrap().len(), 0);
+    let v = ok(&run(d, &["--json", "todo", "doctor"]));
+    assert_eq!(v["reminders_ok"], true);
+    assert_eq!(v["conflicts"].as_array().unwrap().len(), 0);
+}
+
+#[test]
+fn todo_data_dir_and_day_links() {
+    let t = TempDir::new("todo-day");
+    let d = t.path();
+    // --data-dir (the root) without GLASSLET_TODO_DIR: <root>/todo.
+    let root = d.join("root");
+    let o = cmd(d).env_remove("GLASSLET_TODO_DIR").args(["todo", "--data-dir"]).arg(&root).args(["add", "여기"]).output().unwrap();
+    assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+    assert!(root.join("todo/lists/tasks.json").is_file());
+    // `day todo` makes a linked task; agenda shows Todo's dues.
+    let ev = ok(&run(d, &["--json", "day", "add", "회의", "--at", "2030-01-10 15:00"]))["item"]["id"].as_str().unwrap().to_string();
+    let tid = ok(&run(d, &["--json", "day", "todo", &ev]))["todo"].as_str().unwrap().to_string();
+    let v = ok(&run(d, &["--json", "todo", "show", &tid]));
+    assert_eq!(v["item"]["links"][0]["app"], "day");
+    assert_eq!(v["item"]["links"][0]["id"], ev.as_str());
+    let v = ok(&run(d, &["--json", "agenda", "--from", "2030-01-10", "--to", "2030-01-10"]));
+    let kinds: Vec<&str> = v["items"].as_array().unwrap().iter().map(|i| i["kind"].as_str().unwrap()).collect();
+    assert_eq!(kinds, vec!["event", "todo"]);
 }

@@ -1,0 +1,90 @@
+# Glasslet Suite 설정·기록 동기화 설계
+
+2026-12-03. 기현님: "기왕 하는거 calc 등의 설정, 기록도 구글 드라이브 동기화 하자". Memo 드라이브 동기화(MEMO-SYNC-DESIGN)와 같은 드라이브 공간·같은 로그인으로, Suite 모든 앱의 **사용자 설정과 기록**을 PC끼리 맞춘다. 창 위치처럼 **그 PC에만 맞는 값은 동기화하지 않는다.**
+
+다루지 않는 것: Memo 메모(MEMO-SYNC), Day 일정(캘린더 서비스 동기화), Todo 할 일(Todo 스레드가 따로).
+
+## 1. 원칙
+1. **잃지 않는다.** 동기화가 이 PC 파일을 바꾸기 전, 원래 파일을 `<state>/sync/backup/<날짜>/<앱>/<파일>`에 남긴다(30일). 드라이브에 올리기 전엔 직전 판을 다시 읽어 확인한다(MEMO-SYNC §4와 같음).
+2. **판단은 해시와 base로만.** 파일 시각으로 "새것이 이김"은 없다. 문서마다 마지막 동기화 때 내용(base)을 상태에 두고 3방향으로 합친다.
+3. **설정은 키마다, 기록은 항목마다 합친다.** 통째로 덮지 않는다. 둘 다 같은 키를 바꿨으면 이 PC 값(먼저 동기화한 PC 값을 받은 뒤 다음 PC가 올리므로 결국 한 값으로 모인다).
+4. **기기 값은 아예 안 나간다.** 올릴 때 빼고, 받을 때 이 PC 값을 그대로 둔다.
+5. **앱이 켜져 있어도 안전.** 각 앱의 쓰기 잠금 안에서 확인 후 쓴다. 앱은 파일이 밖에서 바뀌면 다시 읽는다(§6). 안 그러면 앱이 옛 값으로 덮고, 그게 다시 올라가 다른 PC 변경을 되돌린다.
+
+## 2. 로그인은 Suite 하나
+- 지금 Memo가 가진 로그인(키체인 `glasslet-memo`/`google`, `memo/sync.json`)을 Suite 것으로 옮긴다: 키체인 `glasslet`/`google-drive`, `<config>/sync.json` `{"google": true, "email", "memos": true, "settings": true}`. 옛 자리는 한 번 읽어 옮긴다(아직 배포 전이라 사실상 정리).
+- 범위는 그대로 `drive.appdata` 하나. 한 번 로그인으로 메모·설정 둘 다. 각각 끌 수 있다.
+- 공용 crate **`glasslet-drive`**(새): 계정(로그인·로그아웃·상태), `signed_in() -> Drive`, 동기화 잠금(`keep_fresh`), 공용 상태 폴더, 그리고 이 문서의 설정 엔진. Memo 동기화와 Todo 동기화도 로그인·잠금은 여기서 가져간다. → **Todo 스레드에 알릴 안정 API**(§9).
+
+## 3. 드라이브 쪽 모양
+같은 appDataFolder. 항목 하나 = 문서 하나. `appProperties.k = "cfg"`, `name = "cfg/<앱>/<파일>"` (예 `cfg/calc/settings.json`). 내용 = 기기 값을 뺀 문서(UTF-8). 문서는 지우지 않는다(묘비 없음): 이 PC에 파일이 없으면 받아 오고, 드라이브에 없으면 올린다.
+
+## 4. 문서와 합치는 법
+
+| 앱 | 파일 | 종류 | 기기 값(안 나감) |
+|---|---|---|---|
+| Suite | `<config>/shared.json` (주 시작, 24시간제, 날짜 모양) | 설정 | 없음 |
+| Suite | 밝기 모드(`look`) 저장 자리 | 설정 | — (확인 후) |
+| Calc | `calc/settings.json` | 설정 | 창 크기·위치(`width` `height` `x` `y`), `alwaysOnTop`, `historyOpen`, `currentNumber`, `formulaDraft`, `isShiftLocked` |
+| Calc | `calc/history.csv` | 기록 | — |
+| Calc | 메모리 레지스터(`memory`, settings 안) | 설정 키 | 동기화 **함** (사용자 데이터) |
+| Clock | `clock/settings.json` | 설정 | `size` `pos` `onTop` `tab` `autostart` `ringHere` `noTrayTold` `updateCheck` |
+| Clock | 알람 `reminders/clock.json` | 항목(id) | — |
+| Clock | `presets.json`, `cities.json` | 목록 | — |
+| Clock | `holidays.json` | 설정(통째, 내려받은 휴일 표라 큼) | — |
+| Clock | `history.jsonl`(타이머·스톱워치 기록) | 기록 | — |
+| Day | `day/settings.json` | 설정 | `on_top` `alpha`(창 투명도) `data_dir` |
+| Day | `day/window.json` | **동기화 안 함**(전부 기기 값) | |
+| Todo | `todo/settings.json` | 설정 | — |
+| Todo | `todo/window.json`, `todo/view.json` | **안 함**(창·펼침 상태) | |
+| Memo | `memo/settings.json` | 설정 | `dataDir` `list` `listOpen` `listFolded` `boards` `memos` `autostart` |
+
+(정확한 키 경로는 구현 때 각 `to_json`에서 확인해 표를 고친다. "기기 값" 목록은 JSON 포인터.)
+
+### 4.1 설정(키마다 3방향)
+- 객체는 안으로 들어가며 키마다: base와 비교해 한쪽만 바꿨으면 그쪽, 둘 다 바꿨으면 이 PC. 한쪽이 지운 키는 다른 쪽이 안 바꿨을 때만 지운다.
+- 배열은 값 하나로 본다(통째 3방향).
+- 기기 값 경로는 올리기 전에 빼고, 받은 문서에 이 PC 값을 다시 끼운다.
+- 읽을 수 없는 JSON은 건드리지 않고 "건너뜀"으로 보고.
+
+### 4.2 기록(항목마다, 합집합)
+- 항목의 **정체성 = 내용 지문**(Calc 기록: 시각+식+결과, Clock 기록: 줄 전체). Calc의 `id`는 PC마다 1부터 세므로 PC끼리 겹친다 → 지문으로 맞추고, 합친 뒤 이 PC에서 id를 다시 매긴다(Calc의 기존 `merge_records`와 같은 방식).
+- base에 있던 항목이 한쪽에서 사라졌으면 지운 것(다른 쪽도 지움). 메모(Calc 기록의 `memo`)처럼 항목 안 값이 바뀐 건 그 키만 3방향.
+- 앱의 최대 개수 규칙(Calc 기록 상한 등)은 합친 뒤 시각 순으로 적용. 상한에 밀려 빠진 항목은 백업에 남는다.
+
+### 4.3 항목(id마다)
+- 알람·프리셋·도시처럼 id나 값 자체가 정체성인 목록: id마다 3방향(§4.1을 항목 객체에 적용). 한쪽만 지웠으면 지움, 지운 쪽 대 고친 쪽이면 고친 쪽이 남음.
+- 알람의 "다음 울릴 때"(`at`)처럼 앱이 계산하는 값은 받은 뒤 앱이 다시 계산한다.
+
+## 5. 한 번의 동기화
+1. Suite 동기화 잠금(`<state>/sync/`, keep_fresh). 메모 동기화와 같은 잠금을 쓴다(동시에 둘이 같은 토큰을 갱신하지 않게). **이 잠금은 동기화 회차끼리만 막는다.** 앱의 저장·알림 동작·모바일 onPause는 절대 이 잠금을 잡지 않는다. 이 PC 파일을 쓰는 순간에만 그 앱의 짧은 쓰기 잠금(파일 하나 쓰는 동안, 대기 2초 이하)을 같이 잡고, 네트워크 요청은 그 잠금 밖에서 한다.
+2. 드라이브 목록(끝까지, 실패면 중단) → `k=cfg` 항목.
+3. 문서마다: 이 PC 파일(없으면 빈 문서), 드라이브 내용(없으면 없음), base(상태). 합친 결과가 이 PC와 다르면 **앱 잠금 안에서** 파일이 아직 읽은 그대로인지 확인하고 백업 후 쓴다. 드라이브와 다르면 직전 md5 재확인 후 올린다. base 저장.
+4. 문서 하나가 실패해도 다른 문서는 계속. 네트워크 오류는 중단(한 것은 남음).
+
+## 6. 앱이 켜져 있을 때
+- 각 앱은 자기 설정 파일이 밖에서 바뀌면(시각·크기) 다시 읽고 화면에 반영한다. Calc는 이미 한다(CLI 때문에). Clock·Day·Todo·Memo 설정은 이번에 추가한다(2초마다 stat 하나).
+- 저장도 Calc처럼: 디스크가 내가 마지막으로 읽은 것과 다르면 다시 읽어 내가 바꾼 키만 얹는다.
+- 언제: 앱마다 켤 때, 설정·기록 저장 5초 뒤, 10분마다. 같은 잠금이라 앱 여럿이 동시에 돌려도 한 번에 하나.
+
+## 7. CLI
+```
+glasslet-cli sync                 # 메모 + 설정 지금 (--json)
+glasslet-cli sync status          # 로그인, 마지막 동기화, 문서별 상태
+glasslet-cli sync google [--client FILE] | off
+glasslet-cli sync settings on|off # 설정·기록 동기화만 켜고 끄기
+```
+`memo sync …`는 그대로 둔다(메모만).
+
+## 8. 화면
+- 각 앱 설정 페이지에 "구글 드라이브 동기화" 한 줄: 로그인 상태와 마지막 동기화, 켜고 끄기(Suite 공용 값이라 한 앱에서 켜면 모두 켜짐). 머리 단추는 Memo만(나머지 앱은 조용히).
+- 받은 설정이 화면에 바로 반영되면 애니메이션으로 바뀐다(틴트·밝기는 이미 부드럽게 바뀜).
+
+## 9. Todo 스레드와 공유할 API (glasslet-drive)
+- `account::{status, sign_in, sign_out, drive(now) -> Result<(Ureq, Drive), String>}`
+- `lock(paths) -> DirLock`(keep_fresh), `Paths { config_root, state }`
+- 드라이브 항목 이름 규칙: 앱마다 접두사(`cfg/`, Todo는 `todo/`), `appProperties.k`로 종류 구분. 남의 `k`는 건드리지 않는다(Memo 엔진·설정 엔진 모두 자기 `k`만 본다).
+
+## 10. 열린 것
+- Clock `holidays.json`(내려받은 표)을 동기화할지: 각 PC가 받아도 되므로 빼는 쪽을 추천.
+- 알람이 모든 PC에서 울리는 문제: Clock의 `ringHere`(기기 값)가 이미 PC별로 정한다.

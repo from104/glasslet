@@ -60,9 +60,9 @@ impl Sync {
         // Files only: the keychain is read by the sync thread (a missing
         // sign-in shows as "sign in again", never a silent off).
         if let Some(p) = &paths {
-            let c = service::Config::load(p);
+            let c = service::Config::load(&p.suite());
             let st = glasslet_memo_sync::State::load(&p.state);
-            s.on = c.google;
+            s.on = c.google && c.memos;
             s.email = c.email;
             s.last_ok = st.last_ok;
             s.error = st.last_error;

@@ -8,6 +8,7 @@ mod cli;
 mod clock;
 mod day;
 mod memo;
+mod sync;
 mod todo;
 mod todo_source;
 
@@ -29,6 +30,7 @@ Apps:
   agenda                   events and Todo due dates in one list
 
   memo                     memos: Google Drive sync, moving the data folder
+  sync                     Google Drive: sign in, sync every app's part
 
 Global options:
       --json               Machine-readable JSON output
@@ -80,6 +82,7 @@ fn main() {
         "agenda" => day::agenda(&args[1..], &opts),
         "todo" => todo::run(&args[1..], &opts),
         "memo" => memo::run(&args[1..], &opts),
+        "sync" => sync::run(&args[1..], &opts),
         other => Err(CliError::usage(format!(
             "Unknown command '{other}' (try `glasslet-cli --help`)"
         ))),

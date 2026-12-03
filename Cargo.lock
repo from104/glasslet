@@ -1651,6 +1651,7 @@ dependencies = [
  "glasslet-clock-core",
  "glasslet-day-core",
  "glasslet-day-sync",
+ "glasslet-drive",
  "glasslet-memo-core",
  "glasslet-memo-sync",
  "glasslet-shell",
@@ -1730,6 +1731,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "glasslet-drive"
+version = "0.3.0"
+dependencies = [
+ "glasslet-google",
+ "glasslet-shell",
+ "serde_json",
+]
+
+[[package]]
 name = "glasslet-google"
 version = "0.3.0"
 dependencies = [
@@ -1766,6 +1776,7 @@ dependencies = [
 name = "glasslet-memo-sync"
 version = "0.3.0"
 dependencies = [
+ "glasslet-drive",
  "glasslet-google",
  "glasslet-memo-core",
  "glasslet-shell",

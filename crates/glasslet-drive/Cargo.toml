@@ -1,0 +1,17 @@
+[package]
+name = "glasslet-drive"
+description = "Glasslet Suite's Google Drive sync base: one sign-in, the sync lock, the Remote trait and a fake Drive for tests"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+glasslet-google = { path = "../glasslet-google", default-features = false }
+glasslet-shell = { path = "../glasslet-shell", default-features = false }
+serde_json = { version = "1.0.154", default-features = false, features = ["std"] }
+
+[features]
+default = ["tls-native"]
+tls-native = ["glasslet-google/tls-native"]
+tls-rustls = ["glasslet-google/tls-rustls"]

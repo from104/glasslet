@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/glasslet-shell", "crates/glasslet-ui", "crates/glasslet-calc-core", "crates/glasslet-calc", "crates/glasslet-memo-core", "crates/glasslet-memo", "crates/glasslet-cli", "crates/glasslet-cal-core", "crates/glasslet-day-core", "crates/glasslet-google", "crates/glasslet-day-sync", "crates/glasslet-memo-sync", "crates/glasslet-day", "crates/glasslet-clock-core", "crates/glasslet-clock", "crates/glasslet-todo-core", "crates/glasslet-todo"]
+members = ["crates/glasslet-shell", "crates/glasslet-ui", "crates/glasslet-calc-core", "crates/glasslet-calc", "crates/glasslet-memo-core", "crates/glasslet-memo", "crates/glasslet-cli", "crates/glasslet-cal-core", "crates/glasslet-day-core", "crates/glasslet-google", "crates/glasslet-day-sync", "crates/glasslet-drive", "crates/glasslet-memo-sync", "crates/glasslet-day", "crates/glasslet-clock-core", "crates/glasslet-clock", "crates/glasslet-todo-core", "crates/glasslet-todo"]
 
 [workspace.package]
 version = "0.3.0"

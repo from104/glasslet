@@ -3,26 +3,22 @@
 
 use std::path::{Path, PathBuf};
 
-use glasslet_google::drive::{Drive, SCOPE_APPDATA};
+use glasslet_drive::account::{self, Need};
 use glasslet_google::http::Ureq;
-use glasslet_google::oauth;
-use serde_json::{Value, json};
 
 use crate::engine::{self, Opts, Report};
 use crate::state::State;
 
-/// The OS keychain entry of the Drive refresh token.
-pub const SECRET_SERVICE: &str = "glasslet-memo";
-pub const SECRET_KEY: &str = "google";
+pub use glasslet_drive::Config;
 
 /// Where Memo's sync files live.
 #[derive(Clone, Debug)]
 pub struct Paths {
-    /// The Suite's config root (`~/.config/glasslet`): the OAuth client file.
+    /// The Suite's config root (`~/.config/glasslet`): sync.json, the OAuth client file.
     pub config_root: PathBuf,
-    /// `~/.config/glasslet/memo`: sync.json, settings.json.
+    /// `~/.config/glasslet/memo`: settings.json.
     pub config: PathBuf,
-    /// `~/.local/state/glasslet/memo`: the sync state and its lock.
+    /// `~/.local/state/glasslet/memo`: the sync state.
     pub state: PathBuf,
 }
 
@@ -32,31 +28,15 @@ impl Paths {
         let state = glasslet_shell::paths::state_root()?.join("memo");
         Some(Paths { config: config_root.join("memo"), config_root, state })
     }
-}
-
-/// `sync.json`: whether Drive sync is on, and for whom (no secrets).
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct Config {
-    pub google: bool,
-    pub email: String,
-}
-
-impl Config {
-    fn file(p: &Paths) -> PathBuf {
-        p.config.join("sync.json")
-    }
-    pub fn load(p: &Paths) -> Config {
-        let v: Value = std::fs::read_to_string(Self::file(p)).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or(Value::Null);
-        Config { google: v.get("google").and_then(Value::as_bool).unwrap_or(false), email: v.get("email").and_then(Value::as_str).unwrap_or("").into() }
-    }
-    pub fn save(&self, p: &Paths) -> Result<(), String> {
-        let v = json!({ "v": 1, "google": self.google, "email": self.email });
-        glasslet_shell::paths::write_atomic(&Self::file(p), &(serde_json::to_string_pretty(&v).unwrap_or_default() + "\n")).map_err(|e| e.to_string())
+    /// The Suite's sync places (sign-in, lock).
+    pub fn suite(&self) -> glasslet_drive::Paths {
+        glasslet_drive::Paths { config_root: self.config_root.clone(), state_root: self.state.parent().unwrap_or(&self.state).to_path_buf() }
     }
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Status {
+    /// Drive sync on and memos part of it.
     pub google: bool,
     pub email: String,
     pub signed_in: bool,
@@ -66,76 +46,55 @@ pub struct Status {
     pub has_client: bool,
 }
 
+/// Reads the keychain: not on a UI thread.
 pub fn status(p: &Paths) -> Status {
-    let c = Config::load(p);
+    let s = account::status(&p.suite());
     let st = State::load(&p.state);
     Status {
-        google: c.google,
-        email: c.email,
-        signed_in: glasslet_shell::secrets::get(SECRET_SERVICE, SECRET_KEY).ok().flatten().is_some(),
+        google: s.config.google && s.config.memos,
+        email: s.config.email,
+        signed_in: s.signed_in,
         last_ok: st.last_ok,
         last_error: st.last_error,
         tracked: st.items.values().filter(|e| e.kind == crate::state::Kind::Memo).count(),
-        has_client: oauth::client_file(&p.config_root).exists(),
+        has_client: s.has_client,
     }
 }
 
-/// Signs in to Google in the browser for Drive's app data folder, keeps
-/// the refresh token in the keychain and turns Drive sync on. Returns the
-/// account's email. `client_text` is the OAuth client file's text, given
-/// once for the whole Suite.
+/// Signs in to Google (the Suite's one sign-in) and turns memo sync on.
 pub fn sign_in(p: &Paths, client_text: Option<&str>, open: &dyn Fn(&str)) -> Result<String, String> {
-    let client = match client_text {
-        Some(t) => oauth::save_client(&p.config_root, t)?,
-        None => oauth::load_client(&p.config_root)?,
-    };
-    let t = Ureq::default();
-    let now = glasslet_shell::time::now_ms;
-    let tokens = oauth::sign_in(&t, &client, SCOPE_APPDATA, "Glasslet Memo", open, now).map_err(|e| e.to_string())?;
-    if tokens.refresh.is_empty() {
-        return Err("Google gave no refresh token; remove Glasslet from your Google account's third-party access and try again".into());
-    }
-    let refresh = tokens.refresh.clone();
-    let mut d = Drive::with_tokens(&t, client, tokens, now());
-    let email = d.email().map_err(|e| format!("Drive: {e} (is the Google Drive API on in your Cloud project?)"))?;
-    glasslet_shell::secrets::set(SECRET_SERVICE, SECRET_KEY, &refresh).map_err(|e| format!("keychain: {e}"))?;
-    Config { google: true, email: email.clone() }.save(p)?;
+    let sp = p.suite();
+    let email = account::sign_in(&sp, client_text, &[], open)?;
+    let mut c = Config::load(&sp);
+    c.memos = true;
+    c.save(&sp)?;
     Ok(email)
 }
 
-/// Turns Drive sync off and forgets the sign-in on this PC. Nothing on
-/// Drive or in the data folder changes.
+/// Turns Drive sync off and forgets the sign-in on this PC (for every
+/// app: it is one sign-in). Nothing on Drive or in the data folder changes.
 pub fn sign_out(p: &Paths) -> Result<(), String> {
-    let _lock = lock(p)?;
-    glasslet_shell::secrets::delete(SECRET_SERVICE, SECRET_KEY).map_err(|e| format!("keychain: {e}"))?;
+    account::sign_out(&p.suite())?;
     let _ = std::fs::remove_file(State::file(&p.state));
-    Config::default().save(p)
-}
-
-fn lock(p: &Paths) -> Result<glasslet_shell::paths::DirLock, String> {
-    glasslet_shell::paths::DirLock::try_acquire_for(&p.state.join("sync"), std::time::Duration::from_secs(10))
-        .map_err(|e| e.to_string())?
-        .ok_or_else(|| "another sync is running; trying again soon".to_string())
-        // Held over the network: kept fresh so it never looks stale.
-        .map(glasslet_shell::paths::DirLock::keep_fresh)
+    Ok(())
 }
 
 /// Sync the data folder `root` with Drive now.
 pub fn sync_now(p: &Paths, root: &Path, allow_deletes: bool) -> Result<Report, String> {
-    let c = Config::load(p);
-    if !c.google {
-        return Err("Google Drive sync is off (glasslet-cli memo sync google)".into());
+    let sp = p.suite();
+    let c = Config::load(&sp);
+    if !c.google || !c.memos {
+        return Err("Google Drive sync of memos is off (glasslet-cli memo sync google)".into());
     }
-    let _lock = lock(p)?;
-    let refresh = match glasslet_shell::secrets::get(SECRET_SERVICE, SECRET_KEY).map_err(|e| format!("keychain: {e}"))? {
-        Some(r) => r,
-        // Signed out on this PC: a paused sync that asks to sign in again.
-        None => return Ok(Report { auth: true, errors: vec!["no saved Google sign-in on this PC".into()], ..Report::default() }),
-    };
-    let client = oauth::load_client(&p.config_root)?;
+    let _lock = account::lock(&sp)?;
     let t = Ureq::default();
     let now = glasslet_shell::time::now_ms();
-    let mut d = Drive::new(&t, client, &refresh, now);
+    let mut d = match account::drive(&sp, &t, now) {
+        Ok(d) => d,
+        // Signed out on this PC: a paused sync that asks to sign in again.
+        Err(Need::SignIn) => return Ok(Report { auth: true, errors: vec![Need::SignIn.to_string()], ..Report::default() }),
+        Err(e) => return Err(e.to_string()),
+    };
     let mut st = State::load(&p.state);
     let state_dir = p.state.clone();
     let mut save_err = None;
@@ -266,5 +225,32 @@ mod tests {
         let prefs = glasslet_memo_core::Prefs::parse(&std::fs::read_to_string(p.config.join("settings.json")).unwrap());
         assert_eq!(prefs.data_dir, to.to_string_lossy());
         let _ = std::fs::remove_dir_all(base);
+    }
+}
+
+/// Memo's part of `glasslet-cli sync` (SUITE-SYNC-DESIGN §7).
+pub struct MemoPart;
+
+impl glasslet_drive::Part for MemoPart {
+    fn name(&self) -> &'static str {
+        "memos"
+    }
+    fn on(&self, c: &Config) -> bool {
+        c.memos
+    }
+    fn run(&self, p: &glasslet_drive::Paths, allow_deletes: bool) -> glasslet_drive::PartReport {
+        let mp = Paths { config_root: p.config_root.clone(), config: p.config_root.join("memo"), state: p.state("memo") };
+        let prefs = std::fs::read_to_string(mp.config.join("settings.json")).map(|t| glasslet_memo_core::Prefs::parse(&t)).unwrap_or_default();
+        let root = glasslet_memo_core::data_root(&prefs);
+        match sync_now(&mp, &root, allow_deletes) {
+            Ok(r) => glasslet_drive::PartReport {
+                line: format!("↑{} ↓{} moved {} · to trash {} · deleted on Drive {} · conflict copies {}{}", r.up, r.down, r.moved, r.trashed, r.tombstoned, r.conflicts.len(), r.blocked.as_ref().map(|b| format!(" · stopped: {b}")).unwrap_or_default()),
+                json: serde_json::json!({"up": r.up, "down": r.down, "moved": r.moved, "conflicts": r.conflicts, "trashed": r.trashed, "deleted_on_drive": r.tombstoned, "frozen": r.frozen, "blocked": r.blocked, "errors": r.errors}),
+                ok: r.ok(),
+                blocked: r.blocked.is_some() && r.can_allow,
+                auth: r.auth,
+            },
+            Err(e) => glasslet_drive::PartReport { line: e.clone(), json: serde_json::json!({"error": e}), ok: false, ..Default::default() },
+        }
     }
 }

@@ -5,7 +5,7 @@
 
 pub mod engine;
 pub mod local;
-pub mod remote;
+pub use glasslet_drive::remote;
 pub mod service;
 pub mod state;
 
@@ -14,4 +14,5 @@ pub use state::State;
 
 #[cfg(test)]
 mod tests;
+pub use glasslet_drive;
 pub use glasslet_google;

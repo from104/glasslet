@@ -265,6 +265,113 @@ fn moment(v: &Value, zone: &Zone) -> Option<Moment> {
     Some(Moment::At(from_ms(ms, zone)))
 }
 
+/// Properties Google keeps in its own fields; every other line of an event
+/// (tags, links, lunar dates, Day's X- lines, lines Day does not know) rides
+/// in the event's private extended properties and comes back on the way down.
+const GOOGLE_HOLDS: &[&str] = &["UID", "DTSTAMP", "SUMMARY", "DTSTART", "DTEND", "DURATION", "RRULE", "EXDATE", "RDATE", "LOCATION", "DESCRIPTION", "SEQUENCE", "LAST-MODIFIED", "CREATED", "X-GOOGLE-ID", "RECURRENCE-ID"];
+const EXTRA_KEY: &str = "glasslet";
+
+/// The VEVENT blocks of a text, unfolded: (RECURRENCE-ID line or "", lines).
+fn vevents(ics: &str) -> Vec<(String, Vec<String>)> {
+    let mut lines: Vec<String> = Vec::new();
+    for l in ics.split('\n').map(|l| l.trim_end_matches('\r')) {
+        match (l.strip_prefix(' ').or_else(|| l.strip_prefix('\t')), lines.last_mut()) {
+            (Some(more), Some(last)) => last.push_str(more),
+            _ => lines.push(l.to_string()),
+        }
+    }
+    let mut out = Vec::new();
+    let mut cur: Option<Vec<String>> = None;
+    let mut depth = 0;
+    for l in lines {
+        if l == "BEGIN:VEVENT" {
+            cur = Some(Vec::new());
+            depth = 0;
+            continue;
+        }
+        if l == "END:VEVENT" {
+            if let Some(c) = cur.take() {
+                let rid = c.iter().find(|x| x.starts_with("RECURRENCE-ID")).cloned().unwrap_or_default();
+                out.push((rid, c));
+            }
+            continue;
+        }
+        if let Some(c) = cur.as_mut() {
+            if l.starts_with("BEGIN:") {
+                depth += 1;
+            }
+            if depth == 0 || !c.is_empty() {
+                c.push(l.clone());
+            }
+            if l.starts_with("END:") {
+                depth -= 1;
+            }
+        }
+    }
+    out
+}
+
+/// The lines Google cannot hold (alarms are its reminders, so they stay out).
+fn extras(lines: &[String]) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut in_alarm = false;
+    for l in lines {
+        if l == "BEGIN:VALARM" {
+            in_alarm = true;
+        }
+        let name = l.split([':', ';']).next().unwrap_or("").to_ascii_uppercase();
+        if !in_alarm && !GOOGLE_HOLDS.contains(&name.as_str()) && !l.is_empty() {
+            out.push(l.clone());
+        }
+        if l == "END:VALARM" {
+            in_alarm = false;
+        }
+    }
+    out
+}
+
+/// Extended properties hold 1024 characters a value: the lines go in pieces.
+fn extras_json(lines: &[String]) -> Value {
+    let mut map = serde_json::Map::new();
+    let mut piece = String::new();
+    let mut n = 0;
+    for l in lines {
+        if !piece.is_empty() && piece.len() + l.len() + 1 > 1000 {
+            map.insert(format!("{EXTRA_KEY}{n}"), json!(std::mem::take(&mut piece)));
+            n += 1;
+        }
+        if !piece.is_empty() {
+            piece.push('\n');
+        }
+        piece.push_str(l);
+    }
+    if !piece.is_empty() {
+        map.insert(format!("{EXTRA_KEY}{n}"), json!(piece));
+        n += 1;
+    }
+    // Pieces left from a longer earlier version are cleared (null deletes in a PATCH).
+    for k in n..n + 4 {
+        map.entry(format!("{EXTRA_KEY}{k}")).or_insert(Value::Null);
+    }
+    json!({"private": map})
+}
+
+fn extras_from(v: &Value) -> Vec<String> {
+    let Some(p) = v.get("extendedProperties").and_then(|e| e.get("private")).and_then(Value::as_object) else { return vec![] };
+    let mut keys: Vec<(usize, &str)> = p.iter().filter_map(|(k, v)| Some((k.strip_prefix(EXTRA_KEY)?.parse().ok()?, v.as_str()?))).collect();
+    keys.sort();
+    keys.iter().flat_map(|(_, s)| s.lines().map(str::to_string)).filter(|l| {
+        let name = l.split([':', ';']).next().unwrap_or("").to_ascii_uppercase();
+        !GOOGLE_HOLDS.contains(&name.as_str()) && !l.starts_with("BEGIN:VEVENT") && !l.starts_with("END:VEVENT") && !l.starts_with("END:VCALENDAR")
+    }).collect()
+}
+
+/// Two RECURRENCE-ID lines for the same moment (written with or without a zone).
+fn same_rid(a: &str, b: &str) -> bool {
+    let v = |x: &str| x.rsplit(':').next().unwrap_or("").trim_end_matches('Z').to_string();
+    v(a) == v(b)
+}
+
 fn esc(s: &str) -> String {
     glasslet_day_core::ics::escape(s)
 }
@@ -308,6 +415,7 @@ pub fn to_ics(master: &Value, exceptions: &[&Value]) -> String {
         }
     }
     l.push(format!("X-GOOGLE-ID:{}", s(master, "id")));
+    l.extend(extras_from(master));
     let rem = master.get("reminders");
     if rem.and_then(|r| r.get("useDefault")).and_then(Value::as_bool) != Some(true) {
         for o in rem.and_then(|r| r.get("overrides")).and_then(Value::as_array).into_iter().flatten() {
@@ -336,6 +444,7 @@ pub fn to_ics(master: &Value, exceptions: &[&Value]) -> String {
             l.push(format!("LOCATION:{}", esc(&loc)));
         }
         l.push(format!("X-GOOGLE-ID:{}", s(e, "id")));
+        l.extend(extras_from(e));
         l.push("END:VEVENT".into());
     }
     l.push("END:VCALENDAR".into());
@@ -441,10 +550,17 @@ impl Remote for Google<'_> {
 
     fn put(&mut self, cal: &str, href: Option<&str>, _etag: Option<&str>, uid: &str, ics: &str) -> Result<(String, String), RemoteError> {
         let ev = read(ics).map_err(RemoteError::Other)?.into_iter().next().ok_or_else(|| RemoteError::Other("no event".into()))?;
+        let blocks = vevents(ics);
+        let extra_of = |rid: &str| blocks.iter().find(|(r, _)| r == rid).map(|(_, l)| extras(l)).unwrap_or_default();
         let mut body = master_json(&ev);
+        body["extendedProperties"] = extras_json(&extra_of(""));
         let id = match href {
             None => {
                 body["iCalUID"] = json!(uid);
+                // Nothing to clear in a new event (nulls only mean "delete" in a PATCH).
+                if let Some(m) = body["extendedProperties"]["private"].as_object_mut() {
+                    m.retain(|_, v| !v.is_null());
+                }
                 let (st, v) = self.call("POST", &format!("{API}/calendars/{}/events", pct(cal)), Some(&body), &[])?;
                 if !(200..300).contains(&st) {
                     return Err(RemoteError::Net(NetError::Status(st, v.to_string())));
@@ -465,7 +581,9 @@ impl Remote for Google<'_> {
         // Changed occurrences: each is Google's instance with its own times.
         for o in &ev.overrides {
             let iid = instance_id(&id, o.rid, &ev.zone);
-            let b = json!({"summary": o.title, "location": o.location, "description": o.note, "start": when_json(o.start, &ev.zone), "end": when_json(o.end, &ev.zone)});
+            let rid_line = ics_moment("RECURRENCE-ID", o.rid, &ev.zone);
+            let rid_extra = blocks.iter().find(|(r, _)| !r.is_empty() && same_rid(r, &rid_line)).map(|(_, l)| extras(l)).unwrap_or_default();
+            let b = json!({"summary": o.title, "location": o.location, "description": o.note, "start": when_json(o.start, &ev.zone), "end": when_json(o.end, &ev.zone), "extendedProperties": extras_json(&rid_extra)});
             let (st, v) = self.call("PATCH", &format!("{API}/calendars/{}/events/{}", pct(cal), pct(&iid)), Some(&b), &[])?;
             if !(200..300).contains(&st) {
                 return Err(RemoteError::Net(NetError::Status(st, v.to_string())));
@@ -532,5 +650,26 @@ mod tests {
         assert!(j["recurrence"].as_array().unwrap().iter().any(|r| r.as_str().unwrap().starts_with("EXDATE")));
         assert_eq!(j["reminders"]["overrides"][0]["minutes"], 10);
         assert_eq!(instance_id("m1", ev.overrides[0].rid, &ev.zone), "m1_20261210T060000Z");
+    }
+
+    #[test]
+    fn day_lines_ride_along() {
+        let ics = "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nBEGIN:VEVENT\r\nUID:u2\r\nDTSTAMP:20261201T000000Z\r\nSUMMARY:생일\r\nDTSTART;VALUE=DATE:20270315\r\nDTEND;VALUE=DATE:20270316\r\nCATEGORIES:가족\r\nX-GLASSLET-LUNAR:03-15\r\nX-GLASSLET-LINK:glasslet:todo/01ABC\r\nBEGIN:VALARM\r\nACTION:DISPLAY\r\nTRIGGER:-PT10M\r\nEND:VALARM\r\nX-SOMETHING;P=1:long\r\n  line\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n";
+        let b = vevents(ics);
+        assert_eq!(b.len(), 1);
+        let ex = extras(&b[0].1);
+        assert_eq!(ex, vec!["CATEGORIES:가족", "X-GLASSLET-LUNAR:03-15", "X-GLASSLET-LINK:glasslet:todo/01ABC", "X-SOMETHING;P=1:long line"]);
+        let j = extras_json(&ex);
+        assert!(j["private"]["glasslet1"].is_null());
+        let google: Value = json!({"id":"g","iCalUID":"u2","summary":"생일","start":{"date":"2027-03-15"},"end":{"date":"2027-03-16"},"extendedProperties": j});
+        let back = to_ics(&google, &[]);
+        for l in &ex {
+            assert!(back.contains(l.as_str()), "{l} missing in {back}");
+        }
+        // Long extras split into pieces and come back whole.
+        let many: Vec<String> = (0..60).map(|i| format!("X-GLASSLET-NOTE{i}:{}", "가".repeat(20))).collect();
+        let j = extras_json(&many);
+        assert!(j["private"].as_object().unwrap().values().filter_map(Value::as_str).all(|s| s.len() <= 1024));
+        assert_eq!(extras_from(&json!({"extendedProperties": j})), many);
     }
 }

@@ -37,6 +37,50 @@ mod qt_window;
 /// Glasslet patch: what Glasslet's shell needs from a Qt window (see `qt_window::glasslet`).
 #[cfg(not(no_qt))]
 pub use qt_window::glasslet;
+/// Glasslet patch: built without Qt (`SLINT_NO_QT`, or no qmake): no window is a Qt one.
+#[cfg(no_qt)]
+#[allow(unused_variables)]
+pub mod glasslet {
+    type W = i_slint_core::api::Window;
+    #[derive(Debug, Clone, Copy, PartialEq)]
+    pub enum Event {
+        Focused(bool),
+        Moved,
+        Resized,
+        Pointer(f32, f32),
+        RightPress(f32, f32),
+        RightRelease,
+    }
+    #[derive(Debug, Clone, PartialEq)]
+    pub struct Screen {
+        pub name: String,
+        pub x: i32,
+        pub y: i32,
+        pub width: u32,
+        pub height: u32,
+        pub scale: f64,
+        pub current: bool,
+    }
+    pub fn is_qt(w: &W) -> bool {
+        false
+    }
+    pub fn on_event(w: &W, hook: impl FnMut(&W, &Event) -> bool + 'static) {}
+    pub fn native_id(w: &W) -> Option<u64> {
+        None
+    }
+    pub fn set_on_top(w: &W, on: bool) {}
+    pub fn start_system_move(w: &W) -> bool {
+        false
+    }
+    pub fn set_transient_parent(child: &W, parent: Option<&W>) {}
+    pub fn device_pixel_ratio(w: &W) -> Option<f64> {
+        None
+    }
+    pub fn activate(w: &W) {}
+    pub fn screens(w: &W) -> Vec<Screen> {
+        Vec::new()
+    }
+}
 
 mod accessible_generated;
 mod key_generated;

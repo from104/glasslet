@@ -16,7 +16,9 @@ pub fn select_renderer() {
     // Linux: Qt, for its input method modules (docs/QT-BACKEND.md); winit
     // when Qt cannot start.
     #[cfg(all(target_os = "linux", feature = "qt"))]
-    if slint::BackendSelector::new().backend_name("qt".into()).select().is_ok() {
+    // HAS_NATIVE_STYLE: built with Qt (a build without it, as a Flatpak SDK
+    // with no Qt, selects fine but makes no window).
+    if i_slint_backend_qt::HAS_NATIVE_STYLE && slint::BackendSelector::new().backend_name("qt".into()).select().is_ok() {
         return;
     }
     if slint::BackendSelector::new().backend_name("winit".into()).renderer_name("femtovg".into()).select().is_ok() {

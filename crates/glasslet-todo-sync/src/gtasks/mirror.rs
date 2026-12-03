@@ -56,8 +56,10 @@ pub struct Report {
     pub deleted_there: usize,
     pub to_trash: usize,
     pub aside: usize,
-    /// Stopped at a limit (requests, time, rate): the next run goes on.
+    /// Stopped at a limit (requests, time, rate, the day's requests): the next run goes on.
     pub more: bool,
+    /// Stopped at this run's request or time limit only: go on soon.
+    pub cut: bool,
     /// Stopped by the mass-delete check: Google's deletes were not taken.
     pub blocked: Option<String>,
     /// The mirror turned itself off: why.
@@ -81,7 +83,8 @@ impl Report {
 /// Why a run stops early.
 #[derive(Debug)]
 enum Stop {
-    Budget,
+    /// `true`: the day's requests are used up (else this run's requests or time).
+    Budget(bool),
     Limit(String),
     Auth(String),
     Denied(String),
@@ -108,8 +111,11 @@ impl Net<'_, '_> {
     fn call<T>(&mut self, write: bool, mut f: impl FnMut(&mut dyn TasksApi) -> Result<T, TErr>) -> Result<T, CallErr> {
         let mut attempt = 0;
         loop {
-            if self.requests >= self.max_requests || (self.env.clock)() - self.start >= self.max_ms || self.day_left == 0 {
-                return Err(CallErr::Stop(Stop::Budget));
+            if self.day_left == 0 {
+                return Err(CallErr::Stop(Stop::Budget(true)));
+            }
+            if self.requests >= self.max_requests || (self.env.clock)() - self.start >= self.max_ms {
+                return Err(CallErr::Stop(Stop::Budget(false)));
             }
             if write {
                 (self.env.sleep)(self.slow_ms);
@@ -214,6 +220,8 @@ struct Run<'r, 'a, 'e> {
     seen: BTreeMap<String, (String, GTask)>,
     /// Google lists listed whole (no `updatedMin`).
     full: BTreeSet<String>,
+    /// This run is the day's full listing.
+    full_day: bool,
 }
 
 /// One mirror run. `pairs` is the merged `gtasks.json`; `save` keeps it and
@@ -228,7 +236,8 @@ pub fn mirror(roots: &Roots, api: &mut dyn TasksApi, pairs: &mut Pairs, st: &mut
     let start = (env.clock)();
     let net = Net { api, env, start, requests: 0, max_requests: o.max_requests, max_ms: o.max_ms, day_left: o.day_max.saturating_sub(st.day_requests), slow_ms: st.slow_ms.max(500) };
     let store = Store::load_all(roots.clone()).with_lock_wait(o.lock_wait);
-    let mut run = Run { roots, store, pairs, st, save, net, o, r: Report::default(), mirrored: BTreeMap::new(), seen: BTreeMap::new(), full: BTreeSet::new() };
+    let full_day = o.now - st.full_at >= DAY_MS;
+    let mut run = Run { roots, store, pairs, st, save, net, o, r: Report::default(), mirrored: BTreeMap::new(), seen: BTreeMap::new(), full: BTreeSet::new(), full_day };
     let res = run.go();
     let mut r = std::mem::take(&mut run.r);
     r.requests = run.net.requests;
@@ -243,8 +252,12 @@ pub fn mirror(roots: &Roots, api: &mut dyn TasksApi, pairs: &mut Pairs, st: &mut
         Err(s) => {
             run.st.slow_ms = slow;
             match s {
-                Stop::Budget => {
+                Stop::Budget(day) => {
                     r.more = true;
+                    r.cut = !day;
+                    if day {
+                        r.notes.push("Google Tasks: today's requests are used up; the mirror goes on tomorrow".into());
+                    }
                 }
                 Stop::Limit(m) => {
                     r.more = true;
@@ -301,6 +314,7 @@ impl Run<'_, '_, '_> {
         self.listings()?;
         self.adopt();
         self.twins();
+        self.missing()?;
         let local = local_of(&self.store);
         let deletes = self.count_deletes(&local);
         let n = self.pairs.tasks.values().filter(|p| self.mirrored.values().any(|l| *l == p.l)).count();
@@ -330,7 +344,7 @@ impl Run<'_, '_, '_> {
                 }
             }
         }
-        if !self.full.is_empty() {
+        if self.full_day {
             self.st.full_at = self.o.now;
         }
         Ok(())
@@ -384,7 +398,7 @@ impl Run<'_, '_, '_> {
     }
 
     fn listings(&mut self) -> Result<(), Stop> {
-        let full = self.o.now - self.st.full_at >= DAY_MS;
+        let full = self.full_day;
         let mut tls: Vec<String> = self.mirrored.values().cloned().collect();
         tls.extend(self.pairs.dropped_lists.keys().cloned());
         for tl in tls {
@@ -476,13 +490,33 @@ impl Run<'_, '_, '_> {
         self.save();
     }
 
+    /// Paired items a whole listing did not show: asked one by one; only
+    /// 404 or `deleted` counts as gone (§12.4), anything else as unknown.
+    fn missing(&mut self) -> Result<(), Stop> {
+        let ask: Vec<(String, String)> = self.pairs.tasks.values().filter(|p| self.full.contains(&p.l) && !self.seen.contains_key(&p.g)).map(|p| (p.l.clone(), p.g.clone())).collect();
+        for (l, g) in ask {
+            let (tl, id) = (l.clone(), g.clone());
+            match self.net.call(false, |a| a.get(&tl, &id)) {
+                Ok(t) => {
+                    self.seen.insert(g, (l, t));
+                }
+                Err(CallErr::Item(TErr::NotFound)) => {
+                    self.seen.insert(g.clone(), (l, GTask { id: g, deleted: true, ..GTask::default() }));
+                }
+                Err(CallErr::Item(e)) => self.r.errors.push(format!("checking a Google task: {e}")),
+                Err(CallErr::Stop(s)) => return Err(s),
+            }
+        }
+        Ok(())
+    }
+
     fn count_deletes(&self, local: &Local) -> usize {
         self.pairs
             .tasks
             .iter()
             .filter(|(k, p)| {
                 let Some((_, _, t)) = local.tasks.get(task_of(k)) else { return false };
-                let Some(pr) = self.st.proj.get(*k) else { return false };
+                let Some(pr) = self.st.proj.get(*k).filter(|pr| pr.g == p.g) else { return false };
                 !t.recurring() && self.seen.get(&p.g).is_some_and(|(_, g)| g.deleted) && here_of(t) == pr.here
             })
             .count()
@@ -590,20 +624,8 @@ impl Run<'_, '_, '_> {
             return Ok(());
         }
         let target = target.unwrap_or_default();
-        // What Google holds now.
+        // What Google holds now (missing ones were asked in `missing`).
         let mut remote = self.seen.get(&pair.g).map(|(_, g)| g.clone());
-        if remote.is_none() && self.full.contains(&tl_now) {
-            let (l, g) = (tl_now.clone(), pair.g.clone());
-            remote = match self.net.call(false, |a| a.get(&l, &g)) {
-                Ok(g) => Some(g),
-                Err(CallErr::Item(TErr::NotFound)) => Some(GTask { id: pair.g.clone(), deleted: true, ..GTask::default() }),
-                Err(CallErr::Item(e)) => {
-                    self.r.errors.push(format!("checking a Google task: {e}"));
-                    return Ok(());
-                }
-                Err(CallErr::Stop(s)) => return Err(s),
-            };
-        }
         // A base for another item (a twin dropped since) is no base.
         let proj = self.st.proj.get(key).cloned().filter(|p| p.g == pair.g);
         if remote.as_ref().is_some_and(|g| g.deleted) {
@@ -845,7 +867,7 @@ impl Run<'_, '_, '_> {
             let tl = self.mirrored[&list].clone();
             let key = key_of(&t);
             if t.recurring() {
-                self.occurrences(&key, &tl, &t, local)?;
+                self.occurrences(&key, &t, local)?;
             }
             if !self.pairs.tasks.contains_key(&key) {
                 self.insert_there(&key, &tl, &t)?;
@@ -857,7 +879,7 @@ impl Run<'_, '_, '_> {
     /// A repeat's other pairs (§12.5): finished occurrences stay (made
     /// finished in Google if not yet), an open old one is moved to the
     /// current occurrence instead of making a new item, others go.
-    fn occurrences(&mut self, key: &str, tl: &str, t: &Task, local: &Local) -> Result<(), Stop> {
+    fn occurrences(&mut self, key: &str, t: &Task, local: &Local) -> Result<(), Stop> {
         let mut others: Vec<String> = self.pairs.keys_of(&t.id).into_iter().filter(|k| k != key).collect();
         others.sort();
         let mut open = Vec::new();
@@ -898,8 +920,9 @@ impl Run<'_, '_, '_> {
                 self.r.sent += 1;
                 self.pairs.tasks.remove(&old);
                 let mut pr = self.st.proj.remove(&old).unwrap_or_default();
-                self.pairs.tasks.insert(key.to_string(), Pair { l: tl.to_string(), g: e.id.clone(), m: p.m });
-                pr.l = tl.to_string();
+                // Its Google list stays as it is: a move here goes as a move next time.
+                self.pairs.tasks.insert(key.to_string(), Pair { l: p.l.clone(), g: e.id.clone(), m: p.m });
+                pr.l = p.l.clone();
                 pr.g = e.id.clone();
                 pr.etag = e.etag.clone();
                 pr.there = there_of(&e);

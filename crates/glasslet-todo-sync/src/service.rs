@@ -98,18 +98,33 @@ pub fn sync_all(p: &Paths, allow_deletes: bool, join_account: bool) -> Result<(R
     };
     let mut r = drive_round(p, &roots, &mut d, &c, now, allow_deletes, join_account);
     let mut m = None;
-    if c.gtasks && r.ok() && r.frozen.is_empty() && !r.join {
+    if mirror_may_run(&c, &r) {
         let mr = crate::gtasks::service::run(p, &roots, &mut d, &t, glasslet_shell::time::now_ms(), allow_deletes);
         if mr.changed_here {
             let r2 = drive_round(p, &roots, &mut d, &c, glasslet_shell::time::now_ms(), allow_deletes, join_account);
             r.up += r2.up;
             r.down += r2.down;
+            r.to_trash += r2.to_trash;
+            r.purged += r2.purged;
             r.changed = true;
+            r.aside.extend(r2.aside);
+            r.frozen.extend(r2.frozen);
+            r.blocked = r.blocked.or(r2.blocked);
+            r.can_allow |= r2.can_allow;
+            r.auth |= r2.auth;
+            r.clock = r.clock.or(r2.clock);
             r.errors.extend(r2.errors);
         }
         m = Some(mr);
     }
     Ok((r, m))
+}
+
+/// The mirror runs only after a Drive round that got to the end: nothing
+/// stopped, frozen or failed (§12.3 step 0), so it never writes Google
+/// from stale pairs or tasks.
+pub fn mirror_may_run(c: &Config, r: &Report) -> bool {
+    c.gtasks && r.ok() && r.frozen.is_empty() && !r.join && r.blocked.is_none()
 }
 
 fn drive_round(p: &Paths, roots: &Roots, d: &mut dyn glasslet_drive::Remote, c: &Config, now: i64, allow_deletes: bool, join_account: bool) -> Report {

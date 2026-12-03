@@ -232,12 +232,16 @@ pub fn status_err(status: u16, body: &str) -> TErr {
     let message = v.as_ref().and_then(|v| v.pointer("/error/message").and_then(Value::as_str).map(str::to_string)).unwrap_or_else(|| body.chars().take(200).collect());
     let reason = v.as_ref().and_then(|v| v.pointer("/error/errors/0/reason").and_then(Value::as_str)).unwrap_or("").to_string();
     let rate = matches!(reason.as_str(), "rateLimitExceeded" | "userRateLimitExceeded" | "quotaExceeded" | "dailyLimitExceeded") || v.as_ref().and_then(|v| v.pointer("/error/status").and_then(Value::as_str)) == Some("RESOURCE_EXHAUSTED");
+    let refused = matches!(reason.as_str(), "insufficientPermissions" | "accessNotConfigured" | "authError" | "forbidden") || v.as_ref().and_then(|v| v.pointer("/error/status").and_then(Value::as_str)) == Some("PERMISSION_DENIED");
     let m = if reason.is_empty() { message } else { format!("{message} ({reason})") };
     match status {
         401 => TErr::Auth(m),
         429 => TErr::Limit(m),
         403 if rate => TErr::Limit(m),
-        403 => TErr::Denied(m),
+        // Only a refused permission turns the mirror off; any other 403
+        // (a quota whose shape is not known) waits and goes on.
+        403 if refused => TErr::Denied(m),
+        403 => TErr::Limit(m),
         404 | 410 => TErr::NotFound,
         s if s >= 500 => TErr::Server(s, m),
         s => TErr::Bad(s, m),
@@ -374,6 +378,8 @@ mod tests {
         assert!(matches!(status_err(401, ""), TErr::Auth(_)));
         assert!(matches!(status_err(403, rate), TErr::Limit(_)));
         assert!(matches!(status_err(403, scope), TErr::Denied(_)));
+        assert!(matches!(status_err(403, r#"{"error":{"status":"PERMISSION_DENIED","message":"m"}}"#), TErr::Denied(_)));
+        assert!(matches!(status_err(403, r#"{"error":{"message":"something else"}}"#), TErr::Limit(_)), "unknown 403: wait, not off");
         assert!(matches!(status_err(429, ""), TErr::Limit(_)));
         assert!(matches!(status_err(503, ""), TErr::Server(503, _)));
         assert_eq!(status_err(404, ""), TErr::NotFound);

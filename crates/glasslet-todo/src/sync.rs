@@ -409,8 +409,9 @@ fn gtasks_finished(a: &mut crate::App, m: &glasslet_todo_sync::gtasks::Report, m
         a.sync.gtasks_note.clear();
         a.sync.gtasks_last = now_ms();
     }
-    if m.more {
-        // A big first mirror goes on in steps without waiting three minutes.
+    if m.cut {
+        // A big first mirror goes on in steps without waiting three minutes
+        // (not after a rate limit or the day's cap: those wait).
         a.sync.next = a.sync.next.min(now_ms() + 15_000);
     }
 }

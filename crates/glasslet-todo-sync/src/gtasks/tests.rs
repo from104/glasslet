@@ -762,3 +762,84 @@ fn turning_on_needs_the_scope_and_off_keeps_the_pairs() {
     assert!(!service::status(&p).on);
     let _ = std::fs::remove_dir_all(base);
 }
+
+#[test]
+fn many_items_gone_from_a_full_listing_stop_too() {
+    let (d, g, pc) = (Fake::new(), FakeTasks::new(), Pc::new());
+    let ids: Vec<String> = (0..4).map(|i| pc.add(None, &format!("t{i}"), None)).collect();
+    pc.ok(&d, &g, NOW);
+    for id in &ids {
+        g.forget(&pc.g(id));
+    }
+    let r = pc.mirror(&d, &g, NOW + DAY_MS + MIN);
+    assert!(r.blocked.is_some() && r.to_trash == 0, "{r:?}");
+    let r = pc.mirror_o(&d, &g, Opts { allow_deletes: true, ..pc.opts(NOW + DAY_MS + 2 * MIN) });
+    assert_eq!(r.to_trash, 4, "{r:?}");
+}
+
+#[test]
+fn an_empty_list_does_not_put_off_the_days_full_listing() {
+    let (d, g, pc) = (Fake::new(), FakeTasks::new(), Pc::new());
+    pc.store().list_add("empty", None, NOW).unwrap();
+    let a = pc.add(None, "a", None);
+    let b = pc.add(None, "b", None);
+    pc.ok(&d, &g, NOW);
+    pc.ok(&d, &g, NOW + DAY_MS / 2);
+    assert_eq!(pc.gs().full_at, NOW);
+    g.forget(&pc.g(&a));
+    let r = pc.ok(&d, &g, NOW + DAY_MS + MIN);
+    assert_eq!(r.to_trash, 1, "the day's full listing saw it gone: {r:?}");
+    assert!(pc.store().get(&b).is_some());
+}
+
+#[test]
+fn a_repeat_moved_here_and_moved_on_is_moved_in_google_not_back_here() {
+    let (d, g, pc) = (Fake::new(), FakeTasks::new(), Pc::new());
+    let r1 = pc.add_repeat("stretch", "2026-12-03");
+    let w = pc.store().list_add("work", None, NOW).unwrap();
+    pc.ok(&d, &g, NOW);
+    let g1 = pc.g(&format!("{r1}@2026-12-03"));
+    pc.store().move_to(&r1, &w, NOW + MIN).unwrap();
+    pc.store().skip(&r1, NOW + MIN).unwrap();
+    pc.ok(&d, &g, NOW + MIN);
+    pc.ok(&d, &g, NOW + 2 * MIN);
+    let s = pc.store();
+    let (li, _) = s.find(&r1).unwrap();
+    assert_eq!(s.lists[li].list.id, w, "still in work here");
+    let tw = pc.pairs().lists[&w].clone();
+    let k = format!("{r1}@2026-12-04");
+    assert_eq!(pc.g(&k), g1);
+    assert_eq!(g.list_of(&g1), tw);
+    assert_eq!(g.task(&g1).due.as_deref(), Some("2026-12-04"));
+    quiet(&pc, &d, &g, NOW + 3 * MIN);
+}
+
+#[test]
+fn the_days_request_cap_waits_for_tomorrow() {
+    let (d, g, pc) = (Fake::new(), FakeTasks::new(), Pc::new());
+    for i in 0..5 {
+        pc.add(None, &format!("t{i}"), None);
+    }
+    let r = pc.mirror_o(&d, &g, Opts { day_max: 3, ..pc.opts(NOW) });
+    assert!(r.more && !r.cut && !r.notes.is_empty(), "{r:?}");
+    let r = pc.mirror_o(&d, &g, Opts { day_max: 3, ..pc.opts(NOW + MIN) });
+    assert_eq!(r.requests, 0, "{r:?}");
+    // The next day counts from zero.
+    let r = pc.mirror_o(&d, &g, Opts { day_max: 300, ..pc.opts(NOW + DAY_MS) });
+    assert!(!r.more, "{r:?}");
+    assert_eq!(live_titles(&g, &pc.tl()).len(), 5);
+}
+
+#[test]
+fn the_mirror_runs_only_after_a_clean_drive_round() {
+    use crate::engine::Report as R;
+    let c = glasslet_drive::Config { google: true, todo: true, gtasks: true, ..glasslet_drive::Config::default() };
+    assert!(crate::service::mirror_may_run(&c, &R::default()));
+    assert!(!crate::service::mirror_may_run(&glasslet_drive::Config { gtasks: false, ..c.clone() }, &R::default()));
+    assert!(!crate::service::mirror_may_run(&c, &R { frozen: vec!["x".into()], ..R::default() }));
+    assert!(!crate::service::mirror_may_run(&c, &R { blocked: Some("b".into()), ..R::default() }));
+    assert!(!crate::service::mirror_may_run(&c, &R { join: true, ..R::default() }));
+    assert!(!crate::service::mirror_may_run(&c, &R { auth: true, ..R::default() }));
+    assert!(!crate::service::mirror_may_run(&c, &R { clock: Some("c".into()), ..R::default() }));
+    assert!(!crate::service::mirror_may_run(&c, &R { errors: vec!["e".into()], ..R::default() }));
+}

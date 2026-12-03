@@ -16,10 +16,12 @@ pub fn roots() -> Option<Roots> {
 /// "완료" whose direct write failed) when `acks`, then writes
 /// `reminders/todo.json`. Returns whether the reminders changed.
 pub fn sync(roots: &Roots, now: i64, acks: bool) -> io::Result<bool> {
-    if acks {
-        Store::load(roots.clone()).apply_acks(now).map_err(|e| io::Error::other(e.to_string()))?;
-    }
-    glasslet_todo_core::reminders::sync(roots, now)
+    // The reminders are written even when the acks could not be applied
+    // (a list from a newer Glasslet, a busy lock); the error still comes back.
+    let applied = if acks { Store::load(roots.clone()).apply_acks(now).map(|_| ()) } else { Ok(()) };
+    let changed = glasslet_todo_core::reminders::sync(roots, now)?;
+    applied.map_err(|e| io::Error::other(e.to_string()))?;
+    Ok(changed)
 }
 
 /// "완료" on a Todo reminder or a focus timer: finishes `open_id`

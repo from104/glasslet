@@ -530,7 +530,7 @@ pub fn todo_done(app: &Shared, open_id: &str, ack_key: Option<&str>, now: i64) {
             eprintln!("glasslet-clock: Todo done {open_id}: {e}");
             // The ack is written: apply_acks finishes it on a later beat.
             let mut a = app.borrow_mut();
-            a.todo_acks_due = ack_key.is_some();
+            a.todo_acks_due |= ack_key.is_some();
             a.todo_sync_due = true;
         }
     }

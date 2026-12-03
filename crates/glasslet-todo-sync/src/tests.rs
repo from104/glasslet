@@ -777,6 +777,9 @@ fn a_deleted_list_without_its_time_is_not_from_1970() {
     for e in std::fs::read_dir(a.roots.trash()).unwrap().flatten() {
         if e.path().is_dir() {
             std::fs::remove_file(e.path().join("deleted.json")).unwrap();
+            // The list file keeps its last edit's time (a rename): long ago.
+            let old = std::time::UNIX_EPOCH + Duration::from_millis((NOW - 200 * DAY_MS) as u64);
+            std::fs::File::options().write(true).open(e.path().join(format!("{w}.json"))).unwrap().set_modified(old).unwrap();
         }
     }
     a.ok(&d, NOW + MIN);
@@ -1119,4 +1122,25 @@ fn a_sync_that_never_reached_drive_keeps_the_bases() {
 fn http_dates_read() {
     assert_eq!(crate::service::http_date_ms("Thu, 03 Dec 2026 10:00:00 GMT"), glasslet_todo_core::model::ms_of(Some("2026-12-03T10:00:00Z")));
     assert_eq!(crate::service::http_date_ms("nonsense"), None);
+}
+
+#[test]
+fn a_list_deleted_and_emptied_before_a_sync_goes_everywhere() {
+    // #6 end to end: no live list left on Drive, no ping-pong.
+    let d = Fake::new();
+    let (mut a, mut b) = (Pc::new(), Pc::new());
+    let w = a.store().list_add("work", None, NOW).unwrap();
+    a.add(Some(&w), "w1", NOW);
+    settle(&mut [&mut a, &mut b], &d, NOW + MIN);
+    a.store().list_remove(&w, NOW + 2 * MIN).unwrap();
+    a.store().empty_trash(NOW + 2 * MIN).unwrap();
+    let mut o = b.opts(NOW + 3 * MIN);
+    a.ok(&d, NOW + 3 * MIN);
+    o.allow_deletes = true; // an open task goes for good
+    let r = b.sync_with(&mut d.clone(), o);
+    assert!(r.ok(), "{r:?}");
+    settle(&mut [&mut a, &mut b], &d, NOW + 4 * MIN);
+    assert!(a.store().list(&w).is_none() && b.store().list(&w).is_none());
+    assert!(b.store().trash_lists.is_empty());
+    assert_eq!(a.ok(&d, NOW + 5 * MIN).up + b.ok(&d, NOW + 5 * MIN).up, 0);
 }

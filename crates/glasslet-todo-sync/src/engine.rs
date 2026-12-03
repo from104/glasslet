@@ -422,13 +422,17 @@ fn run(roots: &Roots, st: &mut State, save: &mut dyn FnMut(&State), remote: &mut
         }
         // A task moved into a frozen list: the list it left is left alone
         // too (else this PC sends it back there and drops the move, §7.2 5).
+        // (Only while the other side still has that task in it.)
         loop {
-            let more: Vec<(String, String)> = [&here, &there]
-                .iter()
-                .flat_map(|d| d.snap.lists.iter())
-                .filter(|(lid, _)| !frozen.contains(*lid))
-                .filter_map(|(lid, ls)| ls.list.gone.iter().find_map(|g| g.to.as_ref().filter(|to| g.why == "moved" && frozen.contains(*to)).map(|to| (lid.clone(), to.clone()))))
-                .collect();
+            let mut more: Vec<(String, String)> = Vec::new();
+            for (x, y) in [(&here, &there), (&there, &here)] {
+                for (lid, ls) in x.snap.lists.iter().filter(|(lid, _)| !frozen.contains(*lid)) {
+                    let still = |id: &str| y.snap.lists.get(lid).is_some_and(|l| l.list.items.iter().any(|t| t.id == id));
+                    if let Some(to) = ls.list.gone.iter().find_map(|g| g.to.as_ref().filter(|to| g.why == "moved" && frozen.contains(*to) && still(&g.id))) {
+                        more.push((lid.clone(), to.clone()));
+                    }
+                }
+            }
             if more.is_empty() {
                 break;
             }
@@ -459,8 +463,8 @@ fn run(roots: &Roots, st: &mut State, save: &mut dyn FnMut(&State), remote: &mut
         let aside: BTreeSet<&str> = m.aside.iter().map(|a| a.id.as_str()).collect();
         let result_all = all_ids(&m.result);
         let purged = all_ids(&here.snap).iter().filter(|id| !result_all.contains(*id) && !aside.contains(id.as_str())).count();
-        // Live tasks deleted for good count as going too.
-        let purged_live = lh.iter().filter(|id| !result_all.contains(*id) && !aside.contains(id.as_str())).count();
+        // Live tasks deleted for good count as going too (kept aside or not).
+        let purged_live = lh.iter().filter(|id| !result_all.contains(*id)).count();
         r.to_trash = to_trash;
         r.purged = purged;
         if !o.allow_deletes {
@@ -468,7 +472,7 @@ fn run(roots: &Roots, st: &mut State, save: &mut dyn FnMut(&State), remote: &mut
             let going = to_trash + purged_live;
             let mass = (going > 10 && going * 2 >= n) || (going >= 3 && going == n);
             r.trash_stop = mass && purged_live == 0;
-            let open_list = here.snap.lists.iter().filter(|(id, l)| l.deleted.is_none() && m.result.lists.get(*id).is_some_and(|x| x.deleted.is_some()) && l.list.items.iter().any(|t| !t.done)).map(|(_, l)| l.list.name.clone()).next();
+            let open_list = here.snap.lists.iter().filter(|(id, l)| l.deleted.is_none() && m.result.lists.get(*id).is_none_or(|x| x.deleted.is_some()) && l.list.items.iter().any(|t| !t.done)).map(|(_, l)| l.list.name.clone()).next();
             let stop = if mass && purged_live > 0 {
                 Some(format!("this sync would take {going} of {n} tasks away ({purged_live} for good, emptied on another PC)"))
             } else if mass {
@@ -614,6 +618,22 @@ fn run(roots: &Roots, st: &mut State, save: &mut dyn FnMut(&State), remote: &mut
     }
     st.docs.retain(|n, _| want.contains_key(n) || frozen_doc(n, &frozen));
     save(st);
+    // Lists the merge purged (deleted and emptied out of a trash): Drive's
+    // documents get their tombstone, else other PCs read them as live.
+    let purge_at = want.get(TRASH_DOC).and_then(|d| merge::parse_trash(&d.text).ok()).map(|(_, p)| p).unwrap_or_default();
+    for (name, (f, _)) in &drive {
+        if want.contains_key(name) || frozen_doc(name, &frozen) || gone_prop(f).is_some() {
+            continue;
+        }
+        let Some(DocName::List(id) | DocName::Done(id)) = merge::parse_name(name) else { continue };
+        let Some(at) = purge_at.get(&format!("list:{id}")).and_then(|a| ms_of(Some(a))) else { continue };
+        if !remote.get(&f.id).map_err(|e| net(e, r))?.is_some_and(|n| n.md5 == f.md5 && n.props == f.props) {
+            continue;
+        }
+        let mut props = BTreeMap::new();
+        props.insert("gone".to_string(), Some(at.to_string()));
+        remote.update(&f.id, None, &props, None).map_err(|e| net(e, r))?;
+    }
     // Twins: marked, never deleted at once (another PC may still track one).
     for (name, f, _) in &twins {
         if want.contains_key(name) && !frozen_doc(name, &frozen) && !skipped.contains(name) {

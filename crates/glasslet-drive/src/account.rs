@@ -167,12 +167,8 @@ pub fn sign_in(p: &Paths, client_text: Option<&str>, extra: &[&str], open: &dyn 
     // Google's consent screen lets a person untick a scope: record what it
     // granted, not what was asked (unknown: what was asked, as before).
     let scopes = match granted_scopes(&t, &tokens.access) {
-        Some(g) => {
-            if !g.iter().any(|s| s == SCOPE_APPDATA) {
-                return Err("Google did not give access to Glasslet's Drive folder; sign in again and allow it".into());
-            }
-            scopes.into_iter().filter(|s| g.contains(s)).collect()
-        }
+        // (Drive's own scope is checked by the Drive call below.)
+        Some(g) => scopes.into_iter().filter(|s| s == SCOPE_APPDATA || g.contains(s)).collect(),
         None => scopes,
     };
     let refresh = tokens.refresh.clone();

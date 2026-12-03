@@ -120,9 +120,10 @@ pub fn read_local(roots: &Roots) -> io::Result<LocalDocs> {
                 continue;
             }
             // No readable `deleted_at` (a sync program has not brought
-            // `deleted.json` yet, or it broke): the list file's time, never
-            // a made-up 1970 one (old enough for every PC to drop it).
-            let at = meta.get("deleted_at").and_then(Value::as_str).and_then(|s| ms_of(Some(s))).or_else(|| file_ms(&path.join(format!("{id}.json"))));
+            // `deleted.json` yet, or it broke): the folder's time (made at
+            // the delete; a renamed list file keeps its old time), never a
+            // made-up 1970 one (old enough for every PC to drop it).
+            let at = meta.get("deleted_at").and_then(Value::as_str).and_then(|s| ms_of(Some(s))).or_else(|| file_ms(&path).max(file_ms(&path.join(format!("{id}.json")))));
             let Some(at) = at else {
                 l.problems.push(format!("{}: no time of deletion", path.display()));
                 continue;
@@ -306,6 +307,8 @@ fn plan(roots: &Roots, a: &Apply) -> Result<Vec<Op>, WriteError> {
             lids.insert(id);
         }
     }
+    // Lists deleted for good (a purge record): a live one may go too.
+    let purged_lists: BTreeSet<String> = after.get(TRASH_DOC).and_then(|d| parse_trash(&d.text).ok()).map(|(_, p)| p.into_keys().filter_map(|k| k.strip_prefix("list:").map(str::to_string)).collect()).unwrap_or_default();
     for lid in lids.difference(a.frozen) {
         let (ln, dn) = (list_doc(lid), done_doc(lid));
         let (bl, bd) = (before.get(&ln), before.get(&dn));
@@ -316,7 +319,13 @@ fn plan(roots: &Roots, a: &Apply) -> Result<Vec<Op>, WriteError> {
         match al {
             None => {
                 if was_live {
-                    return Err(WriteError::Usage(format!("the merge dropped the live list {lid}")));
+                    if !purged_lists.contains(lid) {
+                        return Err(WriteError::Usage(format!("the merge dropped the live list {lid}")));
+                    }
+                    removes.push(Op::Remove(roots.list_file(lid)));
+                    if roots.done_file(lid).exists() {
+                        removes.push(Op::Remove(roots.done_file(lid)));
+                    }
                 }
                 if let Some(d) = old_dir {
                     remove_dirs.push(d.clone());

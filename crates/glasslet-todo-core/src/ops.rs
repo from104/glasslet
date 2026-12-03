@@ -819,7 +819,9 @@ impl Store {
             // `updated` moves: a restore is an edit (a sync without a base
             // tells it from an older copy by this), and the bytes change.
             let lp = t.dir.join(format!("{}.json", t.id));
-            if let Ok(mut l) = std::fs::read_to_string(&lp).map_err(|e| e.to_string()).and_then(|x| List::parse(&x)) {
+            if let Ok(mut l) = std::fs::read_to_string(&lp).map_err(|e| e.to_string()).and_then(|x| List::parse(&x))
+                && l.v <= VERSION
+            {
                 l.updated = s.stamp(now);
                 tx.trash_put.push((lp, l.to_text()));
             }

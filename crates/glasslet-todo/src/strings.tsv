@@ -213,3 +213,46 @@ It changed outside while you typed. Yes keeps what you typed; No shows the new t
 No finished tasks	끝낸 할일이 없어요
 The repeat is back at that date	반복을 그 회차로 되돌렸어요
 This task changed outside	이 할일이 밖에서 바뀌었어요
+## Google Drive sync (TODO-SYNC-DESIGN §14)
+Signing in to Google…	구글에 로그인하는 중…
+Syncing…	동기화하는 중…
+Sign in to Google again	구글에 다시 로그인해 주세요
+Sync failed: {}	동기화 실패: {}
+Synced {}	{} 동기화함
+Sync now	지금 동기화
+Not synced yet	아직 동기화 안 함
+just now	방금
+{} min ago	{}분 전
+{} h ago	{}시간 전
+the sync stopped	동기화가 멈췄어요
+Already syncing	이미 동기화하고 있어요
+Google Drive sync is off (Settings)	구글 드라이브 동기화가 꺼져 있어요(설정)
+Set this PC's clock: it is more than a day off, so tasks do not sync.	이 PC의 시계를 맞춰 주세요. 하루 넘게 틀려서 할일을 동기화하지 않아요.
+Join another Google account?	다른 구글 계정과 합칠까요?
+This PC's {} tasks are joined with the Drive of {}.	이 PC의 할일 {}개를 {}의 드라이브와 합칩니다.
+Go on with the sync?	동기화를 계속할까요?
+This sync sends {} tasks to the trash.	이번 동기화가 할일 {}개를 휴지통으로 보냅니다.
+The sync stopped to ask first: {}	동기화가 먼저 물어보려고 멈췄어요: {}
+Google sign-in stopped working	구글 로그인이 풀렸어요
+Sign in to Google again to keep syncing (Settings).	동기화를 이어 가려면 구글에 다시 로그인해 주세요(설정).
+Merged edits from two PCs; the other values are kept (Settings › Kept values)	두 PC의 편집을 합쳤어요. 다른 값은 보관했어요(설정 › 보관한 값)
+A deleted list came back (edited on another PC)	지운 목록을 되살렸어요(다른 PC에서 고침)
+Two lists have the same name: {}	이름이 같은 목록이 둘 있어요: {}
+{} files left alone (glasslet-cli todo sync status)	파일 {}개는 손대지 않았어요(glasslet-cli todo sync status)
+Sync: {}	동기화: {}
+Google Drive sync is off on this PC. Nothing was deleted.	이 PC의 구글 드라이브 동기화를 껐어요. 지운 것은 없어요.
+Could not sign out: {}	로그아웃하지 못했어요: {}
+Google Drive sync is on ({})	구글 드라이브 동기화를 켰어요({})
+Google sign-in failed: {}	구글 로그인 실패: {}
+First download the Google OAuth client file (glasslet-cli sync --help).	먼저 구글 OAuth 클라이언트 파일을 내려받아 주세요(glasslet-cli sync --help).
+Finish signing in to Google in your browser.	브라우저에서 구글 로그인을 마쳐 주세요.
+Could not change it: {}	바꾸지 못했어요: {}
+Off	꺼짐
+Google account	구글 계정
+Sync tasks with Google Drive	구글 드라이브로 할일 동기화
+Last sync	마지막 동기화
+Sync now (F5)	지금 동기화 (F5)
+Open kept values ({})	보관한 값 열기 ({})
+Sign out of Google (all Glasslet apps)	구글 로그아웃 (모든 Glasslet 앱)
+Sign in to Google	구글 로그인
+Sync with Google Drive now	지금 구글 드라이브와 동기화

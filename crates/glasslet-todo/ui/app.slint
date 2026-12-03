@@ -141,6 +141,16 @@ export component TodoWindow inherits Window {
     in-out property <bool> menu-open;
     in-out property <int> menu-hi;
 
+    // Google Drive sync (TODO-SYNC-DESIGN §14): 0 off, 1 syncing, 2 fine,
+    // 3 failed, 4 sign in again.
+    in property <int> sync-state;
+    in property <string> sync-note;
+    // A sync went well: the cloud shows a check for a moment.
+    callback sync-done();
+    property <bool> sync-flash;
+    sync-done => { root.sync-flash = true; flash-off.running = false; flash-off.running = true; }
+    flash-off := Timer { interval: 1400ms; running: false; triggered => { self.running = false; root.sync-flash = false; } }
+
     callback header(string);
     callback key(string) -> bool;
     callback menu-pick(string);
@@ -240,6 +250,7 @@ export component TodoWindow inherits Window {
                 // Keys a pop-up or confirm did not take stop here (never Delete or Space behind it).
                 if (self.covered && e.text != Key.Tab && e.text != Key.Backtab) { return accept; }
                 if (e.text == Key.F1) { return root.key("help") ? accept : reject; }
+                if (e.text == Key.F5) { return root.key("sync") ? accept : reject; }
                 if (e.modifiers.control) {
                     if (e.text.to-lowercase() == "z") { return root.key("undo") ? accept : reject; }
                     if (e.text.to-lowercase() == "y") { return root.key("redo") ? accept : reject; }
@@ -324,6 +335,38 @@ export component TodoWindow inherits Window {
                             color: Look.fg.with-alpha(0.651);
                             vertical-alignment: center;
                             overflow: elide;
+                        }
+                    }
+                    if root.sync-state != 0: WindowButton {
+                        spoken: root.sync-note;
+                        accent: root.tint.accent;
+                        clicked => { root.close-popups(); root.header("sync"); }
+                        Icon {
+                            x: 3px;
+                            y: 3px;
+                            width: 18px;
+                            height: 18px;
+                            d: Icons.cloud;
+                            fill: root.sync-state == 3 ? Look.danger-ink : root.sync-state == 4 ? Look.danger-ink.with-alpha(0.75) : root.sync-state == 1 || root.sync-flash ? Look.ink(root.tint.accent) : Look.fg.with-alpha(0.55);
+                            animate fill { duration: Motion.calm; easing: ease-in-out; }
+                            // A slow breath while it syncs (steady with less motion).
+                            opacity: root.sync-state == 1 && Motion.moves ? 0.45 + 0.55 * abs(sin(animation-tick() / 1ms * 0.18deg)) : 1;
+                        }
+                        // The mark on the cloud: a check after a good sync, ! when it failed.
+                        Rectangle {
+                            property <bool> shown: root.sync-flash || root.sync-state >= 3;
+                            x: 12px;
+                            y: 12px;
+                            width: 11px;
+                            height: 11px;
+                            border-radius: 5.5px;
+                            background: root.sync-state >= 3 ? Look.danger-ink : Look.ink(root.tint.accent);
+                            opacity: shown ? 1 : 0;
+                            transform-scale: shown ? 1 : 0.4;
+                            animate opacity { duration: Motion.calm; easing: Ease.out; }
+                            animate transform-scale { duration: Motion.move; easing: Ease.out; }
+                            if root.sync-state < 3: Icon { x: 1px; y: 1px; width: 9px; height: 9px; d: Icons.check; fill: Look.light ? Look.on-solid : #1b1530; }
+                            if root.sync-state >= 3: Text { text: "!"; font-size: 9px; font-weight: 800; color: Look.light ? Look.on-solid : #1b1530; horizontal-alignment: center; vertical-alignment: center; }
                         }
                     }
                     if root.page == "": WindowButton {

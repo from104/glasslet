@@ -7,6 +7,7 @@
 mod i18n;
 mod pages;
 mod settings;
+mod sync;
 mod view;
 
 use std::cell::{Cell, RefCell};
@@ -143,6 +144,8 @@ pub struct App {
     pub quick_alt: Option<usize>,
     pub quick_no_default: bool,
     pub side_edit: String,
+    /// Google Drive sync (TODO-SYNC-DESIGN §11).
+    pub sync: sync::Sync,
 }
 
 impl App {
@@ -1886,6 +1889,7 @@ fn key(app: &Shared, k: &str) -> bool {
         "help" => pages::show(app, "help"),
         "page-closed" => {}
         "search" => search_start(app),
+        "sync" => sync::start(app, true, false, false),
         "search-end" => search_end(app),
         "search-go" => {
             step_cursor(app, 1, false);
@@ -2189,6 +2193,7 @@ fn beat(app: &Shared) {
         }
     }
     app.borrow_mut().last_beat = now_ms();
+    sync::tick(app);
 }
 
 fn show(app: &Shared) {
@@ -2230,6 +2235,7 @@ fn quit(app: &Shared) {
 
 fn quit_now(app: &Shared) {
     remember_window(app);
+    sync::finish_before_quit(app);
     let _ = slint::quit_event_loop();
 }
 
@@ -2283,7 +2289,7 @@ fn confirm_chose(app: &Shared, yes: bool) {
             }
         }
         view::refresh(app);
-    } else {
+    } else if !sync::confirmed(app, &c) {
         pages::confirmed(app, &c);
     }
     refocus(app);
@@ -2330,6 +2336,7 @@ fn wire(app: &Shared) {
                 app.borrow().ui.window().set_minimized(true);
             }
             "close" => quit(&app),
+            "sync" => sync::start(&app, true, false, false),
             _ => {}
         }
     });
@@ -2603,10 +2610,12 @@ fn main() -> Result<(), slint::PlatformError> {
             quick_alt: None,
             quick_no_default: false,
             side_edit: String::new(),
+            sync: sync::Sync::load(),
         })
     });
     wire(&app);
     words(&app);
+    sync::show(&app);
     tell_conflicts(&app);
     let problems = app.borrow().store.problems.len();
     if problems > 0 {

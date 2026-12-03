@@ -1,0 +1,454 @@
+//! Google Drive sync in the app (TODO-SYNC-DESIGN §11, §14). The network
+//! work runs on a thread and never holds Todo's lock while it talks to
+//! Drive; what it writes reaches the window as an outside change (the
+//! one-second check). Syncs at start, 5 s after a write here or by another
+//! app (Clock, Day, the CLI), every 3 minutes, and on F5 or the cloud
+//! button; backs off after errors; never retries a sign-in that stopped.
+
+use std::path::PathBuf;
+use std::sync::mpsc::{Receiver, TryRecvError, channel};
+use std::time::SystemTime;
+
+use glasslet_todo_sync::Report;
+use glasslet_todo_sync::glasslet_drive::{Config, Paths, account};
+use glasslet_todo_sync::service;
+use slint::SharedString;
+
+use crate::i18n::{t, tf};
+use crate::{Shared, now_ms};
+
+const EVERY: i64 = 3 * 60_000;
+const AFTER_WRITE: i64 = 5_000;
+const MAX_WAIT: i64 = 30 * 60_000;
+
+#[allow(clippy::large_enum_variant)]
+enum Msg {
+    Synced { manual: bool, out: Result<Report, String> },
+    SignedIn(Result<String, String>),
+    SignedOut(Result<(), String>),
+}
+
+#[derive(Default)]
+pub struct Sync {
+    rx: Option<Receiver<Msg>>,
+    paths: Option<Paths>,
+    /// Google sync on and tasks part of it (sync.json).
+    pub on: bool,
+    /// Signed in (tasks may be off).
+    pub google: bool,
+    pub email: String,
+    next: i64,
+    fails: u32,
+    /// The data folders' modification times last seen.
+    seen: Option<(Option<SystemTime>, Option<SystemTime>)>,
+    dirty_at: Option<i64>,
+    pub error: String,
+    pub auth: bool,
+    pub last_ok: i64,
+    pub signing_in: bool,
+    /// Losing values kept by merges so far.
+    pub aside: usize,
+}
+
+impl Sync {
+    /// Files only: the keychain is read by the sync thread.
+    pub fn load() -> Sync {
+        let paths = Paths::default_places();
+        let mut s = Sync { paths: paths.clone(), ..Sync::default() };
+        if let Some(p) = &paths {
+            let c = Config::load(p);
+            let st = glasslet_todo_sync::State::load(&service::state_dir(p));
+            s.google = c.google;
+            s.on = c.google && c.todo;
+            s.email = c.email;
+            s.last_ok = st.last_ok;
+            s.error = st.last_error;
+            s.aside = st.aside;
+        }
+        s
+    }
+}
+
+fn stamps(app: &Shared) -> (Option<SystemTime>, Option<SystemTime>) {
+    let a = app.borrow();
+    let r = a.store.roots();
+    (glasslet_shell::paths::mtime(&r.lists()), glasslet_shell::paths::mtime(&r.trash()))
+}
+
+/// The header's cloud and its words.
+pub fn show(app: &Shared) {
+    let a = app.borrow();
+    let s = &a.sync;
+    // 0 off, 1 syncing, 2 fine, 3 failed, 4 sign in again.
+    let (state, note) = if s.signing_in {
+        (1, t("Signing in to Google…").to_string())
+    } else if !s.on {
+        (0, String::new())
+    } else if s.rx.is_some() {
+        (1, t("Syncing…").to_string())
+    } else if s.auth {
+        (4, t("Sign in to Google again").to_string())
+    } else if !s.error.is_empty() {
+        (3, tf("Sync failed: {}", &[&s.error]))
+    } else if s.last_ok > 0 {
+        (2, tf("Synced {}", &[&ago(now_ms() - s.last_ok)]))
+    } else {
+        (2, t("Sync now").to_string())
+    };
+    a.ui.set_sync_state(state);
+    a.ui.set_sync_note(SharedString::from(format!("{note} (F5)")));
+}
+
+/// The settings row's words.
+pub fn summary(s: &Sync) -> String {
+    if s.signing_in {
+        return t("Signing in to Google…").to_string();
+    }
+    if !s.on {
+        return t("Off").to_string();
+    }
+    if s.rx.is_some() {
+        t("Syncing…").to_string()
+    } else if s.auth {
+        t("Sign in to Google again").to_string()
+    } else if !s.error.is_empty() {
+        tf("Sync failed: {}", &[&s.error])
+    } else if s.last_ok > 0 {
+        tf("Synced {}", &[&ago(now_ms() - s.last_ok)])
+    } else {
+        t("Not synced yet").to_string()
+    }
+}
+
+fn ago(ms: i64) -> String {
+    let m = ms / 60_000;
+    if m < 1 {
+        t("just now").to_string()
+    } else if m < 60 {
+        tf("{} min ago", &[&m.to_string()])
+    } else {
+        tf("{} h ago", &[&(m / 60).to_string()])
+    }
+}
+
+fn back_off(s: &mut Sync) {
+    s.fails += 1;
+    // 3, 6, 12 … 30 minutes.
+    s.next = now_ms() + (EVERY << (s.fails - 1).min(4)).min(MAX_WAIT);
+}
+
+/// Every second (the beat): a finished sync, a write to send, the next run.
+pub fn tick(app: &Shared) {
+    let msg = {
+        let mut a = app.borrow_mut();
+        match a.sync.rx.as_ref().map(|r| r.try_recv()) {
+            Some(Ok(m)) => {
+                a.sync.rx = None;
+                Some(m)
+            }
+            Some(Err(TryRecvError::Disconnected)) => {
+                a.sync.rx = None;
+                a.sync.signing_in = false;
+                a.sync.error = t("the sync stopped").to_string();
+                back_off(&mut a.sync);
+                None
+            }
+            _ => None,
+        }
+    };
+    if let Some(m) = msg {
+        finished(app, m);
+    }
+    let now = now_ms();
+    let st = stamps(app);
+    let due = {
+        let mut a = app.borrow_mut();
+        let s = &mut a.sync;
+        if s.seen != Some(st) {
+            if s.seen.is_some() && s.rx.is_none() {
+                s.dirty_at = Some(now);
+            }
+            s.seen = Some(st);
+        }
+        s.on && !s.auth && s.rx.is_none() && (now >= s.next || s.dirty_at.is_some_and(|d| now - d >= AFTER_WRITE))
+    };
+    if due {
+        start(app, false, false, false);
+    } else if now % 30_000 < 1_000 {
+        show(app); // "n min ago" moves on
+    }
+}
+
+/// Sync now (F5, the cloud, settings, a question's yes).
+pub fn start(app: &Shared, manual: bool, allow_deletes: bool, join_account: bool) {
+    let paths = {
+        let mut a = app.borrow_mut();
+        if a.sync.rx.is_some() {
+            if manual {
+                a.toast(t("Already syncing"), 0, "");
+            }
+            return;
+        }
+        if !a.sync.on {
+            if manual {
+                a.toast(t("Google Drive sync is off (Settings)"), 0, "");
+            }
+            return;
+        }
+        let Some(p) = a.sync.paths.clone() else { return };
+        a.sync.dirty_at = None;
+        a.sync.next = now_ms() + EVERY;
+        if manual {
+            a.sync.auth = false;
+        }
+        p
+    };
+    // What is typed in the panel is written first: the sync takes it along.
+    crate::flush_detail(app);
+    let (tx, rx) = channel();
+    std::thread::spawn(move || {
+        let out = service::sync_now(&paths, allow_deletes, join_account);
+        let _ = tx.send(Msg::Synced { manual, out });
+    });
+    app.borrow_mut().sync.rx = Some(rx);
+    show(app);
+    refresh_settings(app);
+}
+
+fn finished(app: &Shared, m: Msg) {
+    match m {
+        Msg::Synced { manual, out } => {
+            let mut a = app.borrow_mut();
+            match out {
+                Ok(r) => {
+                    a.sync.auth = r.auth;
+                    if let Some(c) = &r.clock {
+                        a.sync.error = c.clone();
+                        a.toast(t("Set this PC's clock: it is more than a day off, so tasks do not sync."), 1, "");
+                    } else if r.join {
+                        a.sync.error = r.blocked.clone().unwrap_or_default();
+                        let n = a.store.all_tasks().count();
+                        let email = a.sync.email.clone();
+                        a.confirm = "sync-join".into();
+                        a.ui.set_confirm_title(t("Join another Google account?").into());
+                        a.ui.set_confirm_text(tf("This PC's {} tasks are joined with the Drive of {}.", &[&n.to_string(), &email]).into());
+                        a.ui.set_confirm_danger(false);
+                        a.ui.set_confirm_yes(false);
+                        a.ui.set_confirm_id("sync-join".into());
+                    } else if let (Some(b), true) = (&r.blocked, r.can_allow) {
+                        a.sync.error = b.clone();
+                        let text = if r.to_trash > 0 { tf("This sync sends {} tasks to the trash.", &[&r.to_trash.to_string()]) } else { tf("The sync stopped to ask first: {}", &[b]) };
+                        a.confirm = "sync-deletes".into();
+                        a.ui.set_confirm_title(t("Go on with the sync?").into());
+                        a.ui.set_confirm_text(text.into());
+                        a.ui.set_confirm_danger(true);
+                        a.ui.set_confirm_yes(false);
+                        a.ui.set_confirm_id("sync-deletes".into());
+                    } else if r.auth {
+                        a.sync.error = t("Google sign-in stopped working").to_string();
+                        a.toast(t("Sign in to Google again to keep syncing (Settings)."), 1, "");
+                    } else if let Some(e) = r.errors.first() {
+                        a.sync.error = e.clone();
+                        if manual {
+                            let msg = tf("Sync failed: {}", &[e]);
+                            a.toast(&msg, 1, "");
+                        }
+                    } else {
+                        a.sync.error.clear();
+                        a.sync.last_ok = now_ms();
+                    }
+                    if !r.aside.is_empty() {
+                        a.sync.aside += r.aside.len();
+                        a.toast(t("Merged edits from two PCs; the other values are kept (Settings › Kept values)"), 0, "");
+                    }
+                    if !r.restored_lists.is_empty() {
+                        a.toast(t("A deleted list came back (edited on another PC)"), 0, "");
+                    }
+                    if !r.same_names.is_empty() && manual {
+                        let msg = tf("Two lists have the same name: {}", &[&r.same_names.join(", ")]);
+                        a.toast(&msg, 0, "");
+                    }
+                    if !r.frozen.is_empty() && manual {
+                        let msg = tf("{} files left alone (glasslet-cli todo sync status)", &[&r.frozen.len().to_string()]);
+                        a.toast(&msg, 1, "");
+                    }
+                    if let Some(w) = &r.clock_warn
+                        && manual
+                    {
+                        let msg = tf("Sync: {}", &[w]);
+                        a.toast(&msg, 0, "");
+                    }
+                    if r.ok() {
+                        a.sync.fails = 0;
+                        a.ui.invoke_sync_done();
+                    } else if !r.auth {
+                        back_off(&mut a.sync);
+                    }
+                }
+                Err(e) => {
+                    a.sync.error = e;
+                    back_off(&mut a.sync);
+                    if manual {
+                        let msg = tf("Sync failed: {}", &[&a.sync.error]);
+                        a.toast(&msg, 1, "");
+                    }
+                }
+            }
+            drop(a);
+            // What the sync wrote is read now (and not sent back as a write).
+            crate::reload_if_changed(app);
+            let st = stamps(app);
+            app.borrow_mut().sync.seen = Some(st);
+        }
+        Msg::SignedOut(r) => {
+            let mut a = app.borrow_mut();
+            match r {
+                Ok(()) => {
+                    a.sync = Sync::load();
+                    a.toast(t("Google Drive sync is off on this PC. Nothing was deleted."), 0, "");
+                }
+                Err(e) => {
+                    let msg = tf("Could not sign out: {}", &[&e]);
+                    a.toast(&msg, 1, "");
+                }
+            }
+        }
+        Msg::SignedIn(r) => {
+            let mut a = app.borrow_mut();
+            a.sync.signing_in = false;
+            match r {
+                Ok(email) => {
+                    a.sync.on = true;
+                    a.sync.google = true;
+                    a.sync.auth = false;
+                    a.sync.error.clear();
+                    a.sync.email = email.clone();
+                    a.sync.next = 0; // the first sync now
+                    a.toast(&tf("Google Drive sync is on ({})", &[&email]), 0, "");
+                }
+                Err(e) => {
+                    let msg = tf("Google sign-in failed: {}", &[&e]);
+                    a.toast(&msg, 1, "");
+                }
+            }
+        }
+    }
+    show(app);
+    refresh_settings(app);
+}
+
+/// A safety question answered yes.
+pub fn confirmed(app: &Shared, c: &str) -> bool {
+    match c {
+        "sync-deletes" => start(app, true, true, false),
+        "sync-join" => start(app, true, false, true),
+        _ => return false,
+    }
+    true
+}
+
+/// A Google OAuth client file: the Suite's, else the newest
+/// `client_secret_*.json` in Downloads.
+fn client_text(p: &Paths) -> Option<Option<String>> {
+    if glasslet_todo_sync::glasslet_google::oauth::client_file(&p.config_root).exists() {
+        return Some(None);
+    }
+    let home = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE"))?;
+    let dl = PathBuf::from(home).join("Downloads");
+    let mut found: Vec<(SystemTime, PathBuf)> = std::fs::read_dir(dl)
+        .ok()?
+        .flatten()
+        .filter(|e| {
+            let n = e.file_name().to_string_lossy().to_string();
+            n.starts_with("client_secret") && n.ends_with(".json")
+        })
+        .filter_map(|e| Some((e.metadata().ok()?.modified().ok()?, e.path())))
+        .collect();
+    found.sort();
+    let (_, f) = found.pop()?;
+    std::fs::read_to_string(f).ok().map(Some)
+}
+
+/// Sign in (the Suite's one sign-in; tasks sync turns on) or out.
+pub fn sign_in_or_out(app: &Shared) {
+    let (google, paths, busy) = {
+        let a = app.borrow();
+        (a.sync.google, a.sync.paths.clone(), a.sync.rx.is_some() || a.sync.signing_in)
+    };
+    let Some(paths) = paths else { return };
+    if busy {
+        app.borrow_mut().toast(t("Already syncing"), 0, "");
+        return;
+    }
+    let (tx, rx) = channel();
+    if google {
+        std::thread::spawn(move || {
+            let r = account::sign_out(&paths).map(|_| service::clear(&paths));
+            let _ = tx.send(Msg::SignedOut(r));
+        });
+    } else {
+        let Some(client) = client_text(&paths) else {
+            app.borrow_mut().toast(t("First download the Google OAuth client file (glasslet-cli sync --help)."), 1, "");
+            return;
+        };
+        std::thread::spawn(move || {
+            let open = |url: &str| glasslet_shell::open_url(url);
+            let r = account::sign_in(&paths, client.as_deref(), &[], &open).and_then(|email| service::set_on(&paths, true).map(|_| email));
+            let _ = tx.send(Msg::SignedIn(r));
+        });
+        let mut a = app.borrow_mut();
+        a.sync.signing_in = true;
+        a.toast(t("Finish signing in to Google in your browser."), 0, "");
+    }
+    app.borrow_mut().sync.rx = Some(rx);
+    show(app);
+    refresh_settings(app);
+}
+
+/// Tasks in Drive sync on or off (the sign-in stays).
+pub fn toggle_tasks(app: &Shared) {
+    let Some(p) = app.borrow().sync.paths.clone() else { return };
+    let on = !app.borrow().sync.on;
+    if !app.borrow().sync.google && on {
+        sign_in_or_out(app);
+        return;
+    }
+    match service::set_on(&p, on) {
+        Ok(()) => {
+            let mut a = app.borrow_mut();
+            a.sync.on = on;
+            if on {
+                a.sync.next = 0;
+            }
+        }
+        Err(e) => {
+            let msg = tf("Could not change it: {}", &[&e]);
+            app.borrow_mut().toast(&msg, 1, "");
+        }
+    }
+    show(app);
+    refresh_settings(app);
+}
+
+/// The folder of values kept aside by merges.
+pub fn open_kept(app: &Shared) {
+    let dir = app.borrow().store.roots().trash().join("conflicts");
+    let _ = std::fs::create_dir_all(&dir);
+    glasslet_shell::open_url(&dir.to_string_lossy());
+}
+
+fn refresh_settings(app: &Shared) {
+    if app.borrow().ui.get_page() == "settings" {
+        crate::pages::settings_rows(app);
+    }
+}
+
+/// Quitting: waits a little for a sync in flight, so what it did is
+/// remembered (else the next sync settles it again, safely).
+pub fn finish_before_quit(app: &Shared) {
+    let signing = app.borrow().sync.signing_in;
+    let rx = app.borrow_mut().sync.rx.take();
+    if let (Some(rx), false) = (rx, signing) {
+        let _ = rx.recv_timeout(std::time::Duration::from_secs(8));
+    }
+}

@@ -8,7 +8,7 @@ use crate::view::{self, model};
 use crate::{DocRow, Shared, SettingRow, TaskRow, UiTxt, now_ms, ui_words, werr};
 
 /// The keys (the help page shows this table, so help and code agree).
-pub const KEYS: [(&str, &str); 22] = [
+pub const KEYS: [(&str, &str); 23] = [
     ("N  +", "Quick add (Enter adds, the field stays)"),
     ("/", "Search all lists"),
     ("1 2 3 4 5", "Today · upcoming · overdue · finished · all"),
@@ -29,6 +29,7 @@ pub const KEYS: [(&str, &str); 22] = [
     ("U · Ctrl+Z · Ctrl+Y", "Undo · redo (20 steps)"),
     ("Esc", "Closes the top thing first"),
     ("F1 · Ctrl+, · Alt+D", "Help · settings · light or dark"),
+    ("F5", "Sync with Google Drive now"),
     ("Tab", "Every button, with a ring"),
     ("Quick add", "보고서 내일 3시 @업무 #보고 ! · \"3월 보고서\" stays text"),
 ];
@@ -95,6 +96,19 @@ pub fn settings_rows(app: &Shared) {
         srow("", "", 0, false, ""),
         srow("folder", "Data folder", 5, false, &a.roots.todo.display().to_string()),
     ];
+    let mut rows = rows;
+    // Google Drive (TODO-SYNC-DESIGN §14): one sign-in for the Suite.
+    let sy = &a.sync;
+    rows.push(srow("", "", 0, false, ""));
+    if sy.google {
+        rows.push(srow("sync-account", "Google account", 5, false, &sy.email));
+    }
+    rows.push(srow("sync-tasks", "Sync tasks with Google Drive", 1, sy.on, ""));
+    rows.push(srow("sync-status", "Last sync", 5, false, &crate::sync::summary(sy)));
+    let wide = |id: &str, label: String| SettingRow { id: id.into(), label: label.into(), kind: 6, on: false, value: SharedString::new(), options: Default::default(), index: 0, enabled: true };
+    rows.push(wide("sync-now", t("Sync now (F5)").into()));
+    rows.push(wide("sync-kept", tf("Open kept values ({})", &[&sy.aside.to_string()])));
+    rows.push(wide("sync-google", t(if sy.google { "Sign out of Google (all Glasslet apps)" } else { "Sign in to Google" }).into()));
     a.ui.set_settings(model(rows));
 }
 
@@ -143,6 +157,26 @@ pub fn setting(app: &Shared, id: &str) {
                 let cur = i32::from(a.shared.date_style == "ymd");
                 a.shared.date_style = if next(cur, 2) == 1 { "ymd" } else { "md" }.into();
                 let _ = a.shared.save(&a.config_root);
+            }
+            "sync-google" => {
+                drop(a);
+                crate::sync::sign_in_or_out(app);
+                return;
+            }
+            "sync-tasks" => {
+                drop(a);
+                crate::sync::toggle_tasks(app);
+                return;
+            }
+            "sync-now" => {
+                drop(a);
+                crate::sync::start(app, true, false, false);
+                return;
+            }
+            "sync-kept" => {
+                drop(a);
+                crate::sync::open_kept(app);
+                return;
             }
             "deflist" => {
                 drop(a);

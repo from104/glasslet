@@ -1822,6 +1822,7 @@ dependencies = [
  "glasslet-memo-core",
  "glasslet-shell",
  "glasslet-todo-core",
+ "glasslet-todo-sync",
  "glasslet-ui",
  "serde_json",
  "slint",

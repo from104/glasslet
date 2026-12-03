@@ -105,6 +105,15 @@ pub fn settings_rows(app: &Shared) {
     }
     rows.push(srow("sync-tasks", "Sync tasks with Google Drive", 1, sy.on, ""));
     rows.push(srow("sync-status", "Last sync", 5, false, &crate::sync::summary(sy)));
+    if sy.google {
+        // The Google Tasks mirror (§12, §13): what shows there and what stays here.
+        rows.push(srow("sync-gtasks", "Also show in Google Tasks", 1, sy.gtasks, ""));
+        rows.push(srow("sync-gtasks-shown", "Shown in Google Tasks, Calendar, Gmail", 5, false, t("titles, notes, dates, done")));
+        rows.push(srow("sync-gtasks-stays", "Only here", 5, false, t("tags, stars, repeat rules, reminders, due times")));
+        if sy.gtasks || !sy.gtasks_note.is_empty() {
+            rows.push(srow("sync-gtasks-status", "Google Tasks", 5, false, &crate::sync::gtasks_summary(sy)));
+        }
+    }
     let wide = |id: &str, label: String| SettingRow { id: id.into(), label: label.into(), kind: 6, on: false, value: SharedString::new(), options: Default::default(), index: 0, enabled: true };
     rows.push(wide("sync-now", t("Sync now (F5)").into()));
     rows.push(wide("sync-kept", tf("Open kept values ({})", &[&sy.aside.to_string()])));
@@ -166,6 +175,11 @@ pub fn setting(app: &Shared, id: &str) {
             "sync-tasks" => {
                 drop(a);
                 crate::sync::toggle_tasks(app);
+                return;
+            }
+            "sync-gtasks" => {
+                drop(a);
+                crate::sync::toggle_gtasks(app);
                 return;
             }
             "sync-now" => {

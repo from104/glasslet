@@ -11,6 +11,7 @@ use std::time::SystemTime;
 
 use glasslet_todo_sync::Report;
 use glasslet_todo_sync::glasslet_drive::{Config, Paths, account};
+use glasslet_todo_sync::gtasks::service as gtasks;
 use glasslet_todo_sync::service;
 use slint::SharedString;
 
@@ -23,8 +24,10 @@ const MAX_WAIT: i64 = 30 * 60_000;
 
 #[allow(clippy::large_enum_variant)]
 enum Msg {
-    Synced { manual: bool, out: Result<Report, String> },
+    Synced { manual: bool, out: Result<(Report, Option<glasslet_todo_sync::gtasks::Report>), String> },
     SignedIn(Result<String, String>),
+    /// Google Tasks access asked for and the mirror turned on.
+    TasksOn(Result<(), String>),
     SignedOut(Result<(), String>),
 }
 
@@ -48,6 +51,11 @@ pub struct Sync {
     pub signing_in: bool,
     /// Losing values kept by merges so far.
     pub aside: usize,
+    /// Also shown in Google Tasks (TODO-SYNC-DESIGN §12).
+    pub gtasks: bool,
+    /// The mirror's last word: an error, or why it turned itself off.
+    pub gtasks_note: String,
+    pub gtasks_last: i64,
 }
 
 impl Sync {
@@ -64,6 +72,10 @@ impl Sync {
             s.last_ok = st.last_ok;
             s.error = st.last_error;
             s.aside = st.aside;
+            let g = gtasks::status(p);
+            s.gtasks = g.on;
+            s.gtasks_last = g.last_ok;
+            s.gtasks_note = if g.on { g.last_error } else { g.off_note };
         }
         s
     }
@@ -208,7 +220,7 @@ pub fn start(app: &Shared, manual: bool, allow_deletes: bool, join_account: bool
     crate::flush_detail(app);
     let (tx, rx) = channel();
     std::thread::spawn(move || {
-        let out = service::sync_now(&paths, allow_deletes, join_account);
+        let out = service::sync_all(&paths, allow_deletes, join_account);
         let _ = tx.send(Msg::Synced { manual, out });
     });
     app.borrow_mut().sync.rx = Some(rx);
@@ -221,7 +233,10 @@ fn finished(app: &Shared, m: Msg) {
         Msg::Synced { manual, out } => {
             let mut a = app.borrow_mut();
             match out {
-                Ok(r) => {
+                Ok((r, m)) => {
+                    if let Some(m) = &m {
+                        gtasks_finished(&mut a, m, manual);
+                    }
                     a.sync.auth = r.auth;
                     if let Some(c) = &r.clock {
                         a.sync.error = c.clone();
@@ -317,6 +332,23 @@ fn finished(app: &Shared, m: Msg) {
                 }
             }
         }
+        Msg::TasksOn(r) => {
+            let mut a = app.borrow_mut();
+            a.sync.signing_in = false;
+            match r {
+                Ok(()) => {
+                    a.sync.gtasks = true;
+                    a.sync.on = true;
+                    a.sync.gtasks_note.clear();
+                    a.sync.next = 0;
+                    a.toast(t("Tasks will also show in Google Tasks."), 0, "");
+                }
+                Err(e) => {
+                    let msg = tf("Google sign-in failed: {}", &[&e]);
+                    a.toast(&msg, 1, "");
+                }
+            }
+        }
         Msg::SignedIn(r) => {
             let mut a = app.borrow_mut();
             a.sync.signing_in = false;
@@ -335,6 +367,117 @@ fn finished(app: &Shared, m: Msg) {
                     a.toast(&msg, 1, "");
                 }
             }
+        }
+    }
+    show(app);
+    refresh_settings(app);
+}
+
+/// What the Google Tasks mirror did, told.
+fn gtasks_finished(a: &mut crate::App, m: &glasslet_todo_sync::gtasks::Report, manual: bool) {
+    if let Some(off) = &m.off {
+        a.sync.gtasks = false;
+        a.sync.gtasks_note = off.clone();
+        a.toast(t("The Google Tasks mirror turned off: Google no longer accepts the sign-in (Settings)."), 1, "");
+        return;
+    }
+    if m.aside > 0 {
+        a.sync.aside += m.aside;
+        a.toast(t("Edited here and in Google Tasks; this PC's values won, Google's are kept (Settings › Kept values)"), 0, "");
+    }
+    for n in &m.notes {
+        let msg = tf("Google Tasks: {}", &[n]);
+        a.toast(&msg, 0, "");
+    }
+    if let Some(b) = &m.blocked {
+        a.sync.gtasks_note = b.clone();
+        if a.confirm.is_empty() {
+            a.confirm = "sync-deletes".into();
+            a.ui.set_confirm_title(t("Go on with the sync?").into());
+            a.ui.set_confirm_text(t("Many tasks were deleted in Google Tasks. Move them to the trash here too?").into());
+            a.ui.set_confirm_danger(true);
+            a.ui.set_confirm_yes(false);
+            a.ui.set_confirm_id("sync-deletes".into());
+        }
+    } else if let Some(e) = m.errors.first() {
+        a.sync.gtasks_note = e.clone();
+        if manual {
+            let msg = tf("Google Tasks: {}", &[e]);
+            a.toast(&msg, 1, "");
+        }
+    } else {
+        a.sync.gtasks_note.clear();
+        a.sync.gtasks_last = now_ms();
+    }
+    if m.more {
+        // A big first mirror goes on in steps without waiting three minutes.
+        a.sync.next = a.sync.next.min(now_ms() + 15_000);
+    }
+}
+
+/// The settings row's words for the mirror.
+pub fn gtasks_summary(s: &Sync) -> String {
+    if !s.gtasks && !s.gtasks_note.is_empty() {
+        // Turned itself off (the full reason: glasslet-cli todo sync status).
+        t("Off · sign in again").to_string()
+    } else if !s.gtasks_note.is_empty() {
+        s.gtasks_note.clone()
+    } else if !s.gtasks {
+        t("Off").to_string()
+    } else if s.gtasks_last > 0 {
+        tf("Synced {}", &[&ago(now_ms() - s.gtasks_last)])
+    } else {
+        t("Not synced yet").to_string()
+    }
+}
+
+/// "Also show in Google Tasks" on or off. On asks Google for Tasks access
+/// first (the browser) when the sign-in has none.
+pub fn toggle_gtasks(app: &Shared) {
+    let (paths, on, google, busy) = {
+        let a = app.borrow();
+        (a.sync.paths.clone(), !a.sync.gtasks, a.sync.google, a.sync.rx.is_some() || a.sync.signing_in)
+    };
+    let Some(paths) = paths else { return };
+    if on && !google {
+        app.borrow_mut().toast(t("Sign in to Google first."), 1, "");
+        return;
+    }
+    // No Tasks access yet, or Google stopped taking the sign-in: ask again.
+    let again = !app.borrow().sync.gtasks_note.is_empty();
+    if on && (!gtasks::has_scope(&paths) || again) {
+        if busy {
+            app.borrow_mut().toast(t("Already syncing"), 0, "");
+            return;
+        }
+        let (tx, rx) = channel();
+        std::thread::spawn(move || {
+            let open = |url: &str| glasslet_shell::open_url(url);
+            let r = gtasks::sign_in(&paths, &open).and_then(|_| if gtasks::has_scope(&paths) { gtasks::set_on(&paths, true, &[]) } else { Err(t("Google did not grant Tasks access").to_string()) });
+            let _ = tx.send(Msg::TasksOn(r));
+        });
+        let mut a = app.borrow_mut();
+        a.sync.signing_in = true;
+        a.sync.rx = Some(rx);
+        a.toast(t("Allow Google Tasks in your browser."), 0, "");
+        drop(a);
+        show(app);
+        refresh_settings(app);
+        return;
+    }
+    match gtasks::set_on(&paths, on, &[]) {
+        Ok(()) => {
+            let mut a = app.borrow_mut();
+            a.sync.gtasks = on;
+            a.sync.gtasks_note.clear();
+            if on {
+                a.sync.on = true;
+                a.sync.next = 0;
+            }
+        }
+        Err(e) => {
+            let msg = tf("Could not change it: {}", &[&e]);
+            app.borrow_mut().toast(&msg, 1, "");
         }
     }
     show(app);

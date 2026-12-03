@@ -784,7 +784,7 @@ fn make_task(app: &Shared, id: &str) {
             Moment::At(w) => Some((w.h, w.m)),
             Moment::Day(_) => None,
         };
-        a.todo.create(&it.event.title, start.date(), time, &format!("glasslet:day/{id}"))
+        a.todo.create(&it.event.title, start.date(), time, &glasslet_todo_core::Link::new("day", id).uri())
     };
     match r {
         Ok(_) => app.borrow_mut().toast(t("Task made"), 0, ""),

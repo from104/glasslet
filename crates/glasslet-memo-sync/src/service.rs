@@ -63,8 +63,13 @@ pub fn status(p: &Paths) -> Status {
 
 /// Signs in to Google (the Suite's one sign-in) and turns memo sync on.
 pub fn sign_in(p: &Paths, client_text: Option<&str>, open: &dyn Fn(&str)) -> Result<String, String> {
+    sign_in_until(p, client_text, open, &std::sync::atomic::AtomicBool::new(false))
+}
+
+/// [`sign_in`] that ends as soon as `cancel` is set.
+pub fn sign_in_until(p: &Paths, client_text: Option<&str>, open: &dyn Fn(&str), cancel: &std::sync::atomic::AtomicBool) -> Result<String, String> {
     let sp = p.suite();
-    let email = account::sign_in(&sp, client_text, &[], open)?;
+    let email = account::sign_in_until(&sp, client_text, &[], open, cancel)?;
     let mut c = Config::load(&sp);
     c.memos = true;
     c.save(&sp)?;

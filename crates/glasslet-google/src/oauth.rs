@@ -128,6 +128,9 @@ pub struct Tokens {
     pub refresh: String,
     /// When the access token stops working (ms).
     pub expires: i64,
+    /// The scopes Google granted (its `scope` answer; empty when it did
+    /// not say). The consent screen lets a person untick some.
+    pub scope: Vec<String>,
 }
 
 impl std::fmt::Debug for Tokens {
@@ -143,6 +146,7 @@ fn tokens_from(v: &Value, now: i64, old_refresh: &str) -> Result<Tokens, NetErro
         access: access.to_string(),
         refresh: v.get("refresh_token").and_then(Value::as_str).unwrap_or(old_refresh).to_string(),
         expires: now + v.get("expires_in").and_then(Value::as_i64).unwrap_or(3600) * 1000 - 60_000,
+        scope: v.get("scope").and_then(Value::as_str).map(|s| s.split_whitespace().map(str::to_string).collect()).unwrap_or_default(),
     })
 }
 
@@ -150,6 +154,12 @@ fn tokens_from(v: &Value, now: i64, old_refresh: &str) -> Result<Tokens, NetErro
 /// the page the browser lands on): listens on 127.0.0.1, opens Google's
 /// page with `open`, and waits for the code (5 minutes). Returns tokens.
 pub fn sign_in(t: &dyn Transport, c: &Client, scopes: &str, app: &str, open: &dyn Fn(&str), now: impl Fn() -> i64) -> Result<Tokens, NetError> {
+    sign_in_until(t, c, scopes, app, open, now, &std::sync::atomic::AtomicBool::new(false))
+}
+
+/// [`sign_in`] that stops (an `Auth("cancelled")` error) as soon as
+/// `cancel` is set: the app's "cancel" while the browser is open.
+pub fn sign_in_until(t: &dyn Transport, c: &Client, scopes: &str, app: &str, open: &dyn Fn(&str), now: impl Fn() -> i64, cancel: &std::sync::atomic::AtomicBool) -> Result<Tokens, NetError> {
     let listener = TcpListener::bind("127.0.0.1:0").map_err(|e| NetError::Net(e.to_string()))?;
     let port = listener.local_addr().map_err(|e| NetError::Net(e.to_string()))?.port();
     let redirect = format!("http://127.0.0.1:{port}");
@@ -168,6 +178,9 @@ pub fn sign_in(t: &dyn Transport, c: &Client, scopes: &str, app: &str, open: &dy
     let code = loop {
         if std::time::Instant::now() > deadline {
             return Err(NetError::Auth("timed out waiting for the browser".into()));
+        }
+        if cancel.load(std::sync::atomic::Ordering::Relaxed) {
+            return Err(NetError::Auth("cancelled".into()));
         }
         let mut s = match listener.accept() {
             Ok((s, _)) => s,
@@ -253,5 +266,18 @@ impl TokenSource for RefreshToken {
             self.tokens = refresh(t, &self.client, &self.tokens.refresh, now)?;
         }
         Ok(format!("Bearer {}", self.tokens.access))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn granted_scopes_come_from_the_answer() {
+        let v: Value = serde_json::from_str(r#"{"access_token":"a","refresh_token":"r","expires_in":3599,"scope":"https://www.googleapis.com/auth/drive.appdata https://www.googleapis.com/auth/tasks"}"#).unwrap();
+        let t = tokens_from(&v, 0, "").unwrap();
+        assert_eq!(t.scope.len(), 2);
+        assert!(format!("{t:?}").find("\"a\"").is_none(), "no token in Debug");
     }
 }

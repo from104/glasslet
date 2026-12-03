@@ -43,6 +43,8 @@ pub struct Sync {
     pub last_ok: i64,
     /// Signing in in the browser.
     pub signing_in: bool,
+    /// Set to stop a sign-in waiting for the browser.
+    cancel: Option<std::sync::Arc<std::sync::atomic::AtomicBool>>,
     /// A folder picker is open.
     folder_rx: Option<Receiver<Option<PathBuf>>>,
     /// Waits for a folder move's copy.
@@ -294,6 +296,14 @@ fn finished(app: &Shared, m: Msg) {
         Msg::SignedIn(r) => {
             let mut a = app.borrow_mut();
             a.sync.signing_in = false;
+            a.sync.cancel = None;
+            // Cancelled here: no error to show.
+            if matches!(&r, Err(e) if e.contains("cancelled")) {
+                drop(a);
+                show(app);
+                crate::refresh_settings(app);
+                return;
+            }
             match r {
                 Ok(email) => {
                     a.sync.on = true;
@@ -354,6 +364,13 @@ pub fn toggle(app: &Shared) {
         (a.sync.on, a.sync.paths.clone(), a.sync.rx.is_some() || a.sync.signing_in)
     };
     let Some(paths) = paths else { return };
+    // The switch while the browser is open: stop waiting for it.
+    if app.borrow().sync.signing_in {
+        if let Some(c) = app.borrow_mut().sync.cancel.take() {
+            c.store(true, std::sync::atomic::Ordering::Relaxed);
+        }
+        return;
+    }
     if busy {
         app.borrow_mut().toast(t("Already syncing"), 0, "");
         return;
@@ -382,14 +399,17 @@ pub fn sign_in(app: &Shared, paths: Paths) {
         return;
     };
     let (tx, rx) = channel();
+    let cancel = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let stop = cancel.clone();
     std::thread::spawn(move || {
         let open = |url: &str| glasslet_shell::open_url(url);
-        let r = service::sign_in(&paths, client.as_deref(), &open);
+        let r = service::sign_in_until(&paths, client.as_deref(), &open, &stop);
         let _ = tx.send(Msg::SignedIn(r));
     });
     {
         let mut a = app.borrow_mut();
         a.sync.signing_in = true;
+        a.sync.cancel = Some(cancel);
         a.sync.rx = Some(rx);
         a.toast(t("Finish signing in to Google in your browser."), 0, "");
     }
@@ -409,6 +429,9 @@ pub fn sign_in_again(app: &Shared) {
 /// remembered (else the next sync settles it again, safely).
 pub fn finish_before_quit(app: &Shared) {
     let signing = app.borrow().sync.signing_in;
+    if let Some(c) = app.borrow_mut().sync.cancel.take() {
+        c.store(true, std::sync::atomic::Ordering::Relaxed);
+    }
     let rx = app.borrow_mut().sync.rx.take();
     if let (Some(rx), false) = (rx, signing) {
         let _ = rx.recv_timeout(std::time::Duration::from_secs(8));

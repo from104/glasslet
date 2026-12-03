@@ -147,6 +147,11 @@ pub fn refresh_token() -> Result<Option<String>, String> {
 /// takes another's away). Keeps the refresh token in the keychain and
 /// turns sync on. Returns the account's email.
 pub fn sign_in(p: &Paths, client_text: Option<&str>, extra: &[&str], open: &dyn Fn(&str)) -> Result<String, String> {
+    sign_in_until(p, client_text, extra, open, &std::sync::atomic::AtomicBool::new(false))
+}
+
+/// [`sign_in`] that ends as soon as `cancel` is set (nothing saved).
+pub fn sign_in_until(p: &Paths, client_text: Option<&str>, extra: &[&str], open: &dyn Fn(&str), cancel: &std::sync::atomic::AtomicBool) -> Result<String, String> {
     let client = match client_text {
         Some(t) => oauth::save_client(&p.config_root, t)?,
         None => oauth::load_client(&p.config_root)?,
@@ -160,13 +165,15 @@ pub fn sign_in(p: &Paths, client_text: Option<&str>, extra: &[&str], open: &dyn 
     }
     let t = Ureq::default();
     let now = glasslet_shell::time::now_ms;
-    let tokens = oauth::sign_in(&t, &client, &scopes.join(" "), "Glasslet", open, now).map_err(|e| e.to_string())?;
+    let tokens = oauth::sign_in_until(&t, &client, &scopes.join(" "), "Glasslet", open, now, cancel).map_err(|e| e.to_string())?;
     if tokens.refresh.is_empty() {
         return Err("Google gave no refresh token; remove Glasslet from your Google account's third-party access and try again".into());
     }
     // Google's consent screen lets a person untick a scope: record what it
     // granted, not what was asked (unknown: what was asked, as before).
-    let scopes = match granted_scopes(&t, &tokens.access) {
+    // Google's own answer first; token info only when it said nothing.
+    let granted = if tokens.scope.is_empty() { granted_scopes(&t, &tokens.access) } else { Some(tokens.scope.clone()) };
+    let scopes = match granted {
         // (Drive's own scope is checked by the Drive call below.)
         Some(g) => scopes.into_iter().filter(|s| s == SCOPE_APPDATA || g.contains(s)).collect(),
         None => scopes,

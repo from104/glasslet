@@ -1652,6 +1652,7 @@ dependencies = [
 name = "glasslet-day-sync"
 version = "0.3.0"
 dependencies = [
+ "getrandom",
  "glasslet-cal-core",
  "glasslet-day-core",
  "glasslet-shell",

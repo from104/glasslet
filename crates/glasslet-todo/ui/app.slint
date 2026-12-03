@@ -151,6 +151,9 @@ export component TodoWindow inherits Window {
     callback confirm-chose(bool);
     callback move-by(length, length, bool);
     callback closed-popups;
+    // A key is down (a question raised by it waits for key-up).
+    in-out property <bool> held;
+    callback key-up;
 
     property <duration> fade: Motion.pop;
     init => { Motion.on = root.motion; }
@@ -212,7 +215,13 @@ export component TodoWindow inherits Window {
             property <bool> typing: quick-field.has-focus || d-title-field.focused || d-note-field.focused || d-tags-field.focused || search.focused || side-field.has-focus || narrow-field.has-focus;
             // A pop-up or a confirm is on top: the list behind takes no keys.
             property <bool> covered: root.confirm-id != "" || root.menu-open || root.popup-open || root.glass-open || root.dp-open || root.tk-open;
+            capture-key-released(e) => {
+                root.held = false;
+                root.key-up();
+                reject
+            }
             capture-key-pressed(e) => {
+                root.held = true;
                 if (e.modifiers.alt && !e.modifiers.control && e.text.to-lowercase() == "d") { root.key("look"); return accept; }
                 if (e.modifiers.control && !e.modifiers.alt && e.text.to-lowercase() == "z" && !self.typing && !self.covered) { root.key("undo"); return accept; }
                 reject
@@ -229,7 +238,7 @@ export component TodoWindow inherits Window {
                     return root.key("unselect") ? accept : reject;
                 }
                 // Keys a pop-up or confirm did not take stop here (never Delete or Space behind it).
-                if (self.covered) { return accept; }
+                if (self.covered && e.text != Key.Tab && e.text != Key.Backtab) { return accept; }
                 if (e.text == Key.F1) { return root.key("help") ? accept : reject; }
                 if (e.modifiers.control) {
                     if (e.text.to-lowercase() == "z") { return root.key("undo") ? accept : reject; }
@@ -717,8 +726,8 @@ export component TodoWindow inherits Window {
                                 font-size: 14px;
                                 accent: root.tint.accent;
                                 edited(t) => { root.detail-edit("title", t); }
-                                accepted => { root.detail-act("save"); keys.focus(); }
-                                escape => { root.detail-act("save"); keys.focus(); }
+                                accepted => { root.detail-act("save"); if (root.confirm-id == "") { keys.focus(); } }
+                                escape => { root.detail-act("save"); if (root.confirm-id == "") { keys.focus(); } }
                             }
                         }
                         // Chips: due, time, reminder, list.
@@ -771,8 +780,8 @@ export component TodoWindow inherits Window {
                             placeholder: @tr("Tags (space between)");
                             accent: root.tint.accent;
                             edited(t) => { root.detail-edit("tags", t); }
-                            accepted => { root.detail-act("save"); keys.focus(); }
-                            escape => { root.detail-act("save"); keys.focus(); }
+                            accepted => { root.detail-act("save"); if (root.confirm-id == "") { keys.focus(); } }
+                            escape => { root.detail-act("save"); if (root.confirm-id == "") { keys.focus(); } }
                         }
                         d-note-field := FieldBox {
                             multi: true;
@@ -780,7 +789,7 @@ export component TodoWindow inherits Window {
                             placeholder: @tr("Note (- [ ] makes a step)");
                             accent: root.tint.accent;
                             edited(t) => { root.detail-edit("note", t); }
-                            escape => { root.detail-act("save"); keys.focus(); }
+                            escape => { root.detail-act("save"); if (root.confirm-id == "") { keys.focus(); } }
                         }
                         if root.d-steps != "": Text { text: root.d-steps; font-size: 11px; color: Look.fg.with-alpha(0.6); }
                         Text { text: root.d-meta; font-size: 11px; color: Look.fg.with-alpha(0.55); wrap: word-wrap; }

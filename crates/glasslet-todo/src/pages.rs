@@ -36,7 +36,9 @@ pub const KEYS: [(&str, &str); 22] = [
 pub fn show(app: &Shared, page: &str) {
     // What the page covers is put away: typed text written, the panel
     // closed, move mode and pop-ups ended.
-    crate::flush_detail(app);
+    if !crate::flush_detail(app) {
+        return;
+    }
     if app.borrow().moving.is_some() {
         crate::end_move(app);
     }

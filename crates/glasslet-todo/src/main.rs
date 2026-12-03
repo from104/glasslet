@@ -82,6 +82,8 @@ pub struct Linger {
 
 thread_local! {
     static LINGER_SEQ: Cell<u64> = const { Cell::new(0) };
+    /// The "changed outside" question waits for the key to be let go.
+    static ASK_ON_UP: Cell<bool> = const { Cell::new(false) };
     /// A menu's choice is running: the menu just closed in this same turn.
     static IN_CHOSE: Cell<bool> = const { Cell::new(false) };
 }
@@ -1048,7 +1050,9 @@ fn set_remind(app: &Shared, ids: Vec<String>, r: &str) {
 // ---------------------------------------------------------------- detail
 
 fn open_detail(app: &Shared, id: &str) {
-    flush_detail(app);
+    if !flush_detail(app) {
+        return;
+    }
     {
         let mut a = app.borrow_mut();
         a.detail = Some(id.to_string());
@@ -1059,7 +1063,9 @@ fn open_detail(app: &Shared, id: &str) {
 }
 
 fn close_detail(app: &Shared) {
-    flush_detail(app);
+    if !flush_detail(app) {
+        return;
+    }
     let mut a = app.borrow_mut();
     a.detail = None;
     a.ui.set_detail_open(false);
@@ -1079,17 +1085,22 @@ fn detail_edit(app: &Shared, field: &str) {
 }
 
 /// Writes what was typed in the detail panel (one undo step).
-fn flush_detail(app: &Shared) {
+/// False while the "changed outside" question is up: the caller must then
+/// keep the panel (closing it would drop what was typed).
+fn flush_detail(app: &Shared) -> bool {
     let (id, ch) = {
         let mut a = app.borrow_mut();
         a.detail_timer.stop();
         // Waiting for "keep mine or load the new text": nothing is written.
-        if a.detail_dirty.is_empty() || a.confirm.starts_with("detail:") {
-            return;
+        if a.confirm.starts_with("detail:") {
+            return false;
+        }
+        if a.detail_dirty.is_empty() {
+            return true;
         }
         let Some(id) = a.detail.clone() else {
             a.detail_dirty.clear();
-            return;
+            return true;
         };
         let dirty = std::mem::take(&mut a.detail_dirty);
         let mut ch = Change::default();
@@ -1108,7 +1119,7 @@ fn flush_detail(app: &Shared) {
         (id, ch)
     };
     if ch.title.is_none() && ch.note.is_none() && ch.tags.is_none() {
-        return;
+        return true;
     }
     let fields: Vec<&str> = [("title", ch.title.is_some()), ("note", ch.note.is_some()), ("tags", ch.tags.is_some())].into_iter().filter(|x| x.1).map(|x| x.0).collect();
     let r = apply_r(app, vec![Op::Edit(id.clone(), ch)], vec![], true);
@@ -1123,11 +1134,19 @@ fn flush_detail(app: &Shared) {
             a.ui.set_confirm_text(t("It changed outside while you typed. Yes keeps what you typed; No shows the new text.").into());
             a.ui.set_confirm_danger(false);
             a.ui.set_confirm_yes(true);
-            let c = a.confirm.clone();
-            a.ui.set_confirm_id(c.into());
+            // Raised by a key (Esc in the field, Esc or a click to close):
+            // shown when the key is let go, else its release would also
+            // answer the question (no) and drop the text.
+            if a.ui.get_held() {
+                ASK_ON_UP.with(|x| x.set(true));
+            } else {
+                let c = a.confirm.clone();
+                a.ui.set_confirm_id(c.into());
+            }
         }
     }
     view::refresh(app);
+    !app.borrow().confirm.starts_with("detail:")
 }
 
 fn detail_act(app: &Shared, act: &str) {
@@ -1976,6 +1995,8 @@ fn row_act(app: &Shared, act: &str, id: &str) {
                 toggle_done_group(app, l);
             }
         }
+        // A repeat record's row (`id@회차`) is no task: its end buttons do nothing.
+        "due" | "star" if !is_task_row(&app.borrow(), id) => {}
         "due" => dp_open(app, "due", vec![id.to_string()]),
         "star" => star(app, vec![id.to_string()]),
         "aside" => {
@@ -2193,7 +2214,9 @@ fn remember_window(app: &Shared) {
 }
 
 fn quit(app: &Shared) {
-    flush_detail(app);
+    if !flush_detail(app) {
+        return;
+    }
     let waiting = !app.borrow().pending.is_empty();
     if waiting {
         let mut a = app.borrow_mut();
@@ -2231,6 +2254,7 @@ fn confirm_chose(app: &Shared, yes: bool) {
         }
         view::refresh(app);
         view::fill_detail(app);
+        refocus(app);
         return;
     }
     if !yes {
@@ -2409,6 +2433,14 @@ fn wire(app: &Shared) {
         drop_toast(&app, id);
     });
     on!(on_confirm_chose, |app, y| { confirm_chose(&app, y) });
+    on!(on_key_up, |app| {
+        if ASK_ON_UP.with(|x| x.replace(false)) {
+            let a = app.borrow();
+            if a.confirm.starts_with("detail:") {
+                a.ui.set_confirm_id(a.confirm.clone().into());
+            }
+        }
+    });
     on!(on_move_by, |app, dx, dy, first| {
         let a = app.borrow();
         a.mover.move_by(a.ui.window(), dx, dy, first);

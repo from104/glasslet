@@ -404,7 +404,8 @@ impl Store {
                 .iter()
                 .max_by(|&&a, &&b| {
                     let (x, y) = (&self.items[a], &self.items[b]);
-                    (x.event.seq, &x.event.modified, x.seen.mtime).cmp(&(y.event.seq, &y.event.modified, y.seen.mtime))
+                    let plain = |i: &Item| !is_conflict_name(&i.file.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default());
+                    (plain(x), x.event.seq, &x.event.modified, x.seen.mtime).cmp(&(plain(y), y.event.seq, &y.event.modified, y.seen.mtime))
                 })
                 .unwrap_or(&idx[0]);
             let shown = self.items[best].file.clone();
@@ -946,6 +947,58 @@ impl Store {
         }
         self.read_all();
         self.after_write(now);
+        Ok(())
+    }
+
+    /// Writes an event's iCalendar text exactly as given (a synced server's
+    /// copy: lines Day does not know stay as they are). Replaces the event
+    /// with that UID, or adds it to `cal`. Returns the UID.
+    pub fn write_raw(&mut self, cal: &str, text: &str, now: i64) -> Result<String, WriteError> {
+        let evs = read(text).map_err(WriteError::Usage)?;
+        let uid = match evs.as_slice() {
+            [e] => e.uid.clone(),
+            [] => return Err(WriteError::Usage("no event in the text".into())),
+            _ => return Err(WriteError::Usage("more than one event in the text".into())),
+        };
+        let ev = evs.into_iter().next().unwrap_or_else(|| Event::new("", "", Moment::Day(Date { y: 1970, m: 1, d: 1 }), Moment::Day(Date { y: 1970, m: 1, d: 2 }), Zone::Floating));
+        let _l = self.lock()?;
+        let dir = self.cal(cal).map(|c| c.dir.clone()).ok_or_else(|| WriteError::NotFound(cal.into()))?;
+        match self.items.iter().position(|i| i.event.uid == uid) {
+            Some(i) => {
+                let it = self.items[i].clone();
+                if it.shared_file {
+                    return Err(WriteError::Usage("this event is in a file with other events".into()));
+                }
+                if fs::read_to_string(&it.file).map(|t| Seen::of(&t, &it.file)).ok() != Some(it.seen) {
+                    return Err(WriteError::Changed(uid));
+                }
+                write_atomic(&it.file, text)?;
+                self.items[i].event = ev;
+                self.items[i].seen = Seen::of(text, &it.file);
+            }
+            None => {
+                fs::create_dir_all(&dir)?;
+                let file = free_name(&dir, &dir.join(format!("{}.ics", safe_file_name(&uid))));
+                write_atomic(&file, text)?;
+                let seen = Seen::of(text, &file);
+                self.items.push(Item { event: ev, cal: cal.to_string(), file, seen, shared_file: false });
+            }
+        }
+        self.after_write(now);
+        Ok(uid)
+    }
+
+    /// Keeps a text beside its event as a conflict copy (sync: both sides
+    /// changed; §14.6 shows it and "keep this one" chooses).
+    pub fn write_conflict_copy(&mut self, uid: &str, text: &str, now: i64) -> Result<(), WriteError> {
+        let _l = self.lock()?;
+        let it = self.item(uid).cloned().ok_or_else(|| WriteError::NotFound(uid.into()))?;
+        let dir = it.file.parent().map(Path::to_path_buf).unwrap_or_default();
+        let stamp = ics_wall(from_ms(now, &Zone::Utc), true);
+        let f = free_name(&dir, &dir.join(format!("{}.sync-conflict-{stamp}.ics", safe_file_name(uid))));
+        write_atomic(&f, text)?;
+        drop(_l);
+        self.read_all();
         Ok(())
     }
 

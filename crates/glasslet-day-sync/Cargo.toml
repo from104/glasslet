@@ -1,0 +1,17 @@
+[package]
+name = "glasslet-day-sync"
+description = "Glasslet Day cloud sync: Google Calendar API and CalDAV, accounts, two-way engine"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+glasslet-cal-core = { path = "../glasslet-cal-core" }
+glasslet-day-core = { path = "../glasslet-day-core" }
+glasslet-shell = { path = "../glasslet-shell", default-features = false }
+serde_json = { version = "1.0.154", default-features = false, features = ["std"] }
+# HTTPS with the system TLS (as Calc's rates and Clock's update check).
+ureq = { version = "3.5.2", default-features = false, features = ["native-tls"] }
+# CalDAV's XML answers (already in the tree via Slint's SVG support).
+roxmltree = "0.21"

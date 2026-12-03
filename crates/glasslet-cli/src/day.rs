@@ -41,6 +41,12 @@ Usage:
   day import FILE.ics|- [--cal C] [--dry-run]      VEVENTs (IANA time zones)
   day doctor                                       folders, conflicts, unreadable files
 
+  day account ls                                   synced accounts (Google, CalDAV)
+  day account add caldav URL --user U              password (an app password) from standard input
+  day account add google [--client FILE.json]      sign in in the browser (DAY-DESIGN §31.6)
+  day account rm ID                                stop syncing (local calendars stay)
+  day sync [--account ID]                          two-way sync now
+
   agenda [--today|--week|--month|--from WHEN --to WHEN] [--holidays]   events + Todo due dates
 
 WHEN: 2026-12-24, 12/24, 내일, 금요일, 다음주 월, +3d, 14:00, 오후 3시, \"내일 3시\", tomorrow 2pm.
@@ -52,6 +58,7 @@ Exit codes: 0 ok, 1 error, 2 usage (also an id that matches several events).";
 
 struct Ctx<'a> {
     opts: &'a GlobalOpts,
+    config_day: PathBuf,
     store: Store,
     strict: bool,
     lang: &'static str,
@@ -125,7 +132,8 @@ pub fn run(args: &[String], opts: &GlobalOpts) -> CliResult<()> {
     }
     let roots = Roots::resolve_with(opts.config_dir.as_deref(), data_dir.as_deref()).ok_or_else(|| CliError::err("no home folder"))?;
     let lang = if std::env::var("LANG").unwrap_or_default().starts_with("ko") { "ko" } else { "en" };
-    let mut ctx = Ctx { opts, store: Store::load(roots), strict, lang };
+    let config_day = glasslet_shell::paths::config_root_or(opts.config_dir.as_deref()).ok_or_else(|| CliError::err("no home folder"))?.join("day");
+    let mut ctx = Ctx { opts, config_day, store: Store::load(roots), strict, lang };
     let rest = &args[1..];
     match args[0].as_str() {
         "ls" | "list" => ls(&ctx, rest),
@@ -142,6 +150,8 @@ pub fn run(args: &[String], opts: &GlobalOpts) -> CliResult<()> {
         "open" => open(&ctx, rest),
         "cal" | "cals" => cal(&mut ctx, rest),
         "import" => import(&mut ctx, rest),
+        "account" | "accounts" => account(&mut ctx, rest),
+        "sync" => sync(&mut ctx, rest),
         "doctor" => {
             no_more(rest)?;
             doctor(&ctx)
@@ -162,7 +172,8 @@ pub fn agenda(args: &[String], opts: &GlobalOpts) -> CliResult<()> {
     let holidays = take_flag(&mut args, "--holidays");
     let roots = Roots::resolve_with(opts.config_dir.as_deref(), data_dir.as_deref()).ok_or_else(|| CliError::err("no home folder"))?;
     let lang = if std::env::var("LANG").unwrap_or_default().starts_with("ko") { "ko" } else { "en" };
-    let ctx = Ctx { opts, store: Store::load(roots), strict, lang };
+    let config_day = glasslet_shell::paths::config_root_or(opts.config_dir.as_deref()).ok_or_else(|| CliError::err("no home folder"))?.join("day");
+    let ctx = Ctx { opts, config_day, store: Store::load(roots), strict, lang };
     let (from, to) = period(&ctx, &mut args)?;
     no_more(&args)?;
     let mut rows: Vec<(i64, Value, String)> = Vec::new();
@@ -972,5 +983,111 @@ fn doctor(ctx: &Ctx) -> CliResult<()> {
         lines.push(format!("unreadable: {} ({e})", f.display()));
     }
     print_out(ctx.opts, &v, &lines.join("\n"));
+    Ok(())
+}
+
+// ---------------------------------------------------------------- sync
+
+fn report_json(r: &glasslet_day_sync::Report) -> Value {
+    json!({"pulled": r.pulled, "pushed": r.pushed, "removed_here": r.removed_here, "removed_there": r.removed_there, "conflicts": r.conflicts, "new_calendars": r.new_calendars, "errors": r.errors})
+}
+
+fn report_line(name: &str, r: &glasslet_day_sync::Report) -> String {
+    let mut s = format!("{name}: {} in, {} out, {} removed here, {} removed there", r.pulled, r.pushed, r.removed_here, r.removed_there);
+    if r.conflicts > 0 {
+        s += &format!(", {} conflicts kept (day doctor)", r.conflicts);
+    }
+    if r.new_calendars > 0 {
+        s += &format!(", {} new calendars", r.new_calendars);
+    }
+    for e in &r.errors {
+        s += &format!("\n  error: {e}");
+    }
+    s
+}
+
+fn account(ctx: &mut Ctx, args: &[String]) -> CliResult<()> {
+    let sub = args.first().map(String::as_str).unwrap_or("ls");
+    let mut rest: Vec<String> = args.iter().skip(1).cloned().collect();
+    let state_day = ctx.store.roots().state.clone();
+    match sub {
+        "ls" => {
+            no_more(&rest)?;
+            let accs = glasslet_day_sync::Accounts::load(&ctx.config_day);
+            let js: Vec<Value> = accs
+                .list
+                .iter()
+                .map(|a| {
+                    let st = glasslet_day_sync::State::load(&state_day, &a.id);
+                    json!({"id": a.id, "kind": a.kind.name(), "name": a.name, "url": a.url, "on": a.on, "calendars": a.calendars.iter().map(|l| json!({"name": l.name, "cal": l.local, "read_only": l.read_only})).collect::<Vec<_>>(), "last_ok": st.last_ok, "last_error": st.last_error})
+                })
+                .collect();
+            let plain = if accs.list.is_empty() {
+                "no accounts (day account add google | caldav URL --user U)".to_string()
+            } else {
+                accs.list.iter().map(|a| format!("{}  {}  {}  ({} calendars)", a.id, a.kind.name(), a.name, a.calendars.len())).collect::<Vec<_>>().join("\n")
+            };
+            print_out(ctx.opts, &json!({"v": 1, "items": js}), &plain);
+        }
+        "add" => {
+            let kind = rest.first().cloned().ok_or_else(|| CliError::usage("day account add caldav URL --user U | add google [--client FILE]"))?;
+            rest.remove(0);
+            let now = now_ms();
+            let (acc, rep) = match kind.as_str() {
+                "caldav" => {
+                    let user = take_opt(&mut rest, "--user")?.ok_or_else(|| CliError::usage("--user U"))?;
+                    let _ = take_opt(&mut rest, "--password")?;
+                    let url = rest.first().cloned().ok_or_else(|| CliError::usage("day account add caldav URL --user U"))?;
+                    no_more(&rest[1..])?;
+                    // The password only from standard input (never an argument).
+                    if std::io::IsTerminal::is_terminal(&std::io::stdin()) {
+                        eprintln!("password (an app password for iCloud/Naver), then Enter and Ctrl+D:");
+                    }
+                    let pw = read_stdin_all()?.trim_end_matches(['\n', '\r']).to_string();
+                    if pw.is_empty() {
+                        return Err(CliError::usage("no password on standard input"));
+                    }
+                    glasslet_day_sync::service::add_caldav(&mut ctx.store, &ctx.config_day, &state_day, &url, &user, &pw, now).map_err(CliError::err)?
+                }
+                "google" => {
+                    let client = take_opt(&mut rest, "--client")?;
+                    no_more(&rest)?;
+                    let text = client.map(|f| std::fs::read_to_string(&f).map_err(|e| CliError::err(format!("{f}: {e}")))).transpose()?;
+                    let open = |url: &str| {
+                        eprintln!("Opening Google sign-in in your browser…\n(if it does not open: {url})");
+                        glasslet_shell::open_url(url);
+                    };
+                    glasslet_day_sync::service::add_google(&mut ctx.store, &ctx.config_day, &state_day, text.as_deref(), &open, now_ms).map_err(CliError::err)?
+                }
+                other => return Err(CliError::usage(format!("day account add caldav|google, not {other}"))),
+            };
+            print_out(ctx.opts, &json!({"v": 1, "id": acc.id, "name": acc.name, "report": report_json(&rep)}), &format!("added {} ({})\n{}", acc.id, acc.name, report_line(&acc.name, &rep)));
+        }
+        "rm" | "remove" => {
+            let id = rest.first().cloned().ok_or_else(|| CliError::usage("day account rm ID"))?;
+            no_more(&rest[1..])?;
+            let acc = glasslet_day_sync::service::remove(&ctx.config_day, &state_day, &id).map_err(CliError::err)?;
+            print_out(ctx.opts, &json!({"v": 1, "removed": acc.id}), &format!("removed {} (its calendars stay here, no longer synced)", acc.name));
+        }
+        other => return Err(CliError::usage(format!("day account ls|add|rm, not {other}"))),
+    }
+    Ok(())
+}
+
+fn sync(ctx: &mut Ctx, args: &[String]) -> CliResult<()> {
+    let mut a = args.to_vec();
+    let only = take_opt(&mut a, "--account")?;
+    no_more(&a)?;
+    let state_day = ctx.store.roots().state.clone();
+    let out = glasslet_day_sync::service::sync_all(&mut ctx.store, &ctx.config_day, &state_day, only.as_deref(), now_ms());
+    if out.is_empty() {
+        return Err(CliError::err("no accounts to sync (day account add …)"));
+    }
+    let failed = out.iter().any(|(_, r)| !r.errors.is_empty());
+    let js: Vec<Value> = out.iter().map(|(n, r)| json!({"account": n, "report": report_json(r)})).collect();
+    print_out(ctx.opts, &json!({"v": 1, "items": js}), &out.iter().map(|(n, r)| report_line(n, r)).collect::<Vec<_>>().join("\n"));
+    if failed {
+        return Err(CliError::err("some calendars did not sync (see above)"));
+    }
     Ok(())
 }

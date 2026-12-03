@@ -27,3 +27,7 @@ ureq = { version = "3.5.2", default-features = false, features = ["native-tls"],
 # Local time (already in the tree via winit/arboard).
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
+
+# Secrets in the Credential Manager (secrets.rs); already in the tree.
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_Security_Credentials"] }

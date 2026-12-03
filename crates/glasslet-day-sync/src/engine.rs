@@ -1,0 +1,347 @@
+//! One sync of an account (DAY-DESIGN §31.2): take the server's changes,
+//! send the local ones, and never lose either side (both changed → the
+//! server's copy in place, the local one kept as a conflict copy).
+
+use std::collections::BTreeSet;
+
+use glasslet_day_core::store::{Scope, Store, tint_of_color};
+
+use crate::account::{Account, CalState, Link, State, hash};
+use crate::remote::{Remote, RemoteError};
+
+#[derive(Debug, Default, Clone, PartialEq)]
+pub struct Report {
+    pub pulled: usize,
+    pub pushed: usize,
+    pub removed_here: usize,
+    pub removed_there: usize,
+    pub conflicts: usize,
+    pub new_calendars: usize,
+    pub errors: Vec<String>,
+}
+
+impl Report {
+    pub fn add(&mut self, o: Report) {
+        self.pulled += o.pulled;
+        self.pushed += o.pushed;
+        self.removed_here += o.removed_here;
+        self.removed_there += o.removed_there;
+        self.conflicts += o.conflicts;
+        self.new_calendars += o.new_calendars;
+        self.errors.extend(o.errors);
+    }
+}
+
+/// Links every remote calendar not linked yet to a new local calendar
+/// (named as on the server, the nearest tint to its colour).
+pub fn link_calendars(store: &mut Store, acc: &mut Account, remote: &mut dyn Remote) -> Result<usize, RemoteError> {
+    let cals = remote.calendars()?;
+    let mut n = 0;
+    for c in cals {
+        if acc.calendars.iter().any(|l| l.remote == c.id) {
+            continue;
+        }
+        let tint = c.color.as_deref().map(tint_of_color).unwrap_or("ocean");
+        let local = store.cal_add(&c.name, tint).map_err(|e| RemoteError::Other(e.to_string()))?;
+        acc.calendars.push(Link { remote: c.id, local, name: c.name, read_only: c.read_only });
+        n += 1;
+    }
+    Ok(n)
+}
+
+/// Equal but for line ends (XML answers turn CRLF into LF).
+fn same_text(a: &str, b: &str) -> bool {
+    a.replace("\r\n", "\n") == b.replace("\r\n", "\n")
+}
+
+fn text_of(store: &Store, uid: &str) -> Option<String> {
+    store.text_of(uid)
+}
+
+/// Syncs one linked calendar.
+pub fn sync_calendar(store: &mut Store, remote: &mut dyn Remote, link: &Link, cs: &mut CalState, now: i64) -> Report {
+    let mut rep = Report::default();
+    let changes = match remote.changes(&link.remote, cs.token.as_deref()) {
+        Err(RemoteError::TokenExpired) => {
+            cs.token = None;
+            remote.changes(&link.remote, None)
+        }
+        r => r,
+    };
+    let changes = match changes {
+        Ok(c) => c,
+        Err(e) => {
+            rep.errors.push(format!("{}: {e}", link.name));
+            return rep;
+        }
+    };
+    // ---- the server's changes
+    let mut listed: BTreeSet<String> = BTreeSet::new();
+    for item in &changes.items {
+        if item.uid.is_empty() {
+            continue;
+        }
+        listed.insert(item.href.clone());
+        let local = text_of(store, &item.uid);
+        let st = cs.items.get(&item.uid).cloned();
+        let write = match (&local, &st) {
+            // Unchanged there since we last agreed: only local changes, sent below.
+            (Some(_), Some(s)) if !s.etag.is_empty() && s.etag == item.etag => continue,
+            (Some(text), _) if same_text(text, &item.ics) => false,
+            (Some(text), Some(s)) if hash(text) == s.hash => true,
+            (Some(text), Some(s)) if s.etag == item.etag => {
+                // Only the local copy changed: it is sent below.
+                let _ = text;
+                cs.items.insert(item.uid.clone(), s.clone());
+                continue;
+            }
+            (Some(text), _) => {
+                // Both changed (or never agreed): keep ours beside theirs.
+                match store.write_conflict_copy(&item.uid, text, now) {
+                    Ok(()) => rep.conflicts += 1,
+                    Err(e) => {
+                        rep.errors.push(format!("{}: {e}", item.uid));
+                        continue;
+                    }
+                }
+                true
+            }
+            // Deleted here, unchanged there: the deletion is sent below.
+            (None, Some(s)) if s.etag == item.etag => continue,
+            (None, _) => true,
+        };
+        if write {
+            match store.write_raw(&link.local, &item.ics, now) {
+                Ok(_) => rep.pulled += 1,
+                Err(e) => {
+                    rep.errors.push(format!("{}: {e}", item.uid));
+                    continue;
+                }
+            }
+        }
+        cs.items.insert(item.uid.clone(), crate::account::ItemState { href: item.href.clone(), etag: item.etag.clone(), hash: hash(&item.ics) });
+    }
+    // ---- gone on the server
+    let gone: Vec<String> = if changes.full {
+        cs.items.iter().filter(|(_, s)| !listed.contains(&s.href)).map(|(u, _)| u.clone()).collect()
+    } else {
+        cs.items.iter().filter(|(_, s)| changes.deleted.contains(&s.href)).map(|(u, _)| u.clone()).collect()
+    };
+    for uid in gone {
+        let st = cs.items.remove(&uid).unwrap_or_default();
+        if let Some(text) = text_of(store, &uid) {
+            if hash(&text) == st.hash {
+                match store.remove(&uid, Scope::All, now) {
+                    Ok(()) => rep.removed_here += 1,
+                    Err(e) => rep.errors.push(format!("{uid}: {e}")),
+                }
+            }
+            // Changed here meanwhile: kept, and sent again as new below.
+        }
+    }
+    // ---- local changes
+    if !link.read_only {
+        let local: Vec<(String, String)> = store.items.iter().filter(|i| i.cal == link.local && !i.shared_file).filter_map(|i| Some((i.event.uid.clone(), store.text_of(&i.event.uid)?))).collect();
+        let here: BTreeSet<String> = local.iter().map(|(u, _)| u.clone()).collect();
+        for (uid, text) in local {
+            let h = hash(&text);
+            let st = cs.items.get(&uid).cloned();
+            if st.as_ref().is_some_and(|s| s.hash == h) {
+                continue;
+            }
+            let r = match &st {
+                None => remote.put(&link.remote, None, None, &uid, &text),
+                Some(s) => remote.put(&link.remote, Some(&s.href), Some(&s.etag), &uid, &text),
+            };
+            match r {
+                Ok((href, etag)) => {
+                    cs.items.insert(uid, crate::account::ItemState { href, etag, hash: h });
+                    rep.pushed += 1;
+                }
+                Err(RemoteError::Conflict) => {
+                    // Changed there meanwhile: the next sync lists all and keeps both.
+                    cs.token = None;
+                    rep.errors.push(format!("{uid}: changed on the server meanwhile; synced again next time"));
+                }
+                Err(e) => rep.errors.push(format!("{uid}: {e}")),
+            }
+        }
+        // Deleted here (in the trash): deleted there.
+        let gone_here: Vec<String> = cs.items.keys().filter(|u| !here.contains(*u)).cloned().collect();
+        for uid in gone_here {
+            let st = cs.items.get(&uid).cloned().unwrap_or_default();
+            match remote.delete(&link.remote, &st.href, Some(&st.etag)) {
+                Ok(()) | Err(RemoteError::Gone) => {
+                    cs.items.remove(&uid);
+                    rep.removed_there += 1;
+                }
+                Err(RemoteError::Conflict) => {
+                    cs.token = None;
+                    cs.items.remove(&uid);
+                    rep.errors.push(format!("{uid}: changed on the server meanwhile; kept"));
+                }
+                Err(e) => rep.errors.push(format!("{uid}: {e}")),
+            }
+        }
+    }
+    if rep.errors.is_empty() || changes.token.is_some() {
+        cs.token = changes.token.or(cs.token.take());
+    }
+    rep
+}
+
+/// Syncs every linked calendar of an account (new remote calendars are
+/// linked first).
+pub fn sync_account(store: &mut Store, acc: &mut Account, remote: &mut dyn Remote, state: &mut State, now: i64) -> Report {
+    let mut rep = Report::default();
+    match link_calendars(store, acc, remote) {
+        Ok(n) => rep.new_calendars = n,
+        Err(e) => {
+            rep.errors.push(e.to_string());
+            state.last_error = e.to_string();
+            return rep;
+        }
+    }
+    for link in acc.calendars.clone() {
+        if store.cal(&link.local).is_none() {
+            // The local calendar was removed: stop syncing it.
+            acc.calendars.retain(|l| l.local != link.local);
+            state.cals.remove(&link.remote);
+            continue;
+        }
+        let cs = state.cals.entry(link.remote.clone()).or_default();
+        rep.add(sync_calendar(store, remote, &link, cs, now));
+    }
+    if rep.errors.is_empty() {
+        state.last_ok = now;
+        state.last_error.clear();
+    } else {
+        state.last_error = rep.errors.join("; ");
+    }
+    rep
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::remote::{Changes, RemoteCal, RemoteItem};
+    use glasslet_day_core::store::Roots;
+    use std::collections::BTreeMap;
+
+    /// An in-memory server: href → (etag, ics); a counter for etags and tokens.
+    #[derive(Default)]
+    struct Fake {
+        items: BTreeMap<String, (String, String)>,
+        n: u32,
+        log: Vec<String>,
+        since: BTreeMap<String, u32>,
+        changed: BTreeMap<String, u32>,
+        deleted: BTreeMap<String, u32>,
+    }
+
+    impl Fake {
+        fn bump(&mut self) -> u32 {
+            self.n += 1;
+            self.n
+        }
+        fn server_put(&mut self, href: &str, ics: &str) {
+            let n = self.bump();
+            self.items.insert(href.into(), (format!("\"{n}\""), ics.into()));
+            self.changed.insert(href.into(), n);
+        }
+        fn server_delete(&mut self, href: &str) {
+            let n = self.bump();
+            self.items.remove(href);
+            self.deleted.insert(href.into(), n);
+        }
+    }
+
+    fn uid_of(ics: &str) -> String {
+        ics.lines().find_map(|l| l.trim_end_matches('\r').strip_prefix("UID:")).unwrap_or("").to_string()
+    }
+
+    impl Remote for Fake {
+        fn calendars(&mut self) -> Result<Vec<RemoteCal>, RemoteError> {
+            Ok(vec![RemoteCal { id: "cal".into(), name: "Work".into(), color: Some("#3c8ce0".into()), read_only: false }])
+        }
+        fn changes(&mut self, _cal: &str, token: Option<&str>) -> Result<Changes, RemoteError> {
+            let tok = self.n;
+            let _ = &self.since;
+            match token.and_then(|t| t.parse::<u32>().ok()) {
+                None => Ok(Changes {
+                    items: self.items.iter().map(|(h, (e, i))| RemoteItem { href: h.clone(), etag: e.clone(), uid: uid_of(i), ics: i.clone() }).collect(),
+                    deleted: vec![],
+                    token: Some(tok.to_string()),
+                    full: true,
+                }),
+                Some(t) => Ok(Changes {
+                    items: self.changed.iter().filter(|(_, n)| **n > t).filter_map(|(h, _)| self.items.get(h).map(|(e, i)| RemoteItem { href: h.clone(), etag: e.clone(), uid: uid_of(i), ics: i.clone() })).collect(),
+                    deleted: self.deleted.iter().filter(|(_, n)| **n > t).map(|(h, _)| h.clone()).collect(),
+                    token: Some(tok.to_string()),
+                    full: false,
+                }),
+            }
+        }
+        fn put(&mut self, _cal: &str, href: Option<&str>, etag: Option<&str>, uid: &str, ics: &str) -> Result<(String, String), RemoteError> {
+            let href = href.map(str::to_string).unwrap_or_else(|| format!("/cal/{uid}.ics"));
+            if let (Some(e), Some((cur, _))) = (etag, self.items.get(&href))
+                && e != cur
+            {
+                return Err(RemoteError::Conflict);
+            }
+            self.log.push(format!("put {href}"));
+            self.server_put(&href, ics);
+            Ok((href.clone(), self.items[&href].0.clone()))
+        }
+        fn delete(&mut self, _cal: &str, href: &str, _etag: Option<&str>) -> Result<(), RemoteError> {
+            self.log.push(format!("delete {href}"));
+            self.server_delete(href);
+            Ok(())
+        }
+    }
+
+    fn ics(uid: &str, title: &str) -> String {
+        format!("BEGIN:VCALENDAR\r\nVERSION:2.0\r\nBEGIN:VEVENT\r\nUID:{uid}\r\nSUMMARY:{title}\r\nDTSTART;VALUE=DATE:20261210\r\nDTEND;VALUE=DATE:20261211\r\nX-SERVER-ONLY:keep me\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n")
+    }
+
+    #[test]
+    fn both_ways_and_conflicts() {
+        let base = std::env::temp_dir().join(format!("glasslet-sync-{}", glasslet_shell::id::new()));
+        let mut store = Store::load(Roots::under(&base));
+        let mut acc = Account { id: "a".into(), kind: crate::account::Kind::CalDav, name: "t".into(), url: String::new(), user: String::new(), calendars: vec![], on: true };
+        let mut state = State::default();
+        let mut srv = Fake::default();
+        srv.server_put("/cal/s1.ics", &ics("s1", "From server"));
+        // 1. First sync: the calendar is linked and the event comes down as it is.
+        let r = sync_account(&mut store, &mut acc, &mut srv, &mut state, 0);
+        assert_eq!((r.new_calendars, r.pulled, r.errors.len()), (1, 1, 0));
+        assert_eq!(store.text_of("s1").unwrap(), ics("s1", "From server"));
+        assert_eq!(store.cal(&acc.calendars[0].local).unwrap().tint, "ocean");
+        // 2. A local event goes up; a local edit goes up with the server's etag.
+        let local = acc.calendars[0].local.clone();
+        let uid = store.create(&local, glasslet_day_core::Event::new("", "Mine", glasslet_day_core::Moment::Day(glasslet_cal_core::Date { y: 2026, m: 12, d: 11 }), glasslet_day_core::Moment::Day(glasslet_cal_core::Date { y: 2026, m: 12, d: 12 }), glasslet_day_core::Zone::Floating), 0).unwrap();
+        store.modify("s1", 0, |e| e.title = "Edited here".into()).unwrap();
+        let r = sync_account(&mut store, &mut acc, &mut srv, &mut state, 0);
+        assert_eq!((r.pushed, r.errors.len()), (2, 0));
+        assert!(srv.items["/cal/s1.ics"].1.contains("Edited here"));
+        assert!(srv.items["/cal/s1.ics"].1.contains("X-SERVER-ONLY:keep me"));
+        assert!(srv.items.contains_key(&format!("/cal/{uid}.ics")));
+        // 3. Nothing changed: nothing sent.
+        srv.log.clear();
+        let r = sync_account(&mut store, &mut acc, &mut srv, &mut state, 0);
+        assert_eq!((r.pulled, r.pushed), (0, 0));
+        assert!(srv.log.is_empty());
+        // 4. Both sides change one event: the server's in place, ours kept as a conflict copy.
+        srv.server_put("/cal/s1.ics", &ics("s1", "Server again"));
+        store.modify("s1", 0, |e| e.title = "Here again".into()).unwrap();
+        let r = sync_account(&mut store, &mut acc, &mut srv, &mut state, 0);
+        assert_eq!(r.conflicts, 1);
+        assert!(store.conflicts.iter().any(|c| c.uid == "s1"));
+        // 5. Deleted on the server → to the trash here; deleted here → deleted there.
+        srv.server_delete(&format!("/cal/{uid}.ics"));
+        let r = sync_account(&mut store, &mut acc, &mut srv, &mut state, 0);
+        assert_eq!(r.removed_here, 1);
+        assert!(store.item(&uid).is_none());
+        let _ = std::fs::remove_dir_all(base);
+    }
+}

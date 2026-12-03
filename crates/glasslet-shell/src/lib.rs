@@ -12,6 +12,7 @@ pub mod id;
 pub mod instance;
 pub mod paths;
 pub mod reminders;
+pub mod secrets;
 pub mod shared;
 pub mod time;
 pub mod tint;

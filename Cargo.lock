@@ -1586,6 +1586,7 @@ dependencies = [
  "glasslet-calc-core",
  "glasslet-clock-core",
  "glasslet-day-core",
+ "glasslet-day-sync",
  "glasslet-memo-core",
  "glasslet-shell",
  "jiff",
@@ -1647,6 +1648,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "glasslet-day-sync"
+version = "0.3.0"
+dependencies = [
+ "glasslet-cal-core",
+ "glasslet-day-core",
+ "glasslet-shell",
+ "roxmltree",
+ "serde_json",
+ "ureq",
+]
+
+[[package]]
 name = "glasslet-memo"
 version = "0.3.0"
 dependencies = [
@@ -1678,6 +1691,7 @@ dependencies = [
  "serde_json",
  "slint",
  "ureq",
+ "windows-sys 0.59.0",
  "x11rb",
  "zbus",
 ]

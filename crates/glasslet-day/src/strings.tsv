@@ -252,3 +252,4 @@ Google Calendar	구글 캘린더
 iCloud, Naver, other CalDAV	iCloud·네이버·그 밖의 CalDAV
 Make an app password at the service (iCloud: appleid.apple.com; Naver: the security settings), then Settings › iCloud or Naver.	서비스에서 앱 비밀번호를 만든 뒤(iCloud: appleid.apple.com, 네이버: 보안 설정) 설정 › iCloud 또는 네이버를 눌러요.
 Passwords and Google sign-ins stay in the system keychain, never in Day's files.	비밀번호와 구글 로그인은 시스템 키체인에만 두고 Day 파일에는 남기지 않아요.
+Wait for the sync to finish, then remove the account	동기화가 끝난 뒤에 계정을 빼 주세요

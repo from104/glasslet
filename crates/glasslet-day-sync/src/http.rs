@@ -27,7 +27,7 @@ impl std::fmt::Display for NetError {
             NetError::Auth(e) => write!(f, "sign-in failed: {e}"),
             NetError::Status(s, e) => write!(f, "server answered {s}: {e}"),
             NetError::Parse(e) => write!(f, "could not read the server's answer: {e}"),
-            NetError::Insecure => write!(f, "only https:// addresses (or this computer)"),
+            NetError::Insecure => write!(f, "only https:// addresses on the account's own site (or this computer)"),
         }
     }
 }
@@ -90,10 +90,42 @@ impl Transport for Ureq {
     }
 }
 
+/// The scheme and host of an address (lowercase, no port); None when it has
+/// a user name or password in it, or no host.
+pub fn host_of(url: &str) -> Option<(String, String)> {
+    let (scheme, rest) = url.split_once("://")?;
+    let auth = rest.split(['/', '?', '#']).next()?;
+    if auth.contains('@') || auth.is_empty() {
+        return None;
+    }
+    let host = if auth.starts_with('[') { auth.split_inclusive(']').next()? } else { auth.split(':').next()? };
+    (!host.is_empty()).then(|| (scheme.to_ascii_lowercase(), host.to_ascii_lowercase()))
+}
+
 /// True for https://, or http:// to this computer (tests, a local server).
 pub fn allowed(url: &str) -> bool {
-    let l = url.to_ascii_lowercase();
-    l.starts_with("https://") || l.starts_with("http://localhost") || l.starts_with("http://127.0.0.1") || l.starts_with("http://[::1]")
+    match host_of(url) {
+        Some((s, _)) if s == "https" => true,
+        Some((s, h)) if s == "http" => matches!(h.as_str(), "localhost" | "127.0.0.1" | "[::1]"),
+        _ => false,
+    }
+}
+
+/// The site of a host: its last two labels (three for names like
+/// `example.co.kr`), so `p12-caldav.icloud.com` and `caldav.icloud.com` match.
+fn site(host: &str) -> String {
+    let labels: Vec<&str> = host.split('.').collect();
+    let n = labels.len();
+    let keep = if n >= 3 && labels[n - 1].len() == 2 && labels[n - 2].len() <= 3 { 3 } else { 2 };
+    labels[n.saturating_sub(keep)..].join(".")
+}
+
+/// Whether a sign-in may go to `b` when the account is at `a`.
+pub fn same_site(a: &str, b: &str) -> bool {
+    match (host_of(a), host_of(b)) {
+        (Some((_, x)), Some((_, y))) => x == y || site(&x) == site(&y),
+        _ => false,
+    }
 }
 
 /// Resolves `href` (absolute, `/path` or relative) against `base`.
@@ -113,8 +145,10 @@ pub fn join(base: &str, href: &str) -> String {
     format!("{dir}{href}")
 }
 
-/// Sends, following up to 5 redirects with the same method and body.
+/// Sends, following up to 5 redirects with the same method and body, only
+/// within the same site (the sign-in goes with every request).
 pub fn send_follow(t: &dyn Transport, method: &str, url: &str, headers: &[(String, String)], body: Option<&str>) -> Result<(Resp, String), NetError> {
+    let first = url.to_string();
     let mut url = url.to_string();
     for _ in 0..5 {
         if !allowed(&url) {
@@ -125,7 +159,14 @@ pub fn send_follow(t: &dyn Transport, method: &str, url: &str, headers: &[(Strin
             && let Some(loc) = r.header("location")
         {
             url = join(&url, loc);
+            if !same_site(&first, &url) {
+                return Err(NetError::Insecure);
+            }
             continue;
+        }
+        // An expired sync token is a 403 the caller handles (RFC 6578 §3.2).
+        if r.status == 403 && r.body.contains("valid-sync-token") {
+            return Ok((r, url));
         }
         if r.status == 401 || r.status == 403 {
             return Err(NetError::Auth(format!("{} {}", r.status, url)));
@@ -186,6 +227,14 @@ mod tests {
         assert!(allowed("https://a"));
         assert!(allowed("http://127.0.0.1:8080/"));
         assert!(!allowed("http://example.com/"));
+        assert!(!allowed("http://localhost.evil.com/"));
+        assert!(!allowed("http://127.0.0.1@evil.com/"));
+        assert!(!allowed("https://user:pw@host.com/"));
+        assert!(allowed("http://[::1]:8080/x"));
+        assert!(same_site("https://caldav.icloud.com/", "https://p12-caldav.icloud.com:443/123/"));
+        assert!(!same_site("https://caldav.icloud.com/", "https://evil.com/icloud.com/"));
+        assert!(same_site("https://a.example.co.kr/", "https://b.example.co.kr/x"));
+        assert!(!same_site("https://a.example.co.kr/", "https://other.co.kr/"));
         assert_eq!(pct("a b/c"), "a%20b%2Fc");
     }
 }

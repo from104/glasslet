@@ -1,0 +1,490 @@
+// Glasslet Todo's parts: the side bar item, the task row, quick-add chips,
+// buttons of the detail panel. Colours only from Look and the tints.
+
+import { Look, Icons, Motion, Ease, KeyFocus } from "@glasslet-ui/shell.slint";
+import { Icon } from "@glasslet-ui/pages.slint";
+
+export global TodoIcons {
+    out property <string> bell: "M12 22c1.1 0 2-.9 2-2h-4c0 1.1.89 2 2 2zm6-6v-5c0-3.07-1.64-5.64-4.5-6.32V4c0-.83-.67-1.5-1.5-1.5s-1.5.67-1.5 1.5v.68C7.63 5.36 6 7.92 6 11v5l-2 2v1h16v-1l-2-2z";
+    out property <string> today: "M19 3h-1V1h-2v2H8V1H6v2H5c-1.11 0-1.99.9-1.99 2L3 19c0 1.1.89 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zm0 16H5V8h14v11zM7 10h5v5H7z";
+    out property <string> upcoming: "M9 11H7v2h2v-2zm4 0h-2v2h2v-2zm4 0h-2v2h2v-2zm2-7h-1V2h-2v2H8V2H6v2H5c-1.11 0-1.99.9-1.99 2L3 20c0 1.1.89 2 2 2h14c1.1 0 2-.9 2-2V6c0-1.1-.9-2-2-2zm0 16H5V9h14v11z";
+    out property <string> overdue: "M11.99 2C6.47 2 2 6.48 2 12s4.47 10 9.99 10C17.52 22 22 17.52 22 12S17.52 2 11.99 2zM12 20c-4.42 0-8-3.58-8-8s3.58-8 8-8 8 3.58 8 8-3.58 8-8 8zm.5-13H11v6l5.25 3.15.75-1.23-4.5-2.67z";
+    out property <string> done: "M18 7l-1.41-1.41-6.34 6.34 1.41 1.41L18 7zm4.24-1.41L11.66 16.17 7.48 12l-1.41 1.41L11.66 19l12-12-1.42-1.41zM.41 13.41L6 19l1.41-1.41L1.83 12 .41 13.41z";
+    out property <string> all: "M3 13h2v-2H3v2zm0 4h2v-2H3v2zm0-8h2V7H3v2zm4 4h14v-2H7v2zm0 4h14v-2H7v2zM7 7v2h14V7H7z";
+    out property <string> date: "M17 12h-5v5h5v-5zM16 1v2H8V1H6v2H5c-1.11 0-1.99.9-1.99 2L3 19c0 1.1.89 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2h-1V1h-2zm3 18H5V8h14v11z";
+    out property <string> clock: "M11.99 2C6.47 2 2 6.48 2 12s4.47 10 9.99 10C17.52 22 22 17.52 22 12S17.52 2 11.99 2zM12 20c-4.42 0-8-3.58-8-8s3.58-8 8-8 8 3.58 8 8-3.58 8-8 8zm.5-13H11v6l5.25 3.15.75-1.23-4.5-2.67z";
+    out property <string> tag: "M21.41 11.58l-9-9C12.05 2.22 11.55 2 11 2H4c-1.1 0-2 .9-2 2v7c0 .55.22 1.05.59 1.42l9 9c.36.36.86.58 1.41.58.55 0 1.05-.22 1.41-.59l7-7c.37-.36.59-.86.59-1.41 0-.55-.23-1.06-.59-1.42zM5.5 7C4.67 7 4 6.33 4 5.5S4.67 4 5.5 4 7 4.67 7 5.5 6.33 7 5.5 7z";
+}
+
+// A view or a list in the side bar (kind 0 view, 1 list, 2 heading).
+export struct SideItem {
+    id: string,
+    kind: int,
+    label: string,
+    icon: string,
+    count: int,
+    danger: bool,
+    accent: color,
+    // A sync conflict copy waits for the user.
+    mark: bool,
+    key: string,
+}
+
+// A row of the task list. kind: 0 task, 1 heading, 2 the "완료 N" group,
+// 3 a repeat record (read-only), 4 a notice (conflict copy).
+export struct TaskRow {
+    // Its place in the list (rows are drawn where they are, a window of them).
+    y: length,
+    kind: int,
+    id: string,
+    title: string,
+    sub: string,
+    list: string,
+    tags: string,
+    steps: string,
+    accent: color,
+    overdue: bool,
+    done: bool,
+    star: bool,
+    remind: bool,
+    selected: bool,
+    cursor: bool,
+    leaving: bool,
+    fresh: bool,
+    open: bool,
+    moving: bool,
+    count: int,
+    spoken: string,
+}
+
+// One part quick add read ("내일 15:00", "@업무", "#보고", "★"), or another
+// reading of an hour (alt).
+export struct QChip {
+    kind: string,
+    text: string,
+    alt: bool,
+    on: bool,
+}
+
+export component SheetButton inherits Rectangle {
+    in property <string> text;
+    in property <string> spoken: text;
+    in property <bool> strong;
+    in property <bool> danger;
+    in property <color> accent;
+    callback clicked;
+    accessible-role: button;
+    accessible-label: spoken;
+    accessible-action-default => { root.clicked(); }
+    min-width: max(28px, sbt.preferred-width + 22px);
+    height: 32px;
+    border-radius: 10px;
+    background: danger ? (sb.has-hover ? Look.danger-ink.with-alpha(0.25) : Look.fg.with-alpha(0.08)) : strong ? accent.with-alpha(sb.has-hover ? 0.85 : 0.7) : sb.has-hover ? Look.fg.with-alpha(0.16) : Look.fg.with-alpha(0.08);
+    animate background { duration: Motion.hover; }
+    border-width: 1px;
+    border-color: strong ? accent : Look.fg.with-alpha(0.15);
+    sbt := Text { text: root.text; color: root.danger ? Look.danger-ink : root.strong ? Look.on-solid : Look.fg; font-size: 13px; font-weight: root.strong ? 600 : 400; horizontal-alignment: center; vertical-alignment: center; }
+    KeyFocus { radius: 10px; press => { root.clicked(); } }
+    sb := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
+}
+
+// A small round icon button (28 px target).
+export component RoundButton inherits Rectangle {
+    in property <string> icon;
+    in property <string> spoken;
+    in property <bool> lit;
+    in property <color> tone: Look.fg.with-alpha(0.75);
+    callback clicked;
+    width: 28px;
+    height: 28px;
+    border-radius: 14px;
+    accessible-role: button;
+    accessible-label: spoken;
+    accessible-action-default => { root.clicked(); }
+    background: rt.pressed ? Look.fg.with-alpha(0.2) : rt.has-hover ? Look.fg.with-alpha(0.12) : transparent;
+    animate background { duration: Motion.press; }
+    Icon { x: 6px; y: 6px; width: 16px; height: 16px; d: root.icon; fill: root.tone; }
+    rt := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
+}
+
+export component SideItemView inherits Rectangle {
+    in property <SideItem> it;
+    in property <bool> current;
+    in property <color> accent;
+    callback pick;
+    callback menu(length, length);
+    height: it.kind == 2 ? 26px : 32px;
+    accessible-role: button;
+    accessible-label: it.label + (it.count > 0 ? ", " + it.count : "") + (it.mark ? ", " + @tr("sync conflict") : "");
+    accessible-action-default => { root.pick(); }
+    border-radius: 9px;
+    background: it.kind != 2 && sa.has-hover && !root.current ? Look.fg.with-alpha(0.07) : transparent;
+    animate background { duration: Motion.hover; }
+    if it.kind == 2: Text { x: 8px; text: root.it.label; font-size: 11px; font-weight: 700; letter-spacing: 1px; color: Look.fg.with-alpha(0.5); vertical-alignment: center; }
+    if it.kind == 0: Icon { x: 8px; y: 7px; width: 18px; height: 18px; d: root.it.icon; fill: root.it.danger && root.it.count > 0 ? Look.danger-ink : Look.fg.with-alpha(root.current ? 0.95 : 0.7); }
+    if it.kind == 1: Rectangle { x: 13px; y: 12px; width: 8px; height: 8px; border-radius: 4px; background: root.it.accent; }
+    if it.kind != 2: Text {
+        x: 34px;
+        width: parent.width - 34px - 34px;
+        text: root.it.label;
+        font-size: 13px;
+        font-weight: root.current ? 600 : 400;
+        color: Look.fg.with-alpha(root.current ? 1 : 0.85);
+        vertical-alignment: center;
+        overflow: elide;
+    }
+    if it.mark: Text { x: parent.width - 44px; text: "!"; font-size: 13px; font-weight: 700; color: Look.danger-ink; vertical-alignment: center; }
+    Text {
+        x: parent.width - 30px;
+        width: 24px;
+        text: root.it.count;
+        font-size: 11px;
+        horizontal-alignment: right;
+        vertical-alignment: center;
+        color: root.it.danger ? Look.danger-ink : Look.fg.with-alpha(0.55);
+        opacity: root.it.kind != 2 && root.it.count > 0 ? 1 : 0;
+        animate opacity { duration: Motion.pop; }
+    }
+    if it.kind != 2: KeyFocus { radius: 9px; press => { root.pick(); } }
+    sa := TouchArea {
+        enabled: root.it.kind != 2;
+        mouse-cursor: pointer;
+        clicked => { root.pick(); }
+        pointer-event(e) => {
+            if (e.button == PointerEventButton.right && e.kind == PointerEventKind.down) { root.menu(self.mouse-x, self.mouse-y); }
+        }
+    }
+}
+
+// A view or list as a chip (the narrow window's row).
+export component NarrowChip inherits Rectangle {
+    in property <SideItem> it;
+    in property <bool> current;
+    in property <color> accent;
+    callback pick;
+    callback menu(length, length);
+    height: 28px;
+    width: nt.preferred-width + (it.count > 0 ? 40px : 22px);
+    border-radius: 14px;
+    accessible-role: button;
+    accessible-label: it.label + (it.count > 0 ? ", " + it.count : "");
+    accessible-action-default => { root.pick(); }
+    background: root.current ? root.accent.with-alpha(0.3) : na.has-hover ? Look.fg.with-alpha(0.12) : Look.fg.with-alpha(0.06);
+    animate background { duration: Motion.hover; }
+    border-width: 1px;
+    border-color: root.current ? root.accent.with-alpha(0.7) : Look.fg.with-alpha(0.12);
+    HorizontalLayout {
+        padding-left: 11px;
+        padding-right: 9px;
+        spacing: 6px;
+        nt := Text { text: root.it.label; font-size: 12px; color: Look.fg; vertical-alignment: center; font-weight: root.current ? 600 : 400; }
+        if root.it.count > 0: Text { text: root.it.count; font-size: 11px; color: root.it.danger ? Look.danger-ink : Look.fg.with-alpha(0.6); vertical-alignment: center; }
+    }
+    KeyFocus { radius: 14px; press => { root.pick(); } }
+    na := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.pick(); }
+        pointer-event(e) => {
+            if (e.button == PointerEventButton.right && e.kind == PointerEventKind.down) { root.menu(self.mouse-x, self.mouse-y); }
+        }
+    }
+}
+
+export component TaskRowView inherits Rectangle {
+    in property <TaskRow> r;
+    in property <color> accent;
+    // Rows of views show their list's name.
+    in property <bool> show-list;
+    callback pick(bool, bool);
+    callback open;
+    callback check;
+    callback menu(length, length);
+    callback act(string);
+    property <length> full: r.kind == 1 ? 30px : r.kind == 2 ? 34px : r.kind == 4 ? 40px : 46px;
+    // A new row grows in (TODO-DESIGN §11).
+    property <bool> grown: !r.fresh;
+    init => { if (r.fresh) { grown-timer.running = true; } }
+    grown-timer := Timer { interval: 16ms; running: false; triggered => { self.running = false; root.grown = true; } }
+    height: r.leaving || !grown ? 0px : full;
+    animate height { duration: Motion.move; easing: Ease.out; }
+    opacity: r.leaving || !grown ? 0 : 1;
+    animate opacity { duration: Motion.pop; }
+    clip: true;
+    accessible-role: list-item;
+    accessible-label: r.spoken;
+    accessible-action-default => { if (r.kind == 2) { root.act("toggle-done"); } else { root.open(); } }
+
+    // Heading.
+    if r.kind == 1: Text {
+        x: 10px;
+        y: 8px;
+        height: 22px;
+        text: root.r.title;
+        font-size: 11px;
+        font-weight: 700;
+        letter-spacing: 1px;
+        color: root.r.overdue ? Look.danger-ink : Look.fg.with-alpha(0.55);
+        vertical-alignment: center;
+    }
+    // "완료 N": open or closed.
+    if r.kind == 2: Rectangle {
+        x: 4px;
+        y: 3px;
+        width: parent.width - 8px;
+        height: 28px;
+        border-radius: 9px;
+        background: dt.has-hover ? Look.fg.with-alpha(0.08) : transparent;
+        animate background { duration: Motion.hover; }
+        Icon {
+            x: 6px;
+            y: 5px;
+            width: 18px;
+            height: 18px;
+            d: root.r.open ? Icons.expand : Icons.chevron-right;
+            fill: Look.fg.with-alpha(0.6);
+        }
+        Text { x: 30px; text: root.r.title; font-size: 12px; font-weight: 600; color: Look.fg.with-alpha(0.65); vertical-alignment: center; }
+        KeyFocus { radius: 9px; press => { root.act("toggle-done"); } }
+        dt := TouchArea { mouse-cursor: pointer; clicked => { root.act("toggle-done"); } }
+    }
+    // A conflict copy notice.
+    if r.kind == 4: Rectangle {
+        x: 4px;
+        y: 3px;
+        width: parent.width - 8px;
+        height: 34px;
+        border-radius: 10px;
+        background: Look.danger-ink.with-alpha(0.12);
+        border-width: 1px;
+        border-color: Look.danger-ink.with-alpha(0.4);
+        Text { x: 10px; width: parent.width - 110px; text: root.r.title; font-size: 12px; color: Look.fg; vertical-alignment: center; overflow: elide; }
+        SheetButton { width: 96px; x: parent.width - self.width - 1px; y: 1px; text: @tr("Put aside"); spoken: @tr("Put the copy aside (kept in trash/conflicts)"); accent: root.accent; clicked => { root.act("aside"); } }
+    }
+    // A task (or a repeat record).
+    if r.kind == 0 || r.kind == 3: Rectangle {
+        x: 2px;
+        width: parent.width - 4px;
+        y: 2px;
+        height: 42px;
+        border-radius: 10px;
+        background: root.r.moving ? root.accent.with-alpha(0.32) : root.r.selected ? root.accent.with-alpha(0.22) : ta.has-hover ? Look.fg.with-alpha(0.06) : transparent;
+        animate background { duration: Motion.hover; }
+        border-width: root.r.cursor || root.r.moving ? 1px : 0px;
+        border-color: root.r.moving ? root.accent : Look.fg.with-alpha(0.45);
+        drop-shadow-blur: root.r.moving ? 8px : 0px;
+        drop-shadow-color: #00000040;
+
+        ta := TouchArea {
+            mouse-cursor: pointer;
+            pointer-event(e) => {
+                if (e.kind == PointerEventKind.down && e.button == PointerEventButton.left) {
+                    root.pick(e.modifiers.control, e.modifiers.shift);
+                }
+                if (e.kind == PointerEventKind.down && e.button == PointerEventButton.right) {
+                    root.menu(self.mouse-x, self.mouse-y);
+                }
+            }
+            double-clicked => { root.open(); }
+        }
+        // The circle: done / not done (a target of its own, 28 px).
+        circle := Rectangle {
+            x: 4px;
+            y: 7px;
+            width: 28px;
+            height: 28px;
+            accessible-role: checkbox;
+            accessible-checked: root.r.done;
+            accessible-label: (root.r.done ? @tr("Done") : @tr("Not done")) + ", " + root.r.title;
+            accessible-action-default => { root.check(); }
+            Rectangle {
+                x: 5px;
+                y: 5px;
+                width: 18px;
+                height: 18px;
+                border-radius: 9px;
+                border-width: 1.5px;
+                border-color: root.r.kind == 3 ? Look.fg.with-alpha(0.3) : root.r.done ? root.r.accent : ca.has-hover ? root.r.accent : Look.fg.with-alpha(0.45);
+                animate border-color { duration: Motion.hover; }
+                background: root.r.done ? root.r.accent : ca.has-hover ? root.r.accent.with-alpha(0.2) : transparent;
+                animate background { duration: Motion.press; }
+                Icon {
+                    x: 2px;
+                    y: 2px;
+                    width: 14px;
+                    height: 14px;
+                    d: Icons.check;
+                    fill: Look.on-solid;
+                    opacity: root.r.done ? 1 : 0;
+                    animate opacity { duration: Motion.press; }
+                }
+            }
+            ca := TouchArea { enabled: root.r.kind == 0; mouse-cursor: pointer; clicked => { root.check(); } }
+        }
+        // Title, struck through left to right when done.
+        title := Text {
+            x: 38px;
+            y: root.r.sub == "" && root.r.tags == "" && root.r.steps == "" && !(root.show-list && root.r.list != "") ? 0px : 3px;
+            width: parent.width - 38px - (root.r.star ? 26px : 0px) - (ta.has-hover && root.r.kind == 0 ? 60px : 6px);
+            height: root.r.sub == "" && root.r.tags == "" && root.r.steps == "" && !(root.show-list && root.r.list != "") ? parent.height : 22px;
+            text: root.r.title;
+            font-size: 13.5px;
+            color: Look.fg;
+            opacity: root.r.done ? 0.5 : 1;
+            animate opacity { duration: Motion.pop; }
+            vertical-alignment: center;
+            overflow: elide;
+        }
+        Rectangle {
+            x: title.x;
+            y: title.y + title.height / 2;
+            height: 1.2px;
+            width: root.r.done ? min(title.width, title.preferred-width) : 0px;
+            animate width { duration: Motion.move; easing: Ease.out; }
+            background: Look.fg.with-alpha(0.55);
+        }
+        HorizontalLayout {
+            x: 38px;
+            y: 24px;
+            height: 16px;
+            width: title.width;
+            spacing: 8px;
+            alignment: start;
+            opacity: root.r.done ? 0.5 : 1;
+            if root.r.sub != "": Text { text: root.r.sub; font-size: 11px; color: root.r.overdue && !root.r.done ? Look.danger-ink : Look.fg.with-alpha(0.65); animate color { duration: Motion.hover; } vertical-alignment: center; }
+            if root.r.remind: Icon { y: 3px; width: 11px; height: 11px; d: TodoIcons.bell; fill: Look.fg.with-alpha(0.6); }
+            if root.r.steps != "": Text { text: "☑ " + root.r.steps; font-size: 11px; color: Look.fg.with-alpha(0.65); vertical-alignment: center; }
+            if root.show-list && root.r.list != "": HorizontalLayout {
+                spacing: 4px;
+                Rectangle { y: 5px; width: 6px; height: 6px; border-radius: 3px; background: root.r.accent; }
+                Text { text: root.r.list; font-size: 11px; color: Look.fg.with-alpha(0.6); vertical-alignment: center; }
+            }
+            if root.r.tags != "": Text { text: root.r.tags; font-size: 11px; color: Look.fg.with-alpha(0.55); vertical-alignment: center; overflow: elide; }
+        }
+        if root.r.star: Icon {
+            x: parent.width - 26px - (ta.has-hover && root.r.kind == 0 ? 54px : 0px);
+            y: 13px;
+            width: 16px;
+            height: 16px;
+            d: Icons.star;
+            fill: Look.mark;
+        }
+        // On hover: due and star at the row's end (fade).
+        HorizontalLayout {
+            x: parent.width - 60px;
+            y: 7px;
+            width: 58px;
+            height: 28px;
+            spacing: 2px;
+            opacity: ta.has-hover && root.r.kind == 0 ? 1 : 0;
+            animate opacity { duration: Motion.hover; }
+            visible: self.opacity > 0.01;
+            RoundButton { icon: TodoIcons.date; spoken: @tr("Due") + " (D)"; clicked => { root.act("due"); } }
+            RoundButton { icon: root.r.star ? Icons.star : Icons.star-border; spoken: (root.r.star ? @tr("Starred") : @tr("Star")) + " (S)"; tone: root.r.star ? Look.mark : Look.fg.with-alpha(0.75); clicked => { root.act("star"); } }
+        }
+    }
+}
+
+export component QuickChipView inherits Rectangle {
+    in property <QChip> q;
+    in property <color> accent;
+    callback remove;
+    callback pick;
+    height: 24px;
+    width: qt.preferred-width + (q.alt ? 20px : 34px);
+    border-radius: 12px;
+    accessible-role: button;
+    accessible-label: q.alt ? q.text : q.text + ", " + @tr("Give back to the title");
+    accessible-action-default => { if (q.alt) { root.pick(); } else { root.remove(); } }
+    background: q.on ? root.accent.with-alpha(0.4) : q.alt ? Look.fg.with-alpha(0.06) : root.accent.with-alpha(0.22);
+    border-width: 1px;
+    border-color: q.alt && !q.on ? Look.fg.with-alpha(0.2) : root.accent.with-alpha(0.6);
+    qt := Text { x: 10px; text: root.q.text; font-size: 11px; color: Look.fg.with-alpha(root.q.alt && !root.q.on ? 0.65 : 0.95); vertical-alignment: center; }
+    if q.alt: TouchArea { mouse-cursor: pointer; clicked => { root.pick(); } }
+    if !q.alt: Rectangle {
+        x: parent.width - 24px;
+        y: -2px;
+        width: 28px;
+        height: 28px;
+        border-radius: 14px;
+        background: xa.has-hover ? Look.fg.with-alpha(0.16) : transparent;
+        Icon { x: 9px; y: 9px; width: 10px; height: 10px; d: Icons.close; fill: Look.fg.with-alpha(0.7); }
+        xa := TouchArea { mouse-cursor: pointer; clicked => { root.remove(); } }
+    }
+}
+
+// A chip of the detail panel: an icon, a value; pressing opens its sheet.
+export component FieldChip inherits Rectangle {
+    in property <string> icon;
+    in property <string> text;
+    in property <string> spoken;
+    in property <bool> on;
+    in property <bool> danger;
+    in property <color> accent;
+    in property <color> dot: transparent;
+    callback clicked;
+    height: 30px;
+    width: ft.preferred-width + (icon != "" || dot != transparent ? 38px : 20px);
+    border-radius: 15px;
+    accessible-role: button;
+    accessible-label: spoken;
+    accessible-action-default => { root.clicked(); }
+    background: root.on ? root.accent.with-alpha(fa.has-hover ? 0.34 : 0.24) : fa.has-hover ? Look.fg.with-alpha(0.13) : Look.fg.with-alpha(0.06);
+    animate background { duration: Motion.hover; }
+    border-width: 1px;
+    border-color: root.on ? root.accent.with-alpha(0.6) : Look.fg.with-alpha(0.14);
+    if root.icon != "": Icon { x: 9px; y: 7px; width: 16px; height: 16px; d: root.icon; fill: root.danger ? Look.danger-ink : Look.fg.with-alpha(0.75); }
+    if root.icon == "" && root.dot != transparent: Rectangle { x: 12px; y: 11px; width: 8px; height: 8px; border-radius: 4px; background: root.dot; }
+    ft := Text { x: root.icon != "" || root.dot != transparent ? 30px : 10px; text: root.text; font-size: 12px; color: root.danger ? Look.danger-ink : Look.fg.with-alpha(root.on ? 1 : 0.75); vertical-alignment: center; }
+    KeyFocus { radius: 15px; press => { root.clicked(); } }
+    fa := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
+}
+
+// A text field of the detail panel (one line, or several).
+export component FieldBox inherits Rectangle {
+    in property <bool> multi;
+    in property <string> placeholder;
+    in property <length> font-size: 13px;
+    in-out property <string> text;
+    in property <color> accent;
+    callback edited(string);
+    callback accepted;
+    callback escape;
+    public function focus-field() { fi.focus(); }
+    out property <bool> focused: fi.has-focus;
+    height: multi ? max(110px, fi.preferred-height + 16px) : 36px;
+    border-radius: 10px;
+    background: Look.well(0.18);
+    border-width: 1px;
+    border-color: fi.has-focus ? accent.with-alpha(0.8) : Look.fg.with-alpha(0.14);
+    animate border-color { duration: Motion.hover; }
+    Text {
+        x: 10px;
+        y: root.multi ? 8px : 0px;
+        height: root.multi ? 20px : parent.height;
+        text: root.placeholder;
+        font-size: root.font-size;
+        color: Look.fg.with-alpha(0.38);
+        vertical-alignment: center;
+        visible: root.text == "";
+    }
+    fi := TextInput {
+        x: 10px;
+        y: root.multi ? 8px : 0px;
+        width: parent.width - 20px;
+        height: root.multi ? parent.height - 16px : parent.height;
+        text <=> root.text;
+        font-size: root.font-size;
+        color: Look.fg;
+        single-line: !root.multi;
+        wrap: root.multi ? word-wrap : no-wrap;
+        vertical-alignment: root.multi ? top : center;
+        selection-background-color: Look.fg.with-alpha(0.3);
+        accessible-label: root.placeholder;
+        edited => { root.edited(self.text); }
+        accepted => { root.accepted(); }
+        key-pressed(e) => {
+            if (e.text == Key.Escape) { root.escape(); return accept; }
+            reject
+        }
+    }
+}

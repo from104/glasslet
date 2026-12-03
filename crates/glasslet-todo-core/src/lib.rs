@@ -7,6 +7,7 @@
 
 pub mod acks;
 pub mod due;
+pub mod extra;
 pub mod model;
 pub mod ops;
 pub mod order;

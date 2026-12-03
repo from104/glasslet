@@ -83,6 +83,15 @@ fn ago(ms: i64) -> String {
     }
 }
 
+/// Quitting: waits a little for a sync in flight, so what it sent is
+/// remembered (else the next sync sends it again).
+pub fn finish_before_quit(app: &Shared) {
+    let rx = app.borrow_mut().sync.rx.take();
+    if let Some(rx) = rx {
+        let _ = rx.recv_timeout(std::time::Duration::from_secs(8));
+    }
+}
+
 /// Every second: picks up a finished sync and starts the next one when due.
 pub fn tick(app: &Shared) {
     let msg = {
@@ -95,6 +104,8 @@ pub fn tick(app: &Shared) {
             Some(Err(TryRecvError::Disconnected)) => {
                 a.sync.rx = None;
                 a.sync.error = t("the sync stopped").to_string();
+                a.sync.fails += 1;
+                a.sync.next = now_ms() + (60_000i64 << a.sync.fails.min(3)).min(EVERY);
                 None
             }
             _ => None,
@@ -171,10 +182,9 @@ fn finished(app: &Shared, m: Msg) {
                     a.sync.next = now + (60_000i64 << a.sync.fails.min(3)).min(EVERY);
                 }
             }
-            if changed > 0 {
-                app.borrow_mut().store.reload();
-                crate::view::refresh_all(app);
-            }
+            // The files it wrote reach the window as outside changes (beat),
+            // which also tells an open sheet that its event changed.
+            let _ = changed;
             if conflicts > 0 {
                 app.borrow_mut().toast(&tf("{} events changed both here and there: both kept (marked !)", &[&conflicts.to_string()]), 1, "");
             } else if manual {
@@ -189,8 +199,6 @@ fn finished(app: &Shared, m: Msg) {
                     app.borrow_mut().toast(&tf("Added {}: {} events", &[&name, &n.to_string()]), 0, "");
                     app.borrow_mut().sync.last_ok = now;
                     app.borrow_mut().sync.next = now + EVERY;
-                    app.borrow_mut().store.reload();
-                    crate::view::refresh_all(app);
                 }
                 Err(e) => app.borrow_mut().toast(&tf("Could not add the account: {}", &[&e]), 1, ""),
             }
@@ -261,6 +269,10 @@ pub fn add_caldav(app: &Shared, url: String, user: String, password: String) {
 }
 
 pub fn remove(app: &Shared, id: &str) {
+    if app.borrow().sync.rx.is_some() {
+        app.borrow_mut().toast(&t("Wait for the sync to finish, then remove the account"), 1, "");
+        return;
+    }
     let (config, state, _) = config_state(app);
     match service::remove(&config, &state, id) {
         Ok(a) => app.borrow_mut().toast(&tf("Removed {} (its calendars stay here, no longer synced)", &[&a.name]), 0, ""),

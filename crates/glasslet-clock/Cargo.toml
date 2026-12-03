@@ -11,6 +11,8 @@ glasslet-clock-core = { path = "../glasslet-clock-core" }
 # Day's reminders are written by Day's core; Clock calls it (DAY-TODO-CONTRACT §10.2).
 glasslet-day-core = { path = "../glasslet-day-core" }
 glasslet-memo-core = { path = "../glasslet-memo-core" }
+# Todo's reminders and "완료" go through Todo's core (DAY-TODO-CONTRACT §10.2, §10.3).
+glasslet-todo-core = { path = "../glasslet-todo-core" }
 glasslet-shell = { path = "../glasslet-shell", features = ["update"] }
 glasslet-ui = { path = "../glasslet-ui" }
 serde_json = { version = "1.0.154", default-features = false, features = ["std"] }

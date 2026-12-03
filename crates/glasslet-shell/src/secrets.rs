@@ -73,8 +73,11 @@ mod imp {
     use super::*;
 
     pub fn set(service: &str, key: &str, secret: &str) -> io::Result<()> {
-        // -U updates an existing item; the secret goes on stdin (-w last).
-        let out = run(Command::new("security").args(["add-generic-password", "-U", "-s", service, "-a", key, "-w"]), Some(&format!("{secret}\n{secret}\n")))?;
+        // `security -i` reads the command from stdin, so the secret is never
+        // on a command line (a trailing -w would ask on the terminal instead).
+        let q = |x: &str| format!("\"{}\"", x.replace('\\', "\\\\").replace('"', "\\\""));
+        let line = format!("add-generic-password -U -s {} -a {} -w {}\n", q(service), q(key), q(secret));
+        let out = run(Command::new("security").arg("-i"), Some(&line))?;
         if out.status.success() { Ok(()) } else { Err(err(String::from_utf8_lossy(&out.stderr).trim().to_string())) }
     }
 

@@ -15,7 +15,9 @@ use glasslet_day_core::expand::{self, Occurrence};
 use glasslet_day_core::quick::{self, Defaults};
 use glasslet_day_core::store::{Change, Roots, Scope, Store, WriteError};
 use glasslet_day_core::time::{Wall, Zone, from_ms, rfc3339};
-use glasslet_day_core::todo::{NoTodo, TodoSource};
+use glasslet_day_core::todo::TodoSource;
+
+use crate::todo_source::TodoCore;
 use serde_json::{Value, json};
 
 const HELP: &str = "\
@@ -62,6 +64,8 @@ struct Ctx<'a> {
     store: Store,
     strict: bool,
     lang: &'static str,
+    /// Glasslet Todo through its core (agenda, `day todo`).
+    todo: TodoCore,
 }
 
 fn now_ms() -> i64 {
@@ -73,7 +77,7 @@ fn civil_now() -> Civil {
     Civil { date: w.date, h: w.h, m: w.m }
 }
 
-fn take_opt(args: &mut Vec<String>, name: &str) -> CliResult<Option<String>> {
+pub(crate) fn take_opt(args: &mut Vec<String>, name: &str) -> CliResult<Option<String>> {
     let eq = format!("{name}=");
     if let Some(i) = args.iter().position(|a| a == name) {
         if i + 1 >= args.len() {
@@ -90,7 +94,7 @@ fn take_opt(args: &mut Vec<String>, name: &str) -> CliResult<Option<String>> {
     Ok(None)
 }
 
-fn take_all(args: &mut Vec<String>, name: &str) -> CliResult<Vec<String>> {
+pub(crate) fn take_all(args: &mut Vec<String>, name: &str) -> CliResult<Vec<String>> {
     let mut out = Vec::new();
     while let Some(v) = take_opt(args, name)? {
         out.push(v);
@@ -98,7 +102,7 @@ fn take_all(args: &mut Vec<String>, name: &str) -> CliResult<Vec<String>> {
     Ok(out)
 }
 
-fn take_flag(args: &mut Vec<String>, name: &str) -> bool {
+pub(crate) fn take_flag(args: &mut Vec<String>, name: &str) -> bool {
     match args.iter().position(|a| a == name) {
         Some(i) => {
             args.remove(i);
@@ -108,7 +112,7 @@ fn take_flag(args: &mut Vec<String>, name: &str) -> bool {
     }
 }
 
-fn no_more(args: &[String]) -> CliResult<()> {
+pub(crate) fn no_more(args: &[String]) -> CliResult<()> {
     match args.first() {
         Some(a) => Err(CliError::usage(format!("unexpected '{a}'"))),
         None => Ok(()),
@@ -133,7 +137,8 @@ pub fn run(args: &[String], opts: &GlobalOpts) -> CliResult<()> {
     let roots = Roots::resolve_with(opts.config_dir.as_deref(), data_dir.as_deref()).ok_or_else(|| CliError::err("no home folder"))?;
     let lang = if std::env::var("LANG").unwrap_or_default().starts_with("ko") { "ko" } else { "en" };
     let config_day = glasslet_shell::paths::config_root_or(opts.config_dir.as_deref()).ok_or_else(|| CliError::err("no home folder"))?.join("day");
-    let mut ctx = Ctx { opts, config_day, store: Store::load(roots), strict, lang };
+    let todo_src = TodoCore::new(opts.config_dir.as_deref(), data_dir.as_deref(), lang);
+    let mut ctx = Ctx { opts, config_day, store: Store::load(roots), strict, lang, todo: todo_src };
     let rest = &args[1..];
     match args[0].as_str() {
         "ls" | "list" => ls(&ctx, rest),
@@ -173,7 +178,8 @@ pub fn agenda(args: &[String], opts: &GlobalOpts) -> CliResult<()> {
     let roots = Roots::resolve_with(opts.config_dir.as_deref(), data_dir.as_deref()).ok_or_else(|| CliError::err("no home folder"))?;
     let lang = if std::env::var("LANG").unwrap_or_default().starts_with("ko") { "ko" } else { "en" };
     let config_day = glasslet_shell::paths::config_root_or(opts.config_dir.as_deref()).ok_or_else(|| CliError::err("no home folder"))?.join("day");
-    let ctx = Ctx { opts, config_day, store: Store::load(roots), strict, lang };
+    let todo_src = TodoCore::new(opts.config_dir.as_deref(), data_dir.as_deref(), lang);
+    let ctx = Ctx { opts, config_day, store: Store::load(roots), strict, lang, todo: todo_src };
     let (from, to) = period(&ctx, &mut args)?;
     no_more(&args)?;
     let mut rows: Vec<(i64, Value, String)> = Vec::new();
@@ -181,14 +187,15 @@ pub fn agenda(args: &[String], opts: &GlobalOpts) -> CliResult<()> {
         rows.push((o.start_ms, occ_json(&ctx, &o, &cal), occ_line(&ctx, &o, &cal)));
     }
     let (fd, td) = (from_ms(from, &Zone::Floating).date, from_ms(to - 1, &Zone::Floating).date);
-    for t in NoTodo.due_between(fd, td) {
+    for t in ctx.todo.due_between(fd, td) {
         let at = Moment::At(Wall::new(t.due, t.time.map_or(0, |x| x.0), t.time.map_or(0, |x| x.1))).ms(&Zone::Floating);
         let due = match t.time {
             Some(_) => rfc3339(at, &Zone::Floating),
             None => t.due.to_string(),
         };
         let v = json!({"kind": "todo", "id": t.id, "title": t.title, "due": due, "tz": null, "done": t.done, "list": {"id": t.list.0, "name": t.list.1}, "tint": t.tint, "star": t.star, "recurring": t.recurring});
-        rows.push((at, v, format!("{}  ○ {}", t.due, t.title)));
+        let when = t.time.map_or(String::new(), |(h, m)| format!("  {h:02}:{m:02}"));
+        rows.push((at, v, format!("{}{when}  {} {}", t.due, if t.done { "●" } else { "○" }, t.title)));
     }
     if holidays {
         let data = glasslet_shell::paths::data_root().unwrap_or_default();
@@ -848,7 +855,9 @@ fn todo(ctx: &Ctx, args: &[String]) -> CliResult<()> {
         Moment::Day(_) => None,
     };
     let link = format!("glasslet:day/{}", match &rid { Some(r) => format!("{}@{r}", it.event.uid), None => it.event.uid.clone() });
-    let tid = NoTodo.create(&it.event.title, start.date(), time, &link).map_err(CliError::err)?;
+    let title = it.event.title.clone();
+    // Day's store is only read here; Todo's core takes its own lock (§10.1).
+    let tid = ctx.todo.create(&title, start.date(), time, &link).map_err(CliError::err)?;
     print_out(ctx.opts, &json!({"v": 1, "todo": tid}), &format!("made task {tid}"));
     Ok(())
 }
@@ -1036,7 +1045,10 @@ fn account(ctx: &mut Ctx, args: &[String]) -> CliResult<()> {
             let (acc, rep) = match kind.as_str() {
                 "caldav" => {
                     let user = take_opt(&mut rest, "--user")?.ok_or_else(|| CliError::usage("--user U"))?;
-                    let _ = take_opt(&mut rest, "--password")?;
+                    // Never a password on the command line (other users can see it): only "-".
+                    if take_opt(&mut rest, "--password")?.is_some_and(|p| p != "-") {
+                        return Err(CliError::usage("--password takes only - (the password comes on standard input)"));
+                    }
                     let url = rest.first().cloned().ok_or_else(|| CliError::usage("day account add caldav URL --user U"))?;
                     no_more(&rest[1..])?;
                     // The password only from standard input (never an argument).

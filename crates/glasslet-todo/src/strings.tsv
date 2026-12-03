@@ -1,2 +1,208 @@
 ## English	Korean (Glasslet Todo; one table for Rust and Slint)
 Todo	할일
+Tasks	할일
+1 hour before	1시간 전
+10 min before	10분 전
+{} min before	{}분 전
+{} hours before	{}시간 전
+{} days before, {}	{}일 전 {}
+That day, {}	그날 {}
+The day before, {}	전날 {}
+At the due time	마감 시각에
+At a time…	시각 정하기…
+No reminder	알림 없음
+Reminder	알림
+Reminder…	알림…
+Remind at (on the due day)	알림 시각 (마감 날)
+Clock is off, so it will not ring	Clock이 꺼져 있어 울리지 않아요
+Start Clock	Clock 켜기
+Clock started	Clock을 켰어요
+Clock was not found next to Todo	Todo 옆에서 Clock을 찾지 못했어요
+A scratch run does not start Clock	시험 실행에서는 Clock을 켜지 않아요
+A list leaves with Empty the trash	목록은 휴지통 비우기로 지워져요
+A step was skipped: {}	한 단계를 건너뛰었어요: {}
+Sync conflict in {} (marked !)	{} 목록에 동기화 충돌이 있어요 (! 표시)
+{}: a sync conflict copy waits (this list shows this PC's version)	{}: 동기화 충돌 사본이 있어요 (이 목록은 이 PC의 것)
+Put the copy aside (kept in trash/conflicts)	사본 치우기 (trash/conflicts에 보관)
+A task needs a title	제목이 있어야 해요
+Added to {}	{}에 추가했어요
+All	전체
+Today	오늘
+Upcoming	예정
+Overdue	지난 마감
+Finished	완료
+Finished {}	완료 {}
+LISTS	목록
+List	목록
+List name	목록 이름
+List {}	목록 {}
+List {} went to the trash	{} 목록을 휴지통으로 옮겼어요
+List to the trash	목록 휴지통으로
+New list	새 목록
+New list {}	새 목록 {}
+New task	새 할일
+Tomorrow	내일
+Yesterday	어제
+Later this week	이번 주
+Next week	다음 주
+Always on top, off	항상 위, 꺼짐
+Always on top, on	항상 위, 켜짐
+Another program is writing; try again	다른 프로그램이 쓰는 중이에요. 다시 해 보세요
+Another reading: ↓ ↑	다른 뜻: ↓ ↑
+Any time	시각 없음
+Back	뒤로
+Cancel	취소
+Clear search	검색 지우기
+Close	닫기
+Close window	창 닫기
+Color and opacity	색과 불투명도
+Color theme	색 테마
+Glass opacity	유리 불투명도
+Tint, opacity and always on top	틴트, 불투명도, 항상 위
+Date views cannot be reordered	날짜 순 보기에서는 옮길 수 없어요
+Delete	지우기
+Delete a digit	한 자리 지우기
+Delete for good?	아주 지울까요?
+“{}” cannot be brought back.	“{}”은(는) 되돌릴 수 없어요.
+“{}” went to the trash	“{}”을(를) 휴지통으로 옮겼어요
+{} tasks went to the trash	할일 {}개를 휴지통으로 옮겼어요
+{} finished tasks went to the trash	완료한 할일 {}개를 휴지통으로 옮겼어요
+{} tasks changed	할일 {}개를 바꿨어요
+Details	자세히
+Done	완료
+Not done	안 끝남
+Due	마감
+Due…	마감…
+No due	마감 없음
+Due time (empty = all day)	마감 시각 (비우면 하루 종일)
+Edit title	제목 고치기
+Title	제목
+Empty the trash	휴지통 비우기
+Empty the trash?	휴지통을 비울까요?
+{} items are deleted for good. This cannot be undone.	{}개를 아주 지워요. 되돌릴 수 없어요.
+Every action has one key. Sticky keys work: press Alt or Ctrl, then the key. Repeats, focus timers and the small window come in the next release.	모든 동작에 키가 하나씩 있어요. 고정 키도 돼요: Alt나 Ctrl을 누른 뒤 키. 반복·집중 타이머·작은 창은 다음 판에 나와요.
+Finished tasks gather here.	끝낸 할일이 여기에 모여요.
+Finished tasks to the trash?	완료한 할일을 휴지통으로 옮길까요?
+Finished to the trash…	완료된 것 휴지통으로…
+The finished tasks of {} go to the trash (kept 30 days).	{} 목록의 완료한 할일을 휴지통으로 옮겨요 (30일 보관).
+Give back to the title	제목으로 돌려놓기
+Help	도움말
+It changed outside; shown again	밖에서 바뀌어 다시 보여요
+Kept for 30 days, then deleted	30일 보관한 뒤 지워요
+{} days left	{}일 남음
+Made {}	만듦 {}
+Menu	메뉴
+Minimize	최소화
+Move down	아래로
+Move up	위로
+Move to list…	다른 목록으로…
+Moved to {}	{}(으)로 옮겼어요
+Moving “{}”: ↑ ↓, then Enter or Esc	“{}” 옮기는 중: ↑ ↓, 끝은 Enter·Esc
+Next month	다음 달
+Previous month	지난 달
+No	아니요
+Yes	예
+No task matches. Words: @list #tag ! done overdue	맞는 할일이 없어요. 거르기 말: @목록 #태그 ! 완료 지남
+Not a time	시각이 아니에요
+Not found (changed outside?)	찾지 못했어요 (밖에서 바뀌었나요?)
+Not saved: {} changes wait (the disk or lock failed)	저장 안 됨: 바뀐 것 {}개가 기다려요 (디스크나 잠금 실패)
+Note (- [ ] makes a step)	메모 (- [ ] 는 단계)
+Nothing due later. Tasks with a due after today show here.	앞으로 마감인 할일이 없어요. 내일부터 마감인 할일이 여기 보여요.
+Nothing overdue.	지난 마감이 없어요.
+Nothing to redo	다시 할 것이 없어요
+Nothing to undo	되돌릴 것이 없어요
+Press N or write in the field above	N을 누르거나 위 칸에 적으세요
+Put aside	치우기
+Quick add	빠른 추가
+Quit	종료
+Quit without saving?	저장하지 않고 끌까요?
+{} changes could not be written yet. They are lost if you quit now.	바뀐 것 {}개를 아직 쓰지 못했어요. 지금 끄면 사라져요.
+Rename	이름 바꾸기
+Report tomorrow 3pm @work #weekly !	보고서 내일 3시 @업무 #보고 !
+Restore	되돌리기
+Restored	되돌렸어요
+Saved	저장했어요
+Search	검색
+Search all lists (초성 works)	모든 목록에서 찾기 (초성도 돼요)
+Set a due first	마감을 먼저 정하세요
+Set a due first (D)	마감을 먼저 정하세요 (D)
+Settings	설정
+Star	별
+Starred	별 있음
+Unstar	별 빼기
+Steps {} of {} done	단계 {}/{} 끝남
+Tags (space between)	태그 (띄어 쓰기로 나눔)
+That occurrence is already finished	이미 끝낸 회차예요
+That task was not found	그 할일을 찾지 못했어요
+The copy is kept in trash/conflicts	사본은 trash/conflicts에 남겨 뒀어요
+The trash is empty	휴지통이 비었어요
+This list is from a newer Glasslet; read only	새 판 Glasslet의 목록이라 읽기만 해요
+Time	시각
+Tint…	틴트…
+To the bottom	맨 아래로
+To the top	맨 위로
+To the trash	휴지통으로
+Trash	휴지통
+Try again	다시 시도
+Undo	되돌리기
+closed	접힘
+open	펼침
+done	끝남
+not done	안 끝남
+due	마감
+now	지금
+repeat record	반복 기록
+starred	별
+sync conflict	동기화 충돌
+{} files could not be read (glasslet-cli todo doctor)	파일 {}개를 읽지 못했어요 (glasslet-cli todo doctor)
+## tints
+Autumn	가을
+Forest	숲
+Azalea	진달래
+Amethyst	자수정
+Ocean	바다
+Grey	회색
+## settings
+Language	언어
+System	시스템
+Light or dark	밝기
+Auto	자동
+Light	라이트
+Dark	다크
+Animation	애니메이션
+Default list	기본 목록
+New tasks go	새 할일 자리
+Clear finished rows at once	완료한 줄 바로 치우기
+Default reminder (a due with a time)	할일 기본 알림 (시각 있는 마감)
+None	없음
+Week starts on (all Glasslet apps)	주 시작 요일 (모든 Glasslet 앱)
+Sunday	일요일
+Monday	월요일
+Clock (all Glasslet apps)	시계 (모든 Glasslet 앱)
+24-hour	24시간
+12-hour	12시간
+Dates (all Glasslet apps)	날짜 모양 (모든 Glasslet 앱)
+12/24	12/24
+2026-12-24	2026-12-24
+Data folder	데이터 폴더
+## help
+Quick add (Enter adds, the field stays)	빠른 추가 (Enter로 추가, 칸은 그대로)
+Search all lists	모든 목록 검색
+Today · upcoming · overdue · finished · all	오늘 · 예정 · 지난 마감 · 완료 · 전체
+Pick a task	할일 고르기
+Pick more · pick all (Ctrl+click, Shift+click too)	더 고르기 · 모두 고르기 (Ctrl+클릭, Shift+클릭도)
+Edit the title	제목 고치기
+Done / not done	완료 / 되살리기
+To the trash (undo with U)	휴지통으로 (U로 되돌림)
+Move one place (lists and All)	한 칸 옮기기 (목록과 전체에서)
+Move mode: ↑ ↓ move, Enter or Esc ends	옮기기 모드: ↑ ↓로 옮기고 Enter·Esc로 끝
+Due (picker: T today, W next week, 0 none)	마감 (달력: T 오늘, W 다음 주, 0 없음)
+Reminder (Clock rings it)	알림 (Clock이 울림)
+Move to a list · go to a list	다른 목록으로 · 목록으로 가기
+Fold or open the finished group	완료 묶음 접기·펴기
+The task menu (right click too)	할일 메뉴 (오른쪽 클릭도)
+Undo · redo (20 steps)	되돌리기 · 다시 (20단계)
+Closes the top thing first	맨 위 하나부터 닫기
+Help · settings · light or dark	도움말 · 설정 · 밝기
+Every button, with a ring	모든 버튼, 테두리로 표시
+보고서 내일 3시 @업무 #보고 ! · "3월 보고서" stays text	보고서 내일 3시 @업무 #보고 ! · "3월 보고서"는 글자 그대로

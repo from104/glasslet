@@ -991,6 +991,36 @@ impl Store {
         Ok(uid)
     }
 
+    /// Sync, both sides changed: keeps `local` (the text the caller read) as
+    /// a conflict copy beside the event and puts the server's `text` in its
+    /// place, in one locked step. `Changed` when the file is no longer `local`
+    /// (an edit here meanwhile is never overwritten).
+    pub fn replace_keeping(&mut self, cal: &str, text: &str, local: &str, now: i64) -> Result<String, WriteError> {
+        let evs = read(text).map_err(WriteError::Usage)?;
+        let uid = match evs.as_slice() {
+            [e] => e.uid.clone(),
+            _ => return Err(WriteError::Usage("not one event in the text".into())),
+        };
+        {
+            let _l = self.lock()?;
+            let it = self.items.iter().find(|i| i.event.uid == uid && i.cal == cal).cloned().ok_or_else(|| WriteError::NotFound(uid.clone()))?;
+            if it.shared_file {
+                return Err(WriteError::Usage("this event is in a file with other events".into()));
+            }
+            if fs::read_to_string(&it.file).ok().as_deref() != Some(local) {
+                return Err(WriteError::Changed(uid));
+            }
+            let dir = it.file.parent().map(Path::to_path_buf).unwrap_or_default();
+            let stamp = ics_wall(from_ms(now, &Zone::Utc), true);
+            let copy = free_name(&dir, &dir.join(format!("{}.sync-conflict-{stamp}.ics", safe_file_name(&uid))));
+            write_atomic(&copy, local)?;
+            write_atomic(&it.file, text)?;
+        }
+        self.read_all();
+        self.after_write(now);
+        Ok(uid)
+    }
+
     /// Keeps a text beside its event as a conflict copy (sync: both sides
     /// changed; §14.6 shows it and "keep this one" chooses).
     pub fn write_conflict_copy(&mut self, uid: &str, text: &str, now: i64) -> Result<(), WriteError> {

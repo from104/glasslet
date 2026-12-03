@@ -17,6 +17,14 @@ pub fn google_client_file(config_day: &Path) -> std::path::PathBuf {
     config_day.join("google-client.json")
 }
 
+/// One sync at a time on this PC (the window and the CLI), and no account
+/// list written while one runs.
+fn sync_lock(state_day: &Path) -> Result<glasslet_shell::paths::DirLock, String> {
+    glasslet_shell::paths::DirLock::try_acquire_for(&state_day.join("sync"), std::time::Duration::from_secs(10))
+        .map_err(|e| e.to_string())?
+        .ok_or_else(|| "another sync is running; trying again soon".to_string())
+}
+
 fn secret(acc: &Account) -> Result<String, String> {
     glasslet_shell::secrets::get(SECRET_SERVICE, &acc.id).map_err(|e| e.to_string())?.ok_or_else(|| format!("{}: no saved sign-in; add the account again", acc.name))
 }
@@ -44,6 +52,10 @@ pub fn sync_all(store: &mut Store, config_day: &Path, state_day: &Path, only: Op
 }
 
 pub fn sync_with(t: &dyn Transport, store: &mut Store, config_day: &Path, state_day: &Path, only: Option<&str>, now: i64) -> Vec<(String, Report)> {
+    let _lock = match sync_lock(state_day) {
+        Ok(l) => l,
+        Err(e) => return vec![(String::new(), Report { errors: vec![e], ..Report::default() })],
+    };
     let mut accounts = Accounts::load(config_day);
     let mut out = Vec::new();
     for acc in accounts.list.iter_mut() {
@@ -60,8 +72,24 @@ pub fn sync_with(t: &dyn Transport, store: &mut Store, config_day: &Path, state_
         let _ = state.save(state_day, &acc.id);
         out.push((acc.name.clone(), rep));
     }
-    let _ = accounts.save(config_day);
+    // Only the calendars of the accounts synced change; the list is read
+    // again so nothing added or removed meanwhile is undone.
+    let mut now_list = Accounts::load(config_day);
+    for a in now_list.list.iter_mut() {
+        if let Some(done) = accounts.list.iter().find(|x| x.id == a.id) {
+            a.calendars = done.calendars.clone();
+            a.ignored = done.ignored.clone();
+        }
+    }
+    let _ = now_list.save(config_day);
     out
+}
+
+fn push_account(config_day: &Path, state_day: &Path, acc: Account) -> Result<(), String> {
+    let _lock = sync_lock(state_day)?;
+    let mut accounts = Accounts::load(config_day);
+    accounts.list.push(acc);
+    accounts.save(config_day).map_err(|e| e.to_string())
 }
 
 /// Adds a CalDAV account after checking it signs in and lists calendars.
@@ -82,10 +110,8 @@ pub fn add_caldav(store: &mut Store, config_day: &Path, state_day: &Path, url: &
     let host = url.split("://").nth(1).unwrap_or(&url).split('/').next().unwrap_or("CalDAV").to_string();
     let id = format!("caldav-{}", &glasslet_shell::id::new()[18..].to_lowercase());
     glasslet_shell::secrets::set(SECRET_SERVICE, &id, password).map_err(|e| format!("keychain: {e}"))?;
-    let acc = Account { id: id.clone(), kind: Kind::CalDav, name: format!("{user} @ {host}"), url, user: user.into(), calendars: vec![], on: true };
-    let mut accounts = Accounts::load(config_day);
-    accounts.list.push(acc);
-    accounts.save(config_day).map_err(|e| e.to_string())?;
+    let acc = Account { id: id.clone(), kind: Kind::CalDav, name: format!("{user} @ {host}"), url, user: user.into(), calendars: vec![], on: true, ignored: vec![] };
+    push_account(config_day, state_day, acc)?;
     let rep = sync_with(&t, store, config_day, state_day, Some(&id), now).into_iter().next().map(|x| x.1).unwrap_or_default();
     let acc = Accounts::load(config_day).get(&id).cloned().ok_or("account not saved")?;
     Ok((acc, rep))
@@ -111,10 +137,8 @@ pub fn add_google(store: &mut Store, config_day: &Path, state_day: &Path, client
     }
     let id = format!("google-{}", &glasslet_shell::id::new()[18..].to_lowercase());
     glasslet_shell::secrets::set(SECRET_SERVICE, &id, &tokens.refresh).map_err(|e| format!("keychain: {e}"))?;
-    let acc = Account { id: id.clone(), kind: Kind::Google, name: "Google".into(), url: "https://www.googleapis.com/calendar/v3".into(), user: String::new(), calendars: vec![], on: true };
-    let mut accounts = Accounts::load(config_day);
-    accounts.list.push(acc);
-    accounts.save(config_day).map_err(|e| e.to_string())?;
+    let acc = Account { id: id.clone(), kind: Kind::Google, name: "Google".into(), url: "https://www.googleapis.com/calendar/v3".into(), user: String::new(), calendars: vec![], on: true, ignored: vec![] };
+    push_account(config_day, state_day, acc)?;
     let rep = sync_with(&t, store, config_day, state_day, Some(&id), now()).into_iter().next().map(|x| x.1).unwrap_or_default();
     let acc = Accounts::load(config_day).get(&id).cloned().ok_or("account not saved")?;
     Ok((acc, rep))
@@ -123,6 +147,7 @@ pub fn add_google(store: &mut Store, config_day: &Path, state_day: &Path, client
 /// Removes an account: its secret and sync state. Its local calendars stay
 /// (no longer synced); nothing on the server changes.
 pub fn remove(config_day: &Path, state_day: &Path, id: &str) -> Result<Account, String> {
+    let _lock = sync_lock(state_day)?;
     let mut accounts = Accounts::load(config_day);
     let acc = accounts.get(id).cloned().ok_or_else(|| format!("no account {id}"))?;
     let _ = glasslet_shell::secrets::delete(SECRET_SERVICE, &acc.id);

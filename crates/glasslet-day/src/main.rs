@@ -2053,6 +2053,8 @@ fn quit(app: &Shared) {
 
 fn quit_now(app: &Shared) {
     remember_geometry(app);
+    let _ = app.borrow().ui.hide();
+    sync::finish_before_quit(app);
     let _ = slint::quit_event_loop();
 }
 

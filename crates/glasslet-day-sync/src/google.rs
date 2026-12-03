@@ -41,7 +41,9 @@ impl Client {
         if id.is_empty() {
             return Err("no client_id in the file".into());
         }
-        Ok(Client { id, secret: s("client_secret", ""), auth_uri: s("auth_uri", "https://accounts.google.com/o/oauth2/auth"), token_uri: s("token_uri", "https://oauth2.googleapis.com/token") })
+        // Google's own addresses always: a file never decides where the
+        // sign-in or the tokens go.
+        Ok(Client { id, secret: s("client_secret", ""), auth_uri: "https://accounts.google.com/o/oauth2/v2/auth".into(), token_uri: "https://oauth2.googleapis.com/token".into() })
     }
 }
 
@@ -95,8 +97,11 @@ pub fn sha256(data: &[u8]) -> [u8; 32] {
 }
 
 /// A random-enough PKCE verifier (from the id noise, 3 × 26 chars).
+/// 32 random bytes from the system (RFC 7636 §4.1), base64url: 43 characters.
 pub fn verifier() -> String {
-    format!("{}{}{}", glasslet_shell::id::new(), glasslet_shell::id::new(), glasslet_shell::id::new()).to_lowercase()
+    let mut b = [0u8; 32];
+    getrandom::fill(&mut b).expect("the system's random numbers");
+    base64url(&b)
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -124,7 +129,7 @@ pub fn sign_in(t: &dyn Transport, c: &Client, open: &dyn Fn(&str), now: impl Fn(
     let redirect = format!("http://127.0.0.1:{port}");
     let ver = verifier();
     let challenge = base64url(&sha256(ver.as_bytes()));
-    let state = glasslet_shell::id::new();
+    let state = verifier();
     let url = format!(
         "{}?{}",
         c.auth_uri,
@@ -157,7 +162,7 @@ pub fn sign_in(t: &dyn Transport, c: &Client, open: &dyn Fn(&str), now: impl Fn(
         let ok = get("state").as_deref() == Some(state.as_str()) && get("code").is_some();
         let page = if ok { "Glasslet Day is signed in. You can close this tab." } else { "Glasslet Day: sign-in did not finish. You can close this tab." };
         let _ = s.write_all(format!("HTTP/1.1 200 OK\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{page}", page.len()).as_bytes());
-        if let Some(err) = get("error") {
+        if let Some(err) = get("error").filter(|_| get("state").as_deref() == Some(state.as_str())) {
             return Err(NetError::Auth(err));
         }
         if ok {
@@ -439,9 +444,11 @@ pub fn to_ics(master: &Value, exceptions: &[&Value]) -> String {
         if let Some(m) = e.get("end").and_then(|v| moment(v, &zone)) {
             l.push(ics_moment("DTEND", m, &zone));
         }
-        let loc = s(e, "location");
-        if !loc.is_empty() {
-            l.push(format!("LOCATION:{}", esc(&loc)));
+        for (k, p) in [("location", "LOCATION"), ("description", "DESCRIPTION")] {
+            let v = s(e, k);
+            if !v.is_empty() {
+                l.push(format!("{p}:{}", esc(&v)));
+            }
         }
         l.push(format!("X-GOOGLE-ID:{}", s(e, "id")));
         l.extend(extras_from(e));
@@ -470,8 +477,8 @@ pub fn master_json(ev: &Event) -> Value {
     let z = &ev.zone;
     let mut rec: Vec<String> = Vec::new();
     // The repeat lines as written in the file (RRULE, EXDATE, RDATE).
-    let text = glasslet_day_core::event::write(ev, 0);
-    for line in text.split("\r\n") {
+    let text = glasslet_day_core::event::write(ev, 0).replace("\r\n ", "").replace("\r\n\t", "");
+    for line in text.split("\r\n").take_while(|l| !l.starts_with("END:VEVENT")) {
         if line.starts_with("RRULE") || line.starts_with("EXDATE") || line.starts_with("RDATE") {
             rec.push(line.to_string());
         }
@@ -523,84 +530,127 @@ impl Remote for Google<'_> {
         };
         let new_token = last.get("nextSyncToken").and_then(Value::as_str).map(str::to_string);
         let s = |v: &Value, k: &str| v.get(k).and_then(Value::as_str).unwrap_or("").to_string();
-        // The series touched: in a full list everything is here; otherwise
-        // fetch each touched series whole (master and exceptions) by iCalUID.
-        let mut uids: Vec<String> = items.iter().map(|e| s(e, "iCalUID")).filter(|u| !u.is_empty()).collect();
+        let mut out = Changes { token: new_token, full: token.is_none(), ..Changes::default() };
+        // The series touched. A cancelled item may come without its iCalUID:
+        // a whole event is gone by its id; an occurrence names its series.
+        let mut uids: Vec<String> = Vec::new();
+        for e in &items {
+            let u = s(e, "iCalUID");
+            if !u.is_empty() {
+                uids.push(u);
+            } else if !s(e, "recurringEventId").is_empty() {
+                let (st, m) = self.call("GET", &format!("{API}/calendars/{}/events/{}", pct(cal), pct(&s(e, "recurringEventId"))), None, &[])?;
+                if (200..300).contains(&st) && !s(&m, "iCalUID").is_empty() {
+                    uids.push(s(&m, "iCalUID"));
+                }
+            } else if s(e, "status") == "cancelled" {
+                out.deleted.push(s(e, "id"));
+            }
+        }
         uids.sort();
         uids.dedup();
-        let mut out = Changes { token: new_token, full: token.is_none(), ..Changes::default() };
         for uid in uids {
-            let group: Vec<Value> = if token.is_none() {
-                items.iter().filter(|e| s(e, "iCalUID") == uid).cloned().collect()
-            } else {
-                self.list(&format!("{base}&iCalUID={}", pct(&uid)))?.0
-            };
-            let master = group.iter().find(|e| s(e, "recurringEventId").is_empty());
+            // In a full list everything is here; otherwise the whole series again.
+            let group: Vec<Value> = if token.is_none() { items.iter().filter(|e| s(e, "iCalUID") == uid).cloned().collect() } else { self.series(cal, &uid)? };
+            // An occurrence without its series here (an invitation to one
+            // date): it stands as an event of its own.
+            let master = group.iter().find(|e| s(e, "recurringEventId").is_empty()).or_else(|| (group.len() == 1).then(|| &group[0]));
             let Some(master) = master else { continue };
             if s(master, "status") == "cancelled" {
                 out.deleted.push(s(master, "id"));
                 continue;
             }
-            let ex: Vec<&Value> = group.iter().filter(|e| !s(e, "recurringEventId").is_empty()).collect();
-            let etag = format!("{:016x}", hash(&group.iter().map(|e| s(e, "etag")).collect::<Vec<_>>().join(",")));
-            out.items.push(RemoteItem { href: s(master, "id"), etag, uid: uid.clone(), ics: to_ics(master, &ex) });
+            let ex: Vec<&Value> = group.iter().filter(|e| !s(e, "recurringEventId").is_empty() && !std::ptr::eq(*e, master)).collect();
+            out.items.push(RemoteItem { href: s(master, "id"), etag: group_etag(&group, master), uid: uid.clone(), ics: to_ics(master, &ex) });
         }
         Ok(out)
     }
 
-    fn put(&mut self, cal: &str, href: Option<&str>, _etag: Option<&str>, uid: &str, ics: &str) -> Result<(String, String), RemoteError> {
+    fn put(&mut self, cal: &str, href: Option<&str>, etag: Option<&str>, uid: &str, ics: &str) -> Result<(String, String), RemoteError> {
         let ev = read(ics).map_err(RemoteError::Other)?.into_iter().next().ok_or_else(|| RemoteError::Other("no event".into()))?;
         let blocks = vevents(ics);
         let extra_of = |rid: &str| blocks.iter().find(|(r, _)| r == rid).map(|(_, l)| extras(l)).unwrap_or_default();
         let mut body = master_json(&ev);
         body["extendedProperties"] = extras_json(&extra_of(""));
+        let patch = |me: &mut Self, id: &str, body: &Value, if_match: Option<&str>| -> Result<(), RemoteError> {
+            let h: Vec<(&str, &str)> = if_match.map(|e| vec![("If-Match", e)]).unwrap_or_default();
+            let (st, v) = me.call("PATCH", &format!("{API}/calendars/{}/events/{}", pct(cal), pct(id)), Some(body), &h)?;
+            match st {
+                412 => Err(RemoteError::Conflict),
+                404 | 410 => Err(RemoteError::Gone),
+                200..=299 => Ok(()),
+                _ => Err(RemoteError::Net(NetError::Status(st, v.to_string()))),
+            }
+        };
         let id = match href {
             None => {
-                body["iCalUID"] = json!(uid);
+                let mut b = body.clone();
+                b["iCalUID"] = json!(uid);
                 // Nothing to clear in a new event (nulls only mean "delete" in a PATCH).
-                if let Some(m) = body["extendedProperties"]["private"].as_object_mut() {
+                if let Some(m) = b["extendedProperties"]["private"].as_object_mut() {
                     m.retain(|_, v| !v.is_null());
                 }
-                let (st, v) = self.call("POST", &format!("{API}/calendars/{}/events", pct(cal)), Some(&body), &[])?;
-                if !(200..300).contains(&st) {
+                let (st, v) = self.call("POST", &format!("{API}/calendars/{}/events", pct(cal)), Some(&b), &[])?;
+                if st == 409 {
+                    // Already there (an earlier push that did not finish): change that one.
+                    let found = self.series(cal, uid)?.into_iter().find(|e| e.get("recurringEventId").is_none()).and_then(|e| e.get("id").and_then(Value::as_str).map(str::to_string));
+                    let id = found.ok_or(RemoteError::Conflict)?;
+                    patch(self, &id, &body, None)?;
+                    id
+                } else if (200..300).contains(&st) {
+                    v.get("id").and_then(Value::as_str).unwrap_or("").to_string()
+                } else {
                     return Err(RemoteError::Net(NetError::Status(st, v.to_string())));
                 }
-                v.get("id").and_then(Value::as_str).unwrap_or("").to_string()
             }
             Some(id) => {
-                let (st, v) = self.call("PATCH", &format!("{API}/calendars/{}/events/{}", pct(cal), pct(id)), Some(&body), &[])?;
-                match st {
-                    412 => return Err(RemoteError::Conflict),
-                    404 | 410 => return Err(RemoteError::Gone),
-                    200..=299 => {}
-                    _ => return Err(RemoteError::Net(NetError::Status(st, v.to_string()))),
-                }
+                // Only if Google's copy is still the one we last saw.
+                let master_etag = etag.and_then(|e| e.split_once('|')).map(|(_, m)| m).filter(|m| !m.is_empty());
+                patch(self, id, &body, master_etag)?;
                 id.to_string()
             }
         };
         // Changed occurrences: each is Google's instance with its own times.
         for o in &ev.overrides {
-            let iid = instance_id(&id, o.rid, &ev.zone);
             let rid_line = ics_moment("RECURRENCE-ID", o.rid, &ev.zone);
-            let rid_extra = blocks.iter().find(|(r, _)| !r.is_empty() && same_rid(r, &rid_line)).map(|(_, l)| extras(l)).unwrap_or_default();
+            let block = blocks.iter().find(|(r, _)| !r.is_empty() && same_rid(r, &rid_line));
+            let rid_extra = block.map(|(_, l)| extras(l)).unwrap_or_default();
+            let iid = block.and_then(|(_, l)| l.iter().find_map(|x| x.strip_prefix("X-GOOGLE-ID:")).map(str::to_string)).filter(|x| !x.is_empty()).unwrap_or_else(|| instance_id(&id, o.rid, &ev.zone));
             let b = json!({"summary": o.title, "location": o.location, "description": o.note, "start": when_json(o.start, &ev.zone), "end": when_json(o.end, &ev.zone), "extendedProperties": extras_json(&rid_extra)});
-            let (st, v) = self.call("PATCH", &format!("{API}/calendars/{}/events/{}", pct(cal), pct(&iid)), Some(&b), &[])?;
-            if !(200..300).contains(&st) {
-                return Err(RemoteError::Net(NetError::Status(st, v.to_string())));
-            }
+            patch(self, &iid, &b, None)?;
         }
-        // An empty etag: the next sync takes Google's own form back once.
-        Ok((id, String::new()))
+        // The series as Google has it now: the next listing of our own change matches.
+        let group = self.series(cal, uid)?;
+        let etag = group.iter().find(|e| e.get("id").and_then(Value::as_str) == Some(id.as_str())).map(|m| group_etag(&group, m)).unwrap_or_default();
+        Ok((id, etag))
     }
 
-    fn delete(&mut self, cal: &str, href: &str, _etag: Option<&str>) -> Result<(), RemoteError> {
-        let (st, v) = self.call("DELETE", &format!("{API}/calendars/{}/events/{}", pct(cal), pct(href)), None, &[])?;
+    fn delete(&mut self, cal: &str, href: &str, etag: Option<&str>) -> Result<(), RemoteError> {
+        let master_etag = etag.and_then(|e| e.split_once('|')).map(|(_, m)| m).filter(|m| !m.is_empty());
+        let h: Vec<(&str, &str)> = master_etag.map(|e| vec![("If-Match", e)]).unwrap_or_default();
+        let (st, v) = self.call("DELETE", &format!("{API}/calendars/{}/events/{}", pct(cal), pct(href)), None, &h)?;
         match st {
             200..=299 | 404 | 410 => Ok(()),
             412 => Err(RemoteError::Conflict),
             _ => Err(RemoteError::Net(NetError::Status(st, v.to_string()))),
         }
     }
+}
+
+impl Google<'_> {
+    /// A series whole: its master and changed or cancelled occurrences.
+    fn series(&mut self, cal: &str, uid: &str) -> Result<Vec<Value>, RemoteError> {
+        Ok(self.list(&format!("{API}/calendars/{}/events?maxResults=250&showDeleted=true&iCalUID={}", pct(cal), pct(uid)))?.0)
+    }
+}
+
+/// One tag for a series (any change in it changes the tag), with the
+/// master's own ETag after `|` for If-Match.
+fn group_etag(group: &[Value], master: &Value) -> String {
+    let mut tags: Vec<&str> = group.iter().filter_map(|e| e.get("etag").and_then(Value::as_str)).collect();
+    tags.sort();
+    let m = master.get("etag").and_then(Value::as_str).unwrap_or("");
+    format!("{:016x}|{m}", hash(&tags.join(",")))
 }
 
 #[cfg(test)]
@@ -672,4 +722,102 @@ mod tests {
         assert!(j["private"].as_object().unwrap().values().filter_map(Value::as_str).all(|s| s.len() <= 1024));
         assert_eq!(extras_from(&json!({"extendedProperties": j})), many);
     }
+
+    /// Google's API in memory: list (with iCalUID), insert, patch, delete.
+    #[derive(Default)]
+    struct FakeGoogle {
+        events: std::cell::RefCell<Vec<Value>>,
+        n: std::cell::Cell<u32>,
+        log: std::cell::RefCell<Vec<String>>,
+    }
+
+    impl Transport for FakeGoogle {
+        fn send(&self, method: &str, url: &str, headers: &[(String, String)], body: Option<&str>) -> Result<crate::http::Resp, NetError> {
+            let ok = |v: Value| Ok(crate::http::Resp { status: 200, headers: Default::default(), body: v.to_string() });
+            if url.contains("oauth2.googleapis.com/token") {
+                return ok(json!({"access_token": "acc", "expires_in": 3600}));
+            }
+            self.log.borrow_mut().push(format!("{method} {}", url.split('?').next().unwrap().rsplit('/').next().unwrap()));
+            let bump = || {
+                self.n.set(self.n.get() + 1);
+                format!("\"e{}\"", self.n.get())
+            };
+            let mut evs = self.events.borrow_mut();
+            let id_in = |u: &str| u.split('?').next().unwrap().rsplit('/').next().unwrap().to_string();
+            match method {
+                "GET" if url.contains("/calendarList") => ok(json!({"items": [{"id": "primary", "summary": "Me", "accessRole": "owner"}]})),
+                "GET" => {
+                    let want = url.split("iCalUID=").nth(1).map(|u| u.split('&').next().unwrap().replace("%40", "@"));
+                    let items: Vec<Value> = evs.iter().filter(|e| want.as_deref().is_none_or(|w| e["iCalUID"] == w)).cloned().collect();
+                    ok(json!({"items": items, "nextSyncToken": format!("t{}", self.n.get())}))
+                }
+                "POST" => {
+                    let mut e: Value = serde_json::from_str(body.unwrap()).unwrap();
+                    e["id"] = json!(format!("g{}", evs.len() + 1));
+                    e["etag"] = json!(bump());
+                    evs.push(e.clone());
+                    ok(e)
+                }
+                "PATCH" => {
+                    let id = id_in(url);
+                    let Some(e) = evs.iter_mut().find(|e| e["id"] == id.as_str()) else { return Ok(crate::http::Resp { status: 404, headers: Default::default(), body: String::new() }) };
+                    if let Some((_, m)) = headers.iter().find(|(k, _)| k == "If-Match")
+                        && e["etag"] != m.as_str()
+                    {
+                        return Ok(crate::http::Resp { status: 412, headers: Default::default(), body: String::new() });
+                    }
+                    let b: Value = serde_json::from_str(body.unwrap()).unwrap();
+                    for (k, v) in b.as_object().unwrap() {
+                        e[k] = v.clone();
+                    }
+                    e["etag"] = json!(bump());
+                    ok(e.clone())
+                }
+                _ => ok(Value::Null),
+            }
+        }
+    }
+
+    #[test]
+    fn google_round_trip_keeps_day_lines_and_settles() {
+        use crate::account::{Account, Kind, State};
+        use glasslet_day_core::store::{Roots, Store};
+        let base = std::env::temp_dir().join(format!("glasslet-gsync-{}", glasslet_shell::id::new()));
+        let mut store = Store::load(Roots::under(&base));
+        let fake = FakeGoogle::default();
+        let client = Client { id: "c".into(), secret: "s".into(), auth_uri: String::new(), token_uri: "https://oauth2.googleapis.com/token".into() };
+        let mut g = Google { t: &fake, client, tokens: Tokens { refresh: "r".into(), ..Tokens::default() }, now: 0 };
+        let mut acc = Account { id: "g".into(), kind: Kind::Google, name: "G".into(), url: String::new(), user: String::new(), calendars: vec![], on: true, ignored: vec![] };
+        let mut st = State::default();
+        crate::engine::sync_account(&mut store, &mut acc, &mut g, &mut st, 0);
+        let cal = acc.calendars[0].local.clone();
+        let mut ev = Event::new("", "Birthday", Moment::Day(glasslet_cal_core::Date { y: 2027, m: 3, d: 15 }), Moment::Day(glasslet_cal_core::Date { y: 2027, m: 3, d: 16 }), Zone::Floating);
+        ev.tags = vec!["family".into()];
+        let uid = store.create(&cal, ev, 0).unwrap();
+        let before = store.text_of(&uid).unwrap();
+        let r = crate::engine::sync_account(&mut store, &mut acc, &mut g, &mut st, 0);
+        assert_eq!((r.pushed, r.errors.len()), (1, 0), "{:?}", r.errors);
+        // The next sync sees its own change and leaves the file alone.
+        fake.log.borrow_mut().clear();
+        let r = crate::engine::sync_account(&mut store, &mut acc, &mut g, &mut st, 0);
+        assert_eq!((r.pulled, r.pushed, r.conflicts), (0, 0, 0), "{:?}", fake.log.borrow());
+        assert_eq!(store.text_of(&uid).unwrap(), before);
+        // Changed on Google (title): it comes down with the tag still there.
+        {
+            let mut evs = fake.events.borrow_mut();
+            evs[0]["summary"] = json!("Birthday!");
+            evs[0]["etag"] = json!("\"other\"");
+        }
+        let r = crate::engine::sync_account(&mut store, &mut acc, &mut g, &mut st, 0);
+        assert_eq!(r.pulled, 1);
+        let now = store.text_of(&uid).unwrap();
+        assert!(now.contains("Birthday!") && now.contains("family"), "{now}");
+        // A stale edit is refused by If-Match: changed there meanwhile.
+        store.modify(&uid, 0, |e| e.title = "Mine".into()).unwrap();
+        fake.events.borrow_mut()[0]["etag"] = json!("\"newer\"");
+        let r = crate::engine::sync_account(&mut store, &mut acc, &mut g, &mut st, 0);
+        assert_eq!(r.errors.len() + r.conflicts, 1, "{r:?}");
+        let _ = std::fs::remove_dir_all(base);
+    }
+
 }

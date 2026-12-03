@@ -1,0 +1,14 @@
+--- a/unim-frontends/qt6/src/input_context.cpp	2026-12-03 15:02:37.291588928 +0900
++++ b/unim-frontends/qt6/src/input_context.cpp	2026-12-03 15:02:37.293192486 +0900
+@@ -359,6 +359,11 @@
+     if (event->type() != QEvent::KeyPress) {
+         return false;
+     }
++    /* Glasslet patch: no text field has focus → the key is the app's (a
++     * shortcut, Calc's keys), not the input method's. As the ibus plugin. */
++    if (!inputMethodAccepted()) {
++        return false;
++    }
+ 
+     const QKeyEvent *keyEvent = static_cast<const QKeyEvent *>(event);
+ 

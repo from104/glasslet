@@ -4,9 +4,11 @@
 # Shipped as a bundle on the GitHub release (no Flathub), so the build may use
 # the network to fetch crates.
 id: io.github.from104.glasslet
-runtime: org.freedesktop.Platform
-runtime-version: '25.08'
-sdk: org.freedesktop.Sdk
+# KDE's runtime: the apps draw through Slint's Qt backend on Linux and take
+# Korean input through Qt input method modules (docs/QT-BACKEND.md).
+runtime: org.kde.Platform
+runtime-version: '6.10'
+sdk: org.kde.Sdk
 sdk-extensions:
   - org.freedesktop.Sdk.Extension.rust-stable
 command: glasslet-calc
@@ -30,6 +32,9 @@ finish-args:
   - --talk-name=org.kde.StatusNotifierWatcher
   # Clock's sounds go through the system player.
   - --socket=pulseaudio
+  # UNIM's Qt input method module (built below) talks to unim-daemon.
+  - --talk-name=org.atit.unim
+  - --talk-name=org.atit.unim.*
 
 build-options:
   append-path: /usr/lib/sdk/rust-stable/bin
@@ -39,6 +44,23 @@ build-options:
     - --share=network
 
 modules:
+  # UNIM's Qt 6 input method module, built against this runtime's Qt (it uses
+  # Qt's private GUI API, so the host's copy cannot be loaded here). With a
+  # one-line fix not yet in UNIM: keys stay the app's when no text field has
+  # focus (Calc's keys and shortcuts in Korean mode).
+  - name: unim-qt6
+    buildsystem: simple
+    sources:
+      - type: git
+        url: https://github.com/from104/unim.git
+        commit: d8dca28f821f4cf0f6cfd6e4aad4e6d9f11a685d
+      - type: patch
+        path: unim-qt6-input-method-accepted.patch
+    build-commands:
+      # (Not "build": UNIM keeps a build/ folder with another CMake cache.)
+      - cmake -S unim-frontends/qt6 -B _qt6 -DCMAKE_BUILD_TYPE=Release
+      - cmake --build _qt6 -j $FLATPAK_BUILDER_N_JOBS
+      - install -Dm755 _qt6/libunim.so /app/lib/plugins/platforminputcontexts/libunim.so
   - name: glasslet
     buildsystem: simple
     sources:
@@ -52,7 +74,7 @@ modules:
           - packaging/flatpak/build
           - packaging/flatpak/repo
     build-commands:
-      - cargo build --release --locked
+      - cargo build --release --locked -p glasslet-calc -p glasslet-memo -p glasslet-clock -p glasslet-cli
       - for b in glasslet-calc glasslet-memo glasslet-clock glasslet-cli; do install -Dm755 target/release/$b /app/bin/$b; done
       - install -Dm644 packaging/io.github.from104.glasslet.metainfo.xml /app/share/metainfo/io.github.from104.glasslet.metainfo.xml
       - |

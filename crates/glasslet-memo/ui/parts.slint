@@ -82,6 +82,11 @@ export component MdView inherits VerticalLayout {
     // A press on the words or the margin: the window's keys take the focus
     // (Ctrl+C, Esc), so an edited line ends.
     callback pressed-words();
+    // A phone: a long press on the words opens the memo's menu (the
+    // desktop's right press); the release then does nothing.
+    in property <bool> touch-ui;
+    callback long-press(length, length);
+    property <bool> held;
     // The selection: anchor and focus (line, offset in its words); the
     // anchor line is -1 when nothing is selected. by-lines = whole lines.
     in-out property <int> anc-line: -1;
@@ -332,8 +337,18 @@ export component MdView inherits VerticalLayout {
             // A row is selected whole; a press edits its source.
             if root.edit-on-click || root.can-select: TouchArea {
                 mouse-cursor: MouseCursor.text;
+                Timer {
+                    interval: 600ms;
+                    running: root.touch-ui && parent.pressed && !root.held;
+                    triggered => {
+                        root.held = true;
+                        root.long-press(parent.absolute-position.x + parent.mouse-x, parent.absolute-position.y + parent.mouse-y);
+                    }
+                }
                 pointer-event(e) => {
                     if (e.button != PointerEventButton.left) { return; }
+                    if (e.kind == PointerEventKind.down) { root.held = false; }
+                    if (root.held) { return; }
                     if (e.kind == PointerEventKind.down) { root.down(l.line, 0, self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y, e.modifiers.shift); }
                     if (e.kind == PointerEventKind.up) { root.up(l.line, -1, self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y, e.modifiers.control, ""); }
                 }
@@ -380,8 +395,18 @@ export component MdView inherits VerticalLayout {
             // (drag) or edits (click); Ctrl+click opens the line's link.
             if root.edit-on-click || root.can-select: TouchArea {
                 mouse-cursor: MouseCursor.text;
+                Timer {
+                    interval: 600ms;
+                    running: root.touch-ui && parent.pressed && !root.held;
+                    triggered => {
+                        root.held = true;
+                        root.long-press(parent.absolute-position.x + parent.mouse-x, parent.absolute-position.y + parent.mouse-y);
+                    }
+                }
                 pointer-event(e) => {
                     if (e.button != PointerEventButton.left) { return; }
+                    if (e.kind == PointerEventKind.down) { root.held = false; }
+                    if (root.held) { return; }
                     if (e.kind == PointerEventKind.down) { root.down(l.line, st.byte-offset-at(self.mouse-x - st.x, self.mouse-y - st.y), self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y, e.modifiers.shift); }
                     if (e.kind == PointerEventKind.up) { root.up(l.line, st.byte-offset-at(self.mouse-x - st.x, self.mouse-y - st.y), self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y, e.modifiers.control, l.link); }
                 }

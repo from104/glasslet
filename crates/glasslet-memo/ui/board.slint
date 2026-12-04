@@ -388,6 +388,7 @@ export component BoardWindow inherits Window {
                 names: root.tint-names;
                 pick: root.tint-pick;
                 glass-alpha <=> root.glass-alpha;
+                no-alpha: root.mobile;
                 chose(i) => { root.colour-chosen(i); }
                 alpha-chosen(a) => { root.alpha-chosen(a); }
             }

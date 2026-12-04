@@ -164,6 +164,14 @@ export component ListWindow inherits Window {
     in-out property <int> current: -1;
     // "" the list, "settings", "trash", "help".
     in-out property <string> page;
+    // A phone: the board whose memos the list shows ("" = the top list),
+    // entered from its row and left with ← or Back; its name can be edited.
+    in property <string> sub-board;
+    in property <string> sub-name;
+    callback leave-sub();
+    callback rename-sub(string);
+    public function start-rename-sub() { sub-title.text = root.sub-name; sub-title.focus(); sub-title.select-all(); }
+    property <bool> in-sub: root.mobile && root.sub-board != "";
     in property <[SettingRow]> settings;
     in property <[TrashRow]> trash;
     in property <string> help-text;
@@ -240,6 +248,7 @@ export component ListWindow inherits Window {
                     if (root.glass-open) { root.glass-open = false; return accept; }
                     if (root.page != "") { root.page = ""; return accept; }
                     if (!keys.has-focus) { keys.focus(); return accept; }
+                    if (root.in-sub) { root.leave-sub(); return accept; }
                     return root.key("unselect") ? accept : reject;
                 }
                 // QCalc Alt+D: light or dark, for the whole Suite (before a field takes it).
@@ -290,11 +299,14 @@ export component ListWindow inherits Window {
                     padding-left: 2px;
                     // ≡ on the list; ← back to it on a page (settings, trash, help).
                     menu-btn := WindowButton {
-                        spoken: root.page != "" ? @tr("Back") : UiTxt.menu;
+                        spoken: root.page != "" || root.in-sub ? @tr("Back") : UiTxt.menu;
                         lit: root.menu-open;
                         accent: root.tint.accent;
                         clicked => {
-                            if (root.page != "") {
+                            if (root.page == "" && root.in-sub) {
+                                root.leave-sub();
+                                keys.focus();
+                            } else if (root.page != "") {
                                 root.page = "";
                                 keys.focus();
                             } else {
@@ -310,7 +322,7 @@ export component ListWindow inherits Window {
                             y: 3px;
                             width: 18px;
                             height: 18px;
-                            d: root.page != "" ? Icons.back : Icons.menu;
+                            d: root.page != "" || root.in-sub ? Icons.back : Icons.menu;
                             fill: Look.fg.with-alpha(0.902);
                         }
                     }
@@ -319,7 +331,24 @@ export component ListWindow inherits Window {
                         MoveHandle { window-width: root.width; window-height: root.height; press-down => { root.dismiss-popups(); } move-by(dx, dy, first) => { root.move-by(dx, dy, first); } }
                         HorizontalLayout {
                             spacing: 10px;
+                            // In a board (phone): its name, which a tap edits.
+                            sub-title := TextInput {
+                                visible: root.page == "" && root.in-sub;
+                                max-width: self.visible ? 10000px : 0px;
+                                horizontal-stretch: self.visible ? 1 : 0;
+                                text: root.sub-name;
+                                font-size: 14px;
+                                font-weight: 600;
+                                color: Look.fg;
+                                single-line: true;
+                                vertical-alignment: center;
+                                accessible-label: @tr("Rename board");
+                                accepted => { root.rename-sub(self.text); keys.focus(); }
+                                changed has-focus => { if (!self.has-focus && self.text != root.sub-name) { root.rename-sub(self.text); } }
+                            }
                             Text {
+                                visible: !(root.page == "" && root.in-sub);
+                                max-width: self.visible ? 10000px : 0px;
                                 text: root.page == "settings" ? @tr("Settings") : root.page == "trash" ? @tr("Trash") : root.page == "help" ? @tr("Help") : @tr("Memos");
                                 font-size: 12px;
                                 font-weight: 600;
@@ -494,19 +523,31 @@ export component ListWindow inherits Window {
                                                     letter-spacing: 1px;
                                                     vertical-alignment: bottom;
                                                 }
-                                                if it.path != "" && !root.mobile: Text {
-                                                    text: ht.has-hover ? @tr("Open board") + " ›" : "›";
+                                                if it.path != "": Text {
+                                                    text: ht.has-hover && !root.mobile ? @tr("Open board") + " ›" : "›";
                                                     color: Look.fg.with-alpha(0.5);
                                                     font-size: 11px;
                                                     vertical-alignment: bottom;
                                                 }
                                             }
-                                            // A board's name opens it; the desktop's folds it (a phone folds both).
+                                            // A board's name opens it (a phone's: its sub-list); the desktop's folds it.
                                             ht := TouchArea {
                                                 x: 24px;
                                                 width: parent.width - 24px;
                                                 mouse-cursor: MouseCursor.pointer;
-                                                clicked => { root.current = i; root.open(it.path != "" && !root.mobile ? it.path : "fold:" + it.date); }
+                                                clicked => { if (!self.held) { root.current = i; root.open(it.path != "" ? it.path : "fold:" + it.date); } }
+                                                // A phone: a long press on a board's row opens its menu.
+                                                property <bool> held;
+                                                pointer-event(e) => { if (e.kind == PointerEventKind.down) { self.held = false; } }
+                                                Timer {
+                                                    interval: 600ms;
+                                                    running: root.mobile && it.path != "" && parent.pressed && !parent.held;
+                                                    triggered => {
+                                                        parent.held = true;
+                                                        root.current = i;
+                                                        root.item-menu(it.path, parent.absolute-position.x + parent.mouse-x, parent.absolute-position.y + parent.mouse-y);
+                                                    }
+                                                }
                                             }
                                         }
                                         if it.kind == 0: MemoRow {
@@ -686,6 +727,7 @@ export component ListWindow inherits Window {
                 names: root.tint-names;
                 pick: root.tint-pick;
                 glass-alpha <=> root.glass-alpha;
+                no-alpha: root.mobile;
                 chose(i) => { root.colour-chosen(i); }
                 alpha-chosen(a) => { root.alpha-chosen(a); }
             }

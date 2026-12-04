@@ -39,6 +39,8 @@ export component ColourBar inherits Rectangle {
     in property <[string]> names;
     in property <int> pick;
     in-out property <float> glass-alpha;
+    // A phone's window is opaque: the colours only, no opacity.
+    in property <bool> no-alpha;
     // A colour was pressed: its index in `tints`.
     callback chose(int);
     // The opacity was set (on release, or by a key).
@@ -48,7 +50,7 @@ export component ColourBar inherits Rectangle {
     y: root.at-y - (root.open ? 0px : 6px * Motion.shift);
     animate y { duration: root.fade; easing: Ease.out; }
     width: tint-row.preferred-width + 4px;
-    height: 82px;
+    height: root.no-alpha ? 44px : 82px;
     opacity: root.open ? 1 : 0;
     visible: self.opacity > 0.01;
     animate opacity { duration: root.fade; easing: Ease.out; }
@@ -77,7 +79,7 @@ export component ColourBar inherits Rectangle {
         }
     }
     // Opacity.
-    Rectangle {
+    if !root.no-alpha: Rectangle {
         y: 42px;
         height: 36px;
         accessible-role: slider;

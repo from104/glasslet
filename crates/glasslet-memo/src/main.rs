@@ -124,6 +124,9 @@ struct App {
     sync: sync::Sync,
     /// A tray icon is up: closing every window leaves the app there.
     has_tray: bool,
+    /// A phone: the board whose memos the list shows (a sub-list, entered
+    /// and left as a phone's folders are); None for the top list.
+    list_board: Option<String>,
 }
 
 type Shared = Rc<RefCell<App>>;
@@ -527,13 +530,70 @@ fn with_win(app: &Weak<RefCell<App>>, id: i32, f: impl FnOnce(&mut App, usize)) 
     }
 }
 
+/// The memo's glass menu at `at` (window coordinates): a right press on the
+/// desktop, a long press on a phone. False where the body is not.
+fn open_context_menu(ui: &MemoWindow, at: (f64, f64)) -> bool {
+    let w = ui.window();
+    let size = w.size().to_logical(w.scale_factor());
+    // The body only: below the band, inside the edges.
+    if at.1 < 48.0 || at.0 < 6.0 || at.0 > f64::from(size.width) - 6.0 || at.1 > f64::from(size.height) - 6.0 {
+        return false;
+    }
+    let e = |id: &str, label: &str| MenuEntry { id: id.into(), label: t(label).into(), danger: id.starts_with("delete"), ..Default::default() };
+    let source = ui.get_source_shown();
+    // The edited line of the live view, or the source editor.
+    let line = ui.get_line_editing();
+    let selected = (source && ui.get_has_selection()) || (line && ui.get_line_has_selection()) || ui.get_render_has_selection();
+    // Focus moves to the menu and clears the selection: keep it.
+    let (sa, sc) = if line { (ui.get_line_anchor(), ui.get_line_cursor()) } else { (ui.invoke_anchor(), ui.invoke_cursor()) };
+    ui.set_ctx_anchor(sa);
+    ui.set_ctx_cursor(sc);
+    let editing = (source || line) && !ui.get_read_only();
+    let sep = || MenuEntry { separator: true, ..Default::default() };
+    let mut items = Vec::new();
+    if editing {
+        items.push(e("undo", "Undo"));
+        items.push(sep());
+        if selected {
+            items.push(e("cut", "Cut"));
+        }
+    }
+    items.push(e("copy", if selected { "Copy" } else if line { "Copy line" } else { "Copy all" }));
+    if editing {
+        items.push(e("paste", "Paste"));
+    }
+    if !ui.get_read_only() {
+        items.push(e("table", "Insert table"));
+    }
+    if source || line {
+        items.push(sep());
+        items.push(e("select-all", if line { "Select line" } else { "Select all" }));
+    }
+    // The … menu's actions, as in the band.
+    items.push(sep());
+    if !ui.get_read_only() {
+        items.push(e("menu:new", "New memo"));
+    }
+    // Downloads is out of a phone's reach; its ← goes back to the list.
+    if !platform::MOBILE {
+        items.push(e("menu:save-as", "Save as…"));
+        items.push(e("menu:list", "Open memo list"));
+    }
+    items.push(MenuEntry { id: "menu:delete".into(), label: t("Delete memo").into(), danger: true, ..Default::default() });
+    ui.set_ctx_items(ModelRc::new(VecModel::from(with_keys(items))));
+    ui.set_ctx_x(at.0 as f32);
+    ui.set_ctx_y(at.1 as f32);
+    ui.set_ctx_open(true);
+    true
+}
+
 /// A right press in a memo's body opens the glass menu (undo, cut, copy,
 /// paste, select all). It is caught from the window's events before the
 /// editor sees it: Slint's own context menu cannot take the glass look.
 fn wire_context_menu(ui: &MemoWindow, moved: impl Fn() + 'static, focused: impl Fn() + 'static) {
     use crate::platform::native::Event;
     let weak = ui.as_weak();
-    crate::platform::native::on_event(ui.window(), move |w, ev| {
+    crate::platform::native::on_event(ui.window(), move |_, ev| {
         match *ev {
             // A press on the desktop or another window closes the pop-ups.
             Event::Focused(false) => {
@@ -547,56 +607,8 @@ fn wire_context_menu(ui: &MemoWindow, moved: impl Fn() + 'static, focused: impl 
             // Pinned memos of its board stay above it.
             Event::Focused(true) => focused(),
             Event::RightPress(x, y) => {
-                let at = (f64::from(x), f64::from(y));
                 let Some(ui) = weak.upgrade() else { return false };
-                let size = w.size().to_logical(w.scale_factor());
-                // The body only: below the band, inside the edges.
-                if at.1 < 48.0 || at.0 < 6.0 || at.0 > f64::from(size.width) - 6.0 || at.1 > f64::from(size.height) - 6.0 {
-                    return false;
-                }
-                let e = |id: &str, label: &str| MenuEntry { id: id.into(), label: t(label).into(), danger: id.starts_with("delete"), ..Default::default() };
-                let source = ui.get_source_shown();
-                // The edited line of the live view, or the source editor.
-                let line = ui.get_line_editing();
-                let selected = (source && ui.get_has_selection()) || (line && ui.get_line_has_selection()) || ui.get_render_has_selection();
-                // Focus moves to the menu and clears the selection: keep it.
-                let (sa, sc) = if line { (ui.get_line_anchor(), ui.get_line_cursor()) } else { (ui.invoke_anchor(), ui.invoke_cursor()) };
-                ui.set_ctx_anchor(sa);
-                ui.set_ctx_cursor(sc);
-                let editing = (source || line) && !ui.get_read_only();
-                let sep = || MenuEntry { separator: true, ..Default::default() };
-                let mut items = Vec::new();
-                if editing {
-                    items.push(e("undo", "Undo"));
-                    items.push(sep());
-                    if selected {
-                        items.push(e("cut", "Cut"));
-                    }
-                }
-                items.push(e("copy", if selected { "Copy" } else if line { "Copy line" } else { "Copy all" }));
-                if editing {
-                    items.push(e("paste", "Paste"));
-                }
-                if !ui.get_read_only() {
-                    items.push(e("table", "Insert table"));
-                }
-                if source || line {
-                    items.push(sep());
-                    items.push(e("select-all", if line { "Select line" } else { "Select all" }));
-                }
-                // The … menu's actions, as in the band.
-                items.push(sep());
-                if !ui.get_read_only() {
-                    items.push(e("menu:new", "New memo"));
-                }
-                items.push(e("menu:save-as", "Save as…"));
-                items.push(e("menu:list", "Open memo list"));
-                items.push(MenuEntry { id: "menu:delete".into(), label: t("Delete memo").into(), danger: true, ..Default::default() });
-                ui.set_ctx_items(ModelRc::new(VecModel::from(with_keys(items))));
-                ui.set_ctx_x(at.0 as f32);
-                ui.set_ctx_y(at.1 as f32);
-                ui.set_ctx_open(true);
-                return true;
+                return open_context_menu(&ui, (f64::from(x), f64::from(y)));
             }
             Event::RightRelease => return true,
             _ => {}
@@ -697,6 +709,15 @@ fn wire_memo(app: &Shared, ui: &MemoWindow, id: i32) {
         move || {
             if let Some(app) = weak.upgrade() {
                 hide_memo(&app, id);
+            }
+        }
+    });
+    // A phone's long press on the words: the menu a right press opens.
+    ui.on_long_press({
+        let ui_weak = ui.as_weak();
+        move |x, y| {
+            if let Some(ui) = ui_weak.upgrade() {
+                open_context_menu(&ui, (f64::from(x), f64::from(y)));
             }
         }
     });
@@ -1792,6 +1813,12 @@ fn refresh_list(app: &Shared) {
     let alive: std::collections::HashSet<String> = memos.iter().map(|m| m.0.clone()).collect();
     a.selected.retain(|p| alive.contains(p));
     let grouped = query.trim().is_empty() && a.store.boards.len() > 1;
+    // A phone: in a board, its memos only; on top, a board is one row to enter.
+    let sub = a.list_board.clone();
+    if let Some(b) = &sub {
+        order.retain(|&k| memos[k].4 == *b);
+    }
+    let grouped = grouped && sub.is_none();
     let mut last_board: Option<String> = None;
     let fallback = t("Untitled").to_string();
     for k in order {
@@ -1803,12 +1830,19 @@ fn refresh_list(app: &Shared) {
             // carries the place for folding.
             let head = if board.is_empty() { String::new() } else { format!("board:{board}") };
             let folded = a.prefs.list_folded.contains(board);
+            // A phone's board row says how many memos are inside.
+            let name = if platform::MOBILE && !board.is_empty() {
+                format!("{} · {}", name, memos.iter().filter(|m| m.4 == *board).count())
+            } else {
+                name
+            };
             items.push(ListItem { kind: 1, plain: name.to_uppercase().into(), path: head.into(), date: board.clone().into(), folded, ..Default::default() });
             paths.push(String::new());
             last_board = Some(board.clone());
         }
-        // A folded place shows its heading only.
-        if grouped && a.prefs.list_folded.contains(board) {
+        // A folded place shows its heading only (a phone's boards always:
+        // their memos are a level down).
+        if grouped && (a.prefs.list_folded.contains(board) || (platform::MOBILE && !board.is_empty())) {
             continue;
         }
         let ranges = found.get(path).map(|f| f.ranges.clone()).unwrap_or_default();
@@ -1848,7 +1882,11 @@ fn refresh_list(app: &Shared) {
             paths.push(String::new());
         }
     }
-    let n = a.store.memos.len();
+    // In a phone's board, its memos are the ones counted.
+    let n = match &sub {
+        Some(b) => a.store.memos.iter().filter(|m| m.board() == b.as_str()).count(),
+        None => a.store.memos.len(),
+    };
     a.list.set_count(if query.trim().is_empty() { n.to_string() } else { format!("{} / {n}", found.len()) }.into());
     a.list_model.set_vec(items);
     let cur = a.list.get_current();
@@ -1988,6 +2026,13 @@ fn item_menu(app: &Shared, path: &str, x: f32, y: f32) {
         target.to_string()
     };
     let e = |id: &str, label: &str| MenuEntry { id: id.into(), label: t(label).into(), danger: id == "purge", ..Default::default() };
+    // A phone: a board's row (long press).
+    if let Some(folder) = path.strip_prefix("board:").filter(|_| platform::MOBILE) {
+        let items = vec![e("board-open", "Open"), e("board-new", "New memo"), e("board-rename", "Rename board")];
+        let target = show(&app.borrow(), items, &format!("board:{folder}"));
+        app.borrow_mut().popup_target = target;
+        return;
+    }
     // The empty part of the list: what the ≡ menu starts with.
     if path.is_empty() {
         let mut items = vec![e("new", "New memo"), e("new-board", "New board"), MenuEntry { separator: true, ..Default::default() }, e("show-all", "Show all memos"), e("hide-all", "Hide all memos")];
@@ -2065,6 +2110,18 @@ fn item_menu(app: &Shared, path: &str, x: f32, y: f32) {
 
 fn list_popup(app: &Shared, id: &str) {
     let target = app.borrow().popup_target.clone();
+    if let Some(folder) = target.strip_prefix("board:") {
+        match id {
+            "board-open" => enter_board(app, folder),
+            "board-new" => new_memo(app, None, Some(folder)),
+            "board-rename" => {
+                enter_board(app, folder);
+                app.borrow().list.invoke_start_rename_sub();
+            }
+            _ => {}
+        }
+        return;
+    }
     if let Some(p) = target.strip_prefix("trash:") {
         trash_action(app, id, p);
         return;
@@ -2763,6 +2820,7 @@ fn wire_list(app: &Shared) {
                     return;
                 }
                 match p.strip_prefix("board:") {
+                    Some(f) if platform::MOBILE => enter_board(&app, f),
                     Some(f) => open_board(&app, f, None),
                     None => open_memo(&app, &p, true),
                 }
@@ -2774,6 +2832,26 @@ fn wire_list(app: &Shared) {
         move |i, ctrl, shift| {
             if let Some(app) = up() {
                 list_pick(&app, i.max(0) as usize, ctrl, shift);
+            }
+        }
+    });
+    // A phone's sub-list (a board's memos): back to the top, and its name.
+    ui.on_leave_sub({
+        let up = up.clone();
+        move || {
+            if let Some(app) = up() {
+                leave_board(&app);
+            }
+        }
+    });
+    ui.on_rename_sub({
+        let up = up.clone();
+        move |name| {
+            if let Some(app) = up() {
+                let folder = app.borrow().list_board.clone();
+                if let Some(f) = folder {
+                    rename_board_folder(&app, &f, &name);
+                }
             }
         }
     });
@@ -2795,7 +2873,10 @@ fn wire_list(app: &Shared) {
             match what.as_str() {
                 "menu" if was_open => {}
                 "menu" => list_menu(&app, x, y),
-                "new" => new_memo(&app, None, None),
+                "new" => {
+                    let board = app.borrow().list_board.clone();
+                    new_memo(&app, None, board.as_deref());
+                }
                 "board" => {
                     let f = app.borrow().store.boards.iter().find(|b| !b.is_empty()).cloned();
                     if let Some(f) = f {
@@ -3450,6 +3531,34 @@ fn refresh_board(app: &Shared, id: i32) {
 /// board windows follow the new path (sub-boards too).
 fn rename_board(app: &Shared, id: i32, name: &str) {
     let Some(folder) = ({ let a = app.borrow(); a.bw(id).map(|i| a.boards[i].folder.clone()) }) else { return };
+    rename_board_folder(app, &folder, name);
+}
+
+/// A phone: the list shows one board's memos (a sub-list).
+fn enter_board(app: &Shared, folder: &str) {
+    {
+        let mut a = app.borrow_mut();
+        a.list_board = Some(folder.to_string());
+        let name = folder.replace('/', " › ");
+        a.list.set_sub_board(folder.into());
+        a.list.set_sub_name(name.into());
+    }
+    refresh_list(app);
+}
+
+/// A phone: back from a sub-list to the top list.
+fn leave_board(app: &Shared) {
+    {
+        let mut a = app.borrow_mut();
+        a.list_board = None;
+        a.list.set_sub_board(SharedString::new());
+    }
+    refresh_list(app);
+}
+
+/// A board renamed by its folder (the board window's title, a phone's sub-list).
+fn rename_board_folder(app: &Shared, folder: &str, name: &str) {
+    let folder = folder.to_string();
     let name = name.trim();
     if name.is_empty() {
         return;
@@ -3511,8 +3620,15 @@ fn rename_board(app: &Shared, id: i32, name: &str) {
         for i in 0..a.wins.len() {
             set_baskets(&a, i);
         }
+        // A phone's sub-list follows its board.
+        if a.list_board.as_deref() == Some(folder.as_str()) {
+            a.list_board = Some(to.clone());
+            a.list.set_sub_board(to.as_str().into());
+            a.list.set_sub_name(to.replace('/', " › ").into());
+        }
     }
     refresh_boards(app);
+    refresh_list(app);
 }
 
 fn wire_board(app: &Shared, ui: &BoardWindow, id: i32) {
@@ -4263,6 +4379,7 @@ fn start() -> Result<(), slint::PlatformError> {
         menu_focused: false,
         scratch,
         has_tray: false,
+        list_board: None,
         sync: sync::Sync::load(),
         prefs_mtime: None,
         prefs_ui: false,

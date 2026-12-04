@@ -191,6 +191,8 @@ export component MemoWindow inherits Window {
     callback edited(string);
     callback new-memo();
     callback hide-memo();
+    // A phone's long press on the words (window coordinates): the menu.
+    callback long-press(length, length);
     callback move-by(length, length, bool);
     // A drag of the window ended (a drop on a board's anchor).
     callback move-end();
@@ -335,11 +337,12 @@ export component MemoWindow inherits Window {
                     padding-left: 12px;
                     padding-right: 12px;
                     spacing: 6px;
+                    // A phone: ← back to the list where the desktop has + (new memo).
                     WindowButton {
-                        spoken: @tr("New memo");
+                        spoken: root.mobile ? @tr("Back") : @tr("New memo");
                         accent: root.tint.accent;
-                        clicked => { root.close-popups(); root.new-memo(); }
-                        Icon { x: 3px; y: 3px; width: 18px; height: 18px; d: Icons.add; fill: Look.fg.with-alpha(0.902); }
+                        clicked => { root.close-popups(); if (root.mobile) { root.hide-memo(); } else { root.new-memo(); } }
+                        Icon { x: 3px; y: 3px; width: 18px; height: 18px; d: root.mobile ? Icons.back : Icons.add; fill: Look.fg.with-alpha(0.902); }
                     }
                     // Always on top: lit in the tint while on (no such thing on a phone).
                     if !root.mobile: WindowButton {
@@ -386,7 +389,8 @@ export component MemoWindow inherits Window {
                         clicked => { let open = !root.menu-open; root.close-popups(); root.menu-open = open; }
                         Icon { x: 3px; y: 3px; width: 18px; height: 18px; d: Icons.more-vert; fill: Look.fg.with-alpha(0.902); }
                     }
-                    WindowButton {
+                    // A phone leaves with ← or Back.
+                    if !root.mobile: WindowButton {
                         spoken: @tr("Hide memo");
                         danger: true;
                         accent: root.tint.accent;
@@ -493,6 +497,8 @@ export component MemoWindow inherits Window {
                         }
                     }
                     md := MdView {
+                        touch-ui: root.mobile;
+                        long-press(x, y) => { root.long-press(x - root.absolute-position.x, y - root.absolute-position.y); }
                         width: ren-flick.width - 6px;
                         lines: root.lines;
                         accent: root.tint.accent;
@@ -837,6 +843,7 @@ export component MemoWindow inherits Window {
                 names: root.tint-names;
                 pick: root.tint-pick;
                 glass-alpha <=> root.glass-alpha;
+                no-alpha: root.mobile;
                 chose(i) => { root.menu-chose("tint:" + i); }
                 alpha-chosen(a) => { root.alpha-chosen(a); }
             }

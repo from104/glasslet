@@ -8,8 +8,14 @@ use slint::winit_030::winit::window::Window as WinitWindow;
 /// failed OpenGL start has already made it, so the software fallback runs
 /// as a fresh process with `SLINT_BACKEND=winit-software` (selecting it
 /// here would fail: "EventLoop can't be recreated"). `SLINT_BACKEND` set
-/// by the user wins.
+/// by the user wins. Then the symbol fallback fonts (fonts.rs), in the
+/// process that renders.
 pub fn select_renderer() {
+    pick_renderer();
+    crate::fonts::add_symbol_fallbacks();
+}
+
+fn pick_renderer() {
     if std::env::var_os("SLINT_BACKEND").is_some() {
         return;
     }

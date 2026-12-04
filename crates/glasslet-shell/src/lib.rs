@@ -7,6 +7,8 @@ pub mod desktop;
 #[cfg(feature = "window")]
 pub mod drag;
 #[cfg(feature = "window")]
+pub mod fonts;
+#[cfg(feature = "window")]
 pub mod look;
 pub mod id;
 pub mod instance;

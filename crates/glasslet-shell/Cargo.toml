@@ -18,7 +18,7 @@ update = ["dep:ureq"]
 # Reminders files (reminders.rs); already in every app.
 serde_json = { version = "1.0.154", default-features = false, features = ["std"] }
 raw-window-handle = { version = "0.6", optional = true }
-slint = { version = "1.19", default-features = false, features = ["std", "backend-winit", "unstable-winit-030"], optional = true }
+slint = { version = "1.19", default-features = false, features = ["std", "backend-winit", "unstable-winit-030", "unstable-fontique-012"], optional = true }
 x11rb = { version = "0.13", optional = true }
 # The desktop's light or dark choice (look.rs); both already in the tree via accesskit.
 zbus = { version = "5", default-features = false, features = ["async-io"], optional = true }

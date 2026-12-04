@@ -1,0 +1,39 @@
+plugins { id "com.android.application" }
+android {
+    namespace "io.github.from104.glasslet.clock"
+    compileSdk 36
+    defaultConfig {
+        applicationId "io.github.from104.glasslet.clock"
+        minSdk 30
+        targetSdk 36
+        versionCode 1
+        versionName "0.3.0"
+    }
+    // The Suite's release key (MOBILE-DESIGN D14, QCalc's my-release-key.jks),
+    // from MY_JKS_* in the environment (build.sh reads ~/work/qcalc/.env).
+    // Without all four a release build stops: a debug-signed Clock could not
+    // be updated by a release one without wiping the alarms. A test build
+    // that knows this sets GLASSLET_DEBUG_SIGN=1.
+    def jks = ["MY_JKS_KEY_FILE", "MY_JKS_STORE_PASSWORD", "MY_JKS_KEY_ALIAS", "MY_JKS_KEY_PASSWORD"].every { System.getenv(it) }
+    def debugSign = System.getenv("GLASSLET_DEBUG_SIGN") == "1"
+    if (!jks && !debugSign && gradle.startParameter.taskNames.any { it.toLowerCase().contains("release") }) {
+        throw new GradleException("No release key: set MY_JKS_* (build.sh reads ~/work/qcalc/.env), or GLASSLET_DEBUG_SIGN=1 for a test build")
+    }
+    signingConfigs {
+        release {
+            if (jks) {
+                storeFile file(System.getenv("MY_JKS_KEY_FILE"))
+                storePassword System.getenv("MY_JKS_STORE_PASSWORD")
+                keyAlias System.getenv("MY_JKS_KEY_ALIAS")
+                keyPassword System.getenv("MY_JKS_KEY_PASSWORD")
+            }
+        }
+    }
+    buildTypes {
+        release {
+            signingConfig jks ? signingConfigs.release : signingConfigs.debug
+        }
+    }
+    packaging { jniLibs { useLegacyPackaging true } }
+    sourceSets { main { java.srcDirs += ["../../../shared/android/java"] } }
+}

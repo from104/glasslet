@@ -126,3 +126,57 @@ pub fn set_light_bars(light: bool) {
         Ok(())
     });
 }
+
+/// Ring a WAV file at alarm volume (Glasslet Clock): looping and growing
+/// louder, or once (`looping` false, the settings' "Try").
+pub fn play_sound(path: &str, looping: bool) {
+    with_env(|env, act, class| {
+        let s = env.new_string(path)?;
+        let class = jni::objects::JClass::from(env.new_local_ref(class)?);
+        env.call_static_method(class, "playSound", "(Landroid/app/Activity;Ljava/lang/String;Z)V", &[JValue::Object(act), JValue::Object(&s), JValue::Bool(looping.into())])?;
+        Ok(())
+    });
+}
+
+fn act_only(method: &str) {
+    with_env(|env, act, class| {
+        let class = jni::objects::JClass::from(env.new_local_ref(class)?);
+        env.call_static_method(class, method, "(Landroid/app/Activity;)V", &[JValue::Object(act)])?;
+        Ok(())
+    });
+}
+
+/// Stop ringing; `done` also takes the alarm notice away.
+pub fn stop_sound(done: bool) {
+    with_env(|env, act, class| {
+        let class = jni::objects::JClass::from(env.new_local_ref(class)?);
+        env.call_static_method(class, "stopSound", "(Landroid/app/Activity;Z)V", &[JValue::Object(act), JValue::Bool(done.into())])?;
+        Ok(())
+    });
+}
+
+/// Android 13+: the notification permission (an alarm rings through one
+/// while the app is closed).
+pub fn ask_notifications() {
+    act_only("askNotifications");
+}
+
+
+/// Hand the next fire times (Unix ms) and titles to AlarmManager, so they
+/// ring while the app is closed. Replaces the list given before.
+pub fn schedule_alarms(list: &[(i64, String)]) {
+    with_env(|env, act, class| {
+        let at = env.new_long_array(list.len() as i32)?;
+        let ms: Vec<i64> = list.iter().map(|(t, _)| *t).collect();
+        env.set_long_array_region(&at, 0, &ms)?;
+        let titles = env.new_object_array(list.len() as i32, "java/lang/String", jni::objects::JObject::null())?;
+        for (i, (_, t)) in list.iter().enumerate() {
+            let s = env.new_string(t)?;
+            env.set_object_array_element(&titles, i as i32, &s)?;
+            env.delete_local_ref(s)?;
+        }
+        let class = jni::objects::JClass::from(env.new_local_ref(class)?);
+        env.call_static_method(class, "scheduleAlarms", "(Landroid/app/Activity;[J[Ljava/lang/String;)V", &[JValue::Object(act), JValue::Object(&at), JValue::Object(&titles)])?;
+        Ok(())
+    });
+}

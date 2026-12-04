@@ -12,6 +12,8 @@ export { Look, UiTxt, Tints, Tint, Toast, MenuEntry, SettingRow, DialMark, Alarm
 
 component RingButton inherits Rectangle {
     in property <string> text;
+    // A phone: larger words for a finger.
+    in property <bool> big;
     in property <bool> strong;
     in property <color> accent;
     callback clicked;
@@ -25,7 +27,7 @@ component RingButton inherits Rectangle {
     border-width: 1px;
     border-color: strong ? accent : Look.fg.with-alpha(0.2);
     animate border-color { duration: Motion.hover; }
-    Text { text: root.text; color: Look.fg; font-size: 14px; font-weight: root.strong ? 600 : 400; horizontal-alignment: center; vertical-alignment: center; }
+    Text { text: root.text; color: Look.fg; font-size: root.big ? 18px : 14px; font-weight: root.strong ? 600 : 400; horizontal-alignment: center; vertical-alignment: center; }
     rb := TouchArea { clicked => { root.clicked(); } }
 }
 
@@ -99,14 +101,21 @@ export struct RingItem {
 }
 
 export component RingWindow inherits Window {
+    // The phone build (mobile/clock): one full screen, edge to edge.
+    in property <bool> mobile;
+    property <length> keyboard-room: self.virtual-keyboard-size.height > 0 ? max(0px, self.height - self.virtual-keyboard-position.y) : 0px;
+    property <length> inset-top: mobile ? self.safe-area-insets.top : 0px;
+    property <length> inset-bottom: mobile ? max(self.safe-area-insets.bottom, keyboard-room) : 0px;
     default-font-family: "Noto Sans";
     icon: @image-url("icon.png");
     title: @tr("Alarm");
     no-frame: true;
     background: transparent;
     always-on-top: true;
-    width: 340px;
-    height: root.items.length > 1 && root.expanded ? 250px + min(4, root.items.length - 1) * 40px : 250px;
+    in property <length> phone-width: 360px;
+    in property <length> phone-height: 640px;
+    width: root.mobile ? root.phone-width : 340px;
+    height: root.mobile ? root.phone-height : root.items.length > 1 && root.expanded ? 250px + min(4, root.items.length - 1) * 40px : 250px;
     in property <Tint> tint: Tints.all[0];
     in property <float> glass-alpha: 1.0;
     in property <[RingItem]> items;
@@ -128,13 +137,18 @@ export component RingWindow inherits Window {
 
     GlassPanel {
         tint: root.tint;
-        glass-alpha: root.glass-alpha;
+        glass-alpha: root.mobile ? 1 : root.glass-alpha;
+        border-radius: root.mobile ? 0px : 22px;
         Rectangle {
-            border-radius: 18px;
+            border-radius: root.mobile ? 0px : 18px;
             background: root.tint.accent.with-alpha(0.08 + 0.12 * root.breath);
         }
         ring-keys := FocusScope {
+            y: root.inset-top;
+            height: parent.height - root.inset-top - root.inset-bottom;
             key-pressed(e) => {
+                // Android's Back snoozes, as Escape does (never leaves it silently ringing).
+                if (root.mobile && e.text == Key.Back) { return root.key("snooze") ? accept : accept; }
                 if (!root.armed) { return accept; }
                 if (e.text == Key.Return) { return root.key("dismiss") ? accept : reject; }
                 if (e.text == Key.Escape || e.text.to-lowercase() == "s") { return root.key("snooze") ? accept : reject; }
@@ -143,9 +157,9 @@ export component RingWindow inherits Window {
             }
             MoveHandle { window-width: root.width; window-height: root.height; move-by(dx, dy, first) => { root.move-by(dx, dy, first); } }
             VerticalLayout {
-                padding: 16px;
+                padding: root.mobile ? 24px : 16px;
                 spacing: 10px;
-                HorizontalLayout {
+                if !root.mobile: HorizontalLayout {
                     spacing: 14px;
                     ClockFace {
                         width: 84px;
@@ -171,6 +185,34 @@ export component RingWindow inherits Window {
                         if root.late != "": Text { text: root.late; color: Look.mark; font-size: 12px; }
                     }
                 }
+                // A phone: the whole screen rings, face large in the middle.
+                if root.mobile: VerticalLayout {
+                    alignment: center;
+                    spacing: 12px;
+                    vertical-stretch: 1;
+                    HorizontalLayout {
+                        alignment: center;
+                        ClockFace {
+                            width: min(240px, root.width - 96px);
+                            tint: root.tint;
+                            hours: root.hours;
+                            minutes: root.minutes;
+                            show-seconds: false;
+                        }
+                    }
+                    Text {
+                        text: root.items.length > 0 ? root.items[0].title : "";
+                        color: Look.fg;
+                        font-size: 28px;
+                        font-weight: 600;
+                        horizontal-alignment: center;
+                        wrap: word-wrap;
+                        max-lines: 3;
+                        overflow: elide;
+                    }
+                    Text { text: root.items.length > 0 ? root.items[0].when : ""; color: Look.fg.with-alpha(0.75); font-size: 18px; horizontal-alignment: center; }
+                    if root.late != "": Text { text: root.late; color: Look.mark; font-size: 15px; horizontal-alignment: center; }
+                }
                 if root.items.length > 0 && root.items[0].note != "": Text {
                     text: root.items[0].note;
                     color: Look.fg.with-alpha(0.8);
@@ -179,7 +221,7 @@ export component RingWindow inherits Window {
                     max-lines: 2;
                     overflow: elide;
                 }
-                Rectangle { vertical-stretch: 1; }
+                if !root.mobile: Rectangle { vertical-stretch: 1; }
                 // The rest, folded.
                 if root.items.length > 1: Rectangle {
                     height: 26px;
@@ -223,20 +265,24 @@ export component RingWindow inherits Window {
                 }
                 HorizontalLayout {
                     spacing: 8px;
-                    height: 44px;
+                    height: root.mobile ? 60px : 44px;
                     if root.items.length > 0 && root.items[0].can-open: RingButton {
+                        big: root.mobile;
                         text: @tr("Open");
                         clicked => { root.act("open", root.items[0].key); }
                     }
                     if root.items.length > 0 && root.items[0].can-done: RingButton {
+                        big: root.mobile;
                         text: @tr("Done");
                         clicked => { root.act("done", root.items[0].key); }
                     }
                     RingButton {
+                        big: root.mobile;
                         text: @tr("Snooze");
                         clicked => { root.act("snooze", root.items.length > 0 ? root.items[0].key : ""); }
                     }
                     RingButton {
+                        big: root.mobile;
                         text: @tr("Dismiss");
                         strong: true;
                         accent: root.tint.accent;
@@ -249,6 +295,11 @@ export component RingWindow inherits Window {
 }
 
 export component ClockWindow inherits Window {
+    // The phone build (mobile/clock): one full screen, edge to edge.
+    in property <bool> mobile;
+    property <length> keyboard-room: self.virtual-keyboard-size.height > 0 ? max(0px, self.height - self.virtual-keyboard-position.y) : 0px;
+    property <length> inset-top: mobile ? self.safe-area-insets.top : 0px;
+    property <length> inset-bottom: mobile ? max(self.safe-area-insets.bottom, keyboard-room) : 0px;
     default-font-family: "Noto Sans";
     icon: @image-url("icon.png");
     title: "Glasslet Clock";
@@ -396,10 +447,23 @@ export component ClockWindow inherits Window {
 
     GlassPanel {
         tint: root.tint;
-        glass-alpha: root.glass-alpha;
+        glass-alpha: root.mobile ? 1 : root.glass-alpha;
+        border-radius: root.mobile ? 0px : 22px;
 
         keys := FocusScope {
+            y: root.inset-top;
+            height: parent.height - root.inset-top - root.inset-bottom;
             capture-key-pressed(e) => {
+                // Android's Back: what Escape closes; with nothing open the app goes.
+                if (root.mobile && e.text == Key.Back) {
+                    if (root.menu-open) { root.menu-open = false; keys.focus(); return accept; }
+                    if (root.popup-open) { root.popup-open = false; keys.focus(); return accept; }
+                    if (root.glass-open) { root.glass-open = false; keys.focus(); return accept; }
+                    if (root.sheet != "") { root.sheet-done(false); keys.focus(); return accept; }
+                    if (root.page != "") { root.page = ""; keys.focus(); return accept; }
+                    if (!keys.has-focus) { keys.focus(); return accept; }
+                    return root.key("unselect") ? accept : reject;
+                }
                 if (e.modifiers.alt && !e.modifiers.control && e.text.to-lowercase() == "d") { root.key("look"); return accept; }
                 reject
             }
@@ -489,7 +553,7 @@ export component ClockWindow inherits Window {
                         Icon { x: 3px; y: 3px; width: 18px; height: 18px; d: Icons.add; fill: Look.fg.with-alpha(0.902); }
                     }
                     WindowButton {
-                        spoken: @tr("Color and opacity");
+                        spoken: root.mobile ? @tr("Color") : @tr("Color and opacity");
                         lit: root.glass-open;
                         accent: root.tint.accent;
                         clicked => {
@@ -501,15 +565,16 @@ export component ClockWindow inherits Window {
                         }
                         Icon { x: 4px; y: 4px; width: 16px; height: 16px; d: Icons.palette; fill: Look.lift(root.tint.accent, 0.3); }
                     }
-                    WindowButton {
+                    // Always on top, minimize and close: window things, not on a phone.
+                    if !root.mobile: WindowButton {
                         spoken: root.on-top ? UiTxt.on-top-on : UiTxt.on-top-off;
                         lit: root.on-top;
                         accent: root.tint.accent;
                         clicked => { root.dismiss-popups(); root.header("pin"); }
                         Icon { x: 4px; y: 4px; width: 16px; height: 16px; d: Icons.pin; fill: root.on-top ? Look.ink(root.tint.accent) : Look.fg.with-alpha(0.7); }
                     }
-                    WindowButton { text: "–"; spoken: UiTxt.minimize; accent: root.tint.accent; clicked => { root.dismiss-popups(); root.header("minimize"); } }
-                    WindowButton {
+                    if !root.mobile: WindowButton { text: "–"; spoken: UiTxt.minimize; accent: root.tint.accent; clicked => { root.dismiss-popups(); root.header("minimize"); } }
+                    if !root.mobile: WindowButton {
                         spoken: UiTxt.close;
                         danger: true;
                         accent: root.tint.accent;
@@ -1297,6 +1362,8 @@ export component ClockWindow inherits Window {
                 names: root.tint-names;
                 pick: root.tint-pick;
                 glass-alpha <=> root.glass-alpha;
+                // The phone window is opaque.
+                no-alpha: root.mobile;
                 chose(i) => { root.colour-chosen(i); }
                 alpha-chosen(a) => { root.alpha-chosen(a); }
             }
@@ -1308,7 +1375,16 @@ export component ClockWindow inherits Window {
                 open: root.menu-open;
                 current: "";
                 hi <=> root.menu-hi;
-                items: [
+                // A phone: no Quit (Android ends apps), no key hints.
+                items: root.mobile ? [
+                    { id: "add", icon: Icons.add, label: @tr("New alarm"), key: "" },
+                    { id: "timer", icon: ClockIcons.timer, label: @tr("New timer"), key: "" },
+                    { id: "sw", icon: ClockIcons.stopwatch, label: @tr("New stopwatch"), key: "" },
+                    { id: "city", icon: ClockIcons.world, label: @tr("Add a world clock"), key: "" },
+                    { id: "trash", icon: Icons.delete, label: @tr("Trash"), key: "", group: true },
+                    { id: "settings", icon: Icons.settings, label: @tr("Settings"), key: "" },
+                    { id: "help", icon: Icons.help, label: @tr("Help"), key: "" },
+                ] : [
                     { id: "add", icon: Icons.add, label: @tr("New alarm"), key: "N" },
                     { id: "timer", icon: ClockIcons.timer, label: @tr("New timer"), key: "" },
                     { id: "sw", icon: ClockIcons.stopwatch, label: @tr("New stopwatch"), key: "" },

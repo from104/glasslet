@@ -24,7 +24,7 @@ impl Player {
 
     /// Start ringing `name` at `volume` (0–100); keeps ringing until stop.
     pub fn start(&mut self, dir: &Path, name: &str, volume: u8) {
-        self.stop();
+        self.halt(false);
         self.round = 0;
         if self.silent {
             return;
@@ -39,7 +39,8 @@ impl Player {
 
     /// Call often: plays the next round when one ended.
     pub fn tick(&mut self) {
-        if self.file.is_none() {
+        // Android's player loops and grows louder by itself.
+        if cfg!(target_os = "android") || self.file.is_none() {
             return;
         }
         let done = match self.child.as_mut() {
@@ -56,7 +57,15 @@ impl Player {
         let Some(f) = self.file.clone() else { return };
         // Grows over the first rounds (each about 3 s).
         let gain = (0.35 + 0.65 * (self.round as f32 / 8.0)).min(1.0);
-        self.child = spawn(&f, gain);
+        #[cfg(target_os = "android")]
+        {
+            let _ = gain;
+            glasslet_mobile_shell::java::play_sound(&f.to_string_lossy(), true);
+        }
+        #[cfg(not(target_os = "android"))]
+        {
+            self.child = spawn(&f, gain);
+        }
     }
 
     pub fn ringing(&self) -> bool {
@@ -64,23 +73,36 @@ impl Player {
     }
 
     pub fn stop(&mut self) {
+        self.halt(true);
+    }
+
+    /// `done`: the ringing ends (on a phone its alarm notice goes too).
+    fn halt(&mut self, done: bool) {
+        let _ = done;
         if let Some(mut c) = self.child.take() {
             let _ = c.kill();
             let _ = c.wait();
         }
+        #[cfg(target_os = "android")]
+        glasslet_mobile_shell::java::stop_sound(done);
         self.file = None;
     }
 
     /// Play `name` once (the settings' "Try").
     pub fn preview(&mut self, dir: &Path, name: &str, volume: u8) {
-        self.stop();
+        self.halt(false);
         if self.silent {
             return;
         }
         let f = dir.join(format!("try-{name}.wav"));
         let _ = std::fs::create_dir_all(dir);
         if std::fs::write(&f, wav(name, volume)).is_ok() {
-            self.child = spawn(&f, 1.0);
+            #[cfg(target_os = "android")]
+            glasslet_mobile_shell::java::play_sound(&f.to_string_lossy(), false);
+            #[cfg(not(target_os = "android"))]
+            {
+                self.child = spawn(&f, 1.0);
+            }
         }
     }
 }
@@ -91,7 +113,7 @@ impl Drop for Player {
     }
 }
 
-#[cfg(all(unix, not(target_os = "macos")))]
+#[cfg(all(unix, not(any(target_os = "macos", target_os = "android"))))]
 fn spawn(f: &Path, gain: f32) -> Option<Child> {
     use std::process::{Command, Stdio};
     // PipeWire, then PulseAudio, then ALSA.
@@ -112,7 +134,7 @@ fn spawn(f: &Path, _gain: f32) -> Option<Child> {
     std::process::Command::new("powershell").args(["-NoProfile", "-Command", &script]).creation_flags(CREATE_NO_WINDOW).spawn().ok()
 }
 
-#[cfg(not(any(windows, all(unix, not(target_os = "macos")))))]
+#[cfg(not(any(windows, target_os = "android", all(unix, not(target_os = "macos")))))]
 fn spawn(f: &Path, _gain: f32) -> Option<Child> {
     std::process::Command::new("afplay").arg(f).spawn().ok()
 }

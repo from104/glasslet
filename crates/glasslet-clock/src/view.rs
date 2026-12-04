@@ -55,7 +55,7 @@ pub fn setup(app: &Shared) {
         a.ui.window().set_size(slint::LogicalSize::new(w as f32, h as f32));
     }
     if let Some((x, y)) = a.settings.pos {
-        glasslet_shell::window::restore_position(a.ui.window(), (x, y));
+        crate::platform::window::restore_position(a.ui.window(), (x, y));
     }
 }
 

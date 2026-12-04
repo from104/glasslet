@@ -1,0 +1,146 @@
+package io.github.from104.glasslet;
+
+import android.app.AlarmManager;
+import android.app.Notification;
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
+import android.app.PendingIntent;
+import android.content.Context;
+import android.content.Intent;
+import android.content.SharedPreferences;
+import android.media.AudioAttributes;
+import android.media.RingtoneManager;
+import android.net.Uri;
+
+/**
+ * Alarms that ring while the app is closed (Glasslet Clock). The app hands
+ * over its next fire times; AlarmManager wakes AlarmReceiver at each, which
+ * posts an alarm notification: it sounds (insistent, alarm volume) and opens
+ * the app over the lock screen, where the app's own ring takes over.
+ * The list is kept for BootReceiver (alarms do not survive a reboot).
+ */
+public final class Alarms {
+    private Alarms() {}
+
+    static final String PREFS = "glasslet_alarms";
+    static final String CHANNEL = "alarms";
+    /** The same notice without sound: the app itself rings. */
+    static final String QUIET = "alarms_quiet";
+    private static String shown;
+    static final int NOTICE_ID = 7001;
+    private static final int CODE_BASE = 1000;
+
+    /** The next fire times (wall clock ms) with their titles; replaces the last list. */
+    public static void schedule(Context c, long[] at, String[] titles) {
+        SharedPreferences p = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+        cancelAll(c, p.getInt("n", 0));
+        StringBuilder times = new StringBuilder();
+        StringBuilder names = new StringBuilder();
+        for (int i = 0; i < at.length; i++) {
+            set(c, i, at[i], titles[i]);
+            if (i > 0) { times.append(','); names.append('\u001f'); }
+            times.append(at[i]);
+            names.append(titles[i]);
+        }
+        p.edit().putInt("n", at.length).putString("at", times.toString()).putString("titles", names.toString()).apply();
+    }
+
+    /** After a reboot or an update: the kept list again (future times only). */
+    static void restore(Context c) {
+        SharedPreferences p = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+        String times = p.getString("at", "");
+        String names = p.getString("titles", "");
+        if (times.isEmpty()) return;
+        String[] t = times.split(",");
+        String[] n = names.split("\u001f", -1);
+        long now = System.currentTimeMillis();
+        for (int i = 0; i < t.length; i++) {
+            long at = Long.parseLong(t[i]);
+            if (at > now) set(c, i, at, i < n.length ? n[i] : "");
+        }
+    }
+
+    private static PendingIntent fire(Context c, int i, String title) {
+        Intent in = new Intent(c, AlarmReceiver.class).putExtra("title", title);
+        return PendingIntent.getBroadcast(c, CODE_BASE + i, in, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+    }
+
+    static PendingIntent open(Context c) {
+        Intent in = c.getPackageManager().getLaunchIntentForPackage(c.getPackageName());
+        if (in == null) in = new Intent();
+        in.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+        return PendingIntent.getActivity(c, 0, in, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+    }
+
+    private static void set(Context c, int i, long at, String title) {
+        AlarmManager am = (AlarmManager) c.getSystemService(Context.ALARM_SERVICE);
+        if (am == null) return;
+        PendingIntent pi = fire(c, i, title);
+        try {
+            if (am.canScheduleExactAlarms()) {
+                am.setAlarmClock(new AlarmManager.AlarmClockInfo(at, open(c)), pi);
+            } else {
+                am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pi);
+            }
+        } catch (SecurityException e) {
+            am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pi);
+        }
+    }
+
+    private static void cancelAll(Context c, int n) {
+        AlarmManager am = (AlarmManager) c.getSystemService(Context.ALARM_SERVICE);
+        if (am == null) return;
+        for (int i = 0; i < Math.max(n, 16); i++) am.cancel(fire(c, i, ""));
+    }
+
+    /** Post the ringing notice (from AlarmReceiver). Sounds unless the app rings already. */
+    static void ring(Context c, String title) {
+        post(c, title, !Helper.ringing());
+    }
+
+    private static void post(Context c, String title, boolean loud) {
+        NotificationManager nm = (NotificationManager) c.getSystemService(Context.NOTIFICATION_SERVICE);
+        if (nm == null) return;
+        if (nm.getNotificationChannel(CHANNEL) == null) {
+            NotificationChannel ch = new NotificationChannel(CHANNEL, "Alarms", NotificationManager.IMPORTANCE_HIGH);
+            ch.setSound(RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM), new AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_ALARM)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build());
+            ch.enableVibration(true);
+            ch.setBypassDnd(true);
+            ch.setLockscreenVisibility(Notification.VISIBILITY_PUBLIC);
+            nm.createNotificationChannel(ch);
+        }
+        if (nm.getNotificationChannel(QUIET) == null) {
+            NotificationChannel ch = new NotificationChannel(QUIET, "Ringing alarm", NotificationManager.IMPORTANCE_HIGH);
+            ch.setSound(null, null);
+            ch.enableVibration(false);
+            ch.setLockscreenVisibility(Notification.VISIBILITY_PUBLIC);
+            nm.createNotificationChannel(ch);
+        }
+        shown = title == null || title.isEmpty() ? "Alarm" : title;
+        Notification n = new Notification.Builder(c, loud ? CHANNEL : QUIET)
+                .setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
+                .setContentTitle(shown)
+                .setCategory(Notification.CATEGORY_ALARM)
+                .setVisibility(Notification.VISIBILITY_PUBLIC)
+                .setFullScreenIntent(open(c), true)
+                .setContentIntent(open(c))
+                .setOngoing(true)
+                .build();
+        if (loud) n.flags |= Notification.FLAG_INSISTENT;
+        nm.notify(NOTICE_ID, n);
+    }
+
+    /** The app rings now: a sounding notice goes quiet (it stays, to bring the app up). */
+    static void quiet(Context c) {
+        if (shown != null) post(c, shown, false);
+    }
+
+    /** The ringing stopped in the app: its notice goes. */
+    static void clear(Context c) {
+        shown = null;
+        NotificationManager nm = (NotificationManager) c.getSystemService(Context.NOTIFICATION_SERVICE);
+        if (nm != null) nm.cancel(NOTICE_ID);
+    }
+}

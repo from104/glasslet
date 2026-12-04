@@ -44,7 +44,7 @@ fn add(app: &Shared, r: Ringing) {
         if !a.scratch {
             let tx = a.notes.0.clone();
             let when = zone::parts(r.at, &zone::zone(""));
-            glasslet_shell::desktop::notify(
+            crate::platform::desktop::notify(
                 "Glasslet Clock",
                 APP_ID,
                 &r.title,
@@ -103,7 +103,7 @@ pub fn alarm_fired(app: &Shared, f: Fire, now: i64) {
         let msg = tf("Missed alarm: {} {}", &[&fmt::clock(p.h, p.m, a.settings.h24, a.lang), &title]);
         a.toast(&msg, 1, "");
         if !a.scratch {
-            glasslet_shell::desktop::notify("Glasslet Clock", APP_ID, t("Missed alarm"), &msg, &[], &key, None);
+            crate::platform::desktop::notify("Glasslet Clock", APP_ID, t("Missed alarm"), &msg, &[], &key, None);
         }
         drop(a);
         view::refresh_alarms(app);
@@ -240,7 +240,7 @@ pub fn act(app: &Shared, what: &str, key: &str) {
         a.ringing.remove(i)
     };
     // Answered here: its desktop notification goes too.
-    glasslet_shell::desktop::close(&r.key);
+    crate::platform::desktop::close(&r.key);
     let mut todo_done: Option<(String, Option<String>)> = None;
     {
         let mut a = app.borrow_mut();
@@ -320,7 +320,24 @@ pub fn act(app: &Shared, what: &str, key: &str) {
 }
 
 /// Once a second: the sound's next round, the ten-minute stop.
+/// A phone: the ring fills the one window (its size is known only once the
+/// app's surface is up, maybe after the ring started).
+fn fit_phone(r: &RingWindow) {
+    if !crate::platform::MOBILE {
+        return;
+    }
+    let w = r.window();
+    let s = w.size().to_logical(w.scale_factor());
+    if s.width > 0.0 && s.height > 0.0 && (s.width != r.get_phone_width() || s.height != r.get_phone_height()) {
+        r.set_phone_width(s.width);
+        r.set_phone_height(s.height);
+    }
+}
+
 pub fn beat(app: &Shared) {
+    if let Some(r) = app.borrow().ring_ui.as_ref() {
+        fit_phone(r);
+    }
     let stop = {
         let mut a = app.borrow_mut();
         a.player.tick();
@@ -338,7 +355,13 @@ pub fn beat(app: &Shared) {
 fn show_ring(app: &Shared) {
     let empty = app.borrow().ringing.is_empty();
     if empty {
-        if let Some(r) = app.borrow_mut().ring_ui.take() {
+        let r = app.borrow_mut().ring_ui.take();
+        if let Some(r) = r {
+            // A phone has one window: the clock comes back in its place.
+            if crate::platform::MOBILE {
+                let ui = app.borrow().ui.clone_strong();
+                let _ = ui.show();
+            }
             let _ = r.hide();
         }
         return;
@@ -346,6 +369,8 @@ fn show_ring(app: &Shared) {
     let made = app.borrow().ring_ui.is_some();
     if !made {
         let Ok(r) = RingWindow::new() else { return };
+        r.set_mobile(crate::platform::MOBILE);
+        fit_phone(&r);
         ui_words(r.global::<UiTxt>());
         look_into(r.global::<Look>());
         let all: Vec<Tint> = r.global::<Tints>().get_all().iter().collect();

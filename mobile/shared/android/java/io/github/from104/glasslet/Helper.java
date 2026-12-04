@@ -9,6 +9,11 @@ import android.content.pm.ActivityInfo;
 import android.net.Uri;
 import android.view.HapticFeedbackConstants;
 import android.view.WindowInsetsController;
+import android.media.AudioAttributes;
+import android.media.MediaPlayer;
+import android.os.Handler;
+import android.os.Looper;
+import android.content.pm.PackageManager;
 
 /** Java calls the Glasslet Android apps make from Rust (glasslet-mobile-shell java.rs). */
 public final class Helper {
@@ -82,6 +87,94 @@ public final class Helper {
                     | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
             c.setSystemBarsAppearance(light ? mask : 0, mask);
         });
+    }
+
+    // ---- Alarm sound: the app's own ring (alarm volume, growing louder).
+    private static MediaPlayer player;
+    private static final Handler ui = new Handler(Looper.getMainLooper());
+    private static float gain;
+
+    /** Ring `path` (a WAV the app made) in a loop until stopSound; or once. */
+    public static void playSound(Activity a, String path, boolean loop) {
+        onUi(a, () -> {
+            stopNow();
+            MediaPlayer m = new MediaPlayer();
+            try {
+                m.setAudioAttributes(new AudioAttributes.Builder()
+                        .setUsage(AudioAttributes.USAGE_ALARM)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build());
+                m.setDataSource(path);
+                m.setLooping(loop);
+                m.prepare();
+                gain = loop ? 0.35f : 1f;
+                m.setVolume(gain, gain);
+                m.start();
+                player = m;
+                if (loop) {
+                    // The app is on screen: its notice goes; else it stays, silent, to bring the app up.
+                    if (a.hasWindowFocus()) Alarms.clear(a.getApplicationContext());
+                    else {
+                        Alarms.quiet(a.getApplicationContext());
+                        // Just opened from the notice: focus comes a moment later.
+                        ui.postDelayed(() -> {
+                            if (player != null && a.hasWindowFocus()) Alarms.clear(a.getApplicationContext());
+                        }, 1500);
+                    }
+                    // Over the lock screen only while it rings.
+                    a.setShowWhenLocked(true);
+                    a.setTurnScreenOn(true);
+                }
+                if (loop) ui.postDelayed(Helper::louder, 3000);
+            } catch (Exception e) {
+                m.release();
+            }
+        });
+    }
+
+    private static void louder() {
+        if (player == null) return;
+        gain = Math.min(1f, gain + 0.08f);
+        try { player.setVolume(gain, gain); } catch (Exception ignored) {}
+        if (gain < 1f) ui.postDelayed(Helper::louder, 3000);
+    }
+
+    private static void stopNow() {
+        ui.removeCallbacksAndMessages(null);
+        if (player != null) {
+            try { player.stop(); } catch (Exception ignored) {}
+            player.release();
+            player = null;
+        }
+    }
+
+    /** Stop ringing; `done` also takes the alarm notice away. */
+    public static void stopSound(Activity a, boolean done) {
+        onUi(a, () -> {
+            stopNow();
+            if (done) {
+                Alarms.clear(a.getApplicationContext());
+                a.setShowWhenLocked(false);
+                a.setTurnScreenOn(false);
+            }
+        });
+    }
+
+    static boolean ringing() {
+        return player != null && player.isLooping();
+    }
+
+    /** Android 13+: ask once for notifications (alarms ring through one). */
+    public static void askNotifications(Activity a) {
+        onUi(a, () -> {
+            if (android.os.Build.VERSION.SDK_INT >= 33
+                    && a.checkSelfPermission("android.permission.POST_NOTIFICATIONS") != PackageManager.PERMISSION_GRANTED) {
+                a.requestPermissions(new String[] {"android.permission.POST_NOTIFICATIONS"}, 7);
+            }
+        });
+    }
+
+    public static void scheduleAlarms(Activity a, long[] at, String[] titles) {
+        try { Alarms.schedule(a.getApplicationContext(), at, titles); } catch (Exception ignored) {}
     }
 
     /** The phone's dark theme, as now (the native config is not refreshed). */

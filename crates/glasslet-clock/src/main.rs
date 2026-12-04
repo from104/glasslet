@@ -5,10 +5,12 @@
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
 mod menus;
+mod platform;
 mod ring;
 mod sheet;
 mod sound;
 mod todo;
+#[cfg_attr(target_os = "android", path = "update_off.rs")]
 mod update;
 mod view;
 
@@ -22,7 +24,7 @@ use glasslet_clock_core::settings::Settings;
 use glasslet_clock_core::store::{self, Alarms, Other, Paths, Snooze, State};
 use glasslet_clock_core::timers::{Stopwatch, Timer};
 use glasslet_clock_core::{cmd, zone};
-use glasslet_shell::drag::Mover;
+use crate::platform::drag::Mover;
 use glasslet_shell::reminders::{self, Ack};
 use slint::{ComponentHandle, ModelRc, VecModel};
 use std::cell::RefCell;
@@ -89,7 +91,7 @@ pub struct App {
     pub ringing: Vec<ring::Ringing>,
     pub ring_since: Option<Instant>,
     pub player: sound::Player,
-    pub notes: (std::sync::mpsc::Sender<glasslet_shell::desktop::Answer>, std::sync::mpsc::Receiver<glasslet_shell::desktop::Answer>),
+    pub notes: (std::sync::mpsc::Sender<crate::platform::desktop::Answer>, std::sync::mpsc::Receiver<crate::platform::desktop::Answer>),
 
     /// The steady clock: wall time at start plus a monotonic count, for
     /// timers and stopwatches (a change of the system time does not move them).
@@ -242,25 +244,25 @@ pub fn ui_words(g: UiTxt<'_>) {
 }
 
 pub fn look_into(g: Look<'_>) {
-    let (mode, light) = glasslet_shell::look::current();
+    let (mode, light) = crate::platform::look::current();
     g.set_mode(mode);
     g.set_system_light(light);
-    g.set_system_reduce_motion(glasslet_shell::look::reduce_motion());
+    g.set_system_reduce_motion(crate::platform::look::reduce_motion());
 }
 
 /// The window's requests once it exists (KDE blur, no blink on resize), as
 /// Memo's windows.
 pub fn after_show<C: ComponentHandle + 'static>(ui: &C) {
     let w = ui.window();
-    glasslet_shell::window::kde_blur_behind(w);
-    glasslet_shell::window::x11_keep_contents(w);
+    crate::platform::window::kde_blur_behind(w);
+    crate::platform::window::x11_keep_contents(w);
 }
 
 /// Sticky keys reach Slint (UX §3) through the shell's window hook, which
 /// also tells when the window loses the keys.
 pub fn wire_os_modifiers<C: ComponentHandle>(ui: &C, on_blur: impl Fn() + 'static) {
-    glasslet_shell::native::on_event(ui.window(), move |_, ev| {
-        if *ev == glasslet_shell::native::Event::Focused(false) {
+    crate::platform::native::on_event(ui.window(), move |_, ev| {
+        if *ev == crate::platform::native::Event::Focused(false) {
             on_blur();
         }
         false
@@ -268,7 +270,7 @@ pub fn wire_os_modifiers<C: ComponentHandle>(ui: &C, on_blur: impl Fn() + 'stati
 }
 
 pub fn apply_on_top(w: &slint::Window, on: bool) {
-    glasslet_shell::native::set_on_top(w, on);
+    crate::platform::native::set_on_top(w, on);
 }
 
 /// Show the main window and bring it forward.
@@ -283,7 +285,7 @@ pub fn show(app: &Shared, tab: Option<i32>) {
         // Created there (no jump from the system's place); checked against
         // the monitors once it shows.
         if let Some(p) = pos {
-            glasslet_shell::window::restore_position(ui.window(), p);
+            crate::platform::window::restore_position(ui.window(), p);
         }
         let _ = ui.show();
         let weak = ui.as_weak();
@@ -292,13 +294,13 @@ pub fn show(app: &Shared, tab: Option<i32>) {
                 after_show(&ui);
                 apply_on_top(ui.window(), on_top);
                 if let Some(p) = pos {
-                    glasslet_shell::window::restore_position(ui.window(), p);
+                    crate::platform::window::restore_position(ui.window(), p);
                 }
             }
         });
     }
     ui.window().set_minimized(false);
-    glasslet_shell::native::focus(ui.window());
+    crate::platform::native::focus(ui.window());
     view::refresh_all(app);
     ui.invoke_focus_keys();
 }
@@ -340,7 +342,7 @@ pub fn remember_geometry(app: &Shared) {
     if !a.ui.window().is_visible() {
         return;
     }
-    let ((w, h), pos) = glasslet_shell::window::geometry(a.ui.window());
+    let ((w, h), pos) = crate::platform::window::geometry(a.ui.window());
     let size = Some((w, h));
     if a.settings.size != size || (pos.is_some() && a.settings.pos != pos) {
         a.settings.size = size;
@@ -352,6 +354,51 @@ pub fn remember_geometry(app: &Shared) {
 }
 
 // ---------------------------------------------------------------- the beat
+
+/// A phone kills a closed app: what is to ring next goes to AlarmManager
+/// (mobile/shared Alarms.java), which rings through a notice and brings the
+/// app up; the app then rings as on the desktop (late, within late_min).
+/// Sent only when the list changes.
+#[cfg(target_os = "android")]
+fn phone_alarms(app: &Shared, now: i64) {
+    thread_local!(static SENT: RefCell<Option<Vec<(i64, String)>>> = const { RefCell::new(None) });
+    let list = {
+        let a = app.borrow();
+        let steady = a.steady();
+        let mut list: Vec<(i64, String)> = Vec::new();
+        if a.settings.ring_here {
+            for (at, id) in a.sched.all().iter().take(12) {
+                let title = a.alarms.get(id).map(|x| x.label.clone()).filter(|l| !l.is_empty()).unwrap_or_else(|| t("Alarm").to_string());
+                list.push((*at, title));
+            }
+        }
+        for tm in &a.state.timers {
+            if let Some(end) = tm.ends_at {
+                let title = if tm.label.is_empty() { t("Timer").to_string() } else { tm.label.clone() };
+                list.push((now + (end - steady), title));
+            }
+        }
+        for s in &a.state.snoozes {
+            list.push((s.until, s.title.clone()));
+        }
+        list.retain(|(at, _)| *at > now);
+        list.sort_by_key(|x| x.0);
+        list.truncate(16);
+        list
+    };
+    let changed = SENT.with(|s| {
+        let mut s = s.borrow_mut();
+        // A second's drift of a timer's end is no change.
+        let same = s.as_ref().is_some_and(|old| old.len() == list.len() && old.iter().zip(&list).all(|(a, b)| (a.0 - b.0).abs() < 2_000 && a.1 == b.1));
+        if !same {
+            *s = Some(list.clone());
+        }
+        !same
+    });
+    if changed {
+        glasslet_mobile_shell::java::schedule_alarms(&list);
+    }
+}
 
 /// Once a second: alarms, timers, snoozes, the inbox, files changed outside.
 fn beat(app: &Shared) {
@@ -410,9 +457,11 @@ fn beat(app: &Shared) {
     for tm in ended {
         ring::timer_ended(app, &tm, now);
     }
+    #[cfg(target_os = "android")]
+    phone_alarms(app, now);
 
     // Desktop notification buttons.
-    let answers: Vec<glasslet_shell::desktop::Answer> = app.borrow().notes.1.try_iter().collect();
+    let answers: Vec<crate::platform::desktop::Answer> = app.borrow().notes.1.try_iter().collect();
     for ans in answers {
         match ans.action.as_str() {
             "snooze" => ring::act(app, "snooze", &ans.tag),
@@ -744,6 +793,7 @@ fn args_command(args: &[String]) -> String {
     cmd::show(&tab)
 }
 
+#[cfg(not(target_os = "android"))]
 fn main() -> Result<(), slint::PlatformError> {
     let args: Vec<String> = std::env::args().collect();
     if args.iter().any(|a| a == "--help" || a == "-h") {
@@ -751,6 +801,30 @@ fn main() -> Result<(), slint::PlatformError> {
         return Ok(());
     }
     glasslet_shell::choose_display_server();
+    start(args)
+}
+
+/// The phone build's entry (mobile/clock builds this file as its library).
+#[cfg(target_os = "android")]
+#[unsafe(no_mangle)]
+fn android_main(android: slint::android::AndroidApp) {
+    android_logger::init_once(android_logger::Config::default().with_max_level(log::LevelFilter::Info).with_tag("glasslet-clock"));
+    glasslet_mobile_shell::init(&android);
+    if let Err(e) = slint::android::init(android) {
+        log::error!("clock: {e}");
+        return;
+    }
+    glasslet_mobile_shell::hangul_font::ensure();
+    glasslet_mobile_shell::java::portrait_on_phones();
+    glasslet_mobile_shell::java::ask_notifications();
+    let _theme = glasslet_mobile_shell::look::follow_system();
+    if let Err(e) = start(Vec::new()) {
+        log::error!("clock: {e}");
+    }
+    glasslet_mobile_shell::finish();
+}
+
+fn start(args: Vec<String>) -> Result<(), slint::PlatformError> {
     let Some(paths) = Paths::new(None, None) else {
         eprintln!("glasslet-clock: no home folder");
         return Ok(());
@@ -758,9 +832,11 @@ fn main() -> Result<(), slint::PlatformError> {
     // The renderer first: when OpenGL fails it starts this program again
     // with the software one and waits, so the lock must not be held yet
     // (the second copy would see it taken and end at once).
-    glasslet_shell::window::select_renderer();
+    crate::platform::window::select_renderer();
     // One Clock per PC: a second start hands over its request and ends.
-    let _lock = match glasslet_shell::instance::acquire(&paths.state) {
+    // Android runs one activity itself; a lock left by the last run (Back
+    // keeps the process) would only end this one.
+    let _lock = match if platform::MOBILE { Ok(None) } else { glasslet_shell::instance::acquire(&paths.state) } {
         Ok(l) => l,
         Err(glasslet_shell::instance::Busy) => {
             let _ = glasslet_shell::instance::send(&paths.state, &args_command(&args));
@@ -768,14 +844,17 @@ fn main() -> Result<(), slint::PlatformError> {
         }
     };
     let background = args.iter().any(|a| a == "--background" || a == "--autostart");
-    let scratch = glasslet_shell::paths::is_scratch();
+    // A phone sets GLASSLET_CONFIG_DIR to its private folder: that is the real one.
+    let scratch = !platform::MOBILE && glasslet_shell::paths::is_scratch();
 
     let settings = Settings::load(&paths);
     let settings_mtime = glasslet_shell::paths::mtime(&paths.settings());
     let first_run = !paths.settings().exists();
     let lang = set_language(&settings.lang);
     let ui = ClockWindow::new()?;
+    #[cfg(not(target_os = "android"))]
     slint::set_xdg_app_id(APP_ID)?;
+    ui.set_mobile(platform::MOBILE);
     // Slint's words: after the first window exists.
     let _ = slint::select_bundled_translation(lang);
     ui_words(ui.global::<UiTxt>());
@@ -797,7 +876,7 @@ fn main() -> Result<(), slint::PlatformError> {
     let acks = reminders::load_acks(&paths.reminders, &device);
     let world = store::load_cities(&paths);
     let presets = store::load_presets(&paths);
-    let has_tray = !scratch && glasslet_shell::desktop::tray_host() || std::env::var_os("GLASSLET_CLOCK_TRAY").is_some();
+    let has_tray = !scratch && crate::platform::desktop::tray_host() || std::env::var_os("GLASSLET_CLOCK_TRAY").is_some();
     let silent = scratch && std::env::var_os("GLASSLET_CLOCK_SOUND").is_none();
     let timer_sel = state.timers.first().map(|t| t.id.clone());
     let sw_sel = state.stopwatches.first().map(|s| s.id.clone());
@@ -853,6 +932,19 @@ fn main() -> Result<(), slint::PlatformError> {
         scratch,
         first_tick: true,
     }));
+    // A phone may kill the app once it leaves the screen: save then.
+    #[cfg(target_os = "android")]
+    glasslet_mobile_shell::on_leave({
+        let weak = Rc::downgrade(&app);
+        move || {
+            if let Some(app) = weak.upgrade()
+                && let Ok(mut a) = app.try_borrow_mut()
+            {
+                a.state.last_check = glasslet_shell::time::now_ms();
+                a.save_state();
+            }
+        }
+    });
     let seen = glasslet_shell::paths::mtime(&reminders::file(&app.borrow().paths.reminders, "clock"));
     app.borrow_mut().alarms_seen = seen;
 
@@ -870,14 +962,14 @@ fn main() -> Result<(), slint::PlatformError> {
     }
     if first_run {
         let mut a = app.borrow_mut();
-        if !a.scratch {
+        if !a.scratch && !platform::MOBILE {
             menus::autostart(a.settings.autostart);
         }
         a.save_settings();
     }
 
     // Light or dark: Clock's own mode and the desktop's, on every window.
-    glasslet_shell::look::follow("clock", {
+    crate::platform::look::follow("clock", {
         let app = app.clone();
         move |_, _| {
             let a = app.borrow();
@@ -975,7 +1067,7 @@ fn main() -> Result<(), slint::PlatformError> {
 
 /// A clock that never jumps with the system time and keeps counting while
 /// the PC sleeps (a timer set before a suspend ends on time after it).
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "android"))]
 pub fn boot_ms() -> i64 {
     let mut ts = libc::timespec { tv_sec: 0, tv_nsec: 0 };
     // SAFETY: clock_gettime only writes the timespec we hand it.
@@ -986,7 +1078,7 @@ pub fn boot_ms() -> i64 {
 }
 
 /// Windows' and macOS's monotonic clocks keep counting through sleep.
-#[cfg(not(target_os = "linux"))]
+#[cfg(not(any(target_os = "linux", target_os = "android")))]
 pub fn boot_ms() -> i64 {
     use std::sync::OnceLock;
     static START: OnceLock<Instant> = OnceLock::new();

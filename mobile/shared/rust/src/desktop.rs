@@ -21,6 +21,7 @@ pub mod window {
     }
 
     pub fn restore_place(_window: &slint::Window, _pos: Option<(i32, i32)>, _monitor: Option<(&str, (f64, f64))>) {}
+    pub fn restore_position(_window: &slint::Window, _pos: (i32, i32)) {}
 
     pub mod live_resize {
         pub fn install(_window: &slint::Window, _redraw: impl Fn() + 'static) -> bool {
@@ -90,4 +91,25 @@ pub mod drag {
     }
 
     pub fn place(_window: &slint::Window, _x: i32, _y: i32) {}
+}
+
+/// glasslet_shell::desktop: notifications and the tray. A phone app posts
+/// its own notifications (the app's Java side); here they are nothing.
+pub mod desktop {
+    use std::sync::mpsc::Sender;
+
+    #[derive(Clone, Debug)]
+    pub struct Answer {
+        pub tag: String,
+        pub action: String,
+    }
+
+    pub fn notify(_app: &str, _icon: &str, _summary: &str, _body: &str, _actions: &[(&str, &str)], _tag: &str, _reply: Option<Sender<Answer>>) {}
+
+    pub fn close(_tag: &str) {}
+
+    /// No tray on a phone.
+    pub fn tray_host() -> bool {
+        false
+    }
 }

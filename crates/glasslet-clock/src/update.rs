@@ -171,7 +171,7 @@ pub fn accept(app: &Shared) {
     if !format.installs() || !up::allowed() {
         // A test run opens nothing on the person's desktop.
         if !app.borrow().scratch {
-            glasslet_shell::open_url(&r.page);
+            crate::platform::open_url(&r.page);
         }
         return;
     }

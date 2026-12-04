@@ -333,8 +333,8 @@ pub fn key(app: &Shared, k: &str) -> bool {
     let tab = app.borrow().ui.get_tab();
     match k {
         "look" => {
-            let m = glasslet_shell::look::next(glasslet_shell::look::current().0);
-            glasslet_shell::look::set_mode(m);
+            let m = crate::platform::look::next(crate::platform::look::current().0);
+            crate::platform::look::set_mode(m);
             app.borrow_mut().toast(t(LOOK_WORDS[m as usize]), 0, "");
             if app.borrow().ui.get_page() == "settings" {
                 refresh_settings(app);
@@ -466,7 +466,7 @@ pub fn key(app: &Shared, k: &str) -> bool {
 
 // ---------------------------------------------------------------- settings
 
-pub const LOOK_WORDS: [&str; 3] = ["Follow the desktop", "Light", "Dark"];
+pub const LOOK_WORDS: [&str; 3] = [if crate::platform::MOBILE { "Follow the system" } else { "Follow the desktop" }, "Light", "Dark"];
 
 fn row(id: &str, label: &str, kind: i32, on: bool, value: &str) -> SettingRow {
     SettingRow { id: id.into(), label: t(label).into(), kind, on, value: value.into(), options: ModelRc::default(), index: 0, enabled: true }
@@ -488,7 +488,7 @@ pub fn refresh_settings(app: &Shared) {
     };
     let mut rows = vec![
         row("lang", "Language", 2, false, lang_name),
-        row("look", "Light or dark", 2, false, t(LOOK_WORDS[glasslet_shell::look::current().0.clamp(0, 2) as usize])),
+        row("look", "Light or dark", 2, false, t(LOOK_WORDS[crate::platform::look::current().0.clamp(0, 2) as usize])),
         row("h24", "24-hour time", 1, s.h24, ""),
         row("", "", 0, false, ""),
         row("numbers", "Numbers on the face", 2, false, numbers),
@@ -502,7 +502,7 @@ pub fn refresh_settings(app: &Shared) {
         row("volume", "Volume", 7, false, &format!("{}%", s.volume)),
         row("snooze", "Snooze minutes", 7, false, &s.snooze.to_string()),
         row("late", "Ring late alarms up to (min)", 7, false, &s.late_min.to_string()),
-        row("ring_here", "This PC rings alarms", 1, s.ring_here, ""),
+        row("ring_here", if crate::platform::MOBILE { "This phone rings alarms" } else { "This PC rings alarms" }, 1, s.ring_here, ""),
         row("sort", "Alarms in order of", 2, false, if s.sort == "time" { t("Time of day") } else { t("Next to ring") }),
         row("", "", 0, false, ""),
         row("autostart", "Start at login", 1, s.autostart, ""),
@@ -515,6 +515,10 @@ pub fn refresh_settings(app: &Shared) {
     ];
     if cfg!(target_os = "macos") {
         rows.retain(|r| r.id != "autostart");
+    }
+    // A phone: no login start, the store updates it, no folder to open.
+    if crate::platform::MOBILE {
+        rows.retain(|r| !matches!(r.id.as_str(), "autostart" | "update" | "update-now" | "open-data"));
     }
     a.ui.set_settings(ModelRc::new(VecModel::from(rows)));
 }
@@ -536,7 +540,7 @@ pub fn setting(app: &Shared, id: &str) {
                 let code = s.lang.clone();
                 a.lang = set_language(&code);
             }
-            "look" => glasslet_shell::look::set_mode(glasslet_shell::look::next(glasslet_shell::look::current().0)),
+            "look" => crate::platform::look::set_mode(crate::platform::look::next(crate::platform::look::current().0)),
             "h24" => s.h24 = !s.h24,
             "numbers" => s.numbers = (s.numbers + 1) % 3,
             "sweep" => s.sweep = !s.sweep,
@@ -577,7 +581,7 @@ pub fn setting(app: &Shared, id: &str) {
                 let dir = a.paths.reminders.clone();
                 let _ = std::fs::create_dir_all(&dir);
                 if !scratch {
-                    glasslet_shell::open_url(&dir.display().to_string());
+                    crate::platform::open_url(&dir.display().to_string());
                 }
                 return;
             }

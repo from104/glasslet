@@ -12,6 +12,10 @@ publish = false
 slint = { git = "https://github.com/fidderr/slint", rev = "4cffa749dc", default-features = false, features = ["std", "backend-android-activity-06", "unstable-fontique-013"] }
 glasslet-shell = { path = "../../../crates/glasslet-shell", default-features = false }
 jni = "0.21"
+# Android keeps its time zones in one concatenated file: without this
+# feature jiff finds none (MOBILE-DESIGN §13.1). Through this crate every
+# app's jiff gets it.
+jiff = { version = "0.2", default-features = false, features = ["std", "tz-system", "tzdb-concatenated"] }
 # The leave hook (a Glasslet patch in vendor/slint-android).
 i-slint-core = { git = "https://github.com/fidderr/slint", rev = "4cffa749dc" }
 log = "0.4"

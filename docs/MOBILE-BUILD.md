@@ -1,6 +1,6 @@
 # 모바일(Android) 앱 빌드 노하우
 
-2026-12-04까지 Calc·Memo를 Android로 옮기며 알게 된 것. 다음 앱(Todo·Day·Clock)도 이 순서로 한다. 설계는 `MOBILE-DESIGN.md`, 앱별 기능표는 `MOBILE-CALC.md`·`MOBILE-MEMO.md`.
+2026-12-04까지 Calc·Memo·Clock을 Android로 옮기며 알게 된 것. 다음 앱(Todo·Day)도 이 순서로 한다. 설계는 `MOBILE-DESIGN.md`, 앱별 기능표는 `MOBILE-CALC.md`·`MOBILE-MEMO.md`·`MOBILE-CLOCK.md`.
 
 ## 1. 큰 방침: 휴대폰 판은 데스크톱 앱 그 자체
 
@@ -59,13 +59,16 @@
 8. **다시 들어오기**: 뒤로 나가도 프로세스는 남고 `android_main`이 다시 돈다. 정적 값·`Once`·스레드·잠금을 점검(단일 인스턴스 잠금은 휴대폰에서 끔, `finish()`로 옛 액티비티 참조를 지움).
 9. **JNI**: `FindClass`는 앱 클래스를 못 본다 → 액티비티의 클래스 로더로 `Helper`를 읽는다. 호출마다 로컬 프레임, 예외는 지운다. Java 쪽 `runOnUiThread` 안은 try/catch(UI 스레드 예외는 앱 종료). 공유는 `EXTRA_TEXT` 20만 자까지(Binder 한도), 넘으면 실패로 알린다.
 10. **밝기**: `Palette`(std-widgets)는 데스크톱 크기에 0.5 MB라 안 쓴다. 휴대폰 다크 여부는 Java로 1초마다 묻는다(네이티브 설정은 실행 중 안 바뀜). 앱 밝기가 바뀌면 상태바·네비바 아이콘 색을 `WindowInsetsController`로 맞춘다. 밝기 적용은 `invoke_from_event_loop`로 늦춘다(호출하는 쪽이 앱 상태를 빌리고 있을 수 있다).
-11. **데스크톱 전용 기능 정리**: 창 이동·크기·항상 위·트레이·로그인 시작·데이터 폴더·모든 창 보이기/숨기기·투명도·Downloads 저장·알림(Clock이 휴대폰에 없음)은 휴대폰에서 뺀다. 보드는 휴대폰에서 **들어갔다 나오는 하위 목록**.
+11. **데스크톱 전용 기능 정리**: 창 이동·크기·항상 위·트레이·로그인 시작·데이터 폴더·모든 창 보이기/숨기기·투명도·Downloads 저장·업데이트 확인·종료 메뉴는 휴대폰에서 뺀다. 보드는 휴대폰에서 **들어갔다 나오는 하위 목록**. 다른 앱 알림(Memo 리마인더 등)은 Clock이 휴대폰에 들어온 뒤 연결할 일.
+13. **`GLASSLET_CONFIG_DIR`은 진짜 폴더**: `init`이 앱 전용 폴더로 이 변수를 세우므로 `paths::is_scratch()`가 참이 된다. 시험용 동작(Clock은 소리 끔)을 거기에 걸어 둔 앱은 `!MOBILE &&`로 막는다.
+14. **알람(Clock)**: 꺼진 앱은 아무것도 못 한다. 다음 울릴 시각(알람 1주치·타이머·다시 알림)을 바뀔 때만 `AlarmManager.setAlarmClock`에 넘기고(`Alarms.java`), 그 시각에 `AlarmReceiver`가 알람 알림(알람 볼륨·되풀이 소리·전체 화면 인텐트·10분 제한)을 띄워 앱을 부른다. 앱이 울리기 시작하면 알림을 조용히 하거나 지운다. 재부팅·업데이트 뒤엔 `BootReceiver`가 다시 건다. 잠금 화면 위 표시(`setShowWhenLocked`)는 울리는 동안만. 권한: `USE_EXACT_ALARM`, `POST_NOTIFICATIONS`(첫 실행에 묻기), `USE_FULL_SCREEN_INTENT`, `RECEIVE_BOOT_COMPLETED`. `canScheduleExactAlarms`는 API 31부터(minSdk 30).
+15. **소리**: 외부 플레이어가 없다. 만든 WAV를 Java `MediaPlayer`(`USAGE_ALARM`, 반복, 3초마다 조금씩 크게)로 튼다.
 12. **휴대폰 전용(QCalc 앱판)**: 진동 모드(설정, 복사·붙여넣기), 세로 고정(600 dp 미만), 공유 창으로 내보내기.
 
 ## 5. 서명과 비밀
 
 - 모든 앱 **같은 릴리스 키**: QCalc의 `~/Android/my-release-key.jks`(D14). 인증서 SHA-256 `9b410d72…d7b70a`.
-- `mobile/memo/build.sh`: `~/work/qcalc/.env`에서 `MY_JKS_*` **네 줄만** 읽어 환경으로(값 출력 금지, `set +x`), Gradle은 `--no-daemon`(데몬이 비밀을 쥐고 남지 않게). 네 값이 없으면 릴리스 빌드가 **멈춘다**(`GLASSLET_DEBUG_SIGN=1`일 때만 디버그 키).
+- `mobile/<app>/build.sh`: `~/work/qcalc/.env`에서 `MY_JKS_*` **네 줄만** 읽어 환경으로(값 출력 금지, `set +x`), Gradle은 `--no-daemon`(데몬이 비밀을 쥐고 남지 않게). 네 값이 없으면 릴리스 빌드가 **멈춘다**(`GLASSLET_DEBUG_SIGN=1`일 때만 디버그 키).
 - 디버그 키 앱 → 릴리스 키 앱은 덮어 깔 수 없다(지우면 데이터도 지워짐). **실제 데이터가 쌓이는 앱은 첫 판부터 릴리스 키.** Calc는 아직 디버그 키(바꿀 때 한 번 지워야 함).
 - 빌드 뒤 `apksigner verify --print-certs`로 인증서 확인.
 

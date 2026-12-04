@@ -9,6 +9,7 @@ use slint::fontique_013::fontique;
 use std::path::{Path, PathBuf};
 
 pub fn ensure() {
+    symbols();
     let Some(path) = find() else {
         log::warn!("hangul font: no Korean system font found");
         return;
@@ -23,7 +24,10 @@ pub fn ensure() {
     let mut collection = slint::fontique_013::shared_collection();
     let fonts = collection.register_fonts(fontique::Blob::new(std::sync::Arc::new(data)), None);
     let ids: Vec<_> = fonts.iter().map(|f| f.0).collect();
-    for script in [*b"Hang", *b"Kore"] {
+    // Last for the Common script too, and for Latin (fontique gives a sign
+    // the script of the words around it): CJK fonts carry ☐ ☑ and other
+    // signs that Android's subsetted symbol fonts lack.
+    for script in [*b"Hang", *b"Kore", *b"Zyyy", *b"Latn"] {
         collection.append_fallbacks(fontique::FallbackKey::new(fontique::Script::from_bytes(script), None), ids.iter().copied());
     }
     log::info!("hangul font: {} ({} families) added as Hangul fallback", path.display(), ids.len());
@@ -74,4 +78,25 @@ fn korean_file_in(xml: &str) -> Option<&str> {
         rest = &rest[1..];
     }
     None
+}
+
+/// Symbols (☐ ☑ ✓ → …) the same way: fontique finds no fallback for the
+/// Common script on Android, so Memo's checkboxes came out as boxes. Every
+/// system font named for symbols is added for Zyyy, Zsym and Latn (a sign
+/// takes the script of the words around it).
+fn symbols() {
+    let root = std::env::var("ANDROID_ROOT").unwrap_or_else(|_| "/system".into());
+    let fonts = Path::new(&root).join("fonts");
+    let Ok(dir) = std::fs::read_dir(&fonts) else { return };
+    let mut files: Vec<PathBuf> = dir.filter_map(|e| e.ok().map(|e| e.path())).filter(|p| p.file_name().and_then(|n| n.to_str()).is_some_and(|n| n.to_ascii_lowercase().contains("symbol"))).collect();
+    files.sort();
+    let mut collection = slint::fontique_013::shared_collection();
+    for path in files {
+        let Ok(data) = std::fs::read(&path) else { continue };
+        let ids: Vec<_> = collection.register_fonts(fontique::Blob::new(std::sync::Arc::new(data)), None).iter().map(|f| f.0).collect();
+        for script in [*b"Zyyy", *b"Zsym", *b"Latn"] {
+            collection.append_fallbacks(fontique::FallbackKey::new(fontique::Script::from_bytes(script), None), ids.iter().copied());
+        }
+        log::info!("symbols font: {} added", path.display());
+    }
 }

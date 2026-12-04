@@ -1,0 +1,93 @@
+//! The desktop window calls the Glasslet apps make (glasslet_shell::window,
+//! native, drag), as a phone answers them: one full-screen window, nothing
+//! to move, place, resize or keep on top. Same names and signatures, so an
+//! app's code builds for both through its platform.rs.
+
+pub mod window {
+    pub fn select_renderer() {}
+    pub fn kde_blur_behind(_w: &slint::Window) {}
+    pub fn x11_keep_contents(_w: &slint::Window) {}
+    pub fn keep_above(_child: &slint::Window, _parent: Option<&slint::Window>) {}
+    pub fn raise(_window: &slint::Window) {}
+
+    /// The window's size; no place on a phone.
+    pub fn geometry(window: &slint::Window) -> ((u32, u32), Option<(i32, i32)>) {
+        let s = window.size().to_logical(window.scale_factor());
+        ((s.width as u32, s.height as u32), None)
+    }
+
+    pub fn monitor_place(_window: &slint::Window) -> Option<(String, (f64, f64))> {
+        None
+    }
+
+    pub fn restore_place(_window: &slint::Window, _pos: Option<(i32, i32)>, _monitor: Option<(&str, (f64, f64))>) {}
+
+    pub mod live_resize {
+        pub fn install(_window: &slint::Window, _redraw: impl Fn() + 'static) -> bool {
+            false
+        }
+    }
+}
+
+pub mod native {
+    /// The same events as glasslet_shell::native; a phone sends none.
+    #[derive(Clone, Copy, Debug, PartialEq)]
+    pub enum Event {
+        Focused(bool),
+        Moved,
+        Resized,
+        Pointer(f32, f32),
+        RightPress(f32, f32),
+        RightRelease,
+    }
+
+    pub fn on_event(_window: &slint::Window, _hook: impl FnMut(&slint::Window, &Event) -> bool + 'static) {}
+
+    pub fn scale_factor(window: &slint::Window) -> f64 {
+        window.scale_factor() as f64
+    }
+
+    pub fn outer_size(window: &slint::Window) -> (u32, u32) {
+        let s = window.size();
+        (s.width, s.height)
+    }
+
+    pub fn set_outer_size(_window: &slint::Window, _w: u32, _h: u32) {}
+    pub fn set_on_top(_window: &slint::Window, _on: bool) {}
+    pub fn focus(_window: &slint::Window) {}
+
+    pub fn exists(_window: &slint::Window) -> bool {
+        true
+    }
+}
+
+pub mod drag {
+    /// Moving or resizing a window by its glass: nothing moves on a phone.
+    #[derive(Default)]
+    pub struct Mover;
+
+    impl Mover {
+        pub fn move_by(&self, _window: &slint::Window, _dx: f32, _dy: f32, _first: bool) {}
+        pub fn move_within(&self, _window: &slint::Window, _dx: f32, _dy: f32, _first: bool, _bounds: Option<(i32, i32, u32, u32)>) {}
+        pub fn resize_within(&self, _window: &slint::Window, _edge: (i32, i32), _dx: f32, _dy: f32, _first: bool, _bounds: Option<(i32, i32, u32, u32)>, _min: (f32, f32)) {}
+        pub fn target(&self) -> Option<(i32, i32)> {
+            None
+        }
+    }
+
+    pub fn clamp_into(r: (i32, i32, u32, u32), _bounds: Option<(i32, i32, u32, u32)>) -> (i32, i32) {
+        (r.0, r.1)
+    }
+
+    /// The window fills the screen at (0, 0).
+    pub fn outer_rect(window: &slint::Window) -> Option<(i32, i32, u32, u32)> {
+        let s = window.size();
+        Some((0, 0, s.width, s.height))
+    }
+
+    pub fn monitor_at(window: &slint::Window, _x: i32, _y: i32) -> Option<(i32, i32, u32, u32)> {
+        outer_rect(window)
+    }
+
+    pub fn place(_window: &slint::Window, _x: i32, _y: i32) {}
+}

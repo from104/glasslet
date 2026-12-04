@@ -1,0 +1,31 @@
+plugins { id "com.android.application" }
+android {
+    namespace "io.github.from104.glasslet.memo"
+    compileSdk 36
+    defaultConfig {
+        applicationId "io.github.from104.glasslet.memo"
+        minSdk 30
+        targetSdk 36
+        versionCode 1
+        versionName "0.3.0"
+    }
+    // The Suite's release key (MOBILE-DESIGN D14, QCalc's my-release-key.jks),
+    // from MY_JKS_* in the environment (build.sh reads ~/work/qcalc/.env);
+    // without them, the debug key (a test build only: memos would not
+    // survive the switch to the release key).
+    signingConfigs {
+        release {
+            storeFile System.getenv("MY_JKS_KEY_FILE") ? file(System.getenv("MY_JKS_KEY_FILE")) : null
+            storePassword System.getenv("MY_JKS_STORE_PASSWORD")
+            keyAlias System.getenv("MY_JKS_KEY_ALIAS")
+            keyPassword System.getenv("MY_JKS_KEY_PASSWORD")
+        }
+    }
+    buildTypes {
+        release {
+            signingConfig System.getenv("MY_JKS_KEY_FILE") ? signingConfigs.release : signingConfigs.debug
+        }
+    }
+    packaging { jniLibs { useLegacyPackaging true } }
+    sourceSets { main { java.srcDirs += ["../../../shared/android/java"] } }
+}

@@ -8,6 +8,11 @@ import { Icon } from "@glasslet-ui/pages.slint";
 import { MdView, MdLine, Swatch, MenuLine, MemoIcons, ColourBar } from "parts.slint";
 
 export component MemoWindow inherits Window {
+    // The phone build (mobile/memo): one full screen, edge to edge.
+    in property <bool> mobile;
+    property <length> keyboard-room: self.virtual-keyboard-size.height > 0 ? max(0px, self.height - self.virtual-keyboard-position.y) : 0px;
+    property <length> inset-top: mobile ? self.safe-area-insets.top : 0px;
+    property <length> inset-bottom: mobile ? max(self.safe-area-insets.bottom, keyboard-room) : 0px;
     // As Calc (tone and manner).
     default-font-family: "Noto Sans";
     // The window and taskbar icon.
@@ -64,7 +69,7 @@ export component MemoWindow inherits Window {
     property <bool> remind-pick;
     // The … menu's keys: ↑ ↓ over its five lines, Enter, Esc.
     property <int> menu-hi: -1;
-    changed menu-open => { if (menu-open) { root.menu-hi = -1; menu-keys.focus(); } else if (menu-keys.has-focus) { keys.focus(); } }
+    changed menu-open => { if (menu-open) { root.menu-hi = -1; if (!root.mobile) { menu-keys.focus(); } } else if (menu-keys.has-focus) { keys.focus(); } }
     function menu-act(k: int) {
         if (k == 0) { root.menu-open = false; root.saving-as = true; name-field.text = root.memo-title; name-field.focus(); name-field.select-all(); }
         if (k == 1) { root.menu-chose("list"); }
@@ -252,7 +257,8 @@ export component MemoWindow inherits Window {
 
     GlassPanel {
         tint: root.tint;
-        glass-alpha: root.glass-alpha;
+        glass-alpha: root.mobile ? 1 : root.glass-alpha;
+        border-radius: root.mobile ? 0px : 22px;
         border-color: root.glow ? Look.lift(root.tint.accent, 0.5) : Look.edge;
         border-width: root.glow ? 2px : 1px;
         animate border-color { duration: Motion.move; }
@@ -267,7 +273,16 @@ export component MemoWindow inherits Window {
         }
 
         keys := FocusScope {
+            y: root.inset-top;
+            height: parent.height - root.inset-top - root.inset-bottom;
             capture-key-pressed(e) => {
+                // Android's Back: pop-ups first, then back to the list.
+                if (root.mobile && e.text == Key.Back) {
+                    if (root.menu-open || root.glass-open || root.ctx-open || root.saving-as) { root.close-popups(); keys.focus(); return accept; }
+                    if (root.render-has-selection) { md.clear-sel(); return accept; }
+                    root.hide-memo();
+                    return accept;
+                }
                 // QCalc Alt+D: light or dark, for the whole Suite (before a field takes it).
                 if (e.modifiers.alt && !e.modifiers.control && e.text.to-lowercase() == "d") { root.command("look", 0, 0); return accept; }
                 return reject;
@@ -326,8 +341,8 @@ export component MemoWindow inherits Window {
                         clicked => { root.close-popups(); root.new-memo(); }
                         Icon { x: 3px; y: 3px; width: 18px; height: 18px; d: Icons.add; fill: Look.fg.with-alpha(0.902); }
                     }
-                    // Always on top: lit in the tint while on.
-                    WindowButton {
+                    // Always on top: lit in the tint while on (no such thing on a phone).
+                    if !root.mobile: WindowButton {
                         spoken: root.on-top ? @tr("Always on top, on") : @tr("Always on top, off");
                         lit: root.on-top;
                         accent: root.tint.accent;
@@ -829,6 +844,7 @@ export component MemoWindow inherits Window {
             // The right-press menu, in glass.
             if root.ctx-open: TouchArea { y: 46px; height: parent.height - 46px; clicked => { root.ctx-close(); } }
             PopupMenu {
+                keep-focus: root.mobile;
                 tint: root.tint;
                 fade: root.fade;
                 open: root.ctx-open;
@@ -905,7 +921,8 @@ export component MemoWindow inherits Window {
                         accent: root.tint.accent;
                         clicked => { root.menu-chose("list"); }
                     }
-                    MenuLine {
+                    // Reminders ring through Glasslet Clock, which a phone does not have yet.
+                    if !root.mobile: MenuLine {
                         lit: root.menu-hi == 2;
                         enabled: root.menu-open;
                         icon: Icons.history;

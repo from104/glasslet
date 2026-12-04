@@ -8,6 +8,11 @@ import { Icon } from "@glasslet-ui/pages.slint";
 import { SearchField, MemoIcons, ColourBar } from "parts.slint";
 
 export component BoardWindow inherits Window {
+    // The phone build (mobile/memo): one full screen, edge to edge.
+    in property <bool> mobile;
+    property <length> keyboard-room: self.virtual-keyboard-size.height > 0 ? max(0px, self.height - self.virtual-keyboard-position.y) : 0px;
+    property <length> inset-top: mobile ? self.safe-area-insets.top : 0px;
+    property <length> inset-bottom: mobile ? max(self.safe-area-insets.bottom, keyboard-room) : 0px;
     // As Calc (tone and manner).
     default-font-family: "Noto Sans";
     icon: @image-url("icon.png");
@@ -98,10 +103,20 @@ export component BoardWindow inherits Window {
 
     GlassPanel {
         tint: root.tint;
-        glass-alpha: root.glass-alpha;
+        glass-alpha: root.mobile ? 1 : root.glass-alpha;
+        border-radius: root.mobile ? 0px : 22px;
 
         keys := FocusScope {
+            y: root.inset-top;
+            height: parent.height - root.inset-top - root.inset-bottom;
             capture-key-pressed(e) => {
+                // Android's Back: pop-ups first, then back to the list.
+                if (root.mobile && e.text == Key.Back) {
+                    if (root.any-popup) { root.close-popups(); keys.focus(); return accept; }
+                    if (root.renaming) { root.renaming = false; keys.focus(); return accept; }
+                    root.header("close", 0, 0);
+                    return accept;
+                }
                 // QCalc Alt+D: light or dark, for the whole Suite (before a field takes it).
                 if (e.modifiers.alt && !e.modifiers.control && e.text.to-lowercase() == "d") { root.header("look", 0, 0); return accept; }
                 return reject;
@@ -292,7 +307,7 @@ export component BoardWindow inherits Window {
                         clicked => { let open = !root.glass-open; root.close-popups(); root.glass-open = open; }
                         Icon { x: 4px; y: 4px; width: 16px; height: 16px; d: Icons.palette; fill: Look.lift(root.tint.accent, 0.3); }
                     }
-                    WindowButton { text: "–"; spoken: UiTxt.minimize; accent: root.tint.accent; clicked => { root.glass-open = false; root.header("minimize", 0, 0); } }
+                    if !root.mobile: WindowButton { text: "–"; spoken: UiTxt.minimize; accent: root.tint.accent; clicked => { root.glass-open = false; root.header("minimize", 0, 0); } }
                     WindowButton {
                         spoken: UiTxt.close;
                         danger: true;
@@ -386,6 +401,7 @@ export component BoardWindow inherits Window {
 // window of its own above the board's memo windows. Rust sizes it and puts
 // it on the screen; the menu fills it but for room for its shadow.
 export component MenuWindow inherits Window {
+    in property <bool> mobile;
     no-frame: true;
     background: transparent;
     title: "Glasslet Memo";
@@ -398,6 +414,7 @@ export component MenuWindow inherits Window {
     callback dismiss;
     width: 252px;
     PopupMenu {
+        keep-focus: root.mobile;
         tint: root.tint;
         // Fades and drops in as every menu does (Rust hides the window
         // after the fade out).

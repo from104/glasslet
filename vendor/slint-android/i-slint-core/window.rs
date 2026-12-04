@@ -816,6 +816,12 @@ impl WindowInner {
     /// Associates this window with the specified component. Further event handling and rendering, etc. will be
     /// done with that component.
     pub fn set_component(&self, component: &ItemTreeRc) {
+        // Glasslet patch: the focused field hears it lost the focus before the
+        // component changes (Android then hides its keyboard and text handles,
+        // which stayed on the next screen).
+        if self.focus_item.borrow().upgrade().is_some() {
+            self.take_focus_item(&FocusEvent::FocusOut(FocusReason::Programmatic));
+        }
         self.close_all_popups();
         self.clear_overlays();
         self.focus_item_visibility_tracker.clear();
@@ -828,6 +834,12 @@ impl WindowInner {
         self.pinned_fields.window_properties_tracker.set_dirty(); // component changed, layout constraints for sure must be re-calculated
         let window_adapter = self.window_adapter();
         window_adapter.renderer().set_window_adapter(&window_adapter);
+        // Glasslet patch: a component shown again on a shared adapter (Android)
+        // gets the accessibility tree rebuilt for it; the old tree's focus
+        // made AccessKit panic ("Focused ID … is not in the node list").
+        if let Some(internal) = window_adapter.internal(crate::InternalToken) {
+            internal.register_item_tree(ItemTreeRc::borrow_pin(component));
+        }
         let scale_factor = self.scale_factor();
         self.set_window_item_geometry(window_adapter.size().to_logical(scale_factor).to_euclid());
         let inset = window_adapter

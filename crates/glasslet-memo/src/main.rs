@@ -9,6 +9,7 @@
 
 slint::include_modules!();
 
+mod platform;
 mod remind;
 mod sync;
 mod view;
@@ -17,7 +18,7 @@ use glasslet_memo_core::i18n::{self, t, tf};
 use glasslet_memo_core::search::{self, Prepared};
 use glasslet_memo_core::store::{Change, Trashed};
 use glasslet_memo_core::{Card, MemoPrefs, Prefs, Store, WinState, md, prefs::Geometry};
-use glasslet_shell::drag::{self, Mover};
+use crate::platform::drag::{self, Mover};
 use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -141,25 +142,25 @@ fn set_language(code: &str) {
 }
 
 /// The shared glass parts' words (glasslet-ui UiTxt), per window.
-/// The light-or-dark modes, as words (glasslet_shell::look).
-const LOOK_WORDS: [&str; 3] = ["Follow the desktop", "Light", "Dark"];
+/// The light-or-dark modes, as words (crate::platform::look).
+const LOOK_WORDS: [&str; 3] = [if platform::MOBILE { "Follow the system" } else { "Follow the desktop" }, "Light", "Dark"];
 
 /// Alt+D (QCalc's key) and the setting: the next mode, for Memo only.
 fn look_next(app: &Shared) {
-    let m = glasslet_shell::look::next(glasslet_shell::look::current().0);
-    glasslet_shell::look::set_mode(m);
+    let m = crate::platform::look::next(crate::platform::look::current().0);
+    crate::platform::look::set_mode(m);
     app.borrow_mut().toast(t(LOOK_WORDS[m as usize]), 0, "");
     if app.borrow().list.get_page() == "settings" {
         refresh_settings(app);
     }
 }
 
-/// Memo's light or dark into one window's `Look` (glasslet_shell::look).
+/// Memo's light or dark into one window's `Look` (crate::platform::look).
 fn look_into(g: Look<'_>) {
-    let (mode, light) = glasslet_shell::look::current();
+    let (mode, light) = crate::platform::look::current();
     g.set_mode(mode);
     g.set_system_light(light);
-    g.set_system_reduce_motion(glasslet_shell::look::reduce_motion());
+    g.set_system_reduce_motion(crate::platform::look::reduce_motion());
 }
 
 fn ui_words(g: UiTxt<'_>) {
@@ -277,7 +278,9 @@ fn open_memo(app: &Shared, path: &str, focus: bool) {
         a.board_stale = true;
     }
     let folder = glasslet_memo_core::store::parent_of(path).to_string();
-    if !folder.is_empty() {
+    // A board lays memo windows out on the desktop; a phone opens the memo
+    // itself (the list groups memos by board).
+    if !folder.is_empty() && !platform::MOBILE {
         open_board(app, &folder, Some(path));
         if focus {
             let ui = app.borrow().win_of(path).map(|i| app.borrow().wins[i].ui.clone_strong());
@@ -304,11 +307,11 @@ fn open_memo(app: &Shared, path: &str, focus: bool) {
     if !was {
         // Created where it was (no jump from the system's place), checked
         // again against the monitors once it shows.
-        glasslet_shell::window::restore_place(ui.window(), pos, monitor.as_ref().map(|(n, p)| (n.as_str(), *p)));
+        crate::platform::window::restore_place(ui.window(), pos, monitor.as_ref().map(|(n, p)| (n.as_str(), *p)));
         let _ = ui.show();
         when_ready(&ui, move |ui| {
             let mon = monitor.as_ref().map(|(n, p)| (n.as_str(), *p));
-            glasslet_shell::window::restore_place(ui.window(), pos, mon);
+            crate::platform::window::restore_place(ui.window(), pos, mon);
             apply_on_top(ui.window(), on_top);
             after_show(ui);
         });
@@ -415,7 +418,7 @@ fn ready_to_type(ui: &MemoWindow) {
 /// Run `f` once the platform window exists (Slint makes it lazily, after
 /// show(), from the event loop), trying every frame for a second.
 fn when_ready<C: ComponentHandle + 'static>(ui: &C, f: impl FnOnce(&C) + 'static) {
-    if glasslet_shell::native::exists(ui.window()) {
+    if crate::platform::native::exists(ui.window()) {
         f(ui);
         return;
     }
@@ -430,7 +433,7 @@ fn when_ready<C: ComponentHandle + 'static>(ui: &C, f: impl FnOnce(&C) + 'static
             keep.stop();
             return;
         };
-        if glasslet_shell::native::exists(ui.window()) || tries > 60 {
+        if crate::platform::native::exists(ui.window()) || tries > 60 {
             if let Some(f) = f.take() {
                 f(&ui);
             }
@@ -443,13 +446,13 @@ fn when_ready<C: ComponentHandle + 'static>(ui: &C, f: impl FnOnce(&C) + 'static
 /// keeping its pixels while it is resized on X11 (no blink).
 fn after_show<C: ComponentHandle + 'static>(ui: &C) {
     let w = ui.window();
-    glasslet_shell::window::kde_blur_behind(w);
-    glasslet_shell::window::x11_keep_contents(w);
+    crate::platform::window::kde_blur_behind(w);
+    crate::platform::window::x11_keep_contents(w);
     // Windows: animations keep running while an edge is dragged.
     #[cfg(windows)]
     {
         let weak = ui.as_weak();
-        glasslet_shell::window::live_resize::install(w, move || {
+        crate::platform::window::live_resize::install(w, move || {
             if let Some(ui) = weak.upgrade() {
                 ui.window().request_redraw();
             }
@@ -459,15 +462,16 @@ fn after_show<C: ComponentHandle + 'static>(ui: &C) {
 
 fn bring_to_front(w: &slint::Window) {
     w.set_minimized(false);
-    glasslet_shell::native::focus(w);
+    crate::platform::native::focus(w);
 }
 
 fn apply_on_top(w: &slint::Window, on: bool) {
-    glasslet_shell::native::set_on_top(w, on);
+    crate::platform::native::set_on_top(w, on);
 }
 
 fn make_win(app: &Shared, path: &str) -> Option<usize> {
     let ui = MemoWindow::new().ok()?;
+    ui.set_mobile(platform::MOBILE);
     ui_words(ui.global::<UiTxt>());
     look_into(ui.global::<Look>());
     let id;
@@ -526,9 +530,9 @@ fn with_win(app: &Weak<RefCell<App>>, id: i32, f: impl FnOnce(&mut App, usize)) 
 /// paste, select all). It is caught from the window's events before the
 /// editor sees it: Slint's own context menu cannot take the glass look.
 fn wire_context_menu(ui: &MemoWindow, moved: impl Fn() + 'static, focused: impl Fn() + 'static) {
-    use glasslet_shell::native::Event;
+    use crate::platform::native::Event;
     let weak = ui.as_weak();
-    glasslet_shell::native::on_event(ui.window(), move |w, ev| {
+    crate::platform::native::on_event(ui.window(), move |w, ev| {
         match *ev {
             // A press on the desktop or another window closes the pop-ups.
             Event::Focused(false) => {
@@ -605,8 +609,8 @@ fn wire_context_menu(ui: &MemoWindow, moved: impl Fn() + 'static, focused: impl 
 /// `on_blur` runs when the window loses the focus (a press on the desktop
 /// or another window): its pop-up menus close.
 fn wire_os_modifiers<C: ComponentHandle>(ui: &C, on_blur: impl Fn() + 'static) {
-    glasslet_shell::native::on_event(ui.window(), move |_, ev| {
-        if *ev == glasslet_shell::native::Event::Focused(false) {
+    crate::platform::native::on_event(ui.window(), move |_, ev| {
+        if *ev == crate::platform::native::Event::Focused(false) {
             on_blur();
         }
         false
@@ -926,7 +930,7 @@ fn wire_memo(app: &Shared, ui: &MemoWindow, id: i32) {
     ui.on_open_link(|url| {
         let u = url.to_lowercase();
         if u.starts_with("http://") || u.starts_with("https://") || u.starts_with("mailto:") {
-            glasslet_shell::open_url(&url);
+            crate::platform::open_url(&url);
         }
     });
     ui.on_command({
@@ -1326,8 +1330,8 @@ fn remember_geometry(app: &Shared) {
         .iter()
         .filter(|w| w.ui.window().is_visible() && w.deleted.is_none())
         .map(|w| {
-            let (s, p) = glasslet_shell::window::geometry(w.ui.window());
-            (w.path.clone(), s, p, glasslet_shell::window::monitor_place(w.ui.window()))
+            let (s, p) = crate::platform::window::geometry(w.ui.window());
+            (w.path.clone(), s, p, crate::platform::window::monitor_place(w.ui.window()))
         })
         .collect();
     for (path, size, pos, mon) in geo {
@@ -1344,7 +1348,7 @@ fn remember_geometry(app: &Shared) {
         }
     }
     if a.list.window().is_visible() {
-        let (s, p) = glasslet_shell::window::geometry(a.list.window());
+        let (s, p) = crate::platform::window::geometry(a.list.window());
         let g = Geometry { size: Some(s), pos: p.or(a.prefs.list.pos) };
         if g != a.prefs.list {
             a.prefs.list = g;
@@ -1357,7 +1361,7 @@ fn remember_geometry(app: &Shared) {
         .iter()
         .filter(|b| b.ui.window().is_visible())
         .map(|b| {
-            let (s, p) = glasslet_shell::window::geometry(b.ui.window());
+            let (s, p) = crate::platform::window::geometry(b.ui.window());
             (b.folder.clone(), s, p)
         })
         .collect();
@@ -1412,6 +1416,12 @@ fn hide_memo(app: &Shared, id: i32) {
 /// The last window closed: the app stays in the tray (Quit is there). Only
 /// without a tray does it end, so it never runs unseen.
 fn quit_if_nothing_shown(app: &Shared) {
+    // A phone has one screen: what closed gives it back to the list.
+    if platform::MOBILE {
+        save_all(app);
+        show_list(app, false);
+        return;
+    }
     if app.borrow().has_tray {
         save_all(app);
         return;
@@ -1636,7 +1646,7 @@ fn move_to_basket_at(app: &Shared, id: i32, folder: &str, at: Option<(f64, f64)>
         a.list_stale = true;
         a.board_stale = true;
     }
-    glasslet_shell::window::keep_above(ui.window(), None);
+    crate::platform::window::keep_above(ui.window(), None);
     if folder.is_empty() {
         // Out of its board: a desktop memo where it stands, its pin over
         // every app again.
@@ -1695,7 +1705,7 @@ fn new_memo(app: &Shared, from: Option<&str>, folder: Option<&str>) {
     let pos = place.filter(|_| folder.is_empty()).and_then(|w| {
         let (x, y, ww, wh) = drag::outer_rect(w.window())?;
         let (mx, my, mw, mh) = drag::monitor_at(w.window(), x, y)?;
-        let gap = (12.0 * glasslet_shell::native::scale_factor(w.window())) as i32;
+        let gap = (12.0 * crate::platform::native::scale_factor(w.window())) as i32;
         if x + ww as i32 * 2 + gap <= mx + mw as i32 {
             Some((x + ww as i32 + gap, y))
         } else if y + wh as i32 * 2 + gap <= my + mh as i32 {
@@ -1727,10 +1737,10 @@ pub(crate) fn show_list(app: &Shared, search: bool) {
             a.prefs.list_open = true;
             a.save_prefs();
         }
-        glasslet_shell::window::restore_place(ui.window(), pos, None);
+        crate::platform::window::restore_place(ui.window(), pos, None);
         let _ = ui.show();
         when_ready(&ui, move |ui| {
-            glasslet_shell::window::restore_place(ui.window(), pos, None);
+            crate::platform::window::restore_place(ui.window(), pos, None);
             after_show(ui);
         });
     }
@@ -1778,7 +1788,8 @@ fn refresh_list(app: &Shared) {
     for k in order {
         let (path, text, modified, conflict, board) = &memos[k];
         if grouped && last_board.as_deref() != Some(board.as_str()) {
-            let name = if board.is_empty() { t("Desktop").to_string() } else { board.replace('/', " › ") };
+            // A phone has no desktop: its loose memos are just memos.
+            let name = if board.is_empty() { t(if platform::MOBILE { "Memos" } else { "Desktop" }).to_string() } else { board.replace('/', " › ") };
             // A board's heading opens it (its path says which); `date`
             // carries the place for folding.
             let head = if board.is_empty() { String::new() } else { format!("board:{board}") };
@@ -1849,7 +1860,7 @@ fn list_menu(app: &Shared, x: f32, y: f32) {
     let a = app.borrow();
     let e = |id: &str, label: &str, caption: &str| MenuEntry { id: id.into(), label: t(label).into(), caption: caption.into(), danger: id.starts_with("delete"), ..Default::default() };
     let sep = MenuEntry { separator: true, ..Default::default() };
-    let items = vec![
+    let mut items = vec![
         e("new", "New memo", "Ctrl+N"),
         e("new-board", "New board", ""),
         e("board", "Board view", ""),
@@ -1861,6 +1872,11 @@ fn list_menu(app: &Shared, x: f32, y: f32) {
         e("settings", "Settings", ""),
         e("help", "Help", "F1"),
     ];
+    // Showing and hiding memo windows is a desktop thing.
+    if platform::MOBILE {
+        items.retain(|e| !matches!(e.id.as_str(), "show-all" | "hide-all"));
+        items.remove(3);
+    }
     a.list.set_popup_items(ModelRc::new(VecModel::from(with_keys(items))));
     a.list.set_popup_x(x);
     a.list.set_popup_y(y);
@@ -1965,7 +1981,10 @@ fn item_menu(app: &Shared, path: &str, x: f32, y: f32) {
     let e = |id: &str, label: &str| MenuEntry { id: id.into(), label: t(label).into(), danger: id == "purge", ..Default::default() };
     // The empty part of the list: what the ≡ menu starts with.
     if path.is_empty() {
-        let items = vec![e("new", "New memo"), e("new-board", "New board"), MenuEntry { separator: true, ..Default::default() }, e("show-all", "Show all memos"), e("hide-all", "Hide all memos")];
+        let mut items = vec![e("new", "New memo"), e("new-board", "New board"), MenuEntry { separator: true, ..Default::default() }, e("show-all", "Show all memos"), e("hide-all", "Hide all memos")];
+        if platform::MOBILE {
+            items.truncate(2);
+        }
         let target = show(&app.borrow(), items, "menu");
         app.borrow_mut().popup_target = target;
         return;
@@ -2130,7 +2149,7 @@ fn move_memo(app: &Shared, path: &str, folder: &str) {
             let shown = a.prefs.memos.get(&new).is_none_or(|m| m.state == WinState::Float);
             if let Some(i) = a.win_of(path) {
                 a.wins[i].path = new.clone();
-                glasslet_shell::window::keep_above(a.wins[i].ui.window(), None);
+                crate::platform::window::keep_above(a.wins[i].ui.window(), None);
                 let _ = a.wins[i].ui.hide();
             }
             a.save_prefs();
@@ -2360,7 +2379,7 @@ fn refresh_settings(app: &Shared) {
     let mut rows = vec![
         row("lang", "Language", 2, false, lang_name, &[], 0),
         row("view", "How memos show", 2, false, view_name, &[], 0),
-        row("look", "Light or dark", 2, false, t(LOOK_WORDS[glasslet_shell::look::current().0.clamp(0, 2) as usize]), &[], 0),
+        row("look", "Light or dark", 2, false, t(LOOK_WORDS[crate::platform::look::current().0.clamp(0, 2) as usize]), &[], 0),
         row("", "", 0, false, "", &[], 0),
         row("autostart", "Start at login", 1, p.autostart, "", &[], 0),
         row("motion", "Animations", 1, p.motion, "", &[], 0),
@@ -2379,6 +2398,11 @@ fn refresh_settings(app: &Shared) {
     if !cfg!(target_os = "linux") {
         rows.retain(|r| r.id != "move-folder");
     }
+    // A phone: no login start, the folder is the app's own, and the first
+    // builds keep memos on the phone only (기현님 2026-12-04).
+    if platform::MOBILE {
+        rows.retain(|r| !matches!(r.id.as_str(), "autostart" | "folder" | "open-folder" | "move-folder" | "sync-google" | "sync-status" | "sync-now"));
+    }
     // Start at login does nothing on macOS yet: no row for it there.
     if cfg!(target_os = "macos") {
         rows.retain(|r| r.id != "autostart");
@@ -2396,7 +2420,7 @@ fn setting(app: &Shared, id: &str) {
         match key {
             "lang" => Some((["", "ko", "en"].iter().position(|l| *l == a.prefs.lang).unwrap_or(0) + 1) % 3),
             "view" => Some((["live", "auto", "source", "render"].iter().position(|v| *v == a.prefs.view).unwrap_or(0) + 1) % 4),
-            "look" => Some(glasslet_shell::look::next(glasslet_shell::look::current().0) as usize),
+            "look" => Some(crate::platform::look::next(crate::platform::look::current().0) as usize),
             _ => None,
         }
     });
@@ -2417,7 +2441,7 @@ fn setting(app: &Shared, id: &str) {
                     b.ui.set_tint_names(tint_names());
                 }
             }
-            ("look", Some(i)) => glasslet_shell::look::set_mode(i.min(2) as i32),
+            ("look", Some(i)) => crate::platform::look::set_mode(i.min(2) as i32),
             ("view", Some(i)) => {
                 a.prefs.view = ["live", "auto", "source", "render"][i.min(3)].into();
                 let v: SharedString = a.prefs.view.clone().into();
@@ -2441,7 +2465,7 @@ fn setting(app: &Shared, id: &str) {
                 a.wins.iter().for_each(|w| w.ui.set_motion(m));
                 a.boards.iter().for_each(|b| b.ui.set_motion(m));
             }
-            ("open-folder", _) => glasslet_shell::open_url(&a.store.root.display().to_string()),
+            ("open-folder", _) => crate::platform::open_url(&a.store.root.display().to_string()),
             ("sync-google" | "sync-now" | "move-folder", _) => {
                 drop(a);
                 match key {
@@ -2847,6 +2871,7 @@ fn wire_list(app: &Shared) {
     });
 }
 
+#[cfg(not(target_os = "android"))]
 fn make_tray(app: &Shared) -> Option<MemoTray> {
     let tray = MemoTray::new().ok()?;
     let weak = Rc::downgrade(app);
@@ -2924,6 +2949,9 @@ impl App {
 /// the front); `focus` is a memo of it to bring forward. Boards open from
 /// the memo list only (기현님).
 fn open_board(app: &Shared, folder: &str, focus: Option<&str>) {
+    if platform::MOBILE {
+        return;
+    }
     if folder.is_empty() || !app.borrow().store.boards.iter().any(|b| b == folder) {
         return;
     }
@@ -2932,6 +2960,7 @@ fn open_board(app: &Shared, folder: &str, focus: Option<&str>) {
         Some(i) => i,
         None => {
             let Ok(ui) = BoardWindow::new() else { return };
+            ui.set_mobile(platform::MOBILE);
             ui_words(ui.global::<UiTxt>());
             look_into(ui.global::<Look>());
             let id = {
@@ -2973,12 +3002,12 @@ fn open_board(app: &Shared, folder: &str, focus: Option<&str>) {
         bring_to_front(ui.window());
         raise_board_memos(app, focus);
     } else {
-        glasslet_shell::window::restore_place(ui.window(), pos, None);
+        crate::platform::window::restore_place(ui.window(), pos, None);
         let _ = ui.show();
         let weak = Rc::downgrade(app);
         let focus = focus.map(str::to_string);
         when_ready(&ui, move |ui| {
-            glasslet_shell::window::restore_place(ui.window(), pos, None);
+            crate::platform::window::restore_place(ui.window(), pos, None);
             apply_on_top(ui.window(), on_top);
             after_show(ui);
             // Its memos once the board stands where it will be: the window
@@ -3007,7 +3036,7 @@ fn open_board(app: &Shared, folder: &str, focus: Option<&str>) {
 fn board_area(a: &App, folder: &str) -> Option<(i32, i32, u32, u32)> {
     let b = &a.shown_board(folder)?.ui;
     let (x, y, _, _) = drag::outer_rect(b.window())?;
-    let k = glasslet_shell::native::scale_factor(b.window());
+    let k = crate::platform::native::scale_factor(b.window());
     let px = |v: f32| (f64::from(v) * k).round() as i32;
     Some((x + px(b.get_area_x()), y + px(b.get_area_y()), px(b.get_area_w()).max(1) as u32, px(b.get_area_h()).max(1) as u32))
 }
@@ -3035,7 +3064,7 @@ fn place_board_memos(app: &Shared) {
     };
     for w in gone {
         if let Some(ui) = w.upgrade() {
-            glasslet_shell::window::keep_above(ui.window(), None);
+            crate::platform::window::keep_above(ui.window(), None);
             let _ = ui.hide();
         }
     }
@@ -3055,7 +3084,7 @@ fn place_board_memos(app: &Shared) {
             let card = a.store.card(p);
             let area = board_area(&a, &folder);
             let board = a.shown_board(&folder).map(|b| b.ui.clone_strong());
-            let k = board.as_ref().map_or(1.0, |b| glasslet_shell::native::scale_factor(b.window()));
+            let k = board.as_ref().map_or(1.0, |b| crate::platform::native::scale_factor(b.window()));
             (a.wins[idx].ui.clone_strong(), card, area, board, k)
         };
         if let Some(c) = &card {
@@ -3065,17 +3094,17 @@ fn place_board_memos(app: &Shared) {
             if let (Some(c), Some(area)) = (&card, area) {
                 let px = |v: f64| (v * k).round() as i32;
                 // Never larger than the board it lies on.
-                let now = glasslet_shell::native::outer_size(ui.window());
+                let now = crate::platform::native::outer_size(ui.window());
                 let s = (now.0.min(area.2), now.1.min(area.3));
                 // (Before it shows the window may not know its size yet.)
                 if s.0 > 0 && s.1 > 0 && s != now {
-                    glasslet_shell::native::set_outer_size(ui.window(), s.0, s.1);
+                    crate::platform::native::set_outer_size(ui.window(), s.0, s.1);
                 }
                 let (x, y) = drag::clamp_into((area.0 + px(c.x), area.1 + px(c.y), s.0, s.1), Some(area));
                 drag::place(ui.window(), x, y);
             }
             if let Some(b) = &board {
-                glasslet_shell::window::keep_above(ui.window(), Some(b.window()));
+                crate::platform::window::keep_above(ui.window(), Some(b.window()));
             }
             // Never above other apps from a board (its pin holds on the board).
             apply_on_top(ui.window(), false);
@@ -3116,7 +3145,7 @@ fn raise_pinned(app: &Shared) {
             .collect()
     };
     for ui in pinned {
-        glasslet_shell::window::raise(ui.window());
+        crate::platform::window::raise(ui.window());
     }
 }
 
@@ -3138,7 +3167,7 @@ fn anchor_rect(b: &BoardWindow) -> Option<(i32, i32, u32, u32)> {
         return None;
     }
     let (x, y, _, _) = drag::outer_rect(b.window())?;
-    let k = glasslet_shell::native::scale_factor(b.window());
+    let k = crate::platform::native::scale_factor(b.window());
     let px = |v: f32| (f64::from(v) * k).round() as i32;
     Some((x + px(b.get_anchor_x()), y + px(b.get_anchor_y()), px(b.get_anchor_w()).max(1) as u32, px(b.get_anchor_h()).max(1) as u32))
 }
@@ -3155,7 +3184,7 @@ fn drop_hint(a: &mut App, i: usize) {
     let me = drag::outer_rect(a.wins[i].ui.window()).map(|r| a.wins[i].mover.target().map_or(r, |(x, y)| (x, y, r.2, r.3)));
     let mut found: Option<(i32, i32, bool)> = None;
     for b in a.boards.iter().filter(|b| b.ui.window().is_visible()) {
-        let k = glasslet_shell::native::scale_factor(b.ui.window());
+        let k = crate::platform::native::scale_factor(b.ui.window());
         let (Some((mx, my, mw, mh)), Some((bx, by, bw, bh)), Some((ax, ay, aw, ah))) = (me, drag::outer_rect(b.ui.window()), anchor_rect(&b.ui)) else { continue };
         let mode = if folder.is_empty() {
             // Near the board: the memo overlaps it, or nearly.
@@ -3228,7 +3257,7 @@ fn drop_end(app: &Shared, id: i32) {
         let Some(i) = a.win(id) else { return };
         let Some(bi) = a.bw(bid) else { return };
         let b = &a.boards[bi];
-        (a.wins[i].ui.clone_strong(), anchor_rect(&b.ui), board_area(&a, &b.folder), drag::outer_rect(b.ui.window()), glasslet_shell::native::scale_factor(b.ui.window()), b.folder.clone())
+        (a.wins[i].ui.clone_strong(), anchor_rect(&b.ui), board_area(&a, &b.folder), drag::outer_rect(b.ui.window()), crate::platform::native::scale_factor(b.ui.window()), b.folder.clone())
     };
     let (Some(anchor), Some(area), Some(board_rect), Some(me)) = (anchor, area, board_rect, drag::outer_rect(ui.window())) else { return };
     let gap = (8.0 * k) as i32;
@@ -3254,7 +3283,7 @@ fn drop_end(app: &Shared, id: i32) {
 fn glide(app: &Shared, ui: &MemoWindow, to: (i32, i32), done: impl FnOnce(&Shared) + 'static) {
     let from = drag::outer_rect(ui.window()).map_or(to, |r| (r.0, r.1));
     // A window gliding is a move: none with the desktop's reduced motion.
-    if !app.borrow().prefs.motion || glasslet_shell::look::reduce_motion() || from == to {
+    if !app.borrow().prefs.motion || crate::platform::look::reduce_motion() || from == to {
         drag::place(ui.window(), to.0, to.1);
         done(app);
         return;
@@ -3308,14 +3337,14 @@ fn board_memo_moved(app: &Shared, id: i32) {
     let folder = glasslet_memo_core::store::parent_of(&path).to_string();
     let Some(area) = board_area(&a, &folder) else { return };
     let ui = a.wins[i].ui.clone_strong();
-    let k = a.shown_board(&folder).map_or(1.0, |b| glasslet_shell::native::scale_factor(b.ui.window()));
+    let k = a.shown_board(&folder).map_or(1.0, |b| crate::platform::native::scale_factor(b.ui.window()));
     drop(a);
     let Some((x, y, w, h)) = drag::outer_rect(ui.window()) else { return };
     // Larger than the board (a board made smaller): cut to it, then back in
     // (the app's own resize never lets it out: ResizeEdges).
     let (w, h) = (w.min(area.2), h.min(area.3));
     if Some((w, h)) != drag::outer_rect(ui.window()).map(|r| (r.2, r.3)) {
-        glasslet_shell::native::set_outer_size(ui.window(), w, h);
+        crate::platform::native::set_outer_size(ui.window(), w, h);
     }
     let (cx, cy) = drag::clamp_into((x, y, w, h), Some(area));
     if (cx, cy) != (x, y) {
@@ -3466,10 +3495,10 @@ fn rename_board(app: &Shared, id: i32, name: &str) {
 
 fn wire_board(app: &Shared, ui: &BoardWindow, id: i32) {
     {
-        use glasslet_shell::native::Event;
+        use crate::platform::native::Event;
         let weak_ui = ui.as_weak();
         let weak_app = Rc::downgrade(app);
-        glasslet_shell::native::on_event(ui.window(), move |_, ev| {
+        crate::platform::native::on_event(ui.window(), move |_, ev| {
             match *ev {
                 Event::Focused(false) => {
                     if let Some(ui) = weak_ui.upgrade() {
@@ -3745,6 +3774,7 @@ fn open_menu(app: &Shared, id: i32, kind: &'static str, items: Vec<MenuEntry>, a
         Some(m) => m,
         None => {
             let Ok(m) = MenuWindow::new() else { return };
+            m.set_mobile(platform::MOBILE);
             let weak = Rc::downgrade(app);
             m.on_chose(move |choice| {
                 let weak = weak.clone();
@@ -3774,9 +3804,9 @@ fn open_menu(app: &Shared, id: i32, kind: &'static str, items: Vec<MenuEntry>, a
                 });
             });
             {
-                use glasslet_shell::native::Event;
+                use crate::platform::native::Event;
                 let weak = Rc::downgrade(app);
-                glasslet_shell::native::on_event(m.window(), move |_, ev| {
+                crate::platform::native::on_event(m.window(), move |_, ev| {
                     let Some(app) = weak.upgrade() else { return false };
                     match *ev {
                         // Whether it had the keys is read now, at the event: a new
@@ -3832,7 +3862,7 @@ fn open_menu(app: &Shared, id: i32, kind: &'static str, items: Vec<MenuEntry>, a
     board.set_hidden_menu(kind == "hidden");
     board.set_menu_open(true);
     let Some((bx, by, _, _)) = drag::outer_rect(board.window()) else { return };
-    let k = glasslet_shell::native::scale_factor(board.window());
+    let k = crate::platform::native::scale_factor(board.window());
     let px = |v: f32| (f64::from(v) * k).round() as i32;
     let (mut x, mut y) = (bx + px(at.0), by + px(at.1));
     // On the screen: a menu at the screen's right or bottom edge opens
@@ -3851,7 +3881,7 @@ fn open_menu(app: &Shared, id: i32, kind: &'static str, items: Vec<MenuEntry>, a
     drag::place(menu.window(), x, y);
     let _ = menu.show();
     when_ready(&menu, move |m| {
-        glasslet_shell::window::keep_above(m.window(), Some(board.window()));
+        crate::platform::window::keep_above(m.window(), Some(board.window()));
         drag::place(m.window(), x, y);
         bring_to_front(m.window());
         m.set_open(true);
@@ -4087,8 +4117,31 @@ fn welcome_text() -> String {
         + "\n"
 }
 
+#[cfg(not(target_os = "android"))]
 fn main() -> Result<(), slint::PlatformError> {
     glasslet_shell::choose_display_server();
+    start()
+}
+
+/// The phone build's entry (mobile/memo builds this file as its library).
+#[cfg(target_os = "android")]
+#[unsafe(no_mangle)]
+fn android_main(android: slint::android::AndroidApp) {
+    android_logger::init_once(android_logger::Config::default().with_max_level(log::LevelFilter::Info).with_tag("glasslet-memo"));
+    glasslet_mobile_shell::init(&android);
+    if let Err(e) = slint::android::init(android) {
+        log::error!("memo: {e}");
+        return;
+    }
+    glasslet_mobile_shell::hangul_font::ensure();
+    glasslet_mobile_shell::java::portrait_on_phones();
+    let _theme = glasslet_mobile_shell::look::follow_system();
+    if let Err(e) = start() {
+        log::error!("memo: {e}");
+    }
+}
+
+fn start() -> Result<(), slint::PlatformError> {
     let _ = started_ms();
     let app_dir = glasslet_shell::paths::config_root().map(|r| r.join("memo"));
     let scratch = std::env::var_os("GLASSLET_CONFIG_DIR").is_some() || std::env::var_os("GLASSLET_MEMO_DIR").is_some();
@@ -4101,7 +4154,7 @@ fn main() -> Result<(), slint::PlatformError> {
     // The renderer first: when OpenGL fails it starts this program again
     // with the software one and waits, so the lock must not be held yet
     // (the second copy would see it taken and end at once).
-    glasslet_shell::window::select_renderer();
+    crate::platform::window::select_renderer();
     let lock = match &app_dir {
         Some(d) => match glasslet_shell::instance::acquire(d) {
             Ok(l) => l,
@@ -4122,7 +4175,9 @@ fn main() -> Result<(), slint::PlatformError> {
     let first_run = prefs_file.as_ref().is_none_or(|f| !f.exists());
 
     let list = ListWindow::new()?;
+    #[cfg(not(target_os = "android"))]
     slint::set_xdg_app_id(APP_ID)?;
+    list.set_mobile(platform::MOBILE);
     set_language(&prefs.lang);
     ui_words(list.global::<UiTxt>());
 
@@ -4197,8 +4252,12 @@ fn main() -> Result<(), slint::PlatformError> {
     }
     wire_list(&app);
     // The tray: kept alive as long as the app (None where there is none).
+    #[cfg(not(target_os = "android"))]
     let _tray = make_tray(&app);
-    app.borrow_mut().has_tray = _tray.is_some();
+    #[cfg(not(target_os = "android"))]
+    {
+        app.borrow_mut().has_tray = _tray.is_some();
+    }
 
     // First run: one welcome memo on the desktop, and autostart as chosen.
     if first_run {
@@ -4214,7 +4273,7 @@ fn main() -> Result<(), slint::PlatformError> {
             }
         }
         let mut a = app.borrow_mut();
-        if !a.scratch {
+        if !a.scratch && !platform::MOBILE {
             autostart::set(a.prefs.autostart);
         }
         a.save_prefs();
@@ -4222,7 +4281,8 @@ fn main() -> Result<(), slint::PlatformError> {
 
     // The memos that were on the desktop come back where they were, and the
     // board that was open with its memos.
-    let floating: Vec<String> = {
+    // A phone opens on the list: one screen, no desktop to put memos on.
+    let floating: Vec<String> = if platform::MOBILE { Vec::new() } else {
         let a = app.borrow();
         a.store.memos.iter().filter(|m| m.board().is_empty() && a.prefs.memos.get(&m.path).is_some_and(|p| p.state == WinState::Float)).map(|m| m.path.clone()).collect()
     };
@@ -4230,7 +4290,7 @@ fn main() -> Result<(), slint::PlatformError> {
         open_memo(&app, p, false);
     }
     // The boards that were open, each in its window.
-    let boards: Vec<String> = { let a = app.borrow(); a.prefs.boards.iter().filter(|(f, b)| b.open && a.store.boards.contains(f)).map(|(f, _)| f.clone()).collect() };
+    let boards: Vec<String> = if platform::MOBILE { Vec::new() } else { let a = app.borrow(); a.prefs.boards.iter().filter(|(f, b)| b.open && a.store.boards.contains(f)).map(|(f, _)| f.clone()).collect() };
     for f in &boards {
         open_board(&app, f, None);
     }
@@ -4243,7 +4303,7 @@ fn main() -> Result<(), slint::PlatformError> {
     if floating.is_empty() && !list_open && autostart && !app.borrow().has_tray {
         return Ok(());
     }
-    if (floating.is_empty() && !autostart) || list_open || std::env::args().any(|a| a == "--list") {
+    if (floating.is_empty() && !autostart) || list_open || platform::MOBILE || std::env::args().any(|a| a == "--list") {
         show_list(&app, false);
     }
 
@@ -4367,7 +4427,7 @@ fn main() -> Result<(), slint::PlatformError> {
     });
 
     // Light or dark: Memo's own mode and the desktop's choice, on every window.
-    glasslet_shell::look::follow("memo", {
+    crate::platform::look::follow("memo", {
         let app = app.clone();
         move |_, _| {
             let a = app.borrow();

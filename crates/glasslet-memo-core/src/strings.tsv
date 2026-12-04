@@ -223,3 +223,4 @@ A synced folder instead: Settings → Move to a synced folder… (Dropbox, OneDr
 Command line: glasslet-cli memo sync, memo sync status.	명령줄: glasslet-cli memo sync, memo sync status
 Copying the memos…	메모를 복사하는 중…
 the copy stopped	복사가 멈췄습니다
+Follow the system	시스템 따라가기

@@ -402,7 +402,7 @@ pub fn sign_in(app: &Shared, paths: Paths) {
     let cancel = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
     let stop = cancel.clone();
     std::thread::spawn(move || {
-        let open = |url: &str| glasslet_shell::open_url(url);
+        let open = |url: &str| crate::platform::open_url(url);
         let r = service::sign_in_until(&paths, client.as_deref(), &open, &stop);
         let _ = tx.send(Msg::SignedIn(r));
     });

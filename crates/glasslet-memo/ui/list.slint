@@ -39,6 +39,8 @@ component MemoRow inherits Rectangle {
     // A press: pick it (Ctrl adds or removes, Shift picks the range).
     callback pick(bool, bool);
     callback menu(length, length);
+    // A phone: a tap opens, a long press opens the menu.
+    in property <bool> touch-ui;
     accessible-role: list-item;
     accessible-label: item.plain + ", " + item.date;
     accessible-action-default => { root.open(); }
@@ -59,7 +61,7 @@ component MemoRow inherits Rectangle {
         width: 6px;
         border-radius: 3px;
         background: @linear-gradient(180deg, item.tint.spot-a 0%, item.tint.accent 100%);
-        opacity: item.state == 2 ? 0.45 : 1;
+        opacity: item.state == 2 && !root.touch-ui ? 0.45 : 1;
         animate opacity { duration: Motion.hover; }
     }
 
@@ -73,7 +75,8 @@ component MemoRow inherits Rectangle {
             spacing: 6px;
             StyledText {
                 text: item.title;
-                default-color: item.state == 2 ? Look.fg.with-alpha(0.627) : Look.fg;
+                // Hidden means a closed window on the desktop; a phone shows one memo at a time.
+                default-color: item.state == 2 && !root.touch-ui ? Look.fg.with-alpha(0.627) : Look.fg;
                 default-font-size: 14px;
                 horizontal-stretch: 1;
                 max-lines: 1;
@@ -86,7 +89,7 @@ component MemoRow inherits Rectangle {
                 cf := Text { text: @tr("Conflict copy"); color: Look.on-solid; font-size: 10px; horizontal-alignment: center; vertical-alignment: center; }
             }
             // Only on its board, or hidden.
-            if item.state != 0: VerticalLayout {
+            if item.state == 1 || (item.state == 2 && !root.touch-ui): VerticalLayout {
                 alignment: center;
                 Icon { width: 13px; height: 13px; d: item.state == 1 ? Icons.book : MemoIcons.hidden; fill: Look.fg.with-alpha(0.439); }
             }
@@ -101,10 +104,23 @@ component MemoRow inherits Rectangle {
     }
     // Over the words (StyledText takes every press).
     // One press picks, two open, the right button opens the menu.
+    Timer {
+        interval: 600ms;
+        running: root.touch-ui && rt.pressed && !root.held;
+        triggered => {
+            root.held = true;
+            root.menu(rt.absolute-position.x + rt.mouse-x, rt.absolute-position.y + rt.mouse-y);
+        }
+    }
+    property <bool> held;
     rt := TouchArea {
         double-clicked => { root.open(); }
+        clicked => {
+            if (root.touch-ui && !root.held) { root.open(); }
+        }
         pointer-event(e) => {
-            if (e.button == PointerEventButton.left && e.kind == PointerEventKind.down) {
+            if (e.kind == PointerEventKind.down) { root.held = false; }
+            if (!root.touch-ui && e.button == PointerEventButton.left && e.kind == PointerEventKind.down) {
                 root.pick(e.modifiers.control, e.modifiers.shift);
             }
             if (e.button == PointerEventButton.right && e.kind == PointerEventKind.up) {
@@ -115,6 +131,11 @@ component MemoRow inherits Rectangle {
 }
 
 export component ListWindow inherits Window {
+    // The phone build (mobile/memo): one full screen, edge to edge.
+    in property <bool> mobile;
+    property <length> keyboard-room: self.virtual-keyboard-size.height > 0 ? max(0px, self.height - self.virtual-keyboard-position.y) : 0px;
+    property <length> inset-top: mobile ? self.safe-area-insets.top : 0px;
+    property <length> inset-bottom: mobile ? max(self.safe-area-insets.bottom, keyboard-room) : 0px;
     // As Calc (tone and manner).
     default-font-family: "Noto Sans";
     icon: @image-url("icon.png");
@@ -203,10 +224,22 @@ export component ListWindow inherits Window {
 
     GlassPanel {
         tint: root.tint;
-        glass-alpha: root.glass-alpha;
+        glass-alpha: root.mobile ? 1 : root.glass-alpha;
+        border-radius: root.mobile ? 0px : 22px;
 
         keys := FocusScope {
+            y: root.inset-top;
+            height: parent.height - root.inset-top - root.inset-bottom;
             capture-key-pressed(e) => {
+                // Android's Back: what Escape closes; on the bare list the app goes.
+                if (root.mobile && e.text == Key.Back) {
+                    if (root.menu-open) { root.menu-open = false; return accept; }
+                    if (root.popup-open) { root.popup-open = false; return accept; }
+                    if (root.glass-open) { root.glass-open = false; return accept; }
+                    if (root.page != "") { root.page = ""; return accept; }
+                    if (!keys.has-focus) { keys.focus(); return accept; }
+                    return root.key("unselect") ? accept : reject;
+                }
                 // QCalc Alt+D: light or dark, for the whole Suite (before a field takes it).
                 if (e.modifiers.alt && !e.modifiers.control && e.text.to-lowercase() == "d") { root.key("look"); return accept; }
                 return reject;
@@ -267,7 +300,7 @@ export component ListWindow inherits Window {
                                 root.glass-open = false;
                                 root.menu-open = !root.menu-open;
                                 root.menu-hi = 0;
-                                if (root.menu-open) { wmenu.focus(); } else { keys.focus(); }
+                                if (root.menu-open && !root.mobile) { wmenu.focus(); } else { keys.focus(); }
                             }
                         }
                         Icon {
@@ -334,7 +367,8 @@ export component ListWindow inherits Window {
                         clicked => { root.glass-open = false; root.header("new", 0, 0); }
                         Icon { x: 3px; y: 3px; width: 18px; height: 18px; d: Icons.add; fill: Look.fg.with-alpha(0.902); }
                     }
-                    WindowButton {
+                    // A board arranges memo windows on a desktop: not on a phone.
+                    if !root.mobile: WindowButton {
                         spoken: @tr("Board");
                         accent: root.tint.accent;
                         clicked => { root.glass-open = false; root.header("board", 0, 0); }
@@ -353,8 +387,9 @@ export component ListWindow inherits Window {
                         }
                         Icon { x: 4px; y: 4px; width: 16px; height: 16px; d: Icons.palette; fill: Look.lift(root.tint.accent, 0.3); }
                     }
-                    WindowButton { text: "–"; spoken: UiTxt.minimize; accent: root.tint.accent; clicked => { root.glass-open = false; root.header("minimize", 0, 0); } }
-                    WindowButton {
+                    if !root.mobile: WindowButton { text: "–"; spoken: UiTxt.minimize; accent: root.tint.accent; clicked => { root.glass-open = false; root.header("minimize", 0, 0); } }
+                    // A phone leaves the list with Back.
+                    if !root.mobile: WindowButton {
                         spoken: UiTxt.close;
                         danger: true;
                         accent: root.tint.accent;
@@ -447,7 +482,7 @@ export component ListWindow inherits Window {
                                                     }
                                                     ft := TouchArea { clicked => { root.current = i; root.open("fold:" + it.date); } }
                                                 }
-                                                VerticalLayout { alignment: end; padding-bottom: 3px; Icon { width: 14px; height: 14px; d: it.path != "" ? Icons.book : MemoIcons.desktop; fill: Look.lift(root.tint.accent, 0.3); } }
+                                                VerticalLayout { alignment: end; padding-bottom: 3px; Icon { width: 14px; height: 14px; d: it.path != "" ? Icons.book : root.mobile ? Icons.article : MemoIcons.desktop; fill: Look.lift(root.tint.accent, 0.3); } }
                                                 Text {
                                                     horizontal-stretch: 1;
                                                     text: it.plain;
@@ -457,22 +492,23 @@ export component ListWindow inherits Window {
                                                     letter-spacing: 1px;
                                                     vertical-alignment: bottom;
                                                 }
-                                                if it.path != "": Text {
+                                                if it.path != "" && !root.mobile: Text {
                                                     text: ht.has-hover ? @tr("Open board") + " ›" : "›";
                                                     color: Look.fg.with-alpha(0.5);
                                                     font-size: 11px;
                                                     vertical-alignment: bottom;
                                                 }
                                             }
-                                            // A board's name opens it; the desktop's folds it.
+                                            // A board's name opens it; the desktop's folds it (a phone folds both).
                                             ht := TouchArea {
                                                 x: 24px;
                                                 width: parent.width - 24px;
                                                 mouse-cursor: MouseCursor.pointer;
-                                                clicked => { root.current = i; root.open(it.path != "" ? it.path : "fold:" + it.date); }
+                                                clicked => { root.current = i; root.open(it.path != "" && !root.mobile ? it.path : "fold:" + it.date); }
                                             }
                                         }
                                         if it.kind == 0: MemoRow {
+                                            touch-ui: root.mobile;
                                             item: it;
                                             current: i == root.current;
                                             fade: root.fade;
@@ -659,7 +695,14 @@ export component ListWindow inherits Window {
                 open: root.menu-open;
                 current: "";
                 hi <=> root.menu-hi;
-                items: [
+                // A phone has no memo windows to show or hide.
+                items: root.mobile ? [
+                    { id: "new", icon: Icons.add, label: @tr("New memo"), key: "" },
+                    { id: "new-board", icon: Icons.book, label: @tr("New board"), key: "" },
+                    { id: "trash", icon: Icons.delete, label: @tr("Trash"), key: "", group: true },
+                    { id: "settings", icon: Icons.settings, label: @tr("Settings"), key: "" },
+                    { id: "help", icon: Icons.help, label: @tr("Help"), key: "" },
+                ] : [
                     { id: "new", icon: Icons.add, label: @tr("New memo"), key: "Ctrl+N" },
                     { id: "new-board", icon: Icons.book, label: @tr("New board"), key: "" },
                     { id: "board", icon: Icons.book, label: @tr("Board view"), key: "" },
@@ -676,6 +719,7 @@ export component ListWindow inherits Window {
             // Below the header, so its buttons still work while the menu is open.
             if root.popup-open: TouchArea { y: 40px; height: parent.height - 40px; clicked => { root.popup-open = false; } }
             PopupMenu {
+                keep-focus: root.mobile;
                 tint: root.tint;
                 fade: root.fade;
                 open: root.popup-open;

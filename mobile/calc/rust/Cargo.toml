@@ -37,3 +37,9 @@ panic = "abort"
 strip = true
 
 [workspace]
+
+# Glasslet patches on the fork (vendor/slint-android/README.md).
+[patch."https://github.com/fidderr/slint"]
+i-slint-common = { path = "../../../vendor/slint-android/i-slint-common" }
+i-slint-core = { path = "../../../vendor/slint-android/i-slint-core" }
+i-slint-compiler = { path = "../../../vendor/slint-android/i-slint-compiler" }

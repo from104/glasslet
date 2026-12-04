@@ -2677,18 +2677,7 @@ pub fn android_run() -> Result<(), slint::PlatformError> {
     let ui = AppWindow::new()?;
     ui.set_mobile(true);
     glasslet_mobile_shell::java::portrait_on_phones();
-    // The phone's dark theme: checked often, as Slint's Palette would cost
-    // 0.5 MB (glasslet-ui base.slint).
-    let theme = slint::Timer::default();
-    let check = || {
-        if let Some(dark) = glasslet_mobile_shell::system_dark()
-            && look::current().1 == dark
-        {
-            look::set_system_light(!dark);
-        }
-    };
-    check();
-    theme.start(slint::TimerMode::Repeated, Duration::from_secs(1), check);
+    let _theme = glasslet_mobile_shell::look::follow_system();
     run(ui)
 }
 

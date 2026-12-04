@@ -5,6 +5,7 @@
 //! app's private files (`GLASSLET_CONFIG_DIR`, read by glasslet-shell).
 pub mod hangul_font;
 pub mod java;
+pub mod look;
 
 use slint::android::AndroidApp;
 use std::sync::RwLock;

@@ -8,7 +8,13 @@ rust-version.workspace = true
 
 [dependencies]
 glasslet-calc-core = { path = "../glasslet-calc-core" }
-glasslet-drive = { path = "../glasslet-drive" }
-glasslet-google = { path = "../glasslet-google" }
+glasslet-drive = { path = "../glasslet-drive", default-features = false }
+glasslet-google = { path = "../glasslet-google", default-features = false }
 glasslet-shell = { path = "../glasslet-shell", default-features = false }
 serde_json = { version = "1.0.154", default-features = false, features = ["std"] }
+
+# The system TLS on the desktop; rustls on Android (no OpenSSL for apps).
+[features]
+default = ["tls-native"]
+tls-native = ["glasslet-drive/tls-native", "glasslet-google/tls-native"]
+tls-rustls = ["glasslet-drive/tls-rustls", "glasslet-google/tls-rustls"]

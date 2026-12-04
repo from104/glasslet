@@ -10,5 +10,6 @@ publish = false
 
 [dependencies]
 slint = { git = "https://github.com/fidderr/slint", rev = "4cffa749dc", default-features = false, features = ["std", "backend-android-activity-06", "unstable-fontique-013"] }
+glasslet-shell = { path = "../../../crates/glasslet-shell", default-features = false }
 jni = "0.21"
 log = "0.4"

@@ -709,7 +709,9 @@ export component AppWindow inherits Window {
     // keyboard take their room (safe-area insets, targetSdk 35+).
     property <length> keyboard-room: root.virtual-keyboard-size.height > 0 ? max(0px, root.height - root.virtual-keyboard-position.y) : 0px;
     property <length> inset-top: mobile ? root.safe-area-insets.top : 0px;
-    property <length> inset-bottom: mobile ? max(root.safe-area-insets.bottom, keyboard-room) : 0px;
+    // Over the calculator the keyboard lies on top (the keys keep their
+    // size, 기현님); a page (history memo, searches) makes room for it.
+    property <length> inset-bottom: mobile ? max(root.safe-area-insets.bottom, root.page != "" ? keyboard-room : 0px) : 0px;
     // Every overlay's own key scope sits inside this one, so Android's Back
     // reaches it from anywhere: it closes what Escape would; with nothing
     // open the key is not taken and the app goes.

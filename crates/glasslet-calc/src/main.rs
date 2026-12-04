@@ -394,10 +394,12 @@ fn record_action(app: &mut App, ui: &AppWindow, p: &str) -> Result<Option<String
     }
 }
 
-/// A click on a history record: alone it picks just that one, Ctrl adds or
-/// drops it, Shift takes the run from the last click (`ids`: the records as
+/// A click on a history record: alone it picks just that one (a tap on a
+/// phone adds or drops it), Ctrl adds or drops it, Shift takes the run from the last click (`ids`: the records as
 /// shown).
 fn pick(app: &mut App, ids: &[u64], id: u64, ctrl: bool, shift: bool) {
+    // A phone has no Ctrl: a tap adds or drops, as phones' own lists do.
+    let ctrl = ctrl || platform::MOBILE;
     let at = |x: u64| ids.iter().position(|i| *i == x);
     match (shift, app.pick_anchor.and_then(at), at(id)) {
         (true, Some(a), Some(b)) => {
@@ -1943,7 +1945,7 @@ fn setting_rows(app: &App) -> Vec<SettingRow> {
         // Calc's own look, as Alt+D sets it (each app keeps its own).
         row("look", "Light or dark (Alt-D)", 2, false, t(LOOK_WORDS[look::current().0.clamp(0, 2) as usize]), &[], 0, true),
     ];
-    // QCalc's phone app: a buzz on keys, copy and paste.
+    // QCalc's phone app: a buzz on copy and paste.
     if platform::MOBILE {
         v.push(row("haptics", "Haptics mode", 1, p.haptics, "", &[], 0, true));
     }

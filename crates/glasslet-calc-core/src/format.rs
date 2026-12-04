@@ -147,7 +147,7 @@ pub struct Prefs {
     pub show_added_label: bool,
     /// Glasslet's own: each key shows its keyboard letter.
     pub key_hints: bool,
-    /// QCalc `hapticsMode`: a light buzz on keys, copy and paste (phones).
+    /// QCalc `hapticsMode`: a buzz on copy and paste (phones).
     pub haptics: bool,
     /// The number on the display when the app closed.
     pub current: Option<String>,

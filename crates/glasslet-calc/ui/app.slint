@@ -29,7 +29,9 @@ component Tab inherits Rectangle {
     accessible-label: text;
     accessible-action-default => { root.clicked(); }
     height: 46px;
-    width: 48px;
+    // Narrower on a narrow phone, so the header band fits (360 dp).
+    in property <length> tab-width: 48px;
+    width: tab-width;
     Icon {
         d: icon;
         fill: active ? Look.fg : Look.fg.with-alpha(0.702);
@@ -489,6 +491,10 @@ export component AppWindow inherits Window {
     // The phone build (mobile/calc): no title bar, window buttons or
     // dragging; the menu sits in the header band, as QCalc's phone app.
     in property <bool> mobile;
+    // So a phone's header band fits: under 400 px the tabs narrow, under
+    // 370 px the settings button goes (it is in the menu too).
+    property <bool> narrow-tabs: mobile && self.width < 400px;
+    property <bool> narrow-phone: mobile && self.width < 370px;
     property <bool> wide-now: self.width >= 660px;
     property <bool> wide-settled;
     out property <bool> wide: settle-layout ? wide-settled : wide-now;
@@ -838,6 +844,7 @@ export component AppWindow inherits Window {
                                     // The phone's menu (≡), where the desktop has it in the title bar.
                                     if mobile: VerticalLayout { alignment: center; IconButton { icon: Icons.menu; spoken: UiTxt.menu; active: root.menu-open; accent: tint.accent; clicked => { root.close-popups(); root.open-menu(); } } }
                                     for m in modes: Tab {
+                                    tab-width: root.narrow-tabs ? 40px : 48px;
                                         text: m.label;
                                         icon: m.id == "calc" ? Icons.calc : m.id == "unit" ? Icons.unit : m.id == "currency" ? Icons.currency : m.id == "radix" ? Icons.radix : Icons.formula;
                                         active: m.id == mode;
@@ -846,7 +853,7 @@ export component AppWindow inherits Window {
                                     }
                                     Rectangle { horizontal-stretch: 1; }
                                     if !wide: VerticalLayout { alignment: center; IconButton { icon: Icons.history; spoken: Txt.history-title; accent: tint.accent; clicked => { root.press("page:record"); } } }
-                                    if !wide: VerticalLayout { alignment: center; IconButton { icon: Icons.settings; spoken: Txt.settings; accent: tint.accent; clicked => { root.press("page:settings"); } } }
+                                    if !wide && !root.narrow-phone: VerticalLayout { alignment: center; IconButton { icon: Icons.settings; spoken: Txt.settings; accent: tint.accent; clicked => { root.press("page:settings"); } } }
                                 }
                             }
 
@@ -961,7 +968,8 @@ export component AppWindow inherits Window {
                                     show-search: search-shown;
                                     searching: search-shown && search-text != "";
                                     action(kind, id, text) => {
-                                        if (kind == "memo") {
+                                        // A record's own: its memo, a pick, a double click.
+                                        if (kind == "memo" || kind == "pick" || kind == "use") {
                                             root.history-action(kind, id, text);
                                         } else {
                                             root.press(kind);

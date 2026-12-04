@@ -99,8 +99,14 @@ export component HistoryRow inherits Rectangle {
                     if (e.kind == PointerEventKind.up && e.button == PointerEventButton.right) {
                         root.menu(self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y);
                     }
-                    if (e.kind == PointerEventKind.up && e.button == PointerEventButton.left && !root.held) {
+                    if (e.kind == PointerEventKind.up && e.button == PointerEventButton.left && !root.held && !root.touch-ui) {
                         root.pick(e.modifiers.control, e.modifiers.shift);
+                    }
+                }
+                // A phone's touches come as clicks, without a mouse button.
+                clicked => {
+                    if (root.touch-ui && !root.held) {
+                        root.pick(false, false);
                     }
                 }
                 double-clicked => { root.open(); }

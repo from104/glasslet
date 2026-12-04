@@ -11,6 +11,12 @@ fn with_env<R>(f: impl FnOnce(&mut jni::JNIEnv, &JObject, &JObject) -> jni::erro
     let vm = unsafe { JavaVM::from_raw(app.vm_as_ptr() as _) }.ok()?;
     let mut env = vm.attach_current_thread().ok()?;
     let activity = unsafe { JObject::from_raw(app.activity_as_ptr() as _) };
+    // A frame frees the call's local references: this thread never returns
+    // to Java, so they would pile up (the theme check runs every second).
+    if env.push_local_frame(16).is_err() {
+        std::mem::forget(activity);
+        return None;
+    }
     let out = (|| {
         let loader = env.call_method(&activity, "getClassLoader", "()Ljava/lang/ClassLoader;", &[])?.l()?;
         let name = env.new_string(HELPER)?;
@@ -23,6 +29,8 @@ fn with_env<R>(f: impl FnOnce(&mut jni::JNIEnv, &JObject, &JObject) -> jni::erro
     }
     // The activity reference is borrowed from android-activity: do not free it.
     std::mem::forget(activity);
+    // SAFETY: the frame pushed above; nothing made in it is used after this.
+    let _ = unsafe { env.pop_local_frame(&JObject::null()) };
     match out {
         Ok(r) => Some(r),
         Err(e) => {

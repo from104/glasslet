@@ -7,12 +7,14 @@ pub mod hangul_font;
 pub mod java;
 
 use slint::android::AndroidApp;
-use std::sync::OnceLock;
+use std::sync::RwLock;
 
-static APP: OnceLock<AndroidApp> = OnceLock::new();
+// Replaced on every `init`: Back ends the activity but keeps the process,
+// and `android_main` runs again with a new activity.
+static APP: RwLock<Option<AndroidApp>> = RwLock::new(None);
 
 pub fn init(app: &AndroidApp) {
-    let _ = APP.set(app.clone());
+    *APP.write().unwrap_or_else(|e| e.into_inner()) = Some(app.clone());
     // Before any thread starts, so setting the variables is sound.
     if let Some(dir) = app.internal_data_path() {
         unsafe { std::env::set_var("GLASSLET_CONFIG_DIR", &dir) };
@@ -24,13 +26,13 @@ pub fn init(app: &AndroidApp) {
     }
 }
 
-pub fn app() -> Option<&'static AndroidApp> {
-    APP.get()
+pub fn app() -> Option<AndroidApp> {
+    APP.read().unwrap_or_else(|e| e.into_inner()).clone()
 }
 
 /// The app's language from the system ("ko", "en", …).
 pub fn language() -> Option<String> {
-    APP.get()?.config().language()
+    app()?.config().language()
 }
 
 /// The phone is in its dark theme (None before `init`). Asks Java: the

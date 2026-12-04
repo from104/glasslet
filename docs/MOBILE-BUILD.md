@@ -1,0 +1,77 @@
+# 모바일(Android) 앱 빌드 노하우
+
+2026-12-04까지 Calc·Memo를 Android로 옮기며 알게 된 것. 다음 앱(Todo·Day·Clock)도 이 순서로 한다. 설계는 `MOBILE-DESIGN.md`, 앱별 기능표는 `MOBILE-CALC.md`·`MOBILE-MEMO.md`.
+
+## 1. 큰 방침: 휴대폰 판은 데스크톱 앱 그 자체
+
+- 휴대폰 화면을 새로 짜지 않는다. **데스크톱 `main.rs`와 `ui/*.slint`를 그대로 Android용으로 빌드**하고, 다른 점만 한곳에 모은다.
+  - `crates/<app>/src/platform.rs`: 데스크톱 쪽과 Android 쪽(`#[cfg(target_os = "android")]`). 창 호출, 클립보드, 내보내기, 밝기, 링크, TLS.
+  - 뷰에는 `in property <bool> mobile;` 하나. 휴대폰에서만 다른 모양·동작은 이걸로 가른다. 데스크톱 동작은 바뀌면 안 된다.
+- 크레이트 연결 두 방식:
+  - Calc: `mobile/calc/rust/src/lib.rs`가 `#[path = ".../main.rs"] mod calc;` (main.rs에 `crate::` 경로가 없을 때).
+  - Memo: `[lib] path = "../../../crates/glasslet-memo/src/main.rs"`로 **main.rs를 라이브러리 루트**로. `crate::` 경로와 하위 모듈이 그대로 산다. `android_main`은 main.rs 안에 cfg로 둔다. (권장)
+- `.slint`: build.rs가 데스크톱의 `ui/app.slint`(또는 트레이를 뺀 작은 루트)를 컴파일. 라이브러리 경로 `@glasslet-ui`, 필요하면 `@memo-ui`·`@calc-ui`. Memo처럼 `@tr` 번역을 쓰면 build.rs에 같은 `.po` 생성(도메인 = 패키지 이름).
+- 공용 층 `mobile/shared`
+  - `rust/` (`glasslet-mobile-shell`): `init`(경로·언어 환경 변수, 한 번만), `finish`, `on_leave`, `hangul_font`, `java`, `look`, `desktop`(창 호출 대체).
+  - `android/java/.../Helper.java`: 각 앱 Gradle이 `sourceSets.main.java.srcDirs`로 포함.
+  - 앱 크레이트에 복사본을 만들지 않는다.
+
+## 2. 도구와 빌드
+
+| 항목 | 값 | 이유 |
+|---|---|---|
+| NDK | **r30** (`~/Android/Sdk/ndk/30.0.16248370`) | r29는 Skia 미리 빌드본이 쓰는 `std::__ndk1::__hash_memory`가 없어 `dlopen` 실패 |
+| JDK | **21** (`/usr/lib/jvm/java-21-openjdk-amd64`) | 기본 JDK 25는 Slint Java 도우미(Java 8 소스)를 못 받음 |
+| `ANDROID_JAR` | `platforms/android-36/android.jar` | Slint Java 도우미가 API 33 클래스(`OnBackInvokedCallback`) 사용 |
+| 빌드 | `cargo ndk -t arm64-v8a -t x86_64 -P 30 -o …/jniLibs build --release` → Gradle(AGP 8.13, Gradle 8.14.3) | 각 앱 `build.sh` |
+| minSdk / target | 30 / 36 | D13 |
+| 패키징 | `useLegacyPackaging true` | `.so` 압축: 내려받기 약 절반(8 MB대) |
+| 렌더러 | Skia뿐 | Android 백엔드에 다른 선택지 없음 |
+| TLS | rustls (`tls-rustls` 기능 전달) | Android 앱엔 OpenSSL 없음. 동기화 크레이트들은 `default-features = false` |
+
+- 보낼 APK는 arm64만(x86_64 `jniLibs`를 잠깐 빼고 Gradle). 프로젝트 폴더 한도 20 MiB.
+- 에뮬레이터: `emulator -avd qcalc35 -no-window -gpu swiftshader_indirect`. 시험 앱 `uiautomator dump`는 실행 직후 몇 초 느리다(탭 스크립트는 다시 시도).
+- 다 쓰면 에뮬레이터를 PID로 끈다.
+
+## 3. Slint: 업스트림 접근성 포크 + 우리 패치
+
+- 1.19.1 Android 백엔드엔 **접근성이 없다**(TalkBack이 화면을 덩어리 하나로 봄). 업스트림 PR 묶음(slint-ui/slint #15055–#15059, fidderr 포크)을 **커밋 `4cffa749dc`로 고정**해서 쓴다(기현님 승인).
+- `vendor/slint-android/`: 포크의 `i-slint-common/core/compiler`를 `cargo vendor`로 꺼내 붙인 패치(각 앱 Cargo `[patch."https://github.com/fidderr/slint"]`). 내부 경로 의존은 같은 폴더나 git으로 고쳐 둠.
+  - 데스크톱과 같은 `StyledText` `byte-offset-at`·`raw_text()` (Memo).
+  - 생성된 `show()`: 그 컴포넌트를 창의 컴포넌트로 다시 세움. **Android는 창 어댑터가 하나**라 마지막에 만든 창만 보였다.
+  - 생성된 `hide()`: 화면에 있는 컴포넌트일 때만 창을 숨김.
+  - `set_component`: 팝업을 먼저 닫고 초점을 제대로 뺌(옛 화면의 키보드·글자 손잡이가 남던 것), 어댑터에 알림, 접근성 트리를 새로 만듦(AccessKit 패닉), 키보드 자리를 비움.
+  - `window::glasslet_on_deactivated(f)`: 앱이 화면을 떠날 때(홈·다른 앱·잠금) 부름 → 저장.
+- 업스트림에 들어가면 이 폴더를 지운다.
+
+## 4. Android에서 꼭 챙길 것 (겪은 순서)
+
+1. **한글·기호 글꼴**: fontique는 fonts.xml의 `postScriptName`이 있는 항목으로만 문자별 대체를 만든다. 삼성 폰에선 한글이 □. `hangul_font::ensure()`가 `lang="ko"` 시스템 글꼴과 `*symbol*` 글꼴을 Hang·Kore·Zyyy·Zsym·**Latn**에 붙인다(기호는 둘레 글자의 문자 체계를 따른다: ☐). 프로세스당 한 번(`Once`).
+2. **창 하나**: 메모·목록·보드를 오가려면 위 `show()` 패치. `window().is_visible()`은 모든 창에서 같은 값이라 휴대폰에선 믿지 않는다(`platform::MOBILE`이면 늘 `show()`).
+3. **뒤로 가기**: 처리 안 하면 액티비티가 끝난다.
+   - 창마다 맨 바깥 `FocusScope`의 **`capture-key-pressed`**에서 `Key.Back`: 팝업 → 확인창 → 목록·입력 칸 → 페이지 순으로 닫고, 연 게 없을 때만 놓아준다.
+   - 초점이 사라지면(서서히 나타나는 팝업에 `focus()`한 경우) 키가 아무 데도 안 가서 앱이 닫힌다. 휴대폰에선 팝업·확인창·메뉴가 초점을 가져가지 않게 하고(`keep-focus`, `if (!mobile) …focus()`), 입력 칸이 닫히면 창의 초점 범위로 되돌린다.
+4. **여백**: targetSdk 35+는 edge-to-edge 강제. `safe-area-insets`와 `virtual-keyboard-position/size`로 내용 영역을 줄인다. 오버레이(팝업·알림)의 y와 `area-height`는 그 안쪽 기준으로.
+   - 키보드: Calc 계산 화면은 **덮기**(단추 크기 유지, 기현님), 쓰는 화면(메모·기록 메모)은 **자리 내기**.
+5. **터치**: hover가 없다. 기록 줄 메뉴 단추는 늘 보이게, 탭 = 열기, 길게 누르기(600 ms Timer) = 메뉴(데스크톱의 오른쪽 클릭). 터치는 `pointer-event`에 왼쪽 단추로 안 올 수 있어 `clicked`를 쓴다.
+6. **좁은 화면**: 360 dp에서 머리 띠가 넘친다. 400 dp 아래 탭을 좁히고 370 dp 아래 설정 단추는 메뉴로.
+7. **저장**: Android는 말없이 프로세스를 죽인다. `on_leave`에서 저장, `run()` 끝에서도 저장. 키 입력 직후 홈→강제 종료로 시험한다.
+8. **다시 들어오기**: 뒤로 나가도 프로세스는 남고 `android_main`이 다시 돈다. 정적 값·`Once`·스레드·잠금을 점검(단일 인스턴스 잠금은 휴대폰에서 끔, `finish()`로 옛 액티비티 참조를 지움).
+9. **JNI**: `FindClass`는 앱 클래스를 못 본다 → 액티비티의 클래스 로더로 `Helper`를 읽는다. 호출마다 로컬 프레임, 예외는 지운다. Java 쪽 `runOnUiThread` 안은 try/catch(UI 스레드 예외는 앱 종료). 공유는 `EXTRA_TEXT` 20만 자까지(Binder 한도), 넘으면 실패로 알린다.
+10. **밝기**: `Palette`(std-widgets)는 데스크톱 크기에 0.5 MB라 안 쓴다. 휴대폰 다크 여부는 Java로 1초마다 묻는다(네이티브 설정은 실행 중 안 바뀜). 앱 밝기가 바뀌면 상태바·네비바 아이콘 색을 `WindowInsetsController`로 맞춘다. 밝기 적용은 `invoke_from_event_loop`로 늦춘다(호출하는 쪽이 앱 상태를 빌리고 있을 수 있다).
+11. **데스크톱 전용 기능 정리**: 창 이동·크기·항상 위·트레이·로그인 시작·데이터 폴더·모든 창 보이기/숨기기·투명도·Downloads 저장·알림(Clock이 휴대폰에 없음)은 휴대폰에서 뺀다. 보드는 휴대폰에서 **들어갔다 나오는 하위 목록**.
+12. **휴대폰 전용(QCalc 앱판)**: 진동 모드(설정, 복사·붙여넣기), 세로 고정(600 dp 미만), 공유 창으로 내보내기.
+
+## 5. 서명과 비밀
+
+- 모든 앱 **같은 릴리스 키**: QCalc의 `~/Android/my-release-key.jks`(D14). 인증서 SHA-256 `9b410d72…d7b70a`.
+- `mobile/memo/build.sh`: `~/work/qcalc/.env`에서 `MY_JKS_*` **네 줄만** 읽어 환경으로(값 출력 금지, `set +x`), Gradle은 `--no-daemon`(데몬이 비밀을 쥐고 남지 않게). 네 값이 없으면 릴리스 빌드가 **멈춘다**(`GLASSLET_DEBUG_SIGN=1`일 때만 디버그 키).
+- 디버그 키 앱 → 릴리스 키 앱은 덮어 깔 수 없다(지우면 데이터도 지워짐). **실제 데이터가 쌓이는 앱은 첫 판부터 릴리스 키.** Calc는 아직 디버그 키(바꿀 때 한 번 지워야 함).
+- 빌드 뒤 `apksigner verify --print-certs`로 인증서 확인.
+
+## 6. 검증 순서
+
+1. 데스크톱: `cargo test`, `cargo clippy`(경고 수 그대로), 헤드리스 sway 화면.
+2. 에뮬레이터: 뒤로 가기(팝업·페이지·입력 칸·빈 화면), 다시 들어오기, 다크 전환, 좁은 화면(`wm density 480/450`), 홈→강제 종료 저장, 접근성 켠 채 화면 전환(`uiautomator dump`).
+3. 실기기(A35): 한글 조합(삼성 키보드), 글꼴, TalkBack, 진동, 세로 고정.
+4. agy 감사(`agy -p … --mode plan --add-dir <diff 폴더>`, 명령 권한이 없으니 diff를 파일로 넘김).

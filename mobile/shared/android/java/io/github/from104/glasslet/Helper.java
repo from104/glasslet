@@ -174,7 +174,7 @@ public final class Helper {
     }
 
     public static void scheduleAlarms(Activity a, long[] at, String[] titles) {
-        try { Alarms.schedule(a.getApplicationContext(), at, titles); } catch (Exception ignored) {}
+        try { Alarms.schedule(a.getApplicationContext(), at, titles); } catch (Throwable ignored) {}
     }
 
     /** The phone's dark theme, as now (the native config is not refreshed). */

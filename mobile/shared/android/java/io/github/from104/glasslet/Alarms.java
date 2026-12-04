@@ -77,7 +77,8 @@ public final class Alarms {
         if (am == null) return;
         PendingIntent pi = fire(c, i, title);
         try {
-            if (am.canScheduleExactAlarms()) {
+            // canScheduleExactAlarms is API 31; on 30 exact alarms need no grant.
+            if (android.os.Build.VERSION.SDK_INT < 31 || am.canScheduleExactAlarms()) {
                 am.setAlarmClock(new AlarmManager.AlarmClockInfo(at, open(c)), pi);
             } else {
                 am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pi);
@@ -127,6 +128,8 @@ public final class Alarms {
                 .setFullScreenIntent(open(c), true)
                 .setContentIntent(open(c))
                 .setOngoing(true)
+                // As the app's ring: it gives up after ten minutes.
+                .setTimeoutAfter(10 * 60 * 1000)
                 .build();
         if (loud) n.flags |= Notification.FLAG_INSISTENT;
         nm.notify(NOTICE_ID, n);

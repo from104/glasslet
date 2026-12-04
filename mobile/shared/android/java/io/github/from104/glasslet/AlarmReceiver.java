@@ -8,6 +8,9 @@ import android.content.Intent;
 public class AlarmReceiver extends BroadcastReceiver {
     @Override
     public void onReceive(Context c, Intent i) {
-        Alarms.ring(c, i.getStringExtra("title"));
+        try {
+            Alarms.ring(c, i.getStringExtra("title"));
+        } catch (Throwable ignored) {
+        }
     }
 }

@@ -8,6 +8,9 @@ import android.content.Intent;
 public class BootReceiver extends BroadcastReceiver {
     @Override
     public void onReceive(Context c, Intent i) {
-        Alarms.restore(c);
+        try {
+            Alarms.restore(c);
+        } catch (Throwable ignored) {
+        }
     }
 }

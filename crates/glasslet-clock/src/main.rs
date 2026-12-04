@@ -360,14 +360,44 @@ pub fn remember_geometry(app: &Shared) {
 /// app up; the app then rings as on the desktop (late, within late_min).
 /// Sent only when the list changes.
 #[cfg(target_os = "android")]
+static PHONE_FRESH: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+
+#[cfg(target_os = "android")]
 fn phone_alarms(app: &Shared, now: i64) {
-    thread_local!(static SENT: RefCell<Option<Vec<(i64, String)>>> = const { RefCell::new(None) });
+    thread_local! {
+        static SENT: RefCell<Option<Vec<(i64, String)>>> = const { RefCell::new(None) };
+        // The alarms' next week, worked out again only when the schedule changes.
+        static WEEK: RefCell<(Vec<Alarm>, Vec<(i64, String)>)> = const { RefCell::new((Vec::new(), Vec::new())) };
+    }
+    // Opened from an alarm notice that the app does not ring (missed, or
+    // too late): the notice goes, or it would sound on.
+    if PHONE_FRESH.swap(false, std::sync::atomic::Ordering::Relaxed) && app.borrow().ringing.is_empty() {
+        glasslet_mobile_shell::java::stop_sound(true);
+    }
     let list = {
         let a = app.borrow();
         let steady = a.steady();
         let mut list: Vec<(i64, String)> = Vec::new();
         if a.settings.ring_here {
-            for (at, id) in a.sched.all().iter().take(12) {
+            // Not only each alarm's next time: a repeating alarm must ring
+            // tomorrow too, though nobody opened the app today.
+            let week = WEEK.with(|w| {
+                let mut w = w.borrow_mut();
+                // Again when an alarm changed or a week entry passed.
+                if w.0 != a.alarms.list || w.1.first().is_some_and(|(at, _)| *at <= now) {
+                    let mut all: Vec<(i64, String)> = Vec::new();
+                    for d in 0..8 {
+                        let s = Schedule::build(&a.alarms.list, &a.holidays, now + d * 86_400_000);
+                        all.extend(s.all().iter().cloned());
+                    }
+                    all.sort();
+                    all.dedup();
+                    all.retain(|(at, _)| *at < now + 8 * 86_400_000);
+                    *w = (a.alarms.list.clone(), all);
+                }
+                w.1.clone()
+            });
+            for (at, id) in week.iter().take(12) {
                 let title = a.alarms.get(id).map(|x| x.label.clone()).filter(|l| !l.is_empty()).unwrap_or_else(|| t("Alarm").to_string());
                 list.push((*at, title));
             }
@@ -825,6 +855,8 @@ fn android_main(android: slint::android::AndroidApp) {
 }
 
 fn start(args: Vec<String>) -> Result<(), slint::PlatformError> {
+    #[cfg(target_os = "android")]
+    PHONE_FRESH.store(true, std::sync::atomic::Ordering::Relaxed);
     let Some(paths) = Paths::new(None, None) else {
         eprintln!("glasslet-clock: no home folder");
         return Ok(());

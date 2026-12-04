@@ -349,7 +349,10 @@ fn record_action(app: &mut App, ui: &AppWindow, p: &str) -> Result<Option<String
     };
     let copy = |app: &mut App, text: String| -> Result<Option<String>, String> {
         match app.clipboard.set(&text) {
-            true => Ok(Some(t("Copied to clipboard.").into())),
+            true => {
+                app.buzz(1);
+                Ok(Some(t("Copied to clipboard.").into()))
+            }
             false => Err(t("Failed to copy to clipboard.").into()),
         }
     };
@@ -1162,7 +1165,10 @@ fn press(app: &mut App, ui: &AppWindow, id: &str) -> Result<Option<String>, Stri
         "recs-copy" => {
             let text: Vec<String> = app.calc.records().iter().filter(|r| app.picked.contains(&r.id)).map(|r| r.result.clone()).collect();
             match app.clipboard.set(&text.join("\n")) {
-                true => Some(t("Copied to clipboard.").into()),
+                true => {
+                    app.buzz(1);
+                    Some(t("Copied to clipboard.").into())
+                }
                 false => return Err(t("Failed to copy to clipboard.").into()),
             }
         }
@@ -2678,7 +2684,9 @@ pub fn android_run() -> Result<(), slint::PlatformError> {
     ui.set_mobile(true);
     glasslet_mobile_shell::java::portrait_on_phones();
     let _theme = glasslet_mobile_shell::look::follow_system();
-    run(ui)
+    let r = run(ui);
+    glasslet_mobile_shell::finish();
+    r
 }
 
 /// Everything after the window exists, the same on the desktop and phones.
@@ -2696,6 +2704,19 @@ fn run(ui: AppWindow) -> Result<(), slint::PlatformError> {
         });
     }
     let app = Rc::new(RefCell::new(App::load()));
+    // A phone may kill the app once it leaves the screen: save then.
+    #[cfg(target_os = "android")]
+    glasslet_mobile_shell::on_leave({
+        let weak = Rc::downgrade(&app);
+        move || {
+            if let Some(app) = weak.upgrade()
+                && let Ok(mut a) = app.try_borrow_mut()
+            {
+                a.dirty = true;
+                a.save();
+            }
+        }
+    });
     let debug = std::env::var_os("GLASSLET_DEBUG_KEYS").is_some();
     #[cfg(not(target_os = "android"))]
     if let Some((w, h)) = app.borrow().prefs.window {
@@ -2823,6 +2844,7 @@ fn run(ui: AppWindow) -> Result<(), slint::PlatformError> {
                 // A double click: the record's number into the calculator.
                 let r = record_action(&mut a, &ui, &format!("rec-main:{id}"));
                 refresh(&ui, &a, r.as_ref().err().cloned(), r.ok().flatten());
+                a.save();
                 return;
             }
             let mut notice = history_action(&mut a, &kind, id as u64, &text);
@@ -2953,7 +2975,12 @@ fn run(ui: AppWindow) -> Result<(), slint::PlatformError> {
         let app = app.clone();
         let weak = ui.as_weak();
         move |t| {
-            app.borrow_mut().formula.set(&t);
+            {
+                let mut a = app.borrow_mut();
+                a.formula.set(&t);
+                // The draft is kept (saved by the 2 s keeper or on leaving).
+                a.dirty = true;
+            }
             // Keep the property in step, so clearing it later is a change.
             if let Some(ui) = weak.upgrade() {
                 ui.set_formula_text(t);

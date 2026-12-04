@@ -11,10 +11,17 @@ export ANDROID_JAR=$ANDROID_HOME/platforms/android-36/android.jar
 cargo ndk -t arm64-v8a -t x86_64 -P 30 -o ../android/app/src/main/jniLibs build --release
 # The release key (MOBILE-DESIGN D14): MY_JKS_* from QCalc's .env, read into
 # the environment for Gradle only, never printed. Without it, a debug build.
+# Only the four MY_JKS_* lines are taken (no other secret, no shell code).
+set +x
 if [ -f "$HOME/work/qcalc/.env" ]; then
-    set -a
-    . "$HOME/work/qcalc/.env"
-    set +a
+    while IFS='=' read -r k v; do
+        case "$k" in
+            MY_JKS_KEY_FILE|MY_JKS_STORE_PASSWORD|MY_JKS_KEY_ALIAS|MY_JKS_KEY_PASSWORD)
+                v=${v%\"}; v=${v#\"}; v=${v%\'}; v=${v#\'}
+                export "$k=$v" ;;
+        esac
+    done < "$HOME/work/qcalc/.env"
 fi
-cd ../android && ./gradlew -q assembleRelease
+# No daemon: it would keep the passwords in its environment for hours.
+cd ../android && ./gradlew -q --no-daemon assembleRelease
 ls -l app/build/outputs/apk/release/app-release.apk

@@ -17,21 +17,39 @@ static APP: RwLock<Option<AndroidApp>> = RwLock::new(None);
 
 pub fn init(app: &AndroidApp) {
     *APP.write().unwrap_or_else(|e| e.into_inner()) = Some(app.clone());
-    // Before any thread starts, so setting the variables is sound.
-    if let Some(dir) = app.internal_data_path() {
-        unsafe {
-            std::env::set_var("GLASSLET_CONFIG_DIR", &dir);
-            // Data and state (Memo's notes, locks) in the same private folder.
-            std::env::set_var("HOME", &dir);
-            std::env::set_var("XDG_DATA_HOME", &dir);
-            std::env::set_var("XDG_STATE_HOME", &dir);
+    // The environment once per process, on the first run: a later run (Back
+    // keeps the process) may have threads of the last one still reading it.
+    static ENV: std::sync::Once = std::sync::Once::new();
+    ENV.call_once(|| {
+        // SAFETY: the first android_main, before this app starts any thread.
+        // Java's threads do not read these variables.
+        if let Some(dir) = app.internal_data_path() {
+            unsafe {
+                std::env::set_var("GLASSLET_CONFIG_DIR", &dir);
+                // Data and state (Memo's notes, locks) in the same private folder.
+                std::env::set_var("HOME", &dir);
+                std::env::set_var("XDG_DATA_HOME", &dir);
+                std::env::set_var("XDG_STATE_HOME", &dir);
+            }
         }
-    }
-    // The phone's language where the apps look for it on Linux ("system").
-    if let Some(lang) = app.config().language() {
-        let country = app.config().country().unwrap_or_default();
-        unsafe { std::env::set_var("LANG", format!("{lang}_{country}.UTF-8")) };
-    }
+        // The phone's language where the apps look for it on Linux ("system").
+        if let Some(lang) = app.config().language() {
+            let country = app.config().country().unwrap_or_default();
+            unsafe { std::env::set_var("LANG", format!("{lang}_{country}.UTF-8")) };
+        }
+    });
+}
+
+/// Call when `android_main` ends: the activity is gone, and Java calls made
+/// after that (a late thread) must find none rather than a deleted reference.
+pub fn finish() {
+    *APP.write().unwrap_or_else(|e| e.into_inner()) = None;
+}
+
+/// `f` runs when the app leaves the screen (Home, another app, the lock):
+/// the process may then be killed without warning, so save there.
+pub fn on_leave(f: impl Fn() + 'static) {
+    i_slint_core::window::glasslet_on_deactivated(f);
 }
 
 pub fn app() -> Option<AndroidApp> {

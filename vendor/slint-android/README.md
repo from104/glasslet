@@ -16,4 +16,10 @@ Search "Glasslet patch":
   first takes the focus away properly, so the old screen's keyboard and text
   handles go too.
 
+- Generated `hide()` hides the window only for the component on screen.
+- `set_component` closes pop-ups before dropping the focus (and tells the
+  adapter), and clears the keyboard room on the new component.
+- `window::glasslet_on_deactivated(f)`: `f` runs when the window stops being
+  active (Android: the app left the screen), so apps save before a kill.
+
 Drop this folder when upstream Slint has these and the a11y series is merged.

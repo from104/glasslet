@@ -29,23 +29,34 @@ public final class Helper {
         return t == null ? null : t.toString();
     }
 
-    /** 0: a key (light), 1: copy or paste (medium). */
-    public static void haptic(Activity a, int strength) {
-        a.runOnUiThread(() -> a.getWindow().getDecorView().performHapticFeedback(
-                strength == 0 ? HapticFeedbackConstants.KEYBOARD_TAP : HapticFeedbackConstants.CONFIRM));
-    }
-
-    public static void openUrl(Activity a, String url) {
+    /** Posted work must never throw on the UI thread (it would end the app). */
+    private static void onUi(Activity a, Runnable r) {
         a.runOnUiThread(() -> {
+            if (a.isFinishing() || a.isDestroyed()) return;
             try {
-                a.startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url)));
+                r.run();
             } catch (Exception ignored) {
             }
         });
     }
 
-    public static void shareText(Activity a, String name, String text) {
-        a.runOnUiThread(() -> {
+    /** 0: a key (light), 1: copy or paste (medium). */
+    public static void haptic(Activity a, int strength) {
+        onUi(a, () -> {
+            if (a.getWindow() == null) return;
+            a.getWindow().getDecorView().performHapticFeedback(
+                    strength == 0 ? HapticFeedbackConstants.KEYBOARD_TAP : HapticFeedbackConstants.CONFIRM);
+        });
+    }
+
+    public static void openUrl(Activity a, String url) {
+        onUi(a, () -> a.startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url))));
+    }
+
+    /** False when the text is too big for an intent (Binder's ~1 MB limit). */
+    public static boolean shareText(Activity a, String name, String text) {
+        if (text.length() > 200_000) return false;
+        onUi(a, () -> {
             Intent send = new Intent(Intent.ACTION_SEND);
             send.setType("text/plain");
             send.putExtra(Intent.EXTRA_SUBJECT, name);
@@ -53,6 +64,7 @@ public final class Helper {
             send.putExtra(Intent.EXTRA_TEXT, text);
             a.startActivity(Intent.createChooser(send, name));
         });
+        return true;
     }
 
     /** The phone's dark theme, as now (the native config is not refreshed). */
@@ -64,7 +76,7 @@ public final class Helper {
     /** QCalc: phones stay upright; tablets (600 dp and wider) turn freely. */
     public static void portraitOnPhones(Activity a) {
         boolean tablet = a.getResources().getConfiguration().smallestScreenWidthDp >= 600;
-        a.runOnUiThread(() -> a.setRequestedOrientation(tablet
+        onUi(a, () -> a.setRequestedOrientation(tablet
                 ? ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
                 : ActivityInfo.SCREEN_ORIENTATION_PORTRAIT));
     }

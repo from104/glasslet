@@ -302,7 +302,8 @@ fn open_memo(app: &Shared, path: &str, focus: bool) {
     let state = a.prefs.memos.get(path).cloned().unwrap_or_default();
     let (pos, on_top, monitor) = (state.pos, state.on_top, state.monitor);
     let ui = a.wins[idx].ui.clone_strong();
-    let was = ui.window().is_visible();
+    // A phone shares one window among all: "visible" says nothing there.
+    let was = ui.window().is_visible() && !platform::MOBILE;
     drop(a);
     if !was {
         // Created where it was (no jump from the system's place), checked
@@ -1323,6 +1324,10 @@ fn save_all(app: &Shared) {
 
 /// Note where each window is (memos, list, board).
 fn remember_geometry(app: &Shared) {
+    // A phone has one full-screen window: no places or sizes to keep.
+    if platform::MOBILE {
+        return;
+    }
     let mut a = app.borrow_mut();
     let mut changed = false;
     let geo: Vec<(String, Size, Option<Pos>, Option<MonitorPlace>)> = a
@@ -1585,7 +1590,7 @@ fn baskets(a: &App, path: &str) -> Vec<MenuEntry> {
     let here = glasslet_memo_core::store::parent_of(path);
     let mut out = Vec::new();
     if !here.is_empty() {
-        out.push(MenuEntry { id: "board:".into(), label: t("Desktop").into(), ..Default::default() });
+        out.push(MenuEntry { id: "board:".into(), label: t(if platform::MOBILE { "Memos" } else { "Desktop" }).into(), ..Default::default() });
     }
     for b in a.store.boards.iter().filter(|b| !b.is_empty() && b.as_str() != here) {
         out.push(MenuEntry { id: format!("board:{b}").into(), label: b.replace('/', " › ").into(), ..Default::default() });
@@ -1667,6 +1672,10 @@ fn move_to_basket_at(app: &Shared, id: i32, folder: &str, at: Option<(f64, f64)>
             let _ = ui.hide();
             let label = folder.replace('/', " › ");
             app.borrow_mut().toast(&tf("Moved to {}", &[&label]), 0, "");
+            // A phone: the memo leaves the screen, the list comes back.
+            if platform::MOBILE {
+                show_list(app, false);
+            }
         }
     }
 }
@@ -1729,7 +1738,7 @@ pub(crate) fn show_list(app: &Shared, search: bool) {
     refresh_list(app);
     let (ui, pos, first) = {
         let a = app.borrow();
-        (a.list.clone_strong(), a.prefs.list.pos, !a.list.window().is_visible())
+        (a.list.clone_strong(), a.prefs.list.pos, !a.list.window().is_visible() || platform::MOBILE)
     };
     if first {
         if !app.borrow().prefs.list_open {
@@ -1872,10 +1881,10 @@ fn list_menu(app: &Shared, x: f32, y: f32) {
         e("settings", "Settings", ""),
         e("help", "Help", "F1"),
     ];
-    // Showing and hiding memo windows is a desktop thing.
+    // Memo windows to show or hide, and the board window, are desktop things.
     if platform::MOBILE {
-        items.retain(|e| !matches!(e.id.as_str(), "show-all" | "hide-all"));
-        items.remove(3);
+        items.retain(|e| !matches!(e.id.as_str(), "show-all" | "hide-all" | "board"));
+        items.dedup_by(|a, b| a.separator && b.separator);
     }
     a.list.set_popup_items(ModelRc::new(VecModel::from(with_keys(items))));
     a.list.set_popup_x(x);
@@ -2041,6 +2050,12 @@ fn item_menu(app: &Shared, path: &str, x: f32, y: f32) {
     items.push(e("select-all", "Select all"));
     items.push(MenuEntry { separator: true, ..Default::default() });
     items.push(e("delete", "Delete"));
+    // A phone shows one memo at a time: no hiding, no board window, no
+    // picking several to open or hide.
+    if platform::MOBILE {
+        items.retain(|e| !matches!(e.id.as_str(), "hide" | "on-board" | "select-all"));
+        items.dedup_by(|a, b| a.separator && b.separator);
+    }
     a.list.set_popup_items(ModelRc::new(VecModel::from(with_keys(items))));
     a.list.set_popup_x(x + 220.0);
     a.list.set_popup_y(y);
@@ -2060,7 +2075,14 @@ fn list_popup(app: &Shared, id: &str) {
             "new-board" => {
                 let r = app.borrow_mut().store.new_board("", t("New board"), t("Board"));
                 match r {
-                    Ok(b) => open_board(app, &b, None),
+                    Ok(b) => {
+                        open_board(app, &b, None);
+                        // A phone opens no board window: the list shows the new board.
+                        if platform::MOBILE {
+                            app.borrow_mut().list_stale = true;
+                            refresh_list(app);
+                        }
+                    }
                     Err(_) => app.borrow_mut().toast(t("Could not make a board."), 1, ""),
                 }
             }
@@ -4139,6 +4161,7 @@ fn android_main(android: slint::android::AndroidApp) {
     if let Err(e) = start() {
         log::error!("memo: {e}");
     }
+    glasslet_mobile_shell::finish();
 }
 
 fn start() -> Result<(), slint::PlatformError> {
@@ -4155,7 +4178,9 @@ fn start() -> Result<(), slint::PlatformError> {
     // with the software one and waits, so the lock must not be held yet
     // (the second copy would see it taken and end at once).
     crate::platform::window::select_renderer();
-    let lock = match &app_dir {
+    // Android runs one activity of the app itself; a lock left by the last
+    // run (Back keeps the process) would only end this one.
+    let lock = match if platform::MOBILE { &None } else { &app_dir } {
         Some(d) => match glasslet_shell::instance::acquire(d) {
             Ok(l) => l,
             Err(glasslet_shell::instance::Busy) => {
@@ -4246,6 +4271,18 @@ fn start() -> Result<(), slint::PlatformError> {
         let mut a = app.borrow_mut();
         a.prefs_mtime = a.prefs_file.as_ref().and_then(|f| glasslet_shell::paths::mtime(f));
     }
+    // A phone may kill the app once it leaves the screen: save every memo then.
+    #[cfg(target_os = "android")]
+    glasslet_mobile_shell::on_leave({
+        let weak = Rc::downgrade(&app);
+        move || {
+            if let Some(app) = weak.upgrade()
+                && app.try_borrow_mut().is_ok()
+            {
+                save_all(&app);
+            }
+        }
+    });
     {
         let a = app.borrow();
         a.list.set_items(ModelRc::from(a.list_model.clone()));

@@ -585,7 +585,16 @@ fn generate_public_component(
                         }
 
                         fn hide(&self) -> ::core::result::Result<(), slint::PlatformError> {
-                            sp::unwrap(self.0.globals.get()).window_adapter_ref()?.window().hide()
+                            // Glasslet patch: on a shared adapter (Android) only the component
+                            // on screen hides the window; hiding another does nothing.
+                            let globals = sp::unwrap(self.0.globals.get());
+                            let adapter = globals.window_adapter_ref()?;
+                            if let Some(root) = globals.root_item_tree_weak.upgrade()
+                                && sp::WindowInner::from_pub(adapter.window()).try_component().is_some_and(|c| !sp::VRc::ptr_eq(&c, &root))
+                            {
+                                return ::core::result::Result::Ok(());
+                            }
+                            adapter.window().hide()
                         }
 
                         fn window(&self) -> &slint::Window {

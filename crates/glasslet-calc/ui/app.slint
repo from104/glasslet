@@ -83,6 +83,8 @@ export struct FaceData {
 }
 
 component CalcFace inherits VerticalLayout {
+    // The phone build: the digits sit 3 px lower, clear of the line above (A35).
+    in property <bool> mobile;
     in property <FaceData> face;
     in property <[KeyDef]> keys;
     in property <[ConvButton]> conv-bar;
@@ -200,7 +202,7 @@ component CalcFace inherits VerticalLayout {
                         accessible-role: text;
                         accessible-label: Txt.result + display-prefix + display + " " + display-suffix;
                         // The digits' ink centered in the row (see sub-row.lift).
-                        property <length> lift: 0.126 * dnum.font-size - 3px;
+                        property <length> lift: 0.126 * dnum.font-size - (root.mobile ? 3px : 0px);
                         if display-prefix != "": Rectangle { width: dp-t.preferred-width; dp-t := Text { text: display-prefix; font-size: 30px; color: Look.lift(accent, 0.4); vertical-alignment: center; height: parent.height; y: 0.4535 * dnum.font-size - 0.388 * 30px - main-row.lift; } }
                         // A unit, symbol or base mark sits on the digits' baseline: centered,
                         // Digital-7's baseline is 0.4535em below the middle and Noto Sans's
@@ -418,13 +420,15 @@ export component AppWindow inherits Window {
     // Overlays fade (and slide a little) in and out (Motion tokens).
     property <duration> fade: Motion.pop;
     changed motion => { Motion.on = root.motion; }
+    // A phone keeps the focus in `fs` (a fading-in dialog would drop it, and
+    // Back would then reach no key scope); its Back closes them.
     changed tips-open => {
-        if (tips-open) {
+        if (tips-open && !mobile) {
             tips-keys.focus();
         }
     }
     changed confirm-id => {
-        if (confirm-id != "") {
+        if (confirm-id != "" && !mobile) {
             confirm.focus-keys();
         }
     }
@@ -459,7 +463,7 @@ export component AppWindow inherits Window {
     callback picker-search(string);
     // A phone opens the list without the keyboard over it: its search box
     // is a tap away.
-    public function open-picker() { picker.highlight = 0; if (mobile) { fs.focus(); } else { picker.focus-search(); } }
+    public function open-picker() { picker.highlight = 0; if (mobile) { picker.clear-search(); fs.focus(); } else { picker.focus-search(); } }
     in property <string> sub-display;
     in property <string> sub-memory;
     // Unit, currency symbol or base mark around the numbers, in the normal font.
@@ -719,7 +723,8 @@ export component AppWindow inherits Window {
         // Never takes the focus itself: keys still go to `fs` and the rest.
         focus-on-click: false;
         focus-on-tab-navigation: false;
-        key-pressed(event) => {
+        // Before any inner scope (a menu takes every key it gets).
+        capture-key-pressed(event) => {
             if (!root.mobile || event.text != Key.Back) {
                 return reject;
             }
@@ -858,8 +863,8 @@ export component AppWindow inherits Window {
                                         clicked => { root.press("mode:" + m.id); fs.focus(); }
                                     }
                                     Rectangle { horizontal-stretch: 1; }
-                                    if !wide: VerticalLayout { alignment: center; IconButton { icon: Icons.history; spoken: Txt.history-title; accent: tint.accent; clicked => { root.press("page:record"); } } }
-                                    if !wide && !root.narrow-phone: VerticalLayout { alignment: center; IconButton { icon: Icons.settings; spoken: Txt.settings; accent: tint.accent; clicked => { root.press("page:settings"); } } }
+                                    if !wide: VerticalLayout { alignment: center; IconButton { icon: Icons.history; spoken: Txt.history-title; accent: tint.accent; clicked => { root.press("page:record"); fs.focus(); } } }
+                                    if !wide && !root.narrow-phone: VerticalLayout { alignment: center; IconButton { icon: Icons.settings; spoken: Txt.settings; accent: tint.accent; clicked => { root.press("page:settings"); fs.focus(); } } }
                                 }
                             }
 
@@ -887,6 +892,7 @@ export component AppWindow inherits Window {
                                         }
                                     }
                                     ghost := CalcFace {
+                                        mobile: root.mobile;
                                         visible: Motion.moves && mode-t < 1;
                                         live: false;
                                         x: root.mode-d0 * (1 - mode-t) - mode-dir * parent.width * mode-t;
@@ -898,6 +904,7 @@ export component AppWindow inherits Window {
                                         accent: tint.accent;
                                     }
                                     live-face := CalcFace {
+                                        mobile: root.mobile;
                                         x: (mode-dir * parent.width + root.mode-d0) * (1 - mode-t) + (swipe.swiping ? swipe.drag : 0px);
                                         width: parent.width;
                                         height: parent.height;
@@ -984,6 +991,7 @@ export component AppWindow inherits Window {
                                 record-list := HistoryPanel {
                                     visible: shown-page == "record";
                                     touch-ui: root.mobile;
+                                    edit-ended => { fs.focus(); }
                                     popup-shown: root.glass-bar-open || root.tint-open || root.popup-open || root.menu-open;
                                     width: parent.width;
                                     height: parent.height;
@@ -1069,7 +1077,7 @@ export component AppWindow inherits Window {
                     open: root.popup-open;
                     items: root.popup-items;
                     at-x: root.popup-x;
-                    at-y: root.popup-y;
+                    at-y: root.popup-y - root.inset-top;
                     area-width: parent.width;
                     area-height: parent.height;
                     chose(id) => { root.popup-open = false; root.popup-chose(id); fs.focus(); }
@@ -1243,7 +1251,7 @@ export component AppWindow inherits Window {
                     // Over the keypad only, so the result stays in sight; wide:
                     // half the width, centered (QCalc's dialogs).
                     x: wide ? parent.width * 0.25 : 16px;
-                    y: show-calc ? live-face.pad-top - root.absolute-position.y : 48px;
+                    y: show-calc ? live-face.pad-top - root.absolute-position.y - root.inset-top : 48px;
                     width: wide ? parent.width * 0.5 : parent.width - 32px;
                     height: show-calc ? live-face.pad-height : parent.height - 64px;
                     title: root.picker-kept-title;

@@ -1425,6 +1425,7 @@ name = "glasslet-mobile-shell"
 version = "0.1.0"
 dependencies = [
  "glasslet-shell",
+ "i-slint-core",
  "jni 0.21.1",
  "log",
  "slint",

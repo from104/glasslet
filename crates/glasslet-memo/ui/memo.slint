@@ -712,7 +712,7 @@ export component MemoWindow inherits Window {
             }
 
             // A press outside "Save as" leaves it (as Esc and × do).
-            if root.saving-as: TouchArea { y: 46px; height: parent.height - 46px; clicked => { root.saving-as = false; } }
+            if root.saving-as: TouchArea { y: 46px; height: parent.height - 46px; clicked => { root.saving-as = false; keys.focus(); } }
 
             // Save as: the name, the first line to start with. Enter saves,
             // Esc leaves it.
@@ -850,9 +850,9 @@ export component MemoWindow inherits Window {
                 open: root.ctx-open;
                 items: root.ctx-items;
                 at-x: root.ctx-x + 220px;
-                at-y: root.ctx-y - 6px;
+                at-y: root.ctx-y - 6px - root.inset-top;
                 area-width: root.width;
-                area-height: root.height;
+                area-height: parent.height;
                 chose(id) => { root.context-action(id); }
                 dismiss => { root.ctx-close(); }
             }
@@ -899,7 +899,8 @@ export component MemoWindow inherits Window {
                     width: parent.width;
                     padding: 6px;
                     spacing: 2px;
-                    MenuLine {
+                    // Downloads is out of reach on a phone (the app's own folder).
+                    if !root.mobile: MenuLine {
                         lit: root.menu-hi == 0;
                         enabled: root.menu-open;
                         icon: Icons.download;
@@ -986,7 +987,7 @@ export component MemoWindow inherits Window {
             }
 
             // Hover tips of the band buttons (Tip).
-            KeyTooltip { tint: root.tint; fade: root.fade; area-width: root.width; area-height: root.height; }
+            KeyTooltip { tint: root.tint; fade: root.fade; area-width: root.width; area-height: parent.height; }
 
             // On a board: the edges resize it here, inside the board.
             if root.in-board: ResizeEdges {

@@ -88,8 +88,7 @@ mod android {
 
     /// QCalc's phone build: the share sheet (save to Files, Drive, a chat…).
     pub fn export(name: &str, text: &str) -> Result<Option<String>, ()> {
-        java::share_text(name, text);
-        Ok(None)
+        if java::share_text(name, text) { Ok(None) } else { Err(()) }
     }
 
     pub use glasslet_mobile_shell::look;

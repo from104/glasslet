@@ -45,6 +45,8 @@ export component Picker inherits Rectangle {
     callback query-edited(string);
     callback cancel;
     public function focus-search() { search.text = ""; search.focus(); }
+    // Empty the search without taking the focus (a phone opens lists without the keyboard).
+    public function clear-search() { search.text = ""; }
 
     accessible-role: list;
     accessible-label: title;

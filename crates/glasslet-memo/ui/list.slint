@@ -220,7 +220,8 @@ export component ListWindow inherits Window {
     changed motion => { Motion.on = root.motion; }
     public function focus-search() { root.page = ""; search.focus-field(); }
     public function focus-keys() { keys.focus(); }
-    changed confirm-id => { if (confirm-id != "") { confirm.focus-keys(); } }
+    // A phone keeps the focus on `keys` (Back closes the dialog).
+    changed confirm-id => { if (confirm-id != "" && !mobile) { confirm.focus-keys(); } else if (confirm-id == "" && !keys.has-focus) { keys.focus(); } }
 
     GlassPanel {
         tint: root.tint;
@@ -233,6 +234,7 @@ export component ListWindow inherits Window {
             capture-key-pressed(e) => {
                 // Android's Back: what Escape closes; on the bare list the app goes.
                 if (root.mobile && e.text == Key.Back) {
+                    if (root.confirm-id != "") { root.confirm-chose(false); keys.focus(); return accept; }
                     if (root.menu-open) { root.menu-open = false; return accept; }
                     if (root.popup-open) { root.popup-open = false; return accept; }
                     if (root.glass-open) { root.glass-open = false; return accept; }
@@ -667,7 +669,7 @@ export component ListWindow inherits Window {
                 toasts: root.toasts;
                 area-width: root.width;
                 // At the foot: the search field and page buttons stay free.
-                area-height: root.height;
+                area-height: parent.height;
                 at-bottom: true;
                 action(id, a) => { root.toast-action(id, a); }
             }
@@ -725,9 +727,9 @@ export component ListWindow inherits Window {
                 open: root.popup-open;
                 items: root.popup-items;
                 at-x: root.popup-x;
-                at-y: root.popup-y;
+                at-y: root.popup-y - root.inset-top;
                 area-width: root.width;
-                area-height: root.height;
+                area-height: parent.height;
                 chose(id) => { root.popup-open = false; keys.focus(); root.popup-chose(id); }
                 dismiss => { root.popup-open = false; keys.focus(); }
             }
@@ -742,12 +744,12 @@ export component ListWindow inherits Window {
                 text: root.confirm-text;
                 yes <=> root.confirm-yes;
                 area-width: root.width;
-                area-height: root.height;
+                area-height: parent.height;
                 chose(y) => { root.confirm-chose(y); }
             }
 
             // Hover tips of the band buttons (Tip).
-            KeyTooltip { tint: root.tint; fade: root.fade; area-width: root.width; area-height: root.height; }
+            KeyTooltip { tint: root.tint; fade: root.fade; area-width: root.width; area-height: parent.height; }
         }
     }
 }

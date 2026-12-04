@@ -27,11 +27,15 @@ fn store(mode: Option<i32>, light: Option<bool>) {
     let m = mode.map_or(old & 3, |m| m.clamp(0, 2) as u32);
     let l = light.map_or(old & 4, |l| if l { 4 } else { 0 });
     STATE.store(m | l, Ordering::SeqCst);
-    let (m, l) = current();
-    APPLY.with(|a| {
-        if let Some(f) = &*a.borrow() {
-            f(m, l);
-        }
+    // Later, on the UI thread, as glasslet_shell::look does: the caller may
+    // be holding the app's state (Memo's settings), which `apply` reads.
+    let _ = slint::invoke_from_event_loop(|| {
+        let (m, l) = current();
+        APPLY.with(|a| {
+            if let Some(f) = &*a.borrow() {
+                f(m, l);
+            }
+        });
     });
 }
 

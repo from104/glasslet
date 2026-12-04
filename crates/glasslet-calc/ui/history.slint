@@ -19,6 +19,10 @@ export component HistoryRow inherits Rectangle {
     callback pick(bool, bool);
     callback open();
     property <bool> editing;
+    // The memo field went away with its focus: the window takes it back
+    // (else a phone's Back reaches no key scope).
+    callback edit-ended();
+    changed editing => { if (!self.editing) { root.edit-ended(); } }
     property <bool> held;
     // The pointer is on this record (or its memo is being edited): only then
     // its ⋮ and memo buttons show (기현님).
@@ -213,6 +217,7 @@ export component HistoryRow inherits Rectangle {
 }
 
 export component HistoryPanel inherits Rectangle {
+    callback edit-ended();
     in property <bool> touch-ui;
     in property <[HistoryItem]> items;
     // A pop-up of the window is open: Esc is its, not the search field's.
@@ -321,6 +326,7 @@ export component HistoryPanel inherits Rectangle {
                 spacing: 4px;
                 padding-bottom: 56px;
                 for it[i] in items: HistoryRow {
+                    edit-ended => { root.edit-ended(); }
                     touch-ui: root.touch-ui;
                     item: it;
                     accent: root.accent;

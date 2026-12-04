@@ -14,6 +14,7 @@ fn with_env<R>(f: impl FnOnce(&mut jni::JNIEnv, &JObject, &JObject) -> jni::erro
     // A frame frees the call's local references: this thread never returns
     // to Java, so they would pile up (the theme check runs every second).
     if env.push_local_frame(16).is_err() {
+        let _ = env.exception_clear();
         std::mem::forget(activity);
         return None;
     }
@@ -89,14 +90,15 @@ pub fn open_url(url: &str) {
 }
 
 /// The system share sheet with `text` (and a file name for apps that save it).
-pub fn share_text(name: &str, text: &str) {
+/// False when it could not be offered (too big for an intent, no activity).
+pub fn share_text(name: &str, text: &str) -> bool {
     with_env(|env, act, class| {
         let n = env.new_string(name)?;
         let s = env.new_string(text)?;
         let class = jni::objects::JClass::from(env.new_local_ref(class)?);
-        env.call_static_method(class, "shareText", "(Landroid/app/Activity;Ljava/lang/String;Ljava/lang/String;)V", &[JValue::Object(act), JValue::Object(&n), JValue::Object(&s)])?;
-        Ok(())
-    });
+        env.call_static_method(class, "shareText", "(Landroid/app/Activity;Ljava/lang/String;Ljava/lang/String;)Z", &[JValue::Object(act), JValue::Object(&n), JValue::Object(&s)])?.z()
+    })
+    .unwrap_or(false)
 }
 
 /// QCalc: portrait on phones; tablets turn freely.

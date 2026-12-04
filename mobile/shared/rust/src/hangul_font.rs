@@ -9,6 +9,13 @@ use slint::fontique_013::fontique;
 use std::path::{Path, PathBuf};
 
 pub fn ensure() {
+    // Once per process: Back ends the activity but keeps the process, and the
+    // collection is shared, so a second run would add the fonts again.
+    static DONE: std::sync::Once = std::sync::Once::new();
+    DONE.call_once(add);
+}
+
+fn add() {
     symbols();
     let Some(path) = find() else {
         log::warn!("hangul font: no Korean system font found");

@@ -819,10 +819,13 @@ impl WindowInner {
         // Glasslet patch: the focused field hears it lost the focus before the
         // component changes (Android then hides its keyboard and text handles,
         // which stayed on the next screen).
-        if self.focus_item.borrow().upgrade().is_some() {
-            self.take_focus_item(&FocusEvent::FocusOut(FocusReason::Programmatic));
-        }
         self.close_all_popups();
+        if self.focus_item.borrow().upgrade().is_some() {
+            let old = self.take_focus_item(&FocusEvent::FocusOut(FocusReason::Programmatic));
+            if let Some(internal) = self.window_adapter().internal(crate::InternalToken) {
+                internal.handle_focus_change(old, None);
+            }
+        }
         self.clear_overlays();
         self.focus_item_visibility_tracker.clear();
         self.focus_item_position_tracker.clear();
@@ -847,6 +850,9 @@ impl WindowInner {
             .map(|internal| internal.safe_area_inset())
             .unwrap_or_default();
         self.set_window_item_safe_area(inset.to_logical(scale_factor));
+        // Glasslet patch: no keyboard over the new component until the
+        // platform says so (the old one's room was left on it).
+        self.set_window_item_virtual_keyboard(Default::default(), Default::default());
         window_adapter.request_redraw();
         let weak = Rc::downgrade(&window_adapter);
         self.context().single_shot(Default::default(), move || {
@@ -1859,6 +1865,16 @@ impl WindowInner {
     ///
     /// This results in WindowFocusReceived and WindowFocusLost events.
     pub fn set_active(&self, have_focus: bool) {
+        // Glasslet patch: the app hears that it left the screen (Android may
+        // kill it after that without warning), to save.
+        #[cfg(feature = "std")]
+        if !have_focus {
+            GLASSLET_DEACTIVATED.with(|h| {
+                if let Some(f) = &*h.borrow() {
+                    f();
+                }
+            });
+        }
         self.pinned_fields.as_ref().project_ref().active.set(have_focus);
 
         let event = if have_focus {
@@ -3683,4 +3699,17 @@ mod tests {
         DEFAULT_WINDOW_TITLE.with(|slot| slot.replace(None));
         assert_eq!(default_window_title(), application_name());
     }
+}
+
+// Glasslet patch: see `set_active`.
+#[cfg(feature = "std")]
+std::thread_local! {
+    static GLASSLET_DEACTIVATED: core::cell::RefCell<Option<alloc::boxed::Box<dyn Fn()>>> = const { core::cell::RefCell::new(None) };
+}
+
+/// Glasslet patch: `f` runs when a window of this thread stops being the
+/// active one (Android: the app left the screen).
+#[cfg(feature = "std")]
+pub fn glasslet_on_deactivated(f: impl Fn() + 'static) {
+    GLASSLET_DEACTIVATED.with(|h| *h.borrow_mut() = Some(alloc::boxed::Box::new(f)));
 }

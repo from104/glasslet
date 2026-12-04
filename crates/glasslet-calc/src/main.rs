@@ -1945,8 +1945,11 @@ fn setting_rows(app: &App) -> Vec<SettingRow> {
         // Calc's own look, as Alt+D sets it (each app keeps its own).
         row("look", "Light or dark (Alt-D)", 2, false, t(LOOK_WORDS[look::current().0.clamp(0, 2) as usize]), &[], 0, true),
     ];
-    // QCalc's phone app: a buzz on copy and paste.
+    // QCalc's phone app: a buzz on copy and paste, and the tint here (the
+    // desktop has it in the glass bar).
     if platform::MOBILE {
+        let tint = TINT_NAMES[p.tint.rem_euclid(TINT_NAMES.len() as i32) as usize];
+        v.push(row("tint", "Tint", 2, false, t(tint), &[], 0, true));
         v.push(row("haptics", "Haptics mode", 1, p.haptics, "", &[], 0, true));
     }
     match app.mode() {

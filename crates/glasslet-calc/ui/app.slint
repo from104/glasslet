@@ -200,7 +200,7 @@ component CalcFace inherits VerticalLayout {
                         accessible-role: text;
                         accessible-label: Txt.result + display-prefix + display + " " + display-suffix;
                         // The digits' ink centered in the row (see sub-row.lift).
-                        property <length> lift: 0.126 * dnum.font-size;
+                        property <length> lift: 0.126 * dnum.font-size - 3px;
                         if display-prefix != "": Rectangle { width: dp-t.preferred-width; dp-t := Text { text: display-prefix; font-size: 30px; color: Look.lift(accent, 0.4); vertical-alignment: center; height: parent.height; y: 0.4535 * dnum.font-size - 0.388 * 30px - main-row.lift; } }
                         // A unit, symbol or base mark sits on the digits' baseline: centered,
                         // Digital-7's baseline is 0.4535em below the middle and Noto Sans's
@@ -598,7 +598,6 @@ export component AppWindow inherits Window {
         { id: "mode:formula", icon: Icons.formula, label: modes.length > 4 ? modes[4].label : "", caption: Txt.cap-formula, key: "" },
         { id: "go:record", icon: Icons.history, label: Txt.history-title, caption: Txt.cap-record, key: "", group: true },
         { id: "go:settings", icon: Icons.settings, label: Txt.settings, caption: "", key: "" },
-        { id: "tint", icon: Icons.palette, label: Txt.change-tint + tint.name, caption: "", key: "" },
         { id: "tips", icon: Icons.tips, label: Txt.tips, caption: Txt.cap-tips, key: "", group: true },
         { id: "go:help", icon: Icons.help, label: Txt.help, caption: Txt.cap-help, key: "" },
         { id: "go:about", icon: Icons.info, label: Txt.about, caption: Txt.cap-about, key: "" },
@@ -669,7 +668,12 @@ export component AppWindow inherits Window {
     // A fade keeps to `pop`, so it still plays with the desktop's reduced
     // motion; a slide is a `move`.
     animate page-t { duration: !page-run ? 0ms : page-fade ? Motion.pop : Motion.move; easing: Ease.out; }
+    // A swipe's release point (phones): the slide starts from there.
+    property <bool> swipe-pending;
+    property <length> swipe-d0;
+    property <length> mode-d0;
     public function play-mode(dir: float) {
+        mode-d0 = swipe-pending ? swipe-d0 : 0px;
         // Off: change in place; the 0 → 1 jump would flash for a frame.
         if (!Motion.moves) { return; }
         mode-run = false;
@@ -862,45 +866,64 @@ export component AppWindow inherits Window {
                             Rectangle {
                                 vertical-stretch: 1;
                                 clip: true;
-                                ghost := CalcFace {
-                                    visible: Motion.moves && mode-t < 1;
-                                    live: false;
-                                    x: -mode-dir * parent.width * mode-t;
+                                // Phones: a sideways swipe over the keys changes the mode;
+                                // the face follows the finger, and the next one comes in
+                                // from where it was let go.
+                                swipe := SwipeGestureHandler {
                                     width: parent.width;
                                     height: parent.height;
-                                    face: ghost-face;
-                                    keys: ghost-keys;
-                                    conv-bar: ghost-conv-bar;
-                                    accent: tint.accent;
-                                }
-                                live-face := CalcFace {
-                                    x: mode-dir * parent.width * (1 - mode-t);
-                                    width: parent.width;
-                                    height: parent.height;
-                                    face: {
-                                        line: field-label,
-                                        op-icon: op-icon,
-                                        memory-shown: memory-shown,
-                                        sub-memory: sub-memory,
-                                        display: display,
-                                        display-prefix: display-prefix,
-                                        display-suffix: display-suffix,
-                                        sub-display: sub-display,
-                                        sub-prefix: sub-prefix,
-                                        sub-suffix: sub-suffix,
-                                        mode: mode,
-                                        memory: memory,
-                                    };
-                                    keys: keys;
-                                    conv-bar: conv-bar;
-                                    accent: tint.accent;
-                                    shifted: shifted;
-                                    press(id) => { root.press(id); }
-                                    field-menu(which, x, y) => { root.field-menu(which, x - root.absolute-position.x, y - root.absolute-position.y); }
-                                    leave => { fs.focus(); }
-                                    formula-edited(t) => { root.formula-edited(t); }
-                                    formula-accept => { root.formula-accept(); }
-                                    formula-history(up) => { root.formula-history(up); }
+                                    enabled: root.mobile;
+                                    handle-swipe-left: true;
+                                    handle-swipe-right: true;
+                                    out property <length> drag: max(-self.width, min(self.width, self.current-position.x - self.pressed-position.x));
+                                    swiped => {
+                                        if (Math.abs(self.drag) > self.width * 0.2) {
+                                            root.swipe-pending = true;
+                                            root.swipe-d0 = self.drag;
+                                            root.press(self.drag < 0 ? "mode-next" : "mode-prev");
+                                            root.swipe-pending = false;
+                                        }
+                                    }
+                                    ghost := CalcFace {
+                                        visible: Motion.moves && mode-t < 1;
+                                        live: false;
+                                        x: root.mode-d0 * (1 - mode-t) - mode-dir * parent.width * mode-t;
+                                        width: parent.width;
+                                        height: parent.height;
+                                        face: ghost-face;
+                                        keys: ghost-keys;
+                                        conv-bar: ghost-conv-bar;
+                                        accent: tint.accent;
+                                    }
+                                    live-face := CalcFace {
+                                        x: (mode-dir * parent.width + root.mode-d0) * (1 - mode-t) + (swipe.swiping ? swipe.drag : 0px);
+                                        width: parent.width;
+                                        height: parent.height;
+                                        face: {
+                                            line: field-label,
+                                            op-icon: op-icon,
+                                            memory-shown: memory-shown,
+                                            sub-memory: sub-memory,
+                                            display: display,
+                                            display-prefix: display-prefix,
+                                            display-suffix: display-suffix,
+                                            sub-display: sub-display,
+                                            sub-prefix: sub-prefix,
+                                            sub-suffix: sub-suffix,
+                                            mode: mode,
+                                            memory: memory,
+                                        };
+                                        keys: keys;
+                                        conv-bar: conv-bar;
+                                        accent: tint.accent;
+                                        shifted: shifted;
+                                        press(id) => { root.press(id); }
+                                        field-menu(which, x, y) => { root.field-menu(which, x - root.absolute-position.x, y - root.absolute-position.y); }
+                                        leave => { fs.focus(); }
+                                        formula-edited(t) => { root.formula-edited(t); }
+                                        formula-accept => { root.formula-accept(); }
+                                        formula-history(up) => { root.formula-history(up); }
+                                    }
                                 }
                             }
                         }

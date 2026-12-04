@@ -1371,10 +1371,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "glasslet-mobile-shell"
+version = "0.1.0"
+dependencies = [
+ "jni 0.21.1",
+ "log",
+ "slint",
+]
+
+[[package]]
 name = "glasslet-spike0"
 version = "0.0.0"
 dependencies = [
  "android_logger",
+ "glasslet-mobile-shell",
  "glasslet-ui",
  "log",
  "slint",

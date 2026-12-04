@@ -194,6 +194,7 @@ export component RingWindow inherits Window {
                         alignment: center;
                         ClockFace {
                             width: min(240px, root.width - 96px);
+                            flat: true;
                             tint: root.tint;
                             hours: root.hours;
                             minutes: root.minutes;
@@ -592,9 +593,25 @@ export component ClockWindow inherits Window {
                     ClockTab { text: @tr("Stopwatch"); icon: ClockIcons.stopwatch; active: root.tab == 3; accent: root.tint.accent; clicked => { root.tab-chosen(3); } }
                 }
 
-                // The pages slide over the tabs.
-                Rectangle {
+                // The pages slide over the tabs. Phones: a sideways swipe goes to
+                // the next or previous tab; the page follows the finger a little.
+                tab-swipe := SwipeGestureHandler {
                     vertical-stretch: 1;
+                    enabled: root.mobile && root.page == "" && !root.compact;
+                    handle-swipe-left: root.tab < 3;
+                    handle-swipe-right: root.tab > 0;
+                    out property <length> drag: max(-self.width, min(self.width, self.current-position.x - self.pressed-position.x));
+                    swiped => {
+                        if (Math.abs(self.drag) > self.width * 0.2) {
+                            root.dismiss-popups();
+                            root.tab-chosen(self.drag < 0 ? root.tab + 1 : root.tab - 1);
+                        }
+                    }
+                Rectangle {
+                    x: tab-swipe.swiping ? tab-swipe.drag / 3 : 0px;
+                    animate x { duration: Motion.move; easing: Ease.out; }
+                    width: parent.width;
+                    height: parent.height;
                     clip: true;
 
                     // ------------------------------------------------ clock
@@ -619,7 +636,9 @@ export component ClockWindow inherits Window {
                         property <length> face: max(80px, min(parent.width - 24px, parent.height - foot - 12px));
                         face := ClockFace {
                             x: (parent.width - self.width) / 2;
-                            y: root.compact ? (parent.height - parent.foot - self.width) / 2 : 6px;
+                            // Compact, or a phone: face and time in the middle, top to bottom.
+                            y: root.compact || root.mobile ? max(6px, (parent.height - parent.foot - self.width) / 2) : 6px;
+                            flat: root.mobile;
                             width: parent.face;
                             tint: root.tint;
                             hours: root.hours;
@@ -1100,6 +1119,7 @@ export component ClockWindow inherits Window {
                         }
                         ScrollHint { x: help-flick.width - 4px; view-height: help-flick.height; content-height: help-flick.content-height; content-y: help-flick.content-y; }
                     }
+                }
                 }
             }
 

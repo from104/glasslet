@@ -45,7 +45,9 @@ export component ClockFace inherits Rectangle {
     animate border-color { duration: Motion.hover; }
     drop-shadow-blur: small ? 4px : 14px;
     drop-shadow-offset-y: small ? 1px : 4px;
-    drop-shadow-color: Look.light ? #0000001f : #00000059;
+    // No shadow: on Android (Skia) the round face's shadow came out as a rounded square.
+    in property <bool> flat;
+    drop-shadow-color: flat ? transparent : Look.light ? #0000001f : #00000059;
     accessible-role: image;
     accessible-label: Math.floor(root.hours) + ":" + Math.floor(root.minutes);
 

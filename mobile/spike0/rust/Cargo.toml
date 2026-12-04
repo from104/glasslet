@@ -32,3 +32,9 @@ strip = true
 # from the open upstream Android accessibility series (slint-ui/slint
 # #15055..#15059), pinned to one commit of fidderr's branch. Spike only;
 # the desktop keeps vendored 1.19.1.
+
+# Glasslet patches on the fork (vendor/slint-android/README.md).
+[patch."https://github.com/fidderr/slint"]
+i-slint-common = { path = "../../../vendor/slint-android/i-slint-common" }
+i-slint-core = { path = "../../../vendor/slint-android/i-slint-core" }
+i-slint-compiler = { path = "../../../vendor/slint-android/i-slint-compiler" }

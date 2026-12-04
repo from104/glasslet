@@ -1638,7 +1638,6 @@ dependencies = [
 [[package]]
 name = "i-slint-common"
 version = "1.20.0"
-source = "git+https://github.com/fidderr/slint?rev=4cffa749dc#4cffa749dcabf2f119e3be62a9ff19f776ab5e75"
 dependencies = [
  "derive_more",
  "euclid",
@@ -1656,7 +1655,6 @@ dependencies = [
 [[package]]
 name = "i-slint-compiler"
 version = "1.20.0"
-source = "git+https://github.com/fidderr/slint?rev=4cffa749dc#4cffa749dcabf2f119e3be62a9ff19f776ab5e75"
 dependencies = [
  "annotate-snippets",
  "by_address",
@@ -1694,7 +1692,6 @@ dependencies = [
 [[package]]
 name = "i-slint-core"
 version = "1.20.0"
-source = "git+https://github.com/fidderr/slint?rev=4cffa749dc#4cffa749dcabf2f119e3be62a9ff19f776ab5e75"
 dependencies = [
  "accesskit",
  "bitflags 2.13.2",

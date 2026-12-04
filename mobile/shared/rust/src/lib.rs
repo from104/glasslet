@@ -15,8 +15,20 @@ use std::sync::RwLock;
 // and `android_main` runs again with a new activity.
 static APP: RwLock<Option<AndroidApp>> = RwLock::new(None);
 
+/// Phone text size against the desktop's.
+pub const TEXT_SCALE: f32 = 1.3;
+
+/// Text in `family` keeps the desktop's size (Calc's LCD digits, placed by
+/// their font metrics).
+pub fn keep_font_size(family: &'static str) {
+    i_slint_core::window::glasslet_keep_family(family);
+}
+
 pub fn init(app: &AndroidApp) {
     *APP.write().unwrap_or_else(|e| e.into_inner()) = Some(app.clone());
+    // 기현님 (A35): the desktop sizes read small on a phone; text 1.3×,
+    // the layout as it is (vendor/slint-android patch).
+    i_slint_core::window::glasslet_set_text_scale(TEXT_SCALE);
     // The environment once per process, on the first run: a later run (Back
     // keeps the process) may have threads of the last one still reading it.
     static ENV: std::sync::Once = std::sync::Once::new();

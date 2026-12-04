@@ -1467,17 +1467,19 @@ impl WindowItem {
             return FontRequest::default();
         };
 
+        let family = if !local_font_family.is_empty() {
+            Some(local_font_family)
+        } else {
+            Self::resolve_font_property(&window_item_rc, crate::items::WindowItem::font_family)
+        };
+        // Glasslet: the phone apps' text scale (layout sizes stay), except
+        // fonts kept at their size (an app's own digit display).
+        let scale = match &family {
+            Some(f) if crate::window::glasslet_keeps_family(f.as_str()) => 1.0,
+            _ => crate::window::glasslet_text_scale(),
+        };
         FontRequest {
-            family: {
-                if !local_font_family.is_empty() {
-                    Some(local_font_family)
-                } else {
-                    Self::resolve_font_property(
-                        &window_item_rc,
-                        crate::items::WindowItem::font_family,
-                    )
-                }
-            },
+            family,
             weight: {
                 if local_font_weight == 0 {
                     Self::resolve_font_property(
@@ -1498,8 +1500,9 @@ impl WindowItem {
                 } else {
                     Some(local_font_size)
                 }
-            },
-            letter_spacing: Some(local_letter_spacing),
+            }
+            .map(|s| s * scale),
+            letter_spacing: Some(local_letter_spacing * scale),
             italic: local_italic,
         }
     }

@@ -3710,6 +3710,35 @@ std::thread_local! {
 /// Glasslet patch: `f` runs when a window of this thread stops being the
 /// active one (Android: the app left the screen).
 #[cfg(feature = "std")]
+static GLASSLET_TEXT_SCALE: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0x3f80_0000);
+
+/// Glasslet: every text's font size (and letter spacing) times `scale`,
+/// set before the first window is shown. Item sizes are not scaled.
+pub fn glasslet_set_text_scale(scale: f32) {
+    GLASSLET_TEXT_SCALE.store(scale.to_bits(), core::sync::atomic::Ordering::Relaxed);
+}
+
+static GLASSLET_KEEP: std::sync::RwLock<Vec<&'static str>> = std::sync::RwLock::new(Vec::new());
+
+/// Glasslet: text in this font family keeps its size under the text scale.
+pub fn glasslet_keep_family(family: &'static str) {
+    if let Ok(mut k) = GLASSLET_KEEP.write() {
+        if !k.contains(&family) {
+            k.push(family);
+        }
+    }
+}
+
+/// Whether glasslet_keep_family named `family`.
+pub fn glasslet_keeps_family(family: &str) -> bool {
+    GLASSLET_KEEP.read().is_ok_and(|k| k.iter().any(|f| *f == family))
+}
+
+/// The scale set by glasslet_set_text_scale (1.0 by default).
+pub fn glasslet_text_scale() -> f32 {
+    f32::from_bits(GLASSLET_TEXT_SCALE.load(core::sync::atomic::Ordering::Relaxed))
+}
+
 pub fn glasslet_on_deactivated(f: impl Fn() + 'static) {
     GLASSLET_DEACTIVATED.with(|h| *h.borrow_mut() = Some(alloc::boxed::Box::new(f)));
 }

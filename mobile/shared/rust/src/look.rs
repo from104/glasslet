@@ -36,6 +36,9 @@ fn store(mode: Option<i32>, light: Option<bool>) {
                 f(m, l);
             }
         });
+        // The system bars' icons follow the app's look (the official
+        // WindowInsetsController), so they stay readable over it.
+        crate::java::set_light_bars(self::light());
     });
 }
 

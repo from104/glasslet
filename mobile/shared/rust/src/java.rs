@@ -117,3 +117,12 @@ pub fn is_night() -> Option<bool> {
         env.call_static_method(class, "isNight", "(Landroid/app/Activity;)Z", &[JValue::Object(act)])?.z()
     })
 }
+
+/// Dark bar icons for a light app, light ones for a dark app.
+pub fn set_light_bars(light: bool) {
+    with_env(|env, act, class| {
+        let class = jni::objects::JClass::from(env.new_local_ref(class)?);
+        env.call_static_method(class, "setLightBars", "(Landroid/app/Activity;Z)V", &[JValue::Object(act), JValue::Bool(light.into())])?;
+        Ok(())
+    });
+}

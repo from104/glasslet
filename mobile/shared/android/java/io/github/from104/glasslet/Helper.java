@@ -8,6 +8,7 @@ import android.content.Intent;
 import android.content.pm.ActivityInfo;
 import android.net.Uri;
 import android.view.HapticFeedbackConstants;
+import android.view.WindowInsetsController;
 
 /** Java calls the Glasslet Android apps make from Rust (glasslet-mobile-shell java.rs). */
 public final class Helper {
@@ -65,6 +66,22 @@ public final class Helper {
             a.startActivity(Intent.createChooser(send, name));
         });
         return true;
+    }
+
+    /**
+     * Dark status and navigation bar icons on a light app, light ones on a
+     * dark app (WindowInsetsController, API 30+): the bars follow the app's
+     * own light or dark, not the system's.
+     */
+    public static void setLightBars(Activity a, boolean light) {
+        onUi(a, () -> {
+            if (a.getWindow() == null) return;
+            WindowInsetsController c = a.getWindow().getInsetsController();
+            if (c == null) return;
+            int mask = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
+                    | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
+            c.setSystemBarsAppearance(light ? mask : 0, mask);
+        });
     }
 
     /** The phone's dark theme, as now (the native config is not refreshed). */

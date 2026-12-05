@@ -3,6 +3,7 @@
 //! against the last sync (settings key by key, histories entry by entry);
 //! this PC's window places and the like never leave it.
 
+pub mod auto;
 pub mod history;
 pub mod merge;
 
@@ -87,6 +88,8 @@ pub struct Report {
     pub skipped: Vec<String>,
     pub errors: Vec<String>,
     pub auth: bool,
+    /// Stopped because the network could not be reached.
+    pub offline: bool,
 }
 
 impl Report {
@@ -275,6 +278,7 @@ pub fn sync(config_root: &Path, state_dir: &Path, docs: &[Doc], r: &mut dyn Remo
         if matches!(e, NetError::Auth(_)) {
             rep.auth = true;
         }
+        rep.offline = e.is_offline();
         rep.errors.push(e.to_string());
     }
     if rep.ok() {

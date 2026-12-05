@@ -1,0 +1,382 @@
+//! When an app syncs the settings and histories on its own
+//! (SUITE-SYNC-DESIGN §6): at start, 5 s after its settings or history
+//! changed (by the app, the CLI or another program), every 10 minutes, and
+//! after errors 1, 2, 4 … at most 30 minutes later. Quiet: nothing is
+//! shown; the last error is in the state (`glasslet-cli sync status`).
+//!
+//! A run syncs every document (one Drive listing serves them all; the Suite
+//! sync lock keeps runs apart). An app only watches its own files and
+//! `shared.json`, so a change wakes the app that made it.
+//!
+//! [`Plan`] decides (pure, tested); [`Auto`] watches the files, reads
+//! sync.json and runs the sync on a thread.
+
+use std::path::PathBuf;
+use std::sync::mpsc::{Receiver, TryRecvError, channel};
+use std::time::{Duration, SystemTime};
+
+use glasslet_drive::account::{self, Need};
+use glasslet_drive::{Config, Paths};
+
+use crate::{DOCS, Doc, project};
+
+/// The regular sync.
+pub const EVERY: i64 = 10 * 60_000;
+/// After a change, once nothing changed for this long.
+pub const AFTER_SAVE: i64 = 5_000;
+/// The first retry after an error; it doubles up to `MAX_WAIT`.
+pub const RETRY: i64 = 60_000;
+pub const MAX_WAIT: i64 = 30 * 60_000;
+/// Another sync held the lock: try again this soon (not an error).
+pub const BUSY_WAIT: i64 = 15_000;
+/// Quitting waits this long for a run in flight.
+const QUIT_WAIT: Duration = Duration::from_secs(8);
+
+/// How a run ended.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Outcome {
+    /// Synced. `wrote`: it changed this PC's files (not a change to send).
+    Done { wrote: bool },
+    /// Settings sync or Google sync is off.
+    Off,
+    /// Another sync run holds the lock.
+    Busy,
+    /// The sign-in stopped working: paused until sync.json changes.
+    Auth,
+    /// Anything else (offline included): back off.
+    Failed { offline: bool, error: String },
+}
+
+/// The schedule, without clocks, files or threads.
+#[derive(Clone, Debug, Default)]
+pub struct Plan {
+    /// The next regular run (0: at the first tick).
+    next: i64,
+    fails: u32,
+    /// The watched files' synced content last seen.
+    seen: Option<u64>,
+    /// When they changed (the run waits `AFTER_SAVE` from the last change).
+    dirty_at: Option<i64>,
+    running: bool,
+    /// Who the run in flight is for.
+    started_for: String,
+    /// Paused after a sign-in stopped working, for this account.
+    auth_for: Option<String>,
+}
+
+impl Plan {
+    /// Once a second. `seen`: the watched files' synced content (a hash);
+    /// `who`: the account when Google sync and settings sync are on;
+    /// `hold`: the app's own sync runs (it holds the Suite lock): wait.
+    /// True: start a run now (then call [`Plan::done`] with its end).
+    pub fn tick(&mut self, now: i64, seen: u64, who: Option<&str>, hold: bool) -> bool {
+        if self.seen.is_some_and(|s| s != seen) {
+            self.dirty_at = Some(now);
+        }
+        self.seen = Some(seen);
+        if self.running || hold {
+            return false;
+        }
+        let Some(who) = who else {
+            // Off or signed out: nothing to send later either.
+            self.dirty_at = None;
+            return false;
+        };
+        if self.auth_for.as_deref() == Some(who) {
+            self.dirty_at = None;
+            return false;
+        }
+        self.auth_for = None;
+        let due = now >= self.next || self.dirty_at.is_some_and(|d| now - d >= AFTER_SAVE);
+        if due {
+            self.running = true;
+            self.dirty_at = None;
+            self.started_for = who.to_string();
+        }
+        due
+    }
+
+    /// The run ended. `seen`: the watched files now, taken as already
+    /// synced when the run itself wrote them.
+    pub fn done(&mut self, now: i64, out: &Outcome, seen: u64) {
+        self.running = false;
+        match out {
+            Outcome::Done { wrote } => {
+                self.fails = 0;
+                self.next = now + EVERY;
+                if *wrote {
+                    self.seen = Some(seen);
+                    self.dirty_at = None;
+                }
+            }
+            Outcome::Off => {
+                self.fails = 0;
+                self.next = now + EVERY;
+            }
+            Outcome::Busy => self.next = now + BUSY_WAIT,
+            Outcome::Auth => {
+                self.auth_for = Some(std::mem::take(&mut self.started_for));
+                self.next = now + EVERY;
+            }
+            Outcome::Failed { .. } => {
+                self.fails += 1;
+                self.next = now + glasslet_shell::time::retry_wait(RETRY, self.fails, MAX_WAIT);
+            }
+        }
+    }
+
+    /// Run at the next tick (a "Sync now" button), a stopped sign-in too.
+    pub fn soon(&mut self) {
+        self.next = 0;
+        self.fails = 0;
+        self.auth_for = None;
+    }
+
+    pub fn running(&self) -> bool {
+        self.running
+    }
+}
+
+/// The documents `app` watches: its own and the Suite's shared one.
+pub fn watched(app: &str) -> Vec<&'static Doc> {
+    DOCS.iter().filter(|d| d.file == "shared.json" || d.file.strip_prefix(app).is_some_and(|r| r.starts_with('/'))).collect()
+}
+
+/// One run, as the app's thread does it.
+pub fn run_once(p: &Paths) -> Outcome {
+    let c = Config::load(p);
+    if !c.google || !c.settings {
+        return Outcome::Off;
+    }
+    let Ok(_lock) = account::lock(p) else { return Outcome::Busy };
+    let t = glasslet_google::http::Ureq::default();
+    let now = glasslet_shell::time::now_ms();
+    let mut d = match account::drive(p, &t, now) {
+        Ok(d) => d,
+        Err(Need::Off) => return Outcome::Off,
+        Err(Need::SignIn) => return Outcome::Auth,
+        Err(Need::Error(e)) => return Outcome::Failed { offline: false, error: e },
+    };
+    let r = crate::sync(&p.config_root, &p.state("settings"), DOCS, &mut d, &c.email, now);
+    if r.auth {
+        Outcome::Auth
+    } else if r.ok() {
+        Outcome::Done { wrote: !r.down.is_empty() }
+    } else {
+        Outcome::Failed { offline: r.offline, error: r.errors.join("; ") }
+    }
+}
+
+/// The settings sync of one app: call [`Auto::tick`] from its timer.
+pub struct Auto {
+    paths: Option<Paths>,
+    docs: Vec<&'static Doc>,
+    plan: Plan,
+    rx: Option<Receiver<Outcome>>,
+    /// The watched files' and sync.json's modification times.
+    stamps: Vec<Option<SystemTime>>,
+    seen: u64,
+    who: Option<String>,
+}
+
+/// Does nothing (no folders): for a `Default` app state.
+impl Default for Auto {
+    fn default() -> Auto {
+        Auto::with_paths(None, "")
+    }
+}
+
+impl Auto {
+    /// For `app` (its config folder name: "calc", "clock", "day", "todo",
+    /// "memo") in the usual places.
+    pub fn new(app: &str) -> Auto {
+        Auto::with_paths(Paths::default_places(), app)
+    }
+
+    pub fn with_paths(paths: Option<Paths>, app: &str) -> Auto {
+        Auto { paths, docs: watched(app), plan: Plan::default(), rx: None, stamps: Vec::new(), seen: 0, who: None }
+    }
+
+    fn files(&self, p: &Paths) -> Vec<PathBuf> {
+        let mut v: Vec<PathBuf> = self.docs.iter().map(|d| p.config_root.join(d.file)).collect();
+        v.push(p.config_root.join("sync.json"));
+        v
+    }
+
+    /// Reads the files again only when one's time changed.
+    fn look(&mut self) {
+        let Some(p) = &self.paths else { return };
+        let files = self.files(p);
+        let stamps: Vec<_> = files.iter().map(|f| glasslet_shell::paths::mtime(f)).collect();
+        if stamps == self.stamps {
+            return;
+        }
+        self.stamps = stamps;
+        let c = Config::load(p);
+        // sync.json's time too: a pause for a stopped sign-in ends when
+        // it changes (signing in again writes it).
+        let key = format!("{}#{:?}", c.email, self.stamps.last().copied().flatten());
+        self.who = (c.google && c.settings).then_some(key);
+        // Only the synced part counts: a moved window is not a change.
+        use std::hash::{Hash, Hasher};
+        let mut h = std::collections::hash_map::DefaultHasher::new();
+        for (d, f) in self.docs.iter().zip(&files) {
+            std::fs::read_to_string(f).ok().and_then(|t| project(d, &t)).hash(&mut h);
+        }
+        self.seen = h.finish();
+    }
+
+    /// Once a second or so: picks up a finished run, starts the next when
+    /// due. `hold`: the app's own Drive sync runs; wait for it (the same lock).
+    pub fn tick(&mut self, now: i64, hold: bool) {
+        let end = match self.rx.as_ref().map(Receiver::try_recv) {
+            Some(Ok(o)) => Some(o),
+            Some(Err(TryRecvError::Disconnected)) => Some(Outcome::Failed { offline: false, error: "the sync stopped".into() }),
+            _ => None,
+        };
+        if let Some(o) = end {
+            self.rx = None;
+            self.look();
+            self.plan.done(now, &o, self.seen);
+        }
+        self.look();
+        let Some(p) = self.paths.clone() else { return };
+        if self.plan.tick(now, self.seen, self.who.as_deref(), hold) {
+            let (tx, rx) = channel();
+            std::thread::spawn(move || {
+                let _ = tx.send(run_once(&p));
+            });
+            self.rx = Some(rx);
+        }
+    }
+
+    /// A run is in flight (the app's own sync should wait: the same lock).
+    pub fn running(&self) -> bool {
+        self.rx.is_some()
+    }
+
+    /// A "Sync now": run at the next tick.
+    pub fn soon(&mut self) {
+        self.plan.soon();
+    }
+
+    /// Quitting: waits a little for a run in flight, so what it sent is
+    /// remembered (else the next run sends it again).
+    pub fn finish_before_quit(&mut self) {
+        if let Some(rx) = self.rx.take() {
+            let _ = rx.recv_timeout(QUIT_WAIT);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const ME: Option<&str> = Some("a@b");
+
+    /// Ticks once a second from `from` to `to` (inclusive); the times it starts.
+    fn run(p: &mut Plan, from: i64, to: i64, seen: u64, who: Option<&str>) -> Vec<i64> {
+        (from..=to).step_by(1000).filter(|&t| p.tick(t, seen, who, false)).collect()
+    }
+
+    #[test]
+    fn runs_at_start_then_every_10_minutes() {
+        let mut p = Plan::default();
+        assert!(p.tick(1_000, 7, ME, false), "the first tick");
+        assert!(!p.tick(2_000, 7, ME, false), "one at a time");
+        p.done(3_000, &Outcome::Done { wrote: false }, 7);
+        assert_eq!(run(&mut p, 4_000, 3_000 + EVERY, 7, ME), [3_000 + EVERY]);
+    }
+
+    #[test]
+    fn a_save_runs_5_s_after_the_last_change() {
+        let mut p = Plan::default();
+        p.tick(0, 1, ME, false);
+        p.done(0, &Outcome::Done { wrote: false }, 1);
+        assert!(!p.tick(10_000, 2, ME, false), "changed: wait");
+        assert!(!p.tick(13_000, 3, ME, false), "changed again: wait from here");
+        assert!(!p.tick(17_000, 3, ME, false));
+        assert!(p.tick(18_000, 3, ME, false), "5 s after the last change");
+    }
+
+    #[test]
+    fn its_own_downloads_are_not_a_change() {
+        let mut p = Plan::default();
+        p.tick(0, 1, ME, false);
+        p.done(1_000, &Outcome::Done { wrote: true }, 2);
+        assert!(run(&mut p, 2_000, 60_000, 2, ME).is_empty());
+    }
+
+    #[test]
+    fn errors_back_off_1_2_4_8_16_30_minutes() {
+        let mut p = Plan::default();
+        let mut waits = Vec::new();
+        let mut t = 0;
+        for _ in 0..7 {
+            assert!(p.tick(t, 0, ME, false));
+            p.done(t, &Outcome::Failed { offline: true, error: "network".into() }, 0);
+            let next = p.next;
+            assert!(!p.tick(next - 1, 0, ME, false));
+            waits.push((next - t) / 60_000);
+            t = next;
+        }
+        assert_eq!(waits, [1, 2, 4, 8, 16, 30, 30]);
+        assert!(p.tick(t, 0, ME, false));
+        p.done(t, &Outcome::Done { wrote: false }, 0);
+        assert_eq!(p.next - t, EVERY, "a good run resets the back-off");
+    }
+
+    #[test]
+    fn signed_out_or_off_skips_quietly_and_runs_once_on() {
+        let mut p = Plan::default();
+        assert!(run(&mut p, 0, 30_000, 1, None).is_empty());
+        assert!(!p.tick(31_000, 2, None, false), "a change while off is not kept");
+        assert!(p.tick(32_000, 2, ME, false), "turned on: at once");
+    }
+
+    #[test]
+    fn waits_while_the_apps_own_sync_runs() {
+        let mut p = Plan::default();
+        assert!(!p.tick(0, 1, ME, true), "held at start");
+        assert!(!p.tick(1_000, 2, ME, true), "a change while held is kept");
+        assert!(p.tick(1_000, 2, ME, false), "the first run is still due");
+        p.done(2_000, &Outcome::Done { wrote: false }, 2);
+        assert!(!p.tick(3_000, 3, ME, true));
+        assert!(!p.tick(9_000, 3, ME, true), "held past 5 s");
+        assert!(p.tick(9_000, 3, ME, false), "the change goes once let go");
+    }
+
+    #[test]
+    fn busy_tries_again_soon_without_backing_off() {
+        let mut p = Plan::default();
+        p.tick(0, 0, ME, false);
+        p.done(0, &Outcome::Busy, 0);
+        assert_eq!(p.next, BUSY_WAIT);
+        assert_eq!(p.fails, 0);
+    }
+
+    #[test]
+    fn a_stopped_sign_in_waits_for_another_sign_in() {
+        let mut p = Plan::default();
+        p.tick(0, 0, ME, false);
+        p.done(0, &Outcome::Auth, 0);
+        assert!(run(&mut p, 1_000, 2 * EVERY, 5, ME).is_empty(), "paused, changes too");
+        assert!(p.tick(2 * EVERY + 1_000, 5, Some("c@d"), false), "another sign-in");
+        let mut q = Plan::default();
+        q.tick(0, 0, ME, false);
+        q.done(0, &Outcome::Auth, 0);
+        q.soon();
+        assert!(q.tick(1_000, 0, ME, false), "Sync now tries again");
+    }
+
+    #[test]
+    fn each_app_watches_its_own_files_and_the_shared_one() {
+        let names = |app| watched(app).iter().map(|d| d.file).collect::<Vec<_>>();
+        assert_eq!(names("calc"), ["shared.json", "calc/settings.json", "calc/history.csv"]);
+        assert_eq!(names("clock"), ["shared.json", "clock/settings.json"]);
+        assert_eq!(names("memo"), ["shared.json", "memo/settings.json"]);
+        assert_eq!(names("day"), ["shared.json"]);
+        assert_eq!(names("cal"), ["shared.json"], "a prefix of another name is not its folder");
+    }
+}

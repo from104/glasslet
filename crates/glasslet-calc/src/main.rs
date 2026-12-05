@@ -3238,9 +3238,18 @@ fn run(ui: AppWindow) -> Result<(), slint::PlatformError> {
             }
         }
     });
+    // Settings and history over Google Drive, on their own schedule
+    // (SUITE-SYNC-DESIGN §6); quiet, nothing shown.
+    let settings_sync = Rc::new(RefCell::new(glasslet_settings_sync::auto::Auto::new("calc")));
+    let settings_tick = slint::Timer::default();
+    settings_tick.start(slint::TimerMode::Repeated, Duration::from_secs(1), {
+        let s = settings_sync.clone();
+        move || s.borrow_mut().tick(glasslet_shell::time::now_ms(), false)
+    });
     let r = ui.run();
     // Android ends the loop when the app leaves (Back); keep what changed.
     app.borrow_mut().save();
+    settings_sync.borrow_mut().finish_before_quit();
     r
 }
 

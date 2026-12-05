@@ -12,6 +12,8 @@ serde_json = { version = "1.0.154", default-features = false, features = ["std"]
 arboard = { version = "3.7.0", default-features = false, features = ["wayland-data-control"] }
 glasslet-calc-core = { path = "../glasslet-calc-core" }
 glasslet-shell = { path = "../glasslet-shell" }
+# Every app's settings and histories over Google Drive (SUITE-SYNC-DESIGN §6).
+glasslet-settings-sync = { path = "../glasslet-settings-sync" }
 glasslet-ui = { path = "../glasslet-ui" }
 raw-window-handle = "0.6"
 slint = { version = "1.19", default-features = false, features = ["std", "compat-1-2", "backend-winit", "renderer-software", "renderer-femtovg", "accessibility", "unstable-winit-030"] }

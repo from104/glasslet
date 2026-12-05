@@ -2,8 +2,9 @@
 //! work runs on a thread and never holds Todo's lock while it talks to
 //! Drive; what it writes reaches the window as an outside change (the
 //! one-second check). Syncs at start, 5 s after a write here or by another
-//! app (Clock, Day, the CLI), every 3 minutes, and on F5 or the cloud
-//! button; backs off after errors; never retries a sign-in that stopped.
+//! app (Clock, Day, the CLI), every 3 minutes, when the window gains focus
+//! 30 s or more after the last try, and on F5 or the cloud button; backs
+//! off after errors; never retries a sign-in that stopped.
 
 use std::path::PathBuf;
 use std::sync::mpsc::{Receiver, TryRecvError, channel};
@@ -21,6 +22,8 @@ use crate::{Shared, now_ms};
 const EVERY: i64 = 3 * 60_000;
 const AFTER_WRITE: i64 = 5_000;
 const MAX_WAIT: i64 = 30 * 60_000;
+/// A focus syncs when the last try is at least this old (TODO-SYNC-DESIGN §14).
+const FOCUS_GAP: i64 = 30_000;
 
 #[allow(clippy::large_enum_variant)]
 enum Msg {
@@ -42,6 +45,8 @@ pub struct Sync {
     pub email: String,
     next: i64,
     fails: u32,
+    /// When the last sync started (the focus rule counts from it).
+    last_try: i64,
     /// The data folders' modification times last seen.
     seen: Option<(Option<SystemTime>, Option<SystemTime>)>,
     dirty_at: Option<i64>,
@@ -148,7 +153,26 @@ fn ago(ms: i64) -> String {
 fn back_off(s: &mut Sync) {
     s.fails += 1;
     // 3, 6, 12 … 30 minutes.
-    s.next = now_ms() + (EVERY << (s.fails - 1).min(4)).min(MAX_WAIT);
+    s.next = now_ms() + glasslet_shell::time::retry_wait(EVERY, s.fails, MAX_WAIT);
+}
+
+/// Whether a regained focus syncs: on, not paused for a sign-in, none
+/// running, not backing off after an error, and the last try 30 s or more
+/// ago (counted from the try, so a failing sync is not hammered).
+pub fn should_sync_on_focus(now: i64, last_try: i64, running: bool, can: bool, backing_off: bool) -> bool {
+    can && !running && !backing_off && now - last_try >= FOCUS_GAP
+}
+
+/// The window gained focus: sync when the rule says so.
+pub fn on_focus(app: &Shared) {
+    let go = {
+        let a = app.borrow();
+        let s = &a.sync;
+        should_sync_on_focus(now_ms(), s.last_try, s.rx.is_some(), s.on && !s.auth, s.fails > 0 && now_ms() < s.next)
+    };
+    if go {
+        start(app, false, false, false);
+    }
 }
 
 /// Every second (the beat): a finished sync, a write to send, the next run.
@@ -187,11 +211,15 @@ pub fn tick(app: &Shared) {
         }
         s.on && !s.auth && s.rx.is_none() && (now >= s.next || s.dirty_at.is_some_and(|d| now - d >= AFTER_WRITE))
     };
-    if due {
+    // The settings run holds the same Suite lock: one at a time.
+    if due && !app.borrow().settings_sync.running() {
         start(app, false, false, false);
     } else if now % 30_000 < 1_000 {
         show(app); // "n min ago" moves on
     }
+    let mut a = app.borrow_mut();
+    let hold = a.sync.rx.is_some();
+    a.settings_sync.tick(now, hold);
 }
 
 /// What sync.json says now (another app may have changed it).
@@ -264,8 +292,10 @@ pub fn start(app: &Shared, manual: bool, allow_deletes: bool, join_account: bool
         let Some(p) = a.sync.paths.clone() else { return };
         a.sync.dirty_at = None;
         a.sync.next = now_ms() + EVERY;
+        a.sync.last_try = now_ms();
         if manual {
             a.sync.auth = false;
+            a.settings_sync.soon();
         }
         p
     };
@@ -691,11 +721,29 @@ pub fn finish_before_quit(app: &Shared) {
     if let (Some(rx), false) = (rx, signing) {
         let _ = rx.recv_timeout(std::time::Duration::from_secs(8));
     }
+    app.borrow_mut().settings_sync.finish_before_quit();
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_focus_syncs_only_30_s_after_the_last_try() {
+        let t = 1_000_000;
+        assert!(should_sync_on_focus(t, t - 30_000, false, true, false));
+        assert!(should_sync_on_focus(t, 0, false, true, false), "never synced yet");
+        assert!(!should_sync_on_focus(t, t - 29_999, false, true, false), "synced just now");
+        assert!(!should_sync_on_focus(t, 0, true, true, false), "one is running");
+        assert!(!should_sync_on_focus(t, 0, false, false, false), "off or sign in again");
+        assert!(!should_sync_on_focus(t, 0, false, true, true), "backing off after an error");
+    }
+
+    #[test]
+    fn retries_wait_3_6_12_24_30_minutes() {
+        let mins: Vec<i64> = (1..=6).map(|f| glasslet_shell::time::retry_wait(EVERY, f, MAX_WAIT) / 60_000).collect();
+        assert_eq!(mins, [3, 6, 12, 24, 30, 30]);
+    }
 
     #[test]
     fn a_stopped_sign_in_offers_signing_in_again() {

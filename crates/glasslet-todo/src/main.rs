@@ -146,6 +146,8 @@ pub struct App {
     pub side_edit: String,
     /// Google Drive sync (TODO-SYNC-DESIGN §11).
     pub sync: sync::Sync,
+    /// The settings and histories (SUITE-SYNC-DESIGN §6).
+    pub settings_sync: glasslet_settings_sync::auto::Auto,
 }
 
 impl App {
@@ -2481,6 +2483,7 @@ fn wire(app: &Shared) {
                     slint::Timer::single_shot(Duration::from_millis(1), move || {
                         if let Some(app) = w.upgrade() {
                             reload_if_changed(&app);
+                            sync::on_focus(&app);
                         }
                     });
                 }
@@ -2612,6 +2615,7 @@ fn main() -> Result<(), slint::PlatformError> {
             quick_no_default: false,
             side_edit: String::new(),
             sync: sync::Sync::load(),
+            settings_sync: glasslet_settings_sync::auto::Auto::new("todo"),
         })
     });
     wire(&app);

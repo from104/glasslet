@@ -18,6 +18,8 @@ pub struct Report {
     pub conflicts: usize,
     pub new_calendars: usize,
     pub errors: Vec<String>,
+    /// How many of `errors` are "the network could not be reached".
+    pub offline: usize,
 }
 
 impl Report {
@@ -29,6 +31,18 @@ impl Report {
         self.conflicts += o.conflicts;
         self.new_calendars += o.new_calendars;
         self.errors.extend(o.errors);
+        self.offline += o.offline;
+    }
+
+    /// Notes a server error (`what: e`).
+    fn remote_error(&mut self, what: &str, e: &RemoteError) {
+        self.errors.push(if what.is_empty() { e.to_string() } else { format!("{what}: {e}") });
+        self.offline += usize::from(e.is_offline());
+    }
+
+    /// Every error is "offline" (none other): wait quietly (§31.3).
+    pub fn only_offline(&self) -> bool {
+        !self.errors.is_empty() && self.offline == self.errors.len()
     }
 }
 
@@ -97,7 +111,7 @@ pub fn sync_calendar(store: &mut Store, remote: &mut dyn Remote, link: &Link, cs
     let mut changes = match changes {
         Ok(c) => c,
         Err(e) => {
-            rep.errors.push(format!("{}: {e}", link.name));
+            rep.remote_error(&link.name, &e);
             return rep;
         }
     };
@@ -199,7 +213,7 @@ pub fn sync_calendar(store: &mut Store, remote: &mut dyn Remote, link: &Link, cs
                 }
                 Err(e) => {
                     again = true;
-                    rep.errors.push(format!("{uid}: {e}"));
+                    rep.remote_error(&uid, &e);
                 }
             }
         }
@@ -228,7 +242,7 @@ pub fn sync_calendar(store: &mut Store, remote: &mut dyn Remote, link: &Link, cs
                 }
                 Err(e) => {
                     again = true;
-                    rep.errors.push(format!("{uid}: {e}"));
+                    rep.remote_error(&uid, &e);
                 }
             }
         }
@@ -245,7 +259,7 @@ pub fn sync_account(store: &mut Store, acc: &mut Account, remote: &mut dyn Remot
     match link_calendars(store, acc, remote) {
         Ok(n) => rep.new_calendars = n,
         Err(e) => {
-            rep.errors.push(e.to_string());
+            rep.remote_error("", &e);
             state.last_error = e.to_string();
             return rep;
         }

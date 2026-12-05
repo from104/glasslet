@@ -92,6 +92,8 @@ pub struct App {
     pub draft: sheet::Draft,
     pub sheet_timer: Rc<slint::Timer>,
     pub sync: sync::Sync,
+    /// The settings and histories (SUITE-SYNC-DESIGN §6).
+    pub settings_sync: glasslet_settings_sync::auto::Auto,
     pub sheet_dirty: HashSet<String>,
     pub dp_for: String,
     pub dp_month: (i32, u8),
@@ -2553,6 +2555,7 @@ fn main() -> Result<(), slint::PlatformError> {
         draft: sheet::Draft::default(),
         sheet_timer: Rc::new(slint::Timer::default()),
         sync: Default::default(),
+        settings_sync: glasslet_settings_sync::auto::Auto::new("day"),
         sheet_dirty: HashSet::new(),
         dp_for: String::new(),
         dp_month: (today.y, today.m),

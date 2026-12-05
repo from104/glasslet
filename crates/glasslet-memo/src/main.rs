@@ -122,6 +122,8 @@ struct App {
     prefs_ui: bool,
     /// Google Drive sync (MEMO-SYNC-DESIGN).
     sync: sync::Sync,
+    /// Every app's settings and histories (SUITE-SYNC-DESIGN §6).
+    settings_sync: glasslet_settings_sync::auto::Auto,
     /// A tray icon is up: closing every window leaves the app there.
     has_tray: bool,
     /// A phone: the board whose memos the list shows (a sub-list, entered
@@ -4381,6 +4383,7 @@ fn start() -> Result<(), slint::PlatformError> {
         has_tray: false,
         list_board: None,
         sync: sync::Sync::load(),
+        settings_sync: glasslet_settings_sync::auto::Auto::new("memo"),
         prefs_mtime: None,
         prefs_ui: false,
     }));

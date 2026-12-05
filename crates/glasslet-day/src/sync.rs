@@ -1,7 +1,8 @@
 //! Cloud sync in the window (DAY-DESIGN §31.8). The network work runs on a
 //! thread with its own `Store`; the files it writes reach this window as
 //! outside changes. Syncs on start, 3 s after a change here, and every
-//! 5 minutes (backing off after errors).
+//! 5 minutes; after errors 1, 2, 4 … at most 30 minutes (§31.3). Offline
+//! it waits quietly: no error shown, only the next try.
 
 use std::path::PathBuf;
 use std::sync::mpsc::{Receiver, TryRecvError, channel};
@@ -15,6 +16,14 @@ use crate::{Shared, now_ms};
 
 const EVERY: i64 = 5 * 60_000;
 const AFTER_WRITE: i64 = 3_000;
+/// The first retry after an error; it doubles up to `MAX_WAIT`.
+const RETRY: i64 = 60_000;
+const MAX_WAIT: i64 = 30 * 60_000;
+
+/// When to try again after `fails` failures in a row: 1, 2, 4 … 30 minutes.
+fn retry_at(now: i64, fails: u32) -> i64 {
+    now + glasslet_shell::time::retry_wait(RETRY, fails, MAX_WAIT)
+}
 
 enum Msg {
     Synced { manual: bool, out: Vec<(String, Report)> },
@@ -90,6 +99,7 @@ pub fn finish_before_quit(app: &Shared) {
     if let Some(rx) = rx {
         let _ = rx.recv_timeout(std::time::Duration::from_secs(8));
     }
+    app.borrow_mut().settings_sync.finish_before_quit();
 }
 
 /// Every second: picks up a finished sync and starts the next one when due.
@@ -105,7 +115,7 @@ pub fn tick(app: &Shared) {
                 a.sync.rx = None;
                 a.sync.error = t("the sync stopped").to_string();
                 a.sync.fails += 1;
-                a.sync.next = now_ms() + (60_000i64 << a.sync.fails.min(3)).min(EVERY);
+                a.sync.next = retry_at(now_ms(), a.sync.fails);
                 None
             }
             _ => None,
@@ -115,6 +125,8 @@ pub fn tick(app: &Shared) {
         finished(app, m);
     }
     let now = now_ms();
+    // Day's calendars use their own lock: no need to wait for them.
+    app.borrow_mut().settings_sync.tick(now, false);
     let due = {
         let mut a = app.borrow_mut();
         let writes = a.store.writes;
@@ -168,6 +180,8 @@ fn finished(app: &Shared, m: Msg) {
             let errors: Vec<String> = out.iter().flat_map(|(n, r)| r.errors.iter().map(move |e| format!("{n}: {e}"))).collect();
             let changed: usize = out.iter().map(|(_, r)| r.pulled + r.removed_here + r.new_calendars).sum();
             let conflicts: usize = out.iter().map(|(_, r)| r.conflicts).sum();
+            // Offline only: no error shown, the next try waits (§31.3).
+            let offline = quiet_offline(&out);
             {
                 let mut a = app.borrow_mut();
                 if errors.is_empty() {
@@ -176,10 +190,11 @@ fn finished(app: &Shared, m: Msg) {
                     a.sync.last_ok = now;
                     a.sync.next = now + EVERY;
                 } else {
-                    a.sync.error = errors[0].clone();
+                    if !offline || manual {
+                        a.sync.error = errors[0].clone();
+                    }
                     a.sync.fails += 1;
-                    // 1, 2, 4 … minutes, at most the usual 5.
-                    a.sync.next = now + (60_000i64 << a.sync.fails.min(3)).min(EVERY);
+                    a.sync.next = retry_at(now, a.sync.fails);
                 }
             }
             // The files it wrote reach the window as outside changes (beat),
@@ -209,6 +224,12 @@ fn finished(app: &Shared, m: Msg) {
         }
     }
     show(app);
+}
+
+/// Every error of the run is "the network could not be reached".
+fn quiet_offline(out: &[(String, Report)]) -> bool {
+    let errors: usize = out.iter().map(|(_, r)| r.errors.len()).sum();
+    errors > 0 && out.iter().all(|(_, r)| r.offline == r.errors.len())
 }
 
 /// The Google OAuth client: the saved one, else the newest
@@ -323,4 +344,24 @@ pub fn setting(app: &Shared, key: &str, idx: Option<i32>) -> bool {
         _ => {}
     }
     true
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn retries_wait_1_2_4_8_16_30_minutes() {
+        let mins: Vec<i64> = (1..=7).map(|f| retry_at(0, f) / 60_000).collect();
+        assert_eq!(mins, [1, 2, 4, 8, 16, 30, 30]);
+    }
+
+    #[test]
+    fn only_a_wholly_offline_run_is_quiet() {
+        let off = Report { errors: vec!["network: dns".into()], offline: 1, ..Report::default() };
+        let other = Report { errors: vec!["server answered 500: x".into()], ..Report::default() };
+        assert!(quiet_offline(&[("a".into(), off.clone())]));
+        assert!(!quiet_offline(&[("a".into(), off), ("b".into(), other)]));
+        assert!(!quiet_offline(&[("a".into(), Report::default())]), "no error: nothing to hide");
+    }
 }

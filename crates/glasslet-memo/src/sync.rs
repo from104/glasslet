@@ -64,7 +64,8 @@ impl Sync {
         if let Some(p) = &paths {
             let c = service::Config::load(&p.suite());
             let st = glasslet_memo_sync::State::load(&p.state);
-            // Memo runs the memos and every app's settings; on when either is.
+            // The Google row is on when either part is; the settings run on
+            // their own schedule (glasslet_settings_sync::auto), the memos here.
             s.on = c.google && (c.memos || c.settings);
             s.email = c.email;
             s.last_ok = st.last_ok;
@@ -147,7 +148,7 @@ pub fn tick(app: &Shared) {
                 a.sync.signing_in = false;
                 a.sync.error = t("the sync stopped").to_string();
                 a.sync.fails += 1;
-                a.sync.next = now_ms() + (60_000i64 << a.sync.fails.min(4)).min(MAX_WAIT);
+                a.sync.next = now_ms() + glasslet_shell::time::retry_wait(EVERY, a.sync.fails, MAX_WAIT);
                 None
             }
             _ => None,
@@ -169,11 +170,15 @@ pub fn tick(app: &Shared) {
         }
         s.on && !s.auth && s.rx.is_none() && (now >= s.next || s.dirty_at.is_some_and(|d| now - d >= AFTER_WRITE))
     };
-    if due {
+    // The settings run holds the same Suite lock: one at a time.
+    if due && !app.borrow().settings_sync.running() {
         start(app, false, false);
     } else if now % 30_000 < 1_000 {
         show(app); // "n min ago" moves on
     }
+    let mut a = app.borrow_mut();
+    let hold = a.sync.rx.is_some();
+    a.settings_sync.tick(now, hold);
 }
 
 /// Sync now (the header button, settings, the safety question's yes).
@@ -191,6 +196,8 @@ pub fn start(app: &Shared, manual: bool, allow_deletes: bool) {
         a.sync.next = now_ms() + EVERY;
         if manual {
             a.sync.auth = false;
+            // "Sync now" takes the settings along, as before.
+            a.settings_sync.soon();
         }
         (p, a.store.root.clone())
     };
@@ -199,21 +206,8 @@ pub fn start(app: &Shared, manual: bool, allow_deletes: bool) {
         let sp = paths.suite();
         // sync.json again (the CLI or another app may have changed it).
         let c = glasslet_memo_sync::glasslet_drive::Config::load(&sp);
-        let mut out = if c.memos { service::sync_now(&paths, &root, allow_deletes) } else { Ok(glasslet_memo_sync::Report::default()) };
-        // Every app's settings and histories ride along (SUITE-SYNC-DESIGN):
-        // Memo is the app that stays on in the tray.
-        if c.settings
-            && let Ok(r) = out.as_mut()
-            && !r.auth
-        {
-            match glasslet_settings_sync::sync_now(&sp) {
-                Ok(s) => {
-                    r.auth |= s.auth;
-                    r.errors.extend(s.errors.into_iter().map(|e| format!("settings: {e}")));
-                }
-                Err(e) => r.errors.push(format!("settings: {e}")),
-            }
-        }
+        // The settings and histories have their own schedule (auto.rs).
+        let out = if c.memos { service::sync_now(&paths, &root, allow_deletes) } else { Ok(glasslet_memo_sync::Report::default()) };
         let _ = tx.send(Msg::Synced { manual, out });
     });
     app.borrow_mut().sync.rx = Some(rx);
@@ -262,7 +256,7 @@ fn finished(app: &Shared, m: Msg) {
                         a.list.invoke_sync_done();
                     } else if !r.auth {
                         a.sync.fails += 1;
-                        a.sync.next = now_ms() + (60_000i64 << a.sync.fails.min(4)).min(MAX_WAIT);
+                        a.sync.next = now_ms() + glasslet_shell::time::retry_wait(EVERY, a.sync.fails, MAX_WAIT);
                     }
                     if r.changed() {
                         a.list_stale = true;
@@ -272,7 +266,7 @@ fn finished(app: &Shared, m: Msg) {
                 Err(e) => {
                     a.sync.error = e;
                     a.sync.fails += 1;
-                    a.sync.next = now_ms() + (60_000i64 << a.sync.fails.min(4)).min(MAX_WAIT);
+                    a.sync.next = now_ms() + glasslet_shell::time::retry_wait(EVERY, a.sync.fails, MAX_WAIT);
                     if manual {
                         let msg = tf("Sync failed: {}", &[&a.sync.error]);
                         a.toast(&msg, 1, "");
@@ -436,6 +430,7 @@ pub fn finish_before_quit(app: &Shared) {
     if let (Some(rx), false) = (rx, signing) {
         let _ = rx.recv_timeout(std::time::Duration::from_secs(8));
     }
+    app.borrow_mut().settings_sync.finish_before_quit();
 }
 
 /// Ask for a folder (Linux: kdialog or zenity when there), else None.

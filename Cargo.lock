@@ -1622,6 +1622,7 @@ version = "0.3.0"
 dependencies = [
  "arboard",
  "glasslet-calc-core",
+ "glasslet-settings-sync",
  "glasslet-shell",
  "glasslet-ui",
  "libc",
@@ -1671,6 +1672,7 @@ dependencies = [
  "glasslet-clock-core",
  "glasslet-day-core",
  "glasslet-memo-core",
+ "glasslet-settings-sync",
  "glasslet-shell",
  "glasslet-todo-core",
  "glasslet-ui",
@@ -1700,6 +1702,7 @@ dependencies = [
  "glasslet-day-core",
  "glasslet-day-sync",
  "glasslet-memo-core",
+ "glasslet-settings-sync",
  "glasslet-shell",
  "glasslet-todo-core",
  "glasslet-ui",
@@ -1820,6 +1823,7 @@ version = "0.3.0"
 dependencies = [
  "glasslet-cal-core",
  "glasslet-memo-core",
+ "glasslet-settings-sync",
  "glasslet-shell",
  "glasslet-todo-core",
  "glasslet-todo-sync",

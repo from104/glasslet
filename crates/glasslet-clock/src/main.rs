@@ -1040,6 +1040,13 @@ fn start(args: Vec<String>) -> Result<(), slint::PlatformError> {
         }
     });
     beat(&app);
+    // Settings over Google Drive, on their own schedule (SUITE-SYNC-DESIGN §6).
+    let settings_sync = Rc::new(RefCell::new(glasslet_settings_sync::auto::Auto::new("clock")));
+    let settings_tick = slint::Timer::default();
+    settings_tick.start(slint::TimerMode::Repeated, Duration::from_millis(1000), {
+        let s = settings_sync.clone();
+        move || s.borrow_mut().tick(glasslet_shell::time::now_ms(), false)
+    });
 
     // The hands and running numbers: smooth only while the window shows.
     // The hands and running numbers: smooth only while the window shows;
@@ -1094,6 +1101,8 @@ fn start(args: Vec<String>) -> Result<(), slint::PlatformError> {
     let mut a = app.borrow_mut();
     a.state.last_check = glasslet_shell::time::now_ms();
     a.save_state();
+    drop(a);
+    settings_sync.borrow_mut().finish_before_quit();
     Ok(())
 }
 

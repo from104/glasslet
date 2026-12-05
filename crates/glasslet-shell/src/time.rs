@@ -7,6 +7,27 @@ pub fn now_ms() -> i64 {
         .map_or(0, |d| d.as_millis() as i64)
 }
 
+/// The wait before the next try after `fails` failures in a row: `base`,
+/// then doubling, at most `max` (every app's sync backs off with this).
+pub fn retry_wait(base: i64, fails: u32, max: i64) -> i64 {
+    base.saturating_mul(1i64 << fails.saturating_sub(1).min(30)).min(max)
+}
+
+#[cfg(test)]
+mod retry_tests {
+    use super::retry_wait;
+
+    #[test]
+    fn waits_double_up_to_the_most() {
+        let min = 60_000;
+        let w = |base, max| (1..=7).map(|f| retry_wait(base, f, max) / min).collect::<Vec<_>>();
+        assert_eq!(w(3 * min, 30 * min), [3, 6, 12, 24, 30, 30, 30], "Memo, Todo");
+        assert_eq!(w(min, 30 * min), [1, 2, 4, 8, 16, 30, 30], "Day, settings");
+        assert_eq!(retry_wait(min, 0, 30 * min), min);
+        assert_eq!(retry_wait(min, u32::MAX, 30 * min), 30 * min);
+    }
+}
+
 /// `YYYY-MM-DD` (UTC) of a millisecond timestamp.
 pub fn date_of(ms: i64) -> String {
     // Civil-from-days (Howard Hinnant), no time crate needed.

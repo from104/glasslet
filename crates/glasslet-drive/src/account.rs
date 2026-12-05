@@ -271,6 +271,11 @@ pub fn is_auth(e: &NetError) -> bool {
     matches!(e, NetError::Auth(_))
 }
 
+/// True when the network could not be reached (wait quietly, try again).
+pub fn is_offline(e: &NetError) -> bool {
+    e.is_offline()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -292,6 +297,16 @@ mod tests {
         let d = Config::load(&p);
         assert_eq!(d, c);
         let _ = std::fs::remove_dir_all(base);
+    }
+
+    #[test]
+    fn offline_is_only_an_unreachable_network() {
+        assert!(is_offline(&NetError::Net("dns error: failed to lookup".into())));
+        assert!(is_offline(&NetError::Net("timed out".into())));
+        for e in [NetError::Auth("401".into()), NetError::Status(500, "x".into()), NetError::Parse("x".into()), NetError::Insecure] {
+            assert!(!is_offline(&e), "{e}");
+        }
+        assert!(!is_auth(&NetError::Net("x".into())));
     }
 
     struct Answer(u16, &'static str, std::cell::RefCell<Vec<(String, String, String)>>);

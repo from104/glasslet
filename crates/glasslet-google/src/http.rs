@@ -20,6 +20,14 @@ pub enum NetError {
     Insecure,
 }
 
+impl NetError {
+    /// The network could not be reached (no connection, DNS, TLS, timeout):
+    /// wait quietly and try again; not a server's answer.
+    pub fn is_offline(&self) -> bool {
+        matches!(self, NetError::Net(_))
+    }
+}
+
 impl std::fmt::Display for NetError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {

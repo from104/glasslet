@@ -5,3 +5,6 @@ target/
 
 # Built packages (release artifacts), not source.
 /dist/
+
+# The Suite's Google OAuth client (baked in at build time, never committed).
+/.secrets/

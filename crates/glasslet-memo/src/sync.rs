@@ -353,7 +353,7 @@ fn client_text(p: &Paths) -> Option<Option<String>> {
 }
 
 fn glasslet_google_client_exists(p: &Paths) -> bool {
-    glasslet_memo_sync::glasslet_google::oauth::client_file(&p.config_root).exists()
+    glasslet_memo_sync::glasslet_google::oauth::has_client(&p.config_root)
 }
 
 /// Turn Drive sync on (sign in in the browser) or off (forget the sign-in

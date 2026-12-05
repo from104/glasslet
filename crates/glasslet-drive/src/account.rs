@@ -126,7 +126,7 @@ pub struct Status {
 /// Reads only (never moves Memo's older keychain entry).
 pub fn status(p: &Paths) -> Status {
     let has = |s, k| glasslet_shell::secrets::get(s, k).ok().flatten().is_some();
-    Status { config: Config::load(p), signed_in: has(SECRET_SERVICE, SECRET_KEY) || has(OLD_SERVICE, OLD_KEY), has_client: oauth::client_file(&p.config_root).exists() }
+    Status { config: Config::load(p), signed_in: has(SECRET_SERVICE, SECRET_KEY) || has(OLD_SERVICE, OLD_KEY), has_client: oauth::has_client(&p.config_root) }
 }
 
 /// The refresh token (moves Memo's older entry once).

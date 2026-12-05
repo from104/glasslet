@@ -579,10 +579,10 @@ pub fn confirmed(app: &Shared, c: &str) -> bool {
     true
 }
 
-/// A Google OAuth client file: the Suite's, else the newest
-/// `client_secret_*.json` in Downloads.
+/// A Google OAuth client: the Suite's file or built-in one (`Some(None)`),
+/// else the newest `client_secret_*.json` in Downloads.
 fn client_text(p: &Paths) -> Option<Option<String>> {
-    if glasslet_todo_sync::glasslet_google::oauth::client_file(&p.config_root).exists() {
+    if glasslet_todo_sync::glasslet_google::oauth::has_client(&p.config_root) {
         return Some(None);
     }
     let home = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE"))?;

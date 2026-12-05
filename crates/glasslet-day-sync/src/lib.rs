@@ -6,6 +6,7 @@ pub mod account;
 pub mod caldav;
 pub mod engine;
 pub mod google;
+pub use glasslet_google;
 pub use glasslet_google::http;
 pub mod remote;
 pub mod service;

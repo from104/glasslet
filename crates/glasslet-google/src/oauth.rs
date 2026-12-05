@@ -20,10 +20,27 @@ pub fn client_file(config_root: &Path) -> PathBuf {
     if !suite.exists() && day.exists() { day } else { suite }
 }
 
-/// Reads and checks a client file (see [`client_file`]).
+/// The Suite's own OAuth client, baked in at build time (see build.rs):
+/// a "Desktop app" client, so signing in needs only the browser. `None`
+/// in a build made without one.
+pub fn builtin_client() -> Option<Client> {
+    const TEXT: &str = include_str!(concat!(env!("OUT_DIR"), "/builtin-client.json"));
+    (!TEXT.trim().is_empty()).then(|| Client::parse(TEXT).ok()).flatten()
+}
+
+/// True when signing in can start: a client file of the person's own, or
+/// the built-in client.
+pub fn has_client(config_root: &Path) -> bool {
+    client_file(config_root).exists() || builtin_client().is_some()
+}
+
+/// The client to sign in with: a client file the person gave (it wins, so
+/// one can use their own Google Cloud project), else the built-in one.
 pub fn load_client(config_root: &Path) -> Result<Client, String> {
-    let f = client_file(config_root);
-    Client::parse(&std::fs::read_to_string(&f).map_err(|_| "no Google OAuth client file yet; give it once (see Help)".to_string())?)
+    match std::fs::read_to_string(client_file(config_root)) {
+        Ok(t) => Client::parse(&t),
+        Err(_) => builtin_client().ok_or_else(|| "no Google OAuth client file yet; give it once (see Help)".to_string()),
+    }
 }
 
 /// Keeps a client file for the whole Suite (checked first).

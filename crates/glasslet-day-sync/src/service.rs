@@ -7,7 +7,7 @@ use glasslet_day_core::store::Store;
 use crate::account::{Account, Accounts, Kind, SECRET_SERVICE, State};
 use crate::caldav::CalDav;
 use crate::engine::{Report, sync_account};
-use crate::google::{self, Client, Google, Tokens};
+use crate::google::{self, Google, Tokens};
 use crate::http::{Transport, Ureq, allowed};
 use crate::remote::Remote;
 
@@ -41,7 +41,7 @@ fn with_remote<R>(t: &dyn Transport, acc: &Account, config_day: &Path, now: i64,
             Ok(f(&mut r))
         }
         Kind::Google => {
-            let client = Client::parse(&std::fs::read_to_string(google_client_file(config_day)).map_err(|e| format!("Google client file: {e}"))?)?;
+            let client = glasslet_google::oauth::load_client(config_day.parent().unwrap_or(config_day))?;
             let tokens = Tokens { refresh: secret(acc)?, ..Tokens::default() };
             let mut r = Google { t, client, tokens, now };
             Ok(f(&mut r))
@@ -124,14 +124,10 @@ pub fn add_caldav(store: &mut Store, config_day: &Path, state_day: &Path, url: &
 /// Adds a Google account: keeps the client file, signs in in the browser.
 pub fn add_google(store: &mut Store, config_day: &Path, state_day: &Path, client_text: Option<&str>, open: &dyn Fn(&str), now: impl Fn() -> i64) -> Result<(Account, Report), String> {
     let suite = config_day.parent().unwrap_or(config_day);
-    let text = match client_text {
-        Some(t) => {
-            glasslet_google::oauth::save_client(suite, t)?;
-            t.to_string()
-        }
-        None => std::fs::read_to_string(google_client_file(config_day)).map_err(|_| "first give the Google OAuth client file (DAY-DESIGN §31.6)".to_string())?,
+    let client = match client_text {
+        Some(t) => glasslet_google::oauth::save_client(suite, t)?,
+        None => glasslet_google::oauth::load_client(suite)?,
     };
-    let client = Client::parse(&text)?;
     let t = Ureq::default();
     let tokens = google::sign_in(&t, &client, open, &now).map_err(|e| e.to_string())?;
     if tokens.refresh.is_empty() {

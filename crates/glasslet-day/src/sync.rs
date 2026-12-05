@@ -213,9 +213,10 @@ fn finished(app: &Shared, m: Msg) {
 
 /// The Google OAuth client: the saved one, else the newest
 /// `client_secret_*.json` in Downloads (DAY-DESIGN §31.6).
-fn google_client(config: &std::path::Path) -> Option<String> {
-    if let Ok(t) = std::fs::read_to_string(service::google_client_file(config)) {
-        return Some(t);
+fn google_client(config: &std::path::Path) -> Option<Option<String>> {
+    // The Suite's file or the built-in client: nothing to hand in.
+    if glasslet_day_sync::glasslet_google::oauth::has_client(config.parent().unwrap_or(config)) {
+        return Some(None);
     }
     let home = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE"))?;
     let dl = PathBuf::from(home).join("Downloads");
@@ -226,7 +227,7 @@ fn google_client(config: &std::path::Path) -> Option<String> {
         .filter_map(|e| Some((e.metadata().ok()?.modified().ok()?, e.path())))
         .collect();
     found.sort();
-    std::fs::read_to_string(&found.last()?.1).ok()
+    std::fs::read_to_string(&found.last()?.1).ok().map(Some)
 }
 
 pub fn add_google(app: &Shared) {
@@ -243,7 +244,7 @@ pub fn add_google(app: &Shared) {
     std::thread::spawn(move || {
         let mut store = Store::load(roots);
         let open = |url: &str| glasslet_shell::open_url(url);
-        let r = service::add_google(&mut store, &config, &state, Some(&client), &open, now_ms).map(|(a, rep)| (a.name, rep));
+        let r = service::add_google(&mut store, &config, &state, client.as_deref(), &open, now_ms).map(|(a, rep)| (a.name, rep));
         let _ = tx.send(Msg::Added(r));
     });
     app.borrow_mut().sync.rx = Some(rx);

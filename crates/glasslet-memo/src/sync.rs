@@ -90,6 +90,9 @@ pub fn show(app: &Shared) {
         (4, t("Sign in to Google again").to_string())
     } else if !s.error.is_empty() {
         (3, tf("Sync failed: {}", &[&s.error]))
+    } else if let Some((state, n)) = settings_problem(&a.settings_sync.shown()) {
+        // The memos are fine; the settings sync is not (quietly here).
+        (state, n)
     } else if s.last_ok > 0 {
         (2, tf("Synced {}", &[&ago(now_ms() - s.last_ok)]))
     } else {
@@ -120,6 +123,24 @@ pub fn summary(s: &Sync) -> String {
     };
     // An error first (the row is short); else whose Drive.
     if s.email.is_empty() || s.auth || !s.error.is_empty() { when } else { format!("{} · {when}", s.email) }
+}
+
+/// The settings sync's words (SUITE-SYNC-DESIGN §6): `(a problem, words)`;
+/// none while off, offline or never synced.
+pub fn settings_note(shown: &glasslet_settings_sync::auto::Shown) -> Option<(bool, String)> {
+    use glasslet_settings_sync::auto::Shown;
+    match shown {
+        Shown::Hidden => None,
+        Shown::Synced(at) => Some((false, tf("Synced {}", &[&ago(now_ms() - at)]))),
+        Shown::SignIn => Some((true, t("Sign in to Google again").to_string())),
+        Shown::Failed(e) => Some((true, tf("Sync failed: {}", &[e]))),
+    }
+}
+
+/// A settings-sync problem as the header's state and words.
+fn settings_problem(shown: &glasslet_settings_sync::auto::Shown) -> Option<(i32, String)> {
+    let state = if *shown == glasslet_settings_sync::auto::Shown::SignIn { 4 } else { 3 };
+    settings_note(shown).filter(|(bad, _)| *bad).map(|(_, n)| (state, n))
 }
 
 fn ago(ms: i64) -> String {
@@ -176,9 +197,15 @@ pub fn tick(app: &Shared) {
     } else if now % 30_000 < 1_000 {
         show(app); // "n min ago" moves on
     }
-    let mut a = app.borrow_mut();
-    let hold = a.sync.rx.is_some();
-    a.settings_sync.tick(now, hold);
+    let changed = {
+        let mut a = app.borrow_mut();
+        let hold = a.sync.rx.is_some();
+        a.settings_sync.tick(now, hold)
+    };
+    if changed {
+        show(app);
+        crate::refresh_settings(app);
+    }
 }
 
 /// Sync now (the header button, settings, the safety question's yes).

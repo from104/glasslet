@@ -5,6 +5,7 @@
 
 pub mod auto;
 pub mod history;
+pub mod local;
 pub mod merge;
 
 use std::collections::BTreeMap;
@@ -75,6 +76,12 @@ pub const DOCS: &[Doc] = &[
     // Memo reads these again when changed (absorb_prefs) and saves under
     // the memo/ lock.
     Doc { file: "memo/settings.json", form: Form::Keys { only: &["/lang", "/view", "/motion", "/renameWithTitle", "/list/tint"] }, lock: Some("memo") },
+    // Day and Todo read these again when changed and save under their
+    // config folder's lock (local::SettingsFile). Window glass, on-top, the
+    // data folder, the view shown and the calendars hidden are this PC's
+    // (calendars differ by PC); accounts and tokens are never in the file.
+    Doc { file: "day/settings.json", form: Form::Prefs { device: &["/alpha", "/onTop", "/data_dir", "/view", "/hidden"] }, lock: Some("day") },
+    Doc { file: "todo/settings.json", form: Form::Prefs { device: &["/data_dir"] }, lock: Some("todo") },
 ];
 
 /// Days a replaced file is kept in the backup folder.

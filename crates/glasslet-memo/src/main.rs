@@ -2472,6 +2472,9 @@ fn refresh_settings(app: &Shared) {
         row("sync-google", "Google Drive sync", 1, a.sync.on || a.sync.signing_in, "", &[], 0),
         row("sync-status", "Sync", 5, false, &sync::summary(&a.sync), &[], 0),
     ];
+    if let Some((_, note)) = sync::settings_note(&a.settings_sync.shown()) {
+        rows.push(row("settings-sync", "Settings sync", 5, false, &note, &[], 0));
+    }
     if a.sync.on {
         rows.push(row("sync-now", "Sync now", 6, false, "", &[], 0));
     }
@@ -2482,7 +2485,7 @@ fn refresh_settings(app: &Shared) {
     // A phone: no login start, the folder is the app's own, and the first
     // builds keep memos on the phone only (기현님 2026-12-04).
     if platform::MOBILE {
-        rows.retain(|r| !matches!(r.id.as_str(), "autostart" | "folder" | "open-folder" | "move-folder" | "sync-google" | "sync-status" | "sync-now"));
+        rows.retain(|r| !matches!(r.id.as_str(), "autostart" | "folder" | "open-folder" | "move-folder" | "sync-google" | "sync-status" | "settings-sync" | "sync-now"));
     }
     // Start at login does nothing on macOS yet: no row for it there.
     if cfg!(target_os = "macos") {

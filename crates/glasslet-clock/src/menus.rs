@@ -513,6 +513,17 @@ pub fn refresh_settings(app: &Shared) {
         row("holidays-info", "Holidays", 5, false, t("Korea, built in + holidays.json")),
         row("open-data", "Open the data folder", 6, false, ""),
     ];
+    // Quiet: only when settings sync is on and has something to say.
+    use glasslet_settings_sync::auto::Shown;
+    let sync = match a.settings_sync.shown() {
+        Shown::Hidden => None,
+        Shown::Synced(at) => Some(glasslet_shell::time::when(at, glasslet_clock_core::i18n::lang(), true)),
+        Shown::SignIn => Some(t("Sign in to Google again").to_string()),
+        Shown::Failed(e) => Some(t("Sync failed: {}").replace("{}", &e)),
+    };
+    if let Some(s) = sync {
+        rows.push(row("settings-sync", "Settings sync", 5, false, &s));
+    }
     if cfg!(target_os = "macos") {
         rows.retain(|r| r.id != "autostart");
     }

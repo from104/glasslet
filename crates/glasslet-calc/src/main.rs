@@ -514,6 +514,8 @@ const RATES: &str = "rates.json";
 const HISTORY: &str = "history.csv";
 
 struct App {
+    /// Settings and history over Google Drive (SUITE-SYNC-DESIGN §6).
+    settings_sync: glasslet_settings_sync::auto::Auto,
     calc: Calculator,
     shift: Shift,
     prefs: Prefs,
@@ -624,6 +626,7 @@ impl App {
 
     fn load() -> Self {
         let mut app = App {
+            settings_sync: glasslet_settings_sync::auto::Auto::new("calc"),
             calc: Calculator::new(),
             shift: Shift::default(),
             prefs: Prefs::default(),
@@ -1978,9 +1981,25 @@ fn setting_rows(app: &App) -> Vec<SettingRow> {
         row("manage", "Settings management", 4, false, "", &["Reset", "Export", "Import"], 0, true),
         row("keys", "Keyboard shortcuts", 6, false, "", &[], 0, true),
         gap(),
-        row("", "Version", 5, false, env!("CARGO_PKG_VERSION"), &[], 0, true),
     ]);
+    // Quiet: only when settings sync is on and has something to say.
+    if let Some(s) = settings_sync_words(&app.settings_sync.shown()) {
+        v.push(row("settings-sync", "Settings sync", 5, false, &s, &[], 0, true));
+    }
+    v.push(row("", "Version", 5, false, env!("CARGO_PKG_VERSION"), &[], 0, true));
     v
+}
+
+/// The settings sync as a settings row's value; none while off, offline or
+/// never synced.
+fn settings_sync_words(shown: &glasslet_settings_sync::auto::Shown) -> Option<String> {
+    use glasslet_settings_sync::auto::Shown;
+    match shown {
+        Shown::Hidden => None,
+        Shown::Synced(at) => Some(glasslet_shell::time::when(*at, i18n::lang(), true)),
+        Shown::SignIn => Some(t("Sign in to Google again").to_string()),
+        Shown::Failed(e) => Some(t("Sync failed: {}").replace("{}", e)),
+    }
 }
 
 const PLACES: [&str; 7] = ["Auto", "0", "2", "4", "6", "8", "16"];
@@ -3239,17 +3258,22 @@ fn run(ui: AppWindow) -> Result<(), slint::PlatformError> {
         }
     });
     // Settings and history over Google Drive, on their own schedule
-    // (SUITE-SYNC-DESIGN §6); quiet, nothing shown.
-    let settings_sync = Rc::new(RefCell::new(glasslet_settings_sync::auto::Auto::new("calc")));
+    // (SUITE-SYNC-DESIGN §6); quiet: a row in Settings only.
     let settings_tick = slint::Timer::default();
     settings_tick.start(slint::TimerMode::Repeated, Duration::from_secs(1), {
-        let s = settings_sync.clone();
-        move || s.borrow_mut().tick(glasslet_shell::time::now_ms(), false)
+        let app = app.clone();
+        let weak = ui.as_weak();
+        move || {
+            let changed = app.borrow_mut().settings_sync.tick(glasslet_shell::time::now_ms(), false);
+            if changed && let Some(ui) = weak.upgrade() {
+                refresh(&ui, &app.borrow(), None, None);
+            }
+        }
     });
     let r = ui.run();
     // Android ends the loop when the app leaves (Back); keep what changed.
     app.borrow_mut().save();
-    settings_sync.borrow_mut().finish_before_quit();
+    app.borrow_mut().settings_sync.finish_before_quit();
     r
 }
 

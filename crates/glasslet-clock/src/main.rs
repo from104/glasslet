@@ -50,6 +50,8 @@ pub enum Undo {
 }
 
 pub struct App {
+    /// Settings over Google Drive (SUITE-SYNC-DESIGN §6).
+    pub settings_sync: glasslet_settings_sync::auto::Auto,
     pub paths: Paths,
     pub settings: Settings,
     pub lang: &'static str,
@@ -914,6 +916,7 @@ fn start(args: Vec<String>) -> Result<(), slint::PlatformError> {
     let sw_sel = state.stopwatches.first().map(|s| s.id.clone());
 
     let app: Shared = Rc::new(RefCell::new(App {
+        settings_sync: glasslet_settings_sync::auto::Auto::new("clock"),
         paths,
         settings,
         lang,
@@ -1040,12 +1043,19 @@ fn start(args: Vec<String>) -> Result<(), slint::PlatformError> {
         }
     });
     beat(&app);
-    // Settings over Google Drive, on their own schedule (SUITE-SYNC-DESIGN §6).
-    let settings_sync = Rc::new(RefCell::new(glasslet_settings_sync::auto::Auto::new("clock")));
+    // Settings over Google Drive, on their own schedule (SUITE-SYNC-DESIGN
+    // §6); quiet: a row in Settings only.
     let settings_tick = slint::Timer::default();
     settings_tick.start(slint::TimerMode::Repeated, Duration::from_millis(1000), {
-        let s = settings_sync.clone();
-        move || s.borrow_mut().tick(glasslet_shell::time::now_ms(), false)
+        let weak: Weak<RefCell<App>> = Rc::downgrade(&app);
+        move || {
+            if let Some(app) = weak.upgrade() {
+                let changed = app.borrow_mut().settings_sync.tick(glasslet_shell::time::now_ms(), false);
+                if changed {
+                    menus::refresh_settings(&app);
+                }
+            }
+        }
     });
 
     // The hands and running numbers: smooth only while the window shows.
@@ -1101,8 +1111,7 @@ fn start(args: Vec<String>) -> Result<(), slint::PlatformError> {
     let mut a = app.borrow_mut();
     a.state.last_check = glasslet_shell::time::now_ms();
     a.save_state();
-    drop(a);
-    settings_sync.borrow_mut().finish_before_quit();
+    a.settings_sync.finish_before_quit();
     Ok(())
 }
 

@@ -94,6 +94,8 @@ pub struct App {
     pub sync: sync::Sync,
     /// The settings and histories (SUITE-SYNC-DESIGN §6).
     pub settings_sync: glasslet_settings_sync::auto::Auto,
+    /// settings.json as the sync and other programs change it (§6).
+    pub settings_file: glasslet_settings_sync::local::SettingsFile,
     pub sheet_dirty: HashSet<String>,
     pub dp_for: String,
     pub dp_month: (i32, u8),
@@ -114,8 +116,13 @@ pub struct App {
 }
 
 impl App {
-    pub fn save_settings(&self) {
-        self.settings.save(&self.config);
+    /// Saves the settings over what the sync wrote meanwhile (taken in at
+    /// the next beat).
+    pub fn save_settings(&mut self) {
+        let mine = self.settings.to_text();
+        if let Err(e) = self.settings_file.save(&mine) {
+            eprintln!("glasslet-day: cannot save settings: {e}");
+        }
     }
 
     pub fn push_undo(&mut self, u: Undo) {
@@ -1577,6 +1584,36 @@ fn next_choice(a: &App, key: &str) -> Option<i32> {
     }
 }
 
+/// Settings another PC (through the sync) or program changed: shown at once.
+fn absorb_settings(app: &Shared) {
+    let Some(text) = app.borrow_mut().settings_file.changed() else { return };
+    let new = Settings::parse(&text);
+    {
+        let mut a = app.borrow_mut();
+        if new == a.settings {
+            return;
+        }
+        let old = std::mem::replace(&mut a.settings, new);
+        if old.lang != a.settings.lang {
+            let l = i18n::set_lang(&a.settings.lang);
+            let _ = slint::select_bundled_translation(l);
+            ui_words(a.ui.global::<UiTxt>());
+        }
+        if old.motion != a.settings.motion {
+            a.ui.set_motion(a.settings.motion);
+        }
+        if old.tint != a.settings.tint {
+            let all: Vec<Tint> = a.ui.global::<Tints>().get_all().iter().collect();
+            a.ui.set_tint(view::tint_named(&all, &a.settings.tint));
+            a.ui.set_tint_pick(glasslet_shell::tint::index(&a.settings.tint).unwrap_or(2) as i32);
+        }
+    }
+    if app.borrow().ui.get_page() == "settings" {
+        settings_rows(app);
+    }
+    view::refresh_all(app);
+}
+
 fn settings_rows(app: &Shared) {
     let a = app.borrow();
     let s = &a.settings;
@@ -1609,6 +1646,9 @@ fn settings_rows(app: &Shared) {
     ];
     let mut rows = rows;
     rows.extend(sync::rows(app));
+    if let Some((_, note)) = sync::settings_note(&a.settings_sync.shown()) {
+        rows.push(srow("settings-sync", "Settings sync (Google Drive)", 5, false, &note));
+    }
     rows.push(srow("", "", 0, false, ""));
     rows.push(srow("folder", "Data folder", 5, false, &a.roots.day.display().to_string()));
     a.ui.set_settings(model(rows));
@@ -1974,6 +2014,7 @@ fn args_command(args: &[String]) -> String {
 /// Once a second: the inbox, files changed outside, midnight.
 fn beat(app: &Shared) {
     inbox(app);
+    absorb_settings(app);
     sync::tick(app);
     let zone = {
         let mut a = app.borrow_mut();
@@ -2492,6 +2533,7 @@ fn main() -> Result<(), slint::PlatformError> {
     };
     let config_root = glasslet_shell::paths::config_root().unwrap_or_else(|| PathBuf::from("."));
     let config = config_root.join("day");
+    let settings_file = glasslet_settings_sync::local::SettingsFile::new(&config);
     let settings = Settings::load(&config);
     let shared = glasslet_shell::shared::Shared::load(&config_root);
     let lang = i18n::set_lang(&settings.lang);
@@ -2556,6 +2598,7 @@ fn main() -> Result<(), slint::PlatformError> {
         sheet_timer: Rc::new(slint::Timer::default()),
         sync: Default::default(),
         settings_sync: glasslet_settings_sync::auto::Auto::new("day"),
+        settings_file,
         sheet_dirty: HashSet::new(),
         dp_for: String::new(),
         dp_month: (today.y, today.m),

@@ -66,12 +66,16 @@ pub fn load(app: &Shared) {
 fn show(app: &Shared) {
     let a = app.borrow();
     let s = &a.sync;
+    let settings = settings_note(&a.settings_sync.shown()).filter(|(bad, _)| *bad);
     let (state, note) = if s.accounts == 0 {
         (0, String::new())
     } else if s.rx.is_some() {
         (1, t("Syncing…").to_string())
     } else if !s.error.is_empty() {
         (3, tf("Sync failed: {}", &[&s.error]))
+    } else if let Some((_, n)) = settings {
+        // The calendars are fine; the settings sync is not (quietly here).
+        (3, n)
     } else if s.last_ok > 0 {
         (2, tf("Synced {}", &[&ago(now_ms() - s.last_ok)]))
     } else {
@@ -79,6 +83,18 @@ fn show(app: &Shared) {
     };
     a.ui.set_sync_state(state);
     a.ui.set_sync_note(SharedString::from(note));
+}
+
+/// The settings sync's words (SUITE-SYNC-DESIGN §6): `(a problem, words)`;
+/// none while off, offline or never synced.
+pub fn settings_note(shown: &glasslet_settings_sync::auto::Shown) -> Option<(bool, String)> {
+    use glasslet_settings_sync::auto::Shown;
+    match shown {
+        Shown::Hidden => None,
+        Shown::Synced(at) => Some((false, tf("Synced {}", &[&ago(now_ms() - at)]))),
+        Shown::SignIn => Some((true, t("Sign in to Google again").to_string())),
+        Shown::Failed(e) => Some((true, tf("Sync failed: {}", &[e]))),
+    }
 }
 
 fn ago(ms: i64) -> String {
@@ -126,7 +142,13 @@ pub fn tick(app: &Shared) {
     }
     let now = now_ms();
     // Day's calendars use their own lock: no need to wait for them.
-    app.borrow_mut().settings_sync.tick(now, false);
+    let shown_changed = app.borrow_mut().settings_sync.tick(now, false);
+    if shown_changed {
+        show(app);
+        if app.borrow().ui.get_page() == "settings" {
+            crate::settings_rows(app);
+        }
+    }
     let due = {
         let mut a = app.borrow_mut();
         let writes = a.store.writes;

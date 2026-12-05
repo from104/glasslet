@@ -167,6 +167,54 @@ pub fn run_once(p: &Paths) -> Outcome {
     }
 }
 
+/// What an app shows of the settings sync, quietly (in its sync status or
+/// a settings row): nothing while off, offline or never synced.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Shown {
+    Hidden,
+    /// Synced at (ms).
+    Synced(i64),
+    /// The sign-in stopped working: the app's "sign in again" words.
+    SignIn,
+    /// Failed for a reason other than the network: the error.
+    Failed(String),
+}
+
+/// The last outcomes, as [`Shown`] needs them.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Status {
+    pub last_ok: i64,
+    /// `Some("")`: the sign-in stopped; `Some(e)`: an error; offline is none.
+    problem: Option<String>,
+}
+
+impl Status {
+    pub fn note(&mut self, now: i64, out: &Outcome) {
+        match out {
+            Outcome::Done { .. } => {
+                self.last_ok = now;
+                self.problem = None;
+            }
+            Outcome::Off => self.problem = None,
+            Outcome::Auth => self.problem = Some(String::new()),
+            Outcome::Failed { offline: false, error } => self.problem = Some(error.clone()),
+            // Offline or a busy lock: nothing to say.
+            Outcome::Failed { offline: true, .. } | Outcome::Busy => {}
+        }
+    }
+
+    /// `on`: Google sync and settings sync are on.
+    pub fn shown(&self, on: bool) -> Shown {
+        match (&self.problem, on) {
+            (_, false) => Shown::Hidden,
+            (Some(e), _) if e.is_empty() => Shown::SignIn,
+            (Some(e), _) => Shown::Failed(e.clone()),
+            (None, _) if self.last_ok > 0 => Shown::Synced(self.last_ok),
+            (None, _) => Shown::Hidden,
+        }
+    }
+}
+
 /// The settings sync of one app: call [`Auto::tick`] from its timer.
 pub struct Auto {
     paths: Option<Paths>,
@@ -177,6 +225,7 @@ pub struct Auto {
     stamps: Vec<Option<SystemTime>>,
     seen: u64,
     who: Option<String>,
+    status: Status,
 }
 
 /// Does nothing (no folders): for a `Default` app state.
@@ -194,7 +243,10 @@ impl Auto {
     }
 
     pub fn with_paths(paths: Option<Paths>, app: &str) -> Auto {
-        Auto { paths, docs: watched(app), plan: Plan::default(), rx: None, stamps: Vec::new(), seen: 0, who: None }
+        // The last good sync as the state says; an old error is not shown
+        // (it may have been the network).
+        let last_ok = paths.as_ref().map_or(0, |p| crate::State::load(&p.state("settings")).last_ok);
+        Auto { paths, docs: watched(app), plan: Plan::default(), rx: None, stamps: Vec::new(), seen: 0, who: None, status: Status { last_ok, problem: None } }
     }
 
     fn files(&self, p: &Paths) -> Vec<PathBuf> {
@@ -228,7 +280,9 @@ impl Auto {
 
     /// Once a second or so: picks up a finished run, starts the next when
     /// due. `hold`: the app's own Drive sync runs; wait for it (the same lock).
-    pub fn tick(&mut self, now: i64, hold: bool) {
+    /// True when [`Auto::shown`] changed (refresh the status shown).
+    pub fn tick(&mut self, now: i64, hold: bool) -> bool {
+        let before = self.shown();
         let end = match self.rx.as_ref().map(Receiver::try_recv) {
             Some(Ok(o)) => Some(o),
             Some(Err(TryRecvError::Disconnected)) => Some(Outcome::Failed { offline: false, error: "the sync stopped".into() }),
@@ -238,9 +292,10 @@ impl Auto {
             self.rx = None;
             self.look();
             self.plan.done(now, &o, self.seen);
+            self.status.note(now, &o);
         }
         self.look();
-        let Some(p) = self.paths.clone() else { return };
+        let Some(p) = self.paths.clone() else { return false };
         if self.plan.tick(now, self.seen, self.who.as_deref(), hold) {
             let (tx, rx) = channel();
             std::thread::spawn(move || {
@@ -248,6 +303,12 @@ impl Auto {
             });
             self.rx = Some(rx);
         }
+        self.shown() != before
+    }
+
+    /// What to show of the settings sync now.
+    pub fn shown(&self) -> Shown {
+        self.status.shown(self.who.is_some())
     }
 
     /// A run is in flight (the app's own sync should wait: the same lock).
@@ -348,6 +409,24 @@ mod tests {
     }
 
     #[test]
+    fn the_status_is_quiet_about_the_network() {
+        let mut st = Status::default();
+        assert_eq!(st.shown(true), Shown::Hidden, "never synced");
+        st.note(5, &Outcome::Done { wrote: false });
+        assert_eq!(st.shown(true), Shown::Synced(5));
+        assert_eq!(st.shown(false), Shown::Hidden, "off");
+        st.note(9, &Outcome::Failed { offline: true, error: "network: dns".into() });
+        st.note(9, &Outcome::Busy);
+        assert_eq!(st.shown(true), Shown::Synced(5), "offline and busy say nothing");
+        st.note(10, &Outcome::Failed { offline: false, error: "server answered 500".into() });
+        assert_eq!(st.shown(true), Shown::Failed("server answered 500".into()));
+        st.note(11, &Outcome::Auth);
+        assert_eq!(st.shown(true), Shown::SignIn);
+        st.note(12, &Outcome::Done { wrote: true });
+        assert_eq!(st.shown(true), Shown::Synced(12));
+    }
+
+    #[test]
     fn busy_tries_again_soon_without_backing_off() {
         let mut p = Plan::default();
         p.tick(0, 0, ME, false);
@@ -376,7 +455,8 @@ mod tests {
         assert_eq!(names("calc"), ["shared.json", "calc/settings.json", "calc/history.csv"]);
         assert_eq!(names("clock"), ["shared.json", "clock/settings.json"]);
         assert_eq!(names("memo"), ["shared.json", "memo/settings.json"]);
-        assert_eq!(names("day"), ["shared.json"]);
+        assert_eq!(names("day"), ["shared.json", "day/settings.json"]);
+        assert_eq!(names("todo"), ["shared.json", "todo/settings.json"]);
         assert_eq!(names("cal"), ["shared.json"], "a prefix of another name is not its folder");
     }
 }

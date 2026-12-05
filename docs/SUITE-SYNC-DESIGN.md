@@ -33,11 +33,13 @@
 | Clock | `presets.json`, `cities.json` | 목록 | — |
 | Clock | `holidays.json` | 설정(통째, 내려받은 휴일 표라 큼) | — |
 | Clock | `history.jsonl`(타이머·스톱워치 기록) | 기록 | — |
-| Day | `day/settings.json` | 설정 | `on_top` `alpha`(창 투명도) `data_dir` |
+| Day | `day/settings.json` | 설정 | `onTop` `alpha`(창 투명도) `data_dir` `view`(지금 보는 보기, Todo의 view.json처럼) `hidden`(숨긴 캘린더: 캘린더가 PC마다 다름) |
 | Day | `day/window.json` | **동기화 안 함**(전부 기기 값) | |
 | Todo | `todo/settings.json` | 설정 | `data_dir` (Todo 스레드 지적: 이 PC의 경로) |
 | Todo | `todo/window.json`, `todo/view.json` | **안 함**(창·펼침 상태) | |
 | Memo | `memo/settings.json` | 설정 | `dataDir` `list` `listOpen` `listFolded` `boards` `memos` `autostart` |
+
+- 화면 표시: 설정 동기화 상태는 조용히 보인다 — Memo·Todo·Day는 기존 동기화 표시에(문제일 때만: 로그인 풀림 → "구글에 다시 로그인", 그 밖의 실패 → "동기화 실패"), 설정 페이지에 "설정 동기화" 한 줄(Calc·Clock은 이 줄만). 꺼짐·오프라인·아직 안 함이면 아무것도 안 보이고 토스트는 없다.
 
 (정확한 키 경로는 구현 때 각 `to_json`에서 확인해 표를 고친다. "기기 값" 목록은 JSON 포인터.)
 

@@ -173,6 +173,44 @@ fn memo_keeps_its_window_places() {
 }
 
 #[test]
+fn day_and_todo_sync_their_choices_and_keep_this_pcs() {
+    let b = base("daytodo");
+    let d = Fake::new();
+    let (a, c) = (Pc::new(&b, "a"), Pc::new(&b, "c"));
+    for pc in [&a, &c] {
+        std::fs::create_dir_all(pc.cfg.join("day")).unwrap();
+        std::fs::create_dir_all(pc.cfg.join("todo")).unwrap();
+    }
+    std::fs::write(a.cfg.join("day/settings.json"), r#"{"v":1,"lang":"en","tint":"ocean","lunar":2,"minutes":30,"alpha":0.6,"onTop":true,"data_dir":"/a/day","view":"list","hidden":["c1"]}"#).unwrap();
+    std::fs::write(a.cfg.join("todo/settings.json"), r#"{"v":1,"lang":"en","new_bottom":true,"remind":"-1h","data_dir":"/a/todo"}"#).unwrap();
+    std::fs::write(c.cfg.join("day/settings.json"), r#"{"v":1,"lang":"ko","alpha":0.9,"data_dir":"/c/day","view":"month","hidden":[]}"#).unwrap();
+    std::fs::write(c.cfg.join("todo/settings.json"), r#"{"v":1,"lang":"ko","data_dir":"/c/todo"}"#).unwrap();
+    a.sync(&d);
+    c.sync(&d);
+    let read = |f: &str| -> Value { serde_json::from_str(&std::fs::read_to_string(c.cfg.join(f)).unwrap()).unwrap() };
+    let day = read("day/settings.json");
+    assert_eq!((day["lang"].as_str(), day["tint"].as_str(), day["lunar"].as_i64(), day["minutes"].as_i64()), (Some("en"), Some("ocean"), Some(2), Some(30)), "the choices came");
+    assert_eq!((day["alpha"].as_f64(), day["data_dir"].as_str(), day["view"].as_str()), (Some(0.9), Some("/c/day"), Some("month")), "this PC's stay");
+    assert_eq!(day["hidden"], serde_json::json!([]));
+    assert!(day.get("onTop").is_none(), "a's on-top never left a");
+    let todo = read("todo/settings.json");
+    assert_eq!((todo["lang"].as_str(), todo["new_bottom"].as_bool(), todo["remind"].as_str()), (Some("en"), Some(true), Some("-1h")));
+    assert_eq!(todo["data_dir"], "/c/todo");
+    // What is on Drive has none of a's own values.
+    let mut r = d.clone();
+    for f in r.list().unwrap() {
+        let text = r.download(&f.id).unwrap();
+        assert!(!text.contains("/a/") && !text.contains("0.6") && !text.contains("onTop"), "{text}");
+    }
+    // c changes a choice; a takes it, keeps its glass.
+    std::fs::write(c.cfg.join("todo/settings.json"), r#"{"v":1,"lang":"ko","new_bottom":true,"remind":"-1h","data_dir":"/c/todo"}"#).unwrap();
+    c.sync(&d);
+    a.sync(&d);
+    let todo: Value = serde_json::from_str(&std::fs::read_to_string(a.cfg.join("todo/settings.json")).unwrap()).unwrap();
+    assert_eq!((todo["lang"].as_str(), todo["data_dir"].as_str()), (Some("ko"), Some("/a/todo")));
+}
+
+#[test]
 fn following_the_system_language_is_no_endless_change() {
     let b = base("locale");
     let d = Fake::new();

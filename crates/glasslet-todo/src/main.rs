@@ -148,11 +148,18 @@ pub struct App {
     pub sync: sync::Sync,
     /// The settings and histories (SUITE-SYNC-DESIGN §6).
     pub settings_sync: glasslet_settings_sync::auto::Auto,
+    /// settings.json as the sync and other programs change it (§6).
+    pub settings_file: glasslet_settings_sync::local::SettingsFile,
 }
 
 impl App {
-    pub fn save_settings(&self) {
-        self.settings.save(&self.config);
+    /// Saves the settings over what the sync wrote meanwhile (taken in at
+    /// the next beat).
+    pub fn save_settings(&mut self) {
+        let mine = self.settings.to_text();
+        if let Err(e) = self.settings_file.save(&mine) {
+            eprintln!("glasslet-todo: cannot save settings: {e}");
+        }
     }
 
     pub fn save_view(&self) {
@@ -2164,8 +2171,35 @@ fn tell_conflicts(app: &Shared) {
 }
 
 /// Once a second: the inbox, a retry, files changed outside, midnight.
+/// Settings another PC (through the sync) or program changed: shown at once.
+fn absorb_settings(app: &Shared) {
+    let Some(text) = app.borrow_mut().settings_file.changed() else { return };
+    let new = Settings::parse(&text);
+    {
+        let mut a = app.borrow_mut();
+        if new == a.settings {
+            return;
+        }
+        let old = std::mem::replace(&mut a.settings, new);
+        if old.lang != a.settings.lang {
+            let l = crate::i18n::set_lang(&a.settings.lang);
+            let _ = slint::select_bundled_translation(l);
+            ui_words(a.ui.global::<UiTxt>());
+        }
+        if old.motion != a.settings.motion {
+            a.ui.set_motion(a.settings.motion);
+        }
+    }
+    words(app);
+    if app.borrow().ui.get_page() == "settings" {
+        pages::settings_rows(app);
+    }
+    view::refresh(app);
+}
+
 fn beat(app: &Shared) {
     inbox(app);
+    absorb_settings(app);
     let due_retry = {
         let a = app.borrow();
         !a.pending.is_empty() && now_ms() >= a.retry_at
@@ -2528,6 +2562,7 @@ fn main() -> Result<(), slint::PlatformError> {
     };
     let config_root = glasslet_shell::paths::config_root().unwrap_or_else(|| PathBuf::from("."));
     let config = config_root.join("todo");
+    let settings_file = glasslet_settings_sync::local::SettingsFile::new(&config);
     let settings = Settings::load(&config);
     let win = WindowState::load(&roots.state);
     let vs = ViewState::load(&roots.state);
@@ -2616,6 +2651,7 @@ fn main() -> Result<(), slint::PlatformError> {
             side_edit: String::new(),
             sync: sync::Sync::load(),
             settings_sync: glasslet_settings_sync::auto::Auto::new("todo"),
+            settings_file,
         })
     });
     wire(&app);

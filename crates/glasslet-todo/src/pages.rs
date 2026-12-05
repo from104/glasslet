@@ -105,6 +105,9 @@ pub fn settings_rows(app: &Shared) {
     }
     rows.push(srow("sync-tasks", "Sync tasks with Google Drive", 1, sy.on, ""));
     rows.push(srow("sync-status", "Last sync", 5, false, &crate::sync::summary(sy)));
+    if let Some((_, note)) = crate::sync::settings_note(&a.settings_sync.shown()) {
+        rows.push(srow("settings-sync", "Settings sync", 5, false, &note));
+    }
     if sy.google {
         // The Google Tasks mirror (§12, §13): what shows there and what stays here.
         rows.push(srow("sync-gtasks", "Also show in Google Tasks", 1, sy.gtasks, ""));

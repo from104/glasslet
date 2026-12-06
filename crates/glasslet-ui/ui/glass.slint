@@ -10,21 +10,23 @@ export component Swatch inherits Rectangle {
     in property <string> spoken;
     // False while its pop-up fades out: no presses then.
     in property <bool> enabled: true;
+    // Its size: 26 px on a desktop, a finger's size on a phone.
+    in property <length> size: 26px;
     callback clicked;
     accessible-role: button;
     accessible-label: spoken;
     accessible-checked: current;
     accessible-action-default => { root.clicked(); }
-    width: 26px;
-    height: 26px;
-    border-radius: 13px;
+    width: size;
+    height: size;
+    border-radius: size / 2;
     background: @linear-gradient(150deg, tint.spot-a 0%, Look.paper(tint.top, tint.note) 55%, Look.paper(tint.bottom, tint.note.darker(0.04)) 100%);
     border-width: current ? 2px : 1px;
     border-color: current ? Look.fg : st.has-hover ? Look.fg.with-alpha(0.69) : Look.fg.with-alpha(0.251);
     animate border-color { duration: Motion.hover; }
-    if current: Icon { x: 5px; y: 5px; width: 16px; height: 16px; d: Icons.check; fill: Look.fg; }
+    if current: Icon { x: (parent.width - 16px) / 2; y: (parent.height - 16px) / 2; width: 16px; height: 16px; d: Icons.check; fill: Look.fg; }
     // 28 px to hit (checklist), 26 to see; the row's spacing leaves room.
-    KeyFocus { enabled: root.enabled; radius: 13px; press => { root.clicked(); } }
+    KeyFocus { enabled: root.enabled; radius: root.size / 2; press => { root.clicked(); } }
     st := TouchArea { x: -1px; y: -1px; width: parent.width + 2px; height: parent.height + 2px; enabled: root.enabled; clicked => { root.clicked(); } }
 }
 
@@ -47,10 +49,12 @@ export component ColourBar inherits Rectangle {
     callback alpha-chosen(float);
     // Where it sits open; it slides down to there as it opens.
     in property <length> at-y;
+    // A phone: swatches a finger can hit (40 px, 48 px apart).
+    in property <bool> touch;
     y: root.at-y - (root.open ? 0px : 6px * Motion.shift);
     animate y { duration: root.fade; easing: Ease.out; }
     width: tint-row.preferred-width + 4px;
-    height: root.no-alpha ? 44px : 82px;
+    height: (root.no-alpha ? 44px : 82px) + (root.touch ? 14px : 0px);
     opacity: root.open ? 1 : 0;
     visible: self.opacity > 0.01;
     animate opacity { duration: root.fade; easing: Ease.out; }
@@ -67,10 +71,11 @@ export component ColourBar inherits Rectangle {
     tint-row := HorizontalLayout {
         x: 2px;
         y: 2px;
-        height: 40px;
+        height: root.touch ? 54px : 40px;
         padding: 7px;
-        spacing: 5px;
+        spacing: root.touch ? 8px : 5px;
         for t[i] in root.tints: Swatch {
+            size: root.touch ? 40px : 26px;
             enabled: root.open;
             tint: t;
             current: i == root.pick;

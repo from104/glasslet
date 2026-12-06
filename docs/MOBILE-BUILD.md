@@ -63,6 +63,13 @@
 13. **`GLASSLET_CONFIG_DIR`은 진짜 폴더**: `init`이 앱 전용 폴더로 이 변수를 세우므로 `paths::is_scratch()`가 참이 된다. 시험용 동작(Clock은 소리 끔)을 거기에 걸어 둔 앱은 `!MOBILE &&`로 막는다.
 14. **알람(Clock)**: 꺼진 앱은 아무것도 못 한다. 다음 울릴 시각(알람 1주치·타이머·다시 알림)을 바뀔 때만 `AlarmManager.setAlarmClock`에 넘기고(`Alarms.java`), 그 시각에 `AlarmReceiver`가 알람 알림(알람 볼륨·되풀이 소리·전체 화면 인텐트·10분 제한)을 띄워 앱을 부른다. 앱이 울리기 시작하면 알림을 조용히 하거나 지운다. 재부팅·업데이트 뒤엔 `BootReceiver`가 다시 건다. 잠금 화면 위 표시(`setShowWhenLocked`)는 울리는 동안만. 권한: `USE_EXACT_ALARM`, `POST_NOTIFICATIONS`(첫 실행에 묻기), `USE_FULL_SCREEN_INTENT`, `RECEIVE_BOOT_COMPLETED`. `canScheduleExactAlarms`는 API 31부터(minSdk 30).
 15. **소리**: 외부 플레이어가 없다. 만든 WAV를 Java `MediaPlayer`(`USAGE_ALARM`, 반복, 3초마다 조금씩 크게)로 튼다.
+16. **속성 이름이 enum을 가린다(포크)**: 컴포넌트에 `property <length> button`이 있으면 `accessible-role: button`이 그 길이로 풀려 컴파일이 깨진다(date.slint, 15ac1cd). 속성 이름을 enum 값과 겹치지 않게 짓는다.
+17. **앱이 거는 알림(Todo·Day)**: `mobile/shared`의 `Reminders.java`·`ReminderReceiver`·`ReminderOpen`, Rust는 `glasslet_mobile_shell::reminders::{schedule, take_events}`. 목록은 SharedPreferences(`glasslet_reminders`, 키 `g:<그룹>`)에 두고 `BootReceiver`가 재부팅·업데이트 뒤 다시 건다.
+    - 알림을 누르면 리시버에서 액티비티를 바로 못 연다(Android 12+ 트램펄린 금지). 그래서 `ReminderOpen`(보이지 않는 액티비티)을 거친다. `singleTask`인 NativeActivity는 오래된 인텐트를 다시 받을 수 있어서, 누름·"완료"는 인텐트가 아니라 **`filesDir/glasslet-reminder-events` 파일**(`그룹\t종류\t내용` 한 줄씩)로 넘긴다. Rust가 이름을 바꿔 읽고 지운다.
+    - `SCHEDULE_EXACT_ALARM`은 Android 14부터 **기본 거부**다. 그때는 `setAndAllowWhileIdle`로 떨어지고 에뮬레이터에서 1분 반쯤 늦었다(창이 최대 몇 분). 시험할 때 정확히 맞추려면 `appops set <패키지> SCHEDULE_EXACT_ALARM allow`.
+    - 같은 목록이면 다시 넘기지 않는다(요약값 비교). 시험 중 다시 걸려면 알림을 껐다 켠다.
+18. **`am force-stop`은 알람을 지운다**: 앱이 죽은 뒤 알림을 시험할 땐 `am kill`(홈으로 보낸 뒤)을 쓴다. `pm grant <패키지> android.permission.POST_NOTIFICATIONS`로 권한 대화상자를 건너뛴다.
+19. **Back으로 나간 뒤 다시 열면** NativeActivity가 새로 만들어져 3~5초 검은 화면이 보인다(Todo, 에뮬레이터에서 봄). 홈으로 나갔다 오면 바로 뜬다.
 12. **휴대폰 전용(QCalc 앱판)**: 진동 모드(설정, 복사·붙여넣기), 세로 고정(600 dp 미만), 공유 창으로 내보내기.
 
 ## 5. 서명과 비밀

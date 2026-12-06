@@ -40,6 +40,9 @@ Usage:
   day todo ID[@OCC]                                make a linked Glasslet Todo task
   day open ID[@OCC]                                show it in Glasslet Day
   day fullscreen [on|off]                          Glasslet Day full screen (no word: flip)
+  day ui KEY                                       Press a key in the window: d w m x a t j/n k/p
+                                                   c (new event card) q b i l h r s g ? + - =
+  day ui card ID|new                               An event's details card, or the quick-create card
   day cal ls | cal add NAME [--tint T] | cal rename C NAME | cal tint C T | cal default C | cal rm C
   day import FILE.ics|- [--cal C] [--dry-run]      VEVENTs (IANA time zones)
   day doctor                                       folders, conflicts, unreadable files
@@ -155,6 +158,7 @@ pub fn run(args: &[String], opts: &GlobalOpts) -> CliResult<()> {
         "todo" => todo(&ctx, rest),
         "open" => open(&ctx, rest),
         "fullscreen" => fullscreen(ctx.opts, "day", rest),
+        "ui" => ui(ctx.opts, rest),
         "cal" | "cals" => cal(&mut ctx, rest),
         "import" => import(&mut ctx, rest),
         "account" | "accounts" => account(&mut ctx, rest),
@@ -881,13 +885,24 @@ fn open(ctx: &Ctx, args: &[String]) -> CliResult<()> {
     Ok(())
 }
 
+/// The words `fullscreen` takes, as `glasslet_shell::native::on_off` reads
+/// them; that module needs the shell's `window` feature, which the CLI leaves
+/// off, so `cargo build -p glasslet-cli` alone failed.
+fn on_off(word: &str) -> Option<bool> {
+    match word {
+        "on" | "true" | "1" => Some(true),
+        "off" | "false" | "0" => Some(false),
+        _ => None,
+    }
+}
+
 /// `day fullscreen [on|off]`, `todo fullscreen [on|off]`: the app's
 /// `--fullscreen` start, which a running app takes through its inbox.
 pub(crate) fn fullscreen(opts: &GlobalOpts, app: &str, args: &[String]) -> CliResult<()> {
     let word = args.first().map(String::as_str);
     if let Some(w) = word
         && w != "toggle"
-        && glasslet_shell::native::on_off(w).is_none()
+        && on_off(w).is_none()
     {
         return Err(CliError::usage(format!("{app} fullscreen [on|off]")));
     }
@@ -897,7 +912,27 @@ pub(crate) fn fullscreen(opts: &GlobalOpts, app: &str, args: &[String]) -> CliRe
     if cmd.spawn().is_err() {
         return Err(CliError::err(format!("could not start glasslet-{app}")));
     }
-    print_out(opts, &json!({"v": 1, "fullscreen": word.and_then(glasslet_shell::native::on_off)}), "");
+    print_out(opts, &json!({"v": 1, "fullscreen": word.and_then(on_off)}), "");
+    Ok(())
+}
+
+/// `day ui KEY` / `day ui card ID|new`: what the keys and the mouse do,
+/// sent to the running window (it starts if needed). GCAL-PARITY B.
+fn ui(opts: &GlobalOpts, args: &[String]) -> CliResult<()> {
+    const KEYS: [&str; 29] = ["d", "w", "m", "x", "a", "t", "j", "n", "k", "p", "c", "q", "b", "i", "l", "h", "r", "s", "g", "?", "+", "-", "=", "help", "settings", "sync", "search", "drag-cancel", "unselect"];
+    let usage = || CliError::usage("day ui KEY | day ui card ID|new");
+    let (flag, word) = match args.first().map(String::as_str) {
+        Some("card") => ("--card", args.get(1).cloned().unwrap_or_else(|| "new".into())),
+        Some(k) if KEYS.contains(&k.to_lowercase().as_str()) => ("--key", k.to_lowercase()),
+        _ => return Err(usage()),
+    };
+    no_more(args.get(if flag == "--card" { 2 } else { 1 }..).unwrap_or(&[]))?;
+    let mut cmd = std::process::Command::new(glasslet_shell::reminders::app_exe("day"));
+    cmd.args([flag, "--", &word]);
+    if cmd.spawn().is_err() {
+        return Err(CliError::err("could not start glasslet-day"));
+    }
+    print_out(opts, &json!({"v": 1, "ui": if flag == "--card" { "card" } else { "key" }, "arg": word}), "");
     Ok(())
 }
 

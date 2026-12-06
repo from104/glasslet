@@ -1,0 +1,170 @@
+//! Full screen's bookkeeping, without a window (GCAL-PARITY §E.3): the
+//! words a request takes, and which geometry an app saves. Pure, so the CLI
+//! (built without the `window` feature) and the tests use it too;
+//! [`crate::native::Fullscreen`] feeds it the window's state.
+
+/// A window's size and place: logical size, physical top left where known
+/// (as `crate::window::geometry`).
+pub type Geometry = ((u32, u32), Option<(i32, i32)>);
+
+/// `on` / `off` for a full screen request; anything else (`toggle`) flips.
+pub fn on_off(word: &str) -> Option<bool> {
+    match word {
+        "on" | "true" | "1" => Some(true),
+        "off" | "false" | "0" => Some(false),
+        _ => None,
+    }
+}
+
+/// The geometry to save (see [`Track::normal_geometry`]).
+pub fn pick_normal(fullscreen: bool, normal: Option<Geometry>, now: Geometry) -> Geometry {
+    match (fullscreen, normal) {
+        (true, Some(n)) => n,
+        _ => now,
+    }
+}
+
+/// How long the app's own request may take to reach the window's state (ms):
+/// Qt changes its window state some time after the resize.
+pub const SETTLE_MS: i64 = 1500;
+
+/// True when `size` covers the screen (logical, ±2 px): the window manager
+/// has made it full screen, or not yet given the normal size back.
+pub fn screen_sized(size: (u32, u32), screen: Option<(u32, u32)>) -> bool {
+    screen.is_some_and(|(w, h)| w > 0 && h > 0 && size.0 + 2 >= w && size.1 + 2 >= h)
+}
+
+/// What full screen knows: the state last seen, the normal geometry, and a
+/// request of the app's own still on its way.
+#[derive(Debug, Default, Clone, Copy, PartialEq)]
+pub struct Track {
+    pub on: bool,
+    pub normal: Option<Geometry>,
+    asked: Option<(bool, i64)>,
+}
+
+impl Track {
+    /// The normal geometry saved last time, before the window says anything:
+    /// a full screen the window manager starts at once still has one.
+    pub fn seed(&mut self, g: Geometry) {
+        if self.normal.is_none() {
+            self.normal = Some(g);
+        }
+    }
+
+    /// The app asks for `on`; the window is `was` full screen and `now` this
+    /// big; `t` ms.
+    pub fn ask(&mut self, on: bool, was: bool, now: Geometry, screen: Option<(u32, u32)>, t: i64) {
+        if on && !was && !screen_sized(now.0, screen) {
+            self.normal = Some(now);
+        }
+        self.on = on;
+        self.asked = Some((on, t));
+    }
+
+    fn waiting(&self, t: i64) -> Option<bool> {
+        self.asked.filter(|&(_, t0)| (t - t0).abs() < SETTLE_MS).map(|(on, _)| on)
+    }
+
+    /// A moment after a resize or move: `Some(state)` when the window manager
+    /// changed it. While the app's own request is on its way nothing changes
+    /// (no flip back); a screen-sized window is never the normal geometry.
+    pub fn sync(&mut self, is_full: bool, now: Geometry, screen: Option<(u32, u32)>, t: i64) -> Option<bool> {
+        match self.waiting(t) {
+            Some(want) if want != is_full => return None,
+            _ => self.asked = None,
+        }
+        if is_full != self.on {
+            self.on = is_full;
+            return Some(is_full);
+        }
+        if !is_full && !screen_sized(now.0, screen) {
+            self.normal = Some(now);
+        }
+        None
+    }
+
+    /// The geometry to save: the normal one while full screen, while leaving
+    /// it, or while the window still has the screen's size; else the window's.
+    pub fn normal_geometry(&self, is_full: bool, now: Geometry, screen: Option<(u32, u32)>, t: i64) -> Geometry {
+        let leaving = self.waiting(t) == Some(false);
+        pick_normal(is_full || leaving || screen_sized(now.0, screen), self.normal, now)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const NORMAL: Geometry = ((760, 580), Some((100, 80)));
+    const SCREEN: Geometry = ((1920, 1080), Some((0, 0)));
+    const MON: Option<(u32, u32)> = Some((1920, 1080));
+
+    #[test]
+    fn normal_geometry_is_saved_not_the_screen() {
+        assert_eq!(pick_normal(true, Some(NORMAL), SCREEN), NORMAL);
+        assert_eq!(pick_normal(false, Some(NORMAL), SCREEN), SCREEN);
+        // Full screen from the start with nothing kept: what there is.
+        assert_eq!(pick_normal(true, None, SCREEN), SCREEN);
+    }
+
+    #[test]
+    fn words() {
+        assert_eq!(on_off("on"), Some(true));
+        assert_eq!(on_off("0"), Some(false));
+        assert_eq!(on_off("toggle"), None);
+    }
+
+    #[test]
+    fn window_manager_full_screen_at_once_keeps_the_seed() {
+        // Started at 760×580, sway `fullscreen toggle` before any resize.
+        let mut t = Track::default();
+        t.seed(NORMAL);
+        // Qt's state lags: the first look still says normal, at screen size.
+        assert_eq!(t.sync(false, SCREEN, MON, 0), None);
+        assert_eq!(t.normal, Some(NORMAL));
+        assert_eq!(t.sync(true, SCREEN, MON, 300), Some(true));
+        assert_eq!(t.normal_geometry(true, SCREEN, MON, 400), NORMAL);
+    }
+
+    #[test]
+    fn own_request_does_not_flip_back_while_on_its_way() {
+        let mut t = Track::default();
+        t.ask(true, false, NORMAL, MON, 0);
+        // Qt has not changed its state yet.
+        assert_eq!(t.sync(false, NORMAL, MON, 30), None);
+        assert!(t.on);
+        assert_eq!(t.sync(true, SCREEN, MON, 60), None);
+        assert_eq!(t.normal, Some(NORMAL));
+        // Long after, a real change by the window manager is followed.
+        assert_eq!(t.sync(false, NORMAL, MON, 5000), Some(false));
+    }
+
+    #[test]
+    fn leaving_then_quitting_before_the_size_comes_back() {
+        let mut t = Track::default();
+        t.ask(true, false, NORMAL, MON, 0);
+        t.sync(true, SCREEN, MON, 50);
+        t.ask(false, true, SCREEN, MON, 1000);
+        // Not full screen any more, still the screen's size.
+        assert_eq!(t.normal_geometry(false, SCREEN, MON, 1010), NORMAL);
+        // The state is off but the size has not come back: still the normal.
+        assert_eq!(t.sync(false, SCREEN, MON, 1040), None);
+        assert_eq!(t.normal_geometry(false, SCREEN, MON, 9000), NORMAL);
+        // The normal size is back: that is saved (and kept).
+        let moved = ((800, 600), Some((10, 10)));
+        assert_eq!(t.sync(false, moved, MON, 9100), None);
+        assert_eq!(t.normal_geometry(false, moved, MON, 9200), moved);
+    }
+
+    #[test]
+    fn a_normal_window_follows_its_resizes() {
+        let mut t = Track::default();
+        t.seed(NORMAL);
+        let g = ((900, 700), Some((5, 5)));
+        assert_eq!(t.sync(false, g, MON, 0), None);
+        assert_eq!(t.normal_geometry(false, g, MON, 10), g);
+        // No monitor known: the window's own.
+        assert_eq!(t.normal_geometry(false, SCREEN, None, 10), SCREEN);
+    }
+}

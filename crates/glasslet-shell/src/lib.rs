@@ -10,6 +10,7 @@ pub mod drag;
 pub mod fonts;
 #[cfg(feature = "window")]
 pub mod look;
+pub mod fullscreen;
 pub mod id;
 pub mod instance;
 pub mod paths;

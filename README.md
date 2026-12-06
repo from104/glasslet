@@ -22,13 +22,14 @@ Glasslet is a family of native programs written in Rust with a [Slint](https://s
 |---|---|---|---|
 | [Glasslet Calc](crates/glasslet-calc/README.md) | `glasslet-calc` | The successor of [QCalc](https://github.com/from104/qcalc): five calculators (basic, unit, currency, radix, formula) with 64-digit precision and a history | Works, QCalc 0.13.7 parity |
 | [Glasslet Memo](crates/glasslet-memo/README.md) | `glasslet-memo` | Glass sticky notes on the desktop, kept as md files, with a list, boards and a trash | First version, in 0.3.0 |
-| [glasslet-cli](crates/glasslet-cli/README.md) | `glasslet-cli` | One command-line tool for scripts, a subcommand per app | `calc` and `clock` work; `memo`, `todo` and `day` come later |
+| [glasslet-cli](crates/glasslet-cli/README.md) | `glasslet-cli` | One command-line tool for scripts, a subcommand per app | `calc`, `clock`, `day` and `todo` work; `memo` has `sync` only so far |
 | [Glasslet Clock](crates/glasslet-clock/README.md) | `glasslet-clock` | A glass analog clock in the tray: alarms (also lunar dates), timers and stopwatches | First version, in 0.3.0 |
-| Glasslet Day, Todo | | Calendar and to-do list | Planned ([SUITE-PLAN.md](docs/SUITE-PLAN.md)) |
+| Glasslet Day | `glasslet-day` | A calendar with Google Calendar's keys and mouse: day, 4-day, week, month and agenda views, lunar dates, two-way sync with Google Calendar or CalDAV | First version, after 0.3.0 ([DAY-DESIGN.md](docs/DAY-DESIGN.md)) |
+| Glasslet Todo | `glasslet-todo` | A to-do list with Google Tasks' keys and mouse: lists, subtasks, due dates, two-way sync with Google Tasks | First version, after 0.3.0 ([TODO-DESIGN.md](docs/TODO-DESIGN.md)) |
 
 ## Build and run
 
-You need Rust 1.88 or newer. On Linux you also need the fontconfig, freetype, xkbcommon and OpenGL headers (`libfontconfig-dev libfreetype-dev libxkbcommon-dev libgl-dev` on Debian/Ubuntu).
+You need Rust 1.88 or newer. On Linux the apps use Qt 6, so you also need its headers and the fontconfig, freetype, xkbcommon, OpenGL and OpenSSL ones (`qt6-base-dev qmake6 libfontconfig-dev libfreetype-dev libxkbcommon-dev libgl-dev libssl-dev` on Debian/Ubuntu).
 
 The workspace has several programs, so name the one to run with `-p`:
 
@@ -36,6 +37,8 @@ The workspace has several programs, so name the one to run with `-p`:
 cargo run --profile fast -p glasslet-calc    # everyday runs: a change rebuilds in seconds
 cargo run --profile fast -p glasslet-memo
 cargo run --profile fast -p glasslet-clock
+cargo run --profile fast -p glasslet-day
+cargo run --profile fast -p glasslet-todo
 cargo run --profile fast -p glasslet-cli -- calc "2^64+1"
 ```
 
@@ -68,6 +71,8 @@ flatpak install --user GlassletSuite-0.3.0-x86_64.flatpak
 sudo snap install --dangerous glasslet_0.3.0_amd64.snap   # commands: glasslet.calc, glasslet.memo …
 ```
 
+Calc, Memo and Clock also build for Android, each as its own app ([MOBILE-BUILD.md](docs/MOBILE-BUILD.md)); they are not in a store yet.
+
 The packages are not signed. On Windows, SmartScreen warns about an unknown publisher the first time: choose *More info*, then *Run anyway*.
 
 ## Crates
@@ -80,6 +85,9 @@ The packages are not signed. On Windows, SmartScreen warns about an unknown publ
 | [glasslet-memo-core](crates/glasslet-memo-core/README.md) | Memo's logic: md files in folders, boards, search, trash. No UI |
 | glasslet-clock-core | Clock's logic: alarms, timers, stopwatches, reminders, its files. No UI |
 | glasslet-cal-core | The shared calendar: Korean lunar dates (1900–2050), public holidays, repeat rules. No UI |
+| glasslet-day-core, glasslet-todo-core | Day's events (.ics files) and Todo's lists and tasks. No UI |
+| glasslet-google, glasslet-drive | Google sign-in and Drive's app data folder |
+| glasslet-memo-sync, glasslet-settings-sync, glasslet-day-sync, glasslet-todo-sync | Sync: memos and settings through Drive, events through Google Calendar or CalDAV, tasks through Google Tasks |
 
 ## Documents
 

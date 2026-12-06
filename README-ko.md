@@ -22,13 +22,14 @@ Glasslet은 Rust와 [Slint](https://slint.dev)로 만든 네이티브 프로그�
 |---|---|---|---|
 | [Glasslet Calc](crates/glasslet-calc/README-ko.md) | `glasslet-calc` | [QCalc](https://github.com/from104/qcalc)의 후속작. 계산·단위·환율·진법·수식 다섯 계산기, 64자리 정밀도, 기록 | 동작함, QCalc 0.13.7 기능 전부 |
 | [Glasslet Memo](crates/glasslet-memo/README-ko.md) | `glasslet-memo` | 바탕화면의 유리 스티커 메모. md 파일로 저장하고, 목록·보드·휴지통이 있어요 | 첫 버전, 0.3.0에 포함 |
-| [glasslet-cli](crates/glasslet-cli/README-ko.md) | `glasslet-cli` | 스크립트용 명령줄 도구 하나에 앱마다 하위 명령 | `calc`, `clock` 동작. `memo`, `todo`, `day`는 나중에 |
+| [glasslet-cli](crates/glasslet-cli/README-ko.md) | `glasslet-cli` | 스크립트용 명령줄 도구 하나에 앱마다 하위 명령 | `calc`, `clock`, `day`, `todo` 동작. `memo`는 아직 `sync`만 |
 | [Glasslet Clock](crates/glasslet-clock/README-ko.md) | `glasslet-clock` | 트레이에 사는 유리 아날로그 시계. 알람(음력도), 타이머, 스톱워치 | 첫 버전, 0.3.0에 포함 |
-| Glasslet Day, Todo | | 일정과 할 일 | 계획만 ([SUITE-PLAN.md](docs/SUITE-PLAN.md)) |
+| Glasslet Day | `glasslet-day` | 구글 캘린더와 같은 키·마우스로 쓰는 달력. 일·4일·주·월·목록 보기, 음력, 구글 캘린더나 CalDAV와 양방향 동기화 | 첫 버전, 0.3.0 다음 ([DAY-DESIGN.md](docs/DAY-DESIGN.md)) |
+| Glasslet Todo | `glasslet-todo` | 구글 태스크와 같은 키·마우스로 쓰는 할 일 목록. 목록, 하위 할 일, 마감일, 구글 태스크와 양방향 동기화 | 첫 버전, 0.3.0 다음 ([TODO-DESIGN.md](docs/TODO-DESIGN.md)) |
 
 ## 빌드와 실행
 
-Rust 1.88 이상이 필요해요. Linux에서는 fontconfig, freetype, xkbcommon, OpenGL 개발 헤더도 필요해요(Debian/Ubuntu: `libfontconfig-dev libfreetype-dev libxkbcommon-dev libgl-dev`).
+Rust 1.88 이상이 필요해요. Linux 앱은 Qt 6를 쓰니까 Qt 6와 fontconfig, freetype, xkbcommon, OpenGL, OpenSSL 개발 헤더도 필요해요(Debian/Ubuntu: `qt6-base-dev qmake6 libfontconfig-dev libfreetype-dev libxkbcommon-dev libgl-dev libssl-dev`).
 
 워크스페이스에 프로그램이 여럿이라 `-p`로 실행할 것을 골라요:
 
@@ -36,6 +37,8 @@ Rust 1.88 이상이 필요해요. Linux에서는 fontconfig, freetype, xkbcommon
 cargo run --profile fast -p glasslet-calc    # 평소 실행: 고치면 몇 초 만에 다시 빌드
 cargo run --profile fast -p glasslet-memo
 cargo run --profile fast -p glasslet-clock
+cargo run --profile fast -p glasslet-day
+cargo run --profile fast -p glasslet-todo
 cargo run --profile fast -p glasslet-cli -- calc "2^64+1"
 ```
 
@@ -68,6 +71,8 @@ flatpak install --user GlassletSuite-0.3.0-x86_64.flatpak
 sudo snap install --dangerous glasslet_0.3.0_amd64.snap   # 명령: glasslet.calc, glasslet.memo …
 ```
 
+Calc, Memo, Clock은 Android에서도 앱 하나씩으로 빌드돼요([MOBILE-BUILD.md](docs/MOBILE-BUILD.md)). 아직 스토어에는 없어요.
+
 패키지에는 서명이 없어요. Windows에서는 처음에 SmartScreen이 '알 수 없는 게시자' 경고를 띄워요. *추가 정보*를 누른 뒤 *실행*을 고르세요.
 
 ## Crate
@@ -80,6 +85,9 @@ sudo snap install --dangerous glasslet_0.3.0_amd64.snap   # 명령: glasslet.cal
 | [glasslet-memo-core](crates/glasslet-memo-core/README.md) | Memo 로직: 폴더 속 md 파일, 보드, 검색, 휴지통. UI 없음 |
 | glasslet-clock-core | Clock 로직: 알람, 타이머, 스톱워치, 알림, 파일. UI 없음 |
 | glasslet-cal-core | 공용 달력: 음력(1900~2050), 공휴일, 반복 규칙. UI 없음 |
+| glasslet-day-core, glasslet-todo-core | Day의 일정(.ics 파일), Todo의 목록과 할 일. UI 없음 |
+| glasslet-google, glasslet-drive | 구글 로그인, Drive 앱 데이터 폴더 |
+| glasslet-memo-sync, glasslet-settings-sync, glasslet-day-sync, glasslet-todo-sync | 동기화: 메모와 설정은 Drive로, 일정은 구글 캘린더나 CalDAV로, 할 일은 구글 태스크로 |
 
 ## 문서
 

@@ -8,7 +8,9 @@
 |---|---|
 | `calc` | 동작: 수식, 단위, 환율, 진법과 비트 연산, 기록, 메모리 |
 | `clock` | 동작: 현재 시각, 음력과 공휴일, 알람, 타이머, 스톱워치, 알림 |
-| `memo`, `todo`, `day` | 앱과 함께 나와요. 지금은 계획 중이라고 답해요 |
+| `day` | 동작: 일정 보기·추가(문장으로도: `day quick`)·고치기·옮기기·지우기, 달력, 가져오기, 구글 캘린더·CalDAV 동기화 |
+| `todo` | 동작: 할 일 추가(`--parse`면 문장으로도)·보기별 목록·고치기·완료·하위 할 일·별표·휴지통, 구글 태스크 동기화 |
+| `memo` | 아직 `memo sync`만(Drive 동기화, 상태, 로그인, 데이터 폴더). 메모 목록과 쓰기는 나중에 |
 
 ## calc
 
@@ -38,6 +40,32 @@ glasslet-cli clock doctor                          # Clock 실행 여부, 폴더
 ```
 
 시각은 `07:30`, `7:30pm`, `0730`, `오후 7시 30분` 모두 돼요. 길이는 `25m`, `1h30m`, `90s`, `1:30:00`. id는 앞부분만 써도 돼요. 전체 목록은 `glasslet-cli clock --help`.
+
+## day
+
+```sh
+glasslet-cli day ls --week                          # 이번 주 일정
+glasslet-cli day quick "내일 3시 회의 1시간 @업무"      # 앱의 빠른 추가처럼 한 줄로
+glasslet-cli day add "치과" --at "2026-12-10 15:00" --for 1h --remind -30m
+glasslet-cli day sync                               # 구글 캘린더나 CalDAV와 지금 동기화
+```
+
+나머지(달력, 반복, 음력, 휴지통)는 `glasslet-cli day --help`에 다 있어요.
+
+## todo
+
+```sh
+glasslet-cli todo add "보고서 내일 3시 @업무 #보고 !" --parse   # 제목에서 마감, 목록, 태그, 별표를 읽어요
+glasslet-cli todo ls --view today
+glasslet-cli todo done <ID>
+glasslet-cli todo sync                              # 구글 태스크와 지금 동기화
+```
+
+나머지(하위 할 일, 순서, 반복, 휴지통)는 `glasslet-cli todo --help`에 있어요.
+
+## memo
+
+`glasslet-cli memo sync [now|status|google|off|folder PATH]`로 Memo의 Drive 동기화를 스크립트에서 돌려요.
 
 ## 모든 하위 명령에 공통
 

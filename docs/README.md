@@ -16,6 +16,18 @@ Design notes, plans and reviews for the [Glasslet Suite](../README.md). Most are
 | [UI-AUDIT-2026-11-30.md](UI-AUDIT-2026-11-30.md) | Memo, Calc and the shared crates checked against the checklist | Audit; P1 and P2 fixed, then P3 polish |
 | [LIGHT-THEME-DESIGN.md](LIGHT-THEME-DESIGN.md) | The light look: auto, light or dark, colour tokens | Built; light or dark is per app |
 | [slint-research.md](slint-research.md) | Slint, glass and blur: what is possible | Research notes |
+| [QT-BACKEND.md](QT-BACKEND.md) | Linux on Slint's Qt backend, winit on Windows; what was checked | Built |
+| [FONT-FALLBACK.md](FONT-FALLBACK.md) | Symbols that showed as boxes on Windows, and the fallback fix | Fixed; Windows render not checked by eye |
+| [TEST-REPORT-2026-12-06.md](TEST-REPORT-2026-12-06.md) | Every app on Linux, a Windows VM and the Android emulator: what passed, what was fixed | Report |
+
+## Sync and sign-in
+
+| Document | What | Status |
+|---|---|---|
+| [SUITE-SYNC-DESIGN.md](SUITE-SYNC-DESIGN.md) | What syncs where: Drive's app data folder, Google Calendar and Tasks, what stays on one PC | Design; built |
+| [GOOGLE-SIGN-IN.md](GOOGLE-SIGN-IN.md) | The built-in Google OAuth client, scopes and the consent screen | Built |
+| [MEMO-SYNC-DESIGN.md](MEMO-SYNC-DESIGN.md) | Memo through Drive: rules, conflicts, deletes | Built; real account not checked |
+| [TODO-SYNC-DESIGN.md](TODO-SYNC-DESIGN.md) | Todo through Google Tasks | Built; real account not checked |
 
 ## Calc
 
@@ -43,6 +55,23 @@ Calc's help and tips (`crates/glasslet-calc/docs/`) are compiled into the app.
 | [CLOCK-DESIGN-REVIEW.md](CLOCK-DESIGN-REVIEW.md) | An outside review of the Clock design | Review; folded into the design |
 
 Clock's own page: [crates/glasslet-clock/README.md](../crates/glasslet-clock/README.md).
+
+## Day and Todo
+
+| Document | What | Status |
+|---|---|---|
+| [DAY-DESIGN.md](DAY-DESIGN.md) | Glasslet Day: views, events as .ics, quick add, sync | Design; first version built |
+| [TODO-DESIGN.md](TODO-DESIGN.md) | Glasslet Todo: lists, subtasks, views, quick add | Design; first version built |
+| [DAY-TODO-CONTRACT.md](DAY-TODO-CONTRACT.md) | How Day and Todo link to each other without sharing a core | Rule |
+| [GCAL-PARITY.md](GCAL-PARITY.md) | Day and Todo matched to Google Calendar and Google Tasks: keys, mouse, full screen | In progress |
+
+## Phone (Android)
+
+| Document | What | Status |
+|---|---|---|
+| [MOBILE-DESIGN.md](MOBILE-DESIGN.md) | Five separate Android apps built from the desktop code | Design |
+| [MOBILE-BUILD.md](MOBILE-BUILD.md) | How to build them and what bit us on the way | How-to |
+| [MOBILE-CALC.md](MOBILE-CALC.md), [MOBILE-MEMO.md](MOBILE-MEMO.md), [MOBILE-CLOCK.md](MOBILE-CLOCK.md) | What each phone app has and lacks | Built (Calc, Memo, Clock) |
 
 ## Other files
 

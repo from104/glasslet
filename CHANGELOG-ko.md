@@ -8,6 +8,23 @@ Glasslet의 주목할 만한 변경 사항을 모두 여기에 적어요.
 
 ## [Unreleased]
 
+### 추가
+
+- **Glasslet Day**(`glasslet-day`)와 **Glasslet Todo**(`glasslet-todo`) 첫 버전: 구글 캘린더, 구글 태스크와 같은 키·마우스로 쓰는 달력과 할 일 목록. 양방향 동기화, F11 전체 화면. 스크립트에서는 `glasslet-cli day`, `glasslet-cli todo`로 다뤄요.
+- 구글 동기화: 메모와 모든 앱의 설정은 Drive 앱 데이터 폴더로, 일정은 구글 캘린더나 CalDAV로, 할 일은 구글 태스크로.
+- Android용 Calc, Memo, Clock. 데스크톱 코드를 그대로 빌드해요.
+- [docs/PHILOSOPHY.md](docs/PHILOSOPHY.md): Suite가 지키는 것과 모든 앱이 따르는 규칙.
+
+### 바뀜
+
+- Linux는 Slint Qt 백엔드로 돌아요. Windows는 그대로 winit이에요.
+
+### 고침
+
+- 모든 Suite 패키지(deb, rpm, Flatpak, Snap, MSI)에 Day와 Todo가 빠져 있던 것을 넣었어요.
+- 시작할 때 다시 뜬 메모가 클릭하기 전에는 키(Ctrl+N, Ctrl+E 등)를 받지 않던 것을 고쳤어요. 보드 위 메모도 같아요.
+- Android용 Calc와 Clock이 다시 빌드돼요(설정 동기화 크레이트가 빠져 있었어요).
+
 ## [0.3.0] 2026-12-02
 
 Glasslet Suite의 첫 릴리스예요. Glasslet이 **Glasslet Calc**가 되고, **Glasslet Memo**와 **Glasslet Clock**이 첫 버전으로 함께해요. 모든 패키지에 Suite 전체(Calc, Memo, Clock, `glasslet-cli`)가 들어 있고, Clock이 하루 한 번 새 릴리스를 확인해요.

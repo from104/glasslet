@@ -8,6 +8,23 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Added
+
+- **Glasslet Day** (`glasslet-day`) and **Glasslet Todo** (`glasslet-todo`), first versions: a calendar and a to-do list with the keys and mouse of Google Calendar and Google Tasks, two-way sync, full screen with F11. `glasslet-cli day` and `glasslet-cli todo` drive them from scripts.
+- Sync through Google: memos and every app's settings in Drive's app data folder, events with Google Calendar or CalDAV, tasks with Google Tasks.
+- Calc, Memo and Clock for Android, built from the desktop code.
+- [docs/PHILOSOPHY.md](docs/PHILOSOPHY.md): what the Suite stands for and the rules every app follows.
+
+### Changed
+
+- Linux runs on Slint's Qt backend; Windows stays on winit.
+
+### Fixed
+
+- Every Suite package (deb, rpm, Flatpak, Snap, MSI) now holds Day and Todo; before, they were left out.
+- Memos brought back at start take their keys (Ctrl+N, Ctrl+E…) without a click first, also those on a board.
+- Calc and Clock for Android build again (the settings sync crate was missing from their manifests).
+
 ## [0.3.0] 2026-12-02
 
 The first Glasslet Suite release. Glasslet becomes **Glasslet Calc**, and **Glasslet Memo** and **Glasslet Clock** join it as first versions. Every package holds the whole Suite (Calc, Memo, Clock and `glasslet-cli`), and Clock looks for a new release once a day.

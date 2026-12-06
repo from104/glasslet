@@ -8,7 +8,9 @@ One command-line tool for the [Glasslet Suite](../../README.md), with a subcomma
 |---|---|
 | `calc` | Works: formulas, units, currency, radix and bit operations, history, memory |
 | `clock` | Works: the time, lunar dates and holidays, alarms, timers, stopwatches, reminders |
-| `memo`, `todo`, `day` | Come with their apps; today they answer that they are planned |
+| `day` | Works: list, add (also from a sentence: `day quick`), edit, move and delete events, calendars, import, Google Calendar and CalDAV sync |
+| `todo` | Works: add (also from a sentence with `--parse`), list by view, edit, done, subtasks, star, trash, Google Tasks sync |
+| `memo` | `memo sync` only (Drive sync, its status, sign-in, the data folder); listing and writing memos come later |
 
 ## calc
 
@@ -38,6 +40,32 @@ glasslet-cli clock doctor                          # is Clock running, folders, 
 ```
 
 Times can be `07:30`, `7:30pm`, `0730` or `오후 7시 30분`; lengths `25m`, `1h30m`, `90s` or `1:30:00`. The start of an id is enough. `glasslet-cli clock --help` lists everything.
+
+## day
+
+```sh
+glasslet-cli day ls --week                          # this week's events
+glasslet-cli day quick "내일 3시 회의 1시간 @업무"      # one line, read like the app's quick add
+glasslet-cli day add "Dentist" --at "2026-12-10 15:00" --for 1h --remind -30m
+glasslet-cli day sync                               # Google Calendar or CalDAV, now
+```
+
+`glasslet-cli day --help` lists everything (calendars, repeats, lunar dates, the trash).
+
+## todo
+
+```sh
+glasslet-cli todo add "보고서 내일 3시 @업무 #보고 !" --parse   # due, list, tag and star from the title
+glasslet-cli todo ls --view today
+glasslet-cli todo done <ID>
+glasslet-cli todo sync                              # Google Tasks, now
+```
+
+`glasslet-cli todo --help` lists everything (subtasks, order, repeats, the trash).
+
+## memo
+
+`glasslet-cli memo sync [now|status|google|off|folder PATH]` runs Memo's Drive sync from a script.
 
 ## Common to every subcommand
 

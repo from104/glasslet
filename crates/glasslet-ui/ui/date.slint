@@ -24,16 +24,17 @@ export struct DateCell {
 component NavButton inherits Rectangle {
     in property <string> icon;
     in property <string> spoken;
+    in property <length> size: 30px;
     callback clicked;
     accessible-role: button;
     accessible-label: spoken;
     accessible-action-default => { root.clicked(); }
-    width: 30px;
-    height: 30px;
-    border-radius: 15px;
+    width: root.size;
+    height: root.size;
+    border-radius: root.size / 2;
     background: na.has-hover ? Look.fg.with-alpha(0.14) : transparent;
     animate background { duration: Motion.hover; }
-    Icon { x: 6px; y: 6px; width: 18px; height: 18px; d: root.icon; fill: Look.fg.with-alpha(0.85); }
+    Icon { x: (root.size - 18px) / 2; y: (root.size - 18px) / 2; width: 18px; height: 18px; d: root.icon; fill: Look.fg.with-alpha(0.85); }
     na := TouchArea { clicked => { root.clicked(); } }
 }
 
@@ -45,6 +46,10 @@ export component DatePicker inherits Rectangle {
     in property <color> accent;
     in property <string> clear-text;
     in property <bool> can-clear;
+    // One day's square; a phone passes 46 px (a finger's 48 dp with the gap).
+    in property <length> cell: 34px;
+    // The buttons: the desktop's 30 px, a phone's cell.
+    property <length> nav-size: root.cell > 34px ? root.cell : 30px;
     // The keyboard cursor (0..41).
     in-out property <int> cursor: 0;
     // Months: -1 / +1 (the grid slides that way).
@@ -57,7 +62,7 @@ export component DatePicker inherits Rectangle {
     property <bool> snap;
     property <length> off;
     property <float> seen: 1;
-    width: 7 * 34px + 16px;
+    width: 7 * root.cell + 16px;
     height: col.preferred-height + 16px;
     border-radius: 14px;
     background: Look.light ? #ffffff.with-alpha(0.97) : #1c1c24.with-alpha(0.96);
@@ -114,15 +119,15 @@ export component DatePicker inherits Rectangle {
         width: parent.width - 16px;
         spacing: 2px;
         HorizontalLayout {
-            height: 32px;
-            NavButton { icon: "M15.41 7.41L14 6l-6 6 6 6 1.41-1.41L10.83 12z"; spoken: @tr("Previous month"); clicked => { root.go(-1); keys.focus(); } }
+            height: root.nav-size + 2px;
+            NavButton { size: root.nav-size; icon: "M15.41 7.41L14 6l-6 6 6 6 1.41-1.41L10.83 12z"; spoken: @tr("Previous month"); clicked => { root.go(-1); keys.focus(); } }
             Text { horizontal-stretch: 1; text: root.title; color: Look.fg; font-size: 14px; font-weight: 600; horizontal-alignment: center; vertical-alignment: center; }
-            NavButton { icon: "M10 6L8.59 7.41 13.17 12l-4.58 4.59L10 18l6-6z"; spoken: @tr("Next month"); clicked => { root.go(1); keys.focus(); } }
+            NavButton { size: root.nav-size; icon: "M10 6L8.59 7.41 13.17 12l-4.58 4.59L10 18l6-6z"; spoken: @tr("Next month"); clicked => { root.go(1); keys.focus(); } }
         }
         HorizontalLayout {
             height: 20px;
             for w[i] in root.weekdays: Text {
-                width: 34px;
+                width: root.cell;
                 text: w;
                 font-size: 11px;
                 color: Look.fg.with-alpha(0.6);
@@ -130,7 +135,7 @@ export component DatePicker inherits Rectangle {
             }
         }
         grid := Rectangle {
-            height: 6 * 34px;
+            height: 6 * root.cell;
             clip: true;
             Rectangle {
             x: root.off;
@@ -138,11 +143,11 @@ export component DatePicker inherits Rectangle {
             opacity: root.seen;
             animate opacity { duration: root.snap ? 0ms : Motion.pop; easing: Ease.out; }
             for c[i] in root.cells: Rectangle {
-                x: mod(i, 7) * 34px + 1px;
-                y: floor(i / 7) * 34px + 1px;
-                width: 32px;
-                height: 32px;
-                border-radius: 16px;
+                x: mod(i, 7) * root.cell + 1px;
+                y: floor(i / 7) * root.cell + 1px;
+                width: root.cell - 2px;
+                height: root.cell - 2px;
+                border-radius: self.width / 2;
                 accessible-role: button;
                 accessible-label: c.spoken;
                 accessible-action-default => { root.pick(i); }
@@ -151,7 +156,7 @@ export component DatePicker inherits Rectangle {
                 border-width: (i == root.cursor && keys.has-focus) || c.today ? 1.5px : 0;
                 border-color: i == root.cursor && keys.has-focus ? Look.fg.with-alpha(0.85) : root.accent;
                 Text {
-                    y: c.lunar != "" ? 4px : 0;
+                    y: c.lunar != "" ? (parent.height - 32px) / 2 + 4px : 0;
                     height: c.lunar != "" ? 16px : parent.height;
                     width: parent.width;
                     text: c.day;
@@ -162,7 +167,7 @@ export component DatePicker inherits Rectangle {
                     color: (c.picked ? Look.on-solid : c.kind == 2 ? Look.danger-ink : c.kind == 1 ? Look.sat-ink : Look.fg).with-alpha(c.dim ? 0.38 : 1);
                 }
                 if c.lunar != "": Text {
-                    y: 19px;
+                    y: (parent.height - 32px) / 2 + 19px;
                     width: parent.width;
                     text: c.lunar;
                     font-size: 8px;
@@ -174,7 +179,7 @@ export component DatePicker inherits Rectangle {
             }
         }
         HorizontalLayout {
-            height: 30px;
+            height: root.nav-size;
             spacing: 6px;
             alignment: end;
             if root.can-clear: Rectangle {

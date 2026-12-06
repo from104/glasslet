@@ -23,7 +23,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::time::Duration;
 
-use glasslet_todo_core::store::{DAY_MS, read_purged};
+use glasslet_todo_core::store::{DAY_MS, DEFAULT_LIST, read_purged};
 use glasslet_todo_core::tree::parent_in;
 use glasslet_todo_core::{At, Change, Due, Expect, List, NewTask, Place, Roots, Store, Task, WriteError};
 
@@ -159,8 +159,17 @@ impl Net<'_, '_> {
 /// The id a task received from Google gets on every PC (§12.2): 26
 /// characters from SHA-256 of the list and item ids.
 pub fn gid(tl: &str, g: &str) -> String {
+    gid_of(&format!("gtasks\n{tl}\n{g}"))
+}
+
+/// The id a list taken from Google gets on every PC.
+pub fn list_gid(tl: &str) -> String {
+    gid_of(&format!("gtasks-list\n{tl}"))
+}
+
+fn gid_of(text: &str) -> String {
     const A: &[u8] = b"0123456789ABCDEFGHJKMNPQRSTVWXYZ";
-    let h = glasslet_google::oauth::sha256(format!("gtasks\n{tl}\n{g}").as_bytes());
+    let h = glasslet_google::oauth::sha256(text.as_bytes());
     (0..26)
         .map(|i| {
             let bit = i * 5;
@@ -523,13 +532,22 @@ impl Run<'_, '_, '_> {
             if claimed || made_here {
                 continue;
             }
-            let free = self.store.lists.iter().filter(|e| !e.read_only() && !self.pairs.lists.contains_key(&e.list.id) && !self.st.lists_off.contains_key(&e.list.id)).find(|e| norm(&e.list.name) == norm(&gl.title)).map(|e| e.list.id.clone());
+            let free_ok = |e: &glasslet_todo_core::store::ListEntry| !e.read_only() && !self.pairs.lists.contains_key(&e.list.id) && !self.st.lists_off.contains_key(&e.list.id);
+            let free = self.store.lists.iter().filter(|e| free_ok(e)).find(|e| norm(&e.list.name) == norm(&gl.title)).map(|e| e.list.id.clone());
+            // The same id on every PC (agy review #5): two PCs taking this
+            // list before Drive met make one Glasslet list, not two paired
+            // to one Google list. Google's first list is its default list:
+            // on a PC that has made none, it becomes the default list (no
+            // empty "할일" made and sent to Google).
+            let fresh_default = there.first().is_some_and(|f| f.id == gl.id) && self.store.list(DEFAULT_LIST).is_none() && !self.store.trash_lists.iter().any(|t| t.id == DEFAULT_LIST) && !self.pairs.lists.contains_key(DEFAULT_LIST);
+            let lid = if fresh_default { DEFAULT_LIST.to_string() } else { list_gid(&gl.id) };
+            let made = self.store.lists.iter().find(|e| e.list.id == lid).filter(|e| free_ok(e)).map(|e| e.list.id.clone());
             let by_name = free.is_some();
-            let id = match free {
+            let id = match free.or(made) {
                 Some(id) => id,
                 None => {
                     let name = if gl.title.trim().is_empty() { "Google Tasks".to_string() } else { gl.title.clone() };
-                    match self.store.list_add(&name, None, self.o.now) {
+                    match self.store.list_add_with_id(&lid, &name, self.o.now) {
                         Ok(id) => {
                             self.r.received += 1;
                             self.r.changed_here = true;
@@ -577,7 +595,9 @@ impl Run<'_, '_, '_> {
             // A paired item in a new place: its siblings' positions may have
             // changed unseen (moves do not stamp them), so read it whole.
             let moved = |g: &GTask| by_g.get(&g.id).and_then(|k| self.st.proj.get(k)).is_some_and(|p| p.g == g.id && (p.gp != g.parent || p.pos != g.position));
-            if min.is_some() && items.iter().any(moved) {
+            // A new item renumbers its siblings unseen too (agy review #4).
+            let new_item = |g: &GTask| !g.deleted && !g.assigned && !by_g.contains_key(&g.id) && !self.pairs.dropped.contains_key(&g.id);
+            if min.is_some() && items.iter().any(|g| moved(g) || new_item(g)) {
                 min = None;
                 items = self.list_whole_or_since(&tl, None)?;
             }
@@ -711,6 +731,42 @@ impl Run<'_, '_, '_> {
         self.pairs.drop_item(g, self.o.now);
         self.st.proj.remove(key);
         self.save();
+    }
+
+    /// Before `id` (deleted in Google, unchanged here) goes to the trash
+    /// with its subtasks: those Google deleted too and unchanged here go
+    /// with it (returned: key, Google id); any other (changed here, or
+    /// never sent) goes to the top level first, so the cascade never
+    /// takes an edit (agy review #1). Read from the store as it is now,
+    /// not the run's snapshot.
+    fn kids_for_delete(&mut self, id: &str) -> Option<Vec<(String, String)>> {
+        let Some((li, At::Open(_))) = self.store.find(id) else {
+            return Some(Vec::new());
+        };
+        let l = &self.store.lists[li].list;
+        let kids: Vec<Task> = l.items.iter().filter(|t| parent_in(l, t) == Some(id)).cloned().collect();
+        let mut with = Vec::new();
+        for c in kids {
+            let ck = key_of(&c);
+            let goes = self
+                .pairs
+                .tasks
+                .get(&ck)
+                .filter(|cp| self.seen.get(&cp.g).is_some_and(|(_, g)| g.deleted))
+                .filter(|cp| self.st.proj.get(&ck).is_some_and(|p| p.g == cp.g && p.here == here_of(&c)))
+                .map(|cp| cp.g.clone());
+            match goes {
+                Some(g) => with.push((ck, g)),
+                None => match self.store.set_parent(&c.id, None, Place::After(id.to_string()), self.o.now) {
+                    Ok(()) => self.r.changed_here = true,
+                    Err(e) => {
+                        self.local_err("keeping a subtask of a task deleted in Google Tasks", e);
+                        return None;
+                    }
+                },
+            }
+        }
+        Some(with)
     }
 
     fn delete_there(&mut self, key: &str, tl: &str, g: &str) -> Result<(), Stop> {
@@ -847,12 +903,22 @@ impl Run<'_, '_, '_> {
                 if block {
                     return Ok(());
                 }
+                // Deleting here takes the subtasks along: only those Google
+                // deleted too and unchanged here; the rest stay, top level.
+                let Some(with) = self.kids_for_delete(&id) else {
+                    return Ok(()); // a subtask could not be kept: the parent stays this time
+                };
                 match self.store.delete(&id, self.o.now) {
                     Ok(()) => {
                         self.r.to_trash += 1;
                         self.r.received += 1;
                         self.r.changed_here = true;
                         self.drop_pair(key, &pair.g);
+                        for (ck, cg) in with {
+                            self.r.to_trash += 1;
+                            self.r.received += 1;
+                            self.drop_pair(&ck, &cg);
+                        }
                     }
                     Err(e) => self.local_err("moving a task deleted in Google Tasks to the trash", e),
                 }
@@ -1331,10 +1397,40 @@ impl Run<'_, '_, '_> {
         };
         // Compared among tasks with a base only: new pairs are placed by
         // their insert or import, not read as their neighbours' moves.
-        let bases: BTreeMap<String, (Option<String>, Option<String>)> = sh.key.iter().filter_map(|(id, k)| Some((id.clone(), self.st.proj.get(k)?.base.clone()?))).collect();
+        let raw: BTreeMap<String, (Option<String>, Option<String>)> = sh.key.iter().filter_map(|(id, k)| Some((id.clone(), self.st.proj.get(k)?.base.clone()?))).collect();
+        let all_based = places(&sh.groups, &|id| raw.contains_key(id));
+        // A previous sibling that has left (finished, deleted, moved away on
+        // either side) is no move of the task after it (agy review #2): its
+        // base reads through the one that left to that one's own base; when
+        // that cannot be read, the same parent counts as unmoved here.
+        let bases: BTreeMap<String, (Option<String>, Option<String>)> = raw
+            .iter()
+            .map(|(id, b)| {
+                let mut prev = b.1.clone();
+                let mut hops = 0;
+                let resolved = loop {
+                    match &prev {
+                        Some(p) if !raw.contains_key(p) => {
+                            let pb = self.st.proj.get(p).or_else(|| self.pairs.keys_of(p).first().and_then(|k| self.st.proj.get(k))).and_then(|x| x.base.clone());
+                            match pb {
+                                Some(pb) if pb.0 == b.0 && hops < 1000 => prev = pb.1,
+                                _ => break false,
+                            }
+                            hops += 1;
+                        }
+                        _ => break true,
+                    }
+                };
+                let nb = match (resolved, all_based.get(id)) {
+                    (true, _) => (b.0.clone(), prev),
+                    (false, Some(here)) if here.0 == b.0 => here.clone(),
+                    _ => b.clone(),
+                };
+                (id.clone(), nb)
+            })
+            .collect();
         // Tasks this PC moved (or whose move Google refused) are passed over
         // too: their place in Google is about to change, not a move there.
-        let all_based = places(&sh.groups, &|id| bases.contains_key(id));
         let ok = |id: &str| bases.get(id).is_some_and(|b| all_based.get(id) == Some(b));
         let (here_b, there_b) = (places(&sh.groups, &ok), places(&sh.tgroups, &ok));
         for id in sh.tgroups.iter().flat_map(|(_, k)| k.iter()) {
@@ -1381,9 +1477,43 @@ impl Run<'_, '_, '_> {
                 prev = Some(sh.g[k].clone());
             }
         }
+        // Google refuses a task with subtasks as a subtask (agy review #3):
+        // the Google subtasks of a task about to go under a parent go to
+        // the top level, right after it, first (open ones then have their
+        // own move below; finished ones stay there).
+        let mut evacuate: Vec<(String, Spot)> = Vec::new();
+        for (k, at) in &moves {
+            if at.parent.is_none() {
+                continue;
+            }
+            let gk = sh.g[k].clone();
+            // As last read: this run's listing, else the places kept.
+            let mut under: BTreeSet<(String, String)> = self.seen.values().filter(|(l, x)| l == tl && !x.deleted && x.parent.as_deref() == Some(gk.as_str())).map(|(_, x)| (x.position.clone(), x.id.clone())).collect();
+            under.extend(sh.gparent.iter().filter(|(id, gp)| gp.as_deref() == Some(gk.as_str()) && !self.seen.contains_key(&sh.g[*id])).map(|(id, _)| sh.gkey[id].clone()));
+            for (_, c) in under.into_iter().rev() {
+                evacuate.push((c, Spot { parent: None, previous: Some(gk.clone()) }));
+            }
+        }
         if !moves.is_empty() {
             self.st.pushing.insert(tl.to_string());
             self.moved.insert(tl.to_string());
+            self.save();
+        }
+        for (g, at) in evacuate {
+            let l = tl.to_string();
+            let Some(e) = self.call(true, "ordering in Google Tasks", |a| a.place(&l, &g, &at))? else {
+                continue;
+            };
+            self.r.sent += 1;
+            if let Some(k) = sh.g.iter().find(|(_, x)| **x == g).map(|(id, _)| sh.key[id].clone())
+                && let Some(p) = self.st.proj.get_mut(&k)
+            {
+                p.gp = e.parent.clone();
+                p.pos = e.position.clone();
+            }
+            if let Some((_, x)) = self.seen.get_mut(&g) {
+                *x = e;
+            }
             self.save();
         }
         let mut refused = BTreeSet::new();

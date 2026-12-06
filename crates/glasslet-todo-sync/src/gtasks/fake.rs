@@ -51,6 +51,8 @@ pub struct Server {
     pub get_deleted_404: bool,
     /// Called inside every request (a test takes Todo's lock here).
     pub probe: Option<Box<dyn FnMut()>>,
+    /// Items whose moves are refused (400), as Google refuses some.
+    pub refuse_place: std::collections::BTreeSet<String>,
 }
 
 #[derive(Clone)]
@@ -423,6 +425,9 @@ impl TasksApi for FakeTasks {
         let Some(mut t) = s.tasks.get(id).filter(|x| x.list == list && !x.t.deleted).map(|x| x.t.clone()) else {
             return Err(TErr::NotFound);
         };
+        if s.refuse_place.contains(id) {
+            return Err(Self::bad("refused"));
+        }
         Self::put(&mut s, list, id, at)?;
         t.parent = s.tasks[id].t.parent.clone();
         t.position = s.tasks[id].t.position.clone();

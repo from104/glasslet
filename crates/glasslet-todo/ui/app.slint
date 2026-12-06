@@ -88,8 +88,10 @@ export component TodoWindow inherits Window {
     callback row-act(string, string);
     // A row's title field ends: row id, text, how (enter, esc, blur, up, down).
     callback row-edit(string, string, string);
+    // A row's title field as typed: row id, text.
+    callback row-edit-live(string, string);
     // A row's drag: id, dx, dy, phase (0 start, 1 move, 2 drop, 3 cancel).
-    callback row-drag(string, length, length, int);
+    callback row-drag(string, length, length, int) -> bool;
     // A title is edited in its row (the list keys wait).
     in property <bool> inline-editing;
     in property <int> edit-focus;
@@ -255,12 +257,14 @@ export component TodoWindow inherits Window {
             }
             key-pressed(e) => {
                 // Ctrl+[ arrives as Escape: outdent (Google Tasks).
-                if (e.text == Key.Escape && e.modifiers.control && !self.covered && root.page == "") { return root.key("outdent") ? accept : reject; }
+                if (e.text == Key.Escape && e.modifiers.control && !self.covered && !self.typing && root.page == "") { return root.key("outdent") ? accept : reject; }
                 if (e.text == Key.Escape) {
                     if (root.close-popups()) { return accept; }
                     if (root.confirm-id != "") { root.confirm-chose(false); return accept; }
                     if (root.moving-text != "") { return root.key("move-end") ? accept : reject; }
                     if (root.side-edit-id != "") { root.side-edit-done(false); return accept; }
+                    // A row edit whose field is not drawn (or lost the keys) ends.
+                    if (root.inline-editing) { root.key("inline-end"); return accept; }
                     if (root.detail-open) { root.detail-act("close"); return accept; }
                     if (root.page == "settings" && root.key("sign-in-cancel")) { return accept; }
                     if (root.page != "") { root.page = ""; root.key("page-closed"); return accept; }
@@ -290,7 +294,7 @@ export component TodoWindow inherits Window {
                     return reject;
                 }
                 if (root.page != "") { return reject; }
-                if (e.text == Key.F2) { return root.key("rename") ? accept : reject; }
+                if (e.text == Key.F2 && !self.typing) { return root.key("rename") ? accept : reject; }
                 // A field's leftovers (Alt+arrows, the Menu key) are not list keys.
                 if (self.typing && (e.modifiers.alt || e.text == Key.Menu)) { return reject; }
                 if (e.modifiers.alt) {
@@ -714,7 +718,8 @@ export component TodoWindow inherits Window {
                                     menu(x, y) => { root.close-popups(); root.row-menu(r.id, self.absolute-position.x + x, self.absolute-position.y + y); keys.focus(); }
                                     act(a) => { root.row-act(a, r.id); }
                                     edit-done(text, how) => { root.row-edit(r.id, text, how); }
-                                    drag(dx, dy, phase) => { root.row-drag(r.id, dx, dy, phase); }
+                                    edit-live(text) => { root.row-edit-live(r.id, text); }
+                                    drag(dx, dy, phase) => { return root.row-drag(r.id, dx, dy, phase); }
                                 }
                                 // Where a dragged row lands: a line (a step in for a subtask).
                                 Rectangle {

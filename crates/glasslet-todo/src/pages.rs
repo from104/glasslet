@@ -44,6 +44,7 @@ pub const KEYS: [(&str, &str); 30] = [
 pub fn show(app: &Shared, page: &str) {
     // What the page covers is put away: typed text written, the panel
     // closed, move mode and pop-ups ended.
+    crate::tree_ui::flush_inline(app);
     if !crate::flush_detail(app) {
         return;
     }

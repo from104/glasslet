@@ -62,6 +62,10 @@ pub fn start_edit(app: &Shared, id: &str) {
     if app.borrow().store.get(id).is_none() {
         return;
     }
+    // Another row's edit ends with what was typed (agy review #6).
+    if app.borrow().edit.as_deref() != Some(id) {
+        flush_inline(app);
+    }
     {
         let mut a = app.borrow_mut();
         a.draft = None;
@@ -74,6 +78,34 @@ pub fn start_edit(app: &Shared, id: &str) {
     view::keep_in_view(app);
 }
 
+/// The row edit or new row open now ends with what was typed (a view
+/// change, a search, a page, another row, quitting, Esc from the list):
+/// nothing typed is lost and no edit stays open with no field drawn.
+pub fn flush_inline(app: &Shared) {
+    let (row, live) = {
+        let a = app.borrow();
+        (a.edit.clone().or_else(|| a.draft.as_ref().map(|d| d.id.clone())), a.edit_live.clone())
+    };
+    let Some(row) = row else {
+        if app.borrow().ui.get_inline_editing() {
+            set_editing(app, false);
+        }
+        return;
+    };
+    match live.filter(|(r, _)| *r == row) {
+        Some((_, text)) => edit_done(app, &row, &text, "flush"),
+        None => {
+            {
+                let mut a = app.borrow_mut();
+                a.edit = None;
+                a.draft = None;
+            }
+            set_editing(app, false);
+            view::refresh(app);
+        }
+    }
+}
+
 /// The field in a row is left: `how` is enter, esc, blur, up or down.
 /// The title is kept in every case (Google Tasks: Esc ends the edit too).
 pub fn edit_done(app: &Shared, row: &str, text: &str, how: &str) {
@@ -81,6 +113,9 @@ pub fn edit_done(app: &Shared, row: &str, text: &str, how: &str) {
         eprintln!("glasslet-todo: edit {row} {how}");
     }
     let text = text.trim().to_string();
+    if app.borrow().edit_live.as_ref().is_some_and(|(r, _)| r == row) {
+        app.borrow_mut().edit_live = None;
+    }
     let draft = app.borrow().draft.clone();
     if let Some(d) = draft.filter(|d| d.id == row) {
         app.borrow_mut().draft = None;
@@ -168,6 +203,10 @@ fn next_id() -> String {
 }
 
 fn open_draft(app: &Shared, d: Draft) {
+    // Search results draw no new row (it would wait unseen, agy review #7).
+    if app.borrow().search.is_some() {
+        return;
+    }
     {
         let mut a = app.borrow_mut();
         a.edit = None;
@@ -280,6 +319,8 @@ pub fn indent(app: &Shared, ids: Vec<String>, deeper: bool) {
             return;
         }
         let mut ops = Vec::new();
+        // Outdented subtasks of one parent follow each other after it (agy review #20).
+        let mut after: std::collections::BTreeMap<String, String> = std::collections::BTreeMap::new();
         for id in &ids {
             if a.store.get(id).is_none_or(|t0| t0.done) {
                 continue;
@@ -296,15 +337,17 @@ pub fn indent(app: &Shared, ids: Vec<String>, deeper: bool) {
                         a.built[..i].iter().rev().filter(|b| b.row.kind == 0 && !b.row.indent && !b.row.done).filter_map(|b| b.task.clone()).find(|x| a.store.find(x).map(|f| f.0) == li && !ids.contains(x))
                     });
                     let above = above.or_else(|| {
-                        // Several picked: the first picked one's parent takes the rest.
-                        ops.iter().find_map(|o: &Op| if let Op::Parent(_, Some(p), _) = o { Some(p.clone()) } else { None })
+                        // Several picked: the first picked one's parent (in
+                        // the same list) takes the rest.
+                        ops.iter().find_map(|o: &Op| if let Op::Parent(_, Some(p), _) = o { Some(p.clone()) } else { None }.filter(|p| a.store.find(p).map(|f| f.0) == li))
                     });
                     if let Some(p) = above {
                         ops.push(Op::Parent(id.clone(), Some(p), Place::Bottom));
                     }
                 }
                 (false, Some(p)) => {
-                    let at = ops.iter().rev().find_map(|o: &Op| if let Op::Parent(x, None, _) = o { Some(x.clone()) } else { None }).unwrap_or(p);
+                    let at = after.get(&p).cloned().unwrap_or_else(|| p.clone());
+                    after.insert(p, id.clone());
                     ops.push(Op::Parent(id.clone(), None, Place::After(at)));
                 }
                 _ => {}
@@ -340,7 +383,9 @@ fn shown_rows(a: &App) -> Vec<(Shown, f32, f32)> {
 
 /// A row's drag: `phase` 0 start, 1 move, 2 drop, 3 cancel; `dx` `dy` from
 /// where it was pressed.
-pub fn drag(app: &Shared, id: &str, dx: f32, dy: f32, phase: i32) {
+/// Phase 0 answers whether the row may be dragged here (else it is not
+/// lifted at all, agy review #15); the other phases answer true.
+pub fn drag(app: &Shared, id: &str, dx: f32, dy: f32, phase: i32) -> bool {
     match phase {
         0 => {
             let ok = {
@@ -348,29 +393,35 @@ pub fn drag(app: &Shared, id: &str, dx: f32, dy: f32, phase: i32) {
                 matches!(a.at, Where::List(_)) && a.search.is_none() && a.moving.is_none() && a.store.get(id).is_some_and(|t0| !t0.done)
             };
             if !ok {
-                return;
+                return false;
             }
             if !hand_sorted(&app.borrow()) {
                 app.borrow_mut().toast(t("Sorted lists keep their order: choose My order to move tasks"), 0, "");
-                return;
+                return false;
             }
             app.borrow_mut().drag = Some(Drag { id: id.to_string(), target: None });
         }
         1 => {
             let (y, x) = {
                 let mut a = app.borrow_mut();
-                let Some(d) = a.drag.clone().filter(|d| d.id == id) else { return };
+                let Some(d) = a.drag.clone().filter(|d| d.id == id) else { return true };
                 let rows = shown_rows(&a);
-                let Some((_, y0, h0)) = rows.iter().find(|r| r.0.id == id).cloned() else { return };
+                let Some((_, y0, h0)) = rows.iter().find(|r| r.0.id == id).cloned() else { return true };
                 let centre = y0 + h0 / 2.0 + dy;
                 let rest: Vec<&(Shown, f32, f32)> = rows.iter().filter(|r| r.0.id != id && r.0.parent.as_deref() != Some(id)).collect();
                 let slot = rest.iter().filter(|r| r.1 + r.2 / 2.0 < centre).count();
                 let shown: Vec<Shown> = rows.iter().map(|r| r.0.clone()).collect();
                 let target = drop_target(&shown, id, slot, dx);
-                // The line: at the top of the row below the gap.
-                let line_y = match rest.get(slot) {
+                // The line: at the top of the row below the gap; a drop
+                // after a top-level task lands below its subtasks, and so
+                // does the line (agy review #17).
+                let gap = match rest.get(slot) {
                     Some(r) => r.1,
                     None => rest.last().map_or(y0, |r| r.1 + r.2),
+                };
+                let line_y = match &target {
+                    Some((None, Place::After(top))) => rest.iter().filter(|r| r.0.id == *top || r.0.parent.as_deref() == Some(top.as_str())).map(|r| r.1 + r.2).reduce(f32::max).unwrap_or(gap),
+                    _ => gap,
                 };
                 let sub = target.as_ref().is_some_and(|t0| t0.0.is_some());
                 a.drag = Some(Drag { target, ..d });
@@ -385,7 +436,7 @@ pub fn drag(app: &Shared, id: &str, dx: f32, dy: f32, phase: i32) {
             app.borrow().ui.set_drop_y(-1.0);
             let Some(d) = d.filter(|d| d.id == id && phase == 2) else {
                 view::render(app);
-                return;
+                return true;
             };
             if let Some((parent, place)) = d.target {
                 let same_parent = app.borrow().store.parent_of(id) == parent;
@@ -396,4 +447,5 @@ pub fn drag(app: &Shared, id: &str, dx: f32, dy: f32, phase: i32) {
             view::refresh(app);
         }
     }
+    true
 }

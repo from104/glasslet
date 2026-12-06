@@ -121,6 +121,9 @@ pub struct App {
     pub edit: Option<String>,
     /// A new row being typed in place (Enter while editing, A).
     pub draft: Option<tree_ui::Draft>,
+    /// The text typed so far in the row field: (row id, text). Kept so a
+    /// view change, another row's edit or quitting never loses it.
+    pub edit_live: Option<(String, String)>,
     /// A row being dragged.
     pub drag: Option<tree_ui::Drag>,
     pub moving: Option<String>,
@@ -371,8 +374,72 @@ fn place_now(store: &Store, id: &str) -> Option<Place> {
     Some(if i == 0 { Place::Top } else { Place::After(keys[i - 1].1.clone()) })
 }
 
-/// The op that undoes `op`, from the state before it runs.
-fn inverse(store: &Store, op: &Op) -> Option<Op> {
+/// Like [`place_now`], after the nearest previous sibling that is not in
+/// `skip` (moved in the same step: back later, or not at all).
+fn place_now_skip(store: &Store, id: &str, skip: &std::collections::BTreeSet<String>) -> Option<Place> {
+    let (li, _) = store.find(id)?;
+    let l = &store.lists[li].list;
+    let me = l.items.iter().find(|t0| t0.id == id).and_then(|t0| glasslet_todo_core::tree::parent_in(l, t0));
+    let mut keys: Vec<(String, String)> = l.items.iter().filter(|t0| glasslet_todo_core::tree::parent_in(l, t0) == me && (t0.id == id || !skip.contains(&t0.id))).map(|t0| (t0.order.clone(), t0.id.clone())).collect();
+    keys.sort();
+    let i = keys.iter().position(|k| k.1 == id)?;
+    Some(if i == 0 { Place::Top } else { Place::After(keys[i - 1].1.clone()) })
+}
+
+/// What a cascading op (a parent's done or delete) will take along: its
+/// subtasks, with their due (agy review #8). Read before it runs.
+fn cascade_before(store: &Store, op: &Op) -> Vec<(String, Option<Due>)> {
+    let kids = |id: &str, open: bool| -> Vec<(String, Option<Due>)> {
+        let Some((li, glasslet_todo_core::At::Open(_))) = store.find(id) else { return Vec::new() };
+        let l = &store.lists[li].list;
+        l.items.iter().filter(|t0| glasslet_todo_core::tree::parent_in(l, t0) == Some(id) && (!open || !t0.done)).map(|t0| (t0.id.clone(), t0.due)).collect()
+    };
+    match op {
+        Op::Done(id, _) => kids(id, true),
+        Op::Delete(id) => kids(id, false),
+        _ => Vec::new(),
+    }
+}
+
+/// The ops that undo what the cascade did (read after `op` ran).
+fn cascade_undo(store: &Store, op: &Op, kids: Vec<(String, Option<Due>)>) -> Vec<Op> {
+    match op {
+        Op::Done(..) => kids.into_iter().filter(|(c, _)| store.get(c).is_some_and(|t0| t0.done)).map(|(c, d)| Op::Undone(c, d)).collect(),
+        Op::Delete(_) => kids.into_iter().filter(|(c, _)| store.get(c).is_none() && store.trash.iter().any(|x| x.task.id == *c)).map(|(c, _)| Op::Restore(c)).collect(),
+        _ => Vec::new(),
+    }
+}
+
+/// Runs `op`; returns the ops that undo it (the op first, then what its
+/// cascade took).
+fn run_undoable(store: &mut Store, op: &Op, now: i64, batch: &std::collections::BTreeSet<String>) -> Result<Vec<Op>, WriteError> {
+    let mut inv = inverse(store, op, batch);
+    let kids = cascade_before(store, op);
+    run(store, op, now)?;
+    inv.extend(cascade_undo(store, op, kids));
+    Ok(inv)
+}
+
+/// The ops that undo `op`, from the state before it runs. `batch`: the
+/// ids the same step changes.
+fn inverse(store: &Store, op: &Op, batch: &std::collections::BTreeSet<String>) -> Vec<Op> {
+    if let Op::Move(id, _) = op {
+        // Back to its list, and to its parent and place there: a subtask
+        // moved alone leaves its parent (agy review #8).
+        let Some(old) = store.list_of(id).map(|l| l.id.clone()) else { return Vec::new() };
+        let mut v = vec![Op::Move(id.clone(), old)];
+        if let Some(place) = place_now_skip(store, id, batch) {
+            v.push(match store.parent_of(id) {
+                Some(p) => Op::Parent(id.clone(), Some(p), place),
+                None => Op::Order(id.clone(), place),
+            });
+        }
+        return v;
+    }
+    inverse_one(store, op).into_iter().collect()
+}
+
+fn inverse_one(store: &Store, op: &Op) -> Option<Op> {
     Some(match op {
         Op::Create { .. } | Op::ListAdd(_) => return None,
         Op::Done(id, d) => Op::Undone(id.clone(), *d),
@@ -443,14 +510,12 @@ fn apply_r(app: &Shared, ops: Vec<Op>, extra_undo: Vec<Op>, asks: bool) -> Resul
     let mut r = Ok(());
     {
         let mut a = app.borrow_mut();
+        let batch: std::collections::BTreeSet<String> = ops.iter().map(|op| op_id(op).to_string()).filter(|i| !i.is_empty()).collect();
         for (i, op) in ops.iter().enumerate() {
-            let inv = inverse(&a.store, op);
-            match run(&mut a.store, op, now) {
-                Ok(()) => {
+            match run_undoable(&mut a.store, op, now, &batch) {
+                Ok(inv) => {
                     done_ops.push(op.clone());
-                    if let Some(inv) = inv {
-                        undo.insert(0, inv);
-                    }
+                    undo.splice(0..0, inv);
                 }
                 Err(e) if kept_back(&e) => {
                     a.pending.extend(ops[i..].iter().cloned());
@@ -690,6 +755,7 @@ fn step_cursor(app: &Shared, n: i32, extend: bool) -> bool {
 }
 
 fn go(app: &Shared, to: Where) {
+    tree_ui::flush_inline(app);
     flush_detail(app);
     if app.borrow().moving.is_some() {
         end_move(app);
@@ -826,7 +892,9 @@ fn check_targets(app: &Shared) {
     let ops: Vec<Op> = {
         let a = app.borrow();
         let all_done = ids.iter().all(|i| a.store.get(i).is_some_and(|t0| t0.done));
-        ids.iter().map(|i| if all_done { Op::Undone(i.clone(), due_of(&a, i)) } else { Op::Done(i.clone(), due_of(&a, i)) }).filter(|op| matches!(op, Op::Undone(..)) || a.store.get(op_id(op)).is_some_and(|t0| !t0.done)).collect()
+        // A subtask whose parent is chosen too goes with it (the cascade).
+        let ids: Vec<&String> = ids.iter().filter(|i| all_done || a.store.parent_of(i).is_none_or(|p| !ids.contains(&p))).collect();
+        ids.iter().map(|i| if all_done { Op::Undone(i.to_string(), due_of(&a, i)) } else { Op::Done(i.to_string(), due_of(&a, i)) }).filter(|op| matches!(op, Op::Undone(..)) || a.store.get(op_id(op)).is_some_and(|t0| !t0.done)).collect()
     };
     let n = ops.len();
     if apply(app, ops, vec![]) {
@@ -844,6 +912,12 @@ fn op_id(op: &Op) -> &str {
 }
 
 fn delete(app: &Shared, ids: Vec<String>) {
+    // A subtask whose parent goes too goes with it (the cascade): no
+    // second delete that finds it gone (agy review #8).
+    let ids: Vec<String> = {
+        let a = app.borrow();
+        ids.iter().filter(|i| a.store.parent_of(i).is_none_or(|p| !ids.contains(&p))).cloned().collect()
+    };
     if ids.is_empty() {
         return;
     }
@@ -958,6 +1032,11 @@ fn start_move(app: &Shared) -> bool {
         app.borrow_mut().toast(t("Date views cannot be reordered"), 0, "");
         return true;
     }
+    // A sorted list: no move mode whose every step is refused (agy review #24).
+    if !tree_ui::hand_sorted(&app.borrow()) {
+        app.borrow_mut().toast(t("Sorted lists keep their order: choose My order to move tasks"), 0, "");
+        return true;
+    }
     // A finished task has no hand order to move in.
     if app.borrow().store.get(&id).is_none_or(|t0| t0.done) {
         return false;
@@ -1014,6 +1093,25 @@ fn cancel_move(app: &Shared) {
 }
 
 fn reorder_to(app: &Shared, ids: Vec<String>, top: bool) {
+    // Only where hand order shows: never an unseen change (agy review #24).
+    let refused = {
+        let a = app.borrow();
+        if a.search.is_some() || !matches!(a.at, Where::List(_) | Where::View(View::All)) {
+            Some(t("Date views cannot be reordered"))
+        } else if !tree_ui::hand_sorted(&a) {
+            Some(t("Sorted lists keep their order: choose My order to move tasks"))
+        } else {
+            None
+        }
+    };
+    if let Some(m) = refused {
+        app.borrow_mut().toast(m, 0, "");
+        return;
+    }
+    let ids: Vec<String> = {
+        let a = app.borrow();
+        ids.into_iter().filter(|i| a.store.get(i).is_some_and(|t0| !t0.done)).collect()
+    };
     let ops: Vec<Op> = if top { ids.iter().rev().map(|i| Op::Order(i.clone(), Place::Top)).collect() } else { ids.iter().map(|i| Op::Order(i.clone(), Place::Bottom)).collect() };
     apply(app, ops, vec![]);
     view::refresh(app);
@@ -1647,9 +1745,9 @@ fn start_list_edit(app: &Shared, l: &str) {
     let mut a = app.borrow_mut();
     let name = if l == "+new" { String::new() } else { a.store.list(l).map(|x| x.name.clone()).unwrap_or_default() };
     a.side_edit = l.to_string();
-    // Five views, the LISTS heading, then the lists (as view::side lays them).
+    // The views, the LISTS heading, then the lists (as view::side lays them).
     if let Some(i) = a.store.list_index(l) {
-        a.ui.set_side_edit_y(5.0 * 32.0 + 26.0 + i as f32 * 32.0);
+        a.ui.set_side_edit_y(view::SIDE_VIEWS as f32 * 32.0 + 26.0 + i as f32 * 32.0);
     }
     a.ui.set_side_edit_text(name.into());
     a.ui.set_side_edit_id(if l == "+new" { "+new".into() } else { format!("l:{l}").into() });
@@ -1904,6 +2002,7 @@ fn quick_done(app: &Shared, ok: bool) {
 // ---------------------------------------------------------------- search
 
 fn search_start(app: &Shared) {
+    tree_ui::flush_inline(app);
     {
         let mut a = app.borrow_mut();
         a.store.load_done();
@@ -1933,6 +2032,7 @@ fn search_edited(app: &Shared, q: &str) {
 }
 
 fn search_end(app: &Shared) {
+    tree_ui::flush_inline(app);
     {
         let mut a = app.borrow_mut();
         a.search = None;
@@ -1988,6 +2088,7 @@ fn key(app: &Shared, k: &str) -> bool {
         "search" => search_start(app),
         "sync" => sync::start(app, true, false, false),
         "search-end" => search_end(app),
+        "inline-end" => tree_ui::flush_inline(app),
         "search-go" => {
             step_cursor(app, 1, false);
         }
@@ -2378,6 +2479,7 @@ fn set_fullscreen(app: &Shared, want: Option<bool>) {
 }
 
 fn quit(app: &Shared) {
+    tree_ui::flush_inline(app);
     if !flush_detail(app) {
         return;
     }
@@ -2535,10 +2637,21 @@ fn wire(app: &Shared) {
     on!(on_quick_key, |app, k| { quick_key(&app, &k) });
     on!(on_search_edited, |app, q| { search_edited(&app, &q) });
     on!(on_list_scrolled, |app, _y| { view::render(&app) });
-    on!(on_row_pick, |app, id, c, s| { pick(&app, &id, c, s) });
+    on!(on_row_pick, |app, id, c, s| {
+        // Another row picked: the row being edited keeps what was typed.
+        tree_ui::flush_inline(&app);
+        pick(&app, &id, c, s)
+    });
+    on!(on_row_edit_live, |app, id, text| { app.borrow_mut().edit_live = Some((id.to_string(), text.to_string())) });
     on!(on_row_act, |app, a0, id| { row_act(&app, &a0, &id) });
     on!(on_row_edit, |app, id, text, how| { tree_ui::edit_done(&app, &id, &text, &how) });
-    on!(on_row_drag, |app, id, dx, dy, phase| { tree_ui::drag(&app, &id, dx, dy, phase) });
+    {
+        let up = up.clone();
+        ui.on_row_drag(move |id, dx, dy, phase| match up() {
+            Some(app) => tree_ui::drag(&app, &id, dx, dy, phase),
+            None => false,
+        });
+    }
     on!(on_row_menu, |app, id, x, y| {
         if !is_task_row(&app.borrow(), &id) {
             return;
@@ -2775,6 +2888,7 @@ fn main() -> Result<(), slint::PlatformError> {
             sort: vs.sort,
             edit: None,
             draft: None,
+            edit_live: None,
             drag: None,
             moving: None,
             move_start: None,
@@ -2882,4 +2996,72 @@ fn main() -> Result<(), slint::PlatformError> {
         });
     }
     slint::run_event_loop()
+}
+
+#[cfg(test)]
+mod undo_tests {
+    //! Undo of cascading subtask ops (agy review #8).
+    use super::*;
+
+    const NOW: i64 = 1_780_000_000_000;
+
+    fn tmp() -> (std::path::PathBuf, Store) {
+        let p = std::env::temp_dir().join(format!("glasslet-todo-undo-{}", glasslet_shell::id::new()));
+        std::fs::create_dir_all(&p).unwrap();
+        (p.clone(), Store::load(glasslet_todo_core::Roots::under(&p)))
+    }
+    fn add(s: &mut Store, title: &str, parent: Option<&str>) -> String {
+        s.create(None, NewTask { title: title.into(), parent: parent.map(str::to_string), ..NewTask::default() }, NOW).unwrap()
+    }
+    /// One step as `apply_r` runs it, then its undo as `run_step` does.
+    fn step_and_undo(s: &mut Store, ops: Vec<Op>) {
+        let batch = ops.iter().map(|op| op_id(op).to_string()).collect();
+        let mut undo = Vec::new();
+        for op in &ops {
+            let inv = run_undoable(s, op, NOW, &batch).unwrap();
+            undo.splice(0..0, inv);
+        }
+        for op in &undo {
+            run(s, op, NOW + 1).unwrap();
+        }
+    }
+
+    #[test]
+    fn undo_brings_back_the_subtasks_a_delete_or_done_took() {
+        let (dir, mut s) = tmp();
+        let p = add(&mut s, "p", None);
+        let c1 = add(&mut s, "c1", Some(&p));
+        let c2 = add(&mut s, "c2", Some(&p));
+        step_and_undo(&mut s, vec![Op::Delete(p.clone())]);
+        for c in [&c1, &c2] {
+            assert_eq!(s.parent_of(c).as_deref(), Some(p.as_str()), "{c} back under p");
+        }
+        assert!(s.trash.is_empty());
+        step_and_undo(&mut s, vec![Op::Done(p.clone(), None)]);
+        for id in [&p, &c1, &c2] {
+            assert!(!s.get(id).unwrap().done, "{id} open again");
+        }
+        // A subtask finished before stays finished.
+        s.done(&c2, Expect::Any, NOW).unwrap();
+        step_and_undo(&mut s, vec![Op::Done(p.clone(), None)]);
+        assert!(!s.get(&c1).unwrap().done && s.get(&c2).unwrap().done);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn undo_of_a_move_puts_a_subtask_back_under_its_parent_in_place() {
+        let (dir, mut s) = tmp();
+        let other = s.list_add("other", None, NOW).unwrap();
+        let p = add(&mut s, "p", None);
+        let c1 = add(&mut s, "c1", Some(&p));
+        let c2 = add(&mut s, "c2", Some(&p));
+        let c3 = add(&mut s, "c3", Some(&p));
+        step_and_undo(&mut s, vec![Op::Move(c2.clone(), other.clone())]);
+        assert_eq!(s.list_of(&c2).unwrap().id, glasslet_todo_core::store::DEFAULT_LIST);
+        assert_eq!(s.children_of(&p), [c1.clone(), c2.clone(), c3.clone()]);
+        // Two moved in one step come back in place too.
+        step_and_undo(&mut s, vec![Op::Move(c1.clone(), other.clone()), Op::Move(c2.clone(), other.clone())]);
+        assert_eq!(s.children_of(&p), [c1, c2, c3]);
+        let _ = std::fs::remove_dir_all(dir);
+    }
 }

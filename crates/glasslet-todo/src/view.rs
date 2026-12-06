@@ -404,7 +404,8 @@ pub fn render(app: &Shared) {
     let top = -a.ui.get_list_y() - 300.0;
     let bottom = -a.ui.get_list_y() + a.ui.get_list_height().max(400.0) + 300.0;
     for b in &a.built {
-        if y + b.h >= top && y <= bottom {
+        // The row being edited stays made (its field holds the typing).
+        if (y + b.h >= top && y <= bottom) || b.row.editing {
             let mut r = b.row.clone();
             r.y = y;
             placed.push(r);
@@ -494,6 +495,9 @@ pub fn keep_in_view(app: &Shared) {
 }
 
 /// The side bar: five views, then the lists.
+/// The views above the LISTS heading in the sidebar (rows of 32 px).
+pub const SIDE_VIEWS: usize = 6;
+
 pub fn side(app: &Shared) {
     let a = app.borrow();
     let now = crate::now_ms();
@@ -508,6 +512,7 @@ pub fn side(app: &Shared) {
         SideItem { id: "v:starred".into(), kind: 0, label: t("Starred tasks").into(), icon: crate::icon(&a, "starred"), count: a.store.view(View::Starred, now, 0).iter().map(|g| g.rows.len()).sum::<usize>() as i32, key: "6".into(), ..SideItem::default() },
         SideItem { id: "h:lists".into(), kind: 2, label: t("LISTS").into(), ..SideItem::default() },
     ];
+    debug_assert_eq!(items.iter().filter(|x| x.kind == 0).count(), SIDE_VIEWS, "start_list_edit places its field by this");
     for e in &a.store.lists {
         let l = &e.list;
         items.push(SideItem {

@@ -356,7 +356,14 @@ fn finished(app: &Shared, m: Msg) {
                     if let Some(m) = &m {
                         gtasks_finished(&mut a, m, manual);
                     }
-                    a.sync.auth = r.auth;
+                    // Tasks' Drive sync off, the mirror on: the mirror's
+                    // result is the sync's (state, back-off, done) (agy review #12).
+                    let (m_auth, m_err) = match (&m, a.sync.on) {
+                        (Some(m), false) => (m.auth, m.errors.first().cloned().or_else(|| if m.auth { None } else { m.off.clone() })),
+                        _ => (false, None),
+                    };
+                    let auth = r.auth || m_auth;
+                    a.sync.auth = auth;
                     if let Some(c) = &r.clock {
                         a.sync.error = c.clone();
                         a.toast(t("Set this PC's clock: it is more than a day off, so tasks do not sync."), 1, "");
@@ -382,13 +389,14 @@ fn finished(app: &Shared, m: Msg) {
                         a.ui.set_confirm_danger(true);
                         a.ui.set_confirm_yes(false);
                         a.ui.set_confirm_id("sync-deletes".into());
-                    } else if r.auth {
+                    } else if auth {
                         a.sync.error = t("Google sign-in stopped working").to_string();
                         a.toast(t("Sign in to Google again to keep syncing (Settings)."), 1, "");
-                    } else if let Some(e) = r.errors.first() {
+                    } else if let Some(e) = r.errors.first().cloned().or_else(|| m_err.clone()) {
                         a.sync.error = e.clone();
-                        if manual {
-                            let msg = tf("Sync failed: {}", &[e]);
+                        // The mirror's own toast said it already.
+                        if manual && !r.errors.is_empty() {
+                            let msg = tf("Sync failed: {}", &[&e]);
                             a.toast(&msg, 1, "");
                         }
                     } else {
@@ -416,10 +424,10 @@ fn finished(app: &Shared, m: Msg) {
                         let msg = tf("Sync: {}", &[w]);
                         a.toast(&msg, 0, "");
                     }
-                    if r.ok() {
+                    if r.ok() && !auth && m_err.is_none() {
                         a.sync.fails = 0;
                         a.ui.invoke_sync_done();
-                    } else if !r.auth {
+                    } else if !auth {
                         back_off(&mut a.sync);
                     }
                 }

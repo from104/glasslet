@@ -213,8 +213,10 @@ export component TaskRowView inherits Rectangle {
     callback act(string);
     // The title field ends: text, how (enter, esc, blur, up, down).
     callback edit-done(string, string);
+    // The field's text as typed (kept by the app until the edit ends).
+    callback edit-live(string);
     // dx, dy from the press; phase 0 start, 1 move, 2 drop, 3 cancel.
-    callback drag(length, length, int);
+    callback drag(length, length, int) -> bool;
     // Bumped after a row starts editing: its field takes the keyboard
     // (a field made in a new row cannot always take it in its init).
     in property <int> focus-token;
@@ -289,10 +291,13 @@ export component TaskRowView inherits Rectangle {
         x: 2px + (root.r.indent ? 30px : 0px) + root.drag-dx;
         animate x { duration: root.dragging ? 0ms : Motion.move; easing: Ease.out; }
         width: parent.width - 4px - (root.r.indent ? 30px : 0px);
+        // Slides with x when indented; eases back after a drop or cancel (agy review #25).
+        animate width { duration: Motion.move; easing: Ease.out; }
         y: 2px + root.drag-dy;
+        animate y { duration: root.dragging ? 0ms : Motion.move; easing: Ease.out; }
         height: 42px;
         border-radius: 10px;
-        background: root.dragging ? Look.glass-top.mix(root.accent, 0.8).with-alpha(0.97) : root.r.moving ? root.accent.with-alpha(0.32) : root.r.selected ? root.accent.with-alpha(0.22) : hot ? Look.fg.with-alpha(0.06) : transparent;
+        background: root.dragging ? Look.paper(Look.glass-top, Look.glass-note).mix(root.accent, 0.8).with-alpha(0.97) : root.r.moving ? root.accent.with-alpha(0.32) : root.r.selected ? root.accent.with-alpha(0.22) : hot ? Look.fg.with-alpha(0.06) : transparent;
         animate background { duration: Motion.hover; }
         border-width: root.r.cursor || root.r.moving || root.dragging || root.r.editing ? 1px : 0px;
         border-color: root.r.moving || root.dragging || root.r.editing ? root.accent : Look.fg.with-alpha(0.45);
@@ -316,8 +321,9 @@ export component TaskRowView inherits Rectangle {
             moved => {
                 if (!self.down || root.r.kind != 0 || root.r.done) { return; }
                 if (!root.dragging && (abs(self.px - self.px0) > 6px || abs(self.py - self.py0) > 6px)) {
+                    // Lifted only where it may move (hand order, a list).
+                    if (!root.drag(0, 0, 0)) { self.down = false; return; }
                     root.dragging = true;
-                    root.drag(0, 0, 0);
                 }
                 if (root.dragging) {
                     root.drag-dx = max(-40px, min(60px, self.px - self.px0));
@@ -345,8 +351,10 @@ export component TaskRowView inherits Rectangle {
                         root.act("rename");
                     }
                 }
-                if (e.kind == PointerEventKind.cancel && root.dragging) {
+                if (e.kind == PointerEventKind.cancel) {
                     self.down = false;
+                }
+                if (e.kind == PointerEventKind.cancel && root.dragging) {
                     root.dragging = false;
                     root.drag(0, 0, 3);
                     root.drag-dx = 0;
@@ -427,7 +435,9 @@ export component TaskRowView inherits Rectangle {
             field := TextInput {
                 y: (parent.height - 20px) / 2;
                 height: 20px;
-                text: root.r.title;
+                // Set once: a row redrawn while typing never puts the old title back.
+                init => { self.text = root.r.title; }
+                edited => { root.edit-live(self.text); }
                 font-size: 13.5px;
                 color: Look.fg;
                 selection-background-color: root.accent.with-alpha(0.45);
@@ -464,7 +474,9 @@ export component TaskRowView inherits Rectangle {
             width: title.width;
             spacing: 8px;
             alignment: start;
-            opacity: root.r.done ? 0.5 : 1;
+            // Hidden under the title field while it is edited (agy review #23).
+            opacity: root.r.editing ? 0 : root.r.done ? 0.5 : 1;
+            animate opacity { duration: Motion.pop; }
             if root.r.sub != "": Text { text: root.r.sub; font-size: 11px; color: root.r.overdue && !root.r.done ? Look.danger-ink : Look.fg.with-alpha(0.65); animate color { duration: Motion.hover; } vertical-alignment: center; }
             if root.r.remind: Icon { y: 3px; width: 11px; height: 11px; d: TodoIcons.bell; fill: Look.fg.with-alpha(0.6); }
             if root.r.steps != "": Text { text: "☑ " + root.r.steps; font-size: 11px; color: Look.fg.with-alpha(0.65); vertical-alignment: center; }
@@ -496,7 +508,7 @@ export component TaskRowView inherits Rectangle {
             width: 58px;
             height: 28px;
             spacing: 2px;
-            opacity: hot && root.r.kind == 0 ? 1 : 0;
+            opacity: hot && root.r.kind == 0 && !root.r.editing ? 1 : 0;
             animate opacity { duration: Motion.hover; }
             visible: self.opacity > 0.01;
             b-due := RoundButton { icon: TodoIcons.date; spoken: @tr("Due") + " (D)"; clicked => { root.act("due"); } }

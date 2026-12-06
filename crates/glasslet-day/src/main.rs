@@ -701,12 +701,20 @@ fn paste(app: &Shared) -> bool {
 
 // ---------------------------------------------------------------- pop-ups
 
+/// A phone has no keyboard: drop the trailing key hint, "Move (V)" → "Move".
+fn menu_label(l: &str) -> &str {
+    if !platform::MOBILE || !l.ends_with(')') {
+        return l;
+    }
+    l.rfind(" (").map_or(l, |i| &l[..i])
+}
+
 fn popup(app: &Shared, kind: &str, id: &str, items: Vec<(&str, &str)>, at: Option<(f32, f32)>) {
     let a = &mut *app.borrow_mut();
     a.popup = (kind.into(), id.into());
     let entries: Vec<MenuEntry> = items
         .iter()
-        .map(|(i, l)| MenuEntry { id: (*i).into(), label: (*l).into(), caption: SharedString::new(), separator: i.is_empty(), danger: *i == "delete" || *i == "all-delete", key: SharedString::new() })
+        .map(|(i, l)| MenuEntry { id: (*i).into(), label: menu_label(l).into(), caption: SharedString::new(), separator: i.is_empty(), danger: *i == "delete" || *i == "all-delete", key: SharedString::new() })
         .collect();
     a.ui.set_popup_items(model(entries));
     let size = a.ui.window().size().to_logical(a.ui.window().scale_factor());
@@ -1802,7 +1810,9 @@ fn setting(app: &Shared, id: &str) {
             ("remind", Some(i)) => a.settings.remind = ["", "-10m", "-1h"][i.clamp(0, 2) as usize].into(),
             ("tint", Some(i)) => {
                 drop(a);
-                app.borrow().ui.invoke_colour_chosen(i);
+                // The handler borrows `app` mutably: no borrow may be held here.
+                let ui = app.borrow().ui.clone_strong();
+                ui.invoke_colour_chosen(i);
                 settings_rows(app);
                 return;
             }

@@ -201,7 +201,7 @@ pub fn refresh_month(app: &Shared) {
     // view shows as many chips as fit (chip-room), so "more" is a floor.
     ui.set_cells(model(cells));
     ui.set_month_empty(empty);
-    ui.set_hint(t("Press C to add an event").into());
+    ui.set_hint(t(if crate::platform::MOBILE { "Tap + to add an event" } else { "Press C to add an event" }).into());
     let wds: Vec<SharedString> = (0..7).map(|i| SharedString::from(wd_name(((ws as usize + i) % 7) as u8))).collect();
     let kinds: Vec<i32> = (0..7).map(|i| match (ws as usize + i) % 7 { 6 => 2, 5 => 1, _ => 0 }).collect();
     ui.set_weekdays(model(wds));

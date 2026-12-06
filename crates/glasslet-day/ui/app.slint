@@ -47,6 +47,14 @@ component TapChip inherits Rectangle {
     if Phone.on: TouchArea { clicked => { root.clicked(); } }
 }
 
+// A row of chips that scrolls sideways when it does not fit, so it never
+// widens the sheet.
+component ChipRow inherits Flickable {
+    height: row.preferred-height;
+    content-width: max(self.width, row.preferred-width);
+    row := HorizontalLayout { spacing: 6px; alignment: start; @children }
+}
+
 export component DayWindow inherits Window {
     // The phone build (mobile/day, docs/MOBILE-DAY.md): one full screen,
     // edge to edge, touch first. The desktop never sets it.
@@ -1219,7 +1227,7 @@ export component DayWindow inherits Window {
             // ------------------------------------------- phone: + and ☰
             // The + button (Google Calendar's): a new event on the picked day.
             if root.mobile: Rectangle {
-                property <bool> shown: root.page == "" && !root.sheet-open && !root.ev-open && !root.drawer-open && !root.moving && !root.quick-open;
+                property <bool> shown: root.page == "" && !root.day-open && !root.sheet-open && !root.ev-open && !root.drawer-open && !root.moving && !root.quick-open;
                 width: 56px;
                 height: 56px;
                 x: parent.width - self.width - 16px;
@@ -1285,7 +1293,7 @@ export component DayWindow inherits Window {
                         DrawerItem { icon: Icons.palette; text: @tr("Color"); accent: root.tint.accent; clicked => { root.drawer-open = false; root.glass-open = true; } }
                         DrawerItem { icon: Icons.delete; text: @tr("Trash"); accent: root.tint.accent; clicked => { root.drawer-open = false; root.menu-pick("trash"); } }
                         DrawerItem { icon: Icons.settings; text: @tr("Settings"); accent: root.tint.accent; clicked => { root.drawer-open = false; root.menu-pick("settings"); } }
-                        DrawerItem { icon: Icons.help; text: @tr("Help"); accent: root.tint.accent; clicked => { root.drawer-open = false; root.menu-pick("help"); } }
+                        // No Help here: the help page lists keys, and a phone has none.
                     }
                 }
             }
@@ -1301,7 +1309,7 @@ export component DayWindow inherits Window {
                 animate x { duration: Motion.move; easing: Ease.out; }
                 visible: self.x < root.width;
                 border-radius: root.mobile ? 0px : 18px;
-                background: Look.paper(root.tint.top, root.tint.note).with-alpha(0.985);
+                background: Look.paper(root.tint.top, root.tint.note).with-alpha(root.mobile ? 1 : 0.985);
                 border-width: 1px;
                 border-color: Look.edge;
                 drop-shadow-blur: 18px;
@@ -1378,7 +1386,9 @@ export component DayWindow inherits Window {
                     Flickable {
                         vertical-stretch: 1;
                         content-height: sc.preferred-height;
+                        content-width: self.width;
                         sc := VerticalLayout {
+                            width: parent.width;
                             spacing: root.mobile ? 10px : 8px;
                             padding-bottom: root.mobile ? 24px : 0px;
                             s-title-field := SheetField {
@@ -1403,19 +1413,12 @@ export component DayWindow inherits Window {
                                 SheetRow { horizontal-stretch: 1; label: @tr("Ends"); value: root.s-end-date; clicked => { root.sheet-act("end-date"); } }
                                 if !root.s-all-day: SheetRow { width: 92px; label: ""; value: root.s-end-time; clicked => { root.sheet-act("end-time"); } }
                             }
-                            if !root.s-all-day: HorizontalLayout {
-                                spacing: 6px;
+                            if !root.s-all-day: ChipRow {
                                 for c in root.s-lengths: TapChip { text: c.label; on: c.on; accent: root.tint.accent; clicked => { root.sheet-act("len:" + c.id); } }
                             }
                             // Many calendars scroll sideways on a phone.
-                            if root.s-cals.length > 1: Flickable {
-                                height: scrow.preferred-height;
-                                content-width: max(self.width, scrow.preferred-width);
-                                scrow := HorizontalLayout {
-                                spacing: 6px;
-                                alignment: start;
+                            if root.s-cals.length > 1: ChipRow {
                                 for c in root.s-cals: TapChip { text: c.label; on: c.on; accent: c.accent; clicked => { root.sheet-act("cal:" + c.id); } }
-                                }
                             }
                             SheetRow { icon: DayIcons.repeat; label: @tr("Repeat"); value: root.s-repeat; enabled: !root.s-repeat-locked; clicked => { root.sheet-act("repeat"); } }
                             VerticalLayout {
@@ -1425,8 +1428,7 @@ export component DayWindow inherits Window {
                                     VerticalLayout { alignment: center; Icon { width: 18px; height: 18px; d: DayIcons.bell; fill: Look.fg.with-alpha(0.6); } }
                                     Text { text: @tr("Remind"); font-size: 12px; color: Look.fg.with-alpha(0.6); vertical-alignment: center; }
                                 }
-                                HorizontalLayout {
-                                    spacing: 6px;
+                                ChipRow {
                                     for c in root.s-reminds: TapChip { text: c.label; on: c.on; accent: root.tint.accent; clicked => { root.sheet-act("remind:" + c.id); } }
                                 }
                                 if root.s-remind-note != "": HorizontalLayout {

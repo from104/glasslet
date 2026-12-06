@@ -44,7 +44,8 @@ impl Default for Settings {
             tint: "azalea".into(),
             alpha: 0.88,
             on_top: false,
-            view: "month".into(),
+            // Phone: Schedule first, like Google Calendar.
+            view: if crate::platform::MOBILE { "list" } else { "month" }.into(),
             hidden: Vec::new(),
             lunar: 1,
             holidays: true,
@@ -72,7 +73,7 @@ impl Settings {
             tint: glasslet_shell::tint::canonical(&s("tint", &d.tint)).unwrap_or("azalea").to_string(),
             alpha: o.get("alpha").and_then(Value::as_f64).map(|a| (a as f32).clamp(0.5, 1.0)).unwrap_or(d.alpha),
             on_top: b("onTop", false),
-            view: if s("view", "month") == "list" { "list".into() } else { "month".into() },
+            view: if s("view", &d.view) == "list" { "list".into() } else { "month".into() },
             hidden: o.get("hidden").and_then(Value::as_array).map(|a| a.iter().filter_map(Value::as_str).map(str::to_string).collect()).unwrap_or_default(),
             lunar: o.get("lunar").and_then(Value::as_i64).map(|v| v.clamp(0, 2) as i32).unwrap_or(d.lunar),
             holidays: b("holidays", true),

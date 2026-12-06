@@ -273,7 +273,7 @@ export component PopCard inherits Rectangle {
     in property <color> top;
     in property <color> note;
     border-radius: 14px;
-    background: Look.paper(root.top, root.note).with-alpha(0.98);
+    background: Look.paper(root.top, root.note).with-alpha(Phone.on ? 1 : 0.98);
     border-width: 1px;
     border-color: Look.edge;
     drop-shadow-blur: 16px;
@@ -372,7 +372,7 @@ export component RowView inherits Rectangle {
             TouchArea { clicked => { root.check(); } }
         }
         Text {
-            width: 74px;
+            width: Phone.on ? 100px : 74px;
             text: root.r.time;
             font-size: 12px;
             color: Look.fg.with-alpha(0.7);

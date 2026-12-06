@@ -194,7 +194,8 @@ pub fn show(app: &Shared) {
         chips.push(PickChip { id: r.text().into(), label: r.text().into(), on: true, accent: Default::default() });
     }
     ui.set_s_reminds(model(chips));
-    let clock_off = !d.reminders.is_empty() && !a.scratch_clock_ok && !glasslet_shell::instance::running(&a.clock_state);
+    // A phone posts its own reminders: no Clock to ask about.
+    let clock_off = !crate::platform::MOBILE && !d.reminders.is_empty() && !a.scratch_clock_ok && !glasslet_shell::instance::running(&a.clock_state);
     ui.set_s_remind_note(if clock_off { t("Clock is not running, so it will not ring").into() } else { Default::default() });
     if ui.get_s_place() != d.place.as_str() {
         ui.set_s_place(d.place.clone().into());

@@ -286,7 +286,7 @@ pub fn add_google(app: &Shared) {
     let (tx, rx) = channel();
     std::thread::spawn(move || {
         let mut store = Store::load(roots);
-        let open = |url: &str| glasslet_shell::open_url(url);
+        let open = |url: &str| crate::platform::open_url(url);
         let r = service::add_google(&mut store, &config, &state, client.as_deref(), &open, now_ms).map(|(a, rep)| (a.name, rep));
         let _ = tx.send(Msg::Added(r));
     });
@@ -296,6 +296,9 @@ pub fn add_google(app: &Shared) {
 }
 
 pub fn add_caldav(app: &Shared, url: String, user: String, password: String) {
+    if crate::platform::MOBILE {
+        return;
+    }
     if app.borrow().sync.rx.is_some() {
         app.borrow_mut().toast(&t("Already syncing"), 0, "");
         return;
@@ -344,7 +347,13 @@ pub fn rows(app: &Shared) -> Vec<crate::SettingRow> {
         rows.push(r);
     }
     let mut add = crate::srow("acct-add", "Add a cloud calendar", 4, false, "");
-    add.options = crate::model(vec![SharedString::from("Google"), SharedString::from("iCloud"), t("Naver").into(), SharedString::from("CalDAV")]);
+    // Phone (v1): Google only. A CalDAV password would sit in a plain file
+    // there (docs/MOBILE-DAY.md).
+    add.options = if crate::platform::MOBILE {
+        crate::model(vec![SharedString::from("Google")])
+    } else {
+        crate::model(vec![SharedString::from("Google"), SharedString::from("iCloud"), t("Naver").into(), SharedString::from("CalDAV")])
+    };
     rows.push(add);
     rows
 }

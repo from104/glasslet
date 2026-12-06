@@ -8,7 +8,7 @@ import { ColourBar } from "@glasslet-ui/glass.slint";
 import { Chip, Switch, TimeKeypad } from "@glasslet-ui/time.slint";
 import { DatePicker, DateCell } from "@glasslet-ui/date.slint";
 import { TimeGrid, GridDay, GridBlock, GridBand, GridGhost } from "grid.slint";
-import { DayIcons, CellChip, MonthCell, DayRow, QuickChip, CalRow, PickChip, ViewChip, HeadButton, MonthCellView, RowView, QuickChipView, SheetField, SheetRow, CalRowView, PopCard, CardButton } from "parts.slint";
+import { DayIcons, CellChip, MonthCell, DayRow, QuickChip, CalRow, PickChip, ViewChip, HeadButton, MonthCellView, RowView, QuickChipView, SheetField, SheetRow, CalRowView, PopCard, CardButton, Phone, DrawerItem } from "parts.slint";
 
 export { Look, UiTxt, Tints, Tint, Toast, MenuEntry, SettingRow, DocRow, DocButton, DateCell, GridDay, GridBlock, GridBand, GridGhost, CellChip, MonthCell, DayRow, QuickChip, CalRow, PickChip }
 
@@ -22,8 +22,8 @@ component SheetButton inherits Rectangle {
     accessible-label: text;
     accessible-action-default => { root.clicked(); }
     min-width: sbt.preferred-width + 22px;
-    height: 32px;
-    border-radius: 10px;
+    height: Phone.on ? 44px : 32px;
+    border-radius: Phone.on ? 14px : 10px;
     background: danger ? (sb.has-hover ? Look.danger-ink.with-alpha(0.25) : Look.fg.with-alpha(0.08)) : strong ? accent.with-alpha(sb.has-hover ? 0.85 : 0.7) : sb.has-hover ? Look.fg.with-alpha(0.16) : Look.fg.with-alpha(0.08);
     animate background { duration: Motion.hover; }
     border-width: 1px;
@@ -33,7 +33,31 @@ component SheetButton inherits Rectangle {
     sb := TouchArea { clicked => { root.clicked(); } }
 }
 
+// A chip with a finger-sized place to press on a phone (48 dp; the chip
+// itself stays the desktop's 30 px).
+component TapChip inherits Rectangle {
+    in property <string> text;
+    in property <bool> on;
+    in property <color> accent;
+    callback clicked;
+    min-width: tc.min-width;
+    horizontal-stretch: 0;
+    height: Phone.on ? 44px : 30px;
+    tc := Chip { width: parent.width; y: (parent.height - self.height) / 2; text: root.text; on: root.on; accent: root.accent; clicked => { root.clicked(); } }
+    if Phone.on: TouchArea { clicked => { root.clicked(); } }
+}
+
 export component DayWindow inherits Window {
+    // The phone build (mobile/day, docs/MOBILE-DAY.md): one full screen,
+    // edge to edge, touch first. The desktop never sets it.
+    in property <bool> mobile;
+    property <length> keyboard-room: self.virtual-keyboard-size.height > 0 ? max(0px, self.height - self.virtual-keyboard-position.y) : 0px;
+    property <length> inset-top: mobile ? self.safe-area-insets.top : 0px;
+    property <length> inset-bottom: mobile ? max(self.safe-area-insets.bottom, keyboard-room) : 0px;
+    // The room between the system bars (and above the keyboard).
+    property <length> area-h: root.height - root.inset-top - root.inset-bottom;
+    // Phone: the drawer (☰) with the views, the calendars and the pages.
+    in-out property <bool> drawer-open;
     default-font-family: "Noto Sans";
     icon: @image-url("icon.png");
     title: "Glasslet Day";
@@ -64,7 +88,8 @@ export component DayWindow inherits Window {
     // Where we are: "month" | "list"; a page over it: "settings" | "trash" | "help".
     in property <string> view: "month";
     in-out property <string> page;
-    out property <bool> compact: root.width < 520px;
+    // Narrow desktop windows only: a phone has its own views.
+    out property <bool> compact: !root.mobile && root.width < 520px;
     callback compact-changed(bool);
     changed compact => { root.compact-changed(root.compact); }
     in property <string> period;
@@ -129,6 +154,8 @@ export component DayWindow inherits Window {
     in property <string> ev-people;
     in property <bool> ev-repeat;
     in property <bool> ev-locked;
+    // The event's note (shown on the phone's details page).
+    in property <string> ev-note;
     callback ev-act(string, length, length);
 
     // Month.
@@ -251,8 +278,11 @@ export component DayWindow inherits Window {
     property <duration> fade: Motion.pop;
     // The month cell under the pointer (the cells have no pointer area).
     property <int> hover-cell: min(5, max(0, floor(mta.mouse-y / month-page.ch))) * 7 + min(6, max(0, floor(mta.mouse-x / month-page.cw)));
-    init => { Motion.on = root.motion; }
+    init => { Motion.on = root.motion; Phone.on = root.mobile; }
     changed motion => { Motion.on = root.motion; }
+    changed mobile => { Phone.on = root.mobile; }
+    // Phone: the calendar panel is the drawer's.
+    changed cals-open => { if (root.mobile && root.cals-open) { root.cals-open = false; root.drawer-open = true; } }
     public function focus-keys() { keys.focus(); }
     public function focus-quick() { quick-field.focus(); }
     public function focus-qc() { qc-field.focus(); }
@@ -278,7 +308,8 @@ export component DayWindow inherits Window {
     function dismiss-popups() {
         if (root.qc-open) { root.qc-act("close"); }
         if (root.ev-open) { root.ev-act("close", 0, 0); }
-        if (root.menu-open || root.popup-open || root.glass-open || root.day-open || root.dp-open || root.tk-open) {
+        if (root.menu-open || root.popup-open || root.glass-open || root.day-open || root.dp-open || root.tk-open || root.drawer-open) {
+            root.drawer-open = false;
             root.menu-open = false;
             root.popup-open = false;
             root.glass-open = false;
@@ -314,13 +345,34 @@ export component DayWindow inherits Window {
 
     glass := GlassPanel {
         tint: root.tint;
-        glass-alpha: root.glass-alpha;
-        fullscreen: root.fullscreen;
+        glass-alpha: root.mobile ? 1 : root.glass-alpha;
+        fullscreen: root.fullscreen || root.mobile;
         flattened => { root.fullscreen-go(); }
 
         keys := FocusScope {
             opacity: glass.veil;
+            y: root.inset-top;
+            height: parent.height - root.inset-top - root.inset-bottom;
             capture-key-pressed(e) => {
+                // Android's Back: the top thing closes, one at a time; with
+                // nothing open the app goes (MOBILE-DESIGN §8.2).
+                if (root.mobile && e.text == Key.Back) {
+                    if (root.confirm-id != "") { root.confirm-chose(false); keys.focus(); return accept; }
+                    if (root.popup-open) { root.popup-open = false; root.refocus(); return accept; }
+                    if (root.tk-open) { root.tk-key("cancel"); root.refocus(); return accept; }
+                    if (root.dp-open) { root.dp-open = false; root.refocus(); return accept; }
+                    if (root.glass-open) { root.glass-open = false; keys.focus(); return accept; }
+                    if (root.drawer-open) { root.drawer-open = false; keys.focus(); return accept; }
+                    if (root.qc-open) { root.qc-act("close"); keys.focus(); return accept; }
+                    if (root.sheet-open) { root.sheet-act(root.s-scope ? "scope-cancel" : "close"); return accept; }
+                    if (root.ev-open) { root.ev-act("close", 0, 0); keys.focus(); return accept; }
+                    if (root.day-open) { root.day-open = false; keys.focus(); return accept; }
+                    if (root.quick-open) { root.quick-done(false); keys.focus(); return accept; }
+                    if (root.page != "") { root.page = ""; keys.focus(); return accept; }
+                    if (root.moving) { root.key("move-cancel"); keys.focus(); return accept; }
+                    if (!keys.has-focus) { keys.focus(); return accept; }
+                    return reject;
+                }
                 if (e.modifiers.alt && !e.modifiers.control && e.text.to-lowercase() == "d") { root.key("look"); return accept; }
                 // Full screen from anywhere, the sheet too (agy #11).
                 if (e.text == Key.F11) { root.header("fullscreen"); return accept; }
@@ -407,8 +459,81 @@ export component DayWindow inherits Window {
                 padding-bottom: 10px;
                 spacing: 6px;
 
+                // Phone: ☰ (or ← on a page) · the month ▾ (a date picker) · sync · today.
+                if root.mobile: HorizontalLayout {
+                    height: 48px;
+                    spacing: 4px;
+                    HeadButton {
+                        icon: root.page != "" ? Icons.back : Icons.menu;
+                        spoken: root.page != "" ? @tr("Back") : UiTxt.menu;
+                        accent: root.tint.accent;
+                        clicked => {
+                            if (root.page != "") {
+                                root.page = "";
+                            } else {
+                                let open = !root.drawer-open;
+                                root.dismiss-popups();
+                                root.drawer-open = open;
+                            }
+                            keys.focus();
+                        }
+                    }
+                    Rectangle {
+                        horizontal-stretch: 1;
+                        accessible-role: button;
+                        accessible-label: root.page == "" ? root.period + ", " + @tr("Go to a date") : "";
+                        accessible-action-default => { if (root.page == "") { root.dismiss-popups(); root.header("goto"); } }
+                        border-radius: 22px;
+                        background: mpa.pressed && root.page == "" ? Look.fg.with-alpha(0.12) : transparent;
+                        animate background { duration: Motion.press; }
+                        HorizontalLayout {
+                            padding-left: 8px;
+                            spacing: 4px;
+                            Text {
+                                text: root.page == "settings" ? @tr("Settings") : root.page == "trash" ? @tr("Trash") : root.page == "help" ? @tr("Help") : root.period;
+                                font-size: 17px;
+                                font-weight: 600;
+                                color: Look.fg;
+                                vertical-alignment: center;
+                                overflow: elide;
+                            }
+                            if root.page == "": VerticalLayout {
+                                alignment: center;
+                                Icon {
+                                    width: 18px;
+                                    height: 18px;
+                                    d: Icons.dropdown;
+                                    fill: Look.fg.with-alpha(0.7);
+                                    transform-rotation: root.dp-open ? 180deg : 0deg;
+                                    animate transform-rotation { duration: Motion.pop; easing: Ease.out; }
+                                }
+                            }
+                            Rectangle { horizontal-stretch: 1; }
+                        }
+                        mpa := TouchArea { clicked => { if (root.page == "") { let open = !root.dp-open; root.dismiss-popups(); if (open) { root.header("goto"); } } } }
+                    }
+                    if root.page == "" && root.sync-state != 0: HeadButton {
+                        icon: Icons.refresh;
+                        spoken: root.sync-note;
+                        accent: root.tint.accent;
+                        clicked => { root.dismiss-popups(); root.header("sync"); }
+                    }
+                    if root.page == "": HeadButton {
+                        icon: Icons.search;
+                        spoken: @tr("Search");
+                        accent: root.tint.accent;
+                        clicked => { root.dismiss-popups(); root.key("search"); }
+                    }
+                    if root.page == "": HeadButton {
+                        text: @tr("Today");
+                        spoken: @tr("Today");
+                        accent: root.tint.accent;
+                        clicked => { root.dismiss-popups(); root.header("today"); }
+                    }
+                }
+
                 // ≡ · title · + · colour · pin · – · ×
-                HorizontalLayout {
+                if !root.mobile: HorizontalLayout {
                     height: 30px;
                     spacing: 6px;
                     padding-left: 2px;
@@ -508,7 +633,7 @@ export component DayWindow inherits Window {
                 }
 
                 // ‹ 오늘 › · the period · 월 목록 · 캘린더
-                if root.page == "": HorizontalLayout {
+                if root.page == "" && !root.mobile: HorizontalLayout {
                     height: 30px;
                     spacing: 6px;
                     HeadButton { icon: DayIcons.left; spoken: @tr("Previous") + " (K)"; accent: root.tint.accent; clicked => { root.dismiss-popups(); root.header("prev"); } }
@@ -599,9 +724,24 @@ export component DayWindow inherits Window {
                     }
                 }
 
-                // The views and pages.
-                Rectangle {
+                // The views and pages. Phone: a sideways swipe on the month or
+                // the hours goes to the next or previous period; the view
+                // follows the finger a little.
+                view-swipe := SwipeGestureHandler {
                     vertical-stretch: 1;
+                    enabled: root.mobile && root.page == "" && root.view != "list" && !root.moving && !root.sheet-open && !root.drawer-open;
+                    handle-swipe-left: true;
+                    handle-swipe-right: true;
+                    out property <length> drag: max(-self.width, min(self.width, self.current-position.x - self.pressed-position.x));
+                    swiped => {
+                        if (Math.abs(self.drag) > self.width * 0.18) {
+                            root.dismiss-popups();
+                            root.header(self.drag < 0 ? "next" : "prev");
+                        }
+                    }
+                Rectangle {
+                    width: parent.width;
+                    height: parent.height;
                     clip: true;
 
                     // -------------------------------------------- month
@@ -647,7 +787,7 @@ export component DayWindow inherits Window {
                             height: 6 * month-page.ch;
                             clip: true;
                             Rectangle {
-                                x: root.slide-x;
+                                x: view-swipe.swiping ? view-swipe.drag / 3 : root.slide-x;
                                 animate x { duration: root.snap ? 0ms : Motion.move; easing: Ease.out; }
                                 opacity: root.slide-o;
                                 animate opacity { duration: root.snap ? 0ms : Motion.pop; easing: Ease.out; }
@@ -671,7 +811,18 @@ export component DayWindow inherits Window {
                             // One pointer area over the cells (a drag outlives
                             // the cells' redraw): click, drag, right click.
                             mta := TouchArea {
+                                property <int> at: min(5, max(0, floor(self.mouse-y / month-page.ch))) * 7 + min(6, max(0, floor(self.mouse-x / month-page.cw)));
+                                property <bool> held;
+                                // Phone: a tap opens the day's list, a long press its menu.
+                                Timer {
+                                    interval: 600ms;
+                                    running: root.mobile && parent.pressed && !parent.held;
+                                    triggered => { parent.held = true; root.cell-menu(parent.at, parent.mouse-x, parent.mouse-y + 26px); }
+                                }
+                                clicked => { if (root.mobile && !self.held) { keys.focus(); root.cell-pressed(self.at, self.mouse-x, self.mouse-y + 26px); } }
                                 pointer-event(e) => {
+                                    if (e.kind == PointerEventKind.down) { self.held = false; }
+                                    if (root.mobile) { return; }
                                     if (e.kind == PointerEventKind.down && e.button == PointerEventButton.right) {
                                         root.cell-menu(min(5, floor(self.mouse-y / month-page.ch)) * 7 + min(6, floor(self.mouse-x / month-page.cw)), self.mouse-x, self.mouse-y + 26px);
                                     }
@@ -712,7 +863,7 @@ export component DayWindow inherits Window {
                             background: Look.plate;
                             clip: true;
                             Rectangle {
-                                x: root.slide-x;
+                                x: view-swipe.swiping ? view-swipe.drag / 3 : root.slide-x;
                                 animate x { duration: root.snap ? 0ms : Motion.move; easing: Ease.out; }
                                 opacity: root.slide-o;
                                 animate opacity { duration: root.snap ? 0ms : Motion.pop; easing: Ease.out; }
@@ -759,6 +910,8 @@ export component DayWindow inherits Window {
                             content-y <=> root.list-scroll;
                             VerticalLayout {
                                 spacing: 2px;
+                                // Phone: the last row clears the + button.
+                                padding-bottom: root.mobile ? 88px : 0px;
                                 for r in root.rows: RowView {
                                     r: r;
                                     accent: root.tint.accent;
@@ -776,7 +929,7 @@ export component DayWindow inherits Window {
                             animate opacity { duration: Motion.pop; }
                             visible: self.opacity > 0.01;
                             Text { text: root.list-empty; font-size: 13px; color: Look.fg.with-alpha(0.55); horizontal-alignment: center; }
-                            HorizontalLayout { alignment: center; SheetButton { text: "+ " + @tr("New event"); accent: root.tint.accent; clicked => { root.header("add"); } } }
+                            if !root.mobile: HorizontalLayout { alignment: center; SheetButton { text: "+ " + @tr("New event"); accent: root.tint.accent; clicked => { root.header("add"); } } }
                         }
                     }
 
@@ -807,7 +960,7 @@ export component DayWindow inherits Window {
                     // The calendar panel slides in from the right.
                     cal-panel := Rectangle {
                         width: min(250px, parent.width - 40px);
-                        x: root.cals-open && root.page == "" ? parent.width - self.width : parent.width + 8px;
+                        x: root.cals-open && root.page == "" && !root.mobile ? parent.width - self.width : parent.width + 8px;
                         animate x { duration: Motion.move; easing: Ease.both; }
                         visible: self.x < parent.width;
                         border-radius: 14px;
@@ -839,19 +992,22 @@ export component DayWindow inherits Window {
                         }
                     }
                 }
+                }
             }
 
             // The day pop-up (28 px rows), beside the picked cell.
-            if root.day-open: TouchArea { y: 40px; height: parent.height - 40px; clicked => { root.day-open = false; keys.focus(); } }
+            if root.day-open: TouchArea { y: root.mobile ? 0px : 40px; height: parent.height - self.y; clicked => { root.day-open = false; keys.focus(); } }
             day-pop := Rectangle {
                 property <bool> shown: root.day-open && root.page == "";
                 property <int> pc: mod(max(0, root.day-cell), 7);
                 property <int> pr: floor(max(0, root.day-cell) / 7);
                 property <length> cw: (root.width - 16px) / 7;
-                width: min(300px, root.width - 24px);
-                height: min(root.height - 120px, dl.preferred-height + 16px);
-                x: max(12px, min(root.width - self.width - 12px, 8px + (pc + 1) * cw + 4px - (pc > 3 ? self.width + cw + 8px : 0px)));
-                y: max(80px, min(root.height - self.height - 12px, 110px + pr * (root.height - 140px) / 6));
+                // Phone: a sheet from the bottom, as wide as the screen.
+                width: root.mobile ? root.width - 16px : min(300px, root.width - 24px);
+                height: root.mobile ? min(root.area-h * 0.62, dl.preferred-height + 16px) : min(root.height - 120px, dl.preferred-height + 16px);
+                x: root.mobile ? 8px : max(12px, min(root.width - self.width - 12px, 8px + (pc + 1) * cw + 4px - (pc > 3 ? self.width + cw + 8px : 0px)));
+                y: root.mobile ? root.area-h - self.height - 8px + (shown ? 0px : 24px) * Motion.shift : max(80px, min(root.height - self.height - 12px, 110px + pr * (root.height - 140px) / 6));
+                animate y { duration: Motion.move; easing: Ease.out; }
                 opacity: shown ? 1 : 0;
                 animate opacity { duration: Motion.pop; easing: Ease.out; }
                 visible: self.opacity > 0.01;
@@ -872,7 +1028,7 @@ export component DayWindow inherits Window {
                         y: (day-pop.shown ? 0px : -6px) * Motion.shift;
                         animate y { duration: Motion.pop; easing: Ease.out; }
                         spacing: 2px;
-                        Text { height: 26px; text: root.day-title; font-size: 13px; font-weight: 700; color: Look.fg; vertical-alignment: center; }
+                        Text { height: root.mobile ? 36px : 26px; text: root.day-title; font-size: 13px; font-weight: 700; color: Look.fg; vertical-alignment: center; }
                         for r in root.day-rows: RowView {
                             r: r;
                             accent: root.tint.accent;
@@ -978,28 +1134,36 @@ export component DayWindow inherits Window {
                 }
             }
             // An event's details (M3): edit, trash, its menu, close.
+            // Phone: the details are a page of their own (Google Calendar's
+            // event screen): ← · edit · duplicate · trash · more.
             evc := PopCard {
                 shown: root.ev-open && root.page == "";
                 top: root.tint.top;
                 note: root.tint.note;
-                width: min(320px, root.width - 24px);
-                height: evl.preferred-height + 20px;
-                x: max(8px, min(root.width - self.width - 8px, root.ev-x));
-                y: max(44px, min(root.height - self.height - 8px, root.ev-y));
+                width: root.mobile ? root.width : min(320px, root.width - 24px);
+                height: root.mobile ? root.area-h : evl.preferred-height + 20px;
+                x: root.mobile ? 0px : max(8px, min(root.width - self.width - 8px, root.ev-x));
+                y: root.mobile ? (root.ev-open ? 0px : 24px) * Motion.shift : max(44px, min(root.height - self.height - 8px, root.ev-y));
+                animate y { duration: Motion.move; easing: Ease.out; }
+                border-radius: root.mobile ? 0px : 14px;
+                border-width: root.mobile ? 0px : 1px;
                 evl := VerticalLayout {
-                    height: self.preferred-height;
-                    x: 10px;
+                    height: root.mobile ? parent.height - 16px : self.preferred-height;
+                    x: root.mobile ? 12px : 10px;
                     y: 8px;
-                    width: parent.width - 20px;
-                    spacing: 6px;
+                    width: parent.width - (root.mobile ? 24px : 20px);
+                    spacing: root.mobile ? 12px : 6px;
                     HorizontalLayout {
-                        height: 32px;
+                        height: root.mobile ? 48px : 32px;
                         spacing: 2px;
-                        alignment: end;
+                        alignment: root.mobile ? LayoutAlignment.stretch : LayoutAlignment.end;
+                        if root.mobile: CardButton { icon: Icons.back; spoken: @tr("Back"); clicked => { root.ev-act("close", 0, 0); keys.focus(); } }
+                        if root.mobile: Rectangle { horizontal-stretch: 1; }
                         if !root.ev-locked: CardButton { icon: DayIcons.edit; spoken: @tr("Edit") + " (E)"; clicked => { root.ev-act("edit", 0, 0); } }
+                        if root.mobile: CardButton { icon: Icons.copy; spoken: @tr("Duplicate"); clicked => { root.ev-act("duplicate", 0, 0); } }
                         CardButton { icon: Icons.delete; danger: true; spoken: @tr("To the trash") + " (Delete)"; clicked => { root.ev-act("delete", 0, 0); } }
                         mb := CardButton { icon: DayIcons.more; spoken: @tr("More") + " (O)"; clicked => { root.ev-act("menu", self.absolute-position.x, self.absolute-position.y + self.height); } }
-                        CardButton { icon: Icons.close; spoken: UiTxt.close + " (Esc)"; clicked => { root.ev-act("close", 0, 0); keys.focus(); } }
+                        if !root.mobile: CardButton { icon: Icons.close; spoken: UiTxt.close + " (Esc)"; clicked => { root.ev-act("close", 0, 0); keys.focus(); } }
                     }
                     HorizontalLayout {
                         spacing: 10px;
@@ -1026,6 +1190,13 @@ export component DayWindow inherits Window {
                         VerticalLayout { alignment: center; Icon { width: 14px; height: 14px; d: DayIcons.cals; fill: Look.fg.with-alpha(0.6); } }
                         Text { horizontal-stretch: 1; text: root.ev-cal; font-size: 12px; color: Look.fg.with-alpha(0.8); vertical-alignment: center; }
                     }
+                    // Phone: the note too (the page has the room); it scrolls.
+                    if root.mobile && root.ev-note != "": Flickable {
+                        vertical-stretch: 1;
+                        content-height: evn.preferred-height;
+                        evn := Text { width: parent.width; text: root.ev-note; font-size: 13px; color: Look.fg.with-alpha(0.9); wrap: word-wrap; }
+                    }
+                    if root.mobile: Rectangle { vertical-stretch: 1; }
                     Rectangle { height: 2px; }
                 }
             }
@@ -1033,28 +1204,103 @@ export component DayWindow inherits Window {
             // Moving with V: a band says how to finish (under the header,
             // clear of the toasts).
             Rectangle {
-                y: 86px;
+                y: root.mobile ? 60px : 86px;
                 x: (root.width - self.width) / 2;
-                width: mt.preferred-width + 28px;
-                height: 32px;
+                width: min(root.width - 16px, mt.preferred-width + 28px);
+                height: root.mobile ? mt.preferred-height + 16px : 32px;
                 border-radius: 16px;
                 background: root.tint.accent.with-alpha(0.85);
                 opacity: root.moving ? 1 : 0;
                 animate opacity { duration: Motion.pop; }
                 visible: self.opacity > 0.01;
-                mt := Text { text: root.moving-text; color: Look.on-solid; font-size: 12px; horizontal-alignment: center; vertical-alignment: center; }
+                mt := Text { width: parent.width - 20px; text: root.moving-text; color: Look.on-solid; font-size: 12px; horizontal-alignment: center; vertical-alignment: center; wrap: root.mobile ? word-wrap : no-wrap; }
+            }
+
+            // ------------------------------------------- phone: + and ☰
+            // The + button (Google Calendar's): a new event on the picked day.
+            if root.mobile: Rectangle {
+                property <bool> shown: root.page == "" && !root.sheet-open && !root.ev-open && !root.drawer-open && !root.moving && !root.quick-open;
+                width: 56px;
+                height: 56px;
+                x: parent.width - self.width - 16px;
+                y: parent.height - self.height - 16px + (shown ? 0px : 24px) * Motion.shift;
+                animate y { duration: Motion.move; easing: Ease.out; }
+                opacity: shown ? 1 : 0;
+                animate opacity { duration: Motion.pop; }
+                visible: self.opacity > 0.01;
+                border-radius: 18px;
+                background: fab.pressed ? root.tint.accent.darker(0.15) : root.tint.accent;
+                animate background { duration: Motion.press; }
+                drop-shadow-blur: 10px;
+                drop-shadow-color: Look.light ? #00000033 : #00000066;
+                accessible-role: button;
+                accessible-label: @tr("New event");
+                accessible-action-default => { root.dismiss-popups(); root.header("add"); }
+                Icon { x: 16px; y: 16px; width: 24px; height: 24px; d: Icons.add; fill: Look.on-solid; }
+                fab := TouchArea { enabled: parent.shown; clicked => { root.dismiss-popups(); root.header("add"); } }
+            }
+
+            // The drawer: views, calendars, the pages. A press beside it closes it.
+            Scrim { shown: root.drawer-open; clicked => { root.drawer-open = false; keys.focus(); } }
+            if root.mobile: Rectangle {
+                width: min(320px, root.width - 56px);
+                height: parent.height;
+                x: root.drawer-open ? 0px : -self.width - 12px;
+                animate x { duration: Motion.move; easing: Ease.out; }
+                visible: self.x > -self.width - 12px;
+                background: Look.paper(root.tint.top, root.tint.note).with-alpha(0.99);
+                border-width: 1px;
+                border-color: Look.edge;
+                drop-shadow-blur: 18px;
+                drop-shadow-color: Look.light ? #00000033 : #00000066;
+                TouchArea {}
+                Flickable {
+                    content-height: drl.preferred-height;
+                    drl := VerticalLayout {
+                        padding: 8px;
+                        padding-top: 12px;
+                        spacing: 2px;
+                        HorizontalLayout { height: 44px; padding-left: 16px; Text { text: "Glasslet Day"; font-size: 18px; font-weight: 600; color: Look.fg; vertical-alignment: center; } }
+                        DrawerItem { icon: DayIcons.agenda; text: @tr("Schedule"); active: root.view == "list"; accent: root.tint.accent; clicked => { root.drawer-open = false; root.header("list"); } }
+                        DrawerItem { icon: DayIcons.today; text: @tr("1 day"); active: root.view == "day"; accent: root.tint.accent; clicked => { root.drawer-open = false; root.header("day"); } }
+                        DrawerItem { icon: DayIcons.today; text: @tr("3 days"); active: root.view == "4day"; accent: root.tint.accent; clicked => { root.drawer-open = false; root.header("4day"); } }
+                        DrawerItem { icon: DayIcons.today; text: @tr("Week"); active: root.view == "week"; accent: root.tint.accent; clicked => { root.drawer-open = false; root.header("week"); } }
+                        DrawerItem { icon: DayIcons.month; text: @tr("Month"); active: root.view == "month"; accent: root.tint.accent; clicked => { root.drawer-open = false; root.header("month"); } }
+                        Rectangle { height: 9px; Rectangle { y: 4px; height: 1px; background: Look.fg.with-alpha(0.12); } }
+                        HorizontalLayout {
+                            height: 44px;
+                            padding-left: 16px;
+                            Text { horizontal-stretch: 1; text: @tr("Calendars"); font-size: 12px; font-weight: 700; color: Look.fg.with-alpha(0.7); vertical-alignment: center; }
+                            HeadButton { icon: Icons.add; spoken: @tr("New calendar"); accent: root.tint.accent; clicked => { root.cal-act("add", ""); } }
+                        }
+                        for c[i] in root.cal-rows: CalRowView {
+                            c: c;
+                            toggle => { root.cal-act("toggle", c.id); }
+                            menu(x, y) => { root.cal-act("menu:" + (self.absolute-position.x + x) / 1px + ":" + (self.absolute-position.y + y) / 1px, c.id); }
+                        }
+                        CalRowView { c: { id: "!holidays", name: @tr("Holidays"), accent: Look.danger-ink, shown: root.show-holidays, count: 0 }; toggle => { root.cal-act("toggle", "!holidays"); } }
+                        Rectangle { height: 9px; Rectangle { y: 4px; height: 1px; background: Look.fg.with-alpha(0.12); } }
+                        DrawerItem { icon: Icons.add; text: @tr("Quick add"); accent: root.tint.accent; clicked => { root.drawer-open = false; root.menu-pick("quick"); } }
+                        DrawerItem { icon: Icons.refresh; text: @tr("Sync now"); accent: root.tint.accent; clicked => { root.drawer-open = false; root.menu-pick("sync"); } }
+                        DrawerItem { icon: Icons.palette; text: @tr("Color"); accent: root.tint.accent; clicked => { root.drawer-open = false; root.glass-open = true; } }
+                        DrawerItem { icon: Icons.delete; text: @tr("Trash"); accent: root.tint.accent; clicked => { root.drawer-open = false; root.menu-pick("trash"); } }
+                        DrawerItem { icon: Icons.settings; text: @tr("Settings"); accent: root.tint.accent; clicked => { root.drawer-open = false; root.menu-pick("settings"); } }
+                        DrawerItem { icon: Icons.help; text: @tr("Help"); accent: root.tint.accent; clicked => { root.drawer-open = false; root.menu-pick("help"); } }
+                    }
+                }
             }
 
             // ------------------------------------------------ the sheet
             Scrim { shown: root.sheet-open; clicked => { root.sheet-act("close"); } }
+            // Phone: the whole screen (Google Calendar's editor).
             sheet := Rectangle {
-                width: root.compact ? root.width - 16px : min(380px, root.width - 60px);
-                height: root.height - 16px;
-                y: 8px;
-                x: root.sheet-open ? root.width - self.width - 8px : root.width + 12px;
+                width: root.mobile ? root.width : root.compact ? root.width - 16px : min(380px, root.width - 60px);
+                height: root.mobile ? root.area-h : root.height - 16px;
+                y: root.mobile ? 0px : 8px;
+                x: root.sheet-open ? (root.mobile ? 0px : root.width - self.width - 8px) : root.width + 12px;
                 animate x { duration: Motion.move; easing: Ease.out; }
                 visible: self.x < root.width;
-                border-radius: 18px;
+                border-radius: root.mobile ? 0px : 18px;
                 background: Look.paper(root.tint.top, root.tint.note).with-alpha(0.985);
                 border-width: 1px;
                 border-color: Look.edge;
@@ -1076,15 +1322,16 @@ export component DayWindow inherits Window {
                 VerticalLayout {
                     padding: 10px;
                     spacing: 8px;
-                    // Heading row: title · state · ×.
+                    // Heading row: title · state · ×. Phone: ← first, then the same.
                     HorizontalLayout {
-                        height: 28px;
+                        height: root.mobile ? 48px : 28px;
                         spacing: 6px;
+                        if root.mobile: CardButton { icon: Icons.back; spoken: @tr("Back"); clicked => { root.sheet-act(root.s-scope ? "scope-cancel" : "close"); } }
                         Text { text: root.sheet-heading; font-size: 13px; font-weight: 700; color: Look.fg.with-alpha(0.75); vertical-alignment: center; }
                         Text { horizontal-stretch: 1; text: root.s-state; font-size: 11px; color: root.s-unsaved ? Look.danger-ink : Look.fg.with-alpha(0.5); vertical-alignment: center; horizontal-alignment: right; animate color { duration: Motion.hover; } }
                         if root.s-unsaved: SheetButton { text: @tr("Try again"); accent: root.tint.accent; clicked => { root.sheet-act("retry"); } }
                         if root.s-is-new: SheetButton { text: @tr("Create") + " ↵"; strong: true; accent: root.tint.accent; clicked => { root.sheet-act("create"); } }
-                        WindowButton {
+                        if !root.mobile: WindowButton {
                             spoken: UiTxt.close + " (Esc)";
                             accent: root.tint.accent;
                             clicked => { root.sheet-act("close"); }
@@ -1093,7 +1340,7 @@ export component DayWindow inherits Window {
                     }
                     // The scope row of a repeat (§5): this one (Enter) or all.
                     Rectangle {
-                        height: root.s-scope ? 76px : 0px;
+                        height: root.s-scope ? (root.mobile ? 92px : 76px) : 0px;
                         animate height { duration: Motion.pop; easing: Ease.out; }
                         clip: true;
                         opacity: root.s-scope ? 1 : 0;
@@ -1114,7 +1361,7 @@ export component DayWindow inherits Window {
                     }
                     // Changed outside while open.
                     if root.s-conflict: Rectangle {
-                        height: 64px;
+                        height: root.mobile ? 80px : 64px;
                         border-radius: 12px;
                         background: Look.danger-ink.with-alpha(0.15);
                         VerticalLayout {
@@ -1132,7 +1379,8 @@ export component DayWindow inherits Window {
                         vertical-stretch: 1;
                         content-height: sc.preferred-height;
                         sc := VerticalLayout {
-                            spacing: 8px;
+                            spacing: root.mobile ? 10px : 8px;
+                            padding-bottom: root.mobile ? 24px : 0px;
                             s-title-field := SheetField {
                                 text <=> root.s-title;
                                 placeholder: @tr("Title");
@@ -1140,7 +1388,7 @@ export component DayWindow inherits Window {
                                 done => { root.sheet-act(root.s-scope ? "scope-this" : root.s-is-new ? "create" : "close"); }
                             }
                             HorizontalLayout {
-                                height: 32px;
+                                height: root.mobile ? 48px : 32px;
                                 spacing: 8px;
                                 Text { horizontal-stretch: 1; text: @tr("All day"); font-size: 13px; color: Look.fg; vertical-alignment: center; }
                                 VerticalLayout { alignment: center; Switch { on: root.s-all-day; accent: root.tint.accent; spoken: @tr("All day"); toggled => { root.sheet-act("all-day"); } } }
@@ -1157,11 +1405,17 @@ export component DayWindow inherits Window {
                             }
                             if !root.s-all-day: HorizontalLayout {
                                 spacing: 6px;
-                                for c in root.s-lengths: Chip { text: c.label; on: c.on; accent: root.tint.accent; clicked => { root.sheet-act("len:" + c.id); } }
+                                for c in root.s-lengths: TapChip { text: c.label; on: c.on; accent: root.tint.accent; clicked => { root.sheet-act("len:" + c.id); } }
                             }
-                            if root.s-cals.length > 1: HorizontalLayout {
+                            // Many calendars scroll sideways on a phone.
+                            if root.s-cals.length > 1: Flickable {
+                                height: scrow.preferred-height;
+                                content-width: max(self.width, scrow.preferred-width);
+                                scrow := HorizontalLayout {
                                 spacing: 6px;
-                                for c in root.s-cals: Chip { text: c.label; on: c.on; accent: c.accent; clicked => { root.sheet-act("cal:" + c.id); } }
+                                alignment: start;
+                                for c in root.s-cals: TapChip { text: c.label; on: c.on; accent: c.accent; clicked => { root.sheet-act("cal:" + c.id); } }
+                                }
                             }
                             SheetRow { icon: DayIcons.repeat; label: @tr("Repeat"); value: root.s-repeat; enabled: !root.s-repeat-locked; clicked => { root.sheet-act("repeat"); } }
                             VerticalLayout {
@@ -1173,7 +1427,7 @@ export component DayWindow inherits Window {
                                 }
                                 HorizontalLayout {
                                     spacing: 6px;
-                                    for c in root.s-reminds: Chip { text: c.label; on: c.on; accent: root.tint.accent; clicked => { root.sheet-act("remind:" + c.id); } }
+                                    for c in root.s-reminds: TapChip { text: c.label; on: c.on; accent: root.tint.accent; clicked => { root.sheet-act("remind:" + c.id); } }
                                 }
                                 if root.s-remind-note != "": HorizontalLayout {
                                     spacing: 6px;
@@ -1181,8 +1435,9 @@ export component DayWindow inherits Window {
                                     SheetButton { text: @tr("Start Clock"); accent: root.tint.accent; clicked => { root.sheet-act("start-clock"); } }
                                 }
                             }
-                            SheetButton { text: root.s-more ? @tr("Less") : @tr("More"); accent: root.tint.accent; clicked => { root.s-more = !root.s-more; } }
-                            if root.s-more: VerticalLayout {
+                            // Phone: every field shows (the screen scrolls).
+                            if !root.mobile: SheetButton { text: root.s-more ? @tr("Less") : @tr("More"); accent: root.tint.accent; clicked => { root.s-more = !root.s-more; } }
+                            if root.s-more || root.mobile: VerticalLayout {
                                 spacing: 8px;
                                 SheetField { icon: DayIcons.place; text <=> root.s-place; placeholder: @tr("Place"); edited(t) => { root.sheet-edit("place", t); } }
                                 SheetField { multi: true; text <=> root.s-note; placeholder: @tr("Note"); edited(t) => { root.sheet-edit("note", t); } }
@@ -1202,9 +1457,12 @@ export component DayWindow inherits Window {
 
             // The date picker and the time keypad.
             if root.dp-open || root.tk-open: TouchArea { clicked => { root.dp-open = false; root.tk-open = false; root.refocus(); } }
+            // Phone: finger-sized days; for the month title it drops down
+            // under the bar (Google Calendar's month picker).
             dp := DatePicker {
+                cell: root.mobile ? 46px : 34px;
                 x: (root.width - self.width) / 2;
-                y: max(44px, (root.height - self.height) / 2) + (root.dp-open ? 0px : -6px) * Motion.shift;
+                y: (root.mobile ? (root.sheet-open ? max(52px, (root.area-h - self.height) / 2) : 52px) : max(44px, (root.height - self.height) / 2)) + (root.dp-open ? 0px : -6px) * Motion.shift;
                 animate y { duration: Motion.pop; easing: Ease.out; }
                 opacity: root.dp-open ? 1 : 0;
                 animate opacity { duration: Motion.pop; easing: Ease.out; }
@@ -1221,16 +1479,16 @@ export component DayWindow inherits Window {
                 act(a) => { root.dp-act(a); }
             }
             tk := Rectangle {
-                width: 240px;
+                width: root.mobile ? min(root.width - 32px, 320px) : 240px;
                 height: tkl.preferred-height + 20px;
                 x: (root.width - self.width) / 2;
-                y: max(44px, (root.height - self.height) / 2) + (root.tk-open ? 0px : -6px) * Motion.shift;
+                y: max(44px, ((root.mobile ? root.area-h : root.height) - self.height) / 2) + (root.tk-open ? 0px : -6px) * Motion.shift;
                 animate y { duration: Motion.pop; easing: Ease.out; }
                 opacity: root.tk-open ? 1 : 0;
                 animate opacity { duration: Motion.pop; easing: Ease.out; }
                 visible: self.opacity > 0.01;
                 border-radius: 14px;
-                background: Look.light ? #ffffff.with-alpha(0.97) : #1c1c24.with-alpha(0.96);
+                background: Look.paper(root.tint.top, root.tint.note).with-alpha(0.98);
                 border-width: 1px;
                 border-color: Look.edge;
                 drop-shadow-blur: 14px;
@@ -1256,7 +1514,7 @@ export component DayWindow inherits Window {
                     HorizontalLayout {
                         spacing: 6px;
                         SheetButton { horizontal-stretch: 1; text: @tr("Cancel"); accent: root.tint.accent; clicked => { root.tk-key("cancel"); } }
-                        SheetButton { horizontal-stretch: 1; text: "OK ↵"; strong: true; accent: root.tint.accent; clicked => { root.tk-key("ok"); } }
+                        SheetButton { horizontal-stretch: 1; text: root.mobile ? "OK" : "OK ↵"; strong: true; accent: root.tint.accent; clicked => { root.tk-key("ok"); } }
                     }
                 }
             }
@@ -1265,15 +1523,15 @@ export component DayWindow inherits Window {
                 fade: root.fade;
                 toasts: root.toasts;
                 area-width: root.width;
-                area-height: root.height;
+                area-height: root.area-h;
                 at-bottom: true;
                 action(id, a) => { root.toast-action(id, a); }
             }
 
-            if root.glass-open: TouchArea { y: 40px; height: parent.height - 40px; clicked => { root.glass-open = false; keys.focus(); } }
+            if root.glass-open: TouchArea { y: root.mobile ? 0px : 40px; height: parent.height - self.y; clicked => { root.glass-open = false; keys.focus(); } }
             ColourBar {
                 x: parent.width - self.width - 8px;
-                at-y: 42px;
+                at-y: root.mobile ? 52px : 42px;
                 tint: root.tint;
                 fade: root.fade;
                 open: root.glass-open;
@@ -1321,9 +1579,10 @@ export component DayWindow inherits Window {
                 open: root.popup-open;
                 items: root.popup-items;
                 at-x: root.popup-x;
-                at-y: root.popup-y;
+                // Window points from Rust; the content starts under the status bar.
+                at-y: root.popup-y - root.inset-top;
                 area-width: root.width;
-                area-height: root.height;
+                area-height: root.area-h;
                 chose(id) => { root.popup-open = false; root.refocus(); root.popup-chose(id); }
                 dismiss => { root.popup-open = false; root.refocus(); }
             }

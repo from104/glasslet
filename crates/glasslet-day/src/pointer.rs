@@ -612,6 +612,23 @@ pub fn open_quick_card(app: &Shared, start: Moment, end: Moment, x: f32, y: f32)
 }
 
 /// `C`: the card at the picked day and slot (all-day without a slot).
+/// The phone's + (and a tap on empty hours): the full editor at once, at
+/// the picked slot, else the next whole hour of the picked day (Google
+/// Calendar's new event).
+pub fn new_event_sheet(app: &Shared) {
+    let (day, slot, grid, minutes) = {
+        let a = app.borrow();
+        (a.cursor, a.slot_shown.then_some(a.slot_min), view::is_grid(&a.settings.view), a.settings.minutes)
+    };
+    let m = match (grid, slot) {
+        (true, Some(m)) => m,
+        _ if day == view::today() => (i64::from(crate::civil_now().h) + 1).min(23) * 60,
+        _ => 9 * 60,
+    };
+    let s = Wall::new(day, (m / 60) as u8, (m % 60) as u8);
+    crate::sheet::open_new(app, Moment::At(s), Some(Moment::At(s.add_secs(minutes * 60))), "", None);
+}
+
 pub fn quick_card_on_cursor(app: &Shared) {
     let (day, slot, grid, minutes, size) = {
         let a = app.borrow();
@@ -749,12 +766,12 @@ pub fn open_event_card(app: &Shared, id: &str, x: f32, y: f32) {
     }
     close_quick_card(app);
     let Some(o) = occurrence(app, id) else { return };
-    let (cal_name, accent, people, locked) = {
+    let (cal_name, accent, people, locked, note) = {
         let a = app.borrow();
         let Ok((it, _)) = a.store.resolve(id) else { return };
         let name = a.store.cal(&it.cal).map(|c| c.name.clone()).unwrap_or_default();
         // A file of several events (an exported calendar) is not written.
-        (name, view::accent(&a.ui, &view::cal_tint(&a, &it.cal)), it.event.attendees(), it.shared_file)
+        (name, view::accent(&a.ui, &view::cal_tint(&a, &it.cal)), it.event.attendees(), it.shared_file, it.event.note.clone())
     };
     let (s, e) = shown(&o);
     let when = when_text(app, s, e);
@@ -775,6 +792,7 @@ pub fn open_event_card(app: &Shared, id: &str, x: f32, y: f32) {
     ui.set_ev_people(people.join(", ").into());
     ui.set_ev_repeat(o.recurring);
     ui.set_ev_locked(locked);
+    ui.set_ev_note(note.into());
     ui.set_ev_x(x);
     ui.set_ev_y(y);
     ui.set_ev_open(true);
@@ -801,6 +819,14 @@ pub fn ev_act(app: &Shared, act: &str, x: f32, y: f32) {
             crate::delete(app, &id, None);
         }
         "menu" => crate::event_menu(app, &id, Some((x, y + 4.0))),
+        // The phone's details page: a copy on the same day (as the menu's).
+        "duplicate" => {
+            close_event_card(app);
+            app.borrow_mut().sel = Some(id);
+            if crate::copy(app) {
+                crate::paste(app);
+            }
+        }
         _ => {
             close_event_card(app);
             app.borrow().ui.invoke_focus_keys();

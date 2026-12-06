@@ -5,6 +5,7 @@
 // at least 28 px high).
 
 import { Look, Motion, Ease } from "@glasslet-ui/shell.slint";
+import { Phone } from "parts.slint";
 
 export struct GridDay {
     label: string,
@@ -109,6 +110,10 @@ export component TimeGrid inherits Rectangle {
     function down(what: string, id: string, wx: length, wy: length) {
         root.press(what, id, wx, wy, root.absolute-position.x + root.gutter, root.absolute-position.y, root.cw, root.head-h + root.band-h);
     }
+    // Phone (Phone.on): no drags; a tap opens or makes, a long press is the
+    // menu, the hours scroll under the finger. `held`: the long press fired,
+    // so the release is not also a tap.
+    property <bool> held;
 
     // Day heads: weekday, the date (today in a disc), a holiday's name.
     for d[i] in root.days: Rectangle {
@@ -179,6 +184,7 @@ export component TimeGrid inherits Rectangle {
         bta := TouchArea {
             x: root.gutter;
             width: root.n * root.cw;
+            enabled: !Phone.on;
             pointer-event(e) => {
                 if (e.button == PointerEventButton.left && e.kind == PointerEventKind.down) { root.down("band-new", "", self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y); }
                 if (e.button == PointerEventButton.left && e.kind == PointerEventKind.up) { root.release(self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y, true); }
@@ -209,7 +215,15 @@ export component TimeGrid inherits Rectangle {
                 overflow: elide;
             }
             TouchArea {
+                Timer {
+                    interval: 600ms;
+                    running: Phone.on && parent.pressed && !root.held;
+                    triggered => { root.held = true; root.pick(b.id); root.menu(b.id, parent.absolute-position.x + parent.mouse-x, parent.absolute-position.y + parent.mouse-y); }
+                }
+                clicked => { if (Phone.on && !root.held) { root.open(b.id); } }
                 pointer-event(e) => {
+                    if (e.kind == PointerEventKind.down) { root.held = false; }
+                    if (Phone.on) { return; }
                     if (e.kind == PointerEventKind.down && e.button == PointerEventButton.right) { root.pick(b.id); root.menu(b.id, self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y); }
                     if (e.button == PointerEventButton.left && e.kind == PointerEventKind.down) { root.down(b.task ? "task" : "band-move", b.id, self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y); }
                     if (e.button == PointerEventButton.left && e.kind == PointerEventKind.up) { root.release(self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y, true); }
@@ -253,7 +267,7 @@ export component TimeGrid inherits Rectangle {
         // Shorter hours (`-`) keep the day in view (agy #18).
         changed viewport-height => { root.scroll-y = max(min(0px, root.scroll-y), min(0px, self.height - self.viewport-height)); }
         // A drag on the hours makes or moves events; the wheel still scrolls.
-        interactive: false;
+        interactive: Phone.on;
         Rectangle {
             height: 24 * root.hour-h;
             // Hour labels in the gutter.
@@ -276,7 +290,10 @@ export component TimeGrid inherits Rectangle {
             slots := TouchArea {
                 x: root.gutter;
                 width: root.n * root.cw;
+                // Phone: a tap on empty hours makes an event there (its sheet).
+                clicked => { if (Phone.on) { root.slot-open(min(root.n - 1, max(0, floor(self.mouse-x / root.cw))), min(47, max(0, floor(self.mouse-y / (root.hour-h / 2)))) * 30); } }
                 pointer-event(e) => {
+                    if (Phone.on) { return; }
                     if (e.button == PointerEventButton.left && e.kind == PointerEventKind.down) { root.down("new", "", self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y); }
                     if (e.button == PointerEventButton.left && e.kind == PointerEventKind.up) { root.release(self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y, true); }
                     if (e.kind == PointerEventKind.cancel) { root.release(0, 0, false); }
@@ -334,7 +351,15 @@ export component TimeGrid inherits Rectangle {
                 }
                 // The body moves it, the bottom 8 px change its length (M5, M6).
                 bta2 := TouchArea {
+                    Timer {
+                        interval: 600ms;
+                        running: Phone.on && parent.pressed && !root.held;
+                        triggered => { root.held = true; root.pick(b.id); root.menu(b.id, parent.absolute-position.x + parent.mouse-x, parent.absolute-position.y + parent.mouse-y); }
+                    }
+                    clicked => { if (Phone.on && !root.held) { root.open(b.id); } }
                     pointer-event(e) => {
+                        if (e.kind == PointerEventKind.down) { root.held = false; }
+                        if (Phone.on) { return; }
                         if (e.kind == PointerEventKind.down && e.button == PointerEventButton.right) { root.pick(b.id); root.menu(b.id, self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y); }
                         if (e.button == PointerEventButton.left && e.kind == PointerEventKind.down) { root.down(b.task ? "task" : "move", b.id, self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y); }
                         if (e.button == PointerEventButton.left && e.kind == PointerEventKind.up) { root.release(self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y, true); }
@@ -343,7 +368,7 @@ export component TimeGrid inherits Rectangle {
                     moved => { if (self.pressed) { root.drag(self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y); } }
                     double-clicked => { root.open(b.id); }
                 }
-                if !b.task: Rectangle {
+                if !b.task && !Phone.on: Rectangle {
                     y: parent.height - 8px;
                     height: 8px;
                     // The handle shows on hover.

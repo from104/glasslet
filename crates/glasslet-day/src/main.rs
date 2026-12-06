@@ -7,6 +7,7 @@
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
 mod i18n;
+mod platform;
 mod pointer;
 mod settings;
 mod sheet;
@@ -29,7 +30,7 @@ use glasslet_day_core::quick::{self, Defaults};
 use glasslet_day_core::store::{Change, Roots, Scope, Store, WriteError};
 use glasslet_day_core::time::{Wall, Zone, from_ms};
 use glasslet_day_core::todo::TodoSource;
-use glasslet_shell::drag::Mover;
+use crate::platform::drag::Mover;
 use slint::{ComponentHandle, Model, SharedString};
 
 use i18n::{t, tf};
@@ -38,6 +39,7 @@ use view::{model, today};
 
 slint::include_modules!();
 
+#[cfg_attr(target_os = "android", allow(dead_code))]
 const APP_ID: &str = "io.github.from104.glasslet.day";
 
 pub type Shared = Rc<RefCell<App>>;
@@ -122,7 +124,7 @@ pub struct App {
     pub clip: Option<Event>,
     pub mover: Mover,
     /// Full screen, and the normal geometry under it (GCAL-PARITY §E).
-    pub fullscreen: glasslet_shell::native::Fullscreen,
+    pub fullscreen: crate::platform::native::Fullscreen,
     pub compact: bool,
     pub last_day: Date,
     pub slide_seq: i32,
@@ -205,10 +207,10 @@ fn werr(e: &WriteError) -> String {
 }
 
 fn look_into(g: Look<'_>) {
-    let (mode, light) = glasslet_shell::look::current();
+    let (mode, light) = crate::platform::look::current();
     g.set_mode(mode);
     g.set_system_light(light);
-    g.set_system_reduce_motion(glasslet_shell::look::reduce_motion());
+    g.set_system_reduce_motion(crate::platform::look::reduce_motion());
 }
 
 fn ui_words(g: UiTxt<'_>) {
@@ -255,8 +257,8 @@ fn set_cursor(app: &Shared, d: Date) {
         let mut a = app.borrow_mut();
         if a.settings.view == "4day" {
             let f = a.grid_from.unwrap_or(d);
-            if d < f || d >= f.add_days(4) {
-                a.grid_from = Some(if d < f { d.add_days(-3) } else { d });
+            if d < f || d >= f.add_days(view::SPAN) {
+                a.grid_from = Some(if d < f { d.add_days(1 - view::SPAN) } else { d });
             }
         }
         a.month = (d.y, d.m);
@@ -293,14 +295,14 @@ fn step_period(app: &Shared, n: i32) {
     if view::is_grid(&view) && !app.borrow().compact {
         let step = match view.as_str() {
             "week" => 7,
-            "4day" => 4,
+            "4day" => view::SPAN,
             _ => 1,
         };
         {
             let mut a = app.borrow_mut();
             if view == "4day" {
                 let f = a.grid_from.unwrap_or(cursor);
-                a.grid_from = Some(f.add_days(4 * i64::from(n)));
+                a.grid_from = Some(f.add_days(view::SPAN * i64::from(n)));
             }
         }
         set_cursor(app, cursor.add_days(step * i64::from(n)));
@@ -442,6 +444,10 @@ fn open_selected(app: &Shared) -> bool {
     let Some(sel) = app.borrow().sel.clone() else { return false };
     if let Some(tid) = sel.strip_prefix("todo:") {
         glasslet_shell::reminders::open(&glasslet_shell::reminders::Open { app: "todo".into(), id: tid.into() });
+        return true;
+    }
+    // Phone: an event's details page first (edit is a button on it).
+    if platform::MOBILE && pointer::open_event_card_centred(app, &sel) {
         return true;
     }
     sheet::open_id(app, &sel)
@@ -875,7 +881,8 @@ fn moving_text(app: &Shared) {
             Moment::Day(d) => view::day_text_y(d),
             Moment::At(w) => format!("{} {}", view::day_text_y(w.date), view::hm(w.h, w.m, a.shared.h24)),
         };
-        a.ui.set_moving_text(tf("Moving to {} · arrows move · Enter: here · Esc: back", &[&when]).into());
+        let text = if platform::MOBILE { tf("Tap where it goes · Back: cancel · {}", &[&when]) } else { tf("Moving to {} · arrows move · Enter: here · Esc: back", &[&when]) };
+        a.ui.set_moving_text(text.into());
     }
 }
 
@@ -963,6 +970,9 @@ fn quick_defaults(app: &Shared) -> Defaults {
 /// Adding a CalDAV account asks in the quick line: the address (unless
 /// known), the user, then the app password (hidden).
 fn ask_caldav(app: &Shared, url: &str) {
+    if platform::MOBILE {
+        return;
+    }
     // The quick line is on the main page.
     app.borrow().ui.set_page(SharedString::new());
     app.borrow().ui.set_quick_text(SharedString::new());
@@ -1610,7 +1620,7 @@ fn key(app: &Shared, k: &str) -> bool {
             view::refresh_all(app);
         }
         "settings" | "s" => show_page(app, "settings"),
-        "look" => glasslet_shell::look::set_mode(glasslet_shell::look::next(glasslet_shell::look::current().0)),
+        "look" => crate::platform::look::set_mode(crate::platform::look::next(crate::platform::look::current().0)),
         "rename" => {
             let i = app.borrow().ui.get_cal_sel();
             let cal = app.borrow().store.cals.get(i.max(0) as usize).map(|c| (c.id.clone(), c.name.clone()));
@@ -1659,12 +1669,13 @@ fn next_choice(a: &App, key: &str) -> Option<i32> {
     let cur_len = |cur: i32, n: i32| Some((cur + 1) % n);
     match key {
         "lang" => cur_len(match a.settings.lang.as_str() { "ko" => 1, "en" => 2, _ => 0 }, 3),
-        "look" => cur_len(glasslet_shell::look::current().0, 3),
+        "look" => cur_len(crate::platform::look::current().0, 3),
         "week" => cur_len(if a.shared.week_start == 0 { 1 } else { 0 }, 2),
         "h24" => cur_len(if a.shared.h24 { 0 } else { 1 }, 2),
         "lunar" => cur_len(a.settings.lunar, 3),
         "minutes" => cur_len(match a.settings.minutes { 30 => 0, 120 => 2, _ => 1 }, 3),
         "remind" => cur_len(match a.settings.remind.as_str() { "-10m" => 1, "-1h" => 2, _ => 0 }, 3),
+        "tint" => cur_len(glasslet_shell::tint::index(&a.settings.tint).unwrap_or(2) as i32, glasslet_shell::tint::TINTS.len() as i32),
         _ => None,
     }
 }
@@ -1707,13 +1718,14 @@ fn settings_rows(app: &Shared) {
         "en" => 2,
         _ => 0,
     };
-    let look = glasslet_shell::look::current().0;
+    let look = crate::platform::look::current().0;
     let def_cal = a.store.default_cal().map(|c| c.name.clone()).unwrap_or_default();
     let remind = match s.remind.as_str() {
         "-10m" => 1,
         "-1h" => 2,
         _ => 0,
     };
+    let tint_names: Vec<&str> = glasslet_shell::tint::TINTS.iter().map(|n| tint_word(n)).collect();
     let rows = vec![
         group("lang", "Language", &["System", "한국어", "English"], lang),
         group("look", "Light or dark", &["Auto", "Light", "Dark"], look),
@@ -1725,6 +1737,7 @@ fn settings_rows(app: &Shared) {
         srow("holidays", "Korean holidays", 1, s.holidays, ""),
         srow("todos", "Task due dates (Glasslet Todo)", 1, s.todos, ""),
         srow("", "", 0, false, ""),
+        group("tint", "Color", &tint_names, glasslet_shell::tint::index(&s.tint).unwrap_or(2) as i32),
         srow("defcal", "Default calendar", 2, false, &def_cal),
         group("minutes", "New event length", &["30 min", "1 hour", "2 hours"], match s.minutes { 30 => 0, 120 => 2, _ => 1 }),
         group("remind", "New event reminder", &["None", "10 min before", "1 hour before"], remind),
@@ -1734,8 +1747,16 @@ fn settings_rows(app: &Shared) {
     if let Some((_, note)) = sync::settings_note(&a.settings_sync.shown()) {
         rows.push(srow("settings-sync", "Settings sync (Google Drive)", 5, false, &note));
     }
-    rows.push(srow("", "", 0, false, ""));
-    rows.push(srow("folder", "Data folder", 5, false, &a.roots.day.display().to_string()));
+    if !platform::MOBILE {
+        rows.push(srow("", "", 0, false, ""));
+        rows.push(srow("folder", "Data folder", 5, false, &a.roots.day.display().to_string()));
+    } else {
+        // Phone: no Todo to read yet, no window colour bar (the drawer has one too).
+        rows.retain(|r| r.id != "todos");
+    }
+    if !platform::MOBILE {
+        rows.retain(|r| r.id != "tint");
+    }
     a.ui.set_settings(model(rows));
 }
 
@@ -1761,7 +1782,7 @@ fn setting(app: &Shared, id: &str) {
                 let _ = slint::select_bundled_translation(l);
                 ui_words(a.ui.global::<UiTxt>());
             }
-            ("look", Some(i)) => glasslet_shell::look::set_mode(i),
+            ("look", Some(i)) => crate::platform::look::set_mode(i),
             ("motion", _) => {
                 a.settings.motion = !a.settings.motion;
                 a.ui.set_motion(a.settings.motion);
@@ -1779,6 +1800,12 @@ fn setting(app: &Shared, id: &str) {
             ("todos", _) => a.settings.todos = !a.settings.todos,
             ("minutes", Some(i)) => a.settings.minutes = [30, 60, 120][i.clamp(0, 2) as usize],
             ("remind", Some(i)) => a.settings.remind = ["", "-10m", "-1h"][i.clamp(0, 2) as usize].into(),
+            ("tint", Some(i)) => {
+                drop(a);
+                app.borrow().ui.invoke_colour_chosen(i);
+                settings_rows(app);
+                return;
+            }
             ("defcal", _) => {
                 drop(a);
                 let cals: Vec<(String, String)> = app.borrow().store.cals.iter().map(|c| (c.id.clone(), c.name.clone())).collect();
@@ -2138,7 +2165,7 @@ fn args_command(args: &[String]) -> String {
     if args.iter().any(|a| a == "--fullscreen") {
         // A bare `--fullscreen` means on; `toggle` flips.
         let on = match after("--fullscreen") {
-            Some(w) if !w.starts_with("--") => glasslet_shell::native::on_off(&w),
+            Some(w) if !w.starts_with("--") => crate::platform::native::on_off(&w),
             _ => Some(true),
         };
         return serde_json::json!({"v": 1, "cmd": "fullscreen", "on": on}).to_string();
@@ -2151,6 +2178,10 @@ fn beat(app: &Shared) {
     inbox(app);
     absorb_settings(app);
     sync::tick(app);
+    {
+        let a = app.borrow();
+        platform::reminders_beat(&a.store, now_ms());
+    }
     let zone = {
         let mut a = app.borrow_mut();
         let mut z = std::mem::take(&mut a.zone_name);
@@ -2199,7 +2230,7 @@ fn show(app: &Shared) {
         let _ = ui.show();
     }
     ui.window().set_minimized(false);
-    glasslet_shell::native::focus(ui.window());
+    crate::platform::native::focus(ui.window());
 }
 
 fn remember_geometry(app: &Shared) {
@@ -2257,7 +2288,7 @@ fn quit_now(app: &Shared) {
 }
 
 fn apply_on_top(w: &slint::Window, on: bool) {
-    glasslet_shell::native::set_on_top(w, on);
+    crate::platform::native::set_on_top(w, on);
 }
 
 // ---------------------------------------------------------------- wiring
@@ -2327,6 +2358,8 @@ fn wire(app: &Shared) {
     on_ret!(on_key, false, |app, k| { key(&app, &k) });
     on!(on_header, |app, h| {
         match h.as_str() {
+            // Phone: straight to the full editor (Google Calendar's +).
+            "add" | "add-day" if platform::MOBILE => pointer::new_event_sheet(&app),
             "add" => pointer::quick_card_on_cursor(&app),
             "add-day" => pointer::quick_card_on_cursor(&app),
             "prev" => step_period(&app, -1),
@@ -2471,7 +2504,9 @@ fn wire(app: &Shared) {
             return;
         }
         set_cursor(&app, d);
-        if open {
+        if open && platform::MOBILE {
+            pointer::new_event_sheet(&app);
+        } else if open {
             new_on_cursor(&app, None);
         }
     });
@@ -2540,6 +2575,7 @@ fn wire(app: &Shared) {
                 sheet::commit(&app, ch.unwrap_or_default());
             }
             "start-clock" => {
+                #[cfg(not(target_os = "android"))]
                 let _ = std::process::Command::new(glasslet_shell::reminders::app_exe("clock")).arg("--background").spawn();
                 app.borrow_mut().scratch_clock_ok = true;
                 sheet::show(&app);
@@ -2656,10 +2692,10 @@ fn wire(app: &Shared) {
     });
     // Sticky keys reach Slint (UX §3), and pop-ups close when focus goes (§1).
     {
-        use glasslet_shell::native::Event;
+        use crate::platform::native::Event;
         let w = ui.as_weak();
         let up = up.clone();
-        glasslet_shell::native::on_event(ui.window(), move |_, ev| {
+        crate::platform::native::on_event(ui.window(), move |_, ev| {
             if *ev == Event::Focused(false)
                 && let Some(ui) = w.upgrade()
             {
@@ -2716,6 +2752,7 @@ fn wire(app: &Shared) {
     });
 }
 
+#[cfg(not(target_os = "android"))]
 fn main() -> Result<(), slint::PlatformError> {
     let args: Vec<String> = std::env::args().collect();
     if args.iter().any(|a| a == "--help" || a == "-h") {
@@ -2723,6 +2760,28 @@ fn main() -> Result<(), slint::PlatformError> {
         return Ok(());
     }
     glasslet_shell::choose_display_server();
+    start(args)
+}
+
+/// The phone build's entry (mobile/day builds this file as its library).
+#[cfg(target_os = "android")]
+#[unsafe(no_mangle)]
+fn android_main(android: slint::android::AndroidApp) {
+    android_logger::init_once(android_logger::Config::default().with_max_level(log::LevelFilter::Info).with_tag("glasslet-day"));
+    glasslet_mobile_shell::init(&android);
+    if let Err(e) = slint::android::init(android) {
+        log::error!("day: {e}");
+        return;
+    }
+    glasslet_mobile_shell::hangul_font::ensure();
+    let _theme = glasslet_mobile_shell::look::follow_system();
+    if let Err(e) = start(Vec::new()) {
+        log::error!("day: {e}");
+    }
+    glasslet_mobile_shell::finish();
+}
+
+fn start(args: Vec<String>) -> Result<(), slint::PlatformError> {
     let Some(roots) = Roots::resolve(None) else {
         eprintln!("glasslet-day: no home folder");
         return Ok(());
@@ -2730,9 +2789,11 @@ fn main() -> Result<(), slint::PlatformError> {
     // The renderer first: when OpenGL fails it starts this program again
     // with the software one and waits, so the lock must not be held yet
     // (the second copy would see it taken and end at once).
-    glasslet_shell::window::select_renderer();
+    crate::platform::window::select_renderer();
     // One Day per PC: a second start hands over its request and ends.
-    let _lock = match glasslet_shell::instance::acquire(&roots.state) {
+    // Android runs one activity itself; a lock left by the last run (Back
+    // keeps the process) would only end this one.
+    let _lock = match if platform::MOBILE { Ok(None) } else { glasslet_shell::instance::acquire(&roots.state) } {
         Ok(l) => l,
         Err(glasslet_shell::instance::Busy) => {
             let _ = glasslet_shell::instance::send(&roots.state, &args_command(&args));
@@ -2746,7 +2807,9 @@ fn main() -> Result<(), slint::PlatformError> {
     let shared = glasslet_shell::shared::Shared::load(&config_root);
     let lang = i18n::set_lang(&settings.lang);
     let ui = DayWindow::new()?;
+    #[cfg(not(target_os = "android"))]
     slint::set_xdg_app_id(APP_ID)?;
+    ui.set_mobile(platform::MOBILE);
     let _ = slint::select_bundled_translation(lang);
     ui_words(ui.global::<UiTxt>());
 
@@ -2772,7 +2835,7 @@ fn main() -> Result<(), slint::PlatformError> {
     let (size, pos) = settings::load_window(&roots.state);
     let was_fullscreen = settings::load_fullscreen(&roots.state);
     if let Some((w, h)) = size {
-        // Saved logical (glasslet_shell::window::geometry).
+        // Saved logical (crate::platform::window::geometry).
         ui.window().set_size(slint::LogicalSize::new(w as f32, h as f32));
     }
 
@@ -2793,7 +2856,10 @@ fn main() -> Result<(), slint::PlatformError> {
         clock_state,
         scratch_clock_ok: false,
         holidays,
-        todo: Box::new(todo_source::TodoCore::new(None, None, lang)),
+        // Phone: each app keeps its own data, so Todo's folder is not here;
+        // the due row stays away until Todo answers through a ContentProvider
+        // (MOBILE-DESIGN §4.2, later).
+        todo: if platform::MOBILE { Box::new(glasslet_day_core::todo::NoTodo) } else { Box::new(todo_source::TodoCore::new(None, None, lang)) },
         month: (today.y, today.m),
         cursor: today,
         list_from: today,
@@ -2853,7 +2919,7 @@ fn main() -> Result<(), slint::PlatformError> {
         app.borrow_mut().toast(&tf("{} files could not be read (glasslet-cli day doctor)", &[&problems.to_string()]), 1, "");
     }
 
-    glasslet_shell::look::follow("day", {
+    crate::platform::look::follow("day", {
         let weak = Rc::downgrade(&app);
         move |_, _| {
             if let Some(app) = weak.upgrade() {
@@ -2869,7 +2935,7 @@ fn main() -> Result<(), slint::PlatformError> {
     // Created where it was (no jump from the system's place); checked
     // again against the monitors once it shows.
     if let Some(p) = pos {
-        glasslet_shell::window::restore_position(app.borrow().ui.window(), p);
+        crate::platform::window::restore_position(app.borrow().ui.window(), p);
     }
     show(&app);
     {
@@ -2880,11 +2946,11 @@ fn main() -> Result<(), slint::PlatformError> {
         let was_fullscreen = was_fullscreen && !first.contains("\"cmd\":\"fullscreen\"");
         slint::Timer::single_shot(Duration::from_millis(30), move || {
             if let Some(ui) = weak.upgrade() {
-                glasslet_shell::window::kde_blur_behind(ui.window());
-                glasslet_shell::window::x11_keep_contents(ui.window());
+                crate::platform::window::kde_blur_behind(ui.window());
+                crate::platform::window::x11_keep_contents(ui.window());
                 apply_on_top(ui.window(), on_top);
                 if let Some(p) = pos {
-                    glasslet_shell::window::restore_position(ui.window(), p);
+                    crate::platform::window::restore_position(ui.window(), p);
                 }
                 // Closed full screen: opens full screen, over its normal place (F1).
                 if was_fullscreen {
@@ -2906,7 +2972,23 @@ fn main() -> Result<(), slint::PlatformError> {
             }
         });
     }
-    slint::run_event_loop()
+    // A phone may kill the app once it leaves the screen: save then.
+    #[cfg(target_os = "android")]
+    glasslet_mobile_shell::on_leave({
+        let weak = Rc::downgrade(&app);
+        move || {
+            if let Some(app) = weak.upgrade()
+                && app.try_borrow_mut().is_ok()
+            {
+                sheet::flush(&app);
+            }
+        }
+    });
+    let r = slint::run_event_loop();
+    if platform::MOBILE && app.try_borrow_mut().is_ok() {
+        sheet::flush(&app);
+    }
+    r
 }
 
 #[cfg(test)]

@@ -440,6 +440,11 @@ pub fn refresh_all(app: &Shared) {
 
 // ---------------------------------------------------------------- week, 4 days, day
 
+/// Days in the "4day" view: four on a desktop, three on a phone (Google
+/// Calendar's 3-day view; the saved name stays "4day", so a synced setting
+/// means the same view on both).
+pub const SPAN: i64 = if crate::platform::MOBILE { 3 } else { 4 };
+
 /// True for the views with a time grid.
 pub fn is_grid(view: &str) -> bool {
     matches!(view, "week" | "4day" | "day")
@@ -452,7 +457,7 @@ pub fn grid_range(a: &App) -> (Date, i64) {
             let back = (i64::from(a.cursor.weekday()) - i64::from(a.shared.week_start % 7)).rem_euclid(7);
             (a.cursor.add_days(-back), 7)
         }
-        "4day" => (a.grid_from.unwrap_or(a.cursor), 4),
+        "4day" => (a.grid_from.unwrap_or(a.cursor), SPAN),
         _ => (a.cursor, 1),
     }
 }

@@ -7,10 +7,10 @@ import { Icon, IconButton, SettingsPage, SettingRow, DocPage, DocRow, DocButton 
 import { ColourBar } from "@glasslet-ui/glass.slint";
 import { Chip, Switch, TimeKeypad } from "@glasslet-ui/time.slint";
 import { DatePicker, DateCell } from "@glasslet-ui/date.slint";
-import { TimeGrid, GridDay, GridBlock, GridBand } from "grid.slint";
-import { DayIcons, CellChip, MonthCell, DayRow, QuickChip, CalRow, PickChip, ViewChip, HeadButton, MonthCellView, RowView, QuickChipView, SheetField, SheetRow, CalRowView } from "parts.slint";
+import { TimeGrid, GridDay, GridBlock, GridBand, GridGhost } from "grid.slint";
+import { DayIcons, CellChip, MonthCell, DayRow, QuickChip, CalRow, PickChip, ViewChip, HeadButton, MonthCellView, RowView, QuickChipView, SheetField, SheetRow, CalRowView, PopCard, CardButton } from "parts.slint";
 
-export { Look, UiTxt, Tints, Tint, Toast, MenuEntry, SettingRow, DocRow, DocButton, DateCell, GridDay, GridBlock, GridBand, CellChip, MonthCell, DayRow, QuickChip, CalRow, PickChip }
+export { Look, UiTxt, Tints, Tint, Toast, MenuEntry, SettingRow, DocRow, DocButton, DateCell, GridDay, GridBlock, GridBand, GridGhost, CellChip, MonthCell, DayRow, QuickChip, CalRow, PickChip }
 
 component SheetButton inherits Rectangle {
     in property <string> text;
@@ -91,6 +91,42 @@ export component DayWindow inherits Window {
     callback grid-menu(string, length, length);
     callback grid-slot(int, float, bool);
     callback grid-head(int);
+    // Mouse drags (GCAL-PARITY B.2): the pointer goes to Rust, day-core
+    // does the maths; the ghost shows the snapped result.
+    callback grid-press(string, string, length, length, length, length, length, length);
+    callback grid-drag(length, length);
+    callback grid-release(length, length, bool);
+    in property <GridGhost> ghost;
+    in property <string> drag-id;
+    in property <bool> dragging;
+    callback month-press(length, length, length, length, length, length, bool);
+    callback month-drag(length, length);
+    callback month-release(length, length, bool);
+    // The month cells a drag covers (-1: none).
+    in property <int> month-ghost-a: -1;
+    in property <int> month-ghost-b: -1;
+
+    // The quick-create card (M1, `C`).
+    in-out property <bool> qc-open;
+    in property <length> qc-x;
+    in property <length> qc-y;
+    in property <string> qc-when;
+    in-out property <string> qc-title;
+    in property <[PickChip]> qc-cals;
+    callback qc-act(string);
+    // An event's details card (M3).
+    in-out property <bool> ev-open;
+    in property <length> ev-x;
+    in property <length> ev-y;
+    in property <string> ev-title;
+    in property <string> ev-when;
+    in property <string> ev-cal;
+    in property <color> ev-accent;
+    in property <string> ev-place;
+    in property <string> ev-people;
+    in property <bool> ev-repeat;
+    in property <bool> ev-locked;
+    callback ev-act(string, length, length);
 
     // Month.
     in property <[string]> weekdays;
@@ -210,10 +246,13 @@ export component DayWindow inherits Window {
     callback move-by(length, length, bool);
 
     property <duration> fade: Motion.pop;
+    // The month cell under the pointer (the cells have no pointer area).
+    property <int> hover-cell: min(5, max(0, floor(mta.mouse-y / month-page.ch))) * 7 + min(6, max(0, floor(mta.mouse-x / month-page.cw)));
     init => { Motion.on = root.motion; }
     changed motion => { Motion.on = root.motion; }
     public function focus-keys() { keys.focus(); }
     public function focus-quick() { quick-field.focus(); }
+    public function focus-qc() { qc-field.focus(); }
     public function focus-sheet() { s-title-field.focus-field(); }
     public function focus-scope() { sheet-keys.focus(); }
     public function focus-tk() { tk-keys.focus(); }
@@ -227,6 +266,8 @@ export component DayWindow inherits Window {
     function refocus() { if (root.sheet-open) { sheet-keys.focus(); } else { keys.focus(); } }
     // A press on the title row or an empty edge closes the pop-ups (UX §1).
     function dismiss-popups() {
+        if (root.qc-open) { root.qc-act("close"); }
+        if (root.ev-open) { root.ev-act("close", 0, 0); }
         if (root.menu-open || root.popup-open || root.glass-open || root.day-open || root.dp-open || root.tk-open) {
             root.menu-open = false;
             root.popup-open = false;
@@ -283,7 +324,7 @@ export component DayWindow inherits Window {
                 // The window's shortcuts do not act behind the sheet (§11).
                 if (root.sheet-open) {
                     if ((!e.modifiers.control && (e.text.to-lowercase() == "u" || e.text.to-lowercase() == "z")) || (e.modifiers.control && e.text.to-lowercase() == "z")) { return root.key("undo") ? accept : reject; }
-                    if (e.modifiers.control && e.text.to-lowercase() == "s") { root.sheet-act("close"); return accept; }
+                    if (e.modifiers.control && e.text.to-lowercase() == "s") { if (root.s-is-new) { root.sheet-act("create"); } root.sheet-act("close"); return accept; }
                     return reject;
                 }
                 if (e.text == Key.F1) { return root.key("help") ? accept : reject; }
@@ -291,9 +332,12 @@ export component DayWindow inherits Window {
                 if (e.text == Key.F5) { return root.key("sync") ? accept : reject; }
                 if (e.text == Key.F2) { return root.key("rename") ? accept : reject; }
                 if (e.text == Key.Escape) {
+                    if (root.dragging) { return root.key("drag-cancel") ? accept : reject; }
                     if (root.moving) { return root.key("move-cancel") ? accept : reject; }
                     if (root.menu-open) { root.menu-open = false; return accept; }
                     if (root.popup-open) { root.popup-open = false; return accept; }
+                    if (root.qc-open) { root.qc-act("close"); return accept; }
+                    if (root.ev-open) { root.ev-act("close", 0, 0); return accept; }
                     if (root.glass-open) { root.glass-open = false; return accept; }
                     if (root.day-open) { root.day-open = false; return accept; }
                     if (root.cals-open) { root.cals-open = false; return accept; }
@@ -589,6 +633,8 @@ export component DayWindow inherits Window {
                                     c: c;
                                     accent: root.tint.accent;
                                     chip-room: max(0, floor((month-page.ch - 42px) / 16px));
+                                    hover: mta.has-hover && !mta.pressed && root.hover-cell == i;
+                                    ghost: root.month-ghost-a >= 0 && i >= root.month-ghost-a && i <= root.month-ghost-b;
                                     pressed(x, y) => { root.cell-pressed(i, self.x + x, self.y + y + 26px); keys.focus(); }
                                     right-pressed(x, y) => { root.cell-menu(i, self.x + x, self.y + y + 26px); }
                                 }
@@ -596,6 +642,22 @@ export component DayWindow inherits Window {
                             // The table's lines over the cells: weeks, then days.
                             for r in 6: Rectangle { x: 0; y: r * month-page.ch; width: parent.width; height: 1px; background: month-page.line; }
                             for c in 6: Rectangle { x: (c + 1) * month-page.cw; y: 0; width: 1px; height: parent.height; background: month-page.line; }
+                            // One pointer area over the cells (a drag outlives
+                            // the cells' redraw): click, drag, right click.
+                            mta := TouchArea {
+                                pointer-event(e) => {
+                                    if (e.kind == PointerEventKind.down && e.button == PointerEventButton.right) {
+                                        root.cell-menu(min(5, floor(self.mouse-y / month-page.ch)) * 7 + min(6, floor(self.mouse-x / month-page.cw)), self.mouse-x, self.mouse-y + 26px);
+                                    }
+                                    if (e.button == PointerEventButton.left && e.kind == PointerEventKind.down) {
+                                        keys.focus();
+                                        root.month-press(self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y, self.absolute-position.x, self.absolute-position.y, month-page.cw, month-page.ch, root.moving);
+                                    }
+                                    if (e.button == PointerEventButton.left && e.kind == PointerEventKind.up) { root.month-release(self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y, true); }
+                                    if (e.kind == PointerEventKind.cancel) { root.month-release(0, 0, false); }
+                                }
+                                moved => { if (self.pressed) { root.month-drag(self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y); } }
+                            }
                         }
                         Text {
                             y: parent.height - 20px;
@@ -649,6 +711,11 @@ export component DayWindow inherits Window {
                                     slot(c, m) => { root.grid-slot(c, m, false); keys.focus(); }
                                     slot-open(c, m) => { root.grid-slot(c, m, true); }
                                     head(c) => { root.grid-head(c); keys.focus(); }
+                                    ghost: root.ghost;
+                                    drag-id: root.drag-id;
+                                    press(w, id, x, y, ox, oy, cw, top) => { keys.focus(); root.grid-press(w, id, x, y, ox, oy, cw, top); }
+                                    drag(x, y) => { root.grid-drag(x, y); }
+                                    release(x, y, ok) => { root.grid-release(x, y, ok); }
                                 }
                             }
                         }
@@ -793,6 +860,138 @@ export component DayWindow inherits Window {
                 }
             }
 
+            // ------------------------------------- the pointer's cards
+            // A press outside closes them (and does nothing else, UX §1).
+            if root.qc-open || root.ev-open: TouchArea {
+                y: 40px;
+                height: parent.height - 40px;
+                clicked => { root.dismiss-popups(); keys.focus(); }
+            }
+            // Quick create (M1, M2, `C`): title, when, calendar, more, save.
+            qc := PopCard {
+                shown: root.qc-open && root.page == "";
+                top: root.tint.top;
+                note: root.tint.note;
+                width: min(320px, root.width - 24px);
+                height: qcl.preferred-height + 20px;
+                x: max(8px, min(root.width - self.width - 8px, root.qc-x));
+                y: max(44px, min(root.height - self.height - 8px, root.qc-y));
+                qcl := VerticalLayout {
+                    height: self.preferred-height;
+                    x: 10px;
+                    y: 10px;
+                    width: parent.width - 20px;
+                    spacing: 8px;
+                    HorizontalLayout {
+                        height: 36px;
+                        spacing: 6px;
+                        Rectangle {
+                            horizontal-stretch: 1;
+                            border-radius: 10px;
+                            background: Look.well(0.2);
+                            border-width: 1px;
+                            border-color: qc-field.has-focus ? root.tint.accent.with-alpha(0.8) : Look.fg.with-alpha(0.15);
+                            animate border-color { duration: Motion.hover; }
+                            Text {
+                                x: 10px;
+                                height: parent.height;
+                                text: @tr("Add a title");
+                                color: Look.fg.with-alpha(0.38);
+                                font-size: 14px;
+                                vertical-alignment: center;
+                                visible: root.qc-title == "";
+                            }
+                            qc-field := TextInput {
+                                x: 10px;
+                                width: parent.width - 20px;
+                                height: parent.height;
+                                text <=> root.qc-title;
+                                font-size: 14px;
+                                color: Look.fg;
+                                vertical-alignment: center;
+                                single-line: true;
+                                selection-background-color: Look.fg.with-alpha(0.3);
+                                accepted => { root.qc-act("save"); }
+                                key-pressed(e) => {
+                                    if (e.text == Key.Escape) { root.qc-act("close"); keys.focus(); return accept; }
+                                    if (e.modifiers.control && (e.text.to-lowercase() == "e")) { root.qc-act("more"); return accept; }
+                                    reject
+                                }
+                            }
+                        }
+                        VerticalLayout { alignment: center; CardButton { icon: Icons.close; spoken: UiTxt.close + " (Esc)"; clicked => { root.qc-act("close"); keys.focus(); } } }
+                    }
+                    HorizontalLayout {
+                        spacing: 8px;
+                        VerticalLayout { alignment: start; padding-top: 1px; Icon { width: 16px; height: 16px; d: DayIcons.today; fill: Look.fg.with-alpha(0.6); } }
+                        Text { horizontal-stretch: 1; text: root.qc-when; font-size: 13px; color: Look.fg; wrap: word-wrap; }
+                    }
+                    if root.qc-cals.length > 1: HorizontalLayout {
+                        spacing: 6px;
+                        alignment: start;
+                        for c in root.qc-cals: Chip { text: c.label; on: c.on; accent: c.accent; clicked => { root.qc-act("cal:" + c.id); qc-field.focus(); } }
+                    }
+                    HorizontalLayout {
+                        spacing: 6px;
+                        alignment: end;
+                        SheetButton { text: @tr("More options") + " (Ctrl+E)"; accent: root.tint.accent; clicked => { root.qc-act("more"); } }
+                        SheetButton { text: @tr("Save") + " ↵"; strong: true; accent: root.tint.accent; clicked => { root.qc-act("save"); } }
+                    }
+                }
+            }
+            // An event's details (M3): edit, trash, its menu, close.
+            evc := PopCard {
+                shown: root.ev-open && root.page == "";
+                top: root.tint.top;
+                note: root.tint.note;
+                width: min(320px, root.width - 24px);
+                height: evl.preferred-height + 20px;
+                x: max(8px, min(root.width - self.width - 8px, root.ev-x));
+                y: max(44px, min(root.height - self.height - 8px, root.ev-y));
+                evl := VerticalLayout {
+                    height: self.preferred-height;
+                    x: 10px;
+                    y: 8px;
+                    width: parent.width - 20px;
+                    spacing: 6px;
+                    HorizontalLayout {
+                        height: 32px;
+                        spacing: 2px;
+                        alignment: end;
+                        if !root.ev-locked: CardButton { icon: DayIcons.edit; spoken: @tr("Edit") + " (E)"; clicked => { root.ev-act("edit", 0, 0); } }
+                        CardButton { icon: Icons.delete; danger: true; spoken: @tr("To the trash") + " (Delete)"; clicked => { root.ev-act("delete", 0, 0); } }
+                        mb := CardButton { icon: DayIcons.more; spoken: @tr("More") + " (O)"; clicked => { root.ev-act("menu", self.absolute-position.x, self.absolute-position.y + self.height); } }
+                        CardButton { icon: Icons.close; spoken: UiTxt.close + " (Esc)"; clicked => { root.ev-act("close", 0, 0); keys.focus(); } }
+                    }
+                    HorizontalLayout {
+                        spacing: 10px;
+                        VerticalLayout { alignment: start; padding-top: 4px; Rectangle { width: 14px; height: 14px; border-radius: 4px; background: root.ev-accent; } }
+                        Text { horizontal-stretch: 1; text: root.ev-title; font-size: 17px; font-weight: 600; color: Look.fg; wrap: word-wrap; }
+                    }
+                    HorizontalLayout {
+                        spacing: 10px;
+                        Rectangle { width: 14px; }
+                        Text { horizontal-stretch: 1; text: root.ev-when + (root.ev-repeat ? " · " + @tr("Repeats") : ""); font-size: 12px; color: Look.fg.with-alpha(0.8); wrap: word-wrap; }
+                    }
+                    if root.ev-place != "": HorizontalLayout {
+                        spacing: 10px;
+                        VerticalLayout { alignment: start; Icon { width: 14px; height: 14px; d: DayIcons.place; fill: Look.fg.with-alpha(0.6); } }
+                        Text { horizontal-stretch: 1; text: root.ev-place; font-size: 12px; color: Look.fg; wrap: word-wrap; }
+                    }
+                    if root.ev-people != "": HorizontalLayout {
+                        spacing: 10px;
+                        VerticalLayout { alignment: start; Icon { width: 14px; height: 14px; d: DayIcons.people; fill: Look.fg.with-alpha(0.6); } }
+                        Text { horizontal-stretch: 1; text: root.ev-people; font-size: 12px; color: Look.fg; wrap: word-wrap; }
+                    }
+                    HorizontalLayout {
+                        spacing: 10px;
+                        VerticalLayout { alignment: center; Icon { width: 14px; height: 14px; d: DayIcons.cals; fill: Look.fg.with-alpha(0.6); } }
+                        Text { horizontal-stretch: 1; text: root.ev-cal; font-size: 12px; color: Look.fg.with-alpha(0.8); vertical-alignment: center; }
+                    }
+                    Rectangle { height: 2px; }
+                }
+            }
+
             // Moving with V: a band says how to finish (under the header,
             // clear of the toasts).
             Rectangle {
@@ -832,7 +1031,7 @@ export component DayWindow inherits Window {
                         if (e.text == Key.Escape) { root.sheet-act(root.s-scope ? "scope-cancel" : "close"); return accept; }
                         if (root.s-scope && e.text == Key.Return) { root.sheet-act("scope-this"); return accept; }
                         if (e.text.to-lowercase() == "u" || e.text.to-lowercase() == "z") { root.key("undo"); return accept; }
-                        if (e.modifiers.control && e.text.to-lowercase() == "s") { root.sheet-act("close"); return accept; }
+                        if (e.modifiers.control && e.text.to-lowercase() == "s") { if (root.s-is-new) { root.sheet-act("create"); } root.sheet-act("close"); return accept; }
                         reject
                     }
                 }

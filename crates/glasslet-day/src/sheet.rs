@@ -63,6 +63,22 @@ fn end_of(d: &Draft) -> Moment {
 /// Opens a new event's sheet with the given start and title (made on the
 /// first change).
 pub fn open_new(app: &Shared, start: Moment, end: Option<Moment>, title: &str, cal: Option<String>) {
+    new_draft(app, start, end, title, cal, true);
+    // Made on the first change, Enter in the title, or "Create" (§5, §19).
+    show(app);
+}
+
+/// Makes a new event at once without opening the sheet (the quick-create
+/// card's Save): the sheet's own path, so the default reminder, the zone
+/// and the calendar fallback are the same.
+pub fn create_from(app: &Shared, start: Moment, end: Moment, title: &str, cal: Option<String>) -> Option<String> {
+    new_draft(app, start, Some(end), title, cal, false);
+    app.borrow_mut().sheet_dirty.clear();
+    create(app);
+    app.borrow().draft.uid.clone()
+}
+
+fn new_draft(app: &Shared, start: Moment, end: Option<Moment>, title: &str, cal: Option<String>, open: bool) {
     {
         let mut a = app.borrow_mut();
         let cal = cal.or_else(|| a.store.default_cal().map(|c| c.id.clone())).unwrap_or_default();
@@ -73,7 +89,7 @@ pub fn open_new(app: &Shared, start: Moment, end: Option<Moment>, title: &str, c
         });
         let remind = Remind::parse(&a.settings.remind).filter(|_| !a.settings.remind.is_empty());
         a.draft = Draft {
-            open: true,
+            open,
             cal,
             title: title.to_string(),
             start: Some(start),
@@ -83,8 +99,6 @@ pub fn open_new(app: &Shared, start: Moment, end: Option<Moment>, title: &str, c
             ..Draft::default()
         };
     }
-    // Made on the first change, Enter in the title, or "Create" (§5, §19).
-    show(app);
 }
 
 /// Opens an event or occurrence (`uid[@rid]`).

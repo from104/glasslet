@@ -48,6 +48,23 @@ export struct GridBand {
     done: bool,
 }
 
+// What a drag shows (GCAL-PARITY B.2): the new event's range, or where
+// the dragged event lands. It follows the pointer's snapped spot.
+export struct GridGhost {
+    shown: bool,
+    band: bool,
+    col: int,
+    span: int,
+    // Minutes from the day's midnight.
+    top: float,
+    len: float,
+    title: string,
+    time: string,
+    accent: color,
+    // Released or cancelled: it eases to its place, then fades.
+    settle: bool,
+}
+
 export component TimeGrid inherits Rectangle {
     in property <[GridDay]> days;
     in property <[GridBlock]> blocks;
@@ -71,6 +88,16 @@ export component TimeGrid inherits Rectangle {
     callback slot(int, float);
     callback slot-open(int, float);
     callback head(int);
+    // The pointer (window coordinates; Rust and day-core do the maths):
+    // a press on "new" (empty hours), "move" / "resize" (an event, its
+    // bottom edge), "band-new" / "band-move" (the all-day band), then
+    // drags and the release. `ox`, `oy`: the days' top left corner.
+    callback press(string, string, length, length, length, length, length, length);
+    callback drag(length, length);
+    callback release(length, length, bool);
+    in property <GridGhost> ghost;
+    // The dragged event (dimmed where it was).
+    in property <string> drag-id;
 
     property <length> gutter: 54px;
     property <int> n: max(1, root.days.length);
@@ -79,6 +106,9 @@ export component TimeGrid inherits Rectangle {
     property <length> head-h: 54px;
     property <color> line: Look.fg.with-alpha(Look.light ? 0.16 : 0.15);
     property <color> half: Look.fg.with-alpha(Look.light ? 0.07 : 0.06);
+    function down(what: string, id: string, wx: length, wy: length) {
+        root.press(what, id, wx, wy, root.absolute-position.x + root.gutter, root.absolute-position.y, root.cw, root.head-h + root.band-h);
+    }
 
     // Day heads: weekday, the date (today in a disc), a holiday's name.
     for d[i] in root.days: Rectangle {
@@ -145,6 +175,17 @@ export component TimeGrid inherits Rectangle {
             horizontal-alignment: right;
             color: Look.fg.with-alpha(0.5);
         }
+        // Empty band: a click makes an all-day event, a drag several days.
+        bta := TouchArea {
+            x: root.gutter;
+            width: root.n * root.cw;
+            pointer-event(e) => {
+                if (e.button == PointerEventButton.left && e.kind == PointerEventKind.down) { root.down("band-new", "", self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y); }
+                if (e.button == PointerEventButton.left && e.kind == PointerEventKind.up) { root.release(self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y, true); }
+                if (e.kind == PointerEventKind.cancel) { root.release(0, 0, false); }
+            }
+            moved => { if (self.pressed) { root.drag(self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y); } }
+        }
         for b in root.bands: Rectangle {
             x: root.gutter + b.col * root.cw + 2px;
             y: 3px + b.row * 22px;
@@ -156,6 +197,8 @@ export component TimeGrid inherits Rectangle {
             background: b.task ? transparent : b.accent.with-alpha(Look.light ? 0.3 : 0.45);
             border-width: b.sel ? 2px : b.task ? 1px : 0;
             border-color: b.sel ? Look.fg.with-alpha(0.9) : Look.ink(b.accent);
+            opacity: root.drag-id == b.id ? 0.35 : 1;
+            animate opacity { duration: Motion.hover; }
             Text {
                 x: 6px;
                 width: parent.width - 10px;
@@ -168,10 +211,31 @@ export component TimeGrid inherits Rectangle {
             TouchArea {
                 pointer-event(e) => {
                     if (e.kind == PointerEventKind.down && e.button == PointerEventButton.right) { root.pick(b.id); root.menu(b.id, self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y); }
+                    if (e.button == PointerEventButton.left && e.kind == PointerEventKind.down) { root.down("band-move", b.id, self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y); }
+                    if (e.button == PointerEventButton.left && e.kind == PointerEventKind.up) { root.release(self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y, true); }
+                    if (e.kind == PointerEventKind.cancel) { root.release(0, 0, false); }
                 }
-                clicked => { root.pick(b.id); }
+                moved => { if (self.pressed) { root.drag(self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y); } }
                 double-clicked => { root.open(b.id); }
             }
+        }
+        // The band's ghost.
+        Rectangle {
+            x: root.gutter + root.ghost.col * root.cw + 2px;
+            y: 3px;
+            width: max(1, root.ghost.span) * root.cw - 4px;
+            height: 20px;
+            animate x, width { duration: root.ghost.settle ? Motion.move : Motion.press; easing: Ease.out; }
+            border-radius: 5px;
+            background: root.ghost.accent.with-alpha(Look.light ? 0.4 : 0.55);
+            border-width: 1.5px;
+            border-color: Look.ink(root.ghost.accent);
+            opacity: root.ghost.shown && root.ghost.band && !root.ghost.settle ? 1 : 0;
+            animate opacity { duration: root.ghost.settle ? Motion.move : Motion.press; }
+            visible: self.opacity > 0.01;
+            drop-shadow-blur: 8px;
+            drop-shadow-color: Look.fg.with-alpha(0.25);
+            Text { x: 6px; width: parent.width - 10px; text: root.ghost.title; font-size: 11px; font-weight: 600; color: Look.fg; vertical-alignment: center; overflow: elide; }
         }
     }
     Rectangle { x: 0; y: root.head-h + root.band-h - 1px; width: root.width; height: 1px; background: root.line; }
@@ -184,6 +248,8 @@ export component TimeGrid inherits Rectangle {
         height: root.height - self.y;
         viewport-height: 24 * root.hour-h;
         viewport-y <=> root.scroll-y;
+        // A drag on the hours makes or moves events; the wheel still scrolls.
+        interactive: false;
         Rectangle {
             height: 24 * root.hour-h;
             // Hour labels in the gutter.
@@ -201,12 +267,17 @@ export component TimeGrid inherits Rectangle {
             for i in 24: Rectangle { x: root.gutter - 6px; y: i * root.hour-h; width: root.width - root.gutter - 2px; height: 1px; background: root.line; }
             for i in 24: Rectangle { x: root.gutter; y: i * root.hour-h + root.hour-h / 2; width: root.width - root.gutter - 8px; height: 1px; background: root.half; }
             for i in root.n + 1: Rectangle { x: root.gutter + i * root.cw; y: 0; width: 1px; height: parent.height; background: root.line; }
-            // Empty slots: a press picks, a double press makes an event there.
+            // Empty hours: a click opens the quick card there, a drag makes
+            // a range (GCAL-PARITY M1, M2).
             slots := TouchArea {
                 x: root.gutter;
                 width: root.n * root.cw;
-                clicked => { root.slot(floor(self.mouse-x / root.cw), floor(self.mouse-y / (root.hour-h / 2)) * 30); }
-                double-clicked => { root.slot-open(floor(self.mouse-x / root.cw), floor(self.mouse-y / (root.hour-h / 2)) * 30); }
+                pointer-event(e) => {
+                    if (e.button == PointerEventButton.left && e.kind == PointerEventKind.down) { root.down("new", "", self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y); }
+                    if (e.button == PointerEventButton.left && e.kind == PointerEventKind.up) { root.release(self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y, true); }
+                    if (e.kind == PointerEventKind.cancel) { root.release(0, 0, false); }
+                }
+                moved => { if (self.pressed) { root.drag(self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y); } }
             }
             // The key cursor (a 30-minute slot).
             Rectangle {
@@ -239,7 +310,8 @@ export component TimeGrid inherits Rectangle {
                 animate background { duration: Motion.hover; }
                 border-width: b.sel ? 2px : 1px;
                 border-color: b.sel ? Look.fg.with-alpha(0.9) : Look.ink(b.accent).with-alpha(0.7);
-                opacity: b.moving ? 0.85 : 1;
+                opacity: root.drag-id == b.id ? 0.35 : b.moving ? 0.85 : 1;
+                animate opacity { duration: Motion.hover; }
                 clip: true;
                 VerticalLayout {
                     padding-left: 5px;
@@ -256,12 +328,66 @@ export component TimeGrid inherits Rectangle {
                     }
                     if b.len >= 40: Text { text: b.time + (b.sub != "" ? ", " + b.sub : ""); font-size: 10px; color: Look.fg.with-alpha(0.75); overflow: elide; }
                 }
-                TouchArea {
+                // The body moves it, the bottom 8 px change its length (M5, M6).
+                bta2 := TouchArea {
                     pointer-event(e) => {
                         if (e.kind == PointerEventKind.down && e.button == PointerEventButton.right) { root.pick(b.id); root.menu(b.id, self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y); }
+                        if (e.button == PointerEventButton.left && e.kind == PointerEventKind.down) { root.down(b.task ? "task" : "move", b.id, self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y); }
+                        if (e.button == PointerEventButton.left && e.kind == PointerEventKind.up) { root.release(self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y, true); }
+                        if (e.kind == PointerEventKind.cancel) { root.release(0, 0, false); }
                     }
-                    clicked => { root.pick(b.id); }
+                    moved => { if (self.pressed) { root.drag(self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y); } }
                     double-clicked => { root.open(b.id); }
+                }
+                if !b.task: Rectangle {
+                    y: parent.height - 8px;
+                    height: 8px;
+                    // The handle shows on hover.
+                    Rectangle {
+                        x: (parent.width - 18px) / 2;
+                        y: 3px;
+                        width: 18px;
+                        height: 2px;
+                        border-radius: 1px;
+                        background: Look.fg.with-alpha(0.7);
+                        opacity: rta.has-hover || bta2.has-hover ? 1 : 0;
+                        animate opacity { duration: Motion.hover; }
+                    }
+                    rta := TouchArea {
+                        mouse-cursor: ns-resize;
+                        pointer-event(e) => {
+                            if (e.button == PointerEventButton.left && e.kind == PointerEventKind.down) { root.down("resize", b.id, self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y); }
+                            if (e.button == PointerEventButton.left && e.kind == PointerEventKind.up) { root.release(self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y, true); }
+                            if (e.kind == PointerEventKind.cancel) { root.release(0, 0, false); }
+                        }
+                        moved => { if (self.pressed) { root.drag(self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y); } }
+                    }
+                }
+            }
+            // The hours' ghost: the new range, or where the event lands.
+            Rectangle {
+                x: root.gutter + root.ghost.col * root.cw + 2px;
+                y: root.ghost.top / 60 * root.hour-h + 1px;
+                width: root.cw - 6px;
+                height: max(18px, root.ghost.len / 60 * root.hour-h - 2px);
+                animate x, y, height { duration: root.ghost.settle ? Motion.move : Motion.press; easing: Ease.out; }
+                border-radius: 6px;
+                background: root.ghost.accent.with-alpha(Look.light ? 0.42 : 0.6);
+                border-width: 1.5px;
+                border-color: Look.ink(root.ghost.accent);
+                opacity: root.ghost.shown && !root.ghost.band && !root.ghost.settle ? 1 : 0;
+                animate opacity { duration: root.ghost.settle ? Motion.move : Motion.press; }
+                visible: self.opacity > 0.01;
+                drop-shadow-blur: 10px;
+                drop-shadow-color: Look.fg.with-alpha(0.25);
+                clip: true;
+                VerticalLayout {
+                    padding-left: 5px;
+                    padding-right: 4px;
+                    padding-top: 2px;
+                    alignment: start;
+                    Text { text: root.ghost.title; font-size: 11px; font-weight: 600; color: Look.fg; overflow: elide; }
+                    Text { text: root.ghost.time; font-size: 10px; color: Look.fg.with-alpha(0.8); overflow: elide; }
                 }
             }
             // Now.

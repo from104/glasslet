@@ -120,7 +120,7 @@ fn conflict(a: &App, uid: &str) -> bool {
     a.store.conflicts.iter().any(|c| c.uid == uid)
 }
 
-fn cal_tint(a: &App, cal: &str) -> String {
+pub fn cal_tint(a: &App, cal: &str) -> String {
     a.store.cal(cal).map(|c| c.tint.clone()).unwrap_or_else(|| "azalea".into())
 }
 
@@ -161,6 +161,7 @@ pub fn refresh_month(app: &Shared) {
             let w = from_ms(o.start_ms + if is_moving { shift_days * 86_400_000 } else { 0 }, &Zone::Floating);
             let multi = s != e;
             chips.push(CellChip {
+                id: o.id().into(),
                 title: o.title.clone().into(),
                 time: if o.all_day() || (multi && *d != s) { SharedString::new() } else { hm(w.h, w.m, h24).into() },
                 accent: accent(ui, &cal_tint(&a, cal)),
@@ -200,7 +201,7 @@ pub fn refresh_month(app: &Shared) {
     // view shows as many chips as fit (chip-room), so "more" is a floor.
     ui.set_cells(model(cells));
     ui.set_month_empty(empty);
-    ui.set_hint(t("Press N to add an event").into());
+    ui.set_hint(t("Press C to add an event").into());
     let wds: Vec<SharedString> = (0..7).map(|i| SharedString::from(wd_name(((ws as usize + i) % 7) as u8))).collect();
     let kinds: Vec<i32> = (0..7).map(|i| match (ws as usize + i) % 7 { 6 => 2, 5 => 1, _ => 0 }).collect();
     ui.set_weekdays(model(wds));
@@ -496,6 +497,10 @@ fn lanes(pieces: &[(f32, f32)]) -> Vec<(usize, i32, i32)> {
 }
 
 pub fn refresh_grid(app: &Shared) {
+    // A press on the hours holds its block: no redraw until it is up.
+    if app.borrow().drag.is_some() {
+        return;
+    }
     let a = app.borrow();
     let ui = &a.ui;
     let (from, n) = grid_range(&a);

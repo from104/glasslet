@@ -7,6 +7,7 @@
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
 mod i18n;
+mod pointer;
 mod settings;
 mod sheet;
 mod sync;
@@ -108,6 +109,11 @@ pub struct App {
     pub popup: (String, String),
     pub confirm: String,
     pub moving: Option<Moving>,
+    /// A press of the mouse on the grid or the month (GCAL-PARITY B.2).
+    pub drag: Option<pointer::Drag>,
+    /// The quick-create card's event, and the details card's id.
+    pub qc: Option<pointer::QuickCard>,
+    pub ev_card: Option<String>,
     pub clip: Option<Event>,
     pub mover: Mover,
     /// Full screen, and the normal geometry under it (GCAL-PARITY §E).
@@ -274,6 +280,7 @@ fn set_cursor(app: &Shared, d: Date) {
 }
 
 fn step_period(app: &Shared, n: i32) {
+    pointer::close_cards(app);
     let (view, cursor) = {
         let a = app.borrow();
         (a.settings.view.clone(), a.cursor)
@@ -312,6 +319,7 @@ fn step_period(app: &Shared, n: i32) {
 }
 
 fn go_today(app: &Shared) {
+    pointer::close_cards(app);
     let d = today();
     {
         let mut a = app.borrow_mut();
@@ -327,6 +335,7 @@ fn go_today(app: &Shared) {
 }
 
 fn set_view(app: &Shared, v: &str) {
+    pointer::close_cards(app);
     {
         let mut a = app.borrow_mut();
         a.settings.view = v.into();
@@ -536,6 +545,13 @@ fn delete(app: &Shared, id: &str, scope: Option<Scope>) {
 
 /// Moves an event or occurrence to a new start (V, Alt+arrows, the keypad).
 fn move_to(app: &Shared, id: &str, to: Moment) {
+    edit_times(app, id, Some(to), None, Some(tf("Moved to {}", &[&view::day_text(to.date())])));
+}
+
+/// New times for an event or occurrence (V, Alt+arrows, `[` `]`, a drag):
+/// a repeat's occurrence changes alone, `U` puts it back, `note` toasts
+/// with Undo.
+fn edit_times(app: &Shared, id: &str, start: Option<Moment>, end: Option<Moment>, note: Option<String>) -> bool {
     let (uid, rid) = {
         let (u, r) = glasslet_shell::id::split(id);
         (u.to_string(), r.map(str::to_string))
@@ -543,8 +559,8 @@ fn move_to(app: &Shared, id: &str, to: Moment) {
     let recurring = app.borrow().store.item(&uid).is_some_and(|i| i.event.recurring());
     let scope = if recurring && rid.is_some() { Scope::This } else { Scope::All };
     let before = app.borrow().store.text_of(&uid);
-    let r = app.borrow_mut().store.edit(id, scope, &Change { start: Some(to), ..Change::default() }, now_ms());
-    match r {
+    let r = app.borrow_mut().store.edit(id, scope, &Change { start, end, ..Change::default() }, now_ms());
+    let ok = match r {
         Ok(shown) => {
             let mut a = app.borrow_mut();
             if let Some(text) = before {
@@ -552,11 +568,18 @@ fn move_to(app: &Shared, id: &str, to: Moment) {
                 a.push_undo(Undo::Text { uid, text, after });
             }
             a.sel = Some(shown);
-            a.toast(&tf("Moved to {}", &[&view::day_text(to.date())]), 0, "undo");
+            if let Some(n) = note {
+                a.toast(&n, 0, "undo");
+            }
+            true
         }
-        Err(e) => app.borrow_mut().toast(&werr(&e), 1, ""),
-    }
+        Err(e) => {
+            app.borrow_mut().toast(&werr(&e), 1, "");
+            false
+        }
+    };
     view::refresh_all(app);
+    ok
 }
 
 fn occurrence_start(app: &Shared, id: &str) -> Option<Moment> {
@@ -595,20 +618,7 @@ fn resize(app: &Shared, more: bool) -> bool {
         }
         _ => return false,
     };
-    let uid = occ.uid.clone();
-    let scope = if occ.recurring { Scope::This } else { Scope::All };
-    let before = app.borrow().store.text_of(&uid);
-    let r = app.borrow_mut().store.edit(&id, scope, &Change { end: Some(end), ..Change::default() }, now_ms());
-    match r {
-        Ok(_) => {
-            if let Some(text) = before {
-                let after = app.borrow().store.seen_of(&uid);
-                app.borrow_mut().push_undo(Undo::Text { uid, text, after });
-            }
-        }
-        Err(e) => app.borrow_mut().toast(&werr(&e), 1, ""),
-    }
-    view::refresh_all(app);
+    edit_times(app, &id, None, Some(end), None);
     true
 }
 
@@ -763,7 +773,7 @@ fn popup_chose(app: &Shared, choice: &str) {
         ("todo", "open-todo") => {
             glasslet_shell::reminders::open(&glasslet_shell::reminders::Open { app: "todo".into(), id });
         }
-        ("cell", "new") => quick_pop_on_cursor(app),
+        ("cell", "new") => pointer::quick_card_on_cursor(app),
         ("cal-add", "new-cal") => cal_act(app, "add", ""),
         ("cal-add", "accounts") => show_page(app, "settings"),
         ("cell", "new-all-day") => {
@@ -885,16 +895,6 @@ fn finish_move(app: &Shared, keep: bool) {
 }
 
 // ---------------------------------------------------------------- new events
-
-/// `C`, the + button: a new event at the picked day (and slot).
-fn quick_pop_on_cursor(app: &Shared) {
-    let d = quick_defaults(app);
-    let start = match d.time {
-        Some((h, m)) => Moment::At(Wall::new(d.date, h, m)),
-        None => Moment::Day(d.date),
-    };
-    sheet::open_new(app, start, None, "", None);
-}
 
 fn new_on_cursor(app: &Shared, text: Option<&str>) {
     open_quick(app, "add");
@@ -1354,6 +1354,13 @@ fn key(app: &Shared, k: &str) -> bool {
     if std::env::var_os("GLASSLET_DEBUG_KEYS").is_some() {
         eprintln!("key {k:?}");
     }
+    // Esc while dragging: all back (GCAL-PARITY B.2).
+    if k == "drag-cancel" {
+        return pointer::cancel(app);
+    }
+    if pointer::is_dragging(app) {
+        return true;
+    }
     // V: the arrows move the event (§9).
     if app.borrow().moving.is_some() {
         let grid = view::is_grid(&app.borrow().settings.view);
@@ -1457,9 +1464,17 @@ fn key(app: &Shared, k: &str) -> bool {
             }
         }
         // C: Google's new event (the quick-create pop-over); Q: the quick line.
-        "c" | "new" => quick_pop_on_cursor(app),
+        "c" | "new" => pointer::quick_card_on_cursor(app),
         "q" => new_on_cursor(app, None),
-        "e" | "edit" => return open_selected(app),
+        "e" | "edit" => {
+            // The details card's event first.
+            if let Some(id) = pointer::card_id(app) {
+                pointer::ev_act(app, "edit", 0.0, 0.0);
+                let _ = id;
+                return true;
+            }
+            return open_selected(app);
+        }
         "o" => {
             let Some(id) = app.borrow().sel.clone() else {
                 // A day's menu.
@@ -2006,6 +2021,26 @@ fn inbox(app: &Shared) {
                     set_cursor(app, m.date());
                 }
             }
+            // `glasslet-cli day ui KEY`: a key's action (no trash, no quit).
+            "key" => {
+                show(app);
+                let k = s("key");
+                if UI_KEYS.contains(&k.as_str()) {
+                    key(app, &k);
+                } else {
+                    eprintln!("glasslet-day: not a ui key {k}");
+                }
+            }
+            // `glasslet-cli day ui card ID|new`: the details or quick-create card.
+            "card" => {
+                show(app);
+                let id = s("id");
+                if id == "new" || id.is_empty() {
+                    pointer::quick_card_on_cursor(app);
+                } else if !pointer::open_event_card_centred(app, &id) {
+                    app.borrow_mut().toast(t("That event was not found"), 1, "");
+                }
+            }
             "goto" => {
                 show(app);
                 if let Some(d) = Date::parse(&s("date")) {
@@ -2043,6 +2078,12 @@ fn inbox(app: &Shared) {
     }
 }
 
+/// What `glasslet-cli day ui` may press (GCAL-PARITY: every action has a
+/// CLI way). Not the trash, undo or quitting: those have their own commands.
+const UI_KEYS: [&str; 29] = [
+    "d", "w", "m", "x", "a", "t", "j", "n", "k", "p", "c", "q", "b", "i", "l", "h", "r", "s", "g", "?", "+", "-", "=", "help", "settings", "sync", "search", "drag-cancel", "unselect",
+];
+
 fn args_command(args: &[String]) -> String {
     let after = |flag: &str| args.iter().position(|a| a == flag).and_then(|i| {
         let mut j = i + 1;
@@ -2053,6 +2094,12 @@ fn args_command(args: &[String]) -> String {
     });
     if let Some(id) = after("--open") {
         return serde_json::json!({"v": 1, "cmd": "open", "id": id}).to_string();
+    }
+    if let Some(k) = after("--key") {
+        return serde_json::json!({"v": 1, "cmd": "key", "key": k}).to_string();
+    }
+    if let Some(id) = after("--card") {
+        return serde_json::json!({"v": 1, "cmd": "card", "id": id}).to_string();
     }
     if let Some(d) = after("--goto") {
         return serde_json::json!({"v": 1, "cmd": "goto", "date": d}).to_string();
@@ -2186,6 +2233,45 @@ fn apply_on_top(w: &slint::Window, on: bool) {
 
 // ---------------------------------------------------------------- wiring
 
+/// A month cell pressed: its day's list (the same cell again closes), or
+/// with `V` the moving event goes there.
+fn cell_pressed(app: &Shared, i: i32) {
+    let grid = {
+            let a = app.borrow();
+            glasslet_cal_core::month_grid(a.month.0, a.month.1, a.shared.week_start)
+        };
+        let d = grid[i.clamp(0, 41) as usize];
+        if app.borrow().moving.is_some() {
+            // V then a press: there.
+            let to = {
+                let a = app.borrow();
+                a.moving.as_ref().map(|m| match m.to {
+                    Moment::Day(_) => Moment::Day(d),
+                    Moment::At(w) => Moment::At(Wall { date: d, ..w }),
+                })
+            };
+            if let Some(to) = to
+                && let Some(m) = app.borrow_mut().moving.as_mut()
+            {
+                m.to = to;
+            }
+            finish_move(app, true);
+            return;
+        }
+        let (same, open) = {
+            let a = app.borrow();
+            (a.cursor == d, a.ui.get_day_open())
+        };
+        app.borrow_mut().sel = None;
+        set_cursor(app, d);
+        // The same cell again closes; another opens its list (§3.2).
+        let ui = app.borrow().ui.clone_strong();
+        ui.set_day_open(!(same && open));
+        if ui.get_day_open() {
+            view::refresh_day(app);
+        }
+}
+
 fn wire(app: &Shared) {
     let ui = app.borrow().ui.clone_strong();
     let weak = Rc::downgrade(app);
@@ -2212,8 +2298,8 @@ fn wire(app: &Shared) {
     on_ret!(on_key, false, |app, k| { key(&app, &k) });
     on!(on_header, |app, h| {
         match h.as_str() {
-            "add" => quick_pop_on_cursor(&app),
-            "add-day" => quick_pop_on_cursor(&app),
+            "add" => pointer::quick_card_on_cursor(&app),
+            "add-day" => pointer::quick_card_on_cursor(&app),
             "prev" => step_period(&app, -1),
             "next" => step_period(&app, 1),
             "today" => go_today(&app),
@@ -2242,7 +2328,7 @@ fn wire(app: &Shared) {
     });
     on!(on_menu_pick, |app, id| {
         match id.as_str() {
-            "add" => quick_pop_on_cursor(&app),
+            "add" => pointer::quick_card_on_cursor(&app),
             "quick" => new_on_cursor(&app, None),
             "fullscreen" => set_fullscreen(&app, None),
             "month" | "list" | "week" | "4day" | "day" => set_view(&app, &id),
@@ -2262,41 +2348,16 @@ fn wire(app: &Shared) {
     on!(on_popup_chose, |app, id| { popup_chose(&app, &id) });
     on!(on_cell_pressed, |app, i, x, y| {
         let _ = (x, y);
-        let grid = {
-            let a = app.borrow();
-            glasslet_cal_core::month_grid(a.month.0, a.month.1, a.shared.week_start)
-        };
-        let d = grid[i.clamp(0, 41) as usize];
-        if app.borrow().moving.is_some() {
-            // V then a press: there.
-            let to = {
-                let a = app.borrow();
-                a.moving.as_ref().map(|m| match m.to {
-                    Moment::Day(_) => Moment::Day(d),
-                    Moment::At(w) => Moment::At(Wall { date: d, ..w }),
-                })
-            };
-            if let Some(to) = to
-                && let Some(m) = app.borrow_mut().moving.as_mut()
-            {
-                m.to = to;
-            }
-            finish_move(&app, true);
-            return;
-        }
-        let (same, open) = {
-            let a = app.borrow();
-            (a.cursor == d, a.ui.get_day_open())
-        };
-        app.borrow_mut().sel = None;
-        set_cursor(&app, d);
-        // The same cell again closes; another opens its list (§3.2).
-        let ui = app.borrow().ui.clone_strong();
-        ui.set_day_open(!(same && open));
-        if ui.get_day_open() {
-            view::refresh_day(&app);
-        }
+        cell_pressed(&app, i);
     });
+    on!(on_month_press, |app, x, y, ox, oy, cw, ch, moving| { pointer::month_press(&app, x, y, ox, oy, cw, ch, moving) });
+    on!(on_month_drag, |app, x, y| { pointer::month_drag(&app, x, y) });
+    on!(on_month_release, |app, x, y, ok| { pointer::month_release(&app, x, y, ok) });
+    on!(on_grid_press, |app, w, id, x, y, ox, oy, cw, top| { pointer::grid_press(&app, &w, &id, x, y, ox, oy, cw, top) });
+    on!(on_grid_drag, |app, x, y| { pointer::grid_drag(&app, x, y) });
+    on!(on_grid_release, |app, x, y, ok| { pointer::grid_release(&app, x, y, ok) });
+    on!(on_qc_act, |app, a0| { pointer::qc_act(&app, &a0) });
+    on!(on_ev_act, |app, a0, x, y| { pointer::ev_act(&app, &a0, x, y) });
     on!(on_cell_menu, |app, i, x, y| {
         let grid = {
             let a = app.borrow();
@@ -2572,9 +2633,15 @@ fn wire(app: &Shared) {
             if *ev == Event::Focused(false)
                 && let Some(ui) = w.upgrade()
             {
+                // The keys come back to the window, not to the closed
+                // menu's scope (it would keep them, dead, after the focus returns).
+                let had = ui.get_menu_open() || ui.get_popup_open();
                 ui.set_menu_open(false);
                 ui.set_popup_open(false);
                 ui.set_glass_open(false);
+                if had && !ui.get_sheet_open() {
+                    ui.invoke_focus_keys();
+                }
             }
             // The window manager's own full screen (sway `fullscreen toggle`).
             // Qt sends the resize before its window state changes, so look
@@ -2716,6 +2783,9 @@ fn main() -> Result<(), slint::PlatformError> {
         popup: (String::new(), String::new()),
         confirm: String::new(),
         moving: None,
+        drag: None,
+        qc: None,
+        ev_card: None,
         clip: None,
         mover: Mover::default(),
         fullscreen: Default::default(),

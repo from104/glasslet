@@ -90,7 +90,7 @@ mod tests {
                 .collect()
         };
         let mut missing = Vec::new();
-        for f in ["src/main.rs", "src/view.rs", "src/sheet.rs", "src/sync.rs"] {
+        for f in ["src/main.rs", "src/view.rs", "src/sheet.rs", "src/sync.rs", "src/pointer.rs"] {
             let src = std::fs::read_to_string(f).unwrap();
             for k in re_like(&src, " t(\"").into_iter().chain(re_like(&src, "tf(\"")).chain(re_like(&src, "(t(\"")) {
                 if !table.contains(k.as_str()) {

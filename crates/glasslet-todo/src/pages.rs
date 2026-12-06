@@ -111,7 +111,7 @@ pub fn settings_rows(app: &Shared) {
     if sy.google {
         // The Google Tasks mirror (§12, §13): what shows there and what stays here.
         rows.push(srow("sync-gtasks", "Also show in Google Tasks", 1, sy.gtasks, ""));
-        rows.push(srow("sync-gtasks-shown", "Shown in Google Tasks, Calendar, Gmail", 5, false, t("titles, notes, dates, done")));
+        rows.push(srow("sync-gtasks-shown", "Shown in Google Tasks, Calendar, Gmail", 5, false, t("titles, notes, dates, done, subtasks, order")));
         rows.push(srow("sync-gtasks-stays", "Only here", 5, false, t("tags, stars, repeat rules, reminders, due times")));
         if sy.gtasks || !sy.gtasks_note.is_empty() {
             rows.push(srow("sync-gtasks-status", "Google Tasks", 5, false, &crate::sync::gtasks_summary(sy)));

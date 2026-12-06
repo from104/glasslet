@@ -73,7 +73,8 @@ pub fn clear(p: &Paths) {
 }
 
 /// Sync now (the Suite's sync lock held for the whole run), the Google
-/// Tasks mirror included when it is on.
+/// Tasks mirror included when it is on. With the Drive sync of tasks off
+/// and the mirror on, only the mirror runs (S9).
 pub fn sync_now(p: &Paths, allow_deletes: bool, join_account: bool) -> Result<Report, String> {
     sync_all(p, allow_deletes, join_account).map(|(r, _)| r)
 }
@@ -87,7 +88,7 @@ pub fn sync_all(p: &Paths, allow_deletes: bool, join_account: bool) -> Result<(R
     if !c.google {
         return Err("Google sync is off on this PC (glasslet-cli sync google)".into());
     }
-    if !c.todo {
+    if !c.todo && !c.gtasks {
         return Err("Google Drive sync of tasks is off (glasslet-cli todo sync on)".into());
     }
     let roots = roots(p).ok_or("no data folder")?;
@@ -100,11 +101,13 @@ pub fn sync_all(p: &Paths, allow_deletes: bool, join_account: bool) -> Result<(R
         Err(e) => return Err(e.to_string()),
     };
     let mut d = Timed { d: glasslet_google::drive::Drive::with_source(&t, Box::new(source), now), clock: &t };
-    let mut r = drive_round(p, &roots, &mut d, &c, now, allow_deletes, join_account);
+    let mut r = if c.todo { drive_round(p, &roots, &mut d, &c, now, allow_deletes, join_account) } else { Report::default() };
     let mut m = None;
     if mirror_may_run(&c, &r) {
-        let mr = crate::gtasks::service::run(p, &roots, &mut d, &t, glasslet_shell::time::now_ms(), allow_deletes);
-        if mr.changed_here {
+        let remote: Option<&mut dyn Remote> = if c.todo { Some(&mut d) } else { None };
+        let mr = crate::gtasks::service::run(p, &roots, remote, &t, glasslet_shell::time::now_ms(), allow_deletes);
+        r.changed |= mr.changed_here;
+        if mr.changed_here && c.todo {
             let r2 = drive_round(p, &roots, &mut d, &c, glasslet_shell::time::now_ms(), allow_deletes, join_account);
             r.up += r2.up;
             r.down += r2.down;
@@ -251,7 +254,7 @@ impl glasslet_drive::Part for TodoPart {
         "todo"
     }
     fn on(&self, c: &Config) -> bool {
-        c.todo
+        c.todo || c.gtasks
     }
     fn clear(&self, p: &Paths) {
         clear(p);

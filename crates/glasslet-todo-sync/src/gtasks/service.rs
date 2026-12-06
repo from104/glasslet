@@ -102,19 +102,25 @@ pub fn push(remote: &mut dyn Remote, doc: Option<&RFile>, twins: &[RFile], p: &P
     Ok(())
 }
 
-/// One mirror run with pairs carried through Drive. The caller holds the
-/// sync lock and has just finished a clean Drive round.
-pub fn run_with(roots: &Roots, dir: &Path, api: &mut dyn TasksApi, remote: &mut dyn Remote, o: &Opts, env: &mut Env) -> Report {
+/// One mirror run with pairs carried through Drive (`remote`), or kept on
+/// this PC only (`None`: the Drive sync of tasks is off, so another PC's
+/// pairs name tasks this PC does not have). The caller holds the sync lock
+/// and has just finished a clean Drive round, when there is one.
+pub fn run_with(roots: &Roots, dir: &Path, api: &mut dyn TasksApi, mut remote: Option<&mut dyn Remote>, o: &Opts, env: &mut Env) -> Report {
     let mut st = GState::load(dir);
     let mut local = match load(roots, o.now) {
         Ok(p) => p,
         Err(e) => return Report { errors: vec![format!("could not read the Google Tasks pairs: {e}")], ..Report::default() },
     };
-    let (doc, twins, there, before) = match pull(remote, o.now) {
-        Ok(x) => x,
-        Err(e) => return Report { auth: account::is_auth(&e), errors: vec![format!("Drive (Google Tasks pairs): {e}")], ..Report::default() },
-    };
-    local = local.merge(&there, o.now);
+    let mut shared = None;
+    if let Some(remote) = remote.as_deref_mut() {
+        let (doc, twins, there, before) = match pull(remote, o.now) {
+            Ok(x) => x,
+            Err(e) => return Report { auth: account::is_auth(&e), errors: vec![format!("Drive (Google Tasks pairs): {e}")], ..Report::default() },
+        };
+        local = local.merge(&there, o.now);
+        shared = Some((doc, twins, before));
+    }
     let mut save_err = None;
     let mut save = |s: &GState, p: &Pairs| {
         if let Err(e) = write(roots, p).and_then(|_| s.save(dir)) {
@@ -126,7 +132,9 @@ pub fn run_with(roots: &Roots, dir: &Path, api: &mut dyn TasksApi, remote: &mut 
     if let Some(e) = save_err {
         r.errors.push(format!("could not save the Google Tasks state: {e}"));
     }
-    if let Err(e) = push(remote, doc.as_ref(), &twins, &local, &before) {
+    if let (Some(remote), Some((doc, twins, before))) = (remote, shared)
+        && let Err(e) = push(remote, doc.as_ref(), &twins, &local, &before)
+    {
         r.errors.push(format!("Drive (Google Tasks pairs): {e}"));
     }
     r
@@ -134,7 +142,8 @@ pub fn run_with(roots: &Roots, dir: &Path, api: &mut dyn TasksApi, remote: &mut 
 
 /// The real run: Google Tasks over `t` with the Suite's sign-in. Turns the
 /// mirror off (with a note) when Google no longer takes the sign-in.
-pub fn run(p: &Paths, roots: &Roots, remote: &mut dyn Remote, t: &dyn Transport, now: i64, allow_deletes: bool) -> Report {
+/// `remote` carries the pairs (`None` when the Drive sync of tasks is off).
+pub fn run(p: &Paths, roots: &Roots, remote: Option<&mut dyn Remote>, t: &dyn Transport, now: i64, allow_deletes: bool) -> Report {
     let c = Config::load(p);
     if !c.scopes.iter().any(|s| s == SCOPE) {
         let note = "Google Tasks access was not granted; sign in again from the mirror's setting".to_string();
@@ -184,7 +193,8 @@ pub fn has_scope(p: &Paths) -> bool {
 
 /// Turns the mirror on (`only`: these Glasslet lists; empty = all) or off.
 /// Off leaves Google Tasks and `gtasks.json` as they are, so turning it
-/// on again never makes items twice.
+/// on again never makes items twice. The Drive sync of tasks is left as it
+/// is: the mirror also runs without it (S9).
 pub fn set_on(p: &Paths, on: bool, only: &[String]) -> Result<(), String> {
     let mut c = Config::load(p);
     if on {
@@ -194,7 +204,6 @@ pub fn set_on(p: &Paths, on: bool, only: &[String]) -> Result<(), String> {
         if !c.scopes.iter().any(|s| s == SCOPE) {
             return Err("the sign-in has no Google Tasks access yet".into());
         }
-        c.todo = true;
     }
     c.gtasks = on;
     c.save(p)?;

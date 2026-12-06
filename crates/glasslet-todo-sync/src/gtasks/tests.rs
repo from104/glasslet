@@ -62,7 +62,7 @@ impl Pc {
         let mut clock = || t.get();
         let mut sleep = |ms: i64| t.set(t.get() + ms);
         let mut env = Env { clock: &mut clock, sleep: &mut sleep };
-        service::run_with(&self.roots, &self.dir, &mut g.clone(), &mut d.clone(), &o, &mut env)
+        service::run_with(&self.roots, &self.dir, &mut g.clone(), Some(&mut d.clone()), &o, &mut env)
     }
     fn mirror(&self, d: &Fake, g: &FakeTasks, now: i64) -> Report {
         self.mirror_o(d, g, self.opts(now))
@@ -762,7 +762,7 @@ fn turning_on_needs_the_scope_and_off_keeps_the_pairs() {
     service::set_on(&p, true, &["L1".to_string()]).unwrap();
     let s = service::status(&p);
     assert!(s.on && s.scope && s.only == Some(vec!["L1".to_string()]));
-    assert!(glasslet_drive::Config::load(&p).todo, "the mirror needs Todo's sync");
+    assert!(!glasslet_drive::Config::load(&p).todo, "the mirror runs without Todo's Drive sync (S9)");
     service::set_on(&p, false, &[]).unwrap();
     assert!(!service::status(&p).on);
     let _ = std::fs::remove_dir_all(base);
@@ -1051,4 +1051,27 @@ fn two_pcs_agree_on_subtasks_and_order() {
     a.sync(&d, &g, NOW + 3 * MIN);
     b.sync(&d, &g, NOW + 3 * MIN);
     assert_eq!(g.writes(), w);
+}
+
+#[test]
+fn mirror_only_keeps_the_pairs_on_this_pc_and_still_takes_google_s_lists() {
+    let (d, g, pc) = (Fake::new(), FakeTasks::new(), Pc::new());
+    let a = pc.add(None, "a", None);
+    let mine = g.user_list("My Tasks");
+    g.user_add(&mine, "from phone", None);
+    let run = |now: i64| {
+        let t = Cell::new(0i64);
+        let mut clock = || t.get();
+        let mut sleep = |ms: i64| t.set(t.get() + ms);
+        let mut env = Env { clock: &mut clock, sleep: &mut sleep };
+        service::run_with(&pc.roots, &pc.dir, &mut g.clone(), None, &pc.opts(now), &mut env)
+    };
+    let r = run(NOW);
+    assert!(r.ok(), "{r:?}");
+    assert!(d.0.borrow().files.is_empty(), "nothing on Drive");
+    assert!(pc.pairs().tasks.contains_key(&a));
+    assert_eq!(here_outline(&pc, &list_named(&pc, "My Tasks")), ["from phone"]);
+    let w = g.writes();
+    let r = run(NOW + MIN);
+    assert!(r.ok() && !r.changed_here && g.writes() == w, "{r:?}");
 }

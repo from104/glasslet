@@ -88,6 +88,11 @@ impl Sync {
     }
 }
 
+/// Something syncs: Drive's tasks, or only the Google Tasks mirror (S9).
+fn runs(s: &Sync) -> bool {
+    s.on || (s.google && s.gtasks)
+}
+
 fn stamps(app: &Shared) -> (Option<SystemTime>, Option<SystemTime>) {
     let a = app.borrow();
     let r = a.store.roots();
@@ -101,7 +106,7 @@ pub fn show(app: &Shared) {
     // 0 off, 1 syncing, 2 fine, 3 failed, 4 sign in again.
     let (state, note) = if s.signing_in {
         (1, t("Signing in to Google…").to_string())
-    } else if !s.on {
+    } else if !runs(s) {
         (0, String::new())
     } else if s.rx.is_some() {
         (1, t("Syncing…").to_string())
@@ -230,7 +235,7 @@ pub fn tick(app: &Shared) {
             }
             s.seen = Some(st);
         }
-        s.on && !s.auth && s.rx.is_none() && (now >= s.next || s.dirty_at.is_some_and(|d| now - d >= AFTER_WRITE))
+        runs(s) && !s.auth && s.rx.is_none() && (now >= s.next || s.dirty_at.is_some_and(|d| now - d >= AFTER_WRITE))
     };
     // The settings run holds the same Suite lock: one at a time.
     if due && !app.borrow().settings_sync.running() {
@@ -256,6 +261,7 @@ fn take_config(s: &mut Sync, c: &Config) {
     }
     s.google = c.google;
     s.on = c.google && c.todo;
+    s.gtasks = c.google && c.gtasks;
     s.email = c.email.clone();
 }
 
@@ -310,7 +316,7 @@ pub fn start(app: &Shared, manual: bool, allow_deletes: bool, join_account: bool
         if let Some(p) = a.sync.paths.clone() {
             take_config(&mut a.sync, &Config::load(&p));
         }
-        if !a.sync.on {
+        if !runs(&a.sync) {
             if manual {
                 a.toast(t("Google Drive sync is off (Settings)"), 0, "");
             }
@@ -465,7 +471,6 @@ fn finished(app: &Shared, m: Msg) {
             match r {
                 Ok(()) => {
                     a.sync.gtasks = true;
-                    a.sync.on = true;
                     a.sync.gtasks_note.clear();
                     a.sync.next = 0;
                     a.toast(t("Tasks will also show in Google Tasks."), 0, "");
@@ -491,6 +496,10 @@ fn finished(app: &Shared, m: Msg) {
                 Ok(email) => {
                     a.sync.on = true;
                     a.sync.google = true;
+                    // Signing in turns the Google Tasks mirror on when Tasks access was granted (S-b).
+                    if let Some(p) = a.sync.paths.clone() {
+                        a.sync.gtasks = Config::load(&p).gtasks;
+                    }
                     a.sync.auth = false;
                     a.sync.error.clear();
                     a.sync.email = email.clone();
@@ -613,7 +622,6 @@ pub fn toggle_gtasks(app: &Shared) {
             a.sync.gtasks = on;
             a.sync.gtasks_note.clear();
             if on {
-                a.sync.on = true;
                 a.sync.next = 0;
             }
         }
@@ -658,11 +666,12 @@ fn client_text(p: &Paths) -> Option<Option<String>> {
     std::fs::read_to_string(f).ok().map(Some)
 }
 
-/// Sign in (the Suite's one sign-in; tasks sync turns on) or out.
+/// Sign in (the Suite's one sign-in; tasks sync turns on, and the Google
+/// Tasks mirror too: its scope is asked in the same consent, S-b) or out.
 pub fn sign_in_or_out(app: &Shared) {
-    let (sign_in, paths, busy) = {
+    let (sign_in, paths, busy, fresh) = {
         let a = app.borrow();
-        (google_button(a.sync.google, a.sync.auth).1, a.sync.paths.clone(), a.sync.rx.is_some() || a.sync.signing_in)
+        (google_button(a.sync.google, a.sync.auth).1, a.sync.paths.clone(), a.sync.rx.is_some() || a.sync.signing_in, !a.sync.google)
     };
     let Some(paths) = paths else { return };
     // The button while the browser is open: stop waiting for it.
@@ -688,7 +697,13 @@ pub fn sign_in_or_out(app: &Shared) {
         let stop = cancel.clone();
         std::thread::spawn(move || {
             let open = |url: &str| glasslet_shell::open_url(url);
-            let r = account::sign_in_until(&paths, client.as_deref(), &[], &open, &stop).and_then(|email| service::set_on(&paths, true).map(|_| email));
+            // "Sign in again" keeps the person's mirror choice; a first sign-in turns it on.
+            let extra: &[&str] = if fresh { &[glasslet_todo_sync::gtasks::SCOPE] } else { &[] };
+            let r = account::sign_in_until(&paths, client.as_deref(), extra, &open, &stop).and_then(|email| service::set_on(&paths, true).map(|_| email));
+            if fresh && r.is_ok() && gtasks::has_scope(&paths) {
+                // Tasks access declined is no failure: the mirror just stays off.
+                let _ = gtasks::set_on(&paths, true, &[]);
+            }
             let _ = tx.send(Msg::SignedIn(r));
         });
         let mut a = app.borrow_mut();

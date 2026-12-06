@@ -320,6 +320,16 @@
 
 ---
 
+### C.4 만든 것: Day 키·마우스 (2026-12-06, 6e06d23 키 · 03b3d44 day-core · 1394b1d 카드·끌기 · 9784080 도움말 · 971bf78 CLI)
+- **키(C.1 그대로, 결정 D1·D2·D3):** J/N 다음, K/P 이전, C 빠른 만들기 카드, Q 자연어 줄, R 동기화, S 설정, Z(U) 되돌리기, ?/F1 도움말, Backspace·Delete 지우기, + 캘린더 더하기 팝업, B 캘린더 패널, I 할 일 마감 켜고 끄기, - = 시간 칸 높이(32~120px, 설정 `hourH`). F1 표(`HELP_KEYS`)는 시험 `help_keys_are_wired`가 `fn key`·app.slint와 맞춰 본다. DAY-DESIGN §9·§10·§11, 계약 §10.7 고침.
+- **마우스:** 빈 곳 클릭 → 빠른 만들기 카드(30분, 종일 띠는 종일), 일정 클릭 → 자세히 카드(수정·지우기·⋯·×). 빈 곳 끌기 → 범위 만들기, 일정 끌기 → 옮기기, 아래 8px 끌기 → 길이, Esc → 취소. 끄는 동안 유령 상자(`Motion.press` 따라감, 놓으면 `Motion.move`), 원본은 0.35. 떨림 문턱 6px(Memo와 같음), 끌기 15분·키 30분. 월: 칩 끌어 날 옮기기, 빈 칸 끌어 여러 날 만들기, 날 숫자 → 일 보기, +N → 그날 목록. 종일 띠도 옮기기·만들기. V·E·[ ]·Alt+화살표는 그대로.
+- 계산은 `glasslet-day-core::drag`(9 시험), 참석자는 `Event::attendees()` 읽기만(S-a). 카드는 `PopCard`·`CardButton`(glasslet-day `parts.slint`; 공용 glasslet-ui는 건드리지 않음, 나중에 옮길 후보). 색은 Look·틴트만.
+- CLI: `glasslet-cli day ui KEY`(위 키 전부), `day ui card ID|new`. 앱 인자 `--key`·`--card`.
+- **확인함(헤드리스 sway 1280×800, 빈 CONFIG·STATE·DATA·SECRETS, 로그인 안 함):** 위 클릭·끌기·Esc·Z 되돌리기·카드 저장(파일 생김)·Ctrl+E로 시트, 월·띠 끌기, + 팝업, C, ?, - =, CLI `day ui help`. 어둡게·밝게 둘 다. 스크린숏은 작업 보고에.
+- **어긋남:** 월의 14px 칩도 누를 수 있게 함. 띠↔시간 칸 사이 끌기(M8) 없음 — 시각 일정을 띠로 끌면 시각을 지킨다. 할 일은 끌 수 없음. 가장자리 자동 스크롤 없음. 카드의 캘린더 칩은 캘린더가 둘 이상일 때만. 반복 일정 끌기는 이 회차만. 키로 연 팝업이 포커스 잃음에 닫힌 뒤 키가 죽던 옛 버그 고침(다시 포커스).
+- **안 만듦:** 작은 월 옆 패널(M14), S-c(Suite 로그인 잇기), S3, S4, S6.
+- **미확인:** 실화면(GNOME)·실제 손 떨림 문턱, 움직임은 정지 화면으로만, 움직임 줄이기, Windows, 실계정 동기화 뒤 끌어 옮긴 일정의 PATCH.
+
 ## D. 동기화: 지금과 빈 곳
 
 ### D.1 Day ↔ Google Calendar
@@ -335,11 +345,11 @@
 | # | 빈 곳 | 근거 | 할 일 |
 |---|---|---|---|
 | S1 | **로그인이 둘이다**(브라우저 동의 두 번). Day는 자기 토큰(`glasslet-day`/`google-<id>`), Suite는 `glasslet`/`google-drive`. 동기화를 막지는 않는다 | `glasslet-day-sync/src/account.rs:10`, `glasslet-drive/src/account.rs:11-12` | **[결정 S-c]** ㉮ 그대로(Day는 구글 계정 여러 개 + CalDAV, 지금 모델) / ㉯ Suite 로그인 하나로 합침(`drive::account::sign_in(extra = 캘린더 범위)`, 토큰은 `token_source` `account.rs:255`; 대신 Day의 여러 구글 계정을 잃는다) / ㉰ **제안**: Suite에 로그인돼 있으면 Day의 "구글 추가"가 그 계정을 한 번의 동의로 잇고, 다른 계정 추가는 지금 길로 남긴다 |
-| S2 | 도움말이 아직 "클라이언트 파일을 직접 만들라"고 한다 | `crates/glasslet-day/src/main.rs:1749-1759`, `sync.rs:283`, `docs/DAY-DESIGN.md:469,477-478` | 글을 "브라우저 로그인만"으로 고친다 |
-| S3 | 포커스 받을 때 동기화가 없다(Todo는 있다) | `glasslet-day/src/sync.rs:1-5` | Todo와 같은 규칙(마지막 시도 뒤 30초) |
+| S2 | 도움말이 아직 "클라이언트 파일을 직접 만들라"고 한다 | `crates/glasslet-day/src/main.rs:1749-1759`, `sync.rs:283`, `docs/DAY-DESIGN.md:469,477-478` | **했음 9784080**: 도움말·토스트·DAY-DESIGN §31.6이 "설정 › Google, 브라우저 로그인만" (Memo·Todo의 같은 토스트는 이 일 밖이라 남김) |
+| S3 | 포커스 받을 때 동기화가 없다(Todo는 있다) | `glasslet-day/src/sync.rs:1-5` | Todo와 같은 규칙(마지막 시도 뒤 30초). **아직 안 함** |
 | S4 | 참석자·일정별 색(`colorId`)을 안 옮긴다 | `google.rs`에 없음 | 색은 옮긴다(틴트로). 참석자는 읽기만(지우지 않게 `X-`로 실어 둠) **[결정 S-a]** |
 | S5 | 캘린더 고르기·원격 캘린더 만들기가 없다. 전부 자동 연결 | `engine.rs:51-63`, `remote.rs:74-81` | 캘린더 패널에서 켜고 끄기는 있음. 원격 만들기는 범위가 `calendar`로 넓어져야 해서 안 함 |
-| S6 | `day sync --dry-run`이 문서에만 있다 | `glasslet-cli/src/day.rs:1090` | 만든다(실계정 첫 시험에 필요) |
+| S6 | `day sync --dry-run`이 문서에만 있다 | `glasslet-cli/src/day.rs:1090` | 만든다(실계정 첫 시험에 필요). **아직 안 함** |
 | S7 | **실계정으로 돌린 적이 없다** | 시험은 가짜 Transport(`google.rs:558-640`), `DAY-DESIGN.md:444` | G.4의 실계정 절차. 기현님 허가 뒤 |
 
 ### D.2 Todo ↔ Google Tasks

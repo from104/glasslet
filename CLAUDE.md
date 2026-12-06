@@ -26,6 +26,8 @@ grim shot.png
 - Modifiers: `wtype -M ctrl` (state only) works where `OsModifiers` is wired (Calc, Memo); elsewhere press the key itself: `wtype -k Delete -P Control_L -k f -p Control_L` (same for `Alt_L`).
 - Pointer: `tools/vp/build.sh`, then `tools/vp/vp W H m X Y d 272 s 80 u 272` (W H = output size, `swaymsg -t get_outputs`; 272 left, 273 right; `s` ms). It is a wlr virtual pointer in the headless sway only.
 - Use a scratch `GLASSLET_CONFIG_DIR` so tests do not touch the user's history. It is the Suite's root: Calc reads and writes `calc/` inside it.
+- A scratch run (any of `GLASSLET_CONFIG_DIR`, `GLASSLET_STATE_DIR`, `GLASSLET_DATA_DIR` set) never uses the OS keychain: secrets are files in `$GLASSLET_SECRETS_DIR`, else `<that dir>/secrets/` (`glasslet_shell::secrets`). So it holds no real Google token; still never press sign-in or sync in a test.
+- Full screen (Day, Todo): `wtype -k F11`, or `glasslet-cli day fullscreen [on|off]` / `todo fullscreen`; check with `grim` that the output is filled and the corners are square.
 - Memo: also a scratch `GLASSLET_MEMO_DIR` (the data folder of md files; else the real `~/.local/share/glasslet/memo/` is used). `target/debug/glasslet-memo --list` opens the list too. Headless sway centres windows and ignores X11 moves: test window places on a rootful `Xwayland :9` (no window manager) with `DISPLAY=:9`, `env -u WAYLAND_DISPLAY`.
 - Stop the processes by PID, never by pattern.
 - Set `GLASSLET_DEBUG_KEYS=1` to log the key text the app receives.

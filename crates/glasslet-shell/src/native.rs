@@ -243,3 +243,96 @@ pub fn exists(window: &slint::Window) -> bool {
     }
     window.with_winit_window(|_| ()).is_some()
 }
+
+/// A window's size and place: logical size, physical top left where known
+/// (as [`crate::window::geometry`]).
+pub type Geometry = ((u32, u32), Option<(i32, i32)>);
+
+/// Full screen for a Suite window, the same on both backends: Slint's
+/// `set_fullscreen` is followed by Qt's window state (Linux) and by winit's
+/// borderless full screen (`Fullscreen::Borderless(None)`, Windows); both
+/// report a change the window manager made (sway `fullscreen toggle`) back
+/// through `is_fullscreen`. It keeps the normal window's geometry, so what
+/// an app saves is never the screen's size (GCAL-PARITY §E.3).
+#[derive(Default)]
+pub struct Fullscreen {
+    on: std::cell::Cell<bool>,
+    normal: std::cell::Cell<Option<Geometry>>,
+}
+
+impl Fullscreen {
+    pub fn is_on(&self, w: &slint::Window) -> bool {
+        w.is_fullscreen()
+    }
+
+    /// Enters or leaves full screen. Entering keeps the normal geometry.
+    pub fn set(&self, w: &slint::Window, on: bool) {
+        if on && !w.is_fullscreen() {
+            self.normal.set(Some(crate::window::geometry(w)));
+        }
+        self.on.set(on);
+        w.set_fullscreen(on);
+    }
+
+    /// Flips full screen; the new state.
+    pub fn toggle(&self, w: &slint::Window) -> bool {
+        let on = !w.is_fullscreen();
+        self.set(w, on);
+        on
+    }
+
+    /// The geometry to save: the one before full screen while full screen,
+    /// else the window's own.
+    pub fn normal_geometry(&self, w: &slint::Window) -> Geometry {
+        pick_normal(w.is_fullscreen(), self.normal.get(), crate::window::geometry(w))
+    }
+
+    /// Call a moment after [`Event::Resized`] and [`Event::Moved`] (Qt
+    /// sends the resize before its window state changes): follows a change the
+    /// window manager made. Some(new state) when it changed; while normal it
+    /// keeps the geometry, so a full screen the window manager starts still
+    /// leaves the normal one to save.
+    pub fn sync(&self, w: &slint::Window) -> Option<bool> {
+        let now = w.is_fullscreen();
+        if now != self.on.get() {
+            self.on.set(now);
+            return Some(now);
+        }
+        if !now && exists(w) {
+            self.normal.set(Some(crate::window::geometry(w)));
+        }
+        None
+    }
+}
+
+/// `on` / `off` for a full screen request; anything else (`toggle`) flips.
+pub fn on_off(word: &str) -> Option<bool> {
+    match word {
+        "on" | "true" | "1" => Some(true),
+        "off" | "false" | "0" => Some(false),
+        _ => None,
+    }
+}
+
+/// The geometry to save (see [`Fullscreen::normal_geometry`]).
+pub fn pick_normal(fullscreen: bool, normal: Option<Geometry>, now: Geometry) -> Geometry {
+    match (fullscreen, normal) {
+        (true, Some(n)) => n,
+        _ => now,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn normal_geometry_is_saved_not_the_screen() {
+        let normal = ((760, 580), Some((100, 80)));
+        let screen = ((1920, 1080), Some((0, 0)));
+        assert_eq!(pick_normal(true, Some(normal), screen), normal);
+        assert_eq!(pick_normal(false, Some(normal), screen), screen);
+        // Full screen from the start with nothing kept: what there is.
+        assert_eq!(pick_normal(true, None, screen), screen);
+    }
+}

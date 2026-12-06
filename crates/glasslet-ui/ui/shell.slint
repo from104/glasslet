@@ -262,6 +262,8 @@ export component MoveHandle inherits TouchArea {
     // belongs to resizing, not moving (else both fight and it flickers).
     in property <length> window-width;
     in property <length> window-height;
+    // Full screen: no moving (a press still closes the pop-ups).
+    in property <bool> fixed;
     property <bool> dragging;
     property <bool> armed;
     mouse-cursor: self.pressed && self.armed ? MouseCursor.grabbing : MouseCursor.default;
@@ -273,7 +275,7 @@ export component MoveHandle inherits TouchArea {
         if (e.kind == PointerEventKind.down) {
             root.press-down();
             self.dragging = false;
-            self.armed = self.absolute-position.x + self.mouse-x > 10px
+            self.armed = !root.fixed && self.absolute-position.x + self.mouse-x > 10px
                 && self.absolute-position.y + self.mouse-y > 10px
                 && self.absolute-position.x + self.mouse-x < root.window-width - 10px
                 && self.absolute-position.y + self.mouse-y < root.window-height - 10px;
@@ -380,18 +382,57 @@ export component Appear inherits Rectangle {
 
 // The glass itself: the tint's gradient at the chosen opacity, with soft
 // light spots behind it. The window's content goes inside.
+//
+// Full screen (GCAL-PARITY §E.4, §E.5): `fullscreen` is the state the app
+// wants. Going in, the corners and edge go square first (Motion.press), then
+// `flattened` asks the app to make the window full screen; coming out, the
+// app leaves full screen and the corners come back (Motion.move). The first
+// size change after either fades the content (`veil`) in from 0.6
+// (Motion.calm).
 export component GlassPanel inherits Rectangle {
     in property <Tint> tint;
     in property <float> glass-alpha;
+    in property <bool> fullscreen;
+    callback flattened();
+    property <bool> resize-coming;
+    // The content's opacity during the fade: an app sets `opacity:
+    // panel.veil` on its content (the glass itself stays).
+    out property <float> veil: veil-now;
+    property <bool> veil-snap;
+    property <float> veil-now: 1;
+    animate veil-now { duration: root.veil-snap ? 0ms : Motion.calm; easing: Ease.out; }
+    changed fullscreen => {
+        root.resize-coming = true;
+        if (root.fullscreen) { flat.running = true; }
+    }
+    flat := Timer {
+        interval: max(Motion.press, 1ms);
+        running: false;
+        triggered => { self.running = false; root.flattened(); }
+    }
+    changed width => {
+        if (root.resize-coming) {
+            root.resize-coming = false;
+            root.veil-snap = true;
+            root.veil-now = Motion.fades ? 0.6 : 1;
+            unveil.running = true;
+        }
+    }
+    unveil := Timer {
+        interval: 16ms;
+        running: false;
+        triggered => { self.running = false; root.veil-snap = false; root.veil-now = 1; }
+    }
     // Light glass: the tint's sticky-note paper (docs/LIGHT-THEME-DESIGN.md §11).
     property <color> top: Look.paper(tint.top, tint.note);
     property <color> bottom: Look.paper(tint.bottom, tint.note.darker(0.04));
     // Light glass has no light spots: flat paper.
     property <float> spot: Look.light ? 0 : 1;
-    border-radius: 22px;
+    border-radius: fullscreen ? 0px : 22px;
     clip: true;
-    border-width: 1px;
+    border-width: fullscreen ? 0px : 1px;
     border-color: Look.edge;
+    animate border-radius, border-width { duration: fullscreen ? Motion.press : Motion.move; easing: Ease.out; }
     init => {
         Look.glass-alpha = glass-alpha;
         Look.glass-top = tint.top;

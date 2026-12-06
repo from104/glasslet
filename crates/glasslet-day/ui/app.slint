@@ -39,12 +39,16 @@ export component DayWindow inherits Window {
     title: "Glasslet Day";
     no-frame: true;
     background: transparent;
-    resize-border-width: 6px;
+    resize-border-width: root.fullscreen ? 0px : 6px;
     min-width: 340px;
     min-height: 420px;
     preferred-width: 760px;
     preferred-height: 580px;
 
+    // Full screen (GCAL-PARITY §E): what the window shows; Rust sets it.
+    in-out property <bool> fullscreen;
+    // The glass is square: Rust makes the window full screen now.
+    callback fullscreen-go();
     // Glass.
     in property <Tint> tint: Tints.all[2]; // azalea
     in-out property <float> glass-alpha: 0.88;
@@ -255,11 +259,14 @@ export component DayWindow inherits Window {
         }
     }
 
-    GlassPanel {
+    glass := GlassPanel {
         tint: root.tint;
         glass-alpha: root.glass-alpha;
+        fullscreen: root.fullscreen;
+        flattened => { root.fullscreen-go(); }
 
         keys := FocusScope {
+            opacity: glass.veil;
             capture-key-pressed(e) => {
                 if (e.modifiers.alt && !e.modifiers.control && e.text.to-lowercase() == "d") { root.key("look"); return accept; }
                 reject
@@ -277,6 +284,7 @@ export component DayWindow inherits Window {
                     return reject;
                 }
                 if (e.text == Key.F1) { return root.key("help") ? accept : reject; }
+                if (e.text == Key.F11) { root.header("fullscreen"); return accept; }
                 if (e.text == Key.F5) { return root.key("sync") ? accept : reject; }
                 if (e.text == Key.F2) { return root.key("rename") ? accept : reject; }
                 if (e.text == Key.Escape) {
@@ -322,7 +330,7 @@ export component DayWindow inherits Window {
                 return root.key(e.text.to-lowercase()) ? accept : reject;
             }
 
-            MoveHandle { window-width: root.width; window-height: root.height; press-down => { root.dismiss-popups(); } move-by(dx, dy, first) => { root.move-by(dx, dy, first); } }
+            MoveHandle { fixed: root.fullscreen; window-width: root.width; window-height: root.height; press-down => { root.dismiss-popups(); } move-by(dx, dy, first) => { root.move-by(dx, dy, first); } }
 
             VerticalLayout {
                 padding: 8px;
@@ -354,7 +362,7 @@ export component DayWindow inherits Window {
                     }
                     Rectangle {
                         horizontal-stretch: 1;
-                        MoveHandle { window-width: root.width; window-height: root.height; press-down => { root.dismiss-popups(); } move-by(dx, dy, first) => { root.move-by(dx, dy, first); } }
+                        MoveHandle { fixed: root.fullscreen; window-width: root.width; window-height: root.height; press-down => { root.dismiss-popups(); } double-clicked => { root.header("fullscreen"); } move-by(dx, dy, first) => { root.move-by(dx, dy, first); } }
                         Text {
                             x: 0;
                             width: parent.width;
@@ -407,6 +415,13 @@ export component DayWindow inherits Window {
                         accent: root.tint.accent;
                         clicked => { root.dismiss-popups(); root.header("pin"); }
                         Icon { x: 4px; y: 4px; width: 16px; height: 16px; d: Icons.pin; fill: root.on-top ? Look.ink(root.tint.accent) : Look.fg.with-alpha(0.7); }
+                    }
+                    WindowButton {
+                        spoken: (root.fullscreen ? @tr("Exit full screen") : @tr("Full screen")) + " (F11)";
+                        lit: root.fullscreen;
+                        accent: root.tint.accent;
+                        clicked => { root.dismiss-popups(); root.header("fullscreen"); }
+                        Icon { x: 3px; y: 3px; width: 18px; height: 18px; d: root.fullscreen ? Icons.fullscreen-exit : Icons.fullscreen; fill: root.fullscreen ? Look.ink(root.tint.accent) : Look.fg.with-alpha(0.7); }
                     }
                     WindowButton { text: "–"; spoken: UiTxt.minimize; accent: root.tint.accent; clicked => { root.dismiss-popups(); root.header("minimize"); } }
                     WindowButton {
@@ -1047,6 +1062,7 @@ export component DayWindow inherits Window {
                     { id: "sync", icon: Icons.refresh, label: @tr("Sync now"), key: "F5" },
                     { id: "trash", icon: Icons.delete, label: @tr("Trash"), key: "" },
                     { id: "settings", icon: Icons.settings, label: @tr("Settings"), key: "Ctrl+," },
+                    { id: "fullscreen", icon: root.fullscreen ? Icons.fullscreen-exit : Icons.fullscreen, label: root.fullscreen ? @tr("Exit full screen") : @tr("Full screen"), key: "F11" },
                     { id: "help", icon: Icons.help, label: @tr("Help"), key: "F1" },
                     { id: "quit", icon: Icons.close, label: @tr("Quit"), key: "", group: true },
                 ];

@@ -376,7 +376,7 @@
 
 ### E.1 바탕
 - Slint에 `Window::set_fullscreen(bool)`·`is_fullscreen()`이 있다. Qt 백엔드는 Qt 창 상태와 맞춘다(`vendor/slint/i-slint-backend-qt/qt_window.rs:2679-2684`: 창 관리자가 바꿔도 `is_fullscreen`이 따라온다). winit 쪽이 어떤 전체 화면(테두리 없는 것 / 독점)을 쓰는지는 **미확인**: 1번 일에서 vendor의 winit 백엔드를 읽고 적는다.
-- 지금 저장소에는 전체 화면 코드가 없다(`rg -i 'fullscreen|F11' crates`: 0건).
+- (계획 당시) 저장소에 전체 화면 코드가 없었다. 만든 것은 E.9.
 - 두 앱의 창은 `no-frame` + 투명 배경 + `resize-border-width: 6px`(`crates/glasslet-day/ui/app.slint:40-42`, `crates/glasslet-todo/ui/app.slint:20`).
 
 ### E.2 API (`crates/glasslet-shell/src/native.rs`에 추가)
@@ -456,12 +456,23 @@ impl Fullscreen {
 - Windows winit: 투명 + 테두리 없는 전체 화면에서 깜빡임·작업 표시줄. **미확인으로 시작**, 기현님이 Windows 빌드를 청할 때 본다.
 - 렌더러 대체 잠금 버그(window-restore 메모)는 이 일과 따로다.
 
+### E.9 만든 것 (2026-12-06, G.1 1번 일)
+- `glasslet_shell::native::Fullscreen`(`set`·`toggle`·`is_on`·`normal_geometry`·`sync`)과 `on_off`, 순수 함수 `pick_normal` + 단위 시험. 백엔드 갈림 없음: Slint `set_fullscreen`을 Qt는 창 상태로, winit(1.19.1)은 `Fullscreen::Borderless(None)`로 한다(독점 아님). 두 백엔드 모두 창 관리자의 바뀜을 `is_fullscreen`에 돌려준다.
+- **Qt는 크기 바뀜(`Resized`)을 창 상태 바뀜보다 먼저 보낸다**(헤드리스 sway에서 확인). 그래서 `Event::Fullscreen`을 더하지 않고, 앱이 `Resized`·`Moved` 뒤 30ms에 `sync`를 부른다.
+- 공용 `GlassPanel`: `fullscreen` 속성(반지름 22→0, 테두리 1→0, 들어갈 때 `Motion.press`, 나올 때 `Motion.move`), 네모가 된 뒤 `flattened` → 앱의 `fullscreen-go`가 창을 전체 화면으로. 크기 바뀐 첫 프레임에 `veil` 0.6 → 1(`Motion.calm`, 앱이 `keys`에 `opacity: glass.veil`). `MoveHandle.fixed`: 전체 화면에서 끌기 없음, 누르면 팝업 닫기는 그대로. 아이콘 `Icons.fullscreen`·`fullscreen-exit`(Material).
+- Day·Todo: `F11`(`header("fullscreen")`, `fn key` 표는 건드리지 않음), 제목 띠 버튼(핀과 `–` 사이, 툴팁 "전체 화면 (F11)"/"전체 화면 끝내기 (F11)", 켜지면 lit), ≡ 메뉴 "전체 화면", 제목 띠 더블클릭(F2), `resize-border-width` 0, IPC `{"cmd":"fullscreen","on":true|false|null}`, 앱 인자 `--fullscreen [on|off|toggle]`(맨 `--fullscreen` = 켬), CLI `glasslet-cli day|todo fullscreen [on|off]`(말 없으면 뒤집기).
+- 저장: `window.json`의 w·h·x·y는 늘 보통 창의 것, `"fullscreen": true`를 따로. 다음 시작에 보통 자리에 놓고 보인 뒤(30ms 타이머) 전체 화면(F1).
+- **확인함(헤드리스 sway 1280×800, Qt, 빈 CONFIG·STATE·DATA·SECRETS 폴더):** Day·Todo 모두 F11 → 출력 전체(1280×800)를 채우고 모서리 픽셀이 글래스 색(각짐), 다시 F11/CLI `off` → 760×560 둥근 창; 전체 화면에서 닫기 → `window.json` w 760·h 560·`fullscreen:true` → 다시 켜면 전체 화면; 제목 띠 더블클릭 → 전체 화면; `swaymsg fullscreen toggle` 들어가기·나오기를 버튼·틀이 따라감, 그 상태로 닫아도 보통 크기 저장; 좁은 Day(420px, 오늘판)에서 F11 → 월 보기, 나오면 오늘판. 어둡게·밝게 둘 다. Windows `cargo check --target x86_64-pc-windows-gnu` 통과.
+- **미확인:** GNOME Wayland 실화면, X11·rootful Xwayland에서 나온 뒤 자리(Wayland는 자리를 모른다), 움직임(반지름·veil 페이드)은 정지 화면으로만 봤다, 움직임 줄이기 켬, 고른 날·일정이 유지되는지(눈으로만), Windows 실행(깜빡임·작업 표시줄), Calc·Clock·Memo의 `GlassPanel` 반지름 애니메이션(빌드만 확인, 그 앱들은 `border-radius`를 덮어쓴다).
+
 ---
 
 ## F. 시험 안전: 진짜 구글 계정을 건드리지 않기
 
 지금.
-- 키체인은 `glasslet_shell::secrets::{set,get,delete}`(`crates/glasslet-shell/src/secrets.rs:22-34`). Linux `secret-tool`, macOS `security`, Windows 자격 증명 관리자. **끄거나 돌리는 환경 변수가 없다.** 키체인은 사용자 것이라 `GLASSLET_CONFIG_DIR`과 무관하다.
+- 키체인은 `glasslet_shell::secrets::{set,get,delete}`(`crates/glasslet-shell/src/secrets.rs`). Linux `secret-tool`, macOS `security`, Windows 자격 증명 관리자.
+- **만들었다(2026-12-06, 결정 F3):** 시험 실행이면 키체인 대신 파일. `GLASSLET_SECRETS_DIR=<폴더>`가 있으면 그 폴더, 없으면 덮어쓴 Suite 폴더(`GLASSLET_CONFIG_DIR` → `STATE_DIR` → `DATA_DIR` 순)의 `secrets/`. 파일 이름은 `hex(service).hex(key)`(폴더 밖을 가리킬 수 없다), 모드 0600. `glasslet-cli --config-dir X`도 같다(`GLASSLET_SECRETS_DIR=X/secrets`를 스스로 건다). 그래서 시험 실행에는 진짜 구글 토큰이 없고, 동기화는 진짜 계정에 닿지 못한다. 단위 시험 `secrets::tests::file_store_round_trip`.
+- **아직 없는 것:** `GLASSLET_NO_SYNC`, `GLASSLET_GOOGLE_API`(아래 2·3). 시험 실행에서 로그인을 누르면 여전히 진짜 브라우저로 진짜 구글 로그인이 열린다(토큰은 파일로 간다). 그래서 "설정 페이지의 로그인·동기화 줄은 누르지 않는다" 규칙은 그대로다.
 - 그래도 빈 `GLASSLET_CONFIG_DIR`이면 시작 동기화는 안 돈다. "로그인됨"은 `<config>/sync.json`의 `google:true`가 있어야 하고(`glasslet-drive/src/account.rs:73`), Day는 `<config>/day/accounts.json`의 계정이 있어야 한다(`glasslet-day/src/sync.rs:160,177`).
 - 남는 위험: 시험 중에 **로그인·로그아웃·미러 켜기**를 누르면 진짜 키체인 항목을 쓰거나 지운다. 그리고 S1 뒤에는 Day도 같은 항목을 쓴다.
 - `GLASSLET_NO_SYNC`·`GLASSLET_OFFLINE`·API 주소 바꾸기는 없다. API 주소는 상수(`google.rs:19`, `gtasks/api.rs:16`).

@@ -112,8 +112,17 @@ pub fn load_window(state: &Path) -> Place {
     (size, pos)
 }
 
-pub fn save_window(state: &Path, size: (u32, u32), pos: Option<(i32, i32)>) {
+/// True when the window was closed full screen (GCAL-PARITY §E.3).
+pub fn load_fullscreen(state: &Path) -> bool {
+    std::fs::read_to_string(state.join("window.json")).ok().and_then(|t| serde_json::from_str::<Value>(&t).ok()).and_then(|v| v.get("fullscreen")?.as_bool()).unwrap_or(false)
+}
+
+/// `size` and `pos` are the normal window's, also while full screen.
+pub fn save_window(state: &Path, size: (u32, u32), pos: Option<(i32, i32)>, fullscreen: bool) {
     let mut v = json!({"v": 1, "w": size.0, "h": size.1});
+    if fullscreen {
+        v["fullscreen"] = json!(true);
+    }
     if let Some((x, y)) = pos {
         v["x"] = json!(x);
         v["y"] = json!(y);

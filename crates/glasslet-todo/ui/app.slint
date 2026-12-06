@@ -19,7 +19,7 @@ export component TodoWindow inherits Window {
     title: "Glasslet Todo";
     no-frame: true;
     background: transparent;
-    resize-border-width: 6px;
+    resize-border-width: root.fullscreen ? 0px : 6px;
     min-width: 300px;
     min-height: 260px;
     preferred-width: 440px;
@@ -35,6 +35,10 @@ export component TodoWindow inherits Window {
     callback colour-chosen(int);
     callback alpha-chosen(float);
     in property <bool> motion: true;
+    // Full screen (GCAL-PARITY §E): what the window shows; Rust sets it.
+    in-out property <bool> fullscreen;
+    // The glass is square: Rust makes the window full screen now.
+    callback fullscreen-go();
     in property <bool> on-top;
 
     // Where we are; a page over it: "settings" | "trash" | "help".
@@ -216,11 +220,14 @@ export component TodoWindow inherits Window {
         }
     }
 
-    GlassPanel {
+    glass := GlassPanel {
         tint: root.tint;
         glass-alpha: root.glass-alpha;
+        fullscreen: root.fullscreen;
+        flattened => { root.fullscreen-go(); }
 
         keys := FocusScope {
+            opacity: glass.veil;
             // A text field has the keys (what it does not use bubbles up here).
             property <bool> typing: quick-field.has-focus || d-title-field.focused || d-note-field.focused || d-tags-field.focused || search.focused || side-field.has-focus || narrow-field.has-focus;
             // A pop-up or a confirm is on top: the list behind takes no keys.
@@ -251,6 +258,7 @@ export component TodoWindow inherits Window {
                 // Keys a pop-up or confirm did not take stop here (never Delete or Space behind it).
                 if (self.covered && e.text != Key.Tab && e.text != Key.Backtab) { return accept; }
                 if (e.text == Key.F1) { return root.key("help") ? accept : reject; }
+                if (e.text == Key.F11) { root.header("fullscreen"); return accept; }
                 if (e.text == Key.F5) { return root.key("sync") ? accept : reject; }
                 if (e.modifiers.control) {
                     if (e.text.to-lowercase() == "z") { return root.key("undo") ? accept : reject; }
@@ -288,7 +296,7 @@ export component TodoWindow inherits Window {
                 return root.key(e.text.to-lowercase()) ? accept : reject;
             }
 
-            MoveHandle { window-width: root.width; window-height: root.height; press-down => { root.close-popups(); } move-by(dx, dy, first) => { root.move-by(dx, dy, first); } }
+            MoveHandle { fixed: root.fullscreen; window-width: root.width; window-height: root.height; press-down => { root.close-popups(); } move-by(dx, dy, first) => { root.move-by(dx, dy, first); } }
 
             VerticalLayout {
                 x: 0;
@@ -325,7 +333,7 @@ export component TodoWindow inherits Window {
                     }
                     Rectangle {
                         horizontal-stretch: 1;
-                        MoveHandle { window-width: root.width; window-height: root.height; press-down => { if (!root.close-popups() && root.detail-open && !root.wide) { root.detail-act("close"); } } move-by(dx, dy, first) => { root.move-by(dx, dy, first); } }
+                        MoveHandle { fixed: root.fullscreen; window-width: root.width; window-height: root.height; double-clicked => { root.header("fullscreen"); } press-down => { if (!root.close-popups() && root.detail-open && !root.wide) { root.detail-act("close"); } } move-by(dx, dy, first) => { root.move-by(dx, dy, first); } }
                         Text {
                             x: 0;
                             width: parent.width;
@@ -393,6 +401,13 @@ export component TodoWindow inherits Window {
                         accent: root.tint.accent;
                         clicked => { root.close-popups(); root.header("pin"); }
                         Icon { x: 4px; y: 4px; width: 16px; height: 16px; d: Icons.pin; fill: root.on-top ? Look.ink(root.tint.accent) : Look.fg.with-alpha(0.7); }
+                    }
+                    WindowButton {
+                        spoken: (root.fullscreen ? @tr("Exit full screen") : @tr("Full screen")) + " (F11)";
+                        lit: root.fullscreen;
+                        accent: root.tint.accent;
+                        clicked => { root.close-popups(); root.header("fullscreen"); }
+                        Icon { x: 3px; y: 3px; width: 18px; height: 18px; d: root.fullscreen ? Icons.fullscreen-exit : Icons.fullscreen; fill: root.fullscreen ? Look.ink(root.tint.accent) : Look.fg.with-alpha(0.7); }
                     }
                     WindowButton { text: "–"; spoken: UiTxt.minimize; accent: root.tint.accent; clicked => { root.close-popups(); root.header("minimize"); } }
                     WindowButton {
@@ -983,6 +998,7 @@ export component TodoWindow inherits Window {
                     { id: "search", icon: Icons.search, label: @tr("Search"), key: "/" },
                     { id: "trash", icon: Icons.delete, label: @tr("Trash"), key: "", group: true },
                     { id: "settings", icon: Icons.settings, label: @tr("Settings"), key: "Ctrl+," },
+                    { id: "fullscreen", icon: root.fullscreen ? Icons.fullscreen-exit : Icons.fullscreen, label: root.fullscreen ? @tr("Exit full screen") : @tr("Full screen"), key: "F11" },
                     { id: "help", icon: Icons.help, label: @tr("Help"), key: "F1" },
                     { id: "quit", icon: Icons.close, label: @tr("Quit"), key: "", group: true },
                 ];

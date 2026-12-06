@@ -110,6 +110,8 @@ pub struct App {
     pub moving: Option<Moving>,
     pub clip: Option<Event>,
     pub mover: Mover,
+    /// Full screen, and the normal geometry under it (GCAL-PARITY §E).
+    pub fullscreen: glasslet_shell::native::Fullscreen,
     pub compact: bool,
     pub last_day: Date,
     pub slide_seq: i32,
@@ -1945,6 +1947,10 @@ fn inbox(app: &Shared) {
         match s("cmd").as_str() {
             "show" => show(app),
             "quit" => quit(app),
+            "fullscreen" => {
+                show(app);
+                set_fullscreen(app, v.get("on").and_then(|x| x.as_bool()));
+            }
             "open" => {
                 show(app);
                 let id = s("id");
@@ -2007,6 +2013,14 @@ fn args_command(args: &[String]) -> String {
     }
     if args.iter().any(|a| a == "--new") {
         return serde_json::json!({"v": 1, "cmd": "new", "title": after("--new").unwrap_or_default()}).to_string();
+    }
+    if args.iter().any(|a| a == "--fullscreen") {
+        // A bare `--fullscreen` means on; `toggle` flips.
+        let on = match after("--fullscreen") {
+            Some(w) if !w.starts_with("--") => glasslet_shell::native::on_off(&w),
+            _ => Some(true),
+        };
+        return serde_json::json!({"v": 1, "cmd": "fullscreen", "on": on}).to_string();
     }
     serde_json::json!({"v": 1, "cmd": "show"}).to_string()
 }
@@ -2072,8 +2086,26 @@ fn remember_geometry(app: &Shared) {
     if !a.ui.window().is_visible() {
         return;
     }
-    let (size, pos) = glasslet_shell::window::geometry(a.ui.window());
-    settings::save_window(&a.roots.state, size, pos);
+    // Never the screen's size (GCAL-PARITY §E.3); full screen is kept apart.
+    let (size, pos) = a.fullscreen.normal_geometry(a.ui.window());
+    settings::save_window(&a.roots.state, size, pos, a.ui.get_fullscreen());
+}
+
+/// Full screen on, off or (None) flipped: the glass goes square first and
+/// asks for the window through `fullscreen-go` (GCAL-PARITY §E.5).
+fn set_fullscreen(app: &Shared, want: Option<bool>) {
+    let a = app.borrow();
+    let shown = a.ui.get_fullscreen();
+    let on = want.unwrap_or(!shown);
+    if on {
+        a.ui.set_fullscreen(true);
+        if shown {
+            a.fullscreen.set(a.ui.window(), true);
+        }
+    } else {
+        a.fullscreen.set(a.ui.window(), false);
+        a.ui.set_fullscreen(false);
+    }
 }
 
 fn quit(app: &Shared) {
@@ -2156,6 +2188,7 @@ fn wire(app: &Shared) {
             "minimize" => {
                 app.borrow().ui.window().set_minimized(true);
             }
+            "fullscreen" => set_fullscreen(&app, None),
             "close" => quit(&app),
             "sync" => sync::start(&app, true),
             _ => {}
@@ -2164,6 +2197,7 @@ fn wire(app: &Shared) {
     on!(on_menu_pick, |app, id| {
         match id.as_str() {
             "add" => new_on_cursor(&app, None),
+            "fullscreen" => set_fullscreen(&app, None),
             "month" | "list" | "week" | "4day" | "day" => set_view(&app, &id),
             "goto" => {
                 key(&app, "g");
@@ -2486,6 +2520,7 @@ fn wire(app: &Shared) {
     {
         use glasslet_shell::native::Event;
         let w = ui.as_weak();
+        let up = up.clone();
         glasslet_shell::native::on_event(ui.window(), move |_, ev| {
             if *ev == Event::Focused(false)
                 && let Some(ui) = w.upgrade()
@@ -2494,9 +2529,31 @@ fn wire(app: &Shared) {
                 ui.set_popup_open(false);
                 ui.set_glass_open(false);
             }
+            // The window manager's own full screen (sway `fullscreen toggle`).
+            // Qt sends the resize before its window state changes, so look
+            // a moment later.
+            if matches!(ev, Event::Resized | Event::Moved)
+                && let Some(app) = up()
+            {
+                let w = Rc::downgrade(&app);
+                slint::Timer::single_shot(Duration::from_millis(30), move || {
+                    if let Some(app) = w.upgrade()
+                        && let Ok(a) = app.try_borrow()
+                        && let Some(on) = a.fullscreen.sync(a.ui.window())
+                    {
+                        a.ui.set_fullscreen(on);
+                    }
+                });
+            }
             false
         });
     }
+    on!(on_fullscreen_go, |app| {
+        let a = app.borrow();
+        if a.ui.get_fullscreen() {
+            a.fullscreen.set(a.ui.window(), true);
+        }
+    });
     ui.window().on_close_requested({
         let up = up.clone();
         move || {
@@ -2511,7 +2568,7 @@ fn wire(app: &Shared) {
 fn main() -> Result<(), slint::PlatformError> {
     let args: Vec<String> = std::env::args().collect();
     if args.iter().any(|a| a == "--help" || a == "-h") {
-        println!("glasslet-day [--open -- ID] [--goto YYYY-MM-DD] [--new [TITLE]]\n\nMore: glasslet-cli day --help");
+        println!("glasslet-day [--open -- ID] [--goto YYYY-MM-DD] [--new [TITLE]] [--fullscreen [on|off]]\n\nMore: glasslet-cli day --help");
         return Ok(());
     }
     glasslet_shell::choose_display_server();
@@ -2562,6 +2619,7 @@ fn main() -> Result<(), slint::PlatformError> {
     ui.set_motion(settings.motion);
     ui.set_on_top(settings.on_top);
     let (size, pos) = settings::load_window(&roots.state);
+    let was_fullscreen = settings::load_fullscreen(&roots.state);
     if let Some((w, h)) = size {
         // Saved logical (glasslet_shell::window::geometry).
         ui.window().set_size(slint::LogicalSize::new(w as f32, h as f32));
@@ -2613,6 +2671,7 @@ fn main() -> Result<(), slint::PlatformError> {
         moving: None,
         clip: None,
         mover: Mover::default(),
+        fullscreen: Default::default(),
         compact: false,
         last_day: today,
         slide_seq: 0,
@@ -2665,6 +2724,10 @@ fn main() -> Result<(), slint::PlatformError> {
                 apply_on_top(ui.window(), on_top);
                 if let Some(p) = pos {
                     glasslet_shell::window::restore_position(ui.window(), p);
+                }
+                // Closed full screen: opens full screen, over its normal place (F1).
+                if was_fullscreen {
+                    ui.set_fullscreen(true);
                 }
                 ui.invoke_focus_keys();
             }

@@ -63,6 +63,15 @@ fn main() {
         }
     };
 
+    // `--config-dir` is a test folder: its secrets stay in it, never in the
+    // OS keychain (GCAL-PARITY §F; the env-var runs do the same).
+    if let Some(d) = &opts.config_dir
+        && std::env::var_os("GLASSLET_SECRETS_DIR").is_none()
+    {
+        // SAFETY: at the start of main, before any other thread exists.
+        unsafe { std::env::set_var("GLASSLET_SECRETS_DIR", d.join("secrets")) };
+    }
+
     if args.is_empty() || is_help(&args[0]) {
         println!("{TOP_HELP}");
         std::process::exit(EXIT_OK);

@@ -255,3 +255,5 @@ Passwords and Google sign-ins stay in the system keychain, never in Day's files.
 Wait for the sync to finish, then remove the account	동기화가 끝난 뒤에 계정을 빼 주세요
 Settings sync (Google Drive)	설정 동기화(구글 드라이브)
 Sign in to Google again	구글에 다시 로그인해 주세요
+Full screen	전체 화면
+Exit full screen	전체 화면 끝내기

@@ -76,11 +76,13 @@ pub struct WindowState {
     pub tint: String,
     pub alpha: f32,
     pub on_top: bool,
+    /// Closed full screen; `size` and `pos` stay the normal window's.
+    pub fullscreen: bool,
 }
 
 impl Default for WindowState {
     fn default() -> WindowState {
-        WindowState { size: None, pos: None, tint: "forest".into(), alpha: 0.88, on_top: false }
+        WindowState { size: None, pos: None, tint: "forest".into(), alpha: 0.88, on_top: false, fullscreen: false }
     }
 }
 
@@ -94,6 +96,7 @@ impl WindowState {
             tint: v.get("tint").and_then(Value::as_str).and_then(glasslet_shell::tint::canonical).unwrap_or("forest").to_string(),
             alpha: v.get("alpha").and_then(Value::as_f64).map(|a| (a as f32).clamp(0.5, 1.0)).unwrap_or(d.alpha),
             on_top: v.get("onTop").and_then(Value::as_bool).unwrap_or(false),
+            fullscreen: v.get("fullscreen").and_then(Value::as_bool).unwrap_or(false),
         }
     }
 
@@ -106,6 +109,9 @@ impl WindowState {
         if let Some((x, y)) = self.pos {
             v["x"] = json!(x);
             v["y"] = json!(y);
+        }
+        if self.fullscreen {
+            v["fullscreen"] = json!(true);
         }
         v.to_string() + "\n"
     }
@@ -155,7 +161,7 @@ mod tests {
         s.extra.insert("future".into(), json!(1));
         assert_eq!(Settings::parse(&s.to_text()), s);
         assert_eq!(Settings::parse("nope"), Settings::default());
-        let w = WindowState { size: Some((500, 600)), pos: Some((-3, 40)), tint: "ocean".into(), alpha: 0.7, on_top: true };
+        let w = WindowState { size: Some((500, 600)), pos: Some((-3, 40)), tint: "ocean".into(), alpha: 0.7, on_top: true, fullscreen: true };
         assert_eq!(WindowState::parse(&w.to_text()), w);
         assert_eq!(WindowState::parse("{}").tint, "forest");
     }

@@ -39,6 +39,7 @@ Usage:
   day next ID [--count 5]                          the coming occurrences
   day todo ID[@OCC]                                make a linked Glasslet Todo task
   day open ID[@OCC]                                show it in Glasslet Day
+  day fullscreen [on|off]                          Glasslet Day full screen (no word: flip)
   day cal ls | cal add NAME [--tint T] | cal rename C NAME | cal tint C T | cal default C | cal rm C
   day import FILE.ics|- [--cal C] [--dry-run]      VEVENTs (IANA time zones)
   day doctor                                       folders, conflicts, unreadable files
@@ -153,6 +154,7 @@ pub fn run(args: &[String], opts: &GlobalOpts) -> CliResult<()> {
         "next" => next(&ctx, rest),
         "todo" => todo(&ctx, rest),
         "open" => open(&ctx, rest),
+        "fullscreen" => fullscreen(ctx.opts, "day", rest),
         "cal" | "cals" => cal(&mut ctx, rest),
         "import" => import(&mut ctx, rest),
         "account" | "accounts" => account(&mut ctx, rest),
@@ -876,6 +878,26 @@ fn open(ctx: &Ctx, args: &[String]) -> CliResult<()> {
         return Err(CliError::err("could not start glasslet-day"));
     }
     print_out(ctx.opts, &json!({"v": 1, "opened": full}), "");
+    Ok(())
+}
+
+/// `day fullscreen [on|off]`, `todo fullscreen [on|off]`: the app's
+/// `--fullscreen` start, which a running app takes through its inbox.
+pub(crate) fn fullscreen(opts: &GlobalOpts, app: &str, args: &[String]) -> CliResult<()> {
+    let word = args.first().map(String::as_str);
+    if let Some(w) = word
+        && w != "toggle"
+        && glasslet_shell::native::on_off(w).is_none()
+    {
+        return Err(CliError::usage(format!("{app} fullscreen [on|off]")));
+    }
+    no_more(args.get(1..).unwrap_or(&[]))?;
+    let mut cmd = std::process::Command::new(glasslet_shell::reminders::app_exe(app));
+    cmd.args(["--fullscreen", word.unwrap_or("toggle")]);
+    if cmd.spawn().is_err() {
+        return Err(CliError::err(format!("could not start glasslet-{app}")));
+    }
+    print_out(opts, &json!({"v": 1, "fullscreen": word.and_then(glasslet_shell::native::on_off)}), "");
     Ok(())
 }
 

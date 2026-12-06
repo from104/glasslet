@@ -6,6 +6,12 @@
 //! - macOS: the login keychain through `security`.
 //!
 //! A secret is named by a service ("glasslet-day") and a key (an account id).
+//!
+//! Test runs never touch the keychain (GCAL-PARITY §F, decision F3): with
+//! `GLASSLET_SECRETS_DIR=<folder>`, or in any scratch run
+//! ([`crate::paths::is_scratch`]: a Suite folder overridden), secrets are
+//! plain files in that folder (else `<overridden folder>/secrets/`). Not for
+//! real use: the files are only protected by their mode (0600).
 
 use std::io;
 #[cfg(not(windows))]
@@ -20,17 +26,76 @@ fn err(msg: impl Into<String>) -> io::Error {
 
 /// Stores (or replaces) a secret.
 pub fn set(service: &str, key: &str, secret: &str) -> io::Result<()> {
+    if let Some(d) = file_dir() {
+        return file::set(&d, service, key, secret);
+    }
     imp::set(service, key, secret)
 }
 
 /// The secret, or `None` when there is none.
 pub fn get(service: &str, key: &str) -> io::Result<Option<String>> {
+    if let Some(d) = file_dir() {
+        return file::get(&d, service, key);
+    }
     imp::get(service, key)
 }
 
 /// Removes a secret (no error when there is none).
 pub fn delete(service: &str, key: &str) -> io::Result<()> {
+    if let Some(d) = file_dir() {
+        return file::delete(&d, service, key);
+    }
     imp::delete(service, key)
+}
+
+/// The folder that stands in for the keychain in a test run, or None for
+/// the real keychain.
+pub fn file_dir() -> Option<std::path::PathBuf> {
+    let var = |n: &str| std::env::var_os(n).filter(|v| !v.is_empty()).map(std::path::PathBuf::from);
+    if let Some(d) = var("GLASSLET_SECRETS_DIR") {
+        return Some(d);
+    }
+    ["GLASSLET_CONFIG_DIR", "GLASSLET_STATE_DIR", "GLASSLET_DATA_DIR"].iter().find_map(|n| var(n)).map(|d| d.join("secrets"))
+}
+
+/// Secrets as files: `<dir>/<hex(service)>.<hex(key)>`, so no name can
+/// leave the folder.
+mod file {
+    use std::io;
+    use std::path::{Path, PathBuf};
+
+    fn hex(s: &str) -> String {
+        s.bytes().map(|b| format!("{b:02x}")).collect()
+    }
+
+    fn path(dir: &Path, service: &str, key: &str) -> PathBuf {
+        dir.join(format!("{}.{}", hex(service), hex(key)))
+    }
+
+    pub fn set(dir: &Path, service: &str, key: &str, secret: &str) -> io::Result<()> {
+        std::fs::create_dir_all(dir)?;
+        let p = path(dir, service, key);
+        let mut o = std::fs::OpenOptions::new();
+        o.write(true).create(true).truncate(true);
+        #[cfg(unix)]
+        std::os::unix::fs::OpenOptionsExt::mode(&mut o, 0o600);
+        io::Write::write_all(&mut o.open(&p)?, secret.as_bytes())
+    }
+
+    pub fn get(dir: &Path, service: &str, key: &str) -> io::Result<Option<String>> {
+        match std::fs::read_to_string(path(dir, service, key)) {
+            Ok(s) => Ok(Some(s)),
+            Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
+            Err(e) => Err(e),
+        }
+    }
+
+    pub fn delete(dir: &Path, service: &str, key: &str) -> io::Result<()> {
+        match std::fs::remove_file(path(dir, service, key)) {
+            Err(e) if e.kind() != io::ErrorKind::NotFound => Err(e),
+            _ => Ok(()),
+        }
+    }
 }
 
 #[cfg(not(windows))]
@@ -169,6 +234,20 @@ mod imp {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn file_store_round_trip() {
+        let d = std::env::temp_dir().join(format!("glasslet-secrets-test-{}", std::process::id()));
+        let (s, k) = ("glasslet-test", "../round trip");
+        super::file::set(&d, s, k, "pa ss\nword").unwrap();
+        assert_eq!(super::file::get(&d, s, k).unwrap().as_deref(), Some("pa ss\nword"));
+        // The key cannot name a path outside the folder.
+        assert_eq!(std::fs::read_dir(&d).unwrap().count(), 1);
+        super::file::delete(&d, s, k).unwrap();
+        super::file::delete(&d, s, k).unwrap();
+        assert_eq!(super::file::get(&d, s, k).unwrap(), None);
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
     /// Writes to the real keychain: run by hand (`cargo test -- --ignored`).
     #[test]
     #[ignore]

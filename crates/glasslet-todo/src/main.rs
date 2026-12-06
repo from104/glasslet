@@ -2476,8 +2476,9 @@ fn set_fullscreen(app: &Shared, want: Option<bool>) {
             a.fullscreen.set(a.ui.window(), true);
         }
     } else {
-        a.fullscreen.set(a.ui.window(), false);
+        // The glass first, so it waits for the resize leaving makes.
         a.ui.set_fullscreen(false);
+        a.fullscreen.set(a.ui.window(), false);
     }
 }
 
@@ -2758,15 +2759,18 @@ fn wire(app: &Shared) {
             if matches!(ev, Event::Resized | Event::Moved)
                 && let Some(app) = up()
             {
-                let w = Rc::downgrade(&app);
-                slint::Timer::single_shot(Duration::from_millis(30), move || {
-                    if let Some(app) = w.upgrade()
-                        && let Ok(a) = app.try_borrow()
-                        && let Some(on) = a.fullscreen.sync(a.ui.window())
-                    {
-                        a.ui.set_fullscreen(on);
-                    }
-                });
+                // Once soon, once when a slow window state has caught up.
+                for ms in [30, 400] {
+                    let w = Rc::downgrade(&app);
+                    slint::Timer::single_shot(Duration::from_millis(ms), move || {
+                        if let Some(app) = w.upgrade()
+                            && let Ok(a) = app.try_borrow()
+                            && let Some(on) = a.fullscreen.sync(a.ui.window())
+                        {
+                            a.ui.set_fullscreen(on);
+                        }
+                    });
+                }
             }
             if let Event::Focused(f) = *ev
                 && let Some(app) = up()
@@ -2928,6 +2932,13 @@ fn main() -> Result<(), slint::PlatformError> {
         })
     });
     wire(&app);
+    // A full screen the window manager starts at once still saves this.
+    {
+        let a = app.borrow();
+        if let Some(sz) = a.win.size {
+            a.fullscreen.seed((sz, a.win.pos));
+        }
+    }
     words(&app);
     sync::show(&app);
     tell_conflicts(&app);

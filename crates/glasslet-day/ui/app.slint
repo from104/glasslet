@@ -1217,7 +1217,7 @@ export component DayWindow inherits Window {
                 width: min(root.width - 16px, mt.preferred-width + 28px);
                 height: root.mobile ? mt.preferred-height + 16px : 32px;
                 border-radius: 16px;
-                background: root.tint.accent.with-alpha(0.85);
+                background: root.tint.accent.with-alpha(root.mobile ? 1 : 0.85);
                 opacity: root.moving ? 1 : 0;
                 animate opacity { duration: Motion.pop; }
                 visible: self.opacity > 0.01;
@@ -1231,7 +1231,7 @@ export component DayWindow inherits Window {
                 width: 56px;
                 height: 56px;
                 x: parent.width - self.width - 16px;
-                y: parent.height - self.height - 16px + (shown ? 0px : 24px) * Motion.shift;
+                y: parent.height - self.height - 16px - root.toasts.length * 52px + (shown ? 0px : 24px) * Motion.shift;
                 animate y { duration: Motion.move; easing: Ease.out; }
                 opacity: shown ? 1 : 0;
                 animate opacity { duration: Motion.pop; }

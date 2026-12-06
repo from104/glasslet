@@ -1562,6 +1562,92 @@ fn an_empty_folded_list_brings_a_phone_item_of_its_google_list_along() {
     one_work_list([&pc1, &pc2], &d, &g, &["one", "phone"], NOW + 10 * MIN);
 }
 
+/// Both PCs made a Google "Work" before either saw the other's: two
+/// Google lists, PC1's `w1` and PC2's `w2` (tasks "one", "two").
+fn two_google_works() -> (Fake, FakeTasks, Pc, Pc, String, String) {
+    let (d, g) = (Fake::new(), FakeTasks::new());
+    let (pc1, pc2) = (Pc::new(), Pc::new());
+    let w1 = pc1.store().list_add("Work", None, NOW).unwrap();
+    pc1.add(Some(&w1), "one", None);
+    let w2 = pc2.store().list_add("Work", None, NOW).unwrap();
+    pc2.add(Some(&w2), "two", None);
+    pc1.ok(&d, &g, NOW);
+    let i = g.0.borrow().lists.iter().position(|l| l.title == "Work").unwrap();
+    let title = std::mem::take(&mut g.0.borrow_mut().lists[i].title);
+    pc2.ok(&Fake::new(), &g, NOW);
+    g.0.borrow_mut().lists[i].title = title;
+    assert_eq!(google_lists_named(&g, "Work").len(), 2);
+    (d, g, pc1, pc2, w1, w2)
+}
+
+#[test]
+fn a_pc_offline_while_the_twin_list_went_does_not_bring_its_pair_back() {
+    // agy fold #2: PC1 folds and deletes the twin Google list, then runs
+    // again; PC2, offline, added to the folded list. The twin's record
+    // stays, so PC2's old pair does not come back and turn the list off.
+    let (d, g, mut pc1, mut pc2, w1, w2) = two_google_works();
+    let loser = if w1 < w2 { w2.clone() } else { w1.clone() };
+    pc2.drive(&d, NOW + MIN);
+    for i in 1..4 {
+        pc1.sync(&d, &g, NOW + i * MIN);
+    }
+    assert_eq!(google_lists_named(&g, "Work").len(), 1);
+    let pc2_had = pc2.store().list(&loser).is_some();
+    if pc2_had {
+        pc2.add(Some(&loser), "offline", None);
+    }
+    for i in 4..9 {
+        pc2.sync(&d, &g, NOW + i * MIN);
+        pc1.sync(&d, &g, NOW + i * MIN);
+    }
+    pc1.drive(&d, NOW + 9 * MIN);
+    assert!(pc1.gs().lists_off.is_empty() && pc2.gs().lists_off.is_empty(), "{:?} {:?}", pc1.gs().lists_off, pc2.gs().lists_off);
+    let want: Vec<&str> = if pc2_had { vec!["offline", "one", "two"] } else { vec!["one", "two"] };
+    one_work_list([&pc1, &pc2], &d, &g, &want, NOW + 10 * MIN);
+}
+
+#[test]
+fn a_task_deleted_in_the_folded_list_leaves_the_twin_list_too() {
+    // agy fold #3: PC2 deletes "two" before the lists meet; its item goes
+    // from the twin Google list, which then goes.
+    let (d, g, mut pc1, mut pc2, _w1, _w2) = two_google_works();
+    let two = pc2.store().all_tasks().find(|(_, _, t)| t.title == "two").map(|(_, _, t)| t.id.clone()).unwrap();
+    pc2.store().delete(&two, NOW).unwrap();
+    for i in 1..6 {
+        pc1.sync(&d, &g, NOW + i * MIN);
+        pc2.sync(&d, &g, NOW + i * MIN);
+    }
+    pc1.drive(&d, NOW + 6 * MIN);
+    one_work_list([&pc1, &pc2], &d, &g, &["one"], NOW + 10 * MIN);
+}
+
+#[test]
+fn google_s_default_list_stays_when_it_is_the_folded_list_s() {
+    // agy fold #5: Google never deletes its default list, so a fold keeps
+    // it and the keeper's other Google list is the twin.
+    let (d, g, pc) = (Fake::new(), FakeTasks::new(), Pc::new());
+    let mine = g.user_list("My Tasks");
+    g.user_add(&mine, "x", None);
+    pc.add(None, "a", None);
+    pc.ok(&d, &g, NOW);
+    let s = pc.store();
+    let made = s.lists.iter().find(|e| e.list.name == "My Tasks").map(|e| e.list.id.clone()).unwrap();
+    let halil = pc.tl();
+    assert_ne!(halil, mine);
+    let name = s.list("tasks").unwrap().name.clone();
+    pc.store().list_rename(&made, &name, NOW + MIN).unwrap();
+    let r = pc.ok(&d, &g, NOW + MIN);
+    assert_eq!(r.lists_joined.len(), 1, "{r:?}");
+    for i in 2..5 {
+        pc.ok(&d, &g, NOW + i * MIN);
+    }
+    assert_eq!(pc.tl(), mine, "the default list stays");
+    assert!(g.0.borrow().lists.iter().all(|l| l.id != halil), "the other went");
+    assert_eq!(live_titles(&g, &mine), ["a", "x"]);
+    assert_eq!(pc.open_titles(), ["a".to_string(), "x".to_string()].into());
+    still(&pc, &d, &g, NOW + 10 * MIN);
+}
+
 #[test]
 fn a_run_cut_after_a_parent_s_move_to_another_list_keeps_it() {
     // agy 2차 #2: the parent's move is saved before its subtasks are asked for.

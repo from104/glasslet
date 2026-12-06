@@ -142,7 +142,9 @@ impl Pairs {
         // list's own other Google lists are twins: the smaller id stays.
         // An old pair to a Google list another list has kept is no twin
         // and never comes back (agy 2차 #3).
-        let all: BTreeSet<(&String, &String)> = self.lists.iter().chain(other.lists.iter()).collect();
+        // A pair to a list already dropped as a twin never decides (agy fold #4).
+        let known_dl = out.dropped_lists.clone();
+        let all: BTreeSet<(&String, &String)> = self.lists.iter().chain(other.lists.iter()).filter(|(_, tl)| !known_dl.contains_key(*tl)).collect();
         let mut owner: BTreeMap<&String, &String> = BTreeMap::new();
         for (k, tl) in &all {
             let o = owner.entry(*tl).or_insert(*k);
@@ -321,6 +323,15 @@ mod tests {
         assert_eq!(m.twin_to["T2"], "T1");
         assert!(!m.lists.contains_key("w1"), "the twin's old pair never comes back");
         assert_eq!(Pairs::parse(&m.to_text()).unwrap(), m);
+        // A stale copy pairs the keeper with the twin (agy fold #4): the twin never wins.
+        let mut c = Pairs::default();
+        c.lists.insert("w0".into(), "T0".into());
+        let mut d = Pairs::default();
+        d.lists.insert("w0".into(), "T1".into());
+        d.dropped_lists.insert("T0".into(), 5);
+        let m2 = c.merge(&d, 7);
+        assert_eq!(m2.lists["w0"], "T1");
+        assert_eq!(m2, d.merge(&c, 7));
         let mut t = m.clone();
         t.tidy(5 + KEEP_MS + 1);
         assert!(t.dropped_lists.is_empty() && t.twin_to.is_empty());

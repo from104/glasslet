@@ -419,6 +419,7 @@ pub fn refresh_header(app: &Shared) {
 }
 
 pub fn refresh_all(app: &Shared) {
+    crate::pointer::check_cards(app);
     refresh_header(app);
     let (view, compact, day_open) = {
         let a = app.borrow();
@@ -550,13 +551,10 @@ pub fn refresh_grid(app: &Shared) {
         let accent = accent(ui, &cal_tint(&a, cal));
         let is_moving = moving.as_ref().is_some_and(|(mid, _)| *mid == id);
         if o.all_day() || multi {
-            let c0 = (s.days() - from.days()).max(0);
-            let c1 = (e.days() - from.days()).min(n - 1);
-            if c0 > c1 {
-                continue;
-            }
-            let row = put(c0, c1);
-            bands.push(GridBand { id: id.clone().into(), col: c0 as i32, span: (c1 - c0 + 1) as i32, row, title: o.title.clone().into(), accent, sel: a.sel.as_deref() == Some(&id), task: false, done: false });
+            // The same cut as the drag's ghost (drag::band_cols).
+            let Some((c0, span)) = glasslet_day_core::drag::band_cols(s, e, from, n) else { continue };
+            let row = put(c0, c0 + span - 1);
+            bands.push(GridBand { id: id.clone().into(), col: c0 as i32, span: span as i32, row, title: o.title.clone().into(), accent, sel: a.sel.as_deref() == Some(&id), task: false, done: false });
             continue;
         }
         let (st, en) = match (moving.as_ref(), is_moving) {

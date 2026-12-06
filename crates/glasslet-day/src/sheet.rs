@@ -71,33 +71,38 @@ pub fn open_new(app: &Shared, start: Moment, end: Option<Moment>, title: &str, c
 /// Makes a new event at once without opening the sheet (the quick-create
 /// card's Save): the sheet's own path, so the default reminder, the zone
 /// and the calendar fallback are the same.
-pub fn create_from(app: &Shared, start: Moment, end: Moment, title: &str, cal: Option<String>) -> Option<String> {
-    new_draft(app, start, Some(end), title, cal, false);
-    app.borrow_mut().sheet_dirty.clear();
-    create(app);
-    app.borrow().draft.uid.clone()
+/// The open sheet (if any) is left as it is; a write error comes back (the
+/// card stays open and says so).
+pub fn create_from(app: &Shared, start: Moment, end: Moment, title: &str, cal: Option<String>) -> Result<String, WriteError> {
+    let d = draft_for(&app.borrow(), start, Some(end), title, cal, false);
+    let uid = store_new(app, &d)?;
+    app.borrow_mut().push_undo(Undo::Created { uid: uid.clone() });
+    Ok(uid)
 }
 
 fn new_draft(app: &Shared, start: Moment, end: Option<Moment>, title: &str, cal: Option<String>, open: bool) {
-    {
-        let mut a = app.borrow_mut();
-        let cal = cal.or_else(|| a.store.default_cal().map(|c| c.id.clone())).unwrap_or_default();
-        let mins = a.settings.minutes;
-        let end = end.unwrap_or(match start {
-            Moment::Day(d) => Moment::Day(d.add_days(1)),
-            Moment::At(w) => Moment::At(w.add_secs(mins * 60)),
-        });
-        let remind = Remind::parse(&a.settings.remind).filter(|_| !a.settings.remind.is_empty());
-        a.draft = Draft {
-            open,
-            cal,
-            title: title.to_string(),
-            start: Some(start),
-            end: Some(end),
-            zone: Some(if matches!(start, Moment::Day(_)) { Zone::Floating } else { Zone::system() }),
-            reminders: remind.into_iter().collect(),
-            ..Draft::default()
-        };
+    let d = draft_for(&app.borrow(), start, end, title, cal, open);
+    app.borrow_mut().draft = d;
+}
+
+/// A new event's draft: the default calendar, length, zone and reminder.
+fn draft_for(a: &crate::App, start: Moment, end: Option<Moment>, title: &str, cal: Option<String>, open: bool) -> Draft {
+    let cal = cal.or_else(|| a.store.default_cal().map(|c| c.id.clone())).unwrap_or_default();
+    let mins = a.settings.minutes;
+    let end = end.unwrap_or(match start {
+        Moment::Day(d) => Moment::Day(d.add_days(1)),
+        Moment::At(w) => Moment::At(w.add_secs(mins * 60)),
+    });
+    let remind = Remind::parse(&a.settings.remind).filter(|_| !a.settings.remind.is_empty());
+    Draft {
+        open,
+        cal,
+        title: title.to_string(),
+        start: Some(start),
+        end: Some(end),
+        zone: Some(if matches!(start, Moment::Day(_)) { Zone::Floating } else { Zone::system() }),
+        reminders: remind.into_iter().collect(),
+        ..Draft::default()
     }
 }
 
@@ -395,30 +400,28 @@ fn write(app: &Shared, id: &str, scope: Scope, ch: Change) {
     view::refresh_all(app);
 }
 
+/// Writes a new event from a draft (its calendar, else "My events").
+fn store_new(app: &Shared, d: &Draft) -> Result<String, WriteError> {
+    let now = glasslet_shell::time::now_ms();
+    let mut a = app.borrow_mut();
+    let mut ev = Event::new("", if d.title.trim().is_empty() { t("(No title)") } else { d.title.trim() }, start_of(d), end_of(d), d.zone.clone().unwrap_or(Zone::Floating));
+    ev.rule = d.rule.clone();
+    ev.lunar = d.lunar.clone();
+    ev.reminders = d.reminders.clone();
+    ev.location = d.place.clone();
+    ev.note = d.note.clone();
+    ev.tags = split_tags(&d.tags);
+    ev.links = d.links.clone();
+    let cal = if a.store.cal(&d.cal).is_some() { d.cal.clone() } else { a.store.ensure_calendar(t("My events"))? };
+    a.store.create(&cal, ev, now)
+}
+
 /// Makes the event from the draft (its first change).
 fn create(app: &Shared) {
     let now = glasslet_shell::time::now_ms();
-    let r = {
-        let mut a = app.borrow_mut();
-        let d = a.draft.clone();
-        let mut ev = Event::new("", if d.title.trim().is_empty() { t("(No title)") } else { d.title.trim() }, start_of(&d), end_of(&d), d.zone.clone().unwrap_or(Zone::Floating));
-        ev.rule = d.rule.clone();
-        ev.lunar = d.lunar.clone();
-        ev.reminders = d.reminders.clone();
-        ev.location = d.place.clone();
-        ev.note = d.note.clone();
-        ev.tags = split_tags(&d.tags);
-        ev.links = d.links.clone();
-        let cal = if a.store.cal(&d.cal).is_some() {
-            d.cal.clone()
-        } else {
-            match a.store.ensure_calendar(t("My events")) {
-                Ok(c) => c,
-                Err(e) => return fail(app, e, now),
-            }
-        };
-        a.store.create(&cal, ev, now)
-    };
+    let d = app.borrow().draft.clone();
+    // The store's borrow ends before `fail` (it shows the sheet).
+    let r = store_new(app, &d);
     match r {
         Ok(uid) => {
             let mut a = app.borrow_mut();

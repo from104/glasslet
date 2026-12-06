@@ -403,21 +403,35 @@ export component GlassPanel inherits Rectangle {
     animate veil-now { duration: root.veil-snap ? 0ms : Motion.calm; easing: Ease.out; }
     changed fullscreen => {
         root.resize-coming = true;
-        if (root.fullscreen) { flat.running = true; }
+        // A window that never resizes (the window manager did it already)
+        // does not keep waiting.
+        give-up.running = false;
+        give-up.running = true;
+        // Out again before the corners were square: no late `flattened`.
+        flat.running = root.fullscreen;
     }
     flat := Timer {
         interval: max(Motion.press, 1ms);
         running: false;
-        triggered => { self.running = false; root.flattened(); }
+        triggered => { self.running = false; if (root.fullscreen) { root.flattened(); } }
     }
-    changed width => {
+    give-up := Timer {
+        interval: 1s;
+        running: false;
+        triggered => { self.running = false; root.resize-coming = false; }
+    }
+    function resized() {
         if (root.resize-coming) {
             root.resize-coming = false;
+            give-up.running = false;
             root.veil-snap = true;
             root.veil-now = Motion.fades ? 0.6 : 1;
             unveil.running = true;
         }
     }
+    // Either side: a window as wide as the screen changes only its height.
+    changed width => { root.resized(); }
+    changed height => { root.resized(); }
     unveil := Timer {
         interval: 16ms;
         running: false;

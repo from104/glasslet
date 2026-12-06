@@ -11,7 +11,7 @@ use std::time::Duration;
 use glasslet_day_core::drag::{self, Grid, Spot};
 use glasslet_day_core::event::Moment;
 use glasslet_day_core::expand;
-use glasslet_day_core::time::Wall;
+use glasslet_day_core::time::{Wall, Zone, from_ms};
 use slint::{ComponentHandle, Model, SharedString};
 
 use crate::i18n::{t, tf};
@@ -32,8 +32,10 @@ pub struct Drag {
     cell: (f32, f32),
     from: Spot,
     to: Spot,
-    /// The event's times (move, resize).
+    /// The event's times as shown (local; move, resize).
     times: Option<(Moment, Moment)>,
+    /// And as stored (its own zone): the drag's change goes onto these.
+    stored: Option<(Moment, Moment)>,
     title: String,
     accent: slint::Color,
     dragging: bool,
@@ -57,6 +59,23 @@ fn occurrence(app: &Shared, id: &str) -> Option<expand::Occurrence> {
             let ev = &it.event;
             expand::occurrences(ev, ev.start.ms(&ev.zone) - 1, ev.end.ms(&ev.zone) + 1).into_iter().next()
         }
+    }
+}
+
+/// An occurrence's times as the grid draws them: timed ones in local time
+/// (view.rs), whatever zone the event keeps.
+fn shown(o: &expand::Occurrence) -> (Moment, Moment) {
+    match (o.start, o.end) {
+        (Moment::At(_), Moment::At(_)) => (Moment::At(from_ms(o.start_ms, &Zone::Floating)), Moment::At(from_ms(o.end_ms, &Zone::Floating))),
+        x => x,
+    }
+}
+
+/// A shown range moved to `to`, put back on the stored times.
+fn to_stored(stored: Option<(Moment, Moment)>, shown: (Moment, Moment), to: (Moment, Moment)) -> (Moment, Moment) {
+    match stored {
+        Some((s, e)) => (drag::retime(s, shown.0, to.0), drag::retime(e, shown.1, to.1)),
+        None => to,
     }
 }
 
@@ -142,21 +161,23 @@ pub fn grid_press(app: &Shared, what: &str, id: &str, wx: f32, wy: f32, ox: f32,
         Grid { cols: n, col_w: cw, hour_h: a.settings.hour_h as f32, body_top: top, scroll: (-a.ui.get_grid_scroll()).max(0.0) }
     };
     let from = grid.spot(wx - ox, wy - oy);
-    let (times, title, accent) = if matches!(what, "move" | "resize" | "band-move") {
+    let (times, stored, title, accent) = if matches!(what, "move" | "resize" | "band-move") {
         let o = occurrence(app, id);
         let ui = app.borrow().ui.clone_strong();
         let accent = ui.get_grid_blocks().iter().find(|b| b.id == id).map(|b| b.accent).or_else(|| ui.get_grid_bands().iter().find(|b| b.id == id).map(|b| b.accent));
-        (o.as_ref().map(|o| (o.start, o.end)), o.map(|o| o.title).unwrap_or_default(), accent.unwrap_or_else(|| default_accent(app, None)))
+        (o.as_ref().map(shown), o.as_ref().map(|o| (o.start, o.end)), o.map(|o| o.title).unwrap_or_default(), accent.unwrap_or_else(|| default_accent(app, None)))
     } else {
-        (None, t("(No title)").to_string(), default_accent(app, None))
+        (None, None, t("(No title)").to_string(), default_accent(app, None))
     };
     let moving_mode = app.borrow().moving.is_some();
-    app.borrow_mut().drag = Some(Drag { what: what.into(), id: id.into(), x0: wx, y0: wy, ox, oy, grid, cell: (0.0, 0.0), from, to: from, times, title, accent, dragging: false, moving_mode });
+    app.borrow_mut().drag = Some(Drag { what: what.into(), id: id.into(), x0: wx, y0: wy, ox, oy, grid, cell: (0.0, 0.0), from, to: from, times, stored, title, accent, dragging: false, moving_mode });
 }
 
 pub fn grid_drag(app: &Shared, wx: f32, wy: f32) {
     let start = {
         let mut a = app.borrow_mut();
+        // The wheel may scroll the hours while the button is down.
+        let scroll = (-a.ui.get_grid_scroll()).max(0.0);
         let Some(d) = a.drag.as_mut() else { return };
         if d.moving_mode || d.what == "task" || d.what.starts_with("month") {
             return;
@@ -166,7 +187,8 @@ pub fn grid_drag(app: &Shared, wx: f32, wy: f32) {
         }
         let first = !d.dragging;
         d.dragging = true;
-        let to = d.grid.spot(wx - d.ox, wy - d.oy);
+        d.grid.scroll = scroll;
+        let to = d.grid.spot_like(d.from, wx - d.ox, wy - d.oy);
         if !first && to == d.to {
             return;
         }
@@ -205,13 +227,20 @@ fn show_grid_ghost(app: &Shared) {
             "move" | "band-move" => {
                 let Some((s, e)) = d.times else { return };
                 let (s2, e2) = drag::moved(s, e, d.from, d.to).unwrap_or((s, e));
-                let band = matches!(s2, Moment::Day(_));
-                let top = mins(s2);
-                let len = span_mins(s2, e2).min(1440 - top).max(15);
-                let span = if band { (span_mins(s2, e2) / 1440).max(1) as i32 } else { 1 };
-                drop(a);
-                let time = if band { String::new() } else { hm_range(app, top, top + span_mins(s2, e2)) };
-                GridGhost { band, col: col_of(s2), span, top: top as f32, len: len as f32, time: time.into(), ..base }
+                // A bar in the band (all-day, or timed over several days)
+                // stays a bar, cut at the band's ends like view.rs draws it.
+                let band = d.what == "band-move" || matches!(s2, Moment::Day(_));
+                if band {
+                    let (first, last) = drag::covered_days(s2, e2);
+                    let Some((col, span)) = drag::band_cols(first, last, from_day, n) else { return };
+                    GridGhost { band, col: col as i32, span: span as i32, ..base }
+                } else {
+                    let top = mins(s2);
+                    let len = span_mins(s2, e2).min(1440 - top).max(15);
+                    drop(a);
+                    let time = hm_range(app, top, top + span_mins(s2, e2));
+                    GridGhost { col: col_of(s2), top: top as f32, len: len as f32, time: time.into(), ..base }
+                }
             }
             "resize" => {
                 let Some((s, e)) = d.times else { return };
@@ -229,7 +258,12 @@ fn show_grid_ghost(app: &Shared) {
 
 /// The button is up (`ok` false: the press was taken away).
 pub fn grid_release(app: &Shared, wx: f32, wy: f32, ok: bool) {
-    let Some(d) = app.borrow_mut().drag.take() else { return };
+    let Some(mut d) = app.borrow_mut().drag.take() else { return };
+    if ok && d.dragging && !d.what.starts_with("month") {
+        // Where it is let go (the hours may have scrolled since the last move).
+        d.grid.scroll = (-app.borrow().ui.get_grid_scroll()).max(0.0);
+        d.to = d.grid.spot_like(d.from, wx - d.ox, wy - d.oy);
+    }
     {
         let a = app.borrow();
         a.ui.set_dragging(false);
@@ -287,13 +321,19 @@ pub fn grid_release(app: &Shared, wx: f32, wy: f32, ok: bool) {
                 app.borrow_mut().sel = Some(d.id.clone());
                 view::refresh_grid(app);
             }
-            _ => open_event_card(app, &d.id, cx, cy),
+            _ => {
+                open_event_card(app, &d.id, cx, cy);
+                card_clicked(app, &d.id, wx, wy);
+            }
         }
         return;
     }
     match d.what.as_str() {
         "new" => {
-            let (Spot::Time { col, min: m0 }, Spot::Time { min: m1, .. }) = (d.from, d.to) else { return };
+            let (Spot::Time { col, min: m0 }, Spot::Time { min: m1, .. }) = (d.from, d.to) else {
+                settle_ghost(app);
+                return;
+            };
             let (lo, hi) = drag::create_range(m0, m1);
             let day = day_of(col);
             let s = Wall::new(day, (lo / 60) as u8, (lo % 60) as u8);
@@ -309,7 +349,8 @@ pub fn grid_release(app: &Shared, wx: f32, wy: f32, ok: bool) {
             let Some((s, e)) = d.times else { return };
             if let Some((s2, e2)) = drag::moved(s, e, d.from, d.to) {
                 app.borrow_mut().slot_shown = false;
-                crate::edit_times(app, &d.id, Some(s2), Some(e2), Some(tf("Moved to {}", &[&when_text(app, s2, e2)])));
+                let (s3, e3) = to_stored(d.stored, (s, e), (s2, e2));
+                crate::edit_times(app, &d.id, Some(s3), Some(e3), Some(tf("Moved to {}", &[&when_text(app, s2, e2)])));
                 crate::set_cursor(app, s2.date());
             } else {
                 view::refresh_all(app);
@@ -319,12 +360,13 @@ pub fn grid_release(app: &Shared, wx: f32, wy: f32, ok: bool) {
             settle_ghost(app);
             let Some((s, e)) = d.times else { return };
             if let Some(e2) = drag::resized(s, e, d.from, d.to) {
-                crate::edit_times(app, &d.id, None, Some(e2), Some(tf("Now {}", &[&when_text(app, s, e2)])));
+                let (_, e3) = to_stored(d.stored, (s, e), (s, e2));
+                crate::edit_times(app, &d.id, None, Some(e3), Some(tf("Now {}", &[&when_text(app, s, e2)])));
             } else {
                 view::refresh_all(app);
             }
         }
-        _ => {}
+        _ => settle_ghost(app),
     }
 }
 
@@ -399,7 +441,8 @@ pub fn month_press(app: &Shared, wx: f32, wy: f32, ox: f32, oy: f32, cw: f32, ch
             }
         }
     }
-    let times = (what == "month-move").then(|| occurrence(app, &id).map(|o| (o.start, o.end))).flatten();
+    let o = (what == "month-move").then(|| occurrence(app, &id)).flatten();
+    let (times, stored) = (o.as_ref().map(shown), o.as_ref().map(|o| (o.start, o.end)));
     let from = Spot::Band { col: cell };
     app.borrow_mut().drag = Some(Drag {
         what: what.into(),
@@ -413,6 +456,7 @@ pub fn month_press(app: &Shared, wx: f32, wy: f32, ox: f32, oy: f32, cw: f32, ch
         from,
         to: from,
         times,
+        stored,
         title: String::new(),
         accent: default_accent(app, None),
         dragging: false,
@@ -452,14 +496,14 @@ pub fn month_drag(app: &Shared, wx: f32, wy: f32) {
         return;
     }
     // A chip: drawn where it goes (the V way, without the band).
-    let (id, times) = {
+    let (id, times, stored) = {
         let a = app.borrow();
         let d = a.drag.as_ref().expect("drag");
-        (d.id.clone(), d.times)
+        (d.id.clone(), d.times, d.stored)
     };
-    let Some((s, e)) = times else { return };
+    let (Some((s, e)), Some((ss, _))) = (times, stored) else { return };
     let to = drag::moved_days(s, e, cell - from).map_or(s, |(s2, _)| s2);
-    app.borrow_mut().moving = Some(Moving { id, from: s, to });
+    app.borrow_mut().moving = Some(Moving { id, from: s, to, stored: ss });
     view::refresh_month(app);
 }
 
@@ -496,7 +540,10 @@ pub fn month_release(app: &Shared, wx: f32, wy: f32, ok: bool) {
                 crate::set_view(app, "day");
             }
             "month-more" => crate::cell_pressed(app, cell as i32),
-            "month-move" => open_event_card(app, &d.id, cx, cy),
+            "month-move" => {
+                open_event_card(app, &d.id, cx, cy);
+                card_clicked(app, &d.id, wx, wy);
+            }
             _ => {
                 app.borrow_mut().sel = None;
                 crate::set_cursor(app, day(cell));
@@ -521,7 +568,8 @@ pub fn month_release(app: &Shared, wx: f32, wy: f32, ok: bool) {
             let Some((s, e)) = d.times else { return };
             match drag::moved_days(s, e, to - cell) {
                 Some((s2, e2)) => {
-                    crate::edit_times(app, &d.id, Some(s2), Some(e2), Some(tf("Moved to {}", &[&view::day_text(s2.date())])));
+                    let (s3, e3) = to_stored(d.stored, (s, e), (s2, e2));
+                    crate::edit_times(app, &d.id, Some(s3), Some(e3), Some(tf("Moved to {}", &[&view::day_text(s2.date())])));
                     crate::set_cursor(app, s2.date());
                 }
                 None => view::refresh_month(app),
@@ -558,12 +606,9 @@ pub fn open_quick_card(app: &Shared, start: Moment, end: Moment, x: f32, y: f32)
     ui.set_qc_x(x);
     ui.set_qc_y(y);
     ui.set_qc_open(true);
-    let w = ui.as_weak();
-    slint::Timer::single_shot(Duration::from_millis(20), move || {
-        if let Some(ui) = w.upgrade() {
-            ui.invoke_focus_qc();
-        }
-    });
+    // At once (the card is visible from its first frame): a title typed
+    // right after `C` all goes in, none to the calendar (agy #4).
+    ui.invoke_focus_qc();
 }
 
 /// `C`: the card at the picked day and slot (all-day without a slot).
@@ -604,6 +649,41 @@ fn close_event_card(app: &Shared) {
     app.borrow().ui.set_ev_open(false);
 }
 
+/// The click that opens an event's details card, kept for a double click.
+fn card_clicked(app: &Shared, id: &str, wx: f32, wy: f32) {
+    app.borrow_mut().card_click = Some((id.to_string(), std::time::Instant::now(), wx, wy));
+}
+
+/// A press on the cards' backdrop (window coordinates). A double click on
+/// an event (M4): the first click opened its details card, whose backdrop
+/// takes the second, and Slint starts counting again on a new item, so it
+/// is counted here: the card goes and the event's sheet opens. True then.
+pub fn card_press(app: &Shared, wx: f32, wy: f32) -> bool {
+    let Some((id, at, x0, y0)) = app.borrow_mut().card_click.take() else { return false };
+    if !drag::is_double(at.elapsed().as_millis(), wx - x0, wy - y0) || app.borrow().ev_card.as_deref() != Some(id.as_str()) {
+        return false;
+    }
+    close_event_card(app);
+    crate::sheet::open_id(app, &id)
+}
+
+/// The cards show only over the calendar itself, for an event that is
+/// still there: not over a page or the sheet, not while `V` moves, and not
+/// after their event went (deleted, undone, changed outside). Checked on
+/// every redraw, so no path that changes these can leave one behind.
+pub fn check_cards(app: &Shared) {
+    let (blocked, gone) = {
+        let a = app.borrow();
+        let blocked = a.draft.open || a.moving.is_some() || !a.ui.get_page().is_empty();
+        (blocked, a.ev_card.as_ref().is_some_and(|id| a.store.resolve(id).is_err()))
+    };
+    if blocked {
+        close_cards(app);
+    } else if gone {
+        close_event_card(app);
+    }
+}
+
 /// Both cards away (another press, a new period or view, the sheet).
 pub fn close_cards(app: &Shared) {
     if app.borrow().qc.is_some() || app.borrow().ui.get_qc_open() {
@@ -621,17 +701,21 @@ pub fn qc_act(app: &Shared, act: &str) {
     };
     let title = app.borrow().ui.get_qc_title().to_string();
     match act {
-        "save" => {
-            close_quick_card(app);
-            if let Some(uid) = crate::sheet::create_from(app, start, end, &title, cal) {
+        "save" => match crate::sheet::create_from(app, start, end, &title, cal) {
+            Ok(uid) => {
+                close_quick_card(app);
                 let note = tf("Saved: {}", &[&when_text_plain(&app.borrow(), start)]);
-                let mut a = app.borrow_mut();
-                a.sel = Some(uid);
-                a.toast(&note, 0, "undo");
+                {
+                    let mut a = app.borrow_mut();
+                    a.sel = Some(uid);
+                    a.toast(&note, 0, "undo");
+                }
+                view::refresh_all(app);
+                app.borrow().ui.invoke_focus_keys();
             }
-            view::refresh_all(app);
-            app.borrow().ui.invoke_focus_keys();
-        }
+            // Not written: the card stays with what was typed, and says why.
+            Err(e) => app.borrow_mut().toast(&crate::werr(&e), 1, ""),
+        },
         "more" => {
             close_quick_card(app);
             crate::sheet::open_new(app, start, Some(end), &title, cal);
@@ -669,9 +753,11 @@ pub fn open_event_card(app: &Shared, id: &str, x: f32, y: f32) {
         let a = app.borrow();
         let Ok((it, _)) = a.store.resolve(id) else { return };
         let name = a.store.cal(&it.cal).map(|c| c.name.clone()).unwrap_or_default();
-        (name, view::accent(&a.ui, &view::cal_tint(&a, &it.cal)), it.event.attendees(), it.event.deleted.is_some())
+        // A file of several events (an exported calendar) is not written.
+        (name, view::accent(&a.ui, &view::cal_tint(&a, &it.cal)), it.event.attendees(), it.shared_file)
     };
-    let when = when_text(app, o.start, o.end);
+    let (s, e) = shown(&o);
+    let when = when_text(app, s, e);
     {
         let mut a = app.borrow_mut();
         a.sel = Some(id.to_string());
@@ -728,12 +814,9 @@ pub fn open_event_card_centred(app: &Shared, id: &str) -> bool {
         let a = app.borrow();
         a.ui.window().size().to_logical(a.ui.window().scale_factor())
     };
-    if occurrence(app, id).is_none() {
-        return false;
-    }
-    if let Some(o) = occurrence(app, id) {
-        crate::set_cursor(app, o.start.date());
-    }
-    open_event_card(app, id, size.width / 2.0 - 160.0, size.height / 3.0);
+    let Some(o) = occurrence(app, id) else { return false };
+    crate::set_cursor(app, shown(&o).0.date());
+    // The occurrence's own id: its trash asks "only this one or all" (agy #22).
+    open_event_card(app, &o.id(), size.width / 2.0 - 160.0, size.height / 3.0);
     true
 }

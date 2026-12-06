@@ -15,6 +15,16 @@ pub const THRESHOLD: f32 = 6.0;
 pub const SNAP: i64 = 15;
 const DAY: i64 = 1440;
 
+/// Two clicks this close (ms) and near (px, as Slint's own count) are a
+/// double click.
+pub const DOUBLE_MS: u128 = 500;
+
+/// The second click of a double click? (The details card opened by the
+/// first one is over the event by then, so the window counts it here.)
+pub fn is_double(ms: u128, dx: f32, dy: f32) -> bool {
+    ms < DOUBLE_MS && dx * dx + dy * dy < 100.0
+}
+
 /// Past the hand-tremor threshold?
 pub fn is_drag(dx: f32, dy: f32) -> bool {
     dx.abs() > THRESHOLD || dy.abs() > THRESHOLD
@@ -227,6 +237,13 @@ mod tests {
         assert!(!is_drag(6.0, 0.0));
         assert!(is_drag(0.0, 10.0), "10 px is a drag");
         assert!(is_drag(-7.0, 0.0));
+    }
+
+    #[test]
+    fn double_click() {
+        assert!(is_double(200, 3.0, -4.0));
+        assert!(!is_double(600, 0.0, 0.0), "too slow");
+        assert!(!is_double(100, 12.0, 0.0), "too far");
     }
 
     #[test]

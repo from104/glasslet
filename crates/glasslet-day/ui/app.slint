@@ -114,6 +114,9 @@ export component DayWindow inherits Window {
     in-out property <string> qc-title;
     in property <[PickChip]> qc-cals;
     callback qc-act(string);
+    // A press on the cards' backdrop (window x, y): true when it was the
+    // second click of a double click on the event (M4: its sheet opened).
+    callback card-press(length, length) -> bool;
     // An event's details card (M3).
     in-out property <bool> ev-open;
     in property <length> ev-x;
@@ -263,6 +266,13 @@ export component DayWindow inherits Window {
     // The repeat's question takes the keys: Enter = this one (§5).
     changed s-scope => { if (s-scope) { sheet-keys.focus(); } }
 
+    // A page covers the calendar: the cards over it go (agy #5).
+    changed page => {
+        if (root.page != "") {
+            if (root.qc-open) { root.qc-act("close"); }
+            if (root.ev-open) { root.ev-act("close", 0, 0); }
+        }
+    }
     function refocus() { if (root.sheet-open) { sheet-keys.focus(); } else { keys.focus(); } }
     // A press on the title row or an empty edge closes the pop-ups (UX §1).
     function dismiss-popups() {
@@ -312,6 +322,8 @@ export component DayWindow inherits Window {
             opacity: glass.veil;
             capture-key-pressed(e) => {
                 if (e.modifiers.alt && !e.modifiers.control && e.text.to-lowercase() == "d") { root.key("look"); return accept; }
+                // Full screen from anywhere, the sheet too (agy #11).
+                if (e.text == Key.F11) { root.header("fullscreen"); return accept; }
                 reject
             }
             key-pressed(e) => {
@@ -323,12 +335,20 @@ export component DayWindow inherits Window {
                 if (e.text == Key.Escape && root.confirm-id != "") { root.confirm-chose(false); return accept; }
                 // The window's shortcuts do not act behind the sheet (§11).
                 if (root.sheet-open) {
-                    if ((!e.modifiers.control && (e.text.to-lowercase() == "u" || e.text.to-lowercase() == "z")) || (e.modifiers.control && e.text.to-lowercase() == "z")) { return root.key("undo") ? accept : reject; }
-                    if (e.modifiers.control && e.text.to-lowercase() == "s") { if (root.s-is-new) { root.sheet-act("create"); } root.sheet-act("close"); return accept; }
+                    if ((!e.modifiers.control && !e.modifiers.alt && !e.modifiers.meta && (e.text.to-lowercase() == "u" || e.text.to-lowercase() == "z")) || (e.modifiers.control && !e.modifiers.alt && e.text.to-lowercase() == "z")) { return root.key("undo") ? accept : reject; }
+                    // "create" closes the new event's sheet itself.
+                    if (e.modifiers.control && e.text.to-lowercase() == "s") { if (root.s-is-new) { root.sheet-act("create"); } else { root.sheet-act("close"); } return accept; }
+                    return reject;
+                }
+                // The quick-create card has the keys while it is open (agy
+                // #4): Esc closes it, Ctrl+E is "More options"; nothing acts
+                // on the calendar behind it.
+                if (root.qc-open) {
+                    if (e.text == Key.Escape) { root.qc-act("close"); return accept; }
+                    if (e.modifiers.control && e.text.to-lowercase() == "e") { root.qc-act("more"); return accept; }
                     return reject;
                 }
                 if (e.text == Key.F1) { return root.key("help") ? accept : reject; }
-                if (e.text == Key.F11) { root.header("fullscreen"); return accept; }
                 if (e.text == Key.F5) { return root.key("sync") ? accept : reject; }
                 if (e.text == Key.F2) { return root.key("rename") ? accept : reject; }
                 if (e.text == Key.Escape) {
@@ -375,6 +395,8 @@ export component DayWindow inherits Window {
                 if (e.text == " ") { return root.key("space") ? accept : reject; }
                 if (e.text == "+") { return root.key("cal-add") ? accept : reject; }
                 if (e.text == "/") { return root.key("search") ? accept : reject; }
+                // Super+letter belongs to the desktop, not to Day's letters.
+                if (e.modifiers.meta) { return reject; }
                 return root.key(e.text.to-lowercase()) ? accept : reject;
             }
 
@@ -399,6 +421,8 @@ export component DayWindow inherits Window {
                                 root.page = "";
                                 keys.focus();
                             } else {
+                                if (root.qc-open) { root.qc-act("close"); }
+                                if (root.ev-open) { root.ev-act("close", 0, 0); }
                                 root.popup-open = false;
                                 root.glass-open = false;
                                 root.menu-open = !root.menu-open;
@@ -450,6 +474,8 @@ export component DayWindow inherits Window {
                         accent: root.tint.accent;
                         clicked => {
                             let open = !root.glass-open;
+                            if (root.qc-open) { root.qc-act("close"); }
+                            if (root.ev-open) { root.ev-act("close", 0, 0); }
                             root.menu-open = false;
                             root.popup-open = false;
                             root.glass-open = open;
@@ -862,10 +888,17 @@ export component DayWindow inherits Window {
 
             // ------------------------------------- the pointer's cards
             // A press outside closes them (and does nothing else, UX §1).
-            if root.qc-open || root.ev-open: TouchArea {
+            // Only over the calendar (a page hides the cards). A double
+            // click on an event lands its second click here: the event's
+            // sheet (M4, agy #1).
+            if (root.qc-open || root.ev-open) && root.page == "": TouchArea {
                 y: 40px;
                 height: parent.height - 40px;
-                clicked => { root.dismiss-popups(); keys.focus(); }
+                property <bool> opened;
+                pointer-event(e) => {
+                    if (e.kind == PointerEventKind.down && e.button == PointerEventButton.left) { self.opened = root.card-press(self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y); }
+                }
+                clicked => { if (!self.opened) { root.dismiss-popups(); keys.focus(); } }
             }
             // Quick create (M1, M2, `C`): title, when, calendar, more, save.
             qc := PopCard {
@@ -926,10 +959,15 @@ export component DayWindow inherits Window {
                         VerticalLayout { alignment: start; padding-top: 1px; Icon { width: 16px; height: 16px; d: DayIcons.today; fill: Look.fg.with-alpha(0.6); } }
                         Text { horizontal-stretch: 1; text: root.qc-when; font-size: 13px; color: Look.fg; wrap: word-wrap; }
                     }
-                    if root.qc-cals.length > 1: HorizontalLayout {
-                        spacing: 6px;
-                        alignment: start;
-                        for c in root.qc-cals: Chip { text: c.label; on: c.on; accent: c.accent; clicked => { root.qc-act("cal:" + c.id); qc-field.focus(); } }
+                    // Many calendars scroll sideways inside the card (agy #24).
+                    if root.qc-cals.length > 1: Flickable {
+                        height: qcrow.preferred-height;
+                        content-width: max(self.width, qcrow.preferred-width);
+                        qcrow := HorizontalLayout {
+                            spacing: 6px;
+                            alignment: start;
+                            for c in root.qc-cals: Chip { text: c.label; on: c.on; accent: c.accent; clicked => { root.qc-act("cal:" + c.id); qc-field.focus(); } }
+                        }
                     }
                     HorizontalLayout {
                         spacing: 6px;

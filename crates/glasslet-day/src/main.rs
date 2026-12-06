@@ -54,10 +54,13 @@ pub enum Undo {
 }
 
 /// `V`: an event on its way to a new day or time.
+/// `V` (or a month drag): `from` and `to` as shown (local), `stored` the
+/// event's own start; the change between them goes onto it.
 pub struct Moving {
     pub id: String,
     pub from: Moment,
     pub to: Moment,
+    pub stored: Moment,
 }
 
 pub struct App {
@@ -114,6 +117,8 @@ pub struct App {
     /// The quick-create card's event, and the details card's id.
     pub qc: Option<pointer::QuickCard>,
     pub ev_card: Option<String>,
+    /// The click that opened the details card: event, when, where (M4).
+    pub card_click: Option<(String, std::time::Instant, f32, f32)>,
     pub clip: Option<Event>,
     pub mover: Mover,
     /// Full screen, and the normal geometry under it (GCAL-PARITY §E).
@@ -591,6 +596,16 @@ fn occurrence_start(app: &Shared, id: &str) -> Option<Moment> {
     }
 }
 
+/// An occurrence's start instant (ms).
+fn occurrence_ms(app: &Shared, id: &str) -> Option<i64> {
+    let a = app.borrow();
+    let (it, rid) = a.store.resolve(id).ok()?;
+    match rid {
+        Some(r) => expand::find(&it.event, &r).map(|o| o.start_ms),
+        None => Some(it.event.start.ms(&it.event.zone)),
+    }
+}
+
 fn shift(m: Moment, days: i64, mins: i64) -> Moment {
     match m {
         Moment::Day(d) => Moment::Day(d.add_days(days + mins / 1440)),
@@ -722,6 +737,10 @@ fn event_menu(app: &Shared, id: &str, at: Option<(f32, f32)>) {
 
 fn popup_chose(app: &Shared, choice: &str) {
     let (kind, id) = app.borrow().popup.clone();
+    // The details card's own menu: what it chose replaces the card.
+    if kind == "event" {
+        pointer::close_cards(app);
+    }
     match (kind.as_str(), choice) {
         ("event", "open") => {
             sheet::open_id(app, &id);
@@ -832,10 +851,15 @@ fn check_task(app: &Shared, tid: &str) {
 }
 
 fn start_move(app: &Shared, id: &str) {
-    let Some(from) = occurrence_start(app, id) else { return };
+    let Some(stored) = occurrence_start(app, id) else { return };
+    // Shown in local time, as the grid draws it (agy #3).
+    let from = match stored {
+        Moment::At(_) => occurrence_ms(app, id).map_or(stored, |ms| Moment::At(glasslet_day_core::time::from_ms(ms, &Zone::Floating))),
+        m => m,
+    };
     {
         let mut a = app.borrow_mut();
-        a.moving = Some(Moving { id: id.to_string(), from, to: from });
+        a.moving = Some(Moving { id: id.to_string(), from, to: from, stored });
         a.sel = Some(id.to_string());
         a.ui.set_day_open(false);
         a.ui.set_moving(true);
@@ -885,7 +909,7 @@ fn finish_move(app: &Shared, keep: bool) {
     };
     if let Some(m) = m {
         if keep && m.to != m.from {
-            move_to(app, &m.id, m.to);
+            move_to(app, &m.id, glasslet_day_core::drag::retime(m.stored, m.from, m.to));
         } else {
             let d = m.from.date();
             set_cursor(app, d);
@@ -1398,6 +1422,11 @@ fn key(app: &Shared, k: &str) -> bool {
         }
         return true;
     }
+    // A key acts on the calendar, so the details card goes (agy #9); `E`
+    // opens its event, and the look changes nothing under it.
+    if !matches!(k, "e" | "edit" | "look") {
+        pointer::close_cards(app);
+    }
     let compact = app.borrow().compact;
     let month = app.borrow().settings.view == "month" && !compact;
     let day_open = app.borrow().ui.get_day_open();
@@ -1511,7 +1540,8 @@ fn key(app: &Shared, k: &str) -> bool {
             app.borrow().ui.set_cals_open(true);
             let x = {
                 let a = app.borrow();
-                a.ui.window().size().to_logical(a.ui.window().scale_factor()).width - 230.0
+                // PopupMenu puts its right edge here: in the calendar panel.
+                a.ui.window().size().to_logical(a.ui.window().scale_factor()).width - 16.0
             };
             popup(app, "cal-add", "", vec![("new-cal", t("New calendar")), ("accounts", t("Add an account (Settings)"))], Some((x.max(8.0), 110.0)));
         }
@@ -2018,7 +2048,10 @@ fn inbox(app: &Shared) {
             "key" => {
                 show(app);
                 let k = s("key");
-                if UI_KEYS.contains(&k.as_str()) {
+                // As the window's own keys: nothing acts behind the sheet.
+                if app.borrow().draft.open {
+                    eprintln!("glasslet-day: the event sheet is open, key {k} not taken");
+                } else if UI_KEYS.contains(&k.as_str()) {
                     key(app, &k);
                 } else {
                     eprintln!("glasslet-day: not a ui key {k}");
@@ -2028,7 +2061,11 @@ fn inbox(app: &Shared) {
             "card" => {
                 show(app);
                 let id = s("id");
-                if id == "new" || id.is_empty() {
+                // The cards are over the calendar, not a page.
+                app.borrow().ui.set_page("".into());
+                if app.borrow().draft.open {
+                    eprintln!("glasslet-day: the event sheet is open, no card");
+                } else if id == "new" || id.is_empty() {
                     pointer::quick_card_on_cursor(app);
                 } else if !pointer::open_event_card_centred(app, &id) {
                     app.borrow_mut().toast(t("That event was not found"), 1, "");
@@ -2073,9 +2110,7 @@ fn inbox(app: &Shared) {
 
 /// What `glasslet-cli day ui` may press (GCAL-PARITY: every action has a
 /// CLI way). Not the trash, undo or quitting: those have their own commands.
-const UI_KEYS: [&str; 31] = [
-    "z", "backspace", "d", "w", "m", "x", "a", "t", "j", "n", "k", "p", "c", "q", "b", "i", "l", "h", "r", "s", "g", "?", "+", "-", "=", "help", "settings", "sync", "search", "drag-cancel", "unselect",
-];
+use glasslet_day_core::UI_KEYS;
 
 fn args_command(args: &[String]) -> String {
     let after = |flag: &str| args.iter().position(|a| a == flag).and_then(|i| {
@@ -2189,8 +2224,9 @@ fn set_fullscreen(app: &Shared, want: Option<bool>) {
             a.fullscreen.set(a.ui.window(), true);
         }
     } else {
-        a.fullscreen.set(a.ui.window(), false);
+        // The glass first, so it waits for the resize leaving makes.
         a.ui.set_fullscreen(false);
+        a.fullscreen.set(a.ui.window(), false);
     }
 }
 
@@ -2348,6 +2384,7 @@ fn wire(app: &Shared) {
     on!(on_month_release, |app, x, y, ok| { pointer::month_release(&app, x, y, ok) });
     on!(on_grid_press, |app, w, id, x, y, ox, oy, cw, top| { pointer::grid_press(&app, &w, &id, x, y, ox, oy, cw, top) });
     on!(on_grid_drag, |app, x, y| { pointer::grid_drag(&app, x, y) });
+    on_ret!(on_card_press, false, |app, x, y| { pointer::card_press(&app, x, y) });
     on!(on_grid_release, |app, x, y, ok| { pointer::grid_release(&app, x, y, ok) });
     on!(on_qc_act, |app, a0| { pointer::qc_act(&app, &a0) });
     on!(on_ev_act, |app, a0, x, y| { pointer::ev_act(&app, &a0, x, y) });
@@ -2632,8 +2669,12 @@ fn wire(app: &Shared) {
                 ui.set_menu_open(false);
                 ui.set_popup_open(false);
                 ui.set_glass_open(false);
-                if had && !ui.get_sheet_open() {
-                    ui.invoke_focus_keys();
+                if had {
+                    if ui.get_sheet_open() {
+                        ui.invoke_focus_scope();
+                    } else {
+                        ui.invoke_focus_keys();
+                    }
                 }
             }
             // The window manager's own full screen (sway `fullscreen toggle`).
@@ -2642,15 +2683,18 @@ fn wire(app: &Shared) {
             if matches!(ev, Event::Resized | Event::Moved)
                 && let Some(app) = up()
             {
-                let w = Rc::downgrade(&app);
-                slint::Timer::single_shot(Duration::from_millis(30), move || {
-                    if let Some(app) = w.upgrade()
-                        && let Ok(a) = app.try_borrow()
-                        && let Some(on) = a.fullscreen.sync(a.ui.window())
-                    {
-                        a.ui.set_fullscreen(on);
-                    }
-                });
+                // Once soon, once when a slow window state has caught up.
+                for ms in [30, 400] {
+                    let w = Rc::downgrade(&app);
+                    slint::Timer::single_shot(Duration::from_millis(ms), move || {
+                        if let Some(app) = w.upgrade()
+                            && let Ok(a) = app.try_borrow()
+                            && let Some(on) = a.fullscreen.sync(a.ui.window())
+                        {
+                            a.ui.set_fullscreen(on);
+                        }
+                    });
+                }
             }
             false
         });
@@ -2779,6 +2823,7 @@ fn main() -> Result<(), slint::PlatformError> {
         drag: None,
         qc: None,
         ev_card: None,
+        card_click: None,
         clip: None,
         mover: Mover::default(),
         fullscreen: Default::default(),
@@ -2787,6 +2832,10 @@ fn main() -> Result<(), slint::PlatformError> {
         slide_seq: 0,
     }));
     wire(&app);
+    // A full screen the window manager starts at once still saves this.
+    if let Some(sz) = size {
+        app.borrow().fullscreen.seed((sz, pos));
+    }
     // Day's reminders are current from the start (§18).
     let _ = glasslet_day_core::reminders::sync(&roots, now_ms());
     {
@@ -2827,6 +2876,8 @@ fn main() -> Result<(), slint::PlatformError> {
         let ui = app.borrow().ui.clone_strong();
         let weak = ui.as_weak();
         let on_top = app.borrow().settings.on_top;
+        // `--fullscreen on|off` at the start says it, not the last time.
+        let was_fullscreen = was_fullscreen && !first.contains("\"cmd\":\"fullscreen\"");
         slint::Timer::single_shot(Duration::from_millis(30), move || {
             if let Some(ui) = weak.upgrade() {
                 glasslet_shell::window::kde_blur_behind(ui.window());

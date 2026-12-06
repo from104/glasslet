@@ -271,12 +271,15 @@ export component PopCard inherits Rectangle {
     border-width: 1px;
     border-color: Look.edge;
     drop-shadow-blur: 16px;
-    drop-shadow-color: Look.fg.with-alpha(Look.light ? 0.2 : 0.3);
+    // A shadow, never a glow: black in both looks (agy #19).
+    drop-shadow-color: Look.light ? #00000033 : #00000066;
     opacity: root.shown ? 1 : 0;
     animate opacity { duration: Motion.pop; easing: Ease.out; }
-    transform-scale: root.shown ? 1 : 0.96;
+    // Less motion: only the fade (agy #20).
+    transform-scale: root.shown ? 1 : 1 - 0.04 * Motion.shift;
     animate transform-scale { duration: Motion.pop; easing: Ease.out; }
-    visible: self.opacity > 0.01;
+    // There from the first frame, so its field takes the keys at once.
+    visible: root.shown || self.opacity > 0.01;
     // Presses on the card stay on it.
     TouchArea {}
     @children

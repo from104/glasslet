@@ -1418,48 +1418,148 @@ fn a_subtask_google_will_not_move_keeps_its_parent_s_move_for_later() {
     assert_eq!(here_outline(&pc, "tasks"), ["a", "  b"]);
 }
 
+/// Google lists named `title` (live ones).
+fn google_lists_named(g: &FakeTasks, title: &str) -> Vec<String> {
+    g.0.borrow().lists.iter().filter(|l| l.title.trim().eq_ignore_ascii_case(title)).map(|l| l.id.clone()).collect()
+}
+
+/// After the PCs met: one Glasslet list "Work" on each, one Google list
+/// "Work" holding `want` once each (subtasks under their parent), the
+/// folded list in the trash (restorable), and nothing more to do.
+fn one_work_list(pcs: [&Pc; 2], d: &Fake, g: &FakeTasks, want: &[&str], now: i64) {
+    let gw = google_lists_named(g, "Work");
+    assert_eq!(gw.len(), 1, "one Google list: {:?}", g.0.borrow().lists.iter().map(|l| (&l.id, &l.title)).collect::<Vec<_>>());
+    let mut live = g.outline(&gw[0]);
+    live.sort();
+    let mut w: Vec<String> = want.iter().map(|x| x.to_string()).collect();
+    w.sort();
+    assert_eq!(live, w, "each task once in Google");
+    for pc in pcs {
+        let s = pc.store();
+        let work: Vec<&glasslet_todo_core::store::ListEntry> = s.lists.iter().filter(|e| e.list.name.eq_ignore_ascii_case("work")).collect();
+        assert_eq!(work.len(), 1, "one Glasslet list");
+        let id = work[0].list.id.clone();
+        let p = pc.pairs();
+        assert_eq!(p.lists[&id], gw[0]);
+        let tls: BTreeSet<&String> = p.lists.values().collect();
+        assert_eq!(tls.len(), p.lists.len(), "one Glasslet list per Google list: {:?}", p.lists);
+        assert_eq!(here_outline(pc, &id), g.outline(&gw[0]));
+    }
+    let (a, b) = (pcs[0].store(), pcs[1].store());
+    let ids = |s: &Store| s.all_tasks().map(|(_, _, t)| t.id.clone()).collect::<BTreeSet<_>>();
+    assert_eq!(ids(&a), ids(&b));
+    still(pcs[0], d, g, now);
+    still(pcs[1], d, g, now + 2);
+}
+
 #[test]
-fn two_pcs_that_took_one_google_list_for_two_glasslet_lists_part_them() {
-    // agy 2차 #3: each PC had its own "Work" (two ids) and took Google's
-    // "Work" by name before Drive met. One keeps it; the other gets a new
-    // Google list of its own, and its tasks move there. Nothing is lost.
+fn two_pcs_with_a_list_of_one_name_end_with_one_google_list() {
+    // 기현님 2026-12-07: each PC had its own "Work" (two ids). Google Tasks
+    // ends with one "Work"; the Glasslet lists fold into one (the smaller
+    // id keeps), tasks moved, never lost. Every order and shape:
+    // `drive_first`: the second PC got the first one's list and pairs
+    // before its mirror ran; else both mirrored before Drive met (the
+    // second took Google's "Work" by name: agy 2차 #3's case).
+    for drive_first in [false, true] {
+        for second_first in [false, true] {
+            for empty in [None, Some(0), Some(1)] {
+                let tag = format!("drive_first {drive_first} second_first {second_first} empty {empty:?}");
+                let (d, g) = (Fake::new(), FakeTasks::new());
+                g.user_list("My Tasks");
+                let (mut pc1, mut pc2) = (Pc::new(), Pc::new());
+                let w1 = pc1.store().list_add("Work", None, NOW).unwrap();
+                let w2 = pc2.store().list_add(" work ", None, NOW).unwrap();
+                let mut want: Vec<&str> = Vec::new();
+                if empty != Some(0) {
+                    let one = pc1.add(Some(&w1), "one", None);
+                    pc1.store().create(Some(&w1), NewTask { title: "one-a".into(), parent: Some(one), ..NewTask::default() }, NOW).unwrap();
+                    want.extend(["one", "  one-a"]);
+                }
+                if empty != Some(1) {
+                    pc2.add(Some(&w2), "two", None);
+                    want.push("two");
+                }
+                let (first, second) = if second_first { (&mut pc2, &mut pc1) } else { (&mut pc1, &mut pc2) };
+                if drive_first {
+                    first.sync(&d, &g, NOW);
+                    second.sync(&d, &g, NOW);
+                } else {
+                    first.ok(&d, &g, NOW);
+                    second.ok(&Fake::new(), &g, NOW);
+                }
+                let mut joined = Vec::new();
+                for i in 1..5 {
+                    for pc in [&mut pc1, &mut pc2] {
+                        joined.extend(pc.sync(&d, &g, NOW + i * MIN).lists_joined);
+                    }
+                }
+                pc1.drive(&d, NOW + 6 * MIN);
+                assert!(!joined.is_empty() || drive_first, "{tag}: the join was told");
+                one_work_list([&pc1, &pc2], &d, &g, &want, NOW + 10 * MIN);
+                // The folded list is in the trash (restorable), its tasks are not.
+                let loser = if w1 < w2 { &w2 } else { &w1 };
+                let (s, s2) = (pc1.store(), pc2.store());
+                assert!(s.list(loser).is_none() && s2.list(loser).is_none(), "{tag}");
+                assert!([&s, &s2].iter().any(|s| s.trash_lists.iter().any(|t| t.id == *loser)), "{tag}: restorable");
+                // Only a twin (the same Google item taken on both PCs) goes to the trash.
+                let live: BTreeSet<String> = s.all_tasks().map(|(_, _, t)| t.title.clone()).collect();
+                assert!(s.trash.iter().all(|t| live.contains(&t.task.title)), "{tag}: a task went to the trash");
+            }
+        }
+    }
+}
+
+#[test]
+fn a_task_added_offline_to_the_folded_list_joins_the_kept_one() {
+    // PC2 adds to its own "Work" while PC1 folds it away: Drive brings the
+    // list back (an edit beats a delete); it is folded again, once.
     let (d, g) = (Fake::new(), FakeTasks::new());
-    g.user_list("My Tasks");
-    let gw = g.user_list("Work");
-    g.user_add(&gw, "from google", None);
     let (mut pc1, mut pc2) = (Pc::new(), Pc::new());
     let w1 = pc1.store().list_add("Work", None, NOW).unwrap();
     pc1.add(Some(&w1), "one", None);
     let w2 = pc2.store().list_add("Work", None, NOW).unwrap();
     pc2.add(Some(&w2), "two", None);
-    assert_ne!(w1, w2);
+    // Drive met before either mirrored: both PCs hold both lists.
+    pc1.drive(&d, NOW);
+    pc2.drive(&d, NOW);
+    pc1.drive(&d, NOW);
+    let loser = if w1 < w2 { w2.clone() } else { w1.clone() };
+    // PC1 folds; PC2, offline, adds to the list being folded.
+    let r = pc1.sync(&d, &g, NOW + MIN);
+    assert_eq!(r.lists_joined.len(), 1, "{r:?}");
+    pc2.add(Some(&loser), "offline", None);
+    for i in 3..8 {
+        pc2.sync(&d, &g, NOW + i * MIN);
+        pc1.sync(&d, &g, NOW + i * MIN);
+    }
+    one_work_list([&pc1, &pc2], &d, &g, &["offline", "one", "two"], NOW + 10 * MIN);
+}
+
+#[test]
+fn an_empty_folded_list_brings_a_phone_item_of_its_google_list_along() {
+    // Both PCs made a Google "Work" before either saw the other's (two Google
+    // lists). PC2's list is empty here, but its Google list got an item
+    // from the phone: it moves to the kept Google list, then the twin goes.
+    let (d, g) = (Fake::new(), FakeTasks::new());
+    let (mut pc1, mut pc2) = (Pc::new(), Pc::new());
+    let w1 = pc1.store().list_add("Work", None, NOW).unwrap();
+    pc1.add(Some(&w1), "one", None);
+    let w2 = pc2.store().list_add("Work", None, NOW).unwrap();
     pc1.ok(&d, &g, NOW);
+    // (PC1's list does not show yet, else PC2 takes it by its name)
+    let i = g.0.borrow().lists.iter().position(|l| l.title == "Work").unwrap();
+    let title = std::mem::take(&mut g.0.borrow_mut().lists[i].title);
     pc2.ok(&Fake::new(), &g, NOW);
-    assert_eq!((pc1.pairs().lists[&w1].clone(), pc2.pairs().lists[&w2].clone()), (gw.clone(), gw.clone()));
+    g.0.borrow_mut().lists[i].title = title;
+    assert_eq!(google_lists_named(&g, "Work").len(), 2);
+    let t2 = pc2.pairs().lists[&w2].clone();
+    g.user_add(&t2, "phone", None);
     for i in 1..6 {
         pc1.sync(&d, &g, NOW + i * MIN);
         pc2.sync(&d, &g, NOW + i * MIN);
     }
     pc1.drive(&d, NOW + 6 * MIN);
-    let want: BTreeSet<String> = ["one", "two", "from google"].map(String::from).into();
-    for pc in [&pc1, &pc2] {
-        let p = pc.pairs();
-        let tls: BTreeSet<&String> = p.lists.values().collect();
-        assert_eq!(tls.len(), p.lists.len(), "one Glasslet list per Google list: {:?}", p.lists);
-        assert!(p.lists.contains_key(&w1) && p.lists.contains_key(&w2), "{:?}", p.lists);
-        assert_eq!(pc.open_titles(), want);
-    }
-    let lists: Vec<String> = g.0.borrow().lists.iter().map(|l| l.id.clone()).collect();
-    let mut live: Vec<String> = lists.iter().flat_map(|l| live_titles(&g, l)).collect();
-    live.sort();
-    assert_eq!(live, ["from google", "one", "two"], "each task once in Google");
-    // Each Glasslet list's tasks are in its own Google list.
-    let p = pc1.pairs();
-    let s = pc1.store();
-    for (li, _, t) in s.all_tasks() {
-        assert_eq!(g.list_of(&p.tasks[&t.id].g), p.lists[&s.lists[li].list.id], "{}", t.title);
-    }
-    still(&pc1, &d, &g, NOW + 10 * MIN);
+    one_work_list([&pc1, &pc2], &d, &g, &["one", "phone"], NOW + 10 * MIN);
 }
 
 #[test]

@@ -142,6 +142,9 @@ pub fn run(args: &[String], opts: &GlobalOpts) -> CliResult<()> {
             for (title, joined) in &m.lists_taken {
                 plain += &format!("{title}: {}\n", if *joined { "joined with the Glasslet list of that name" } else { "new Glasslet list" });
             }
+            for (from, to) in &m.lists_joined {
+                plain += &format!("{from}: joined into the list {to} (one Google Tasks list)\n");
+            }
             plain += &format!("{} tasks from Google Tasks · {}", m.created_here, gtasks::line(&m));
             print_out(opts, &json!({"v": 1, "todo": service::json(&r), "gtasks": gtasks::json(&m)}), &plain);
             if !m.ok() {

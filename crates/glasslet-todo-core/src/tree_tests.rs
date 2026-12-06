@@ -285,3 +285,34 @@ fn clear_finished_takes_finished_subtasks_once_and_leaves_open_ones() {
     assert!(!dt.done && dt.parent.is_none());
     assert_eq!(s.trash.len(), 3);
 }
+
+#[test]
+fn a_list_merged_into_another_keeps_order_subtasks_and_finished_ones() {
+    let (tp, mut s) = tmp();
+    add(&mut s, "K", None);
+    let w = s.list_add("Work", None, NOW).unwrap();
+    let mk = |s: &mut Store, t: &str, p: Option<&str>| s.create(Some(&w), NewTask { title: t.into(), parent: p.map(str::to_string), ..NewTask::default() }, NOW).unwrap();
+    let b = mk(&mut s, "B", None);
+    let a = mk(&mut s, "A", None);
+    mk(&mut s, "a1", Some(&a));
+    let a2 = mk(&mut s, "a2", Some(&a));
+    let d = mk(&mut s, "D", None);
+    s.done(&a2, Expect::Any, NOW).unwrap();
+    s.done(&d, Expect::Any, NOW).unwrap();
+    let _ = b;
+    assert_eq!(s.parent_of(&a2).as_deref(), Some(a.as_str()), "before");
+    // Long finished: in the .done.json.
+    let n = s.list_merge(&w, crate::store::DEFAULT_LIST, NOW + 30 * 86_400_000).unwrap();
+    assert_eq!(n, 5);
+    let mut s2 = reload(&tp);
+    let li = s2.list_index(crate::store::DEFAULT_LIST).unwrap();
+    s2.ensure_done(li);
+    let (open, _) = s2.list_rows(crate::store::DEFAULT_LIST);
+    let shown: Vec<(String, bool)> = s2.tree(&open, Sort::Mine).into_iter().map(|r| (s2.task_of(r.row).unwrap().title.clone(), r.sub)).collect();
+    assert_eq!(shown, names(&[("K", false), ("A", false), ("a1", true), ("B", false)]));
+    assert_eq!(s2.parent_of(&a2).as_deref(), Some(a.as_str()), "a finished subtask stays under its parent");
+    assert_eq!(s2.list_of(&d).unwrap().id, crate::store::DEFAULT_LIST);
+    assert!(s2.list(&w).unwrap().items.is_empty());
+    assert!(matches!(s2.find(&d), Some((_, At::Open(_) | At::Done(_)))));
+    assert!(s.list_merge(&w, &w, NOW).is_err());
+}

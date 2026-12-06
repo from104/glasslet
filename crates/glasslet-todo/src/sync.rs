@@ -544,6 +544,11 @@ fn gtasks_finished(a: &mut crate::App, m: &glasslet_todo_sync::gtasks::Report, m
         let msg = tf("Google Tasks lists joined with the lists of the same name here: {}", &[&joined.join(", ")]);
         a.toast(&msg, 0, "");
     }
+    // Lists of one name folded into one, so Google Tasks has one list.
+    if !m.lists_joined.is_empty() {
+        let msg = tf("Lists of the same name joined into one (Google Tasks): {}", &[&gtasks::joined_names(&m.lists_joined)]);
+        a.toast(&msg, 0, "");
+    }
     for n in &m.notes {
         let msg = tf("Google Tasks: {}", &[n]);
         a.toast(&msg, 0, "");

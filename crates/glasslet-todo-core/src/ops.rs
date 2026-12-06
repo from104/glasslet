@@ -533,6 +533,60 @@ impl Store {
         })
     }
 
+    /// Every task of list `from` to the bottom of list `to`, in one write:
+    /// open ones in hand order with their subtasks under them, finished
+    /// ones (and a repeat's history) too. Each leaves a `moved` tombstone,
+    /// so another PC's copy follows. `from` stays, empty (the caller removes
+    /// it). Nothing is written unless every task moves. Returns how many.
+    pub fn list_merge(&mut self, from: &str, to: &str, now: i64) -> Result<usize, WriteError> {
+        let from = self.find_list(from).map(|l| l.id.clone()).ok_or_else(|| WriteError::NotFound(from.into()))?;
+        let to = self.find_list(to).map(|l| l.id.clone()).ok_or_else(|| WriteError::NotFound(to.into()))?;
+        if from == to {
+            return Err(WriteError::Usage("a list cannot be merged into itself".into()));
+        }
+        self.write(now, &[&from, &to], |s, tx| {
+            let li = s.list_index(&from).ok_or_else(|| WriteError::NotFound(from.clone()))?;
+            s.writable(li)?;
+            s.ensure_done(li);
+            let ti = s.list_index(&to).ok_or_else(|| WriteError::NotFound(to.clone()))?;
+            s.writable(ti)?;
+            let l = &s.lists[li].list;
+            // (id, parent it keeps): tops in order, each followed by its subtasks.
+            let mut open: Vec<(String, Option<String>)> = Vec::new();
+            for (top, _) in crate::tree::sibling_keys(l, None, false) {
+                let kids = crate::tree::sibling_keys(l, Some(&top), false);
+                open.push((top.clone(), None));
+                open.extend(kids.into_iter().map(|(k, _)| (k, Some(top.clone()))));
+            }
+            let done: Vec<(String, Option<String>, String)> = s.lists[li].done.as_ref().map(|d| d.data.items.iter().map(|t| (t.id.clone(), t.parent.clone(), t.order.clone())).collect()).unwrap_or_default();
+            let n = open.len() + done.len();
+            for (id, parent) in open {
+                s.move_in(&id, &to, now, tx)?;
+                let ti = s.list_index(&to).ok_or_else(|| WriteError::NotFound(to.clone()))?;
+                let l = &mut s.lists[ti].list;
+                let key = crate::tree::place_key(l, parent.as_deref(), &id, &Place::Bottom)?;
+                if let Some(t) = l.items.iter_mut().find(|t| t.id == id) {
+                    t.parent = parent;
+                    t.order = key;
+                }
+            }
+            for (id, parent, order) in done {
+                s.move_in(&id, &to, now, tx)?;
+                let ti = s.list_index(&to).ok_or_else(|| WriteError::NotFound(to.clone()))?;
+                // (`move_in` puts it in the list file; the tidying sorts it out.)
+                let e = &mut s.lists[ti];
+                if let Some(t) = e.list.items.iter_mut().chain(e.done.iter_mut().flat_map(|d| d.data.items.iter_mut())).find(|t| t.id == id) {
+                    t.parent = parent;
+                    t.order = order;
+                }
+            }
+            if s.list_index(&from).is_some_and(|li| !s.lists[li].list.items.is_empty() || s.lists[li].done.as_ref().is_some_and(|d| !d.data.items.is_empty())) {
+                return Err(WriteError::Usage(format!("list {from} could not be emptied")));
+            }
+            Ok(n)
+        })
+    }
+
     fn move_in(&mut self, id: &str, to: &str, now: i64, tx: &mut Tx) -> Result<(), WriteError> {
         let (id, to, s) = (id.to_string(), to.to_string(), self);
         {

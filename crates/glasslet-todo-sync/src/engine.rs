@@ -472,7 +472,14 @@ fn run(roots: &Roots, st: &mut State, save: &mut dyn FnMut(&State), remote: &mut
             let going = to_trash + purged_live;
             let mass = (going > 10 && going * 2 >= n) || (going >= 3 && going == n);
             r.trash_stop = mass && purged_live == 0;
-            let open_list = here.snap.lists.iter().filter(|(id, l)| l.deleted.is_none() && m.result.lists.get(*id).is_none_or(|x| x.deleted.is_some()) && l.list.items.iter().any(|t| !t.done)).map(|(_, l)| l.list.name.clone()).next();
+            // Open tasks that go with the list: still in it (deleted), or
+            // nowhere live when it is gone. (Not those moved to another list
+            // first: a list folded into another, TODO-SYNC-DESIGN §12.1.)
+            let goes_with = |id: &String, l: &merge::ListSet| match m.result.lists.get(id) {
+                Some(x) => x.deleted.is_some() && x.list.items.iter().any(|t| !t.done),
+                None => l.list.items.iter().any(|t| !t.done && !lr.contains(&t.id)),
+            };
+            let open_list = here.snap.lists.iter().filter(|(id, l)| l.deleted.is_none() && goes_with(id, l)).map(|(_, l)| l.list.name.clone()).next();
             let stop = if mass && purged_live > 0 {
                 Some(format!("this sync would take {going} of {n} tasks away ({purged_live} for good, emptied on another PC)"))
             } else if mass {

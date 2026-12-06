@@ -86,6 +86,9 @@ pub struct Report {
     pub requests: usize,
     /// Google lists taken as Glasslet lists: (Google title, paired with a list of that name).
     pub lists_taken: Vec<(String, bool)>,
+    /// Glasslet lists folded into another, so Google Tasks has one list:
+    /// (its name, the name of the list it went into).
+    pub lists_joined: Vec<(String, String)>,
     /// Tasks put in another place (`move`) in Google / here.
     pub placed_there: usize,
     pub placed_here: usize,
@@ -181,6 +184,11 @@ fn gid_of(text: &str) -> String {
             A[((two >> (11 - bit % 8)) & 31) as usize] as char
         })
         .collect()
+}
+
+/// A list name as the name join reads it (S10): trimmed, any case.
+fn norm(s: &str) -> String {
+    s.trim().to_lowercase()
 }
 
 fn cut(s: &str, n: usize) -> String {
@@ -333,6 +341,11 @@ struct Run<'r, 'a, 'e> {
     full_day: bool,
     /// Google lists this run moved or inserted into (their positions may be numbered again).
     moved: BTreeSet<String>,
+    /// Lists to fold into another that could not be this run: never
+    /// mirrored, and their tasks' items left alone, until they are.
+    held: BTreeSet<String>,
+    /// Lists folded this run: (folded, keeper).
+    folded: Vec<(String, String)>,
 }
 
 /// One mirror run. `pairs` is the merged `gtasks.json`; `save` keeps it and
@@ -348,7 +361,7 @@ pub fn mirror(roots: &Roots, api: &mut dyn TasksApi, pairs: &mut Pairs, st: &mut
     let net = Net { api, env, start, requests: 0, max_requests: o.max_requests, max_ms: o.max_ms, day_left: o.day_max.saturating_sub(st.day_requests), slow_ms: st.slow_ms.max(500) };
     let store = Store::load_all(roots.clone()).with_lock_wait(o.lock_wait);
     let full_day = o.now - st.full_at >= DAY_MS;
-    let mut run = Run { roots, store, pairs, st, save, net, o, r: Report::default(), mirrored: BTreeMap::new(), seen: BTreeMap::new(), full: BTreeSet::new(), full_day, moved: BTreeSet::new() };
+    let mut run = Run { roots, store, pairs, st, save, net, o, r: Report::default(), mirrored: BTreeMap::new(), seen: BTreeMap::new(), full: BTreeSet::new(), full_day, moved: BTreeSet::new(), held: BTreeSet::new(), folded: Vec::new() };
     let res = run.go();
     let moved = std::mem::take(&mut run.moved);
     run.st.relist.extend(moved);
@@ -488,10 +501,15 @@ impl Run<'_, '_, '_> {
         if self.pairs.lists.len() != before {
             self.save();
         }
+        // Same-name lists are one list in Google Tasks (기현님 2026-12-07):
+        // folded before the import's name join (which takes the first of
+        // two) and again after it (it may make two of one name).
+        self.fold(&ids);
         self.claim(&there);
+        self.fold(&ids);
         let live: Vec<(String, String)> = self.store.lists.iter().filter(|e| !e.read_only()).map(|e| (e.list.id.clone(), e.list.name.clone())).collect();
         for (id, name) in live {
-            if self.st.only.as_ref().is_some_and(|o| !o.contains(&id)) || self.st.lists_off.contains_key(&id) {
+            if self.st.only.as_ref().is_some_and(|o| !o.contains(&id)) || self.st.lists_off.contains_key(&id) || self.held.contains(&id) {
                 continue;
             }
             match self.pairs.lists.get(&id).cloned() {
@@ -530,6 +548,97 @@ impl Run<'_, '_, '_> {
         }
         // Twin lists still there are listed too (their items move over).
         self.pairs.dropped_lists.retain(|tl, _| ids.contains(tl));
+        let dl = &self.pairs.dropped_lists;
+        self.pairs.twin_to.retain(|tl, _| dl.contains_key(tl));
+        Ok(())
+    }
+
+    /// Glasslet lists that are one list in Google Tasks, folded into one
+    /// (TODO-SYNC-DESIGN §12.1): lists of the same name (as the import's
+    /// name join reads names), and a list made from a Google list that
+    /// another list has kept (`list_gid`, agy 2차 #3). The keeper is the
+    /// default list, else the smaller id, so every PC folds the same way;
+    /// the other's tasks move to the keeper's bottom (one todo-core write:
+    /// all or none, backed up first), then it goes to the trash, which
+    /// Drive carries. Its Google list goes with the keeper: taken over when
+    /// the keeper has none, else a twin whose items move over (`twin_to`).
+    /// Only lists this PC mirrors; a group with one that is not is left.
+    fn fold(&mut self, ids: &BTreeSet<String>) {
+        if self.st.only.is_some() {
+            return;
+        }
+        let rank = |id: &str| (id != DEFAULT_LIST, id.to_string());
+        let ok = |e: &glasslet_todo_core::store::ListEntry| !e.read_only() && !self.st.lists_off.contains_key(&e.list.id) && self.pairs.lists.get(&e.list.id).is_none_or(|tl| ids.contains(tl));
+        let mut groups: BTreeMap<String, Vec<(String, bool)>> = BTreeMap::new();
+        for e in &self.store.lists {
+            groups.entry(norm(&e.list.name)).or_default().push((e.list.id.clone(), ok(e)));
+        }
+        let mut folds: Vec<(String, String)> = Vec::new();
+        for mut g in groups.into_values().filter(|g| g.len() > 1) {
+            if g.iter().any(|(_, ok)| !ok) {
+                continue;
+            }
+            g.sort_by_key(|(id, _)| rank(id));
+            folds.extend(g[1..].iter().map(|(id, _)| (id.clone(), g[0].0.clone())));
+        }
+        for (owner, tl) in &self.pairs.lists {
+            let made = list_gid(tl);
+            if made != *owner && self.store.list(&made).is_some() && !folds.iter().any(|(l, _)| *l == made) {
+                let fine = |id: &str| self.store.lists.iter().find(|e| e.list.id == id).is_some_and(|e| ok(e));
+                if fine(&made) && fine(owner) && made != DEFAULT_LIST {
+                    folds.push((made, owner.clone()));
+                }
+            }
+        }
+        for (loser, keeper) in folds {
+            // A keeper folded itself this run: its own keeper.
+            let mut keeper = keeper;
+            while let Some((_, k)) = self.folded.iter().find(|(l, _)| *l == keeper) {
+                keeper = k.clone();
+            }
+            if loser == keeper || self.store.list(&loser).is_none() || self.store.list(&keeper).is_none() {
+                continue;
+            }
+            if let Err(e) = self.fold_one(&loser, &keeper) {
+                self.held.insert(loser.clone());
+                self.r.errors.push(format!("joining two lists of one name: {e}"));
+            }
+        }
+    }
+
+    fn fold_one(&mut self, loser: &str, keeper: &str) -> Result<(), String> {
+        let (from, to) = (self.store.list(loser).map(|l| l.name.clone()).unwrap_or_default(), self.store.list(keeper).map(|l| l.name.clone()).unwrap_or_default());
+        if let Some(b) = &self.o.backup_root {
+            for f in [self.roots.list_file(loser), self.roots.done_file(loser)] {
+                match std::fs::read_to_string(&f) {
+                    Ok(t) => {
+                        crate::backup::keep(b, &self.roots.todo, &f, &t, self.o.now).map_err(|e| format!("could not back up {}: {e}", f.display()))?;
+                    }
+                    Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+                    Err(e) => return Err(format!("could not back up {}: {e}", f.display())),
+                }
+            }
+        }
+        self.store.list_merge(loser, keeper, self.o.now).map_err(|e| e.to_string())?;
+        // The tasks moved: the pairs follow before anything else can fail.
+        if let Some(lp) = self.pairs.lists.remove(loser) {
+            match self.pairs.lists.get(keeper).cloned() {
+                None => {
+                    self.pairs.lists.insert(keeper.to_string(), lp);
+                }
+                Some(kp) if kp != lp => {
+                    self.pairs.dropped_lists.entry(lp.clone()).or_insert(self.o.now);
+                    self.pairs.twin_to.insert(lp, kp);
+                }
+                Some(_) => {}
+            }
+        }
+        self.r.changed_here = true;
+        self.r.lists_joined.push((from, to));
+        self.folded.push((loser.to_string(), keeper.to_string()));
+        self.save();
+        // Empty now; a failure here is tried again next run (then nothing moves).
+        self.store.list_remove(loser, self.o.now).map_err(|e| e.to_string())?;
         Ok(())
     }
 
@@ -541,14 +650,13 @@ impl Run<'_, '_, '_> {
         if self.st.only.is_some() {
             return;
         }
-        let norm = |s: &str| s.trim().to_lowercase();
         for gl in there {
             let claimed = self.pairs.lists.values().any(|x| *x == gl.id) || self.pairs.dropped_lists.contains_key(&gl.id);
             let made_here = self.st.pending.iter().any(|(k, p)| k.starts_with("list:") && p.title == gl.title);
             if claimed || made_here {
                 continue;
             }
-            let free_ok = |e: &glasslet_todo_core::store::ListEntry| !e.read_only() && !self.pairs.lists.contains_key(&e.list.id) && !self.st.lists_off.contains_key(&e.list.id);
+            let free_ok = |e: &glasslet_todo_core::store::ListEntry| !e.read_only() && !self.pairs.lists.contains_key(&e.list.id) && !self.st.lists_off.contains_key(&e.list.id) && !self.held.contains(&e.list.id);
             let free = self.store.lists.iter().filter(|e| free_ok(e)).find(|e| norm(&e.list.name) == norm(&gl.title)).map(|e| e.list.id.clone());
             // The same id on every PC (agy review #5): two PCs taking this
             // list before Drive met make one Glasslet list, not two paired
@@ -615,7 +723,19 @@ impl Run<'_, '_, '_> {
             // (Stamped after the cursor: an untitled item, never paired, comes
             // again with the cursor's stamp and must not read whole every run.)
             let new_item = |g: &GTask| !g.deleted && !g.assigned && !by_g.contains_key(&g.id) && !self.pairs.dropped.contains_key(&g.id) && min.as_deref().is_some_and(|m| g.updated.as_str() > m);
-            if min.is_some() && items.iter().any(|g| moved(g) || new_item(g)) {
+            // A paired open task here whose item this PC has never placed
+            // (a pair from another PC, a twin's other key) and that the
+            // listing left out: its place is unknown, so read it whole.
+            let lid = self.mirrored.iter().find(|(_, x)| **x == tl).map(|(k, _)| k.clone());
+            let unplaced = |items: &[GTask]| {
+                lid.as_ref().and_then(|l| self.store.list(l)).is_some_and(|l| {
+                    l.items.iter().filter(|t| !t.done).any(|t| {
+                        let k = key_of(t);
+                        self.pairs.tasks.get(&k).is_some_and(|p| p.l == tl && !items.iter().any(|g| g.id == p.g) && self.st.proj.get(&k).is_none_or(|x| x.g != p.g || x.pos.is_empty()))
+                    })
+                })
+            };
+            if min.is_some() && (items.iter().any(|g| moved(g) || new_item(g)) || unplaced(&items)) {
                 min = None;
                 items = self.list_whole_or_since(&tl, None)?;
             }
@@ -693,6 +813,17 @@ impl Run<'_, '_, '_> {
                     self.forget_proj(k);
                     let id = task_of(k).to_string();
                     if self.store.get(&id).is_some() {
+                        // Its subtasks are not twins of it: they go under the
+                        // kept task when it is in their list, else to the top
+                        // level, never to the trash with it.
+                        let kept = task_of(&keep).to_string();
+                        let same_list = self.store.find(&kept).zip(self.store.find(&id)).is_some_and(|((a, at), (b, _))| a == b && matches!(at, At::Open(_)));
+                        for kid in self.store.children_of(&id) {
+                            let to = same_list.then_some(kept.as_str());
+                            if let Err(e) = self.store.set_parent(&kid, to, Place::Bottom, self.o.now) {
+                                self.local_err("a twin task's subtask", e);
+                            }
+                        }
                         match self.store.delete(&id, self.o.now) {
                             Ok(()) => {
                                 self.r.to_trash += 1;
@@ -910,6 +1041,9 @@ impl Run<'_, '_, '_> {
         };
         if t.recurring() && key_of(&t) != key {
             return Ok(()); // a finished or old occurrence: see `locals`
+        }
+        if self.held.contains(&list) {
+            return Ok(()); // to be folded into another list: left as it is
         }
         let target = self.mirrored.get(&list).cloned();
         if target.is_none() {
@@ -1723,6 +1857,9 @@ impl Run<'_, '_, '_> {
 
     /// The kept list a twin belongs with: where its paired items point.
     fn twin_home(&self, twin: &str) -> Option<String> {
+        if let Some(to) = self.pairs.twin_to.get(twin).filter(|to| self.mirrored.values().any(|m| m == *to)) {
+            return Some(to.clone());
+        }
         let ids: Vec<&str> = self.seen.values().filter(|(l, _)| l == twin).map(|(_, g)| g.id.as_str()).collect();
         self.pairs.tasks.iter().filter(|(_, p)| ids.contains(&p.g.as_str())).find_map(|(k, _)| self.store.get(task_of(k)).and_then(|_| {
             let (li, _) = self.store.find(task_of(k))?;

@@ -307,6 +307,11 @@ fn load_quiet(r: &Roots) -> Option<Pairs> {
     Pairs::parse(&std::fs::read_to_string(file(r)).ok()?).ok()
 }
 
+/// Folded lists for a line: "Work", or "My Tasks → 할일" when the names differ.
+pub fn joined_names(j: &[(String, String)]) -> String {
+    j.iter().map(|(from, to)| if from.trim().to_lowercase() == to.trim().to_lowercase() { to.clone() } else { format!("{from} → {to}") }).collect::<Vec<_>>().join(", ")
+}
+
 pub fn line(r: &Report) -> String {
     let mut s = format!("Google Tasks ↑{} ↓{}", r.sent, r.received);
     if r.to_trash > 0 {
@@ -321,6 +326,9 @@ pub fn line(r: &Report) -> String {
         if !joined.is_empty() {
             s += &format!(" (joined by name: {})", joined.join(", "));
         }
+    }
+    if !r.lists_joined.is_empty() {
+        s += &format!(" · lists joined: {}", joined_names(&r.lists_joined));
     }
     if r.more {
         s += " · more next sync";
@@ -345,6 +353,7 @@ pub fn json(r: &Report) -> serde_json::Value {
         "sent": r.sent, "received": r.received, "created_there": r.created_there, "created_here": r.created_here,
         "deleted_there": r.deleted_there, "to_trash": r.to_trash, "aside": r.aside, "more": r.more, "blocked": r.blocked,
         "off": r.off, "auth": r.auth, "notes": r.notes, "errors": r.errors, "requests": r.requests,
+        "lists_joined": r.lists_joined.iter().map(|(from, to)| serde_json::json!({"list": from, "into": to})).collect::<Vec<_>>(),
         "lists_taken": r.lists_taken.iter().map(|(t, joined)| serde_json::json!({"title": t, "joined": joined})).collect::<Vec<_>>(),
         "placed_there": r.placed_there, "placed_here": r.placed_here,
     })

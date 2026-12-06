@@ -39,6 +39,9 @@ pub struct Pairs {
     pub dropped: BTreeMap<String, i64>,
     /// Google list id → when dropped (ms): a twin list being emptied.
     pub dropped_lists: BTreeMap<String, i64>,
+    /// Twin Google list → the Google list its items go to, when known (a
+    /// list folded into another, `mirror::fold`): kept while the twin is.
+    pub twin_to: BTreeMap<String, String>,
     /// Unknown keys (a newer version's), kept.
     pub extra: Map<String, Value>,
 }
@@ -77,6 +80,9 @@ impl Pairs {
         let times = |v: Option<Value>| -> BTreeMap<String, i64> { v.and_then(|v| v.as_object().map(|o| o.iter().filter_map(|(k, v)| Some((k.clone(), v.as_i64()?))).collect())).unwrap_or_default() };
         p.dropped = times(o.remove("dropped"));
         p.dropped_lists = times(o.remove("dropped_lists"));
+        if let Some(Value::Object(t)) = o.remove("twin_to") {
+            p.twin_to = t.into_iter().filter_map(|(k, v)| Some((k, v.as_str()?.to_string()))).collect();
+        }
         o.remove("v");
         p.extra = o;
         Ok(p)
@@ -100,6 +106,9 @@ impl Pairs {
         o.insert("tasks".into(), Value::Object(tasks));
         o.insert("dropped".into(), json!(self.dropped));
         o.insert("dropped_lists".into(), json!(self.dropped_lists));
+        if !self.twin_to.is_empty() {
+            o.insert("twin_to".into(), json!(self.twin_to));
+        }
         serde_json::to_string_pretty(&Value::Object(o)).unwrap_or_default() + "\n"
     }
 
@@ -176,6 +185,13 @@ impl Pairs {
         out.tasks.retain(|_, p| !dropped.contains_key(&p.g));
         let dl = out.dropped_lists.clone();
         out.lists.retain(|_, l| !dl.contains_key(l));
+        for (tw, to) in self.twin_to.iter().chain(other.twin_to.iter()) {
+            let e = out.twin_to.entry(tw.clone()).or_insert_with(|| to.clone());
+            if to < e {
+                *e = to.clone();
+            }
+        }
+        out.twin_to.retain(|tw, _| dl.contains_key(tw));
         out
     }
 
@@ -202,6 +218,8 @@ impl Pairs {
     pub fn tidy(&mut self, now: i64) {
         self.dropped.retain(|_, at| *at >= now - KEEP_MS);
         self.dropped_lists.retain(|_, at| *at >= now - KEEP_MS);
+        let dl = &self.dropped_lists;
+        self.twin_to.retain(|tw, _| dl.contains_key(tw));
     }
 
     /// The pair keys of one task (its id, or `id@…`).
@@ -288,6 +306,24 @@ mod tests {
         assert_eq!(m, stale.merge(&c, 7));
         assert_eq!((m.lists["w0"].as_str(), m.lists["w1"].as_str()), ("T1", "T9"));
         assert!(m.dropped_lists.is_empty(), "{:?}", m.dropped_lists);
+    }
+
+    #[test]
+    fn a_twin_s_home_travels_and_goes_with_the_twin() {
+        let mut a = Pairs::default();
+        a.lists.insert("w0".into(), "T1".into());
+        a.dropped_lists.insert("T2".into(), 5);
+        a.twin_to.insert("T2".into(), "T1".into());
+        let mut b = Pairs::default();
+        b.lists.insert("w1".into(), "T2".into());
+        let m = a.merge(&b, 7);
+        assert_eq!(m, b.merge(&a, 7));
+        assert_eq!(m.twin_to["T2"], "T1");
+        assert!(!m.lists.contains_key("w1"), "the twin's old pair never comes back");
+        assert_eq!(Pairs::parse(&m.to_text()).unwrap(), m);
+        let mut t = m.clone();
+        t.tidy(5 + KEEP_MS + 1);
+        assert!(t.dropped_lists.is_empty() && t.twin_to.is_empty());
     }
 
     #[test]

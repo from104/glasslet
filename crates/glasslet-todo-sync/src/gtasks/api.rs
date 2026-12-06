@@ -23,7 +23,7 @@ use serde_json::{Map, Value, json};
 
 pub const BASE: &str = "https://tasks.googleapis.com/tasks/v1";
 /// The scope the mirror needs (added to the Suite's sign-in).
-pub const SCOPE: &str = "https://www.googleapis.com/auth/tasks";
+pub const SCOPE: &str = glasslet_drive::account::SCOPE_TASKS;
 /// Longest title and notes Google keeps (characters).
 pub const TITLE_MAX: usize = 1024;
 pub const NOTES_MAX: usize = 8192;

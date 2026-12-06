@@ -10,6 +10,23 @@ use serde_json::{Map, Value, json};
 /// The OS keychain entry of the refresh token.
 pub const SECRET_SERVICE: &str = "glasslet";
 pub const SECRET_KEY: &str = "google-drive";
+
+/// Google Tasks (Todo's mirror). Every Suite sign-in asks for it, so one
+/// consent (from Todo, Memo, Settings or the CLI) covers the whole Suite;
+/// a person who unticks it just keeps the mirror off.
+pub const SCOPE_TASKS: &str = "https://www.googleapis.com/auth/tasks";
+
+/// The scopes a sign-in asks for: Drive's app folder and Tasks, the ones
+/// granted before, and what the app adds (each once).
+pub fn wanted_scopes(saved: &[String], extra: &[&str]) -> Vec<String> {
+    let mut scopes: Vec<String> = vec![SCOPE_APPDATA.to_string(), SCOPE_TASKS.to_string()];
+    for s in saved.iter().map(String::as_str).chain(extra.iter().copied()) {
+        if !scopes.iter().any(|x| x == s) {
+            scopes.push(s.to_string());
+        }
+    }
+    scopes
+}
 /// Where Memo kept it before the Suite had one sign-in (moved once).
 const OLD_SERVICE: &str = "glasslet-memo";
 const OLD_KEY: &str = "google";
@@ -157,12 +174,7 @@ pub fn sign_in_until(p: &Paths, client_text: Option<&str>, extra: &[&str], open:
         None => oauth::load_client(&p.config_root)?,
     };
     let c = Config::load(p);
-    let mut scopes: Vec<String> = vec![SCOPE_APPDATA.to_string()];
-    for s in c.scopes.iter().map(String::as_str).chain(extra.iter().copied()) {
-        if !scopes.iter().any(|x| x == s) {
-            scopes.push(s.to_string());
-        }
-    }
+    let scopes = wanted_scopes(&c.scopes, extra);
     let t = Ureq::default();
     let now = glasslet_shell::time::now_ms;
     let tokens = oauth::sign_in_until(&t, &client, &scopes.join(" "), "Glasslet", open, now, cancel).map_err(|e| e.to_string())?;
@@ -274,6 +286,17 @@ pub fn is_auth(e: &NetError) -> bool {
 /// True when the network could not be reached (wait quietly, try again).
 pub fn is_offline(e: &NetError) -> bool {
     e.is_offline()
+}
+
+#[cfg(test)]
+mod scope_tests {
+    use super::*;
+
+    #[test]
+    fn every_sign_in_asks_for_drive_and_tasks_once() {
+        assert_eq!(wanted_scopes(&[], &[]), [SCOPE_APPDATA, SCOPE_TASKS]);
+        assert_eq!(wanted_scopes(&[SCOPE_TASKS.into(), "x".into()], &[SCOPE_TASKS, "y"]), [SCOPE_APPDATA, SCOPE_TASKS, "x", "y"]);
+    }
 }
 
 #[cfg(test)]

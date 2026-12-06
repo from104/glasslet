@@ -330,6 +330,18 @@
 - **안 만듦:** 작은 월 옆 패널(M14), S-c(Suite 로그인 잇기), S3, S4, S6.
 - **미확인:** 실화면(GNOME)·실제 손 떨림 문턱, 움직임은 정지 화면으로만, 움직임 줄이기, Windows, 실계정 동기화 뒤 끌어 옮긴 일정의 PATCH.
 
+### C.5 만든 것: Todo 키·마우스·하위 할 일·Tasks 동기화 (2026-12-06)
+커밋: 28319d5 core 하위 할 일·정렬·별표 보기 · 808ddd1 끌기 계산 · 2ba3c7a 앱 키·마우스 · adbb28a CLI · aa50262 c95747a 5f5651d 525703a e09aaca Tasks 미러(아래 D.2).
+- **모델(B.5 ①②):** `Task.parent`(없으면 파일에 키 없음 → 옛 파일·옛 Glasslet과 바이트가 같다, 옛 Glasslet은 `extra`로 지킨다). 한 단계, 같은 목록. `order`는 형제끼리. 부모 완료·휴지통·목록 옮기기 = 하위도 함께(구글). Drive 병합은 칸별이라 `parent`도 칸별(시험). `glasslet-todo-core/src/tree.rs`: `set_parent`·`indent`·`outdent`·`move_step`·`tree`·`Sort`·`drop_target`.
+- **키(C.3 그대로):** `Enter`·`F2`·제목 클릭 = 줄에서 제목 고치기, 고치는 중 `Enter` = 저장 + 아래 새 줄(빈 줄에서 Enter·Esc = 닫기), `↑↓` = 저장하고 옆 줄 고치기. `E` 자세히. `]` `[`(`Ctrl+]`, `Ctrl+[`는 Esc+Ctrl로 받음) · `A`(`Ctrl+Alt+Enter`) · `+` `=` `-` · `.` · `?` `Ctrl+/` · `Ctrl+↑↓` · `Ctrl+Shift+↑↓`(V 안의 `Home` `End`도) · `6` = 별표 보기. `N` 빠른 추가는 그대로. 도움말 표 `pages.rs` `KEYS`, TODO-DESIGN §10.1·§10.1.1.
+- **마우스(B.4):** T2 제목 클릭 = 제자리 고치기(빈 곳 = 고르기, 더블클릭 = 자세히). T5 줄 끌기 = 순서 / 오른쪽 24px = 하위 / 왼쪽 24px = 위 단계, 6px 떨림 문턱(Memo와 같다), 놓일 자리 선(`Motion.hover`), 끌리는 줄은 포인터를 바로 따름, 놓으면 `Motion.move`. T9 목록 메뉴 "정렬…": 내 순서 · 날짜 · 별표 먼저 · 최근 추가(`view.json`, 이 PC만). 내 순서가 아니면 옮기기·들여쓰기·끌기를 토스트로 막는다(구글과 같다). T10 옆줄 "별표"(결정 T3). 줄 메뉴에 자세히(E)·제목 고치기(Enter)·하위 할 일 추가(A)·하위로(])/빼기([).
+- **움직임(E.5.1):** 들여쓰기·내어쓰기 줄의 x `Motion.move`, 순서 바뀜 y `Motion.move`(원래), 제자리 고치기 칸 `Motion.pop`, 끌기 선 `Motion.hover`, 별 `Motion.press`(커지며 나타남). 색은 모두 `Look`(끌리는 줄 `Look.glass-top`+강조색).
+- **CLI:** `todo add --parent`, `todo indent|outdent`, `todo place ID --up|--down|--top|--bottom|--before|--after [--parent|--no-parent]`, `todo star|unstar`, `todo ls --sort mine|date|starred|recent`·`--view starred`(하위는 들여서), `--json`에 `parent`, `todo sync tasks import`.
+- **Tasks 미러(D.2):** S11 `parent`·`position` 양방향(`tasks.move` parent/previous), S10 처음 켤 때 구글 목록·할 일·하위·순서 가져오기, S9 Drive 동기화 없이 미러만, S8/S-b 로그인하면 미러 기본 켬 + Todo 첫 동의에 tasks 범위. 가짜 서버 시험만.
+- **확인함:** `cargo test` todo-core 101 · todo-sync 91 · todo 8 · cli 23 통과. 릴리스 빌드(새 의존성 없음, `glasslet-todo` 16.77 → 17.02 MB). 헤드리스 sway(Qt, 빈 CONFIG·STATE·DATA·SECRETS, 로그인 안 함): 트리 그리기, `Enter`→고치기→`Enter`→새 줄→`Enter`, `A`로 하위 둘, `[` `]` `+` `=` `-` `Ctrl+↓` `Ctrl+Shift+↑` `U`(되돌리기), `.` 메뉴, `?` 도움말, `E` 자세히, `6` 별표 보기, 정렬 메뉴 → 최근 추가(`view.json`), 끌기 셋(하위들 사이로 넣기 · 왼쪽으로 빼며 위로 · 오른쪽으로 하위), 떨림 안의 클릭 = 제목 고치기. 어둡게·밝게.
+- **미확인:** 실계정 Tasks(S14 전부), GNOME 실화면, 움직임은 정지 화면으로만, 움직임 줄이기 켬, Windows. 헤드리스에서 `wtype`가 끝날 때 키보드가 떠나면 고치던 칸이 250ms 뒤 저장하고 닫힌다(실사용에서는 창이 포커스를 잃을 때와 같음).
+- **계획과 다른 곳:** T6(옆줄 목록 위에 놓기)·끌기 가장자리 자동 스크롤은 안 했다(`M`·메뉴·`V`로). 끌기는 목록 보기에서만(전체 보기는 키로). 날짜·별표 보기의 하위는 평평하게. 구글 Tasks 미러: 같은 이름 목록은 묻지 않고 합친다, 같은 할 일은 합치지 않는다, 로컬 기본 목록은 "내 할 일"과 짝짓지 않는다, Memo·설정·CLI 로그인은 tasks 범위를 싣지 않는다. 합칠지 묻는 창(`Report.lists_taken`)은 아직 없다. 도움말 표 ↔ `fn key` 자동 대조 시험(G.2)은 없다(키는 `.slint`에서 이름으로 바뀐다).
+
 ## D. 동기화: 지금과 빈 곳
 
 ### D.1 Day ↔ Google Calendar

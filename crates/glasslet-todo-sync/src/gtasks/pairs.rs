@@ -182,8 +182,11 @@ impl Pairs {
     /// One Glasslet list per Google list (agy 2차 #3: two PCs took one
     /// Google list by name for two Glasslet lists before Drive met). The
     /// default list keeps it, else the smaller id. The other list is no
-    /// longer paired: the mirror makes it a Google list of its own and its
-    /// tasks' pairs move their items there (nothing is deleted).
+    /// longer paired: when mirrored, the mirror makes it a Google list of
+    /// its own and its tasks' pairs move their items there. (When that
+    /// list is not mirrored, off or read-only, its items leave the shared
+    /// Google list as any task in an unmirrored list does; its tasks here
+    /// stay.)
     pub fn one_list_each(&mut self) {
         let mut keep: BTreeMap<String, String> = BTreeMap::new();
         for (id, tl) in &self.lists {

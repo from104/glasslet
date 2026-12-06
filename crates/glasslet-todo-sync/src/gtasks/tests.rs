@@ -1461,3 +1461,31 @@ fn two_pcs_that_took_one_google_list_for_two_glasslet_lists_part_them() {
     }
     still(&pc1, &d, &g, NOW + 10 * MIN);
 }
+
+#[test]
+fn a_run_cut_after_a_parent_s_move_to_another_list_keeps_it() {
+    // agy 2차 #2: the parent's move is saved before its subtasks are asked for.
+    let (d, g, pc) = (Fake::new(), FakeTasks::new(), Pc::new());
+    let p = pc.add(None, "p", None);
+    let c = pc.store().create(None, NewTask { title: "c".into(), parent: Some(p.clone()), ..NewTask::default() }, NOW).unwrap();
+    let w = pc.store().list_add("work", None, NOW).unwrap();
+    pc.ok(&d, &g, NOW);
+    let (tl, tw) = (pc.tl(), pc.pairs().lists[&w].clone());
+    still(&pc, &d, &g, NOW + MIN);
+    pc.store().move_to(&p, &w, NOW + 2 * MIN).unwrap();
+    // tasklists, two listings, the move: the stop comes at the subtask's check.
+    let r = pc.mirror_o(&d, &g, Opts { max_requests: 4, ..pc.opts(NOW + 2 * MIN) });
+    assert!(r.cut || r.more, "{r:?}");
+    assert_eq!(g.list_of(&pc.g(&p)), tw);
+    assert_eq!(pc.pairs().tasks[&p].l, tw, "the move is kept");
+    let r = pc.ok(&d, &g, NOW + 3 * MIN);
+    assert!(r.errors.is_empty(), "{r:?}");
+    assert_eq!(pc.pairs().tasks[&c].l, tw);
+    assert!(g.live(&tl).is_empty());
+    no_twins(&g, &tw);
+    assert_eq!(here_outline(&pc, &w), ["p", "  c"]);
+    assert_eq!(g.outline(&tw), here_outline(&pc, &w));
+    pc.ok(&d, &g, NOW + DAY_MS + 4 * MIN);
+    assert_eq!(here_outline(&pc, &w), ["p", "  c"]);
+    still(&pc, &d, &g, NOW + DAY_MS + 5 * MIN);
+}

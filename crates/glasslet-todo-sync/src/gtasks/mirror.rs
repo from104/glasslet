@@ -973,6 +973,7 @@ impl Run<'_, '_, '_> {
         let mut tl_now = tl_now;
         let mut t = t;
         if tl_now != target {
+            let mut along = None;
             let base = proj.as_ref().map(|p| p.l.clone()).unwrap_or_else(|| pair.l.clone());
             let moved_here = target != base;
             let dest_list = self.pairs.list_of(&tl_now).map(str::to_string).filter(|l| self.mirrored.contains_key(l));
@@ -1001,7 +1002,7 @@ impl Run<'_, '_, '_> {
                 }
                 self.moved.insert(target.clone());
                 self.seen.insert(moved.id.clone(), (target.clone(), moved.clone()));
-                self.kids_moved_along(&tl_now, &pair.g, &target)?;
+                along = Some(tl_now.clone());
                 tl_now = target.clone();
                 remote = Some(moved);
             }
@@ -1014,6 +1015,10 @@ impl Run<'_, '_, '_> {
                 pr.g = p.g.clone();
             }
             self.save();
+            // Its own move saved first: a stop while asking keeps it.
+            if let Some(from) = along {
+                self.kids_moved_along(&from, &pair.g, &target)?;
+            }
         } else if pair.l != tl_now {
             // In the right list already (taken along with its parent, say)
             // but paired to the old one: the pair follows (agy 2차 #2).

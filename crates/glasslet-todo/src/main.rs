@@ -161,6 +161,8 @@ pub struct App {
     pub slide_seq: i32,
     pub quick_alt: Option<usize>,
     pub quick_no_default: bool,
+    /// The sheet's date (a phone), over the words' date.
+    pub quick_due: Option<Date>,
     pub side_edit: String,
     /// Google Drive sync (TODO-SYNC-DESIGN §11).
     pub sync: sync::Sync,
@@ -1330,6 +1332,11 @@ fn detail_act(app: &Shared, act: &str) {
         "remind" => remind_menu(app, vec![id], None),
         "list" => list_menu(app, "move", vec![id], None),
         "delete" => delete(app, vec![id]),
+        // A phone's detail: a new subtask under this one, typed in its row.
+        "sub" => {
+            close_detail(app);
+            tree_ui::add_sub(app, &id);
+        }
         _ => {}
     }
 }
@@ -1366,7 +1373,7 @@ fn dp_fill(app: &Shared, cursor_on: Option<Date>) {
     let (y, m) = a.dp_month;
     let grid = glasslet_cal_core::month_grid(y, m, a.shared.week_start);
     let today = view::today(&a);
-    let picked = a.targets.first().and_then(|i| due_of(&a, i)).map(|d| d.date);
+    let picked = if a.dp_for == "quick" { a.quick_due } else { a.targets.first().and_then(|i| due_of(&a, i)).map(|d| d.date) };
     let cells: Vec<DateCell> = grid
         .iter()
         .map(|d| DateCell {
@@ -1390,6 +1397,11 @@ fn dp_fill(app: &Shared, cursor_on: Option<Date>) {
 }
 
 fn dp_pick(app: &Shared, d: Option<Date>) {
+    if app.borrow().dp_for == "quick" {
+        app.borrow().ui.set_dp_open(false);
+        quick_due_set(app, d);
+        return;
+    }
     let ids = {
         let a = app.borrow();
         a.ui.set_dp_open(false);
@@ -1590,7 +1602,8 @@ fn remind_menu(app: &Shared, ids: Vec<String>, at: Option<(f32, f32)>) {
     items.push(entry("custom", t("At a time…"), ""));
     items.push(entry("off", t("No reminder"), ""));
     // Clock rings the reminders; say so when it is not running (§9.2).
-    let clock_off = !glasslet_shell::instance::running(&app.borrow().clock_state);
+    // A phone posts its own reminders (platform::post_reminders).
+    let clock_off = !platform::MOBILE && !glasslet_shell::instance::running(&app.borrow().clock_state);
     if clock_off {
         items.push(sep());
         let mut m = entry("start-clock", t("Clock is off, so it will not ring"), "");
@@ -1903,6 +1916,44 @@ fn quick_key(app: &Shared, k: &str) {
     quick_edited(app, &text);
 }
 
+/// + or N: the quick-add field (a phone: its sheet, Google Tasks').
+fn new_task(app: &Shared) {
+    let a = app.borrow();
+    if platform::MOBILE {
+        a.ui.set_sheet_open(true);
+    } else {
+        a.ui.invoke_focus_quick();
+    }
+}
+
+/// The sheet's date button (a phone): the date picker for the task being added.
+fn quick_due_open(app: &Shared) {
+    let d = {
+        let mut a = app.borrow_mut();
+        let d = a.quick_due.unwrap_or_else(|| view::today(&a));
+        a.dp_for = "quick".into();
+        a.targets = Vec::new();
+        a.dp_month = (d.y, d.m);
+        a.ui.set_dp_can_clear(a.quick_due.is_some());
+        d
+    };
+    dp_fill(app, Some(d));
+    app.borrow().ui.set_dp_open(true);
+}
+
+fn quick_due_set(app: &Shared, d: Option<Date>) {
+    let text = {
+        let mut a = app.borrow_mut();
+        a.quick_due = d;
+        // A date picked here wins over Today's default.
+        a.quick_no_default = d.is_some() || a.quick_no_default;
+        let text = d.map(|d| view::due_text(&a, &Due { date: d, time: None }, view::today(&a))).unwrap_or_default();
+        a.ui.set_quick_due(text.into());
+        a.ui.get_quick_text()
+    };
+    quick_edited(app, &text);
+}
+
 fn quick_done(app: &Shared, ok: bool) {
     if !ok {
         return;
@@ -1911,7 +1962,8 @@ fn quick_done(app: &Shared, ok: bool) {
     let (q, alt, in_list) = {
         let a = app.borrow();
         let q = quick::parse(&text, civil_now(&a), &lists_named(&a), default_due(&a), &[]);
-        let alt = a.quick_alt.and_then(|i| q.alts.get(i).copied());
+        // The sheet's date button (a phone) picks the date, not the words.
+        let alt = a.quick_due.map(|d| Due { date: d, time: q.due.and_then(|x| x.time) }).or_else(|| a.quick_alt.and_then(|i| q.alts.get(i).copied()));
         let in_list = match &a.at {
             Where::List(l) => Some(l.clone()),
             _ => None,
@@ -1949,7 +2001,8 @@ fn quick_done(app: &Shared, ok: bool) {
     let due = alt.or(q.due);
     let (new, bottom) = {
         let a = app.borrow();
-        (NewTask { title: q.title.clone(), due, star: q.star, tags: q.tags.clone(), remind: default_remind(&a, due), ..NewTask::default() }, a.settings.new_bottom)
+        let note = a.ui.get_quick_note().trim_end().to_string();
+        (NewTask { title: q.title.clone(), due, star: q.star || a.ui.get_quick_star(), tags: q.tags.clone(), note, remind: default_remind(&a, due), ..NewTask::default() }, a.settings.new_bottom)
     };
     let now = now_ms();
     let r = app.borrow_mut().store.create(list.as_deref(), new.clone(), now);
@@ -1968,7 +2021,11 @@ fn quick_done(app: &Shared, ok: bool) {
                 a.fresh.insert(id.clone());
                 a.quick_alt = None;
                 a.quick_no_default = false;
+                a.quick_due = None;
                 a.ui.set_quick_text(SharedString::new());
+                a.ui.set_quick_note(SharedString::new());
+                a.ui.set_quick_star(false);
+                a.ui.set_quick_due(SharedString::new());
             }
             quick_edited(app, "");
             view::refresh(app);
@@ -2419,6 +2476,7 @@ fn absorb_settings(app: &Shared) {
 
 fn beat(app: &Shared) {
     inbox(app);
+    phone_reminders(app);
     absorb_settings(app);
     let due_retry = {
         let a = app.borrow();
@@ -2451,6 +2509,35 @@ fn beat(app: &Shared) {
     }
     app.borrow_mut().last_beat = now_ms();
     sync::tick(app);
+}
+
+/// Phone: taps and Done presses on reminder notices (written down by
+/// Android even while the app was closed), then the next reminders handed
+/// to Android again if they changed (platform.rs). Nothing on a desktop.
+fn phone_reminders(app: &Shared) {
+    if !platform::MOBILE {
+        return;
+    }
+    for (kind, occ) in platform::reminder_events() {
+        match kind.as_str() {
+            "open" => {
+                to_front(app);
+                open_task(app, &occ);
+            }
+            "done" => {
+                // Only the occurrence the notice was for, while still open.
+                let (id, d) = glasslet_shell::id::split(&occ);
+                let (id, due) = (id.to_string(), d.and_then(Due::parse));
+                let open = app.borrow().store.get(&id).is_some_and(|t0| !t0.done && (due.is_none() || t0.due == due));
+                if open {
+                    check(app, &id);
+                }
+            }
+            _ => {}
+        }
+    }
+    let a = app.borrow();
+    platform::post_reminders(&a.store, now_ms());
 }
 
 fn show(app: &Shared) {
@@ -2599,9 +2686,8 @@ fn wire(app: &Shared) {
     }
     on!(on_header, |app, h| {
         match h.as_str() {
-            "add" => {
-                app.borrow().ui.invoke_focus_quick();
-            }
+            "add" => new_task(&app),
+            "quick-due" => quick_due_open(&app),
             "new-list" => start_list_edit(&app, "+new"),
             "retry" => retry(&app),
             "pin" => {
@@ -2622,9 +2708,7 @@ fn wire(app: &Shared) {
     });
     on!(on_menu_pick, |app, id| {
         match id.as_str() {
-            "add" => {
-                app.borrow().ui.invoke_focus_quick();
-            }
+            "add" => new_task(&app),
             "new-list" => start_list_edit(&app, "+new"),
             "fullscreen" => set_fullscreen(&app, None),
             "search" => search_start(&app),
@@ -2972,6 +3056,7 @@ fn start(args: Vec<String>) -> Result<(), slint::PlatformError> {
             slide_seq: 0,
             quick_alt: None,
             quick_no_default: false,
+            quick_due: None,
             side_edit: String::new(),
             sync: sync::Sync::load(),
             settings_sync: glasslet_settings_sync::auto::Auto::new("todo"),
@@ -2979,6 +3064,23 @@ fn start(args: Vec<String>) -> Result<(), slint::PlatformError> {
         })
     });
     wire(&app);
+    // A phone may kill the app once it leaves the screen: what is typed is
+    // written then, and the reminders go to Android.
+    #[cfg(target_os = "android")]
+    glasslet_mobile_shell::on_leave({
+        let weak = Rc::downgrade(&app);
+        move || {
+            if let Some(app) = weak.upgrade()
+                && app.try_borrow_mut().is_ok()
+            {
+                tree_ui::flush_inline(&app);
+                flush_detail(&app);
+                remember_window(&app);
+                app.borrow().save_view();
+                phone_reminders(&app);
+            }
+        }
+    });
     // A full screen the window manager starts at once still saves this;
     // the first run seeds app.slint's preferred size, never the screen's
     // (agy 2차 #11).
@@ -3037,6 +3139,7 @@ fn start(args: Vec<String>) -> Result<(), slint::PlatformError> {
             // like --new), after the focus above so a field keeps it.
             if let Some(app) = wapp.upgrade() {
                 inbox(&app);
+                phone_reminders(&app);
             }
         });
     }

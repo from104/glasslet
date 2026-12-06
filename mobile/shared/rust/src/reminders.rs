@@ -91,6 +91,7 @@ pub fn schedule(group: &str, channel_name: &str, list: &[Reminder], action: Opti
         Ok(())
     })
     .is_some();
+    log::info!("reminders: {group}: {} handed over ({})", list.len(), if ok { "ok" } else { "failed" });
     if ok {
         if !list.is_empty() {
             static ASKED: std::sync::Once = std::sync::Once::new();

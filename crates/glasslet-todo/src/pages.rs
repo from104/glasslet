@@ -101,10 +101,13 @@ pub fn settings_rows(app: &Shared) {
         group("week", "Week starts on (all Glasslet apps)", &["Sunday", "Monday"], if a.shared.week_start == 0 { 1 } else { 0 }),
         group("h24", "Clock (all Glasslet apps)", &["24-hour", "12-hour"], if a.shared.h24 { 0 } else { 1 }),
         group("datestyle", "Dates (all Glasslet apps)", &["12/24", "2026-12-24"], if a.shared.date_style == "ymd" { 1 } else { 0 }),
-        srow("", "", 0, false, ""),
-        srow("folder", "Data folder", 5, false, &a.roots.todo.display().to_string()),
     ];
     let mut rows = rows;
+    // A phone's data folder is the app's own (nothing to open or choose).
+    if !crate::platform::MOBILE {
+        rows.push(srow("", "", 0, false, ""));
+        rows.push(srow("folder", "Data folder", 5, false, &a.roots.todo.display().to_string()));
+    }
     // Google Drive (TODO-SYNC-DESIGN §14): one sign-in for the Suite.
     let sy = &a.sync;
     rows.push(srow("", "", 0, false, ""));
@@ -126,8 +129,12 @@ pub fn settings_rows(app: &Shared) {
         }
     }
     let wide = |id: &str, label: String| SettingRow { id: id.into(), label: label.into(), kind: 6, on: false, value: SharedString::new(), options: Default::default(), index: 0, enabled: true };
-    rows.push(wide("sync-now", t("Sync now (F5)").into()));
-    rows.push(wide("sync-kept", tf("Open kept values ({})", &[&sy.aside.to_string()])));
+    if crate::platform::MOBILE {
+        rows.push(wide("sync-now", t("Sync now (F5)").replace(" (F5)", "")));
+    } else {
+        rows.push(wide("sync-now", t("Sync now (F5)").into()));
+        rows.push(wide("sync-kept", tf("Open kept values ({})", &[&sy.aside.to_string()])));
+    }
     rows.push(wide("sync-google", t(crate::sync::google_label(sy)).into()));
     a.ui.set_settings(model(rows));
 }

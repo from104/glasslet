@@ -182,7 +182,8 @@ public final class Helper {
             String[] titles, String[] bodies, String[] payloads, String actionId, String actionLabel) {
         try {
             Reminders.schedule(a.getApplicationContext(), group, channelName, ids, at, titles, bodies, payloads, actionId, actionLabel);
-        } catch (Throwable ignored) {
+        } catch (Throwable e) {
+            android.util.Log.w("glasslet", "reminders: " + e);
         }
     }
 

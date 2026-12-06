@@ -42,3 +42,38 @@ pub mod native {
         }
     }
 }
+
+/// Phone: the next reminders go to Android, which posts them while the app
+/// is closed (MOBILE-DESIGN §4.2; on a desktop Clock rings them from
+/// `reminders/todo.json`). Cheap to call often: an unchanged list is not
+/// sent again.
+#[cfg_attr(not(target_os = "android"), allow(unused_variables))]
+pub fn post_reminders(store: &glasslet_todo_core::Store, now: i64) {
+    #[cfg(target_os = "android")]
+    {
+        use glasslet_mobile_shell::reminders::{Action, MAX, Reminder, schedule};
+        let list: Vec<Reminder> = glasslet_todo_core::reminders::items(store, now, &[])
+            .into_iter()
+            .filter_map(|it| {
+                let at = it.at_ms().filter(|at| *at > now)?;
+                Some(Reminder { id: it.id, at_ms: at, title: it.title, body: it.note, payload: it.open.map(|o| o.id).unwrap_or_default() })
+            })
+            .take(MAX)
+            .collect();
+        let done = Action { id: "done".into(), label: crate::i18n::t("Done").into() };
+        schedule("todo", crate::i18n::t("Task reminders"), &list, Some(&done));
+    }
+}
+
+/// Phone: taps ("open") and Done presses ("done") on reminder notices since
+/// the last call, with the task occurrence (`<id>@<due>`). None on a desktop.
+pub fn reminder_events() -> Vec<(String, String)> {
+    #[cfg(target_os = "android")]
+    {
+        glasslet_mobile_shell::reminders::take_events("todo").into_iter().map(|e| (e.kind, e.payload)).collect()
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        Vec::new()
+    }
+}

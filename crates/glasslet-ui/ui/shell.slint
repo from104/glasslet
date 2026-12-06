@@ -589,13 +589,16 @@ export component WindowMenu inherits FocusScope {
     // The entry drawn in the accent (the app's current mode).
     in property <string> current;
     in-out property <int> hi;
+    // Phones: entries a finger's size (48 px), no key names, under a taller bar.
+    in property <bool> touch;
+    in property <length> top: 40px;
     callback pick(string);
     callback dismiss;
 
     x: 8px;
-    y: 40px - (open ? 0px : 8px * Motion.shift);
+    y: root.top - (open ? 0px : 8px * Motion.shift);
     animate y { duration: root.fade; easing: Ease.out; }
-    width: 220px;
+    width: touch ? 260px : 220px;
     height: menu-col.preferred-height;
     opacity: open ? 1 : 0;
     visible: self.opacity > 0.01;
@@ -623,7 +626,7 @@ export component WindowMenu inherits FocusScope {
         for it[i] in items: VerticalLayout {
             if it.group: Rectangle { height: 7px; Rectangle { y: 3px; height: 1px; background: Look.fg.with-alpha(0.149); } }
             Rectangle {
-                height: 32px;
+                height: root.touch ? 48px : 32px;
                 border-radius: 8px;
                 background: i == root.hi ? tint.accent.with-alpha(0.3) : mt.has-hover ? Look.fg.with-alpha(0.102) : transparent;
                 animate background { duration: Motion.hover; }
@@ -642,7 +645,7 @@ export component WindowMenu inherits FocusScope {
                         // the caption stays for screen readers.
                         Text { text: it.label; color: Look.fg; font-size: 14px; }
                     }
-                    Text { text: it.key; color: Look.fg.with-alpha(0.502); font-size: 12px; vertical-alignment: center; }
+                    if !root.touch: Text { text: it.key; color: Look.fg.with-alpha(0.502); font-size: 12px; vertical-alignment: center; }
                     Rectangle { width: 4px; }
                 }
             }
@@ -670,6 +673,8 @@ export component PopupMenu inherits Rectangle {
     // Phones: the focus stays where it was, so Android's Back still reaches
     // the app's key scopes (this scope loses the focus while it fades in).
     in property <bool> keep-focus;
+    // Phones: entries a finger's size (48 px), no key names.
+    in property <bool> touch;
     changed open => {
         if (open) {
             root.hi = -1;
@@ -697,7 +702,7 @@ export component PopupMenu inherits Rectangle {
     transform-scale: open ? 1 : 1 - 0.06 * Motion.shift;
     animate transform-scale { duration: root.fade; easing: Ease.out; }
 
-    width: 220px;
+    width: touch ? 260px : 220px;
     // A long menu scrolls instead of leaving the window.
     height: min(pop-col.preferred-height, area-height - 16px);
     border-radius: 10px;
@@ -727,7 +732,7 @@ export component PopupMenu inherits Rectangle {
         for it[i] in items: VerticalLayout {
             if it.separator: Rectangle { height: 9px; Rectangle { y: 4px; height: 1px; background: Look.fg.with-alpha(0.149); } }
             if !it.separator: Rectangle {
-                height: it.caption != "" ? 46px : 34px;
+                height: it.caption != "" ? (root.touch ? 56px : 46px) : root.touch ? 48px : 34px;
                 border-radius: 6px;
                 background: i == root.hi ? tint.accent.with-alpha(0.3) : pt.has-hover ? Look.fg.with-alpha(0.122) : transparent;
                 animate background { duration: Motion.hover; }
@@ -745,7 +750,7 @@ export component PopupMenu inherits Rectangle {
                         Text { text: it.label; color: it.danger ? Look.danger-ink : Look.fg; font-size: 13px; }
                         if it.caption != "": Text { text: it.caption; color: Look.fg.with-alpha(0.6); font-size: 11px; overflow: elide; }
                     }
-                    if it.key != "": Text { text: it.key; color: Look.fg.with-alpha(0.502); font-size: 11px; vertical-alignment: center; }
+                    if it.key != "" && !root.touch: Text { text: it.key; color: Look.fg.with-alpha(0.502); font-size: 11px; vertical-alignment: center; }
                 }
             }
         }

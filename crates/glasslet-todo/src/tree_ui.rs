@@ -272,7 +272,7 @@ pub fn put_draft(app: &App, out: &mut Vec<Built>) {
         fresh: true,
         ..TaskRow::default()
     };
-    out.insert(at, Built { key: format!("0:{}", d.id), h: 46.0, row, task: None });
+    out.insert(at, Built { key: format!("0:{}", d.id), h: view::height(0), row, task: None });
 }
 
 fn commit_draft(app: &Shared, d: &Draft, title: &str) -> Option<String> {

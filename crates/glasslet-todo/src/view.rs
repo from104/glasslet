@@ -121,12 +121,18 @@ pub struct Built {
     pub task: Option<String>,
 }
 
-fn height(kind: i32) -> f32 {
-    match kind {
-        1 => 30.0,
-        2 => 34.0,
-        4 => 40.0,
-        _ => 46.0,
+/// A row's height by kind (parts.slint `TaskRowView.full` draws the same):
+/// taller on a phone, for a finger.
+pub fn height(kind: i32) -> f32 {
+    match (kind, crate::platform::MOBILE) {
+        (1, false) => 30.0,
+        (2, false) => 34.0,
+        (4, false) => 40.0,
+        (_, false) => 46.0,
+        (1, true) => 40.0,
+        (2, true) => 48.0,
+        (4, true) => 52.0,
+        (_, true) => 60.0,
     }
 }
 
@@ -164,14 +170,15 @@ pub fn task_row(app: &App, li: usize, t0: &Task, today: Date, now: i64) -> Built
         done: t0.done,
         star: t0.star,
         remind: t0.remind.is_some() && !t0.done,
-        selected: app.sel.contains(&t0.id),
-        cursor: app.cursor.as_deref() == Some(t0.id.as_str()),
+        // A phone has no keyboard cursor or selection to show (Google Tasks).
+        selected: !crate::platform::MOBILE && app.sel.contains(&t0.id),
+        cursor: !crate::platform::MOBILE && app.cursor.as_deref() == Some(t0.id.as_str()),
         moving: app.moving.as_deref() == Some(t0.id.as_str()),
         fresh: app.fresh.contains(&t0.id),
         spoken: spoken.into(),
         ..TaskRow::default()
     };
-    Built { key: format!("0:{}", t0.id), h: 46.0, row, task: Some(t0.id.clone()) }
+    Built { key: format!("0:{}", t0.id), h: height(0), row, task: Some(t0.id.clone()) }
 }
 
 fn row_built(app: &App, r: Row, today: Date, now: i64) -> Option<Built> {
@@ -316,6 +323,7 @@ pub fn empty_text(app: &App) -> String {
         Where::View(View::Upcoming) => t("Nothing due later. Tasks with a due after today show here.").into(),
         Where::View(View::Overdue) => t("Nothing overdue.").into(),
         Where::View(View::Done) => t("Finished tasks gather here.").into(),
+        _ if crate::platform::MOBILE => t("No tasks yet. Tap + to add one.").into(),
         _ => t("Press N or write in the field above").into(),
     }
 }
@@ -396,8 +404,8 @@ pub fn mark(app: &Shared) {
     let a = &mut *a;
     for b in &mut a.built {
         if let Some(id) = &b.task {
-            b.row.selected = a.sel.contains(id);
-            b.row.cursor = a.cursor.as_deref() == Some(id.as_str());
+            b.row.selected = !crate::platform::MOBILE && a.sel.contains(id);
+            b.row.cursor = !crate::platform::MOBILE && a.cursor.as_deref() == Some(id.as_str());
             b.row.moving = a.moving.as_deref() == Some(id.as_str());
             b.row.fresh = a.fresh.contains(id);
             b.row.editing = a.edit.as_deref() == Some(id.as_str());

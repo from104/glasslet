@@ -86,6 +86,16 @@ export component TodoWindow inherits Window {
     callback list-scrolled(length);
     callback row-pick(string, bool, bool);
     callback row-act(string, string);
+    // A row's title field ends: row id, text, how (enter, esc, blur, up, down).
+    callback row-edit(string, string, string);
+    // A row's drag: id, dx, dy, phase (0 start, 1 move, 2 drop, 3 cancel).
+    callback row-drag(string, length, length, int);
+    // A title is edited in its row (the list keys wait).
+    in property <bool> inline-editing;
+    in property <int> edit-focus;
+    // Where a dragged row would land (a line; < 0: none), and as a subtask.
+    in property <length> drop-y: -1px;
+    in property <bool> drop-sub;
     callback row-menu(string, length, length);
     in property <string> moving-text;
     // The list fades in after a view change (§11).
@@ -229,7 +239,7 @@ export component TodoWindow inherits Window {
         keys := FocusScope {
             opacity: glass.veil;
             // A text field has the keys (what it does not use bubbles up here).
-            property <bool> typing: quick-field.has-focus || d-title-field.focused || d-note-field.focused || d-tags-field.focused || search.focused || side-field.has-focus || narrow-field.has-focus;
+            property <bool> typing: root.inline-editing || quick-field.has-focus || d-title-field.focused || d-note-field.focused || d-tags-field.focused || search.focused || side-field.has-focus || narrow-field.has-focus;
             // A pop-up or a confirm is on top: the list behind takes no keys.
             property <bool> covered: root.confirm-id != "" || root.menu-open || root.popup-open || root.glass-open || root.dp-open || root.tk-open;
             capture-key-released(e) => {
@@ -244,6 +254,8 @@ export component TodoWindow inherits Window {
                 reject
             }
             key-pressed(e) => {
+                // Ctrl+[ arrives as Escape: outdent (Google Tasks).
+                if (e.text == Key.Escape && e.modifiers.control && !self.covered && root.page == "") { return root.key("outdent") ? accept : reject; }
                 if (e.text == Key.Escape) {
                     if (root.close-popups()) { return accept; }
                     if (root.confirm-id != "") { root.confirm-chose(false); return accept; }
@@ -262,14 +274,23 @@ export component TodoWindow inherits Window {
                 if (e.text == Key.F5) { return root.key("sync") ? accept : reject; }
                 if (e.modifiers.control) {
                     if (e.text.to-lowercase() == "z") { return root.key("undo") ? accept : reject; }
+                    if (e.text == "/") { return root.key("help") ? accept : reject; }
                     if (e.text.to-lowercase() == "y") { return root.key("redo") ? accept : reject; }
                     if (e.text == ",") { return root.key("settings") ? accept : reject; }
                     if (root.page != "") { return reject; }
                     if (e.text.to-lowercase() == "a") { return root.key("all") ? accept : reject; }
+                    if (self.typing) { return reject; }
+                    // Google Tasks: Ctrl+↑↓ one place, Ctrl+Shift+↑↓ to the end,
+                    // Ctrl+] Ctrl+[ indent, Ctrl+Alt+Enter a subtask.
+                    if (e.text == Key.UpArrow) { return root.key(e.modifiers.shift ? "move-top" : "alt-up") ? accept : reject; }
+                    if (e.text == Key.DownArrow) { return root.key(e.modifiers.shift ? "move-bottom" : "alt-down") ? accept : reject; }
+                    if (e.text == "]" || e.text == "\u{1d}") { return root.key("indent") ? accept : reject; }
+                    if (e.text == "[") { return root.key("outdent") ? accept : reject; }
+                    if (e.text == Key.Return && e.modifiers.alt) { return root.key("add-sub") ? accept : reject; }
                     return reject;
                 }
                 if (root.page != "") { return reject; }
-                if (e.text == Key.F2) { return root.key("e") ? accept : reject; }
+                if (e.text == Key.F2) { return root.key("rename") ? accept : reject; }
                 // A field's leftovers (Alt+arrows, the Menu key) are not list keys.
                 if (self.typing && (e.modifiers.alt || e.text == Key.Menu)) { return reject; }
                 if (e.modifiers.alt) {
@@ -291,7 +312,13 @@ export component TodoWindow inherits Window {
                 if (e.text == Key.Delete) { return root.key("delete") ? accept : reject; }
                 if (e.text == Key.Menu) { return root.key("o") ? accept : reject; }
                 if (e.text == " ") { return root.key("space") ? accept : reject; }
-                if (e.text == "+") { return root.key("n") ? accept : reject; }
+                // Google Tasks: + = star, - unstar, ] [ indent, . the menu, ? help.
+                if (e.text == "+" || e.text == "=") { return root.key("star-on") ? accept : reject; }
+                if (e.text == "-") { return root.key("star-off") ? accept : reject; }
+                if (e.text == "]") { return root.key("indent") ? accept : reject; }
+                if (e.text == "[") { return root.key("outdent") ? accept : reject; }
+                if (e.text == ".") { return root.key("o") ? accept : reject; }
+                if (e.text == "?") { return root.key("help") ? accept : reject; }
                 if (e.text == "/") { return root.key("search") ? accept : reject; }
                 return root.key(e.text.to-lowercase()) ? accept : reject;
             }
@@ -680,11 +707,28 @@ export component TodoWindow inherits Window {
                                     r: r;
                                     accent: root.tint.accent;
                                     show-list: root.show-list;
+                                    focus-token: root.edit-focus;
                                     pick(c, s) => { root.close-popups(); root.row-pick(r.id, c, s); keys.focus(); }
                                     open => { root.row-act("open", r.id); }
                                     check => { root.row-act("check", r.id); }
                                     menu(x, y) => { root.close-popups(); root.row-menu(r.id, self.absolute-position.x + x, self.absolute-position.y + y); keys.focus(); }
                                     act(a) => { root.row-act(a, r.id); }
+                                    edit-done(text, how) => { root.row-edit(r.id, text, how); }
+                                    drag(dx, dy, phase) => { root.row-drag(r.id, dx, dy, phase); }
+                                }
+                                // Where a dragged row lands: a line (a step in for a subtask).
+                                Rectangle {
+                                    x: root.drop-sub ? 40px : 8px;
+                                    animate x { duration: Motion.hover; }
+                                    y: root.drop-y - 1.5px;
+                                    animate y { duration: Motion.hover; }
+                                    width: lf.width - 6px - self.x - 8px;
+                                    height: 3px;
+                                    border-radius: 1.5px;
+                                    background: root.tint.accent;
+                                    opacity: root.drop-y >= 0px ? 1 : 0;
+                                    animate opacity { duration: Motion.hover; }
+                                    visible: self.opacity > 0.01;
                                 }
                             }
                             ScrollHint { x: lf.width - self.width; view-height: lf.height; content-height: lf.content-height; content-y: lf.content-y; accent: root.tint.accent; scroll-to(y) => { root.list-y = y; } }

@@ -1,0 +1,399 @@
+//! Google Tasks' row behaviour (GCAL-PARITY B.3, B.4, C.3): the title edited
+//! in its row, a new row typed in place below it, subtasks (`]` `[` `A`),
+//! and dragging a row to reorder it or to make it a subtask. The maths of
+//! where a drop lands is in the core (`tree::drop_target`).
+
+use glasslet_todo_core::tree::{Shown, drop_target};
+use glasslet_todo_core::{NewTask, Place, Sort, View};
+use slint::{ComponentHandle, SharedString};
+
+use crate::i18n::t;
+use crate::view::{self, Built};
+use crate::{App, Op, Shared, Step, TaskRow, Where};
+
+/// A new row typed in place.
+#[derive(Clone, Debug)]
+pub struct Draft {
+    /// Row id (`draft:N`): a late focus-out of an older draft is told apart.
+    pub id: String,
+    pub list: String,
+    pub parent: Option<String>,
+    pub place: Place,
+}
+
+/// A row being dragged: the gap it is over and how far it went sideways.
+#[derive(Clone, Debug)]
+pub struct Drag {
+    pub id: String,
+    pub target: Option<(Option<String>, Place)>,
+}
+
+thread_local! {
+    static DRAFTS: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
+}
+
+/// The list shown keeps hand order (drag, Ctrl+↑↓, `]` `[` work).
+pub fn hand_sorted(a: &App) -> bool {
+    match &a.at {
+        Where::List(l) => a.sort.get(l).and_then(|s| Sort::parse(s)).unwrap_or_default() == Sort::Mine,
+        _ => true,
+    }
+}
+
+fn set_editing(app: &Shared, on: bool) {
+    app.borrow().ui.set_inline_editing(on);
+    if !on {
+        app.borrow().ui.invoke_focus_keys();
+        return;
+    }
+    // After the row is drawn: its field takes the keyboard.
+    let w = app.borrow().ui.as_weak();
+    slint::Timer::single_shot(std::time::Duration::from_millis(40), move || {
+        if let Some(ui) = w.upgrade()
+            && ui.get_inline_editing()
+        {
+            ui.set_edit_focus(ui.get_edit_focus() + 1);
+        }
+    });
+}
+
+/// Enter, F2, a click on the title: the title becomes a field in its row.
+pub fn start_edit(app: &Shared, id: &str) {
+    if app.borrow().store.get(id).is_none() {
+        return;
+    }
+    {
+        let mut a = app.borrow_mut();
+        a.draft = None;
+        a.edit = Some(id.to_string());
+        a.cursor = Some(id.to_string());
+        a.sel = [id.to_string()].into_iter().collect();
+    }
+    set_editing(app, true);
+    view::refresh(app);
+    view::keep_in_view(app);
+}
+
+/// The field in a row is left: `how` is enter, esc, blur, up or down.
+/// The title is kept in every case (Google Tasks: Esc ends the edit too).
+pub fn edit_done(app: &Shared, row: &str, text: &str, how: &str) {
+    if std::env::var_os("GLASSLET_DEBUG_KEYS").is_some() {
+        eprintln!("glasslet-todo: edit {row} {how}");
+    }
+    let text = text.trim().to_string();
+    let draft = app.borrow().draft.clone();
+    if let Some(d) = draft.filter(|d| d.id == row) {
+        app.borrow_mut().draft = None;
+        let made = if text.is_empty() { None } else { commit_draft(app, &d, &text) };
+        set_editing(app, false);
+        view::refresh(app);
+        match (made, how) {
+            // Enter again: the next new row below the one just made.
+            (Some(id), "enter") => open_below(app, &id),
+            (Some(id), _) => {
+                crate::set_cursor(app, &id, false);
+            }
+            _ => {}
+        }
+        return;
+    }
+    let id = match app.borrow().edit.clone() {
+        Some(id) if id == row => id,
+        _ => return,
+    };
+    app.borrow_mut().edit = None;
+    let old = app.borrow().store.get(&id).map(|t0| t0.title.clone());
+    if let Some(old) = old
+        && !text.is_empty()
+        && text != old
+    {
+        crate::apply(app, vec![Op::Edit(id.clone(), glasslet_todo_core::Change { title: Some(text), ..Default::default() })], vec![]);
+    }
+    set_editing(app, false);
+    view::refresh(app);
+    view::fill_detail(app);
+    match how {
+        "enter" => open_below(app, &id),
+        "up" | "down" => {
+            crate::step_cursor(app, if how == "up" { -1 } else { 1 }, false);
+            let c = app.borrow().cursor.clone();
+            if let Some(c) = c.filter(|c| *c != id) {
+                start_edit(app, &c);
+            }
+        }
+        _ => {}
+    }
+}
+
+/// A new row right below `id` (Google Tasks' Enter): a parent with open
+/// subtasks gets a first subtask, else a sibling after it.
+pub fn open_below(app: &Shared, id: &str) {
+    let d = {
+        let a = app.borrow();
+        let Some(l) = a.store.list_of(id).map(|l| l.id.clone()) else { return };
+        if a.store.get(id).is_none_or(|t0| t0.done) {
+            return;
+        }
+        let kids = a.store.children_of(id);
+        let shown_kids = kids.iter().any(|k| a.built.iter().any(|b| b.task.as_deref() == Some(k.as_str())));
+        if a.store.parent_of(id).is_none() && shown_kids && hand_sorted(&a) {
+            Draft { id: next_id(), list: l, parent: Some(id.to_string()), place: Place::Top }
+        } else {
+            Draft { id: next_id(), list: l, parent: a.store.parent_of(id), place: Place::After(id.to_string()) }
+        }
+    };
+    open_draft(app, d);
+}
+
+/// `A`, Ctrl+Alt+Enter: a new subtask at the end of the task's subtasks
+/// (a subtask's: of its parent, one level like Google Tasks).
+pub fn add_sub(app: &Shared, id: &str) {
+    let d = {
+        let a = app.borrow();
+        let Some(l) = a.store.list_of(id).map(|l| l.id.clone()) else { return };
+        if a.store.get(id).is_none_or(|t0| t0.done) {
+            return;
+        }
+        let p = a.store.parent_of(id).unwrap_or_else(|| id.to_string());
+        Draft { id: next_id(), list: l, parent: Some(p), place: Place::Bottom }
+    };
+    open_draft(app, d);
+}
+
+fn next_id() -> String {
+    DRAFTS.with(|n| {
+        n.set(n.get() + 1);
+        format!("draft:{}", n.get())
+    })
+}
+
+fn open_draft(app: &Shared, d: Draft) {
+    {
+        let mut a = app.borrow_mut();
+        a.edit = None;
+        a.draft = Some(d);
+    }
+    set_editing(app, true);
+    view::refresh(app);
+    // Scroll the new row into view.
+    let y = {
+        let a = app.borrow();
+        let mut y = 4.0f32;
+        let mut at = None;
+        for b in &a.built {
+            if b.key.starts_with("0:draft:") {
+                at = Some((y, b.h));
+            }
+            y += b.h;
+        }
+        at
+    };
+    if let Some((y, h)) = y {
+        let a = app.borrow();
+        let top = -a.ui.get_list_y();
+        let vh = a.ui.get_list_height();
+        if vh > 1.0 && (y < top || y + h > top + vh) {
+            a.ui.set_list_y(-(y + h - vh + 8.0).max(0.0).min(y));
+        }
+        drop(a);
+        view::render(app);
+    }
+}
+
+/// Puts the draft row where it goes among the built rows.
+pub fn put_draft(app: &App, out: &mut Vec<Built>) {
+    let Some(d) = &app.draft else { return };
+    let pos = |id: &str| out.iter().position(|b| b.task.as_deref() == Some(id));
+    // After a row and the subtasks drawn under it.
+    let past_kids = |out: &Vec<Built>, i: usize| {
+        let mut j = i + 1;
+        while j < out.len() && out[j].row.indent && out[j].row.kind == 0 {
+            j += 1;
+        }
+        j
+    };
+    let at = match (&d.place, &d.parent) {
+        (Place::After(x), None) => pos(x).map(|i| past_kids(out, i)),
+        (Place::After(x), Some(_)) => pos(x).map(|i| i + 1),
+        (Place::Before(x), _) => pos(x),
+        (Place::Top, Some(p)) => pos(p).map(|i| i + 1),
+        (Place::Bottom, Some(p)) => pos(p).map(|i| past_kids(out, i)),
+        _ => None,
+    };
+    let at = at.unwrap_or_else(|| out.iter().position(|b| b.row.kind == 0 || b.row.kind == 2).unwrap_or(out.len()));
+    let accent = app.store.list(&d.list).map(|l| view::accent(app, &l.tint)).unwrap_or_default();
+    let row = TaskRow {
+        kind: 0,
+        id: d.id.clone().into(),
+        title: SharedString::new(),
+        spoken: t("New task").into(),
+        accent,
+        indent: d.parent.is_some(),
+        editing: true,
+        fresh: true,
+        ..TaskRow::default()
+    };
+    out.insert(at, Built { key: format!("0:{}", d.id), h: 46.0, row, task: None });
+}
+
+fn commit_draft(app: &Shared, d: &Draft, title: &str) -> Option<String> {
+    let now = crate::now_ms();
+    let new = NewTask { title: title.to_string(), parent: d.parent.clone(), ..NewTask::default() };
+    let r = app.borrow_mut().store.create(Some(&d.list), new, now);
+    let id = match r {
+        Ok(id) => id,
+        Err(e) => {
+            let m = crate::werr(&e);
+            app.borrow_mut().toast(&m, 1, "");
+            return None;
+        }
+    };
+    // Made at the top (a subtask: at the end of its subtasks); then its place.
+    let default_place = if d.parent.is_some() { Place::Bottom } else { Place::Top };
+    if d.place != default_place {
+        let _ = app.borrow_mut().store.reorder(&id, d.place.clone(), now);
+    }
+    let mut a = app.borrow_mut();
+    a.push_step(Step { undo: vec![Op::Delete(id.clone())], redo: vec![Op::Restore(id.clone())] });
+    a.fresh.insert(id.clone());
+    a.cursor = Some(id.clone());
+    a.sel = [id.clone()].into_iter().collect();
+    drop(a);
+    let w = std::rc::Rc::downgrade(app);
+    let fid = id.clone();
+    slint::Timer::single_shot(std::time::Duration::from_millis(400), move || {
+        if let Some(app) = w.upgrade() {
+            app.borrow_mut().fresh.remove(&fid);
+            view::mark(&app);
+        }
+    });
+    Some(id)
+}
+
+/// `]` `[` (Ctrl+] Ctrl+[): under the task above / back to the top level.
+pub fn indent(app: &Shared, ids: Vec<String>, deeper: bool) {
+    let ops: Vec<Op> = {
+        let a = app.borrow();
+        if !hand_sorted(&a) || !matches!(a.at, Where::List(_) | Where::View(View::All)) || a.search.is_some() {
+            drop(a);
+            app.borrow_mut().toast(t("Subtasks are made in a list in My order"), 0, "");
+            return;
+        }
+        let mut ops = Vec::new();
+        for id in &ids {
+            if a.store.get(id).is_none_or(|t0| t0.done) {
+                continue;
+            }
+            match (deeper, a.store.parent_of(id)) {
+                (true, None) => {
+                    if !a.store.children_of(id).is_empty() {
+                        continue;
+                    }
+                    // The open top-level task shown above it, in the same list.
+                    let li = a.store.find(id).map(|x| x.0);
+                    let i = a.built.iter().position(|b| b.task.as_deref() == Some(id.as_str()));
+                    let above = i.and_then(|i| {
+                        a.built[..i].iter().rev().filter(|b| b.row.kind == 0 && !b.row.indent && !b.row.done).filter_map(|b| b.task.clone()).find(|x| a.store.find(x).map(|f| f.0) == li && !ids.contains(x))
+                    });
+                    let above = above.or_else(|| {
+                        // Several picked: the first picked one's parent takes the rest.
+                        ops.iter().find_map(|o: &Op| if let Op::Parent(_, Some(p), _) = o { Some(p.clone()) } else { None })
+                    });
+                    if let Some(p) = above {
+                        ops.push(Op::Parent(id.clone(), Some(p), Place::Bottom));
+                    }
+                }
+                (false, Some(p)) => {
+                    let at = ops.iter().rev().find_map(|o: &Op| if let Op::Parent(x, None, _) = o { Some(x.clone()) } else { None }).unwrap_or(p);
+                    ops.push(Op::Parent(id.clone(), None, Place::After(at)));
+                }
+                _ => {}
+            }
+        }
+        ops
+    };
+    if ops.is_empty() {
+        return;
+    }
+    crate::apply(app, ops, vec![]);
+    view::refresh(app);
+    view::keep_in_view(app);
+}
+
+/// The open rows of the list shown, for the drop maths.
+fn shown_rows(a: &App) -> Vec<(Shown, f32, f32)> {
+    let mut y = 4.0f32;
+    let mut out = Vec::new();
+    for b in &a.built {
+        if let Some(id) = &b.task
+            && b.row.kind == 0
+            && !b.row.done
+            && !b.row.leaving
+        {
+            let parent = if b.row.indent { a.store.parent_of(id) } else { None };
+            out.push((Shown { id: id.clone(), parent }, y, b.h));
+        }
+        y += b.h;
+    }
+    out
+}
+
+/// A row's drag: `phase` 0 start, 1 move, 2 drop, 3 cancel; `dx` `dy` from
+/// where it was pressed.
+pub fn drag(app: &Shared, id: &str, dx: f32, dy: f32, phase: i32) {
+    match phase {
+        0 => {
+            let ok = {
+                let a = app.borrow();
+                matches!(a.at, Where::List(_)) && a.search.is_none() && a.moving.is_none() && a.store.get(id).is_some_and(|t0| !t0.done)
+            };
+            if !ok {
+                return;
+            }
+            if !hand_sorted(&app.borrow()) {
+                app.borrow_mut().toast(t("Sorted lists keep their order: choose My order to move tasks"), 0, "");
+                return;
+            }
+            app.borrow_mut().drag = Some(Drag { id: id.to_string(), target: None });
+        }
+        1 => {
+            let (y, x) = {
+                let mut a = app.borrow_mut();
+                let Some(d) = a.drag.clone().filter(|d| d.id == id) else { return };
+                let rows = shown_rows(&a);
+                let Some((_, y0, h0)) = rows.iter().find(|r| r.0.id == id).cloned() else { return };
+                let centre = y0 + h0 / 2.0 + dy;
+                let rest: Vec<&(Shown, f32, f32)> = rows.iter().filter(|r| r.0.id != id && r.0.parent.as_deref() != Some(id)).collect();
+                let slot = rest.iter().filter(|r| r.1 + r.2 / 2.0 < centre).count();
+                let shown: Vec<Shown> = rows.iter().map(|r| r.0.clone()).collect();
+                let target = drop_target(&shown, id, slot, dx);
+                // The line: at the top of the row below the gap.
+                let line_y = match rest.get(slot) {
+                    Some(r) => r.1,
+                    None => rest.last().map_or(y0, |r| r.1 + r.2),
+                };
+                let sub = target.as_ref().is_some_and(|t0| t0.0.is_some());
+                a.drag = Some(Drag { target, ..d });
+                if a.drag.as_ref().is_some_and(|d| d.target.is_none()) { (-1.0, 0.0) } else { (line_y, if sub { 1.0 } else { 0.0 }) }
+            };
+            let a = app.borrow();
+            a.ui.set_drop_y(y);
+            a.ui.set_drop_sub(x > 0.5);
+        }
+        _ => {
+            let d = app.borrow_mut().drag.take();
+            app.borrow().ui.set_drop_y(-1.0);
+            let Some(d) = d.filter(|d| d.id == id && phase == 2) else {
+                view::render(app);
+                return;
+            };
+            if let Some((parent, place)) = d.target {
+                let same_parent = app.borrow().store.parent_of(id) == parent;
+                let op = if same_parent { Op::Order(id.to_string(), place) } else { Op::Parent(id.to_string(), parent, place) };
+                crate::apply(app, vec![op], vec![]);
+                crate::set_cursor(app, id, false);
+            }
+            view::refresh(app);
+        }
+    }
+}

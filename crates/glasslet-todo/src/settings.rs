@@ -127,11 +127,13 @@ impl WindowState {
 }
 
 /// What the window showed (`view.json`): the view or list, and the lists
-/// whose finished group is open.
+/// whose finished group is open, and each list's sort (`Sort::name`; none
+/// = my order, Google Tasks' default).
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct ViewState {
     pub at: String,
     pub done_open: Vec<String>,
+    pub sort: std::collections::BTreeMap<String, String>,
 }
 
 impl ViewState {
@@ -141,12 +143,13 @@ impl ViewState {
         ViewState {
             at: v.get("at").and_then(Value::as_str).unwrap_or("").to_string(),
             done_open: v.get("done_open").and_then(Value::as_array).map(|a| a.iter().filter_map(Value::as_str).map(str::to_string).collect()).unwrap_or_default(),
+            sort: v.get("sort").and_then(Value::as_object).map(|o| o.iter().filter_map(|(k, x)| Some((k.clone(), x.as_str()?.to_string()))).collect()).unwrap_or_default(),
         }
     }
 
     pub fn save(&self, state: &Path) {
         let _ = std::fs::create_dir_all(state);
-        let v = json!({"v": 1, "at": self.at, "done_open": self.done_open});
+        let v = json!({"v": 1, "at": self.at, "done_open": self.done_open, "sort": self.sort});
         let _ = glasslet_shell::paths::write_atomic(&state.join("view.json"), &(v.to_string() + "\n"));
     }
 }

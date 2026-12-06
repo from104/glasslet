@@ -277,3 +277,24 @@ Settings sync	설정 동기화
 Full screen	전체 화면
 Exit full screen	전체 화면 끝내기
 Starred tasks	별표
+Sorted lists keep their order: choose My order to move tasks	정렬한 목록은 순서를 못 바꿉니다: 정렬에서 "내 순서"를 고르세요
+Subtasks are made in a list in My order	하위 할일은 "내 순서"인 목록에서 만듭니다
+Add a subtask	하위 할일 추가
+Make a subtask	하위 할일로
+Not a subtask	하위 할일에서 빼기
+Sort…	정렬…
+My order	내 순서
+Starred first	별표 먼저
+Recently added	최근 추가
+Date	날짜
+Today · upcoming · overdue · finished · all · starred	오늘 · 다가옴 · 지남 · 끝남 · 전체 · 별표
+Edit the title (a click too); Enter again: a new task below	제목 고치기(클릭도), 다시 Enter: 새 줄
+Make a subtask · back to the top level	하위 할일로 · 위 단계로
+To the top · to the bottom	맨 위로 · 맨 아래로
+Move mode: ↑ ↓ move, Home End to the ends, Enter or Esc ends	옮기기 모드: ↑↓ · Home End · Enter·Esc 끝
+Drag a row: reorder; right makes a subtask, left undoes it	줄 끌기: 순서, 오른쪽은 하위, 왼쪽은 풀기
+Star on or off · star · unstar	별 붙이기·떼기 · 붙이기 · 떼기
+Help (this page)	도움말 (이 쪽)
+Settings · light or dark	설정 · 밝게·어둡게
+List menu: sort by my order, date, star, recent	목록 메뉴: 정렬(내 순서·날짜·별·최근)
+Details (a double click too)	자세히 (더블클릭도)

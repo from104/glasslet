@@ -8,6 +8,7 @@ mod i18n;
 mod pages;
 mod settings;
 mod sync;
+mod tree_ui;
 mod view;
 
 use std::cell::{Cell, RefCell};
@@ -55,6 +56,8 @@ pub enum Op {
     Edit(String, Change),
     Move(String, String),
     Order(String, Place),
+    /// A new parent (`None`: top level) and a place among the new siblings.
+    Parent(String, Option<String>, Place),
     ListAdd(String),
     ListRemove(String),
     ListRestore(String),
@@ -112,6 +115,14 @@ pub struct App {
     pub linger: Vec<Linger>,
     pub fresh: HashSet<String>,
     pub done_open: Vec<String>,
+    /// Each list's sort (`Sort::name`), none = my order.
+    pub sort: std::collections::BTreeMap<String, String>,
+    /// The task whose title is edited in its row (Enter, F2, a click).
+    pub edit: Option<String>,
+    /// A new row being typed in place (Enter while editing, A).
+    pub draft: Option<tree_ui::Draft>,
+    /// A row being dragged.
+    pub drag: Option<tree_ui::Drag>,
     pub moving: Option<String>,
     /// Where the moving task was when V started (Esc puts it back).
     pub move_start: Option<Place>,
@@ -169,7 +180,7 @@ impl App {
             Where::View(v) => format!("v:{}", view_word(*v)),
             Where::List(l) => format!("l:{l}"),
         };
-        ViewState { at, done_open: self.done_open.clone() }.save(&self.roots.state);
+        ViewState { at, done_open: self.done_open.clone(), sort: self.sort.clone() }.save(&self.roots.state);
     }
 
     pub fn push_step(&mut self, s: Step) {
@@ -338,6 +349,7 @@ fn run(store: &mut Store, op: &Op, now: i64) -> Result<(), WriteError> {
         Op::Edit(id, ch) => store.edit(id, ch, now),
         Op::Move(id, l) => store.move_to(id, l, now),
         Op::Order(id, p) => store.reorder(id, p.clone(), now),
+        Op::Parent(id, p, at) => store.set_parent(id, p.as_deref(), at.clone(), now),
         Op::ListAdd(name) => store.list_add(name, None, now).map(|_| ()),
         Op::ListRemove(l) => store.list_remove(l, now).map(|_| ()),
         Op::ListRestore(l) => store.list_restore(l, now),
@@ -347,10 +359,13 @@ fn run(store: &mut Store, op: &Op, now: i64) -> Result<(), WriteError> {
     }
 }
 
-/// Where a task sits in its list's hand order, as a place to come back to.
+/// Where a task sits in its list's hand order, as a place to come back to
+/// (among its siblings: subtasks of the same parent, or the top level).
 fn place_now(store: &Store, id: &str) -> Option<Place> {
     let (li, _) = store.find(id)?;
-    let mut keys: Vec<(String, String)> = store.lists[li].list.items.iter().map(|t0| (t0.order.clone(), t0.id.clone())).collect();
+    let l = &store.lists[li].list;
+    let me = l.items.iter().find(|t0| t0.id == id).and_then(|t0| glasslet_todo_core::tree::parent_in(l, t0));
+    let mut keys: Vec<(String, String)> = l.items.iter().filter(|t0| glasslet_todo_core::tree::parent_in(l, t0) == me).map(|t0| (t0.order.clone(), t0.id.clone())).collect();
     keys.sort();
     let i = keys.iter().position(|k| k.1 == id)?;
     Some(if i == 0 { Place::Top } else { Place::After(keys[i - 1].1.clone()) })
@@ -382,6 +397,7 @@ fn inverse(store: &Store, op: &Op) -> Option<Op> {
         }
         Op::Move(id, _) => Op::Move(id.clone(), store.list_of(id)?.id.clone()),
         Op::Order(id, _) => Op::Order(id.clone(), place_now(store, id)?),
+        Op::Parent(id, _, _) => Op::Parent(id.clone(), store.parent_of(id), place_now(store, id)?),
         Op::ListRemove(l) => Op::ListRestore(l.clone()),
         Op::ListRestore(l) => Op::ListRemove(l.clone()),
         Op::ListName(l, _) => Op::ListName(l.clone(), store.list(l)?.name.clone()),
@@ -862,6 +878,18 @@ fn delete(app: &Shared, ids: Vec<String>) {
     }
 }
 
+fn set_star(app: &Shared, ids: Vec<String>, on: bool) {
+    let ops: Vec<Op> = {
+        let a = app.borrow();
+        ids.iter().filter(|i| a.store.get(i).is_some_and(|t0| t0.star != on)).map(|i| Op::Edit(i.clone(), Change { star: Some(on), ..Change::default() })).collect()
+    };
+    if !ops.is_empty() {
+        apply(app, ops, vec![]);
+    }
+    view::refresh(app);
+    view::fill_detail(app);
+}
+
 fn star(app: &Shared, ids: Vec<String>) {
     let ops: Vec<Op> = {
         let a = app.borrow();
@@ -887,11 +915,18 @@ fn shift_order(app: &Shared, n: i32) -> bool {
         let a = app.borrow();
         let Some(id) = a.cursor.clone() else { return false };
         let Some(li) = a.store.find(&id).map(|x| x.0) else { return false };
-        // Neighbours: open rows of the same list, as shown.
-        let same: Vec<String> = shown_ids(&a).into_iter().filter(|i| a.store.find(i).is_some_and(|(l, _)| l == li) && a.store.get(i).is_some_and(|t0| !t0.done)).collect();
+        if !tree_ui::hand_sorted(&a) {
+            drop(a);
+            app.borrow_mut().toast(t("Sorted lists keep their order: choose My order to move tasks"), 0, "");
+            return true;
+        }
+        // Neighbours: open rows of the same list and parent, as shown.
+        let par = a.store.parent_of(&id);
+        let same: Vec<String> = shown_ids(&a).into_iter().filter(|i| a.store.find(i).is_some_and(|(l, _)| l == li) && a.store.get(i).is_some_and(|t0| !t0.done) && a.store.parent_of(i) == par).collect();
         let Some(i) = same.iter().position(|x| *x == id) else { return false };
-        let j = i as i64 + n as i64;
-        if j < 0 || j >= same.len() as i64 {
+        // Ctrl+Shift+↑↓, V's Home/End: to the first or last place.
+        let j = (i as i64 + n as i64).clamp(0, same.len() as i64 - 1);
+        if j == i as i64 {
             return true;
         }
         (id, same[j as usize].clone(), n < 0)
@@ -1382,16 +1417,23 @@ fn row_menu(app: &Shared, at: Option<(f32, f32)>) {
         entry("check", if done { t("Not done") } else { t("Done") }, "Space"),
         entry("due", t("Due…"), "D"),
         entry("remind", t("Reminder…"), "B"),
-        entry("star", if star { t("Unstar") } else { t("Star") }, "S"),
+        entry("star", if star { t("Unstar") } else { t("Star") }, if star { "-" } else { "+" }),
         entry("move", t("Move to list…"), "M"),
     ];
     if ids.len() == 1 {
-        items.push(entry("open", t("Details"), "Enter"));
-        items.push(entry("rename", t("Edit title"), "E"));
+        items.push(entry("open", t("Details"), "E"));
+        items.push(entry("rename", t("Edit title"), "Enter"));
+        if !done {
+            items.push(entry("sub", t("Add a subtask"), "A"));
+        }
+    }
+    let is_sub = app.borrow().store.parent_of(&first).is_some();
+    if !done {
+        items.push(if is_sub { entry("outdent", t("Not a subtask"), "[") } else { entry("indent", t("Make a subtask"), "]") });
     }
     items.push(sep());
-    items.push(entry("top", t("To the top"), ""));
-    items.push(entry("bottom", t("To the bottom"), ""));
+    items.push(entry("top", t("To the top"), "Ctrl+Shift+↑"));
+    items.push(entry("bottom", t("To the bottom"), "Ctrl+Shift+↓"));
     items.push(sep());
     let mut del = entry("delete", t("To the trash"), "Del");
     del.danger = true;
@@ -1454,7 +1496,7 @@ fn remind_menu(app: &Shared, ids: Vec<String>, at: Option<(f32, f32)>) {
 fn side_menu(app: &Shared, id: &str, at: Option<(f32, f32)>) {
     let Some(l) = id.strip_prefix("l:") else { return };
     let is_default = l == glasslet_todo_core::store::DEFAULT_LIST;
-    let mut items = vec![entry("rename", t("Rename"), ""), entry("tint", t("Tint…"), ""), entry("up", t("Move up"), ""), entry("down", t("Move down"), ""), sep(), entry("clear", t("Finished to the trash…"), "")];
+    let mut items = vec![entry("rename", t("Rename"), ""), entry("tint", t("Tint…"), ""), entry("up", t("Move up"), ""), entry("down", t("Move down"), ""), entry("sort", t("Sort…"), ""), sep(), entry("clear", t("Finished to the trash…"), "")];
     if !is_default {
         let mut d = entry("remove", t("List to the trash"), "");
         d.danger = true;
@@ -1474,10 +1516,10 @@ fn popup_chose(app: &Shared, choice: &str) {
             "star" => star(app, ids),
             "move" => list_menu(app, "move", ids, None),
             "open" => open_detail(app, &pid),
-            "rename" => {
-                open_detail(app, &pid);
-                app.borrow().ui.invoke_focus_title();
-            }
+            "rename" => tree_ui::start_edit(app, &pid),
+            "sub" => tree_ui::add_sub(app, &pid),
+            "indent" => tree_ui::indent(app, ids, true),
+            "outdent" => tree_ui::indent(app, ids, false),
             "top" => reorder_to(app, ids, true),
             "bottom" => reorder_to(app, ids, false),
             "delete" => delete(app, ids),
@@ -1492,6 +1534,19 @@ fn popup_chose(app: &Shared, choice: &str) {
             r => set_remind(app, ids, r),
         },
         "side" => side_chose(app, &pid, choice),
+        "sort" => {
+            {
+                let mut a = app.borrow_mut();
+                if choice == "mine" {
+                    a.sort.remove(&pid);
+                } else {
+                    a.sort.insert(pid.clone(), choice.to_string());
+                }
+                a.save_view();
+                a.replace_rows.set(false);
+            }
+            view::refresh(app);
+        }
         "tint" => {
             apply(app, vec![Op::ListTint(pid.clone(), choice.to_string())], vec![]);
             view::refresh(app);
@@ -1510,6 +1565,27 @@ fn popup_chose(app: &Shared, choice: &str) {
 fn side_chose(app: &Shared, l: &str, choice: &str) {
     match choice {
         "rename" => start_list_edit(app, l),
+        "sort" => {
+            // Google Tasks' list sorts: my order, date, starred, recent.
+            let cur = app.borrow().sort.get(l).cloned().unwrap_or_else(|| "mine".into());
+            let items: Vec<MenuEntry> = glasslet_todo_core::Sort::ALL
+                .iter()
+                .map(|so| {
+                    let word = match so {
+                        glasslet_todo_core::Sort::Mine => t("My order"),
+                        glasslet_todo_core::Sort::Date => t("Date"),
+                        glasslet_todo_core::Sort::Starred => t("Starred first"),
+                        glasslet_todo_core::Sort::Recent => t("Recently added"),
+                    };
+                    let mut m = entry(so.name(), word, "");
+                    if so.name() == cur {
+                        m.caption = t("now").into();
+                    }
+                    m
+                })
+                .collect();
+            show_popup(app, "sort", l, items, None);
+        }
         "tint" => {
             let items: Vec<MenuEntry> = glasslet_shell::tint::TINTS.iter().map(|n| entry(n, t(tint_word(n)), "")).collect();
             show_popup(app, "tint", l, items, None);
@@ -1883,6 +1959,12 @@ fn key(app: &Shared, k: &str) -> bool {
             "down" | "alt-down" => {
                 shift_order(app, 1);
             }
+            "home" | "move-top" => {
+                shift_order(app, -100_000);
+            }
+            "end" | "move-bottom" => {
+                shift_order(app, 100_000);
+            }
             "enter" | "v" => end_move(app),
             // Esc: back where it was (§10.7).
             "move-end" | "escape" => cancel_move(app),
@@ -1918,6 +2000,7 @@ fn key(app: &Shared, k: &str) -> bool {
         "3" => go(app, Where::View(View::Overdue)),
         "4" => go(app, Where::View(View::Done)),
         "5" => go(app, Where::View(View::All)),
+        "6" => go(app, Where::View(View::Starred)),
         "up" => return step_cursor(app, -1, false),
         "down" => return step_cursor(app, 1, false),
         "shift-up" => return step_cursor(app, -1, true),
@@ -1954,6 +2037,8 @@ fn key(app: &Shared, k: &str) -> bool {
         }
         "alt-up" => return shift_order(app, -1),
         "alt-down" => return shift_order(app, 1),
+        "move-top" => return shift_order(app, -100_000),
+        "move-bottom" => return shift_order(app, 100_000),
         "v" => return start_move(app),
         "g" => list_menu(app, "goto", vec![], None),
         _ => {
@@ -1963,11 +2048,14 @@ fn key(app: &Shared, k: &str) -> bool {
                 return false;
             }
             match k {
-                "enter" => open_detail(app, &ids[0]),
-                "e" => {
-                    open_detail(app, &ids[0]);
-                    app.borrow().ui.invoke_focus_title();
-                }
+                // Google Tasks: Enter edits the title in its row (T1);
+                // E opens the details (as Day's E opens the sheet).
+                "enter" | "rename" => tree_ui::start_edit(app, &ids[0]),
+                "e" => open_detail(app, &ids[0]),
+                "indent" => tree_ui::indent(app, ids, true),
+                "outdent" => tree_ui::indent(app, ids, false),
+                "a" | "add-sub" => tree_ui::add_sub(app, &ids[0]),
+                "star-on" | "star-off" => set_star(app, ids, k == "star-on"),
                 "space" => check_targets(app),
                 "delete" => delete(app, ids),
                 "s" => star(app, ids),
@@ -2017,6 +2105,7 @@ fn row_act(app: &Shared, act: &str, id: &str) {
         // A repeat record's row (`id@회차`) is no task: its end buttons do nothing.
         "due" | "star" if !is_task_row(&app.borrow(), id) => {}
         "due" => dp_open(app, "due", vec![id.to_string()]),
+        "rename" if is_task_row(&app.borrow(), id) => tree_ui::start_edit(app, id),
         "star" => star(app, vec![id.to_string()]),
         "aside" => {
             let r = app.borrow_mut().store.put_aside(std::path::Path::new(id));
@@ -2448,6 +2537,8 @@ fn wire(app: &Shared) {
     on!(on_list_scrolled, |app, _y| { view::render(&app) });
     on!(on_row_pick, |app, id, c, s| { pick(&app, &id, c, s) });
     on!(on_row_act, |app, a0, id| { row_act(&app, &a0, &id) });
+    on!(on_row_edit, |app, id, text, how| { tree_ui::edit_done(&app, &id, &text, &how) });
+    on!(on_row_drag, |app, id, dx, dy, phase| { tree_ui::drag(&app, &id, dx, dy, phase) });
     on!(on_row_menu, |app, id, x, y| {
         if !is_task_row(&app.borrow(), &id) {
             return;
@@ -2681,6 +2772,10 @@ fn main() -> Result<(), slint::PlatformError> {
             linger: Vec::new(),
             fresh: HashSet::new(),
             done_open: vs.done_open,
+            sort: vs.sort,
+            edit: None,
+            draft: None,
+            drag: None,
             moving: None,
             move_start: None,
             detail: None,

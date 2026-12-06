@@ -5,7 +5,7 @@
 use std::rc::Rc;
 
 use glasslet_cal_core::Date;
-use glasslet_todo_core::{At, Due, Head, Row, Task, View};
+use glasslet_todo_core::{At, Due, Head, Row, Sort, Task, View};
 use slint::{Color, ComponentHandle, Model, ModelRc, SharedString, VecModel};
 
 use crate::i18n::{lang, t, tf};
@@ -245,8 +245,11 @@ pub fn build(app: &mut App) -> Vec<Built> {
                 let mut h = plain(1, &format!("h:{:?}", g.head), &head_text(app, &g.head, today));
                 h.row.overdue = g.head == Head::Overdue;
                 out.push(h);
-                for r in g.rows.iter() {
-                    if let Some(b) = row_built(app, *r, today, now) {
+                // The all view shows subtasks under their parents (hand order).
+                let rows: Vec<(Row, bool)> = if v == View::All { app.store.tree(&g.rows, Sort::Mine).into_iter().map(|x| (x.row, x.sub)).collect() } else { g.rows.iter().map(|r| (*r, false)).collect() };
+                for (r, sub) in rows {
+                    if let Some(mut b) = row_built(app, r, today, now) {
+                        b.row.indent = sub;
                         out.push(b);
                     }
                 }
@@ -257,8 +260,10 @@ pub fn build(app: &mut App) -> Vec<Built> {
             // Older finished tasks count while the group is folded too.
             app.store.ensure_done_of(&id);
             let (open, done) = app.store.list_rows(&id);
-            for r in open {
-                if let Some(b) = row_built(app, r, today, now) {
+            let sort = app.sort.get(&id).and_then(|s| Sort::parse(s)).unwrap_or_default();
+            for x in app.store.tree(&open, sort) {
+                if let Some(mut b) = row_built(app, x.row, today, now) {
+                    b.row.indent = x.sub;
                     out.push(b);
                 }
             }
@@ -280,6 +285,7 @@ pub fn build(app: &mut App) -> Vec<Built> {
             }
         }
     }
+    crate::tree_ui::put_draft(app, &mut out);
     // A task just finished stays where it was for a moment (§6).
     let lingers = app.linger.clone();
     for l in lingers {
@@ -385,6 +391,7 @@ pub fn mark(app: &Shared) {
             b.row.cursor = a.cursor.as_deref() == Some(id.as_str());
             b.row.moving = a.moving.as_deref() == Some(id.as_str());
             b.row.fresh = a.fresh.contains(id);
+            b.row.editing = a.edit.as_deref() == Some(id.as_str());
         }
     }
 }
@@ -498,6 +505,7 @@ pub fn side(app: &Shared) {
         SideItem { id: "v:overdue".into(), kind: 0, label: t("Overdue").into(), icon: crate::icon(&a, "overdue"), count: overdue_n as i32, danger: overdue_n > 0, key: "3".into(), ..SideItem::default() },
         SideItem { id: "v:done".into(), kind: 0, label: t("Finished").into(), icon: crate::icon(&a, "done"), key: "4".into(), ..SideItem::default() },
         SideItem { id: "v:all".into(), kind: 0, label: t("All").into(), icon: crate::icon(&a, "all"), key: "5".into(), ..SideItem::default() },
+        SideItem { id: "v:starred".into(), kind: 0, label: t("Starred tasks").into(), icon: crate::icon(&a, "starred"), count: a.store.view(View::Starred, now, 0).iter().map(|g| g.rows.len()).sum::<usize>() as i32, key: "6".into(), ..SideItem::default() },
         SideItem { id: "h:lists".into(), kind: 2, label: t("LISTS").into(), ..SideItem::default() },
     ];
     for e in &a.store.lists {

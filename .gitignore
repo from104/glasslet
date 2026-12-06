@@ -1,4 +1,6 @@
 target/
+# Other cargo target folders (target-core, target-audit, target-todo…): build output, never commit.
+target-*/
 
 # graft's local graph cache — regenerable, not committed (run `graft build`).
 /graft/

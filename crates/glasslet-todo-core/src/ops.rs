@@ -431,8 +431,8 @@ impl Store {
                     }
                     At::History(_) => {}
                 }
-                // A subtask opened again opens its finished parent too (as
-                // Google Tasks does): an open subtask never hangs under a
+                // A subtask opened again opens its finished parent too
+                // (Glasslet's rule): an open subtask never hangs under a
                 // finished task (agy review #13).
                 if let Some(p) = t_parent
                     && s.get(&p).is_some_and(|pt| pt.done && pt.parent.is_none())

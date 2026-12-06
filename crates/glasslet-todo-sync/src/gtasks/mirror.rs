@@ -596,7 +596,9 @@ impl Run<'_, '_, '_> {
             // changed unseen (moves do not stamp them), so read it whole.
             let moved = |g: &GTask| by_g.get(&g.id).and_then(|k| self.st.proj.get(k)).is_some_and(|p| p.g == g.id && (p.gp != g.parent || p.pos != g.position));
             // A new item renumbers its siblings unseen too (agy review #4).
-            let new_item = |g: &GTask| !g.deleted && !g.assigned && !by_g.contains_key(&g.id) && !self.pairs.dropped.contains_key(&g.id);
+            // (Stamped after the cursor: an untitled item, never paired, comes
+            // again with the cursor's stamp and must not read whole every run.)
+            let new_item = |g: &GTask| !g.deleted && !g.assigned && !by_g.contains_key(&g.id) && !self.pairs.dropped.contains_key(&g.id) && min.as_deref().is_some_and(|m| g.updated.as_str() > m);
             if min.is_some() && items.iter().any(|g| moved(g) || new_item(g)) {
                 min = None;
                 items = self.list_whole_or_since(&tl, None)?;

@@ -1242,3 +1242,43 @@ fn a_fresh_pc_takes_google_s_default_list_as_its_own_and_two_pcs_make_one_list()
     no_twins(&g, &groc);
     assert_eq!(g.0.borrow().lists.len(), 2);
 }
+
+#[test]
+fn an_untitled_google_item_does_not_make_every_run_read_the_list_whole() {
+    // #4 follow-up: the new-item test counts only items stamped after the cursor.
+    let (d, g, pc) = (Fake::new(), FakeTasks::new(), Pc::new());
+    pc.add(None, "a", None);
+    pc.ok(&d, &g, NOW);
+    still(&pc, &d, &g, NOW + MIN);
+    let tl = pc.tl();
+    g.user_add(&tl, "", None);
+    pc.ok(&d, &g, NOW + 2 * MIN);
+    let r0 = g.requests();
+    pc.ok(&d, &g, NOW + 3 * MIN);
+    let r1 = g.requests();
+    pc.ok(&d, &g, NOW + 4 * MIN);
+    assert_eq!(g.requests() - r1, r1 - r0, "same requests each quiet run");
+    assert!(g.requests() - r1 <= 2, "tasklists and one incremental listing: {:?}", g.0.borrow().log.iter().rev().take(4).collect::<Vec<_>>());
+}
+
+#[test]
+fn a_subtask_reopened_in_google_under_a_finished_parent_reopens_it_on_both_sides() {
+    // #13 through the mirror.
+    let (d, g, pc) = (Fake::new(), FakeTasks::new(), Pc::new());
+    let p = pc.add(None, "p", None);
+    let c = pc.store().create(None, NewTask { title: "c".into(), parent: Some(p.clone()), ..NewTask::default() }, NOW).unwrap();
+    pc.ok(&d, &g, NOW);
+    pc.store().done(&p, Expect::Any, NOW + MIN).unwrap();
+    pc.ok(&d, &g, NOW + MIN);
+    assert!(g.task(&pc.g(&c)).completed);
+    g.user_edit(&pc.g(&c), |t| t.completed = false);
+    let r = pc.ok(&d, &g, NOW + 2 * MIN);
+    assert!(r.errors.is_empty(), "{r:?}");
+    let s = pc.store();
+    assert!(!s.get(&c).unwrap().done && !s.get(&p).unwrap().done);
+    assert_eq!(s.parent_of(&c).as_deref(), Some(p.as_str()));
+    // The parent opened here after its own pair ran: Google hears it on the next run.
+    pc.ok(&d, &g, NOW + 3 * MIN);
+    assert!(!g.task(&pc.g(&p)).completed, "the parent opened in Google too");
+    still(&pc, &d, &g, NOW + 4 * MIN);
+}

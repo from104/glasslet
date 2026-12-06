@@ -397,6 +397,8 @@ fn cascade_before(store: &Store, op: &Op) -> Vec<(String, Option<Due>)> {
     match op {
         Op::Done(id, _) => kids(id, true),
         Op::Delete(id) => kids(id, false),
+        // Reopening a subtask reopens its finished parent: undo finishes it again.
+        Op::Undone(id, _) => store.get(id).and_then(|t0| t0.parent.clone()).filter(|p| store.get(p).is_some_and(|pt| pt.done)).map(|p| vec![(p.clone(), store.get(&p).and_then(|pt| pt.due))]).unwrap_or_default(),
         _ => Vec::new(),
     }
 }
@@ -406,6 +408,7 @@ fn cascade_undo(store: &Store, op: &Op, kids: Vec<(String, Option<Due>)>) -> Vec
     match op {
         Op::Done(..) => kids.into_iter().filter(|(c, _)| store.get(c).is_some_and(|t0| t0.done)).map(|(c, d)| Op::Undone(c, d)).collect(),
         Op::Delete(_) => kids.into_iter().filter(|(c, _)| store.get(c).is_none() && store.trash.iter().any(|x| x.task.id == *c)).map(|(c, _)| Op::Restore(c)).collect(),
+        Op::Undone(..) => kids.into_iter().filter(|(p, _)| store.get(p).is_some_and(|pt| !pt.done)).map(|(p, d)| Op::Done(p, d)).collect(),
         _ => Vec::new(),
     }
 }
@@ -3040,6 +3043,14 @@ mod undo_tests {
         step_and_undo(&mut s, vec![Op::Done(p.clone(), None)]);
         for id in [&p, &c1, &c2] {
             assert!(!s.get(id).unwrap().done, "{id} open again");
+        }
+        // Reopening a subtask reopened its parent; undo finishes both again.
+        s.done(&p, Expect::Any, NOW).unwrap();
+        step_and_undo(&mut s, vec![Op::Undone(c1.clone(), None)]);
+        assert!(s.get(&p).unwrap().done && s.get(&c1).unwrap().done);
+        s.undone(&p, Expect::Any, NOW).unwrap();
+        for c in [&c1, &c2] {
+            s.undone(c, Expect::Any, NOW).unwrap();
         }
         // A subtask finished before stays finished.
         s.done(&c2, Expect::Any, NOW).unwrap();

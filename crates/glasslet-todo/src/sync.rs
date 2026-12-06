@@ -194,7 +194,7 @@ pub fn on_focus(app: &Shared) {
     let go = {
         let a = app.borrow();
         let s = &a.sync;
-        should_sync_on_focus(now_ms(), s.last_try, s.rx.is_some(), s.on && !s.auth, s.fails > 0 && now_ms() < s.next)
+        should_sync_on_focus(now_ms(), s.last_try, s.rx.is_some(), runs(s) && !s.auth, s.fails > 0 && now_ms() < s.next)
     };
     if go {
         start(app, false, false, false);

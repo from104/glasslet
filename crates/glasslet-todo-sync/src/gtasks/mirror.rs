@@ -1332,7 +1332,10 @@ impl Run<'_, '_, '_> {
         // Compared among tasks with a base only: new pairs are placed by
         // their insert or import, not read as their neighbours' moves.
         let bases: BTreeMap<String, (Option<String>, Option<String>)> = sh.key.iter().filter_map(|(id, k)| Some((id.clone(), self.st.proj.get(k)?.base.clone()?))).collect();
-        let ok = |id: &str| bases.contains_key(id);
+        // Tasks this PC moved (or whose move Google refused) are passed over
+        // too: their place in Google is about to change, not a move there.
+        let all_based = places(&sh.groups, &|id| bases.contains_key(id));
+        let ok = |id: &str| bases.get(id).is_some_and(|b| all_based.get(id) == Some(b));
         let (here_b, there_b) = (places(&sh.groups, &ok), places(&sh.tgroups, &ok));
         for id in sh.tgroups.iter().flat_map(|(_, k)| k.iter()) {
             let (Some(base), Some(here), Some(there)) = (bases.get(id), here_b.get(id), there_b.get(id)) else {
@@ -1383,9 +1386,15 @@ impl Run<'_, '_, '_> {
             self.moved.insert(tl.to_string());
             self.save();
         }
+        let mut refused = BTreeSet::new();
         for (id, at) in moves {
             let (l, g) = (tl.to_string(), sh.g[&id].clone());
-            if let Some(e) = self.call(true, "ordering in Google Tasks", |a| a.place(&l, &g, &at))? {
+            let Some(e) = self.call(true, "ordering in Google Tasks", |a| a.place(&l, &g, &at))? else {
+                // Its base stays: next time it is still this PC's move, never pulled back.
+                refused.insert(id);
+                continue;
+            };
+            {
                 self.r.sent += 1;
                 self.r.placed_there += 1;
                 if let Some(p) = self.st.proj.get_mut(&sh.key[&id]) {
@@ -1402,7 +1411,7 @@ impl Run<'_, '_, '_> {
             }
         }
         let mut changed = self.st.pushing.remove(tl);
-        for (id, here) in &sh.here {
+        for (id, here) in sh.here.iter().filter(|(id, _)| !refused.contains(*id)) {
             let fresh = self.seen.get(&sh.g[id]).map(|(_, x)| (x.parent.clone(), x.position.clone()));
             if let Some(p) = self.st.proj.get_mut(&sh.key[id]) {
                 if p.base.as_ref() != Some(here) {

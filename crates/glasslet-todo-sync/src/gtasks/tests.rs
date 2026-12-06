@@ -1075,3 +1075,21 @@ fn mirror_only_keeps_the_pairs_on_this_pc_and_still_takes_google_s_lists() {
     let r = run(NOW + MIN);
     assert!(r.ok() && !r.changed_here && g.writes() == w, "{r:?}");
 }
+
+#[test]
+fn a_move_google_refuses_stays_this_pc_s_and_is_tried_again() {
+    let (d, g, pc) = (Fake::new(), FakeTasks::new(), Pc::new());
+    let p = pc.add(None, "p", None);
+    let x = pc.add(None, "x", None);
+    let k = pc.store().create(None, NewTask { title: "k".into(), parent: Some(x.clone()), ..NewTask::default() }, NOW).unwrap();
+    pc.ok(&d, &g, NOW);
+    // k is finished: in Google it stays x's (finished) subtask, so x cannot become one.
+    pc.store().done(&k, Expect::Any, NOW + MIN).unwrap();
+    pc.ok(&d, &g, NOW + MIN);
+    pc.store().set_parent(&x, Some(&p), glasslet_todo_core::Place::Bottom, NOW + 2 * MIN).unwrap();
+    for i in 0..2 {
+        let r = pc.mirror(&d, &g, NOW + 3 * MIN + i);
+        assert!(!r.errors.is_empty() && r.placed_here == 0, "{r:?}");
+        assert_eq!(pc.store().parent_of(&x).as_deref(), Some(p.as_str()), "not pulled back");
+    }
+}

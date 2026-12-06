@@ -8,6 +8,14 @@
 //! false); get/patch/delete `lists/{tasklist}/tasks/{task}`; insert `POST
 //! lists/{tasklist}/tasks`; move `POST …/tasks/{task}/move?destinationTasklist=`;
 //! tasklists `users/@me/lists` (maxResults default and max 1000).
+//!
+//! Subtasks and order (checked 2026-12-06 on the same reference): `parent`
+//! and `position` are output only (a patch cannot change them); insert and
+//! move take `parent` and `previous` query parameters, and leaving out
+//! `previous` puts the task first among its siblings (leaving out `parent`:
+//! the top level). `position` strings compare lexicographically among
+//! siblings. Repeating and assigned tasks can neither have nor be subtasks;
+//! a completed-and-hidden task cannot be nested nor be a `previous`.
 
 use glasslet_google::http::{NetError, Transport};
 use glasslet_google::oauth::TokenSource;
@@ -36,6 +44,32 @@ pub struct GTask {
     pub updated: String,
     /// Assigned from Docs or Chat: never mirrored (deleting it deletes the original).
     pub assigned: bool,
+    /// The parent item's id (one level only).
+    pub parent: Option<String>,
+    /// Order among its siblings (compared as strings).
+    pub position: String,
+}
+
+/// Where an insert or a move puts a task: under `parent` (`None`: top
+/// level), right after `previous` (`None`: first among its siblings).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Spot {
+    pub parent: Option<String>,
+    pub previous: Option<String>,
+}
+
+impl Spot {
+    /// `parent=…&previous=…` (empty when both are `None`), without `?` or `&` in front.
+    pub fn query(&self) -> String {
+        let mut q = Vec::new();
+        if let Some(p) = &self.parent {
+            q.push(format!("parent={}", enc(p)));
+        }
+        if let Some(p) = &self.previous {
+            q.push(format!("previous={}", enc(p)));
+        }
+        q.join("&")
+    }
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -139,10 +173,13 @@ pub trait TasksApi {
     /// One page: completed, hidden and deleted tasks included, assigned ones not.
     fn list(&mut self, list: &str, updated_min: Option<&str>, page: Option<&str>) -> Result<Page, TErr>;
     fn get(&mut self, list: &str, id: &str) -> Result<GTask, TErr>;
-    fn insert(&mut self, list: &str, f: &Fields) -> Result<GTask, TErr>;
+    fn insert(&mut self, list: &str, f: &Fields, at: &Spot) -> Result<GTask, TErr>;
     fn patch(&mut self, list: &str, id: &str, f: &Fields) -> Result<GTask, TErr>;
     fn delete(&mut self, list: &str, id: &str) -> Result<(), TErr>;
+    /// To another list: there at the top level, first.
     fn move_to(&mut self, list: &str, id: &str, dest: &str) -> Result<GTask, TErr>;
+    /// Within its list: under a parent and after a sibling.
+    fn place(&mut self, list: &str, id: &str, at: &Spot) -> Result<GTask, TErr>;
 }
 
 /// Reads a task resource.
@@ -164,6 +201,8 @@ pub fn task_of(v: &Value) -> Option<GTask> {
         hidden: v.get("hidden").and_then(Value::as_bool).unwrap_or(false),
         updated: s("updated"),
         assigned: v.get("assignmentInfo").is_some_and(|a| !a.is_null()),
+        parent: v.get("parent").and_then(Value::as_str).filter(|p| !p.is_empty()).map(str::to_string),
+        position: s("position"),
     })
 }
 
@@ -300,8 +339,9 @@ impl TasksApi for Google<'_> {
         self.task("GET", &url, None)
     }
 
-    fn insert(&mut self, list: &str, f: &Fields) -> Result<GTask, TErr> {
-        let url = self.url(list, None);
+    fn insert(&mut self, list: &str, f: &Fields, at: &Spot) -> Result<GTask, TErr> {
+        let q = at.query();
+        let url = if q.is_empty() { self.url(list, None) } else { format!("{}?{q}", self.url(list, None)) };
         self.task("POST", &url, Some(&f.json()))
     }
 
@@ -320,6 +360,12 @@ impl TasksApi for Google<'_> {
 
     fn move_to(&mut self, list: &str, id: &str, dest: &str) -> Result<GTask, TErr> {
         let url = format!("{}/move?destinationTasklist={}", self.url(list, Some(id)), enc(dest));
+        self.task("POST", &url, None)
+    }
+
+    fn place(&mut self, list: &str, id: &str, at: &Spot) -> Result<GTask, TErr> {
+        let q = at.query();
+        let url = if q.is_empty() { format!("{}/move", self.url(list, Some(id))) } else { format!("{}/move?{q}", self.url(list, Some(id))) };
         self.task("POST", &url, None)
     }
 }
@@ -395,5 +441,19 @@ mod tests {
         let log = t.0.borrow();
         assert_eq!(log[0].0, "DELETE");
         assert_eq!(log[1].1, "https://tasks.googleapis.com/tasks/v1/lists/L/tasks/a/move?destinationTasklist=M");
+    }
+
+    #[test]
+    fn insert_and_place_send_parent_and_previous_and_parent_position_are_read() {
+        let t = T(RefCell::new(vec![]), RefCell::new(vec![resp(200, r#"{"id":"c","parent":"p","position":"00000000000000000001"}"#), resp(200, r#"{"id":"c"}"#), resp(200, r#"{"id":"c"}"#)]));
+        let mut g = Google::new(&t, Box::new(Tok));
+        let c = g.insert("L", &Fields::default(), &Spot { parent: Some("p".into()), previous: Some("b".into()) }).unwrap();
+        assert_eq!((c.parent.as_deref(), c.position.as_str()), (Some("p"), "00000000000000000001"));
+        g.place("L", "c", &Spot::default()).unwrap();
+        g.place("L", "c", &Spot { parent: None, previous: Some("a".into()) }).unwrap();
+        let log = t.0.borrow();
+        assert_eq!(log[0].1, "https://tasks.googleapis.com/tasks/v1/lists/L/tasks?parent=p&previous=b");
+        assert_eq!(log[1].1, "https://tasks.googleapis.com/tasks/v1/lists/L/tasks/c/move");
+        assert_eq!(log[2].1, "https://tasks.googleapis.com/tasks/v1/lists/L/tasks/c/move?previous=a");
     }
 }

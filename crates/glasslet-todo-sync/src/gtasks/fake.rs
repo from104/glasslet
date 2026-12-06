@@ -2,12 +2,17 @@
 //! a new etag on every write, server `updated` stamps, failures at the
 //! k-th request, and "the user in Google's app" helpers that cost no
 //! request. Cloning shares the server (two PCs, one account).
+//!
+//! Subtasks and order follow the reference: one level, `previous` left out
+//! means first, a task with subtasks cannot become one. Every insert or
+//! move numbers the new siblings again *without* stamping them (the worst
+//! case: a listing with `updatedMin` does not show their new positions).
 
 use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::rc::Rc;
 
-use super::api::{Fields, GList, GTask, Page, TErr, TasksApi};
+use super::api::{Fields, GList, GTask, Page, Spot, TErr, TasksApi};
 
 /// How the k-th request fails.
 #[derive(Clone, Debug, PartialEq)]
@@ -108,6 +113,53 @@ impl FakeTasks {
         if lost { Err(TErr::Net("connection lost".into())) } else { Ok(v) }
     }
 
+    fn bad(m: &str) -> TErr {
+        TErr::Bad(400, m.into())
+    }
+
+    /// Puts `id` (already in `list`) at `at` and numbers its new siblings again.
+    fn put(s: &mut Server, list: &str, id: &str, at: &Spot) -> Result<(), TErr> {
+        let live = |s: &Server, x: &str| s.tasks.get(x).filter(|f| f.list == list && !f.t.deleted).map(|f| f.t.clone());
+        if let Some(p) = &at.parent {
+            let Some(pt) = live(s, p) else {
+                return Err(Self::bad("parent not found"));
+            };
+            if pt.parent.is_some() || p == id || (pt.completed && pt.hidden) {
+                return Err(Self::bad("that task cannot be a parent"));
+            }
+            if s.tasks.values().any(|f| f.list == list && !f.t.deleted && f.t.parent.as_deref() == Some(id)) {
+                return Err(Self::bad("a task with subtasks cannot become a subtask"));
+            }
+        }
+        let mut sib: Vec<(String, String)> = s.tasks.values().filter(|f| f.list == list && !f.t.deleted && f.t.id != id && f.t.parent == at.parent).map(|f| (f.t.position.clone(), f.t.id.clone())).collect();
+        sib.sort();
+        let i = match &at.previous {
+            Some(p) => sib.iter().position(|x| x.1 == *p).ok_or_else(|| Self::bad("previous not found"))? + 1,
+            None => 0,
+        };
+        sib.insert(i, (String::new(), id.to_string()));
+        for (n, (_, x)) in sib.iter().enumerate() {
+            if let Some(f) = s.tasks.get_mut(x) {
+                f.t.position = format!("{n:020}");
+            }
+        }
+        if let Some(f) = s.tasks.get_mut(id) {
+            f.t.parent = at.parent.clone();
+        }
+        Ok(())
+    }
+
+    /// Deletes a task and its subtasks (as Google does).
+    fn delete_with_kids(s: &mut Server, id: &str) {
+        let kids: Vec<String> = s.tasks.values().filter(|f| f.t.parent.as_deref() == Some(id) && !f.t.deleted).map(|f| f.t.id.clone()).collect();
+        for k in kids.iter().map(String::as_str).chain([id]) {
+            let mut t = s.tasks[k].t.clone();
+            t.deleted = true;
+            Self::stamp(s, &mut t);
+            s.tasks.get_mut(k).unwrap().t = t;
+        }
+    }
+
     fn apply(t: &mut GTask, f: &Fields) {
         if let Some(x) = &f.title {
             t.title = x.chars().take(super::api::TITLE_MAX).collect();
@@ -141,7 +193,24 @@ impl FakeTasks {
         let mut t = GTask { id: id.clone(), title: title.into(), due: due.map(str::to_string), ..GTask::default() };
         Self::stamp(&mut s, &mut t);
         s.tasks.insert(id.clone(), FTask { t, list: list.into() });
+        Self::put(&mut s, list, &id, &Spot::default()).unwrap();
         id
+    }
+
+    /// Adds a subtask at the end of `parent`'s subtasks.
+    pub fn user_add_under(&self, list: &str, parent: &str, title: &str) -> String {
+        let last = self.live(list).into_iter().filter(|t| t.parent.as_deref() == Some(parent)).max_by(|a, b| a.position.cmp(&b.position)).map(|t| t.id);
+        let id = self.user_add(list, title, None);
+        self.user_place(&id, Some(parent), last.as_deref());
+        id
+    }
+
+    /// Drags a task under `parent` (`None`: top level), after `previous` (`None`: first).
+    pub fn user_place(&self, id: &str, parent: Option<&str>, previous: Option<&str>) {
+        self.user_edit(id, |_| {});
+        let mut s = self.0.borrow_mut();
+        let list = s.tasks[id].list.clone();
+        Self::put(&mut s, &list, id, &Spot { parent: parent.map(str::to_string), previous: previous.map(str::to_string) }).unwrap();
     }
 
     pub fn user_edit(&self, id: &str, f: impl FnOnce(&mut GTask)) {
@@ -153,12 +222,14 @@ impl FakeTasks {
     }
 
     pub fn user_delete(&self, id: &str) {
-        self.user_edit(id, |t| t.deleted = true);
+        Self::delete_with_kids(&mut self.0.borrow_mut(), id);
     }
 
     pub fn user_move(&self, id: &str, dest: &str) {
         self.user_edit(id, |_| {});
-        self.0.borrow_mut().tasks.get_mut(id).unwrap().list = dest.into();
+        let mut s = self.0.borrow_mut();
+        s.tasks.get_mut(id).unwrap().list = dest.into();
+        Self::put(&mut s, dest, id, &Spot::default()).unwrap();
     }
 
     /// "Clear completed": finished tasks become hidden.
@@ -185,6 +256,18 @@ impl FakeTasks {
     /// Live (not deleted) tasks of a list: (id, title).
     pub fn live(&self, list: &str) -> Vec<GTask> {
         self.0.borrow().tasks.values().filter(|f| f.list == list && !f.t.deleted).map(|f| f.t.clone()).collect()
+    }
+
+    /// Live open tasks of a list in Google's order: titles, subtasks as `"  title"`.
+    pub fn outline(&self, list: &str) -> Vec<String> {
+        let mut live: Vec<GTask> = self.live(list).into_iter().filter(|t| !t.completed).collect();
+        live.sort_by(|a, b| a.position.cmp(&b.position).then(a.id.cmp(&b.id)));
+        let mut out = Vec::new();
+        for p in live.iter().filter(|t| t.parent.is_none()) {
+            out.push(p.title.clone());
+            out.extend(live.iter().filter(|t| t.parent.as_deref() == Some(&p.id)).map(|t| format!("  {}", t.title)));
+        }
+        out
     }
 
     pub fn task(&self, id: &str) -> GTask {
@@ -269,7 +352,7 @@ impl TasksApi for FakeTasks {
         }
     }
 
-    fn insert(&mut self, list: &str, f: &Fields) -> Result<GTask, TErr> {
+    fn insert(&mut self, list: &str, f: &Fields, at: &Spot) -> Result<GTask, TErr> {
         let lost = self.begin(format!("insert {}", f.title.as_deref().unwrap_or("")), true)?;
         let mut s = self.0.borrow_mut();
         if !s.lists.iter().any(|l| l.id == list) {
@@ -279,14 +362,21 @@ impl TasksApi for FakeTasks {
         let mut t = GTask { id: id.clone(), ..GTask::default() };
         Self::apply(&mut t, f);
         Self::stamp(&mut s, &mut t);
-        s.tasks.insert(id, FTask { t: t.clone(), list: list.into() });
+        s.tasks.insert(id.clone(), FTask { t, list: list.into() });
+        if let Err(e) = Self::put(&mut s, list, &id, at) {
+            s.tasks.remove(&id);
+            return Err(e);
+        }
+        let t = s.tasks[&id].t.clone();
         Self::end(lost, t)
     }
 
     fn patch(&mut self, list: &str, id: &str, f: &Fields) -> Result<GTask, TErr> {
         let lost = self.begin(format!("patch {id} {:?}", f), true)?;
         let mut s = self.0.borrow_mut();
-        let Some(mut t) = s.tasks.get(id).filter(|x| x.list == list).map(|x| x.t.clone()) else { return Err(TErr::NotFound) };
+        let Some(mut t) = s.tasks.get(id).filter(|x| x.list == list).map(|x| x.t.clone()) else {
+            return Err(TErr::NotFound);
+        };
         Self::apply(&mut t, f);
         Self::stamp(&mut s, &mut t);
         s.tasks.get_mut(id).unwrap().t = t.clone();
@@ -296,10 +386,10 @@ impl TasksApi for FakeTasks {
     fn delete(&mut self, list: &str, id: &str) -> Result<(), TErr> {
         let lost = self.begin(format!("delete {id}"), true)?;
         let mut s = self.0.borrow_mut();
-        let Some(mut t) = s.tasks.get(id).filter(|x| x.list == list).map(|x| x.t.clone()) else { return Self::end(lost, ()) };
-        t.deleted = true;
-        Self::stamp(&mut s, &mut t);
-        s.tasks.get_mut(id).unwrap().t = t;
+        if s.tasks.get(id).is_none_or(|x| x.list != list) {
+            return Self::end(lost, ());
+        }
+        Self::delete_with_kids(&mut s, id);
         Self::end(lost, ())
     }
 
@@ -309,11 +399,35 @@ impl TasksApi for FakeTasks {
         if !s.lists.iter().any(|l| l.id == dest) {
             return Err(TErr::NotFound);
         }
-        let Some(mut t) = s.tasks.get(id).filter(|x| x.list == list).map(|x| x.t.clone()) else { return Err(TErr::NotFound) };
+        let Some(mut t) = s.tasks.get(id).filter(|x| x.list == list).map(|x| x.t.clone()) else {
+            return Err(TErr::NotFound);
+        };
         Self::stamp(&mut s, &mut t);
         let f = s.tasks.get_mut(id).unwrap();
-        f.t = t.clone();
+        f.t = t;
         f.list = dest.into();
+        // Its subtasks go along.
+        let kids: Vec<String> = s.tasks.values().filter(|f| f.t.parent.as_deref() == Some(id)).map(|f| f.t.id.clone()).collect();
+        for k in kids {
+            s.tasks.get_mut(&k).unwrap().list = dest.into();
+        }
+        let top = Spot::default();
+        Self::put(&mut s, dest, id, &top)?;
+        let t = s.tasks[id].t.clone();
+        Self::end(lost, t)
+    }
+
+    fn place(&mut self, list: &str, id: &str, at: &Spot) -> Result<GTask, TErr> {
+        let lost = self.begin(format!("place {id} {:?} {:?}", at.parent, at.previous), true)?;
+        let mut s = self.0.borrow_mut();
+        let Some(mut t) = s.tasks.get(id).filter(|x| x.list == list && !x.t.deleted).map(|x| x.t.clone()) else {
+            return Err(TErr::NotFound);
+        };
+        Self::put(&mut s, list, id, at)?;
+        t.parent = s.tasks[id].t.parent.clone();
+        t.position = s.tasks[id].t.position.clone();
+        Self::stamp(&mut s, &mut t);
+        s.tasks.get_mut(id).unwrap().t = t.clone();
         Self::end(lost, t)
     }
 }

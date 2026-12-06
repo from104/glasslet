@@ -725,6 +725,15 @@ fn todo_subtasks_indent_move_star_and_tree_ls() {
     assert_eq!(todo_titles(d, &[]), ["C", "A", "A2", "A1", "B"]);
     assert_eq!(run(d, &["todo", "move", &a2, "--parent", &a, "--no-parent"]).status.code(), Some(2));
     assert_eq!(run(d, &["todo", "move", &a2, "--up", "--down"]).status.code(), Some(2));
+    // agy review #19: --no-parent alone; a place under the same parent is a change.
+    let v = ok(&run(d, &["--json", "todo", "move", &a1, "--top", "--parent", &a]));
+    assert_eq!(v["changed"], true);
+    assert_eq!(todo_titles(d, &[]), ["C", "A", "A1", "A2", "B"]);
+    let v = ok(&run(d, &["--json", "todo", "move", &a1, "--no-parent"]));
+    assert_eq!((v["changed"].clone(), v["item"]["parent"].clone()), (Value::Bool(true), Value::Null));
+    assert_eq!(todo_titles(d, &[]), ["C", "A", "A2", "A1", "B"]);
+    assert_eq!(ok(&run(d, &["--json", "todo", "move", &a1, "--parent", &a]))["item"]["parent"], a.as_str());
+    assert_eq!(todo_titles(d, &[]), ["C", "A", "A2", "A1", "B"]);
     // star / unstar; --sort starred puts the starred top-level task first, with its subtasks under it.
     let v = ok(&run(d, &["--json", "todo", "star", &b[..18]]));
     assert_eq!(v["items"][0]["star"], true);

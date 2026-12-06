@@ -919,7 +919,7 @@ fn mv(ctx: &mut Ctx, args: &[String]) -> CliResult<()> {
 }
 
 /// The options of `todo move` that place a task (the rest of `mv` changes its list or due).
-const PLACE_FLAGS: [&str; 7] = ["--up", "--down", "--top", "--bottom", "--before", "--after", "--parent"];
+const PLACE_FLAGS: [&str; 8] = ["--up", "--down", "--top", "--bottom", "--before", "--after", "--parent", "--no-parent"];
 
 const MOVE_USAGE: &str = "todo move ID (--up|--down|--top|--bottom|--before ID|--after ID) [--parent ID|--no-parent]";
 
@@ -960,6 +960,7 @@ fn place(ctx: &mut Ctx, args: &[String]) -> CliResult<()> {
             Some(p) => Some(ctx.store.resolve_loading(p).map_err(werr)?),
             None => None,
         };
+        let placed = place.is_some();
         match (place, &new) {
             (None, Some(_)) => ctx.store.set_parent(&id, new.as_deref(), Place::Bottom, ctx.now).map_err(werr)?,
             // Back to the top level takes the place right after its old parent.
@@ -969,7 +970,8 @@ fn place(ctx: &mut Ctx, args: &[String]) -> CliResult<()> {
             },
             (Some(pl), _) => ctx.store.set_parent(&id, new.as_deref(), pl, ctx.now).map_err(werr)?,
         }
-        old != new
+        // A place given moves it among its siblings even under the same parent (agy review #19).
+        old != new || placed
     } else if up || down {
         ctx.store.move_step(&id, up, ctx.now).map_err(werr)?
     } else if let Some(pl) = place {

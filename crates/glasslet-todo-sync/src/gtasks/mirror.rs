@@ -431,7 +431,13 @@ impl Run<'_, '_, '_> {
         if block {
             self.r.blocked = Some(format!("Google Tasks deleted {deletes} of {n} mirrored tasks; not moving them to the trash (sync again with --allow-deletes)"));
         }
-        let keys: Vec<String> = self.pairs.tasks.keys().cloned().collect();
+        // Google's top-level items first: one moved to another list takes
+        // its subtasks along, and theirs then follow (agy 2차 #2).
+        let mut keys: Vec<String> = self.pairs.tasks.keys().cloned().collect();
+        keys.sort_by_cached_key(|k| {
+            let g = &self.pairs.tasks[k].g;
+            self.seen.get(g).map(|(_, x)| x.parent.is_some()).or_else(|| self.st.proj.get(k).map(|p| p.gp.is_some())).unwrap_or(false)
+        });
         for key in keys {
             self.pair(&key, &local, block)?;
         }
@@ -472,6 +478,12 @@ impl Run<'_, '_, '_> {
             return Err(Stop::Net("could not read the task lists".into()));
         };
         let ids: BTreeSet<String> = there.iter().map(|l| l.id.clone()).collect();
+        // Never two Glasslet lists in one Google list (agy 2차 #3).
+        let before = self.pairs.lists.len();
+        self.pairs.one_list_each();
+        if self.pairs.lists.len() != before {
+            self.save();
+        }
         self.claim(&there);
         let live: Vec<(String, String)> = self.store.lists.iter().filter(|e| !e.read_only()).map(|e| (e.list.id.clone(), e.list.name.clone())).collect();
         for (id, name) in live {
@@ -668,13 +680,13 @@ impl Run<'_, '_, '_> {
                 let keep = cur.filter(|c| keys.contains(c)).unwrap_or_else(|| keys.iter().max().cloned().unwrap_or_default());
                 for k in keys.iter().filter(|k| **k != keep) {
                     self.pairs.tasks.remove(k);
-                    self.st.proj.remove(k);
+                    self.forget_proj(k);
                 }
             } else {
                 let keep = keys.iter().min().cloned().unwrap_or_default();
                 for k in keys.iter().filter(|k| **k != keep) {
                     self.pairs.tasks.remove(k);
-                    self.st.proj.remove(k);
+                    self.forget_proj(k);
                     let id = task_of(k).to_string();
                     if self.store.get(&id).is_some() {
                         match self.store.delete(&id, self.o.now) {
@@ -731,8 +743,31 @@ impl Run<'_, '_, '_> {
 
     fn drop_pair(&mut self, key: &str, g: &str) {
         self.pairs.drop_item(g, self.o.now);
-        self.st.proj.remove(key);
+        self.forget_proj(key);
         self.save();
+    }
+
+    /// A pair's state goes. When its task leaves the mirror, the task after
+    /// it takes its base as its own (agy 2차 #1): the order pass later in
+    /// this run (or a later run, if this one stops first) then reads that
+    /// task's place against what this task stood after, so a move made on
+    /// either side since is still seen as that side's.
+    fn forget_proj(&mut self, key: &str) {
+        let Some(gone) = self.st.proj.remove(key) else {
+            return;
+        };
+        let id = task_of(key);
+        if self.st.proj.keys().any(|k| task_of(k) == id) {
+            return; // a repeat's other occurrence: the task stays
+        }
+        let Some((parent, prev)) = gone.base else {
+            return;
+        };
+        for p in self.st.proj.values_mut() {
+            if p.base.as_ref().is_some_and(|(bp, bprev)| *bp == parent && bprev.as_deref() == Some(id)) {
+                p.base = Some((parent.clone(), prev.clone()));
+            }
+        }
     }
 
     /// Before `id` (deleted in Google, unchanged here) goes to the trash
@@ -964,9 +999,10 @@ impl Run<'_, '_, '_> {
                 if moved.id != pair.g {
                     self.pairs.drop_item(&pair.g, self.o.now);
                 }
-                tl_now = target.clone();
                 self.moved.insert(target.clone());
                 self.seen.insert(moved.id.clone(), (target.clone(), moved.clone()));
+                self.kids_moved_along(&tl_now, &pair.g, &target)?;
+                tl_now = target.clone();
                 remote = Some(moved);
             }
             let p = self.pairs.tasks.entry(key.to_string()).or_default();
@@ -978,9 +1014,51 @@ impl Run<'_, '_, '_> {
                 pr.g = p.g.clone();
             }
             self.save();
+        } else if pair.l != tl_now {
+            // In the right list already (taken along with its parent, say)
+            // but paired to the old one: the pair follows (agy 2차 #2).
+            self.repair_list(&pair.g, &tl_now);
         }
         let g_id = self.pairs.tasks.get(key).map(|p| p.g.clone()).unwrap_or(pair.g);
         self.fields(key, &tl_now, &g_id, &t, remote.as_ref(), proj)
+    }
+
+    /// Google moves a task's subtasks to another list with it (agy 2차 #2):
+    /// each one known under it is asked for in the new list, and where it
+    /// is there, this run's listing, its pair and its state follow, so its
+    /// own pair neither moves it again (a 404) nor later reads it as gone.
+    fn kids_moved_along(&mut self, from: &str, parent: &str, to: &str) -> Result<(), Stop> {
+        let mut kids: BTreeSet<String> = self.seen.values().filter(|(l, x)| l == from && !x.deleted && x.parent.as_deref() == Some(parent)).map(|(_, x)| x.id.clone()).collect();
+        kids.extend(self.st.proj.values().filter(|p| p.l == from && !p.gone && p.gp.as_deref() == Some(parent)).map(|p| p.g.clone()));
+        for g in kids {
+            let (l, id) = (to.to_string(), g.clone());
+            match self.net.call(false, |a| a.get(&l, &id)) {
+                Ok(x) if !x.deleted => {
+                    self.seen.insert(g.clone(), (to.to_string(), x));
+                    self.repair_list(&g, to);
+                }
+                Ok(_) | Err(CallErr::Item(_)) => {} // still where it was: its own pair moves it
+                Err(CallErr::Stop(s)) => return Err(s),
+            }
+        }
+        Ok(())
+    }
+
+    /// The pairs and state of Google item `g` say it is in list `tl`.
+    fn repair_list(&mut self, g: &str, tl: &str) {
+        let mut changed = false;
+        for p in self.pairs.tasks.values_mut().filter(|p| p.g == g && p.l != tl) {
+            p.l = tl.to_string();
+            p.m += 1;
+            changed = true;
+        }
+        for p in self.st.proj.values_mut().filter(|p| p.g == g && p.l != tl) {
+            p.l = tl.to_string();
+            changed = true;
+        }
+        if changed {
+            self.save();
+        }
     }
 
     /// Three-way per field (base = `proj`).
@@ -1211,7 +1289,7 @@ impl Run<'_, '_, '_> {
                 }
             } else if pr.as_ref().is_some_and(|x| x.gone) {
                 self.pairs.tasks.remove(&k);
-                self.st.proj.remove(&k);
+                self.forget_proj(&k);
                 self.save();
             } else {
                 open.push(k);
@@ -1492,6 +1570,9 @@ impl Run<'_, '_, '_> {
             // As last read: this run's listing, else the places kept.
             let mut under: BTreeSet<(String, String)> = self.seen.values().filter(|(l, x)| l == tl && !x.deleted && x.parent.as_deref() == Some(gk.as_str())).map(|(_, x)| (x.position.clone(), x.id.clone())).collect();
             under.extend(sh.gparent.iter().filter(|(id, gp)| gp.as_deref() == Some(gk.as_str()) && !self.seen.contains_key(&sh.g[*id])).map(|(id, _)| sh.gkey[id].clone()));
+            // Finished ones an incremental listing left out (agy 2차 #4).
+            let known: BTreeSet<String> = under.iter().map(|(_, g)| g.clone()).collect();
+            under.extend(self.st.proj.values().filter(|p| p.l == tl && !p.gone && p.gp.as_deref() == Some(gk.as_str()) && !self.seen.contains_key(&p.g) && !known.contains(&p.g)).map(|p| (p.pos.clone(), p.g.clone())));
             for (_, c) in under.into_iter().rev() {
                 evacuate.push((c, Spot { parent: None, previous: Some(gk.clone()) }));
             }
@@ -1501,15 +1582,18 @@ impl Run<'_, '_, '_> {
             self.moved.insert(tl.to_string());
             self.save();
         }
+        // A subtask Google would not move (a cleared one, say) keeps its
+        // parent where it is: that move would be refused too, so it is not
+        // sent and stays this PC's, tried again next time.
+        let mut stuck: BTreeSet<String> = BTreeSet::new();
         for (g, at) in evacuate {
             let l = tl.to_string();
             let Some(e) = self.call(true, "ordering in Google Tasks", |a| a.place(&l, &g, &at))? else {
+                stuck.extend(at.previous.clone());
                 continue;
             };
             self.r.sent += 1;
-            if let Some(k) = sh.g.iter().find(|(_, x)| **x == g).map(|(id, _)| sh.key[id].clone())
-                && let Some(p) = self.st.proj.get_mut(&k)
-            {
+            for p in self.st.proj.values_mut().filter(|p| p.g == g) {
                 p.gp = e.parent.clone();
                 p.pos = e.position.clone();
             }
@@ -1521,6 +1605,10 @@ impl Run<'_, '_, '_> {
         let mut refused = BTreeSet::new();
         for (id, at) in moves {
             let (l, g) = (tl.to_string(), sh.g[&id].clone());
+            if stuck.contains(&g) {
+                refused.insert(id);
+                continue;
+            }
             let Some(e) = self.call(true, "ordering in Google Tasks", |a| a.place(&l, &g, &at))? else {
                 // Its base stays: next time it is still this PC's move, never pulled back.
                 refused.insert(id);

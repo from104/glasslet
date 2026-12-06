@@ -8,8 +8,9 @@
 //! days. Same key, two items: the smaller item id stays, the other is
 //! dropped (and deleted from Google by the mirror).
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
+use glasslet_todo_core::store::DEFAULT_LIST;
 use serde_json::{Map, Value, json};
 
 /// Drive document name and kind (never a name Todo's or Memo's engine reads).
@@ -40,6 +41,12 @@ pub struct Pairs {
     pub dropped_lists: BTreeMap<String, i64>,
     /// Unknown keys (a newer version's), kept.
     pub extra: Map<String, Value>,
+}
+
+/// Which Glasslet list keeps a Google list two of them were paired to:
+/// the default list, else the smaller id.
+fn list_rank(id: &str) -> (bool, &str) {
+    (id != DEFAULT_LIST, id)
 }
 
 /// The task id of a pair key.
@@ -122,17 +129,29 @@ impl Pairs {
             }
         }
         let when = now;
-        for (k, b) in self.lists.iter().chain(other.lists.iter()) {
-            match out.lists.get(k).cloned() {
+        // A Google list goes with one Glasslet list (`one_list_each`); a
+        // list's own other Google lists are twins: the smaller id stays.
+        // An old pair to a Google list another list has kept is no twin
+        // and never comes back (agy 2차 #3).
+        let all: BTreeSet<(&String, &String)> = self.lists.iter().chain(other.lists.iter()).collect();
+        let mut owner: BTreeMap<&String, &String> = BTreeMap::new();
+        for (k, tl) in &all {
+            let o = owner.entry(*tl).or_insert(*k);
+            if list_rank(k) < list_rank(o) {
+                *o = *k;
+            }
+        }
+        for (k, tl) in all.iter().filter(|(k, tl)| owner[tl] == *k) {
+            match out.lists.get(*k) {
                 None => {
-                    out.lists.insert(k.clone(), b.clone());
+                    out.lists.insert((*k).clone(), (*tl).clone());
                 }
-                Some(a) if a != *b => {
-                    let (win, lose) = if a < *b { (a, b.clone()) } else { (b.clone(), a) };
-                    out.lists.insert(k.clone(), win);
-                    out.dropped_lists.entry(lose).or_insert(when);
+                Some(a) => {
+                    // `all` is in order: the one already in is the smaller.
+                    if a != *tl {
+                        out.dropped_lists.entry((*tl).clone()).or_insert(when);
+                    }
                 }
-                Some(_) => {}
             }
         }
         for (k, b) in self.tasks.iter().chain(other.tasks.iter()) {
@@ -158,6 +177,22 @@ impl Pairs {
         let dl = out.dropped_lists.clone();
         out.lists.retain(|_, l| !dl.contains_key(l));
         out
+    }
+
+    /// One Glasslet list per Google list (agy 2차 #3: two PCs took one
+    /// Google list by name for two Glasslet lists before Drive met). The
+    /// default list keeps it, else the smaller id. The other list is no
+    /// longer paired: the mirror makes it a Google list of its own and its
+    /// tasks' pairs move their items there (nothing is deleted).
+    pub fn one_list_each(&mut self) {
+        let mut keep: BTreeMap<String, String> = BTreeMap::new();
+        for (id, tl) in &self.lists {
+            let k = keep.entry(tl.clone()).or_insert_with(|| id.clone());
+            if list_rank(id) < list_rank(k) {
+                *k = id.clone();
+            }
+        }
+        self.lists.retain(|id, tl| keep.get(tl) == Some(id));
     }
 
     /// Forgets records older than 30 days.
@@ -221,6 +256,35 @@ mod tests {
         assert_eq!(b.merge(&a, 7).tasks["x"].l, "T2");
         assert_eq!(Pairs::parse(&m.to_text()).unwrap().extra["future"], json!(1));
         assert!(Pairs::parse(r#"{"v":2}"#).is_err());
+    }
+
+    #[test]
+    fn one_google_list_stays_with_one_glasslet_list() {
+        let mut a = Pairs::default();
+        a.lists.insert("w1".into(), "T1".into());
+        a.lists.insert("x".into(), "T2".into());
+        let mut b = Pairs::default();
+        b.lists.insert("w0".into(), "T1".into());
+        b.lists.insert(DEFAULT_LIST.into(), "T2".into());
+        let m = a.merge(&b, 7);
+        assert_eq!(m, b.merge(&a, 7));
+        assert_eq!(m, m.merge(&a, 8).merge(&b, 9));
+        assert_eq!(m.lists.len(), 2, "{:?}", m.lists);
+        assert_eq!(m.lists["w0"], "T1");
+        assert_eq!(m.lists[DEFAULT_LIST], "T2");
+        assert!(m.dropped_lists.is_empty(), "the Google lists stay");
+        // The losing list got a Google list of its own: its old pair (still
+        // in a stale copy) never comes back, nor drops the new one.
+        let mut c = Pairs::default();
+        c.lists.insert("w0".into(), "T1".into());
+        c.lists.insert("w1".into(), "T9".into());
+        let mut stale = Pairs::default();
+        stale.lists.insert("w0".into(), "T1".into());
+        stale.lists.insert("w1".into(), "T1".into());
+        let m = c.merge(&stale, 7);
+        assert_eq!(m, stale.merge(&c, 7));
+        assert_eq!((m.lists["w0"].as_str(), m.lists["w1"].as_str()), ("T1", "T9"));
+        assert!(m.dropped_lists.is_empty(), "{:?}", m.dropped_lists);
     }
 
     #[test]

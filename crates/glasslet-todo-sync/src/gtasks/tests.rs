@@ -688,7 +688,11 @@ fn two_pcs_meet_one_item_each_and_twins_are_tidied() {
     assert_eq!(pa, b.pairs());
     let tl = pa.lists["tasks"].clone();
     assert_eq!(live_titles(&g, &tl), ["shared"]);
-    assert_eq!(g.0.borrow().lists.len(), 1, "the empty twin list went");
+    // The empty twin list went. (b also took a's untitled list for a new
+    // Glasslet list: that one now has a Google list of its own, agy 2차 #3.)
+    let there: BTreeSet<String> = g.0.borrow().lists.iter().map(|l| l.id.clone()).collect();
+    assert_eq!(there, pa.lists.values().cloned().collect(), "the empty twin list went");
+    assert_eq!(there.len(), pa.lists.len());
     // The dropped twin's deletion was not read as "the user deleted it".
     assert!(a.store().get(&x).is_some() && b.store().get(&x).is_some());
     // Both get the same new Google item: one task.
@@ -1281,4 +1285,182 @@ fn a_subtask_reopened_in_google_under_a_finished_parent_reopens_it_on_both_sides
     pc.ok(&d, &g, NOW + 3 * MIN);
     assert!(!g.task(&pc.g(&p)).completed, "the parent opened in Google too");
     still(&pc, &d, &g, NOW + 4 * MIN);
+}
+
+#[test]
+fn a_task_moved_here_after_a_deleted_sibling_is_not_pulled_back() {
+    // agy 2차 #1: [x, y, a, b, c]; here b is deleted and c goes after x.
+    let (d, g, pc) = (Fake::new(), FakeTasks::new(), Pc::new());
+    let c = pc.add(None, "c", None);
+    let b = pc.add(None, "b", None);
+    pc.add(None, "a", None);
+    pc.add(None, "y", None);
+    let x = pc.add(None, "x", None);
+    pc.ok(&d, &g, NOW);
+    let tl = pc.tl();
+    still(&pc, &d, &g, NOW + MIN);
+    pc.store().delete(&b, NOW + 2 * MIN).unwrap();
+    pc.store().set_parent(&c, None, glasslet_todo_core::Place::After(x.clone()), NOW + 2 * MIN).unwrap();
+    let r = pc.ok(&d, &g, NOW + 2 * MIN);
+    assert_eq!(r.placed_here, 0, "{r:?}");
+    assert_eq!(here_outline(&pc, "tasks"), ["x", "c", "y", "a"]);
+    assert_eq!(g.outline(&tl), here_outline(&pc, "tasks"));
+    still(&pc, &d, &g, NOW + 3 * MIN);
+}
+
+#[test]
+fn a_task_moved_in_google_after_a_sibling_deleted_there_comes_here() {
+    // agy 2차 #1, the other side: in Google b is deleted and c goes after x.
+    let (d, g, pc) = (Fake::new(), FakeTasks::new(), Pc::new());
+    let c = pc.add(None, "c", None);
+    let b = pc.add(None, "b", None);
+    pc.add(None, "a", None);
+    pc.add(None, "y", None);
+    let x = pc.add(None, "x", None);
+    pc.ok(&d, &g, NOW);
+    let tl = pc.tl();
+    still(&pc, &d, &g, NOW + MIN);
+    g.user_delete(&pc.g(&b));
+    g.user_place(&pc.g(&c), None, Some(&pc.g(&x)));
+    pc.ok(&d, &g, NOW + 2 * MIN);
+    assert!(pc.store().get(&b).is_none());
+    assert_eq!(here_outline(&pc, "tasks"), ["x", "c", "y", "a"]);
+    assert_eq!(g.outline(&tl), here_outline(&pc, "tasks"));
+    still(&pc, &d, &g, NOW + 3 * MIN);
+}
+
+#[test]
+fn a_parent_moved_to_another_list_here_takes_its_subtasks_in_either_key_order() {
+    // agy 2차 #2: Google moves the subtasks along with the parent.
+    for child_first in [false, true] {
+        let (d, g, pc) = (Fake::new(), FakeTasks::new(), Pc::new());
+        let (x, y) = (pc.add(None, "x", None), pc.add(None, "y", None));
+        let (lo, hi) = if x < y { (x, y) } else { (y, x) };
+        let (p, c) = if child_first { (hi, lo) } else { (lo, hi) };
+        for (id, t) in [(&p, "p"), (&c, "c")] {
+            pc.store().edit(id, &Change { title: Some(t.into()), ..Change::default() }, NOW).unwrap();
+        }
+        pc.store().set_parent(&c, Some(&p), glasslet_todo_core::Place::Bottom, NOW).unwrap();
+        pc.add(None, "k", None);
+        let w = pc.store().list_add("work", None, NOW).unwrap();
+        pc.ok(&d, &g, NOW);
+        let tw = pc.pairs().lists[&w].clone();
+        still(&pc, &d, &g, NOW + MIN);
+        pc.store().move_to(&p, &w, NOW + 2 * MIN).unwrap();
+        let r = pc.ok(&d, &g, NOW + 2 * MIN);
+        assert!(r.errors.is_empty(), "{child_first}: {r:?}");
+        assert_eq!(pc.pairs().tasks[&c].l, tw, "{child_first}");
+        assert_eq!(here_outline(&pc, &w), ["p", "  c"], "{child_first}");
+        assert_eq!(g.outline(&tw), here_outline(&pc, &w), "{child_first}");
+        // A day on (a whole listing): the subtask is still there on both sides.
+        pc.ok(&d, &g, NOW + DAY_MS + 3 * MIN);
+        assert_eq!(here_outline(&pc, &w), ["p", "  c"], "{child_first}");
+        assert_eq!(g.outline(&tw), here_outline(&pc, &w), "{child_first}");
+        still(&pc, &d, &g, NOW + DAY_MS + 4 * MIN);
+    }
+}
+
+#[test]
+fn a_finished_subtask_left_out_of_an_incremental_listing_still_goes_first() {
+    // agy 2차 #4: b's finished subtask is not in this run's listing.
+    let (d, g, pc) = (Fake::new(), FakeTasks::new(), Pc::new());
+    let b = pc.add(None, "b", None);
+    let a = pc.add(None, "a", None);
+    pc.ok(&d, &g, NOW);
+    let tl = pc.tl();
+    // A finished subtask (made in Google: a task finished here is sent at the top level).
+    let gb1 = g.user_add_under(&tl, &pc.g(&b), "b1");
+    g.user_edit(&gb1, |t| t.completed = true);
+    pc.ok(&d, &g, NOW + MIN / 2);
+    // A later edit moves the listing's cursor past the subtask.
+    g.user_edit(&pc.g(&a), |t| t.notes = "later".into());
+    pc.ok(&d, &g, NOW + MIN * 3 / 4);
+    still(&pc, &d, &g, NOW + MIN);
+    assert!(pc.store().set_parent(&b, Some(&a), glasslet_todo_core::Place::Bottom, NOW + 2 * MIN).is_ok());
+    let n = g.0.borrow().log.len();
+    eprintln!("B1 {:?}", g.task(&gb1));
+    let r = pc.ok(&d, &g, NOW + 2 * MIN);
+    eprintln!("LOG {:?}", &g.0.borrow().log[n..]);
+    assert!(r.errors.is_empty(), "{r:?}");
+    assert_eq!(here_outline(&pc, "tasks"), ["a", "  b"]);
+    assert_eq!(g.outline(&tl), here_outline(&pc, "tasks"));
+    assert_eq!(g.task(&pc.g(&b)).parent.as_deref(), Some(pc.g(&a).as_str()));
+    still(&pc, &d, &g, NOW + 3 * MIN);
+}
+
+#[test]
+fn a_subtask_google_will_not_move_keeps_its_parent_s_move_for_later() {
+    // agy 2차 #4: a subtask Google refuses to move (a cleared one, say).
+    let (d, g, pc) = (Fake::new(), FakeTasks::new(), Pc::new());
+    let b = pc.add(None, "b", None);
+    let a = pc.add(None, "a", None);
+    pc.ok(&d, &g, NOW);
+    let tl = pc.tl();
+    // A finished subtask (made in Google: a task finished here is sent at the top level).
+    let gb1 = g.user_add_under(&tl, &pc.g(&b), "b1");
+    g.user_edit(&gb1, |t| t.completed = true);
+    pc.ok(&d, &g, NOW + MIN / 2);
+    // A later edit moves the listing's cursor past the subtask.
+    g.user_edit(&pc.g(&a), |t| t.notes = "later".into());
+    pc.ok(&d, &g, NOW + MIN * 3 / 4);
+    g.user_clear_completed(&tl);
+    g.0.borrow_mut().refuse_place.insert(gb1);
+    pc.ok(&d, &g, NOW + MIN);
+    still(&pc, &d, &g, NOW + 2 * MIN);
+    pc.store().set_parent(&b, Some(&a), glasslet_todo_core::Place::Bottom, NOW + 3 * MIN).unwrap();
+    let w = g.writes();
+    let r = pc.mirror(&d, &g, NOW + 3 * MIN);
+    assert_eq!(g.writes() - w, 1, "only the subtask's move is tried: {r:?}");
+    assert!(!r.errors.is_empty());
+    assert_eq!(here_outline(&pc, "tasks"), ["a", "  b"], "this PC's move stays");
+    // Google takes it later: the parent's move is sent then.
+    g.0.borrow_mut().refuse_place.clear();
+    let r = pc.ok(&d, &g, NOW + 4 * MIN);
+    assert!(r.errors.is_empty(), "{r:?}");
+    assert_eq!(g.task(&pc.g(&b)).parent.as_deref(), Some(pc.g(&a).as_str()));
+    assert_eq!(here_outline(&pc, "tasks"), ["a", "  b"]);
+}
+
+#[test]
+fn two_pcs_that_took_one_google_list_for_two_glasslet_lists_part_them() {
+    // agy 2차 #3: each PC had its own "Work" (two ids) and took Google's
+    // "Work" by name before Drive met. One keeps it; the other gets a new
+    // Google list of its own, and its tasks move there. Nothing is lost.
+    let (d, g) = (Fake::new(), FakeTasks::new());
+    g.user_list("My Tasks");
+    let gw = g.user_list("Work");
+    g.user_add(&gw, "from google", None);
+    let (mut pc1, mut pc2) = (Pc::new(), Pc::new());
+    let w1 = pc1.store().list_add("Work", None, NOW).unwrap();
+    pc1.add(Some(&w1), "one", None);
+    let w2 = pc2.store().list_add("Work", None, NOW).unwrap();
+    pc2.add(Some(&w2), "two", None);
+    assert_ne!(w1, w2);
+    pc1.ok(&d, &g, NOW);
+    pc2.ok(&Fake::new(), &g, NOW);
+    assert_eq!((pc1.pairs().lists[&w1].clone(), pc2.pairs().lists[&w2].clone()), (gw.clone(), gw.clone()));
+    for i in 1..6 {
+        pc1.sync(&d, &g, NOW + i * MIN);
+        pc2.sync(&d, &g, NOW + i * MIN);
+    }
+    pc1.drive(&d, NOW + 6 * MIN);
+    let want: BTreeSet<String> = ["one", "two", "from google"].map(String::from).into();
+    for pc in [&pc1, &pc2] {
+        let p = pc.pairs();
+        let tls: BTreeSet<&String> = p.lists.values().collect();
+        assert_eq!(tls.len(), p.lists.len(), "one Glasslet list per Google list: {:?}", p.lists);
+        assert!(p.lists.contains_key(&w1) && p.lists.contains_key(&w2), "{:?}", p.lists);
+        assert_eq!(pc.open_titles(), want);
+    }
+    let lists: Vec<String> = g.0.borrow().lists.iter().map(|l| l.id.clone()).collect();
+    let mut live: Vec<String> = lists.iter().flat_map(|l| live_titles(&g, l)).collect();
+    live.sort();
+    assert_eq!(live, ["from google", "one", "two"], "each task once in Google");
+    // Each Glasslet list's tasks are in its own Google list.
+    let p = pc1.pairs();
+    let s = pc1.store();
+    for (li, _, t) in s.all_tasks() {
+        assert_eq!(g.list_of(&p.tasks[&t.id].g), p.lists[&s.lists[li].list.id], "{}", t.title);
+    }
+    still(&pc1, &d, &g, NOW + 10 * MIN);
 }

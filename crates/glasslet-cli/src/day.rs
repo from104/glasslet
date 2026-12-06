@@ -41,7 +41,7 @@ Usage:
   day open ID[@OCC]                                show it in Glasslet Day
   day fullscreen [on|off]                          Glasslet Day full screen (no word: flip)
   day ui KEY                                       Press a key in the window: d w m x a t j/n k/p
-                                                   c (new event card) q b i l h r s g ? + - =
+                                                   c (new event card) q b i l h r s g z backspace ? + - =
   day ui card ID|new                               An event's details card, or the quick-create card
   day cal ls | cal add NAME [--tint T] | cal rename C NAME | cal tint C T | cal default C | cal rm C
   day import FILE.ics|- [--cal C] [--dry-run]      VEVENTs (IANA time zones)

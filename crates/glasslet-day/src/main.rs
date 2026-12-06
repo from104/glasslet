@@ -2073,8 +2073,8 @@ fn inbox(app: &Shared) {
 
 /// What `glasslet-cli day ui` may press (GCAL-PARITY: every action has a
 /// CLI way). Not the trash, undo or quitting: those have their own commands.
-const UI_KEYS: [&str; 29] = [
-    "d", "w", "m", "x", "a", "t", "j", "n", "k", "p", "c", "q", "b", "i", "l", "h", "r", "s", "g", "?", "+", "-", "=", "help", "settings", "sync", "search", "drag-cancel", "unselect",
+const UI_KEYS: [&str; 31] = [
+    "z", "backspace", "d", "w", "m", "x", "a", "t", "j", "n", "k", "p", "c", "q", "b", "i", "l", "h", "r", "s", "g", "?", "+", "-", "=", "help", "settings", "sync", "search", "drag-cancel", "unselect",
 ];
 
 fn args_command(args: &[String]) -> String {

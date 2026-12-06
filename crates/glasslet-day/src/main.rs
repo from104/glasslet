@@ -2832,10 +2832,10 @@ fn main() -> Result<(), slint::PlatformError> {
         slide_seq: 0,
     }));
     wire(&app);
-    // A full screen the window manager starts at once still saves this.
-    if let Some(sz) = size {
-        app.borrow().fullscreen.seed((sz, pos));
-    }
+    // A full screen the window manager starts at once still saves this;
+    // the first run seeds app.slint's preferred size, never the screen's
+    // (agy 2차 #11).
+    app.borrow().fullscreen.seed((size.unwrap_or((760, 580)), pos));
     // Day's reminders are current from the start (§18).
     let _ = glasslet_day_core::reminders::sync(&roots, now_ms());
     {

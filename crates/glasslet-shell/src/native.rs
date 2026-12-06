@@ -280,7 +280,9 @@ impl Fullscreen {
     /// Enters or leaves full screen. Entering keeps the normal geometry.
     pub fn set(&self, w: &slint::Window, on: bool) {
         let mut t = self.track.get();
-        t.ask(on, w.is_fullscreen(), crate::window::geometry(w), screen(w), crate::time::now_ms());
+        // No window yet: no size to keep (Track keeps the seed, agy 2차 #10).
+        let g = if exists(w) { crate::window::geometry(w) } else { ((0, 0), None) };
+        t.ask(on, w.is_fullscreen(), g, screen(w), crate::time::now_ms());
         self.track.set(t);
         w.set_fullscreen(on);
     }

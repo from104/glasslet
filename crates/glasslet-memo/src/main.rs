@@ -325,6 +325,10 @@ fn open_memo(app: &Shared, path: &str, focus: bool) {
     if focus {
         bring_to_front(ui.window());
         ready_to_type(&ui);
+    } else if !was {
+        // Brought back at start: its keys (Ctrl+N, Ctrl+E…) work without a
+        // click first. Nothing is edited until the user asks.
+        ui.invoke_focus_keys();
     }
     refresh_reminds(app, idx);
 }

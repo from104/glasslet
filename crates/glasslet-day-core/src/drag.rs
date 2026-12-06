@@ -6,6 +6,7 @@
 
 use crate::event::Moment;
 use crate::time::Wall;
+use glasslet_cal_core::Date;
 
 /// A press that moves less than this (px, either way) is a click: a shaking
 /// hand or foot is not a drag (Memo `b4ae6dd`).
@@ -62,8 +63,66 @@ impl Grid {
         if y < self.body_top || self.hour_h <= 0.0 {
             return Spot::Band { col };
         }
-        let min = ((y - self.body_top + self.scroll) / self.hour_h * 60.0).floor() as i64;
-        Spot::Time { col, min: min.clamp(0, DAY - 1) }
+        Spot::Time { col, min: self.minute(y) }
+    }
+
+    /// The minute at `y` (0..1440; above the hours: the first one there).
+    fn minute(&self, y: f32) -> i64 {
+        if self.hour_h <= 0.0 {
+            return 0;
+        }
+        (((y - self.body_top + self.scroll) / self.hour_h * 60.0).floor() as i64).clamp(0, DAY - 1)
+    }
+
+    /// Where a drag that began at `from` is now: one that began in the
+    /// hours stays in them (above them is their top, so a new range or a
+    /// length is never lost, and a timed event never jumps back), one that
+    /// began in the band stays in it. The band ↔ hours change is the next
+    /// step (GCAL-PARITY B.2 M8).
+    pub fn spot_like(&self, from: Spot, x: f32, y: f32) -> Spot {
+        let col = self.col(x);
+        match from {
+            Spot::Band { .. } => Spot::Band { col },
+            Spot::Time { .. } => Spot::Time { col, min: self.minute(y) },
+        }
+    }
+}
+
+/// The days a band bar covers, as shown (local walls; an end at midnight
+/// does not cover that day; all-day ends are exclusive).
+pub fn covered_days(start: Moment, end: Moment) -> (Date, Date) {
+    match (start, end) {
+        (Moment::Day(a), Moment::Day(b)) => (a, b.add_days(-1).max(a)),
+        (s, Moment::At(e)) => {
+            let a = s.date();
+            let last = if e.h == 0 && e.m == 0 && e.s == 0 { e.date.add_days(-1) } else { e.date };
+            (a, last.max(a))
+        }
+        (s, e) => (s.date(), e.date().max(s.date())),
+    }
+}
+
+/// A bar from `first` to `last` in a band of `n` days from `from`: its
+/// column and span, cut at the band's ends; None when it is not in it.
+pub fn band_cols(first: Date, last: Date, from: Date, n: i64) -> Option<(i64, i64)> {
+    let c0 = (first.days() - from.days()).max(0);
+    let c1 = (last.days() - from.days()).min(n - 1);
+    (c0 <= c1).then_some((c0, c1 - c0 + 1))
+}
+
+/// A stored time moved the way its shown time moved (`shown` → `to`):
+/// the grid shows events in local time, the event keeps its own zone, so
+/// the drag's change (days, or seconds) is applied, never the local wall.
+pub fn retime(stored: Moment, shown: Moment, to: Moment) -> Moment {
+    match (stored, shown, to) {
+        (Moment::At(w), Moment::At(a), Moment::At(b)) => Moment::At(w.add_secs(b.secs() - a.secs())),
+        (m, a, b) => {
+            let days = b.date().days() - a.date().days();
+            match m {
+                Moment::Day(d) => Moment::Day(d.add_days(days)),
+                Moment::At(w) => Moment::At(w.add_secs(days * DAY * 60)),
+            }
+        }
     }
 }
 
@@ -153,7 +212,6 @@ pub fn resized(start: Moment, end: Moment, from: Spot, to: Spot) -> Option<Momen
 #[cfg(test)]
 mod tests {
     use super::*;
-    use glasslet_cal_core::Date;
 
     fn d(n: u8) -> Date {
         Date::new(2026, 12, n).unwrap()
@@ -199,6 +257,51 @@ mod tests {
         assert_eq!(create_range(600, 600), (600, 615), "at least 15 minutes");
         assert_eq!(create_range(1430, 1500), (1425, 1440), "ends at midnight");
         assert_eq!(create_range(-20, 10), (0, 15), "starts at 0");
+        // The slot under the pointer is in (agy #12 checked): the first
+        // pixel row of 11:00 is the 11:00–11:15 slot, like the next row.
+        assert_eq!(create_range(600, 660), (600, 675));
+    }
+
+    #[test]
+    fn a_drag_stays_where_it_began() {
+        // From the hours up into the band: their top, not the band (agy #2).
+        let from = Spot::Time { col: 1, min: 480 };
+        assert_eq!(G.spot_like(from, 150.0, 10.0), Spot::Time { col: 1, min: 0 });
+        let g = Grid { scroll: 48.0 * 7.0, ..G };
+        assert_eq!(g.spot_like(from, 150.0, 10.0), Spot::Time { col: 1, min: 7 * 60 - 88 });
+        assert_eq!(G.spot_like(from, 250.0, 80.0 + 48.0 * 10.0), Spot::Time { col: 2, min: 600 });
+        // From the band down into the hours: still the band.
+        assert_eq!(G.spot_like(Spot::Band { col: 0 }, 350.0, 500.0), Spot::Band { col: 3 });
+        // So a create still has a range and a resize still a length.
+        let to = G.spot_like(from, 150.0, 10.0);
+        let Spot::Time { min, .. } = to else { panic!() };
+        assert_eq!(create_range(480, min), (0, 495));
+        assert_eq!(resized(at(10, 8, 0), at(10, 9, 0), from, to), Some(at(10, 8, 15)));
+        assert_eq!(moved(at(10, 8, 0), at(10, 9, 0), from, to), Some((at(10, 0, 0), at(10, 1, 0))));
+    }
+
+    #[test]
+    fn band_bars_are_cut_at_the_band() {
+        assert_eq!(covered_days(Moment::Day(d(10)), Moment::Day(d(15))), (d(10), d(14)));
+        assert_eq!(covered_days(at(10, 22, 0), at(11, 2, 0)), (d(10), d(11)));
+        assert_eq!(covered_days(at(10, 22, 0), at(11, 0, 0)), (d(10), d(10)), "midnight is not the next day");
+        // A week from the 13th: a 5-day bar from the 11th starts at 0, 3 long.
+        assert_eq!(band_cols(d(11), d(15), d(13), 7), Some((0, 3)));
+        // One past Saturday is cut at the last column.
+        assert_eq!(band_cols(d(17), d(21), d(13), 7), Some((4, 3)));
+        assert_eq!(band_cols(d(1), d(2), d(13), 7), None);
+    }
+
+    #[test]
+    fn retime_moves_the_stored_time_by_the_shown_change() {
+        // Stored 01:00 in New York, shown 15:00 here; dragged to 13:00 here.
+        let stored = at(10, 1, 0);
+        assert_eq!(retime(stored, at(10, 15, 0), at(10, 13, 0)), at(9, 23, 0));
+        assert_eq!(retime(stored, at(10, 15, 0), at(11, 15, 30)), at(11, 1, 30));
+        // All-day: days.
+        assert_eq!(retime(Moment::Day(d(10)), Moment::Day(d(10)), Moment::Day(d(12))), Moment::Day(d(12)));
+        // A timed one in the band: days, time kept.
+        assert_eq!(retime(stored, at(10, 15, 0), at(12, 15, 0)), at(12, 1, 0));
     }
 
     #[test]

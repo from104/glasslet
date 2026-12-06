@@ -885,16 +885,7 @@ fn open(ctx: &Ctx, args: &[String]) -> CliResult<()> {
     Ok(())
 }
 
-/// The words `fullscreen` takes, as `glasslet_shell::native::on_off` reads
-/// them; that module needs the shell's `window` feature, which the CLI leaves
-/// off, so `cargo build -p glasslet-cli` alone failed.
-fn on_off(word: &str) -> Option<bool> {
-    match word {
-        "on" | "true" | "1" => Some(true),
-        "off" | "false" | "0" => Some(false),
-        _ => None,
-    }
-}
+use glasslet_shell::fullscreen::on_off;
 
 /// `day fullscreen [on|off]`, `todo fullscreen [on|off]`: the app's
 /// `--fullscreen` start, which a running app takes through its inbox.
@@ -909,6 +900,7 @@ pub(crate) fn fullscreen(opts: &GlobalOpts, app: &str, args: &[String]) -> CliRe
     no_more(args.get(1..).unwrap_or(&[]))?;
     let mut cmd = std::process::Command::new(glasslet_shell::reminders::app_exe(app));
     cmd.args(["--fullscreen", word.unwrap_or("toggle")]);
+    scratch_env(opts, &mut cmd);
     if cmd.spawn().is_err() {
         return Err(CliError::err(format!("could not start glasslet-{app}")));
     }
@@ -916,19 +908,28 @@ pub(crate) fn fullscreen(opts: &GlobalOpts, app: &str, args: &[String]) -> CliRe
     Ok(())
 }
 
+/// `--config-dir` reaches the app it starts (its `data/` and `state/`, so
+/// its instance and inbox, follow from it as in `glasslet_shell::paths`):
+/// a test run talks to the test window, never to the real one.
+fn scratch_env(opts: &GlobalOpts, cmd: &mut std::process::Command) {
+    if let Some(d) = &opts.config_dir {
+        cmd.env("GLASSLET_CONFIG_DIR", d);
+    }
+}
+
 /// `day ui KEY` / `day ui card ID|new`: what the keys and the mouse do,
 /// sent to the running window (it starts if needed). GCAL-PARITY B.
 fn ui(opts: &GlobalOpts, args: &[String]) -> CliResult<()> {
-    const KEYS: [&str; 29] = ["d", "w", "m", "x", "a", "t", "j", "n", "k", "p", "c", "q", "b", "i", "l", "h", "r", "s", "g", "?", "+", "-", "=", "help", "settings", "sync", "search", "drag-cancel", "unselect"];
     let usage = || CliError::usage("day ui KEY | day ui card ID|new");
     let (flag, word) = match args.first().map(String::as_str) {
         Some("card") => ("--card", args.get(1).cloned().unwrap_or_else(|| "new".into())),
-        Some(k) if KEYS.contains(&k.to_lowercase().as_str()) => ("--key", k.to_lowercase()),
+        Some(k) if glasslet_day_core::UI_KEYS.contains(&k.to_lowercase().as_str()) => ("--key", k.to_lowercase()),
         _ => return Err(usage()),
     };
     no_more(args.get(if flag == "--card" { 2 } else { 1 }..).unwrap_or(&[]))?;
     let mut cmd = std::process::Command::new(glasslet_shell::reminders::app_exe("day"));
     cmd.args([flag, "--", &word]);
+    scratch_env(opts, &mut cmd);
     if cmd.spawn().is_err() {
         return Err(CliError::err("could not start glasslet-day"));
     }

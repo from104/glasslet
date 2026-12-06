@@ -185,3 +185,73 @@ fn drop_maths() {
     // After the last subtask, no sideways move: stays in A.
     assert_eq!(drop_target(&rows, "B", 3, 0.0), Some((Some("A".into()), Place::After("a2".into()))));
 }
+
+// ------------------------------------------------- agy review (2026-12-06)
+
+#[test]
+fn a_first_subtask_never_numbers_the_whole_list_again() {
+    // #10: keys are compared among siblings; a first subtask's key may equal a top-level key.
+    let (_t, mut s) = tmp();
+    let a = add(&mut s, "a", None);
+    let b = add(&mut s, "b", None);
+    let before: Vec<String> = [&a, &b].iter().map(|i| s.get(i).unwrap().order.clone()).collect();
+    add(&mut s, "a1", Some(&a));
+    add(&mut s, "b1", Some(&b));
+    let s = s;
+    let after: Vec<String> = [&a, &b].iter().map(|i| s.get(i).unwrap().order.clone()).collect();
+    assert_eq!(before, after, "top-level keys untouched");
+    assert_eq!(shown(&s), names(&[("b", false), ("b1", true), ("a", false), ("a1", true)]));
+}
+
+#[test]
+fn purging_a_live_parent_purges_its_subtasks_and_records_them() {
+    // #9: none left in the trash unrecorded.
+    let (t, mut s) = tmp();
+    let p = add(&mut s, "p", None);
+    let c1 = add(&mut s, "c1", Some(&p));
+    let c2 = add(&mut s, "c2", Some(&p));
+    s.purge(&p, NOW).unwrap();
+    let s = reload(&t);
+    assert!(s.trash.is_empty(), "{:?}", s.trash.iter().map(|x| &x.task.title).collect::<Vec<_>>());
+    let purged = crate::store::read_purged(&Roots::under(&t.0));
+    for id in [&p, &c1, &c2] {
+        assert!(purged.contains_key(id.as_str()), "{id} recorded");
+    }
+}
+
+#[test]
+fn a_finished_task_takes_no_subtasks_and_a_reopened_subtask_reopens_its_parent() {
+    // #13
+    let (_t, mut s) = tmp();
+    let p = add(&mut s, "p", None);
+    let c = add(&mut s, "c", Some(&p));
+    let q = add(&mut s, "q", None);
+    s.done(&p, Expect::Any, NOW).unwrap();
+    assert!(s.get(&c).unwrap().done, "cascade");
+    assert!(s.create(None, NewTask { title: "x".into(), parent: Some(p.clone()), ..NewTask::default() }, NOW).is_err());
+    assert!(s.set_parent(&q, Some(&p), Place::Bottom, NOW).is_err());
+    assert!(s.undone(&c, Expect::Any, NOW).unwrap());
+    assert!(!s.get(&p).unwrap().done, "the parent opens too");
+    assert_eq!(s.parent_of(&c).as_deref(), Some(p.as_str()));
+    assert_eq!(shown(&s), names(&[("q", false), ("p", false), ("c", true)]));
+}
+
+#[test]
+fn recent_sorts_by_instant_not_by_text() {
+    // #18: 09:00-05:00 is 14:00 UTC, newer than 12:00+00:00.
+    let mk = |id: &str, created: &str| Task { id: id.into(), created: created.into(), ..Task::default() };
+    let newer = mk("A", "2026-12-06T09:00:00-05:00");
+    let older = mk("B", "2026-12-06T12:00:00+00:00");
+    assert_eq!(Sort::Recent.cmp(&newer, &older), std::cmp::Ordering::Less, "newest first");
+}
+
+#[test]
+fn a_list_with_a_given_id_and_the_default_list_with_a_name() {
+    let (_t, mut s) = tmp();
+    assert_eq!(s.list_add_with_id("GL1", "Work", NOW).unwrap(), "GL1");
+    assert!(s.list(crate::store::DEFAULT_LIST).is_none(), "the default list stays unmade");
+    assert!(s.list_add_with_id("GL1", "Again", NOW).is_err());
+    s.list_add_with_id(crate::store::DEFAULT_LIST, "My Tasks", NOW).unwrap();
+    assert_eq!(s.list(crate::store::DEFAULT_LIST).unwrap().name, "My Tasks");
+    assert_ne!(s.default_name, "My Tasks", "the name for later is not changed");
+}

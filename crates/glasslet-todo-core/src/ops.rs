@@ -182,7 +182,11 @@ impl Store {
         let parent = match new.parent.as_deref() {
             Some(p) => {
                 let p = self.resolve_loading(p)?;
-                let Some((pli, At::Open(_))) = self.find(&p) else { return Err(WriteError::Usage(format!("{p} is not an open task"))) };
+                let Some((pli, At::Open(pi))) = self.find(&p) else { return Err(WriteError::Usage(format!("{p} is not an open task"))) };
+                // Finished but still in the list file (< 7 days): not open (agy review #13).
+                if self.lists[pli].list.items[pi].done {
+                    return Err(WriteError::Usage(format!("{p} is not an open task")));
+                }
                 let pl = self.lists[pli].list.id.clone();
                 if let Some(q) = &list
                     && self.find_list(q).is_none_or(|l| l.id != pl)
@@ -388,7 +392,12 @@ impl Store {
         let id = self.resolve_loading(id)?;
         let Some((li, _)) = self.find(&id) else { return Err(WriteError::NotFound(id)) };
         self.ensure_done(li);
-        self.write(now, &[], |s, tx| {
+        self.write(now, &[], |s, tx| s.undone_in(&id, expect, now, tx))
+    }
+
+    fn undone_in(&mut self, id: &str, expect: Expect, now: i64, tx: &mut Tx) -> Result<bool, WriteError> {
+        let (id, s) = (id.to_string(), self);
+        {
             // Moved to another list meanwhile: that list's .done.json too,
             // read before the index is taken (reading can drop a duplicate).
             if let Some((li, _)) = s.find(&id) {
@@ -400,6 +409,7 @@ impl Store {
             let stamp = s.stamp(now);
             let t = s.task(li, at).cloned().ok_or_else(|| WriteError::NotFound(id.clone()))?;
             if t.done && expect.fits(t.due) {
+                let t_parent = t.parent.clone();
                 let mut t = t;
                 t.done = false;
                 t.undone_at = Some(stamp.clone());
@@ -420,6 +430,14 @@ impl Store {
                         tx.touch(Key::Done(lid));
                     }
                     At::History(_) => {}
+                }
+                // A subtask opened again opens its finished parent too (as
+                // Google Tasks does): an open subtask never hangs under a
+                // finished task (agy review #13).
+                if let Some(p) = t_parent
+                    && s.get(&p).is_some_and(|pt| pt.done && pt.parent.is_none())
+                {
+                    s.undone_in(&p, Expect::Any, now, tx)?;
                 }
                 return Ok(true);
             }
@@ -453,7 +471,7 @@ impl Store {
             tx.touch(Key::Done(lid.clone()));
             tx.no_migrate.insert(lid);
             Ok(true)
-        })
+        }
     }
 
     /// A repeat's open occurrence moves to the next without history.
@@ -689,8 +707,17 @@ impl Store {
         }
         let id = full;
         self.write(now, &[&id], |s, tx| {
+            // Its subtasks go for good with it, as `delete` takes them to
+            // the trash with it (agy review #9): none left in the trash
+            // unrecorded in purged.json.
+            let kids: Vec<String> = match s.find(&id) {
+                Some((li, At::Open(_))) => crate::tree::sibling_keys(&s.lists[li].list, Some(&id), false).into_iter().map(|x| x.0).collect(),
+                _ => Vec::new(),
+            };
+            let start = tx.trash_put.len();
             s.delete_in(&id, now, tx)?;
-            tx.trash_put.pop();
+            tx.trash_put.truncate(start);
+            tx.purged.extend(kids);
             tx.purged.push(id.clone());
             Ok(())
         })?;
@@ -761,6 +788,36 @@ impl Store {
 
     /// Makes a list (with a tint not used yet when none is given); returns its id.
     pub fn list_add(&mut self, name: &str, tint: Option<&str>, now: i64) -> Result<String, WriteError> {
+        self.list_add_as(None, name, tint, now)
+    }
+
+    /// [`Store::list_add`] with a given id (a sync that must make the same
+    /// list on every PC). The default list's id makes the default list,
+    /// with this name, and no other list. Fails when the id is taken.
+    pub fn list_add_with_id(&mut self, id: &str, name: &str, now: i64) -> Result<String, WriteError> {
+        if !crate::merge::valid_task_id(id) {
+            return Err(WriteError::Usage(format!("not a list id: {id}")));
+        }
+        if self.list_index(id).is_some() || self.trash_lists.iter().any(|t| t.id == id) {
+            return Err(WriteError::Usage(format!("list {id} is there already")));
+        }
+        if id == DEFAULT_LIST {
+            let name = name.trim();
+            if name.is_empty() {
+                return Err(WriteError::Usage("a list needs a name".into()));
+            }
+            let old = std::mem::replace(&mut self.default_name, name.to_string());
+            let r = self.write(now, &[], |s, tx| {
+                s.default_list(now, tx);
+                Ok(DEFAULT_LIST.to_string())
+            });
+            self.default_name = old;
+            return r;
+        }
+        self.list_add_as(Some(id.to_string()), name, None, now)
+    }
+
+    fn list_add_as(&mut self, id: Option<String>, name: &str, tint: Option<&str>, now: i64) -> Result<String, WriteError> {
         let name = name.trim().to_string();
         if name.is_empty() {
             return Err(WriteError::Usage("a list needs a name".into()));
@@ -770,13 +827,16 @@ impl Store {
             None => None,
         };
         self.write(now, &[], |s, tx| {
-            s.default_list(now, tx);
+            // A list from a sync leaves the default list unmade.
+            if id.is_none() {
+                s.default_list(now, tx);
+            }
             let tint = tint.unwrap_or_else(|| {
                 let used: Vec<&str> = s.lists.iter().map(|e| e.list.tint.as_str()).collect();
                 glasslet_shell::tint::TINTS.iter().find(|t| !used.contains(t)).unwrap_or(&"forest").to_string()
             });
             let last = s.lists.iter().map(|e| e.list.order.as_str()).filter(|k| order::valid(k)).max().map(str::to_string);
-            let id = glasslet_shell::id::new_at(now);
+            let id = id.unwrap_or_else(|| glasslet_shell::id::new_at(now));
             let list = List { v: VERSION, id: id.clone(), name, tint, order: order::between(last.as_deref(), None), updated: s.stamp(now), ..List::default() };
             s.lists.push(ListEntry { list, seen: Seen::default(), done: None, hidden: false });
             tx.touch(Key::List(id.clone()));

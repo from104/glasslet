@@ -116,7 +116,8 @@ impl Sort {
                 k(a).cmp(&k(b)).then_with(hand)
             }
             Sort::Starred => b.star.cmp(&a.star).then_with(hand),
-            Sort::Recent => b.created.cmp(&a.created).then_with(|| b.id.cmp(&a.id)),
+            // As instants: stamps carry the offset of the PC that wrote them (agy review #18).
+            Sort::Recent => crate::model::ms_of(Some(&b.created)).cmp(&crate::model::ms_of(Some(&a.created))).then_with(|| b.created.cmp(&a.created)).then_with(|| b.id.cmp(&a.id)),
         }
     }
 }
@@ -199,6 +200,9 @@ impl Store {
                 }
                 if parent_in(pl, pt).is_some() {
                     return Err(WriteError::Usage("a subtask cannot have subtasks (one level, like Google Tasks)".into()));
+                }
+                if pt.done {
+                    return Err(WriteError::Usage(format!("{p} is finished; a finished task takes no subtasks")));
                 }
             }
             let stamp = s.stamp(now);

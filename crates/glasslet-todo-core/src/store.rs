@@ -868,12 +868,25 @@ impl Store {
             if e.read_only() {
                 continue;
             }
-            if order::needs_renumber(e.list.items.iter().map(|t| t.order.as_str())) {
-                let mut idx: Vec<usize> = (0..e.list.items.len()).collect();
+            // Keys are compared among siblings only (a first subtask's key
+            // equals its parent's often): each sibling group alone, so a
+            // new subtask never numbers the whole list again (agy review #10).
+            let mut groups: std::collections::BTreeMap<Option<String>, Vec<usize>> = std::collections::BTreeMap::new();
+            for (i, t) in e.list.items.iter().enumerate() {
+                groups.entry(crate::tree::parent_in(&e.list, t).map(str::to_string)).or_default().push(i);
+            }
+            let mut touched = false;
+            for mut idx in groups.into_values() {
+                if !order::needs_renumber(idx.iter().map(|&i| e.list.items[i].order.as_str())) {
+                    continue;
+                }
                 idx.sort_by(|&a, &b| e.list.items[a].order.cmp(&e.list.items[b].order).then_with(|| e.list.items[a].id.cmp(&e.list.items[b].id)));
                 for (k, i) in order::spread(idx.len()).into_iter().zip(idx) {
                     e.list.items[i].order = k;
                 }
+                touched = true;
+            }
+            if touched {
                 tx.touch(Key::List(e.list.id.clone()));
             }
         }

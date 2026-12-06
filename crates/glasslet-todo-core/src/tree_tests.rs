@@ -161,3 +161,27 @@ fn sorts_and_starred_view() {
     assert_eq!(View::parse("starred"), Some(View::Starred));
     let _ = At::Open(0);
 }
+
+#[test]
+fn drop_maths() {
+    use crate::tree::{Shown, drop_target};
+    let r = |id: &str, p: Option<&str>| Shown { id: id.into(), parent: p.map(str::to_string) };
+    // A, a1, a2, B, C
+    let rows = vec![r("A", None), r("a1", Some("A")), r("a2", Some("A")), r("B", None), r("C", None)];
+    // C up between A's subtasks: a subtask of A before a2.
+    assert_eq!(drop_target(&rows, "C", 2, 0.0), Some((Some("A".into()), Place::Before("a2".into()))));
+    // Same gap dragged left: top level after A.
+    assert_eq!(drop_target(&rows, "C", 2, -30.0), Some((None, Place::After("A".into()))));
+    // Right of B (C stays put but goes under B).
+    assert_eq!(drop_target(&rows, "C", 4, 30.0), Some((Some("B".into()), Place::Top)));
+    // Where it is: nothing.
+    assert_eq!(drop_target(&rows, "C", 4, 0.0), None);
+    // To the very top.
+    assert_eq!(drop_target(&rows, "B", 0, 0.0), Some((None, Place::Top)));
+    // a2 dragged left in place: out to the top level after A.
+    assert_eq!(drop_target(&rows, "a2", 2, -30.0), Some((None, Place::After("A".into()))));
+    // A parent never becomes a subtask (one level).
+    assert_eq!(drop_target(&rows, "A", 3, 30.0), Some((None, Place::After("C".into()))));
+    // After the last subtask, no sideways move: stays in A.
+    assert_eq!(drop_target(&rows, "B", 3, 0.0), Some((Some("A".into()), Place::After("a2".into()))));
+}

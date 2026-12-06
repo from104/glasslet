@@ -273,3 +273,71 @@ impl Store {
         Ok(true)
     }
 }
+
+/// A row as shown, for [`drop_target`].
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Shown {
+    pub id: String,
+    /// Its parent as shown (`None`: top level).
+    pub parent: Option<String>,
+}
+
+/// How far right (or left) a drag must go to make (or undo) a subtask: past
+/// a hand's tremor, like Memo's drag start (TODO-DESIGN §10.2).
+pub const INDENT_PX: f32 = 24.0;
+
+/// Where a dragged task lands (Google Tasks' drag, T5). `rows`: the open
+/// rows as shown, the dragged one among them; `slot`: the gap it is over,
+/// counted among the rows without it and its subtasks (0 = above the
+/// first); `dx`: how far it went right (negative: left). Returns the new
+/// parent and the place among the new siblings, or `None` when it would
+/// land where it is.
+pub fn drop_target(rows: &[Shown], dragged: &str, slot: usize, dx: f32) -> Option<(Option<String>, Place)> {
+    let has_kids = rows.iter().any(|r| r.parent.as_deref() == Some(dragged));
+    let me = rows.iter().find(|r| r.id == dragged)?;
+    let rest: Vec<&Shown> = rows.iter().filter(|r| r.id != dragged && r.parent.as_deref() != Some(dragged)).collect();
+    let slot = slot.min(rest.len());
+    let above = slot.checked_sub(1).map(|i| rest[i]);
+    let below = rest.get(slot).copied();
+    let top_of = |r: &Shown| r.parent.clone().unwrap_or_else(|| r.id.clone());
+    // The parent the gap sits in: between subtasks, or right after the last.
+    let gap_parent = match (above, below) {
+        (_, Some(b)) if b.parent.is_some() => b.parent.clone(),
+        (Some(a), _) if a.parent.is_some() => a.parent.clone(),
+        _ => None,
+    };
+    let want_sub = if dx > INDENT_PX {
+        above.is_some()
+    } else if dx < -INDENT_PX {
+        false
+    } else {
+        gap_parent.is_some()
+    };
+    let target = if want_sub && !has_kids {
+        let a = above?;
+        let p = gap_parent.clone().filter(|_| dx <= INDENT_PX).unwrap_or_else(|| top_of(a));
+        let place = match (above, below) {
+            (_, Some(b)) if b.parent.as_deref() == Some(p.as_str()) => Place::Before(b.id.clone()),
+            (Some(a), _) if a.parent.as_deref() == Some(p.as_str()) => Place::After(a.id.clone()),
+            _ => Place::Top,
+        };
+        (Some(p), place)
+    } else {
+        match above {
+            None => (None, Place::Top),
+            Some(a) => (None, Place::After(top_of(a))),
+        }
+    };
+    // Where it is already: nothing to do.
+    let now_above = {
+        let i = rows.iter().position(|r| r.id == dragged)?;
+        rows[..i].iter().rev().find(|r| r.parent == me.parent && r.parent.as_deref() != Some(dragged)).map(|r| r.id.clone())
+    };
+    let same_place = match &target.1 {
+        Place::Top => now_above.is_none(),
+        Place::After(x) => now_above.as_deref() == Some(x.as_str()),
+        Place::Before(x) => rows.iter().skip_while(|r| r.id != dragged).skip(1).find(|r| r.parent == me.parent).is_some_and(|r| r.id == *x),
+        Place::Bottom => false,
+    };
+    (target.0 != me.parent || !same_place).then_some(target)
+}

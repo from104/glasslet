@@ -46,14 +46,10 @@ pub mod native {
 /// The phone's reminders (MOBILE-DESIGN §4.2, §6.2): Day posts its own
 /// notifications there, as Clock rings them on a desktop.
 ///
-/// HOOK: the next reminders Day wants on the phone, soonest first, at most
-/// `max`: the same items the desktop hands to Clock in `reminders/day.json`
-/// (`glasslet_day_core::reminders::items`; `at` is RFC 3339, `id` is
-/// `uid[@rid]#offset`, `open` names the event). The shared Android reminder
-/// layer (mobile/shared, being built for Todo) is not in yet: [`schedule`]
-/// does nothing with them until it is. It is called where the reminders can
-/// change: at the start, after Day writes, and on the beat when the store
-/// changed outside.
+/// The next reminders, soonest first, at most `max`: the same items the
+/// desktop hands to Clock in `reminders/day.json`
+/// (`glasslet_day_core::reminders::items`; `id` is `uid[@rid]#offset`,
+/// `open` names the occurrence).
 #[cfg_attr(not(target_os = "android"), allow(dead_code))]
 pub fn next_reminders(store: &glasslet_day_core::store::Store, now: i64, max: usize) -> Vec<glasslet_shell::reminders::Item> {
     let mut v: Vec<glasslet_shell::reminders::Item> = glasslet_day_core::reminders::items(store, now, &[]).into_iter().filter(|i| i.at_ms().is_some_and(|at| at > now)).collect();
@@ -61,21 +57,22 @@ pub fn next_reminders(store: &glasslet_day_core::store::Store, now: i64, max: us
     v
 }
 
-/// Hands the next reminders to the phone (see [`next_reminders`]) when
-/// Day's reminders file changed since the last look: every write updates it
-/// (`glasslet_day_core::reminders::sync_locked`), so the beat finds out
-/// cheaply. A desktop does nothing here: Clock reads that file itself.
+/// Hands the next reminders to the phone's alarm layer
+/// (`glasslet_mobile_shell::reminders`, group "day") when Day's reminders
+/// file changed since the last look (every write updates it,
+/// `glasslet_day_core::reminders::sync_locked`), and once an hour. A
+/// desktop does nothing here: Clock reads that file itself.
 #[cfg_attr(not(target_os = "android"), allow(unused_variables))]
 pub fn reminders_beat(store: &glasslet_day_core::store::Store, now: i64) {
     #[cfg(target_os = "android")]
     {
+        use glasslet_mobile_shell::reminders::{MAX, Reminder, schedule};
         use std::sync::Mutex;
-        // Per process; a new activity (re-entry) posts them again, which is harmless.
+        // Per process; a new activity (re-entry) hands them over again, which is harmless.
         static SEEN: Mutex<Option<(Option<std::time::SystemTime>, i64)>> = Mutex::new(None);
         let file = glasslet_shell::reminders::file(&store.roots().reminders, "day");
         let stamp = std::fs::metadata(&file).and_then(|m| m.modified()).ok();
         let mut seen = SEEN.lock().unwrap_or_else(|e| e.into_inner());
-        // Also once an hour: a reminder that passed makes room for the next one.
         if let Some((s, at)) = *seen
             && s == stamp
             && now - at < 3_600_000
@@ -83,8 +80,26 @@ pub fn reminders_beat(store: &glasslet_day_core::store::Store, now: i64) {
             return;
         }
         *seen = Some((stamp, now));
-        let next = next_reminders(store, now, 20);
-        // TODO(reminders): hand `next` to the shared layer once mobile/shared has it.
-        log::info!("day: {} reminders to post (not connected yet)", next.len());
+        let list: Vec<Reminder> = next_reminders(store, now, MAX)
+            .into_iter()
+            .filter_map(|it| {
+                let at_ms = it.at_ms()?;
+                let payload = it.open.as_ref().map(|o| o.id.clone()).unwrap_or_default();
+                Some(Reminder { id: it.id, at_ms, title: it.title, body: it.note, payload })
+            })
+            .collect();
+        schedule("day", &crate::i18n::t("Event reminders"), &list, None);
+    }
+}
+
+/// Taps on Day's reminders since the last look: the occurrence ids to open.
+pub fn reminder_taps() -> Vec<String> {
+    #[cfg(target_os = "android")]
+    {
+        glasslet_mobile_shell::reminders::take_events("day").into_iter().filter(|e| e.kind == "open" && !e.payload.is_empty()).map(|e| e.payload).collect()
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        Vec::new()
     }
 }

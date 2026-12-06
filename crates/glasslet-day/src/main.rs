@@ -2182,6 +2182,10 @@ fn beat(app: &Shared) {
         let a = app.borrow();
         platform::reminders_beat(&a.store, now_ms());
     }
+    // Phone: a tapped reminder opens its event's details.
+    for id in platform::reminder_taps() {
+        pointer::open_event_card_centred(app, &id);
+    }
     let zone = {
         let mut a = app.borrow_mut();
         let mut z = std::mem::take(&mut a.zone_name);

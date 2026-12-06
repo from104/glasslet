@@ -261,6 +261,9 @@ pub fn line(r: &Report) -> String {
     if r.aside > 0 {
         s += &format!(" · kept aside {}", r.aside);
     }
+    if !r.lists_taken.is_empty() {
+        s += &format!(" · lists from Google {}", r.lists_taken.len());
+    }
     if r.more {
         s += " · more next sync";
     }
@@ -284,5 +287,7 @@ pub fn json(r: &Report) -> serde_json::Value {
         "sent": r.sent, "received": r.received, "created_there": r.created_there, "created_here": r.created_here,
         "deleted_there": r.deleted_there, "to_trash": r.to_trash, "aside": r.aside, "more": r.more, "blocked": r.blocked,
         "off": r.off, "auth": r.auth, "notes": r.notes, "errors": r.errors, "requests": r.requests,
+        "lists_taken": r.lists_taken.iter().map(|(t, joined)| serde_json::json!({"title": t, "joined": joined})).collect::<Vec<_>>(),
+        "placed_there": r.placed_there, "placed_here": r.placed_here,
     })
 }

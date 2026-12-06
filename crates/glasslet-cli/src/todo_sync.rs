@@ -18,6 +18,10 @@ glasslet-cli todo sync tasks on [--list ID]... | off
                                    also show tasks in Google Tasks (two-way; tags, stars, repeat
                                    rules, reminders and due times stay here). `on` asks Google for
                                    Tasks access in the browser when the sign-in has none yet.
+                                   Google's lists, tasks, subtasks and order come too (a Glasslet
+                                   list of the same name is joined with its Google list).
+glasslet-cli todo sync tasks import
+                                   sync now and tell which Google lists were taken (every sync does)
 --allow-deletes: go on past a safety stop. --join-account: this PC's tasks were synced with
 another Google account; join them with this one.
 Exit codes: 0 ok, 1 error or stopped (--json: \"blocked\"), 2 usage.";
@@ -126,6 +130,24 @@ pub fn run(args: &[String], opts: &GlobalOpts) -> CliResult<()> {
             let list: Vec<String> = files.iter().map(|f| f.to_string_lossy().into_owned()).collect();
             print_out(opts, &json!({"v": 1, "backups": list}), &if list.is_empty() { "no backups".to_string() } else { list.join("\n") });
         }
+        "tasks" if rest.first().map(String::as_str) == Some("import") => {
+            rest.remove(0);
+            no_more(&rest)?;
+            if !gtasks::status(&p).on {
+                return Err(CliError::err("the Google Tasks mirror is off: glasslet-cli todo sync tasks on"));
+            }
+            let (r, m) = service::sync_all(&p, false, false).map_err(CliError::err)?;
+            let Some(m) = m else { return Err(CliError::err(format!("the sync stopped before Google Tasks: {}", service::line(&r)))) };
+            let mut plain = String::new();
+            for (title, joined) in &m.lists_taken {
+                plain += &format!("{title}: {}\n", if *joined { "joined with the Glasslet list of that name" } else { "new Glasslet list" });
+            }
+            plain += &format!("{} tasks from Google Tasks · {}", m.created_here, gtasks::line(&m));
+            print_out(opts, &json!({"v": 1, "todo": service::json(&r), "gtasks": gtasks::json(&m)}), &plain);
+            if !m.ok() {
+                return Err(CliError::err("the Google Tasks mirror did not finish (see above)"));
+            }
+        }
         "tasks" => {
             let mut only = Vec::new();
             while let Some(l) = take_opt(&mut rest, "--list")? {
@@ -134,7 +156,7 @@ pub fn run(args: &[String], opts: &GlobalOpts) -> CliResult<()> {
             let on = match rest.first().map(String::as_str) {
                 Some("on") => true,
                 Some("off") => false,
-                _ => return Err(CliError::usage("glasslet-cli todo sync tasks on [--list ID]... | off")),
+                _ => return Err(CliError::usage("glasslet-cli todo sync tasks on [--list ID]... | off | import")),
             };
             rest.remove(0);
             while let Some(l) = take_opt(&mut rest, "--list")? {

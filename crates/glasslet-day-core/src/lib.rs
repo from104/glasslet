@@ -4,6 +4,7 @@
 //!
 //! See docs/DAY-DESIGN.md and docs/DAY-TODO-CONTRACT.md.
 
+pub mod drag;
 pub mod event;
 pub mod expand;
 pub mod ics;

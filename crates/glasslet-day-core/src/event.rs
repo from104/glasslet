@@ -248,6 +248,23 @@ impl Event {
         self.rule.is_some() || self.rule_raw.is_some() || self.lunar.is_some() || !self.rdates.is_empty()
     }
 
+    /// The people invited (`ATTENDEE`, kept as read): their name or
+    /// address, for showing only (GCAL-PARITY S-a: read-only).
+    pub fn attendees(&self) -> Vec<String> {
+        self.extra
+            .iter()
+            .filter_map(|n| match n {
+                Node::Prop(p) if p.name == "ATTENDEE" => {
+                    let addr = p.value.trim();
+                    let addr = addr.strip_prefix("mailto:").or_else(|| addr.strip_prefix("MAILTO:")).unwrap_or(addr);
+                    let who = p.param("CN").map(str::trim).filter(|c| !c.is_empty()).unwrap_or(addr);
+                    (!who.is_empty()).then(|| who.to_string())
+                }
+                _ => None,
+            })
+            .collect()
+    }
+
     /// A series this core cannot change as a whole (unknown rule parts).
     pub fn read_only(&self) -> bool {
         self.rule_raw.is_some()
@@ -674,6 +691,16 @@ mod tests {
 
     fn d(s: &str) -> Date {
         Date::parse(s).unwrap()
+    }
+
+    #[test]
+    fn attendees_are_read_only_names() {
+        let e = &read(FILE).unwrap()[0];
+        assert_eq!(e.attendees(), vec!["Kim".to_string()]);
+        let t = FILE.replace("ATTENDEE;CN=Kim:mailto:k@example.com", "ATTENDEE:mailto:lee@example.com\r\nATTENDEE;CN=\"Park, J\":MAILTO:p@example.com");
+        assert_eq!(read(&t).unwrap()[0].attendees(), vec!["lee@example.com".to_string(), "Park, J".to_string()]);
+        // Kept as read when written again.
+        assert!(write(e, 0).contains("ATTENDEE;CN=Kim:mailto:k@example.com"));
     }
 
     #[test]

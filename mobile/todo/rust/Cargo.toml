@@ -1,0 +1,48 @@
+# Glasslet Todo for Android. The app is the desktop's own main.rs and
+# window (crates/glasslet-todo), built for the phone: platform.rs there
+# holds what differs. Its own workspace, on the vendored Android Slint
+# (vendor/slint-android). Sync is Google Tasks first (docs/MOBILE-TODO.md).
+[package]
+name = "glasslet-todo-mobile"
+version = "0.3.0"
+edition = "2024"
+publish = false
+
+[lib]
+name = "glasslet_todo"
+# The desktop main.rs is the crate root: its modules and `crate::` paths
+# stay as they are; `android_main` is in it behind cfg(target_os = "android").
+path = "../../../crates/glasslet-todo/src/main.rs"
+crate-type = ["cdylib"]
+
+[dependencies]
+glasslet-cal-core = { path = "../../../crates/glasslet-cal-core" }
+glasslet-todo-core = { path = "../../../crates/glasslet-todo-core" }
+glasslet-todo-sync = { path = "../../../crates/glasslet-todo-sync", default-features = false, features = ["tls-rustls"] }
+glasslet-memo-core = { path = "../../../crates/glasslet-memo-core" }
+glasslet-settings-sync = { path = "../../../crates/glasslet-settings-sync", default-features = false, features = ["tls-rustls"] }
+glasslet-shell = { path = "../../../crates/glasslet-shell", default-features = false }
+glasslet-ui = { path = "../../../crates/glasslet-ui" }
+glasslet-mobile-shell = { path = "../../shared/rust" }
+slint = { git = "https://github.com/fidderr/slint", rev = "4cffa749dc", default-features = false, features = ["std", "compat-1-2", "accessibility", "backend-android-activity-06", "unstable-fontique-013"] }
+serde_json = { version = "1.0.154", default-features = false, features = ["std"] }
+log = "0.4"
+android_logger = "0.15"
+
+[build-dependencies]
+slint-build = { git = "https://github.com/fidderr/slint", rev = "4cffa749dc" }
+
+[profile.release]
+opt-level = "s"
+lto = "fat"
+codegen-units = 1
+panic = "abort"
+strip = true
+
+[workspace]
+
+# Glasslet patches on the fork (vendor/slint-android/README.md).
+[patch."https://github.com/fidderr/slint"]
+i-slint-common = { path = "../../../vendor/slint-android/i-slint-common" }
+i-slint-core = { path = "../../../vendor/slint-android/i-slint-core" }
+i-slint-compiler = { path = "../../../vendor/slint-android/i-slint-compiler" }

@@ -90,7 +90,7 @@ pub fn settings_rows(app: &Shared) {
     let remind = REMINDS.iter().position(|r| *r == s.remind).unwrap_or(0) as i32;
     let rows = vec![
         group("lang", "Language", &["System", "한국어", "English"], lang),
-        group("look", "Light or dark", &["Auto", "Light", "Dark"], glasslet_shell::look::current().0),
+        group("look", "Light or dark", &["Auto", "Light", "Dark"], crate::platform::look::current().0),
         srow("motion", "Animation", 1, s.motion, ""),
         srow("", "", 0, false, ""),
         srow("deflist", "Default list", 2, false, &def),
@@ -152,7 +152,7 @@ pub fn setting(app: &Shared, id: &str) {
                 let _ = slint::select_bundled_translation(l);
                 ui_words(a.ui.global::<UiTxt>());
             }
-            "look" => glasslet_shell::look::set_mode(next(glasslet_shell::look::current().0, 3)),
+            "look" => crate::platform::look::set_mode(next(crate::platform::look::current().0, 3)),
             "motion" => {
                 a.settings.motion = !a.settings.motion;
                 a.ui.set_motion(a.settings.motion);

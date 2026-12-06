@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- Google Tasks / Drive sync and the sign-in's loopback listener. -->
+    <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Task reminders while the app is closed (Reminders.java): exact when
+         the user allows it, else a little late in deep sleep. -->
+    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <uses-permission android:name="android.permission.VIBRATE" />
+    <!-- Tokens are files in the app's private folder: never in a backup. -->
+    <application android:label="Glasslet Todo" android:icon="@mipmap/ic_launcher"
+        android:hasCode="true" android:enableOnBackInvokedCallback="true"
+        android:allowBackup="false"
+        android:theme="@android:style/Theme.DeviceDefault.NoActionBar">
+        <activity android:name="android.app.NativeActivity" android:exported="true"
+            android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|keyboard|density|uiMode|fontScale|locale"
+            android:windowSoftInputMode="adjustResize"
+            android:launchMode="singleTask">
+            <meta-data android:name="android.app.lib_name" android:value="glasslet_todo" />
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+        <!-- A tap on a reminder: notes which one, then brings the app up. -->
+        <activity android:name="io.github.from104.glasslet.ReminderOpen" android:exported="false"
+            android:theme="@android:style/Theme.NoDisplay"
+            android:excludeFromRecents="true" android:noHistory="true"
+            android:taskAffinity="" />
+        <receiver android:name="io.github.from104.glasslet.ReminderReceiver" android:exported="false" />
+        <receiver android:name="io.github.from104.glasslet.BootReceiver" android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
+    </application>
+</manifest>

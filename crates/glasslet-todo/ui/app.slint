@@ -40,6 +40,9 @@ export component TodoWindow inherits Window {
     // The glass is square: Rust makes the window full screen now.
     callback fullscreen-go();
     in property <bool> on-top;
+    // The phone build (mobile/todo, docs/MOBILE-TODO.md): one full screen,
+    // edge to edge, touch first. The desktop never sets it.
+    in property <bool> mobile;
 
     // Where we are; a page over it: "settings" | "trash" | "help".
     in-out property <string> page;

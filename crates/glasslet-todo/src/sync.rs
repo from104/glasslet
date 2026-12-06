@@ -622,7 +622,7 @@ pub fn toggle_gtasks(app: &Shared) {
         let cancel = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
         let stop = cancel.clone();
         std::thread::spawn(move || {
-            let open = |url: &str| glasslet_shell::open_url(url);
+            let open = |url: &str| crate::platform::open_url(url);
             let r = gtasks::sign_in_until(&paths, &open, &stop).and_then(|_| if gtasks::has_scope(&paths) { gtasks::set_on(&paths, true, &[]) } else { Err(t("Google did not grant Tasks access").to_string()) });
             let _ = tx.send(Msg::TasksOn(r));
         });
@@ -716,7 +716,7 @@ pub fn sign_in_or_out(app: &Shared) {
         let cancel = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
         let stop = cancel.clone();
         std::thread::spawn(move || {
-            let open = |url: &str| glasslet_shell::open_url(url);
+            let open = |url: &str| crate::platform::open_url(url);
             // "Sign in again" keeps the person's mirror choice; a first sign-in turns it on.
             // "Sign in again" also keeps the Drive sync of tasks as it was (agy 2차 #6c).
             let extra: &[&str] = if fresh { &[glasslet_todo_sync::gtasks::SCOPE] } else { &[] };
@@ -766,7 +766,7 @@ pub fn toggle_tasks(app: &Shared) {
 pub fn open_kept(app: &Shared) {
     let dir = app.borrow().store.roots().trash().join("conflicts");
     let _ = std::fs::create_dir_all(&dir);
-    glasslet_shell::open_url(&dir.to_string_lossy());
+    crate::platform::open_url(&dir.to_string_lossy());
 }
 
 fn refresh_settings(app: &Shared) {

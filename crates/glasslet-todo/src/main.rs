@@ -6,6 +6,7 @@
 
 mod i18n;
 mod pages;
+mod platform;
 mod settings;
 mod sync;
 mod tree_ui;
@@ -19,7 +20,7 @@ use std::time::Duration;
 
 use glasslet_cal_core::Date;
 use glasslet_cal_core::when::Civil;
-use glasslet_shell::drag::Mover;
+use crate::platform::drag::Mover;
 use glasslet_todo_core::quick::{self, ChipKind, ListPick};
 use glasslet_todo_core::{Change, Due, Expect, NewTask, Place, Remind, Roots, Store, View, WriteError};
 use slint::{ComponentHandle, Model, SharedString, VecModel};
@@ -30,6 +31,7 @@ use view::{Built, model};
 
 slint::include_modules!();
 
+#[cfg_attr(target_os = "android", allow(dead_code))]
 const APP_ID: &str = "io.github.from104.glasslet.todo";
 /// Undo steps kept (TODO-DESIGN §6).
 const UNDO_STEPS: usize = 20;
@@ -148,7 +150,7 @@ pub struct App {
     pub retry_at: i64,
     pub mover: Mover,
     /// Full screen, and the normal geometry under it (GCAL-PARITY §E).
-    pub fullscreen: glasslet_shell::native::Fullscreen,
+    pub fullscreen: crate::platform::native::Fullscreen,
     pub last_day: Date,
     /// Conflict copies already told in a toast (a new one is told while running).
     pub told_conflicts: HashSet<PathBuf>,
@@ -289,10 +291,10 @@ fn werr(e: &WriteError) -> String {
 }
 
 fn look_into(g: Look<'_>) {
-    let (mode, light) = glasslet_shell::look::current();
+    let (mode, light) = crate::platform::look::current();
     g.set_mode(mode);
     g.set_system_light(light);
-    g.set_system_reduce_motion(glasslet_shell::look::reduce_motion());
+    g.set_system_reduce_motion(crate::platform::look::reduce_motion());
 }
 
 fn ui_words(g: UiTxt<'_>) {
@@ -2087,7 +2089,7 @@ fn key(app: &Shared, k: &str) -> bool {
         return true;
     }
     match k {
-        "look" => glasslet_shell::look::set_mode(glasslet_shell::look::next(glasslet_shell::look::current().0)),
+        "look" => crate::platform::look::set_mode(crate::platform::look::next(crate::platform::look::current().0)),
         "undo" | "u" => undo(app),
         "redo" => redo(app),
         "settings" => pages::show(app, "settings"),
@@ -2343,7 +2345,7 @@ fn args_command(args: &[String]) -> String {
     if args.iter().any(|a| a == "--fullscreen") {
         // A bare `--fullscreen` means on; `toggle` flips.
         let on = match after("--fullscreen") {
-            Some(w) if !w.starts_with("--") => glasslet_shell::native::on_off(&w),
+            Some(w) if !w.starts_with("--") => crate::platform::native::on_off(&w),
             _ => Some(true),
         };
         return serde_json::json!({"v": 1, "cmd": "fullscreen", "on": on}).to_string();
@@ -2457,7 +2459,7 @@ fn show(app: &Shared) {
         let _ = ui.show();
     }
     ui.window().set_minimized(false);
-    glasslet_shell::native::focus(ui.window());
+    crate::platform::native::focus(ui.window());
 }
 
 fn remember_window(app: &Shared) {
@@ -2516,7 +2518,7 @@ fn quit_now(app: &Shared) {
 }
 
 fn apply_on_top(w: &slint::Window, on: bool) {
-    glasslet_shell::native::set_on_top(w, on);
+    crate::platform::native::set_on_top(w, on);
 }
 
 fn confirm_chose(app: &Shared, yes: bool) {
@@ -2767,9 +2769,9 @@ fn wire(app: &Shared) {
     // Sticky keys reach Slint (UX §3); pop-ups close when focus goes (§1);
     // a regained focus reads changed files at once (§13.2).
     {
-        use glasslet_shell::native::Event;
+        use crate::platform::native::Event;
         let up = up.clone();
-        glasslet_shell::native::on_event(ui.window(), move |_, ev| {
+        crate::platform::native::on_event(ui.window(), move |_, ev| {
             // The window manager's own full screen (sway `fullscreen toggle`).
             // Qt sends the resize before its window state changes, so look
             // a moment later.
@@ -2824,14 +2826,38 @@ fn wire(app: &Shared) {
     });
 }
 
+#[cfg(not(target_os = "android"))]
 fn main() -> Result<(), slint::PlatformError> {
-    let t_start = std::time::Instant::now();
     let args: Vec<String> = std::env::args().collect();
     if args.iter().any(|a| a == "--help" || a == "-h") {
         println!("glasslet-todo [--open -- ID] [--new [TITLE]] [--fullscreen [on|off]]\n\nMore: glasslet-cli todo --help");
         return Ok(());
     }
     glasslet_shell::choose_display_server();
+    start(args)
+}
+
+/// The phone build's entry (mobile/todo builds this file as its library).
+#[cfg(target_os = "android")]
+#[unsafe(no_mangle)]
+fn android_main(android: slint::android::AndroidApp) {
+    android_logger::init_once(android_logger::Config::default().with_max_level(log::LevelFilter::Info).with_tag("glasslet-todo"));
+    glasslet_mobile_shell::init(&android);
+    if let Err(e) = slint::android::init(android) {
+        log::error!("todo: {e}");
+        return;
+    }
+    glasslet_mobile_shell::hangul_font::ensure();
+    glasslet_mobile_shell::java::portrait_on_phones();
+    let _theme = glasslet_mobile_shell::look::follow_system();
+    if let Err(e) = start(Vec::new()) {
+        log::error!("todo: {e}");
+    }
+    glasslet_mobile_shell::finish();
+}
+
+fn start(args: Vec<String>) -> Result<(), slint::PlatformError> {
+    let t_start = std::time::Instant::now();
     let Some(roots) = Roots::resolve(None) else {
         eprintln!("glasslet-todo: no home folder");
         return Ok(());
@@ -2839,9 +2865,11 @@ fn main() -> Result<(), slint::PlatformError> {
     // The renderer first: when OpenGL fails it starts this program again
     // with the software one and waits, so the lock must not be held yet
     // (the second copy would see it taken and end at once).
-    glasslet_shell::window::select_renderer();
+    crate::platform::window::select_renderer();
     // One Todo per PC: a second start hands over its request and ends.
-    let _lock = match glasslet_shell::instance::acquire(&roots.state) {
+    // Android runs one activity itself; a lock left by the last run (Back
+    // keeps the process) would only end this one.
+    let _lock = match if platform::MOBILE { Ok(None) } else { glasslet_shell::instance::acquire(&roots.state).map(Some) } {
         Ok(l) => l,
         Err(glasslet_shell::instance::Busy) => {
             let _ = glasslet_shell::instance::send(&roots.state, &args_command(&args));
@@ -2857,7 +2885,9 @@ fn main() -> Result<(), slint::PlatformError> {
     let shared = glasslet_shell::shared::Shared::load(&config_root);
     let lang = i18n::set_lang(&settings.lang);
     let ui = TodoWindow::new()?;
+    #[cfg(not(target_os = "android"))]
     slint::set_xdg_app_id(APP_ID)?;
+    ui.set_mobile(platform::MOBILE);
     let _ = slint::select_bundled_translation(lang);
 
     let mut store = Store::load(roots.clone());
@@ -2964,7 +2994,7 @@ fn main() -> Result<(), slint::PlatformError> {
         app.borrow_mut().toast(&tf("{} files could not be read (glasslet-cli todo doctor)", &[&problems.to_string()]), 1, "");
     }
 
-    glasslet_shell::look::follow("todo", {
+    crate::platform::look::follow("todo", {
         let weak = Rc::downgrade(&app);
         move |_, _| {
             if let Some(app) = weak.upgrade() {
@@ -2980,7 +3010,7 @@ fn main() -> Result<(), slint::PlatformError> {
     // Created where it was (no jump from the system's place); checked
     // again against the monitors once it shows.
     if let Some(p) = pos {
-        glasslet_shell::window::restore_position(app.borrow().ui.window(), p);
+        crate::platform::window::restore_position(app.borrow().ui.window(), p);
     }
     show(&app);
     {
@@ -2991,11 +3021,11 @@ fn main() -> Result<(), slint::PlatformError> {
         let was_fullscreen = app.borrow().win.fullscreen;
         slint::Timer::single_shot(Duration::from_millis(30), move || {
             if let Some(ui) = weak.upgrade() {
-                glasslet_shell::window::kde_blur_behind(ui.window());
-                glasslet_shell::window::x11_keep_contents(ui.window());
+                crate::platform::window::kde_blur_behind(ui.window());
+                crate::platform::window::x11_keep_contents(ui.window());
                 apply_on_top(ui.window(), on_top);
                 if let Some(p) = pos {
-                    glasslet_shell::window::restore_position(ui.window(), p);
+                    crate::platform::window::restore_position(ui.window(), p);
                 }
                 // Closed full screen: opens full screen, over its normal place (F1).
                 if was_fullscreen {

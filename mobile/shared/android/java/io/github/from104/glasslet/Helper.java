@@ -177,6 +177,15 @@ public final class Helper {
         try { Alarms.schedule(a.getApplicationContext(), at, titles); } catch (Throwable ignored) {}
     }
 
+    /** A group's reminders (Reminders.schedule); replaces its last list. */
+    public static void scheduleReminders(Activity a, String group, String channelName, String[] ids, long[] at,
+            String[] titles, String[] bodies, String[] payloads, String actionId, String actionLabel) {
+        try {
+            Reminders.schedule(a.getApplicationContext(), group, channelName, ids, at, titles, bodies, payloads, actionId, actionLabel);
+        } catch (Throwable ignored) {
+        }
+    }
+
     /** The phone's dark theme, as now (the native config is not refreshed). */
     public static boolean isNight(Activity a) {
         int night = a.getResources().getConfiguration().uiMode & android.content.res.Configuration.UI_MODE_NIGHT_MASK;

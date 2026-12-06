@@ -6,7 +6,7 @@ use jni::objects::{JObject, JString, JValue};
 
 const HELPER: &str = "io.github.from104.glasslet.Helper";
 
-fn with_env<R>(f: impl FnOnce(&mut jni::JNIEnv, &JObject, &JObject) -> jni::errors::Result<R>) -> Option<R> {
+pub(crate) fn with_env<R>(f: impl FnOnce(&mut jni::JNIEnv, &JObject, &JObject) -> jni::errors::Result<R>) -> Option<R> {
     let app = crate::app()?;
     let vm = unsafe { JavaVM::from_raw(app.vm_as_ptr() as _) }.ok()?;
     let mut env = vm.attach_current_thread().ok()?;

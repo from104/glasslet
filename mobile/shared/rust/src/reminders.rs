@@ -1,0 +1,143 @@
+//! Reminders an app posts itself while it is closed (MOBILE-DESIGN §4.2):
+//! a plain notification at a time, with an optional action button, not
+//! Clock's ringing alarm. Java side: `Reminders.java`, `ReminderReceiver`,
+//! `ReminderOpen` and `BootReceiver` (each app's manifest lists them).
+//!
+//! The app hands over a group's whole list with [`schedule`] whenever it
+//! may have changed (cheap: an unchanged list is not sent again). A tap on a
+//! notice and its action button are written down by Java, even while the
+//! app is dead; the app reads them with [`take_events`] at its start and on
+//! a timer, and acts (open the item, mark it done).
+use std::collections::HashMap;
+use std::sync::Mutex;
+
+use jni::objects::{JObject, JValue};
+
+/// One notice to post at `at_ms` (Unix ms, wall clock).
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct Reminder {
+    /// Unique in its group (an alarm is kept per id).
+    pub id: String,
+    pub at_ms: i64,
+    pub title: String,
+    /// The second line; may be empty.
+    pub body: String,
+    /// What the app gets back with a tap or the action (an item's id).
+    pub payload: String,
+}
+
+/// The notices' one button, e.g. `Action { id: "done", label: "완료" }`.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct Action {
+    pub id: String,
+    pub label: String,
+}
+
+/// A tap (`kind` "open") or an action (`kind` = the action's id) on a
+/// group's notice, with the reminder's payload.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Event {
+    pub group: String,
+    pub kind: String,
+    pub payload: String,
+}
+
+/// The most a group keeps scheduled (AlarmManager allows 500 an app).
+pub const MAX: usize = 64;
+
+static LAST: Mutex<Option<HashMap<String, u64>>> = Mutex::new(None);
+
+fn digest(channel: &str, list: &[Reminder], action: Option<&Action>) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    (channel, list, action).hash(&mut h);
+    h.finish()
+}
+
+/// Replaces `group`'s reminders with `list` (the first [`MAX`]; past ones
+/// are skipped by Android at once, so pass future ones). `channel_name` is
+/// the notification channel's name the user sees in the system settings.
+/// Asks for the notification permission once, the first time a list is
+/// not empty. False when Java could not be reached (no activity).
+pub fn schedule(group: &str, channel_name: &str, list: &[Reminder], action: Option<&Action>) -> bool {
+    let list = &list[..list.len().min(MAX)];
+    let d = digest(channel_name, list, action);
+    {
+        let last = LAST.lock().unwrap_or_else(|e| e.into_inner());
+        if last.as_ref().and_then(|m| m.get(group)) == Some(&d) {
+            return true;
+        }
+    }
+    let ok = crate::java::with_env(|env, act, class| {
+        let n = list.len() as i32;
+        let ids = str_array(env, list.iter().map(|r| r.id.as_str()))?;
+        let titles = str_array(env, list.iter().map(|r| r.title.as_str()))?;
+        let bodies = str_array(env, list.iter().map(|r| r.body.as_str()))?;
+        let payloads = str_array(env, list.iter().map(|r| r.payload.as_str()))?;
+        let at = env.new_long_array(n)?;
+        let ms: Vec<i64> = list.iter().map(|r| r.at_ms).collect();
+        env.set_long_array_region(&at, 0, &ms)?;
+        let g = env.new_string(group)?;
+        let ch = env.new_string(channel_name)?;
+        let aid = env.new_string(action.map(|a| a.id.as_str()).unwrap_or(""))?;
+        let alabel = env.new_string(action.map(|a| a.label.as_str()).unwrap_or(""))?;
+        let class = jni::objects::JClass::from(env.new_local_ref(class)?);
+        env.call_static_method(
+            class,
+            "scheduleReminders",
+            "(Landroid/app/Activity;Ljava/lang/String;Ljava/lang/String;[Ljava/lang/String;[J[Ljava/lang/String;[Ljava/lang/String;[Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)V",
+            &[JValue::Object(act), JValue::Object(&g), JValue::Object(&ch), JValue::Object(&ids), JValue::Object(&at), JValue::Object(&titles), JValue::Object(&bodies), JValue::Object(&payloads), JValue::Object(&aid), JValue::Object(&alabel)],
+        )?;
+        Ok(())
+    })
+    .is_some();
+    if ok {
+        if !list.is_empty() {
+            static ASKED: std::sync::Once = std::sync::Once::new();
+            ASKED.call_once(crate::java::ask_notifications);
+        }
+        LAST.lock().unwrap_or_else(|e| e.into_inner()).get_or_insert_with(HashMap::new).insert(group.to_string(), d);
+    }
+    ok
+}
+
+fn str_array<'l, 's>(env: &mut jni::JNIEnv<'l>, v: impl ExactSizeIterator<Item = &'s str>) -> jni::errors::Result<jni::objects::JObjectArray<'l>> {
+    let arr = env.new_object_array(v.len() as i32, "java/lang/String", JObject::null())?;
+    for (i, x) in v.enumerate() {
+        let s = env.new_string(x)?;
+        env.set_object_array_element(&arr, i as i32, &s)?;
+        env.delete_local_ref(s)?;
+    }
+    Ok(arr)
+}
+
+/// The events file Java appends to (`Reminders.EVENTS` in the app's files folder).
+fn events_file() -> Option<std::path::PathBuf> {
+    Some(crate::app()?.internal_data_path()?.join("glasslet-reminder-events"))
+}
+
+/// Taps and actions on `group`'s notices since the last call, oldest first.
+/// The file is renamed before it is read, so Java's next note starts a new one.
+pub fn take_events(group: &str) -> Vec<Event> {
+    let Some(file) = events_file() else { return Vec::new() };
+    if !file.exists() {
+        return Vec::new();
+    }
+    let taking = file.with_extension("taking");
+    if std::fs::rename(&file, &taking).is_err() {
+        return Vec::new();
+    }
+    let text = std::fs::read_to_string(&taking).unwrap_or_default();
+    let _ = std::fs::remove_file(&taking);
+    parse(&text).into_iter().filter(|e| e.group == group).collect()
+}
+
+fn parse(text: &str) -> Vec<Event> {
+    text.lines()
+        .filter_map(|l| {
+            let mut c = l.splitn(3, '\t');
+            let (g, k, p) = (c.next()?, c.next()?, c.next().unwrap_or(""));
+            (!g.is_empty() && !k.is_empty()).then(|| Event { group: g.into(), kind: k.into(), payload: p.into() })
+        })
+        .collect()
+}

@@ -7,6 +7,7 @@ pub mod hangul_font;
 pub mod desktop;
 pub mod java;
 pub mod look;
+pub mod reminders;
 
 use slint::android::AndroidApp;
 use std::sync::RwLock;

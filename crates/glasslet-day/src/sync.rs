@@ -280,7 +280,7 @@ pub fn add_google(app: &Shared) {
     }
     let (config, state, roots) = config_state(app);
     let Some(client) = google_client(&config) else {
-        app.borrow_mut().toast(&t("First download the Google client file (client_secret_….json) to Downloads: see Help › Google Calendar"), 1, "");
+        app.borrow_mut().toast(&t("Google sign-in is not available in this build"), 1, "");
         return;
     };
     let (tx, rx) = channel();

@@ -488,8 +488,8 @@ Day가 켜질 때, 로컬 쓰기 3초 뒤(모아서), 5분마다(설정), ≡ "�
 - 바뀐 것: `sync-collection`(RFC 6578), 없으면 `getctag`/`getetag` 비교. 일정 = .ics 하나(`GET`/`PUT`/`DELETE`, `If-Match`·`If-None-Match: *`).
 - 로그인: 사용자 이름 + 앱 비밀번호(iCloud·네이버는 앱 전용 비밀번호). HTTPS만 받는다(로컬 주소 제외).
 
-### 31.6 구글 OAuth 클라이언트 만들기(기현님이 한 번)
-Google Cloud 콘솔 → 새 프로젝트 → "Google Calendar API" 사용 설정 → OAuth 동의 화면(외부, 테스트 사용자에 본인 계정) → 사용자 인증 정보 → OAuth 클라이언트 ID(데스크톱 앱) → JSON 내려받기 → Day 설정 "구글 계정 더하기"에서 그 파일 고르기(또는 `glasslet-cli day account add google --client FILE`).
+### 31.6 구글 OAuth 클라이언트(내장, 2026-12-06 3b1a24c)
+스위트에 내장 클라이언트가 있어 사용자는 설정 › Google을 누르고 브라우저에서 로그인만 한다. 내려받을 파일 없음. 내 클라이언트를 쓰고 싶으면 스위트 클라이언트 파일 또는 `glasslet-cli day account add google --client FILE`(옛 방법, 아직 동작). 도움말과 안내 토스트는 이 방법만 말한다(GCAL-PARITY D.1 S2).
 
 ### 31.7 CLI
 `day account ls | add caldav URL --user U [--password -] | add google [--client FILE] | rm ID`, `day sync [--account ID] [--dry-run]`. 비밀번호는 표준입력이나 키체인으로만 받는다(명령줄 인자 금지).

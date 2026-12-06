@@ -241,14 +241,11 @@ the sync stopped	동기화가 멈췄어요
 {} min ago	{}분 전
 Already syncing	이미 동기화 중이에요
 No cloud calendars yet: add one in Settings	클라우드 캘린더가 아직 없어요: 설정에서 추가하세요
-First download the Google client file (client_secret_….json) to Downloads: see Help › Google Calendar	먼저 구글 클라이언트 파일(client_secret_….json)을 다운로드 폴더에 받아 두세요: 도움말 › 구글 캘린더
 Sign in to Google in your browser…	브라우저에서 구글에 로그인하세요…
 Signing in…	로그인 중…
 Google Calendar	구글 캘린더
-1. console.cloud.google.com: make a project and turn on the Google Calendar API.	1. console.cloud.google.com에서 프로젝트를 만들고 Google Calendar API를 사용 설정해요.
-2. OAuth consent screen: External; add your own Google account as a test user.	2. OAuth 동의 화면: 외부, 테스트 사용자에 본인 구글 계정을 넣어요.
-3. Credentials › Create OAuth client ID › Desktop app, then download the JSON.	3. 사용자 인증 정보 › OAuth 클라이언트 ID 만들기 › 데스크톱 앱, 그리고 JSON을 내려받아요.
-4. Leave client_secret_….json in Downloads and press Settings › Google.	4. client_secret_….json을 다운로드 폴더에 둔 채 설정 › Google을 눌러요.
+Google sign-in is not available in this build	이 빌드에서는 구글 로그인을 쓸 수 없어요
+Press Settings › Google and sign in in your browser. Nothing to download or set up.	설정 › Google을 누르고 브라우저에서 로그인하세요. 내려받거나 설정할 것은 없어요.
 iCloud, Naver, other CalDAV	iCloud·네이버·그 밖의 CalDAV
 Make an app password at the service (iCloud: appleid.apple.com; Naver: the security settings), then Settings › iCloud or Naver.	서비스에서 앱 비밀번호를 만든 뒤(iCloud: appleid.apple.com, 네이버: 보안 설정) 설정 › iCloud 또는 네이버를 눌러요.
 Passwords and Google sign-ins stay in the system keychain, never in Day's files.	비밀번호와 구글 로그인은 시스템 키체인에만 두고 Day 파일에는 남기지 않아요.

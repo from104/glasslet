@@ -1809,17 +1809,10 @@ const HELP_KEYS: [(&str, &str); 27] = [
 fn help_rows(app: &Shared) {
     let keys = HELP_KEYS;
     let mut rows: Vec<DocRow> = keys.iter().map(|(k, d)| DocRow { kind: 7, text: t(d).into(), value: (*k).into(), icon: SharedString::new(), id: SharedString::new(), open: false }).collect();
-    // Cloud calendars (DAY-DESIGN §31.6): Google needs a client file made once.
+    // Cloud calendars (DAY-DESIGN §31.6): Google uses the built-in client, so a browser sign-in is all.
     let doc = |kind: i32, text: &str| DocRow { kind, text: text.into(), value: SharedString::new(), icon: SharedString::new(), id: SharedString::new(), open: false };
     rows.push(doc(3, t("Google Calendar")));
-    for step in [
-        t("1. console.cloud.google.com: make a project and turn on the Google Calendar API."),
-        t("2. OAuth consent screen: External; add your own Google account as a test user."),
-        t("3. Credentials › Create OAuth client ID › Desktop app, then download the JSON."),
-        t("4. Leave client_secret_….json in Downloads and press Settings › Google."),
-    ] {
-        rows.push(doc(4, step));
-    }
+    rows.push(doc(4, t("Press Settings › Google and sign in in your browser. Nothing to download or set up.")));
     rows.push(doc(3, t("iCloud, Naver, other CalDAV")));
     rows.push(doc(4, t("Make an app password at the service (iCloud: appleid.apple.com; Naver: the security settings), then Settings › iCloud or Naver.")));
     rows.push(doc(4, t("Passwords and Google sign-ins stay in the system keychain, never in Day's files.")));

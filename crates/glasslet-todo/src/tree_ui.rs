@@ -4,7 +4,7 @@
 //! where a drop lands is in the core (`tree::drop_target`).
 
 use glasslet_todo_core::tree::{Shown, drop_target};
-use glasslet_todo_core::{NewTask, Place, Sort, View};
+use glasslet_todo_core::{NewTask, Place, Sort, View, WriteError};
 use slint::{ComponentHandle, SharedString};
 
 use crate::i18n::t;
@@ -278,9 +278,26 @@ pub fn put_draft(app: &App, out: &mut Vec<Built>) {
 fn commit_draft(app: &Shared, d: &Draft, title: &str) -> Option<String> {
     let now = crate::now_ms();
     let new = NewTask { title: title.to_string(), parent: d.parent.clone(), ..NewTask::default() };
-    let r = app.borrow_mut().store.create(Some(&d.list), new, now);
+    // Writes that wait go first; when the disk or lock still fails, the new
+    // task waits with them, not dropped with the row (agy 2차 #9).
+    if !app.borrow().pending.is_empty() {
+        crate::drain_pending(app);
+    }
+    let r = if app.borrow().pending.is_empty() { app.borrow_mut().store.create(Some(&d.list), new.clone(), now) } else { Err(WriteError::Busy) };
     let id = match r {
         Ok(id) => id,
+        Err(e) if crate::kept_back(&e) => {
+            {
+                let mut a = app.borrow_mut();
+                a.pending.push(Op::Create { list: Some(d.list.clone()), new, bottom: d.parent.is_some() });
+                if a.retry_wait == 0 {
+                    a.retry_wait = 1;
+                    a.retry_at = now + 1000;
+                }
+            }
+            crate::unsaved_banner(app);
+            return None;
+        }
         Err(e) => {
             let m = crate::werr(&e);
             app.borrow_mut().toast(&m, 1, "");

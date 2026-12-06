@@ -406,7 +406,8 @@ fn cascade_before(store: &Store, op: &Op) -> Vec<(String, Option<Due>)> {
 /// The ops that undo what the cascade did (read after `op` ran).
 fn cascade_undo(store: &Store, op: &Op, kids: Vec<(String, Option<Due>)>) -> Vec<Op> {
     match op {
-        Op::Done(..) => kids.into_iter().filter(|(c, _)| store.get(c).is_some_and(|t0| t0.done)).map(|(c, d)| Op::Undone(c, d)).collect(),
+        // Finished, or a repeat moved on to its next due (agy 2차 #8c).
+        Op::Done(..) => kids.into_iter().filter(|(c, d)| store.get(c).is_some_and(|t0| t0.done || t0.due != *d)).map(|(c, d)| Op::Undone(c, d)).collect(),
         Op::Delete(_) => kids.into_iter().filter(|(c, _)| store.get(c).is_none() && store.trash.iter().any(|x| x.task.id == *c)).map(|(c, _)| Op::Restore(c)).collect(),
         Op::Undone(..) => kids.into_iter().filter(|(p, _)| store.get(p).is_some_and(|pt| !pt.done)).map(|(p, d)| Op::Done(p, d)).collect(),
         _ => Vec::new(),
@@ -896,7 +897,10 @@ fn check_targets(app: &Shared) {
         let a = app.borrow();
         let all_done = ids.iter().all(|i| a.store.get(i).is_some_and(|t0| t0.done));
         // A subtask whose parent is chosen too goes with it (the cascade).
-        let ids: Vec<&String> = ids.iter().filter(|i| all_done || a.store.parent_of(i).is_none_or(|p| !ids.contains(&p))).collect();
+        let mut ids: Vec<&String> = ids.iter().filter(|i| all_done || a.store.parent_of(i).is_none_or(|p| !ids.contains(&p))).collect();
+        // Back: parents first. A subtask reopened first reopens its parent
+        // too, and the parent's own reopen then fails (agy 2차 #8b).
+        ids.sort_by_key(|i| a.store.get(i).is_some_and(|t0| t0.parent.is_some()));
         ids.iter().map(|i| if all_done { Op::Undone(i.to_string(), due_of(&a, i)) } else { Op::Done(i.to_string(), due_of(&a, i)) }).filter(|op| matches!(op, Op::Undone(..)) || a.store.get(op_id(op)).is_some_and(|t0| !t0.done)).collect()
     };
     let n = ops.len();
@@ -1124,7 +1128,9 @@ fn reorder_to(app: &Shared, ids: Vec<String>, top: bool) {
 fn move_to_list(app: &Shared, ids: Vec<String>, list: &str) {
     let ops: Vec<Op> = {
         let a = app.borrow();
-        ids.iter().filter(|i| a.store.list_of(i).is_some_and(|l| l.id != list)).map(|i| Op::Move(i.clone(), list.to_string())).collect()
+        // A subtask whose parent moves too goes along with it, still its
+        // subtask: moved alone first it would leave the parent (agy 2차 #8a).
+        ids.iter().filter(|i| a.store.list_of(i).is_some_and(|l| l.id != list) && a.store.parent_of(i).is_none_or(|p| !ids.contains(&p))).map(|i| Op::Move(i.clone(), list.to_string())).collect()
     };
     let n = ops.len();
     if n == 0 {
@@ -2352,6 +2358,8 @@ fn reload_if_changed(app: &Shared) {
         return;
     }
     flush_detail(app);
+    // The row edit or new row is written before the reload (agy 2차 #9).
+    tree_ui::flush_inline(app);
     app.borrow_mut().store.reload();
     tell_conflicts(app);
     view::refresh(app);
@@ -2540,15 +2548,16 @@ fn confirm_chose(app: &Shared, yes: bool) {
         let ids: Vec<String> = {
             let mut a = app.borrow_mut();
             a.store.load_done();
-            let li = a.store.list_index(l);
-            a.store.all_tasks().filter(|(x, _, t0)| Some(*x) == li && t0.done).map(|(_, _, t0)| t0.id.clone()).collect()
+            // Subtasks first: the redo's deletes never meet one a parent
+            // took along; the undo puts parents back first (agy 2차 #7).
+            a.store.list_index(l).map(|li| Store::finished_in(&a.store, li)).unwrap_or_default()
         };
         let r = app.borrow_mut().store.clear_finished(l, now_ms());
         match r {
             Ok(0) => app.borrow_mut().toast(t("No finished tasks"), 0, ""),
             Ok(n) => {
                 let mut a = app.borrow_mut();
-                a.push_step(Step { undo: ids.iter().map(|i| Op::Restore(i.clone())).collect(), redo: ids.iter().map(|i| Op::Delete(i.clone())).collect() });
+                a.push_step(Step { undo: ids.iter().rev().map(|i| Op::Restore(i.clone())).collect(), redo: ids.iter().map(|i| Op::Delete(i.clone())).collect() });
                 a.toast(&tf("{} finished tasks went to the trash", &[&n.to_string()]), 2, "undo");
             }
             Err(e) => {
@@ -2647,7 +2656,14 @@ fn wire(app: &Shared) {
         pick(&app, &id, c, s)
     });
     on!(on_row_edit_live, |app, id, text| { app.borrow_mut().edit_live = Some((id.to_string(), text.to_string())) });
-    on!(on_row_act, |app, a0, id| { row_act(&app, &a0, &id) });
+    on!(on_row_act, |app, a0, id| {
+        // A row's button ends the edit open now with what was typed
+        // (agy 2차 #9); a rename starts its own (it flushes another row).
+        if a0 != "rename" {
+            tree_ui::flush_inline(&app);
+        }
+        row_act(&app, &a0, &id)
+    });
     on!(on_row_edit, |app, id, text, how| { tree_ui::edit_done(&app, &id, &text, &how) });
     {
         let up = up.clone();
@@ -2660,6 +2676,7 @@ fn wire(app: &Shared) {
         if !is_task_row(&app.borrow(), &id) {
             return;
         }
+        tree_ui::flush_inline(&app);
         // A right click on a picked row acts on the whole selection (UI-CHECKLIST §2).
         let picked = app.borrow().sel.contains(id.as_str());
         if !picked {
@@ -2932,12 +2949,12 @@ fn main() -> Result<(), slint::PlatformError> {
         })
     });
     wire(&app);
-    // A full screen the window manager starts at once still saves this.
+    // A full screen the window manager starts at once still saves this;
+    // the first run seeds app.slint's preferred size, never the screen's
+    // (agy 2차 #11).
     {
         let a = app.borrow();
-        if let Some(sz) = a.win.size {
-            a.fullscreen.seed((sz, a.win.pos));
-        }
+        a.fullscreen.seed((a.win.size.unwrap_or((440, 620)), a.win.pos));
     }
     words(&app);
     sync::show(&app);
@@ -3067,6 +3084,38 @@ mod undo_tests {
         s.done(&c2, Expect::Any, NOW).unwrap();
         step_and_undo(&mut s, vec![Op::Done(p.clone(), None)]);
         assert!(!s.get(&c1).unwrap().done && s.get(&c2).unwrap().done);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn undo_of_a_parents_done_takes_back_a_repeating_subtasks_step() {
+        // agy 2차 #8c: the cascade moved a repeating subtask to its next
+        // due (not done); the undo put only finished ones back.
+        let (dir, mut s) = tmp();
+        let p = add(&mut s, "p", None);
+        let rule = glasslet_cal_core::rule::Rule::parse("FREQ=DAILY").unwrap();
+        let due = Some(Due::day(Date { y: 2026, m: 5, d: 28 }));
+        let new = NewTask { title: "c".into(), parent: Some(p.clone()), due, repeat: Some(glasslet_todo_core::Repeat::new(&rule, glasslet_todo_core::RepeatFrom::Due, None)), ..NewTask::default() };
+        let c = s.create(None, new, NOW).unwrap();
+        step_and_undo(&mut s, vec![Op::Done(p.clone(), None)]);
+        assert!(!s.get(&p).unwrap().done);
+        assert_eq!(s.get(&c).unwrap().due, due, "the repeat is back at its due");
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn reopening_a_parent_and_its_subtask_together_goes_parent_first() {
+        // agy 2차 #8b: the subtask first reopens the parent, whose own
+        // reopen then fails; check_targets puts parents first.
+        let (dir, mut s) = tmp();
+        let p = add(&mut s, "p", None);
+        let c = add(&mut s, "c", Some(&p));
+        s.done(&p, Expect::Any, NOW).unwrap();
+        assert!(run(&mut s, &Op::Undone(c.clone(), None), NOW).is_ok());
+        assert!(matches!(run(&mut s, &Op::Undone(p.clone(), None), NOW), Err(WriteError::Changed(_))));
+        s.done(&p, Expect::Any, NOW).unwrap();
+        step_and_undo(&mut s, vec![Op::Undone(p.clone(), None), Op::Undone(c.clone(), None)]);
+        assert!(s.get(&p).unwrap().done && s.get(&c).unwrap().done);
         let _ = std::fs::remove_dir_all(dir);
     }
 

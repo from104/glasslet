@@ -255,3 +255,33 @@ fn a_list_with_a_given_id_and_the_default_list_with_a_name() {
     assert_eq!(s.list(crate::store::DEFAULT_LIST).unwrap().name, "My Tasks");
     assert_ne!(s.default_name, "My Tasks", "the name for later is not changed");
 }
+
+#[test]
+fn clear_finished_takes_finished_subtasks_once_and_leaves_open_ones() {
+    // agy 2차 #7: a finished parent listed before its finished subtask made
+    // the subtask's delete fail (the parent took it); an open subtask of a
+    // finished parent went to the trash unasked.
+    let (t, mut s) = tmp();
+    let p = add(&mut s, "P", None);
+    let c = add(&mut s, "C", Some(&p));
+    let q = add(&mut s, "Q", None);
+    let d = add(&mut s, "D", Some(&q));
+    s.done(&p, Expect::Any, NOW).unwrap();
+    s.done(&q, Expect::Any, NOW).unwrap();
+    assert!(s.get(&c).unwrap().done);
+    // D open again under its finished parent (as a sync can leave it).
+    for e in s.lists.iter_mut() {
+        if let Some(x) = e.list.items.iter_mut().find(|x| x.id == d) {
+            x.done = false;
+        }
+    }
+    let li = s.list_index(crate::store::DEFAULT_LIST).unwrap();
+    let ids = Store::finished_in(&s, li);
+    assert!(ids.iter().position(|i| *i == c) < ids.iter().position(|i| *i == p), "subtasks first: {ids:?}");
+    assert_eq!(s.clear_finished(crate::store::DEFAULT_LIST, NOW).unwrap(), 3);
+    let s = reload(&t);
+    assert!(s.get(&p).is_none() && s.get(&c).is_none() && s.get(&q).is_none());
+    let dt = s.get(&d).unwrap();
+    assert!(!dt.done && dt.parent.is_none());
+    assert_eq!(s.trash.len(), 3);
+}

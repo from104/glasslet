@@ -767,6 +767,16 @@ impl Store {
         })
     }
 
+    /// The finished tasks of list index `li` (recent and old), subtasks
+    /// before their parents: deleting them in this order never meets a
+    /// task the parent's cascade already took (agy 2차 #7). Read the
+    /// finished file first ([`Store::load_done`]) for the old ones.
+    pub fn finished_in(s: &Store, li: usize) -> Vec<String> {
+        let mut v: Vec<(bool, String)> = s.all_tasks().filter(|(l, _, t)| *l == li && t.done).map(|(_, _, t)| (t.parent.is_none(), t.id.clone())).collect();
+        v.sort_by_key(|x| x.0);
+        v.into_iter().map(|x| x.1).collect()
+    }
+
     /// Finished tasks of a list (recent and old) to the trash.
     pub fn clear_finished(&mut self, list: &str, now: i64) -> Result<usize, WriteError> {
         let lid = self.find_list(list).map(|l| l.id.clone()).ok_or_else(|| WriteError::NotFound(list.into()))?;
@@ -776,7 +786,21 @@ impl Store {
         self.write(now, &[], |s, tx| {
             let li = s.list_index(&lid).ok_or_else(|| WriteError::NotFound(lid.clone()))?;
             s.ensure_done(li);
-            let ids: Vec<String> = s.all_tasks().filter(|(l, _, t)| *l == li && t.done).map(|(_, _, t)| t.id.clone()).collect();
+            let ids = Self::finished_in(s, li);
+            // An open subtask of a finished parent stays, at the top level:
+            // the parent's delete would take it along unasked (agy 2차 #7).
+            let stamp = s.stamp(now);
+            let top = Self::end_key(&s.lists[li].list, true);
+            let l = &mut s.lists[li].list;
+            let open_kids: Vec<String> = ids.iter().flat_map(|p| crate::tree::children(l, p)).collect();
+            for t in l.items.iter_mut().filter(|t| open_kids.contains(&t.id)) {
+                t.parent = None;
+                t.order = top.clone();
+                t.updated = stamp.clone();
+            }
+            if !open_kids.is_empty() {
+                tx.touch(Key::List(s.lists[li].list.id.clone()));
+            }
             for id in &ids {
                 s.delete_in(id, now, tx)?;
             }

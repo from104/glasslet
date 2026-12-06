@@ -367,6 +367,15 @@ pub fn refresh(app: &Shared) {
         if a.anchor.as_deref().is_some_and(|c| !ids.contains(c)) {
             a.anchor = a.cursor.clone();
         }
+        // The row being edited is not drawn any more (done, moved, filtered
+        // out): its edit ends with what was typed, not left open with no
+        // field (agy 2차 #9). flush_inline refreshes again with no edit.
+        let gone = a.edit.as_deref().is_some_and(|e| !ids.contains(e));
+        if gone {
+            drop(a);
+            crate::tree_ui::flush_inline(app);
+            return;
+        }
         a.built = built;
         let empty = !a.built.iter().any(|b| b.row.kind == 0 || b.row.kind == 3 || b.row.kind == 2);
         a.ui.set_empty(empty);

@@ -226,6 +226,8 @@ pub fn sign_out(p: &Paths) -> Result<(), String> {
     let _ = glasslet_shell::secrets::delete(OLD_SERVICE, OLD_KEY);
     let mut c = Config::load(p);
     c.google = false;
+    // The mirror is the sign-in's: it never outlives it (agy 2차 #5a).
+    c.gtasks = false;
     // The next sign-in may be another account: ask only for what is needed then.
     c.email.clear();
     c.scopes.clear();

@@ -39,11 +39,15 @@ pub struct Opts {
     pub max_requests: usize,
     pub max_ms: i64,
     pub day_max: u64,
+    /// The signed-in Google account ("" = not known: kept as it is).
+    pub account: String,
+    /// Where the first run backs up the data folder (`None`: no backup).
+    pub backup_root: Option<std::path::PathBuf>,
 }
 
 impl Opts {
     pub fn new(now: i64) -> Opts {
-        Opts { now, lock_wait: Duration::from_secs(2), allow_deletes: false, max_requests: 200, max_ms: 60_000, day_max: 20_000 }
+        Opts { now, lock_wait: Duration::from_secs(2), allow_deletes: false, max_requests: 200, max_ms: 60_000, day_max: 20_000, account: String::new(), backup_root: None }
     }
 }
 

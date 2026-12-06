@@ -1489,3 +1489,51 @@ fn a_run_cut_after_a_parent_s_move_to_another_list_keeps_it() {
     assert_eq!(here_outline(&pc, &w), ["p", "  c"]);
     still(&pc, &d, &g, NOW + DAY_MS + 5 * MIN);
 }
+
+/// Task B (first contact): the first run backs up the data folder before it
+/// writes anything; a sign-in as another account starts the mirror over
+/// instead of using the old account's ids (agy 2차 #5b).
+#[test]
+fn first_run_backs_up_and_another_account_starts_over() {
+    let (d, g, pc) = (Fake::new(), FakeTasks::new(), Pc::new());
+    pc.add(None, "Buy milk", None);
+    let bk = pc.base.join("backup");
+    let o = |acct: &str, now: i64| Opts { account: acct.into(), backup_root: Some(bk.clone()), ..pc.opts(now) };
+    let r = pc.mirror_o(&d, &g, o("a@example.com", NOW));
+    assert!(r.ok(), "{r:?}");
+    let first = crate::backup::list(&bk);
+    assert!(first.iter().any(|f| f.to_string_lossy().contains("lists")), "the lists were backed up: {first:?}");
+    let gs = pc.gs();
+    assert!(gs.backed_up && gs.account == "a@example.com");
+    // Same account again: no new backup, no note.
+    let r = pc.mirror_o(&d, &g, o("a@example.com", NOW + MIN));
+    assert!(r.ok() && r.notes.is_empty(), "{r:?}");
+    // Another account: its own Google Tasks; the old ids are not used there.
+    let (d2, g2) = (Fake::new(), FakeTasks::new());
+    let r = pc.mirror_o(&d2, &g2, o("b@example.com", NOW + 2 * MIN));
+    assert!(r.ok(), "{r:?}");
+    assert!(r.notes.iter().any(|n| n.contains("b@example.com")), "{r:?}");
+    let tl2 = pc.tl();
+    assert_eq!(live_titles(&g2, &tl2), vec!["Buy milk".to_string()]);
+    assert!(pc.gs().lists_off.is_empty(), "{:?}", pc.gs().lists_off);
+    assert_eq!(pc.gs().account, "b@example.com");
+    assert!(crate::backup::list(&bk).iter().any(|f| f.to_string_lossy().contains(super::pairs::FILE)), "the old pairs were kept");
+}
+
+/// Google refused Tasks: the mirror is off and the scope is forgotten, so
+/// turning it on again asks Google (agy 2차 #6a), not a loop of refusals.
+#[test]
+fn refused_scope_is_forgotten_when_the_mirror_turns_off() {
+    let base = std::env::temp_dir().join(format!("glasslet-gtasks-off-{}", glasslet_shell::id::new()));
+    let p = glasslet_drive::Paths::under(base.clone());
+    let mut c = glasslet_drive::Config::load(&p);
+    c.google = true;
+    c.gtasks = true;
+    c.scopes = vec!["https://www.googleapis.com/auth/drive.appdata".into(), super::SCOPE.into()];
+    c.save(&p).unwrap();
+    service::set_off(&p, "refused").unwrap();
+    let s = service::status(&p);
+    assert!(!s.on && !s.scope && s.off_note == "refused", "{s:?}");
+    assert!(!service::has_scope(&p));
+    let _ = std::fs::remove_dir_all(base);
+}

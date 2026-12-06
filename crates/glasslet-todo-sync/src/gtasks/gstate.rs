@@ -77,6 +77,11 @@ pub struct GState {
     pub relist: BTreeSet<String>,
     /// Google lists whose order was being sent when a run stopped: this PC's order wins there.
     pub pushing: BTreeSet<String>,
+    /// The Google account these ids belong to ("" before it was kept): another
+    /// account's ids mean nothing there, so the mirror starts over.
+    pub account: String,
+    /// The first run's backup of the data folder was made.
+    pub backed_up: bool,
 }
 
 pub fn path(dir: &Path) -> PathBuf {
@@ -100,7 +105,7 @@ impl GState {
         let v: Value = serde_json::from_str(&text).unwrap_or(Value::Null);
         let s = |k: &str| v.get(k).and_then(Value::as_str).unwrap_or("").to_string();
         let i = |k: &str| v.get(k).and_then(Value::as_i64).unwrap_or(0);
-        let mut st = GState { full_at: i("full_at"), slow_ms: i("slow_ms").max(500), day: s("day"), day_requests: i("day_requests").max(0) as u64, last_ok: i("last_ok"), last_error: s("last_error"), off_note: s("off_note"), more: v.get("more").and_then(Value::as_bool).unwrap_or(false), ..GState::default() };
+        let mut st = GState { full_at: i("full_at"), slow_ms: i("slow_ms").max(500), day: s("day"), day_requests: i("day_requests").max(0) as u64, last_ok: i("last_ok"), last_error: s("last_error"), off_note: s("off_note"), more: v.get("more").and_then(Value::as_bool).unwrap_or(false), account: s("account"), backed_up: v.get("backed_up").and_then(Value::as_bool).unwrap_or(false), ..GState::default() };
         for (k, p) in v.get("proj").and_then(Value::as_object).into_iter().flatten() {
             let s = |n: &str| p.get(n).and_then(Value::as_str).unwrap_or("").to_string();
             let opt = |v: Option<&Value>| v.and_then(Value::as_str).map(str::to_string);
@@ -144,6 +149,7 @@ impl GState {
             "day": self.day, "day_requests": self.day_requests, "only": self.only, "lists_off": self.lists_off,
             "last_ok": self.last_ok, "last_error": self.last_error, "off_note": self.off_note, "more": self.more,
             "ordered": self.ordered, "relist": self.relist, "pushing": self.pushing,
+            "account": self.account, "backed_up": self.backed_up,
         });
         glasslet_shell::paths::write_atomic(&path(dir), &(serde_json::to_string_pretty(&v).unwrap_or_default() + "\n"))
     }

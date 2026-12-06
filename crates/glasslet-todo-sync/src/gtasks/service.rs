@@ -108,10 +108,38 @@ pub fn push(remote: &mut dyn Remote, doc: Option<&RFile>, twins: &[RFile], p: &P
 /// and has just finished a clean Drive round, when there is one.
 pub fn run_with(roots: &Roots, dir: &Path, api: &mut dyn TasksApi, mut remote: Option<&mut dyn Remote>, o: &Opts, env: &mut Env) -> Report {
     let mut st = GState::load(dir);
+    // The first run backs up the data folder before it changes anything
+    // (TODO-SYNC-DESIGN §7.3); no backup, no run.
+    if !st.backed_up
+        && let Some(b) = &o.backup_root
+    {
+        if let Err(e) = back_up_all(b, &roots.todo, o.now) {
+            return Report { errors: vec![format!("could not back up the tasks before the first Google Tasks sync: {e}")], ..Report::default() };
+        }
+        st.backed_up = true;
+    }
     let mut local = match load(roots, o.now) {
         Ok(p) => p,
         Err(e) => return Report { errors: vec![format!("could not read the Google Tasks pairs: {e}")], ..Report::default() },
     };
+    let mut notes = Vec::new();
+    // Another Google account: the old account's ids name nothing there, so
+    // the pairs and state start over (a first import; the old pairs are in
+    // the backup). Local tasks are not touched.
+    if !o.account.is_empty() && st.account != o.account {
+        if !st.account.is_empty() {
+            if let Some(b) = &o.backup_root
+                && let Ok(t) = std::fs::read_to_string(file(roots))
+                && let Err(e) = crate::backup::keep(b, &roots.todo, &file(roots), &t, o.now)
+            {
+                return Report { errors: vec![format!("could not back up the Google Tasks pairs: {e}")], ..Report::default() };
+            }
+            notes.push(format!("signed in as {}: Google Tasks starts over for this account", o.account));
+            local = Pairs::default();
+            st = GState { slow_ms: st.slow_ms, only: st.only.clone(), backed_up: st.backed_up, day: st.day.clone(), day_requests: st.day_requests, ..GState::default() };
+        }
+        st.account = o.account.clone();
+    }
     let mut shared = None;
     if let Some(remote) = remote.as_deref_mut() {
         let (doc, twins, there, before) = match pull(remote, o.now) {
@@ -129,6 +157,7 @@ pub fn run_with(roots: &Roots, dir: &Path, api: &mut dyn TasksApi, mut remote: O
     };
     save(&st, &local);
     let mut r = mirror::mirror(roots, api, &mut local, &mut st, &mut save, o, env);
+    r.notes.splice(0..0, notes);
     if let Some(e) = save_err {
         r.errors.push(format!("could not save the Google Tasks state: {e}"));
     }
@@ -158,7 +187,7 @@ pub fn run(p: &Paths, roots: &Roots, remote: Option<&mut dyn Remote>, t: &dyn Tr
     let mut clock = glasslet_shell::time::now_ms;
     let mut sleep = |ms: i64| std::thread::sleep(std::time::Duration::from_millis(ms.max(0) as u64));
     let mut env = Env { clock: &mut clock, sleep: &mut sleep };
-    let o = Opts { allow_deletes, ..Opts::new(now) };
+    let o = Opts { allow_deletes, account: c.email.clone(), backup_root: Some(crate::backup::root(&p.state_root)), ..Opts::new(now) };
     let r = run_with(roots, &state_dir(p), &mut api, remote, &o, &mut env);
     if let Some(note) = &r.off {
         let _ = set_off(p, note);
@@ -166,9 +195,34 @@ pub fn run(p: &Paths, roots: &Roots, remote: Option<&mut dyn Remote>, t: &dyn Tr
     r
 }
 
-fn set_off(p: &Paths, note: &str) -> Result<(), String> {
+/// Every `.json` file of the data folder into the backup (§7.3).
+fn back_up_all(root: &Path, data: &Path, now: i64) -> std::io::Result<()> {
+    fn walk(root: &Path, data: &Path, dir: &Path, now: i64) -> std::io::Result<()> {
+        let rd = match std::fs::read_dir(dir) {
+            Ok(rd) => rd,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+            Err(e) => return Err(e),
+        };
+        for e in rd {
+            let path = e?.path();
+            if path.is_dir() {
+                walk(root, data, &path, now)?;
+            } else if path.extension().is_some_and(|x| x == "json") {
+                let t = std::fs::read_to_string(&path)?;
+                crate::backup::keep(root, data, &path, &t, now)?;
+            }
+        }
+        Ok(())
+    }
+    walk(root, data, data, now)
+}
+
+pub(super) fn set_off(p: &Paths, note: &str) -> Result<(), String> {
     let mut c = Config::load(p);
     c.gtasks = false;
+    // Google refused this sign-in for Tasks: what this PC knows of the
+    // scope is wrong, so turning it on again asks Google (agy 2차 #6a).
+    c.scopes.retain(|s| s != SCOPE);
     c.save(p)?;
     let dir = state_dir(p);
     let mut st = GState::load(&dir);
@@ -263,6 +317,10 @@ pub fn line(r: &Report) -> String {
     }
     if !r.lists_taken.is_empty() {
         s += &format!(" · lists from Google {}", r.lists_taken.len());
+        let joined: Vec<&str> = r.lists_taken.iter().filter(|(_, j)| *j).map(|(t, _)| t.as_str()).collect();
+        if !joined.is_empty() {
+            s += &format!(" (joined by name: {})", joined.join(", "));
+        }
     }
     if r.more {
         s += " · more next sync";

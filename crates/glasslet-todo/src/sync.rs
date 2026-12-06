@@ -332,7 +332,8 @@ pub fn start(app: &Shared, manual: bool, allow_deletes: bool, join_account: bool
         }
         p
     };
-    // What is typed in the panel is written first: the sync takes it along.
+    // What is typed in the panel or a row is written first: the sync takes it along.
+    crate::tree_ui::flush_inline(app);
     crate::flush_detail(app);
     let (tx, rx) = channel();
     std::thread::spawn(move || {
@@ -359,7 +360,7 @@ fn finished(app: &Shared, m: Msg) {
                     // Tasks' Drive sync off, the mirror on: the mirror's
                     // result is the sync's (state, back-off, done) (agy review #12).
                     let (m_auth, m_err) = match (&m, a.sync.on) {
-                        (Some(m), false) => (m.auth, m.errors.first().cloned().or_else(|| if m.auth { None } else { m.off.clone() })),
+                        (Some(m), false) => (m.auth, m.errors.first().cloned().or_else(|| m.blocked.clone()).or_else(|| if m.auth { None } else { m.off.clone() })),
                         _ => (false, None),
                     };
                     let auth = r.auth || m_auth;
@@ -537,6 +538,12 @@ fn gtasks_finished(a: &mut crate::App, m: &glasslet_todo_sync::gtasks::Report, m
         a.sync.aside += m.aside;
         a.toast(t("Edited here and in Google Tasks; this PC's values won, Google's are kept (Settings › Kept values)"), 0, "");
     }
+    // Google lists taken in at the first import, joined by name with a list here: said once.
+    let joined: Vec<&str> = m.lists_taken.iter().filter(|(_, j)| *j).map(|(t, _)| t.as_str()).collect();
+    if !joined.is_empty() {
+        let msg = tf("Google Tasks lists joined with the lists of the same name here: {}", &[&joined.join(", ")]);
+        a.toast(&msg, 0, "");
+    }
     for n in &m.notes {
         let msg = tf("Google Tasks: {}", &[n]);
         a.toast(&msg, 0, "");
@@ -706,8 +713,9 @@ pub fn sign_in_or_out(app: &Shared) {
         std::thread::spawn(move || {
             let open = |url: &str| glasslet_shell::open_url(url);
             // "Sign in again" keeps the person's mirror choice; a first sign-in turns it on.
+            // "Sign in again" also keeps the Drive sync of tasks as it was (agy 2차 #6c).
             let extra: &[&str] = if fresh { &[glasslet_todo_sync::gtasks::SCOPE] } else { &[] };
-            let r = account::sign_in_until(&paths, client.as_deref(), extra, &open, &stop).and_then(|email| service::set_on(&paths, true).map(|_| email));
+            let r = account::sign_in_until(&paths, client.as_deref(), extra, &open, &stop).and_then(|email| if fresh { service::set_on(&paths, true).map(|_| email) } else { Ok(email) });
             if fresh && r.is_ok() && gtasks::has_scope(&paths) {
                 // Tasks access declined is no failure: the mirror just stays off.
                 let _ = gtasks::set_on(&paths, true, &[]);

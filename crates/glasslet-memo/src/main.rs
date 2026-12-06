@@ -325,10 +325,6 @@ fn open_memo(app: &Shared, path: &str, focus: bool) {
     if focus {
         bring_to_front(ui.window());
         ready_to_type(&ui);
-    } else if !was {
-        // Brought back at start: its keys (Ctrl+N, Ctrl+E…) work without a
-        // click first. Nothing is edited until the user asks.
-        ui.invoke_focus_keys();
     }
     refresh_reminds(app, idx);
 }
@@ -521,6 +517,13 @@ fn make_win(app: &Shared, path: &str) -> Option<usize> {
         a.wins.push(Win { id, path: path.into(), ui: ui.clone_strong(), mover: Mover::default(), dirty: false, edited_at: Instant::now(), held: false, failed: false, rows: Vec::new(), gutter_from: 0, deleted: None });
     }
     wire_memo(app, &ui, id);
+    // Its keys (Ctrl+N, Ctrl+E…) work without a click first, also for the
+    // memos brought back at start and those laid on a board. Nothing is
+    // edited until asked; opening it to type moves the focus on. (A phone
+    // shares one window among all: focus there follows what is on screen.)
+    if !platform::MOBILE {
+        ui.invoke_focus_keys();
+    }
     let i = app.borrow().win(id);
     if let Some(i) = i {
         set_baskets(&app.borrow(), i);

@@ -163,7 +163,7 @@ pub fn refresh_month(app: &Shared) {
             chips.push(CellChip {
                 id: o.id().into(),
                 title: o.title.clone().into(),
-                time: if o.all_day() || (multi && *d != s) { SharedString::new() } else { hm(w.h, w.m, h24).into() },
+                time: if crate::platform::MOBILE || o.all_day() || (multi && *d != s) { SharedString::new() } else { hm(w.h, w.m, h24).into() },
                 accent: accent(ui, &cal_tint(&a, cal)),
                 join_left: multi && *d != s && i % 7 != 0,
                 join_right: multi && *d != e && i % 7 != 6,

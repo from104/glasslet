@@ -298,7 +298,9 @@ export component DayWindow inherits Window {
     public function focus-scope() { sheet-keys.focus(); }
     public function focus-tk() { tk-keys.focus(); }
     public function focus-dp() { dp.focus-keys(); }
-    changed confirm-id => { if (confirm-id != "") { confirm.focus-keys(); } }
+    // Phone: the keys keep the focus so the Back chain sees Back (the
+    // dialog's own focus did not hold there and Back left the app).
+    changed confirm-id => { if (confirm-id != "") { if (root.mobile) { keys.focus(); } else { confirm.focus-keys(); } } }
     changed dp-open => { if (dp-open) { dp.focus-keys(); } }
     changed tk-open => { if (tk-open) { tk-keys.focus(); } }
     // The repeat's question takes the keys: Enter = this one (§5).
@@ -972,7 +974,7 @@ export component DayWindow inherits Window {
                         animate x { duration: Motion.move; easing: Ease.both; }
                         visible: self.x < parent.width;
                         border-radius: 14px;
-                        background: Look.paper(root.tint.top, root.tint.note).with-alpha(0.97);
+                        background: Look.paper(root.tint.top, root.tint.note).with-alpha(root.mobile ? 1 : 0.97);
                         border-width: 1px;
                         border-color: Look.edge;
                         drop-shadow-blur: 12px;
@@ -1020,7 +1022,7 @@ export component DayWindow inherits Window {
                 animate opacity { duration: Motion.pop; easing: Ease.out; }
                 visible: self.opacity > 0.01;
                 border-radius: 14px;
-                background: Look.paper(root.tint.top, root.tint.note).with-alpha(0.98);
+                background: Look.paper(root.tint.top, root.tint.note).with-alpha(root.mobile ? 1 : 0.98);
                 border-width: 1px;
                 border-color: Look.edge;
                 drop-shadow-blur: 14px;
@@ -1256,7 +1258,7 @@ export component DayWindow inherits Window {
                 x: root.drawer-open ? 0px : -self.width - 12px;
                 animate x { duration: Motion.move; easing: Ease.out; }
                 visible: self.x > -self.width - 12px;
-                background: Look.paper(root.tint.top, root.tint.note).with-alpha(0.99);
+                background: Look.paper(root.tint.top, root.tint.note).with-alpha(root.mobile ? 1 : 0.99);
                 border-width: 1px;
                 border-color: Look.edge;
                 drop-shadow-blur: 18px;
@@ -1461,6 +1463,18 @@ export component DayWindow inherits Window {
             if root.dp-open || root.tk-open: TouchArea { clicked => { root.dp-open = false; root.tk-open = false; root.refocus(); } }
             // Phone: finger-sized days; for the month title it drops down
             // under the bar (Google Calendar's month picker).
+            // Phone: an opaque card under the picker (its own fill lets the
+            // month show through on the phone's renderer).
+            if root.mobile: Rectangle {
+                x: dp.x;
+                y: dp.y;
+                width: dp.width;
+                height: dp.height;
+                opacity: dp.opacity;
+                visible: dp.visible;
+                border-radius: 16px;
+                background: Look.paper(root.tint.top, root.tint.note);
+            }
             dp := DatePicker {
                 cell: root.mobile ? 46px : 34px;
                 x: (root.width - self.width) / 2;
@@ -1490,7 +1504,7 @@ export component DayWindow inherits Window {
                 animate opacity { duration: Motion.pop; easing: Ease.out; }
                 visible: self.opacity > 0.01;
                 border-radius: 14px;
-                background: Look.paper(root.tint.top, root.tint.note).with-alpha(0.98);
+                background: Look.paper(root.tint.top, root.tint.note).with-alpha(root.mobile ? 1 : 0.98);
                 border-width: 1px;
                 border-color: Look.edge;
                 drop-shadow-blur: 14px;
@@ -1532,6 +1546,7 @@ export component DayWindow inherits Window {
 
             if root.glass-open: TouchArea { y: root.mobile ? 0px : 40px; height: parent.height - self.y; clicked => { root.glass-open = false; keys.focus(); } }
             ColourBar {
+                touch: root.mobile;
                 x: parent.width - self.width - 8px;
                 at-y: root.mobile ? 52px : 42px;
                 tint: root.tint;

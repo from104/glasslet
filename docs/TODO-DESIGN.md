@@ -292,11 +292,12 @@
 ## 14. CLI: `glasslet-cli todo`
 공통(계약 8절·10.6): `--json`(`{"v":1,…}`), `--config-dir`, `--data-dir`(루트), `GLASSLET_TODO_DIR`, 표준입력, 종료 코드 **0 / 1 오류 / 2 사용법**만. id는 앞부분만 써도 됨(겹치면 2와 후보). `--list`는 이름·앞부분·id. 날짜는 `parse_when`: 모호하면 기본값 + stderr 경고, `--strict`면 종료 2.
 ```
-todo add TITLE|- [--due WHEN] [--list L] [--note TEXT|-] [--star] [--tag T]... [--remind -10m]
+todo add TITLE|- [--due WHEN] [--list L] [--parent ID] [--note TEXT|-] [--star] [--tag T]... [--remind -10m]
          [--repeat RULE|"매주 월"] [--repeat-from due|done] [--link glasslet:memo/…]... [--parse] [--dry-run]
          ("-"면 표준입력의 줄마다 하나. 제목 안 기호 해석은 --parse일 때만)
-todo ls [--list L] [--view today|upcoming|overdue|done|all]
+todo ls [--list L] [--view today|upcoming|overdue|done|starred|all] [--sort mine|date|starred|recent]
         [--today|--week|--month|--from WHEN --to WHEN] [--search Q] [--tag T]... [--star] [--limit N]
+        (목록·all 보기는 하위 할일을 부모 아래에 들여 씀. `--sort`는 두 단계 모두에 적용)
 todo show ID                         모든 필드 + 링크(저장된 것과 가리키는 것) + 다음 알림
 todo open ID                         GUI에서 열기(수신함 open, 꺼져 있으면 띄움)
 todo edit ID [add 옵션] [--title T] [--no-due] [--no-remind] [--no-repeat] [--unstar] [--untag T]
@@ -304,6 +305,10 @@ todo done|undone ID... [--expect-due WHEN]   반복은 열린 회차를 끝냄/�
 todo skip ID                         반복 이번 회차 건너뛰기
 todo mv ID... [--list L] [--at WHEN] 목록 옮기기 / 마감 옮기기
 todo order ID (--before ID|--after ID|--top|--bottom)
+todo move ID (--up|--down|--top|--bottom|--before ID|--after ID) [--parent ID|--no-parent]
+                                     형제 사이 자리, 또는 다른 부모 밑(--parent)·맨 위 단계(--no-parent). 더 못 가면 changed:false, 종료 0
+todo indent ID | todo outdent ID     위 할일의 하위로(맨 끝) / 부모 바로 뒤 맨 위 단계로. 안 되면 changed:false
+todo star ID... | todo unstar ID...
 todo rm ID... [--purge] | todo restore ID... | todo trash ls | todo trash empty
 todo list ls | add NAME [--tint T] | rename L NAME | tint L T | rm L [--purge] | restore L
 todo due --from WHEN --to WHEN       due_between 그대로
@@ -321,6 +326,7 @@ todo doctor                          경로, 잠금, 충돌 사본, .bad, remind
   "remind_at":"2026-12-24T13:50:00+09:00","links":[{"app":"memo","id":"업무/회의 메모.md"}],"uri":"glasslet:todo/01JFQ3K8…"}]}
 ```
 - `batch` 한 줄 = 한 동작: `{"op":"add","title":"우유","due":"내일","list":"장보기"}`, `{"op":"done","id":"01JF"}`, `{"op":"mv","id":…,"list":…}`, `{"op":"edit","id":…,"set":{"star":true}}`. 출력 `{"v":1,"results":[{"ok":true,"id":"…"},{"ok":false,"error":"…","code":2}]}`. 하나라도 틀리면 아무것도 쓰지 않음(`--keep-going`이면 된 것만).
+- 하위 할일: `--json` 항목에 `parent`(부모 id 또는 null). `add --parent`는 부모의 목록에 들어가고(`--list`가 다르거나 `@새목록`이면 오류) 하위의 하위는 오류. `indent/outdent/move`의 JSON은 `{"v":1,"changed":bool,"item":…}`.
 - 바꾸는 명령의 `--json` 출력은 바뀐 뒤 항목 전체. `add` 사람용: "추가: 주간 보고 · 12/24(목) 14:00 · @업무".
 - GUI가 켜져 있어도 CLI는 core로 직접(잠금 + mtime). SUITE-PLAN 예의 `ls --due today`는 `--today`로 바뀐다.
 

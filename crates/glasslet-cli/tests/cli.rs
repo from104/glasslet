@@ -667,3 +667,74 @@ fn todo_review_fixes() {
     let v = ok(&run(d, &["--json", "todo", "show", &tid]));
     assert_eq!(v["item"]["links"][0]["id"], "100%done");
 }
+
+fn todo_id(d: &Path, args: &[&str]) -> String {
+    ok(&run(d, args))["item"]["id"].as_str().unwrap().to_string()
+}
+
+fn todo_titles(d: &Path, extra: &[&str]) -> Vec<String> {
+    let mut a = vec!["--json", "todo", "ls"];
+    a.extend_from_slice(extra);
+    ok(&run(d, &a))["items"].as_array().unwrap().iter().map(|i| i["title"].as_str().unwrap().to_string()).collect()
+}
+
+#[test]
+fn todo_subtasks_indent_move_star_and_tree_ls() {
+    let t = TempDir::new("todo-sub");
+    let d = t.path();
+    // A new task goes to the top: C, B, A in turn make A, B, C.
+    let c = todo_id(d, &["--json", "todo", "add", "C"]);
+    let b = todo_id(d, &["--json", "todo", "add", "B"]);
+    let a = todo_id(d, &["--json", "todo", "add", "A"]);
+    assert_eq!(ok(&run(d, &["--json", "todo", "show", &a]))["item"]["parent"], Value::Null);
+    // add --parent: a subtask of A, in A's list.
+    let v = ok(&run(d, &["--json", "todo", "add", "A1", "--parent", &a[..18]]));
+    assert_eq!(v["item"]["parent"], a.as_str());
+    assert_eq!(v["item"]["list"]["id"], "tasks");
+    let a1 = v["item"]["id"].as_str().unwrap().to_string();
+    let a2 = todo_id(d, &["--json", "todo", "add", "A2", "--parent", &a]);
+    assert_eq!(todo_titles(d, &[]), ["A", "A1", "A2", "B", "C"]);
+    let plain = stdout(&run(d, &["todo", "ls"]));
+    assert!(plain.contains("\n    ○ A1"), "{plain}");
+    assert!(plain.starts_with("○ A"), "{plain}");
+    // A subtask cannot have subtasks; a new list for a subtask is refused.
+    assert_eq!(run(d, &["todo", "add", "x", "--parent", &a1]).status.code(), Some(2));
+    assert_eq!(run(d, &["todo", "add", "x @새목록", "--parse", "--parent", &a]).status.code(), Some(2));
+    // indent B: under A, at the end; again: no change.
+    let v = ok(&run(d, &["--json", "todo", "indent", &b]));
+    assert_eq!(v["changed"], true);
+    assert_eq!(v["item"]["parent"], a.as_str());
+    assert_eq!(ok(&run(d, &["--json", "todo", "indent", &b]))["changed"], false);
+    assert_eq!(todo_titles(d, &[]), ["A", "A1", "A2", "B", "C"]);
+    // move --up swaps B with A2, --down puts it back; at the end nothing changes.
+    assert_eq!(ok(&run(d, &["--json", "todo", "move", &b, "--up"]))["changed"], true);
+    assert_eq!(todo_titles(d, &[]), ["A", "A1", "B", "A2", "C"]);
+    assert_eq!(ok(&run(d, &["--json", "todo", "move", &b, "--down"]))["changed"], true);
+    assert_eq!(ok(&run(d, &["--json", "todo", "move", &b, "--down"]))["changed"], false);
+    // outdent B: back to the top level, right after A.
+    let v = ok(&run(d, &["--json", "todo", "outdent", &b]));
+    assert_eq!(v["changed"], true);
+    assert_eq!(v["item"]["parent"], Value::Null);
+    assert_eq!(ok(&run(d, &["--json", "todo", "outdent", &b]))["changed"], false);
+    assert_eq!(todo_titles(d, &[]), ["A", "A1", "A2", "B", "C"]);
+    // move --parent / --no-parent, and a place among the siblings.
+    assert_eq!(ok(&run(d, &["--json", "todo", "move", &c, "--parent", &b]))["item"]["parent"], b.as_str());
+    assert_eq!(ok(&run(d, &["--json", "todo", "move", &c, "--no-parent", "--top"]))["item"]["parent"], Value::Null);
+    assert_eq!(todo_titles(d, &[]), ["C", "A", "A1", "A2", "B"]);
+    assert_eq!(ok(&run(d, &["--json", "todo", "move", &a2, "--top"]))["item"]["parent"], a.as_str());
+    assert_eq!(todo_titles(d, &[]), ["C", "A", "A2", "A1", "B"]);
+    assert_eq!(run(d, &["todo", "move", &a2, "--parent", &a, "--no-parent"]).status.code(), Some(2));
+    assert_eq!(run(d, &["todo", "move", &a2, "--up", "--down"]).status.code(), Some(2));
+    // star / unstar; --sort starred puts the starred top-level task first, with its subtasks under it.
+    let v = ok(&run(d, &["--json", "todo", "star", &b[..18]]));
+    assert_eq!(v["items"][0]["star"], true);
+    assert_eq!(todo_titles(d, &["--sort", "starred"]), ["B", "C", "A", "A2", "A1"]);
+    assert_eq!(todo_titles(d, &["--sort", "recent"])[0], "A");
+    assert_eq!(todo_titles(d, &["--view", "starred"]), ["B"]);
+    assert_eq!(run(d, &["todo", "ls", "--sort", "nope"]).status.code(), Some(2));
+    assert_eq!(ok(&run(d, &["--json", "todo", "unstar", &b]))["items"][0]["star"], false);
+    assert_eq!(todo_titles(d, &["--view", "starred"]).len(), 0);
+    // The subtask's JSON carries its parent in ls too.
+    let items = ok(&run(d, &["--json", "todo", "ls"]))["items"].clone();
+    assert_eq!(items.as_array().unwrap().iter().filter(|i| i["parent"] == a.as_str()).count(), 2);
+}

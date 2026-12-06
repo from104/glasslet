@@ -16,19 +16,20 @@ use glasslet_todo_core::due::task_json;
 use glasslet_todo_core::model::History;
 use glasslet_todo_core::quick::{self, ListPick};
 use glasslet_todo_core::store::At;
-use glasslet_todo_core::{Change, Due, Expect, Link, NewTask, Place, Remind, Repeat, RepeatFrom, Roots, Row, Store, Task, View, WriteError};
+use glasslet_todo_core::{Change, Due, Expect, Link, NewTask, Place, Remind, Repeat, RepeatFrom, Roots, Row, Sort, Store, Task, View, WriteError};
 use serde_json::{Value, json};
 
 const HELP: &str = "\
 glasslet-cli todo — Glasslet Todo (tasks) from the command line
 
 Usage:
-  todo add TITLE|- [--due WHEN] [--list L] [--note TEXT|-] [--star] [--tag T]... [--remind -10m]
+  todo add TITLE|- [--due WHEN] [--list L] [--parent ID] [--note TEXT|-] [--star] [--tag T]... [--remind -10m]
            [--repeat RULE] [--repeat-from due|done] [--link glasslet:memo/…]... [--parse] [--dry-run]
            (\"-\" adds one task per line of standard input; marks in the title only with --parse:
             \"보고서 내일 3시 @업무 #보고 !\" → due, list, tag, star)
-  todo ls [--list L] [--view today|upcoming|overdue|done|all]
+  todo ls [--list L] [--view today|upcoming|overdue|done|starred|all] [--sort mine|date|starred|recent]
           [--today|--week|--month|--from WHEN --to WHEN] [--search Q] [--tag T]... [--star] [--limit N]
+          (a list and the all view show subtasks indented under their parent; --json has \"parent\")
   todo show ID                       every field, links both ways, the next reminder
   todo open ID                       show it in Glasslet Todo
   todo fullscreen [on|off]           Glasslet Todo full screen (no word: flip)
@@ -36,6 +37,10 @@ Usage:
   todo done|undone ID... [--expect-due WHEN]   a repeat finishes (or opens again) one occurrence
   todo skip ID                       a repeat's open occurrence moves on without being done
   todo mv ID... [--list L] [--at WHEN]
+  todo move ID (--up|--down|--top|--bottom|--before ID|--after ID) [--parent ID|--no-parent]
+                                     a place among its siblings, or under another parent
+  todo indent|outdent ID             make it a subtask of the task above it | back to the top level
+  todo star|unstar ID...
   todo order ID (--before ID|--after ID|--top|--bottom)
   todo rm ID... [--purge]            to the trash (--purge deletes for good)
   todo restore ID...                 from the trash
@@ -132,7 +137,12 @@ pub fn run(args: &[String], opts: &GlobalOpts) -> CliResult<()> {
         "done" => done(&mut ctx, rest, true),
         "undone" => done(&mut ctx, rest, false),
         "skip" => skip(&mut ctx, rest),
+        "mv" | "move" if rest.iter().any(|x| PLACE_FLAGS.contains(&x.as_str())) => place(&mut ctx, rest),
         "mv" | "move" => mv(&mut ctx, rest),
+        "indent" => step(&mut ctx, rest, true),
+        "outdent" => step(&mut ctx, rest, false),
+        "star" => star(&mut ctx, rest, true),
+        "unstar" => star(&mut ctx, rest, false),
         "order" => order(&mut ctx, rest),
         "rm" | "remove" => rm(&mut ctx, rest),
         "restore" => restore(&mut ctx, rest),
@@ -302,7 +312,14 @@ fn summary(ctx: &Ctx, tasks: &[&Task]) -> String {
 
 /// The task (after a change) as `--json` shows it.
 fn item(ctx: &Ctx, id: &str) -> CliResult<Value> {
-    Ok(task_json(&ctx.store, ctx.task(id)?))
+    Ok(tjson(ctx, ctx.task(id)?))
+}
+
+/// A task as `--json` shows it, with `parent` (an id, or null) too.
+fn tjson(ctx: &Ctx, t: &Task) -> Value {
+    let mut v = task_json(&ctx.store, t);
+    v["parent"] = json!(ctx.store.parent_of(&t.id));
+    v
 }
 
 // ---------------------------------------------------------------- add / edit
@@ -426,6 +443,7 @@ fn dry_json(ctx: &Ctx, p: &Plan) -> Value {
         star: p.new.star,
         tags: p.new.tags.clone(),
         links: p.new.links.clone(),
+        parent: p.new.parent.clone(),
         ..Task::default()
     };
     let mut v = task_json(&ctx.store, &t);
@@ -458,6 +476,7 @@ fn add(ctx: &mut Ctx, args: &[String]) -> CliResult<()> {
     let mut a = args.to_vec();
     let dry = take_flag(&mut a, "--dry-run");
     let parse_marks = take_flag(&mut a, "--parse");
+    let parent = take_opt(&mut a, "--parent")?;
     let title = first_arg(&mut a, "todo add TITLE|- [options]")?;
     let from_stdin = title == "-";
     let f = fields(ctx, &mut a, from_stdin)?;
@@ -475,7 +494,17 @@ fn add(ctx: &mut Ctx, args: &[String]) -> CliResult<()> {
     }
     let list = f.list.as_deref().map(|q| ctx.list_id(q)).transpose()?;
     // Every line is read before anything is written (--strict stops them all).
-    let plans: Vec<Plan> = lines.iter().map(|l| plan(ctx, l, &f, parse_marks, list.as_ref())).collect::<CliResult<_>>()?;
+    let mut plans: Vec<Plan> = lines.iter().map(|l| plan(ctx, l, &f, parse_marks, list.as_ref())).collect::<CliResult<_>>()?;
+    if let Some(q) = &parent {
+        // A subtask goes in its parent's list, at the end of its subtasks.
+        let pid = ctx.store.resolve_loading(q).map_err(werr)?;
+        for p in &mut plans {
+            if matches!(p.target, Target::New(_)) {
+                return Err(CliError::usage("a subtask goes in its parent's list: no @newlist with --parent"));
+            }
+            p.new.parent = Some(pid.clone());
+        }
+    }
     let target_name = |ctx: &Ctx, p: &Plan| match &p.target {
         Target::Existing(id) => ctx.store.list(id).map(|l| l.name.clone()).unwrap_or_default(),
         Target::New(n) => n.clone(),
@@ -627,10 +656,11 @@ fn edit(ctx: &mut Ctx, args: &[String]) -> CliResult<()> {
 fn ls(ctx: &mut Ctx, args: &[String]) -> CliResult<()> {
     let mut a = args.to_vec();
     let list = take_opt(&mut a, "--list")?;
-    let view = take_opt(&mut a, "--view")?.map(|v| View::parse(&v).ok_or_else(|| CliError::usage("--view today|upcoming|overdue|done|all"))).transpose()?;
+    let view = take_opt(&mut a, "--view")?.map(|v| View::parse(&v).ok_or_else(|| CliError::usage("--view today|upcoming|overdue|done|starred|all"))).transpose()?;
     let search = take_opt(&mut a, "--search")?;
     let tags = take_all(&mut a, "--tag")?;
     let star = take_flag(&mut a, "--star");
+    let sort = take_opt(&mut a, "--sort")?.map(|v| Sort::parse(&v).ok_or_else(|| CliError::usage("--sort mine|date|starred|recent"))).transpose()?;
     let limit = take_opt(&mut a, "--limit")?.map(|n| n.parse::<usize>().map_err(|_| CliError::usage("--limit N"))).transpose()?;
     let per = period(ctx, &mut a)?;
     no_more(&a)?;
@@ -668,16 +698,25 @@ fn ls(ctx: &mut Ctx, args: &[String]) -> CliResult<()> {
             kept.push(r);
         }
     }
+    // Subtasks sit under their parent (a list or the all view; --sort picks the order).
+    let mut subs = vec![false; kept.len()];
+    let as_tree = sort.is_some() || (search.is_none() && matches!(view, None | Some(View::All)));
+    if as_tree && kept.iter().all(|r| ctx.store.task_of(*r).is_some()) {
+        let tr = ctx.store.tree(&kept, sort.unwrap_or_default());
+        kept = tr.iter().map(|t| t.row).collect();
+        subs = tr.iter().map(|t| t.sub).collect();
+    }
     if let Some(n) = limit {
         kept.truncate(n);
     }
     let mut js = Vec::new();
     let mut lines = Vec::new();
     let mut tasks: Vec<&Task> = Vec::new();
-    for r in &kept {
+    for (i, r) in kept.iter().enumerate() {
         if let Some(t) = ctx.store.task_of(*r) {
-            js.push(task_json(&ctx.store, t));
-            lines.push(task_line(ctx, r.list, t));
+            js.push(tjson(ctx, t));
+            let line = task_line(ctx, r.list, t);
+            lines.push(if subs[i] { format!("    {line}") } else { line });
             tasks.push(t);
         } else if let Some(h) = history(r) {
             js.push(history_json(ctx, r.list, h));
@@ -875,6 +914,116 @@ fn mv(ctx: &mut Ctx, args: &[String]) -> CliResult<()> {
         items.push(item(ctx, id)?);
     }
     let word = if ctx.ko() { "옮김" } else { "moved" };
+    print_out(ctx.opts, &json!({"v": 1, "items": items}), &format!("{word}: {}", full.iter().map(|x| short(x)).collect::<Vec<_>>().join(", ")));
+    Ok(())
+}
+
+/// The options of `todo move` that place a task (the rest of `mv` changes its list or due).
+const PLACE_FLAGS: [&str; 7] = ["--up", "--down", "--top", "--bottom", "--before", "--after", "--parent"];
+
+const MOVE_USAGE: &str = "todo move ID (--up|--down|--top|--bottom|--before ID|--after ID) [--parent ID|--no-parent]";
+
+/// `todo move ID --up|--down|--top|--bottom|--before ID|--after ID|--parent ID|--no-parent`:
+/// one place among the siblings, or under another parent (a subtask of it, or the top level).
+fn place(ctx: &mut Ctx, args: &[String]) -> CliResult<()> {
+    let mut a = args.to_vec();
+    let (up, down, top, bottom) = (take_flag(&mut a, "--up"), take_flag(&mut a, "--down"), take_flag(&mut a, "--top"), take_flag(&mut a, "--bottom"));
+    let (before, after) = (take_opt(&mut a, "--before")?, take_opt(&mut a, "--after")?);
+    let parent = take_opt(&mut a, "--parent")?;
+    let no_parent = take_flag(&mut a, "--no-parent");
+    let q = first_arg(&mut a, MOVE_USAGE)?;
+    no_more(&a)?;
+    if parent.is_some() && no_parent {
+        return Err(CliError::usage("--parent ID and --no-parent exclude each other"));
+    }
+    if [up, down, top, bottom, before.is_some(), after.is_some()].iter().filter(|x| **x).count() > 1 {
+        return Err(CliError::usage("one of --up, --down, --top, --bottom, --before ID, --after ID"));
+    }
+    let id = ctx.store.resolve_loading(&q).map_err(werr)?;
+    let place = if top {
+        Some(Place::Top)
+    } else if bottom {
+        Some(Place::Bottom)
+    } else if let Some(b) = &before {
+        Some(Place::Before(ctx.store.resolve_loading(b).map_err(werr)?))
+    } else if let Some(b) = &after {
+        Some(Place::After(ctx.store.resolve_loading(b).map_err(werr)?))
+    } else {
+        None
+    };
+    let changed = if parent.is_some() || no_parent {
+        if up || down {
+            return Err(CliError::usage("--up and --down move among the siblings; give --parent/--no-parent with --top, --bottom, --before or --after"));
+        }
+        let old = ctx.store.parent_of(&id);
+        let new = match &parent {
+            Some(p) => Some(ctx.store.resolve_loading(p).map_err(werr)?),
+            None => None,
+        };
+        match (place, &new) {
+            (None, Some(_)) => ctx.store.set_parent(&id, new.as_deref(), Place::Bottom, ctx.now).map_err(werr)?,
+            // Back to the top level takes the place right after its old parent.
+            (None, None) => match old.clone() {
+                Some(o) => ctx.store.set_parent(&id, None, Place::After(o), ctx.now).map_err(werr)?,
+                None => {}
+            },
+            (Some(pl), _) => ctx.store.set_parent(&id, new.as_deref(), pl, ctx.now).map_err(werr)?,
+        }
+        old != new
+    } else if up || down {
+        ctx.store.move_step(&id, up, ctx.now).map_err(werr)?
+    } else if let Some(pl) = place {
+        ctx.store.reorder(&id, pl, ctx.now).map_err(werr)?;
+        true
+    } else {
+        return Err(CliError::usage(MOVE_USAGE));
+    };
+    let text = match (ctx.ko(), changed) {
+        (true, true) => "옮김",
+        (true, false) => "그대로 (더 못 감)",
+        (false, true) => "moved",
+        (false, false) => "unchanged (nowhere to go)",
+    };
+    print_out(ctx.opts, &json!({"v": 1, "changed": changed, "item": item(ctx, &id)?}), text);
+    Ok(())
+}
+
+/// `todo indent|outdent ID`: under the open task above it (at the end of its subtasks), or back to the top level after its parent.
+fn step(ctx: &mut Ctx, args: &[String], indent: bool) -> CliResult<()> {
+    let mut a = args.to_vec();
+    let q = first_arg(&mut a, if indent { "todo indent ID" } else { "todo outdent ID" })?;
+    no_more(&a)?;
+    let id = ctx.store.resolve_loading(&q).map_err(werr)?;
+    let changed = if indent { ctx.store.indent(&id, ctx.now) } else { ctx.store.outdent(&id, ctx.now) }.map_err(werr)?;
+    let text = match (ctx.ko(), indent, changed) {
+        (true, true, true) => "들여씀",
+        (true, false, true) => "내어씀",
+        (true, true, false) => "그대로 (이미 하위 할일이거나 위에 할일이 없음)",
+        (true, false, false) => "그대로 (하위 할일이 아님)",
+        (false, true, true) => "indented",
+        (false, false, true) => "outdented",
+        (false, true, false) => "unchanged (already a subtask, or no task above)",
+        (false, false, false) => "unchanged (not a subtask)",
+    };
+    print_out(ctx.opts, &json!({"v": 1, "changed": changed, "item": item(ctx, &id)?}), text);
+    Ok(())
+}
+
+/// `todo star|unstar ID...`.
+fn star(ctx: &mut Ctx, args: &[String], on: bool) -> CliResult<()> {
+    let ids = ids_of(args, if on { "todo star ID..." } else { "todo unstar ID..." })?;
+    let full: Vec<String> = ids.iter().map(|q| ctx.store.resolve_loading(q).map_err(werr)).collect::<CliResult<_>>()?;
+    let mut items = Vec::new();
+    for id in &full {
+        ctx.store.set_star(id, on, ctx.now).map_err(werr)?;
+        items.push(item(ctx, id)?);
+    }
+    let word = match (ctx.ko(), on) {
+        (true, true) => "별표",
+        (true, false) => "별표 뺌",
+        (false, true) => "starred",
+        (false, false) => "unstarred",
+    };
     print_out(ctx.opts, &json!({"v": 1, "items": items}), &format!("{word}: {}", full.iter().map(|x| short(x)).collect::<Vec<_>>().join(", ")));
     Ok(())
 }

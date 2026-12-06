@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.from104.glasslet.todo</id>
+  <name>Glasslet Todo</name>
+  <summary>A glass to-do list with lists, subtasks and due dates</summary>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>MIT</project_license>
+  <developer id="io.github.from104">
+    <name>Seo Kihyun</name>
+  </developer>
+  <description>
+    <p>A to-do list in a glass window, with the keys and mouse of Google Tasks.</p>
+    <ul>
+      <li>Lists, subtasks, due dates, stars and repeats</li>
+      <li>Today, upcoming and overdue views</li>
+      <li>Two-way sync with Google Tasks</li>
+      <li>glasslet-cli todo for scripts</li>
+    </ul>
+  </description>
+  <launchable type="desktop-id">io.github.from104.glasslet.todo.desktop</launchable>
+  <url type="homepage">https://github.com/from104/glasslet</url>
+  <url type="bugtracker">https://github.com/from104/glasslet/issues</url>
+  <content_rating type="oars-1.1"/>
+  <provides>
+    <binary>glasslet-todo</binary>
+  </provides>
+  <releases>
+    <release version="0.3.0" date="2026-12-02"/>
+  </releases>
+</component>

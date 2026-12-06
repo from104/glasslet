@@ -1,0 +1,14 @@
+[Desktop Entry]
+Name=Glasslet Day
+GenericName=Calendar
+GenericName[ko]=일정
+Comment=A glass calendar that works like Google Calendar, from the keyboard
+Comment[ko]=키보드로 쓰는 유리 달력, 구글 캘린더처럼 동작
+Exec=glasslet-day
+Icon=io.github.from104.glasslet.day
+Terminal=false
+Type=Application
+Categories=Office;Calendar;
+Keywords=calendar;event;schedule;agenda;lunar;holiday;google;
+Keywords[ko]=달력;일정;캘린더;약속;음력;공휴일;
+StartupWMClass=io.github.from104.glasslet.day

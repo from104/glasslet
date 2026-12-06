@@ -4,7 +4,7 @@
 <component type="desktop-application">
   <id>io.github.from104.glasslet</id>
   <name>Glasslet Suite</name>
-  <summary>Glass desktop apps made for the keyboard: calculator, sticky notes, clock</summary>
+  <summary>Glass desktop apps made for the keyboard: calculator, sticky notes, clock, calendar, to-do list</summary>
   <metadata_license>CC0-1.0</metadata_license>
   <project_license>MIT</project_license>
   <developer id="io.github.from104">
@@ -16,11 +16,15 @@
       <li>Glasslet Calc: the successor of QCalc, five calculators with 64-digit precision and a history</li>
       <li>Glasslet Memo: glass sticky notes kept as md files, with a list, boards and a trash</li>
       <li>Glasslet Clock: an analog clock in the tray with alarms, lunar dates, timers and stopwatches</li>
+      <li>Glasslet Day: a calendar with the keys of Google Calendar and two-way sync</li>
+      <li>Glasslet Todo: a to-do list with the keys of Google Tasks and two-way sync</li>
     </ul>
   </description>
   <launchable type="desktop-id">io.github.from104.glasslet.calc.desktop</launchable>
   <launchable type="desktop-id">io.github.from104.glasslet.memo.desktop</launchable>
   <launchable type="desktop-id">io.github.from104.glasslet.clock.desktop</launchable>
+  <launchable type="desktop-id">io.github.from104.glasslet.day.desktop</launchable>
+  <launchable type="desktop-id">io.github.from104.glasslet.todo.desktop</launchable>
   <url type="homepage">https://github.com/from104/glasslet</url>
   <url type="bugtracker">https://github.com/from104/glasslet/issues</url>
   <content_rating type="oars-1.1"/>
@@ -28,6 +32,8 @@
     <binary>glasslet-calc</binary>
     <binary>glasslet-memo</binary>
     <binary>glasslet-clock</binary>
+    <binary>glasslet-day</binary>
+    <binary>glasslet-todo</binary>
     <binary>glasslet-cli</binary>
   </provides>
   <releases>

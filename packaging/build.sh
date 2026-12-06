@@ -4,11 +4,11 @@
 #   packaging/build.sh [deb|rpm|flatpak|snap|msi|sums|all]...
 #
 # Every package holds the whole Suite: glasslet-calc, glasslet-memo,
-# glasslet-clock and glasslet-cli (docs/PACKAGING-PLAN.md). The file names are
+# glasslet-clock, glasslet-day, glasslet-todo and glasslet-cli (docs/PACKAGING-PLAN.md). The file names are
 # fixed, because the apps' update check looks for them on the GitHub release.
 #
 # Linux packages wrap target/release/ (built here unless BIN_DIR= points at a
-# folder with the four binaries). For packages that run on older systems,
+# folder with the six binaries). For packages that run on older systems,
 # build on the oldest distribution you support (CI uses Ubuntu 22.04).
 # Tools: deb needs dpkg-deb; rpm needs rpmbuild; flatpak needs flatpak-builder,
 # the freedesktop 25.08 runtime and SDK and its rust-stable extension (it builds
@@ -22,8 +22,8 @@ DIST="$ROOT/dist"
 VERSION="$(grep -m1 '^version' "$ROOT/Cargo.toml" | cut -d'"' -f2)"
 ARCH="$(uname -m)"
 DEB_ARCH="$( [ "$ARCH" = x86_64 ] && echo amd64 || echo "$ARCH")"
-APPS=(calc memo clock)
-BINS=(glasslet-calc glasslet-memo glasslet-clock glasslet-cli)
+APPS=(calc memo clock day todo)
+BINS=(glasslet-calc glasslet-memo glasslet-clock glasslet-day glasslet-todo glasslet-cli)
 mkdir -p "$DIST"
 
 bin_dir() {
@@ -120,6 +120,8 @@ cp -a $top/root/. %{buildroot}/
 /usr/bin/glasslet-calc
 /usr/bin/glasslet-memo
 /usr/bin/glasslet-clock
+/usr/bin/glasslet-day
+/usr/bin/glasslet-todo
 /usr/bin/glasslet-cli
 /usr/share/applications/io.github.from104.glasslet.*.desktop
 /usr/share/metainfo/io.github.from104.glasslet.*.metainfo.xml

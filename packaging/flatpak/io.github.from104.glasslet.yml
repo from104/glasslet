@@ -74,11 +74,11 @@ modules:
           - packaging/flatpak/build
           - packaging/flatpak/repo
     build-commands:
-      - cargo build --release --locked -p glasslet-calc -p glasslet-memo -p glasslet-clock -p glasslet-cli
-      - for b in glasslet-calc glasslet-memo glasslet-clock glasslet-cli; do install -Dm755 target/release/$b /app/bin/$b; done
+      - cargo build --release --locked -p glasslet-calc -p glasslet-memo -p glasslet-clock -p glasslet-day -p glasslet-todo -p glasslet-cli
+      - for b in glasslet-calc glasslet-memo glasslet-clock glasslet-day glasslet-todo glasslet-cli; do install -Dm755 target/release/$b /app/bin/$b; done
       - install -Dm644 packaging/io.github.from104.glasslet.metainfo.xml /app/share/metainfo/io.github.from104.glasslet.metainfo.xml
       - |
-        for app in calc memo clock; do
+        for app in calc memo clock day todo; do
           id=io.github.from104.glasslet.$app
           icon=glasslet-$app; [ $app = calc ] && icon=glasslet
           install -Dm644 packaging/$id.desktop /app/share/applications/$id.desktop

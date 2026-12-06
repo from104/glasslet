@@ -39,6 +39,18 @@ apps:
     desktop: usr/share/applications/io.github.from104.glasslet.clock.desktop
     autostart: glasslet-clock.desktop
     plugs: [network, desktop, desktop-legacy, wayland, x11, opengl, home, audio-playback]
+  day:
+    command: usr/bin/glasslet-day
+    extensions: [gnome]
+    common-id: io.github.from104.glasslet.day
+    desktop: usr/share/applications/io.github.from104.glasslet.day.desktop
+    plugs: [network, desktop, desktop-legacy, wayland, x11, opengl, home, audio-playback]
+  todo:
+    command: usr/bin/glasslet-todo
+    extensions: [gnome]
+    common-id: io.github.from104.glasslet.todo
+    desktop: usr/share/applications/io.github.from104.glasslet.todo.desktop
+    plugs: [network, desktop, desktop-legacy, wayland, x11, opengl, home, audio-playback]
   cli:
     command: usr/bin/glasslet-cli
     plugs: [network, home]

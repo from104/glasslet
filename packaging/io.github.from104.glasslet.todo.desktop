@@ -1,0 +1,14 @@
+[Desktop Entry]
+Name=Glasslet Todo
+GenericName=To-do list
+GenericName[ko]=할 일
+Comment=A glass to-do list that works like Google Tasks, from the keyboard
+Comment[ko]=키보드로 쓰는 유리 할 일 목록, 구글 태스크처럼 동작
+Exec=glasslet-todo
+Icon=io.github.from104.glasslet.todo
+Terminal=false
+Type=Application
+Categories=Office;ProjectManagement;
+Keywords=todo;task;list;checklist;reminder;google;
+Keywords[ko]=할일;할 일;작업;목록;체크리스트;알림;
+StartupWMClass=io.github.from104.glasslet.todo

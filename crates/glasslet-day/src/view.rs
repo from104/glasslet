@@ -626,6 +626,7 @@ pub fn refresh_grid(app: &Shared) {
     ui.set_now_min(f32::from(now.h) * 60.0 + f32::from(now.m));
     let hours: Vec<SharedString> = (0..24).map(|h| if h24 { format!("{h:02}:00") } else { hm(h, 0, false) }.into()).collect();
     ui.set_hours(model(hours));
+    ui.set_hour_h(a.settings.hour_h as f32);
     let slot_col = a.cursor.days() - from.days();
     ui.set_slot_col(slot_col.clamp(0, n - 1) as i32);
     ui.set_slot_min(a.slot_min as f32);

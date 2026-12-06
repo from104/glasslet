@@ -257,3 +257,13 @@ Settings sync (Google Drive)	설정 동기화(구글 드라이브)
 Sign in to Google again	구글에 다시 로그인해 주세요
 Full screen	전체 화면
 Exit full screen	전체 화면 끝내기
+Previous · next period (also , .  PgUp PgDn)	이전 · 다음 기간 (, .  PgUp PgDn도)
+New event: a small card at the picked day and slot	새 일정: 고른 날·칸에 작은 카드
+Quick add line: 내일 3시 회의 1시간	빠른 추가 줄: 내일 3시 회의 1시간
+Open the event's sheet (Ctrl+S saves and closes)	일정 시트 열기 (Ctrl+S: 저장하고 닫기)
+Add a calendar	캘린더 추가
+Hours lower · taller (week, 4 days, day)	시간 칸 낮게 · 높게 (주, 4일, 일)
+Closes the top thing first (and stops a drag)	맨 위의 것부터 닫기 (끌기도 멈춤)
+Click: a card; drag: make, move, or the bottom edge for length (no drag: V, E, [ ])	클릭: 카드, 끌기: 만들기·옮기기·아래 가장자리로 길이 (끌기 없이: V, E, [ ])
+내일 3시 회의 1시간 @업무 #주간 · 12/24~12/26 여행 · "quoted" stays text	내일 3시 회의 1시간 @업무 #주간 · 12/24~12/26 여행 · "따옴표" 안은 글 그대로
+Add an account (Settings)	계정 추가 (설정)

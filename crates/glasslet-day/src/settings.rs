@@ -7,6 +7,10 @@ use std::path::Path;
 
 use serde_json::{Value, json};
 
+/// The grid's hour height range (`-` `=` step 8 px).
+pub const HOUR_MIN: i64 = 32;
+pub const HOUR_MAX: i64 = 120;
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct Settings {
     pub lang: String,
@@ -24,6 +28,8 @@ pub struct Settings {
     pub todos: bool,
     /// Length of a new timed event, minutes.
     pub minutes: i64,
+    /// The time grid's hour height, px (`-` `=`, GCAL-PARITY C.1).
+    pub hour_h: i64,
     /// Reminder of a new event ("" none, "-10m"…).
     pub remind: String,
     pub data_dir: String,
@@ -44,6 +50,7 @@ impl Default for Settings {
             holidays: true,
             todos: true,
             minutes: 60,
+            hour_h: 48,
             remind: String::new(),
             data_dir: String::new(),
             extra: Default::default(),
@@ -51,7 +58,7 @@ impl Default for Settings {
     }
 }
 
-const KNOWN: [&str; 14] = ["lang", "motion", "tint", "alpha", "onTop", "view", "hidden", "lunar", "holidays", "todos", "minutes", "remind", "data_dir", "v"];
+const KNOWN: [&str; 15] = ["lang", "motion", "tint", "alpha", "onTop", "view", "hidden", "lunar", "holidays", "todos", "minutes", "hourH", "remind", "data_dir", "v"];
 
 impl Settings {
     pub fn parse(text: &str) -> Settings {
@@ -71,6 +78,7 @@ impl Settings {
             holidays: b("holidays", true),
             todos: b("todos", true),
             minutes: o.get("minutes").and_then(Value::as_i64).filter(|m| *m > 0).unwrap_or(60),
+            hour_h: o.get("hourH").and_then(Value::as_i64).map(|h| h.clamp(HOUR_MIN, HOUR_MAX)).unwrap_or(48),
             remind: s("remind", ""),
             data_dir: s("data_dir", ""),
             extra: o.iter().filter(|(k, _)| !KNOWN.contains(&k.as_str())).map(|(k, v)| (k.clone(), v.clone())).collect(),
@@ -82,7 +90,7 @@ impl Settings {
         let v = json!({
             "v": 1, "lang": self.lang, "motion": self.motion, "tint": self.tint, "alpha": self.alpha, "onTop": self.on_top,
             "view": self.view, "hidden": self.hidden, "lunar": self.lunar, "holidays": self.holidays, "todos": self.todos,
-            "minutes": self.minutes, "remind": self.remind, "data_dir": self.data_dir,
+            "minutes": self.minutes, "hourH": self.hour_h, "remind": self.remind, "data_dir": self.data_dir,
         });
         if let Value::Object(m) = v {
             o.extend(m);

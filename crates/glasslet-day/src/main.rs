@@ -351,7 +351,8 @@ fn set_view(app: &Shared, v: &str) {
             let now = from_ms(now_ms(), &Zone::Floating);
             if a.cursor == now.date { (i64::from(now.h) - 1).max(0) } else { 7 }
         };
-        app.borrow().ui.set_grid_scroll(-((start as f32) * 48.0 - 10.0).max(0.0));
+        let hh = app.borrow().settings.hour_h as f32;
+        app.borrow().ui.set_grid_scroll(-((start as f32) * hh - 10.0).max(0.0));
     }
 }
 
@@ -381,14 +382,15 @@ fn select_at_slot(app: &Shared) {
 /// Scrolls the grid so the slot cursor is in view.
 fn keep_slot_in_view(app: &Shared) {
     let a = app.borrow();
-    let y = a.slot_min as f32 / 60.0 * 48.0;
+    let hh = a.settings.hour_h as f32;
+    let y = a.slot_min as f32 / 60.0 * hh;
     let top = -a.ui.get_grid_scroll();
     let size = a.ui.window().size().to_logical(a.ui.window().scale_factor());
     let view_h = (size.height - 260.0).max(120.0);
     if y < top {
         a.ui.set_grid_scroll(-(y - 24.0).max(0.0));
     } else if y + 24.0 > top + view_h {
-        a.ui.set_grid_scroll(-(y + 48.0 - view_h).max(0.0));
+        a.ui.set_grid_scroll(-(y + hh - view_h).max(0.0));
     }
 }
 
@@ -761,7 +763,9 @@ fn popup_chose(app: &Shared, choice: &str) {
         ("todo", "open-todo") => {
             glasslet_shell::reminders::open(&glasslet_shell::reminders::Open { app: "todo".into(), id });
         }
-        ("cell", "new") => new_on_cursor(app, None),
+        ("cell", "new") => quick_pop_on_cursor(app),
+        ("cal-add", "new-cal") => cal_act(app, "add", ""),
+        ("cal-add", "accounts") => show_page(app, "settings"),
         ("cell", "new-all-day") => {
             let d = app.borrow().cursor;
             sheet::open_new(app, Moment::Day(d), None, "", None);
@@ -881,6 +885,16 @@ fn finish_move(app: &Shared, keep: bool) {
 }
 
 // ---------------------------------------------------------------- new events
+
+/// `C`, the + button: a new event at the picked day (and slot).
+fn quick_pop_on_cursor(app: &Shared) {
+    let d = quick_defaults(app);
+    let start = match d.time {
+        Some((h, m)) => Moment::At(Wall::new(d.date, h, m)),
+        None => Moment::Day(d.date),
+    };
+    sheet::open_new(app, start, None, "", None);
+}
 
 fn new_on_cursor(app: &Shared, text: Option<&str>) {
     open_quick(app, "add");
@@ -1389,8 +1403,9 @@ fn key(app: &Shared, k: &str) -> bool {
         "x" | "4" => set_view(app, "4day"),
         "a" | "5" => set_view(app, "list"),
         "t" => go_today(app),
-        "," | "prev" => step_period(app, -1),
-        "." | "next" => step_period(app, 1),
+        // Google: K/P back, J/N ahead (`,` `.` PgUp PgDn stay).
+        "," | "prev" | "k" | "p" => step_period(app, -1),
+        "." | "next" | "j" | "n" => step_period(app, 1),
         "left" | "right" if grid => {
             let c = app.borrow().cursor;
             app.borrow_mut().sel = None;
@@ -1441,7 +1456,9 @@ fn key(app: &Shared, k: &str) -> bool {
                 return false;
             }
         }
-        "n" => new_on_cursor(app, None),
+        // C: Google's new event (the quick-create pop-over); Q: the quick line.
+        "c" | "new" => quick_pop_on_cursor(app),
+        "q" => new_on_cursor(app, None),
         "e" | "edit" => return open_selected(app),
         "o" => {
             let Some(id) = app.borrow().sel.clone() else {
@@ -1459,20 +1476,37 @@ fn key(app: &Shared, k: &str) -> bool {
                 return false;
             }
         }
-        "delete" => {
+        "delete" | "backspace" => {
             let Some(id) = selected_event(app) else { return false };
             delete(app, &id, None);
         }
-        "u" | "undo" => undo(app),
+        "z" | "u" | "undo" => undo(app),
         "redo" => redo(app),
         "g" => {
             let c = app.borrow().cursor;
             dp_open(app, "goto", c);
         }
         "search" => open_quick(app, "search"),
-        "c" => {
+        "b" => {
             let open = !app.borrow().ui.get_cals_open();
             app.borrow().ui.set_cals_open(open);
+        }
+        // Google's `+`: add a calendar (the panel opens with its choices).
+        "+" | "cal-add" => {
+            app.borrow().ui.set_cals_open(true);
+            let x = {
+                let a = app.borrow();
+                a.ui.window().size().to_logical(a.ui.window().scale_factor()).width - 230.0
+            };
+            popup(app, "cal-add", "", vec![("new-cal", t("New calendar")), ("accounts", t("Add an account (Settings)"))], Some((x.max(8.0), 110.0)));
+        }
+        "-" | "=" if grid => {
+            let mut a = app.borrow_mut();
+            let step = if k == "=" { 8 } else { -8 };
+            a.settings.hour_h = (a.settings.hour_h + step).clamp(settings::HOUR_MIN, settings::HOUR_MAX);
+            let h = a.settings.hour_h;
+            a.ui.set_hour_h(h as f32);
+            a.save_settings();
         }
         "l" => {
             let mut a = app.borrow_mut();
@@ -1490,7 +1524,7 @@ fn key(app: &Shared, k: &str) -> bool {
             drop(a);
             view::refresh_all(app);
         }
-        "k" => {
+        "i" => {
             let mut a = app.borrow_mut();
             a.settings.todos = !a.settings.todos;
             a.save_settings();
@@ -1524,9 +1558,13 @@ fn key(app: &Shared, k: &str) -> bool {
                 quick_chip(app, i as i32);
             }
         }
-        "help" => show_page(app, "help"),
-        "sync" => sync::start(app, true),
-        "settings" => show_page(app, "settings"),
+        "help" | "?" => show_page(app, "help"),
+        // Google's R refreshes: sync now, then draw again.
+        "sync" | "r" => {
+            sync::start(app, true);
+            view::refresh_all(app);
+        }
+        "settings" | "s" => show_page(app, "settings"),
         "look" => glasslet_shell::look::set_mode(glasslet_shell::look::next(glasslet_shell::look::current().0)),
         "rename" => {
             let i = app.borrow().ui.get_cal_sel();
@@ -1722,31 +1760,39 @@ fn setting_value(app: &Shared, id: &str, v: &str) {
     }
 }
 
+/// The help's key table (F1, `?`); `help_keys_are_wired` checks each key.
+const HELP_KEYS: [(&str, &str); 27] = [
+    ("1·D 2·W 3·M 4·X 5·A", "Day · week · month · 4 days · list"),
+    ("T", "Today"),
+    ("K P · J N", "Previous · next period (also , .  PgUp PgDn)"),
+    ("← → ↑ ↓", "Move the picked day (list: rows; week, 4 days, day: ↑ ↓ a 30-minute slot)"),
+    ("Enter", "Open: the day's list, then the event"),
+    ("C", "New event: a small card at the picked day and slot"),
+    ("Q", "Quick add line: 내일 3시 회의 1시간"),
+    ("E · Ctrl+E", "Open the event's sheet (Ctrl+S saves and closes)"),
+    ("O · Menu key", "The picked event's menu"),
+    ("V", "Move mode: arrows move, Enter keeps, Esc back"),
+    ("Alt+arrows", "Move the picked event a day or a week"),
+    ("[  ]", "30 min shorter · longer (all-day: a day)"),
+    ("Space", "Task done / not done"),
+    ("Delete · Backspace", "To the trash (a repeat asks which)"),
+    ("Z · U · Ctrl+Z · Ctrl+Y", "Undo · redo"),
+    ("G", "Go to a date (picker: T today, M next month, W next week)"),
+    ("/", "Search"),
+    ("B · L · H · I", "Calendars · lunar dates · holidays · task due dates"),
+    ("+", "Add a calendar"),
+    ("-  =", "Hours lower · taller (week, 4 days, day)"),
+    ("R · F5", "Sync now"),
+    ("Ctrl+C · Ctrl+V", "Copy an event · paste on the picked day"),
+    ("? · F1 · S · Ctrl+, · Alt+D", "Help · settings · light or dark"),
+    ("F11", "Full screen"),
+    ("Esc", "Closes the top thing first (and stops a drag)"),
+    ("Mouse", "Click: a card; drag: make, move, or the bottom edge for length (no drag: V, E, [ ])"),
+    ("Quick add", "내일 3시 회의 1시간 @업무 #주간 · 12/24~12/26 여행 · \"quoted\" stays text"),
+];
+
 fn help_rows(app: &Shared) {
-    let keys: [(&str, &str); 22] = [
-        ("1·D 2·W 3·M 4·X 5·A", "Day · week · month · 4 days · list"),
-        ("T", "Today"),
-        (", .  PgUp PgDn", "Previous · next month (list: week)"),
-        ("← → ↑ ↓", "Move the picked day (list: rows; week, 4 days, day: ↑ ↓ a 30-minute slot)"),
-        ("Enter", "Open: the day's list, then the event"),
-        ("N  +", "Quick add on the picked day"),
-        ("E · Ctrl+E", "Open the event's sheet"),
-        ("O · Menu key", "The picked event's menu"),
-        ("V", "Move mode: arrows move, Enter keeps, Esc back"),
-        ("Alt+arrows", "Move the picked event a day or a week"),
-        ("[  ]", "30 min shorter · longer (all-day: a day)"),
-        ("Space", "Task done / not done"),
-        ("Delete", "To the trash (a repeat asks which)"),
-        ("U · Ctrl+Z · Ctrl+Y", "Undo · redo"),
-        ("G", "Go to a date (picker: T today, M next month, W next week)"),
-        ("/", "Search"),
-        ("C · L · H · K", "Calendars · lunar dates · holidays · task due dates"),
-        ("Ctrl+C · Ctrl+V", "Copy an event · paste on the picked day"),
-        ("F1 · Ctrl+, · Alt+D", "Help · settings · light or dark"),
-        ("Esc", "Closes the top thing first"),
-        ("Tab", "Every button, with a ring"),
-        ("Quick add", "내일 3시 회의 1시간 @업무 #주간 · 12/24~12/26 여행 · \"quoted\" stays text"),
-    ];
+    let keys = HELP_KEYS;
     let mut rows: Vec<DocRow> = keys.iter().map(|(k, d)| DocRow { kind: 7, text: t(d).into(), value: (*k).into(), icon: SharedString::new(), id: SharedString::new(), open: false }).collect();
     // Cloud calendars (DAY-DESIGN §31.6): Google needs a client file made once.
     let doc = |kind: i32, text: &str| DocRow { kind, text: text.into(), value: SharedString::new(), icon: SharedString::new(), id: SharedString::new(), open: false };
@@ -2166,14 +2212,14 @@ fn wire(app: &Shared) {
     on_ret!(on_key, false, |app, k| { key(&app, &k) });
     on!(on_header, |app, h| {
         match h.as_str() {
-            "add" => new_on_cursor(&app, None),
-            "add-day" => new_on_cursor(&app, None),
+            "add" => quick_pop_on_cursor(&app),
+            "add-day" => quick_pop_on_cursor(&app),
             "prev" => step_period(&app, -1),
             "next" => step_period(&app, 1),
             "today" => go_today(&app),
             "month" | "list" | "week" | "4day" | "day" => set_view(&app, &h),
             "cals" => {
-                key(&app, "c");
+                key(&app, "b");
             }
             "goto" => {
                 key(&app, "g");
@@ -2196,14 +2242,15 @@ fn wire(app: &Shared) {
     });
     on!(on_menu_pick, |app, id| {
         match id.as_str() {
-            "add" => new_on_cursor(&app, None),
+            "add" => quick_pop_on_cursor(&app),
+            "quick" => new_on_cursor(&app, None),
             "fullscreen" => set_fullscreen(&app, None),
             "month" | "list" | "week" | "4day" | "day" => set_view(&app, &id),
             "goto" => {
                 key(&app, "g");
             }
             "cals" => {
-                key(&app, "c");
+                key(&app, "b");
             }
             "import" => app.borrow_mut().toast(t("Import: glasslet-cli day import FILE.ics (the window's import comes in 1.5)"), 0, ""),
             "trash" | "settings" | "help" => show_page(&app, &id),
@@ -2746,4 +2793,42 @@ fn main() -> Result<(), slint::PlatformError> {
         });
     }
     slint::run_event_loop()
+}
+
+#[cfg(test)]
+mod tests {
+    /// The help's table and the code agree (GCAL-PARITY G.2): every key the
+    /// table names reaches `fn key` or the window's key handler.
+    #[test]
+    fn help_keys_are_wired() {
+        let main = std::fs::read_to_string("src/main.rs").unwrap();
+        let body = &main[main.find("fn key(app: &Shared, k: &str)").unwrap()..main.find("// ---------------------------------------------------------------- pages").unwrap()];
+        let slint = std::fs::read_to_string("ui/app.slint").unwrap();
+        let mut missing = Vec::new();
+        for (keys, words) in super::HELP_KEYS {
+            if !super::i18n::all().lines().any(|l| l.split('\t').next() == Some(words)) {
+                missing.push(format!("no Korean: {words}"));
+            }
+            for tok in keys.split([' ', '·']).filter(|x| !x.is_empty()) {
+                let ok = match tok {
+                    "←" | "→" | "↑" | "↓" | "Enter" | "Esc" | "Space" | "Mouse" | "Quick" | "add" | "Menu" | "key" | "Alt+arrows" | "Ctrl+," | "Alt+D" => true,
+                    "Ctrl+C" | "Ctrl+V" | "Ctrl+E" | "Ctrl+Z" | "Ctrl+Y" => slint.contains(&format!("e.text.to-lowercase() == \"{}\"", tok[5..].to_lowercase())),
+                    "PgUp" => slint.contains("Key.PageUp"),
+                    "PgDn" => slint.contains("Key.PageDown"),
+                    "F1" | "F5" | "F11" => slint.contains(&format!("Key.{tok})")),
+                    "Delete" => body.contains("\"delete\""),
+                    "Backspace" => slint.contains("Key.Backspace") && body.contains("\"backspace\""),
+                    "+" => slint.contains("e.text == \"+\"") && body.contains("\"+\" | \"cal-add\""),
+                    "[" | "]" | "-" | "=" | "?" | "/" | "," | "." => body.contains(&format!("\"{tok}\"")) || (tok == "/" && slint.contains("e.text == \"/\"")),
+                    t if t.contains('·') => true,
+                    t if t.chars().count() == 1 => body.contains(&format!("\"{}\"", t.to_lowercase())),
+                    _ => false,
+                };
+                if !ok {
+                    missing.push(tok.to_string());
+                }
+            }
+        }
+        assert!(missing.is_empty(), "help names keys the code does not handle: {missing:?}");
+    }
 }

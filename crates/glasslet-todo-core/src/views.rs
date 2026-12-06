@@ -8,6 +8,7 @@
 //! | overdue | open, due before now | oldest first |
 //! | done | finished tasks and repeat history | by finished day, newest first |
 //! | all | every open task | by list, hand order |
+//! | starred | open starred tasks | by list, hand order |
 
 use std::cmp::Ordering;
 
@@ -23,6 +24,7 @@ pub enum View {
     Overdue,
     Done,
     All,
+    Starred,
 }
 
 impl View {
@@ -33,6 +35,7 @@ impl View {
             "overdue" => Some(View::Overdue),
             "done" => Some(View::Done),
             "all" => Some(View::All),
+            "starred" | "star" => Some(View::Starred),
             _ => None,
         }
     }
@@ -98,6 +101,7 @@ impl Store {
             View::Overdue => self.overdue_view(now),
             View::Done => self.done_view(),
             View::All => self.all_view(),
+            View::Starred => self.starred_view(),
         }
     }
 
@@ -188,6 +192,17 @@ impl Store {
             .enumerate()
             .filter_map(|(li, e)| {
                 let rows: Vec<Row> = e.list.items.iter().enumerate().filter(|(_, t)| !t.done).map(|(i, _)| Row { list: li, at: At::Open(i) }).collect();
+                (!rows.is_empty()).then(|| Group { head: Head::List(e.list.id.clone()), rows: self.sorted(rows, |a, b| a.order.cmp(&b.order).then_with(|| a.id.cmp(&b.id))) })
+            })
+            .collect()
+    }
+
+    fn starred_view(&self) -> Vec<Group> {
+        self.lists
+            .iter()
+            .enumerate()
+            .filter_map(|(li, e)| {
+                let rows: Vec<Row> = e.list.items.iter().enumerate().filter(|(_, t)| !t.done && t.star).map(|(i, _)| Row { list: li, at: At::Open(i) }).collect();
                 (!rows.is_empty()).then(|| Group { head: Head::List(e.list.id.clone()), rows: self.sorted(rows, |a, b| a.order.cmp(&b.order).then_with(|| a.id.cmp(&b.id))) })
             })
             .collect()

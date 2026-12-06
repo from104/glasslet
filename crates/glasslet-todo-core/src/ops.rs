@@ -21,6 +21,9 @@ pub struct NewTask {
     pub star: bool,
     pub tags: Vec<String>,
     pub links: Vec<Link>,
+    /// A subtask of this task (id or prefix): made in its list, at the end
+    /// of its subtasks. `None`: a top-level task at the top of the list.
+    pub parent: Option<String>,
 }
 
 /// A change to a task; `None` leaves a field as it is.
@@ -124,7 +127,7 @@ impl Store {
         }
     }
 
-    fn stamp(&self, now: i64) -> String {
+    pub(crate) fn stamp(&self, now: i64) -> String {
         self.zone.rfc3339(now)
     }
 
@@ -138,7 +141,7 @@ impl Store {
         }
     }
 
-    fn writable(&self, li: usize) -> Result<(), WriteError> {
+    pub(crate) fn writable(&self, li: usize) -> Result<(), WriteError> {
         if self.lists[li].read_only() {
             return Err(WriteError::ReadOnly(format!("{} is from a newer Glasslet", self.lists[li].list.name)));
         }
@@ -175,7 +178,22 @@ impl Store {
         if new.due.is_none() && (new.remind.is_some() || new.repeat.is_some()) {
             return Err(WriteError::Usage("a reminder or a repeat needs a due".into()));
         }
-        let list = list.map(str::to_string);
+        let mut list = list.map(str::to_string);
+        let parent = match new.parent.as_deref() {
+            Some(p) => {
+                let p = self.resolve_loading(p)?;
+                let Some((pli, At::Open(_))) = self.find(&p) else { return Err(WriteError::Usage(format!("{p} is not an open task"))) };
+                let pl = self.lists[pli].list.id.clone();
+                if let Some(q) = &list
+                    && self.find_list(q).is_none_or(|l| l.id != pl)
+                {
+                    return Err(WriteError::Usage("a subtask goes in its parent's list".into()));
+                }
+                list = Some(pl);
+                Some(p)
+            }
+            None => None,
+        };
         self.write(now, &[], move |s, tx| {
             if let Some(id) = &id
                 && (s.find(id).is_some() || s.trash.iter().any(|t| t.task.id == *id))
@@ -202,12 +220,26 @@ impl Store {
                 tags: clean_tags(&new.tags),
                 order: Self::end_key(&s.lists[li].list, true),
                 links: new.links,
+                parent: None,
                 created: stamp.clone(),
                 updated: stamp,
                 ..Task::default()
             };
             let id = t.id.clone();
             s.lists[li].list.items.push(t);
+            if let Some(p) = &parent {
+                let l = &mut s.lists[li].list;
+                if let Some(pt) = l.items.iter().find(|t| &t.id == p)
+                    && crate::tree::parent_in(l, pt).is_some()
+                {
+                    return Err(WriteError::Usage("a subtask cannot have subtasks (one level, like Google Tasks)".into()));
+                }
+                let key = crate::tree::place_key(l, Some(p), &id, &Place::Bottom)?;
+                if let Some(t) = l.items.iter_mut().find(|t| t.id == id) {
+                    t.parent = Some(p.clone());
+                    t.order = key;
+                }
+            }
             tx.touch(Key::List(s.lists[li].list.id.clone()));
             Ok(id)
         })
@@ -312,6 +344,7 @@ impl Store {
         } else {
             None
         };
+        let cascade = next.is_none();
         match next {
             Some(nd) => {
                 // A corrupt history file never blocks finishing a repeat.
@@ -337,6 +370,12 @@ impl Store {
                 t.done_at = Some(stamp.clone());
                 t.updated = stamp;
                 tx.touch(Key::List(lid));
+            }
+        }
+        // Finishing a task finishes its subtasks (Google Tasks).
+        if cascade {
+            for c in crate::tree::children(&self.lists[li].list, id) {
+                self.done_in(&c, Expect::Any, now, tx)?;
             }
         }
         Ok(true)
@@ -449,6 +488,36 @@ impl Store {
         let id = self.resolve_loading(id)?;
         let to = self.find_list(list).map(|l| l.id.clone()).ok_or_else(|| WriteError::NotFound(list.into()))?;
         self.write(now, &[&id], |s, tx| {
+            // Its subtasks go along and stay its subtasks; a subtask moved
+            // alone is a top-level task there.
+            if s.find(&id).is_some_and(|(li, _)| s.lists[li].list.id == to) {
+                return Ok(());
+            }
+            let kids: Vec<String> = match s.find(&id) {
+                Some((li, At::Open(_))) => crate::tree::sibling_keys(&s.lists[li].list, Some(&id), false).into_iter().map(|x| x.0).collect(),
+                _ => Vec::new(),
+            };
+            s.move_in(&id, &to, now, tx)?;
+            let Some(ti) = s.list_index(&to) else { return Ok(()) };
+            if let Some(t) = s.lists[ti].list.items.iter_mut().find(|t| t.id == id) {
+                t.parent = None;
+            }
+            for k in kids {
+                s.move_in(&k, &to, now, tx)?;
+                let l = &mut s.lists[ti].list;
+                let key = crate::tree::place_key(l, Some(&id), &k, &Place::Bottom)?;
+                if let Some(t) = l.items.iter_mut().find(|t| t.id == k) {
+                    t.parent = Some(id.clone());
+                    t.order = key;
+                }
+            }
+            Ok(())
+        })
+    }
+
+    fn move_in(&mut self, id: &str, to: &str, now: i64, tx: &mut Tx) -> Result<(), WriteError> {
+        let (id, to, s) = (id.to_string(), to.to_string(), self);
+        {
             // Both .done.json files first (a repeat's history moves with it);
             // reading them can drop a duplicate, so the indexes come after.
             if let Some((li, _)) = s.find(&id) {
@@ -504,32 +573,21 @@ impl Store {
             }
             tx.touch(Key::List(from));
             Ok(())
-        })
+        }
     }
 
     /// Hand order within its list.
     pub fn reorder(&mut self, id: &str, place: Place, now: i64) -> Result<(), WriteError> {
         let id = self.resolve_loading(id)?;
         self.write(now, &[&id], |s, tx| {
-            let Some((li, At::Open(i))) = s.find(&id) else { return Err(WriteError::NotFound(id.clone())) };
+            let Some((li, At::Open(_))) = s.find(&id) else { return Err(WriteError::NotFound(id.clone())) };
             s.writable(li)?;
-            let keys = item_keys(&s.lists[li].list);
-            let k = match key_for(&keys, &id, &place)? {
-                Some(k) => k,
-                None => {
-                    // Bad keys: number the list again first.
-                    let e = &mut s.lists[li].list;
-                    let ord = item_keys(e);
-                    for ((tid, _), k) in ord.iter().zip(order::spread(ord.len())) {
-                        if let Some(t) = e.items.iter_mut().find(|t| &t.id == tid) {
-                            t.order = k;
-                        }
-                    }
-                    key_for(&item_keys(e), &id, &place)?.unwrap_or_default()
-                }
-            };
+            // Among its siblings only (subtasks: under the same parent).
+            let l = &mut s.lists[li].list;
+            let parent = l.items.iter().find(|t| t.id == id).and_then(|t| crate::tree::parent_in(l, t)).map(str::to_string);
+            let k = crate::tree::place_key(l, parent.as_deref(), &id, &place)?;
             let stamp = s.stamp(now);
-            let t = &mut s.lists[li].list.items[i];
+            let Some(t) = s.lists[li].list.items.iter_mut().find(|t| t.id == id) else { return Err(WriteError::NotFound(id.clone())) };
             t.order = k;
             t.updated = stamp;
             tx.touch(Key::List(s.lists[li].list.id.clone()));
@@ -544,6 +602,12 @@ impl Store {
     }
 
     fn delete_in(&mut self, id: &str, now: i64, tx: &mut Tx) -> Result<(), WriteError> {
+        // Its subtasks go to the trash with it (Google Tasks).
+        if let Some((li, At::Open(_))) = self.find(id) {
+            for (c, _) in crate::tree::sibling_keys(&self.lists[li].list, Some(id), false) {
+                self.delete_in(&c, now, tx)?;
+            }
+        }
         let (li, at) = self.find(id).ok_or_else(|| WriteError::NotFound(id.into()))?;
         self.writable(li)?;
         let stamp = self.stamp(now);

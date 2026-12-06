@@ -19,16 +19,20 @@ pub mod search;
 pub mod store;
 pub mod sync;
 pub mod time;
+pub mod tree;
 pub mod views;
 
 #[cfg(test)]
 mod merge_tests;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tree_tests;
 
 pub use due::DueItem;
 pub use model::{Link, List, Remind, Repeat, RepeatFrom, Task};
 pub use ops::{Change, Expect, NewTask, Place};
 pub use store::{At, Roots, Store, WriteError};
 pub use time::{Due, Zone};
+pub use tree::{Sort, TreeRow};
 pub use views::{Group, Head, Row, View};

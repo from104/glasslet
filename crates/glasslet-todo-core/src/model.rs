@@ -211,6 +211,10 @@ pub struct Task {
     pub star: bool,
     pub tags: Vec<String>,
     pub order: String,
+    /// The task this one is a subtask of (one level, same list, like Google
+    /// Tasks). Absent in the file when `None`, so older files stay the same
+    /// and an older Glasslet keeps the key in `extra`.
+    pub parent: Option<String>,
     pub links: Vec<Link>,
     pub done: bool,
     pub done_at: Option<String>,
@@ -221,7 +225,7 @@ pub struct Task {
     pub extra: Map<String, Value>,
 }
 
-const TASK_KEYS: [&str; 15] = ["id", "title", "note", "due", "remind", "repeat", "star", "tags", "order", "links", "done", "done_at", "undone_at", "created", "updated"];
+const TASK_KEYS: [&str; 16] = ["id", "title", "note", "due", "remind", "repeat", "star", "tags", "order", "parent", "links", "done", "done_at", "undone_at", "created", "updated"];
 
 impl Task {
     pub fn from_json(v: &Value) -> Option<Task> {
@@ -262,6 +266,7 @@ impl Task {
                 r
             }
         };
+        let parent = opt_s(o, "parent").filter(|p| !p.is_empty() && *p != id);
         Some(Task {
             id,
             title: s(o, "title"),
@@ -272,6 +277,7 @@ impl Task {
             star: o.get("star").and_then(Value::as_bool).unwrap_or(false),
             tags: o.get("tags").and_then(Value::as_array).map(|a| a.iter().filter_map(|t| t.as_str().map(str::to_string)).collect()).unwrap_or_default(),
             order: s(o, "order"),
+            parent,
             links: o.get("links").and_then(Value::as_array).map(|a| a.iter().filter_map(Link::from_json).collect()).unwrap_or_default(),
             done: o.get("done").and_then(Value::as_bool).unwrap_or(false),
             done_at: opt_s(o, "done_at"),
@@ -293,6 +299,9 @@ impl Task {
         put("star", json!(self.star));
         put("tags", json!(self.tags));
         put("order", json!(self.order));
+        if let Some(p) = &self.parent {
+            put("parent", json!(p));
+        }
         put("links", Value::Array(self.links.iter().map(|l| json!({"app": l.app, "id": l.id})).collect()));
         put("done", json!(self.done));
         put("done_at", json!(self.done_at));

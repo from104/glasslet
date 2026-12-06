@@ -681,3 +681,36 @@ fn a_purged_list_without_a_base_keeps_what_the_other_side_changed() {
 fn ms_at(min: i64) -> i64 {
     NOW - 5 * DAY_MS + min * 60_000
 }
+
+#[test]
+fn parent_merges_by_field_and_old_files_have_no_key() {
+    let base = snap(vec![list("tasks", vec![task("P", "parent", 10), task("A", "a", 10)])]);
+    let (mut a, mut b) = (base.clone(), base.clone());
+    // One PC indents A under P, the other renames it: both stay.
+    edit(&mut a, "A", |t| {
+        t.parent = Some("P".into());
+        t.updated = at(20);
+    });
+    edit(&mut b, "A", |t| {
+        t.title = "renamed".into();
+        t.updated = at(30);
+    });
+    let r = m(Some(&base), &a, &b);
+    let t = get(&r.result, "A").unwrap().1;
+    assert_eq!((t.parent.as_deref(), t.title.as_str()), (Some("P"), "renamed"));
+    assert!(r.aside.is_empty());
+    // Outdent on one side (key gone) beats an unchanged other side.
+    let r2 = m(Some(&r.result), &{
+        let mut x = r.result.clone();
+        edit(&mut x, "A", |t| {
+            t.parent = None;
+            t.updated = at(40);
+        });
+        x
+    }, &r.result);
+    assert!(get(&r2.result, "A").unwrap().1.parent.is_none());
+    // An older Glasslet (no `parent` field) keeps the key in `extra`: it reads
+    // and writes the same JSON, so it never drops a subtask.
+    let j = get(&r.result, "A").unwrap().1.to_json();
+    assert_eq!(j["parent"], serde_json::json!("P"));
+}

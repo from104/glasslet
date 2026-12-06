@@ -236,6 +236,7 @@ pub fn view_word(v: View) -> &'static str {
         View::Overdue => "overdue",
         View::Done => "done",
         View::All => "all",
+        View::Starred => "starred",
     }
 }
 
@@ -246,6 +247,7 @@ pub fn view_name(v: View) -> &'static str {
         View::Overdue => t("Overdue"),
         View::Done => t("Finished"),
         View::All => t("All"),
+        View::Starred => t("Starred tasks"),
     }
 }
 
@@ -256,6 +258,7 @@ pub fn icon(app: &App, name: &str) -> SharedString {
         "upcoming" => g.get_upcoming(),
         "overdue" => g.get_overdue(),
         "done" => g.get_done(),
+        "starred" => g.get_starred(),
         _ => g.get_all(),
     }
 }

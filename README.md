@@ -83,7 +83,7 @@ The packages are not signed. On Windows, SmartScreen warns about an unknown publ
 
 ## Documents
 
-Design notes, plans and reviews are in [docs/](docs/README.md). Changes are listed in [CHANGELOG.md](CHANGELOG.md), plans in [ROADMAP.md](ROADMAP.md).
+What the Suite stands for, and the rules every app follows, are in [docs/PHILOSOPHY.md](docs/PHILOSOPHY.md) (Korean). Design notes, plans and reviews are in [docs/](docs/README.md). Changes are listed in [CHANGELOG.md](CHANGELOG.md), plans in [ROADMAP.md](ROADMAP.md).
 
 ## Contributing
 

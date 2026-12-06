@@ -83,7 +83,7 @@ sudo snap install --dangerous glasslet_0.3.0_amd64.snap   # 명령: glasslet.cal
 
 ## 문서
 
-설계, 계획, 검토 문서는 [docs/](docs/README.md)에 있어요. 바뀐 점은 [CHANGELOG-ko.md](CHANGELOG-ko.md)에, 계획은 [ROADMAP.md](ROADMAP.md)에 있어요.
+Suite가 무엇을 지키고 모든 앱이 어떤 규칙을 따르는지는 [docs/PHILOSOPHY.md](docs/PHILOSOPHY.md)에 적었어요. 설계, 계획, 검토 문서는 [docs/](docs/README.md)에 있어요. 바뀐 점은 [CHANGELOG-ko.md](CHANGELOG-ko.md)에, 계획은 [ROADMAP.md](ROADMAP.md)에 있어요.
 
 ## 기여하기
 

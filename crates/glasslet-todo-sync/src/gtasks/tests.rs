@@ -1377,10 +1377,7 @@ fn a_finished_subtask_left_out_of_an_incremental_listing_still_goes_first() {
     pc.ok(&d, &g, NOW + MIN * 3 / 4);
     still(&pc, &d, &g, NOW + MIN);
     assert!(pc.store().set_parent(&b, Some(&a), glasslet_todo_core::Place::Bottom, NOW + 2 * MIN).is_ok());
-    let n = g.0.borrow().log.len();
-    eprintln!("B1 {:?}", g.task(&gb1));
     let r = pc.ok(&d, &g, NOW + 2 * MIN);
-    eprintln!("LOG {:?}", &g.0.borrow().log[n..]);
     assert!(r.errors.is_empty(), "{r:?}");
     assert_eq!(here_outline(&pc, "tasks"), ["a", "  b"]);
     assert_eq!(g.outline(&tl), here_outline(&pc, "tasks"));

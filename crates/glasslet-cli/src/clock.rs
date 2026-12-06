@@ -746,7 +746,7 @@ fn need_running(ctx: &Ctx, start_app: bool) -> CliResult<()> {
         return Ok(());
     }
     if start_app {
-        std::process::Command::new(reminders::app_exe("clock")).arg("--background").spawn().map_err(|e| CliError::err(format!("cannot start Glasslet Clock: {e}")))?;
+        reminders::app_command("clock").arg("--background").spawn().map_err(|e| CliError::err(format!("cannot start Glasslet Clock: {e}")))?;
         for _ in 0..40 {
             std::thread::sleep(std::time::Duration::from_millis(100));
             if glasslet_shell::instance::running(&ctx.paths.state) {

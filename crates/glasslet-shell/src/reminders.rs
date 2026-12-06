@@ -210,6 +210,17 @@ pub fn app_exe(app: &str) -> PathBuf {
         .unwrap_or_else(|| PathBuf::from(name))
 }
 
+/// A Suite app to start from another program, detached from the caller's
+/// stdin, stdout and stderr. An app that inherits them keeps the caller's
+/// pipe open for as long as it runs, so `glasslet-cli day ui w | jq` (or an
+/// agent reading the CLI's output) would wait until the app is closed.
+pub fn app_command(app: &str) -> std::process::Command {
+    use std::process::Stdio;
+    let mut cmd = std::process::Command::new(app_exe(app));
+    cmd.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
+    cmd
+}
+
 /// Open a reminder's target in its app: `glasslet-<app> --open -- <id>`. A
 /// running app is reached through its own second-start path (its lock is
 /// held, so the new start leaves the command in its inbox and ends).
@@ -217,7 +228,7 @@ pub fn open(o: &Open) -> bool {
     if !valid_open(o) {
         return false;
     }
-    std::process::Command::new(app_exe(&o.app)).args(["--open", "--", &o.id]).spawn().is_ok()
+    app_command(&o.app).args(["--open", "--", &o.id]).spawn().is_ok()
 }
 
 // ---------------------------------------------------------------- acks
@@ -392,6 +403,38 @@ fn civil_from_days(z: i64) -> (i64, i64, i64) {
 
 #[cfg(test)]
 mod tests {
+    /// A started app gets none of the caller's stdio, so a pipe on the
+    /// caller closes when the caller ends (the CLI's `day ui`, `fullscreen`).
+    #[cfg(unix)]
+    #[test]
+    fn a_started_app_does_not_hold_the_callers_pipes() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = std::env::current_exe().unwrap().parent().unwrap().to_path_buf();
+        let name = format!("stdio-probe-{}", std::process::id());
+        let exe = dir.join(format!("glasslet-{name}"));
+        let out = dir.join(format!("glasslet-{name}.out"));
+        std::fs::write(&exe, format!("#!/bin/sh\ns=$(readlink /proc/$$/fd/0 /proc/$$/fd/1 /proc/$$/fd/2)\necho \"$s\" > '{}'\n", out.display())).unwrap();
+        std::fs::set_permissions(&exe, std::fs::Permissions::from_mode(0o755)).unwrap();
+        // Another test thread's fork can still hold the new file open for
+        // writing a moment (ETXTBSY); try again then.
+        let mut st = app_command(&name).status();
+        for _ in 0..50 {
+            match &st {
+                Err(e) if e.raw_os_error() == Some(26) => {
+                    std::thread::sleep(std::time::Duration::from_millis(20));
+                    st = app_command(&name).status();
+                }
+                _ => break,
+            }
+        }
+        let st = st.unwrap();
+        let seen = std::fs::read_to_string(&out).unwrap_or_default();
+        let _ = std::fs::remove_file(&exe);
+        let _ = std::fs::remove_file(&out);
+        assert!(st.success());
+        assert_eq!(seen.lines().collect::<Vec<_>>(), ["/dev/null"; 3]);
+    }
+
     use super::*;
 
     #[test]

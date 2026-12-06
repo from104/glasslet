@@ -898,7 +898,7 @@ pub(crate) fn fullscreen(opts: &GlobalOpts, app: &str, args: &[String]) -> CliRe
         return Err(CliError::usage(format!("{app} fullscreen [on|off]")));
     }
     no_more(args.get(1..).unwrap_or(&[]))?;
-    let mut cmd = std::process::Command::new(glasslet_shell::reminders::app_exe(app));
+    let mut cmd = glasslet_shell::reminders::app_command(app);
     cmd.args(["--fullscreen", word.unwrap_or("toggle")]);
     scratch_env(opts, &mut cmd);
     if cmd.spawn().is_err() {
@@ -927,7 +927,7 @@ fn ui(opts: &GlobalOpts, args: &[String]) -> CliResult<()> {
         _ => return Err(usage()),
     };
     no_more(args.get(if flag == "--card" { 2 } else { 1 }..).unwrap_or(&[]))?;
-    let mut cmd = std::process::Command::new(glasslet_shell::reminders::app_exe("day"));
+    let mut cmd = glasslet_shell::reminders::app_command("day");
     cmd.args([flag, "--", &word]);
     scratch_env(opts, &mut cmd);
     if cmd.spawn().is_err() {

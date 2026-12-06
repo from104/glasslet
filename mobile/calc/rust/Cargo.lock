@@ -1410,6 +1410,7 @@ dependencies = [
  "android_logger",
  "glasslet-calc-core",
  "glasslet-mobile-shell",
+ "glasslet-settings-sync",
  "glasslet-shell",
  "glasslet-ui",
  "libc",
@@ -1417,6 +1418,25 @@ dependencies = [
  "serde_json",
  "slint",
  "slint-build",
+ "ureq",
+]
+
+[[package]]
+name = "glasslet-drive"
+version = "0.3.0"
+dependencies = [
+ "glasslet-google",
+ "glasslet-shell",
+ "serde_json",
+]
+
+[[package]]
+name = "glasslet-google"
+version = "0.3.0"
+dependencies = [
+ "getrandom 0.4.3",
+ "glasslet-shell",
+ "serde_json",
  "ureq",
 ]
 
@@ -1430,6 +1450,17 @@ dependencies = [
  "jni 0.21.1",
  "log",
  "slint",
+]
+
+[[package]]
+name = "glasslet-settings-sync"
+version = "0.3.0"
+dependencies = [
+ "glasslet-calc-core",
+ "glasslet-drive",
+ "glasslet-google",
+ "glasslet-shell",
+ "serde_json",
 ]
 
 [[package]]

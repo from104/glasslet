@@ -39,6 +39,11 @@ wish.
 - [ ] **Repeat press** of the button that opened a pop-up closes it (toggle).
 - [ ] A confirm dialog has Cancel as the safe default, answers to Esc
       (cancel) and Enter (the shown default), and says what will happen.
+- [ ] **Dialogs in a big window** (UX-GUIDELINES §10): settings, trash, help
+      and editors open as a centred `ModalDialog`; the title band above its
+      backdrop still drags, minimizes, goes full screen and closes; ×, Esc
+      and a press on the backdrop close it; a small window or a phone gets
+      the page or sheet instead.
 - [ ] Only one pop-up is open at a time. Opening another closes the first.
 - [ ] Toasts and banners go away on their own, and can be dismissed.
 - [ ] Nothing traps: there is always a visible way out without the keyboard

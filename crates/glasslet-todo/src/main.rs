@@ -1600,6 +1600,8 @@ fn row_menu(app: &Shared, at: Option<(f32, f32)>) {
     let ids = targets(&app.borrow());
     let Some(first) = ids.first().cloned() else { return };
     let (done, star) = app.borrow().store.get(&first).map(|t0| (t0.done, t0.star)).unwrap_or((false, false));
+    // A sorted list (not My order) takes no subtasks, as Google Tasks.
+    let subs_ok = tree_ui::subs_allowed(&app.borrow(), &first);
     app.borrow_mut().targets = ids.clone();
     let mut items = vec![
         entry("check", if done { t("Not done") } else { t("Done") }, "Space"),
@@ -1611,12 +1613,12 @@ fn row_menu(app: &Shared, at: Option<(f32, f32)>) {
     if ids.len() == 1 {
         items.push(entry("open", t("Details"), "E"));
         items.push(entry("rename", t("Edit title"), "Enter"));
-        if !done {
+        if !done && subs_ok {
             items.push(entry("sub", t("Add a subtask"), "A"));
         }
     }
     let is_sub = app.borrow().store.parent_of(&first).is_some();
-    if !done {
+    if !done && subs_ok {
         items.push(if is_sub { entry("outdent", t("Not a subtask"), "[") } else { entry("indent", t("Make a subtask"), "]") });
     }
     items.push(sep());

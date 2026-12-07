@@ -43,6 +43,11 @@ pub fn hand_sorted(a: &App) -> bool {
     }
 }
 
+/// The task's list keeps hand order, so subtasks may be made there.
+pub fn subs_allowed(a: &App, id: &str) -> bool {
+    a.store.list_of(id).is_some_and(|l| list_by_hand(a, &l.id))
+}
+
 /// A list keeps hand order.
 fn list_by_hand(a: &App, list: &str) -> bool {
     a.sort.get(list).and_then(|s| Sort::parse(s)).unwrap_or_default() == Sort::Mine
@@ -195,6 +200,12 @@ pub fn add_sub(app: &Shared, id: &str) {
         let a = app.borrow();
         let Some(l) = a.store.list_of(id).map(|l| l.id.clone()) else { return };
         if a.store.get(id).is_none_or(|t0| t0.done) {
+            return;
+        }
+        // As Google Tasks: a sorted list takes no new subtasks.
+        if !list_by_hand(&a, &l) {
+            drop(a);
+            app.borrow_mut().toast(t("Subtasks are made in a list in My order"), 0, "");
             return;
         }
         let p = a.store.parent_of(id).unwrap_or_else(|| id.to_string());

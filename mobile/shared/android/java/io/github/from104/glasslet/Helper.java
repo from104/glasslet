@@ -211,17 +211,24 @@ public final class Helper {
      * keep the activity through smallestScreenSize changes).
      */
     public static void portraitOnPhones(Activity a) {
+        portraitActivity = a;
         applyPortrait(a);
         if (!portraitWatched) {
             portraitWatched = true;
-            a.registerComponentCallbacks(new android.content.ComponentCallbacks() {
-                @Override public void onConfigurationChanged(android.content.res.Configuration c) { applyPortrait(a); }
+            // The application's callbacks: the process can outlive an
+            // activity (Back, then opened again), so act on the newest one.
+            a.getApplicationContext().registerComponentCallbacks(new android.content.ComponentCallbacks() {
+                @Override public void onConfigurationChanged(android.content.res.Configuration c) {
+                    Activity now = portraitActivity;
+                    if (now != null && !now.isDestroyed()) applyPortrait(now);
+                }
                 @Override public void onLowMemory() {}
             });
         }
     }
 
     private static boolean portraitWatched;
+    private static volatile Activity portraitActivity;
 
     private static void applyPortrait(Activity a) {
         onUi(a, () -> {

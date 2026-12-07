@@ -403,7 +403,7 @@ pub fn refresh_header(app: &Shared) {
     let a = app.borrow();
     let ui = &a.ui;
     ui.set_view(a.settings.view.clone().into());
-    let p = if a.compact {
+    let p = if a.compact && list_on(&a) {
         day_text_y(today())
     } else if is_grid(&a.settings.view) {
         let (from, n) = grid_range(&a);
@@ -421,16 +421,16 @@ pub fn refresh_header(app: &Shared) {
 pub fn refresh_all(app: &Shared) {
     crate::pointer::check_cards(app);
     refresh_header(app);
-    let (view, compact, day_open) = {
+    let (view, compact, day_open, grid) = {
         let a = app.borrow();
-        (a.settings.view.clone(), a.compact, a.ui.get_day_open())
+        (a.settings.view.clone(), a.compact, a.ui.get_day_open(), grid_on(&a))
     };
     if view == "month" && !compact {
         refresh_month(app);
         if day_open {
             refresh_day(app);
         }
-    } else if is_grid(&view) && !compact {
+    } else if grid {
         refresh_grid(app);
     } else {
         refresh_list(app);
@@ -475,7 +475,7 @@ pub fn refresh_mini(app: &Shared) {
     let cells = date_cells(&a, y, m, Some(a.cursor), false);
     let grid = glasslet_cal_core::month_grid(y, m, a.shared.week_start);
     let (mut ra, mut rb) = (-1, -1);
-    if is_grid(&a.settings.view) && !a.compact {
+    if grid_on(&a) {
         let (from, n) = grid_range(&a);
         if n > 1 {
             let to = from.add_days(n - 1);
@@ -505,6 +505,18 @@ pub fn refresh_mini(app: &Shared) {
 /// name stays "4day", so a synced setting means the same view on both).
 pub fn span() -> i64 {
     if crate::platform::phone() { 3 } else { 4 }
+}
+
+/// The time grid is on screen: a narrow window (under 520 px) keeps the
+/// 1-day and 4-day grids; its week and month give way to the today list
+/// (기현님, 2026-12-08).
+pub fn grid_on(a: &App) -> bool {
+    is_grid(&a.settings.view) && (!a.compact || matches!(a.settings.view.as_str(), "day" | "4day"))
+}
+
+/// The list is on screen (the list view, or a narrow window's today list).
+pub fn list_on(a: &App) -> bool {
+    a.settings.view == "list" || (a.compact && !grid_on(a))
 }
 
 /// True for the views with a time grid.

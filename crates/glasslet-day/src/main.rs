@@ -253,7 +253,7 @@ fn set_cursor(app: &Shared, d: Date) {
         (a.cursor, a.month)
     };
     app.borrow_mut().cursor = d;
-    let grid = view::is_grid(&app.borrow().settings.view) && !app.borrow().compact;
+    let grid = view::grid_on(&app.borrow());
     if grid {
         // The grid follows the picked day (a slide toward it when the range moves).
         let (from0, n) = view::grid_range(&app.borrow());
@@ -298,7 +298,7 @@ fn step_period(app: &Shared, n: i32) {
         let a = app.borrow();
         (a.settings.view.clone(), a.cursor)
     };
-    if view::is_grid(&view) && !app.borrow().compact {
+    if view::grid_on(&app.borrow()) {
         let step = match view.as_str() {
             "week" => 7,
             "4day" => view::span(),
@@ -434,7 +434,7 @@ fn refresh_rows(app: &Shared) {
     }
     let list = {
         let a = app.borrow();
-        a.settings.view == "list" || a.compact
+        view::list_on(&a)
     };
     if list {
         view::refresh_list(app);
@@ -981,7 +981,7 @@ fn start_rename(app: &Shared, id: &str, name: &str) {
 
 fn quick_defaults(app: &Shared) -> Defaults {
     let a = app.borrow();
-    let time = (view::is_grid(&a.settings.view) && !a.compact && a.slot_shown).then(|| ((a.slot_min / 60) as u8, (a.slot_min % 60) as u8));
+    let time = (view::grid_on(&a) && a.slot_shown).then(|| ((a.slot_min / 60) as u8, (a.slot_min % 60) as u8));
     Defaults { date: a.cursor, time, minutes: a.settings.minutes as u32 }
 }
 
@@ -1452,7 +1452,7 @@ fn key(app: &Shared, k: &str) -> bool {
     let compact = app.borrow().compact;
     let month = app.borrow().settings.view == "month" && !compact;
     let day_open = app.borrow().ui.get_day_open();
-    let grid = view::is_grid(&app.borrow().settings.view) && !compact;
+    let grid = view::grid_on(&app.borrow());
     match k {
         // Google Calendar's keys: 1/D day, 2/W week, 3/M month, 4/X 4 days, 5/A list.
         "d" | "1" => set_view(app, "day"),

@@ -246,6 +246,10 @@ export component DayWindow inherits Window {
     in-out property <string> page;
     // Narrow desktop windows only: a phone has its own views.
     out property <bool> compact: !root.mobile && root.width < 520px;
+    // A narrow window keeps the 1-day and 4-day grids; its week and month
+    // give way to the today list (기현님, 2026-12-08).
+    property <bool> compact-grid: root.compact && (root.view == "day" || root.view == "4day");
+    property <bool> compact-list: root.compact && !root.compact-grid;
     // A big window (UX §10): the pages (settings, trash, help) and the
     // event's sheet are dialogs over the calendar; else they cover it.
     out property <bool> dialogs: !root.mobile && !root.compact;
@@ -769,11 +773,13 @@ export component DayWindow inherits Window {
                         Text {
                             x: 0;
                             width: parent.width;
-                            text: !root.on-page ? (root.compact ? @tr("Today") : @tr("Day")) : root.page == "settings" ? @tr("Settings") : root.page == "trash" ? @tr("Trash") : @tr("Help");
-                            font-size: 12px;
+                            // A narrow window: the period moves up here, so the
+                            // row below has room for ‹ 오늘 › and the views.
+                            text: !root.on-page ? (root.compact ? root.period : @tr("Day")) : root.page == "settings" ? @tr("Settings") : root.page == "trash" ? @tr("Trash") : @tr("Help");
+                            font-size: root.compact && !root.on-page ? 13px : 12px;
                             font-weight: 600;
-                            letter-spacing: 1.5px;
-                            color: Look.fg.with-alpha(0.651);
+                            letter-spacing: root.compact && !root.on-page ? 0px : 1.5px;
+                            color: Look.fg.with-alpha(root.compact && !root.on-page ? 0.9 : 0.651);
                             vertical-alignment: center;
                             overflow: elide;
                         }
@@ -849,10 +855,10 @@ export component DayWindow inherits Window {
                 // ‹ 오늘 › · the period · 월 목록 · 캘린더
                 if !root.on-page && !root.mobile: HorizontalLayout {
                     height: root.touch ? 44px : 30px;
-                    spacing: 6px;
+                    spacing: root.compact ? 3px : 6px;
                     // Narrow: the side panel's ‹, under ≡ (기현님, 2026-12-08).
                     if root.panel-mode: HeadButton { icon: Icons.chevron-left; spoken: @tr("Calendars and the small month") + " (B)"; lit: root.cals-open; accent: root.tint.accent; clicked => { root.panel-toggle(); } }
-                    if root.panel-mode: Rectangle { width: 1px; background: Look.fg.with-alpha(0.15); }
+                    if root.panel-mode && !root.compact: Rectangle { width: 1px; background: Look.fg.with-alpha(0.15); }
                     HeadButton { icon: DayIcons.left; spoken: @tr("Previous") + " (K)"; accent: root.tint.accent; clicked => { root.dismiss-popups(); root.header("prev"); } }
                     HeadButton { text: @tr("Today"); spoken: @tr("Today") + " (T)"; accent: root.tint.accent; clicked => { root.dismiss-popups(); root.header("today"); } }
                     HeadButton { icon: DayIcons.right; spoken: @tr("Next") + " (J)"; accent: root.tint.accent; clicked => { root.dismiss-popups(); root.header("next"); } }
@@ -868,19 +874,21 @@ export component DayWindow inherits Window {
                             x: 6px;
                             width: parent.width - 12px;
                             text: root.period;
-                            font-size: root.compact ? 14px : 17px;
+                            // A narrow window shows it in the title bar.
+                            visible: !root.compact;
+                            font-size: 17px;
                             font-weight: 600;
                             color: Look.fg;
                             vertical-alignment: center;
                             overflow: elide;
                         }
-                        pa := TouchArea { clicked => { root.dismiss-popups(); root.header("goto"); } }
+                        pa := TouchArea { enabled: !root.compact; clicked => { root.dismiss-popups(); root.header("goto"); } }
                     }
-                    if !root.compact: ViewChip { text: @tr("1 day"); icon: ""; active: root.view == "day"; accent: root.tint.accent; clicked => { root.dismiss-popups(); root.header("day"); } }
-                    if !root.compact: ViewChip { text: @tr("4 days"); icon: ""; active: root.view == "4day"; accent: root.tint.accent; clicked => { root.dismiss-popups(); root.header("4day"); } }
+                    ViewChip { text: @tr("1 day"); icon: ""; active: root.view == "day"; accent: root.tint.accent; clicked => { root.dismiss-popups(); root.header("day"); } }
+                    ViewChip { text: @tr("4 days"); icon: ""; active: root.view == "4day"; accent: root.tint.accent; clicked => { root.dismiss-popups(); root.header("4day"); } }
                     if !root.compact: ViewChip { text: @tr("Week"); icon: ""; active: root.view == "week"; accent: root.tint.accent; clicked => { root.dismiss-popups(); root.header("week"); } }
                     if !root.compact: ViewChip { text: @tr("Month"); icon: DayIcons.month; active: root.view == "month"; accent: root.tint.accent; clicked => { root.dismiss-popups(); root.header("month"); } }
-                    if !root.compact: ViewChip { text: @tr("List"); icon: DayIcons.agenda; active: root.view == "list"; accent: root.tint.accent; clicked => { root.dismiss-popups(); root.header("list"); } }
+                    ViewChip { text: @tr("List"); icon: root.compact ? "" : DayIcons.agenda; active: root.view == "list" || root.compact-list; accent: root.tint.accent; clicked => { root.dismiss-popups(); root.header("list"); } }
                 }
 
                 // Quick add: one line, and what it read.
@@ -1099,7 +1107,7 @@ export component DayWindow inherits Window {
 
                     // ----------------------------------- week, 4 days, day
                     grid-page := Rectangle {
-                        property <bool> here: !root.on-page && (root.view == "week" || root.view == "4day" || root.view == "day") && !root.compact;
+                        property <bool> here: !root.on-page && (root.view == "week" || root.view == "4day" || root.view == "day") && (!root.compact || root.compact-grid);
                         opacity: here ? 1 : 0;
                         animate opacity { duration: Motion.move; easing: Ease.out; }
                         visible: self.opacity > 0.01;
@@ -1149,7 +1157,7 @@ export component DayWindow inherits Window {
 
                     // -------------------------------------- list / today
                     list-page := Rectangle {
-                        property <bool> here: !root.on-page && (root.view == "list" || root.compact);
+                        property <bool> here: !root.on-page && (root.view == "list" || root.compact-list);
                         opacity: here ? 1 : 0;
                         animate opacity { duration: Motion.move; easing: Ease.out; }
                         visible: self.opacity > 0.01;

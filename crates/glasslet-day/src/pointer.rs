@@ -632,7 +632,7 @@ pub fn new_event_sheet(app: &Shared) {
 pub fn quick_card_on_cursor(app: &Shared) {
     let (day, slot, grid, minutes, size) = {
         let a = app.borrow();
-        let grid = view::is_grid(&a.settings.view) && !a.compact;
+        let grid = view::grid_on(&a);
         let size = a.ui.window().size().to_logical(a.ui.window().scale_factor());
         (a.cursor, a.slot_shown.then_some(a.slot_min), grid, a.settings.minutes, (size.width, size.height))
     };

@@ -38,6 +38,119 @@ component NavButton inherits Rectangle {
     na := TouchArea { clicked => { root.clicked(); } }
 }
 
+// A small month in a side bar (Google Calendar's left column): no card, no
+// keys of its own. « ‹ title › » step a year or a month; a press on a day
+// picks it. The host gives the cells and the cells the main view shows
+// (range-a..range-b, -1 none), drawn as a soft band. Labels come from the
+// host so a shared file adds no strings to an app's table.
+export component MiniMonth inherits Rectangle {
+    in property <[DateCell]> cells;
+    in property <string> title;
+    in property <[string]> weekdays;
+    in property <color> accent;
+    in property <int> range-a: -1;
+    in property <int> range-b: -1;
+    in property <length> cell: 28px;
+    in property <string> prev-year-text;
+    in property <string> prev-month-text;
+    in property <string> next-month-text;
+    in property <string> next-year-text;
+    // -12 / -1 / +1 / +12 months.
+    callback step(int);
+    callback pick(int);
+    property <length> nav: root.cell > 30px ? 40px : 24px;
+    property <bool> snap;
+    property <length> off;
+    property <float> seen: 1;
+    function go(n: int) {
+        root.snap = true;
+        root.off = (n < 0 ? -1 : 1) * 12px * Motion.shift;
+        root.seen = Motion.fades ? 0.35 : 1;
+        root.step(n);
+        settle.running = true;
+    }
+    settle := Timer {
+        interval: 16ms;
+        running: false;
+        triggered => {
+            self.running = false;
+            root.snap = false;
+            root.off = 0;
+            root.seen = 1;
+        }
+    }
+    width: 7 * root.cell;
+    height: mcol.preferred-height;
+    TouchArea {
+        scroll-event(e) => {
+            if (e.delta-y > 0) { root.go(-1); return accept; }
+            if (e.delta-y < 0) { root.go(1); return accept; }
+            reject
+        }
+    }
+    mcol := VerticalLayout {
+        spacing: 2px;
+        HorizontalLayout {
+            height: root.nav + 2px;
+            NavButton { size: root.nav; icon: "M17.59 18L19 16.59 14.42 12 19 7.41 17.59 6l-6 6zM11 18l1.41-1.41L7.83 12l4.58-4.59L11 6l-6 6z"; spoken: root.prev-year-text; clicked => { root.go(-12); } }
+            NavButton { size: root.nav; icon: "M15.41 7.41L14 6l-6 6 6 6 1.41-1.41L10.83 12z"; spoken: root.prev-month-text; clicked => { root.go(-1); } }
+            Text { horizontal-stretch: 1; text: root.title; color: Look.fg; font-size: 13px; font-weight: 600; horizontal-alignment: center; vertical-alignment: center; overflow: elide; }
+            NavButton { size: root.nav; icon: "M10 6L8.59 7.41 13.17 12l-4.58 4.59L10 18l6-6z"; spoken: root.next-month-text; clicked => { root.go(1); } }
+            NavButton { size: root.nav; icon: "M6.41 6L5 7.41 9.58 12 5 16.59 6.41 18l6-6zM13 6l-1.41 1.41L16.17 12l-4.58 4.59L13 18l6-6z"; spoken: root.next-year-text; clicked => { root.go(12); } }
+        }
+        HorizontalLayout {
+            height: 18px;
+            for w in root.weekdays: Text { width: root.cell; text: w; font-size: 10px; color: Look.fg.with-alpha(0.6); horizontal-alignment: center; vertical-alignment: center; }
+        }
+        Rectangle {
+            height: 6 * root.cell;
+            clip: true;
+            Rectangle {
+                x: root.off;
+                animate x { duration: root.snap ? 0ms : Motion.move; easing: Ease.out; }
+                opacity: root.seen;
+                animate opacity { duration: root.snap ? 0ms : Motion.pop; easing: Ease.out; }
+                // The days the main view shows: a band per week row.
+                for r in 6: Rectangle {
+                    property <int> a: max(root.range-a, r * 7);
+                    property <int> b: min(root.range-b, r * 7 + 6);
+                    visible: root.range-a >= 0 && self.a <= self.b;
+                    x: mod(self.a, 7) * root.cell + 1px;
+                    y: r * root.cell + 1px;
+                    width: (self.b - self.a + 1) * root.cell - 2px;
+                    height: root.cell - 2px;
+                    border-radius: self.height / 2;
+                    background: root.accent.with-alpha(0.18);
+                    animate x, width { duration: Motion.pop; easing: Ease.out; }
+                }
+                for c[i] in root.cells: Rectangle {
+                    x: mod(i, 7) * root.cell + 1px;
+                    y: floor(i / 7) * root.cell + 1px;
+                    width: root.cell - 2px;
+                    height: root.cell - 2px;
+                    border-radius: self.width / 2;
+                    accessible-role: button;
+                    accessible-label: c.spoken;
+                    accessible-action-default => { root.pick(i); }
+                    background: c.picked ? root.accent.with-alpha(0.75) : mt.pressed ? Look.fg.with-alpha(0.2) : mt.has-hover ? Look.fg.with-alpha(0.12) : transparent;
+                    animate background { duration: Motion.hover; }
+                    border-width: c.today && !c.picked ? 1.5px : 0;
+                    border-color: root.accent;
+                    Text {
+                        text: c.day;
+                        font-size: root.cell > 30px ? 13px : 11px;
+                        font-weight: c.today ? 700 : 400;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                        color: (c.picked ? Look.on-solid : c.kind == 2 ? Look.danger-ink : c.kind == 1 ? Look.sat-ink : Look.fg).with-alpha(c.dim ? 0.4 : 1);
+                    }
+                    mt := TouchArea { clicked => { root.pick(i); } }
+                }
+            }
+        }
+    }
+}
+
 export component DatePicker inherits Rectangle {
     in property <[DateCell]> cells;
     in property <string> title;

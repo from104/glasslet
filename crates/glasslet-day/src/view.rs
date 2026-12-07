@@ -11,7 +11,7 @@ use slint::{Color, ComponentHandle, Model, ModelRc, SharedString, VecModel};
 use crate::i18n::{lang, t, tf};
 use glasslet_day_core::event::Moment;
 
-use crate::{App, CalRow, CellChip, DayRow, DayWindow, GridBand, GridBlock, GridDay, MonthCell, Shared, Tint, Tints};
+use crate::{App, CalRow, CellChip, DateCell, DayRow, DayWindow, GridBand, GridBlock, GridDay, MonthCell, Shared, Tint, Tints};
 
 pub fn model<T: Clone + 'static>(v: Vec<T>) -> ModelRc<T> {
     ModelRc::new(VecModel::from(v))
@@ -436,6 +436,66 @@ pub fn refresh_all(app: &Shared) {
         refresh_list(app);
     }
     refresh_cals(app);
+    refresh_mini(app);
+}
+
+// ---------------------------------------------------------------- the small month
+
+/// A month's 42 cells for the date picker and the side bar's small month:
+/// holidays and Sundays red, Saturdays blue, today ringed, `picked` filled.
+pub fn date_cells(a: &App, y: i32, m: u8, picked: Option<Date>, lunar_on: bool) -> Vec<DateCell> {
+    let today = today();
+    glasslet_cal_core::month_grid(y, m, a.shared.week_start)
+        .iter()
+        .map(|d| {
+            let hol = a.holidays.is_holiday(*d);
+            let l = if lunar_on { lunar::to_lunar(*d).filter(|l| l.day == 1 || l.day == 15).map(|l| format!("{}.{}", l.month, l.day)).unwrap_or_default() } else { String::new() };
+            DateCell {
+                day: i32::from(d.d),
+                dim: d.m != m,
+                today: *d == today,
+                picked: Some(*d) == picked,
+                kind: if d.weekday() == 6 || hol { 2 } else if d.weekday() == 5 { 1 } else { 0 },
+                lunar: l.into(),
+                spoken: day_text_y(*d).into(),
+            }
+        })
+        .collect()
+}
+
+/// The side bar's small month (GCAL-PARITY §H): it follows the cursor's
+/// month until « ‹ › » step it; the days a time grid shows are a band.
+pub fn refresh_mini(app: &Shared) {
+    let mut a = app.borrow_mut();
+    if a.mini_seen != a.cursor {
+        a.mini_seen = a.cursor;
+        a.mini_month = (a.cursor.y, a.cursor.m);
+    }
+    let (y, m) = a.mini_month;
+    let cells = date_cells(&a, y, m, Some(a.cursor), false);
+    let grid = glasslet_cal_core::month_grid(y, m, a.shared.week_start);
+    let (mut ra, mut rb) = (-1, -1);
+    if is_grid(&a.settings.view) && !a.compact {
+        let (from, n) = grid_range(&a);
+        if n > 1 {
+            let to = from.add_days(n - 1);
+            let inside: Vec<usize> = grid.iter().enumerate().filter(|(_, d)| **d >= from && **d <= to).map(|(i, _)| i).collect();
+            if let (Some(f), Some(l)) = (inside.first(), inside.last()) {
+                ra = *f as i32;
+                rb = *l as i32;
+            }
+        }
+    }
+    let ws = a.shared.week_start;
+    let ui = &a.ui;
+    ui.set_mini_cells(model(cells));
+    ui.set_mini_title(month_title(y, m).into());
+    ui.set_mini_a(ra);
+    ui.set_mini_b(rb);
+    let wds: Vec<SharedString> = (0..7).map(|i| SharedString::from(wd_name(((ws as usize + i) % 7) as u8))).collect();
+    let kinds: Vec<i32> = (0..7).map(|i| match (ws as usize + i) % 7 { 6 => 2, 5 => 1, _ => 0 }).collect();
+    ui.set_weekdays(model(wds));
+    ui.set_weekday_kinds(model(kinds));
 }
 
 // ---------------------------------------------------------------- week, 4 days, day

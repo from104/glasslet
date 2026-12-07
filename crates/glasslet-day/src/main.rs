@@ -105,6 +105,9 @@ pub struct App {
     pub sheet_dirty: HashSet<String>,
     pub dp_for: String,
     pub dp_month: (i32, u8),
+    /// The side bar's small month, and the cursor it last followed.
+    pub mini_month: (i32, u8),
+    pub mini_seen: Date,
     pub tk_for: String,
     pub tk_digits: String,
     pub undo: Vec<Undo>,
@@ -948,8 +951,10 @@ fn open_quick(app: &Shared, mode: &str) {
         let mut a = app.borrow_mut();
         a.quick_mode = mode.into();
         a.ui.set_day_open(false);
-        // A phone's drawer would cover the line (rename from its menu, agy Day #11).
-        a.ui.set_drawer_open(false);
+        // The side panel would cover the line (rename from its menu, agy Day #11).
+        if a.ui.get_panel_mode() {
+            a.ui.set_cals_open(false);
+        }
         a.ui.set_quick_open(true);
         if mode == "search" {
             a.ui.set_quick_text(a.search.clone().into());
@@ -1275,23 +1280,7 @@ fn dp_fill(app: &Shared, cursor_on: Option<Date>) {
         "end" => Some(sheet::end_day_of(&a.draft)),
         _ => Some(a.cursor),
     };
-    let today = today();
-    let cells: Vec<DateCell> = grid
-        .iter()
-        .map(|d| {
-            let hol = a.holidays.is_holiday(*d);
-            let l = glasslet_cal_core::lunar::to_lunar(*d).filter(|l| l.day == 1 || l.day == 15).map(|l| format!("{}.{}", l.month, l.day)).unwrap_or_default();
-            DateCell {
-                day: i32::from(d.d),
-                dim: d.m != m,
-                today: *d == today,
-                picked: Some(*d) == picked,
-                kind: if d.weekday() == 6 || hol { 2 } else if d.weekday() == 5 { 1 } else { 0 },
-                lunar: if a.settings.lunar > 0 { l.into() } else { SharedString::new() },
-                spoken: view::day_text_y(*d).into(),
-            }
-        })
-        .collect();
+    let cells = view::date_cells(&a, y, m, picked, a.settings.lunar > 0);
     a.ui.set_dp_cells(model(cells));
     a.ui.set_dp_title(view::month_title(y, m).into());
     if let Some(c) = cursor_on
@@ -1427,7 +1416,7 @@ fn key(app: &Shared, k: &str) -> bool {
         return true;
     }
     // The calendar panel's keys while it is open (§6): ↑ ↓ pick, Space shows/hides.
-    if app.borrow().ui.get_cals_open() && matches!(k, "up" | "down" | "space") {
+    if app.borrow().ui.get_cals_open() && matches!(k, "up" | "down" | "space" | "o") {
         let (n, sel) = {
             let a = app.borrow();
             (a.store.cals.len() as i32, a.ui.get_cal_sel())
@@ -1435,6 +1424,14 @@ fn key(app: &Shared, k: &str) -> bool {
         match k {
             "up" => app.borrow().ui.set_cal_sel((sel - 1).max(0)),
             "down" => app.borrow().ui.set_cal_sel((sel + 1).min(n - 1).max(0)),
+            // Menu / O: the selected calendar's ⋮ (beside the side bar).
+            "o" => {
+                let id = app.borrow().store.cals.get(sel.max(0) as usize).map(|c| c.id.clone());
+                if let Some(id) = id {
+                    let y = 200 + sel.max(0) * 32;
+                    cal_act(app, &format!("menu:240:{y}"), &id);
+                }
+            }
             _ => {
                 let id = app.borrow().store.cals.get(sel.max(0) as usize).map(|c| c.id.clone());
                 if let Some(id) = id {
@@ -1562,8 +1559,9 @@ fn key(app: &Shared, k: &str) -> bool {
             app.borrow().ui.set_cals_open(true);
             let x = {
                 let a = app.borrow();
-                // PopupMenu puts its right edge here: in the calendar panel.
-                a.ui.window().size().to_logical(a.ui.window().scale_factor()).width - 16.0
+                // PopupMenu puts its right edge here: in the side bar or panel.
+                let w = a.ui.window().size().to_logical(a.ui.window().scale_factor()).width;
+                if a.ui.get_side_fits() { 236.0 } else { (w * 0.85).min(300.0) }
             };
             popup(app, "cal-add", "", vec![("new-cal", t("New calendar")), ("accounts", t("Add an account (Settings)"))], Some((x.max(8.0), 110.0)));
         }
@@ -1661,7 +1659,9 @@ fn show_page(app: &Shared, page: &str) {
     }
     let a = app.borrow();
     a.ui.set_day_open(false);
-    a.ui.set_cals_open(false);
+    if a.ui.get_panel_mode() {
+        a.ui.set_cals_open(false);
+    }
     a.ui.set_page(page.into());
 }
 
@@ -1882,7 +1882,7 @@ const HELP_KEYS: [(&str, &str); 27] = [
     ("Z · U · Ctrl+Z · Ctrl+Y", "Undo · redo"),
     ("G", "Go to a date (picker: T today, M next month, W next week)"),
     ("/", "Search"),
-    ("B · L · H · I", "Calendars · lunar dates · holidays · task due dates"),
+    ("B · L · H · I", "Calendar list (narrow: the side panel) · lunar dates · holidays · task due dates"),
     ("+", "Add a calendar"),
     ("-  =", "Hours lower · taller (week, 4 days, day)"),
     ("R · F5", "Sync now"),
@@ -2218,7 +2218,9 @@ fn show_reminded(app: &Shared, id: &str) {
     {
         let a = app.borrow();
         a.ui.set_page("".into());
-        a.ui.set_drawer_open(false);
+        if a.ui.get_panel_mode() {
+            a.ui.set_cals_open(false);
+        }
         a.ui.set_popup_open(false);
         a.ui.set_glass_open(false);
         a.ui.set_day_open(false);
@@ -2712,6 +2714,29 @@ fn wire(app: &Shared) {
         };
         dp_pick(&app, grid[i.clamp(0, 41) as usize]);
     });
+    // The side bar's small month (GCAL-PARITY §H).
+    on!(on_mini_step, |app, n| {
+        {
+            let mut a = app.borrow_mut();
+            let (y, m) = a.mini_month;
+            let d = Date { y, m, d: 1 }.add_months(n);
+            a.mini_month = (d.y, d.m);
+        }
+        view::refresh_mini(&app);
+    });
+    on!(on_mini_pick, |app, i| {
+        let d = {
+            let a = app.borrow();
+            glasslet_cal_core::month_grid(a.mini_month.0, a.mini_month.1, a.shared.week_start)[i.clamp(0, 41) as usize]
+        };
+        set_cursor(&app, d);
+        {
+            let mut a = app.borrow_mut();
+            a.list_from = d;
+            a.list_to = d.add_days(60);
+        }
+        view::refresh_all(&app);
+    });
     on!(on_dp_act, |app, a0| {
         match a0.as_str() {
             "today" => {
@@ -2957,6 +2982,8 @@ fn start(args: Vec<String>) -> Result<(), slint::PlatformError> {
         sheet_dirty: HashSet::new(),
         dp_for: String::new(),
         dp_month: (today.y, today.m),
+        mini_month: (today.y, today.m),
+        mini_seen: today,
         tk_for: String::new(),
         tk_digits: String::new(),
         undo: Vec::new(),

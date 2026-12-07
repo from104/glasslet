@@ -134,6 +134,8 @@ export component HeadButton inherits Rectangle {
     in property <string> icon;
     in property <string> spoken;
     in property <color> accent;
+    // On: what it opens is open (the side panel's ‹).
+    in property <bool> lit;
     callback clicked;
     accessible-role: button;
     accessible-label: spoken;
@@ -142,9 +144,9 @@ export component HeadButton inherits Rectangle {
     horizontal-stretch: 0;
     min-width: root.text != "" ? ht.preferred-width + 20px : self.height;
     border-radius: self.height / 2;
-    background: ha.pressed ? Look.fg.with-alpha(0.22) : ha.has-hover ? Look.fg.with-alpha(0.13) : Look.fg.with-alpha(0.05);
+    background: ha.pressed ? Look.fg.with-alpha(0.22) : root.lit ? root.accent.with-alpha(0.38) : ha.has-hover ? Look.fg.with-alpha(0.13) : Look.fg.with-alpha(0.05);
     animate background { duration: ha.pressed ? Motion.press : Motion.hover; }
-    if root.icon != "": Icon { x: (parent.width - 18px) / 2; y: (parent.height - 18px) / 2; width: 18px; height: 18px; d: root.icon; fill: Look.fg.with-alpha(0.85); }
+    if root.icon != "": Icon { x: (parent.width - 18px) / 2; y: (parent.height - 18px) / 2; width: 18px; height: 18px; d: root.icon; fill: root.lit ? Look.ink(root.accent) : Look.fg.with-alpha(0.85); animate fill { duration: Motion.hover; } }
     ht := Text { text: root.text; color: Look.fg; font-size: 12px; horizontal-alignment: center; vertical-alignment: center; }
     KeyFocus { radius: 14px; press => { root.clicked(); } }
     ha := TouchArea { clicked => { root.clicked(); } }
@@ -511,50 +513,69 @@ export component SheetRow inherits Rectangle {
     sa := TouchArea { enabled: root.enabled; clicked => { root.clicked(); } }
 }
 
-// A calendar in the panel: dot · name · eye.
+// A calendar in the side bar (Google Calendar's): a box in its colour ·
+// name · ⋮. A press shows or hides it (all may be off); ⋮, a right click
+// or (phone) a long press is its menu. `sel`: the keyboard's row (B).
 export component CalRowView inherits Rectangle {
     in property <CalRow> c;
     in property <bool> sel;
+    // No menu (holidays, task due dates).
+    in property <bool> plain;
+    in property <string> menu-text;
     callback pick();
     callback toggle();
     callback menu(length, length);
-    accessible-role: list-item;
-    accessible-label: c.name + (c.shown ? "" : ", " + @tr("hidden"));
-    accessible-item-selected: sel;
-    height: Phone.on ? 48px : 34px;
+    accessible-role: checkbox;
+    accessible-checked: c.shown;
+    accessible-label: c.name;
+    accessible-action-default => { root.toggle(); }
+    height: Phone.on ? 48px : 32px;
     border-radius: 9px;
-    background: sel ? Look.fg.with-alpha(0.14) : cr.has-hover ? Look.fg.with-alpha(0.07) : transparent;
+    background: sel ? Look.fg.with-alpha(0.14) : cr.pressed ? Look.fg.with-alpha(0.12) : cr.has-hover ? Look.fg.with-alpha(0.07) : transparent;
     animate background { duration: Motion.hover; }
     property <bool> held;
     cr := TouchArea {
-        // Phone: a tap shows or hides it (Google Calendar's drawer), a long press is its menu.
+        // Phone: a long press is its menu.
         Timer {
             interval: 600ms;
-            running: Phone.on && parent.pressed && !root.held;
+            running: Phone.on && !root.plain && parent.pressed && !root.held;
             triggered => { root.held = true; root.pick(); root.menu(parent.mouse-x, parent.mouse-y); }
         }
         pointer-event(e) => {
             if (e.kind == PointerEventKind.down) { root.held = false; }
-            if (e.kind == PointerEventKind.down && e.button == PointerEventButton.right) { root.pick(); root.menu(self.mouse-x, self.mouse-y); }
+            if (!root.plain && e.kind == PointerEventKind.down && e.button == PointerEventButton.right) { root.pick(); root.menu(self.mouse-x, self.mouse-y); }
         }
-        clicked => { if (!root.held) { if (Phone.on) { root.toggle(); } else { root.pick(); } } }
-        double-clicked => { if (!Phone.on) { root.toggle(); } }
+        clicked => { if (!root.held) { root.pick(); root.toggle(); } }
     }
     HorizontalLayout {
         padding-left: 8px;
         padding-right: 2px;
-        spacing: 8px;
-        VerticalLayout { alignment: center; Rectangle { width: 12px; height: 12px; border-radius: 6px; background: Look.ink(root.c.accent); opacity: root.c.shown ? 1 : 0.3; animate opacity { duration: Motion.pop; } } }
-        Text { horizontal-stretch: 1; text: root.c.name + (root.c.default ? "  ·  " + @tr("default") : ""); font-size: 13px; color: Look.fg.with-alpha(root.c.shown ? 1 : 0.5); animate color { duration: Motion.pop; } vertical-alignment: center; overflow: elide; }
-        Rectangle {
-            width: Phone.on ? 44px : 30px;
+        spacing: 10px;
+        VerticalLayout {
+            alignment: center;
+            Rectangle {
+                width: 16px;
+                height: 16px;
+                border-radius: 4px;
+                border-width: 2px;
+                border-color: Look.ink(root.c.accent);
+                background: root.c.shown ? Look.ink(root.c.accent) : transparent;
+                animate background { duration: Motion.pop; }
+                Icon { x: 1px; y: 1px; width: 14px; height: 14px; d: Icons.check; fill: Look.on-solid; opacity: root.c.shown ? 1 : 0; animate opacity { duration: Motion.pop; } }
+            }
+        }
+        Text { horizontal-stretch: 1; text: root.c.name + (root.c.default ? "  ·  " + @tr("default") : ""); font-size: 13px; color: Look.fg.with-alpha(root.c.shown ? 1 : 0.6); animate color { duration: Motion.pop; } vertical-alignment: center; overflow: elide; }
+        // Desktop: ⋮ (a phone long-presses the row).
+        if !Phone.on && !root.plain: Rectangle {
+            width: 26px;
             accessible-role: button;
-            accessible-label: root.c.shown ? @tr("Hide") : @tr("Show");
-            accessible-action-default => { root.toggle(); }
-            border-radius: self.width / 2;
-            background: et.has-hover ? Look.fg.with-alpha(0.14) : transparent;
-            Icon { x: (parent.width - 18px) / 2; y: (parent.height - 18px) / 2; width: 18px; height: 18px; d: root.c.shown ? DayIcons.eye : DayIcons.eye-off; fill: Look.fg.with-alpha(0.7); }
-            et := TouchArea { clicked => { root.toggle(); } }
+            accessible-label: root.menu-text + ": " + root.c.name;
+            accessible-action-default => { root.pick(); root.menu(self.x + self.width / 2, root.height / 2); }
+            border-radius: 13px;
+            background: mv.pressed ? Look.fg.with-alpha(0.2) : mv.has-hover ? Look.fg.with-alpha(0.14) : transparent;
+            animate background { duration: Motion.hover; }
+            Icon { x: 4px; y: (parent.height - 18px) / 2; width: 18px; height: 18px; d: Icons.more-vert; fill: Look.fg.with-alpha(cr.has-hover || mv.has-hover || root.sel ? 0.8 : 0.4); animate fill { duration: Motion.hover; } }
+            mv := TouchArea { clicked => { root.pick(); root.menu(parent.x + parent.width / 2, root.height / 2); } }
         }
     }
 }

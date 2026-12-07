@@ -197,7 +197,7 @@ To the trash (a repeat asks which)	휴지통으로 (반복은 범위를 물어�
 Undo · redo	되돌리기 · 다시
 Go to a date (picker: T today, M next month, W next week)	날짜로 가기 (고르기 창: T 오늘, M 다음 달, W 다음 주)
 Search	찾기
-Calendars · lunar dates · holidays · task due dates	캘린더 · 음력 · 공휴일 · 할일 마감
+Calendar list (narrow: the side panel) · lunar dates · holidays · task due dates	캘린더 목록(좁은 창은 옆 판) · 음력 · 공휴일 · 할일 마감
 Copy an event · paste on the picked day	일정 복사 · 고른 날에 붙여넣기
 Help · settings · light or dark	도움말 · 설정 · 밝기
 Closes the top thing first	맨 위 하나부터 닫기
@@ -278,3 +278,10 @@ Color	색
 Tap where it goes · Back: cancel · {}	옮길 곳을 누르세요 · 뒤로: 취소 · {}
 Event reminders	일정 알림
 Tap + to add an event	+를 눌러 일정 추가
+Calendars and the small month	캘린더와 작은 달력
+My calendars	내 캘린더
+Next year	다음 해
+No calendars yet	아직 캘린더가 없어요
+Options	옵션
+Other calendars	다른 캘린더
+Previous year	이전 해

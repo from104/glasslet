@@ -948,6 +948,8 @@ fn open_quick(app: &Shared, mode: &str) {
         let mut a = app.borrow_mut();
         a.quick_mode = mode.into();
         a.ui.set_day_open(false);
+        // A phone's drawer would cover the line (rename from its menu, agy Day #11).
+        a.ui.set_drawer_open(false);
         a.ui.set_quick_open(true);
         if mode == "search" {
             a.ui.set_quick_text(a.search.clone().into());
@@ -2184,18 +2186,31 @@ fn args_command(args: &[String]) -> String {
 }
 
 /// Once a second: the inbox, files changed outside, midnight.
+/// A tapped reminder (phone): what covers the calendar goes, then the
+/// event's details open. The editor is saved and closed first; when it
+/// waits for the repeat's question, the details do not open.
+fn show_reminded(app: &Shared, id: &str) {
+    if app.borrow().ui.get_sheet_open() {
+        sheet::close(app);
+        if app.borrow().ui.get_sheet_open() {
+            return;
+        }
+    }
+    {
+        let a = app.borrow();
+        a.ui.set_page("".into());
+        a.ui.set_drawer_open(false);
+        a.ui.set_popup_open(false);
+        a.ui.set_glass_open(false);
+        a.ui.set_day_open(false);
+    }
+    pointer::open_event_card_centred(app, id);
+}
+
 fn beat(app: &Shared) {
     inbox(app);
     absorb_settings(app);
     sync::tick(app);
-    {
-        let a = app.borrow();
-        platform::reminders_beat(&a.store, now_ms());
-    }
-    // Phone: a tapped reminder opens its event's details.
-    for id in platform::reminder_taps() {
-        pointer::open_event_card_centred(app, &id);
-    }
     let zone = {
         let mut a = app.borrow_mut();
         let mut z = std::mem::take(&mut a.zone_name);
@@ -2230,6 +2245,17 @@ fn beat(app: &Shared) {
         if app.borrow().ui.get_page() == "trash" {
             trash_rows(app);
         }
+    }
+    // Phone: after the reload and the zone check, so the alarms follow what
+    // a sync wrote and the new zone (agy Day #2).
+    {
+        let a = app.borrow();
+        platform::reminders_beat(&a.store, now_ms(), zone);
+    }
+    // Phone: a tapped reminder opens its event's details, over whatever is
+    // open (a page, the drawer, the editor would hide them; agy Day #10).
+    for id in platform::reminder_taps() {
+        show_reminded(app, &id);
     }
     let d = today();
     if d != app.borrow().last_day {
@@ -2785,6 +2811,7 @@ fn android_main(android: slint::android::AndroidApp) {
     glasslet_mobile_shell::init(&android);
     if let Err(e) = slint::android::init(android) {
         log::error!("day: {e}");
+        glasslet_mobile_shell::finish();
         return;
     }
     glasslet_mobile_shell::hangul_font::ensure();
@@ -2995,12 +3022,15 @@ fn start(args: Vec<String>) -> Result<(), slint::PlatformError> {
                 && app.try_borrow_mut().is_ok()
             {
                 sheet::flush(&app);
+                // The alarms follow what was just written (agy Day #4).
+                platform::reminders_beat(&app.borrow().store, now_ms(), true);
             }
         }
     });
     let r = slint::run_event_loop();
     if platform::MOBILE && app.try_borrow_mut().is_ok() {
         sheet::flush(&app);
+        platform::reminders_beat(&app.borrow().store, now_ms(), true);
     }
     r
 }

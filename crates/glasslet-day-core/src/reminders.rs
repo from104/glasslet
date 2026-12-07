@@ -81,6 +81,61 @@ fn find(store: &Store, id: &str) -> Option<(Occurrence, Remind, Event)> {
     Some((o, r, ev))
 }
 
+/// An event's longest reminder lead and its earliest start that can still
+/// remind (a lead of 70 days looks from 70 days ahead, not 64 occurrences
+/// from today).
+fn leads(ev: &Event) -> (i64, i64) {
+    let lead = ev
+        .reminders
+        .iter()
+        .map(|r| match *r {
+            Remind::Before(m) => m * 60_000,
+            Remind::DayAt { days, .. } => (days + 1) * DAY_MS,
+        })
+        .max()
+        .unwrap_or(0)
+        .max(0);
+    let min_lead = ev
+        .reminders
+        .iter()
+        .map(|r| match *r {
+            Remind::Before(m) => m * 60_000,
+            Remind::DayAt { days, .. } => (days - 1) * DAY_MS,
+        })
+        .min()
+        .unwrap_or(0);
+    (lead, min_lead)
+}
+
+/// A phone's queue (MOBILE-DAY): the reminders after `after`, soonest
+/// first, at most `max`, with up to `per` occurrences of each event and
+/// reminder. Clock's [`items`] has only the next one of each, as Clock
+/// asks again after it rings; Android's alarms ring while Day is closed,
+/// so a repeating event needs its next ones queued too.
+pub fn upcoming(store: &Store, after: i64, per: usize, max: usize) -> Vec<Item> {
+    let mut out: Vec<Item> = Vec::new();
+    for it in &store.items {
+        let ev = &it.event;
+        if ev.reminders.is_empty() || ev.deleted.is_some() {
+            continue;
+        }
+        let (lead, min_lead) = leads(ev);
+        let occs = expand::next(ev, after + min_lead - 2 * DAY_MS, 64);
+        for r in &ev.reminders {
+            let ahead = occs.iter().filter(|o| o.start_ms + DAY_MS + lead > after).map(|o| (o, r.at(o.start, &ev.zone))).filter(|(_, at)| *at > after);
+            for (o, at) in ahead.take(per) {
+                let item = make(o, r, at);
+                if !out.iter().any(|x| x.id == item.id) {
+                    out.push(item);
+                }
+            }
+        }
+    }
+    out.sort_by(|a, b| a.at_ms().cmp(&b.at_ms()).then_with(|| a.id.cmp(&b.id)));
+    out.truncate(max);
+    out
+}
+
 /// The items to write now, given the ones in the file.
 pub fn items(store: &Store, now: i64, previous: &[Item]) -> Vec<Item> {
     let mut out: Vec<Item> = Vec::new();
@@ -104,27 +159,7 @@ pub fn items(store: &Store, now: i64, previous: &[Item]) -> Vec<Item> {
         if ev.reminders.is_empty() || ev.deleted.is_some() {
             continue;
         }
-        let lead = ev
-            .reminders
-            .iter()
-            .map(|r| match *r {
-                Remind::Before(m) => m * 60_000,
-                Remind::DayAt { days, .. } => (days + 1) * DAY_MS,
-            })
-            .max()
-            .unwrap_or(0)
-            .max(0);
-        // The earliest start that can still remind after now (a lead of 70 days
-        // looks from 70 days ahead, not 64 occurrences from today).
-        let min_lead = ev
-            .reminders
-            .iter()
-            .map(|r| match *r {
-                Remind::Before(m) => m * 60_000,
-                Remind::DayAt { days, .. } => (days - 1) * DAY_MS,
-            })
-            .min()
-            .unwrap_or(0);
+        let (lead, min_lead) = leads(ev);
         let occs = expand::next(ev, now + min_lead - 2 * DAY_MS, 64);
         for r in &ev.reminders {
             if let Some((o, at)) = occs.iter().filter(|o| o.start_ms + DAY_MS + lead > now).map(|o| (o, r.at(o.start, &ev.zone))).find(|(_, at)| *at > now) {
@@ -234,6 +269,35 @@ mod tests {
         // 24 hours later it is gone.
         sync(&roots, local("2026-12-04", 15, 0)).unwrap();
         assert!(file(&roots).iter().all(|i| i.id != f[0].id));
+        let _ = fs::remove_dir_all(base);
+    }
+
+    #[test]
+    fn a_phone_queues_the_next_occurrences_of_a_repeating_event() {
+        let base = tmp();
+        let roots = Roots::under(&base);
+        let mut s = Store::load(roots.clone());
+        let cal = s.ensure_calendar("c").unwrap();
+        let mut ev = timed("2026-12-03", 15);
+        ev.rule = Some(glasslet_cal_core::rule::Rule::daily());
+        let uid = s.create(&cal, ev, local("2026-12-03", 9, 0)).unwrap();
+        s.create(&cal, timed("2026-12-04", 10), local("2026-12-03", 9, 0)).unwrap();
+        let now = local("2026-12-03", 9, 0);
+        // Clock's list has one of the daily event; a phone's has the next ones.
+        assert_eq!(items(&s, now, &[]).len(), 2);
+        let q = upcoming(&s, now, 4, 64);
+        let daily: Vec<_> = q.iter().filter(|i| i.id.starts_with(&uid)).collect();
+        assert_eq!(daily.len(), 4);
+        assert_eq!(daily[1].id, format!("{uid}@2026-12-04T15:00#-10m"));
+        assert_eq!(q.len(), 5);
+        assert!(q.windows(2).all(|w| w[0].at_ms() <= w[1].at_ms()));
+        // Ids are per occurrence, the cap holds, and only times after `after`.
+        let mut ids: Vec<_> = q.iter().map(|i| i.id.clone()).collect();
+        ids.dedup();
+        assert_eq!(ids.len(), 5);
+        assert_eq!(upcoming(&s, now, 4, 3).len(), 3);
+        let later = local("2026-12-03", 14, 50);
+        assert!(upcoming(&s, later, 4, 64).iter().all(|i| i.at_ms().unwrap() > later));
         let _ = fs::remove_dir_all(base);
     }
 

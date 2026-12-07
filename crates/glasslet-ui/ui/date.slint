@@ -46,6 +46,9 @@ export component DatePicker inherits Rectangle {
     in property <color> accent;
     in property <string> clear-text;
     in property <bool> can-clear;
+    // Phones: the month arrows leave the focus where it is, so Android's
+    // Back still reaches the app's keys once the picker is gone.
+    in property <bool> keep-focus;
     // One day's square; a phone passes 46 px (a finger's 48 dp with the gap).
     in property <length> cell: 34px;
     // The buttons: the desktop's 30 px, a phone's cell.
@@ -120,9 +123,9 @@ export component DatePicker inherits Rectangle {
         spacing: 2px;
         HorizontalLayout {
             height: root.nav-size + 2px;
-            NavButton { size: root.nav-size; icon: "M15.41 7.41L14 6l-6 6 6 6 1.41-1.41L10.83 12z"; spoken: @tr("Previous month"); clicked => { root.go(-1); keys.focus(); } }
+            NavButton { size: root.nav-size; icon: "M15.41 7.41L14 6l-6 6 6 6 1.41-1.41L10.83 12z"; spoken: @tr("Previous month"); clicked => { root.go(-1); if (!root.keep-focus) { keys.focus(); } } }
             Text { horizontal-stretch: 1; text: root.title; color: Look.fg; font-size: 14px; font-weight: 600; horizontal-alignment: center; vertical-alignment: center; }
-            NavButton { size: root.nav-size; icon: "M10 6L8.59 7.41 13.17 12l-4.58 4.59L10 18l6-6z"; spoken: @tr("Next month"); clicked => { root.go(1); keys.focus(); } }
+            NavButton { size: root.nav-size; icon: "M10 6L8.59 7.41 13.17 12l-4.58 4.59L10 18l6-6z"; spoken: @tr("Next month"); clicked => { root.go(1); if (!root.keep-focus) { keys.focus(); } } }
         }
         HorizontalLayout {
             height: 20px;

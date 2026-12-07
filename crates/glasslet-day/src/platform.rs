@@ -46,41 +46,45 @@ pub mod native {
 /// The phone's reminders (MOBILE-DESIGN §4.2, §6.2): Day posts its own
 /// notifications there, as Clock rings them on a desktop.
 ///
-/// The next reminders, soonest first, at most `max`: the same items the
-/// desktop hands to Clock in `reminders/day.json`
-/// (`glasslet_day_core::reminders::items`; `id` is `uid[@rid]#offset`,
-/// `open` names the occurrence).
+/// The reminders after `after`, soonest first, at most `max`: Clock's items
+/// (`uid[@rid]#offset`, `open` names the occurrence), but with the next few
+/// occurrences of a repeating event, as the phone rings them while Day is
+/// closed (`glasslet_day_core::reminders::upcoming`).
 #[cfg_attr(not(target_os = "android"), allow(dead_code))]
-pub fn next_reminders(store: &glasslet_day_core::store::Store, now: i64, max: usize) -> Vec<glasslet_shell::reminders::Item> {
-    let mut v: Vec<glasslet_shell::reminders::Item> = glasslet_day_core::reminders::items(store, now, &[]).into_iter().filter(|i| i.at_ms().is_some_and(|at| at > now)).collect();
-    v.truncate(max);
-    v
+pub fn next_reminders(store: &glasslet_day_core::store::Store, after: i64, max: usize) -> Vec<glasslet_shell::reminders::Item> {
+    glasslet_day_core::reminders::upcoming(store, after, 8, max)
 }
 
-/// Hands the next reminders to the phone's alarm layer
-/// (`glasslet_mobile_shell::reminders`, group "day") when Day's reminders
-/// file changed since the last look (every write updates it,
-/// `glasslet_day_core::reminders::sync_locked`), and once an hour. A
-/// desktop does nothing here: Clock reads that file itself.
+/// Whether the phone's list must be built again: never built, a forced
+/// look (a write, a time-zone change, the app leaving), Day's reminders file
+/// changed, the soonest reminder handed over is due (the next occurrence
+/// must follow it), or an hour passed.
+#[cfg_attr(not(target_os = "android"), allow(dead_code))]
+fn reminders_stale(seen: Option<(Option<std::time::SystemTime>, i64, Option<i64>)>, stamp: Option<std::time::SystemTime>, now: i64, force: bool) -> bool {
+    let Some((s, at, due)) = seen else { return true };
+    force || s != stamp || now - at >= 3_600_000 || due.is_some_and(|d| now >= d)
+}
+
+/// Hands the reminders to the phone's alarm layer
+/// (`glasslet_mobile_shell::reminders`, group "day") when [`reminders_stale`]
+/// says so. Call it after the store was reloaded. A desktop does nothing
+/// here: Clock reads `reminders/day.json` itself.
 #[cfg_attr(not(target_os = "android"), allow(unused_variables))]
-pub fn reminders_beat(store: &glasslet_day_core::store::Store, now: i64) {
+pub fn reminders_beat(store: &glasslet_day_core::store::Store, now: i64, force: bool) {
     #[cfg(target_os = "android")]
     {
-        use glasslet_mobile_shell::reminders::{MAX, Reminder, schedule};
+        use glasslet_mobile_shell::reminders::{GRACE_MS, MAX, Reminder, schedule};
         use std::sync::Mutex;
         // Per process; a new activity (re-entry) hands them over again, which is harmless.
-        static SEEN: Mutex<Option<(Option<std::time::SystemTime>, i64)>> = Mutex::new(None);
+        static SEEN: Mutex<Option<(Option<std::time::SystemTime>, i64, Option<i64>)>> = Mutex::new(None);
         let file = glasslet_shell::reminders::file(&store.roots().reminders, "day");
         let stamp = std::fs::metadata(&file).and_then(|m| m.modified()).ok();
         let mut seen = SEEN.lock().unwrap_or_else(|e| e.into_inner());
-        if let Some((s, at)) = *seen
-            && s == stamp
-            && now - at < 3_600_000
-        {
+        if !reminders_stale(*seen, stamp, now, force) {
             return;
         }
-        *seen = Some((stamp, now));
-        let list: Vec<Reminder> = next_reminders(store, now, MAX)
+        // Just-due ones stay a while, so a late alarm still finds its text.
+        let list: Vec<Reminder> = next_reminders(store, now - GRACE_MS, MAX)
             .into_iter()
             .filter_map(|it| {
                 let at_ms = it.at_ms()?;
@@ -88,7 +92,11 @@ pub fn reminders_beat(store: &glasslet_day_core::store::Store, now: i64) {
                 Some(Reminder { id: it.id, at_ms, title: it.title, body: it.note, payload })
             })
             .collect();
-        schedule("day", &crate::i18n::t("Event reminders"), &list, None);
+        let due = list.iter().map(|r| r.at_ms).filter(|at| *at > now).min();
+        // Not handed over: the next beat tries again.
+        if schedule("day", &crate::i18n::t("Event reminders"), &list, None) {
+            *seen = Some((stamp, now, due));
+        }
     }
 }
 
@@ -101,5 +109,22 @@ pub fn reminder_taps() -> Vec<String> {
     #[cfg(not(target_os = "android"))]
     {
         Vec::new()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::reminders_stale;
+
+    #[test]
+    fn the_phone_list_is_built_again_when_its_soonest_is_due() {
+        let t = std::time::SystemTime::UNIX_EPOCH;
+        assert!(reminders_stale(None, None, 0, false), "never built");
+        let seen = Some((Some(t), 1_000, Some(5_000)));
+        assert!(!reminders_stale(seen, Some(t), 4_999, false));
+        assert!(reminders_stale(seen, Some(t), 5_000, false), "the soonest is due");
+        assert!(reminders_stale(seen, None, 2_000, false), "the file changed");
+        assert!(reminders_stale(seen, Some(t), 2_000, true), "forced");
+        assert!(reminders_stale(Some((Some(t), 1_000, None)), Some(t), 1_000 + 3_600_000, false), "an hour");
     }
 }

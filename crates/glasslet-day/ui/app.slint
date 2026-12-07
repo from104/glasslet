@@ -296,13 +296,15 @@ export component DayWindow inherits Window {
     public function focus-qc() { qc-field.focus(); }
     public function focus-sheet() { s-title-field.focus-field(); }
     public function focus-scope() { sheet-keys.focus(); }
-    public function focus-tk() { tk-keys.focus(); }
-    public function focus-dp() { dp.focus-keys(); }
+    // A phone keeps the focus on `keys`, so Android's Back reaches it (a
+    // fading picker's own focus is dropped, and Back then left the app).
+    public function focus-tk() { if (!root.mobile) { tk-keys.focus(); } }
+    public function focus-dp() { if (!root.mobile) { dp.focus-keys(); } }
     // Phone: the keys keep the focus so the Back chain sees Back (the
     // dialog's own focus did not hold there and Back left the app).
     changed confirm-id => { if (confirm-id != "") { if (root.mobile) { keys.focus(); } else { confirm.focus-keys(); } } }
-    changed dp-open => { if (dp-open) { dp.focus-keys(); } }
-    changed tk-open => { if (tk-open) { tk-keys.focus(); } }
+    changed dp-open => { if (dp-open && !root.mobile) { dp.focus-keys(); } }
+    changed tk-open => { if (tk-open && !root.mobile) { tk-keys.focus(); } }
     // The repeat's question takes the keys: Enter = this one (§5).
     changed s-scope => { if (s-scope) { sheet-keys.focus(); } }
 
@@ -1476,6 +1478,7 @@ export component DayWindow inherits Window {
                 background: Look.paper(root.tint.top, root.tint.note);
             }
             dp := DatePicker {
+                keep-focus: root.mobile;
                 cell: root.mobile ? 46px : 34px;
                 x: (root.width - self.width) / 2;
                 y: (root.mobile ? (root.sheet-open ? max(52px, (root.area-h - self.height) / 2) : 52px) : max(44px, (root.height - self.height) / 2)) + (root.dp-open ? 0px : -6px) * Motion.shift;
@@ -1526,7 +1529,7 @@ export component DayWindow inherits Window {
                     spacing: 8px;
                     Text { text: root.tk-title; font-size: 12px; color: Look.fg.with-alpha(0.6); horizontal-alignment: center; }
                     Text { text: root.tk-text; font-size: 28px; font-weight: 300; color: Look.fg; horizontal-alignment: center; }
-                    TimeKeypad { accent: root.tint.accent; double-zero: true; key(k) => { root.tk-key(k); tk-keys.focus(); } }
+                    TimeKeypad { accent: root.tint.accent; double-zero: true; key(k) => { root.tk-key(k); if (!root.mobile) { tk-keys.focus(); } } }
                     HorizontalLayout {
                         spacing: 6px;
                         SheetButton { horizontal-stretch: 1; text: @tr("Cancel"); accent: root.tint.accent; clicked => { root.tk-key("cancel"); } }
@@ -1547,6 +1550,8 @@ export component DayWindow inherits Window {
             if root.glass-open: TouchArea { y: root.mobile ? 0px : 40px; height: parent.height - self.y; clicked => { root.glass-open = false; keys.focus(); } }
             ColourBar {
                 touch: root.mobile;
+                // No opacity on a phone (the slider overlapped the swatches).
+                no-alpha: root.mobile;
                 x: parent.width - self.width - 8px;
                 at-y: root.mobile ? 52px : 42px;
                 tint: root.tint;
@@ -1591,6 +1596,7 @@ export component DayWindow inherits Window {
 
             if root.popup-open: TouchArea { clicked => { root.popup-open = false; root.refocus(); } }
             PopupMenu {
+                touch: root.mobile;
                 tint: root.tint;
                 fade: root.fade;
                 open: root.popup-open;

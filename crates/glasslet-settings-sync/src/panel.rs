@@ -339,7 +339,7 @@ impl Panel {
             w("Signing out…")
         } else if !self.config.google {
             w("Sign in")
-        } else if auth_lost || *shown == Shown::SignIn {
+        } else if auth_lost || (self.settings() && *shown == Shown::SignIn) {
             w("Sign in again")
         } else if now < self.armed_until {
             w("Press again to sign out")
@@ -656,6 +656,11 @@ mod tests {
         assert_eq!(r[1].value, "a@b");
         assert_eq!(r[3].value, "2분 전 동기화함");
         assert_eq!(a.tail("en")[0].label, "Sync now");
+        // A stopped sign-in shows while the settings part is on, not after it is off.
+        assert_eq!(a.head("en", 0, &Shown::SignIn, false, false)[1].value, "Sign in again");
+        let mut a = a;
+        a.config.settings = false;
+        assert_eq!(a.head("en", 0, &Shown::SignIn, false, false)[1].value, "a@b");
     }
 
     #[test]

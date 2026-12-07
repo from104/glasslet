@@ -8,6 +8,10 @@ import android.content.Intent;
 public class BootReceiver extends BroadcastReceiver {
     @Override
     public void onReceive(Context c, Intent i) {
+        // Only the system's own broadcasts: the receiver is exported, and
+        // another app must not be able to wake this one at will.
+        String a = i == null ? null : i.getAction();
+        if (!Intent.ACTION_BOOT_COMPLETED.equals(a) && !Intent.ACTION_MY_PACKAGE_REPLACED.equals(a)) return;
         try {
             Alarms.restore(c);
         } catch (Throwable ignored) {

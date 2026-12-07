@@ -43,19 +43,13 @@ public final class Reminders {
      * ms). `actionId` empty: the notices have no button. Replaces the group's
      * last list.
      */
-    public static void schedule(Context c, String group, String channelName, String[] ids, long[] at,
+    public static synchronized boolean schedule(Context c, String group, String channelName, String[] ids, long[] at,
             String[] titles, String[] bodies, String[] payloads, String actionId, String actionLabel) {
         SharedPreferences p = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
         JSONObject old = read(p, group);
-        if (old != null) {
-            JSONArray items = old.optJSONArray("items");
-            for (int i = 0; items != null && i < items.length(); i++) {
-                JSONObject it = items.optJSONObject(i);
-                if (it != null) cancel(c, group, it.optString("id"));
-            }
-        }
         JSONObject g = new JSONObject();
         JSONArray items = new JSONArray();
+        java.util.HashMap<String, Long> next = new java.util.HashMap<>();
         try {
             g.put("channel", channelName);
             g.put("action", actionId == null ? "" : actionId);
@@ -68,18 +62,37 @@ public final class Reminders {
                 it.put("body", bodies[i]);
                 it.put("payload", payloads[i]);
                 items.put(it);
-                set(c, group, ids[i], at[i]);
+                next.put(ids[i], at[i]);
             }
             g.put("items", items);
         } catch (Exception e) {
-            return;
+            return false;
         }
-        p.edit().putString("g:" + group, g.toString()).apply();
+        // Written (synchronously) before any alarm is set: ReminderReceiver
+        // reads the list when one fires, which may be at once.
+        if (!p.edit().putString("g:" + group, g.toString()).commit()) return false;
         ensureChannel(c, channelName);
+        // Only alarms whose reminder left the list or moved are taken back. A
+        // just-due one the app still lists keeps its alarm: an inexact or late
+        // alarm may not have fired yet, and the list above still names it.
+        JSONArray was = old == null ? null : old.optJSONArray("items");
+        for (int i = 0; was != null && i < was.length(); i++) {
+            JSONObject it = was.optJSONObject(i);
+            if (it == null) continue;
+            Long to = next.get(it.optString("id"));
+            if (to == null || to != it.optLong("at")) cancel(c, group, it.optString("id"));
+        }
+        // Future ones are set again (the same alarm is replaced, and a newly
+        // granted exact-alarm permission takes effect); a past one never is.
+        long t = System.currentTimeMillis();
+        for (int i = 0; i < ids.length; i++) {
+            if (at[i] > t) set(c, group, ids[i], at[i]);
+        }
+        return true;
     }
 
     /** After a reboot or an update: every group's future reminders again. */
-    static void restore(Context c) {
+    static synchronized void restore(Context c) {
         SharedPreferences p = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
         long now = System.currentTimeMillis();
         for (String k : p.getAll().keySet()) {
@@ -132,7 +145,12 @@ public final class Reminders {
                 am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pi);
             }
         } catch (SecurityException e) {
-            am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pi);
+            try {
+                am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pi);
+            } catch (RuntimeException ignored) {
+            }
+        } catch (RuntimeException ignored) {
+            // One alarm that fails (the app's alarm limit) does not stop the rest.
         }
     }
 
@@ -157,7 +175,7 @@ public final class Reminders {
     }
 
     /** From ReminderReceiver at the time: post the group's notice for `id`. */
-    static void post(Context c, String group, String id) {
+    static synchronized void post(Context c, String group, String id) {
         SharedPreferences p = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
         JSONObject g = read(p, group);
         if (g == null) return;
@@ -200,6 +218,47 @@ public final class Reminders {
     static void dismiss(Context c, int notice) {
         NotificationManager nm = (NotificationManager) c.getSystemService(Context.NOTIFICATION_SERVICE);
         if (nm != null && notice != 0) nm.cancel(notice);
+    }
+
+    /**
+     * The app takes `group`'s events (glasslet-mobile-shell
+     * `reminders::take_events`): under the same lock as record(), so a tap
+     * written meanwhile is never lost, and other groups' lines stay.
+     */
+    static synchronized String takeEvents(Context c, String group) {
+        File f = new File(c.getFilesDir(), EVENTS);
+        // Left by an older build that renamed the file before reading it.
+        File old = new File(c.getFilesDir(), "glasslet-reminder-events.taking");
+        StringBuilder mine = new StringBuilder();
+        StringBuilder rest = new StringBuilder();
+        for (File x : new File[] {old, f}) {
+            if (!x.exists()) continue;
+            String text;
+            try {
+                text = new String(java.nio.file.Files.readAllBytes(x.toPath()), StandardCharsets.UTF_8);
+            } catch (Exception e) {
+                continue;
+            }
+            for (String line : text.split("\n")) {
+                if (line.isEmpty()) continue;
+                (line.startsWith(clean(group) + "\t") ? mine : rest).append(line).append('\n');
+            }
+        }
+        if (mine.length() == 0 && !old.exists()) return "";
+        try {
+            if (rest.length() == 0) {
+                f.delete();
+            } else {
+                try (FileOutputStream out = new FileOutputStream(f, false)) {
+                    out.write(rest.toString().getBytes(StandardCharsets.UTF_8));
+                }
+            }
+            old.delete();
+        } catch (Exception e) {
+            // Not rewritten: hand nothing over, so nothing is taken twice.
+            return "";
+        }
+        return mine.toString();
     }
 
     /** One line per event: group, kind ("open" or the action id), payload. */

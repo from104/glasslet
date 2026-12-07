@@ -13,7 +13,7 @@ pub(crate) fn with_env<R>(f: impl FnOnce(&mut jni::JNIEnv, &JObject, &JObject) -
     let activity = unsafe { JObject::from_raw(app.activity_as_ptr() as _) };
     // A frame frees the call's local references: this thread never returns
     // to Java, so they would pile up (the theme check runs every second).
-    if env.push_local_frame(16).is_err() {
+    if env.push_local_frame(32).is_err() {
         let _ = env.exception_clear();
         std::mem::forget(activity);
         return None;

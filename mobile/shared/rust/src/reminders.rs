@@ -45,7 +45,18 @@ pub struct Event {
 /// The most a group keeps scheduled (AlarmManager allows 500 an app).
 pub const MAX: usize = 64;
 
+/// How long a due reminder stays in the list callers hand over: an alarm
+/// Android delays (no exact-alarm permission, deep sleep) must still find it.
+pub const GRACE_MS: i64 = 30 * 60_000;
+
 static LAST: Mutex<Option<HashMap<String, u64>>> = Mutex::new(None);
+
+/// Forgets what was handed over, so the next [`schedule`] sends its list
+/// again: after the app was away (the exact-alarm permission may have
+/// changed in the system settings) and when `android_main` ends.
+pub fn forget() {
+    *LAST.lock().unwrap_or_else(|e| e.into_inner()) = None;
+}
 
 fn digest(channel: &str, list: &[Reminder], action: Option<&Action>) -> u64 {
     use std::hash::{Hash, Hasher};
@@ -54,11 +65,16 @@ fn digest(channel: &str, list: &[Reminder], action: Option<&Action>) -> u64 {
     h.finish()
 }
 
-/// Replaces `group`'s reminders with `list` (the first [`MAX`]; past ones
-/// are skipped by Android at once, so pass future ones). `channel_name` is
+/// Replaces `group`'s reminders with `list` (the first [`MAX`]). `channel_name` is
 /// the notification channel's name the user sees in the system settings.
 /// Asks for the notification permission once, the first time a list is
-/// not empty. False when Java could not be reached (no activity).
+/// not empty. False when Java could not be reached (no activity) or did not
+/// store the list; then the next call tries again.
+///
+/// A just-due reminder may stay in `list` for a while (callers keep
+/// [`GRACE_MS`]): Java never sets an alarm for a past time, but it keeps
+/// that reminder's pending alarm and text, so a late (inexact) alarm still
+/// posts it.
 pub fn schedule(group: &str, channel_name: &str, list: &[Reminder], action: Option<&Action>) -> bool {
     let list = &list[..list.len().min(MAX)];
     let d = digest(channel_name, list, action);
@@ -85,12 +101,12 @@ pub fn schedule(group: &str, channel_name: &str, list: &[Reminder], action: Opti
         env.call_static_method(
             class,
             "scheduleReminders",
-            "(Landroid/app/Activity;Ljava/lang/String;Ljava/lang/String;[Ljava/lang/String;[J[Ljava/lang/String;[Ljava/lang/String;[Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)V",
+            "(Landroid/app/Activity;Ljava/lang/String;Ljava/lang/String;[Ljava/lang/String;[J[Ljava/lang/String;[Ljava/lang/String;[Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)Z",
             &[JValue::Object(act), JValue::Object(&g), JValue::Object(&ch), JValue::Object(&ids), JValue::Object(&at), JValue::Object(&titles), JValue::Object(&bodies), JValue::Object(&payloads), JValue::Object(&aid), JValue::Object(&alabel)],
-        )?;
-        Ok(())
+        )?
+        .z()
     })
-    .is_some();
+    .unwrap_or(false);
     log::info!("reminders: {group}: {} handed over ({})", list.len(), if ok { "ok" } else { "failed" });
     if ok {
         if !list.is_empty() {
@@ -112,24 +128,21 @@ fn str_array<'l, 's>(env: &mut jni::JNIEnv<'l>, v: impl ExactSizeIterator<Item =
     Ok(arr)
 }
 
-/// The events file Java appends to (`Reminders.EVENTS` in the app's files folder).
-fn events_file() -> Option<std::path::PathBuf> {
-    Some(crate::app()?.internal_data_path()?.join("glasslet-reminder-events"))
-}
-
 /// Taps and actions on `group`'s notices since the last call, oldest first.
-/// The file is renamed before it is read, so Java's next note starts a new one.
+/// Java hands them over under the lock its writer holds
+/// (`Reminders.takeEvents`), so a tap written meanwhile is not lost.
 pub fn take_events(group: &str) -> Vec<Event> {
-    let Some(file) = events_file() else { return Vec::new() };
-    if !file.exists() {
-        return Vec::new();
-    }
-    let taking = file.with_extension("taking");
-    if std::fs::rename(&file, &taking).is_err() {
-        return Vec::new();
-    }
-    let text = std::fs::read_to_string(&taking).unwrap_or_default();
-    let _ = std::fs::remove_file(&taking);
+    let text = crate::java::with_env(|env, act, class| {
+        let g = env.new_string(group)?;
+        let class = jni::objects::JClass::from(env.new_local_ref(class)?);
+        let s = env.call_static_method(class, "takeReminderEvents", "(Landroid/app/Activity;Ljava/lang/String;)Ljava/lang/String;", &[JValue::Object(act), JValue::Object(&g)])?.l()?;
+        if s.is_null() {
+            return Ok(String::new());
+        }
+        let s = jni::objects::JString::from(s);
+        Ok(env.get_string(&s)?.into())
+    })
+    .unwrap_or_default();
     parse(&text).into_iter().filter(|e| e.group == group).collect()
 }
 

@@ -177,13 +177,23 @@ public final class Helper {
         try { Alarms.schedule(a.getApplicationContext(), at, titles); } catch (Throwable ignored) {}
     }
 
-    /** A group's reminders (Reminders.schedule); replaces its last list. */
-    public static void scheduleReminders(Activity a, String group, String channelName, String[] ids, long[] at,
+    /** A group's reminders (Reminders.schedule); replaces its last list. False when not stored. */
+    public static boolean scheduleReminders(Activity a, String group, String channelName, String[] ids, long[] at,
             String[] titles, String[] bodies, String[] payloads, String actionId, String actionLabel) {
         try {
-            Reminders.schedule(a.getApplicationContext(), group, channelName, ids, at, titles, bodies, payloads, actionId, actionLabel);
+            return Reminders.schedule(a.getApplicationContext(), group, channelName, ids, at, titles, bodies, payloads, actionId, actionLabel);
         } catch (Throwable e) {
             android.util.Log.w("glasslet", "reminders: " + e);
+            return false;
+        }
+    }
+
+    /** Taps and actions on `group`'s notices since the last call, one per line (Reminders.takeEvents). */
+    public static String takeReminderEvents(Activity a, String group) {
+        try {
+            return Reminders.takeEvents(a.getApplicationContext(), group);
+        } catch (Throwable e) {
+            return "";
         }
     }
 

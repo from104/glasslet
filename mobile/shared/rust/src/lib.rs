@@ -57,12 +57,19 @@ pub fn init(app: &AndroidApp) {
 /// after that (a late thread) must find none rather than a deleted reference.
 pub fn finish() {
     *APP.write().unwrap_or_else(|e| e.into_inner()) = None;
+    // A new activity hands its reminders over again (agy Todo #2c).
+    reminders::forget();
 }
 
 /// `f` runs when the app leaves the screen (Home, another app, the lock):
 /// the process may then be killed without warning, so save there.
+/// Afterwards the reminders are handed over again on the next look: the
+/// user may change the exact-alarm permission while the app is away.
 pub fn on_leave(f: impl Fn() + 'static) {
-    i_slint_core::window::glasslet_on_deactivated(f);
+    i_slint_core::window::glasslet_on_deactivated(move || {
+        f();
+        reminders::forget();
+    });
 }
 
 pub fn app() -> Option<AndroidApp> {

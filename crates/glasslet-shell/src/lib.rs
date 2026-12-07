@@ -25,10 +25,29 @@ pub mod window;
 #[cfg(feature = "window")]
 pub mod native;
 
-/// Open a web page in the system browser.
+/// Open a web page in the system browser (or a folder in the file manager).
+///
+/// Windows: ShellExecuteW "open", which hands the URL to the default browser.
+/// `explorer <url>` was used before, but explorer.exe parses its own command
+/// line (commas, quotes, length) and a long sign-in URL with a query made it
+/// open a File Explorer window instead (기현님, 2026-12-07).
 pub fn open_url(url: &str) {
-    let cmd = if cfg!(windows) { "explorer" } else if cfg!(target_os = "macos") { "open" } else { "xdg-open" };
-    let _ = std::process::Command::new(cmd).arg(url).spawn();
+    #[cfg(windows)]
+    {
+        use windows_sys::Win32::UI::Shell::ShellExecuteW;
+        use windows_sys::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
+        let wide = |s: &str| s.encode_utf16().chain(std::iter::once(0)).collect::<Vec<u16>>();
+        let (verb, target) = (wide("open"), wide(url));
+        // SAFETY: both strings are NUL-terminated UTF-16 that outlive the call.
+        unsafe {
+            ShellExecuteW(std::ptr::null_mut(), verb.as_ptr(), target.as_ptr(), std::ptr::null(), std::ptr::null(), SW_SHOWNORMAL);
+        }
+    }
+    #[cfg(not(windows))]
+    {
+        let cmd = if cfg!(target_os = "macos") { "open" } else { "xdg-open" };
+        let _ = std::process::Command::new(cmd).arg(url).spawn();
+    }
 }
 
 /// Glasslet runs on X11 (XWayland) in a Wayland session (기현님,

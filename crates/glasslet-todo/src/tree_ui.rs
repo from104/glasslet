@@ -468,7 +468,7 @@ pub fn drag(app: &Shared, id: &str, dx: f32, dy: f32, phase: i32) -> bool {
                 let centre = y0 + h0 / 2.0 + dy;
                 // The board: the column under it.
                 let over = if a.board.on {
-                    let ids: Vec<String> = a.store.lists.iter().map(|e| e.list.id.clone()).collect();
+                    let ids = view::board_lists(&a);
                     let from = ids.iter().position(|l| *l == src).unwrap_or(0);
                     ids.get(column_at(from, dx, view::COL_STRIDE, ids.len())).cloned()
                 } else {

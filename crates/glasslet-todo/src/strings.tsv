@@ -38,7 +38,7 @@ List name	목록 이름
 List {}	목록 {}
 List {} went to the trash	{} 목록을 휴지통으로 옮겼어요
 List to the trash	목록 휴지통으로
-New list	새 목록
+New list	새 목록 만들기
 New list {}	새 목록 {}
 New task	새 할일
 Tomorrow	내일
@@ -276,7 +276,7 @@ Sign-in cancelled.	로그인을 취소했어요.
 Settings sync	설정 동기화
 Full screen	전체 화면
 Exit full screen	전체 화면 끝내기
-Starred tasks	별표
+Starred tasks	별표표시됨
 Sorted lists keep their order: choose My order to move tasks	정렬한 목록은 순서를 못 바꿉니다: 정렬에서 "내 순서"를 고르세요
 Subtasks are made in a list in My order	하위 할일은 "내 순서"인 목록에서 만듭니다
 Add a subtask	하위 할일 추가
@@ -311,3 +311,6 @@ List menu	목록 메뉴
 {} months ago	{}개월 전
 {} years ago	{}년 전
 Add a task	할 일 추가
+Create	만들기
+All tasks	모든 할 일
+Show in All tasks	모든 할 일에 보이기

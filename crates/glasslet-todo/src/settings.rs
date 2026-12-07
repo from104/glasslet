@@ -134,6 +134,9 @@ pub struct ViewState {
     pub at: String,
     pub done_open: Vec<String>,
     pub sort: std::collections::BTreeMap<String, String>,
+    /// Lists left out of All tasks (Google Tasks' unticked boxes), this
+    /// device only.
+    pub hidden: Vec<String>,
 }
 
 impl ViewState {
@@ -144,12 +147,13 @@ impl ViewState {
             at: v.get("at").and_then(Value::as_str).unwrap_or("").to_string(),
             done_open: v.get("done_open").and_then(Value::as_array).map(|a| a.iter().filter_map(Value::as_str).map(str::to_string).collect()).unwrap_or_default(),
             sort: v.get("sort").and_then(Value::as_object).map(|o| o.iter().filter_map(|(k, x)| Some((k.clone(), x.as_str()?.to_string()))).collect()).unwrap_or_default(),
+            hidden: v.get("hidden").and_then(Value::as_array).map(|a| a.iter().filter_map(Value::as_str).map(str::to_string).collect()).unwrap_or_default(),
         }
     }
 
     pub fn save(&self, state: &Path) {
         let _ = std::fs::create_dir_all(state);
-        let v = json!({"v": 1, "at": self.at, "done_open": self.done_open, "sort": self.sort});
+        let v = json!({"v": 1, "at": self.at, "done_open": self.done_open, "sort": self.sort, "hidden": self.hidden});
         let _ = glasslet_shell::paths::write_atomic(&state.join("view.json"), &(v.to_string() + "\n"));
     }
 }

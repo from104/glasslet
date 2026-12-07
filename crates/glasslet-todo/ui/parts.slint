@@ -31,6 +31,9 @@ export struct SideItem {
     // A sync conflict copy waits for the user.
     mark: bool,
     key: string,
+    // A list's box: ticked = in All tasks (Google Tasks).
+    boxed: bool,
+    checked: bool,
 }
 
 // A row of the task list. kind: 0 task, 1 heading, 2 the "완료 N" group,
@@ -154,17 +157,44 @@ export component SideItemView inherits Rectangle {
     in property <bool> touch;
     callback pick;
     callback menu(length, length);
-    height: it.kind == 2 ? 26px : touch ? 40px : 32px;
+    callback tick;
+    height: it.kind == 2 ? 26px : it.kind == 3 ? 56px : touch ? 40px : 32px;
     accessible-role: button;
     accessible-label: it.label + (it.count > 0 ? ", " + it.count : "") + (it.mark ? ", " + @tr("sync conflict") : "");
     accessible-action-default => { root.pick(); }
     border-radius: 9px;
-    background: it.kind != 2 && sa.has-hover && !root.current ? Look.fg.with-alpha(0.07) : transparent;
+    background: it.kind != 2 && it.kind != 3 && sa.has-hover && !root.current ? Look.fg.with-alpha(0.07) : transparent;
     animate background { duration: Motion.hover; }
     if it.kind == 2: Text { x: 8px; text: root.it.label; font-size: 11px; font-weight: 700; letter-spacing: 1px; color: Look.fg.with-alpha(0.5); vertical-alignment: center; }
     if it.kind == 0: Icon { x: 8px; y: 7px; width: 18px; height: 18px; d: root.it.icon; fill: root.it.danger && root.it.count > 0 ? Look.danger-ink : Look.fg.with-alpha(root.current ? 0.95 : 0.7); }
-    if it.kind == 1: Rectangle { x: 13px; y: 12px; width: 8px; height: 8px; border-radius: 4px; background: root.it.accent; }
-    if it.kind != 2: Text {
+    if it.kind == 1 && !it.boxed: Rectangle { x: 13px; y: 12px; width: 8px; height: 8px; border-radius: 4px; background: root.it.accent; }
+    // Create (Google Tasks' "만들기"): a raised pill.
+    if it.kind == 3: Rectangle {
+        x: 2px;
+        y: 6px;
+        width: min(parent.width - 4px, cr.preferred-width);
+        height: 42px;
+        border-radius: 14px;
+        background: ca.has-hover ? Look.well(0.45) : Look.well(0.3);
+        animate background { duration: Motion.hover; }
+        border-width: 1px;
+        border-color: Look.fg.with-alpha(0.15);
+        drop-shadow-blur: 6px;
+        drop-shadow-offset-y: 2px;
+        drop-shadow-color: Look.fg.with-alpha(0.18);
+        accessible-role: button;
+        accessible-label: root.it.label;
+        accessible-action-default => { root.pick(); }
+        cr := HorizontalLayout {
+            padding-left: 14px;
+            padding-right: 20px;
+            spacing: 12px;
+            VerticalLayout { alignment: center; Icon { width: 22px; height: 22px; d: Icons.add; fill: Look.fg.with-alpha(0.85); } }
+            Text { text: root.it.label; font-size: 14px; font-weight: 600; color: Look.fg; vertical-alignment: center; }
+        }
+        ca := TouchArea { mouse-cursor: pointer; clicked => { root.pick(); } }
+    }
+    if it.kind != 2 && it.kind != 3: Text {
         x: 34px;
         width: parent.width - 34px - 34px;
         text: root.it.label;
@@ -183,12 +213,12 @@ export component SideItemView inherits Rectangle {
         horizontal-alignment: right;
         vertical-alignment: center;
         color: root.it.danger ? Look.danger-ink : Look.fg.with-alpha(0.55);
-        opacity: root.it.kind != 2 && root.it.count > 0 ? 1 : 0;
+        opacity: root.it.kind != 2 && root.it.kind != 3 && root.it.count > 0 ? 1 : 0;
         animate opacity { duration: Motion.pop; }
     }
-    if it.kind != 2: KeyFocus { radius: 9px; press => { root.pick(); } }
+    if it.kind != 2 && it.kind != 3: KeyFocus { radius: 9px; press => { root.pick(); } }
     sa := TouchArea {
-        enabled: root.it.kind != 2;
+        enabled: root.it.kind != 2 && root.it.kind != 3;
         mouse-cursor: pointer;
         property <bool> held;
         clicked => { if (!self.held) { root.pick(); } }
@@ -196,6 +226,29 @@ export component SideItemView inherits Rectangle {
             if (e.button == PointerEventButton.right && e.kind == PointerEventKind.down) { root.menu(self.mouse-x, self.mouse-y); }
             if (root.touch && e.kind == PointerEventKind.down) { self.held = false; }
         }
+    }
+    // The box in the list's colour; its own target, over the row's.
+    if it.kind == 1 && it.boxed: Rectangle {
+        x: 6px;
+        width: 22px;
+        height: parent.height;
+        accessible-role: checkbox;
+        accessible-checked: root.it.checked;
+        accessible-label: @tr("Show in All tasks") + " · " + root.it.label;
+        accessible-action-default => { root.tick(); }
+        Rectangle {
+            x: 3px;
+            y: (parent.height - self.height) / 2;
+            width: 16px;
+            height: 16px;
+            border-radius: 3px;
+            border-width: 2px;
+            border-color: root.it.checked ? root.it.accent : Look.fg.with-alpha(0.55);
+            background: root.it.checked ? root.it.accent : transparent;
+            animate background, border-color { duration: Motion.press; }
+            Icon { x: 1px; y: 1px; width: 14px; height: 14px; d: Icons.check; fill: Look.on-solid; opacity: root.it.checked ? 1 : 0; animate opacity { duration: Motion.press; } }
+        }
+        TouchArea { mouse-cursor: pointer; clicked => { root.tick(); } }
     }
     Timer {
         interval: 600ms;

@@ -815,8 +815,8 @@ export component TodoWindow inherits Window {
                         padding-bottom: root.mobile ? 4px : 0px;
                         for s in root.side-items: NarrowChip {
                             touch: root.touch;
-                            visible: s.kind != 2;
-                            width: s.kind == 2 ? 0px : self.preferred-width;
+                            visible: s.kind != 2 && s.kind != 3;
+                            width: s.kind == 2 || s.kind == 3 ? 0px : self.preferred-width;
                             it: s;
                             current: s.id == root.side-current;
                             accent: root.tint.accent;
@@ -891,14 +891,15 @@ export component TodoWindow inherits Window {
                             slist := VerticalLayout {
                                 alignment: start;
                                 for s in root.side-items: Rectangle {
-                                    height: s.kind == 2 ? 26px : 32px;
+                                    height: s.kind == 2 ? 26px : s.kind == 3 ? 56px : 32px;
                                     if s.id != root.side-edit-id: SideItemView {
                                         touch: root.touch;
                                         width: parent.width;
                                         it: s;
                                         current: s.id == root.side-current;
                                         accent: root.tint.accent;
-                                        pick => { root.close-popups(); root.side-pick(s.id); keys.focus(); }
+                                        pick => { root.close-popups(); root.side-pick(s.id); if (s.kind != 3) { keys.focus(); } }
+                                        tick => { root.close-popups(); root.side-pick("x:" + s.id); keys.focus(); }
                                         menu(x, y) => { root.side-menu(s.id, self.absolute-position.x + x, self.absolute-position.y + y); }
                                     }
                                 }
@@ -938,7 +939,7 @@ export component TodoWindow inherits Window {
                             visible: self.opacity > 0.01;
                             y: parent.height - 34px;
                             width: parent.width;
-                            text: "+ " + @tr("List");
+                            text: "+ " + @tr("New list");
                             spoken: @tr("New list");
                             accent: root.tint.accent;
                             clicked => { root.close-popups(); root.header("new-list"); }

@@ -119,6 +119,11 @@ pub struct App {
     pub done_open: Vec<String>,
     /// Each list's sort (`Sort::name`), none = my order.
     pub sort: std::collections::BTreeMap<String, String>,
+    /// All tasks as a board (Google Tasks): `at` is the column the keys
+    /// act in, the side bar shows All tasks.
+    pub board_mode: bool,
+    /// Lists All tasks leaves out (unticked in the side bar).
+    pub hidden: Vec<String>,
     /// The task whose title is edited in its row (Enter, F2, a click).
     pub edit: Option<String>,
     /// A new row being typed in place (Enter while editing, A).
@@ -186,10 +191,11 @@ impl App {
 
     pub fn save_view(&self) {
         let at = match &self.at {
+            _ if self.board_mode => "v:all".to_string(),
             Where::View(v) => format!("v:{}", view_word(*v)),
             Where::List(l) => format!("l:{l}"),
         };
-        ViewState { at, done_open: self.done_open.clone(), sort: self.sort.clone() }.save(&self.roots.state);
+        ViewState { at, done_open: self.done_open.clone(), sort: self.sort.clone(), hidden: self.hidden.clone() }.save(&self.roots.state);
     }
 
     pub fn push_step(&mut self, s: Step) {
@@ -266,7 +272,7 @@ pub fn view_name(v: View) -> &'static str {
         View::Upcoming => t("Upcoming"),
         View::Overdue => t("Overdue"),
         View::Done => t("Finished"),
-        View::All => t("All"),
+        View::All => t("All tasks"),
         View::Starred => t("Starred tasks"),
     }
 }
@@ -765,6 +771,20 @@ fn step_cursor(app: &Shared, n: i32, extend: bool) -> bool {
 }
 
 fn go(app: &Shared, to: Where) {
+    // All tasks in a wide window is the board of the ticked lists (Google
+    // Tasks); a list picked alone is that list alone.
+    let (to, mode) = {
+        let a = app.borrow();
+        match to {
+            Where::View(View::All) if a.ui.get_board_fits() => match a.store.lists.iter().find(|e| !a.hidden.contains(&e.list.id)) {
+                Some(e) => (Where::List(e.list.id.clone()), true),
+                // Every box unticked: the grouped list of them all.
+                None => (to, false),
+            },
+            other => (other, false),
+        }
+    };
+    app.borrow_mut().board_mode = mode;
     tree_ui::cancel_drag(app);
     tree_ui::flush_inline(app);
     flush_detail(app);
@@ -800,6 +820,31 @@ fn go(app: &Shared, to: Where) {
 }
 
 fn side_pick(app: &Shared, id: &str) {
+    if id == "create" {
+        return new_task(app);
+    }
+    // A list's box: in All tasks or not.
+    if let Some(l) = id.strip_prefix("x:").map(|l| l.trim_start_matches("l:")) {
+        {
+            let mut a = app.borrow_mut();
+            if let Some(i) = a.hidden.iter().position(|h| h == l) {
+                a.hidden.remove(i);
+            } else {
+                a.hidden.push(l.to_string());
+            }
+            a.save_view();
+        }
+        let (mode, at_hidden) = {
+            let a = app.borrow();
+            (a.board_mode, matches!(&a.at, Where::List(c) if a.hidden.contains(c)))
+        };
+        if mode && at_hidden {
+            // The column the keys were in went: the first one left.
+            return go(app, Where::View(View::All));
+        }
+        view::refresh(app);
+        return;
+    }
     if let Some(v) = id.strip_prefix("v:").and_then(View::parse) {
         go(app, Where::View(v));
     } else if let Some(l) = id.strip_prefix("l:") {
@@ -1854,7 +1899,7 @@ fn start_list_edit(app: &Shared, l: &str) {
     a.side_edit = l.to_string();
     // The views, the LISTS heading, then the lists (as view::side lays them).
     if let Some(i) = a.store.list_index(l) {
-        a.ui.set_side_edit_y(view::SIDE_VIEWS as f32 * 32.0 + 26.0 + i as f32 * 32.0);
+        a.ui.set_side_edit_y(view::SIDE_TOP + view::SIDE_VIEWS as f32 * 32.0 + 26.0 + i as f32 * 32.0);
     }
     a.ui.set_side_edit_text(name.into());
     a.ui.set_side_edit_id(if l == "+new" { "+new".into() } else { format!("l:{l}").into() });
@@ -2849,7 +2894,16 @@ fn wire(app: &Shared) {
     });
     on!(on_row_edit, |app, id, text, how| { tree_ui::edit_done(&app, &id, &text, &how) });
     on!(on_board_changed, |app| {
-        // The board comes or goes as the window crosses its width.
+        // The board comes or goes as the window crosses its width: All
+        // tasks turns into it, or back into one grouped list.
+        let all = {
+            let a = app.borrow();
+            let fits = a.ui.get_board_fits();
+            (fits && a.at == Where::View(View::All) && a.search.is_none()) || (!fits && a.board_mode)
+        };
+        if all {
+            return go(&app, Where::View(View::All));
+        }
         tree_ui::cancel_drag(&app);
         tree_ui::flush_inline(&app);
         view::refresh(&app);
@@ -3140,6 +3194,8 @@ fn start(args: Vec<String>) -> Result<(), slint::PlatformError> {
             fresh: HashSet::new(),
             done_open: vs.done_open,
             sort: vs.sort,
+            board_mode: false,
+            hidden: vs.hidden,
             edit: None,
             draft: None,
             edit_live: None,

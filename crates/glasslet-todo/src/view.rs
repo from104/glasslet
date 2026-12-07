@@ -412,7 +412,17 @@ pub fn current_list(a: &App) -> Option<&str> {
 }
 
 fn board_wanted(a: &App) -> bool {
-    a.ui.get_board_fits() && matches!(a.at, Where::List(_)) && a.search.is_none()
+    a.board_mode && a.ui.get_board_fits() && matches!(a.at, Where::List(_)) && a.search.is_none()
+}
+
+/// The board's columns: the lists ticked in the side bar, in their order
+/// (the column the keys are in stays, ticked or not).
+pub fn board_lists(a: &App) -> Vec<String> {
+    let cur = match &a.at {
+        Where::List(l) if a.board_mode => Some(l.as_str()),
+        _ => None,
+    };
+    a.store.lists.iter().map(|e| e.list.id.clone()).filter(|id| !a.hidden.contains(id) || Some(id.as_str()) == cur).collect()
 }
 
 /// The other columns' rows again (after `built`).
@@ -437,7 +447,7 @@ fn build_board(app: &Shared) {
     };
     let now = crate::now_ms();
     let today = today(&a);
-    let ids: Vec<String> = a.store.lists.iter().map(|e| e.list.id.clone()).collect();
+    let ids = board_lists(&a);
     let mut map = std::collections::HashMap::new();
     for id in ids {
         if id == cur {
@@ -467,8 +477,8 @@ fn render_board(app: &Shared) {
         let cur = current_list(&a).unwrap_or("").to_string();
         let mut cols = Vec::new();
         let mut placed = Vec::new();
-        for e in &a.store.lists {
-            let l = &e.list;
+        for id in board_lists(&a) {
+            let Some(l) = a.store.list(&id) else { continue };
             let built = rows_of(&a, &l.id);
             let mut y = 4.0f32;
             let mut rows = Vec::with_capacity(built.len());
@@ -528,7 +538,7 @@ fn render_board(app: &Shared) {
             None => cm.push(c),
         }
     }
-    let n = app.borrow().store.lists.len();
+    let n = board_lists(&app.borrow()).len();
     while cm.row_count() > n {
         cm.remove(cm.row_count() - 1);
     }
@@ -537,7 +547,7 @@ fn render_board(app: &Shared) {
 /// Scrolls a column so `y..y+h` of its rows is in view.
 fn board_keep(app: &Shared, list: &str, y: f32, h: f32) {
     let a = app.borrow();
-    let Some(i) = a.store.lists.iter().position(|e| e.list.id == list) else { return };
+    let Some(i) = board_lists(&a).iter().position(|l| l == list) else { return };
     let view_h = a.ui.get_list_height() - COL_HEAD - 14.0;
     if view_h <= 1.0 {
         return;
@@ -564,7 +574,7 @@ fn board_keep(app: &Shared, list: &str, y: f32, h: f32) {
 pub fn board_show_current(app: &Shared) {
     let a = app.borrow();
     let Some(cur) = current_list(&a) else { return };
-    let Some(i) = a.store.lists.iter().position(|e| e.list.id == cur) else { return };
+    let Some(i) = board_lists(&a).iter().position(|l| l == cur) else { return };
     a.ui.set_board_x_to(-(i as f32) * COL_STRIDE);
     a.ui.set_board_x_seq(a.ui.get_board_x_seq() + 1);
 }
@@ -799,6 +809,8 @@ pub fn keep_in_view(app: &Shared) {
 /// The side bar: five views, then the lists.
 /// The views above the LISTS heading in the sidebar (rows of 32 px).
 pub const SIDE_VIEWS: usize = 6;
+/// The Create button above them (Google Tasks' "만들기").
+pub const SIDE_TOP: f32 = 56.0;
 
 pub fn side(app: &Shared) {
     let a = app.borrow();
@@ -806,12 +818,13 @@ pub fn side(app: &Shared) {
     let (today_n, overdue_n) = a.store.counts(now);
     let counts = glasslet_todo_core::due::open_counts(&a.store);
     let mut items = vec![
+        SideItem { id: "create".into(), kind: 3, label: t("Create").into(), ..SideItem::default() },
+        SideItem { id: "v:all".into(), kind: 0, label: t("All tasks").into(), icon: crate::icon(&a, "all"), key: "5".into(), ..SideItem::default() },
+        SideItem { id: "v:starred".into(), kind: 0, label: t("Starred tasks").into(), icon: crate::icon(&a, "starred"), count: a.store.view(View::Starred, now, 0).iter().map(|g| g.rows.len()).sum::<usize>() as i32, key: "6".into(), ..SideItem::default() },
         SideItem { id: "v:today".into(), kind: 0, label: t("Today").into(), icon: crate::icon(&a, "today"), count: today_n as i32, key: "1".into(), ..SideItem::default() },
         SideItem { id: "v:upcoming".into(), kind: 0, label: t("Upcoming").into(), icon: crate::icon(&a, "upcoming"), key: "2".into(), ..SideItem::default() },
         SideItem { id: "v:overdue".into(), kind: 0, label: t("Overdue").into(), icon: crate::icon(&a, "overdue"), count: overdue_n as i32, danger: overdue_n > 0, key: "3".into(), ..SideItem::default() },
         SideItem { id: "v:done".into(), kind: 0, label: t("Finished").into(), icon: crate::icon(&a, "done"), key: "4".into(), ..SideItem::default() },
-        SideItem { id: "v:all".into(), kind: 0, label: t("All").into(), icon: crate::icon(&a, "all"), key: "5".into(), ..SideItem::default() },
-        SideItem { id: "v:starred".into(), kind: 0, label: t("Starred tasks").into(), icon: crate::icon(&a, "starred"), count: a.store.view(View::Starred, now, 0).iter().map(|g| g.rows.len()).sum::<usize>() as i32, key: "6".into(), ..SideItem::default() },
         SideItem { id: "h:lists".into(), kind: 2, label: t("LISTS").into(), ..SideItem::default() },
     ];
     debug_assert_eq!(items.iter().filter(|x| x.kind == 0).count(), SIDE_VIEWS, "start_list_edit places its field by this");
@@ -824,18 +837,26 @@ pub fn side(app: &Shared) {
             count: counts.get(&l.id).copied().unwrap_or(0) as i32,
             accent: accent(&a, &l.tint),
             mark: a.store.conflicts.iter().any(|c| c.list.as_deref() == Some(l.id.as_str())),
+            // In All tasks or not (Google Tasks' boxes).
+            boxed: true,
+            checked: !a.hidden.contains(&l.id),
             ..SideItem::default()
         });
     }
     let cur = match (&a.search, &a.at) {
         (Some(_), _) => String::new(),
+        (None, Where::List(_)) if a.board_mode && a.board.on => "v:all".to_string(),
         (None, Where::View(v)) => format!("v:{}", crate::view_word(*v)),
         (None, Where::List(l)) => format!("l:{l}"),
     };
     let mut y = 0.0f32;
     let mut band = -1.0f32;
     for it in &items {
-        let h = if it.kind == 2 { 26.0 } else { 32.0 };
+        let h = match it.kind {
+            2 => 26.0,
+            3 => SIDE_TOP,
+            _ => 32.0,
+        };
         if it.id == cur.as_str() {
             band = y;
         }
@@ -851,6 +872,7 @@ pub fn heading(app: &Shared) {
     let h = match (&a.search, &a.at) {
         (Some(_), _) => t("Search").to_string(),
         (None, Where::View(v)) => crate::view_name(*v).to_string(),
+        (None, Where::List(_)) if a.board_mode && a.board.on => crate::view_name(View::All).to_string(),
         (None, Where::List(l)) => a.store.list(l).map(|l| l.name.clone()).unwrap_or_default(),
     };
     a.ui.set_heading(h.into());

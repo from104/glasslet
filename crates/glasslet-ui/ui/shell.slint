@@ -161,6 +161,8 @@ export component WindowButton inherits Rectangle {
     in property <bool> lit;
     in property <bool> danger;
     in property <color> accent;
+    // A touch screen (Android, wide windows): a finger's target, 40 px.
+    in property <bool> touch;
     callback clicked;
     // Pressed since the pointer came: no tip over what it opened.
     property <bool> used;
@@ -183,12 +185,12 @@ export component WindowButton inherits Rectangle {
     }
     KeyFocus { radius: 12px; press => { root.clicked(); } }
     @children
-    // 28 px to hit, 24 px to see (checklist: targets >= 28 px).
+    // 28 px to hit, 24 px to see (checklist: targets >= 28 px); 40 px by touch.
     t := TouchArea {
-        x: -2px;
-        y: -2px;
-        width: parent.width + 4px;
-        height: parent.height + 4px;
+        x: root.touch ? -8px : -2px;
+        y: root.touch ? -8px : -2px;
+        width: parent.width + (root.touch ? 16px : 4px);
+        height: parent.height + (root.touch ? 16px : 4px);
         clicked => {
             Tip.unhover(root.spoken);
             root.used = true;
@@ -950,6 +952,8 @@ export component ModalDialog inherits Rectangle {
     in property <length> top;
     in property <length> card-width: 600px;
     in property <length> card-height: 680px;
+    // A touch screen: the × is a finger's target.
+    in property <bool> touch;
     callback close;
 
     visible: card.opacity > 0.01;
@@ -987,6 +991,7 @@ export component ModalDialog inherits Rectangle {
                 spacing: 6px;
                 Text { horizontal-stretch: 1; text: root.title; font-size: 15px; font-weight: 600; color: Look.fg; vertical-alignment: center; overflow: elide; }
                 WindowButton {
+                    touch: root.touch;
                     spoken: UiTxt.close + " (Esc)";
                     accent: root.tint.accent;
                     clicked => { root.close(); }

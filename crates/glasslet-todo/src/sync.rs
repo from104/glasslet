@@ -50,6 +50,8 @@ pub struct Sync {
     pub error: String,
     pub auth: bool,
     pub last_ok: i64,
+    /// The shared panel's sign-ins already acted on.
+    sign_ins: u32,
     /// Asking Google for Tasks access in the browser (the Suite's own
     /// sign-in is the shared panel's: `settings_sync.panel`).
     pub signing_in: bool,
@@ -245,14 +247,27 @@ pub fn tick(app: &Shared) {
         let changed = a.settings_sync.tick(now, hold);
         if changed {
             // sync.json changed here, in another app or the CLI.
-            let c = a.settings_sync.panel.config.clone();
-            take_config(&mut a.sync, &c);
+            take_panel(&mut a);
         }
         changed
     };
     if changed {
         show(app);
         refresh_settings(app);
+    }
+}
+
+/// sync.json as the shared panel read it; a sign-in (again) there ends a
+/// stopped sign-in here and syncs now.
+fn take_panel(a: &mut crate::App) {
+    let c = a.settings_sync.panel.config.clone();
+    take_config(&mut a.sync, &c);
+    let n = a.settings_sync.panel.sign_ins;
+    if n != a.sync.sign_ins {
+        a.sync.sign_ins = n;
+        a.sync.auth = false;
+        a.sync.error.clear();
+        a.sync.next = 0;
     }
 }
 
@@ -650,7 +665,7 @@ pub fn press(app: &Shared, id: &str) {
         return refresh(app);
     }
     let cx = ctx(app);
-    let r = app.borrow_mut().settings_sync.panel.press(id, now_ms(), &cx);
+    let r = app.borrow_mut().settings_sync.press(id, now_ms(), &cx);
     told(app, r);
     refresh(app);
 }
@@ -685,8 +700,7 @@ pub fn toggle_tasks(app: &Shared) {
 fn refresh(app: &Shared) {
     {
         let mut a = app.borrow_mut();
-        let c = a.settings_sync.panel.config.clone();
-        take_config(&mut a.sync, &c);
+        take_panel(&mut a);
     }
     show(app);
     refresh_settings(app);

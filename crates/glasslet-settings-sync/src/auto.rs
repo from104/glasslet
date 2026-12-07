@@ -228,6 +228,8 @@ pub struct Auto {
     status: Status,
     /// The settings page's shared Google block (SUITE-SYNC-DESIGN §8).
     pub panel: crate::panel::Panel,
+    /// The panel's sign-ins already acted on.
+    sign_ins: u32,
 }
 
 /// Does nothing (no folders): for a `Default` app state.
@@ -249,7 +251,7 @@ impl Auto {
         // (it may have been the network).
         let last_ok = paths.as_ref().map_or(0, |p| crate::State::load(&p.state("settings")).last_ok);
         let panel = crate::panel::Panel::new(paths.clone());
-        Auto { paths, docs: watched(app), plan: Plan::default(), rx: None, stamps: Vec::new(), seen: 0, who: None, status: Status { last_ok, problem: None }, panel }
+        Auto { paths, docs: watched(app), plan: Plan::default(), rx: None, stamps: Vec::new(), seen: 0, who: None, status: Status { last_ok, problem: None }, panel, sign_ins: 0 }
     }
 
     fn files(&self, p: &Paths) -> Vec<PathBuf> {
@@ -289,6 +291,12 @@ impl Auto {
         let before = self.shown();
         let was_on = self.panel.settings();
         let block = self.panel.poll(now);
+        if self.panel.sign_ins != self.sign_ins {
+            // Signed in (again) here: the stopped sign-in is over.
+            self.sign_ins = self.panel.sign_ins;
+            self.status.problem = None;
+            self.plan.soon();
+        }
         if self.panel.settings() && !was_on {
             // Just signed in or turned on (here or in another app): sync now.
             self.plan.soon();
@@ -320,6 +328,13 @@ impl Auto {
     /// [`crate::panel`]). `auth_lost`: the app's own sync lost the sign-in.
     pub fn head(&self, lang: &str, now: i64, auth_lost: bool) -> Vec<crate::panel::Row> {
         self.panel.head(lang, now, &self.status.shown(true), self.running(), auth_lost)
+    }
+
+    /// A shared row pressed (see [`crate::panel::Panel::press`]); "Sign in
+    /// again" when the rows say so.
+    pub fn press(&mut self, id: &str, now: i64, cx: &crate::panel::Ctx) -> crate::panel::Pressed {
+        let cx = crate::panel::Ctx { auth_lost: self.panel.needs_sign_in(&self.status.shown(true), cx.auth_lost), ..*cx };
+        self.panel.press(id, now, &cx)
     }
 
     /// The shared rows after the app's own ("Sync now").

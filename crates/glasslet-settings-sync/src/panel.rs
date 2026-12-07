@@ -135,13 +135,16 @@ pub struct Panel {
     armed_until: i64,
     /// The last sign-in or sign-out problem ("" none), shown in the status row.
     pub problem: String,
+    /// Sign-ins that went well so far: an app's own sync that lost the
+    /// sign-in starts again when this moves.
+    pub sign_ins: u32,
     sign_in: SignIn,
     sign_out: SignOut,
 }
 
 impl Panel {
     pub fn new(paths: Option<Paths>) -> Panel {
-        let mut p = Panel { paths, stamp: None, config: Config::default(), client: false, job: None, armed_until: 0, problem: String::new(), sign_in: account::sign_in_until, sign_out: sign_out_all };
+        let mut p = Panel { paths, stamp: None, config: Config::default(), client: false, job: None, armed_until: 0, problem: String::new(), sign_ins: 0, sign_in: account::sign_in_until, sign_out: sign_out_all };
         p.look();
         p
     }
@@ -189,6 +192,12 @@ impl Panel {
         self.job.is_some()
     }
 
+    /// The sign-in stopped working: the account row signs in again.
+    /// `auth_lost`: the app's own sync says so; `shown`: the settings sync.
+    pub fn needs_sign_in(&self, shown: &Shown, auth_lost: bool) -> bool {
+        self.config.google && (auth_lost || (self.settings() && *shown == Shown::SignIn))
+    }
+
     /// Sign-in can start: an OAuth client built in or given.
     pub fn available(&self) -> bool {
         self.client
@@ -206,6 +215,9 @@ impl Panel {
         if let Some(d) = done {
             self.job = None;
             changed = true;
+            if matches!(d, Done::SignedIn(Ok(_))) {
+                self.sign_ins += 1;
+            }
             self.problem = match d {
                 Done::SignedIn(Err(e)) if e.contains("cancelled") => String::new(),
                 Done::SignedIn(Err(e)) => format!("in:{e}"),
@@ -289,6 +301,8 @@ impl Panel {
 
     /// A shared row pressed (`sync-account`, `sync-settings`; `sync-now` is
     /// the app's, since what it runs differs). `Pressed::No` for other ids.
+    /// `cx.auth_lost` must be [`Panel::needs_sign_in`] (as the rows show it;
+    /// [`crate::auto::Auto::press`] does that).
     pub fn press(&mut self, id: &str, now: i64, cx: &Ctx) -> Pressed {
         match id {
             "sync-account" => {
@@ -339,7 +353,7 @@ impl Panel {
             w("Signing out…")
         } else if !self.config.google {
             w("Sign in")
-        } else if auth_lost || (self.settings() && *shown == Shown::SignIn) {
+        } else if self.needs_sign_in(shown, auth_lost) {
             w("Sign in again")
         } else if now < self.armed_until {
             w("Press again to sign out")
@@ -466,7 +480,7 @@ const WORDS: &[(&str, &str)] = &[
     ("Sign in again", "다시 로그인"),
     ("Signed in", "로그인함"),
     ("Signing out…", "로그아웃하는 중…"),
-    ("Press again to sign out", "한 번 더 누르면 로그아웃 (모든 Glasslet 앱)"),
+    ("Press again to sign out", "한 번 더 누르면 로그아웃"),
     ("Waiting for the browser (press to cancel)", "브라우저를 기다리는 중 (누르면 취소)"),
     ("Sync settings and history", "설정과 기록 동기화"),
     ("Last sync", "마지막 동기화"),
@@ -661,6 +675,24 @@ mod tests {
         let mut a = a;
         a.config.settings = false;
         assert_eq!(a.head("en", 0, &Shown::SignIn, false, false)[1].value, "a@b");
+    }
+
+    #[test]
+    fn sign_in_again_is_what_the_press_does() {
+        let p = scratch("again");
+        set_flag(&p, |c| {
+            c.google = true;
+            c.settings = true;
+            c.email = "a@b".into();
+        })
+        .unwrap();
+        let mut a = Panel::with_fakes(Some(p), fake_in, fake_out);
+        let shown = Shown::SignIn;
+        assert_eq!(a.head("en", 0, &shown, false, false)[1].value, "Sign in again");
+        let cx = Ctx { auth_lost: a.needs_sign_in(&shown, false), ..cx() };
+        assert_eq!(a.press("sync-account", 0, &cx), Pressed::Started, "never arms a sign-out");
+        settle(&mut a);
+        assert_eq!(a.sign_ins, 1, "a sign-in that went well is counted");
     }
 
     #[test]

@@ -1999,7 +1999,7 @@ fn sync_press(app: &mut App, id: &str) {
         return;
     }
     let cx = glasslet_settings_sync::panel::Ctx { open: platform::open_url, after: glasslet_settings_sync::panel::settings_on, auth_lost: false };
-    app.settings_sync.panel.press(id, glasslet_shell::time::now_ms(), &cx);
+    app.settings_sync.press(id, glasslet_shell::time::now_ms(), &cx);
 }
 
 const PLACES: [&str; 7] = ["Auto", "0", "2", "4", "6", "8", "16"];

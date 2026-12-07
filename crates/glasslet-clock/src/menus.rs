@@ -542,7 +542,7 @@ pub fn setting(app: &Shared, id: &str) {
                 a.settings_sync.soon();
             } else {
                 let cx = glasslet_settings_sync::panel::Ctx { open: crate::platform::open_url, after: glasslet_settings_sync::panel::settings_on, auth_lost: false };
-                a.settings_sync.panel.press(key, glasslet_shell::time::now_ms(), &cx);
+                a.settings_sync.press(key, glasslet_shell::time::now_ms(), &cx);
             }
         }
         return refresh_settings(app);

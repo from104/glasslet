@@ -41,6 +41,8 @@ pub struct Sync {
     /// The sign-in stopped working: paused until signing in again.
     pub auth: bool,
     pub last_ok: i64,
+    /// The shared panel's sign-ins already acted on.
+    sign_ins: u32,
     /// A folder picker is open.
     folder_rx: Option<Receiver<Option<PathBuf>>>,
     /// Waits for a folder move's copy.
@@ -65,6 +67,20 @@ impl Sync {
             s.error = st.last_error;
         }
         s
+    }
+}
+
+/// sync.json as the shared panel read it; a sign-in (again) there ends a
+/// stopped sign-in here and syncs now.
+fn take_panel(a: &mut crate::App) {
+    let c = a.settings_sync.panel.config.clone();
+    take_config(&mut a.sync, &c);
+    let n = a.settings_sync.panel.sign_ins;
+    if n != a.sync.sign_ins {
+        a.sync.sign_ins = n;
+        a.sync.auth = false;
+        a.sync.error.clear();
+        a.sync.next = 0;
     }
 }
 
@@ -205,8 +221,7 @@ pub fn tick(app: &Shared) {
         let hold = a.sync.rx.is_some();
         let changed = a.settings_sync.tick(now, hold);
         if changed {
-            let c = a.settings_sync.panel.config.clone();
-            take_config(&mut a.sync, &c);
+            take_panel(&mut a);
         }
         changed
     };
@@ -322,7 +337,9 @@ fn finished(app: &Shared, m: Msg) {
 
 /// What a shared row needs from Memo: signing in from Memo turns the memos on.
 pub fn ctx(app: &Shared) -> glasslet_settings_sync::panel::Ctx {
-    glasslet_settings_sync::panel::Ctx { open: crate::platform::open_url, after: memos_on, auth_lost: app.borrow().sync.auth }
+    // A phone keeps memos on the phone (기현님 2026-12-04): its own part is the settings.
+    let after = if crate::platform::MOBILE { glasslet_settings_sync::panel::settings_on } else { memos_on };
+    glasslet_settings_sync::panel::Ctx { open: crate::platform::open_url, after, auth_lost: app.borrow().sync.auth }
 }
 
 fn memos_on(p: &glasslet_memo_sync::glasslet_drive::Paths) {
@@ -350,7 +367,7 @@ fn told(app: &Shared, r: glasslet_settings_sync::panel::Pressed) {
 /// A row of the shared Google block (`sync-account`, `sync-settings`).
 pub fn press(app: &Shared, id: &str) {
     let cx = ctx(app);
-    let r = app.borrow_mut().settings_sync.panel.press(id, now_ms(), &cx);
+    let r = app.borrow_mut().settings_sync.press(id, now_ms(), &cx);
     told(app, r);
     refresh(app);
 }
@@ -378,7 +395,7 @@ pub fn toggle(app: &Shared) {
 /// The toast's "Sign in" button: signs in again (every choice stays).
 pub fn sign_in_again(app: &Shared) {
     let cx = glasslet_settings_sync::panel::Ctx { auth_lost: true, ..ctx(app) };
-    let r = app.borrow_mut().settings_sync.panel.press("sync-account", now_ms(), &cx);
+    let r = app.borrow_mut().settings_sync.press("sync-account", now_ms(), &cx);
     told(app, r);
     refresh(app);
 }
@@ -387,8 +404,7 @@ pub fn sign_in_again(app: &Shared) {
 fn refresh(app: &Shared) {
     {
         let mut a = app.borrow_mut();
-        let c = a.settings_sync.panel.config.clone();
-        take_config(&mut a.sync, &c);
+        take_panel(&mut a);
     }
     show(app);
     crate::refresh_settings(app);

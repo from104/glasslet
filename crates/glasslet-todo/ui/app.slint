@@ -179,11 +179,20 @@ export component TodoWindow inherits Window {
     in property <bool> on-top;
     // The phone build (mobile/todo, docs/MOBILE-TODO.md): one full screen,
     // edge to edge, touch first. The desktop never sets it.
-    in property <bool> mobile;
+    in property <bool> touch;
+    // The phone's layout (chips, +, the bottom sheet, the full-screen
+    // detail): a touch window narrower than 600 dp (Android's compact
+    // width). A tablet, an open foldable or a wide split window shows the
+    // desktop's layout (dialogs, the board), still touch first.
+    out property <bool> mobile: root.touch && root.width < 600px;
+    callback layout-changed(bool);
     // Edge to edge (targetSdk 35+): the bars and the keyboard take this much.
     property <length> keyboard-room: self.virtual-keyboard-size.height > 0 ? max(0px, self.height - self.virtual-keyboard-position.y) : 0px;
-    property <length> inset-top: mobile ? self.safe-area-insets.top : 0px;
-    property <length> inset-bottom: mobile ? max(self.safe-area-insets.bottom, keyboard-room) : 0px;
+    property <length> inset-top: touch ? self.safe-area-insets.top : 0px;
+    property <length> inset-bottom: touch ? max(self.safe-area-insets.bottom, keyboard-room) : 0px;
+    // Landscape: the camera cut-out and the side bars.
+    property <length> inset-left: touch ? self.safe-area-insets.left : 0px;
+    property <length> inset-right: touch ? self.safe-area-insets.right : 0px;
     // The bar's height: a finger's on a phone.
     property <length> bar-h: mobile ? 48px : 30px;
     // A phone: the quick-add sheet over the list (the + button opens it).
@@ -372,13 +381,20 @@ export component TodoWindow inherits Window {
     public function focus-search() { search.focus-field(); }
     public function focus-title() { d-title-field.focus-field(); }
     public function focus-note() { d-note-field.focus-field(); }
-    public function focus-dp() { if (!root.mobile) { dp.focus-keys(); } }
-    public function focus-tk() { if (!root.mobile) { tk-keys.focus(); } }
+    public function focus-dp() { if (!root.touch) { dp.focus-keys(); } }
+    public function focus-tk() { if (!root.touch) { tk-keys.focus(); } }
     public function focus-side-edit() { if (root.narrow) { narrow-field.focus(); } else { side-field.focus(); } }
     // A phone keeps the focus on `keys`, so Android's Back reaches it.
-    changed confirm-id => { if (confirm-id != "" && !mobile) { confirm.focus-keys(); } }
-    changed dp-open => { if (dp-open && !mobile) { dp.focus-keys(); } }
-    changed tk-open => { if (tk-open && !mobile) { tk-keys.focus(); } }
+    changed confirm-id => { if (confirm-id != "" && !touch) { confirm.focus-keys(); } }
+    changed dp-open => { if (dp-open && !touch) { dp.focus-keys(); } }
+    changed tk-open => { if (tk-open && !touch) { tk-keys.focus(); } }
+    // The layout flips (a fold, a turn, a split window): what belongs to
+    // the other layout closes; Rust follows (the + route).
+    changed mobile => {
+        root.close-popups();
+        root.layout-changed(root.mobile);
+        keys.focus();
+    }
     changed side-edit-id => { if (side-edit-id != "") { root.focus-side-edit(); } }
 
     // One function closes every pop-up (UI-CHECKLIST §1): Esc, an outside
@@ -441,12 +457,14 @@ export component TodoWindow inherits Window {
 
     glass := GlassPanel {
         tint: root.tint;
-        glass-alpha: root.mobile ? 1 : root.glass-alpha;
-        fullscreen: root.fullscreen || root.mobile;
+        glass-alpha: root.touch ? 1 : root.glass-alpha;
+        fullscreen: root.fullscreen || root.touch;
         flattened => { root.fullscreen-go(); }
 
         keys := FocusScope {
+            x: root.inset-left;
             y: root.inset-top;
+            width: parent.width - root.inset-left - root.inset-right;
             height: parent.height - root.inset-top - root.inset-bottom;
             opacity: glass.veil;
             // A text field has the keys (what it does not use bubbles up here).
@@ -461,7 +479,7 @@ export component TodoWindow inherits Window {
             capture-key-pressed(e) => {
                 // Android's Back: what Escape closes, one layer at a time
                 // (pop-up, sheet, field, detail, page, search); then the app goes.
-                if (root.mobile && e.text == Key.Back) {
+                if (root.touch && e.text == Key.Back) {
                     if (root.confirm-id != "") { root.confirm-chose(false); keys.focus(); return accept; }
                     if (root.close-popups()) { return accept; }
                     if (root.side-edit-id != "") { root.side-edit-done(false); keys.focus(); return accept; }
@@ -499,7 +517,7 @@ export component TodoWindow inherits Window {
                 // Keys a pop-up or confirm did not take stop here (never Delete or Space behind it).
                 if (self.covered && e.text != Key.Tab && e.text != Key.Backtab) { return accept; }
                 if (e.text == Key.F1) { return root.key("help") ? accept : reject; }
-                if (e.text == Key.F11) { root.header("fullscreen"); return accept; }
+                if (e.text == Key.F11 && !root.touch) { root.header("fullscreen"); return accept; }
                 if (e.text == Key.F5) { return root.key("sync") ? accept : reject; }
                 if (e.modifiers.control) {
                     if (e.text.to-lowercase() == "z") { return root.key("undo") ? accept : reject; }
@@ -552,7 +570,7 @@ export component TodoWindow inherits Window {
                 return root.key(e.text.to-lowercase()) ? accept : reject;
             }
 
-            if !root.mobile: MoveHandle { fixed: root.fullscreen; window-width: root.width; window-height: root.height; press-down => { root.close-popups(); } move-by(dx, dy, first) => { root.move-by(dx, dy, first); } }
+            if !root.mobile: MoveHandle { fixed: root.fullscreen || root.touch; window-width: root.width; window-height: root.height; press-down => { root.close-popups(); } move-by(dx, dy, first) => { root.move-by(dx, dy, first); } }
 
             VerticalLayout {
                 x: 0;
@@ -566,9 +584,10 @@ export component TodoWindow inherits Window {
                 // ≡ · title · + · colour · pin · – · ×
                 if !root.mobile: HorizontalLayout {
                     height: 30px;
-                    spacing: 6px;
+                    spacing: root.touch ? 14px : 6px;
                     padding-left: 2px;
                     WindowButton {
+                        touch: root.touch;
                         spoken: root.on-page ? @tr("Back") : UiTxt.menu;
                         lit: root.menu-open;
                         accent: root.tint.accent;
@@ -590,7 +609,7 @@ export component TodoWindow inherits Window {
                     }
                     Rectangle {
                         horizontal-stretch: 1;
-                        MoveHandle { fixed: root.fullscreen; window-width: root.width; window-height: root.height; double-clicked => { root.header("fullscreen"); } press-down => { if (!root.close-popups() && root.detail-open && !root.wide) { root.detail-act("close"); } } move-by(dx, dy, first) => { root.move-by(dx, dy, first); } }
+                        MoveHandle { fixed: root.fullscreen || root.touch; window-width: root.width; window-height: root.height; double-clicked => { if (!root.touch) { root.header("fullscreen"); } } press-down => { if (!root.close-popups() && root.detail-open && !root.wide) { root.detail-act("close"); } } move-by(dx, dy, first) => { root.move-by(dx, dy, first); } }
                         Text {
                             x: 0;
                             width: parent.width;
@@ -604,6 +623,7 @@ export component TodoWindow inherits Window {
                         }
                     }
                     if root.sync-state != 0: WindowButton {
+                        touch: root.touch;
                         spoken: root.sync-note;
                         accent: root.tint.accent;
                         clicked => { root.close-dialogs(); root.close-popups(); root.header("sync"); }
@@ -636,12 +656,14 @@ export component TodoWindow inherits Window {
                         }
                     }
                     if root.page == "": WindowButton {
+                        touch: root.touch;
                         spoken: @tr("New task") + " (N)";
                         accent: root.tint.accent;
                         clicked => { root.close-popups(); root.header("add"); }
                         Icon { x: 3px; y: 3px; width: 18px; height: 18px; d: Icons.add; fill: Look.fg.with-alpha(0.902); }
                     }
                     WindowButton {
+                        touch: root.touch;
                         spoken: @tr("Color and opacity");
                         lit: root.glass-open;
                         accent: root.tint.accent;
@@ -652,22 +674,23 @@ export component TodoWindow inherits Window {
                         }
                         Icon { x: 4px; y: 4px; width: 16px; height: 16px; d: Icons.palette; fill: Look.lift(root.tint.accent, 0.3); }
                     }
-                    WindowButton {
+                    // A touch window is the whole screen: no pin, –, full screen or ×.
+                    if !root.touch: WindowButton {
                         spoken: root.on-top ? UiTxt.on-top-on : UiTxt.on-top-off;
                         lit: root.on-top;
                         accent: root.tint.accent;
                         clicked => { root.close-popups(); root.header("pin"); }
                         Icon { x: 4px; y: 4px; width: 16px; height: 16px; d: Icons.pin; fill: root.on-top ? Look.ink(root.tint.accent) : Look.fg.with-alpha(0.7); }
                     }
-                    WindowButton { text: "–"; spoken: UiTxt.minimize; accent: root.tint.accent; clicked => { root.close-popups(); root.header("minimize"); } }
-                    WindowButton {
+                    if !root.touch: WindowButton { text: "–"; spoken: UiTxt.minimize; accent: root.tint.accent; clicked => { root.close-popups(); root.header("minimize"); } }
+                    if !root.touch: WindowButton {
                         spoken: (root.fullscreen ? @tr("Exit full screen") : @tr("Full screen")) + " (F11)";
                         lit: root.fullscreen;
                         accent: root.tint.accent;
                         clicked => { root.close-popups(); root.header("fullscreen"); }
                         Icon { x: 3px; y: 3px; width: 18px; height: 18px; d: root.fullscreen ? Icons.fullscreen-exit : Icons.fullscreen; fill: root.fullscreen ? Look.ink(root.tint.accent) : Look.fg.with-alpha(0.7); }
                     }
-                    WindowButton {
+                    if !root.touch: WindowButton {
                         spoken: UiTxt.close;
                         danger: true;
                         accent: root.tint.accent;
@@ -768,7 +791,7 @@ export component TodoWindow inherits Window {
                         padding-top: root.mobile ? 4px : 0px;
                         padding-bottom: root.mobile ? 4px : 0px;
                         for s in root.side-items: NarrowChip {
-                            touch: root.mobile;
+                            touch: root.touch;
                             visible: s.kind != 2;
                             width: s.kind == 2 ? 0px : self.preferred-width;
                             it: s;
@@ -777,7 +800,7 @@ export component TodoWindow inherits Window {
                             pick => { root.close-popups(); root.side-pick(s.id); }
                             menu(x, y) => { root.side-menu(s.id, self.absolute-position.x + x, self.absolute-position.y + y); }
                         }
-                        NarrowChip { touch: root.mobile; it: { kind: 1, label: "+ " + @tr("List") }; current: false; accent: root.tint.accent; pick => { root.header("new-list"); } }
+                        NarrowChip { touch: root.touch; it: { kind: 1, label: "+ " + @tr("List") }; current: false; accent: root.tint.accent; pick => { root.header("new-list"); } }
                     }
                 }
 
@@ -1004,7 +1027,7 @@ export component TodoWindow inherits Window {
                                     animate y { duration: Motion.move; easing: Ease.out; }
                                     width: lf.width - 6px;
                                     r: r;
-                                    touch: root.mobile;
+                                    touch: root.touch;
                                     accent: root.tint.accent;
                                     show-list: root.show-list;
                                     focus-token: root.edit-focus;
@@ -1062,13 +1085,13 @@ export component TodoWindow inherits Window {
                                         height: bf.height;
                                         it: c;
                                         accent: c.accent;
-                                        touch: root.mobile;
+                                        touch: root.touch;
                                         focus-token: root.edit-focus;
                                         dragging: root.row-dragging;
                                         drop-here: root.drop-col == c.id;
                                         drop-y: root.drop-y;
                                         drop-sub: root.drop-sub;
-                                        empty-text: root.mobile ? @tr("No tasks yet. Tap + to add one.") : @tr("Press N or write in the field above");
+                                        empty-text: root.touch ? @tr("No tasks yet. Tap + to add one.") : @tr("Press N or write in the field above");
                                         col-act(a) => { root.close-popups(); root.col-act(a, c.id); keys.focus(); }
                                         scrolled(y) => { root.col-scrolled(c.id, y); }
                                         pick(id, ctl, sh) => { root.close-popups(); root.row-pick(id, ctl, sh); keys.focus(); }
@@ -1161,7 +1184,7 @@ export component TodoWindow inherits Window {
                         HorizontalLayout {
                             height: root.mobile ? 48px : 30px;
                             spacing: 6px;
-                            RoundButton { touch: root.mobile; tab: true; icon: Icons.back; spoken: @tr("Back") + " (Esc)"; clicked => { root.detail-act("close"); } }
+                            RoundButton { touch: root.touch; tab: true; icon: Icons.back; spoken: @tr("Back") + " (Esc)"; clicked => { root.detail-act("close"); } }
                             Text { horizontal-stretch: 1; text: @tr("Details"); font-size: 12px; font-weight: 600; letter-spacing: 1px; color: Look.fg.with-alpha(0.6); vertical-alignment: center; }
                             if root.mobile: RoundButton {
                                 touch: true;
@@ -1170,7 +1193,7 @@ export component TodoWindow inherits Window {
                                 clicked => { root.detail-act("delete"); }
                             }
                             RoundButton {
-                                touch: root.mobile;
+                                touch: root.touch;
                                 tab: true;
                                 icon: root.d-star ? Icons.star : Icons.star-border;
                                 spoken: (root.d-star ? @tr("Starred") : @tr("Star")) + " (S)";
@@ -1203,7 +1226,7 @@ export component TodoWindow inherits Window {
                                 KeyFocus { radius: 9px; press => { root.detail-act("check"); } }
                             }
                             d-title-field := FieldBox {
-                                touch: root.mobile;
+                                touch: root.touch;
                                 horizontal-stretch: 1;
                                 text <=> root.d-title;
                                 placeholder: @tr("Title");
@@ -1219,7 +1242,7 @@ export component TodoWindow inherits Window {
                             spacing: 5px;
                             alignment: start;
                             FieldChip {
-                                touch: root.mobile;
+                                touch: root.touch;
                                 icon: TodoIcons.date;
                                 text: root.d-due;
                                 spoken: @tr("Due") + ", " + root.d-due + " (D)";
@@ -1229,7 +1252,7 @@ export component TodoWindow inherits Window {
                                 clicked => { root.detail-act("due"); }
                             }
                             FieldChip {
-                                touch: root.mobile;
+                                touch: root.touch;
                                 opacity: root.d-due-on ? 1 : 0;
                                 animate opacity { duration: Motion.pop; }
                                 visible: self.opacity > 0.01;
@@ -1245,7 +1268,7 @@ export component TodoWindow inherits Window {
                             spacing: 5px;
                             alignment: start;
                             FieldChip {
-                                touch: root.mobile;
+                                touch: root.touch;
                                 icon: TodoIcons.bell;
                                 text: root.d-remind;
                                 spoken: @tr("Reminder") + ", " + root.d-remind + " (B)";
@@ -1254,7 +1277,7 @@ export component TodoWindow inherits Window {
                                 clicked => { root.detail-act("remind"); }
                             }
                             FieldChip {
-                                touch: root.mobile;
+                                touch: root.touch;
                                 text: root.d-list;
                                 dot: root.d-list-accent;
                                 spoken: @tr("List") + ", " + root.d-list + " (M)";
@@ -1264,7 +1287,7 @@ export component TodoWindow inherits Window {
                             }
                         }
                         d-tags-field := FieldBox {
-                            touch: root.mobile;
+                            touch: root.touch;
                             text <=> root.d-tags;
                             placeholder: @tr("Tags (space between)");
                             accent: root.tint.accent;
@@ -1273,7 +1296,7 @@ export component TodoWindow inherits Window {
                             escape => { root.detail-act("save"); if (root.confirm-id == "") { keys.focus(); } }
                         }
                         d-note-field := FieldBox {
-                            touch: root.mobile;
+                            touch: root.touch;
                             multi: true;
                             text <=> root.d-note;
                             placeholder: @tr("Note (- [ ] makes a step)");
@@ -1334,6 +1357,7 @@ export component TodoWindow inherits Window {
 
             // The pages as a dialog over the list (a big window).
             ModalDialog {
+                touch: root.touch;
                 tint: root.tint;
                 open: root.page != "" && root.dialogs;
                 top: 40px;
@@ -1478,7 +1502,7 @@ export component TodoWindow inherits Window {
             // Date picker and time keypad.
             if root.dp-open || root.tk-open: TouchArea { y: root.mobile ? 0px : 40px; height: parent.height - self.y; clicked => { root.close-popups(); } }
             dp := DatePicker {
-                keep-focus: root.mobile;
+                keep-focus: root.touch;
                 x: (root.width - self.width) / 2;
                 y: max(44px, (keys.height - self.height) / 2) + (root.dp-open ? 0px : -4px) * Motion.shift;
                 animate y { duration: Motion.pop; easing: Ease.out; }
@@ -1528,11 +1552,11 @@ export component TodoWindow inherits Window {
                     spacing: 8px;
                     Text { text: root.tk-title; font-size: 12px; color: Look.fg.with-alpha(0.6); horizontal-alignment: center; }
                     Text { text: root.tk-text; font-size: 28px; font-weight: 300; color: Look.fg; horizontal-alignment: center; }
-                    TimeKeypad { accent: root.tint.accent; double-zero: true; key(k) => { root.tk-key(k); if (!root.mobile) { tk-keys.focus(); } } }
+                    TimeKeypad { accent: root.tint.accent; double-zero: true; key(k) => { root.tk-key(k); if (!root.touch) { tk-keys.focus(); } } }
                     HorizontalLayout {
                         spacing: 6px;
-                        SheetButton { touch: root.mobile; horizontal-stretch: 1; text: @tr("Cancel"); accent: root.tint.accent; clicked => { root.tk-key("cancel"); } }
-                        SheetButton { touch: root.mobile; horizontal-stretch: 1; text: root.mobile ? "OK" : "OK ↵"; strong: true; accent: root.tint.accent; clicked => { root.tk-key("ok"); } }
+                        SheetButton { touch: root.touch; horizontal-stretch: 1; text: @tr("Cancel"); accent: root.tint.accent; clicked => { root.tk-key("cancel"); } }
+                        SheetButton { touch: root.touch; horizontal-stretch: 1; text: root.touch ? "OK" : "OK ↵"; strong: true; accent: root.tint.accent; clicked => { root.tk-key("ok"); } }
                     }
                 }
             }
@@ -1550,8 +1574,8 @@ export component TodoWindow inherits Window {
             ColourBar {
                 x: parent.width - self.width - 8px;
                 at-y: root.mobile ? root.bar-h + 4px : 42px;
-                no-alpha: root.mobile;
-                touch: root.mobile;
+                no-alpha: root.touch;
+                touch: root.touch;
                 tint: root.tint;
                 fade: root.fade;
                 open: root.glass-open;
@@ -1567,13 +1591,13 @@ export component TodoWindow inherits Window {
             wmenu := WindowMenu {
                 tint: root.tint;
                 fade: root.fade;
-                touch: root.mobile;
+                touch: root.touch;
                 top: root.mobile ? root.bar-h + 4px : 40px;
                 open: root.menu-open;
                 current: "";
                 hi <=> root.menu-hi;
-                // A phone: no full screen (it is one) and no quit (Back leaves).
-                items: root.mobile ? [
+                // Touch: no full screen (it is one) and no quit (Back leaves).
+                items: root.touch ? [
                     { id: "add", icon: Icons.add, label: @tr("New task"), key: "" },
                     { id: "new-list", icon: TodoIcons.all, label: @tr("New list"), key: "" },
                     { id: "list-menu", icon: Icons.more-vert, label: @tr("This list…"), key: "" },
@@ -1600,8 +1624,8 @@ export component TodoWindow inherits Window {
             PopupMenu {
                 tint: root.tint;
                 fade: root.fade;
-                touch: root.mobile;
-                keep-focus: root.mobile;
+                touch: root.touch;
+                keep-focus: root.touch;
                 open: root.popup-open;
                 items: root.popup-items;
                 at-x: root.popup-x;
@@ -1626,7 +1650,7 @@ export component TodoWindow inherits Window {
                 chose(y) => { root.confirm-chose(y); }
             }
 
-            if !root.mobile: KeyTooltip { tint: root.tint; fade: root.fade; area-width: root.width; area-height: root.height; }
+            if !root.touch: KeyTooltip { tint: root.tint; fade: root.fade; area-width: root.width; area-height: root.height; }
         }
     }
 }

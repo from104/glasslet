@@ -1986,7 +1986,8 @@ fn quick_key(app: &Shared, k: &str) {
 /// + or N: the quick-add field (a phone: its sheet, Google Tasks').
 fn new_task(app: &Shared) {
     let a = app.borrow();
-    if platform::MOBILE {
+    // The phone's layout (a wide Android window has the desktop's field).
+    if a.ui.get_mobile() {
         a.ui.set_sheet_open(true);
     } else {
         a.ui.invoke_focus_quick();
@@ -2780,6 +2781,8 @@ fn wire(app: &Shared) {
             _ => {}
         }
     });
+    // A fold, a turn or a split window crossed 600 dp: the rows again.
+    on!(on_layout_changed, |app, _phone| { view::render(&app) });
     on!(on_menu_pick, |app, id| {
         match id.as_str() {
             "add" => new_task(&app),
@@ -3065,7 +3068,7 @@ fn start(args: Vec<String>) -> Result<(), slint::PlatformError> {
     let ui = TodoWindow::new()?;
     #[cfg(not(target_os = "android"))]
     slint::set_xdg_app_id(APP_ID)?;
-    ui.set_mobile(platform::MOBILE);
+    ui.set_touch(platform::MOBILE);
     let _ = slint::select_bundled_translation(lang);
 
     let mut store = Store::load(roots.clone());

@@ -119,11 +119,12 @@ pub struct App {
     pub done_open: Vec<String>,
     /// Each list's sort (`Sort::name`), none = my order.
     pub sort: std::collections::BTreeMap<String, String>,
-    /// All tasks as a board (Google Tasks): `at` is the column the keys
-    /// act in, the side bar shows All tasks.
-    pub board_mode: bool,
-    /// The filter the board's columns show (All: every task).
+    /// The filter on the list shown, or on every column of the board
+    /// (All: every task). `at` is the list with the focus (§25).
     pub filter: View,
+    /// Where the focused list stood in the list order (a deleted list's
+    /// neighbour takes the focus).
+    pub at_place: usize,
     /// The task ids that filter (or a search on the board) keeps.
     pub filter_ids: Option<std::collections::HashSet<String>>,
     /// Lists All tasks leaves out (unticked in the side bar).
@@ -195,11 +196,11 @@ impl App {
 
     pub fn save_view(&self) {
         let at = match &self.at {
-            _ if self.board_mode => format!("v:{}", view_word(self.filter)),
             Where::View(v) => format!("v:{}", view_word(*v)),
             Where::List(l) => format!("l:{l}"),
         };
-        ViewState { at, done_open: self.done_open.clone(), sort: self.sort.clone(), hidden: self.hidden.clone() }.save(&self.roots.state);
+        let filter = view_word(self.filter).to_string();
+        ViewState { at, done_open: self.done_open.clone(), sort: self.sort.clone(), hidden: self.hidden.clone(), filter }.save(&self.roots.state);
     }
 
     pub fn push_step(&mut self, s: Step) {
@@ -775,18 +776,29 @@ fn step_cursor(app: &Shared, n: i32, extend: bool) -> bool {
 }
 
 fn go(app: &Shared, to: Where) {
-    // A filter in a wide window is the board of the ticked lists, each
-    // column filtered (filters and lists at once); a list picked alone is
-    // that list alone.
-    let (to, mode, filter) = {
-        let a = app.borrow();
+    // The window shows one list and one filter (TODO-DESIGN §25): a filter
+    // keeps the list, a list keeps the filter. A wide window shows the
+    // ticked lists side by side with the focus on `at`.
+    let to = {
+        let mut a = app.borrow_mut();
         match to {
-            Where::View(v) if a.ui.get_board_fits() => match a.store.lists.iter().find(|e| !a.hidden.contains(&e.list.id)) {
-                Some(e) => (Where::List(e.list.id.clone()), true, v),
-                // Every box unticked: the grouped list of them all.
-                None => (to, false, v),
-            },
-            other => (other, false, View::All),
+            Where::View(v) => {
+                a.filter = v;
+                match &a.at {
+                    Where::List(l) if a.store.list(l).is_some() => Where::List(l.clone()),
+                    _ => match a.store.lists.iter().find(|e| !a.hidden.contains(&e.list.id)).or(a.store.lists.first()) {
+                        Some(e) => Where::List(e.list.id.clone()),
+                        None => Where::View(v),
+                    },
+                }
+            }
+            Where::List(l) => {
+                // A list picked in a wide window is shown: its box ticks.
+                if a.ui.get_board_fits() {
+                    a.hidden.retain(|h| *h != l);
+                }
+                Where::List(l)
+            }
         }
     };
     tree_ui::cancel_drag(app);
@@ -800,8 +812,6 @@ fn go(app: &Shared, to: Where) {
         a.search = None;
         a.ui.set_searching(false);
         a.at = to;
-        a.board_mode = mode;
-        a.filter = filter;
         a.linger.clear();
         a.moving = None;
         a.ui.set_moving_text(SharedString::new());
@@ -832,31 +842,43 @@ fn side_pick(app: &Shared, id: &str) {
     if id == "search" {
         return search_start(app);
     }
-    // A list's box: in All tasks or not.
+    // A list's box: on the board or not. One box always stays ticked, and
+    // the focus leaves a list whose box goes (TODO-DESIGN §25.3).
     if let Some(l) = id.strip_prefix("x:").map(|l| l.trim_start_matches("l:")) {
-        {
+        let refused = {
             let mut a = app.borrow_mut();
+            let order: Vec<String> = a.store.lists.iter().map(|e| e.list.id.clone()).collect();
             if let Some(i) = a.hidden.iter().position(|h| h == l) {
                 a.hidden.remove(i);
+                false
+            } else if !glasslet_todo_core::ticks::can_untick(&order, &a.hidden, l) {
+                true
             } else {
                 a.hidden.push(l.to_string());
+                if a.at == Where::List(l.to_string()) {
+                    let place = a.at_place;
+                    if let Some(n) = glasslet_todo_core::ticks::focus_after(&order, &a.hidden, l, place) {
+                        a.at = Where::List(n);
+                        a.cursor = None;
+                        a.sel.clear();
+                        a.anchor = None;
+                    }
+                }
+                false
             }
-            a.save_view();
-        }
-        let (mode, at_hidden, all_wide) = {
-            let a = app.borrow();
-            (a.board_mode, matches!(&a.at, Where::List(c) if a.hidden.contains(c)), if !a.board_mode && a.search.is_none() && a.ui.get_board_fits() { if let Where::View(v) = a.at { Some(v) } else { None } } else { None })
         };
-        // Also every box was unticked (the grouped list) and one comes back.
-        if let Some(v) = all_wide {
-            return go(app, Where::View(v));
+        if refused {
+            let mut a = app.borrow_mut();
+            a.toast(t("One list stays shown"), 2, "");
+            a.ui.set_tick_refused(l.into());
+            let n = a.ui.get_tick_refused_seq() + 1;
+            a.ui.set_tick_refused_seq(n);
+            return;
         }
-        if mode && at_hidden {
-            // The column the keys were in went: the first one left.
-            let f = app.borrow().filter;
-            return go(app, Where::View(f));
-        }
+        tree_ui::flush_inline(app);
+        app.borrow().save_view();
         view::refresh(app);
+        view::board_show_current(app);
         return;
     }
     if let Some(v) = id.strip_prefix("v:").and_then(View::parse) {
@@ -1885,16 +1907,9 @@ fn side_chose(app: &Shared, l: &str, choice: &str) {
             if apply(app, vec![Op::ListRemove(l.to_string())], vec![]) {
                 app.borrow_mut().toast(&tf("List {} went to the trash", &[&name]), 2, "undo");
             }
-            let (at_it, mode, f) = {
-                let a = app.borrow();
-                (a.at == Where::List(l.to_string()), a.board_mode, a.filter)
-            };
-            if at_it {
-                // On the board the next ticked list takes the keys.
-                go(app, Where::View(if mode { f } else { View::Today }));
-            } else {
-                view::refresh(app);
-            }
+            // The list shown went: refresh gives the focus to its neighbour.
+            view::refresh(app);
+            view::board_show_current(app);
         }
         _ => {}
     }
@@ -2286,18 +2301,8 @@ fn search_end(app: &Shared) {
         a.ui.set_search_text(SharedString::new());
         a.replace_rows.set(true);
     }
-    let all_wide = {
-        let a = app.borrow();
-        match a.at {
-            Where::View(v) if a.ui.get_board_fits() => Some(v),
-            _ => None,
-        }
-    };
-    if let Some(v) = all_wide {
-        go(app, Where::View(v));
-    } else {
-        view::refresh(app);
-    }
+    view::refresh(app);
+    view::board_show_current(app);
     app.borrow().ui.invoke_focus_keys();
 }
 
@@ -2943,21 +2948,18 @@ fn wire(app: &Shared) {
     });
     on!(on_row_edit, |app, id, text, how| { tree_ui::edit_done(&app, &id, &text, &how) });
     on!(on_board_changed, |app| {
-        // The board comes or goes as the window crosses its width: All
-        // tasks turns into it, or back into one grouped list.
-        let all = {
-            let a = app.borrow();
-            let fits = a.ui.get_board_fits();
-            // Not while searching: the search stays (search_end comes back here).
-            match a.at {
-                _ if a.search.is_some() => None,
-                Where::View(v) if fits => Some(v),
-                _ if !fits && a.board_mode => Some(a.filter),
-                _ => None,
+        // The window crossed the board's width (§25.6): the same list and
+        // filter, alone or as the focused column. Widening shows the list
+        // even if its box was off.
+        {
+            let mut a = app.borrow_mut();
+            if a.ui.get_board_fits()
+                && let Where::List(l) = a.at.clone()
+                && a.hidden.contains(&l)
+            {
+                a.hidden.retain(|h| *h != l);
+                a.save_view();
             }
-        };
-        if let Some(v) = all {
-            return go(&app, Where::View(v));
         }
         tree_ui::cancel_drag(&app);
         tree_ui::flush_inline(&app);
@@ -3213,12 +3215,14 @@ fn start(args: Vec<String>) -> Result<(), slint::PlatformError> {
         // geometry() keeps the logical size; physical would shrink it on HiDPI.
         ui.window().set_size(slint::LogicalSize::new(w as f32, h as f32));
     }
+    // §25.1: the list in `at`, the filter in `filter` (older files kept
+    // a filter in `at`: go() finds the list).
+    let old_view = vs.at.strip_prefix("v:").and_then(View::parse);
+    let filter = View::parse(&vs.filter).or(old_view).unwrap_or(View::All);
     let at = match vs.at.split_once(':') {
-        Some(("v", v)) => View::parse(v).map(Where::View),
-        Some(("l", l)) if store.list(l).is_some() => Some(Where::List(l.to_string())),
-        _ => None,
-    }
-    .unwrap_or(Where::View(View::Today));
+        Some(("l", l)) if store.list(l).is_some() => Where::List(l.to_string()),
+        _ => Where::View(filter),
+    };
     let rows = Rc::new(VecModel::<TaskRow>::default());
     ui.set_rows(rows.clone().into());
     let clock_state = glasslet_shell::paths::state_root().unwrap_or_default().join("clock");
@@ -3249,8 +3253,8 @@ fn start(args: Vec<String>) -> Result<(), slint::PlatformError> {
             fresh: HashSet::new(),
             done_open: vs.done_open,
             sort: vs.sort,
-            board_mode: false,
-            filter: View::All,
+            filter,
+            at_place: 0,
             filter_ids: None,
             hidden: vs.hidden,
             edit: None,
@@ -3336,20 +3340,10 @@ fn start(args: Vec<String>) -> Result<(), slint::PlatformError> {
     });
     look_into(app.borrow().ui.global::<Look>());
 
-    // All tasks saved in a window already wide: the board at once (the
-    // width may not change again to tell on_board_changed).
-    let board_now = {
-        let a = app.borrow();
-        match a.at {
-            Where::View(v) if a.ui.get_board_fits() => Some(v),
-            _ => None,
-        }
-    };
-    if let Some(v) = board_now {
-        go(&app, Where::View(v));
-    } else {
-        view::refresh(&app);
-    }
+    // The saved list and filter (an old `v:<filter>` gives the filter and
+    // the first ticked list), the board at once in a wide window.
+    let f = app.borrow().filter;
+    go(&app, Where::View(f));
     step_cursor(&app, 1, false);
     let first = args_command(&args);
     // Created where it was (no jump from the system's place); checked

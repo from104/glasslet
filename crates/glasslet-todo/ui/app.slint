@@ -237,7 +237,21 @@ export component TodoWindow inherits Window {
     // Wide enough for the lists side by side (Google Tasks): the app shows
     // the board for a list (`board`), TODO-DESIGN §24.
     out property <bool> board-fits: !root.mobile && root.width >= 880px;
-    changed board-fits => { root.board-changed(); }
+    changed board-fits => { root.panel-open = false; root.board-changed(); }
+    // Narrower than the board (TODO-DESIGN §25): one list, and the filters
+    // and lists in a panel that slides in from the left (‹ or L).
+    out property <bool> panel-mode: !root.board-fits;
+    in-out property <bool> panel-open;
+    // The list with the focus (the filter is `side-current`), §25.3.
+    in property <string> side-list;
+    // The last box refused to untick (one list stays shown): it shakes.
+    in property <string> tick-refused;
+    in property <int> tick-refused-seq;
+    public function panel-toggle() {
+        root.close-popups();
+        root.panel-open = !root.panel-open;
+        keys.focus();
+    }
     callback board-changed();
     in property <bool> board;
     in property <[BoardCol]> board-cols;
@@ -411,7 +425,8 @@ export component TodoWindow inherits Window {
     public function focus-note() { d-note-field.focus-field(); }
     public function focus-dp() { if (!root.touch) { dp.focus-keys(); } }
     public function focus-tk() { if (!root.touch) { tk-keys.focus(); } }
-    public function focus-side-edit() { if (root.narrow) { narrow-field.focus(); } else { side-field.focus(); } }
+    // The list name field is in the side bar, or the panel (opened for it).
+    public function focus-side-edit() { if (root.panel-mode) { root.panel-open = true; } side-field.focus(); }
     // A phone keeps the focus on `keys`, so Android's Back reaches it.
     changed confirm-id => { if (confirm-id != "" && !touch) { confirm.focus-keys(); } }
     changed dp-open => { if (dp-open && !touch) { dp.focus-keys(); } }
@@ -496,7 +511,7 @@ export component TodoWindow inherits Window {
             height: parent.height - root.inset-top - root.inset-bottom;
             opacity: glass.veil;
             // A text field has the keys (what it does not use bubbles up here).
-            property <bool> typing: root.inline-editing || quick-field.has-focus || d-title-field.focused || d-note-field.focused || d-tags-field.focused || search.focused || side-field.has-focus || narrow-field.has-focus;
+            property <bool> typing: root.inline-editing || quick-field.has-focus || d-title-field.focused || d-note-field.focused || d-tags-field.focused || search.focused || side-field.has-focus;
             // A pop-up or a confirm is on top: the list behind takes no keys.
             property <bool> covered: root.confirm-id != "" || root.menu-open || root.popup-open || root.glass-open || root.dp-open || root.tk-open;
             capture-key-released(e) => {
@@ -511,6 +526,7 @@ export component TodoWindow inherits Window {
                     if (root.confirm-id != "") { root.confirm-chose(false); keys.focus(); return accept; }
                     if (root.close-popups()) { return accept; }
                     if (root.side-edit-id != "") { root.side-edit-done(false); keys.focus(); return accept; }
+                    if (root.panel-open) { root.panel-open = false; keys.focus(); return accept; }
                     if (root.inline-editing) { root.key("inline-end"); keys.focus(); return accept; }
                     if (root.detail-open) { root.detail-act("close"); keys.focus(); return accept; }
                     if (root.moving-text != "") { root.key("move-end"); return accept; }
@@ -534,6 +550,7 @@ export component TodoWindow inherits Window {
                     if (root.confirm-id != "") { root.confirm-chose(false); return accept; }
                     if (root.moving-text != "") { return root.key("move-end") ? accept : reject; }
                     if (root.side-edit-id != "") { root.side-edit-done(false); return accept; }
+                    if (root.panel-open) { root.panel-open = false; return accept; }
                     // A row edit whose field is not drawn (or lost the keys) ends.
                     if (root.inline-editing) { root.key("inline-end"); return accept; }
                     if (root.detail-open) { root.detail-act("close"); return accept; }
@@ -595,6 +612,8 @@ export component TodoWindow inherits Window {
                 if (e.text == ".") { return root.key("o") ? accept : reject; }
                 if (e.text == "?") { return root.key("help") ? accept : reject; }
                 if (e.text == "/") { return root.key("search") ? accept : reject; }
+                // L: the lists and filters panel of a narrow window (§25.4).
+                if (e.text.to-lowercase() == "l" && root.panel-mode) { root.panel-toggle(); return accept; }
                 return root.key(e.text.to-lowercase()) ? accept : reject;
             }
 
@@ -634,6 +653,15 @@ export component TodoWindow inherits Window {
                             }
                         }
                         Icon { x: 3px; y: 3px; width: 18px; height: 18px; d: root.on-page ? Icons.back : Icons.menu; fill: Look.fg.with-alpha(0.902); }
+                    }
+                    // Desktop: ≡ stays at the left end, the panel's ‹ after it (기현님).
+                    if root.panel-mode && !root.on-page: WindowButton {
+                        touch: root.touch;
+                        spoken: @tr("Lists and filters") + " (L)";
+                        lit: root.panel-open;
+                        accent: root.tint.accent;
+                        clicked => { root.close-dialogs(); root.panel-toggle(); }
+                        Icon { x: 3px; y: 3px; width: 18px; height: 18px; d: Icons.chevron-left; fill: Look.fg.with-alpha(0.902); }
                     }
                     Rectangle {
                         horizontal-stretch: 1;
@@ -731,6 +759,14 @@ export component TodoWindow inherits Window {
                 if root.mobile: HorizontalLayout {
                     height: root.bar-h;
                     spacing: 2px;
+                    if root.page == "": RoundButton {
+                        touch: true;
+                        icon: Icons.chevron-left;
+                        spoken: @tr("Lists and filters");
+                        lit: root.panel-open;
+                        tone: Look.fg.with-alpha(0.902);
+                        clicked => { root.panel-toggle(); }
+                    }
                     RoundButton {
                         touch: true;
                         icon: root.page != "" ? Icons.back : Icons.menu;
@@ -805,150 +841,32 @@ export component TodoWindow inherits Window {
                     SheetButton { width: 100px; x: parent.width - self.width; y: 0px; height: 32px; text: @tr("Try again"); accent: root.tint.accent; clicked => { root.header("retry"); } }
                 }
 
-                // The narrow window: views and lists as one row of chips.
-                if root.narrow && root.page == "": Flickable {
-                    // Fades in when the window narrows (a mode, not a pop-up).
-                    property <bool> shown;
-                    init => { self.shown = true; }
-                    height: root.mobile ? 48px : 30px;
-                    opacity: self.shown ? 1 : 0;
-                    animate opacity { duration: Motion.pop; }
-                    content-width: chips.preferred-width;
-                    chips := HorizontalLayout {
-                        spacing: root.mobile ? 8px : 5px;
-                        padding-top: root.mobile ? 4px : 0px;
-                        padding-bottom: root.mobile ? 4px : 0px;
-                        for s in root.side-items: NarrowChip {
-                            touch: root.touch;
-                            visible: s.kind != 2 && s.kind != 3;
-                            width: s.kind == 2 || s.kind == 3 ? 0px : self.preferred-width;
-                            it: s;
-                            current: s.id == root.side-current;
-                            accent: root.tint.accent;
-                            pick => { root.close-popups(); root.side-pick(s.id); }
-                            menu(x, y) => { root.side-menu(s.id, self.absolute-position.x + x, self.absolute-position.y + y); }
-                        }
-                        NarrowChip { touch: root.touch; it: { kind: 1, label: "+ " + @tr("List") }; current: false; accent: root.tint.accent; pick => { root.header("new-list"); } }
-                    }
-                }
-
                 body := Rectangle {
                   vertical-stretch: 1;
                   // A page covers the list: the list fades out under it.
                   opacity: !root.on-page ? 1 : 0;
                   animate opacity { duration: Motion.pop; }
                   visible: self.opacity > 0.01;
-                  // The narrow window has no side bar: the list name is typed here.
-                  Rectangle {
-                      // Over the top of the list area (not in the column: no gap when hidden).
-                      y: 0;
-                      z: 10;
-                      height: root.mobile ? 48px : 32px;
-                      visible: root.narrow && root.side-edit-id != "";
-                      border-radius: 9px;
-                      // Opaque like a pop-up: the quick-add field under it must not show through.
-                      background: @linear-gradient(160deg, Look.paper(root.tint.top, root.tint.note).with-alpha(0.97) 0%, Look.paper(root.tint.bottom, root.tint.note.darker(0.04)).with-alpha(0.97) 100%);
-                      border-width: 1px;
-                      border-color: root.tint.accent.with-alpha(0.8);
-                      narrow-field := TextInput {
-                          x: 10px;
-                          width: parent.width - 20px;
-                          text <=> root.side-edit-text;
-                          font-size: 13px;
-                          color: Look.fg;
-                          single-line: true;
-                          vertical-alignment: center;
-                          accessible-label: @tr("List name");
-                          accepted => { root.side-edit-done(true); keys.focus(); }
-                          key-pressed(e) => {
-                              if (e.text == Key.Escape) { root.side-edit-done(false); keys.focus(); return accept; }
-                              reject
-                          }
-                      }
-                  }
+                  // A finger: a sideways swipe opens the panel (right) or closes it (left), §25.5.
+                  SwipeGestureHandler {
+                    width: parent.width;
+                    height: parent.height;
+                    enabled: root.touch && root.panel-mode && root.page == "" && !root.sheet-open && !root.detail-open;
+                    handle-swipe-right: !root.panel-open;
+                    handle-swipe-left: root.panel-open;
+                    swiped => {
+                        let dx = self.current-position.x - self.pressed-position.x;
+                        if (dx > 48px && !root.panel-open) { root.panel-toggle(); }
+                        if (dx < -48px && root.panel-open) { root.panel-toggle(); }
+                    }
                   HorizontalLayout {
                     spacing: 8px;
 
-                    // ------------------------------------------ side bar
-                    side := Rectangle {
-                        width: root.narrow ? 0px : min(176px, root.width * 0.34);
+                    // The side bar's room (the bar itself floats over, below,
+                    // so a narrow window can slide it in as a panel).
+                    Rectangle {
+                        width: root.panel-mode ? 0px : side.width;
                         animate width { duration: Motion.move; easing: Ease.both; }
-                        clip: true;
-                        visible: self.width > 1px;
-                        Rectangle {
-                          height: parent.height - 38px;
-                          y: 0;
-                          clip: true;
-                        sf := Flickable {
-                            // Many lists scroll (the whole column, not clipped).
-                            content-height: max(slist.preferred-height, self.height);
-                            Rectangle {
-                                // The current item's band slides (§11).
-                                x: 0;
-                                y: root.side-band-y;
-                                animate y { duration: Motion.move; easing: Ease.out; }
-                                width: parent.width;
-                                height: root.side-band-h;
-                                border-radius: 9px;
-                                background: root.tint.accent.with-alpha(0.24);
-                                visible: root.side-band-y >= 0;
-                            }
-                            slist := VerticalLayout {
-                                alignment: start;
-                                for s in root.side-items: Rectangle {
-                                    height: s.kind == 2 ? 26px : s.kind == 3 ? 56px : root.touch ? 40px : 32px;
-                                    if s.id != root.side-edit-id: SideItemView {
-                                        touch: root.touch;
-                                        width: parent.width;
-                                        it: s;
-                                        current: s.id == root.side-current;
-                                        accent: root.tint.accent;
-                                        pick => { root.close-popups(); root.side-pick(s.id); if (s.kind != 3 && s.id != "search") { keys.focus(); } }
-                                        tick => { root.close-popups(); root.side-pick("x:" + s.id); keys.focus(); }
-                                        menu(x, y) => { root.side-menu(s.id, self.absolute-position.x + x, self.absolute-position.y + y); }
-                                    }
-                                }
-                            }
-                        }
-                        }
-                        // + 목록, or the name field (new list or rename).
-                        Rectangle {
-                            y: root.side-edit-id != "" && root.side-edit-id != "+new" ? root.side-edit-y + sf.content-y : parent.height - 34px;
-                            height: 32px;
-                            opacity: root.side-edit-id != "" ? 1 : 0;
-                            animate opacity { duration: Motion.pop; }
-                            visible: self.opacity > 0.01;
-                            border-radius: 9px;
-                            background: Look.well(0.2);
-                            border-width: 1px;
-                            border-color: root.tint.accent.with-alpha(0.8);
-                            side-field := TextInput {
-                                x: 10px;
-                                width: parent.width - 20px;
-                                text <=> root.side-edit-text;
-                                font-size: 13px;
-                                color: Look.fg;
-                                single-line: true;
-                                vertical-alignment: center;
-                                accessible-label: @tr("List name");
-                                accepted => { root.side-edit-done(true); keys.focus(); }
-                                key-pressed(e) => {
-                                    if (e.text == Key.Escape) { root.side-edit-done(false); keys.focus(); return accept; }
-                                    reject
-                                }
-                            }
-                        }
-                        SheetButton {
-                            opacity: root.side-edit-id == "" ? 1 : 0;
-                            animate opacity { duration: Motion.pop; }
-                            visible: self.opacity > 0.01;
-                            y: parent.height - 34px;
-                            width: parent.width;
-                            text: "+ " + @tr("New list");
-                            spoken: @tr("New list");
-                            accent: root.tint.accent;
-                            clicked => { root.close-popups(); root.header("new-list"); }
-                        }
                     }
 
                     // ------------------------------------------ list
@@ -1208,6 +1126,120 @@ export component TodoWindow inherits Window {
                         visible: self.width > 1px;
                     }
                   }
+
+                  // Narrow: the dim over the list while the panel is out (a press closes it).
+                  Scrim { shown: root.panel-mode && root.panel-open; clicked => { root.panel-open = false; keys.focus(); } }
+                    // ------------------------------------------ side bar
+                    side := Rectangle {
+                        property <bool> as-panel: root.panel-mode;
+                        width: as-panel ? min(300px, body.width * 0.85) : min(176px, root.width * 0.34);
+                        height: body.height;
+                        y: 0;
+                        // A panel slides in from the left; the reduced look only fades.
+                        x: !as-panel || root.panel-open ? 0px : -(self.width + 16px) * Motion.shift;
+                        animate x { duration: Motion.move; easing: root.panel-open ? Ease.out : Ease.both; }
+                        opacity: !as-panel || root.panel-open ? 1 : 0;
+                        animate opacity { duration: Motion.pop; }
+                        visible: self.opacity > 0.01;
+                        clip: true;
+                        border-radius: as-panel ? 12px : 0px;
+                        background: as-panel ? Look.paper(root.tint.top, root.tint.note).with-alpha(0.98) : transparent;
+                        border-width: as-panel ? 1px : 0px;
+                        border-color: Look.edge;
+                        drop-shadow-blur: as-panel ? 16px : 0px;
+                        drop-shadow-color: Look.light ? #00000033 : #00000066;
+                        // A press on the panel's empty part stays in it.
+                        if as-panel: TouchArea {}
+                        Rectangle {
+                          x: parent.as-panel ? 6px : 0px;
+                          width: parent.width - 2 * self.x;
+                          height: parent.height - 38px - self.y;
+                          y: parent.as-panel ? 6px : 0px;
+                          clip: true;
+                        sf := Flickable {
+                            // Many lists scroll (the whole column, not clipped).
+                            content-height: max(slist.preferred-height, self.height);
+                            Rectangle {
+                                // The current item's band slides (§11).
+                                x: 0;
+                                y: root.side-band-y;
+                                animate y { duration: Motion.move; easing: Ease.out; }
+                                width: parent.width;
+                                height: root.side-band-h;
+                                border-radius: 9px;
+                                background: root.tint.accent.with-alpha(0.24);
+                                visible: root.side-band-y >= 0;
+                            }
+                            slist := VerticalLayout {
+                                alignment: start;
+                                for s in root.side-items: Rectangle {
+                                    height: s.kind == 2 ? 26px : s.kind == 3 ? 56px : root.touch ? 40px : 32px;
+                                    if s.id != root.side-edit-id: SideItemView {
+                                        touch: root.touch;
+                                        width: parent.width;
+                                        it: s;
+                                        current: s.id == root.side-current;
+                                        focused: s.id == root.side-list;
+                                        boxes: !root.panel-mode;
+                                        refused: s.id == root.tick-refused;
+                                        refused-seq: root.tick-refused-seq;
+                                        accent: root.tint.accent;
+                                        // In the panel a filter is only picked (it stays
+                                        // open); a list, Create or Search closes it (§25.4).
+                                        pick => {
+                                            root.close-popups();
+                                            if (root.panel-mode && (s.kind != 0 || s.id == "search")) { root.panel-open = false; }
+                                            root.side-pick(s.id);
+                                            if (s.kind != 3 && s.id != "search") { keys.focus(); }
+                                        }
+                                        tick => { root.close-popups(); root.side-pick("x:" + s.id); keys.focus(); }
+                                        menu(x, y) => { root.side-menu(s.id, self.absolute-position.x + x, self.absolute-position.y + y); }
+                                    }
+                                }
+                            }
+                        }
+                        }
+                        // + 목록, or the name field (new list or rename).
+                        Rectangle {
+                            y: root.side-edit-id != "" && root.side-edit-id != "+new" ? root.side-edit-y + sf.content-y + (parent.as-panel ? 6px : 0px) : parent.height - 34px - (parent.as-panel ? 6px : 0px);
+                            height: 32px;
+                            opacity: root.side-edit-id != "" ? 1 : 0;
+                            animate opacity { duration: Motion.pop; }
+                            visible: self.opacity > 0.01;
+                            border-radius: 9px;
+                            background: Look.well(0.2);
+                            border-width: 1px;
+                            border-color: root.tint.accent.with-alpha(0.8);
+                            side-field := TextInput {
+                                x: 10px;
+                                width: parent.width - 20px;
+                                text <=> root.side-edit-text;
+                                font-size: 13px;
+                                color: Look.fg;
+                                single-line: true;
+                                vertical-alignment: center;
+                                accessible-label: @tr("List name");
+                                accepted => { root.side-edit-done(true); keys.focus(); }
+                                key-pressed(e) => {
+                                    if (e.text == Key.Escape) { root.side-edit-done(false); keys.focus(); return accept; }
+                                    reject
+                                }
+                            }
+                        }
+                        SheetButton {
+                            opacity: root.side-edit-id == "" ? 1 : 0;
+                            animate opacity { duration: Motion.pop; }
+                            visible: self.opacity > 0.01;
+                            y: parent.height - 34px;
+                            x: parent.as-panel ? 6px : 0px;
+                            width: parent.width - 2 * self.x;
+                            text: "+ " + @tr("New list");
+                            spoken: @tr("New list");
+                            accent: root.tint.accent;
+                            clicked => { root.close-popups(); root.header("new-list"); }
+                        }
+                    }
+                  }
                 }
             }
 
@@ -1430,7 +1462,7 @@ export component TodoWindow inherits Window {
 
             // A phone: + opens the quick-add sheet (Google Tasks).
             fab := Rectangle {
-                property <bool> shown: root.mobile && root.page == "" && !root.detail-open && !root.searching && !root.sheet-open && root.side-edit-id == "";
+                property <bool> shown: root.mobile && root.page == "" && !root.detail-open && !root.searching && !root.sheet-open && root.side-edit-id == "" && !root.panel-open;
                 width: 56px;
                 height: 56px;
                 x: keys.width - self.width - 18px;

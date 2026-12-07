@@ -314,7 +314,7 @@ List menu	목록 메뉴
 Add a task	할 일 추가
 Create	만들기
 All tasks	모든 할 일
-Show in All tasks	모든 할 일에 보이기
+Show in All tasks	보드에 보이기
 As I ordered	내가 정렬한 대로
 Rename list	목록 이름 변경
 Delete list	목록 삭제
@@ -325,3 +325,5 @@ Finished ({})	완료됨({}개)
 1 year ago	1년 전
 Press N or click Add a task	N을 누르거나 할 일 추가를 누르세요
 FILTERS	필터
+Lists and filters	목록과 필터
+One list stays shown	목록 하나는 보여야 해요

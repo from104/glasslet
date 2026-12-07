@@ -19,6 +19,7 @@ pub mod search;
 pub mod store;
 pub mod sync;
 pub mod time;
+pub mod ticks;
 pub mod tree;
 pub mod views;
 

@@ -443,12 +443,13 @@ pub fn current_list(a: &App) -> Option<&str> {
 }
 
 fn board_wanted(a: &App) -> bool {
-    a.board_mode && a.ui.get_board_fits() && matches!(a.at, Where::List(_))
+    a.ui.get_board_fits() && matches!(a.at, Where::List(_))
 }
 
-/// The board shows a filter or a search inside its columns.
+/// The filter or a search acts inside the list shown, or inside each
+/// column of the board (a narrow window searches its one list, §25.4).
 fn board_filters(a: &App) -> bool {
-    board_wanted(a)
+    matches!(a.at, Where::List(_))
 }
 
 /// The tasks the board's filter keeps (None: every task). A search typed
@@ -475,7 +476,7 @@ fn filter_ids(app: &mut App, now: i64) -> Option<std::collections::HashSet<Strin
 /// (the column the keys are in stays, ticked or not).
 pub fn board_lists(a: &App) -> Vec<String> {
     let cur = match &a.at {
-        Where::List(l) if a.board_mode => Some(l.as_str()),
+        Where::List(l) => Some(l.as_str()),
         _ => None,
     };
     a.store.lists.iter().map(|e| e.list.id.clone()).filter(|id| !a.hidden.contains(id) || Some(id.as_str()) == cur).collect()
@@ -661,19 +662,41 @@ pub fn empty_text(app: &App) -> String {
 pub fn refresh(app: &Shared) {
     {
         let mut a = app.borrow_mut();
-        // The list shown went (undo of its making, removed outside): Today.
-        if let Where::List(l) = &a.at
-            && a.store.list(l).is_none()
-        {
-            // On the board the first ticked list left takes the keys.
-            let next = if a.board_mode { a.store.lists.iter().find(|e| !a.hidden.contains(&e.list.id)).map(|e| e.list.id.clone()) } else { None };
-            match next {
-                Some(n) => a.at = Where::List(n),
-                None => {
-                    a.at = Where::View(View::Today);
-                    a.board_mode = false;
-                }
+        // One box stays ticked, and only boxes of lists that exist (§25.3).
+        let order: Vec<String> = a.store.lists.iter().map(|e| e.list.id.clone()).collect();
+        let keep = match &a.at {
+            Where::List(l) => Some(l.clone()),
+            _ => None,
+        };
+        let before = a.hidden.len();
+        glasslet_todo_core::ticks::repair(&order, &mut a.hidden, keep.as_deref());
+        let mut moved = a.hidden.len() != before;
+        match a.at.clone() {
+            // The list shown went (trash, undo of its making, removed
+            // outside): its neighbour on the board takes the focus.
+            Where::List(l) if a.store.list(&l).is_none() => {
+                let place = a.at_place;
+                let next = glasslet_todo_core::ticks::focus_after(&order, &a.hidden, &l, place).or_else(|| order.first().cloned());
+                a.at = match next {
+                    Some(n) => Where::List(n),
+                    None => Where::View(a.filter),
+                };
+                a.cursor = None;
+                a.sel.clear();
+                moved = true;
             }
+            // No list yet (a first run) and now one: show it.
+            Where::View(_) if !order.is_empty() => {
+                let first = order.iter().find(|o| !a.hidden.contains(o)).unwrap_or(&order[0]).clone();
+                a.at = Where::List(first);
+                moved = true;
+            }
+            _ => {}
+        }
+        if let Where::List(l) = &a.at {
+            a.at_place = order.iter().position(|o| o == l).unwrap_or(0);
+        }
+        if moved {
             a.save_view();
         }
         // The task in the panel went: no ghost panel whose buttons all fail.
@@ -925,12 +948,17 @@ pub fn side(app: &Shared) {
             ..SideItem::default()
         });
     }
-    let cur = match (&a.search, &a.at) {
-        (Some(_), _) => "search".to_string(),
-        (None, Where::List(_)) if a.board_mode && a.board.on => format!("v:{}", crate::view_word(a.filter)),
-        (None, Where::View(v)) => format!("v:{}", crate::view_word(*v)),
-        (None, Where::List(l)) => format!("l:{l}"),
+    // Two picks at once (§25.3): the filter has the band, the list with
+    // the focus its own mark.
+    let cur = match &a.search {
+        Some(_) => "search".to_string(),
+        None => format!("v:{}", crate::view_word(a.filter)),
     };
+    let list_cur = match &a.at {
+        Where::List(l) => format!("l:{l}"),
+        _ => String::new(),
+    };
+    a.ui.set_side_list(list_cur.into());
     let mut y = 0.0f32;
     let mut band = -1.0f32;
     for it in &items {
@@ -951,11 +979,16 @@ pub fn side(app: &Shared) {
 
 pub fn heading(app: &Shared) {
     let a = app.borrow();
+    // The board is named by its filter; one list by its name, and the
+    // filter on it (§25.4: "장보기 · 오늘").
     let h = match (&a.search, &a.at) {
         (Some(_), _) => t("Search").to_string(),
         (None, Where::View(v)) => crate::view_name(*v).to_string(),
-        (None, Where::List(_)) if a.board_mode && a.board.on => crate::view_name(a.filter).to_string(),
-        (None, Where::List(l)) => a.store.list(l).map(|l| l.name.clone()).unwrap_or_default(),
+        (None, Where::List(_)) if a.board.on => crate::view_name(a.filter).to_string(),
+        (None, Where::List(l)) => {
+            let name = a.store.list(l).map(|l| l.name.clone()).unwrap_or_default();
+            if a.filter == View::All { name } else { format!("{name} · {}", crate::view_name(a.filter)) }
+        }
     };
     a.ui.set_heading(h.into());
 }

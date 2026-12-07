@@ -137,6 +137,8 @@ pub struct ViewState {
     /// Lists left out of All tasks (Google Tasks' unticked boxes), this
     /// device only.
     pub hidden: Vec<String>,
+    /// The filter on the list (`View` word; "" = all), TODO-DESIGN §25.
+    pub filter: String,
 }
 
 impl ViewState {
@@ -148,12 +150,13 @@ impl ViewState {
             done_open: v.get("done_open").and_then(Value::as_array).map(|a| a.iter().filter_map(Value::as_str).map(str::to_string).collect()).unwrap_or_default(),
             sort: v.get("sort").and_then(Value::as_object).map(|o| o.iter().filter_map(|(k, x)| Some((k.clone(), x.as_str()?.to_string()))).collect()).unwrap_or_default(),
             hidden: v.get("hidden").and_then(Value::as_array).map(|a| a.iter().filter_map(Value::as_str).map(str::to_string).collect()).unwrap_or_default(),
+            filter: v.get("filter").and_then(Value::as_str).unwrap_or("").to_string(),
         }
     }
 
     pub fn save(&self, state: &Path) {
         let _ = std::fs::create_dir_all(state);
-        let v = json!({"v": 1, "at": self.at, "done_open": self.done_open, "sort": self.sort, "hidden": self.hidden});
+        let v = json!({"v": 1, "at": self.at, "done_open": self.done_open, "sort": self.sort, "hidden": self.hidden, "filter": self.filter});
         let _ = glasslet_shell::paths::write_atomic(&state.join("view.json"), &(v.to_string() + "\n"));
     }
 }

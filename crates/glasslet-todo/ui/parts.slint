@@ -152,6 +152,24 @@ export component RoundButton inherits Rectangle {
 export component SideItemView inherits Rectangle {
     in property <SideItem> it;
     in property <bool> current;
+    // The list with the focus (a filter has `current`): a bar at its edge.
+    in property <bool> focused;
+    // The boxes show (a wide window); a narrow panel has none (§25).
+    in property <bool> boxes: true;
+    // The box refused to untick (the last one shown): it shakes.
+    in property <bool> refused;
+    in property <int> refused-seq;
+    property <length> nudge;
+    property <bool> warn;
+    changed refused-seq => {
+        if (root.refused) {
+            root.warn = true;
+            warn-off.running = true;
+            if (Motion.moves) { root.nudge = 5px; nudge-back.running = true; }
+        }
+    }
+    nudge-back := Timer { interval: 60ms; running: false; triggered => { self.running = false; root.nudge = 0px; } }
+    warn-off := Timer { interval: 900ms; running: false; triggered => { self.running = false; root.warn = false; } }
     in property <color> accent;
     // A touch screen (a wide Android window): taller, a long press is the right click.
     in property <bool> touch;
@@ -167,7 +185,17 @@ export component SideItemView inherits Rectangle {
     animate background { duration: Motion.hover; }
     if it.kind == 2: Text { x: 8px; text: root.it.label; font-size: 11px; font-weight: 700; letter-spacing: 1px; color: Look.fg.with-alpha(0.5); vertical-alignment: center; }
     if it.kind == 0: Icon { x: 8px; y: (parent.height - self.height) / 2; width: 18px; height: 18px; d: root.it.icon != "" ? root.it.icon : Icons.search; fill: root.it.danger && root.it.count > 0 ? Look.danger-ink : Look.fg.with-alpha(root.current ? 0.95 : 0.7); }
-    if it.kind == 1 && !it.boxed: Rectangle { x: 13px; y: 12px; width: 8px; height: 8px; border-radius: 4px; background: root.it.accent; }
+    if it.kind == 1 && (!it.boxed || !root.boxes): Rectangle { x: 13px; y: (parent.height - 8px) / 2; width: 8px; height: 8px; border-radius: 4px; background: root.it.accent; }
+    // The focused list: a bar in its colour at the left edge.
+    if it.kind == 1: Rectangle {
+        x: 0px;
+        y: (parent.height - self.height) / 2;
+        width: 3px;
+        height: root.focused ? parent.height - 12px : 0px;
+        animate height { duration: Motion.move; easing: Ease.out; }
+        border-radius: 1.5px;
+        background: root.it.accent;
+    }
     // Create (Google Tasks' "만들기"): a raised pill.
     if it.kind == 3: Rectangle {
         x: 2px;
@@ -197,8 +225,8 @@ export component SideItemView inherits Rectangle {
         width: parent.width - 34px - 34px;
         text: root.it.label;
         font-size: 13px;
-        font-weight: root.current ? 600 : 400;
-        color: Look.fg.with-alpha(root.current ? 1 : 0.85);
+        font-weight: root.current || root.focused ? 600 : 400;
+        color: Look.fg.with-alpha(root.current || root.focused ? 1 : 0.85);
         vertical-alignment: center;
         overflow: elide;
     }
@@ -226,8 +254,9 @@ export component SideItemView inherits Rectangle {
         }
     }
     // The box in the list's colour; its own target, over the row's.
-    if it.kind == 1 && it.boxed: Rectangle {
-        x: root.touch ? 0px : 6px;
+    if it.kind == 1 && it.boxed && root.boxes: Rectangle {
+        x: (root.touch ? 4px : 6px) + root.nudge;
+        animate x { duration: root.nudge > 0 ? 60ms : Motion.move; easing: root.nudge > 0 ? ease-out : ease-out-elastic; }
         width: root.touch ? 34px : 22px;
         height: parent.height;
         accessible-role: checkbox;
@@ -241,7 +270,7 @@ export component SideItemView inherits Rectangle {
             height: 16px;
             border-radius: 3px;
             border-width: 2px;
-            border-color: root.it.checked ? root.it.accent : Look.fg.with-alpha(0.55);
+            border-color: root.warn ? Look.danger-ink : root.it.checked ? root.it.accent : Look.fg.with-alpha(0.55);
             background: root.it.checked ? root.it.accent : transparent;
             animate background, border-color { duration: Motion.press; }
             Icon { x: 1px; y: 1px; width: 14px; height: 14px; d: Icons.check; fill: Look.on-solid; opacity: root.it.checked ? 1 : 0; animate opacity { duration: Motion.press; } }

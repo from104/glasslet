@@ -354,6 +354,8 @@ export component DayWindow inherits Window {
     changed tk-open => { if (tk-open && !root.touch) { tk-keys.focus(); } }
     // The repeat's question takes the keys: Enter = this one (§5).
     changed s-scope => { if (s-scope) { sheet-keys.focus(); } }
+    // The event's dialog comes over a page's: the page goes (one at a time).
+    changed sheet-open => { if (root.sheet-open && root.dialogs && root.page != "") { root.page = ""; } }
 
     // A page covers the calendar: the cards over it go (agy #5).
     changed page => {
@@ -365,11 +367,13 @@ export component DayWindow inherits Window {
     }
     // ≡, + and sync in the title band act on the calendar: a dialog over
     // it goes first (pin, minimize, full screen and close leave it).
-    function close-dialogs() {
+    // False while one stays (a repeat's edit waits for "this one / all").
+    function close-dialogs() -> bool {
         if (root.dialogs) {
             if (root.sheet-open) { root.sheet-act("close"); }
             if (root.page != "") { root.page = ""; keys.focus(); }
         }
+        return !root.dialogs || (!root.sheet-open && root.page == "");
     }
     function refocus() { if (root.sheet-open) { sheet-keys.focus(); } else { keys.focus(); } }
     // A press on the title row or an empty edge closes the pop-ups (UX §1).
@@ -447,7 +451,7 @@ export component DayWindow inherits Window {
                 }
                 if (e.modifiers.alt && !e.modifiers.control && e.text.to-lowercase() == "d") { root.key("look"); return accept; }
                 // Full screen from anywhere, the sheet too (agy #11).
-                if (e.text == Key.F11 && !root.touch) { root.header("fullscreen"); return accept; }
+                if (!root.touch && e.text == Key.F11) { root.header("fullscreen"); return accept; }
                 reject
             }
             key-pressed(e) => {
@@ -474,7 +478,8 @@ export component DayWindow inherits Window {
                 }
                 if (e.text == Key.F1) { return root.key("help") ? accept : reject; }
                 if (e.text == Key.F5) { return root.key("sync") ? accept : reject; }
-                if (e.text == Key.F2) { return root.key("rename") ? accept : reject; }
+                // Nothing acts on the calendar behind a page or dialog.
+                if (e.text == Key.F2) { return root.page == "" && root.key("rename") ? accept : reject; }
                 if (e.text == Key.Escape) {
                     if (root.dragging) { return root.key("drag-cancel") ? accept : reject; }
                     if (root.moving) { return root.key("move-cancel") ? accept : reject; }
@@ -485,14 +490,15 @@ export component DayWindow inherits Window {
                     if (root.glass-open) { root.glass-open = false; return accept; }
                     if (root.day-open) { root.day-open = false; return accept; }
                     if (root.cals-open) { root.cals-open = false; return accept; }
+                    if (root.page != "") { root.page = ""; keys.focus(); return accept; }
                     if (root.quick-open) { root.quick-done(false); return accept; }
-                    if (root.page != "") { root.page = ""; return accept; }
                     return root.key("unselect") ? accept : reject;
                 }
                 if (e.modifiers.control) {
                     if (e.text.to-lowercase() == "z") { return root.key("undo") ? accept : reject; }
                     if (e.text.to-lowercase() == "y") { return root.key("redo") ? accept : reject; }
                     if (e.text == ",") { return root.key("settings") ? accept : reject; }
+                    if (root.page != "") { return reject; }
                     if (e.text.to-lowercase() == "c") { return root.key("copy") ? accept : reject; }
                     if (e.text.to-lowercase() == "v") { return root.key("paste") ? accept : reject; }
                     if (e.text.to-lowercase() == "e") { return root.key("edit") ? accept : reject; }
@@ -618,8 +624,7 @@ export component DayWindow inherits Window {
                             if (root.on-page) {
                                 root.page = "";
                                 keys.focus();
-                            } else {
-                                root.close-dialogs();
+                            } else if (root.close-dialogs()) {
                                 if (root.qc-open) { root.qc-act("close"); }
                                 if (root.ev-open) { root.ev-act("close", 0, 0); }
                                 root.popup-open = false;
@@ -646,11 +651,11 @@ export component DayWindow inherits Window {
                             overflow: elide;
                         }
                     }
-                    if root.page == "" && root.sync-state != 0: WindowButton {
+                    if !root.on-page && root.sync-state != 0: WindowButton {
                         touch: root.touch;
                         spoken: root.sync-note + " (R)";
                         accent: root.tint.accent;
-                        clicked => { root.close-dialogs(); root.dismiss-popups(); root.header("sync"); }
+                        clicked => { if (root.close-dialogs()) { root.dismiss-popups(); root.header("sync"); } }
                         si := Icon {
                             x: 4px;
                             y: 4px;
@@ -662,11 +667,11 @@ export component DayWindow inherits Window {
                             opacity: root.sync-state == 1 && root.motion ? 0.45 + 0.55 * abs(sin(animation-tick() / 1ms * 0.18deg)) : 1;
                         }
                     }
-                    if root.page == "": WindowButton {
+                    if !root.on-page: WindowButton {
                         touch: root.touch;
                         spoken: @tr("New event") + " (C)";
                         accent: root.tint.accent;
-                        clicked => { root.close-dialogs(); root.dismiss-popups(); root.header("add"); }
+                        clicked => { if (root.close-dialogs()) { root.dismiss-popups(); root.header("add"); } }
                         Icon { x: 3px; y: 3px; width: 18px; height: 18px; d: Icons.add; fill: Look.fg.with-alpha(0.902); }
                     }
                     WindowButton {
@@ -1370,15 +1375,16 @@ export component DayWindow inherits Window {
             sheet := Rectangle {
                 width: root.mobile ? root.width : root.compact ? root.width - 16px : min(560px, root.width - 48px);
                 // A dialog is as tall as what it holds (up to the window).
-                height: root.mobile ? root.area-h : root.compact ? root.height - 16px : min(760px, root.height - 72px, sc.preferred-height + 66px + (root.s-scope ? 84px : 0px) + (root.s-conflict ? 72px : 0px));
+                height: root.mobile ? root.area-h : root.compact ? root.height - 16px : min(760px, root.area-h - 72px, sc.preferred-height + 66px + (root.s-scope ? 84px : 0px) + (root.s-conflict ? 72px : 0px));
                 animate height { duration: root.dialogs ? Motion.pop : 0ms; easing: Ease.out; }
-                y: root.mobile ? 0px : root.compact ? 8px : 40px + (root.height - 40px - self.height) / 2 + (root.sheet-open ? 0px : 12px * Motion.shift);
+                y: root.mobile ? 0px : root.compact ? 8px : 40px + (root.area-h - 40px - self.height) / 2 + (root.sheet-open ? 0px : 12px * Motion.shift);
                 animate y { duration: Motion.pop; easing: Ease.out; }
                 x: root.dialogs ? (root.width - self.width) / 2 : root.sheet-open ? (root.mobile ? 0px : root.width - self.width - 8px) : root.width + 12px;
                 animate x { duration: Motion.move; easing: Ease.out; }
-                opacity: !root.dialogs || root.sheet-open ? 1 : 0;
+                // A closed sheet stays unseen as the window crosses 520 px.
+                opacity: root.mobile || root.sheet-open ? 1 : 0;
                 animate opacity { duration: Motion.pop; easing: Ease.out; }
-                visible: root.dialogs ? self.opacity > 0.01 : self.x < root.width;
+                visible: self.opacity > 0.01 && self.x < root.width;
                 border-radius: root.mobile ? 0px : 18px;
                 background: Look.paper(root.tint.top, root.tint.note).with-alpha(root.touch ? 1 : 0.985);
                 border-width: 1px;

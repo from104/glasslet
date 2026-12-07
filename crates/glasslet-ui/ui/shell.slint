@@ -937,6 +937,70 @@ export component TintList inherits Rectangle {
     }
 }
 
+// A dialog for a big window (UX-GUIDELINES §12): settings, trash, help, an
+// editor. A dim backdrop below `top` (the title band above it stays live:
+// drag, minimize, full screen, close), and a centred card with its heading,
+// × and the content (`@children`, which fills the card's body). A press on
+// the backdrop or × is `close`; the app's Esc closes it too. The card fades
+// and rises by Motion.pop. Lay it over the whole area (width, height).
+export component ModalDialog inherits Rectangle {
+    in property <Tint> tint;
+    in property <bool> open;
+    in property <string> title;
+    in property <length> top;
+    in property <length> card-width: 600px;
+    in property <length> card-height: 680px;
+    callback close;
+
+    visible: card.opacity > 0.01;
+    Scrim {
+        y: root.top;
+        height: root.height - root.top;
+        shown: root.open;
+        clicked => { root.close(); }
+    }
+    card := Rectangle {
+        width: min(root.card-width, root.width - 48px);
+        height: min(root.card-height, root.height - root.top - 32px);
+        x: (root.width - self.width) / 2;
+        y: root.top + (root.height - root.top - self.height) / 2 + (root.open ? 0px : 12px * Motion.shift);
+        animate y { duration: Motion.pop; easing: Ease.out; }
+        opacity: root.open ? 1 : 0;
+        animate opacity { duration: Motion.pop; easing: Ease.out; }
+        border-radius: 16px;
+        background: @linear-gradient(160deg, Look.paper(tint.top, tint.note).with-alpha(0.985) 0%, Look.paper(tint.bottom, tint.note.darker(0.04)).with-alpha(0.985) 100%);
+        border-width: 1px;
+        border-color: Look.edge;
+        drop-shadow-blur: 24px;
+        drop-shadow-offset-y: 8px;
+        drop-shadow-color: Look.light ? #00000040 : #00000099;
+        accessible-role: groupbox;
+        accessible-label: root.title;
+        // Eats presses so they do not reach the backdrop.
+        TouchArea { enabled: root.open; }
+        VerticalLayout {
+            padding: 12px;
+            padding-left: 18px;
+            spacing: 8px;
+            HorizontalLayout {
+                height: 30px;
+                spacing: 6px;
+                Text { horizontal-stretch: 1; text: root.title; font-size: 15px; font-weight: 600; color: Look.fg; vertical-alignment: center; overflow: elide; }
+                WindowButton {
+                    spoken: UiTxt.close + " (Esc)";
+                    accent: root.tint.accent;
+                    clicked => { root.close(); }
+                    Icon { x: 5px; y: 5px; width: 14px; height: 14px; d: Icons.close; fill: Look.fg.with-alpha(0.85); }
+                }
+            }
+            Rectangle {
+                vertical-stretch: 1;
+                @children
+            }
+        }
+    }
+}
+
 // QCalc's yes/no dialog, centered; No has the focus. Escape is no, Enter
 // the chosen button, ← → Tab switch, y and n answer.
 export component ConfirmDialog inherits Rectangle {

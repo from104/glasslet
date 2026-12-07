@@ -2,7 +2,7 @@
 // (first screen) and the list; narrowed, the today panel. Quick add, the
 // event sheet, the calendar panel, settings, trash and help.
 
-import { Look, Icons, Tint, Tints, UiTxt, Motion, Ease, KeyFocus, Scrim, Appear, GlassPanel, MoveHandle, WindowButton, PopupMenu, MenuEntry, WindowMenu, WindowMenuItem, ToastStack, Toast, ConfirmDialog, KeyTooltip } from "@glasslet-ui/shell.slint";
+import { Look, Icons, Tint, Tints, UiTxt, Motion, Ease, KeyFocus, Scrim, Appear, GlassPanel, MoveHandle, WindowButton, PopupMenu, MenuEntry, WindowMenu, WindowMenuItem, ToastStack, Toast, ConfirmDialog, ModalDialog, KeyTooltip } from "@glasslet-ui/shell.slint";
 import { Icon, IconButton, SettingsPage, SettingRow, DocPage, DocRow, DocButton } from "@glasslet-ui/pages.slint";
 import { ColourBar } from "@glasslet-ui/glass.slint";
 import { Chip, Switch, TimeKeypad } from "@glasslet-ui/time.slint";
@@ -55,6 +55,26 @@ component ChipRow inherits Flickable {
     row := HorizontalLayout { spacing: 6px; alignment: start; @children }
 }
 
+// The trash's rows: Restore and Delete on each event.
+component TrashList inherits Rectangle {
+    in property <[DayRow]> rows;
+    in property <color> accent;
+    callback act(string, string);
+    Flickable {
+        VerticalLayout {
+            alignment: start;
+            spacing: 2px;
+            for r in root.rows: HorizontalLayout {
+                spacing: 6px;
+                RowView { horizontal-stretch: 1; r: r; accent: root.accent; }
+                if r.kind == 1: SheetButton { text: @tr("Restore"); accent: root.accent; clicked => { root.act("restore", r.id); } }
+                if r.kind == 1: SheetButton { text: @tr("Delete"); danger: true; accent: root.accent; clicked => { root.act("purge", r.id); } }
+            }
+        }
+    }
+    if root.rows.length == 0: Text { text: @tr("The trash is empty"); color: Look.fg.with-alpha(0.55); font-size: 13px; horizontal-alignment: center; vertical-alignment: center; }
+}
+
 export component DayWindow inherits Window {
     // The phone build (mobile/day, docs/MOBILE-DAY.md): one full screen,
     // edge to edge, touch first. The desktop never sets it.
@@ -98,6 +118,13 @@ export component DayWindow inherits Window {
     in-out property <string> page;
     // Narrow desktop windows only: a phone has its own views.
     out property <bool> compact: !root.mobile && root.width < 520px;
+    // A big window (UX §12): the pages (settings, trash, help) and the
+    // event's sheet are dialogs over the calendar; else they cover it.
+    out property <bool> dialogs: !root.mobile && !root.compact;
+    // A page drawn as a page (it covers the views, ← in the title).
+    property <bool> on-page: root.page != "" && !root.dialogs;
+    // The dialog's page, kept while it fades out.
+    property <string> dlg-page;
     callback compact-changed(bool);
     changed compact => { root.compact-changed(root.compact); }
     in property <string> period;
@@ -311,6 +338,7 @@ export component DayWindow inherits Window {
     // A page covers the calendar: the cards over it go (agy #5).
     changed page => {
         if (root.page != "") {
+            root.dlg-page = root.page;
             if (root.qc-open) { root.qc-act("close"); }
             if (root.ev-open) { root.ev-act("close", 0, 0); }
         }
@@ -550,11 +578,11 @@ export component DayWindow inherits Window {
                     spacing: 6px;
                     padding-left: 2px;
                     WindowButton {
-                        spoken: root.page != "" ? @tr("Back") : UiTxt.menu;
+                        spoken: root.on-page ? @tr("Back") : UiTxt.menu;
                         lit: root.menu-open;
                         accent: root.tint.accent;
                         clicked => {
-                            if (root.page != "") {
+                            if (root.on-page) {
                                 root.page = "";
                                 keys.focus();
                             } else {
@@ -567,7 +595,7 @@ export component DayWindow inherits Window {
                                 if (root.menu-open) { wmenu.focus(); } else { keys.focus(); }
                             }
                         }
-                        Icon { x: 3px; y: 3px; width: 18px; height: 18px; d: root.page != "" ? Icons.back : Icons.menu; fill: Look.fg.with-alpha(0.902); }
+                        Icon { x: 3px; y: 3px; width: 18px; height: 18px; d: root.on-page ? Icons.back : Icons.menu; fill: Look.fg.with-alpha(0.902); }
                     }
                     Rectangle {
                         horizontal-stretch: 1;
@@ -575,7 +603,7 @@ export component DayWindow inherits Window {
                         Text {
                             x: 0;
                             width: parent.width;
-                            text: root.page == "settings" ? @tr("Settings") : root.page == "trash" ? @tr("Trash") : root.page == "help" ? @tr("Help") : root.compact ? @tr("Today") : @tr("Day");
+                            text: !root.on-page ? (root.compact ? @tr("Today") : @tr("Day")) : root.page == "settings" ? @tr("Settings") : root.page == "trash" ? @tr("Trash") : @tr("Help");
                             font-size: 12px;
                             font-weight: 600;
                             letter-spacing: 1.5px;
@@ -645,7 +673,7 @@ export component DayWindow inherits Window {
                 }
 
                 // ‹ 오늘 › · the period · 월 목록 · 캘린더
-                if root.page == "" && !root.mobile: HorizontalLayout {
+                if !root.on-page && !root.mobile: HorizontalLayout {
                     height: 30px;
                     spacing: 6px;
                     HeadButton { icon: DayIcons.left; spoken: @tr("Previous") + " (K)"; accent: root.tint.accent; clicked => { root.dismiss-popups(); root.header("prev"); } }
@@ -681,7 +709,7 @@ export component DayWindow inherits Window {
 
                 // Quick add: one line, and what it read.
                 quick := Rectangle {
-                    height: root.quick-open && root.page == "" ? (root.quick-chips.length > 0 || root.quick-hint != "" ? 70px : 40px) : 0px;
+                    height: root.quick-open && !root.on-page ? (root.quick-chips.length > 0 || root.quick-hint != "" ? 70px : 40px) : 0px;
                     animate height { duration: Motion.pop; easing: Ease.out; }
                     clip: true;
                     opacity: root.quick-open ? 1 : 0;
@@ -758,7 +786,7 @@ export component DayWindow inherits Window {
 
                     // -------------------------------------------- month
                     month-page := Rectangle {
-                        property <bool> here: root.page == "" && root.view == "month" && !root.compact;
+                        property <bool> here: !root.on-page && root.view == "month" && !root.compact;
                         opacity: here ? 1 : 0;
                         animate opacity { duration: Motion.move; easing: Ease.out; }
                         visible: self.opacity > 0.01;
@@ -862,7 +890,7 @@ export component DayWindow inherits Window {
 
                     // ----------------------------------- week, 4 days, day
                     grid-page := Rectangle {
-                        property <bool> here: root.page == "" && (root.view == "week" || root.view == "4day" || root.view == "day") && !root.compact;
+                        property <bool> here: !root.on-page && (root.view == "week" || root.view == "4day" || root.view == "day") && !root.compact;
                         opacity: here ? 1 : 0;
                         animate opacity { duration: Motion.move; easing: Ease.out; }
                         visible: self.opacity > 0.01;
@@ -912,7 +940,7 @@ export component DayWindow inherits Window {
 
                     // -------------------------------------- list / today
                     list-page := Rectangle {
-                        property <bool> here: root.page == "" && (root.view == "list" || root.compact);
+                        property <bool> here: !root.on-page && (root.view == "list" || root.compact);
                         opacity: here ? 1 : 0;
                         animate opacity { duration: Motion.move; easing: Ease.out; }
                         visible: self.opacity > 0.01;
@@ -946,33 +974,22 @@ export component DayWindow inherits Window {
                     }
 
                     // ------------------------------------------ settings
-                    if root.page == "settings": Appear {
+                    if root.on-page && root.page == "settings": Appear {
                         SettingsPage { rows: root.settings; accent: root.tint.accent; chose(id) => { root.setting(id); } }
                     }
                     // --------------------------------------------- trash
-                    if root.page == "trash": Appear {
-                        Flickable {
-                            VerticalLayout {
-                                spacing: 2px;
-                                for r in root.trash-rows: HorizontalLayout {
-                                    spacing: 6px;
-                                    RowView { horizontal-stretch: 1; r: r; accent: root.tint.accent; }
-                                    if r.kind == 1: SheetButton { text: @tr("Restore"); accent: root.tint.accent; clicked => { root.trash-act("restore", r.id); } }
-                                    if r.kind == 1: SheetButton { text: @tr("Delete"); danger: true; accent: root.tint.accent; clicked => { root.trash-act("purge", r.id); } }
-                                }
-                            }
-                        }
-                        if root.trash-rows.length == 0: Text { text: @tr("The trash is empty"); color: Look.fg.with-alpha(0.55); font-size: 13px; horizontal-alignment: center; vertical-alignment: center; }
+                    if root.on-page && root.page == "trash": Appear {
+                        TrashList { rows: root.trash-rows; accent: root.tint.accent; act(a, id) => { root.trash-act(a, id); } }
                     }
                     // ---------------------------------------------- help
-                    if root.page == "help": Appear {
+                    if root.on-page && root.page == "help": Appear {
                         DocPage { rows: root.help-rows; intro: root.help-intro; accent: root.tint.accent; chose(id) => { root.help-act(id); } }
                     }
 
                     // The calendar panel slides in from the right.
                     cal-panel := Rectangle {
                         width: min(250px, parent.width - 40px);
-                        x: root.cals-open && root.page == "" && !root.mobile ? parent.width - self.width : parent.width + 8px;
+                        x: root.cals-open && !root.on-page && !root.mobile ? parent.width - self.width : parent.width + 8px;
                         animate x { duration: Motion.move; easing: Ease.both; }
                         visible: self.x < parent.width;
                         border-radius: 14px;
@@ -1303,15 +1320,22 @@ export component DayWindow inherits Window {
             }
 
             // ------------------------------------------------ the sheet
-            Scrim { shown: root.sheet-open; clicked => { root.sheet-act("close"); } }
-            // Phone: the whole screen (Google Calendar's editor).
+            // A big window: the title band stays live above it (UX §12).
+            Scrim { y: root.dialogs ? 40px : 0px; height: parent.height - self.y; shown: root.sheet-open; clicked => { root.sheet-act("close"); } }
+            // Phone: the whole screen (Google Calendar's editor). A big
+            // window: a dialog in the middle; a small one: a side sheet.
             sheet := Rectangle {
-                width: root.mobile ? root.width : root.compact ? root.width - 16px : min(380px, root.width - 60px);
-                height: root.mobile ? root.area-h : root.height - 16px;
-                y: root.mobile ? 0px : 8px;
-                x: root.sheet-open ? (root.mobile ? 0px : root.width - self.width - 8px) : root.width + 12px;
+                width: root.mobile ? root.width : root.compact ? root.width - 16px : min(560px, root.width - 48px);
+                // A dialog is as tall as what it holds (up to the window).
+                height: root.mobile ? root.area-h : root.compact ? root.height - 16px : min(760px, root.height - 72px, sc.preferred-height + 66px + (root.s-scope ? 84px : 0px) + (root.s-conflict ? 72px : 0px));
+                animate height { duration: Motion.pop; easing: Ease.out; }
+                y: root.mobile ? 0px : root.compact ? 8px : 40px + (root.height - 40px - self.height) / 2 + (root.sheet-open ? 0px : 12px * Motion.shift);
+                animate y { duration: Motion.pop; easing: Ease.out; }
+                x: root.dialogs ? (root.width - self.width) / 2 : root.sheet-open ? (root.mobile ? 0px : root.width - self.width - 8px) : root.width + 12px;
                 animate x { duration: Motion.move; easing: Ease.out; }
-                visible: self.x < root.width;
+                opacity: !root.dialogs || root.sheet-open ? 1 : 0;
+                animate opacity { duration: Motion.pop; easing: Ease.out; }
+                visible: root.dialogs ? self.opacity > 0.01 : self.x < root.width;
                 border-radius: root.mobile ? 0px : 18px;
                 background: Look.paper(root.tint.top, root.tint.note).with-alpha(root.mobile ? 1 : 0.985);
                 border-width: 1px;
@@ -1459,6 +1483,20 @@ export component DayWindow inherits Window {
                         }
                     }
                 }
+            }
+
+            // The pages as a dialog over the calendar (a big window).
+            ModalDialog {
+                tint: root.tint;
+                open: root.page != "" && root.dialogs;
+                top: 40px;
+                card-width: root.dlg-page == "trash" ? 560px : 620px;
+                card-height: 720px;
+                title: root.dlg-page == "settings" ? @tr("Settings") : root.dlg-page == "trash" ? @tr("Trash") : @tr("Help");
+                close => { root.page = ""; keys.focus(); }
+                if root.dlg-page == "settings": SettingsPage { rows: root.settings; accent: root.tint.accent; chose(id) => { root.setting(id); } }
+                if root.dlg-page == "trash": TrashList { rows: root.trash-rows; accent: root.tint.accent; act(a, id) => { root.trash-act(a, id); } }
+                if root.dlg-page == "help": DocPage { rows: root.help-rows; intro: root.help-intro; accent: root.tint.accent; chose(id) => { root.help-act(id); } }
             }
 
             // The date picker and the time keypad.

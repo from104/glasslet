@@ -1,8 +1,7 @@
 fn main() {
     // The desktop Todo's own window, with the shared glass parts.
-    let ui = std::env::var("DEP_GLASSLET_UI_UI_DIR").expect("glasslet-ui exports its ui folder");
     let config = slint_build::CompilerConfiguration::new()
-        .with_library_paths([("glasslet-ui".to_string(), std::path::PathBuf::from(ui))].into())
+        .with_library_paths([("glasslet-ui".to_string(), glasslet_ui::ui_dir())].into())
         .with_default_translation_context(slint_build::DefaultTranslationContext::None)
         .with_bundled_translations(translations());
     slint_build::compile_with_config("../../../crates/glasslet-todo/ui/app.slint", config).expect("slint compile");

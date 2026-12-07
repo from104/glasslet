@@ -4,6 +4,7 @@ description = "Glasslet Memo: glass sticky notes kept as plain md files"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+repository.workspace = true
 rust-version.workspace = true
 
 [dependencies]
@@ -11,7 +12,6 @@ glasslet-memo-core = { path = "../glasslet-memo-core" }
 glasslet-memo-sync = { path = "../glasslet-memo-sync" }
 glasslet-settings-sync = { path = "../glasslet-settings-sync" }
 glasslet-shell = { path = "../glasslet-shell" }
-glasslet-ui = { path = "../glasslet-ui" }
 serde_json = { version = "1.0.154", default-features = false, features = ["std"] }
 slint = { version = "1.19", default-features = false, features = ["std", "compat-1-2", "backend-winit", "renderer-software", "renderer-femtovg", "accessibility", "unstable-winit-030", "system-tray"] }
 
@@ -26,5 +26,6 @@ slint = { version = "1.19", default-features = false, features = ["backend-qt"] 
 glasslet-shell = { path = "../glasslet-shell", features = ["qt"] }
 
 [build-dependencies]
+glasslet-ui = { path = "../glasslet-ui" }
 slint-build = "1.19"
 winresource = "0.1"

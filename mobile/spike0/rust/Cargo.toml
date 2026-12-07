@@ -10,13 +10,13 @@ publish = false
 crate-type = ["cdylib"]
 
 [dependencies]
-glasslet-ui = { path = "../../../crates/glasslet-ui" }
 slint = { git = "https://github.com/fidderr/slint", rev = "4cffa749dc", default-features = false, features = ["std", "compat-1-2", "accessibility", "backend-android-activity-06", "unstable-fontique-013"] }
 glasslet-mobile-shell = { path = "../../shared/rust" }
 log = "0.4"
 android_logger = "0.15"
 
 [build-dependencies]
+glasslet-ui = { path = "../../../crates/glasslet-ui" }
 slint-build = { git = "https://github.com/fidderr/slint", rev = "4cffa749dc" }
 
 [profile.release]

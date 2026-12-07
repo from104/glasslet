@@ -1,9 +1,8 @@
 fn main() {
     // The desktop Memo's own windows, with the shared glass parts.
-    let ui = std::env::var("DEP_GLASSLET_UI_UI_DIR").expect("glasslet-ui exports its ui folder");
     let memo_ui = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../crates/glasslet-memo/ui");
     let config = slint_build::CompilerConfiguration::new()
-        .with_library_paths([("glasslet-ui".to_string(), std::path::PathBuf::from(ui)), ("memo-ui".to_string(), memo_ui)].into())
+        .with_library_paths([("glasslet-ui".to_string(), glasslet_ui::ui_dir()), ("memo-ui".to_string(), memo_ui)].into())
         .with_default_translation_context(slint_build::DefaultTranslationContext::None)
         .with_bundled_translations(translations());
     slint_build::compile_with_config("ui/app.slint", config).expect("slint compile");

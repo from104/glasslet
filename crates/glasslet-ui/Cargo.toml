@@ -4,10 +4,9 @@ description = "Glasslet Suite glass UI: shared Slint parts (window shell, menus,
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+repository.workspace = true
 rust-version.workspace = true
-# Tells each app's build script where the .slint files are
-# (DEP_GLASSLET_UI_UI_DIR), for `import … from "@glasslet-ui/…"`.
-links = "glasslet-ui"
-build = "build.rs"
+# Each app's build script calls `glasslet_ui::ui_dir()` (a build-dependency)
+# for `import … from "@glasslet-ui/…"`.
 
 [dependencies]

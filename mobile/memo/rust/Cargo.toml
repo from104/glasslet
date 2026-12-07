@@ -21,7 +21,6 @@ glasslet-memo-core = { path = "../../../crates/glasslet-memo-core" }
 glasslet-memo-sync = { path = "../../../crates/glasslet-memo-sync", default-features = false, features = ["tls-rustls"] }
 glasslet-settings-sync = { path = "../../../crates/glasslet-settings-sync", default-features = false, features = ["tls-rustls"] }
 glasslet-shell = { path = "../../../crates/glasslet-shell", default-features = false }
-glasslet-ui = { path = "../../../crates/glasslet-ui" }
 glasslet-mobile-shell = { path = "../../shared/rust" }
 slint = { git = "https://github.com/fidderr/slint", rev = "4cffa749dc", default-features = false, features = ["std", "compat-1-2", "accessibility", "backend-android-activity-06", "unstable-fontique-013"] }
 serde_json = { version = "1.0.154", default-features = false, features = ["std"] }
@@ -30,6 +29,7 @@ log = "0.4"
 android_logger = "0.15"
 
 [build-dependencies]
+glasslet-ui = { path = "../../../crates/glasslet-ui" }
 slint-build = { git = "https://github.com/fidderr/slint", rev = "4cffa749dc" }
 
 [profile.release]

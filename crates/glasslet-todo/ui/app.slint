@@ -4,7 +4,7 @@
 // Pages: settings, trash, help. Logic lives in glasslet-todo-core; this
 // file shows state and sends key ids.
 
-import { Look, Icons, Tint, Tints, UiTxt, Motion, Ease, KeyFocus, Scrim, Appear, GlassPanel, MoveHandle, WindowButton, PopupMenu, MenuEntry, WindowMenu, WindowMenuItem, ToastStack, Toast, ConfirmDialog, KeyTooltip, ScrollHint } from "@glasslet-ui/shell.slint";
+import { Look, Icons, Tint, Tints, UiTxt, Motion, Ease, KeyFocus, Scrim, Appear, GlassPanel, MoveHandle, WindowButton, PopupMenu, MenuEntry, WindowMenu, WindowMenuItem, ToastStack, Toast, ConfirmDialog, ModalDialog, KeyTooltip, ScrollHint } from "@glasslet-ui/shell.slint";
 import { Icon, SettingsPage, SettingRow, DocPage, DocRow, DocButton } from "@glasslet-ui/pages.slint";
 import { ColourBar, SearchField } from "@glasslet-ui/glass.slint";
 import { TimeKeypad } from "@glasslet-ui/time.slint";
@@ -12,6 +12,36 @@ import { DatePicker, DateCell } from "@glasslet-ui/date.slint";
 import { TodoIcons, SideItem, TaskRow, QChip, SheetButton, RoundButton, SideItemView, NarrowChip, TaskRowView, QuickChipView, FieldChip, FieldBox } from "parts.slint";
 
 export { TodoIcons, Look, UiTxt, Tints, Tint, Toast, MenuEntry, SettingRow, DocRow, DocButton, DateCell, SideItem, TaskRow, QChip }
+
+// The trash: Restore and Delete on each task, Empty the trash under them.
+component TrashList inherits Rectangle {
+    in property <[TaskRow]> rows;
+    in property <color> accent;
+    callback act(string, string);
+    VerticalLayout {
+        spacing: 6px;
+        tf := Flickable {
+            vertical-stretch: 1;
+            content-height: tl.preferred-height;
+            tl := VerticalLayout {
+                alignment: start;
+                spacing: 2px;
+                for r in root.rows: HorizontalLayout {
+                    spacing: 6px;
+                    height: r.kind == 1 ? 30px : 46px;
+                    TaskRowView { horizontal-stretch: 1; r: r; accent: root.accent; show-list: true; }
+                    if r.kind == 3: SheetButton { y: 7px; text: @tr("Restore"); accent: root.accent; clicked => { root.act("restore", r.id); } }
+                    if r.kind == 3: SheetButton { y: 7px; text: @tr("Delete"); danger: true; accent: root.accent; clicked => { root.act("purge", r.id); } }
+                }
+            }
+        }
+        if root.rows.length > 0: HorizontalLayout {
+            alignment: end;
+            SheetButton { text: @tr("Empty the trash"); danger: true; accent: root.accent; clicked => { root.act("empty", ""); } }
+        }
+    }
+    if root.rows.length == 0: Text { text: @tr("The trash is empty"); color: Look.fg.with-alpha(0.55); font-size: 13px; horizontal-alignment: center; vertical-alignment: center; }
+}
 
 export component TodoWindow inherits Window {
     default-font-family: "Noto Sans";
@@ -61,6 +91,14 @@ export component TodoWindow inherits Window {
     // A phone always shows the lists as chips, and the detail full screen.
     out property <bool> narrow: root.mobile || root.width < 420px;
     out property <bool> wide: !root.mobile && root.width >= 640px;
+    // A big window (UX §10): settings, trash and help are dialogs over the
+    // list; else pages that cover it.
+    out property <bool> dialogs: !root.mobile && root.width >= 640px;
+    // A page drawn as a page (it covers the list, ← in the title).
+    property <bool> on-page: root.page != "" && !root.dialogs;
+    // The dialog's page, kept while it fades out.
+    property <string> dlg-page;
+    changed page => { if (root.page != "") { root.dlg-page = root.page; } }
     // "저장 안 됨" (TODO-DESIGN §13.2): "" when all is saved.
     in property <string> unsaved;
 
@@ -215,6 +253,16 @@ export component TodoWindow inherits Window {
 
     // One function closes every pop-up (UI-CHECKLIST §1): Esc, an outside
     // press, the title band, focus loss. True when something was open.
+    // ≡ and sync in the title band act on the list: a dialog over it goes
+    // first (UX §10).
+    function close-dialogs() {
+        if (root.dialogs && root.page != "") {
+            if (root.page == "settings") { root.key("sign-in-cancel"); }
+            root.page = "";
+            root.key("page-closed");
+            keys.focus();
+        }
+    }
     public function close-popups() -> bool {
         // A phone's quick-add sheet stays under its date picker, time pad or
         // menu: those close first, one layer at a time (agy Todo #5).
@@ -391,23 +439,24 @@ export component TodoWindow inherits Window {
                     spacing: 6px;
                     padding-left: 2px;
                     WindowButton {
-                        spoken: root.page != "" ? @tr("Back") : UiTxt.menu;
+                        spoken: root.on-page ? @tr("Back") : UiTxt.menu;
                         lit: root.menu-open;
                         accent: root.tint.accent;
                         clicked => {
-                            if (root.page != "") {
+                            if (root.on-page) {
                                 root.page = "";
                                 root.key("page-closed");
                                 keys.focus();
                             } else {
                                 let open = !root.menu-open;
+                                root.close-dialogs();
                                 root.close-popups();
                                 root.menu-open = open;
                                 root.menu-hi = 0;
                                 if (open) { wmenu.focus(); }
                             }
                         }
-                        Icon { x: 3px; y: 3px; width: 18px; height: 18px; d: root.page != "" ? Icons.back : Icons.menu; fill: Look.fg.with-alpha(0.902); }
+                        Icon { x: 3px; y: 3px; width: 18px; height: 18px; d: root.on-page ? Icons.back : Icons.menu; fill: Look.fg.with-alpha(0.902); }
                     }
                     Rectangle {
                         horizontal-stretch: 1;
@@ -415,7 +464,7 @@ export component TodoWindow inherits Window {
                         Text {
                             x: 0;
                             width: parent.width;
-                            text: root.page == "settings" ? @tr("Settings") : root.page == "trash" ? @tr("Trash") : root.page == "help" ? @tr("Help") : root.heading;
+                            text: !root.on-page ? root.heading : root.page == "settings" ? @tr("Settings") : root.page == "trash" ? @tr("Trash") : @tr("Help");
                             font-size: 12px;
                             font-weight: 600;
                             letter-spacing: 1.5px;
@@ -427,7 +476,7 @@ export component TodoWindow inherits Window {
                     if root.sync-state != 0: WindowButton {
                         spoken: root.sync-note;
                         accent: root.tint.accent;
-                        clicked => { root.close-popups(); root.header("sync"); }
+                        clicked => { root.close-dialogs(); root.close-popups(); root.header("sync"); }
                         Icon {
                             x: 3px;
                             y: 3px;
@@ -513,6 +562,7 @@ export component TodoWindow inherits Window {
                                 root.key("page-closed");
                             } else {
                                 let open = !root.menu-open;
+                                root.close-dialogs();
                                 root.close-popups();
                                 root.menu-open = open;
                                 root.menu-hi = -1;
@@ -604,7 +654,7 @@ export component TodoWindow inherits Window {
                 body := Rectangle {
                   vertical-stretch: 1;
                   // A page covers the list: the list fades out under it.
-                  opacity: root.page == "" ? 1 : 0;
+                  opacity: !root.on-page ? 1 : 0;
                   animate opacity { duration: Motion.pop; }
                   visible: self.opacity > 0.01;
                   // The narrow window has no side bar: the list name is typed here.
@@ -869,7 +919,7 @@ export component TodoWindow inherits Window {
 
                     // ------------------------------------------ detail (wide)
                     panel := Rectangle {
-                        property <bool> here: root.detail-open && root.wide && root.page == "";
+                        property <bool> here: root.detail-open && root.wide && !root.on-page;
                         width: here ? 268px : 0px;
                         animate width { duration: Motion.move; easing: Ease.both; }
                         clip: true;
@@ -882,7 +932,7 @@ export component TodoWindow inherits Window {
             // The detail: the right panel (wide), or a sheet over the list.
             detail := Rectangle {
                 property <bool> as-panel: root.wide;
-                property <bool> here: root.detail-open && root.page == "";
+                property <bool> here: root.detail-open && !root.on-page;
                 // A phone: a full screen page that slides in from the right.
                 x: (as-panel ? panel.absolute-position.x - keys.absolute-position.x : root.mobile ? 0px : 8px) + (here ? 0px : (root.mobile ? 24px : 8px) * Motion.shift);
                 animate x { duration: Motion.move; easing: Ease.out; }
@@ -1051,37 +1101,29 @@ export component TodoWindow inherits Window {
                 x: 8px;
                 width: root.width - 16px;
                 height: keys.height - self.y - 10px;
-                if root.page == "settings": Appear {
+                if root.on-page && root.page == "settings": Appear {
                     SettingsPage { rows: root.settings; accent: root.tint.accent; chose(id) => { root.setting(id); } }
                 }
-                if root.page == "trash": Appear {
-                    VerticalLayout {
-                        spacing: 6px;
-                        tf := Flickable {
-                            vertical-stretch: 1;
-                            content-height: tl.preferred-height;
-                            tl := VerticalLayout {
-                                alignment: start;
-                                spacing: 2px;
-                                for r in root.trash-rows: HorizontalLayout {
-                                    spacing: 6px;
-                                    height: r.kind == 1 ? 30px : 46px;
-                                    TaskRowView { horizontal-stretch: 1; r: r; accent: root.tint.accent; show-list: true; }
-                                    if r.kind == 3: SheetButton { y: 7px; text: @tr("Restore"); accent: root.tint.accent; clicked => { root.trash-act("restore", r.id); } }
-                                    if r.kind == 3: SheetButton { y: 7px; text: @tr("Delete"); danger: true; accent: root.tint.accent; clicked => { root.trash-act("purge", r.id); } }
-                                }
-                            }
-                        }
-                        if root.trash-rows.length > 0: HorizontalLayout {
-                            alignment: end;
-                            SheetButton { text: @tr("Empty the trash"); danger: true; accent: root.tint.accent; clicked => { root.trash-act("empty", ""); } }
-                        }
-                    }
-                    if root.trash-rows.length == 0: Text { text: @tr("The trash is empty"); color: Look.fg.with-alpha(0.55); font-size: 13px; horizontal-alignment: center; vertical-alignment: center; }
+                if root.on-page && root.page == "trash": Appear {
+                    TrashList { rows: root.trash-rows; accent: root.tint.accent; act(a, id) => { root.trash-act(a, id); } }
                 }
-                if root.page == "help": Appear {
+                if root.on-page && root.page == "help": Appear {
                     DocPage { rows: root.help-rows; intro: root.help-intro; accent: root.tint.accent; chose(id) => { } }
                 }
+            }
+
+            // The pages as a dialog over the list (a big window).
+            ModalDialog {
+                tint: root.tint;
+                open: root.page != "" && root.dialogs;
+                top: 40px;
+                card-width: root.dlg-page == "trash" ? 560px : 620px;
+                card-height: 720px;
+                title: root.dlg-page == "settings" ? @tr("Settings") : root.dlg-page == "trash" ? @tr("Trash") : @tr("Help");
+                close => { root.close-dialogs(); }
+                if root.dlg-page == "settings": SettingsPage { rows: root.settings; accent: root.tint.accent; chose(id) => { root.setting(id); } }
+                if root.dlg-page == "trash": TrashList { rows: root.trash-rows; accent: root.tint.accent; act(a, id) => { root.trash-act(a, id); } }
+                if root.dlg-page == "help": DocPage { rows: root.help-rows; intro: root.help-intro; accent: root.tint.accent; chose(id) => { } }
             }
 
             // A phone: + opens the quick-add sheet (Google Tasks).

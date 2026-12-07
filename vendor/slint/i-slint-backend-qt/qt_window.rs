@@ -136,6 +136,32 @@ cpp! {{
                 rust_window.glasslet_hook(kind, x, y)
             });
         }
+        // Glasslet patch: Slint's `resize-border-width` on a frameless window. The winit
+        // backend resizes from the border; Qt did not, so the edges a point is on (none: 0).
+        bool glassletInBorder = false;
+        QCursor glassletSavedCursor;
+        Qt::Edges glassletResizeEdges(QPointF p) {
+            if (!rust_window || !(windowFlags() & Qt::FramelessWindowHint) || isMaximized() || isFullScreen())
+                return {};
+            float bw = rust!(Slint_glassletResizeBorder [rust_window: *const QtWindow as "void*"] -> f32 as "float" {
+                let rust_window = unsafe { QtWindow::from_widget(rust_window) };
+                rust_window.glasslet_resize_border()
+            });
+            if (bw <= 0) return {};
+            Qt::Edges e;
+            if (p.x() < bw) e |= Qt::LeftEdge;
+            if (p.x() >= width() - bw) e |= Qt::RightEdge;
+            if (p.y() < bw) e |= Qt::TopEdge;
+            if (p.y() >= height() - bw) e |= Qt::BottomEdge;
+            return e;
+        }
+        static Qt::CursorShape glassletEdgeCursor(Qt::Edges e) {
+            bool l = e & Qt::LeftEdge, r = e & Qt::RightEdge, t = e & Qt::TopEdge, b = e & Qt::BottomEdge;
+            if ((t && l) || (b && r)) return Qt::SizeFDiagCursor;
+            if ((t && r) || (b && l)) return Qt::SizeBDiagCursor;
+            if (l || r) return Qt::SizeHorCursor;
+            return Qt::SizeVerCursor;
+        }
         void moveEvent(QMoveEvent *event) override {
             glassletHook(2, 0, 0);
             QWidget::moveEvent(event);
@@ -230,6 +256,14 @@ cpp! {{
             if (rust_window == this->rust_window && event->button() == Qt::RightButton
                 && glassletHook(5, event->position().x(), event->position().y()))
                 return;
+            // Glasslet patch: a left press on the resize border resizes (as winit does).
+            if (rust_window == this->rust_window && event->button() == Qt::LeftButton) {
+                Qt::Edges e = glassletResizeEdges(event->position());
+                if (e && windowHandle() && windowHandle()->startSystemResize(e)) {
+                    isMouseButtonDown = false;
+                    return;
+                }
+            }
             // Glasslet patch: the system's modifier state (sticky keys) reaches Slint.
             if (rust_window) { int mods = int(event->modifiers()); int k = 0;
                 rust!(Slint_syncModifiersPress [rust_window: *const QtWindow as "void*", mods: u32 as "int", k: i32 as "int"] {
@@ -283,6 +317,16 @@ cpp! {{
                 return;
             if (rust_window == this->rust_window)
                 glassletHook(4, event->position().x(), event->position().y());
+            // Glasslet patch: the resize cursor over the border (Slint does not see it there).
+            if (rust_window == this->rust_window && event->buttons() == Qt::NoButton) {
+                Qt::Edges e = glassletResizeEdges(event->position());
+                if (e) {
+                    if (!glassletInBorder) { glassletSavedCursor = cursor(); glassletInBorder = true; }
+                    setCursor(glassletEdgeCursor(e));
+                    return;
+                }
+                if (glassletInBorder) { glassletInBorder = false; setCursor(glassletSavedCursor); }
+            }
             rust!(Slint_mouseMoveEvent [rust_window: *const QtWindow as "void*", pos: qttypes::QPoint as "QPoint"] {
                 let rust_window = unsafe { QtWindow::from_widget(rust_window) };
                 let position = LogicalPoint::new(pos.x as _, pos.y as _);
@@ -2590,6 +2634,14 @@ impl QtWindow {
     /// sticky key) was lost. Before a key that is not a modifier, a mouse press or a wheel
     /// turn, press for Slint what the system has on; release what this pressed once the
     /// system says it is off.
+    /// Glasslet patch: the window's `resize-border-width` (logical), 0 without a window item.
+    fn glasslet_resize_border(&self) -> f32 {
+        WindowInner::from_pub(&self.window)
+            .window_item()
+            .map(|w| w.as_pin_ref().resize_border_width().get())
+            .unwrap_or(0.0)
+    }
+
     fn glasslet_hook(&self, kind: i32, x: f64, y: f64) -> bool {
         use crate::glasslet::Event;
         let ev = match kind {

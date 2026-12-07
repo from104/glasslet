@@ -386,7 +386,7 @@ fn list_built(app: &mut App, id: &str, today: Date, now: i64, out: &mut Vec<Buil
 /// A column's width and the gap after it (app.slint `BoardColumn`).
 pub const COL_STRIDE: f32 = 310.0;
 /// A column's heading above its rows (app.slint `BoardColumn`).
-pub const COL_HEAD: f32 = 38.0;
+pub const COL_HEAD: f32 = 86.0;
 
 /// The board (TODO-DESIGN §24): a big window shows every list side by
 /// side while a list is open. The list shown is the current column (its

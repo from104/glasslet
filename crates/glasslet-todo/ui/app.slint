@@ -75,28 +75,46 @@ component BoardColumn inherits Rectangle {
     animate border-color { duration: Motion.hover; }
     accessible-role: list;
     accessible-label: root.it.name;
-    // The heading: the list's colour, name and open count; + adds there.
+    // The heading (Google Tasks): the list's name and its ⋮ menu, then an
+    // "Add a task" line. view.rs COL_HEAD is their height.
     Rectangle {
         y: 0;
-        height: 38px;
+        height: 48px;
         TouchArea { mouse-cursor: pointer; clicked => { root.col-act("pick"); } }
         HorizontalLayout {
-            padding-left: 12px;
-            padding-right: 5px;
+            padding-left: 16px;
+            padding-right: 6px;
             spacing: 8px;
-            VerticalLayout { alignment: center; Rectangle { width: 9px; height: 9px; border-radius: 4.5px; background: root.it.accent; } }
-            Text { horizontal-stretch: 1; text: root.it.name; font-size: 13px; font-weight: 700; color: Look.fg.with-alpha(root.it.current ? 0.95 : 0.72); vertical-alignment: center; overflow: elide; animate color { duration: Motion.hover; } }
-            if root.it.count > 0: Text { text: root.it.count; font-size: 11px; color: Look.fg.with-alpha(0.5); vertical-alignment: center; }
-            VerticalLayout { alignment: center; RoundButton { icon: Icons.add; spoken: @tr("New task") + " · " + root.it.name; touch: root.touch; clicked => { root.col-act("add"); } } }
+            VerticalLayout { alignment: center; Rectangle { width: 8px; height: 8px; border-radius: 4px; background: root.it.accent; } }
+            Text { horizontal-stretch: 1; text: root.it.name; font-size: 17px; color: Look.fg.with-alpha(root.it.current ? 0.95 : 0.8); vertical-alignment: center; overflow: elide; animate color { duration: Motion.hover; } }
             // The list's menu: sort, rename, tint, clear (Google Tasks' ⋮).
             VerticalLayout { alignment: center; mb := RoundButton { icon: Icons.more-vert; spoken: @tr("List menu") + " · " + root.it.name; touch: root.touch; clicked => { root.col-menu(mb.absolute-position.x, mb.absolute-position.y + mb.height); } } }
         }
     }
+    Rectangle {
+        y: 48px;
+        height: 36px;
+        x: 6px;
+        width: parent.width - 12px;
+        border-radius: 8px;
+        background: at.has-hover ? root.accent.with-alpha(0.12) : transparent;
+        animate background { duration: Motion.hover; }
+        accessible-role: button;
+        accessible-label: @tr("Add a task") + " · " + root.it.name;
+        accessible-action-default => { root.col-act("add"); }
+        at := TouchArea { mouse-cursor: pointer; clicked => { root.col-act("add"); } }
+        HorizontalLayout {
+            padding-left: 10px;
+            spacing: 12px;
+            VerticalLayout { alignment: center; Icon { width: 20px; height: 20px; d: TodoIcons.add-task; fill: Look.lift(root.accent, 0.2); } }
+            Text { text: @tr("Add a task"); font-size: 14px; font-weight: 600; color: Look.lift(root.accent, 0.2); vertical-alignment: center; }
+        }
+    }
     cf := Flickable {
-        y: 38px;
+        y: 86px;
         x: 0;
         width: parent.width;
-        height: parent.height - 38px - 4px;
+        height: parent.height - 86px - 4px;
         interactive: !root.dragging;
         content-height: max(root.it.rows-height + 12px, self.height);
         property <int> seq: root.it.scroll-seq;
@@ -141,7 +159,7 @@ component BoardColumn inherits Rectangle {
     }
     ScrollHint { x: cf.width - self.width; y: cf.y; view-height: cf.height; content-height: cf.content-height; content-y: cf.content-y; accent: root.accent; scroll-to(y) => { cf.content-y = y; } }
     Text {
-        y: 54px;
+        y: 98px;
         x: 14px;
         width: parent.width - 28px;
         text: root.empty-text;
@@ -1089,7 +1107,9 @@ export component TodoWindow inherits Window {
                                         x: i * 310px;
                                         y: 0;
                                         width: 300px;
-                                        height: bf.height;
+                                        // As tall as its tasks (Google Tasks' cards), the board at most.
+                                        height: min(bf.height, max(86px + 80px, 86px + c.rows-height + 16px));
+                                        animate height { duration: Motion.move; easing: Ease.out; }
                                         it: c;
                                         accent: c.accent;
                                         touch: root.touch;

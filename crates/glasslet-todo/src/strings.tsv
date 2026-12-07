@@ -31,7 +31,7 @@ Today	오늘
 Upcoming	예정
 Overdue	지난 마감
 Finished	완료
-Finished {}	완료 {}
+Finished {}	완료됨({}개)
 LISTS	목록
 List	목록
 List name	목록 이름
@@ -310,3 +310,4 @@ List menu	목록 메뉴
 {} weeks ago	{}주 전
 {} months ago	{}개월 전
 {} years ago	{}년 전
+Add a task	할 일 추가

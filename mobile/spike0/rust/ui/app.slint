@@ -11,6 +11,12 @@ export component AppWindow inherits Window {
     in-out property <bool> sw;
     background: Look.light ? #f4f4f6 : #1c1d22;
     VerticalLayout {
+        // Placed, not the window's layout: the keyboard padding reads
+        // root.height, so the window must not size itself from this layout.
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: root.height;
         // Edge-to-edge (targetSdk 35+): keep clear of the bars and the keyboard.
         padding-left: 24px + root.safe-area-insets.left;
         padding-right: 24px + root.safe-area-insets.right;

@@ -3739,6 +3739,8 @@ pub fn glasslet_text_scale() -> f32 {
     f32::from_bits(GLASSLET_TEXT_SCALE.load(core::sync::atomic::Ordering::Relaxed))
 }
 
+/// `f` runs when the window stops being active (Android: the app left the
+/// screen), so an app saves before a kill.
 pub fn glasslet_on_deactivated(f: impl Fn() + 'static) {
     GLASSLET_DEACTIVATED.with(|h| *h.borrow_mut() = Some(alloc::boxed::Box::new(f)));
 }

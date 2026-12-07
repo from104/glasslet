@@ -235,7 +235,7 @@ export component KeyFocus inherits FocusScope {
 export component ScrollHint inherits Rectangle {
     in property <length> view-height;
     in property <length> content-height;
-    // The Flickable's viewport-y (0 or less).
+    // The Flickable's content-y (0 or less).
     in property <length> content-y;
     in property <color> accent: transparent;
     callback scroll-to(length);

@@ -262,10 +262,10 @@ export component TimeGrid inherits Rectangle {
         y: root.head-h + root.band-h;
         width: root.width;
         height: root.height - self.y;
-        viewport-height: 24 * root.hour-h;
-        viewport-y <=> root.scroll-y;
+        content-height: 24 * root.hour-h;
+        content-y <=> root.scroll-y;
         // Shorter hours (`-`) keep the day in view (agy #18).
-        changed viewport-height => { root.scroll-y = max(min(0px, root.scroll-y), min(0px, self.height - self.viewport-height)); }
+        changed content-height => { root.scroll-y = max(min(0px, root.scroll-y), min(0px, self.height - self.content-height)); }
         // A drag on the hours makes or moves events; the wheel still scrolls.
         interactive: Phone.on;
         Rectangle {

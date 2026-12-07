@@ -203,11 +203,38 @@ public final class Helper {
         return night == android.content.res.Configuration.UI_MODE_NIGHT_YES;
     }
 
-    /** QCalc: phones stay upright; tablets (600 dp and wider) turn freely. */
+    /**
+     * QCalc: phones stay upright; tablets and open foldables (600 dp and
+     * wider) turn freely. Measured on the whole screen, not the window: a
+     * tablet in split screen is still a tablet. Asked again when the screen
+     * changes (a foldable opens or closes while the app runs; the manifests
+     * keep the activity through smallestScreenSize changes).
+     */
     public static void portraitOnPhones(Activity a) {
-        boolean tablet = a.getResources().getConfiguration().smallestScreenWidthDp >= 600;
-        onUi(a, () -> a.setRequestedOrientation(tablet
-                ? ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
-                : ActivityInfo.SCREEN_ORIENTATION_PORTRAIT));
+        applyPortrait(a);
+        if (!portraitWatched) {
+            portraitWatched = true;
+            a.registerComponentCallbacks(new android.content.ComponentCallbacks() {
+                @Override public void onConfigurationChanged(android.content.res.Configuration c) { applyPortrait(a); }
+                @Override public void onLowMemory() {}
+            });
+        }
+    }
+
+    private static boolean portraitWatched;
+
+    private static void applyPortrait(Activity a) {
+        onUi(a, () -> {
+            boolean tablet = screenSmallestDp(a) >= 600;
+            int want = tablet ? ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED : ActivityInfo.SCREEN_ORIENTATION_PORTRAIT;
+            if (a.getRequestedOrientation() != want) a.setRequestedOrientation(want);
+        });
+    }
+
+    /** The screen's shorter side in dp (the largest window the app can get). */
+    static int screenSmallestDp(Activity a) {
+        android.graphics.Rect b = a.getWindowManager().getMaximumWindowMetrics().getBounds();
+        float d = a.getResources().getDisplayMetrics().density;
+        return Math.round(Math.min(b.width(), b.height()) / d);
     }
 }

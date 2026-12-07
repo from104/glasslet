@@ -15,7 +15,7 @@
         android:allowBackup="false" android:dataExtractionRules="@xml/data_extraction_rules"
         android:theme="@android:style/Theme.DeviceDefault.NoActionBar">
         <activity android:name="android.app.NativeActivity" android:exported="true"
-            android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|keyboard|density|uiMode|fontScale|locale"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden|keyboard|density|uiMode|fontScale|locale"
             android:windowSoftInputMode="adjustResize"
             android:launchMode="singleTask">
             <meta-data android:name="android.app.lib_name" android:value="glasslet_day" />

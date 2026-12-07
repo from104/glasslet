@@ -166,7 +166,7 @@ export component SideItemView inherits Rectangle {
     background: it.kind != 2 && it.kind != 3 && sa.has-hover && !root.current ? Look.fg.with-alpha(0.07) : transparent;
     animate background { duration: Motion.hover; }
     if it.kind == 2: Text { x: 8px; text: root.it.label; font-size: 11px; font-weight: 700; letter-spacing: 1px; color: Look.fg.with-alpha(0.5); vertical-alignment: center; }
-    if it.kind == 0: Icon { x: 8px; y: 7px; width: 18px; height: 18px; d: root.it.icon; fill: root.it.danger && root.it.count > 0 ? Look.danger-ink : Look.fg.with-alpha(root.current ? 0.95 : 0.7); }
+    if it.kind == 0: Icon { x: 8px; y: (parent.height - self.height) / 2; width: 18px; height: 18px; d: root.it.icon != "" ? root.it.icon : Icons.search; fill: root.it.danger && root.it.count > 0 ? Look.danger-ink : Look.fg.with-alpha(root.current ? 0.95 : 0.7); }
     if it.kind == 1 && !it.boxed: Rectangle { x: 13px; y: 12px; width: 8px; height: 8px; border-radius: 4px; background: root.it.accent; }
     // Create (Google Tasks' "만들기"): a raised pill.
     if it.kind == 3: Rectangle {

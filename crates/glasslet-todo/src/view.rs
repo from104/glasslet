@@ -830,7 +830,7 @@ pub fn keep_in_view(app: &Shared) {
 
 /// The side bar: five views, then the lists.
 /// The views above the LISTS heading in the sidebar (rows of 32 px).
-pub const SIDE_VIEWS: usize = 6;
+pub const SIDE_VIEWS: usize = 7;
 /// The Create button above them (Google Tasks' "만들기").
 pub const SIDE_TOP: f32 = 56.0;
 /// A view's or list's row: taller for a finger (parts.slint SideItemView).
@@ -843,12 +843,15 @@ pub fn side(app: &Shared) {
     let counts = glasslet_todo_core::due::open_counts(&a.store);
     let mut items = vec![
         SideItem { id: "create".into(), kind: 3, label: t("Create").into(), ..SideItem::default() },
+        // The views and search under one heading (기현님: "필터").
+        SideItem { id: "h:filters".into(), kind: 2, label: t("FILTERS").into(), ..SideItem::default() },
         SideItem { id: "v:all".into(), kind: 0, label: t("All tasks").into(), icon: crate::icon(&a, "all"), key: "5".into(), ..SideItem::default() },
         SideItem { id: "v:starred".into(), kind: 0, label: t("Starred tasks").into(), icon: crate::icon(&a, "starred"), count: a.store.view(View::Starred, now, 0).iter().map(|g| g.rows.len()).sum::<usize>() as i32, key: "6".into(), ..SideItem::default() },
         SideItem { id: "v:today".into(), kind: 0, label: t("Today").into(), icon: crate::icon(&a, "today"), count: today_n as i32, key: "1".into(), ..SideItem::default() },
         SideItem { id: "v:upcoming".into(), kind: 0, label: t("Upcoming").into(), icon: crate::icon(&a, "upcoming"), key: "2".into(), ..SideItem::default() },
         SideItem { id: "v:overdue".into(), kind: 0, label: t("Overdue").into(), icon: crate::icon(&a, "overdue"), count: overdue_n as i32, danger: overdue_n > 0, key: "3".into(), ..SideItem::default() },
         SideItem { id: "v:done".into(), kind: 0, label: t("Finished").into(), icon: crate::icon(&a, "done"), key: "4".into(), ..SideItem::default() },
+        SideItem { id: "search".into(), kind: 0, label: t("Search").into(), key: "/".into(), ..SideItem::default() },
         SideItem { id: "h:lists".into(), kind: 2, label: t("LISTS").into(), ..SideItem::default() },
     ];
     debug_assert_eq!(items.iter().filter(|x| x.kind == 0).count(), SIDE_VIEWS, "start_list_edit places its field by this");
@@ -868,7 +871,7 @@ pub fn side(app: &Shared) {
         });
     }
     let cur = match (&a.search, &a.at) {
-        (Some(_), _) => String::new(),
+        (Some(_), _) => "search".to_string(),
         (None, Where::List(_)) if a.board_mode && a.board.on => "v:all".to_string(),
         (None, Where::View(v)) => format!("v:{}", crate::view_word(*v)),
         (None, Where::List(l)) => format!("l:{l}"),

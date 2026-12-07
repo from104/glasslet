@@ -823,6 +823,9 @@ fn side_pick(app: &Shared, id: &str) {
     if id == "create" {
         return new_task(app);
     }
+    if id == "search" {
+        return search_start(app);
+    }
     // A list's box: in All tasks or not.
     if let Some(l) = id.strip_prefix("x:").map(|l| l.trim_start_matches("l:")) {
         {
@@ -1907,7 +1910,7 @@ fn start_list_edit(app: &Shared, l: &str) {
     a.side_edit = l.to_string();
     // The views, the LISTS heading, then the lists (as view::side lays them).
     if let Some(i) = a.store.list_index(l) {
-        a.ui.set_side_edit_y(view::SIDE_TOP + view::SIDE_VIEWS as f32 * view::SIDE_ROW + 26.0 + i as f32 * view::SIDE_ROW);
+        a.ui.set_side_edit_y(view::SIDE_TOP + 26.0 + view::SIDE_VIEWS as f32 * view::SIDE_ROW + 26.0 + i as f32 * view::SIDE_ROW);
     }
     a.ui.set_side_edit_text(name.into());
     a.ui.set_side_edit_id(if l == "+new" { "+new".into() } else { format!("l:{l}").into() });

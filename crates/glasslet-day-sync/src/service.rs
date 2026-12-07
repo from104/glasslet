@@ -112,7 +112,7 @@ pub fn add_caldav(store: &mut Store, config_day: &Path, state_day: &Path, url: &
         return Err("signed in, but found no calendars with events".into());
     }
     let host = url.split("://").nth(1).unwrap_or(&url).split('/').next().unwrap_or("CalDAV").to_string();
-    let id = format!("caldav-{}", &glasslet_shell::id::new()[18..].to_lowercase());
+    let id = format!("caldav-{}", glasslet_shell::id::new()[18..].to_lowercase());
     glasslet_shell::secrets::set(SECRET_SERVICE, &id, password).map_err(|e| format!("keychain: {e}"))?;
     let acc = Account { id: id.clone(), kind: Kind::CalDav, name: format!("{user} @ {host}"), url, user: user.into(), calendars: vec![], on: true, ignored: vec![] };
     push_account(config_day, state_day, acc)?;
@@ -133,7 +133,7 @@ pub fn add_google(store: &mut Store, config_day: &Path, state_day: &Path, client
     if tokens.refresh.is_empty() {
         return Err("Google gave no refresh token; remove Glasslet from your Google account's third-party access and try again".into());
     }
-    let id = format!("google-{}", &glasslet_shell::id::new()[18..].to_lowercase());
+    let id = format!("google-{}", glasslet_shell::id::new()[18..].to_lowercase());
     glasslet_shell::secrets::set(SECRET_SERVICE, &id, &tokens.refresh).map_err(|e| format!("keychain: {e}"))?;
     let acc = Account { id: id.clone(), kind: Kind::Google, name: "Google".into(), url: "https://www.googleapis.com/calendar/v3".into(), user: String::new(), calendars: vec![], on: true, ignored: vec![] };
     push_account(config_day, state_day, acc)?;

@@ -4686,7 +4686,7 @@ mod drop_tests {
         // Wholly above the board: not.
         assert!(!over_anchor((450, 40, 260), anchor, header, 1.0));
         // Beside the anchor: not.
-        assert!(over_anchor((150, 148, 260), anchor, header, 1.0) == false);
+        assert!(!over_anchor((150, 148, 260), anchor, header, 1.0));
         // Scaled: the same in logical pixels.
         assert!(over_anchor((900, 296, 520), (800, 220, 600, 56), (200, 296), 2.0));
         assert!(!over_anchor((900, 330, 520), (800, 220, 600, 56), (200, 296), 2.0));

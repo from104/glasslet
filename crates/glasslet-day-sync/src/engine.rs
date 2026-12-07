@@ -173,8 +173,8 @@ pub fn sync_calendar(store: &mut Store, remote: &mut dyn Remote, link: &Link, cs
     };
     for uid in gone {
         let st = cs.items.remove(&uid).unwrap_or_default();
-        if let Some(text) = text_in(store, &uid, &link.local) {
-            if hash(&text) == st.hash {
+        if let Some(text) = text_in(store, &uid, &link.local)
+            && hash(&text) == st.hash {
                 match store.remove(&uid, Scope::All, now) {
                     Ok(()) => rep.removed_here += 1,
                     Err(e) => {
@@ -185,7 +185,6 @@ pub fn sync_calendar(store: &mut Store, remote: &mut dyn Remote, link: &Link, cs
                 }
             }
             // Changed here meanwhile: kept, and sent again as new below.
-        }
     }
     // ---- local changes
     if !link.read_only {

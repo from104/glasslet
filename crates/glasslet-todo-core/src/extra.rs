@@ -44,6 +44,16 @@ impl Store {
     }
 }
 
+impl Store {
+    /// Reads one list's `.done.json` (once): a list's "Finished N" counts
+    /// and shows the older finished tasks too, without reading every list's.
+    pub fn ensure_done_of(&mut self, list: &str) {
+        if let Some(li) = self.list_index(list) {
+            self.ensure_done(li);
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -88,15 +98,5 @@ mod tests {
         assert!(s.search_in("ㅂㄱㅅ", now, &mut ix).iter().all(|h| s.task_of(h.row).unwrap().id != a));
         assert_eq!(s.search_in("회의", now, &mut ix).len(), 1);
         let _ = fs::remove_dir_all(&p);
-    }
-}
-
-impl Store {
-    /// Reads one list's `.done.json` (once): a list's "Finished N" counts
-    /// and shows the older finished tasks too, without reading every list's.
-    pub fn ensure_done_of(&mut self, list: &str) {
-        if let Some(li) = self.list_index(list) {
-            self.ensure_done(li);
-        }
     }
 }

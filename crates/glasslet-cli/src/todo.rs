@@ -964,10 +964,7 @@ fn place(ctx: &mut Ctx, args: &[String]) -> CliResult<()> {
         match (place, &new) {
             (None, Some(_)) => ctx.store.set_parent(&id, new.as_deref(), Place::Bottom, ctx.now).map_err(werr)?,
             // Back to the top level takes the place right after its old parent.
-            (None, None) => match old.clone() {
-                Some(o) => ctx.store.set_parent(&id, None, Place::After(o), ctx.now).map_err(werr)?,
-                None => {}
-            },
+            (None, None) => if let Some(o) = old.clone() { ctx.store.set_parent(&id, None, Place::After(o), ctx.now).map_err(werr)? },
             (Some(pl), _) => ctx.store.set_parent(&id, new.as_deref(), pl, ctx.now).map_err(werr)?,
         }
         // A place given moves it among its siblings even under the same parent (agy review #19).

@@ -140,8 +140,11 @@ pub fn mark() -> &'static str {
     if light() { "#b26a00" } else { "#ffd54f" }
 }
 
+/// The app's `apply(mode, system_light)` from `follow`.
+type Apply = Box<dyn Fn(i32, bool)>;
+
 thread_local! {
-    static APPLY: RefCell<Option<Box<dyn Fn(i32, bool)>>> = const { RefCell::new(None) };
+    static APPLY: RefCell<Option<Apply>> = const { RefCell::new(None) };
 }
 
 fn changed() {

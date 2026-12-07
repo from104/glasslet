@@ -1127,9 +1127,9 @@ fn renumber(l: &mut List) {
         if j > i + 1 && order::valid(&l.items[i].order) {
             let hi = l.items.get(j).map(|t| t.order.clone()).filter(|k| order::valid(k));
             let mut lo = l.items[i].order.clone();
-            for k in i + 1..j {
+            for t in &mut l.items[i + 1..j] {
                 let key = order::between(Some(&lo), hi.as_deref());
-                l.items[k].order = key.clone();
+                t.order = key.clone();
                 lo = key;
             }
         }

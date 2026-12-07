@@ -175,13 +175,13 @@ pub fn tick(app: &Shared) {
 pub fn start(app: &Shared, manual: bool) {
     if app.borrow().sync.rx.is_some() {
         if manual {
-            app.borrow_mut().toast(&t("Already syncing"), 0, "");
+            app.borrow_mut().toast(t("Already syncing"), 0, "");
         }
         return;
     }
     if app.borrow().sync.accounts == 0 {
         if manual {
-            app.borrow_mut().toast(&t("No cloud calendars yet: add one in Settings"), 0, "");
+            app.borrow_mut().toast(t("No cloud calendars yet: add one in Settings"), 0, "");
         }
         return;
     }
@@ -280,12 +280,12 @@ fn google_client(config: &std::path::Path) -> Option<Option<String>> {
 
 pub fn add_google(app: &Shared) {
     if app.borrow().sync.rx.is_some() {
-        app.borrow_mut().toast(&t("Already syncing"), 0, "");
+        app.borrow_mut().toast(t("Already syncing"), 0, "");
         return;
     }
     let (config, state, roots) = config_state(app);
     let Some(client) = google_client(&config) else {
-        app.borrow_mut().toast(&t("Google sign-in is not available in this build"), 1, "");
+        app.borrow_mut().toast(t("Google sign-in is not available in this build"), 1, "");
         return;
     };
     let (tx, rx) = channel();
@@ -296,7 +296,7 @@ pub fn add_google(app: &Shared) {
         let _ = tx.send(Msg::Added(r));
     });
     app.borrow_mut().sync.rx = Some(rx);
-    app.borrow_mut().toast(&t("Sign in to Google in your browser…"), 0, "");
+    app.borrow_mut().toast(t("Sign in to Google in your browser…"), 0, "");
     show(app);
 }
 
@@ -305,7 +305,7 @@ pub fn add_caldav(app: &Shared, url: String, user: String, password: String) {
         return;
     }
     if app.borrow().sync.rx.is_some() {
-        app.borrow_mut().toast(&t("Already syncing"), 0, "");
+        app.borrow_mut().toast(t("Already syncing"), 0, "");
         return;
     }
     let (config, state, roots) = config_state(app);
@@ -316,13 +316,13 @@ pub fn add_caldav(app: &Shared, url: String, user: String, password: String) {
         let _ = tx.send(Msg::Added(r));
     });
     app.borrow_mut().sync.rx = Some(rx);
-    app.borrow_mut().toast(&t("Signing in…"), 0, "");
+    app.borrow_mut().toast(t("Signing in…"), 0, "");
     show(app);
 }
 
 pub fn remove(app: &Shared, id: &str) {
     if app.borrow().sync.rx.is_some() {
-        app.borrow_mut().toast(&t("Wait for the sync to finish, then remove the account"), 1, "");
+        app.borrow_mut().toast(t("Wait for the sync to finish, then remove the account"), 1, "");
         return;
     }
     let (config, state, _) = config_state(app);
@@ -366,7 +366,7 @@ pub fn rows(app: &Shared) -> Vec<crate::SettingRow> {
 /// A press on an account row or on an "add" button.
 pub fn setting(app: &Shared, key: &str, idx: Option<i32>) -> bool {
     if let Some(id) = key.strip_prefix("acct:") {
-        crate::popup(app, "account", id, vec![("sync", &t("Sync now")), ("", ""), ("remove", &t("Remove this account…"))], None);
+        crate::popup(app, "account", id, vec![("sync", t("Sync now")), ("", ""), ("remove", t("Remove this account…"))], None);
         return true;
     }
     if key != "acct-add" {

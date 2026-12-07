@@ -165,10 +165,9 @@ pub fn every(s: &str) -> Option<(bool, u32)> {
     let t = s.trim().to_lowercase();
     let (num, weeks) = if let Some(n) = t.strip_suffix('w').or_else(|| t.strip_suffix('주')) {
         (n, true)
-    } else if let Some(n) = t.strip_suffix('d').or_else(|| t.strip_suffix('일')) {
-        (n, false)
     } else {
-        return None;
+        let n = t.strip_suffix('d').or_else(|| t.strip_suffix('일'))?;
+        (n, false)
     };
     let n: u32 = num.trim().parse().ok()?;
     (n > 0).then_some((weeks, n))

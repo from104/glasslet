@@ -43,9 +43,9 @@ pub fn hm(h: u8, m: u8, h24: bool) -> String {
     if h24 {
         format!("{h:02}:{m:02}")
     } else if lang() == "ko" {
-        format!("{} {}:{m:02}", if h < 12 { "오전" } else { "오후" }, if h % 12 == 0 { 12 } else { h % 12 })
+        format!("{} {}:{m:02}", if h < 12 { "오전" } else { "오후" }, if h.is_multiple_of(12) { 12 } else { h % 12 })
     } else {
-        format!("{}:{m:02}{}", if h % 12 == 0 { 12 } else { h % 12 }, if h < 12 { "am" } else { "pm" })
+        format!("{}:{m:02}{}", if h.is_multiple_of(12) { 12 } else { h % 12 }, if h < 12 { "am" } else { "pm" })
     }
 }
 

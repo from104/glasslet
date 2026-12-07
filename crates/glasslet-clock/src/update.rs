@@ -145,7 +145,7 @@ fn offer(app: &Shared, r: Release) {
     } else {
         text.push_str(t("Open the release page?"));
     }
-    text.push_str("\n");
+    text.push('\n');
     text.push_str(t("No: this version is not offered again (Settings can still look)."));
     show(app, None);
     let mut a = app.borrow_mut();

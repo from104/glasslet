@@ -287,12 +287,11 @@ impl Sha256 {
                 self.buf.clear();
             }
         }
-        let mut chunks = data.chunks_exact(64);
-        for c in &mut chunks {
-            let block: [u8; 64] = c.try_into().unwrap_or([0; 64]);
-            self.block(&block);
+        let (blocks, rest) = data.as_chunks::<64>();
+        for block in blocks {
+            self.block(block);
         }
-        self.buf.extend_from_slice(chunks.remainder());
+        self.buf.extend_from_slice(rest);
     }
 
     pub fn hex(mut self) -> String {
@@ -303,9 +302,8 @@ impl Sha256 {
             tail.push(0);
         }
         tail.extend_from_slice(&bits.to_be_bytes());
-        for c in tail.chunks_exact(64) {
-            let block: [u8; 64] = c.try_into().unwrap_or([0; 64]);
-            self.block(&block);
+        for block in tail.as_chunks::<64>().0 {
+            self.block(block);
         }
         self.h.iter().map(|w| format!("{w:08x}")).collect()
     }

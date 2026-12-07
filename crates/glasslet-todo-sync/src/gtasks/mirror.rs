@@ -591,7 +591,7 @@ impl Run<'_, '_, '_> {
             if made != *owner && self.store.list(&made).is_some() {
                 // The same keeper `Pairs::merge` keeps for one Google list (agy fold #6).
                 let (keeper, loser) = if rank(owner) < rank(&made) { (owner.clone(), made) } else { (made, owner.clone()) };
-                let fine = |id: &str| self.store.lists.iter().find(|e| e.list.id == id).is_some_and(|e| ok(e));
+                let fine = |id: &str| self.store.lists.iter().find(|e| e.list.id == id).is_some_and(&ok);
                 if fine(&loser) && fine(&keeper) && loser != DEFAULT_LIST && !folds.iter().any(|(l, _)| *l == loser) {
                     folds.push((loser, keeper));
                 }

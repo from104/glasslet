@@ -217,9 +217,11 @@ fn place_before_show(window: &slint::Window, pos: Option<(i32, i32)>, monitor: O
     true
 }
 
+/// A monitor seen by a shown window: (name, physical top-left, scale).
+type SeenMonitor = (String, (i32, i32), f64);
+
 thread_local! {
-    /// Monitors seen by a shown window: (name, physical top-left, scale).
-    static SEEN_MONITORS: std::cell::RefCell<Vec<(String, (i32, i32), f64)>> = const { std::cell::RefCell::new(Vec::new()) };
+    static SEEN_MONITORS: std::cell::RefCell<Vec<SeenMonitor>> = const { std::cell::RefCell::new(Vec::new()) };
 }
 
 fn remember_monitors(mons: &[crate::native::Monitor]) {

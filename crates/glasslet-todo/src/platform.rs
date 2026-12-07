@@ -51,11 +51,14 @@ pub mod native {
 pub fn post_reminders(store: &glasslet_todo_core::Store, now: i64) {
     #[cfg(target_os = "android")]
     {
-        use glasslet_mobile_shell::reminders::{Action, MAX, Reminder, schedule};
-        let list: Vec<Reminder> = glasslet_todo_core::reminders::items(store, now, &[])
+        use glasslet_mobile_shell::reminders::{Action, GRACE_MS, MAX, Reminder, schedule};
+        // Just-due ones stay a while: an alarm Android delays must still
+        // find its text, and is not taken back (agy Todo #1).
+        let after = now - GRACE_MS;
+        let list: Vec<Reminder> = glasslet_todo_core::reminders::items(store, after, &[])
             .into_iter()
             .filter_map(|it| {
-                let at = it.at_ms().filter(|at| *at > now)?;
+                let at = it.at_ms().filter(|at| *at > after)?;
                 Some(Reminder { id: it.id, at_ms: at, title: it.title, body: it.note, payload: it.open.map(|o| o.id).unwrap_or_default() })
             })
             .take(MAX)

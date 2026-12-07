@@ -216,6 +216,18 @@ export component TodoWindow inherits Window {
     // One function closes every pop-up (UI-CHECKLIST §1): Esc, an outside
     // press, the title band, focus loss. True when something was open.
     public function close-popups() -> bool {
+        // A phone's quick-add sheet stays under its date picker, time pad or
+        // menu: those close first, one layer at a time (agy Todo #5).
+        if (root.sheet-open && (root.menu-open || root.popup-open || root.glass-open || root.dp-open || root.tk-open)) {
+            root.menu-open = false;
+            root.popup-open = false;
+            root.glass-open = false;
+            root.dp-open = false;
+            root.tk-open = false;
+            root.closed-popups();
+            keys.focus();
+            return true;
+        }
         if (root.menu-open || root.popup-open || root.glass-open || root.dp-open || root.tk-open || root.sheet-open) {
             root.sheet-open = false;
             root.menu-open = false;
@@ -278,6 +290,8 @@ export component TodoWindow inherits Window {
                     if (root.inline-editing) { root.key("inline-end"); keys.focus(); return accept; }
                     if (root.detail-open) { root.detail-act("close"); keys.focus(); return accept; }
                     if (root.moving-text != "") { root.key("move-end"); return accept; }
+                    // A sign-in that waits is called off first, as Escape does (agy Todo #6).
+                    if (root.page == "settings" && root.key("sign-in-cancel")) { keys.focus(); return accept; }
                     if (root.page != "") { root.page = ""; root.key("page-closed"); keys.focus(); return accept; }
                     if (root.searching) { root.key("search-end"); keys.focus(); return accept; }
                     if (!keys.has-focus) { keys.focus(); return accept; }
@@ -1202,6 +1216,7 @@ export component TodoWindow inherits Window {
             // Date picker and time keypad.
             if root.dp-open || root.tk-open: TouchArea { y: root.mobile ? 0px : 40px; height: parent.height - self.y; clicked => { root.close-popups(); } }
             dp := DatePicker {
+                keep-focus: root.mobile;
                 x: (root.width - self.width) / 2;
                 y: max(44px, (keys.height - self.height) / 2) + (root.dp-open ? 0px : -4px) * Motion.shift;
                 animate y { duration: Motion.pop; easing: Ease.out; }
@@ -1251,7 +1266,7 @@ export component TodoWindow inherits Window {
                     spacing: 8px;
                     Text { text: root.tk-title; font-size: 12px; color: Look.fg.with-alpha(0.6); horizontal-alignment: center; }
                     Text { text: root.tk-text; font-size: 28px; font-weight: 300; color: Look.fg; horizontal-alignment: center; }
-                    TimeKeypad { accent: root.tint.accent; double-zero: true; key(k) => { root.tk-key(k); tk-keys.focus(); } }
+                    TimeKeypad { accent: root.tint.accent; double-zero: true; key(k) => { root.tk-key(k); if (!root.mobile) { tk-keys.focus(); } } }
                     HorizontalLayout {
                         spacing: 6px;
                         SheetButton { touch: root.mobile; horizontal-stretch: 1; text: @tr("Cancel"); accent: root.tint.accent; clicked => { root.tk-key("cancel"); } }

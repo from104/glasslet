@@ -1225,14 +1225,16 @@ fn open_detail(app: &Shared, id: &str) {
     view::fill_detail(app);
 }
 
-fn close_detail(app: &Shared) {
+/// False when the detail stays (what was typed could not be written yet).
+fn close_detail(app: &Shared) -> bool {
     if !flush_detail(app) {
-        return;
+        return false;
     }
     let mut a = app.borrow_mut();
     a.detail = None;
     a.ui.set_detail_open(false);
     a.ui.invoke_focus_keys();
+    true
 }
 
 fn detail_edit(app: &Shared, field: &str) {
@@ -1315,7 +1317,9 @@ fn flush_detail(app: &Shared) -> bool {
 fn detail_act(app: &Shared, act: &str) {
     let Some(id) = app.borrow().detail.clone() else { return };
     match act {
-        "close" => close_detail(app),
+        "close" => {
+            close_detail(app);
+        }
         "save" => {
             flush_detail(app);
             view::fill_detail(app);
@@ -1333,8 +1337,15 @@ fn detail_act(app: &Shared, act: &str) {
         "list" => list_menu(app, "move", vec![id], None),
         "delete" => delete(app, vec![id]),
         // A phone's detail: a new subtask under this one, typed in its row.
+        // Not while the detail stays (its write is asked about), and the
+        // new row is drawn in the list, not in search results (agy Todo #10).
         "sub" => {
-            close_detail(app);
+            if !close_detail(app) {
+                return;
+            }
+            if app.borrow().search.is_some() {
+                search_end(app);
+            }
             tree_ui::add_sub(app, &id);
         }
         _ => {}
@@ -1817,7 +1828,9 @@ fn default_due(app: &App) -> Option<Date> {
 
 fn quick_edited(app: &Shared, text: &str) {
     let mut a = app.borrow_mut();
-    if text.trim().is_empty() {
+    // A date picked before the title is typed still wins over Today's
+    // default (agy Todo #11).
+    if text.trim().is_empty() && a.quick_due.is_none() {
         a.quick_no_default = false;
         a.quick_alt = None;
     }
@@ -1954,6 +1967,17 @@ fn quick_due_set(app: &Shared, d: Option<Date>) {
     quick_edited(app, &text);
 }
 
+/// The quick-add line (a phone: its sheet) empty again, with nothing kept.
+fn reset_quick(a: &mut App) {
+    a.quick_alt = None;
+    a.quick_no_default = false;
+    a.quick_due = None;
+    a.ui.set_quick_text(SharedString::new());
+    a.ui.set_quick_note(SharedString::new());
+    a.ui.set_quick_star(false);
+    a.ui.set_quick_due(SharedString::new());
+}
+
 fn quick_done(app: &Shared, ok: bool) {
     if !ok {
         return;
@@ -2019,13 +2043,7 @@ fn quick_done(app: &Shared, ok: bool) {
             {
                 let mut a = app.borrow_mut();
                 a.fresh.insert(id.clone());
-                a.quick_alt = None;
-                a.quick_no_default = false;
-                a.quick_due = None;
-                a.ui.set_quick_text(SharedString::new());
-                a.ui.set_quick_note(SharedString::new());
-                a.ui.set_quick_star(false);
-                a.ui.set_quick_due(SharedString::new());
+                reset_quick(&mut a);
             }
             quick_edited(app, "");
             view::refresh(app);
@@ -2056,8 +2074,10 @@ fn quick_done(app: &Shared, ok: bool) {
             a.pending.push(Op::Create { list, new, bottom });
             a.retry_wait = 1;
             a.retry_at = now + 1000;
-            a.ui.set_quick_text(SharedString::new());
+            // Kept for later: the next task starts clean (agy Todo #11).
+            reset_quick(&mut a);
             drop(a);
+            quick_edited(app, "");
             unsaved_banner(app);
         }
         Err(e) => {
@@ -2929,6 +2949,7 @@ fn android_main(android: slint::android::AndroidApp) {
     glasslet_mobile_shell::init(&android);
     if let Err(e) = slint::android::init(android) {
         log::error!("todo: {e}");
+        glasslet_mobile_shell::finish();
         return;
     }
     glasslet_mobile_shell::hangul_font::ensure();
@@ -3073,11 +3094,7 @@ fn start(args: Vec<String>) -> Result<(), slint::PlatformError> {
             if let Some(app) = weak.upgrade()
                 && app.try_borrow_mut().is_ok()
             {
-                tree_ui::flush_inline(&app);
-                flush_detail(&app);
-                remember_window(&app);
-                app.borrow().save_view();
-                phone_reminders(&app);
+                leave(&app);
             }
         }
     });
@@ -3159,7 +3176,26 @@ fn start(args: Vec<String>) -> Result<(), slint::PlatformError> {
             }
         });
     }
-    slint::run_event_loop()
+    let r = slint::run_event_loop();
+    // A phone's Back leaves the loop without quit(): save as when leaving,
+    // and call off a sign-in that waits (agy Todo #6).
+    if platform::MOBILE && app.try_borrow_mut().is_ok() {
+        leave(&app);
+        sync::cancel_sign_in(&app);
+    }
+    r
+}
+
+/// A phone: the app leaves the screen and may be killed without warning.
+#[cfg_attr(not(target_os = "android"), allow(dead_code))]
+fn leave(app: &Shared) {
+    tree_ui::flush_inline(app);
+    flush_detail(app);
+    // What waited for the lock (agy Todo #6).
+    drain_pending(app);
+    remember_window(app);
+    app.borrow().save_view();
+    phone_reminders(app);
 }
 
 #[cfg(test)]

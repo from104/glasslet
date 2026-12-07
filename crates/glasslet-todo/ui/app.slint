@@ -872,6 +872,7 @@ export component TodoWindow inherits Window {
                                 for s in root.side-items: Rectangle {
                                     height: s.kind == 2 ? 26px : 32px;
                                     if s.id != root.side-edit-id: SideItemView {
+                                        touch: root.touch;
                                         width: parent.width;
                                         it: s;
                                         current: s.id == root.side-current;

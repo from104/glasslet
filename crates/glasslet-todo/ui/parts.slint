@@ -142,9 +142,11 @@ export component SideItemView inherits Rectangle {
     in property <SideItem> it;
     in property <bool> current;
     in property <color> accent;
+    // A touch screen (a wide Android window): taller, a long press is the right click.
+    in property <bool> touch;
     callback pick;
     callback menu(length, length);
-    height: it.kind == 2 ? 26px : 32px;
+    height: it.kind == 2 ? 26px : touch ? 40px : 32px;
     accessible-role: button;
     accessible-label: it.label + (it.count > 0 ? ", " + it.count : "") + (it.mark ? ", " + @tr("sync conflict") : "");
     accessible-action-default => { root.pick(); }
@@ -180,10 +182,17 @@ export component SideItemView inherits Rectangle {
     sa := TouchArea {
         enabled: root.it.kind != 2;
         mouse-cursor: pointer;
-        clicked => { root.pick(); }
+        property <bool> held;
+        clicked => { if (!self.held) { root.pick(); } }
         pointer-event(e) => {
             if (e.button == PointerEventButton.right && e.kind == PointerEventKind.down) { root.menu(self.mouse-x, self.mouse-y); }
+            if (root.touch && e.kind == PointerEventKind.down) { self.held = false; }
         }
+    }
+    Timer {
+        interval: 600ms;
+        running: root.touch && sa.pressed && !sa.held;
+        triggered => { sa.held = true; root.menu(sa.mouse-x, sa.mouse-y); }
     }
 }
 

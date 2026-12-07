@@ -1051,6 +1051,11 @@ fn start(args: Vec<String>) -> Result<(), slint::PlatformError> {
         move || {
             if let Some(app) = weak.upgrade() {
                 let changed = app.borrow_mut().settings_sync.tick(glasslet_shell::time::now_ms(), false);
+                // A sign-in's or sign-out's end, for when Settings is closed.
+                let news = app.borrow_mut().settings_sync.panel.take_news(glasslet_clock_core::i18n::lang());
+                if let Some((bad, words)) = news {
+                    app.borrow_mut().toast(&words, i32::from(bad), "");
+                }
                 if changed {
                     menus::refresh_settings(&app);
                 }

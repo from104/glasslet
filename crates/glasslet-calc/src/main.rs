@@ -3269,6 +3269,10 @@ fn run(ui: AppWindow) -> Result<(), slint::PlatformError> {
         let weak = ui.as_weak();
         move || {
             let changed = app.borrow_mut().settings_sync.tick(glasslet_shell::time::now_ms(), false);
+            // A sign-in's or sign-out's end, for when Settings is closed.
+            if let Some((bad, words)) = app.borrow_mut().settings_sync.panel.take_news(i18n::lang()) {
+                toast(i32::from(bad), &words, "");
+            }
             if changed && let Some(ui) = weak.upgrade() {
                 refresh(&ui, &app.borrow(), None, None);
             }

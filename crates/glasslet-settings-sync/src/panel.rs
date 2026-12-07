@@ -138,13 +138,15 @@ pub struct Panel {
     /// Sign-ins that went well so far: an app's own sync that lost the
     /// sign-in starts again when this moves.
     pub sign_ins: u32,
+    /// What the last sign-in or sign-out did, for one toast ([`Panel::take_news`]).
+    news: Option<Done>,
     sign_in: SignIn,
     sign_out: SignOut,
 }
 
 impl Panel {
     pub fn new(paths: Option<Paths>) -> Panel {
-        let mut p = Panel { paths, stamp: None, config: Config::default(), client: false, job: None, armed_until: 0, problem: String::new(), sign_ins: 0, sign_in: account::sign_in_until, sign_out: sign_out_all };
+        let mut p = Panel { paths, stamp: None, config: Config::default(), client: false, job: None, armed_until: 0, problem: String::new(), sign_ins: 0, news: None, sign_in: account::sign_in_until, sign_out: sign_out_all };
         p.look();
         p
     }
@@ -218,12 +220,14 @@ impl Panel {
             if matches!(d, Done::SignedIn(Ok(_))) {
                 self.sign_ins += 1;
             }
-            self.problem = match d {
+            self.problem = match &d {
                 Done::SignedIn(Err(e)) if e.contains("cancelled") => String::new(),
                 Done::SignedIn(Err(e)) => format!("in:{e}"),
                 Done::SignedOut(Err(e)) => format!("out:{e}"),
                 _ => String::new(),
             };
+            let cancelled = matches!(&d, Done::SignedIn(Err(e)) if e.contains("cancelled"));
+            self.news = (!cancelled).then_some(d);
             // Force a read: the thread wrote sync.json.
             self.stamp = None;
         }
@@ -232,6 +236,23 @@ impl Panel {
             changed = true;
         }
         self.look() || changed
+    }
+
+    /// sync.json's time as last read: it moves when anyone signs in again
+    /// (an app's own sync paused for a stopped sign-in tries again then).
+    pub fn config_time(&self) -> Option<SystemTime> {
+        self.stamp.flatten()
+    }
+
+    /// The last sign-in's or sign-out's words for a toast, once:
+    /// `(a problem, words)`. None for a cancel.
+    pub fn take_news(&mut self, lang: &str) -> Option<(bool, String)> {
+        Some(match self.news.take()? {
+            Done::SignedIn(Ok(email)) => (false, wf(lang, "Google Drive sync is on ({})", &email)),
+            Done::SignedIn(Err(e)) => (true, wf(lang, "Google sign-in failed: {}", &e)),
+            Done::SignedOut(Ok(())) => (false, word(lang, "Signed out of Google on this PC. Nothing was deleted.")),
+            Done::SignedOut(Err(e)) => (true, wf(lang, "Could not sign out: {}", &e)),
+        })
     }
 
     /// Stops a sign-in waiting for the browser (Esc, quitting). False when none waits.
@@ -412,17 +433,19 @@ pub fn sign_out_all(p: &Paths) -> Result<(), String> {
     Ok(())
 }
 
-/// Each part's sync state (as `glasslet-memo-sync`'s and `glasslet-todo-sync`'s
-/// own sign-outs clear it): the settings' base, Memo's state file, and
-/// Todo's documents (its account and folder are kept: a sign-in as someone
-/// else is still asked about).
+/// Each part's sync state, as `glasslet-cli sync off` clears it: the
+/// settings' base, Memo's state file, and Todo's documents as
+/// `glasslet_todo_sync::service::clear` does (its account and folder are
+/// kept: a sign-in as someone else is still asked about). Done by file here
+/// so Calc and Clock need not carry the Todo sync engine; the test checks it
+/// against Todo's own `State`.
 pub fn forget_parts(p: &Paths) {
     crate::clear_state(p);
     let _ = std::fs::remove_file(p.state("memo").join("sync-google.json"));
     let todo = p.state("todo");
     let _ = std::fs::remove_dir_all(todo.join("sync-base"));
     let _ = std::fs::remove_dir_all(todo.join("sync-base-prev"));
-    let file = todo.join("state.json");
+    let file = todo.join(TODO_STATE);
     if let Some(serde_json::Value::Object(o)) = std::fs::read_to_string(&file).ok().and_then(|t| serde_json::from_str(&t).ok()) {
         let mut keep = serde_json::Map::new();
         keep.insert("v".into(), 1.into());
@@ -434,6 +457,9 @@ pub fn forget_parts(p: &Paths) {
         let _ = glasslet_shell::paths::write_atomic(&file, &(serde_json::Value::Object(keep).to_string() + "\n"));
     }
 }
+
+/// Todo's sync state file (`glasslet_todo_sync::state::FILE`).
+const TODO_STATE: &str = "sync-drive.json";
 
 /// A Google OAuth client: the Suite's file or the built-in one (`Some(None)`),
 /// else the newest `client_secret_*.json` in Downloads (a desktop's first
@@ -495,6 +521,8 @@ const WORDS: &[(&str, &str)] = &[
     ("Synced {}", "{} 동기화함"),
     ("Google sign-in failed: {}", "구글 로그인 실패: {}"),
     ("Could not sign out: {}", "로그아웃하지 못했어요: {}"),
+    ("Google Drive sync is on ({})", "구글 드라이브 동기화를 켰어요 ({})"),
+    ("Signed out of Google on this PC. Nothing was deleted.", "이 PC에서 구글 로그아웃했어요. 지운 것은 없어요."),
     ("just now", "방금"),
     ("{} min ago", "{}분 전"),
     ("{} h ago", "{}시간 전"),
@@ -608,6 +636,8 @@ mod tests {
         assert_eq!(a.press("sync-account", 2_000 + ARM_MS, &cx()), Pressed::Started);
         settle(&mut a);
         assert!(!a.signed_in());
+        assert_eq!(a.take_news("en"), Some((false, "Signed out of Google on this PC. Nothing was deleted.".into())));
+        assert_eq!(a.take_news("en"), None, "told once");
     }
 
     #[test]
@@ -622,6 +652,7 @@ mod tests {
         assert_eq!(a.press("sync-account", 0, &cx()), Pressed::Cancelled);
         settle(&mut a);
         assert!(a.problem.is_empty(), "a cancel is no error");
+        assert_eq!(a.take_news("en"), None, "nor a toast");
         assert!(!a.signed_in());
     }
 
@@ -696,17 +727,21 @@ mod tests {
     }
 
     #[test]
-    fn forgetting_parts_keeps_todos_account() {
+    fn forgetting_parts_clears_todo_like_its_own_clear() {
+        use glasslet_todo_sync::state::{DocState, FILE};
+        assert_eq!(FILE, TODO_STATE);
         let p = scratch("forget");
         let todo = p.state("todo");
         std::fs::create_dir_all(todo.join("sync-base")).unwrap();
-        std::fs::write(todo.join("state.json"), r#"{"v":1,"root":"/r","account":"a@b","docs":{"x":{}},"last_ok":5}"#).unwrap();
+        let mut st = glasslet_todo_sync::State { root: "/r".into(), account: "a@b".into(), last_ok: 5, aside: 3, frozen: vec!["x".into()], ..Default::default() };
+        st.docs.insert("x".into(), DocState { id: "1".into(), ..Default::default() });
+        st.save(&todo).unwrap();
         std::fs::create_dir_all(p.state("memo")).unwrap();
         std::fs::write(p.state("memo").join("sync-google.json"), "{}").unwrap();
         forget_parts(&p);
-        let v: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(todo.join("state.json")).unwrap()).unwrap();
-        assert_eq!(v["account"], "a@b");
-        assert!(v.get("docs").is_none() && v.get("last_ok").is_none());
+        let st = glasslet_todo_sync::State::load(&todo);
+        assert_eq!((st.root.as_str(), st.account.as_str()), ("/r", "a@b"));
+        assert!(st.docs.is_empty() && st.last_ok == 0 && st.aside == 0 && st.frozen.is_empty());
         assert!(!todo.join("sync-base").exists());
         assert!(!p.state("memo").join("sync-google.json").exists());
     }

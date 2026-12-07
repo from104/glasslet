@@ -143,6 +143,11 @@ pub fn tick(app: &Shared) {
     let now = now_ms();
     // Day's calendars use their own lock: no need to wait for them.
     let shown_changed = app.borrow_mut().settings_sync.tick(now, false);
+    // A sign-in's or sign-out's end, for when Settings is closed.
+    let news = app.borrow_mut().settings_sync.panel.take_news(crate::i18n::lang());
+    if let Some((bad, words)) = news {
+        app.borrow_mut().toast(&words, i32::from(bad), "");
+    }
     if shown_changed {
         show(app);
         if app.borrow().ui.get_page() == "settings" {

@@ -1798,6 +1798,7 @@ dependencies = [
  "glasslet-drive",
  "glasslet-google",
  "glasslet-shell",
+ "glasslet-todo-sync",
  "serde_json",
 ]
 

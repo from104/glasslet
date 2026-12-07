@@ -130,7 +130,8 @@ pub fn settings_rows(app: &Shared) {
         }
     }
     rows.extend(ss.tail(lang).into_iter().map(sync_row));
-    if !crate::platform::MOBILE && sy.google {
+    // Kept values stay reachable after signing out.
+    if !crate::platform::MOBILE {
         let wide = |id: &str, label: String| SettingRow { id: id.into(), label: label.into(), kind: 6, on: false, value: SharedString::new(), options: Default::default(), index: 0, enabled: true };
         rows.push(wide("sync-kept", tf("Open kept values ({})", &[&sy.aside.to_string()])));
     }

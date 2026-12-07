@@ -41,8 +41,8 @@ pub struct Sync {
     /// The sign-in stopped working: paused until signing in again.
     pub auth: bool,
     pub last_ok: i64,
-    /// The shared panel's sign-ins already acted on.
-    sign_ins: u32,
+    /// sync.json's time last acted on (a new sign-in anywhere moves it).
+    seen_cfg: Option<std::time::SystemTime>,
     /// A folder picker is open.
     folder_rx: Option<Receiver<Option<PathBuf>>>,
     /// Waits for a folder move's copy.
@@ -75,12 +75,21 @@ impl Sync {
 fn take_panel(a: &mut crate::App) {
     let c = a.settings_sync.panel.config.clone();
     take_config(&mut a.sync, &c);
-    let n = a.settings_sync.panel.sign_ins;
-    if n != a.sync.sign_ins {
-        a.sync.sign_ins = n;
-        a.sync.auth = false;
-        a.sync.error.clear();
-        a.sync.next = 0;
+    // sync.json changed (here, another app or the CLI): a sync paused for a
+    // stopped sign-in tries again, as the settings sync does (auto.rs).
+    let t = a.settings_sync.panel.config_time();
+    if t != a.sync.seen_cfg {
+        let first = a.sync.seen_cfg.is_none();
+        a.sync.seen_cfg = t;
+        if !first && a.sync.auth {
+            a.sync.auth = false;
+            a.sync.error.clear();
+            a.sync.next = 0;
+        }
+    }
+    // A sign-in's or sign-out's end, for when Settings is closed.
+    if let Some((bad, words)) = a.settings_sync.panel.take_news(glasslet_memo_core::i18n::lang()) {
+        a.toast(&words, i32::from(bad), "");
     }
 }
 

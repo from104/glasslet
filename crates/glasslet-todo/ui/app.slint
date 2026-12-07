@@ -519,7 +519,7 @@ export component TodoWindow inherits Window {
                 // Keys a pop-up or confirm did not take stop here (never Delete or Space behind it).
                 if (self.covered && e.text != Key.Tab && e.text != Key.Backtab) { return accept; }
                 if (e.text == Key.F1) { return root.key("help") ? accept : reject; }
-                if (e.text == Key.F11 && !root.touch) { root.header("fullscreen"); return accept; }
+                if (!root.touch && e.text == Key.F11) { root.header("fullscreen"); return accept; }
                 if (e.text == Key.F5) { return root.key("sync") ? accept : reject; }
                 if (e.modifiers.control) {
                     if (e.text.to-lowercase() == "z") { return root.key("undo") ? accept : reject; }
@@ -1316,7 +1316,7 @@ export component TodoWindow inherits Window {
                         }
                         if !root.mobile: HorizontalLayout {
                             alignment: start;
-                            SheetButton { text: @tr("To the trash") + " (Del)"; danger: true; accent: root.tint.accent; clicked => { root.detail-act("delete"); } }
+                            SheetButton { text: @tr("To the trash") + (root.touch ? "" : " (Del)"); danger: true; accent: root.tint.accent; clicked => { root.detail-act("delete"); } }
                         }
                     }
                 }

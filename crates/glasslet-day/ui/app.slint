@@ -129,7 +129,8 @@ component DaySide inherits Rectangle {
             HorizontalLayout {
                 alignment: center;
                 MiniMonth {
-                    cell: root.touch ? 36px : 28px;
+                    // A finger's day on a touch screen, as the panel allows.
+                    cell: root.touch ? min(40px, floor((root.width - 12px) / 7px) * 1px) : 28px;
                     cells: root.mini-cells;
                     title: root.mini-title;
                     weekdays: root.weekdays;
@@ -198,7 +199,8 @@ export component DayWindow inherits Window {
     out property <bool> side-fits: !root.mobile && root.width >= 880px;
     out property <bool> panel-mode: !root.side-fits;
     // The side bar's room beside the views (0 when it is a panel or a page covers).
-    property <length> side-room: root.side-fits && !root.on-page ? 236px : 0px;
+    // A touch tablet's side bar is wider: its small month has finger-sized days.
+    property <length> side-room: root.side-fits && !root.on-page ? (root.touch ? 300px : 236px) : 0px;
     changed side-fits => { root.cals-open = false; }
     in property <[DateCell]> mini-cells;
     in property <string> mini-title;
@@ -948,9 +950,11 @@ export component DayWindow inherits Window {
                     clip: true;
                     DaySide {
                         x: 0;
-                        width: 228px;
+                        width: root.touch ? 292px : 228px;
                         opacity: root.side-room > 0 ? 1 : 0;
                         animate opacity { duration: Motion.pop; }
+                        // Shut, it takes no keys and says nothing (agy).
+                        visible: self.opacity > 0.01;
                         accent: root.tint.accent;
                         touch: root.touch;
                         cal-rows: root.cal-rows;
@@ -970,20 +974,16 @@ export component DayWindow inherits Window {
                     }
                 }
                 // The views and pages. Phone: a sideways swipe on the month or
-                // the hours goes to the next or previous period; the view
-                // follows the finger a little. In the schedule (no periods to
-                // swipe) a swipe to the right opens the side panel (§H).
+                // the hours goes to the next or previous period, and does
+                // nothing else (기현님, 2026-12-08: no swipe for the side
+                // panel); the view follows the finger a little.
                 view-swipe := SwipeGestureHandler {
-                    property <bool> list-swipe: root.view == "list";
-                    enabled: root.touch && root.page == "" && !root.moving && !root.sheet-open && !root.cals-open && (!self.list-swipe || root.panel-mode);
-                    handle-swipe-left: !self.list-swipe;
+                    enabled: root.touch && root.page == "" && root.view != "list" && !root.moving && !root.sheet-open && !root.cals-open;
+                    handle-swipe-left: true;
                     handle-swipe-right: true;
-                    out property <length> drag: self.list-swipe ? 0px : max(-self.width, min(self.width, self.current-position.x - self.pressed-position.x));
+                    out property <length> drag: max(-self.width, min(self.width, self.current-position.x - self.pressed-position.x));
                     swiped => {
-                        let dx = self.current-position.x - self.pressed-position.x;
-                        if (self.list-swipe) {
-                            if (dx > 48px) { root.panel-toggle(); }
-                        } else if (Math.abs(self.drag) > self.width * 0.18) {
+                        if (Math.abs(self.drag) > self.width * 0.18) {
                             root.dismiss-popups();
                             root.header(self.drag < 0 ? "next" : "prev");
                         }
@@ -1446,15 +1446,11 @@ export component DayWindow inherits Window {
             }
 
             // The side panel (narrow window, phone): it slides in from the
-            // left over a dim; a press on the dim or a swipe to the left
-            // closes it (GCAL-PARITY §H, TODO-DESIGN §25.4).
+            // left over a dim; a press on the dim closes it (GCAL-PARITY §H).
             // A window's panel opens under the ‹ row, so ‹ stays in sight (lit).
-            panel-swipe := SwipeGestureHandler {
+            Rectangle {
                 y: root.mobile ? 0px : root.touch ? 92px : 78px;
                 height: parent.height - self.y;
-                enabled: root.touch && root.panel-mode && root.cals-open;
-                handle-swipe-left: true;
-                swiped => { if (self.current-position.x - self.pressed-position.x < -48px) { root.cals-open = false; keys.focus(); } }
                 Scrim { shown: root.panel-mode && root.cals-open; clicked => { root.cals-open = false; keys.focus(); } }
                 Rectangle {
                     property <bool> shown: root.panel-mode && root.cals-open && !root.on-page;
@@ -1475,9 +1471,9 @@ export component DayWindow inherits Window {
                     TouchArea {}
                     DaySide {
                         x: 4px;
-                        y: root.mobile ? root.inset-top + 8px : 8px;
+                        y: 8px;
                         width: parent.width - 8px;
-                        height: parent.height - self.y - (root.mobile ? root.inset-bottom : 0px);
+                        height: parent.height - self.y;
                         accent: root.tint.accent;
                         touch: root.touch;
                         cal-rows: root.cal-rows;
@@ -1789,7 +1785,8 @@ export component DayWindow inherits Window {
             if root.menu-open: TouchArea { y: root.mobile ? 0px : 40px; height: parent.height - self.y; clicked => { root.menu-open = false; keys.focus(); } }
             wmenu := WindowMenu {
                 touch: root.touch;
-                top: root.mobile ? root.inset-top + 60px : 40px;
+                // Inside `keys`, which starts under the status bar (agy).
+                top: root.mobile ? 58px : 40px;
                 tint: root.tint;
                 fade: root.fade;
                 open: root.menu-open;

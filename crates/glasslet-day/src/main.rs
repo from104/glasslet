@@ -276,6 +276,7 @@ fn set_cursor(app: &Shared, d: Date) {
         let _ = n;
         view::refresh_header(app);
         view::refresh_grid(app);
+        view::refresh_mini(app);
         return;
     }
     if (d.y, d.m) != month {
@@ -287,6 +288,8 @@ fn set_cursor(app: &Shared, d: Date) {
             view::refresh_day(app);
         }
     }
+    // The side bar's small month follows the picked day (agy).
+    view::refresh_mini(app);
 }
 
 fn step_period(app: &Shared, n: i32) {

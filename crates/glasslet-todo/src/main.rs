@@ -784,7 +784,6 @@ fn go(app: &Shared, to: Where) {
             other => (other, false),
         }
     };
-    app.borrow_mut().board_mode = mode;
     tree_ui::cancel_drag(app);
     tree_ui::flush_inline(app);
     flush_detail(app);
@@ -796,6 +795,7 @@ fn go(app: &Shared, to: Where) {
         a.search = None;
         a.ui.set_searching(false);
         a.at = to;
+        a.board_mode = mode;
         a.linger.clear();
         a.moving = None;
         a.ui.set_moving_text(SharedString::new());
@@ -834,11 +834,12 @@ fn side_pick(app: &Shared, id: &str) {
             }
             a.save_view();
         }
-        let (mode, at_hidden) = {
+        let (mode, at_hidden, all_wide) = {
             let a = app.borrow();
-            (a.board_mode, matches!(&a.at, Where::List(c) if a.hidden.contains(c)))
+            (a.board_mode, matches!(&a.at, Where::List(c) if a.hidden.contains(c)), !a.board_mode && a.at == Where::View(View::All) && a.search.is_none() && a.ui.get_board_fits())
         };
-        if mode && at_hidden {
+        // Also every box was unticked (the grouped list) and one comes back.
+        if (mode && at_hidden) || all_wide {
             // The column the keys were in went: the first one left.
             return go(app, Where::View(View::All));
         }
@@ -1871,9 +1872,13 @@ fn side_chose(app: &Shared, l: &str, choice: &str) {
             if apply(app, vec![Op::ListRemove(l.to_string())], vec![]) {
                 app.borrow_mut().toast(&tf("List {} went to the trash", &[&name]), 2, "undo");
             }
-            let at_it = app.borrow().at == Where::List(l.to_string());
+            let (at_it, mode) = {
+                let a = app.borrow();
+                (a.at == Where::List(l.to_string()), a.board_mode)
+            };
             if at_it {
-                go(app, Where::View(View::Today));
+                // On the board the next ticked list takes the keys.
+                go(app, Where::View(if mode { View::All } else { View::Today }));
             } else {
                 view::refresh(app);
             }
@@ -1902,7 +1907,7 @@ fn start_list_edit(app: &Shared, l: &str) {
     a.side_edit = l.to_string();
     // The views, the LISTS heading, then the lists (as view::side lays them).
     if let Some(i) = a.store.list_index(l) {
-        a.ui.set_side_edit_y(view::SIDE_TOP + view::SIDE_VIEWS as f32 * 32.0 + 26.0 + i as f32 * 32.0);
+        a.ui.set_side_edit_y(view::SIDE_TOP + view::SIDE_VIEWS as f32 * view::SIDE_ROW + 26.0 + i as f32 * view::SIDE_ROW);
     }
     a.ui.set_side_edit_text(name.into());
     a.ui.set_side_edit_id(if l == "+new" { "+new".into() } else { format!("l:{l}").into() });
@@ -2051,6 +2056,13 @@ fn quick_key(app: &Shared, k: &str) {
 
 /// + or N: the quick-add field (a phone: its sheet, Google Tasks').
 fn new_task(app: &Shared) {
+    // A title typed in a row is kept first (its field's blur would take the
+    // keys back from quick add later), and a search ends (its field hides
+    // quick add).
+    tree_ui::flush_inline(app);
+    if app.borrow().search.is_some() {
+        search_end(app);
+    }
     let a = app.borrow();
     // The phone's layout (a wide Android window has the desktop's field).
     if a.ui.get_mobile() {
@@ -2249,7 +2261,15 @@ fn search_end(app: &Shared) {
         a.ui.set_search_text(SharedString::new());
         a.replace_rows.set(true);
     }
-    view::refresh(app);
+    let all_wide = {
+        let a = app.borrow();
+        a.at == Where::View(View::All) && a.ui.get_board_fits()
+    };
+    if all_wide {
+        go(app, Where::View(View::All));
+    } else {
+        view::refresh(app);
+    }
     app.borrow().ui.invoke_focus_keys();
 }
 
@@ -2902,7 +2922,8 @@ fn wire(app: &Shared) {
         let all = {
             let a = app.borrow();
             let fits = a.ui.get_board_fits();
-            (fits && a.at == Where::View(View::All) && a.search.is_none()) || (!fits && a.board_mode)
+            // Not while searching: the search stays (search_end comes back here).
+            a.search.is_none() && ((fits && a.at == Where::View(View::All)) || (!fits && a.board_mode))
         };
         if all {
             return go(&app, Where::View(View::All));
@@ -3282,7 +3303,17 @@ fn start(args: Vec<String>) -> Result<(), slint::PlatformError> {
     });
     look_into(app.borrow().ui.global::<Look>());
 
-    view::refresh(&app);
+    // All tasks saved in a window already wide: the board at once (the
+    // width may not change again to tell on_board_changed).
+    let board_now = {
+        let a = app.borrow();
+        a.at == Where::View(View::All) && a.ui.get_board_fits()
+    };
+    if board_now {
+        go(&app, Where::View(View::All));
+    } else {
+        view::refresh(&app);
+    }
     step_cursor(&app, 1, false);
     let first = args_command(&args);
     // Created where it was (no jump from the system's place); checked

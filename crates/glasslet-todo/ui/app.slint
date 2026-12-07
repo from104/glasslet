@@ -103,6 +103,7 @@ component BoardColumn inherits Rectangle {
         accessible-label: @tr("Add a task") + " · " + root.it.name;
         accessible-action-default => { root.col-act("add"); }
         at := TouchArea { mouse-cursor: pointer; clicked => { root.col-act("add"); } }
+        KeyFocus { radius: 8px; press => { root.col-act("add"); } }
         HorizontalLayout {
             padding-left: 10px;
             spacing: 12px;
@@ -270,7 +271,7 @@ export component TodoWindow inherits Window {
     in property <length> side-band-y;
     // The edited list's row in the side bar (rename puts the field there).
     in property <length> side-edit-y;
-    in property <length> side-band-h: 32px;
+    in property <length> side-band-h: root.touch ? 40px : 32px;
     in-out property <string> side-edit-id;
     in-out property <string> side-edit-text;
     callback side-pick(string);
@@ -891,7 +892,7 @@ export component TodoWindow inherits Window {
                             slist := VerticalLayout {
                                 alignment: start;
                                 for s in root.side-items: Rectangle {
-                                    height: s.kind == 2 ? 26px : s.kind == 3 ? 56px : 32px;
+                                    height: s.kind == 2 ? 26px : s.kind == 3 ? 56px : root.touch ? 40px : 32px;
                                     if s.id != root.side-edit-id: SideItemView {
                                         touch: root.touch;
                                         width: parent.width;

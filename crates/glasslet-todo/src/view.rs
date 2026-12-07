@@ -70,8 +70,11 @@ pub fn chip_text(app: &App, due: &Due, today: Date, late: bool) -> String {
     if late && n >= 2 {
         return match n {
             2..=6 => tf("{} days ago", &[&n.to_string()]),
-            7..=29 => tf("{} weeks ago", &[&(n / 7).to_string()]),
-            30..=364 => tf("{} months ago", &[&(n / 30).to_string()]),
+            7..=13 => t("1 week ago").to_string(),
+            14..=29 => tf("{} weeks ago", &[&(n / 7).to_string()]),
+            30..=59 => t("1 month ago").to_string(),
+            60..=364 => tf("{} months ago", &[&(n / 30).to_string()]),
+            365..=729 => t("1 year ago").to_string(),
             _ => tf("{} years ago", &[&(n / 365).to_string()]),
         };
     }
@@ -311,6 +314,10 @@ pub fn build(app: &mut App) -> Vec<Built> {
             }
             let groups = app.store.view(v, now, app.shared.week_start);
             for g in groups {
+                // All tasks leaves out the unticked lists (side bar boxes).
+                if v == View::All && matches!(&g.head, Head::List(id) if app.hidden.contains(id)) {
+                    continue;
+                }
                 let mut h = plain(1, &format!("h:{:?}", g.head), &head_text(app, &g.head, today));
                 h.row.overdue = g.head == Head::Overdue;
                 out.push(h);
@@ -366,7 +373,7 @@ fn list_built(app: &mut App, id: &str, today: Date, now: i64, out: &mut Vec<Buil
     let lingering: Vec<&str> = app.linger.iter().map(|l| l.id.as_str()).collect();
     let done: Vec<Row> = done.into_iter().filter(|r| app.store.task_of(*r).is_none_or(|t0| !lingering.contains(&t0.id.as_str()))).collect();
     if !done.is_empty() {
-        let mut g = plain(2, &format!("done:{id}"), &tf("Finished {}", &[&done.len().to_string()]));
+        let mut g = plain(2, &format!("done:{id}"), &tf("Finished ({})", &[&done.len().to_string()]));
         g.row.open = open_done;
         g.row.count = done.len() as i32;
         g.row.spoken = format!("{}, {}", g.row.title, if open_done { t("open") } else { t("closed") }).into();
@@ -535,7 +542,13 @@ fn render_board(app: &Shared) {
                     cm.set_row_data(i, c);
                 }
             }
-            None => cm.push(c),
+            None => {
+                // A column back (its box ticked again): where it was scrolled,
+                // as the drop maths remember it.
+                let mut c = c;
+                c.scroll_to = -app.borrow().board.scroll.get(c.id.as_str()).copied().unwrap_or(0.0);
+                cm.push(c)
+            }
         }
     }
     let n = board_lists(&app.borrow()).len();
@@ -600,7 +613,15 @@ pub fn refresh(app: &Shared) {
         if let Where::List(l) = &a.at
             && a.store.list(l).is_none()
         {
-            a.at = Where::View(View::Today);
+            // On the board the first ticked list left takes the keys.
+            let next = if a.board_mode { a.store.lists.iter().find(|e| !a.hidden.contains(&e.list.id)).map(|e| e.list.id.clone()) } else { None };
+            match next {
+                Some(n) => a.at = Where::List(n),
+                None => {
+                    a.at = Where::View(View::Today);
+                    a.board_mode = false;
+                }
+            }
             a.save_view();
         }
         // The task in the panel went: no ghost panel whose buttons all fail.
@@ -811,6 +832,8 @@ pub fn keep_in_view(app: &Shared) {
 pub const SIDE_VIEWS: usize = 6;
 /// The Create button above them (Google Tasks' "만들기").
 pub const SIDE_TOP: f32 = 56.0;
+/// A view's or list's row: taller for a finger (parts.slint SideItemView).
+pub const SIDE_ROW: f32 = if crate::platform::MOBILE { 40.0 } else { 32.0 };
 
 pub fn side(app: &Shared) {
     let a = app.borrow();
@@ -855,7 +878,7 @@ pub fn side(app: &Shared) {
         let h = match it.kind {
             2 => 26.0,
             3 => SIDE_TOP,
-            _ => 32.0,
+            _ => SIDE_ROW,
         };
         if it.id == cur.as_str() {
             band = y;

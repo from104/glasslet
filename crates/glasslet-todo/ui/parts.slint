@@ -182,9 +182,6 @@ export component SideItemView inherits Rectangle {
         drop-shadow-blur: 6px;
         drop-shadow-offset-y: 2px;
         drop-shadow-color: Look.fg.with-alpha(0.18);
-        accessible-role: button;
-        accessible-label: root.it.label;
-        accessible-action-default => { root.pick(); }
         cr := HorizontalLayout {
             padding-left: 14px;
             padding-right: 20px;
@@ -193,6 +190,7 @@ export component SideItemView inherits Rectangle {
             Text { text: root.it.label; font-size: 14px; font-weight: 600; color: Look.fg; vertical-alignment: center; }
         }
         ca := TouchArea { mouse-cursor: pointer; clicked => { root.pick(); } }
+        KeyFocus { radius: 14px; press => { root.pick(); } }
     }
     if it.kind != 2 && it.kind != 3: Text {
         x: 34px;
@@ -229,8 +227,8 @@ export component SideItemView inherits Rectangle {
     }
     // The box in the list's colour; its own target, over the row's.
     if it.kind == 1 && it.boxed: Rectangle {
-        x: 6px;
-        width: 22px;
+        x: root.touch ? 0px : 6px;
+        width: root.touch ? 34px : 22px;
         height: parent.height;
         accessible-role: checkbox;
         accessible-checked: root.it.checked;
@@ -249,6 +247,7 @@ export component SideItemView inherits Rectangle {
             Icon { x: 1px; y: 1px; width: 14px; height: 14px; d: Icons.check; fill: Look.on-solid; opacity: root.it.checked ? 1 : 0; animate opacity { duration: Motion.press; } }
         }
         TouchArea { mouse-cursor: pointer; clicked => { root.tick(); } }
+        KeyFocus { radius: 4px; press => { root.tick(); } }
     }
     Timer {
         interval: 600ms;
@@ -504,7 +503,7 @@ export component TaskRowView inherits Rectangle {
                         root.drag(self.px - self.px0, self.py - self.py0, 2);
                         root.drag-dx = 0;
                         root.drag-dy = 0;
-                    } else if (!self.ctl && root.r.kind == 0 && !root.r.done && self.mouse-x >= title.x && self.mouse-x <= title.x + min(title.width, title.preferred-width) + 8px) {
+                    } else if (!self.ctl && root.r.kind == 0 && !root.r.done && self.mouse-x >= title.x && self.mouse-x <= title.x + min(title.width, title.preferred-width) + 8px && self.mouse-y >= title.y - 2px && self.mouse-y <= title.y + title.height + 2px) {
                         // A click on the title edits it in place (Google Tasks).
                         root.act("rename");
                     }
@@ -610,7 +609,8 @@ export component TaskRowView inherits Rectangle {
                 accept
             }
             field := TextInput {
-                y: (parent.height - 20px) / 2;
+                // On the title line (a taller row's notes stay below).
+                y: title.y + (title.height - 20px) / 2;
                 height: 20px;
                 // Set once: a row redrawn while typing never puts the old title back.
                 init => { self.text = root.r.title; }

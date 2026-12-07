@@ -698,7 +698,10 @@ export component PopupMenu inherits Rectangle {
         if (n == 0) { return; }
         let from = root.hi < 0 ? (d > 0 ? -1 : n) : root.hi;
         let i = Math.mod(from + d + n, n);
-        root.hi = root.items[i].separator || root.items[i].heading ? Math.mod(i + d + n, n) : i;
+        // Past separators and headings, however many in a row.
+        let j1 = root.items[i].separator || root.items[i].heading ? Math.mod(i + d + n, n) : i;
+        let j2 = root.items[j1].separator || root.items[j1].heading ? Math.mod(j1 + d + n, n) : j1;
+        root.hi = root.items[j2].separator || root.items[j2].heading ? Math.mod(j2 + d + n, n) : j2;
     }
 
     x: min(max(8px, at-x - self.width), area-width - self.width - 8px);
@@ -740,7 +743,7 @@ export component PopupMenu inherits Rectangle {
         accessible-role: list;
         for it[i] in items: VerticalLayout {
             if it.separator: Rectangle { height: 9px; Rectangle { y: 4px; height: 1px; background: Look.fg.with-alpha(0.149); } }
-            if it.heading: Text { text: it.label; height: 28px; vertical-alignment: center; x: 10px; width: parent.width - 20px; color: Look.fg.with-alpha(0.6); font-size: 12px; font-weight: 600; overflow: elide; accessible-role: text; }
+            if it.heading: Rectangle { height: 28px; Text { x: 10px; width: parent.width - 20px; height: parent.height; text: it.label; vertical-alignment: center; color: Look.fg.with-alpha(0.6); font-size: 12px; font-weight: 600; overflow: elide; accessible-role: text; } }
             if !it.separator && !it.heading: Rectangle {
                 height: it.caption != "" ? (root.touch ? 56px : 46px) : root.touch ? 48px : 34px;
                 border-radius: 6px;

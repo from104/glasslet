@@ -31,7 +31,7 @@ Today	오늘
 Upcoming	예정
 Overdue	지난 마감
 Finished	완료
-Finished {}	완료됨({}개)
+Finished {}	완료 {}
 LISTS	목록
 List	목록
 List name	목록 이름
@@ -318,3 +318,7 @@ As I ordered	내가 정렬한 대로
 Rename list	목록 이름 변경
 Delete list	목록 삭제
 Delete all completed tasks	완료된 할 일 모두 삭제
+Finished ({})	완료됨({}개)
+1 week ago	1주 전
+1 month ago	1개월 전
+1 year ago	1년 전

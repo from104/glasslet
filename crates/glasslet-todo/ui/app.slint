@@ -652,15 +652,6 @@ export component TodoWindow inherits Window {
                         }
                         Icon { x: 3px; y: 3px; width: 18px; height: 18px; d: root.on-page ? Icons.back : Icons.menu; fill: Look.fg.with-alpha(0.902); }
                     }
-                    // Desktop: ≡ stays at the left end, the panel's ‹ after it (기현님).
-                    if root.panel-mode && !root.on-page: WindowButton {
-                        touch: root.touch;
-                        spoken: @tr("Lists and filters") + " (L)";
-                        lit: root.panel-open;
-                        accent: root.tint.accent;
-                        clicked => { root.close-dialogs(); root.panel-toggle(); }
-                        Icon { x: 3px; y: 3px; width: 18px; height: 18px; d: Icons.chevron-left; fill: Look.fg.with-alpha(0.902); }
-                    }
                     Rectangle {
                         horizontal-stretch: 1;
                         MoveHandle { fixed: root.fullscreen || root.touch; window-width: root.width; window-height: root.height; double-clicked => { if (!root.touch) { root.header("fullscreen"); } } press-down => { if (!root.close-popups() && root.detail-open && !root.wide) { root.detail-act("close"); } } move-by(dx, dy, first) => { root.move-by(dx, dy, first); } }
@@ -871,6 +862,20 @@ export component TodoWindow inherits Window {
                     main := VerticalLayout {
                         horizontal-stretch: 1;
                         spacing: 4px;
+                        // Desktop narrow: ≡ is the title bar's, so the panel's ‹ sits
+                        // under it, at the list's top left (기현님, §25.4).
+                        if root.panel-mode && !root.mobile: HorizontalLayout {
+                            height: root.touch ? 40px : 28px;
+                            alignment: start;
+                            WindowButton {
+                                touch: root.touch;
+                                spoken: @tr("Lists and filters") + " (L)";
+                                lit: root.panel-open;
+                                accent: root.tint.accent;
+                                clicked => { root.close-dialogs(); root.panel-toggle(); }
+                                Icon { x: 3px; y: 3px; width: 18px; height: 18px; d: Icons.chevron-left; fill: Look.fg.with-alpha(0.902); }
+                            }
+                        }
                         // Search (and quick add only when something fills it, such as
                         // `glasslet-cli todo add --open`). New tasks are rows in their
                         // list, as Google Tasks (Create, Add a task, N); a phone adds

@@ -122,6 +122,10 @@ pub struct App {
     /// All tasks as a board (Google Tasks): `at` is the column the keys
     /// act in, the side bar shows All tasks.
     pub board_mode: bool,
+    /// The filter the board's columns show (All: every task).
+    pub filter: View,
+    /// The task ids that filter (or a search on the board) keeps.
+    pub filter_ids: Option<std::collections::HashSet<String>>,
     /// Lists All tasks leaves out (unticked in the side bar).
     pub hidden: Vec<String>,
     /// The task whose title is edited in its row (Enter, F2, a click).
@@ -191,7 +195,7 @@ impl App {
 
     pub fn save_view(&self) {
         let at = match &self.at {
-            _ if self.board_mode => "v:all".to_string(),
+            _ if self.board_mode => format!("v:{}", view_word(self.filter)),
             Where::View(v) => format!("v:{}", view_word(*v)),
             Where::List(l) => format!("l:{l}"),
         };
@@ -771,17 +775,18 @@ fn step_cursor(app: &Shared, n: i32, extend: bool) -> bool {
 }
 
 fn go(app: &Shared, to: Where) {
-    // All tasks in a wide window is the board of the ticked lists (Google
-    // Tasks); a list picked alone is that list alone.
-    let (to, mode) = {
+    // A filter in a wide window is the board of the ticked lists, each
+    // column filtered (filters and lists at once); a list picked alone is
+    // that list alone.
+    let (to, mode, filter) = {
         let a = app.borrow();
         match to {
-            Where::View(View::All) if a.ui.get_board_fits() => match a.store.lists.iter().find(|e| !a.hidden.contains(&e.list.id)) {
-                Some(e) => (Where::List(e.list.id.clone()), true),
+            Where::View(v) if a.ui.get_board_fits() => match a.store.lists.iter().find(|e| !a.hidden.contains(&e.list.id)) {
+                Some(e) => (Where::List(e.list.id.clone()), true, v),
                 // Every box unticked: the grouped list of them all.
-                None => (to, false),
+                None => (to, false, v),
             },
-            other => (other, false),
+            other => (other, false, View::All),
         }
     };
     tree_ui::cancel_drag(app);
@@ -796,6 +801,7 @@ fn go(app: &Shared, to: Where) {
         a.ui.set_searching(false);
         a.at = to;
         a.board_mode = mode;
+        a.filter = filter;
         a.linger.clear();
         a.moving = None;
         a.ui.set_moving_text(SharedString::new());
@@ -839,12 +845,16 @@ fn side_pick(app: &Shared, id: &str) {
         }
         let (mode, at_hidden, all_wide) = {
             let a = app.borrow();
-            (a.board_mode, matches!(&a.at, Where::List(c) if a.hidden.contains(c)), !a.board_mode && a.at == Where::View(View::All) && a.search.is_none() && a.ui.get_board_fits())
+            (a.board_mode, matches!(&a.at, Where::List(c) if a.hidden.contains(c)), if !a.board_mode && a.search.is_none() && a.ui.get_board_fits() { if let Where::View(v) = a.at { Some(v) } else { None } } else { None })
         };
         // Also every box was unticked (the grouped list) and one comes back.
-        if (mode && at_hidden) || all_wide {
+        if let Some(v) = all_wide {
+            return go(app, Where::View(v));
+        }
+        if mode && at_hidden {
             // The column the keys were in went: the first one left.
-            return go(app, Where::View(View::All));
+            let f = app.borrow().filter;
+            return go(app, Where::View(f));
         }
         view::refresh(app);
         return;
@@ -1875,13 +1885,13 @@ fn side_chose(app: &Shared, l: &str, choice: &str) {
             if apply(app, vec![Op::ListRemove(l.to_string())], vec![]) {
                 app.borrow_mut().toast(&tf("List {} went to the trash", &[&name]), 2, "undo");
             }
-            let (at_it, mode) = {
+            let (at_it, mode, f) = {
                 let a = app.borrow();
-                (a.at == Where::List(l.to_string()), a.board_mode)
+                (a.at == Where::List(l.to_string()), a.board_mode, a.filter)
             };
             if at_it {
                 // On the board the next ticked list takes the keys.
-                go(app, Where::View(if mode { View::All } else { View::Today }));
+                go(app, Where::View(if mode { f } else { View::Today }));
             } else {
                 view::refresh(app);
             }
@@ -2278,10 +2288,13 @@ fn search_end(app: &Shared) {
     }
     let all_wide = {
         let a = app.borrow();
-        a.at == Where::View(View::All) && a.ui.get_board_fits()
+        match a.at {
+            Where::View(v) if a.ui.get_board_fits() => Some(v),
+            _ => None,
+        }
     };
-    if all_wide {
-        go(app, Where::View(View::All));
+    if let Some(v) = all_wide {
+        go(app, Where::View(v));
     } else {
         view::refresh(app);
     }
@@ -2936,10 +2949,15 @@ fn wire(app: &Shared) {
             let a = app.borrow();
             let fits = a.ui.get_board_fits();
             // Not while searching: the search stays (search_end comes back here).
-            a.search.is_none() && ((fits && a.at == Where::View(View::All)) || (!fits && a.board_mode))
+            match a.at {
+                _ if a.search.is_some() => None,
+                Where::View(v) if fits => Some(v),
+                _ if !fits && a.board_mode => Some(a.filter),
+                _ => None,
+            }
         };
-        if all {
-            return go(&app, Where::View(View::All));
+        if let Some(v) = all {
+            return go(&app, Where::View(v));
         }
         tree_ui::cancel_drag(&app);
         tree_ui::flush_inline(&app);
@@ -3232,6 +3250,8 @@ fn start(args: Vec<String>) -> Result<(), slint::PlatformError> {
             done_open: vs.done_open,
             sort: vs.sort,
             board_mode: false,
+            filter: View::All,
+            filter_ids: None,
             hidden: vs.hidden,
             edit: None,
             draft: None,
@@ -3320,10 +3340,13 @@ fn start(args: Vec<String>) -> Result<(), slint::PlatformError> {
     // width may not change again to tell on_board_changed).
     let board_now = {
         let a = app.borrow();
-        a.at == Where::View(View::All) && a.ui.get_board_fits()
+        match a.at {
+            Where::View(v) if a.ui.get_board_fits() => Some(v),
+            _ => None,
+        }
     };
-    if board_now {
-        go(&app, Where::View(View::All));
+    if let Some(v) = board_now {
+        go(&app, Where::View(v));
     } else {
         view::refresh(&app);
     }

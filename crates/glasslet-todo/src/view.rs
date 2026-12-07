@@ -290,8 +290,10 @@ pub fn build(app: &mut App) -> Vec<Built> {
             (c.file.display().to_string(), tf("{}: a sync conflict copy waits (this list shows this PC's version)", &[&name]))
         })
         .collect();
-    if let Some(q) = app.search.clone() {
-        let hits = app.store.search_in(&q, now, &mut app.search_index);
+    // The board filters its columns (filters and lists at once, §24.3).
+    app.filter_ids = filter_ids(app, now);
+    if let Some(q) = app.search.clone().filter(|_| !board_filters(app)) {
+        let hits: Vec<_> = app.store.search_in(&q, now, &mut app.search_index).into_iter().filter(|h| !app.hidden.contains(&app.store.lists[h.row.list].list.id)).collect();
         let mut done_head = false;
         for h in hits.iter() {
             if h.done && !done_head {
@@ -313,9 +315,10 @@ pub fn build(app: &mut App) -> Vec<Built> {
                 app.store.load_done();
             }
             let groups = app.store.view(v, now, app.shared.week_start);
-            for g in groups {
-                // All tasks leaves out the unticked lists (side bar boxes).
-                if v == View::All && matches!(&g.head, Head::List(id) if app.hidden.contains(id)) {
+            for mut g in groups {
+                // Every view leaves out the unticked lists (side bar boxes).
+                g.rows.retain(|r| !app.hidden.contains(&app.store.lists[r.list].list.id));
+                if g.rows.is_empty() {
                     continue;
                 }
                 let mut h = plain(1, &format!("h:{:?}", g.head), &head_text(app, &g.head, today));
@@ -364,6 +367,27 @@ fn list_built(app: &mut App, id: &str, today: Date, now: i64, out: &mut Vec<Buil
     app.store.ensure_done_of(id);
     let (open, done) = app.store.list_rows(id);
     let sort = app.sort.get(id).and_then(|s| Sort::parse(s)).unwrap_or_default();
+    // A filter on the board: only the matching tasks (and the parents of
+    // matching subtasks); the finished group only for Done or a search.
+    let (open, done, open_done) = match &app.filter_ids {
+        None => (open, done, open_done),
+        Some(ids) => {
+            let keep = |rows: Vec<Row>| -> Vec<Row> {
+                let mut want: std::collections::HashSet<String> = std::collections::HashSet::new();
+                for r in &rows {
+                    let Some(t0) = app.store.task_of(*r) else { continue };
+                    if ids.contains(&t0.id) {
+                        want.insert(t0.id.clone());
+                        if let Some(p) = &t0.parent {
+                            want.insert(p.clone());
+                        }
+                    }
+                }
+                rows.into_iter().filter(|r| app.store.task_of(*r).is_some_and(|t0| want.contains(&t0.id))).collect()
+            };
+            (keep(open), keep(done), true)
+        }
+    };
     for x in app.store.tree(&open, sort) {
         if let Some(mut b) = row_built(app, x.row, today, now) {
             b.row.indent = x.sub;
@@ -419,7 +443,32 @@ pub fn current_list(a: &App) -> Option<&str> {
 }
 
 fn board_wanted(a: &App) -> bool {
-    a.board_mode && a.ui.get_board_fits() && matches!(a.at, Where::List(_)) && a.search.is_none()
+    a.board_mode && a.ui.get_board_fits() && matches!(a.at, Where::List(_))
+}
+
+/// The board shows a filter or a search inside its columns.
+fn board_filters(a: &App) -> bool {
+    board_wanted(a)
+}
+
+/// The tasks the board's filter keeps (None: every task). A search typed
+/// on the board filters it the same way.
+fn filter_ids(app: &mut App, now: i64) -> Option<std::collections::HashSet<String>> {
+    if !board_filters(app) {
+        return None;
+    }
+    let rows: Vec<Row> = match app.search.clone() {
+        Some(q) if !q.trim().is_empty() => app.store.search_in(&q, now, &mut app.search_index).into_iter().map(|h| h.row).collect(),
+        Some(_) => return None,
+        None if app.filter == View::All => return None,
+        None => {
+            if app.filter == View::Done {
+                app.store.load_done();
+            }
+            app.store.view(app.filter, now, app.shared.week_start).into_iter().flat_map(|g| g.rows).collect()
+        }
+    };
+    Some(rows.into_iter().filter_map(|r| app.store.task_of(r).map(|t0| t0.id.clone())).collect())
 }
 
 /// The board's columns: the lists ticked in the side bar, in their order
@@ -593,6 +642,9 @@ pub fn board_show_current(app: &Shared) {
 }
 
 pub fn empty_text(app: &App) -> String {
+    if app.filter_ids.is_some() && app.search.is_none() {
+        return t("No task matches this filter").into();
+    }
     if app.search.is_some() {
         return t("No task matches. Words: @list #tag ! done overdue").into();
     }
@@ -676,6 +728,7 @@ pub fn refresh(app: &Shared) {
         a.ui.set_empty_text(et.into());
         a.ui.set_show_list(show_list(&a));
         a.ui.set_at_list(matches!(a.at, Where::List(_)));
+        a.ui.set_filtering(a.filter_ids.is_some());
     }
     let was = app.borrow().board.on;
     build_board(app);
@@ -839,14 +892,16 @@ pub const SIDE_ROW: f32 = if crate::platform::MOBILE { 40.0 } else { 32.0 };
 pub fn side(app: &Shared) {
     let a = app.borrow();
     let now = crate::now_ms();
-    let (today_n, overdue_n) = a.store.counts(now);
+    // The views count the ticked lists only (what their filter shows).
+    let n_of = |v: View| -> usize { a.store.view(v, now, a.shared.week_start).iter().flat_map(|g| g.rows.iter()).filter(|r| !a.hidden.contains(&a.store.lists[r.list].list.id)).count() };
+    let (today_n, overdue_n) = (n_of(View::Today), n_of(View::Overdue));
     let counts = glasslet_todo_core::due::open_counts(&a.store);
     let mut items = vec![
         SideItem { id: "create".into(), kind: 3, label: t("Create").into(), ..SideItem::default() },
         // The views and search under one heading (기현님: "필터").
         SideItem { id: "h:filters".into(), kind: 2, label: t("FILTERS").into(), ..SideItem::default() },
         SideItem { id: "v:all".into(), kind: 0, label: t("All tasks").into(), icon: crate::icon(&a, "all"), key: "5".into(), ..SideItem::default() },
-        SideItem { id: "v:starred".into(), kind: 0, label: t("Starred tasks").into(), icon: crate::icon(&a, "starred"), count: a.store.view(View::Starred, now, 0).iter().map(|g| g.rows.len()).sum::<usize>() as i32, key: "6".into(), ..SideItem::default() },
+        SideItem { id: "v:starred".into(), kind: 0, label: t("Starred tasks").into(), icon: crate::icon(&a, "starred"), count: n_of(View::Starred) as i32, key: "6".into(), ..SideItem::default() },
         SideItem { id: "v:today".into(), kind: 0, label: t("Today").into(), icon: crate::icon(&a, "today"), count: today_n as i32, key: "1".into(), ..SideItem::default() },
         SideItem { id: "v:upcoming".into(), kind: 0, label: t("Upcoming").into(), icon: crate::icon(&a, "upcoming"), key: "2".into(), ..SideItem::default() },
         SideItem { id: "v:overdue".into(), kind: 0, label: t("Overdue").into(), icon: crate::icon(&a, "overdue"), count: overdue_n as i32, danger: overdue_n > 0, key: "3".into(), ..SideItem::default() },
@@ -872,7 +927,7 @@ pub fn side(app: &Shared) {
     }
     let cur = match (&a.search, &a.at) {
         (Some(_), _) => "search".to_string(),
-        (None, Where::List(_)) if a.board_mode && a.board.on => "v:all".to_string(),
+        (None, Where::List(_)) if a.board_mode && a.board.on => format!("v:{}", crate::view_word(a.filter)),
         (None, Where::View(v)) => format!("v:{}", crate::view_word(*v)),
         (None, Where::List(l)) => format!("l:{l}"),
     };
@@ -899,7 +954,7 @@ pub fn heading(app: &Shared) {
     let h = match (&a.search, &a.at) {
         (Some(_), _) => t("Search").to_string(),
         (None, Where::View(v)) => crate::view_name(*v).to_string(),
-        (None, Where::List(_)) if a.board_mode && a.board.on => crate::view_name(View::All).to_string(),
+        (None, Where::List(_)) if a.board_mode && a.board.on => crate::view_name(a.filter).to_string(),
         (None, Where::List(l)) => a.store.list(l).map(|l| l.name.clone()).unwrap_or_default(),
     };
     a.ui.set_heading(h.into());

@@ -297,6 +297,8 @@ export component TodoWindow inherits Window {
     in property <bool> show-list;
     // One list is open (Where::List): its Add a task line.
     in property <bool> at-list;
+    /// The board shows a filter or a search (columns say "no match").
+    in property <bool> filtering;
     in property <string> empty-text;
     in property <bool> empty;
     in-out property <length> list-y;
@@ -901,7 +903,7 @@ export component TodoWindow inherits Window {
                                         it: s;
                                         current: s.id == root.side-current;
                                         accent: root.tint.accent;
-                                        pick => { root.close-popups(); root.side-pick(s.id); if (s.kind != 3) { keys.focus(); } }
+                                        pick => { root.close-popups(); root.side-pick(s.id); if (s.kind != 3 && s.id != "search") { keys.focus(); } }
                                         tick => { root.close-popups(); root.side-pick("x:" + s.id); keys.focus(); }
                                         menu(x, y) => { root.side-menu(s.id, self.absolute-position.x + x, self.absolute-position.y + y); }
                                     }
@@ -1146,7 +1148,7 @@ export component TodoWindow inherits Window {
                                         drop-here: root.drop-col == c.id;
                                         drop-y: root.drop-y;
                                         drop-sub: root.drop-sub;
-                                        empty-text: root.touch ? @tr("No tasks yet. Tap + to add one.") : @tr("Press N or click Add a task");
+                                        empty-text: root.filtering ? root.empty-text : root.touch ? @tr("No tasks yet. Tap + to add one.") : @tr("Press N or click Add a task");
                                         col-act(a) => { root.close-popups(); if (a != "add") { keys.focus(); } root.col-act(a, c.id); }
                                         col-menu(x, y) => { root.close-popups(); root.side-menu("l:" + c.id, x, y); }
                                         scrolled(y) => { root.col-scrolled(c.id, y); }

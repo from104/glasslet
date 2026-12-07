@@ -37,6 +37,10 @@ thread_local! {
 
 /// The list shown keeps hand order (drag, Ctrl+↑↓, `]` `[` work).
 pub fn hand_sorted(a: &App) -> bool {
+    // A filtered board hides tasks: the rows above are not the real ones.
+    if a.filter_ids.is_some() {
+        return false;
+    }
     match &a.at {
         Where::List(l) => list_by_hand(a, l),
         _ => true,

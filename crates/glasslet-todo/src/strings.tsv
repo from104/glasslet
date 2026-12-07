@@ -103,6 +103,7 @@ Previous month	지난 달
 No	아니요
 Yes	예
 No task matches. Words: @list #tag ! done overdue	맞는 할일이 없어요. 거르기 말: @목록 #태그 ! 완료 지남
+No task matches this filter	이 필터에 맞는 할일이 없어요
 Not a time	시각이 아니에요
 Not found (changed outside?)	찾지 못했어요 (밖에서 바뀌었나요?)
 Not saved: {} changes wait (the disk or lock failed)	저장 안 됨: 바뀐 것 {}개가 기다려요 (디스크나 잠금 실패)

@@ -8,9 +8,10 @@ use crate::view::{self, model};
 use crate::{DocRow, Shared, SettingRow, TaskRow, UiTxt, now_ms, ui_words, werr};
 
 /// The keys (the help page shows this table, so help and code agree).
-pub const KEYS: [(&str, &str); 30] = [
+pub const KEYS: [(&str, &str); 31] = [
     ("N", "Quick add (Enter adds, the field stays)"),
-    ("/", "Search all lists"),
+    ("/", "Search the lists shown"),
+    ("L", "Lists and filters panel (a narrow window)"),
     ("1 2 3 4 5 6", "Today · upcoming · overdue · finished · all · starred"),
     ("↑ ↓  Home End", "Pick a task"),
     ("Shift+↑↓ · Ctrl+A", "Pick more · pick all (Ctrl+click, Shift+click too)"),

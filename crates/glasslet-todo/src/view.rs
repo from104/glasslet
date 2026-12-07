@@ -916,7 +916,20 @@ pub fn side(app: &Shared) {
     let a = app.borrow();
     let now = crate::now_ms();
     // The views count the ticked lists only (what their filter shows).
-    let n_of = |v: View| -> usize { a.store.view(v, now, a.shared.week_start).iter().flat_map(|g| g.rows.iter()).filter(|r| !a.hidden.contains(&a.store.lists[r.list].list.id)).count() };
+    // A narrow window shows one list: its panel counts that list (§25.4).
+    let one = match &a.at {
+        Where::List(l) if !a.ui.get_board_fits() => Some(l.clone()),
+        _ => None,
+    };
+    let n_of = |v: View| -> usize {
+        a.store.view(v, now, a.shared.week_start).iter().flat_map(|g| g.rows.iter()).filter(|r| {
+            let id = &a.store.lists[r.list].list.id;
+            match &one {
+                Some(l) => id == l,
+                None => !a.hidden.contains(id),
+            }
+        }).count()
+    };
     let (today_n, overdue_n) = (n_of(View::Today), n_of(View::Overdue));
     let counts = glasslet_todo_core::due::open_counts(&a.store);
     let mut items = vec![
@@ -982,6 +995,8 @@ pub fn heading(app: &Shared) {
     // The board is named by its filter; one list by its name, and the
     // filter on it (§25.4: "장보기 · 오늘").
     let h = match (&a.search, &a.at) {
+        // A narrow window searches the list shown: its name says where.
+        (Some(_), Where::List(l)) if !a.board.on => format!("{} · {}", a.store.list(l).map(|l| l.name.as_str()).unwrap_or(""), t("Search")),
         (Some(_), _) => t("Search").to_string(),
         (None, Where::View(v)) => crate::view_name(*v).to_string(),
         (None, Where::List(_)) if a.board.on => crate::view_name(a.filter).to_string(),

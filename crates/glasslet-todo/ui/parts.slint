@@ -285,52 +285,6 @@ export component SideItemView inherits Rectangle {
     }
 }
 
-// A view or list as a chip (the narrow window's row).
-export component NarrowChip inherits Rectangle {
-    in property <SideItem> it;
-    in property <bool> current;
-    in property <color> accent;
-    callback pick;
-    callback menu(length, length);
-    // A phone: taller, and a long press opens the menu (no right button).
-    in property <bool> touch;
-    height: touch ? 40px : 28px;
-    width: nt.preferred-width + (it.count > 0 ? 40px : 22px) + (it.mark ? 13px : 0px) + (touch ? 12px : 0px);
-    border-radius: self.height / 2;
-    accessible-role: button;
-    accessible-label: it.label + (it.count > 0 ? ", " + it.count : "") + (it.mark ? ", " + @tr("sync conflict") : "");
-    accessible-action-default => { root.pick(); }
-    background: root.current ? root.accent.with-alpha(0.3) : na.has-hover ? Look.fg.with-alpha(0.12) : Look.fg.with-alpha(0.06);
-    animate background { duration: Motion.hover; }
-    border-width: 1px;
-    border-color: root.current ? root.accent.with-alpha(0.7) : Look.fg.with-alpha(0.12);
-    HorizontalLayout {
-        padding-left: root.touch ? 17px : 11px;
-        padding-right: root.touch ? 15px : 9px;
-        spacing: 6px;
-        nt := Text { text: root.it.label; font-size: 12px; color: Look.fg; vertical-alignment: center; font-weight: root.current ? 600 : 400; }
-        if root.it.count > 0: Text { text: root.it.count; font-size: 11px; color: root.it.danger ? Look.danger-ink : Look.fg.with-alpha(0.6); vertical-alignment: center; }
-        // A sync conflict in this list (the side bar's "!" too).
-        if root.it.mark: Text { text: "!"; font-size: 12px; font-weight: 700; color: Look.danger-ink; vertical-alignment: center; }
-    }
-    KeyFocus { radius: 14px; press => { root.pick(); } }
-    na := TouchArea {
-        mouse-cursor: pointer;
-        property <bool> held;
-        clicked => { if (!self.held) { root.pick(); } }
-        pointer-event(e) => {
-            if (e.button == PointerEventButton.right && e.kind == PointerEventKind.down) { root.menu(self.mouse-x, self.mouse-y); }
-            if (root.touch && e.kind == PointerEventKind.down) { self.held = false; }
-        }
-    }
-    // A long press (600 ms, as Memo's) is the right click.
-    Timer {
-        interval: 600ms;
-        running: root.touch && na.pressed && !na.held;
-        triggered => { na.held = true; root.menu(na.mouse-x, na.mouse-y); }
-    }
-}
-
 export component TaskRowView inherits Rectangle {
     in property <TaskRow> r;
     in property <color> accent;

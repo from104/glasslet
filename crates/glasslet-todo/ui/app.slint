@@ -9,7 +9,7 @@ import { Icon, SettingsPage, SettingRow, DocPage, DocRow, DocButton } from "@gla
 import { ColourBar, SearchField } from "@glasslet-ui/glass.slint";
 import { TimeKeypad } from "@glasslet-ui/time.slint";
 import { DatePicker, DateCell } from "@glasslet-ui/date.slint";
-import { TodoIcons, SideItem, TaskRow, BoardCol, QChip, SheetButton, RoundButton, SideItemView, NarrowChip, TaskRowView, QuickChipView, FieldChip, FieldBox } from "parts.slint";
+import { TodoIcons, SideItem, TaskRow, BoardCol, QChip, SheetButton, RoundButton, SideItemView, TaskRowView, QuickChipView, FieldChip, FieldBox } from "parts.slint";
 
 export { TodoIcons, Look, UiTxt, Tints, Tint, Toast, MenuEntry, SettingRow, DocRow, DocButton, DateCell, SideItem, TaskRow, QChip }
 
@@ -228,8 +228,6 @@ export component TodoWindow inherits Window {
     // Where we are; a page over it: "settings" | "trash" | "help".
     in-out property <string> page;
     in property <string> heading;
-    // A phone always shows the lists as chips, and the detail full screen.
-    out property <bool> narrow: root.mobile || root.width < 420px;
     out property <bool> wide: !root.mobile && root.width >= 640px;
     // A big window (UX §10): settings, trash and help are dialogs over the
     // list; else pages that cover it.

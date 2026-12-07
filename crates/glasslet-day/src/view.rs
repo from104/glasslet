@@ -163,7 +163,7 @@ pub fn refresh_month(app: &Shared) {
             chips.push(CellChip {
                 id: o.id().into(),
                 title: o.title.clone().into(),
-                time: if crate::platform::MOBILE || o.all_day() || (multi && *d != s) { SharedString::new() } else { hm(w.h, w.m, h24).into() },
+                time: if crate::platform::phone() || o.all_day() || (multi && *d != s) { SharedString::new() } else { hm(w.h, w.m, h24).into() },
                 accent: accent(ui, &cal_tint(&a, cal)),
                 join_left: multi && *d != s && i % 7 != 0,
                 join_right: multi && *d != e && i % 7 != 6,
@@ -440,10 +440,12 @@ pub fn refresh_all(app: &Shared) {
 
 // ---------------------------------------------------------------- week, 4 days, day
 
-/// Days in the "4day" view: four on a desktop, three on a phone (Google
-/// Calendar's 3-day view; the saved name stays "4day", so a synced setting
-/// means the same view on both).
-pub const SPAN: i64 = if crate::platform::MOBILE { 3 } else { 4 };
+/// Days in the "4day" view: four on a desktop (and a wide touch window),
+/// three in the phone's layout (Google Calendar's 3-day view; the saved
+/// name stays "4day", so a synced setting means the same view on both).
+pub fn span() -> i64 {
+    if crate::platform::phone() { 3 } else { 4 }
+}
 
 /// True for the views with a time grid.
 pub fn is_grid(view: &str) -> bool {
@@ -457,7 +459,7 @@ pub fn grid_range(a: &App) -> (Date, i64) {
             let back = (i64::from(a.cursor.weekday()) - i64::from(a.shared.week_start % 7)).rem_euclid(7);
             (a.cursor.add_days(-back), 7)
         }
-        "4day" => (a.grid_from.unwrap_or(a.cursor), SPAN),
+        "4day" => (a.grid_from.unwrap_or(a.cursor), span()),
         _ => (a.cursor, 1),
     }
 }

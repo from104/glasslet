@@ -15,6 +15,28 @@ pub use glasslet_mobile_shell::look;
 /// A phone build: one full screen, touch first, no tray or window places.
 pub const MOBILE: bool = cfg!(target_os = "android");
 
+/// The phone's layout now (DayWindow `mobile`): an Android window narrower
+/// than 600 dp. A tablet, an open foldable or a wide split window shows the
+/// desktop's layout, still touch first (MOBILE is true there too). It
+/// follows the window as it folds, turns or splits; never on a desktop.
+#[cfg(target_os = "android")]
+static PHONE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+
+pub fn phone() -> bool {
+    #[cfg(target_os = "android")]
+    return PHONE.load(std::sync::atomic::Ordering::Relaxed);
+    #[cfg(not(target_os = "android"))]
+    false
+}
+
+#[cfg_attr(not(target_os = "android"), allow(dead_code))]
+pub fn set_phone(on: bool) {
+    #[cfg(target_os = "android")]
+    PHONE.store(on, std::sync::atomic::Ordering::Relaxed);
+    #[cfg(not(target_os = "android"))]
+    let _ = on;
+}
+
 #[cfg(target_os = "android")]
 pub fn open_url(url: &str) {
     glasslet_mobile_shell::java::open_url(url);

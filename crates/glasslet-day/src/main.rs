@@ -257,8 +257,8 @@ fn set_cursor(app: &Shared, d: Date) {
         let mut a = app.borrow_mut();
         if a.settings.view == "4day" {
             let f = a.grid_from.unwrap_or(d);
-            if d < f || d >= f.add_days(view::SPAN) {
-                a.grid_from = Some(if d < f { d.add_days(1 - view::SPAN) } else { d });
+            if d < f || d >= f.add_days(view::span()) {
+                a.grid_from = Some(if d < f { d.add_days(1 - view::span()) } else { d });
             }
         }
         a.month = (d.y, d.m);
@@ -295,14 +295,14 @@ fn step_period(app: &Shared, n: i32) {
     if view::is_grid(&view) && !app.borrow().compact {
         let step = match view.as_str() {
             "week" => 7,
-            "4day" => view::SPAN,
+            "4day" => view::span(),
             _ => 1,
         };
         {
             let mut a = app.borrow_mut();
             if view == "4day" {
                 let f = a.grid_from.unwrap_or(cursor);
-                a.grid_from = Some(f.add_days(view::SPAN * i64::from(n)));
+                a.grid_from = Some(f.add_days(view::span() * i64::from(n)));
             }
         }
         set_cursor(app, cursor.add_days(step * i64::from(n)));
@@ -447,7 +447,7 @@ fn open_selected(app: &Shared) -> bool {
         return true;
     }
     // Phone: an event's details page first (edit is a button on it).
-    if platform::MOBILE && pointer::open_event_card_centred(app, &sel) {
+    if platform::phone() && pointer::open_event_card_centred(app, &sel) {
         return true;
     }
     sheet::open_id(app, &sel)
@@ -2389,6 +2389,18 @@ fn cell_pressed(app: &Shared, i: i32) {
         }
 }
 
+/// The window crossed 600 dp (a fold, a turn, a split window) or just got
+/// its size: the views follow DayWindow's `mobile` (the phone's layout or
+/// the desktop's). Only Android ever changes it.
+fn layout_sync(app: &Shared) {
+    let phone = app.borrow().ui.get_mobile();
+    if phone == platform::phone() {
+        return;
+    }
+    platform::set_phone(phone);
+    view::refresh_all(app);
+}
+
 fn wire(app: &Shared) {
     let ui = app.borrow().ui.clone_strong();
     let weak = Rc::downgrade(app);
@@ -2416,7 +2428,7 @@ fn wire(app: &Shared) {
     on!(on_header, |app, h| {
         match h.as_str() {
             // Phone: straight to the full editor (Google Calendar's +).
-            "add" | "add-day" if platform::MOBILE => pointer::new_event_sheet(&app),
+            "add" | "add-day" if platform::phone() => pointer::new_event_sheet(&app),
             "add" => pointer::quick_card_on_cursor(&app),
             "add-day" => pointer::quick_card_on_cursor(&app),
             "prev" => step_period(&app, -1),
@@ -2445,6 +2457,7 @@ fn wire(app: &Shared) {
             _ => {}
         }
     });
+    on!(on_layout_changed, |app, _phone| { layout_sync(&app) });
     on!(on_menu_pick, |app, id| {
         match id.as_str() {
             "add" => pointer::quick_card_on_cursor(&app),
@@ -2456,6 +2469,10 @@ fn wire(app: &Shared) {
             }
             "cals" => {
                 key(&app, "b");
+            }
+            // A touch window's menu (the desktop types /).
+            "search" => {
+                key(&app, "search");
             }
             "import" => app.borrow_mut().toast(t("Import: glasslet-cli day import FILE.ics (the window's import comes in 1.5)"), 0, ""),
             "trash" | "settings" | "help" => show_page(&app, &id),
@@ -2561,7 +2578,7 @@ fn wire(app: &Shared) {
             return;
         }
         set_cursor(&app, d);
-        if open && platform::MOBILE {
+        if open && platform::phone() {
             pointer::new_event_sheet(&app);
         } else if open {
             new_on_cursor(&app, None);
@@ -2832,6 +2849,9 @@ fn android_main(android: slint::android::AndroidApp) {
         return;
     }
     glasslet_mobile_shell::hangul_font::ensure();
+    // Phones upright; tablets and open foldables turn (and get the
+    // desktop's layout once the window is 600 dp wide).
+    glasslet_mobile_shell::java::portrait_on_phones();
     let _theme = glasslet_mobile_shell::look::follow_system();
     if let Err(e) = start(Vec::new()) {
         log::error!("day: {e}");
@@ -2867,7 +2887,7 @@ fn start(args: Vec<String>) -> Result<(), slint::PlatformError> {
     let ui = DayWindow::new()?;
     #[cfg(not(target_os = "android"))]
     slint::set_xdg_app_id(APP_ID)?;
-    ui.set_mobile(platform::MOBILE);
+    ui.set_touch(platform::MOBILE);
     let _ = slint::select_bundled_translation(lang);
     ui_words(ui.global::<UiTxt>());
 
@@ -3044,6 +3064,15 @@ fn start(args: Vec<String>) -> Result<(), slint::PlatformError> {
             }
         }
     });
+    // The first size: a tablet starts in the desktop's layout.
+    if platform::MOBILE {
+        let weak = Rc::downgrade(&app);
+        slint::Timer::single_shot(Duration::from_millis(0), move || {
+            if let Some(app) = weak.upgrade() {
+                layout_sync(&app);
+            }
+        });
+    }
     let r = slint::run_event_loop();
     if platform::MOBILE && app.try_borrow_mut().is_ok() {
         sheet::flush(&app);

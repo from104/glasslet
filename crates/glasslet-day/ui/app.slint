@@ -78,10 +78,18 @@ component TrashList inherits Rectangle {
 export component DayWindow inherits Window {
     // The phone build (mobile/day, docs/MOBILE-DAY.md): one full screen,
     // edge to edge, touch first. The desktop never sets it.
-    in property <bool> mobile;
+    in property <bool> touch;
+    // The phone's layout (schedule, drawer, +, full-screen pages): a touch
+    // window narrower than 600 dp (Android's compact width). A tablet, an
+    // open foldable or a wide split window shows the desktop's layout.
+    out property <bool> mobile: root.touch && root.width < 600px;
+    callback layout-changed(bool);
     property <length> keyboard-room: self.virtual-keyboard-size.height > 0 ? max(0px, self.height - self.virtual-keyboard-position.y) : 0px;
-    property <length> inset-top: mobile ? self.safe-area-insets.top : 0px;
-    property <length> inset-bottom: mobile ? max(self.safe-area-insets.bottom, keyboard-room) : 0px;
+    property <length> inset-top: touch ? self.safe-area-insets.top : 0px;
+    property <length> inset-bottom: touch ? max(self.safe-area-insets.bottom, keyboard-room) : 0px;
+    // Landscape: the camera cut-out and the side bars.
+    property <length> inset-left: touch ? self.safe-area-insets.left : 0px;
+    property <length> inset-right: touch ? self.safe-area-insets.right : 0px;
     // The room between the system bars (and above the keyboard).
     property <length> area-h: root.height - root.inset-top - root.inset-bottom;
     // Phone: the drawer (☰) with the views, the calendars and the pages.
@@ -313,9 +321,21 @@ export component DayWindow inherits Window {
     property <duration> fade: Motion.pop;
     // The month cell under the pointer (the cells have no pointer area).
     property <int> hover-cell: min(5, max(0, floor(mta.mouse-y / month-page.ch))) * 7 + min(6, max(0, floor(mta.mouse-x / month-page.cw)));
-    init => { Motion.on = root.motion; Phone.on = root.mobile; }
+    init => { Motion.on = root.motion; Phone.on = root.touch; }
     changed motion => { Motion.on = root.motion; }
-    changed mobile => { Phone.on = root.mobile; }
+    changed touch => { Phone.on = root.touch; }
+    // The layout flips (a fold, a turn, a split window): Rust builds the
+    // views again for it; what belongs to the other layout closes.
+    changed mobile => {
+        root.drawer-open = false;
+        root.day-open = false;
+        root.menu-open = false;
+        root.popup-open = false;
+        root.glass-open = false;
+        if (root.mobile && root.qc-open) { root.qc-act("close"); }
+        root.layout-changed(root.mobile);
+        root.refocus();
+    }
     // Phone: the calendar panel is the drawer's.
     changed cals-open => { if (root.mobile && root.cals-open) { root.cals-open = false; root.drawer-open = true; } }
     public function focus-keys() { keys.focus(); }
@@ -325,13 +345,13 @@ export component DayWindow inherits Window {
     public function focus-scope() { sheet-keys.focus(); }
     // A phone keeps the focus on `keys`, so Android's Back reaches it (a
     // fading picker's own focus is dropped, and Back then left the app).
-    public function focus-tk() { if (!root.mobile) { tk-keys.focus(); } }
-    public function focus-dp() { if (!root.mobile) { dp.focus-keys(); } }
+    public function focus-tk() { if (!root.touch) { tk-keys.focus(); } }
+    public function focus-dp() { if (!root.touch) { dp.focus-keys(); } }
     // Phone: the keys keep the focus so the Back chain sees Back (the
     // dialog's own focus did not hold there and Back left the app).
-    changed confirm-id => { if (confirm-id != "") { if (root.mobile) { keys.focus(); } else { confirm.focus-keys(); } } }
-    changed dp-open => { if (dp-open && !root.mobile) { dp.focus-keys(); } }
-    changed tk-open => { if (tk-open && !root.mobile) { tk-keys.focus(); } }
+    changed confirm-id => { if (confirm-id != "") { if (root.touch) { keys.focus(); } else { confirm.focus-keys(); } } }
+    changed dp-open => { if (dp-open && !root.touch) { dp.focus-keys(); } }
+    changed tk-open => { if (tk-open && !root.touch) { tk-keys.focus(); } }
     // The repeat's question takes the keys: Enter = this one (§5).
     changed s-scope => { if (s-scope) { sheet-keys.focus(); } }
 
@@ -393,18 +413,20 @@ export component DayWindow inherits Window {
 
     glass := GlassPanel {
         tint: root.tint;
-        glass-alpha: root.mobile ? 1 : root.glass-alpha;
-        fullscreen: root.fullscreen || root.mobile;
+        glass-alpha: root.touch ? 1 : root.glass-alpha;
+        fullscreen: root.fullscreen || root.touch;
         flattened => { root.fullscreen-go(); }
 
         keys := FocusScope {
             opacity: glass.veil;
+            x: root.inset-left;
             y: root.inset-top;
+            width: parent.width - root.inset-left - root.inset-right;
             height: parent.height - root.inset-top - root.inset-bottom;
             capture-key-pressed(e) => {
                 // Android's Back: the top thing closes, one at a time; with
                 // nothing open the app goes (MOBILE-DESIGN §8.2).
-                if (root.mobile && e.text == Key.Back) {
+                if (root.touch && e.text == Key.Back) {
                     if (root.confirm-id != "") { root.confirm-chose(false); keys.focus(); return accept; }
                     if (root.popup-open) { root.popup-open = false; root.refocus(); return accept; }
                     if (root.tk-open) { root.tk-key("cancel"); root.refocus(); return accept; }
@@ -423,7 +445,7 @@ export component DayWindow inherits Window {
                 }
                 if (e.modifiers.alt && !e.modifiers.control && e.text.to-lowercase() == "d") { root.key("look"); return accept; }
                 // Full screen from anywhere, the sheet too (agy #11).
-                if (e.text == Key.F11) { root.header("fullscreen"); return accept; }
+                if (e.text == Key.F11 && !root.touch) { root.header("fullscreen"); return accept; }
                 reject
             }
             key-pressed(e) => {
@@ -500,7 +522,7 @@ export component DayWindow inherits Window {
                 return root.key(e.text.to-lowercase()) ? accept : reject;
             }
 
-            MoveHandle { fixed: root.fullscreen; window-width: root.width; window-height: root.height; press-down => { root.dismiss-popups(); } move-by(dx, dy, first) => { root.move-by(dx, dy, first); } }
+            MoveHandle { fixed: root.fullscreen || root.touch; window-width: root.width; window-height: root.height; press-down => { root.dismiss-popups(); } move-by(dx, dy, first) => { root.move-by(dx, dy, first); } }
 
             VerticalLayout {
                 padding: 8px;
@@ -608,7 +630,7 @@ export component DayWindow inherits Window {
                     }
                     Rectangle {
                         horizontal-stretch: 1;
-                        MoveHandle { fixed: root.fullscreen; window-width: root.width; window-height: root.height; press-down => { root.dismiss-popups(); } double-clicked => { root.header("fullscreen"); } move-by(dx, dy, first) => { root.move-by(dx, dy, first); } }
+                        MoveHandle { fixed: root.fullscreen || root.touch; window-width: root.width; window-height: root.height; press-down => { root.dismiss-popups(); } double-clicked => { if (!root.touch) { root.header("fullscreen"); } } move-by(dx, dy, first) => { root.move-by(dx, dy, first); } }
                         Text {
                             x: 0;
                             width: parent.width;
@@ -657,22 +679,23 @@ export component DayWindow inherits Window {
                         }
                         Icon { x: 4px; y: 4px; width: 16px; height: 16px; d: Icons.palette; fill: Look.lift(root.tint.accent, 0.3); }
                     }
-                    WindowButton {
+                    // A touch window is the whole screen: no pin, –, full screen or ×.
+                    if !root.touch: WindowButton {
                         spoken: root.on-top ? UiTxt.on-top-on : UiTxt.on-top-off;
                         lit: root.on-top;
                         accent: root.tint.accent;
                         clicked => { root.dismiss-popups(); root.header("pin"); }
                         Icon { x: 4px; y: 4px; width: 16px; height: 16px; d: Icons.pin; fill: root.on-top ? Look.ink(root.tint.accent) : Look.fg.with-alpha(0.7); }
                     }
-                    WindowButton { text: "–"; spoken: UiTxt.minimize; accent: root.tint.accent; clicked => { root.dismiss-popups(); root.header("minimize"); } }
-                    WindowButton {
+                    if !root.touch: WindowButton { text: "–"; spoken: UiTxt.minimize; accent: root.tint.accent; clicked => { root.dismiss-popups(); root.header("minimize"); } }
+                    if !root.touch: WindowButton {
                         spoken: (root.fullscreen ? @tr("Exit full screen") : @tr("Full screen")) + " (F11)";
                         lit: root.fullscreen;
                         accent: root.tint.accent;
                         clicked => { root.dismiss-popups(); root.header("fullscreen"); }
                         Icon { x: 3px; y: 3px; width: 18px; height: 18px; d: root.fullscreen ? Icons.fullscreen-exit : Icons.fullscreen; fill: root.fullscreen ? Look.ink(root.tint.accent) : Look.fg.with-alpha(0.7); }
                     }
-                    WindowButton {
+                    if !root.touch: WindowButton {
                         spoken: UiTxt.close;
                         danger: true;
                         accent: root.tint.accent;
@@ -683,7 +706,7 @@ export component DayWindow inherits Window {
 
                 // ‹ 오늘 › · the period · 월 목록 · 캘린더
                 if !root.on-page && !root.mobile: HorizontalLayout {
-                    height: 30px;
+                    height: root.touch ? 44px : 30px;
                     spacing: 6px;
                     HeadButton { icon: DayIcons.left; spoken: @tr("Previous") + " (K)"; accent: root.tint.accent; clicked => { root.dismiss-popups(); root.header("prev"); } }
                     HeadButton { text: @tr("Today"); spoken: @tr("Today") + " (T)"; accent: root.tint.accent; clicked => { root.dismiss-popups(); root.header("today"); } }
@@ -778,7 +801,7 @@ export component DayWindow inherits Window {
                 // follows the finger a little.
                 view-swipe := SwipeGestureHandler {
                     vertical-stretch: 1;
-                    enabled: root.mobile && root.page == "" && root.view != "list" && !root.moving && !root.sheet-open && !root.drawer-open;
+                    enabled: root.touch && root.page == "" && root.view != "list" && !root.moving && !root.sheet-open && !root.drawer-open;
                     handle-swipe-left: true;
                     handle-swipe-right: true;
                     out property <length> drag: max(-self.width, min(self.width, self.current-position.x - self.pressed-position.x));
@@ -865,13 +888,13 @@ export component DayWindow inherits Window {
                                 // Phone: a tap opens the day's list, a long press its menu.
                                 Timer {
                                     interval: 600ms;
-                                    running: root.mobile && parent.pressed && !parent.held;
+                                    running: root.touch && parent.pressed && !parent.held;
                                     triggered => { parent.held = true; root.cell-menu(parent.at, parent.mouse-x, parent.mouse-y + 26px); }
                                 }
-                                clicked => { if (root.mobile && !self.held) { keys.focus(); root.cell-pressed(self.at, self.mouse-x, self.mouse-y + 26px); } }
+                                clicked => { if (root.touch && !self.held) { keys.focus(); root.cell-pressed(self.at, self.mouse-x, self.mouse-y + 26px); } }
                                 pointer-event(e) => {
                                     if (e.kind == PointerEventKind.down) { self.held = false; }
-                                    if (root.mobile) { return; }
+                                    if (root.touch) { return; }
                                     if (e.kind == PointerEventKind.down && e.button == PointerEventButton.right) {
                                         root.cell-menu(min(5, floor(self.mouse-y / month-page.ch)) * 7 + min(6, floor(self.mouse-x / month-page.cw)), self.mouse-x, self.mouse-y + 26px);
                                     }
@@ -1002,7 +1025,7 @@ export component DayWindow inherits Window {
                         animate x { duration: Motion.move; easing: Ease.both; }
                         visible: self.x < parent.width;
                         border-radius: 14px;
-                        background: Look.paper(root.tint.top, root.tint.note).with-alpha(root.mobile ? 1 : 0.97);
+                        background: Look.paper(root.tint.top, root.tint.note).with-alpha(root.touch ? 1 : 0.97);
                         border-width: 1px;
                         border-color: Look.edge;
                         drop-shadow-blur: 12px;
@@ -1050,7 +1073,7 @@ export component DayWindow inherits Window {
                 animate opacity { duration: Motion.pop; easing: Ease.out; }
                 visible: self.opacity > 0.01;
                 border-radius: 14px;
-                background: Look.paper(root.tint.top, root.tint.note).with-alpha(root.mobile ? 1 : 0.98);
+                background: Look.paper(root.tint.top, root.tint.note).with-alpha(root.touch ? 1 : 0.98);
                 border-width: 1px;
                 border-color: Look.edge;
                 drop-shadow-blur: 14px;
@@ -1247,7 +1270,7 @@ export component DayWindow inherits Window {
                 width: min(root.width - 16px, mt.preferred-width + 28px);
                 height: root.mobile ? mt.preferred-height + 16px : 32px;
                 border-radius: 16px;
-                background: root.tint.accent.with-alpha(root.mobile ? 1 : 0.85);
+                background: root.tint.accent.with-alpha(root.touch ? 1 : 0.85);
                 opacity: root.moving ? 1 : 0;
                 animate opacity { duration: Motion.pop; }
                 visible: self.opacity > 0.01;
@@ -1286,7 +1309,7 @@ export component DayWindow inherits Window {
                 x: root.drawer-open ? 0px : -self.width - 12px;
                 animate x { duration: Motion.move; easing: Ease.out; }
                 visible: self.x > -self.width - 12px;
-                background: Look.paper(root.tint.top, root.tint.note).with-alpha(root.mobile ? 1 : 0.99);
+                background: Look.paper(root.tint.top, root.tint.note).with-alpha(root.touch ? 1 : 0.99);
                 border-width: 1px;
                 border-color: Look.edge;
                 drop-shadow-blur: 18px;
@@ -1346,7 +1369,7 @@ export component DayWindow inherits Window {
                 animate opacity { duration: Motion.pop; easing: Ease.out; }
                 visible: root.dialogs ? self.opacity > 0.01 : self.x < root.width;
                 border-radius: root.mobile ? 0px : 18px;
-                background: Look.paper(root.tint.top, root.tint.note).with-alpha(root.mobile ? 1 : 0.985);
+                background: Look.paper(root.tint.top, root.tint.note).with-alpha(root.touch ? 1 : 0.985);
                 border-width: 1px;
                 border-color: Look.edge;
                 drop-shadow-blur: 18px;
@@ -1514,7 +1537,7 @@ export component DayWindow inherits Window {
             // under the bar (Google Calendar's month picker).
             // Phone: an opaque card under the picker (its own fill lets the
             // month show through on the phone's renderer).
-            if root.mobile: Rectangle {
+            if root.touch: Rectangle {
                 x: dp.x;
                 y: dp.y;
                 width: dp.width;
@@ -1525,8 +1548,8 @@ export component DayWindow inherits Window {
                 background: Look.paper(root.tint.top, root.tint.note);
             }
             dp := DatePicker {
-                keep-focus: root.mobile;
-                cell: root.mobile ? 46px : 34px;
+                keep-focus: root.touch;
+                cell: root.touch ? 46px : 34px;
                 x: (root.width - self.width) / 2;
                 y: (root.mobile ? (root.sheet-open ? max(52px, (root.area-h - self.height) / 2) : 52px) : max(44px, (root.height - self.height) / 2)) + (root.dp-open ? 0px : -6px) * Motion.shift;
                 animate y { duration: Motion.pop; easing: Ease.out; }
@@ -1554,7 +1577,7 @@ export component DayWindow inherits Window {
                 animate opacity { duration: Motion.pop; easing: Ease.out; }
                 visible: self.opacity > 0.01;
                 border-radius: 14px;
-                background: Look.paper(root.tint.top, root.tint.note).with-alpha(root.mobile ? 1 : 0.98);
+                background: Look.paper(root.tint.top, root.tint.note).with-alpha(root.touch ? 1 : 0.98);
                 border-width: 1px;
                 border-color: Look.edge;
                 drop-shadow-blur: 14px;
@@ -1576,11 +1599,11 @@ export component DayWindow inherits Window {
                     spacing: 8px;
                     Text { text: root.tk-title; font-size: 12px; color: Look.fg.with-alpha(0.6); horizontal-alignment: center; }
                     Text { text: root.tk-text; font-size: 28px; font-weight: 300; color: Look.fg; horizontal-alignment: center; }
-                    TimeKeypad { accent: root.tint.accent; double-zero: true; key(k) => { root.tk-key(k); if (!root.mobile) { tk-keys.focus(); } } }
+                    TimeKeypad { accent: root.tint.accent; double-zero: true; key(k) => { root.tk-key(k); if (!root.touch) { tk-keys.focus(); } } }
                     HorizontalLayout {
                         spacing: 6px;
                         SheetButton { horizontal-stretch: 1; text: @tr("Cancel"); accent: root.tint.accent; clicked => { root.tk-key("cancel"); } }
-                        SheetButton { horizontal-stretch: 1; text: root.mobile ? "OK" : "OK ↵"; strong: true; accent: root.tint.accent; clicked => { root.tk-key("ok"); } }
+                        SheetButton { horizontal-stretch: 1; text: root.touch ? "OK" : "OK ↵"; strong: true; accent: root.tint.accent; clicked => { root.tk-key("ok"); } }
                     }
                 }
             }
@@ -1596,9 +1619,9 @@ export component DayWindow inherits Window {
 
             if root.glass-open: TouchArea { y: root.mobile ? 0px : 40px; height: parent.height - self.y; clicked => { root.glass-open = false; keys.focus(); } }
             ColourBar {
-                touch: root.mobile;
+                touch: root.touch;
                 // No opacity on a phone (the slider overlapped the swatches).
-                no-alpha: root.mobile;
+                no-alpha: root.touch;
                 x: parent.width - self.width - 8px;
                 at-y: root.mobile ? 52px : 42px;
                 tint: root.tint;
@@ -1614,12 +1637,30 @@ export component DayWindow inherits Window {
 
             if root.menu-open: TouchArea { y: 40px; height: parent.height - 40px; clicked => { root.menu-open = false; keys.focus(); } }
             wmenu := WindowMenu {
+                touch: root.touch;
                 tint: root.tint;
                 fade: root.fade;
                 open: root.menu-open;
                 current: root.view;
                 hi <=> root.menu-hi;
-                items: [
+                // Touch: no window to make full screen or quit, no file to
+                // pick; search is here (the desktop types /).
+                items: root.touch ? [
+                    { id: "add", icon: Icons.add, label: @tr("New event"), key: "C" },
+                    { id: "quick", icon: Icons.add, label: @tr("Quick add"), key: "Q" },
+                    { id: "day", icon: DayIcons.today, label: @tr("1 day"), key: "D", group: true },
+                    { id: "4day", icon: DayIcons.today, label: @tr("4 days"), key: "X" },
+                    { id: "week", icon: DayIcons.today, label: @tr("Week"), key: "W" },
+                    { id: "month", icon: DayIcons.month, label: @tr("Month"), key: "M" },
+                    { id: "list", icon: DayIcons.agenda, label: @tr("List"), key: "A" },
+                    { id: "goto", icon: DayIcons.today, label: @tr("Go to a date"), key: "G" },
+                    { id: "search", icon: Icons.search, label: @tr("Search"), key: "/" },
+                    { id: "cals", icon: DayIcons.cals, label: @tr("Calendars"), key: "B" },
+                    { id: "sync", icon: Icons.refresh, label: @tr("Sync now"), key: "R", group: true },
+                    { id: "trash", icon: Icons.delete, label: @tr("Trash"), key: "" },
+                    { id: "settings", icon: Icons.settings, label: @tr("Settings"), key: "S" },
+                    { id: "help", icon: Icons.help, label: @tr("Help"), key: "?" },
+                ] : [
                     { id: "add", icon: Icons.add, label: @tr("New event"), key: "C" },
                     { id: "quick", icon: Icons.add, label: @tr("Quick add"), key: "Q" },
                     { id: "day", icon: DayIcons.today, label: @tr("1 day"), key: "D", group: true },
@@ -1643,7 +1684,7 @@ export component DayWindow inherits Window {
 
             if root.popup-open: TouchArea { clicked => { root.popup-open = false; root.refocus(); } }
             PopupMenu {
-                touch: root.mobile;
+                touch: root.touch;
                 tint: root.tint;
                 fade: root.fade;
                 open: root.popup-open;
@@ -1671,7 +1712,7 @@ export component DayWindow inherits Window {
                 chose(y) => { root.confirm-chose(y); }
             }
 
-            KeyTooltip { tint: root.tint; fade: root.fade; area-width: root.width; area-height: root.height; }
+            if !root.touch: KeyTooltip { tint: root.tint; fade: root.fade; area-width: root.width; area-height: root.height; }
         }
     }
 }

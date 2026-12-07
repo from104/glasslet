@@ -1738,12 +1738,15 @@ fn side_menu(app: &Shared, id: &str, at: Option<(f32, f32)>) {
         .map(|so| MenuEntry { tickable: true, checked: so.name() == cur, ..entry(&format!("sort:{}", so.name()), sort_word(*so), "") })
         .collect();
     items.insert(0, MenuEntry { heading: true, ..entry("", t("Sort by"), "") });
-    items.extend([sep(), entry("rename", t("Rename"), ""), entry("tint", t("Tint…"), ""), entry("up", t("Move up"), ""), entry("down", t("Move down"), ""), sep(), entry("clear", t("Finished to the trash…"), "")]);
+    // Then as Google Tasks: rename, delete; clear the finished; and
+    // Glasslet's own (tint, order) last.
+    items.extend([sep(), entry("rename", t("Rename list"), "")]);
     if !is_default {
-        let mut d = entry("remove", t("List to the trash"), "");
+        let mut d = entry("remove", t("Delete list"), "");
         d.danger = true;
         items.push(d);
     }
+    items.extend([sep(), entry("clear", t("Delete all completed tasks"), ""), sep(), entry("tint", t("Tint…"), ""), entry("up", t("Move up"), ""), entry("down", t("Move down"), "")]);
     show_popup(app, "side", l, items, at);
 }
 
@@ -1806,7 +1809,7 @@ fn popup_chose(app: &Shared, choice: &str) {
 
 fn sort_word(so: glasslet_todo_core::Sort) -> &'static str {
     match so {
-        glasslet_todo_core::Sort::Mine => t("My order"),
+        glasslet_todo_core::Sort::Mine => t("As I ordered"),
         glasslet_todo_core::Sort::Date => t("Date"),
         glasslet_todo_core::Sort::Starred => t("Starred first"),
         glasslet_todo_core::Sort::Recent => t("Recently added"),

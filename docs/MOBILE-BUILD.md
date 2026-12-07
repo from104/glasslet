@@ -71,6 +71,7 @@
 18. **`am force-stop`은 알람을 지운다**: 앱이 죽은 뒤 알림을 시험할 땐 `am kill`(홈으로 보낸 뒤)을 쓴다. `pm grant <패키지> android.permission.POST_NOTIFICATIONS`로 권한 대화상자를 건너뛴다.
 19. **Back으로 나간 뒤 다시 열면** NativeActivity가 새로 만들어져 3~5초 검은 화면이 보인다(Todo, 에뮬레이터에서 봄). 홈으로 나갔다 오면 바로 뜬다.
 12. **휴대폰 전용(QCalc 앱판)**: 진동 모드(설정, 복사·붙여넣기), 세로 고정(600 dp 미만), 공유 창으로 내보내기.
+13. **휴대폰 배치와 넓은 창(기현님 규칙, 2026-12-07)**: 휴대폰은 세로 고정, 폭이 600 dp 이상인 창(태블릿, 펼친 폴더블, 넓은 분할 창)은 데스크톱 UI를 터치에 맞춰 보여 준다. 뷰에 속성을 둘로 나눈다. `touch`(Android면 늘 참: 뒤로, 여백, 손가락 크기, 길게 누르기, 창 단추·끌기 없음)와 `mobile`(= `touch && width < 600px`, 휴대폰 배치). 레이아웃 조건은 `mobile`로, 플랫폼 동작은 `touch`로 쓴다. 그러면 데스크톱 배치를 고치는 일이 태블릿에도 그대로 나온다. Rust가 배치를 알아야 하면 상수 `MOBILE`이 아니라 `platform::phone()`을 쓰고, `changed mobile`에서 콜백으로 받아 뷰를 다시 그린다(처음 값은 `changed`가 안 부르니 시작할 때 한 번 맞춘다). 세로 고정(`Helper.portraitOnPhones`)은 창이 아닌 화면 전체의 짧은 변으로 재고 설정이 바뀔 때마다 다시 잰다. 매니페스트 `configChanges`에 `smallestScreenSize`를 넣어 폴더블을 펴도 액티비티가 다시 만들어지지 않게 한다. 시험: 켜진 채 `adb shell wm size 1800x2200` ↔ `900x2000` ↔ `reset`(밀도는 그대로 두기: `wm density`를 바꾸면 Slint가 새 밀도를 안 받는다). Day·Todo가 이렇게 되어 있다.
 
 ## 5. 서명과 비밀
 

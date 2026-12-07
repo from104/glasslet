@@ -1032,7 +1032,9 @@ fn quick_edited(app: &Shared, text: &str) {
     if text.trim().is_empty() {
         let a = app.borrow();
         a.ui.set_quick_chips(model(vec![]));
-        a.ui.set_quick_hint(tf("On {} · Enter adds · Ctrl+E: more", &[&view::day_text(a.cursor)]).into());
+        // Touch: no Ctrl key to name.
+        let hint = if platform::MOBILE { "On {} · Enter adds" } else { "On {} · Enter adds · Ctrl+E: more" };
+        a.ui.set_quick_hint(tf(hint, &[&view::day_text(a.cursor)]).into());
         return;
     }
     let d = quick_defaults(app);

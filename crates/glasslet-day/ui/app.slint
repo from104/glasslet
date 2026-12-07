@@ -433,6 +433,8 @@ export component DayWindow inherits Window {
                     if (root.dp-open) { root.dp-open = false; root.refocus(); return accept; }
                     if (root.glass-open) { root.glass-open = false; keys.focus(); return accept; }
                     if (root.drawer-open) { root.drawer-open = false; keys.focus(); return accept; }
+                    // A wide window's calendar panel (a phone's is the drawer).
+                    if (root.cals-open) { root.cals-open = false; keys.focus(); return accept; }
                     if (root.qc-open) { root.qc-act("close"); keys.focus(); return accept; }
                     if (root.sheet-open) { root.sheet-act(root.s-scope ? "scope-cancel" : "close"); return accept; }
                     if (root.ev-open) { root.ev-act("close", 0, 0); keys.focus(); return accept; }
@@ -605,9 +607,10 @@ export component DayWindow inherits Window {
                 // ≡ · title · + · colour · pin · – · ×
                 if !root.mobile: HorizontalLayout {
                     height: 30px;
-                    spacing: 6px;
+                    spacing: root.touch ? 14px : 6px;
                     padding-left: 2px;
                     WindowButton {
+                        touch: root.touch;
                         spoken: root.on-page ? @tr("Back") : UiTxt.menu;
                         lit: root.menu-open;
                         accent: root.tint.accent;
@@ -644,6 +647,7 @@ export component DayWindow inherits Window {
                         }
                     }
                     if root.page == "" && root.sync-state != 0: WindowButton {
+                        touch: root.touch;
                         spoken: root.sync-note + " (R)";
                         accent: root.tint.accent;
                         clicked => { root.close-dialogs(); root.dismiss-popups(); root.header("sync"); }
@@ -659,12 +663,14 @@ export component DayWindow inherits Window {
                         }
                     }
                     if root.page == "": WindowButton {
+                        touch: root.touch;
                         spoken: @tr("New event") + " (C)";
                         accent: root.tint.accent;
                         clicked => { root.close-dialogs(); root.dismiss-popups(); root.header("add"); }
                         Icon { x: 3px; y: 3px; width: 18px; height: 18px; d: Icons.add; fill: Look.fg.with-alpha(0.902); }
                     }
                     WindowButton {
+                        touch: root.touch;
                         spoken: @tr("Color and opacity");
                         lit: root.glass-open;
                         accent: root.tint.accent;
@@ -681,14 +687,17 @@ export component DayWindow inherits Window {
                     }
                     // A touch window is the whole screen: no pin, –, full screen or ×.
                     if !root.touch: WindowButton {
+                        touch: root.touch;
                         spoken: root.on-top ? UiTxt.on-top-on : UiTxt.on-top-off;
                         lit: root.on-top;
                         accent: root.tint.accent;
                         clicked => { root.dismiss-popups(); root.header("pin"); }
                         Icon { x: 4px; y: 4px; width: 16px; height: 16px; d: Icons.pin; fill: root.on-top ? Look.ink(root.tint.accent) : Look.fg.with-alpha(0.7); }
                     }
-                    if !root.touch: WindowButton { text: "–"; spoken: UiTxt.minimize; accent: root.tint.accent; clicked => { root.dismiss-popups(); root.header("minimize"); } }
                     if !root.touch: WindowButton {
+                        touch: root.touch; text: "–"; spoken: UiTxt.minimize; accent: root.tint.accent; clicked => { root.dismiss-popups(); root.header("minimize"); } }
+                    if !root.touch: WindowButton {
+                        touch: root.touch;
                         spoken: (root.fullscreen ? @tr("Exit full screen") : @tr("Full screen")) + " (F11)";
                         lit: root.fullscreen;
                         accent: root.tint.accent;
@@ -696,6 +705,7 @@ export component DayWindow inherits Window {
                         Icon { x: 3px; y: 3px; width: 18px; height: 18px; d: root.fullscreen ? Icons.fullscreen-exit : Icons.fullscreen; fill: root.fullscreen ? Look.ink(root.tint.accent) : Look.fg.with-alpha(0.7); }
                     }
                     if !root.touch: WindowButton {
+                        touch: root.touch;
                         spoken: UiTxt.close;
                         danger: true;
                         accent: root.tint.accent;
@@ -1048,7 +1058,8 @@ export component DayWindow inherits Window {
                             }
                             Rectangle { height: 6px; }
                             CalRowView { c: { id: "!holidays", name: @tr("Holidays"), accent: Look.danger-ink, shown: root.show-holidays, count: 0 }; toggle => { root.cal-act("toggle", "!holidays"); } }
-                            CalRowView { c: { id: "!todos", name: @tr("Task due dates"), accent: root.tint.accent, shown: root.show-todos, count: 0 }; toggle => { root.cal-act("toggle", "!todos"); } }
+                            // Android reads no Todo yet (MOBILE-DAY.md).
+                            if !root.touch: CalRowView { c: { id: "!todos", name: @tr("Task due dates"), accent: root.tint.accent, shown: root.show-todos, count: 0 }; toggle => { root.cal-act("toggle", "!todos"); } }
                             Rectangle { vertical-stretch: 1; }
                         }
                     }
@@ -1189,7 +1200,7 @@ export component DayWindow inherits Window {
                     HorizontalLayout {
                         spacing: 6px;
                         alignment: end;
-                        SheetButton { text: @tr("More options") + " (Ctrl+E)"; accent: root.tint.accent; clicked => { root.qc-act("more"); } }
+                        SheetButton { text: @tr("More options") + (root.touch ? "" : " (Ctrl+E)"); accent: root.tint.accent; clicked => { root.qc-act("more"); } }
                         SheetButton { text: @tr("Save") + " ↵"; strong: true; accent: root.tint.accent; clicked => { root.qc-act("save"); } }
                     }
                 }
@@ -1400,6 +1411,7 @@ export component DayWindow inherits Window {
                         if root.s-unsaved: SheetButton { text: @tr("Try again"); accent: root.tint.accent; clicked => { root.sheet-act("retry"); } }
                         if root.s-is-new: SheetButton { text: @tr("Create") + " ↵"; strong: true; accent: root.tint.accent; clicked => { root.sheet-act("create"); } }
                         if !root.mobile: WindowButton {
+                            touch: root.touch;
                             spoken: UiTxt.close + " (Esc)";
                             accent: root.tint.accent;
                             clicked => { root.sheet-act("close"); }
@@ -1519,6 +1531,7 @@ export component DayWindow inherits Window {
 
             // The pages as a dialog over the calendar (a big window).
             ModalDialog {
+                touch: root.touch;
                 tint: root.tint;
                 open: root.page != "" && root.dialogs;
                 top: 40px;

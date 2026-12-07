@@ -21,16 +21,16 @@ const MAX_WAIT: i64 = 30 * 60_000;
 
 enum Msg {
     Synced { manual: bool, out: Result<Report, String> },
-    SignedIn(Result<String, String>),
-    SignedOut(Result<(), String>),
 }
 
 #[derive(Default)]
 pub struct Sync {
     rx: Option<Receiver<Msg>>,
     paths: Option<Paths>,
-    /// Drive sync is on (sync.json).
+    /// Drive sync is on (sync.json): signed in, memos or settings.
     pub on: bool,
+    /// The memos part (sync.json `memos`; never on a phone, 기현님 2026-12-04).
+    pub memos: bool,
     pub email: String,
     next: i64,
     fails: u32,
@@ -41,10 +41,6 @@ pub struct Sync {
     /// The sign-in stopped working: paused until signing in again.
     pub auth: bool,
     pub last_ok: i64,
-    /// Signing in in the browser.
-    pub signing_in: bool,
-    /// Set to stop a sign-in waiting for the browser.
-    cancel: Option<std::sync::Arc<std::sync::atomic::AtomicBool>>,
     /// A folder picker is open.
     folder_rx: Option<Receiver<Option<PathBuf>>>,
     /// Waits for a folder move's copy.
@@ -64,10 +60,7 @@ impl Sync {
         if let Some(p) = &paths {
             let c = service::Config::load(&p.suite());
             let st = glasslet_memo_sync::State::load(&p.state);
-            // The Google row is on when either part is; the settings run on
-            // their own schedule (glasslet_settings_sync::auto), the memos here.
-            s.on = c.google && (c.memos || c.settings);
-            s.email = c.email;
+            take_config(&mut s, &c);
             s.last_ok = st.last_ok;
             s.error = st.last_error;
         }
@@ -75,12 +68,28 @@ impl Sync {
     }
 }
 
+/// What sync.json says now (this app, another app or the CLI changed it).
+/// The header is on when either part is; the settings run on their own
+/// schedule (glasslet_settings_sync::auto), the memos here.
+fn take_config(s: &mut Sync, c: &service::Config) {
+    if s.email != c.email || (c.google && !s.on) {
+        s.auth = false;
+    }
+    let memos = c.google && c.memos && !crate::platform::MOBILE;
+    if memos && !s.memos {
+        s.next = 0; // the first sync now
+    }
+    s.memos = memos;
+    s.on = c.google && (memos || c.settings);
+    s.email = c.email.clone();
+}
+
 /// The header button and the settings rows show this.
 pub fn show(app: &Shared) {
     let a = app.borrow();
     let s = &a.sync;
     // 0 off, 1 syncing, 2 fine, 3 failed, 4 sign in again.
-    let (state, note) = if s.signing_in {
+    let (state, note) = if a.settings_sync.panel.signing_in() {
         (1, t("Signing in to Google…").to_string())
     } else if !s.on {
         (0, String::new())
@@ -102,15 +111,12 @@ pub fn show(app: &Shared) {
     a.list.set_sync_note(SharedString::from(note));
 }
 
-/// The settings row's words.
+/// The memos part's words (its settings row).
 pub fn summary(s: &Sync) -> String {
-    if s.signing_in {
-        return t("Signing in to Google…").to_string();
-    }
-    if !s.on {
+    if !s.memos {
         return t("Off").to_string();
     }
-    let when = if s.rx.is_some() {
+    if s.rx.is_some() {
         t("Syncing…").to_string()
     } else if s.auth {
         t("Sign in to Google again").to_string()
@@ -120,9 +126,7 @@ pub fn summary(s: &Sync) -> String {
         tf("Synced {}", &[&ago(now_ms() - s.last_ok)])
     } else {
         t("Not synced yet").to_string()
-    };
-    // An error first (the row is short); else whose Drive.
-    if s.email.is_empty() || s.auth || !s.error.is_empty() { when } else { format!("{} · {when}", s.email) }
+    }
 }
 
 /// The settings sync's words (SUITE-SYNC-DESIGN §6): `(a problem, words)`;
@@ -166,7 +170,6 @@ pub fn tick(app: &Shared) {
             }
             Some(Err(TryRecvError::Disconnected)) => {
                 a.sync.rx = None;
-                a.sync.signing_in = false;
                 a.sync.error = t("the sync stopped").to_string();
                 a.sync.fails += 1;
                 a.sync.next = now_ms() + glasslet_shell::time::retry_wait(EVERY, a.sync.fails, MAX_WAIT);
@@ -189,7 +192,7 @@ pub fn tick(app: &Shared) {
             }
             s.seen = Some(touched);
         }
-        s.on && !s.auth && s.rx.is_none() && (now >= s.next || s.dirty_at.is_some_and(|d| now - d >= AFTER_WRITE))
+        s.memos && !s.auth && s.rx.is_none() && (now >= s.next || s.dirty_at.is_some_and(|d| now - d >= AFTER_WRITE))
     };
     // The settings run holds the same Suite lock: one at a time.
     if due && !app.borrow().settings_sync.running() {
@@ -200,7 +203,12 @@ pub fn tick(app: &Shared) {
     let changed = {
         let mut a = app.borrow_mut();
         let hold = a.sync.rx.is_some();
-        a.settings_sync.tick(now, hold)
+        let changed = a.settings_sync.tick(now, hold);
+        if changed {
+            let c = a.settings_sync.panel.config.clone();
+            take_config(&mut a.sync, &c);
+        }
+        changed
     };
     if changed {
         show(app);
@@ -234,7 +242,7 @@ pub fn start(app: &Shared, manual: bool, allow_deletes: bool) {
         // sync.json again (the CLI or another app may have changed it).
         let c = glasslet_memo_sync::glasslet_drive::Config::load(&sp);
         // The settings and histories have their own schedule (auto.rs).
-        let out = if c.memos { service::sync_now(&paths, &root, allow_deletes) } else { Ok(glasslet_memo_sync::Report::default()) };
+        let out = if c.memos && !crate::platform::MOBILE { service::sync_now(&paths, &root, allow_deletes) } else { Ok(glasslet_memo_sync::Report::default()) };
         let _ = tx.send(Msg::Synced { manual, out });
     });
     app.borrow_mut().sync.rx = Some(rx);
@@ -301,45 +309,6 @@ fn finished(app: &Shared, m: Msg) {
                 }
             }
         }
-        Msg::SignedOut(r) => {
-            let mut a = app.borrow_mut();
-            match r {
-                Ok(()) => {
-                    a.sync = Sync::load();
-                    a.toast(t("Google Drive sync is off on this PC. Nothing was deleted."), 0, "");
-                }
-                Err(e) => {
-                    let msg = tf("Could not turn sync off: {}", &[&e]);
-                    a.toast(&msg, 1, "");
-                }
-            }
-        }
-        Msg::SignedIn(r) => {
-            let mut a = app.borrow_mut();
-            a.sync.signing_in = false;
-            a.sync.cancel = None;
-            // Cancelled here: no error to show.
-            if matches!(&r, Err(e) if e.contains("cancelled")) {
-                drop(a);
-                show(app);
-                crate::refresh_settings(app);
-                return;
-            }
-            match r {
-                Ok(email) => {
-                    a.sync.on = true;
-                    a.sync.auth = false;
-                    a.sync.error.clear();
-                    a.sync.email = email.clone();
-                    a.sync.next = 0; // the first sync now
-                    a.toast(&tf("Google Drive sync is on ({})", &[&email]), 0, "");
-                }
-                Err(e) => {
-                    let msg = tf("Google sign-in failed: {}", &[&e]);
-                    a.toast(&msg, 1, "");
-                }
-            }
-        }
     }
     // A safety stop asks in the list: bring it up if it is hidden (a
     // background sync must not wait unseen).
@@ -351,110 +320,85 @@ fn finished(app: &Shared, m: Msg) {
     crate::refresh_settings(app);
 }
 
-/// A Google OAuth client file: the Suite's, else the newest
-/// `client_secret_*.json` in Downloads (MEMO-SYNC-DESIGN §3).
-fn client_text(p: &Paths) -> Option<Option<String>> {
-    if glasslet_google_client_exists(p) {
-        return Some(None);
-    }
-    let home = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE"))?;
-    let dl = PathBuf::from(home).join("Downloads");
-    let mut found: Vec<(std::time::SystemTime, PathBuf)> = std::fs::read_dir(dl)
-        .ok()?
-        .flatten()
-        .filter(|e| {
-            let n = e.file_name().to_string_lossy().to_string();
-            n.starts_with("client_secret") && n.ends_with(".json")
-        })
-        .filter_map(|e| Some((e.metadata().ok()?.modified().ok()?, e.path())))
-        .collect();
-    found.sort();
-    let (_, f) = found.pop()?;
-    std::fs::read_to_string(f).ok().map(Some)
+/// What a shared row needs from Memo: signing in from Memo turns the memos on.
+pub fn ctx(app: &Shared) -> glasslet_settings_sync::panel::Ctx {
+    glasslet_settings_sync::panel::Ctx { open: crate::platform::open_url, after: memos_on, auth_lost: app.borrow().sync.auth }
 }
 
-fn glasslet_google_client_exists(p: &Paths) -> bool {
-    glasslet_memo_sync::glasslet_google::oauth::has_client(&p.config_root)
+fn memos_on(p: &glasslet_memo_sync::glasslet_drive::Paths) {
+    let _ = glasslet_settings_sync::panel::set_flag(p, |c| c.memos = true);
 }
 
-/// Turn Drive sync on (sign in in the browser) or off (forget the sign-in
-/// here; nothing deleted anywhere).
-pub fn toggle(app: &Shared) {
-    let (on, paths, busy) = {
-        let a = app.borrow();
-        (a.sync.on, a.sync.paths.clone(), a.sync.rx.is_some() || a.sync.signing_in)
-    };
-    let Some(paths) = paths else { return };
-    // The switch while the browser is open: stop waiting for it.
-    if app.borrow().sync.signing_in {
-        if let Some(c) = app.borrow_mut().sync.cancel.take() {
-            c.store(true, std::sync::atomic::Ordering::Relaxed);
+/// A press's answer as a toast (the rows show the rest).
+fn told(app: &Shared, r: glasslet_settings_sync::panel::Pressed) {
+    use glasslet_settings_sync::panel::Pressed;
+    match r {
+        Pressed::Started if app.borrow().settings_sync.panel.signing_in() => app.borrow_mut().toast(t("Finish signing in to Google in your browser."), 0, ""),
+        Pressed::Busy => app.borrow_mut().toast(t("Already syncing"), 0, ""),
+        Pressed::NotAvailable => {
+            app.borrow_mut().toast(t("First download the Google OAuth client file (see Help)."), 1, "");
+            crate::show_page(app, "help");
         }
-        return;
+        Pressed::Failed(e) => {
+            let msg = tf("Could not change it: {}", &[&e]);
+            app.borrow_mut().toast(&msg, 1, "");
+        }
+        _ => {}
     }
-    if busy {
-        app.borrow_mut().toast(t("Already syncing"), 0, "");
-        return;
-    }
-    if on {
-        // The keychain and the sync lock may wait: not on this thread.
-        let (tx, rx) = channel();
-        std::thread::spawn(move || {
-            let r = service::sign_out(&paths);
-            if r.is_ok() {
-                glasslet_settings_sync::clear_state(&paths.suite());
-            }
-            let _ = tx.send(Msg::SignedOut(r));
-        });
-        app.borrow_mut().sync.rx = Some(rx);
-        show(app);
-        return;
-    }
-    sign_in(app, paths);
 }
 
-pub fn sign_in(app: &Shared, paths: Paths) {
-    let Some(client) = client_text(&paths) else {
-        app.borrow_mut().toast(t("First download the Google OAuth client file (see Help)."), 1, "");
-        crate::show_page(app, "help");
-        return;
+/// A row of the shared Google block (`sync-account`, `sync-settings`).
+pub fn press(app: &Shared, id: &str) {
+    let cx = ctx(app);
+    let r = app.borrow_mut().settings_sync.panel.press(id, now_ms(), &cx);
+    told(app, r);
+    refresh(app);
+}
+
+/// The memos part on (signs in first when needed) or off (the sign-in and
+/// the settings part stay).
+pub fn toggle(app: &Shared) {
+    if app.borrow_mut().settings_sync.panel.cancel() {
+        return refresh(app);
+    }
+    let (on, google) = {
+        let a = app.borrow();
+        (!a.sync.memos, a.settings_sync.panel.signed_in())
     };
-    let (tx, rx) = channel();
-    let cancel = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
-    let stop = cancel.clone();
-    std::thread::spawn(move || {
-        let open = |url: &str| crate::platform::open_url(url);
-        let r = service::sign_in_until(&paths, client.as_deref(), &open, &stop);
-        let _ = tx.send(Msg::SignedIn(r));
-    });
+    let cx = ctx(app);
+    let r = if on && !google {
+        app.borrow_mut().settings_sync.panel.start_sign_in(&cx, memos_on)
+    } else {
+        app.borrow_mut().settings_sync.panel.set(|c| c.memos = on)
+    };
+    told(app, r);
+    refresh(app);
+}
+
+/// The toast's "Sign in" button: signs in again (every choice stays).
+pub fn sign_in_again(app: &Shared) {
+    let cx = glasslet_settings_sync::panel::Ctx { auth_lost: true, ..ctx(app) };
+    let r = app.borrow_mut().settings_sync.panel.press("sync-account", now_ms(), &cx);
+    told(app, r);
+    refresh(app);
+}
+
+/// sync.json as the panel read it, then the header and rows.
+fn refresh(app: &Shared) {
     {
         let mut a = app.borrow_mut();
-        a.sync.signing_in = true;
-        a.sync.cancel = Some(cancel);
-        a.sync.rx = Some(rx);
-        a.toast(t("Finish signing in to Google in your browser."), 0, "");
+        let c = a.settings_sync.panel.config.clone();
+        take_config(&mut a.sync, &c);
     }
     show(app);
     crate::refresh_settings(app);
 }
 
-/// The toast's "Sign in" button.
-pub fn sign_in_again(app: &Shared) {
-    let paths = app.borrow().sync.paths.clone();
-    if let Some(p) = paths {
-        sign_in(app, p);
-    }
-}
-
 /// Quitting: waits a little for a sync in flight, so what it did is
 /// remembered (else the next sync settles it again, safely).
 pub fn finish_before_quit(app: &Shared) {
-    let signing = app.borrow().sync.signing_in;
-    if let Some(c) = app.borrow_mut().sync.cancel.take() {
-        c.store(true, std::sync::atomic::Ordering::Relaxed);
-    }
     let rx = app.borrow_mut().sync.rx.take();
-    if let (Some(rx), false) = (rx, signing) {
+    if let Some(rx) = rx {
         let _ = rx.recv_timeout(std::time::Duration::from_secs(8));
     }
     app.borrow_mut().settings_sync.finish_before_quit();

@@ -513,16 +513,11 @@ pub fn refresh_settings(app: &Shared) {
         row("holidays-info", "Holidays", 5, false, t("Korea, built in + holidays.json")),
         row("open-data", "Open the data folder", 6, false, ""),
     ];
-    // Quiet: only when settings sync is on and has something to say.
-    use glasslet_settings_sync::auto::Shown;
-    let sync = match a.settings_sync.shown() {
-        Shown::Hidden => None,
-        Shown::Synced(at) => Some(glasslet_shell::time::when(at, glasslet_clock_core::i18n::lang(), true)),
-        Shown::SignIn => Some(t("Sign in to Google again").to_string()),
-        Shown::Failed(e) => Some(t("Sync failed: {}").replace("{}", &e)),
-    };
-    if let Some(s) = sync {
-        rows.push(row("settings-sync", "Settings sync", 5, false, &s));
+    // Google Drive sync: the Suite's shared block (SUITE-SYNC-DESIGN §8).
+    let (lang, now) = (glasslet_clock_core::i18n::lang(), glasslet_shell::time::now_ms());
+    let ss = &a.settings_sync;
+    for r in ss.head(lang, now, false).into_iter().chain(ss.tail(lang)) {
+        rows.push(row(r.id, &r.label, r.kind_code(), r.on, &r.value));
     }
     if cfg!(target_os = "macos") {
         rows.retain(|r| r.id != "autostart");
@@ -539,6 +534,18 @@ pub fn setting(app: &Shared, id: &str) {
     let by: i64 = arg.trim_start_matches('+').parse().unwrap_or(1);
     if key == "update-now" {
         return crate::update::check(app, true);
+    }
+    if key.starts_with("sync-") {
+        {
+            let mut a = app.borrow_mut();
+            if key == "sync-now" {
+                a.settings_sync.soon();
+            } else {
+                let cx = glasslet_settings_sync::panel::Ctx { open: crate::platform::open_url, after: glasslet_settings_sync::panel::settings_on, auth_lost: false };
+                a.settings_sync.panel.press(key, glasslet_shell::time::now_ms(), &cx);
+            }
+        }
+        return refresh_settings(app);
     }
     {
         let mut a = app.borrow_mut();

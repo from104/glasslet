@@ -226,6 +226,8 @@ pub struct Auto {
     seen: u64,
     who: Option<String>,
     status: Status,
+    /// The settings page's shared Google block (SUITE-SYNC-DESIGN §8).
+    pub panel: crate::panel::Panel,
 }
 
 /// Does nothing (no folders): for a `Default` app state.
@@ -246,7 +248,8 @@ impl Auto {
         // The last good sync as the state says; an old error is not shown
         // (it may have been the network).
         let last_ok = paths.as_ref().map_or(0, |p| crate::State::load(&p.state("settings")).last_ok);
-        Auto { paths, docs: watched(app), plan: Plan::default(), rx: None, stamps: Vec::new(), seen: 0, who: None, status: Status { last_ok, problem: None } }
+        let panel = crate::panel::Panel::new(paths.clone());
+        Auto { paths, docs: watched(app), plan: Plan::default(), rx: None, stamps: Vec::new(), seen: 0, who: None, status: Status { last_ok, problem: None }, panel }
     }
 
     fn files(&self, p: &Paths) -> Vec<PathBuf> {
@@ -280,9 +283,16 @@ impl Auto {
 
     /// Once a second or so: picks up a finished run, starts the next when
     /// due. `hold`: the app's own Drive sync runs; wait for it (the same lock).
-    /// True when [`Auto::shown`] changed (refresh the status shown).
+    /// True when [`Auto::shown`] or the shared Google block changed
+    /// (refresh the status and the settings rows).
     pub fn tick(&mut self, now: i64, hold: bool) -> bool {
         let before = self.shown();
+        let was_on = self.panel.settings();
+        let block = self.panel.poll(now);
+        if self.panel.settings() && !was_on {
+            // Just signed in or turned on (here or in another app): sync now.
+            self.plan.soon();
+        }
         let end = match self.rx.as_ref().map(Receiver::try_recv) {
             Some(Ok(o)) => Some(o),
             Some(Err(TryRecvError::Disconnected)) => Some(Outcome::Failed { offline: false, error: "the sync stopped".into() }),
@@ -303,7 +313,18 @@ impl Auto {
             });
             self.rx = Some(rx);
         }
-        self.shown() != before
+        self.shown() != before || block
+    }
+
+    /// The shared Google block's rows before the app's own (see
+    /// [`crate::panel`]). `auth_lost`: the app's own sync lost the sign-in.
+    pub fn head(&self, lang: &str, now: i64, auth_lost: bool) -> Vec<crate::panel::Row> {
+        self.panel.head(lang, now, &self.status.shown(true), self.running(), auth_lost)
+    }
+
+    /// The shared rows after the app's own ("Sync now").
+    pub fn tail(&self, lang: &str) -> Vec<crate::panel::Row> {
+        self.panel.tail(lang)
     }
 
     /// What to show of the settings sync now.
@@ -324,6 +345,7 @@ impl Auto {
     /// Quitting: waits a little for a run in flight, so what it sent is
     /// remembered (else the next run sends it again).
     pub fn finish_before_quit(&mut self) {
+        self.panel.cancel();
         if let Some(rx) = self.rx.take() {
             let _ = rx.recv_timeout(QUIT_WAIT);
         }

@@ -6,12 +6,11 @@
 //! 30 s or more after the last try, and on F5 or the cloud button; backs
 //! off after errors; never retries a sign-in that stopped.
 
-use std::path::PathBuf;
 use std::sync::mpsc::{Receiver, TryRecvError, channel};
 use std::time::SystemTime;
 
 use glasslet_todo_sync::Report;
-use glasslet_todo_sync::glasslet_drive::{Config, Paths, account};
+use glasslet_todo_sync::glasslet_drive::{Config, Paths};
 use glasslet_todo_sync::gtasks::service as gtasks;
 use glasslet_todo_sync::service;
 use slint::SharedString;
@@ -28,10 +27,8 @@ const FOCUS_GAP: i64 = 30_000;
 #[allow(clippy::large_enum_variant)]
 enum Msg {
     Synced { manual: bool, out: Result<(Report, Option<glasslet_todo_sync::gtasks::Report>), String> },
-    SignedIn(Result<String, String>),
     /// Google Tasks access asked for and the mirror turned on.
     TasksOn(Result<(), String>),
-    SignedOut(Result<(), String>),
 }
 
 #[derive(Default)]
@@ -53,6 +50,8 @@ pub struct Sync {
     pub error: String,
     pub auth: bool,
     pub last_ok: i64,
+    /// Asking Google for Tasks access in the browser (the Suite's own
+    /// sign-in is the shared panel's: `settings_sync.panel`).
     pub signing_in: bool,
     /// Set to stop waiting for the browser.
     cancel: Option<std::sync::Arc<std::sync::atomic::AtomicBool>>,
@@ -104,7 +103,7 @@ pub fn show(app: &Shared) {
     let a = app.borrow();
     let s = &a.sync;
     // 0 off, 1 syncing, 2 fine, 3 failed, 4 sign in again.
-    let (state, note) = if s.signing_in {
+    let (state, note) = if s.signing_in || a.settings_sync.panel.signing_in() {
         (1, t("Signing in to Google…").to_string())
     } else if !runs(s) {
         (0, String::new())
@@ -126,11 +125,8 @@ pub fn show(app: &Shared) {
     a.ui.set_sync_note(SharedString::from(format!("{note} (F5)")));
 }
 
-/// The settings row's words.
+/// The tasks part's words (its settings row).
 pub fn summary(s: &Sync) -> String {
-    if s.signing_in {
-        return t("Signing in to Google…").to_string();
-    }
     if !s.on {
         return t("Off").to_string();
     }
@@ -246,7 +242,13 @@ pub fn tick(app: &Shared) {
     let changed = {
         let mut a = app.borrow_mut();
         let hold = a.sync.rx.is_some();
-        a.settings_sync.tick(now, hold)
+        let changed = a.settings_sync.tick(now, hold);
+        if changed {
+            // sync.json changed here, in another app or the CLI.
+            let c = a.settings_sync.panel.config.clone();
+            take_config(&mut a.sync, &c);
+        }
+        changed
     };
     if changed {
         show(app);
@@ -258,6 +260,9 @@ pub fn tick(app: &Shared) {
 fn take_config(s: &mut Sync, c: &Config) {
     if s.email != c.email || s.google != c.google {
         s.auth = false;
+    }
+    if c.google && c.todo && !s.on {
+        s.next = 0; // the first sync now
     }
     s.google = c.google;
     s.on = c.google && c.todo;
@@ -271,28 +276,17 @@ fn deletes_text(r: &Report, why: &str) -> String {
     if r.trash_stop { tf("This sync sends {} tasks to the trash.", &[&r.to_trash.to_string()]) } else { tf("The sync stopped to ask first: {}", &[why]) }
 }
 
-/// The Google button: sign out, or sign in (again, when it stopped working).
-pub fn google_button(google: bool, auth: bool) -> (&'static str, bool) {
-    match (google, auth) {
-        (true, false) => ("Sign out of Google (all Glasslet apps)", false),
-        (true, true) => ("Sign in to Google again", true),
-        (false, _) => ("Sign in to Google", true),
-    }
-}
-
 /// A sign-in that ended because the person cancelled it (no error to show).
 fn was_cancelled<T>(r: &Result<T, String>) -> bool {
     matches!(r, Err(e) if e.contains("cancelled"))
 }
 
-/// The settings button's words: while the browser is open, cancelling.
-pub fn google_label(s: &Sync) -> &'static str {
-    if s.signing_in { "Cancel sign-in" } else { google_button(s.google, s.auth).0 }
-}
-
 /// Stops waiting for the browser (button, Esc, closing). False when no sign-in waits.
 pub fn cancel_sign_in(app: &Shared) -> bool {
     let mut a = app.borrow_mut();
+    if a.settings_sync.panel.cancel() {
+        return true;
+    }
     if !a.sync.signing_in {
         return false;
     }
@@ -453,19 +447,6 @@ fn finished(app: &Shared, m: Msg) {
             }
             a.sync.seen = Some(st);
         }
-        Msg::SignedOut(r) => {
-            let mut a = app.borrow_mut();
-            match r {
-                Ok(()) => {
-                    a.sync = Sync::load();
-                    a.toast(t("Google Drive sync is off on this PC. Nothing was deleted."), 0, "");
-                }
-                Err(e) => {
-                    let msg = tf("Could not sign out: {}", &[&e]);
-                    a.toast(&msg, 1, "");
-                }
-            }
-        }
         Msg::TasksOn(r) => {
             let mut a = app.borrow_mut();
             a.sync.signing_in = false;
@@ -483,37 +464,6 @@ fn finished(app: &Shared, m: Msg) {
                     a.sync.gtasks_note.clear();
                     a.sync.next = 0;
                     a.toast(t("Tasks will also show in Google Tasks."), 0, "");
-                }
-                Err(e) => {
-                    let msg = tf("Google sign-in failed: {}", &[&e]);
-                    a.toast(&msg, 1, "");
-                }
-            }
-        }
-        Msg::SignedIn(r) => {
-            let mut a = app.borrow_mut();
-            a.sync.signing_in = false;
-            a.sync.cancel = None;
-            if was_cancelled(&r) {
-                a.toast(t("Sign-in cancelled."), 0, "");
-                drop(a);
-                show(app);
-                refresh_settings(app);
-                return;
-            }
-            match r {
-                Ok(email) => {
-                    a.sync.on = true;
-                    a.sync.google = true;
-                    // Signing in turns the Google Tasks mirror on when Tasks access was granted (S-b).
-                    if let Some(p) = a.sync.paths.clone() {
-                        a.sync.gtasks = Config::load(&p).gtasks;
-                    }
-                    a.sync.auth = false;
-                    a.sync.error.clear();
-                    a.sync.email = email.clone();
-                    a.sync.next = 0; // the first sync now
-                    a.toast(&tf("Google Drive sync is on ({})", &[&email]), 0, "");
                 }
                 Err(e) => {
                     let msg = tf("Google sign-in failed: {}", &[&e]);
@@ -601,7 +551,7 @@ pub fn gtasks_summary(s: &Sync) -> String {
 pub fn toggle_gtasks(app: &Shared) {
     let (paths, on, google, busy) = {
         let a = app.borrow();
-        (a.sync.paths.clone(), !a.sync.gtasks, a.sync.google, a.sync.rx.is_some() || a.sync.signing_in)
+        (a.sync.paths.clone(), !a.sync.gtasks, a.sync.google, a.sync.rx.is_some() || a.sync.signing_in || a.settings_sync.panel.busy())
     };
     let Some(paths) = paths else { return };
     if cancel_sign_in(app) {
@@ -664,99 +614,79 @@ pub fn confirmed(app: &Shared, c: &str) -> bool {
     true
 }
 
-/// A Google OAuth client: the Suite's file or built-in one (`Some(None)`),
-/// else the newest `client_secret_*.json` in Downloads.
-fn client_text(p: &Paths) -> Option<Option<String>> {
-    if glasslet_todo_sync::glasslet_google::oauth::has_client(&p.config_root) {
-        return Some(None);
-    }
-    let home = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE"))?;
-    let dl = PathBuf::from(home).join("Downloads");
-    let mut found: Vec<(SystemTime, PathBuf)> = std::fs::read_dir(dl)
-        .ok()?
-        .flatten()
-        .filter(|e| {
-            let n = e.file_name().to_string_lossy().to_string();
-            n.starts_with("client_secret") && n.ends_with(".json")
-        })
-        .filter_map(|e| Some((e.metadata().ok()?.modified().ok()?, e.path())))
-        .collect();
-    found.sort();
-    let (_, f) = found.pop()?;
-    std::fs::read_to_string(f).ok().map(Some)
+/// What a shared row needs from Todo: signing in from Todo turns the
+/// tasks on, and the Google Tasks mirror when Tasks access was granted (S-b).
+pub fn ctx(app: &Shared) -> glasslet_settings_sync::panel::Ctx {
+    glasslet_settings_sync::panel::Ctx { open: crate::platform::open_url, after: tasks_on, auth_lost: app.borrow().sync.auth }
 }
 
-/// Sign in (the Suite's one sign-in; tasks sync turns on, and the Google
-/// Tasks mirror too: its scope is asked in the same consent, S-b) or out.
-pub fn sign_in_or_out(app: &Shared) {
-    let (sign_in, paths, busy, fresh) = {
-        let a = app.borrow();
-        (google_button(a.sync.google, a.sync.auth).1, a.sync.paths.clone(), a.sync.rx.is_some() || a.sync.signing_in, !a.sync.google)
-    };
-    let Some(paths) = paths else { return };
-    // The button while the browser is open: stop waiting for it.
-    if cancel_sign_in(app) {
-        return;
+fn tasks_on(p: &Paths) {
+    let _ = service::set_on(p, true);
+    if gtasks::has_scope(p) {
+        // Tasks access declined is no failure: the mirror just stays off.
+        let _ = gtasks::set_on(p, true, &[]);
     }
-    if busy {
-        app.borrow_mut().toast(t("Already syncing"), 0, "");
-        return;
-    }
-    let (tx, rx) = channel();
-    if !sign_in {
-        std::thread::spawn(move || {
-            let r = account::sign_out(&paths).map(|_| service::clear(&paths));
-            let _ = tx.send(Msg::SignedOut(r));
-        });
-    } else {
-        let Some(client) = client_text(&paths) else {
-            app.borrow_mut().toast(t("First download the Google OAuth client file (glasslet-cli sync --help)."), 1, "");
-            return;
-        };
-        let cancel = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
-        let stop = cancel.clone();
-        std::thread::spawn(move || {
-            let open = |url: &str| crate::platform::open_url(url);
-            // "Sign in again" keeps the person's mirror choice; a first sign-in turns it on.
-            // "Sign in again" also keeps the Drive sync of tasks as it was (agy 2차 #6c).
-            let extra: &[&str] = if fresh { &[glasslet_todo_sync::gtasks::SCOPE] } else { &[] };
-            let r = account::sign_in_until(&paths, client.as_deref(), extra, &open, &stop).and_then(|email| if fresh { service::set_on(&paths, true).map(|_| email) } else { Ok(email) });
-            if fresh && r.is_ok() && gtasks::has_scope(&paths) {
-                // Tasks access declined is no failure: the mirror just stays off.
-                let _ = gtasks::set_on(&paths, true, &[]);
-            }
-            let _ = tx.send(Msg::SignedIn(r));
-        });
-        let mut a = app.borrow_mut();
-        a.sync.signing_in = true;
-        a.sync.cancel = Some(cancel);
-        a.toast(t("Finish signing in to Google in your browser."), 0, "");
-    }
-    app.borrow_mut().sync.rx = Some(rx);
-    show(app);
-    refresh_settings(app);
 }
 
-/// Tasks in Drive sync on or off (the sign-in stays).
-pub fn toggle_tasks(app: &Shared) {
-    let Some(p) = app.borrow().sync.paths.clone() else { return };
-    let on = !app.borrow().sync.on;
-    if !app.borrow().sync.google && on {
-        sign_in_or_out(app);
-        return;
-    }
-    match service::set_on(&p, on) {
-        Ok(()) => {
-            let mut a = app.borrow_mut();
-            a.sync.on = on;
-            if on {
-                a.sync.next = 0;
-            }
-        }
-        Err(e) => {
+/// A press's answer as a toast (the rows show the rest).
+fn told(app: &Shared, r: glasslet_settings_sync::panel::Pressed) {
+    use glasslet_settings_sync::panel::Pressed;
+    match r {
+        Pressed::Started if app.borrow().settings_sync.panel.signing_in() => app.borrow_mut().toast(t("Finish signing in to Google in your browser."), 0, ""),
+        Pressed::Busy => app.borrow_mut().toast(t("Already syncing"), 0, ""),
+        Pressed::NotAvailable => app.borrow_mut().toast(t("First download the Google OAuth client file (glasslet-cli sync --help)."), 1, ""),
+        Pressed::Failed(e) => {
             let msg = tf("Could not change it: {}", &[&e]);
             app.borrow_mut().toast(&msg, 1, "");
         }
+        _ => {}
+    }
+}
+
+/// A row of the shared Google block (`sync-account`, `sync-settings`).
+pub fn press(app: &Shared, id: &str) {
+    if app.borrow().sync.signing_in {
+        cancel_sign_in(app);
+        return refresh(app);
+    }
+    let cx = ctx(app);
+    let r = app.borrow_mut().settings_sync.panel.press(id, now_ms(), &cx);
+    told(app, r);
+    refresh(app);
+}
+
+/// Tasks in Drive sync on (signs in first when needed) or off (the sign-in stays).
+pub fn toggle_tasks(app: &Shared) {
+    if cancel_sign_in(app) {
+        return refresh(app);
+    }
+    let on = !app.borrow().sync.on;
+    if !app.borrow().settings_sync.panel.signed_in() && on {
+        let cx = ctx(app);
+        let r = app.borrow_mut().settings_sync.panel.start_sign_in(&cx, tasks_on);
+        told(app, r);
+        return refresh(app);
+    }
+    let Some(p) = app.borrow().sync.paths.clone() else { return };
+    if let Err(e) = service::set_on(&p, on) {
+        let msg = tf("Could not change it: {}", &[&e]);
+        app.borrow_mut().toast(&msg, 1, "");
+    }
+    // The panel reads sync.json again at its next look; take it now.
+    let c = Config::load(&p);
+    take_config(&mut app.borrow_mut().sync, &c);
+    if on {
+        app.borrow_mut().sync.next = 0;
+    }
+    refresh(app);
+}
+
+/// sync.json as the panel read it, then the header and rows.
+fn refresh(app: &Shared) {
+    {
+        let mut a = app.borrow_mut();
+        let c = a.settings_sync.panel.config.clone();
+        take_config(&mut a.sync, &c);
     }
     show(app);
     refresh_settings(app);
@@ -809,17 +739,7 @@ mod tests {
     }
 
     #[test]
-    fn a_stopped_sign_in_offers_signing_in_again() {
-        assert_eq!(google_button(true, false), ("Sign out of Google (all Glasslet apps)", false));
-        assert_eq!(google_button(true, true), ("Sign in to Google again", true));
-        assert_eq!(google_button(false, false).1, true);
-    }
-
-    #[test]
-    fn a_waiting_sign_in_offers_cancelling() {
-        let s = Sync { signing_in: true, ..Sync::default() };
-        assert_eq!(google_label(&s), "Cancel sign-in");
-        assert_eq!(google_label(&Sync::default()), "Sign in to Google");
+    fn a_cancelled_sign_in_is_no_error() {
         assert!(was_cancelled::<String>(&Err("cancelled".into())));
         assert!(!was_cancelled::<String>(&Err("Google refused".into())));
         assert!(!was_cancelled(&Ok("a@b.c".to_string())));

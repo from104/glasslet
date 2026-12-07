@@ -7,6 +7,7 @@ pub mod auto;
 pub mod history;
 pub mod local;
 pub mod merge;
+pub mod panel;
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};

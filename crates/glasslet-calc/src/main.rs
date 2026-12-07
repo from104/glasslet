@@ -1980,26 +1980,26 @@ fn setting_rows(app: &App) -> Vec<SettingRow> {
         gap(),
         row("manage", "Settings management", 4, false, "", &["Reset", "Export", "Import"], 0, true),
         row("keys", "Keyboard shortcuts", 6, false, "", &[], 0, true),
-        gap(),
     ]);
-    // Quiet: only when settings sync is on and has something to say.
-    if let Some(s) = settings_sync_words(&app.settings_sync.shown()) {
-        v.push(row("settings-sync", "Settings sync", 5, false, &s, &[], 0, true));
+    // Google Drive sync: the Suite's shared block (SUITE-SYNC-DESIGN §8).
+    let (lang, now) = (i18n::lang(), glasslet_shell::time::now_ms());
+    let s = &app.settings_sync;
+    for r in s.head(lang, now, false).into_iter().chain(s.tail(lang)) {
+        v.push(row(r.id, &r.label, r.kind_code(), r.on, &r.value, &[], 0, true));
     }
+    v.push(gap());
     v.push(row("", "Version", 5, false, env!("CARGO_PKG_VERSION"), &[], 0, true));
     v
 }
 
-/// The settings sync as a settings row's value; none while off, offline or
-/// never synced.
-fn settings_sync_words(shown: &glasslet_settings_sync::auto::Shown) -> Option<String> {
-    use glasslet_settings_sync::auto::Shown;
-    match shown {
-        Shown::Hidden => None,
-        Shown::Synced(at) => Some(glasslet_shell::time::when(*at, i18n::lang(), true)),
-        Shown::SignIn => Some(t("Sign in to Google again").to_string()),
-        Shown::Failed(e) => Some(t("Sync failed: {}").replace("{}", e)),
+/// A row of the shared Google block pressed.
+fn sync_press(app: &mut App, id: &str) {
+    if id == "sync-now" {
+        app.settings_sync.soon();
+        return;
     }
+    let cx = glasslet_settings_sync::panel::Ctx { open: platform::open_url, after: glasslet_settings_sync::panel::settings_on, auth_lost: false };
+    app.settings_sync.panel.press(id, glasslet_shell::time::now_ms(), &cx);
 }
 
 const PLACES: [&str; 7] = ["Auto", "0", "2", "4", "6", "8", "16"];
@@ -2045,6 +2045,10 @@ fn setting(app: &mut App, id: &str) -> Option<String> {
         ("manage", Some(2)) => "import",
         _ => id,
     };
+    if id.starts_with("sync-") {
+        sync_press(app, id);
+        return None;
+    }
     match id {
         "group-unit" if index.is_some() => app.prefs.format_mut(mode).grouping_unit = if index == Some(1) { 4 } else { 3 },
         "places" if index.is_some() => app.prefs.format_mut(mode).decimal_level = index.unwrap_or(0) as i8 - 1,

@@ -108,34 +108,32 @@ pub fn settings_rows(app: &Shared) {
         rows.push(srow("", "", 0, false, ""));
         rows.push(srow("folder", "Data folder", 5, false, &a.roots.todo.display().to_string()));
     }
-    // Google Drive (TODO-SYNC-DESIGN §14): one sign-in for the Suite.
+    // Google Drive sync: the Suite's shared block (SUITE-SYNC-DESIGN §8),
+    // then the tasks part (TODO-SYNC-DESIGN §14) and the Google Tasks mirror.
     let sy = &a.sync;
-    rows.push(srow("", "", 0, false, ""));
-    if sy.google {
-        rows.push(srow("sync-account", "Google account", 5, false, &sy.email));
-    }
-    rows.push(srow("sync-tasks", "Sync tasks with Google Drive", 1, sy.on, ""));
-    rows.push(srow("sync-status", "Last sync", 5, false, &crate::sync::summary(sy)));
-    if let Some((_, note)) = crate::sync::settings_note(&a.settings_sync.shown()) {
-        rows.push(srow("settings-sync", "Settings sync", 5, false, &note));
+    let (lang, now) = (crate::i18n::lang(), crate::now_ms());
+    let ss = &a.settings_sync;
+    let w = |en| glasslet_settings_sync::panel::word(lang, en);
+    let sync_row = |r: glasslet_settings_sync::panel::Row| srow(r.id, &r.label, r.kind_code(), r.on, &r.value);
+    rows.extend(ss.head(lang, now, sy.auth).into_iter().map(sync_row));
+    if ss.panel.available() || ss.panel.signed_in() {
+        rows.push(srow("sync-tasks", &w("Sync tasks"), 1, sy.on, ""));
+        rows.push(srow("sync-tasks-status", &w("Tasks"), 5, false, &crate::sync::summary(sy)));
     }
     if sy.google {
         // The Google Tasks mirror (§12, §13): what shows there and what stays here.
-        rows.push(srow("sync-gtasks", "Also show in Google Tasks", 1, sy.gtasks, ""));
+        rows.push(srow("sync-gtasks", "Also show in Google Tasks", 1, sy.gtasks || sy.signing_in, ""));
         rows.push(srow("sync-gtasks-shown", "Shown in Google Tasks, Calendar, Gmail", 5, false, t("titles, notes, dates, done, subtasks, order")));
         rows.push(srow("sync-gtasks-stays", "Only here", 5, false, t("tags, stars, repeat rules, reminders, due times")));
         if sy.gtasks || !sy.gtasks_note.is_empty() {
             rows.push(srow("sync-gtasks-status", "Google Tasks", 5, false, &crate::sync::gtasks_summary(sy)));
         }
     }
-    let wide = |id: &str, label: String| SettingRow { id: id.into(), label: label.into(), kind: 6, on: false, value: SharedString::new(), options: Default::default(), index: 0, enabled: true };
-    if crate::platform::MOBILE {
-        rows.push(wide("sync-now", t("Sync now (F5)").replace(" (F5)", "")));
-    } else {
-        rows.push(wide("sync-now", t("Sync now (F5)").into()));
+    rows.extend(ss.tail(lang).into_iter().map(sync_row));
+    if !crate::platform::MOBILE && sy.google {
+        let wide = |id: &str, label: String| SettingRow { id: id.into(), label: label.into(), kind: 6, on: false, value: SharedString::new(), options: Default::default(), index: 0, enabled: true };
         rows.push(wide("sync-kept", tf("Open kept values ({})", &[&sy.aside.to_string()])));
     }
-    rows.push(wide("sync-google", t(crate::sync::google_label(sy)).into()));
     a.ui.set_settings(model(rows));
 }
 
@@ -185,9 +183,9 @@ pub fn setting(app: &Shared, id: &str) {
                 a.shared.date_style = if next(cur, 2) == 1 { "ymd" } else { "md" }.into();
                 let _ = a.shared.save(&a.config_root);
             }
-            "sync-google" => {
+            "sync-account" | "sync-settings" => {
                 drop(a);
-                crate::sync::sign_in_or_out(app);
+                crate::sync::press(app, key);
                 return;
             }
             "sync-tasks" => {

@@ -2475,16 +2475,21 @@ fn refresh_settings(app: &Shared) {
         row("folder", "Data folder", 5, false, &short, &[], 0),
         row("open-folder", "Open the data folder", 6, false, "", &[], 0),
         row("move-folder", "Move to a synced folder…", 6, false, "", &[], 0),
-        row("", "", 0, false, "", &[], 0),
-        row("sync-google", "Google Drive sync", 1, a.sync.on || a.sync.signing_in, "", &[], 0),
-        row("sync-status", "Sync", 5, false, &sync::summary(&a.sync), &[], 0),
     ];
-    if let Some((_, note)) = sync::settings_note(&a.settings_sync.shown()) {
-        rows.push(row("settings-sync", "Settings sync", 5, false, &note, &[], 0));
+    // Google Drive sync: the Suite's shared block (SUITE-SYNC-DESIGN §8),
+    // then the memos part (a phone keeps memos on the phone, 기현님 2026-12-04).
+    let (lang, now) = (glasslet_memo_core::i18n::lang(), glasslet_shell::time::now_ms());
+    let ss = &a.settings_sync;
+    let sync_row = |r: glasslet_settings_sync::panel::Row| row(r.id, &r.label, r.kind_code(), r.on, &r.value, &[], 0);
+    rows.extend(ss.head(lang, now, a.sync.auth).into_iter().map(sync_row));
+    if !platform::MOBILE && (ss.panel.available() || ss.panel.signed_in()) {
+        // (The shared block's words, the same in every app.)
+        let (part, part_status) = (glasslet_settings_sync::panel::word(lang, "Sync memos"), glasslet_settings_sync::panel::word(lang, "Memos"));
+        let ids = ["sync-memos", "sync-memos-status"];
+        rows.push(row(ids[0], &part, 1, a.sync.memos, "", &[], 0));
+        rows.push(row(ids[1], &part_status, 5, false, &sync::summary(&a.sync), &[], 0));
     }
-    if a.sync.on {
-        rows.push(row("sync-now", "Sync now", 6, false, "", &[], 0));
-    }
+    rows.extend(ss.tail(lang).into_iter().map(sync_row));
     // A folder picker only where one can be asked for (else the CLI).
     if !cfg!(target_os = "linux") {
         rows.retain(|r| r.id != "move-folder");
@@ -2492,7 +2497,7 @@ fn refresh_settings(app: &Shared) {
     // A phone: no login start, the folder is the app's own, and the first
     // builds keep memos on the phone only (기현님 2026-12-04).
     if platform::MOBILE {
-        rows.retain(|r| !matches!(r.id.as_str(), "autostart" | "folder" | "open-folder" | "move-folder" | "sync-google" | "sync-status" | "settings-sync" | "sync-now"));
+        rows.retain(|r| !matches!(r.id.as_str(), "autostart" | "folder" | "open-folder" | "move-folder"));
     }
     // Start at login does nothing on macOS yet: no row for it there.
     if cfg!(target_os = "macos") {
@@ -2557,10 +2562,11 @@ fn setting(app: &Shared, id: &str) {
                 a.boards.iter().for_each(|b| b.ui.set_motion(m));
             }
             ("open-folder", _) => crate::platform::open_url(&a.store.root.display().to_string()),
-            ("sync-google" | "sync-now" | "move-folder", _) => {
+            ("sync-account" | "sync-settings" | "sync-memos" | "sync-now" | "move-folder", _) => {
                 drop(a);
                 match key {
-                    "sync-google" => sync::toggle(app),
+                    "sync-account" | "sync-settings" => sync::press(app, key),
+                    "sync-memos" => sync::toggle(app),
                     "sync-now" => sync::start(app, true, false),
                     _ => sync::pick_folder_start(app),
                 }

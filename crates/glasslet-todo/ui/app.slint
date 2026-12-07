@@ -98,6 +98,8 @@ component BoardColumn inherits Rectangle {
         content-height: max(root.it.rows-height + 12px, self.height);
         property <int> seq: root.it.scroll-seq;
         changed seq => { self.content-y = root.it.scroll-to; }
+        // Made after the ask (the board just came): the ask still holds.
+        init => { self.content-y = root.it.scroll-to; }
         changed content-y => { root.scrolled(-self.content-y); }
         for r in root.it.rows: TaskRowView {
             x: 0;
@@ -510,7 +512,7 @@ export component TodoWindow inherits Window {
                     if (root.inline-editing) { root.key("inline-end"); return accept; }
                     if (root.detail-open) { root.detail-act("close"); return accept; }
                     if (root.page == "settings" && root.key("sign-in-cancel")) { return accept; }
-                    if (root.page != "") { root.page = ""; root.key("page-closed"); return accept; }
+                    if (root.page != "") { root.page = ""; root.key("page-closed"); keys.focus(); return accept; }
                     if (root.searching) { root.key("search-end"); return accept; }
                     return root.key("unselect") ? accept : reject;
                 }
@@ -655,11 +657,11 @@ export component TodoWindow inherits Window {
                             if root.sync-state >= 3: Text { text: "!"; font-size: 9px; font-weight: 800; color: Look.light ? Look.on-solid : #1b1530; horizontal-alignment: center; vertical-alignment: center; }
                         }
                     }
-                    if root.page == "": WindowButton {
+                    if !root.on-page: WindowButton {
                         touch: root.touch;
                         spoken: @tr("New task") + " (N)";
                         accent: root.tint.accent;
-                        clicked => { root.close-popups(); root.header("add"); }
+                        clicked => { root.close-dialogs(); root.close-popups(); root.header("add"); }
                         Icon { x: 3px; y: 3px; width: 18px; height: 18px; d: Icons.add; fill: Look.fg.with-alpha(0.902); }
                     }
                     WindowButton {
@@ -1078,6 +1080,7 @@ export component TodoWindow inherits Window {
                                     interactive: !root.row-dragging;
                                     property <int> seq: root.board-x-seq;
                                     changed seq => { self.content-x = max(-(self.content-width - self.width), min(0px, root.board-x-to)); }
+                                    init => { self.content-x = min(0px, root.board-x-to); }
                                     for c[i] in root.board-cols: BoardColumn {
                                         x: i * 310px;
                                         y: 0;
@@ -1092,7 +1095,7 @@ export component TodoWindow inherits Window {
                                         drop-y: root.drop-y;
                                         drop-sub: root.drop-sub;
                                         empty-text: root.touch ? @tr("No tasks yet. Tap + to add one.") : @tr("Press N or write in the field above");
-                                        col-act(a) => { root.close-popups(); root.col-act(a, c.id); keys.focus(); }
+                                        col-act(a) => { root.close-popups(); if (a != "add") { keys.focus(); } root.col-act(a, c.id); }
                                         scrolled(y) => { root.col-scrolled(c.id, y); }
                                         pick(id, ctl, sh) => { root.close-popups(); root.row-pick(id, ctl, sh); keys.focus(); }
                                         act(a, id) => { root.row-act(a, id); }
@@ -1133,8 +1136,8 @@ export component TodoWindow inherits Window {
                                     hb := TouchArea {
                                         property <length> x0;
                                         property <length> cx0;
-                                        pointer-event(e) => { if (e.kind == PointerEventKind.down) { self.x0 = self.mouse-x; self.cx0 = bf.content-x; } }
-                                        moved => { bf.content-x = max(-(bf.content-width - bf.width), min(0px, self.cx0 - (self.mouse-x - self.x0) / parent.part)); }
+                                        pointer-event(e) => { if (e.kind == PointerEventKind.down && e.button == PointerEventButton.left) { self.x0 = self.mouse-x; self.cx0 = bf.content-x; } }
+                                        moved => { if (self.pressed) { bf.content-x = max(-(bf.content-width - bf.width), min(0px, self.cx0 - (self.mouse-x - self.x0) / parent.part)); } }
                                     }
                                 }
                             }
@@ -1325,7 +1328,7 @@ export component TodoWindow inherits Window {
                 y: root.ghost-y;
                 width: 296px;
                 height: 42px;
-                opacity: root.ghost-on ? 1 : 0;
+                opacity: root.ghost-on && root.row-dragging && root.board ? 1 : 0;
                 animate opacity { duration: Motion.hover; }
                 visible: self.opacity > 0.01;
                 border-radius: 10px;

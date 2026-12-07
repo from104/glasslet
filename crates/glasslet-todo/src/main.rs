@@ -765,6 +765,7 @@ fn step_cursor(app: &Shared, n: i32, extend: bool) -> bool {
 }
 
 fn go(app: &Shared, to: Where) {
+    tree_ui::cancel_drag(app);
     tree_ui::flush_inline(app);
     flush_detail(app);
     if app.borrow().moving.is_some() {
@@ -790,6 +791,8 @@ fn go(app: &Shared, to: Where) {
     quick_edited(app, &qt);
     let t0 = std::time::Instant::now();
     view::refresh(app);
+    // The board shows the list gone to (side bar, G, a new list, open).
+    view::board_show_current(app);
     step_cursor(app, 1, false);
     if std::env::var_os("GLASSLET_TODO_PERF").is_some() {
         eprintln!("glasslet-todo: view {:?} {:?}", app.borrow().at, t0.elapsed());
@@ -801,7 +804,6 @@ fn side_pick(app: &Shared, id: &str) {
         go(app, Where::View(v));
     } else if let Some(l) = id.strip_prefix("l:") {
         go(app, Where::List(l.to_string()));
-        view::board_show_current(app);
     }
 }
 
@@ -2832,6 +2834,7 @@ fn wire(app: &Shared) {
     on!(on_row_edit, |app, id, text, how| { tree_ui::edit_done(&app, &id, &text, &how) });
     on!(on_board_changed, |app| {
         // The board comes or goes as the window crosses its width.
+        tree_ui::cancel_drag(&app);
         tree_ui::flush_inline(&app);
         view::refresh(&app);
         view::board_show_current(&app);

@@ -365,6 +365,8 @@ fn build_board(app: &Shared) {
     }
     if !on {
         a.board.built.clear();
+        // New columns start at the top: no old scroll in the drop maths.
+        a.board.scroll.clear();
         return;
     }
     let cur = match &a.at {
@@ -448,9 +450,15 @@ fn render_board(app: &Shared) {
         c.rows = ModelRc::from(m);
         match cm.row_data(i) {
             Some(old) => {
-                // A scroll asked for stays asked.
-                c.scroll_to = old.scroll_to;
+                // A scroll asked for stays asked; a slot now showing another
+                // list (lists reordered or removed) goes to where that one was.
                 c.scroll_seq = old.scroll_seq;
+                if old.id == c.id {
+                    c.scroll_to = old.scroll_to;
+                } else {
+                    c.scroll_to = -app.borrow().board.scroll.get(c.id.as_str()).copied().unwrap_or(0.0);
+                    c.scroll_seq += 1;
+                }
                 if old != c {
                     cm.set_row_data(i, c);
                 }
@@ -575,7 +583,19 @@ pub fn refresh(app: &Shared) {
         a.ui.set_empty_text(et.into());
         a.ui.set_show_list(!matches!(a.at, Where::List(_)) || a.search.is_some());
     }
+    let was = app.borrow().board.on;
     build_board(app);
+    let lost = {
+        let a = app.borrow();
+        // The board came or went: the dragged row was made anew.
+        a.board.on != was || a.drag.as_ref().is_some_and(|d| {
+            let shown = |b: &[Built]| b.iter().any(|x| x.task.as_deref() == Some(d.id.as_str()));
+            !(shown(&a.built) || a.board.built.values().any(|v| shown(v)))
+        })
+    };
+    if lost {
+        crate::tree_ui::cancel_drag(app);
+    }
     // Rows that changed state (selection, cursor) are rebuilt with flags.
     mark(app);
     render(app);

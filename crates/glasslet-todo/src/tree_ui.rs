@@ -235,6 +235,12 @@ fn open_draft(app: &Shared, d: Draft) {
         }
         at
     };
+    if app.borrow().board.on {
+        // The board's column scrolls instead (the cursor is on the draft).
+        view::keep_in_view(app);
+        view::render(app);
+        return;
+    }
     if let Some((y, h)) = y {
         let a = app.borrow();
         let top = -a.ui.get_list_y();
@@ -388,6 +394,18 @@ pub fn indent(app: &Shared, ids: Vec<String>, deeper: bool) {
     view::keep_in_view(app);
 }
 
+/// A drag whose row went (another view, a search, the task done or
+/// removed meanwhile, the board gone): its line, card and scroll lock go.
+pub fn cancel_drag(app: &Shared) {
+    if app.borrow_mut().drag.take().is_none() && !app.borrow().ui.get_row_dragging() {
+        return;
+    }
+    let a = app.borrow();
+    a.ui.set_drop_y(-1.0);
+    a.ui.set_drop_col(SharedString::new());
+    a.ui.set_row_dragging(false);
+}
+
 /// The open rows of a list as drawn, for the drop maths.
 fn shown_rows(a: &App, built: &[Built]) -> Vec<(Shown, f32, f32)> {
     let mut y = 4.0f32;
@@ -429,7 +447,10 @@ pub fn drag(app: &Shared, id: &str, dx: f32, dy: f32, phase: i32) -> bool {
             // A sorted list keeps its order; on the board it may still go
             // to another list.
             if !by_hand && !board {
-                app.borrow_mut().toast(t("Sorted lists keep their order: choose My order to move tasks"), 0, "");
+                // A finger's long press is the menu too: no toast there.
+                if !crate::platform::MOBILE {
+                    app.borrow_mut().toast(t("Sorted lists keep their order: choose My order to move tasks"), 0, "");
+                }
                 return false;
             }
             let mut a = app.borrow_mut();
@@ -524,6 +545,7 @@ pub fn drag(app: &Shared, id: &str, dx: f32, dy: f32, phase: i32) -> bool {
                     // The keys follow it to its new list.
                     crate::board_focus(app, &dst);
                     crate::set_cursor(app, id, false);
+                    view::fill_detail(app);
                 }
                 view::refresh(app);
                 return true;

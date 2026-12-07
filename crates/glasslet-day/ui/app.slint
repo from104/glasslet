@@ -333,6 +333,8 @@ export component DayWindow inherits Window {
         root.popup-open = false;
         root.glass-open = false;
         if (root.mobile && root.qc-open) { root.qc-act("close"); }
+        // The phone's calendars are the drawer's.
+        if (root.mobile) { root.cals-open = false; }
         root.layout-changed(root.mobile);
         root.refocus();
     }

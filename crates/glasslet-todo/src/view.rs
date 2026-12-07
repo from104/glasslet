@@ -9,7 +9,7 @@ use glasslet_todo_core::{At, Due, Head, Row, Sort, Task, View};
 use slint::{Color, ComponentHandle, Model, ModelRc, SharedString, VecModel};
 
 use crate::i18n::{lang, t, tf};
-use crate::{App, Shared, SideItem, Tint, Tints, TaskRow, Where};
+use crate::{App, BoardCol, Shared, SideItem, Tint, Tints, TaskRow, Where};
 
 pub fn model<T: Clone + 'static>(v: Vec<T>) -> ModelRc<T> {
     ModelRc::new(VecModel::from(v))
@@ -262,35 +262,7 @@ pub fn build(app: &mut App) -> Vec<Built> {
                 }
             }
         }
-        Where::List(id) => {
-            let open_done = app.done_open.contains(&id);
-            // Older finished tasks count while the group is folded too.
-            app.store.ensure_done_of(&id);
-            let (open, done) = app.store.list_rows(&id);
-            let sort = app.sort.get(&id).and_then(|s| Sort::parse(s)).unwrap_or_default();
-            for x in app.store.tree(&open, sort) {
-                if let Some(mut b) = row_built(app, x.row, today, now) {
-                    b.row.indent = x.sub;
-                    out.push(b);
-                }
-            }
-            let lingering: Vec<&str> = app.linger.iter().map(|l| l.id.as_str()).collect();
-            let done: Vec<Row> = done.into_iter().filter(|r| app.store.task_of(*r).is_none_or(|t0| !lingering.contains(&t0.id.as_str()))).collect();
-            if !done.is_empty() {
-                let mut g = plain(2, &format!("done:{id}"), &tf("Finished {}", &[&done.len().to_string()]));
-                g.row.open = open_done;
-                g.row.count = done.len() as i32;
-                g.row.spoken = format!("{}, {}", g.row.title, if open_done { t("open") } else { t("closed") }).into();
-                out.push(g);
-                if open_done {
-                    for r in done.iter() {
-                        if let Some(b) = row_built(app, *r, today, now) {
-                            out.push(b);
-                        }
-                    }
-                }
-            }
-        }
+        Where::List(id) => list_built(app, &id, today, now, &mut out),
     }
     crate::tree_ui::put_draft(app, &mut out);
     // A task just finished stays where it was for a moment (§6).
@@ -313,6 +285,218 @@ pub fn build(app: &mut App) -> Vec<Built> {
         }
     }
     out
+}
+
+/// A list's rows: its open tasks as a tree, then the finished group (the
+/// list shown, and each column of the board).
+fn list_built(app: &mut App, id: &str, today: Date, now: i64, out: &mut Vec<Built>) {
+    let open_done = app.done_open.iter().any(|d| d == id);
+    // Older finished tasks count while the group is folded too.
+    app.store.ensure_done_of(id);
+    let (open, done) = app.store.list_rows(id);
+    let sort = app.sort.get(id).and_then(|s| Sort::parse(s)).unwrap_or_default();
+    for x in app.store.tree(&open, sort) {
+        if let Some(mut b) = row_built(app, x.row, today, now) {
+            b.row.indent = x.sub;
+            out.push(b);
+        }
+    }
+    let lingering: Vec<&str> = app.linger.iter().map(|l| l.id.as_str()).collect();
+    let done: Vec<Row> = done.into_iter().filter(|r| app.store.task_of(*r).is_none_or(|t0| !lingering.contains(&t0.id.as_str()))).collect();
+    if !done.is_empty() {
+        let mut g = plain(2, &format!("done:{id}"), &tf("Finished {}", &[&done.len().to_string()]));
+        g.row.open = open_done;
+        g.row.count = done.len() as i32;
+        g.row.spoken = format!("{}, {}", g.row.title, if open_done { t("open") } else { t("closed") }).into();
+        out.push(g);
+        if open_done {
+            for r in done.iter() {
+                if let Some(b) = row_built(app, *r, today, now) {
+                    out.push(b);
+                }
+            }
+        }
+    }
+}
+
+// ---------------------------------------------------------------- board
+
+/// A column's width and the gap after it (app.slint `BoardColumn`).
+pub const COL_STRIDE: f32 = 310.0;
+/// A column's heading above its rows (app.slint `BoardColumn`).
+pub const COL_HEAD: f32 = 38.0;
+
+/// The board (TODO-DESIGN §24): a big window shows every list side by
+/// side while a list is open. The list shown is the current column (its
+/// rows are `App::built`); the others are built here.
+#[derive(Default)]
+pub struct Board {
+    pub on: bool,
+    pub cols: Rc<VecModel<BoardCol>>,
+    /// Each list's rows in the window, kept so rows animate in place.
+    pub models: std::collections::HashMap<String, Rc<VecModel<TaskRow>>>,
+    /// The other lists' rows.
+    pub built: std::collections::HashMap<String, Vec<Built>>,
+    /// How far each column is scrolled (for the drop maths).
+    pub scroll: std::collections::HashMap<String, f32>,
+}
+
+/// The list shown, when the board is on.
+pub fn current_list(a: &App) -> Option<&str> {
+    match &a.at {
+        Where::List(l) if a.board.on => Some(l.as_str()),
+        _ => None,
+    }
+}
+
+fn board_wanted(a: &App) -> bool {
+    a.ui.get_board_fits() && matches!(a.at, Where::List(_)) && a.search.is_none()
+}
+
+/// The other columns' rows again (after `built`).
+fn build_board(app: &Shared) {
+    let mut a = app.borrow_mut();
+    let on = board_wanted(&a);
+    if a.board.on != on {
+        a.board.on = on;
+        a.ui.set_board(on);
+        // Back to the single list: it is filled again from nothing.
+        a.replace_rows.set(true);
+    }
+    if !on {
+        a.board.built.clear();
+        return;
+    }
+    let cur = match &a.at {
+        Where::List(l) => l.clone(),
+        _ => return,
+    };
+    let now = crate::now_ms();
+    let today = today(&a);
+    let ids: Vec<String> = a.store.lists.iter().map(|e| e.list.id.clone()).collect();
+    let mut map = std::collections::HashMap::new();
+    for id in ids {
+        if id == cur {
+            continue;
+        }
+        let mut out = Vec::new();
+        list_built(&mut a, &id, today, now, &mut out);
+        map.insert(id, out);
+    }
+    a.board.built = map;
+}
+
+/// A list's rows as the board has them (the current one's are `built`).
+pub fn rows_of<'a>(a: &'a App, list: &str) -> &'a [Built] {
+    if current_list(a) == Some(list) {
+        return &a.built;
+    }
+    a.board.built.get(list).map(|v| v.as_slice()).unwrap_or(&[])
+}
+
+/// The board's columns placed: every row (a list is short), each list in
+/// its own model.
+fn render_board(app: &Shared) {
+    let (cols, placed) = {
+        let a = app.borrow();
+        let counts = glasslet_todo_core::due::open_counts(&a.store);
+        let cur = current_list(&a).unwrap_or("").to_string();
+        let mut cols = Vec::new();
+        let mut placed = Vec::new();
+        for e in &a.store.lists {
+            let l = &e.list;
+            let built = rows_of(&a, &l.id);
+            let mut y = 4.0f32;
+            let mut rows = Vec::with_capacity(built.len());
+            for b in built {
+                let mut r = b.row.clone();
+                r.y = y;
+                rows.push(r);
+                y += b.h;
+            }
+            let empty = !built.iter().any(|b| matches!(b.row.kind, 0 | 2 | 3));
+            cols.push(BoardCol {
+                id: l.id.clone().into(),
+                name: l.name.clone().into(),
+                accent: accent(&a, &l.tint),
+                current: l.id == cur,
+                count: counts.get(&l.id).copied().unwrap_or(0) as i32,
+                rows_height: y,
+                empty,
+                ..BoardCol::default()
+            });
+            placed.push((l.id.clone(), rows));
+        }
+        (cols, placed)
+    };
+    // The single list is not drawn under the board.
+    let single = app.borrow().rows.clone();
+    if single.row_count() > 0 {
+        single.set_vec(Vec::new());
+    }
+    let models: Vec<Rc<VecModel<TaskRow>>> = {
+        let mut a = app.borrow_mut();
+        let keep: std::collections::HashSet<String> = placed.iter().map(|p| p.0.clone()).collect();
+        a.board.models.retain(|k, _| keep.contains(k));
+        placed.iter().map(|(id, _)| a.board.models.entry(id.clone()).or_insert_with(|| Rc::new(VecModel::default())).clone()).collect()
+    };
+    for ((_, rows), m) in placed.into_iter().zip(&models) {
+        sync_rows(m, rows);
+    }
+    let cm = app.borrow().board.cols.clone();
+    for (i, (mut c, m)) in cols.into_iter().zip(models).enumerate() {
+        c.rows = ModelRc::from(m);
+        match cm.row_data(i) {
+            Some(old) => {
+                // A scroll asked for stays asked.
+                c.scroll_to = old.scroll_to;
+                c.scroll_seq = old.scroll_seq;
+                if old != c {
+                    cm.set_row_data(i, c);
+                }
+            }
+            None => cm.push(c),
+        }
+    }
+    let n = app.borrow().store.lists.len();
+    while cm.row_count() > n {
+        cm.remove(cm.row_count() - 1);
+    }
+}
+
+/// Scrolls a column so `y..y+h` of its rows is in view.
+fn board_keep(app: &Shared, list: &str, y: f32, h: f32) {
+    let a = app.borrow();
+    let Some(i) = a.store.lists.iter().position(|e| e.list.id == list) else { return };
+    let view_h = a.ui.get_list_height() - COL_HEAD - 14.0;
+    if view_h <= 1.0 {
+        return;
+    }
+    let top = a.board.scroll.get(list).copied().unwrap_or(0.0);
+    let to = if y < top + 4.0 {
+        (y - 8.0).max(0.0)
+    } else if y + h > top + view_h - 4.0 {
+        (y + h - view_h + 8.0).max(0.0)
+    } else {
+        return;
+    };
+    let cm = a.board.cols.clone();
+    drop(a);
+    if let Some(mut c) = cm.row_data(i) {
+        c.scroll_to = -to;
+        c.scroll_seq += 1;
+        cm.set_row_data(i, c);
+    }
+}
+
+/// The board scrolls sideways to the current column (a pick from the side
+/// bar or the keys).
+pub fn board_show_current(app: &Shared) {
+    let a = app.borrow();
+    let Some(cur) = current_list(&a) else { return };
+    let Some(i) = a.store.lists.iter().position(|e| e.list.id == cur) else { return };
+    a.ui.set_board_x_to(-(i as f32) * COL_STRIDE);
+    a.ui.set_board_x_seq(a.ui.get_board_x_seq() + 1);
 }
 
 pub fn empty_text(app: &App) -> String {
@@ -391,6 +575,7 @@ pub fn refresh(app: &Shared) {
         a.ui.set_empty_text(et.into());
         a.ui.set_show_list(!matches!(a.at, Where::List(_)) || a.search.is_some());
     }
+    build_board(app);
     // Rows that changed state (selection, cursor) are rebuilt with flags.
     mark(app);
     render(app);
@@ -415,6 +600,10 @@ pub fn mark(app: &Shared) {
 
 /// Places the rows and hands the window only those near the visible part.
 pub fn render(app: &Shared) {
+    if app.borrow().board.on {
+        render_board(app);
+        return;
+    }
     let a = app.borrow();
     let mut y = 4.0f32;
     let mut placed: Vec<TaskRow> = Vec::with_capacity(a.built.len());
@@ -486,6 +675,20 @@ pub fn place_of(app: &App, id: &str) -> Option<(f32, f32)> {
 
 /// Scrolls so the cursor's row is in view.
 pub fn keep_in_view(app: &Shared) {
+    let board = {
+        let a = app.borrow();
+        match (current_list(&a), a.cursor.as_deref()) {
+            (Some(l), Some(c)) => place_of(&a, c).map(|(y, h)| (l.to_string(), y, h)),
+            _ => None,
+        }
+    };
+    if let Some((l, y, h)) = board {
+        board_keep(app, &l, y, h);
+        return;
+    }
+    if app.borrow().board.on {
+        return;
+    }
     let moved = {
         let a = app.borrow();
         let Some(c) = a.cursor.clone() else { return };

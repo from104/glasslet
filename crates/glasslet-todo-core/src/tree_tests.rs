@@ -316,3 +316,33 @@ fn a_list_merged_into_another_keeps_order_subtasks_and_finished_ones() {
     assert!(matches!(s2.find(&d), Some((_, At::Open(_) | At::Done(_)))));
     assert!(s.list_merge(&w, &w, NOW).is_err());
 }
+
+#[test]
+fn board_column_under_a_drag() {
+    use crate::tree::column_at;
+    // Three columns of 310: a short move stays, half a column goes over.
+    assert_eq!(column_at(1, 0.0, 310.0, 3), 1);
+    assert_eq!(column_at(1, 150.0, 310.0, 3), 1);
+    assert_eq!(column_at(1, 160.0, 310.0, 3), 2);
+    assert_eq!(column_at(1, -160.0, 310.0, 3), 0);
+    // Past the ends: the first or last column.
+    assert_eq!(column_at(0, -900.0, 310.0, 3), 0);
+    assert_eq!(column_at(2, 900.0, 310.0, 3), 2);
+    assert_eq!(column_at(0, 5.0, 310.0, 0), 0);
+}
+
+#[test]
+fn cross_list_drop_lands_among_the_top_level() {
+    use crate::tree::{Shown, cross_drop};
+    let s = |id: &str, p: Option<&str>| Shown { id: id.into(), parent: p.map(Into::into) };
+    // A (with subtasks a1 a2), then B; rows 46 high from y 4.
+    let rows = vec![(s("A", None), 4.0, 46.0), (s("a1", Some("A")), 50.0, 46.0), (s("a2", Some("A")), 96.0, 46.0), (s("B", None), 142.0, 46.0)];
+    // Above A's middle: the top.
+    assert_eq!(cross_drop(&rows, 10.0), (Place::Top, 4.0));
+    // Over A's subtasks: after A, the line under its subtasks.
+    assert_eq!(cross_drop(&rows, 100.0), (Place::After("A".into()), 142.0));
+    // Below B: after B.
+    assert_eq!(cross_drop(&rows, 400.0), (Place::After("B".into()), 188.0));
+    // An empty list: the top.
+    assert_eq!(cross_drop(&[], 300.0), (Place::Top, 4.0));
+}

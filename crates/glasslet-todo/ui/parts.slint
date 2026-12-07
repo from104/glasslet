@@ -62,6 +62,24 @@ export struct TaskRow {
     editing: bool,
 }
 
+// A list as a column of the board (a big window, TODO-DESIGN §24): its
+// rows are placed by the app like the single list's.
+export struct BoardCol {
+    id: string,
+    name: string,
+    accent: color,
+    // The column the keys and quick add work on.
+    current: bool,
+    count: int,
+    rows: [TaskRow],
+    rows-height: length,
+    empty: bool,
+    // The app asks for a scroll (the cursor's row in view): to this y, when
+    // `scroll-seq` changes.
+    scroll-to: length,
+    scroll-seq: int,
+}
+
 // One part quick add read ("내일 15:00", "@업무", "#보고", "★"), or another
 // reading of an hour (alt).
 export struct QChip {
@@ -236,10 +254,14 @@ export component TaskRowView inherits Rectangle {
     in property <int> focus-token;
     // Dragged: the row follows the pointer (over the others).
     out property <bool> dragging: false;
+    // The board draws the dragged row itself, over every column (a
+    // column's scroll area clips): the row stays and dims.
+    in property <bool> float-drag;
     property <length> drag-dx;
     property <length> drag-dy;
     // A phone (mobile/todo): taller rows for a finger; a tap opens the
-    // task, a long press its menu; no drag (it would fight the scroll).
+    // task; a long press lifts it to drag (where it may move), and a
+    // release without moving opens its menu.
     // The heights are view.rs `height()`'s.
     in property <bool> touch;
     property <length> full: touch ? (r.kind == 1 ? 40px : r.kind == 2 ? 48px : r.kind == 4 ? 52px : 60px) : (r.kind == 1 ? 30px : r.kind == 2 ? 34px : r.kind == 4 ? 40px : 46px);
@@ -309,13 +331,15 @@ export component TaskRowView inherits Rectangle {
     // A task (or a repeat record).
     if r.kind == 0 || r.kind == 3: Rectangle {
         // A subtask sits one step in (Google Tasks); indenting slides it.
-        x: 2px + (root.r.indent ? 30px : 0px) + root.drag-dx;
+        x: 2px + (root.r.indent ? 30px : 0px) + (root.float-drag ? 0px : root.drag-dx);
         animate x { duration: root.dragging ? 0ms : Motion.move; easing: Ease.out; }
         width: parent.width - 4px - (root.r.indent ? 30px : 0px);
         // Slides with x when indented; eases back after a drop or cancel (agy review #25).
         animate width { duration: Motion.move; easing: Ease.out; }
-        y: 2px + root.drag-dy;
+        y: 2px + (root.float-drag ? 0px : root.drag-dy);
         animate y { duration: root.dragging ? 0ms : Motion.move; easing: Ease.out; }
+        opacity: root.float-drag && root.dragging ? 0.35 : 1;
+        animate opacity { duration: Motion.hover; }
         height: root.full - 4px;
         border-radius: root.touch ? 14px : 10px;
         background: root.dragging ? Look.paper(Look.glass-top, Look.glass-note).mix(root.accent, 0.8).with-alpha(0.97) : root.r.moving ? root.accent.with-alpha(0.32) : root.r.selected ? root.accent.with-alpha(0.22) : hot ? Look.fg.with-alpha(0.06) : transparent;
@@ -340,8 +364,18 @@ export component TaskRowView inherits Rectangle {
             property <length> px0;
             property <length> py0;
             moved => {
-                // A finger that moves scrolls: no long press then.
-                if (root.touch) { if (abs(self.px - self.px0) > 10px || abs(self.py - self.py0) > 10px) { self.down = false; } return; }
+                // A finger: lifted by a long press, it drags; before that a
+                // move scrolls (no long press then).
+                if (root.touch) {
+                    if (root.dragging) {
+                        root.drag-dx = max(-40px, min(60px, self.px - self.px0));
+                        root.drag-dy = self.py - self.py0;
+                        root.drag(self.px - self.px0, root.drag-dy, 1);
+                    } else if (!root.long-fired && (abs(self.px - self.px0) > 10px || abs(self.py - self.py0) > 10px)) {
+                        self.down = false;
+                    }
+                    return;
+                }
                 if (!self.down || root.r.kind != 0 || root.r.done) { return; }
                 if (!root.dragging && (abs(self.px - self.px0) > 6px || abs(self.py - self.py0) > 6px)) {
                     // Lifted only where it may move (hand order, a list).
@@ -357,6 +391,24 @@ export component TaskRowView inherits Rectangle {
             pointer-event(e) => {
                 if (root.touch) {
                     if (e.kind == PointerEventKind.down) { self.down = true; root.long-fired = false; self.px0 = self.px; self.py0 = self.py; }
+                    if (e.kind == PointerEventKind.up && root.dragging) {
+                        root.dragging = false;
+                        // Lifted and let go where it was: the long press's menu.
+                        if (abs(self.px - self.px0) < 8px && abs(self.py - self.py0) < 8px) {
+                            root.drag(0, 0, 3);
+                            root.menu(self.mouse-x, self.mouse-y);
+                        } else {
+                            root.drag(self.px - self.px0, self.py - self.py0, 2);
+                        }
+                        root.drag-dx = 0;
+                        root.drag-dy = 0;
+                    }
+                    if (e.kind == PointerEventKind.cancel && root.dragging) {
+                        root.dragging = false;
+                        root.drag(0, 0, 3);
+                        root.drag-dx = 0;
+                        root.drag-dy = 0;
+                    }
                     if (e.kind == PointerEventKind.up || e.kind == PointerEventKind.cancel) { self.down = false; }
                     return;
                 }
@@ -396,11 +448,20 @@ export component TaskRowView inherits Rectangle {
             // A phone: a tap opens the task (Google Tasks).
             clicked => { if (root.touch && !root.long-fired) { root.open(); } }
         }
-        // A phone: a long press (500 ms) is the right click.
+        // A phone: a long press (500 ms) lifts the task to drag; where it
+        // may not move, it is the right click.
         Timer {
             interval: 500ms;
             running: root.touch && ta.down && ta.pressed && !root.long-fired;
-            triggered => { root.long-fired = true; ta.down = false; root.menu(ta.mouse-x, ta.mouse-y); }
+            triggered => {
+                root.long-fired = true;
+                if (root.r.kind == 0 && !root.r.done && root.drag(0, 0, 0)) {
+                    root.dragging = true;
+                } else {
+                    ta.down = false;
+                    root.menu(ta.mouse-x, ta.mouse-y);
+                }
+            }
         }
         // The circle: done / not done (a target of its own, 28 px).
         circle := Rectangle {

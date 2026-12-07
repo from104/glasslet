@@ -128,6 +128,8 @@ pub struct App {
     pub edit_live: Option<(String, String)>,
     /// A row being dragged.
     pub drag: Option<tree_ui::Drag>,
+    /// The lists side by side in a big window (TODO-DESIGN §24).
+    pub board: view::Board,
     pub moving: Option<String>,
     /// Where the moving task was when V started (Esc puts it back).
     pub move_start: Option<Place>,
@@ -799,6 +801,58 @@ fn side_pick(app: &Shared, id: &str) {
         go(app, Where::View(v));
     } else if let Some(l) = id.strip_prefix("l:") {
         go(app, Where::List(l.to_string()));
+        view::board_show_current(app);
+    }
+}
+
+/// The list a row of the board belongs to: a task's, or a finished
+/// group's (`done:<list>`).
+fn list_of_row(a: &App, id: &str) -> Option<String> {
+    if let Some(l) = id.strip_prefix("done:") {
+        return Some(l.to_string());
+    }
+    a.store.list_of(id).map(|l| l.id.clone())
+}
+
+/// The board: a press in another column makes its list the one shown
+/// (the keys, quick add and the detail act there), without the slide of
+/// a view change and without scrolling the board.
+fn board_focus(app: &Shared, list: &str) {
+    {
+        let a = app.borrow();
+        match view::current_list(&a) {
+            Some(cur) if cur != list => {}
+            _ => return,
+        }
+    }
+    tree_ui::flush_inline(app);
+    flush_detail(app);
+    if app.borrow().moving.is_some() {
+        end_move(app);
+    }
+    {
+        let mut a = app.borrow_mut();
+        a.at = Where::List(list.to_string());
+        a.linger.clear();
+        a.cursor = None;
+        a.sel.clear();
+        a.anchor = None;
+        a.save_view();
+    }
+    view::refresh(app);
+}
+
+/// A row callback from the board: its column first becomes the current one.
+fn board_row(app: &Shared, id: &str) {
+    let l = {
+        let a = app.borrow();
+        if !a.board.on {
+            return;
+        }
+        list_of_row(&a, id)
+    };
+    if let Some(l) = l {
+        board_focus(app, &l);
     }
 }
 
@@ -2757,12 +2811,14 @@ fn wire(app: &Shared) {
     on!(on_search_edited, |app, q| { search_edited(&app, &q) });
     on!(on_list_scrolled, |app, _y| { view::render(&app) });
     on!(on_row_pick, |app, id, c, s| {
+        board_row(&app, &id);
         // Another row picked: the row being edited keeps what was typed.
         tree_ui::flush_inline(&app);
         pick(&app, &id, c, s)
     });
     on!(on_row_edit_live, |app, id, text| { app.borrow_mut().edit_live = Some((id.to_string(), text.to_string())) });
     on!(on_row_act, |app, a0, id| {
+        board_row(&app, &id);
         // A row's button ends the edit open now with what was typed
         // (agy 2차 #9); a rename starts its own (it flushes another row).
         if a0 != "rename" {
@@ -2771,6 +2827,22 @@ fn wire(app: &Shared) {
         row_act(&app, &a0, &id)
     });
     on!(on_row_edit, |app, id, text, how| { tree_ui::edit_done(&app, &id, &text, &how) });
+    on!(on_board_changed, |app| {
+        // The board comes or goes as the window crosses its width.
+        tree_ui::flush_inline(&app);
+        view::refresh(&app);
+        view::board_show_current(&app);
+        view::keep_in_view(&app);
+    });
+    on!(on_col_act, |app, a0, id| {
+        board_focus(&app, &id);
+        if a0 == "add" {
+            new_task(&app);
+        }
+    });
+    on!(on_col_scrolled, |app, id, y| {
+        app.borrow_mut().board.scroll.insert(id.to_string(), y);
+    });
     {
         let up = up.clone();
         ui.on_row_drag(move |id, dx, dy, phase| match up() {
@@ -2779,6 +2851,7 @@ fn wire(app: &Shared) {
         });
     }
     on!(on_row_menu, |app, id, x, y| {
+        board_row(&app, &id);
         if !is_task_row(&app.borrow(), &id) {
             return;
         }
@@ -3049,6 +3122,7 @@ fn start(args: Vec<String>) -> Result<(), slint::PlatformError> {
             draft: None,
             edit_live: None,
             drag: None,
+            board: view::Board::default(),
             moving: None,
             move_start: None,
             detail: None,
@@ -3084,6 +3158,10 @@ fn start(args: Vec<String>) -> Result<(), slint::PlatformError> {
             settings_file,
         })
     });
+    {
+        let a = app.borrow();
+        a.ui.set_board_cols(a.board.cols.clone().into());
+    }
     wire(&app);
     // A phone may kill the app once it leaves the screen: what is typed is
     // written then, and the reminders go to Android.

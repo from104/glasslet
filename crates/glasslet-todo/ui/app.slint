@@ -9,7 +9,7 @@ import { Icon, SettingsPage, SettingRow, DocPage, DocRow, DocButton } from "@gla
 import { ColourBar, SearchField } from "@glasslet-ui/glass.slint";
 import { TimeKeypad } from "@glasslet-ui/time.slint";
 import { DatePicker, DateCell } from "@glasslet-ui/date.slint";
-import { TodoIcons, SideItem, TaskRow, QChip, SheetButton, RoundButton, SideItemView, NarrowChip, TaskRowView, QuickChipView, FieldChip, FieldBox } from "parts.slint";
+import { TodoIcons, SideItem, TaskRow, BoardCol, QChip, SheetButton, RoundButton, SideItemView, NarrowChip, TaskRowView, QuickChipView, FieldChip, FieldBox } from "parts.slint";
 
 export { TodoIcons, Look, UiTxt, Tints, Tint, Toast, MenuEntry, SettingRow, DocRow, DocButton, DateCell, SideItem, TaskRow, QChip }
 
@@ -41,6 +41,113 @@ component TrashList inherits Rectangle {
         }
     }
     if root.rows.length == 0: Text { text: @tr("The trash is empty"); color: Look.fg.with-alpha(0.55); font-size: 13px; horizontal-alignment: center; vertical-alignment: center; }
+}
+
+// A list as a column of the board (a big window, TODO-DESIGN §24): its
+// name (a press makes it the current column; + adds a task there), its
+// rows, and the drop line while a task is dragged over it.
+component BoardColumn inherits Rectangle {
+    in property <BoardCol> it;
+    in property <color> accent;
+    in property <bool> touch;
+    in property <int> focus-token;
+    // A row is dragged somewhere: no scrolling under it.
+    in property <bool> dragging;
+    in property <bool> drop-here;
+    in property <length> drop-y;
+    in property <bool> drop-sub;
+    in property <string> empty-text;
+    callback col-act(string);
+    callback scrolled(length);
+    callback pick(string, bool, bool);
+    callback act(string, string);
+    callback menu(string, length, length);
+    callback edit-done(string, string, string);
+    callback edit-live(string, string);
+    // id, dx, dy, phase, the row's place in the window, its title.
+    callback drag(string, length, length, int, length, length, string) -> bool;
+
+    border-radius: 12px;
+    background: Look.well(0.1);
+    border-width: 1px;
+    border-color: root.drop-here ? root.accent.with-alpha(0.9) : root.it.current ? root.accent.with-alpha(0.5) : transparent;
+    animate border-color { duration: Motion.hover; }
+    accessible-role: list;
+    accessible-label: root.it.name;
+    // The heading: the list's colour, name and open count; + adds there.
+    Rectangle {
+        y: 0;
+        height: 38px;
+        TouchArea { mouse-cursor: pointer; clicked => { root.col-act("pick"); } }
+        HorizontalLayout {
+            padding-left: 12px;
+            padding-right: 5px;
+            spacing: 8px;
+            VerticalLayout { alignment: center; Rectangle { width: 9px; height: 9px; border-radius: 4.5px; background: root.it.accent; } }
+            Text { horizontal-stretch: 1; text: root.it.name; font-size: 13px; font-weight: 700; color: Look.fg.with-alpha(root.it.current ? 0.95 : 0.72); vertical-alignment: center; overflow: elide; animate color { duration: Motion.hover; } }
+            if root.it.count > 0: Text { text: root.it.count; font-size: 11px; color: Look.fg.with-alpha(0.5); vertical-alignment: center; }
+            VerticalLayout { alignment: center; RoundButton { icon: Icons.add; spoken: @tr("New task") + " · " + root.it.name; touch: root.touch; clicked => { root.col-act("add"); } } }
+        }
+    }
+    cf := Flickable {
+        y: 38px;
+        x: 0;
+        width: parent.width;
+        height: parent.height - 38px - 4px;
+        interactive: !root.dragging;
+        content-height: max(root.it.rows-height + 12px, self.height);
+        property <int> seq: root.it.scroll-seq;
+        changed seq => { self.content-y = root.it.scroll-to; }
+        changed content-y => { root.scrolled(-self.content-y); }
+        for r in root.it.rows: TaskRowView {
+            x: 0;
+            y: r.y;
+            animate y { duration: Motion.move; easing: Ease.out; }
+            width: cf.width - 6px;
+            r: r;
+            touch: root.touch;
+            accent: root.accent;
+            show-list: false;
+            focus-token: root.it.current ? root.focus-token : 0;
+            float-drag: true;
+            pick(c, sh) => { root.pick(r.id, c, sh); }
+            open => { root.act("open", r.id); }
+            check => { root.act("check", r.id); }
+            menu(x, y) => { root.menu(r.id, self.absolute-position.x + x, self.absolute-position.y + y); }
+            act(a) => { root.act(a, r.id); }
+            edit-done(text, how) => { root.edit-done(r.id, text, how); }
+            edit-live(text) => { root.edit-live(r.id, text); }
+            drag(dx, dy, phase) => { return root.drag(r.id, dx, dy, phase, self.absolute-position.x, self.absolute-position.y, r.title); }
+        }
+        // Where a dragged task lands.
+        Rectangle {
+            x: root.drop-sub ? 40px : 8px;
+            animate x { duration: Motion.hover; }
+            y: root.drop-y - 1.5px;
+            animate y { duration: Motion.hover; }
+            width: cf.width - 6px - self.x - 8px;
+            height: 3px;
+            border-radius: 1.5px;
+            background: root.accent;
+            opacity: root.drop-here && root.drop-y >= 0px ? 1 : 0;
+            animate opacity { duration: Motion.hover; }
+            visible: self.opacity > 0.01;
+        }
+    }
+    ScrollHint { x: cf.width - self.width; y: cf.y; view-height: cf.height; content-height: cf.content-height; content-y: cf.content-y; accent: root.accent; scroll-to(y) => { cf.content-y = y; } }
+    Text {
+        y: 54px;
+        x: 14px;
+        width: parent.width - 28px;
+        text: root.empty-text;
+        font-size: 12px;
+        color: Look.fg.with-alpha(0.5);
+        horizontal-alignment: center;
+        wrap: word-wrap;
+        opacity: root.it.empty ? 1 : 0;
+        animate opacity { duration: Motion.pop; }
+        visible: self.opacity > 0.01;
+    }
 }
 
 export component TodoWindow inherits Window {
@@ -94,6 +201,29 @@ export component TodoWindow inherits Window {
     // A big window (UX §10): settings, trash and help are dialogs over the
     // list; else pages that cover it.
     out property <bool> dialogs: !root.mobile && root.width >= 640px;
+    // Wide enough for the lists side by side (Google Tasks): the app shows
+    // the board for a list (`board`), TODO-DESIGN §24.
+    out property <bool> board-fits: !root.mobile && root.width >= 880px;
+    changed board-fits => { root.board-changed(); }
+    callback board-changed();
+    in property <bool> board;
+    in property <[BoardCol]> board-cols;
+    // A column's heading (pick, add), and how far it is scrolled.
+    callback col-act(string, string);
+    callback col-scrolled(string, length);
+    // The board scrolls sideways to show the current column.
+    in property <length> board-x-to;
+    in property <int> board-x-seq;
+    // The column a dragged task is over (its id), and a drag is on.
+    in property <string> drop-col;
+    in property <bool> row-dragging;
+    // The dragged task, drawn over every column.
+    property <bool> ghost-on;
+    property <string> ghost-text;
+    property <length> ghost-x0;
+    property <length> ghost-y0;
+    property <length> ghost-x;
+    property <length> ghost-y;
     // A page drawn as a page (it covers the list, ← in the title).
     property <bool> on-page: root.page != "" && !root.dialogs;
     // The dialog's page, kept while it fades out.
@@ -854,8 +984,10 @@ export component TodoWindow inherits Window {
                         list-area := Rectangle {
                             vertical-stretch: 1;
                             border-radius: 10px;
-                            background: Look.plate;
+                            background: root.board ? transparent : Look.plate;
                             lf := Flickable {
+                                visible: !root.board;
+                                interactive: !root.row-dragging;
                                 y: root.slide-dy;
                                 animate y { duration: Motion.move; easing: Ease.out; }
                                 opacity: root.slide-o;
@@ -900,7 +1032,7 @@ export component TodoWindow inherits Window {
                                     visible: self.opacity > 0.01;
                                 }
                             }
-                            ScrollHint { x: lf.width - self.width; view-height: lf.height; content-height: lf.content-height; content-y: lf.content-y; accent: root.tint.accent; scroll-to(y) => { root.list-y = y; } }
+                            if !root.board: ScrollHint { x: lf.width - self.width; view-height: lf.height; content-height: lf.content-height; content-y: lf.content-y; accent: root.tint.accent; scroll-to(y) => { root.list-y = y; } }
                             Text {
                                 y: 30px;
                                 x: 16px;
@@ -910,9 +1042,78 @@ export component TodoWindow inherits Window {
                                 color: Look.fg.with-alpha(0.6);
                                 horizontal-alignment: center;
                                 wrap: word-wrap;
-                                opacity: root.empty ? 1 : 0;
+                                opacity: root.empty && !root.board ? 1 : 0;
                                 animate opacity { duration: Motion.pop; }
                                 visible: self.opacity > 0.01;
+                            }
+                            // The board: every list a column, side by side.
+                            if root.board: Appear {
+                                bf := Flickable {
+                                    height: parent.height - 10px;
+                                    content-width: max(self.width, root.board-cols.length * 310px - 10px);
+                                    content-height: self.height;
+                                    interactive: !root.row-dragging;
+                                    property <int> seq: root.board-x-seq;
+                                    changed seq => { self.content-x = max(-(self.content-width - self.width), min(0px, root.board-x-to)); }
+                                    for c[i] in root.board-cols: BoardColumn {
+                                        x: i * 310px;
+                                        y: 0;
+                                        width: 300px;
+                                        height: bf.height;
+                                        it: c;
+                                        accent: c.accent;
+                                        touch: root.mobile;
+                                        focus-token: root.edit-focus;
+                                        dragging: root.row-dragging;
+                                        drop-here: root.drop-col == c.id;
+                                        drop-y: root.drop-y;
+                                        drop-sub: root.drop-sub;
+                                        empty-text: root.mobile ? @tr("No tasks yet. Tap + to add one.") : @tr("Press N or write in the field above");
+                                        col-act(a) => { root.close-popups(); root.col-act(a, c.id); keys.focus(); }
+                                        scrolled(y) => { root.col-scrolled(c.id, y); }
+                                        pick(id, ctl, sh) => { root.close-popups(); root.row-pick(id, ctl, sh); keys.focus(); }
+                                        act(a, id) => { root.row-act(a, id); }
+                                        menu(id, x, y) => { root.close-popups(); root.row-menu(id, x, y); keys.focus(); }
+                                        edit-done(id, text, how) => { root.row-edit(id, text, how); }
+                                        edit-live(id, text) => { root.row-edit-live(id, text); }
+                                        drag(id, dx, dy, phase, ax, ay, title) => {
+                                            if (phase == 0) {
+                                                root.ghost-x0 = ax - keys.absolute-position.x;
+                                                root.ghost-y0 = ay - keys.absolute-position.y;
+                                                root.ghost-text = title;
+                                            }
+                                            root.ghost-x = root.ghost-x0 + dx;
+                                            root.ghost-y = root.ghost-y0 + dy;
+                                            let ok = root.row-drag(id, dx, dy, phase);
+                                            if (phase == 0) { root.ghost-on = ok; }
+                                            if (phase >= 2) { root.ghost-on = false; }
+                                            return ok;
+                                        }
+                                    }
+                                }
+                                // Sideways: a bar to drag, or press beside its thumb.
+                                Rectangle {
+                                    property <float> part: bf.width / max(1px, bf.content-width);
+                                    y: parent.height - 6px;
+                                    height: 6px;
+                                    border-radius: 3px;
+                                    background: Look.fg.with-alpha(hb.has-hover || hb.pressed ? 0.12 : 0.06);
+                                    animate background { duration: Motion.hover; }
+                                    visible: self.part < 0.999;
+                                    Rectangle {
+                                        x: -bf.content-x * parent.part;
+                                        width: max(24px, parent.width * parent.part);
+                                        height: parent.height;
+                                        border-radius: 3px;
+                                        background: root.tint.accent.with-alpha(hb.pressed ? 0.85 : 0.55);
+                                    }
+                                    hb := TouchArea {
+                                        property <length> x0;
+                                        property <length> cx0;
+                                        pointer-event(e) => { if (e.kind == PointerEventKind.down) { self.x0 = self.mouse-x; self.cx0 = bf.content-x; } }
+                                        moved => { bf.content-x = max(-(bf.content-width - bf.width), min(0px, self.cx0 - (self.mouse-x - self.x0) / parent.part)); }
+                                    }
+                                }
                             }
                         }
                     }
@@ -1093,6 +1294,25 @@ export component TodoWindow inherits Window {
                         }
                     }
                 }
+            }
+
+            // A task dragged on the board, over every column.
+            Rectangle {
+                x: root.ghost-x;
+                y: root.ghost-y;
+                width: 296px;
+                height: 42px;
+                opacity: root.ghost-on ? 1 : 0;
+                animate opacity { duration: Motion.hover; }
+                visible: self.opacity > 0.01;
+                border-radius: 10px;
+                background: Look.paper(Look.glass-top, Look.glass-note).mix(root.tint.accent, 0.8).with-alpha(0.97);
+                border-width: 1px;
+                border-color: root.tint.accent;
+                drop-shadow-blur: 14px;
+                drop-shadow-color: Look.light ? #00000030 : #00000070;
+                Text { x: 38px; width: parent.width - 48px; text: root.ghost-text; font-size: 13px; color: Look.fg; vertical-alignment: center; overflow: elide; }
+                Rectangle { x: 12px; y: 13px; width: 16px; height: 16px; border-radius: 8px; border-width: 1.5px; border-color: Look.fg.with-alpha(0.5); }
             }
 
             // ------------------------------------------------ pages

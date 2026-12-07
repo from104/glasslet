@@ -3,7 +3,7 @@
 //! and dragging a row to reorder it or to make it a subtask. The maths of
 //! where a drop lands is in the core (`tree::drop_target`).
 
-use glasslet_todo_core::tree::{Shown, drop_target};
+use glasslet_todo_core::tree::{Shown, column_at, cross_drop, drop_target};
 use glasslet_todo_core::{NewTask, Place, Sort, View, WriteError};
 use slint::{ComponentHandle, SharedString};
 
@@ -26,6 +26,9 @@ pub struct Draft {
 pub struct Drag {
     pub id: String,
     pub target: Option<(Option<String>, Place)>,
+    /// The board: over another list's column, that list and the place
+    /// there (`None`: a sorted list, which places it itself).
+    pub cross: Option<(String, Option<Place>)>,
 }
 
 thread_local! {
@@ -35,9 +38,14 @@ thread_local! {
 /// The list shown keeps hand order (drag, Ctrl+↑↓, `]` `[` work).
 pub fn hand_sorted(a: &App) -> bool {
     match &a.at {
-        Where::List(l) => a.sort.get(l).and_then(|s| Sort::parse(s)).unwrap_or_default() == Sort::Mine,
+        Where::List(l) => list_by_hand(a, l),
         _ => true,
     }
+}
+
+/// A list keeps hand order.
+fn list_by_hand(a: &App, list: &str) -> bool {
+    a.sort.get(list).and_then(|s| Sort::parse(s)).unwrap_or_default() == Sort::Mine
 }
 
 fn set_editing(app: &Shared, on: bool) {
@@ -380,11 +388,11 @@ pub fn indent(app: &Shared, ids: Vec<String>, deeper: bool) {
     view::keep_in_view(app);
 }
 
-/// The open rows of the list shown, for the drop maths.
-fn shown_rows(a: &App) -> Vec<(Shown, f32, f32)> {
+/// The open rows of a list as drawn, for the drop maths.
+fn shown_rows(a: &App, built: &[Built]) -> Vec<(Shown, f32, f32)> {
     let mut y = 4.0f32;
     let mut out = Vec::new();
-    for b in &a.built {
+    for b in built {
         if let Some(id) = &b.task
             && b.row.kind == 0
             && !b.row.done
@@ -405,56 +413,121 @@ fn shown_rows(a: &App) -> Vec<(Shown, f32, f32)> {
 pub fn drag(app: &Shared, id: &str, dx: f32, dy: f32, phase: i32) -> bool {
     match phase {
         0 => {
-            let ok = {
+            let (ok, board, by_hand) = {
                 let a = app.borrow();
-                matches!(a.at, Where::List(_)) && a.search.is_none() && a.moving.is_none() && a.store.get(id).is_some_and(|t0| !t0.done)
+                let board = a.board.on;
+                let list = a.store.list_of(id).map(|l| l.id.clone());
+                // On the board any column's task lifts (its list is not
+                // the one shown, perhaps); else only the list shown's.
+                let here = if board { list.is_some() } else { matches!(a.at, Where::List(_)) };
+                let ok = here && a.search.is_none() && a.moving.is_none() && a.store.get(id).is_some_and(|t0| !t0.done);
+                (ok, board, list.is_some_and(|l| list_by_hand(&a, &l)))
             };
             if !ok {
                 return false;
             }
-            if !hand_sorted(&app.borrow()) {
+            // A sorted list keeps its order; on the board it may still go
+            // to another list.
+            if !by_hand && !board {
                 app.borrow_mut().toast(t("Sorted lists keep their order: choose My order to move tasks"), 0, "");
                 return false;
             }
-            app.borrow_mut().drag = Some(Drag { id: id.to_string(), target: None });
+            let mut a = app.borrow_mut();
+            a.drag = Some(Drag { id: id.to_string(), target: None, cross: None });
+            a.ui.set_row_dragging(true);
         }
         1 => {
-            let (y, x) = {
+            let (y, x, col) = {
                 let mut a = app.borrow_mut();
                 let Some(d) = a.drag.clone().filter(|d| d.id == id) else { return true };
-                let rows = shown_rows(&a);
+                let Some(src) = a.store.list_of(id).map(|l| l.id.clone()) else { return true };
+                let built: Vec<Built> = if a.board.on { view::rows_of(&a, &src).to_vec() } else { a.built.clone() };
+                let rows = shown_rows(&a, &built);
                 let Some((_, y0, h0)) = rows.iter().find(|r| r.0.id == id).cloned() else { return true };
                 let centre = y0 + h0 / 2.0 + dy;
-                let rest: Vec<&(Shown, f32, f32)> = rows.iter().filter(|r| r.0.id != id && r.0.parent.as_deref() != Some(id)).collect();
-                let slot = rest.iter().filter(|r| r.1 + r.2 / 2.0 < centre).count();
-                let shown: Vec<Shown> = rows.iter().map(|r| r.0.clone()).collect();
-                let target = drop_target(&shown, id, slot, dx);
-                // The line: at the top of the row below the gap; a drop
-                // after a top-level task lands below its subtasks, and so
-                // does the line (agy review #17).
-                let gap = match rest.get(slot) {
-                    Some(r) => r.1,
-                    None => rest.last().map_or(y0, |r| r.1 + r.2),
+                // The board: the column under it.
+                let over = if a.board.on {
+                    let ids: Vec<String> = a.store.lists.iter().map(|e| e.list.id.clone()).collect();
+                    let from = ids.iter().position(|l| *l == src).unwrap_or(0);
+                    ids.get(column_at(from, dx, view::COL_STRIDE, ids.len())).cloned()
+                } else {
+                    None
                 };
-                let line_y = match &target {
-                    Some((None, Place::After(top))) => rest.iter().filter(|r| r.0.id == *top || r.0.parent.as_deref() == Some(top.as_str())).map(|r| r.1 + r.2).reduce(f32::max).unwrap_or(gap),
-                    _ => gap,
-                };
-                let sub = target.as_ref().is_some_and(|t0| t0.0.is_some());
-                a.drag = Some(Drag { target, ..d });
-                if a.drag.as_ref().is_some_and(|d| d.target.is_none()) { (-1.0, 0.0) } else { (line_y, if sub { 1.0 } else { 0.0 }) }
+                match over.filter(|l| *l != src) {
+                    Some(dst) => {
+                        // Into another list: in its column's terms (each scrolls on its own).
+                        let sc = |l: &str| a.board.scroll.get(l).copied().unwrap_or(0.0);
+                        let c = centre - sc(&src) + sc(&dst);
+                        let theirs = shown_rows(&a, view::rows_of(&a, &dst));
+                        let (place, line) = cross_drop(&theirs, c);
+                        let by_hand = list_by_hand(&a, &dst);
+                        a.drag = Some(Drag { target: None, cross: Some((dst.clone(), by_hand.then_some(place))), ..d });
+                        (if by_hand { line } else { -1.0 }, 0.0, dst)
+                    }
+                    None => {
+                        let col = if a.board.on { src.clone() } else { String::new() };
+                        if !list_by_hand(&a, &src) {
+                            a.drag = Some(Drag { target: None, cross: None, ..d });
+                            (-1.0, 0.0, col)
+                        } else {
+                            let rest: Vec<&(Shown, f32, f32)> = rows.iter().filter(|r| r.0.id != id && r.0.parent.as_deref() != Some(id)).collect();
+                            let slot = rest.iter().filter(|r| r.1 + r.2 / 2.0 < centre).count();
+                            let shown: Vec<Shown> = rows.iter().map(|r| r.0.clone()).collect();
+                            // On the board the sideways move picks the column too:
+                            // a subtask is made within half a column.
+                            let target = drop_target(&shown, id, slot, dx);
+                            // The line: at the top of the row below the gap; a drop
+                            // after a top-level task lands below its subtasks, and so
+                            // does the line (agy review #17).
+                            let gap = match rest.get(slot) {
+                                Some(r) => r.1,
+                                None => rest.last().map_or(y0, |r| r.1 + r.2),
+                            };
+                            let line_y = match &target {
+                                Some((None, Place::After(top))) => rest.iter().filter(|r| r.0.id == *top || r.0.parent.as_deref() == Some(top.as_str())).map(|r| r.1 + r.2).reduce(f32::max).unwrap_or(gap),
+                                _ => gap,
+                            };
+                            let sub = target.as_ref().is_some_and(|t0| t0.0.is_some());
+                            a.drag = Some(Drag { target, cross: None, ..d });
+                            if a.drag.as_ref().is_some_and(|d| d.target.is_none()) { (-1.0, 0.0, col) } else { (line_y, if sub { 1.0 } else { 0.0 }, col) }
+                        }
+                    }
+                }
             };
             let a = app.borrow();
             a.ui.set_drop_y(y);
             a.ui.set_drop_sub(x > 0.5);
+            a.ui.set_drop_col(col.into());
         }
         _ => {
             let d = app.borrow_mut().drag.take();
-            app.borrow().ui.set_drop_y(-1.0);
+            {
+                let a = app.borrow();
+                a.ui.set_drop_y(-1.0);
+                a.ui.set_drop_col(SharedString::new());
+                a.ui.set_row_dragging(false);
+            }
             let Some(d) = d.filter(|d| d.id == id && phase == 2) else {
                 view::render(app);
                 return true;
             };
+            if let Some((dst, place)) = d.cross {
+                // Into another list, as one step (one undo): its subtasks go
+                // along; a subtask alone is a top-level task there.
+                let mut ops = vec![Op::Move(id.to_string(), dst.clone())];
+                if let Some(p) = place {
+                    ops.push(Op::Order(id.to_string(), p));
+                }
+                if crate::apply(app, ops, vec![]) {
+                    let name = app.borrow().store.list(&dst).map(|l| l.name.clone()).unwrap_or_default();
+                    app.borrow_mut().toast(&crate::i18n::tf("Moved to {}", &[&name]), 0, "undo");
+                    // The keys follow it to its new list.
+                    crate::board_focus(app, &dst);
+                    crate::set_cursor(app, id, false);
+                }
+                view::refresh(app);
+                return true;
+            }
             if let Some((parent, place)) = d.target {
                 let same_parent = app.borrow().store.parent_of(id) == parent;
                 let op = if same_parent { Op::Order(id.to_string(), place) } else { Op::Parent(id.to_string(), parent, place) };

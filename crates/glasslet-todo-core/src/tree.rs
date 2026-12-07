@@ -345,3 +345,32 @@ pub fn drop_target(rows: &[Shown], dragged: &str, slot: usize, dx: f32) -> Optio
     };
     (target.0 != me.parent || !same_place).then_some(target)
 }
+
+/// The board's column under a dragged task (TODO-DESIGN §24): the task was
+/// in column `from` of `n`, each `stride` wide, and went `dx` sideways.
+/// Its middle decides, so a short sideways tremor stays in its column.
+pub fn column_at(from: usize, dx: f32, stride: f32, n: usize) -> usize {
+    if n == 0 || stride <= 0.0 {
+        return 0;
+    }
+    let mid = (from as f32 + 0.5) * stride + dx;
+    ((mid / stride).floor().max(0.0) as usize).min(n - 1)
+}
+
+/// Where a task dragged in from another list lands (TODO-DESIGN §24): a
+/// top-level task there, in the gap whose top-level rows' middles are above
+/// `centre`. `rows`: that list's open rows as shown with their y and
+/// height. Returns the place among its top-level tasks and the y of the
+/// drop line (under the subtasks of the task it follows).
+pub fn cross_drop(rows: &[(Shown, f32, f32)], centre: f32) -> (Place, f32) {
+    let tops: Vec<&(Shown, f32, f32)> = rows.iter().filter(|r| r.0.parent.is_none()).collect();
+    let above: Vec<&&(Shown, f32, f32)> = tops.iter().filter(|r| r.1 + r.2 / 2.0 < centre).collect();
+    match above.last() {
+        None => (Place::Top, rows.first().map_or(4.0, |r| r.1)),
+        Some(prev) => {
+            let id = &prev.0.id;
+            let end = rows.iter().filter(|r| r.0.id == *id || r.0.parent.as_deref() == Some(id.as_str())).map(|r| r.1 + r.2).fold(prev.1 + prev.2, f32::max);
+            (Place::After(id.clone()), end)
+        }
+    }
+}

@@ -90,6 +90,7 @@ component DaySide inherits Rectangle {
     in property <[string]> weekdays;
     in property <int> mini-a: -1;
     in property <int> mini-b: -1;
+    in property <[bool]> mini-busy;
     callback create();
     callback cal-act(string, string);
     callback pick-cal(int);
@@ -137,6 +138,7 @@ component DaySide inherits Rectangle {
                     accent: root.accent;
                     range-a: root.mini-a;
                     range-b: root.mini-b;
+                    busy: root.mini-busy;
                     prev-year-text: @tr("Previous year");
                     prev-month-text: @tr("Previous month");
                     next-month-text: @tr("Next month");
@@ -206,6 +208,7 @@ export component DayWindow inherits Window {
     in property <string> mini-title;
     in property <int> mini-a: -1;
     in property <int> mini-b: -1;
+    in property <[bool]> mini-busy;
     callback mini-step(int);
     callback mini-pick(int);
     public function panel-toggle() {
@@ -974,6 +977,7 @@ export component DayWindow inherits Window {
                         weekdays: root.weekdays;
                         mini-a: root.mini-a;
                         mini-b: root.mini-b;
+                        mini-busy: root.mini-busy;
                         create => { if (root.close-dialogs()) { root.dismiss-popups(); root.header("add"); } }
                         cal-act(a, id) => { root.cal-act(a, id); }
                         pick-cal(i) => { root.cal-sel = i; }
@@ -1493,6 +1497,7 @@ export component DayWindow inherits Window {
                         weekdays: root.weekdays;
                         mini-a: root.mini-a;
                         mini-b: root.mini-b;
+                        mini-busy: root.mini-busy;
                         // Create and a date close the panel, then act.
                         create => { root.cals-open = false; keys.focus(); root.header("add"); }
                         cal-act(a, id) => { root.cal-act(a, id); }

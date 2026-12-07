@@ -50,6 +50,8 @@ export component MiniMonth inherits Rectangle {
     in property <color> accent;
     in property <int> range-a: -1;
     in property <int> range-b: -1;
+    // Days with at least one event get a dot under the number (42, or empty).
+    in property <[bool]> busy;
     in property <length> cell: 28px;
     in property <string> prev-year-text;
     in property <string> prev-month-text;
@@ -137,12 +139,27 @@ export component MiniMonth inherits Rectangle {
                     border-width: c.today && !c.picked ? 1.5px : 0;
                     border-color: root.accent;
                     Text {
+                        // Lifted a little over the event dot.
+                        y: root.busy[i] ? (root.cell > 30px ? -3px : -2px) : 0px;
+                        height: parent.height;
                         text: c.day;
                         font-size: root.cell > 30px ? 13px : 11px;
                         font-weight: c.today ? 700 : 400;
                         horizontal-alignment: center;
                         vertical-alignment: center;
                         color: (c.picked ? Look.on-solid : c.kind == 2 ? Look.danger-ink : c.kind == 1 ? Look.sat-ink : Look.fg).with-alpha(c.dim ? 0.4 : 1);
+                    }
+                    // A day with events: a round dot under the number.
+                    property <length> dot: root.cell > 30px ? 5px : 4px;
+                    Rectangle {
+                        x: (parent.width - parent.dot) / 2;
+                        y: parent.height - parent.dot - (root.cell > 30px ? 4px : 2px);
+                        width: parent.dot;
+                        height: parent.dot;
+                        border-radius: parent.dot / 2;
+                        background: c.picked ? Look.on-solid : Look.ink(root.accent);
+                        opacity: (root.busy[i] ? 1 : 0) * (c.dim ? 0.5 : 1);
+                        animate opacity { duration: Motion.pop; }
                     }
                     mt := TouchArea { clicked => { root.pick(i); } }
                 }

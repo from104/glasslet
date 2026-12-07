@@ -486,8 +486,20 @@ pub fn refresh_mini(app: &Shared) {
             }
         }
     }
+    // A dot on every day with an event (shown calendars), 기현님 2026-12-08.
+    let all = occs(&a, grid[0], grid[41].add_days(1));
+    let busy: Vec<bool> = grid
+        .iter()
+        .map(|d| {
+            all.iter().any(|(o, _)| {
+                let (s, e) = o.days();
+                s <= *d && *d <= e
+            })
+        })
+        .collect();
     let ws = a.shared.week_start;
     let ui = &a.ui;
+    ui.set_mini_busy(model(busy));
     ui.set_mini_cells(model(cells));
     ui.set_mini_title(month_title(y, m).into());
     ui.set_mini_a(ra);

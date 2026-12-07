@@ -118,7 +118,7 @@ export component DayWindow inherits Window {
     in-out property <string> page;
     // Narrow desktop windows only: a phone has its own views.
     out property <bool> compact: !root.mobile && root.width < 520px;
-    // A big window (UX §12): the pages (settings, trash, help) and the
+    // A big window (UX §10): the pages (settings, trash, help) and the
     // event's sheet are dialogs over the calendar; else they cover it.
     out property <bool> dialogs: !root.mobile && !root.compact;
     // A page drawn as a page (it covers the views, ← in the title).
@@ -341,6 +341,14 @@ export component DayWindow inherits Window {
             root.dlg-page = root.page;
             if (root.qc-open) { root.qc-act("close"); }
             if (root.ev-open) { root.ev-act("close", 0, 0); }
+        }
+    }
+    // ≡, + and sync in the title band act on the calendar: a dialog over
+    // it goes first (pin, minimize, full screen and close leave it).
+    function close-dialogs() {
+        if (root.dialogs) {
+            if (root.sheet-open) { root.sheet-act("close"); }
+            if (root.page != "") { root.page = ""; keys.focus(); }
         }
     }
     function refocus() { if (root.sheet-open) { sheet-keys.focus(); } else { keys.focus(); } }
@@ -586,6 +594,7 @@ export component DayWindow inherits Window {
                                 root.page = "";
                                 keys.focus();
                             } else {
+                                root.close-dialogs();
                                 if (root.qc-open) { root.qc-act("close"); }
                                 if (root.ev-open) { root.ev-act("close", 0, 0); }
                                 root.popup-open = false;
@@ -615,7 +624,7 @@ export component DayWindow inherits Window {
                     if root.page == "" && root.sync-state != 0: WindowButton {
                         spoken: root.sync-note + " (R)";
                         accent: root.tint.accent;
-                        clicked => { root.dismiss-popups(); root.header("sync"); }
+                        clicked => { root.close-dialogs(); root.dismiss-popups(); root.header("sync"); }
                         si := Icon {
                             x: 4px;
                             y: 4px;
@@ -630,7 +639,7 @@ export component DayWindow inherits Window {
                     if root.page == "": WindowButton {
                         spoken: @tr("New event") + " (C)";
                         accent: root.tint.accent;
-                        clicked => { root.dismiss-popups(); root.header("add"); }
+                        clicked => { root.close-dialogs(); root.dismiss-popups(); root.header("add"); }
                         Icon { x: 3px; y: 3px; width: 18px; height: 18px; d: Icons.add; fill: Look.fg.with-alpha(0.902); }
                     }
                     WindowButton {
@@ -1320,7 +1329,7 @@ export component DayWindow inherits Window {
             }
 
             // ------------------------------------------------ the sheet
-            // A big window: the title band stays live above it (UX §12).
+            // A big window: the title band stays live above it (UX §10).
             Scrim { y: root.dialogs ? 40px : 0px; height: parent.height - self.y; shown: root.sheet-open; clicked => { root.sheet-act("close"); } }
             // Phone: the whole screen (Google Calendar's editor). A big
             // window: a dialog in the middle; a small one: a side sheet.
@@ -1328,7 +1337,7 @@ export component DayWindow inherits Window {
                 width: root.mobile ? root.width : root.compact ? root.width - 16px : min(560px, root.width - 48px);
                 // A dialog is as tall as what it holds (up to the window).
                 height: root.mobile ? root.area-h : root.compact ? root.height - 16px : min(760px, root.height - 72px, sc.preferred-height + 66px + (root.s-scope ? 84px : 0px) + (root.s-conflict ? 72px : 0px));
-                animate height { duration: Motion.pop; easing: Ease.out; }
+                animate height { duration: root.dialogs ? Motion.pop : 0ms; easing: Ease.out; }
                 y: root.mobile ? 0px : root.compact ? 8px : 40px + (root.height - 40px - self.height) / 2 + (root.sheet-open ? 0px : 12px * Motion.shift);
                 animate y { duration: Motion.pop; easing: Ease.out; }
                 x: root.dialogs ? (root.width - self.width) / 2 : root.sheet-open ? (root.mobile ? 0px : root.width - self.width - 8px) : root.width + 12px;

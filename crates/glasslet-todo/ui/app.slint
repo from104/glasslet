@@ -28,7 +28,7 @@ component TrashList inherits Rectangle {
                 spacing: 2px;
                 for r in root.rows: HorizontalLayout {
                     spacing: 6px;
-                    height: r.kind == 1 ? 30px : 46px;
+                    height: r.kind == 1 ? 30px : max(46px, r.full-h);
                     TaskRowView { horizontal-stretch: 1; r: r; accent: root.accent; show-list: true; }
                     if r.kind == 3: SheetButton { y: 7px; text: @tr("Restore"); accent: root.accent; clicked => { root.act("restore", r.id); } }
                     if r.kind == 3: SheetButton { y: 7px; text: @tr("Delete"); danger: true; accent: root.accent; clicked => { root.act("purge", r.id); } }

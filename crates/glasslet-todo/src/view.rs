@@ -63,6 +63,59 @@ pub fn due_text(app: &App, due: &Due, today: Date) -> String {
     }
 }
 
+/// A task's date chip (Google Tasks): "6일 전" late, else "12월 17일 (목)",
+/// "오늘", "내일", with the time when there is one.
+pub fn chip_text(app: &App, due: &Due, today: Date, late: bool) -> String {
+    let n = today.days() - due.date.days();
+    if late && n >= 2 {
+        return match n {
+            2..=6 => tf("{} days ago", &[&n.to_string()]),
+            7..=29 => tf("{} weeks ago", &[&(n / 7).to_string()]),
+            30..=364 => tf("{} months ago", &[&(n / 30).to_string()]),
+            _ => tf("{} years ago", &[&(n / 365).to_string()]),
+        };
+    }
+    let day = match -n {
+        0 => t("Today").to_string(),
+        1 => t("Tomorrow").to_string(),
+        -1 => t("Yesterday").to_string(),
+        _ if app.shared.date_style != "ymd" && due.date.y == today.y && lang() == "ko" => format!("{}월 {}일 ({})", due.date.m, due.date.d, wd_name(due.date.weekday())),
+        _ => date_text(due.date, today, &app.shared.date_style),
+    };
+    match due.time {
+        Some((h, m)) => format!("{day}, {}", hm(h, m, app.shared.h24)),
+        None => day,
+    }
+}
+
+/// Up to two lines of a task's notes for its row (Google Tasks shows the
+/// notes under the title); checklist lines are counted, not shown.
+pub fn note_lines(note: &str) -> Vec<String> {
+    let step = |l: &str| {
+        let l = l.trim_start_matches(['-', '*', '+']).trim_start();
+        l.starts_with("[ ]") || l.starts_with("[x]") || l.starts_with("[X]")
+    };
+    note.lines().map(str::trim).filter(|l| !l.is_empty() && !step(l)).take(2).map(str::to_string).collect()
+}
+
+/// Rows name their list where nothing else does: not in a list, not in
+/// All (grouped under list headings).
+pub fn show_list(app: &App) -> bool {
+    !matches!(app.at, Where::List(_) | Where::View(View::All)) || app.search.is_some()
+}
+
+/// A task row's height from what it shows: the title, then notes, a line
+/// of marks (reminder, steps, list, tags) and the date chip. parts.slint
+/// `TaskRowView` places them with the same steps.
+pub fn task_height(notes: usize, meta: bool, chip: bool) -> f32 {
+    let touch = crate::platform::MOBILE;
+    if notes == 0 && !meta && !chip {
+        return height(0);
+    }
+    let (top, title, line, chip_h, bottom) = if touch { (7.0, 26.0, 18.0, 32.0, 9.0) } else { (3.0, 22.0, 16.0, 28.0, 7.0) };
+    top + title + line * notes as f32 + if meta { line + 2.0 } else { 0.0 } + if chip { chip_h } else { 0.0 } + bottom
+}
+
 /// A reminder in words: "10분 전", "전날 9:00".
 pub fn remind_text(app: &App, r: &str) -> String {
     match r {
@@ -146,6 +199,9 @@ pub fn task_row(app: &App, li: usize, t0: &Task, today: Date, now: i64) -> Built
     let list = &app.store.lists[li].list;
     let overdue = !t0.done && t0.due.is_some_and(|d| d.overdue(now, &app.store.zone));
     let sub = t0.due.map(|d| due_text(app, &d, today)).unwrap_or_default();
+    let chip = t0.due.map(|d| chip_text(app, &d, today, overdue)).unwrap_or_default();
+    let notes = note_lines(&t0.note);
+    let show_list = show_list(app);
     let (ticked, all) = glasslet_todo_core::extra::steps(&t0.note);
     let steps = if all > 0 { format!("{ticked}/{all}") } else { String::new() };
     let tags = t0.tags.iter().map(|x| format!("#{x}")).collect::<Vec<_>>().join(" ");
@@ -157,11 +213,17 @@ pub fn task_row(app: &App, li: usize, t0: &Task, today: Date, now: i64) -> Built
         spoken += &format!(", {}", t("starred"));
     }
     spoken += &format!(", {}", if t0.done { t("done") } else { t("not done") });
+    let remind = t0.remind.is_some() && !t0.done;
+    let meta = remind || !steps.is_empty() || !tags.is_empty() || show_list;
+    let h = task_height(notes.len(), meta, !chip.is_empty());
     let row = TaskRow {
         kind: 0,
         id: t0.id.clone().into(),
         title: t0.title.clone().into(),
-        sub: sub.into(),
+        chip: chip.into(),
+        note1: notes.first().cloned().unwrap_or_default().into(),
+        note2: notes.get(1).cloned().unwrap_or_default().into(),
+        full_h: h,
         list: list.name.clone().into(),
         tags: tags.into(),
         steps: steps.into(),
@@ -169,7 +231,7 @@ pub fn task_row(app: &App, li: usize, t0: &Task, today: Date, now: i64) -> Built
         overdue,
         done: t0.done,
         star: t0.star,
-        remind: t0.remind.is_some() && !t0.done,
+        remind,
         // A phone has no keyboard cursor or selection to show (Google Tasks).
         selected: !crate::platform::MOBILE && app.sel.contains(&t0.id),
         cursor: !crate::platform::MOBILE && app.cursor.as_deref() == Some(t0.id.as_str()),
@@ -178,7 +240,7 @@ pub fn task_row(app: &App, li: usize, t0: &Task, today: Date, now: i64) -> Built
         spoken: spoken.into(),
         ..TaskRow::default()
     };
-    Built { key: format!("0:{}", t0.id), h: height(0), row, task: Some(t0.id.clone()) }
+    Built { key: format!("0:{}", t0.id), h, row, task: Some(t0.id.clone()) }
 }
 
 fn row_built(app: &App, r: Row, today: Date, now: i64) -> Option<Built> {
@@ -581,7 +643,7 @@ pub fn refresh(app: &Shared) {
         a.ui.set_empty(empty);
         let et = empty_text(&a);
         a.ui.set_empty_text(et.into());
-        a.ui.set_show_list(!matches!(a.at, Where::List(_)) || a.search.is_some());
+        a.ui.set_show_list(show_list(&a));
     }
     let was = app.borrow().board.on;
     build_board(app);

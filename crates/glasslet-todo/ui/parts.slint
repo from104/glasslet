@@ -58,6 +58,12 @@ export struct TaskRow {
     spoken: string,
     // A subtask: drawn one step in (GCAL-PARITY B.5).
     indent: bool,
+    // Google Tasks' row: up to two lines of notes and a date chip ("6일
+    // 전" in red when late); the height view.rs `task_height` gives them.
+    chip: string,
+    note1: string,
+    note2: string,
+    full-h: length,
     // The title is edited in the row (Enter, F2, a click on the title).
     editing: bool,
 }
@@ -273,7 +279,15 @@ export component TaskRowView inherits Rectangle {
     // release without moving opens its menu.
     // The heights are view.rs `height()`'s.
     in property <bool> touch;
-    property <length> full: touch ? (r.kind == 1 ? 40px : r.kind == 2 ? 48px : r.kind == 4 ? 52px : 60px) : (r.kind == 1 ? 30px : r.kind == 2 ? 34px : r.kind == 4 ? 40px : 46px);
+    property <length> full: r.kind == 0 && r.full-h > 0 ? r.full-h : touch ? (r.kind == 1 ? 40px : r.kind == 2 ? 48px : r.kind == 4 ? 52px : 60px) : (r.kind == 1 ? 30px : r.kind == 2 ? 34px : r.kind == 4 ? 40px : 46px);
+    // The steps of a taller row (view.rs `task_height`): the title, notes,
+    // the marks line, the date chip.
+    property <length> line-h: touch ? 18px : 16px;
+    property <bool> has-meta: r.remind || r.steps != "" || r.tags != "" || r.sub != "" || (show-list && r.list != "");
+    property <int> note-n: (r.note1 != "" ? 1 : 0) + (r.note2 != "" ? 1 : 0);
+    property <length> notes-y: touch ? 33px : 25px;
+    property <length> meta-y: notes-y + line-h * note-n;
+    property <length> chip-y: meta-y + (has-meta ? line-h + 2px : 0px) + 2px;
     // Where the title starts (after the circle).
     property <length> tx: touch ? 52px : 38px;
     property <bool> long-fired;
@@ -477,7 +491,8 @@ export component TaskRowView inherits Rectangle {
             x: root.touch ? 2px : 4px;
             width: root.touch ? 48px : 28px;
             height: self.width;
-            y: (parent.height - self.height) / 2;
+            // By the title line in a taller row (Google Tasks).
+            y: parent.one-line ? (parent.height - self.height) / 2 : max(0px, title.y + title.height / 2 - self.height / 2);
             accessible-role: checkbox;
             accessible-checked: root.r.done;
             accessible-label: (root.r.done ? @tr("Done") : @tr("Not done")) + ", " + root.r.title;
@@ -507,7 +522,7 @@ export component TaskRowView inherits Rectangle {
             ca := TouchArea { enabled: (root.r.kind == 0 || root.r.kind == 3) && !root.r.leaving; mouse-cursor: pointer; clicked => { root.check(); } }
         }
         // Title, struck through left to right when done.
-        property <bool> one-line: root.r.sub == "" && root.r.tags == "" && root.r.steps == "" && !(root.show-list && root.r.list != "");
+        property <bool> one-line: !root.has-meta && root.note-n == 0 && root.r.chip == "";
         title := Text {
             x: root.tx;
             y: parent.one-line ? 0px : root.touch ? 7px : 3px;
@@ -574,10 +589,43 @@ export component TaskRowView inherits Rectangle {
             animate width { duration: Motion.move; easing: Ease.out; }
             background: Look.fg.with-alpha(0.55);
         }
+        // Notes, two lines at most (Google Tasks).
+        for n[i] in [root.r.note1, root.r.note2]: Text {
+            x: root.tx;
+            y: root.notes-y + root.line-h * i;
+            height: root.line-h;
+            width: title.width;
+            visible: n != "";
+            text: n;
+            font-size: 12px;
+            color: Look.fg.with-alpha(0.62);
+            opacity: root.r.editing ? 0 : root.r.done ? 0.5 : 1;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+        // The date chip: a pill with a clock, red when late (Google Tasks).
+        if root.r.chip != "": Rectangle {
+            x: root.tx - 2px;
+            y: root.chip-y;
+            height: root.touch ? 28px : 24px;
+            width: min(chip-row.preferred-width, title.width + 2px);
+            border-radius: self.height / 2;
+            border-width: 1px;
+            border-color: root.r.overdue && !root.r.done ? Look.danger-ink.with-alpha(0.55) : Look.fg.with-alpha(0.22);
+            background: root.r.overdue && !root.r.done ? Look.danger-ink.with-alpha(0.06) : transparent;
+            opacity: root.r.editing ? 0 : root.r.done ? 0.5 : 1;
+            chip-row := HorizontalLayout {
+                padding-left: 8px;
+                padding-right: 10px;
+                spacing: 5px;
+                VerticalLayout { alignment: center; Icon { width: 13px; height: 13px; d: TodoIcons.clock; fill: root.r.overdue && !root.r.done ? Look.danger-ink : Look.fg.with-alpha(0.7); } }
+                Text { text: root.r.chip; font-size: 12px; color: root.r.overdue && !root.r.done ? Look.danger-ink : Look.fg.with-alpha(0.8); vertical-alignment: center; overflow: elide; }
+            }
+        }
         HorizontalLayout {
             x: root.tx;
-            y: root.touch ? 33px : 24px;
-            height: root.touch ? 18px : 16px;
+            y: root.meta-y;
+            height: root.line-h;
             width: title.width;
             spacing: 8px;
             alignment: start;

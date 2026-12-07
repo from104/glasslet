@@ -58,6 +58,7 @@ component BoardColumn inherits Rectangle {
     in property <bool> drop-sub;
     in property <string> empty-text;
     callback col-act(string);
+    callback col-menu(length, length);
     callback scrolled(length);
     callback pick(string, bool, bool);
     callback act(string, string);
@@ -87,6 +88,8 @@ component BoardColumn inherits Rectangle {
             Text { horizontal-stretch: 1; text: root.it.name; font-size: 13px; font-weight: 700; color: Look.fg.with-alpha(root.it.current ? 0.95 : 0.72); vertical-alignment: center; overflow: elide; animate color { duration: Motion.hover; } }
             if root.it.count > 0: Text { text: root.it.count; font-size: 11px; color: Look.fg.with-alpha(0.5); vertical-alignment: center; }
             VerticalLayout { alignment: center; RoundButton { icon: Icons.add; spoken: @tr("New task") + " · " + root.it.name; touch: root.touch; clicked => { root.col-act("add"); } } }
+            // The list's menu: sort, rename, tint, clear (Google Tasks' ⋮).
+            VerticalLayout { alignment: center; mb := RoundButton { icon: Icons.more-vert; spoken: @tr("List menu") + " · " + root.it.name; touch: root.touch; clicked => { root.col-menu(mb.absolute-position.x, mb.absolute-position.y + mb.height); } } }
         }
     }
     cf := Flickable {
@@ -1097,6 +1100,7 @@ export component TodoWindow inherits Window {
                                         drop-sub: root.drop-sub;
                                         empty-text: root.touch ? @tr("No tasks yet. Tap + to add one.") : @tr("Press N or write in the field above");
                                         col-act(a) => { root.close-popups(); if (a != "add") { keys.focus(); } root.col-act(a, c.id); }
+                                        col-menu(x, y) => { root.close-popups(); root.side-menu("l:" + c.id, x, y); }
                                         scrolled(y) => { root.col-scrolled(c.id, y); }
                                         pick(id, ctl, sh) => { root.close-popups(); root.row-pick(id, ctl, sh); keys.focus(); }
                                         act(a, id) => { root.row-act(a, id); }

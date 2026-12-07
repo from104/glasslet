@@ -347,6 +347,13 @@ export struct MenuEntry {
     danger: bool,
     // Its shortcut, at the right (as Calc's menu lines).
     key: string,
+    // A small grey title over a group (not pickable), as Google Tasks'
+    // "Sort by".
+    heading: bool,
+    // A choice that is on now: a tick at its left. Any entry with one set
+    // leaves the tick's room, so the group's words line up.
+    checked: bool,
+    tickable: bool,
 }
 
 // One entry of the window menu (≡); `group` draws a line above it.
@@ -691,7 +698,7 @@ export component PopupMenu inherits Rectangle {
         if (n == 0) { return; }
         let from = root.hi < 0 ? (d > 0 ? -1 : n) : root.hi;
         let i = Math.mod(from + d + n, n);
-        root.hi = root.items[i].separator ? Math.mod(i + d + n, n) : i;
+        root.hi = root.items[i].separator || root.items[i].heading ? Math.mod(i + d + n, n) : i;
     }
 
     x: min(max(8px, at-x - self.width), area-width - self.width - 8px);
@@ -733,19 +740,23 @@ export component PopupMenu inherits Rectangle {
         accessible-role: list;
         for it[i] in items: VerticalLayout {
             if it.separator: Rectangle { height: 9px; Rectangle { y: 4px; height: 1px; background: Look.fg.with-alpha(0.149); } }
-            if !it.separator: Rectangle {
+            if it.heading: Text { text: it.label; height: 28px; vertical-alignment: center; x: 10px; width: parent.width - 20px; color: Look.fg.with-alpha(0.6); font-size: 12px; font-weight: 600; overflow: elide; accessible-role: text; }
+            if !it.separator && !it.heading: Rectangle {
                 height: it.caption != "" ? (root.touch ? 56px : 46px) : root.touch ? 48px : 34px;
                 border-radius: 6px;
                 background: i == root.hi ? tint.accent.with-alpha(0.3) : pt.has-hover ? Look.fg.with-alpha(0.122) : transparent;
                 animate background { duration: Motion.hover; }
                 accessible-role: list-item;
                 accessible-label: it.label + (it.caption != "" ? ", " + it.caption : "");
+                accessible-checkable: it.tickable;
+                accessible-checked: it.checked;
                 accessible-action-default => { root.chose(it.id); }
                 pt := TouchArea { enabled: root.open; clicked => { root.chose(it.id); } }
                 HorizontalLayout {
                     padding-left: 10px;
                     padding-right: 10px;
                     spacing: 8px;
+                    if it.tickable: Text { width: 16px; text: it.checked ? "✓" : ""; color: Look.fg; font-size: 14px; vertical-alignment: center; horizontal-alignment: center; }
                     VerticalLayout {
                         alignment: center;
                         horizontal-stretch: 1;

@@ -714,7 +714,7 @@ fn popup(app: &Shared, kind: &str, id: &str, items: Vec<(&str, &str)>, at: Optio
     a.popup = (kind.into(), id.into());
     let entries: Vec<MenuEntry> = items
         .iter()
-        .map(|(i, l)| MenuEntry { id: (*i).into(), label: menu_label(l).into(), caption: SharedString::new(), separator: i.is_empty(), danger: *i == "delete" || *i == "all-delete", key: SharedString::new() })
+        .map(|(i, l)| MenuEntry { id: (*i).into(), label: menu_label(l).into(), caption: SharedString::new(), separator: i.is_empty(), danger: *i == "delete" || *i == "all-delete", key: SharedString::new(), ..MenuEntry::default() })
         .collect();
     a.ui.set_popup_items(model(entries));
     let size = a.ui.window().size().to_logical(a.ui.window().scale_factor());

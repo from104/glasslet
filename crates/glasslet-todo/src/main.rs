@@ -1685,7 +1685,15 @@ fn remind_menu(app: &Shared, ids: Vec<String>, at: Option<(f32, f32)>) {
 fn side_menu(app: &Shared, id: &str, at: Option<(f32, f32)>) {
     let Some(l) = id.strip_prefix("l:") else { return };
     let is_default = l == glasslet_todo_core::store::DEFAULT_LIST;
-    let mut items = vec![entry("rename", t("Rename"), ""), entry("tint", t("Tint…"), ""), entry("up", t("Move up"), ""), entry("down", t("Move down"), ""), entry("sort", t("Sort…"), ""), sep(), entry("clear", t("Finished to the trash…"), "")];
+    // Google Tasks' list menu: the sorts first, the current one ticked, then
+    // the list's own actions.
+    let cur = app.borrow().sort.get(l).cloned().unwrap_or_else(|| "mine".into());
+    let mut items: Vec<MenuEntry> = glasslet_todo_core::Sort::ALL
+        .iter()
+        .map(|so| MenuEntry { tickable: true, checked: so.name() == cur, ..entry(&format!("sort:{}", so.name()), sort_word(*so), "") })
+        .collect();
+    items.insert(0, MenuEntry { heading: true, ..entry("", t("Sort by"), "") });
+    items.extend([sep(), entry("rename", t("Rename"), ""), entry("tint", t("Tint…"), ""), entry("up", t("Move up"), ""), entry("down", t("Move down"), ""), sep(), entry("clear", t("Finished to the trash…"), "")]);
     if !is_default {
         let mut d = entry("remove", t("List to the trash"), "");
         d.danger = true;
@@ -1751,7 +1759,21 @@ fn popup_chose(app: &Shared, choice: &str) {
     }
 }
 
+fn sort_word(so: glasslet_todo_core::Sort) -> &'static str {
+    match so {
+        glasslet_todo_core::Sort::Mine => t("My order"),
+        glasslet_todo_core::Sort::Date => t("Date"),
+        glasslet_todo_core::Sort::Starred => t("Starred first"),
+        glasslet_todo_core::Sort::Recent => t("Recently added"),
+        glasslet_todo_core::Sort::Title => t("Title"),
+    }
+}
+
 fn side_chose(app: &Shared, l: &str, choice: &str) {
+    if let Some(so) = choice.strip_prefix("sort:") {
+        app.borrow_mut().popup = ("sort".into(), l.to_string());
+        return popup_chose(app, so);
+    }
     match choice {
         "rename" => start_list_edit(app, l),
         "sort" => {
@@ -1760,13 +1782,7 @@ fn side_chose(app: &Shared, l: &str, choice: &str) {
             let items: Vec<MenuEntry> = glasslet_todo_core::Sort::ALL
                 .iter()
                 .map(|so| {
-                    let word = match so {
-                        glasslet_todo_core::Sort::Mine => t("My order"),
-                        glasslet_todo_core::Sort::Date => t("Date"),
-                        glasslet_todo_core::Sort::Starred => t("Starred first"),
-                        glasslet_todo_core::Sort::Recent => t("Recently added"),
-                    };
-                    let mut m = entry(so.name(), word, "");
+                    let mut m = entry(so.name(), sort_word(*so), "");
                     if so.name() == cur {
                         m.caption = t("now").into();
                     }

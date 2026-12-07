@@ -83,10 +83,12 @@ pub enum Sort {
     Starred,
     /// Newest made first.
     Recent,
+    /// By title, A to Z (case ignored), then hand order.
+    Title,
 }
 
 impl Sort {
-    pub const ALL: [Sort; 4] = [Sort::Mine, Sort::Date, Sort::Starred, Sort::Recent];
+    pub const ALL: [Sort; 5] = [Sort::Mine, Sort::Date, Sort::Starred, Sort::Recent, Sort::Title];
 
     pub fn parse(s: &str) -> Option<Sort> {
         match s {
@@ -94,6 +96,7 @@ impl Sort {
             "date" | "due" => Some(Sort::Date),
             "starred" | "star" => Some(Sort::Starred),
             "recent" | "new" | "created" => Some(Sort::Recent),
+            "title" | "name" | "abc" => Some(Sort::Title),
             _ => None,
         }
     }
@@ -104,6 +107,7 @@ impl Sort {
             Sort::Date => "date",
             Sort::Starred => "starred",
             Sort::Recent => "recent",
+            Sort::Title => "title",
         }
     }
 
@@ -116,6 +120,7 @@ impl Sort {
                 k(a).cmp(&k(b)).then_with(hand)
             }
             Sort::Starred => b.star.cmp(&a.star).then_with(hand),
+            Sort::Title => a.title.trim().to_lowercase().cmp(&b.title.trim().to_lowercase()).then_with(hand),
             // As instants: stamps carry the offset of the PC that wrote them (agy review #18).
             Sort::Recent => crate::model::ms_of(Some(&b.created)).cmp(&crate::model::ms_of(Some(&a.created))).then_with(|| b.created.cmp(&a.created)).then_with(|| b.id.cmp(&a.id)),
         }

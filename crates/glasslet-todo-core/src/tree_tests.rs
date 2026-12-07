@@ -246,6 +246,15 @@ fn recent_sorts_by_instant_not_by_text() {
 }
 
 #[test]
+fn title_sort_ignores_case_then_keeps_hand_order() {
+    let mk = |id: &str, title: &str, order: &str| Task { id: id.into(), title: title.into(), order: order.into(), ..Task::default() };
+    let (a, b, b2) = (mk("1", "apple", "c"), mk("2", "Banana", "a"), mk("3", "banana", "b"));
+    assert_eq!(Sort::Title.cmp(&a, &b), std::cmp::Ordering::Less);
+    assert_eq!(Sort::Title.cmp(&b, &b2), std::cmp::Ordering::Less, "same title: hand order");
+    assert_eq!(Sort::parse("title"), Some(Sort::Title));
+}
+
+#[test]
 fn a_list_with_a_given_id_and_the_default_list_with_a_name() {
     let (_t, mut s) = tmp();
     assert_eq!(s.list_add_with_id("GL1", "Work", NOW).unwrap(), "GL1");

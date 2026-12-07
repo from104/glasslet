@@ -627,6 +627,7 @@ export component DayWindow inherits Window {
                         clicked => { root.dismiss-popups(); root.header("pin"); }
                         Icon { x: 4px; y: 4px; width: 16px; height: 16px; d: Icons.pin; fill: root.on-top ? Look.ink(root.tint.accent) : Look.fg.with-alpha(0.7); }
                     }
+                    WindowButton { text: "–"; spoken: UiTxt.minimize; accent: root.tint.accent; clicked => { root.dismiss-popups(); root.header("minimize"); } }
                     WindowButton {
                         spoken: (root.fullscreen ? @tr("Exit full screen") : @tr("Full screen")) + " (F11)";
                         lit: root.fullscreen;
@@ -634,7 +635,6 @@ export component DayWindow inherits Window {
                         clicked => { root.dismiss-popups(); root.header("fullscreen"); }
                         Icon { x: 3px; y: 3px; width: 18px; height: 18px; d: root.fullscreen ? Icons.fullscreen-exit : Icons.fullscreen; fill: root.fullscreen ? Look.ink(root.tint.accent) : Look.fg.with-alpha(0.7); }
                     }
-                    WindowButton { text: "–"; spoken: UiTxt.minimize; accent: root.tint.accent; clicked => { root.dismiss-popups(); root.header("minimize"); } }
                     WindowButton {
                         spoken: UiTxt.close;
                         danger: true;

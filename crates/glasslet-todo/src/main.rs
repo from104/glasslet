@@ -2063,12 +2063,24 @@ fn new_task(app: &Shared) {
     if app.borrow().search.is_some() {
         search_end(app);
     }
-    let a = app.borrow();
-    // The phone's layout (a wide Android window has the desktop's field).
-    if a.ui.get_mobile() {
-        a.ui.set_sheet_open(true);
+    let (mobile, list) = {
+        let a = app.borrow();
+        let list = match &a.at {
+            Where::List(l) => l.clone(),
+            // A view: the default list (Settings), as quick add did.
+            Where::View(_) => {
+                let d = a.settings.default_list.clone();
+                if a.store.list(&d).is_some() { d } else { glasslet_todo_core::store::DEFAULT_LIST.to_string() }
+            }
+        };
+        (a.ui.get_mobile(), list)
+    };
+    // The phone's layout (a wide Android window has the desktop's rows).
+    if mobile {
+        app.borrow().ui.set_sheet_open(true);
     } else {
-        a.ui.invoke_focus_quick();
+        // Google Tasks: a new row at the top of the list, typed in place.
+        tree_ui::open_top(app, &list);
     }
 }
 
@@ -2322,9 +2334,7 @@ fn key(app: &Shared, k: &str) -> bool {
             step_cursor(app, 1, false);
         }
         "move-end" => end_move(app),
-        "n" => {
-            app.borrow().ui.invoke_focus_quick();
-        }
+        "n" => new_task(app),
         "1" => go(app, Where::View(View::Today)),
         "2" => go(app, Where::View(View::Upcoming)),
         "3" => go(app, Where::View(View::Overdue)),

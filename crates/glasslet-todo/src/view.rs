@@ -601,7 +601,7 @@ pub fn empty_text(app: &App) -> String {
         Where::View(View::Overdue) => t("Nothing overdue.").into(),
         Where::View(View::Done) => t("Finished tasks gather here.").into(),
         _ if crate::platform::MOBILE => t("No tasks yet. Tap + to add one.").into(),
-        _ => t("Press N or write in the field above").into(),
+        _ => t("Press N or click Add a task").into(),
     }
 }
 
@@ -675,6 +675,7 @@ pub fn refresh(app: &Shared) {
         let et = empty_text(&a);
         a.ui.set_empty_text(et.into());
         a.ui.set_show_list(show_list(&a));
+        a.ui.set_at_list(matches!(a.at, Where::List(_)));
     }
     let was = app.borrow().board.on;
     build_board(app);

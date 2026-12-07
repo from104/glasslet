@@ -188,6 +188,14 @@ pub fn open_below(app: &Shared, id: &str) {
     open_draft(app, d);
 }
 
+/// Create, Add a task, `N`: a new row at the top of `list` (Google Tasks).
+pub fn open_top(app: &Shared, list: &str) {
+    if app.borrow().store.list(list).is_none() {
+        return;
+    }
+    open_draft(app, Draft { id: next_id(), list: list.to_string(), parent: None, place: Place::Top });
+}
+
 /// `A`, Ctrl+Alt+Enter: a new subtask at the end of the task's subtasks
 /// (a subtask's: of its parent, one level like Google Tasks).
 pub fn add_sub(app: &Shared, id: &str) {

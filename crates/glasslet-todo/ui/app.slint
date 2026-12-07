@@ -295,6 +295,8 @@ export component TodoWindow inherits Window {
     in property <[TaskRow]> rows;
     in property <length> rows-height;
     in property <bool> show-list;
+    // One list is open (Where::List): its Add a task line.
+    in property <bool> at-list;
     in property <string> empty-text;
     in property <bool> empty;
     in-out property <length> list-y;
@@ -951,10 +953,16 @@ export component TodoWindow inherits Window {
                     main := VerticalLayout {
                         horizontal-stretch: 1;
                         spacing: 4px;
-                        // Quick add (or search). A phone adds through the + button's sheet.
+                        // Search (and quick add only when something fills it, such as
+                        // `glasslet-cli todo add --open`). New tasks are rows in their
+                        // list, as Google Tasks (Create, Add a task, N); a phone adds
+                        // through the + button's sheet.
+                        property <bool> quick-shown: root.searching || (!root.mobile && root.quick-text != "");
                         Rectangle {
-                            height: root.mobile && !root.searching ? 0px : root.mobile ? 48px : 38px;
-                            visible: !root.mobile || root.searching;
+                            height: !parent.quick-shown ? 0px : root.mobile ? 48px : 38px;
+                            animate height { duration: Motion.move; easing: Ease.out; }
+                            clip: true;
+                            visible: parent.quick-shown || self.height > 0.5px;
                             Rectangle {
                                 visible: !root.searching;
                                 border-radius: 12px;
@@ -1029,6 +1037,24 @@ export component TodoWindow inherits Window {
                             border-radius: 8px;
                             background: root.tint.accent.with-alpha(0.2);
                             Text { x: 10px; text: root.moving-text; font-size: 12px; color: Look.fg; vertical-alignment: center; }
+                        }
+                        // One list open (not the board): Google Tasks' "Add a task" line.
+                        if root.at-list && !root.board && !root.mobile && !root.searching: Rectangle {
+                            height: 38px;
+                            border-radius: 8px;
+                            background: ala.has-hover ? root.tint.accent.with-alpha(0.12) : transparent;
+                            animate background { duration: Motion.hover; }
+                            accessible-role: button;
+                            accessible-label: @tr("Add a task");
+                            accessible-action-default => { root.key("n"); }
+                            ala := TouchArea { mouse-cursor: pointer; clicked => { root.close-popups(); root.key("n"); } }
+                            KeyFocus { radius: 8px; press => { root.key("n"); } }
+                            HorizontalLayout {
+                                padding-left: 12px;
+                                spacing: 12px;
+                                VerticalLayout { alignment: center; Icon { width: 20px; height: 20px; d: TodoIcons.add-task; fill: Look.lift(root.tint.accent, 0.2); } }
+                                Text { text: @tr("Add a task"); font-size: 14px; font-weight: 600; color: Look.lift(root.tint.accent, 0.2); vertical-alignment: center; }
+                            }
                         }
                         list-area := Rectangle {
                             vertical-stretch: 1;
@@ -1120,7 +1146,7 @@ export component TodoWindow inherits Window {
                                         drop-here: root.drop-col == c.id;
                                         drop-y: root.drop-y;
                                         drop-sub: root.drop-sub;
-                                        empty-text: root.touch ? @tr("No tasks yet. Tap + to add one.") : @tr("Press N or write in the field above");
+                                        empty-text: root.touch ? @tr("No tasks yet. Tap + to add one.") : @tr("Press N or click Add a task");
                                         col-act(a) => { root.close-popups(); if (a != "add") { keys.focus(); } root.col-act(a, c.id); }
                                         col-menu(x, y) => { root.close-popups(); root.side-menu("l:" + c.id, x, y); }
                                         scrolled(y) => { root.col-scrolled(c.id, y); }

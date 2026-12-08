@@ -250,6 +250,12 @@ cpp! {{
 
         void mousePressEvent(QMouseEvent *event) override {
             isMouseButtonDown = true;
+            // Glasslet patch: a press may move the focus to another text
+            // field in this same window (a board's memos), and Slint drops
+            // the composition then. Commit it first, while the field that
+            // holds it still has the focus (Qt widgets do the same).
+            if (testAttribute(Qt::WA_InputMethodEnabled))
+                QGuiApplication::inputMethod()->commit();
             auto [pos, rust_window] = adjust_mouse_event_to_popup_parent(event);
             if (!rust_window)
                 return;

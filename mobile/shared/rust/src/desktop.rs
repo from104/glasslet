@@ -69,10 +69,21 @@ pub mod drag {
     #[derive(Default)]
     pub struct Mover {}
 
+    /// One step of a resize drag (as the desktop's).
+    #[derive(Clone, Copy, Debug)]
+    pub struct Resize {
+        pub edge: (i32, i32),
+        pub dx: f32,
+        pub dy: f32,
+        pub first: bool,
+        pub bounds: Option<(i32, i32, u32, u32)>,
+        pub min: (f32, f32),
+    }
+
     impl Mover {
         pub fn move_by(&self, _window: &slint::Window, _dx: f32, _dy: f32, _first: bool) {}
         pub fn move_within(&self, _window: &slint::Window, _dx: f32, _dy: f32, _first: bool, _bounds: Option<(i32, i32, u32, u32)>) {}
-        pub fn resize_within(&self, _window: &slint::Window, _edge: (i32, i32), _dx: f32, _dy: f32, _first: bool, _bounds: Option<(i32, i32, u32, u32)>, _min: (f32, f32)) {}
+        pub fn resize_within(&self, _window: &slint::Window, _r: Resize) {}
         pub fn target(&self) -> Option<(i32, i32)> {
             None
         }

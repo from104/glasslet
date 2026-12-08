@@ -17,6 +17,7 @@ pub mod paths;
 pub mod reminders;
 pub mod secrets;
 pub mod shared;
+pub mod snap;
 pub mod time;
 pub mod tint;
 pub mod update;

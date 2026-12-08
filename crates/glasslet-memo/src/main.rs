@@ -692,7 +692,7 @@ fn wire_memo(app: &Shared, ui: &MemoWindow, id: i32) {
                 let path = &a.wins[i].path;
                 let bounds = if board_paths(a).contains(path) { board_area(a, glasslet_memo_core::store::parent_of(path)) } else { None };
                 let w = &a.wins[i];
-                w.mover.resize_within(w.ui.window(), (ex, ey), dx, dy, first, bounds, (mw, mh));
+                w.mover.resize_within(w.ui.window(), drag::Resize { edge: (ex, ey), dx, dy, first, bounds, min: (mw, mh) });
             })
         }
     });

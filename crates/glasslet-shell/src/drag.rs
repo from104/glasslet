@@ -2,7 +2,8 @@
 //! is: shared by every Suite window with a MoveHandle.
 
 use crate::native;
-use std::cell::Cell;
+use crate::snap;
+use std::cell::{Cell, RefCell};
 
 /// One window's drag. On X11 / XWayland, Windows and macOS the app moves
 /// the window itself, so the cursor stays its own (a closed hand); a window
@@ -16,6 +17,8 @@ pub struct Mover {
     target: Cell<Option<(i32, i32)>>,
     /// The window's rectangle when the resize drag began.
     start: Cell<Option<(i32, i32, u32, u32)>>,
+    /// What its edges pull to during this drag (gathered at its start).
+    pulls: RefCell<snap::Targets>,
 }
 
 /// Where the window was at the last request, how many requests in a row
@@ -35,6 +38,7 @@ impl Mover {
         if first {
             self.state.set((None, 0, false));
             self.target.set(None);
+            self.gather(window, bounds);
         }
         let (last, stuck, handed) = self.state.get();
         if handed {
@@ -50,6 +54,7 @@ impl Mover {
             Some(p) if stuck < 8 || bounds.is_some() => {
                 let (x, y) = (p.0 + (f64::from(dx) * k).round() as i32, p.1 + (f64::from(dy) * k).round() as i32);
                 let s = native::outer_size(window);
+                let (x, y) = snap::snap_move((x, y, s.0, s.1), &self.pulls.borrow(), snap::Pull::at_scale(k));
                 let (x, y) = clamp_into((x, y, s.0, s.1), bounds);
                 // Held at the bounds' edge: nothing to ask, and not a
                 // window manager that ignores us. (Counted as one, the
@@ -79,6 +84,25 @@ impl Mover {
     }
 }
 
+impl Mover {
+    /// What this drag's edges pull to: inside `bounds` only that area (a
+    /// memo on its board); else the screens' work areas and the Suite's
+    /// other windows beside this one.
+    fn gather(&self, window: &slint::Window, bounds: Option<(i32, i32, u32, u32)>) {
+        let t = match bounds {
+            Some(b) => snap::Targets { areas: vec![b], others: Vec::new() },
+            None => {
+                let t = snap::Targets { areas: native::work_areas(window), others: native::suite_windows(window) };
+                match outer_rect(window) {
+                    Some(r) => t.without_nested(r),
+                    None => t,
+                }
+            }
+        };
+        *self.pulls.borrow_mut() = t;
+    }
+}
+
 /// Where a rectangle (x, y, w, h) goes to lie inside `bounds`; one larger
 /// than the bounds keeps its top left inside.
 pub fn clamp_into(r: (i32, i32, u32, u32), bounds: Option<(i32, i32, u32, u32)>) -> (i32, i32) {
@@ -88,36 +112,52 @@ pub fn clamp_into(r: (i32, i32, u32, u32), bounds: Option<(i32, i32, u32, u32)>)
 }
 
 impl Mover {
-    /// A window resized by the app from one of its edges, kept inside
-    /// `bounds` (a memo on its board: 기현님). The window manager's resize
-    /// cannot be kept in bounds, so a bounded window has no resize border
-    /// and its edges call this instead. `edge` is (-1 left / 0 / 1 right,
-    /// -1 top / 0 / 1 bottom); (dx, dy) the pointer's move in logical
-    /// pixels from the edge (which moves with the window); `first` on the
-    /// first move of a drag; `min` the least size (logical).
-    #[allow(clippy::too_many_arguments)]
-    pub fn resize_within(&self, window: &slint::Window, edge: (i32, i32), dx: f32, dy: f32, first: bool, bounds: Option<(i32, i32, u32, u32)>, min: (f32, f32)) {
+    /// A window resized by the app from one of its edges (see [`Resize`]).
+    /// The window manager's resize cannot be kept in bounds or pulled to
+    /// other edges, so such a window has no resize border and its edges
+    /// call this instead.
+    pub fn resize_within(&self, window: &slint::Window, r: Resize) {
         let k = native::scale_factor(window);
-        let Some(r) = outer_rect(window) else { return };
+        let Some(now) = outer_rect(window) else { return };
         // The edges that do not move stay where the drag found them: the
         // window manager applies place and size apart, so a rectangle read
         // between the two would let them creep.
-        if first || self.start.get().is_none() {
-            self.start.set(Some(r));
+        if r.first || self.start.get().is_none() {
+            self.start.set(Some(now));
+            self.gather(window, r.bounds);
         }
-        let start = self.start.get().unwrap_or(r);
+        let start = self.start.get().unwrap_or(now);
         let px = |v: f32| (f64::from(v) * k).round() as i32;
-        let n = resize_rect(r, start, edge, (px(dx), px(dy)), bounds, (px(min.0).max(1) as u32, px(min.1).max(1) as u32));
-        if n == r {
+        let min = (px(r.min.0).max(1) as u32, px(r.min.1).max(1) as u32);
+        let n = resize_rect(now, start, r.edge, (px(r.dx), px(r.dy)), r.bounds, min);
+        let n = snap::snap_resize(n, r.edge, &self.pulls.borrow(), snap::Pull::at_scale(k), min);
+        if n == now {
             return;
         }
-        if (n.0, n.1) != (r.0, r.1) {
+        if (n.0, n.1) != (now.0, now.1) {
             native::set_outer_position(window, n.0, n.1);
         }
-        if (n.2, n.3) != (r.2, r.3) {
+        if (n.2, n.3) != (now.2, now.3) {
             native::set_outer_size(window, n.2, n.3);
         }
     }
+}
+
+/// One step of a resize drag by the app.
+#[derive(Clone, Copy, Debug)]
+pub struct Resize {
+    /// Which edge: (-1 left / 0 / 1 right, -1 top / 0 / 1 bottom).
+    pub edge: (i32, i32),
+    /// The pointer's move in logical pixels from the edge (which moves
+    /// with the window).
+    pub dx: f32,
+    pub dy: f32,
+    /// The first move of a drag.
+    pub first: bool,
+    /// Kept inside this (x, y, w, h, physical): a memo on its board (기현님).
+    pub bounds: Option<(i32, i32, u32, u32)>,
+    /// The least size, logical.
+    pub min: (f32, f32),
 }
 
 /// The rectangle `r` (x, y, w, h) with its `edge` moved by `d`, the

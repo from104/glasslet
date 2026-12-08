@@ -5,7 +5,62 @@
 
 import { Look, GlassPanel, MoveHandle, WindowButton, PopupMenu, MenuEntry, ToastStack, Toast, KeyTooltip, Icons, Tint, Tints, UiTxt, Motion, Ease , ResizeEdges} from "@glasslet-ui/shell.slint";
 import { Icon } from "@glasslet-ui/pages.slint";
-import { SearchField, MemoIcons, ColourBar } from "parts.slint";
+import { SearchField, MemoIcons, ColourBar, MdLine } from "parts.slint";
+import { MemoBody, MemoOuts } from "memo.slint";
+
+// Rust to one frame, applied in this order once per event-loop turn
+// (docs/MEMO-BOARD-FRAMES-PLAN.md): close its pop-ups, take the focus
+// ("keys" or "editor"), set the editor's selection.
+export struct FrameCmd {
+    seq: int,
+    close: bool,
+    focus: string,
+    select: bool,
+    anchor: int,
+    cursor: int,
+}
+
+// One memo drawn on the board (a frame): its place in the board's area
+// (logical px), its stacking, and what its MemoBody shows.
+export struct FrameCard {
+    id: int,
+    x: length,
+    y: length,
+    w: length,
+    h: length,
+    z: float,
+    tint: Tint,
+    tint-pick: int,
+    on-top: bool,
+    read-only: bool,
+    source: string,
+    memo-title: string,
+    view-mode: string,
+    rendered: bool,
+    lines: [MdLine],
+    glow: bool,
+    outside-change: bool,
+    conflict: bool,
+    baskets: [MenuEntry],
+    remind-text: string,
+    reminds: [MenuEntry],
+    notice: string,
+    notice-ok: bool,
+    edit-line: int,
+    edit-text: string,
+    edit-cursor: int,
+    ctx-items: [MenuEntry],
+    ctx-open: bool,
+    ctx-x: length,
+    ctx-y: length,
+    ctx-anchor: int,
+    ctx-cursor: int,
+    src-lines: [string],
+    deleted: bool,
+    menu-open: bool,
+    glass-alpha: float,
+    cmd: FrameCmd,
+}
 
 export component BoardWindow inherits Window {
     // The phone build (mobile/memo): one full screen, edge to edge.
@@ -93,6 +148,37 @@ export component BoardWindow inherits Window {
     // where it can place windows; else the system's resize border.
     in property <bool> app-resize;
     callback resize-by(int, int, length, length, bool, length, length, length, length);
+    // Its memos, drawn inside it (frames).
+    in property <[FrameCard]> frames;
+    // A frame's body: what it shows (MemoOuts) and that it took its command.
+    callback frame-outs(int, MemoOuts);
+    callback frame-cmd-done(int);
+    // A frame's callbacks, as MemoWindow's, with the memo id first.
+    callback frame-alpha-chosen(int, float);
+    callback frame-save-as(int, string);
+    callback frame-line-start(int, int, int);
+    callback frame-edit-here(int, int, int);
+    callback frame-source-offset(int, int, int) -> int;
+    callback frame-row-geom(int, int, length, length);
+    callback frame-gutter(int, string, length);
+    callback frame-line-edited(int, string);
+    callback frame-line-key(int, string, int, int) -> bool;
+    callback frame-undo-delete(int);
+    callback frame-edited(int, string);
+    callback frame-new-memo(int);
+    callback frame-hide-memo(int);
+    callback frame-long-press(int, length, length);
+    callback frame-move-by(int, length, length, bool);
+    callback frame-move-end(int);
+    callback frame-edge-drag(int, int, int, length, length, bool);
+    callback frame-menu-chose(int, string);
+    callback frame-toggle-task(int, int);
+    callback frame-open-link(int, string);
+    callback frame-command(int, string, int, int) -> bool;
+    callback frame-focus-changed(int, bool);
+    callback frame-render-now(int);
+    callback frame-view-chosen(int, bool);
+    callback frame-outside-choice(int, bool);
     public function focus-search() { search.focus-field(); }
     public function focus-keys() { keys.focus(); }
     // Every pop-up of this window: one is open at a time.
@@ -366,6 +452,85 @@ export component BoardWindow inherits Window {
                         horizontal-alignment: center;
                         vertical-alignment: center;
                         wrap: word-wrap;
+                    }
+                    // Its memos (frames), stacked by z.
+                    for m in root.frames: fb := MemoBody {
+                        x: m.x;
+                        y: m.y;
+                        width: m.w;
+                        height: m.h;
+                        // A pinned memo stays above the others on its board.
+                        z: m.z + (m.on-top ? 100000 : 0);
+                        mobile: root.mobile;
+                        win-id: m.id;
+                        in-board: true;
+                        memo-tints: root.memo-tints;
+                        tint-names: root.tint-names;
+                        motion: root.motion;
+                        tint: m.tint;
+                        tint-pick: m.tint-pick;
+                        on-top: m.on-top;
+                        read-only: m.read-only;
+                        source <=> m.source;
+                        memo-title: m.memo-title;
+                        view-mode: m.view-mode;
+                        rendered <=> m.rendered;
+                        lines: m.lines;
+                        glow: m.glow;
+                        outside-change: m.outside-change;
+                        conflict: m.conflict;
+                        baskets: m.baskets;
+                        remind-text: m.remind-text;
+                        reminds: m.reminds;
+                        notice <=> m.notice;
+                        notice-ok: m.notice-ok;
+                        edit-line <=> m.edit-line;
+                        edit-text: m.edit-text;
+                        edit-cursor: m.edit-cursor;
+                        ctx-items: m.ctx-items;
+                        ctx-open <=> m.ctx-open;
+                        ctx-x: m.ctx-x;
+                        ctx-y: m.ctx-y;
+                        ctx-anchor: m.ctx-anchor;
+                        ctx-cursor: m.ctx-cursor;
+                        src-lines: m.src-lines;
+                        deleted: m.deleted;
+                        menu-open <=> m.menu-open;
+                        glass-alpha <=> m.glass-alpha;
+                        changed outs => { root.frame-outs(m.id, self.outs); }
+                        property <int> cmd-seq: m.cmd.seq;
+                        changed cmd-seq => {
+                            if (m.cmd.close) { self.close-popups(); }
+                            if (m.cmd.focus == "keys") { self.focus-keys(); }
+                            if (m.cmd.focus == "editor") { self.focus-editor(); }
+                            if (m.cmd.select) { self.select(m.cmd.anchor, m.cmd.cursor); }
+                            root.frame-cmd-done(m.id);
+                        }
+                        alpha-chosen(p0) => { root.frame-alpha-chosen(m.id, p0); }
+                        save-as(p0) => { root.frame-save-as(m.id, p0); }
+                        line-start(p0, p1) => { root.frame-line-start(m.id, p0, p1); }
+                        edit-here(p0, p1) => { root.frame-edit-here(m.id, p0, p1); }
+                        source-offset(p0, p1) => { return root.frame-source-offset(m.id, p0, p1); }
+                        row-geom(p0, p1, p2) => { root.frame-row-geom(m.id, p0, p1, p2); }
+                        gutter(p0, p1) => { root.frame-gutter(m.id, p0, p1); }
+                        line-edited(p0) => { root.frame-line-edited(m.id, p0); }
+                        line-key(p0, p1, p2) => { return root.frame-line-key(m.id, p0, p1, p2); }
+                        undo-delete() => { root.frame-undo-delete(m.id); }
+                        edited(p0) => { root.frame-edited(m.id, p0); }
+                        new-memo() => { root.frame-new-memo(m.id); }
+                        hide-memo() => { root.frame-hide-memo(m.id); }
+                        long-press(p0, p1) => { root.frame-long-press(m.id, p0, p1); }
+                        move-by(p0, p1, p2) => { root.frame-move-by(m.id, p0, p1, p2); }
+                        move-end() => { root.frame-move-end(m.id); }
+                        edge-drag(p0, p1, p2, p3, p4) => { root.frame-edge-drag(m.id, p0, p1, p2, p3, p4); }
+                        menu-chose(p0) => { root.frame-menu-chose(m.id, p0); }
+                        toggle-task(p0) => { root.frame-toggle-task(m.id, p0); }
+                        open-link(p0) => { root.frame-open-link(m.id, p0); }
+                        command(p0, p1, p2) => { return root.frame-command(m.id, p0, p1, p2); }
+                        focus-changed(p0) => { root.frame-focus-changed(m.id, p0); }
+                        render-now() => { root.frame-render-now(m.id); }
+                        view-chosen(p0) => { root.frame-view-chosen(m.id, p0); }
+                        outside-choice(p0) => { root.frame-outside-choice(m.id, p0); }
                     }
                 }
             }

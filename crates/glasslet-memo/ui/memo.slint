@@ -7,6 +7,23 @@ import { Look, KeyFocus, KeyNav, GlassPanel, MoveHandle, WindowButton, PopupMenu
 import { Icon } from "@glasslet-ui/pages.slint";
 import { MdView, MdLine, Swatch, MenuLine, MemoIcons, ColourBar } from "parts.slint";
 
+// What a frame's body tells Rust (its out properties and editor state):
+// a board's frames have no handle of their own to ask.
+export struct MemoOuts {
+    source-shown: bool,
+    has-selection: bool,
+    line-editing: bool,
+    line-has-selection: bool,
+    line-anchor: int,
+    line-cursor: int,
+    editor-h: length,
+    rows-h: length,
+    render-has-selection: bool,
+    cursor: int,
+    anchor: int,
+    focused: bool,
+}
+
 // A memo's insides: in its own window on the desktop (MemoWindow) or as a
 // frame inside a board window.
 export component MemoBody inherits Rectangle {
@@ -244,6 +261,20 @@ export component MemoBody inherits Rectangle {
     }
     public function cursor() -> int { editor.cursor-position-byte-offset }
     public function anchor() -> int { editor.anchor-position-byte-offset }
+    out property <MemoOuts> outs: {
+        source-shown: root.show-source,
+        has-selection: editor.has-selection,
+        line-editing: root.line-editing,
+        line-has-selection: md.edit-has-selection,
+        line-anchor: md.edit-anchor,
+        line-cursor: md.edit-at,
+        editor-h: editor.preferred-height,
+        rows-h: rows-layout.preferred-height,
+        render-has-selection: root.render-has-selection,
+        cursor: editor.cursor-position-byte-offset,
+        anchor: editor.anchor-position-byte-offset,
+        focused: root.has-focus-in,
+    };
 
     GlassPanel {
         tint: root.tint;
@@ -300,7 +331,7 @@ export component MemoBody inherits Rectangle {
             }
 
             // Drag anywhere empty to move the window.
-            MoveHandle { window-width: root.width; window-height: root.height; press-down => { root.close-popups(); } move-by(dx, dy, first) => { root.move-by(dx, dy, first); } move-end => { root.move-end(); } }
+            MoveHandle { window-width: root.width; window-height: root.height; area-x: root.absolute-position.x; area-y: root.absolute-position.y; press-down => { root.close-popups(); } move-by(dx, dy, first) => { root.move-by(dx, dy, first); } move-end => { root.move-end(); } }
 
             // The band: + · (drag) · … · ×. The pointer over it shows it
             // (a TouchArea sees the pointer before its children do).
@@ -342,7 +373,7 @@ export component MemoBody inherits Rectangle {
                     }
                     Rectangle {
                         horizontal-stretch: 1;
-                        MoveHandle { window-width: root.width; window-height: root.height; press-down => { root.close-popups(); } move-by(dx, dy, first) => { root.move-by(dx, dy, first); } move-end => { root.move-end(); } }
+                        MoveHandle { window-width: root.width; window-height: root.height; area-x: root.absolute-position.x; area-y: root.absolute-position.y; press-down => { root.close-popups(); } move-by(dx, dy, first) => { root.move-by(dx, dy, first); } move-end => { root.move-end(); } }
                         // A small bell and when its reminder rings.
                         if root.remind-text != "": HorizontalLayout {
                             // Fades in as it comes.

@@ -132,7 +132,7 @@ impl Mover {
         // An unbounded Slint max is huge: `px` saturates, and it is never
         // under the least size.
         let max = (px(r.max.0).max(min.0 as i32) as u32, px(r.max.1).max(min.1 as i32) as u32);
-        let n = resize_rect(now, start, r.edge, (px(r.dx), px(r.dy)), r.bounds, (min, max));
+        let n = snap::resize_rect(now, start, r.edge, (px(r.dx), px(r.dy)), r.bounds, (min, max));
         let n = snap::snap_resize(n, r.edge, &self.pulls.borrow(), snap::Pull::at_scale(k), (min, max));
         if n == now {
             return;
@@ -164,34 +164,6 @@ pub struct Resize {
     /// The largest size, logical: past it the moving edge stops, so the
     /// opposite edge never moves.
     pub max: (f32, f32),
-}
-
-/// The rectangle `r` (x, y, w, h) with its `edge` moved by `d`, the
-/// opposite edge kept where it was at the drag's `start`: never past
-/// `bounds`, never under the least nor over the largest `size`.
-pub fn resize_rect(r: (i32, i32, u32, u32), start: (i32, i32, u32, u32), edge: (i32, i32), d: (i32, i32), bounds: Option<(i32, i32, u32, u32)>, size: snap::Limits) -> (i32, i32, u32, u32) {
-    // One axis: now (start, length), at the drag's start, edge, move,
-    // bounds, least length.
-    let axis = |now: (i32, u32), was: (i32, u32), e: i32, d: i32, lo: i32, hi: i32, (least, most): (u32, u32)| -> (i32, u32) {
-        let end = now.0 + now.1 as i32;
-        match e {
-            1 => {
-                let p = was.0;
-                let e2 = (end + d).min(hi.max(end)).max(p + least as i32).min(p.saturating_add_unsigned(most));
-                (p, (e2 - p) as u32)
-            }
-            -1 => {
-                let end = was.0 + was.1 as i32;
-                let p2 = (now.0 + d).max(lo.min(now.0)).min(end - least as i32).max(end.saturating_sub_unsigned(most));
-                (p2, (end - p2) as u32)
-            }
-            _ => now,
-        }
-    };
-    let (bx0, by0, bx1, by1) = bounds.map_or((i32::MIN / 2, i32::MIN / 2, i32::MAX / 2, i32::MAX / 2), |(x, y, w, h)| (x, y, x + w as i32, y + h as i32));
-    let (x, w) = axis((r.0, r.2), (start.0, start.2), edge.0, d.0, bx0, bx1, (size.0 .0, size.1 .0));
-    let (y, h) = axis((r.1, r.3), (start.1, start.3), edge.1, d.1, by0, by1, (size.0 .1, size.1 .1));
-    (x, y, w, h)
 }
 
 /// The app resizes the window itself from its edges (so they can pull to
@@ -226,7 +198,8 @@ pub fn place(window: &slint::Window, x: i32, y: i32) {
 
 #[cfg(test)]
 mod tests {
-    use super::{clamp_into, resize_rect};
+    use super::clamp_into;
+    use crate::snap::resize_rect;
 
     /// No largest size.
     const BIG: (u32, u32) = (u32::MAX, u32::MAX);

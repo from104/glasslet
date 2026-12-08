@@ -264,6 +264,10 @@ export component MoveHandle inherits TouchArea {
     // belongs to resizing, not moving (else both fight and it flickers).
     in property <length> window-width;
     in property <length> window-height;
+    // Where the window it moves starts, in the real window (a memo drawn
+    // inside a board is not at 0,0).
+    in property <length> area-x;
+    in property <length> area-y;
     // Full screen: no moving (a press still closes the pop-ups).
     in property <bool> fixed;
     property <bool> dragging;
@@ -277,10 +281,10 @@ export component MoveHandle inherits TouchArea {
         if (e.kind == PointerEventKind.down) {
             root.press-down();
             self.dragging = false;
-            self.armed = !root.fixed && self.absolute-position.x + self.mouse-x > 10px
-                && self.absolute-position.y + self.mouse-y > 10px
-                && self.absolute-position.x + self.mouse-x < root.window-width - 10px
-                && self.absolute-position.y + self.mouse-y < root.window-height - 10px;
+            self.armed = !root.fixed && self.absolute-position.x - root.area-x + self.mouse-x > 10px
+                && self.absolute-position.y - root.area-y + self.mouse-y > 10px
+                && self.absolute-position.x - root.area-x + self.mouse-x < root.window-width - 10px
+                && self.absolute-position.y - root.area-y + self.mouse-y < root.window-height - 10px;
         }
     }
     moved => {

@@ -175,7 +175,9 @@ export component SettingsPage inherits Rectangle {
                     KeyFocus { enabled: r.enabled && r.kind != 5; radius: 6px; press => { root.chose(r.id); } }
                     HorizontalLayout {
                         spacing: 10px;
-                        Text { text: r.label; color: Look.fg.with-alpha(0.922); font-size: 14px; vertical-alignment: center; horizontal-stretch: 1; wrap: word-wrap; }
+                        // Beside a long value (an error) the label keeps its line (up to
+                        // 180px); else word-wrap let it shrink to one letter a line.
+                        Text { text: r.label; color: Look.fg.with-alpha(0.922); font-size: 14px; vertical-alignment: center; horizontal-stretch: 1; wrap: word-wrap; min-width: r.kind == 5 ? min(self.preferred-width, 180px) : 0px; }
                         if r.kind == 1: VerticalLayout { alignment: center; Toggle { on: r.on; accent: root.accent; } }
                         if r.kind == 2: Rectangle {
                             width: max(96px, sel.preferred-width + 40px);

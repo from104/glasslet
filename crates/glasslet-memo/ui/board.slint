@@ -3,7 +3,7 @@
 // `area-*`); the board itself is the glass they lie on, with the board's
 // name, search, new memo, pin, colour and the window buttons above.
 
-import { Look, GlassPanel, MoveHandle, WindowButton, PopupMenu, MenuEntry, ToastStack, Toast, KeyTooltip, Icons, Tint, Tints, UiTxt, Motion, Ease } from "@glasslet-ui/shell.slint";
+import { Look, GlassPanel, MoveHandle, WindowButton, PopupMenu, MenuEntry, ToastStack, Toast, KeyTooltip, Icons, Tint, Tints, UiTxt, Motion, Ease , ResizeEdges} from "@glasslet-ui/shell.slint";
 import { Icon } from "@glasslet-ui/pages.slint";
 import { SearchField, MemoIcons, ColourBar } from "parts.slint";
 
@@ -19,7 +19,7 @@ export component BoardWindow inherits Window {
     title: "Glasslet Memo — " + root.board-name;
     no-frame: true;
     background: transparent;
-    resize-border-width: 6px;
+    resize-border-width: root.app-resize ? 0px : 6px;
     min-width: 560px;
     // Room for one memo at its least size under the header (276 + 58).
     min-height: 340px;
@@ -89,6 +89,10 @@ export component BoardWindow inherits Window {
     // An entry of its menu (MenuWindow) was picked.
     callback popup-chose(string);
     callback move-by(length, length, bool);
+    // The app resizes it from its edges (magnetic edges, glasslet_shell::snap)
+    // where it can place windows; else the system's resize border.
+    in property <bool> app-resize;
+    callback resize-by(int, int, length, length, bool, length, length, length, length);
     public function focus-search() { search.focus-field(); }
     public function focus-keys() { keys.focus(); }
     // Every pop-up of this window: one is open at a time.
@@ -395,6 +399,12 @@ export component BoardWindow inherits Window {
             // Hover tips of the band buttons (Tip).
             KeyTooltip { tint: root.tint; fade: root.fade; area-width: root.width; area-height: root.height; }
         }
+    }
+
+    // Over everything: the edges the app resizes it by.
+    if root.app-resize: ResizeEdges {
+        x: 0; y: 0; width: root.width; height: root.height;
+        resize-by(ex, ey, dx, dy, first) => { root.resize-by(ex, ey, dx, dy, first, root.min-width, root.min-height, root.max-width, root.max-height); }
     }
 }
 

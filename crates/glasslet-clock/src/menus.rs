@@ -842,6 +842,10 @@ pub fn wire(app: &Shared) {
         let a = app.borrow();
         a.mover.move_by(a.ui.window(), dx, dy, first);
     });
+    on!(on_resize_by, |app, ex, ey, dx, dy, first, mw, mh, xw, xh| {
+        let a = app.borrow();
+        a.mover.resize_within(a.ui.window(), crate::platform::drag::Resize { edge: (ex, ey), dx, dy, first, bounds: None, min: (mw, mh), max: (xw, xh) });
+    });
     on!(on_colour_chosen, |app, i| {
         let mut a = app.borrow_mut();
         let name = glasslet_shell::tint::TINTS.get(i.max(0) as usize).copied().unwrap_or("ocean");

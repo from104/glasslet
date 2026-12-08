@@ -319,6 +319,7 @@ fn open_memo(app: &Shared, path: &str, focus: bool) {
             let mon = monitor.as_ref().map(|(n, p)| (n.as_str(), *p));
             crate::platform::window::restore_place(ui.window(), pos, mon);
             apply_on_top(ui.window(), on_top);
+            ui.set_app_resize(drag::app_resizes(ui.window()));
             after_show(ui);
         });
     }
@@ -687,12 +688,12 @@ fn wire_memo(app: &Shared, ui: &MemoWindow, id: i32) {
     });
     ui.on_resize_by({
         let weak = weak.clone();
-        move |ex, ey, dx, dy, first, mw, mh| {
+        move |ex, ey, dx, dy, first, mw, mh, xw, xh| {
             with_win(&weak, id, |a, i| {
                 let path = &a.wins[i].path;
                 let bounds = if board_paths(a).contains(path) { board_area(a, glasslet_memo_core::store::parent_of(path)) } else { None };
                 let w = &a.wins[i];
-                w.mover.resize_within(w.ui.window(), drag::Resize { edge: (ex, ey), dx, dy, first, bounds, min: (mw, mh) });
+                w.mover.resize_within(w.ui.window(), drag::Resize { edge: (ex, ey), dx, dy, first, bounds, min: (mw, mh), max: (xw, xh) });
             })
         }
     });
@@ -1780,6 +1781,7 @@ pub(crate) fn show_list(app: &Shared, search: bool) {
         let _ = ui.show();
         when_ready(&ui, move |ui| {
             crate::platform::window::restore_place(ui.window(), pos, None);
+            ui.set_app_resize(drag::app_resizes(ui.window()));
             after_show(ui);
         });
     }
@@ -2986,6 +2988,15 @@ fn wire_list(app: &Shared) {
             }
         }
     });
+    ui.on_resize_by({
+        let up = up.clone();
+        move |ex, ey, dx, dy, first, mw, mh, xw, xh| {
+            if let Some(app) = up() {
+                let a = app.borrow();
+                a.list_mover.resize_within(a.list.window(), drag::Resize { edge: (ex, ey), dx, dy, first, bounds: None, min: (mw, mh), max: (xw, xh) });
+            }
+        }
+    });
     ui.on_key({
         let up = up.clone();
         move |k| up().is_some_and(|app| list_key(&app, &k))
@@ -3130,6 +3141,7 @@ fn open_board(app: &Shared, folder: &str, focus: Option<&str>) {
         when_ready(&ui, move |ui| {
             crate::platform::window::restore_place(ui.window(), pos, None);
             apply_on_top(ui.window(), on_top);
+            ui.set_app_resize(drag::app_resizes(ui.window()));
             after_show(ui);
             // Its memos once the board stands where it will be: the window
             // manager may say so a little later (and then sends no move).
@@ -3858,6 +3870,17 @@ fn wire_board(app: &Shared, ui: &BoardWindow, id: i32) {
                 let a = app.borrow();
                 if let Some(i) = a.bw(id) {
                     a.boards[i].mover.move_by(a.boards[i].ui.window(), dx, dy, first);
+                }
+            }
+        }
+    });
+    ui.on_resize_by({
+        let up = up.clone();
+        move |ex, ey, dx, dy, first, mw, mh, xw, xh| {
+            if let Some(app) = up() {
+                let a = app.borrow();
+                if let Some(i) = a.bw(id) {
+                    a.boards[i].mover.resize_within(a.boards[i].ui.window(), drag::Resize { edge: (ex, ey), dx, dy, first, bounds: None, min: (mw, mh), max: (xw, xh) });
                 }
             }
         }

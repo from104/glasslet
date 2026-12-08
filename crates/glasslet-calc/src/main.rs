@@ -976,6 +976,7 @@ impl App {
                 self.on_top_applied = Some(want);
                 kde_blur_behind(ui.window());
                 x11_keep_contents(ui.window());
+                ui.set_app_resize(glasslet_shell::drag::app_resizes(ui.window()));
                 apply_size_limits(ui);
                 #[cfg(windows)]
                 if glasslet_shell::window::live_resize::install(ui.window(), {
@@ -3140,6 +3141,16 @@ fn run(ui: AppWindow) -> Result<(), slint::PlatformError> {
         move |dx, dy, first| {
             if let Some(ui) = weak.upgrade() {
                 mover.move_by(ui.window(), dx, dy, first);
+            }
+        }
+    });
+    #[cfg(not(target_os = "android"))]
+    ui.on_resize_by({
+        let weak = ui.as_weak();
+        let mover = glasslet_shell::drag::Mover::default();
+        move |ex, ey, dx, dy, first, mw, mh, xw, xh| {
+            if let Some(ui) = weak.upgrade() {
+                mover.resize_within(ui.window(), glasslet_shell::drag::Resize { edge: (ex, ey), dx, dy, first, bounds: None, min: (mw, mh), max: (xw, xh) });
             }
         }
     });

@@ -2,7 +2,7 @@
 // first, grouped by board, with instant search. Settings, the trash and
 // help are pages in this window, as Sticky Notes' are.
 
-import { Look, Scrim, ScrollHint, GlassPanel, MoveHandle, WindowButton, PopupMenu, MenuEntry, WindowMenu, WindowMenuItem, ToastStack, Toast, ConfirmDialog, KeyTooltip, Icons, Tint, Tints, UiTxt, Motion, Ease } from "@glasslet-ui/shell.slint";
+import { Look, Scrim, ScrollHint, GlassPanel, MoveHandle, WindowButton, PopupMenu, MenuEntry, WindowMenu, WindowMenuItem, ToastStack, Toast, ConfirmDialog, KeyTooltip, Icons, Tint, Tints, UiTxt, Motion, Ease , ResizeEdges} from "@glasslet-ui/shell.slint";
 import { Icon, IconButton, SettingsPage, SettingRow } from "@glasslet-ui/pages.slint";
 import { SearchField, MemoIcons, ColourBar } from "parts.slint";
 
@@ -142,7 +142,7 @@ export component ListWindow inherits Window {
     title: "Glasslet Memo";
     no-frame: true;
     background: transparent;
-    resize-border-width: 6px;
+    resize-border-width: root.app-resize ? 0px : 6px;
     min-width: 280px;
     min-height: 320px;
     preferred-width: 336px;
@@ -221,6 +221,10 @@ export component ListWindow inherits Window {
     callback toast-action(int, string);
     callback confirm-chose(bool);
     callback move-by(length, length, bool);
+    // The app resizes it from its edges (magnetic edges, glasslet_shell::snap)
+    // where it can place windows; else the system's resize border.
+    in property <bool> app-resize;
+    callback resize-by(int, int, length, length, bool, length, length, length, length);
     callback key(string) -> bool;
 
     property <duration> fade: Motion.pop;
@@ -793,5 +797,11 @@ export component ListWindow inherits Window {
             // Hover tips of the band buttons (Tip).
             KeyTooltip { tint: root.tint; fade: root.fade; area-width: root.width; area-height: parent.height; }
         }
+    }
+
+    // Over everything: the edges the app resizes it by.
+    if root.app-resize: ResizeEdges {
+        x: 0; y: 0; width: root.width; height: root.height;
+        resize-by(ex, ey, dx, dy, first) => { root.resize-by(ex, ey, dx, dy, first, root.min-width, root.min-height, root.max-width, root.max-height); }
     }
 }

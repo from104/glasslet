@@ -2776,6 +2776,10 @@ fn wire(app: &Shared) {
         let a = app.borrow();
         a.mover.move_by(a.ui.window(), dx, dy, first);
     });
+    on!(on_resize_by, |app, ex, ey, dx, dy, first, mw, mh, xw, xh| {
+        let a = app.borrow();
+        a.mover.resize_within(a.ui.window(), crate::platform::drag::Resize { edge: (ex, ey), dx, dy, first, bounds: None, min: (mw, mh), max: (xw, xh) });
+    });
     on!(on_compact_changed, |app, c| {
         app.borrow_mut().compact = c;
         view::refresh_all(&app);
@@ -3058,6 +3062,7 @@ fn start(args: Vec<String>) -> Result<(), slint::PlatformError> {
             if let Some(ui) = weak.upgrade() {
                 crate::platform::window::kde_blur_behind(ui.window());
                 crate::platform::window::x11_keep_contents(ui.window());
+                ui.set_app_resize(crate::platform::drag::app_resizes(ui.window()));
                 apply_on_top(ui.window(), on_top);
                 if let Some(p) = pos {
                     crate::platform::window::restore_position(ui.window(), p);

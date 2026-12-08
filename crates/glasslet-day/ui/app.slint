@@ -2,7 +2,7 @@
 // (first screen) and the list; narrowed, the today panel. Quick add, the
 // event sheet, the calendar panel, settings, trash and help.
 
-import { Look, Icons, Tint, Tints, UiTxt, Motion, Ease, KeyFocus, Scrim, Appear, GlassPanel, MoveHandle, WindowButton, PopupMenu, MenuEntry, WindowMenu, WindowMenuItem, ToastStack, Toast, ConfirmDialog, ModalDialog, KeyTooltip } from "@glasslet-ui/shell.slint";
+import { Look, Icons, Tint, Tints, UiTxt, Motion, Ease, KeyFocus, Scrim, Appear, GlassPanel, MoveHandle, WindowButton, PopupMenu, MenuEntry, WindowMenu, WindowMenuItem, ToastStack, Toast, ConfirmDialog, ModalDialog, KeyTooltip , ResizeEdges} from "@glasslet-ui/shell.slint";
 import { Icon, IconButton, SettingsPage, SettingRow, DocPage, DocRow, DocButton } from "@glasslet-ui/pages.slint";
 import { ColourBar } from "@glasslet-ui/glass.slint";
 import { Chip, Switch, TimeKeypad } from "@glasslet-ui/time.slint";
@@ -222,7 +222,7 @@ export component DayWindow inherits Window {
     title: "Glasslet Day";
     no-frame: true;
     background: transparent;
-    resize-border-width: root.fullscreen ? 0px : 6px;
+    resize-border-width: root.fullscreen || root.app-resize ? 0px : 6px;
     min-width: 340px;
     min-height: 420px;
     preferred-width: 760px;
@@ -444,6 +444,10 @@ export component DayWindow inherits Window {
     callback toast-action(int, string);
     callback confirm-chose(bool);
     callback move-by(length, length, bool);
+    // The app resizes it from its edges (magnetic edges, glasslet_shell::snap)
+    // where it can place windows; else the system's resize border.
+    in property <bool> app-resize;
+    callback resize-by(int, int, length, length, bool, length, length, length, length);
 
     property <duration> fade: Motion.pop;
     // The month cell under the pointer (the cells have no pointer area).
@@ -1889,5 +1893,11 @@ export component DayWindow inherits Window {
 
             if !root.touch: KeyTooltip { tint: root.tint; fade: root.fade; area-width: root.width; area-height: root.height; }
         }
+    }
+
+    // Over everything: the edges the app resizes it by.
+    if !root.fullscreen && root.app-resize: ResizeEdges {
+        x: 0; y: 0; width: root.width; height: root.height;
+        resize-by(ex, ey, dx, dy, first) => { root.resize-by(ex, ey, dx, dy, first, root.min-width, root.min-height, root.max-width, root.max-height); }
     }
 }

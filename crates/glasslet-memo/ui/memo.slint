@@ -21,7 +21,7 @@ export component MemoWindow inherits Window {
     no-frame: true;
     background: transparent;
     // On a board the app resizes it (ResizeEdges), so it stays inside.
-    resize-border-width: root.in-board ? 0px : 6px;
+    resize-border-width: root.in-board || root.app-resize ? 0px : 6px;
     // Never smaller than the … menu, which opens inside the window.
     min-width: 260px;
     min-height: 276px;
@@ -61,6 +61,8 @@ export component MemoWindow inherits Window {
     in property <[MenuEntry]> baskets;
     // This memo is in a board (not on the desktop).
     in property <bool> in-board;
+    // The app resizes it from its edges (magnetic edges), not the system.
+    in property <bool> app-resize;
     property <bool> board-pick;
     // Its reminder (Glasslet Clock rings it): "21:00", "" none; and the
     // choices of "Remind me".
@@ -197,7 +199,7 @@ export component MemoWindow inherits Window {
     // A drag of the window ended (a drop on a board's anchor).
     callback move-end();
     // An edge dragged on a board: (ex, ey, dx, dy, first, least width, least height).
-    callback resize-by(int, int, length, length, bool, length, length);
+    callback resize-by(int, int, length, length, bool, length, length, length, length);
     callback menu-chose(string);
     callback toggle-task(int);
     callback open-link(string);
@@ -996,9 +998,10 @@ export component MemoWindow inherits Window {
             // Hover tips of the band buttons (Tip).
             KeyTooltip { tint: root.tint; fade: root.fade; area-width: root.width; area-height: parent.height; }
 
-            // On a board: the edges resize it here, inside the board.
-            if root.in-board: ResizeEdges {
-                resize-by(ex, ey, dx, dy, first) => { root.close-popups(); root.resize-by(ex, ey, dx, dy, first, root.min-width, root.min-height); }
+            // On a board (kept inside it) or where the app places windows
+            // (magnetic edges): the edges resize it here.
+            if root.in-board || root.app-resize: ResizeEdges {
+                resize-by(ex, ey, dx, dy, first) => { root.close-popups(); root.resize-by(ex, ey, dx, dy, first, root.min-width, root.min-height, root.max-width, root.max-height); }
             }
         }
     }

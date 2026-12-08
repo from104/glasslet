@@ -146,28 +146,31 @@ pub fn snap_move(r: Rect, t: &Targets, pull: Pull) -> (i32, i32) {
     (axis(true), axis(false))
 }
 
+/// A window's (least, largest) size, (w, h) each.
+pub type Limits = ((u32, u32), (u32, u32));
+
 /// Where a rectangle being resized to `r` by its `edge` goes: only the
 /// moving edges (-1 left or top, 1 right or bottom, 0 none) are pulled,
-/// and never below `min`.
-pub fn snap_resize(r: Rect, edge: (i32, i32), t: &Targets, pull: Pull, min: (u32, u32)) -> Rect {
-    let axis = |horizontal: bool, e: i32, least: u32| -> (i32, u32) {
+/// and the size stays within `size` (least, largest).
+pub fn snap_resize(r: Rect, edge: (i32, i32), t: &Targets, pull: Pull, size: Limits) -> Rect {
+    let axis = |horizontal: bool, e: i32, (least, most): (u32, u32)| -> (i32, u32) {
         let (p, len) = if horizontal { (r.0, r.2 as i32) } else { (r.1, r.3 as i32) };
         let span = if horizontal { (r.1, bottom(r)) } else { (r.0, right(r)) };
         match e {
             -1 => {
                 let end = p + len;
-                let a = nearest(p, &stops(t, pull, true, horizontal, span), pull.reach).min(end - least as i32);
+                let a = nearest(p, &stops(t, pull, true, horizontal, span), pull.reach).min(end - least as i32).max(end.saturating_sub_unsigned(most));
                 (a, (end - a) as u32)
             }
             1 => {
-                let b = nearest(p + len, &stops(t, pull, false, horizontal, span), pull.reach).max(p + least as i32);
+                let b = nearest(p + len, &stops(t, pull, false, horizontal, span), pull.reach).max(p + least as i32).min(p.saturating_add_unsigned(most));
                 (p, (b - p) as u32)
             }
             _ => (p, len as u32),
         }
     };
-    let (x, w) = axis(true, edge.0, min.0);
-    let (y, h) = axis(false, edge.1, min.1);
+    let (x, w) = axis(true, edge.0, (size.0 .0, size.1 .0));
+    let (y, h) = axis(false, edge.1, (size.0 .1, size.1 .1));
     (x, y, w, h)
 }
 
@@ -231,10 +234,10 @@ mod tests {
     fn resize_pulls_only_the_moving_edge() {
         let t = screen();
         // Right edge dragged to 995: flush at 1000; left stays.
-        assert_eq!(snap_resize((100, 100, 895, 100), (1, 0), &t, P, (50, 50)), (100, 100, 900, 100));
+        assert_eq!(snap_resize((100, 100, 895, 100), (1, 0), &t, P, ((50, 50), (u32::MAX, u32::MAX))), (100, 100, 900, 100));
         // Left edge dragged to 12: the gap stop at 10; right edge stays at 300.
-        assert_eq!(snap_resize((12, 100, 288, 100), (-1, 0), &t, P, (50, 50)), (10, 100, 290, 100));
+        assert_eq!(snap_resize((12, 100, 288, 100), (-1, 0), &t, P, ((50, 50), (u32::MAX, u32::MAX))), (10, 100, 290, 100));
         // A stop past the least size is not taken.
-        assert_eq!(snap_resize((100, 100, 52, 100), (-1, 0), &Targets { areas: vec![(105, 0, 500, 500)], others: vec![] }, P, (50, 50)), (102, 100, 50, 100));
+        assert_eq!(snap_resize((100, 100, 52, 100), (-1, 0), &Targets { areas: vec![(105, 0, 500, 500)], others: vec![] }, P, ((50, 50), (u32::MAX, u32::MAX))), (102, 100, 50, 100));
     }
 }

@@ -294,6 +294,7 @@ pub fn show(app: &Shared, tab: Option<i32>) {
         slint::Timer::single_shot(Duration::from_millis(30), move || {
             if let Some(ui) = weak.upgrade() {
                 after_show(&ui);
+                ui.set_app_resize(crate::platform::drag::app_resizes(ui.window()));
                 apply_on_top(ui.window(), on_top);
                 if let Some(p) = pos {
                     crate::platform::window::restore_position(ui.window(), p);

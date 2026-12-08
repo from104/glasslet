@@ -69,6 +69,11 @@ pub mod drag {
     #[derive(Default)]
     pub struct Mover {}
 
+    /// A phone's app is full screen: never resized by its edges.
+    pub fn app_resizes(_window: &slint::Window) -> bool {
+        false
+    }
+
     /// One step of a resize drag (as the desktop's).
     #[derive(Clone, Copy, Debug)]
     pub struct Resize {
@@ -78,6 +83,7 @@ pub mod drag {
         pub first: bool,
         pub bounds: Option<(i32, i32, u32, u32)>,
         pub min: (f32, f32),
+        pub max: (f32, f32),
     }
 
     impl Mover {

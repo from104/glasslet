@@ -129,8 +129,11 @@ impl Mover {
         let start = self.start.get().unwrap_or(now);
         let px = |v: f32| (f64::from(v) * k).round() as i32;
         let min = (px(r.min.0).max(1) as u32, px(r.min.1).max(1) as u32);
-        let n = resize_rect(now, start, r.edge, (px(r.dx), px(r.dy)), r.bounds, min);
-        let n = snap::snap_resize(n, r.edge, &self.pulls.borrow(), snap::Pull::at_scale(k), min);
+        // An unbounded Slint max is huge: `px` saturates, and it is never
+        // under the least size.
+        let max = (px(r.max.0).max(min.0 as i32) as u32, px(r.max.1).max(min.1 as i32) as u32);
+        let n = resize_rect(now, start, r.edge, (px(r.dx), px(r.dy)), r.bounds, (min, max));
+        let n = snap::snap_resize(n, r.edge, &self.pulls.borrow(), snap::Pull::at_scale(k), (min, max));
         if n == now {
             return;
         }
@@ -158,34 +161,44 @@ pub struct Resize {
     pub bounds: Option<(i32, i32, u32, u32)>,
     /// The least size, logical.
     pub min: (f32, f32),
+    /// The largest size, logical: past it the moving edge stops, so the
+    /// opposite edge never moves.
+    pub max: (f32, f32),
 }
 
 /// The rectangle `r` (x, y, w, h) with its `edge` moved by `d`, the
 /// opposite edge kept where it was at the drag's `start`: never past
-/// `bounds`, never under `min`.
-pub fn resize_rect(r: (i32, i32, u32, u32), start: (i32, i32, u32, u32), edge: (i32, i32), d: (i32, i32), bounds: Option<(i32, i32, u32, u32)>, min: (u32, u32)) -> (i32, i32, u32, u32) {
+/// `bounds`, never under the least nor over the largest `size`.
+pub fn resize_rect(r: (i32, i32, u32, u32), start: (i32, i32, u32, u32), edge: (i32, i32), d: (i32, i32), bounds: Option<(i32, i32, u32, u32)>, size: snap::Limits) -> (i32, i32, u32, u32) {
     // One axis: now (start, length), at the drag's start, edge, move,
     // bounds, least length.
-    let axis = |now: (i32, u32), was: (i32, u32), e: i32, d: i32, lo: i32, hi: i32, least: u32| -> (i32, u32) {
+    let axis = |now: (i32, u32), was: (i32, u32), e: i32, d: i32, lo: i32, hi: i32, (least, most): (u32, u32)| -> (i32, u32) {
         let end = now.0 + now.1 as i32;
         match e {
             1 => {
                 let p = was.0;
-                let e2 = (end + d).min(hi.max(end)).max(p + least as i32);
+                let e2 = (end + d).min(hi.max(end)).max(p + least as i32).min(p.saturating_add_unsigned(most));
                 (p, (e2 - p) as u32)
             }
             -1 => {
                 let end = was.0 + was.1 as i32;
-                let p2 = (now.0 + d).max(lo.min(now.0)).min(end - least as i32);
+                let p2 = (now.0 + d).max(lo.min(now.0)).min(end - least as i32).max(end.saturating_sub_unsigned(most));
                 (p2, (end - p2) as u32)
             }
             _ => now,
         }
     };
     let (bx0, by0, bx1, by1) = bounds.map_or((i32::MIN / 2, i32::MIN / 2, i32::MAX / 2, i32::MAX / 2), |(x, y, w, h)| (x, y, x + w as i32, y + h as i32));
-    let (x, w) = axis((r.0, r.2), (start.0, start.2), edge.0, d.0, bx0, bx1, min.0);
-    let (y, h) = axis((r.1, r.3), (start.1, start.3), edge.1, d.1, by0, by1, min.1);
+    let (x, w) = axis((r.0, r.2), (start.0, start.2), edge.0, d.0, bx0, bx1, (size.0 .0, size.1 .0));
+    let (y, h) = axis((r.1, r.3), (start.1, start.3), edge.1, d.1, by0, by1, (size.0 .1, size.1 .1));
     (x, y, w, h)
+}
+
+/// The app resizes the window itself from its edges (so they can pull to
+/// other edges, [`Mover::resize_within`]) where it can place windows: X11,
+/// XWayland, Windows. Native Wayland keeps the system's resize border.
+pub fn app_resizes(window: &slint::Window) -> bool {
+    native::outer_position(window).is_some()
 }
 
 /// The window's outer rectangle in physical pixels, where the platform
@@ -215,27 +228,33 @@ pub fn place(window: &slint::Window, x: i32, y: i32) {
 mod tests {
     use super::{clamp_into, resize_rect};
 
+    /// No largest size.
+    const BIG: (u32, u32) = (u32::MAX, u32::MAX);
+
     #[test]
     fn resize_stays_in_bounds() {
         let b = Some((100, 100, 500, 400));
         // Right and bottom past the edge: stop at it.
-        assert_eq!(resize_rect((300, 300, 200, 150), (300, 300, 200, 150), (1, 1), (150, 90), b, (50, 50)), (300, 300, 300, 200));
+        assert_eq!(resize_rect((300, 300, 200, 150), (300, 300, 200, 150), (1, 1), (150, 90), b, ((50, 50), BIG)), (300, 300, 300, 200));
         // Left and top past the edge: stop at it, the far edges stay.
-        assert_eq!(resize_rect((150, 130, 200, 150), (150, 130, 200, 150), (-1, -1), (-90, -60), b, (50, 50)), (100, 100, 250, 180));
+        assert_eq!(resize_rect((150, 130, 200, 150), (150, 130, 200, 150), (-1, -1), (-90, -60), b, ((50, 50), BIG)), (100, 100, 250, 180));
         // Inside: as asked.
-        assert_eq!(resize_rect((200, 200, 200, 150), (200, 200, 200, 150), (1, 0), (30, 40), b, (50, 50)), (200, 200, 230, 150));
+        assert_eq!(resize_rect((200, 200, 200, 150), (200, 200, 200, 150), (1, 0), (30, 40), b, ((50, 50), BIG)), (200, 200, 230, 150));
         // Never under the least size.
-        assert_eq!(resize_rect((200, 200, 200, 150), (200, 200, 200, 150), (-1, 1), (400, -400), b, (60, 70)), (340, 200, 60, 70));
+        assert_eq!(resize_rect((200, 200, 200, 150), (200, 200, 200, 150), (-1, 1), (400, -400), b, ((60, 70), BIG)), (340, 200, 60, 70));
         // No bounds: free.
-        assert_eq!(resize_rect((0, 0, 100, 100), (0, 0, 100, 100), (1, 1), (900, 900), None, (10, 10)), (0, 0, 1000, 1000));
+        assert_eq!(resize_rect((0, 0, 100, 100), (0, 0, 100, 100), (1, 1), (900, 900), None, ((10, 10), BIG)), (0, 0, 1000, 1000));
         // Already past the edge (a shrunk board): growing outward does nothing,
         // shrinking still works.
-        assert_eq!(resize_rect((100, 100, 600, 100), (100, 100, 600, 100), (1, 0), (20, 0), b, (50, 50)), (100, 100, 600, 100));
-        assert_eq!(resize_rect((100, 100, 600, 100), (100, 100, 600, 100), (1, 0), (-150, 0), b, (50, 50)), (100, 100, 450, 100));
+        assert_eq!(resize_rect((100, 100, 600, 100), (100, 100, 600, 100), (1, 0), (20, 0), b, ((50, 50), BIG)), (100, 100, 600, 100));
+        assert_eq!(resize_rect((100, 100, 600, 100), (100, 100, 600, 100), (1, 0), (-150, 0), b, ((50, 50), BIG)), (100, 100, 450, 100));
         // The window manager moved the top but has not sized it yet: the
         // bottom stays where the drag began.
-        assert_eq!(resize_rect((200, 250, 200, 200), (200, 200, 200, 200), (0, -1), (0, 30), b, (50, 50)), (200, 280, 200, 120));
-        assert_eq!(resize_rect((200, 250, 200, 200), (200, 200, 200, 200), (0, -1), (0, 500), b, (50, 70)), (200, 330, 200, 70));
+        assert_eq!(resize_rect((200, 250, 200, 200), (200, 200, 200, 200), (0, -1), (0, 30), b, ((50, 50), BIG)), (200, 280, 200, 120));
+        assert_eq!(resize_rect((200, 250, 200, 200), (200, 200, 200, 200), (0, -1), (0, 500), b, ((50, 70), BIG)), (200, 330, 200, 70));
+        // Past the largest size the moving edge stops; the other stays.
+        assert_eq!(resize_rect((100, 100, 300, 300), (100, 100, 300, 300), (0, -1), (0, -80), None, ((50, 50), (300, 340))), (100, 60, 300, 340));
+        assert_eq!(resize_rect((100, 100, 300, 300), (100, 100, 300, 300), (1, 0), (90, 0), None, ((50, 50), (320, 900))), (100, 100, 320, 300));
     }
 
 

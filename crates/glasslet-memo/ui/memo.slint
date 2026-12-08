@@ -7,27 +7,13 @@ import { Look, KeyFocus, KeyNav, GlassPanel, MoveHandle, WindowButton, PopupMenu
 import { Icon } from "@glasslet-ui/pages.slint";
 import { MdView, MdLine, Swatch, MenuLine, MemoIcons, ColourBar } from "parts.slint";
 
-export component MemoWindow inherits Window {
-    // The phone build (mobile/memo): one full screen, edge to edge.
+// A memo's insides: in its own window on the desktop (MemoWindow) or as a
+// frame inside a board window.
+export component MemoBody inherits Rectangle {
     in property <bool> mobile;
-    property <length> keyboard-room: self.virtual-keyboard-size.height > 0 ? max(0px, self.height - self.virtual-keyboard-position.y) : 0px;
-    property <length> inset-top: mobile ? self.safe-area-insets.top : 0px;
-    property <length> inset-bottom: mobile ? max(self.safe-area-insets.bottom, keyboard-room) : 0px;
-    // As Calc (tone and manner).
-    default-font-family: "Noto Sans";
-    // The window and taskbar icon.
-    icon: @image-url("icon.png");
-    title: root.memo-title == "" ? "Glasslet Memo" : root.memo-title;
-    no-frame: true;
-    background: transparent;
-    // On a board the app resizes it (ResizeEdges), so it stays inside.
-    resize-border-width: root.in-board || root.app-resize ? 0px : 6px;
-    // Never smaller than the … menu, which opens inside the window.
-    min-width: 260px;
-    min-height: 276px;
-    preferred-width: 260px;
-    preferred-height: 240px;
-
+    // Room kept at the top and bottom (a phone's status bar and keyboard).
+    in property <length> inset-top;
+    in property <length> inset-bottom;
     // Which window this is, for Rust.
     in property <int> win-id;
     in property <Tint> tint: Tints.all[0];
@@ -198,8 +184,8 @@ export component MemoWindow inherits Window {
     callback move-by(length, length, bool);
     // A drag of the window ended (a drop on a board's anchor).
     callback move-end();
-    // An edge dragged on a board: (ex, ey, dx, dy, first, least w, least h, largest w, largest h).
-    callback resize-by(int, int, length, length, bool, length, length, length, length);
+    // An edge dragged (ex, ey, dx, dy, first); the window or the board resizes.
+    callback edge-drag(int, int, length, length, bool);
     callback menu-chose(string);
     callback toggle-task(int);
     callback open-link(string);
@@ -1001,8 +987,120 @@ export component MemoWindow inherits Window {
             // On a board (kept inside it) or where the app places windows
             // (magnetic edges): the edges resize it here.
             if root.in-board || root.app-resize: ResizeEdges {
-                resize-by(ex, ey, dx, dy, first) => { root.close-popups(); root.resize-by(ex, ey, dx, dy, first, root.min-width, root.min-height, root.max-width, root.max-height); }
+                resize-by(ex, ey, dx, dy, first) => { root.close-popups(); root.edge-drag(ex, ey, dx, dy, first); }
             }
         }
     }
+}
+
+export component MemoWindow inherits Window {
+    // The phone build (mobile/memo): one full screen, edge to edge.
+    in property <bool> mobile;
+    property <length> keyboard-room: self.virtual-keyboard-size.height > 0 ? max(0px, self.height - self.virtual-keyboard-position.y) : 0px;
+    property <length> inset-top: mobile ? self.safe-area-insets.top : 0px;
+    property <length> inset-bottom: mobile ? max(self.safe-area-insets.bottom, keyboard-room) : 0px;
+    // As Calc (tone and manner).
+    default-font-family: "Noto Sans";
+    // The window and taskbar icon.
+    icon: @image-url("icon.png");
+    title: root.memo-title == "" ? "Glasslet Memo" : root.memo-title;
+    no-frame: true;
+    background: transparent;
+    // On a board the app resizes it (ResizeEdges), so it stays inside.
+    resize-border-width: root.in-board || root.app-resize ? 0px : 6px;
+    // Never smaller than the … menu, which opens inside the window.
+    min-width: 260px;
+    min-height: 276px;
+    preferred-width: 260px;
+    preferred-height: 240px;
+
+    body := MemoBody {
+        width: 100%;
+        height: 100%;
+        mobile: root.mobile;
+        inset-top: root.inset-top;
+        inset-bottom: root.inset-bottom;
+        edge-drag(ex, ey, dx, dy, first) => { root.resize-by(ex, ey, dx, dy, first, root.min-width, root.min-height, root.max-width, root.max-height); }
+    }
+
+    // An edge dragged: (ex, ey, dx, dy, first, least w, least h, largest w, largest h).
+    callback resize-by(int, int, length, length, bool, length, length, length, length);
+    in property <int> win-id <=> body.win-id;
+    in property <Tint> tint <=> body.tint;
+    in property <[Tint]> memo-tints <=> body.memo-tints;
+    in property <[string]> tint-names <=> body.tint-names;
+    in property <int> tint-pick <=> body.tint-pick;
+    in-out property <float> glass-alpha <=> body.glass-alpha;
+    callback alpha-chosen <=> body.alpha-chosen;
+    in property <bool> motion <=> body.motion;
+    in property <bool> on-top <=> body.on-top;
+    in property <bool> read-only <=> body.read-only;
+    in-out property <string> source <=> body.source;
+    in property <string> memo-title <=> body.memo-title;
+    in property <string> view-mode <=> body.view-mode;
+    in-out property <bool> rendered <=> body.rendered;
+    in property <[MdLine]> lines <=> body.lines;
+    in property <bool> glow <=> body.glow;
+    in property <bool> outside-change <=> body.outside-change;
+    in property <bool> conflict <=> body.conflict;
+    in property <[MenuEntry]> baskets <=> body.baskets;
+    in property <bool> in-board <=> body.in-board;
+    in property <bool> app-resize <=> body.app-resize;
+    in property <string> remind-text <=> body.remind-text;
+    in property <[MenuEntry]> reminds <=> body.reminds;
+    in-out property <string> notice <=> body.notice;
+    in property <bool> notice-ok <=> body.notice-ok;
+    callback save-as <=> body.save-as;
+    in-out property <int> edit-line <=> body.edit-line;
+    in property <string> edit-text <=> body.edit-text;
+    in property <int> edit-cursor <=> body.edit-cursor;
+    callback line-start <=> body.line-start;
+    callback edit-here <=> body.edit-here;
+    callback source-offset <=> body.source-offset;
+    out property <bool> render-has-selection: body.render-has-selection;
+    in property <[MenuEntry]> ctx-items <=> body.ctx-items;
+    in-out property <bool> ctx-open <=> body.ctx-open;
+    in property <length> ctx-x <=> body.ctx-x;
+    in property <length> ctx-y <=> body.ctx-y;
+    out property <bool> source-shown: body.source-shown;
+    out property <bool> has-selection: body.has-selection;
+    out property <bool> line-editing: body.line-editing;
+    out property <bool> line-has-selection: body.line-has-selection;
+    out property <int> line-anchor: body.line-anchor;
+    out property <int> line-cursor: body.line-cursor;
+    in property <int> ctx-anchor <=> body.ctx-anchor;
+    in property <int> ctx-cursor <=> body.ctx-cursor;
+    public function context-action(id: string) { body.context-action(id); }
+    in property <[string]> src-lines <=> body.src-lines;
+    callback row-geom <=> body.row-geom;
+    callback gutter <=> body.gutter;
+    out property <length> editor-h: body.editor-h;
+    out property <length> rows-h: body.rows-h;
+    callback line-edited <=> body.line-edited;
+    callback line-key <=> body.line-key;
+    in property <bool> deleted <=> body.deleted;
+    callback undo-delete <=> body.undo-delete;
+    callback edited <=> body.edited;
+    callback new-memo <=> body.new-memo;
+    callback hide-memo <=> body.hide-memo;
+    callback long-press <=> body.long-press;
+    callback move-by <=> body.move-by;
+    callback move-end <=> body.move-end;
+    callback menu-chose <=> body.menu-chose;
+    callback toggle-task <=> body.toggle-task;
+    callback open-link <=> body.open-link;
+    callback command <=> body.command;
+    callback focus-changed <=> body.focus-changed;
+    callback render-now <=> body.render-now;
+    callback view-chosen <=> body.view-chosen;
+    callback outside-choice <=> body.outside-choice;
+    in-out property <bool> menu-open <=> body.menu-open;
+    public function toggle-view() { body.toggle-view(); }
+    public function focus-editor() { body.focus-editor(); }
+    public function select(anchor: int, cursor: int) { body.select(anchor, cursor); }
+    public function is-focused() -> bool { return body.is-focused(); }
+    public function focus-keys() { body.focus-keys(); }
+    public function close-popups() { body.close-popups(); }
+    public function cursor() -> int { return body.cursor(); }
+    public function anchor() -> int { return body.anchor(); }
 }

@@ -44,6 +44,15 @@ Each item is checked against QCalc's behaviour and tests, which are the oracle.
 - [ ] Build and install every package on a real system: the MSI over 0.2, the Flatpak and Snap (not built here yet), the rpm (no rpmbuild here)
 - [ ] Check on real desktops: Clock on X11, live GNOME light/dark and reduced-motion changes, Memo and Clock on Windows
 
+## 0.4: Day, Todo, Google, Android (2026-12-08)
+- [x] Glasslet Day, first version: Google Calendar's views, keys, mouse and side bar; Google Calendar or CalDAV sync (docs/DAY-DESIGN.md)
+- [x] Glasslet Todo, first version: Google Tasks' look, keys and mouse, lists as columns of one board; Google Tasks mirror and Drive sync (docs/TODO-DESIGN.md)
+- [x] Google sync for the Suite with a built-in client, one Google block in every app's settings, several accounts (docs/GOOGLE-ACCOUNTS-DESIGN.md)
+- [x] Calc, Memo, Clock, Day and Todo on Android from the desktop code (docs/MOBILE-BUILD.md)
+- [x] Window snapping for every Suite window; Memo's board memos are frames inside one board window
+- [ ] Check with a real Google account: sign-in, every kind of sync, several accounts
+- [ ] Check on real systems: Korean typing across board memo frames, board memos on Windows, touch on a tablet
+
 ## QCalc behaviour audit (기현님, 2026-11-27: "모양 말고 기능만")
 - [x] Toasts at the top as QCalc's Notify: done/error 2 s, warning with Undo 8 s, `$q.notify` ones 5 s
 - [x] Result field: fixed height; the label shows the last calculation while its result is shown or the left number while the second is typed; pending-operator icon; memory chip (shows memory 3 s); MS/MR/MC toasts

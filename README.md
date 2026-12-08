@@ -24,8 +24,8 @@ Glasslet is a family of native programs written in Rust with a [Slint](https://s
 | [Glasslet Memo](crates/glasslet-memo/README.md) | `glasslet-memo` | Glass sticky notes on the desktop, kept as md files, with a list, boards and a trash | First version, in 0.3.0 |
 | [glasslet-cli](crates/glasslet-cli/README.md) | `glasslet-cli` | One command-line tool for scripts, a subcommand per app | `calc`, `clock`, `day` and `todo` work; `memo` has `sync` only so far |
 | [Glasslet Clock](crates/glasslet-clock/README.md) | `glasslet-clock` | A glass analog clock in the tray: alarms (also lunar dates), timers and stopwatches | First version, in 0.3.0 |
-| Glasslet Day | `glasslet-day` | A calendar with Google Calendar's keys and mouse: day, 4-day, week, month and agenda views, lunar dates, two-way sync with Google Calendar or CalDAV | First version, after 0.3.0 ([DAY-DESIGN.md](docs/DAY-DESIGN.md)) |
-| Glasslet Todo | `glasslet-todo` | A to-do list with Google Tasks' keys and mouse: lists, subtasks, due dates, two-way sync with Google Tasks | First version, after 0.3.0 ([TODO-DESIGN.md](docs/TODO-DESIGN.md)) |
+| Glasslet Day | `glasslet-day` | A calendar with Google Calendar's keys and mouse: day, 4-day, week, month and agenda views, lunar dates, two-way sync with Google Calendar or CalDAV | First version, in 0.4.0 ([DAY-DESIGN.md](docs/DAY-DESIGN.md)) |
+| Glasslet Todo | `glasslet-todo` | A to-do list with Google Tasks' keys and mouse: lists, subtasks, due dates, two-way sync with Google Tasks | First version, in 0.4.0 ([TODO-DESIGN.md](docs/TODO-DESIGN.md)) |
 
 ## Build and run
 
@@ -65,10 +65,10 @@ See [DEVELOP.md](DEVELOP.md) for the code layout, the rules and how to test on a
 Each GitHub release has one package per format with the whole Suite inside: deb and rpm (`glasslet-suite`), Flatpak, Snap and a Windows MSI. There is no store; Clock looks for a new release once a day and updates the MSI, deb and rpm in place. macOS has a dmg with Calc only. `packaging/build.sh <targets>` builds them yourself; see [DEVELOP.md](DEVELOP.md#packages) and [PACKAGING-PLAN.md](docs/PACKAGING-PLAN.md).
 
 ```sh
-sudo apt install ./glasslet-suite_0.3.0_amd64.deb
-sudo dnf install ./glasslet-suite-0.3.0-1.x86_64.rpm
-flatpak install --user GlassletSuite-0.3.0-x86_64.flatpak
-sudo snap install --dangerous glasslet_0.3.0_amd64.snap   # commands: glasslet.calc, glasslet.memo …
+sudo apt install ./glasslet-suite_0.4.0_amd64.deb
+sudo dnf install ./glasslet-suite-0.4.0-1.x86_64.rpm
+flatpak install --user GlassletSuite-0.4.0-x86_64.flatpak
+sudo snap install --dangerous glasslet_0.4.0_amd64.snap   # commands: glasslet.calc, glasslet.memo …
 ```
 
 Calc, Memo and Clock also build for Android, each as its own app ([MOBILE-BUILD.md](docs/MOBILE-BUILD.md)); they are not in a store yet.

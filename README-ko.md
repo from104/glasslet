@@ -24,8 +24,8 @@ Glasslet은 Rust와 [Slint](https://slint.dev)로 만든 네이티브 프로그�
 | [Glasslet Memo](crates/glasslet-memo/README-ko.md) | `glasslet-memo` | 바탕화면의 유리 스티커 메모. md 파일로 저장하고, 목록·보드·휴지통이 있어요 | 첫 버전, 0.3.0에 포함 |
 | [glasslet-cli](crates/glasslet-cli/README-ko.md) | `glasslet-cli` | 스크립트용 명령줄 도구 하나에 앱마다 하위 명령 | `calc`, `clock`, `day`, `todo` 동작. `memo`는 아직 `sync`만 |
 | [Glasslet Clock](crates/glasslet-clock/README-ko.md) | `glasslet-clock` | 트레이에 사는 유리 아날로그 시계. 알람(음력도), 타이머, 스톱워치 | 첫 버전, 0.3.0에 포함 |
-| Glasslet Day | `glasslet-day` | 구글 캘린더와 같은 키·마우스로 쓰는 달력. 일·4일·주·월·목록 보기, 음력, 구글 캘린더나 CalDAV와 양방향 동기화 | 첫 버전, 0.3.0 다음 ([DAY-DESIGN.md](docs/DAY-DESIGN.md)) |
-| Glasslet Todo | `glasslet-todo` | 구글 태스크와 같은 키·마우스로 쓰는 할 일 목록. 목록, 하위 할 일, 마감일, 구글 태스크와 양방향 동기화 | 첫 버전, 0.3.0 다음 ([TODO-DESIGN.md](docs/TODO-DESIGN.md)) |
+| Glasslet Day | `glasslet-day` | 구글 캘린더와 같은 키·마우스로 쓰는 달력. 일·4일·주·월·목록 보기, 음력, 구글 캘린더나 CalDAV와 양방향 동기화 | 첫 버전, 0.4.0에 포함 ([DAY-DESIGN.md](docs/DAY-DESIGN.md)) |
+| Glasslet Todo | `glasslet-todo` | 구글 태스크와 같은 키·마우스로 쓰는 할 일 목록. 목록, 하위 할 일, 마감일, 구글 태스크와 양방향 동기화 | 첫 버전, 0.4.0에 포함 ([TODO-DESIGN.md](docs/TODO-DESIGN.md)) |
 
 ## 빌드와 실행
 
@@ -65,10 +65,10 @@ cargo test                 # 모든 crate
 GitHub 릴리스마다 형식별로 Suite 전체가 든 패키지 하나가 있어요: deb와 rpm(`glasslet-suite`), Flatpak, Snap, Windows MSI. 스토어는 없고, Clock이 하루 한 번 새 릴리스를 확인해서 MSI, deb, rpm은 그 자리에서 올려요. macOS는 Calc만 든 dmg예요. `packaging/build.sh <대상>`으로 직접 만들 수도 있어요. [DEVELOP-ko.md](DEVELOP-ko.md#패키지)와 [PACKAGING-PLAN.md](docs/PACKAGING-PLAN.md)를 보세요.
 
 ```sh
-sudo apt install ./glasslet-suite_0.3.0_amd64.deb
-sudo dnf install ./glasslet-suite-0.3.0-1.x86_64.rpm
-flatpak install --user GlassletSuite-0.3.0-x86_64.flatpak
-sudo snap install --dangerous glasslet_0.3.0_amd64.snap   # 명령: glasslet.calc, glasslet.memo …
+sudo apt install ./glasslet-suite_0.4.0_amd64.deb
+sudo dnf install ./glasslet-suite-0.4.0-1.x86_64.rpm
+flatpak install --user GlassletSuite-0.4.0-x86_64.flatpak
+sudo snap install --dangerous glasslet_0.4.0_amd64.snap   # 명령: glasslet.calc, glasslet.memo …
 ```
 
 Calc, Memo, Clock은 Android에서도 앱 하나씩으로 빌드돼요([MOBILE-BUILD.md](docs/MOBILE-BUILD.md)). 아직 스토어에는 없어요.

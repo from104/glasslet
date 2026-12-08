@@ -8,22 +8,44 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [0.4.0] 2026-12-08
+
+Glasslet Day and Glasslet Todo join the Suite, the Suite syncs through Google with one or more accounts, and all five apps run on Android from the desktop code.
+
+Checked on a headless Linux desktop, a Windows 11 VM and the Android emulator. Not checked yet: sign-in and sync with a real Google account (and with several), Korean typing while clicking from one board memo to another, board memos on Windows, and touch on a real tablet.
+
 ### Added
 
-- **Glasslet Day** (`glasslet-day`) and **Glasslet Todo** (`glasslet-todo`), first versions: a calendar and a to-do list with the keys and mouse of Google Calendar and Google Tasks, two-way sync, full screen with F11. `glasslet-cli day` and `glasslet-cli todo` drive them from scripts.
-- Sync through Google: memos and every app's settings in Drive's app data folder, events with Google Calendar or CalDAV, tasks with Google Tasks.
-- Calc, Memo and Clock for Android, built from the desktop code.
+- **Glasslet Day** (`glasslet-day`): a calendar with the views, keys and mouse of Google Calendar
+  - Month, week, 4-day, day and list views. The month reads as a table; on the time grid an event is dragged to move it or stretched to change its length
+  - A side bar as in Google Calendar: Create, a small month that marks days with events, and a checkbox per calendar. A narrow window folds it into a ‹ panel and keeps the 1-day and 4-day grids
+  - Repeats with exceptions, quick add, Korean lunar dates, and reminders that ring in Clock
+  - Sync with Google Calendar or CalDAV. Todo's tasks with a due date show in the calendar and can be ticked there
+- **Glasslet Todo** (`glasslet-todo`): a to-do list with the look, keys and mouse of Google Tasks
+  - Lists, subtasks one level deep, sort orders, starred tasks, repeats, reminders that ring in Clock, and a trash with Undo
+  - A wide window shows every ticked list as a column of one board, and tasks are dragged between them. A narrow window shows one list with a ‹ panel
+  - Filters and search work on the lists shown
+  - A two-way mirror of Google Tasks, and Todo's own data synced through Drive
+- Day and Todo open settings, trash and help as dialogs inside the window, and go full screen with F11. `glasslet-cli day` and `glasslet-cli todo` drive them from scripts.
+- **Google sync** for the Suite: memos and every app's settings go to Drive's app data folder. Sign-in needs only the browser, since the client is built in, and every app's settings have the same Google block.
+- **Several Google accounts**: one of them carries Drive sync, and each adds its own calendars to Day and its own lists to the Google Tasks mirror.
+- **Android**: Calc, Memo, Clock, Day and Todo, built from the desktop code. A window 600 dp or wider (a tablet, an open foldable) gets the desktop layout of Day and Todo.
+- **Snapping**: moving or resizing a Suite window pulls its edges to the screen and to the Suite's other windows, first to a 10 px gap, then flush.
 - [docs/PHILOSOPHY.md](docs/PHILOSOPHY.md): what the Suite stands for and the rules every app follows.
 
 ### Changed
 
+- Memo boards: a board's memos are now frames inside the board window, so a board is one window in the taskbar and in Alt+Tab.
 - Linux runs on Slint's Qt backend; Windows stays on winit.
+- Title buttons are in the usual order: minimize, full screen, close.
 
 ### Fixed
 
 - Every Suite package (deb, rpm, Flatpak, Snap, MSI) now holds Day and Todo; before, they were left out.
 - Memos brought back at start take their keys (Ctrl+N, Ctrl+E…) without a click first, also those on a board.
-- Calc and Clock for Android build again (the settings sync crate was missing from their manifests).
+- Linux: a click commits the Korean syllable being composed before it lands, and a frameless window resizes from its border.
+- Windows: signs no longer show as boxes, and links open in the default browser.
+- A window last placed on a screen that is gone comes back on the nearest one, and Memo, Day, Todo and Clock start when OpenGL fails.
 
 ## [0.3.0] 2026-12-02
 

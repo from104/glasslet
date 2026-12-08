@@ -6,8 +6,8 @@ android {
         applicationId "io.github.from104.glasslet.calc"
         minSdk 30
         targetSdk 36
-        versionCode 3
-        versionName "0.3.1"
+        versionCode 4
+        versionName "0.4.0"
     }
     // Test builds: the debug key. Releases switch to the shared release key
     // (MOBILE-DESIGN D14), which means uninstalling the test build first.

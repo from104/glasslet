@@ -5,7 +5,7 @@
 # by 기현님), not the desktop's vendored 1.19.1.
 [package]
 name = "glasslet-calc-mobile"
-version = "0.3.0"
+version = "0.4.0"
 edition = "2024"
 publish = false
 

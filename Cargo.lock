@@ -1611,14 +1611,14 @@ dependencies = [
 
 [[package]]
 name = "glasslet-cal-core"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "serde_json",
 ]
 
 [[package]]
 name = "glasslet-calc"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "arboard",
  "glasslet-calc-core",
@@ -1637,7 +1637,7 @@ dependencies = [
 
 [[package]]
 name = "glasslet-calc-core"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "bigdecimal",
  "glasslet-shell",
@@ -1646,7 +1646,7 @@ dependencies = [
 
 [[package]]
 name = "glasslet-cli"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "glasslet-cal-core",
  "glasslet-calc-core",
@@ -1667,7 +1667,7 @@ dependencies = [
 
 [[package]]
 name = "glasslet-clock"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "glasslet-clock-core",
  "glasslet-day-core",
@@ -1685,7 +1685,7 @@ dependencies = [
 
 [[package]]
 name = "glasslet-clock-core"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "glasslet-cal-core",
  "glasslet-memo-core",
@@ -1696,7 +1696,7 @@ dependencies = [
 
 [[package]]
 name = "glasslet-day"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "glasslet-cal-core",
  "glasslet-day-core",
@@ -1714,7 +1714,7 @@ dependencies = [
 
 [[package]]
 name = "glasslet-day-core"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "glasslet-cal-core",
  "glasslet-memo-core",
@@ -1725,7 +1725,7 @@ dependencies = [
 
 [[package]]
 name = "glasslet-day-sync"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "getrandom 0.4.3",
  "glasslet-cal-core",
@@ -1739,7 +1739,7 @@ dependencies = [
 
 [[package]]
 name = "glasslet-drive"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "glasslet-google",
  "glasslet-shell",
@@ -1748,7 +1748,7 @@ dependencies = [
 
 [[package]]
 name = "glasslet-google"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "getrandom 0.4.3",
  "glasslet-shell",
@@ -1758,7 +1758,7 @@ dependencies = [
 
 [[package]]
 name = "glasslet-memo"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "glasslet-memo-core",
  "glasslet-memo-sync",
@@ -1774,7 +1774,7 @@ dependencies = [
 
 [[package]]
 name = "glasslet-memo-core"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "glasslet-shell",
  "serde_json",
@@ -1782,7 +1782,7 @@ dependencies = [
 
 [[package]]
 name = "glasslet-memo-sync"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "glasslet-drive",
  "glasslet-google",
@@ -1793,7 +1793,7 @@ dependencies = [
 
 [[package]]
 name = "glasslet-settings-sync"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "glasslet-calc-core",
  "glasslet-drive",
@@ -1805,7 +1805,7 @@ dependencies = [
 
 [[package]]
 name = "glasslet-shell"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "futures-util",
  "i-slint-backend-qt",
@@ -1821,7 +1821,7 @@ dependencies = [
 
 [[package]]
 name = "glasslet-todo"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "glasslet-cal-core",
  "glasslet-memo-core",
@@ -1838,7 +1838,7 @@ dependencies = [
 
 [[package]]
 name = "glasslet-todo-core"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "glasslet-cal-core",
  "glasslet-memo-core",
@@ -1849,7 +1849,7 @@ dependencies = [
 
 [[package]]
 name = "glasslet-todo-sync"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "glasslet-cal-core",
  "glasslet-drive",
@@ -1862,7 +1862,7 @@ dependencies = [
 
 [[package]]
 name = "glasslet-ui"
-version = "0.3.0"
+version = "0.4.0"
 
 [[package]]
 name = "glob"

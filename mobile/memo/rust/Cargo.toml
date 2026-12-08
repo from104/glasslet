@@ -5,7 +5,7 @@
 # (기현님 2026-12-04): sync is in the code but not offered.
 [package]
 name = "glasslet-memo-mobile"
-version = "0.3.0"
+version = "0.4.0"
 edition = "2024"
 publish = false
 

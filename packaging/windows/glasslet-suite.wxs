@@ -2,8 +2,8 @@
 <!--
   The Glasslet Suite MSI (WiX 4 or newer). On Windows, after a release build (cargo build, release profile):
     wix extension add -g WixToolset.UI.wixext
-    wix build -arch x64 -ext WixToolset.UI.wixext -d Version=0.3.0 -d Root=<repo>
-              -o dist\GlassletSuite-0.3.0-x86_64.msi packaging\windows\glasslet-suite.wxs
+    wix build -arch x64 -ext WixToolset.UI.wixext -d Version=0.4.0 -d Root=<repo>
+              -o dist\GlassletSuite-0.4.0-x86_64.msi packaging\windows\glasslet-suite.wxs
   (packaging/build.sh msi, or the release workflow).
 
   The UpgradeCode is the one Glasslet 0.2 and the Calc MSI used, and it must

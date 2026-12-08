@@ -32,6 +32,9 @@ finish-args:
   - --talk-name=org.kde.StatusNotifierWatcher
   # Clock's sounds go through the system player.
   - --socket=pulseaudio
+  # Google sign-in tokens go to the system keychain (Secret Service) through
+  # secret-tool (built below; the runtime has the library, not the tool).
+  - --talk-name=org.freedesktop.secrets
   # UNIM's Qt input method module (built below) talks to unim-daemon.
   - --talk-name=org.atit.unim
   - --talk-name=org.atit.unim.*
@@ -61,6 +64,23 @@ modules:
       - cmake -S unim-frontends/qt6 -B _qt6 -DCMAKE_BUILD_TYPE=Release
       - cmake --build _qt6 -j $FLATPAK_BUILDER_N_JOBS
       - install -Dm755 _qt6/libunim.so /app/lib/plugins/platforminputcontexts/libunim.so
+  # secret-tool, which glasslet-shell's secrets use for the keychain.
+  - name: libsecret
+    buildsystem: meson
+    config-opts:
+      - -Dmanpage=false
+      - -Dgtk_doc=false
+      - -Dvapi=false
+      - -Dintrospection=false
+      - -Dbash_completion=disabled
+      - -Dcrypto=gnutls
+      - -Dtpm2=false
+      - -Dpam=false
+    sources:
+      - type: archive
+        url: https://download.gnome.org/sources/libsecret/0.21/libsecret-0.21.7.tar.xz
+        sha256: 6b452e4750590a2b5617adc40026f28d2f4903de15f1250e1d1c40bfd68ed55e
+
   - name: glasslet
     buildsystem: simple
     sources:

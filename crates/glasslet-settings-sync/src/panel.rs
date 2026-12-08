@@ -289,6 +289,7 @@ impl Panel {
             Done::Signed(Ok(s), false) if s.added => (false, wf(lang, "Added {}", &s.email)),
             Done::Signed(Ok(s), false) => (false, wf(lang, "Signed in again ({})", &s.email)),
             Done::Signed(Err(e), _) => (true, wf(lang, "Google sign-in failed: {}", &e)),
+            Done::Removed(Ok(r)) if !r.kept.is_empty() => (true, format!("{} ({})", wf(lang, "Removed {} from this PC, but the keychain kept its sign-in", &r.email), r.kept.join("; "))),
             Done::Removed(Ok(r)) => (false, wf(lang, "Removed {} from this PC. Nothing was deleted.", &r.email)),
             Done::Removed(Err(e)) => (true, wf(lang, "Could not remove the account: {}", &e)),
             Done::Drive(Ok(email)) => (false, wf(lang, "Google Drive sync now uses {}", &email)),
@@ -713,6 +714,7 @@ const WORDS: &[(&str, &str)] = &[
     ("Added {}", "{} 계정을 추가했어요"),
     ("Signed in again ({})", "다시 로그인했어요 ({})"),
     ("Removed {} from this PC. Nothing was deleted.", "이 PC에서 {} 계정을 뺐어요. 지운 것은 없어요."),
+    ("Removed {} from this PC, but the keychain kept its sign-in", "이 PC에서 {} 계정을 뺐지만 키체인에 로그인이 남았어요"),
     ("Could not remove the account: {}", "계정을 빼지 못했어요: {}"),
     ("Google Drive sync now uses {}", "이제 {} 계정으로 드라이브 동기화를 해요"),
     ("Could not change the Drive account: {}", "드라이브 계정을 바꾸지 못했어요: {}"),
@@ -812,7 +814,7 @@ mod tests {
             let email = c.account(id).map(|a| a.email.clone()).unwrap_or_default();
             let was_drive = c.drive == id;
             c.accounts.retain(|a| a.id != id);
-            Removed { email, was_drive }
+            Removed { email, was_drive, kept: Vec::new() }
         })
     }
 

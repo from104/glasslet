@@ -771,6 +771,27 @@ fn turning_on_needs_the_scope_and_off_keeps_the_pairs() {
 }
 
 #[test]
+fn switching_the_mirror_waits_for_a_running_sync() {
+    // A run holds the sync lock; the switch waits for it, so the run never
+    // saves its state over the switch (agy implementation audit #10).
+    let base = std::env::temp_dir().join(format!("glasslet-gtasks-lock-{}", glasslet_shell::id::new()));
+    let p = glasslet_drive::Paths::under(base.clone());
+    let c = glasslet_drive::Config::load(&p).with_drive("a@b", &["https://www.googleapis.com/auth/drive.appdata", super::SCOPE]);
+    c.save(&p).unwrap();
+    let lock = glasslet_drive::account::lock(&p).unwrap();
+    let held = std::time::Instant::now();
+    let t = std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_millis(300));
+        drop(lock);
+    });
+    service::set_on(&p, true, &[]).unwrap();
+    assert!(held.elapsed() >= std::time::Duration::from_millis(300), "the switch did not wait for the lock");
+    t.join().unwrap();
+    assert!(service::status(&p).on);
+    let _ = std::fs::remove_dir_all(base);
+}
+
+#[test]
 fn many_items_gone_from_a_full_listing_stop_too() {
     let (d, g, pc) = (Fake::new(), FakeTasks::new(), Pc::new());
     let ids: Vec<String> = (0..4).map(|i| pc.add(None, &format!("t{i}"), None)).collect();
@@ -1815,12 +1836,12 @@ fn moving_the_drive_account_moves_the_pairs() {
     // A signed out, then B signed in: A's pairs are not moved (they would hide
     // A's lists from B for good).
     std::fs::create_dir_all(&p.config_root).unwrap();
-    service::follow_drive(&p, "gz");
+    service::follow_drive(&p, "gz").unwrap();
     assert!(!service::file_for(&roots, Some(ga.as_str())).exists());
     std::fs::remove_file(p.state_root.join("todo/gtasks/drive-owner")).unwrap();
     // A still here with its mirror on: its pairs follow it.
     glasslet_drive::Config::update(&p, |c| c.accounts.push(glasslet_drive::account::Account { id: ga.clone(), email: "a@x".into(), keys: vec![], tasks: true })).unwrap();
-    service::follow_drive(&p, "gb");
+    service::follow_drive(&p, "gb").unwrap();
     assert_eq!(service::load_for(&roots, None, NOW).unwrap().lists["lb"], "GB");
     assert_eq!(service::load_for(&roots, Some(ga.as_str()), NOW).unwrap().lists["la"], "GA");
     assert!(!service::file_for(&roots, Some("gb")).exists());
@@ -1830,5 +1851,45 @@ fn moving_the_drive_account_moves_the_pairs() {
     std::fs::write(roots.todo.join(format!("gtasks@{ga}.sync-conflict-1.json")), pb.to_text()).unwrap();
     assert!(!service::load_for(&roots, None, NOW).unwrap().lists.contains_key("la"));
     assert!(service::load_for(&roots, Some(ga.as_str()), NOW).unwrap().lists.contains_key("lb"), "merged into its own file");
+    let _ = std::fs::remove_dir_all(base);
+}
+
+/// A rename refused halfway: the run stops, the owner stays the old
+/// account, and the next run finishes the move (agy implementation audit #3).
+#[test]
+fn a_drive_move_that_fails_stops_and_finishes_later() {
+    let base = std::env::temp_dir().join(format!("glasslet-gtasks-move-fail-{}", glasslet_shell::id::new()));
+    let p = glasslet_drive::Paths::under(base.clone());
+    let roots = crate::service::roots(&p).unwrap();
+    std::fs::create_dir_all(&roots.todo).unwrap();
+    let mut pa = Pairs::default();
+    pa.lists.insert("la".into(), "GA".into());
+    let mut pb = Pairs::default();
+    pb.lists.insert("lb".into(), "GB".into());
+    service::write_for(&roots, None, &pa).unwrap();
+    service::write_for(&roots, Some("gb"), &pb).unwrap();
+    let ga = glasslet_drive::account::id_of("a@x");
+    let st = crate::service::state_dir(&p);
+    GState { account: "a@x".into(), ..GState::default() }.save(&st).unwrap();
+    std::fs::create_dir_all(&p.config_root).unwrap();
+    glasslet_drive::Config::update(&p, |c| c.accounts.push(glasslet_drive::account::Account { id: ga.clone(), email: "a@x".into(), keys: vec![], tasks: true })).unwrap();
+    // A folder where A's pairs file must go: the last rename is refused.
+    let blocker = service::file_for(&roots, Some(ga.as_str()));
+    std::fs::create_dir_all(blocker.join("x")).unwrap();
+    assert!(service::follow_drive(&p, "gb").is_err());
+    let owner = p.state_root.join("todo/gtasks/drive-owner");
+    assert!(!owner.exists(), "the owner is not B while the move is half done");
+    assert!(!service::file_for(&roots, Some("gb")).exists(), "B's pairs are already the main file");
+    // The next run (the folder gone) finishes it.
+    std::fs::remove_dir_all(&blocker).unwrap();
+    service::follow_drive(&p, "gb").unwrap();
+    assert_eq!(std::fs::read_to_string(&owner).unwrap().trim(), "gb");
+    assert_eq!(service::load_for(&roots, None, NOW).unwrap().lists["lb"], "GB");
+    assert_eq!(service::load_for(&roots, Some(ga.as_str()), NOW).unwrap().lists["la"], "GA");
+    assert_eq!(GState::load(&st.join("gtasks").join(&ga)).account, "a@x");
+    assert!(!p.state_root.join("todo/gtasks/drive-moving").exists());
+    // Once more: nothing moves back.
+    service::follow_drive(&p, "gb").unwrap();
+    assert_eq!(service::load_for(&roots, None, NOW).unwrap().lists["lb"], "GB");
     let _ = std::fs::remove_dir_all(base);
 }

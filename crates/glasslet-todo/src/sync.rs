@@ -24,12 +24,13 @@ const MAX_WAIT: i64 = 30 * 60_000;
 /// A focus syncs when the last try is at least this old (TODO-SYNC-DESIGN §14).
 const FOCUS_GAP: i64 = 30_000;
 
-#[allow(clippy::large_enum_variant)]
 enum Msg {
-    Synced { manual: bool, out: Result<(Report, Option<glasslet_todo_sync::gtasks::Report>), String> },
-    /// Google Tasks access asked for and the mirror turned on.
-    /// The Google Tasks mirror turned on (`Some`: another account's than the Drive account's).
+    Synced { manual: bool, out: Box<Result<(Report, Option<glasslet_todo_sync::gtasks::Report>), String>> },
+    /// Google Tasks access asked for and the mirror turned on (`Some`:
+    /// another account's than the Drive account's).
     TasksOn(Option<String>, Result<(), String>),
+    /// A mirror switched on or off on a thread (it waits for the sync lock).
+    Switched(Result<(), String>),
 }
 
 #[derive(Default)]
@@ -56,6 +57,10 @@ pub struct Sync {
     /// Asking Google for Tasks access in the browser (the Suite's own
     /// sign-in is the shared panel's: `settings_sync.panel`).
     pub signing_in: bool,
+    /// A Google Tasks mirror being switched: its row (`""` the Drive
+    /// account's, else the account id) and the state it goes to, shown
+    /// at once while the thread waits for the sync lock.
+    pub switching: Option<(String, bool)>,
     /// Set to stop waiting for the browser.
     cancel: Option<std::sync::Arc<std::sync::atomic::AtomicBool>>,
     /// Losing values kept by merges so far.
@@ -212,6 +217,7 @@ pub fn tick(app: &Shared) {
             Some(Err(TryRecvError::Disconnected)) => {
                 a.sync.rx = None;
                 a.sync.signing_in = false;
+                a.sync.switching = None;
                 a.sync.error = t("the sync stopped").to_string();
                 back_off(&mut a.sync);
                 None
@@ -361,7 +367,7 @@ pub fn start(app: &Shared, manual: bool, allow_deletes: bool, join_account: bool
     let (tx, rx) = channel();
     std::thread::spawn(move || {
         let out = service::sync_all(&paths, allow_deletes, join_account);
-        let _ = tx.send(Msg::Synced { manual, out });
+        let _ = tx.send(Msg::Synced { manual, out: Box::new(out) });
     });
     app.borrow_mut().sync.rx = Some(rx);
     show(app);
@@ -372,10 +378,10 @@ fn finished(app: &Shared, m: Msg) {
     match m {
         Msg::Synced { manual, out } => {
             // A write here the sync did not make (it wrote nothing) is sent next.
-            let wrote = matches!(&out, Ok((r, _)) if r.changed);
+            let wrote = matches!(&*out, Ok((r, _)) if r.changed);
             let before = stamps(app);
             let mut a = app.borrow_mut();
-            match out {
+            match *out {
                 Ok((r, m)) => {
                     if let Some(m) = &m {
                         gtasks_finished(&mut a, m, manual);
@@ -475,6 +481,25 @@ fn finished(app: &Shared, m: Msg) {
                 a.sync.dirty_at = Some(now_ms());
             }
             a.sync.seen = Some(st);
+        }
+        Msg::Switched(r) => {
+            let mut a = app.borrow_mut();
+            let Some((who, on)) = a.sync.switching.take() else { return };
+            match r {
+                Ok(()) => {
+                    if who.is_empty() {
+                        a.sync.gtasks = on;
+                        a.sync.gtasks_note.clear();
+                    }
+                    if on {
+                        a.sync.next = 0;
+                    }
+                }
+                Err(e) => {
+                    let msg = tf("Could not change it: {}", &[&e]);
+                    a.toast(&msg, 1, "");
+                }
+            }
         }
         Msg::TasksOn(who, r) => {
             let mut a = app.borrow_mut();
@@ -580,6 +605,15 @@ pub fn gtasks_summary(s: &Sync) -> String {
     }
 }
 
+/// A mirror's switch as its row shows it: the state it goes to while
+/// switching (`who`: `""` the Drive account's mirror, else the account id).
+pub fn switch_shown(s: &Sync, who: &str, on: bool) -> bool {
+    match &s.switching {
+        Some((w, to)) if w == who => *to,
+        _ => on,
+    }
+}
+
 /// "Also show in Google Tasks" on or off. On asks Google for Tasks access
 /// first (the browser) when the sign-in has none.
 pub fn toggle_gtasks(app: &Shared) {
@@ -620,20 +654,25 @@ pub fn toggle_gtasks(app: &Shared) {
         refresh_settings(app);
         return;
     }
-    match gtasks::set_on(&paths, on, &[]) {
-        Ok(()) => {
-            let mut a = app.borrow_mut();
-            a.sync.gtasks = on;
-            a.sync.gtasks_note.clear();
-            if on {
-                a.sync.next = 0;
-            }
-        }
-        Err(e) => {
-            let msg = tf("Could not change it: {}", &[&e]);
-            app.borrow_mut().toast(&msg, 1, "");
-        }
+    switch(app, busy, String::new(), on, move || gtasks::set_on(&paths, on, &[]));
+}
+
+/// Switches a mirror on a thread: the switch takes the sync lock, which a
+/// run may hold for a while (agy implementation audit #10). The row shows
+/// `on` at once and goes back if the switch fails.
+fn switch(app: &Shared, busy: bool, who: String, on: bool, f: impl FnOnce() -> Result<(), String> + Send + 'static) {
+    if busy {
+        app.borrow_mut().toast(t("Already syncing"), 0, "");
+        return;
     }
+    let (tx, rx) = channel();
+    std::thread::spawn(move || {
+        let _ = tx.send(Msg::Switched(f()));
+    });
+    let mut a = app.borrow_mut();
+    a.sync.switching = Some((who, on));
+    a.sync.rx = Some(rx);
+    drop(a);
     show(app);
     refresh_settings(app);
 }
@@ -681,19 +720,8 @@ pub fn toggle_gtasks_for(app: &Shared, id: &str) {
         refresh_settings(app);
         return;
     }
-    match gtasks::set_on_for(&paths, id, on) {
-        Ok(()) => {
-            if on {
-                app.borrow_mut().sync.next = 0;
-            }
-        }
-        Err(e) => {
-            let msg = tf("Could not change it: {}", &[&e]);
-            app.borrow_mut().toast(&msg, 1, "");
-        }
-    }
-    show(app);
-    refresh_settings(app);
+    let id = id.to_string();
+    switch(app, busy, id.clone(), on, move || gtasks::set_on_for(&paths, &id, on));
 }
 
 /// A safety question answered yes.

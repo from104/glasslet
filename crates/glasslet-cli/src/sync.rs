@@ -241,7 +241,8 @@ pub fn google(args: &[String], opts: &GlobalOpts) -> CliResult<()> {
             })
             .map_err(CliError::err)?;
             let note = if r.was_drive { " (it was the Drive account: Drive sync is off until another is chosen)" } else { "" };
-            print_out(opts, &json!({"v": 1, "removed": a.id, "email": r.email, "was_drive": r.was_drive}), &format!("{} removed from this PC{note}", r.email));
+            let kept = if r.kept.is_empty() { String::new() } else { format!("; the keychain kept its sign-in: {}", r.kept.join("; ")) };
+            print_out(opts, &json!({"v": 1, "removed": a.id, "email": r.email, "was_drive": r.was_drive, "keychain_kept": r.kept}), &format!("{} removed from this PC{note}{kept}", r.email));
         }
         other => return Err(CliError::usage(format!("google {other}? (glasslet-cli google --help)"))),
     }

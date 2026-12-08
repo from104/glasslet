@@ -106,6 +106,14 @@ mod file {
     }
 }
 
+/// A keychain tool's failure in words (its own message, never a secret:
+/// only deletes use it).
+#[cfg(not(windows))]
+fn failed(what: &str, out: &std::process::Output) -> String {
+    let e = String::from_utf8_lossy(&out.stderr).trim().to_string();
+    if e.is_empty() { format!("{what} failed ({})", out.status) } else { e }
+}
+
 #[cfg(not(windows))]
 fn run(cmd: &mut Command, input: Option<&str>) -> io::Result<std::process::Output> {
     let mut child = cmd.stdin(if input.is_some() { Stdio::piped() } else { Stdio::null() }).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().map_err(|e| {
@@ -141,8 +149,9 @@ mod imp {
     }
 
     pub fn delete(service: &str, key: &str) -> io::Result<()> {
-        run(Command::new("secret-tool").args(["clear", "service", service, "key", key]), None)?;
-        Ok(())
+        // clear exits 0 when nothing matched too; anything else is a failure.
+        let out = run(Command::new("secret-tool").args(["clear", "service", service, "key", key]), None)?;
+        if out.status.success() { Ok(()) } else { Err(err(failed("secret-tool clear", &out))) }
     }
 }
 
@@ -168,8 +177,9 @@ mod imp {
     }
 
     pub fn delete(service: &str, key: &str) -> io::Result<()> {
-        run(Command::new("security").args(["delete-generic-password", "-s", service, "-a", key]), None)?;
-        Ok(())
+        let out = run(Command::new("security").args(["delete-generic-password", "-s", service, "-a", key]), None)?;
+        // 44: no such item.
+        if out.status.success() || out.status.code() == Some(44) { Ok(()) } else { Err(err(failed("security delete-generic-password", &out))) }
     }
 }
 

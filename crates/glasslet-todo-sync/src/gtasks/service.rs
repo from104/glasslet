@@ -287,7 +287,9 @@ pub fn run_with_for(roots: &Roots, dir: &Path, acct: Option<&str>, api: &mut dyn
 /// tasks is off).
 pub fn run(p: &Paths, roots: &Roots, mut remote: Option<&mut (dyn Remote + '_)>, t: &dyn Transport, now: i64, allow_deletes: bool) -> Report {
     let c = Config::load(p);
-    follow_drive(p, &c.drive);
+    if let Err(e) = follow_drive(p, &c.drive) {
+        return Report { errors: vec![e], ..Report::default() };
+    }
     let others: Vec<(String, String)> = c.tasks_accounts().into_iter().filter(|a| a.id != c.drive).map(|a| (a.id.clone(), a.email.clone())).collect();
     let mut r = Report::default();
     // Every account's pairs first, those of the accounts about to run too:
@@ -316,13 +318,21 @@ fn owner_file(p: &Paths) -> PathBuf {
 
 /// Follows a Drive account switch made anywhere (Settings, the CLI, another
 /// app): the pairs move to their accounts before anything runs (agy design
-/// #4). Run inside the sync lock.
-pub fn follow_drive(p: &Paths, drive: &str) {
-    if drive.is_empty() {
-        return;
-    }
+/// #4). Run inside the sync lock. An error when a move could not finish:
+/// the run must stop, or the new account would mirror against the old
+/// one's pairs; the next run finishes the move (agy implementation audit #3).
+pub fn follow_drive(p: &Paths, drive: &str) -> Result<(), String> {
     if crate::service::roots(p).is_none() {
-        return;
+        return Ok(());
+    }
+    // A move a stop or an error left half done goes on first.
+    if let Some((old, new, done)) = Journal::read(p) {
+        move_drive(p, &old, &new, done)?;
+        set_owner(p, &new)?;
+        Journal::clear(p)?;
+    }
+    if drive.is_empty() {
+        return Ok(());
     }
     let f = owner_file(p);
     let mut was = std::fs::read_to_string(&f).unwrap_or_default().trim().to_string();
@@ -335,19 +345,54 @@ pub fn follow_drive(p: &Paths, drive: &str) {
         }
     }
     if was == drive {
-        let _ = std::fs::create_dir_all(f.parent().unwrap_or(&f));
-        let _ = glasslet_shell::paths::write_atomic(&f, drive);
-        return;
+        return if f.exists() { Ok(()) } else { set_owner(p, drive) };
     }
     // Only to an account that still mirrors its lists: the pairs of one
     // signed out, or with its mirror off, would hide those lists from the
     // new Drive account for good; left in place, the new account's first
     // run starts over as before.
     if !was.is_empty() && Config::load(p).account(&was).is_some_and(|a| a.tasks) {
-        move_drive(p, &was, drive);
+        Journal::write(p, &was, drive, 0)?;
+        move_drive(p, &was, drive, 0)?;
     }
-    let _ = std::fs::create_dir_all(f.parent().unwrap_or(&f));
-    let _ = glasslet_shell::paths::write_atomic(&f, drive);
+    set_owner(p, drive)?;
+    Journal::clear(p)
+}
+
+fn set_owner(p: &Paths, drive: &str) -> Result<(), String> {
+    let f = owner_file(p);
+    std::fs::create_dir_all(f.parent().unwrap_or(&f)).map_err(|e| format!("Google Tasks: {e}"))?;
+    glasslet_shell::paths::write_atomic(&f, drive).map_err(|e| format!("Google Tasks: {e}"))
+}
+
+/// A Drive move in progress: its accounts and the steps done
+/// (`<state>/todo/gtasks/drive-moving`).
+struct Journal;
+
+impl Journal {
+    fn file(p: &Paths) -> PathBuf {
+        state_dir(p).join("gtasks").join("drive-moving")
+    }
+
+    fn read(p: &Paths) -> Option<(String, String, usize)> {
+        let t = std::fs::read_to_string(Self::file(p)).ok()?;
+        let mut l = t.lines();
+        let (old, new, done) = (l.next()?.to_string(), l.next()?.to_string(), l.next()?.parse().ok()?);
+        Some((old, new, done))
+    }
+
+    fn write(p: &Paths, old: &str, new: &str, done: usize) -> Result<(), String> {
+        let f = Self::file(p);
+        std::fs::create_dir_all(f.parent().unwrap_or(&f)).map_err(|e| format!("Google Tasks: {e}"))?;
+        glasslet_shell::paths::write_atomic(&f, &format!("{old}\n{new}\n{done}\n")).map_err(|e| format!("Google Tasks: {e}"))
+    }
+
+    fn clear(p: &Paths) -> Result<(), String> {
+        match std::fs::remove_file(Self::file(p)) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(format!("Google Tasks: {e}")),
+            _ => Ok(()),
+        }
+    }
 }
 
 /// One account's run (`None`: the Drive account's).
@@ -470,53 +515,83 @@ pub(super) fn set_off_for(p: &Paths, acct: Option<&str>, note: &str) -> Result<(
     st.save(&dir).map_err(|e| e.to_string())
 }
 
+/// One step of a Drive move.
+enum Step {
+    Dir(PathBuf),
+    /// A rename; a source not there is a step done before (or nothing to move).
+    Mv(PathBuf, PathBuf),
+    /// Removes a folder and what is in it (gone already is fine).
+    Clear(PathBuf),
+    /// Removes an empty folder; a folder still in use stays.
+    Tidy(PathBuf),
+}
+
 /// The Drive account moved from `old` to `new` ("" none): each account's
 /// pairs file and mirror state follow it (`gtasks.json` is always the
 /// Drive account's), so neither starts over (agy design #4). The caller
-/// holds the sync lock; `follow_drive` calls it.
-fn move_drive(p: &Paths, old: &str, new: &str) {
-    let Some(roots) = crate::service::roots(p) else { return };
-    let swap = |a: &Path, b: &Path| {
-        let tmp = a.with_extension("moving");
-        let _ = std::fs::rename(a, &tmp);
-        let _ = std::fs::rename(b, a);
-        let _ = std::fs::rename(&tmp, b);
-    };
+/// holds the sync lock; `follow_drive` calls it. Steps from `from` on run,
+/// each recorded in the journal when done, so one that fails (a rename
+/// refused) stops the move and the next run goes on from there.
+fn move_drive(p: &Paths, old: &str, new: &str, from: usize) -> Result<(), String> {
+    let Some(roots) = crate::service::roots(p) else { return Ok(()) };
+    for (i, step) in drive_steps(p, &roots, old, new).into_iter().enumerate().skip(from) {
+        let r = match &step {
+            Step::Dir(d) => std::fs::create_dir_all(d),
+            Step::Mv(a, b) => match std::fs::rename(a, b) {
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound && !a.exists() => Ok(()),
+                r => r,
+            },
+            Step::Clear(d) => match std::fs::remove_dir_all(d) {
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+                r => r,
+            },
+            Step::Tidy(d) => {
+                let _ = std::fs::remove_dir(d);
+                Ok(())
+            }
+        };
+        r.map_err(|e| format!("Google Tasks: could not move the pairs to the new Drive account ({e}); trying again at the next sync"))?;
+        Journal::write(p, old, new, i + 1)?;
+    }
+    Ok(())
+}
+
+/// The steps of a Drive move, always the same for the same accounts (the
+/// journal counts them).
+fn drive_steps(p: &Paths, roots: &Roots, old: &str, new: &str) -> Vec<Step> {
+    let mut v = Vec::new();
     let tmp_dir = state_dir(p).join("gtasks").join(".moving");
     let file = state_dir(p).join(super::gstate::FILE);
     if !old.is_empty() {
-        // The old Drive account's: to its own place.
-        let _ = std::fs::create_dir_all(&tmp_dir);
-        let _ = std::fs::rename(&file, tmp_dir.join(super::gstate::FILE));
+        // The old Drive account's state: to its own place.
+        v.push(Step::Dir(tmp_dir.clone()));
+        v.push(Step::Mv(file.clone(), tmp_dir.join(super::gstate::FILE)));
     }
     if !new.is_empty() {
-        let _ = std::fs::rename(state_dir_for(p, Some(new)).join(super::gstate::FILE), &file);
-        let _ = std::fs::remove_dir(state_dir_for(p, Some(new)));
+        v.push(Step::Mv(state_dir_for(p, Some(new)).join(super::gstate::FILE), file.clone()));
+        v.push(Step::Tidy(state_dir_for(p, Some(new))));
     }
     if !old.is_empty() {
         let to = state_dir_for(p, Some(old));
-        let _ = std::fs::remove_dir_all(&to);
-        let _ = std::fs::rename(&tmp_dir, &to);
+        v.push(Step::Clear(to.clone()));
+        v.push(Step::Mv(tmp_dir, to));
     }
-    let main = file_for(&roots, None);
+    let main = file_for(roots, None);
+    let moving = main.with_extension("moving");
     match (old.is_empty(), new.is_empty()) {
         (false, false) => {
-            let n = file_for(&roots, Some(new));
-            if n.exists() {
-                swap(&main, &n);
-                let _ = std::fs::rename(&n, file_for(&roots, Some(old)));
-            } else {
-                let _ = std::fs::rename(&main, file_for(&roots, Some(old)));
-            }
+            // Swap: the new account's pairs become the main file, the old
+            // main file the old account's.
+            let n = file_for(roots, Some(new));
+            v.push(Step::Mv(main.clone(), moving.clone()));
+            v.push(Step::Mv(n, main));
+            v.push(Step::Mv(moving, file_for(roots, Some(old))));
         }
-        (false, true) => {
-            let _ = std::fs::rename(&main, file_for(&roots, Some(old)));
-        }
-        (true, false) => {
-            let _ = std::fs::rename(file_for(&roots, Some(new)), &main);
-        }
+        (false, true) => v.push(Step::Mv(main, file_for(roots, Some(old)))),
+        (true, false) => v.push(Step::Mv(file_for(roots, Some(new)), main)),
         (true, true) => {}
     }
+    v
 }
 
 /// Signs in again with Google Tasks access added (opens the browser).
@@ -547,8 +622,11 @@ pub fn has_scope(p: &Paths) -> bool {
 /// Turns the mirror on (`only`: these Glasslet lists; empty = all) or off.
 /// Off leaves Google Tasks and `gtasks.json` as they are, so turning it
 /// on again never makes items twice. The Drive sync of tasks is left as it
-/// is: the mirror also runs without it (S9).
+/// is: the mirror also runs without it (S9). Takes the sync lock, so a run
+/// never saves its state over this (agy implementation audit #10): it may
+/// wait, so not on a UI thread.
 pub fn set_on(p: &Paths, on: bool, only: &[String]) -> Result<(), String> {
+    let _lock = account::lock(p)?;
     Config::update(p, |c| {
         if on {
             if !c.google {
@@ -573,8 +651,10 @@ pub fn set_on(p: &Paths, on: bool, only: &[String]) -> Result<(), String> {
 
 /// Turns the mirror of an account that is not the Drive account on or off
 /// (GOOGLE-ACCOUNTS-DESIGN §6). Its lists are its own Google lists; off
-/// leaves Google Tasks and its pairs as they are.
+/// leaves Google Tasks and its pairs as they are. Takes the sync lock, as
+/// [`set_on`] does.
 pub fn set_on_for(p: &Paths, id: &str, on: bool) -> Result<(), String> {
+    let _lock = account::lock(p)?;
     Config::update(p, |c| {
         if c.drive == id {
             return Err("that is the Drive account (its mirror is the main one)".to_string());

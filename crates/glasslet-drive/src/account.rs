@@ -345,7 +345,8 @@ pub fn status(p: &Paths) -> Status {
 pub trait Vault {
     fn get(&self, key: &str) -> Result<Option<String>, String>;
     fn set(&self, key: &str, secret: &str) -> Result<(), String>;
-    fn delete(&self, key: &str);
+    /// Gone already is no failure.
+    fn delete(&self, key: &str) -> Result<(), String>;
 }
 
 /// The keychain (`glasslet` service; Memo's older entry read once).
@@ -369,11 +370,12 @@ impl Vault for Keychain {
     fn set(&self, key: &str, secret: &str) -> Result<(), String> {
         glasslet_shell::secrets::set(SECRET_SERVICE, key, secret).map_err(|e| format!("keychain: {e}"))
     }
-    fn delete(&self, key: &str) {
-        let _ = glasslet_shell::secrets::delete(SECRET_SERVICE, key);
+    fn delete(&self, key: &str) -> Result<(), String> {
+        glasslet_shell::secrets::delete(SECRET_SERVICE, key).map_err(|e| format!("keychain: {e}"))?;
         if key == SECRET_KEY {
-            let _ = glasslet_shell::secrets::delete(OLD_SERVICE, OLD_KEY);
+            glasslet_shell::secrets::delete(OLD_SERVICE, OLD_KEY).map_err(|e| format!("keychain: {e}"))?;
         }
+        Ok(())
     }
 }
 
@@ -496,7 +498,6 @@ pub fn record(p: &Paths, v: &dyn Vault, who: &For, came: &Came) -> Result<Signed
         // design #1: never lose a scope to a narrower consent).
         let covered = |k: &Key| k.scopes.iter().all(|s| came.scopes.contains(s));
         let (old, kept): (Vec<Key>, Vec<Key>) = c.account(&id).map(|a| a.keys.iter().filter(|k| k.k != key).cloned().partition(covered)).unwrap_or_default();
-        let old: Vec<String> = old.into_iter().map(|k| k.k).collect();
         let mut keys = vec![Key { k: key.clone(), scopes: came.scopes.clone() }];
         keys.extend(kept);
         match c.account_mut(&id) {
@@ -513,8 +514,16 @@ pub fn record(p: &Paths, v: &dyn Vault, who: &For, came: &Came) -> Result<Signed
         (Signed { drive: c.drive == id, id: id.clone(), email: email.clone(), added, other }, old)
     })?;
     // The account's older tokens are in the new one (`include_granted_scopes`).
-    for k in old {
-        v.delete(&k);
+    // One the keychain keeps goes back in the row (after the new key), so
+    // removing the account deletes it later; never a token no row knows of
+    // (agy implementation audit #8).
+    let stuck: Vec<Key> = old.into_iter().filter(|k| v.delete(&k.k).is_err()).collect();
+    if !stuck.is_empty() {
+        Config::update(p, |c| {
+            if let Some(a) = c.account_mut(&signed.id) {
+                a.keys.extend(stuck);
+            }
+        })?;
     }
     Ok(signed)
 }
@@ -604,6 +613,9 @@ pub struct Removed {
     /// It was the Drive account: Drive sync is off now and each part's
     /// state is the caller's to forget.
     pub was_drive: bool,
+    /// Keychain entries that could not be deleted after the row went
+    /// (their errors; normally none).
+    pub kept: Vec<String>,
 }
 
 /// Removes an account from this PC: its keychain entries and its row
@@ -628,8 +640,10 @@ pub fn remove_with(p: &Paths, v: &dyn Vault, id: &str) -> Result<Removed, String
     // again, never a token no row knows of (agy implementation audit #8).
     let c = Config::load(p);
     let a = c.account(id).ok_or_else(|| format!("no Google account {id} on this PC"))?;
+    // One the keychain keeps stops it here, the row still there to try
+    // again (agy implementation audit #8).
     for k in &a.keys {
-        v.delete(&k.k);
+        v.delete(&k.k)?;
     }
     let (r, keys) = Config::update(p, |c| {
         let Some(a) = c.account(id).cloned() else { return Err(format!("no Google account {id} on this PC")) };
@@ -640,11 +654,15 @@ pub fn remove_with(p: &Paths, v: &dyn Vault, id: &str) -> Result<Removed, String
             // The mirror is the sign-in's: it never outlives it (agy 2차 #5a).
             c.gtasks = false;
         }
-        Ok((Removed { email: a.email.clone(), was_drive }, a.keys))
+        Ok((Removed { email: a.email.clone(), was_drive, kept: Vec::new() }, a.keys))
     })??;
-    // A key a sign-in added meanwhile.
+    // A key a sign-in added meanwhile: the row is gone, so one the
+    // keychain keeps is told (Removed::kept).
+    let mut r = r;
     for k in keys.iter().filter(|k| !a.keys.contains(k)) {
-        v.delete(&k.k);
+        if let Err(e) = v.delete(&k.k) {
+            r.kept.push(e);
+        }
     }
     Ok(r)
 }
@@ -881,8 +899,12 @@ mod tests {
             self.0.borrow_mut().insert(key.into(), secret.into());
             Ok(())
         }
-        fn delete(&self, key: &str) {
+        fn delete(&self, key: &str) -> Result<(), String> {
+            if key.ends_with("-stuck") {
+                return Err("keychain: locked".into());
+            }
             self.0.borrow_mut().remove(key);
+            Ok(())
         }
     }
 
@@ -1006,6 +1028,19 @@ mod tests {
     }
 
     #[test]
+    fn an_older_token_the_keychain_keeps_stays_in_its_row() {
+        let p = scratch("stuck");
+        let v = Mem::default();
+        let a = record(&p, &v, &For::Drive, &came("a@x.com", "ra", &[SCOPE_APPDATA])).unwrap();
+        Config::update(&p, |c| c.account_mut(&a.id).unwrap().keys.push(Key { k: "google-a-stuck".into(), scopes: vec![SCOPE_APPDATA.into()] })).unwrap();
+        record(&p, &v, &For::Account(a.id.clone()), &came("a@x.com", "ra2", &[SCOPE_APPDATA, SCOPE_TASKS])).unwrap();
+        let keys: Vec<String> = Config::load(&p).account(&a.id).unwrap().keys.iter().map(|k| k.k.clone()).collect();
+        assert_eq!(keys.len(), 2, "the new key and the one not deleted: {keys:?}");
+        assert_eq!(keys[1], "google-a-stuck");
+        let _ = std::fs::remove_dir_all(&p.config_root);
+    }
+
+    #[test]
     fn removing_and_switching_the_drive_account() {
         let p = scratch("rm");
         let v = Mem::default();
@@ -1033,6 +1068,10 @@ mod tests {
         assert!(!c.google && c.drive.is_empty() && c.accounts.len() == 1);
         assert_eq!(v.get(&format!("google-{}", b.id)).unwrap(), None);
         assert!(remove_with(&p, &v, "nobody").is_err());
+        // A token the keychain will not delete: the row stays to try again.
+        Config::update(&p, |c| c.account_mut(&a.id).unwrap().keys.push(Key { k: "google-a-stuck".into(), scopes: vec![] })).unwrap();
+        assert!(remove_with(&p, &v, &a.id).unwrap_err().contains("locked"));
+        assert!(Config::load(&p).account(&a.id).is_some());
         let _ = std::fs::remove_dir_all(&p.config_root);
     }
 

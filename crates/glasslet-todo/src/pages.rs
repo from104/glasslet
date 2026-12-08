@@ -123,7 +123,7 @@ pub fn settings_rows(app: &Shared) {
     }
     if sy.google {
         // The Google Tasks mirror (§12, §13): what shows there and what stays here.
-        rows.push(srow("sync-gtasks", "Also show in Google Tasks", 1, sy.gtasks || sy.signing_in, ""));
+        rows.push(srow("sync-gtasks", "Also show in Google Tasks", 1, crate::sync::switch_shown(sy, "", sy.gtasks) || sy.signing_in, ""));
         rows.push(srow("sync-gtasks-shown", "Shown in Google Tasks, Calendar, Gmail", 5, false, t("titles, notes, dates, done, subtasks, order")));
         rows.push(srow("sync-gtasks-stays", "Only here", 5, false, t("tags, stars, repeat rules, reminders, due times")));
         if sy.gtasks || !sy.gtasks_note.is_empty() {
@@ -134,7 +134,7 @@ pub fn settings_rows(app: &Shared) {
     for o in crate::sync::others(sy) {
         let label = tf("Google Tasks of {}", &[&o.email]);
         let note = if !o.last_error.is_empty() { o.last_error.clone() } else if o.on { String::new() } else { o.off_note.clone() };
-        rows.push(srow(&format!("gtasks-acct:{}", o.id), &label, 1, o.on, &note));
+        rows.push(srow(&format!("gtasks-acct:{}", o.id), &label, 1, crate::sync::switch_shown(sy, &o.id, o.on), &note));
     }
     rows.extend(ss.tail(lang).into_iter().map(sync_row));
     // Kept values stay reachable after signing out.

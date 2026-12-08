@@ -626,7 +626,7 @@ pub fn has_scope(p: &Paths) -> bool {
 /// never saves its state over this (agy implementation audit #10): it may
 /// wait, so not on a UI thread.
 pub fn set_on(p: &Paths, on: bool, only: &[String]) -> Result<(), String> {
-    let _lock = account::lock(p)?;
+    let _lock = account::lock_for_change(p)?;
     Config::update(p, |c| {
         if on {
             if !c.google {
@@ -654,7 +654,7 @@ pub fn set_on(p: &Paths, on: bool, only: &[String]) -> Result<(), String> {
 /// leaves Google Tasks and its pairs as they are. Takes the sync lock, as
 /// [`set_on`] does.
 pub fn set_on_for(p: &Paths, id: &str, on: bool) -> Result<(), String> {
-    let _lock = account::lock(p)?;
+    let _lock = account::lock_for_change(p)?;
     Config::update(p, |c| {
         if c.drive == id {
             return Err("that is the Drive account (its mirror is the main one)".to_string());

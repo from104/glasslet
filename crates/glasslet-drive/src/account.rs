@@ -732,9 +732,18 @@ pub fn sign_out(p: &Paths, then: &dyn Fn(&Paths)) -> Result<(), String> {
 /// The Suite's sync lock: one sync run at a time on this PC (every part,
 /// the app and the CLI). Kept fresh while held. Never taken by a save.
 pub fn lock(p: &Paths) -> Result<glasslet_shell::paths::DirLock, String> {
+    lock_or(p, "another sync is running; trying again soon")
+}
+
+/// [`lock`] for a change a person asked for, which is not tried again.
+pub fn lock_for_change(p: &Paths) -> Result<glasslet_shell::paths::DirLock, String> {
+    lock_or(p, "a sync is running; try again when it ends")
+}
+
+fn lock_or(p: &Paths, busy: &str) -> Result<glasslet_shell::paths::DirLock, String> {
     glasslet_shell::paths::DirLock::try_acquire_for(&p.state_root.join("sync"), std::time::Duration::from_secs(10))
         .map_err(|e| e.to_string())?
-        .ok_or_else(|| "another sync is running; trying again soon".to_string())
+        .ok_or_else(|| busy.to_string())
         .map(glasslet_shell::paths::DirLock::keep_fresh)
 }
 

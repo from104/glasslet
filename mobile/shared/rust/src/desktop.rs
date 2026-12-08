@@ -64,8 +64,10 @@ pub mod native {
 
 pub mod drag {
     /// Moving or resizing a window by its glass: nothing moves on a phone.
+    /// `{}`, not a unit struct: the desktop Mover has fields, so shared code
+    /// can only write `Mover::default()`, and this stand-in takes the same.
     #[derive(Default)]
-    pub struct Mover;
+    pub struct Mover {}
 
     impl Mover {
         pub fn move_by(&self, _window: &slint::Window, _dx: f32, _dy: f32, _first: bool) {}

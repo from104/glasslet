@@ -77,12 +77,15 @@ pub fn next_reminders(store: &glasslet_day_core::store::Store, after: i64, max: 
     glasslet_day_core::reminders::upcoming(store, after, 8, max)
 }
 
+/// The last hand-over of reminders: (file time, when, next due).
+type Seen = (Option<std::time::SystemTime>, i64, Option<i64>);
+
 /// Whether the phone's list must be built again: never built, a forced
 /// look (a write, a time-zone change, the app leaving), Day's reminders file
 /// changed, the soonest reminder handed over is due (the next occurrence
 /// must follow it), or an hour passed.
 #[cfg_attr(not(target_os = "android"), allow(dead_code))]
-fn reminders_stale(seen: Option<(Option<std::time::SystemTime>, i64, Option<i64>)>, stamp: Option<std::time::SystemTime>, now: i64, force: bool) -> bool {
+fn reminders_stale(seen: Option<Seen>, stamp: Option<std::time::SystemTime>, now: i64, force: bool) -> bool {
     let Some((s, at, due)) = seen else { return true };
     force || s != stamp || now - at >= 3_600_000 || due.is_some_and(|d| now >= d)
 }
@@ -98,7 +101,7 @@ pub fn reminders_beat(store: &glasslet_day_core::store::Store, now: i64, force: 
         use glasslet_mobile_shell::reminders::{GRACE_MS, MAX, Reminder, schedule};
         use std::sync::Mutex;
         // Per process; a new activity (re-entry) hands them over again, which is harmless.
-        static SEEN: Mutex<Option<(Option<std::time::SystemTime>, i64, Option<i64>)>> = Mutex::new(None);
+        static SEEN: Mutex<Option<Seen>> = Mutex::new(None);
         let file = glasslet_shell::reminders::file(&store.roots().reminders, "day");
         let stamp = std::fs::metadata(&file).and_then(|m| m.modified()).ok();
         let mut seen = SEEN.lock().unwrap_or_else(|e| e.into_inner());
@@ -116,7 +119,7 @@ pub fn reminders_beat(store: &glasslet_day_core::store::Store, now: i64, force: 
             .collect();
         let due = list.iter().map(|r| r.at_ms).filter(|at| *at > now).min();
         // Not handed over: the next beat tries again.
-        if schedule("day", &crate::i18n::t("Event reminders"), &list, None) {
+        if schedule("day", crate::i18n::t("Event reminders"), &list, None) {
             *seen = Some((stamp, now, due));
         }
     }

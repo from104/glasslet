@@ -64,8 +64,10 @@ mod android {
         java::open_url(url);
     }
 
+    /// `{}`, not a unit struct: the desktop Clipboard has a field, so shared
+    /// code writes `Clipboard::default()` for both.
     #[derive(Default)]
-    pub struct Clipboard;
+    pub struct Clipboard {}
 
     impl Clipboard {
         pub fn set(&mut self, text: &str) -> bool {

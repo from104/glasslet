@@ -470,12 +470,11 @@ fn install_msi(file: &Path, memo_state: Option<&Path>) -> Result<(), String> {
     // Memo leaves through its inbox (it saves first); only when it runs, or
     // a left-over quit would close the next Memo that starts.
     let memo = memo_state.is_some_and(crate::instance::running);
-    if memo {
-        if let Some(d) = memo_state {
+    if memo
+        && let Some(d) = memo_state {
             let msg = serde_json::json!({ "v": 1, "cmd": "quit", "at": crate::time::now_ms() });
             let _ = crate::instance::send(d, &msg.to_string());
         }
-    }
     let calc = std::process::Command::new("tasklist")
         .args(["/FI", "IMAGENAME eq glasslet-calc.exe", "/NH"])
         .creation_flags(CREATE_NO_WINDOW)

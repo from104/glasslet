@@ -364,12 +364,16 @@ pub fn remember_geometry(app: &Shared) {
 #[cfg(target_os = "android")]
 static PHONE_FRESH: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
 
+/// The alarm list and the schedule entries it gives for the next week.
+#[cfg(target_os = "android")]
+type Week = (Vec<Alarm>, Vec<(i64, String)>);
+
 #[cfg(target_os = "android")]
 fn phone_alarms(app: &Shared, now: i64) {
     thread_local! {
         static SENT: RefCell<Option<Vec<(i64, String)>>> = const { RefCell::new(None) };
         // The alarms' next week, worked out again only when the schedule changes.
-        static WEEK: RefCell<(Vec<Alarm>, Vec<(i64, String)>)> = const { RefCell::new((Vec::new(), Vec::new())) };
+        static WEEK: RefCell<Week> = const { RefCell::new((Vec::new(), Vec::new())) };
     }
     // Opened from an alarm notice that the app does not ring (missed, or
     // too late): the notice goes, or it would sound on.

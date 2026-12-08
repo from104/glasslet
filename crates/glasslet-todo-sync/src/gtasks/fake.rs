@@ -73,6 +73,13 @@ impl FakeTasks {
         FakeTasks(Rc::new(RefCell::new(Server { clock: 1_796_000_000_000, page_size: 100, ..Server::default() })))
     }
 
+    /// Another account's server: its ids start at `n`, so two fakes never
+    /// share one (Google's ids are unique).
+    pub fn numbered_from(self, n: u64) -> FakeTasks {
+        self.0.borrow_mut().next = n;
+        self
+    }
+
     fn id(s: &mut Server, p: &str) -> String {
         s.next += 1;
         format!("{p}{:06}", s.next)

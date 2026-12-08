@@ -79,9 +79,10 @@ pub fn sign_in_until(p: &Paths, client_text: Option<&str>, open: &dyn Fn(&str), 
 /// Turns Drive sync off and forgets the sign-in on this PC (for every
 /// app: it is one sign-in). Nothing on Drive or in the data folder changes.
 pub fn sign_out(p: &Paths) -> Result<(), String> {
-    account::sign_out(&p.suite())?;
-    let _ = std::fs::remove_file(State::file(&p.state));
-    Ok(())
+    let state = State::file(&p.state);
+    account::sign_out(&p.suite(), &|_| {
+        let _ = std::fs::remove_file(&state);
+    })
 }
 
 /// Sync the data folder `root` with Drive now.

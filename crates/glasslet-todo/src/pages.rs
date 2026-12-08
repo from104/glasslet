@@ -115,7 +115,7 @@ pub fn settings_rows(app: &Shared) {
     let (lang, now) = (crate::i18n::lang(), crate::now_ms());
     let ss = &a.settings_sync;
     let w = |en| glasslet_settings_sync::panel::word(lang, en);
-    let sync_row = |r: glasslet_settings_sync::panel::Row| srow(r.id, &r.label, r.kind_code(), r.on, &r.value);
+    let sync_row = |r: glasslet_settings_sync::panel::Row| srow(&r.id, &r.label, r.kind_code(), r.on, &r.value);
     rows.extend(ss.head(lang, now, sy.auth).into_iter().map(sync_row));
     if ss.panel.available() || ss.panel.signed_in() {
         rows.push(srow("sync-tasks", &w("Sync tasks"), 1, sy.on, ""));
@@ -130,6 +130,12 @@ pub fn settings_rows(app: &Shared) {
             rows.push(srow("sync-gtasks-status", "Google Tasks", 5, false, &crate::sync::gtasks_summary(sy)));
         }
     }
+    // Other Google accounts' Tasks lists (docs/GOOGLE-ACCOUNTS-DESIGN.md §6).
+    for o in crate::sync::others(sy) {
+        let label = tf("Google Tasks of {}", &[&o.email]);
+        let note = if !o.last_error.is_empty() { o.last_error.clone() } else if o.on { String::new() } else { o.off_note.clone() };
+        rows.push(srow(&format!("gtasks-acct:{}", o.id), &label, 1, o.on, &note));
+    }
     rows.extend(ss.tail(lang).into_iter().map(sync_row));
     // Kept values stay reachable after signing out.
     if !crate::platform::MOBILE {
@@ -140,6 +146,9 @@ pub fn settings_rows(app: &Shared) {
 }
 
 pub fn setting(app: &Shared, id: &str) {
+    if glasslet_settings_sync::panel::is_account_row(id) {
+        return crate::sync::press(app, id);
+    }
     let (key, idx) = match id.split_once(':') {
         Some((k, i)) => (k, i.parse::<i32>().ok()),
         None => (id, None),
@@ -198,6 +207,13 @@ pub fn setting(app: &Shared, id: &str) {
             "sync-gtasks" => {
                 drop(a);
                 crate::sync::toggle_gtasks(app);
+                return;
+            }
+            "gtasks-acct" => {
+                drop(a);
+                if let Some(acct) = id.split_once(':').map(|x| x.1) {
+                    crate::sync::toggle_gtasks_for(app, acct);
+                }
                 return;
             }
             "sync-now" => {

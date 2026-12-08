@@ -32,6 +32,7 @@ Apps:
 
   memo                     memos: Google Drive sync, moving the data folder
   sync                     Google Drive: sign in, sync every app's part
+  google                   Google accounts: list, add, sign in again, remove, Drive
 
 Global options:
       --json               Machine-readable JSON output
@@ -93,6 +94,7 @@ fn main() {
         "todo" => todo::run(&args[1..], &opts),
         "memo" => memo::run(&args[1..], &opts),
         "sync" => sync::run(&args[1..], &opts),
+        "google" => sync::google(&args[1..], &opts),
         other => Err(CliError::usage(format!(
             "Unknown command '{other}' (try `glasslet-cli --help`)"
         ))),

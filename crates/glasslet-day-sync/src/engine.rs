@@ -372,7 +372,7 @@ mod tests {
     fn both_ways_and_conflicts() {
         let base = std::env::temp_dir().join(format!("glasslet-sync-{}", glasslet_shell::id::new()));
         let mut store = Store::load(Roots::under(&base));
-        let mut acc = Account { id: "a".into(), kind: crate::account::Kind::CalDav, name: "t".into(), url: String::new(), user: String::new(), calendars: vec![], on: true, ignored: vec![] };
+        let mut acc = Account { id: "a".into(), kind: crate::account::Kind::CalDav, name: "t".into(), url: String::new(), user: String::new(), calendars: vec![], on: true, ignored: vec![], email: String::new(), suite: String::new() };
         let mut state = State::default();
         let mut srv = Fake::default();
         srv.server_put("/cal/s1.ics", &ics("s1", "From server"));
@@ -421,7 +421,7 @@ mod tests {
     fn linked_twice_deletes_nothing() {
         let base = std::env::temp_dir().join(format!("glasslet-sync-{}", glasslet_shell::id::new()));
         let mut store = Store::load(Roots::under(&base));
-        let mk = |id: &str| Account { id: id.into(), kind: crate::account::Kind::CalDav, name: id.into(), url: String::new(), user: String::new(), calendars: vec![], on: true, ignored: vec![] };
+        let mk = |id: &str| Account { id: id.into(), kind: crate::account::Kind::CalDav, name: id.into(), url: String::new(), user: String::new(), calendars: vec![], on: true, ignored: vec![], email: String::new(), suite: String::new() };
         let (mut a1, mut a2) = (mk("a1"), mk("a2"));
         let (mut s1, mut s2) = (State::default(), State::default());
         let mut srv = Fake::default();

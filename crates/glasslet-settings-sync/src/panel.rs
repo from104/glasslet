@@ -1,28 +1,27 @@
-//! The "Google Drive sync" block of every app's settings page
-//! (SUITE-SYNC-DESIGN §8): the same rows, words and order in Calc, Clock,
-//! Day, Memo and Todo. UI-free: each app maps [`Row`] to its own row type
-//! and sends the pressed id back to [`Panel::press`].
+//! The "Google" block of every app's settings page (SUITE-SYNC-DESIGN §8,
+//! GOOGLE-ACCOUNTS-DESIGN §7): the same rows, words and order in Calc,
+//! Clock, Day, Memo and Todo. UI-free: each app maps [`Row`] to its own row
+//! type and sends the pressed id back to [`Panel::press`].
 //!
 //! The rule:
-//! - `sync-account` "Google account": the email, or "Sign in". Pressing it
-//!   signs in (the browser), cancels a sign-in in progress, or, when signed
-//!   in, asks "Press again to sign out" and signs out on a second press
-//!   within 5 s (the Suite's one sign-in: every app is signed out).
+//! - No account yet: `sync-account` "Google account — Sign in" (that first
+//!   account is the Drive account).
+//! - Else one row per account (`gacct:<id>`: its email and what it is used
+//!   for). Pressing it opens its actions under it: "Use for Drive sync"
+//!   (`gacct-drive:<id>`, a second press within 5 s when another account
+//!   is the Drive account, since this PC's data then joins that Drive),
+//!   "Sign in again" (`gacct-again:<id>`) and "Remove from this PC"
+//!   (`gacct-remove:<id>`, a second press). Then `gacct-add` "Add a Google
+//!   account" (Google's account chooser).
 //! - `sync-settings` "Sync settings and history": the Suite-wide `settings`
-//!   flag of `<config>/sync.json`. Turning it on signs in first when needed;
-//!   turning it off turns only that part off.
+//!   flag of `<config>/sync.json`. Turning it on signs in first when there
+//!   is no Drive account; turning it off turns only that part off.
 //! - `sync-status` "Last sync": the settings sync's state.
 //! - the app's own part rows (Memo: memos; Todo: tasks, Google Tasks).
-//! - `sync-now` "Sync now" while signed in.
-//!
-//! A sign-in from an app turns that app's own part on (its `after` hook);
-//! the other flags keep their saved values (a missing key: memos and
-//! settings on, tasks off). Without an OAuth client (none built in, none
-//! given) the block is one line, "Google sign-in is not available in this
-//! build".
+//! - `sync-now` "Sync now" while there is a Drive account.
 //!
 //! The UI thread only reads files (`sync.json`, the client file); the
-//! keychain is touched by the sign-in and sign-out thread only (§11).
+//! keychain is touched by the sign-in, removal and switch threads only (§11).
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -30,30 +29,31 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, TryRecvError, channel};
 use std::time::SystemTime;
 
-use glasslet_drive::account;
+use glasslet_drive::account::{self, Account, For, Removed, Signed};
 use glasslet_drive::{Config, Paths};
+use glasslet_google::drive::SCOPE_APPDATA;
 
 use crate::auto::Shown;
 
-/// How long "Press again to sign out" waits for the second press.
+/// How long a "press again" waits for the second press.
 pub const ARM_MS: i64 = 5_000;
 
-/// The sign-in itself (a fake in tests): paths, client text, extra scopes,
-/// open the browser, cancel.
-pub type SignIn = fn(&Paths, Option<&str>, &[&str], &dyn Fn(&str), &AtomicBool) -> Result<String, String>;
-/// The sign-out itself (a fake in tests).
-pub type SignOut = fn(&Paths) -> Result<(), String>;
+/// The sign-in itself (a fake in tests): paths, client text, for whom,
+/// extra scopes, open the browser, cancel.
+pub type SignIn = fn(&Paths, Option<&str>, &For, &[&str], &dyn Fn(&str), &AtomicBool) -> Result<Signed, String>;
+/// Removing an account (a fake in tests).
+pub type Remove = fn(&Paths, &str) -> Result<Removed, String>;
 
 /// What a press needs from the app.
 #[derive(Clone, Copy)]
 pub struct Ctx {
     /// Opens the browser (the app's `platform::open_url`).
     pub open: fn(&str),
-    /// Runs on the sign-in thread after a sign-in: turns the app's own part
-    /// on ([`settings_on`] for Calc, Clock and Day).
+    /// Runs on the sign-in thread after the first Drive sign-in: turns the
+    /// app's own part on ([`settings_on`] for Calc, Clock and Day).
     pub after: fn(&Paths),
-    /// The app's own sync lost the sign-in (Memo's, Todo's): the account
-    /// row offers signing in again.
+    /// The app's own sync lost the sign-in (Memo's, Todo's): the Drive
+    /// account's row offers signing in again.
     pub auth_lost: bool,
 }
 
@@ -62,11 +62,10 @@ pub fn settings_on(p: &Paths) {
     let _ = set_flag(p, |c| c.settings = true);
 }
 
-/// Changes sync.json (read again first: another app may have saved).
+/// Changes sync.json (read again first under its lock: another app may
+/// have saved).
 pub fn set_flag(p: &Paths, f: impl FnOnce(&mut Config)) -> Result<(), String> {
-    let mut c = Config::load(p);
-    f(&mut c);
-    c.save(p)
+    Config::update(p, f)
 }
 
 /// The kinds every app's settings page draws (glasslet-ui `SettingsPage`).
@@ -78,11 +77,15 @@ pub enum Kind {
     Choice = 2,
     Info = 5,
     Button = 6,
+    /// A Google account: email, its uses under it; `on` = open.
+    Account = 8,
+    /// An account's action; `on` = shown (grows open), value = a warning.
+    Action = 9,
 }
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Row {
-    pub id: &'static str,
+    pub id: String,
     pub label: String,
     pub kind: Kind,
     pub on: bool,
@@ -96,13 +99,18 @@ impl Row {
 }
 
 enum Done {
-    SignedIn(Result<String, String>),
-    SignedOut(Result<(), String>),
+    /// A sign-in; true when it made the first Drive account.
+    Signed(Result<Signed, String>, bool),
+    Removed(Result<Removed, String>),
+    /// The Drive account moved (its email).
+    Drive(Result<String, String>),
 }
 
 struct Job {
     rx: Receiver<Done>,
     cancel: Option<Arc<AtomicBool>>,
+    /// The row it started from (shows the waiting words).
+    row: String,
 }
 
 /// What a press did (for an app that wants a toast).
@@ -110,50 +118,68 @@ struct Job {
 pub enum Pressed {
     /// Not one of the shared ids.
     No,
-    /// The browser opened (or a sign-out started).
+    /// The browser opened (or a removal or switch started).
     Started,
     Cancelled,
-    /// Asks for a second press to sign out.
+    /// Asks for a second press.
     Armed,
-    /// A flag changed.
+    /// A flag changed, or an account opened or shut.
     Changed,
-    /// A sign-in or sign-out is already running.
+    /// A sign-in, removal or switch is already running.
     Busy,
     /// No OAuth client: nothing can start.
     NotAvailable,
     Failed(String),
 }
 
-/// The shared Google block's state: sync.json as last read, a sign-in or
-/// sign-out in flight, and its last word.
+/// The shared Google block's state: sync.json as last read, a job in
+/// flight, the open account, a waiting "press again", and the last word.
 pub struct Panel {
     paths: Option<Paths>,
     stamp: Option<Option<SystemTime>>,
     pub config: Config,
     client: bool,
     job: Option<Job>,
+    /// The row waiting for its second press, and until when.
+    armed: String,
     armed_until: i64,
-    /// The last sign-in or sign-out problem ("" none), shown in the status row.
+    /// The account whose actions are open ("" none).
+    open: String,
+    /// The last problem ("" none), shown in the status row.
     pub problem: String,
     /// Sign-ins that went well so far: an app's own sync that lost the
     /// sign-in starts again when this moves.
     pub sign_ins: u32,
-    /// What the last sign-in or sign-out did, for one toast ([`Panel::take_news`]).
+    /// What the last job did, for one toast ([`Panel::take_news`]).
     news: Option<Done>,
     sign_in: SignIn,
-    sign_out: SignOut,
+    remove: Remove,
 }
 
 impl Panel {
     pub fn new(paths: Option<Paths>) -> Panel {
-        let mut p = Panel { paths, stamp: None, config: Config::default(), client: false, job: None, armed_until: 0, problem: String::new(), sign_ins: 0, news: None, sign_in: account::sign_in_until, sign_out: sign_out_all };
+        let mut p = Panel {
+            paths,
+            stamp: None,
+            config: Config::default(),
+            client: false,
+            job: None,
+            armed: String::new(),
+            armed_until: 0,
+            open: String::new(),
+            problem: String::new(),
+            sign_ins: 0,
+            news: None,
+            sign_in: account::sign_in_for,
+            remove: remove_account,
+        };
         p.look();
         p
     }
 
-    /// With fakes for the sign-in and sign-out (tests).
-    pub fn with_fakes(paths: Option<Paths>, sign_in: SignIn, sign_out: SignOut) -> Panel {
-        Panel { sign_in, sign_out, ..Panel::new(paths) }
+    /// With fakes for the sign-in and the removal (tests).
+    pub fn with_fakes(paths: Option<Paths>, sign_in: SignIn, remove: Remove) -> Panel {
+        Panel { sign_in, remove, ..Panel::new(paths) }
     }
 
     pub fn paths(&self) -> Option<&Paths> {
@@ -171,16 +197,20 @@ impl Panel {
         let c = Config::load(p);
         self.client = client_text(p).is_some();
         let changed = c != self.config;
+        if c.account(&self.open).is_none() {
+            self.open.clear();
+        }
         self.config = c;
         changed
     }
 
-    /// Signed in (sync.json; the keychain is the sync thread's to check).
+    /// There is a Drive account (sync.json; the keychain is the sync
+    /// thread's to check).
     pub fn signed_in(&self) -> bool {
         self.config.google
     }
 
-    /// Settings and histories sync (signed in and the flag on).
+    /// Settings and histories sync (a Drive account and the flag on).
     pub fn settings(&self) -> bool {
         self.config.google && self.config.settings
     }
@@ -189,13 +219,14 @@ impl Panel {
         self.job.as_ref().is_some_and(|j| j.cancel.is_some())
     }
 
-    /// A sign-in or sign-out runs.
+    /// A sign-in, removal or switch runs.
     pub fn busy(&self) -> bool {
         self.job.is_some()
     }
 
-    /// The sign-in stopped working: the account row signs in again.
-    /// `auth_lost`: the app's own sync says so; `shown`: the settings sync.
+    /// The Drive account's sign-in stopped working: its row signs in
+    /// again. `auth_lost`: the app's own sync says so; `shown`: the
+    /// settings sync.
     pub fn needs_sign_in(&self, shown: &Shown, auth_lost: bool) -> bool {
         self.config.google && (auth_lost || (self.settings() && *shown == Shown::SignIn))
     }
@@ -205,34 +236,39 @@ impl Panel {
         self.client
     }
 
-    /// Once a second: a finished sign-in or sign-out, sync.json changed
-    /// elsewhere, the sign-out question timing out. True when the rows change.
+    /// Once a second: a finished job, sync.json changed elsewhere, a
+    /// "press again" timing out. True when the rows change.
     pub fn poll(&mut self, now: i64) -> bool {
         let mut changed = false;
         let done = match self.job.as_ref().map(|j| j.rx.try_recv()) {
             Some(Ok(d)) => Some(d),
-            Some(Err(TryRecvError::Disconnected)) => Some(Done::SignedIn(Err("the sign-in stopped".into()))),
+            Some(Err(TryRecvError::Disconnected)) => Some(Done::Signed(Err("the sign-in stopped".into()), false)),
             _ => None,
         };
         if let Some(d) = done {
             self.job = None;
             changed = true;
-            if matches!(d, Done::SignedIn(Ok(_))) {
+            if matches!(d, Done::Signed(Ok(_), _)) {
                 self.sign_ins += 1;
             }
+            let cancelled = matches!(&d, Done::Signed(Err(e), _) | Done::Drive(Err(e)) if e.contains("cancelled"));
             self.problem = match &d {
-                Done::SignedIn(Err(e)) if e.contains("cancelled") => String::new(),
-                Done::SignedIn(Err(e)) => format!("in:{e}"),
-                Done::SignedOut(Err(e)) => format!("out:{e}"),
+                _ if cancelled => String::new(),
+                Done::Signed(Err(e), _) => format!("in:{e}"),
+                Done::Removed(Err(e)) => format!("out:{e}"),
+                Done::Drive(Err(e)) => format!("drive:{e}"),
                 _ => String::new(),
             };
-            let cancelled = matches!(&d, Done::SignedIn(Err(e)) if e.contains("cancelled"));
+            if let Done::Removed(Ok(_)) = &d {
+                self.open.clear();
+            }
             self.news = (!cancelled).then_some(d);
             // Force a read: the thread wrote sync.json.
             self.stamp = None;
         }
         if self.armed_until != 0 && now >= self.armed_until {
             self.armed_until = 0;
+            self.armed.clear();
             changed = true;
         }
         self.look() || changed
@@ -244,14 +280,19 @@ impl Panel {
         self.stamp.flatten()
     }
 
-    /// The last sign-in's or sign-out's words for a toast, once:
-    /// `(a problem, words)`. None for a cancel.
+    /// The last job's words for a toast, once: `(a problem, words)`.
+    /// None for a cancel.
     pub fn take_news(&mut self, lang: &str) -> Option<(bool, String)> {
         Some(match self.news.take()? {
-            Done::SignedIn(Ok(email)) => (false, wf(lang, "Google Drive sync is on ({})", &email)),
-            Done::SignedIn(Err(e)) => (true, wf(lang, "Google sign-in failed: {}", &e)),
-            Done::SignedOut(Ok(())) => (false, word(lang, "Signed out of Google on this PC. Nothing was deleted.")),
-            Done::SignedOut(Err(e)) => (true, wf(lang, "Could not sign out: {}", &e)),
+            Done::Signed(Ok(s), _) if s.other => (true, wf(lang, "Signed in as {}, not the account asked for: added it as another account", &s.email)),
+            Done::Signed(Ok(s), true) => (false, wf(lang, "Google Drive sync is on ({})", &s.email)),
+            Done::Signed(Ok(s), false) if s.added => (false, wf(lang, "Added {}", &s.email)),
+            Done::Signed(Ok(s), false) => (false, wf(lang, "Signed in again ({})", &s.email)),
+            Done::Signed(Err(e), _) => (true, wf(lang, "Google sign-in failed: {}", &e)),
+            Done::Removed(Ok(r)) => (false, wf(lang, "Removed {} from this PC. Nothing was deleted.", &r.email)),
+            Done::Removed(Err(e)) => (true, wf(lang, "Could not remove the account: {}", &e)),
+            Done::Drive(Ok(email)) => (false, wf(lang, "Google Drive sync now uses {}", &email)),
+            Done::Drive(Err(e)) => (true, wf(lang, "Could not change the Drive account: {}", &e)),
         })
     }
 
@@ -266,8 +307,14 @@ impl Panel {
         }
     }
 
-    /// Signs in on a thread; `after` runs there once signed in.
+    /// Signs the Drive account in on a thread; `after` runs there when
+    /// that made the first Drive account.
     pub fn start_sign_in(&mut self, cx: &Ctx, after: fn(&Paths)) -> Pressed {
+        self.start(cx, For::Drive, after, "sync-account")
+    }
+
+    /// Signs `who` in on a thread (the browser).
+    fn start(&mut self, cx: &Ctx, who: For, after: fn(&Paths), row: &str) -> Pressed {
         let Some(p) = self.paths.clone() else { return Pressed::No };
         if self.busy() {
             return Pressed::Busy;
@@ -277,34 +324,78 @@ impl Panel {
         let cancel = Arc::new(AtomicBool::new(false));
         let stop = cancel.clone();
         let (open, sign_in) = (cx.open, self.sign_in);
+        let first = who == For::Drive && self.config.drive.is_empty();
         std::thread::spawn(move || {
-            let r = sign_in(&p, client.as_deref(), &[], &|u: &str| open(u), &stop);
-            if r.is_ok() {
+            let r = sign_in(&p, client.as_deref(), &who, &[], &|u: &str| open(u), &stop);
+            let made = first && r.as_ref().is_ok_and(|s| s.drive);
+            if made {
                 after(&p);
             }
-            let _ = tx.send(Done::SignedIn(r));
+            let _ = tx.send(Done::Signed(r, made));
         });
-        self.job = Some(Job { rx, cancel: Some(cancel) });
+        self.job = Some(Job { rx, cancel: Some(cancel), row: row.to_string() });
         self.problem.clear();
-        self.armed_until = 0;
+        self.disarm();
         Pressed::Started
     }
 
-    fn start_sign_out(&mut self) -> Pressed {
+    /// Signs account `acc` in for Drive's app folder, then makes it the
+    /// Drive account; the same row cancels the wait.
+    fn start_drive_sign_in(&mut self, cx: &Ctx, acc: String, email: String, first: bool, row: &str) -> Pressed {
+        let Some(p) = self.paths.clone() else { return Pressed::No };
+        let Some(client) = client_text(&p) else { return Pressed::NotAvailable };
+        let (tx, rx) = channel();
+        let cancel = Arc::new(AtomicBool::new(false));
+        let stop = cancel.clone();
+        let (open, sign_in, after) = (cx.open, self.sign_in, cx.after);
+        std::thread::spawn(move || {
+            let r = sign_in(&p, client.as_deref(), &For::Account(acc.clone()), &[SCOPE_APPDATA], &|u: &str| open(u), &stop).and_then(|s| {
+                if s.other {
+                    return Err(format!("{} signed in, not {email}", s.email));
+                }
+                use_for_drive(&p, &acc).map(|_| email)
+            });
+            if first && r.is_ok() {
+                after(&p);
+            }
+            let _ = tx.send(Done::Drive(r));
+        });
+        self.job = Some(Job { rx, cancel: Some(cancel), row: row.to_string() });
+        self.problem.clear();
+        self.disarm();
+        Pressed::Started
+    }
+
+    /// Runs `f` (a removal or a switch: the keychain and the sync lock may
+    /// wait) on a thread.
+    fn start_job(&mut self, row: &str, f: impl FnOnce(&Paths) -> Done + Send + 'static) -> Pressed {
         let Some(p) = self.paths.clone() else { return Pressed::No };
         if self.busy() {
             return Pressed::Busy;
         }
         let (tx, rx) = channel();
-        let sign_out = self.sign_out;
-        // The keychain and the sync lock may wait: not on this thread.
         std::thread::spawn(move || {
-            let _ = tx.send(Done::SignedOut(sign_out(&p)));
+            let _ = tx.send(f(&p));
         });
-        self.job = Some(Job { rx, cancel: None });
+        self.job = Some(Job { rx, cancel: None, row: row.to_string() });
         self.problem.clear();
-        self.armed_until = 0;
+        self.disarm();
         Pressed::Started
+    }
+
+    fn disarm(&mut self) {
+        self.armed.clear();
+        self.armed_until = 0;
+    }
+
+    /// True when `id` was armed and is still waiting: the press goes on.
+    fn second_press(&mut self, id: &str, now: i64) -> bool {
+        if self.armed == id && now < self.armed_until {
+            return true;
+        }
+        self.armed = id.to_string();
+        self.armed_until = now + ARM_MS;
+        false
     }
 
     /// Changes a flag of sync.json now (a small file write) and shows it.
@@ -320,29 +411,74 @@ impl Panel {
         }
     }
 
-    /// A shared row pressed (`sync-account`, `sync-settings`; `sync-now` is
-    /// the app's, since what it runs differs). `Pressed::No` for other ids.
-    /// `cx.auth_lost` must be [`Panel::needs_sign_in`] (as the rows show it;
-    /// [`crate::auto::Auto::press`] does that).
+    /// A shared row pressed (`sync-account`, `sync-settings`, the account
+    /// rows; `sync-now` is the app's, since what it runs differs).
+    /// `Pressed::No` for other ids. `cx.auth_lost` must be
+    /// [`Panel::needs_sign_in`] (as the rows show it; [`crate::auto::Auto::press`] does that).
     pub fn press(&mut self, id: &str, now: i64, cx: &Ctx) -> Pressed {
-        match id {
-            "sync-account" => {
+        let (what, acc) = id.split_once(':').unwrap_or((id, ""));
+        match what {
+            "sync-account" | "gacct-add" => {
                 if self.cancel() {
                     return Pressed::Cancelled;
                 }
                 if self.busy() {
                     return Pressed::Busy;
                 }
-                if !self.config.google || cx.auth_lost {
-                    // Signing in again keeps every choice as it was.
-                    let after = if self.config.google { keep as fn(&Paths) } else { cx.after };
-                    return self.start_sign_in(cx, after);
+                if what == "gacct-add" {
+                    return self.start(cx, For::New, keep, id);
                 }
-                if now < self.armed_until {
-                    return self.start_sign_out();
+                // Signing in again keeps every choice as it was.
+                let after = if self.config.google { keep as fn(&Paths) } else { cx.after };
+                self.start(cx, For::Drive, after, id)
+            }
+            "gacct" => {
+                self.disarm();
+                self.open = if self.open == acc { String::new() } else { acc.to_string() };
+                Pressed::Changed
+            }
+            "gacct-again" => {
+                if self.cancel() {
+                    return Pressed::Cancelled;
                 }
-                self.armed_until = now + ARM_MS;
-                Pressed::Armed
+                self.start(cx, For::Account(acc.to_string()), keep, id)
+            }
+            "gacct-drive" => {
+                if self.cancel() {
+                    return Pressed::Cancelled;
+                }
+                if self.busy() {
+                    return Pressed::Busy;
+                }
+                let Some(email) = self.config.account(acc).map(|a| a.email.clone()) else { return Pressed::No };
+                // With a Drive account, this PC's data joins another Drive: ask twice.
+                if !self.config.drive.is_empty() && !self.second_press(id, now) {
+                    return Pressed::Armed;
+                }
+                let (acc, after) = (acc.to_string(), cx.after);
+                let first = self.config.drive.is_empty();
+                // Drive's app folder was never granted to it: the browser first
+                // (agy design #10), then the switch, as one job.
+                if !self.config.account(&acc).is_some_and(|a| a.has(SCOPE_APPDATA)) {
+                    return self.start_drive_sign_in(cx, acc, email, first, id);
+                }
+                self.start_job(id, move |p| {
+                    let r = use_for_drive(p, &acc).map(|_| email);
+                    if first && r.is_ok() {
+                        after(p);
+                    }
+                    Done::Drive(r)
+                })
+            }
+            "gacct-remove" => {
+                if self.busy() {
+                    return Pressed::Busy;
+                }
+                if !self.second_press(id, now) {
+                    return Pressed::Armed;
+                }
+                let (acc, remove) = (acc.to_string(), self.remove);
+                self.start_job(id, move |p| Done::Removed(remove(p, &acc)))
             }
             "sync-settings" => {
                 if self.signing_in() {
@@ -350,7 +486,7 @@ impl Panel {
                     return Pressed::Cancelled;
                 }
                 if !self.config.google {
-                    return self.start_sign_in(cx, settings_on);
+                    return self.start(cx, For::Drive, settings_on, "sync-account");
                 }
                 let on = !self.config.settings;
                 self.set(|c| c.settings = on)
@@ -359,38 +495,78 @@ impl Panel {
         }
     }
 
-    /// The shared rows before the app's own: a gap, the account, the
+    /// What an account is used for ("Drive · Calendar · Tasks").
+    fn uses(&self, lang: &str, a: &Account) -> String {
+        let mut u = Vec::new();
+        if a.id == self.config.drive {
+            u.push(word(lang, "Drive"));
+        }
+        if a.scopes().iter().any(|s| s.starts_with(account::SCOPE_CALENDAR)) {
+            u.push(word(lang, "Calendar"));
+        }
+        if (a.id == self.config.drive && self.config.gtasks) || (a.id != self.config.drive && a.tasks) {
+            u.push(word(lang, "Google Tasks"));
+        }
+        if u.is_empty() { word(lang, "Signed in") } else { u.join(" · ") }
+    }
+
+    /// The shared rows before the app's own: a gap, the accounts, the
     /// settings switch and its last sync. `lang`: the app's language code;
     /// `shown`/`running`: the settings sync ([`crate::auto::Auto`]).
     pub fn head(&self, lang: &str, now: i64, shown: &Shown, running: bool, auth_lost: bool) -> Vec<Row> {
         let w = |en: &'static str| word(lang, en);
-        let gap = Row { id: "", label: String::new(), kind: Kind::Gap, on: false, value: String::new() };
-        if !self.client && !self.config.google {
-            return vec![gap, Row { id: "sync-account", label: w("Google Drive sync"), kind: Kind::Info, on: false, value: w("Google sign-in is not available in this build") }];
+        let row = |id: String, label: String, kind: Kind, on: bool, value: String| Row { id, label, kind, on, value };
+        let gap = row(String::new(), String::new(), Kind::Gap, false, String::new());
+        if !self.client && self.config.accounts.is_empty() {
+            return vec![gap, row("sync-account".into(), w("Google Drive sync"), Kind::Info, false, w("Google sign-in is not available in this build"))];
         }
-        let account = if self.signing_in() {
-            w("Waiting for the browser (press to cancel)")
-        } else if self.busy() {
-            w("Signing out…")
-        } else if !self.config.google {
-            w("Sign in")
-        } else if self.needs_sign_in(shown, auth_lost) {
-            w("Sign in again")
-        } else if now < self.armed_until {
-            w("Press again to sign out")
-        } else if self.config.email.is_empty() {
-            w("Signed in")
-        } else {
-            self.config.email.clone()
-        };
+        let waiting = |r: &str| self.signing_in() && self.job.as_ref().is_some_and(|j| j.row == r);
+        let armed = |r: &str| self.armed == r && now < self.armed_until;
+        let mut rows = vec![gap];
+        if self.config.accounts.is_empty() {
+            let v = if waiting("sync-account") { w("Waiting for the browser (press to cancel)") } else { w("Sign in") };
+            rows.push(row("sync-account".into(), w("Google account"), Kind::Choice, false, v));
+        }
+        for a in &self.config.accounts {
+            let open = self.open == a.id;
+            let is_drive = a.id == self.config.drive;
+            let value = if is_drive && self.needs_sign_in(shown, auth_lost) { w("Sign in again") } else { self.uses(lang, a) };
+            rows.push(row(format!("gacct:{}", a.id), a.email.clone(), Kind::Account, open, value));
+            if !is_drive {
+                let id = format!("gacct-drive:{}", a.id);
+                let v = if armed(&id) { wf(lang, "Press again: Drive sync moves to {}. This PC's memos and tasks join that Drive, settings become the ones kept there (if any); nothing leaves the old one.", &a.email) } else { String::new() };
+                let label = if waiting(&id) { w("Waiting for the browser (press to cancel)") } else { w("Use for Drive sync") };
+                rows.push(row(id, label, Kind::Action, open, v));
+            }
+            let again = format!("gacct-again:{}", a.id);
+            let label = if waiting(&again) { w("Waiting for the browser (press to cancel)") } else { w("Sign in again") };
+            rows.push(row(again, label, Kind::Action, open, String::new()));
+            let id = format!("gacct-remove:{}", a.id);
+            let v = if !armed(&id) {
+                String::new()
+            } else if is_drive {
+                w("Press again to remove. Drive sync turns off; nothing is deleted.")
+            } else {
+                w("Press again to remove. What it syncs stops; nothing is deleted.")
+            };
+            rows.push(row(id, w("Remove from this PC"), Kind::Action, open, v));
+        }
+        if !self.config.accounts.is_empty() {
+            let label = if waiting("gacct-add") { w("Waiting for the browser (press to cancel)") } else { w("Add a Google account") };
+            rows.push(row("gacct-add".into(), label, Kind::Button, false, String::new()));
+        }
         let status = if let Some(e) = self.problem.strip_prefix("in:") {
             wf(lang, "Google sign-in failed: {}", e)
         } else if let Some(e) = self.problem.strip_prefix("out:") {
-            wf(lang, "Could not sign out: {}", e)
+            wf(lang, "Could not remove the account: {}", e)
+        } else if let Some(e) = self.problem.strip_prefix("drive:") {
+            wf(lang, "Could not change the Drive account: {}", e)
         } else if self.signing_in() {
             w("Signing in to Google…")
+        } else if self.busy() {
+            w("Working…")
         } else if !self.config.google {
-            w("Not signed in")
+            if self.config.accounts.is_empty() { w("Not signed in") } else { w("No Drive account") }
         } else if !self.config.settings {
             w("Off")
         } else if running {
@@ -403,22 +579,38 @@ impl Panel {
                 Shown::Hidden => w("Not synced yet"),
             }
         };
-        vec![
-            gap,
-            Row { id: "sync-account", label: w("Google account"), kind: Kind::Choice, on: false, value: account },
-            Row { id: "sync-settings", label: w("Sync settings and history"), kind: Kind::Toggle, on: self.settings() || self.signing_in(), value: String::new() },
-            Row { id: "sync-status", label: w("Last sync"), kind: Kind::Info, on: false, value: status },
-        ]
+        rows.push(row("sync-settings".into(), w("Sync settings and history"), Kind::Toggle, self.settings() || waiting("sync-account"), String::new()));
+        rows.push(row("sync-status".into(), w("Last sync"), Kind::Info, false, status));
+        rows
     }
 
-    /// The shared row after the app's own: "Sync now" while signed in.
+    /// The shared row after the app's own: "Sync now" with a Drive account.
     pub fn tail(&self, lang: &str) -> Vec<Row> {
         if self.config.google && !self.busy() {
-            vec![Row { id: "sync-now", label: word(lang, "Sync now"), kind: Kind::Button, on: false, value: String::new() }]
+            vec![Row { id: "sync-now".into(), label: word(lang, "Sync now"), kind: Kind::Button, on: false, value: String::new() }]
         } else {
             Vec::new()
         }
     }
+}
+
+/// An account row of the block (`gacct…`): the app sends it to [`Panel::press`] whole.
+pub fn is_account_row(id: &str) -> bool {
+    id.starts_with("gacct")
+}
+
+/// Removes an account from this PC; when it was the Drive account, every
+/// part's sync state is forgotten too (as signing out did).
+pub fn remove_account(p: &Paths, id: &str) -> Result<Removed, String> {
+    account::remove(p, id, &forget_parts)
+}
+
+/// Makes `id` the Drive account and forgets every part's sync state, so
+/// each part starts over as a first sync with that Drive (inside the sync
+/// lock). Todo's Google Tasks pairs follow on Todo's next run
+/// (`gtasks::service::follow_drive`).
+pub fn use_for_drive(p: &Paths, id: &str) -> Result<(), String> {
+    account::set_drive(p, id, &|p, _, _| forget_parts(p))
 }
 
 /// A sign-in again: nothing more to turn on.
@@ -428,9 +620,7 @@ fn keep(_: &Paths) {}
 /// next sign-in starts each part over as a first sync (a union). Nothing on
 /// Drive or in the data folders is deleted.
 pub fn sign_out_all(p: &Paths) -> Result<(), String> {
-    account::sign_out(p)?;
-    forget_parts(p);
-    Ok(())
+    account::sign_out(p, &forget_parts)
 }
 
 /// Each part's sync state, as `glasslet-cli sync off` clears it: the
@@ -505,8 +695,6 @@ const WORDS: &[(&str, &str)] = &[
     ("Sign in", "로그인"),
     ("Sign in again", "다시 로그인"),
     ("Signed in", "로그인함"),
-    ("Signing out…", "로그아웃하는 중…"),
-    ("Press again to sign out", "한 번 더 누르면 로그아웃"),
     ("Waiting for the browser (press to cancel)", "브라우저를 기다리는 중 (누르면 취소)"),
     ("Sync settings and history", "설정과 기록 동기화"),
     ("Last sync", "마지막 동기화"),
@@ -520,9 +708,25 @@ const WORDS: &[(&str, &str)] = &[
     ("Sync failed: {}", "동기화 실패: {}"),
     ("Synced {}", "{} 동기화함"),
     ("Google sign-in failed: {}", "구글 로그인 실패: {}"),
-    ("Could not sign out: {}", "로그아웃하지 못했어요: {}"),
     ("Google Drive sync is on ({})", "구글 드라이브 동기화를 켰어요 ({})"),
-    ("Signed out of Google on this PC. Nothing was deleted.", "이 PC에서 구글 로그아웃했어요. 지운 것은 없어요."),
+    ("Signed in as {}, not the account asked for: added it as another account", "고른 계정이 아니라 {}(으)로 로그인해서 다른 계정으로 추가했어요"),
+    ("Added {}", "{} 계정을 추가했어요"),
+    ("Signed in again ({})", "다시 로그인했어요 ({})"),
+    ("Removed {} from this PC. Nothing was deleted.", "이 PC에서 {} 계정을 뺐어요. 지운 것은 없어요."),
+    ("Could not remove the account: {}", "계정을 빼지 못했어요: {}"),
+    ("Google Drive sync now uses {}", "이제 {} 계정으로 드라이브 동기화를 해요"),
+    ("Could not change the Drive account: {}", "드라이브 계정을 바꾸지 못했어요: {}"),
+    ("Drive", "드라이브"),
+    ("Calendar", "캘린더"),
+    ("Google Tasks", "구글 Tasks"),
+    ("Use for Drive sync", "드라이브 동기화에 쓰기"),
+    ("Press again: Drive sync moves to {}. This PC's memos and tasks join that Drive, settings become the ones kept there (if any); nothing leaves the old one.", "한 번 더 누르면 드라이브 동기화를 {} 계정으로 옮겨요. 이 PC의 메모·할 일은 그 드라이브에 합쳐지고, 설정은 그 드라이브에 있던 것으로 바뀌어요(있으면). 원래 드라이브에서 빠지는 것은 없어요."),
+    ("Remove from this PC", "이 PC에서 빼기"),
+    ("Press again to remove. Drive sync turns off; nothing is deleted.", "한 번 더 누르면 빼요. 드라이브 동기화가 꺼지고, 지우는 것은 없어요."),
+    ("Press again to remove. What it syncs stops; nothing is deleted.", "한 번 더 누르면 빼요. 이 계정의 동기화가 멈추고, 지우는 것은 없어요."),
+    ("Add a Google account", "구글 계정 추가"),
+    ("Working…", "처리하는 중…"),
+    ("No Drive account", "드라이브 계정 없음"),
     ("just now", "방금"),
     ("{} min ago", "{}분 전"),
     ("{} h ago", "{}시간 전"),
@@ -551,35 +755,64 @@ pub fn wf(lang: &str, en: &'static str, arg: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use glasslet_drive::account::{Key, id_of};
 
     fn scratch(name: &str) -> Paths {
-        let d = std::env::temp_dir().join(format!("glasslet-panel-{name}-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&d);
+        let d = std::env::temp_dir().join(format!("glasslet-panel-{name}-{}", glasslet_shell::id::new()));
         std::fs::create_dir_all(&d).unwrap();
         // A client file, so sign-in is available without a built-in one.
         std::fs::write(d.join("google-client.json"), "{}").unwrap();
         Paths::under(d)
     }
 
-    fn fake_in(p: &Paths, _c: Option<&str>, _x: &[&str], _o: &dyn Fn(&str), _s: &AtomicBool) -> Result<String, String> {
+    /// Adds `email` as an account (the Drive account when `drive`).
+    fn add(p: &Paths, email: &str, drive: bool) -> String {
+        let id = id_of(email);
         set_flag(p, |c| {
-            c.google = true;
-            c.email = "a@b".into();
-        })?;
-        Ok("a@b".into())
+            c.accounts.push(Account { id: id.clone(), email: email.into(), keys: vec![Key { k: format!("google-{id}"), scopes: vec![SCOPE_APPDATA.into()] }], tasks: false });
+            if drive {
+                c.drive = id.clone();
+            }
+        })
+        .unwrap();
+        id
     }
 
-    fn fake_wait(_p: &Paths, _c: Option<&str>, _x: &[&str], _o: &dyn Fn(&str), s: &AtomicBool) -> Result<String, String> {
+    /// The browser always comes back as a@b.
+    fn fake_in(p: &Paths, _c: Option<&str>, who: &For, _x: &[&str], _o: &dyn Fn(&str), _s: &AtomicBool) -> Result<Signed, String> {
+        let c = Config::load(p);
+        let id = id_of("a@b");
+        let added = c.account(&id).is_none();
+        if added {
+            add(p, "a@b", false);
+        }
+        let drive = Config::update(p, |c| {
+            if *who == For::Drive && c.drive.is_empty() {
+                c.drive = id.clone();
+            }
+            c.drive == id
+        })?;
+        let asked = match who {
+            For::Drive => c.drive.clone(),
+            For::Account(a) => a.clone(),
+            For::New => String::new(),
+        };
+        Ok(Signed { id: id.clone(), email: "a@b".into(), added, drive, other: !asked.is_empty() && asked != id })
+    }
+
+    fn fake_wait(_p: &Paths, _c: Option<&str>, _w: &For, _x: &[&str], _o: &dyn Fn(&str), s: &AtomicBool) -> Result<Signed, String> {
         while !s.load(Ordering::Relaxed) {
             std::thread::sleep(std::time::Duration::from_millis(5));
         }
         Err("sign-in cancelled".into())
     }
 
-    fn fake_out(p: &Paths) -> Result<(), String> {
-        set_flag(p, |c| {
-            c.google = false;
-            c.email.clear();
+    fn fake_remove(p: &Paths, id: &str) -> Result<Removed, String> {
+        Config::update(p, |c| {
+            let email = c.account(id).map(|a| a.email.clone()).unwrap_or_default();
+            let was_drive = c.drive == id;
+            c.accounts.retain(|a| a.id != id);
+            Removed { email, was_drive }
         })
     }
 
@@ -602,6 +835,10 @@ mod tests {
         glasslet_google::oauth::has_client(&p.config_root)
     }
 
+    fn ids(rows: &[Row]) -> Vec<String> {
+        rows.iter().map(|r| r.id.clone()).collect()
+    }
+
     #[test]
     fn the_settings_switch_signs_in_then_turns_on_and_off_alone() {
         let p = scratch("switch");
@@ -609,10 +846,11 @@ mod tests {
             return; // the client file name differs: nothing to start
         }
         set_flag(&p, |c| c.settings = false).unwrap();
-        let mut a = Panel::with_fakes(Some(p.clone()), fake_in, fake_out);
+        let mut a = Panel::with_fakes(Some(p.clone()), fake_in, fake_remove);
         assert_eq!(a.press("sync-settings", 0, &cx()), Pressed::Started);
         settle(&mut a);
-        assert!(a.signed_in() && a.settings());
+        assert!(a.signed_in() && a.settings(), "the first account is the Drive account; settings on");
+        assert_eq!(a.take_news("en"), Some((false, "Google Drive sync is on (a@b)".into())));
         set_flag(&p, |c| c.memos = true).unwrap();
         assert_eq!(a.press("sync-settings", 0, &cx()), Pressed::Changed);
         let c = Config::load(&p);
@@ -620,24 +858,72 @@ mod tests {
     }
 
     #[test]
-    fn signing_out_asks_for_a_second_press() {
+    fn removing_asks_for_a_second_press_and_says_what_stops() {
         let p = scratch("out");
-        set_flag(&p, |c| {
-            c.google = true;
-            c.email = "a@b".into();
-        })
-        .unwrap();
-        let mut a = Panel::with_fakes(Some(p.clone()), fake_in, fake_out);
-        assert_eq!(a.press("sync-account", 1_000, &cx()), Pressed::Armed);
+        let id = add(&p, "a@b", true);
+        let mut a = Panel::with_fakes(Some(p.clone()), fake_in, fake_remove);
+        let rm = format!("gacct-remove:{id}");
+        assert_eq!(a.press(&format!("gacct:{id}"), 1_000, &cx()), Pressed::Changed);
         let rows = a.head("en", 1_000, &Shown::Hidden, false, false);
-        assert_eq!(rows[1].value, "Press again to sign out");
+        assert!(rows.iter().any(|r| r.id == rm && r.on), "its actions are open");
+        assert_eq!(a.press(&rm, 1_000, &cx()), Pressed::Armed);
+        let rows = a.head("en", 1_000, &Shown::Hidden, false, false);
+        assert_eq!(rows.iter().find(|r| r.id == rm).unwrap().value, "Press again to remove. Drive sync turns off; nothing is deleted.");
         // Too late: asks again.
-        assert_eq!(a.press("sync-account", 1_000 + ARM_MS, &cx()), Pressed::Armed);
-        assert_eq!(a.press("sync-account", 2_000 + ARM_MS, &cx()), Pressed::Started);
+        assert_eq!(a.press(&rm, 1_000 + ARM_MS, &cx()), Pressed::Armed);
+        assert_eq!(a.press(&rm, 2_000 + ARM_MS, &cx()), Pressed::Started);
         settle(&mut a);
-        assert!(!a.signed_in());
-        assert_eq!(a.take_news("en"), Some((false, "Signed out of Google on this PC. Nothing was deleted.".into())));
+        assert!(!a.signed_in() && a.config.accounts.is_empty());
+        assert_eq!(a.take_news("en"), Some((false, "Removed a@b from this PC. Nothing was deleted.".into())));
         assert_eq!(a.take_news("en"), None, "told once");
+        assert_eq!(ids(&a.head("en", 0, &Shown::Hidden, false, false))[1], "sync-account", "no account: one sign-in row");
+    }
+
+    #[test]
+    fn moving_drive_sync_asks_twice_only_when_one_is_set() {
+        let p = scratch("drive");
+        let a_id = add(&p, "a@x", false);
+        let b_id = add(&p, "b@y", false);
+        let mut a = Panel::with_fakes(Some(p.clone()), fake_in, fake_remove);
+        // No Drive account yet: the first choice needs no second press.
+        assert_eq!(a.press(&format!("gacct-drive:{a_id}"), 0, &cx()), Pressed::Started);
+        settle(&mut a);
+        assert_eq!(a.config.drive, a_id);
+        assert_eq!(a.take_news("en"), Some((false, "Google Drive sync now uses a@x".into())));
+        let mv = format!("gacct-drive:{b_id}");
+        assert_eq!(a.press(&mv, 0, &cx()), Pressed::Armed);
+        let w = a.head("ko", 0, &Shown::Hidden, false, false).into_iter().find(|r| r.id == mv).unwrap().value;
+        assert!(w.contains("b@y") && w.contains("합쳐지고"), "{w}");
+        assert_eq!(a.press(&mv, 1, &cx()), Pressed::Started);
+        settle(&mut a);
+        assert_eq!(a.config.drive, b_id);
+        // The Drive account has no "use for Drive" row.
+        assert!(!ids(&a.head("en", 0, &Shown::Hidden, false, false)).contains(&format!("gacct-drive:{b_id}")));
+    }
+
+    /// The browser grants the asked account what was asked.
+    fn fake_grant(p: &Paths, _c: Option<&str>, who: &For, x: &[&str], _o: &dyn Fn(&str), _s: &AtomicBool) -> Result<Signed, String> {
+        let For::Account(id) = who else { return Err("not asked for an account".into()) };
+        let email = Config::update(p, |c| {
+            let mut a = c.account(id).cloned().unwrap();
+            a.keys.push(Key { k: format!("google-{id}-2"), scopes: x.iter().map(|s| s.to_string()).collect() });
+            c.accounts.retain(|b| b.id != *id);
+            c.accounts.push(a.clone());
+            a.email
+        })?;
+        Ok(Signed { id: id.clone(), email, added: false, drive: false, other: false })
+    }
+
+    #[test]
+    fn a_drive_choice_without_the_app_folder_asks_google_first() {
+        let p = scratch("grant");
+        let id = id_of("c@z");
+        set_flag(&p, |c| c.accounts.push(Account { id: id.clone(), email: "c@z".into(), keys: vec![Key { k: format!("google-{id}"), scopes: vec![account::SCOPE_TASKS.into()] }], tasks: false })).unwrap();
+        let mut a = Panel::with_fakes(Some(p.clone()), fake_grant, fake_remove);
+        assert_eq!(a.press(&format!("gacct-drive:{id}"), 0, &cx()), Pressed::Started);
+        settle(&mut a);
+        assert_eq!(a.config.drive, id);
+        assert!(a.config.account(&id).unwrap().has(SCOPE_APPDATA));
     }
 
     #[test]
@@ -646,9 +932,10 @@ mod tests {
         if !has_client(&p) {
             return;
         }
-        let mut a = Panel::with_fakes(Some(p.clone()), fake_wait, fake_out);
+        let mut a = Panel::with_fakes(Some(p.clone()), fake_wait, fake_remove);
         assert_eq!(a.press("sync-account", 0, &cx()), Pressed::Started);
         assert!(a.signing_in());
+        assert_eq!(a.head("en", 0, &Shown::Hidden, false, false)[1].value, "Waiting for the browser (press to cancel)");
         assert_eq!(a.press("sync-account", 0, &cx()), Pressed::Cancelled);
         settle(&mut a);
         assert!(a.problem.is_empty(), "a cancel is no error");
@@ -657,11 +944,31 @@ mod tests {
     }
 
     #[test]
+    fn adding_an_account_that_is_already_here_keeps_one_row() {
+        let p = scratch("add");
+        if !has_client(&p) {
+            return;
+        }
+        add(&p, "a@b", true);
+        let mut a = Panel::with_fakes(Some(p.clone()), fake_in, fake_remove);
+        assert_eq!(a.press("gacct-add", 0, &cx()), Pressed::Started);
+        settle(&mut a);
+        assert_eq!(a.config.accounts.len(), 1);
+        assert_eq!(a.take_news("en"), Some((false, "Signed in again (a@b)".into())));
+        // "Sign in again" for another account that comes back as a@b: told.
+        let c_id = add(&p, "c@d", false);
+        a.poll(0);
+        assert_eq!(a.press(&format!("gacct-again:{c_id}"), 0, &cx()), Pressed::Started);
+        settle(&mut a);
+        assert!(a.take_news("en").is_some_and(|(bad, w)| bad && w.contains("not the account asked for")));
+    }
+
+    #[test]
     fn another_apps_change_shows_at_the_next_poll() {
         let p = scratch("other");
-        let mut a = Panel::with_fakes(Some(p.clone()), fake_in, fake_out);
-        let mut b = Panel::with_fakes(Some(p.clone()), fake_in, fake_out);
-        set_flag(&p, |c| c.google = true).unwrap();
+        add(&p, "a@b", true);
+        let mut a = Panel::with_fakes(Some(p.clone()), fake_in, fake_remove);
+        let mut b = Panel::with_fakes(Some(p.clone()), fake_in, fake_remove);
         a.poll(0);
         b.poll(0);
         let on = !b.settings();
@@ -674,10 +981,9 @@ mod tests {
 
     #[test]
     fn no_client_is_one_line() {
-        let d = std::env::temp_dir().join(format!("glasslet-panel-none-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&d);
+        let d = std::env::temp_dir().join(format!("glasslet-panel-none-{}", glasslet_shell::id::new()));
         let p = Paths::under(d);
-        let mut a = Panel::with_fakes(Some(p.clone()), fake_in, fake_out);
+        let mut a = Panel::with_fakes(Some(p.clone()), fake_in, fake_remove);
         // Without any client (built-in or given), and no Downloads file.
         a.client = false;
         let rows = a.head("ko", 0, &Shown::Hidden, false, false);
@@ -689,41 +995,36 @@ mod tests {
     #[test]
     fn rows_are_in_one_order_with_one_wording() {
         let p = scratch("rows");
-        set_flag(&p, |c| {
-            c.google = true;
-            c.email = "a@b".into();
-        })
-        .unwrap();
-        let a = Panel::with_fakes(Some(p), fake_in, fake_out);
-        let ids: Vec<_> = a.head("ko", 0, &Shown::Synced(0), false, false).iter().map(|r| r.id).collect();
-        assert_eq!(ids, ["", "sync-account", "sync-settings", "sync-status"]);
+        let a_id = add(&p, "a@b", true);
+        let c_id = add(&p, "c@d", false);
+        set_flag(&p, |c| c.gtasks = true).unwrap();
+        let a = Panel::with_fakes(Some(p), fake_in, fake_remove);
         let r = a.head("ko", 120_000, &Shown::Synced(0), false, false);
-        assert_eq!(r[1].value, "a@b");
-        assert_eq!(r[3].value, "2분 전 동기화함");
+        let want: Vec<String> = ["", &format!("gacct:{a_id}"), &format!("gacct-again:{a_id}"), &format!("gacct-remove:{a_id}"), &format!("gacct:{c_id}"), &format!("gacct-drive:{c_id}"), &format!("gacct-again:{c_id}"), &format!("gacct-remove:{c_id}"), "gacct-add", "sync-settings", "sync-status"].iter().map(|s| s.to_string()).collect();
+        assert_eq!(ids(&r), want);
+        assert_eq!((r[1].label.as_str(), r[1].value.as_str()), ("a@b", "드라이브 · 구글 Tasks"));
+        assert!(r.iter().filter(|x| x.kind == Kind::Action).all(|x| !x.on), "actions shut");
+        assert_eq!(r[10].value, "2분 전 동기화함");
         assert_eq!(a.tail("en")[0].label, "Sync now");
-        // A stopped sign-in shows while the settings part is on, not after it is off.
+        // A stopped sign-in shows on the Drive account while the settings part is on.
         assert_eq!(a.head("en", 0, &Shown::SignIn, false, false)[1].value, "Sign in again");
         let mut a = a;
         a.config.settings = false;
-        assert_eq!(a.head("en", 0, &Shown::SignIn, false, false)[1].value, "a@b");
+        assert_eq!(a.head("en", 0, &Shown::SignIn, false, false)[1].value, "Drive · Google Tasks");
     }
 
     #[test]
     fn sign_in_again_is_what_the_press_does() {
         let p = scratch("again");
-        set_flag(&p, |c| {
-            c.google = true;
-            c.settings = true;
-            c.email = "a@b".into();
-        })
-        .unwrap();
-        let mut a = Panel::with_fakes(Some(p), fake_in, fake_out);
+        set_flag(&p, |c| c.settings = true).unwrap();
+        let id = add(&p, "a@b", true);
+        let mut a = Panel::with_fakes(Some(p), fake_in, fake_remove);
         let shown = Shown::SignIn;
         assert_eq!(a.head("en", 0, &shown, false, false)[1].value, "Sign in again");
-        let cx = Ctx { auth_lost: a.needs_sign_in(&shown, false), ..cx() };
-        assert_eq!(a.press("sync-account", 0, &cx), Pressed::Started, "never arms a sign-out");
+        assert_eq!(a.press(&format!("gacct-again:{id}"), 0, &cx()), Pressed::Started);
         settle(&mut a);
         assert_eq!(a.sign_ins, 1, "a sign-in that went well is counted");
+        assert_eq!(a.take_news("en"), Some((false, "Signed in again (a@b)".into())));
     }
 
     #[test]

@@ -1730,6 +1730,7 @@ dependencies = [
  "getrandom 0.4.3",
  "glasslet-cal-core",
  "glasslet-day-core",
+ "glasslet-drive",
  "glasslet-google",
  "glasslet-shell",
  "roxmltree",

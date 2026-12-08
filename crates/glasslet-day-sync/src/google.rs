@@ -58,6 +58,18 @@ impl Google<'_> {
         Ok((r.status, v))
     }
 
+    /// The account's address: the primary calendar's id is the account's
+    /// email (lower case). Used once, to link an older Day sign-in to its
+    /// Suite account (docs/GOOGLE-ACCOUNTS-DESIGN.md §4.2).
+    pub fn primary_email(&mut self) -> Result<String, NetError> {
+        let (status, v) = self.call("GET", &format!("{API}/calendars/primary"), None, &[])?;
+        if status != 200 {
+            return Err(NetError::Status(status, "the primary calendar".into()));
+        }
+        let id = v.get("id").and_then(Value::as_str).unwrap_or("").trim().to_lowercase();
+        if id.contains('@') { Ok(id) } else { Err(NetError::Parse("the primary calendar has no address".into())) }
+    }
+
     /// All pages of a list call; returns the items and the last page's object.
     fn list(&mut self, url: &str) -> Result<(Vec<Value>, Value), RemoteError> {
         let mut items = Vec::new();
@@ -610,7 +622,7 @@ mod tests {
         let fake = FakeGoogle::default();
         let client = Client { id: "c".into(), secret: "s".into(), auth_uri: String::new(), token_uri: "https://oauth2.googleapis.com/token".into() };
         let mut g = Google { t: &fake, client, tokens: Tokens { refresh: "r".into(), ..Tokens::default() }, now: 0 };
-        let mut acc = Account { id: "g".into(), kind: Kind::Google, name: "G".into(), url: String::new(), user: String::new(), calendars: vec![], on: true, ignored: vec![] };
+        let mut acc = Account { id: "g".into(), kind: Kind::Google, name: "G".into(), url: String::new(), user: String::new(), calendars: vec![], on: true, ignored: vec![], email: String::new(), suite: String::new() };
         let mut st = State::default();
         crate::engine::sync_account(&mut store, &mut acc, &mut g, &mut st, 0);
         let cal = acc.calendars[0].local.clone();

@@ -113,11 +113,14 @@ pub fn run(args: &[String], opts: &GlobalOpts) -> CliResult<()> {
         }
         "off" => {
             no_more(&rest)?;
-            account::sign_out(&p).map_err(CliError::err)?;
-            // The next sign-in starts each part over (a first sync, nothing lost).
-            for part in parts() {
-                part.clear(&p);
-            }
+            // The next sign-in starts each part over (a first sync, nothing
+            // lost); cleared inside the sync lock.
+            account::sign_out(&p, &|p| {
+                for part in parts() {
+                    part.clear(p);
+                }
+            })
+            .map_err(CliError::err)?;
             print_out(opts, &json!({"v": 1, "google": false}), "Google sync is off on this PC (nothing deleted anywhere)");
         }
         part => {
@@ -128,15 +131,119 @@ pub fn run(args: &[String], opts: &GlobalOpts) -> CliResult<()> {
                 "off" => false,
                 _ => return Err(CliError::usage(format!("sync {part} on|off"))),
             };
-            let mut c = Config::load(&p);
-            match part {
+            Config::update(&p, |c| match part {
                 "memos" => c.memos = on,
                 "settings" => c.settings = on,
                 _ => c.todo = on,
-            }
-            c.save(&p).map_err(CliError::err)?;
+            })
+            .map_err(CliError::err)?;
             print_out(opts, &json!({"v": 1, part: on}), &format!("{part} sync {}", onoff(on)));
         }
+    }
+    Ok(())
+}
+
+const GOOGLE_HELP: &str = "glasslet-cli google [accounts]           the Google accounts on this PC and what each is used for
+glasslet-cli google add [--client FILE]    add an account (the browser asks which)
+glasslet-cli google again EMAIL            sign that account in again
+glasslet-cli google drive EMAIL            sync Google Drive with that account
+glasslet-cli google remove EMAIL           remove it from this PC (nothing deleted at Google)
+
+EMAIL may also be the account's id (`glasslet-cli google`).";
+
+/// What an account is used for, in words.
+fn uses(c: &Config, a: &account::Account) -> Vec<&'static str> {
+    let mut u = Vec::new();
+    if c.drive == a.id {
+        u.push("Drive");
+    }
+    if a.scopes().iter().any(|s| s.starts_with(account::SCOPE_CALENDAR)) {
+        u.push("Calendar");
+    }
+    if (c.drive == a.id && c.gtasks) || (c.drive != a.id && a.tasks && a.has(account::SCOPE_TASKS)) {
+        u.push("Google Tasks");
+    }
+    u
+}
+
+/// `glasslet-cli google …`: the Suite's Google accounts
+/// (docs/GOOGLE-ACCOUNTS-DESIGN.md §8).
+pub fn google(args: &[String], opts: &GlobalOpts) -> CliResult<()> {
+    let p = paths(opts)?;
+    let mut rest = args.to_vec();
+    let sub = if rest.is_empty() { "accounts".to_string() } else { rest.remove(0) };
+    let open = |url: &str| {
+        eprintln!("Opening Google sign-in in your browser…\n(if it does not open: {url})");
+        glasslet_shell::open_url(url);
+    };
+    let who = |rest: &mut Vec<String>| -> CliResult<account::Account> {
+        let w = rest.first().cloned().ok_or_else(|| CliError::usage(format!("google {sub} EMAIL")))?;
+        no_more(&rest[1..])?;
+        Config::load(&p).find(&w).cloned().ok_or_else(|| CliError::err(format!("no Google account {w} on this PC (glasslet-cli google)")))
+    };
+    let never = std::sync::atomic::AtomicBool::new(false);
+    match sub.as_str() {
+        "-h" | "--help" | "help" => println!("{GOOGLE_HELP}"),
+        "accounts" | "list" => {
+            no_more(&rest)?;
+            let c = Config::load(&p);
+            let mut js = Vec::new();
+            let mut plain = Vec::new();
+            for a in &c.accounts {
+                let u = uses(&c, a);
+                plain.push(format!("{}  {}  {}", a.email, if u.is_empty() { "-".to_string() } else { u.join(", ") }, a.id));
+                js.push(json!({"id": a.id, "email": a.email, "drive": c.drive == a.id, "uses": u, "scopes": a.scopes()}));
+            }
+            if plain.is_empty() {
+                plain.push("No Google account on this PC (glasslet-cli google add)".into());
+            }
+            print_out(opts, &json!({"v": 1, "drive": c.drive, "accounts": js}), &plain.join("\n"));
+        }
+        "add" => {
+            let client = take_opt(&mut rest, "--client")?;
+            no_more(&rest)?;
+            let text = client.map(|f| std::fs::read_to_string(&f).map_err(|e| CliError::err(format!("{f}: {e}")))).transpose()?;
+            let s = account::sign_in_for(&p, text.as_deref(), &account::For::New, &[], &open, &never).map_err(CliError::err)?;
+            let what = if s.added { "added" } else { "already here; signed in again" };
+            print_out(opts, &json!({"v": 1, "id": s.id, "email": s.email, "added": s.added, "drive": s.drive}), &format!("{} {what}", s.email));
+        }
+        "again" => {
+            let a = who(&mut rest)?;
+            let s = account::sign_in_for(&p, None, &account::For::Account(a.id.clone()), &[], &open, &never).map_err(CliError::err)?;
+            if s.other {
+                return Err(CliError::err(format!("{} signed in, not {}; it was added as its own account", s.email, a.email)));
+            }
+            print_out(opts, &json!({"v": 1, "id": s.id, "email": s.email}), &format!("{} signed in again", s.email));
+        }
+        "drive" => {
+            let a = who(&mut rest)?;
+            if !a.has(account::SCOPE_APPDATA) {
+                let s = account::sign_in_for(&p, None, &account::For::Account(a.id.clone()), &[account::SCOPE_APPDATA], &open, &never).map_err(CliError::err)?;
+                if s.other {
+                    return Err(CliError::err(format!("{} signed in, not {}", s.email, a.email)));
+                }
+            }
+            // Each part starts over as a first sync with that Drive (inside the lock).
+            account::set_drive(&p, &a.id, &|p, _, _| {
+                for part in parts() {
+                    part.clear(p);
+                }
+            })
+            .map_err(CliError::err)?;
+            print_out(opts, &json!({"v": 1, "drive": a.id, "email": a.email}), &format!("Google Drive sync now uses {} (sync now: glasslet-cli sync)", a.email));
+        }
+        "remove" => {
+            let a = who(&mut rest)?;
+            let r = account::remove(&p, &a.id, &|p| {
+                for part in parts() {
+                    part.clear(p);
+                }
+            })
+            .map_err(CliError::err)?;
+            let note = if r.was_drive { " (it was the Drive account: Drive sync is off until another is chosen)" } else { "" };
+            print_out(opts, &json!({"v": 1, "removed": a.id, "email": r.email, "was_drive": r.was_drive}), &format!("{} removed from this PC{note}", r.email));
+        }
+        other => return Err(CliError::usage(format!("google {other}? (glasslet-cli google --help)"))),
     }
     Ok(())
 }

@@ -12,6 +12,9 @@ glasslet-cal-core = { path = "../glasslet-cal-core" }
 glasslet-day-core = { path = "../glasslet-day-core" }
 glasslet-shell = { path = "../glasslet-shell", default-features = false }
 glasslet-google = { path = "../glasslet-google", default-features = false }
+# The Suite's Google accounts (sync.json, keychain keys): Day's Google
+# calendars sign in through them (docs/GOOGLE-ACCOUNTS-DESIGN.md §5).
+glasslet-drive = { path = "../glasslet-drive", default-features = false }
 serde_json = { version = "1.0.154", default-features = false, features = ["std"] }
 # CalDAV's XML answers (already in the tree via Slint's SVG support).
 roxmltree = "0.21"
@@ -22,5 +25,5 @@ getrandom = "0.4"
 default = ["tls-native"]
 # The system's TLS on desktops; rustls on Android, which has no OpenSSL
 # (mobile/day sets default-features = false, features = ["tls-rustls"]).
-tls-native = ["glasslet-google/tls-native"]
-tls-rustls = ["glasslet-google/tls-rustls"]
+tls-native = ["glasslet-google/tls-native", "glasslet-drive/tls-native"]
+tls-rustls = ["glasslet-google/tls-rustls", "glasslet-drive/tls-rustls"]

@@ -756,12 +756,10 @@ fn todos_and_memos_engines_leave_the_pairs_document_alone() {
 fn turning_on_needs_the_scope_and_off_keeps_the_pairs() {
     let base = std::env::temp_dir().join(format!("glasslet-gtasks-cfg-{}", glasslet_shell::id::new()));
     let p = glasslet_drive::Paths::under(base.clone());
-    let mut c = glasslet_drive::Config::load(&p);
-    c.google = true;
-    c.scopes = vec!["https://www.googleapis.com/auth/drive.appdata".into()];
+    let c = glasslet_drive::Config::load(&p).with_drive("a@b", &["https://www.googleapis.com/auth/drive.appdata"]);
     c.save(&p).unwrap();
     assert!(service::set_on(&p, true, &[]).is_err());
-    c.scopes.push(super::SCOPE.into());
+    let c = c.with_drive("a@b", &["https://www.googleapis.com/auth/drive.appdata", super::SCOPE]);
     c.save(&p).unwrap();
     service::set_on(&p, true, &["L1".to_string()]).unwrap();
     let s = service::status(&p);
@@ -1712,14 +1710,117 @@ fn first_run_backs_up_and_another_account_starts_over() {
 fn refused_scope_is_forgotten_when_the_mirror_turns_off() {
     let base = std::env::temp_dir().join(format!("glasslet-gtasks-off-{}", glasslet_shell::id::new()));
     let p = glasslet_drive::Paths::under(base.clone());
-    let mut c = glasslet_drive::Config::load(&p);
-    c.google = true;
+    let mut c = glasslet_drive::Config::load(&p).with_drive("a@b", &["https://www.googleapis.com/auth/drive.appdata", super::SCOPE]);
     c.gtasks = true;
-    c.scopes = vec!["https://www.googleapis.com/auth/drive.appdata".into(), super::SCOPE.into()];
     c.save(&p).unwrap();
-    service::set_off(&p, "refused").unwrap();
+    service::set_off_for(&p, None, "refused").unwrap();
     let s = service::status(&p);
     assert!(!s.on && !s.scope && s.off_note == "refused", "{s:?}");
     assert!(!service::has_scope(&p));
+    let _ = std::fs::remove_dir_all(base);
+}
+
+/// One account's run on `pc` (`None`: the Drive account's), as the real
+/// run does it: the others' lists known from their pairs files.
+fn run_as(pc: &Pc, d: &Fake, g: &FakeTasks, acct: Option<&str>, now: i64) -> Report {
+    let t = Cell::new(0i64);
+    let mut clock = || t.get();
+    let mut sleep = |ms: i64| t.set(t.get() + ms);
+    let mut env = Env { clock: &mut clock, sleep: &mut sleep };
+    let dir = match acct {
+        None => pc.dir.clone(),
+        Some(id) => pc.dir.join("gtasks").join(id),
+    };
+    let o = Opts { account: acct.map_or("a@example.com".to_string(), |id| format!("{id}@example.com")), secondary: acct.is_some(), others: service::owned_elsewhere(&pc.roots, acct, "", now).unwrap(), ..pc.opts(now) };
+    let r = service::run_with_for(&pc.roots, &dir, acct, &mut g.clone(), Some(&mut d.clone()), &o, &mut env);
+    assert!(r.ok(), "{acct:?}: {r:?}");
+    r
+}
+
+fn lists_named(pc: &Pc, name: &str) -> Vec<String> {
+    pc.store().lists.iter().filter(|e| e.list.name == name).map(|e| e.list.id.clone()).collect()
+}
+
+/// Two Google accounts (GOOGLE-ACCOUNTS-DESIGN §6): each Glasslet list is
+/// one account's; a "Work" in each stays two lists; the Drive account
+/// never makes a Google list for the other's; a task added here goes to
+/// its list's account; a PC without the other account signed in carries
+/// its pairs and leaves its lists alone.
+#[test]
+fn a_second_account_keeps_its_own_lists() {
+    let d = Fake::new();
+    let a = FakeTasks::new();
+    let b = FakeTasks::new().numbered_from(500_000);
+    let mut pc = Pc::new();
+    let a_def = a.user_list("My Tasks");
+    let a_work = a.user_list("Work");
+    a.user_add(&a_work, "a-task", None);
+    let b_work = b.user_list("Work");
+    b.user_add(&b_work, "b-task", None);
+    let b_home = b.user_list("Home");
+    run_as(&pc, &d, &a, None, NOW);
+    run_as(&pc, &d, &b, Some("gb"), NOW);
+    assert_eq!(lists_named(&pc, "Work").len(), 2, "one Work per account");
+    assert_eq!(lists_named(&pc, "Home").len(), 1);
+    let pb = service::load_for(&pc.roots, Some("gb"), NOW).unwrap();
+    let pa = pc.pairs();
+    assert_eq!(pb.lists.values().cloned().collect::<BTreeSet<_>>(), BTreeSet::from([b_work.clone(), b_home.clone()]));
+    assert!(pa.lists.values().all(|tl| *tl == a_def || *tl == a_work), "{pa:?}");
+    assert!(!pb.lists.contains_key("tasks"), "the other account's first list is not the default list");
+    // Both again: nothing more, and A got no "Home".
+    run_as(&pc, &d, &a, None, NOW + MIN);
+    run_as(&pc, &d, &b, Some("gb"), NOW + MIN);
+    assert!(a.list_named("Home").is_none(), "the Drive account never mirrors the other's list");
+    assert_eq!(lists_named(&pc, "Work").len(), 2, "never folded across accounts");
+    // A task added here in B's "Home" goes to B only.
+    let home = lists_named(&pc, "Home")[0].clone();
+    pc.add(Some(&home), "home-task", None);
+    run_as(&pc, &d, &a, None, NOW + 2 * MIN);
+    run_as(&pc, &d, &b, Some("gb"), NOW + 2 * MIN);
+    assert_eq!(live_titles(&b, &b_home), vec!["home-task".to_string()]);
+    assert!(live_titles(&a, &a_work).iter().all(|t| t != "home-task") && live_titles(&a, &a_def).iter().all(|t| t != "home-task"));
+    // Another PC with only the Drive account: Drive brings the lists and
+    // B's pairs; its run leaves them alone.
+    pc.drive(&d, NOW + 3 * MIN);
+    let mut pc2 = Pc::new();
+    pc2.drive(&d, NOW + 3 * MIN);
+    service::carry(&pc2.roots, &mut d.clone(), "", NOW + 3 * MIN).unwrap();
+    assert_eq!(service::load_for(&pc2.roots, Some("gb"), NOW).unwrap().lists, pb.lists, "B's pairs came along");
+    let w = a.writes();
+    run_as(&pc2, &d, &a, None, NOW + 4 * MIN);
+    assert_eq!(a.writes(), w, "the Drive account's run on the second PC sent nothing for B's lists");
+    assert!(a.list_named("Home").is_none());
+}
+
+/// The Drive account moves: the pairs files and mirror state follow
+/// their accounts, so neither account starts over (agy design #4).
+#[test]
+fn moving_the_drive_account_moves_the_pairs() {
+    let base = std::env::temp_dir().join(format!("glasslet-gtasks-move-{}", glasslet_shell::id::new()));
+    let p = glasslet_drive::Paths::under(base.clone());
+    let roots = crate::service::roots(&p).unwrap();
+    std::fs::create_dir_all(&roots.todo).unwrap();
+    let mut pa = Pairs::default();
+    pa.lists.insert("la".into(), "GA".into());
+    let mut pb = Pairs::default();
+    pb.lists.insert("lb".into(), "GB".into());
+    service::write_for(&roots, None, &pa).unwrap();
+    service::write_for(&roots, Some("gb"), &pb).unwrap();
+    let st = crate::service::state_dir(&p);
+    std::fs::create_dir_all(st.join("gtasks/gb")).unwrap();
+    GState { account: "a@x".into(), ..GState::default() }.save(&st).unwrap();
+    GState { account: "b@y".into(), ..GState::default() }.save(&st.join("gtasks/gb")).unwrap();
+    // No owner file yet (an older version): the main mirror's account says.
+    let ga = glasslet_drive::account::id_of("a@x");
+    service::follow_drive(&p, "gb");
+    assert_eq!(service::load_for(&roots, None, NOW).unwrap().lists["lb"], "GB");
+    assert_eq!(service::load_for(&roots, Some(ga.as_str()), NOW).unwrap().lists["la"], "GA");
+    assert!(!service::file_for(&roots, Some("gb")).exists());
+    assert_eq!(GState::load(&st).account, "b@y");
+    assert_eq!(GState::load(&st.join("gtasks").join(&ga)).account, "a@x");
+    // A sync program's copy of another account's file is not the Drive account's.
+    std::fs::write(roots.todo.join(format!("gtasks@{ga}.sync-conflict-1.json")), pb.to_text()).unwrap();
+    assert!(!service::load_for(&roots, None, NOW).unwrap().lists.contains_key("la"));
+    assert!(service::load_for(&roots, Some(ga.as_str()), NOW).unwrap().lists.contains_key("lb"), "merged into its own file");
     let _ = std::fs::remove_dir_all(base);
 }

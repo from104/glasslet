@@ -45,6 +45,11 @@ pub struct Account {
     pub on: bool,
     /// Remote calendars whose local calendar was removed here: not linked again.
     pub ignored: Vec<String>,
+    /// Google: the account's address (lower case), once known.
+    pub email: String,
+    /// Google: the Suite account (`sync.json`) whose key signs in; empty
+    /// for an older account still on its own Day token.
+    pub suite: String,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -84,7 +89,7 @@ impl Accounts {
                                     .collect()
                             })
                             .unwrap_or_default();
-                        Some(Account { id: s("id"), kind, name: s("name"), url: s("url"), user: s("user"), calendars, on: x.get("on").and_then(Value::as_bool).unwrap_or(true), ignored: x.get("ignored").and_then(Value::as_array).map(|a| a.iter().filter_map(Value::as_str).map(str::to_string).collect()).unwrap_or_default() })
+                        Some(Account { id: s("id"), kind, name: s("name"), url: s("url"), user: s("user"), calendars, on: x.get("on").and_then(Value::as_bool).unwrap_or(true), ignored: x.get("ignored").and_then(Value::as_array).map(|a| a.iter().filter_map(Value::as_str).map(str::to_string).collect()).unwrap_or_default(), email: s("email"), suite: s("suite") })
                     })
                     .collect()
             })
@@ -96,7 +101,7 @@ impl Accounts {
         let v = json!({
             "v": 1,
             "accounts": self.list.iter().map(|a| json!({
-                "id": a.id, "kind": a.kind.name(), "name": a.name, "url": a.url, "user": a.user, "on": a.on, "ignored": a.ignored,
+                "id": a.id, "kind": a.kind.name(), "name": a.name, "url": a.url, "user": a.user, "on": a.on, "ignored": a.ignored, "email": a.email, "suite": a.suite,
                 "calendars": a.calendars.iter().map(|l| json!({"remote": l.remote, "local": l.local, "name": l.name, "read_only": l.read_only})).collect::<Vec<_>>(),
             })).collect::<Vec<_>>(),
         });
@@ -205,7 +210,7 @@ mod tests {
     fn round_trips() {
         let d = std::env::temp_dir().join(format!("glasslet-acc-{}", glasslet_shell::id::new()));
         let mut a = Accounts::default();
-        a.list.push(Account { id: "a1".into(), kind: Kind::CalDav, name: "iCloud".into(), url: "https://caldav.icloud.com".into(), user: "me".into(), calendars: vec![Link { remote: "r".into(), local: "l".into(), name: "n".into(), read_only: false }], on: true, ignored: vec!["gone".into()] });
+        a.list.push(Account { id: "a1".into(), kind: Kind::CalDav, name: "iCloud".into(), url: "https://caldav.icloud.com".into(), user: "me".into(), calendars: vec![Link { remote: "r".into(), local: "l".into(), name: "n".into(), read_only: false }], on: true, ignored: vec!["gone".into()], email: "a@b.c".into(), suite: "g1".into() });
         a.save(&d).unwrap();
         assert_eq!(Accounts::load(&d), a);
         let mut s = State::default();

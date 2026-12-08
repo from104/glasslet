@@ -1985,7 +1985,7 @@ fn setting_rows(app: &App) -> Vec<SettingRow> {
     let (lang, now) = (i18n::lang(), glasslet_shell::time::now_ms());
     let s = &app.settings_sync;
     for r in s.head(lang, now, false).into_iter().chain(s.tail(lang)) {
-        v.push(row(r.id, &r.label, r.kind_code(), r.on, &r.value, &[], 0, true));
+        v.push(row(&r.id, &r.label, r.kind_code(), r.on, &r.value, &[], 0, true));
     }
     v.push(gap());
     v.push(row("", "Version", 5, false, env!("CARGO_PKG_VERSION"), &[], 0, true));
@@ -2033,6 +2033,10 @@ fn settings_rows(app: &App) -> Vec<(&'static str, &'static str, String)> {
 
 /// Change one setting. Returns a notice.
 fn setting(app: &mut App, id: &str) -> Option<String> {
+    if glasslet_settings_sync::panel::is_account_row(id) {
+        sync_press(app, id);
+        return None;
+    }
     let mode = app.mode();
     // Sliders and button groups send "id:index".
     let (id, index) = match id.split_once(':') {

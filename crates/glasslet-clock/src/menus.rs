@@ -517,7 +517,7 @@ pub fn refresh_settings(app: &Shared) {
     let (lang, now) = (glasslet_clock_core::i18n::lang(), glasslet_shell::time::now_ms());
     let ss = &a.settings_sync;
     for r in ss.head(lang, now, false).into_iter().chain(ss.tail(lang)) {
-        rows.push(row(r.id, &r.label, r.kind_code(), r.on, &r.value));
+        rows.push(row(&r.id, &r.label, r.kind_code(), r.on, &r.value));
     }
     if cfg!(target_os = "macos") {
         rows.retain(|r| r.id != "autostart");
@@ -530,6 +530,11 @@ pub fn refresh_settings(app: &Shared) {
 }
 
 pub fn setting(app: &Shared, id: &str) {
+    if glasslet_settings_sync::panel::is_account_row(id) {
+        let cx = glasslet_settings_sync::panel::Ctx { open: crate::platform::open_url, after: glasslet_settings_sync::panel::settings_on, auth_lost: false };
+        app.borrow_mut().settings_sync.press(id, glasslet_shell::time::now_ms(), &cx);
+        return refresh_settings(app);
+    }
     let (key, arg) = id.split_once(':').map_or((id, ""), |(k, v)| (k, v));
     let by: i64 = arg.trim_start_matches('+').parse().unwrap_or(1);
     if key == "update-now" {

@@ -88,7 +88,7 @@ pub fn sync_all(p: &Paths, allow_deletes: bool, join_account: bool) -> Result<(R
     if !c.google {
         return Err("Google sync is off on this PC (glasslet-cli sync google)".into());
     }
-    if !c.todo && !c.gtasks {
+    if !c.todo && !c.gtasks && !c.accounts.iter().any(|a| a.tasks) {
         return Err("Google Drive sync of tasks is off (glasslet-cli todo sync on)".into());
     }
     let roots = roots(p).ok_or("no data folder")?;
@@ -131,7 +131,7 @@ pub fn sync_all(p: &Paths, allow_deletes: bool, join_account: bool) -> Result<(R
 /// stopped, frozen or failed (§12.3 step 0), so it never writes Google
 /// from stale pairs or tasks.
 pub fn mirror_may_run(c: &Config, r: &Report) -> bool {
-    c.gtasks && r.ok() && r.frozen.is_empty() && !r.join && r.blocked.is_none()
+    (c.gtasks || c.accounts.iter().any(|a| a.tasks)) && r.ok() && r.frozen.is_empty() && !r.join && r.blocked.is_none()
 }
 
 /// A transport that keeps the `Date` of Google's last answer: the sync

@@ -298,6 +298,68 @@ export component SettingsPage inherits Rectangle {
                         StepButton { minus: false; label: r.label; enabled: r.enabled; clicked => { root.chose(r.id + ":+1"); } step(k) => { root.chose(r.id + (k > 0 ? ":+1" : ":-1")); } }
                     }
                 }
+                // A Google account (GOOGLE-ACCOUNTS-DESIGN §7): its email,
+                // what it is used for under it; on = its actions are open.
+                if r.kind == 8: Rectangle {
+                    height: 52px;
+                    accessible-role: button;
+                    accessible-label: r.label;
+                    accessible-value: r.value;
+                    accessible-expanded: r.on;
+                    accessible-action-default => { root.chose(r.id); }
+                    at := TouchArea { clicked => { root.chose(r.id); } }
+                    KeyFocus { radius: 6px; press => { root.chose(r.id); } }
+                    Rectangle {
+                        border-radius: 6px;
+                        background: at.has-hover ? Look.fg.with-alpha(0.06) : transparent;
+                        animate background { duration: Motion.hover; }
+                    }
+                    HorizontalLayout {
+                        spacing: 10px;
+                        VerticalLayout {
+                            alignment: center;
+                            horizontal-stretch: 1;
+                            Text { text: r.label; color: Look.fg.with-alpha(0.922); font-size: 14px; overflow: elide; }
+                            Text { text: r.value; color: Look.fg.with-alpha(0.651); font-size: 12px; overflow: elide; }
+                        }
+                        // ▾ shut, ▴ open: the two cross-fade.
+                        Rectangle {
+                            width: 18px;
+                            Icon { y: (parent.height - 18px) / 2; width: 18px; height: 18px; fill: Look.fg.with-alpha(0.702); d: Icons.down; opacity: r.on ? 0 : 1; animate opacity { duration: Motion.hover; } }
+                            Icon { y: (parent.height - 18px) / 2; width: 18px; height: 18px; fill: Look.fg.with-alpha(0.702); d: Icons.up; opacity: r.on ? 1 : 0; animate opacity { duration: Motion.hover; } }
+                        }
+                    }
+                }
+                // An account's action (on = shown): grows open under it and
+                // shuts again, so the list never jumps. The value is a
+                // "press again" warning while one waits.
+                if r.kind == 9: Rectangle {
+                    height: r.on ? max(38px, act.preferred-height + 8px) : 0px;
+                    opacity: r.on ? 1 : 0;
+                    clip: true;
+                    animate height { duration: Motion.move; easing: Ease.out; }
+                    animate opacity { duration: Motion.hover; }
+                    accessible-role: button;
+                    accessible-label: r.label;
+                    accessible-value: r.value;
+                    accessible-action-default => { if (r.on) { root.chose(r.id); } }
+                    ab := TouchArea { enabled: r.on; clicked => { root.chose(r.id); } }
+                    KeyFocus { enabled: r.on; radius: 6px; press => { root.chose(r.id); } }
+                    Rectangle {
+                        x: 14px;
+                        width: parent.width - 14px;
+                        border-radius: 6px;
+                        background: ab.has-hover ? Look.fg.with-alpha(0.08) : transparent;
+                        animate background { duration: Motion.hover; }
+                    }
+                    act := VerticalLayout {
+                        y: 4px;
+                        padding-left: 24px;
+                        alignment: start;
+                        Text { text: r.label; color: r.value != "" ? Look.danger-ink : root.accent; font-size: 14px; animate color { duration: Motion.hover; } }
+                        if r.value != "": Text { text: r.value; color: Look.fg.with-alpha(0.702); font-size: 12px; wrap: word-wrap; }
+                    }
+                }
                 if r.kind == 6: Rectangle {
                     height: 44px;
                     Rectangle {

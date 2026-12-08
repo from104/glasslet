@@ -1764,7 +1764,7 @@ fn settings_rows(app: &Shared) {
     let (lang, now) = (i18n::lang(), glasslet_shell::time::now_ms());
     let ss = &a.settings_sync;
     for r in ss.head(lang, now, false).into_iter().chain(ss.tail(lang)) {
-        rows.push(srow(r.id, &r.label, r.kind_code(), r.on, &r.value));
+        rows.push(srow(&r.id, &r.label, r.kind_code(), r.on, &r.value));
     }
     if !platform::MOBILE {
         rows.push(srow("", "", 0, false, ""));
@@ -1780,6 +1780,14 @@ fn settings_rows(app: &Shared) {
 }
 
 fn setting(app: &Shared, id: &str) {
+    if glasslet_settings_sync::panel::is_account_row(id) {
+        {
+            let cx = glasslet_settings_sync::panel::Ctx { open: platform::open_url, after: glasslet_settings_sync::panel::settings_on, auth_lost: false };
+            app.borrow_mut().settings_sync.press(id, glasslet_shell::time::now_ms(), &cx);
+        }
+        settings_rows(app);
+        return;
+    }
     if id.starts_with("sync-") {
         {
             let mut a = app.borrow_mut();

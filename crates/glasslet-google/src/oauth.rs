@@ -148,12 +148,16 @@ pub struct Tokens {
     /// The scopes Google granted (its `scope` answer; empty when it did
     /// not say). The consent screen lets a person untick some.
     pub scope: Vec<String>,
+    /// Who signed in: the `email` of the `id_token` (asked with the
+    /// `openid email` scopes; "" when Google sent none). The token itself
+    /// is not kept.
+    pub email: String,
 }
 
 impl std::fmt::Debug for Tokens {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         // Never a token in a log or a panic message.
-        f.debug_struct("Tokens").field("access", &"…").field("refresh", &"…").field("expires", &self.expires).finish()
+        f.debug_struct("Tokens").field("access", &"…").field("refresh", &"…").field("expires", &self.expires).field("email", &self.email).finish()
     }
 }
 
@@ -164,7 +168,62 @@ fn tokens_from(v: &Value, now: i64, old_refresh: &str) -> Result<Tokens, NetErro
         refresh: v.get("refresh_token").and_then(Value::as_str).unwrap_or(old_refresh).to_string(),
         expires: now + v.get("expires_in").and_then(Value::as_i64).unwrap_or(3600) * 1000 - 60_000,
         scope: v.get("scope").and_then(Value::as_str).map(|s| s.split_whitespace().map(str::to_string).collect()).unwrap_or_default(),
+        email: v.get("id_token").and_then(Value::as_str).map(id_token_email).unwrap_or_default(),
     })
+}
+
+/// The `email` claim of an ID token. Read without checking its signature:
+/// it came straight from Google's token endpoint over TLS, which Google's
+/// OpenID Connect guide allows. "" when it cannot be read.
+pub fn id_token_email(jwt: &str) -> String {
+    let Some(body) = jwt.split('.').nth(1) else { return String::new() };
+    let Some(bytes) = base64url_decode(body) else { return String::new() };
+    let v: Value = serde_json::from_slice(&bytes).unwrap_or(Value::Null);
+    // An address Google has not checked names no one for sure: the
+    // caller then asks Google by other means (agy implementation audit #11).
+    if v.get("email_verified").and_then(Value::as_bool) == Some(false) {
+        return String::new();
+    }
+    v.get("email").and_then(Value::as_str).unwrap_or("").to_lowercase()
+}
+
+/// Base64url without padding (the JWT form); `None` on a bad character.
+fn base64url_decode(s: &str) -> Option<Vec<u8>> {
+    let val = |c: u8| -> Option<u32> {
+        Some(match c {
+            b'A'..=b'Z' => c - b'A',
+            b'a'..=b'z' => c - b'a' + 26,
+            b'0'..=b'9' => c - b'0' + 52,
+            b'-' | b'+' => 62,
+            b'_' | b'/' => 63,
+            _ => return None,
+        } as u32)
+    };
+    let mut out = Vec::with_capacity(s.len() * 3 / 4);
+    let (mut acc, mut bits) = (0u32, 0u32);
+    for c in s.bytes().filter(|c| *c != b'=') {
+        acc = (acc << 6) | val(c)?;
+        bits += 6;
+        if bits >= 8 {
+            bits -= 8;
+            out.push((acc >> bits) as u8);
+            acc &= (1 << bits) - 1;
+        }
+    }
+    Some(out)
+}
+
+/// How the consent page is asked for (the account is the person's choice
+/// in the browser; these only suggest it).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Ask {
+    /// Names the app on the page the browser lands on.
+    pub app: String,
+    /// `login_hint`: the account to suggest (signing one account in again).
+    pub hint: Option<String>,
+    /// Show Google's account chooser even when one account is signed in
+    /// in the browser (adding another account).
+    pub choose: bool,
 }
 
 /// Signs in in the system browser for `scopes` (`app` names the app on
@@ -177,17 +236,28 @@ pub fn sign_in(t: &dyn Transport, c: &Client, scopes: &str, app: &str, open: &dy
 /// [`sign_in`] that stops (an `Auth("cancelled")` error) as soon as
 /// `cancel` is set: the app's "cancel" while the browser is open.
 pub fn sign_in_until(t: &dyn Transport, c: &Client, scopes: &str, app: &str, open: &dyn Fn(&str), now: impl Fn() -> i64, cancel: &std::sync::atomic::AtomicBool) -> Result<Tokens, NetError> {
+    sign_in_asking(t, c, scopes, &Ask { app: app.to_string(), ..Ask::default() }, open, now, cancel)
+}
+
+/// The consent page's address (without the parts that change each time).
+fn auth_url(c: &Client, redirect: &str, scopes: &str, challenge: &str, state: &str, ask: &Ask) -> String {
+    let prompt = if ask.choose { "consent select_account" } else { "consent" };
+    let mut q = vec![("client_id", c.id.as_str()), ("redirect_uri", redirect), ("response_type", "code"), ("scope", scopes), ("code_challenge", challenge), ("code_challenge_method", "S256"), ("state", state), ("access_type", "offline"), ("prompt", prompt), ("include_granted_scopes", "true")];
+    if let Some(h) = ask.hint.as_deref().filter(|h| !h.is_empty()) {
+        q.push(("login_hint", h));
+    }
+    format!("{}?{}", c.auth_uri, form(&q))
+}
+
+/// [`sign_in_until`] with a hint or the account chooser ([`Ask`]).
+pub fn sign_in_asking(t: &dyn Transport, c: &Client, scopes: &str, ask: &Ask, open: &dyn Fn(&str), now: impl Fn() -> i64, cancel: &std::sync::atomic::AtomicBool) -> Result<Tokens, NetError> {
     let listener = TcpListener::bind("127.0.0.1:0").map_err(|e| NetError::Net(e.to_string()))?;
     let port = listener.local_addr().map_err(|e| NetError::Net(e.to_string()))?.port();
     let redirect = format!("http://127.0.0.1:{port}");
     let ver = verifier();
     let challenge = base64url(&sha256(ver.as_bytes()));
     let state = verifier();
-    let url = format!(
-        "{}?{}",
-        c.auth_uri,
-        form(&[("client_id", &c.id), ("redirect_uri", &redirect), ("response_type", "code"), ("scope", scopes), ("code_challenge", &challenge), ("code_challenge_method", "S256"), ("state", &state), ("access_type", "offline"), ("prompt", "consent")])
-    );
+    let url = auth_url(c, &redirect, scopes, &challenge, &state, ask);
     open(&url);
     // Polled, so a browser that never comes back ends at the deadline.
     listener.set_nonblocking(true).map_err(|e| NetError::Net(e.to_string()))?;
@@ -216,6 +286,7 @@ pub fn sign_in_until(t: &dyn Transport, c: &Client, scopes: &str, app: &str, ope
         let q = path.split_once('?').map(|x| x.1).unwrap_or("");
         let get = |k: &str| q.split('&').find_map(|p| p.strip_prefix(&format!("{k}="))).map(unpct);
         let ok = get("state").as_deref() == Some(state.as_str()) && get("code").is_some();
+        let app = &ask.app;
         let page = if ok { format!("{app} is signed in. You can close this tab.") } else { format!("{app}: sign-in did not finish. You can close this tab.") };
         let _ = s.write_all(format!("HTTP/1.1 200 OK\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{page}", page.len()).as_bytes());
         if let Some(err) = get("error").filter(|_| get("state").as_deref() == Some(state.as_str())) {
@@ -296,5 +367,27 @@ mod tests {
         let t = tokens_from(&v, 0, "").unwrap();
         assert_eq!(t.scope.len(), 2);
         assert!(format!("{t:?}").find("\"a\"").is_none(), "no token in Debug");
+    }
+
+    #[test]
+    fn id_token_gives_the_email() {
+        // {"sub":"1","email":"A@X.com"} with the header and signature stubbed.
+        let body = crate::http::base64url(br#"{"sub":"1","email":"A@X.com"}"#);
+        assert_eq!(id_token_email(&format!("h.{body}.s")), "a@x.com");
+        assert_eq!(id_token_email("nonsense"), "");
+        assert_eq!(id_token_email("h.***.s"), "");
+        let v: Value = serde_json::json!({"access_token": "a", "id_token": format!("h.{body}.s")});
+        assert_eq!(tokens_from(&v, 0, "").unwrap().email, "a@x.com");
+    }
+
+    #[test]
+    fn the_address_asks_as_told() {
+        let c = Client { id: "cid".into(), secret: "s".into(), auth_uri: "https://a".into(), token_uri: "https://t".into() };
+        let plain = auth_url(&c, "http://127.0.0.1:1", "x y", "ch", "st", &Ask::default());
+        assert!(plain.contains("prompt=consent&") && plain.contains("include_granted_scopes=true") && !plain.contains("login_hint"));
+        let again = auth_url(&c, "r", "x", "ch", "st", &Ask { hint: Some("a@x.com".into()), ..Ask::default() });
+        assert!(again.contains("login_hint=a%40x.com"), "{again}");
+        let add = auth_url(&c, "r", "x", "ch", "st", &Ask { choose: true, ..Ask::default() });
+        assert!(add.contains("prompt=consent%20select_account") || add.contains("prompt=consent+select_account"), "{add}");
     }
 }

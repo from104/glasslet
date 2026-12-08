@@ -75,11 +75,19 @@ mod file {
     pub fn set(dir: &Path, service: &str, key: &str, secret: &str) -> io::Result<()> {
         std::fs::create_dir_all(dir)?;
         let p = path(dir, service, key);
+        // A new file then a rename: a stop halfway never leaves a cut token
+        // (Android keeps its sign-ins here; agy implementation audit #9).
+        let mut tmp = p.clone().into_os_string();
+        tmp.push(".new");
         let mut o = std::fs::OpenOptions::new();
         o.write(true).create(true).truncate(true);
         #[cfg(unix)]
         std::os::unix::fs::OpenOptionsExt::mode(&mut o, 0o600);
-        io::Write::write_all(&mut o.open(&p)?, secret.as_bytes())
+        let mut f = o.open(&tmp)?;
+        io::Write::write_all(&mut f, secret.as_bytes())?;
+        f.sync_all()?;
+        drop(f);
+        std::fs::rename(&tmp, &p)
     }
 
     pub fn get(dir: &Path, service: &str, key: &str) -> io::Result<Option<String>> {

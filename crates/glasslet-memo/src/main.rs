@@ -2480,7 +2480,7 @@ fn refresh_settings(app: &Shared) {
     // then the memos part (a phone keeps memos on the phone, 기현님 2026-12-04).
     let (lang, now) = (glasslet_memo_core::i18n::lang(), glasslet_shell::time::now_ms());
     let ss = &a.settings_sync;
-    let sync_row = |r: glasslet_settings_sync::panel::Row| row(r.id, &r.label, r.kind_code(), r.on, &r.value, &[], 0);
+    let sync_row = |r: glasslet_settings_sync::panel::Row| row(&r.id, &r.label, r.kind_code(), r.on, &r.value, &[], 0);
     rows.extend(ss.head(lang, now, a.sync.auth).into_iter().map(sync_row));
     if !platform::MOBILE && (ss.panel.available() || ss.panel.signed_in()) {
         // (The shared block's words, the same in every app.)
@@ -2509,6 +2509,9 @@ fn refresh_settings(app: &Shared) {
 }
 
 fn setting(app: &Shared, id: &str) {
+    if glasslet_settings_sync::panel::is_account_row(id) {
+        return sync::press(app, id);
+    }
     let (key, idx) = id.split_once(':').map_or((id, None), |(k, i)| (k, i.parse::<usize>().ok()));
     // A select row cycles on each press.
     let idx = idx.or_else(|| {

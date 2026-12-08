@@ -17,29 +17,68 @@ use super::mirror::{self, Env, Opts, Report};
 use super::pairs::{self, Pairs};
 
 pub fn file(roots: &Roots) -> PathBuf {
-    roots.todo.join(pairs::FILE)
+    file_for(roots, None)
+}
+
+/// The pairs file of the Drive account (`None`: `gtasks.json`, the one
+/// older PCs know) or of another account (`gtasks@<id>.json`,
+/// GOOGLE-ACCOUNTS-DESIGN §6.1).
+pub fn file_for(roots: &Roots, acct: Option<&str>) -> PathBuf {
+    match acct {
+        None => roots.todo.join(pairs::FILE),
+        Some(id) => roots.todo.join(format!("gtasks@{id}.json")),
+    }
+}
+
+/// The pairs' Drive document of that account.
+pub fn doc_for(acct: Option<&str>) -> String {
+    match acct {
+        None => pairs::DOC.to_string(),
+        Some(id) => format!("todo/gtasks@{id}.json"),
+    }
 }
 
 fn state_dir(p: &Paths) -> PathBuf {
     crate::service::state_dir(p)
 }
 
+/// The mirror's state folder of an account that is not the Drive account.
+fn state_dir_for(p: &Paths, acct: Option<&str>) -> PathBuf {
+    match acct {
+        None => state_dir(p),
+        Some(id) => state_dir(p).join("gtasks").join(id),
+    }
+}
+
+/// A sync program's copy of `stem.json` (`stem.sync-conflict-….json`,
+/// `stem (conflicted copy).json`): the stem, then not a letter, digit or
+/// `@` (so `gtasks@….json` is never a copy of `gtasks.json`, agy design #6).
+fn is_copy_of(name: &str, stem: &str) -> bool {
+    name.ends_with(".json")
+        && name != format!("{stem}.json")
+        && name.to_lowercase().contains("conflict")
+        && name.strip_prefix(stem).is_some_and(|rest| rest.chars().next().is_some_and(|c| !c.is_ascii_alphanumeric() && c != '@'))
+}
+
 /// `gtasks.json` with any sync program's copies of it merged in (the
 /// copies go to `trash/conflicts/`). An unreadable file stops the mirror.
 pub fn load(roots: &Roots, now: i64) -> Result<Pairs, String> {
-    let main = file(roots);
+    load_for(roots, None, now)
+}
+
+/// [`load`] of one account's pairs file.
+pub fn load_for(roots: &Roots, acct: Option<&str>, now: i64) -> Result<Pairs, String> {
+    let main = file_for(roots, acct);
     let mut p = match std::fs::read_to_string(&main) {
         Ok(t) => Pairs::parse(&t).map_err(|e| format!("{}: {e}", main.display()))?,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Pairs::default(),
         Err(e) => return Err(format!("{}: {e}", main.display())),
     };
+    let stem = main.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
     let mut copies = Vec::new();
     for e in std::fs::read_dir(&roots.todo).into_iter().flatten().flatten() {
         let name = e.file_name().to_string_lossy().into_owned();
-        if name.starts_with("gtasks")
-            && name != pairs::FILE
-            && name.ends_with(".json")
-            && name.to_lowercase().contains("conflict")
+        if is_copy_of(&name, &stem)
             && let Ok(c) = std::fs::read_to_string(e.path()).map_err(|e| e.to_string()).and_then(|t| Pairs::parse(&t))
         {
             p = p.merge(&c, now);
@@ -47,7 +86,7 @@ pub fn load(roots: &Roots, now: i64) -> Result<Pairs, String> {
         }
     }
     if !copies.is_empty() {
-        write(roots, &p).map_err(|e| e.to_string())?;
+        write_for(roots, acct, &p).map_err(|e| e.to_string())?;
         let dir = roots.trash().join("conflicts");
         for c in copies {
             let _ = std::fs::create_dir_all(&dir);
@@ -58,7 +97,11 @@ pub fn load(roots: &Roots, now: i64) -> Result<Pairs, String> {
 }
 
 pub fn write(roots: &Roots, p: &Pairs) -> std::io::Result<()> {
-    glasslet_shell::paths::write_atomic(&file(roots), &p.to_text())
+    write_for(roots, None, p)
+}
+
+pub fn write_for(roots: &Roots, acct: Option<&str>, p: &Pairs) -> std::io::Result<()> {
+    glasslet_shell::paths::write_atomic(&file_for(roots, acct), &p.to_text())
 }
 
 fn props() -> BTreeMap<String, String> {
@@ -67,13 +110,18 @@ fn props() -> BTreeMap<String, String> {
 
 /// Drive's copy (twins merged): the file to update and its text.
 pub fn pull(remote: &mut dyn Remote, now: i64) -> Result<(Option<RFile>, Vec<RFile>, Pairs, String), NetError> {
-    let mut docs: Vec<RFile> = remote.list()?.into_iter().filter(|f| f.name == pairs::DOC && f.props.get("k").map(String::as_str) == Some(pairs::KIND)).collect();
+    pull_for(remote, None, now)
+}
+
+pub fn pull_for(remote: &mut dyn Remote, acct: Option<&str>, now: i64) -> Result<(Option<RFile>, Vec<RFile>, Pairs, String), NetError> {
+    let doc = doc_for(acct);
+    let mut docs: Vec<RFile> = remote.list()?.into_iter().filter(|f| f.name == doc && f.props.get("k").map(String::as_str) == Some(pairs::KIND)).collect();
     docs.sort_by(|a, b| a.id.cmp(&b.id));
     let mut p = Pairs::default();
     let mut first_text = String::new();
     for (i, f) in docs.iter().enumerate() {
         let t = remote.download(&f.id)?;
-        let d = Pairs::parse(&t).map_err(|e| NetError::Parse(format!("{}: {e}", pairs::DOC)))?;
+        let d = Pairs::parse(&t).map_err(|e| NetError::Parse(format!("{doc}: {e}")))?;
         if i == 0 {
             first_text = t;
         }
@@ -86,6 +134,10 @@ pub fn pull(remote: &mut dyn Remote, now: i64) -> Result<(Option<RFile>, Vec<RFi
 
 /// Puts the merged pairs on Drive when they differ; twins go after.
 pub fn push(remote: &mut dyn Remote, doc: Option<&RFile>, twins: &[RFile], p: &Pairs, before: &str) -> Result<(), NetError> {
+    push_for(remote, None, doc, twins, p, before)
+}
+
+pub fn push_for(remote: &mut dyn Remote, acct: Option<&str>, doc: Option<&RFile>, twins: &[RFile], p: &Pairs, before: &str) -> Result<(), NetError> {
     let text = p.to_text();
     match doc {
         Some(f) if text != before => {
@@ -93,7 +145,7 @@ pub fn push(remote: &mut dyn Remote, doc: Option<&RFile>, twins: &[RFile], p: &P
         }
         Some(_) => {}
         None => {
-            remote.create(pairs::DOC, &props(), &text)?;
+            remote.create(&doc_for(acct), &props(), &text)?;
         }
     }
     for t in twins {
@@ -102,11 +154,70 @@ pub fn push(remote: &mut dyn Remote, doc: Option<&RFile>, twins: &[RFile], p: &P
     Ok(())
 }
 
+/// Every other account's pairs (on this PC's files) carried to and from
+/// Drive, signed in here or not (agy design #5): a PC without that
+/// account still knows its lists are not the Drive account's to mirror.
+/// The Drive account's own older `gtasks@<id>` copy (from before it was the
+/// Drive account) is left where it is: its pairs are `gtasks.json` now.
+pub fn carry(roots: &Roots, remote: &mut (dyn Remote + '_), drive: &str, now: i64) -> Result<(), String> {
+    let mut ids: BTreeSet<String> = remote
+        .list()
+        .map_err(|e| format!("Drive (Google Tasks pairs): {e}"))?
+        .into_iter()
+        .filter(|f| f.props.get("k").map(String::as_str) == Some(pairs::KIND))
+        .filter_map(|f| f.name.strip_prefix("todo/gtasks@").and_then(|r| r.strip_suffix(".json")).map(str::to_string))
+        .collect();
+    ids.extend(local_accounts(roots));
+    for id in ids.iter().filter(|id| *id != drive) {
+        if id.is_empty() || !id.chars().all(|c| c.is_ascii_alphanumeric()) {
+            continue;
+        }
+        let local = load_for(roots, Some(id), now)?;
+        let (doc, twins, there, before) = pull_for(remote, Some(id), now).map_err(|e| format!("Drive (Google Tasks pairs): {e}"))?;
+        let merged = local.merge(&there, now);
+        write_for(roots, Some(id), &merged).map_err(|e| e.to_string())?;
+        push_for(remote, Some(id), doc.as_ref(), &twins, &merged, &before).map_err(|e| format!("Drive (Google Tasks pairs): {e}"))?;
+    }
+    Ok(())
+}
+
+/// The accounts with a pairs file here (`gtasks@<id>.json`).
+fn local_accounts(roots: &Roots) -> BTreeSet<String> {
+    std::fs::read_dir(&roots.todo)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter_map(|e| e.file_name().to_string_lossy().strip_prefix("gtasks@").and_then(|r| r.strip_suffix(".json")).map(str::to_string))
+        .filter(|id| id.chars().all(|c| c.is_ascii_alphanumeric()))
+        .collect()
+}
+
+/// The Glasslet lists other accounts mirror (their pairs files): the run
+/// for `acct` leaves them alone (GOOGLE-ACCOUNTS-DESIGN §6.1).
+/// `drive`: the Drive account's id (a stale `gtasks@<it>.json` is its own).
+/// An unreadable pairs file stops the run: its lists would look free and
+/// be taken (agy implementation audit #4).
+pub fn owned_elsewhere(roots: &Roots, acct: Option<&str>, drive: &str, now: i64) -> Result<BTreeSet<String>, String> {
+    let mut all: Vec<Option<String>> = local_accounts(roots).into_iter().filter(|a| a != drive).map(Some).collect();
+    all.push(None);
+    let mut out = BTreeSet::new();
+    for a in all.into_iter().filter(|a| a.as_deref() != acct) {
+        out.extend(load_for(roots, a.as_deref(), now)?.lists.into_keys());
+    }
+    Ok(out)
+}
+
 /// One mirror run with pairs carried through Drive (`remote`), or kept on
 /// this PC only (`None`: the Drive sync of tasks is off, so another PC's
 /// pairs name tasks this PC does not have). The caller holds the sync lock
 /// and has just finished a clean Drive round, when there is one.
-pub fn run_with(roots: &Roots, dir: &Path, api: &mut dyn TasksApi, mut remote: Option<&mut dyn Remote>, o: &Opts, env: &mut Env) -> Report {
+pub fn run_with(roots: &Roots, dir: &Path, api: &mut dyn TasksApi, remote: Option<&mut (dyn Remote + '_)>, o: &Opts, env: &mut Env) -> Report {
+    run_with_for(roots, dir, None, api, remote, o, env)
+}
+
+/// [`run_with`] for one account (`None`: the Drive account): its own pairs
+/// file, Drive document and state folder `dir`.
+pub fn run_with_for(roots: &Roots, dir: &Path, acct: Option<&str>, api: &mut dyn TasksApi, mut remote: Option<&mut (dyn Remote + '_)>, o: &Opts, env: &mut Env) -> Report {
     let mut st = GState::load(dir);
     // The first run backs up the data folder before it changes anything
     // (TODO-SYNC-DESIGN §7.3); no backup, no run.
@@ -118,7 +229,7 @@ pub fn run_with(roots: &Roots, dir: &Path, api: &mut dyn TasksApi, mut remote: O
         }
         st.backed_up = true;
     }
-    let mut local = match load(roots, o.now) {
+    let mut local = match load_for(roots, acct, o.now) {
         Ok(p) => p,
         Err(e) => return Report { errors: vec![format!("could not read the Google Tasks pairs: {e}")], ..Report::default() },
     };
@@ -129,8 +240,8 @@ pub fn run_with(roots: &Roots, dir: &Path, api: &mut dyn TasksApi, mut remote: O
     if !o.account.is_empty() && st.account != o.account {
         if !st.account.is_empty() {
             if let Some(b) = &o.backup_root
-                && let Ok(t) = std::fs::read_to_string(file(roots))
-                && let Err(e) = crate::backup::keep(b, &roots.todo, &file(roots), &t, o.now)
+                && let Ok(t) = std::fs::read_to_string(file_for(roots, acct))
+                && let Err(e) = crate::backup::keep(b, &roots.todo, &file_for(roots, acct), &t, o.now)
             {
                 return Report { errors: vec![format!("could not back up the Google Tasks pairs: {e}")], ..Report::default() };
             }
@@ -142,7 +253,7 @@ pub fn run_with(roots: &Roots, dir: &Path, api: &mut dyn TasksApi, mut remote: O
     }
     let mut shared = None;
     if let Some(remote) = remote.as_deref_mut() {
-        let (doc, twins, there, before) = match pull(remote, o.now) {
+        let (doc, twins, there, before) = match pull_for(remote, acct, o.now) {
             Ok(x) => x,
             Err(e) => return Report { auth: account::is_auth(&e), errors: vec![format!("Drive (Google Tasks pairs): {e}")], ..Report::default() },
         };
@@ -151,7 +262,7 @@ pub fn run_with(roots: &Roots, dir: &Path, api: &mut dyn TasksApi, mut remote: O
     }
     let mut save_err = None;
     let mut save = |s: &GState, p: &Pairs| {
-        if let Err(e) = write(roots, p).and_then(|_| s.save(dir)) {
+        if let Err(e) = write_for(roots, acct, p).and_then(|_| s.save(dir)) {
             save_err = Some(e.to_string());
         }
     };
@@ -162,24 +273,100 @@ pub fn run_with(roots: &Roots, dir: &Path, api: &mut dyn TasksApi, mut remote: O
         r.errors.push(format!("could not save the Google Tasks state: {e}"));
     }
     if let (Some(remote), Some((doc, twins, before))) = (remote, shared)
-        && let Err(e) = push(remote, doc.as_ref(), &twins, &local, &before)
+        && let Err(e) = push_for(remote, acct, doc.as_ref(), &twins, &local, &before)
     {
         r.errors.push(format!("Drive (Google Tasks pairs): {e}"));
     }
     r
 }
 
-/// The real run: Google Tasks over `t` with the Suite's sign-in. Turns the
-/// mirror off (with a note) when Google no longer takes the sign-in.
-/// `remote` carries the pairs (`None` when the Drive sync of tasks is off).
-pub fn run(p: &Paths, roots: &Roots, remote: Option<&mut dyn Remote>, t: &dyn Transport, now: i64, allow_deletes: bool) -> Report {
+/// The real run: Google Tasks over `t`, the Drive account's mirror first,
+/// then each other account's with its mirror on (GOOGLE-ACCOUNTS-DESIGN
+/// §6.2). Turns a mirror off (with a note) when Google no longer takes
+/// its sign-in. `remote` carries the pairs (`None` when the Drive sync of
+/// tasks is off).
+pub fn run(p: &Paths, roots: &Roots, mut remote: Option<&mut (dyn Remote + '_)>, t: &dyn Transport, now: i64, allow_deletes: bool) -> Report {
     let c = Config::load(p);
-    if !c.scopes.iter().any(|s| s == SCOPE) {
+    follow_drive(p, &c.drive);
+    let others: Vec<(String, String)> = c.tasks_accounts().into_iter().filter(|a| a.id != c.drive).map(|a| (a.id.clone(), a.email.clone())).collect();
+    let mut r = Report::default();
+    // Every account's pairs first, those of the accounts about to run too:
+    // the Drive account's run must see another PC's newest pairs of theirs
+    // (agy implementation audit #4).
+    if let Some(remote) = remote.as_deref_mut()
+        && let Err(e) = carry(roots, remote, &c.drive, now)
+    {
+        r.errors.push(e);
+        return r;
+    }
+    if c.gtasks {
+        r = run_one(p, roots, None, remote.as_deref_mut(), t, now, allow_deletes);
+    }
+    for (id, email) in others {
+        let one = run_one(p, roots, Some((&id, &email)), remote.as_deref_mut(), t, now, allow_deletes);
+        absorb(&mut r, one, &email);
+    }
+    r
+}
+
+/// Which account `gtasks.json` and the main mirror state belong to.
+fn owner_file(p: &Paths) -> PathBuf {
+    state_dir(p).join("gtasks").join("drive-owner")
+}
+
+/// Follows a Drive account switch made anywhere (Settings, the CLI, another
+/// app): the pairs move to their accounts before anything runs (agy design
+/// #4). Run inside the sync lock.
+pub fn follow_drive(p: &Paths, drive: &str) {
+    if drive.is_empty() {
+        return;
+    }
+    if crate::service::roots(p).is_none() {
+        return;
+    }
+    let f = owner_file(p);
+    let mut was = std::fs::read_to_string(&f).unwrap_or_default().trim().to_string();
+    // Before this file existed (an older version): the main mirror's own
+    // record of its account says whose it is (agy implementation audit #3).
+    if was.is_empty() {
+        let email = super::gstate::GState::load(&state_dir(p)).account;
+        if !email.is_empty() {
+            was = account::id_of(&email);
+        }
+    }
+    if was == drive {
+        let _ = std::fs::create_dir_all(f.parent().unwrap_or(&f));
+        let _ = glasslet_shell::paths::write_atomic(&f, drive);
+        return;
+    }
+    if !was.is_empty() {
+        move_drive(p, &was, drive);
+    }
+    let _ = std::fs::create_dir_all(f.parent().unwrap_or(&f));
+    let _ = glasslet_shell::paths::write_atomic(&f, drive);
+}
+
+/// One account's run (`None`: the Drive account's).
+fn run_one(p: &Paths, roots: &Roots, acct: Option<(&str, &str)>, remote: Option<&mut (dyn Remote + '_)>, t: &dyn Transport, now: i64, allow_deletes: bool) -> Report {
+    let c = Config::load(p);
+    let id = acct.map(|a| a.0);
+    let has = match id {
+        None => c.drive_account().is_some_and(|a| a.has(SCOPE)),
+        Some(id) => c.account(id).is_some_and(|a| a.has(SCOPE)),
+    };
+    if !has {
         let note = "Google Tasks access was not granted; sign in again from the mirror's setting".to_string();
-        let _ = set_off(p, &note);
+        let _ = set_off_for(p, id, &note);
         return Report { off: Some(note), ..Report::default() };
     }
-    let source = match account::token_source(p) {
+    let source = match id {
+        // The Drive account's key that has Tasks (not always its Drive key:
+        // agy implementation audit #6).
+        None if !c.google => Err(account::Need::Off),
+        None => account::token_for(p, &c.drive, SCOPE),
+        Some(id) => account::token_for(p, id, SCOPE),
+    };
+    let source = match source {
         Ok(s) => s,
         Err(e) => return Report { auth: true, errors: vec![e.to_string()], ..Report::default() },
     };
@@ -187,12 +374,48 @@ pub fn run(p: &Paths, roots: &Roots, remote: Option<&mut dyn Remote>, t: &dyn Tr
     let mut clock = glasslet_shell::time::now_ms;
     let mut sleep = |ms: i64| std::thread::sleep(std::time::Duration::from_millis(ms.max(0) as u64));
     let mut env = Env { clock: &mut clock, sleep: &mut sleep };
-    let o = Opts { allow_deletes, account: c.email.clone(), backup_root: Some(crate::backup::root(&p.state_root)), ..Opts::new(now) };
-    let r = run_with(roots, &state_dir(p), &mut api, remote, &o, &mut env);
+    let email = match acct {
+        Some((_, e)) => e.to_string(),
+        None => c.email.clone(),
+    };
+    let others = match owned_elsewhere(roots, id, &c.drive, now) {
+        Ok(o) => o,
+        Err(e) => return Report { errors: vec![e], ..Report::default() },
+    };
+    let o = Opts { allow_deletes, account: email, backup_root: Some(crate::backup::root(&p.state_root)), others, secondary: id.is_some(), ..Opts::new(now) };
+    let r = run_with_for(roots, &state_dir_for(p, id), id, &mut api, remote, &o, &mut env);
     if let Some(note) = &r.off {
-        let _ = set_off(p, note);
+        let _ = set_off_for(p, id, note);
     }
     r
+}
+
+/// Another account's report into the whole run's (its words named).
+fn absorb(r: &mut Report, o: Report, who: &str) {
+    r.sent += o.sent;
+    r.received += o.received;
+    r.created_there += o.created_there;
+    r.created_here += o.created_here;
+    r.deleted_there += o.deleted_there;
+    r.to_trash += o.to_trash;
+    r.aside += o.aside;
+    r.more |= o.more;
+    r.cut |= o.cut;
+    r.changed_here |= o.changed_here;
+    r.requests += o.requests;
+    r.placed_there += o.placed_there;
+    r.placed_here += o.placed_here;
+    r.lists_taken.extend(o.lists_taken);
+    r.lists_joined.extend(o.lists_joined);
+    r.errors.extend(o.errors.into_iter().map(|e| format!("{who}: {e}")));
+    r.notes.extend(o.notes.into_iter().map(|e| format!("{who}: {e}")));
+    // Its mirror's own stop (it turned itself off): told, not the Drive account's.
+    if let Some(off) = o.off {
+        r.notes.push(format!("{who}: {off}"));
+    }
+    if let Some(b) = o.blocked {
+        r.blocked.get_or_insert(format!("{who}: {b}"));
+    }
 }
 
 /// Every `.json` file of the data folder into the backup (§7.3).
@@ -217,17 +440,79 @@ fn back_up_all(root: &Path, data: &Path, now: i64) -> std::io::Result<()> {
     walk(root, data, data, now)
 }
 
-pub(super) fn set_off(p: &Paths, note: &str) -> Result<(), String> {
-    let mut c = Config::load(p);
-    c.gtasks = false;
-    // Google refused this sign-in for Tasks: what this PC knows of the
-    // scope is wrong, so turning it on again asks Google (agy 2차 #6a).
-    c.scopes.retain(|s| s != SCOPE);
-    c.save(p)?;
-    let dir = state_dir(p);
+/// Turns one account's mirror off with a note (`None`: the Drive account's).
+pub(super) fn set_off_for(p: &Paths, acct: Option<&str>, note: &str) -> Result<(), String> {
+    Config::update(p, |c| {
+        let id = acct.map(str::to_string).unwrap_or_else(|| c.drive.clone());
+        match acct {
+            None => c.gtasks = false,
+            Some(_) => {
+                if let Some(a) = c.accounts.iter_mut().find(|a| a.id == id) {
+                    a.tasks = false;
+                }
+            }
+        }
+        // Google refused this sign-in for Tasks: what this PC knows of the
+        // scope is wrong, so turning it on again asks Google (agy 2차 #6a).
+        if let Some(a) = c.accounts.iter_mut().find(|a| a.id == id) {
+            for k in &mut a.keys {
+                k.scopes.retain(|s| s != SCOPE);
+            }
+        }
+    })?;
+    let dir = state_dir_for(p, acct);
     let mut st = GState::load(&dir);
     st.off_note = note.to_string();
     st.save(&dir).map_err(|e| e.to_string())
+}
+
+/// The Drive account moved from `old` to `new` ("" none): each account's
+/// pairs file and mirror state follow it (`gtasks.json` is always the
+/// Drive account's), so neither starts over (agy design #4). The caller
+/// holds the sync lock; `follow_drive` calls it.
+fn move_drive(p: &Paths, old: &str, new: &str) {
+    let Some(roots) = crate::service::roots(p) else { return };
+    let swap = |a: &Path, b: &Path| {
+        let tmp = a.with_extension("moving");
+        let _ = std::fs::rename(a, &tmp);
+        let _ = std::fs::rename(b, a);
+        let _ = std::fs::rename(&tmp, b);
+    };
+    let tmp_dir = state_dir(p).join("gtasks").join(".moving");
+    let file = state_dir(p).join(super::gstate::FILE);
+    if !old.is_empty() {
+        // The old Drive account's: to its own place.
+        let _ = std::fs::create_dir_all(&tmp_dir);
+        let _ = std::fs::rename(&file, tmp_dir.join(super::gstate::FILE));
+    }
+    if !new.is_empty() {
+        let _ = std::fs::rename(state_dir_for(p, Some(new)).join(super::gstate::FILE), &file);
+        let _ = std::fs::remove_dir(state_dir_for(p, Some(new)));
+    }
+    if !old.is_empty() {
+        let to = state_dir_for(p, Some(old));
+        let _ = std::fs::remove_dir_all(&to);
+        let _ = std::fs::rename(&tmp_dir, &to);
+    }
+    let main = file_for(&roots, None);
+    match (old.is_empty(), new.is_empty()) {
+        (false, false) => {
+            let n = file_for(&roots, Some(new));
+            if n.exists() {
+                swap(&main, &n);
+                let _ = std::fs::rename(&n, file_for(&roots, Some(old)));
+            } else {
+                let _ = std::fs::rename(&main, file_for(&roots, Some(old)));
+            }
+        }
+        (false, true) => {
+            let _ = std::fs::rename(&main, file_for(&roots, Some(old)));
+        }
+        (true, false) => {
+            let _ = std::fs::rename(file_for(&roots, Some(new)), &main);
+        }
+        (true, true) => {}
+    }
 }
 
 /// Signs in again with Google Tasks access added (opens the browser).
@@ -241,8 +526,18 @@ pub fn sign_in_until(p: &Paths, open: &dyn Fn(&str), cancel: &std::sync::atomic:
 }
 
 /// Has the sign-in Tasks access (as far as this PC knows).
+/// Signs account `id` in for Tasks (the browser); an error when another
+/// account came back.
+pub fn sign_in_account(p: &Paths, id: &str, open: &dyn Fn(&str), cancel: &std::sync::atomic::AtomicBool) -> Result<(), String> {
+    let s = account::sign_in_for(p, None, &account::For::Account(id.to_string()), &[SCOPE], open, cancel)?;
+    if s.other {
+        return Err(format!("{} signed in, not the account asked for", s.email));
+    }
+    Ok(())
+}
+
 pub fn has_scope(p: &Paths) -> bool {
-    Config::load(p).scopes.iter().any(|s| s == SCOPE)
+    Config::load(p).drive_account().is_some_and(|a| a.has(SCOPE))
 }
 
 /// Turns the mirror on (`only`: these Glasslet lists; empty = all) or off.
@@ -250,17 +545,18 @@ pub fn has_scope(p: &Paths) -> bool {
 /// on again never makes items twice. The Drive sync of tasks is left as it
 /// is: the mirror also runs without it (S9).
 pub fn set_on(p: &Paths, on: bool, only: &[String]) -> Result<(), String> {
-    let mut c = Config::load(p);
-    if on {
-        if !c.google {
-            return Err("Google sync is off on this PC (glasslet-cli sync google)".into());
+    Config::update(p, |c| {
+        if on {
+            if !c.google {
+                return Err("Google sync is off on this PC (glasslet-cli sync google)".to_string());
+            }
+            if !c.drive_account().is_some_and(|a| a.has(SCOPE)) {
+                return Err("the sign-in has no Google Tasks access yet".into());
+            }
         }
-        if !c.scopes.iter().any(|s| s == SCOPE) {
-            return Err("the sign-in has no Google Tasks access yet".into());
-        }
-    }
-    c.gtasks = on;
-    c.save(p)?;
+        c.gtasks = on;
+        Ok(())
+    })??;
     let dir = state_dir(p);
     let mut st = GState::load(&dir);
     if on {
@@ -269,6 +565,56 @@ pub fn set_on(p: &Paths, on: bool, only: &[String]) -> Result<(), String> {
         st.only = if only.is_empty() { None } else { Some(only.iter().cloned().collect::<BTreeSet<_>>()) };
     }
     st.save(&dir).map_err(|e| e.to_string())
+}
+
+/// Turns the mirror of an account that is not the Drive account on or off
+/// (GOOGLE-ACCOUNTS-DESIGN §6). Its lists are its own Google lists; off
+/// leaves Google Tasks and its pairs as they are.
+pub fn set_on_for(p: &Paths, id: &str, on: bool) -> Result<(), String> {
+    Config::update(p, |c| {
+        if c.drive == id {
+            return Err("that is the Drive account (its mirror is the main one)".to_string());
+        }
+        let Some(a) = c.accounts.iter_mut().find(|a| a.id == id) else { return Err(format!("no Google account {id} on this PC")) };
+        if on && !a.has(SCOPE) {
+            return Err("the sign-in has no Google Tasks access yet".into());
+        }
+        a.tasks = on;
+        Ok(())
+    })??;
+    if on {
+        let dir = state_dir_for(p, Some(id));
+        let mut st = GState::load(&dir);
+        st.off_note.clear();
+        st.lists_off.clear();
+        st.save(&dir).map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
+
+/// One other account's mirror, as its settings row shows it.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct AccountStatus {
+    pub id: String,
+    pub email: String,
+    pub on: bool,
+    pub scope: bool,
+    pub last_ok: i64,
+    pub last_error: String,
+    pub off_note: String,
+}
+
+/// Every account but the Drive account, with its mirror's state (files only).
+pub fn others_status(p: &Paths) -> Vec<AccountStatus> {
+    let c = Config::load(p);
+    c.accounts
+        .iter()
+        .filter(|a| a.id != c.drive)
+        .map(|a| {
+            let st = GState::load(&state_dir_for(p, Some(&a.id)));
+            AccountStatus { id: a.id.clone(), email: a.email.clone(), on: a.tasks, scope: a.has(SCOPE), last_ok: st.last_ok, last_error: st.last_error, off_note: st.off_note }
+        })
+        .collect()
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -291,7 +637,7 @@ pub fn status(p: &Paths) -> Status {
     let pr = crate::service::roots(p).and_then(|r| load_quiet(&r)).unwrap_or_default();
     Status {
         on: c.google && c.gtasks,
-        scope: c.scopes.iter().any(|s| s == SCOPE),
+        scope: c.drive_account().is_some_and(|a| a.has(SCOPE)),
         last_ok: st.last_ok,
         last_error: st.last_error,
         off_note: st.off_note,

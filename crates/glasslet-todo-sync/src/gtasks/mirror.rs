@@ -43,11 +43,18 @@ pub struct Opts {
     pub account: String,
     /// Where the first run backs up the data folder (`None`: no backup).
     pub backup_root: Option<std::path::PathBuf>,
+    /// Glasslet lists other accounts mirror: never touched by this run
+    /// (GOOGLE-ACCOUNTS-DESIGN §6.1).
+    pub others: BTreeSet<String>,
+    /// Not the Drive account's run: only its own lists (its pairs), its
+    /// Google lists always come in as new lists (no name join, never the
+    /// default list), and no Google list is made for another list.
+    pub secondary: bool,
 }
 
 impl Opts {
     pub fn new(now: i64) -> Opts {
-        Opts { now, lock_wait: Duration::from_secs(2), allow_deletes: false, max_requests: 200, max_ms: 60_000, day_max: 20_000, account: String::new(), backup_root: None }
+        Opts { now, lock_wait: Duration::from_secs(2), allow_deletes: false, max_requests: 200, max_ms: 60_000, day_max: 20_000, account: String::new(), backup_root: None, others: BTreeSet::new(), secondary: false }
     }
 }
 
@@ -421,6 +428,13 @@ pub fn mirror(roots: &Roots, api: &mut dyn TasksApi, pairs: &mut Pairs, st: &mut
 }
 
 impl Run<'_, '_, '_> {
+    /// A Glasslet list this account's run may touch: not another account's
+    /// (§6.1), and for an account that is not the Drive account, one of
+    /// its own pairs.
+    fn mine(&self, id: &str) -> bool {
+        !self.o.others.contains(id) && (!self.o.secondary || self.pairs.lists.contains_key(id))
+    }
+
     fn save(&mut self) {
         (self.save)(self.st, self.pairs);
     }
@@ -516,7 +530,7 @@ impl Run<'_, '_, '_> {
         self.fold(&ids);
         let live: Vec<(String, String)> = self.store.lists.iter().filter(|e| !e.read_only()).map(|e| (e.list.id.clone(), e.list.name.clone())).collect();
         for (id, name) in live {
-            if self.st.only.as_ref().is_some_and(|o| !o.contains(&id)) || self.st.lists_off.contains_key(&id) || self.held.contains(&id) {
+            if !self.mine(&id) || self.st.only.as_ref().is_some_and(|o| !o.contains(&id)) || self.st.lists_off.contains_key(&id) || self.held.contains(&id) {
                 continue;
             }
             match self.pairs.lists.get(&id).cloned() {
@@ -575,7 +589,8 @@ impl Run<'_, '_, '_> {
         let rank = |id: &str| (id != DEFAULT_LIST, id.to_string());
         let ok = |e: &glasslet_todo_core::store::ListEntry| !e.read_only() && !self.st.lists_off.contains_key(&e.list.id) && self.pairs.lists.get(&e.list.id).is_none_or(|tl| ids.contains(tl));
         let mut groups: BTreeMap<String, Vec<(String, bool)>> = BTreeMap::new();
-        for e in &self.store.lists {
+        // Only this account's lists: two accounts may each have a "Work" (agy design #9).
+        for e in self.store.lists.iter().filter(|e| self.mine(&e.list.id)) {
             groups.entry(norm(&e.list.name)).or_default().push((e.list.id.clone(), ok(e)));
         }
         let mut folds: Vec<(String, String)> = Vec::new();
@@ -668,14 +683,17 @@ impl Run<'_, '_, '_> {
             if claimed || made_here {
                 continue;
             }
-            let free_ok = |e: &glasslet_todo_core::store::ListEntry| !e.read_only() && !self.pairs.lists.contains_key(&e.list.id) && !self.st.lists_off.contains_key(&e.list.id) && !self.held.contains(&e.list.id);
-            let free = self.store.lists.iter().filter(|e| free_ok(e)).find(|e| norm(&e.list.name) == norm(&gl.title)).map(|e| e.list.id.clone());
+            let free_ok = |e: &glasslet_todo_core::store::ListEntry| !e.read_only() && !self.pairs.lists.contains_key(&e.list.id) && !self.st.lists_off.contains_key(&e.list.id) && !self.held.contains(&e.list.id) && !self.o.others.contains(&e.list.id);
+            // Another account's Google list never joins a list by name: one
+            // "Work" per account (GOOGLE-ACCOUNTS-DESIGN §6.2).
+            let free = if self.o.secondary { None } else { self.store.lists.iter().filter(|e| free_ok(e)).find(|e| norm(&e.list.name) == norm(&gl.title)).map(|e| e.list.id.clone()) };
             // The same id on every PC (agy review #5): two PCs taking this
             // list before Drive met make one Glasslet list, not two paired
             // to one Google list. Google's first list is its default list:
             // on a PC that has made none, it becomes the default list (no
             // empty "할일" made and sent to Google).
-            let fresh_default = there.first().is_some_and(|f| f.id == gl.id) && self.store.list(DEFAULT_LIST).is_none() && !self.store.trash_lists.iter().any(|t| t.id == DEFAULT_LIST) && !self.pairs.lists.contains_key(DEFAULT_LIST);
+            let fresh_default = !self.o.secondary
+                && there.first().is_some_and(|f| f.id == gl.id) && self.store.list(DEFAULT_LIST).is_none() && !self.store.trash_lists.iter().any(|t| t.id == DEFAULT_LIST) && !self.pairs.lists.contains_key(DEFAULT_LIST);
             let lid = if fresh_default { DEFAULT_LIST.to_string() } else { list_gid(&gl.id) };
             let made = self.store.lists.iter().find(|e| e.list.id == lid).filter(|e| free_ok(e)).map(|e| e.list.id.clone());
             let by_name = free.is_some();

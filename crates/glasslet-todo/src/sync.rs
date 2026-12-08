@@ -28,7 +28,8 @@ const FOCUS_GAP: i64 = 30_000;
 enum Msg {
     Synced { manual: bool, out: Result<(Report, Option<glasslet_todo_sync::gtasks::Report>), String> },
     /// Google Tasks access asked for and the mirror turned on.
-    TasksOn(Result<(), String>),
+    /// The Google Tasks mirror turned on (`Some`: another account's than the Drive account's).
+    TasksOn(Option<String>, Result<(), String>),
 }
 
 #[derive(Default)]
@@ -475,7 +476,7 @@ fn finished(app: &Shared, m: Msg) {
             }
             a.sync.seen = Some(st);
         }
-        Msg::TasksOn(r) => {
+        Msg::TasksOn(who, r) => {
             let mut a = app.borrow_mut();
             a.sync.signing_in = false;
             a.sync.cancel = None;
@@ -486,14 +487,19 @@ fn finished(app: &Shared, m: Msg) {
                 refresh_settings(app);
                 return;
             }
-            match r {
-                Ok(()) => {
+            match (r, who) {
+                (Ok(()), Some(email)) => {
+                    a.sync.next = 0;
+                    let msg = tf("{}'s Google Tasks lists will show here.", &[&email]);
+                    a.toast(&msg, 0, "");
+                }
+                (Ok(()), None) => {
                     a.sync.gtasks = true;
                     a.sync.gtasks_note.clear();
                     a.sync.next = 0;
                     a.toast(t("Tasks will also show in Google Tasks."), 0, "");
                 }
-                Err(e) => {
+                (Err(e), _) => {
                     let msg = tf("Google sign-in failed: {}", &[&e]);
                     a.toast(&msg, 1, "");
                 }
@@ -602,7 +608,7 @@ pub fn toggle_gtasks(app: &Shared) {
         std::thread::spawn(move || {
             let open = |url: &str| crate::platform::open_url(url);
             let r = gtasks::sign_in_until(&paths, &open, &stop).and_then(|_| if gtasks::has_scope(&paths) { gtasks::set_on(&paths, true, &[]) } else { Err(t("Google did not grant Tasks access").to_string()) });
-            let _ = tx.send(Msg::TasksOn(r));
+            let _ = tx.send(Msg::TasksOn(None, r));
         });
         let mut a = app.borrow_mut();
         a.sync.signing_in = true;
@@ -621,6 +627,64 @@ pub fn toggle_gtasks(app: &Shared) {
             a.sync.gtasks_note.clear();
             if on {
                 a.sync.next = 0;
+            }
+        }
+        Err(e) => {
+            let msg = tf("Could not change it: {}", &[&e]);
+            app.borrow_mut().toast(&msg, 1, "");
+        }
+    }
+    show(app);
+    refresh_settings(app);
+}
+
+/// The Google accounts other than the Drive account, with their Tasks mirror.
+pub fn others(s: &Sync) -> Vec<gtasks::AccountStatus> {
+    s.paths.as_ref().map(gtasks::others_status).unwrap_or_default()
+}
+
+/// Another account's Google Tasks lists here, on or off
+/// (docs/GOOGLE-ACCOUNTS-DESIGN.md §6). On asks Google for that account's
+/// Tasks access first (the browser) when it has none.
+pub fn toggle_gtasks_for(app: &Shared, id: &str) {
+    let (paths, busy) = {
+        let a = app.borrow();
+        (a.sync.paths.clone(), a.sync.rx.is_some() || a.sync.signing_in || a.settings_sync.panel.busy())
+    };
+    let Some(paths) = paths else { return };
+    if cancel_sign_in(app) {
+        return;
+    }
+    let Some(st) = gtasks::others_status(&paths).into_iter().find(|s| s.id == id) else { return };
+    let on = !st.on;
+    if on && (!st.scope || !st.last_error.is_empty()) {
+        if busy {
+            app.borrow_mut().toast(t("Already syncing"), 0, "");
+            return;
+        }
+        let (tx, rx) = channel();
+        let cancel = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let stop = cancel.clone();
+        let (id, email) = (id.to_string(), st.email.clone());
+        std::thread::spawn(move || {
+            let open = |url: &str| crate::platform::open_url(url);
+            let r = gtasks::sign_in_account(&paths, &id, &open, &stop).and_then(|_| gtasks::set_on_for(&paths, &id, true));
+            let _ = tx.send(Msg::TasksOn(Some(email), r));
+        });
+        let mut a = app.borrow_mut();
+        a.sync.signing_in = true;
+        a.sync.cancel = Some(cancel);
+        a.sync.rx = Some(rx);
+        a.toast(t("Allow Google Tasks in your browser."), 0, "");
+        drop(a);
+        show(app);
+        refresh_settings(app);
+        return;
+    }
+    match gtasks::set_on_for(&paths, id, on) {
+        Ok(()) => {
+            if on {
+                app.borrow_mut().sync.next = 0;
             }
         }
         Err(e) => {

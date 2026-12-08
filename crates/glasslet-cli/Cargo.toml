@@ -22,4 +22,4 @@ glasslet-drive = { path = "../glasslet-drive" }
 glasslet-settings-sync = { path = "../glasslet-settings-sync" }
 glasslet-shell = { path = "../glasslet-shell", default-features = false }
 serde_json = { version = "1.0.154", default-features = false, features = ["std"] }
-ureq = { version = "3.5.2", default-features = false, features = ["native-tls"] }
+ureq = { version = "3.5.2", default-features = false, features = ["native-tls-no-default"] }

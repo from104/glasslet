@@ -200,6 +200,15 @@ Linux에서 Windows 빌드: `cargo build --release --target x86_64-pc-windows-gn
 - 알려진 clippy 오탐: 안드로이드에서만 `missing_const_for_thread_local`이 이미 `const { … }`인 `thread_local!` 블록에 뜬다(Calc, Day, Clock, Todo). 우리 코드 문제가 아니니 두고, `allow`로 덮지 않는다.
 - Slint의 폐기 예고(`viewport-y` → `content-y` 등)나 바인딩 루프 경고는 빌드 스크립트가 `warning: <crate>@<버전>: …`로 찍는다.
 
+## HTTPS 루트 인증서
+
+데스크톱의 HTTPS 클라이언트(`glasslet-google`의 구글 로그인·동기화, Calc 환율, CLI 환율, `glasslet-shell` 업데이트 확인)는 모두 시스템 TLS(`TlsProvider::NativeTls`)에 **`RootCerts::PlatformVerifier`** 를 붙인 ureq를 쓴다. 그래야 시스템의 루트 인증서를 믿는다.
+
+- ureq의 기본값 `RootCerts::WebPki`는 native-tls에서 시스템 루트를 끄고 번들 사본만 믿는다. Windows의 Schannel은 Windows 저장소의 루트까지 체인을 만들고, native-tls는 그 인증서가 우리 목록에 바이트 그대로 있기를 요구한다. 구글 체인이 맞지 않아 0.4.0 시험판에서 모든 로그인이 "native-tls: unable to find any user-specified roots in the final cert chain"으로 실패했다(환율·업데이트 확인도 조용히 같은 이유로 실패). Linux·macOS는 통과하므로 Windows에서 돌려야만 보인다.
+- manifest는 `ureq/native-tls-no-default`를 써서 번들 루트를 빼 둔다(더 작다). `PlatformVerifier`를 빠뜨린 클라이언트는 모든 플랫폼에서 첫 핸드셰이크 때 panic하고, `glasslet-google`의 `tls_setup_reaches_a_handshake` 테스트가 이를 오프라인에서 잡는다.
+- Android는 번들 웹 루트를 쓰는 rustls(`tls-rustls`)다. 링크할 시스템 저장소가 없고 rustls는 루트를 키로 맞추므로 위 문제가 없다. rustls에 `PlatformVerifier`를 넣지 말 것: ureq의 `platform-verifier` 기능 없이는 panic한다.
+- 2026-12-08 win11 VM에서 확인: 옛 설정은 오류를 재현했고 새 설정은 구글에 닿았다.
+
 ## 주의사항
 
 - **Wayland:** Wayland에는 "항상 위" 요청이 없어서 XWayland로 시작하고, `Xft.dpi`로 배율을 맞춰요(GNOME 글자 배율은 다시 빼요).

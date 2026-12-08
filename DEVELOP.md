@@ -200,6 +200,15 @@ The build is warning-free: rustc, clippy, Cargo's manifest lints and the Slint c
 - Known clippy false positive: on Android only, `missing_const_for_thread_local` fires on `thread_local!` blocks whose initializers are already `const { … }` (Calc, Day, Clock, Todo). It is not in our code; leave it, do not `allow` it.
 - A Slint deprecation (e.g. `viewport-y` → `content-y`) or binding-loop warning is printed by the build script as `warning: <crate>@<version>: …`.
 
+## HTTPS roots
+
+Every desktop HTTPS client (Google sign-in and sync in `glasslet-google`, Calc's rates, the CLI's rates, the update check in `glasslet-shell`) uses ureq on the system TLS (`TlsProvider::NativeTls`) **with `RootCerts::PlatformVerifier`**, so it trusts the system's own roots.
+
+- ureq's default roots are `RootCerts::WebPki`: with native-tls that turns the system's roots off and trusts only a bundled copy. On Windows, Schannel builds the chain to a root from the Windows store, and native-tls then wants that exact certificate among ours; Google's chain did not match, so 0.4.0 test builds failed every sign-in with "native-tls: unable to find any user-specified roots in the final cert chain" (rates and update checks failed quietly the same way). Linux and macOS passed, so only a Windows run shows it.
+- The manifests ask for `ureq/native-tls-no-default`, which leaves the bundled roots out (smaller). A client that forgets `PlatformVerifier` then panics at its first handshake on every platform; `glasslet-google`'s `tls_setup_reaches_a_handshake` test catches that offline.
+- Android uses rustls with its bundled web roots (`tls-rustls`): there is no system store to link, and rustls matches roots by key, so the problem above does not arise. Never set `PlatformVerifier` on rustls: without ureq's `platform-verifier` feature it panics.
+- Checked 2026-12-08 on the win11 VM: the old setup reproduced the error, the new one reached Google.
+
 ## Notes
 
 - **Wayland:** there is no "always on top" request on Wayland, so Glasslet starts through XWayland and scales by `Xft.dpi` (GNOME's text scaling is taken back out).

@@ -38,9 +38,14 @@ mod desktop {
     }
 
     /// The system TLS (OpenSSL, Schannel, Security.framework): 0.8 MB
-    /// smaller than bundling rustls.
+    /// smaller than bundling rustls. With the system's own roots: ureq's
+    /// default (bundled web roots) makes Schannel refuse every host
+    /// (DEVELOP.md "HTTPS roots").
     pub fn tls() -> ureq::tls::TlsConfig {
-        ureq::tls::TlsConfig::builder().provider(ureq::tls::TlsProvider::NativeTls).build()
+        ureq::tls::TlsConfig::builder()
+            .provider(ureq::tls::TlsProvider::NativeTls)
+            .root_certs(ureq::tls::RootCerts::PlatformVerifier)
+            .build()
     }
 
     /// No buzz on a desktop.

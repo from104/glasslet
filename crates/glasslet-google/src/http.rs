@@ -68,11 +68,20 @@ pub struct Ureq {
 
 impl Default for Ureq {
     fn default() -> Self {
+        let tls = ureq::tls::TlsConfig::builder();
+        // The system TLS trusts the system's roots. ureq's default is its
+        // bundled web roots with the system's turned off, and Schannel then
+        // refuses every Google host: "unable to find any user-specified
+        // roots in the final cert chain" (DEVELOP.md "HTTPS roots").
         #[cfg(feature = "tls-native")]
-        let provider = ureq::tls::TlsProvider::NativeTls;
+        let tls = tls
+            .provider(ureq::tls::TlsProvider::NativeTls)
+            .root_certs(ureq::tls::RootCerts::PlatformVerifier);
+        // rustls keeps the bundled web roots: Android apps have no system
+        // store to link, and rustls checks anchors by key, not by bytes.
         #[cfg(all(feature = "tls-rustls", not(feature = "tls-native")))]
-        let provider = ureq::tls::TlsProvider::Rustls;
-        let tls = ureq::tls::TlsConfig::builder().provider(provider).build();
+        let tls = tls.provider(ureq::tls::TlsProvider::Rustls);
+        let tls = tls.build();
         let agent = ureq::Agent::config_builder()
             .tls_config(tls)
             .http_status_as_error(false)
@@ -248,5 +257,18 @@ mod tests {
         assert!(same_site("https://a.example.co.kr/", "https://b.example.co.kr/x"));
         assert!(!same_site("https://a.example.co.kr/", "https://other.co.kr/"));
         assert_eq!(pct("a b/c"), "a%20b%2Fc");
+    }
+
+    /// The TLS setup is built at the handshake, so reach one: a local
+    /// listener that hangs up. A root setting the build lacks (ureq panics
+    /// on those) would show here, offline, on every platform.
+    #[test]
+    fn tls_setup_reaches_a_handshake() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let server = std::thread::spawn(move || drop(listener.accept()));
+        let r = Ureq::default().send("GET", &format!("https://127.0.0.1:{port}/"), &[], None);
+        assert!(matches!(r, Err(NetError::Net(_))));
+        server.join().unwrap();
     }
 }

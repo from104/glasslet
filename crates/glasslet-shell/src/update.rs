@@ -349,8 +349,12 @@ mod net {
     use std::io::{Read, Write};
 
     fn agent(secs: u64) -> ureq::Agent {
-        // The system TLS, as Calc's rates: smaller than rustls.
-        let tls = ureq::tls::TlsConfig::builder().provider(ureq::tls::TlsProvider::NativeTls).build();
+        // The system TLS and its own roots, as Calc's rates: smaller than
+        // rustls (DEVELOP.md "HTTPS roots").
+        let tls = ureq::tls::TlsConfig::builder()
+            .provider(ureq::tls::TlsProvider::NativeTls)
+            .root_certs(ureq::tls::RootCerts::PlatformVerifier)
+            .build();
         ureq::Agent::config_builder()
             .tls_config(tls)
             .timeout_global(Some(std::time::Duration::from_secs(secs)))

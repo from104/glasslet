@@ -534,7 +534,11 @@ fn load_rates(dir: &Path) -> (Rates, &'static str) {
 }
 
 fn fetch_rates_sync() -> CliResult<Rates> {
-    let tls = ureq::tls::TlsConfig::builder().provider(ureq::tls::TlsProvider::NativeTls).build();
+    // The system TLS and its own roots (DEVELOP.md "HTTPS roots").
+    let tls = ureq::tls::TlsConfig::builder()
+        .provider(ureq::tls::TlsProvider::NativeTls)
+        .root_certs(ureq::tls::RootCerts::PlatformVerifier)
+        .build();
     let agent: ureq::Agent = ureq::Agent::config_builder()
         .tls_config(tls)
         .timeout_global(Some(std::time::Duration::from_secs(15)))

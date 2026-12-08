@@ -43,6 +43,7 @@ Glasslet Day와 Glasslet Todo가 Suite에 들어왔어요. 구글 계정 하나�
 
 ### 고침
 
+- Windows에서 구글 로그인, Calc 환율, 업데이트 확인이 서버에 닿지 못하던 것을 고쳤어요. 시스템 TLS에 번들 루트 목록만 믿게 해 둬서 Windows가 모든 호스트를 거부했어요("unable to find any user-specified roots").
 - 모든 Suite 패키지(deb, rpm, Flatpak, Snap, MSI)에 Day와 Todo가 빠져 있던 것을 넣었어요.
 - 시작할 때 다시 뜬 메모가 클릭하기 전에는 키(Ctrl+N, Ctrl+E 등)를 받지 않던 것을 고쳤어요. 보드 위 메모도 같아요.
 - Linux: 클릭하면 조합 중이던 한글 글자를 먼저 확정하고 나서 클릭이 들어가요. 테두리 없는 창도 가장자리를 끌어 크기를 바꿀 수 있어요.

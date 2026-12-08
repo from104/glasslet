@@ -18,5 +18,5 @@ getrandom = "0.4"
 
 [features]
 default = ["tls-native"]
-tls-native = ["ureq/native-tls"]
+tls-native = ["ureq/native-tls-no-default"]
 tls-rustls = ["ureq/rustls"]

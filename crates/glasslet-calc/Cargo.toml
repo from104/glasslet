@@ -17,7 +17,7 @@ glasslet-shell = { path = "../glasslet-shell" }
 glasslet-settings-sync = { path = "../glasslet-settings-sync" }
 raw-window-handle = "0.6"
 slint = { version = "1.19", default-features = false, features = ["std", "compat-1-2", "backend-winit", "renderer-software", "renderer-femtovg", "accessibility", "unstable-winit-030"] }
-ureq = { version = "3.5.2", default-features = false, features = ["native-tls"] }
+ureq = { version = "3.5.2", default-features = false, features = ["native-tls-no-default"] }
 x11rb = "0.13"
 
 # Local time for history timestamps (already in the tree via winit/arboard).

@@ -28,7 +28,7 @@ x11rb = { version = "0.13", optional = true }
 zbus = { version = "5", default-features = false, features = ["async-io"], optional = true }
 futures-util = { version = "0.3", default-features = false, optional = true }
 # The system TLS, as Calc's rates (already in the tree).
-ureq = { version = "3.5.2", default-features = false, features = ["native-tls"], optional = true }
+ureq = { version = "3.5.2", default-features = false, features = ["native-tls-no-default"], optional = true }
 
 # The Glasslet patch's window helpers (vendor/slint/i-slint-backend-qt, `glasslet` module).
 [target.'cfg(target_os = "linux")'.dependencies]

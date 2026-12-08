@@ -43,6 +43,7 @@ Checked on a headless Linux desktop, a Windows 11 VM and the Android emulator. N
 
 ### Fixed
 
+- On Windows, Google sign-in, Calc's exchange rates and the update check now reach their servers: the system TLS had been told to trust only a bundled root list, and Windows refused every host ("unable to find any user-specified roots").
 - Every Suite package (deb, rpm, Flatpak, Snap, MSI) now holds Day and Todo; before, they were left out.
 - Memos brought back at start take their keys (Ctrl+N, Ctrl+E…) without a click first, also those on a board.
 - Linux: a click commits the Korean syllable being composed before it lands, and a frameless window resizes from its border.

@@ -29,6 +29,10 @@ jobs:
           sudo apt-get install -y libfontconfig1-dev libfreetype6-dev libxkbcommon-dev libgl1-mesa-dev libssl-dev qt6-base-dev qmake6 rpm
       - name: Test
         run: cargo test --locked
+      # The test build and the release build of five apps do not both fit
+      # on the runner's disk (0.4.0's first run died with "No space left").
+      - name: Drop the test build
+        run: rm -rf target/debug
       - name: Packages
         run: packaging/build.sh deb rpm
       - uses: actions/upload-artifact@v4

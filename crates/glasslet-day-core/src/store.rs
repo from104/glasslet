@@ -282,6 +282,10 @@ pub struct Store {
     pub default_cal: Option<String>,
     /// Folder mtimes at the last read (for [`Store::changed_outside`]).
     stamps: Vec<(PathBuf, Option<SystemTime>)>,
+    /// A write found its file changed outside since the last read. An
+    /// outside write within the file system's time tick keeps the mtime, so
+    /// [`Store::changed_outside`] cannot rely on mtimes alone.
+    refused: std::cell::Cell<bool>,
     /// Counts this store's own writes (the app syncs a few seconds after one).
     pub writes: u64,
 }
@@ -327,6 +331,7 @@ impl Store {
     }
 
     fn read_all(&mut self) {
+        self.refused.set(false);
         let roots = self.roots().clone();
         self.cals.clear();
         self.items.clear();
@@ -433,7 +438,7 @@ impl Store {
         let roots = self.roots();
         let mut now: Vec<(PathBuf, Option<SystemTime>)> = vec![(roots.day.clone(), glasslet_shell::paths::mtime(&roots.day))];
         now.extend(self.cals.iter().map(|c| (c.dir.clone(), glasslet_shell::paths::mtime(&c.dir))));
-        now != self.stamps || self.items.iter().any(|it| glasslet_shell::paths::mtime(&it.file) != it.seen.mtime)
+        self.refused.get() || now != self.stamps || self.items.iter().any(|it| glasslet_shell::paths::mtime(&it.file) != it.seen.mtime)
     }
 
     /// Reads everything again.
@@ -511,10 +516,10 @@ impl Store {
         if let Some(seen) = seen {
             let cur = fs::read_to_string(file).map(|t| Seen::of(&t, file)).ok();
             if cur != Some(seen) {
-                return Err(WriteError::Changed(ev.uid.clone()));
+                return Err(self.changed(ev.uid.clone()));
             }
         } else if file.exists() {
-            return Err(WriteError::Changed(ev.uid.clone()));
+            return Err(self.changed(ev.uid.clone()));
         }
         if let Some(p) = file.parent() {
             fs::create_dir_all(p)?;
@@ -702,6 +707,13 @@ impl Store {
         Ok(i)
     }
 
+    /// The error for a file changed outside since it was read; remembers it
+    /// for [`Store::changed_outside`].
+    fn changed(&self, uid: impl Into<String>) -> WriteError {
+        self.refused.set(true);
+        WriteError::Changed(uid.into())
+    }
+
     /// What the store last read or wrote of an event's file (callers keep it
     /// to notice a change made outside after a reload, §10.1).
     pub fn seen_of(&self, uid: &str) -> Option<Seen> {
@@ -823,7 +835,7 @@ impl Store {
         let it = self.items[i].clone();
         let cur = fs::read_to_string(&it.file).map(|t| Seen::of(&t, &it.file)).ok();
         if cur != Some(it.seen) {
-            return Err(WriteError::Changed(uid.into()));
+            return Err(self.changed(uid));
         }
         let mut ev = it.event.clone();
         ev.deleted = Some(ics_wall(from_ms(now, &Zone::Utc), true));
@@ -852,7 +864,7 @@ impl Store {
         };
         let it = self.trash[i].clone();
         if fs::read_to_string(&it.file).map(|t| Seen::of(&t, &it.file)).ok() != Some(it.seen) {
-            return Err(WriteError::Changed(it.event.uid.clone()));
+            return Err(self.changed(it.event.uid.clone()));
         }
         let cal_dir = self.cal(&it.cal).map(|c| c.dir.clone()).or_else(|| self.default_cal().map(|c| c.dir.clone())).ok_or_else(|| WriteError::NotFound(it.cal.clone()))?;
         let cal_id = cal_dir.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
@@ -876,7 +888,7 @@ impl Store {
         };
         let it = if list_trash { &self.trash[i] } else { &self.items[i] };
         if fs::read_to_string(&it.file).map(|t| Seen::of(&t, &it.file)).ok() != Some(it.seen) {
-            return Err(WriteError::Changed(uid.into()));
+            return Err(self.changed(uid));
         }
         fs::remove_file(&it.file)?;
         if list_trash {
@@ -899,7 +911,7 @@ impl Store {
         }
         let cur = fs::read_to_string(&it.file).map(|t| Seen::of(&t, &it.file)).ok();
         if cur != Some(it.seen) {
-            return Err(WriteError::Changed(uid.into()));
+            return Err(self.changed(uid));
         }
         let mut ev = it.event.clone();
         ev.touch(now);
@@ -973,7 +985,7 @@ impl Store {
                     return Err(WriteError::Usage("this event is in a file with other events".into()));
                 }
                 if fs::read_to_string(&it.file).map(|t| Seen::of(&t, &it.file)).ok() != Some(it.seen) {
-                    return Err(WriteError::Changed(uid));
+                    return Err(self.changed(uid));
                 }
                 write_atomic(&it.file, text)?;
                 self.items[i].event = ev;
@@ -1008,7 +1020,7 @@ impl Store {
                 return Err(WriteError::Usage("this event is in a file with other events".into()));
             }
             if fs::read_to_string(&it.file).ok().as_deref() != Some(local) {
-                return Err(WriteError::Changed(uid));
+                return Err(self.changed(uid));
             }
             let dir = it.file.parent().map(Path::to_path_buf).unwrap_or_default();
             let stamp = ics_wall(from_ms(now, &Zone::Utc), true);
@@ -1049,7 +1061,7 @@ impl Store {
         let it = self.items[i].clone();
         let cur = fs::read_to_string(&it.file).map(|t| Seen::of(&t, &it.file)).ok();
         if cur != Some(it.seen) {
-            return Err(WriteError::Changed(uid.into()));
+            return Err(self.changed(uid));
         }
         let ev = read(text).map_err(WriteError::Io)?.into_iter().next().ok_or_else(|| WriteError::Io("empty".into()))?;
         write_atomic(&it.file, text)?;

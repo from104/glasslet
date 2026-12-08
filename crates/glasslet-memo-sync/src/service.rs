@@ -139,13 +139,14 @@ pub struct Moved {
 pub fn move_folder(p: &Paths, from: &Path, to: &Path) -> Result<Moved, String> {
     let canon = |x: &Path| std::fs::canonicalize(x).unwrap_or_else(|_| x.to_path_buf());
     std::fs::create_dir_all(to).map_err(|e| format!("{}: {e}", to.display()))?;
-    let (from, to) = (&canon(from), &canon(to));
-    if to.starts_with(from) && to != from {
+    // Canonical forms only compare: saved, they would be `\\?\C:\…` on
+    // Windows and `/private/var/…` on macOS, not the folder the person picked.
+    let (cf, ct) = (canon(from), canon(to));
+    if ct.starts_with(&cf) && ct != cf {
         return Err("the new folder cannot be inside the old one".into());
     }
-    std::fs::create_dir_all(to).map_err(|e| format!("{}: {e}", to.display()))?;
     let mut m = Moved::default();
-    if from.is_dir() && from != to {
+    if from.is_dir() && cf != ct {
         copy_tree(from, to, Path::new(""), &mut m)?;
     }
     set_data_dir(p, to)?;

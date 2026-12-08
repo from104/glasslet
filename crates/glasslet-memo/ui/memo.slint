@@ -198,7 +198,7 @@ export component MemoWindow inherits Window {
     callback move-by(length, length, bool);
     // A drag of the window ended (a drop on a board's anchor).
     callback move-end();
-    // An edge dragged on a board: (ex, ey, dx, dy, first, least width, least height).
+    // An edge dragged on a board: (ex, ey, dx, dy, first, least w, least h, largest w, largest h).
     callback resize-by(int, int, length, length, bool, length, length, length, length);
     callback menu-chose(string);
     callback toggle-task(int);

@@ -4579,7 +4579,9 @@ mod autostart {
 }
 
 /// A build run from cargo's `target` folder: never registered to start at
-/// login (an installed Glasslet Memo registers itself).
+/// login (an installed Glasslet Memo registers itself). macOS has no
+/// autostart here, so nothing asks it there.
+#[cfg(not(target_os = "macos"))]
 fn dev_build(exe: &std::path::Path) -> bool {
     exe.components().any(|c| c.as_os_str() == "target")
 }

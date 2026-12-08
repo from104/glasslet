@@ -13,6 +13,7 @@ Goals, in order: pretty, powerful, small, fast.
 - **Renderer.** FemtoVG (OpenGL) first, because the frameless window is truly see-through (alpha) and the software renderer cannot do that (softbuffer has no alpha); software stays as the fallback. Measured: +0.67 MB.
 - **Keys are one character where possible.** The user types with a chopstick, so avoid modifier combos.
 - **System accessibility first.** The user relies on the desktop's sticky keys. Slint ignores a latched Ctrl/Alt; every app's winit event hook must call `glasslet_shell::window::OsModifiers::handle` (Calc and Memo do). Fix why a system feature does not reach the app; never add an in-app substitute.
+- **Zero warnings.** No rustc, clippy, Cargo or Slint warning on any target (Linux, Windows check, each `mobile/*/rust`). Fix the cause; never `#[allow]`, `-A` or a lint-level setting to hide one. Run the sweep in DEVELOP.md "Warnings" before committing.
 
 ## Verify on a headless display
 This does not touch the user's desktop and needs no screenshot consent:

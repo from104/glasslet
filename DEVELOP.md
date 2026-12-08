@@ -125,6 +125,7 @@ tools/vp/                   a virtual pointer for clicks in headless tests
 4. **Size matters.** Check `target/release/glasslet-calc` after adding a dependency, a font or data.
 5. **Keys are one character where possible.** People type with a stick or one finger, so avoid modifier combinations.
 6. **Every visible string goes through `t()`** and has a Korean row in `strings.tsv`.
+7. **Zero warnings.** No rustc, clippy, Cargo or Slint warning on any target. Fix the cause, never `#[allow]`/`-A`/a lint setting, and check before every commit (see "Warnings").
 
 ## Common tasks
 

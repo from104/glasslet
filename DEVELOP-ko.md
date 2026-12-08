@@ -188,6 +188,17 @@ Linux에서 Windows 빌드: `cargo build --release --target x86_64-pc-windows-gn
 
 가져오기는 QCalc나 Glasslet의 CSV·JSON을 글자로, 경로로, 파일 관리자에서 복사한 `file://` 주소로 받아요.
 
+## 경고
+
+빌드에는 경고가 하나도 없다: rustc, clippy, Cargo 매니페스트 린트, Slint 컴파일러 모두, Linux(Qt)와 Windows check(`--target x86_64-pc-windows-gnu`), 안드로이드 작업 공간 하나하나(`mobile/*/rust`)에서. 이대로 지키고, `#[allow]`로 덮지 말고 원인을 고친다.
+
+- 앱 하나씩도 본다(`cargo check -p glasslet-day --all-targets`): `--workspace`는 기능(feature)을 합치므로 앱 단독 빌드의 경고를 가릴 수 있다.
+- 안드로이드: `mobile/<앱>/rust`에서 `cargo ndk -t arm64-v8a -P 30 check --all-targets`(와 `clippy`). `build.sh`처럼 `JAVA_HOME`(21)과 `ANDROID_JAR`가 있어야 하고, `cargo ndk`는 `--message-format`을 받지 않는다.
+- `glasslet-ui`는 빌드 스크립트가 `ui_dir()`을 부르는 **build-dependency**다. Cargo의 `unused_dependencies` 린트는 `links`/`DEP_*` 변수 읽기를 못 보므로, 예전 방식은 안 쓰는 의존성으로 잡혔다.
+- 고친 코드는 모든 대상에서 빌드돼야 한다: 안드로이드와 함께 쓰는 코드는 폰 대역 타입(`mobile/shared/rust/src/desktop.rs`, Calc `platform.rs`의 `Clipboard`)을 본다. 필드가 있는 타입의 대역은 중괄호 구조체(`pub struct Mover {}`)라서 `Mover::default()`가 양쪽에서 맞다. 안드로이드에서 `clippy --fix`가 이것을 단위 구조체로 바꿔 Windows 빌드를 깬 적이 있다.
+- 알려진 clippy 오탐: 안드로이드에서만 `missing_const_for_thread_local`이 이미 `const { … }`인 `thread_local!` 블록에 뜬다(Calc, Day, Clock, Todo). 우리 코드 문제가 아니니 두고, `allow`로 덮지 않는다.
+- Slint의 폐기 예고(`viewport-y` → `content-y` 등)나 바인딩 루프 경고는 빌드 스크립트가 `warning: <crate>@<버전>: …`로 찍는다.
+
 ## 주의사항
 
 - **Wayland:** Wayland에는 "항상 위" 요청이 없어서 XWayland로 시작하고, `Xft.dpi`로 배율을 맞춰요(GNOME 글자 배율은 다시 빼요).

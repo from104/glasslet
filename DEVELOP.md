@@ -188,6 +188,17 @@ To release: bump `version` in `Cargo.toml`, move the `[Unreleased]` notes in bot
 
 Import accepts a QCalc or Glasslet CSV or JSON, as text, as a path, or as a `file://` URI copied from a file manager.
 
+## Warnings
+
+The build is warning-free: rustc, clippy, Cargo's manifest lints and the Slint compiler, on Linux (Qt), the Windows check (`--target x86_64-pc-windows-gnu`) and each Android workspace (`mobile/*/rust`). Keep it so, and fix the cause rather than adding `#[allow]`.
+
+- Check each app on its own too (`cargo check -p glasslet-day --all-targets`): `--workspace` unifies features, so it can hide a warning an app's own build has.
+- Android: `cargo ndk -t arm64-v8a -P 30 check --all-targets` (and `clippy`) in `mobile/<app>/rust` needs `JAVA_HOME` (21) and `ANDROID_JAR` set as in `build.sh`; `cargo ndk` rejects `--message-format`.
+- `glasslet-ui` is a **build-dependency** whose `ui_dir()` the build script calls. Cargo's `unused_dependencies` lint cannot see a `links`/`DEP_*` variable read, so that older way was reported as unused.
+- A fix must build on every target: code shared with Android sees the phone's stand-in types (`mobile/shared/rust/src/desktop.rs`, `Clipboard` in Calc's `platform.rs`). Stand-ins for types with fields are braced (`pub struct Mover {}`) so `Mover::default()` is right on both; `clippy --fix` on Android once rewrote it to a unit literal that broke Windows.
+- Known clippy false positive: on Android only, `missing_const_for_thread_local` fires on `thread_local!` blocks whose initializers are already `const { … }` (Calc, Day, Clock, Todo). It is not in our code; leave it, do not `allow` it.
+- A Slint deprecation (e.g. `viewport-y` → `content-y`) or binding-loop warning is printed by the build script as `warning: <crate>@<version>: …`.
+
 ## Notes
 
 - **Wayland:** there is no "always on top" request on Wayland, so Glasslet starts through XWayland and scales by `Xft.dpi` (GNOME's text scaling is taken back out).

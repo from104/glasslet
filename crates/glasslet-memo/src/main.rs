@@ -1705,9 +1705,6 @@ fn move_to_basket_at(app: &Shared, id: i32, folder: &str, at: Option<(f64, f64)>
         a.list_stale = true;
         a.board_stale = true;
     }
-    if let Some(m) = ui.memo_window() {
-        crate::platform::window::keep_above(m.window(), None);
-    }
     if folder.is_empty() {
         // Out of its board: a desktop memo where it stood, its pin over
         // every app again. A frame becomes a window there.
@@ -2277,9 +2274,6 @@ fn move_memo(app: &Shared, path: &str, folder: &str) {
             let shown = a.prefs.memos.get(&new).is_none_or(|m| m.state == WinState::Float);
             if let Some(i) = a.win_of(path) {
                 a.wins[i].path = new.clone();
-                if let Some(m) = a.wins[i].ui.memo_window() {
-                    crate::platform::window::keep_above(m.window(), None);
-                }
                 let _ = a.wins[i].ui.hide();
             }
             a.save_prefs();
@@ -3196,8 +3190,8 @@ fn open_board(app: &Shared, folder: &str, focus: Option<&str>) {
             apply_on_top(ui.window(), on_top);
             ui.set_app_resize(drag::app_resizes(ui.window()));
             after_show(ui);
-            // Its memos once the board stands where it will be: the window
-            // manager may say so a little later (and then sends no move).
+            // Its memos, and again once the board is laid out (its area
+            // has no size before, so they are not yet kept inside).
             if let Some(app) = weak.upgrade() {
                 place_board_memos(&app);
                 raise_board_memos(&app, focus.as_deref());
@@ -3963,17 +3957,19 @@ fn wire_board(app: &Shared, ui: &BoardWindow, id: i32) {
                     let Ok(a) = app.try_borrow() else { return false };
                     return a.bw(id).is_some_and(|bi| a.boards[bi].frames.model.iter().any(|c| c.ctx_open));
                 }
-                // Its memos move and stay inside with it (after this event,
-                // outside any borrow of the app).
+                // Its menu does not stay behind; resized, its memos stay
+                // inside (after this event, outside any borrow of the app).
                 Event::Moved | Event::Resized => {
+                    let resized = matches!(*ev, Event::Resized);
                     let weak_app = weak_app.clone();
                     slint::Timer::single_shot(Duration::ZERO, move || {
                         if let Some(app) = weak_app.upgrade() {
-                            // Its menu does not stay behind.
                             if app.borrow().menu_for.is_some_and(|(b, _)| b == id) {
                                 close_menu(&app);
                             }
-                            place_board_memos(&app);
+                            if resized {
+                                place_board_memos(&app);
+                            }
                         }
                     });
                 }

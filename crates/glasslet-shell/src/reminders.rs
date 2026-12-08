@@ -405,7 +405,8 @@ fn civil_from_days(z: i64) -> (i64, i64, i64) {
 mod tests {
     /// A started app gets none of the caller's stdio, so a pipe on the
     /// caller closes when the caller ends (the CLI's `day ui`, `fullscreen`).
-    #[cfg(unix)]
+    /// Linux only: the probe reads `/proc`, which macOS does not have.
+    #[cfg(target_os = "linux")]
     #[test]
     fn a_started_app_does_not_hold_the_callers_pipes() {
         use std::os::unix::fs::PermissionsExt;

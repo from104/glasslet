@@ -22,6 +22,11 @@ jobs:
         with:
           components: clippy
       - uses: Swatinem/rust-cache@v2
+      # The tests and clippy of five apps fill the runner's disk ("No space
+      # left on device"); drop tool sets this build never uses.
+      - name: Free disk space
+        if: runner.os == 'Linux'
+        run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
       - name: Linux build dependencies
         if: runner.os == 'Linux'
         run: |

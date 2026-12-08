@@ -155,6 +155,7 @@ export component BoardWindow inherits Window {
     // A frame's body: what it shows (MemoOuts) and that it took its command.
     callback frame-outs(int, MemoOuts);
     callback frame-cmd-done(int);
+    callback frame-born(int, MemoOuts);
     // A frame's callbacks, as MemoWindow's, with the memo id first.
     callback frame-alpha-chosen(int, float);
     callback frame-save-as(int, string);
@@ -500,6 +501,9 @@ export component BoardWindow inherits Window {
                         menu-open <=> m.menu-open;
                         glass-alpha <=> m.glass-alpha;
                         changed outs => { root.frame-outs(m.id, self.outs); }
+                        // Made now: its state, and a command sent before it
+                        // existed (a `changed` does not fire for the first value).
+                        init => { root.frame-born(m.id, self.outs); }
                         property <int> cmd-seq: m.cmd.seq;
                         changed cmd-seq => {
                             if (m.cmd.close) { self.close-popups(); }

@@ -87,7 +87,7 @@ struct App {
     /// The glide of a memo dropped into or out of the board (kept alive).
     glide: Option<slint::Timer>,
     /// A frame's place goes onto its card when its edge rests.
-    frame_save: Option<slint::Timer>,
+    frame_save: Option<(i32, slint::Timer)>,
     prepared: HashMap<String, (u64, usize, Prepared)>,
     undo: Vec<Trashed>,
     /// How many of `undo`'s last entries each delete took (a delete of
@@ -1468,6 +1468,9 @@ fn hide_memo(app: &Shared, id: i32) {
     a.board_stale = true;
     drop(a);
     let _ = ui.hide();
+    if empty {
+        ui.forget();
+    }
     quit_if_nothing_shown(app);
 }
 
@@ -1581,6 +1584,7 @@ fn close_win(app: &Shared, id: i32) {
     let Some(i) = i else { return };
     let w = app.borrow_mut().wins.remove(i);
     let _ = w.ui.hide();
+    w.ui.forget();
 }
 
 fn memo_menu(app: &Shared, id: i32, what: &str) {
@@ -3236,7 +3240,17 @@ fn board_paths(a: &App) -> Vec<String> {
 /// when it leaves its board (or the board closes), and a desktop memo's
 /// window goes when it comes onto an open board. Called when a board shows,
 /// moves or changes size, and after a memo moves between places.
+/// A frame is on the open board of its memo's folder (a memo moved from one
+/// open board to another is still drawn on the first until it goes).
+fn frame_at_home(a: &App, w: &Win) -> bool {
+    let MemoUi::Frame(f) = &w.ui else { return true };
+    let folder = glasslet_memo_core::store::parent_of(&w.path);
+    a.boards.iter().any(|b| b.folder == folder && b.ui.window().is_visible() && Rc::ptr_eq(&b.frames.model, &f.frames.model))
+}
+
 fn place_board_memos(app: &Shared) {
+    // (Its cards are where frames are put back.)
+    flush_frame_save(app);
     let here = board_paths(&app.borrow());
     // Frames whose memo is no longer on an open board, and windows of memos
     // that are now on one: saved, then gone (a frame becomes a window in
@@ -3246,7 +3260,7 @@ fn place_board_memos(app: &Shared) {
         a.wins
             .iter()
             .enumerate()
-            .filter(|(_, w)| w.deleted.is_none() && (w.ui.memo_window().is_none() != here.contains(&w.path) || (w.ui.memo_window().is_none() && !w.ui.is_visible())))
+            .filter(|(_, w)| w.deleted.is_none() && (w.ui.memo_window().is_none() != here.contains(&w.path) || (w.ui.memo_window().is_none() && !w.ui.is_visible()) || !frame_at_home(&a, w)))
             .map(|(i, w)| (i, w.id))
             .collect()
     };
@@ -3621,6 +3635,10 @@ fn save_frame_place(app: &Shared, id: i32) {
 
 /// As [`save_frame_place`], once the edge has rested a moment.
 fn save_frame_place_later(app: &Shared, id: i32) {
+    // Another frame's pending place is kept first.
+    if app.borrow().frame_save.as_ref().is_some_and(|(k, _)| *k != id) {
+        flush_frame_save(app);
+    }
     let weak = Rc::downgrade(app);
     let t = slint::Timer::default();
     t.start(slint::TimerMode::SingleShot, Duration::from_millis(400), move || {
@@ -3628,7 +3646,15 @@ fn save_frame_place_later(app: &Shared, id: i32) {
             save_frame_place(&app, id);
         }
     });
-    app.borrow_mut().frame_save = Some(t);
+    app.borrow_mut().frame_save = Some((id, t));
+}
+
+/// A frame's place still waiting to be kept is kept now.
+fn flush_frame_save(app: &Shared) {
+    let pending = app.borrow_mut().frame_save.take();
+    if let Some((id, _)) = pending {
+        save_frame_place(app, id);
+    }
 }
 
 /// The topmost frame of a board under a point of its window (logical).
@@ -3811,24 +3837,25 @@ fn rename_board_folder(app: &Shared, folder: &str, name: &str) {
 
 /// The board's memo frames speak as memo windows do, each call with its
 /// memo's id.
-fn wire_frames(app: &Shared, ui: &BoardWindow, board: i32) {
+fn wire_frames(app: &Shared, ui: &BoardWindow, frames: memo_ui::Frames) {
     let weak = Rc::downgrade(app);
     ui.on_frame_outs({
-        let weak = weak.clone();
+        let f = frames.clone();
         move |id, outs| {
-            let Some(app) = weak.upgrade() else { return };
-            if let Some(f) = board_frames(&app, board) {
-                f.outs.borrow_mut().insert(id, outs);
-            }
+            f.outs.borrow_mut().insert(id, outs);
+        }
+    });
+    ui.on_frame_born({
+        let f = frames.clone();
+        move |id, outs| {
+            f.outs.borrow_mut().insert(id, outs);
+            f.born(id);
         }
     });
     ui.on_frame_cmd_done({
-        let weak = weak.clone();
+        let f = frames.clone();
         move |id| {
-            let Some(app) = weak.upgrade() else { return };
-            if let Some(f) = board_frames(&app, board) {
-                f.command_done(id);
-            }
+            f.command_done(id);
         }
     });
     macro_rules! fwd {
@@ -3912,11 +3939,6 @@ fn wire_frames(app: &Shared, ui: &BoardWindow, board: i32) {
     });
 }
 
-/// The frames of board `board`.
-fn board_frames(app: &Shared, board: i32) -> Option<memo_ui::Frames> {
-    let a = app.try_borrow().ok()?;
-    a.bw(board).map(|i| a.boards[i].frames.clone())
-}
 
 fn wire_board(app: &Shared, ui: &BoardWindow, id: i32) {
     {
@@ -3978,7 +4000,8 @@ fn wire_board(app: &Shared, ui: &BoardWindow, id: i32) {
             false
         });
     }
-    wire_frames(app, ui, id);
+    let frames = app.borrow().bw(id).map(|i| app.borrow().boards[i].frames.clone()).unwrap_or_default();
+    wire_frames(app, ui, frames);
     let weak = Rc::downgrade(app);
     let up = move || weak.upgrade();
     // This board's window and folder now (renames keep the id).
@@ -4461,6 +4484,7 @@ fn apply_scan(app: &Shared, started: Instant, listing: glasslet_memo_core::store
                     Some(i) => {
                         let w = a.wins.remove(i);
                         let _ = w.ui.hide();
+                        w.ui.forget();
                         a.prefs.memos.remove(p);
                     }
                     None => {

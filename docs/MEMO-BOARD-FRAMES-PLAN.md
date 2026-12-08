@@ -26,4 +26,7 @@ Checked on Xvfb + KWin inside `tools/iso/iso.sh` (Qt backend, no input method): 
 Not checked:
 - Korean composition while clicking from one frame to another (step 6). No input method may run in a test session. To check: compose a syllable in one board memo, click another memo on the board, keep typing. The syllable should stay in the first memo.
 - Windows (winit): it builds and passes clippy, but nothing ran there. Its IME on a frame switch is untested too.
+- A board header button that takes the keys leaves the last frame lit (cosmetic; autosave still keeps its text).
 - Search next-hit raise, deleting a frame from its menu, and the auto view (source while focused) when the board window itself loses focus.
+
+agy review (2026-12-08), fixed: a hidden frame keeps its row aside until its memo window goes (a save after hiding read an empty memo); a frame moved to another open board leaves the first; a command sent to a frame before it exists is sent again when it is made; a pending resize save is kept before another frame's or before frames are put back; a frame brought forward gets the keys.

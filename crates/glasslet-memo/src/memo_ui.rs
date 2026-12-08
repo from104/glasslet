@@ -15,16 +15,19 @@ pub enum MemoUi {
 }
 
 /// A board's memos: the rows its frames are drawn from, and what each
-/// frame's body last told (MemoOuts), by memo id.
+/// frame's body last told (MemoOuts), by memo id. A hidden frame's row is
+/// kept aside until its memo window goes, so saving it never sees an empty
+/// memo.
 #[derive(Clone)]
 pub struct Frames {
     pub model: Rc<slint::VecModel<FrameCard>>,
     pub outs: Rc<RefCell<HashMap<i32, MemoOuts>>>,
+    hidden: Rc<RefCell<HashMap<i32, FrameCard>>>,
 }
 
 impl Default for Frames {
     fn default() -> Self {
-        Frames { model: Rc::new(slint::VecModel::default()), outs: Rc::default() }
+        Frames { model: Rc::new(slint::VecModel::default()), outs: Rc::default(), hidden: Rc::default() }
     }
 }
 
@@ -42,6 +45,23 @@ impl Frames {
                 c.z = top + 1.0;
                 self.model.set_row_data(i, c);
             }
+        }
+    }
+    /// A frame was just made: a command it got before it existed is sent
+    /// again (next turn, when the frame can take it).
+    pub fn born(&self, id: i32) {
+        let Some(i) = self.row_of(id) else { return };
+        let Some(c) = self.model.row_data(i) else { return };
+        if c.cmd.close || !c.cmd.focus.is_empty() || c.cmd.select {
+            let me = self.clone();
+            slint::Timer::single_shot(std::time::Duration::ZERO, move || {
+                if let Some(i) = me.row_of(id)
+                    && let Some(mut c) = me.model.row_data(i)
+                {
+                    c.cmd.seq += 1;
+                    me.model.set_row_data(i, c);
+                }
+            });
         }
     }
     /// The frame took its command: none is left to do.
@@ -65,13 +85,18 @@ pub struct Frame {
 
 impl Frame {
     pub fn card(&self) -> FrameCard {
-        self.frames.row_of(self.id).and_then(|i| self.frames.model.row_data(i)).unwrap_or_default()
+        match self.frames.row_of(self.id).and_then(|i| self.frames.model.row_data(i)) {
+            Some(c) => c,
+            None => self.frames.hidden.borrow().get(&self.id).cloned().unwrap_or_default(),
+        }
     }
     pub fn update(&self, f: impl FnOnce(&mut FrameCard)) {
         if let Some(i) = self.frames.row_of(self.id) {
             let mut c = self.frames.model.row_data(i).unwrap_or_default();
             f(&mut c);
             self.frames.model.set_row_data(i, c);
+        } else if let Some(c) = self.frames.hidden.borrow_mut().get_mut(&self.id) {
+            f(c);
         }
     }
     pub fn outs(&self) -> MemoOuts {
@@ -153,18 +178,31 @@ impl MemoUi {
                 f.board.window().set_minimized(false);
                 crate::platform::native::focus(f.board.window());
                 f.frames.raise(f.id);
+                // The keys too, in its editor, as a window brought forward has them.
+                f.command(|c| {
+                    if c.focus.is_empty() {
+                        c.focus = "editor".into();
+                    }
+                });
             }
+        }
+    }
+    /// Its memo window is gone: a frame's kept state goes too.
+    pub fn forget(&self) {
+        if let MemoUi::Frame(f) = self {
+            f.frames.hidden.borrow_mut().remove(&f.id);
+            f.frames.outs.borrow_mut().remove(&f.id);
         }
     }
     pub fn hide(&self) -> Result<(), slint::PlatformError> {
         match self {
             MemoUi::Window(w) => w.hide(),
-            // Off its board (its row goes).
+            // Off its board: its row goes, kept aside until forget.
             MemoUi::Frame(f) => {
                 if let Some(i) = f.frames.row_of(f.id) {
-                    f.frames.model.remove(i);
+                    let c = f.frames.model.remove(i);
+                    f.frames.hidden.borrow_mut().insert(f.id, c);
                 }
-                f.frames.outs.borrow_mut().remove(&f.id);
                 Ok(())
             }
         }

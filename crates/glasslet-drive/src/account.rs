@@ -691,6 +691,17 @@ pub fn sign_out(p: &Paths, then: &dyn Fn(&Paths)) -> Result<(), String> {
     let _lock = lock(p)?;
     let c = Config::load(p);
     match c.drive_account() {
+        // Used for more than Drive (Day's calendars, its own Tasks): only
+        // Drive sync stops; the account and its keys stay for those.
+        Some(a) if a.scopes().iter().any(|s| s.starts_with(SCOPE_CALENDAR)) => {
+            Config::update(p, |c| {
+                c.drive.clear();
+                c.google = false;
+                c.gtasks = false;
+            })?;
+            then(p);
+            Ok(())
+        }
         Some(a) => remove_locked(p, &a.id, then).map(|_| ()),
         None => {
             Config::update(p, |c| c.gtasks = false)?;

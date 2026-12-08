@@ -339,7 +339,11 @@ pub fn follow_drive(p: &Paths, drive: &str) {
         let _ = glasslet_shell::paths::write_atomic(&f, drive);
         return;
     }
-    if !was.is_empty() {
+    // Only to an account that still mirrors its lists: the pairs of one
+    // signed out, or with its mirror off, would hide those lists from the
+    // new Drive account for good; left in place, the new account's first
+    // run starts over as before.
+    if !was.is_empty() && Config::load(p).account(&was).is_some_and(|a| a.tasks) {
         move_drive(p, &was, drive);
     }
     let _ = std::fs::create_dir_all(f.parent().unwrap_or(&f));

@@ -59,6 +59,26 @@ fn an_older_sign_in_joins_its_suite_account_and_leaves_with_it() {
     let out = service::sync_with(&Fake, &mut store, &config_day, &state_day, None, 0);
     assert!(out[0].1.errors.is_empty(), "{out:?}");
 
+    // It becomes the Drive account and Drive sync is signed out: the
+    // calendars still sync with it.
+    Config::update(&suite, |c| {
+        c.drive = acc.suite.clone();
+        c.google = true;
+    })
+    .unwrap();
+    glasslet_drive::account::sign_out(&suite, &|_| {}).unwrap();
+    let c = Config::load(&suite);
+    assert!(c.drive.is_empty() && c.account(&acc.suite).is_some(), "only Drive sync stopped");
+    let out = service::sync_with(&Fake, &mut store, &config_day, &state_day, None, 0);
+    assert!(out[0].1.errors.is_empty(), "{out:?}");
+
+    // An older Glasslet rewrote sync.json without the list: nothing is pruned.
+    let kept = std::fs::read_to_string(base.join("config/sync.json")).unwrap();
+    std::fs::write(base.join("config/sync.json"), r#"{"google":false,"memos":true}"#).unwrap();
+    let _ = service::sync_with(&Fake, &mut store, &config_day, &state_day, None, 0);
+    assert_eq!(Accounts::load(&config_day).list.len(), 1);
+    std::fs::write(base.join("config/sync.json"), kept).unwrap();
+
     // The Suite account removed (Settings): the Day account goes with it.
     Config::update(&suite, |c| c.accounts.clear()).unwrap();
     let out = service::sync_with(&Fake, &mut store, &config_day, &state_day, None, 0);

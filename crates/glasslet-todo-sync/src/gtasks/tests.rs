@@ -1812,6 +1812,14 @@ fn moving_the_drive_account_moves_the_pairs() {
     GState { account: "b@y".into(), ..GState::default() }.save(&st.join("gtasks/gb")).unwrap();
     // No owner file yet (an older version): the main mirror's account says.
     let ga = glasslet_drive::account::id_of("a@x");
+    // A signed out, then B signed in: A's pairs are not moved (they would hide
+    // A's lists from B for good).
+    std::fs::create_dir_all(&p.config_root).unwrap();
+    service::follow_drive(&p, "gz");
+    assert!(!service::file_for(&roots, Some(ga.as_str())).exists());
+    std::fs::remove_file(p.state_root.join("todo/gtasks/drive-owner")).unwrap();
+    // A still here with its mirror on: its pairs follow it.
+    glasslet_drive::Config::update(&p, |c| c.accounts.push(glasslet_drive::account::Account { id: ga.clone(), email: "a@x".into(), keys: vec![], tasks: true })).unwrap();
     service::follow_drive(&p, "gb");
     assert_eq!(service::load_for(&roots, None, NOW).unwrap().lists["lb"], "GB");
     assert_eq!(service::load_for(&roots, Some(ga.as_str()), NOW).unwrap().lists["la"], "GA");

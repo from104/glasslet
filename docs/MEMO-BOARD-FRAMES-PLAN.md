@@ -17,3 +17,13 @@ A `for m[i] in cards` of frames, each with a `TextInput`:
 5. **Keys and focus.** One focus per window: shortcuts go to the focused frame; the board's `OsModifiers` hook covers all frames; the auto view (source while focused) follows the frame's focus and the board window's.
 6. **IME.** Commit the Qt input method's composition when focus moves between frames (vendored Qt backend, `handle_focus_change`). Check Korean only in an isolated session (`tools/iso/iso.sh`); else ask 기현님.
 7. **Remove** the OS-window-on-board paths (keep_above for board memos, anchors' glide of windows, per-memo restore_place on a board).
+
+## Status (2026-12-08)
+All seven steps are done: 6b7c941 (1), a4701a5 (2), 97349ca (3), dc41be3 (5), f8970a6 (6), c20586c (7). Step 4 needed no change: a memo's menus were already drawn inside its body; only the board's own menus are `MenuWindow`s.
+
+Checked on Xvfb + KWin inside `tools/iso/iso.sh` (Qt backend, no input method): the board is one X11 window with its memos drawn in it; frames move, pull to each other and the board's inside (0 and 10 px), resize from their edges, and keep their place in `board.json`; typing in each frame saves to its file; right press opens the frame's glass menu; dragged up over the anchor a frame comes out as a desktop memo where it stood, and a desktop memo dropped on the anchor glides in as a frame; a new memo on the board opens as a frame with the keys; a pinned frame stays above a focused one; × hides a frame (the header counts it); a smaller board keeps its frames inside; light and dark both look right; key navigation lights only the frame that had the keys.
+
+Not checked:
+- Korean composition while clicking from one frame to another (step 6). No input method may run in a test session. To check: compose a syllable in one board memo, click another memo on the board, keep typing. The syllable should stay in the first memo.
+- Windows (winit): it builds and passes clippy, but nothing ran there. Its IME on a frame switch is untested too.
+- Search next-hit raise, deleting a frame from its menu, and the auto view (source while focused) when the board window itself loses focus.

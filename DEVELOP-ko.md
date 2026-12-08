@@ -209,6 +209,10 @@ Linux에서 Windows 빌드: `cargo build --release --target x86_64-pc-windows-gn
 - Android는 번들 웹 루트를 쓰는 rustls(`tls-rustls`)다. 링크할 시스템 저장소가 없고 rustls는 루트를 키로 맞추므로 위 문제가 없다. rustls에 `PlatformVerifier`를 넣지 말 것: ureq의 `platform-verifier` 기능 없이는 panic한다.
 - 2026-12-08 win11 VM에서 확인: 옛 설정은 오류를 재현했고 새 설정은 구글에 닿았다.
 
+## 시험용 비밀과 /tmp
+
+시험 실행(`GLASSLET_CONFIG_DIR` 등)은 로그인 토큰을 키체인이 아니라 `<그 폴더>/secrets/`에 파일로 둔다(`glasslet_shell::secrets`). systemd 258 이상의 Ubuntu에서 `/tmp`는 tmpfs이고, logind가 **사용자마다 크기의 80% 할당량**을 건다(`usrquota`). `/tmp`의 빌드나 시험 폴더가 이 한도를 넘으면 거기 쓰는 모든 쓰기가 "Disk quota exceeded (os error 122)"로 실패하고, 시험 실행의 로그인이 "keychain: Disk quota exceeded"로 실패했다(2026-12-09). 키체인 문제가 아니었다. 이제 오류가 시험용 비밀 폴더를 가리키고, 실패한 저장은 빈 파일을 남기지 않는다. `/tmp`를 비우거나 시험 폴더를 `~` 아래에 둘 것. 할당량은 `quotactl_fd`(있으면 `quota -vs`)로 본다.
+
 ## 주의사항
 
 - **Wayland:** Wayland에는 "항상 위" 요청이 없어서 XWayland로 시작하고, `Xft.dpi`로 배율을 맞춰요(GNOME 글자 배율은 다시 빼요).

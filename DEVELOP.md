@@ -209,6 +209,10 @@ Every desktop HTTPS client (Google sign-in and sync in `glasslet-google`, Calc's
 - Android uses rustls with its bundled web roots (`tls-rustls`): there is no system store to link, and rustls matches roots by key, so the problem above does not arise. Never set `PlatformVerifier` on rustls: without ureq's `platform-verifier` feature it panics.
 - Checked 2026-12-08 on the win11 VM: the old setup reproduced the error, the new one reached Google.
 
+## Test secrets and /tmp
+
+A scratch run (`GLASSLET_CONFIG_DIR` and friends) keeps sign-in tokens as files in `<that folder>/secrets/`, not in the keychain (`glasslet_shell::secrets`). On Ubuntu with systemd 258+, `/tmp` is a tmpfs with a **per-user quota of 80%** of its size (`usrquota`, set by logind). When builds or scratch folders in `/tmp` pass it, every write there fails with "Disk quota exceeded (os error 122)", and a scratch run's sign-in failed with "keychain: Disk quota exceeded" (2026-12-09). It was never the keychain: the error now names the test secrets folder, and a failed store leaves no empty file. Free `/tmp` or keep scratch folders under `~`. Check the quota with `quotactl_fd` (or `quota -vs` where installed).
+
 ## Notes
 
 - **Wayland:** there is no "always on top" request on Wayland, so Glasslet starts through XWayland and scales by `Xft.dpi` (GNOME's text scaling is taken back out).

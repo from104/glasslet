@@ -83,11 +83,19 @@ mod file {
         o.write(true).create(true).truncate(true);
         #[cfg(unix)]
         std::os::unix::fs::OpenOptionsExt::mode(&mut o, 0o600);
-        let mut f = o.open(&tmp)?;
-        io::Write::write_all(&mut f, secret.as_bytes())?;
-        f.sync_all()?;
-        drop(f);
-        std::fs::rename(&tmp, &p)
+        let written = o.open(&tmp).and_then(|mut f| {
+            io::Write::write_all(&mut f, secret.as_bytes())?;
+            f.sync_all()
+        });
+        // A failed write (a full disk, a /tmp over the user's quota) leaves no
+        // empty stand-in behind, and the error says it is this folder, not
+        // the system keychain (2026-12-09: "keychain: Disk quota exceeded" was
+        // a scratch run's /tmp).
+        if let Err(e) = written.and_then(|()| std::fs::rename(&tmp, &p)) {
+            let _ = std::fs::remove_file(&tmp);
+            return Err(io::Error::new(e.kind(), format!("the test secrets folder {}: {e}", dir.display())));
+        }
+        Ok(())
     }
 
     pub fn get(dir: &Path, service: &str, key: &str) -> io::Result<Option<String>> {
@@ -263,6 +271,12 @@ mod tests {
         super::file::delete(&d, s, k).unwrap();
         super::file::delete(&d, s, k).unwrap();
         assert_eq!(super::file::get(&d, s, k).unwrap(), None);
+        // A failed store leaves nothing behind and names the folder: here the
+        // name is taken by a folder, so the rename fails.
+        std::fs::create_dir_all(d.join("676c6173736c65742d74657374.78").join("x")).unwrap();
+        let e = super::file::set(&d, s, "x", "t").unwrap_err().to_string();
+        assert!(e.starts_with("the test secrets folder "), "{e}");
+        assert_eq!(std::fs::read_dir(&d).unwrap().count(), 1, "no .new left");
         let _ = std::fs::remove_dir_all(&d);
     }
 

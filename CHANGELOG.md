@@ -10,7 +10,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [0.4.0] 2026-12-08
 
-Glasslet Day and Glasslet Todo join the Suite, the Suite syncs through Google with one or more accounts, and all five apps run on Android from the desktop code.
+Glasslet Day and Glasslet Todo join the Suite, the Suite syncs through Google with one or more accounts, and all five apps run on Android from the desktop code (built from source; no APK on the release yet).
+
+0.3.0 had no GitHub release of its own, so coming from 0.2.1 read its notes below too: Memo and Clock, Calc's new name and folder, and the `glasslet-suite` packages.
 
 Checked on a headless Linux desktop, a Windows 11 VM and the Android emulator. Not checked yet: sign-in and sync with a real Google account (and with several), Korean typing while clicking from one board memo to another, board memos on Windows, and touch on a real tablet.
 

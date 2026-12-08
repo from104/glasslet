@@ -16,6 +16,7 @@ Design notes, plans and reviews for the [Glasslet Suite](../README.md). Most are
 | [UI-AUDIT-2026-11-30.md](UI-AUDIT-2026-11-30.md) | Memo, Calc and the shared crates checked against the checklist | Audit; P1 and P2 fixed, then P3 polish |
 | [LIGHT-THEME-DESIGN.md](LIGHT-THEME-DESIGN.md) | The light look: auto, light or dark, colour tokens | Built; light or dark is per app |
 | [slint-research.md](slint-research.md) | Slint, glass and blur: what is possible | Research notes |
+| [WINDOW-SNAP.md](WINDOW-SNAP.md) | Every Suite window snaps to screen edges and to the other Suite windows, on move and resize | Built |
 | [QT-BACKEND.md](QT-BACKEND.md) | Linux on Slint's Qt backend, winit on Windows; what was checked | Built |
 | [FONT-FALLBACK.md](FONT-FALLBACK.md) | Symbols that showed as boxes on Windows, and the fallback fix | Fixed; Windows render not checked by eye |
 | [TEST-REPORT-2026-12-06.md](TEST-REPORT-2026-12-06.md) | Every app on Linux, a Windows VM and the Android emulator: what passed, what was fixed | Report |
@@ -26,6 +27,7 @@ Design notes, plans and reviews for the [Glasslet Suite](../README.md). Most are
 |---|---|---|
 | [SUITE-SYNC-DESIGN.md](SUITE-SYNC-DESIGN.md) | What syncs where: Drive's app data folder, Google Calendar and Tasks, what stays on one PC | Design; built |
 | [GOOGLE-SIGN-IN.md](GOOGLE-SIGN-IN.md) | The built-in Google OAuth client, scopes and the consent screen | Built |
+| [GOOGLE-ACCOUNTS-DESIGN.md](GOOGLE-ACCOUNTS-DESIGN.md) | Several Google accounts: one carries Drive sync, each adds its calendars and Tasks lists | Built; real accounts not checked |
 | [MEMO-SYNC-DESIGN.md](MEMO-SYNC-DESIGN.md) | Memo through Drive: rules, conflicts, deletes | Built; real account not checked |
 | [TODO-SYNC-DESIGN.md](TODO-SYNC-DESIGN.md) | Todo through Google Tasks | Built; real account not checked |
 
@@ -42,7 +44,9 @@ Calc's help and tips (`crates/glasslet-calc/docs/`) are compiled into the app.
 | Document | What | Status |
 |---|---|---|
 | [MEMO-DESIGN.md](MEMO-DESIGN.md) | Glasslet Memo: windows, list, boards, search, files | Design; first version built (Suite 0.3.0), some parts changed (memos are ids, live view, boards are small desktops) |
-| [MEMO-BOARD.md](MEMO-BOARD.md) | The board as a small desktop: its memos are real memo windows kept inside it | Built |
+| [MEMO-BOARD.md](MEMO-BOARD.md) | The board as a small desktop: its memos are real memo windows kept inside it | Built; since 0.4.0 the memos are frames in the board window ([MEMO-BOARD-FRAMES-PLAN.md](MEMO-BOARD-FRAMES-PLAN.md)) |
+| [MEMO-BOARD-ONE-WINDOW.md](MEMO-BOARD-ONE-WINDOW.md) | How a board and its memos can be one window in the taskbar and Alt+Tab | Research |
+| [MEMO-BOARD-FRAMES-PLAN.md](MEMO-BOARD-FRAMES-PLAN.md) | Board memos as frames inside the board window, step by step | Done; Korean typing across frames not checked |
 | [STICKY-NOTES-ANALYSIS.md](STICKY-NOTES-ANALYSIS.md) | How Microsoft Sticky Notes behaves, as a reference | Analysis |
 | [MEMO-REVIEW.md](MEMO-REVIEW.md) | An outside review of the design and the first build | Review; findings fixed |
 | [MEMO-RENDER-ANALYSIS.md](MEMO-RENDER-ANALYSIS.md) | Why rendered text cannot be selected, and whether WYSIWYG is possible in Slint | Analysis; S1, S3, S5(a) built |

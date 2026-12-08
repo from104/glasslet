@@ -10,7 +10,9 @@ Glasslet의 주목할 만한 변경 사항을 모두 여기에 적어요.
 
 ## [0.4.0] 2026-12-08
 
-Glasslet Day와 Glasslet Todo가 Suite에 들어왔어요. 구글 계정 하나나 여럿으로 Suite 전체를 동기화하고 다섯 앱 모두 데스크톱 코드 그대로 Android에서 돌아요.
+Glasslet Day와 Glasslet Todo가 Suite에 들어왔어요. 구글 계정 하나나 여럿으로 Suite 전체를 동기화하고 다섯 앱 모두 데스크톱 코드 그대로 Android에서 돌아요(소스에서 빌드해야 하고, 릴리스에 APK는 아직 없어요).
+
+0.3.0은 GitHub 릴리스로 따로 나오지 않았어요. 0.2.1에서 올라온다면 아래 0.3.0 내용도 같이 보세요. Memo와 Clock, Calc의 새 이름과 폴더, `glasslet-suite` 패키지가 거기 있어요.
 
 헤드리스 Linux 데스크톱, Windows 11 VM, Android 에뮬레이터에서 확인했어요. 아직 못 본 것: 실제 구글 계정으로 로그인·동기화(계정 여럿일 때 포함), 보드 메모 사이를 클릭으로 오가며 한글 입력하기, Windows에서 보드 메모, 실제 태블릿 터치.
 

@@ -210,6 +210,9 @@ export component MemoBody inherits Rectangle {
     // "italic", "code", "strike", "link", "check", "h1".."h3", "new",
     // "delete", "hide", "find", "view". Returns true when handled.
     callback command(string, int, int) -> bool;
+    // Key navigation (one count per window) is this memo's: a board's
+    // frames share one window, so only the last focused one takes it.
+    in property <bool> nav-mine: true;
     callback focus-changed(bool);
     // The view turns rendered: Rust makes the lines from the source now.
     callback render-now();
@@ -229,7 +232,7 @@ export component MemoBody inherits Rectangle {
     // auto: the source while typing, rendered otherwise. Ctrl+E flips a
     // memo's own choice (source / render modes).
     property <bool> show-source: root.read-only ? false : view-mode == "auto" ? editor.has-focus : !root.rendered;
-    property <bool> has-focus-in: editor.has-focus || keys.has-focus || md.edit-focused || root.ctx-open || KeyNav.focused > 0;
+    property <bool> has-focus-in: editor.has-focus || keys.has-focus || md.edit-focused || root.ctx-open || (KeyNav.focused > 0 && root.nav-mine);
     property <bool> selecting: show-source && editor.anchor-position-byte-offset != editor.cursor-position-byte-offset && editor.has-focus;
     changed has-focus-in => { root.focus-changed(has-focus-in); }
     changed show-source => { if (!show-source) { root.render-now(); } }

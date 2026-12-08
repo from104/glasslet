@@ -150,6 +150,8 @@ export component BoardWindow inherits Window {
     callback resize-by(int, int, length, length, bool, length, length, length, length);
     // Its memos, drawn inside it (frames).
     in property <[FrameCard]> frames;
+    // The frame that had the keys last (its key navigation is its own).
+    property <int> focus-frame: -1;
     // A frame's body: what it shows (MemoOuts) and that it took its command.
     callback frame-outs(int, MemoOuts);
     callback frame-cmd-done(int);
@@ -527,7 +529,11 @@ export component BoardWindow inherits Window {
                         toggle-task(p0) => { root.frame-toggle-task(m.id, p0); }
                         open-link(p0) => { root.frame-open-link(m.id, p0); }
                         command(p0, p1, p2) => { return root.frame-command(m.id, p0, p1, p2); }
-                        focus-changed(p0) => { root.frame-focus-changed(m.id, p0); }
+                        nav-mine: m.id == root.focus-frame;
+                        focus-changed(p0) => {
+                            if (p0) { root.focus-frame = m.id; }
+                            root.frame-focus-changed(m.id, p0);
+                        }
                         render-now() => { root.frame-render-now(m.id); }
                         view-chosen(p0) => { root.frame-view-chosen(m.id, p0); }
                         outside-choice(p0) => { root.frame-outside-choice(m.id, p0); }

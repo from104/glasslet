@@ -9,6 +9,7 @@
 
 slint::include_modules!();
 
+mod memo_ui;
 mod platform;
 mod remind;
 mod sync;
@@ -18,6 +19,7 @@ use glasslet_memo_core::i18n::{self, t, tf};
 use glasslet_memo_core::search::{self, Prepared};
 use glasslet_memo_core::store::{Change, Trashed};
 use glasslet_memo_core::{Card, MemoPrefs, Prefs, Store, WinState, md, prefs::Geometry};
+use crate::memo_ui::MemoUi;
 use crate::platform::drag::{self, Mover};
 use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
 use std::cell::RefCell;
@@ -41,7 +43,7 @@ const UNDO_FOR: Duration = Duration::from_secs(5);
 struct Win {
     id: i32,
     path: String,
-    ui: MemoWindow,
+    ui: MemoUi,
     mover: Mover,
     dirty: bool,
     edited_at: Instant,
@@ -78,15 +80,14 @@ struct App {
     /// The open boards' windows (several at once).
     boards: Vec<BoardWin>,
     next_board: i32,
-    /// The board's memos are being put in place: their moves are ours,
-    /// not the user's (nothing to save).
-    board_placing: bool,
     /// A memo window being dragged near the open board: (its id, 1 in from
     /// the desktop or 2 out of the board), and whether it is over the anchor.
     /// (memo id, 1 in or 2 out, board id, over the anchor).
     board_drop: Option<(i32, i32, i32, bool)>,
     /// The glide of a memo dropped into or out of the board (kept alive).
     glide: Option<slint::Timer>,
+    /// A frame's place goes onto its card when its edge rests.
+    frame_save: Option<(i32, slint::Timer)>,
     prepared: HashMap<String, (u64, usize, Prepared)>,
     undo: Vec<Trashed>,
     /// How many of `undo`'s last entries each delete took (a delete of
@@ -241,7 +242,7 @@ impl App {
     }
 
     fn any_visible(&self) -> bool {
-        self.wins.iter().any(|w| w.ui.window().is_visible())
+        self.wins.iter().any(|w| w.ui.is_visible())
             || self.list.window().is_visible()
             || self.boards.iter().any(|b| b.ui.window().is_visible())
     }
@@ -295,6 +296,11 @@ fn open_memo(app: &Shared, path: &str, focus: bool) {
         }
         return;
     }
+    // Out of a board just now: its frame goes, a window comes.
+    let frame = app.borrow().win_of(path).filter(|&i| app.borrow().wins[i].ui.memo_window().is_none()).map(|i| app.borrow().wins[i].id);
+    if let Some(id) = frame {
+        close_win(app, id);
+    }
     let existing = app.borrow().win_of(path);
     let idx = match existing {
         Some(i) => i,
@@ -306,7 +312,7 @@ fn open_memo(app: &Shared, path: &str, focus: bool) {
     let a = app.borrow();
     let state = a.prefs.memos.get(path).cloned().unwrap_or_default();
     let (pos, on_top, monitor) = (state.pos, state.on_top, state.monitor);
-    let ui = a.wins[idx].ui.clone_strong();
+    let Some(ui) = a.wins[idx].ui.memo_window().map(|m| m.clone_strong()) else { return };
     // A phone shares one window among all: "visible" says nothing there.
     let was = ui.window().is_visible() && !platform::MOBILE;
     drop(a);
@@ -319,12 +325,13 @@ fn open_memo(app: &Shared, path: &str, focus: bool) {
             let mon = monitor.as_ref().map(|(n, p)| (n.as_str(), *p));
             crate::platform::window::restore_place(ui.window(), pos, mon);
             apply_on_top(ui.window(), on_top);
+            ui.set_app_resize(drag::app_resizes(ui.window()));
             after_show(ui);
         });
     }
     if focus {
         bring_to_front(ui.window());
-        ready_to_type(&ui);
+        ready_to_type(&MemoUi::Window(ui));
     }
     refresh_reminds(app, idx);
 }
@@ -409,7 +416,7 @@ fn remind_chose(app: &Shared, i: usize, what: &str) {
 
 /// Live view: it opens rendered; an empty memo starts on its first line.
 /// Other views: the source editor, ready to type.
-fn ready_to_type(ui: &MemoWindow) {
+fn ready_to_type(ui: &MemoUi) {
     if ui.get_view_mode() == "live" && !ui.get_read_only() {
         if ui.get_source().trim().is_empty() {
             line_start(ui, 0, 0);
@@ -496,7 +503,7 @@ fn make_win(app: &Shared, path: &str) -> Option<usize> {
         ui.set_lines(view::md_lines(&memo.text, tint.accent, 400));
         ui.set_tint(tint);
         ui.set_source(memo.text.clone().into());
-        sync_src_lines(&ui);
+        sync_src_lines(&MemoUi::Window(ui.clone_strong()));
         ui.set_memo_title(memo.title().into());
         ui.set_read_only(memo.lossy);
         if memo.lossy {
@@ -514,7 +521,7 @@ fn make_win(app: &Shared, path: &str) -> Option<usize> {
         }
         let (w, h) = p.size.or_else(|| card.as_ref().map(|c| (c.w as u32, c.h as u32 + 30))).unwrap_or((260, 280));
         ui.window().set_size(slint::LogicalSize::new(w.max(200) as f32, h.max(110) as f32));
-        a.wins.push(Win { id, path: path.into(), ui: ui.clone_strong(), mover: Mover::default(), dirty: false, edited_at: Instant::now(), held: false, failed: false, rows: Vec::new(), gutter_from: 0, deleted: None });
+        a.wins.push(Win { id, path: path.into(), ui: MemoUi::Window(ui.clone_strong()), mover: Mover::default(), dirty: false, edited_at: Instant::now(), held: false, failed: false, rows: Vec::new(), gutter_from: 0, deleted: None });
     }
     wire_memo(app, &ui, id);
     // Its keys (Ctrl+N, Ctrl+E…) work without a click first, also for the
@@ -541,11 +548,10 @@ fn with_win(app: &Weak<RefCell<App>>, id: i32, f: impl FnOnce(&mut App, usize)) 
 
 /// The memo's glass menu at `at` (window coordinates): a right press on the
 /// desktop, a long press on a phone. False where the body is not.
-fn open_context_menu(ui: &MemoWindow, at: (f64, f64)) -> bool {
-    let w = ui.window();
-    let size = w.size().to_logical(w.scale_factor());
+fn open_context_menu(ui: &MemoUi, at: (f64, f64)) -> bool {
+    let size = ui.size();
     // The body only: below the band, inside the edges.
-    if at.1 < 48.0 || at.0 < 6.0 || at.0 > f64::from(size.width) - 6.0 || at.1 > f64::from(size.height) - 6.0 {
+    if at.1 < 48.0 || at.0 < 6.0 || at.0 > f64::from(size.0) - 6.0 || at.1 > f64::from(size.1) - 6.0 {
         return false;
     }
     let e = |id: &str, label: &str| MenuEntry { id: id.into(), label: t(label).into(), danger: id.starts_with("delete"), ..Default::default() };
@@ -599,7 +605,7 @@ fn open_context_menu(ui: &MemoWindow, at: (f64, f64)) -> bool {
 /// A right press in a memo's body opens the glass menu (undo, cut, copy,
 /// paste, select all). It is caught from the window's events before the
 /// editor sees it: Slint's own context menu cannot take the glass look.
-fn wire_context_menu(ui: &MemoWindow, moved: impl Fn() + 'static, focused: impl Fn() + 'static) {
+fn wire_context_menu(ui: &MemoWindow) {
     use crate::platform::native::Event;
     let weak = ui.as_weak();
     crate::platform::native::on_event(ui.window(), move |_, ev| {
@@ -610,14 +616,9 @@ fn wire_context_menu(ui: &MemoWindow, moved: impl Fn() + 'static, focused: impl 
                     ui.invoke_close_popups();
                 }
             }
-            // Its place on its board is kept (after this event, outside
-            // any borrow of the app).
-            Event::Moved | Event::Resized => moved(),
-            // Pinned memos of its board stay above it.
-            Event::Focused(true) => focused(),
             Event::RightPress(x, y) => {
                 let Some(ui) = weak.upgrade() else { return false };
-                return open_context_menu(&ui, (f64::from(x), f64::from(y)));
+                return open_context_menu(&MemoUi::Window(ui), (f64::from(x), f64::from(y)));
             }
             Event::RightRelease => return true,
             _ => {}
@@ -641,36 +642,10 @@ fn wire_os_modifiers<C: ComponentHandle>(ui: &C, on_blur: impl Fn() + 'static) {
 
 fn wire_memo(app: &Shared, ui: &MemoWindow, id: i32) {
     let weak = Rc::downgrade(app);
-    wire_context_menu(ui, {
-        let weak = weak.clone();
-        move || {
-            let weak = weak.clone();
-            slint::Timer::single_shot(Duration::ZERO, move || {
-                if let Some(app) = weak.upgrade() {
-                    board_memo_moved(&app, id);
-                }
-            });
-        }
-    }, {
-        let weak = weak.clone();
-        move || {
-            let weak = weak.clone();
-            slint::Timer::single_shot(Duration::ZERO, move || {
-                if let Some(app) = weak.upgrade() {
-                    raise_pinned(&app);
-                }
-            });
-        }
-    });
+    wire_context_menu(ui);
     ui.on_edited({
         let weak = weak.clone();
-        move |_| {
-            with_win(&weak, id, |a, i| {
-                a.wins[i].dirty = true;
-                a.wins[i].edited_at = Instant::now();
-                sync_src_lines(&a.wins[i].ui);
-            })
-        }
+        move |text| on_memo_edited(&weak, id, text)
     });
     ui.on_move_by({
         let weak = weak.clone();
@@ -680,19 +655,21 @@ fn wire_memo(app: &Shared, ui: &MemoWindow, id: i32) {
                 let path = &a.wins[i].path;
                 let bounds = if board_paths(a).contains(path) { board_area(a, glasslet_memo_core::store::parent_of(path)) } else { None };
                 let w = &a.wins[i];
-                w.mover.move_within(w.ui.window(), dx, dy, first, bounds);
+                let Some(mw) = w.ui.memo_window() else { return };
+                w.mover.move_within(mw.window(), dx, dy, first, bounds);
                 drop_hint(a, i);
             })
         }
     });
     ui.on_resize_by({
         let weak = weak.clone();
-        move |ex, ey, dx, dy, first, mw, mh| {
+        move |ex, ey, dx, dy, first, mw, mh, xw, xh| {
             with_win(&weak, id, |a, i| {
                 let path = &a.wins[i].path;
                 let bounds = if board_paths(a).contains(path) { board_area(a, glasslet_memo_core::store::parent_of(path)) } else { None };
                 let w = &a.wins[i];
-                w.mover.resize_within(w.ui.window(), (ex, ey), dx, dy, first, bounds, (mw, mh));
+                let Some(m) = w.ui.memo_window() else { return };
+                w.mover.resize_within(m.window(), drag::Resize { edge: (ex, ey), dx, dy, first, bounds, min: (mw, mh), max: (xw, xh) });
             })
         }
     });
@@ -706,27 +683,18 @@ fn wire_memo(app: &Shared, ui: &MemoWindow, id: i32) {
     });
     ui.on_new_memo({
         let weak = weak.clone();
-        move || {
-            if let Some(app) = weak.upgrade() {
-                let from = app.borrow().win(id).map(|i| app.borrow().wins[i].path.clone());
-                new_memo(&app, from.as_deref(), None);
-            }
-        }
+        move || on_memo_new_memo(&weak, id)
     });
     ui.on_hide_memo({
         let weak = weak.clone();
-        move || {
-            if let Some(app) = weak.upgrade() {
-                hide_memo(&app, id);
-            }
-        }
+        move || on_memo_hide_memo(&weak, id)
     });
     // A phone's long press on the words: the menu a right press opens.
     ui.on_long_press({
         let ui_weak = ui.as_weak();
         move |x, y| {
             if let Some(ui) = ui_weak.upgrade() {
-                open_context_menu(&ui, (f64::from(x), f64::from(y)));
+                open_context_menu(&MemoUi::Window(ui), (f64::from(x), f64::from(y)));
             }
         }
     });
@@ -741,222 +709,59 @@ fn wire_memo(app: &Shared, ui: &MemoWindow, id: i32) {
     });
     ui.on_focus_changed({
         let weak = weak.clone();
-        move |focused| {
-            let weak = weak.clone();
-            // Leaving the window saves now (deferred: we may be inside a borrow).
-            slint::Timer::single_shot(Duration::from_millis(1), move || {
-                if let Some(app) = weak.upgrade() {
-                    let i = app.borrow().win(id);
-                    if let Some(i) = i {
-                        let ui = app.borrow().wins[i].ui.clone_strong();
-                        // Moving between lines of the live view hands the focus
-                        // from one row to the next: only a real leave counts.
-                        if !focused && !ui.invoke_is_focused() {
-                            save_and_name(&app, i);
-                            ui.set_edit_line(-1);
-                            live_relines(&ui);
-                        }
-                    }
-                }
-            });
-        }
+        move |focused| on_memo_focus_changed(&weak, id, focused)
     });
     ui.on_row_geom({
         let weak = weak.clone();
-        move |k, y, h| {
-            with_win(&weak, id, |a, i| {
-                let rows = &mut a.wins[i].rows;
-                let k = k.max(0) as usize;
-                if rows.len() <= k {
-                    rows.resize(k + 1, (0.0, 0.0));
-                }
-                rows[k] = (y, h);
-                if std::env::var_os("GLASSLET_DEBUG_KEYS").is_some() {
-                    eprintln!("row {k}: y {y} h {h}");
-                }
-            })
-        }
+        move |k, y, h| on_memo_row_geom(&weak, id, k, y, h)
     });
     ui.on_gutter({
         let weak = weak.clone();
-        move |kind, y| {
-            if let Some(app) = weak.upgrade() {
-                if std::env::var_os("GLASSLET_DEBUG_KEYS").is_some() {
-                    let i = app.borrow().win(id);
-                    if let Some(i) = i {
-                        let a = app.borrow();
-                        eprintln!("gutter {kind} y {y} editor {} rows {} rows {:?}", a.wins[i].ui.get_editor_h(), a.wins[i].ui.get_rows_h(), a.wins[i].rows);
-                    }
-                }
-                gutter(&app, id, &kind, y);
-            }
-        }
+        move |kind, y| on_memo_gutter(&weak, id, kind, y)
     });
     ui.on_line_start({
         let weak = weak.clone();
-        move |line, cursor| {
-            let Some(app) = weak.upgrade() else { return };
-            let i = app.borrow().win(id);
-            if let Some(i) = i {
-                let ui = app.borrow().wins[i].ui.clone_strong();
-                if !ui.get_read_only() {
-                    line_start(&ui, line, cursor);
-                }
-            }
-        }
+        move |line, cursor| on_memo_line_start(&weak, id, line, cursor)
     });
     ui.on_edit_here({
         let weak = weak.clone();
-        move |line, off| {
-            let Some(app) = weak.upgrade() else { return };
-            let i = app.borrow().win(id);
-            if let Some(i) = i {
-                let ui = app.borrow().wins[i].ui.clone_strong();
-                if ui.get_read_only() {
-                    return;
-                }
-                let at = source_offset(&ui, line, off);
-                if ui.get_view_mode() == "live" {
-                    let src = ui.get_source().to_string();
-                    let start = md::source_line_span(&src, line.max(0) as usize).0;
-                    line_start(&ui, line, if off < 0 { -1 } else { (at - start) as i32 });
-                } else {
-                    ui.invoke_focus_editor();
-                    ui.invoke_select(at as i32, at as i32);
-                }
-            }
-        }
+        move |line, off| on_memo_edit_here(&weak, id, line, off)
     });
     ui.on_source_offset({
         let weak = weak.clone();
-        move |line, off| {
-            let Some(app) = weak.upgrade() else { return 0 };
-            let i = app.borrow().win(id);
-            let Some(i) = i else { return 0 };
-            let ui = app.borrow().wins[i].ui.clone_strong();
-            source_offset(&ui, line, off) as i32
-        }
+        move |line, off| on_memo_source_offset(&weak, id, line, off)
     });
     ui.on_line_edited({
         let weak = weak.clone();
-        move |text| {
-            let Some(app) = weak.upgrade() else { return };
-            let i = app.borrow().win(id);
-            let Some(i) = i else { return };
-            let ui = app.borrow().wins[i].ui.clone_strong();
-            let l = ui.get_edit_line();
-            if l < 0 {
-                return;
-            }
-            if text.contains('\n') {
-                // A paste of several lines: they become lines.
-                let t = text.replace("\r\n", "\n");
-                let len = t.len();
-                line_replace(&app, id, &ui, l as usize, 1, &t, len);
-                return;
-            }
-            let src = md::replace_lines(&ui.get_source(), l as usize, 1, &[text.as_str()]);
-            ui.set_source(src.into());
-            let mut a = app.borrow_mut();
-            a.wins[i].dirty = true;
-            a.wins[i].edited_at = Instant::now();
-        }
+        move |text| on_memo_line_edited(&weak, id, text)
     });
     ui.on_line_key({
         let weak = weak.clone();
-        move |key, anchor, cursor| -> bool {
-            let Some(app) = weak.upgrade() else { return false };
-            live_key(&app, id, &key, anchor.max(0) as usize, cursor.max(0) as usize)
-        }
+        move |key, anchor, cursor| on_memo_line_key(&weak, id, key, anchor, cursor)
     });
     ui.on_alpha_chosen({
         let weak = weak.clone();
-        move |alpha| {
-            with_win(&weak, id, |a, i| {
-                let path = a.wins[i].path.clone();
-                a.prefs.memos.entry(path).or_default().alpha = Some(f64::from(alpha));
-                a.save_prefs();
-            })
-        }
+        move |alpha| on_memo_alpha_chosen(&weak, id, alpha)
     });
     ui.on_save_as({
         let weak = weak.clone();
-        move |name| {
-            let Some(app) = weak.upgrade() else { return };
-            let i = app.borrow().win(id);
-            let Some(i) = i else { return };
-            save_win(&app, i);
-            let (ui, path) = {
-                let a = app.borrow();
-                (a.wins[i].ui.clone_strong(), a.wins[i].path.clone())
-            };
-            let dir = glasslet_shell::paths::export_dir();
-            let r = app.borrow().store.save_as(&path, &dir, &name, t("Untitled"));
-            match r {
-                Ok(f) => {
-                    ui.set_notice_ok(true);
-                    ui.set_notice(tf("Saved as {}", &[&f.display().to_string()]).into());
-                }
-                Err(_) => {
-                    ui.set_notice_ok(false);
-                    ui.set_notice(t("Could not save the copy.").into());
-                }
-            }
-            // The note goes after a while (a failure stays a little longer).
-            let weak = ui.as_weak();
-            let shown = ui.get_notice();
-            let wait = if ui.get_notice_ok() { 5 } else { 10 };
-            slint::Timer::single_shot(Duration::from_secs(wait), move || {
-                if let Some(ui) = weak.upgrade()
-                    && ui.get_notice() == shown
-                {
-                    ui.set_notice("".into());
-                    ui.set_notice_ok(false);
-                }
-            });
-        }
+        move |name| on_memo_save_as(&weak, id, name)
     });
     ui.on_view_chosen({
         let weak = weak.clone();
-        move |rendered| {
-            with_win(&weak, id, |a, i| {
-                let path = a.wins[i].path.clone();
-                let _ = a.store.update_card(&path, |c| c.view = if rendered { "render" } else { "source" }.into());
-            })
-        }
+        move |rendered| on_memo_view_chosen(&weak, id, rendered)
     });
     ui.on_render_now({
         let weak = weak.clone();
-        move || {
-            with_win(&weak, id, |a, i| {
-                live_relines(&a.wins[i].ui);
-            })
-        }
+        move || on_memo_render_now(&weak, id)
     });
     ui.on_menu_chose({
         let weak = weak.clone();
-        move |what| {
-            if let Some(app) = weak.upgrade() {
-                memo_menu(&app, id, &what);
-            }
-        }
+        move |what| on_memo_menu_chose(&weak, id, what)
     });
     ui.on_toggle_task({
         let weak = weak.clone();
-        move |line| {
-            if let Some(app) = weak.upgrade() {
-                let i = app.borrow().win(id);
-                if let Some(i) = i {
-                    let ui = app.borrow().wins[i].ui.clone_strong();
-                    if let Some(new) = md::toggle_task(&ui.get_source(), line as usize) {
-                        ui.set_source(new.clone().into());
-                        live_relines(&ui);
-                        app.borrow_mut().wins[i].dirty = true;
-                        save_win(&app, i);
-                    }
-                }
-            }
-        }
+        move |line| on_memo_toggle_task(&weak, id, line)
     });
     ui.on_open_link(|url| {
         let u = url.to_lowercase();
@@ -966,63 +771,281 @@ fn wire_memo(app: &Shared, ui: &MemoWindow, id: i32) {
     });
     ui.on_command({
         let weak = weak.clone();
-        move |cmd, anchor, cursor| -> bool {
-            let Some(app) = weak.upgrade() else { return false };
-            memo_command(&app, id, &cmd, anchor.max(0) as usize, cursor.max(0) as usize)
-        }
+        move |cmd, anchor, cursor| on_memo_command(&weak, id, cmd, anchor, cursor)
     });
     ui.on_undo_delete({
         let weak = weak.clone();
-        move || {
-            let Some(app) = weak.upgrade() else { return };
-            let tr = app.borrow().win(id).and_then(|i| app.borrow().wins[i].deleted.as_ref().map(|d| d.1.clone()));
-            if let Some(tr) = tr {
-                undo_trash(&app, &tr);
-            }
-        }
+        move || on_memo_undo_delete(&weak, id)
     });
     ui.on_outside_choice({
         let weak = weak.clone();
-        move |theirs| {
-            let Some(app) = weak.upgrade() else { return };
+        move |theirs| on_memo_outside_choice(&weak, id, theirs)
+    });
+}
+
+fn on_memo_edited(weak: &Weak<RefCell<App>>, id: i32, _text: SharedString) {
+    with_win(weak, id, |a, i| {
+        a.wins[i].dirty = true;
+        a.wins[i].edited_at = Instant::now();
+        sync_src_lines(&a.wins[i].ui);
+    })
+}
+
+fn on_memo_new_memo(weak: &Weak<RefCell<App>>, id: i32) {
+    if let Some(app) = weak.upgrade() {
+        let from = app.borrow().win(id).map(|i| app.borrow().wins[i].path.clone());
+        new_memo(&app, from.as_deref(), None);
+    }
+}
+
+fn on_memo_hide_memo(weak: &Weak<RefCell<App>>, id: i32) {
+    if let Some(app) = weak.upgrade() {
+        hide_memo(&app, id);
+    }
+}
+
+fn on_memo_focus_changed(weak: &Weak<RefCell<App>>, id: i32, focused: bool) {
+    let weak = weak.clone();
+    // Leaving the window saves now (deferred: we may be inside a borrow).
+    slint::Timer::single_shot(Duration::from_millis(1), move || {
+        if let Some(app) = weak.upgrade() {
             let i = app.borrow().win(id);
-            let Some(i) = i else { return };
-            let ui = app.borrow().wins[i].ui.clone_strong();
-            ui.set_outside_change(false);
-            if theirs {
-                // From the disk itself: the store may not have looked yet.
-                let path = app.borrow().wins[i].path.clone();
-                let theirs = app.borrow_mut().store.reload(&path).map(|m| m.text.clone());
-                let Some(text) = theirs else {
-                    // Deleted outside, and that is what the user takes.
-                    let id = app.borrow().wins[i].id;
-                    app.borrow_mut().prefs.memos.remove(&path);
-                    close_win(&app, id);
-                    quit_if_nothing_shown(&app);
-                    return;
-                };
-                ui.set_source(text.clone().into());
-                ui.set_edit_line(-1);
-                ui.set_lines(view::md_lines(&text, ui.get_tint().accent, 400));
-                sync_src_lines(&ui);
-                let mut a = app.borrow_mut();
-                a.wins[i].dirty = false;
-                a.wins[i].held = false;
-                a.list_stale = true;
-            } else {
-                app.borrow_mut().wins[i].dirty = true;
-                save_win_as(&app, i, true, false);
-                // Its file was gone (deleted outside): the store knows it again.
-                app.borrow_mut().list_stale = true;
+            if let Some(i) = i {
+                let ui = app.borrow().wins[i].ui.clone_strong();
+                // Moving between lines of the live view hands the focus
+                // from one row to the next: only a real leave counts.
+                if !focused && !ui.invoke_is_focused() {
+                    save_and_name(&app, i);
+                    ui.set_edit_line(-1);
+                    live_relines(&ui);
+                }
             }
         }
     });
 }
 
+fn on_memo_row_geom(weak: &Weak<RefCell<App>>, id: i32, k: i32, y: f32, h: f32) {
+    with_win(weak, id, |a, i| {
+        let rows = &mut a.wins[i].rows;
+        let k = k.max(0) as usize;
+        if rows.len() <= k {
+            rows.resize(k + 1, (0.0, 0.0));
+        }
+        rows[k] = (y, h);
+        if std::env::var_os("GLASSLET_DEBUG_KEYS").is_some() {
+            eprintln!("row {k}: y {y} h {h}");
+        }
+    })
+}
+
+fn on_memo_gutter(weak: &Weak<RefCell<App>>, id: i32, kind: SharedString, y: f32) {
+    if let Some(app) = weak.upgrade() {
+        if std::env::var_os("GLASSLET_DEBUG_KEYS").is_some() {
+            let i = app.borrow().win(id);
+            if let Some(i) = i {
+                let a = app.borrow();
+                eprintln!("gutter {kind} y {y} editor {} rows {} rows {:?}", a.wins[i].ui.get_editor_h(), a.wins[i].ui.get_rows_h(), a.wins[i].rows);
+            }
+        }
+        gutter(&app, id, &kind, y);
+    }
+}
+
+fn on_memo_line_start(weak: &Weak<RefCell<App>>, id: i32, line: i32, cursor: i32) {
+    let Some(app) = weak.upgrade() else { return };
+    let i = app.borrow().win(id);
+    if let Some(i) = i {
+        let ui = app.borrow().wins[i].ui.clone_strong();
+        if !ui.get_read_only() {
+            line_start(&ui, line, cursor);
+        }
+    }
+}
+
+fn on_memo_edit_here(weak: &Weak<RefCell<App>>, id: i32, line: i32, off: i32) {
+    let Some(app) = weak.upgrade() else { return };
+    let i = app.borrow().win(id);
+    if let Some(i) = i {
+        let ui = app.borrow().wins[i].ui.clone_strong();
+        if ui.get_read_only() {
+            return;
+        }
+        let at = source_offset(&ui, line, off);
+        if ui.get_view_mode() == "live" {
+            let src = ui.get_source().to_string();
+            let start = md::source_line_span(&src, line.max(0) as usize).0;
+            line_start(&ui, line, if off < 0 { -1 } else { (at - start) as i32 });
+        } else {
+            ui.invoke_focus_editor();
+            ui.invoke_select(at as i32, at as i32);
+        }
+    }
+}
+
+fn on_memo_source_offset(weak: &Weak<RefCell<App>>, id: i32, line: i32, off: i32) -> i32 {
+    let Some(app) = weak.upgrade() else { return 0 };
+    let i = app.borrow().win(id);
+    let Some(i) = i else { return 0 };
+    let ui = app.borrow().wins[i].ui.clone_strong();
+    source_offset(&ui, line, off) as i32
+}
+
+fn on_memo_line_edited(weak: &Weak<RefCell<App>>, id: i32, text: SharedString) {
+    let Some(app) = weak.upgrade() else { return };
+    let i = app.borrow().win(id);
+    let Some(i) = i else { return };
+    let ui = app.borrow().wins[i].ui.clone_strong();
+    let l = ui.get_edit_line();
+    if l < 0 {
+        return;
+    }
+    if text.contains('\n') {
+        // A paste of several lines: they become lines.
+        let t = text.replace("\r\n", "\n");
+        let len = t.len();
+        line_replace(&app, id, &ui, l as usize, 1, &t, len);
+        return;
+    }
+    let src = md::replace_lines(&ui.get_source(), l as usize, 1, &[text.as_str()]);
+    ui.set_source(src.into());
+    let mut a = app.borrow_mut();
+    a.wins[i].dirty = true;
+    a.wins[i].edited_at = Instant::now();
+}
+
+fn on_memo_line_key(weak: &Weak<RefCell<App>>, id: i32, key: SharedString, anchor: i32, cursor: i32) -> bool {
+    let Some(app) = weak.upgrade() else { return false };
+    live_key(&app, id, &key, anchor.max(0) as usize, cursor.max(0) as usize)
+}
+
+fn on_memo_alpha_chosen(weak: &Weak<RefCell<App>>, id: i32, alpha: f32) {
+    with_win(weak, id, |a, i| {
+        let path = a.wins[i].path.clone();
+        a.prefs.memos.entry(path).or_default().alpha = Some(f64::from(alpha));
+        a.save_prefs();
+    })
+}
+
+fn on_memo_save_as(weak: &Weak<RefCell<App>>, id: i32, name: SharedString) {
+    let Some(app) = weak.upgrade() else { return };
+    let i = app.borrow().win(id);
+    let Some(i) = i else { return };
+    save_win(&app, i);
+    let (ui, path) = {
+        let a = app.borrow();
+        (a.wins[i].ui.clone_strong(), a.wins[i].path.clone())
+    };
+    let dir = glasslet_shell::paths::export_dir();
+    let r = app.borrow().store.save_as(&path, &dir, &name, t("Untitled"));
+    match r {
+        Ok(f) => {
+            ui.set_notice_ok(true);
+            ui.set_notice(tf("Saved as {}", &[&f.display().to_string()]).into());
+        }
+        Err(_) => {
+            ui.set_notice_ok(false);
+            ui.set_notice(t("Could not save the copy.").into());
+        }
+    }
+    // The note goes after a while (a failure stays a little longer).
+    let weak = ui.as_weak();
+    let shown = ui.get_notice();
+    let wait = if ui.get_notice_ok() { 5 } else { 10 };
+    slint::Timer::single_shot(Duration::from_secs(wait), move || {
+        if let Some(ui) = weak.upgrade()
+            && ui.get_notice() == shown
+        {
+            ui.set_notice("".into());
+            ui.set_notice_ok(false);
+        }
+    });
+}
+
+fn on_memo_view_chosen(weak: &Weak<RefCell<App>>, id: i32, rendered: bool) {
+    with_win(weak, id, |a, i| {
+        let path = a.wins[i].path.clone();
+        let _ = a.store.update_card(&path, |c| c.view = if rendered { "render" } else { "source" }.into());
+    })
+}
+
+fn on_memo_render_now(weak: &Weak<RefCell<App>>, id: i32) {
+    with_win(weak, id, |a, i| {
+        live_relines(&a.wins[i].ui);
+    })
+}
+
+fn on_memo_menu_chose(weak: &Weak<RefCell<App>>, id: i32, what: SharedString) {
+    if let Some(app) = weak.upgrade() {
+        memo_menu(&app, id, &what);
+    }
+}
+
+fn on_memo_toggle_task(weak: &Weak<RefCell<App>>, id: i32, line: i32) {
+    if let Some(app) = weak.upgrade() {
+        let i = app.borrow().win(id);
+        if let Some(i) = i {
+            let ui = app.borrow().wins[i].ui.clone_strong();
+            if let Some(new) = md::toggle_task(&ui.get_source(), line as usize) {
+                ui.set_source(new.clone().into());
+                live_relines(&ui);
+                app.borrow_mut().wins[i].dirty = true;
+                save_win(&app, i);
+            }
+        }
+    }
+}
+
+fn on_memo_command(weak: &Weak<RefCell<App>>, id: i32, cmd: SharedString, anchor: i32, cursor: i32) -> bool {
+    let Some(app) = weak.upgrade() else { return false };
+    memo_command(&app, id, &cmd, anchor.max(0) as usize, cursor.max(0) as usize)
+}
+
+fn on_memo_undo_delete(weak: &Weak<RefCell<App>>, id: i32) {
+    let Some(app) = weak.upgrade() else { return };
+    let tr = app.borrow().win(id).and_then(|i| app.borrow().wins[i].deleted.as_ref().map(|d| d.1.clone()));
+    if let Some(tr) = tr {
+        undo_trash(&app, &tr);
+    }
+}
+
+fn on_memo_outside_choice(weak: &Weak<RefCell<App>>, id: i32, theirs: bool) {
+    let Some(app) = weak.upgrade() else { return };
+    let i = app.borrow().win(id);
+    let Some(i) = i else { return };
+    let ui = app.borrow().wins[i].ui.clone_strong();
+    ui.set_outside_change(false);
+    if theirs {
+        // From the disk itself: the store may not have looked yet.
+        let path = app.borrow().wins[i].path.clone();
+        let theirs = app.borrow_mut().store.reload(&path).map(|m| m.text.clone());
+        let Some(text) = theirs else {
+            // Deleted outside, and that is what the user takes.
+            let id = app.borrow().wins[i].id;
+            app.borrow_mut().prefs.memos.remove(&path);
+            close_win(&app, id);
+            quit_if_nothing_shown(&app);
+            return;
+        };
+        ui.set_source(text.clone().into());
+        ui.set_edit_line(-1);
+        ui.set_lines(view::md_lines(&text, ui.get_tint().accent, 400));
+        sync_src_lines(&ui);
+        let mut a = app.borrow_mut();
+        a.wins[i].dirty = false;
+        a.wins[i].held = false;
+        a.list_stale = true;
+    } else {
+        app.borrow_mut().wins[i].dirty = true;
+        save_win_as(&app, i, true, false);
+        // Its file was gone (deleted outside): the store knows it again.
+        app.borrow_mut().list_stale = true;
+    }
+}
+
 // ---------------------------------------------------------------- the source's margin
 
 /// The source view's lines for its margin (kept with the text).
-fn sync_src_lines(ui: &MemoWindow) {
+fn sync_src_lines(ui: &MemoUi) {
     let src = ui.get_source();
     let lines: Vec<SharedString> = md::source_lines(&src).into_iter().map(SharedString::from).collect();
     ui.set_src_lines(ModelRc::new(VecModel::from(lines)));
@@ -1062,7 +1085,7 @@ fn gutter(app: &Shared, id: i32, kind: &str, y: f32) {
 // ---------------------------------------------------------------- live editing
 
 /// The live view's lines: rendered, with a row for the line being edited.
-fn live_relines(ui: &MemoWindow) {
+fn live_relines(ui: &MemoUi) {
     let l = ui.get_edit_line();
     let edit = (l >= 0 && ui.get_view_mode() == "live").then_some(l as usize);
     ui.set_lines(view::md_lines_with(&ui.get_source(), ui.get_tint().accent, 400, edit));
@@ -1072,7 +1095,7 @@ fn live_relines(ui: &MemoWindow) {
 /// The offset in the memo's source of a place in a rendered line: `off`
 /// counts in the line's words as shown (no md signs); -1 = the line's start,
 /// past the words = its end.
-fn source_offset(ui: &MemoWindow, line: i32, off: i32) -> usize {
+fn source_offset(ui: &MemoUi, line: i32, off: i32) -> usize {
     use slint::Model;
     let src = ui.get_source().to_string();
     let (start, end) = md::source_line_span(&src, line.max(0) as usize);
@@ -1083,7 +1106,7 @@ fn source_offset(ui: &MemoWindow, line: i32, off: i32) -> usize {
 
 /// Start editing source line `line` (-1: the last) with the cursor at
 /// `cursor` (-1: its end).
-fn line_start(ui: &MemoWindow, line: i32, cursor: i32) {
+fn line_start(ui: &MemoUi, line: i32, cursor: i32) {
     let src = ui.get_source().to_string();
     let lines = md::source_lines(&src);
     let l = if line < 0 { lines.len() - 1 } else { (line as usize).min(lines.len() - 1) };
@@ -1104,7 +1127,7 @@ fn line_start(ui: &MemoWindow, line: i32, cursor: i32) {
 
 /// Put `new` (one or more lines, joined by \n) in place of source lines
 /// `at..at + count` and edit the line holding byte `cursor` of `new`.
-fn line_replace(app: &Shared, id: i32, ui: &MemoWindow, at: usize, count: usize, new: &str, cursor: usize) {
+fn line_replace(app: &Shared, id: i32, ui: &MemoUi, at: usize, count: usize, new: &str, cursor: usize) {
     let parts: Vec<&str> = new.split('\n').collect();
     let src = md::replace_lines(&ui.get_source(), at, count, &parts);
     ui.set_source(src.into());
@@ -1363,10 +1386,10 @@ fn remember_geometry(app: &Shared) {
     let geo: Vec<(String, Size, Option<Pos>, Option<MonitorPlace>)> = a
         .wins
         .iter()
-        .filter(|w| w.ui.window().is_visible() && w.deleted.is_none())
-        .map(|w| {
-            let (s, p) = crate::platform::window::geometry(w.ui.window());
-            (w.path.clone(), s, p, crate::platform::window::monitor_place(w.ui.window()))
+        .filter_map(|w| w.ui.memo_window().filter(|m| m.window().is_visible() && w.deleted.is_none()).map(|m| (w, m)))
+        .map(|(w, m)| {
+            let (s, p) = crate::platform::window::geometry(m.window());
+            (w.path.clone(), s, p, crate::platform::window::monitor_place(m.window()))
         })
         .collect();
     for (path, size, pos, mon) in geo {
@@ -1424,7 +1447,7 @@ fn hide_memo(app: &Shared, id: i32) {
     // Changed outside while typed in: it stays until the user chooses.
     if app.borrow().wins[i].held {
         let ui = app.borrow().wins[i].ui.clone_strong();
-        bring_to_front(ui.window());
+        ui.bring_to_front();
         return;
     }
     remember_geometry(app);
@@ -1445,6 +1468,9 @@ fn hide_memo(app: &Shared, id: i32) {
     a.board_stale = true;
     drop(a);
     let _ = ui.hide();
+    if empty {
+        ui.forget();
+    }
     quit_if_nothing_shown(app);
 }
 
@@ -1558,6 +1584,7 @@ fn close_win(app: &Shared, id: i32) {
     let Some(i) = i else { return };
     let w = app.borrow_mut().wins.remove(i);
     let _ = w.ui.hide();
+    w.ui.forget();
 }
 
 fn memo_menu(app: &Shared, id: i32, what: &str) {
@@ -1591,11 +1618,9 @@ fn memo_menu(app: &Shared, id: i32, what: &str) {
             // On a board the pin keeps it above that board's memos only.
             let on_board = board_paths(&a).contains(&path);
             drop(a);
-            if on_board {
-                apply_on_top(ui.window(), false);
-                raise_pinned(app);
-            } else {
-                apply_on_top(ui.window(), on);
+            // (On a board the pin lifts its frame: board.slint.)
+            if let (false, Some(m)) = (on_board, ui.memo_window()) {
+                apply_on_top(m.window(), on);
             }
         }
         "list" => show_list(app, false),
@@ -1649,10 +1674,13 @@ fn move_to_basket(app: &Shared, id: i32, folder: &str) {
 fn move_to_basket_at(app: &Shared, id: i32, folder: &str, at: Option<(f64, f64)>) {
     let i = app.borrow().win(id);
     let Some(i) = i else { return };
+    // A frame leaving its board: where it stands on screen now (physical),
+    // read before saving puts frames back at their cards.
+    let from_board = frame_on_screen(&app.borrow(), id);
+    let size = app.borrow().wins[i].ui.size();
     save_and_name(app, i);
     remember_geometry(app);
     let (path, ui) = { let a = app.borrow(); (a.wins[i].path.clone(), a.wins[i].ui.clone_strong()) };
-    let size = ui.window().size().to_logical(ui.window().scale_factor());
     let spot = (!folder.is_empty()).then(|| at.unwrap_or_else(|| app.borrow_mut().store.board_mut(folder).free_spot(4)));
     let r = app.borrow_mut().store.move_to(&path, folder);
     let new = match r {
@@ -1666,8 +1694,8 @@ fn move_to_basket_at(app: &Shared, id: i32, folder: &str, at: Option<(f64, f64)>
         let _ = app.borrow_mut().store.update_card(&new, |c| {
             c.x = x;
             c.y = y;
-            c.w = f64::from(size.width).round();
-            c.h = f64::from(size.height).round();
+            c.w = f64::from(size.0).round();
+            c.h = f64::from(size.1).round();
         });
     }
     {
@@ -1681,24 +1709,35 @@ fn move_to_basket_at(app: &Shared, id: i32, folder: &str, at: Option<(f64, f64)>
         a.list_stale = true;
         a.board_stale = true;
     }
-    crate::platform::window::keep_above(ui.window(), None);
     if folder.is_empty() {
-        // Out of its board: a desktop memo where it stands, its pin over
-        // every app again.
+        // Out of its board: a desktop memo where it stood, its pin over
+        // every app again. A frame becomes a window there.
+        if let Some((x, y, w, h)) = from_board {
+            let mut a = app.borrow_mut();
+            let e = a.prefs.memos.entry(new.clone()).or_default();
+            e.pos = Some((x, y));
+            e.size = Some((w, h));
+            // An older monitor place would win over this one.
+            e.monitor = None;
+            a.save_prefs();
+        }
         place_board_memos(app);
+        open_memo(app, &new, true);
         remember_geometry(app);
-        let on_top = app.borrow().prefs.memos.get(&new).is_some_and(|m| m.on_top);
-        apply_on_top(ui.window(), on_top);
-        bring_to_front(ui.window());
     } else {
         // Into a board: it shows there when that board is open (boards
         // open from the memo list only, 기현님); else it goes with it.
         let open = app.borrow().shown_board(folder).is_some();
         if open {
-            apply_on_top(ui.window(), false);
+            if let Some(m) = ui.memo_window() {
+                apply_on_top(m.window(), false);
+            }
             place_board_memos(app);
             raise_board_memos(app, Some(&new));
         } else {
+            if ui.memo_window().is_none() {
+                close_win(app, id);
+            }
             let _ = ui.hide();
             let label = folder.replace('/', " › ");
             app.borrow_mut().toast(&tf("Moved to {}", &[&label]), 0, "");
@@ -1742,6 +1781,7 @@ fn new_memo(app: &Shared, from: Option<&str>, folder: Option<&str>) {
     };
     // On the desktop: right of the memo it came from, else below it.
     let pos = place.filter(|_| folder.is_empty()).and_then(|w| {
+        let w = w.memo_window()?;
         let (x, y, ww, wh) = drag::outer_rect(w.window())?;
         let (mx, my, mw, mh) = drag::monitor_at(w.window(), x, y)?;
         let gap = (12.0 * crate::platform::native::scale_factor(w.window())) as i32;
@@ -1780,6 +1820,7 @@ pub(crate) fn show_list(app: &Shared, search: bool) {
         let _ = ui.show();
         when_ready(&ui, move |ui| {
             crate::platform::window::restore_place(ui.window(), pos, None);
+            ui.set_app_resize(drag::app_resizes(ui.window()));
             after_show(ui);
         });
     }
@@ -2165,7 +2206,7 @@ fn list_popup(app: &Shared, id: &str) {
                 }
             }
             "hide-all" => {
-                let ids: Vec<i32> = app.borrow().wins.iter().filter(|w| w.ui.window().is_visible()).map(|w| w.id).collect();
+                let ids: Vec<i32> = app.borrow().wins.iter().filter(|w| w.ui.is_visible()).map(|w| w.id).collect();
                 for id in ids {
                     hide_memo(app, id);
                 }
@@ -2237,7 +2278,6 @@ fn move_memo(app: &Shared, path: &str, folder: &str) {
             let shown = a.prefs.memos.get(&new).is_none_or(|m| m.state == WinState::Float);
             if let Some(i) = a.win_of(path) {
                 a.wins[i].path = new.clone();
-                crate::platform::window::keep_above(a.wins[i].ui.window(), None);
                 let _ = a.wins[i].ui.hide();
             }
             a.save_prefs();
@@ -2532,7 +2572,9 @@ fn setting(app: &Shared, id: &str) {
                 ui_words(a.list.global::<UiTxt>());
                 a.list.set_tint_names(tint_names());
                 a.wins.iter().for_each(|w| {
-                    ui_words(w.ui.global::<UiTxt>());
+                    if let Some(m) = w.ui.memo_window() {
+                        ui_words(m.global::<UiTxt>());
+                    }
                     w.ui.set_tint_names(tint_names());
                 });
                 for b in &a.boards {
@@ -2604,7 +2646,9 @@ fn apply_synced_prefs(app: &Shared) {
         let m = a.prefs.motion;
         a.list.set_motion(m);
         for w in &a.wins {
-            ui_words(w.ui.global::<UiTxt>());
+            if let Some(m) = w.ui.memo_window() {
+                ui_words(m.global::<UiTxt>());
+            }
             w.ui.set_tint_names(tint_names());
             w.ui.set_view_mode(v.clone());
             w.ui.set_rendered(render);
@@ -2989,6 +3033,15 @@ fn wire_list(app: &Shared) {
             }
         }
     });
+    ui.on_resize_by({
+        let up = up.clone();
+        move |ex, ey, dx, dy, first, mw, mh, xw, xh| {
+            if let Some(app) = up() {
+                let a = app.borrow();
+                a.list_mover.resize_within(a.list.window(), drag::Resize { edge: (ex, ey), dx, dy, first, bounds: None, min: (mw, mh), max: (xw, xh) });
+            }
+        }
+    });
     ui.on_key({
         let up = up.clone();
         move |k| up().is_some_and(|app| list_key(&app, &k))
@@ -3056,7 +3109,14 @@ struct BoardWin {
     /// Its search: the matching memos, and which one Enter brought forward.
     hits: Vec<String>,
     hit: usize,
+    /// Its memos, drawn inside it.
+    frames: memo_ui::Frames,
+    /// A frame's edge drag: (memo id, its rectangle when the drag started).
+    frame_start: std::cell::Cell<Option<(i32, Rect)>>,
 }
+
+/// A rectangle: x, y, width, height.
+type Rect = (i32, i32, u32, u32);
 
 impl App {
     fn bw(&self, id: i32) -> Option<usize> {
@@ -3102,7 +3162,9 @@ fn open_board(app: &Shared, folder: &str, focus: Option<&str>) {
                 if let Some((w, h)) = p.geom.size {
                     ui.window().set_size(slint::LogicalSize::new(w as f32, h as f32));
                 }
-                a.boards.push(BoardWin { id, folder: folder.into(), ui: ui.clone_strong(), mover: Mover::default(), hits: Vec::new(), hit: 0 });
+                let frames = memo_ui::Frames::default();
+                ui.set_frames(ModelRc::from(frames.model.clone()));
+                a.boards.push(BoardWin { id, folder: folder.into(), ui: ui.clone_strong(), mover: Mover::default(), hits: Vec::new(), hit: 0, frames, frame_start: Default::default() });
                 id
             };
             wire_board(app, &ui, id);
@@ -3133,9 +3195,10 @@ fn open_board(app: &Shared, folder: &str, focus: Option<&str>) {
         when_ready(&ui, move |ui| {
             crate::platform::window::restore_place(ui.window(), pos, None);
             apply_on_top(ui.window(), on_top);
+            ui.set_app_resize(drag::app_resizes(ui.window()));
             after_show(ui);
-            // Its memos once the board stands where it will be: the window
-            // manager may say so a little later (and then sends no move).
+            // Its memos, and again once the board is laid out (its area
+            // has no size before, so they are not yet kept inside).
             if let Some(app) = weak.upgrade() {
                 place_board_memos(&app);
                 raise_board_memos(&app, focus.as_deref());
@@ -3175,113 +3238,147 @@ fn board_paths(a: &App) -> Vec<String> {
         .collect()
 }
 
-/// Show each open board's memos as windows kept inside it, each at its
-/// place on the board (its card: board-relative logical pixels), and hide
-/// the memo windows of boards that are not open. Called when a board shows,
-/// moves or changes size.
+/// Draw each open board's memos as frames inside it, each at its place on
+/// the board (its card: board-relative logical pixels). A memo's frame goes
+/// when it leaves its board (or the board closes), and a desktop memo's
+/// window goes when it comes onto an open board. Called when a board shows,
+/// moves or changes size, and after a memo moves between places.
+/// A frame is on the open board of its memo's folder (a memo moved from one
+/// open board to another is still drawn on the first until it goes).
+fn frame_at_home(a: &App, w: &Win) -> bool {
+    let MemoUi::Frame(f) = &w.ui else { return true };
+    let folder = glasslet_memo_core::store::parent_of(&w.path);
+    a.boards.iter().any(|b| b.folder == folder && b.ui.window().is_visible() && Rc::ptr_eq(&b.frames.model, &f.frames.model))
+}
+
 fn place_board_memos(app: &Shared) {
+    // (Its cards are where frames are put back.)
+    flush_frame_save(app);
     let here = board_paths(&app.borrow());
-    // Closed boards' windows go (they come back with their board).
-    let gone: Vec<slint::Weak<MemoWindow>> = {
+    // Frames whose memo is no longer on an open board, and windows of memos
+    // that are now on one: saved, then gone (a frame becomes a window in
+    // open_memo, a window becomes a frame below).
+    let gone: Vec<(usize, i32)> = {
         let a = app.borrow();
-        a.wins.iter().filter(|w| !glasslet_memo_core::store::parent_of(&w.path).is_empty() && !here.contains(&w.path) && w.deleted.is_none()).map(|w| w.ui.as_weak()).collect()
+        a.wins
+            .iter()
+            .enumerate()
+            .filter(|(_, w)| w.deleted.is_none() && (w.ui.memo_window().is_none() != here.contains(&w.path) || (w.ui.memo_window().is_none() && !w.ui.is_visible()) || !frame_at_home(&a, w)))
+            .map(|(i, w)| (i, w.id))
+            .collect()
     };
-    for w in gone {
-        if let Some(ui) = w.upgrade() {
-            crate::platform::window::keep_above(ui.window(), None);
-            let _ = ui.hide();
-        }
+    for (i, id) in gone.into_iter().rev() {
+        save_and_name(app, i);
+        close_win(app, id);
     }
-    app.borrow_mut().board_placing = true;
     for p in &here {
-        let folder = glasslet_memo_core::store::parent_of(p).to_string();
         let idx = app.borrow().win_of(p);
         let idx = match idx {
             Some(i) => i,
-            None => match make_win(app, p) {
+            None => match make_frame(app, p) {
                 Some(i) => i,
                 None => continue,
             },
         };
-        let (ui, card, area, board, k) = {
-            let mut a = app.borrow_mut();
-            let card = a.store.card(p);
-            let area = board_area(&a, &folder);
-            let board = a.shown_board(&folder).map(|b| b.ui.clone_strong());
-            let k = board.as_ref().map_or(1.0, |b| crate::platform::native::scale_factor(b.window()));
-            (a.wins[idx].ui.clone_strong(), card, area, board, k)
-        };
-        if let Some(c) = &card {
-            ui.window().set_size(slint::LogicalSize::new(c.w.max(160.0) as f32, c.h.max(120.0) as f32));
-        }
-        let place = move |ui: &MemoWindow| {
-            if let (Some(c), Some(area)) = (&card, area) {
-                let px = |v: f64| (v * k).round() as i32;
-                // Never larger than the board it lies on.
-                let now = crate::platform::native::outer_size(ui.window());
-                let s = (now.0.min(area.2), now.1.min(area.3));
-                // (Before it shows the window may not know its size yet.)
-                if s.0 > 0 && s.1 > 0 && s != now {
-                    crate::platform::native::set_outer_size(ui.window(), s.0, s.1);
-                }
-                let (x, y) = drag::clamp_into((area.0 + px(c.x), area.1 + px(c.y), s.0, s.1), Some(area));
-                drag::place(ui.window(), x, y);
-            }
-            if let Some(b) = &board {
-                crate::platform::window::keep_above(ui.window(), Some(b.window()));
-            }
-            // Never above other apps from a board (its pin holds on the board).
-            apply_on_top(ui.window(), false);
-        };
-        if ui.window().is_visible() {
-            place(&ui);
-        } else {
-            // Created on its spot on the board, then placed again once shown.
-            place(&ui);
-            let _ = ui.show();
-            when_ready(&ui, move |ui| {
-                place(ui);
-                after_show(ui);
-            });
-        }
+        place_frame(&mut app.borrow_mut(), idx);
     }
-    raise_pinned(app);
-    // Our own moves land as window events later: stop ignoring them then.
-    let weak = Rc::downgrade(app);
-    slint::Timer::single_shot(Duration::from_millis(300), move || {
-        if let Some(app) = weak.upgrade() {
-            app.borrow_mut().board_placing = false;
-        }
-    });
 }
 
-/// Every open board's pinned memos (always on top) above its other memos:
-/// a pin on a board holds on that board only, not over other apps
-/// (기현님). Their window level stays normal.
-fn raise_pinned(app: &Shared) {
-    let pinned: Vec<MemoWindow> = {
-        let Ok(a) = app.try_borrow() else { return };
-        let here = board_paths(&a);
-        a.wins
-            .iter()
-            .filter(|w| here.contains(&w.path) && w.ui.window().is_visible() && a.prefs.memos.get(&w.path).is_some_and(|m| m.on_top))
-            .map(|w| w.ui.clone_strong())
-            .collect()
-    };
-    for ui in pinned {
-        crate::platform::window::raise(ui.window());
+/// A frame at its card's place, kept inside its board's area.
+fn place_frame(a: &mut App, idx: usize) {
+    let path = a.wins[idx].path.clone();
+    let Some(c) = a.store.card(&path) else { return };
+    let MemoUi::Frame(f) = &a.wins[idx].ui else { return };
+    let (aw, ah) = (f.board.get_area_w(), f.board.get_area_h());
+    let (mut fw, mut fh) = ((c.w as f32).max(FRAME_MIN.0), (c.h as f32).max(FRAME_MIN.1));
+    let (mut x, mut y) = (c.x as f32, c.y as f32);
+    // (Before the board is laid out its area has no size yet.)
+    if aw > 0.0 && ah > 0.0 {
+        fw = fw.min(aw);
+        fh = fh.min(ah);
+        x = x.clamp(0.0, aw - fw);
+        y = y.clamp(0.0, ah - fh);
     }
+    let now = f.card();
+    if (now.x, now.y, now.w, now.h) != (x, y, fw, fh) {
+        f.update(|r| {
+            r.x = x;
+            r.y = y;
+            r.w = fw;
+            r.h = fh;
+        });
+    }
+}
+
+/// A frame's least size: the … menu opens inside it (as MemoWindow's).
+const FRAME_MIN: (f32, f32) = (260.0, 276.0);
+
+/// A memo of an open board as a frame in that board's window.
+fn make_frame(app: &Shared, path: &str) -> Option<usize> {
+    let folder = glasslet_memo_core::store::parent_of(path).to_string();
+    let ui = {
+        let mut a = app.borrow_mut();
+        let bi = a.boards.iter().position(|b| b.folder == folder && b.ui.window().is_visible())?;
+        let memo = a.store.get(path)?.clone();
+        let card = a.store.card(path);
+        a.next_id += 1;
+        let id = a.next_id;
+        let tint_name = card.as_ref().map_or(glasslet_memo_core::DEFAULT_TINT, |c| c.tint.as_str()).to_string();
+        let tint = a.tint_of(&tint_name);
+        let p = a.prefs.memos.get(path).cloned().unwrap_or_default();
+        let row = FrameCard {
+            id,
+            w: FRAME_MIN.0,
+            h: FRAME_MIN.1,
+            z: card.as_ref().map_or(0.0, |c| c.z as f32),
+            tint_pick: glasslet_memo_core::TINTS.iter().position(|t| *t == tint_name).map_or(-1, |i| i as i32),
+            lines: view::md_lines(&memo.text, tint.accent, 400),
+            tint,
+            on_top: p.on_top,
+            read_only: memo.lossy,
+            source: memo.text.clone().into(),
+            memo_title: memo.title().into(),
+            notice: if memo.lossy { t("Read only: this file is not plain UTF-8 text, and saving it here could damage it.").into() } else { SharedString::new() },
+            conflict: memo.conflict,
+            view_mode: a.prefs.view.clone().into(),
+            rendered: card.as_ref().is_some_and(|c| c.view == "render") || a.prefs.view == "render" || a.prefs.view == "live",
+            glass_alpha: p.alpha.map_or(0.82, |v| v as f32),
+            edit_line: -1,
+            ..Default::default()
+        };
+        let frames = a.boards[bi].frames.clone();
+        frames.model.push(row);
+        let ui = MemoUi::Frame(memo_ui::Frame { board: a.boards[bi].ui.clone_strong(), frames, id });
+        a.wins.push(Win { id, path: path.into(), ui: ui.clone_strong(), mover: Mover::default(), dirty: false, edited_at: Instant::now(), held: false, failed: false, rows: Vec::new(), gutter_from: 0, deleted: None });
+        ui
+    };
+    sync_src_lines(&ui);
+    let i = app.borrow().win_of(path);
+    if let Some(i) = i {
+        set_baskets(&app.borrow(), i);
+    }
+    i
+}
+
+/// Where a frame is on screen now (x, y physical; w, h logical): it leaves
+/// its board as a window there.
+fn frame_on_screen(a: &App, id: i32) -> Option<(i32, i32, u32, u32)> {
+    let i = a.win(id)?;
+    let MemoUi::Frame(f) = &a.wins[i].ui else { return None };
+    let c = f.card();
+    let (bx, by, _, _) = drag::outer_rect(f.board.window())?;
+    let k = crate::platform::native::scale_factor(f.board.window());
+    let px = |v: f32| (f64::from(v) * k).round() as i32;
+    Some((bx + px(f.board.get_area_x() + c.x), by + px(f.board.get_area_y() + c.y), c.w.round() as u32, c.h.round() as u32))
 }
 
 /// Bring the memo a board was opened for to the front, so it has the
-/// keys. The others need nothing: the window manager keeps a board's memos
-/// just above it (keep_above), and raising them would put them over other
-/// windows too.
+/// keys.
 fn raise_board_memos(app: &Shared, focus: Option<&str>) {
     let Some(focus) = focus else { return };
     let ui = app.borrow().win_of(focus).map(|i| app.borrow().wins[i].ui.clone_strong());
     if let Some(ui) = ui {
-        bring_to_front(ui.window());
+        ui.bring_to_front();
     }
 }
 
@@ -3296,43 +3393,42 @@ fn anchor_rect(b: &BoardWindow) -> Option<(i32, i32, u32, u32)> {
     Some((x + px(b.get_anchor_x()), y + px(b.get_anchor_y()), px(b.get_anchor_w()).max(1) as u32, px(b.get_anchor_h()).max(1) as u32))
 }
 
-/// While a memo window is dragged: near an open board, that board's anchor
-/// shows (a desktop memo can go in, one of the board's memos can come out),
-/// lit while the memo's grip (top middle) is over it (기현님). A memo of
-/// another board cannot go straight into this one.
+/// While a desktop memo window is dragged: near an open board, that
+/// board's anchor shows, lit while the memo's grip (top middle) is over it
+/// (기현님): dropped there, it goes in.
 fn drop_hint(a: &mut App, i: usize) {
     let id = a.wins[i].id;
-    let path = a.wins[i].path.clone();
-    let folder = glasslet_memo_core::store::parent_of(&path).to_string();
+    let Some(mw) = a.wins[i].ui.memo_window() else { return };
+    if !glasslet_memo_core::store::parent_of(&a.wins[i].path).is_empty() {
+        return;
+    }
     // Where the drag asked it to be (the window manager may lag behind).
-    let me = drag::outer_rect(a.wins[i].ui.window()).map(|r| a.wins[i].mover.target().map_or(r, |(x, y)| (x, y, r.2, r.3)));
-    let mut found: Option<(i32, i32, bool)> = None;
+    let me = drag::outer_rect(mw.window()).map(|r| a.wins[i].mover.target().map_or(r, |(x, y)| (x, y, r.2, r.3)));
+    let mut found: Option<(i32, bool)> = None;
     for b in a.boards.iter().filter(|b| b.ui.window().is_visible()) {
         let k = crate::platform::native::scale_factor(b.ui.window());
         let (Some((mx, my, mw, mh)), Some((bx, by, bw, bh)), Some((ax, ay, aw, ah))) = (me, drag::outer_rect(b.ui.window()), anchor_rect(&b.ui)) else { continue };
-        let mode = if folder.is_empty() {
-            // Near the board: the memo overlaps it, or nearly.
-            let pad = (60.0 * k) as i32;
-            let near = mx < bx + bw as i32 + pad && mx + mw as i32 > bx - pad && my < by + bh as i32 + pad && my + mh as i32 > by - pad;
-            if !near {
-                continue;
-            }
-            1
-        } else if folder == b.folder {
-            2
-        } else {
+        // Near the board: the memo overlaps it, or nearly.
+        let pad = (60.0 * k) as i32;
+        let near = mx < bx + bw as i32 + pad && mx + mw as i32 > bx - pad && my < by + bh as i32 + pad && my + mh as i32 > by - pad;
+        if !near {
             continue;
-        };
+        }
         let area_top = by + (b.ui.get_area_y() as f64 * k).round() as i32;
         let hot = over_anchor((mx, my, mw), (ax, ay, aw, ah), (by, area_top), k);
         // The lit one wins; else the first near.
-        if found.is_none_or(|f| hot && !f.2) {
-            found = Some((b.id, mode, hot));
+        if found.is_none_or(|f| hot && !f.1) {
+            found = Some((b.id, hot));
         }
     }
-    a.board_drop = found.map(|(b, mode, hot)| (id, mode, b, hot));
+    a.board_drop = found.map(|(b, hot)| (id, 1, b, hot));
+    show_drop(a, found.map(|(b, hot)| (b, 1, hot)));
+}
+
+/// The boards' anchors: the one (board id, mode 1 in / 2 out, lit) shows.
+fn show_drop(a: &App, on: Option<(i32, i32, bool)>) {
     for b in &a.boards {
-        let (mode, hot) = match found {
+        let (mode, hot) = match on {
             Some((bid, mode, hot)) if bid == b.id => (mode, hot),
             _ => (0, false),
         };
@@ -3349,8 +3445,7 @@ fn drop_hint(a: &mut App, i: usize) {
 /// (x, y, w, h): its title band (the top 46 logical px) lies on the board's
 /// header row, from the board's top to the top of its area, and its middle
 /// is at the anchor. Only the title's height counts, not more below
-/// (기현님): a board memo, which stops at the area's top, has to be pushed
-/// against the header to go out.
+/// (기현님).
 fn over_anchor(memo: (i32, i32, u32), anchor: (i32, i32, u32, u32), header: (i32, i32), k: f64) -> bool {
     let (mx, my, mw) = memo;
     let (ax, _, aw, _) = anchor;
@@ -3362,44 +3457,31 @@ fn over_anchor(memo: (i32, i32, u32), anchor: (i32, i32, u32, u32), header: (i32
     mid > ax - pad && mid < ax + aw as i32 + pad && my < area_top + slack && my + band > top
 }
 
-/// A memo's drag ended: over an anchor it goes in (or out), gliding there.
+/// A desktop memo's drag ended: over an anchor it glides in.
 fn drop_end(app: &Shared, id: i32) {
     let drop = {
         let mut a = app.borrow_mut();
-        for b in &a.boards {
-            b.ui.set_drop_mode(0);
-            b.ui.set_drop_hot(false);
-        }
+        show_drop(&a, None);
         a.board_drop.take()
     };
-    let Some((did, mode, bid, hot)) = drop else { return };
+    let Some((did, _, bid, hot)) = drop else { return };
     if did != id || !hot {
         return;
     }
-    let (ui, anchor, area, board_rect, k, folder) = {
+    let (ui, anchor, area, k, folder) = {
         let a = app.borrow();
         let Some(i) = a.win(id) else { return };
         let Some(bi) = a.bw(bid) else { return };
         let b = &a.boards[bi];
-        (a.wins[i].ui.clone_strong(), anchor_rect(&b.ui), board_area(&a, &b.folder), drag::outer_rect(b.ui.window()), crate::platform::native::scale_factor(b.ui.window()), b.folder.clone())
+        let Some(m) = a.wins[i].ui.memo_window() else { return };
+        (m.clone_strong(), anchor_rect(&b.ui), board_area(&a, &b.folder), crate::platform::native::scale_factor(b.ui.window()), b.folder.clone())
     };
-    let (Some(anchor), Some(area), Some(board_rect), Some(me)) = (anchor, area, board_rect, drag::outer_rect(ui.window())) else { return };
+    let (Some(anchor), Some(area), Some(me)) = (anchor, area, drag::outer_rect(ui.window())) else { return };
     let gap = (8.0 * k) as i32;
-    if mode == 1 {
-        // In: under the anchor, at the top of the board.
-        let to = drag::clamp_into((anchor.0 + anchor.2 as i32 / 2 - me.2 as i32 / 2, area.1 + gap, me.2, me.3), Some(area));
-        let at = (f64::from(to.0 - area.0) / k, f64::from(to.1 - area.1) / k);
-        glide(app, &ui, to, move |app| move_to_basket_at(app, id, &folder, Some(at)));
-    } else {
-        // Out: up through the anchor to just above the board (or beside it
-        // when the board is at the top of the screen).
-        let mon = drag::monitor_at(ui.window(), me.0, me.1);
-        let top = mon.map_or(0, |m| m.1);
-        let above = board_rect.1 - me.3 as i32 - gap;
-        let to = if above >= top { (me.0, above) } else { (board_rect.0 + board_rect.2 as i32 + gap, me.1) };
-        move_to_basket(app, id, "");
-        glide(app, &ui, to, remember_geometry);
-    }
+    // In: under the anchor, at the top of the board.
+    let to = drag::clamp_into((anchor.0 + anchor.2 as i32 / 2 - me.2 as i32 / 2, area.1 + gap, me.2, me.3), Some(area));
+    let at = (f64::from(to.0 - area.0) / k, f64::from(to.1 - area.1) / k);
+    glide(app, &ui, to, move |app| move_to_basket_at(app, id, &folder, Some(at)));
 }
 
 /// Slide a memo window to `to` (physical) in a fifth of a second, eased,
@@ -3446,46 +3528,150 @@ fn glide(app: &Shared, ui: &MemoWindow, to: (i32, i32), done: impl FnOnce(&Share
     app.borrow_mut().glide = Some(timer);
 }
 
-/// A board memo window moved or changed size (by the user): keep its place
-/// on the board, and keep it inside.
-fn board_memo_moved(app: &Shared, id: i32) {
-    let Ok(a) = app.try_borrow() else { return };
-    if a.board_placing {
-        return;
-    }
+/// The other frames of a board and its area (logical, board coordinates):
+/// what a frame being moved or resized pulls to.
+fn frame_pulls(f: &memo_ui::Frame) -> glasslet_shell::snap::Targets {
+    let (aw, ah) = (f.board.get_area_w(), f.board.get_area_h());
+    let r = |x: f32, y: f32, w: f32, h: f32| (x.round() as i32, y.round() as i32, w.round().max(1.0) as u32, h.round().max(1.0) as u32);
+    let others = f.frames.model.iter().filter(|c| c.id != f.id).map(|c| r(c.x, c.y, c.w, c.h)).collect();
+    glasslet_shell::snap::Targets { areas: vec![r(0.0, 0.0, aw, ah)], others }
+}
+
+/// A frame dragged by its band: it moves inside its board, pulled to the
+/// board's edges and its other memos. Pushed up out of the area over the
+/// board's anchor, it lights the anchor: let go there, it goes out.
+fn frame_move_by(app: &Shared, id: i32, dx: f32, dy: f32) {
+    let Ok(mut a) = app.try_borrow_mut() else { return };
     let Some(i) = a.win(id) else { return };
-    let path = a.wins[i].path.clone();
-    if !board_paths(&a).contains(&path) {
+    let MemoUi::Frame(f) = &a.wins[i].ui else { return };
+    let c = f.card();
+    let (aw, ah) = (f.board.get_area_w(), f.board.get_area_h());
+    let want = (c.x + dx, c.y + dy);
+    let pull = glasslet_shell::snap::Pull::at_scale(1.0);
+    let (sx, sy) = glasslet_shell::snap::snap_move((want.0.round() as i32, want.1.round() as i32, c.w.round() as u32, c.h.round() as u32), &frame_pulls(f), pull);
+    let x = (sx as f32).clamp(0.0, (aw - c.w).max(0.0));
+    let y = (sy as f32).clamp(0.0, (ah - c.h).max(0.0));
+    f.update(|r| {
+        r.x = x;
+        r.y = y;
+    });
+    // Out: its band pushed against the board's header, under the anchor.
+    let mid = f.board.get_area_x() + x + c.w / 2.0;
+    let (ax, aw2) = (f.board.get_anchor_x(), f.board.get_anchor_w());
+    let hot = want.1 < -4.0 && mid > ax - 28.0 && mid < ax + aw2 + 28.0;
+    let bid = a.boards.iter().find(|b| b.frames.row_of(id).is_some()).map(|b| b.id);
+    if let Some(bid) = bid {
+        a.board_drop = Some((id, 2, bid, hot));
+        show_drop(&a, Some((bid, 2, hot)));
+    }
+}
+
+/// A frame's drag ended: over the anchor it goes out to the desktop; else
+/// its place is kept on its card.
+fn frame_move_end(app: &Shared, id: i32) {
+    let drop = {
+        let mut a = app.borrow_mut();
+        show_drop(&a, None);
+        a.board_drop.take()
+    };
+    if let Some((did, 2, _, true)) = drop
+        && did == id
+    {
+        move_to_basket(app, id, "");
         return;
     }
-    let folder = glasslet_memo_core::store::parent_of(&path).to_string();
-    let Some(area) = board_area(&a, &folder) else { return };
-    let ui = a.wins[i].ui.clone_strong();
-    let k = a.shown_board(&folder).map_or(1.0, |b| crate::platform::native::scale_factor(b.ui.window()));
-    drop(a);
-    let Some((x, y, w, h)) = drag::outer_rect(ui.window()) else { return };
-    // Larger than the board (a board made smaller): cut to it, then back in
-    // (the app's own resize never lets it out: ResizeEdges).
-    let (w, h) = (w.min(area.2), h.min(area.3));
-    if Some((w, h)) != drag::outer_rect(ui.window()).map(|r| (r.2, r.3)) {
-        crate::platform::native::set_outer_size(ui.window(), w, h);
-    }
-    let (cx, cy) = drag::clamp_into((x, y, w, h), Some(area));
-    if (cx, cy) != (x, y) {
-        drag::place(ui.window(), cx, cy);
-    }
-    let lw = f64::from(w) / k;
-    let lh = f64::from(h) / k;
-    let (rx, ry) = (f64::from(cx - area.0) / k, f64::from(cy - area.1) / k);
-    let same = app.borrow_mut().store.card(&path).is_some_and(|c| (c.x - rx).abs() < 1.0 && (c.y - ry).abs() < 1.0 && (c.w - lw).abs() < 1.0 && (c.h - lh).abs() < 1.0);
-    if !same {
-        let _ = app.borrow_mut().store.update_card(&path, |c| {
-            c.x = rx.round();
-            c.y = ry.round();
-            c.w = lw.round();
-            c.h = lh.round();
+    save_frame_place(app, id);
+}
+
+/// A frame's edge dragged: it grows or shrinks inside its board, its other
+/// edges kept, its moving edge pulled as a move is.
+fn frame_resize_by(app: &Shared, id: i32, ex: i32, ey: i32, dx: f32, dy: f32, first: bool) {
+    let Ok(a) = app.try_borrow() else { return };
+    let Some(i) = a.win(id) else { return };
+    let MemoUi::Frame(f) = &a.wins[i].ui else { return };
+    let c = f.card();
+    let r = |x: f32, y: f32, w: f32, h: f32| (x.round() as i32, y.round() as i32, w.round().max(1.0) as u32, h.round().max(1.0) as u32);
+    let now = r(c.x, c.y, c.w, c.h);
+    let Some(bi) = a.boards.iter().position(|b| b.frames.row_of(id).is_some()) else { return };
+    let start = {
+        let s = &a.boards[bi].frame_start;
+        if first || s.get().is_none_or(|(sid, _)| sid != id) {
+            s.set(Some((id, now)));
+        }
+        s.get().map_or(now, |(_, r)| r)
+    };
+    let area = r(0.0, 0.0, f.board.get_area_w(), f.board.get_area_h());
+    let size = ((FRAME_MIN.0 as u32, FRAME_MIN.1 as u32), (area.2, area.3));
+    let n = glasslet_shell::snap::resize_rect(now, start, (ex, ey), (dx.round() as i32, dy.round() as i32), Some(area), size);
+    let n = glasslet_shell::snap::snap_resize(n, (ex, ey), &frame_pulls(f), glasslet_shell::snap::Pull::at_scale(1.0), size);
+    if n != now {
+        f.update(|c| {
+            c.x = n.0 as f32;
+            c.y = n.1 as f32;
+            c.w = n.2 as f32;
+            c.h = n.3 as f32;
         });
     }
+    drop(a);
+    save_frame_place_later(app, id);
+}
+
+/// A frame's place and size onto its card (board.json).
+fn save_frame_place(app: &Shared, id: i32) {
+    let (path, c) = {
+        let a = app.borrow();
+        let Some(i) = a.win(id) else { return };
+        let MemoUi::Frame(f) = &a.wins[i].ui else { return };
+        (a.wins[i].path.clone(), f.card())
+    };
+    let (x, y, w, h) = (f64::from(c.x).round(), f64::from(c.y).round(), f64::from(c.w).round(), f64::from(c.h).round());
+    let same = app.borrow_mut().store.card(&path).is_some_and(|k| (k.x, k.y, k.w, k.h) == (x, y, w, h));
+    if !same {
+        let _ = app.borrow_mut().store.update_card(&path, |k| {
+            k.x = x;
+            k.y = y;
+            k.w = w;
+            k.h = h;
+        });
+    }
+}
+
+/// As [`save_frame_place`], once the edge has rested a moment.
+fn save_frame_place_later(app: &Shared, id: i32) {
+    // Another frame's pending place is kept first.
+    if app.borrow().frame_save.as_ref().is_some_and(|(k, _)| *k != id) {
+        flush_frame_save(app);
+    }
+    let weak = Rc::downgrade(app);
+    let t = slint::Timer::default();
+    t.start(slint::TimerMode::SingleShot, Duration::from_millis(400), move || {
+        if let Some(app) = weak.upgrade() {
+            save_frame_place(&app, id);
+        }
+    });
+    app.borrow_mut().frame_save = Some((id, t));
+}
+
+/// A frame's place still waiting to be kept is kept now.
+fn flush_frame_save(app: &Shared) {
+    let pending = app.borrow_mut().frame_save.take();
+    if let Some((id, _)) = pending {
+        save_frame_place(app, id);
+    }
+}
+
+/// The topmost frame of a board under a point of its window (logical).
+fn frame_at(a: &App, board: i32, at: (f32, f32)) -> Option<(MemoUi, (f32, f32))> {
+    let b = &a.boards[a.bw(board)?];
+    let (ox, oy) = (b.ui.get_area_x(), b.ui.get_area_y());
+    let c = b
+        .frames
+        .model
+        .iter()
+        .filter(|c| at.0 >= ox + c.x && at.0 < ox + c.x + c.w && at.1 >= oy + c.y && at.1 < oy + c.y + c.h)
+        .max_by(|p, q| (p.z + if p.on_top { 100000.0 } else { 0.0 }).total_cmp(&(q.z + if q.on_top { 100000.0 } else { 0.0 })))?;
+    let ui = MemoUi::Frame(memo_ui::Frame { board: b.ui.clone_strong(), frames: b.frames.clone(), id: c.id });
+    Some((ui, (at.0 - ox - c.x, at.1 - oy - c.y)))
 }
 
 /// Every open board's header again (after saves, scans, a language switch).
@@ -3652,6 +3838,111 @@ fn rename_board_folder(app: &Shared, folder: &str, name: &str) {
     refresh_list(app);
 }
 
+/// The board's memo frames speak as memo windows do, each call with its
+/// memo's id.
+fn wire_frames(app: &Shared, ui: &BoardWindow, frames: memo_ui::Frames) {
+    let weak = Rc::downgrade(app);
+    ui.on_frame_outs({
+        let f = frames.clone();
+        move |id, outs| {
+            f.outs.borrow_mut().insert(id, outs);
+        }
+    });
+    ui.on_frame_born({
+        let f = frames.clone();
+        move |id, outs| {
+            f.outs.borrow_mut().insert(id, outs);
+            f.born(id);
+        }
+    });
+    ui.on_frame_cmd_done({
+        let f = frames.clone();
+        move |id| {
+            f.command_done(id);
+        }
+    });
+    macro_rules! fwd {
+        ($on:ident, $h:ident ($($a:ident),*)) => {
+            ui.$on({
+                let weak = weak.clone();
+                move |id $(, $a)*| $h(&weak, id $(, $a)*)
+            });
+        };
+    }
+    fwd!(on_frame_alpha_chosen, on_memo_alpha_chosen(alpha));
+    fwd!(on_frame_save_as, on_memo_save_as(name));
+    fwd!(on_frame_line_start, on_memo_line_start(line, cursor));
+    fwd!(on_frame_edit_here, on_memo_edit_here(line, off));
+    fwd!(on_frame_source_offset, on_memo_source_offset(line, off));
+    fwd!(on_frame_row_geom, on_memo_row_geom(k, y, h));
+    fwd!(on_frame_gutter, on_memo_gutter(kind, y));
+    fwd!(on_frame_line_edited, on_memo_line_edited(text));
+    fwd!(on_frame_line_key, on_memo_line_key(key, anchor, cursor));
+    fwd!(on_frame_undo_delete, on_memo_undo_delete());
+    fwd!(on_frame_edited, on_memo_edited(text));
+    fwd!(on_frame_new_memo, on_memo_new_memo());
+    fwd!(on_frame_hide_memo, on_memo_hide_memo());
+    fwd!(on_frame_menu_chose, on_memo_menu_chose(what));
+    fwd!(on_frame_toggle_task, on_memo_toggle_task(line));
+    fwd!(on_frame_command, on_memo_command(cmd, anchor, cursor));
+    fwd!(on_frame_render_now, on_memo_render_now());
+    fwd!(on_frame_view_chosen, on_memo_view_chosen(rendered));
+    fwd!(on_frame_outside_choice, on_memo_outside_choice(theirs));
+    ui.on_frame_focus_changed({
+        let weak = weak.clone();
+        move |id, focused| {
+            on_memo_focus_changed(&weak, id, focused);
+            if focused && let Some(app) = weak.upgrade() {
+                let ui = app.try_borrow().ok().and_then(|a| a.win(id).map(|i| a.wins[i].ui.clone_strong()));
+                if let Some(MemoUi::Frame(f)) = ui {
+                    f.frames.raise(id);
+                }
+            }
+        }
+    });
+    ui.on_frame_long_press({
+        let weak = weak.clone();
+        move |id, x, y| {
+            let Some(app) = weak.upgrade() else { return };
+            let ui = app.try_borrow().ok().and_then(|a| a.win(id).map(|i| a.wins[i].ui.clone_strong()));
+            if let Some(ui) = ui {
+                open_context_menu(&ui, (f64::from(x), f64::from(y)));
+            }
+        }
+    });
+    ui.on_frame_move_by({
+        let weak = weak.clone();
+        move |id, dx, dy, _first| {
+            if let Some(app) = weak.upgrade() {
+                frame_move_by(&app, id, dx, dy);
+            }
+        }
+    });
+    ui.on_frame_move_end({
+        let weak = weak.clone();
+        move |id| {
+            if let Some(app) = weak.upgrade() {
+                frame_move_end(&app, id);
+            }
+        }
+    });
+    ui.on_frame_edge_drag({
+        let weak = weak.clone();
+        move |id, ex, ey, dx, dy, first| {
+            if let Some(app) = weak.upgrade() {
+                frame_resize_by(&app, id, ex, ey, dx, dy, first);
+            }
+        }
+    });
+    ui.on_frame_open_link(|_, url| {
+        let u = url.to_lowercase();
+        if u.starts_with("http://") || u.starts_with("https://") || u.starts_with("mailto:") {
+            crate::platform::open_url(&url);
+        }
+    });
+}
+
+
 fn wire_board(app: &Shared, ui: &BoardWindow, id: i32) {
     {
         use crate::platform::native::Event;
@@ -3659,30 +3950,51 @@ fn wire_board(app: &Shared, ui: &BoardWindow, id: i32) {
         let weak_app = Rc::downgrade(app);
         crate::platform::native::on_event(ui.window(), move |_, ev| {
             match *ev {
+                // A press on the desktop or another window closes the
+                // pop-ups, the frames' too.
                 Event::Focused(false) => {
                     if let Some(ui) = weak_ui.upgrade() {
                         ui.invoke_close_popups();
                     }
-                }
-                Event::Focused(true) => {
-                    let weak_app = weak_app.clone();
-                    slint::Timer::single_shot(Duration::ZERO, move || {
-                        if let Some(app) = weak_app.upgrade() {
-                            raise_pinned(&app);
+                    if let Some(app) = weak_app.upgrade()
+                        && let Ok(a) = app.try_borrow()
+                        && let Some(bi) = a.bw(id)
+                    {
+                        for c in a.boards[bi].frames.model.iter() {
+                            if c.menu_open || c.ctx_open {
+                                MemoUi::Frame(memo_ui::Frame { board: a.boards[bi].ui.clone_strong(), frames: a.boards[bi].frames.clone(), id: c.id }).close_popups();
+                            }
                         }
-                    });
+                    }
                 }
-                // Its memos move and stay inside with it (after this event,
-                // outside any borrow of the app).
+                // A right press on a frame's body: its glass menu (caught
+                // before the editor sees it, as a memo window's).
+                Event::RightPress(x, y) => {
+                    let Some(app) = weak_app.upgrade() else { return false };
+                    let Ok(a) = app.try_borrow() else { return false };
+                    let Some((ui, at)) = frame_at(&a, id, (x, y)) else { return false };
+                    drop(a);
+                    return open_context_menu(&ui, (f64::from(at.0), f64::from(at.1)));
+                }
+                Event::RightRelease => {
+                    // Only when its press opened a frame's menu.
+                    let Some(app) = weak_app.upgrade() else { return false };
+                    let Ok(a) = app.try_borrow() else { return false };
+                    return a.bw(id).is_some_and(|bi| a.boards[bi].frames.model.iter().any(|c| c.ctx_open));
+                }
+                // Its menu does not stay behind; resized, its memos stay
+                // inside (after this event, outside any borrow of the app).
                 Event::Moved | Event::Resized => {
+                    let resized = matches!(*ev, Event::Resized);
                     let weak_app = weak_app.clone();
                     slint::Timer::single_shot(Duration::ZERO, move || {
                         if let Some(app) = weak_app.upgrade() {
-                            // Its menu does not stay behind.
                             if app.borrow().menu_for.is_some_and(|(b, _)| b == id) {
                                 close_menu(&app);
                             }
-                            place_board_memos(&app);
+                            if resized {
+                                place_board_memos(&app);
+                            }
                         }
                     });
                 }
@@ -3691,6 +4003,8 @@ fn wire_board(app: &Shared, ui: &BoardWindow, id: i32) {
             false
         });
     }
+    let frames = app.borrow().bw(id).map(|i| app.borrow().boards[i].frames.clone()).unwrap_or_default();
+    wire_frames(app, ui, frames);
     let weak = Rc::downgrade(app);
     let up = move || weak.upgrade();
     // This board's window and folder now (renames keep the id).
@@ -3784,7 +4098,7 @@ fn wire_board(app: &Shared, ui: &BoardWindow, id: i32) {
             // The next match comes to the front.
             let w = app.borrow().win_of(&next).map(|i| app.borrow().wins[i].ui.clone_strong());
             if let Some(w) = w {
-                bring_to_front(w.window());
+                w.bring_to_front();
             }
         }
     });
@@ -3861,6 +4175,17 @@ fn wire_board(app: &Shared, ui: &BoardWindow, id: i32) {
                 let a = app.borrow();
                 if let Some(i) = a.bw(id) {
                     a.boards[i].mover.move_by(a.boards[i].ui.window(), dx, dy, first);
+                }
+            }
+        }
+    });
+    ui.on_resize_by({
+        let up = up.clone();
+        move |ex, ey, dx, dy, first, mw, mh, xw, xh| {
+            if let Some(app) = up() {
+                let a = app.borrow();
+                if let Some(i) = a.bw(id) {
+                    a.boards[i].mover.resize_within(a.boards[i].ui.window(), drag::Resize { edge: (ex, ey), dx, dy, first, bounds: None, min: (mw, mh), max: (xw, xh) });
                 }
             }
         }
@@ -4154,7 +4479,7 @@ fn apply_scan(app: &Shared, started: Instant, listing: glasslet_memo_core::store
                 let mut a = app.borrow_mut();
                 a.prepared.remove(p);
                 match open {
-                    Some(i) if a.wins[i].ui.window().is_visible() || a.wins[i].dirty => {
+                    Some(i) if a.wins[i].ui.is_visible() || a.wins[i].dirty => {
                         a.wins[i].held = true;
                         a.wins[i].dirty = true;
                         a.wins[i].ui.set_outside_change(true);
@@ -4162,6 +4487,7 @@ fn apply_scan(app: &Shared, started: Instant, listing: glasslet_memo_core::store
                     Some(i) => {
                         let w = a.wins.remove(i);
                         let _ = w.ui.hide();
+                        w.ui.forget();
                         a.prefs.memos.remove(p);
                     }
                     None => {
@@ -4379,9 +4705,9 @@ fn start() -> Result<(), slint::PlatformError> {
         list_paths: Vec::new(),
         boards: Vec::new(),
         next_board: 0,
-        board_placing: false,
         board_drop: None,
         glide: None,
+        frame_save: None,
         prepared: HashMap::new(),
         undo: Vec::new(),
         undo_groups: Vec::new(),
@@ -4608,7 +4934,7 @@ fn start() -> Result<(), slint::PlatformError> {
         move |_, _| {
             let a = app.borrow();
             look_into(a.list.global::<Look>());
-            a.wins.iter().for_each(|w| look_into(w.ui.global::<Look>()));
+            a.wins.iter().filter_map(|w| w.ui.memo_window()).for_each(|m| look_into(m.global::<Look>()));
             a.boards.iter().for_each(|b| look_into(b.ui.global::<Look>()));
         }
     });

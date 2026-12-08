@@ -250,6 +250,12 @@ cpp! {{
 
         void mousePressEvent(QMouseEvent *event) override {
             isMouseButtonDown = true;
+            // Glasslet patch: a press may move the focus to another text
+            // field in this same window (a board's memos), and Slint drops
+            // the composition then. Commit it first, while the field that
+            // holds it still has the focus (Qt widgets do the same).
+            if (testAttribute(Qt::WA_InputMethodEnabled))
+                QGuiApplication::inputMethod()->commit();
             auto [pos, rust_window] = adjust_mouse_event_to_popup_parent(event);
             if (!rust_window)
                 return;
@@ -3673,6 +3679,8 @@ pub mod glasslet {
         pub scale: f64,
         /// The screen the window is on (most of it).
         pub current: bool,
+        /// Its work area (without panels and docks), device pixels: x, y, width, height.
+        pub work: (i32, i32, u32, u32),
     }
 
     /// The screens, as Qt sees them; empty for a window that is not a Qt one.
@@ -3695,7 +3703,14 @@ pub mod glasslet {
                     let current = cpp! {unsafe [widget_ptr as "QWidget*", i as "int"] -> bool as "bool" {
                         return widget_ptr->screen() == QGuiApplication::screens().value(i);
                     }};
-                    Screen { name: name.into(), x: r.x.round() as i32, y: r.y.round() as i32, width: r.width.round() as u32, height: r.height.round() as u32, scale, current }
+                    let w = cpp! {unsafe [i as "int"] -> qttypes::QRectF as "QRectF" {
+                        auto s = QGuiApplication::screens().value(i);
+                        const qreal k = s->devicePixelRatio();
+                        const QRect g = s->availableGeometry();
+                        return QRectF(g.x() * k, g.y() * k, g.width() * k, g.height() * k);
+                    }};
+                    let work = (w.x.round() as i32, w.y.round() as i32, w.width.round() as u32, w.height.round() as u32);
+                    Screen { name: name.into(), x: r.x.round() as i32, y: r.y.round() as i32, width: r.width.round() as u32, height: r.height.round() as u32, scale, current, work }
                 })
                 .collect()
         })

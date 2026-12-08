@@ -12,7 +12,7 @@ import { Look,
     Icons, UiTxt, Tip, Tint, Tints, PickItem,
     SmallButton, Picker, MoveHandle, Toast, MenuEntry, WindowMenuItem,
     GlassPanel, Motion, Ease, TitleBar, WindowMenu, PopupMenu, GlassBar, TintList, ConfirmDialog, KeyTooltip, ToastStack,
-} from "@glasslet-ui/shell.slint";
+ ResizeEdges} from "@glasslet-ui/shell.slint";
 import { HistoryPanel } from "history.slint";
 import { Icon, IconButton, SettingsPage, SettingRow, DocPage, DocRow, DocButton } from "@glasslet-ui/pages.slint";
 
@@ -533,6 +533,10 @@ export component AppWindow inherits Window {
     // A drag on an empty part of the window moves it (see the TouchArea in fs).
     // (dx, dy, first move of this drag)
     callback move-by(length, length, bool);
+    // The app resizes it from its edges (magnetic edges, glasslet_shell::snap)
+    // where it can place windows; else the system's resize border.
+    in property <bool> app-resize;
+    callback resize-by(int, int, length, length, bool, length, length, length, length);
     // QCalc's tips dialog (F5, the menu, at start).
     in property <bool> tips-open;
     in property <string> tip-title;
@@ -573,7 +577,7 @@ export component AppWindow inherits Window {
     background: transparent;
     // Slint resizes a frameless window from this border itself; our own
     // edge areas left the pointer grabbed after the compositor's resize.
-    resize-border-width: 6px;
+    resize-border-width: root.app-resize ? 0px : 6px;
 
     // How opaque the glass is (Settings → Glass opacity).
     in property <float> glass-alpha: 0.78;
@@ -1275,5 +1279,11 @@ export component AppWindow inherits Window {
         Motion.on = root.motion;
         self.wide-settled = self.wide-now;
         fs.focus();
+    }
+
+    // Over everything: the edges the app resizes it by.
+    if root.app-resize: ResizeEdges {
+        x: 0; y: 0; width: root.width; height: root.height;
+        resize-by(ex, ey, dx, dy, first) => { root.resize-by(ex, ey, dx, dy, first, root.min-width, root.min-height, root.max-width, root.max-height); }
     }
 }

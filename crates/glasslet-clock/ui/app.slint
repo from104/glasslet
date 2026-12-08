@@ -2,7 +2,7 @@
 // (docs/CLOCK-DESIGN.md). One main window with four tabs, a ringing window,
 // and a tray icon.
 
-import { Look, Icons, Tint, Tints, UiTxt, Motion, ScrollHint, GlassPanel, MoveHandle, WindowButton, PopupMenu, MenuEntry, WindowMenu, WindowMenuItem, ToastStack, Toast, ConfirmDialog, KeyTooltip, KeyFocus, Ease, Scrim, Appear } from "@glasslet-ui/shell.slint";
+import { Look, Icons, Tint, Tints, UiTxt, Motion, ScrollHint, GlassPanel, MoveHandle, WindowButton, PopupMenu, MenuEntry, WindowMenu, WindowMenuItem, ToastStack, Toast, ConfirmDialog, KeyTooltip, KeyFocus, Ease, Scrim, Appear , ResizeEdges} from "@glasslet-ui/shell.slint";
 import { Icon, IconButton, SettingsPage, SettingRow } from "@glasslet-ui/pages.slint";
 import { SearchField, ColourBar } from "@glasslet-ui/glass.slint";
 import { ClockFace, DialMark, Ring, Chip, Switch, TimeKeypad } from "@glasslet-ui/time.slint";
@@ -306,7 +306,7 @@ export component ClockWindow inherits Window {
     title: "Glasslet Clock";
     no-frame: true;
     background: transparent;
-    resize-border-width: 6px;
+    resize-border-width: root.app-resize ? 0px : 6px;
     min-width: 200px;
     min-height: 230px;
     preferred-width: 360px;
@@ -425,6 +425,10 @@ export component ClockWindow inherits Window {
     callback toast-action(int, string);
     callback confirm-chose(bool);
     callback move-by(length, length, bool);
+    // The app resizes it from its edges (magnetic edges, glasslet_shell::snap)
+    // where it can place windows; else the system's resize border.
+    in property <bool> app-resize;
+    callback resize-by(int, int, length, length, bool, length, length, length, length);
 
     property <duration> fade: Motion.pop;
     init => { Motion.on = root.motion; }
@@ -1448,6 +1452,12 @@ export component ClockWindow inherits Window {
 
             KeyTooltip { tint: root.tint; fade: root.fade; area-width: root.width; area-height: root.height; }
         }
+    }
+
+    // Over everything: the edges the app resizes it by.
+    if root.app-resize: ResizeEdges {
+        x: 0; y: 0; width: root.width; height: root.height;
+        resize-by(ex, ey, dx, dy, first) => { root.resize-by(ex, ey, dx, dy, first, root.min-width, root.min-height, root.max-width, root.max-height); }
     }
 }
 

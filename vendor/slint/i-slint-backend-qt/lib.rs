@@ -60,6 +60,7 @@ pub mod glasslet {
         pub height: u32,
         pub scale: f64,
         pub current: bool,
+        pub work: (i32, i32, u32, u32),
     }
     pub fn is_qt(w: &W) -> bool {
         false

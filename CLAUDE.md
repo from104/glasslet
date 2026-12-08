@@ -17,8 +17,10 @@ Goals, in order: pretty, powerful, small, fast.
 
 ## Verify on a headless display
 This does not touch the user's desktop and needs no screenshot consent:
+**Always inside `tools/iso/iso.sh`** (a private bus that can activate nothing, no IM variables, a private runtime dir), never against the live session: a test session must never start or reach an input method (unim) on the user's desktop. After a run, stop its processes by PID and check none is left (`unim*` included).
 ```sh
-WLR_BACKENDS=headless WLR_LIBINPUT_NO_DEVICES=1 env -u DISPLAY sway -c docs/sway-headless.conf &
+tools/iso/iso.sh bash   # then, inside it:
+WLR_BACKENDS=headless WLR_LIBINPUT_NO_DEVICES=1 sway -c docs/sway-headless.conf &
 export WAYLAND_DISPLAY=wayland-1   # the new socket; check $XDG_RUNTIME_DIR
 env -u DISPLAY target/release/glasslet-calc &
 wtype -k Delete '12*3' -k Return     # put keys in ONE wtype call: each call drops its first key

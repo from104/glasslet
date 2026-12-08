@@ -6,8 +6,10 @@ mod calc;
 
 #[unsafe(no_mangle)]
 fn android_main(app: slint::android::AndroidApp) {
-    android_logger::init_once(android_logger::Config::default().with_max_level(log::LevelFilter::Info).with_tag("glasslet-calc"));
     glasslet_mobile_shell::init(&app);
+    // logcat and the log file (glasslet_shell::logfile), once init has set the folders.
+    let cat = android_logger::AndroidLogger::new(android_logger::Config::default().with_max_level(log::LevelFilter::Info).with_tag("glasslet-calc"));
+    glasslet_shell::logfile::init_with("calc", Some(Box::new(cat)));
     glasslet_mobile_shell::keep_font_size("Digital-7 Mono");
     // 0.1.0 kept its history in the files folder itself; the app keeps it
     // in calc/ now, as the desktop does.

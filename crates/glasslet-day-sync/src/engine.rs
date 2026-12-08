@@ -260,6 +260,7 @@ pub fn sync_account(store: &mut Store, acc: &mut Account, remote: &mut dyn Remot
         Err(e) => {
             rep.remote_error("", &e);
             state.last_error = e.to_string();
+            log::warn!("calendar sync: {e}");
             return rep;
         }
     }
@@ -281,6 +282,7 @@ pub fn sync_account(store: &mut Store, acc: &mut Account, remote: &mut dyn Remot
         state.last_error.clear();
     } else {
         state.last_error = rep.errors.join("; ");
+        log::warn!("calendar sync: {}", state.last_error);
     }
     rep
 }

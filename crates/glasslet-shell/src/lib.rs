@@ -13,6 +13,7 @@ pub mod look;
 pub mod fullscreen;
 pub mod id;
 pub mod instance;
+pub mod logfile;
 pub mod paths;
 pub mod reminders;
 pub mod secrets;

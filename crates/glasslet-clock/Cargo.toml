@@ -8,6 +8,7 @@ repository.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+log = "0.4"
 glasslet-clock-core = { path = "../glasslet-clock-core" }
 # Day's reminders are written by Day's core; Clock calls it (DAY-TODO-CONTRACT §10.2).
 glasslet-day-core = { path = "../glasslet-day-core" }

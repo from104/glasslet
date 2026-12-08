@@ -121,6 +121,7 @@ pub fn sync_with(t: &dyn Transport, store: &mut Store, config_day: &Path, state_
         let r = with_remote(t, &snapshot, &suite, now, |remote| sync_account(store, acc, remote, &mut state, now));
         let rep = r.unwrap_or_else(|e| {
             state.last_error = e.clone();
+            log::warn!("calendar sync: {e}");
             Report { errors: vec![e], ..Report::default() }
         });
         let _ = state.save(state_day, &acc.id);

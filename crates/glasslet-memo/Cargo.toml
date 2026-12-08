@@ -8,6 +8,7 @@ repository.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+log = "0.4"
 glasslet-memo-core = { path = "../glasslet-memo-core" }
 glasslet-memo-sync = { path = "../glasslet-memo-sync" }
 glasslet-settings-sync = { path = "../glasslet-settings-sync" }

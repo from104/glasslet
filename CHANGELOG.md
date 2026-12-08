@@ -18,6 +18,7 @@ Checked on a headless Linux desktop, a Windows 11 VM and the Android emulator. N
 
 ### Added
 
+- **Error log** in every app: errors, sign-in and sync failures and crashes go to `logs/<app>.log` on this PC (`%LOCALAPPDATA%\glasslet\logs`, `~/.local/state/glasslet/logs`), at most 1 MB an app, with tokens, codes and e-mail addresses masked. Settings has "Open the log folder", and shows when the last run ended unexpectedly.
 - **Glasslet Day** (`glasslet-day`): a calendar with the views, keys and mouse of Google Calendar
   - Month, week, 4-day, day and list views. The month reads as a table; on the time grid an event is dragged to move it or stretched to change its length
   - A side bar as in Google Calendar: Create, a small month that marks days with events, and a checkbox per calendar. A narrow window folds it into a ‹ panel and keeps the 1-day and 4-day grids

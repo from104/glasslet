@@ -160,7 +160,7 @@ impl App {
             self.settings_ui = true;
         }
         if let Err(e) = self.settings.save(&self.paths) {
-            eprintln!("glasslet-clock: cannot save settings: {e}");
+            log::error!("cannot save settings: {e}");
         }
         self.settings_seen = glasslet_shell::paths::mtime(&self.paths.settings());
     }
@@ -197,7 +197,7 @@ impl App {
 
     pub fn save_state(&mut self) {
         if let Err(e) = self.state.save(&self.paths) {
-            eprintln!("glasslet-clock: cannot save state: {e}");
+            log::error!("cannot save state: {e}");
         }
         self.state_dirty = false;
     }
@@ -637,7 +637,7 @@ fn day_sync(app: &Shared, now: i64) {
                 a.others_seen.clear();
             }
         }
-        Err(e) => eprintln!("glasslet-clock: Day reminders: {e}"),
+        Err(e) => log::warn!("Day reminders: {e}"),
     }
 }
 
@@ -681,7 +681,7 @@ fn todo_sync(app: &Shared, now: i64) {
                 a.others_seen.clear();
             }
         }
-        Err(e) => eprintln!("glasslet-clock: Todo reminders: {e}"),
+        Err(e) => log::warn!("Todo reminders: {e}"),
     }
 }
 
@@ -701,7 +701,7 @@ pub fn todo_done(app: &Shared, open_id: &str, ack_key: Option<&str>, now: i64) {
             }
         }
         Err(e) => {
-            eprintln!("glasslet-clock: Todo done {open_id}: {e}");
+            log::warn!("Todo done {open_id}: {e}");
             // A reminder's ack is written: apply_acks finishes it on a later
             // beat. A timer has none: it waits in todo_retry.
             let mut a = app.borrow_mut();
@@ -832,6 +832,8 @@ fn args_command(args: &[String]) -> String {
 
 #[cfg(not(target_os = "android"))]
 fn main() -> Result<(), slint::PlatformError> {
+    // Errors and panics to the log file (glasslet_shell::logfile).
+    glasslet_shell::logfile::init("clock");
     let args: Vec<String> = std::env::args().collect();
     if args.iter().any(|a| a == "--help" || a == "-h") {
         println!("glasslet-clock [--background] [--tab clock|alarms|timers|stopwatch] [--timer 25m [--label L]] [--remind-memo PATH]\n\nMore: glasslet-cli clock --help");
@@ -845,8 +847,10 @@ fn main() -> Result<(), slint::PlatformError> {
 #[cfg(target_os = "android")]
 #[unsafe(no_mangle)]
 fn android_main(android: slint::android::AndroidApp) {
-    android_logger::init_once(android_logger::Config::default().with_max_level(log::LevelFilter::Info).with_tag("glasslet-clock"));
     glasslet_mobile_shell::init(&android);
+    // logcat and the log file (glasslet_shell::logfile), once init has set the folders.
+    let cat = android_logger::AndroidLogger::new(android_logger::Config::default().with_max_level(log::LevelFilter::Info).with_tag("glasslet-clock"));
+    glasslet_shell::logfile::init_with("clock", Some(Box::new(cat)));
     if let Err(e) = slint::android::init(android) {
         log::error!("clock: {e}");
         return;
@@ -865,7 +869,7 @@ fn start(args: Vec<String>) -> Result<(), slint::PlatformError> {
     #[cfg(target_os = "android")]
     PHONE_FRESH.store(true, std::sync::atomic::Ordering::Relaxed);
     let Some(paths) = Paths::new(None, None) else {
-        eprintln!("glasslet-clock: no home folder");
+        log::error!("no home folder");
         return Ok(());
     };
     // The renderer first: when OpenGL fails it starts this program again

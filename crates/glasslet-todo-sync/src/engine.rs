@@ -116,6 +116,7 @@ pub fn sync(roots: &Roots, st: &mut State, save: &mut dyn FnMut(&State), remote:
         st.last_error.clear();
     } else {
         st.last_error = r.clock.clone().or(r.blocked.clone()).or(r.errors.first().cloned()).unwrap_or_else(|| "sign in again".into());
+        log::warn!("tasks Drive sync: {} (all: {})", st.last_error, r.errors.join("; "));
     }
     st.frozen = r.frozen.clone();
     save(st);

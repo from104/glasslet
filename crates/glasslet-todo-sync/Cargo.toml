@@ -13,6 +13,7 @@ glasslet-google = { path = "../glasslet-google", default-features = false }
 glasslet-todo-core = { path = "../glasslet-todo-core" }
 glasslet-shell = { path = "../glasslet-shell", default-features = false }
 serde_json = { version = "1.0.154", default-features = false, features = ["std"] }
+log = "0.4"
 
 # The system TLS on the desktop; rustls on Android (no OpenSSL for apps).
 [features]

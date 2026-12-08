@@ -190,7 +190,7 @@ impl App {
     pub fn save_settings(&mut self) {
         let mine = self.settings.to_text();
         if let Err(e) = self.settings_file.save(&mine) {
-            eprintln!("glasslet-todo: cannot save settings: {e}");
+            log::error!("cannot save settings: {e}");
         }
     }
 
@@ -2570,7 +2570,7 @@ fn inbox(app: &Shared) {
                 quick_edited(app, text.trim());
                 app.borrow().ui.invoke_focus_quick();
             }
-            other => eprintln!("glasslet-todo: unknown command {other}"),
+            other => log::warn!("unknown command {other}"),
         }
     }
 }
@@ -3142,6 +3142,8 @@ fn wire(app: &Shared) {
 
 #[cfg(not(target_os = "android"))]
 fn main() -> Result<(), slint::PlatformError> {
+    // Errors and panics to the log file (glasslet_shell::logfile).
+    glasslet_shell::logfile::init("todo");
     let args: Vec<String> = std::env::args().collect();
     if args.iter().any(|a| a == "--help" || a == "-h") {
         println!("glasslet-todo [--open -- ID] [--new [TITLE]] [--fullscreen [on|off]]\n\nMore: glasslet-cli todo --help");
@@ -3155,8 +3157,10 @@ fn main() -> Result<(), slint::PlatformError> {
 #[cfg(target_os = "android")]
 #[unsafe(no_mangle)]
 fn android_main(android: slint::android::AndroidApp) {
-    android_logger::init_once(android_logger::Config::default().with_max_level(log::LevelFilter::Info).with_tag("glasslet-todo"));
     glasslet_mobile_shell::init(&android);
+    // logcat and the log file (glasslet_shell::logfile), once init has set the folders.
+    let cat = android_logger::AndroidLogger::new(android_logger::Config::default().with_max_level(log::LevelFilter::Info).with_tag("glasslet-todo"));
+    glasslet_shell::logfile::init_with("todo", Some(Box::new(cat)));
     if let Err(e) = slint::android::init(android) {
         log::error!("todo: {e}");
         glasslet_mobile_shell::finish();
@@ -3174,7 +3178,7 @@ fn android_main(android: slint::android::AndroidApp) {
 fn start(args: Vec<String>) -> Result<(), slint::PlatformError> {
     let t_start = std::time::Instant::now();
     let Some(roots) = Roots::resolve(None) else {
-        eprintln!("glasslet-todo: no home folder");
+        log::error!("no home folder");
         return Ok(());
     };
     // The renderer first: when OpenGL fails it starts this program again

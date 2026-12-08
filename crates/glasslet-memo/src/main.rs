@@ -4606,6 +4606,8 @@ fn welcome_text() -> String {
 
 #[cfg(not(target_os = "android"))]
 fn main() -> Result<(), slint::PlatformError> {
+    // Errors and panics to the log file (glasslet_shell::logfile).
+    glasslet_shell::logfile::init("memo");
     glasslet_shell::choose_display_server();
     start()
 }
@@ -4614,8 +4616,10 @@ fn main() -> Result<(), slint::PlatformError> {
 #[cfg(target_os = "android")]
 #[unsafe(no_mangle)]
 fn android_main(android: slint::android::AndroidApp) {
-    android_logger::init_once(android_logger::Config::default().with_max_level(log::LevelFilter::Info).with_tag("glasslet-memo"));
     glasslet_mobile_shell::init(&android);
+    // logcat and the log file (glasslet_shell::logfile), once init has set the folders.
+    let cat = android_logger::AndroidLogger::new(android_logger::Config::default().with_max_level(log::LevelFilter::Info).with_tag("glasslet-memo"));
+    glasslet_shell::logfile::init_with("memo", Some(Box::new(cat)));
     if let Err(e) = slint::android::init(android) {
         log::error!("memo: {e}");
         return;
@@ -4675,7 +4679,7 @@ fn start() -> Result<(), slint::PlatformError> {
     let store = match Store::open(&root) {
         Ok(s) => s,
         Err(e) => {
-            eprintln!("glasslet-memo: cannot open {}: {e}", root.display());
+            log::error!("cannot open {}: {e}", root.display());
             return Ok(());
         }
     };

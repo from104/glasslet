@@ -422,6 +422,7 @@ pub fn mirror(roots: &Roots, api: &mut dyn TasksApi, pairs: &mut Pairs, st: &mut
         run.st.last_error.clear();
     } else {
         run.st.last_error = r.off.clone().or(r.blocked.clone()).or(r.errors.first().cloned()).unwrap_or_default();
+        log::warn!("Google Tasks sync: {} (all: {})", run.st.last_error, r.errors.join("; "));
     }
     (run.save)(run.st, run.pairs);
     r

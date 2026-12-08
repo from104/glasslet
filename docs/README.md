@@ -19,7 +19,7 @@ Design notes, plans and reviews for the [Glasslet Suite](../README.md). Most are
 | [WINDOW-SNAP.md](WINDOW-SNAP.md) | Every Suite window snaps to screen edges and to the other Suite windows, on move and resize | Built |
 | [QT-BACKEND.md](QT-BACKEND.md) | Linux on Slint's Qt backend, winit on Windows; what was checked | Built |
 | [FONT-FALLBACK.md](FONT-FALLBACK.md) | Symbols that showed as boxes on Windows, and the fallback fix | Fixed; Windows render not checked by eye |
-| [ERROR-LOGS-DESIGN.md](ERROR-LOGS-DESIGN.md) | Where and how every app should keep an error log (all platforms), privacy rules, panic hook | Design only (2026-12-08) |
+| [ERROR-LOGS-DESIGN.md](ERROR-LOGS-DESIGN.md) | Where and how every app should keep an error log (all platforms), privacy rules, panic hook | First part built (2026-12-08) |
 | [TEST-REPORT-2026-12-06.md](TEST-REPORT-2026-12-06.md) | Every app on Linux, a Windows VM and the Android emulator: what passed, what was fixed | Report |
 
 ## Sync and sign-in

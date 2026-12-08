@@ -252,6 +252,13 @@ impl Panel {
                 self.sign_ins += 1;
             }
             let cancelled = matches!(&d, Done::Signed(Err(e), _) | Done::Drive(Err(e)) if e.contains("cancelled"));
+            match &d {
+                _ if cancelled => {}
+                Done::Signed(Err(e), _) => log::error!("Google sign-in failed: {e}"),
+                Done::Removed(Err(e)) => log::error!("removing a Google account failed: {e}"),
+                Done::Drive(Err(e)) => log::error!("changing the Drive account failed: {e}"),
+                _ => {}
+            }
             self.problem = match &d {
                 _ if cancelled => String::new(),
                 Done::Signed(Err(e), _) => format!("in:{e}"),
@@ -433,6 +440,13 @@ impl Panel {
                 let after = if self.config.google { keep as fn(&Paths) } else { cx.after };
                 self.start(cx, For::Drive, after, id)
             }
+            "logs-open" => {
+                if let Some(d) = glasslet_shell::logfile::dir() {
+                    let _ = std::fs::create_dir_all(&d);
+                    (cx.open)(&d.to_string_lossy());
+                }
+                Pressed::Changed
+            }
             "gacct" => {
                 self.disarm();
                 self.open = if self.open == acc { String::new() } else { acc.to_string() };
@@ -513,8 +527,22 @@ impl Panel {
 
     /// The shared rows before the app's own: a gap, the accounts, the
     /// settings switch and its last sync. `lang`: the app's language code;
-    /// `shown`/`running`: the settings sync ([`crate::auto::Auto`]).
+    /// `shown`/`running`: the settings sync ([`crate::auto::Auto`]). Then
+    /// the error log's rows (glasslet_shell::logfile), with or without Google.
     pub fn head(&self, lang: &str, now: i64, shown: &Shown, running: bool, auth_lost: bool) -> Vec<Row> {
+        let mut rows = self.sync_rows(lang, now, shown, running, auth_lost);
+        let w = |en: &'static str| word(lang, en);
+        // A phone has no folder to open.
+        if !cfg!(target_os = "android") {
+            rows.push(Row { id: "logs-open".into(), label: w("Open the log folder"), kind: Kind::Button, on: false, value: String::new() });
+        }
+        if glasslet_shell::logfile::crashed_last_time() {
+            rows.push(Row { id: "logs-crash".into(), label: w("Last run"), kind: Kind::Info, on: false, value: w("Ended unexpectedly (see the log)") });
+        }
+        rows
+    }
+
+    fn sync_rows(&self, lang: &str, now: i64, shown: &Shown, running: bool, auth_lost: bool) -> Vec<Row> {
         let w = |en: &'static str| word(lang, en);
         let row = |id: String, label: String, kind: Kind, on: bool, value: String| Row { id, label, kind, on, value };
         let gap = row(String::new(), String::new(), Kind::Gap, false, String::new());
@@ -595,9 +623,10 @@ impl Panel {
     }
 }
 
-/// An account row of the block (`gacct…`): the app sends it to [`Panel::press`] whole.
+/// A row the panel handles whole (an account `gacct…`, the log `logs-…`):
+/// the app sends it to [`Panel::press`].
 pub fn is_account_row(id: &str) -> bool {
-    id.starts_with("gacct")
+    id.starts_with("gacct") || id.starts_with("logs-")
 }
 
 /// Removes an account from this PC; when it was the Drive account, every
@@ -699,6 +728,9 @@ const WORDS: &[(&str, &str)] = &[
     ("Waiting for the browser (press to cancel)", "브라우저를 기다리는 중 (누르면 취소)"),
     ("Sync settings and history", "설정과 기록 동기화"),
     ("Last sync", "마지막 동기화"),
+    ("Open the log folder", "로그 폴더 열기"),
+    ("Last run", "지난 실행"),
+    ("Ended unexpectedly (see the log)", "비정상 종료됨 (로그 참고)"),
     ("Sync now", "지금 동기화"),
     ("Not signed in", "로그인 안 함"),
     ("Off", "꺼짐"),
@@ -989,7 +1021,7 @@ mod tests {
         // Without any client (built-in or given), and no Downloads file.
         a.client = false;
         let rows = a.head("ko", 0, &Shown::Hidden, false, false);
-        assert_eq!(rows.len(), 2);
+        assert_eq!(ids(&rows), ["", "sync-account", "logs-open"]);
         assert_eq!(rows[1].value, "이 빌드에서는 구글 로그인을 쓸 수 없어요");
         assert!(a.tail("ko").is_empty());
     }
@@ -1002,7 +1034,7 @@ mod tests {
         set_flag(&p, |c| c.gtasks = true).unwrap();
         let a = Panel::with_fakes(Some(p), fake_in, fake_remove);
         let r = a.head("ko", 120_000, &Shown::Synced(0), false, false);
-        let want: Vec<String> = ["", &format!("gacct:{a_id}"), &format!("gacct-again:{a_id}"), &format!("gacct-remove:{a_id}"), &format!("gacct:{c_id}"), &format!("gacct-drive:{c_id}"), &format!("gacct-again:{c_id}"), &format!("gacct-remove:{c_id}"), "gacct-add", "sync-settings", "sync-status"].iter().map(|s| s.to_string()).collect();
+        let want: Vec<String> = ["", &format!("gacct:{a_id}"), &format!("gacct-again:{a_id}"), &format!("gacct-remove:{a_id}"), &format!("gacct:{c_id}"), &format!("gacct-drive:{c_id}"), &format!("gacct-again:{c_id}"), &format!("gacct-remove:{c_id}"), "gacct-add", "sync-settings", "sync-status", "logs-open"].iter().map(|s| s.to_string()).collect();
         assert_eq!(ids(&r), want);
         assert_eq!((r[1].label.as_str(), r[1].value.as_str()), ("a@b", "드라이브 · 구글 Tasks"));
         assert!(r.iter().filter(|x| x.kind == Kind::Action).all(|x| !x.on), "actions shut");

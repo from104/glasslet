@@ -294,6 +294,7 @@ pub fn sync(config_root: &Path, state_dir: &Path, docs: &[Doc], r: &mut dyn Remo
         st.last_error.clear();
     } else {
         st.last_error = rep.errors.first().cloned().unwrap_or_default();
+        log::warn!("settings sync: {}", rep.errors.join("; "));
     }
     if let Err(e) = st.save(state_dir) {
         rep.errors.push(format!("could not save the sync state: {e}"));

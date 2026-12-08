@@ -1460,6 +1460,7 @@ dependencies = [
  "glasslet-drive",
  "glasslet-google",
  "glasslet-shell",
+ "log",
  "serde_json",
 ]
 
@@ -1468,6 +1469,7 @@ name = "glasslet-shell"
 version = "0.4.0"
 dependencies = [
  "libc",
+ "log",
  "serde_json",
  "windows-sys 0.59.0",
 ]

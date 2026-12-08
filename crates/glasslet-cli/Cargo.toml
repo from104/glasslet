@@ -8,6 +8,7 @@ repository.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+log = "0.4"
 glasslet-calc-core = { path = "../glasslet-calc-core" }
 glasslet-clock-core = { path = "../glasslet-clock-core" }
 glasslet-cal-core = { path = "../glasslet-cal-core" }

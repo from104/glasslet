@@ -139,7 +139,7 @@ impl App {
     pub fn save_settings(&mut self) {
         let mine = self.settings.to_text();
         if let Err(e) = self.settings_file.save(&mine) {
-            eprintln!("glasslet-day: cannot save settings: {e}");
+            log::error!("cannot save settings: {e}");
         }
     }
 
@@ -2172,7 +2172,7 @@ fn inbox(app: &Shared) {
                 let cal = Some(s("cal")).filter(|c| !c.is_empty()).and_then(|c| app.borrow().store.find_cal(&c).map(|x| x.id.clone()));
                 sheet::open_new(app, start, end, &title, cal);
             }
-            other => eprintln!("glasslet-day: unknown command {other}"),
+            other => log::warn!("unknown command {other}"),
         }
     }
 }
@@ -2870,6 +2870,8 @@ fn wire(app: &Shared) {
 
 #[cfg(not(target_os = "android"))]
 fn main() -> Result<(), slint::PlatformError> {
+    // Errors and panics to the log file (glasslet_shell::logfile).
+    glasslet_shell::logfile::init("day");
     let args: Vec<String> = std::env::args().collect();
     if args.iter().any(|a| a == "--help" || a == "-h") {
         println!("glasslet-day [--open -- ID] [--goto YYYY-MM-DD] [--new [TITLE]] [--fullscreen [on|off]]\n\nMore: glasslet-cli day --help");
@@ -2883,8 +2885,10 @@ fn main() -> Result<(), slint::PlatformError> {
 #[cfg(target_os = "android")]
 #[unsafe(no_mangle)]
 fn android_main(android: slint::android::AndroidApp) {
-    android_logger::init_once(android_logger::Config::default().with_max_level(log::LevelFilter::Info).with_tag("glasslet-day"));
     glasslet_mobile_shell::init(&android);
+    // logcat and the log file (glasslet_shell::logfile), once init has set the folders.
+    let cat = android_logger::AndroidLogger::new(android_logger::Config::default().with_max_level(log::LevelFilter::Info).with_tag("glasslet-day"));
+    glasslet_shell::logfile::init_with("day", Some(Box::new(cat)));
     if let Err(e) = slint::android::init(android) {
         log::error!("day: {e}");
         glasslet_mobile_shell::finish();
@@ -2903,7 +2907,7 @@ fn android_main(android: slint::android::AndroidApp) {
 
 fn start(args: Vec<String>) -> Result<(), slint::PlatformError> {
     let Some(roots) = Roots::resolve(None) else {
-        eprintln!("glasslet-day: no home folder");
+        log::error!("no home folder");
         return Ok(());
     };
     // The renderer first: when OpenGL fails it starts this program again
@@ -2937,7 +2941,7 @@ fn start(args: Vec<String>) -> Result<(), slint::PlatformError> {
     if store.cals.is_empty() {
         // First run: one calendar (§3.7); an existing vdir is read as it is.
         if let Err(e) = store.ensure_calendar(t("My events")) {
-            eprintln!("glasslet-day: {e}");
+            log::error!("{e}");
         }
     }
     let data = glasslet_shell::paths::data_root().unwrap_or_default();

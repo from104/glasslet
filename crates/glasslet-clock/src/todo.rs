@@ -55,7 +55,7 @@ pub fn retry(roots: &Roots, pending: &mut Vec<(String, i64)>, now: i64) -> bool 
         }
         Err(WriteError::Busy) if now - since < RETRY_MS => true,
         Err(e) => {
-            eprintln!("glasslet-clock: Todo done {id}: {e} (given up)");
+            log::error!("Todo done {id}: {e} (given up)");
             false
         }
     });

@@ -2678,6 +2678,8 @@ fn doc_rows(app: &App, page: &str) -> (String, Vec<DocRow>) {
 
 #[cfg(not(target_os = "android"))]
 fn main() -> Result<(), slint::PlatformError> {
+    // Errors and panics to the log file (glasslet_shell::logfile).
+    glasslet_shell::logfile::init("calc");
     glasslet_shell::choose_display_server();
     // Qt on Linux; else see-through glass needs a window with alpha: the
     // OpenGL renderer has it, the software one (no GPU, opaque) is the

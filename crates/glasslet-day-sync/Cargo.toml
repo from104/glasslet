@@ -16,6 +16,7 @@ glasslet-google = { path = "../glasslet-google", default-features = false }
 # calendars sign in through them (docs/GOOGLE-ACCOUNTS-DESIGN.md §5).
 glasslet-drive = { path = "../glasslet-drive", default-features = false }
 serde_json = { version = "1.0.154", default-features = false, features = ["std"] }
+log = "0.4"
 # CalDAV's XML answers (already in the tree via Slint's SVG support).
 roxmltree = "0.21"
 # PKCE verifier and OAuth state from the system's random numbers (already in the tree).

@@ -18,6 +18,8 @@ update = ["dep:ureq"]
 [dependencies]
 # Reminders files (reminders.rs); already in every app.
 serde_json = { version = "1.0.154", default-features = false, features = ["std"] }
+# The log facade every crate writes to; logfile.rs is the one sink.
+log = { version = "0.4", features = ["std"] }
 raw-window-handle = { version = "0.6", optional = true }
 # compat-1-2 and renderer-software: Slint needs a compat feature and winit a
 # renderer, so the crate builds and tests alone (`cargo test -p

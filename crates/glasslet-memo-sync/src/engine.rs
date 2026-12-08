@@ -266,6 +266,7 @@ pub fn sync(root: &Path, st: &mut State, save: &mut dyn FnMut(&State), r: &mut d
         run.st.last_error.clear();
     } else {
         run.st.last_error = run.rep.blocked.clone().or_else(|| run.rep.errors.first().cloned()).unwrap_or_default();
+        log::warn!("memo sync: {} (all: {})", run.st.last_error, run.rep.errors.join("; "));
     }
     run.save();
     local::prune_backups(root, 30);

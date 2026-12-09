@@ -20,7 +20,12 @@
       Scope="perMachine"
       Compressed="yes">
 
-    <MajorUpgrade Schedule="afterInstallInitialize"
+    <!-- AllowSameVersionUpgrades: a build of the same version (test MSIs of
+         one release, a rebuilt release) replaces the installed one. Without
+         it Windows Installer kept both products and left every exe as it
+         was ("Existing file is of an equal version"): the fixed Windows
+         sign-in never reached the PC (2026-12-09). -->
+    <MajorUpgrade Schedule="afterInstallInitialize" AllowSameVersionUpgrades="yes"
         DowngradeErrorMessage="A newer version of [ProductName] is already installed." />
     <MediaTemplate EmbedCab="yes" />
 

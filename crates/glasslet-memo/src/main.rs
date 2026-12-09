@@ -3636,6 +3636,21 @@ fn save_frame_place(app: &Shared, id: i32) {
     }
 }
 
+/// A frame's stacking onto its card, so the board opens again in the order
+/// it was left and a new memo goes above them all.
+fn save_frame_z(app: &Shared, id: i32) {
+    let (path, z) = {
+        let Ok(a) = app.try_borrow() else { return };
+        let Some(i) = a.win(id) else { return };
+        let MemoUi::Frame(f) = &a.wins[i].ui else { return };
+        (a.wins[i].path.clone(), f.card().z.round() as i64)
+    };
+    let Ok(mut a) = app.try_borrow_mut() else { return };
+    if a.store.card(&path).is_some_and(|k| k.z != z) {
+        let _ = a.store.update_card(&path, |k| k.z = z);
+    }
+}
+
 /// As [`save_frame_place`], once the edge has rested a moment.
 fn save_frame_place_later(app: &Shared, id: i32) {
     // Another frame's pending place is kept first.
@@ -3896,6 +3911,7 @@ fn wire_frames(app: &Shared, ui: &BoardWindow, frames: memo_ui::Frames) {
                 let ui = app.try_borrow().ok().and_then(|a| a.win(id).map(|i| a.wins[i].ui.clone_strong()));
                 if let Some(MemoUi::Frame(f)) = ui {
                     f.frames.raise(id);
+                    save_frame_z(&app, id);
                 }
             }
         }

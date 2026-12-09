@@ -235,6 +235,9 @@ export component MemoBody inherits Rectangle {
     property <bool> has-focus-in: editor.has-focus || keys.has-focus || md.edit-focused || root.ctx-open || (KeyNav.focused > 0 && root.nav-mine);
     property <bool> selecting: show-source && editor.anchor-position-byte-offset != editor.cursor-position-byte-offset && editor.has-focus;
     changed has-focus-in => { root.focus-changed(has-focus-in); }
+    // In a board a press on the top band brings the memo forward, as a click
+    // on a window's title does: its focus raises it (main.rs).
+    function press-to-front() { if (root.in-board && !root.has-focus-in) { keys.focus(); } }
     changed show-source => { if (!show-source) { root.render-now(); } }
 
     public function toggle-view() {
@@ -334,7 +337,7 @@ export component MemoBody inherits Rectangle {
             }
 
             // Drag anywhere empty to move the window.
-            MoveHandle { window-width: root.width; window-height: root.height; area-x: root.absolute-position.x; area-y: root.absolute-position.y; press-down => { root.close-popups(); } move-by(dx, dy, first) => { root.move-by(dx, dy, first); } move-end => { root.move-end(); } }
+            MoveHandle { window-width: root.width; window-height: root.height; area-x: root.absolute-position.x; area-y: root.absolute-position.y; press-down => { root.close-popups(); root.press-to-front(); } move-by(dx, dy, first) => { root.move-by(dx, dy, first); } move-end => { root.move-end(); } }
 
             // The band: + · (drag) · … · ×. The pointer over it shows it
             // (a TouchArea sees the pointer before its children do).
@@ -376,7 +379,7 @@ export component MemoBody inherits Rectangle {
                     }
                     Rectangle {
                         horizontal-stretch: 1;
-                        MoveHandle { window-width: root.width; window-height: root.height; area-x: root.absolute-position.x; area-y: root.absolute-position.y; press-down => { root.close-popups(); } move-by(dx, dy, first) => { root.move-by(dx, dy, first); } move-end => { root.move-end(); } }
+                        MoveHandle { window-width: root.width; window-height: root.height; area-x: root.absolute-position.x; area-y: root.absolute-position.y; press-down => { root.close-popups(); root.press-to-front(); } move-by(dx, dy, first) => { root.move-by(dx, dy, first); } move-end => { root.move-end(); } }
                         // A small bell and when its reminder rings.
                         if root.remind-text != "": HorizontalLayout {
                             // Fades in as it comes.
@@ -1021,7 +1024,7 @@ export component MemoBody inherits Rectangle {
             // On a board (kept inside it) or where the app places windows
             // (magnetic edges): the edges resize it here.
             if root.in-board || root.app-resize: ResizeEdges {
-                resize-by(ex, ey, dx, dy, first) => { root.close-popups(); root.edge-drag(ex, ey, dx, dy, first); }
+                resize-by(ex, ey, dx, dy, first) => { root.close-popups(); if (first) { root.press-to-front(); } root.edge-drag(ex, ey, dx, dy, first); }
             }
         }
     }

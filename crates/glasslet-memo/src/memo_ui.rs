@@ -37,14 +37,15 @@ impl Frames {
     }
     /// Above the board's other memos (a pinned one stays above: its z is
     /// lifted in board.slint).
+    /// Another memo with the same z is drawn by its row order, so a tie is
+    /// not "above" either.
     pub fn raise(&self, id: i32) {
-        let top = self.model.iter().map(|c| c.z).fold(0.0_f32, f32::max);
-        if let Some(i) = self.row_of(id) {
-            let mut c = self.model.row_data(i).unwrap_or_default();
-            if c.z < top || top == 0.0 {
-                c.z = top + 1.0;
-                self.model.set_row_data(i, c);
-            }
+        let Some(i) = self.row_of(id) else { return };
+        let mut c = self.model.row_data(i).unwrap_or_default();
+        let others = self.model.iter().filter(|o| o.id != id).map(|o| o.z).fold(None, |m: Option<f32>, z| Some(m.map_or(z, |m| m.max(z))));
+        if let Some(top) = others.filter(|top| *top >= c.z) {
+            c.z = top + 1.0;
+            self.model.set_row_data(i, c);
         }
     }
     /// A frame was just made: a command it got before it existed is sent

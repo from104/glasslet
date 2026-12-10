@@ -2,6 +2,7 @@
 // settings (SettingCard), help (HelpPage), about (AboutPage).
 
 import { Icons } from "icons.slint";
+import { MadeWithSlintLogo } from "logo.slint";
 import { Look, Tip, Motion, Ease, KeyFocus, ScrollHint } from "base.slint";
 
 // A Material icon drawn from its path data.
@@ -126,9 +127,37 @@ export component IconButton inherits Rectangle {
     }
 }
 
+// "Made with Slint" (Slint's royalty-free license, docs/LICENSES.md): the
+// logo Slint gives for it, in the app's light or dark, and a line above it
+// (the app and its version). A press asks the app to open slint.dev
+// (`chose(id)`: Slint's own open-url works only on its Qt backend). Drawn here, not with
+// std-widgets' AboutSlint, whose SVG logo would add about 0.9 MB to each app.
+export component MadeWithSlint inherits VerticalLayout {
+    in property <string> line;
+    callback clicked;
+    padding: 16px;
+    spacing: 6px;
+    alignment: start;
+    if line != "": Text { text: line; color: Look.fg.with-alpha(0.702); font-size: 12px; horizontal-alignment: center; wrap: word-wrap; }
+    HorizontalLayout {
+        alignment: center;
+        logo := Rectangle {
+            width: 160px;
+            height: 73px;
+            accessible-role: button;
+            accessible-label: "Made with Slint";
+            accessible-action-default => { root.clicked(); }
+            MadeWithSlintLogo { light: Look.light; }
+            ta := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
+            opacity: ta.has-hover ? 1 : 0.85;
+        }
+    }
+}
+
 // One settings row. kind: 0 gap/divider, 1 toggle, 2 select, 3 slider
 // (options as ticks), 4 button group, 5 info, 6 wide button, 7 stepper
-// (− value +: chose("id:-1") / chose("id:+1"); wheel and ← → too).
+// (− value +: chose("id:-1") / chose("id:+1"); wheel and ← → too),
+// 10 about (value: the app and its version, over "Made with Slint").
 export struct SettingRow {
     id: string,
     label: string,
@@ -411,6 +440,7 @@ export component SettingsPage inherits Rectangle {
                         if r.value != "": Text { text: r.value; color: Look.fg.with-alpha(0.702); font-size: 12px; wrap: word-wrap; }
                     }
                 }
+                if r.kind == 10: MadeWithSlint { line: r.value; clicked => { root.chose(r.id); } }
                 if r.kind == 6: Rectangle {
                     height: 44px;
                     Rectangle {
@@ -435,7 +465,7 @@ export component SettingsPage inherits Rectangle {
 
 // Help and about content. kind: 1 title, 2 section (expandable: on = open),
 // 3 sub-heading, 4 list item, 5 paragraph, 7 info row (label + value,
-// icon), 9 small centered text.
+// icon), 9 small centered text, 10 "Made with Slint" (text above it).
 export struct DocRow {
     kind: int,
     text: string,
@@ -581,6 +611,7 @@ export component DocPage inherits Rectangle {
                         }
                     }
                 }
+                if r.kind == 10: MadeWithSlint { line: r.text; clicked => { root.chose(r.id); } }
                 if r.kind == 9: Text {
                     text: r.text;
                     color: Look.fg.with-alpha(0.549);

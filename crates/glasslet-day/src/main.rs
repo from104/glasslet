@@ -1777,10 +1777,16 @@ fn settings_rows(app: &Shared) {
     if !platform::MOBILE {
         rows.retain(|r| r.id != "tint");
     }
+    // Slint's royalty-free license: "Made with Slint" where the app tells about itself.
+    rows.push(SettingRow { id: "made-with".into(), kind: 10, value: concat!("Glasslet Day ", env!("CARGO_PKG_VERSION")).into(), ..Default::default() });
     a.ui.set_settings(model(rows));
 }
 
 fn setting(app: &Shared, id: &str) {
+    // "Made with Slint" (Slint's license).
+    if id == "made-with" {
+        return crate::platform::open_url("https://slint.dev");
+    }
     if glasslet_settings_sync::panel::is_account_row(id) {
         {
             let cx = glasslet_settings_sync::panel::Ctx { open: platform::open_url, after: glasslet_settings_sync::panel::settings_on, auth_lost: false, extra: &[] };

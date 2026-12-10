@@ -2605,12 +2605,18 @@ fn refresh_settings(app: &Shared) {
     if cfg!(target_os = "macos") {
         rows.retain(|r| r.id != "autostart");
     }
+    // Slint's royalty-free license: "Made with Slint" where the app tells about itself.
+    rows.push(SettingRow { id: "made-with".into(), kind: 10, value: concat!("Glasslet Memo ", env!("CARGO_PKG_VERSION")).into(), ..Default::default() });
     if let Some(m) = keep_rows(a.list.get_settings(), rows) {
         a.list.set_settings(m);
     }
 }
 
 fn setting(app: &Shared, id: &str) {
+    // "Made with Slint" (Slint's license).
+    if id == "made-with" {
+        return crate::platform::open_url("https://slint.dev");
+    }
     if glasslet_settings_sync::panel::is_account_row(id) {
         return sync::press(app, id);
     }

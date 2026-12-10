@@ -7,6 +7,7 @@ The glass UI every [Glasslet Suite](../../README.md) app shares, as Slint files 
 | `ui/shell.slint` | GlassPanel, TitleBar, WindowMenu, PopupMenu, GlassBar, TintList, ConfirmDialog, KeyTooltip, ToastStack, Picker, buttons, MoveHandle |
 | `ui/base.slint` | UiTxt (the shell's words), Tip, Tint, Tints, PickItem, Motion, Ease |
 | `ui/pages.slint` | settings, help and about pages, Icon, IconButton |
+| `ui/logo.slint` | Slint's "Made with Slint" logo drawn as paths (its royalty-free license; `MadeWithSlint` in pages.slint shows it) |
 | `ui/icons.slint` | Material icon paths |
 | `ui/glass.slint` | ColourBar, SearchField |
 | `ui/time.slint` | ClockFace, Ring, TimeKeypad, Chip, Switch |

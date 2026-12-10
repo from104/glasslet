@@ -99,4 +99,6 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for translations, accessibility and bug r
 
 ## License
 
-The Glasslet code is under the [MIT](LICENSE) license. Slint has its own licenses (GPLv3, royalty-free with attribution, or commercial); which one Glasslet ships under is not decided yet.
+The Glasslet code is under the [MIT](LICENSE) license. The apps use [Slint](https://slint.dev) under its [Royalty-free License 2.0](https://github.com/slint-ui/slint/blob/master/LICENSES/LicenseRef-Slint-Royalty-free-2.0.md): each app shows "Made with Slint" where it tells about itself (Calc's About page, the bottom of the other apps' settings), and the badge is here.
+
+[![#MadeWithSlint](https://raw.githubusercontent.com/slint-ui/slint/master/logo/MadeWithSlint-logo-whitebg.png "#MadeWithSlint")](https://slint.dev)

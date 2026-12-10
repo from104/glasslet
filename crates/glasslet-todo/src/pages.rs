@@ -142,10 +142,16 @@ pub fn settings_rows(app: &Shared) {
         let wide = |id: &str, label: String| SettingRow { id: id.into(), label: label.into(), kind: 6, on: false, value: SharedString::new(), options: Default::default(), index: 0, enabled: true };
         rows.push(wide("sync-kept", tf("Open kept values ({})", &[&sy.aside.to_string()])));
     }
+    // Slint's royalty-free license: "Made with Slint" where the app tells about itself.
+    rows.push(SettingRow { id: "made-with".into(), kind: 10, value: concat!("Glasslet Todo ", env!("CARGO_PKG_VERSION")).into(), ..Default::default() });
     a.ui.set_settings(model(rows));
 }
 
 pub fn setting(app: &Shared, id: &str) {
+    // "Made with Slint" (Slint's license).
+    if id == "made-with" {
+        return crate::platform::open_url("https://slint.dev");
+    }
     if glasslet_settings_sync::panel::is_account_row(id) {
         return crate::sync::press(app, id);
     }

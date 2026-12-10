@@ -526,10 +526,16 @@ pub fn refresh_settings(app: &Shared) {
     if crate::platform::MOBILE {
         rows.retain(|r| !matches!(r.id.as_str(), "autostart" | "update" | "update-now" | "open-data"));
     }
+    // Slint's royalty-free license: "Made with Slint" where the app tells about itself.
+    rows.push(SettingRow { id: "made-with".into(), kind: 10, value: concat!("Glasslet Clock ", env!("CARGO_PKG_VERSION")).into(), ..Default::default() });
     a.ui.set_settings(ModelRc::new(VecModel::from(rows)));
 }
 
 pub fn setting(app: &Shared, id: &str) {
+    // "Made with Slint" (Slint's license).
+    if id == "made-with" {
+        return crate::platform::open_url("https://slint.dev");
+    }
     if glasslet_settings_sync::panel::is_account_row(id) {
         let cx = glasslet_settings_sync::panel::Ctx { open: crate::platform::open_url, after: glasslet_settings_sync::panel::settings_on, auth_lost: false, extra: &[] };
         app.borrow_mut().settings_sync.press(id, glasslet_shell::time::now_ms(), &cx);

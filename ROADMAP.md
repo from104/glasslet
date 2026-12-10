@@ -124,7 +124,7 @@ Each item is checked against QCalc's behaviour and tests, which are the oracle.
 - [x] Windows installer (MSI), deb, Flatpak (`io.github.from104.glasslet`)
 - [ ] rpm, Snap, winget
 - [x] Android, which Slint supports (0.4: all five apps)
-- [ ] Choose the Slint license: royalty-free (attribution in About) or GPLv3
+- [x] Choose the Slint license: royalty-free (기현님, 2026-12-10); "Made with Slint" in every app (Calc's About, the other apps' settings) and the badge in the README
 
 ## Known follow-up from QCalc
 - QCalc 0.13.7 deletes an unrelated history record on `5 × %`. Glasslet already fixes this: `percent()` only replaces a record it just made.

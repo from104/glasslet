@@ -338,7 +338,9 @@ impl Panel {
         let stop = cancel.clone();
         let (open, sign_in) = (cx.open, self.sign_in);
         let first = who == For::Drive && self.config.drive.is_empty();
-        let extra: &'static [&'static str] = if who == For::Drive { cx.extra } else { &[] };
+        // The Drive account signed in again from its row is still the Drive sign-in.
+        let is_drive = who == For::Drive || matches!(&who, For::Account(id) if *id == self.config.drive);
+        let extra: &'static [&'static str] = if is_drive { cx.extra } else { &[] };
         std::thread::spawn(move || {
             let r = sign_in(&p, client.as_deref(), &who, extra, &|u: &str| open(u), &stop);
             let made = first && r.as_ref().is_ok_and(|s| s.drive);

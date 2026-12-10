@@ -20,7 +20,7 @@ Google이 루프백(`http://127.0.0.1:<port>`)으로 돌려보내면 앱이 HTML
 
 - Suite 유리 카드 + 여섯 tint의 빛 반점. 성공은 체크(초록), 실패는 X(azalea).
 - 언어·밝기·움직임은 앱이 지금 쓰는 값을 따른다: 앱이 `glasslet_shell::shown`에 적어 둔다 (언어는 각 앱의 언어 적용 지점, 앱 설정 "애니메이션"은 `set_motion` 옆, 밝기·데스크톱의 움직임 줄이기는 `look.rs`). 앱이 적지 않았으면(CLI) 브라우저가 정한다: `Accept-Language`, `prefers-color-scheme`, `prefers-reduced-motion`.
-- 움직임(UX-GUIDELINES §9 토큰 길이): 카드가 280ms에 떠오르고(calm), 표시가 150ms에 나타나 220ms에 그려진다. 반복하는 움직임은 없다. 데스크톱 움직임 줄이기는 페이드만 남기고, 앱의 "애니메이션" 끔은 모두 멈춘다.
+- 움직임(UX-GUIDELINES §9 토큰 길이): 카드가 280ms에 떠오르고(calm), 표시가 150ms에 나타나며 그려진다. 모두 280ms 안에 끝나고 반복하는 움직임은 없다. 데스크톱 움직임 줄이기는 페이드만 남기고(그리기도 뺀다), 앱의 "애니메이션" 끔은 모두 멈춘다.
 - 성공 문구는 "나머지는 앱이 마무리"라고만 한다: 페이지를 보낸 뒤에 토큰 교환이 이어지므로, 거기서 실패하면 앱이 오류를 보여 준다.
 - 스크립트·외부 파일 없음. `Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'`, `Cache-Control: no-store`. 앱 이름은 HTML 이스케이프.
 

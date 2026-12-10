@@ -19,9 +19,9 @@ html.light { --bg: #eceef5; --ink: 27, 21, 48; --text: #1b1530; --soft: rgba(27,
   --edge: rgba(27, 21, 48, .18); --glass-a: .5; --glass-b: .28; --shade: rgba(60, 50, 110, .18); --ok: #2e7d32; --fail: #ad1457; --spot: .38; }
 html.light .card, html.auto .card { --hi: 255, 255, 255; }
 * { box-sizing: border-box; }
-html, body { margin: 0; height: 100%; }
+html, body { margin: 0; min-height: 100%; }
 body {
-  background: var(--bg); color: var(--text); overflow: hidden;
+  background: var(--bg); color: var(--text); overflow-x: hidden; min-height: 100vh; padding: 20px 0;
   font: 16px/1.55 system-ui, -apple-system, "Segoe UI", "Pretendard", "Noto Sans KR", "Malgun Gothic", sans-serif;
   display: grid; place-items: center; -webkit-font-smoothing: antialiased;
 }
@@ -59,19 +59,23 @@ p { margin: 0; color: var(--soft); text-wrap: balance; }
 html[lang="ko"] body { word-break: keep-all; }
 .foot { margin-top: 30px; padding-top: 16px; border-top: 1px solid var(--edge); font-size: 12.5px; color: var(--faint); }
 /* Motion (UX-GUIDELINES §9, the Motion tokens): the card arrives (calm,
-   280ms), the mark pops (pop, 150ms) and draws itself (move, 220ms); all
-   decelerate. Less motion keeps the fades and drops the moves; the app's
-   "Animation" off stops all of it. Nothing loops. */
+   280ms); the mark pops (pop, 150ms) and draws itself, all done by 280ms
+   and decelerating. Less motion keeps the fades and drops the moves and the
+   drawing; the app's "Animation" off stops all of it. Nothing loops. */
 @keyframes arrive { from { opacity: 0; transform: translateY(8px); } }
 @keyframes pop { from { opacity: 0; transform: scale(.86); } }
 @keyframes fade { from { opacity: 0; } }
 @keyframes draw { from { stroke-dashoffset: 60; } }
 .card { animation: arrive .28s cubic-bezier(.2, .8, .2, 1) both; }
-.mark { animation: pop .15s cubic-bezier(.2, .8, .2, 1) .1s both; }
-.mark path { animation: draw .22s cubic-bezier(.2, .8, .2, 1) .2s both; }
+.mark { animation: pop .15s cubic-bezier(.2, .8, .2, 1) .06s both; }
+.mark path { animation: draw .18s cubic-bezier(.2, .8, .2, 1) .1s both; }
 html.reduce .card { animation-name: fade; }
 html.reduce .mark { animation-name: fade; }
-@media (prefers-reduced-motion: reduce) { html.motion-auto .card, html.motion-auto .mark { animation-name: fade; } }
+html.reduce .mark path { animation: none; }
+@media (prefers-reduced-motion: reduce) {
+  html.motion-auto .card, html.motion-auto .mark { animation-name: fade; }
+  html.motion-auto .mark path { animation: none; }
+}
 html.still *, html.still *::before { animation: none !important; }
 </style>
 </head>

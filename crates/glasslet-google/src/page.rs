@@ -36,8 +36,18 @@ impl Style {
 
 /// "ko" when the browser puts Korean first, else "en".
 fn browser_lang(accept: &str) -> &'static str {
-    let first = accept.split(',').next().unwrap_or("").trim().to_ascii_lowercase();
-    if first.starts_with("ko") { "ko" } else { "en" }
+    // The language with the highest q (the first of equals).
+    let mut best = ("", 0.0f32);
+    for part in accept.split(',') {
+        let mut it = part.split(';');
+        let tag = it.next().unwrap_or("").trim();
+        let q = it.find_map(|p| p.trim().strip_prefix("q=")).and_then(|q| q.trim().parse().ok()).unwrap_or(1.0);
+        if !tag.is_empty() && q > best.1 {
+            best = (tag, q);
+        }
+    }
+    let tag = best.0.to_ascii_lowercase();
+    if tag == "ko" || tag.starts_with("ko-") { "ko" } else { "en" }
 }
 
 fn escape(s: &str) -> String {
@@ -79,18 +89,43 @@ pub fn html(app: &str, ok: bool, style: Style) -> String {
         (_, Some(false)) => "motion-full",
         (_, None) => "motion-auto",
     };
-    TEMPLATE
-        .replace("{{LANG}}", if ko { "ko" } else { "en" })
-        .replace("{{THEME}}", theme)
-        .replace("{{SCHEME}}", scheme)
-        .replace("{{MOTION}}", motion)
-        .replace("{{KIND}}", if ok { "ok" } else { "fail" })
-        .replace("{{TITLE}}", &format!("{app} — {title}"))
-        .replace("{{PATH}}", if ok { CHECK } else { CROSS })
-        .replace("{{HEAD}}", &head)
-        .replace("{{BODY}}", &body)
-        .replace("{{FOOT}}", foot)
-        .replace("{{APP}}", &app)
+    let title = format!("{app} — {title}");
+    fill(TEMPLATE, &[
+        ("LANG", if ko { "ko" } else { "en" }),
+        ("THEME", theme),
+        ("SCHEME", scheme),
+        ("MOTION", motion),
+        ("KIND", if ok { "ok" } else { "fail" }),
+        ("TITLE", &title),
+        ("PATH", if ok { CHECK } else { CROSS }),
+        ("HEAD", &head),
+        ("BODY", &body),
+        ("FOOT", foot),
+        ("APP", &app),
+    ])
+}
+
+/// Fills each `{{KEY}}` of `t` in one pass, so a value is never read again
+/// as a slot (an app name with `{{BODY}}` in it stays text).
+fn fill(t: &str, slots: &[(&str, &str)]) -> String {
+    let mut out = String::with_capacity(t.len() + 1024);
+    let mut rest = t;
+    while let Some(i) = rest.find("{{") {
+        out.push_str(&rest[..i]);
+        let after = &rest[i + 2..];
+        match after.find("}}").and_then(|j| slots.iter().find(|(k, _)| *k == &after[..j]).map(|(_, v)| (j, v))) {
+            Some((j, v)) => {
+                out.push_str(v);
+                rest = &after[j + 2..];
+            }
+            None => {
+                out.push_str("{{");
+                rest = after;
+            }
+        }
+    }
+    out.push_str(rest);
+    out
 }
 
 /// The HTTP answer that carries the page: no cache, and nothing the page
@@ -126,12 +161,17 @@ mod tests {
         assert_eq!(browser_lang("ko-KR,ko;q=0.9,en;q=0.8"), "ko");
         assert_eq!(browser_lang("en-US,ko;q=0.5"), "en");
         assert_eq!(browser_lang(""), "en");
+        assert_eq!(browser_lang("en;q=0.5, ko;q=0.9"), "ko", "the highest q wins");
+        assert_eq!(browser_lang("ko;q=0, en"), "en");
+        assert_eq!(browser_lang("kok"), "en", "Konkani is not Korean");
     }
 
     #[test]
     fn the_app_name_is_text() {
         let p = html("<b>x</b>", true, KO_DARK);
         assert!(p.contains("&lt;b&gt;x&lt;/b&gt;") && !p.contains("<b>x"));
+        let p = html("{{BODY}}", true, KO_DARK);
+        assert_eq!(p.matches("{{BODY}}").count(), 3, "a slot in the name stays text (title, brand, body)");
     }
 
     #[test]

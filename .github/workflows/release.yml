@@ -21,6 +21,16 @@ jobs:
     runs-on: ubuntu-22.04
     steps:
       - uses: actions/checkout@v4
+      # The Suite's own Google OAuth client (docs/GOOGLE-SIGN-IN.md), from
+      # the repository secret; build.rs bakes .secrets/google-client.json in.
+      # Without it a package has no Google sign-in, so the build stops.
+      - name: Google client
+        shell: bash
+        env:
+          CLIENT: ${{ secrets.GLASSLET_GOOGLE_CLIENT_JSON }}
+        run: |
+          if [ -z "$CLIENT" ]; then echo "::error::the GLASSLET_GOOGLE_CLIENT_JSON secret is not set"; exit 1; fi
+          mkdir -p .secrets && printf '%s' "$CLIENT" > .secrets/google-client.json
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - name: Build dependencies
@@ -49,6 +59,16 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
+      # The Suite's own Google OAuth client (docs/GOOGLE-SIGN-IN.md), from
+      # the repository secret; build.rs bakes .secrets/google-client.json in.
+      # Without it a package has no Google sign-in, so the build stops.
+      - name: Google client
+        shell: bash
+        env:
+          CLIENT: ${{ secrets.GLASSLET_GOOGLE_CLIENT_JSON }}
+        run: |
+          if [ -z "$CLIENT" ]; then echo "::error::the GLASSLET_GOOGLE_CLIENT_JSON secret is not set"; exit 1; fi
+          mkdir -p .secrets && printf '%s' "$CLIENT" > .secrets/google-client.json
       - name: Flatpak tools, runtime and Rust SDK
         run: |
           sudo apt-get update
@@ -97,6 +117,16 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
+      # The Suite's own Google OAuth client (docs/GOOGLE-SIGN-IN.md), from
+      # the repository secret; build.rs bakes .secrets/google-client.json in.
+      # Without it a package has no Google sign-in, so the build stops.
+      - name: Google client
+        shell: bash
+        env:
+          CLIENT: ${{ secrets.GLASSLET_GOOGLE_CLIENT_JSON }}
+        run: |
+          if [ -z "$CLIENT" ]; then echo "::error::the GLASSLET_GOOGLE_CLIENT_JSON secret is not set"; exit 1; fi
+          mkdir -p .secrets && printf '%s' "$CLIENT" > .secrets/google-client.json
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - name: Build
@@ -120,6 +150,16 @@ jobs:
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
+      # The Suite's own Google OAuth client (docs/GOOGLE-SIGN-IN.md), from
+      # the repository secret; build.rs bakes .secrets/google-client.json in.
+      # Without it a package has no Google sign-in, so the build stops.
+      - name: Google client
+        shell: bash
+        env:
+          CLIENT: ${{ secrets.GLASSLET_GOOGLE_CLIENT_JSON }}
+        run: |
+          if [ -z "$CLIENT" ]; then echo "::error::the GLASSLET_GOOGLE_CLIENT_JSON secret is not set"; exit 1; fi
+          mkdir -p .secrets && printf '%s' "$CLIENT" > .secrets/google-client.json
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - name: Build

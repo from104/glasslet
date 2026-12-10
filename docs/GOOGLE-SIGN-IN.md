@@ -11,6 +11,7 @@
 - Suite 전용 **"데스크톱 앱" 유형 OAuth 클라이언트**를 Google Cloud 프로젝트(from104@atit.dev)에 두고, 빌드할 때 실행파일에 넣는다 (`crates/glasslet-google/build.rs`).
   - 원본: `$GLASSLET_GOOGLE_CLIENT`(경로) 또는 `<repo>/.secrets/google-client.json`. **git에 넣지 않는다** (`.gitignore`의 `/.secrets/`).
   - 없으면 빌드는 그대로 되고, 예전처럼 클라이언트 파일을 요구한다.
+  - 릴리스 CI(`release.yml`)는 저장소 시크릿 `GLASSLET_GOOGLE_CLIENT_JSON`(그 JSON 전문)을 `.secrets/google-client.json`으로 써서 넣는다. Linux·Flatpak·Windows·macOS 작업마다 하고, Snap은 deb를 다시 싸므로 따라온다. 시크릿이 없으면 패키지 작업이 멈춘다. 0.4.0 첫 CI 빌드들은 이게 없어서 "이 빌드에서는 구글 로그인을 쓸 수 없어요"가 떴다.
 - `oauth::load_client`: 사람이 준 클라이언트 파일이 있으면 그것(자기 프로젝트를 쓰고 싶은 사람), 없으면 내장 클라이언트. `oauth::has_client`가 둘 다 본다.
 - 앱(Memo·Todo·Day)과 `glasslet-cli … sync google`은 내장 클라이언트가 있으면 Downloads에서 파일을 찾지 않고 바로 브라우저를 연다. `--client FILE`은 계속 덮어쓰기용으로 남는다.
 

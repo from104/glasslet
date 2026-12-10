@@ -2,15 +2,15 @@
 
 [English](README.md)
 
-[Glasslet Suite](../../README-ko.md)의 명령줄 도구 하나에 앱마다 하위 명령이 있어요. UI 의존성이 없고 앱과 같은 core crate와 파일을 써서, 스크립트와 창이 같은 기록과 설정을 봐요.
+[Glasslet Suite](../../README-ko.md)의 명령줄 도구. 하나의 실행 파일에 앱마다 하위 명령이 있다. UI 의존성 없음. 앱과 같은 core crate와 파일을 쓰므로 스크립트와 창이 같은 기록과 설정을 본다.
 
 | 하위 명령 | 상태 |
 |---|---|
 | `calc` | 동작: 수식, 단위, 환율, 진법과 비트 연산, 기록, 메모리 |
 | `clock` | 동작: 현재 시각, 음력과 공휴일, 알람, 타이머, 스톱워치, 알림 |
-| `day` | 동작: 일정 보기·추가(문장으로도: `day quick`)·고치기·옮기기·지우기, 달력, 가져오기, 구글 캘린더·CalDAV 동기화 |
-| `todo` | 동작: 할 일 추가(`--parse`면 문장으로도)·보기별 목록·고치기·완료·하위 할 일·별표·휴지통, 구글 태스크 동기화 |
-| `memo` | 아직 `memo sync`만(Drive 동기화, 상태, 로그인, 데이터 폴더). 메모 목록과 쓰기는 나중에 |
+| `day` | 동작: 일정 보기·추가(문장 입력도 가능: `day quick`)·수정·이동·삭제, 달력, 가져오기, 구글 캘린더·CalDAV 동기화 |
+| `todo` | 동작: 할 일 추가(`--parse`면 문장 입력도 가능)·보기별 목록·수정·완료·하위 할 일·별표·휴지통, 구글 태스크 동기화 |
+| `memo` | 현재 `memo sync`(Drive 동기화, 상태, 로그인, 데이터 폴더)와 `memo board`만. 메모 목록과 쓰기는 이후 지원 |
 
 ## calc
 
@@ -24,7 +24,7 @@ glasslet-cli calc memory set 42         # Calc의 MS/MR이 쓰는 메모리
 echo "sin(30)+cos(60)" | glasslet-cli calc --json
 ```
 
-`-s`는 계산을 기록에 저장하고, `-m <글>`은 메모를 붙이고, `--lines`는 표준입력의 줄마다 계산해요. `glasslet-cli calc --help`에 전부 있어요.
+`-s`는 계산을 기록에 저장, `-m <글>`은 메모 첨부, `--lines`는 표준입력의 줄마다 계산. 전체 옵션은 `glasslet-cli calc --help`.
 
 ## clock
 
@@ -39,7 +39,7 @@ glasslet-cli clock remind "약 먹기" --in 30m
 glasslet-cli clock doctor                          # Clock 실행 여부, 폴더, 트레이, 소리 점검
 ```
 
-시각은 `07:30`, `7:30pm`, `0730`, `오후 7시 30분` 모두 돼요. 길이는 `25m`, `1h30m`, `90s`, `1:30:00`. id는 앞부분만 써도 돼요. 전체 목록은 `glasslet-cli clock --help`.
+시각 형식: `07:30`, `7:30pm`, `0730`, `오후 7시 30분`. 길이 형식: `25m`, `1h30m`, `90s`, `1:30:00`. id는 앞부분만 써도 된다. 전체 목록은 `glasslet-cli clock --help`.
 
 ## day
 
@@ -50,29 +50,29 @@ glasslet-cli day add "치과" --at "2026-12-10 15:00" --for 1h --remind -30m
 glasslet-cli day sync                               # 구글 캘린더나 CalDAV와 지금 동기화
 ```
 
-나머지(달력, 반복, 음력, 휴지통)는 `glasslet-cli day --help`에 다 있어요.
+나머지(달력, 반복, 음력, 휴지통)는 `glasslet-cli day --help` 참고.
 
 ## todo
 
 ```sh
-glasslet-cli todo add "보고서 내일 3시 @업무 #보고 !" --parse   # 제목에서 마감, 목록, 태그, 별표를 읽어요
+glasslet-cli todo add "보고서 내일 3시 @업무 #보고 !" --parse   # 제목에서 마감, 목록, 태그, 별표 추출
 glasslet-cli todo ls --view today
 glasslet-cli todo done <ID>
 glasslet-cli todo sync                              # 구글 태스크와 지금 동기화
 ```
 
-나머지(하위 할 일, 순서, 반복, 휴지통)는 `glasslet-cli todo --help`에 있어요.
+나머지(하위 할 일, 순서, 반복, 휴지통)는 `glasslet-cli todo --help` 참고.
 
 ## memo
 
-`glasslet-cli memo sync [now|status|google|off|folder PATH]`로 Memo의 Drive 동기화를 스크립트에서 돌려요. `glasslet-cli memo board list`는 보드마다 메모가 몇 개인지 보여 주고 `glasslet-cli memo board delete 보드`는 보드를 휴지통으로 옮겨요. 메모가 든 보드는 `--yes`를 붙여야 하고 없으면 무엇이 들었는지 말하고 3으로 끝나요.
+`glasslet-cli memo sync [now|status|google|off|folder PATH]`로 Memo의 Drive 동기화를 스크립트에서 실행한다. `glasslet-cli memo board list`는 보드별 메모 수를 표시하고 `glasslet-cli memo board delete 보드`는 보드를 휴지통으로 옮긴다. 메모가 든 보드는 `--yes`가 있어야 하며, 없으면 내용을 알리고 종료 코드 3으로 끝난다.
 
 ## 모든 하위 명령에 공통
 
 - `--json`은 스크립트용 출력, `--config-dir <DIR>`은 다른 스위트 설정 루트.
-- 입력은 표준입력(`-` 또는 파이프)으로도 받아요.
+- 입력은 표준입력(`-` 또는 파이프)으로도 받음.
 - 종료 코드: `0` 성공, `1` 오류, `2` 잘못된 사용법.
-- 삭제는 휴지통으로 옮기고 `restore`로 되살려요. `--purge`일 때만 영구 삭제해요.
+- 삭제는 휴지통으로 이동하고 `restore`로 복원. `--purge`일 때만 영구 삭제.
 
 ## 빌드
 

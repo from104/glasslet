@@ -63,7 +63,10 @@
         </Component>
         <Component Id="License">
           <File Id="LicenseFile" Name="LICENSE.txt" Source="$(var.Root)\LICENSE" KeyPath="yes" />
-          <File Id="ThirdPartyFile" Name="THIRD-PARTY-LICENSES.txt" Source="$(var.Root)\THIRD-PARTY-LICENSES.txt" />
+        </Component>
+        <!-- Its own component: an automatic GUID needs one file per component (WIX0367). -->
+        <Component Id="ThirdPartyLicenses">
+          <File Id="ThirdPartyFile" Name="THIRD-PARTY-LICENSES.txt" Source="$(var.Root)\THIRD-PARTY-LICENSES.txt" KeyPath="yes" />
         </Component>
         <!-- Memo in "Open with" for .md and .txt (not the default app); a file
              opened so becomes a new memo (MEMO-SHARE-PLAN). -->
@@ -109,6 +112,7 @@
       <ComponentRef Id="Todo" />
       <ComponentRef Id="Cli" />
       <ComponentRef Id="License" />
+      <ComponentRef Id="ThirdPartyLicenses" />
       <ComponentRef Id="PackageMarker" />
       <ComponentRef Id="Shortcuts" />
       <ComponentRef Id="MemoOpenWith" />

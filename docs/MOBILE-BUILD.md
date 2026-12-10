@@ -46,7 +46,7 @@
 
 ## 4. Android에서 꼭 챙길 것 (겪은 순서)
 
-1. **한글·기호 글꼴**: fontique는 fonts.xml의 `postScriptName`이 있는 항목으로만 문자별 대체를 만든다. 삼성 폰에선 한글이 □. `hangul_font::ensure()`가 `lang="ko"` 시스템 글꼴과 `*symbol*` 글꼴을 Hang·Kore·Zyyy·Zsym·**Latn**에 붙인다(기호는 둘레 글자의 문자 체계를 따른다: ☐). 프로세스당 한 번(`Once`).
+1. **한글·기호 글꼴**: fontique는 fonts.xml의 `postScriptName`이 있는 항목으로만 문자별 대체를 만든다. 삼성 폰에선 한글이 □. `hangul_font::ensure()`가 `lang="ko"` 시스템 글꼴과 `*symbol*` 글꼴을 Hang·Kore·Zyyy·Zsym·**Latn**에 붙인다(기호는 둘레 글자의 문자 체계를 따른다: 한글 사이 ☐는 Hang). 붙일 때는 그 문자 체계의 시스템 목록(fonts.xml) 뒤에 둔다: fontique는 키가 비어 있을 때만 시스템에 물으므로 먼저 붙이면 시스템 목록이 가려진다. **UI 스레드마다 한 번**: Slint의 글꼴 모음은 스레드의 전역 문맥에 있고, 뒤로 나갔다 다시 열면 `android_main`이 새 스레드에서 돈다(프로세스당 `Once`였을 때 다시 연 화면에서 ▾·☐가 □). 글꼴 파일은 프로세스당 한 번 읽어 나눠 쓴다(다시 열 때마다 32 MB를 새로 읽으면 그만큼 메모리가 늘었다).
 2. **창 하나**: 메모·목록·보드를 오가려면 위 `show()` 패치. `window().is_visible()`은 모든 창에서 같은 값이라 휴대폰에선 믿지 않는다(`platform::MOBILE`이면 늘 `show()`).
 3. **뒤로 가기**: 처리 안 하면 액티비티가 끝난다.
    - 창마다 맨 바깥 `FocusScope`의 **`capture-key-pressed`**에서 `Key.Back`: 팝업 → 확인창 → 목록·입력 칸 → 페이지 순으로 닫고, 연 게 없을 때만 놓아준다.

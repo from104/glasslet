@@ -1712,6 +1712,7 @@ fn absorb_settings(app: &Shared) {
         }
         if old.motion != a.settings.motion {
             a.ui.set_motion(a.settings.motion);
+            glasslet_shell::shown::set_animations(a.settings.motion);
         }
         if old.tint != a.settings.tint {
             let all: Vec<Tint> = a.ui.global::<Tints>().get_all().iter().collect();
@@ -1782,7 +1783,7 @@ fn settings_rows(app: &Shared) {
 fn setting(app: &Shared, id: &str) {
     if glasslet_settings_sync::panel::is_account_row(id) {
         {
-            let cx = glasslet_settings_sync::panel::Ctx { open: platform::open_url, after: glasslet_settings_sync::panel::settings_on, auth_lost: false };
+            let cx = glasslet_settings_sync::panel::Ctx { open: platform::open_url, after: glasslet_settings_sync::panel::settings_on, auth_lost: false, extra: &[] };
             app.borrow_mut().settings_sync.press(id, glasslet_shell::time::now_ms(), &cx);
         }
         settings_rows(app);
@@ -1794,7 +1795,7 @@ fn setting(app: &Shared, id: &str) {
             if id == "sync-now" {
                 a.settings_sync.soon();
             } else {
-                let cx = glasslet_settings_sync::panel::Ctx { open: platform::open_url, after: glasslet_settings_sync::panel::settings_on, auth_lost: false };
+                let cx = glasslet_settings_sync::panel::Ctx { open: platform::open_url, after: glasslet_settings_sync::panel::settings_on, auth_lost: false, extra: &[] };
                 a.settings_sync.press(id, glasslet_shell::time::now_ms(), &cx);
             }
         }
@@ -1826,6 +1827,7 @@ fn setting(app: &Shared, id: &str) {
             ("motion", _) => {
                 a.settings.motion = !a.settings.motion;
                 a.ui.set_motion(a.settings.motion);
+                glasslet_shell::shown::set_animations(a.settings.motion);
             }
             ("week", Some(i)) => {
                 a.shared.week_start = if i == 1 { 0 } else { 6 };
@@ -2955,6 +2957,7 @@ fn start(args: Vec<String>) -> Result<(), slint::PlatformError> {
     ui.set_tint_pick(glasslet_shell::tint::index(&settings.tint).unwrap_or(2) as i32);
     ui.set_glass_alpha(settings.alpha);
     ui.set_motion(settings.motion);
+    glasslet_shell::shown::set_animations(settings.motion);
     ui.set_on_top(settings.on_top);
     let (size, pos) = settings::load_window(&roots.state);
     let was_fullscreen = settings::load_fullscreen(&roots.state);

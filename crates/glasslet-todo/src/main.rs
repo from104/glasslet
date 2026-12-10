@@ -2657,6 +2657,7 @@ fn absorb_settings(app: &Shared) {
         }
         if old.motion != a.settings.motion {
             a.ui.set_motion(a.settings.motion);
+            glasslet_shell::shown::set_animations(a.settings.motion);
         }
     }
     words(app);
@@ -3218,6 +3219,7 @@ fn start(args: Vec<String>) -> Result<(), slint::PlatformError> {
     ui.set_tint_pick(glasslet_shell::tint::index(&win.tint).unwrap_or(1) as i32);
     ui.set_glass_alpha(win.alpha);
     ui.set_motion(settings.motion);
+    glasslet_shell::shown::set_animations(settings.motion);
     ui.set_on_top(win.on_top);
     if let Some((w, h)) = win.size {
         // geometry() keeps the logical size; physical would shrink it on HiDPI.

@@ -1609,6 +1609,7 @@ const OFFERED: [&str; 3] = ["system", "ko", "en"];
 fn apply_lang(app: &App, ui: &AppWindow) {
     let code = if app.prefs.language == "system" { i18n::system_lang() } else { app.prefs.language.as_str() };
     i18n::set_lang(code);
+    glasslet_shell::shown::set_lang(code);
     let x = ui.global::<Txt>();
     // The shell's own words (glasslet-ui).
     let s = ui.global::<UiTxt>();
@@ -1999,7 +2000,7 @@ fn sync_press(app: &mut App, id: &str) {
         app.settings_sync.soon();
         return;
     }
-    let cx = glasslet_settings_sync::panel::Ctx { open: platform::open_url, after: glasslet_settings_sync::panel::settings_on, auth_lost: false };
+    let cx = glasslet_settings_sync::panel::Ctx { open: platform::open_url, after: glasslet_settings_sync::panel::settings_on, auth_lost: false, extra: &[] };
     app.settings_sync.press(id, glasslet_shell::time::now_ms(), &cx);
 }
 
@@ -2462,6 +2463,7 @@ fn refresh(ui: &AppWindow, app: &App, error: Option<String>, notice: Option<Stri
     ui.set_on_top(app.prefs.always_on_top);
     ui.set_glass_alpha(f32::from(app.prefs.glass_opacity) / 100.0);
     ui.set_motion(app.prefs.animations);
+    glasslet_shell::shown::set_animations(app.prefs.animations);
     play_transitions(ui, app);
     ui.set_shifted(app.shift.on);
     ui.set_shift_locked(app.shift.locked);

@@ -144,6 +144,7 @@ fn data_root(prefs: &Prefs) -> PathBuf {
 fn set_language(code: &str) {
     let lang = if code.is_empty() { i18n::system_lang() } else { code };
     i18n::set_lang(lang);
+    glasslet_shell::shown::set_lang(lang);
     let _ = slint::select_bundled_translation(lang);
 }
 
@@ -512,6 +513,7 @@ fn make_win(app: &Shared, path: &str) -> Option<usize> {
         }
         ui.set_conflict(memo.conflict);
         ui.set_motion(a.prefs.motion);
+        glasslet_shell::shown::set_animations(a.prefs.motion);
         ui.set_view_mode(a.prefs.view.clone().into());
         ui.set_rendered(card.as_ref().is_some_and(|c| c.view == "render") || a.prefs.view == "render" || a.prefs.view == "live");
         let p = a.prefs.memos.get(path).cloned().unwrap_or_default();
@@ -2603,6 +2605,7 @@ fn setting(app: &Shared, id: &str) {
                 a.prefs.motion = !a.prefs.motion;
                 let m = a.prefs.motion;
                 a.list.set_motion(m);
+                glasslet_shell::shown::set_animations(m);
                 a.wins.iter().for_each(|w| w.ui.set_motion(m));
                 a.boards.iter().for_each(|b| b.ui.set_motion(m));
             }
@@ -2645,6 +2648,7 @@ fn apply_synced_prefs(app: &Shared) {
         let render = a.prefs.view == "render" || a.prefs.view == "live";
         let m = a.prefs.motion;
         a.list.set_motion(m);
+        glasslet_shell::shown::set_animations(m);
         for w in &a.wins {
             if let Some(m) = w.ui.memo_window() {
                 ui_words(m.global::<UiTxt>());
@@ -3153,6 +3157,7 @@ fn open_board(app: &Shared, folder: &str, focus: Option<&str>) {
                 let id = a.next_board;
                 let p = a.prefs.boards.get(folder).cloned().unwrap_or_default();
                 ui.set_motion(a.prefs.motion);
+                glasslet_shell::shown::set_animations(a.prefs.motion);
                 ui.set_memo_tints(a.memo_tints.clone());
                 ui.set_tint_names(tint_names());
                 ui.set_on_top(p.on_top);
@@ -4709,6 +4714,7 @@ fn start() -> Result<(), slint::PlatformError> {
         list.set_glass_alpha(alpha as f32);
     }
     list.set_motion(prefs.motion);
+    glasslet_shell::shown::set_animations(prefs.motion);
     if let Some((w, h)) = prefs.list.size {
         list.window().set_size(slint::LogicalSize::new(w as f32, h as f32));
     }

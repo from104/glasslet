@@ -6,3 +6,4 @@ pub mod drive;
 pub mod hash;
 pub mod http;
 pub mod oauth;
+pub mod page;

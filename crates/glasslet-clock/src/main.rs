@@ -230,6 +230,7 @@ impl App {
 /// The language for Rust and Slint words.
 pub fn set_language(code: &str) -> &'static str {
     let lang = glasslet_clock_core::i18n::set_lang(code);
+    glasslet_shell::shown::set_lang(lang);
     let _ = slint::select_bundled_translation(lang);
     lang
 }
@@ -531,6 +532,7 @@ fn apply_synced_settings(app: &Shared) {
         a.ui.set_tint(view::tint_named(&all, &a.settings.tint));
         a.ui.set_tint_pick(glasslet_shell::tint::index(&a.settings.tint).unwrap_or(4) as i32);
         a.ui.set_motion(a.settings.motion);
+        glasslet_shell::shown::set_animations(a.settings.motion);
         a.ui.set_h24(a.settings.h24);
         a.ui.set_numbers(i32::from(a.settings.numbers));
     }

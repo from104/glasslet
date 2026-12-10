@@ -17,19 +17,20 @@ pub const SECRET_SERVICE: &str = "glasslet";
 /// account's first key after the move, GOOGLE-ACCOUNTS-DESIGN §4.2).
 pub const SECRET_KEY: &str = "google-drive";
 
-/// Google Tasks (Todo's mirror). Every Drive sign-in asks for it, so one
-/// consent (from Todo, Memo, Settings or the CLI) covers the whole Suite;
-/// a person who unticks it just keeps the mirror off.
+/// Google Tasks (Todo's mirror). Only Todo asks for it (its Drive sign-in
+/// and its Google Tasks switch): it is a sensitive scope, so a sign-in from
+/// another app that asked for it showed Google's "unverified app" page. An
+/// account that granted it once keeps it (its saved scopes are asked again).
 pub const SCOPE_TASKS: &str = "https://www.googleapis.com/auth/tasks";
 /// Google Calendar's scopes start so (Day's own are narrower ones).
 pub const SCOPE_CALENDAR: &str = "https://www.googleapis.com/auth/calendar";
 /// Who signed in (GOOGLE-ACCOUNTS-DESIGN §3.1): asked with every sign-in.
 pub const SCOPES_WHO: [&str; 2] = ["openid", "email"];
 
-/// The scopes a Drive sign-in asks for: Drive's app folder and Tasks, the
-/// ones granted before, and what the app adds (each once).
+/// The scopes a Drive sign-in asks for: Drive's app folder, the ones
+/// granted before, and what the app adds (each once).
 pub fn wanted_scopes(saved: &[String], extra: &[&str]) -> Vec<String> {
-    let mut scopes: Vec<String> = vec![SCOPE_APPDATA.to_string(), SCOPE_TASKS.to_string()];
+    let mut scopes: Vec<String> = vec![SCOPE_APPDATA.to_string()];
     add_scopes(&mut scopes, saved.iter().map(String::as_str).chain(extra.iter().copied()));
     scopes
 }
@@ -840,7 +841,7 @@ mod scope_tests {
 
     #[test]
     fn every_sign_in_asks_for_drive_and_tasks_once() {
-        assert_eq!(wanted_scopes(&[], &[]), [SCOPE_APPDATA, SCOPE_TASKS]);
+        assert_eq!(wanted_scopes(&[], &[]), [SCOPE_APPDATA], "no sensitive scope unless an app adds it");
         assert_eq!(wanted_scopes(&[SCOPE_TASKS.into(), "x".into()], &[SCOPE_TASKS, "y"]), [SCOPE_APPDATA, SCOPE_TASKS, "x", "y"]);
     }
 }
@@ -1024,9 +1025,10 @@ mod tests {
         assert!(acc.has("cal") && c.account(&n).is_some_and(|x| x.has("cal")));
         // Scopes asked for A: Drive's, A's (calendar included), who.
         let s = scopes_for(&c, &For::Account(a.id.clone()), &[]);
-        for x in [SCOPE_APPDATA, SCOPE_TASKS, "cal", "openid", "email"] {
+        for x in [SCOPE_APPDATA, "cal", "openid", "email"] {
             assert!(s.iter().any(|y| y == x), "{x} in {s:?}");
         }
+        assert!(!s.iter().any(|y| y == SCOPE_TASKS), "Tasks only when Todo asks or A granted it: {s:?}");
         assert!(!scopes_for(&c, &For::New, &["cal"]).iter().any(|y| y == SCOPE_APPDATA), "a new account asks only for its use");
         // Signing A in again: one key with everything, the Day key gone.
         record(&p, &v, &For::Account(a.id.clone()), &came("a@x.com", "ra2", &[SCOPE_APPDATA, "cal"])).unwrap();

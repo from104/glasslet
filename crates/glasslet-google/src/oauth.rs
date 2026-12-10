@@ -286,9 +286,9 @@ pub fn sign_in_asking(t: &dyn Transport, c: &Client, scopes: &str, ask: &Ask, op
         let q = path.split_once('?').map(|x| x.1).unwrap_or("");
         let get = |k: &str| q.split('&').find_map(|p| p.strip_prefix(&format!("{k}="))).map(unpct);
         let ok = get("state").as_deref() == Some(state.as_str()) && get("code").is_some();
-        let app = &ask.app;
-        let page = if ok { format!("{app} is signed in. You can close this tab.") } else { format!("{app}: sign-in did not finish. You can close this tab.") };
-        let _ = s.write_all(format!("HTTP/1.1 200 OK\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{page}", page.len()).as_bytes());
+        let accept = req.lines().find_map(|l| l.split_once(':').filter(|(k, _)| k.eq_ignore_ascii_case("accept-language")).map(|(_, v)| v.trim().to_string())).unwrap_or_default();
+        let page = crate::page::html(&ask.app, ok, crate::page::Style::now(&accept));
+        let _ = s.write_all(crate::page::response(&page).as_bytes());
         if let Some(err) = get("error").filter(|_| get("state").as_deref() == Some(state.as_str())) {
             return Err(NetError::Auth(err));
         }
@@ -389,5 +389,44 @@ mod tests {
         assert!(again.contains("login_hint=a%40x.com"), "{again}");
         let add = auth_url(&c, "r", "x", "ch", "st", &Ask { choose: true, ..Ask::default() });
         assert!(add.contains("prompt=consent%20select_account") || add.contains("prompt=consent+select_account"), "{add}");
+    }
+
+    struct TokenAnswer;
+    impl Transport for TokenAnswer {
+        fn send(&self, _: &str, _: &str, _: &[(String, String)], _: Option<&str>) -> Result<crate::http::Resp, NetError> {
+            Ok(crate::http::Resp { status: 200, headers: Default::default(), body: r#"{"access_token":"a","refresh_token":"r","expires_in":3599}"#.into() })
+        }
+    }
+
+    #[test]
+    fn the_browser_gets_the_glass_page_in_its_language() {
+        let c = Client { id: "cid".into(), secret: "s".into(), auth_uri: "https://a".into(), token_uri: "https://t".into() };
+        let got = std::sync::Arc::new(std::sync::Mutex::new(String::new()));
+        let g = got.clone();
+        // The "browser": comes back to the loopback with the code, asking for Korean.
+        let open = move |url: &str| {
+            let q = url.split_once('?').unwrap().1;
+            let get = |k: &str| q.split('&').find_map(|p| p.strip_prefix(&format!("{k}="))).map(unpct).unwrap();
+            let (redirect, state) = (get("redirect_uri"), get("state"));
+            let g = g.clone();
+            std::thread::spawn(move || {
+                let mut s = std::net::TcpStream::connect(redirect.trim_start_matches("http://")).unwrap();
+                s.write_all(format!("GET /?state={state}&code=c HTTP/1.1\r\nHost: x\r\nAccept-Language: ko-KR,ko;q=0.9\r\n\r\n").as_bytes()).unwrap();
+                let mut out = String::new();
+                s.read_to_string(&mut out).unwrap();
+                *g.lock().unwrap() = out;
+            });
+        };
+        let t = sign_in_asking(&TokenAnswer, &c, "x", &Ask { app: "Glasslet".into(), ..Ask::default() }, &open, || 0, &std::sync::atomic::AtomicBool::new(false)).unwrap();
+        assert_eq!(t.refresh, "r");
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        while got.lock().unwrap().is_empty() && std::time::Instant::now() < deadline {
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        let r = got.lock().unwrap().clone();
+        let (head, body) = r.split_once("\r\n\r\n").unwrap();
+        assert!(head.contains("Content-Type: text/html; charset=utf-8") && head.contains("default-src 'none'"), "{head}");
+        assert!(head.contains(&format!("Content-Length: {}\r\n", body.len())), "{head}");
+        assert!(body.contains("lang=\"ko\"") && body.contains("로그인했어요"));
     }
 }

@@ -531,7 +531,7 @@ pub fn refresh_settings(app: &Shared) {
 
 pub fn setting(app: &Shared, id: &str) {
     if glasslet_settings_sync::panel::is_account_row(id) {
-        let cx = glasslet_settings_sync::panel::Ctx { open: crate::platform::open_url, after: glasslet_settings_sync::panel::settings_on, auth_lost: false };
+        let cx = glasslet_settings_sync::panel::Ctx { open: crate::platform::open_url, after: glasslet_settings_sync::panel::settings_on, auth_lost: false, extra: &[] };
         app.borrow_mut().settings_sync.press(id, glasslet_shell::time::now_ms(), &cx);
         return refresh_settings(app);
     }
@@ -546,7 +546,7 @@ pub fn setting(app: &Shared, id: &str) {
             if key == "sync-now" {
                 a.settings_sync.soon();
             } else {
-                let cx = glasslet_settings_sync::panel::Ctx { open: crate::platform::open_url, after: glasslet_settings_sync::panel::settings_on, auth_lost: false };
+                let cx = glasslet_settings_sync::panel::Ctx { open: crate::platform::open_url, after: glasslet_settings_sync::panel::settings_on, auth_lost: false, extra: &[] };
                 a.settings_sync.press(key, glasslet_shell::time::now_ms(), &cx);
             }
         }
@@ -599,6 +599,7 @@ pub fn setting(app: &Shared, id: &str) {
                 s.motion = !s.motion;
                 let m = s.motion;
                 a.ui.set_motion(m);
+                glasslet_shell::shown::set_animations(m);
             }
             "open-data" => {
                 let dir = a.paths.reminders.clone();

@@ -27,6 +27,7 @@ pub fn set_lang(code: &str) -> &'static str {
     let code = if code.is_empty() { glasslet_memo_core::i18n::system_lang() } else { code };
     let ko = code.starts_with("ko");
     KO.store(ko, Ordering::Relaxed);
+    glasslet_shell::shown::set_lang(if ko { "ko" } else { "en" });
     if ko { "ko" } else { "en" }
 }
 

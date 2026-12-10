@@ -14,6 +14,23 @@
 - `oauth::load_client`: 사람이 준 클라이언트 파일이 있으면 그것(자기 프로젝트를 쓰고 싶은 사람), 없으면 내장 클라이언트. `oauth::has_client`가 둘 다 본다.
 - 앱(Memo·Todo·Day)과 `glasslet-cli … sync google`은 내장 클라이언트가 있으면 Downloads에서 파일을 찾지 않고 바로 브라우저를 연다. `--client FILE`은 계속 덮어쓰기용으로 남는다.
 
+## 로그인 뒤 브라우저 페이지
+
+Google이 루프백(`http://127.0.0.1:<port>`)으로 돌려보내면 앱이 HTML 한 장으로 답한다 (`crates/glasslet-google/src/page.rs`, `page.html`).
+
+- Suite 유리 카드 + 여섯 tint의 빛 반점. 성공은 체크(초록), 실패는 X(azalea).
+- 언어·밝기·움직임은 앱이 지금 쓰는 값을 따른다: 앱이 `glasslet_shell::shown`에 적어 둔다 (언어는 각 앱의 언어 적용 지점, 앱 설정 "애니메이션"은 `set_motion` 옆, 밝기·데스크톱의 움직임 줄이기는 `look.rs`). 앱이 적지 않았으면(CLI) 브라우저가 정한다: `Accept-Language`, `prefers-color-scheme`, `prefers-reduced-motion`.
+- 움직임(UX-GUIDELINES §9 토큰 길이): 카드가 280ms에 떠오르고(calm), 표시가 150ms에 나타나 220ms에 그려진다. 반복하는 움직임은 없다. 데스크톱 움직임 줄이기는 페이드만 남기고, 앱의 "애니메이션" 끔은 모두 멈춘다.
+- 성공 문구는 "나머지는 앱이 마무리"라고만 한다: 페이지를 보낸 뒤에 토큰 교환이 이어지므로, 거기서 실패하면 앱이 오류를 보여 준다.
+- 스크립트·외부 파일 없음. `Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'`, `Cache-Control: no-store`. 앱 이름은 HTML 이스케이프.
+
+## 요청하는 범위 (2026-12-10)
+
+- 모든 Drive 로그인: `drive.appdata` + `openid` `email` + 그 계정이 전에 받은 범위.
+- **Tasks(`tasks`)는 Todo만 요청한다**: Todo의 Drive 로그인(`panel::Ctx.extra`)과 Google Tasks 스위치. 민감 범위라서 다른 앱의 로그인에 끼면 미인증 앱 경고 화면이 떴다 (기현님 결정: 인증 신청 대신 이렇게).
+- Day는 `calendar.events` + `calendar.calendarlist.readonly`(민감)를 따로 요청한다 → Day 로그인에는 경고가 계속 뜬다.
+- 추측(실계정 미확인): `drive.appdata`만 요청하면 경고가 뜨지 않는다. `include_granted_scopes=true`라서 전에 tasks·calendar를 허락한 계정은 그 범위가 다시 붙어 경고가 뜰 수 있다.
+
 ## 비밀값에 대해
 
 Google은 설치형(데스크톱) 앱의 client secret을 비밀로 취급하지 않는다(실행파일에서 꺼낼 수 있음을 전제). 보안은 루프백 리디렉트 + PKCE(S256) + state가 맡는다. 그래도 저장소·로그·채팅에는 남기지 않는다.

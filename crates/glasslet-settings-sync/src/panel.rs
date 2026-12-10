@@ -55,6 +55,11 @@ pub struct Ctx {
     /// The app's own sync lost the sign-in (Memo's, Todo's): the Drive
     /// account's row offers signing in again.
     pub auth_lost: bool,
+    /// Scopes the app adds to a Drive sign-in: Todo's Google Tasks, so its
+    /// sign-in also turns the mirror on. Only Todo asks for Tasks, so a
+    /// sign-in from another app asks for no sensitive scope (Google shows
+    /// no "unverified app" page for it; docs/GOOGLE-SIGN-IN.md).
+    pub extra: &'static [&'static str],
 }
 
 /// Turns the settings part on (Calc's, Clock's and Day's `after`).
@@ -333,8 +338,9 @@ impl Panel {
         let stop = cancel.clone();
         let (open, sign_in) = (cx.open, self.sign_in);
         let first = who == For::Drive && self.config.drive.is_empty();
+        let extra: &'static [&'static str] = if who == For::Drive { cx.extra } else { &[] };
         std::thread::spawn(move || {
-            let r = sign_in(&p, client.as_deref(), &who, &[], &|u: &str| open(u), &stop);
+            let r = sign_in(&p, client.as_deref(), &who, extra, &|u: &str| open(u), &stop);
             let made = first && r.as_ref().is_ok_and(|s| s.drive);
             if made {
                 after(&p);
@@ -356,8 +362,9 @@ impl Panel {
         let cancel = Arc::new(AtomicBool::new(false));
         let stop = cancel.clone();
         let (open, sign_in, after) = (cx.open, self.sign_in, cx.after);
+        let scopes: Vec<&'static str> = std::iter::once(SCOPE_APPDATA).chain(cx.extra.iter().copied()).collect();
         std::thread::spawn(move || {
-            let r = sign_in(&p, client.as_deref(), &For::Account(acc.clone()), &[SCOPE_APPDATA], &|u: &str| open(u), &stop).and_then(|s| {
+            let r = sign_in(&p, client.as_deref(), &For::Account(acc.clone()), &scopes, &|u: &str| open(u), &stop).and_then(|s| {
                 if s.other {
                     return Err(format!("{} signed in, not {email}", s.email));
                 }
@@ -851,7 +858,7 @@ mod tests {
     }
 
     fn cx() -> Ctx {
-        Ctx { open: |_| {}, after: settings_on, auth_lost: false }
+        Ctx { open: |_| {}, after: settings_on, auth_lost: false, extra: &[] }
     }
 
     fn settle(p: &mut Panel) {
@@ -871,6 +878,29 @@ mod tests {
 
     fn ids(rows: &[Row]) -> Vec<String> {
         rows.iter().map(|r| r.id.clone()).collect()
+    }
+
+    static ASKED: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
+
+    fn fake_in_asking(p: &Paths, c: Option<&str>, who: &For, x: &[&str], o: &dyn Fn(&str), s: &AtomicBool) -> Result<Signed, String> {
+        *ASKED.lock().unwrap() = x.iter().map(|x| x.to_string()).collect();
+        fake_in(p, c, who, x, o, s)
+    }
+
+    #[test]
+    fn only_the_app_that_adds_a_scope_asks_for_it() {
+        let p = scratch("extra");
+        if !has_client(&p) {
+            return;
+        }
+        let mut a = Panel::with_fakes(Some(p.clone()), fake_in_asking, fake_remove);
+        assert_eq!(a.start_sign_in(&cx(), settings_on), Pressed::Started);
+        settle(&mut a);
+        assert!(ASKED.lock().unwrap().is_empty(), "Memo, Calc, Clock, Day add nothing");
+        let todo = Ctx { extra: &["tasks"], ..cx() };
+        assert_eq!(a.start_sign_in(&todo, settings_on), Pressed::Started);
+        settle(&mut a);
+        assert_eq!(*ASKED.lock().unwrap(), ["tasks"], "Todo's Drive sign-in adds Google Tasks");
     }
 
     #[test]

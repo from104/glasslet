@@ -172,6 +172,7 @@ pub fn setting(app: &Shared, id: &str) {
             "motion" => {
                 a.settings.motion = !a.settings.motion;
                 a.ui.set_motion(a.settings.motion);
+                glasslet_shell::shown::set_animations(a.settings.motion);
             }
             "linger" => a.settings.no_linger = !a.settings.no_linger,
             "newpos" => a.settings.new_bottom = next(i32::from(a.settings.new_bottom), 2) == 1,

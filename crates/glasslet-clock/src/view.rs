@@ -47,6 +47,7 @@ pub fn setup(app: &Shared) {
     a.ui.set_tint_pick(glasslet_shell::tint::index(&a.settings.tint).unwrap_or(4) as i32);
     a.ui.set_glass_alpha(a.settings.alpha);
     a.ui.set_motion(a.settings.motion);
+    glasslet_shell::shown::set_animations(a.settings.motion);
     a.ui.set_on_top(a.settings.on_top);
     a.ui.set_h24(a.settings.h24);
     a.ui.set_numbers(i32::from(a.settings.numbers));

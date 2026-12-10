@@ -737,7 +737,7 @@ pub fn confirmed(app: &Shared, c: &str) -> bool {
 /// What a shared row needs from Todo: signing in from Todo turns the
 /// tasks on, and the Google Tasks mirror when Tasks access was granted (S-b).
 pub fn ctx(app: &Shared) -> glasslet_settings_sync::panel::Ctx {
-    glasslet_settings_sync::panel::Ctx { open: crate::platform::open_url, after: tasks_on, auth_lost: app.borrow().sync.auth }
+    glasslet_settings_sync::panel::Ctx { open: crate::platform::open_url, after: tasks_on, auth_lost: app.borrow().sync.auth, extra: &[glasslet_todo_sync::gtasks::SCOPE] }
 }
 
 fn tasks_on(p: &Paths) {

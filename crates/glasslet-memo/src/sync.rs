@@ -348,7 +348,7 @@ fn finished(app: &Shared, m: Msg) {
 pub fn ctx(app: &Shared) -> glasslet_settings_sync::panel::Ctx {
     // A phone keeps memos on the phone (기현님 2026-12-04): its own part is the settings.
     let after = if crate::platform::MOBILE { glasslet_settings_sync::panel::settings_on } else { memos_on };
-    glasslet_settings_sync::panel::Ctx { open: crate::platform::open_url, after, auth_lost: app.borrow().sync.auth }
+    glasslet_settings_sync::panel::Ctx { open: crate::platform::open_url, after, auth_lost: app.borrow().sync.auth, extra: &[] }
 }
 
 fn memos_on(p: &glasslet_memo_sync::glasslet_drive::Paths) {

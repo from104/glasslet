@@ -44,6 +44,7 @@ const GNOME_KEY: &str = "enable-animations";
 static REDUCE: AtomicU32 = AtomicU32::new(0);
 
 fn store_reduce(on: bool) -> bool {
+    crate::shown::set_reduce_motion(on);
     REDUCE.swap(on as u32, Ordering::SeqCst) != on as u32
 }
 
@@ -120,6 +121,7 @@ fn store(mode: Option<i32>, light: Option<bool>) -> bool {
     let old = STATE.load(Ordering::SeqCst);
     let m = mode.map_or(old & 3, |m| m.clamp(0, 2) as u32);
     let l = light.map_or(old & 4, |l| if l { 4 } else { 0 });
+    crate::shown::set_light(m == LIGHT as u32 || (m == AUTO as u32 && l != 0));
     STATE.swap(m | l, Ordering::SeqCst) != m | l
 }
 

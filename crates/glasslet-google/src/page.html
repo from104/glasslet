@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html lang="{{LANG}}" class="{{THEME}} {{MOTION}} {{KIND}}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="{{SCHEME}}">
+<title>{{TITLE}}</title>
+<style>
+:root {
+  --bg: #121018; --ink: 255, 255, 255; --text: #ffffff; --soft: rgba(255, 255, 255, .72); --faint: rgba(255, 255, 255, .5);
+  --edge: rgba(255, 255, 255, .24); --glass-a: .13; --glass-b: .04; --shade: rgba(0, 0, 0, .45);
+  --ok: #66bb6a; --fail: #f48fb1; --spot: .55;
+}
+@media (prefers-color-scheme: light) {
+  html.auto { --bg: #eceef5; --ink: 27, 21, 48; --text: #1b1530; --soft: rgba(27, 21, 48, .74); --faint: rgba(27, 21, 48, .52);
+    --edge: rgba(27, 21, 48, .18); --glass-a: .5; --glass-b: .28; --shade: rgba(60, 50, 110, .18); --ok: #2e7d32; --fail: #ad1457; --spot: .38; }
+}
+html.light { --bg: #eceef5; --ink: 27, 21, 48; --text: #1b1530; --soft: rgba(27, 21, 48, .74); --faint: rgba(27, 21, 48, .52);
+  --edge: rgba(27, 21, 48, .18); --glass-a: .5; --glass-b: .28; --shade: rgba(60, 50, 110, .18); --ok: #2e7d32; --fail: #ad1457; --spot: .38; }
+html.light .card, html.auto .card { --hi: 255, 255, 255; }
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; }
+body {
+  background: var(--bg); color: var(--text); overflow: hidden;
+  font: 16px/1.55 system-ui, -apple-system, "Segoe UI", "Pretendard", "Noto Sans KR", "Malgun Gothic", sans-serif;
+  display: grid; place-items: center; -webkit-font-smoothing: antialiased;
+}
+/* The Suite's tints, as light spots behind the glass. */
+.spot { position: fixed; border-radius: 50%; opacity: var(--spot); pointer-events: none; }
+.s1 { width: 62vmax; height: 62vmax; left: -18vmax; top: -22vmax; background: radial-gradient(closest-side, #2196f3, transparent); }
+.s2 { width: 52vmax; height: 52vmax; right: -16vmax; top: -10vmax; background: radial-gradient(closest-side, #ab47bc, transparent); }
+.s3 { width: 56vmax; height: 56vmax; right: -14vmax; bottom: -26vmax; background: radial-gradient(closest-side, #e91e63, transparent); }
+.s4 { width: 46vmax; height: 46vmax; left: -12vmax; bottom: -20vmax; background: radial-gradient(closest-side, #43a047, transparent); }
+.s5 { width: 30vmax; height: 30vmax; left: 38vw; top: 58vh; background: radial-gradient(closest-side, #ffb74d, transparent); }
+.fail .s1 { background: radial-gradient(closest-side, #e91e63, transparent); }
+.fail .s4 { background: radial-gradient(closest-side, #ffb74d, transparent); }
+.card {
+  --hi: 255, 255, 255;
+  position: relative; width: min(440px, calc(100vw - 40px)); padding: 44px 40px 30px; border-radius: 28px; text-align: center;
+  background: linear-gradient(160deg, rgba(var(--ink), var(--glass-a)), rgba(var(--ink), var(--glass-b)));
+  border: 1px solid var(--edge);
+  box-shadow: 0 24px 64px var(--shade), inset 0 1px 0 rgba(var(--hi), .22);
+  -webkit-backdrop-filter: blur(28px) saturate(140%); backdrop-filter: blur(28px) saturate(140%);
+}
+html.light .card { background: linear-gradient(160deg, rgba(255, 255, 255, .72), rgba(255, 255, 255, .42)); }
+@media (prefers-color-scheme: light) { html.auto .card { background: linear-gradient(160deg, rgba(255, 255, 255, .72), rgba(255, 255, 255, .42)); } }
+/* A light spot on the glass itself. */
+.card::before {
+  content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none;
+  background: radial-gradient(120% 70% at 20% 0%, rgba(var(--hi), .16), transparent 60%);
+}
+.brand { font-size: 13px; letter-spacing: .22em; text-transform: uppercase; color: var(--faint); margin-bottom: 26px; }
+.mark { width: 76px; height: 76px; margin: 0 auto 22px; color: var(--ok); }
+.fail .mark { color: var(--fail); }
+.mark circle { fill: currentColor; fill-opacity: .14; stroke: currentColor; stroke-opacity: .55; stroke-width: 1.5; }
+.mark path { fill: none; stroke: currentColor; stroke-width: 5; stroke-linecap: round; stroke-linejoin: round; stroke-dasharray: 60; stroke-dashoffset: 0; }
+h1 { margin: 0 0 10px; font-size: 25px; font-weight: 650; letter-spacing: -.01em; }
+p { margin: 0; color: var(--soft); text-wrap: balance; }
+html[lang="ko"] body { word-break: keep-all; }
+.foot { margin-top: 30px; padding-top: 16px; border-top: 1px solid var(--edge); font-size: 12.5px; color: var(--faint); }
+/* Motion (UX-GUIDELINES §9, the Motion tokens): the card arrives (calm,
+   280ms), the mark pops (pop, 150ms) and draws itself (move, 220ms); all
+   decelerate. Less motion keeps the fades and drops the moves; the app's
+   "Animation" off stops all of it. Nothing loops. */
+@keyframes arrive { from { opacity: 0; transform: translateY(8px); } }
+@keyframes pop { from { opacity: 0; transform: scale(.86); } }
+@keyframes fade { from { opacity: 0; } }
+@keyframes draw { from { stroke-dashoffset: 60; } }
+.card { animation: arrive .28s cubic-bezier(.2, .8, .2, 1) both; }
+.mark { animation: pop .15s cubic-bezier(.2, .8, .2, 1) .1s both; }
+.mark path { animation: draw .22s cubic-bezier(.2, .8, .2, 1) .2s both; }
+html.reduce .card { animation-name: fade; }
+html.reduce .mark { animation-name: fade; }
+@media (prefers-reduced-motion: reduce) { html.motion-auto .card, html.motion-auto .mark { animation-name: fade; } }
+html.still *, html.still *::before { animation: none !important; }
+</style>
+</head>
+<body>
+<div class="spot s1"></div><div class="spot s2"></div><div class="spot s3"></div><div class="spot s4"></div><div class="spot s5"></div>
+<main class="card" role="status">
+  <div class="brand">{{APP}}</div>
+  <svg class="mark" viewBox="0 0 76 76" aria-hidden="true"><circle cx="38" cy="38" r="36"/><path d="{{PATH}}"/></svg>
+  <h1>{{HEAD}}</h1>
+  <p>{{BODY}}</p>
+  <div class="foot">{{FOOT}}</div>
+</main>
+</body>
+</html>

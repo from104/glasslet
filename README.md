@@ -73,6 +73,8 @@ flatpak install --user GlassletSuite-0.4.0-x86_64.flatpak
 sudo snap install --dangerous glasslet_0.4.0_amd64.snap   # commands: glasslet.calc, glasslet.memo …
 ```
 
+Install the Flatpak once, either `--user` or system-wide. With both, Flatpak runs the `--user` copy and its menu entries win, so an older copy there hides a newer system one; `flatpak list --app` shows both, and `flatpak uninstall --user io.github.from104.glasslet` removes the user copy (your notes and settings stay).
+
 Calc, Memo, Clock, Day and Todo also build for Android, each as its own app ([MOBILE-BUILD.md](docs/MOBILE-BUILD.md)). The release has no APK yet, and they are not in a store.
 
 The packages are not signed. On Windows, SmartScreen warns about an unknown publisher the first time: choose *More info*, then *Run anyway*.

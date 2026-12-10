@@ -73,6 +73,8 @@ flatpak install --user GlassletSuite-0.4.0-x86_64.flatpak
 sudo snap install --dangerous glasslet_0.4.0_amd64.snap   # 명령: glasslet.calc, glasslet.memo …
 ```
 
+Flatpak은 `--user`나 시스템 중 한 곳에만 까세요. 둘 다 있으면 Flatpak은 `--user` 쪽을 실행하고 메뉴 아이콘도 그쪽이 이겨서, 거기 남은 옛 판이 새로 깐 시스템 판을 가려요. `flatpak list --app`으로 둘 다 보이면 `flatpak uninstall --user io.github.from104.glasslet`로 사용자 쪽을 지우세요(메모와 설정은 남아요).
+
 Calc, Memo, Clock, Day, Todo는 Android에서도 앱 하나씩으로 빌드돼요([MOBILE-BUILD.md](docs/MOBILE-BUILD.md)). 릴리스에 APK는 아직 없고 스토어에도 없어요.
 
 패키지에는 서명이 없어요. Windows에서는 처음에 SmartScreen이 '알 수 없는 게시자' 경고를 띄워요. *추가 정보*를 누른 뒤 *실행*을 고르세요.

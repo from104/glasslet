@@ -124,6 +124,8 @@ glasslet-cli memo sync                 # 지금 동기화 (--json, --allow-delet
 glasslet-cli memo sync status          # 방식, 계정, 마지막 동기화, 추적 수, 마지막 오류
 glasslet-cli memo sync google [client.json]   # 브라우저 로그인 (클라이언트 파일은 처음 한 번)
 glasslet-cli memo sync off             # 드라이브 동기화 끔, 키체인 토큰 지움(드라이브 데이터는 그대로)
+glasslet-cli memo board list           # 보드와 그 메모 수 (--json)
+glasslet-cli memo board delete 보드 [--yes]   # 보드와 메모를 휴지통으로(메모가 있으면 --yes가 있어야 한다. 없으면 종료 코드 3)
 glasslet-cli memo sync folder PATH     # 데이터 폴더를 PATH로 옮김(§8)
 ```
 종료 코드: 0 성공, 1 오류, 2 안전 장치로 멈춤.

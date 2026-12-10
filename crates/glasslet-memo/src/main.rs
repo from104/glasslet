@@ -2408,6 +2408,8 @@ fn help_text() -> String {
         "",
         t("A memo is a plain .md file, a board is a folder: open them with any editor."),
         "",
+        t("To delete a board, use its menu: a right press on the bare board or on its name in the list (a long press on a phone). Its memos go to the trash."),
+        "",
         t("Keys in a memo"),
         "",
     ]

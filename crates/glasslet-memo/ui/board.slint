@@ -121,8 +121,9 @@ export component BoardWindow inherits Window {
     // The same toasts as the list (a card deleted here gets its Undo here).
     in property <[Toast]> toasts;
     callback toast-action(int, string);
-    // A menu of this board is open (its own window, MenuWindow: the board's
-    // memos lie over the board, so a menu drawn in it would be under them).
+    // A menu of this board is open (its own window, MenuWindow, from when
+    // the board's memos were windows over it; now they are frames inside it,
+    // under anything drawn later here, such as the yes/no question below).
     in property <bool> menu-open;
     // A yes/no question over the board (deleting it): as the list's.
     in property <string> confirm-id;

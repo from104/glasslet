@@ -239,3 +239,4 @@ Moved the board “{}” and {} memos to the trash	“{}” 보드와 메모 {}�
 Restored the board “{}”	“{}” 보드를 되살렸습니다
 Could not restore the board.	보드를 되살리지 못했습니다.
 Restored the board “{}” with {} of {} memos (the others left the trash)	“{}” 보드를 되살렸습니다. 메모 {}장이 돌아왔습니다(모두 {}장 중 나머지는 휴지통에 없습니다)
+To delete a board, use its menu: a right press on the bare board or on its name in the list (a long press on a phone). Its memos go to the trash.	보드를 지우려면 보드 메뉴를 쓰십시오. 빈 보드 자리나 목록의 보드 이름을 오른쪽 클릭하면 열립니다(휴대폰은 길게 누르기). 보드의 메모는 휴지통으로 갑니다.

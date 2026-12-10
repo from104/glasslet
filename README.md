@@ -21,11 +21,11 @@ Glasslet is a family of native programs written in Rust with a [Slint](https://s
 | App | Binary | What it is | Status |
 |---|---|---|---|
 | [Glasslet Calc](crates/glasslet-calc/README.md) | `glasslet-calc` | The successor of [QCalc](https://github.com/from104/qcalc): five calculators (basic, unit, currency, radix, formula) with 64-digit precision and a history | Works, QCalc 0.13.7 parity |
-| [Glasslet Memo](crates/glasslet-memo/README.md) | `glasslet-memo` | Glass sticky notes on the desktop, kept as md files, with a list, boards and a trash | First version, in 0.3.0 |
-| [glasslet-cli](crates/glasslet-cli/README.md) | `glasslet-cli` | One command-line tool for scripts, a subcommand per app | `calc`, `clock`, `day` and `todo` work; `memo` has `sync` only so far |
+| [Glasslet Memo](crates/glasslet-memo/README.md) | `glasslet-memo` | Glass sticky notes on the desktop, kept as md files, with a list, boards, shares in and out, and a trash | First version, in 0.3.0 |
+| [glasslet-cli](crates/glasslet-cli/README.md) | `glasslet-cli` | One command-line tool for scripts, a subcommand per app | `calc`, `clock`, `day` and `todo` work; `memo` has `sync` and `board` so far |
 | [Glasslet Clock](crates/glasslet-clock/README.md) | `glasslet-clock` | A glass analog clock in the tray: alarms (also lunar dates), timers and stopwatches | First version, in 0.3.0 |
-| Glasslet Day | `glasslet-day` | A calendar with Google Calendar's keys and mouse: day, 4-day, week, month and agenda views, lunar dates, two-way sync with Google Calendar or CalDAV | First version, in 0.4.0 ([DAY-DESIGN.md](docs/DAY-DESIGN.md)) |
-| Glasslet Todo | `glasslet-todo` | A to-do list with Google Tasks' keys and mouse: lists, subtasks, due dates, two-way sync with Google Tasks | First version, in 0.4.0 ([TODO-DESIGN.md](docs/TODO-DESIGN.md)) |
+| [Glasslet Day](crates/glasslet-day/README.md) | `glasslet-day` | A calendar with Google Calendar's keys and mouse: day, 4-day, week, month and agenda views, lunar dates, two-way sync with Google Calendar or CalDAV | First version, in 0.4.0 |
+| [Glasslet Todo](crates/glasslet-todo/README.md) | `glasslet-todo` | A to-do list with Google Tasks' keys and mouse: lists, subtasks, due dates, two-way sync with Google Tasks | First version, in 0.4.0 |
 
 ## Build and run
 
@@ -57,8 +57,10 @@ See [DEVELOP.md](DEVELOP.md) for the code layout, the rules and how to test on a
 |---|---|---|---|
 | Settings (each app in its own folder: `calc/`, `memo/`, …) | `~/.config/glasslet/` | `%APPDATA%\glasslet\` | `~/Library/Application Support/glasslet/` |
 | Memo's notes (md files) | `~/.local/share/glasslet/memo/` | `%APPDATA%\glasslet\memo\` | `~/Library/Application Support/glasslet/memo/` |
+| Day's events (.ics files) and Todo's tasks | `~/.local/share/glasslet/day/`, `…/todo/` | `%APPDATA%\glasslet\day\`, `…\todo\` | `~/Library/Application Support/glasslet/day/`, `…/todo/` |
+| Error logs (`<app>.log`) | `~/.local/state/glasslet/logs/` | `%LOCALAPPDATA%\glasslet\logs\` | `~/Library/Logs/glasslet/` |
 
-`GLASSLET_CONFIG_DIR` moves the settings folder, and `GLASSLET_MEMO_DIR` or Memo's settings move the notes.
+`GLASSLET_CONFIG_DIR` moves the settings folder; `GLASSLET_MEMO_DIR`, `GLASSLET_DAY_DIR` and `GLASSLET_TODO_DIR` (or each app's settings) move that app's data. Google sign-ins and CalDAV passwords are in the system keychain, never in these folders.
 
 ## Packages
 
@@ -71,7 +73,7 @@ flatpak install --user GlassletSuite-0.4.0-x86_64.flatpak
 sudo snap install --dangerous glasslet_0.4.0_amd64.snap   # commands: glasslet.calc, glasslet.memo …
 ```
 
-Calc, Memo and Clock also build for Android, each as its own app ([MOBILE-BUILD.md](docs/MOBILE-BUILD.md)); they are not in a store yet.
+Calc, Memo, Clock, Day and Todo also build for Android, each as its own app ([MOBILE-BUILD.md](docs/MOBILE-BUILD.md)). The release has no APK yet, and they are not in a store.
 
 The packages are not signed. On Windows, SmartScreen warns about an unknown publisher the first time: choose *More info*, then *Run anyway*.
 

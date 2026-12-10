@@ -65,7 +65,7 @@ glasslet-cli todo sync                              # 구글 태스크와 지금
 
 ## memo
 
-`glasslet-cli memo sync [now|status|google|off|folder PATH]`로 Memo의 Drive 동기화를 스크립트에서 돌려요.
+`glasslet-cli memo sync [now|status|google|off|folder PATH]`로 Memo의 Drive 동기화를 스크립트에서 돌려요. `glasslet-cli memo board list`는 보드마다 메모가 몇 개인지 보여 주고 `glasslet-cli memo board delete 보드`는 보드를 휴지통으로 옮겨요. 메모가 든 보드는 `--yes`를 붙여야 하고 없으면 무엇이 들었는지 말하고 3으로 끝나요.
 
 ## 모든 하위 명령에 공통
 

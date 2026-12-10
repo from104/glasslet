@@ -25,7 +25,7 @@
     <binary>glasslet-memo</binary>
   </provides>
   <releases>
-    <release version="0.4.0" date="2026-12-08"/>
+    <release version="0.4.0" date="2026-12-10"/>
     <release version="0.3.0" date="2026-12-02"/>
   </releases>
 </component>

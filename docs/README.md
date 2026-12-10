@@ -10,7 +10,7 @@ Design notes, plans and reviews for the [Glasslet Suite](../README.md). Most are
 |---|---|---|
 | [PHILOSOPHY.md](PHILOSOPHY.md) | What the Suite stands for and the rules every app follows. Read this first | Rule |
 | [SUITE-PLAN.md](SUITE-PLAN.md) | The Suite: app names and ids, shared crates, config folders, `glasslet-cli`, the one `glasslet-suite` package, moving old users | Plan; the workspace split is done |
-| [PACKAGING-PLAN.md](PACKAGING-PLAN.md) | Packages for 0.3.0: one Suite package per format on GitHub releases (no stores), auto-update in the apps, MSI, deb, rpm, Snap, Flatpak; AppImage dropped | Plan, decided |
+| [PACKAGING-PLAN.md](PACKAGING-PLAN.md) | Packages since 0.3.0: one Suite package per format on GitHub releases (no stores), auto-update in the apps, MSI, deb, rpm, Snap, Flatpak; AppImage dropped | Plan, decided |
 | [UX-GUIDELINES.md](UX-GUIDELINES.md) | UX rules for every Suite app and why: pop-ups, pointer, keys and sticky keys, tints and light/dark, boards | Rule |
 | [UI-CHECKLIST.md](UI-CHECKLIST.md) | What every window, page and pop-up must have before it is called done | Rule |
 | [UI-AUDIT-2026-11-30.md](UI-AUDIT-2026-11-30.md) | Memo, Calc and the shared crates checked against the checklist | Audit; P1 and P2 fixed, then P3 polish |
@@ -18,6 +18,7 @@ Design notes, plans and reviews for the [Glasslet Suite](../README.md). Most are
 | [slint-research.md](slint-research.md) | Slint, glass and blur: what is possible | Research notes |
 | [WINDOW-SNAP.md](WINDOW-SNAP.md) | Every Suite window snaps to screen edges and to the other Suite windows, on move and resize | Built |
 | [QT-BACKEND.md](QT-BACKEND.md) | Linux on Slint's Qt backend, winit on Windows; what was checked | Built |
+| [WINDOWS-BUILD.md](WINDOWS-BUILD.md) | Building the Windows MSI on Linux and a Windows VM; what bit us | How-to |
 | [FONT-FALLBACK.md](FONT-FALLBACK.md) | Symbols that showed as boxes on Windows, and the fallback fix | Fixed; Windows render not checked by eye |
 | [ERROR-LOGS-DESIGN.md](ERROR-LOGS-DESIGN.md) | Where and how every app should keep an error log (all platforms), privacy rules, panic hook | First part built (2026-12-08) |
 | [TEST-REPORT-2026-12-06.md](TEST-REPORT-2026-12-06.md) | Every app on Linux, a Windows VM and the Android emulator: what passed, what was fixed | Report |
@@ -45,7 +46,8 @@ Calc's help and tips (`crates/glasslet-calc/docs/`) are compiled into the app.
 | Document | What | Status |
 |---|---|---|
 | [MEMO-DESIGN.md](MEMO-DESIGN.md) | Glasslet Memo: windows, list, boards, search, files | Design; first version built (Suite 0.3.0), some parts changed (memos are ids, live view, boards are small desktops) |
-| [MEMO-BOARD.md](MEMO-BOARD.md) | The board as a small desktop: its memos are real memo windows kept inside it | Built; since 0.4.0 the memos are frames in the board window ([MEMO-BOARD-FRAMES-PLAN.md](MEMO-BOARD-FRAMES-PLAN.md)) |
+| [MEMO-BOARD.md](MEMO-BOARD.md) | The board as a small desktop: its memos are kept inside it | Built; since 0.4.0 the memos are frames in the board window ([MEMO-BOARD-FRAMES-PLAN.md](MEMO-BOARD-FRAMES-PLAN.md)) |
+| [MEMO-SHARE-PLAN.md](MEMO-SHARE-PLAN.md) | Taking shares into Memo and sending memos out: Android, Linux, Windows | First step built (2026-12-10); later steps in ROADMAP |
 | [MEMO-BOARD-ONE-WINDOW.md](MEMO-BOARD-ONE-WINDOW.md) | How a board and its memos can be one window in the taskbar and Alt+Tab | Research |
 | [MEMO-BOARD-FRAMES-PLAN.md](MEMO-BOARD-FRAMES-PLAN.md) | Board memos as frames inside the board window, step by step | Done; Korean typing across frames not checked |
 | [STICKY-NOTES-ANALYSIS.md](STICKY-NOTES-ANALYSIS.md) | How Microsoft Sticky Notes behaves, as a reference | Analysis |
@@ -77,6 +79,7 @@ Clock's own page: [crates/glasslet-clock/README.md](../crates/glasslet-clock/REA
 | [MOBILE-DESIGN.md](MOBILE-DESIGN.md) | Five separate Android apps built from the desktop code | Design |
 | [MOBILE-BUILD.md](MOBILE-BUILD.md) | How to build them and what bit us on the way | How-to |
 | [MOBILE-CALC.md](MOBILE-CALC.md), [MOBILE-MEMO.md](MOBILE-MEMO.md), [MOBILE-CLOCK.md](MOBILE-CLOCK.md) | What each phone app has and lacks | Built (Calc, Memo, Clock) |
+| [MOBILE-DAY.md](MOBILE-DAY.md), [MOBILE-TODO.md](MOBILE-TODO.md) | What Day and Todo have on a phone and how they differ from the desktop | Built; real phone not checked |
 
 ## Other files
 

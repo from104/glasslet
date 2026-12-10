@@ -8,47 +8,60 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
-## [0.4.0] 2026-12-08
+## [0.4.0] 2026-12-10
 
-Glasslet Day and Glasslet Todo join the Suite, the Suite syncs through Google with one or more accounts, and all five apps run on Android from the desktop code (built from source; no APK on the release yet).
+Glasslet Day and Glasslet Todo join the Suite. The Suite syncs through Google with one or more accounts, every app keeps an error log, and all five apps run on Android from the desktop code (built from source; no APK on the release yet).
 
 0.3.0 had no GitHub release of its own, so coming from 0.2.1 read its notes below too: Memo and Clock, Calc's new name and folder, and the `glasslet-suite` packages.
 
-Checked on a headless Linux desktop, a Windows 11 VM and the Android emulator. Not checked yet: sign-in and sync with a real Google account (and with several), Korean typing while clicking from one board memo to another, board memos on Windows, and touch on a real tablet.
+Checked on a headless Linux desktop, a Windows 11 VM and the Android emulator; Google sign-in on Windows was checked with a real account. Not checked yet: every kind of sync with a real Google account (and with several), Korean typing while clicking from one board memo to another, board memos on Windows, Memo's "Open with" in Flatpak and on Windows, and touch on a real phone or tablet.
 
 ### Added
 
-- **Error log** in every app: errors, sign-in and sync failures and crashes go to `logs/<app>.log` on this PC (`%LOCALAPPDATA%\glasslet\logs`, `~/.local/state/glasslet/logs`), at most 1 MB an app, with tokens, codes and e-mail addresses masked. Settings has "Open the log folder", and shows when the last run ended unexpectedly.
 - **Glasslet Day** (`glasslet-day`): a calendar with the views, keys and mouse of Google Calendar
   - Month, week, 4-day, day and list views. The month reads as a table; on the time grid an event is dragged to move it or stretched to change its length
-  - A side bar as in Google Calendar: Create, a small month that marks days with events, and a checkbox per calendar. A narrow window folds it into a ‹ panel and keeps the 1-day and 4-day grids
+  - A side bar as in Google Calendar: Create, a small month that marks days with events, and a checkbox per calendar. A narrow window folds it into a panel and keeps the 1-day and 4-day grids
   - Repeats with exceptions, quick add, Korean lunar dates, and reminders that ring in Clock
   - Sync with Google Calendar or CalDAV. Todo's tasks with a due date show in the calendar and can be ticked there
 - **Glasslet Todo** (`glasslet-todo`): a to-do list with the look, keys and mouse of Google Tasks
-  - Lists, subtasks one level deep, sort orders, starred tasks, repeats, reminders that ring in Clock, and a trash with Undo
-  - A wide window shows every ticked list as a column of one board, and tasks are dragged between them. A narrow window shows one list with a ‹ panel
+  - Lists, subtasks one level deep, sort orders, starred tasks, reminders that ring in Clock, and a trash with Undo. Repeats are set from `glasslet-cli todo` for now; the app shows and rolls them
+  - A wide window shows every ticked list as a column of one board, and tasks are dragged between them. A narrow window shows one list with a side panel
   - Filters and search work on the lists shown
   - A two-way mirror of Google Tasks, and Todo's own data synced through Drive
-- Day and Todo open settings, trash and help as dialogs inside the window, and go full screen with F11. `glasslet-cli day` and `glasslet-cli todo` drive them from scripts.
-- **Google sync** for the Suite: memos and every app's settings go to Drive's app data folder. Sign-in needs only the browser, since the client is built in, and every app's settings have the same Google block.
+- Day and Todo open settings, trash and help as dialogs inside the window, and go full screen with F11. The button for the side panel is a panel icon. `glasslet-cli day` and `glasslet-cli todo` drive them from scripts.
+- **Google sync** for the Suite: memos and every app's settings go to Drive's app data folder. Sign-in needs only the browser, since the client is built in, and every app's settings have the same Google block. The page the browser shows after sign-in is a glass card in the app's language, look and motion.
 - **Several Google accounts**: one of them carries Drive sync, and each adds its own calendars to Day and its own lists to the Google Tasks mirror.
+- **Memo shares**
+  - Android: "To memo" in the share sheet and in the menu over selected text makes a new memo; a memo's ⋮ menu shares it to another app
+  - Linux: Memo is in the file manager's "Open with" for `.md` and `.txt` files, and `command | glasslet-memo --new -` makes a memo from a pipe (also into a Memo that is already running)
+  - Windows: Memo is offered in "Open with" for `.md` and `.txt` files
+  - Only text and Markdown in UTF-8 are taken; the file you shared from is never changed
+- **Delete a board** in Memo, from the board's menu or the list. A board that holds memos asks twice; the memos go to the trash with the board, and Undo brings them back. `glasslet-cli memo board list|delete` does it from scripts.
+- **Error log** in every app: errors, sign-in and sync failures and crashes go to `logs/<app>.log` on this PC (`%LOCALAPPDATA%\glasslet\logs`, `~/.local/state/glasslet/logs`), at most 1 MB an app, with tokens, codes and e-mail addresses masked. Settings has "Open the log folder", and shows when the last run ended unexpectedly.
 - **Android**: Calc, Memo, Clock, Day and Todo, built from the desktop code. A window 600 dp or wider (a tablet, an open foldable) gets the desktop layout of Day and Todo.
 - **Snapping**: moving or resizing a Suite window pulls its edges to the screen and to the Suite's other windows, first to a 10 px gap, then flush.
+- Every app says "Made with Slint" where it tells about itself.
 - [docs/PHILOSOPHY.md](docs/PHILOSOPHY.md): what the Suite stands for and the rules every app follows.
 
 ### Changed
 
-- Memo boards: a board's memos are now frames inside the board window, so a board is one window in the taskbar and in Alt+Tab.
+- Memo boards: a board's memos are now frames inside the board window, so a board is one window in the taskbar and in Alt+Tab. A click anywhere on a memo, its top band too, brings it forward.
+- Only Todo asks Google for Tasks. Calc, Memo and Clock ask only for Drive's app data folder, so their sign-in asks for less.
 - Linux runs on Slint's Qt backend; Windows stays on winit.
 - Title buttons are in the usual order: minimize, full screen, close.
+- License: the apps use Slint under its Royalty-free License 2.0 (see the README).
 
 ### Fixed
 
-- On Windows, Google sign-in, Calc's exchange rates and the update check now reach their servers: the system TLS had been told to trust only a bundled root list, and Windows refused every host ("unable to find any user-specified roots").
+- Windows: Google sign-in, Calc's exchange rates and the update check reach their servers again. The system TLS had been told to trust only a bundled root list, and Windows refused every host ("unable to find any user-specified roots").
+- Windows: installing an MSI of the same version now replaces the installed one; before, both stayed and the old programs kept running.
+- Flatpak: Google sign-in keeps its token (the Secret Service is allowed and `secret-tool` is in the bundle).
 - Every Suite package (deb, rpm, Flatpak, Snap, MSI) now holds Day and Todo; before, they were left out.
 - Memos brought back at start take their keys (Ctrl+N, Ctrl+E…) without a click first, also those on a board.
 - Linux: a click commits the Korean syllable being composed before it lands, and a frameless window resizes from its border.
 - Windows: signs no longer show as boxes, and links open in the default browser.
+- Android: signs and Hangul no longer turn into boxes after an app is closed with Back and opened again, and reopening no longer takes about 30 MB more memory each time.
+- A settings label keeps its line beside a long value.
 - A window last placed on a screen that is gone comes back on the nearest one, and Memo, Day, Todo and Clock start when OpenGL fails.
 
 ## [0.3.0] 2026-12-02

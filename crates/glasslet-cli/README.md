@@ -65,7 +65,7 @@ glasslet-cli todo sync                              # Google Tasks, now
 
 ## memo
 
-`glasslet-cli memo sync [now|status|google|off|folder PATH]` runs Memo's Drive sync from a script.
+`glasslet-cli memo sync [now|status|google|off|folder PATH]` runs Memo's Drive sync from a script. `glasslet-cli memo board list` shows every board with how many memos it holds, and `glasslet-cli memo board delete BOARD` moves a board to the trash; a board that holds memos needs `--yes` (without it, the command says what it holds and exits with 3).
 
 ## Common to every subcommand
 

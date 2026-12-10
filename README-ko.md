@@ -21,11 +21,11 @@ Glasslet은 Rust와 [Slint](https://slint.dev)로 만든 네이티브 프로그�
 | 앱 | 실행 파일 | 하는 일 | 상태 |
 |---|---|---|---|
 | [Glasslet Calc](crates/glasslet-calc/README-ko.md) | `glasslet-calc` | [QCalc](https://github.com/from104/qcalc)의 후속작. 계산·단위·환율·진법·수식 다섯 계산기, 64자리 정밀도, 기록 | 동작함, QCalc 0.13.7 기능 전부 |
-| [Glasslet Memo](crates/glasslet-memo/README-ko.md) | `glasslet-memo` | 바탕화면의 유리 스티커 메모. md 파일로 저장하고, 목록·보드·휴지통이 있어요 | 첫 버전, 0.3.0에 포함 |
-| [glasslet-cli](crates/glasslet-cli/README-ko.md) | `glasslet-cli` | 스크립트용 명령줄 도구 하나에 앱마다 하위 명령 | `calc`, `clock`, `day`, `todo` 동작. `memo`는 아직 `sync`만 |
+| [Glasslet Memo](crates/glasslet-memo/README-ko.md) | `glasslet-memo` | 바탕화면의 유리 스티커 메모. md 파일로 저장하고 목록·보드·공유·휴지통이 있어요 | 첫 버전, 0.3.0에 포함 |
+| [glasslet-cli](crates/glasslet-cli/README-ko.md) | `glasslet-cli` | 스크립트용 명령줄 도구 하나에 앱마다 하위 명령 | `calc`, `clock`, `day`, `todo` 동작. `memo`는 아직 `sync`와 `board`만 |
 | [Glasslet Clock](crates/glasslet-clock/README-ko.md) | `glasslet-clock` | 트레이에 사는 유리 아날로그 시계. 알람(음력도), 타이머, 스톱워치 | 첫 버전, 0.3.0에 포함 |
-| Glasslet Day | `glasslet-day` | 구글 캘린더와 같은 키·마우스로 쓰는 달력. 일·4일·주·월·목록 보기, 음력, 구글 캘린더나 CalDAV와 양방향 동기화 | 첫 버전, 0.4.0에 포함 ([DAY-DESIGN.md](docs/DAY-DESIGN.md)) |
-| Glasslet Todo | `glasslet-todo` | 구글 태스크와 같은 키·마우스로 쓰는 할 일 목록. 목록, 하위 할 일, 마감일, 구글 태스크와 양방향 동기화 | 첫 버전, 0.4.0에 포함 ([TODO-DESIGN.md](docs/TODO-DESIGN.md)) |
+| [Glasslet Day](crates/glasslet-day/README-ko.md) | `glasslet-day` | 구글 캘린더와 같은 키·마우스로 쓰는 달력. 일·4일·주·월·목록 보기, 음력, 구글 캘린더나 CalDAV와 양방향 동기화 | 첫 버전, 0.4.0에 포함 |
+| [Glasslet Todo](crates/glasslet-todo/README-ko.md) | `glasslet-todo` | 구글 태스크와 같은 키·마우스로 쓰는 할 일 목록. 목록, 하위 할 일, 마감일, 구글 태스크와 양방향 동기화 | 첫 버전, 0.4.0에 포함 |
 
 ## 빌드와 실행
 
@@ -57,8 +57,10 @@ cargo test                 # 모든 crate
 |---|---|---|---|
 | 설정 (앱마다 폴더: `calc/`, `memo/` …) | `~/.config/glasslet/` | `%APPDATA%\glasslet\` | `~/Library/Application Support/glasslet/` |
 | Memo의 메모 (md 파일) | `~/.local/share/glasslet/memo/` | `%APPDATA%\glasslet\memo\` | `~/Library/Application Support/glasslet/memo/` |
+| Day의 일정(.ics 파일)과 Todo의 할 일 | `~/.local/share/glasslet/day/`, `…/todo/` | `%APPDATA%\glasslet\day\`, `…\todo\` | `~/Library/Application Support/glasslet/day/`, `…/todo/` |
+| 오류 로그 (`<앱>.log`) | `~/.local/state/glasslet/logs/` | `%LOCALAPPDATA%\glasslet\logs\` | `~/Library/Logs/glasslet/` |
 
-`GLASSLET_CONFIG_DIR`로 설정 폴더를, `GLASSLET_MEMO_DIR`나 Memo 설정으로 메모 폴더를 옮길 수 있어요.
+`GLASSLET_CONFIG_DIR`로 설정 폴더를 옮기고 `GLASSLET_MEMO_DIR`, `GLASSLET_DAY_DIR`, `GLASSLET_TODO_DIR`(또는 각 앱 설정)로 그 앱의 데이터를 옮겨요. 구글 로그인과 CalDAV 비밀번호는 시스템 키체인에 두고 이 폴더에는 남기지 않아요.
 
 ## 패키지
 
@@ -71,7 +73,7 @@ flatpak install --user GlassletSuite-0.4.0-x86_64.flatpak
 sudo snap install --dangerous glasslet_0.4.0_amd64.snap   # 명령: glasslet.calc, glasslet.memo …
 ```
 
-Calc, Memo, Clock은 Android에서도 앱 하나씩으로 빌드돼요([MOBILE-BUILD.md](docs/MOBILE-BUILD.md)). 아직 스토어에는 없어요.
+Calc, Memo, Clock, Day, Todo는 Android에서도 앱 하나씩으로 빌드돼요([MOBILE-BUILD.md](docs/MOBILE-BUILD.md)). 릴리스에 APK는 아직 없고 스토어에도 없어요.
 
 패키지에는 서명이 없어요. Windows에서는 처음에 SmartScreen이 '알 수 없는 게시자' 경고를 띄워요. *추가 정보*를 누른 뒤 *실행*을 고르세요.
 

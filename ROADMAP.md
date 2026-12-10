@@ -1,5 +1,7 @@
 # Roadmap
 
+[한국어](ROADMAP-ko.md)
+
 Glasslet takes over from QCalc (Quasar/Tauri, `github.com/from104/qcalc`).
 Each item is checked against QCalc's behaviour and tests, which are the oracle.
 

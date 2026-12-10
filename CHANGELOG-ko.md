@@ -45,7 +45,7 @@ Glasslet Day·Glasslet Todo 합류. 구글 계정 하나 또는 여럿으로 Sui
 
 ### 변경
 
-- Calc 결과 글꼴을 Glasslet LCD로 교체. DSEG(SIL Open Font License 1.1)를 바탕으로 같은 크기·간격에 맞춰 제작. 개인용으로만 무료이던 Digital-7 Mono 제거.
+- Calc 결과 글꼴을 Glasslet LCD로 교체. DSEG(SIL Open Font License 1.1)를 바탕으로 같은 크기·간격에 맞춰 제작. 개인용으로만 무료이던 Digital-7 Mono 제거. 숫자 세로 위치는 새 글꼴 메트릭으로 계산해 이전과 같은 높이.
 - 모든 패키지와 APK에 THIRD-PARTY-LICENSES.txt 포함. 앱에 든 글꼴, 아이콘, 데이터, Rust 크레이트의 고지문([docs/LICENSES.md](docs/LICENSES.md)). Calc 정보 화면에서 열람 가능.
 - Memo 보드: 보드의 메모를 보드 창 안의 틀로 그림. 보드 하나가 작업 표시줄과 Alt+Tab에서 창 하나. 메모 위쪽 띠를 포함해 어디를 눌러도 그 메모가 앞으로.
 - 구글 태스크 권한은 Todo만 요청. Calc, Memo, Clock은 Drive 앱 데이터 폴더만 요청해 로그인 때 묻는 항목 감소.

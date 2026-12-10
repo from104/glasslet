@@ -88,6 +88,14 @@ component CalcFace inherits VerticalLayout {
     // The phone scales all text 1.3× (mobile-shell TEXT_SCALE) but the LCD
     // field keeps the desktop's sizes: its parts are placed by font metrics.
     property <float> lcd: mobile ? 1.3 : 1;
+    // Glasslet LCD metrics, 1100 units per em: the line box runs 800 above
+    // the baseline and 200 below (hhea, typo and win agree); digit ink 0–720.
+    // The baseline stands (800 − 200) / 2 = 300 below the line's middle and
+    // the digits' ink centre 360 above the baseline, so 60 above the middle:
+    // lcd-lift is negative, the digits move down. (Digital-7 had hhea descent
+    // +200, a 600-unit line box: baseline 0.4535em down, lift +0.126em.)
+    property <float> lcd-base: (800 - 200) / 2 / 1100;
+    property <float> lcd-lift: lcd-base - 720 / 2 / 1100;
     in property <FaceData> face;
     in property <[KeyDef]> keys;
     in property <[ConvButton]> conv-bar;
@@ -205,10 +213,10 @@ component CalcFace inherits VerticalLayout {
                         accessible-role: text;
                         accessible-label: Txt.result + display-prefix + display + " " + display-suffix;
                         // The digits' ink centered in the row (see sub-row.lift).
-                        property <length> lift: 0.126 * dnum.font-size - (root.mobile ? 3px : 0px);
-                        if display-prefix != "": Rectangle { width: dp-t.preferred-width; dp-t := Text { text: display-prefix; font-size: 30px / lcd; color: Look.lift(accent, 0.4); vertical-alignment: center; height: parent.height; y: 0.4535 * dnum.font-size - 0.388 * 30px - main-row.lift; } }
+                        property <length> lift: root.lcd-lift * dnum.font-size - (root.mobile ? 3px : 0px);
+                        if display-prefix != "": Rectangle { width: dp-t.preferred-width; dp-t := Text { text: display-prefix; font-size: 30px / lcd; color: Look.lift(accent, 0.4); vertical-alignment: center; height: parent.height; y: root.lcd-base * dnum.font-size - 0.388 * 30px - main-row.lift; } }
                         // A unit, symbol or base mark sits on the digits' baseline: centered,
-                        // Glasslet LCD's baseline is 0.4535em below the middle and Noto Sans's
+                        // the LCD baseline is lcd-base below the middle and Noto Sans's
                         // 0.388em (font metrics), so the affix moves down by the difference.
                         Rectangle {
                             width: dnum.preferred-width;
@@ -224,7 +232,7 @@ component CalcFace inherits VerticalLayout {
                                 vertical-alignment: center;
                             }
                         }
-                        if display-suffix != "": Rectangle { width: ds-t.preferred-width; ds-t := Text { text: display-suffix; font-size: 20px / lcd; color: Look.lift(accent, 0.4); vertical-alignment: center; height: parent.height; y: 0.4535 * dnum.font-size - 0.388 * 20px - main-row.lift; } }
+                        if display-suffix != "": Rectangle { width: ds-t.preferred-width; ds-t := Text { text: display-suffix; font-size: 20px / lcd; color: Look.lift(accent, 0.4); vertical-alignment: center; height: parent.height; y: root.lcd-base * dnum.font-size - 0.388 * 20px - main-row.lift; } }
                     }
                 }
             }
@@ -342,11 +350,11 @@ component CalcFace inherits VerticalLayout {
                 spacing: 4px;
                 accessible-role: text;
                 accessible-label: Txt.converted + sub-prefix + sub-display + " " + sub-suffix;
-                // Glasslet LCD's digits stand 0.126em below the middle of their
-                // line (ink 0–720 of 1100 units, baseline 0.4535em down), so
-                // the row moves up by that much: the same space above and below.
-                property <length> lift: 0.126 * snum.font-size;
-                if sub-prefix != "": Rectangle { width: sp-t.preferred-width; sp-t := Text { text: sub-prefix; font-size: 22px / lcd; color: face.memory-shown ? Look.lift(accent, 0.4) : Look.fg.with-alpha(0.8); vertical-alignment: center; height: parent.height; y: 0.4535 * snum.font-size - 0.388 * 22px - sub-row.lift; } }
+                // The digits' ink centre is lcd-lift off the middle of their line
+                // (see CalcFace), so the row shifts by that much: the same space
+                // above and below.
+                property <length> lift: root.lcd-lift * snum.font-size;
+                if sub-prefix != "": Rectangle { width: sp-t.preferred-width; sp-t := Text { text: sub-prefix; font-size: 22px / lcd; color: face.memory-shown ? Look.lift(accent, 0.4) : Look.fg.with-alpha(0.8); vertical-alignment: center; height: parent.height; y: root.lcd-base * snum.font-size - 0.388 * 22px - sub-row.lift; } }
                 Rectangle {
                     width: snum.preferred-width;
                     snum := Text {
@@ -360,7 +368,7 @@ component CalcFace inherits VerticalLayout {
                         vertical-alignment: center;
                     }
                 }
-                if sub-suffix != "": Rectangle { width: ss-t.preferred-width; ss-t := Text { text: sub-suffix; font-size: 16px / lcd; color: face.memory-shown ? Look.lift(accent, 0.4) : Look.fg.with-alpha(0.8); vertical-alignment: center; height: parent.height; y: 0.4535 * snum.font-size - 0.388 * 16px - sub-row.lift; } }
+                if sub-suffix != "": Rectangle { width: ss-t.preferred-width; ss-t := Text { text: sub-suffix; font-size: 16px / lcd; color: face.memory-shown ? Look.lift(accent, 0.4) : Look.fg.with-alpha(0.8); vertical-alignment: center; height: parent.height; y: root.lcd-base * snum.font-size - 0.388 * 16px - sub-row.lift; } }
             }
         }
 

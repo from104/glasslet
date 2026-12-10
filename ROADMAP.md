@@ -31,7 +31,7 @@ Each item is checked against QCalc's behaviour and tests, which are the oracle.
 - [x] History: copy the whole line (`=` button: expression = result, memo)
 - [x] Settings → Keyboard shortcuts (current mode, from the tables) and About
 - [ ] Theme editor (own tints) and QCalc `userThemes`
-- [ ] Dark/light mode: Glasslet is always glass on dark; QCalc's `darkMode` is read but not used
+- [x] Dark/light mode: a light look beside the dark one, following the desktop or chosen in settings (docs/LIGHT-THEME-DESIGN.md, 2026-12)
 - [x] Korean and English (기현님: these two first): every interface string, key names for screen readers, errors, help, and QCalc's unit, category and currency names; Settings → Language: system / 한국어 / English; QCalc `useSystemLocale`/`locale` import
 - [ ] The other eight languages (ja zh hi de es fr pt ru): unit and currency names are in already; interface strings fall back to English
 
@@ -41,7 +41,7 @@ Each item is checked against QCalc's behaviour and tests, which are the oracle.
 - [x] Glasslet Clock, first version: alarms (lunar, holidays), timers, stopwatches, Memo reminders, `glasslet-cli clock`
 - [x] Light look per app, six shared tints, motion tokens with reduced motion
 - [x] One Suite package per format on the GitHub release (deb, rpm, Flatpak, Snap, MSI), AppImage and setup.exe dropped; Clock's daily update check (docs/PACKAGING-PLAN.md)
-- [ ] Build and install every package on a real system: the MSI over 0.2, the Flatpak and Snap (not built here yet), the rpm (no rpmbuild here)
+- [ ] Build and install every package on a real system: the MSI over 0.2 (built and tried in a Windows VM), the Flatpak (built, KDE 6.10 runtime), the Snap and the rpm (not built yet)
 - [ ] Check on real desktops: Clock on X11, live GNOME light/dark and reduced-motion changes, Memo and Clock on Windows
 
 ## 0.4: Day, Todo, Google, Android (2026-12-08)
@@ -107,8 +107,8 @@ Each item is checked against QCalc's behaviour and tests, which are the oracle.
 ## Blur behind the window
 - Liquid glass (an OpenGL underlay refracting the app's own background) was built and taken out again (기현님, 2026-11-26): it could not bend or blur the desktop behind the window on GNOME. Notes: docs/slint-research.md §3
 - [x] KDE Plasma: ask KWin to blur behind the window (`_KDE_NET_WM_BLUR_BEHIND_REGION`); untested on KDE
-- [ ] GNOME (Wayland only since GNOME 50): apps cannot read or blur what is behind them; only a GNOME Shell extension could, an optional add-on at best
-- [ ] Windows (explored, not built): blur behind via DWM Acrylic (Win11 22H2+) or `SetWindowCompositionAttribute` (Win10), e.g. the `window-vibrancy` crate on the winit handle; some Win11 builds stutter on drag/resize. macOS: vibrancy through the same crate
+- [-] ~~GNOME (Wayland only since GNOME 50)~~ dropped: apps cannot read or blur what is behind them, and Glasslet draws its glass itself (no compositor blur)
+- [-] ~~Windows blur behind (DWM Acrylic)~~ dropped: Glasslet draws its glass itself and never depends on compositor blur (CLAUDE.md); explored, not built
 
 ## Window (기현님, 2026-11-26)
 - [x] In a Wayland session Glasslet runs on XWayland (always on top needs it; nothing else differs); `GLASSLET_WAYLAND=1` keeps native Wayland; the X11 scale leaves out GNOME's text scaling
@@ -121,8 +121,9 @@ Each item is checked against QCalc's behaviour and tests, which are the oracle.
 - [x] Respect reduced-motion: the desktop's setting (portal, else GNOME) stops moves and slides and keeps fades (0.3.0). A live change on a real GNOME desktop is not checked yet.
 
 ## Distribution
-- [ ] Windows installer, deb/rpm, Flatpak (`io.github.from104.glasslet`), Snap, winget
-- [ ] Android, which Slint supports
+- [x] Windows installer (MSI), deb, Flatpak (`io.github.from104.glasslet`)
+- [ ] rpm, Snap, winget
+- [x] Android, which Slint supports (0.4: all five apps)
 - [ ] Choose the Slint license: royalty-free (attribution in About) or GPLv3
 
 ## Known follow-up from QCalc

@@ -66,12 +66,12 @@ pub fn choose_display_server() {
     }
     let scale = xwayland_scale();
     // Qt takes its scale from Xft.dpi / 96 as winit does: the same text
-    // factor comes out through QT_SCALE_FACTOR (1 / 1.25 here). Set by the
-    // user, it wins.
-    let qt_factor = match (std::env::var_os("QT_SCALE_FACTOR"), scale, xft_dpi()) {
-        (None, Some(f), Some(dpi)) if (f - dpi / 96.0).abs() > 0.01 => Some(((f / (dpi / 96.0)) * 1000.0).round() / 1000.0),
-        _ => None,
-    };
+    // factor comes out through QT_SCALE_FACTOR (1 / 1.25 here). It needs
+    // only the text factor, so it holds where xrdb is missing (Flatpak).
+    // Set by the user, it wins.
+    let text = text_scale();
+    let qt_factor = (std::env::var_os("QT_SCALE_FACTOR").is_none() && (text - 1.0).abs() > 0.01)
+        .then(|| ((1.0 / text) * 1000.0).round() / 1000.0);
     // SAFETY: nothing else runs yet; winit and Qt read these when they start.
     unsafe {
         std::env::remove_var("WAYLAND_DISPLAY");
@@ -97,6 +97,27 @@ fn xft_dpi() -> Option<f64> {
     out("xrdb", &["-query"])?.lines().find_map(|l| l.strip_prefix("Xft.dpi:").map(|v| v.trim().parse().ok())).flatten()
 }
 
+/// GNOME's text scaling factor (1 elsewhere). Inside a Flatpak, gsettings
+/// sees only the sandbox's defaults, so ask the settings portal instead.
+fn text_scale() -> f64 {
+    let key = ["org.gnome.desktop.interface", "text-scaling-factor"];
+    let v = if std::path::Path::new("/.flatpak-info").exists() {
+        out(
+            "gdbus",
+            &["call", "--session", "--dest", "org.freedesktop.portal.Desktop", "--object-path", "/org/freedesktop/portal/desktop", "--method", "org.freedesktop.portal.Settings.ReadOne", key[0], key[1]],
+        )
+        .map(|o| portal_value(&o).to_string())
+    } else {
+        out("gsettings", &["get", key[0], key[1]])
+    };
+    v.and_then(|v| v.trim().parse().ok()).filter(|t: &f64| *t > 0.0).unwrap_or(1.0)
+}
+
+/// The value in gdbus's print of a portal `ReadOne` reply: `(<1.25>,)`.
+fn portal_value(o: &str) -> &str {
+    o.trim().trim_start_matches("(<").trim_end_matches(">,)")
+}
+
 /// The scale for an X11 window that matches the Wayland one. winit reads
 /// Xft.dpi / 96, but GNOME folds its text scaling into Xft.dpi (240 =
 /// 96 × 2 × 1.25 here), which made the window 1.25 times too big; take
@@ -108,11 +129,16 @@ pub fn xwayland_scale() -> Option<f64> {
         return None;
     }
     let dpi = xft_dpi()?;
-    let text: f64 = out("gsettings", &["get", "org.gnome.desktop.interface", "text-scaling-factor"])
-        .and_then(|v| v.trim().parse().ok())
-        .filter(|t: &f64| *t > 0.0)
-        .unwrap_or(1.0);
-    let scale = dpi / 96.0 / text;
+    let scale = dpi / 96.0 / text_scale();
     (scale >= 0.5).then(|| (scale * 100.0).round() / 100.0)
 }
 
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn portal_value_reads_gdbus_reply() {
+        assert_eq!(super::portal_value("(<1.25>,)\n"), "1.25");
+        assert_eq!(super::portal_value("(<1.0>,)"), "1.0");
+    }
+}

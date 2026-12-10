@@ -38,30 +38,59 @@ public class Share extends Activity {
         super.onCreate(b);
         Intent i = getIntent();
         boolean selection = Intent.ACTION_PROCESS_TEXT.equals(i.getAction());
-        try {
-            JSONObject cmd = selection ? selected(i) : sent(i);
-            if (cmd != null) leave(cmd);
-            if (selection) {
-                // The reader stays in their app; the memo is made when Memo runs.
-                Toast.makeText(this, korean() ? "메모로 보냈습니다." : "Sent to Memo.", Toast.LENGTH_SHORT).show();
-            } else {
-                Intent app = getPackageManager().getLaunchIntentForPackage(getPackageName());
-                if (app != null) {
-                    app.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED);
-                    startActivity(app);
+        // Off the UI thread: a shared file may come from a slow provider.
+        new Thread(() -> {
+            String say;
+            boolean open = false;
+            try {
+                JSONObject cmd = selection ? selected(i) : sent(i);
+                if (cmd == null) {
+                    say = korean() ? "메모에 넣을 내용이 없습니다." : "There was nothing to put in a memo.";
+                } else if (cmd.has("why")) {
+                    say = korean() ? korean(cmd.getString("why")) : cmd.getString("why");
+                } else {
+                    leave(cmd);
+                    // The reader stays in their app; the memo is made when Memo runs.
+                    say = selection ? (korean() ? "메모로 보냈습니다." : "Sent to Memo.") : null;
+                    open = !selection;
                 }
+            } catch (Throwable e) {
+                say = korean() ? "메모로 보내지 못했습니다." : "Could not send this to Memo.";
             }
-        } catch (Throwable e) {
-            Toast.makeText(this, korean() ? "메모로 보내지 못했습니다." : "Could not send this to Memo.", Toast.LENGTH_SHORT).show();
+            String text = say;
+            boolean start = open;
+            runOnUiThread(() -> {
+                if (text != null) Toast.makeText(this, text, Toast.LENGTH_SHORT).show();
+                if (start) {
+                    Intent app = getPackageManager().getLaunchIntentForPackage(getPackageName());
+                    if (app != null) {
+                        app.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED);
+                        startActivity(app);
+                    }
+                }
+                finish();
+            });
+        }).start();
+    }
+
+    /** strings.tsv's Korean for a refusal said here. */
+    private static String korean(String why) {
+        switch (why) {
+            case "Only text up to 1 MB can be taken.": return "1MB 이하의 글만 받을 수 있습니다.";
+            case "Only text and Markdown files can be taken.": return "글과 마크다운 파일만 받을 수 있습니다.";
+            default: return why;
         }
-        finish();
     }
 
     private boolean korean() {
         return "ko".equals(getResources().getConfiguration().getLocales().get(0).getLanguage());
     }
 
+    /** A memo of this text, or why not (checked again by the app). */
     private static JSONObject newMemo(String title, String text) throws Exception {
+        if (text.trim().isEmpty() && (title == null || title.trim().isEmpty())) return null;
+        if (text.indexOf('\0') >= 0) return refused("Only text and Markdown files can be taken.");
+        if (text.getBytes(StandardCharsets.UTF_8).length > MAX_BYTES) return refused("Only text up to 1 MB can be taken.");
         JSONObject o = new JSONObject();
         o.put("v", 1);
         o.put("cmd", "new");
@@ -87,17 +116,19 @@ public class Share extends Activity {
     private JSONObject sent(Intent i) throws Exception {
         CharSequence text = i.getCharSequenceExtra(Intent.EXTRA_TEXT);
         String subject = i.getStringExtra(Intent.EXTRA_SUBJECT);
-        if (text != null) return newMemo(subject, text.toString());
-        // Android copies EXTRA_STREAM into the clip (and grants it) on start.
+        // A file first (some apps add a line of text to it). Android copies
+        // EXTRA_STREAM into the clip (and grants it) on start.
         Uri uri = i.getClipData() != null && i.getClipData().getItemCount() > 0 ? i.getClipData().getItemAt(0).getUri() : null;
-        if (uri == null) return subject == null ? null : newMemo(subject, "");
+        if (uri == null) return newMemo(subject, text == null ? "" : text.toString());
+        // Only what another app offers: never a file: path into this app.
+        if (!"content".equals(uri.getScheme())) return refused("Only text and Markdown files can be taken.");
         byte[] bytes;
         try (InputStream in = getContentResolver().openInputStream(uri)) {
             if (in == null) return refused("Only text and Markdown files can be taken.");
             ByteArrayOutputStream out = new ByteArrayOutputStream();
             byte[] buf = new byte[16384];
             int n;
-            while ((n = in.read(buf)) > 0) {
+            while ((n = in.read(buf)) != -1) {
                 out.write(buf, 0, n);
                 if (out.size() > MAX_BYTES) return refused("Only text up to 1 MB can be taken.");
             }
@@ -112,7 +143,6 @@ public class Share extends Activity {
         } catch (Exception e) {
             return refused("Only text and Markdown files can be taken.");
         }
-        if (body.indexOf('\0') >= 0) return refused("Only text and Markdown files can be taken.");
         JSONObject o = newMemo(subject, body);
         String name = displayName(uri);
         if (name != null) o.put("name", name);
@@ -130,7 +160,7 @@ public class Share extends Activity {
     /** One inbox file, written whole then renamed (names sort by time). */
     private void leave(JSONObject cmd) throws Exception {
         File dir = new File(getFilesDir(), "memo/inbox");
-        if (!dir.isDirectory() && !dir.mkdirs()) throw new Exception("no inbox");
+        if (!dir.mkdirs() && !dir.isDirectory()) throw new Exception("no inbox");
         long ns = System.currentTimeMillis() * 1_000_000L + Math.floorMod(System.nanoTime(), 1_000_000L);
         String name = String.format(java.util.Locale.ROOT, "%020d-share-%d", ns, SEQ.getAndIncrement());
         File tmp = new File(dir, name + ".tmp");

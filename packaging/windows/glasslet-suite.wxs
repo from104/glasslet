@@ -100,15 +100,6 @@
       </Component>
     </StandardDirectory>
 
-    <!-- Explorer's "Send to": the chosen files become memos. -->
-    <StandardDirectory Id="SendToFolder">
-      <Component Id="MemoSendTo" Guid="7E36B9C3-64BC-45E2-9071-B6A4D54956E3">
-        <Shortcut Id="MemoSendToShortcut" Name="Glasslet Memo" Description="Make memos of these files"
-            Target="[INSTALLFOLDER]glasslet-memo.exe" Arguments="--import" WorkingDirectory="INSTALLFOLDER" Icon="MemoIcon" />
-        <RegistryValue Root="HKCU" Key="Software\Glasslet" Name="sendTo" Type="integer" Value="1" KeyPath="yes" />
-      </Component>
-    </StandardDirectory>
-
     <Feature Id="Suite" Title="Glasslet Suite" Level="1" ConfigurableDirectory="INSTALLFOLDER" AllowAbsent="no">
       <ComponentRef Id="Calc" />
       <ComponentRef Id="Memo" />
@@ -120,7 +111,6 @@
       <ComponentRef Id="PackageMarker" />
       <ComponentRef Id="Shortcuts" />
       <ComponentRef Id="MemoOpenWith" />
-      <ComponentRef Id="MemoSendTo" />
       <Feature Id="PathFeature" Title="glasslet-cli on the PATH" Level="1">
         <ComponentRef Id="CliPath" />
       </Feature>

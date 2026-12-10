@@ -68,7 +68,7 @@ impl Incoming {
             // A file sent from a phone carries its name (Share.java).
             "new" => {
                 let text = s("text").unwrap_or("").to_string();
-                let title = s("title").map(str::to_string).or_else(|| file_title(&text, s("name")));
+                let title = s("title").filter(|t| !t.trim().is_empty()).map(str::to_string).or_else(|| file_title(&text, s("name")));
                 Some(Incoming::New { title, text })
             }
             "refused" => Some(Incoming::Refused(s("why").and_then(Refused::from_message).unwrap_or(Refused::NotText))),
@@ -95,7 +95,7 @@ pub fn from_args(args: &[String], stdin: impl FnOnce() -> Vec<u8>) -> Vec<Incomi
     let title = args.iter().position(|a| a == "--title").and_then(|i| args.get(i + 1)).cloned();
     if let Some(i) = args.iter().position(|a| a == "--new") {
         let text = match args.get(i + 1).map(String::as_str) {
-            Some("-") => text_of(&stdin()),
+            Some("-") => text_of(&stdin()).and_then(|t| if t.trim().is_empty() { Err(Refused::Empty) } else { Ok(t) }),
             Some(t) if !t.starts_with("--") => Ok(t.to_string()),
             _ => Ok(String::new()),
         };
@@ -107,8 +107,8 @@ pub fn from_args(args: &[String], stdin: impl FnOnce() -> Vec<u8>) -> Vec<Incomi
     if let Some(i) = args.iter().position(|a| a == "--import") {
         let files: Vec<&String> = args[i + 1..].iter().take_while(|a| !a.starts_with("--")).collect();
         for f in files.iter().take(MAX_FILES) {
-            out.push(match file_text(Path::new(f)) {
-                Ok(text) => Incoming::New { title: None, text },
+            out.push(match file_in(Path::new(f)) {
+                Ok((title, text)) => Incoming::New { title, text },
                 Err(r) => Incoming::Refused(r),
             });
         }
@@ -139,9 +139,14 @@ pub fn memo_text(title: Option<&str>, body: &str) -> Result<String, Refused> {
     if body.len() > MAX_BYTES {
         return Err(Refused::TooBig);
     }
+    if body.contains('\0') || title.is_some_and(|t| t.contains('\0')) {
+        return Err(Refused::NotText);
+    }
     let body = body.strip_prefix('\u{feff}').unwrap_or(body).replace("\r\n", "\n").replace('\r', "\n");
     let body = body.trim_matches('\n');
-    let title = title.map(|t| t.lines().next().unwrap_or("").trim()).filter(|t| !t.is_empty());
+    // A subject is one line; a long one is cut.
+    let title: Option<String> = title.and_then(|t| t.lines().map(str::trim).find(|l| !l.is_empty())).map(|t| t.chars().take(200).collect());
+    let title = title.as_deref();
     if body.trim().is_empty() {
         return match title {
             Some(t) => Ok(format!("# {t}\n")),
@@ -158,6 +163,12 @@ pub fn memo_text(title: Option<&str>, body: &str) -> Result<String, Refused> {
 /// unless it starts with a `# ` heading of its own. Only `.md`, `.markdown`,
 /// `.txt` and names without an extension are read.
 pub fn file_text(path: &Path) -> Result<String, Refused> {
+    let (title, text) = file_in(path)?;
+    memo_text(title.as_deref(), &text)
+}
+
+/// A file's title (see [`file_text`]) and text, as the inbox carries them.
+fn file_in(path: &Path) -> Result<(Option<String>, String), Refused> {
     let ext = path.extension().and_then(|e| e.to_str()).map(str::to_ascii_lowercase);
     if !matches!(ext.as_deref(), None | Some("md" | "markdown" | "txt" | "text")) {
         return Err(Refused::NotText);
@@ -171,7 +182,7 @@ pub fn file_text(path: &Path) -> Result<String, Refused> {
     }
     let bytes = std::fs::read(path).map_err(|_| Refused::NotText)?;
     let text = text_of(&bytes)?;
-    memo_text(file_title(&text, path.file_name().and_then(|n| n.to_str())).as_deref(), &text)
+    Ok((file_title(&text, path.file_name().and_then(|n| n.to_str())), text))
 }
 
 /// A file's name (without the extension) as its memo's title, unless the
@@ -203,6 +214,9 @@ mod tests {
         assert_eq!(memo_text(None, "\n\n첫 줄\n둘째 줄\n\n").unwrap(), "첫 줄\n둘째 줄\n");
         assert_eq!(memo_text(Some("제목만"), " \n").unwrap(), "# 제목만\n");
         assert_eq!(memo_text(None, " \n\t"), Err(Refused::Empty));
+        assert_eq!(memo_text(Some("\n  둘째 줄 제목\n셋째"), "본문").unwrap(), "# 둘째 줄 제목\n\n본문\n");
+        assert_eq!(memo_text(None, "a\0b"), Err(Refused::NotText));
+        assert_eq!(memo_text(Some(&"가".repeat(300)), "b").unwrap().chars().filter(|c| *c == '가').count(), 200);
     }
 
     fn args(a: &[&str]) -> Vec<String> {
@@ -217,6 +231,7 @@ mod tests {
         assert_eq!(from_args(&args(&["--new", "우유", "--title", "장"]), none), vec![Incoming::New { title: Some("장".into()), text: "우유".into() }]);
         assert_eq!(from_args(&args(&["--new", "-"]), || b"a\r\nb".to_vec()), vec![Incoming::New { title: None, text: "a\nb".into() }]);
         assert_eq!(from_args(&args(&["--new", "-"]), || vec![0xFF]), vec![Incoming::Refused(Refused::NotText)]);
+        assert_eq!(from_args(&args(&["--new", "-"]), || b" \n".to_vec()), vec![Incoming::Refused(Refused::Empty)]);
         let many: Vec<String> = std::iter::once("--import".to_string()).chain((0..12).map(|i| format!("/없는/{i}.md"))).collect();
         let got = from_args(&many, none);
         assert_eq!(got.len(), MAX_FILES + 1);
@@ -234,6 +249,8 @@ mod tests {
         let v: serde_json::Value = serde_json::from_str(r#"{"v":1,"cmd":"new","title":"링크","text":"https://a.b"}"#).unwrap();
         assert_eq!(Incoming::from_json(&v).unwrap().memo(), Ok("# 링크\n\nhttps://a.b\n".into()));
         assert_eq!(Incoming::from_json(&serde_json::json!({"cmd": "show"})), None);
+        let v = serde_json::json!({"v": 1, "cmd": "new", "title": "", "name": "장보기.txt", "text": "우유"});
+        assert_eq!(Incoming::from_json(&v).unwrap().memo(), Ok("# 장보기\n\n우유\n".into()));
         let v = serde_json::json!({"v": 1, "cmd": "new", "name": "장보기.txt", "text": "우유\r\n빵"});
         assert_eq!(Incoming::from_json(&v).unwrap().memo(), Ok("# 장보기\n\n우유\n빵\n".into()));
         let v = serde_json::json!({"v": 1, "cmd": "new", "name": "a.md", "text": "\u{feff}# 제목\n본문"});
@@ -255,6 +272,13 @@ mod tests {
         assert_eq!(file_text(&w("euc.txt", &[0xB0, 0xA1])), Err(Refused::NotText));
         assert_eq!(file_text(&dir.join("없음.md")), Err(Refused::NotText));
         assert_eq!(file_text(&dir), Err(Refused::NotText));
+        // A file of exactly the most is taken whole (the heading is not counted).
+        let mut big = vec![b'a'; MAX_BYTES];
+        big[100] = b'\n';
+        let p = w("큰.txt", &big);
+        let got = from_args(&args(&["--import", p.to_str().unwrap()]), || panic!("stdin read"));
+        assert!(matches!(&got[0], Incoming::New { title: Some(t), .. } if t == "큰"), "{:?}", got[0].memo().err());
+        assert!(got[0].memo().is_ok());
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

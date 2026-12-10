@@ -1658,6 +1658,10 @@ fn share_path(app: &Shared, path: &str) {
     let name = glasslet_memo_core::names::title_of(&text);
     let name = if name.is_empty() { t("Untitled").to_string() } else { name };
     if !crate::platform::share(&name, &text) {
+        // Toasts show in the list.
+        if !app.borrow().list.window().is_visible() {
+            show_list(app, false);
+        }
         app.borrow_mut().toast(t("Could not share this memo."), 1, "");
     }
 }

@@ -6,6 +6,7 @@
 - core `glasslet_memo_core::share`: 규칙, 명령줄(`from_args`), 받은편지함 명령(`Incoming` ↔ JSON).
 - 데스크톱: `glasslet-memo --new [-|글] [--title 제목]`, `--import 파일…`. 두 번째 실행은 받은편지함(`instance::send`)으로 넘기고, 첫 실행도 자기 받은편지함에 넣어 틱이 만든다. 받지 못한 것은 목록을 띄워 토스트로 알린다.
 - Android: `Share.java`(투명 액티비티)가 `files/memo/inbox/`에 JSON을 쓴다. 공유는 Memo를 열고, 글 선택 메뉴는 원래 앱에 남아 "메모로 보냈습니다."만 띄운다(메모는 Memo가 다음에 돌 때 만들어진다). 파일 이름은 `name`으로 넘겨 core가 제목을 정한다.
+- Windows "보내기(SendTo)"는 뺐다: 컴퓨터 전체 설치(MSI)는 사용자별 SendTo 폴더에 바로가기를 제대로 둘 수 없다(관리자·SYSTEM 계정에 생김, ICE91). "연결 프로그램"만 넣었다. 2차.
 - 보내기: 휴대폰 메모의 ⋮ 메뉴와 목록 길게 누르기 메뉴의 "공유"(Calc와 같은 `share_text`).
 - 잠긴 메모: Memo에는 잠금 기능이 없어 해당 없다.
 
@@ -45,7 +46,7 @@
 **선택한 글 주의:** `wl-paste --primary`는 sway·KDE에서는 되지만 **GNOME Wayland와 Flatpak에서는 안 된다**(남의 선택을 뒤에서 읽는 길이 없다). 그래서 GNOME용 "선택한 글을 메모로"는 2차에서 따로 본다. 후보는 단축키로 Memo를 앞에 띄운 뒤 초점을 가진 창으로 클립보드를 읽는 방식이다(이때는 사용자가 먼저 복사해야 한다).
 
 ### Windows (1차)
-- MSI가 `SendTo`에 "Glasslet Memo" 바로가기(`--import`)를 둔다. 탐색기 오른쪽 클릭 → 보내기.
+- ~~MSI가 `SendTo`에 바로가기~~: 2차로 미룸(위 참고).
 - `Applications\glasslet-memo.exe\SupportedTypes`에 .md·.txt: "연결 프로그램" 목록에만 나온다.
 - Share 계약은 MSIX 앱 전용이라 뺀다.
 
@@ -58,7 +59,7 @@
 ## 단계
 | 단계 | 범위 |
 |---|---|
-| 1차 | Android 메모 "공유" + core 함수 + CLI `--new -`·`--import` + 단일 인스턴스 `new` + Android `SEND`·`PROCESS_TEXT` + Linux `.desktop` + Windows SendTo·SupportedTypes |
+| 1차 | Android 메모 "공유" + core 함수 + CLI `--new -`·`--import` + 단일 인스턴스 `new` + Android `SEND`·`PROCESS_TEXT` + Linux `.desktop` + Windows SupportedTypes(연결 프로그램) |
 | 2차 | GNOME에서 선택한 글 보내기, Android `SEND_MULTIPLE`, Dolphin 서비스 메뉴, Todo "할 일로" |
 | 보류 | 그림·PDF 같은 첨부(메모 첨부 저장소 설계가 먼저), Windows Share 계약 |
 

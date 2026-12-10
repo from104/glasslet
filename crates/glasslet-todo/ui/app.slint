@@ -5,7 +5,7 @@
 // file shows state and sends key ids.
 
 import { Look, Icons, Tint, Tints, UiTxt, Motion, Ease, KeyFocus, Scrim, Appear, GlassPanel, MoveHandle, WindowButton, PopupMenu, MenuEntry, WindowMenu, WindowMenuItem, ToastStack, Toast, ConfirmDialog, ModalDialog, KeyTooltip, ScrollHint , ResizeEdges} from "@glasslet-ui/shell.slint";
-import { Icon, SettingsPage, SettingRow, DocPage, DocRow, DocButton } from "@glasslet-ui/pages.slint";
+import { Icon, PanelIcon, SettingsPage, SettingRow, DocPage, DocRow, DocButton } from "@glasslet-ui/pages.slint";
 import { ColourBar, SearchField } from "@glasslet-ui/glass.slint";
 import { TimeKeypad } from "@glasslet-ui/time.slint";
 import { DatePicker, DateCell } from "@glasslet-ui/date.slint";
@@ -754,7 +754,7 @@ export component TodoWindow inherits Window {
                     spacing: 2px;
                     if root.page == "": RoundButton {
                         touch: true;
-                        icon: Icons.chevron-left;
+                        panel: true;
                         spoken: @tr("Lists and filters");
                         lit: root.panel-open;
                         tone: Look.fg.with-alpha(0.902);
@@ -866,7 +866,7 @@ export component TodoWindow inherits Window {
                     main := VerticalLayout {
                         horizontal-stretch: 1;
                         spacing: 4px;
-                        // Desktop narrow: ≡ is the title bar's, so the panel's ‹ sits
+                        // Desktop narrow: ≡ is the title bar's, so the panel's button sits
                         // under it, at the list's top left (기현님, §25.4).
                         if root.panel-mode && !root.mobile: HorizontalLayout {
                             height: root.touch ? 40px : 28px;
@@ -877,7 +877,7 @@ export component TodoWindow inherits Window {
                                 lit: root.panel-open;
                                 accent: root.tint.accent;
                                 clicked => { root.close-dialogs(); root.panel-toggle(); }
-                                Icon { x: 3px; y: 3px; width: 18px; height: 18px; d: Icons.chevron-left; fill: Look.fg.with-alpha(0.902); }
+                                PanelIcon { x: 3px; y: 3px; open: root.panel-open; ink: root.panel-open ? Look.ink(root.tint.accent) : Look.fg.with-alpha(0.902); }
                             }
                         }
                         // Search (and quick add only when something fills it, such as

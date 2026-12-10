@@ -3,7 +3,7 @@
 // `area-*`); the board itself is the glass they lie on, with the board's
 // name, search, new memo, pin, colour and the window buttons above.
 
-import { Look, GlassPanel, MoveHandle, WindowButton, PopupMenu, MenuEntry, ToastStack, Toast, KeyTooltip, Icons, Tint, Tints, UiTxt, Motion, Ease , ResizeEdges} from "@glasslet-ui/shell.slint";
+import { Look, GlassPanel, MoveHandle, WindowButton, PopupMenu, MenuEntry, ToastStack, Toast, KeyTooltip, Scrim, ConfirmDialog, Icons, Tint, Tints, UiTxt, Motion, Ease , ResizeEdges} from "@glasslet-ui/shell.slint";
 import { Icon } from "@glasslet-ui/pages.slint";
 import { SearchField, MemoIcons, ColourBar, MdLine } from "parts.slint";
 import { MemoBody, MemoOuts } from "memo.slint";
@@ -124,6 +124,13 @@ export component BoardWindow inherits Window {
     // A menu of this board is open (its own window, MenuWindow: the board's
     // memos lie over the board, so a menu drawn in it would be under them).
     in property <bool> menu-open;
+    // A yes/no question over the board (deleting it): as the list's.
+    in property <string> confirm-id;
+    in property <string> confirm-title;
+    in property <string> confirm-text;
+    in-out property <bool> confirm-yes;
+    callback confirm-chose(bool);
+    changed confirm-id => { if (confirm-id != "") { confirm.focus-keys(); } else { keys.focus(); } }
 
     callback search(string);
     callback next-hit(bool);
@@ -570,6 +577,19 @@ export component BoardWindow inherits Window {
                 no-alpha: root.mobile;
                 chose(i) => { root.colour-chosen(i); }
                 alpha-chosen(a) => { root.alpha-chosen(a); }
+            }
+            Scrim { shown: root.confirm-id != ""; clicked => { root.confirm-chose(false); } }
+            confirm := ConfirmDialog {
+                tint: root.tint;
+                fade: root.fade;
+                open: root.confirm-id != "";
+                danger: true;
+                title: root.confirm-title;
+                text: root.confirm-text;
+                yes <=> root.confirm-yes;
+                area-width: root.width;
+                area-height: root.height;
+                chose(y) => { root.confirm-chose(y); }
             }
             // Hover tips of the band buttons (Tip).
             KeyTooltip { tint: root.tint; fade: root.fade; area-width: root.width; area-height: root.height; }

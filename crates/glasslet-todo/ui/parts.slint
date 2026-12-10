@@ -2,7 +2,7 @@
 // buttons of the detail panel. Colours only from Look and the tints.
 
 import { Look, Icons, Motion, Ease, KeyFocus } from "@glasslet-ui/shell.slint";
-import { Icon } from "@glasslet-ui/pages.slint";
+import { Icon, PanelIcon } from "@glasslet-ui/pages.slint";
 
 export global TodoIcons {
     // Material "add_task" (Apache 2.0): Google Tasks' "Add a task".
@@ -135,6 +135,8 @@ export component RoundButton inherits Rectangle {
     in property <bool> tab;
     // A phone: a finger's size (48 px, a 22 px icon).
     in property <bool> touch;
+    // The side panel's button: PanelIcon, its column filled while `lit`.
+    in property <bool> panel;
     callback clicked;
     width: touch ? 48px : 28px;
     height: self.width;
@@ -144,7 +146,8 @@ export component RoundButton inherits Rectangle {
     accessible-action-default => { root.clicked(); }
     background: rt.pressed ? Look.fg.with-alpha(0.2) : rt.has-hover ? Look.fg.with-alpha(0.12) : transparent;
     animate background { duration: Motion.press; }
-    Icon { width: root.touch ? 22px : 16px; height: self.width; x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; d: root.icon; fill: root.tone; }
+    if !root.panel: Icon { width: root.touch ? 22px : 16px; height: self.width; x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; d: root.icon; fill: root.tone; }
+    if root.panel: PanelIcon { width: root.touch ? 22px : 18px; height: self.width; x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; open: root.lit; ink: root.tone; }
     rt := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
     if root.tab: KeyFocus { radius: 14px; press => { root.clicked(); } }
 }

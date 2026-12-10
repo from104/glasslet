@@ -68,6 +68,19 @@ pub struct Trashed {
     pub card: Option<Card>,
 }
 
+/// What [`Store::trash_board`] hands back, for undo.
+#[derive(Clone, Debug)]
+pub struct TrashedBoard {
+    pub folder: String,
+    /// The board and its sub-boards, deepest first.
+    pub boards: Vec<String>,
+    /// Each board's board.json text as it was.
+    pub layouts: Vec<(String, String)>,
+    pub memos: Vec<Trashed>,
+    /// A folder stayed: it held files that are not memos.
+    pub kept: bool,
+}
+
 pub struct Store {
     pub root: PathBuf,
     pub memos: Vec<Memo>,
@@ -580,6 +593,83 @@ impl Store {
         Ok(Trashed { path: path.into(), trash_path: join(&folder, &tname), card })
     }
 
+    /// How many memos a board holds, its sub-boards' included, and how many
+    /// sub-boards it has.
+    pub fn board_size(&self, folder: &str) -> (usize, usize) {
+        let inside = |p: &str| p.strip_prefix(folder).is_some_and(|r| r.starts_with('/'));
+        (self.memos.iter().filter(|m| inside(&m.path)).count(), self.boards.iter().filter(|b| inside(b)).count())
+    }
+
+    /// Delete a board: every memo in it (sub-boards too) goes to the trash,
+    /// as [`Store::trash`] does, then its folders go. A folder holding
+    /// other files (not memos) stays, with only those (`kept`). Never the
+    /// data folder itself (""). The caller offers Undo
+    /// ([`Store::untrash_board`]).
+    pub fn trash_board(&mut self, folder: &str) -> io::Result<TrashedBoard> {
+        if folder.is_empty() || !is_safe(folder) || !self.boards.iter().any(|b| b == folder) {
+            return Err(unsafe_path(folder));
+        }
+        let inside = |p: &str| p == folder || p.strip_prefix(folder).is_some_and(|r| r.starts_with('/'));
+        // Deepest first, so a folder is empty before its parent goes.
+        let mut boards: Vec<String> = self.boards.iter().filter(|b| inside(b)).cloned().collect();
+        boards.sort_by_key(|b| std::cmp::Reverse(b.matches('/').count()));
+        // Each board's layout as it is now (colour, places), for Undo.
+        let mut layouts = Vec::new();
+        for b in &boards {
+            if let Ok(t) = std::fs::read_to_string(self.board_file(b)) {
+                layouts.push((b.clone(), t));
+            }
+        }
+        let paths: Vec<String> = self.memos.iter().filter(|m| inside(m.board())).map(|m| m.path.clone()).collect();
+        let mut memos = Vec::new();
+        for p in &paths {
+            memos.push(self.trash(p)?);
+        }
+        let mut kept = false;
+        for b in &boards {
+            let dir = self.abs(b);
+            let app = dir.join(APP_DIR);
+            let _ = std::fs::remove_file(app.join("board.json"));
+            let _ = std::fs::remove_dir(&app);
+            // Only an empty folder goes: what the app does not list stays.
+            if std::fs::remove_dir(&dir).is_err() && dir.exists() {
+                kept = true;
+            }
+            self.layouts.remove(b);
+            self.layout_stamps.remove(b);
+        }
+        self.touched = std::time::Instant::now();
+        self.scan();
+        Ok(TrashedBoard { folder: folder.into(), boards, layouts, memos, kept })
+    }
+
+    /// Undo a [`Store::trash_board`]: its folders, layouts and memos back.
+    /// Returns each memo that came back: (its old path, its path now).
+    pub fn untrash_board(&mut self, t: &TrashedBoard) -> io::Result<Vec<(String, String)>> {
+        for b in t.boards.iter().rev() {
+            if !is_safe(b) {
+                return Err(unsafe_path(b));
+            }
+            std::fs::create_dir_all(self.abs(b))?;
+        }
+        for (b, text) in &t.layouts {
+            if !self.board_file(b).exists() {
+                crate::write_atomic(&self.board_file(b), text)?;
+            }
+            self.layouts.remove(b);
+            self.layout_stamps.remove(b);
+        }
+        let mut back = Vec::new();
+        for m in &t.memos {
+            if let Ok(p) = self.untrash(m) {
+                back.push((m.path.clone(), p));
+            }
+        }
+        self.touched = std::time::Instant::now();
+        self.scan();
+        Ok(back)
+    }
+
     /// Undo a [`Store::trash`]: back to its place (or a free name there).
     pub fn untrash(&mut self, t: &Trashed) -> io::Result<String> {
         let path = self.restore(&t.trash_path)?;
@@ -912,6 +1002,43 @@ mod tests {
         let t = s.trash(&p).unwrap();
         s.purge(&t.trash_path).unwrap();
         assert!(s.trash_list().is_empty());
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn trash_board_and_undo() {
+        let d = temp();
+        let mut s = Store::open(&d).unwrap();
+        let b = s.new_board("", "업무", "Board").unwrap();
+        let sub = s.new_board(&b, "회의", "Board").unwrap();
+        let empty = s.new_board(&b, "빈 판", "Board").unwrap();
+        let p = s.create(&b, "할 일", "Untitled", Some(Card::new(3.0, 4.0, "azalea"))).unwrap();
+        let q = s.create(&sub, "안건", "Untitled", None).unwrap();
+        let outside = s.create("", "밖", "Untitled", None).unwrap();
+        s.board_mut(&b).bg = "ocean".into();
+        s.save_board(&b).unwrap();
+        assert_eq!(s.board_size(&b), (2, 2));
+        assert!(s.trash_board("").is_err(), "the data folder itself");
+        let t = s.trash_board(&b).unwrap();
+        assert!(!t.kept);
+        assert!(!d.join(&b).exists(), "folder left");
+        assert!(s.boards == vec![String::new()]);
+        assert_eq!(s.memos.len(), 1);
+        assert!(s.get(&outside).is_some());
+        assert_eq!(s.trash_list().len(), 2);
+        // Undo: folders (the empty one too), colour, places and memos.
+        assert_eq!(s.untrash_board(&t).unwrap().len(), 2);
+        assert!(s.get(&p).is_some() && s.get(&q).is_some());
+        assert!(s.boards.contains(&empty));
+        assert_eq!(s.board_mut(&b).bg, "ocean");
+        assert_eq!(s.card(&p).unwrap().tint, "azalea");
+        assert!(s.trash_list().is_empty());
+        // A file the app does not list keeps its folder.
+        std::fs::write(d.join(&sub).join("사진.png"), b"png").unwrap();
+        let t = s.trash_board(&b).unwrap();
+        assert!(t.kept);
+        assert!(d.join(&sub).join("사진.png").exists());
+        assert!(!d.join(&b).join(&p.rsplit('/').next().unwrap()).exists());
         let _ = std::fs::remove_dir_all(&d);
     }
 

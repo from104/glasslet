@@ -542,7 +542,15 @@ export component ListWindow inherits Window {
                                                 clicked => { if (!self.held) { root.current = i; root.open(it.path != "" ? it.path : "fold:" + it.date); } }
                                                 // A phone: a long press on a board's row opens its menu.
                                                 property <bool> held;
-                                                pointer-event(e) => { if (e.kind == PointerEventKind.down) { self.held = false; } }
+                                                pointer-event(e) => {
+                                                    if (e.kind == PointerEventKind.down) { self.held = false; }
+                                                    // A right press on a board's name: its menu (open, rename, delete).
+                                                    if (e.kind == PointerEventKind.down && e.button == PointerEventButton.right && it.path != "") {
+                                                        self.held = true;
+                                                        root.current = i;
+                                                        root.item-menu(it.path, self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y);
+                                                    }
+                                                }
                                                 Timer {
                                                     interval: 600ms;
                                                     running: root.mobile && it.path != "" && parent.pressed && !parent.held;

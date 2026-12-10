@@ -21,6 +21,50 @@ export component Icon inherits Rectangle {
     }
 }
 
+// The left side panel's icon: a window frame with its left column. Open,
+// the column fills and widens, as the panel slides in (Motion.move); shut,
+// only its edge line shows. Drawn, not a path, so the column can move.
+export component PanelIcon inherits Rectangle {
+    in property <bool> open;
+    in property <color> ink: Look.fg.with-alpha(0.902);
+    width: 18px;
+    height: 18px;
+    // One unit of Material's 24-unit grid.
+    property <length> u: self.width / 24;
+    frame := Rectangle {
+        x: 2.5 * root.u;
+        y: 4 * root.u;
+        width: 19 * root.u;
+        height: 16 * root.u;
+        border-radius: 3 * root.u;
+        border-width: 2 * root.u;
+        border-color: root.ink;
+        animate border-color { duration: Motion.hover; }
+    }
+    // The column: its fill fades in as it widens.
+    Rectangle {
+        x: frame.x;
+        y: frame.y;
+        width: (root.open ? 9 : 7.5) * root.u;
+        height: frame.height;
+        border-top-left-radius: frame.border-radius;
+        border-bottom-left-radius: frame.border-radius;
+        background: root.open ? root.ink : root.ink.with-alpha(0);
+        animate width { duration: Motion.move; easing: Ease.out; }
+        animate background { duration: Motion.hover; }
+    }
+    // The column's edge.
+    Rectangle {
+        x: frame.x + (root.open ? 9 : 7.5) * root.u - 2 * root.u;
+        y: frame.y;
+        width: 2 * root.u;
+        height: frame.height;
+        background: root.ink;
+        animate x { duration: Motion.move; easing: Ease.out; }
+        animate background { duration: Motion.hover; }
+    }
+}
+
 // An icon button in a header band, as QCalc's flat round buttons.
 export component IconButton inherits Rectangle {
     in property <string> icon;

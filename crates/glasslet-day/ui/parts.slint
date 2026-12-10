@@ -2,7 +2,7 @@
 // (docs/DAY-DESIGN.md §3, §12). Colours only from Look and the tints.
 
 import { Look, Motion, Ease, KeyFocus, Icons } from "@glasslet-ui/shell.slint";
-import { Icon } from "@glasslet-ui/pages.slint";
+import { Icon, PanelIcon } from "@glasslet-ui/pages.slint";
 
 // The phone build (mobile/day): parts grow to finger size (48 px), a tap
 // opens, a long press is the right click. DayWindow sets it from `mobile`.
@@ -134,8 +134,10 @@ export component HeadButton inherits Rectangle {
     in property <string> icon;
     in property <string> spoken;
     in property <color> accent;
-    // On: what it opens is open (the side panel's ‹).
+    // On: what it opens is open (the side panel).
     in property <bool> lit;
+    // The side panel's button: PanelIcon, its column filled while open.
+    in property <bool> panel;
     callback clicked;
     accessible-role: button;
     accessible-label: spoken;
@@ -147,6 +149,7 @@ export component HeadButton inherits Rectangle {
     background: ha.pressed ? Look.fg.with-alpha(0.22) : root.lit ? root.accent.with-alpha(0.38) : ha.has-hover ? Look.fg.with-alpha(0.13) : Look.fg.with-alpha(0.05);
     animate background { duration: ha.pressed ? Motion.press : Motion.hover; }
     if root.icon != "": Icon { x: (parent.width - 18px) / 2; y: (parent.height - 18px) / 2; width: 18px; height: 18px; d: root.icon; fill: root.lit ? Look.ink(root.accent) : Look.fg.with-alpha(0.85); animate fill { duration: Motion.hover; } }
+    if root.panel: PanelIcon { x: (parent.width - 18px) / 2; y: (parent.height - 18px) / 2; open: root.lit; ink: root.lit ? Look.ink(root.accent) : Look.fg.with-alpha(0.85); }
     ht := Text { text: root.text; color: Look.fg; font-size: 12px; horizontal-alignment: center; vertical-alignment: center; }
     KeyFocus { radius: 14px; press => { root.clicked(); } }
     ha := TouchArea { clicked => { root.clicked(); } }

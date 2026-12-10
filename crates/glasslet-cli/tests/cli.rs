@@ -29,8 +29,8 @@ impl Drop for TempDir {
     }
 }
 
-/// The CLI with every folder in `dir`: the config root, Todo's and Day's
-/// data, state (never the user's real ones, whatever the environment holds).
+/// The CLI with every folder in `dir`: the config root, Todo's, Day's and
+/// Memo's data, state (never the user's real ones, whatever the environment holds).
 fn cmd(dir: &Path) -> Command {
     let mut c = Command::new(bin());
     c.arg("--config-dir")
@@ -38,6 +38,7 @@ fn cmd(dir: &Path) -> Command {
         .env("GLASSLET_CONFIG_DIR", dir)
         .env("GLASSLET_TODO_DIR", dir.join("todo-data"))
         .env("GLASSLET_DAY_DIR", dir.join("day-data"))
+        .env("GLASSLET_MEMO_DIR", dir.join("memo-data"))
         .env_remove("GLASSLET_STATE_DIR")
         .env_remove("GLASSLET_DATA_DIR")
         .env("LANG", "en_US.UTF-8");
@@ -746,4 +747,28 @@ fn todo_subtasks_indent_move_star_and_tree_ls() {
     // The subtask's JSON carries its parent in ls too.
     let items = ok(&run(d, &["--json", "todo", "ls"]))["items"].clone();
     assert_eq!(items.as_array().unwrap().iter().filter(|i| i["parent"] == a.as_str()).count(), 2);
+}
+
+#[test]
+fn memo_board_delete_asks_for_yes_when_it_holds_memos() {
+    let d = TempDir::new("memo-board");
+    let data = d.path().join("memo-data");
+    std::fs::create_dir_all(data.join("업무/회의")).unwrap();
+    std::fs::create_dir_all(data.join("빈 판")).unwrap();
+    std::fs::write(data.join("업무/할 일.md"), "할 일").unwrap();
+    std::fs::write(data.join("업무/회의/안건.md"), "안건").unwrap();
+    let list = run(d.path(), &["memo", "board", "list", "--json"]);
+    let v: Value = serde_json::from_slice(&list.stdout).unwrap();
+    assert!(v["boards"].as_array().unwrap().iter().any(|b| b["board"] == "업무" && b["memos"] == 2 && b["boards"] == 1), "{v}");
+    // With memos: refused without --yes (exit 3), nothing moved.
+    assert_eq!(run(d.path(), &["memo", "board", "delete", "업무"]).status.code(), Some(3));
+    assert!(data.join("업무/할 일.md").exists());
+    let out = run(d.path(), &["memo", "board", "delete", "업무", "--yes"]);
+    assert_eq!(out.status.code(), Some(0), "{}", String::from_utf8_lossy(&out.stderr));
+    assert!(!data.join("업무").exists());
+    assert!(data.join(".glasslet/trash/업무/회의/안건.md").exists());
+    // Empty: no --yes needed. Unknown: an error.
+    assert_eq!(run(d.path(), &["memo", "board", "delete", "빈 판"]).status.code(), Some(0));
+    assert!(!data.join("빈 판").exists());
+    assert_eq!(run(d.path(), &["memo", "board", "delete", "없음"]).status.code(), Some(1));
 }

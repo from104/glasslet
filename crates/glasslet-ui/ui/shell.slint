@@ -1071,6 +1071,9 @@ export component ConfirmDialog inherits Rectangle {
             height: 36px;
             key-pressed(e) => {
                 if (e.text == Key.Escape) { root.chose(false); return accept; }
+                // A held key answers nothing: its repeats must not pass a
+                // second question that follows the first (Memo's board delete).
+                if (e.repeat) { return accept; }
                 if (e.text == Key.Return) { root.chose(root.yes); return accept; }
                 if (e.text == Key.LeftArrow || e.text == Key.RightArrow || e.text == Key.Tab) { root.yes = !root.yes; return accept; }
                 if (e.text == "y" || e.text == "Y") { root.chose(true); return accept; }

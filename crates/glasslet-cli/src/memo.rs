@@ -1,5 +1,5 @@
-//! `glasslet-cli memo …`: Memo's sync for now (MEMO-SYNC-DESIGN §9); the
-//! rest of Memo's commands come later (SUITE-PLAN).
+//! `glasslet-cli memo …`: Memo's sync (MEMO-SYNC-DESIGN §9) and boards
+//! (list, delete); the rest of Memo's commands come later (SUITE-PLAN).
 
 use std::path::PathBuf;
 
@@ -14,6 +14,9 @@ glasslet-cli memo sync status                      mode, account, last sync, err
 glasslet-cli memo sync google [--client FILE]      sign in in the browser (client file once)
 glasslet-cli memo sync off                         stop Drive sync, forget the sign-in here
 glasslet-cli memo sync folder PATH                 move the data folder (copy, check, switch)
+glasslet-cli memo board list                       every board, with how many memos it holds
+glasslet-cli memo board delete BOARD [--yes]       move a board and its memos to the trash
+                                                   (BOARD as listed; one with memos needs --yes)
 
 Exit codes: 0 done, 1 error, 2 usage, 3 stopped by a safety check (--allow-deletes)";
 
@@ -38,13 +41,66 @@ pub fn run(args: &[String], opts: &GlobalOpts) -> CliResult<()> {
             Ok(())
         }
         Some("sync") => sync(&args[1..], opts),
+        Some("board") => board(&args[1..], opts),
         None | Some("-h") | Some("--help") | Some("help") => {
             println!("{HELP}");
             Ok(())
         }
         // The other memo commands are planned (SUITE-PLAN): a runtime error,
         // as before, not a usage one.
-        Some(other) => Err(CliError::err(format!("'memo {other}' is not yet implemented (planned in Glasslet Suite); memo sync is here"))),
+        Some(other) => Err(CliError::err(format!("'memo {other}' is not yet implemented (planned in Glasslet Suite); memo sync and memo board are here"))),
+    }
+}
+
+/// `memo board …`: list boards, delete one (to the trash, as the app does:
+/// the app takes the change in, and the next Drive sync deletes it on
+/// other PCs). A board with memos asks for `--yes` (exit 3 without it).
+fn board(args: &[String], opts: &GlobalOpts) -> CliResult<()> {
+    let root = data_root(&paths(opts)?);
+    let mut rest = args.to_vec();
+    let sub = if rest.is_empty() { "list".to_string() } else { rest.remove(0) };
+    match sub.as_str() {
+        "-h" | "--help" | "help" => {
+            println!("{HELP}");
+            Ok(())
+        }
+        "list" => {
+            no_more(&rest)?;
+            let store = glasslet_memo_core::Store::open(&root).map_err(|e| CliError::err(format!("{}: {e}", root.display())))?;
+            let rows: Vec<(String, usize, usize)> = store.boards.iter().filter(|b| !b.is_empty()).map(|b| {
+                let (m, s) = store.board_size(b);
+                (b.clone(), m, s)
+            }).collect();
+            let plain = rows.iter().map(|(b, m, _)| format!("{b}\t{m}")).collect::<Vec<_>>().join("\n");
+            let list: Vec<Value> = rows.iter().map(|(b, m, s)| json!({"board": b, "memos": m, "boards": s})).collect();
+            print_out(opts, &json!({"v": 1, "root": root, "boards": list}), &plain);
+            Ok(())
+        }
+        "delete" => {
+            let yes = take_flag(&mut rest, "--yes");
+            let Some(name) = (!rest.is_empty()).then(|| rest.remove(0)) else {
+                return Err(CliError::usage("memo board delete BOARD [--yes]"));
+            };
+            no_more(&rest)?;
+            // "업무 › 회의" as the app shows it, or the folder path.
+            let folder = name.split('›').map(str::trim).collect::<Vec<_>>().join("/").trim_matches('/').to_string();
+            let mut store = glasslet_memo_core::Store::open(&root).map_err(|e| CliError::err(format!("{}: {e}", root.display())))?;
+            if folder.is_empty() || !store.boards.contains(&folder) {
+                return Err(CliError::err(format!("no board '{name}' (see `glasslet-cli memo board list`)")));
+            }
+            let (memos, subs) = store.board_size(&folder);
+            if memos > 0 && !yes {
+                return Err(CliError { code: 3, message: format!("board '{folder}' holds {memos} memos and {subs} boards; run again with --yes to move them to the trash") });
+            }
+            let t = store.trash_board(&folder).map_err(|e| CliError::err(format!("{folder}: {e}")))?;
+            let mut plain = format!("deleted board '{folder}': {} memos to the trash", t.memos.len());
+            if t.kept {
+                plain.push_str("\nfiles that are not memos stayed in its folder");
+            }
+            print_out(opts, &json!({"v": 1, "board": folder, "trashed": t.memos.len(), "boards": t.boards.len(), "kept": t.kept}), &plain);
+            Ok(())
+        }
+        other => Err(CliError::usage(format!("unknown 'memo board {other}' (list, delete)"))),
     }
 }
 

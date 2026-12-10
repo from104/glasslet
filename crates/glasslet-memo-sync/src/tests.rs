@@ -389,3 +389,47 @@ fn two_uploads_at_once_keep_both() {
     let texts: Vec<String> = a.memos().into_values().collect();
     assert!(texts.contains(&"a's".to_string()) && texts.contains(&"b's".to_string()));
 }
+
+#[test]
+fn a_deleted_board_goes_on_every_pc() {
+    use glasslet_memo_core::board::Card;
+    use glasslet_memo_core::store::Store;
+    let dir = tmp("board-delete");
+    let d = Fake::new();
+    let (mut a, mut b) = (Pc::new(&dir, "a"), Pc::new(&dir, "b"));
+    for i in 0..6 {
+        a.put(&format!("keep{i}.md"), &format!("keep {i}"));
+    }
+    {
+        let mut s = Store::open(&a.root).unwrap();
+        let w = s.new_board("", "업무", "Board").unwrap();
+        let sub = s.new_board(&w, "회의", "Board").unwrap();
+        s.create(&w, "할 일", "Untitled", Some(Card::new(1.0, 2.0, "azalea"))).unwrap();
+        s.create(&sub, "안건", "Untitled", Some(Card::new(3.0, 4.0, "ocean"))).unwrap();
+    }
+    settle(&mut a, &mut b, &d);
+    assert!(b.root.join("업무/회의").is_dir());
+    assert!(b.root.join("업무/.glasslet/board.json").exists(), "layout synced");
+    let before = all_texts(&[&a, &b], &d);
+    let mut s = Store::open(&a.root).unwrap();
+    let t = s.trash_board("업무").unwrap();
+    assert!(!t.kept && !a.root.join("업무").exists());
+    settle(&mut a, &mut b, &d);
+    settle(&mut a, &mut b, &d);
+    for pc in [&a, &b] {
+        assert!(!pc.root.join("업무").exists(), "board came back on {:?}", pc.root);
+        assert_eq!(pc.memos().len(), 6);
+    }
+    // On b they are in the trash, in their board's place there.
+    let in_trash = |sub: &str| -> Vec<String> {
+        std::fs::read_dir(b.root.join(".glasslet/trash").join(sub)).unwrap().flatten().filter(|e| e.path().is_file()).map(|e| std::fs::read_to_string(e.path()).unwrap()).collect()
+    };
+    assert_eq!(in_trash("업무"), vec!["할 일".to_string()]);
+    assert_eq!(in_trash("업무/회의"), vec!["안건".to_string()]);
+    invariant(&before, &[&a, &b], &d);
+    // Undo on a after the sync: the board comes back everywhere.
+    s.untrash_board(&t).unwrap();
+    settle(&mut a, &mut b, &d);
+    assert!(b.memos().iter().any(|(k, v)| k.starts_with("업무/회의/") && v == "안건"));
+    assert_eq!(a.memos(), b.memos());
+}

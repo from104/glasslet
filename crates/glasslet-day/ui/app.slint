@@ -665,13 +665,13 @@ export component DayWindow inherits Window {
                 padding-bottom: 10px;
                 spacing: 6px;
 
-                // Phone: ‹ (the side panel) · ≡ (or ← on a page) · the month ▾
+                // Phone: the side panel's button · ≡ (or ← on a page) · the month ▾
                 // (a date picker) · sync · search · today (GCAL-PARITY §H).
                 if root.mobile: HorizontalLayout {
                     height: 48px;
                     spacing: 2px;
                     if root.page == "": HeadButton {
-                        icon: Icons.chevron-left;
+                        panel: true;
                         spoken: @tr("Calendars and the small month");
                         lit: root.cals-open;
                         accent: root.tint.accent;
@@ -863,8 +863,8 @@ export component DayWindow inherits Window {
                 if !root.on-page && !root.mobile: HorizontalLayout {
                     height: root.touch ? 44px : 30px;
                     spacing: root.compact ? 3px : 6px;
-                    // Narrow: the side panel's ‹, under ≡ (기현님, 2026-12-08).
-                    if root.panel-mode: HeadButton { icon: Icons.chevron-left; spoken: @tr("Calendars and the small month") + " (B)"; lit: root.cals-open; accent: root.tint.accent; clicked => { root.panel-toggle(); } }
+                    // Narrow: the side panel's button, under ≡ (기현님, 2026-12-08).
+                    if root.panel-mode: HeadButton { panel: true; spoken: @tr("Calendars and the small month") + " (B)"; lit: root.cals-open; accent: root.tint.accent; clicked => { root.panel-toggle(); } }
                     if root.panel-mode && !root.compact: Rectangle { width: 1px; background: Look.fg.with-alpha(0.15); }
                     HeadButton { icon: DayIcons.left; spoken: @tr("Previous") + " (K)"; accent: root.tint.accent; clicked => { root.dismiss-popups(); root.header("prev"); } }
                     HeadButton { text: @tr("Today"); spoken: @tr("Today") + " (T)"; accent: root.tint.accent; clicked => { root.dismiss-popups(); root.header("today"); } }

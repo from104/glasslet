@@ -1,6 +1,13 @@
 # Memo 공유 받기 계획 (초안, 2026-12-10)
 
-다른 앱의 글·파일·선택한 글을 Memo로 보내 새 메모를 만든다. agy와 함께 짰다. 아직 구현 전이다.
+다른 앱의 글·파일·선택한 글을 Memo로 보내 새 메모를 만든다. agy와 함께 짰다.
+
+**1차 구현됨 (2026-12-10).** 기현님이 여섯 결정을 추천대로 정했다. 2차 이후는 ROADMAP.md "Sharing, after the first step".
+- core `glasslet_memo_core::share`: 규칙, 명령줄(`from_args`), 받은편지함 명령(`Incoming` ↔ JSON).
+- 데스크톱: `glasslet-memo --new [-|글] [--title 제목]`, `--import 파일…`. 두 번째 실행은 받은편지함(`instance::send`)으로 넘기고, 첫 실행도 자기 받은편지함에 넣어 틱이 만든다. 받지 못한 것은 목록을 띄워 토스트로 알린다.
+- Android: `Share.java`(투명 액티비티)가 `files/memo/inbox/`에 JSON을 쓴다. 공유는 Memo를 열고, 글 선택 메뉴는 원래 앱에 남아 "메모로 보냈습니다."만 띄운다(메모는 Memo가 다음에 돌 때 만들어진다). 파일 이름은 `name`으로 넘겨 core가 제목을 정한다.
+- 보내기: 휴대폰 메모의 ⋮ 메뉴와 목록 길게 누르기 메뉴의 "공유"(Calc와 같은 `share_text`).
+- 잠긴 메모: Memo에는 잠금 기능이 없어 해당 없다.
 
 ## 지금 상태
 - 어느 플랫폼에도 **받기**는 없다. Android는 내보내기(`Helper.shareText`, `ACTION_SEND`)만 있다. `MOBILE-DESIGN.md`에 "공유 받기(text/plain): Memo '메모로', Todo '할 일로'" 계획만 있다.
@@ -44,7 +51,7 @@
 
 ## 메모를 다른 앱으로 보내기 (내보내기 공유)
 지금 Memo에는 없다. Calc만 Android 공유 창으로 내보낸다(`java::share_text` → `Helper.shareText`, 20만 자까지).
-- **Android (1차에 함께):** 메모 메뉴(⋮)와 목록 길게 누르기 메뉴에 "공유". 이미 있는 `share_text`를 그대로 쓴다. 제목은 `EXTRA_SUBJECT`, 본문은 md 원문. 잠긴 메모는 풀린 상태에서만 보낸다. .md 파일로 보내기(FileProvider)는 2차.
+- **Android (1차에 함께):** 메모 메뉴(⋮)와 목록 길게 누르기 메뉴에 "공유". 이미 있는 `share_text`를 그대로 쓴다. 제목은 `EXTRA_SUBJECT`, 본문은 md 원문. .md 파일로 보내기(FileProvider)는 2차.
 - **Windows (2차 후보):** 설치형 Win32 앱도 시스템 공유 창을 띄울 수 있다(`IDataTransferManagerInterop::ShowShareUIForWindow`). 손이 드는 만큼 2차.
 - **Linux:** 공유 창이 없다. 이미 있는 복사와 파일 내보내기를 쓰고, 2차에서 메일로 보내기(포털 OpenURI로 `mailto:`)를 볼 수 있다.
 

@@ -1,0 +1,143 @@
+package io.github.from104.glasslet;
+
+import android.app.Activity;
+import android.content.Intent;
+import android.database.Cursor;
+import android.net.Uri;
+import android.os.Bundle;
+import android.provider.OpenableColumns;
+import android.widget.Toast;
+
+import org.json.JSONObject;
+
+import java.io.ByteArrayOutputStream;
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.InputStream;
+import java.nio.ByteBuffer;
+import java.nio.charset.CodingErrorAction;
+import java.nio.charset.StandardCharsets;
+import java.util.concurrent.atomic.AtomicInteger;
+
+/**
+ * Text handed to Memo (docs/MEMO-SHARE-PLAN.md): the share sheet's
+ * "Memo" (ACTION_SEND: text, or a text file) and the text-selection menu
+ * (ACTION_PROCESS_TEXT). It leaves one command in Memo's inbox
+ * (files/memo/inbox, glasslet_shell::instance), which the app reads and
+ * turns into a memo (glasslet_memo_core::share); the rules live there. A
+ * note, not the intent: the singleTask activity keeps its first intent, so
+ * a share must not ride on it (ReminderOpen).
+ */
+public class Share extends Activity {
+    /** glasslet_memo_core::share::MAX_BYTES. */
+    private static final int MAX_BYTES = 1 << 20;
+    private static final AtomicInteger SEQ = new AtomicInteger();
+
+    @Override
+    protected void onCreate(Bundle b) {
+        super.onCreate(b);
+        Intent i = getIntent();
+        boolean selection = Intent.ACTION_PROCESS_TEXT.equals(i.getAction());
+        try {
+            JSONObject cmd = selection ? selected(i) : sent(i);
+            if (cmd != null) leave(cmd);
+            if (selection) {
+                // The reader stays in their app; the memo is made when Memo runs.
+                Toast.makeText(this, korean() ? "메모로 보냈습니다." : "Sent to Memo.", Toast.LENGTH_SHORT).show();
+            } else {
+                Intent app = getPackageManager().getLaunchIntentForPackage(getPackageName());
+                if (app != null) {
+                    app.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED);
+                    startActivity(app);
+                }
+            }
+        } catch (Throwable e) {
+            Toast.makeText(this, korean() ? "메모로 보내지 못했습니다." : "Could not send this to Memo.", Toast.LENGTH_SHORT).show();
+        }
+        finish();
+    }
+
+    private boolean korean() {
+        return "ko".equals(getResources().getConfiguration().getLocales().get(0).getLanguage());
+    }
+
+    private static JSONObject newMemo(String title, String text) throws Exception {
+        JSONObject o = new JSONObject();
+        o.put("v", 1);
+        o.put("cmd", "new");
+        if (title != null) o.put("title", title);
+        o.put("text", text);
+        return o;
+    }
+
+    private static JSONObject refused(String why) throws Exception {
+        JSONObject o = new JSONObject();
+        o.put("v", 1);
+        o.put("cmd", "refused");
+        // glasslet_memo_core::share::Refused::message.
+        o.put("why", why);
+        return o;
+    }
+
+    private static JSONObject selected(Intent i) throws Exception {
+        CharSequence t = i.getCharSequenceExtra(Intent.EXTRA_PROCESS_TEXT);
+        return t == null ? null : newMemo(null, t.toString());
+    }
+
+    private JSONObject sent(Intent i) throws Exception {
+        CharSequence text = i.getCharSequenceExtra(Intent.EXTRA_TEXT);
+        String subject = i.getStringExtra(Intent.EXTRA_SUBJECT);
+        if (text != null) return newMemo(subject, text.toString());
+        // Android copies EXTRA_STREAM into the clip (and grants it) on start.
+        Uri uri = i.getClipData() != null && i.getClipData().getItemCount() > 0 ? i.getClipData().getItemAt(0).getUri() : null;
+        if (uri == null) return subject == null ? null : newMemo(subject, "");
+        byte[] bytes;
+        try (InputStream in = getContentResolver().openInputStream(uri)) {
+            if (in == null) return refused("Only text and Markdown files can be taken.");
+            ByteArrayOutputStream out = new ByteArrayOutputStream();
+            byte[] buf = new byte[16384];
+            int n;
+            while ((n = in.read(buf)) > 0) {
+                out.write(buf, 0, n);
+                if (out.size() > MAX_BYTES) return refused("Only text up to 1 MB can be taken.");
+            }
+            bytes = out.toByteArray();
+        }
+        String body;
+        try {
+            body = StandardCharsets.UTF_8.newDecoder()
+                    .onMalformedInput(CodingErrorAction.REPORT)
+                    .onUnmappableCharacter(CodingErrorAction.REPORT)
+                    .decode(ByteBuffer.wrap(bytes)).toString();
+        } catch (Exception e) {
+            return refused("Only text and Markdown files can be taken.");
+        }
+        if (body.indexOf('\0') >= 0) return refused("Only text and Markdown files can be taken.");
+        JSONObject o = newMemo(subject, body);
+        String name = displayName(uri);
+        if (name != null) o.put("name", name);
+        return o;
+    }
+
+    private String displayName(Uri uri) {
+        try (Cursor c = getContentResolver().query(uri, new String[] {OpenableColumns.DISPLAY_NAME}, null, null, null)) {
+            if (c != null && c.moveToFirst()) return c.getString(0);
+        } catch (Exception ignored) {
+        }
+        return uri.getLastPathSegment();
+    }
+
+    /** One inbox file, written whole then renamed (names sort by time). */
+    private void leave(JSONObject cmd) throws Exception {
+        File dir = new File(getFilesDir(), "memo/inbox");
+        if (!dir.isDirectory() && !dir.mkdirs()) throw new Exception("no inbox");
+        long ns = System.currentTimeMillis() * 1_000_000L + Math.floorMod(System.nanoTime(), 1_000_000L);
+        String name = String.format(java.util.Locale.ROOT, "%020d-share-%d", ns, SEQ.getAndIncrement());
+        File tmp = new File(dir, name + ".tmp");
+        try (FileOutputStream out = new FileOutputStream(tmp)) {
+            out.write(cmd.toString().getBytes(StandardCharsets.UTF_8));
+            out.getFD().sync();
+        }
+        if (!tmp.renameTo(new File(dir, name + ".json"))) throw new Exception("rename");
+    }
+}

@@ -1642,7 +1642,23 @@ fn memo_menu(app: &Shared, id: i32, what: &str) {
         other if other.starts_with("board:") => move_to_basket(app, id, &other["board:".len()..]),
         other if other.starts_with("remind:") => remind_chose(app, i, &other["remind:".len()..]),
         "delete" => delete_memo(app, id),
+        // The phone's share sheet: its title and md text (MEMO-SHARE-PLAN).
+        "share" => {
+            save_win(app, i);
+            share_path(app, &path);
+        }
         _ => {}
+    }
+}
+
+/// The phone's share sheet with a memo: its title and md text
+/// (MEMO-SHARE-PLAN).
+fn share_path(app: &Shared, path: &str) {
+    let text = app.borrow().store.get(path).map(|m| m.text.clone()).unwrap_or_default();
+    let name = glasslet_memo_core::names::title_of(&text);
+    let name = if name.is_empty() { t("Untitled").to_string() } else { name };
+    if !crate::platform::share(&name, &text) {
+        app.borrow_mut().toast(t("Could not share this memo."), 1, "");
     }
 }
 
@@ -1760,6 +1776,25 @@ fn move_to_basket_at(app: &Shared, id: i32, folder: &str, at: Option<(f64, f64)>
 /// A new memo: beside `from` (same tint and place), as Sticky Notes does.
 /// In a board's folder it opens on that board, at a free place.
 fn new_memo(app: &Shared, from: Option<&str>, folder: Option<&str>) {
+    make_memo(app, from, folder, "");
+}
+
+/// Something handed in (a share, `--new`, `--import`): a new memo on the
+/// desktop (the list's top on a phone), opened; or why it was not taken.
+fn take_in(app: &Shared, i: &glasslet_memo_core::share::Incoming) {
+    match i.memo() {
+        Ok(text) => make_memo(app, None, None, &text),
+        Err(r) => {
+            // Toasts show in the list: bring it up to say why.
+            if !app.borrow().list.window().is_visible() {
+                show_list(app, false);
+            }
+            app.borrow_mut().toast(t(r.message()), 1, "");
+        }
+    }
+}
+
+fn make_memo(app: &Shared, from: Option<&str>, folder: Option<&str>, text: &str) {
     let (folder, tint) = {
         let mut a = app.borrow_mut();
         let folder = folder.map(str::to_string).or_else(|| from.map(|p| glasslet_memo_core::store::parent_of(p).to_string())).unwrap_or_default();
@@ -1778,7 +1813,7 @@ fn new_memo(app: &Shared, from: Option<&str>, folder: Option<&str>) {
             card.h = 260.0;
         }
         let fallback = t("Untitled").to_string();
-        a.store.create(&folder, "", &fallback, Some(card))
+        a.store.create(&folder, text, &fallback, Some(card))
     };
     let path = match created {
         Ok(p) => p,
@@ -2159,6 +2194,8 @@ fn item_menu(app: &Shared, path: &str, x: f32, y: f32) {
     if platform::MOBILE {
         items.retain(|e| !matches!(e.id.as_str(), "hide" | "on-board" | "select-all"));
         items.dedup_by(|a, b| a.separator && b.separator);
+        // The phone's share sheet, after Open.
+        items.insert(1, e("share", "Share"));
     }
     a.list.set_popup_items(ModelRc::new(VecModel::from(with_keys(items))));
     a.list.set_popup_x(x + 220.0);
@@ -2270,6 +2307,7 @@ fn list_popup(app: &Shared, id: &str) {
             open_board(app, &folder, Some(&target));
         }
         "delete" => delete_path(app, &target),
+        "share" => share_path(app, &target),
         _ => {
             if let Some(folder) = id.strip_prefix("move:") {
                 let open = app.borrow().win_of(&target).map(|i| app.borrow().wins[i].id);
@@ -4955,13 +4993,33 @@ fn start() -> Result<(), slint::PlatformError> {
     // with the software one and waits, so the lock must not be held yet
     // (the second copy would see it taken and end at once).
     crate::platform::window::select_renderer();
+    // Handed in on the command line (MEMO-SHARE-PLAN): read here, after the
+    // renderer's restart (which hands its standard input on).
+    let incoming = if platform::MOBILE {
+        Vec::new()
+    } else {
+        let args: Vec<String> = std::env::args().skip(1).collect();
+        glasslet_memo_core::share::from_args(&args, || {
+            use std::io::Read;
+            let mut b = Vec::new();
+            let _ = std::io::stdin().take(glasslet_memo_core::share::MAX_BYTES as u64 + 1).read_to_end(&mut b);
+            b
+        })
+    };
     // Android runs one activity of the app itself; a lock left by the last
     // run (Back keeps the process) would only end this one.
     let lock = match if platform::MOBILE { &None } else { &app_dir } {
         Some(d) => match glasslet_shell::instance::acquire(d) {
             Ok(l) => l,
             Err(glasslet_shell::instance::Busy) => {
-                // Another Memo runs: it opens the memo or shows its list, we leave.
+                // Another Memo runs: it makes what was handed in, opens the
+                // memo or shows its list; we leave.
+                if !incoming.is_empty() {
+                    for i in &incoming {
+                        let _ = glasslet_shell::instance::send(d, &i.to_json());
+                    }
+                    return Ok(());
+                }
                 let cmd = match &open_arg {
                     Some(id) => serde_json::json!({"v": 1, "cmd": "open", "id": id}),
                     None => serde_json::json!({"v": 1, "cmd": "show"}),
@@ -4972,6 +5030,12 @@ fn start() -> Result<(), slint::PlatformError> {
         },
         None => None,
     };
+    // Ours too: the tick makes them once the app is up.
+    if let Some(d) = &app_dir {
+        for i in &incoming {
+            let _ = glasslet_shell::instance::send(d, &i.to_json());
+        }
+    }
     let prefs_file = app_dir.as_ref().map(|d| d.join("settings.json"));
     let prefs = prefs_file.as_ref().and_then(|f| std::fs::read_to_string(f).ok()).map(|t| Prefs::parse(&t)).unwrap_or_default();
     let first_run = prefs_file.as_ref().is_none_or(|f| !f.exists());
@@ -5122,7 +5186,7 @@ fn start() -> Result<(), slint::PlatformError> {
     if floating.is_empty() && !list_open && autostart && !app.borrow().has_tray {
         return Ok(());
     }
-    if (floating.is_empty() && !autostart) || list_open || platform::MOBILE || std::env::args().any(|a| a == "--list") {
+    if (floating.is_empty() && !autostart && incoming.is_empty()) || list_open || platform::MOBILE || std::env::args().any(|a| a == "--list") {
         show_list(&app, false);
     }
 
@@ -5219,6 +5283,10 @@ fn start() -> Result<(), slint::PlatformError> {
                 // A second start (or Clock's Open): its commands.
                 for text in glasslet_shell::instance::take(&d) {
                     let v: serde_json::Value = serde_json::from_str(&text).unwrap_or_default();
+                    if let Some(i) = glasslet_memo_core::share::Incoming::from_json(&v) {
+                        take_in(&app, &i);
+                        continue;
+                    }
                     match (v.get("cmd").and_then(|c| c.as_str()), v.get("id").and_then(|c| c.as_str())) {
                         (Some("open"), Some(id)) => open_from_outside(&app, id),
                         // Clock's update: save and leave before the installer runs

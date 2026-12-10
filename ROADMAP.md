@@ -52,6 +52,20 @@ Each item is checked against QCalc's behaviour and tests, which are the oracle.
 - [x] Window snapping for every Suite window; Memo's board memos are frames inside one board window
 - [ ] Check with a real Google account: sign-in, every kind of sync, several accounts
 - [ ] Check on real systems: Korean typing across board memo frames, board memos on Windows, touch on a tablet
+- [x] Memo takes shares (docs/MEMO-SHARE-PLAN.md, 2026-12-10): Android's share sheet and text-selection menu ("메모로"), `glasslet-memo --new [-|TEXT] [--title T]` and `--import FILE…`, a file manager's "Open with" (.desktop MimeType), Windows' "Send to" and "Open with"; a memo goes out through Android's share sheet
+- [ ] Check share-in on real systems: Flatpak "Open with" through the document portal, Windows Send to and Open with (MSI), Android on a phone (Chrome links, Files)
+
+## Sharing, after the first step (docs/MEMO-SHARE-PLAN.md)
+- [ ] GNOME on Wayland: send the selected text to Memo (no app may read another's selection there; a key that brings Memo up and reads the clipboard, the user having copied)
+- [ ] Android: several files at once (`SEND_MULTIPLE`)
+- [ ] Dolphin service menu ("Make a memo")
+- [ ] Todo takes shares the same way ("할 일로")
+- [ ] Windows: send a memo through the system share sheet (`IDataTransferManagerInterop`)
+- [ ] Linux: send a memo by mail (portal OpenURI, `mailto:`)
+- [ ] Android: send a memo as an .md file (FileProvider)
+- [ ] Pictures and PDFs (needs an attachment store in Memo and in Drive sync first)
+- [ ] Windows Share target (needs an MSIX package)
+- [ ] Text in other encodings (EUC-KR): today refused, not guessed
 
 ## QCalc behaviour audit (기현님, 2026-11-27: "모양 말고 기능만")
 - [x] Toasts at the top as QCalc's Notify: done/error 2 s, warning with Undo 8 s, `$q.notify` ones 5 s

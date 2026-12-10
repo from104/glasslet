@@ -18,3 +18,15 @@ pub const MOBILE: bool = cfg!(target_os = "android");
 pub fn open_url(url: &str) {
     glasslet_mobile_shell::java::open_url(url);
 }
+
+/// The system share sheet with a memo (title, md text); false when it could
+/// not be offered. Phones only: a desktop has no share sheet.
+#[cfg(target_os = "android")]
+pub fn share(name: &str, text: &str) -> bool {
+    glasslet_mobile_shell::java::share_text(name, text)
+}
+
+#[cfg(not(target_os = "android"))]
+pub fn share(_name: &str, _text: &str) -> bool {
+    false
+}

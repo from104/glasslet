@@ -11,6 +11,7 @@ pub mod md;
 pub mod names;
 pub mod prefs;
 pub mod search;
+pub mod share;
 pub mod store;
 
 pub use board::{Board, Card};

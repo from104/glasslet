@@ -64,6 +64,17 @@
         <Component Id="License">
           <File Id="LicenseFile" Name="LICENSE.txt" Source="$(var.Root)\LICENSE" KeyPath="yes" />
         </Component>
+        <!-- Memo in "Open with" for .md and .txt (not the default app); a file
+             opened so becomes a new memo (MEMO-SHARE-PLAN). -->
+        <Component Id="MemoOpenWith" Guid="EE07C5AF-85F0-4D48-AD48-47BC4205E70D">
+          <RegistryValue Root="HKLM" Key="Software\Classes\Applications\glasslet-memo.exe\shell\open\command" Type="string"
+              Value="&quot;[INSTALLFOLDER]glasslet-memo.exe&quot; --import &quot;%1&quot;" KeyPath="yes" />
+          <RegistryValue Root="HKLM" Key="Software\Classes\Applications\glasslet-memo.exe" Name="FriendlyAppName" Type="string" Value="Glasslet Memo" />
+          <RegistryValue Root="HKLM" Key="Software\Classes\Applications\glasslet-memo.exe\SupportedTypes" Name=".md" Type="string" Value="" />
+          <RegistryValue Root="HKLM" Key="Software\Classes\Applications\glasslet-memo.exe\SupportedTypes" Name=".txt" Type="string" Value="" />
+          <RegistryValue Root="HKLM" Key="Software\Classes\.md\OpenWithList\glasslet-memo.exe" Type="string" Value="" />
+          <RegistryValue Root="HKLM" Key="Software\Classes\.txt\OpenWithList\glasslet-memo.exe" Type="string" Value="" />
+        </Component>
         <!-- glasslet-cli on the PATH (a feature of its own, on by default). -->
         <Component Id="CliPath" Guid="5E0E4C34-6A0B-4F7C-9B0B-6C1D7B2E9A41">
           <Environment Id="PathGlasslet" Name="PATH" Value="[INSTALLFOLDER]" Permanent="no"
@@ -89,6 +100,15 @@
       </Component>
     </StandardDirectory>
 
+    <!-- Explorer's "Send to": the chosen files become memos. -->
+    <StandardDirectory Id="SendToFolder">
+      <Component Id="MemoSendTo" Guid="7E36B9C3-64BC-45E2-9071-B6A4D54956E3">
+        <Shortcut Id="MemoSendToShortcut" Name="Glasslet Memo" Description="Make memos of these files"
+            Target="[INSTALLFOLDER]glasslet-memo.exe" Arguments="--import" WorkingDirectory="INSTALLFOLDER" Icon="MemoIcon" />
+        <RegistryValue Root="HKCU" Key="Software\Glasslet" Name="sendTo" Type="integer" Value="1" KeyPath="yes" />
+      </Component>
+    </StandardDirectory>
+
     <Feature Id="Suite" Title="Glasslet Suite" Level="1" ConfigurableDirectory="INSTALLFOLDER" AllowAbsent="no">
       <ComponentRef Id="Calc" />
       <ComponentRef Id="Memo" />
@@ -99,6 +119,8 @@
       <ComponentRef Id="License" />
       <ComponentRef Id="PackageMarker" />
       <ComponentRef Id="Shortcuts" />
+      <ComponentRef Id="MemoOpenWith" />
+      <ComponentRef Id="MemoSendTo" />
       <Feature Id="PathFeature" Title="glasslet-cli on the PATH" Level="1">
         <ComponentRef Id="CliPath" />
       </Feature>

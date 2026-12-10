@@ -954,6 +954,14 @@ export component MemoBody inherits Rectangle {
                         accent: root.tint.accent;
                         clicked => { root.menu-chose("list"); }
                     }
+                    // A phone's share sheet (a desktop has none).
+                    if root.mobile: MenuLine {
+                        enabled: root.menu-open;
+                        icon: Icons.upload;
+                        label: @tr("Share");
+                        accent: root.tint.accent;
+                        clicked => { root.menu-chose("share"); }
+                    }
                     // Reminders ring through Glasslet Clock, which a phone does not have yet.
                     if !root.mobile: MenuLine {
                         lit: root.menu-hi == 2;

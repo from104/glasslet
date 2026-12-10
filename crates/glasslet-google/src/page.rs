@@ -60,8 +60,8 @@ pub fn html(app: &str, ok: bool, style: Style) -> String {
     let ko = style.lang == "ko";
     let app = escape(if app.is_empty() { "Glasslet" } else { app });
     let (title, head, body) = match (ko, ok) {
-        (true, true) => ("로그인 완료", "로그인했어요".to_string(), format!("나머지는 {app} 앱이 마무리해요. 이 탭은 닫고 앱으로 돌아가세요.")),
-        (true, false) => ("로그인 실패", "로그인을 마치지 못했어요".to_string(), "앱으로 돌아가 다시 시도해 주세요. 이 탭은 닫아도 돼요.".to_string()),
+        (true, true) => ("로그인 완료", "로그인했습니다".to_string(), format!("나머지는 {app} 앱이 마무리합니다. 이 탭을 닫고 앱으로 돌아가십시오.")),
+        (true, false) => ("로그인 실패", "로그인을 마치지 못했습니다".to_string(), "앱으로 돌아가 다시 시도해 주십시오. 이 탭은 닫아도 됩니다.".to_string()),
         (false, true) => ("Signed in", "You're signed in".to_string(), format!("{app} finishes the rest. You can close this tab and go back to the app.")),
         (false, false) => ("Sign-in did not finish", "Sign-in didn't finish".to_string(), format!("Go back to {app} and try again. You can close this tab.")),
     };
@@ -111,7 +111,7 @@ mod tests {
     #[test]
     fn says_it_in_the_language() {
         let p = html("Glasslet", true, KO_DARK);
-        assert!(p.contains("로그인했어요") && p.contains("lang=\"ko\"") && p.contains(CHECK));
+        assert!(p.contains("로그인했습니다") && p.contains("lang=\"ko\"") && p.contains(CHECK));
         let p = html("Glasslet", false, Style { lang: "en", ..KO_DARK });
         assert!(p.contains("Sign-in didn't finish") && p.contains("class=\"dark motion-full fail\"") && p.contains(CROSS));
         assert!(!p.contains("{{"), "every slot filled");

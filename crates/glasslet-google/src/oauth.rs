@@ -427,6 +427,6 @@ mod tests {
         let (head, body) = r.split_once("\r\n\r\n").unwrap();
         assert!(head.contains("Content-Type: text/html; charset=utf-8") && head.contains("default-src 'none'"), "{head}");
         assert!(head.contains(&format!("Content-Length: {}\r\n", body.len())), "{head}");
-        assert!(body.contains("lang=\"ko\"") && body.contains("로그인했어요"));
+        assert!(body.contains("lang=\"ko\"") && body.contains("로그인했습니다"));
     }
 }

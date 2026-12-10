@@ -31,11 +31,12 @@ export component PanelIcon inherits Rectangle {
     height: 18px;
     // One unit of Material's 24-unit grid.
     property <length> u: self.width / 24;
+    // On whole pixels, so its lines stay sharp at 18 and 22 px.
     frame := Rectangle {
-        x: 2.5 * root.u;
-        y: 4 * root.u;
-        width: 19 * root.u;
-        height: 16 * root.u;
+        x: round(2.5 * root.u / 1px) * 1px;
+        y: round(4 * root.u / 1px) * 1px;
+        width: round(19 * root.u / 1px) * 1px;
+        height: round(16 * root.u / 1px) * 1px;
         border-radius: 3 * root.u;
         border-width: 2 * root.u;
         border-color: root.ink;

@@ -227,7 +227,7 @@ Follow the system	시스템 따라가기
 Settings sync	설정 동기화
 Delete board	보드 지우기
 Delete the board “{}”?	“{}” 보드를 지우시겠습니까?
-The board is empty. It is deleted at once.	빈 보드입니다. 바로 지웁니다.
+The board is empty.	빈 보드입니다.
 It holds {} memos. They go to the trash with it.	메모 {}장이 들어 있습니다. 보드와 함께 휴지통으로 옮깁니다.
 It holds {} memos and {} boards. They go to the trash with it.	메모 {}장과 보드 {}개가 들어 있습니다. 보드와 함께 휴지통으로 옮깁니다.
 Really delete {} memos?	정말 메모 {}장을 지우시겠습니까?

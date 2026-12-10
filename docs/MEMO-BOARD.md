@@ -214,3 +214,44 @@ first search fly-to every pan kept animating. They are started now.
   stacking of the menu window, a pinned memo under the menu.
 - Still drawn inside the board, so a memo can cover them: the colour bar and
   the toasts.
+
+## 2026-12-10: deleting a board (기현님)
+
+기현님: there was no way to delete a board. A big delete asks twice; an
+empty board asks once.
+
+- **Where.** The board's own menu (a right press on the bare board:
+  "Delete board", red, last), a right press on a board's heading in the
+  list, a phone's long press on a board row, and the CLI
+  (`glasslet-cli memo board delete BOARD [--yes]`, `memo board list`).
+- **Asking.** A board with memos: first "Delete the board “X”?" with how
+  many memos and sub-boards it holds, then, after the first dialog has
+  gone (300 ms, so the second reads as new), "Really delete N memos?".
+  Both start on No. An empty board: one question. The question shows in
+  the window that asked (the board window has its own ConfirmDialog).
+  ConfirmDialog ignores key repeats, so a held Enter or y cannot pass both.
+  The CLI's second question is `--yes` (exit 3 without it, nothing moved);
+  an empty board needs none.
+- **What happens.** `Store::trash_board` (memo-core): every memo of the
+  board and its sub-boards goes to the trash at its path
+  (`.glasslet/trash/<board>/…`, so Restore puts it back in its board),
+  the boards' `board.json` goes, then each folder that is now empty. A
+  folder that holds other files (images, anything that is not a memo)
+  stays with only those, and a toast says so. The data folder itself ("")
+  is not a board and cannot be deleted, so there is always somewhere to
+  keep memos.
+- **Undo.** The toast's Undo (`Store::untrash_board`) brings back the
+  folders (empty sub-boards too), each layout (colour, places) and the
+  memos. Later, single memos come back from the trash as before.
+- **Windows.** Open memos of the board are saved and closed, its board
+  windows (and sub-boards') close, the list shows (so the Undo toast is
+  seen); its settings (window place, folds) are forgotten. A phone in the
+  board's sub-list goes back to the top list.
+- **Drive sync.** Nothing new: the next sync sees the memos gone (each a
+  tombstone; other PCs move theirs to their trash) and the folder gone (a
+  folder tombstone; other PCs remove it once empty). Tested with the fake
+  Drive (`a_deleted_board_goes_on_every_pc`): the board does not come
+  back from its `board.json`, and Undo after the sync brings it back
+  everywhere. A board holding half or more of all memos trips the sync's
+  "would delete N of M" stop; the user confirms it there, as before.
+- 미확인: a real Drive account, a phone (Android build checked, not run).

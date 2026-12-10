@@ -3731,7 +3731,7 @@ fn ask_delete_board(app: &Shared, folder: &str, from: i32) {
     app.borrow_mut().board_ask = Some((folder.to_string(), from));
     let title = tf("Delete the board \u{201c}{}\u{201d}?", &[&name]);
     let text = if memos == 0 && subs == 0 {
-        t("The board is empty. It is deleted at once.").to_string()
+        t("The board is empty.").to_string()
     } else if subs == 0 {
         tf("It holds {} memos. They go to the trash with it.", &[&memos.to_string()])
     } else {

@@ -10,7 +10,7 @@ Glasslet Calc is the successor of [QCalc](https://github.com/from104/qcalc). It 
 
 ## Why Glasslet Calc
 
-- **Everything from the keyboard.** Every key, mode, page and list has a one-key or short shortcut, because it was built for people who type with one finger, a stick or a switch.
+- **Everything from the keyboard.** Every key, mode, page and list has a one-key or short shortcut, because it was built for people with disabilities.
 - **Precise.** Numbers keep 64 significant digits, so `0.1 + 0.2` is exactly `0.3`.
 - **One file.** The release build is a single 15 MB executable.
 - **Glass you can see through.** The window is frameless and translucent, with six tints (the same as Memo's) and an opacity slider. The glass is drawn by the app, so it looks the same on every desktop.

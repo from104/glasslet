@@ -123,7 +123,7 @@ tools/vp/                   a virtual pointer for clicks in headless tests
 2. **QCalc is the oracle.** Port behaviour from `~/work/qcalc/src/core/calculator` and its tests. Where QCalc has a bug, fix it here, note it in `ROADMAP.md` ("Known follow-up from QCalc") and add a test.
 3. **Glass is drawn.** Use translucent fills, gradients and light spots. Never depend on compositor blur.
 4. **Size matters.** Check `target/release/glasslet-calc` after adding a dependency, a font or data.
-5. **Keys are one character where possible.** People type with a stick or one finger, so avoid modifier combinations.
+5. **Keys are one character where possible.** The apps are built for people with disabilities, so avoid modifier combinations.
 6. **Every visible string goes through `t()`** and has a Korean row in `strings.tsv`.
 7. **Zero warnings.** No rustc, clippy, Cargo or Slint warning on any target. Fix the cause, never `#[allow]`/`-A`/a lint setting, and check before every commit (see "Warnings").
 

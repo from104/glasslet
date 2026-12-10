@@ -157,4 +157,4 @@ MEMO-REVIEW.md (Antigravity, 2026-11-29): fixed the data-loss findings (outside 
 - A same-size edit within the same millisecond is not seen (no content hash).
 - Flatpak uses a filesystem grant for autostart (the Background portal would need a D-Bus dependency).
 - Unverified on real desktops: GNOME/KDE/Windows placement, the tray, Windows live resize.
-- Design decisions for 기현님: file name = title vs a fixed id (SUITE-PLAN), light theme or not, the lock's KEK/DEK spec, modifier-free ways to every action (CLAUDE.md chopstick rule).
+- Design decisions for 기현님: file name = title vs a fixed id (SUITE-PLAN), light theme or not, the lock's KEK/DEK spec, modifier-free ways to every action (CLAUDE.md one-key rule).

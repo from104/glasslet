@@ -32,7 +32,7 @@ Both tables are tab-separated text; keep the tabs. `{}` stands for a value and m
 
 ## Accessibility
 
-Glasslet is used with screen readers, one-finger typing, sticks and switches. Please keep it that way:
+Glasslet is built for people with disabilities who use screen readers, switches and the like. Keep it that way:
 
 - Every interactive element has `accessible-role` and `accessible-label` (and `accessible-action-default` when it can be pressed). Keys speak their function (`spoken` in `keys.rs`), not their glyph.
 - Results that change by themselves are live regions: the completed result and the toasts use `accessible-live-region`.

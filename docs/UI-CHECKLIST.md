@@ -73,8 +73,8 @@ wish.
 
 - [ ] Every action reachable by pointer is reachable by keyboard, and the
       other way round.
-- [ ] Shortcuts are **one key** where possible (the user types with a
-      chopstick). Two-key chords only where a single key would collide with
+- [ ] Shortcuts are **one key** where possible (built for people with
+      disabilities). Two-key chords only where a single key would collide with
       typing, and then they must work with system sticky keys (section 4).
 - [ ] Tab / Shift+Tab move focus in reading order; arrows move inside a list
       or menu; Enter activates; Space toggles; Home/End, PgUp/PgDn work in

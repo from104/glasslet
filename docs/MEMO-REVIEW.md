@@ -82,12 +82,12 @@
   3. **카드 리사이즈 데드존**: 최소 크기(`80×60`) 이하로 드래그 시 `root.dw`/`dh`가 음수로 계속 누적되어, 다시 키울 때 한참 반응하지 않는다.
   4. **"다른 보드 N장" 클릭 불가 & 미완성 메뉴 코드**: 설계서 §5는 "다른 보드 3장" 칩 클릭 이동을 명시했으나 단순 `Text`로만 표시된다. [main.rs](../crates/glasslet-memo/src/main.rs#L1722-L1727)의 `card_menu`에는 `TINTS`를 돌며 `let _ = name;` 후 구분선 하나만 넣고 끝나는 미완성 루프가 남아 있다.
 
-### 2-5. 단축키 결함 및 `CLAUDE.md` 핵심 접근성(젓가락 입력) 원칙 위반
+### 2-5. 단축키 결함 및 `CLAUDE.md` 핵심 접근성(한 키 입력) 원칙 위반
 - **위치**: [memo.slint](../crates/glasslet-memo/ui/memo.slint#L113-L119), [memo.slint](../crates/glasslet-memo/ui/memo.slint#L210-L219), [list.slint](../crates/glasslet-memo/ui/list.slint#L160-L180), [main.rs](../crates/glasslet-memo/src/main.rs#L920), [CLAUDE.md](../CLAUDE.md#L13)
 - **원인**:
   1. **CapsLock / 한글 IME에서 모든 Ctrl 단축키 실패**: `e.text == "e"`, `"n"`, `"w"`, `"d"`, `"f"`처럼 소문자 ASCII만 비교해 CapsLock이나 한글 입력 상태에서는 단축키가 동작하지 않는다(Slint 1.16+의 `KeyBinding` / `@keys(...)` 미사용).
   2. **약속된 단축키 누락**: 목록 메뉴에 `"F1"`을 표시했지만 `list.slint`에 `Key.F1` 핸들러가 없고, 메모 창에 `Ctrl+Z`(삭제 되돌리기)와 취소선 단축키(`memo_command`에 `"strike"`는 구현되어 있으나 호출 경로 없음)가 빠져 있다.
-  3. **접근성 원칙 정면 위반**: `CLAUDE.md`는 `"The user types with a chopstick, so avoid modifier combos."`를 최상위 규칙으로 명시했으나, Memo는 `Ctrl+N/E/B/I/K/W/D/F/Z`는 물론 **3키 동시 입력(`Ctrl+Shift+C`)**까지 요구하며 단일키·래치 대체 수단이 전혀 없다.
+  3. **접근성 원칙 정면 위반**: `CLAUDE.md`는 `"Keys are one character where possible … avoid modifier combos."`를 최상위 규칙으로 명시했으나, Memo는 `Ctrl+N/E/B/I/K/W/D/F/Z`는 물론 **3키 동시 입력(`Ctrl+Shift+C`)**까지 요구하며 단일키·래치 대체 수단이 전혀 없다.
 
 ### 2-6. 검색 엔진: 한국어 퍼지 검색 사실상 미동작 + 캐시 메모리 누수
 - **위치**: [search.rs](../crates/glasslet-memo-core/src/search.rs#L100-L106), [search.rs](../crates/glasslet-memo-core/src/search.rs#L140-L165), [main.rs](../crates/glasslet-memo/src/main.rs#L68)
@@ -201,7 +201,7 @@
    - `board.slint` 스크롤 `save_board` 디바운스(300~500ms) + 검색창 최소폭 클램핑 + 리사이즈 데드존 수정
    - `instance.lock` 2초 폴링 → `interprocess` 로컬 소켓 IPC 전환 + `notify` 디렉터리 감시 전환 + Slint 1.19 `SystemTrayIcon` 연동
    - `autostart`: Windows `CREATE_NO_WINDOW`(또는 Win32 API), Flatpak/Snap `org.freedesktop.portal.Background`, AppImage `$APPIMAGE` 대응
-   - 단축키: Slint `KeyBinding` 전환(CapsLock/IME 대응), `F1`/`Ctrl+Z` 추가, `CLAUDE.md` 젓가락 접근성용 단일키/팔레트 경로 추가, 미사용 `arboard` 제거
+   - 단축키: Slint `KeyBinding` 전환(CapsLock/IME 대응), `F1`/`Ctrl+Z` 추가, `CLAUDE.md` 한 키 접근성용 단일키/팔레트 경로 추가, 미사용 `arboard` 제거
 3. **P2 (범위 마감 및 설계안 동기화)**
    - `glasslet-cli memo` 구현 및 패키징(`glasslet-suite` 통합) + Memo 전용 아이콘 제작
    - `MEMO-DESIGN.md` 개정: §6 편집기 현실화, §7 KEK/DEK + `zeroize` + AAD 명세 보강, §11 열린 결정 확정, `SUITE-PLAN.md`와의 ID/라이트테마 충돌 해소

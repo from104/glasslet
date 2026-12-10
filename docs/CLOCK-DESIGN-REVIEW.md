@@ -142,7 +142,7 @@
 | **스톱워치 일시정지 & 벽시계 점프** (§4) | "시작 시각만 저장"하면 **일시정지(pause)** 상태와 실행 중 NTP/시간대 변경 시 경과 시간이 어긋남. | 실행 중에는 단조 시계(`Instant` / `CLOCK_BOOTTIME`)로 경과 측정, 저장은 `{ accumulated_ms, running_started_epoch_ms }` 구조 사용. |
 | **동시 울림 처리 누락** (§3) | 같은 시각에 알람 2개(예: 오전 9시 Todo 마감 + Day 일정)가 동시에 울릴 때 UI 동작이 미정. | 울림 창은 1개 유지 + 내부에 동시 울림 큐/목록 표시("외 1건") 및 "모두 끄기" 또는 순차 처리 규칙 정의. |
 | **Slint `Path` 링 & `live_resize`** (`window.rs`) | ① Slint `Path` `ArcTo`는 `progress == 1.0`에서 시작=끝이 되어 원이 붕괴 → `0.99999turn` 클램핑 또는 반원 2개 분할 필요.<br>② `glasslet-shell::window::live_resize`가 `thread_local` 단일 창만 지원(다중 창 시 주의). | 글래스 링 컴포넌트에 클램핑/분할 반영. 울림 창은 크기 조절 비활성화 또는 `live_resize` 다중 HWND 맵으로 확장. |
-| **접근성(젓가락 입력) & 폰트 라이선스** (`CLAUDE.md`, `ROADMAP.md`) | ① 프리셋 칩 "길게 눌러 바꿈"(§3)의 키보드 대체 수단 누락.<br>② 메인 3탭 단일키 단축키 표 누락, `Ctrl+Z` 외 단일키 Undo 없음.<br>③ Calc 숫자 폰트 `Digital-7 Mono`는 개인용 프리웨어. | 탭(`1` `2` `3` / `←` `→`), 추가(`+`), 타이머(`Space`/`l`/`r`), 프리셋 편집 키보드 경로, 단일키 Undo(`u` 등) 추가. 배포 전 오픈 라이선스 숫자 폰트 검토. |
+| **접근성(한 키 입력) & 폰트 라이선스** (`CLAUDE.md`, `ROADMAP.md`) | ① 프리셋 칩 "길게 눌러 바꿈"(§3)의 키보드 대체 수단 누락.<br>② 메인 3탭 단일키 단축키 표 누락, `Ctrl+Z` 외 단일키 Undo 없음.<br>③ Calc 숫자 폰트 `Digital-7 Mono`는 개인용 프리웨어. | 탭(`1` `2` `3` / `←` `→`), 추가(`+`), 타이머(`Space`/`l`/`r`), 프리셋 편집 키보드 경로, 단일키 Undo(`u` 등) 추가. 배포 전 오픈 라이선스 숫자 폰트 검토. |
 | **화면 잠금 감지 폴백** (§3) | Linux에서 `logind` `LockedHint`가 일부 DE/화면보호기에서 갱신되지 않는 경우 존재. | Linux: `logind` `LockedHint` + `org.freedesktop.ScreenSaver.GetActive` 병행 확인. Windows: `WTSRegisterSessionNotification` (`WTS_SESSION_LOCK`/`UNLOCK`). |
 
 ---

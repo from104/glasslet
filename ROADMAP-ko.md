@@ -157,4 +157,4 @@ MEMO-REVIEW.md(Antigravity, 2026-11-29): 데이터 손실 지적 수정(외부 �
 - 같은 밀리초 안의 같은 크기 수정은 감지 못 함(내용 해시 없음)
 - Flatpak은 자동 시작에 파일시스템 권한 사용(Background 포털은 D-Bus 의존성 필요)
 - 실제 데스크톱에서 미확인: GNOME/KDE/Windows 창 위치, 트레이, Windows 실시간 크기 조절
-- 기현님 결정 필요: 파일 이름 = 제목 대 고정 id(SUITE-PLAN), 밝은 테마 여부, 잠금의 KEK/DEK 규격, 모든 동작을 수정키 없이 하는 방법(CLAUDE.md 젓가락 규칙)
+- 기현님 결정 필요: 파일 이름 = 제목 대 고정 id(SUITE-PLAN), 밝은 테마 여부, 잠금의 KEK/DEK 규격, 모든 동작을 수정키 없이 하는 방법(CLAUDE.md 한 키 규칙)

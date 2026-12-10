@@ -32,7 +32,7 @@ Glasslet은 한국어와 영어로 되어 있어요. 일본어, 중국어, 힌�
 
 ## 접근성
 
-Glasslet은 화면 낭독기, 손가락 하나, 막대, 스위치로 쓰여요. 그대로 지켜 주세요:
+Glasslet은 장애가 있는 사람이 화면 낭독기, 스위치 등으로 쓴다. 다음을 지킨다:
 
 - 누를 수 있는 모든 요소에 `accessible-role`과 `accessible-label`을 달고, 눌리는 것에는 `accessible-action-default`도 달아요. 키는 글자 모양이 아니라 기능을 읽어요(`keys.rs`의 `spoken`).
 - 저절로 바뀌는 결과는 라이브 리전이에요: 계산 결과와 토스트에 `accessible-live-region`을 써요.

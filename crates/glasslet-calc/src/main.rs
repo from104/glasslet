@@ -1421,7 +1421,7 @@ fn history_action(app: &mut App, kind: &str, id: u64, text: &str) -> Option<Stri
 /// Ctrl+PgUp/PgDn change the mode. With Alt: `,` switches 3/4-digit
 /// grouping, `\` shows the base mark, C/V (and Insert) copy and paste the
 /// converted field; Ctrl+`\` puts the base mark before or after. No
-/// three-key chords: the user types with a chopstick. Radix mode: `\` swaps the bases, `<` `>`
+/// three-key chords: built for people with disabilities. Radix mode: `\` swaps the bases, `<` `>`
 /// change them, `#` the word size.
 fn key_id(text: &str, ctrl: bool, alt: bool, shift: Shift, mode: Mode) -> Option<String> {
     if ctrl && !alt && let Some(m) = text.parse::<usize>().ok().filter(|n| (1..=5).contains(n)) {

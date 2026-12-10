@@ -9,10 +9,19 @@ use slint::fontique_013::fontique;
 use std::path::{Path, PathBuf};
 
 pub fn ensure() {
-    // Once per process: Back ends the activity but keeps the process, and the
-    // collection is shared, so a second run would add the fonts again.
-    static DONE: std::sync::Once = std::sync::Once::new();
-    DONE.call_once(add);
+    // Once per UI thread. Slint keeps its font collection in the thread's
+    // global context, and Back ends the activity but keeps the process: the
+    // next `android_main` runs on a new thread with a new collection. A
+    // process-wide `Once` left that one without our fallbacks, so signs (▾ ☐)
+    // and, on Samsung, Hangul turned into boxes after leaving and coming back.
+    // The same thread twice would add the fonts again, so it is skipped.
+    static DONE_ON: std::sync::Mutex<Option<std::thread::ThreadId>> = std::sync::Mutex::new(None);
+    let me = std::thread::current().id();
+    let mut done_on = DONE_ON.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    if *done_on != Some(me) {
+        *done_on = Some(me);
+        add();
+    }
 }
 
 fn add() {
@@ -89,8 +98,9 @@ fn korean_file_in(xml: &str) -> Option<&str> {
 
 /// Symbols (☐ ☑ ✓ → …) the same way: fontique finds no fallback for the
 /// Common script on Android, so Memo's checkboxes came out as boxes. Every
-/// system font named for symbols is added for Zyyy, Zsym and Latn (a sign
-/// takes the script of the words around it).
+/// system font named for symbols is added for Zyyy, Zsym, Latn, Hang and
+/// Kore (a sign takes the script of the words around it: Memo's list
+/// preview "…요. ☐ 위의…" is Hangul, and the emulator's CJK font has no ☐).
 fn symbols() {
     let root = std::env::var("ANDROID_ROOT").unwrap_or_else(|_| "/system".into());
     let fonts = Path::new(&root).join("fonts");
@@ -101,7 +111,7 @@ fn symbols() {
     for path in files {
         let Ok(data) = std::fs::read(&path) else { continue };
         let ids: Vec<_> = collection.register_fonts(fontique::Blob::new(std::sync::Arc::new(data)), None).iter().map(|f| f.0).collect();
-        for script in [*b"Zyyy", *b"Zsym", *b"Latn"] {
+        for script in [*b"Zyyy", *b"Zsym", *b"Latn", *b"Hang", *b"Kore"] {
             collection.append_fallbacks(fontique::FallbackKey::new(fontique::Script::from_bytes(script), None), ids.iter().copied());
         }
         log::info!("symbols font: {} added", path.display());

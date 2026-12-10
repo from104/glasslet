@@ -197,11 +197,14 @@ export component MonthCellView inherits Rectangle {
         }
     }
     // Lunar date at the left, holiday name at the right of the number.
+    // Only when the whole label fits: in a narrow cell (a phone, a small
+    // window) an elided label was a lone "…" beside the number.
     Text {
         x: 4px;
         y: 8px;
         width: parent.width / 2 - 16px;
         text: root.c.holiday != "" ? "" : root.c.lunar;
+        visible: self.preferred-width <= self.width;
         font-size: 9px;
         overflow: elide;
         color: Look.fg.with-alpha(root.c.dim ? 0.3 : 0.5);
@@ -211,6 +214,7 @@ export component MonthCellView inherits Rectangle {
         y: 8px;
         width: parent.width / 2 - 16px;
         text: root.c.holiday;
+        visible: self.preferred-width <= self.width;
         font-size: 9px;
         overflow: elide;
         color: (root.c.holiday != "" ? Look.danger-ink : Look.fg).with-alpha(root.c.dim ? 0.3 : root.c.holiday != "" ? 0.9 : 0.5);

@@ -2,6 +2,11 @@ plugins { id "com.android.application" }
 android {
     namespace "io.github.from104.glasslet.memo"
     compileSdk 36
+    // Java 17: javac warns that the default 8 is obsolete.
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
     defaultConfig {
         applicationId "io.github.from104.glasslet.memo"
         minSdk 30

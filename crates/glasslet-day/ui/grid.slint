@@ -158,6 +158,8 @@ export component TimeGrid inherits Rectangle {
             y: 27px;
             width: parent.width / 2 - 20px;
             text: d.holiday != "" ? d.holiday : d.lunar;
+            // Whole or not at all (a lone "…" in a narrow column).
+            visible: self.preferred-width <= self.width;
             font-size: 9px;
             overflow: elide;
             color: d.holiday != "" ? Look.danger-ink : Look.fg.with-alpha(0.5);

@@ -75,6 +75,8 @@ sudo snap install --dangerous glasslet_0.4.0_amd64.snap   # commands: glasslet.c
 
 Install the Flatpak once, either `--user` or system-wide. With both, Flatpak runs the `--user` copy and its menu entries win, so an older copy there hides a newer system one; `flatpak list --app` shows both, and `flatpak uninstall --user io.github.from104.glasslet` removes the user copy (your notes and settings stay).
 
+Each package keeps its own settings and notes, because Flatpak and Snap move an app's folders into their sandbox: deb and rpm use `~/.config/glasslet` and `~/.local/share/glasslet`, Flatpak `~/.var/app/io.github.from104.glasslet/config/glasslet` and `…/data/glasslet`, Snap `~/snap/glasslet/current/.config/glasslet` and `…/.local/share/glasslet`. Use one package on a computer. To move, turn on Google sync in both, or copy the folders while the apps are closed.
+
 Calc, Memo, Clock, Day and Todo also build for Android, each as its own app ([MOBILE-BUILD.md](docs/MOBILE-BUILD.md)). The release has no APK yet, and they are not in a store.
 
 The packages are not signed. On Windows, SmartScreen warns about an unknown publisher the first time: choose *More info*, then *Run anyway*.

@@ -171,4 +171,4 @@ Linux에서는 보통의 데스크톱 라이브러리(fontconfig, freetype, xkbc
 
 ## 라이선스
 
-Glasslet 코드는 [MIT](../../LICENSE) 라이선스예요. Slint는 따로 라이선스가 있어요(GPLv3, 출처 표시 무료, 상용). Glasslet이 어느 것으로 배포될지는 아직 정하지 않았어요.
+Glasslet 코드는 [MIT](../../LICENSE) 라이선스예요. [Slint](https://slint.dev)는 Royalty-free License 2.0으로 써서 정보 화면에 "Made with Slint"를 보여 줘요. 결과 글꼴 Glasslet LCD는 [DSEG](https://github.com/keshikan/DSEG)로 만들었고 SIL Open Font License 1.1을 따라요. 다른 서드파티 저작물은 [docs/LICENSES.md](../../docs/LICENSES.md)에 있어요.

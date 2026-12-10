@@ -40,5 +40,14 @@ android {
         }
     }
     packaging { jniLibs { useLegacyPackaging true } }
-    sourceSets { main { java.srcDirs += ["../../../shared/android/java"] } }
+    sourceSets { main {
+        java.srcDirs += ["../../../shared/android/java"]
+        // LICENSE and the third-party notices (THIRD-PARTY-LICENSES.txt) in the APK.
+        assets.srcDirs += [layout.buildDirectory.dir("generated/notices")]
+    } }
 }
+def notices = tasks.register("copyNotices", Copy) {
+    from("../../../../LICENSE", "../../../../THIRD-PARTY-LICENSES.txt")
+    into(layout.buildDirectory.dir("generated/notices"))
+}
+preBuild.dependsOn(notices)

@@ -96,7 +96,7 @@ Each item is checked against QCalc's behaviour and tests, which are the oracle.
 - [x] QCalc shortcuts: `,` grouping on/off, `[` `]` decimal places, `;` added labels, `q` quits, Alt+T/I/N; `,` is no longer a decimal point and `q w e` need Shift as in QCalc
 - [x] Help and About pages written for Glasslet in Korean and English
 - [x] Closer to QCalc (compared with QCalc 0.13.7 screenshots at 400 and 860px): header bands with QCalc's Material icons (tabs, history, settings, ? ⓘ, 🔍 ⤓ ⤒ 🗑), compact result field, select boxes with captions and a swap icon, settings page with toggles, selects, stepped sliders and the reset/export/import group in QCalc's order, history empty state and text-size button, help with three expandable sections and calculator buttons, about with developer/license/GitHub rows
-- Digital-7 Mono (Style-7) is "freeware for personal use", as in QCalc; check before any commercial distribution
+- [x] Digital-7 Mono (Style-7, "freeware for personal use") replaced by Glasslet LCD, built from DSEG7 Classic Italic (SIL OFL 1.1) with the same metrics (`tools/fonts/make-lcd.py`, 2026-12-10)
 
 - [x] Transitions as QCalc (Settings → Screen transitions, on by default): modes slide 180ms in their direction, history fades and other pages slide in from the right 220ms, back in a narrow window the calculator comes in from the left, narrow ↔ wide eases the split
 - [x] Lists (units, currencies, tints, functions) sit over the keypad only, so the result stays visible; wide: half the width, centered

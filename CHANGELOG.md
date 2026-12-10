@@ -50,6 +50,8 @@ Checked on a headless Linux desktop, a Windows 11 VM and the Android emulator; G
 - Linux runs on Slint's Qt backend; Windows stays on winit.
 - Title buttons are in the usual order: minimize, full screen, close.
 - License: the apps use Slint under its Royalty-free License 2.0 (see the README).
+- Calc's result font is now Glasslet LCD, made from DSEG (SIL Open Font License 1.1) to the same size and spacing. Digital-7 Mono, free only for personal use, is gone.
+- Every package and APK ships THIRD-PARTY-LICENSES.txt with the notices of the fonts, icons, data and Rust crates the apps carry ([docs/LICENSES.md](docs/LICENSES.md)). Calc's About page links to it.
 
 ### Fixed
 

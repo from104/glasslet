@@ -52,6 +52,7 @@ stage() {
     install -Dm644 "$PKG/icons/$icon.svg" "$dest/usr/share/icons/hicolor/scalable/apps/$id.svg"
   done
   install -Dm644 "$ROOT/LICENSE" "$dest/usr/share/doc/glasslet-suite/copyright"
+  install -Dm644 "$ROOT/THIRD-PARTY-LICENSES.txt" "$dest/usr/share/doc/glasslet-suite/THIRD-PARTY-LICENSES.txt"
   install -Dm644 "$ROOT/README.md" "$dest/usr/share/doc/glasslet-suite/README.md"
   gzip -9nc "$ROOT/CHANGELOG.md" > "$dest/usr/share/doc/glasslet-suite/changelog.gz"
 }

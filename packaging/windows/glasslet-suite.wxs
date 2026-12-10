@@ -63,6 +63,7 @@
         </Component>
         <Component Id="License">
           <File Id="LicenseFile" Name="LICENSE.txt" Source="$(var.Root)\LICENSE" KeyPath="yes" />
+          <File Id="ThirdPartyFile" Name="THIRD-PARTY-LICENSES.txt" Source="$(var.Root)\THIRD-PARTY-LICENSES.txt" />
         </Component>
         <!-- Memo in "Open with" for .md and .txt (not the default app); a file
              opened so becomes a new memo (MEMO-SHARE-PLAN). -->

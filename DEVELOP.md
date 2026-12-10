@@ -61,7 +61,7 @@ crates/
     ui/app.slint            AppWindow and CalcFace (result fields, keypad, the calculator's overlays)
     ui/parts.slint          Txt (the calculator's words), structs, GlassKey
     ui/history.slint        the history page
-    ui/fonts/               Digital-7 Mono (the result digits, as QCalc)
+    ui/fonts/               Glasslet LCD (the result digits; DSEG, OFL 1.1, tools/fonts/make-lcd.py)
     docs/                   help and tips (ko, en), compiled in
   glasslet-cli/             the Suite's command line (binary glasslet-cli, no UI dependency)
     src/main.rs             a subcommand per app, global options (`--json`, `--config-dir`), exit codes

@@ -171,4 +171,4 @@ See [CONTRIBUTING.md](../../CONTRIBUTING.md) for translations, accessibility and
 
 ## License
 
-The Glasslet code is under the [MIT](../../LICENSE) license. Slint has its own licenses (GPLv3, royalty-free with attribution, or commercial); which one Glasslet ships under is not decided yet.
+The Glasslet code is under the [MIT](../../LICENSE) license. Glasslet uses [Slint](https://slint.dev) under its Royalty-free License 2.0, so the About page shows "Made with Slint". The result font, Glasslet LCD, is made from [DSEG](https://github.com/keshikan/DSEG) and is under the SIL Open Font License 1.1. The other third-party works are in [docs/LICENSES.md](../../docs/LICENSES.md).

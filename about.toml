@@ -1,0 +1,16 @@
+# cargo-about: which licenses Glasslet accepts in its Rust dependencies
+# (tools/licenses/gen.sh makes THIRD-PARTY-LICENSES.txt from this).
+accepted = [
+    "MIT", "Apache-2.0", "Apache-2.0 WITH LLVM-exception", "BSD-2-Clause", "BSD-3-Clause",
+    "ISC", "Zlib", "Unicode-3.0", "BSL-1.0", "Unlicense", "CC0-1.0", "0BSD",
+    "CDLA-Permissive-2.0", "LicenseRef-Slint-Royalty-free-2.0",
+]
+targets = [
+    "x86_64-unknown-linux-gnu",
+    "x86_64-pc-windows-msvc",
+    "aarch64-apple-darwin",
+    "aarch64-linux-android",
+]
+ignore-build-dependencies = true
+ignore-dev-dependencies = true
+private = { ignore = true }

@@ -6,6 +6,7 @@
 name = "glasslet-day-mobile"
 version = "0.4.0"
 edition = "2024"
+license = "MIT"
 publish = false
 
 [lib]

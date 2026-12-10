@@ -2633,8 +2633,9 @@ fn doc_rows(app: &App, page: &str) -> (String, Vec<DocRow>) {
                 doc_row(7, t("License"), "MIT License", "gavel", "", false),
                 doc_row(7, "GitHub", "from104/glasslet", "code", "link:github", false),
                 doc_row(7, "QCalc", "from104/qcalc", "code", "link:qcalc", false),
-                doc_row(7, t("Result font"), "Digital-7 Mono (Style-7)", "article", "", false),
-                doc_row(9, "Copyright © 2026 Seo Kihyun. All rights reserved.", "", "", "", false),
+                doc_row(7, t("Result font"), "Glasslet LCD (DSEG, OFL 1.1)", "article", "", false),
+                doc_row(7, t("Third-party licenses"), "docs/LICENSES.md", "article", "link:licenses", false),
+                doc_row(9, "Copyright © 2026 Seo Kihyun. MIT License.", "", "", "", false),
                 // Slint's royalty-free license.
                 doc_row(10, "", "", "", "link:slint", false),
             ],
@@ -3096,6 +3097,8 @@ fn run(ui: AppWindow) -> Result<(), slint::PlatformError> {
                 }
             } else if id == "link:github" {
                 open_url("https://github.com/from104/glasslet");
+            } else if id == "link:licenses" {
+                open_url("https://github.com/from104/glasslet/blob/main/docs/LICENSES.md");
             } else if id == "link:qcalc" {
                 open_url("https://github.com/from104/qcalc");
             } else if id == "link:slint" {

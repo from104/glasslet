@@ -20,5 +20,14 @@ android {
     // Compressed .so: about half the download (MOBILE-DESIGN §13.1).
     packaging { jniLibs { useLegacyPackaging true } }
     // Java calls every Glasslet app shares (glasslet-mobile-shell java.rs).
-    sourceSets { main { java.srcDirs += ["../../../shared/android/java"] } }
+    sourceSets { main {
+        java.srcDirs += ["../../../shared/android/java"]
+        // LICENSE and the third-party notices (THIRD-PARTY-LICENSES.txt) in the APK.
+        assets.srcDirs += [layout.buildDirectory.dir("generated/notices")]
+    } }
 }
+def notices = tasks.register("copyNotices", Copy) {
+    from("../../../../LICENSE", "../../../../THIRD-PARTY-LICENSES.txt")
+    into(layout.buildDirectory.dir("generated/notices"))
+}
+preBuild.dependsOn(notices)

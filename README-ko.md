@@ -101,4 +101,6 @@ Suite가 무엇을 지키고 모든 앱이 어떤 규칙을 따르는지는 [doc
 
 ## 라이선스
 
-Glasslet 코드는 [MIT](LICENSE) 라이선스예요. Slint는 따로 라이선스가 있어요(GPLv3, 출처 표시 무료, 상용). Glasslet이 어느 것으로 배포될지는 아직 정하지 않았어요.
+Glasslet 코드는 [MIT](LICENSE) 라이선스예요. 앱은 [Slint](https://slint.dev)를 [Royalty-free License 2.0](https://github.com/slint-ui/slint/blob/master/LICENSES/LicenseRef-Slint-Royalty-free-2.0.md)으로 써요. 그래서 앱마다 자기를 소개하는 곳(Calc는 정보 화면, 나머지 앱은 설정 맨 아래)에 "Made with Slint"를 보여 주고, 아래에 배지를 달았어요. 다른 사람이 만든 글꼴, 아이콘, 데이터, 크레이트는 각자의 라이선스를 따라요. [docs/LICENSES.md](docs/LICENSES.md)와 모든 패키지에 들어가는 [THIRD-PARTY-LICENSES.txt](THIRD-PARTY-LICENSES.txt)를 보세요.
+
+[![#MadeWithSlint](https://raw.githubusercontent.com/slint-ui/slint/master/logo/MadeWithSlint-logo-whitebg.png "#MadeWithSlint")](https://slint.dev)

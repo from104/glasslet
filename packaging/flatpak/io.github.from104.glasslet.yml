@@ -64,6 +64,7 @@ modules:
       - cmake -S unim-frontends/qt6 -B _qt6 -DCMAKE_BUILD_TYPE=Release
       - cmake --build _qt6 -j $FLATPAK_BUILDER_N_JOBS
       - install -Dm755 _qt6/libunim.so /app/lib/plugins/platforminputcontexts/libunim.so
+      - install -Dm644 LICENSE /app/share/licenses/unim/LICENSE
   # secret-tool, which glasslet-shell's secrets use for the keychain.
   - name: libsecret
     buildsystem: meson
@@ -76,6 +77,8 @@ modules:
       - -Dcrypto=gnutls
       - -Dtpm2=false
       - -Dpam=false
+    post-install:
+      - install -Dm644 COPYING /app/share/licenses/libsecret/COPYING
     sources:
       - type: archive
         url: https://download.gnome.org/sources/libsecret/0.21/libsecret-0.21.7.tar.xz
@@ -96,6 +99,8 @@ modules:
     build-commands:
       - cargo build --release --locked -p glasslet-calc -p glasslet-memo -p glasslet-clock -p glasslet-day -p glasslet-todo -p glasslet-cli
       - for b in glasslet-calc glasslet-memo glasslet-clock glasslet-day glasslet-todo glasslet-cli; do install -Dm755 target/release/$b /app/bin/$b; done
+      - install -Dm644 LICENSE /app/share/licenses/io.github.from104.glasslet/LICENSE
+      - install -Dm644 THIRD-PARTY-LICENSES.txt /app/share/licenses/io.github.from104.glasslet/THIRD-PARTY-LICENSES.txt
       - install -Dm644 packaging/io.github.from104.glasslet.metainfo.xml /app/share/metainfo/io.github.from104.glasslet.metainfo.xml
       - |
         for app in calc memo clock day todo; do

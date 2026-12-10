@@ -61,7 +61,7 @@ crates/
     ui/app.slint            AppWindow와 CalcFace (결과 칸, 키패드, 계산기의 겹쳐 뜨는 것들)
     ui/parts.slint          Txt(계산기 문구), 구조체, GlassKey
     ui/history.slint        기록 화면
-    ui/fonts/               Digital-7 Mono (결과 숫자, QCalc와 같음)
+    ui/fonts/               Glasslet LCD (결과 숫자; DSEG, OFL 1.1, tools/fonts/make-lcd.py)
     docs/                   도움말과 팁 (한국어, 영어), 빌드에 포함
   glasslet-cli/             Glasslet Suite CLI (실행파일 glasslet-cli, UI 의존성 없음)
     src/main.rs             앱별 하위 명령 분기, 전역 옵션(`--json`, `--config-dir`), 종료 코드

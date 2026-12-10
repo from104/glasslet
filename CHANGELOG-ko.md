@@ -45,6 +45,8 @@ Glasslet Day와 Glasslet Todo가 Suite에 들어왔어요. 구글 계정 하나�
 
 ### 바뀜
 
+- Calc 결과 글꼴이 Glasslet LCD로 바뀌었어요. DSEG(SIL Open Font License 1.1)로 같은 크기와 간격에 맞춰 만들었어요. 개인용으로만 무료였던 Digital-7 Mono는 뺐어요.
+- 모든 패키지와 APK에 THIRD-PARTY-LICENSES.txt가 들어가요. 앱에 담긴 글꼴, 아이콘, 데이터, Rust 크레이트의 고지문이에요([docs/LICENSES.md](docs/LICENSES.md)). Calc 정보 화면에서 열 수 있어요.
 - Memo 보드: 보드의 메모가 이제 보드 창 안의 틀로 그려져요. 그래서 보드 하나는 작업 표시줄에도 Alt+Tab에도 창 하나로 나와요. 메모 위쪽 띠를 포함해 어디를 눌러도 그 메모가 앞으로 와요.
 - 구글 태스크 권한은 Todo만 요청해요. Calc, Memo, Clock은 Drive 앱 데이터 폴더만 요청하니 로그인 때 묻는 게 줄었어요.
 - Linux는 Slint Qt 백엔드로 돌아요. Windows는 그대로 winit이에요.

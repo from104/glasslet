@@ -267,6 +267,7 @@ Version	버전
 The successor of QCalc: a small, fast glass-panel calculator, rebuilt in Rust and Slint.	QCalc의 후속작. Rust와 Slint로 새로 지은 작고 빠른 유리판 계산기예요.								
 Developer	개발자								
 Result font	결과 글꼴								
+Third-party licenses	서드파티 라이선스								
 Input	입력								
 Shown	표시								
 Word size	워드 크기								

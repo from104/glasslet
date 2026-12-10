@@ -6,6 +6,7 @@ VERSION="$(grep -m1 '^version' "$ROOT/Cargo.toml" | cut -d'"' -f2)"
 APP="$ROOT/dist/Glasslet Calc.app"
 rm -rf "$APP" && mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$ROOT/target/release/glasslet-calc" "$APP/Contents/MacOS/glasslet-calc"
+cp "$ROOT/LICENSE" "$ROOT/THIRD-PARTY-LICENSES.txt" "$APP/Contents/Resources/"
 # Icon: an .iconset from the PNGs, then iconutil.
 SET="$(mktemp -d)/glasslet.iconset"; mkdir -p "$SET"
 for n in 16 32 128 256 512; do

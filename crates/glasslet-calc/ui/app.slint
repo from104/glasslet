@@ -6,7 +6,7 @@
 // window 660px or wider shows the calculator and a page side by side.
 // The look stays Glasslet's: see-through glass, tints, glass keys.
 
-import "fonts/digital-7.monoitalic.ttf";
+import "fonts/glasslet-lcd-italic.ttf";
 import { Txt, KeyDef, DocLine, ConvButton, ModeTab, HistoryItem, GlassKey } from "parts.slint";
 import { Look,
     Icons, UiTxt, Tip, Tint, Tints, PickItem,
@@ -208,7 +208,7 @@ component CalcFace inherits VerticalLayout {
                         property <length> lift: 0.126 * dnum.font-size - (root.mobile ? 3px : 0px);
                         if display-prefix != "": Rectangle { width: dp-t.preferred-width; dp-t := Text { text: display-prefix; font-size: 30px / lcd; color: Look.lift(accent, 0.4); vertical-alignment: center; height: parent.height; y: 0.4535 * dnum.font-size - 0.388 * 30px - main-row.lift; } }
                         // A unit, symbol or base mark sits on the digits' baseline: centered,
-                        // Digital-7's baseline is 0.4535em below the middle and Noto Sans's
+                        // Glasslet LCD's baseline is 0.4535em below the middle and Noto Sans's
                         // 0.388em (font metrics), so the affix moves down by the difference.
                         Rectangle {
                             width: dnum.preferred-width;
@@ -216,7 +216,7 @@ component CalcFace inherits VerticalLayout {
                                 height: parent.height;
                                 y: -main-row.lift;
                                 text: face.memory-shown ? memory : display;
-                                font-family: "Digital-7 Mono";
+                                font-family: "Glasslet LCD";
                                 // QCalc uses 36px; shrink long numbers instead of clipping.
                                 font-size: clamp((root.width - 124px - display-suffix.character-count * 12px) / (max(self.text.character-count, 1) * 0.55), 20px, 36px);
                                 color: Look.lift(accent, 0.4);
@@ -342,7 +342,7 @@ component CalcFace inherits VerticalLayout {
                 spacing: 4px;
                 accessible-role: text;
                 accessible-label: Txt.converted + sub-prefix + sub-display + " " + sub-suffix;
-                // Digital-7's digits stand 0.126em below the middle of their
+                // Glasslet LCD's digits stand 0.126em below the middle of their
                 // line (ink 0–720 of 1100 units, baseline 0.4535em down), so
                 // the row moves up by that much: the same space above and below.
                 property <length> lift: 0.126 * snum.font-size;
@@ -353,7 +353,7 @@ component CalcFace inherits VerticalLayout {
                         height: parent.height;
                         y: -sub-row.lift;
                         text: face.memory-shown && face.sub-memory != "" ? face.sub-memory : sub-display;
-                        font-family: "Digital-7 Mono";
+                        font-family: "Glasslet LCD";
                         font-size: clamp((sub-row.width - 40px - sub-suffix.character-count * 10px) / (max(sub-display.character-count, 1) * 0.55), 16px, 36px);
                         color: face.memory-shown ? Look.lift(accent, 0.4) : Look.fg.with-alpha(0.961);
                         animate color { duration: Motion.hover; }

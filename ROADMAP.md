@@ -68,6 +68,11 @@ Each item is checked against QCalc's behaviour and tests, which are the oracle.
 - [ ] Windows Share target (needs an MSIX package)
 - [ ] Text in other encodings (EUC-KR): today refused, not guessed
 
+## Clock widgets and digital faces (기현님, 2026-12-10)
+- [ ] Android home-screen widget for Clock (time, next alarm; a tap opens Clock)
+- [ ] Windows widget for Clock (Widgets board, or a small always-on-top desktop clock if the board cannot host it)
+- [ ] Digital clock faces for the main window and the widgets: flip clock, plain digits and more, chosen in settings beside the analog face
+
 ## Memo and board locks (기현님, 2026-12-10)
 - [ ] Lock a memo or a whole board: a password (or the system's own unlock on a phone) to open it; locked memos hidden from the list's previews and search
 - [ ] Decide how a lock lives with the md files and Drive sync (encrypted file, or a lock only in the app), and what sharing does with a locked memo (unlock first)

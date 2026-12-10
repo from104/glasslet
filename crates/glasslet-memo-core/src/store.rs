@@ -623,7 +623,17 @@ impl Store {
         let paths: Vec<String> = self.memos.iter().filter(|m| inside(m.board())).map(|m| m.path.clone()).collect();
         let mut memos = Vec::new();
         for p in &paths {
-            memos.push(self.trash(p)?);
+            match self.trash(p) {
+                Ok(t) => memos.push(t),
+                Err(e) => {
+                    // All or nothing: what went already comes back.
+                    for m in memos.iter().rev() {
+                        let _ = self.untrash(m);
+                    }
+                    self.scan();
+                    return Err(e);
+                }
+            }
         }
         let mut kept = false;
         for b in &boards {
@@ -1038,7 +1048,7 @@ mod tests {
         let t = s.trash_board(&b).unwrap();
         assert!(t.kept);
         assert!(d.join(&sub).join("사진.png").exists());
-        assert!(!d.join(&b).join(&p.rsplit('/').next().unwrap()).exists());
+        assert!(!d.join(&p).exists());
         let _ = std::fs::remove_dir_all(&d);
     }
 

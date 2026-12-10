@@ -238,3 +238,4 @@ Deleted the board “{}”	“{}” 보드를 지웠습니다
 Moved the board “{}” and {} memos to the trash	“{}” 보드와 메모 {}장을 휴지통으로 옮겼습니다
 Restored the board “{}”	“{}” 보드를 되살렸습니다
 Could not restore the board.	보드를 되살리지 못했습니다.
+Restored the board “{}” with {} of {} memos (the others left the trash)	“{}” 보드를 되살렸습니다. 메모 {}장이 돌아왔습니다(모두 {}장 중 나머지는 휴지통에 없습니다)

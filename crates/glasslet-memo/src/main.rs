@@ -94,7 +94,8 @@ struct App {
     /// several picked memos is undone at once).
     undo_groups: Vec<usize>,
     /// Deleted boards, for their toast's Undo (newest last).
-    board_undo: Vec<TrashedBoard>,
+    /// With each, its memos' settings (shown or hidden, places) as they were.
+    board_undo: Vec<(TrashedBoard, BoardPrefsSaved)>,
     /// A board delete being asked: its folder and the window asking (a
     /// board window's id, or -1 for the list).
     board_ask: Option<(String, i32)>,
@@ -2727,8 +2728,12 @@ fn trash_action(app: &Shared, action: &str, path: &str) {
 fn confirm(app: &Shared, yes: bool) {
     let id = app.borrow().list.get_confirm_id().to_string();
     app.borrow().list.set_confirm_id("".into());
+    // Answered already (a click on the fading dialog or its shade).
+    if id.is_empty() {
+        return;
+    }
     if id.starts_with("board-delete") {
-        return board_confirm(app, &id, yes);
+        return board_confirm(app, -1, &id, yes);
     }
     if !yes {
         return;
@@ -3715,17 +3720,17 @@ fn frame_at(a: &App, board: i32, at: (f32, f32)) -> Option<(MemoUi, (f32, f32))>
     Some((ui, (at.0 - ox - c.x, at.1 - oy - c.y)))
 }
 
-/// Every open board's header again (after saves, scans, a language switch).
 // ---------------------------------------------------------------- board delete
 
 /// Ask before deleting a board (기현님: a big delete asks twice). A board
 /// with memos asks again, saying how many; an empty one asks once. The
 /// question shows in the window that asked (`from`: a board window's id,
-/// -1 the list).
+/// -1 the list). One question at a time: a new one closes the last.
 fn ask_delete_board(app: &Shared, folder: &str, from: i32) {
     if folder.is_empty() {
         return;
     }
+    close_board_question(app);
     let (memos, subs) = app.borrow().store.board_size(folder);
     let name = folder.replace('/', " › ");
     app.borrow_mut().board_ask = Some((folder.to_string(), from));
@@ -3741,32 +3746,62 @@ fn ask_delete_board(app: &Shared, folder: &str, from: i32) {
     board_question(app, id, &title, &text);
 }
 
-/// Show a board-delete question in the window that asked.
-fn board_question(app: &Shared, id: &str, title: &str, text: &str) {
+/// Where the board-delete question shows: the board window that asked, the
+/// list (-1); None when that board window has closed.
+enum AskWin {
+    Board(BoardWindow),
+    List(ListWindow),
+}
+
+fn ask_win(app: &Shared) -> Option<AskWin> {
     let a = app.borrow();
-    let Some((_, from)) = a.board_ask.clone() else { return };
-    match a.bw(from).map(|i| a.boards[i].ui.clone_strong()) {
-        Some(b) => {
+    let (_, from) = a.board_ask.clone()?;
+    if from < 0 {
+        return Some(AskWin::List(a.list.clone_strong()));
+    }
+    a.bw(from).map(|i| AskWin::Board(a.boards[i].ui.clone_strong()))
+}
+
+/// Show a board-delete question in the window that asked (no borrow held:
+/// the dialog takes the keys at once, and that may call back).
+fn board_question(app: &Shared, id: &str, title: &str, text: &str) {
+    match ask_win(app) {
+        Some(AskWin::Board(b)) => {
             b.set_confirm_title(title.into());
             b.set_confirm_text(text.into());
             b.set_confirm_yes(false);
             b.set_confirm_id(id.into());
         }
-        None => {
-            a.list.set_confirm_title(title.into());
-            a.list.set_confirm_text(text.into());
-            a.list.set_confirm_yes(false);
-            a.list.set_confirm_id(id.into());
+        Some(AskWin::List(l)) => {
+            l.set_confirm_title(title.into());
+            l.set_confirm_text(text.into());
+            l.set_confirm_yes(false);
+            l.set_confirm_id(id.into());
         }
+        // The board window that asked has closed: no question.
+        None => app.borrow_mut().board_ask = None,
     }
 }
 
-/// An answer to a board-delete question: the first yes asks again (after
-/// the first dialog has gone, so the second is seen as new); the last
-/// deletes.
-fn board_confirm(app: &Shared, id: &str, yes: bool) {
+/// Take down an open board-delete question (a new one replaces it).
+fn close_board_question(app: &Shared) {
+    match ask_win(app) {
+        Some(AskWin::Board(b)) if b.get_confirm_id().starts_with("board-delete") => b.set_confirm_id("".into()),
+        Some(AskWin::List(l)) if l.get_confirm_id().starts_with("board-delete") => l.set_confirm_id("".into()),
+        _ => {}
+    }
+    app.borrow_mut().board_ask = None;
+}
+
+/// An answer to a board-delete question from window `from`: the first yes
+/// asks again (after the first dialog has gone, so the second is seen as
+/// new); a yes to the last deletes. Only the window that asked counts.
+fn board_confirm(app: &Shared, from: i32, id: &str, yes: bool) {
     let ask = app.borrow().board_ask.clone();
-    let Some((folder, _)) = ask else { return };
+    let Some((folder, asked)) = ask else { return };
+    if asked != from || !matches!(id, "board-delete-1" | "board-delete") {
+        return;
+    }
     if !yes {
         app.borrow_mut().board_ask = None;
         return;
@@ -3775,10 +3810,19 @@ fn board_confirm(app: &Shared, id: &str, yes: bool) {
         let weak = Rc::downgrade(app);
         slint::Timer::single_shot(Duration::from_millis(300), move || {
             let Some(app) = weak.upgrade() else { return };
-            if app.borrow().board_ask.as_ref().is_none_or(|(f, _)| *f != folder) {
+            if app.borrow().board_ask.as_ref().is_none_or(|(f, w)| *f != folder || *w != from) {
                 return;
             }
+            // Gone or emptied meanwhile (another program, a sync): ask anew.
             let (memos, _) = app.borrow().store.board_size(&folder);
+            if memos == 0 {
+                if app.borrow().store.boards.contains(&folder) {
+                    ask_delete_board(&app, &folder, from);
+                } else {
+                    app.borrow_mut().board_ask = None;
+                }
+                return;
+            }
             let name = folder.replace('/', " › ");
             let title = tf("Really delete {} memos?", &[&memos.to_string()]);
             let text = tf("The board \u{201c}{}\u{201d} and its {} memos go to the trash. Undo brings them back.", &[&name, &memos.to_string()]);
@@ -3790,13 +3834,31 @@ fn board_confirm(app: &Shared, id: &str, yes: bool) {
     delete_board(app, &folder);
 }
 
+/// What a board delete takes from the settings, for its Undo: each memo's
+/// (shown or hidden, places), the board windows', the list's folds.
+struct BoardPrefsSaved {
+    memos: Vec<(String, MemoPrefs)>,
+    boards: Vec<(String, glasslet_memo_core::BoardPrefs)>,
+    folded: Vec<String>,
+}
+
 /// Delete a board: what its open memos typed is saved, its windows close,
 /// its memos and sub-boards go to the trash (store.trash_board), and a
 /// toast offers Undo. The next Drive sync deletes it on other PCs too.
 fn delete_board(app: &Shared, folder: &str) {
     let inside = |p: &str| p == folder || p.strip_prefix(folder).is_some_and(|r| r.starts_with('/'));
+    let in_board = |p: &str| inside(glasslet_memo_core::store::parent_of(p));
+    // Settings as they are now (before a window's closing changes them).
+    let saved = {
+        let a = app.borrow();
+        BoardPrefsSaved {
+            memos: a.prefs.memos.iter().filter(|(p, _)| in_board(p)).map(|(p, m)| (p.clone(), m.clone())).collect(),
+            boards: a.prefs.boards.iter().filter(|(b, _)| inside(b)).map(|(b, m)| (b.clone(), m.clone())).collect(),
+            folded: a.prefs.list_folded.iter().filter(|b| inside(b)).cloned().collect(),
+        }
+    };
     // What is typed goes into the files first; then the windows close.
-    let open: Vec<i32> = { let a = app.borrow(); a.wins.iter().filter(|w| inside(glasslet_memo_core::store::parent_of(&w.path)) && w.deleted.is_none()).map(|w| w.id).collect() };
+    let open: Vec<i32> = { let a = app.borrow(); a.wins.iter().filter(|w| in_board(&w.path) && w.deleted.is_none()).map(|w| w.id).collect() };
     for id in open {
         let i = app.borrow().win(id);
         if let Some(i) = i {
@@ -3814,20 +3876,29 @@ fn delete_board(app: &Shared, folder: &str) {
         hide_board(app, id);
     }
     let r = app.borrow_mut().store.trash_board(folder);
+    let in_sub = app.borrow().list_board.as_deref().is_some_and(&inside);
+    {
+        let mut a = app.borrow_mut();
+        a.list_stale = true;
+        a.board_stale = true;
+        a.selected.retain(|p| !in_board(p));
+        a.sel_anchor = None;
+    }
     let tb = match r {
         Ok(tb) => tb,
         Err(_) => {
+            // Nothing moved (trash_board puts back what it had moved).
             app.borrow_mut().toast(t("Could not delete the board."), 1, "");
+            refresh_list(app);
             return;
         }
     };
     for m in &tb.memos {
         remind::trashed(&m.path);
     }
-    let in_sub = app.borrow().list_board.as_deref().is_some_and(&inside);
     {
         let mut a = app.borrow_mut();
-        a.prefs.memos.retain(|p, _| !inside(glasslet_memo_core::store::parent_of(p)));
+        a.prefs.memos.retain(|p, _| !in_board(p));
         a.prefs.boards.retain(|b, _| !inside(b));
         a.prefs.list_folded.retain(|b| !inside(b));
         a.save_prefs();
@@ -3838,9 +3909,7 @@ fn delete_board(app: &Shared, folder: &str) {
             a.toast(t("Files that are not memos stayed in its folder."), 1, "");
         }
         a.toast(&text, 2, "undo-board");
-        a.board_undo.push(tb);
-        a.list_stale = true;
-        a.board_stale = true;
+        a.board_undo.push((tb, saved));
     }
     if in_sub {
         leave_board(app);
@@ -3849,19 +3918,41 @@ fn delete_board(app: &Shared, folder: &str) {
     }
 }
 
-/// A board delete's Undo: the board, its sub-boards, layouts and memos back.
+/// A board delete's Undo: the board, its sub-boards, layouts, memos and
+/// their settings back. Memos no longer in the trash (emptied meanwhile)
+/// cannot come back: the toast says how many did.
 fn undo_board(app: &Shared) {
     let tb = app.borrow_mut().board_undo.pop();
-    let Some(tb) = tb else { return };
+    let Some((tb, saved)) = tb else { return };
     let r = app.borrow_mut().store.untrash_board(&tb);
     let mut a = app.borrow_mut();
+    let name = tb.folder.replace('/', " › ");
     match r {
         Ok(back) => {
             for (old, new) in &back {
                 remind::untrashed(old, new);
+                if let Some((_, m)) = saved.memos.iter().find(|(p, _)| p == old) {
+                    a.prefs.memos.insert(new.clone(), m.clone());
+                }
             }
-            let name = tb.folder.replace('/', " › ");
-            a.toast(&tf("Restored the board \u{201c}{}\u{201d}", &[&name]), 0, "");
+            for (b, m) in &saved.boards {
+                let mut m = m.clone();
+                // Its window stays shut until opened again.
+                m.open = false;
+                a.prefs.boards.insert(b.clone(), m);
+            }
+            for b in &saved.folded {
+                if !a.prefs.list_folded.contains(b) {
+                    a.prefs.list_folded.push(b.clone());
+                }
+            }
+            a.save_prefs();
+            if back.len() == tb.memos.len() {
+                a.toast(&tf("Restored the board \u{201c}{}\u{201d}", &[&name]), 0, "");
+            } else {
+                let text = tf("Restored the board \u{201c}{}\u{201d} with {} of {} memos (the others left the trash)", &[&name, &back.len().to_string(), &tb.memos.len().to_string()]);
+                a.toast(&text, 1, "");
+            }
         }
         Err(_) => a.toast(t("Could not restore the board."), 1, ""),
     }
@@ -3871,6 +3962,7 @@ fn undo_board(app: &Shared) {
     refresh_list(app);
 }
 
+/// Every open board's header again (after saves, scans, a language switch).
 fn refresh_boards(app: &Shared) {
     app.borrow_mut().board_stale = false;
     let ids: Vec<i32> = app.borrow().boards.iter().map(|b| b.id).collect();
@@ -4235,9 +4327,14 @@ fn wire_board(app: &Shared, ui: &BoardWindow, id: i32) {
         move |y| {
             let Some(app) = up() else { return };
             let Some((b, _)) = me(&app) else { return };
+            // A click on the fading dialog or its shade after it was
+            // answered says nothing.
             let cid = b.get_confirm_id().to_string();
+            if cid.is_empty() {
+                return;
+            }
             b.set_confirm_id("".into());
-            board_confirm(&app, &cid, y);
+            board_confirm(&app, id, &cid, y);
         }
     });
     // The board's colour (board.json `bg`, so it travels with the folder).

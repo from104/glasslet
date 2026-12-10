@@ -31,37 +31,41 @@ export component PanelIcon inherits Rectangle {
     height: 18px;
     // One unit of Material's 24-unit grid.
     property <length> u: self.width / 24;
-    // On whole pixels, so its lines stay sharp at 18 and 22 px.
+    // On whole pixels, so its lines stay sharp at 18 and 22 px. The three
+    // parts never overlap: a translucent ink would be darker where two meet.
+    property <length> bw: 2 * root.u;
+    // The column's width, its edge line included (Material's sidebar).
+    property <length> column: (root.open ? 9 : 7.5) * root.u;
+    animate column { duration: Motion.move; easing: Ease.out; }
     frame := Rectangle {
         x: round(2.5 * root.u / 1px) * 1px;
         y: round(4 * root.u / 1px) * 1px;
         width: round(19 * root.u / 1px) * 1px;
         height: round(16 * root.u / 1px) * 1px;
         border-radius: 3 * root.u;
-        border-width: 2 * root.u;
+        border-width: root.bw;
         border-color: root.ink;
         animate border-color { duration: Motion.hover; }
     }
-    // The column: its fill fades in as it widens.
+    // The column's fill, inside the frame's line, up to its edge line: it
+    // fades in as the column widens.
     Rectangle {
-        x: frame.x;
-        y: frame.y;
-        width: (root.open ? 9 : 7.5) * root.u;
-        height: frame.height;
-        border-top-left-radius: frame.border-radius;
-        border-bottom-left-radius: frame.border-radius;
+        x: frame.x + root.bw;
+        y: frame.y + root.bw;
+        width: root.column - 2 * root.bw;
+        height: frame.height - 2 * root.bw;
+        border-top-left-radius: max(0px, frame.border-radius - root.bw);
+        border-bottom-left-radius: max(0px, frame.border-radius - root.bw);
         background: root.open ? root.ink : root.ink.with-alpha(0);
-        animate width { duration: Motion.move; easing: Ease.out; }
         animate background { duration: Motion.hover; }
     }
-    // The column's edge.
+    // The column's edge line, between the frame's top and bottom lines.
     Rectangle {
-        x: frame.x + (root.open ? 9 : 7.5) * root.u - 2 * root.u;
-        y: frame.y;
-        width: 2 * root.u;
-        height: frame.height;
+        x: frame.x + root.column - root.bw;
+        y: frame.y + root.bw;
+        width: root.bw;
+        height: frame.height - 2 * root.bw;
         background: root.ink;
-        animate x { duration: Motion.move; easing: Ease.out; }
         animate background { duration: Motion.hover; }
     }
 }

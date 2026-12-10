@@ -120,8 +120,19 @@ Material Icons and Material Design Icons — Apache License 2.0
 Icon path data from Google's Material Icons
 (https://github.com/google/material-design-icons, Copyright Google LLC)
 and Pictogrammers' Material Design Icons
-(https://github.com/Templarian/MaterialDesign, Copyright Pictogrammers),
-both under the Apache License 2.0; its text is in the Rust part below.
+(https://github.com/Templarian/MaterialDesign, Copyright Pictogrammers;
+Pictogrammers Free License, the icons under Apache 2.0), both under the
+Apache License 2.0; its text is in the Rust part below.
+
+==============================================================================
+"Made with Slint" logo — CC-BY-ND-4.0
+==============================================================================
+
+Copyright © SixtyFPS GmbH <info@slint.dev>. The logo in the About pages is
+MadeWithSlint-logo-*.svg from https://github.com/slint-ui/slint/tree/master/logo,
+drawn unchanged as Slint paths (crates/glasslet-ui/ui/logo.slint), under the
+Creative Commons Attribution-NoDerivatives 4.0 International License:
+https://creativecommons.org/licenses/by-nd/4.0/
 
 ==============================================================================
 Korean lunar calendar table — MIT License

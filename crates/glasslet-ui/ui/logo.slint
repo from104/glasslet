@@ -1,7 +1,11 @@
 // Slint's "Made with Slint" logo (MadeWithSlint-logo-*.svg from Slint's
 // repository, for its royalty-free license), drawn as paths: an SVG image
-// would pull an SVG renderer into every app (about 0.9 MB).
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+// would pull an SVG renderer into every app (about 0.9 MB). The paths are
+// the SVG's, unchanged; only the format differs.
+// SPDX-FileCopyrightText: Copyright © SixtyFPS GmbH <info@slint.dev>
+// SPDX-License-Identifier: CC-BY-ND-4.0
+// (https://creativecommons.org/licenses/by-nd/4.0/, as Slint's REUSE.toml
+// gives for MadeWithSlint-*.svg; not under Glasslet's MIT License.)
 export component MadeWithSlintLogo inherits Rectangle {
     // On a light page: the dark pill with white letters; else the white one.
     in property <bool> light;

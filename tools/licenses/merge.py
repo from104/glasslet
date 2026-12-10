@@ -81,8 +81,17 @@ def main():
             "Icon path data from Google's Material Icons\n"
             "(https://github.com/google/material-design-icons, Copyright Google LLC)\n"
             "and Pictogrammers' Material Design Icons\n"
-            "(https://github.com/Templarian/MaterialDesign, Copyright Pictogrammers),\n"
-            "both under the Apache License 2.0; its text is in the Rust part below.",
+            "(https://github.com/Templarian/MaterialDesign, Copyright Pictogrammers;\n"
+            "Pictogrammers Free License, the icons under Apache 2.0), both under the\n"
+            "Apache License 2.0; its text is in the Rust part below.",
+        ),
+        section(
+            '"Made with Slint" logo — CC-BY-ND-4.0',
+            "Copyright © SixtyFPS GmbH <info@slint.dev>. The logo in the About pages is\n"
+            "MadeWithSlint-logo-*.svg from https://github.com/slint-ui/slint/tree/master/logo,\n"
+            "drawn unchanged as Slint paths (crates/glasslet-ui/ui/logo.slint), under the\n"
+            "Creative Commons Attribution-NoDerivatives 4.0 International License:\n"
+            "https://creativecommons.org/licenses/by-nd/4.0/",
         ),
         section(
             "Korean lunar calendar table — MIT License",

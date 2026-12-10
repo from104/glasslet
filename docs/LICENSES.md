@@ -12,13 +12,13 @@ programs, macOS in the app's `Resources`, Android in the APK's assets).
 | Work | Where | License |
 |---|---|---|
 | [Slint](https://slint.dev) 1.19 (desktop), 1.20 (Android) | every app | [Slint Royalty-free 2.0](https://github.com/slint-ui/slint/blob/master/LICENSES/LicenseRef-Slint-Royalty-free-2.0.md): each app shows "Made with Slint" where it tells about itself (Calc's About page, the bottom of the other apps' settings), and the README carries the badge |
-| Slint's "Made with Slint" logo | `crates/glasslet-ui/ui/logo.slint` | Slint's (the file's SPDX line); drawn as paths, unchanged |
+| Slint's "Made with Slint" logo, © SixtyFPS GmbH | `crates/glasslet-ui/ui/logo.slint` | [CC-BY-ND-4.0](https://creativecommons.org/licenses/by-nd/4.0/), not MIT; the SVG's paths drawn as Slint paths, unchanged |
 | Slint sources, patched | `vendor/slint`, `vendor/slint-android` | their own (`LICENSES/` in each crate); see each folder's README for the patch |
 | winit, patched | `vendor/winit` | Apache-2.0 (`vendor/winit/LICENSE`) |
 | Glasslet LCD, Calc's result font | `crates/glasslet-calc/ui/fonts/` | SIL OFL 1.1 ([OFL.txt](../crates/glasslet-calc/ui/fonts/OFL.txt)): made from [DSEG](https://github.com/keshikan/DSEG) by keshikan by `tools/fonts/make-lcd.py`; "DSEG" is a Reserved Font Name, so the changed font has its own name |
 | Inter, Slint's fallback font | inside Slint | SIL OFL 1.1 with Reserved Font Name |
 | Google's [Material Icons](https://github.com/google/material-design-icons) path data | `crates/glasslet-ui/ui/icons.slint`, each app's `ui/parts.slint` | Apache-2.0 |
-| Pictogrammers' [Material Design Icons](https://github.com/Templarian/MaterialDesign) path data (`chip`, `op-*`) | `crates/glasslet-ui/ui/icons.slint` | Apache-2.0 |
+| Pictogrammers' [Material Design Icons](https://github.com/Templarian/MaterialDesign) path data (`chip`, `op-*`) | `crates/glasslet-ui/ui/icons.slint` | Pictogrammers Free License: the icons are Apache-2.0 |
 | Korean lunar table, from [korean_lunar_calendar](https://github.com/usingsky/korean_lunar_calendar_py) (KASI data) | `crates/glasslet-cal-core/src/lunar_table.rs` | MIT (notice in the file) |
 | Rust crates (about 550, desktop and Android) | linked into the apps | MIT, Apache-2.0, BSD, ISC, Zlib, Unicode-3.0, BSL-1.0, Unlicense, CDLA-Permissive-2.0 (webpki-roots, Android) |
 
@@ -31,7 +31,8 @@ The app icons are Glasslet's own (MIT).
   (Flatpak). No package carries its own copy of Qt.
 - **Flatpak** also builds [libsecret](https://gitlab.gnome.org/GNOME/libsecret)
   (LGPL-2.1-or-later) and [UNIM](https://github.com/from104/unim)'s Qt module
-  (MIT); their license files go to `/app/share/licenses/`.
+  (MIT); flatpak-builder copies their license files to
+  `/app/share/licenses/io.github.from104.glasslet/<module>/` (checked 2026-12-10).
 
 ## Only in the source tree
 

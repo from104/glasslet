@@ -64,7 +64,6 @@ modules:
       - cmake -S unim-frontends/qt6 -B _qt6 -DCMAKE_BUILD_TYPE=Release
       - cmake --build _qt6 -j $FLATPAK_BUILDER_N_JOBS
       - install -Dm755 _qt6/libunim.so /app/lib/plugins/platforminputcontexts/libunim.so
-      - install -Dm644 LICENSE /app/share/licenses/unim/LICENSE
   # secret-tool, which glasslet-shell's secrets use for the keychain.
   - name: libsecret
     buildsystem: meson
@@ -77,8 +76,6 @@ modules:
       - -Dcrypto=gnutls
       - -Dtpm2=false
       - -Dpam=false
-    post-install:
-      - install -Dm644 COPYING /app/share/licenses/libsecret/COPYING
     sources:
       - type: archive
         url: https://download.gnome.org/sources/libsecret/0.21/libsecret-0.21.7.tar.xz

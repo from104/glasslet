@@ -101,6 +101,7 @@ def main():
     for f in (src / "packaging/icons").glob("*.ico"):
         shutil.copy(f, st / "root/packaging/icons")
     shutil.copy(src / "LICENSE", st / "root")
+    shutil.copy(src / "THIRD-PARTY-LICENSES.txt", st / "root")
     shutil.copytree(nupkg("wix") / "tools/net6.0/any", st / "wix", dirs_exist_ok=True)
     shutil.copy(nupkg("WixToolset.UI.wixext") / "wixext5/WixToolset.UI.wixext.dll", st / "ui")
     shutil.make_archive(str(work / "stage"), "zip", st)

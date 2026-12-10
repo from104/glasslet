@@ -30,10 +30,10 @@ Each item is checked against QCalc's behaviour and tests, which are the oracle.
 - [x] Settings (`o` or the header): tint, number format per mode (QCalc `numberFormatPerCalculator`), grouping, digits per group, decimal places, history text size, key letters on keys (QCalc `showButtonAddedLabel`), always on top (not on Wayland, as QCalc), start at 0 (QCalc `initPanel`; otherwise the last number comes back), export settings + history JSON, import from the clipboard, reset (choose twice)
 - [x] History: copy the whole line (`=` button: expression = result, memo)
 - [x] Settings → Keyboard shortcuts (current mode, from the tables) and About
-- [ ] Theme editor (own tints) and QCalc `userThemes`
+- [ ] Theme editor (own tints) and QCalc `userThemes`: partly there (the Suite's six tints, light and dark, QCalc themes mapped to the nearest tint); own tints later (기현님, 2026-12-10)
 - [x] Dark/light mode: a light look beside the dark one, following the desktop or chosen in settings (docs/LIGHT-THEME-DESIGN.md, 2026-12)
 - [x] Korean and English (기현님: these two first): every interface string, key names for screen readers, errors, help, and QCalc's unit, category and currency names; Settings → Language: system / 한국어 / English; QCalc `useSystemLocale`/`locale` import
-- [ ] The other eight languages (ja zh hi de es fr pt ru): unit and currency names are in already; interface strings fall back to English
+- [ ] The other eight languages (ja zh hi de es fr pt ru): unit and currency names are in already; interface strings fall back to English. Later (기현님, 2026-12-10)
 
 ## 0.3: Glasslet Suite (2026-12-02)
 - [x] Glasslet becomes Glasslet Calc; shared crates `glasslet-shell` and `glasslet-ui`; files in `calc/`

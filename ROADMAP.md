@@ -68,6 +68,10 @@ Each item is checked against QCalc's behaviour and tests, which are the oracle.
 - [ ] Windows Share target (needs an MSIX package)
 - [ ] Text in other encodings (EUC-KR): today refused, not guessed
 
+## Memo and board locks (기현님, 2026-12-10)
+- [ ] Lock a memo or a whole board: a password (or the system's own unlock on a phone) to open it; locked memos hidden from the list's previews and search
+- [ ] Decide how a lock lives with the md files and Drive sync (encrypted file, or a lock only in the app), and what sharing does with a locked memo (unlock first)
+
 ## QCalc behaviour audit (기현님, 2026-11-27: "모양 말고 기능만")
 - [x] Toasts at the top as QCalc's Notify: done/error 2 s, warning with Undo 8 s, `$q.notify` ones 5 s
 - [x] Result field: fixed height; the label shows the last calculation while its result is shown or the left number while the second is typed; pending-operator icon; memory chip (shows memory 3 s); MS/MR/MC toasts

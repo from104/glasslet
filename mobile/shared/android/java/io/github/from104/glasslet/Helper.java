@@ -215,24 +215,16 @@ public final class Helper {
         applyPortrait(a);
         if (!portraitWatched) {
             portraitWatched = true;
-            // Display changes (a foldable opens or closes, a new screen
-            // size), heard on the main thread for the whole process: it can
-            // outlive an activity (Back, then opened again), so act on the
-            // newest one. Not ComponentCallbacks: it makes us implement the
-            // deprecated onLowMemory.
-            android.hardware.display.DisplayManager dm =
-                a.getApplicationContext().getSystemService(android.hardware.display.DisplayManager.class);
-            dm.registerDisplayListener(new android.hardware.display.DisplayManager.DisplayListener() {
-                @Override public void onDisplayAdded(int id) { portraitAgain(); }
-                @Override public void onDisplayRemoved(int id) { portraitAgain(); }
-                @Override public void onDisplayChanged(int id) { portraitAgain(); }
-            }, new Handler(Looper.getMainLooper()));
+            // The application's callbacks: the process can outlive an
+            // activity (Back, then opened again), so act on the newest one.
+            a.getApplicationContext().registerComponentCallbacks(new android.content.ComponentCallbacks() {
+                @Override public void onConfigurationChanged(android.content.res.Configuration c) {
+                    Activity now = portraitActivity;
+                    if (now != null && !now.isDestroyed()) applyPortrait(now);
+                }
+                @Override public void onLowMemory() {}
+            });
         }
-    }
-
-    private static void portraitAgain() {
-        Activity now = portraitActivity;
-        if (now != null && !now.isDestroyed()) applyPortrait(now);
     }
 
     private static boolean portraitWatched;

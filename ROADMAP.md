@@ -79,6 +79,13 @@ Each item is checked against QCalc's behaviour and tests, which are the oracle.
 - [ ] Lock a memo or a whole board: a password (or the system's own unlock on a phone) to open it; locked memos hidden from the list's previews and search
 - [ ] Decide how a lock lives with the md files and Drive sync (encrypted file, or a lock only in the app), and what sharing does with a locked memo (unlock first)
 
+## After 0.4.0 (기현님, 2026-12-11)
+- [ ] One consistent UI and UX across the apps, Android first
+- [ ] Short tips in the apps other than Calc (Memo, Clock, Day, Todo)
+- [ ] Check and complete the accessibility features (with "Accessibility" below)
+- [ ] Publish in package stores: Snap Store, Flathub, winget, Play Store and others
+- [ ] Ways to keep store reviewers and users from taking the Suite for AI slop
+
 ## QCalc behaviour audit (기현님, 2026-11-27: "모양 말고 기능만")
 - [x] Toasts at the top as QCalc's Notify: done/error 2 s, warning with Undo 8 s, `$q.notify` ones 5 s
 - [x] Result field: fixed height; the label shows the last calculation while its result is shown or the left number while the second is typed; pending-operator icon; memory chip (shows memory 3 s); MS/MR/MC toasts

@@ -650,7 +650,7 @@ export component DayWindow inherits Window {
                 if (e.text == Key.Return) { return root.key("enter") ? accept : reject; }
                 if (e.text == Key.Delete) { return root.key("delete") ? accept : reject; }
                 if (e.text == Key.Backspace) { return root.key("backspace") ? accept : reject; }
-                if (e.text == Key.Menu) { return root.key("o") ? accept : reject; }
+                if (e.text == Key.Menu || (e.modifiers.shift && e.text == Key.F10)) { return root.key("o") ? accept : reject; }
                 if (e.text == " ") { return root.key("space") ? accept : reject; }
                 if (e.text == "+") { return root.key("cal-add") ? accept : reject; }
                 if (e.text == "/") { return root.key("search") ? accept : reject; }

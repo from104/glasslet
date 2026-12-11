@@ -225,6 +225,11 @@ export component BoardWindow inherits Window {
             key-pressed(e) => {
                 if (e.text == Key.Escape && root.any-popup) { root.close-popups(); keys.focus(); return accept; }
                 if (e.text == Key.F1) { root.header("help", 0, 0); return accept; }
+                // The Menu key (or Shift+F10): the bare board's right-press menu.
+                if (!root.any-popup && (e.text == Key.Menu || (e.modifiers.shift && e.text == Key.F10))) {
+                    root.area-menu(root.width / 2 + 110px, root.height / 3);
+                    return accept;
+                }
                 // F2 renames, as in a file manager.
                 if (e.text == Key.F2 && !root.renaming) { root.start-rename(); return accept; }
                 if (e.modifiers.control) {

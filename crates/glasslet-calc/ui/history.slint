@@ -28,7 +28,7 @@ export component HistoryRow inherits Rectangle {
     // its ⋮ and memo buttons show (기현님).
     // A phone has no hover: its buttons stay shown (QCalc's phone app).
     in property <bool> touch-ui;
-    property <bool> hot: touch-ui || touch.has-hover || bottom-touch.has-hover || more.hovered || memo-btn.hovered || editing;
+    property <bool> hot: touch-ui || touch.has-hover || bottom-touch.has-hover || more.hovered || memo-btn.hovered || more.focused || memo-btn.focused || editing;
     // One line of memo; longer ones are cut (QCalc then shows a tooltip).
     property <bool> memo-cut: item.memo.character-count * text-size * 0.6 > root.width - 20px;
 

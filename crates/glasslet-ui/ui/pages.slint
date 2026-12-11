@@ -80,6 +80,8 @@ export component IconButton inherits Rectangle {
     in property <bool> enabled: true;
     // The pointer is over it.
     out property <bool> hovered: t.has-hover;
+    // Has the keyboard focus: a button shown only on hover shows then too.
+    out property <bool> focused: kf.has-focus;
     callback clicked;
     accessible-role: button;
     accessible-label: spoken;
@@ -97,7 +99,7 @@ export component IconButton inherits Rectangle {
         fill: active ? Look.lift(accent, 0.3) : Look.fg.with-alpha(0.922);
         animate fill { duration: Motion.hover; }
     }
-    KeyFocus { enabled: root.enabled; radius: 18px; press => { root.clicked(); } }
+    kf := KeyFocus { enabled: root.enabled; radius: 18px; press => { root.clicked(); } }
     t := TouchArea {
         enabled: root.enabled;
         clicked => {

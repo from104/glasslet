@@ -802,6 +802,12 @@ export component AppWindow inherits Window {
                         root.close-popups();
                         return accept;
                     }
+                    // The Menu key (or Shift+F10): the result field's menu (copy,
+                    // paste), as a press on the field gives it.
+                    if (!show-page && (event.text == Key.Menu || (event.modifiers.shift && event.text == Key.F10))) {
+                        root.field-menu("main", root.width / 2 + 110px, root.inset-top + 120px);
+                        return accept;
+                    }
                     // QCalc: Shift+Insert pastes.
                     if (event.text == Key.Insert && event.modifiers.shift) {
                         return root.key-text(event.text + "S", event.modifiers.control, event.modifiers.alt) ? EventResult.accept : EventResult.reject;

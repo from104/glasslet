@@ -16,7 +16,7 @@ import gi
 gi.require_version("Atspi", "2.0")
 from gi.repository import Atspi  # noqa: E402
 
-ISSUES = "--issues" in sys.argv
+ISSUES = "--issues" in sys.argv  # --focused: print only the focused node
 APP = next((a for a in sys.argv[1:] if not a.startswith("--")), None)
 SILENT_ROLES = {"filler", "panel", "frame", "window", "application", "unknown", "redundant object"}
 
@@ -99,8 +99,37 @@ def walk(node, depth, out):
             walk(child, depth + 1, out)
 
 
+def focused(node, path):
+    """The focused node under `node`, with the names of its ancestors."""
+    try:
+        if node.get_state_set().contains(Atspi.StateType.FOCUSED):
+            return node, path
+        for i in range(node.get_child_count()):
+            c = node.get_child_at_index(i)
+            if c is None:
+                continue
+            hit = focused(c, path + [c.get_name() or ""])
+            if hit:
+                return hit
+    except Exception:
+        pass
+    return None
+
+
 def main():
     desktop = Atspi.get_desktop(0)
+    if "--focused" in sys.argv:
+        for i in range(desktop.get_child_count()):
+            app = desktop.get_child_at_index(i)
+            if app is None or (APP and APP not in (app.get_name() or "")):
+                continue
+            hit = focused(app, [])
+            if hit:
+                node, path = hit
+                print(f"[{node.get_role_name()}] {node.get_name()!r} at={extents(node)}")
+            else:
+                print("(no focused node)")
+        return
     out = []
     for i in range(desktop.get_child_count()):
         app = desktop.get_child_at_index(i)

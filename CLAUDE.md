@@ -35,3 +35,5 @@ grim shot.png
 - Memo: also a scratch `GLASSLET_MEMO_DIR` (the data folder of md files; else the real `~/.local/share/glasslet/memo/` is used). `target/debug/glasslet-memo --list` opens the list too. Headless sway centres windows and ignores X11 moves: test window places on a rootful `Xwayland :9` (no window manager) with `DISPLAY=:9`, `env -u WAYLAND_DISPLAY`.
 - Stop the processes by PID, never by pattern.
 - Set `GLASSLET_DEBUG_KEYS=1` to log the key text the app receives.
+- A wtype call that ends takes the window's focus away, and the apps close their pop-ups on that: to see a pop-up, keep wtype alive (`wtype -k Menu -s 3000 &`, then `grim`).
+- Screen reader tree: `tools/a11y/audit.sh` (AT-SPI dump and nameless nodes per app), `tools/a11y/tab-walk.sh <app>` (where Tab goes), `tools/a11y/slint-lint.py crates/*/ui`. They run in `tools/iso/iso.sh` with a private a11y bus.

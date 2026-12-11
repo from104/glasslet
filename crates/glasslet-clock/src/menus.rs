@@ -518,6 +518,32 @@ pub fn key(app: &Shared, k: &str) -> bool {
             view::refresh_timers(app);
             view::refresh_sws(app);
         }
+        // The Menu key (or Shift+F10): what a right press on the current
+        // row, or on the tab, offers; for a keyboard, a pointer or a switch.
+        "menu" => {
+            let (kind, id, x, y) = {
+                let a = app.borrow();
+                let w = a.ui.window();
+                let size = w.size().to_logical(w.scale_factor());
+                let id = if tab == 1 {
+                    a.row_ids
+                        .get(a.ui.get_current().max(0) as usize)
+                        .cloned()
+                        .unwrap_or_default()
+                } else {
+                    String::new()
+                };
+                let kind = match tab {
+                    0 => "face",
+                    1 if id.starts_with("other:") => "other",
+                    1 if !id.is_empty() => "alarm",
+                    _ => "list",
+                };
+                // The menu opens left of its point (PopupMenu): centred.
+                (kind, id, size.width / 2.0 + 110.0, size.height / 3.0)
+            };
+            item_menu(app, kind, &id, x, y);
+        }
         "open" | "e" if tab == 1 => {
             let id = {
                 let a = app.borrow();

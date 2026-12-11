@@ -604,7 +604,7 @@ export component TodoWindow inherits Window {
                 if (e.text == Key.PageDown) { return root.key("pgdn") ? accept : reject; }
                 if (e.text == Key.Return) { return root.key("enter") ? accept : reject; }
                 if (e.text == Key.Delete) { return root.key("delete") ? accept : reject; }
-                if (e.text == Key.Menu) { return root.key("o") ? accept : reject; }
+                if (e.text == Key.Menu || (e.modifiers.shift && e.text == Key.F10)) { return root.key("o") ? accept : reject; }
                 if (e.text == " ") { return root.key("space") ? accept : reject; }
                 // Google Tasks: + = star, - unstar, ] [ indent, . the menu, ? help.
                 if (e.text == "+" || e.text == "=") { return root.key("star-on") ? accept : reject; }

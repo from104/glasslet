@@ -13,7 +13,7 @@ Glasslet의 주요 변경 사항 기록.
 - `DEVELOP.md`, `CONTRIBUTING.md`의 한국어 문체를 "~다"체로 통일.
 
 ### 제거
-- Snap 패키지 제외. 0.4.0 Snap은 실행되지 않았고(Qt 패키지에 딸려 온 jammy의 harfbuzz·Mesa가 gnome-42-2204의 것을 가림), strict Snap은 UNIM 입력기(한글·음성 입력)에 닿을 수 없음. 릴리스, `packaging/build.sh`, 업데이트 확인에서 Snap 삭제. 0.4.0 Snap의 데이터 옮기기는 README-ko.md 참고.
+- Snap 패키지 제외. 0.4.0 Snap은 실행되지 않았고(Qt 패키지에 딸려 온 jammy의 harfbuzz·Mesa가 gnome-42-2204의 것을 가림), strict Snap은 UNIM 입력기(한글·음성 입력)에 닿을 수 없음. 릴리스, `packaging/build.sh`, 업데이트 확인에서 Snap 삭제. 0.4.0 Snap의 데이터 옮기기는 README.md 참고.
 
 ## [0.4.0] 2026-12-11
 

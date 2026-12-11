@@ -1,7 +1,7 @@
 # 오류 로그 저장 설계 (연구, 2026-12-08)
 
 > 상태: **1차 구현됨 (2026-12-08, 기현님 요청).** `glasslet_shell::logfile`, 여섯 실행 파일과 Android 다섯 앱의 시작, 구글 로그인·계정·동기화 오류, 설정의 "로그 폴더 열기"와 "지난 실행: 비정상 종료됨". 아직 안 한 것: "최근 오류 복사"(함수 `recent_errors`만 있음), 오류 문장 옆 복사 버튼, `glasslet-cli logs`, 남은 `eprintln!`과 `GLASSLET_DEBUG_*`를 `log`로 옮기기, 환율·업데이트 확인 실패 기록.
-> 계기: 0.4.0 시험판의 구글 로그인 실패. 화면에는 "network: native-tls: unable to find any user-specified roots in the f…"까지만 보였고, 남은 기록은 없었다. 원인은 찾았지만(DEVELOP-en.md "HTTPS roots") 다음 문제는 로그 파일 하나로 바로 잡혀야 한다.
+> 계기: 0.4.0 시험판의 구글 로그인 실패. 화면에는 "network: native-tls: unable to find any user-specified roots in the f…"까지만 보였고, 남은 기록은 없었다. 원인은 찾았지만(DEVELOP.md "HTTPS 루트 인증서") 다음 문제는 로그 파일 하나로 바로 잡혀야 한다.
 
 ## 1. 지금 상태 (코드에서 확인)
 

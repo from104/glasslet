@@ -315,7 +315,10 @@ pub fn task_row(app: &App, li: usize, t0: &Task, today: Date, now: i64) -> Built
     if all > 0 {
         spoken += &format!(
             ", {}",
-            tf("Steps {} of {} done", &[&ticked.to_string(), &all.to_string()])
+            tf(
+                "Steps {} of {} done",
+                &[&ticked.to_string(), &all.to_string()]
+            )
         );
     }
     if show_list {

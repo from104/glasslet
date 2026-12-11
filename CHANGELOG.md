@@ -10,6 +10,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Fixed
 - Snap: the apps did not start. The Qt packages carried jammy's harfbuzz and Mesa, which shadowed gnome-42-2204's (pango: undefined symbol `hb_ot_color_has_paint`; libEGL: `did not find extension DRI_Mesa`). The snap now drops every library the platform ships; it is 56 MB instead of 108 MB.
+- Snap: the apps ran on native Wayland, so the window was small, could not be moved or kept on top, and the cursor was large. The gnome launcher forced `QT_QPA_PLATFORM=wayland-egl`; the snap now sets `DISABLE_WAYLAND` and runs on XWayland like the deb. The `unity7` plug lets Qt reach the accessibility bus.
 
 ## [0.4.0] 2026-12-11
 

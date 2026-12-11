@@ -10,6 +10,7 @@ Glasslet의 주요 변경 사항 기록.
 
 ### 수정
 - Snap: 앱이 시작되지 않던 문제 해결. Qt 패키지에 딸려 온 jammy의 harfbuzz·Mesa가 gnome-42-2204의 것을 가리던 원인(pango: `hb_ot_color_has_paint` 심볼 없음, libEGL: `did not find extension DRI_Mesa`). 플랫폼에 있는 라이브러리는 Snap에서 제외, 크기 108 MB에서 56 MB로 감소.
+- Snap: 앱이 Wayland로 직접 떠서 창이 작고, 마우스로 옮기거나 항상 위에 둘 수 없고, 커서가 커지던 문제 해결. gnome 실행 스크립트가 `QT_QPA_PLATFORM=wayland-egl`을 강제하던 원인. `DISABLE_WAYLAND`로 deb처럼 XWayland 실행. `unity7` 연결로 Qt가 접근성 버스에 닿음.
 
 ## [0.4.0] 2026-12-11
 

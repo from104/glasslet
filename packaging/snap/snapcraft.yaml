@@ -24,33 +24,33 @@ apps:
     extensions: [gnome]
     common-id: io.github.from104.glasslet.calc
     desktop: usr/share/applications/io.github.from104.glasslet.calc.desktop
-    plugs: [network, desktop, desktop-legacy, wayland, x11, opengl, home, audio-playback]
+    plugs: [network, desktop, desktop-legacy, unity7, wayland, x11, opengl, home, audio-playback]
   memo:
     command: usr/bin/glasslet-memo
     extensions: [gnome]
     common-id: io.github.from104.glasslet.memo
     desktop: usr/share/applications/io.github.from104.glasslet.memo.desktop
     autostart: glasslet-memo.desktop
-    plugs: [network, desktop, desktop-legacy, wayland, x11, opengl, home, audio-playback]
+    plugs: [network, desktop, desktop-legacy, unity7, wayland, x11, opengl, home, audio-playback]
   clock:
     command: usr/bin/glasslet-clock
     extensions: [gnome]
     common-id: io.github.from104.glasslet.clock
     desktop: usr/share/applications/io.github.from104.glasslet.clock.desktop
     autostart: glasslet-clock.desktop
-    plugs: [network, desktop, desktop-legacy, wayland, x11, opengl, home, audio-playback]
+    plugs: [network, desktop, desktop-legacy, unity7, wayland, x11, opengl, home, audio-playback]
   day:
     command: usr/bin/glasslet-day
     extensions: [gnome]
     common-id: io.github.from104.glasslet.day
     desktop: usr/share/applications/io.github.from104.glasslet.day.desktop
-    plugs: [network, desktop, desktop-legacy, wayland, x11, opengl, home, audio-playback]
+    plugs: [network, desktop, desktop-legacy, unity7, wayland, x11, opengl, home, audio-playback]
   todo:
     command: usr/bin/glasslet-todo
     extensions: [gnome]
     common-id: io.github.from104.glasslet.todo
     desktop: usr/share/applications/io.github.from104.glasslet.todo.desktop
-    plugs: [network, desktop, desktop-legacy, wayland, x11, opengl, home, audio-playback]
+    plugs: [network, desktop, desktop-legacy, unity7, wayland, x11, opengl, home, audio-playback]
   cli:
     command: usr/bin/glasslet-cli
     plugs: [network, home]
@@ -58,6 +58,10 @@ apps:
 # Qt looks for its platform plugins under /usr (core22, no Qt); point it into the snap (amd64 only).
 environment:
   QT_PLUGIN_PATH: $SNAP/usr/lib/x86_64-linux-gnu/qt6/plugins
+  # The gnome extension's launcher sets QT_QPA_PLATFORM=wayland-egl in a
+  # Wayland session. Glasslet runs on XWayland there (always on top, moving the
+  # window, the X11 scale); glasslet_shell::choose_display_server picks it.
+  DISABLE_WAYLAND: '1'
 
 parts:
   glasslet:

@@ -8,6 +8,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Fixed
+- Snap: the apps did not start. The Qt packages carried jammy's harfbuzz and Mesa, which shadowed gnome-42-2204's (pango: undefined symbol `hb_ot_color_has_paint`; libEGL: `did not find extension DRI_Mesa`). The snap now drops every library the platform ships; it is 56 MB instead of 108 MB.
+
 ## [0.4.0] 2026-12-11
 
 Glasslet Day and Glasslet Todo join the Suite. The Suite syncs through Google with one or more accounts, every app keeps an error log, and all five apps run on Android from the desktop code (an APK per app on the release, signed with the Suite's key). There is no macOS package; macOS builds from source.

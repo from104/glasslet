@@ -8,6 +8,9 @@ Glasslet의 주요 변경 사항 기록.
 
 ## [Unreleased]
 
+### 수정
+- Snap: 앱이 시작되지 않던 문제 해결. Qt 패키지에 딸려 온 jammy의 harfbuzz·Mesa가 gnome-42-2204의 것을 가리던 원인(pango: `hb_ot_color_has_paint` 심볼 없음, libEGL: `did not find extension DRI_Mesa`). 플랫폼에 있는 라이브러리는 Snap에서 제외, 크기 108 MB에서 56 MB로 감소.
+
 ## [0.4.0] 2026-12-11
 
 Glasslet Day·Glasslet Todo 합류. 구글 계정 하나 또는 여럿으로 Suite 전체 동기화, 모든 앱에 오류 로그, 다섯 앱 모두 데스크톱 코드 그대로 Android 실행(앱마다 Suite 키로 서명한 APK를 릴리스에 첨부). macOS 패키지 없음, macOS는 소스 빌드.

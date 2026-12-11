@@ -175,6 +175,8 @@ grim shot.png
 
 A release: push the tag `vX.Y.Z`; `.github/workflows/release.yml` builds the packages and makes a draft release. Then `packaging/android/release-apks.sh vX.Y.Z` on the machine with the release key builds the five APKs, checks the key and the version, adds them and their lines in `SHA256SUMS`, and publishes the release.
 
+Before publishing, run `packaging/snap/check-libs.sh <the snap>` (needs the `gnome-42-2204` and `core22` snaps installed). It resolves every library the way the snap loads them and fails on a missing symbol or on a staged library that shadows gnome-42-2204's. `ldd` on the snap's own folder does not catch this: 0.4.0 passed it and failed to start.
+
 The file names are fixed (`glasslet-suite_<v>_amd64.deb`, `GlassletSuite-<v>-x86_64.msi` …): the update check (`glasslet-shell::update`) looks for them on the release. Each package leaves a marker saying how it was installed (`/usr/share/glasslet/package`, `package.txt` beside the exes); a copy without one (a zip, a build from source) is only told about a release, never updated.
 
 A Windows build from Linux: `cargo build --release --target x86_64-pc-windows-gnu` (mingw-w64). The icon (`packaging/icons/`, from `glasslet.svg`) goes into every package and, through `build.rs`, into `glasslet.exe`. Android is not packaged yet: it needs the Android NDK and a port (no arboard or XWayland code there).

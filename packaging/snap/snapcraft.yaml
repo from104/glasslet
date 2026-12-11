@@ -83,3 +83,23 @@ parts:
           "$CRAFT_PART_INSTALL/usr/share/applications/io.github.from104.glasslet.$app.desktop"
         test -x "$CRAFT_PART_INSTALL/usr/bin/glasslet-$app"
       done
+
+  # The Qt stage-packages pull in jammy's harfbuzz, Mesa (libEGL_mesa, gbm,
+  # dri drivers, LLVM 15) and more. Staged copies come first in
+  # LD_LIBRARY_PATH and shadow the newer ones in gnome-42-2204: its pango
+  # then misses harfbuzz symbols and libEGL_mesa fails on its dri drivers
+  # ("did not find extension DRI_Mesa"). Drop every library the platform
+  # ships, by soname, and the old Mesa stack. Check: packaging/snap/check-libs.sh.
+  cleanup:
+    after: [glasslet]
+    plugin: nil
+    build-snaps: [gnome-42-2204]
+    override-prime: |
+      set -eu
+      platform=/snap/gnome-42-2204/current/usr/lib/x86_64-linux-gnu
+      cd "$CRAFT_PRIME/usr/lib/x86_64-linux-gnu"
+      for f in *.so.*; do
+        soname=$(printf '%s' "$f" | sed 's/\(\.so\.[0-9]*\).*/\1/')
+        if [ -e "$platform/$soname" ]; then rm -f "$f"; fi
+      done
+      rm -rf dri libLLVM-*

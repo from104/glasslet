@@ -1061,16 +1061,22 @@ pub fn render(app: &Shared) {
     let mut placed: Vec<TaskRow> = Vec::with_capacity(a.built.len());
     let top = -a.ui.get_list_y() - 300.0;
     let bottom = -a.ui.get_list_y() + a.ui.get_list_height().max(400.0) + 300.0;
-    for b in &a.built {
+    let mut cursor_row = -1;
+    for (i, b) in a.built.iter().enumerate() {
+        if b.row.cursor {
+            cursor_row = i as i32;
+        }
         // The row being edited stays made (its field holds the typing).
         if (y + b.h >= top && y <= bottom) || b.row.editing {
             let mut r = b.row.clone();
             r.y = y;
+            r.index = i as i32;
             placed.push(r);
         }
         y += b.h;
     }
     a.ui.set_rows_height(y);
+    a.ui.set_cursor_row(cursor_row);
     let m = a.rows.clone();
     let replace = a.replace_rows.get();
     drop(a);
@@ -1080,10 +1086,6 @@ pub fn render(app: &Shared) {
     } else {
         sync_rows(&m, placed);
     }
-    // The model keeps rows in its own order (sync_rows), so the cursor's
-    // place is looked up there.
-    let at = (0..m.row_count()).find(|&i| m.row_data(i).is_some_and(|r| r.cursor));
-    app.borrow().ui.set_cursor_row(at.map_or(-1, |i| i as i32));
 }
 
 fn row_key(r: &TaskRow) -> String {

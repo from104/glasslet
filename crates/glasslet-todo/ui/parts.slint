@@ -43,6 +43,8 @@ export struct SideItem {
 export struct TaskRow {
     // Its place in the list (rows are drawn where they are, a window of them).
     y: length,
+    // Its place among all the rows (a screen reader's "3 of 12").
+    index: int,
     kind: int,
     id: string,
     title: string,

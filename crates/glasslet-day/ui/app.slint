@@ -557,8 +557,8 @@ export component DayWindow inherits Window {
         keys := FocusScope {
             accessible-role: groupbox;
             accessible-label: root.period;
-            // The slot cursor is item 10000 (past any month cell).
-            accessible-delegate-focus: month-page.here ? root.cursor-cell : grid-page.here && root.slot-shown ? 10000 : -1;
+            // The slot cursor's index is its half hour among the shown days'.
+            accessible-delegate-focus: month-page.here ? root.cursor-cell : grid-page.here && root.slot-shown ? root.slot-col * 48 + floor(root.slot-min / 30) : -1;
             opacity: glass.veil;
             x: root.inset-left;
             y: root.inset-top;
@@ -1069,7 +1069,9 @@ export component DayWindow inherits Window {
                                 opacity: root.slide-o;
                                 animate opacity { duration: root.snap ? 0ms : Motion.pop; easing: Ease.out; }
                                 for c[i] in root.cells: MonthCellView {
-                                    accessible-item-index: i;
+                                    // Indexed only while shown: the time grid's slots
+                                    // use the same numbers.
+                                    accessible-item-index: month-page.here ? i : -1;
                                     x: mod(i, 7) * month-page.cw;
                                     y: floor(i / 7) * month-page.ch;
                                     width: month-page.cw;

@@ -8,13 +8,13 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
-## [0.4.0] 2026-12-10
+## [0.4.0] 2026-12-11
 
 Glasslet Day and Glasslet Todo join the Suite. The Suite syncs through Google with one or more accounts, every app keeps an error log, and all five apps run on Android from the desktop code (an APK per app on the release, signed with the Suite's key). There is no macOS package; macOS builds from source.
 
-0.3.0 had no GitHub release of its own, so coming from 0.2.1 read its notes below too: Memo and Clock, Calc's new name and folder, and the `glasslet-suite` packages.
+0.3.0 had no GitHub release of its own, so coming from 0.2.1 read its notes in [CHANGELOG.md](CHANGELOG.md) too: Memo and Clock, Calc's new name and folder, and the `glasslet-suite` packages.
 
-Checked on a headless Linux desktop, a Windows 11 VM and the Android emulator; Google sign-in on Windows was checked with a real account. Not checked yet: every kind of sync with a real Google account (and with several), Korean typing while clicking from one board memo to another, board memos on Windows, Memo's "Open with" in Flatpak and on Windows, and touch on a real phone or tablet.
+Checked on a headless Linux desktop, a Windows 11 VM and the Android emulator; Google sign-in on Windows was checked with a real account. Not checked yet: every kind of sync with a real Google account (and with several), Korean typing while clicking from one board memo to another, board memos on Windows, Memo's "Open with" in Flatpak and on Windows, touch on a real phone or tablet, and the Snap's window on a real desktop.
 
 ### Added
 

@@ -8,13 +8,13 @@ Glasslet의 주요 변경 사항 기록.
 
 ## [Unreleased]
 
-## [0.4.0] 2026-12-10
+## [0.4.0] 2026-12-11
 
 Glasslet Day·Glasslet Todo 합류. 구글 계정 하나 또는 여럿으로 Suite 전체 동기화, 모든 앱에 오류 로그, 다섯 앱 모두 데스크톱 코드 그대로 Android 실행(앱마다 Suite 키로 서명한 APK를 릴리스에 첨부). macOS 패키지 없음, macOS는 소스 빌드.
 
-0.3.0은 GitHub 릴리스 없이 지나감. 0.2.1에서 올라오는 경우 아래 0.3.0 항목도 참고. Memo·Clock, Calc의 새 이름과 폴더, `glasslet-suite` 패키지가 그쪽 내용.
+0.3.0은 GitHub 릴리스 없이 지나감. 0.2.1에서 올라오는 경우 [CHANGELOG-ko.md](CHANGELOG-ko.md)의 0.3.0 항목도 참고. Memo·Clock, Calc의 새 이름과 폴더, `glasslet-suite` 패키지가 그쪽 내용.
 
-확인 환경: 헤드리스 Linux 데스크톱, Windows 11 VM, Android 에뮬레이터. Windows 구글 로그인은 실제 계정으로 확인. 미확인: 실제 구글 계정 동기화 전반(계정 여럿 포함), 보드 메모 사이를 클릭으로 오가며 한글 입력, Windows의 보드 메모, Flatpak·Windows의 Memo "연결 프로그램", 실제 폰·태블릿 터치.
+확인 환경: 헤드리스 Linux 데스크톱, Windows 11 VM, Android 에뮬레이터. Windows 구글 로그인은 실제 계정으로 확인. 미확인: 실제 구글 계정 동기화 전반(계정 여럿 포함), 보드 메모 사이를 클릭으로 오가며 한글 입력, Windows의 보드 메모, Flatpak·Windows의 Memo "연결 프로그램", 실제 폰·태블릿 터치, 실제 데스크톱의 Snap 실행 화면.
 
 ### 추가
 

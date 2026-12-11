@@ -77,6 +77,8 @@ Flatpak은 `--user`와 시스템 중 한 곳에만 설치한다. 둘 다 있으�
 
 설정과 메모는 패키지마다 따로 둔다. Flatpak과 Snap이 앱 폴더를 자기 샌드박스 안으로 옮기기 때문. deb·rpm은 `~/.config/glasslet`과 `~/.local/share/glasslet`, Flatpak은 `~/.var/app/io.github.from104.glasslet/config/glasslet`과 `…/data/glasslet`, Snap은 `~/snap/glasslet/current/.config/glasslet`과 `…/.local/share/glasslet`을 쓴다. 한 컴퓨터에서는 패키지 하나만 사용. 옮길 때는 양쪽에서 구글 동기화를 켜거나, 앱을 모두 닫고 폴더를 복사한다.
 
+Snap에서는 UNIM 입력기(한글 입력, 음성 입력)를 쓸 수 없다. strict Snap에는 UNIM Qt 모듈이 없고 UNIM의 D-Bus 서비스도 호출할 수 없기 때문. UNIM을 쓰려면 deb, rpm, Flatpak을 사용한다.
+
 Calc, Memo, Clock, Day, Todo는 Android에서도 앱 하나씩으로 빌드된다([MOBILE-BUILD.md](docs/MOBILE-BUILD.md)). 릴리스마다 앱별 APK 첨부(`GlassletCalc-0.4.0-android.apk` …), 모두 같은 키로 서명. 스토어 등록 없음.
 
 패키지에 서명 없음. Windows에서는 처음에 SmartScreen이 '알 수 없는 게시자' 경고를 띄운다. *추가 정보*를 누른 뒤 *실행*을 선택한다.

@@ -77,6 +77,8 @@ Install the Flatpak once, either `--user` or system-wide. With both, Flatpak run
 
 Each package keeps its own settings and notes, because Flatpak and Snap move an app's folders into their sandbox: deb and rpm use `~/.config/glasslet` and `~/.local/share/glasslet`, Flatpak `~/.var/app/io.github.from104.glasslet/config/glasslet` and `…/data/glasslet`, Snap `~/snap/glasslet/current/.config/glasslet` and `…/.local/share/glasslet`. Use one package on a computer. To move, turn on Google sync in both, or copy the folders while the apps are closed.
 
+The Snap cannot use the UNIM input method (Korean input, voice input): a strict Snap carries no UNIM Qt module and may not call UNIM's D-Bus service. Use the deb, rpm or Flatpak with UNIM.
+
 Calc, Memo, Clock, Day and Todo also build for Android, each as its own app ([MOBILE-BUILD.md](docs/MOBILE-BUILD.md)). Each release carries one APK per app (`GlassletCalc-0.4.0-android.apk` …), all signed with the same key; there is no store.
 
 The packages are not signed. On Windows, SmartScreen warns about an unknown publisher the first time: choose *More info*, then *Run anyway*.

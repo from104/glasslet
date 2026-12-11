@@ -8,7 +8,15 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Added
+- Todo: a press on a task row's due-date chip opens the date picker (Google Tasks). A right press still opens the row's menu.
+- Memo: an eye button on a board's heading in the list opens the board, with an "Open board" tooltip. It replaces the "Open board ›" text.
+
+### Fixed
+- Tooltips drawn away from their button. `KeyTooltip` used window coordinates as its parent's, so inside a parent not at the window's origin (a memo frame on a board) it was off, and every frame on a board drew one more tooltip. It now converts them, and a board shows only its own tooltip. A long tooltip wraps at 360 px.
+
 ### Changed
+- Memo on Android: a board is called "메모 묶음" in Korean (`strings-android.tsv`). The desktop keeps "보드".
 - Korean is the default language of the docs. A doc in two languages keeps Korean under the base name (`README.md`) and English with `-en` (`README-en.md`). Release notes come from `CHANGELOG.md`; the deb also ships `README-en.md`.
 
 ### Removed

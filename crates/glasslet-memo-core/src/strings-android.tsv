@@ -1,0 +1,41 @@
+## English	Korean on Android (기현님: "보드" is "메모 묶음" on the phone only;
+## the desktop keeps "보드"). Each Korean line of strings.tsv that names a
+## board has its Android line here (a test checks).
+Board	메모 묶음
+Boards	메모 묶음
+Board view	묶음으로 보기
+A memo is a plain .md file, a board is a folder: open them with any editor.	메모는 그냥 .md 파일, 메모 묶음은 폴더입니다. 어떤 편집기로도 열 수 있습니다.
+Could not make a board.	메모 묶음을 만들지 못했습니다.
+New board	새 메모 묶음
+No memos on this board. Press + to write one.	이 묶음에 메모가 없습니다. +를 눌러 쓰십시오.
+{} on other boards	다른 묶음에 {}장
+Put on the board	묶음에 넣기
+Search this board	이 묶음에서 검색
+Show on the board	묶음에서 보기
+Put on a board	묶음에 넣기
+No boards yet	메모 묶음 없음
+No boards yet. Make one from ▾ above, or put a memo on a board from its … menu.	아직 메모 묶음이 없습니다. 위의 ▾에서 새로 만들거나, 메모의 … 메뉴에서 묶음에 넣으십시오.
+Keys on a board	메모 묶음의 키
+Rename board	메모 묶음 이름 바꾸기
+Board name	메모 묶음 이름
+Open board	메모 묶음 열기
+Could not rename the board.	메모 묶음 이름을 바꾸지 못했습니다.
+No memos on this board. Press + or double-click here to write one.	이 묶음에 메모가 없습니다. +를 누르거나 여기를 두 번 눌러 쓰십시오.
+No boards yet. Make one from ▾ above, or move a memo to a board from its … menu.	아직 메모 묶음이 없습니다. 위의 ▾에서 만들거나, 메모의 … 메뉴에서 묶음으로 옮기십시오.
+This board is gone. Open a board from the memo list.	이 메모 묶음은 없어졌습니다. 메모 목록에서 묶음을 여십시오.
+Drop here to take it out	여기 놓으면 묶음에서 꺼냅니다
+Let go: into this board	놓으면 이 묶음으로
+Drop here to put it on this board	여기 놓으면 이 묶음에 넣습니다
+Delete board	메모 묶음 지우기
+Delete the board “{}”?	“{}” 묶음을 지우시겠습니까?
+The board is empty.	빈 메모 묶음입니다.
+It holds {} memos. They go to the trash with it.	메모 {}장이 들어 있습니다. 묶음과 함께 휴지통으로 옮깁니다.
+It holds {} memos and {} boards. They go to the trash with it.	메모 {}장과 묶음 {}개가 들어 있습니다. 묶음과 함께 휴지통으로 옮깁니다.
+The board “{}” and its {} memos go to the trash. Undo brings them back.	“{}” 묶음과 메모 {}장을 휴지통으로 옮깁니다. 되돌리기로 다시 살릴 수 있습니다.
+Could not delete the board.	메모 묶음을 지우지 못했습니다.
+Deleted the board “{}”	“{}” 묶음을 지웠습니다
+Moved the board “{}” and {} memos to the trash	“{}” 묶음과 메모 {}장을 휴지통으로 옮겼습니다
+Restored the board “{}”	“{}” 묶음을 되살렸습니다
+Could not restore the board.	메모 묶음을 되살리지 못했습니다.
+Restored the board “{}” with {} of {} memos (the others left the trash)	“{}” 묶음을 되살렸습니다. 메모 {}장이 돌아왔습니다(모두 {}장 중 나머지는 휴지통에 없습니다)
+To delete a board, use its menu: a right press on the bare board or on its name in the list (a long press on a phone). Its memos go to the trash.	메모 묶음을 지우려면 묶음 메뉴를 쓰십시오. 목록의 묶음 이름이나 묶음의 빈 자리를 길게 누르면 열립니다. 묶음의 메모는 휴지통으로 갑니다.

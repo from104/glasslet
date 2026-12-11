@@ -12,20 +12,29 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 pub const LANGS: [(&str, &str); 2] = [("ko", "한국어"), ("en", "English")];
 
 const STRINGS: &str = include_str!("strings.tsv");
+// Android's own Korean, over STRINGS (a board is "메모 묶음" on the phone).
+const ANDROID: &str = include_str!("strings-android.tsv");
 static CURRENT: AtomicUsize = AtomicUsize::new(1);
 
 fn table() -> &'static HashMap<&'static str, &'static str> {
     static T: OnceLock<HashMap<&'static str, &'static str>> = OnceLock::new();
     T.get_or_init(|| {
-        STRINGS
-            .lines()
-            .filter(|l| !l.is_empty() && !l.starts_with("##"))
-            .filter_map(|l| {
-                let mut c = l.split('\t');
-                Some((c.next()?, c.next().filter(|k| !k.is_empty())?))
-            })
-            .collect()
+        let mut t = parse(STRINGS);
+        if cfg!(target_os = "android") {
+            t.extend(parse(ANDROID));
+        }
+        t
     })
+}
+
+fn parse(text: &'static str) -> HashMap<&'static str, &'static str> {
+    text.lines()
+        .filter(|l| !l.is_empty() && !l.starts_with("##"))
+        .filter_map(|l| {
+            let mut c = l.split('\t');
+            Some((c.next()?, c.next().filter(|k| !k.is_empty())?))
+        })
+        .collect()
 }
 
 /// Use this language ("ko", "en"); false if unknown.
@@ -110,6 +119,24 @@ pub fn tf(en: &str, args: &[&str]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn android_names_no_board() {
+        // Every Korean line that says "보드" has its phone line, the phone
+        // lines are keys of the table, keep their `{}` and never say "보드".
+        let main = parse(STRINGS);
+        let phone = parse(ANDROID);
+        for (en, ko) in &main {
+            if ko.contains("보드") {
+                assert!(phone.contains_key(en), "no Android line for {en:?}");
+            }
+        }
+        for (en, ko) in &phone {
+            assert!(main.contains_key(en), "not in strings.tsv: {en:?}");
+            assert!(!ko.contains("보드"), "{en:?}");
+            assert_eq!(en.matches("{}").count(), ko.matches("{}").count(), "{en:?}");
+        }
+    }
 
     #[test]
     fn every_line_has_both() {

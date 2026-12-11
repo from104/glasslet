@@ -2,7 +2,7 @@
 // first, grouped by board, with instant search. Settings, the trash and
 // help are pages in this window, as Sticky Notes' are.
 
-import { Look, Scrim, ScrollHint, GlassPanel, MoveHandle, WindowButton, PopupMenu, MenuEntry, WindowMenu, WindowMenuItem, ToastStack, Toast, ConfirmDialog, KeyTooltip, Icons, Tint, Tints, UiTxt, Motion, Ease , ResizeEdges} from "@glasslet-ui/shell.slint";
+import { Look, Scrim, ScrollHint, GlassPanel, MoveHandle, WindowButton, PopupMenu, MenuEntry, WindowMenu, WindowMenuItem, ToastStack, Toast, ConfirmDialog, KeyTooltip, Icons, Tip, Tint, Tints, UiTxt, Motion, Ease , ResizeEdges} from "@glasslet-ui/shell.slint";
 import { Icon, IconButton, SettingsPage, SettingRow } from "@glasslet-ui/pages.slint";
 import { SearchField, MemoIcons, ColourBar } from "parts.slint";
 
@@ -527,17 +527,53 @@ export component ListWindow inherits Window {
                                                     letter-spacing: 1px;
                                                     vertical-alignment: bottom;
                                                 }
-                                                if it.path != "": Text {
-                                                    text: ht.has-hover && !root.mobile ? @tr("Open board") + " ›" : "›";
-                                                    color: Look.fg.with-alpha(0.5);
-                                                    font-size: 11px;
-                                                    vertical-alignment: bottom;
+                                                // Room for the eye (open the board), drawn over the row below.
+                                                if it.path != "": Rectangle { width: 22px; }
+                                            }
+                                            // The eye: opens the board; its name shows as a tip.
+                                            if it.path != "": eye := Rectangle {
+                                                x: parent.width - self.width - 2px;
+                                                y: (parent.height - self.height) / 2;
+                                                width: 24px;
+                                                height: 22px;
+                                                border-radius: 6px;
+                                                background: eye-t.pressed ? Look.fg.with-alpha(0.18) : eye-t.has-hover ? Look.fg.with-alpha(0.12) : transparent;
+                                                animate background { duration: Motion.hover; }
+                                                accessible-role: button;
+                                                accessible-label: @tr("Open board");
+                                                accessible-action-default => { root.current = i; root.open(it.path); }
+                                                Icon {
+                                                    width: 16px;
+                                                    height: 16px;
+                                                    d: Icons.eye;
+                                                    fill: eye-t.has-hover || ht.has-hover ? Look.lift(root.tint.accent, 0.3) : Look.fg.with-alpha(0.5);
+                                                    animate fill { duration: Motion.hover; }
+                                                }
+                                                eye-t := TouchArea {
+                                                    mouse-cursor: MouseCursor.pointer;
+                                                    clicked => { Tip.unhover(@tr("Open board")); root.current = i; root.open(it.path); }
+                                                    pointer-event(e) => {
+                                                        if (e.kind == PointerEventKind.down && e.button == PointerEventButton.right) {
+                                                            root.current = i;
+                                                            root.item-menu(it.path, self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y);
+                                                        }
+                                                    }
+                                                    changed has-hover => { if (!self.has-hover) { Tip.unhover(@tr("Open board")); } }
+                                                }
+                                                // What it does, after 0.5 s (as IconButton).
+                                                Timer {
+                                                    interval: 500ms;
+                                                    running: !root.mobile && eye-t.has-hover && !eye-t.pressed;
+                                                    triggered => {
+                                                        self.running = false;
+                                                        Tip.hover(@tr("Open board"), eye.absolute-position.x + eye.width / 2, eye.absolute-position.y + (eye.absolute-position.y < 120px ? eye.height : 0px), eye.absolute-position.y < 120px);
+                                                    }
                                                 }
                                             }
                                             // A board's name opens it (a phone's: its sub-list); the desktop's folds it.
                                             ht := TouchArea {
                                                 x: 24px;
-                                                width: parent.width - 24px;
+                                                width: parent.width - 24px - (it.path != "" ? 28px : 0px);
                                                 mouse-cursor: MouseCursor.pointer;
                                                 clicked => { if (!self.held) { root.current = i; root.open(it.path != "" ? it.path : "fold:" + it.date); } }
                                                 // A phone: a long press on a board's row opens its menu.

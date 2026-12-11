@@ -1104,6 +1104,12 @@ export component ConfirmDialog inherits Rectangle {
 
 // The one tooltip on screen (see Tip): the shortcut keys above a hovered
 // key, the action a long or shifted press ran over the key for 1 s.
+// Tip holds window coordinates (the buttons set it from absolute-position);
+// the bubble turns them into its holder's, so a KeyTooltip whose parent is
+// not at the window's origin (a memo frame on a board, a panel inside a
+// margin) still shows by the button. The holder draws nothing and takes no
+// input; it fills its parent. area-width and area-height bound the bubble
+// inside the holder.
 export component KeyTooltip inherits Rectangle {
     in property <Tint> tint;
     // Kept for apps that still pass one; defaults to the token.
@@ -1134,35 +1140,42 @@ export component KeyTooltip inherits Rectangle {
             }
         }
     }
+    // Where the tip points, in the holder's coordinates.
+    property <length> at-x: Tip.x - root.absolute-position.x;
+    property <length> at-y: Tip.y - root.absolute-position.y;
 
-    opacity: Tip.text != "" ? 1 : 0;
-    visible: self.opacity > 0.01;
-    animate opacity { duration: root.fade; easing: Ease.out; }
+    bubble := Rectangle {
+        opacity: Tip.text != "" ? 1 : 0;
+        visible: self.opacity > 0.01;
+        animate opacity { duration: root.fade; easing: Ease.out; }
 
-    x: clamp(Tip.x - self.width / 2, 4px, area-width - self.width - 4px);
-    y: clamp(Tip.below ? Tip.y + 4px : Tip.kind == 0 ? Tip.y - self.height - 4px : Tip.y - self.height / 2, 4px, area-height - self.height - 4px);
-    width: min(tip-label.preferred-width + 20px, area-width - 8px);
-    accessible-role: text;
-    accessible-label: tip-last;
-    height: tip-label.preferred-height + 10px;
-    border-radius: Tip.kind == 0 ? 6px : 10px;
-    // The tint's glass, near opaque, edged with its accent.
-    background: Tip.kind == 0
-        ? @linear-gradient(160deg, Look.paper(tint.top, tint.note).mix(tint.accent, 0.8).with-alpha(0.97) 0%, Look.paper(tint.bottom, tint.note.darker(0.04)).mix(tint.accent, 0.8).with-alpha(0.97) 100%)
-        : tint.accent.mix(Look.paper(tint.top, tint.note), 0.35).with-alpha(0.96);
-    border-width: Tip.kind == 0 ? 1px : 2px;
-    border-color: Tip.kind == 0 ? tint.accent.with-alpha(0.7) : Look.lift(tint.accent, 0.3);
-    animate border-color { duration: Motion.hover; }
-    drop-shadow-blur: 6px;
-    drop-shadow-color: #00000066;
-    tip-label := Text {
-        text: tip-last;
-        color: Tip.kind == 0 ? Look.lift(tint.accent, 0.6) : Look.fg;
-        animate color { duration: Motion.hover; }
-        font-size: Tip.kind == 0 ? 12px : 16px;
-        wrap: word-wrap;
-        horizontal-alignment: center;
-        vertical-alignment: center;
+        x: clamp(root.at-x - self.width / 2, 4px, root.area-width - self.width - 4px);
+        y: clamp(Tip.below ? root.at-y + 4px : Tip.kind == 0 ? root.at-y - self.height - 4px : root.at-y - self.height / 2, 4px, root.area-height - self.height - 4px);
+        // A long tip wraps instead of spanning the window.
+        width: min(tip-label.preferred-width + 20px, root.area-width - 8px, 360px);
+        accessible-role: text;
+        accessible-label: root.tip-last;
+        height: tip-label.preferred-height + 10px;
+        border-radius: Tip.kind == 0 ? 6px : 10px;
+        // The tint's glass, near opaque, edged with its accent.
+        background: Tip.kind == 0
+            ? @linear-gradient(160deg, Look.paper(root.tint.top, root.tint.note).mix(root.tint.accent, 0.8).with-alpha(0.97) 0%, Look.paper(root.tint.bottom, root.tint.note.darker(0.04)).mix(root.tint.accent, 0.8).with-alpha(0.97) 100%)
+            : root.tint.accent.mix(Look.paper(root.tint.top, root.tint.note), 0.35).with-alpha(0.96);
+        border-width: Tip.kind == 0 ? 1px : 2px;
+        border-color: Tip.kind == 0 ? root.tint.accent.with-alpha(0.7) : Look.lift(root.tint.accent, 0.3);
+        animate border-color { duration: Motion.hover; }
+        drop-shadow-blur: 6px;
+        drop-shadow-color: #00000066;
+        tip-label := Text {
+            width: parent.width - 20px;
+            text: root.tip-last;
+            color: Tip.kind == 0 ? Look.lift(root.tint.accent, 0.6) : Look.fg;
+            animate color { duration: Motion.hover; }
+            font-size: Tip.kind == 0 ? 12px : 16px;
+            wrap: word-wrap;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
     }
 }
 

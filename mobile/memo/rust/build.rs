@@ -23,6 +23,16 @@ fn translations() -> std::path::PathBuf {
     let tsv = std::path::Path::new("../../../crates/glasslet-memo-core/src/strings.tsv");
     println!("cargo::rerun-if-changed={}", tsv.display());
     let text = std::fs::read_to_string(tsv).expect("strings.tsv");
+    // The phone's own words (a board is "메모 묶음" here) win over the table's.
+    let and_tsv =
+        std::path::Path::new("../../../crates/glasslet-memo-core/src/strings-android.tsv");
+    println!("cargo::rerun-if-changed={}", and_tsv.display());
+    let and_text = std::fs::read_to_string(and_tsv).expect("strings-android.tsv");
+    let phone: std::collections::HashMap<&str, &str> = and_text
+        .lines()
+        .filter(|l| !l.is_empty() && !l.starts_with("##"))
+        .filter_map(|l| l.split_once('\t'))
+        .collect();
     let esc = |s: &str| s.replace('\\', "\\\\").replace('"', "\\\"");
     let mut po =
         String::from("msgid \"\"\nmsgstr \"\"\n\"Content-Type: text/plain; charset=UTF-8\\n\"\n\n");
@@ -34,6 +44,7 @@ fn translations() -> std::path::PathBuf {
         if let (Some(en), Some(ko)) = (c.next(), c.next())
             && !ko.is_empty()
         {
+            let ko = phone.get(en).copied().unwrap_or(ko);
             po.push_str(&format!(
                 "msgid \"{}\"\nmsgstr \"{}\"\n\n",
                 esc(en),

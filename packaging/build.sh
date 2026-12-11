@@ -54,6 +54,7 @@ stage() {
   install -Dm644 "$ROOT/LICENSE" "$dest/usr/share/doc/glasslet-suite/copyright"
   install -Dm644 "$ROOT/THIRD-PARTY-LICENSES.txt" "$dest/usr/share/doc/glasslet-suite/THIRD-PARTY-LICENSES.txt"
   install -Dm644 "$ROOT/README.md" "$dest/usr/share/doc/glasslet-suite/README.md"
+  install -Dm644 "$ROOT/README-en.md" "$dest/usr/share/doc/glasslet-suite/README-en.md"
   gzip -9nc "$ROOT/CHANGELOG.md" > "$dest/usr/share/doc/glasslet-suite/changelog.gz"
 }
 

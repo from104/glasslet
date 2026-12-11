@@ -1,6 +1,6 @@
 # glasslet-calc-core
 
-The engine of [Glasslet Calc](../glasslet-calc/README.md) and `glasslet-cli calc`. It has no UI dependency and holds every rule; the app only shows its state and sends key ids. QCalc 0.13.7 is the oracle for its behaviour.
+The engine of [Glasslet Calc](../glasslet-calc/README-en.md) and `glasslet-cli calc`. It has no UI dependency and holds every rule; the app only shows its state and sends key ids. QCalc 0.13.7 is the oracle for its behaviour.
 
 | File | What |
 |---|---|
@@ -19,4 +19,4 @@ cargo test -p glasslet-calc-core
 
 ---
 
-[Glasslet Calc](../glasslet-calc/README-ko.md)와 `glasslet-cli calc`의 엔진이에요. UI 의존성 없이 모든 규칙을 담고, 단위 테스트가 있어요. 동작의 기준은 QCalc 0.13.7이에요.
+[Glasslet Calc](../glasslet-calc/README.md)와 `glasslet-cli calc`의 엔진이에요. UI 의존성 없이 모든 규칙을 담고, 단위 테스트가 있어요. 동작의 기준은 QCalc 0.13.7이에요.

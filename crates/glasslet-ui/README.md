@@ -1,6 +1,6 @@
 # glasslet-ui
 
-The glass UI every [Glasslet Suite](../../README.md) app shares, as Slint files in `ui/`.
+The glass UI every [Glasslet Suite](../../README-en.md) app shares, as Slint files in `ui/`.
 
 | File | What |
 |---|---|

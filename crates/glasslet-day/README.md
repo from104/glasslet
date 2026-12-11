@@ -1,70 +1,70 @@
 # Glasslet Day
 
-[한국어](README-ko.md)
+[English](README-en.md)
 
-A glass calendar with the views, keys and mouse of Google Calendar, part of the [Glasslet Suite](../../README.md). First version, in Suite 0.4.0.
+구글 캘린더의 보기, 키, 마우스를 그대로 따른 유리 캘린더. [Glasslet Suite](../../README.md)의 앱. Suite 0.4.0에 첫 버전으로 포함.
 
-Each event is a plain `.ics` file and each calendar is a folder, so khal, git or `cat` can read them without Glasslet.
+일정 하나는 `.ics` 파일 하나, 캘린더는 폴더 하나. khal, git, `cat`으로도 Glasslet 없이 읽을 수 있다.
 
-## Features
+## 기능
 
-- **Views.** Day, 4 days, week, month and a list. The month reads as a table. On the time grid you drag an event to move it, stretch its bottom edge to change its length, or drag on an empty spot to make a new one.
-- **Side bar** as in Google Calendar: Create, a small month that marks days with events, and a checkbox per calendar. A narrow window folds it into a side panel, opened with the panel icon, and keeps the 1-day and 4-day grids.
-- **Quick add.** One line such as `내일 3시 회의 1시간 @업무 #주간` or `12/24~12/26 여행` becomes an event. Text in quotes stays text.
-- **Repeats with exceptions.** Change or delete one event of a repeat, or all of them. A deleted event goes to the trash, and `Z` undoes it.
-- **Lunar dates and holidays.** Korean lunar dates and public holidays can be shown or hidden (`L`, `H`).
-- **Reminders** ring in [Glasslet Clock](../glasslet-clock/README.md).
-- **Todo tasks.** Tasks of [Glasslet Todo](../glasslet-todo/README.md) that have a due date show in the calendar and can be ticked there (`I` shows or hides them).
-- **Sync** with Google Calendar or CalDAV (iCloud, Naver and others). Sign in to Google in your browser; the client is built in, so there is nothing to set up. Several Google accounts work, and each adds its own calendars. Passwords and Google sign-ins stay in the system keychain, never in Day's files.
-- **Dialogs.** Settings, trash and help open inside the window. `F11` goes full screen.
-- **Scripts.** [`glasslet-cli day`](../glasslet-cli/README.md#day) lists, adds, quick-adds, syncs and more.
-- **Android.** `mobile/day` builds it from the same code. A window 600 dp or wider gets the desktop layout.
+- **보기.** 하루, 4일, 주, 월, 목록. 월은 표 형태. 시간 격자에서는 일정을 끌어 옮기고, 아래 가장자리를 늘려 길이를 바꾸고, 빈 곳을 끌어 새 일정을 만든다.
+- **옆 막대**는 구글 캘린더와 같다. 만들기, 일정 있는 날에 점이 찍히는 작은 달력, 캘린더별 체크박스. 창이 좁으면 패널 아이콘으로 여는 옆 패널로 접히며 하루·4일 격자는 유지.
+- **빠른 추가.** `내일 3시 회의 1시간 @업무 #주간`이나 `12/24~12/26 여행` 같은 한 줄이 그대로 일정이 된다. 따옴표 안의 글은 문자 그대로 유지.
+- **예외가 있는 반복.** 반복 일정은 하나만 수정·삭제하거나 전체를 변경할 수 있다. 삭제한 일정은 휴지통으로 이동하며 `Z`로 복원.
+- **음력과 공휴일.** 한국 음력 날짜와 공휴일 표시·숨김(`L`, `H`).
+- **알림**은 [Glasslet Clock](../glasslet-clock/README.md)에서 울린다.
+- **Todo 할 일.** [Glasslet Todo](../glasslet-todo/README.md)의 할 일 중 마감일이 있는 것을 캘린더에 표시하고 거기서 체크할 수 있다(`I`로 표시·숨김).
+- **동기화.** 구글 캘린더, CalDAV(iCloud, 네이버 등)와 동기화. 구글은 브라우저 로그인만 하면 되며 클라이언트가 내장이라 따로 설정할 것 없음. 구글 계정은 여러 개 사용 가능하고 계정마다 자기 캘린더가 추가된다. 비밀번호와 구글 로그인 정보는 시스템 키체인에만 저장하고 Day의 파일에는 남기지 않는다.
+- **대화창.** 설정, 휴지통, 도움말이 창 안에서 열린다. `F11`: 전체 화면.
+- **스크립트.** [`glasslet-cli day`](../glasslet-cli/README.md#day)로 일정 목록, 추가, 빠른 추가, 동기화 등을 실행.
+- **Android.** `mobile/day`에서 같은 코드로 빌드. 창 너비가 600 dp 이상이면 데스크톱 배치.
 
-## Keys
+## 단축키
 
-Every action has one key, two at most. The sticky keys of the desktop work. `F1` or `?` shows this list in the app.
+동작마다 키는 하나, 많아야 둘. 데스크톱의 고정 키도 동작. 앱에서 `F1`이나 `?`를 누르면 이 목록이 표시된다.
 
-| Key | |
+| 키 | |
 |---|---|
-| `1`/`D` `2`/`W` `3`/`M` `4`/`X` `5`/`A` | day, week, month, 4 days, list |
-| `T` | today |
-| `K` `P` · `J` `N` | previous, next period (also `,` `.` `PgUp` `PgDn`) |
-| arrows | move the picked day (in grids `↑` `↓` move a 30-minute slot) |
-| `Enter` | open the day's list, then the event |
-| `C` | new event, a small card at the picked day and slot |
-| `Q` | quick add line |
-| `E`, `Ctrl+E` | the event's sheet (`Ctrl+S` saves and closes) |
-| `O`, Menu key | the picked event's menu |
-| `V` | move mode: arrows move, `Enter` keeps, `Esc` goes back |
-| `Alt`+arrows | move the event a day or a week |
-| `[` `]` | 30 minutes shorter, longer |
-| `Space` | task done, not done |
-| `Delete`, `Backspace` | to the trash |
-| `Z` `U` `Ctrl+Z` `Ctrl+Y` | undo, redo |
-| `G` | go to a date |
-| `/` | search |
-| `B` `L` `H` `I` | calendar list, lunar dates, holidays, task due dates |
-| `+` | add a calendar |
-| `-` `=` | hours lower, taller |
-| `R`, `F5` | sync now |
-| `Ctrl+C` `Ctrl+V` | copy an event, paste it on the picked day |
-| `?` `F1` `S` `Ctrl+,` `Alt+D` | help, settings, light or dark |
-| `F11` | full screen |
-| `Esc` | closes the top thing first, and stops a drag |
+| `1`/`D` `2`/`W` `3`/`M` `4`/`X` `5`/`A` | 하루, 주, 월, 4일, 목록 |
+| `T` | 오늘 |
+| `K` `P` · `J` `N` | 이전, 다음 기간(`,` `.` `PgUp` `PgDn`도 가능) |
+| 화살표 | 고른 날 옮기기(격자에서 `↑` `↓`는 30분 칸) |
+| `Enter` | 그날 목록, 이어서 일정 열기 |
+| `C` | 새 일정, 고른 날과 칸에 작은 카드 |
+| `Q` | 빠른 추가 줄 |
+| `E`, `Ctrl+E` | 일정 시트(`Ctrl+S`로 저장하고 닫기) |
+| `O`, 메뉴 키 | 고른 일정의 메뉴 |
+| `V` | 옮기기 모드: 화살표로 옮기고 `Enter`로 확정, `Esc`로 되돌아가기 |
+| `Alt`+화살표 | 일정을 하루나 한 주 옮기기 |
+| `[` `]` | 30분 짧게, 길게 |
+| `Space` | 할 일 완료, 완료 해제 |
+| `Delete`, `Backspace` | 휴지통으로 |
+| `Z` `U` `Ctrl+Z` `Ctrl+Y` | 되돌리기, 다시 하기 |
+| `G` | 날짜로 가기 |
+| `/` | 검색 |
+| `B` `L` `H` `I` | 캘린더 목록, 음력, 공휴일, 할 일 마감일 |
+| `+` | 캘린더 추가 |
+| `-` `=` | 시간 칸 낮게, 높게 |
+| `R`, `F5` | 지금 동기화 |
+| `Ctrl+C` `Ctrl+V` | 일정 복사, 고른 날에 붙이기 |
+| `?` `F1` `S` `Ctrl+,` `Alt+D` | 도움말, 설정, 밝은 모양과 어두운 모양 |
+| `F11` | 전체 화면 |
+| `Esc` | 맨 위의 것부터 닫기. 끌던 것도 중단 |
 
-## Where the data is
+## 데이터 위치
 
-Events are in `~/.local/share/glasslet/day/` (`%APPDATA%\glasslet\day` on Windows; or the folder of `GLASSLET_DAY_DIR`, or the `data_dir` in `~/.config/glasslet/day/settings.json`, if set): one folder per calendar, one `.ics` file per event.
+일정은 `~/.local/share/glasslet/day/`(Windows는 `%APPDATA%\glasslet\day`)에 저장. `GLASSLET_DAY_DIR`이나 `~/.config/glasslet/day/settings.json`의 `data_dir`을 지정했다면 그 폴더. 캘린더마다 폴더 하나, 일정마다 `.ics` 파일 하나.
 
-## Not checked yet
+## 아직 확인하지 못한 것
 
-Checked on a headless Linux desktop, a Windows 11 VM and the Android emulator. Not yet: sign-in and sync with a real Google account (and with several), the Windows light look, GNOME on a real screen, Korean typing into the event card on Windows, and touch on a real tablet.
+헤드리스 Linux 데스크톱, Windows 11 VM, Android 에뮬레이터에서 확인. 미확인: 실제 구글 계정(여러 개 포함)으로 로그인과 동기화, Windows의 밝은 모양, 실제 화면의 GNOME, Windows에서 일정 카드에 한글 입력, 실제 태블릿의 터치.
 
-## Build
+## 빌드
 
 ```sh
 cargo run --profile fast -p glasslet-day
 cargo build --release -p glasslet-day    # target/release/glasslet-day
 ```
 
-The logic is in `glasslet-day-core` (files, repeats, quick add, sync), and the calendar (lunar dates, holidays) in `glasslet-cal-core`; both have no UI and are unit-tested. The design is [DAY-DESIGN.md](../../docs/DAY-DESIGN.md) (Korean), and [GCAL-PARITY.md](../../docs/GCAL-PARITY.md) lists what follows Google Calendar.
+로직(파일, 반복, 빠른 추가, 동기화)은 `glasslet-day-core`에, 달력(음력, 공휴일)은 `glasslet-cal-core`에 있다. 둘 다 UI 없음, 단위 테스트 있음. 설계: [DAY-DESIGN.md](../../docs/DAY-DESIGN.md). 구글 캘린더를 따른 부분: [GCAL-PARITY.md](../../docs/GCAL-PARITY.md).

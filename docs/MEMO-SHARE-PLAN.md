@@ -2,7 +2,7 @@
 
 다른 앱의 글·파일·선택한 글을 Memo로 보내 새 메모를 만든다. agy와 함께 짰다.
 
-**1차 구현됨 (2026-12-10).** 기현님이 여섯 결정을 추천대로 정했다. 2차 이후는 ROADMAP.md "Sharing, after the first step".
+**1차 구현됨 (2026-12-10).** 기현님이 여섯 결정을 추천대로 정했다. 2차 이후는 ROADMAP.md "공유, 첫 단계 이후".
 - core `glasslet_memo_core::share`: 규칙, 명령줄(`from_args`), 받은편지함 명령(`Incoming` ↔ JSON).
 - 데스크톱: `glasslet-memo --new [-|글] [--title 제목]`, `--import 파일…`. 두 번째 실행은 받은편지함(`instance::send`)으로 넘기고, 첫 실행도 자기 받은편지함에 넣어 틱이 만든다. 받지 못한 것은 목록을 띄워 토스트로 알린다.
 - Android: `Share.java`(투명 액티비티)가 `files/memo/inbox/`에 JSON을 쓴다. 공유는 Memo를 열고, 글 선택 메뉴는 원래 앱에 남아 "메모로 보냈습니다."만 띄운다(메모는 Memo가 다음에 돌 때 만들어진다). 파일 이름은 `name`으로 넘겨 core가 제목을 정한다.

@@ -161,7 +161,7 @@
   4. **화면 잠금 감지**: Linux에서 `logind` `LockedHint` 외에 `org.freedesktop.ScreenSaver.GetActive` 병행 확인 필요([CLOCK-DESIGN-REVIEW.md](CLOCK-DESIGN-REVIEW.md)와 동일).
 
 ### 4-4. §3 밝은 테마(라이트 모드) 요구와 `glasslet-ui` 아키텍처 충돌
-- [MEMO-DESIGN.md](MEMO-DESIGN.md) §3은 설정에 `"테마(밝게/어둡게/시스템)"`을 포함했으나, `glasslet-ui` 전체가 `#ffffff` 흰 글씨 기준의 어두운 유리로 하드코딩되어 있고 [ROADMAP.md](../ROADMAP.md#L34)도 `"Glasslet is always glass on dark"`라 명시한다. 라이트 모드를 유지할지, 스위트 전체 정책에 맞춰 뺄지 결정이 필요하다.
+- [MEMO-DESIGN.md](MEMO-DESIGN.md) §3은 설정에 `"테마(밝게/어둡게/시스템)"`을 포함했으나, `glasslet-ui` 전체가 `#ffffff` 흰 글씨 기준의 어두운 유리로 하드코딩되어 있고 [ROADMAP-en.md](../ROADMAP-en.md#L34)도 `"Glasslet is always glass on dark"`라 명시한다. 라이트 모드를 유지할지, 스위트 전체 정책에 맞춰 뺄지 결정이 필요하다.
 
 ---
 

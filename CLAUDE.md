@@ -6,14 +6,15 @@ Goals, in order: pretty, powerful, small, fast.
 ## Rules
 - **Logic only in `glasslet-calc-core`.** It has no UI dependency and is unit-tested. The Slint view only shows state and sends key ids.
 - **Glasslet Suite** (`docs/SUITE-PLAN.md`): one workspace, an app per binary. What every app shares goes in `glasslet-shell` (Rust: window, config folders, time) or `glasslet-ui` (Slint parts, imported as `"@glasslet-ui/…"`), never in an app crate.
-- **QCalc is the oracle.** Port behaviour from `~/work/qcalc/src/core/calculator` and its `__tests__`. Where QCalc has a bug, fix it here, note it in ROADMAP.md, and add a test.
+- **QCalc is the oracle.** Port behaviour from `~/work/qcalc/src/core/calculator` and its `__tests__`. Where QCalc has a bug, fix it here, note it in ROADMAP.md and ROADMAP-en.md, and add a test.
 - **Colours come from `Look`** (`glasslet-ui/ui/base.slint`, docs/LIGHT-THEME-DESIGN.md): ink and veils are `Look.fg.with-alpha(…)`, never `#ffffff`, so light and dark both work. Check new UI in both (`GLASSLET_SYSTEM_LOOK=light|dark`).
 - **Glass is drawn.** Use translucent fills, gradients and radial light spots. Never depend on compositor blur.
 - **Size matters.** Check `target/release/glasslet-calc` after adding a dependency or font.
 - **Renderer.** FemtoVG (OpenGL) first, because the frameless window is truly see-through (alpha) and the software renderer cannot do that (softbuffer has no alpha); software stays as the fallback. Measured: +0.67 MB.
 - **Keys are one character where possible.** The apps are built for people with disabilities, so avoid modifier combos.
 - **System accessibility first.** The user relies on the desktop's sticky keys. Slint ignores a latched Ctrl/Alt; every app's winit event hook must call `glasslet_shell::window::OsModifiers::handle` (Calc and Memo do). Fix why a system feature does not reach the app; never add an in-app substitute.
-- **Zero warnings.** No rustc, clippy, Cargo or Slint warning on any target (Linux, Windows check, each `mobile/*/rust`). Fix the cause; never `#[allow]`, `-A` or a lint-level setting to hide one. Run the sweep in DEVELOP.md "Warnings" before committing.
+- **Zero warnings.** No rustc, clippy, Cargo or Slint warning on any target (Linux, Windows check, each `mobile/*/rust`). Fix the cause; never `#[allow]`, `-A` or a lint-level setting to hide one. Run the sweep in DEVELOP.md "경고" (DEVELOP-en.md "Warnings") before committing.
+- **Docs are Korean first.** A doc with two languages keeps Korean under the base name (`README.md`) and English beside it with `-en` (`README-en.md`). Change both together.
 
 ## Verify on a headless display
 This does not touch the user's desktop and needs no screenshot consent:

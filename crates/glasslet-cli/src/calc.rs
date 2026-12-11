@@ -534,7 +534,7 @@ fn load_rates(dir: &Path) -> (Rates, &'static str) {
 }
 
 fn fetch_rates_sync() -> CliResult<Rates> {
-    // The system TLS and its own roots (DEVELOP.md "HTTPS roots").
+    // The system TLS and its own roots (DEVELOP-en.md "HTTPS roots").
     let tls = ureq::tls::TlsConfig::builder()
         .provider(ureq::tls::TlsProvider::NativeTls)
         .root_certs(ureq::tls::RootCerts::PlatformVerifier)

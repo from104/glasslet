@@ -1,8 +1,8 @@
 # Glasslet docs
 
-Design notes, plans and reviews for the [Glasslet Suite](../README.md). Most are written in Korean. How to build and the code rules are in [DEVELOP.md](../DEVELOP.md) ([한국어](../DEVELOP-ko.md)).
+Design notes, plans and reviews for the [Glasslet Suite](../README-en.md). Most are written in Korean. How to build and the code rules are in [DEVELOP-en.md](../DEVELOP-en.md) ([한국어](../DEVELOP.md)).
 
-설계, 계획, 검토 문서 모음이에요. 대부분 한국어로 썼어요. 빌드와 코드 규칙은 [DEVELOP-ko.md](../DEVELOP-ko.md)에 있어요.
+설계, 계획, 검토 문서 모음. 대부분 한국어로 썼다. 빌드와 코드 규칙은 [DEVELOP.md](../DEVELOP.md)에 있다.
 
 ## Suite
 
@@ -61,7 +61,7 @@ Calc's help and tips (`crates/glasslet-calc/docs/`) are compiled into the app.
 | [CLOCK-DESIGN.md](CLOCK-DESIGN.md) | Glasslet Clock: clock, alarms, timers in the tray | Design; first version built (Suite 0.3.0), changes in §15 |
 | [CLOCK-DESIGN-REVIEW.md](CLOCK-DESIGN-REVIEW.md) | An outside review of the Clock design | Review; folded into the design |
 
-Clock's own page: [crates/glasslet-clock/README.md](../crates/glasslet-clock/README.md).
+Clock's own page: [crates/glasslet-clock/README-en.md](../crates/glasslet-clock/README-en.md).
 
 ## Day and Todo
 
@@ -85,4 +85,4 @@ Clock's own page: [crates/glasslet-clock/README.md](../crates/glasslet-clock/REA
 ## Other files
 
 - `screenshot.png`: the picture in the README.
-- `sway-headless.conf`: a sway config for testing on a headless display (see [DEVELOP.md](../DEVELOP.md#check-it-on-screen-without-touching-your-desktop)).
+- `sway-headless.conf`: a sway config for testing on a headless display (see [DEVELOP-en.md](../DEVELOP-en.md#check-it-on-screen-without-touching-your-desktop)).

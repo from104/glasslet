@@ -1,0 +1,189 @@
+# Changelog
+
+[한국어](CHANGELOG.md)
+
+All notable changes to Glasslet are recorded here.
+
+The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/).
+
+## [Unreleased]
+
+### Changed
+- Korean is the default language of the docs. A doc in two languages keeps Korean under the base name (`README.md`) and English with `-en` (`README-en.md`). Release notes come from `CHANGELOG.md`; the deb also ships `README-en.md`.
+
+### Removed
+- Snap package. The 0.4.0 Snap did not start (its Qt packages carried jammy's harfbuzz and Mesa, which shadowed gnome-42-2204's), and a strict Snap cannot reach the UNIM input method (Korean and voice input). The release, `packaging/build.sh` and the update check no longer have a Snap. Move a 0.4.0 Snap's data as README.md says.
+
+## [0.4.0] 2026-12-11
+
+Glasslet Day and Glasslet Todo join the Suite. The Suite syncs through Google with one or more accounts, every app keeps an error log, and all five apps run on Android from the desktop code (an APK per app on the release, signed with the Suite's key). There is no macOS package; macOS builds from source.
+
+0.3.0 had no GitHub release of its own, so coming from 0.2.1 read its notes in [CHANGELOG-en.md](CHANGELOG-en.md) too: Memo and Clock, Calc's new name and folder, and the `glasslet-suite` packages.
+
+Checked on a headless Linux desktop, a Windows 11 VM and the Android emulator; Google sign-in on Windows was checked with a real account. Not checked yet: every kind of sync with a real Google account (and with several), Korean typing while clicking from one board memo to another, board memos on Windows, Memo's "Open with" in Flatpak and on Windows, touch on a real phone or tablet, and the Snap's window on a real desktop.
+
+### Added
+
+- **Glasslet Day** (`glasslet-day`): a calendar with the views, keys and mouse of Google Calendar
+  - Month, week, 4-day, day and list views. The month reads as a table; on the time grid an event is dragged to move it or stretched to change its length
+  - A side bar as in Google Calendar: Create, a small month that marks days with events, and a checkbox per calendar. A narrow window folds it into a panel and keeps the 1-day and 4-day grids
+  - Repeats with exceptions, quick add, Korean lunar dates, and reminders that ring in Clock
+  - Sync with Google Calendar or CalDAV. Todo's tasks with a due date show in the calendar and can be ticked there
+- **Glasslet Todo** (`glasslet-todo`): a to-do list with the look, keys and mouse of Google Tasks
+  - Lists, subtasks one level deep, sort orders, starred tasks, reminders that ring in Clock, and a trash with Undo. Repeats are set from `glasslet-cli todo` for now; the app shows and rolls them
+  - A wide window shows every ticked list as a column of one board, and tasks are dragged between them. A narrow window shows one list with a side panel
+  - Filters and search work on the lists shown
+  - A two-way mirror of Google Tasks, and Todo's own data synced through Drive
+- Day and Todo open settings, trash and help as dialogs inside the window, and go full screen with F11. The button for the side panel is a panel icon. `glasslet-cli day` and `glasslet-cli todo` drive them from scripts.
+- **Google sync** for the Suite: memos and every app's settings go to Drive's app data folder. Sign-in needs only the browser, since the client is built in, and every app's settings have the same Google block. The page the browser shows after sign-in is a glass card in the app's language, look and motion.
+- **Several Google accounts**: one of them carries Drive sync, and each adds its own calendars to Day and its own lists to the Google Tasks mirror.
+- **Memo shares**
+  - Android: "To memo" in the share sheet and in the menu over selected text makes a new memo; a memo's ⋮ menu shares it to another app
+  - Linux: Memo is in the file manager's "Open with" for `.md` and `.txt` files, and `command | glasslet-memo --new -` makes a memo from a pipe (also into a Memo that is already running)
+  - Windows: Memo is offered in "Open with" for `.md` and `.txt` files
+  - Only text and Markdown in UTF-8 are taken; the file you shared from is never changed
+- **Delete a board** in Memo, from the board's menu or the list. A board that holds memos asks twice; the memos go to the trash with the board, and Undo brings them back. `glasslet-cli memo board list|delete` does it from scripts.
+- **Error log** in every app: errors, sign-in and sync failures and crashes go to `logs/<app>.log` on this PC (`%LOCALAPPDATA%\glasslet\logs`, `~/.local/state/glasslet/logs`), at most 1 MB an app, with tokens, codes and e-mail addresses masked. Settings has "Open the log folder", and shows when the last run ended unexpectedly.
+- **Android**: Calc, Memo, Clock, Day and Todo, built from the desktop code. A window 600 dp or wider (a tablet, an open foldable) gets the desktop layout of Day and Todo.
+- **Snapping**: moving or resizing a Suite window pulls its edges to the screen and to the Suite's other windows, first to a 10 px gap, then flush.
+- Every app says "Made with Slint" where it tells about itself.
+- [docs/PHILOSOPHY.md](docs/PHILOSOPHY.md): what the Suite stands for and the rules every app follows.
+
+### Changed
+
+- Memo boards: a board's memos are now frames inside the board window, so a board is one window in the taskbar and in Alt+Tab. A click anywhere on a memo, its top band too, brings it forward.
+- Only Todo asks Google for Tasks. Calc, Memo and Clock ask only for Drive's app data folder, so their sign-in asks for less.
+- Linux runs on Slint's Qt backend; Windows stays on winit.
+- Title buttons are in the usual order: minimize, full screen, close.
+- License: the apps use Slint under its Royalty-free License 2.0 (see the README).
+- Android Calc is signed with the Suite's release key like the other apps. A Calc installed from an earlier test build has to be uninstalled first, which drops its history.
+- The release has no macOS dmg any more.
+- Calc's result font is now Glasslet LCD, made from DSEG (SIL Open Font License 1.1) to the same size and spacing. Digital-7 Mono, free only for personal use, is gone. The digits are placed from the new font's metrics, so they sit at the same height as before.
+- Every package and APK ships THIRD-PARTY-LICENSES.txt with the notices of the fonts, icons, data and Rust crates the apps carry ([docs/LICENSES.md](docs/LICENSES.md)). Calc's About page links to it.
+
+### Fixed
+
+- Windows: Google sign-in, Calc's exchange rates and the update check reach their servers again. The system TLS had been told to trust only a bundled root list, and Windows refused every host ("unable to find any user-specified roots").
+- Windows: installing an MSI of the same version now replaces the installed one; before, both stayed and the old programs kept running.
+- Flatpak: Google sign-in keeps its token (the Secret Service is allowed and `secret-tool` is in the bundle).
+- Every Suite package (deb, rpm, Flatpak, Snap, MSI) now holds Day and Todo; before, they were left out.
+- Memos brought back at start take their keys (Ctrl+N, Ctrl+E…) without a click first, also those on a board.
+- Linux: a click commits the Korean syllable being composed before it lands, and a frameless window resizes from its border.
+- Windows: signs no longer show as boxes, and links open in the default browser.
+- Android: signs and Hangul no longer turn into boxes after an app is closed with Back and opened again, and reopening no longer takes about 30 MB more memory each time.
+- A settings label keeps its line beside a long value.
+- A window last placed on a screen that is gone comes back on the nearest one, and Memo, Day, Todo and Clock start when OpenGL fails.
+
+## [0.3.0] 2026-12-02
+
+The first Glasslet Suite release. Glasslet becomes **Glasslet Calc**, and **Glasslet Memo** and **Glasslet Clock** join it as first versions. Every package holds the whole Suite (Calc, Memo, Clock and `glasslet-cli`), and Clock looks for a new release once a day.
+
+Checked on a headless Linux desktop. Not checked yet: Clock on X11 (tray, always on top, the ringing window), real sounds and notifications, the apps following a live change of GNOME's light/dark or reduced-motion setting, and Memo and Clock on Windows.
+
+### Added
+
+- **Glasslet Memo** (`glasslet-memo`): glass sticky notes on the desktop, each one a plain `.md` file
+  - Live view: a memo shows rendered md and you edit it in place, line by line; `Ctrl+E` shows the source. Headings, lists, checkboxes, quotes, code, links and tables are drawn as glass; *Insert table* in the right-press menu, and `Enter` at a table row's end adds a row
+  - Select rendered text across lines; the source's left margin selects whole lines
+  - The list: every memo, newest first, with a search that finds part of the text, Hangul initials (`ㄱㅎ` finds `기현`) and small typos; pick several and open or delete them together
+  - Boards: a board is a sub-folder shown as a small desktop, and its memos are real memo windows kept inside it. Several boards open at once, each in its own window, with its own tint, opacity and always on top. Drag a memo onto a board's anchor to put it in, or out to the desktop; hidden memos are one button away; board menus open in their own window over the board's memos
+  - A trash with Undo, a tray icon (closing every window leaves Memo there), autostart, and safe with other editors: Memo never rewrites a file it did not change
+  - *Remind me* in a memo's `…` menu: the reminder rings in Glasslet Clock, which opens the memo
+- **Glasslet Clock** (`glasslet-clock`): a glass analog clock in the tray
+  - Alarms without a limit: days of the week, every n days or weeks, monthly, yearly, Korean lunar dates (1900–2050), and skipping public holidays
+  - Several timers and stopwatches at once, with laps
+  - A ringing window and system notifications; alarms missed while the computer was off or asleep are shown when it comes back
+  - A trash for alarms with Undo, Korean and English
+- **`glasslet-cli clock`**: the time in several zones, lunar dates and holidays, alarms, timers, stopwatches and one-off reminders from scripts
+- **Updates**: Clock looks for a new release once a day (settings: *Look for updates every day*, *Look for updates now*). After a yes the MSI updates in place (Calc and Memo close and open again), and the deb and rpm too (Linux asks for the password; Clock starts again, Calc and Memo take the new version when opened again); the Flatpak and Snap show the file and the command to install it. A no is not asked again for that version. The download is checked against the release's `SHA256SUMS`
+- **Light look** for every app: follow the desktop's light or dark, or set light or dark for each app (`Alt+D`, or the settings page)
+- **Motion**: every change of state animates, short and smooth, with timings shared by all apps. When the desktop asks for reduced motion, moves and slides stop and only fades are left
+- **Keyboard**: `Tab` reaches every button and shows a focus ring; `Esc` and `F1` work in every window; every menu shows its keys; right-press menus; Calc's Back has a history; scroll bars
+- Icons for Memo and Clock (and for the planned Day and Todo) in the Suite's tints
+
+### Changed
+- Glasslet is now **Glasslet Calc**, the first app of the Glasslet Suite: the command is `glasslet-calc` and the app id `io.github.from104.glasslet.calc` (`/usr/bin/glasslet` stays as a link for one release). A taskbar pin made for the old id may need to be made again.
+- Packages: one Suite package per format, only on the GitHub release (no stores): deb and rpm `glasslet-suite` (replacing `glasslet`), Flatpak `io.github.from104.glasslet` and Snap `glasslet` (the 0.2 names, so they install over 0.2 and keep its settings), and a Windows MSI that replaces 0.2's. AppImage and the Windows setup.exe are gone. The packages are not signed: Windows warns about an unknown publisher the first time.
+- Settings, history and rates now live in `calc/` inside the config folder (`~/.config/glasslet/calc/`, `%APPDATA%\glasslet\calc\`). The first start copies the 0.2 files there and leaves the originals, so 0.2 still opens them.
+- Inside, the window's parts (title bar, menus, glass bar, dialogs, toasts) and the platform code moved into the shared crates `glasslet-ui` and `glasslet-shell`. Nothing looks or works differently.
+- Calc and Memo share six tints: autumn, forest, azalea, amethyst, ocean and grey. A saved older tint moves to the nearest of the six; the high-contrast tint is gone.
+- No three-key chords: Calc's converted number is copied and pasted with `Alt+C`, `Alt+V` and `Alt+Insert`, the base mark's place moves with `Ctrl+\`, and `Ctrl+PgUp`/`Ctrl+PgDn` change the mode; Memo's checkbox is `Ctrl+L`.
+- A press on the title bar closes every pop-up, and `Esc` closes a pop-up before it ends an edit or a search. Only Clear and Reset have a red Yes.
+- Toasts say what was done and move out of the way; buttons are at least 28 px and have tooltips.
+- Calc: clearing the history can be undone, an unsent formula is kept, dates follow the language, and its title and SHIFT/LOCK are translated. The glass's opacity is at least 50 %.
+- Super is no longer taken for Alt.
+
+### Fixed
+
+- The desktop's sticky Ctrl and Alt now reach every app (the apps have no sticky keys of their own).
+- Linux (XIM): Korean being composed shows in the line, also after the first word, and Enter, Tab, the arrows and other keys typed right after 한글 reach the app.
+- Windows with UNIM: letters that are not 한글 reach the app; they were dropped, and typing stopped.
+
+## [0.2.2] 2026-11-29
+
+### Changed
+
+- Window size limits as QCalc: at least 400 × 604, at most half the screen's width and two thirds of its height (portrait: two thirds × one third)
+- History: a record's ⋮ and memo buttons show only while the pointer is on it
+
+### Fixed
+
+- Windows: the system language was never detected (it sets no `LANG`), so it always started in English; now it reads the user locale
+- Windows: history times were in UTC; now local time
+- Windows: ⌫, ⇧, ⇪, ✕ and the favourite stars were missing (the fonts lack them); they are drawn now
+- Linux (XWayland): resizing the window no longer flickers; the window manager now waits for each new frame (X11 frame sync added to a vendored winit)
+- The window comes back at the size and place it had when the app closed; they are also kept every two seconds when they change, so a crash or logout loses little (place: not on native Wayland)
+- Windows: the narrow ↔ wide transition plays while the window's edge is dragged (a 16 ms tick keeps animations running inside Windows' size loop)
+
+## [0.2.1] 2026-11-28
+
+### Changed
+
+- The icon is QCalc's four keys (+, M², $, C) on tinted glass
+- ≡ sits at the far left of the title bar and opens a window menu: Minimize and Close window first, then modes, pages, tips, help and about, one line each
+- Tint and opacity moved into a small bar under one title-bar button; the tint list opens under it as a submenu
+- Always on top is a pin next to Minimize, in the tint colour while on; it no longer shows a toast
+
+### Added
+
+- Drag any empty part of the window, or the title bar, to move it; the cursor is a closed hand while dragging
+
+### Fixed
+
+- The short tips failed to load from a Windows checkout (CRLF line ends)
+
+## [0.2.0] 2026-11-27
+
+Everything of QCalc 0.13.7, rebuilt in Rust and Slint.
+
+### Added
+
+- Packages: deb, rpm, AppImage, Flatpak, Snap, Windows MSI and setup.exe, macOS dmg, built by `packaging/build.sh` and the release workflow; the app icon
+- Five calculators: calculator, unit (16 categories, 175 units), currency (340 currencies; Frankfurter with fawazahmed0 and jsDelivr as fallbacks; built-in rates offline), radix (bases 2/8/10/16, word sizes, bit operations) and formula (own parser, 26 functions, `@` and `$`)
+- QCalc's shift layer (`'` once, twice to lock), constants, memory (MS MR MC M+ M− M× M÷) and quick keys (×10, +5 …)
+- History of 100 calculations with local time, memo, search with marked matches, a record menu (copy memo, result, number, time, formula; load into a field; delete with Undo), CSV export and import
+- Result fields as QCalc's: the last calculation above the number, the pending operator icon, a memory chip that shows the memory for 3 s, a copy and paste menu on each field, Ctrl(+Shift)+C/V and Insert keys
+- Keys: long press runs the other layer, a tooltip shows what ran, hover tooltips show shortcuts, keys that are off say so
+- Toasts for done, error and warning with Undo; yes/no dialogs before clearing, importing or resetting
+- Settings: tint, number format (grouping, 3 or 4 digits, decimal places) per mode or shared, shift labels on keys, start at 0, screen transitions, language, always on top, export, import, reset
+- Short tips at start (QCalc's 15 tips), F1 help, F2 about, F3 settings, F4 history, F5 tips, Esc closes the page
+- Frameless translucent window with its own title bar, 13 tints (Glasslet's 4 and QCalc's 9 themes as glass) and an opacity slider
+- Narrow and wide (660 px and up) layouts, QCalc's screen transitions, fades on menus, dialogs, tooltips and toasts
+- Korean and English; unit and currency names in ten languages
+- Screen reader names on every control, and the completed result announced through a live region
+- Reads and writes QCalc's settings JSON and history CSV
+
+### Changed (from QCalc)
+
+- Esc closes the page as in QCalc and does not clear; Delete clears
+- Key labels grow with the keys
+- The main number is in the tint colour and the converted number in white
+- Wayland sessions run through XWayland so that always on top works (`GLASSLET_WAYLAND=1` for native Wayland)
+
+### Fixed (QCalc bugs not carried over)
+
+- `5 × %` no longer deletes an unrelated history record
+- Odd roots of negative numbers (`-8 ⁿ√ 3`) give −2 instead of NaN
+- `tan 90°` reports "Result is undefined" instead of a huge number
+- Radix prefixes are `0b` `0o` `0x` (QCalc's were shifted by one)
+- Undoing two deletes out of order puts each record back in its place

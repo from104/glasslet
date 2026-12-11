@@ -82,7 +82,7 @@
 
 ## 6. 검증 순서
 
-1. 데스크톱: `cargo test`, `cargo clippy`(경고 0, DEVELOP-ko.md「경고」), 헤드리스 sway 화면.
+1. 데스크톱: `cargo test`, `cargo clippy`(경고 0, DEVELOP.md「경고」), 헤드리스 sway 화면.
 2. 에뮬레이터: 뒤로 가기(팝업·페이지·입력 칸·빈 화면), 다시 들어오기, 다크 전환, 좁은 화면(`wm density 480/450`), 홈→강제 종료 저장, 접근성 켠 채 화면 전환(`uiautomator dump`).
 3. 실기기(A35): 한글 조합(삼성 키보드), 글꼴, TalkBack, 진동, 세로 고정.
 4. agy 감사(`agy -p … --mode plan --add-dir <diff 폴더>`, 명령 권한이 없으니 diff를 파일로 넘김).

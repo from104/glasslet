@@ -1,0 +1,30 @@
+# Glasslet Clock
+
+[한국어](README.md)
+
+A glass analog clock that lives in the tray, part of the [Glasslet Suite](../../README-en.md). First version, in Suite 0.3.0.
+
+## Features
+
+- **The clock.** An analog face with a digital line, the lunar date and clocks for other time zones.
+- **Alarms without a limit.** Days of the week, every n days or weeks, monthly (`15`, `last`, `3rd tue`), yearly, Korean lunar dates (1900–2050, leap months too), and skipping Korean public holidays. Deleted alarms go to a trash with Undo.
+- **Timers and stopwatches**, several at once, with laps.
+- **Ringing.** A ringing window and a system notification, with snooze. Alarms missed while the computer was off or asleep are shown when it comes back.
+- **Memo reminders.** *Remind me* in a Glasslet Memo memo rings here and opens that memo.
+- **Scripts.** [`glasslet-cli clock`](../glasslet-cli/README-en.md#clock) reads and changes the same alarms, timers and stopwatches.
+- Six tints, light or dark, Korean and English. `F1` shows the keys.
+
+Closing the window leaves Clock in the tray, so alarms still ring. Only one Clock runs at a time; starting it again shows the window.
+
+## Not checked yet
+
+Checked on a headless Linux desktop (native Wayland). Not yet: X11 (tray, always on top, the place it reopens at, the ringing window not taking focus), real sound and notifications, autostart, GNOME without a tray, and Windows.
+
+## Build
+
+```sh
+cargo run --profile fast -p glasslet-clock
+cargo build --release -p glasslet-clock    # target/release/glasslet-clock
+```
+
+The logic is in `glasslet-clock-core` and the calendar (lunar dates, holidays, repeat rules) in `glasslet-cal-core`; both have no UI and are unit-tested. The design is [CLOCK-DESIGN.md](../../docs/CLOCK-DESIGN.md) (Korean); its §15 lists where this version differs.

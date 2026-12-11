@@ -1,186 +1,191 @@
 # Changelog
 
-[한국어](CHANGELOG-ko.md)
+[English](CHANGELOG-en.md)
 
-All notable changes to Glasslet are recorded here.
+Glasslet의 주요 변경 사항 기록.
 
-The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/).
+형식은 [Keep a Changelog](https://keepachangelog.com/ko/1.1.0/), 버전은 [유의적 버전](https://semver.org/lang/ko/) 기준.
 
 ## [Unreleased]
 
-### Removed
-- Snap package. The 0.4.0 Snap did not start (its Qt packages carried jammy's harfbuzz and Mesa, which shadowed gnome-42-2204's), and a strict Snap cannot reach the UNIM input method (Korean and voice input). The release, `packaging/build.sh` and the update check no longer have a Snap. Move a 0.4.0 Snap's data as README.md says.
+### 변경
+- 문서 기본 언어를 한국어로 변경. 한·영 두 벌인 문서는 한국어가 기본 이름(`README.md`), 영어가 `-en`(`README-en.md`). 릴리스 노트는 `CHANGELOG.md`에서 추출, deb에 `README-en.md` 추가.
+- `DEVELOP.md`, `CONTRIBUTING.md`의 한국어 문체를 "~다"체로 통일.
+
+### 제거
+- Snap 패키지 제외. 0.4.0 Snap은 실행되지 않았고(Qt 패키지에 딸려 온 jammy의 harfbuzz·Mesa가 gnome-42-2204의 것을 가림), strict Snap은 UNIM 입력기(한글·음성 입력)에 닿을 수 없음. 릴리스, `packaging/build.sh`, 업데이트 확인에서 Snap 삭제. 0.4.0 Snap의 데이터 옮기기는 README-ko.md 참고.
 
 ## [0.4.0] 2026-12-11
 
-Glasslet Day and Glasslet Todo join the Suite. The Suite syncs through Google with one or more accounts, every app keeps an error log, and all five apps run on Android from the desktop code (an APK per app on the release, signed with the Suite's key). There is no macOS package; macOS builds from source.
+Glasslet Day·Glasslet Todo 합류. 구글 계정 하나 또는 여럿으로 Suite 전체 동기화, 모든 앱에 오류 로그, 다섯 앱 모두 데스크톱 코드 그대로 Android 실행(앱마다 Suite 키로 서명한 APK를 릴리스에 첨부). macOS 패키지 없음, macOS는 소스 빌드.
 
-0.3.0 had no GitHub release of its own, so coming from 0.2.1 read its notes in [CHANGELOG.md](CHANGELOG.md) too: Memo and Clock, Calc's new name and folder, and the `glasslet-suite` packages.
+0.3.0은 GitHub 릴리스 없이 지나감. 0.2.1에서 올라오는 경우 [CHANGELOG.md](CHANGELOG.md)의 0.3.0 항목도 참고. Memo·Clock, Calc의 새 이름과 폴더, `glasslet-suite` 패키지가 그쪽 내용.
 
-Checked on a headless Linux desktop, a Windows 11 VM and the Android emulator; Google sign-in on Windows was checked with a real account. Not checked yet: every kind of sync with a real Google account (and with several), Korean typing while clicking from one board memo to another, board memos on Windows, Memo's "Open with" in Flatpak and on Windows, touch on a real phone or tablet, and the Snap's window on a real desktop.
+확인 환경: 헤드리스 Linux 데스크톱, Windows 11 VM, Android 에뮬레이터. Windows 구글 로그인은 실제 계정으로 확인. 미확인: 실제 구글 계정 동기화 전반(계정 여럿 포함), 보드 메모 사이를 클릭으로 오가며 한글 입력, Windows의 보드 메모, Flatpak·Windows의 Memo "연결 프로그램", 실제 폰·태블릿 터치, 실제 데스크톱의 Snap 실행 화면.
 
-### Added
+### 추가
 
-- **Glasslet Day** (`glasslet-day`): a calendar with the views, keys and mouse of Google Calendar
-  - Month, week, 4-day, day and list views. The month reads as a table; on the time grid an event is dragged to move it or stretched to change its length
-  - A side bar as in Google Calendar: Create, a small month that marks days with events, and a checkbox per calendar. A narrow window folds it into a panel and keeps the 1-day and 4-day grids
-  - Repeats with exceptions, quick add, Korean lunar dates, and reminders that ring in Clock
-  - Sync with Google Calendar or CalDAV. Todo's tasks with a due date show in the calendar and can be ticked there
-- **Glasslet Todo** (`glasslet-todo`): a to-do list with the look, keys and mouse of Google Tasks
-  - Lists, subtasks one level deep, sort orders, starred tasks, reminders that ring in Clock, and a trash with Undo. Repeats are set from `glasslet-cli todo` for now; the app shows and rolls them
-  - A wide window shows every ticked list as a column of one board, and tasks are dragged between them. A narrow window shows one list with a side panel
-  - Filters and search work on the lists shown
-  - A two-way mirror of Google Tasks, and Todo's own data synced through Drive
-- Day and Todo open settings, trash and help as dialogs inside the window, and go full screen with F11. The button for the side panel is a panel icon. `glasslet-cli day` and `glasslet-cli todo` drive them from scripts.
-- **Google sync** for the Suite: memos and every app's settings go to Drive's app data folder. Sign-in needs only the browser, since the client is built in, and every app's settings have the same Google block. The page the browser shows after sign-in is a glass card in the app's language, look and motion.
-- **Several Google accounts**: one of them carries Drive sync, and each adds its own calendars to Day and its own lists to the Google Tasks mirror.
-- **Memo shares**
-  - Android: "To memo" in the share sheet and in the menu over selected text makes a new memo; a memo's ⋮ menu shares it to another app
-  - Linux: Memo is in the file manager's "Open with" for `.md` and `.txt` files, and `command | glasslet-memo --new -` makes a memo from a pipe (also into a Memo that is already running)
-  - Windows: Memo is offered in "Open with" for `.md` and `.txt` files
-  - Only text and Markdown in UTF-8 are taken; the file you shared from is never changed
-- **Delete a board** in Memo, from the board's menu or the list. A board that holds memos asks twice; the memos go to the trash with the board, and Undo brings them back. `glasslet-cli memo board list|delete` does it from scripts.
-- **Error log** in every app: errors, sign-in and sync failures and crashes go to `logs/<app>.log` on this PC (`%LOCALAPPDATA%\glasslet\logs`, `~/.local/state/glasslet/logs`), at most 1 MB an app, with tokens, codes and e-mail addresses masked. Settings has "Open the log folder", and shows when the last run ended unexpectedly.
-- **Android**: Calc, Memo, Clock, Day and Todo, built from the desktop code. A window 600 dp or wider (a tablet, an open foldable) gets the desktop layout of Day and Todo.
-- **Snapping**: moving or resizing a Suite window pulls its edges to the screen and to the Suite's other windows, first to a 10 px gap, then flush.
-- Every app says "Made with Slint" where it tells about itself.
-- [docs/PHILOSOPHY.md](docs/PHILOSOPHY.md): what the Suite stands for and the rules every app follows.
+- **Glasslet Day**(`glasslet-day`): 구글 캘린더의 보기·키·마우스를 따르는 달력
+  - 월·주·4일·일·목록 보기. 표처럼 읽히는 월 보기, 시간 격자에서 일정 끌어 옮기기와 늘려서 길이 조절
+  - 구글 캘린더식 옆 막대: 만들기, 일정 있는 날에 점 찍히는 작은 달력, 캘린더별 체크. 좁은 창에서는 옆 패널로 접힘, 1일·4일 격자는 그대로
+  - 예외 있는 반복, 빠른 추가, 음력 날짜, Clock 알림
+  - 구글 캘린더·CalDAV 동기화. 마감일 있는 Todo 할 일을 달력에 표시, 그 자리에서 체크
+- **Glasslet Todo**(`glasslet-todo`): 구글 태스크의 모양·키·마우스를 따르는 할 일 목록
+  - 목록, 한 단계 하위 할 일, 정렬, 별표, Clock 알림, 되돌리기 되는 휴지통. 반복 설정은 아직 `glasslet-cli todo` 전용, 앱은 표시와 다음 날짜 넘기기만
+  - 넓은 창: 체크한 목록을 한 보드에 열로 배치, 열 사이 끌어 옮기기. 좁은 창: 목록 하나와 옆 패널
+  - 필터·검색은 지금 보이는 목록 대상
+  - 구글 태스크 양방향 거울, Todo 자체 데이터는 Drive 동기화
+- Day·Todo 공통: 설정·휴지통·도움말은 창 안 대화상자, F11 전체 화면, 옆 패널 단추는 패널 모양 아이콘. 스크립트용 `glasslet-cli day`, `glasslet-cli todo`.
+- **구글 동기화**: 메모와 모든 앱 설정을 Drive 앱 데이터 폴더에 저장. 내장 클라이언트로 브라우저만 있으면 로그인, 모든 앱 설정에 같은 구글 칸. 로그인 뒤 브라우저 페이지도 앱의 언어·밝기·움직임을 따르는 유리 카드.
+- **구글 계정 여러 개**: 그중 하나가 Drive 동기화 담당. 계정마다 자기 캘린더는 Day에, 자기 목록은 구글 태스크 거울에 추가.
+- **Memo 공유**
+  - Android: 공유 시트와 글 선택 메뉴의 "메모로"로 새 메모 생성. 메모 ⋮ 메뉴에서 다른 앱으로 보내기
+  - Linux: 파일 관리자 "다른 앱으로 열기"로 `.md`·`.txt` 열기, `명령 | glasslet-memo --new -`로 파이프 입력을 새 메모로(이미 켜진 Memo에도 전달)
+  - Windows: `.md`·`.txt` 파일의 "연결 프로그램" 목록에 Memo 등록
+  - UTF-8 글과 마크다운만 수용. 공유한 원본 파일은 그대로
+- Memo **보드 지우기**: 보드 메뉴나 목록에서 삭제. 메모가 든 보드는 두 번 확인, 메모는 보드와 함께 휴지통으로 가고 되돌리기 가능. 스크립트용 `glasslet-cli memo board list|delete`.
+- 모든 앱에 **오류 로그**: 오류, 로그인·동기화 실패, 비정상 종료를 이 PC의 `logs/<앱>.log`(`%LOCALAPPDATA%\glasslet\logs`, `~/.local/state/glasslet/logs`)에 기록. 앱마다 최대 1 MB, 토큰·인증 코드·이메일 주소는 가림. 설정에 "로그 폴더 열기", 지난 실행이 비정상 종료했으면 알림.
+- **Android**: Calc, Memo, Clock, Day, Todo를 데스크톱 코드로 빌드. 600 dp 이상 넓은 창(태블릿, 펼친 폴더블)에서 Day·Todo는 데스크톱 배치.
+- **창 붙이기**: Suite 창을 옮기거나 크기를 바꾸면 가장자리가 화면 끝과 다른 Suite 창에 끌림. 10 px 틈에서 한 번 멈추고 더 밀면 맞붙음.
+- 모든 앱 정보 화면에 "Made with Slint" 표시.
+- [docs/PHILOSOPHY.md](docs/PHILOSOPHY.md): Suite가 지키는 것과 모든 앱의 공통 규칙.
 
-### Changed
+### 변경
 
-- Memo boards: a board's memos are now frames inside the board window, so a board is one window in the taskbar and in Alt+Tab. A click anywhere on a memo, its top band too, brings it forward.
-- Only Todo asks Google for Tasks. Calc, Memo and Clock ask only for Drive's app data folder, so their sign-in asks for less.
-- Linux runs on Slint's Qt backend; Windows stays on winit.
-- Title buttons are in the usual order: minimize, full screen, close.
-- License: the apps use Slint under its Royalty-free License 2.0 (see the README).
-- Android Calc is signed with the Suite's release key like the other apps. A Calc installed from an earlier test build has to be uninstalled first, which drops its history.
-- The release has no macOS dmg any more.
-- Calc's result font is now Glasslet LCD, made from DSEG (SIL Open Font License 1.1) to the same size and spacing. Digital-7 Mono, free only for personal use, is gone. The digits are placed from the new font's metrics, so they sit at the same height as before.
-- Every package and APK ships THIRD-PARTY-LICENSES.txt with the notices of the fonts, icons, data and Rust crates the apps carry ([docs/LICENSES.md](docs/LICENSES.md)). Calc's About page links to it.
+- Calc 결과 글꼴을 Glasslet LCD로 교체. DSEG(SIL Open Font License 1.1)를 바탕으로 같은 크기·간격에 맞춰 제작. 개인용으로만 무료이던 Digital-7 Mono 제거. 숫자 세로 위치는 새 글꼴 메트릭으로 계산해 이전과 같은 높이.
+- 모든 패키지와 APK에 THIRD-PARTY-LICENSES.txt 포함. 앱에 든 글꼴, 아이콘, 데이터, Rust 크레이트의 고지문([docs/LICENSES.md](docs/LICENSES.md)). Calc 정보 화면에서 열람 가능.
+- Memo 보드: 보드의 메모를 보드 창 안의 틀로 그림. 보드 하나가 작업 표시줄과 Alt+Tab에서 창 하나. 메모 위쪽 띠를 포함해 어디를 눌러도 그 메모가 앞으로.
+- 구글 태스크 권한은 Todo만 요청. Calc, Memo, Clock은 Drive 앱 데이터 폴더만 요청해 로그인 때 묻는 항목 감소.
+- Linux는 Slint Qt 백엔드로 실행. Windows는 winit 유지.
+- 제목 단추 순서를 흔한 배치로: 최소화, 전체 화면, 닫기.
+- 라이선스: Slint를 Royalty-free License 2.0으로 사용(README 참고).
+- Android Calc도 다른 앱처럼 Suite 릴리스 키로 서명. 예전 시험 빌드로 깐 Calc는 먼저 지워야 하고 기록도 함께 삭제.
+- 릴리스에서 macOS dmg 제외.
 
-### Fixed
+### 수정
 
-- Windows: Google sign-in, Calc's exchange rates and the update check reach their servers again. The system TLS had been told to trust only a bundled root list, and Windows refused every host ("unable to find any user-specified roots").
-- Windows: installing an MSI of the same version now replaces the installed one; before, both stayed and the old programs kept running.
-- Flatpak: Google sign-in keeps its token (the Secret Service is allowed and `secret-tool` is in the bundle).
-- Every Suite package (deb, rpm, Flatpak, Snap, MSI) now holds Day and Todo; before, they were left out.
-- Memos brought back at start take their keys (Ctrl+N, Ctrl+E…) without a click first, also those on a board.
-- Linux: a click commits the Korean syllable being composed before it lands, and a frameless window resizes from its border.
-- Windows: signs no longer show as boxes, and links open in the default browser.
-- Android: signs and Hangul no longer turn into boxes after an app is closed with Back and opened again, and reopening no longer takes about 30 MB more memory each time.
-- A settings label keeps its line beside a long value.
-- A window last placed on a screen that is gone comes back on the nearest one, and Memo, Day, Todo and Clock start when OpenGL fails.
+- Windows: 구글 로그인, Calc 환율, 업데이트 확인의 서버 연결 복구. 시스템 TLS가 번들 루트 목록만 믿도록 설정돼 Windows가 모든 호스트를 거부하던 문제("unable to find any user-specified roots").
+- Windows: 같은 버전 MSI 설치 시 기존 설치를 교체. 전에는 둘 다 남고 옛 프로그램이 계속 실행.
+- Flatpak: 구글 로그인 토큰 유지(Secret Service 허용, `secret-tool` 포함).
+- 모든 Suite 패키지(deb, rpm, Flatpak, Snap, MSI)에 빠져 있던 Day·Todo 포함.
+- 시작할 때 다시 뜬 메모가 클릭 전에는 키(Ctrl+N, Ctrl+E 등)를 받지 않던 문제. 보드 위 메모도 마찬가지.
+- Linux: 클릭 시 조합 중인 한글을 먼저 확정한 뒤 클릭 처리. 테두리 없는 창도 가장자리 끌어 크기 조절.
+- Windows: 기호가 네모로 나오던 문제, 링크를 기본 브라우저로 열기.
+- Android: 뒤로 가기로 닫았다 다시 연 앱에서 기호와 한글이 네모로 바뀌던 문제, 다시 열 때마다 메모리가 30 MB쯤 늘던 문제.
+- 설정 이름표가 긴 값 옆에서 줄바꿈되던 문제.
+- 마지막 위치의 화면이 사라진 창은 가장 가까운 화면으로 복귀. OpenGL이 안 돼도 Memo, Day, Todo, Clock 실행.
 
 ## [0.3.0] 2026-12-02
 
-The first Glasslet Suite release. Glasslet becomes **Glasslet Calc**, and **Glasslet Memo** and **Glasslet Clock** join it as first versions. Every package holds the whole Suite (Calc, Memo, Clock and `glasslet-cli`), and Clock looks for a new release once a day.
+Glasslet Suite 첫 릴리스. Glasslet은 **Glasslet Calc**로 이름 변경, **Glasslet Memo**와 **Glasslet Clock** 첫 버전 합류. 모든 패키지에 Suite 전체(Calc, Memo, Clock, `glasslet-cli`) 포함, Clock이 하루 한 번 새 릴리스 확인.
 
-Checked on a headless Linux desktop. Not checked yet: Clock on X11 (tray, always on top, the ringing window), real sounds and notifications, the apps following a live change of GNOME's light/dark or reduced-motion setting, and Memo and Clock on Windows.
+확인 환경: 헤드리스 Linux 데스크톱. 미확인: X11의 Clock(트레이, 항상 위, 울림 창), 실제 소리와 알림, 켜 둔 채 GNOME 라이트/다크·동작 줄이기 설정을 바꿀 때 앱의 반응, Windows의 Memo와 Clock.
 
-### Added
+### 추가
 
-- **Glasslet Memo** (`glasslet-memo`): glass sticky notes on the desktop, each one a plain `.md` file
-  - Live view: a memo shows rendered md and you edit it in place, line by line; `Ctrl+E` shows the source. Headings, lists, checkboxes, quotes, code, links and tables are drawn as glass; *Insert table* in the right-press menu, and `Enter` at a table row's end adds a row
-  - Select rendered text across lines; the source's left margin selects whole lines
-  - The list: every memo, newest first, with a search that finds part of the text, Hangul initials (`ㄱㅎ` finds `기현`) and small typos; pick several and open or delete them together
-  - Boards: a board is a sub-folder shown as a small desktop, and its memos are real memo windows kept inside it. Several boards open at once, each in its own window, with its own tint, opacity and always on top. Drag a memo onto a board's anchor to put it in, or out to the desktop; hidden memos are one button away; board menus open in their own window over the board's memos
-  - A trash with Undo, a tray icon (closing every window leaves Memo there), autostart, and safe with other editors: Memo never rewrites a file it did not change
-  - *Remind me* in a memo's `…` menu: the reminder rings in Glasslet Clock, which opens the memo
-- **Glasslet Clock** (`glasslet-clock`): a glass analog clock in the tray
-  - Alarms without a limit: days of the week, every n days or weeks, monthly, yearly, Korean lunar dates (1900–2050), and skipping public holidays
-  - Several timers and stopwatches at once, with laps
-  - A ringing window and system notifications; alarms missed while the computer was off or asleep are shown when it comes back
-  - A trash for alarms with Undo, Korean and English
-- **`glasslet-cli clock`**: the time in several zones, lunar dates and holidays, alarms, timers, stopwatches and one-off reminders from scripts
-- **Updates**: Clock looks for a new release once a day (settings: *Look for updates every day*, *Look for updates now*). After a yes the MSI updates in place (Calc and Memo close and open again), and the deb and rpm too (Linux asks for the password; Clock starts again, Calc and Memo take the new version when opened again); the Flatpak and Snap show the file and the command to install it. A no is not asked again for that version. The download is checked against the release's `SHA256SUMS`
-- **Light look** for every app: follow the desktop's light or dark, or set light or dark for each app (`Alt+D`, or the settings page)
-- **Motion**: every change of state animates, short and smooth, with timings shared by all apps. When the desktop asks for reduced motion, moves and slides stop and only fades are left
-- **Keyboard**: `Tab` reaches every button and shows a focus ring; `Esc` and `F1` work in every window; every menu shows its keys; right-press menus; Calc's Back has a history; scroll bars
-- Icons for Memo and Clock (and for the planned Day and Todo) in the Suite's tints
+- **Glasslet Memo** (`glasslet-memo`): 바탕화면의 유리 스티커 메모. 메모 하나가 평범한 `.md` 파일 하나
+  - 라이브 보기: 렌더링된 md를 보면서 그 자리에서 한 줄씩 편집. `Ctrl+E`로 소스 보기. 제목, 목록, 체크박스, 인용, 코드, 링크, 표를 유리로 표현. 오른쪽 누름 메뉴에 *표 넣기*, 표 줄 끝에서 `Enter`로 줄 추가
+  - 렌더링된 글의 여러 줄 선택, 소스 왼쪽 여백 클릭으로 줄 전체 선택
+  - 목록: 모든 메모를 최신순으로 표시, 본문 일부·초성(`ㄱㅎ`로 `기현`)·작은 오타까지 검색. 여러 개를 골라 한꺼번에 열기·지우기
+  - 보드: 작은 바탕화면처럼 보이는 하위 폴더, 그 안의 메모는 보드 안에 머무는 진짜 메모 창. 보드 여러 개를 각자 창으로 동시에 열기, 보드마다 틴트·불투명도·항상 위 따로. 메모를 보드 앵커에 끌어다 놓으면 보드로, 밖으로 끌면 바탕화면으로. 숨긴 메모를 버튼 하나로 다시 표시. 보드 메뉴는 보드 메모들 위에 자기 창으로
+  - 되돌리기 되는 휴지통, 트레이 아이콘(창을 다 닫아도 Memo는 트레이에 남음), 자동 시작. 다른 편집기와 함께 써도 안전: 자기가 바꾸지 않은 파일은 다시 쓰지 않음
+  - 메모 `…` 메뉴에 *알림 설정*: Glasslet Clock에서 울리고 Clock이 그 메모를 열어 줌
+- **Glasslet Clock** (`glasslet-clock`): 트레이에 상주하는 유리 아날로그 시계
+  - 개수 제한 없는 알람: 요일, n일·n주마다, 매월, 매년, 음력 날짜(1900~2050), 공휴일 건너뛰기
+  - 타이머·스톱워치 여러 개 동시 실행, 랩 기록
+  - 울림 창과 시스템 알림. 컴퓨터가 꺼져 있거나 잠든 동안 놓친 알람은 복귀 후 표시
+  - 되돌리기 되는 알람 휴지통, 한국어·영어
+- **`glasslet-cli clock`**: 여러 시간대 현재 시각, 음력 날짜와 공휴일, 알람, 타이머, 스톱워치, 한 번 울리는 알림을 스크립트에서 제어
+- **업데이트**: Clock이 하루 한 번 새 릴리스 확인(설정: *매일 업데이트 확인*, *지금 업데이트 확인*). '예'를 누르면 MSI는 그 자리에서 업데이트(Calc·Memo는 닫혔다 다시 열림). deb·rpm도 업데이트(Linux는 비밀번호 확인, Clock은 재시작, Calc·Memo는 다음 실행 때 새 버전). Flatpak·Snap은 받을 파일과 설치 명령 안내. '아니요'를 고른 버전은 다시 묻지 않음. 받은 파일은 릴리스의 `SHA256SUMS`로 검증
+- 모든 앱에 **라이트 룩**: 바탕화면 라이트/다크를 따르거나 앱마다 라이트·다크 고정(`Alt+D` 또는 설정 페이지)
+- **움직임**: 상태가 바뀔 때마다 짧고 부드러운 전환, 시간 값은 모든 앱 공통. 바탕화면이 동작 줄이기를 원하면 이동·미끄러짐을 멈추고 페이드만 유지
+- **키보드**: `Tab`으로 모든 버튼에 접근, 포커스 테두리 표시. 모든 창에서 `Esc`·`F1` 동작. 모든 메뉴에 단축키 표시. 오른쪽 누름 메뉴, Calc 뒤로 가기 기록, 스크롤 바 추가
+- Memo·Clock 아이콘(앞으로 나올 Day·Todo 것 포함), Suite 틴트 적용
 
-### Changed
-- Glasslet is now **Glasslet Calc**, the first app of the Glasslet Suite: the command is `glasslet-calc` and the app id `io.github.from104.glasslet.calc` (`/usr/bin/glasslet` stays as a link for one release). A taskbar pin made for the old id may need to be made again.
-- Packages: one Suite package per format, only on the GitHub release (no stores): deb and rpm `glasslet-suite` (replacing `glasslet`), Flatpak `io.github.from104.glasslet` and Snap `glasslet` (the 0.2 names, so they install over 0.2 and keep its settings), and a Windows MSI that replaces 0.2's. AppImage and the Windows setup.exe are gone. The packages are not signed: Windows warns about an unknown publisher the first time.
-- Settings, history and rates now live in `calc/` inside the config folder (`~/.config/glasslet/calc/`, `%APPDATA%\glasslet\calc\`). The first start copies the 0.2 files there and leaves the originals, so 0.2 still opens them.
-- Inside, the window's parts (title bar, menus, glass bar, dialogs, toasts) and the platform code moved into the shared crates `glasslet-ui` and `glasslet-shell`. Nothing looks or works differently.
-- Calc and Memo share six tints: autumn, forest, azalea, amethyst, ocean and grey. A saved older tint moves to the nearest of the six; the high-contrast tint is gone.
-- No three-key chords: Calc's converted number is copied and pasted with `Alt+C`, `Alt+V` and `Alt+Insert`, the base mark's place moves with `Ctrl+\`, and `Ctrl+PgUp`/`Ctrl+PgDn` change the mode; Memo's checkbox is `Ctrl+L`.
-- A press on the title bar closes every pop-up, and `Esc` closes a pop-up before it ends an edit or a search. Only Clear and Reset have a red Yes.
-- Toasts say what was done and move out of the way; buttons are at least 28 px and have tooltips.
-- Calc: clearing the history can be undone, an unsent formula is kept, dates follow the language, and its title and SHIFT/LOCK are translated. The glass's opacity is at least 50 %.
-- Super is no longer taken for Alt.
+### 변경
 
-### Fixed
+- Glasslet을 **Glasslet Calc**로 이름 변경, Glasslet Suite의 첫 앱. 명령은 `glasslet-calc`, 앱 ID는 `io.github.from104.glasslet.calc`(`/usr/bin/glasslet`은 한 릴리스 동안 링크로 유지). 옛 ID로 만든 작업표시줄 고정은 다시 만들어야 할 수 있음.
+- 패키지: 형식마다 Suite 패키지 하나, GitHub 릴리스에만 게시(스토어 없음). deb·rpm은 `glasslet-suite`(`glasslet` 대체), Flatpak은 `io.github.from104.glasslet`, Snap은 `glasslet`(0.2와 같은 이름이라 0.2 위에 설치, 설정 유지), Windows는 0.2를 대체하는 MSI. AppImage와 Windows setup.exe 폐지. 서명 없는 패키지라 Windows에서 처음에 '알 수 없는 게시자' 경고.
+- 설정·기록·환율 위치를 설정 폴더 안 `calc/`로 이동(`~/.config/glasslet/calc/`, `%APPDATA%\glasslet\calc\`). 첫 실행 때 0.2 파일을 복사하고 원본은 그대로 둬 0.2도 계속 사용 가능.
+- 내부: 창 부품(타이틀 바, 메뉴, 유리 바, 대화상자, 토스트)과 플랫폼 코드를 공용 crate `glasslet-ui`, `glasslet-shell`로 이동. 겉모습과 동작은 그대로.
+- Calc·Memo 공통 틴트 여섯 가지: 가을, 숲, 진달래, 자수정, 바다, 회색. 저장된 옛 틴트는 여섯 중 가장 가까운 것으로 변환, 고대비 틴트 폐지.
+- 세 키 조합 폐지: Calc 변환 숫자 복사·붙여넣기는 `Alt+C`, `Alt+V`, `Alt+Insert`, 진법 표시 위치는 `Ctrl+\`, 모드 전환은 `Ctrl+PgUp`/`Ctrl+PgDn`. Memo 체크박스는 `Ctrl+L`.
+- 타이틀 바를 누르면 열린 팝업 전부 닫기, `Esc`는 편집·검색 종료보다 팝업 닫기가 먼저. 빨간 '예'는 지우기와 초기화에만.
+- 토스트는 한 일을 알리고 방해되지 않게 비켜남. 버튼은 28 px 이상, 툴팁 포함.
+- Calc: 기록 지우기 되돌리기, 보내지 않은 수식 유지, 언어를 따르는 날짜, 제목과 SHIFT/LOCK 번역. 유리 불투명도 50 % 이상.
+- Super 키를 Alt로 받던 동작 제거.
 
-- The desktop's sticky Ctrl and Alt now reach every app (the apps have no sticky keys of their own).
-- Linux (XIM): Korean being composed shows in the line, also after the first word, and Enter, Tab, the arrows and other keys typed right after 한글 reach the app.
-- Windows with UNIM: letters that are not 한글 reach the app; they were dropped, and typing stopped.
+### 수정
+
+- 바탕화면 고정 키(sticky) Ctrl·Alt가 모든 앱에 전달(앱 자체 고정 키는 없음).
+- Linux(XIM): 조합 중인 한글이 첫 낱말 뒤에도 줄 안에 표시, 한글 바로 뒤에 친 Enter·Tab·화살표 등의 키가 앱에 전달.
+- Windows UNIM: 한글이 아닌 글자가 사라지고 입력이 멈추던 문제.
 
 ## [0.2.2] 2026-11-29
 
-### Changed
+### 변경
 
-- Window size limits as QCalc: at least 400 × 604, at most half the screen's width and two thirds of its height (portrait: two thirds × one third)
-- History: a record's ⋮ and memo buttons show only while the pointer is on it
+- QCalc와 같은 창 크기 제한: 최소 400 × 604, 최대 화면 너비의 1/2 × 높이의 2/3(세로 화면은 2/3 × 1/3)
+- 기록: ⋮와 메모 버튼은 마우스를 올린 기록에만 표시
 
-### Fixed
+### 수정
 
-- Windows: the system language was never detected (it sets no `LANG`), so it always started in English; now it reads the user locale
-- Windows: history times were in UTC; now local time
-- Windows: ⌫, ⇧, ⇪, ✕ and the favourite stars were missing (the fonts lack them); they are drawn now
-- Linux (XWayland): resizing the window no longer flickers; the window manager now waits for each new frame (X11 frame sync added to a vendored winit)
-- The window comes back at the size and place it had when the app closed; they are also kept every two seconds when they change, so a crash or logout loses little (place: not on native Wayland)
-- Windows: the narrow ↔ wide transition plays while the window's edge is dragged (a 16 ms tick keeps animations running inside Windows' size loop)
+- Windows: 시스템 언어를 못 읽어(Windows에는 `LANG` 없음) 늘 영어로 시작하던 문제, 사용자 로케일을 읽도록
+- Windows: 기록 시간이 UTC로 나오던 문제, 로컬 시간으로
+- Windows: ⌫, ⇧, ⇪, ✕, 즐겨찾기 별이 안 보이던 문제(글꼴에 없음), 직접 그려서 표시
+- Linux(XWayland): 창 크기 조절 중 깜빡임. 창 관리자가 새 프레임을 기다리도록 처리(vendor winit에 X11 프레임 동기화 추가)
+- 앱을 닫을 때의 창 크기·위치로 다시 열기. 바뀌면 2초마다 저장해 강제 종료·로그아웃에도 거의 유지(위치는 네이티브 Wayland 제외)
+- Windows: 창 끝을 끄는 동안에도 좁은 ↔ 넓은 창 전환 효과 표시(Windows 크기 조절 중 16ms마다 애니메이션 진행)
 
 ## [0.2.1] 2026-11-28
 
-### Changed
+### 변경
 
-- The icon is QCalc's four keys (+, M², $, C) on tinted glass
-- ≡ sits at the far left of the title bar and opens a window menu: Minimize and Close window first, then modes, pages, tips, help and about, one line each
-- Tint and opacity moved into a small bar under one title-bar button; the tint list opens under it as a submenu
-- Always on top is a pin next to Minimize, in the tint colour while on; it no longer shows a toast
+- 아이콘: QCalc의 키 네 개(+, M², $, C)를 유리판 위에 올린 모양
+- ≡를 타이틀 바 맨 왼쪽으로 옮겨 창 메뉴로: 최소화와 창 닫기가 맨 위, 그 아래 모드·화면·팁·도움말·정보, 항목마다 한 줄
+- 테마와 투명도를 타이틀 바 버튼 하나 아래 작은 바로 이동. 테마 목록은 그 아래 하위 메뉴
+- 항상 위는 최소화 옆의 핀, 켜면 테마 색. 토스트 없음
 
-### Added
+### 추가
 
-- Drag any empty part of the window, or the title bar, to move it; the cursor is a closed hand while dragging
+- 창의 빈 곳이나 타이틀 바를 끌어 창 이동. 끄는 동안 주먹 모양 커서
 
-### Fixed
+### 수정
 
-- The short tips failed to load from a Windows checkout (CRLF line ends)
+- Windows에서 받은 소스로는 짧은 팁을 읽지 못하던 문제(CRLF 줄 끝)
 
 ## [0.2.0] 2026-11-27
 
-Everything of QCalc 0.13.7, rebuilt in Rust and Slint.
+QCalc 0.13.7의 모든 기능을 Rust와 Slint로 다시 구현.
 
-### Added
+### 추가
 
-- Packages: deb, rpm, AppImage, Flatpak, Snap, Windows MSI and setup.exe, macOS dmg, built by `packaging/build.sh` and the release workflow; the app icon
-- Five calculators: calculator, unit (16 categories, 175 units), currency (340 currencies; Frankfurter with fawazahmed0 and jsDelivr as fallbacks; built-in rates offline), radix (bases 2/8/10/16, word sizes, bit operations) and formula (own parser, 26 functions, `@` and `$`)
-- QCalc's shift layer (`'` once, twice to lock), constants, memory (MS MR MC M+ M− M× M÷) and quick keys (×10, +5 …)
-- History of 100 calculations with local time, memo, search with marked matches, a record menu (copy memo, result, number, time, formula; load into a field; delete with Undo), CSV export and import
-- Result fields as QCalc's: the last calculation above the number, the pending operator icon, a memory chip that shows the memory for 3 s, a copy and paste menu on each field, Ctrl(+Shift)+C/V and Insert keys
-- Keys: long press runs the other layer, a tooltip shows what ran, hover tooltips show shortcuts, keys that are off say so
-- Toasts for done, error and warning with Undo; yes/no dialogs before clearing, importing or resetting
-- Settings: tint, number format (grouping, 3 or 4 digits, decimal places) per mode or shared, shift labels on keys, start at 0, screen transitions, language, always on top, export, import, reset
-- Short tips at start (QCalc's 15 tips), F1 help, F2 about, F3 settings, F4 history, F5 tips, Esc closes the page
-- Frameless translucent window with its own title bar, 13 tints (Glasslet's 4 and QCalc's 9 themes as glass) and an opacity slider
-- Narrow and wide (660 px and up) layouts, QCalc's screen transitions, fades on menus, dialogs, tooltips and toasts
-- Korean and English; unit and currency names in ten languages
-- Screen reader names on every control, and the completed result announced through a live region
-- Reads and writes QCalc's settings JSON and history CSV
+- 패키지: deb, rpm, AppImage, Flatpak, Snap, Windows MSI와 setup.exe, macOS dmg(`packaging/build.sh`와 릴리스 워크플로), 앱 아이콘
+- 다섯 가지 계산기: 계산, 단위(16개 분류, 175개 단위), 환율(340개 통화; Frankfurter, 실패 시 fawazahmed0과 jsDelivr; 오프라인은 내장 환율), 진법(2·8·10·16진수, 워드 크기, 비트 연산), 수식(자체 파서, 함수 26개, `@`와 `$`)
+- QCalc 시프트 층(`'` 한 번, 두 번 누르면 잠금), 상수, 메모리(MS MR MC M+ M− M× M÷), 빠른 키(×10, +5 …)
+- 계산 기록 100개: 로컬 시간, 메모, 검색과 일치 부분 강조, 기록 메뉴(메모·결과·숫자·시간·수식 복사, 칸에 불러오기, 실행취소 되는 삭제), CSV 내보내기·가져오기
+- QCalc와 같은 결과 칸: 숫자 위 직전 계산, 대기 중인 연산자 아이콘, 메모리를 3초 보여 주는 메모리 칩, 칸마다 복사·붙여넣기 메뉴, Ctrl(+Shift)+C/V와 Insert 키
+- 키: 길게 누르면 반대 층 실행, 실행한 기능 툴팁, 마우스를 올리면 단축키 툴팁, 못 쓰는 키 알림
+- 완료·오류·실행취소 포함 경고 토스트. 기록 삭제·가져오기·초기화 전 예/아니오 확인
+- 설정: 색조, 숫자 형식(자릿수 묶기, 3·4자리, 소수 자릿수)을 모드별 또는 공통으로, 키 위 시프트 표시, 0에서 시작, 화면 전환, 언어, 항상 위, 내보내기, 가져오기, 초기화
+- 시작 시 짧은 팁(QCalc 팁 15개), F1 도움말, F2 정보, F3 설정, F4 기록, F5 팁, Esc로 화면 닫기
+- 자체 타이틀바를 가진 테두리 없는 반투명 창, 색조 13가지(Glasslet 4가지와 유리로 옮긴 QCalc 테마 9가지), 투명도 슬라이더
+- 좁은 화면과 넓은 화면(660px 이상), QCalc 화면 전환, 메뉴·대화상자·툴팁·토스트 페이드
+- 한국어·영어. 단위·통화 이름은 10개 언어
+- 모든 컨트롤에 화면 낭독기용 이름, 계산이 끝나면 라이브 리전으로 결과 알림
+- QCalc 설정 JSON과 기록 CSV 읽기·쓰기
 
-### Changed (from QCalc)
+### 변경 (QCalc와 다른 점)
 
-- Esc closes the page as in QCalc and does not clear; Delete clears
-- Key labels grow with the keys
-- The main number is in the tint colour and the converted number in white
-- Wayland sessions run through XWayland so that always on top works (`GLASSLET_WAYLAND=1` for native Wayland)
+- Esc는 QCalc처럼 화면만 닫고 계산은 유지. 지우기는 Delete
+- 키 크기를 따라 커지는 키 글자
+- 주 숫자는 테마 색, 보조 숫자는 흰색
+- Wayland 세션에서는 항상 위를 위해 XWayland로 실행(`GLASSLET_WAYLAND=1`이면 네이티브 Wayland)
 
-### Fixed (QCalc bugs not carried over)
+### 수정 (옮겨 오지 않은 QCalc 버그)
 
-- `5 × %` no longer deletes an unrelated history record
-- Odd roots of negative numbers (`-8 ⁿ√ 3`) give −2 instead of NaN
-- `tan 90°` reports "Result is undefined" instead of a huge number
-- Radix prefixes are `0b` `0o` `0x` (QCalc's were shifted by one)
-- Undoing two deletes out of order puts each record back in its place
+- `5 × %`가 상관없는 기록을 지우던 문제
+- 음수의 홀수 제곱근(`-8 ⁿ√ 3`)이 NaN이던 문제, −2로
+- `tan 90°`가 아주 큰 수를 내던 문제, "결과가 정의되지 않음" 알림으로
+- 진법 접두사가 한 칸씩 밀려 있던 문제(QCalc), `0b` `0o` `0x`로
+- 삭제 두 개를 순서와 다르게 되돌릴 때 기록이 제자리로 돌아가지 않던 문제

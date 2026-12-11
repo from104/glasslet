@@ -1,222 +1,221 @@
-# Glasslet development guide
+# Glasslet 개발 가이드
 
-[한국어](DEVELOP-ko.md)
+[English](DEVELOP-en.md)
 
-## Tech stack
+## 기술 스택
 
-### Core
-- **Rust** 2024 edition, Rust 1.88 or newer
-- **Slint 1.19**: the interface, with the winit backend. The FemtoVG (OpenGL) renderer comes first, because it gives the frameless window real see-through alpha. The software renderer is the fallback.
+### 코어
+- **Rust** 2024 에디션, Rust 1.88 이상
+- **Slint 1.19**: 화면. winit 백엔드. 테두리 없는 창을 정말로 비쳐 보이게(알파) 하려고 FemtoVG(OpenGL) 렌더러를 먼저 쓰고, 안 되면 소프트웨어 렌더러로 돌아간다.
 
-### Main crates
-| Crate | Why |
+### 주요 크레이트
+| 크레이트 | 쓰는 곳 |
 |---|---|
-| `bigdecimal` | 64-digit decimals for every number |
-| `arboard` | the clipboard (Wayland data-control and X11) |
-| `ureq` + `native-tls` | exchange rates over HTTPS with the system's TLS (smaller than rustls) |
-| `x11rb`, `raw-window-handle` | the KDE blur hint on X11 |
-| `libc` | local time for history timestamps (Unix) |
+| `bigdecimal` | 모든 숫자를 64자리 십진수로 |
+| `arboard` | 클립보드 (Wayland data-control, X11) |
+| `ureq` + `native-tls` | 환율을 HTTPS로 받기, 시스템 TLS 사용 (rustls보다 작음) |
+| `x11rb`, `raw-window-handle` | X11에서 KDE 흐림 요청 |
+| `libc` | 기록 시간을 로컬 시간으로 (Unix) |
 
-There is no web engine, no JavaScript and no async runtime. The rate fetch runs on a plain thread.
+웹 엔진, 자바스크립트, 비동기 런타임은 없다. 환율 받기는 보통 스레드에서 돈다.
 
-## Getting started
+## 시작하기
 
 ```sh
-cargo run -p glasslet-calc                 # debug build (name the app: -p glasslet-memo, -p glasslet-cli)
-cargo run --profile fast -p glasslet-calc  # optimized, rebuilds in seconds (target/fast/)
-cargo test             # engine, key map, i18n and formatting tests
+cargo run -p glasslet-calc                 # 디버그 빌드 (앱 이름 지정: -p glasslet-memo, -p glasslet-cli)
+cargo run --profile fast -p glasslet-calc  # 최적화, 몇 초 만에 다시 빌드 (target/fast/)
+cargo test             # 엔진, 키 배치, 번역, 숫자 형식 테스트
 cargo clippy --all-targets
-cargo build --release  # every app in target/release/ (glasslet-calc, glasslet-memo, glasslet-cli)
+cargo build --release  # 모든 앱, target/release/ (glasslet-calc, glasslet-memo, glasslet-cli)
 ```
 
-On Linux you need fontconfig, freetype, xkbcommon and OpenGL headers (`libfontconfig-dev libfreetype-dev libxkbcommon-dev libgl-dev` on Debian/Ubuntu).
+Linux에서는 fontconfig, freetype, xkbcommon, OpenGL 개발 헤더가 필요해요(Debian/Ubuntu: `libfontconfig-dev libfreetype-dev libxkbcommon-dev libgl-dev`).
 
-### Environment variables
-| Variable | Effect |
+### 환경 변수
+| 변수 | 효과 |
 |---|---|
-| `GLASSLET_CONFIG_DIR` | the Suite's config root (default `~/.config/glasslet`); Calc saves settings, history and rates in `calc/` inside it |
-| `GLASSLET_WAYLAND=1` | run natively on Wayland instead of through XWayland |
-| `GLASSLET_DEBUG_KEYS=1` | print every key text the app receives |
-| `SLINT_BACKEND` | force a Slint backend, e.g. `winit-software` |
+| `GLASSLET_CONFIG_DIR` | 스위트의 설정 루트 (기본 `~/.config/glasslet`). Calc는 그 안의 `calc/`에 설정, 기록, 환율을 저장 |
+| `GLASSLET_WAYLAND=1` | XWayland 대신 Wayland로 바로 실행 |
+| `GLASSLET_DEBUG_KEYS=1` | 앱이 받는 키 글자를 모두 출력 |
+| `SLINT_BACKEND` | Slint 백엔드 강제 지정, 예: `winit-software` |
 
-## Project structure
+## 프로젝트 구조
 
 ```
 crates/
-  glasslet-calc-core/       the engine: no UI dependency, unit-tested
-    src/lib.rs              Calculator: typing, operators, memory, history records
-    src/keys.rs             keypads as data tables (per mode, base and shift layer) and key ids
-    src/formula.rs          the formula parser and evaluator (no mathjs)
-    src/math.rs             transcendental functions on 64-digit decimals
-    src/radix.rs            bases, word sizes, bit operations
-    src/units/              unit table (generated from QCalc) and conversion
-    src/currency/           currency table, built-in rates, rate merging
-    src/format.rs           number format and Prefs (QCalc settings JSON + "glasslet" extras)
-    src/history.rs          history CSV (QCalc columns + expression)
-    src/i18n/               strings.tsv (interface), names.tsv (units, currencies), t()/tf()
-    tests/shift_layer.rs    keyboard and shift-layer tests
-  glasslet-calc/            Glasslet Calc, the app (binary glasslet-calc)
-    src/main.rs             glue: key ids → engine, engine state → view, files, clipboard,
-                            toasts, menus
-    ui/app.slint            AppWindow and CalcFace (result fields, keypad, the calculator's overlays)
-    ui/parts.slint          Txt (the calculator's words), structs, GlassKey
-    ui/history.slint        the history page
-    ui/fonts/               Glasslet LCD (the result digits; DSEG, OFL 1.1, tools/fonts/make-lcd.py)
-    docs/                   help and tips (ko, en), compiled in
-  glasslet-cli/             the Suite's command line (binary glasslet-cli, no UI dependency)
-    src/main.rs             a subcommand per app, global options (`--json`, `--config-dir`), exit codes
-    src/cli.rs              shared option parsing, stdin, JSON output, the UTF-8 console on Windows
-    src/calc.rs             the `calc` subcommand (formulas, units, currency, radix, history, memory)
-    src/clock.rs            the `clock` subcommand (time, lunar dates, alarms, timers, stopwatches, reminders)
-    tests/cli.rs            CLI integration tests
-  glasslet-memo-core/       Memo's logic, no UI: md files in folders, boards, search, trash
-    src/store.rs            the data folder (boards are folders, memos are .md files)
-    src/board.rs            a board's card layout (.glasslet/board.json)
-    src/md.rs               rendered md, line by line
-    src/search.rs           part of the text, Hangul initials, small typos
-    src/prefs.rs            settings and window places (memo/settings.json)
-  glasslet-memo/            Glasslet Memo, the app (binary glasslet-memo)
-    src/main.rs             glue: windows, list, boards, trash, tray, keys
-    ui/                     memo window, list, board (Slint)
-  glasslet-cal-core/        the shared calendar, no UI: Korean lunar dates (1900–2050), holidays, repeat rules
-  glasslet-clock-core/      Clock's logic, no UI: alarms, timers, stopwatches, reminders, its files
-  glasslet-clock/           Glasslet Clock, the app (binary glasslet-clock)
-    src/main.rs             glue: the window, tray, ringing, keys
-    src/ring.rs, sound.rs   the ringing window and the alarm sounds
-    src/update.rs           the daily update check and its dialog
-    ui/                     the face, tabs, sheets (Slint)
-  glasslet-shell/           shared by every Suite app, no Slint markup
-    src/lib.rs              display server choice (XWayland), open_url
-    src/window.rs           KDE blur, X11 frame keeping, size limits, position, Windows live resize
-    src/drag.rs             moving a frameless window by a drag on its glass
-    src/paths.rs            config root and app folders (calc/, memo/), copying 0.2 files, atomic saves
-    src/time.rs             local time without a time crate
-    src/instance.rs         one running copy per app, and an inbox other processes write to
-    src/reminders.rs        the reminders folder Memo writes and Clock rings
-    src/desktop.rs          notifications with buttons, whether a tray host is there (D-Bus)
-    src/look.rs             light or dark per app, and the desktop's reduced motion
-    src/tint.rs             the six shared tints, and old tint names
-    src/update.rs           the release check, SHA-256, installing an update (feature `update`, Clock only)
-  glasslet-ui/              the shared glass UI, imported as "@glasslet-ui/…"
+  glasslet-calc-core/       엔진: UI 의존성 없음, 단위 테스트
+    src/lib.rs              Calculator: 입력, 연산자, 메모리, 기록
+    src/keys.rs             키패드 데이터 표(모드별 기본·시프트 층)와 키 id
+    src/formula.rs          수식 파서와 계산기 (mathjs 없이)
+    src/math.rs             64자리 십진수 초월함수
+    src/radix.rs            진법, 워드 크기, 비트 연산
+    src/units/              단위 표(QCalc에서 생성)와 변환
+    src/currency/           통화 표, 내장 환율, 환율 합치기
+    src/format.rs           숫자 형식과 Prefs (QCalc 설정 JSON + "glasslet" 확장)
+    src/history.rs          기록 CSV (QCalc 열 + expression)
+    src/i18n/               strings.tsv(화면 문구), names.tsv(단위·통화 이름), t()/tf()
+    tests/shift_layer.rs    키보드와 시프트 층 테스트
+  glasslet-calc/            Glasslet Calc 앱 (실행파일 glasslet-calc)
+    src/main.rs             연결부: 키 id → 엔진, 엔진 상태 → 화면, 파일, 클립보드,
+                            토스트, 메뉴
+    ui/app.slint            AppWindow와 CalcFace (결과 칸, 키패드, 계산기의 겹쳐 뜨는 것들)
+    ui/parts.slint          Txt(계산기 문구), 구조체, GlassKey
+    ui/history.slint        기록 화면
+    ui/fonts/               Glasslet LCD (결과 숫자; DSEG, OFL 1.1, tools/fonts/make-lcd.py)
+    docs/                   도움말과 팁 (한국어, 영어), 빌드에 포함
+  glasslet-cli/             Glasslet Suite CLI (실행파일 glasslet-cli, UI 의존성 없음)
+    src/main.rs             앱별 하위 명령 분기, 전역 옵션(`--json`, `--config-dir`), 종료 코드
+    src/cli.rs              공통 옵션 파싱, stdin, JSON 출력, Windows UTF-8 콘솔
+    src/calc.rs             `calc` 하위 명령 (수식, 단위, 환율, 진법, 기록·휴지통, 메모리)
+    src/clock.rs            `clock` 하위 명령 (시각, 음력, 알람, 타이머, 스톱워치, 알림)
+    tests/cli.rs            CLI 통합 테스트
+  glasslet-memo-core/       Memo 로직, UI 없음: 폴더 속 md 파일, 보드, 검색, 휴지통
+    src/store.rs            데이터 폴더 (보드는 폴더, 메모는 .md 파일)
+    src/board.rs            보드의 카드 배치 (.glasslet/board.json)
+    src/md.rs               줄 단위 md 렌더
+    src/search.rs           글자 일부, 초성, 작은 오타
+    src/prefs.rs            설정과 창 위치 (memo/settings.json)
+  glasslet-memo/            앱 Glasslet Memo (실행파일 glasslet-memo)
+    src/main.rs             연결: 창, 목록, 보드, 휴지통, 트레이, 키
+    ui/                     메모 창, 목록, 보드 (Slint)
+  glasslet-cal-core/        공용 달력, UI 없음: 음력(1900~2050), 공휴일, 반복 규칙
+  glasslet-clock-core/      Clock 로직, UI 없음: 알람, 타이머, 스톱워치, 알림, 파일
+  glasslet-clock/           앱 Glasslet Clock (실행파일 glasslet-clock)
+    src/main.rs             연결: 창, 트레이, 울림, 키
+    src/ring.rs, sound.rs   울림 창과 알람 소리
+    src/update.rs           하루 한 번 업데이트 확인과 그 대화상자
+    ui/                     시계판, 탭, 시트 (Slint)
+  glasslet-shell/           스위트 앱 모두가 쓰는 부분, Slint 마크업 없음
+    src/lib.rs              디스플레이 서버 선택(XWayland), open_url
+    src/window.rs           KDE 블러, X11 화면 유지, 크기 제한, 위치, Windows 실시간 크기 조절
+    src/drag.rs             테두리 없는 창을 유리를 끌어 옮기기
+    src/paths.rs            설정 루트와 앱 폴더(calc/, memo/), 0.2 파일 복사, 원자적 저장
+    src/time.rs             시간 crate 없는 로컬 시간
+    src/instance.rs         앱마다 하나만 실행, 다른 프로세스가 쓰는 수신함
+    src/reminders.rs        Memo가 쓰고 Clock이 울리는 알림 폴더
+    src/desktop.rs          버튼 있는 시스템 알림, 트레이 호스트 유무 (D-Bus)
+    src/look.rs             앱별 라이트·다크, 바탕화면의 동작 줄이기
+    src/tint.rs             공용 틴트 여섯 가지와 옛 틴트 이름
+    src/update.rs           릴리스 확인, SHA-256, 업데이트 설치 (`update` 기능, Clock만)
+  glasslet-ui/              공용 글래스 UI, "@glasslet-ui/…"로 가져옴
     ui/shell.slint          GlassPanel, TitleBar, WindowMenu, PopupMenu, GlassBar, TintList,
-                            ConfirmDialog, KeyTooltip, ToastStack, Picker, buttons, MoveHandle
-    ui/base.slint           UiTxt (the shell's words), Tip, Tint, Tints, PickItem, Motion, Ease
-    ui/pages.slint          settings, help and about pages, Icon, IconButton
-    ui/icons.slint          Material icon paths
+                            ConfirmDialog, KeyTooltip, ToastStack, Picker, 버튼, MoveHandle
+    ui/base.slint           UiTxt(창 껍데기 문구), Tip, Tint, Tints, PickItem, Motion, Ease
+    ui/pages.slint          설정·도움말·정보 화면, Icon, IconButton
+    ui/icons.slint          Material 아이콘 경로
     ui/glass.slint          ColourBar, SearchField
     ui/time.slint           ClockFace, Ring, TimeKeypad, Chip, Switch
-docs/                       design notes, the port plan, the headless sway config
-tools/vp/                   a virtual pointer for clicks in headless tests
+docs/                       설계 메모, 이식 계획, 헤드리스 sway 설정
+tools/vp/                   헤드리스 테스트에서 클릭하는 가상 마우스
 ```
 
-## How it fits together
+## 짜임새
 
-- **The engine decides, the view shows.** `glasslet-calc-core` holds every rule. The Slint view only shows state and sends key ids (`"add"`, `"ms"`, `"page:settings"`, `"rec-del:12"` …).
-- **One way in.** Keys, buttons, menu entries and the keyboard all end in `press(app, ui, id)` in `main.rs`. It changes the `App` state and returns a notice or an error.
-- **One way out.** `refresh(ui, app, error, notice)` writes the whole state to the view: fields, keys, history, pages. Errors and notices become toasts.
-- **Keys are data.** A keypad is a table of `KeyDef { id, label, spoken, kind, keys }` in `keys.rs`, with a base layer and a shift layer per mode. The keyboard map, the hover tooltips and the long press all come from the same table.
-- **Overlays live in AppWindow.** Toasts (`toast()`), pop-up menus (`MenuEntry`), the yes/no dialog (`show_confirm`), the tips dialog and every tooltip (the `Tip` global) are drawn above everything else, so nothing clips them.
+- **엔진이 정하고 화면은 보여 준다.** 모든 규칙은 `glasslet-calc-core`에 있다. Slint 화면은 상태를 보여 주고 키 id(`"add"`, `"ms"`, `"page:settings"`, `"rec-del:12"` …)만 보낸다.
+- **들어오는 길은 하나.** 키, 버튼, 메뉴 항목, 키보드가 모두 `main.rs`의 `press(app, ui, id)`로 들어간다. 이 함수가 `App` 상태를 바꾸고 알림이나 오류를 돌려준다.
+- **나가는 길도 하나.** `refresh(ui, app, error, notice)`가 상태 전체를 화면에 쓴다: 결과 칸, 키, 기록, 화면. 오류와 알림은 토스트가 된다.
+- **키는 데이터.** 키패드는 `keys.rs`의 `KeyDef { id, label, spoken, kind, keys }` 표다. 모드마다 기본 층과 시프트 층이 있고, 키보드 배치, 마우스 올림 툴팁, 길게 누르기가 다 같은 표에서 나온다.
+- **겹쳐 뜨는 것은 AppWindow에.** 토스트(`toast()`), 팝업 메뉴(`MenuEntry`), 예/아니오 대화상자(`show_confirm`), 팁 창, 모든 툴팁(`Tip` 전역)을 맨 위에 그려 아무것도 가리지 않는다.
 
-## Rules
+## 규칙
 
-1. **Logic only in `glasslet-calc-core`**, with a unit test.
-2. **QCalc is the oracle.** Port behaviour from `~/work/qcalc/src/core/calculator` and its tests. Where QCalc has a bug, fix it here, note it in `ROADMAP.md` ("Known follow-up from QCalc") and add a test.
-3. **Glass is drawn.** Use translucent fills, gradients and light spots. Never depend on compositor blur.
-4. **Size matters.** Check `target/release/glasslet-calc` after adding a dependency, a font or data.
-5. **Keys are one character where possible.** The apps are built for people with disabilities, so avoid modifier combinations.
-6. **Every visible string goes through `t()`** and has a Korean row in `strings.tsv`.
-7. **Zero warnings.** No rustc, clippy, Cargo or Slint warning on any target. Fix the cause, never `#[allow]`/`-A`/a lint setting, and check before every commit (see "Warnings").
+1. **로직은 `glasslet-calc-core`에만**, 단위 테스트와 함께.
+2. **QCalc가 기준.** `~/work/qcalc/src/core/calculator`와 그 테스트에서 동작을 옮긴다. QCalc에 버그가 있으면 여기서 고치고 `ROADMAP.md`의 "QCalc에서 이어받은 후속 과제"에 적고 테스트를 더한다.
+3. **유리는 그린다.** 반투명 채우기, 그러데이션, 빛 점을 쓴다. 컴포지터 흐림에 기대지 않는다.
+4. **크기가 중요하다.** 의존성, 글꼴, 데이터를 더하면 `target/release/glasslet-calc` 크기를 확인한다.
+5. **키는 되도록 한 글자.** 장애가 있는 사람이 쓰는 앱이므로 조합키는 피한다.
+6. **보이는 문구는 모두 `t()`를 거치고** `strings.tsv`에 한국어 줄이 있어야 한다.
+7. **경고는 0.** 어느 대상에서도 rustc·clippy·Cargo·Slint 경고가 없어야 한다. 원인을 고치고 `#[allow]`·`-A`·린트 설정으로 덮지 않는다. 커밋 전마다 확인한다(「경고」 절).
 
-## Common tasks
+## 자주 하는 일
 
-### Add a key
-1. Add a `k(id, label, spoken, kind, &[keys])` entry to the mode's table in `keys.rs` (base or shift layer, same place).
-2. Handle the id in `keys::press` (engine keys) or in `press` in `main.rs` (app keys).
-3. Add the spoken name to `strings.tsv`.
-4. Add a test in `tests/shift_layer.rs` for the keyboard text.
+### 키 더하기
+1. `keys.rs`에서 그 모드 표에 `k(id, label, spoken, kind, &[keys])`를 더한다(기본 층이나 시프트 층, 같은 자리).
+2. id를 `keys::press`(엔진 키)나 `main.rs`의 `press`(앱 키)에서 처리한다.
+3. 읽어 줄 이름을 `strings.tsv`에 더한다.
+4. `tests/shift_layer.rs`에 키보드 글자 테스트를 더한다.
 
-### Add a setting
-1. Add the field to `Prefs` in `format.rs`, with its default, JSON read (`merge_json`) and write (`to_json`). QCalc's keys go where QCalc keeps them; Glasslet's own go under `"glasslet"`.
-2. Add a row in `setting_rows` and its action in `setting` in `main.rs`.
+### 설정 더하기
+1. `format.rs`의 `Prefs`에 필드를 더하고, 기본값, JSON 읽기(`merge_json`)와 쓰기(`to_json`)를 넣는다. QCalc에 있는 설정은 QCalc 자리에, Glasslet만의 설정은 `"glasslet"` 아래에 둔다.
+2. `main.rs`의 `setting_rows`에 줄을, `setting`에 동작을 더한다.
 
-### Add a string
-Add a line to `crates/glasslet-calc-core/src/i18n/strings.tsv`: the English text, a tab, the Korean text, then 8 tabs for the other languages. `{}` marks a value. A line break in a toast is written as `\n`. The `tables_are_complete` test fails when a row lacks Korean.
+### 문구 더하기
+`crates/glasslet-calc-core/src/i18n/strings.tsv`에 한 줄을 더한다: 영어 문구, 탭, 한국어 문구, 그리고 다른 언어 8개를 위한 탭 8개. `{}`는 값 자리다. 토스트 안의 줄바꿈은 `\n`으로 쓴다. 한국어가 빠진 줄이 있으면 `tables_are_complete` 테스트가 실패한다.
 
-## Check it on screen without touching your desktop
+## 데스크톱을 건드리지 않고 화면 확인하기
 
-A headless sway shows the app without a monitor and needs no screenshot permission:
+헤드리스 sway는 모니터 없이 앱을 띄우고, 화면 캡처 허락도 필요 없다:
 
 ```sh
 WLR_BACKENDS=headless WLR_LIBINPUT_NO_DEVICES=1 env -u DISPLAY sway -c docs/sway-headless.conf &
-export WAYLAND_DISPLAY=wayland-1          # the new socket in $XDG_RUNTIME_DIR
+export WAYLAND_DISPLAY=wayland-1          # $XDG_RUNTIME_DIR에 새로 생긴 소켓
 GLASSLET_CONFIG_DIR=/tmp/gl-test env -u DISPLAY target/release/glasslet-calc &
-wtype -k Delete '12*3' -k Return          # one wtype call; each call drops its first key
+wtype -k Delete '12*3' -k Return          # wtype은 한 번에; 호출마다 첫 키가 빠짐
 grim shot.png
 ```
 
-- **Ctrl and Alt:** `wtype -M ctrl` is lost; press the key itself: `wtype -k Delete -P Control_L -k f -p Control_L`.
-- **Clicks:** `tools/vp/build.sh`, then `tools/vp/vp 420 720 m 200 170 d 272 s 80 u 272` (output size, move, button down/up; 272 left, 273 right; `s` sleeps in ms). Get the output size with `swaymsg -t get_outputs`.
-- **Window size:** `swaymsg output HEADLESS-1 resolution 900x720` and `swaymsg '[app_id="io.github.from104.glasslet"] resize set 860 690'`.
-- Use a scratch `GLASSLET_CONFIG_DIR` so tests leave your history alone, and stop the processes by PID.
+- **Ctrl, Alt:** `wtype -M ctrl`은 `OsModifiers`가 연결된 앱(Calc, Memo)에서만 먹는다. 그 밖에서는 키를 직접 누른다: `wtype -k Delete -P Control_L -k f -p Control_L`.
+- **클릭:** `tools/vp/build.sh`로 만든 뒤 `tools/vp/vp 420 720 m 200 170 d 272 s 80 u 272`(출력 크기, 이동, 버튼 누름/뗌; 272 왼쪽, 273 오른쪽; `s`는 ms 대기). 출력 크기는 `swaymsg -t get_outputs`로 본다.
+- **창 크기:** `swaymsg output HEADLESS-1 resolution 900x720`, `swaymsg '[app_id="io.github.from104.glasslet"] resize set 860 690'`.
+- 테스트가 내 기록을 건드리지 않게 임시 `GLASSLET_CONFIG_DIR`을 쓰고, 프로세스는 PID로 끈다.
 
-## Packages
+## 패키지
 
-`packaging/build.sh <targets>` writes packages to `dist/`. A tag `v*` runs `.github/workflows/release.yml`, which builds them all on CI and attaches them to the GitHub release.
+`packaging/build.sh <대상>`이 `dist/`에 패키지를 만든다. `v*` 태그를 올리면 `.github/workflows/release.yml`이 CI에서 전부 빌드해서 GitHub 릴리스에 붙인다.
 
-| Target | Tool | Notes |
+| 대상 | 도구 | 참고 |
 |---|---|---|
-| `deb` | `dpkg-deb` | `glasslet-suite`; Linux binaries: build on the oldest distribution you support (CI: Ubuntu 22.04). `BIN_DIR=` uses built binaries |
+| `deb` | `dpkg-deb` | `glasslet-suite`. Linux 바이너리는 지원할 가장 오래된 배포판에서 빌드 (CI: Ubuntu 22.04). `BIN_DIR=`이면 빌드된 바이너리를 씀 |
 | `rpm` | `rpmbuild` | `glasslet-suite` |
-| `flatpak` | `flatpak-builder`, freedesktop 25.08 runtime, SDK and `rust-stable` extension | `io.github.from104.glasslet`, three apps, builds from source (`packaging/flatpak/`) |
-| `msi` | WiX 4+ (`dotnet tool install --global wix`, `WixToolset.UI.wixext`) on Windows, after a release build | `packaging/windows/glasslet-suite.wxs`; keep its UpgradeCode (0.2's) |
-| `sums` | `sha256sum` | `SHA256SUMS` of what is in `dist/`, which the update check needs |
-| macOS dmg | `packaging/macos/make-dmg.sh` on macOS | Calc only; not on the release |
+| `flatpak` | `flatpak-builder`, freedesktop 25.08 런타임·SDK·`rust-stable` 확장 | `io.github.from104.glasslet`, 앱 셋, 소스에서 빌드 (`packaging/flatpak/`) |
+| `msi` | Windows에서 릴리스 빌드 뒤 WiX 4+ (`dotnet tool install --global wix`, `WixToolset.UI.wixext`) | `packaging/windows/glasslet-suite.wxs`, UpgradeCode(0.2의 것)는 바꾸지 말 것 |
+| `sums` | `sha256sum` | `dist/`의 `SHA256SUMS`. 업데이트 확인에 필요 |
+| macOS dmg | macOS에서 `packaging/macos/make-dmg.sh` | Calc만, 릴리스에는 없음 |
 
-A release: push the tag `vX.Y.Z`; `.github/workflows/release.yml` builds the packages and makes a draft release. Then `packaging/android/release-apks.sh vX.Y.Z` on the machine with the release key builds the five APKs, checks the key and the version, adds them and their lines in `SHA256SUMS`, and publishes the release.
+릴리스: 태그 `vX.Y.Z` 푸시 → `.github/workflows/release.yml`이 패키지를 빌드하고 릴리스 초안 생성. 이어서 릴리스 키가 있는 기기에서 `packaging/android/release-apks.sh vX.Y.Z` 실행: APK 다섯 개 빌드, 키·버전 확인, APK와 `SHA256SUMS` 줄 추가, 릴리스 게시.
 
+파일 이름은 고정이다(`glasslet-suite_<v>_amd64.deb`, `GlassletSuite-<v>-x86_64.msi` …). 업데이트 확인(`glasslet-shell::update`)이 릴리스에서 이 이름을 찾는다. 패키지마다 어떻게 설치됐는지 적은 표시 파일을 남긴다(`/usr/share/glasslet/package`, 실행 파일 옆 `package.txt`). 표시가 없는 사본(zip, 소스 빌드)은 새 릴리스를 알리기만 하고 업데이트하지 않는다.
 
-The file names are fixed (`glasslet-suite_<v>_amd64.deb`, `GlassletSuite-<v>-x86_64.msi` …): the update check (`glasslet-shell::update`) looks for them on the release. Each package leaves a marker saying how it was installed (`/usr/share/glasslet/package`, `package.txt` beside the exes); a copy without one (a zip, a build from source) is only told about a release, never updated.
+Linux에서 Windows 빌드: `cargo build --release --target x86_64-pc-windows-gnu` (mingw-w64). 아이콘(`packaging/icons/`, `glasslet.svg`에서 만듦)은 모든 패키지에, 그리고 `build.rs`를 거쳐 `glasslet.exe`에 들어간다. Android APK는 위 릴리스 절차의 `release-apks.sh`로 만든다(docs/MOBILE-BUILD.md).
 
-A Windows build from Linux: `cargo build --release --target x86_64-pc-windows-gnu` (mingw-w64). The icon (`packaging/icons/`, from `glasslet.svg`) goes into every package and, through `build.rs`, into `glasslet.exe`. Android is not packaged yet: it needs the Android NDK and a port (no arboard or XWayland code there).
+릴리스 순서: `Cargo.toml`의 `version`을 올리고, 두 changelog의 `[Unreleased]` 내용을 새 버전 아래로 옮기고, 모든 `packaging/*.metainfo.xml`에 `<release>`를 더하고, 커밋한 뒤 `vX.Y.Z` 태그를 만들어 태그를 push한다.
 
-To release: bump `version` in `Cargo.toml`, move the `[Unreleased]` notes in both changelogs under the new version, add a `<release>` to every `packaging/*.metainfo.xml`, commit, then tag `vX.Y.Z` and push the tag.
+## 파일과 호환성
 
-## Files and compatibility
-
-| File | Format |
+| 파일 | 형식 |
 |---|---|
-| `settings.json` | QCalc's settings export shape; Glasslet's own keys under `"glasslet"` |
-| `history.csv` | QCalc's CSV columns plus `expression` for formula records |
-| `rates.json` | the last fetched rates and when |
+| `settings.json` | QCalc 설정 내보내기 모양, Glasslet만의 값은 `"glasslet"` 아래 |
+| `history.csv` | QCalc CSV 열 + 수식 기록용 `expression` |
+| `rates.json` | 마지막으로 받은 환율과 받은 시각 |
 
-Import accepts a QCalc or Glasslet CSV or JSON, as text, as a path, or as a `file://` URI copied from a file manager.
+가져오기는 QCalc나 Glasslet의 CSV·JSON을 글자로, 경로로, 파일 관리자에서 복사한 `file://` 주소로 받는다.
 
-## Warnings
+## 경고
 
-The build is warning-free: rustc, clippy, Cargo's manifest lints and the Slint compiler, on Linux (Qt), the Windows check (`--target x86_64-pc-windows-gnu`) and each Android workspace (`mobile/*/rust`). Keep it so, and fix the cause rather than adding `#[allow]`.
+빌드에는 경고가 하나도 없다: rustc, clippy, Cargo 매니페스트 린트, Slint 컴파일러 모두, Linux(Qt)와 Windows check(`--target x86_64-pc-windows-gnu`), 안드로이드 작업 공간 하나하나(`mobile/*/rust`)에서. 이대로 지키고, `#[allow]`로 덮지 말고 원인을 고친다.
 
-- Check each app on its own too (`cargo check -p glasslet-day --all-targets`): `--workspace` unifies features, so it can hide a warning an app's own build has.
-- Android: `cargo ndk -t arm64-v8a -P 30 check --all-targets` (and `clippy`) in `mobile/<app>/rust` needs `JAVA_HOME` (21) and `ANDROID_JAR` set as in `build.sh`; `cargo ndk` rejects `--message-format`.
-- `glasslet-ui` is a **build-dependency** whose `ui_dir()` the build script calls. Cargo's `unused_dependencies` lint cannot see a `links`/`DEP_*` variable read, so that older way was reported as unused.
-- A fix must build on every target: code shared with Android sees the phone's stand-in types (`mobile/shared/rust/src/desktop.rs`, `Clipboard` in Calc's `platform.rs`). Stand-ins for types with fields are braced (`pub struct Mover {}`) so `Mover::default()` is right on both; `clippy --fix` on Android once rewrote it to a unit literal that broke Windows.
-- Known clippy false positive: on Android only, `missing_const_for_thread_local` fires on `thread_local!` blocks whose initializers are already `const { … }` (Calc, Day, Clock, Todo). It is not in our code; leave it, do not `allow` it.
-- A Slint deprecation (e.g. `viewport-y` → `content-y`) or binding-loop warning is printed by the build script as `warning: <crate>@<version>: …`.
+- 앱 하나씩도 본다(`cargo check -p glasslet-day --all-targets`): `--workspace`는 기능(feature)을 합치므로 앱 단독 빌드의 경고를 가릴 수 있다.
+- 안드로이드: `mobile/<앱>/rust`에서 `cargo ndk -t arm64-v8a -P 30 check --all-targets`(와 `clippy`). `build.sh`처럼 `JAVA_HOME`(21)과 `ANDROID_JAR`가 있어야 하고, `cargo ndk`는 `--message-format`을 받지 않는다.
+- `glasslet-ui`는 빌드 스크립트가 `ui_dir()`을 부르는 **build-dependency**다. Cargo의 `unused_dependencies` 린트는 `links`/`DEP_*` 변수 읽기를 못 보므로, 예전 방식은 안 쓰는 의존성으로 잡혔다.
+- 고친 코드는 모든 대상에서 빌드돼야 한다: 안드로이드와 함께 쓰는 코드는 폰 대역 타입(`mobile/shared/rust/src/desktop.rs`, Calc `platform.rs`의 `Clipboard`)을 본다. 필드가 있는 타입의 대역은 중괄호 구조체(`pub struct Mover {}`)라서 `Mover::default()`가 양쪽에서 맞다. 안드로이드에서 `clippy --fix`가 이것을 단위 구조체로 바꿔 Windows 빌드를 깬 적이 있다.
+- 알려진 clippy 오탐: 안드로이드에서만 `missing_const_for_thread_local`이 이미 `const { … }`인 `thread_local!` 블록에 뜬다(Calc, Day, Clock, Todo). 우리 코드 문제가 아니니 두고, `allow`로 덮지 않는다.
+- Slint의 폐기 예고(`viewport-y` → `content-y` 등)나 바인딩 루프 경고는 빌드 스크립트가 `warning: <crate>@<버전>: …`로 찍는다.
 
-## HTTPS roots
+## HTTPS 루트 인증서
 
-Every desktop HTTPS client (Google sign-in and sync in `glasslet-google`, Calc's rates, the CLI's rates, the update check in `glasslet-shell`) uses ureq on the system TLS (`TlsProvider::NativeTls`) **with `RootCerts::PlatformVerifier`**, so it trusts the system's own roots.
+데스크톱의 HTTPS 클라이언트(`glasslet-google`의 구글 로그인·동기화, Calc 환율, CLI 환율, `glasslet-shell` 업데이트 확인)는 모두 시스템 TLS(`TlsProvider::NativeTls`)에 **`RootCerts::PlatformVerifier`** 를 붙인 ureq를 쓴다. 그래야 시스템의 루트 인증서를 믿는다.
 
-- ureq's default roots are `RootCerts::WebPki`: with native-tls that turns the system's roots off and trusts only a bundled copy. On Windows, Schannel builds the chain to a root from the Windows store, and native-tls then wants that exact certificate among ours; Google's chain did not match, so 0.4.0 test builds failed every sign-in with "native-tls: unable to find any user-specified roots in the final cert chain" (rates and update checks failed quietly the same way). Linux and macOS passed, so only a Windows run shows it.
-- The manifests ask for `ureq/native-tls-no-default`, which leaves the bundled roots out (smaller). A client that forgets `PlatformVerifier` then panics at its first handshake on every platform; `glasslet-google`'s `tls_setup_reaches_a_handshake` test catches that offline.
-- Android uses rustls with its bundled web roots (`tls-rustls`): there is no system store to link, and rustls matches roots by key, so the problem above does not arise. Never set `PlatformVerifier` on rustls: without ureq's `platform-verifier` feature it panics.
-- Checked 2026-12-08 on the win11 VM: the old setup reproduced the error, the new one reached Google.
+- ureq의 기본값 `RootCerts::WebPki`는 native-tls에서 시스템 루트를 끄고 번들 사본만 믿는다. Windows의 Schannel은 Windows 저장소의 루트까지 체인을 만들고, native-tls는 그 인증서가 우리 목록에 바이트 그대로 있기를 요구한다. 구글 체인이 맞지 않아 0.4.0 시험판에서 모든 로그인이 "native-tls: unable to find any user-specified roots in the final cert chain"으로 실패했다(환율·업데이트 확인도 조용히 같은 이유로 실패). Linux·macOS는 통과하므로 Windows에서 돌려야만 보인다.
+- manifest는 `ureq/native-tls-no-default`를 써서 번들 루트를 빼 둔다(더 작다). `PlatformVerifier`를 빠뜨린 클라이언트는 모든 플랫폼에서 첫 핸드셰이크 때 panic하고, `glasslet-google`의 `tls_setup_reaches_a_handshake` 테스트가 이를 오프라인에서 잡는다.
+- Android는 번들 웹 루트를 쓰는 rustls(`tls-rustls`)다. 링크할 시스템 저장소가 없고 rustls는 루트를 키로 맞추므로 위 문제가 없다. rustls에 `PlatformVerifier`를 넣지 말 것: ureq의 `platform-verifier` 기능 없이는 panic한다.
+- 2026-12-08 win11 VM에서 확인: 옛 설정은 오류를 재현했고 새 설정은 구글에 닿았다.
 
-## Test secrets and /tmp
+## 시험용 비밀과 /tmp
 
-A scratch run (`GLASSLET_CONFIG_DIR` and friends) keeps sign-in tokens as files in `<that folder>/secrets/`, not in the keychain (`glasslet_shell::secrets`). On Ubuntu with systemd 258+, `/tmp` is a tmpfs with a **per-user quota of 80%** of its size (`usrquota`, set by logind). When builds or scratch folders in `/tmp` pass it, every write there fails with "Disk quota exceeded (os error 122)", and a scratch run's sign-in failed with "keychain: Disk quota exceeded" (2026-12-09). It was never the keychain: the error now names the test secrets folder, and a failed store leaves no empty file. Free `/tmp` or keep scratch folders under `~`. Check the quota with `quotactl_fd` (or `quota -vs` where installed).
+시험 실행(`GLASSLET_CONFIG_DIR` 등)은 로그인 토큰을 키체인이 아니라 `<그 폴더>/secrets/`에 파일로 둔다(`glasslet_shell::secrets`). systemd 258 이상의 Ubuntu에서 `/tmp`는 tmpfs이고, logind가 **사용자마다 크기의 80% 할당량**을 건다(`usrquota`). `/tmp`의 빌드나 시험 폴더가 이 한도를 넘으면 거기 쓰는 모든 쓰기가 "Disk quota exceeded (os error 122)"로 실패하고, 시험 실행의 로그인이 "keychain: Disk quota exceeded"로 실패했다(2026-12-09). 키체인 문제가 아니었다. 이제 오류가 시험용 비밀 폴더를 가리키고, 실패한 저장은 빈 파일을 남기지 않는다. `/tmp`를 비우거나 시험 폴더를 `~` 아래에 둘 것. 할당량은 `quotactl_fd`(있으면 `quota -vs`)로 본다.
 
-## Notes
+## 주의사항
 
-- **Wayland:** there is no "always on top" request on Wayland, so Glasslet starts through XWayland and scales by `Xft.dpi` (GNOME's text scaling is taken back out).
-- **Blur behind the window:** only KDE (X11 hint). GNOME needs a Shell extension; see `ROADMAP.md`.
-- **Screen readers:** AccessKit joins AT-SPI only while a screen reader is on (`org.a11y.Status IsEnabled`).
+- **Wayland:** Wayland에는 "항상 위" 요청이 없어서 XWayland로 시작하고, `Xft.dpi`로 배율을 맞춘다(GNOME 글자 배율은 다시 뺀다).
+- **창 뒤 흐림:** KDE에서만 된다(X11 요청). GNOME은 Shell 확장이 필요하다. `ROADMAP.md` 참고.
+- **화면 낭독기:** AccessKit은 화면 낭독기가 켜져 있을 때만(`org.a11y.Status IsEnabled`) AT-SPI에 붙는다.

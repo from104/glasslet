@@ -1,6 +1,6 @@
 # glasslet-shell
 
-What every [Glasslet Suite](../../README.md) app shares in Rust. No Slint markup lives here; the shared UI is in [glasslet-ui](../glasslet-ui/README.md).
+What every [Glasslet Suite](../../README-en.md) app shares in Rust. No Slint markup lives here; the shared UI is in [glasslet-ui](../glasslet-ui/README.md).
 
 | File | What |
 |---|---|

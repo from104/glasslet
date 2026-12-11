@@ -344,7 +344,7 @@ mod net {
 
     fn agent(secs: u64) -> ureq::Agent {
         // The system TLS and its own roots, as Calc's rates: smaller than
-        // rustls (DEVELOP.md "HTTPS roots").
+        // rustls (DEVELOP-en.md "HTTPS roots").
         let tls = ureq::tls::TlsConfig::builder()
             .provider(ureq::tls::TlsProvider::NativeTls)
             .root_certs(ureq::tls::RootCerts::PlatformVerifier)

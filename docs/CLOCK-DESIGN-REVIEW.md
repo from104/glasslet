@@ -100,7 +100,7 @@
 - **웹 검증**:
   1. **유휴 `OutputStream` 유지 금지**: `rodio::OutputStream`을 상주 내내 열어두면 CPAL/ALSA/PipeWire가 **계속 무음 버퍼 콜백을 돌려** 오디오 서버 절전(suspend)을 방해하고 CPU를 주기적으로 깨운다. 또한 블루투스 이어폰 연결/해제 시 출력 장치가 꼬여 소리가 나지 않는다. → **알람이 울릴 때만 `OutputStream`을 열고, 정지 즉시 `drop`**해야 한다.
   2. **바이너리 크기 함정**: `rodio` 기본 features는 Symphonia 전체 디코더(MP3/AAC/FLAC/Vorbis/WAV)와 `rand`를 끌어와 릴리스 바이너리가 **2~5MB 커진다.** 내장 소리 3종뿐이라면 **`default-features = false, features = ["playback"]` + 커스텀 `Source` 합성(벨/차임/비프)** 또는 단일 경량 WAV 디코더만 쓰면 크기를 크게 줄일 수 있다.
-  3. **Linux 의존성 증가**: CPAL/ALSA 빌드에 `libasound2-dev`가 필요하며(현재 `DEVELOP-ko.md` 및 CI에 없음), Flatpak/Snap 패키징에 오디오 권한(`--socket=pulseaudio` / `audio-playback`) 추가가 필요하다.
+  3. **Linux 의존성 증가**: CPAL/ALSA 빌드에 `libasound2-dev`가 필요하며(현재 `DEVELOP.md` 및 CI에 없음), Flatpak/Snap 패키징에 오디오 권한(`--socket=pulseaudio` / `audio-playback`) 추가가 필요하다.
 
 ### 2-5. 상주 메모리 `< 30MB` 목표와 Slint FemtoVG(OpenGL) RSS 현실성
 - **설계 내용**: §1 "시작 < 200ms, 상주 시 CPU 거의 0, 메모리 < 30MB 목표."

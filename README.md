@@ -1,40 +1,40 @@
 # Glasslet Suite
 
-[한국어](README-ko.md)
+[English](README-en.md)
 
-Small desktop apps that look like panes of glass, made to be used from the keyboard.
+키보드만으로 쓰는, 유리판 같은 작은 데스크톱 앱 모음.
 
-![Glasslet Calc in a wide window: unit mode beside the history](docs/screenshot.png)
+![넓은 창의 Glasslet Calc: 단위 모드와 옆의 기록](docs/screenshot.png)
 
-Glasslet is a family of native programs written in Rust with a [Slint](https://slint.dev) interface. There is no web engine inside. Each app is its own small executable, and they share one look, one config folder and one set of glass parts.
+Glasslet은 Rust와 [Slint](https://slint.dev)로 만든 네이티브 프로그램 모음이다. 웹 엔진 없음. 앱마다 작은 실행 파일이 따로 있고 생김새, 설정 폴더, 유리 부품은 공유한다.
 
-## Why Glasslet
+## Glasslet을 쓰는 이유
 
-- **Everything from the keyboard.** Every action has a one-key or short shortcut, because the apps are built for people with disabilities. The desktop's own sticky keys reach the apps.
-- **Glass you can see through.** Frameless, translucent windows with tints and an opacity slider. The glass is drawn by the app, so it looks the same on every desktop.
-- **Small and fast.** No web engine and no JavaScript.
-- **Your files stay plain.** Calc reads and writes QCalc's JSON and CSV; Memo keeps each note as an ordinary `.md` file.
-- **Korean and English**, chosen from the system or in Settings.
+- **모든 기능을 키보드로.** 동작마다 한 키나 짧은 단축키 지정. 장애가 있는 사람을 위한 설계. 데스크톱의 고정 키도 그대로 동작.
+- **비쳐 보이는 유리.** 테두리 없는 반투명 창, 색조와 투명도 슬라이더. 유리는 앱이 직접 그려서 어느 데스크톱에서나 같게 보임.
+- **작고 빠름.** 웹 엔진도 JavaScript도 없음.
+- **파일은 평범한 그대로.** Calc는 QCalc의 JSON과 CSV를 읽고 쓰고, Memo는 메모 하나를 보통 `.md` 파일 하나로 저장.
+- **한국어와 영어.** 시스템 언어를 따르거나 설정에서 선택.
 
-## Apps
+## 앱
 
-| App | Binary | What it is | Status |
+| 앱 | 실행 파일 | 하는 일 | 상태 |
 |---|---|---|---|
-| [Glasslet Calc](crates/glasslet-calc/README.md) | `glasslet-calc` | The successor of [QCalc](https://github.com/from104/qcalc): five calculators (basic, unit, currency, radix, formula) with 64-digit precision and a history | Works, QCalc 0.13.7 parity |
-| [Glasslet Memo](crates/glasslet-memo/README.md) | `glasslet-memo` | Glass sticky notes on the desktop, kept as md files, with a list, boards, shares in and out, and a trash | First version, in 0.3.0 |
-| [glasslet-cli](crates/glasslet-cli/README.md) | `glasslet-cli` | One command-line tool for scripts, a subcommand per app | `calc`, `clock`, `day` and `todo` work; `memo` has `sync` and `board` so far |
-| [Glasslet Clock](crates/glasslet-clock/README.md) | `glasslet-clock` | A glass analog clock in the tray: alarms (also lunar dates), timers and stopwatches | First version, in 0.3.0 |
-| [Glasslet Day](crates/glasslet-day/README.md) | `glasslet-day` | A calendar with Google Calendar's keys and mouse: day, 4-day, week, month and agenda views, lunar dates, two-way sync with Google Calendar or CalDAV | First version, in 0.4.0 |
-| [Glasslet Todo](crates/glasslet-todo/README.md) | `glasslet-todo` | A to-do list with Google Tasks' keys and mouse: lists, subtasks, due dates, two-way sync with Google Tasks | First version, in 0.4.0 |
+| [Glasslet Calc](crates/glasslet-calc/README.md) | `glasslet-calc` | [QCalc](https://github.com/from104/qcalc)의 후속작. 계산·단위·환율·진법·수식 다섯 계산기, 64자리 정밀도, 기록 | 동작함, QCalc 0.13.7 기능 전부 |
+| [Glasslet Memo](crates/glasslet-memo/README.md) | `glasslet-memo` | 바탕화면의 유리 스티커 메모. md 파일로 저장. 목록, 보드, 공유, 휴지통 | 첫 버전, 0.3.0에 포함 |
+| [glasslet-cli](crates/glasslet-cli/README.md) | `glasslet-cli` | 스크립트용 명령줄 도구 하나에 앱마다 하위 명령 | `calc`, `clock`, `day`, `todo` 동작. `memo`는 아직 `sync`와 `board`만 |
+| [Glasslet Clock](crates/glasslet-clock/README.md) | `glasslet-clock` | 트레이에 사는 유리 아날로그 시계. 알람(음력도), 타이머, 스톱워치 | 첫 버전, 0.3.0에 포함 |
+| [Glasslet Day](crates/glasslet-day/README.md) | `glasslet-day` | 구글 캘린더와 같은 키·마우스로 쓰는 달력. 일·4일·주·월·목록 보기, 음력, 구글 캘린더나 CalDAV와 양방향 동기화 | 첫 버전, 0.4.0에 포함 |
+| [Glasslet Todo](crates/glasslet-todo/README.md) | `glasslet-todo` | 구글 태스크와 같은 키·마우스로 쓰는 할 일 목록. 목록, 하위 할 일, 마감일, 구글 태스크와 양방향 동기화 | 첫 버전, 0.4.0에 포함 |
 
-## Build and run
+## 빌드와 실행
 
-You need Rust 1.88 or newer. On Linux the apps use Qt 6, so you also need its headers and the fontconfig, freetype, xkbcommon, OpenGL and OpenSSL ones (`qt6-base-dev qmake6 libfontconfig-dev libfreetype-dev libxkbcommon-dev libgl-dev libssl-dev` on Debian/Ubuntu).
+Rust 1.88 이상 필요. Linux 앱은 Qt 6를 쓰므로 Qt 6와 fontconfig, freetype, xkbcommon, OpenGL, OpenSSL 개발 헤더도 필요(Debian/Ubuntu: `qt6-base-dev qmake6 libfontconfig-dev libfreetype-dev libxkbcommon-dev libgl-dev libssl-dev`).
 
-The workspace has several programs, so name the one to run with `-p`:
+워크스페이스에 프로그램이 여럿이므로 `-p`로 실행 대상을 고른다:
 
 ```sh
-cargo run --profile fast -p glasslet-calc    # everyday runs: a change rebuilds in seconds
+cargo run --profile fast -p glasslet-calc    # 평소 실행: 고치면 몇 초 만에 다시 빌드
 cargo run --profile fast -p glasslet-memo
 cargo run --profile fast -p glasslet-clock
 cargo run --profile fast -p glasslet-day
@@ -42,29 +42,29 @@ cargo run --profile fast -p glasslet-todo
 cargo run --profile fast -p glasslet-cli -- calc "2^64+1"
 ```
 
-The `fast` profile is optimized but skips whole-program LTO, and its builds go to `target/fast/`. The `release` profile makes the small binaries that go into packages:
+`fast` 프로필은 최적화는 하되 전체 LTO를 건너뛰며 `target/fast/`에 빌드한다. 패키지에 들어가는 작은 실행 파일은 `release` 프로필로 만든다:
 
 ```sh
-cargo build --release      # every app, in target/release/
-cargo test                 # every crate
+cargo build --release      # 모든 앱, target/release/
+cargo test                 # 모든 crate
 ```
 
-See [DEVELOP.md](DEVELOP.md) for the code layout, the rules and how to test on a headless display.
+코드 구조, 규칙, 헤드리스 화면에서 확인하는 법: [DEVELOP.md](DEVELOP.md).
 
-## Where things are kept
+## 저장 위치
 
-| What | Linux | Windows | macOS |
+| 무엇 | Linux | Windows | macOS |
 |---|---|---|---|
-| Settings (each app in its own folder: `calc/`, `memo/`, …) | `~/.config/glasslet/` | `%APPDATA%\glasslet\` | `~/Library/Application Support/glasslet/` |
-| Memo's notes (md files) | `~/.local/share/glasslet/memo/` | `%APPDATA%\glasslet\memo\` | `~/Library/Application Support/glasslet/memo/` |
-| Day's events (.ics files) and Todo's tasks | `~/.local/share/glasslet/day/`, `…/todo/` | `%APPDATA%\glasslet\day\`, `…\todo\` | `~/Library/Application Support/glasslet/day/`, `…/todo/` |
-| Error logs (`<app>.log`) | `~/.local/state/glasslet/logs/` | `%LOCALAPPDATA%\glasslet\logs\` | `~/Library/Logs/glasslet/` |
+| 설정 (앱마다 폴더: `calc/`, `memo/` …) | `~/.config/glasslet/` | `%APPDATA%\glasslet\` | `~/Library/Application Support/glasslet/` |
+| Memo의 메모 (md 파일) | `~/.local/share/glasslet/memo/` | `%APPDATA%\glasslet\memo\` | `~/Library/Application Support/glasslet/memo/` |
+| Day의 일정(.ics 파일)과 Todo의 할 일 | `~/.local/share/glasslet/day/`, `…/todo/` | `%APPDATA%\glasslet\day\`, `…\todo\` | `~/Library/Application Support/glasslet/day/`, `…/todo/` |
+| 오류 로그 (`<앱>.log`) | `~/.local/state/glasslet/logs/` | `%LOCALAPPDATA%\glasslet\logs\` | `~/Library/Logs/glasslet/` |
 
-`GLASSLET_CONFIG_DIR` moves the settings folder; `GLASSLET_MEMO_DIR`, `GLASSLET_DAY_DIR` and `GLASSLET_TODO_DIR` (or each app's settings) move that app's data. Google sign-ins and CalDAV passwords are in the system keychain, never in these folders.
+`GLASSLET_CONFIG_DIR`로 설정 폴더를, `GLASSLET_MEMO_DIR`, `GLASSLET_DAY_DIR`, `GLASSLET_TODO_DIR`(또는 각 앱 설정)로 해당 앱의 데이터 폴더를 옮긴다. 구글 로그인과 CalDAV 비밀번호는 시스템 키체인에 저장하며 이 폴더에는 남기지 않는다.
 
-## Packages
+## 패키지
 
-Each GitHub release has one package per format with the whole Suite inside: deb and rpm (`glasslet-suite`), Flatpak and a Windows MSI. There is no store; Clock looks for a new release once a day and updates the MSI, deb and rpm in place. There is no macOS package; macOS builds from source. `packaging/build.sh <targets>` builds them yourself; see [DEVELOP.md](DEVELOP.md#packages) and [PACKAGING-PLAN.md](docs/PACKAGING-PLAN.md).
+GitHub 릴리스마다 형식별로 Suite 전체가 든 패키지가 하나씩 있다: deb와 rpm(`glasslet-suite`), Flatpak, Windows MSI. 스토어 배포 없음. Clock이 하루 한 번 새 릴리스를 확인하며 MSI, deb, rpm은 그 자리에서 업데이트한다. macOS 패키지 없음, macOS는 소스 빌드. `packaging/build.sh <대상>`으로 직접 빌드도 가능. [DEVELOP.md](DEVELOP.md#패키지)와 [PACKAGING-PLAN.md](docs/PACKAGING-PLAN.md) 참고.
 
 ```sh
 sudo apt install ./glasslet-suite_0.4.0_amd64.deb
@@ -72,40 +72,40 @@ sudo dnf install ./glasslet-suite-0.4.0-1.x86_64.rpm
 flatpak install --user GlassletSuite-0.4.0-x86_64.flatpak
 ```
 
-Install the Flatpak once, either `--user` or system-wide. With both, Flatpak runs the `--user` copy and its menu entries win, so an older copy there hides a newer system one; `flatpak list --app` shows both, and `flatpak uninstall --user io.github.from104.glasslet` removes the user copy (your notes and settings stay).
+Flatpak은 `--user`와 시스템 중 한 곳에만 설치한다. 둘 다 있으면 Flatpak은 `--user` 쪽을 실행하고 메뉴 아이콘도 그쪽이 우선하므로, 거기 남은 옛 판이 새로 설치한 시스템 판을 가린다. `flatpak list --app`에 둘 다 보이면 `flatpak uninstall --user io.github.from104.glasslet`로 사용자 쪽을 제거한다(메모와 설정은 유지).
 
-Each package keeps its own settings and notes, because Flatpak moves an app's folders into its sandbox: deb and rpm use `~/.config/glasslet` and `~/.local/share/glasslet`, Flatpak `~/.var/app/io.github.from104.glasslet/config/glasslet` and `…/data/glasslet`. Use one package on a computer. To move, turn on Google sync in both, or copy the folders while the apps are closed.
+설정과 메모는 패키지마다 따로 둔다. Flatpak이 앱 폴더를 자기 샌드박스 안으로 옮기기 때문. deb·rpm은 `~/.config/glasslet`과 `~/.local/share/glasslet`, Flatpak은 `~/.var/app/io.github.from104.glasslet/config/glasslet`과 `…/data/glasslet`을 쓴다. 한 컴퓨터에서는 패키지 하나만 사용. 옮길 때는 양쪽에서 구글 동기화를 켜거나, 앱을 모두 닫고 폴더를 복사한다.
 
-There is no Snap after 0.4.0. The 0.4.0 Snap did not start, and a strict Snap cannot reach the UNIM input method (Korean and voice input). Its settings and notes are in `~/snap/glasslet/current/.config/glasslet` and `…/.local/share/glasslet`; copy them to the deb or Flatpak folders above, then `sudo snap remove glasslet`.
+0.4.0 이후 Snap 없음. 0.4.0 Snap은 실행되지 않았고, strict Snap은 UNIM 입력기(한글·음성 입력)에 닿을 수 없다. 0.4.0 Snap의 설정과 메모는 `~/snap/glasslet/current/.config/glasslet`과 `…/.local/share/glasslet`에 있다. 위의 deb나 Flatpak 폴더로 복사한 뒤 `sudo snap remove glasslet`.
 
-Calc, Memo, Clock, Day and Todo also build for Android, each as its own app ([MOBILE-BUILD.md](docs/MOBILE-BUILD.md)). Each release carries one APK per app (`GlassletCalc-0.4.0-android.apk` …), all signed with the same key; there is no store.
+Calc, Memo, Clock, Day, Todo는 Android에서도 앱 하나씩으로 빌드된다([MOBILE-BUILD.md](docs/MOBILE-BUILD.md)). 릴리스마다 앱별 APK 첨부(`GlassletCalc-0.4.0-android.apk` …), 모두 같은 키로 서명. 스토어 등록 없음.
 
-The packages are not signed. On Windows, SmartScreen warns about an unknown publisher the first time: choose *More info*, then *Run anyway*.
+패키지에 서명 없음. Windows에서는 처음에 SmartScreen이 '알 수 없는 게시자' 경고를 띄운다. *추가 정보*를 누른 뒤 *실행*을 선택한다.
 
-## Crates
+## Crate
 
-| Crate | What it holds |
+| Crate | 담긴 것 |
 |---|---|
-| [glasslet-shell](crates/glasslet-shell/README.md) | What every app shares in Rust: display server choice, window helpers, config folders, atomic saves, local time, sticky modifiers |
-| [glasslet-ui](crates/glasslet-ui/README.md) | The shared glass UI in Slint: window shell, menus, dialogs, toasts, tints, icons, settings and help pages |
-| [glasslet-calc-core](crates/glasslet-calc-core/README.md) | Calc's engine: 64-digit arithmetic, units, currency, radix, formulas, history. No UI |
-| [glasslet-memo-core](crates/glasslet-memo-core/README.md) | Memo's logic: md files in folders, boards, search, trash. No UI |
-| glasslet-clock-core | Clock's logic: alarms, timers, stopwatches, reminders, its files. No UI |
-| glasslet-cal-core | The shared calendar: Korean lunar dates (1900–2050), public holidays, repeat rules. No UI |
-| glasslet-day-core, glasslet-todo-core | Day's events (.ics files) and Todo's lists and tasks. No UI |
-| glasslet-google, glasslet-drive | Google sign-in and Drive's app data folder |
-| glasslet-memo-sync, glasslet-settings-sync, glasslet-day-sync, glasslet-todo-sync | Sync: memos and settings through Drive, events through Google Calendar or CalDAV, tasks through Google Tasks |
+| [glasslet-shell](crates/glasslet-shell/README.md) | 모든 앱이 함께 쓰는 Rust 부분: 디스플레이 서버 선택, 창 도우미, 설정 폴더, 원자적 저장, 로컬 시간, 고정 키 |
+| [glasslet-ui](crates/glasslet-ui/README.md) | 함께 쓰는 Slint 유리 UI: 창 껍데기, 메뉴, 대화상자, 토스트, 색조, 아이콘, 설정·도움말 화면 |
+| [glasslet-calc-core](crates/glasslet-calc-core/README.md) | Calc 엔진: 64자리 연산, 단위, 환율, 진법, 수식, 기록. UI 없음 |
+| [glasslet-memo-core](crates/glasslet-memo-core/README.md) | Memo 로직: 폴더 속 md 파일, 보드, 검색, 휴지통. UI 없음 |
+| glasslet-clock-core | Clock 로직: 알람, 타이머, 스톱워치, 알림, 파일. UI 없음 |
+| glasslet-cal-core | 공용 달력: 음력(1900~2050), 공휴일, 반복 규칙. UI 없음 |
+| glasslet-day-core, glasslet-todo-core | Day의 일정(.ics 파일), Todo의 목록과 할 일. UI 없음 |
+| glasslet-google, glasslet-drive | 구글 로그인, Drive 앱 데이터 폴더 |
+| glasslet-memo-sync, glasslet-settings-sync, glasslet-day-sync, glasslet-todo-sync | 동기화: 메모와 설정은 Drive로, 일정은 구글 캘린더나 CalDAV로, 할 일은 구글 태스크로 |
 
-## Documents
+## 문서
 
-What the Suite stands for, and the rules every app follows, are in [docs/PHILOSOPHY.md](docs/PHILOSOPHY.md) (Korean). Design notes, plans and reviews are in [docs/](docs/README.md). Changes are listed in [CHANGELOG.md](CHANGELOG.md), plans in [ROADMAP.md](ROADMAP.md).
+Suite가 지키는 것과 모든 앱이 따르는 규칙: [docs/PHILOSOPHY.md](docs/PHILOSOPHY.md). 설계, 계획, 검토 문서: [docs/](docs/README.md). 변경 내역: [CHANGELOG.md](CHANGELOG.md). 계획: [ROADMAP.md](ROADMAP.md).
 
-## Contributing
+## 기여하기
 
-See [CONTRIBUTING.md](CONTRIBUTING.md) for translations, accessibility and bug reports, and [DEVELOP.md](DEVELOP.md) for building and the code layout.
+번역, 접근성, 버그 신고: [CONTRIBUTING.md](CONTRIBUTING.md). 빌드와 코드 구조: [DEVELOP.md](DEVELOP.md).
 
-## License
+## 라이선스
 
-The Glasslet code is under the [MIT](LICENSE) license. The apps use [Slint](https://slint.dev) under its [Royalty-free License 2.0](https://github.com/slint-ui/slint/blob/master/LICENSES/LicenseRef-Slint-Royalty-free-2.0.md): each app shows "Made with Slint" where it tells about itself (Calc's About page, the bottom of the other apps' settings), and the badge is here. Other people's fonts, icons, data and crates keep their own licenses: see [docs/LICENSES.md](docs/LICENSES.md) and [THIRD-PARTY-LICENSES.txt](THIRD-PARTY-LICENSES.txt), which every package ships.
+Glasslet 코드는 [MIT](LICENSE) 라이선스. 앱은 [Slint](https://slint.dev)를 [Royalty-free License 2.0](https://github.com/slint-ui/slint/blob/master/LICENSES/LicenseRef-Slint-Royalty-free-2.0.md)으로 사용한다. 따라서 앱마다 자기소개 화면(Calc는 정보 화면, 나머지 앱은 설정 맨 아래)에 "Made with Slint"를 표시하며 아래에 배지도 단다. 제3자의 글꼴, 아이콘, 데이터, 크레이트는 각자의 라이선스를 따른다. [docs/LICENSES.md](docs/LICENSES.md)와 모든 패키지에 포함되는 [THIRD-PARTY-LICENSES.txt](THIRD-PARTY-LICENSES.txt) 참고.
 
 [![#MadeWithSlint](https://raw.githubusercontent.com/slint-ui/slint/master/logo/MadeWithSlint-logo-whitebg.png "#MadeWithSlint")](https://slint.dev)

@@ -127,6 +127,7 @@ export component TimeGrid inherits Rectangle {
         background: ha.has-hover ? Look.fg.with-alpha(0.06) : transparent;
         animate background { duration: Motion.hover; }
         Text {
+            accessible-role: none;
             y: 4px;
             width: parent.width;
             text: d.label;
@@ -145,6 +146,7 @@ export component TimeGrid inherits Rectangle {
             border-width: d.sel && !d.today ? 1.5px : 0;
             border-color: root.accent;
             Text {
+                accessible-role: none;
                 text: d.num;
                 font-size: 17px;
                 font-weight: 600;
@@ -154,6 +156,7 @@ export component TimeGrid inherits Rectangle {
             }
         }
         if d.holiday != "" || d.lunar != "": Text {
+            accessible-role: none;
             x: parent.width / 2 + 18px;
             y: 27px;
             width: parent.width / 2 - 20px;
@@ -208,6 +211,7 @@ export component TimeGrid inherits Rectangle {
             opacity: root.drag-id == b.id ? 0.35 : 1;
             animate opacity { duration: Motion.hover; }
             Text {
+                accessible-role: none;
                 x: 6px;
                 width: parent.width - 10px;
                 text: (b.task ? (b.done ? "● " : "○ ") : "") + b.title;
@@ -342,6 +346,7 @@ export component TimeGrid inherits Rectangle {
                     padding-top: 2px;
                     alignment: start;
                     Text {
+                        accessible-role: none;
                         text: (b.task ? (b.done ? "● " : "○ ") : "") + b.title;
                         font-size: 11px;
                         font-weight: 600;
@@ -349,7 +354,7 @@ export component TimeGrid inherits Rectangle {
                         overflow: elide;
                         wrap: b.len >= 45 ? word-wrap : no-wrap;
                     }
-                    if b.len >= 40: Text { text: b.time + (b.sub != "" ? ", " + b.sub : ""); font-size: 10px; color: Look.fg.with-alpha(0.75); overflow: elide; }
+                    if b.len >= 40: Text { accessible-role: none; text: b.time + (b.sub != "" ? ", " + b.sub : ""); font-size: 10px; color: Look.fg.with-alpha(0.75); overflow: elide; }
                 }
                 // The body moves it, the bottom 8 px change its length (M5, M6).
                 bta2 := TouchArea {

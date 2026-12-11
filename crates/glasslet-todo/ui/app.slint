@@ -108,7 +108,7 @@ component BoardColumn inherits Rectangle {
             padding-left: 10px;
             spacing: 12px;
             VerticalLayout { alignment: center; Icon { width: 20px; height: 20px; d: TodoIcons.add-task; fill: Look.lift(root.accent, 0.2); } }
-            Text { text: @tr("Add a task"); font-size: 14px; font-weight: 600; color: Look.lift(root.accent, 0.2); vertical-alignment: center; }
+            Text { accessible-role: none; text: @tr("Add a task"); font-size: 14px; font-weight: 600; color: Look.lift(root.accent, 0.2); vertical-alignment: center; }
         }
     }
     cf := Flickable {
@@ -830,7 +830,7 @@ export component TodoWindow inherits Window {
                     border-color: Look.danger-ink.with-alpha(0.45);
                     accessible-role: text;
                     accessible-label: root.unsaved;
-                    Text { x: 10px; width: parent.width - 110px; text: root.unsaved; font-size: 12px; color: Look.fg; vertical-alignment: center; overflow: elide; }
+                    Text { accessible-role: none; x: 10px; width: parent.width - 110px; text: root.unsaved; font-size: 12px; color: Look.fg; vertical-alignment: center; overflow: elide; }
                     SheetButton { width: 100px; x: parent.width - self.width; y: 0px; height: 32px; text: @tr("Try again"); accent: root.tint.accent; clicked => { root.header("retry"); } }
                 }
 
@@ -980,7 +980,7 @@ export component TodoWindow inherits Window {
                                 padding-left: 12px;
                                 spacing: 12px;
                                 VerticalLayout { alignment: center; Icon { width: 20px; height: 20px; d: TodoIcons.add-task; fill: Look.lift(root.tint.accent, 0.2); } }
-                                Text { text: @tr("Add a task"); font-size: 14px; font-weight: 600; color: Look.lift(root.tint.accent, 0.2); vertical-alignment: center; }
+                                Text { accessible-role: none; text: @tr("Add a task"); font-size: 14px; font-weight: 600; color: Look.lift(root.tint.accent, 0.2); vertical-alignment: center; }
                             }
                         }
                         list-area := Rectangle {

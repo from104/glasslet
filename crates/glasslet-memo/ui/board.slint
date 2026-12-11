@@ -257,7 +257,7 @@ export component BoardWindow inherits Window {
                         HorizontalLayout {
                             padding-left: 10px;
                             padding-right: 10px;
-                            bn := Text { text: root.board-name; color: root.renaming ? transparent : Look.fg; font-size: 13px; font-weight: 600; vertical-alignment: center; }
+                            bn := Text { accessible-role: none; text: root.board-name; color: root.renaming ? transparent : Look.fg; font-size: 13px; font-weight: 600; vertical-alignment: center; }
                         }
                         bt := TouchArea {
                             enabled: !root.renaming;
@@ -348,12 +348,14 @@ export component BoardWindow inherits Window {
                                 alignment: center;
                                 spacing: 6px;
                                 Text {
+                                    accessible-role: none;
                                     text: root.drop-mode == 2 ? "↑" : "↓";
                                     color: Look.fg;
                                     font-size: root.drop-hot ? 18px : 15px;
                                     vertical-alignment: center;
                                 }
                                 anchor-text := Text {
+                                    accessible-role: none;
                                     text: root.drop-mode == 2 ? (root.drop-hot ? @tr("Let go: out to the desktop") : @tr("Drop here to take it out")) : (root.drop-hot ? @tr("Let go: into this board") : @tr("Drop here to put it on this board"));
                                     color: Look.fg;
                                     font-size: 12px;

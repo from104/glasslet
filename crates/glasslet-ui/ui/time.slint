@@ -93,6 +93,7 @@ export component ClockFace inherits Rectangle {
 
     // Numbers.
     for i in (root.numbers == 0 || root.small ? 0 : 12): Text {
+        accessible-role: none;
         property <int> n: i == 0 ? 12 : i;
         property <bool> shown: root.numbers == 2 || Math.mod(i, 3) == 0;
         visible: shown;
@@ -110,6 +111,7 @@ export component ClockFace inherits Rectangle {
 
     // The inner lines.
     if root.top-text != "": Text {
+        accessible-role: none;
         y: root.height * 0.27;
         width: root.width;
         text: root.top-text;
@@ -118,6 +120,7 @@ export component ClockFace inherits Rectangle {
         horizontal-alignment: center;
     }
     if root.bottom-text != "": Text {
+        accessible-role: none;
         y: root.height * 0.63;
         width: root.width;
         text: root.bottom-text;
@@ -126,6 +129,7 @@ export component ClockFace inherits Rectangle {
         horizontal-alignment: center;
     }
     if root.foot-text != "": Text {
+        accessible-role: none;
         y: root.height * 0.70;
         width: root.width;
         text: root.foot-text;
@@ -159,7 +163,7 @@ export component ClockFace inherits Rectangle {
             height: 20px;
             border-radius: 6px;
             background: Look.paper(root.tint.top, root.tint.note).with-alpha(0.95);
-            lbl := Text { text: m.label; color: Look.fg; font-size: 11px; horizontal-alignment: center; vertical-alignment: center; }
+            lbl := Text { accessible-role: none; text: m.label; color: Look.fg; font-size: 11px; horizontal-alignment: center; vertical-alignment: center; }
         }
     }
 
@@ -303,6 +307,7 @@ export component Chip inherits Rectangle {
     animate opacity { duration: Motion.hover; }
     animate background, border-color { duration: Motion.hover; }
     label := Text {
+        accessible-role: none;
         text: root.text;
         color: root.on ? Look.fg : Look.fg.with-alpha(0.82);
         animate color { duration: Motion.hover; }
@@ -386,7 +391,7 @@ component KeypadKey inherits Rectangle {
         background: @linear-gradient(180deg, Look.fg.with-alpha(Look.light ? 0.0 : 0.08) 0%, transparent 100%);
         animate background { duration: Motion.hover; }
     }
-    Text { text: root.text; color: Look.fg; font-size: 17px; horizontal-alignment: center; vertical-alignment: center; }
+    Text { accessible-role: none; text: root.text; color: Look.fg; font-size: 17px; horizontal-alignment: center; vertical-alignment: center; }
     kt := TouchArea { enabled: root.enabled; clicked => { root.clicked(); } }
 }
 

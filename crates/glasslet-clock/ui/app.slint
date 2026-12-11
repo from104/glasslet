@@ -27,7 +27,7 @@ component RingButton inherits Rectangle {
     border-width: 1px;
     border-color: strong ? accent : Look.fg.with-alpha(0.2);
     animate border-color { duration: Motion.hover; }
-    Text { text: root.text; color: Look.fg; font-size: root.big ? 18px : 14px; font-weight: root.strong ? 600 : 400; horizontal-alignment: center; vertical-alignment: center; }
+    Text { accessible-role: none; text: root.text; color: Look.fg; font-size: root.big ? 18px : 14px; font-weight: root.strong ? 600 : 400; horizontal-alignment: center; vertical-alignment: center; }
     rb := TouchArea { clicked => { root.clicked(); } }
 }
 
@@ -66,7 +66,7 @@ component SheetButton inherits Rectangle {
     border-width: 1px;
     border-color: strong ? accent : Look.fg.with-alpha(0.15);
     animate border-color { duration: Motion.hover; }
-    sbt := Text { text: root.text; color: root.danger ? Look.danger-ink : Look.fg; font-size: 13px; font-weight: root.strong ? 600 : 400; horizontal-alignment: center; vertical-alignment: center; }
+    sbt := Text { accessible-role: none; text: root.text; color: root.danger ? Look.danger-ink : Look.fg; font-size: 13px; font-weight: root.strong ? 600 : 400; horizontal-alignment: center; vertical-alignment: center; }
     KeyFocus { radius: 10px; press => { root.clicked(); } }
     sb := TouchArea { clicked => { root.clicked(); } }
 }
@@ -231,13 +231,13 @@ export component RingWindow inherits Window {
                     accessible-action-default => { root.expanded = !root.expanded; }
                     HorizontalLayout {
                         spacing: 8px;
-                        Text { text: (root.expanded ? "▾ " : "▸ ") + @tr("{} more", root.items.length - 1); color: Look.fg.with-alpha(0.8); font-size: 12px; vertical-alignment: center; horizontal-stretch: 1; }
+                        Text { accessible-role: none; text: (root.expanded ? "▾ " : "▸ ") + @tr("{} more", root.items.length - 1); color: Look.fg.with-alpha(0.8); font-size: 12px; vertical-alignment: center; horizontal-stretch: 1; }
                         Rectangle {
                             width: da.preferred-width + 16px;
                             border-radius: 8px;
                             background: dt.has-hover ? Look.fg.with-alpha(0.16) : Look.fg.with-alpha(0.08);
                             animate background { duration: Motion.hover; }
-                            da := Text { text: @tr("Dismiss all"); color: Look.fg; font-size: 12px; horizontal-alignment: center; vertical-alignment: center; }
+                            da := Text { accessible-role: none; text: @tr("Dismiss all"); color: Look.fg; font-size: 12px; horizontal-alignment: center; vertical-alignment: center; }
                             dt := TouchArea { clicked => { root.act("dismiss-all", ""); } }
                         }
                     }
@@ -701,9 +701,9 @@ export component ClockWindow inherits Window {
                                                     alignment: center;
                                                     ClockFace { width: 50px; small: true; night: w.night; tint: root.tint; hours: w.hours; minutes: w.minutes; show-seconds: false; }
                                                 }
-                                                Text { text: w.name; color: Look.fg.with-alpha(0.85); font-size: 11px; horizontal-alignment: center; overflow: elide; }
-                                                Text { text: w.time; color: Look.fg.with-alpha(0.75); font-size: 10px; horizontal-alignment: center; overflow: elide; }
-                                                Text { text: w.offset + (w.day != "" ? " · " + w.day : ""); color: Look.fg.with-alpha(0.55); font-size: 10px; horizontal-alignment: center; overflow: elide; }
+                                                Text { accessible-role: none; text: w.name; color: Look.fg.with-alpha(0.85); font-size: 11px; horizontal-alignment: center; overflow: elide; }
+                                                Text { accessible-role: none; text: w.time; color: Look.fg.with-alpha(0.75); font-size: 10px; horizontal-alignment: center; overflow: elide; }
+                                                Text { accessible-role: none; text: w.offset + (w.day != "" ? " · " + w.day : ""); color: Look.fg.with-alpha(0.55); font-size: 10px; horizontal-alignment: center; overflow: elide; }
                                             }
                                         }
                                     }
@@ -1261,6 +1261,7 @@ export component ClockWindow inherits Window {
                                     accessible-label: root.sheet-more ? @tr("Less") : @tr("More");
                                     accessible-action-default => { root.sheet-more = !root.sheet-more; }
                                     Text {
+                                        accessible-role: none;
                                         text: (root.sheet-more ? "▾ " : "▸ ") + (root.sheet-more ? @tr("Less") : @tr("More options"));
                                         color: Look.lift(root.tint.accent, 0.3);
                                         font-size: 13px;
@@ -1351,8 +1352,8 @@ export component ClockWindow inherits Window {
                                             HorizontalLayout {
                                                 padding-left: 10px;
                                                 padding-right: 10px;
-                                                Text { text: p.title; color: Look.fg; font-size: 13px; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
-                                                Text { text: p.sub; color: Look.fg.with-alpha(0.6); font-size: 11px; vertical-alignment: center; }
+                                                Text { accessible-role: none; text: p.title; color: Look.fg; font-size: 13px; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
+                                                Text { accessible-role: none; text: p.sub; color: Look.fg.with-alpha(0.6); font-size: 11px; vertical-alignment: center; }
                                             }
                                             pt := TouchArea { clicked => { root.sheet-pick(p.id); } }
                                         }

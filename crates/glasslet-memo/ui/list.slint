@@ -86,14 +86,14 @@ component MemoRow inherits Rectangle {
                 height: 16px;
                 border-radius: 8px;
                 background: #ef6c00cc;
-                cf := Text { text: @tr("Conflict copy"); color: Look.on-solid; font-size: 10px; horizontal-alignment: center; vertical-alignment: center; }
+                cf := Text { accessible-role: none; text: @tr("Conflict copy"); color: Look.on-solid; font-size: 10px; horizontal-alignment: center; vertical-alignment: center; }
             }
             // Only on its board, or hidden.
             if item.state == 1 || (item.state == 2 && !root.touch-ui): VerticalLayout {
                 alignment: center;
                 Icon { width: 13px; height: 13px; d: item.state == 1 ? Icons.book : MemoIcons.hidden; fill: Look.fg.with-alpha(0.439); }
             }
-            Text { text: item.date; color: Look.fg.with-alpha(0.502); font-size: 11px; vertical-alignment: center; }
+            Text { accessible-role: none; text: item.date; color: Look.fg.with-alpha(0.502); font-size: 11px; vertical-alignment: center; }
         }
         StyledText {
             text: item.snippet;
@@ -509,6 +509,7 @@ export component ListWindow inherits Window {
                                                     accessible-label: it.folded ? @tr("Unfold") : @tr("Fold");
                                                     accessible-action-default => { root.open("fold:" + it.date); }
                                                     Text {
+                                                        accessible-role: none;
                                                         text: it.folded ? "▸" : "▾";
                                                         color: Look.lift(root.tint.accent, 0.3);
                                                         font-size: 12px;
@@ -519,6 +520,7 @@ export component ListWindow inherits Window {
                                                 }
                                                 VerticalLayout { alignment: end; padding-bottom: 3px; Icon { width: 14px; height: 14px; d: it.path != "" ? Icons.book : root.mobile ? Icons.article : MemoIcons.desktop; fill: Look.lift(root.tint.accent, 0.3); } }
                                                 Text {
+                                                    accessible-role: none;
                                                     horizontal-stretch: 1;
                                                     text: it.plain;
                                                     color: Look.lift(root.tint.accent, 0.3);
@@ -528,6 +530,7 @@ export component ListWindow inherits Window {
                                                     vertical-alignment: bottom;
                                                 }
                                                 if it.path != "": Text {
+                                                    accessible-role: none;
                                                     text: ht.has-hover && !root.mobile ? @tr("Open board") + " ›" : "›";
                                                     color: Look.fg.with-alpha(0.5);
                                                     font-size: 11px;

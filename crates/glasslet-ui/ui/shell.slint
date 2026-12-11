@@ -25,7 +25,7 @@ export component SmallButton inherits Rectangle {
     HorizontalLayout {
         padding-left: 10px;
         padding-right: 10px;
-        Text { text: root.text; color: Look.fg.with-alpha(0.902); font-size: 12px; vertical-alignment: center; horizontal-alignment: center; }
+        Text { accessible-role: none; text: root.text; color: Look.fg.with-alpha(0.902); font-size: 12px; vertical-alignment: center; horizontal-alignment: center; }
     }
     t := TouchArea { clicked => { root.clicked(); } }
 }
@@ -143,8 +143,8 @@ export component Picker inherits Rectangle {
                                 accessible-action-default => { root.star(it.id); }
                                 TouchArea { enabled: root.open; clicked => { root.star(it.id); } }
                             }
-                            Text { text: it.label; color: Look.fg; font-size: 15px; vertical-alignment: center; horizontal-stretch: 0; }
-                            Text { horizontal-stretch: 1; text: it.detail; color: Look.fg.with-alpha(0.549); font-size: 12px; vertical-alignment: center; horizontal-alignment: right; overflow: elide; }
+                            Text { accessible-role: none; text: it.label; color: Look.fg; font-size: 15px; vertical-alignment: center; horizontal-stretch: 0; }
+                            Text { accessible-role: none; horizontal-stretch: 1; text: it.detail; color: Look.fg.with-alpha(0.549); font-size: 12px; vertical-alignment: center; horizontal-alignment: right; overflow: elide; }
                         }
                     }
                 }
@@ -176,6 +176,7 @@ export component WindowButton inherits Rectangle {
     background: t.has-hover ? (danger ? #ff5f6dcc : Look.fg.with-alpha(0.18)) : lit ? accent.with-alpha(0.35) : Look.fg.with-alpha(0.071);
     animate background { duration: Motion.hover; }
     Text {
+        accessible-role: none;
         text: root.text;
         color: danger && t.has-hover ? Look.on-solid : Look.fg.with-alpha(0.851);
         animate color { duration: Motion.hover; }
@@ -656,9 +657,9 @@ export component WindowMenu inherits FocusScope {
                         horizontal-stretch: 1;
                         // One line per entry (the menu fits a small window);
                         // the caption stays for screen readers.
-                        Text { text: it.label; color: Look.fg; font-size: 14px; }
+                        Text { accessible-role: none; text: it.label; color: Look.fg; font-size: 14px; }
                     }
-                    if !root.touch: Text { text: it.key; color: Look.fg.with-alpha(0.502); font-size: 12px; vertical-alignment: center; }
+                    if !root.touch: Text { accessible-role: none; text: it.key; color: Look.fg.with-alpha(0.502); font-size: 12px; vertical-alignment: center; }
                     Rectangle { width: 4px; }
                 }
             }
@@ -763,14 +764,14 @@ export component PopupMenu inherits Rectangle {
                     padding-left: 10px;
                     padding-right: 10px;
                     spacing: 8px;
-                    if it.tickable: Text { width: 16px; text: it.checked ? "✓" : ""; color: Look.fg; font-size: 14px; vertical-alignment: center; horizontal-alignment: center; }
+                    if it.tickable: Text { accessible-role: none; width: 16px; text: it.checked ? "✓" : ""; color: Look.fg; font-size: 14px; vertical-alignment: center; horizontal-alignment: center; }
                     VerticalLayout {
                         alignment: center;
                         horizontal-stretch: 1;
-                        Text { text: it.label; color: it.danger ? Look.danger-ink : Look.fg; font-size: 13px; }
-                        if it.caption != "": Text { text: it.caption; color: Look.fg.with-alpha(0.6); font-size: 11px; overflow: elide; }
+                        Text { accessible-role: none; text: it.label; color: it.danger ? Look.danger-ink : Look.fg; font-size: 13px; }
+                        if it.caption != "": Text { accessible-role: none; text: it.caption; color: Look.fg.with-alpha(0.6); font-size: 11px; overflow: elide; }
                     }
-                    if it.key != "" && !root.touch: Text { text: it.key; color: Look.fg.with-alpha(0.502); font-size: 11px; vertical-alignment: center; }
+                    if it.key != "" && !root.touch: Text { accessible-role: none; text: it.key; color: Look.fg.with-alpha(0.502); font-size: 11px; vertical-alignment: center; }
                 }
             }
         }
@@ -951,7 +952,7 @@ export component TintList inherits Rectangle {
                         border-color: Look.fg.with-alpha(0.302);
                     }
                 }
-                Text { text: i < names.length ? names[i] : tt.name; color: Look.fg; font-size: 13px; vertical-alignment: center; }
+                Text { accessible-role: none; text: i < names.length ? names[i] : tt.name; color: Look.fg; font-size: 13px; vertical-alignment: center; }
             }
         }
     }
@@ -1094,7 +1095,7 @@ export component ConfirmDialog inherits Rectangle {
                     accessible-role: button;
                     accessible-label: b.label;
                     accessible-action-default => { root.chose(b.yes); }
-                    bl := Text { text: b.label; color: b.yes && root.danger ? Look.danger-ink : Look.lift(tint.accent, 0.4); font-size: 14px; font-weight: 600; horizontal-alignment: center; vertical-alignment: center; }
+                    bl := Text { accessible-role: none; text: b.label; color: b.yes && root.danger ? Look.danger-ink : Look.lift(tint.accent, 0.4); font-size: 14px; font-weight: 600; horizontal-alignment: center; vertical-alignment: center; }
                     bt := TouchArea { enabled: root.open; clicked => { root.chose(b.yes); } }
                 }
             }
@@ -1156,6 +1157,7 @@ export component KeyTooltip inherits Rectangle {
     drop-shadow-blur: 6px;
     drop-shadow-color: #00000066;
     tip-label := Text {
+        accessible-role: none;
         text: tip-last;
         color: Tip.kind == 0 ? Look.lift(tint.accent, 0.6) : Look.fg;
         animate color { duration: Motion.hover; }
@@ -1203,7 +1205,7 @@ export component ToastStack inherits VerticalLayout {
             padding-left: 14px;
             padding-right: 8px;
             spacing: 8px;
-            tl := Text { text: t.text; color: Look.on-solid; font-size: 13px; wrap: word-wrap; vertical-alignment: center; horizontal-alignment: center; }
+            tl := Text { accessible-role: none; text: t.text; color: Look.on-solid; font-size: 13px; wrap: word-wrap; vertical-alignment: center; horizontal-alignment: center; }
             if t.action != "": Rectangle {
                 // (its action button)
                 width: at.preferred-width + 20px;
@@ -1213,7 +1215,7 @@ export component ToastStack inherits VerticalLayout {
                 accessible-role: button;
                 accessible-label: at.text;
                 accessible-action-default => { root.action(t.id, t.action); }
-                at := Text { text: UiTxt.undo; color: Look.fg; font-size: 13px; font-weight: 700; horizontal-alignment: center; vertical-alignment: center; }
+                at := Text { accessible-role: none; text: UiTxt.undo; color: Look.fg; font-size: 13px; font-weight: 700; horizontal-alignment: center; vertical-alignment: center; }
                 ab := TouchArea { enabled: !t.leaving; clicked => { root.action(t.id, t.action); } }
             }
             // × lets it go (action "": nothing else happens).

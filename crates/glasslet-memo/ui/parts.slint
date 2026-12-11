@@ -450,8 +450,8 @@ export component MenuLine inherits Rectangle {
         padding-right: 10px;
         spacing: 10px;
         if icon != "": VerticalLayout { alignment: center; Icon { width: 18px; height: 18px; d: root.icon; fill: danger ? Look.danger-ink : Look.fg.with-alpha(0.851); } }
-        Text { text: root.label; color: danger ? (Look.light ? #b3261e : #ff9aa2) : Look.fg; font-size: 13px; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
-        if key != "": Text { text: root.key; color: Look.fg.with-alpha(0.439); font-size: 11px; vertical-alignment: center; }
+        Text { accessible-role: none; text: root.label; color: danger ? (Look.light ? #b3261e : #ff9aa2) : Look.fg; font-size: 13px; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
+        if key != "": Text { accessible-role: none; text: root.key; color: Look.fg.with-alpha(0.439); font-size: 11px; vertical-alignment: center; }
         if show-check: VerticalLayout {
             alignment: center;
             Rectangle {

@@ -214,13 +214,14 @@ component CalcFace inherits VerticalLayout {
                         accessible-label: Txt.result + display-prefix + display + " " + display-suffix;
                         // The digits' ink centered in the row (see sub-row.lift).
                         property <length> lift: root.lcd-lift * dnum.font-size - (root.mobile ? 3px : 0px);
-                        if display-prefix != "": Rectangle { width: dp-t.preferred-width; dp-t := Text { text: display-prefix; font-size: 30px / lcd; color: Look.lift(accent, 0.4); vertical-alignment: center; height: parent.height; y: root.lcd-base * dnum.font-size - 0.388 * 30px - main-row.lift; } }
+                        if display-prefix != "": Rectangle { width: dp-t.preferred-width; dp-t := Text { accessible-role: none; text: display-prefix; font-size: 30px / lcd; color: Look.lift(accent, 0.4); vertical-alignment: center; height: parent.height; y: root.lcd-base * dnum.font-size - 0.388 * 30px - main-row.lift; } }
                         // A unit, symbol or base mark sits on the digits' baseline: centered,
                         // the LCD baseline is lcd-base below the middle and Noto Sans's
                         // 0.388em (font metrics), so the affix moves down by the difference.
                         Rectangle {
                             width: dnum.preferred-width;
                             dnum := Text {
+                                accessible-role: none;
                                 height: parent.height;
                                 y: -main-row.lift;
                                 text: face.memory-shown ? memory : display;
@@ -232,7 +233,7 @@ component CalcFace inherits VerticalLayout {
                                 vertical-alignment: center;
                             }
                         }
-                        if display-suffix != "": Rectangle { width: ds-t.preferred-width; ds-t := Text { text: display-suffix; font-size: 20px / lcd; color: Look.lift(accent, 0.4); vertical-alignment: center; height: parent.height; y: root.lcd-base * dnum.font-size - 0.388 * 20px - main-row.lift; } }
+                        if display-suffix != "": Rectangle { width: ds-t.preferred-width; ds-t := Text { accessible-role: none; text: display-suffix; font-size: 20px / lcd; color: Look.lift(accent, 0.4); vertical-alignment: center; height: parent.height; y: root.lcd-base * dnum.font-size - 0.388 * 20px - main-row.lift; } }
                     }
                 }
             }
@@ -312,8 +313,8 @@ component CalcFace inherits VerticalLayout {
                     padding-left: 8px;
                     padding-right: 22px;
                     padding-top: 3px;
-                    Text { text: b.caption; color: Look.fg.with-alpha(0.651); font-size: 10px; overflow: elide; }
-                    Text { text: b.label; color: Look.fg; font-size: 14px; overflow: elide; }
+                    Text { accessible-role: none; text: b.caption; color: Look.fg.with-alpha(0.651); font-size: 10px; overflow: elide; }
+                    Text { accessible-role: none; text: b.label; color: Look.fg; font-size: 14px; overflow: elide; }
                 }
                 // A list icon: this opens a list; a loop icon: this cycles.
                 if b.caption != "": Icon {
@@ -325,6 +326,7 @@ component CalcFace inherits VerticalLayout {
                     fill: Look.fg.with-alpha(0.702);
                 }
                 sel-label := Text {
+                    accessible-role: none;
                     visible: b.caption == "" && b.label != "⇄";
                     text: b.label;
                     color: Look.fg;
@@ -354,10 +356,11 @@ component CalcFace inherits VerticalLayout {
                 // (see CalcFace), so the row shifts by that much: the same space
                 // above and below.
                 property <length> lift: root.lcd-lift * snum.font-size;
-                if sub-prefix != "": Rectangle { width: sp-t.preferred-width; sp-t := Text { text: sub-prefix; font-size: 22px / lcd; color: face.memory-shown ? Look.lift(accent, 0.4) : Look.fg.with-alpha(0.8); vertical-alignment: center; height: parent.height; y: root.lcd-base * snum.font-size - 0.388 * 22px - sub-row.lift; } }
+                if sub-prefix != "": Rectangle { width: sp-t.preferred-width; sp-t := Text { accessible-role: none; text: sub-prefix; font-size: 22px / lcd; color: face.memory-shown ? Look.lift(accent, 0.4) : Look.fg.with-alpha(0.8); vertical-alignment: center; height: parent.height; y: root.lcd-base * snum.font-size - 0.388 * 22px - sub-row.lift; } }
                 Rectangle {
                     width: snum.preferred-width;
                     snum := Text {
+                        accessible-role: none;
                         height: parent.height;
                         y: -sub-row.lift;
                         text: face.memory-shown && face.sub-memory != "" ? face.sub-memory : sub-display;
@@ -368,7 +371,7 @@ component CalcFace inherits VerticalLayout {
                         vertical-alignment: center;
                     }
                 }
-                if sub-suffix != "": Rectangle { width: ss-t.preferred-width; ss-t := Text { text: sub-suffix; font-size: 16px / lcd; color: face.memory-shown ? Look.lift(accent, 0.4) : Look.fg.with-alpha(0.8); vertical-alignment: center; height: parent.height; y: root.lcd-base * snum.font-size - 0.388 * 16px - sub-row.lift; } }
+                if sub-suffix != "": Rectangle { width: ss-t.preferred-width; ss-t := Text { accessible-role: none; text: sub-suffix; font-size: 16px / lcd; color: face.memory-shown ? Look.lift(accent, 0.4) : Look.fg.with-alpha(0.8); vertical-alignment: center; height: parent.height; y: root.lcd-base * snum.font-size - 0.388 * 16px - sub-row.lift; } }
             }
         }
 
@@ -1199,8 +1202,8 @@ export component AppWindow inherits Window {
                                             animate background { duration: Motion.hover; }
                                             Icon { width: 14px; height: 14px; x: 1px; y: 1px; d: Icons.check; fill: #000000cc; opacity: tips-on-start ? 1 : 0; animate opacity { duration: Motion.hover; } }
                                         }
-                                        Text { text: Txt.show-tips-on-start; color: Look.fg.with-alpha(0.851); font-size: 12px; vertical-alignment: center; }
-                                        Text { text: tip-page; color: Look.fg.with-alpha(0.502); font-size: 12px; vertical-alignment: center; }
+                                        Text { accessible-role: none; text: Txt.show-tips-on-start; color: Look.fg.with-alpha(0.851); font-size: 12px; vertical-alignment: center; }
+                                        Text { accessible-role: none; text: tip-page; color: Look.fg.with-alpha(0.502); font-size: 12px; vertical-alignment: center; }
                                     }
                                     TouchArea { clicked => { root.press("tips-on-start"); } }
                                 }

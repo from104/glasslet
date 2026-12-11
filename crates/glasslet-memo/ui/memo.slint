@@ -389,7 +389,7 @@ export component MemoBody inherits Rectangle {
                             accessible-role: text;
                             accessible-label: @tr("Reminder") + " " + root.remind-text;
                             VerticalLayout { alignment: center; Icon { width: 13px; height: 13px; d: Icons.history; fill: Look.ink(root.tint.accent); } }
-                            Text { text: root.remind-text; color: Look.fg.with-alpha(0.8); font-size: 11px; vertical-alignment: center; }
+                            Text { accessible-role: none; text: root.remind-text; color: Look.fg.with-alpha(0.8); font-size: 11px; vertical-alignment: center; }
                         }
                     }
                     // Source ↔ rendered (Ctrl+E).
@@ -648,6 +648,7 @@ export component MemoBody inherits Rectangle {
                         accessible-role: button;
                         accessible-label: b.spoken;
                         if b.label != "": Text {
+                            accessible-role: none;
                             text: b.label;
                             color: Look.fg;
                             font-size: 14px;
@@ -811,7 +812,7 @@ export component MemoBody inherits Rectangle {
                             animate background { duration: Motion.hover; }
                             accessible-role: button;
                             accessible-label: sv.text;
-                            sv := Text { text: @tr("Save"); color: Look.fg; font-size: 12px; horizontal-alignment: center; vertical-alignment: center; }
+                            sv := Text { accessible-role: none; text: @tr("Save"); color: Look.fg; font-size: 12px; horizontal-alignment: center; vertical-alignment: center; }
                             svt := TouchArea { enabled: root.saving-as; clicked => { root.saving-as = false; root.save-as(name-field.text); } }
                         }
                     }
@@ -844,7 +845,7 @@ export component MemoBody inherits Rectangle {
                             accessible-role: button;
                             accessible-label: ut.text;
                             accessible-action-default => { root.undo-delete(); }
-                            ut := Text { text: @tr("Undo"); color: Look.fg; font-size: 13px; font-weight: 700; horizontal-alignment: center; vertical-alignment: center; }
+                            ut := Text { accessible-role: none; text: @tr("Undo"); color: Look.fg; font-size: 13px; font-weight: 700; horizontal-alignment: center; vertical-alignment: center; }
                             utt := TouchArea { enabled: root.deleted; clicked => { root.undo-delete(); } }
                         }
                     }

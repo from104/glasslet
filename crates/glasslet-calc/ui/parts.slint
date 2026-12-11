@@ -206,6 +206,7 @@ export component GlassKey inherits Rectangle {
         animate y { duration: Motion.press; }
     }
     if def.alt-label != "" && glyph(def.alt-label) == "": Text {
+        accessible-role: none;
         width: parent.width;
         y: max(2px, parent.height * 0.12) + (touch.pressed ? 1px : 0px);
         text: def.alt-label;
@@ -218,6 +219,7 @@ export component GlassKey inherits Rectangle {
     }
 
     Text {
+        accessible-role: none;
         width: parent.width;
         height: parent.height;
         text: glyph(def.label) == "" ? def.label : "";

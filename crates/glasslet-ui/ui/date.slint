@@ -139,6 +139,7 @@ export component MiniMonth inherits Rectangle {
                     border-width: c.today && !c.picked ? 1.5px : 0;
                     border-color: root.accent;
                     Text {
+                        accessible-role: none;
                         // Lifted a little over the event dot.
                         y: root.busy[i] ? (root.cell > 30px ? -3px : -2px) : 0px;
                         height: parent.height;
@@ -289,6 +290,7 @@ export component DatePicker inherits Rectangle {
                 border-width: (i == root.cursor && keys.has-focus) || c.today ? 1.5px : 0;
                 border-color: i == root.cursor && keys.has-focus ? Look.fg.with-alpha(0.85) : root.accent;
                 Text {
+                    accessible-role: none;
                     y: c.lunar != "" ? (parent.height - 32px) / 2 + 4px : 0;
                     height: c.lunar != "" ? 16px : parent.height;
                     width: parent.width;
@@ -300,6 +302,7 @@ export component DatePicker inherits Rectangle {
                     color: (c.picked ? Look.on-solid : c.kind == 2 ? Look.danger-ink : c.kind == 1 ? Look.sat-ink : Look.fg).with-alpha(c.dim ? 0.38 : 1);
                 }
                 if c.lunar != "": Text {
+                    accessible-role: none;
                     y: (parent.height - 32px) / 2 + 19px;
                     width: parent.width;
                     text: c.lunar;

@@ -10,7 +10,7 @@ Glasslet의 주요 변경 사항 기록.
 
 ## [0.4.0] 2026-12-10
 
-Glasslet Day·Glasslet Todo 합류. 구글 계정 하나 또는 여럿으로 Suite 전체 동기화, 모든 앱에 오류 로그, 다섯 앱 모두 데스크톱 코드 그대로 Android 실행(소스 빌드 필요, 릴리스에 APK 아직 없음).
+Glasslet Day·Glasslet Todo 합류. 구글 계정 하나 또는 여럿으로 Suite 전체 동기화, 모든 앱에 오류 로그, 다섯 앱 모두 데스크톱 코드 그대로 Android 실행(앱마다 Suite 키로 서명한 APK를 릴리스에 첨부). macOS 패키지 없음, macOS는 소스 빌드.
 
 0.3.0은 GitHub 릴리스 없이 지나감. 0.2.1에서 올라오는 경우 아래 0.3.0 항목도 참고. Memo·Clock, Calc의 새 이름과 폴더, `glasslet-suite` 패키지가 그쪽 내용.
 
@@ -52,6 +52,8 @@ Glasslet Day·Glasslet Todo 합류. 구글 계정 하나 또는 여럿으로 Sui
 - Linux는 Slint Qt 백엔드로 실행. Windows는 winit 유지.
 - 제목 단추 순서를 흔한 배치로: 최소화, 전체 화면, 닫기.
 - 라이선스: Slint를 Royalty-free License 2.0으로 사용(README 참고).
+- Android Calc도 다른 앱처럼 Suite 릴리스 키로 서명. 예전 시험 빌드로 깐 Calc는 먼저 지워야 하고 기록도 함께 삭제.
+- 릴리스에서 macOS dmg 제외.
 
 ### 수정
 

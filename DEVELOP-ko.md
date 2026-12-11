@@ -171,7 +171,9 @@ grim shot.png
 | `snap` | `snapcraft` | `glasslet`, 앱 넷, deb를 감쌈 (`packaging/snap/`) |
 | `msi` | Windows에서 릴리스 빌드 뒤 WiX 4+ (`dotnet tool install --global wix`, `WixToolset.UI.wixext`) | `packaging/windows/glasslet-suite.wxs`, UpgradeCode(0.2의 것)는 바꾸지 말 것 |
 | `sums` | `sha256sum` | `dist/`의 `SHA256SUMS`. 업데이트 확인에 필요 |
-| macOS dmg | macOS에서 `packaging/macos/make-dmg.sh` | Calc만 |
+| macOS dmg | macOS에서 `packaging/macos/make-dmg.sh` | Calc만, 릴리스에는 없음 |
+
+릴리스: 태그 `vX.Y.Z` 푸시 → `.github/workflows/release.yml`이 패키지를 빌드하고 릴리스 초안 생성. 이어서 릴리스 키가 있는 기기에서 `packaging/android/release-apks.sh vX.Y.Z` 실행: APK 다섯 개 빌드, 키·버전 확인, APK와 `SHA256SUMS` 줄 추가, 릴리스 게시.
 
 파일 이름은 고정이에요(`glasslet-suite_<v>_amd64.deb`, `GlassletSuite-<v>-x86_64.msi` …). 업데이트 확인(`glasslet-shell::update`)이 릴리스에서 이 이름을 찾아요. 패키지마다 어떻게 설치됐는지 적은 표시 파일을 남겨요(`/usr/share/glasslet/package`, 실행 파일 옆 `package.txt`). 표시가 없는 사본(zip, 소스 빌드)은 새 릴리스를 알리기만 하고 업데이트하지 않아요.
 

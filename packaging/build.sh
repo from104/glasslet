@@ -161,7 +161,7 @@ build_msi() {
 
 # The checksums the update check verifies a download with.
 build_sums() {
-  (cd "$DIST" && shopt -s nullglob && files=(*.deb *.rpm *.flatpak *.snap *.msi) && rm -f SHA256SUMS \
+  (cd "$DIST" && shopt -s nullglob && files=(*.deb *.rpm *.flatpak *.snap *.msi *.apk) && rm -f SHA256SUMS \
     && sha256sum -- "${files[@]}" > SHA256SUMS)
   cat "$DIST/SHA256SUMS"
 }

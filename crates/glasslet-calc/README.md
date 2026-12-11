@@ -148,7 +148,7 @@ In the lists, type to search, `↑` `↓` to move, `Enter` to choose, `*` to sta
 
 ## Install
 
-Calc comes in the Glasslet Suite packages on each GitHub release: deb and rpm (`glasslet-suite`), Flatpak, Snap and a Windows MSI; macOS has a dmg with Calc alone. See [Packages](../../README.md#packages).
+Calc comes in the Glasslet Suite packages on each GitHub release: deb and rpm (`glasslet-suite`), Flatpak, Snap and a Windows MSI. There is no macOS package. See [Packages](../../README.md#packages).
 
 Or build and run it from source:
 

@@ -64,7 +64,7 @@ See [DEVELOP.md](DEVELOP.md) for the code layout, the rules and how to test on a
 
 ## Packages
 
-Each GitHub release has one package per format with the whole Suite inside: deb and rpm (`glasslet-suite`), Flatpak, Snap and a Windows MSI. There is no store; Clock looks for a new release once a day and updates the MSI, deb and rpm in place. macOS has a dmg with Calc only. `packaging/build.sh <targets>` builds them yourself; see [DEVELOP.md](DEVELOP.md#packages) and [PACKAGING-PLAN.md](docs/PACKAGING-PLAN.md).
+Each GitHub release has one package per format with the whole Suite inside: deb and rpm (`glasslet-suite`), Flatpak, Snap and a Windows MSI. There is no store; Clock looks for a new release once a day and updates the MSI, deb and rpm in place. There is no macOS package; macOS builds from source. `packaging/build.sh <targets>` builds them yourself; see [DEVELOP.md](DEVELOP.md#packages) and [PACKAGING-PLAN.md](docs/PACKAGING-PLAN.md).
 
 ```sh
 sudo apt install ./glasslet-suite_0.4.0_amd64.deb
@@ -77,7 +77,7 @@ Install the Flatpak once, either `--user` or system-wide. With both, Flatpak run
 
 Each package keeps its own settings and notes, because Flatpak and Snap move an app's folders into their sandbox: deb and rpm use `~/.config/glasslet` and `~/.local/share/glasslet`, Flatpak `~/.var/app/io.github.from104.glasslet/config/glasslet` and `…/data/glasslet`, Snap `~/snap/glasslet/current/.config/glasslet` and `…/.local/share/glasslet`. Use one package on a computer. To move, turn on Google sync in both, or copy the folders while the apps are closed.
 
-Calc, Memo, Clock, Day and Todo also build for Android, each as its own app ([MOBILE-BUILD.md](docs/MOBILE-BUILD.md)). The release has no APK yet, and they are not in a store.
+Calc, Memo, Clock, Day and Todo also build for Android, each as its own app ([MOBILE-BUILD.md](docs/MOBILE-BUILD.md)). Each release carries one APK per app (`GlassletCalc-0.4.0-android.apk` …), all signed with the same key; there is no store.
 
 The packages are not signed. On Windows, SmartScreen warns about an unknown publisher the first time: choose *More info*, then *Run anyway*.
 

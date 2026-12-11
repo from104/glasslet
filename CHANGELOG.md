@@ -10,7 +10,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [0.4.0] 2026-12-10
 
-Glasslet Day and Glasslet Todo join the Suite. The Suite syncs through Google with one or more accounts, every app keeps an error log, and all five apps run on Android from the desktop code (built from source; no APK on the release yet).
+Glasslet Day and Glasslet Todo join the Suite. The Suite syncs through Google with one or more accounts, every app keeps an error log, and all five apps run on Android from the desktop code (an APK per app on the release, signed with the Suite's key). There is no macOS package; macOS builds from source.
 
 0.3.0 had no GitHub release of its own, so coming from 0.2.1 read its notes below too: Memo and Clock, Calc's new name and folder, and the `glasslet-suite` packages.
 
@@ -50,6 +50,8 @@ Checked on a headless Linux desktop, a Windows 11 VM and the Android emulator; G
 - Linux runs on Slint's Qt backend; Windows stays on winit.
 - Title buttons are in the usual order: minimize, full screen, close.
 - License: the apps use Slint under its Royalty-free License 2.0 (see the README).
+- Android Calc is signed with the Suite's release key like the other apps. A Calc installed from an earlier test build has to be uninstalled first, which drops its history.
+- The release has no macOS dmg any more.
 - Calc's result font is now Glasslet LCD, made from DSEG (SIL Open Font License 1.1) to the same size and spacing. Digital-7 Mono, free only for personal use, is gone. The digits are placed from the new font's metrics, so they sit at the same height as before.
 - Every package and APK ships THIRD-PARTY-LICENSES.txt with the notices of the fonts, icons, data and Rust crates the apps carry ([docs/LICENSES.md](docs/LICENSES.md)). Calc's About page links to it.
 

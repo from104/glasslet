@@ -145,36 +145,10 @@ jobs:
           name: windows
           path: dist/*.msi
 
-  macos:
-    name: macOS (app in a dmg)
-    runs-on: macos-latest
-    steps:
-      - uses: actions/checkout@v4
-      # The Suite's own Google OAuth client (docs/GOOGLE-SIGN-IN.md), from
-      # the repository secret; build.rs bakes .secrets/google-client.json in.
-      # Without it a package has no Google sign-in, so the build stops.
-      - name: Google client
-        shell: bash
-        env:
-          CLIENT: ${{ secrets.GLASSLET_GOOGLE_CLIENT_JSON }}
-        run: |
-          if [ -z "$CLIENT" ]; then echo "::error::the GLASSLET_GOOGLE_CLIENT_JSON secret is not set"; exit 1; fi
-          mkdir -p .secrets && printf '%s' "$CLIENT" > .secrets/google-client.json
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
-      - name: Build
-        run: cargo build --release --locked
-      - name: dmg
-        run: packaging/macos/make-dmg.sh
-      - uses: actions/upload-artifact@v4
-        with:
-          name: macos
-          path: dist/*.dmg
-
   publish:
     name: Release
     if: startsWith(github.ref, 'refs/tags/')
-    needs: [linux, flatpak, snap, windows, macos]
+    needs: [linux, flatpak, snap, windows]
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
@@ -190,9 +164,12 @@ jobs:
         run: |
           VERSION=$(grep -m1 '^version' Cargo.toml | cut -d'"' -f2)
           awk -v v="## [$VERSION]" 'index($0, v) == 1 {on=1; next} /^## \[/ {on=0} on' CHANGELOG.md > notes.md
+      # A draft: the Android APKs are signed with the release key on the
+      # maintainer's machine and added by packaging/android/release-apks.sh,
+      # which also publishes the release.
       - uses: softprops/action-gh-release@v2
         with:
+          draft: true
           body_path: notes.md
           files: |
             dist/*
-            artifacts/macos/*

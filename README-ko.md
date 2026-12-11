@@ -64,7 +64,7 @@ cargo test                 # 모든 crate
 
 ## 패키지
 
-GitHub 릴리스마다 형식별로 Suite 전체가 든 패키지가 하나씩 있다: deb와 rpm(`glasslet-suite`), Flatpak, Snap, Windows MSI. 스토어 배포 없음. Clock이 하루 한 번 새 릴리스를 확인하며 MSI, deb, rpm은 그 자리에서 업데이트한다. macOS는 Calc만 든 dmg. `packaging/build.sh <대상>`으로 직접 빌드도 가능. [DEVELOP-ko.md](DEVELOP-ko.md#패키지)와 [PACKAGING-PLAN.md](docs/PACKAGING-PLAN.md) 참고.
+GitHub 릴리스마다 형식별로 Suite 전체가 든 패키지가 하나씩 있다: deb와 rpm(`glasslet-suite`), Flatpak, Snap, Windows MSI. 스토어 배포 없음. Clock이 하루 한 번 새 릴리스를 확인하며 MSI, deb, rpm은 그 자리에서 업데이트한다. macOS 패키지 없음, macOS는 소스 빌드. `packaging/build.sh <대상>`으로 직접 빌드도 가능. [DEVELOP-ko.md](DEVELOP-ko.md#패키지)와 [PACKAGING-PLAN.md](docs/PACKAGING-PLAN.md) 참고.
 
 ```sh
 sudo apt install ./glasslet-suite_0.4.0_amd64.deb
@@ -77,7 +77,7 @@ Flatpak은 `--user`와 시스템 중 한 곳에만 설치한다. 둘 다 있으�
 
 설정과 메모는 패키지마다 따로 둔다. Flatpak과 Snap이 앱 폴더를 자기 샌드박스 안으로 옮기기 때문. deb·rpm은 `~/.config/glasslet`과 `~/.local/share/glasslet`, Flatpak은 `~/.var/app/io.github.from104.glasslet/config/glasslet`과 `…/data/glasslet`, Snap은 `~/snap/glasslet/current/.config/glasslet`과 `…/.local/share/glasslet`을 쓴다. 한 컴퓨터에서는 패키지 하나만 사용. 옮길 때는 양쪽에서 구글 동기화를 켜거나, 앱을 모두 닫고 폴더를 복사한다.
 
-Calc, Memo, Clock, Day, Todo는 Android에서도 앱 하나씩으로 빌드된다([MOBILE-BUILD.md](docs/MOBILE-BUILD.md)). 릴리스에 APK 없음, 스토어 등록도 없음.
+Calc, Memo, Clock, Day, Todo는 Android에서도 앱 하나씩으로 빌드된다([MOBILE-BUILD.md](docs/MOBILE-BUILD.md)). 릴리스마다 앱별 APK 첨부(`GlassletCalc-0.4.0-android.apk` …), 모두 같은 키로 서명. 스토어 등록 없음.
 
 패키지에 서명 없음. Windows에서는 처음에 SmartScreen이 '알 수 없는 게시자' 경고를 띄운다. *추가 정보*를 누른 뒤 *실행*을 선택한다.
 

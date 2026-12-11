@@ -9,5 +9,16 @@ export ANDROID_NDK_HOME=${ANDROID_NDK_HOME:-$ANDROID_HOME/ndk/30.0.16248370}
 # Slint's Java helper uses API 33 classes (OnBackInvokedCallback).
 export ANDROID_JAR=$ANDROID_HOME/platforms/android-36/android.jar
 cargo ndk -t arm64-v8a -t x86_64 -P 30 -o ../android/app/src/main/jniLibs build --release
-cd ../android && ./gradlew -q assembleRelease
+set +x
+if [ -f "$HOME/work/qcalc/.env" ]; then
+    while IFS='=' read -r k v; do
+        case "$k" in
+            MY_JKS_KEY_FILE|MY_JKS_STORE_PASSWORD|MY_JKS_KEY_ALIAS|MY_JKS_KEY_PASSWORD)
+                v=${v%\"}; v=${v#\"}; v=${v%\'}; v=${v#\'}
+                export "$k=$v" ;;
+        esac
+    done < "$HOME/work/qcalc/.env"
+fi
+# No daemon: it would keep the passwords in its environment for hours.
+cd ../android && ./gradlew -q --no-daemon assembleRelease
 ls -l app/build/outputs/apk/release/app-release.apk

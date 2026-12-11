@@ -458,6 +458,12 @@ export component ClockWindow inherits Window {
         keys := FocusScope {
             y: root.inset-top;
             height: parent.height - root.inset-top - root.inset-bottom;
+            // The screen reader's focus: this scope holds the keys, so it is
+            // the tab to the screen reader, and on Alarms the arrow keys'
+            // current row (accessible-item-index below) is the focus.
+            accessible-role: groupbox;
+            accessible-label: root.tab == 0 ? @tr("Clock") : root.tab == 1 ? @tr("Alarms") : root.tab == 2 ? @tr("Timers") : @tr("Stopwatch");
+            accessible-delegate-focus: root.tab == 1 ? root.current : -1;
             capture-key-pressed(e) => {
                 // Android's Back: what Escape closes; with nothing open the app goes.
                 if (root.mobile && e.text == Key.Back) {
@@ -782,6 +788,7 @@ export component ClockWindow inherits Window {
                                         }
                                         if r.kind == 0: AlarmLine {
                                             item: r;
+                                            accessible-item-index: i;
                                             current: i == root.current;
                                             tint: root.tint;
                                             h24: root.h24;
@@ -792,6 +799,7 @@ export component ClockWindow inherits Window {
                                         }
                                         if r.kind == 2: OtherLine {
                                             item: r;
+                                            accessible-item-index: i;
                                             open => { root.other-open(r.id); }
                                             menu(x, y) => { root.item-menu("other", r.id, x, y); }
                                         }

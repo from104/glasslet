@@ -243,6 +243,11 @@ export component ListWindow inherits Window {
         keys := FocusScope {
             y: root.inset-top;
             height: parent.height - root.inset-top - root.inset-bottom;
+            // The screen reader's focus follows the arrow keys' current row
+            // (accessible-item-index below); with no row, the list itself.
+            accessible-role: groupbox;
+            accessible-label: @tr("Memos");
+            accessible-delegate-focus: root.page == "" ? root.current : -1;
             capture-key-pressed(e) => {
                 // Android's Back: what Escape closes; on the bare list the app goes.
                 if (root.mobile && e.text == Key.Back) {
@@ -574,6 +579,7 @@ export component ListWindow inherits Window {
                                         if it.kind == 0: MemoRow {
                                             touch-ui: root.mobile;
                                             item: it;
+                                            accessible-item-index: i;
                                             current: i == root.current;
                                             fade: root.fade;
                                             open => { root.current = i; root.open(it.path); }

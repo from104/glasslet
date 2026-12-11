@@ -83,6 +83,8 @@ export component IconButton inherits Rectangle {
     // Has the keyboard focus: a button shown only on hover shows then too.
     out property <bool> focused: kf.has-focus;
     callback clicked;
+    // `.focus()` on the button gives its key ring the focus.
+    forward-focus: kf;
     accessible-role: button;
     accessible-label: spoken;
     accessible-enabled: enabled;

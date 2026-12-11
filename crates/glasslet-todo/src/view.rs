@@ -1074,9 +1074,13 @@ pub fn render(app: &Shared) {
     if replace {
         app.borrow().replace_rows.set(false);
         m.set_vec(placed);
-        return;
+    } else {
+        sync_rows(&m, placed);
     }
-    sync_rows(&m, placed);
+    // The model keeps rows in its own order (sync_rows), so the cursor's
+    // place is looked up there.
+    let at = (0..m.row_count()).find(|&i| m.row_data(i).is_some_and(|r| r.cursor));
+    app.borrow().ui.set_cursor_row(at.map_or(-1, |i| i as i32));
 }
 
 fn row_key(r: &TaskRow) -> String {

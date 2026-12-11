@@ -310,6 +310,8 @@ pub fn refresh_month(app: &Shared) {
     }
     // The grid's "+N" counts what does not fit the cell height; the cell
     // view shows as many chips as fit (chip-room), so "more" is a floor.
+    // A screen reader's focus follows the key cursor's cell.
+    ui.set_cursor_cell(cells.iter().position(|c| c.sel).map_or(-1, |i| i as i32));
     ui.set_cells(model(cells));
     ui.set_month_empty(empty);
     ui.set_hint(
@@ -1047,6 +1049,14 @@ pub fn refresh_grid(app: &Shared) {
     ui.set_slot_col(slot_col.clamp(0, n - 1) as i32);
     ui.set_slot_min(a.slot_min as f32);
     ui.set_slot_shown(a.slot_shown);
+    ui.set_slot_label(
+        format!(
+            "{} {}",
+            day_text_y(a.cursor),
+            hm((a.slot_min / 60) as u8, (a.slot_min % 60) as u8, h24)
+        )
+        .into(),
+    );
     // The zone as Google Calendar labels it: GMT+09.
     let off = glasslet_shell::time::local_offset_secs(glasslet_shell::time::now_ms() / 1000);
     let (sign, o) = if off < 0 { ('-', -off) } else { ('+', off) };

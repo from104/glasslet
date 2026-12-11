@@ -9,7 +9,7 @@
 import "fonts/glasslet-lcd-italic.ttf";
 import { Txt, KeyDef, DocLine, ConvButton, ModeTab, HistoryItem, GlassKey } from "parts.slint";
 import { Look,
-    Icons, UiTxt, Tip, Tint, Tints, PickItem,
+    Icons, UiTxt, Tip, Tint, Tints, PickItem, KeyFocus,
     SmallButton, Picker, MoveHandle, Toast, MenuEntry, WindowMenuItem,
     GlassPanel, Motion, Ease, TitleBar, WindowMenu, PopupMenu, GlassBar, TintList, ConfirmDialog, KeyTooltip, ToastStack,
  ResizeEdges} from "@glasslet-ui/shell.slint";
@@ -1176,6 +1176,9 @@ export component AppWindow inherits Window {
                             if (e.text == Key.Escape || e.text == Key.F5) { root.press("tips-close"); fs.focus(); return accept; }
                             if (e.text == Key.LeftArrow) { root.press("tip-prev"); return accept; }
                             if (e.text == Key.RightArrow) { root.press("tip-next"); return accept; }
+                            // Tab stays in the dialog: past the last button it comes round.
+                            if (e.text == Key.Tab && !e.modifiers.shift && tip-next.focused) { tip-close.focus(); return accept; }
+                            if ((e.text == Key.Backtab || (e.text == Key.Tab && e.modifiers.shift)) && (tip-close.focused || tips-keys.has-focus)) { tip-next.focus(); return accept; }
                             reject
                         }
                         tips-col := VerticalLayout {
@@ -1185,7 +1188,7 @@ export component AppWindow inherits Window {
                                 spacing: 8px;
                                 Icon { d: Icons.tips; fill: Look.lift(tint.accent, 0.3); }
                                 Text { text: Txt.tips-title; color: Look.fg; font-size: 15px; font-weight: 600; vertical-alignment: center; horizontal-stretch: 1; }
-                                IconButton { width: 30px; height: 30px; icon: Icons.close; spoken: UiTxt.close; accent: tint.accent; clicked => { root.press("tips-close"); fs.focus(); } }
+                                tip-close := IconButton { width: 30px; height: 30px; icon: Icons.close; spoken: UiTxt.close; accent: tint.accent; clicked => { root.press("tips-close"); fs.focus(); } }
                             }
                             Rectangle { height: 1px; background: Look.fg.with-alpha(0.149); }
                             VerticalLayout {
@@ -1222,8 +1225,9 @@ export component AppWindow inherits Window {
                                         Text { accessible-role: text; text: tip-page; color: Look.fg.with-alpha(0.502); font-size: 12px; vertical-alignment: center; }
                                     }
                                     TouchArea { clicked => { root.press("tips-on-start"); } }
+                                    KeyFocus { radius: 6px; press => { root.press("tips-on-start"); } }
                                 }
-                                IconButton { width: 32px; height: 32px; icon: Icons.chevron-right; spoken: Txt.next-tip; accent: tint.accent; clicked => { root.press("tip-next"); } }
+                                tip-next := IconButton { width: 32px; height: 32px; icon: Icons.chevron-right; spoken: Txt.next-tip; accent: tint.accent; clicked => { root.press("tip-next"); } }
                             }
                         }
                     }
@@ -1306,7 +1310,8 @@ export component AppWindow inherits Window {
     init => {
         Motion.on = root.motion;
         self.wide-settled = self.wide-now;
-        fs.focus();
+        // The tips at start hold the keys, as when F5 opens them.
+        if (tips-open && !mobile) { tips-keys.focus(); } else { fs.focus(); }
     }
 
     // Over everything: the edges the app resizes it by.

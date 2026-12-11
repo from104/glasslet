@@ -858,8 +858,24 @@ cpp! {{
         }
 
         int childCount() const override {
-            if (!is_used) { updateAccessibilityTree(); }
-            is_used = true;
+            if (!is_used) {
+                updateAccessibilityTree();
+                is_used = true;
+                // Glasslet patch: the focus went to an item before a screen
+                // reader asked for the tree (an app focuses its key scope
+                // when it starts), so it was never reported, and a focus
+                // delegated to a list's current row (accessible-delegate-focus)
+                // never followed the arrow keys. Report it now.
+                rust!(Slint_accessible_window_refocus [m_data: &SlintAccessibleWindowData as "void*"] {
+                    if let Some(w) = m_data.window.upgrade() {
+                        use i_slint_core::window::WindowAdapterInternal;
+                        let focus = WindowInner::from_pub(&w.window).focus_item.borrow().upgrade();
+                        if focus.is_some() {
+                            w.handle_focus_change(None, focus);
+                        }
+                    }
+                });
+            }
             return Slint_accessible::childCount();
         }
 

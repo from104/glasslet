@@ -279,6 +279,10 @@ export component DayWindow inherits Window {
     in property <int> slot-col;
     in property <float> slot-min;
     in property <bool> slot-shown;
+    // What a screen reader says for the slot cursor, and the month cell the
+    // key cursor is on (-1: none); its focus follows them.
+    in property <string> slot-label;
+    in property <int> cursor-cell: -1;
     in-out property <length> grid-scroll;
     in property <string> zone-label;
     // The hour's height (`-` `=`).
@@ -551,6 +555,10 @@ export component DayWindow inherits Window {
         flattened => { root.fullscreen-go(); }
 
         keys := FocusScope {
+            accessible-role: groupbox;
+            accessible-label: root.period;
+            // The slot cursor is item 10000 (past any month cell).
+            accessible-delegate-focus: month-page.here ? root.cursor-cell : grid-page.here && root.slot-shown ? 10000 : -1;
             opacity: glass.veil;
             x: root.inset-left;
             y: root.inset-top;
@@ -1061,6 +1069,7 @@ export component DayWindow inherits Window {
                                 opacity: root.slide-o;
                                 animate opacity { duration: root.snap ? 0ms : Motion.pop; easing: Ease.out; }
                                 for c[i] in root.cells: MonthCellView {
+                                    accessible-item-index: i;
                                     x: mod(i, 7) * month-page.cw;
                                     y: floor(i / 7) * month-page.ch;
                                     width: month-page.cw;
@@ -1148,6 +1157,7 @@ export component DayWindow inherits Window {
                                     slot-col: root.slot-col;
                                     slot-min: root.slot-min;
                                     slot-shown: root.slot-shown;
+                                    slot-label: root.slot-label;
                                     scroll-y <=> root.grid-scroll;
                                     zone-label: root.zone-label;
                                     hour-h: root.hour-h * 1px;

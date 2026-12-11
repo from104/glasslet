@@ -9,6 +9,9 @@ app=${1:?app}
 n=${2:-40}
 key=${3:-Tab}
 exec "$here/session.sh" sh -c "
+  # SEED: a shell command run first in the scratch dirs, e.g.
+  # SEED='glasslet-cli todo add A; glasslet-cli todo add B'.
+  [ -n \"\$SEED\" ] && PATH='$root/target/release':\$PATH sh -c \"\$SEED\" >/dev/null 2>&1
   '$root/target/release/glasslet-$app' >/dev/null 2>&1 & p=\$!
   sleep \${A11Y_WAIT:-4}
   # PRE: keys to press first (wtype arguments), e.g. PRE='-k Escape'.

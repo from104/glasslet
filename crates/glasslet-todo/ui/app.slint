@@ -306,6 +306,9 @@ export component TodoWindow inherits Window {
     // The list: a window of rows, each at its place (y).
     in property <[TaskRow]> rows;
     in property <length> rows-height;
+    // The cursor's place among the rows handed over (-1: none shown); a
+    // screen reader's focus follows it.
+    in property <int> cursor-row: -1;
     in property <bool> show-list;
     // One list is open (Where::List): its Add a task line.
     in property <bool> at-list;
@@ -507,6 +510,9 @@ export component TodoWindow inherits Window {
         flattened => { root.fullscreen-go(); }
 
         keys := FocusScope {
+            accessible-role: groupbox;
+            accessible-label: root.heading;
+            accessible-delegate-focus: root.board ? -1 : root.cursor-row;
             x: root.inset-left;
             y: root.inset-top;
             width: parent.width - root.inset-left - root.inset-right;
@@ -1000,7 +1006,8 @@ export component TodoWindow inherits Window {
                                 changed content-y => { root.list-scrolled(self.content-y); }
                                 // A taller window shows more rows: render them too.
                                 changed height => { root.list-scrolled(self.content-y); }
-                                for r in root.rows: TaskRowView {
+                                for r[i] in root.rows: TaskRowView {
+                                    accessible-item-index: i;
                                     x: 0;
                                     y: r.y;
                                     animate y { duration: Motion.move; easing: Ease.out; }

@@ -27,6 +27,9 @@ WLR_BACKENDS=headless WLR_LIBINPUT_NO_DEVICES=1 sway -c "$root/docs/sway-headles
 sw=$!
 for _ in 1 2 3 4 5 6 7 8 9 10; do [ -S "$XDG_RUNTIME_DIR/wayland-1" ] && break; sleep 0.3; done
 export WAYLAND_DISPLAY=wayland-1
+# swaymsg works inside, e.g. `swaymsg output HEADLESS-1 resolution 1280x800`.
+SWAYSOCK=$(ls "$XDG_RUNTIME_DIR"/sway-ipc.*.sock 2>/dev/null | head -n 1)
+export SWAYSOCK
 unset DISPLAY
 cd "$root"
 status=0

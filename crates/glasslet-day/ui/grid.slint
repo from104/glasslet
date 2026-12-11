@@ -81,6 +81,7 @@ export component TimeGrid inherits Rectangle {
     in property <int> slot-col;
     in property <float> slot-min;
     in property <bool> slot-shown;
+    in property <string> slot-label;
     in-out property <length> scroll-y;
     in property <string> zone-label;
     callback pick(string);
@@ -308,6 +309,9 @@ export component TimeGrid inherits Rectangle {
             }
             // The key cursor (a 30-minute slot).
             Rectangle {
+                accessible-role: list-item;
+                accessible-label: root.slot-label;
+                accessible-item-index: 10000;
                 x: root.gutter + root.slot-col * root.cw + 1px;
                 y: root.slot-min / 60 * root.hour-h + 1px;
                 animate y { duration: Motion.hover; easing: Ease.out; }

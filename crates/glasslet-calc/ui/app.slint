@@ -198,13 +198,19 @@ component CalcFace inherits VerticalLayout {
                 VerticalLayout {
                     alignment: end;
                     spacing: 0px;
-                    Text {
+                    // The expression line; made only while it has words, as an
+                    // empty Text is an empty label to a screen reader.
+                    Rectangle {
                         height: 16px;
-                        text: face.memory-shown ? "" : line;
-                        color: Look.lift(accent, 0.4).with-alpha(0.8);
-                        font-size: 15px / lcd;
-                        horizontal-alignment: right;
-                        overflow: elide;
+                        if !face.memory-shown && line != "": Text {
+                            width: parent.width;
+                            height: parent.height;
+                            text: line;
+                            color: Look.lift(accent, 0.4).with-alpha(0.8);
+                            font-size: 15px / lcd;
+                            horizontal-alignment: right;
+                            overflow: elide;
+                        }
                     }
                     main-row := HorizontalLayout {
                         height: 34px;
@@ -1066,6 +1072,7 @@ export component AppWindow inherits Window {
                 // The drop-down menus; a click elsewhere closes them.
                 // Below the title band, so its buttons still work while a pop-up
                 // is open (they close it themselves).
+                // a11y: scrim; Escape closes it too.
                 if menu-open || tint-open: TouchArea {
                     y: 40px;
                     height: parent.height - 40px;
@@ -1083,6 +1090,7 @@ export component AppWindow inherits Window {
                 }
 
                 // Pop-up menu (result field, history item), QCalc's q-menu.
+                // a11y: scrim; Escape closes it too.
                 if popup-open: TouchArea {
                     y: 40px;
                     height: parent.height - 40px;
@@ -1104,6 +1112,7 @@ export component AppWindow inherits Window {
 
                 // The glass bar: tint, opacity slider and always on top, right under
                 // its title-bar button.
+                // a11y: scrim; Escape closes it too.
                 if glass-bar-open: TouchArea {
                     y: 40px;
                     height: parent.height - 40px;
@@ -1132,6 +1141,7 @@ export component AppWindow inherits Window {
                 }
                 // QCalc ShowTips: one tip at a time, ‹ › (or ← →) to page, the
                 // start checkbox; Escape or ✕ closes it.
+                // a11y: scrim; Escape closes it too.
                 if tips-open: TouchArea {
                     clicked => { root.press("tips-close"); fs.focus(); }
                 }
@@ -1203,7 +1213,7 @@ export component AppWindow inherits Window {
                                             Icon { width: 14px; height: 14px; x: 1px; y: 1px; d: Icons.check; fill: #000000cc; opacity: tips-on-start ? 1 : 0; animate opacity { duration: Motion.hover; } }
                                         }
                                         Text { accessible-role: none; text: Txt.show-tips-on-start; color: Look.fg.with-alpha(0.851); font-size: 12px; vertical-alignment: center; }
-                                        Text { accessible-role: none; text: tip-page; color: Look.fg.with-alpha(0.502); font-size: 12px; vertical-alignment: center; }
+                                        Text { accessible-role: text; text: tip-page; color: Look.fg.with-alpha(0.502); font-size: 12px; vertical-alignment: center; }
                                     }
                                     TouchArea { clicked => { root.press("tips-on-start"); } }
                                 }
@@ -1214,6 +1224,7 @@ export component AppWindow inherits Window {
                 }
 
                 // QCalc's yes/no dialog, centered; No has the focus.
+                // a11y: scrim; Escape closes it too.
                 if confirm-id != "": TouchArea {
                     clicked => { root.confirm-chose(root.confirm-id, false); root.confirm-id = ""; fs.focus(); }
                 }

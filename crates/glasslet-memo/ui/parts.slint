@@ -205,6 +205,7 @@ export component MdView inherits VerticalLayout {
             border-radius: 4px;
             background: Look.fg.with-alpha(0.063);
             line-input := TextInput {
+                accessible-label: @tr("Line being edited");
                 x: 2px;
                 width: parent.width - 4px;
                 y: 2px;
@@ -289,6 +290,12 @@ export component MdView inherits VerticalLayout {
         if l.kind == 5: Rectangle {
             width: 18px;
             height: 18px * font-scale;
+            // The task box: a checkbox for the screen reader, named by its line.
+            accessible-role: checkbox;
+            accessible-checkable: true;
+            accessible-checked: l.checked;
+            accessible-label: l.plain;
+            accessible-action-default => { root.toggle(l.line); }
             box := Rectangle {
                 x: 1px;
                 y: 2px * font-scale;
@@ -439,6 +446,7 @@ export component MenuLine inherits Rectangle {
     callback clicked;
     accessible-role: button;
     accessible-label: label;
+    accessible-description: key;
     accessible-checked: checked;
     accessible-action-default => { root.clicked(); }
     height: 34px;

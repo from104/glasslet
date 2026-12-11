@@ -627,7 +627,10 @@ export component ListWindow inherits Window {
                                 border-radius: 8px;
                                 background: ett.has-hover ? #ff5f6d55 : Look.fg.with-alpha(0.078);
                                 animate background { duration: Motion.hover; }
-                                et := Text { text: @tr("Empty the trash"); color: Look.light ? #b3261e : #ff9aa2; font-size: 12px; horizontal-alignment: center; vertical-alignment: center; }
+                                accessible-role: button;
+                                accessible-label: @tr("Empty the trash");
+                                accessible-action-default => { root.trash-action("empty", ""); }
+                                et := Text { accessible-role: none; text: @tr("Empty the trash"); color: Look.light ? #b3261e : #ff9aa2; font-size: 12px; horizontal-alignment: center; vertical-alignment: center; }
                                 ett := TouchArea { clicked => { root.trash-action("empty", ""); } }
                             }
                         }
@@ -731,6 +734,7 @@ export component ListWindow inherits Window {
             }
 
             // The glass bar, under its button (at the right, as a memo's).
+            // a11y: scrim; Escape closes it too.
             if root.glass-open: TouchArea { y: 40px; height: parent.height - 40px; clicked => { root.glass-open = false; keys.focus(); } }
             ColourBar {
                 x: parent.width - self.width - 8px;
@@ -747,6 +751,7 @@ export component ListWindow inherits Window {
                 alpha-chosen(a) => { root.alpha-chosen(a); }
             }
 
+            // a11y: scrim; Escape closes it too.
             if root.menu-open: TouchArea { y: 40px; height: parent.height - 40px; clicked => { root.menu-open = false; keys.focus(); } }
             wmenu := WindowMenu {
                 tint: root.tint;
@@ -776,6 +781,7 @@ export component ListWindow inherits Window {
             }
 
             // Below the header, so its buttons still work while the menu is open.
+            // a11y: scrim; Escape closes it too.
             if root.popup-open: TouchArea { y: 40px; height: parent.height - 40px; clicked => { root.popup-open = false; } }
             PopupMenu {
                 keep-focus: root.mobile;

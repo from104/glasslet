@@ -49,7 +49,10 @@ export component ClockFace inherits Rectangle {
     in property <bool> flat;
     drop-shadow-color: flat ? transparent : Look.light ? #0000001f : #00000059;
     accessible-role: image;
-    accessible-label: Math.floor(root.hours) + ":" + Math.floor(root.minutes);
+    accessible-label: Math.floor(root.hours) + ":" + (root.minutes < 10 ? "0" : "") + Math.floor(root.minutes);
+    // The texts on the face (date, lunar date, next timer or alarm) are
+    // hidden from the screen reader as children; say them here.
+    accessible-description: root.top-text + (root.bottom-text != "" ? ", " + root.bottom-text : "") + (root.foot-text != "" ? ", " + root.foot-text : "");
 
     // The glass light: a soft spot top left, an edge highlight on top.
     if !Look.light: Rectangle {

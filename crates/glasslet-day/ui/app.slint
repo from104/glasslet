@@ -44,6 +44,7 @@ component TapChip inherits Rectangle {
     horizontal-stretch: 0;
     height: Phone.on ? 44px : 30px;
     tc := Chip { width: parent.width; y: (parent.height - self.height) / 2; text: root.text; on: root.on; accent: root.accent; clicked => { root.clicked(); } }
+    // a11y: the finger-sized margin of the chip above, which is the node.
     if Phone.on: TouchArea { clicked => { root.clicked(); } }
 }
 
@@ -927,6 +928,7 @@ export component DayWindow inherits Window {
                             visible: root.quick-text == "" && root.quick-plain;
                         }
                         quick-field := TextInput {
+                            accessible-label: @tr("Quick add");
                             x: 36px;
                             width: parent.width - 44px;
                             height: parent.height;
@@ -1219,6 +1221,7 @@ export component DayWindow inherits Window {
             }
 
             // The day pop-up (28 px rows), beside the picked cell.
+            // a11y: scrim; Escape closes it too.
             if root.day-open: TouchArea { y: root.mobile ? 0px : 40px; height: parent.height - self.y; clicked => { root.day-open = false; keys.focus(); } }
             day-pop := Rectangle {
                 property <bool> shown: root.day-open && root.page == "";
@@ -1314,6 +1317,7 @@ export component DayWindow inherits Window {
                                 visible: root.qc-title == "";
                             }
                             qc-field := TextInput {
+                                accessible-label: @tr("Title");
                                 x: 10px;
                                 width: parent.width - 20px;
                                 height: parent.height;
@@ -1698,6 +1702,7 @@ export component DayWindow inherits Window {
             }
 
             // The date picker and the time keypad.
+            // a11y: scrim; Escape closes it too.
             if root.dp-open || root.tk-open: TouchArea { clicked => { root.dp-open = false; root.tk-open = false; root.refocus(); } }
             // Phone: finger-sized days; for the month title it drops down
             // under the bar (Google Calendar's month picker).
@@ -1783,6 +1788,7 @@ export component DayWindow inherits Window {
                 action(id, a) => { root.toast-action(id, a); }
             }
 
+            // a11y: scrim; Escape closes it too.
             if root.glass-open: TouchArea { y: root.mobile ? 0px : 40px; height: parent.height - self.y; clicked => { root.glass-open = false; keys.focus(); } }
             ColourBar {
                 touch: root.touch;
@@ -1801,6 +1807,7 @@ export component DayWindow inherits Window {
                 alpha-chosen(a) => { root.alpha-chosen(a); }
             }
 
+            // a11y: scrim; Escape closes it too.
             if root.menu-open: TouchArea { y: root.mobile ? 0px : 40px; height: parent.height - self.y; clicked => { root.menu-open = false; keys.focus(); } }
             wmenu := WindowMenu {
                 touch: root.touch;
@@ -1863,6 +1870,7 @@ export component DayWindow inherits Window {
                 dismiss => { root.menu-open = false; keys.focus(); }
             }
 
+            // a11y: scrim; Escape closes it too.
             if root.popup-open: TouchArea { clicked => { root.popup-open = false; root.refocus(); } }
             PopupMenu {
                 touch: root.touch;

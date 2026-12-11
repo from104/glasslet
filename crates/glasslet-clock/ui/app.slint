@@ -686,7 +686,7 @@ export component ClockWindow inherits Window {
                                         for w in root.world: Rectangle {
                                             width: 92px;
                                             accessible-role: list-item;
-                                            accessible-label: w.name + " " + w.time + " " + w.offset;
+                                            accessible-label: w.name + " " + w.time + " " + w.offset + (w.day != "" ? ", " + w.day : "");
                                             TouchArea {
                                                 pointer-event(e) => {
                                                     if (e.button == PointerEventButton.right && e.kind == PointerEventKind.up) {
@@ -1045,7 +1045,10 @@ export component ClockWindow inherits Window {
                                 border-radius: 8px;
                                 background: ett.has-hover ? #ff5f6d55 : Look.fg.with-alpha(0.078);
                                 animate background { duration: Motion.hover; }
-                                et := Text { text: @tr("Empty the trash"); color: Look.danger-ink; font-size: 12px; horizontal-alignment: center; vertical-alignment: center; }
+                                accessible-role: button;
+                                accessible-label: @tr("Empty the trash");
+                                accessible-action-default => { root.trash-act("empty", ""); }
+                                et := Text { accessible-role: none; text: @tr("Empty the trash"); color: Look.danger-ink; font-size: 12px; horizontal-alignment: center; vertical-alignment: center; }
                                 ett := TouchArea { clicked => { root.trash-act("empty", ""); } }
                             }
                         }
@@ -1376,6 +1379,7 @@ export component ClockWindow inherits Window {
                 action(id, a) => { root.toast-action(id, a); }
             }
 
+            // a11y: scrim; Escape closes it too.
             if root.glass-open: TouchArea { y: 40px; height: parent.height - 40px; clicked => { root.glass-open = false; keys.focus(); } }
             ColourBar {
                 x: parent.width - self.width - 8px;
@@ -1393,6 +1397,7 @@ export component ClockWindow inherits Window {
                 alpha-chosen(a) => { root.alpha-chosen(a); }
             }
 
+            // a11y: scrim; Escape closes it too.
             if root.menu-open: TouchArea { y: 40px; height: parent.height - 40px; clicked => { root.menu-open = false; keys.focus(); } }
             wmenu := WindowMenu {
                 tint: root.tint;
@@ -1423,6 +1428,7 @@ export component ClockWindow inherits Window {
                 dismiss => { root.menu-open = false; keys.focus(); }
             }
 
+            // a11y: scrim; Escape closes it too.
             if root.popup-open: TouchArea { y: 40px; height: parent.height - 40px; clicked => { root.popup-open = false; } }
             PopupMenu {
                 tint: root.tint;

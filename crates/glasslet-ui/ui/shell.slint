@@ -381,6 +381,7 @@ export component Scrim inherits Rectangle {
     opacity: shown ? 1 : 0;
     animate opacity { duration: Motion.pop; easing: Ease.out; }
     visible: self.opacity > 0.01;
+    // a11y: scrim; Escape closes it too.
     TouchArea { enabled: root.shown; clicked => { root.clicked(); } }
 }
 
@@ -549,7 +550,9 @@ export component TitleBar inherits Rectangle {
             HorizontalLayout {
                 spacing: 10px;
                 Text { text: root.title; font-size: 12px; font-weight: 600; letter-spacing: 1.5px; color: Look.fg.with-alpha(0.651); vertical-alignment: center; }
-                Text {
+                // Only while there is one: an empty Text is an empty label to a
+                // screen reader.
+                if root.status != "": Text {
                     text: root.status;
                     font-size: 11px;
                     color: Look.ink(tint.accent);
@@ -637,6 +640,7 @@ export component WindowMenu inherits FocusScope {
     menu-col := VerticalLayout {
         padding: 6px;
         accessible-role: list;
+        accessible-label: UiTxt.menu;
         for it[i] in items: VerticalLayout {
             if it.group: Rectangle { height: 7px; Rectangle { y: 3px; height: 1px; background: Look.fg.with-alpha(0.149); } }
             Rectangle {
@@ -669,6 +673,8 @@ export component WindowMenu inherits FocusScope {
 
 // A pop-up menu at a point (QCalc's q-menu), kept inside the area.
 export component PopupMenu inherits Rectangle {
+    // What the screen reader calls the menu.
+    in property <string> spoken: UiTxt.menu;
     in property <Tint> tint;
     // Kept for apps that still pass one; defaults to the token.
     in property <duration> fade: Motion.pop;
@@ -746,6 +752,7 @@ export component PopupMenu inherits Rectangle {
         width: parent.width;
         padding: 6px;
         accessible-role: list;
+        accessible-label: root.spoken;
         for it[i] in items: VerticalLayout {
             if it.separator: Rectangle { height: 9px; Rectangle { y: 4px; height: 1px; background: Look.fg.with-alpha(0.149); } }
             if it.heading: Rectangle { height: 28px; Text { x: 10px; width: parent.width - 20px; height: parent.height; text: it.label; vertical-alignment: center; color: Look.fg.with-alpha(0.6); font-size: 12px; font-weight: 600; overflow: elide; accessible-role: text; } }
@@ -756,6 +763,8 @@ export component PopupMenu inherits Rectangle {
                 animate background { duration: Motion.hover; }
                 accessible-role: list-item;
                 accessible-label: it.label + (it.caption != "" ? ", " + it.caption : "");
+                // The shortcut shown at the right.
+                accessible-description: it.key;
                 accessible-checkable: it.tickable;
                 accessible-checked: it.checked;
                 accessible-action-default => { root.chose(it.id); }
@@ -927,6 +936,7 @@ export component TintList inherits Rectangle {
     tint-col := VerticalLayout {
         padding: 6px;
         accessible-role: list;
+        accessible-label: UiTxt.color-theme;
         for tt[i] in Tints.all: Rectangle {
             height: 34px;
             border-radius: 8px;

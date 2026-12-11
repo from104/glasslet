@@ -33,6 +33,9 @@ const CHECKABLE: u32 = VALUE_STEP + 1;
 const EXPANDABLE: u32 = CHECKABLE + 1;
 const EXPANDED: u32 = EXPANDABLE + 1;
 const READ_ONLY: u32 = EXPANDED + 1;
+// Glasslet patch: "false" for an item hidden by `visible: false` (or clipped
+// away), so the screen reader does not read closed pop-ups and menus.
+const VISIBLE: u32 = READ_ONLY + 1;
 
 pub struct AccessibleItemPropertiesTracker {
     obj: *mut c_void,
@@ -285,6 +288,7 @@ cpp! {{
     const uint32_t EXPANDABLE { CHECKABLE + 1 };
     const uint32_t EXPANDED { EXPANDABLE + 1 };
     const uint32_t READ_ONLY { EXPANDED + 1 };
+    const uint32_t VISIBLE { READ_ONLY + 1 }; // Glasslet patch
 
     // ------------------------------------------------------------------------------
     // Helper:
@@ -401,6 +405,7 @@ cpp! {{
                     EXPANDABLE => item.accessible_string_property(AccessibleStringProperty::Expandable),
                     EXPANDED => item.accessible_string_property(AccessibleStringProperty::Expanded),
                     READ_ONLY => item.accessible_string_property(AccessibleStringProperty::ReadOnly),
+                    VISIBLE => Some((if item.is_visible() { "true" } else { "false" }).into()),
                     _ => None,
                 };
                 if let Some(string) = string {
@@ -688,6 +693,9 @@ cpp! {{
                 }
             }
             state.readOnly = (item_string_property(m_data, READ_ONLY) == "true") ? 1 : 0;
+            // Glasslet patch: AT-SPI "showing" off for a hidden item (as the
+            // AccessKit backends' set_hidden does).
+            state.invisible = (item_string_property(m_data, VISIBLE) == "false") ? 1 : 0;
             return state; /* FIXME */
         }
 

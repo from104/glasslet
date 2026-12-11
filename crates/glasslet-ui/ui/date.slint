@@ -322,14 +322,20 @@ export component DatePicker inherits Rectangle {
                 width: clt.preferred-width + 20px;
                 border-radius: 10px;
                 background: clta.has-hover ? Look.fg.with-alpha(0.14) : transparent;
-                clt := Text { text: root.clear-text; color: Look.fg.with-alpha(0.8); font-size: 12px; vertical-alignment: center; horizontal-alignment: center; }
+                accessible-role: button;
+                accessible-label: root.clear-text;
+                accessible-action-default => { root.act("clear"); }
+                clt := Text { accessible-role: none; text: root.clear-text; color: Look.fg.with-alpha(0.8); font-size: 12px; vertical-alignment: center; horizontal-alignment: center; }
                 clta := TouchArea { clicked => { root.act("clear"); } }
             }
             Rectangle {
                 width: tt.preferred-width + 20px;
                 border-radius: 10px;
                 background: tta.has-hover ? Look.fg.with-alpha(0.14) : transparent;
-                tt := Text { text: @tr("Today"); color: Look.ink(root.accent); font-size: 12px; font-weight: 600; vertical-alignment: center; horizontal-alignment: center; }
+                accessible-role: button;
+                accessible-label: @tr("Today");
+                accessible-action-default => { root.act("today"); }
+                tt := Text { accessible-role: none; text: @tr("Today"); color: Look.ink(root.accent); font-size: 12px; font-weight: 600; vertical-alignment: center; horizontal-alignment: center; }
                 tta := TouchArea { clicked => { root.act("today"); } }
             }
         }

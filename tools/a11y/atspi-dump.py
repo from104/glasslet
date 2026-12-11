@@ -45,6 +45,14 @@ def prev_name(node):
     return ""
 
 
+def extents(node):
+    try:
+        e = node.get_component_iface().get_extents(Atspi.CoordType.WINDOW)
+        return f"{e.x},{e.y} {e.width}x{e.height}"
+    except Exception:
+        return "?"
+
+
 def parent_name(node):
     p = node.get_parent()
     while p is not None:
@@ -68,6 +76,8 @@ def walk(node, depth, out):
     flagnames = [n for s, n in ((Atspi.StateType.FOCUSABLE, "focusable"), (Atspi.StateType.FOCUSED, "FOCUSED"),
                                 (Atspi.StateType.SHOWING, "showing"), (Atspi.StateType.CHECKED, "checked"))
                  if st.contains(s)]
+    if ISSUES and "showing" not in flagnames and role != "application":
+        return  # hidden (a closed pop-up): the screen reader skips it
     unnamed = not name.strip() and role not in SILENT_ROLES
     # A nameless label is an empty or glyph-only Text: a screen reader stops
     # on it and says nothing. Report it with its parent, to find it.
@@ -78,7 +88,8 @@ def walk(node, depth, out):
                    + (f" desc={desc!r}" if desc else "")
                    + (f" {{{','.join(flagnames)}}}" if flagnames else "")
                    + (f" act={acts}" if acts else "")
-                   + (f" in={parent_name(node)!r} after={prev_name(node)!r}" if ISSUES else ""))
+                   + (f" in={parent_name(node)!r} after={prev_name(node)!r}" if ISSUES else "")
+                   + f" at={extents(node)}")
     for i in range(node.get_child_count()):
         try:
             child = node.get_child_at_index(i)

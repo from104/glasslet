@@ -335,7 +335,7 @@ export component RowView inherits Rectangle {
     callback check();
     callback menu(length, length);
     accessible-role: list-item;
-    accessible-label: r.time + " " + r.title + (r.sub != "" ? ", " + r.sub : "");
+    accessible-label: r.time + " " + r.title + (r.recurring ? ", " + @tr("Repeats") : "") + (r.sub != "" ? ", " + r.sub : "");
     accessible-item-selected: r.sel;
     accessible-action-default => { root.open(); }
     height: r.kind == 0 ? (Phone.on ? 36px : 30px) : r.kind == 4 ? 40px : Phone.on ? 52px : 36px;
@@ -488,6 +488,7 @@ export component SheetField inherits Rectangle {
         visible: root.text == "";
     }
     ti := TextInput {
+        accessible-label: root.label != "" ? root.label : root.placeholder;
         x: root.icon != "" ? 34px : 10px;
         y: root.multi ? 9px : 0;
         width: parent.width - self.x - 10px;

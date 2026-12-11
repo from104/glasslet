@@ -299,11 +299,31 @@ pub fn task_row(app: &App, li: usize, t0: &Task, today: Date, now: i64) -> Built
     if !sub.is_empty() {
         spoken += &format!(", {} {sub}", t("due"));
     }
+    if overdue {
+        spoken += &format!(", {}", t("overdue"));
+    }
     if t0.star {
         spoken += &format!(", {}", t("starred"));
     }
     spoken += &format!(", {}", if t0.done { t("done") } else { t("not done") });
     let remind = t0.remind.is_some() && !t0.done;
+    // What the row shows under the title, said too: a screen reader user
+    // does not see the steps, the list or the tags (the texts are hidden).
+    if remind {
+        spoken += &format!(", {}", t("reminder"));
+    }
+    if all > 0 {
+        spoken += &format!(
+            ", {}",
+            tf("Steps {} of {} done", &[&ticked.to_string(), &all.to_string()])
+        );
+    }
+    if show_list {
+        spoken += &format!(", {}", list.name);
+    }
+    if !tags.is_empty() {
+        spoken += &format!(", {tags}");
+    }
     let meta = remind || !steps.is_empty() || !tags.is_empty() || show_list;
     let h = task_height(notes.len(), meta, !chip.is_empty());
     let row = TaskRow {

@@ -1597,6 +1597,7 @@ export component TodoWindow inherits Window {
             }
 
             // Date picker and time keypad.
+            // a11y: scrim; Escape closes it too.
             if root.dp-open || root.tk-open: TouchArea { y: root.mobile ? 0px : 40px; height: parent.height - self.y; clicked => { root.close-popups(); } }
             dp := DatePicker {
                 keep-focus: root.touch;
@@ -1667,6 +1668,7 @@ export component TodoWindow inherits Window {
                 action(id, a) => { root.toast-action(id, a); }
             }
 
+            // a11y: scrim; Escape closes it too.
             if root.glass-open: TouchArea { y: root.mobile ? 0px : 40px; height: parent.height - self.y; clicked => { root.close-popups(); } }
             ColourBar {
                 x: parent.width - self.width - 8px;
@@ -1684,6 +1686,7 @@ export component TodoWindow inherits Window {
                 alpha-chosen(a) => { root.alpha-chosen(a); }
             }
 
+            // a11y: scrim; Escape closes it too.
             if root.menu-open: TouchArea { y: root.mobile ? 0px : 40px; height: parent.height - self.y; clicked => { root.close-popups(); } }
             wmenu := WindowMenu {
                 tint: root.tint;
@@ -1717,6 +1720,7 @@ export component TodoWindow inherits Window {
                 dismiss => { root.menu-open = false; keys.focus(); }
             }
 
+            // a11y: scrim; Escape closes it too.
             if root.popup-open: TouchArea { y: root.mobile ? 0px : 40px; height: parent.height - self.y; clicked => { root.close-popups(); } }
             PopupMenu {
                 tint: root.tint;

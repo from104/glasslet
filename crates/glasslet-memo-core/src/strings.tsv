@@ -246,3 +246,5 @@ Only text and Markdown files can be taken.	글과 마크다운 파일만 받을 
 Only the first 10 files were taken.	처음 10개 파일만 받았습니다.
 Could not share this memo.	메모를 공유하지 못했습니다.
 Share	공유
+File name	파일 이름
+Line being edited	고치는 줄

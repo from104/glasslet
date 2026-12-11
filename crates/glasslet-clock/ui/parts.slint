@@ -95,7 +95,7 @@ export component AlarmLine inherits Rectangle {
     callback toggle();
     callback menu(length, length);
     accessible-role: list-item;
-    accessible-label: item.time + " " + item.label + ", " + item.repeat;
+    accessible-label: item.time + (item.ampm != "" ? " " + item.ampm : "") + " " + item.label + ", " + item.repeat + (item.next != "" && item.on ? ", " + item.next : "");
     accessible-checked: item.on;
     accessible-action-default => { root.open(); }
     height: 58px;
@@ -163,7 +163,7 @@ export component OtherLine inherits Rectangle {
     callback open();
     callback menu(length, length);
     accessible-role: list-item;
-    accessible-label: item.time + " " + item.label;
+    accessible-label: item.time + " " + item.label + (item.repeat != "" ? ", " + item.repeat : "");
     accessible-action-default => { root.open(); }
     height: 44px;
     border-radius: 10px;

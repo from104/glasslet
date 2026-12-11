@@ -204,7 +204,7 @@ export component TimeGrid inherits Rectangle {
             height: 20px;
             border-radius: 5px;
             accessible-role: button;
-            accessible-label: b.title;
+            accessible-label: b.title + (b.task ? ", " + (b.done ? @tr("done") : @tr("not done")) : "");
             background: b.task ? transparent : b.accent.with-alpha(Look.light ? 0.3 : 0.45);
             border-width: b.sel ? 2px : b.task ? 1px : 0;
             border-color: b.sel ? Look.fg.with-alpha(0.9) : Look.ink(b.accent);
@@ -331,7 +331,7 @@ export component TimeGrid inherits Rectangle {
                 animate x, y, height { duration: Motion.hover; easing: Ease.out; }
                 border-radius: 6px;
                 accessible-role: button;
-                accessible-label: b.time + " " + b.title;
+                accessible-label: b.time + " " + b.title + (b.task ? ", " + (b.done ? @tr("done") : @tr("not done")) : "") + (b.sub != "" ? ", " + b.sub : "");
                 accessible-item-selected: b.sel;
                 background: b.task ? Look.fg.with-alpha(0.06) : b.accent.with-alpha(Look.light ? (b.sel ? 0.5 : 0.32) : (b.sel ? 0.7 : 0.5));
                 animate background { duration: Motion.hover; }

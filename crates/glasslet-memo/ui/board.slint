@@ -565,6 +565,7 @@ export component BoardWindow inherits Window {
             }
 
             // Below the header, so its buttons still work while a pop-up is open.
+            // a11y: scrim; Escape closes it too.
             if root.any-popup: TouchArea { y: 44px; height: parent.height - 44px; clicked => { root.close-popups(); keys.focus(); } }
             // The glass bar, under its button (at the right, as a memo's).
             ColourBar {

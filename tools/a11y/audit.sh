@@ -8,6 +8,7 @@ out=${1:-$root/target/a11y}
 [ $# -gt 0 ] && shift
 apps=${*:-calc memo day todo clock}
 mkdir -p "$out"
+status=0
 for app in $apps; do
   bin="$root/target/release/glasslet-$app"
   [ -x "$bin" ] || { echo "$app: no $bin"; continue; }
@@ -17,6 +18,10 @@ for app in $apps; do
     '$here/atspi-dump.py' glasslet-$app >'$out/$app.tree' 2>/dev/null
     '$here/atspi-dump.py' --issues glasslet-$app >'$out/$app.issues' 2>/dev/null
     kill \$p" >/dev/null 2>&1
+  if grep -q '<gone' "$out/$app.tree"; then
+    echo "$app: the dump failed (<gone> nodes), see $out/$app.tree"; status=1
+  fi
   printf '%s: %s nodes, %s unusable\n' "$app" \
     "$(grep -c '\[' "$out/$app.tree")" "$(grep -c '\[' "$out/$app.issues")"
 done
+exit $status

@@ -32,11 +32,23 @@ fn file(roots: &Roots) -> PathBuf {
 
 /// The recorded keys (empty when the record is of another data folder).
 pub fn recorded(roots: &Roots) -> BTreeMap<String, i64> {
-    let Some(v) = fs::read_to_string(file(roots)).ok().and_then(|t| serde_json::from_str::<Value>(&t).ok()) else { return BTreeMap::new() };
+    let Some(v) = fs::read_to_string(file(roots))
+        .ok()
+        .and_then(|t| serde_json::from_str::<Value>(&t).ok())
+    else {
+        return BTreeMap::new();
+    };
     if v.get("data").and_then(Value::as_str) != Some(roots.todo.to_string_lossy().as_ref()) {
         return BTreeMap::new();
     }
-    v.get("keys").and_then(Value::as_object).map(|o| o.iter().map(|(k, w)| (k.clone(), w.as_i64().unwrap_or(0))).collect()).unwrap_or_default()
+    v.get("keys")
+        .and_then(Value::as_object)
+        .map(|o| {
+            o.iter()
+                .map(|(k, w)| (k.clone(), w.as_i64().unwrap_or(0)))
+                .collect()
+        })
+        .unwrap_or_default()
 }
 
 /// Adds `keys` to the record (inside the lock).
@@ -46,7 +58,11 @@ pub(crate) fn record(roots: &Roots, keys: &[String], now: i64) -> io::Result<()>
         m.entry(k.clone()).or_insert(now);
     }
     m.retain(|_, w| now - *w < KEEP_MS);
-    let text = serde_json::to_string_pretty(&json!({"v": 1, "data": roots.todo.to_string_lossy(), "keys": m})).unwrap_or_default() + "\n";
+    let text = serde_json::to_string_pretty(
+        &json!({"v": 1, "data": roots.todo.to_string_lossy(), "keys": m}),
+    )
+    .unwrap_or_default()
+        + "\n";
     write_atomic(&file(roots), &text)
 }
 
@@ -54,7 +70,8 @@ pub(crate) fn record(roots: &Roots, keys: &[String], now: i64) -> io::Result<()>
 fn device(roots: &Roots) -> Option<String> {
     let t = fs::read_to_string(roots.state.parent()?.join("clock/device-id")).ok()?;
     let t = t.trim();
-    (!t.is_empty() && t.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')).then(|| t.to_string())
+    (!t.is_empty() && t.chars().all(|c| c.is_ascii_alphanumeric() || c == '-'))
+        .then(|| t.to_string())
 }
 
 /// `todo:<id>@<occ>#…@<at>` → (id, what to expect).
@@ -70,9 +87,15 @@ impl Store {
     /// Clock's "완료" on a ringing: finishes `open_id` (`<id>[@<occ>]`) when
     /// that occurrence is still open, and records `ack_key` in the same
     /// write. Returns whether a task was finished.
-    pub fn done_from_clock(&mut self, open_id: &str, ack_key: Option<&str>, now: i64) -> Result<bool, WriteError> {
+    pub fn done_from_clock(
+        &mut self,
+        open_id: &str,
+        ack_key: Option<&str>,
+        now: i64,
+    ) -> Result<bool, WriteError> {
         let (id, occ) = glasslet_shell::id::split(open_id);
-        let expect = Expect::of_occ(occ).ok_or_else(|| WriteError::Usage(format!("bad occurrence {open_id}")))?;
+        let expect = Expect::of_occ(occ)
+            .ok_or_else(|| WriteError::Usage(format!("bad occurrence {open_id}")))?;
         let (id, key) = (id.to_string(), ack_key.map(str::to_string));
         self.write(now, &[], |s, tx| {
             let r = match s.done_in(&id, expect, now, tx) {
@@ -89,11 +112,15 @@ impl Store {
     /// Applies this PC's `done` acks not recorded yet; returns how many
     /// finished a task. Writes nothing when there is nothing new.
     pub fn apply_acks(&mut self, now: i64) -> Result<usize, WriteError> {
-        let Some(dev) = device(self.roots()) else { return Ok(0) };
+        let Some(dev) = device(self.roots()) else {
+            return Ok(0);
+        };
         let done = recorded(self.roots());
         let new: Vec<String> = reminders::load_acks(&self.roots().reminders, &dev)
             .into_iter()
-            .filter(|a| a.state == "done" && a.key.starts_with("todo:") && !done.contains_key(&a.key))
+            .filter(|a| {
+                a.state == "done" && a.key.starts_with("todo:") && !done.contains_key(&a.key)
+            })
             .map(|a| a.key)
             .collect();
         if new.is_empty() {

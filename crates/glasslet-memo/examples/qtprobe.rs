@@ -23,21 +23,43 @@ fn main() {
     let w = p.as_weak();
     let step = std::cell::Cell::new(0);
     let t = slint::Timer::default();
-    t.start(slint::TimerMode::Repeated, std::time::Duration::from_millis(1500), move || {
-        let p = w.unwrap();
-        let n = step.get(); step.set(n + 1);
-        let pos = p.window().position();
-        eprintln!("x11_id={:?} exists={}", glasslet_shell::native::x11_id(p.window()), glasslet_shell::native::exists(p.window()));
-        let sz = p.window().size();
-        println!("step {n}: visible={} pos=({},{}) size=({},{}) scale={} top={}", p.window().is_visible(), pos.x, pos.y, sz.width, sz.height, p.window().scale_factor(), p.get_top());
-        match n {
-            0 => p.window().set_position(slint::PhysicalPosition::new(123, 77)),
-            2 if std::env::var_os("PROBE_PRESIZE").is_some() => p.window().set_size(slint::LogicalSize::new(260.0, 90.0)),
-            1 => p.set_top(true),
-            3 => p.set_top(false),
-            30 => std::process::exit(0),
-            _ => {}
-        }
-    });
+    t.start(
+        slint::TimerMode::Repeated,
+        std::time::Duration::from_millis(1500),
+        move || {
+            let p = w.unwrap();
+            let n = step.get();
+            step.set(n + 1);
+            let pos = p.window().position();
+            eprintln!(
+                "x11_id={:?} exists={}",
+                glasslet_shell::native::x11_id(p.window()),
+                glasslet_shell::native::exists(p.window())
+            );
+            let sz = p.window().size();
+            println!(
+                "step {n}: visible={} pos=({},{}) size=({},{}) scale={} top={}",
+                p.window().is_visible(),
+                pos.x,
+                pos.y,
+                sz.width,
+                sz.height,
+                p.window().scale_factor(),
+                p.get_top()
+            );
+            match n {
+                0 => p
+                    .window()
+                    .set_position(slint::PhysicalPosition::new(123, 77)),
+                2 if std::env::var_os("PROBE_PRESIZE").is_some() => {
+                    p.window().set_size(slint::LogicalSize::new(260.0, 90.0))
+                }
+                1 => p.set_top(true),
+                3 => p.set_top(false),
+                30 => std::process::exit(0),
+                _ => {}
+            }
+        },
+    );
     p.run().unwrap();
 }

@@ -7,8 +7,8 @@
 
 pub mod acks;
 pub mod due;
-pub mod merge;
 pub mod extra;
+pub mod merge;
 pub mod model;
 pub mod ops;
 pub mod order;
@@ -18,8 +18,8 @@ pub mod repeat;
 pub mod search;
 pub mod store;
 pub mod sync;
-pub mod time;
 pub mod ticks;
+pub mod time;
 pub mod tree;
 pub mod views;
 

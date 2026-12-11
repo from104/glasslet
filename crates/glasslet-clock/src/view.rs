@@ -7,23 +7,35 @@ use glasslet_clock_core::{cities, fmt, i18n::tf};
 use slint::{Model, SharedString};
 
 pub fn strings(items: &[&str]) -> ModelRc<SharedString> {
-    ModelRc::new(VecModel::from(items.iter().map(|s| SharedString::from(*s)).collect::<Vec<_>>()))
+    ModelRc::new(VecModel::from(
+        items
+            .iter()
+            .map(|s| SharedString::from(*s))
+            .collect::<Vec<_>>(),
+    ))
 }
 
 pub fn tint_named(all: &[Tint], name: &str) -> Tint {
     let name = glasslet_shell::tint::canonical(name).unwrap_or(name);
-    all.iter().find(|t| t.name == name).or_else(|| all.get(4)).cloned().unwrap_or_default()
+    all.iter()
+        .find(|t| t.name == name)
+        .or_else(|| all.get(4))
+        .cloned()
+        .unwrap_or_default()
 }
 
 pub fn tint_names() -> ModelRc<SharedString> {
-    let names: Vec<&str> = glasslet_shell::tint::TINTS.iter().map(|n| match *n {
-        "autumn" => t("Autumn"),
-        "forest" => t("Forest"),
-        "azalea" => t("Azalea"),
-        "amethyst" => t("Amethyst"),
-        "ocean" => t("Ocean"),
-        _ => t("Grey"),
-    }).collect();
+    let names: Vec<&str> = glasslet_shell::tint::TINTS
+        .iter()
+        .map(|n| match *n {
+            "autumn" => t("Autumn"),
+            "forest" => t("Forest"),
+            "azalea" => t("Azalea"),
+            "amethyst" => t("Amethyst"),
+            "ocean" => t("Ocean"),
+            _ => t("Grey"),
+        })
+        .collect();
     strings(&names)
 }
 
@@ -31,7 +43,11 @@ pub fn tint_names() -> ModelRc<SharedString> {
 pub fn words(app: &Shared) {
     let a = app.borrow();
     let ko = a.lang == "ko";
-    let days = if ko { fmt::WEEKDAYS_KO } else { fmt::WEEKDAYS_EN };
+    let days = if ko {
+        fmt::WEEKDAYS_KO
+    } else {
+        fmt::WEEKDAYS_EN
+    };
     a.ui.set_day_names(strings(&days));
     a.ui.set_tint_names(tint_names());
     ui_words(a.ui.global::<UiTxt>());
@@ -53,7 +69,8 @@ pub fn setup(app: &Shared) {
     a.ui.set_numbers(i32::from(a.settings.numbers));
     a.ui.set_tab(i32::from(a.settings.tab));
     if let Some((w, h)) = a.settings.size {
-        a.ui.window().set_size(slint::LogicalSize::new(w as f32, h as f32));
+        a.ui.window()
+            .set_size(slint::LogicalSize::new(w as f32, h as f32));
     }
     if let Some((x, y)) = a.settings.pos {
         crate::platform::window::restore_position(a.ui.window(), (x, y));
@@ -102,13 +119,26 @@ pub fn refresh_face(app: &Shared) {
     } else if ko {
         format!("{}.{} ({})", p.date.m, p.date.d, fmt::WEEKDAYS_KO[wd])
     } else {
-        format!("{}, {} {}", fmt::WEEKDAYS_EN[wd], fmt::MONTHS[usize::from(p.date.m) - 1], p.date.d)
+        format!(
+            "{}, {} {}",
+            fmt::WEEKDAYS_EN[wd],
+            fmt::MONTHS[usize::from(p.date.m) - 1],
+            p.date.d
+        )
     };
     let bottom = if s.show_lunar
         && let Some(l) = lunar::to_lunar(p.date)
     {
-        let leap = if l.leap { if ko { "윤" } else { "leap " } } else { "" };
-        if ko { format!("음 {leap}{}.{}", l.month, l.day) } else { format!("Lunar {leap}{}.{}", l.month, l.day) }
+        let leap = if l.leap {
+            if ko { "윤" } else { "leap " }
+        } else {
+            ""
+        };
+        if ko {
+            format!("음 {leap}{}.{}", l.month, l.day)
+        } else {
+            format!("Lunar {leap}{}.{}", l.month, l.day)
+        }
     } else {
         String::new()
     };
@@ -127,8 +157,15 @@ pub fn refresh_face(app: &Shared) {
             let al = a.alarms.get(id)?;
             let q = zone::parts(*t, &tz);
             let angle = f32::from(q.h % 12) * 30.0 + f32::from(q.m) * 0.5;
-            let label = if al.label.is_empty() { fmt::clock(q.h, q.m, s.h24, a.lang) } else { format!("{} {}", fmt::clock(q.h, q.m, s.h24, a.lang), al.label) };
-            Some(DialMark { angle, label: label.into() })
+            let label = if al.label.is_empty() {
+                fmt::clock(q.h, q.m, s.h24, a.lang)
+            } else {
+                format!("{} {}", fmt::clock(q.h, q.m, s.h24, a.lang), al.label)
+            };
+            Some(DialMark {
+                angle,
+                label: label.into(),
+            })
         })
         .take(24)
         .collect();
@@ -145,7 +182,11 @@ pub fn refresh_face(app: &Shared) {
             format!("{} {}", fmt::clock(q.h, q.m, s.h24, a.lang), o.item.title)
         })
         .collect::<Vec<_>>();
-    let line = if today_line.is_empty() { String::new() } else { format!("{} {}", t("Next:"), today_line.join(" · ")) };
+    let line = if today_line.is_empty() {
+        String::new()
+    } else {
+        format!("{} {}", t("Next:"), today_line.join(" · "))
+    };
     a.ui.set_today_line(line.into());
 
     // World clocks.
@@ -189,7 +230,8 @@ pub fn wants_frames(app: &Shared) -> bool {
         return false;
     }
     let tab = a.ui.get_tab();
-    (tab == 0 && a.settings.sweep) || (tab == 3 && a.state.stopwatches.iter().any(Stopwatch::running))
+    (tab == 0 && a.settings.sweep)
+        || (tab == 3 && a.state.stopwatches.iter().any(Stopwatch::running))
 }
 
 /// Every frame while visible (else four times a second): hands, the
@@ -203,15 +245,26 @@ pub fn frame(app: &Shared) {
     let steady = a.steady();
     let p = local_now(now);
     let s = &a.settings;
-    let size = a.ui.window().size().to_logical(a.ui.window().scale_factor());
+    let size =
+        a.ui.window()
+            .size()
+            .to_logical(a.ui.window().scale_factor());
     let compact = size.width < 260.0 || size.height < 300.0;
     if a.ui.get_compact() != compact {
         a.ui.set_compact(compact);
     }
-    let sec = if s.sweep { f32::from(p.s) + f32::from(p.ms) / 1000.0 } else { f32::from(p.s) };
+    let sec = if s.sweep {
+        f32::from(p.s) + f32::from(p.ms) / 1000.0
+    } else {
+        f32::from(p.s)
+    };
     let min = f32::from(p.m) + sec / 60.0;
     a.ui.set_seconds(sec);
-    a.ui.set_minutes(if s.sweep { min } else { f32::from(p.m) + f32::from(p.s) / 60.0 });
+    a.ui.set_minutes(if s.sweep {
+        min
+    } else {
+        f32::from(p.m) + f32::from(p.s) / 60.0
+    });
     a.ui.set_hours(f32::from(p.h % 12) + min / 60.0);
     a.ui.set_show_seconds(true);
     let digital = if !s.digital {
@@ -220,8 +273,18 @@ pub fn frame(app: &Shared) {
         format!("{:02}:{:02}:{:02}", p.h, p.m, p.s)
     } else {
         let h12 = if p.h.is_multiple_of(12) { 12 } else { p.h % 12 };
-        let ampm = if a.lang == "ko" { if p.h < 12 { "오전" } else { "오후" } } else if p.h < 12 { "AM" } else { "PM" };
-        if a.lang == "ko" { format!("{ampm} {h12}:{:02}:{:02}", p.m, p.s) } else { format!("{h12}:{:02}:{:02} {ampm}", p.m, p.s) }
+        let ampm = if a.lang == "ko" {
+            if p.h < 12 { "오전" } else { "오후" }
+        } else if p.h < 12 {
+            "AM"
+        } else {
+            "PM"
+        };
+        if a.lang == "ko" {
+            format!("{ampm} {h12}:{:02}:{:02}", p.m, p.s)
+        } else {
+            format!("{h12}:{:02}:{:02} {ampm}", p.m, p.s)
+        }
     };
     a.ui.set_digital(digital.into());
 
@@ -248,8 +311,12 @@ pub fn frame(app: &Shared) {
     // Running timers and stopwatches, in place.
     let tm_model = a.ui.get_timers();
     for i in 0..tm_model.row_count() {
-        let Some(mut row) = tm_model.row_data(i) else { continue };
-        let Some(tm) = a.state.timers.iter().find(|x| x.id == row.id.as_str()) else { continue };
+        let Some(mut row) = tm_model.row_data(i) else {
+            continue;
+        };
+        let Some(tm) = a.state.timers.iter().find(|x| x.id == row.id.as_str()) else {
+            continue;
+        };
         let left: SharedString = fmt::hms(tm.remaining(steady)).into();
         let prog = tm.progress(steady);
         if row.left != left || (row.progress - prog).abs() > 0.0005 || row.running != tm.running() {
@@ -261,15 +328,23 @@ pub fn frame(app: &Shared) {
     }
     let sw_model = a.ui.get_sws();
     for i in 0..sw_model.row_count() {
-        let Some(mut row) = sw_model.row_data(i) else { continue };
-        let Some(w) = a.state.stopwatches.iter().find(|x| x.id == row.id.as_str()) else { continue };
+        let Some(mut row) = sw_model.row_data(i) else {
+            continue;
+        };
+        let Some(w) = a.state.stopwatches.iter().find(|x| x.id == row.id.as_str()) else {
+            continue;
+        };
         let tx: SharedString = fmt::stopwatch(w.elapsed(steady)).into();
         if row.time != tx {
             row.time = tx;
             sw_model.set_row_data(i, row);
         }
     }
-    if let Some(w) = a.sw_sel.as_ref().and_then(|id| a.state.stopwatches.iter().find(|x| &x.id == id)) {
+    if let Some(w) = a
+        .sw_sel
+        .as_ref()
+        .and_then(|id| a.state.stopwatches.iter().find(|x| &x.id == id))
+    {
         let big = fmt::stopwatch(w.elapsed(steady));
         if a.ui.get_sw_big() != big.as_str() {
             a.ui.set_sw_big(big.into());
@@ -299,7 +374,11 @@ pub fn beat(app: &Shared) {
             .or_else(|| {
                 let (t, _) = a.sched.first()?;
                 let q = local_now(t);
-                Some(format!("Glasslet Clock · ⏰ {} {}", fmt::day(q.date, local_now(now).date, a.lang), fmt::clock(q.h, q.m, a.settings.h24, a.lang)))
+                Some(format!(
+                    "Glasslet Clock · ⏰ {} {}",
+                    fmt::day(q.date, local_now(now).date, a.lang),
+                    fmt::clock(q.h, q.m, a.settings.h24, a.lang)
+                ))
             })
             .unwrap_or_else(|| "Glasslet Clock".into());
         if tray.get_tip() != tip.as_str() {
@@ -321,11 +400,24 @@ pub fn refresh_alarms(app: &Shared) {
     let tz = zone::zone("");
     let by_time = a.settings.sort == "time";
 
-    let mut items: Vec<(Option<i64>, &Alarm)> = a.alarms.list.iter().map(|al| (if al.on { a.sched.of(&al.id) } else { None }, al)).collect();
+    let mut items: Vec<(Option<i64>, &Alarm)> = a
+        .alarms
+        .list
+        .iter()
+        .map(|al| (if al.on { a.sched.of(&al.id) } else { None }, al))
+        .collect();
     if by_time {
         items.sort_by_key(|(_, al)| (!al.on, al.hour, al.minute, al.created));
     } else {
-        items.sort_by_key(|(n, al)| (n.is_none(), n.unwrap_or(i64::MAX), al.hour, al.minute, al.created));
+        items.sort_by_key(|(n, al)| {
+            (
+                n.is_none(),
+                n.unwrap_or(i64::MAX),
+                al.hour,
+                al.minute,
+                al.created,
+            )
+        });
     }
     let matches = |al: &Alarm| -> bool {
         if q.trim().is_empty() {
@@ -338,7 +430,11 @@ pub fn refresh_alarms(app: &Shared) {
     let mut ids: Vec<String> = Vec::new();
     let mut group = String::new();
     let heading = |rows: &mut Vec<AlarmRow>, ids: &mut Vec<String>, text: &str| {
-        rows.push(AlarmRow { kind: 1, label: text.into(), ..Default::default() });
+        rows.push(AlarmRow {
+            kind: 1,
+            label: text.into(),
+            ..Default::default()
+        });
         ids.push(String::new());
     };
     for (next, al) in &items {
@@ -366,13 +462,24 @@ pub fn refresh_alarms(app: &Shared) {
             (al.time_text(), String::new())
         } else {
             let h12 = if al.hour % 12 == 0 { 12 } else { al.hour % 12 };
-            let ap = if lang == "ko" { if al.hour < 12 { "오전" } else { "오후" } } else if al.hour < 12 { "AM" } else { "PM" };
+            let ap = if lang == "ko" {
+                if al.hour < 12 { "오전" } else { "오후" }
+            } else if al.hour < 12 {
+                "AM"
+            } else {
+                "PM"
+            };
             (format!("{h12}:{:02}", al.minute), ap.to_string())
         };
         let next_text = next
             .map(|n| {
                 let p = zone::parts(n, &tz);
-                format!("{} {} · {}", fmt::day(p.date, today, lang), fmt::clock(p.h, p.m, h24, lang), fmt::ahead(n - now, lang))
+                format!(
+                    "{} {} · {}",
+                    fmt::day(p.date, today, lang),
+                    fmt::clock(p.h, p.m, h24, lang),
+                    fmt::ahead(n - now, lang)
+                )
             })
             .unwrap_or_default();
         let mut repeat = al.repeat_text(lang);
@@ -387,7 +494,11 @@ pub fn refresh_alarms(app: &Shared) {
             id: al.id.clone().into(),
             time: time.into(),
             ampm: ampm.into(),
-            label: if al.label.is_empty() { t("Alarm").into() } else { al.label.clone().into() },
+            label: if al.label.is_empty() {
+                t("Alarm").into()
+            } else {
+                al.label.clone().into()
+            },
             repeat: repeat.into(),
             next: next_text.into(),
             on: al.on,
@@ -402,7 +513,10 @@ pub fn refresh_alarms(app: &Shared) {
         .iter()
         .enumerate()
         .filter_map(|(i, o)| store::other_next(o, now - 60_000).map(|t| (i, o, t)))
-        .filter(|(_, o, _)| q.trim().is_empty() || glasslet_memo_core::search::find(&o.item.title, q.trim()).is_some())
+        .filter(|(_, o, _)| {
+            q.trim().is_empty()
+                || glasslet_memo_core::search::find(&o.item.title, q.trim()).is_some()
+        })
         .collect();
     if !others.is_empty() {
         heading(&mut rows, &mut ids, t("From other apps"));
@@ -417,8 +531,17 @@ pub fn refresh_alarms(app: &Shared) {
             rows.push(AlarmRow {
                 kind: 2,
                 id: format!("other:{i}").into(),
-                time: format!("{} {}", fmt::day(p.date, today, lang), fmt::clock(p.h, p.m, h24, lang)).into(),
-                label: if o.item.title.is_empty() { o.item.id.clone().into() } else { o.item.title.clone().into() },
+                time: format!(
+                    "{} {}",
+                    fmt::day(p.date, today, lang),
+                    fmt::clock(p.h, p.m, h24, lang)
+                )
+                .into(),
+                label: if o.item.title.is_empty() {
+                    o.item.id.clone().into()
+                } else {
+                    o.item.title.clone().into()
+                },
                 repeat: source.into(),
                 memo: true,
                 on: true,
@@ -432,14 +555,24 @@ pub fn refresh_alarms(app: &Shared) {
     let next_text = match next {
         Some(n) => {
             let p = zone::parts(n, &tz);
-            tf("Next alarm: {} {} ({})", &[fmt::day(p.date, today, lang).as_str(), &fmt::clock(p.h, p.m, h24, lang), &fmt::ahead(n - now, lang)])
+            tf(
+                "Next alarm: {} {} ({})",
+                &[
+                    fmt::day(p.date, today, lang).as_str(),
+                    &fmt::clock(p.h, p.m, h24, lang),
+                    &fmt::ahead(n - now, lang),
+                ],
+            )
         }
         None if !a.alarms.list.is_empty() => t("No alarm is on").into(),
         None => String::new(),
     };
     let quiet = a.state.quiet_until.filter(|u| *u > now).map(|u| {
         let p = zone::parts(u, &tz);
-        tf("All alarms quiet until {}", &[&fmt::clock(p.h, p.m, h24, lang)])
+        tf(
+            "All alarms quiet until {}",
+            &[&fmt::clock(p.h, p.m, h24, lang)],
+        )
     });
     a.ui.set_next_alarm(quiet.unwrap_or(next_text).into());
     a.ui.set_alarm_search(a.alarms.list.len() >= 10);
@@ -466,13 +599,24 @@ pub fn refresh_alarms(app: &Shared) {
 pub fn alarm_pick(app: &Shared, i: usize, ctrl: bool, shift: bool) {
     {
         let mut a = app.borrow_mut();
-        let Some(id) = a.row_ids.get(i).cloned().filter(|id| !id.is_empty() && !id.starts_with("other:")) else { return };
+        let Some(id) = a
+            .row_ids
+            .get(i)
+            .cloned()
+            .filter(|id| !id.is_empty() && !id.starts_with("other:"))
+        else {
+            return;
+        };
         if shift && let Some(from) = a.sel_anchor {
             let (lo, hi) = if from <= i { (from, i) } else { (i, from) };
             if !ctrl {
                 a.selected.clear();
             }
-            let ids: Vec<String> = a.row_ids[lo..=hi].iter().filter(|x| !x.is_empty() && !x.starts_with("other:")).cloned().collect();
+            let ids: Vec<String> = a.row_ids[lo..=hi]
+                .iter()
+                .filter(|x| !x.is_empty() && !x.starts_with("other:"))
+                .cloned()
+                .collect();
             a.selected.extend(ids);
         } else if ctrl {
             if !a.selected.remove(&id) {
@@ -492,16 +636,29 @@ pub fn alarm_pick(app: &Shared, i: usize, ctrl: bool, shift: bool) {
 pub fn picked(app: &Shared) -> Vec<String> {
     let a = app.borrow();
     if !a.selected.is_empty() {
-        return a.alarms.list.iter().filter(|al| a.selected.contains(&al.id)).map(|al| al.id.clone()).collect();
+        return a
+            .alarms
+            .list
+            .iter()
+            .filter(|al| a.selected.contains(&al.id))
+            .map(|al| al.id.clone())
+            .collect();
     }
     let cur = a.ui.get_current();
-    a.row_ids.get(cur.max(0) as usize).filter(|id| !id.is_empty() && !id.starts_with("other:")).cloned().into_iter().collect()
+    a.row_ids
+        .get(cur.max(0) as usize)
+        .filter(|id| !id.is_empty() && !id.starts_with("other:"))
+        .cloned()
+        .into_iter()
+        .collect()
 }
 
 pub fn set_alarms_on(app: &Shared, ids: &[String], on: Option<bool>) {
     {
         let mut a = app.borrow_mut();
-        let all_on = ids.iter().all(|id| a.alarms.get(id).is_some_and(|al| al.on));
+        let all_on = ids
+            .iter()
+            .all(|id| a.alarms.get(id).is_some_and(|al| al.on));
         let to = on.unwrap_or(!all_on);
         for id in ids {
             if let Some(al) = a.alarms.get_mut(id) {
@@ -521,7 +678,13 @@ pub fn delete_alarms(app: &Shared, ids: &[String]) {
     }
     {
         let mut a = app.borrow_mut();
-        let gone: Vec<Alarm> = a.alarms.list.iter().filter(|al| ids.contains(&al.id)).cloned().collect();
+        let gone: Vec<Alarm> = a
+            .alarms
+            .list
+            .iter()
+            .filter(|al| ids.contains(&al.id))
+            .cloned()
+            .collect();
         a.alarms.list.retain(|al| !ids.contains(&al.id));
         let now = glasslet_shell::time::now_ms();
         let _ = store::trash(&a.paths, &gone, now);
@@ -531,7 +694,11 @@ pub fn delete_alarms(app: &Shared, ids: &[String]) {
         }
         let n = gone.len();
         a.undo.push(Undo::Alarms(gone));
-        let msg = if n == 1 { t("Alarm deleted").to_string() } else { tf("{} alarms deleted", &[&n.to_string()]) };
+        let msg = if n == 1 {
+            t("Alarm deleted").to_string()
+        } else {
+            tf("{} alarms deleted", &[&n.to_string()])
+        };
         a.toast(&msg, 0, "undo");
     }
     refresh_alarms(app);
@@ -539,7 +706,9 @@ pub fn delete_alarms(app: &Shared, ids: &[String]) {
 }
 
 pub fn undo(app: &Shared) -> bool {
-    let Some(u) = app.borrow_mut().undo.pop() else { return false };
+    let Some(u) = app.borrow_mut().undo.pop() else {
+        return false;
+    };
     {
         let mut a = app.borrow_mut();
         let now = glasslet_shell::time::now_ms();
@@ -568,7 +737,10 @@ pub fn undo(app: &Shared) -> bool {
             }
         }
         // The toast that offered this Undo goes.
-        a.toasts.iter_mut().filter(|x| x.toast.action == "undo").for_each(|x| x.toast.leaving = true);
+        a.toasts
+            .iter_mut()
+            .filter(|x| x.toast.action == "undo")
+            .for_each(|x| x.toast.leaving = true);
         a.toast(t("Undone"), 0, "");
     }
     refresh_all(app);
@@ -580,7 +752,10 @@ pub fn undo(app: &Shared) -> bool {
 pub fn refresh_timers(app: &Shared) {
     let mut a = app.borrow_mut();
     let steady = a.steady();
-    if a.timer_sel.as_ref().is_none_or(|id| !a.state.timers.iter().any(|x| &x.id == id)) {
+    if a.timer_sel
+        .as_ref()
+        .is_none_or(|id| !a.state.timers.iter().any(|x| &x.id == id))
+    {
         a.timer_sel = a.state.timers.first().map(|x| x.id.clone());
     }
     // Soonest first; finished ones at the top while they wait.
@@ -600,7 +775,10 @@ pub fn refresh_timers(app: &Shared) {
             selected: a.timer_sel.as_deref() == Some(tm.id.as_str()),
         })
         .collect();
-    let sel = cards.iter().position(|c| c.selected).map_or(-1, |i| i as i32);
+    let sel = cards
+        .iter()
+        .position(|c| c.selected)
+        .map_or(-1, |i| i as i32);
     a.ui.set_timers(ModelRc::new(VecModel::from(cards)));
     a.ui.set_timer_sel(sel);
     let presets: Vec<String> = a.presets.iter().map(|ms| short_len(*ms)).collect();
@@ -613,23 +791,53 @@ pub fn short_len(ms: i64) -> String {
     let s = ms / 1000;
     let ko = glasslet_clock_core::i18n::lang() == "ko";
     if s % 60 != 0 {
-        return if ko { format!("{s}초") } else { format!("{s} s") };
+        return if ko {
+            format!("{s}초")
+        } else {
+            format!("{s} s")
+        };
     }
     let m = s / 60;
     if m < 60 || m % 60 != 0 && m < 120 {
         if m >= 60 {
-            return if ko { format!("{}시간 {}분", m / 60, m % 60) } else { format!("{} h {}", m / 60, m % 60) };
+            return if ko {
+                format!("{}시간 {}분", m / 60, m % 60)
+            } else {
+                format!("{} h {}", m / 60, m % 60)
+            };
         }
-        return if ko { format!("{m}분") } else { format!("{m} min") };
+        return if ko {
+            format!("{m}분")
+        } else {
+            format!("{m} min")
+        };
     }
-    if m % 60 == 0 { if ko { format!("{}시간", m / 60) } else { format!("{} h", m / 60) } } else if ko { format!("{}시간 {}분", m / 60, m % 60) } else { format!("{} h {}", m / 60, m % 60) }
+    if m % 60 == 0 {
+        if ko {
+            format!("{}시간", m / 60)
+        } else {
+            format!("{} h", m / 60)
+        }
+    } else if ko {
+        format!("{}시간 {}분", m / 60, m % 60)
+    } else {
+        format!("{} h {}", m / 60, m % 60)
+    }
 }
 
-pub fn start_timer(app: &Shared, dur: i64, label: &str, repeat: bool, link: Option<reminders::Open>) {
+pub fn start_timer(
+    app: &Shared,
+    dur: i64,
+    label: &str,
+    repeat: bool,
+    link: Option<reminders::Open>,
+) {
     {
         let mut a = app.borrow_mut();
         let steady = a.steady();
-        let id = glasslet_clock_core::alarm::new_id(glasslet_shell::time::now_ms(), &|s| a.state.timers.iter().any(|x| x.id == s));
+        let id = glasslet_clock_core::alarm::new_id(glasslet_shell::time::now_ms(), &|s| {
+            a.state.timers.iter().any(|x| x.id == s)
+        });
         let mut tm = Timer::new(id.clone(), dur, label.into());
         tm.repeat = repeat;
         tm.link = link;
@@ -650,7 +858,9 @@ pub fn timer_act(app: &Shared, id: &str, act: &str) {
     {
         let mut a = app.borrow_mut();
         let steady = a.steady();
-        let Some(i) = a.state.timers.iter().position(|x| x.id == id) else { return };
+        let Some(i) = a.state.timers.iter().position(|x| x.id == id) else {
+            return;
+        };
         match act {
             "select" => a.timer_sel = Some(id.into()),
             "toggle" => a.state.timers[i].toggle(steady),
@@ -688,7 +898,10 @@ pub fn timer_act(app: &Shared, id: &str, act: &str) {
 pub fn refresh_sws(app: &Shared) {
     let mut a = app.borrow_mut();
     let steady = a.steady();
-    if a.sw_sel.as_ref().is_none_or(|id| !a.state.stopwatches.iter().any(|x| &x.id == id)) {
+    if a.sw_sel
+        .as_ref()
+        .is_none_or(|id| !a.state.stopwatches.iter().any(|x| &x.id == id))
+    {
         a.sw_sel = a.state.stopwatches.first().map(|x| x.id.clone());
     }
     let cards: Vec<SwCard> = a
@@ -704,7 +917,10 @@ pub fn refresh_sws(app: &Shared) {
             selected: a.sw_sel.as_deref() == Some(w.id.as_str()),
         })
         .collect();
-    let sel = cards.iter().position(|c| c.selected).map_or(-1, |i| i as i32);
+    let sel = cards
+        .iter()
+        .position(|c| c.selected)
+        .map_or(-1, |i| i as i32);
     a.ui.set_sws(ModelRc::new(VecModel::from(cards)));
     a.ui.set_sw_sel(sel);
     let laps: Vec<LapRow> = a
@@ -734,7 +950,11 @@ pub fn refresh_sws(app: &Shared) {
         })
         .unwrap_or_default();
     a.ui.set_laps(ModelRc::new(VecModel::from(laps)));
-    if let Some(w) = a.sw_sel.as_ref().and_then(|id| a.state.stopwatches.iter().find(|x| &x.id == id)) {
+    if let Some(w) = a
+        .sw_sel
+        .as_ref()
+        .and_then(|id| a.state.stopwatches.iter().find(|x| &x.id == id))
+    {
         a.ui.set_sw_big(fmt::stopwatch(w.elapsed(steady)).into());
     }
 }
@@ -743,9 +963,15 @@ pub fn new_stopwatch(app: &Shared, label: &str, start: bool) {
     {
         let mut a = app.borrow_mut();
         let steady = a.steady();
-        let id = glasslet_clock_core::alarm::new_id(glasslet_shell::time::now_ms(), &|s| a.state.stopwatches.iter().any(|x| x.id == s));
+        let id = glasslet_clock_core::alarm::new_id(glasslet_shell::time::now_ms(), &|s| {
+            a.state.stopwatches.iter().any(|x| x.id == s)
+        });
         let n = a.state.stopwatches.len() + 1;
-        let label = if label.is_empty() && n > 1 { tf("Stopwatch {}", &[&n.to_string()]) } else { label.to_string() };
+        let label = if label.is_empty() && n > 1 {
+            tf("Stopwatch {}", &[&n.to_string()])
+        } else {
+            label.to_string()
+        };
         let mut w = Stopwatch::new(id.clone(), label);
         if start {
             w.toggle(steady);
@@ -767,7 +993,9 @@ pub fn sw_act(app: &Shared, id: &str, act: &str) {
     {
         let mut a = app.borrow_mut();
         let steady = a.steady();
-        let Some(i) = a.state.stopwatches.iter().position(|x| x.id == id) else { return };
+        let Some(i) = a.state.stopwatches.iter().position(|x| x.id == id) else {
+            return;
+        };
         match act {
             "select" => a.sw_sel = Some(id.into()),
             "toggle" => a.state.stopwatches[i].toggle(steady),
@@ -799,10 +1027,20 @@ pub fn copy_text(text: &str) {
     let tries: &[(&str, &[&str])] = if cfg!(windows) {
         &[("clip", &[])]
     } else {
-        &[("wl-copy", &[]), ("xclip", &["-selection", "clipboard"]), ("xsel", &["-b", "-i"])]
+        &[
+            ("wl-copy", &[]),
+            ("xclip", &["-selection", "clipboard"]),
+            ("xsel", &["-b", "-i"]),
+        ]
     };
     for (cmd, args) in tries {
-        if let Ok(mut c) = Command::new(cmd).args(*args).stdin(Stdio::piped()).stdout(Stdio::null()).stderr(Stdio::null()).spawn() {
+        if let Ok(mut c) = Command::new(cmd)
+            .args(*args)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+        {
             if let Some(mut i) = c.stdin.take() {
                 let _ = i.write_all(text.as_bytes());
             }
@@ -816,18 +1054,31 @@ pub fn copy_text(text: &str) {
 fn laps_to_memo(app: &Shared, id: &str) {
     let text = {
         let a = app.borrow();
-        let Some(w) = a.state.stopwatches.iter().find(|x| x.id == id) else { return };
-        let title = if w.label.is_empty() { t("Stopwatch").to_string() } else { w.label.clone() };
+        let Some(w) = a.state.stopwatches.iter().find(|x| x.id == id) else {
+            return;
+        };
+        let title = if w.label.is_empty() {
+            t("Stopwatch").to_string()
+        } else {
+            w.label.clone()
+        };
         let now = glasslet_shell::time::now_ms();
-        w.laps_md(&format!("{title} {}", glasslet_shell::time::datetime(now).get(..16).unwrap_or("")))
+        w.laps_md(&format!(
+            "{title} {}",
+            glasslet_shell::time::datetime(now).get(..16).unwrap_or("")
+        ))
     };
     let root = glasslet_memo_core::data_root_saved();
-    let made = glasslet_memo_core::Store::open(&root).and_then(|mut s| s.create("", &text, "laps", None));
+    let made =
+        glasslet_memo_core::Store::open(&root).and_then(|mut s| s.create("", &text, "laps", None));
     let mut a = app.borrow_mut();
     match made {
         Ok(path) => {
             a.toast(t("Sent to a new memo"), 0, "");
-            reminders::open(&reminders::Open { app: "memo".into(), id: path });
+            reminders::open(&reminders::Open {
+                app: "memo".into(),
+                id: path,
+            });
         }
         Err(e) => a.toast(&tf("Could not make the memo: {}", &[&e.to_string()]), 1, ""),
     }
@@ -838,7 +1089,9 @@ fn laps_to_memo(app: &Shared, id: &str) {
 pub fn world_act(app: &Shared, tz: &str, act: &str) {
     {
         let mut a = app.borrow_mut();
-        let Some(i) = a.world.iter().position(|z| z == tz) else { return };
+        let Some(i) = a.world.iter().position(|z| z == tz) else {
+            return;
+        };
         match act {
             "remove" => {
                 let z = a.world.remove(i);

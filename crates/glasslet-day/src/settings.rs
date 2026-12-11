@@ -45,7 +45,12 @@ impl Default for Settings {
             alpha: 0.88,
             on_top: false,
             // Phone: Schedule first, like Google Calendar.
-            view: if crate::platform::MOBILE { "list" } else { "month" }.into(),
+            view: if crate::platform::MOBILE {
+                "list"
+            } else {
+                "month"
+            }
+            .into(),
             hidden: Vec::new(),
             lunar: 1,
             holidays: true,
@@ -59,30 +64,70 @@ impl Default for Settings {
     }
 }
 
-const KNOWN: [&str; 15] = ["lang", "motion", "tint", "alpha", "onTop", "view", "hidden", "lunar", "holidays", "todos", "minutes", "hourH", "remind", "data_dir", "v"];
+const KNOWN: [&str; 15] = [
+    "lang", "motion", "tint", "alpha", "onTop", "view", "hidden", "lunar", "holidays", "todos",
+    "minutes", "hourH", "remind", "data_dir", "v",
+];
 
 impl Settings {
     pub fn parse(text: &str) -> Settings {
         let d = Settings::default();
-        let Ok(Value::Object(o)) = serde_json::from_str::<Value>(text) else { return d };
+        let Ok(Value::Object(o)) = serde_json::from_str::<Value>(text) else {
+            return d;
+        };
         let s = |k: &str, def: &str| o.get(k).and_then(Value::as_str).unwrap_or(def).to_string();
         let b = |k: &str, def: bool| o.get(k).and_then(Value::as_bool).unwrap_or(def);
         Settings {
             lang: s("lang", ""),
             motion: b("motion", d.motion),
-            tint: glasslet_shell::tint::canonical(&s("tint", &d.tint)).unwrap_or("azalea").to_string(),
-            alpha: o.get("alpha").and_then(Value::as_f64).map(|a| (a as f32).clamp(0.5, 1.0)).unwrap_or(d.alpha),
+            tint: glasslet_shell::tint::canonical(&s("tint", &d.tint))
+                .unwrap_or("azalea")
+                .to_string(),
+            alpha: o
+                .get("alpha")
+                .and_then(Value::as_f64)
+                .map(|a| (a as f32).clamp(0.5, 1.0))
+                .unwrap_or(d.alpha),
             on_top: b("onTop", false),
-            view: if s("view", &d.view) == "list" { "list".into() } else { "month".into() },
-            hidden: o.get("hidden").and_then(Value::as_array).map(|a| a.iter().filter_map(Value::as_str).map(str::to_string).collect()).unwrap_or_default(),
-            lunar: o.get("lunar").and_then(Value::as_i64).map(|v| v.clamp(0, 2) as i32).unwrap_or(d.lunar),
+            view: if s("view", &d.view) == "list" {
+                "list".into()
+            } else {
+                "month".into()
+            },
+            hidden: o
+                .get("hidden")
+                .and_then(Value::as_array)
+                .map(|a| {
+                    a.iter()
+                        .filter_map(Value::as_str)
+                        .map(str::to_string)
+                        .collect()
+                })
+                .unwrap_or_default(),
+            lunar: o
+                .get("lunar")
+                .and_then(Value::as_i64)
+                .map(|v| v.clamp(0, 2) as i32)
+                .unwrap_or(d.lunar),
             holidays: b("holidays", true),
             todos: b("todos", true),
-            minutes: o.get("minutes").and_then(Value::as_i64).filter(|m| *m > 0).unwrap_or(60),
-            hour_h: o.get("hourH").and_then(Value::as_i64).map(|h| h.clamp(HOUR_MIN, HOUR_MAX)).unwrap_or(48),
+            minutes: o
+                .get("minutes")
+                .and_then(Value::as_i64)
+                .filter(|m| *m > 0)
+                .unwrap_or(60),
+            hour_h: o
+                .get("hourH")
+                .and_then(Value::as_i64)
+                .map(|h| h.clamp(HOUR_MIN, HOUR_MAX))
+                .unwrap_or(48),
             remind: s("remind", ""),
             data_dir: s("data_dir", ""),
-            extra: o.iter().filter(|(k, _)| !KNOWN.contains(&k.as_str())).map(|(k, v)| (k.clone(), v.clone())).collect(),
+            extra: o
+                .iter()
+                .filter(|(k, _)| !KNOWN.contains(&k.as_str()))
+                .map(|(k, v)| (k.clone(), v.clone()))
+                .collect(),
         }
     }
 
@@ -100,7 +145,9 @@ impl Settings {
     }
 
     pub fn load(dir: &Path) -> Settings {
-        std::fs::read_to_string(dir.join("settings.json")).map(|t| Settings::parse(&t)).unwrap_or_default()
+        std::fs::read_to_string(dir.join("settings.json"))
+            .map(|t| Settings::parse(&t))
+            .unwrap_or_default()
     }
 
     pub fn save(&self, dir: &Path) {
@@ -114,8 +161,12 @@ impl Settings {
 pub type Place = (Option<(u32, u32)>, Option<(i32, i32)>);
 
 pub fn load_window(state: &Path) -> Place {
-    let Ok(t) = std::fs::read_to_string(state.join("window.json")) else { return (None, None) };
-    let Ok(v) = serde_json::from_str::<Value>(&t) else { return (None, None) };
+    let Ok(t) = std::fs::read_to_string(state.join("window.json")) else {
+        return (None, None);
+    };
+    let Ok(v) = serde_json::from_str::<Value>(&t) else {
+        return (None, None);
+    };
     let size = (|| Some((v.get("w")?.as_u64()? as u32, v.get("h")?.as_u64()? as u32)))();
     let pos = (|| Some((v.get("x")?.as_i64()? as i32, v.get("y")?.as_i64()? as i32)))();
     (size, pos)
@@ -123,7 +174,11 @@ pub fn load_window(state: &Path) -> Place {
 
 /// True when the window was closed full screen (GCAL-PARITY §E.3).
 pub fn load_fullscreen(state: &Path) -> bool {
-    std::fs::read_to_string(state.join("window.json")).ok().and_then(|t| serde_json::from_str::<Value>(&t).ok()).and_then(|v| v.get("fullscreen")?.as_bool()).unwrap_or(false)
+    std::fs::read_to_string(state.join("window.json"))
+        .ok()
+        .and_then(|t| serde_json::from_str::<Value>(&t).ok())
+        .and_then(|v| v.get("fullscreen")?.as_bool())
+        .unwrap_or(false)
 }
 
 /// `size` and `pos` are the normal window's, also while full screen.
@@ -137,7 +192,8 @@ pub fn save_window(state: &Path, size: (u32, u32), pos: Option<(i32, i32)>, full
         v["y"] = json!(y);
     }
     let _ = std::fs::create_dir_all(state);
-    let _ = glasslet_shell::paths::write_atomic(&state.join("window.json"), &(v.to_string() + "\n"));
+    let _ =
+        glasslet_shell::paths::write_atomic(&state.join("window.json"), &(v.to_string() + "\n"));
 }
 
 #[cfg(test)]
@@ -146,7 +202,11 @@ mod tests {
 
     #[test]
     fn round_trip() {
-        let mut s = Settings { hidden: vec!["cal-x".into()], lunar: 2, ..Settings::default() };
+        let mut s = Settings {
+            hidden: vec!["cal-x".into()],
+            lunar: 2,
+            ..Settings::default()
+        };
         s.extra.insert("future".into(), json!(1));
         let back = Settings::parse(&s.to_text());
         assert_eq!(back, s);

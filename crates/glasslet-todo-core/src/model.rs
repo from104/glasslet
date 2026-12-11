@@ -14,7 +14,10 @@ use crate::time::{Due, Zone};
 pub const VERSION: u64 = 1;
 
 pub(crate) fn s(o: &Map<String, Value>, k: &str) -> String {
-    o.get(k).and_then(Value::as_str).unwrap_or_default().to_string()
+    o.get(k)
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+        .to_string()
 }
 
 fn opt_s(o: &Map<String, Value>, k: &str) -> Option<String> {
@@ -23,7 +26,10 @@ fn opt_s(o: &Map<String, Value>, k: &str) -> Option<String> {
 
 /// Removes the known keys; what is left is kept as it is.
 pub(crate) fn rest(o: &Map<String, Value>, known: &[&str]) -> Map<String, Value> {
-    o.iter().filter(|(k, _)| !known.contains(&k.as_str())).map(|(k, v)| (k.clone(), v.clone())).collect()
+    o.iter()
+        .filter(|(k, _)| !known.contains(&k.as_str()))
+        .map(|(k, v)| (k.clone(), v.clone()))
+        .collect()
 }
 
 /// A milliseconds value of an RFC 3339 field (absent or bad: `None`).
@@ -62,7 +68,11 @@ impl Remind {
             if h > 23 || m > 59 || hm.len() != 5 {
                 return None;
             }
-            RemindKind::DayAt { days: signed(d)?, h, m }
+            RemindKind::DayAt {
+                days: signed(d)?,
+                h,
+                m,
+            }
         } else {
             // ASCII only: a byte split inside a character would panic ("10분").
             if !t.is_ascii() {
@@ -77,7 +87,10 @@ impl Remind {
                 _ => return None,
             }
         };
-        Some(Remind { text: t.to_string(), kind })
+        Some(Remind {
+            text: t.to_string(),
+            kind,
+        })
     }
 
     pub fn text(&self) -> &str {
@@ -115,7 +128,12 @@ pub struct Repeat {
 
 impl Repeat {
     pub fn new(rule: &Rule, from: RepeatFrom, start: Option<Date>) -> Repeat {
-        Repeat { rrule: rule.to_rrule(), from, start, extra: Map::new() }
+        Repeat {
+            rrule: rule.to_rrule(),
+            from,
+            start,
+            extra: Map::new(),
+        }
     }
 
     pub fn rule(&self) -> Option<Rule> {
@@ -125,15 +143,31 @@ impl Repeat {
     fn from_json(v: &Value) -> Option<Repeat> {
         let o = v.as_object()?;
         let rrule = o.get("rrule")?.as_str()?.to_string();
-        let from = if o.get("from").and_then(Value::as_str) == Some("done") { RepeatFrom::Done } else { RepeatFrom::Due };
+        let from = if o.get("from").and_then(Value::as_str) == Some("done") {
+            RepeatFrom::Done
+        } else {
+            RepeatFrom::Due
+        };
         let start = o.get("start").and_then(Value::as_str).and_then(Date::parse);
-        Some(Repeat { rrule, from, start, extra: rest(o, &["rrule", "from", "start"]) })
+        Some(Repeat {
+            rrule,
+            from,
+            start,
+            extra: rest(o, &["rrule", "from", "start"]),
+        })
     }
 
     fn to_json(&self) -> Value {
         let mut o = self.extra.clone();
         o.insert("rrule".into(), json!(self.rrule));
-        o.insert("from".into(), json!(if self.from == RepeatFrom::Done { "done" } else { "due" }));
+        o.insert(
+            "from".into(),
+            json!(if self.from == RepeatFrom::Done {
+                "done"
+            } else {
+                "due"
+            }),
+        );
         if let Some(st) = self.start {
             o.insert("start".into(), json!(st.to_string()));
         }
@@ -178,7 +212,10 @@ fn pct_decode(s: &str) -> Option<String> {
 
 impl Link {
     pub fn new(app: &str, id: &str) -> Link {
-        Link { app: app.into(), id: id.into() }
+        Link {
+            app: app.into(),
+            id: id.into(),
+        }
     }
 
     /// `glasslet:todo/<id>` (the id percent-encoded).
@@ -189,13 +226,22 @@ impl Link {
     /// Reads `glasslet:<app>/<id>`; checked with `reminders::valid_open`.
     pub fn from_uri(s: &str) -> Option<Link> {
         let (app, id) = s.trim().strip_prefix("glasslet:")?.split_once('/')?;
-        let l = Link { app: app.into(), id: pct_decode(id)? };
-        let o = glasslet_shell::reminders::Open { app: l.app.clone(), id: l.id.clone() };
+        let l = Link {
+            app: app.into(),
+            id: pct_decode(id)?,
+        };
+        let o = glasslet_shell::reminders::Open {
+            app: l.app.clone(),
+            id: l.id.clone(),
+        };
         glasslet_shell::reminders::valid_open(&o).then_some(l)
     }
 
     fn from_json(v: &Value) -> Option<Link> {
-        Some(Link { app: v.get("app")?.as_str()?.into(), id: v.get("id")?.as_str()?.into() })
+        Some(Link {
+            app: v.get("app")?.as_str()?.into(),
+            id: v.get("id")?.as_str()?.into(),
+        })
     }
 }
 
@@ -225,7 +271,24 @@ pub struct Task {
     pub extra: Map<String, Value>,
 }
 
-const TASK_KEYS: [&str; 16] = ["id", "title", "note", "due", "remind", "repeat", "star", "tags", "order", "parent", "links", "done", "done_at", "undone_at", "created", "updated"];
+const TASK_KEYS: [&str; 16] = [
+    "id",
+    "title",
+    "note",
+    "due",
+    "remind",
+    "repeat",
+    "star",
+    "tags",
+    "order",
+    "parent",
+    "links",
+    "done",
+    "done_at",
+    "undone_at",
+    "created",
+    "updated",
+];
 
 impl Task {
     pub fn from_json(v: &Value) -> Option<Task> {
@@ -275,10 +338,22 @@ impl Task {
             remind,
             repeat,
             star: o.get("star").and_then(Value::as_bool).unwrap_or(false),
-            tags: o.get("tags").and_then(Value::as_array).map(|a| a.iter().filter_map(|t| t.as_str().map(str::to_string)).collect()).unwrap_or_default(),
+            tags: o
+                .get("tags")
+                .and_then(Value::as_array)
+                .map(|a| {
+                    a.iter()
+                        .filter_map(|t| t.as_str().map(str::to_string))
+                        .collect()
+                })
+                .unwrap_or_default(),
             order: s(o, "order"),
             parent,
-            links: o.get("links").and_then(Value::as_array).map(|a| a.iter().filter_map(Link::from_json).collect()).unwrap_or_default(),
+            links: o
+                .get("links")
+                .and_then(Value::as_array)
+                .map(|a| a.iter().filter_map(Link::from_json).collect())
+                .unwrap_or_default(),
             done: o.get("done").and_then(Value::as_bool).unwrap_or(false),
             done_at: opt_s(o, "done_at"),
             undone_at: opt_s(o, "undone_at"),
@@ -302,7 +377,15 @@ impl Task {
         if let Some(p) = &self.parent {
             put("parent", json!(p));
         }
-        put("links", Value::Array(self.links.iter().map(|l| json!({"app": l.app, "id": l.id})).collect()));
+        put(
+            "links",
+            Value::Array(
+                self.links
+                    .iter()
+                    .map(|l| json!({"app": l.app, "id": l.id}))
+                    .collect(),
+            ),
+        );
         put("done", json!(self.done));
         put("done_at", json!(self.done_at));
         put("undone_at", json!(self.undone_at));
@@ -372,7 +455,13 @@ pub struct Gone {
 impl Gone {
     pub(crate) fn from_json(v: &Value) -> Option<Gone> {
         let o = v.as_object()?;
-        Some(Gone { id: o.get("id")?.as_str()?.into(), at: s(o, "at"), why: s(o, "why"), to: opt_s(o, "to"), extra: rest(o, &["id", "at", "why", "to"]) })
+        Some(Gone {
+            id: o.get("id")?.as_str()?.into(),
+            at: s(o, "at"),
+            why: s(o, "why"),
+            to: opt_s(o, "to"),
+            extra: rest(o, &["id", "at", "why", "to"]),
+        })
     }
 
     pub(crate) fn to_json(&self) -> Value {
@@ -406,7 +495,11 @@ impl List {
     pub fn parse(text: &str) -> Result<List, String> {
         let v: Value = serde_json::from_str(text).map_err(|e| e.to_string())?;
         let o = v.as_object().ok_or("not an object")?;
-        let id = o.get("id").and_then(Value::as_str).ok_or("no id")?.to_string();
+        let id = o
+            .get("id")
+            .and_then(Value::as_str)
+            .ok_or("no id")?
+            .to_string();
         Ok(List {
             v: o.get("v").and_then(Value::as_u64).unwrap_or(VERSION),
             id,
@@ -414,9 +507,22 @@ impl List {
             tint: s(o, "tint"),
             order: s(o, "order"),
             updated: s(o, "updated"),
-            items: o.get("items").and_then(Value::as_array).map(|a| a.iter().filter_map(Task::from_json).collect()).unwrap_or_default(),
-            gone: o.get("gone").and_then(Value::as_array).map(|a| a.iter().filter_map(Gone::from_json).collect()).unwrap_or_default(),
-            extra: rest(o, &["v", "id", "name", "tint", "order", "updated", "items", "gone"]),
+            items: o
+                .get("items")
+                .and_then(Value::as_array)
+                .map(|a| a.iter().filter_map(Task::from_json).collect())
+                .unwrap_or_default(),
+            gone: o
+                .get("gone")
+                .and_then(Value::as_array)
+                .map(|a| a.iter().filter_map(Gone::from_json).collect())
+                .unwrap_or_default(),
+            extra: rest(
+                o,
+                &[
+                    "v", "id", "name", "tint", "order", "updated", "items", "gone",
+                ],
+            ),
         })
     }
 
@@ -428,8 +534,14 @@ impl List {
         o.insert("tint".into(), json!(self.tint));
         o.insert("order".into(), json!(self.order));
         o.insert("updated".into(), json!(self.updated));
-        o.insert("items".into(), Value::Array(self.items.iter().map(Task::to_json).collect()));
-        o.insert("gone".into(), Value::Array(self.gone.iter().map(Gone::to_json).collect()));
+        o.insert(
+            "items".into(),
+            Value::Array(self.items.iter().map(Task::to_json).collect()),
+        );
+        o.insert(
+            "gone".into(),
+            Value::Array(self.gone.iter().map(Gone::to_json).collect()),
+        );
         serde_json::to_string_pretty(&Value::Object(o)).unwrap_or_default() + "\n"
     }
 }
@@ -456,7 +568,12 @@ impl History {
 
     pub(crate) fn from_json(v: &Value) -> Option<History> {
         let o = v.as_object()?;
-        Some(History { id: o.get("id")?.as_str()?.into(), title: s(o, "title"), done_at: s(o, "done_at"), extra: rest(o, &["id", "title", "done_at"]) })
+        Some(History {
+            id: o.get("id")?.as_str()?.into(),
+            title: s(o, "title"),
+            done_at: s(o, "done_at"),
+            extra: rest(o, &["id", "title", "done_at"]),
+        })
     }
 
     pub(crate) fn to_json(&self) -> Value {
@@ -483,8 +600,16 @@ impl DoneFile {
         let o = v.as_object().ok_or("not an object")?;
         Ok(DoneFile {
             v: o.get("v").and_then(Value::as_u64).unwrap_or(VERSION),
-            items: o.get("items").and_then(Value::as_array).map(|a| a.iter().filter_map(Task::from_json).collect()).unwrap_or_default(),
-            history: o.get("history").and_then(Value::as_array).map(|a| a.iter().filter_map(History::from_json).collect()).unwrap_or_default(),
+            items: o
+                .get("items")
+                .and_then(Value::as_array)
+                .map(|a| a.iter().filter_map(Task::from_json).collect())
+                .unwrap_or_default(),
+            history: o
+                .get("history")
+                .and_then(Value::as_array)
+                .map(|a| a.iter().filter_map(History::from_json).collect())
+                .unwrap_or_default(),
             extra: rest(o, &["v", "items", "history"]),
         })
     }
@@ -492,8 +617,14 @@ impl DoneFile {
     pub fn to_text(&self) -> String {
         let mut o = self.extra.clone();
         o.insert("v".into(), json!(VERSION));
-        o.insert("items".into(), Value::Array(self.items.iter().map(Task::to_json).collect()));
-        o.insert("history".into(), Value::Array(self.history.iter().map(History::to_json).collect()));
+        o.insert(
+            "items".into(),
+            Value::Array(self.items.iter().map(Task::to_json).collect()),
+        );
+        o.insert(
+            "history".into(),
+            Value::Array(self.history.iter().map(History::to_json).collect()),
+        );
         serde_json::to_string_pretty(&Value::Object(o)).unwrap_or_default() + "\n"
     }
 
@@ -572,16 +703,28 @@ mod tests {
         let seoul = Zone::named("Asia/Seoul").unwrap();
         let due = Due::at(Date::new(2026, 12, 24).unwrap(), 14, 0);
         let base = due.start_ms(&seoul);
-        assert_eq!(Remind::parse("-10m").unwrap().at(&due, &seoul), base - 600_000);
+        assert_eq!(
+            Remind::parse("-10m").unwrap().at(&due, &seoul),
+            base - 600_000
+        );
         assert_eq!(Remind::parse("0m").unwrap().at(&due, &seoul), base);
-        assert_eq!(Remind::parse("-1h").unwrap().at(&due, &seoul), base - 3_600_000);
-        assert_eq!(Remind::parse("-1d@09:00").unwrap().at(&due, &seoul), seoul.wall_ms(Date::new(2026, 12, 23).unwrap(), 9, 0));
+        assert_eq!(
+            Remind::parse("-1h").unwrap().at(&due, &seoul),
+            base - 3_600_000
+        );
+        assert_eq!(
+            Remind::parse("-1d@09:00").unwrap().at(&due, &seoul),
+            seoul.wall_ms(Date::new(2026, 12, 23).unwrap(), 9, 0)
+        );
         assert_eq!(Remind::parse("0d@09:00").unwrap().text(), "0d@09:00");
         assert!(Remind::parse("-1d@9:00").is_none());
         assert!(Remind::parse("soon").is_none());
         assert!(Remind::parse("").is_none());
         let l = Link::new("memo", "업무/회의 메모.md");
         assert_eq!(Link::from_uri(&l.uri()), Some(l));
-        assert_eq!(Link::from_uri("glasslet:day/abc@2026-12-24"), Some(Link::new("day", "abc@2026-12-24")));
+        assert_eq!(
+            Link::from_uri("glasslet:day/abc@2026-12-24"),
+            Some(Link::new("day", "abc@2026-12-24"))
+        );
     }
 }

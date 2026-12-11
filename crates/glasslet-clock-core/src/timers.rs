@@ -28,7 +28,16 @@ pub struct Timer {
 
 impl Timer {
     pub fn new(id: String, dur: i64, label: String) -> Timer {
-        Timer { id, label, dur, ends_at: None, remain: dur, repeat: false, link: None, done_at: None }
+        Timer {
+            id,
+            label,
+            dur,
+            ends_at: None,
+            remain: dur,
+            repeat: false,
+            link: None,
+            done_at: None,
+        }
     }
 
     pub fn running(&self) -> bool {
@@ -61,7 +70,11 @@ impl Timer {
     }
 
     pub fn toggle(&mut self, now: i64) {
-        if self.running() { self.pause(now) } else { self.start(now) }
+        if self.running() {
+            self.pause(now)
+        } else {
+            self.start(now)
+        }
     }
 
     pub fn reset(&mut self) {
@@ -120,11 +133,18 @@ impl Timer {
 
     pub fn from_json(v: &Value) -> Option<Timer> {
         let link = v.get("link").and_then(Value::as_object).and_then(|m| {
-            Some(Open { app: m.get("app")?.as_str()?.into(), id: m.get("id")?.as_str()?.into() })
+            Some(Open {
+                app: m.get("app")?.as_str()?.into(),
+                id: m.get("id")?.as_str()?.into(),
+            })
         });
         Some(Timer {
             id: v.get("id")?.as_str()?.to_string(),
-            label: v.get("label").and_then(Value::as_str).unwrap_or("").to_string(),
+            label: v
+                .get("label")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_string(),
             dur: v.get("dur_ms")?.as_i64()?,
             ends_at: v.get("ends_at").and_then(Value::as_i64),
             remain: v.get("remain_ms").and_then(Value::as_i64).unwrap_or(0),
@@ -149,7 +169,13 @@ pub struct Stopwatch {
 
 impl Stopwatch {
     pub fn new(id: String, label: String) -> Stopwatch {
-        Stopwatch { id, label, acc: 0, run_since: None, laps: Vec::new() }
+        Stopwatch {
+            id,
+            label,
+            acc: 0,
+            run_since: None,
+            laps: Vec::new(),
+        }
     }
 
     pub fn running(&self) -> bool {
@@ -209,7 +235,12 @@ impl Stopwatch {
         let sep = if csv { "," } else { "\t" };
         let mut out = format!("#{sep}lap{sep}total\n");
         for (i, (s, t)) in self.splits().iter().zip(&self.laps).enumerate() {
-            out.push_str(&format!("{}{sep}{}{sep}{}\n", i + 1, crate::fmt::stopwatch(*s), crate::fmt::stopwatch(*t)));
+            out.push_str(&format!(
+                "{}{sep}{}{sep}{}\n",
+                i + 1,
+                crate::fmt::stopwatch(*s),
+                crate::fmt::stopwatch(*t)
+            ));
         }
         out
     }
@@ -218,7 +249,12 @@ impl Stopwatch {
     pub fn laps_md(&self, title: &str) -> String {
         let mut out = format!("# {title}\n\n| # | lap | total |\n|---|---|---|\n");
         for (i, (s, t)) in self.splits().iter().zip(&self.laps).enumerate() {
-            out.push_str(&format!("| {} | {} | {} |\n", i + 1, crate::fmt::stopwatch(*s), crate::fmt::stopwatch(*t)));
+            out.push_str(&format!(
+                "| {} | {} | {} |\n",
+                i + 1,
+                crate::fmt::stopwatch(*s),
+                crate::fmt::stopwatch(*t)
+            ));
         }
         out
     }
@@ -230,10 +266,18 @@ impl Stopwatch {
     pub fn from_json(v: &Value) -> Option<Stopwatch> {
         Some(Stopwatch {
             id: v.get("id")?.as_str()?.to_string(),
-            label: v.get("label").and_then(Value::as_str).unwrap_or("").to_string(),
+            label: v
+                .get("label")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_string(),
             acc: v.get("acc_ms").and_then(Value::as_i64).unwrap_or(0),
             run_since: v.get("run_since").and_then(Value::as_i64),
-            laps: v.get("laps").and_then(Value::as_array).map(|a| a.iter().filter_map(Value::as_i64).collect()).unwrap_or_default(),
+            laps: v
+                .get("laps")
+                .and_then(Value::as_array)
+                .map(|a| a.iter().filter_map(Value::as_i64).collect())
+                .unwrap_or_default(),
         })
     }
 }
@@ -263,7 +307,11 @@ mod tests {
         t.repeat = true;
         t.start(0);
         assert!(t.tick(35_000));
-        assert_eq!(t.ends_at, Some(40_000), "next round lines up with the old ends");
+        assert_eq!(
+            t.ends_at,
+            Some(40_000),
+            "next round lines up with the old ends"
+        );
         let back = Timer::from_json(&t.to_json()).unwrap();
         assert_eq!(back, t);
     }
@@ -292,7 +340,13 @@ mod tests {
         assert_eq!(s.elapsed(99_999), 40_000);
         assert_eq!(s.splits(), vec![10_000, 5_000, 15_000]);
         assert_eq!(s.extremes(), Some((1, 2)));
-        assert!(s.laps_tsv(false).lines().nth(2).unwrap().starts_with("2\t00:05.00"));
+        assert!(
+            s.laps_tsv(false)
+                .lines()
+                .nth(2)
+                .unwrap()
+                .starts_with("2\t00:05.00")
+        );
         assert_eq!(Stopwatch::from_json(&s.to_json()).unwrap(), s);
     }
 }

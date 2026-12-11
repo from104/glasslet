@@ -26,7 +26,10 @@ fn retry_at(now: i64, fails: u32) -> i64 {
 }
 
 enum Msg {
-    Synced { manual: bool, out: Vec<(String, Report)> },
+    Synced {
+        manual: bool,
+        out: Vec<(String, Report)>,
+    },
     Added(Result<(String, Report), String>),
 }
 
@@ -54,7 +57,11 @@ pub fn load(app: &Shared) {
     let (config, state, _) = config_state(app);
     let accs = Accounts::load(&config);
     let on: Vec<_> = accs.list.iter().filter(|a| a.on).collect();
-    let last_ok = on.iter().map(|a| State::load(&state, &a.id).last_ok).max().unwrap_or(0);
+    let last_ok = on
+        .iter()
+        .map(|a| State::load(&state, &a.id).last_ok)
+        .max()
+        .unwrap_or(0);
     let mut a = app.borrow_mut();
     a.sync.accounts = on.len();
     a.sync.last_ok = a.sync.last_ok.max(last_ok);
@@ -144,7 +151,11 @@ pub fn tick(app: &Shared) {
     // Day's calendars use their own lock: no need to wait for them.
     let shown_changed = app.borrow_mut().settings_sync.tick(now, false);
     // A sign-in's or sign-out's end, for when Settings is closed.
-    let news = app.borrow_mut().settings_sync.panel.take_news(crate::i18n::lang());
+    let news = app
+        .borrow_mut()
+        .settings_sync
+        .panel
+        .take_news(crate::i18n::lang());
     if let Some((bad, words)) = news {
         app.borrow_mut().toast(&words, i32::from(bad), "");
     }
@@ -162,7 +173,9 @@ pub fn tick(app: &Shared) {
             s.writes = writes;
             s.dirty_at = Some(now);
         }
-        s.accounts > 0 && s.rx.is_none() && (now >= s.next || s.dirty_at.is_some_and(|d| now - d >= AFTER_WRITE))
+        s.accounts > 0
+            && s.rx.is_none()
+            && (now >= s.next || s.dirty_at.is_some_and(|d| now - d >= AFTER_WRITE))
     };
     if due {
         start(app, false);
@@ -181,7 +194,8 @@ pub fn start(app: &Shared, manual: bool) {
     }
     if app.borrow().sync.accounts == 0 {
         if manual {
-            app.borrow_mut().toast(t("No cloud calendars yet: add one in Settings"), 0, "");
+            app.borrow_mut()
+                .toast(t("No cloud calendars yet: add one in Settings"), 0, "");
         }
         return;
     }
@@ -204,8 +218,14 @@ fn finished(app: &Shared, m: Msg) {
     let now = now_ms();
     match m {
         Msg::Synced { manual, out } => {
-            let errors: Vec<String> = out.iter().flat_map(|(n, r)| r.errors.iter().map(move |e| format!("{n}: {e}"))).collect();
-            let changed: usize = out.iter().map(|(_, r)| r.pulled + r.removed_here + r.new_calendars).sum();
+            let errors: Vec<String> = out
+                .iter()
+                .flat_map(|(n, r)| r.errors.iter().map(move |e| format!("{n}: {e}")))
+                .collect();
+            let changed: usize = out
+                .iter()
+                .map(|(_, r)| r.pulled + r.removed_here + r.new_calendars)
+                .sum();
             let conflicts: usize = out.iter().map(|(_, r)| r.conflicts).sum();
             // Offline only: no error shown, the next try waits (§31.3).
             let offline = quiet_offline(&out);
@@ -228,21 +248,42 @@ fn finished(app: &Shared, m: Msg) {
             // which also tells an open sheet that its event changed.
             let _ = changed;
             if conflicts > 0 {
-                app.borrow_mut().toast(&tf("{} events changed both here and there: both kept (marked !)", &[&conflicts.to_string()]), 1, "");
+                app.borrow_mut().toast(
+                    &tf(
+                        "{} events changed both here and there: both kept (marked !)",
+                        &[&conflicts.to_string()],
+                    ),
+                    1,
+                    "",
+                );
             } else if manual {
-                let note = if !errors.is_empty() { tf("Sync failed: {}", &[&errors[0]]) } else if changed > 0 { tf("Synced: {} changes from the cloud", &[&changed.to_string()]) } else { t("Synced: up to date").to_string() };
-                app.borrow_mut().toast(&note, if errors.is_empty() { 0 } else { 1 }, "");
+                let note = if !errors.is_empty() {
+                    tf("Sync failed: {}", &[&errors[0]])
+                } else if changed > 0 {
+                    tf("Synced: {} changes from the cloud", &[&changed.to_string()])
+                } else {
+                    t("Synced: up to date").to_string()
+                };
+                app.borrow_mut()
+                    .toast(&note, if errors.is_empty() { 0 } else { 1 }, "");
             }
         }
         Msg::Added(r) => {
             match r {
                 Ok((name, rep)) => {
                     let n = rep.pulled;
-                    app.borrow_mut().toast(&tf("Added {}: {} events", &[&name, &n.to_string()]), 0, "");
+                    app.borrow_mut().toast(
+                        &tf("Added {}: {} events", &[&name, &n.to_string()]),
+                        0,
+                        "",
+                    );
                     app.borrow_mut().sync.last_ok = now;
                     app.borrow_mut().sync.next = now + EVERY;
                 }
-                Err(e) => app.borrow_mut().toast(&tf("Could not add the account: {}", &[&e]), 1, ""),
+                Err(e) => {
+                    app.borrow_mut()
+                        .toast(&tf("Could not add the account: {}", &[&e]), 1, "")
+                }
             }
             load(app);
             if app.borrow().ui.get_page() == "settings" {
@@ -271,7 +312,12 @@ fn google_client(config: &std::path::Path) -> Option<Option<String>> {
     let mut found: Vec<(std::time::SystemTime, PathBuf)> = std::fs::read_dir(dl)
         .ok()?
         .flatten()
-        .filter(|e| e.file_name().to_string_lossy().starts_with("client_secret_") && e.file_name().to_string_lossy().ends_with(".json"))
+        .filter(|e| {
+            e.file_name()
+                .to_string_lossy()
+                .starts_with("client_secret_")
+                && e.file_name().to_string_lossy().ends_with(".json")
+        })
         .filter_map(|e| Some((e.metadata().ok()?.modified().ok()?, e.path())))
         .collect();
     found.sort();
@@ -285,18 +331,28 @@ pub fn add_google(app: &Shared) {
     }
     let (config, state, roots) = config_state(app);
     let Some(client) = google_client(&config) else {
-        app.borrow_mut().toast(t("Google sign-in is not available in this build"), 1, "");
+        app.borrow_mut()
+            .toast(t("Google sign-in is not available in this build"), 1, "");
         return;
     };
     let (tx, rx) = channel();
     std::thread::spawn(move || {
         let mut store = Store::load(roots);
         let open = |url: &str| crate::platform::open_url(url);
-        let r = service::add_google(&mut store, &config, &state, client.as_deref(), &open, now_ms).map(|(a, rep)| (a.name, rep));
+        let r = service::add_google(
+            &mut store,
+            &config,
+            &state,
+            client.as_deref(),
+            &open,
+            now_ms,
+        )
+        .map(|(a, rep)| (a.name, rep));
         let _ = tx.send(Msg::Added(r));
     });
     app.borrow_mut().sync.rx = Some(rx);
-    app.borrow_mut().toast(t("Sign in to Google in your browser…"), 0, "");
+    app.borrow_mut()
+        .toast(t("Sign in to Google in your browser…"), 0, "");
     show(app);
 }
 
@@ -312,7 +368,16 @@ pub fn add_caldav(app: &Shared, url: String, user: String, password: String) {
     let (tx, rx) = channel();
     std::thread::spawn(move || {
         let mut store = Store::load(roots);
-        let r = service::add_caldav(&mut store, &config, &state, &url, &user, &password, now_ms()).map(|(a, rep)| (a.name, rep));
+        let r = service::add_caldav(
+            &mut store,
+            &config,
+            &state,
+            &url,
+            &user,
+            &password,
+            now_ms(),
+        )
+        .map(|(a, rep)| (a.name, rep));
         let _ = tx.send(Msg::Added(r));
     });
     app.borrow_mut().sync.rx = Some(rx);
@@ -322,12 +387,23 @@ pub fn add_caldav(app: &Shared, url: String, user: String, password: String) {
 
 pub fn remove(app: &Shared, id: &str) {
     if app.borrow().sync.rx.is_some() {
-        app.borrow_mut().toast(t("Wait for the sync to finish, then remove the account"), 1, "");
+        app.borrow_mut().toast(
+            t("Wait for the sync to finish, then remove the account"),
+            1,
+            "",
+        );
         return;
     }
     let (config, state, _) = config_state(app);
     match service::remove(&config, &state, id) {
-        Ok(a) => app.borrow_mut().toast(&tf("Removed {} (its calendars stay here, no longer synced)", &[&a.name]), 0, ""),
+        Ok(a) => app.borrow_mut().toast(
+            &tf(
+                "Removed {} (its calendars stay here, no longer synced)",
+                &[&a.name],
+            ),
+            0,
+            "",
+        ),
         Err(e) => app.borrow_mut().toast(&e, 1, ""),
     }
     load(app);
@@ -348,7 +424,12 @@ pub fn rows(app: &Shared) -> Vec<crate::SettingRow> {
             t("Not synced yet").to_string()
         };
         let mut r = crate::srow(&format!("acct:{}", acc.id), "", 2, false, &note);
-        r.label = format!("{} · {}", acc.name, tf("{} calendars", &[&acc.calendars.len().to_string()])).into();
+        r.label = format!(
+            "{} · {}",
+            acc.name,
+            tf("{} calendars", &[&acc.calendars.len().to_string()])
+        )
+        .into();
         rows.push(r);
     }
     let mut add = crate::srow("acct-add", "Add a cloud calendar", 4, false, "");
@@ -357,7 +438,12 @@ pub fn rows(app: &Shared) -> Vec<crate::SettingRow> {
     add.options = if crate::platform::MOBILE {
         crate::model(vec![SharedString::from("Google")])
     } else {
-        crate::model(vec![SharedString::from("Google"), SharedString::from("iCloud"), t("Naver").into(), SharedString::from("CalDAV")])
+        crate::model(vec![
+            SharedString::from("Google"),
+            SharedString::from("iCloud"),
+            t("Naver").into(),
+            SharedString::from("CalDAV"),
+        ])
     };
     rows.push(add);
     rows
@@ -366,7 +452,17 @@ pub fn rows(app: &Shared) -> Vec<crate::SettingRow> {
 /// A press on an account row or on an "add" button.
 pub fn setting(app: &Shared, key: &str, idx: Option<i32>) -> bool {
     if let Some(id) = key.strip_prefix("acct:") {
-        crate::popup(app, "account", id, vec![("sync", t("Sync now")), ("", ""), ("remove", t("Remove this account…"))], None);
+        crate::popup(
+            app,
+            "account",
+            id,
+            vec![
+                ("sync", t("Sync now")),
+                ("", ""),
+                ("remove", t("Remove this account…")),
+            ],
+            None,
+        );
         return true;
     }
     if key != "acct-add" {
@@ -394,10 +490,20 @@ mod tests {
 
     #[test]
     fn only_a_wholly_offline_run_is_quiet() {
-        let off = Report { errors: vec!["network: dns".into()], offline: 1, ..Report::default() };
-        let other = Report { errors: vec!["server answered 500: x".into()], ..Report::default() };
+        let off = Report {
+            errors: vec!["network: dns".into()],
+            offline: 1,
+            ..Report::default()
+        };
+        let other = Report {
+            errors: vec!["server answered 500: x".into()],
+            ..Report::default()
+        };
         assert!(quiet_offline(&[("a".into(), off.clone())]));
         assert!(!quiet_offline(&[("a".into(), off), ("b".into(), other)]));
-        assert!(!quiet_offline(&[("a".into(), Report::default())]), "no error: nothing to hide");
+        assert!(
+            !quiet_offline(&[("a".into(), Report::default())]),
+            "no error: nothing to hide"
+        );
     }
 }

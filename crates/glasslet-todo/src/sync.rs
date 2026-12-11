@@ -25,7 +25,10 @@ const MAX_WAIT: i64 = 30 * 60_000;
 const FOCUS_GAP: i64 = 30_000;
 
 enum Msg {
-    Synced { manual: bool, out: Box<Result<(Report, Option<glasslet_todo_sync::gtasks::Report>), String>> },
+    Synced {
+        manual: bool,
+        out: Box<Result<(Report, Option<glasslet_todo_sync::gtasks::Report>), String>>,
+    },
     /// Google Tasks access asked for and the mirror turned on (`Some`:
     /// another account's than the Drive account's).
     TasksOn(Option<String>, Result<(), String>),
@@ -76,7 +79,10 @@ impl Sync {
     /// Files only: the keychain is read by the sync thread.
     pub fn load() -> Sync {
         let paths = Paths::default_places();
-        let mut s = Sync { paths: paths.clone(), ..Sync::default() };
+        let mut s = Sync {
+            paths: paths.clone(),
+            ..Sync::default()
+        };
         if let Some(p) = &paths {
             let c = Config::load(p);
             let st = glasslet_todo_sync::State::load(&service::state_dir(p));
@@ -103,7 +109,10 @@ fn runs(s: &Sync) -> bool {
 fn stamps(app: &Shared) -> (Option<SystemTime>, Option<SystemTime>) {
     let a = app.borrow();
     let r = a.store.roots();
-    (glasslet_shell::paths::mtime(&r.lists()), glasslet_shell::paths::mtime(&r.trash()))
+    (
+        glasslet_shell::paths::mtime(&r.lists()),
+        glasslet_shell::paths::mtime(&r.trash()),
+    )
 }
 
 /// The header's cloud and its words.
@@ -165,8 +174,14 @@ pub fn settings_note(shown: &glasslet_settings_sync::auto::Shown) -> Option<(boo
 
 /// A settings-sync problem as the header's state and words.
 fn settings_problem(shown: &glasslet_settings_sync::auto::Shown) -> Option<(i32, String)> {
-    let state = if *shown == glasslet_settings_sync::auto::Shown::SignIn { 4 } else { 3 };
-    settings_note(shown).filter(|(bad, _)| *bad).map(|(_, n)| (state, n))
+    let state = if *shown == glasslet_settings_sync::auto::Shown::SignIn {
+        4
+    } else {
+        3
+    };
+    settings_note(shown)
+        .filter(|(bad, _)| *bad)
+        .map(|(_, n)| (state, n))
 }
 
 fn ago(ms: i64) -> String {
@@ -189,7 +204,13 @@ fn back_off(s: &mut Sync) {
 /// Whether a regained focus syncs: on, not paused for a sign-in, none
 /// running, not backing off after an error, and the last try 30 s or more
 /// ago (counted from the try, so a failing sync is not hammered).
-pub fn should_sync_on_focus(now: i64, last_try: i64, running: bool, can: bool, backing_off: bool) -> bool {
+pub fn should_sync_on_focus(
+    now: i64,
+    last_try: i64,
+    running: bool,
+    can: bool,
+    backing_off: bool,
+) -> bool {
     can && !running && !backing_off && now - last_try >= FOCUS_GAP
 }
 
@@ -198,7 +219,13 @@ pub fn on_focus(app: &Shared) {
     let go = {
         let a = app.borrow();
         let s = &a.sync;
-        should_sync_on_focus(now_ms(), s.last_try, s.rx.is_some(), runs(s) && !s.auth, s.fails > 0 && now_ms() < s.next)
+        should_sync_on_focus(
+            now_ms(),
+            s.last_try,
+            s.rx.is_some(),
+            runs(s) && !s.auth,
+            s.fails > 0 && now_ms() < s.next,
+        )
     };
     if go {
         start(app, false, false, false);
@@ -240,7 +267,10 @@ pub fn tick(app: &Shared) {
             }
             s.seen = Some(st);
         }
-        runs(s) && !s.auth && s.rx.is_none() && (now >= s.next || s.dirty_at.is_some_and(|d| now - d >= AFTER_WRITE))
+        runs(s)
+            && !s.auth
+            && s.rx.is_none()
+            && (now >= s.next || s.dirty_at.is_some_and(|d| now - d >= AFTER_WRITE))
     };
     // The settings run holds the same Suite lock: one at a time.
     if due && !app.borrow().settings_sync.running() {
@@ -304,7 +334,14 @@ fn take_config(s: &mut Sync, c: &Config) {
 /// The question before a stopped sync goes on: the many tasks to the
 /// trash when that is the stop, else the stop's own words.
 fn deletes_text(r: &Report, why: &str) -> String {
-    if r.trash_stop { tf("This sync sends {} tasks to the trash.", &[&r.to_trash.to_string()]) } else { tf("The sync stopped to ask first: {}", &[why]) }
+    if r.trash_stop {
+        tf(
+            "This sync sends {} tasks to the trash.",
+            &[&r.to_trash.to_string()],
+        )
+    } else {
+        tf("The sync stopped to ask first: {}", &[why])
+    }
 }
 
 /// A sign-in that ended because the person cancelled it (no error to show).
@@ -351,7 +388,9 @@ pub fn start(app: &Shared, manual: bool, allow_deletes: bool, join_account: bool
             }
             return;
         }
-        let Some(p) = a.sync.paths.clone() else { return };
+        let Some(p) = a.sync.paths.clone() else {
+            return;
+        };
         a.sync.dirty_at = None;
         a.sync.next = now_ms() + EVERY;
         a.sync.last_try = now_ms();
@@ -367,7 +406,10 @@ pub fn start(app: &Shared, manual: bool, allow_deletes: bool, join_account: bool
     let (tx, rx) = channel();
     std::thread::spawn(move || {
         let out = service::sync_all(&paths, allow_deletes, join_account);
-        let _ = tx.send(Msg::Synced { manual, out: Box::new(out) });
+        let _ = tx.send(Msg::Synced {
+            manual,
+            out: Box::new(out),
+        });
     });
     app.borrow_mut().sync.rx = Some(rx);
     show(app);
@@ -389,7 +431,14 @@ fn finished(app: &Shared, m: Msg) {
                     // Tasks' Drive sync off, the mirror on: the mirror's
                     // result is the sync's (state, back-off, done) (agy review #12).
                     let (m_auth, m_err) = match (&m, a.sync.on) {
-                        (Some(m), false) => (m.auth, m.errors.first().cloned().or_else(|| m.blocked.clone()).or_else(|| if m.auth { None } else { m.off.clone() })),
+                        (Some(m), false) => (
+                            m.auth,
+                            m.errors
+                                .first()
+                                .cloned()
+                                .or_else(|| m.blocked.clone())
+                                .or_else(|| if m.auth { None } else { m.off.clone() }),
+                        ),
                         _ => (false, None),
                     };
                     let auth = r.auth || m_auth;
@@ -406,7 +455,13 @@ fn finished(app: &Shared, m: Msg) {
                         let email = a.sync.email.clone();
                         a.confirm = "sync-join".into();
                         a.ui.set_confirm_title(t("Join another Google account?").into());
-                        a.ui.set_confirm_text(tf("This PC's {} tasks are joined with the Drive of {}.", &[&n.to_string(), &email]).into());
+                        a.ui.set_confirm_text(
+                            tf(
+                                "This PC's {} tasks are joined with the Drive of {}.",
+                                &[&n.to_string(), &email],
+                            )
+                            .into(),
+                        );
                         a.ui.set_confirm_danger(false);
                         a.ui.set_confirm_yes(false);
                         a.ui.set_confirm_id("sync-join".into());
@@ -421,7 +476,11 @@ fn finished(app: &Shared, m: Msg) {
                         a.ui.set_confirm_id("sync-deletes".into());
                     } else if auth {
                         a.sync.error = t("Google sign-in stopped working").to_string();
-                        a.toast(t("Sign in to Google again to keep syncing (Settings)."), 1, "");
+                        a.toast(
+                            t("Sign in to Google again to keep syncing (Settings)."),
+                            1,
+                            "",
+                        );
                     } else if let Some(e) = r.errors.first().cloned().or_else(|| m_err.clone()) {
                         a.sync.error = e.clone();
                         // The mirror's own toast said it already.
@@ -441,11 +500,17 @@ fn finished(app: &Shared, m: Msg) {
                         a.toast(t("A deleted list came back (edited on another PC)"), 0, "");
                     }
                     if !r.same_names.is_empty() && manual {
-                        let msg = tf("Two lists have the same name: {}", &[&r.same_names.join(", ")]);
+                        let msg = tf(
+                            "Two lists have the same name: {}",
+                            &[&r.same_names.join(", ")],
+                        );
                         a.toast(&msg, 0, "");
                     }
                     if !r.frozen.is_empty() && manual {
-                        let msg = tf("{} files left alone (glasslet-cli todo sync status)", &[&r.frozen.len().to_string()]);
+                        let msg = tf(
+                            "{} files left alone (glasslet-cli todo sync status)",
+                            &[&r.frozen.len().to_string()],
+                        );
                         a.toast(&msg, 1, "");
                     }
                     if let Some(w) = &r.clock_warn
@@ -484,7 +549,9 @@ fn finished(app: &Shared, m: Msg) {
         }
         Msg::Switched(r) => {
             let mut a = app.borrow_mut();
-            let Some((who, on)) = a.sync.switching.take() else { return };
+            let Some((who, on)) = a.sync.switching.take() else {
+                return;
+            };
             match r {
                 Ok(()) => {
                     if who.is_empty() {
@@ -548,14 +615,25 @@ fn gtasks_finished(a: &mut crate::App, m: &glasslet_todo_sync::gtasks::Report, m
         a.toast(t("Edited here and in Google Tasks; this PC's values won, Google's are kept (Settings › Kept values)"), 0, "");
     }
     // Google lists taken in at the first import, joined by name with a list here: said once.
-    let joined: Vec<&str> = m.lists_taken.iter().filter(|(_, j)| *j).map(|(t, _)| t.as_str()).collect();
+    let joined: Vec<&str> = m
+        .lists_taken
+        .iter()
+        .filter(|(_, j)| *j)
+        .map(|(t, _)| t.as_str())
+        .collect();
     if !joined.is_empty() {
-        let msg = tf("Google Tasks lists joined with the lists of the same name here: {}", &[&joined.join(", ")]);
+        let msg = tf(
+            "Google Tasks lists joined with the lists of the same name here: {}",
+            &[&joined.join(", ")],
+        );
         a.toast(&msg, 0, "");
     }
     // Lists of one name folded into one, so Google Tasks has one list.
     if !m.lists_joined.is_empty() {
-        let msg = tf("Lists of the same name joined into one (Google Tasks): {}", &[&gtasks::joined_names(&m.lists_joined)]);
+        let msg = tf(
+            "Lists of the same name joined into one (Google Tasks): {}",
+            &[&gtasks::joined_names(&m.lists_joined)],
+        );
         a.toast(&msg, 0, "");
     }
     for n in &m.notes {
@@ -567,7 +645,10 @@ fn gtasks_finished(a: &mut crate::App, m: &glasslet_todo_sync::gtasks::Report, m
         if a.confirm.is_empty() {
             a.confirm = "sync-deletes".into();
             a.ui.set_confirm_title(t("Go on with the sync?").into());
-            a.ui.set_confirm_text(t("Many tasks were deleted in Google Tasks. Move them to the trash here too?").into());
+            a.ui.set_confirm_text(
+                t("Many tasks were deleted in Google Tasks. Move them to the trash here too?")
+                    .into(),
+            );
             a.ui.set_confirm_danger(true);
             a.ui.set_confirm_yes(false);
             a.ui.set_confirm_id("sync-deletes".into());
@@ -619,7 +700,12 @@ pub fn switch_shown(s: &Sync, who: &str, on: bool) -> bool {
 pub fn toggle_gtasks(app: &Shared) {
     let (paths, on, google, busy) = {
         let a = app.borrow();
-        (a.sync.paths.clone(), !a.sync.gtasks, a.sync.google, a.sync.rx.is_some() || a.sync.signing_in || a.settings_sync.panel.busy())
+        (
+            a.sync.paths.clone(),
+            !a.sync.gtasks,
+            a.sync.google,
+            a.sync.rx.is_some() || a.sync.signing_in || a.settings_sync.panel.busy(),
+        )
     };
     let Some(paths) = paths else { return };
     if cancel_sign_in(app) {
@@ -641,7 +727,13 @@ pub fn toggle_gtasks(app: &Shared) {
         let stop = cancel.clone();
         std::thread::spawn(move || {
             let open = |url: &str| crate::platform::open_url(url);
-            let r = gtasks::sign_in_until(&paths, &open, &stop).and_then(|_| if gtasks::has_scope(&paths) { gtasks::set_on(&paths, true, &[]) } else { Err(t("Google did not grant Tasks access").to_string()) });
+            let r = gtasks::sign_in_until(&paths, &open, &stop).and_then(|_| {
+                if gtasks::has_scope(&paths) {
+                    gtasks::set_on(&paths, true, &[])
+                } else {
+                    Err(t("Google did not grant Tasks access").to_string())
+                }
+            });
             let _ = tx.send(Msg::TasksOn(None, r));
         });
         let mut a = app.borrow_mut();
@@ -654,13 +746,21 @@ pub fn toggle_gtasks(app: &Shared) {
         refresh_settings(app);
         return;
     }
-    switch(app, busy, String::new(), on, move || gtasks::set_on(&paths, on, &[]));
+    switch(app, busy, String::new(), on, move || {
+        gtasks::set_on(&paths, on, &[])
+    });
 }
 
 /// Switches a mirror on a thread: the switch takes the sync lock, which a
 /// run may hold for a while (agy implementation audit #10). The row shows
 /// `on` at once and goes back if the switch fails.
-fn switch(app: &Shared, busy: bool, who: String, on: bool, f: impl FnOnce() -> Result<(), String> + Send + 'static) {
+fn switch(
+    app: &Shared,
+    busy: bool,
+    who: String,
+    on: bool,
+    f: impl FnOnce() -> Result<(), String> + Send + 'static,
+) {
     if busy {
         app.borrow_mut().toast(t("Already syncing"), 0, "");
         return;
@@ -679,7 +779,10 @@ fn switch(app: &Shared, busy: bool, who: String, on: bool, f: impl FnOnce() -> R
 
 /// The Google accounts other than the Drive account, with their Tasks mirror.
 pub fn others(s: &Sync) -> Vec<gtasks::AccountStatus> {
-    s.paths.as_ref().map(gtasks::others_status).unwrap_or_default()
+    s.paths
+        .as_ref()
+        .map(gtasks::others_status)
+        .unwrap_or_default()
 }
 
 /// Another account's Google Tasks lists here, on or off
@@ -688,13 +791,21 @@ pub fn others(s: &Sync) -> Vec<gtasks::AccountStatus> {
 pub fn toggle_gtasks_for(app: &Shared, id: &str) {
     let (paths, busy) = {
         let a = app.borrow();
-        (a.sync.paths.clone(), a.sync.rx.is_some() || a.sync.signing_in || a.settings_sync.panel.busy())
+        (
+            a.sync.paths.clone(),
+            a.sync.rx.is_some() || a.sync.signing_in || a.settings_sync.panel.busy(),
+        )
     };
     let Some(paths) = paths else { return };
     if cancel_sign_in(app) {
         return;
     }
-    let Some(st) = gtasks::others_status(&paths).into_iter().find(|s| s.id == id) else { return };
+    let Some(st) = gtasks::others_status(&paths)
+        .into_iter()
+        .find(|s| s.id == id)
+    else {
+        return;
+    };
     let on = !st.on;
     if on && (!st.scope || !st.last_error.is_empty()) {
         if busy {
@@ -707,7 +818,8 @@ pub fn toggle_gtasks_for(app: &Shared, id: &str) {
         let (id, email) = (id.to_string(), st.email.clone());
         std::thread::spawn(move || {
             let open = |url: &str| crate::platform::open_url(url);
-            let r = gtasks::sign_in_account(&paths, &id, &open, &stop).and_then(|_| gtasks::set_on_for(&paths, &id, true));
+            let r = gtasks::sign_in_account(&paths, &id, &open, &stop)
+                .and_then(|_| gtasks::set_on_for(&paths, &id, true));
             let _ = tx.send(Msg::TasksOn(Some(email), r));
         });
         let mut a = app.borrow_mut();
@@ -721,7 +833,9 @@ pub fn toggle_gtasks_for(app: &Shared, id: &str) {
         return;
     }
     let id = id.to_string();
-    switch(app, busy, id.clone(), on, move || gtasks::set_on_for(&paths, &id, on));
+    switch(app, busy, id.clone(), on, move || {
+        gtasks::set_on_for(&paths, &id, on)
+    });
 }
 
 /// A safety question answered yes.
@@ -737,7 +851,12 @@ pub fn confirmed(app: &Shared, c: &str) -> bool {
 /// What a shared row needs from Todo: signing in from Todo turns the
 /// tasks on, and the Google Tasks mirror when Tasks access was granted (S-b).
 pub fn ctx(app: &Shared) -> glasslet_settings_sync::panel::Ctx {
-    glasslet_settings_sync::panel::Ctx { open: crate::platform::open_url, after: tasks_on, auth_lost: app.borrow().sync.auth, extra: &[glasslet_todo_sync::gtasks::SCOPE] }
+    glasslet_settings_sync::panel::Ctx {
+        open: crate::platform::open_url,
+        after: tasks_on,
+        auth_lost: app.borrow().sync.auth,
+        extra: &[glasslet_todo_sync::gtasks::SCOPE],
+    }
 }
 
 fn tasks_on(p: &Paths) {
@@ -752,9 +871,15 @@ fn tasks_on(p: &Paths) {
 fn told(app: &Shared, r: glasslet_settings_sync::panel::Pressed) {
     use glasslet_settings_sync::panel::Pressed;
     match r {
-        Pressed::Started if app.borrow().settings_sync.panel.signing_in() => app.borrow_mut().toast(t("Finish signing in to Google in your browser."), 0, ""),
+        Pressed::Started if app.borrow().settings_sync.panel.signing_in() => app
+            .borrow_mut()
+            .toast(t("Finish signing in to Google in your browser."), 0, ""),
         Pressed::Busy => app.borrow_mut().toast(t("Already syncing"), 0, ""),
-        Pressed::NotAvailable => app.borrow_mut().toast(t("First download the Google OAuth client file (glasslet-cli sync --help)."), 1, ""),
+        Pressed::NotAvailable => app.borrow_mut().toast(
+            t("First download the Google OAuth client file (glasslet-cli sync --help)."),
+            1,
+            "",
+        ),
         Pressed::Failed(e) => {
             let msg = tf("Could not change it: {}", &[&e]);
             app.borrow_mut().toast(&msg, 1, "");
@@ -783,11 +908,17 @@ pub fn toggle_tasks(app: &Shared) {
     let on = !app.borrow().sync.on;
     if !app.borrow().settings_sync.panel.signed_in() && on {
         let cx = ctx(app);
-        let r = app.borrow_mut().settings_sync.panel.start_sign_in(&cx, tasks_on);
+        let r = app
+            .borrow_mut()
+            .settings_sync
+            .panel
+            .start_sign_in(&cx, tasks_on);
         told(app, r);
         return refresh(app);
     }
-    let Some(p) = app.borrow().sync.paths.clone() else { return };
+    let Some(p) = app.borrow().sync.paths.clone() else {
+        return;
+    };
     if let Err(e) = service::set_on(&p, on) {
         let msg = tf("Could not change it: {}", &[&e]);
         app.borrow_mut().toast(&msg, 1, "");
@@ -844,16 +975,33 @@ mod tests {
     fn a_focus_syncs_only_30_s_after_the_last_try() {
         let t = 1_000_000;
         assert!(should_sync_on_focus(t, t - 30_000, false, true, false));
-        assert!(should_sync_on_focus(t, 0, false, true, false), "never synced yet");
-        assert!(!should_sync_on_focus(t, t - 29_999, false, true, false), "synced just now");
-        assert!(!should_sync_on_focus(t, 0, true, true, false), "one is running");
-        assert!(!should_sync_on_focus(t, 0, false, false, false), "off or sign in again");
-        assert!(!should_sync_on_focus(t, 0, false, true, true), "backing off after an error");
+        assert!(
+            should_sync_on_focus(t, 0, false, true, false),
+            "never synced yet"
+        );
+        assert!(
+            !should_sync_on_focus(t, t - 29_999, false, true, false),
+            "synced just now"
+        );
+        assert!(
+            !should_sync_on_focus(t, 0, true, true, false),
+            "one is running"
+        );
+        assert!(
+            !should_sync_on_focus(t, 0, false, false, false),
+            "off or sign in again"
+        );
+        assert!(
+            !should_sync_on_focus(t, 0, false, true, true),
+            "backing off after an error"
+        );
     }
 
     #[test]
     fn retries_wait_3_6_12_24_30_minutes() {
-        let mins: Vec<i64> = (1..=6).map(|f| glasslet_shell::time::retry_wait(EVERY, f, MAX_WAIT) / 60_000).collect();
+        let mins: Vec<i64> = (1..=6)
+            .map(|f| glasslet_shell::time::retry_wait(EVERY, f, MAX_WAIT) / 60_000)
+            .collect();
         assert_eq!(mins, [3, 6, 12, 24, 30, 30]);
     }
 
@@ -866,16 +1014,37 @@ mod tests {
 
     #[test]
     fn the_question_tells_the_stop_it_is() {
-        let r = Report { to_trash: 1, blocked: Some("this sync would delete 50 tasks for good (emptied on another PC)".into()), ..Report::default() };
+        let r = Report {
+            to_trash: 1,
+            blocked: Some(
+                "this sync would delete 50 tasks for good (emptied on another PC)".into(),
+            ),
+            ..Report::default()
+        };
         assert!(deletes_text(&r, r.blocked.as_deref().unwrap()).contains("50"));
-        let r = Report { to_trash: 12, trash_stop: true, ..Report::default() };
+        let r = Report {
+            to_trash: 12,
+            trash_stop: true,
+            ..Report::default()
+        };
         assert!(deletes_text(&r, "").contains("12"));
     }
 
     #[test]
     fn sync_json_changed_elsewhere_is_taken() {
-        let mut s = Sync { google: true, on: true, email: "alice@example.com".into(), auth: true, ..Sync::default() };
-        let c = Config { google: true, todo: true, email: "bob@example.com".into(), ..Config::default() };
+        let mut s = Sync {
+            google: true,
+            on: true,
+            email: "alice@example.com".into(),
+            auth: true,
+            ..Sync::default()
+        };
+        let c = Config {
+            google: true,
+            todo: true,
+            email: "bob@example.com".into(),
+            ..Config::default()
+        };
         take_config(&mut s, &c);
         assert!(s.email == "bob@example.com" && !s.auth && s.on);
         take_config(&mut s, &Config::default());

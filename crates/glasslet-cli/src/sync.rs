@@ -26,7 +26,11 @@ fn paths(opts: &GlobalOpts) -> CliResult<Paths> {
 
 /// Every part the Suite has (Todo adds its own here).
 fn parts() -> Vec<Box<dyn Part>> {
-    vec![Box::new(glasslet_memo_sync::service::MemoPart), Box::new(glasslet_settings_sync::SettingsPart), Box::new(glasslet_todo_sync::service::TodoPart)]
+    vec![
+        Box::new(glasslet_memo_sync::service::MemoPart),
+        Box::new(glasslet_settings_sync::SettingsPart),
+        Box::new(glasslet_todo_sync::service::TodoPart),
+    ]
 }
 
 pub fn run(args: &[String], opts: &GlobalOpts) -> CliResult<()> {
@@ -46,7 +50,9 @@ pub fn run(args: &[String], opts: &GlobalOpts) -> CliResult<()> {
             no_more(&rest)?;
             let c = Config::load(&p);
             if !c.google {
-                return Err(CliError::err("Google sync is off (glasslet-cli sync google)"));
+                return Err(CliError::err(
+                    "Google sync is off (glasslet-cli sync google)",
+                ));
             }
             let mut js = serde_json::Map::new();
             let mut plain = Vec::new();
@@ -62,12 +68,22 @@ pub fn run(args: &[String], opts: &GlobalOpts) -> CliResult<()> {
                     break; // the same sign-in: the other parts would fail too
                 }
             }
-            print_out(opts, &json!({"v": 1, "parts": Value::Object(js)}), &plain.join("\n"));
+            print_out(
+                opts,
+                &json!({"v": 1, "parts": Value::Object(js)}),
+                &plain.join("\n"),
+            );
             if blocked {
-                return Err(CliError { code: 3, message: "stopped by a safety check (run again with --allow-deletes to go on)".into() });
+                return Err(CliError {
+                    code: 3,
+                    message: "stopped by a safety check (run again with --allow-deletes to go on)"
+                        .into(),
+                });
             }
             if auth {
-                return Err(CliError::err("Google sign-in no longer works; run `glasslet-cli sync google` again"));
+                return Err(CliError::err(
+                    "Google sign-in no longer works; run `glasslet-cli sync google` again",
+                ));
             }
             if failed {
                 return Err(CliError::err("some parts did not sync (see above)"));
@@ -80,7 +96,11 @@ pub fn run(args: &[String], opts: &GlobalOpts) -> CliResult<()> {
             let plain = format!(
                 "Google: {}{}\nsigned in here: {}\nparts: memos {}, settings {}, todo {}{}",
                 if c.google { "on" } else { "off" },
-                if c.email.is_empty() { String::new() } else { format!(" ({})", c.email) },
+                if c.email.is_empty() {
+                    String::new()
+                } else {
+                    format!(" ({})", c.email)
+                },
                 if s.signed_in { "yes" } else { "no" },
                 onoff(c.memos),
                 onoff(c.settings),
@@ -92,24 +112,46 @@ pub fn run(args: &[String], opts: &GlobalOpts) -> CliResult<()> {
             for part in parts() {
                 let st = part.status(&p);
                 if let Some(o) = st.as_object() {
-                    let when = o.get("last_ok").and_then(Value::as_i64).filter(|t| *t > 0).map(glasslet_shell::time::datetime).unwrap_or_else(|| "never".into());
-                    let err = o.get("last_error").and_then(Value::as_str).filter(|e| !e.is_empty()).map(|e| format!(" · last error: {e}")).unwrap_or_default();
+                    let when = o
+                        .get("last_ok")
+                        .and_then(Value::as_i64)
+                        .filter(|t| *t > 0)
+                        .map(glasslet_shell::time::datetime)
+                        .unwrap_or_else(|| "never".into());
+                    let err = o
+                        .get("last_error")
+                        .and_then(Value::as_str)
+                        .filter(|e| !e.is_empty())
+                        .map(|e| format!(" · last error: {e}"))
+                        .unwrap_or_default();
                     plain.push_str(&format!("\n{}: last sync {when}{err}", part.name()));
                 }
                 parts_js.insert(part.name().into(), st);
             }
-            print_out(opts, &json!({"v": 1, "google": c.google, "email": c.email, "signed_in": s.signed_in, "client_file": s.has_client, "memos": c.memos, "settings": c.settings, "todo": c.todo, "gtasks": c.gtasks, "scopes": c.scopes, "parts": Value::Object(parts_js)}), &plain);
+            print_out(
+                opts,
+                &json!({"v": 1, "google": c.google, "email": c.email, "signed_in": s.signed_in, "client_file": s.has_client, "memos": c.memos, "settings": c.settings, "todo": c.todo, "gtasks": c.gtasks, "scopes": c.scopes, "parts": Value::Object(parts_js)}),
+                &plain,
+            );
         }
         "google" => {
             let client = take_opt(&mut rest, "--client")?;
             no_more(&rest)?;
-            let text = client.map(|f| std::fs::read_to_string(&f).map_err(|e| CliError::err(format!("{f}: {e}")))).transpose()?;
+            let text = client
+                .map(|f| {
+                    std::fs::read_to_string(&f).map_err(|e| CliError::err(format!("{f}: {e}")))
+                })
+                .transpose()?;
             let open = |url: &str| {
                 eprintln!("Opening Google sign-in in your browser…\n(if it does not open: {url})");
                 glasslet_shell::open_url(url);
             };
             let email = account::sign_in(&p, text.as_deref(), &[], &open).map_err(CliError::err)?;
-            print_out(opts, &json!({"v": 1, "google": true, "email": email}), &format!("Google sync is on ({email}). Sync now: glasslet-cli sync"));
+            print_out(
+                opts,
+                &json!({"v": 1, "google": true, "email": email}),
+                &format!("Google sync is on ({email}). Sync now: glasslet-cli sync"),
+            );
         }
         "off" => {
             no_more(&rest)?;
@@ -121,10 +163,17 @@ pub fn run(args: &[String], opts: &GlobalOpts) -> CliResult<()> {
                 }
             })
             .map_err(CliError::err)?;
-            print_out(opts, &json!({"v": 1, "google": false}), "Google sync is off on this PC (nothing deleted anywhere)");
+            print_out(
+                opts,
+                &json!({"v": 1, "google": false}),
+                "Google sync is off on this PC (nothing deleted anywhere)",
+            );
         }
         part => {
-            let v = rest.first().cloned().ok_or_else(|| CliError::usage(format!("sync {part} on|off")))?;
+            let v = rest
+                .first()
+                .cloned()
+                .ok_or_else(|| CliError::usage(format!("sync {part} on|off")))?;
             no_more(&rest[1..])?;
             let on = match v.as_str() {
                 "on" => true,
@@ -137,7 +186,11 @@ pub fn run(args: &[String], opts: &GlobalOpts) -> CliResult<()> {
                 _ => c.todo = on,
             })
             .map_err(CliError::err)?;
-            print_out(opts, &json!({"v": 1, part: on}), &format!("{part} sync {}", onoff(on)));
+            print_out(
+                opts,
+                &json!({"v": 1, part: on}),
+                &format!("{part} sync {}", onoff(on)),
+            );
         }
     }
     Ok(())
@@ -157,10 +210,14 @@ fn uses(c: &Config, a: &account::Account) -> Vec<&'static str> {
     if c.drive == a.id {
         u.push("Drive");
     }
-    if a.scopes().iter().any(|s| s.starts_with(account::SCOPE_CALENDAR)) {
+    if a.scopes()
+        .iter()
+        .any(|s| s.starts_with(account::SCOPE_CALENDAR))
+    {
         u.push("Calendar");
     }
-    if (c.drive == a.id && c.gtasks) || (c.drive != a.id && a.tasks && a.has(account::SCOPE_TASKS)) {
+    if (c.drive == a.id && c.gtasks) || (c.drive != a.id && a.tasks && a.has(account::SCOPE_TASKS))
+    {
         u.push("Google Tasks");
     }
     u
@@ -171,15 +228,26 @@ fn uses(c: &Config, a: &account::Account) -> Vec<&'static str> {
 pub fn google(args: &[String], opts: &GlobalOpts) -> CliResult<()> {
     let p = paths(opts)?;
     let mut rest = args.to_vec();
-    let sub = if rest.is_empty() { "accounts".to_string() } else { rest.remove(0) };
+    let sub = if rest.is_empty() {
+        "accounts".to_string()
+    } else {
+        rest.remove(0)
+    };
     let open = |url: &str| {
         eprintln!("Opening Google sign-in in your browser…\n(if it does not open: {url})");
         glasslet_shell::open_url(url);
     };
     let who = |rest: &mut Vec<String>| -> CliResult<account::Account> {
-        let w = rest.first().cloned().ok_or_else(|| CliError::usage(format!("google {sub} EMAIL")))?;
+        let w = rest
+            .first()
+            .cloned()
+            .ok_or_else(|| CliError::usage(format!("google {sub} EMAIL")))?;
         no_more(&rest[1..])?;
-        Config::load(&p).find(&w).cloned().ok_or_else(|| CliError::err(format!("no Google account {w} on this PC (glasslet-cli google)")))
+        Config::load(&p).find(&w).cloned().ok_or_else(|| {
+            CliError::err(format!(
+                "no Google account {w} on this PC (glasslet-cli google)"
+            ))
+        })
     };
     let never = std::sync::atomic::AtomicBool::new(false);
     match sub.as_str() {
@@ -191,36 +259,89 @@ pub fn google(args: &[String], opts: &GlobalOpts) -> CliResult<()> {
             let mut plain = Vec::new();
             for a in &c.accounts {
                 let u = uses(&c, a);
-                plain.push(format!("{}  {}  {}", a.email, if u.is_empty() { "-".to_string() } else { u.join(", ") }, a.id));
+                plain.push(format!(
+                    "{}  {}  {}",
+                    a.email,
+                    if u.is_empty() {
+                        "-".to_string()
+                    } else {
+                        u.join(", ")
+                    },
+                    a.id
+                ));
                 js.push(json!({"id": a.id, "email": a.email, "drive": c.drive == a.id, "uses": u, "scopes": a.scopes()}));
             }
             if plain.is_empty() {
                 plain.push("No Google account on this PC (glasslet-cli google add)".into());
             }
-            print_out(opts, &json!({"v": 1, "drive": c.drive, "accounts": js}), &plain.join("\n"));
+            print_out(
+                opts,
+                &json!({"v": 1, "drive": c.drive, "accounts": js}),
+                &plain.join("\n"),
+            );
         }
         "add" => {
             let client = take_opt(&mut rest, "--client")?;
             no_more(&rest)?;
-            let text = client.map(|f| std::fs::read_to_string(&f).map_err(|e| CliError::err(format!("{f}: {e}")))).transpose()?;
-            let s = account::sign_in_for(&p, text.as_deref(), &account::For::New, &[], &open, &never).map_err(CliError::err)?;
-            let what = if s.added { "added" } else { "already here; signed in again" };
-            print_out(opts, &json!({"v": 1, "id": s.id, "email": s.email, "added": s.added, "drive": s.drive}), &format!("{} {what}", s.email));
+            let text = client
+                .map(|f| {
+                    std::fs::read_to_string(&f).map_err(|e| CliError::err(format!("{f}: {e}")))
+                })
+                .transpose()?;
+            let s =
+                account::sign_in_for(&p, text.as_deref(), &account::For::New, &[], &open, &never)
+                    .map_err(CliError::err)?;
+            let what = if s.added {
+                "added"
+            } else {
+                "already here; signed in again"
+            };
+            print_out(
+                opts,
+                &json!({"v": 1, "id": s.id, "email": s.email, "added": s.added, "drive": s.drive}),
+                &format!("{} {what}", s.email),
+            );
         }
         "again" => {
             let a = who(&mut rest)?;
-            let s = account::sign_in_for(&p, None, &account::For::Account(a.id.clone()), &[], &open, &never).map_err(CliError::err)?;
+            let s = account::sign_in_for(
+                &p,
+                None,
+                &account::For::Account(a.id.clone()),
+                &[],
+                &open,
+                &never,
+            )
+            .map_err(CliError::err)?;
             if s.other {
-                return Err(CliError::err(format!("{} signed in, not {}; it was added as its own account", s.email, a.email)));
+                return Err(CliError::err(format!(
+                    "{} signed in, not {}; it was added as its own account",
+                    s.email, a.email
+                )));
             }
-            print_out(opts, &json!({"v": 1, "id": s.id, "email": s.email}), &format!("{} signed in again", s.email));
+            print_out(
+                opts,
+                &json!({"v": 1, "id": s.id, "email": s.email}),
+                &format!("{} signed in again", s.email),
+            );
         }
         "drive" => {
             let a = who(&mut rest)?;
             if !a.has(account::SCOPE_APPDATA) {
-                let s = account::sign_in_for(&p, None, &account::For::Account(a.id.clone()), &[account::SCOPE_APPDATA], &open, &never).map_err(CliError::err)?;
+                let s = account::sign_in_for(
+                    &p,
+                    None,
+                    &account::For::Account(a.id.clone()),
+                    &[account::SCOPE_APPDATA],
+                    &open,
+                    &never,
+                )
+                .map_err(CliError::err)?;
                 if s.other {
-                    return Err(CliError::err(format!("{} signed in, not {}", s.email, a.email)));
+                    return Err(CliError::err(format!(
+                        "{} signed in, not {}",
+                        s.email, a.email
+                    )));
                 }
             }
             // Each part starts over as a first sync with that Drive (inside the lock).
@@ -230,7 +351,14 @@ pub fn google(args: &[String], opts: &GlobalOpts) -> CliResult<()> {
                 }
             })
             .map_err(CliError::err)?;
-            print_out(opts, &json!({"v": 1, "drive": a.id, "email": a.email}), &format!("Google Drive sync now uses {} (sync now: glasslet-cli sync)", a.email));
+            print_out(
+                opts,
+                &json!({"v": 1, "drive": a.id, "email": a.email}),
+                &format!(
+                    "Google Drive sync now uses {} (sync now: glasslet-cli sync)",
+                    a.email
+                ),
+            );
         }
         "remove" => {
             let a = who(&mut rest)?;
@@ -240,11 +368,27 @@ pub fn google(args: &[String], opts: &GlobalOpts) -> CliResult<()> {
                 }
             })
             .map_err(CliError::err)?;
-            let note = if r.was_drive { " (it was the Drive account: Drive sync is off until another is chosen)" } else { "" };
-            let kept = if r.kept.is_empty() { String::new() } else { format!("; the keychain kept its sign-in: {}", r.kept.join("; ")) };
-            print_out(opts, &json!({"v": 1, "removed": a.id, "email": r.email, "was_drive": r.was_drive, "keychain_kept": r.kept}), &format!("{} removed from this PC{note}{kept}", r.email));
+            let note = if r.was_drive {
+                " (it was the Drive account: Drive sync is off until another is chosen)"
+            } else {
+                ""
+            };
+            let kept = if r.kept.is_empty() {
+                String::new()
+            } else {
+                format!("; the keychain kept its sign-in: {}", r.kept.join("; "))
+            };
+            print_out(
+                opts,
+                &json!({"v": 1, "removed": a.id, "email": r.email, "was_drive": r.was_drive, "keychain_kept": r.kept}),
+                &format!("{} removed from this PC{note}{kept}", r.email),
+            );
         }
-        other => return Err(CliError::usage(format!("google {other}? (glasslet-cli google --help)"))),
+        other => {
+            return Err(CliError::usage(format!(
+                "google {other}? (glasslet-cli google --help)"
+            )));
+        }
     }
     Ok(())
 }

@@ -20,7 +20,12 @@ pub struct Prop {
 
 impl Prop {
     pub fn new(name: &str, value: &str) -> Prop {
-        Prop { name: name.to_ascii_uppercase(), params: Vec::new(), value: value.to_string(), raw: String::new() }
+        Prop {
+            name: name.to_ascii_uppercase(),
+            params: Vec::new(),
+            value: value.to_string(),
+            raw: String::new(),
+        }
     }
 
     pub fn with(mut self, k: &str, v: &str) -> Prop {
@@ -29,7 +34,10 @@ impl Prop {
     }
 
     pub fn param(&self, k: &str) -> Option<&str> {
-        self.params.iter().find(|(n, _)| n.eq_ignore_ascii_case(k)).map(|(_, v)| v.as_str())
+        self.params
+            .iter()
+            .find(|(n, _)| n.eq_ignore_ascii_case(k))
+            .map(|(_, v)| v.as_str())
     }
 
     /// The value as text (`\n`, `\,`, `\;`, `\\` unescaped).
@@ -76,15 +84,22 @@ pub enum Node {
 
 impl Component {
     pub fn new(name: &str) -> Component {
-        Component { name: name.to_ascii_uppercase(), children: Vec::new() }
+        Component {
+            name: name.to_ascii_uppercase(),
+            children: Vec::new(),
+        }
     }
 
     pub fn props(&self) -> impl Iterator<Item = &Prop> {
-        self.children.iter().filter_map(|n| if let Node::Prop(p) = n { Some(p) } else { None })
+        self.children
+            .iter()
+            .filter_map(|n| if let Node::Prop(p) = n { Some(p) } else { None })
     }
 
     pub fn comps(&self) -> impl Iterator<Item = &Component> {
-        self.children.iter().filter_map(|n| if let Node::Comp(c) = n { Some(c) } else { None })
+        self.children
+            .iter()
+            .filter_map(|n| if let Node::Comp(c) = n { Some(c) } else { None })
     }
 
     pub fn prop(&self, name: &str) -> Option<&Prop> {
@@ -188,7 +203,12 @@ fn parse_line(line: &str) -> Option<Prop> {
     if i >= b.len() || b[i] != b':' {
         return None;
     }
-    Some(Prop { name, params, value: line[i + 1..].to_string(), raw: line.to_string() })
+    Some(Prop {
+        name,
+        params,
+        value: line[i + 1..].to_string(),
+        raw: line.to_string(),
+    })
 }
 
 /// Unfolds `text` into logical lines (CRLF or LF; a line starting with a
@@ -220,9 +240,16 @@ pub fn parse(text: &str) -> Result<Vec<Component>, String> {
         match p.name.as_str() {
             "BEGIN" => stack.push(Component::new(p.value.trim())),
             "END" => {
-                let c = stack.pop().ok_or_else(|| format!("line {}: END without BEGIN", n + 1))?;
+                let c = stack
+                    .pop()
+                    .ok_or_else(|| format!("line {}: END without BEGIN", n + 1))?;
                 if !c.name.eq_ignore_ascii_case(p.value.trim()) {
-                    return Err(format!("line {}: END:{} closes {}", n + 1, p.value.trim(), c.name));
+                    return Err(format!(
+                        "line {}: END:{} closes {}",
+                        n + 1,
+                        p.value.trim(),
+                        c.name
+                    ));
                 }
                 match stack.last_mut() {
                     Some(parent) => parent.children.push(Node::Comp(c)),
@@ -279,7 +306,12 @@ mod tests {
         assert_eq!(top.len(), 1);
         let ev = top[0].comps().next().unwrap();
         assert_eq!(ev.prop("summary").unwrap().text(), "Lunch, then a walk");
-        assert!(ev.prop("DESCRIPTION").unwrap().text().ends_with("written back out to the file"));
+        assert!(
+            ev.prop("DESCRIPTION")
+                .unwrap()
+                .text()
+                .ends_with("written back out to the file")
+        );
         let att = ev.prop("ATTENDEE").unwrap();
         assert_eq!(att.param("CN"), Some("Kim, Ji"));
         assert_eq!(att.value, "mailto:kim@example.com");
@@ -289,17 +321,25 @@ mod tests {
         assert!(text.lines().all(|l| l.trim_end_matches('\r').len() <= 75));
         let again = parse(&text).unwrap();
         assert_eq!(again, top);
-        assert!(text.contains("ATTENDEE;CN=\"Kim, Ji\";ROLE=REQ-PARTICIPANT:mailto:kim@example.com"));
+        assert!(
+            text.contains("ATTENDEE;CN=\"Kim, Ji\";ROLE=REQ-PARTICIPANT:mailto:kim@example.com")
+        );
     }
 
     #[test]
     fn folds_korean_on_char_boundaries() {
         let mut c = Component::new("VEVENT");
-        c.push(Prop::new("SUMMARY", &escape(&"한글 제목이 아주 길어서 접혀야 합니다 ".repeat(5))));
+        c.push(Prop::new(
+            "SUMMARY",
+            &escape(&"한글 제목이 아주 길어서 접혀야 합니다 ".repeat(5)),
+        ));
         let text = c.to_text();
         assert!(text.split("\r\n").all(|l| l.len() <= 75));
         let back = parse(&text).unwrap();
-        assert_eq!(back[0].prop("SUMMARY").unwrap().text(), "한글 제목이 아주 길어서 접혀야 합니다 ".repeat(5));
+        assert_eq!(
+            back[0].prop("SUMMARY").unwrap().text(),
+            "한글 제목이 아주 길어서 접혀야 합니다 ".repeat(5)
+        );
     }
 
     #[test]

@@ -3,8 +3,8 @@
 //! Call [`init`] first in `android_main`, before Slint starts: it keeps the
 //! activity for the Java calls and points the Suite's config folder at the
 //! app's private files (`GLASSLET_CONFIG_DIR`, read by glasslet-shell).
-pub mod hangul_font;
 pub mod desktop;
+pub mod hangul_font;
 pub mod java;
 pub mod look;
 pub mod reminders;

@@ -66,8 +66,16 @@ pub fn match_list(q: &str, lists: &[(String, String)]) -> Option<String> {
     lists
         .iter()
         .find(|(id, n)| id == q || n.to_lowercase() == ql)
-        .or_else(|| lists.iter().find(|(id, n)| n.to_lowercase().starts_with(&ql) || (q.len() >= 4 && id.starts_with(q))))
-        .or_else(|| lists.iter().find(|(_, n)| initials(n).starts_with(&ql) && ql.chars().all(is_cho)))
+        .or_else(|| {
+            lists.iter().find(|(id, n)| {
+                n.to_lowercase().starts_with(&ql) || (q.len() >= 4 && id.starts_with(q))
+            })
+        })
+        .or_else(|| {
+            lists
+                .iter()
+                .find(|(_, n)| initials(n).starts_with(&ql) && ql.chars().all(is_cho))
+        })
         .map(|(id, _)| id.clone())
 }
 
@@ -77,7 +85,10 @@ fn is_cho(c: char) -> bool {
 
 /// "업무" → "ㅇㅁ" (other letters as they are, lowercased).
 fn initials(s: &str) -> String {
-    s.chars().map(|c| glasslet_memo_core::search::initial(c).unwrap_or(c)).flat_map(char::to_lowercase).collect()
+    s.chars()
+        .map(|c| glasslet_memo_core::search::initial(c).unwrap_or(c))
+        .flat_map(char::to_lowercase)
+        .collect()
 }
 
 /// Ranges inside quotes (with the quotes), and `keep`.
@@ -135,7 +146,13 @@ fn words(text: &str) -> Vec<(&str, Range<usize>)> {
 
 /// Reads a quick-add line. `lists` = `(id, name)`; `default_due` = the
 /// view's (today in "오늘"); `keep` = ranges given back to the title.
-pub fn parse(text: &str, now: Civil, lists: &[(String, String)], default_due: Option<Date>, keep: &[Range<usize>]) -> Quick {
+pub fn parse(
+    text: &str,
+    now: Civil,
+    lists: &[(String, String)],
+    default_due: Option<Date>,
+    keep: &[Range<usize>],
+) -> Quick {
     let prot = protected(text, keep);
     let mut used: Vec<Range<usize>> = Vec::new();
     let mut chips = Vec::new();
@@ -151,7 +168,10 @@ pub fn parse(text: &str, now: Civil, lists: &[(String, String)], default_due: Op
                     None => ListPick::New(name.to_string()),
                 };
                 list = Some(pick.clone());
-                chips.push(Chip { kind: ChipKind::List(pick), ranges: vec![r.clone()] });
+                chips.push(Chip {
+                    kind: ChipKind::List(pick),
+                    ranges: vec![r.clone()],
+                });
                 used.push(r);
             }
         } else if let Some(tag) = w.strip_prefix('#').filter(|n| !n.is_empty()) {
@@ -162,14 +182,20 @@ pub fn parse(text: &str, now: Civil, lists: &[(String, String)], default_due: Op
                 Some(c) => c.ranges.push(r.clone()),
                 None => {
                     tags.push(tag.to_string());
-                    chips.push(Chip { kind, ranges: vec![r.clone()] });
+                    chips.push(Chip {
+                        kind,
+                        ranges: vec![r.clone()],
+                    });
                 }
             }
             used.push(r);
         } else if w == "!" {
             match chips.iter_mut().find(|c| c.kind == ChipKind::Star) {
                 Some(c) => c.ranges.push(r.clone()),
-                None => chips.push(Chip { kind: ChipKind::Star, ranges: vec![r.clone()] }),
+                None => chips.push(Chip {
+                    kind: ChipKind::Star,
+                    ranges: vec![r.clone()],
+                }),
             }
             star = true;
             used.push(r);
@@ -182,16 +208,42 @@ pub fn parse(text: &str, now: Civil, lists: &[(String, String)], default_due: Op
     let (mut ambiguous, mut alts) = (false, Vec::new());
     if let Some(w) = &when {
         used.extend(w.spans.iter().cloned());
-        chips.push(Chip { kind: ChipKind::Due, ranges: w.spans.clone() });
-        due = Some(Due { date: w.date, time: w.time });
+        chips.push(Chip {
+            kind: ChipKind::Due,
+            ranges: w.spans.clone(),
+        });
+        due = Some(Due {
+            date: w.date,
+            time: w.time,
+        });
         ambiguous = w.ambiguous;
-        alts = w.alts.iter().map(|(d, t)| Due { date: *d, time: *t }).collect();
+        alts = w
+            .alts
+            .iter()
+            .map(|(d, t)| Due { date: *d, time: *t })
+            .collect();
     } else if let Some(d) = default_due {
         due = Some(Due::day(d));
-        chips.push(Chip { kind: ChipKind::DefaultDue, ranges: Vec::new() });
+        chips.push(Chip {
+            kind: ChipKind::DefaultDue,
+            ranges: Vec::new(),
+        });
     }
-    let title = cut(text, &used).replace(['"', '“', '”'], "").split_whitespace().collect::<Vec<_>>().join(" ");
-    Quick { title, due, list, tags, star, chips, ambiguous, alts }
+    let title = cut(text, &used)
+        .replace(['"', '“', '”'], "")
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ");
+    Quick {
+        title,
+        due,
+        list,
+        tags,
+        star,
+        chips,
+        ambiguous,
+        alts,
+    }
 }
 
 #[cfg(test)]
@@ -202,10 +254,18 @@ mod tests {
         Date::parse(s).unwrap()
     }
     fn now() -> Civil {
-        Civil { date: d("2026-12-03"), h: 10, m: 0 }
+        Civil {
+            date: d("2026-12-03"),
+            h: 10,
+            m: 0,
+        }
     }
     fn lists() -> Vec<(String, String)> {
-        vec![("tasks".into(), "할일".into()), ("L1".into(), "업무".into()), ("L2".into(), "장보기".into())]
+        vec![
+            ("tasks".into(), "할일".into()),
+            ("L1".into(), "업무".into()),
+            ("L2".into(), "장보기".into()),
+        ]
     }
     fn q(s: &str) -> Quick {
         parse(s, now(), &lists(), None, &[])
@@ -214,10 +274,25 @@ mod tests {
     #[test]
     fn a_doubled_star_or_tag_is_one_chip_given_back_whole() {
         let x = q("보고서 ! ! #업무 #업무");
-        assert_eq!(x.chips.iter().filter(|c| c.kind == ChipKind::Star).count(), 1);
-        assert_eq!(x.chips.iter().filter(|c| matches!(c.kind, ChipKind::Tag(_))).count(), 1);
+        assert_eq!(
+            x.chips.iter().filter(|c| c.kind == ChipKind::Star).count(),
+            1
+        );
+        assert_eq!(
+            x.chips
+                .iter()
+                .filter(|c| matches!(c.kind, ChipKind::Tag(_)))
+                .count(),
+            1
+        );
         assert_eq!(x.tags, vec!["업무"]);
-        let star = x.chips.iter().find(|c| c.kind == ChipKind::Star).unwrap().ranges.clone();
+        let star = x
+            .chips
+            .iter()
+            .find(|c| c.kind == ChipKind::Star)
+            .unwrap()
+            .ranges
+            .clone();
         let y = parse("보고서 ! ! #업무 #업무", now(), &lists(), None, &star);
         assert!(!y.star);
     }
@@ -240,7 +315,11 @@ mod tests {
                 assert!(!line[r.clone()].trim().is_empty());
             }
         }
-        let list_chip = x.chips.iter().find(|c| matches!(c.kind, ChipKind::List(_))).unwrap();
+        let list_chip = x
+            .chips
+            .iter()
+            .find(|c| matches!(c.kind, ChipKind::List(_)))
+            .unwrap();
         assert_eq!(&line[list_chip.ranges[0].clone()], "@업무");
     }
 
@@ -283,7 +362,13 @@ mod tests {
         // The × of the date chip: the words go back to the title.
         let line = "금요일 회의록 정리";
         let x = q(line);
-        let r = x.chips.iter().find(|c| c.kind == ChipKind::Due).unwrap().ranges.clone();
+        let r = x
+            .chips
+            .iter()
+            .find(|c| c.kind == ChipKind::Due)
+            .unwrap()
+            .ranges
+            .clone();
         assert_eq!(x.title, "회의록 정리");
         let y = parse(line, now(), &lists(), None, &r);
         assert_eq!(y.title, line);

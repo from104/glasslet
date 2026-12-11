@@ -66,19 +66,42 @@ impl State {
     }
 
     pub fn load(state_memo: &Path) -> State {
-        let Ok(text) = std::fs::read_to_string(Self::file(state_memo)) else { return State::default() };
-        let Ok(v) = serde_json::from_str::<Value>(&text) else { return State::default() };
+        let Ok(text) = std::fs::read_to_string(Self::file(state_memo)) else {
+            return State::default();
+        };
+        let Ok(v) = serde_json::from_str::<Value>(&text) else {
+            return State::default();
+        };
         let s = |k: &str| v.get(k).and_then(Value::as_str).unwrap_or("").to_string();
-        let mut st = State { root: s("root"), account: s("account"), last_ok: v.get("lastOk").and_then(Value::as_i64).unwrap_or(0), last_error: s("lastError"), ..State::default() };
+        let mut st = State {
+            root: s("root"),
+            account: s("account"),
+            last_ok: v.get("lastOk").and_then(Value::as_i64).unwrap_or(0),
+            last_error: s("lastError"),
+            ..State::default()
+        };
         if let Some(Value::Object(items)) = v.get("items") {
             for (id, e) in items {
                 let g = |k: &str| e.get(k).and_then(Value::as_str).unwrap_or("").to_string();
-                let Some(kind) = Kind::from(&g("k")) else { continue };
-                st.items.insert(id.clone(), Entry { kind, path: g("path"), md5: g("md5"), base: g("base") });
+                let Some(kind) = Kind::from(&g("k")) else {
+                    continue;
+                };
+                st.items.insert(
+                    id.clone(),
+                    Entry {
+                        kind,
+                        path: g("path"),
+                        md5: g("md5"),
+                        base: g("base"),
+                    },
+                );
             }
         }
         if let Some(a) = v.get("seenGone").and_then(Value::as_array) {
-            st.seen_gone = a.iter().filter_map(|x| x.as_str().map(str::to_string)).collect();
+            st.seen_gone = a
+                .iter()
+                .filter_map(|x| x.as_str().map(str::to_string))
+                .collect();
         }
         st
     }
@@ -98,7 +121,10 @@ impl State {
             .collect();
         let v = json!({ "v": 1, "root": self.root, "account": self.account, "lastOk": self.last_ok, "lastError": self.last_error, "items": items, "seenGone": self.seen_gone });
         let f = Self::file(state_memo);
-        glasslet_shell::paths::write_atomic(&f, &(serde_json::to_string_pretty(&v).unwrap_or_default() + "\n"))?;
+        glasslet_shell::paths::write_atomic(
+            &f,
+            &(serde_json::to_string_pretty(&v).unwrap_or_default() + "\n"),
+        )?;
         // Only this user reads it (paths and hashes of their memos).
         #[cfg(unix)]
         {
@@ -120,10 +146,32 @@ mod tests {
 
     #[test]
     fn round_trips() {
-        let dir = std::env::temp_dir().join(format!("glasslet-memo-sync-state-{}", std::process::id()));
-        let mut s = State { root: "/r".into(), account: "a@b".into(), last_ok: 5, ..State::default() };
-        s.items.insert("id1".into(), Entry { kind: Kind::Memo, path: "업무/a.md".into(), md5: "x".into(), base: String::new() });
-        s.items.insert("id2".into(), Entry { kind: Kind::Board, path: ".glasslet/board.json".into(), md5: "y".into(), base: "{}".into() });
+        let dir =
+            std::env::temp_dir().join(format!("glasslet-memo-sync-state-{}", std::process::id()));
+        let mut s = State {
+            root: "/r".into(),
+            account: "a@b".into(),
+            last_ok: 5,
+            ..State::default()
+        };
+        s.items.insert(
+            "id1".into(),
+            Entry {
+                kind: Kind::Memo,
+                path: "업무/a.md".into(),
+                md5: "x".into(),
+                base: String::new(),
+            },
+        );
+        s.items.insert(
+            "id2".into(),
+            Entry {
+                kind: Kind::Board,
+                path: ".glasslet/board.json".into(),
+                md5: "y".into(),
+                base: "{}".into(),
+            },
+        );
         s.seen_gone.push("g".into());
         s.save(&dir).unwrap();
         assert_eq!(State::load(&dir), s);

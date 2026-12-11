@@ -1,6 +1,8 @@
 //! Times as text, in Korean or English.
 
-pub const MONTHS: [&str; 12] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+pub const MONTHS: [&str; 12] = [
+    "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+];
 pub const WEEKDAYS_EN: [&str; 7] = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 pub const WEEKDAYS_KO: [&str; 7] = ["월", "화", "수", "목", "금", "토", "일"];
 
@@ -8,7 +10,11 @@ pub const WEEKDAYS_KO: [&str; 7] = ["월", "화", "수", "목", "금", "토", "�
 pub fn hms(ms: i64) -> String {
     // Rounded up: a timer shows 0:00 only when it has ended.
     let s = (ms.max(0) + 999) / 1000;
-    if s >= 3600 { format!("{}:{:02}:{:02}", s / 3600, s % 3600 / 60, s % 60) } else { format!("{}:{:02}", s / 60, s % 60) }
+    if s >= 3600 {
+        format!("{}:{:02}:{:02}", s / 3600, s % 3600 / 60, s % 60)
+    } else {
+        format!("{}:{:02}", s / 60, s % 60)
+    }
 }
 
 /// A stopwatch: `00:12.34`, `12:03.40`, `1:02:03.45`.
@@ -16,7 +22,11 @@ pub fn stopwatch(ms: i64) -> String {
     let ms = ms.max(0);
     let cs = ms / 10 % 100;
     let s = ms / 1000;
-    if s >= 3600 { format!("{}:{:02}:{:02}.{cs:02}", s / 3600, s % 3600 / 60, s % 60) } else { format!("{:02}:{:02}.{cs:02}", s / 60, s % 60) }
+    if s >= 3600 {
+        format!("{}:{:02}:{:02}.{cs:02}", s / 3600, s % 3600 / 60, s % 60)
+    } else {
+        format!("{:02}:{:02}.{cs:02}", s / 60, s % 60)
+    }
 }
 
 /// A time of day: `07:30`, `7:30 AM`, `오전 7:30`.
@@ -25,7 +35,11 @@ pub fn clock(h: u8, m: u8, h24: bool, lang: &str) -> String {
         return format!("{h:02}:{m:02}");
     }
     let h12 = if h.is_multiple_of(12) { 12 } else { h % 12 };
-    if lang == "ko" { format!("{} {h12}:{m:02}", if h < 12 { "오전" } else { "오후" }) } else { format!("{h12}:{m:02} {}", if h < 12 { "AM" } else { "PM" }) }
+    if lang == "ko" {
+        format!("{} {h12}:{m:02}", if h < 12 { "오전" } else { "오후" })
+    } else {
+        format!("{h12}:{m:02} {}", if h < 12 { "AM" } else { "PM" })
+    }
 }
 
 /// How far ahead: `in 16 h 5 min` / `16시간 5분 후`, `in 3 days`.
@@ -36,7 +50,11 @@ pub fn ahead(ms: i64, lang: &str) -> String {
         return (if ko { "곧" } else { "now" }).into();
     }
     if min < 60 {
-        return if ko { format!("{min}분 후") } else { format!("in {min} min") };
+        return if ko {
+            format!("{min}분 후")
+        } else {
+            format!("in {min} min")
+        };
     }
     let h = min / 60;
     let m = min % 60;
@@ -49,7 +67,11 @@ pub fn ahead(ms: i64, lang: &str) -> String {
         };
     }
     let d = h / 24;
-    if ko { format!("{d}일 후") } else { format!("in {d} days") }
+    if ko {
+        format!("{d}일 후")
+    } else {
+        format!("in {d} days")
+    }
 }
 
 /// How long ago: `2분 전` / `2 min ago`.

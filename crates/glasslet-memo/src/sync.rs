@@ -20,7 +20,10 @@ const AFTER_WRITE: i64 = 5_000;
 const MAX_WAIT: i64 = 30 * 60_000;
 
 enum Msg {
-    Synced { manual: bool, out: Result<Report, String> },
+    Synced {
+        manual: bool,
+        out: Result<Report, String>,
+    },
 }
 
 #[derive(Default)]
@@ -56,7 +59,10 @@ fn now_ms() -> i64 {
 impl Sync {
     pub fn load() -> Sync {
         let paths = Paths::default_places();
-        let mut s = Sync { paths: paths.clone(), ..Sync::default() };
+        let mut s = Sync {
+            paths: paths.clone(),
+            ..Sync::default()
+        };
         // Files only: the keychain is read by the sync thread (a missing
         // sign-in shows as "sign in again", never a silent off).
         if let Some(p) = &paths {
@@ -88,7 +94,11 @@ fn take_panel(a: &mut crate::App) {
         }
     }
     // A sign-in's or sign-out's end, for when Settings is closed.
-    if let Some((bad, words)) = a.settings_sync.panel.take_news(glasslet_memo_core::i18n::lang()) {
+    if let Some((bad, words)) = a
+        .settings_sync
+        .panel
+        .take_news(glasslet_memo_core::i18n::lang())
+    {
         a.toast(&words, i32::from(bad), "");
     }
 }
@@ -168,8 +178,14 @@ pub fn settings_note(shown: &glasslet_settings_sync::auto::Shown) -> Option<(boo
 
 /// A settings-sync problem as the header's state and words.
 fn settings_problem(shown: &glasslet_settings_sync::auto::Shown) -> Option<(i32, String)> {
-    let state = if *shown == glasslet_settings_sync::auto::Shown::SignIn { 4 } else { 3 };
-    settings_note(shown).filter(|(bad, _)| *bad).map(|(_, n)| (state, n))
+    let state = if *shown == glasslet_settings_sync::auto::Shown::SignIn {
+        4
+    } else {
+        3
+    };
+    settings_note(shown)
+        .filter(|(bad, _)| *bad)
+        .map(|(_, n)| (state, n))
 }
 
 fn ago(ms: i64) -> String {
@@ -197,7 +213,8 @@ pub fn tick(app: &Shared) {
                 a.sync.rx = None;
                 a.sync.error = t("the sync stopped").to_string();
                 a.sync.fails += 1;
-                a.sync.next = now_ms() + glasslet_shell::time::retry_wait(EVERY, a.sync.fails, MAX_WAIT);
+                a.sync.next =
+                    now_ms() + glasslet_shell::time::retry_wait(EVERY, a.sync.fails, MAX_WAIT);
                 None
             }
             _ => None,
@@ -217,7 +234,10 @@ pub fn tick(app: &Shared) {
             }
             s.seen = Some(touched);
         }
-        s.memos && !s.auth && s.rx.is_none() && (now >= s.next || s.dirty_at.is_some_and(|d| now - d >= AFTER_WRITE))
+        s.memos
+            && !s.auth
+            && s.rx.is_none()
+            && (now >= s.next || s.dirty_at.is_some_and(|d| now - d >= AFTER_WRITE))
     };
     // The settings run holds the same Suite lock: one at a time.
     if due && !app.borrow().settings_sync.running() {
@@ -250,7 +270,9 @@ pub fn start(app: &Shared, manual: bool, allow_deletes: bool) {
             }
             return;
         }
-        let Some(p) = a.sync.paths.clone() else { return };
+        let Some(p) = a.sync.paths.clone() else {
+            return;
+        };
         a.sync.dirty_at = None;
         a.sync.next = now_ms() + EVERY;
         if manual {
@@ -266,7 +288,11 @@ pub fn start(app: &Shared, manual: bool, allow_deletes: bool) {
         // sync.json again (the CLI or another app may have changed it).
         let c = glasslet_memo_sync::glasslet_drive::Config::load(&sp);
         // The settings and histories have their own schedule (auto.rs).
-        let out = if c.memos && !crate::platform::MOBILE { service::sync_now(&paths, &root, allow_deletes) } else { Ok(glasslet_memo_sync::Report::default()) };
+        let out = if c.memos && !crate::platform::MOBILE {
+            service::sync_now(&paths, &root, allow_deletes)
+        } else {
+            Ok(glasslet_memo_sync::Report::default())
+        };
         let _ = tx.send(Msg::Synced { manual, out });
     });
     app.borrow_mut().sync.rx = Some(rx);
@@ -291,13 +317,19 @@ fn finished(app: &Shared, m: Msg) {
                     } else if let Some(b) = &r.blocked {
                         a.sync.error = b.clone();
                         a.confirm_arg = String::new();
-                        a.list.set_confirm_title(t("Delete these memos everywhere?").into());
-                        a.list.set_confirm_text(tf("The sync stopped to ask first: {}", &[b]).into());
+                        a.list
+                            .set_confirm_title(t("Delete these memos everywhere?").into());
+                        a.list
+                            .set_confirm_text(tf("The sync stopped to ask first: {}", &[b]).into());
                         a.list.set_confirm_yes(false);
                         a.list.set_confirm_id("sync-deletes".into());
                     } else if r.auth {
                         a.sync.error = t("Google sign-in stopped working").to_string();
-                        a.toast(t("Sign in to Google again to keep syncing."), 1, "sync-signin");
+                        a.toast(
+                            t("Sign in to Google again to keep syncing."),
+                            1,
+                            "sync-signin",
+                        );
                     } else if let Some(e) = r.errors.first() {
                         a.sync.error = e.clone();
                     } else {
@@ -305,17 +337,32 @@ fn finished(app: &Shared, m: Msg) {
                         a.sync.last_ok = now_ms();
                     }
                     if !r.conflicts.is_empty() {
-                        a.toast(&tf("Edited on two PCs: kept both ({} conflict copies)", &[&r.conflicts.len().to_string()]), 1, "");
+                        a.toast(
+                            &tf(
+                                "Edited on two PCs: kept both ({} conflict copies)",
+                                &[&r.conflicts.len().to_string()],
+                            ),
+                            1,
+                            "",
+                        );
                     }
                     if !r.frozen.is_empty() && manual {
-                        a.toast(&tf("{} memos left alone (see the CLI status)", &[&r.frozen.len().to_string()]), 1, "");
+                        a.toast(
+                            &tf(
+                                "{} memos left alone (see the CLI status)",
+                                &[&r.frozen.len().to_string()],
+                            ),
+                            1,
+                            "",
+                        );
                     }
                     if r.ok() {
                         a.sync.fails = 0;
                         a.list.invoke_sync_done();
                     } else if !r.auth {
                         a.sync.fails += 1;
-                        a.sync.next = now_ms() + glasslet_shell::time::retry_wait(EVERY, a.sync.fails, MAX_WAIT);
+                        a.sync.next = now_ms()
+                            + glasslet_shell::time::retry_wait(EVERY, a.sync.fails, MAX_WAIT);
                     }
                     if r.changed() {
                         a.list_stale = true;
@@ -325,7 +372,8 @@ fn finished(app: &Shared, m: Msg) {
                 Err(e) => {
                     a.sync.error = e;
                     a.sync.fails += 1;
-                    a.sync.next = now_ms() + glasslet_shell::time::retry_wait(EVERY, a.sync.fails, MAX_WAIT);
+                    a.sync.next =
+                        now_ms() + glasslet_shell::time::retry_wait(EVERY, a.sync.fails, MAX_WAIT);
                     if manual {
                         let msg = tf("Sync failed: {}", &[&a.sync.error]);
                         a.toast(&msg, 1, "");
@@ -347,8 +395,17 @@ fn finished(app: &Shared, m: Msg) {
 /// What a shared row needs from Memo: signing in from Memo turns the memos on.
 pub fn ctx(app: &Shared) -> glasslet_settings_sync::panel::Ctx {
     // A phone keeps memos on the phone (기현님 2026-12-04): its own part is the settings.
-    let after = if crate::platform::MOBILE { glasslet_settings_sync::panel::settings_on } else { memos_on };
-    glasslet_settings_sync::panel::Ctx { open: crate::platform::open_url, after, auth_lost: app.borrow().sync.auth, extra: &[] }
+    let after = if crate::platform::MOBILE {
+        glasslet_settings_sync::panel::settings_on
+    } else {
+        memos_on
+    };
+    glasslet_settings_sync::panel::Ctx {
+        open: crate::platform::open_url,
+        after,
+        auth_lost: app.borrow().sync.auth,
+        extra: &[],
+    }
 }
 
 fn memos_on(p: &glasslet_memo_sync::glasslet_drive::Paths) {
@@ -359,10 +416,16 @@ fn memos_on(p: &glasslet_memo_sync::glasslet_drive::Paths) {
 fn told(app: &Shared, r: glasslet_settings_sync::panel::Pressed) {
     use glasslet_settings_sync::panel::Pressed;
     match r {
-        Pressed::Started if app.borrow().settings_sync.panel.signing_in() => app.borrow_mut().toast(t("Finish signing in to Google in your browser."), 0, ""),
+        Pressed::Started if app.borrow().settings_sync.panel.signing_in() => app
+            .borrow_mut()
+            .toast(t("Finish signing in to Google in your browser."), 0, ""),
         Pressed::Busy => app.borrow_mut().toast(t("Already syncing"), 0, ""),
         Pressed::NotAvailable => {
-            app.borrow_mut().toast(t("First download the Google OAuth client file (see Help)."), 1, "");
+            app.borrow_mut().toast(
+                t("First download the Google OAuth client file (see Help)."),
+                1,
+                "",
+            );
             crate::show_page(app, "help");
         }
         Pressed::Failed(e) => {
@@ -393,7 +456,10 @@ pub fn toggle(app: &Shared) {
     };
     let cx = ctx(app);
     let r = if on && !google {
-        app.borrow_mut().settings_sync.panel.start_sign_in(&cx, memos_on)
+        app.borrow_mut()
+            .settings_sync
+            .panel
+            .start_sign_in(&cx, memos_on)
     } else {
         app.borrow_mut().settings_sync.panel.set(|c| c.memos = on)
     };
@@ -403,8 +469,14 @@ pub fn toggle(app: &Shared) {
 
 /// The toast's "Sign in" button: signs in again (every choice stays).
 pub fn sign_in_again(app: &Shared) {
-    let cx = glasslet_settings_sync::panel::Ctx { auth_lost: true, ..ctx(app) };
-    let r = app.borrow_mut().settings_sync.press("sync-account", now_ms(), &cx);
+    let cx = glasslet_settings_sync::panel::Ctx {
+        auth_lost: true,
+        ..ctx(app)
+    };
+    let r = app
+        .borrow_mut()
+        .settings_sync
+        .press("sync-account", now_ms(), &cx);
     told(app, r);
     refresh(app);
 }
@@ -434,7 +506,16 @@ pub fn pick_folder(title: &str) -> Option<PathBuf> {
     if !cfg!(target_os = "linux") {
         return None;
     }
-    for (cmd, args) in [("kdialog", vec!["--getexistingdirectory", "~", "--title", title]), ("zenity", vec!["--file-selection", "--directory", "--title", title])] {
+    for (cmd, args) in [
+        (
+            "kdialog",
+            vec!["--getexistingdirectory", "~", "--title", title],
+        ),
+        (
+            "zenity",
+            vec!["--file-selection", "--directory", "--title", title],
+        ),
+    ] {
         if let Ok(out) = std::process::Command::new(cmd).args(&args).output() {
             if out.status.success() {
                 let s = String::from_utf8_lossy(&out.stdout).trim().to_string();
@@ -453,7 +534,8 @@ pub fn pick_folder_start(app: &Shared) {
         return;
     }
     if std::env::var_os("GLASSLET_MEMO_DIR").is_some() {
-        app.borrow_mut().toast(t("GLASSLET_MEMO_DIR decides the data folder here."), 1, "");
+        app.borrow_mut()
+            .toast(t("GLASSLET_MEMO_DIR decides the data folder here."), 1, "");
         return;
     }
     let (tx, rx) = channel();
@@ -486,7 +568,11 @@ pub fn folder_tick(app: &Shared) {
         if !cfg!(target_os = "linux") || (which("kdialog") || which("zenity")) {
             return; // cancelled
         }
-        a.toast(t("No folder picker here: use glasslet-cli memo sync folder PATH."), 1, "");
+        a.toast(
+            t("No folder picker here: use glasslet-cli memo sync folder PATH."),
+            1,
+            "",
+        );
         return;
     };
     a.confirm_arg = to.to_string_lossy().into_owned();
@@ -497,7 +583,8 @@ pub fn folder_tick(app: &Shared) {
 }
 
 fn which(cmd: &str) -> bool {
-    std::env::var_os("PATH").is_some_and(|p| std::env::split_paths(&p).any(|d| d.join(cmd).is_file()))
+    std::env::var_os("PATH")
+        .is_some_and(|p| std::env::split_paths(&p).any(|d| d.join(cmd).is_file()))
 }
 
 /// The confirmed move: copy and check, point the settings there, restart.
@@ -512,21 +599,31 @@ pub fn move_folder(app: &Shared, to: &str) {
     let (tx, rx) = channel();
     let to_owned = to.to_string();
     std::thread::spawn(move || {
-        let _ = tx.send(service::move_folder(&paths, &from, std::path::Path::new(&to_owned)));
+        let _ = tx.send(service::move_folder(
+            &paths,
+            &from,
+            std::path::Path::new(&to_owned),
+        ));
     });
     app.borrow_mut().toast(t("Copying the memos…"), 0, "");
     let weak = std::rc::Rc::downgrade(app);
     let to = to.to_string();
     let timer = slint::Timer::default();
-    timer.start(slint::TimerMode::Repeated, std::time::Duration::from_millis(200), move || {
-        let Some(app) = weak.upgrade() else { return };
-        match rx.try_recv() {
-            Ok(r) => moved(&app, &to, r),
-            Err(TryRecvError::Empty) => return,
-            Err(TryRecvError::Disconnected) => moved(&app, &to, Err(t("the copy stopped").to_string())),
-        }
-        app.borrow_mut().sync.move_timer = None;
-    });
+    timer.start(
+        slint::TimerMode::Repeated,
+        std::time::Duration::from_millis(200),
+        move || {
+            let Some(app) = weak.upgrade() else { return };
+            match rx.try_recv() {
+                Ok(r) => moved(&app, &to, r),
+                Err(TryRecvError::Empty) => return,
+                Err(TryRecvError::Disconnected) => {
+                    moved(&app, &to, Err(t("the copy stopped").to_string()))
+                }
+            }
+            app.borrow_mut().sync.move_timer = None;
+        },
+    );
     app.borrow_mut().sync.move_timer = Some(timer);
 }
 
@@ -539,7 +636,14 @@ fn moved(app: &Shared, to: &str, r: Result<service::Moved, String>) {
                 a.save_prefs();
             }
             if !m.renamed.is_empty() {
-                app.borrow_mut().toast(&tf("{} memos had a name taken there and came in under a new name.", &[&m.renamed.len().to_string()]), 1, "");
+                app.borrow_mut().toast(
+                    &tf(
+                        "{} memos had a name taken there and came in under a new name.",
+                        &[&m.renamed.len().to_string()],
+                    ),
+                    1,
+                    "",
+                );
             }
             crate::restart(app);
         }

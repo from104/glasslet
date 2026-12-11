@@ -24,18 +24,34 @@ fn pick_renderer() {
     #[cfg(all(target_os = "linux", feature = "qt"))]
     // HAS_NATIVE_STYLE: built with Qt (a build without it, as a Flatpak SDK
     // with no Qt, selects fine but makes no window).
-    if i_slint_backend_qt::HAS_NATIVE_STYLE && slint::BackendSelector::new().backend_name("qt".into()).select().is_ok() {
+    if i_slint_backend_qt::HAS_NATIVE_STYLE
+        && slint::BackendSelector::new()
+            .backend_name("qt".into())
+            .select()
+            .is_ok()
+    {
         return;
     }
-    if slint::BackendSelector::new().backend_name("winit".into()).renderer_name("femtovg".into()).select().is_ok() {
+    if slint::BackendSelector::new()
+        .backend_name("winit".into())
+        .renderer_name("femtovg".into())
+        .select()
+        .is_ok()
+    {
         return;
     }
     if let Ok(exe) = std::env::current_exe()
-        && let Ok(status) = std::process::Command::new(exe).args(std::env::args_os().skip(1)).env("SLINT_BACKEND", "winit-software").status()
+        && let Ok(status) = std::process::Command::new(exe)
+            .args(std::env::args_os().skip(1))
+            .env("SLINT_BACKEND", "winit-software")
+            .status()
     {
         std::process::exit(status.code().unwrap_or(1));
     }
-    let _ = slint::BackendSelector::new().backend_name("winit".into()).renderer_name("software".into()).select();
+    let _ = slint::BackendSelector::new()
+        .backend_name("winit".into())
+        .renderer_name("software".into())
+        .select();
 }
 
 /// On KDE Plasma (X11 or XWayland), ask KWin to blur what is behind the
@@ -49,9 +65,18 @@ pub fn kde_blur_behind(w: &slint::Window) {
     if !kde {
         return;
     }
-    let Some(id) = crate::native::x11_id(w) else { return };
-    let Ok((conn, _)) = x11rb::connect(None) else { return };
-    let Ok(Ok(atom)) = conn.intern_atom(false, b"_KDE_NET_WM_BLUR_BEHIND_REGION").map(|c| c.reply()) else { return };
+    let Some(id) = crate::native::x11_id(w) else {
+        return;
+    };
+    let Ok((conn, _)) = x11rb::connect(None) else {
+        return;
+    };
+    let Ok(Ok(atom)) = conn
+        .intern_atom(false, b"_KDE_NET_WM_BLUR_BEHIND_REGION")
+        .map(|c| c.reply())
+    else {
+        return;
+    };
     let empty: [u32; 0] = [];
     let _ = conn.change_property32(PropMode::REPLACE, id, atom.atom, AtomEnum::CARDINAL, &empty);
     let _ = conn.flush();
@@ -76,9 +101,15 @@ pub fn x11_window_id(w: &WinitWindow) -> Option<u32> {
 pub fn x11_keep_contents(w: &slint::Window) {
     use x11rb::connection::Connection;
     use x11rb::protocol::xproto::{ChangeWindowAttributesAux, ConnectionExt, Gravity};
-    let Some(id) = crate::native::x11_id(w) else { return };
-    let Ok((conn, _)) = x11rb::connect(None) else { return };
-    let aux = ChangeWindowAttributesAux::new().background_pixmap(x11rb::NONE).bit_gravity(Gravity::NORTH_WEST);
+    let Some(id) = crate::native::x11_id(w) else {
+        return;
+    };
+    let Ok((conn, _)) = x11rb::connect(None) else {
+        return;
+    };
+    let aux = ChangeWindowAttributesAux::new()
+        .background_pixmap(x11rb::NONE)
+        .bit_gravity(Gravity::NORTH_WEST);
     let _ = conn.change_window_attributes(id, &aux);
     let _ = conn.flush();
 }
@@ -110,12 +141,24 @@ pub fn keep_above(child: &slint::Window, parent: Option<&slint::Window>) {
                 _ => None,
             };
             let Some(cid) = id(c) else { return };
-            let Ok((conn, _)) = x11rb::connect(None) else { return };
+            let Ok((conn, _)) = x11rb::connect(None) else {
+                return;
+            };
             // Waited for: a connection dropped right after its request
             // lost it now and then (seen on KWin).
             let _ = match p.and_then(id) {
-                Some(pid) => conn.change_property32(PropMode::REPLACE, cid, AtomEnum::WM_TRANSIENT_FOR, AtomEnum::WINDOW, &[pid]).map(|c| c.check()),
-                None => conn.delete_property(cid, AtomEnum::WM_TRANSIENT_FOR.into()).map(|c| c.check()),
+                Some(pid) => conn
+                    .change_property32(
+                        PropMode::REPLACE,
+                        cid,
+                        AtomEnum::WM_TRANSIENT_FOR,
+                        AtomEnum::WINDOW,
+                        &[pid],
+                    )
+                    .map(|c| c.check()),
+                None => conn
+                    .delete_property(cid, AtomEnum::WM_TRANSIENT_FOR.into())
+                    .map(|c| c.check()),
             };
         }
         #[cfg(windows)]
@@ -142,7 +185,9 @@ pub fn keep_above(child: &slint::Window, parent: Option<&slint::Window>) {
 /// without activation. Native Wayland: nothing.
 pub fn raise(window: &slint::Window) {
     use raw_window_handle::RawWindowHandle;
-    let Some(h) = crate::native::raw(window) else { return };
+    let Some(h) = crate::native::raw(window) else {
+        return;
+    };
     match h {
         #[allow(clippy::unnecessary_cast)]
         RawWindowHandle::Xlib(_) | RawWindowHandle::Xcb(_) => {
@@ -152,21 +197,43 @@ pub fn raise(window: &slint::Window) {
                 RawWindowHandle::Xcb(h) => h.window.get(),
                 _ => return,
             };
-            let Ok((conn, _)) = x11rb::connect(None) else { return };
+            let Ok((conn, _)) = x11rb::connect(None) else {
+                return;
+            };
             // Waited for, as in keep_above.
-            let _ = conn.configure_window(id, &ConfigureWindowAux::new().stack_mode(StackMode::ABOVE)).map(|c| c.check());
+            let _ = conn
+                .configure_window(id, &ConfigureWindowAux::new().stack_mode(StackMode::ABOVE))
+                .map(|c| c.check());
         }
         #[cfg(windows)]
         RawWindowHandle::Win32(h) => {
             #[link(name = "user32")]
             unsafe extern "system" {
-                fn SetWindowPos(hwnd: isize, after: isize, x: i32, y: i32, cx: i32, cy: i32, flags: u32) -> i32;
+                fn SetWindowPos(
+                    hwnd: isize,
+                    after: isize,
+                    x: i32,
+                    y: i32,
+                    cx: i32,
+                    cy: i32,
+                    flags: u32,
+                ) -> i32;
             }
             const SWP_NOSIZE: u32 = 0x1;
             const SWP_NOMOVE: u32 = 0x2;
             const SWP_NOACTIVATE: u32 = 0x10;
             // SAFETY: this app's own window; HWND_TOP is 0.
-            unsafe { SetWindowPos(h.hwnd.get(), 0, 0, 0, 0, 0, SWP_NOSIZE | SWP_NOMOVE | SWP_NOACTIVATE) };
+            unsafe {
+                SetWindowPos(
+                    h.hwnd.get(),
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    SWP_NOSIZE | SWP_NOMOVE | SWP_NOACTIVATE,
+                )
+            };
         }
         _ => {}
     }
@@ -187,9 +254,16 @@ pub fn geometry(window: &slint::Window) -> ((u32, u32), Option<(i32, i32)>) {
 pub fn size_limits(window: &slint::Window, min: (f64, f64)) -> Option<(f32, f32)> {
     let m = crate::native::current_monitor(window)?;
     let (w, h) = (f64::from(m.width) / m.scale, f64::from(m.height) / m.scale);
-    let (max_w, max_h) = if w > h { (w / 2.0, h * 2.0 / 3.0) } else { (w * 2.0 / 3.0, h / 3.0) };
+    let (max_w, max_h) = if w > h {
+        (w / 2.0, h * 2.0 / 3.0)
+    } else {
+        (w * 2.0 / 3.0, h / 3.0)
+    };
     let (min_w, min_h) = (min.0.min(w), min.1.min(h));
-    Some((max_w.min(w).max(min_w) as f32, max_h.min(h).max(min_h) as f32))
+    Some((
+        max_w.min(w).max(min_w) as f32,
+        max_h.min(h).max(min_h) as f32,
+    ))
 }
 
 /// Before the platform window exists (before `show`), a place handed to
@@ -198,7 +272,11 @@ pub fn size_limits(window: &slint::Window, min: (f64, f64)) -> Option<(f32, f32)
 /// (Windows). Monitors are not known yet: the ones last seen are used, and
 /// the caller moves the window once more after it shows, a no-op when the
 /// place was right.
-fn place_before_show(window: &slint::Window, pos: Option<(i32, i32)>, monitor: Option<(&str, (f64, f64))>) -> bool {
+fn place_before_show(
+    window: &slint::Window,
+    pos: Option<(i32, i32)>,
+    monitor: Option<(&str, (f64, f64))>,
+) -> bool {
     if crate::native::exists(window) {
         return false;
     }
@@ -225,7 +303,10 @@ thread_local! {
 }
 
 fn remember_monitors(mons: &[crate::native::Monitor]) {
-    let seen: Vec<_> = mons.iter().filter_map(|m| Some((m.name.clone()?, (m.x, m.y), m.scale))).collect();
+    let seen: Vec<_> = mons
+        .iter()
+        .filter_map(|m| Some((m.name.clone()?, (m.x, m.y), m.scale)))
+        .collect();
     if !seen.is_empty() {
         SEEN_MONITORS.with(|m| *m.borrow_mut() = seen);
     }
@@ -258,7 +339,10 @@ pub fn monitor_place(window: &slint::Window) -> Option<(String, (f64, f64))> {
     let m = list.get(current?)?;
     let name = m.name.clone()?;
     let (x, y) = crate::native::outer_position(window)?;
-    Some((name, (f64::from(x - m.x) / m.scale, f64::from(y - m.y) / m.scale)))
+    Some((
+        name,
+        (f64::from(x - m.x) / m.scale, f64::from(y - m.y) / m.scale),
+    ))
 }
 
 /// Put a window back: on its monitor (by name, logical place) when that is
@@ -266,7 +350,11 @@ pub fn monitor_place(window: &slint::Window) -> Option<(String, (f64, f64))> {
 /// pulled inside the nearest one instead of left out of reach.
 /// Called before `show`, the window opens there (see `place_before_show`);
 /// call it again once it shows, to check the place against the monitors.
-pub fn restore_place(window: &slint::Window, pos: Option<(i32, i32)>, monitor: Option<(&str, (f64, f64))>) {
+pub fn restore_place(
+    window: &slint::Window,
+    pos: Option<(i32, i32)>,
+    monitor: Option<(&str, (f64, f64))>,
+) {
     if place_before_show(window, pos, monitor) {
         return;
     }
@@ -275,13 +363,21 @@ pub fn restore_place(window: &slint::Window, pos: Option<(i32, i32)>, monitor: O
     let want = monitor
         .and_then(|(name, (x, y))| {
             let m = mons.iter().find(|m| m.name.as_deref() == Some(name))?;
-            Some((m.x + (x * m.scale).round() as i32, m.y + (y * m.scale).round() as i32))
+            Some((
+                m.x + (x * m.scale).round() as i32,
+                m.y + (y * m.scale).round() as i32,
+            ))
         })
         .or(pos);
     let Some((x, y)) = want else { return };
     let (ww, wh) = crate::native::outer_size(window);
     let (ww, wh) = (ww as i32, wh as i32);
-    let fits = |m: &crate::native::Monitor| x + 40 > m.x && x < m.x + m.width as i32 - 40 && y >= m.y - 10 && y < m.y + m.height as i32 - 40;
+    let fits = |m: &crate::native::Monitor| {
+        x + 40 > m.x
+            && x < m.x + m.width as i32 - 40
+            && y >= m.y - 10
+            && y < m.y + m.height as i32 - 40
+    };
     let (x, y) = if mons.is_empty() || mons.iter().any(fits) {
         (x, y)
     } else {
@@ -293,7 +389,10 @@ pub fn restore_place(window: &slint::Window, pos: Option<(i32, i32)>, monitor: O
                 (i64::from(cx - x)).pow(2) + (i64::from(cy - y)).pow(2)
             })
             .expect("not empty");
-        (x.clamp(m.x, (m.x + m.width as i32 - ww).max(m.x)), y.clamp(m.y, (m.y + m.height as i32 - wh).max(m.y)))
+        (
+            x.clamp(m.x, (m.x + m.width as i32 - ww).max(m.x)),
+            y.clamp(m.y, (m.y + m.height as i32 - wh).max(m.y)),
+        )
     };
     move_to(window, x, y);
 }
@@ -328,7 +427,14 @@ pub mod live_resize {
     type Redraw = Box<dyn Fn()>;
     thread_local!(static UI: RefCell<Vec<(isize, Redraw)>> = const { RefCell::new(Vec::new()) });
 
-    unsafe extern "system" fn proc_(hwnd: isize, msg: u32, wparam: usize, lparam: isize, _id: usize, _data: usize) -> isize {
+    unsafe extern "system" fn proc_(
+        hwnd: isize,
+        msg: u32,
+        wparam: usize,
+        lparam: isize,
+        _id: usize,
+        _data: usize,
+    ) -> isize {
         match msg {
             // SAFETY: plain Win32 calls on our own window.
             WM_ENTERSIZEMOVE => unsafe {
@@ -408,7 +514,11 @@ impl OsModifiers {
         // Ctrl+wheel zooms): the modifiers the system holds are pressed for
         // Slint too.
         let press = |me: &mut Self| {
-            for (on, sent, key) in [(me.ctrl, &mut me.sent_ctrl, Key::Control), (me.alt, &mut me.sent_alt, Key::Alt), (me.shift, &mut me.sent_shift, Key::Shift)] {
+            for (on, sent, key) in [
+                (me.ctrl, &mut me.sent_ctrl, Key::Control),
+                (me.alt, &mut me.sent_alt, Key::Alt),
+                (me.shift, &mut me.sent_shift, Key::Shift),
+            ] {
                 if on && !*sent {
                     *sent = true;
                     w.dispatch_event(SE::KeyPressed { text: key.into() });
@@ -419,29 +529,48 @@ impl OsModifiers {
         match ev {
             WindowEvent::ModifiersChanged(m) => {
                 let s = m.state();
-                (self.ctrl, self.alt) = if cfg!(target_os = "macos") { (s.super_key(), s.alt_key()) } else { (s.control_key(), s.alt_key()) };
+                (self.ctrl, self.alt) = if cfg!(target_os = "macos") {
+                    (s.super_key(), s.alt_key())
+                } else {
+                    (s.control_key(), s.alt_key())
+                };
                 self.shift = s.shift_key();
                 if !self.shift && self.sent_shift {
                     self.sent_shift = false;
-                    w.dispatch_event(SE::KeyReleased { text: Key::Shift.into() });
+                    w.dispatch_event(SE::KeyReleased {
+                        text: Key::Shift.into(),
+                    });
                 }
                 if !self.ctrl && self.sent_ctrl {
                     self.sent_ctrl = false;
-                    w.dispatch_event(SE::KeyReleased { text: Key::Control.into() });
+                    w.dispatch_event(SE::KeyReleased {
+                        text: Key::Control.into(),
+                    });
                 }
                 if !self.alt && self.sent_alt {
                     self.sent_alt = false;
-                    w.dispatch_event(SE::KeyReleased { text: Key::Alt.into() });
+                    w.dispatch_event(SE::KeyReleased {
+                        text: Key::Alt.into(),
+                    });
                 }
             }
             // Before a key that is not a modifier.
             WindowEvent::KeyboardInput { event, .. }
                 if event.state == ElementState::Pressed
-                    && !matches!(event.logical_key, WK::Named(NamedKey::Control | NamedKey::Alt | NamedKey::Shift | NamedKey::Super)) =>
+                    && !matches!(
+                        event.logical_key,
+                        WK::Named(
+                            NamedKey::Control | NamedKey::Alt | NamedKey::Shift | NamedKey::Super
+                        )
+                    ) =>
             {
                 press(self);
             }
-            WindowEvent::MouseInput { state: ElementState::Pressed, .. } | WindowEvent::MouseWheel { .. } => press(self),
+            WindowEvent::MouseInput {
+                state: ElementState::Pressed,
+                ..
+            }
+            | WindowEvent::MouseWheel { .. } => press(self),
             WindowEvent::Focused(false) => {
                 self.ctrl = false;
                 self.alt = false;

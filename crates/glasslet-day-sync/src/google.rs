@@ -22,7 +22,12 @@ pub const SCOPES: &str = "https://www.googleapis.com/auth/calendar.events https:
 pub use glasslet_google::oauth::{Client, Tokens, refresh, sha256, verifier};
 
 /// Signs in for Day's calendar scopes.
-pub fn sign_in(t: &dyn Transport, c: &Client, open: &dyn Fn(&str), now: impl Fn() -> i64) -> Result<Tokens, NetError> {
+pub fn sign_in(
+    t: &dyn Transport,
+    c: &Client,
+    open: &dyn Fn(&str),
+    now: impl Fn() -> i64,
+) -> Result<Tokens, NetError> {
     glasslet_google::oauth::sign_in(t, c, SCOPES, "Glasslet Day", open, now)
 }
 
@@ -43,7 +48,13 @@ impl Google<'_> {
         Ok(format!("Bearer {}", self.tokens.access))
     }
 
-    fn call(&mut self, method: &str, url: &str, body: Option<&Value>, extra: &[(&str, &str)]) -> Result<(u16, Value), NetError> {
+    fn call(
+        &mut self,
+        method: &str,
+        url: &str,
+        body: Option<&Value>,
+        extra: &[(&str, &str)],
+    ) -> Result<(u16, Value), NetError> {
         let mut h = vec![("Authorization".to_string(), self.bearer()?)];
         if body.is_some() {
             h.push(("Content-Type".into(), "application/json".into()));
@@ -54,7 +65,11 @@ impl Google<'_> {
         if r.status == 401 {
             return Err(NetError::Auth("Google refused the sign-in".into()));
         }
-        let v = if r.body.trim().is_empty() { Value::Null } else { serde_json::from_str(&r.body).unwrap_or(Value::Null) };
+        let v = if r.body.trim().is_empty() {
+            Value::Null
+        } else {
+            serde_json::from_str(&r.body).unwrap_or(Value::Null)
+        };
         Ok((r.status, v))
     }
 
@@ -66,8 +81,19 @@ impl Google<'_> {
         if status != 200 {
             return Err(NetError::Status(status, "the primary calendar".into()));
         }
-        let id = v.get("id").and_then(Value::as_str).unwrap_or("").trim().to_lowercase();
-        if id.contains('@') { Ok(id) } else { Err(NetError::Parse("the primary calendar has no address".into())) }
+        let id = v
+            .get("id")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .trim()
+            .to_lowercase();
+        if id.contains('@') {
+            Ok(id)
+        } else {
+            Err(NetError::Parse(
+                "the primary calendar has no address".into(),
+            ))
+        }
     }
 
     /// All pages of a list call; returns the items and the last page's object.
@@ -84,9 +110,21 @@ impl Google<'_> {
                 return Err(RemoteError::TokenExpired);
             }
             if !(200..300).contains(&st) {
-                return Err(RemoteError::Net(NetError::Status(st, v.get("error").and_then(|e| e.get("message")).and_then(Value::as_str).unwrap_or("").to_string())));
+                return Err(RemoteError::Net(NetError::Status(
+                    st,
+                    v.get("error")
+                        .and_then(|e| e.get("message"))
+                        .and_then(Value::as_str)
+                        .unwrap_or("")
+                        .to_string(),
+                )));
             }
-            items.extend(v.get("items").and_then(Value::as_array).cloned().unwrap_or_default());
+            items.extend(
+                v.get("items")
+                    .and_then(Value::as_array)
+                    .cloned()
+                    .unwrap_or_default(),
+            );
             match v.get("nextPageToken").and_then(Value::as_str) {
                 Some(p) => page = Some(p.to_string()),
                 None => return Ok((items, v)),
@@ -107,14 +145,34 @@ fn moment(v: &Value, zone: &Zone) -> Option<Moment> {
 /// Properties Google keeps in its own fields; every other line of an event
 /// (tags, links, lunar dates, Day's X- lines, lines Day does not know) rides
 /// in the event's private extended properties and comes back on the way down.
-const GOOGLE_HOLDS: &[&str] = &["UID", "DTSTAMP", "SUMMARY", "DTSTART", "DTEND", "DURATION", "RRULE", "EXDATE", "RDATE", "LOCATION", "DESCRIPTION", "SEQUENCE", "LAST-MODIFIED", "CREATED", "X-GOOGLE-ID", "RECURRENCE-ID"];
+const GOOGLE_HOLDS: &[&str] = &[
+    "UID",
+    "DTSTAMP",
+    "SUMMARY",
+    "DTSTART",
+    "DTEND",
+    "DURATION",
+    "RRULE",
+    "EXDATE",
+    "RDATE",
+    "LOCATION",
+    "DESCRIPTION",
+    "SEQUENCE",
+    "LAST-MODIFIED",
+    "CREATED",
+    "X-GOOGLE-ID",
+    "RECURRENCE-ID",
+];
 const EXTRA_KEY: &str = "glasslet";
 
 /// The VEVENT blocks of a text, unfolded: (RECURRENCE-ID line or "", lines).
 fn vevents(ics: &str) -> Vec<(String, Vec<String>)> {
     let mut lines: Vec<String> = Vec::new();
     for l in ics.split('\n').map(|l| l.trim_end_matches('\r')) {
-        match (l.strip_prefix(' ').or_else(|| l.strip_prefix('\t')), lines.last_mut()) {
+        match (
+            l.strip_prefix(' ').or_else(|| l.strip_prefix('\t')),
+            lines.last_mut(),
+        ) {
             (Some(more), Some(last)) => last.push_str(more),
             _ => lines.push(l.to_string()),
         }
@@ -130,7 +188,11 @@ fn vevents(ics: &str) -> Vec<(String, Vec<String>)> {
         }
         if l == "END:VEVENT" {
             if let Some(c) = cur.take() {
-                let rid = c.iter().find(|x| x.starts_with("RECURRENCE-ID")).cloned().unwrap_or_default();
+                let rid = c
+                    .iter()
+                    .find(|x| x.starts_with("RECURRENCE-ID"))
+                    .cloned()
+                    .unwrap_or_default();
                 out.push((rid, c));
             }
             continue;
@@ -158,7 +220,11 @@ fn extras(lines: &[String]) -> Vec<String> {
         if l == "BEGIN:VALARM" {
             in_alarm = true;
         }
-        let name = l.split([':', ';']).next().unwrap_or("").to_ascii_uppercase();
+        let name = l
+            .split([':', ';'])
+            .next()
+            .unwrap_or("")
+            .to_ascii_uppercase();
         if !in_alarm && !GOOGLE_HOLDS.contains(&name.as_str()) && !l.is_empty() {
             out.push(l.clone());
         }
@@ -196,18 +262,43 @@ fn extras_json(lines: &[String]) -> Value {
 }
 
 fn extras_from(v: &Value) -> Vec<String> {
-    let Some(p) = v.get("extendedProperties").and_then(|e| e.get("private")).and_then(Value::as_object) else { return vec![] };
-    let mut keys: Vec<(usize, &str)> = p.iter().filter_map(|(k, v)| Some((k.strip_prefix(EXTRA_KEY)?.parse().ok()?, v.as_str()?))).collect();
+    let Some(p) = v
+        .get("extendedProperties")
+        .and_then(|e| e.get("private"))
+        .and_then(Value::as_object)
+    else {
+        return vec![];
+    };
+    let mut keys: Vec<(usize, &str)> = p
+        .iter()
+        .filter_map(|(k, v)| Some((k.strip_prefix(EXTRA_KEY)?.parse().ok()?, v.as_str()?)))
+        .collect();
     keys.sort();
-    keys.iter().flat_map(|(_, s)| s.lines().map(str::to_string)).filter(|l| {
-        let name = l.split([':', ';']).next().unwrap_or("").to_ascii_uppercase();
-        !GOOGLE_HOLDS.contains(&name.as_str()) && !l.starts_with("BEGIN:VEVENT") && !l.starts_with("END:VEVENT") && !l.starts_with("END:VCALENDAR")
-    }).collect()
+    keys.iter()
+        .flat_map(|(_, s)| s.lines().map(str::to_string))
+        .filter(|l| {
+            let name = l
+                .split([':', ';'])
+                .next()
+                .unwrap_or("")
+                .to_ascii_uppercase();
+            !GOOGLE_HOLDS.contains(&name.as_str())
+                && !l.starts_with("BEGIN:VEVENT")
+                && !l.starts_with("END:VEVENT")
+                && !l.starts_with("END:VCALENDAR")
+        })
+        .collect()
 }
 
 /// Two RECURRENCE-ID lines for the same moment (written with or without a zone).
 fn same_rid(a: &str, b: &str) -> bool {
-    let v = |x: &str| x.rsplit(':').next().unwrap_or("").trim_end_matches('Z').to_string();
+    let v = |x: &str| {
+        x.rsplit(':')
+            .next()
+            .unwrap_or("")
+            .trim_end_matches('Z')
+            .to_string()
+    };
     v(a) == v(b)
 }
 
@@ -218,18 +309,35 @@ fn esc(s: &str) -> String {
 fn ics_moment(name: &str, m: Moment, zone: &Zone) -> String {
     match (m, zone) {
         (Moment::Day(d), _) => format!("{name};VALUE=DATE:{}", d.to_compact()),
-        (Moment::At(w), Zone::Named(z)) => format!("{name};TZID={z}:{}", glasslet_day_core::time::ics_wall(w, false)),
-        (Moment::At(w), Zone::Utc) => format!("{name}:{}", glasslet_day_core::time::ics_wall(w, true)),
-        (Moment::At(w), Zone::Floating) => format!("{name}:{}", glasslet_day_core::time::ics_wall(w, false)),
+        (Moment::At(w), Zone::Named(z)) => format!(
+            "{name};TZID={z}:{}",
+            glasslet_day_core::time::ics_wall(w, false)
+        ),
+        (Moment::At(w), Zone::Utc) => {
+            format!("{name}:{}", glasslet_day_core::time::ics_wall(w, true))
+        }
+        (Moment::At(w), Zone::Floating) => {
+            format!("{name}:{}", glasslet_day_core::time::ics_wall(w, false))
+        }
     }
 }
 
 /// The iCalendar text of a series from its Google events (master first or
 /// not; exceptions carry `recurringEventId`).
 pub fn to_ics(master: &Value, exceptions: &[&Value]) -> String {
-    let zone = master.get("start").and_then(|s| s.get("timeZone")).and_then(Value::as_str).map(|z| Zone::Named(z.to_string())).unwrap_or_else(Zone::system);
+    let zone = master
+        .get("start")
+        .and_then(|s| s.get("timeZone"))
+        .and_then(Value::as_str)
+        .map(|z| Zone::Named(z.to_string()))
+        .unwrap_or_else(Zone::system);
     let s = |v: &Value, k: &str| v.get(k).and_then(Value::as_str).unwrap_or("").to_string();
-    let mut l = vec!["BEGIN:VCALENDAR".to_string(), "VERSION:2.0".into(), "PRODID:-//Glasslet//Day (Google)//EN".into(), "BEGIN:VEVENT".into()];
+    let mut l = vec![
+        "BEGIN:VCALENDAR".to_string(),
+        "VERSION:2.0".into(),
+        "PRODID:-//Glasslet//Day (Google)//EN".into(),
+        "BEGIN:VEVENT".into(),
+    ];
     l.push(format!("UID:{}", s(master, "iCalUID")));
     l.push(format!("SUMMARY:{}", esc(&s(master, "summary"))));
     if let Some(m) = master.get("start").and_then(|v| moment(v, &zone)) {
@@ -238,7 +346,13 @@ pub fn to_ics(master: &Value, exceptions: &[&Value]) -> String {
     if let Some(m) = master.get("end").and_then(|v| moment(v, &zone)) {
         l.push(ics_moment("DTEND", m, &zone));
     }
-    for r in master.get("recurrence").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str) {
+    for r in master
+        .get("recurrence")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+    {
         l.push(r.to_string());
     }
     // Cancelled occurrences are EXDATEs here.
@@ -256,18 +370,35 @@ pub fn to_ics(master: &Value, exceptions: &[&Value]) -> String {
     l.push(format!("X-GOOGLE-ID:{}", s(master, "id")));
     l.extend(extras_from(master));
     let rem = master.get("reminders");
-    if rem.and_then(|r| r.get("useDefault")).and_then(Value::as_bool) != Some(true) {
-        for o in rem.and_then(|r| r.get("overrides")).and_then(Value::as_array).into_iter().flatten() {
+    if rem
+        .and_then(|r| r.get("useDefault"))
+        .and_then(Value::as_bool)
+        != Some(true)
+    {
+        for o in rem
+            .and_then(|r| r.get("overrides"))
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+        {
             if o.get("method").and_then(Value::as_str) == Some("popup")
                 && let Some(m) = o.get("minutes").and_then(Value::as_i64)
             {
-                l.extend(["BEGIN:VALARM".into(), "ACTION:DISPLAY".into(), format!("TRIGGER:-PT{m}M"), "DESCRIPTION:Reminder".into(), "END:VALARM".into()]);
+                l.extend([
+                    "BEGIN:VALARM".into(),
+                    "ACTION:DISPLAY".into(),
+                    format!("TRIGGER:-PT{m}M"),
+                    "DESCRIPTION:Reminder".into(),
+                    "END:VALARM".into(),
+                ]);
             }
         }
     }
     l.push("END:VEVENT".into());
     for e in exceptions.iter().filter(|e| s(e, "status") != "cancelled") {
-        let Some(rid) = e.get("originalStartTime").and_then(|v| moment(v, &zone)) else { continue };
+        let Some(rid) = e.get("originalStartTime").and_then(|v| moment(v, &zone)) else {
+            continue;
+        };
         l.push("BEGIN:VEVENT".into());
         l.push(format!("UID:{}", s(master, "iCalUID")));
         l.push(ics_moment("RECURRENCE-ID", rid, &zone));
@@ -311,8 +442,13 @@ pub fn master_json(ev: &Event) -> Value {
     let z = &ev.zone;
     let mut rec: Vec<String> = Vec::new();
     // The repeat lines as written in the file (RRULE, EXDATE, RDATE).
-    let text = glasslet_day_core::event::write(ev, 0).replace("\r\n ", "").replace("\r\n\t", "");
-    for line in text.split("\r\n").take_while(|l| !l.starts_with("END:VEVENT")) {
+    let text = glasslet_day_core::event::write(ev, 0)
+        .replace("\r\n ", "")
+        .replace("\r\n\t", "");
+    for line in text
+        .split("\r\n")
+        .take_while(|l| !l.starts_with("END:VEVENT"))
+    {
         if line.starts_with("RRULE") || line.starts_with("EXDATE") || line.starts_with("RDATE") {
             rec.push(line.to_string());
         }
@@ -338,7 +474,13 @@ pub fn master_json(ev: &Event) -> Value {
 pub fn instance_id(master: &str, rid: Moment, zone: &Zone) -> String {
     match rid {
         Moment::Day(d) => format!("{master}_{}", d.to_compact()),
-        Moment::At(w) => format!("{master}_{}", glasslet_day_core::time::ics_wall(from_ms(glasslet_day_core::time::to_ms(w, zone), &Zone::Utc), true)),
+        Moment::At(w) => format!(
+            "{master}_{}",
+            glasslet_day_core::time::ics_wall(
+                from_ms(glasslet_day_core::time::to_ms(w, zone), &Zone::Utc),
+                true
+            )
+        ),
     }
 }
 
@@ -351,20 +493,39 @@ impl Remote for Google<'_> {
             .map(|c| {
                 let s = |k: &str| c.get(k).and_then(Value::as_str).unwrap_or("").to_string();
                 let role = s("accessRole");
-                RemoteCal { id: s("id"), name: if s("summaryOverride").is_empty() { s("summary") } else { s("summaryOverride") }, color: Some(s("backgroundColor")).filter(|x| !x.is_empty()), read_only: !(role == "owner" || role == "writer") }
+                RemoteCal {
+                    id: s("id"),
+                    name: if s("summaryOverride").is_empty() {
+                        s("summary")
+                    } else {
+                        s("summaryOverride")
+                    },
+                    color: Some(s("backgroundColor")).filter(|x| !x.is_empty()),
+                    read_only: !(role == "owner" || role == "writer"),
+                }
             })
             .collect())
     }
 
     fn changes(&mut self, cal: &str, token: Option<&str>) -> Result<Changes, RemoteError> {
-        let base = format!("{API}/calendars/{}/events?maxResults=250&showDeleted=true", pct(cal));
+        let base = format!(
+            "{API}/calendars/{}/events?maxResults=250&showDeleted=true",
+            pct(cal)
+        );
         let (items, last) = match token {
             Some(t) => self.list(&format!("{base}&syncToken={}", pct(t)))?,
             None => self.list(&base)?,
         };
-        let new_token = last.get("nextSyncToken").and_then(Value::as_str).map(str::to_string);
+        let new_token = last
+            .get("nextSyncToken")
+            .and_then(Value::as_str)
+            .map(str::to_string);
         let s = |v: &Value, k: &str| v.get(k).and_then(Value::as_str).unwrap_or("").to_string();
-        let mut out = Changes { token: new_token, full: token.is_none(), ..Changes::default() };
+        let mut out = Changes {
+            token: new_token,
+            full: token.is_none(),
+            ..Changes::default()
+        };
         // The series touched. A cancelled item may come without its iCalUID:
         // a whole event is gone by its id; an occurrence names its series.
         let mut uids: Vec<String> = Vec::new();
@@ -373,7 +534,16 @@ impl Remote for Google<'_> {
             if !u.is_empty() {
                 uids.push(u);
             } else if !s(e, "recurringEventId").is_empty() {
-                let (st, m) = self.call("GET", &format!("{API}/calendars/{}/events/{}", pct(cal), pct(&s(e, "recurringEventId"))), None, &[])?;
+                let (st, m) = self.call(
+                    "GET",
+                    &format!(
+                        "{API}/calendars/{}/events/{}",
+                        pct(cal),
+                        pct(&s(e, "recurringEventId"))
+                    ),
+                    None,
+                    &[],
+                )?;
                 if (200..300).contains(&st) && !s(&m, "iCalUID").is_empty() {
                     uids.push(s(&m, "iCalUID"));
                 }
@@ -385,30 +555,75 @@ impl Remote for Google<'_> {
         uids.dedup();
         for uid in uids {
             // In a full list everything is here; otherwise the whole series again.
-            let group: Vec<Value> = if token.is_none() { items.iter().filter(|e| s(e, "iCalUID") == uid).cloned().collect() } else { self.series(cal, &uid)? };
+            let group: Vec<Value> = if token.is_none() {
+                items
+                    .iter()
+                    .filter(|e| s(e, "iCalUID") == uid)
+                    .cloned()
+                    .collect()
+            } else {
+                self.series(cal, &uid)?
+            };
             // An occurrence without its series here (an invitation to one
             // date): it stands as an event of its own.
-            let master = group.iter().find(|e| s(e, "recurringEventId").is_empty()).or_else(|| (group.len() == 1).then(|| &group[0]));
+            let master = group
+                .iter()
+                .find(|e| s(e, "recurringEventId").is_empty())
+                .or_else(|| (group.len() == 1).then(|| &group[0]));
             let Some(master) = master else { continue };
             if s(master, "status") == "cancelled" {
                 out.deleted.push(s(master, "id"));
                 continue;
             }
-            let ex: Vec<&Value> = group.iter().filter(|e| !s(e, "recurringEventId").is_empty() && !std::ptr::eq(*e, master)).collect();
-            out.items.push(RemoteItem { href: s(master, "id"), etag: group_etag(&group, master), uid: uid.clone(), ics: to_ics(master, &ex) });
+            let ex: Vec<&Value> = group
+                .iter()
+                .filter(|e| !s(e, "recurringEventId").is_empty() && !std::ptr::eq(*e, master))
+                .collect();
+            out.items.push(RemoteItem {
+                href: s(master, "id"),
+                etag: group_etag(&group, master),
+                uid: uid.clone(),
+                ics: to_ics(master, &ex),
+            });
         }
         Ok(out)
     }
 
-    fn put(&mut self, cal: &str, href: Option<&str>, etag: Option<&str>, uid: &str, ics: &str) -> Result<(String, String), RemoteError> {
-        let ev = read(ics).map_err(RemoteError::Other)?.into_iter().next().ok_or_else(|| RemoteError::Other("no event".into()))?;
+    fn put(
+        &mut self,
+        cal: &str,
+        href: Option<&str>,
+        etag: Option<&str>,
+        uid: &str,
+        ics: &str,
+    ) -> Result<(String, String), RemoteError> {
+        let ev = read(ics)
+            .map_err(RemoteError::Other)?
+            .into_iter()
+            .next()
+            .ok_or_else(|| RemoteError::Other("no event".into()))?;
         let blocks = vevents(ics);
-        let extra_of = |rid: &str| blocks.iter().find(|(r, _)| r == rid).map(|(_, l)| extras(l)).unwrap_or_default();
+        let extra_of = |rid: &str| {
+            blocks
+                .iter()
+                .find(|(r, _)| r == rid)
+                .map(|(_, l)| extras(l))
+                .unwrap_or_default()
+        };
         let mut body = master_json(&ev);
         body["extendedProperties"] = extras_json(&extra_of(""));
-        let patch = |me: &mut Self, id: &str, body: &Value, if_match: Option<&str>| -> Result<(), RemoteError> {
+        let patch = |me: &mut Self,
+                     id: &str,
+                     body: &Value,
+                     if_match: Option<&str>|
+         -> Result<(), RemoteError> {
             let h: Vec<(&str, &str)> = if_match.map(|e| vec![("If-Match", e)]).unwrap_or_default();
-            let (st, v) = me.call("PATCH", &format!("{API}/calendars/{}/events/{}", pct(cal), pct(id)), Some(body), &h)?;
+            let (st, v) = me.call(
+                "PATCH",
+                &format!("{API}/calendars/{}/events/{}", pct(cal), pct(id)),
+                Some(body),
+                &h,
+            )?;
             match st {
                 412 => Err(RemoteError::Conflict),
                 404 | 410 => Err(RemoteError::Gone),
@@ -424,22 +639,37 @@ impl Remote for Google<'_> {
                 if let Some(m) = b["extendedProperties"]["private"].as_object_mut() {
                     m.retain(|_, v| !v.is_null());
                 }
-                let (st, v) = self.call("POST", &format!("{API}/calendars/{}/events", pct(cal)), Some(&b), &[])?;
+                let (st, v) = self.call(
+                    "POST",
+                    &format!("{API}/calendars/{}/events", pct(cal)),
+                    Some(&b),
+                    &[],
+                )?;
                 if st == 409 {
                     // Already there (an earlier push that did not finish): change that one.
-                    let found = self.series(cal, uid)?.into_iter().find(|e| e.get("recurringEventId").is_none()).and_then(|e| e.get("id").and_then(Value::as_str).map(str::to_string));
+                    let found = self
+                        .series(cal, uid)?
+                        .into_iter()
+                        .find(|e| e.get("recurringEventId").is_none())
+                        .and_then(|e| e.get("id").and_then(Value::as_str).map(str::to_string));
                     let id = found.ok_or(RemoteError::Conflict)?;
                     patch(self, &id, &body, None)?;
                     id
                 } else if (200..300).contains(&st) {
-                    v.get("id").and_then(Value::as_str).unwrap_or("").to_string()
+                    v.get("id")
+                        .and_then(Value::as_str)
+                        .unwrap_or("")
+                        .to_string()
                 } else {
                     return Err(RemoteError::Net(NetError::Status(st, v.to_string())));
                 }
             }
             Some(id) => {
                 // Only if Google's copy is still the one we last saw.
-                let master_etag = etag.and_then(|e| e.split_once('|')).map(|(_, m)| m).filter(|m| !m.is_empty());
+                let master_etag = etag
+                    .and_then(|e| e.split_once('|'))
+                    .map(|(_, m)| m)
+                    .filter(|m| !m.is_empty());
                 patch(self, id, &body, master_etag)?;
                 id.to_string()
             }
@@ -447,22 +677,45 @@ impl Remote for Google<'_> {
         // Changed occurrences: each is Google's instance with its own times.
         for o in &ev.overrides {
             let rid_line = ics_moment("RECURRENCE-ID", o.rid, &ev.zone);
-            let block = blocks.iter().find(|(r, _)| !r.is_empty() && same_rid(r, &rid_line));
+            let block = blocks
+                .iter()
+                .find(|(r, _)| !r.is_empty() && same_rid(r, &rid_line));
             let rid_extra = block.map(|(_, l)| extras(l)).unwrap_or_default();
-            let iid = block.and_then(|(_, l)| l.iter().find_map(|x| x.strip_prefix("X-GOOGLE-ID:")).map(str::to_string)).filter(|x| !x.is_empty()).unwrap_or_else(|| instance_id(&id, o.rid, &ev.zone));
+            let iid = block
+                .and_then(|(_, l)| {
+                    l.iter()
+                        .find_map(|x| x.strip_prefix("X-GOOGLE-ID:"))
+                        .map(str::to_string)
+                })
+                .filter(|x| !x.is_empty())
+                .unwrap_or_else(|| instance_id(&id, o.rid, &ev.zone));
             let b = json!({"summary": o.title, "location": o.location, "description": o.note, "start": when_json(o.start, &ev.zone), "end": when_json(o.end, &ev.zone), "extendedProperties": extras_json(&rid_extra)});
             patch(self, &iid, &b, None)?;
         }
         // The series as Google has it now: the next listing of our own change matches.
         let group = self.series(cal, uid)?;
-        let etag = group.iter().find(|e| e.get("id").and_then(Value::as_str) == Some(id.as_str())).map(|m| group_etag(&group, m)).unwrap_or_default();
+        let etag = group
+            .iter()
+            .find(|e| e.get("id").and_then(Value::as_str) == Some(id.as_str()))
+            .map(|m| group_etag(&group, m))
+            .unwrap_or_default();
         Ok((id, etag))
     }
 
     fn delete(&mut self, cal: &str, href: &str, etag: Option<&str>) -> Result<(), RemoteError> {
-        let master_etag = etag.and_then(|e| e.split_once('|')).map(|(_, m)| m).filter(|m| !m.is_empty());
-        let h: Vec<(&str, &str)> = master_etag.map(|e| vec![("If-Match", e)]).unwrap_or_default();
-        let (st, v) = self.call("DELETE", &format!("{API}/calendars/{}/events/{}", pct(cal), pct(href)), None, &h)?;
+        let master_etag = etag
+            .and_then(|e| e.split_once('|'))
+            .map(|(_, m)| m)
+            .filter(|m| !m.is_empty());
+        let h: Vec<(&str, &str)> = master_etag
+            .map(|e| vec![("If-Match", e)])
+            .unwrap_or_default();
+        let (st, v) = self.call(
+            "DELETE",
+            &format!("{API}/calendars/{}/events/{}", pct(cal), pct(href)),
+            None,
+            &h,
+        )?;
         match st {
             200..=299 | 404 | 410 => Ok(()),
             412 => Err(RemoteError::Conflict),
@@ -474,14 +727,23 @@ impl Remote for Google<'_> {
 impl Google<'_> {
     /// A series whole: its master and changed or cancelled occurrences.
     fn series(&mut self, cal: &str, uid: &str) -> Result<Vec<Value>, RemoteError> {
-        Ok(self.list(&format!("{API}/calendars/{}/events?maxResults=250&showDeleted=true&iCalUID={}", pct(cal), pct(uid)))?.0)
+        Ok(self
+            .list(&format!(
+                "{API}/calendars/{}/events?maxResults=250&showDeleted=true&iCalUID={}",
+                pct(cal),
+                pct(uid)
+            ))?
+            .0)
     }
 }
 
 /// One tag for a series (any change in it changes the tag), with the
 /// master's own ETag after `|` for If-Match.
 fn group_etag(group: &[Value], master: &Value) -> String {
-    let mut tags: Vec<&str> = group.iter().filter_map(|e| e.get("etag").and_then(Value::as_str)).collect();
+    let mut tags: Vec<&str> = group
+        .iter()
+        .filter_map(|e| e.get("etag").and_then(Value::as_str))
+        .collect();
     tags.sort();
     let m = master.get("etag").and_then(Value::as_str).unwrap_or("");
     format!("{:016x}|{m}", hash(&tags.join(",")))
@@ -490,16 +752,25 @@ fn group_etag(group: &[Value], master: &Value) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use glasslet_day_core::time::Wall;
     use crate::http::base64url;
+    use glasslet_day_core::time::Wall;
 
     #[test]
     fn sha256_known_values() {
         let hex = |b: [u8; 32]| b.iter().map(|x| format!("{x:02x}")).collect::<String>();
-        assert_eq!(hex(sha256(b"abc")), "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
-        assert_eq!(hex(sha256(b"")), "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855");
+        assert_eq!(
+            hex(sha256(b"abc")),
+            "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+        );
+        assert_eq!(
+            hex(sha256(b"")),
+            "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        );
         // RFC 7636 appendix B.
-        assert_eq!(base64url(&sha256(b"dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk")), "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM");
+        assert_eq!(
+            base64url(&sha256(b"dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk")),
+            "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM"
+        );
     }
 
     #[test]
@@ -526,15 +797,37 @@ mod tests {
         assert_eq!(ev.reminders, vec![Remind::Before(10)]);
         assert_eq!(ev.exdates.len(), 1);
         assert_eq!(ev.overrides.len(), 1);
-        assert_eq!(ev.overrides[0].start, Moment::At(Wall::new(glasslet_cal_core::Date::parse("2026-12-10").unwrap(), 17, 0)));
+        assert_eq!(
+            ev.overrides[0].start,
+            Moment::At(Wall::new(
+                glasslet_cal_core::Date::parse("2026-12-10").unwrap(),
+                17,
+                0
+            ))
+        );
         // Back to Google's fields.
         let j = master_json(&ev);
         assert_eq!(j["start"]["timeZone"], "Asia/Seoul");
         assert_eq!(j["start"]["dateTime"], "2026-12-03T15:00:00+09:00");
-        assert!(j["recurrence"].as_array().unwrap().iter().any(|r| r.as_str().unwrap().starts_with("RRULE:FREQ=WEEKLY")));
-        assert!(j["recurrence"].as_array().unwrap().iter().any(|r| r.as_str().unwrap().starts_with("EXDATE")));
+        assert!(
+            j["recurrence"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|r| r.as_str().unwrap().starts_with("RRULE:FREQ=WEEKLY"))
+        );
+        assert!(
+            j["recurrence"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|r| r.as_str().unwrap().starts_with("EXDATE"))
+        );
         assert_eq!(j["reminders"]["overrides"][0]["minutes"], 10);
-        assert_eq!(instance_id("m1", ev.overrides[0].rid, &ev.zone), "m1_20261210T060000Z");
+        assert_eq!(
+            instance_id("m1", ev.overrides[0].rid, &ev.zone),
+            "m1_20261210T060000Z"
+        );
     }
 
     #[test]
@@ -543,7 +836,15 @@ mod tests {
         let b = vevents(ics);
         assert_eq!(b.len(), 1);
         let ex = extras(&b[0].1);
-        assert_eq!(ex, vec!["CATEGORIES:가족", "X-GLASSLET-LUNAR:03-15", "X-GLASSLET-LINK:glasslet:todo/01ABC", "X-SOMETHING;P=1:long line"]);
+        assert_eq!(
+            ex,
+            vec![
+                "CATEGORIES:가족",
+                "X-GLASSLET-LUNAR:03-15",
+                "X-GLASSLET-LINK:glasslet:todo/01ABC",
+                "X-SOMETHING;P=1:long line"
+            ]
+        );
         let j = extras_json(&ex);
         assert!(j["private"]["glasslet1"].is_null());
         let google: Value = json!({"id":"g","iCalUID":"u2","summary":"생일","start":{"date":"2027-03-15"},"end":{"date":"2027-03-16"},"extendedProperties": j});
@@ -552,9 +853,18 @@ mod tests {
             assert!(back.contains(l.as_str()), "{l} missing in {back}");
         }
         // Long extras split into pieces and come back whole.
-        let many: Vec<String> = (0..60).map(|i| format!("X-GLASSLET-NOTE{i}:{}", "가".repeat(20))).collect();
+        let many: Vec<String> = (0..60)
+            .map(|i| format!("X-GLASSLET-NOTE{i}:{}", "가".repeat(20)))
+            .collect();
         let j = extras_json(&many);
-        assert!(j["private"].as_object().unwrap().values().filter_map(Value::as_str).all(|s| s.len() <= 1024));
+        assert!(
+            j["private"]
+                .as_object()
+                .unwrap()
+                .values()
+                .filter_map(Value::as_str)
+                .all(|s| s.len() <= 1024)
+        );
         assert_eq!(extras_from(&json!({"extendedProperties": j})), many);
     }
 
@@ -567,23 +877,55 @@ mod tests {
     }
 
     impl Transport for FakeGoogle {
-        fn send(&self, method: &str, url: &str, headers: &[(String, String)], body: Option<&str>) -> Result<crate::http::Resp, NetError> {
-            let ok = |v: Value| Ok(crate::http::Resp { status: 200, headers: Default::default(), body: v.to_string() });
+        fn send(
+            &self,
+            method: &str,
+            url: &str,
+            headers: &[(String, String)],
+            body: Option<&str>,
+        ) -> Result<crate::http::Resp, NetError> {
+            let ok = |v: Value| {
+                Ok(crate::http::Resp {
+                    status: 200,
+                    headers: Default::default(),
+                    body: v.to_string(),
+                })
+            };
             if url.contains("oauth2.googleapis.com/token") {
                 return ok(json!({"access_token": "acc", "expires_in": 3600}));
             }
-            self.log.borrow_mut().push(format!("{method} {}", url.split('?').next().unwrap().rsplit('/').next().unwrap()));
+            self.log.borrow_mut().push(format!(
+                "{method} {}",
+                url.split('?').next().unwrap().rsplit('/').next().unwrap()
+            ));
             let bump = || {
                 self.n.set(self.n.get() + 1);
                 format!("\"e{}\"", self.n.get())
             };
             let mut evs = self.events.borrow_mut();
-            let id_in = |u: &str| u.split('?').next().unwrap().rsplit('/').next().unwrap().to_string();
+            let id_in = |u: &str| {
+                u.split('?')
+                    .next()
+                    .unwrap()
+                    .rsplit('/')
+                    .next()
+                    .unwrap()
+                    .to_string()
+            };
             match method {
-                "GET" if url.contains("/calendarList") => ok(json!({"items": [{"id": "primary", "summary": "Me", "accessRole": "owner"}]})),
+                "GET" if url.contains("/calendarList") => ok(
+                    json!({"items": [{"id": "primary", "summary": "Me", "accessRole": "owner"}]}),
+                ),
                 "GET" => {
-                    let want = url.split("iCalUID=").nth(1).map(|u| u.split('&').next().unwrap().replace("%40", "@"));
-                    let items: Vec<Value> = evs.iter().filter(|e| want.as_deref().is_none_or(|w| e["iCalUID"] == w)).cloned().collect();
+                    let want = url
+                        .split("iCalUID=")
+                        .nth(1)
+                        .map(|u| u.split('&').next().unwrap().replace("%40", "@"));
+                    let items: Vec<Value> = evs
+                        .iter()
+                        .filter(|e| want.as_deref().is_none_or(|w| e["iCalUID"] == w))
+                        .cloned()
+                        .collect();
                     ok(json!({"items": items, "nextSyncToken": format!("t{}", self.n.get())}))
                 }
                 "POST" => {
@@ -595,11 +937,21 @@ mod tests {
                 }
                 "PATCH" => {
                     let id = id_in(url);
-                    let Some(e) = evs.iter_mut().find(|e| e["id"] == id.as_str()) else { return Ok(crate::http::Resp { status: 404, headers: Default::default(), body: String::new() }) };
+                    let Some(e) = evs.iter_mut().find(|e| e["id"] == id.as_str()) else {
+                        return Ok(crate::http::Resp {
+                            status: 404,
+                            headers: Default::default(),
+                            body: String::new(),
+                        });
+                    };
                     if let Some((_, m)) = headers.iter().find(|(k, _)| k == "If-Match")
                         && e["etag"] != m.as_str()
                     {
-                        return Ok(crate::http::Resp { status: 412, headers: Default::default(), body: String::new() });
+                        return Ok(crate::http::Resp {
+                            status: 412,
+                            headers: Default::default(),
+                            body: String::new(),
+                        });
                     }
                     let b: Value = serde_json::from_str(body.unwrap()).unwrap();
                     for (k, v) in b.as_object().unwrap() {
@@ -617,16 +969,55 @@ mod tests {
     fn google_round_trip_keeps_day_lines_and_settles() {
         use crate::account::{Account, Kind, State};
         use glasslet_day_core::store::{Roots, Store};
-        let base = std::env::temp_dir().join(format!("glasslet-gsync-{}", glasslet_shell::id::new()));
+        let base =
+            std::env::temp_dir().join(format!("glasslet-gsync-{}", glasslet_shell::id::new()));
         let mut store = Store::load(Roots::under(&base));
         let fake = FakeGoogle::default();
-        let client = Client { id: "c".into(), secret: "s".into(), auth_uri: String::new(), token_uri: "https://oauth2.googleapis.com/token".into() };
-        let mut g = Google { t: &fake, client, tokens: Tokens { refresh: "r".into(), ..Tokens::default() }, now: 0 };
-        let mut acc = Account { id: "g".into(), kind: Kind::Google, name: "G".into(), url: String::new(), user: String::new(), calendars: vec![], on: true, ignored: vec![], email: String::new(), suite: String::new() };
+        let client = Client {
+            id: "c".into(),
+            secret: "s".into(),
+            auth_uri: String::new(),
+            token_uri: "https://oauth2.googleapis.com/token".into(),
+        };
+        let mut g = Google {
+            t: &fake,
+            client,
+            tokens: Tokens {
+                refresh: "r".into(),
+                ..Tokens::default()
+            },
+            now: 0,
+        };
+        let mut acc = Account {
+            id: "g".into(),
+            kind: Kind::Google,
+            name: "G".into(),
+            url: String::new(),
+            user: String::new(),
+            calendars: vec![],
+            on: true,
+            ignored: vec![],
+            email: String::new(),
+            suite: String::new(),
+        };
         let mut st = State::default();
         crate::engine::sync_account(&mut store, &mut acc, &mut g, &mut st, 0);
         let cal = acc.calendars[0].local.clone();
-        let mut ev = Event::new("", "Birthday", Moment::Day(glasslet_cal_core::Date { y: 2027, m: 3, d: 15 }), Moment::Day(glasslet_cal_core::Date { y: 2027, m: 3, d: 16 }), Zone::Floating);
+        let mut ev = Event::new(
+            "",
+            "Birthday",
+            Moment::Day(glasslet_cal_core::Date {
+                y: 2027,
+                m: 3,
+                d: 15,
+            }),
+            Moment::Day(glasslet_cal_core::Date {
+                y: 2027,
+                m: 3,
+                d: 16,
+            }),
+            Zone::Floating,
+        );
         ev.tags = vec!["family".into()];
         let uid = store.create(&cal, ev, 0).unwrap();
         let before = store.text_of(&uid).unwrap();
@@ -635,7 +1026,12 @@ mod tests {
         // The next sync sees its own change and leaves the file alone.
         fake.log.borrow_mut().clear();
         let r = crate::engine::sync_account(&mut store, &mut acc, &mut g, &mut st, 0);
-        assert_eq!((r.pulled, r.pushed, r.conflicts), (0, 0, 0), "{:?}", fake.log.borrow());
+        assert_eq!(
+            (r.pulled, r.pushed, r.conflicts),
+            (0, 0, 0),
+            "{:?}",
+            fake.log.borrow()
+        );
         assert_eq!(store.text_of(&uid).unwrap(), before);
         // Changed on Google (title): it comes down with the tag still there.
         {
@@ -654,5 +1050,4 @@ mod tests {
         assert_eq!(r.errors.len() + r.conflicts, 1, "{r:?}");
         let _ = std::fs::remove_dir_all(base);
     }
-
 }

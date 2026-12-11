@@ -7,21 +7,30 @@ use std::collections::HashSet;
 use std::ops::Range;
 
 /// The initial consonants of Hangul syllables, in Unicode order.
-const CHO: [char; 19] = ['ㄱ', 'ㄲ', 'ㄴ', 'ㄷ', 'ㄸ', 'ㄹ', 'ㅁ', 'ㅂ', 'ㅃ', 'ㅅ', 'ㅆ', 'ㅇ', 'ㅈ', 'ㅉ', 'ㅊ', 'ㅋ', 'ㅌ', 'ㅍ', 'ㅎ'];
+const CHO: [char; 19] = [
+    'ㄱ', 'ㄲ', 'ㄴ', 'ㄷ', 'ㄸ', 'ㄹ', 'ㅁ', 'ㅂ', 'ㅃ', 'ㅅ', 'ㅆ', 'ㅇ', 'ㅈ', 'ㅉ', 'ㅊ', 'ㅋ',
+    'ㅌ', 'ㅍ', 'ㅎ',
+];
 
 /// A syllable's initial consonant (가 → ㄱ), else None.
 pub fn initial(c: char) -> Option<char> {
     let n = c as u32;
-    (0xAC00..=0xD7A3).contains(&n).then(|| CHO[((n - 0xAC00) / 588) as usize])
+    (0xAC00..=0xD7A3)
+        .contains(&n)
+        .then(|| CHO[((n - 0xAC00) / 588) as usize])
 }
 
 /// Hangul syllables as their letters (기 → ㄱ ㅣ, 현 → ㅎ ㅕ ㄴ), the rest
 /// as they are: typos are counted in letters, so two-syllable Korean words
 /// get the same allowance as English ones of their length.
 fn jamo(word: &str) -> Vec<char> {
-    const JUNG: [char; 21] = ['ㅏ', 'ㅐ', 'ㅑ', 'ㅒ', 'ㅓ', 'ㅔ', 'ㅕ', 'ㅖ', 'ㅗ', 'ㅘ', 'ㅙ', 'ㅚ', 'ㅛ', 'ㅜ', 'ㅝ', 'ㅞ', 'ㅟ', 'ㅠ', 'ㅡ', 'ㅢ', 'ㅣ'];
+    const JUNG: [char; 21] = [
+        'ㅏ', 'ㅐ', 'ㅑ', 'ㅒ', 'ㅓ', 'ㅔ', 'ㅕ', 'ㅖ', 'ㅗ', 'ㅘ', 'ㅙ', 'ㅚ', 'ㅛ', 'ㅜ', 'ㅝ',
+        'ㅞ', 'ㅟ', 'ㅠ', 'ㅡ', 'ㅢ', 'ㅣ',
+    ];
     const JONG: [char; 28] = [
-        '\0', 'ㄱ', 'ㄲ', 'ㄳ', 'ㄴ', 'ㄵ', 'ㄶ', 'ㄷ', 'ㄹ', 'ㄺ', 'ㄻ', 'ㄼ', 'ㄽ', 'ㄾ', 'ㄿ', 'ㅀ', 'ㅁ', 'ㅂ', 'ㅄ', 'ㅅ', 'ㅆ', 'ㅇ', 'ㅈ', 'ㅊ', 'ㅋ', 'ㅌ', 'ㅍ', 'ㅎ',
+        '\0', 'ㄱ', 'ㄲ', 'ㄳ', 'ㄴ', 'ㄵ', 'ㄶ', 'ㄷ', 'ㄹ', 'ㄺ', 'ㄻ', 'ㄼ', 'ㄽ', 'ㄾ', 'ㄿ',
+        'ㅀ', 'ㅁ', 'ㅂ', 'ㅄ', 'ㅅ', 'ㅆ', 'ㅇ', 'ㅈ', 'ㅊ', 'ㅋ', 'ㅌ', 'ㅍ', 'ㅎ',
     ];
     let mut out = Vec::with_capacity(word.len());
     for c in word.chars() {
@@ -45,7 +54,11 @@ fn is_cho(c: char) -> bool {
 }
 
 fn lower(c: char) -> char {
-    if c.is_ascii() { c.to_ascii_lowercase() } else { c.to_lowercase().next().unwrap_or(c) }
+    if c.is_ascii() {
+        c.to_ascii_lowercase()
+    } else {
+        c.to_lowercase().next().unwrap_or(c)
+    }
 }
 
 /// How a memo matched: the score and the byte ranges in the text to light up.
@@ -84,7 +97,10 @@ impl Prepared {
         let mut words = Vec::new();
         let mut seen = HashSet::new();
         let mut start = None;
-        for (i, c) in lower_s.char_indices().chain(std::iter::once((lower_s.len(), ' '))) {
+        for (i, c) in lower_s
+            .char_indices()
+            .chain(std::iter::once((lower_s.len(), ' ')))
+        {
             if c.is_alphanumeric() {
                 start.get_or_insert(i);
             } else if let Some(s) = start.take()
@@ -93,7 +109,12 @@ impl Prepared {
                 words.push((s..i, jamo(&lower_s[s..i])));
             }
         }
-        Prepared { aligned, lower: lower_s, cho, words }
+        Prepared {
+            aligned,
+            lower: lower_s,
+            cho,
+            words,
+        }
     }
 }
 
@@ -135,20 +156,31 @@ fn typos_allowed(n: usize) -> usize {
 /// a bare consonant matches any syllable starting with it.
 fn occurrences(p: &Prepared, q: &str) -> Vec<Range<usize>> {
     if !q.chars().any(is_cho) {
-        return p.lower.match_indices(q).map(|(i, m)| i..i + m.len()).collect();
+        return p
+            .lower
+            .match_indices(q)
+            .map(|(i, m)| i..i + m.len())
+            .collect();
     }
     let q_cho: String = q.chars().map(|c| initial(c).unwrap_or(c)).collect();
     p.cho
         .match_indices(&q_cho)
         .map(|(i, m)| i..i + m.len())
-        .filter(|r| q.chars().zip(p.lower[r.clone()].chars()).all(|(qc, tc)| qc == tc || (is_cho(qc) && initial(tc) == Some(qc))))
+        .filter(|r| {
+            q.chars()
+                .zip(p.lower[r.clone()].chars())
+                .all(|(qc, tc)| qc == tc || (is_cho(qc) && initial(tc) == Some(qc)))
+        })
         .collect()
 }
 
 /// Match `query` against a prepared memo. Empty query: None (show every
 /// memo unmarked). Several words must all match, anywhere.
 pub fn find_prepared(p: &Prepared, query: &str) -> Option<Found> {
-    let words: Vec<String> = query.split_whitespace().map(|w| w.chars().map(lower).collect()).collect();
+    let words: Vec<String> = query
+        .split_whitespace()
+        .map(|w| w.chars().map(lower).collect())
+        .collect();
     if words.is_empty() {
         return None;
     }
@@ -177,7 +209,13 @@ pub fn find_prepared(p: &Prepared, query: &str) -> Option<Found> {
             let whole = distance(&qc, w, max, &mut row);
             // Or a part of it as long as the query (a word half typed, a
             // name inside a longer word: 기헌 in 서기현).
-            let start = if w.len() > qc.len() { (0..=w.len() - qc.len()).filter_map(|k| distance(&qc, &w[k..k + qc.len()], max, &mut row)).min() } else { None };
+            let start = if w.len() > qc.len() {
+                (0..=w.len() - qc.len())
+                    .filter_map(|k| distance(&qc, &w[k..k + qc.len()], max, &mut row))
+                    .min()
+            } else {
+                None
+            };
             if let Some(d) = whole.into_iter().chain(start).min()
                 && best.as_ref().is_none_or(|b| d < b.0)
             {
@@ -205,7 +243,10 @@ pub fn find(text: &str, query: &str) -> Option<Found> {
 
 /// The memos that match, best first, then as they were (newest first).
 pub fn rank<'a>(memos: impl Iterator<Item = &'a Prepared>, query: &str) -> Vec<(usize, Found)> {
-    let mut hits: Vec<(usize, Found)> = memos.enumerate().filter_map(|(i, p)| find_prepared(p, query).map(|f| (i, f))).collect();
+    let mut hits: Vec<(usize, Found)> = memos
+        .enumerate()
+        .filter_map(|(i, p)| find_prepared(p, query).map(|f| (i, f)))
+        .collect();
     hits.sort_by(|a, b| b.1.score.cmp(&a.1.score).then(a.0.cmp(&b.0)));
     hits
 }
@@ -215,12 +256,17 @@ mod tests {
     use super::*;
 
     fn marks<'a>(text: &'a str, q: &str) -> Vec<&'a str> {
-        find(text, q).map(|f| f.ranges.into_iter().map(|r| &text[r]).collect()).unwrap_or_default()
+        find(text, q)
+            .map(|f| f.ranges.into_iter().map(|r| &text[r]).collect())
+            .unwrap_or_default()
     }
 
     #[test]
     fn plain_and_case() {
-        assert_eq!(marks("Meeting at Noon, meeting", "MEET"), vec!["Meet", "meet"]);
+        assert_eq!(
+            marks("Meeting at Noon, meeting", "MEET"),
+            vec!["Meet", "meet"]
+        );
         assert_eq!(find("abc", ""), None);
         assert_eq!(find("abc", "xy"), None);
     }
@@ -257,7 +303,10 @@ mod tests {
 
     #[test]
     fn ranking() {
-        let texts: Vec<Prepared> = ["meetng typo", "meeting exact", "nothing"].iter().map(|t| Prepared::new(t)).collect();
+        let texts: Vec<Prepared> = ["meetng typo", "meeting exact", "nothing"]
+            .iter()
+            .map(|t| Prepared::new(t))
+            .collect();
         let r = rank(texts.iter(), "meeting");
         assert_eq!(r.iter().map(|h| h.0).collect::<Vec<_>>(), vec![1, 0]);
     }
@@ -270,8 +319,11 @@ mod tests {
 
     #[test]
     fn thousand_memos_are_instant() {
-        let body = "회의 메모 오늘 할 일 정리하고 내일 보고서를 쓴다. Lorem ipsum dolor sit amet. ".repeat(40);
-        let texts: Vec<Prepared> = (0..1000).map(|i| Prepared::new(&format!("메모 {i}\n{body}"))).collect();
+        let body = "회의 메모 오늘 할 일 정리하고 내일 보고서를 쓴다. Lorem ipsum dolor sit amet. "
+            .repeat(40);
+        let texts: Vec<Prepared> = (0..1000)
+            .map(|i| Prepared::new(&format!("메모 {i}\n{body}")))
+            .collect();
         for q in ["보고서", "ㅂㄱㅅ", "qwertz", "zz"] {
             let t = std::time::Instant::now();
             let _ = rank(texts.iter(), q);

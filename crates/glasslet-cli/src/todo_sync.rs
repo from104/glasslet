@@ -61,34 +61,60 @@ pub fn run(args: &[String], opts: &GlobalOpts) -> CliResult<()> {
                 return Err(CliError::err(c.clone()));
             }
             if r.join {
-                return Err(CliError::err("another Google account: run again with --join-account to join this PC's tasks with it"));
+                return Err(CliError::err(
+                    "another Google account: run again with --join-account to join this PC's tasks with it",
+                ));
             }
             if r.blocked.is_some() {
-                return Err(CliError::err("stopped by a safety check (run again with --allow-deletes to go on)"));
+                return Err(CliError::err(
+                    "stopped by a safety check (run again with --allow-deletes to go on)",
+                ));
             }
             if r.auth {
-                return Err(CliError::err("Google sign-in no longer works; run `glasslet-cli sync google` again"));
+                return Err(CliError::err(
+                    "Google sign-in no longer works; run `glasslet-cli sync google` again",
+                ));
             }
             if !r.ok() {
                 return Err(CliError::err("the sync did not finish (see above)"));
             }
             if let Some(m) = &m {
                 if m.off.is_some() {
-                    return Err(CliError::err("the Google Tasks mirror turned itself off (see above)"));
+                    return Err(CliError::err(
+                        "the Google Tasks mirror turned itself off (see above)",
+                    ));
                 }
                 if m.blocked.is_some() {
-                    return Err(CliError::err("Google Tasks deletes were held back (run again with --allow-deletes to take them)"));
+                    return Err(CliError::err(
+                        "Google Tasks deletes were held back (run again with --allow-deletes to take them)",
+                    ));
                 }
                 if !m.ok() {
-                    return Err(CliError::err("the Google Tasks mirror did not finish (see above)"));
+                    return Err(CliError::err(
+                        "the Google Tasks mirror did not finish (see above)",
+                    ));
                 }
             }
         }
         "status" => {
             no_more(&rest)?;
             let s = service::status(&p);
-            let when = if s.last_ok > 0 { glasslet_shell::time::datetime(s.last_ok) } else { "never".into() };
-            let mut plain = format!("tasks sync: {}{}\nsigned in here: {}\nlast sync: {when}\ndocuments on Drive: {}", if s.on { "on" } else { "off" }, if s.email.is_empty() { String::new() } else { format!(" ({})", s.email) }, if s.signed_in { "yes" } else { "no" }, s.docs);
+            let when = if s.last_ok > 0 {
+                glasslet_shell::time::datetime(s.last_ok)
+            } else {
+                "never".into()
+            };
+            let mut plain = format!(
+                "tasks sync: {}{}\nsigned in here: {}\nlast sync: {when}\ndocuments on Drive: {}",
+                if s.on { "on" } else { "off" },
+                if s.email.is_empty() {
+                    String::new()
+                } else {
+                    format!(" ({})", s.email)
+                },
+                if s.signed_in { "yes" } else { "no" },
+                s.docs
+            );
             if !s.frozen.is_empty() {
                 plain += &format!("\nfrozen: {}", s.frozen.join("; "));
             }
@@ -99,8 +125,20 @@ pub fn run(args: &[String], opts: &GlobalOpts) -> CliResult<()> {
                 plain += &format!("\nlast error: {}", s.last_error);
             }
             let g = gtasks::status(&p);
-            let gwhen = if g.last_ok > 0 { glasslet_shell::time::datetime(g.last_ok) } else { "never".into() };
-            plain += &format!("\nGoogle Tasks mirror: {}{}", if g.on { "on" } else { "off" }, if g.on { format!(" · last {gwhen} · {} tasks paired", g.pairs) } else { String::new() });
+            let gwhen = if g.last_ok > 0 {
+                glasslet_shell::time::datetime(g.last_ok)
+            } else {
+                "never".into()
+            };
+            plain += &format!(
+                "\nGoogle Tasks mirror: {}{}",
+                if g.on { "on" } else { "off" },
+                if g.on {
+                    format!(" · last {gwhen} · {} tasks paired", g.pairs)
+                } else {
+                    String::new()
+                }
+            );
             if let Some(o) = &g.only {
                 plain += &format!(" · lists {}", o.join(", "));
             }
@@ -116,39 +154,83 @@ pub fn run(args: &[String], opts: &GlobalOpts) -> CliResult<()> {
                 plain += &format!("\n  {n}");
             }
             let gjs = json!({"on": g.on, "scope": g.scope, "last_ok": g.last_ok, "last_error": g.last_error, "off_note": g.off_note, "pairs": g.pairs, "lists": g.lists, "only": g.only, "lists_off": g.lists_off, "more": g.more});
-            print_out(opts, &json!({"v": 1, "on": s.on, "email": s.email, "signed_in": s.signed_in, "client_file": s.has_client, "last_ok": s.last_ok, "last_error": s.last_error, "docs": s.docs, "frozen": s.frozen, "aside": s.aside, "gtasks": gjs}), &plain);
+            print_out(
+                opts,
+                &json!({"v": 1, "on": s.on, "email": s.email, "signed_in": s.signed_in, "client_file": s.has_client, "last_ok": s.last_ok, "last_error": s.last_error, "docs": s.docs, "frozen": s.frozen, "aside": s.aside, "gtasks": gjs}),
+                &plain,
+            );
         }
         "on" | "off" => {
             no_more(&rest)?;
             let on = sub == "on";
             service::set_on(&p, on).map_err(CliError::err)?;
-            print_out(opts, &json!({"v": 1, "todo": on}), &format!("tasks sync {}", if on { "on" } else { "off" }));
+            print_out(
+                opts,
+                &json!({"v": 1, "todo": on}),
+                &format!("tasks sync {}", if on { "on" } else { "off" }),
+            );
         }
         "backups" => {
             no_more(&rest)?;
-            let files = glasslet_todo_sync::backup::list(&glasslet_todo_sync::backup::root(&p.state_root));
-            let list: Vec<String> = files.iter().map(|f| f.to_string_lossy().into_owned()).collect();
-            print_out(opts, &json!({"v": 1, "backups": list}), &if list.is_empty() { "no backups".to_string() } else { list.join("\n") });
+            let files =
+                glasslet_todo_sync::backup::list(&glasslet_todo_sync::backup::root(&p.state_root));
+            let list: Vec<String> = files
+                .iter()
+                .map(|f| f.to_string_lossy().into_owned())
+                .collect();
+            print_out(
+                opts,
+                &json!({"v": 1, "backups": list}),
+                &if list.is_empty() {
+                    "no backups".to_string()
+                } else {
+                    list.join("\n")
+                },
+            );
         }
         "tasks" if rest.first().map(String::as_str) == Some("import") => {
             rest.remove(0);
             no_more(&rest)?;
             if !gtasks::status(&p).on {
-                return Err(CliError::err("the Google Tasks mirror is off: glasslet-cli todo sync tasks on"));
+                return Err(CliError::err(
+                    "the Google Tasks mirror is off: glasslet-cli todo sync tasks on",
+                ));
             }
             let (r, m) = service::sync_all(&p, false, false).map_err(CliError::err)?;
-            let Some(m) = m else { return Err(CliError::err(format!("the sync stopped before Google Tasks: {}", service::line(&r)))) };
+            let Some(m) = m else {
+                return Err(CliError::err(format!(
+                    "the sync stopped before Google Tasks: {}",
+                    service::line(&r)
+                )));
+            };
             let mut plain = String::new();
             for (title, joined) in &m.lists_taken {
-                plain += &format!("{title}: {}\n", if *joined { "joined with the Glasslet list of that name" } else { "new Glasslet list" });
+                plain += &format!(
+                    "{title}: {}\n",
+                    if *joined {
+                        "joined with the Glasslet list of that name"
+                    } else {
+                        "new Glasslet list"
+                    }
+                );
             }
             for (from, to) in &m.lists_joined {
                 plain += &format!("{from}: joined into the list {to} (one Google Tasks list)\n");
             }
-            plain += &format!("{} tasks from Google Tasks · {}", m.created_here, gtasks::line(&m));
-            print_out(opts, &json!({"v": 1, "todo": service::json(&r), "gtasks": gtasks::json(&m)}), &plain);
+            plain += &format!(
+                "{} tasks from Google Tasks · {}",
+                m.created_here,
+                gtasks::line(&m)
+            );
+            print_out(
+                opts,
+                &json!({"v": 1, "todo": service::json(&r), "gtasks": gtasks::json(&m)}),
+                &plain,
+            );
             if !m.ok() {
-                return Err(CliError::err("the Google Tasks mirror did not finish (see above)"));
+                return Err(CliError::err(
+                    "the Google Tasks mirror did not finish (see above)",
+                ));
             }
         }
         "tasks" => {
@@ -159,7 +241,11 @@ pub fn run(args: &[String], opts: &GlobalOpts) -> CliResult<()> {
             let on = match rest.first().map(String::as_str) {
                 Some("on") => true,
                 Some("off") => false,
-                _ => return Err(CliError::usage("glasslet-cli todo sync tasks on [--list ID]... | off | import")),
+                _ => {
+                    return Err(CliError::usage(
+                        "glasslet-cli todo sync tasks on [--list ID]... | off | import",
+                    ));
+                }
             };
             rest.remove(0);
             while let Some(l) = take_opt(&mut rest, "--list")? {
@@ -170,16 +256,22 @@ pub fn run(args: &[String], opts: &GlobalOpts) -> CliResult<()> {
                 return Err(CliError::usage("--list goes with `on`"));
             }
             if on && !glasslet_drive::Config::load(&p).google {
-                return Err(CliError::err("Google sync is off on this PC; sign in first: glasslet-cli sync google"));
+                return Err(CliError::err(
+                    "Google sync is off on this PC; sign in first: glasslet-cli sync google",
+                ));
             }
             if on && !gtasks::has_scope(&p) {
                 let open = |url: &str| {
-                    eprintln!("Opening Google sign-in in your browser to add Google Tasks access…\n(if it does not open: {url})");
+                    eprintln!(
+                        "Opening Google sign-in in your browser to add Google Tasks access…\n(if it does not open: {url})"
+                    );
                     glasslet_shell::open_url(url);
                 };
                 gtasks::sign_in(&p, &open).map_err(CliError::err)?;
                 if !gtasks::has_scope(&p) {
-                    return Err(CliError::err("Google did not grant Tasks access; the mirror stays off"));
+                    return Err(CliError::err(
+                        "Google did not grant Tasks access; the mirror stays off",
+                    ));
                 }
             }
             gtasks::set_on(&p, on, &only).map_err(CliError::err)?;

@@ -24,19 +24,31 @@ fn table() -> &'static HashMap<&'static str, &'static str> {
 
 /// "ko" or "en" ("" = the system's). Returns the language in use.
 pub fn set_lang(code: &str) -> &'static str {
-    let code = if code.is_empty() { glasslet_memo_core::i18n::system_lang() } else { code };
+    let code = if code.is_empty() {
+        glasslet_memo_core::i18n::system_lang()
+    } else {
+        code
+    };
     let ko = code.starts_with("ko");
     KO.store(ko, Ordering::Relaxed);
     if ko { "ko" } else { "en" }
 }
 
 pub fn lang() -> &'static str {
-    if KO.load(Ordering::Relaxed) { "ko" } else { "en" }
+    if KO.load(Ordering::Relaxed) {
+        "ko"
+    } else {
+        "en"
+    }
 }
 
 /// Translate (English in, the current language out).
 pub fn t(en: &str) -> &str {
-    if KO.load(Ordering::Relaxed) { table().get(en).copied().unwrap_or(en) } else { en }
+    if KO.load(Ordering::Relaxed) {
+        table().get(en).copied().unwrap_or(en)
+    } else {
+        en
+    }
 }
 
 /// Translate, then fill each `{}` in order.

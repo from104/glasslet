@@ -36,7 +36,11 @@ impl Report {
 
     /// Notes a server error (`what: e`).
     fn remote_error(&mut self, what: &str, e: &RemoteError) {
-        self.errors.push(if what.is_empty() { e.to_string() } else { format!("{what}: {e}") });
+        self.errors.push(if what.is_empty() {
+            e.to_string()
+        } else {
+            format!("{what}: {e}")
+        });
         self.offline += usize::from(e.is_offline());
     }
 
@@ -48,7 +52,11 @@ impl Report {
 
 /// Links every remote calendar not linked yet to a new local calendar
 /// (named as on the server, the nearest tint to its colour).
-pub fn link_calendars(store: &mut Store, acc: &mut Account, remote: &mut dyn Remote) -> Result<usize, RemoteError> {
+pub fn link_calendars(
+    store: &mut Store,
+    acc: &mut Account,
+    remote: &mut dyn Remote,
+) -> Result<usize, RemoteError> {
     let cals = remote.calendars()?;
     let mut n = 0;
     for c in cals {
@@ -56,8 +64,15 @@ pub fn link_calendars(store: &mut Store, acc: &mut Account, remote: &mut dyn Rem
             continue;
         }
         let tint = c.color.as_deref().map(tint_of_color).unwrap_or("ocean");
-        let local = store.cal_add(&c.name, tint).map_err(|e| RemoteError::Other(e.to_string()))?;
-        acc.calendars.push(Link { remote: c.id, local, name: c.name, read_only: c.read_only });
+        let local = store
+            .cal_add(&c.name, tint)
+            .map_err(|e| RemoteError::Other(e.to_string()))?;
+        acc.calendars.push(Link {
+            remote: c.id,
+            local,
+            name: c.name,
+            read_only: c.read_only,
+        });
         n += 1;
     }
     Ok(n)
@@ -70,13 +85,22 @@ fn same_text(a: &str, b: &str) -> bool {
 
 /// The event's text when it is in this calendar.
 fn text_in(store: &Store, uid: &str, cal: &str) -> Option<String> {
-    store.items.iter().any(|i| i.event.uid == uid && i.cal == cal).then(|| store.text_of(uid)).flatten()
+    store
+        .items
+        .iter()
+        .any(|i| i.event.uid == uid && i.cal == cal)
+        .then(|| store.text_of(uid))
+        .flatten()
 }
 
 /// The same UID lives in another local calendar (the same remote calendar
 /// linked twice, or a copy): this one leaves it alone.
 fn elsewhere(store: &Store, uid: &str, cal: &str) -> bool {
-    store.items.iter().chain(store.trash.iter()).any(|i| i.event.uid == uid && i.cal != cal)
+    store
+        .items
+        .iter()
+        .chain(store.trash.iter())
+        .any(|i| i.event.uid == uid && i.cal != cal)
 }
 
 /// The server's text with its UID changed to ours (a server that gave the
@@ -86,7 +110,15 @@ fn with_uid(ics: &str, from: &str, to: &str) -> String {
         .map(|l| {
             let bare = l.trim_end_matches(['\r', '\n']);
             match bare.split_once(':') {
-                Some((name, v)) if name.split(';').next().is_some_and(|n| n.eq_ignore_ascii_case("UID")) && v.trim() == from => format!("{name}:{to}{}", &l[bare.len()..]),
+                Some((name, v))
+                    if name
+                        .split(';')
+                        .next()
+                        .is_some_and(|n| n.eq_ignore_ascii_case("UID"))
+                        && v.trim() == from =>
+                {
+                    format!("{name}:{to}{}", &l[bare.len()..])
+                }
                 _ => l.to_string(),
             }
         })
@@ -99,7 +131,13 @@ fn same_etag(s: &crate::account::ItemState, etag: &str) -> bool {
 }
 
 /// Syncs one linked calendar.
-pub fn sync_calendar(store: &mut Store, remote: &mut dyn Remote, link: &Link, cs: &mut CalState, now: i64) -> Report {
+pub fn sync_calendar(
+    store: &mut Store,
+    remote: &mut dyn Remote,
+    link: &Link,
+    cs: &mut CalState,
+    now: i64,
+) -> Report {
     let mut rep = Report::default();
     let changes = match remote.changes(&link.remote, cs.token.as_deref()) {
         Err(RemoteError::TokenExpired) => {
@@ -125,12 +163,20 @@ pub fn sync_calendar(store: &mut Store, remote: &mut dyn Remote, link: &Link, cs
         }
         listed.insert(item.href.clone());
         // Our UID for this href, when the server named the event its own way.
-        if let Some(ours) = cs.items.iter().find(|(u, s)| s.href == item.href && **u != item.uid).map(|(u, _)| u.clone()) {
+        if let Some(ours) = cs
+            .items
+            .iter()
+            .find(|(u, s)| s.href == item.href && **u != item.uid)
+            .map(|(u, _)| u.clone())
+        {
             item.ics = with_uid(&item.ics, &item.uid, &ours);
             item.uid = ours;
         }
         if elsewhere(store, &item.uid, &link.local) {
-            rep.errors.push(format!("{}: already in another calendar here; not synced", item.uid));
+            rep.errors.push(format!(
+                "{}: already in another calendar here; not synced",
+                item.uid
+            ));
             continue;
         }
         let local = text_in(store, &item.uid, &link.local);
@@ -140,12 +186,16 @@ pub fn sync_calendar(store: &mut Store, remote: &mut dyn Remote, link: &Link, cs
             (Some(_), Some(s)) if same_etag(s, &item.etag) => continue,
             (Some(text), _) if same_text(text, &item.ics) => Ok(false),
             // Unchanged here: theirs.
-            (Some(text), Some(s)) if hash(text) == s.hash => store.write_raw(&link.local, &item.ics, now).map(|_| true),
+            (Some(text), Some(s)) if hash(text) == s.hash => {
+                store.write_raw(&link.local, &item.ics, now).map(|_| true)
+            }
             // Both changed (or never agreed): theirs in place, ours kept beside it.
-            (Some(text), _) => store.replace_keeping(&link.local, &item.ics, text, now).map(|_| {
-                rep.conflicts += 1;
-                true
-            }),
+            (Some(text), _) => store
+                .replace_keeping(&link.local, &item.ics, text, now)
+                .map(|_| {
+                    rep.conflicts += 1;
+                    true
+                }),
             // Deleted here, unchanged there: the deletion is sent below.
             (None, Some(s)) if same_etag(s, &item.etag) => continue,
             // New there, or changed there after a deletion here: theirs comes back.
@@ -156,8 +206,22 @@ pub fn sync_calendar(store: &mut Store, remote: &mut dyn Remote, link: &Link, cs
                 if wrote {
                     rep.pulled += 1;
                 }
-                let h = if wrote { hash(&item.ics) } else { local.as_deref().map(hash).unwrap_or_else(|| hash(&item.ics)) };
-                cs.items.insert(item.uid.clone(), crate::account::ItemState { href: item.href.clone(), etag: item.etag.clone(), hash: h });
+                let h = if wrote {
+                    hash(&item.ics)
+                } else {
+                    local
+                        .as_deref()
+                        .map(hash)
+                        .unwrap_or_else(|| hash(&item.ics))
+                };
+                cs.items.insert(
+                    item.uid.clone(),
+                    crate::account::ItemState {
+                        href: item.href.clone(),
+                        etag: item.etag.clone(),
+                        hash: h,
+                    },
+                );
             }
             Err(e) => {
                 rep.errors.push(format!("{}: {e}", item.uid));
@@ -167,28 +231,42 @@ pub fn sync_calendar(store: &mut Store, remote: &mut dyn Remote, link: &Link, cs
     }
     // ---- gone on the server
     let gone: Vec<String> = if changes.full {
-        cs.items.iter().filter(|(_, s)| !listed.contains(&s.href)).map(|(u, _)| u.clone()).collect()
+        cs.items
+            .iter()
+            .filter(|(_, s)| !listed.contains(&s.href))
+            .map(|(u, _)| u.clone())
+            .collect()
     } else {
-        cs.items.iter().filter(|(_, s)| changes.deleted.contains(&s.href)).map(|(u, _)| u.clone()).collect()
+        cs.items
+            .iter()
+            .filter(|(_, s)| changes.deleted.contains(&s.href))
+            .map(|(u, _)| u.clone())
+            .collect()
     };
     for uid in gone {
         let st = cs.items.remove(&uid).unwrap_or_default();
         if let Some(text) = text_in(store, &uid, &link.local)
-            && hash(&text) == st.hash {
-                match store.remove(&uid, Scope::All, now) {
-                    Ok(()) => rep.removed_here += 1,
-                    Err(e) => {
-                        rep.errors.push(format!("{uid}: {e}"));
-                        cs.items.insert(uid, st);
-                        again = true;
-                    }
+            && hash(&text) == st.hash
+        {
+            match store.remove(&uid, Scope::All, now) {
+                Ok(()) => rep.removed_here += 1,
+                Err(e) => {
+                    rep.errors.push(format!("{uid}: {e}"));
+                    cs.items.insert(uid, st);
+                    again = true;
                 }
             }
-            // Changed here meanwhile: kept, and sent again as new below.
+        }
+        // Changed here meanwhile: kept, and sent again as new below.
     }
     // ---- local changes
     if !link.read_only {
-        let local: Vec<(String, String)> = store.items.iter().filter(|i| i.cal == link.local && !i.shared_file).filter_map(|i| Some((i.event.uid.clone(), store.text_of(&i.event.uid)?))).collect();
+        let local: Vec<(String, String)> = store
+            .items
+            .iter()
+            .filter(|i| i.cal == link.local && !i.shared_file)
+            .filter_map(|i| Some((i.event.uid.clone(), store.text_of(&i.event.uid)?)))
+            .collect();
         let here: BTreeSet<String> = local.iter().map(|(u, _)| u.clone()).collect();
         for (uid, text) in local {
             let h = hash(&text);
@@ -202,13 +280,22 @@ pub fn sync_calendar(store: &mut Store, remote: &mut dyn Remote, link: &Link, cs
             };
             match r {
                 Ok((href, etag)) => {
-                    cs.items.insert(uid, crate::account::ItemState { href, etag, hash: h });
+                    cs.items.insert(
+                        uid,
+                        crate::account::ItemState {
+                            href,
+                            etag,
+                            hash: h,
+                        },
+                    );
                     rep.pushed += 1;
                 }
                 Err(RemoteError::Conflict) => {
                     // Changed there meanwhile: the next sync lists all and keeps both.
                     again = true;
-                    rep.errors.push(format!("{uid}: changed on the server meanwhile; synced again next time"));
+                    rep.errors.push(format!(
+                        "{uid}: changed on the server meanwhile; synced again next time"
+                    ));
                 }
                 Err(e) => {
                     again = true;
@@ -219,10 +306,22 @@ pub fn sync_calendar(store: &mut Store, remote: &mut dyn Remote, link: &Link, cs
         // Deleted here (in the trash, or moved to another calendar): deleted
         // there. Never for an event this store could not show: a duplicate
         // UID (a conflict) or a calendar with unreadable files.
-        let unsure = |uid: &str| store.conflicts.iter().any(|c| c.uid == uid) || store.items.iter().any(|i| i.event.uid == uid && i.cal == link.local);
+        let unsure = |uid: &str| {
+            store.conflicts.iter().any(|c| c.uid == uid)
+                || store
+                    .items
+                    .iter()
+                    .any(|i| i.event.uid == uid && i.cal == link.local)
+        };
         let cal_dir = store.cal(&link.local).map(|c| c.dir.clone());
-        let unreadable = cal_dir.is_some_and(|d| store.problems.iter().any(|(f, _)| f.starts_with(&d)));
-        let gone_here: Vec<String> = cs.items.keys().filter(|u| !here.contains(*u)).cloned().collect();
+        let unreadable =
+            cal_dir.is_some_and(|d| store.problems.iter().any(|(f, _)| f.starts_with(&d)));
+        let gone_here: Vec<String> = cs
+            .items
+            .keys()
+            .filter(|u| !here.contains(*u))
+            .cloned()
+            .collect();
         for uid in gone_here {
             if unreadable || unsure(&uid) {
                 continue;
@@ -237,7 +336,8 @@ pub fn sync_calendar(store: &mut Store, remote: &mut dyn Remote, link: &Link, cs
                     // Changed there: it comes back here on the next full listing.
                     again = true;
                     cs.items.remove(&uid);
-                    rep.errors.push(format!("{uid}: changed on the server meanwhile; kept"));
+                    rep.errors
+                        .push(format!("{uid}: changed on the server meanwhile; kept"));
                 }
                 Err(e) => {
                     again = true;
@@ -247,13 +347,23 @@ pub fn sync_calendar(store: &mut Store, remote: &mut dyn Remote, link: &Link, cs
         }
     }
     // The token moves on only when everything in this round is settled.
-    cs.token = if again { None } else { changes.token.or(cs.token.take()) };
+    cs.token = if again {
+        None
+    } else {
+        changes.token.or(cs.token.take())
+    };
     rep
 }
 
 /// Syncs every linked calendar of an account (new remote calendars are
 /// linked first).
-pub fn sync_account(store: &mut Store, acc: &mut Account, remote: &mut dyn Remote, state: &mut State, now: i64) -> Report {
+pub fn sync_account(
+    store: &mut Store,
+    acc: &mut Account,
+    remote: &mut dyn Remote,
+    state: &mut State,
+    now: i64,
+) -> Report {
     let mut rep = Report::default();
     match link_calendars(store, acc, remote) {
         Ok(n) => rep.new_calendars = n,
@@ -312,7 +422,8 @@ mod tests {
         }
         fn server_put(&mut self, href: &str, ics: &str) {
             let n = self.bump();
-            self.items.insert(href.into(), (format!("\"{n}\""), ics.into()));
+            self.items
+                .insert(href.into(), (format!("\"{n}\""), ics.into()));
             self.changed.insert(href.into(), n);
         }
         fn server_delete(&mut self, href: &str) {
@@ -323,33 +434,76 @@ mod tests {
     }
 
     fn uid_of(ics: &str) -> String {
-        ics.lines().find_map(|l| l.trim_end_matches('\r').strip_prefix("UID:")).unwrap_or("").to_string()
+        ics.lines()
+            .find_map(|l| l.trim_end_matches('\r').strip_prefix("UID:"))
+            .unwrap_or("")
+            .to_string()
     }
 
     impl Remote for Fake {
         fn calendars(&mut self) -> Result<Vec<RemoteCal>, RemoteError> {
-            Ok(vec![RemoteCal { id: "cal".into(), name: "Work".into(), color: Some("#3c8ce0".into()), read_only: false }])
+            Ok(vec![RemoteCal {
+                id: "cal".into(),
+                name: "Work".into(),
+                color: Some("#3c8ce0".into()),
+                read_only: false,
+            }])
         }
         fn changes(&mut self, _cal: &str, token: Option<&str>) -> Result<Changes, RemoteError> {
             let tok = self.n;
             let _ = &self.since;
             match token.and_then(|t| t.parse::<u32>().ok()) {
                 None => Ok(Changes {
-                    items: self.items.iter().map(|(h, (e, i))| RemoteItem { href: h.clone(), etag: e.clone(), uid: uid_of(i), ics: i.clone() }).collect(),
+                    items: self
+                        .items
+                        .iter()
+                        .map(|(h, (e, i))| RemoteItem {
+                            href: h.clone(),
+                            etag: e.clone(),
+                            uid: uid_of(i),
+                            ics: i.clone(),
+                        })
+                        .collect(),
                     deleted: vec![],
                     token: Some(tok.to_string()),
                     full: true,
                 }),
                 Some(t) => Ok(Changes {
-                    items: self.changed.iter().filter(|(_, n)| **n > t).filter_map(|(h, _)| self.items.get(h).map(|(e, i)| RemoteItem { href: h.clone(), etag: e.clone(), uid: uid_of(i), ics: i.clone() })).collect(),
-                    deleted: self.deleted.iter().filter(|(_, n)| **n > t).map(|(h, _)| h.clone()).collect(),
+                    items: self
+                        .changed
+                        .iter()
+                        .filter(|(_, n)| **n > t)
+                        .filter_map(|(h, _)| {
+                            self.items.get(h).map(|(e, i)| RemoteItem {
+                                href: h.clone(),
+                                etag: e.clone(),
+                                uid: uid_of(i),
+                                ics: i.clone(),
+                            })
+                        })
+                        .collect(),
+                    deleted: self
+                        .deleted
+                        .iter()
+                        .filter(|(_, n)| **n > t)
+                        .map(|(h, _)| h.clone())
+                        .collect(),
                     token: Some(tok.to_string()),
                     full: false,
                 }),
             }
         }
-        fn put(&mut self, _cal: &str, href: Option<&str>, etag: Option<&str>, uid: &str, ics: &str) -> Result<(String, String), RemoteError> {
-            let href = href.map(str::to_string).unwrap_or_else(|| format!("/cal/{uid}.ics"));
+        fn put(
+            &mut self,
+            _cal: &str,
+            href: Option<&str>,
+            etag: Option<&str>,
+            uid: &str,
+            ics: &str,
+        ) -> Result<(String, String), RemoteError> {
+            let href = href
+                .map(str::to_string)
+                .unwrap_or_else(|| format!("/cal/{uid}.ics"));
             if let (Some(e), Some((cur, _))) = (etag, self.items.get(&href))
                 && e != cur
             {
@@ -359,7 +513,12 @@ mod tests {
             self.server_put(&href, ics);
             Ok((href.clone(), self.items[&href].0.clone()))
         }
-        fn delete(&mut self, _cal: &str, href: &str, _etag: Option<&str>) -> Result<(), RemoteError> {
+        fn delete(
+            &mut self,
+            _cal: &str,
+            href: &str,
+            _etag: Option<&str>,
+        ) -> Result<(), RemoteError> {
             self.log.push(format!("delete {href}"));
             self.server_delete(href);
             Ok(())
@@ -367,14 +526,28 @@ mod tests {
     }
 
     fn ics(uid: &str, title: &str) -> String {
-        format!("BEGIN:VCALENDAR\r\nVERSION:2.0\r\nBEGIN:VEVENT\r\nUID:{uid}\r\nSUMMARY:{title}\r\nDTSTART;VALUE=DATE:20261210\r\nDTEND;VALUE=DATE:20261211\r\nX-SERVER-ONLY:keep me\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n")
+        format!(
+            "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nBEGIN:VEVENT\r\nUID:{uid}\r\nSUMMARY:{title}\r\nDTSTART;VALUE=DATE:20261210\r\nDTEND;VALUE=DATE:20261211\r\nX-SERVER-ONLY:keep me\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+        )
     }
 
     #[test]
     fn both_ways_and_conflicts() {
-        let base = std::env::temp_dir().join(format!("glasslet-sync-{}", glasslet_shell::id::new()));
+        let base =
+            std::env::temp_dir().join(format!("glasslet-sync-{}", glasslet_shell::id::new()));
         let mut store = Store::load(Roots::under(&base));
-        let mut acc = Account { id: "a".into(), kind: crate::account::Kind::CalDav, name: "t".into(), url: String::new(), user: String::new(), calendars: vec![], on: true, ignored: vec![], email: String::new(), suite: String::new() };
+        let mut acc = Account {
+            id: "a".into(),
+            kind: crate::account::Kind::CalDav,
+            name: "t".into(),
+            url: String::new(),
+            user: String::new(),
+            calendars: vec![],
+            on: true,
+            ignored: vec![],
+            email: String::new(),
+            suite: String::new(),
+        };
         let mut state = State::default();
         let mut srv = Fake::default();
         srv.server_put("/cal/s1.ics", &ics("s1", "From server"));
@@ -385,8 +558,30 @@ mod tests {
         assert_eq!(store.cal(&acc.calendars[0].local).unwrap().tint, "ocean");
         // 2. A local event goes up; a local edit goes up with the server's etag.
         let local = acc.calendars[0].local.clone();
-        let uid = store.create(&local, glasslet_day_core::Event::new("", "Mine", glasslet_day_core::Moment::Day(glasslet_cal_core::Date { y: 2026, m: 12, d: 11 }), glasslet_day_core::Moment::Day(glasslet_cal_core::Date { y: 2026, m: 12, d: 12 }), glasslet_day_core::Zone::Floating), 0).unwrap();
-        store.modify("s1", 0, |e| e.title = "Edited here".into()).unwrap();
+        let uid = store
+            .create(
+                &local,
+                glasslet_day_core::Event::new(
+                    "",
+                    "Mine",
+                    glasslet_day_core::Moment::Day(glasslet_cal_core::Date {
+                        y: 2026,
+                        m: 12,
+                        d: 11,
+                    }),
+                    glasslet_day_core::Moment::Day(glasslet_cal_core::Date {
+                        y: 2026,
+                        m: 12,
+                        d: 12,
+                    }),
+                    glasslet_day_core::Zone::Floating,
+                ),
+                0,
+            )
+            .unwrap();
+        store
+            .modify("s1", 0, |e| e.title = "Edited here".into())
+            .unwrap();
         let r = sync_account(&mut store, &mut acc, &mut srv, &mut state, 0);
         assert_eq!((r.pushed, r.errors.len()), (2, 0));
         assert!(srv.items["/cal/s1.ics"].1.contains("Edited here"));
@@ -399,11 +594,16 @@ mod tests {
         assert!(srv.log.is_empty());
         // 4. Both sides change one event: the server's in place, ours kept as a conflict copy.
         srv.server_put("/cal/s1.ics", &ics("s1", "Server again"));
-        store.modify("s1", 0, |e| e.title = "Here again".into()).unwrap();
+        store
+            .modify("s1", 0, |e| e.title = "Here again".into())
+            .unwrap();
         let r = sync_account(&mut store, &mut acc, &mut srv, &mut state, 0);
         assert_eq!(r.conflicts, 1);
         assert!(store.conflicts.iter().any(|c| c.uid == "s1"));
-        assert!(store.text_of("s1").unwrap().contains("Server again"), "the server's copy is the one shown");
+        assert!(
+            store.text_of("s1").unwrap().contains("Server again"),
+            "the server's copy is the one shown"
+        );
         // ... and the next sync sends nothing back.
         srv.log.clear();
         let r = sync_account(&mut store, &mut acc, &mut srv, &mut state, 0);
@@ -421,9 +621,21 @@ mod tests {
     /// the first one's events alone and never deletes them there.
     #[test]
     fn linked_twice_deletes_nothing() {
-        let base = std::env::temp_dir().join(format!("glasslet-sync-{}", glasslet_shell::id::new()));
+        let base =
+            std::env::temp_dir().join(format!("glasslet-sync-{}", glasslet_shell::id::new()));
         let mut store = Store::load(Roots::under(&base));
-        let mk = |id: &str| Account { id: id.into(), kind: crate::account::Kind::CalDav, name: id.into(), url: String::new(), user: String::new(), calendars: vec![], on: true, ignored: vec![], email: String::new(), suite: String::new() };
+        let mk = |id: &str| Account {
+            id: id.into(),
+            kind: crate::account::Kind::CalDav,
+            name: id.into(),
+            url: String::new(),
+            user: String::new(),
+            calendars: vec![],
+            on: true,
+            ignored: vec![],
+            email: String::new(),
+            suite: String::new(),
+        };
         let (mut a1, mut a2) = (mk("a1"), mk("a2"));
         let (mut s1, mut s2) = (State::default(), State::default());
         let mut srv = Fake::default();
@@ -432,7 +644,11 @@ mod tests {
         let r = sync_account(&mut store, &mut a2, &mut srv, &mut s2, 0);
         assert_eq!(r.errors.len(), 1);
         sync_account(&mut store, &mut a2, &mut srv, &mut s2, 0);
-        assert!(!srv.log.iter().any(|l| l.starts_with("delete")), "{:?}", srv.log);
+        assert!(
+            !srv.log.iter().any(|l| l.starts_with("delete")),
+            "{:?}",
+            srv.log
+        );
         assert!(srv.items.contains_key("/cal/s1.ics"));
         // A calendar removed here is not made again, and nothing goes from the server.
         let local = a2.calendars[0].local.clone();

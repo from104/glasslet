@@ -8,12 +8,14 @@ pub mod desktop;
 pub mod drag;
 #[cfg(feature = "window")]
 pub mod fonts;
-#[cfg(feature = "window")]
-pub mod look;
 pub mod fullscreen;
 pub mod id;
 pub mod instance;
 pub mod logfile;
+#[cfg(feature = "window")]
+pub mod look;
+#[cfg(feature = "window")]
+pub mod native;
 pub mod paths;
 pub mod reminders;
 pub mod secrets;
@@ -25,8 +27,6 @@ pub mod tint;
 pub mod update;
 #[cfg(feature = "window")]
 pub mod window;
-#[cfg(feature = "window")]
-pub mod native;
 
 /// Open a web page in the system browser (or a folder in the file manager).
 ///
@@ -39,16 +39,31 @@ pub fn open_url(url: &str) {
     {
         use windows_sys::Win32::UI::Shell::ShellExecuteW;
         use windows_sys::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
-        let wide = |s: &str| s.encode_utf16().chain(std::iter::once(0)).collect::<Vec<u16>>();
+        let wide = |s: &str| {
+            s.encode_utf16()
+                .chain(std::iter::once(0))
+                .collect::<Vec<u16>>()
+        };
         let (verb, target) = (wide("open"), wide(url));
         // SAFETY: both strings are NUL-terminated UTF-16 that outlive the call.
         unsafe {
-            ShellExecuteW(std::ptr::null_mut(), verb.as_ptr(), target.as_ptr(), std::ptr::null(), std::ptr::null(), SW_SHOWNORMAL);
+            ShellExecuteW(
+                std::ptr::null_mut(),
+                verb.as_ptr(),
+                target.as_ptr(),
+                std::ptr::null(),
+                std::ptr::null(),
+                SW_SHOWNORMAL,
+            );
         }
     }
     #[cfg(not(windows))]
     {
-        let cmd = if cfg!(target_os = "macos") { "open" } else { "xdg-open" };
+        let cmd = if cfg!(target_os = "macos") {
+            "open"
+        } else {
+            "xdg-open"
+        };
         let _ = std::process::Command::new(cmd).arg(url).spawn();
     }
 }
@@ -89,12 +104,19 @@ pub fn choose_display_server() {
 }
 
 fn out(cmd: &str, args: &[&str]) -> Option<String> {
-    std::process::Command::new(cmd).args(args).output().ok().map(|o| String::from_utf8_lossy(&o.stdout).into_owned())
+    std::process::Command::new(cmd)
+        .args(args)
+        .output()
+        .ok()
+        .map(|o| String::from_utf8_lossy(&o.stdout).into_owned())
 }
 
 /// The X server's Xft.dpi (96 is scale 1).
 fn xft_dpi() -> Option<f64> {
-    out("xrdb", &["-query"])?.lines().find_map(|l| l.strip_prefix("Xft.dpi:").map(|v| v.trim().parse().ok())).flatten()
+    out("xrdb", &["-query"])?
+        .lines()
+        .find_map(|l| l.strip_prefix("Xft.dpi:").map(|v| v.trim().parse().ok()))
+        .flatten()
 }
 
 /// GNOME's text scaling factor (1 elsewhere). Inside a Flatpak, gsettings
@@ -104,13 +126,26 @@ fn text_scale() -> f64 {
     let v = if std::path::Path::new("/.flatpak-info").exists() {
         out(
             "gdbus",
-            &["call", "--session", "--dest", "org.freedesktop.portal.Desktop", "--object-path", "/org/freedesktop/portal/desktop", "--method", "org.freedesktop.portal.Settings.ReadOne", key[0], key[1]],
+            &[
+                "call",
+                "--session",
+                "--dest",
+                "org.freedesktop.portal.Desktop",
+                "--object-path",
+                "/org/freedesktop/portal/desktop",
+                "--method",
+                "org.freedesktop.portal.Settings.ReadOne",
+                key[0],
+                key[1],
+            ],
         )
         .map(|o| portal_value(&o).to_string())
     } else {
         out("gsettings", &["get", key[0], key[1]])
     };
-    v.and_then(|v| v.trim().parse().ok()).filter(|t: &f64| *t > 0.0).unwrap_or(1.0)
+    v.and_then(|v| v.trim().parse().ok())
+        .filter(|t: &f64| *t > 0.0)
+        .unwrap_or(1.0)
 }
 
 /// The value in gdbus's print of a portal `ReadOne` reply: `(<1.25>,)`.
@@ -132,7 +167,6 @@ pub fn xwayland_scale() -> Option<f64> {
     let scale = dpi / 96.0 / text_scale();
     (scale >= 0.5).then(|| (scale * 100.0).round() / 100.0)
 }
-
 
 #[cfg(test)]
 mod tests {

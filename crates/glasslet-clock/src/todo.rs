@@ -30,7 +30,11 @@ pub fn roots() -> Option<Roots> {
 pub fn sync(roots: &Roots, now: i64, acks: bool) -> io::Result<bool> {
     // The reminders are written even when the acks could not be applied
     // (a list from a newer Glasslet, a busy lock); the error still comes back.
-    let applied = if acks { store(roots).apply_acks(now).map(|_| ()) } else { Ok(()) };
+    let applied = if acks {
+        store(roots).apply_acks(now).map(|_| ())
+    } else {
+        Ok(())
+    };
     let changed = glasslet_todo_core::reminders::sync(roots, now)?;
     applied.map_err(|e| io::Error::other(e.to_string()))?;
     Ok(changed)
@@ -39,7 +43,12 @@ pub fn sync(roots: &Roots, now: i64, acks: bool) -> io::Result<bool> {
 /// "완료" on a Todo reminder or a focus timer: finishes `open_id`
 /// (`<id>[@<occurrence>]`) when that occurrence is still open, and records
 /// `ack_key` (a Todo reminder's ack; none for a timer) in the same write.
-pub fn done(roots: &Roots, open_id: &str, ack_key: Option<&str>, now: i64) -> Result<bool, WriteError> {
+pub fn done(
+    roots: &Roots,
+    open_id: &str,
+    ack_key: Option<&str>,
+    now: i64,
+) -> Result<bool, WriteError> {
     store(roots).done_from_clock(open_id, ack_key, now)
 }
 
@@ -77,7 +86,8 @@ mod tests {
     }
 
     fn setup(name: &str) -> (Tmp, Roots, String, i64) {
-        let p = std::env::temp_dir().join(format!("glasslet-clock-todo-{name}-{}", std::process::id()));
+        let p =
+            std::env::temp_dir().join(format!("glasslet-clock-todo-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&p);
         let roots = Roots::under(&p);
         let now = glasslet_shell::time::now_ms();
@@ -92,7 +102,11 @@ mod tests {
     }
 
     fn reminder_ids(roots: &Roots) -> Vec<String> {
-        reminders::read(&roots.reminders, "todo").unwrap_or_default().into_iter().map(|i| i.id).collect()
+        reminders::read(&roots.reminders, "todo")
+            .unwrap_or_default()
+            .into_iter()
+            .map(|i| i.id)
+            .collect()
     }
 
     #[test]
@@ -116,7 +130,12 @@ mod tests {
     fn a_timer_done_on_a_busy_lock_is_tried_again() {
         let (_t, roots, id, now) = setup("retry");
         let occ = format!("{id}@2030-01-10T15:00");
-        let lock = glasslet_shell::paths::DirLock::try_acquire_for(&roots.state, Duration::from_millis(100)).unwrap().unwrap();
+        let lock = glasslet_shell::paths::DirLock::try_acquire_for(
+            &roots.state,
+            Duration::from_millis(100),
+        )
+        .unwrap()
+        .unwrap();
         let t0 = std::time::Instant::now();
         assert_eq!(done(&roots, &occ, None, now), Err(WriteError::Busy));
         assert!(t0.elapsed() < Duration::from_millis(1500), "the short wait");
@@ -129,7 +148,12 @@ mod tests {
         assert!(Store::load(roots.clone()).get(&id).unwrap().done);
         // Past ten minutes a busy one is given up.
         let mut old = vec![(occ, now)];
-        let _lock = glasslet_shell::paths::DirLock::try_acquire_for(&roots.state, Duration::from_millis(100)).unwrap().unwrap();
+        let _lock = glasslet_shell::paths::DirLock::try_acquire_for(
+            &roots.state,
+            Duration::from_millis(100),
+        )
+        .unwrap()
+        .unwrap();
         assert!(!retry(&roots, &mut old, now + RETRY_MS + 1));
         assert!(old.is_empty());
     }
@@ -141,7 +165,17 @@ mod tests {
         let key = reminders::ack_key("todo", &format!("{occ}#-10m"), "2030-01-10T14:50:00+09:00");
         // Clock's device id and acks, as Clock keeps them (<state>/clock).
         let dev = reminders::device_id(&t.0.join("state/clock"));
-        reminders::save_acks(&roots.reminders, &dev, &[Ack { key: key.clone(), state: "done".into(), when: now, until: None }]).unwrap();
+        reminders::save_acks(
+            &roots.reminders,
+            &dev,
+            &[Ack {
+                key: key.clone(),
+                state: "done".into(),
+                when: now,
+                until: None,
+            }],
+        )
+        .unwrap();
         sync(&roots, now, true).unwrap();
         assert!(Store::load(roots.clone()).get(&id).unwrap().done);
         assert!(glasslet_todo_core::acks::recorded(&roots).contains_key(&key));

@@ -3,8 +3,8 @@
 //! apps' reminders with their acks.
 
 use crate::*;
-use slint::Model;
 use glasslet_clock_core::{fmt, i18n::tf};
+use slint::Model;
 
 /// Ten minutes without an answer: it stops by itself.
 const RING_FOR: Duration = Duration::from_secs(600);
@@ -61,7 +61,17 @@ fn add(app: &Shared, r: Ringing) {
         }
         // One sound for all: the newest's.
         let (dir, vol) = (a.paths.state.clone(), a.settings.volume);
-        let sound = a.ringing.last().map(|x| if x.sound.is_empty() { a.settings.sound.clone() } else { x.sound.clone() }).unwrap_or_default();
+        let sound = a
+            .ringing
+            .last()
+            .map(|x| {
+                if x.sound.is_empty() {
+                    a.settings.sound.clone()
+                } else {
+                    x.sound.clone()
+                }
+            })
+            .unwrap_or_default();
         a.player.start(&dir, &sound, vol);
     }
     show_ring(app);
@@ -75,7 +85,9 @@ pub fn alarm_fired(app: &Shared, f: Fire, now: i64) {
     };
     let al = {
         let mut a = app.borrow_mut();
-        let Some(al) = a.alarms.get(&id).cloned() else { return };
+        let Some(al) = a.alarms.get(&id).cloned() else {
+            return;
+        };
         // A one-time alarm switches off once it rang; a skipped date that
         // passed is forgotten.
         let mut changed = false;
@@ -95,15 +107,30 @@ pub fn alarm_fired(app: &Shared, f: Fire, now: i64) {
         al
     };
     let key = reminders::ack_key("clock", &al.id, &reminders::rfc3339_local(at));
-    let title = if al.label.is_empty() { t("Alarm").to_string() } else { al.label.clone() };
+    let title = if al.label.is_empty() {
+        t("Alarm").to_string()
+    } else {
+        al.label.clone()
+    };
     if missed {
         let mut a = app.borrow_mut();
         store::log(&a.paths, "missed", &key, &title, now);
         let p = zone::parts(at, &zone::zone(&al.tz));
-        let msg = tf("Missed alarm: {} {}", &[&fmt::clock(p.h, p.m, a.settings.h24, a.lang), &title]);
+        let msg = tf(
+            "Missed alarm: {} {}",
+            &[&fmt::clock(p.h, p.m, a.settings.h24, a.lang), &title],
+        );
         a.toast(&msg, 1, "");
         if !a.scratch {
-            crate::platform::desktop::notify("Glasslet Clock", APP_ID, t("Missed alarm"), &msg, &[], &key, None);
+            crate::platform::desktop::notify(
+                "Glasslet Clock",
+                APP_ID,
+                t("Missed alarm"),
+                &msg,
+                &[],
+                &key,
+                None,
+            );
         }
         drop(a);
         view::refresh_alarms(app);
@@ -118,7 +145,10 @@ pub fn alarm_fired(app: &Shared, f: Fire, now: i64) {
             id: al.id.clone(),
             title,
             note,
-            open: al.memo.as_ref().map(|m| reminders::Open { app: "memo".into(), id: m.clone() }),
+            open: al.memo.as_ref().map(|m| reminders::Open {
+                app: "memo".into(),
+                id: m.clone(),
+            }),
             at,
             late,
             sound: al.sound.clone(),
@@ -133,7 +163,12 @@ fn first_line(id: &str) -> String {
     let root = glasslet_memo_core::data_root_saved();
     std::fs::read_to_string(root.join(id))
         .ok()
-        .and_then(|t| t.lines().map(|l| l.trim().trim_start_matches('#').trim()).find(|l| !l.is_empty()).map(str::to_string))
+        .and_then(|t| {
+            t.lines()
+                .map(|l| l.trim().trim_start_matches('#').trim())
+                .find(|l| !l.is_empty())
+                .map(str::to_string)
+        })
         .unwrap_or_default()
 }
 
@@ -150,7 +185,9 @@ pub fn others_due(app: &Shared, now: i64) {
             .filter_map(|o| {
                 let at = if o.at <= now { o.at } else { return None };
                 let key = reminders::ack_key(&o.source, &o.item.id, &o.item.at);
-                if a.acks.iter().any(|k| k.key == key) || a.state.snoozes.iter().any(|s| s.key == key) {
+                if a.acks.iter().any(|k| k.key == key)
+                    || a.state.snoozes.iter().any(|s| s.key == key)
+                {
                     return None;
                 }
                 Some((o, at, key))
@@ -159,7 +196,11 @@ pub fn others_due(app: &Shared, now: i64) {
                 key,
                 source: o.source.clone(),
                 id: o.item.id.clone(),
-                title: if o.item.title.is_empty() { o.item.id.clone() } else { o.item.title.clone() },
+                title: if o.item.title.is_empty() {
+                    o.item.id.clone()
+                } else {
+                    o.item.title.clone()
+                },
                 note: o.item.note.clone(),
                 open: o.item.open.clone().filter(reminders::valid_open),
                 at,
@@ -186,7 +227,9 @@ pub fn others_due(app: &Shared, now: i64) {
 pub fn snoozes_due(app: &Shared, now: i64) {
     let due: Vec<Snooze> = {
         let mut a = app.borrow_mut();
-        let (due, keep): (Vec<Snooze>, Vec<Snooze>) = std::mem::take(&mut a.state.snoozes).into_iter().partition(|s| s.until <= now);
+        let (due, keep): (Vec<Snooze>, Vec<Snooze>) = std::mem::take(&mut a.state.snoozes)
+            .into_iter()
+            .partition(|s| s.until <= now);
         a.state.snoozes = keep;
         if !due.is_empty() {
             a.state_dirty = true;
@@ -196,14 +239,36 @@ pub fn snoozes_due(app: &Shared, now: i64) {
     for s in due {
         let (sound, snooze) = {
             let a = app.borrow();
-            a.alarms.get(&s.id).filter(|_| s.source == "clock").map(|al| (al.sound.clone(), al.snooze)).unwrap_or_default()
+            a.alarms
+                .get(&s.id)
+                .filter(|_| s.source == "clock")
+                .map(|al| (al.sound.clone(), al.snooze))
+                .unwrap_or_default()
         };
-        add(app, Ringing { key: s.key, source: s.source, id: s.id, title: s.title, note: s.note, open: s.open, at: s.until, late: 0, sound, snooze });
+        add(
+            app,
+            Ringing {
+                key: s.key,
+                source: s.source,
+                id: s.id,
+                title: s.title,
+                note: s.note,
+                open: s.open,
+                at: s.until,
+                late: 0,
+                sound,
+                snooze,
+            },
+        );
     }
 }
 
 pub fn timer_ended(app: &Shared, tm: &Timer, now: i64) {
-    let title = if tm.label.is_empty() { t("Timer").to_string() } else { tm.label.clone() };
+    let title = if tm.label.is_empty() {
+        t("Timer").to_string()
+    } else {
+        tm.label.clone()
+    };
     let at = tm.done_at.unwrap_or(now);
     add(
         app,
@@ -212,7 +277,11 @@ pub fn timer_ended(app: &Shared, tm: &Timer, now: i64) {
             source: "timer".into(),
             id: tm.id.clone(),
             title,
-            note: if tm.repeat { t("It starts again by itself.").into() } else { String::new() },
+            note: if tm.repeat {
+                t("It starts again by itself.").into()
+            } else {
+                String::new()
+            },
             open: tm.link.clone(),
             at,
             late: 0,
@@ -235,7 +304,11 @@ pub fn act(app: &Shared, what: &str, key: &str) {
     }
     let r = {
         let mut a = app.borrow_mut();
-        let i = if key.is_empty() { (!a.ringing.is_empty()).then_some(0) } else { a.ringing.iter().position(|r| r.key == key) };
+        let i = if key.is_empty() {
+            (!a.ringing.is_empty()).then_some(0)
+        } else {
+            a.ringing.iter().position(|r| r.key == key)
+        };
         let Some(i) = i else { return };
         a.ringing.remove(i)
     };
@@ -246,7 +319,11 @@ pub fn act(app: &Shared, what: &str, key: &str) {
         let mut a = app.borrow_mut();
         match what {
             "snooze" => {
-                let mins = if r.snooze == 0 { a.settings.snooze } else { r.snooze };
+                let mins = if r.snooze == 0 {
+                    a.settings.snooze
+                } else {
+                    r.snooze
+                };
                 let until = now + i64::from(mins) * 60_000;
                 if r.source == "timer" {
                     // A timer snoozes as "a few more minutes".
@@ -255,7 +332,15 @@ pub fn act(app: &Shared, what: &str, key: &str) {
                         tm.add(i64::from(mins) * 60_000, steady);
                     }
                 } else {
-                    a.state.snoozes.push(Snooze { key: r.key.clone(), source: r.source.clone(), id: r.id.clone(), title: r.title.clone(), note: r.note.clone(), open: r.open.clone(), until });
+                    a.state.snoozes.push(Snooze {
+                        key: r.key.clone(),
+                        source: r.source.clone(),
+                        id: r.id.clone(),
+                        title: r.title.clone(),
+                        note: r.note.clone(),
+                        open: r.open.clone(),
+                        until,
+                    });
                     if r.source != "clock" {
                         a.ack(&r.key, "snoozed", Some(until));
                     }
@@ -295,13 +380,18 @@ pub fn act(app: &Shared, what: &str, key: &str) {
         }
         if what == "open"
             && let Some(o) = &r.open
-                && !reminders::open(o)
-            {
-                a.toast(t("Could not open it"), 1, "");
-            }
+            && !reminders::open(o)
+        {
+            a.toast(t("Could not open it"), 1, "");
+        }
         if r.source == "timer" && what != "snooze" {
             // A finished one-time timer leaves the list when dismissed.
-            if let Some(i) = a.state.timers.iter().position(|x| x.id == r.id && !x.repeat && !x.running()) {
+            if let Some(i) = a
+                .state
+                .timers
+                .iter()
+                .position(|x| x.id == r.id && !x.repeat && !x.running())
+            {
                 a.state.timers.remove(i);
             }
             a.state_dirty = true;
@@ -328,7 +418,10 @@ fn fit_phone(r: &RingWindow) {
     }
     let w = r.window();
     let s = w.size().to_logical(w.scale_factor());
-    if s.width > 0.0 && s.height > 0.0 && (s.width != r.get_phone_width() || s.height != r.get_phone_height()) {
+    if s.width > 0.0
+        && s.height > 0.0
+        && (s.width != r.get_phone_width() || s.height != r.get_phone_height())
+    {
         r.set_phone_width(s.width);
         r.set_phone_height(s.height);
     }
@@ -446,6 +539,10 @@ fn show_ring(app: &Shared) {
     let p = zone::parts(first.at, &tz);
     r.set_hours(f32::from(p.h % 12) + f32::from(p.m) / 60.0);
     r.set_minutes(f32::from(p.m));
-    r.set_late(if first.late >= 60_000 { tf("{} min late", &[&(first.late / 60_000).to_string()]).into() } else { "".into() });
+    r.set_late(if first.late >= 60_000 {
+        tf("{} min late", &[&(first.late / 60_000).to_string()]).into()
+    } else {
+        "".into()
+    });
     r.set_items(ModelRc::new(VecModel::from(items)));
 }

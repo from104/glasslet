@@ -20,13 +20,20 @@ pub struct Shared {
 
 impl Default for Shared {
     fn default() -> Shared {
-        Shared { week_start: 6, h24: true, date_style: "md".into(), extra: Default::default() }
+        Shared {
+            week_start: 6,
+            h24: true,
+            date_style: "md".into(),
+            extra: Default::default(),
+        }
     }
 }
 
 impl Shared {
     pub fn parse(text: &str) -> Shared {
-        let Ok(Value::Object(o)) = serde_json::from_str::<Value>(text) else { return Shared::default() };
+        let Ok(Value::Object(o)) = serde_json::from_str::<Value>(text) else {
+            return Shared::default();
+        };
         let d = Shared::default();
         let week_start = match o.get("week_start").and_then(Value::as_str) {
             Some("mon") => 0,
@@ -37,21 +44,34 @@ impl Shared {
         Shared {
             week_start,
             h24: o.get("h24").and_then(Value::as_bool).unwrap_or(d.h24),
-            date_style: o.get("date_style").and_then(Value::as_str).map(str::to_string).unwrap_or(d.date_style),
-            extra: o.iter().filter(|(k, _)| !known.contains(&k.as_str())).map(|(k, v)| (k.clone(), v.clone())).collect(),
+            date_style: o
+                .get("date_style")
+                .and_then(Value::as_str)
+                .map(str::to_string)
+                .unwrap_or(d.date_style),
+            extra: o
+                .iter()
+                .filter(|(k, _)| !known.contains(&k.as_str()))
+                .map(|(k, v)| (k.clone(), v.clone()))
+                .collect(),
         }
     }
 
     pub fn to_text(&self) -> String {
         let mut o = self.extra.clone();
-        o.insert("week_start".into(), json!(if self.week_start == 0 { "mon" } else { "sun" }));
+        o.insert(
+            "week_start".into(),
+            json!(if self.week_start == 0 { "mon" } else { "sun" }),
+        );
         o.insert("h24".into(), json!(self.h24));
         o.insert("date_style".into(), json!(self.date_style));
         serde_json::to_string_pretty(&Value::Object(o)).unwrap_or_default() + "\n"
     }
 
     pub fn load(config_root: &Path) -> Shared {
-        std::fs::read_to_string(config_root.join("shared.json")).map(|t| Shared::parse(&t)).unwrap_or_default()
+        std::fs::read_to_string(config_root.join("shared.json"))
+            .map(|t| Shared::parse(&t))
+            .unwrap_or_default()
     }
 
     pub fn save(&self, config_root: &Path) -> std::io::Result<()> {

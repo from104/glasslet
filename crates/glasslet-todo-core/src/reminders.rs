@@ -38,7 +38,10 @@ fn make(t: &Task, list: &str, due: Due, at: i64, z: &Zone) -> Option<Item> {
             Some((h, m)) => format!("{h:02}:{m:02} · {list}"),
             None => list.to_string(),
         },
-        open: Some(Open { app: SOURCE.into(), id: t.occ_id() }),
+        open: Some(Open {
+            app: SOURCE.into(),
+            id: t.occ_id(),
+        }),
         actions: vec!["done".into(), "open".into()],
         rrule: None,
         extra: Default::default(),
@@ -52,7 +55,10 @@ fn find<'a>(store: &'a Store, id: &str) -> Option<(&'a Task, &'a str, Due)> {
     let due = Due::parse(occ?)?;
     let (li, at) = store.find(tid)?;
     let t = store.task(li, at)?;
-    let ok = matches!(at, crate::store::At::Open(_)) && !t.done && t.due == Some(due) && t.remind.as_ref().is_some_and(|r| r.text() == rel);
+    let ok = matches!(at, crate::store::At::Open(_))
+        && !t.done
+        && t.due == Some(due)
+        && t.remind.as_ref().is_some_and(|r| r.text() == rel);
     ok.then_some((t, store.lists[li].list.name.as_str(), due))
 }
 
@@ -77,7 +83,9 @@ pub fn items(store: &Store, now: i64, previous: &[Item]) -> Vec<Item> {
     // The open occurrence's reminder still ahead.
     for e in &store.lists {
         for t in &e.list.items {
-            let (Some(due), Some(r)) = (t.due, t.remind.as_ref()) else { continue };
+            let (Some(due), Some(r)) = (t.due, t.remind.as_ref()) else {
+                continue;
+            };
             if t.done {
                 continue;
             }
@@ -104,7 +112,11 @@ pub(crate) fn sync_locked(store: &Store, now: i64) -> io::Result<bool> {
     if let Ok(rd) = fs::read_dir(dir) {
         for e in rd.flatten() {
             let n = e.file_name().to_string_lossy().to_lowercase();
-            if n.starts_with("todo") && n.ends_with(".json") && n != "todo.json" && crate::store::is_conflict_name(&n) {
+            if n.starts_with("todo")
+                && n.ends_with(".json")
+                && n != "todo.json"
+                && crate::store::is_conflict_name(&n)
+            {
                 let _ = fs::remove_file(e.path());
             }
         }
@@ -130,7 +142,8 @@ pub fn sync(roots: &Roots, now: i64) -> io::Result<bool> {
 /// [`sync`] in a given zone (tests).
 pub fn sync_in(roots: &Roots, now: i64, zone: Zone) -> io::Result<bool> {
     // Short wait: Clock calls this on its own beat and tries again later.
-    let _l = DirLock::try_acquire_for(&roots.state, std::time::Duration::from_millis(400))?.ok_or_else(|| io::Error::new(io::ErrorKind::TimedOut, "Todo's data is busy"))?;
+    let _l = DirLock::try_acquire_for(&roots.state, std::time::Duration::from_millis(400))?
+        .ok_or_else(|| io::Error::new(io::ErrorKind::TimedOut, "Todo's data is busy"))?;
     let mut store = Store::load(roots.clone());
     store.zone = zone;
     sync_locked(&store, now)

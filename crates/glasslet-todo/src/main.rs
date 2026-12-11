@@ -18,11 +18,13 @@ use std::path::PathBuf;
 use std::rc::Rc;
 use std::time::Duration;
 
+use crate::platform::drag::Mover;
 use glasslet_cal_core::Date;
 use glasslet_cal_core::when::Civil;
-use crate::platform::drag::Mover;
 use glasslet_todo_core::quick::{self, ChipKind, ListPick};
-use glasslet_todo_core::{Change, Due, Expect, NewTask, Place, Remind, Roots, Store, View, WriteError};
+use glasslet_todo_core::{
+    Change, Due, Expect, NewTask, Place, Remind, Roots, Store, View, WriteError,
+};
 use slint::{ComponentHandle, Model, SharedString, VecModel};
 
 use i18n::{t, tf};
@@ -50,7 +52,11 @@ pub enum Where {
 /// One change through the core. Each has an inverse, computed before it runs.
 #[derive(Clone, Debug)]
 pub enum Op {
-    Create { list: Option<String>, new: NewTask, bottom: bool },
+    Create {
+        list: Option<String>,
+        new: NewTask,
+        bottom: bool,
+    },
     Done(String, Option<Due>),
     Undone(String, Option<Due>),
     Delete(String),
@@ -200,7 +206,14 @@ impl App {
             Where::List(l) => format!("l:{l}"),
         };
         let filter = view_word(self.filter).to_string();
-        ViewState { at, done_open: self.done_open.clone(), sort: self.sort.clone(), hidden: self.hidden.clone(), filter }.save(&self.roots.state);
+        ViewState {
+            at,
+            done_open: self.done_open.clone(),
+            sort: self.sort.clone(),
+            hidden: self.hidden.clone(),
+            filter,
+        }
+        .save(&self.roots.state);
     }
 
     pub fn push_step(&mut self, s: Step) {
@@ -218,7 +231,13 @@ impl App {
     pub fn toast(&mut self, text: &str, kind: i32, action: &str) {
         self.toast_seq += 1;
         let id = self.toast_seq;
-        self.toasts.push(Toast { id, text: text.into(), kind, action: action.into(), leaving: false });
+        self.toasts.push(Toast {
+            id,
+            text: text.into(),
+            kind,
+            action: action.into(),
+            leaving: false,
+        });
         if self.toasts.len() > 3 {
             self.toasts.remove(0);
         }
@@ -236,7 +255,9 @@ impl App {
 fn drop_toast(app: &Shared, id: i32) {
     {
         let mut a = app.borrow_mut();
-        let Some(t0) = a.toasts.iter_mut().find(|x| x.id == id) else { return };
+        let Some(t0) = a.toasts.iter_mut().find(|x| x.id == id) else {
+            return;
+        };
         t0.leaving = true;
         let v = a.toasts.clone();
         a.ui.set_toasts(model(v));
@@ -331,8 +352,21 @@ fn words(app: &Shared) {
     let a = app.borrow();
     ui_words(a.ui.global::<UiTxt>());
     a.ui.set_quick_example(t("Report tomorrow 3pm @work #weekly !").into());
-    a.ui.set_weekdays(model((0..7).map(|i| SharedString::from(view::wd_name(((a.shared.week_start as usize + i) % 7) as u8))).collect()));
-    a.ui.set_tint_names(model(glasslet_shell::tint::TINTS.iter().map(|n| SharedString::from(t(tint_word(n)))).collect()));
+    a.ui.set_weekdays(model(
+        (0..7)
+            .map(|i| {
+                SharedString::from(view::wd_name(
+                    ((a.shared.week_start as usize + i) % 7) as u8,
+                ))
+            })
+            .collect(),
+    ));
+    a.ui.set_tint_names(model(
+        glasslet_shell::tint::TINTS
+            .iter()
+            .map(|n| SharedString::from(t(tint_word(n))))
+            .collect(),
+    ));
 }
 
 pub fn tint_word(t0: &str) -> &'static str {
@@ -362,8 +396,20 @@ fn run(store: &mut Store, op: &Op, now: i64) -> Result<(), WriteError> {
             }
             Ok(())
         }
-        Op::Done(id, d) => store.done(id, expect(*d), now).and_then(|ok| if ok { Ok(()) } else { Err(WriteError::Changed(id.clone())) }),
-        Op::Undone(id, d) => store.undone(id, expect(*d), now).and_then(|ok| if ok { Ok(()) } else { Err(WriteError::Changed(id.clone())) }),
+        Op::Done(id, d) => store.done(id, expect(*d), now).and_then(|ok| {
+            if ok {
+                Ok(())
+            } else {
+                Err(WriteError::Changed(id.clone()))
+            }
+        }),
+        Op::Undone(id, d) => store.undone(id, expect(*d), now).and_then(|ok| {
+            if ok {
+                Ok(())
+            } else {
+                Err(WriteError::Changed(id.clone()))
+            }
+        }),
         Op::Delete(id) => store.delete(id, now),
         Op::Restore(id) => store.restore(id, now),
         Op::Edit(id, ch) => store.edit(id, ch, now),
@@ -384,38 +430,84 @@ fn run(store: &mut Store, op: &Op, now: i64) -> Result<(), WriteError> {
 fn place_now(store: &Store, id: &str) -> Option<Place> {
     let (li, _) = store.find(id)?;
     let l = &store.lists[li].list;
-    let me = l.items.iter().find(|t0| t0.id == id).and_then(|t0| glasslet_todo_core::tree::parent_in(l, t0));
-    let mut keys: Vec<(String, String)> = l.items.iter().filter(|t0| glasslet_todo_core::tree::parent_in(l, t0) == me).map(|t0| (t0.order.clone(), t0.id.clone())).collect();
+    let me = l
+        .items
+        .iter()
+        .find(|t0| t0.id == id)
+        .and_then(|t0| glasslet_todo_core::tree::parent_in(l, t0));
+    let mut keys: Vec<(String, String)> = l
+        .items
+        .iter()
+        .filter(|t0| glasslet_todo_core::tree::parent_in(l, t0) == me)
+        .map(|t0| (t0.order.clone(), t0.id.clone()))
+        .collect();
     keys.sort();
     let i = keys.iter().position(|k| k.1 == id)?;
-    Some(if i == 0 { Place::Top } else { Place::After(keys[i - 1].1.clone()) })
+    Some(if i == 0 {
+        Place::Top
+    } else {
+        Place::After(keys[i - 1].1.clone())
+    })
 }
 
 /// Like [`place_now`], after the nearest previous sibling that is not in
 /// `skip` (moved in the same step: back later, or not at all).
-fn place_now_skip(store: &Store, id: &str, skip: &std::collections::BTreeSet<String>) -> Option<Place> {
+fn place_now_skip(
+    store: &Store,
+    id: &str,
+    skip: &std::collections::BTreeSet<String>,
+) -> Option<Place> {
     let (li, _) = store.find(id)?;
     let l = &store.lists[li].list;
-    let me = l.items.iter().find(|t0| t0.id == id).and_then(|t0| glasslet_todo_core::tree::parent_in(l, t0));
-    let mut keys: Vec<(String, String)> = l.items.iter().filter(|t0| glasslet_todo_core::tree::parent_in(l, t0) == me && (t0.id == id || !skip.contains(&t0.id))).map(|t0| (t0.order.clone(), t0.id.clone())).collect();
+    let me = l
+        .items
+        .iter()
+        .find(|t0| t0.id == id)
+        .and_then(|t0| glasslet_todo_core::tree::parent_in(l, t0));
+    let mut keys: Vec<(String, String)> = l
+        .items
+        .iter()
+        .filter(|t0| {
+            glasslet_todo_core::tree::parent_in(l, t0) == me
+                && (t0.id == id || !skip.contains(&t0.id))
+        })
+        .map(|t0| (t0.order.clone(), t0.id.clone()))
+        .collect();
     keys.sort();
     let i = keys.iter().position(|k| k.1 == id)?;
-    Some(if i == 0 { Place::Top } else { Place::After(keys[i - 1].1.clone()) })
+    Some(if i == 0 {
+        Place::Top
+    } else {
+        Place::After(keys[i - 1].1.clone())
+    })
 }
 
 /// What a cascading op (a parent's done or delete) will take along: its
 /// subtasks, with their due (agy review #8). Read before it runs.
 fn cascade_before(store: &Store, op: &Op) -> Vec<(String, Option<Due>)> {
     let kids = |id: &str, open: bool| -> Vec<(String, Option<Due>)> {
-        let Some((li, glasslet_todo_core::At::Open(_))) = store.find(id) else { return Vec::new() };
+        let Some((li, glasslet_todo_core::At::Open(_))) = store.find(id) else {
+            return Vec::new();
+        };
         let l = &store.lists[li].list;
-        l.items.iter().filter(|t0| glasslet_todo_core::tree::parent_in(l, t0) == Some(id) && (!open || !t0.done)).map(|t0| (t0.id.clone(), t0.due)).collect()
+        l.items
+            .iter()
+            .filter(|t0| {
+                glasslet_todo_core::tree::parent_in(l, t0) == Some(id) && (!open || !t0.done)
+            })
+            .map(|t0| (t0.id.clone(), t0.due))
+            .collect()
     };
     match op {
         Op::Done(id, _) => kids(id, true),
         Op::Delete(id) => kids(id, false),
         // Reopening a subtask reopens its finished parent: undo finishes it again.
-        Op::Undone(id, _) => store.get(id).and_then(|t0| t0.parent.clone()).filter(|p| store.get(p).is_some_and(|pt| pt.done)).map(|p| vec![(p.clone(), store.get(&p).and_then(|pt| pt.due))]).unwrap_or_default(),
+        Op::Undone(id, _) => store
+            .get(id)
+            .and_then(|t0| t0.parent.clone())
+            .filter(|p| store.get(p).is_some_and(|pt| pt.done))
+            .map(|p| vec![(p.clone(), store.get(&p).and_then(|pt| pt.due))])
+            .unwrap_or_default(),
         _ => Vec::new(),
     }
 }
@@ -424,16 +516,33 @@ fn cascade_before(store: &Store, op: &Op) -> Vec<(String, Option<Due>)> {
 fn cascade_undo(store: &Store, op: &Op, kids: Vec<(String, Option<Due>)>) -> Vec<Op> {
     match op {
         // Finished, or a repeat moved on to its next due (agy 2차 #8c).
-        Op::Done(..) => kids.into_iter().filter(|(c, d)| store.get(c).is_some_and(|t0| t0.done || t0.due != *d)).map(|(c, d)| Op::Undone(c, d)).collect(),
-        Op::Delete(_) => kids.into_iter().filter(|(c, _)| store.get(c).is_none() && store.trash.iter().any(|x| x.task.id == *c)).map(|(c, _)| Op::Restore(c)).collect(),
-        Op::Undone(..) => kids.into_iter().filter(|(p, _)| store.get(p).is_some_and(|pt| !pt.done)).map(|(p, d)| Op::Done(p, d)).collect(),
+        Op::Done(..) => kids
+            .into_iter()
+            .filter(|(c, d)| store.get(c).is_some_and(|t0| t0.done || t0.due != *d))
+            .map(|(c, d)| Op::Undone(c, d))
+            .collect(),
+        Op::Delete(_) => kids
+            .into_iter()
+            .filter(|(c, _)| store.get(c).is_none() && store.trash.iter().any(|x| x.task.id == *c))
+            .map(|(c, _)| Op::Restore(c))
+            .collect(),
+        Op::Undone(..) => kids
+            .into_iter()
+            .filter(|(p, _)| store.get(p).is_some_and(|pt| !pt.done))
+            .map(|(p, d)| Op::Done(p, d))
+            .collect(),
         _ => Vec::new(),
     }
 }
 
 /// Runs `op`; returns the ops that undo it (the op first, then what its
 /// cascade took).
-fn run_undoable(store: &mut Store, op: &Op, now: i64, batch: &std::collections::BTreeSet<String>) -> Result<Vec<Op>, WriteError> {
+fn run_undoable(
+    store: &mut Store,
+    op: &Op,
+    now: i64,
+    batch: &std::collections::BTreeSet<String>,
+) -> Result<Vec<Op>, WriteError> {
     let mut inv = inverse(store, op, batch);
     let kids = cascade_before(store, op);
     run(store, op, now)?;
@@ -447,7 +556,9 @@ fn inverse(store: &Store, op: &Op, batch: &std::collections::BTreeSet<String>) -
     if let Op::Move(id, _) = op {
         // Back to its list, and to its parent and place there: a subtask
         // moved alone leaves its parent (agy review #8).
-        let Some(old) = store.list_of(id).map(|l| l.id.clone()) else { return Vec::new() };
+        let Some(old) = store.list_of(id).map(|l| l.id.clone()) else {
+            return Vec::new();
+        };
         let mut v = vec![Op::Move(id.clone(), old)];
         if let Some(place) = place_now_skip(store, id, batch) {
             v.push(match store.parent_of(id) {
@@ -492,7 +603,14 @@ fn inverse_one(store: &Store, op: &Op) -> Option<Op> {
         Op::ListTint(l, _) => Op::ListTint(l.clone(), store.list(l)?.tint.clone()),
         Op::ListOrder(l, _) => {
             let i = store.list_index(l)?;
-            Op::ListOrder(l.clone(), if i == 0 { Place::Top } else { Place::After(store.lists[i - 1].list.id.clone()) })
+            Op::ListOrder(
+                l.clone(),
+                if i == 0 {
+                    Place::Top
+                } else {
+                    Place::After(store.lists[i - 1].list.id.clone())
+                },
+            )
         }
     })
 }
@@ -531,7 +649,11 @@ fn apply_r(app: &Shared, ops: Vec<Op>, extra_undo: Vec<Op>, asks: bool) -> Resul
     let mut r = Ok(());
     {
         let mut a = app.borrow_mut();
-        let batch: std::collections::BTreeSet<String> = ops.iter().map(|op| op_id(op).to_string()).filter(|i| !i.is_empty()).collect();
+        let batch: std::collections::BTreeSet<String> = ops
+            .iter()
+            .map(|op| op_id(op).to_string())
+            .filter(|i| !i.is_empty())
+            .collect();
         for (i, op) in ops.iter().enumerate() {
             match run_undoable(&mut a.store, op, now, &batch) {
                 Ok(inv) => {
@@ -558,7 +680,10 @@ fn apply_r(app: &Shared, ops: Vec<Op>, extra_undo: Vec<Op>, asks: bool) -> Resul
         let mut u = extra_undo;
         u.extend(undo);
         if !done_ops.is_empty() {
-            a.push_step(Step { undo: u, redo: done_ops });
+            a.push_step(Step {
+                undo: u,
+                redo: done_ops,
+            });
         }
     }
     unsaved_banner(app);
@@ -567,7 +692,14 @@ fn apply_r(app: &Shared, ops: Vec<Op>, extra_undo: Vec<Op>, asks: bool) -> Resul
 
 fn unsaved_banner(app: &Shared) {
     let a = app.borrow();
-    let text = if a.pending.is_empty() { String::new() } else { tf("Not saved: {} changes wait (the disk or lock failed)", &[&a.pending.len().to_string()]) };
+    let text = if a.pending.is_empty() {
+        String::new()
+    } else {
+        tf(
+            "Not saved: {} changes wait (the disk or lock failed)",
+            &[&a.pending.len().to_string()],
+        )
+    };
     a.ui.set_unsaved(text.into());
 }
 
@@ -654,7 +786,13 @@ fn undo(app: &Shared) {
     }
     unsaved_banner(app);
     // The toast's Undo is spent.
-    let spent: Vec<i32> = app.borrow().toasts.iter().filter(|x| x.action == "undo").map(|x| x.id).collect();
+    let spent: Vec<i32> = app
+        .borrow()
+        .toasts
+        .iter()
+        .filter(|x| x.action == "undo")
+        .map(|x| x.id)
+        .collect();
     for id in spent {
         drop_toast(app, id);
     }
@@ -678,13 +816,20 @@ fn redo(app: &Shared) {
 
 /// Task ids in the order shown.
 fn shown_ids(app: &App) -> Vec<String> {
-    app.built.iter().filter(|b| b.row.kind == 0).filter_map(|b| b.task.clone()).collect()
+    app.built
+        .iter()
+        .filter(|b| b.row.kind == 0)
+        .filter_map(|b| b.task.clone())
+        .collect()
 }
 
 /// What an action acts on: the selection, else the cursor.
 fn targets(app: &App) -> Vec<String> {
     if app.sel.len() > 1 {
-        return shown_ids(app).into_iter().filter(|i| app.sel.contains(i)).collect();
+        return shown_ids(app)
+            .into_iter()
+            .filter(|i| app.sel.contains(i))
+            .collect();
     }
     app.cursor.clone().into_iter().collect()
 }
@@ -694,8 +839,15 @@ fn set_cursor(app: &Shared, id: &str, extend: bool) {
         let mut a = app.borrow_mut();
         if extend {
             let ids = shown_ids(&a);
-            let anchor = a.anchor.clone().or(a.cursor.clone()).unwrap_or_else(|| id.to_string());
-            let (i, j) = (ids.iter().position(|x| *x == anchor), ids.iter().position(|x| x == id));
+            let anchor = a
+                .anchor
+                .clone()
+                .or(a.cursor.clone())
+                .unwrap_or_else(|| id.to_string());
+            let (i, j) = (
+                ids.iter().position(|x| *x == anchor),
+                ids.iter().position(|x| x == id),
+            );
             if let (Some(i), Some(j)) = (i, j) {
                 a.sel = ids[i.min(j)..=i.max(j)].iter().cloned().collect();
             }
@@ -721,7 +873,9 @@ fn set_cursor(app: &Shared, id: &str, extend: bool) {
 
 /// A row that is a task (not a heading or a repeat record).
 fn is_task_row(app: &App, id: &str) -> bool {
-    app.built.iter().any(|b| b.row.kind == 0 && b.task.as_deref() == Some(id))
+    app.built
+        .iter()
+        .any(|b| b.row.kind == 0 && b.task.as_deref() == Some(id))
 }
 
 fn pick(app: &Shared, id: &str, ctrl: bool, shift: bool) {
@@ -758,7 +912,10 @@ fn step_cursor(app: &Shared, n: i32, extend: bool) -> bool {
         if ids.is_empty() {
             return false;
         }
-        let i = a.cursor.as_ref().and_then(|c| ids.iter().position(|x| x == c));
+        let i = a
+            .cursor
+            .as_ref()
+            .and_then(|c| ids.iter().position(|x| x == c));
         let j = match i {
             None => {
                 if n > 0 {
@@ -786,7 +943,13 @@ fn go(app: &Shared, to: Where) {
                 a.filter = v;
                 match &a.at {
                     Where::List(l) if a.store.list(l).is_some() => Where::List(l.clone()),
-                    _ => match a.store.lists.iter().find(|e| !a.hidden.contains(&e.list.id)).or(a.store.lists.first()) {
+                    _ => match a
+                        .store
+                        .lists
+                        .iter()
+                        .find(|e| !a.hidden.contains(&e.list.id))
+                        .or(a.store.lists.first())
+                    {
                         Some(e) => Where::List(e.list.id.clone()),
                         None => Where::View(v),
                     },
@@ -831,7 +994,11 @@ fn go(app: &Shared, to: Where) {
     view::board_show_current(app);
     step_cursor(app, 1, false);
     if std::env::var_os("GLASSLET_TODO_PERF").is_some() {
-        eprintln!("glasslet-todo: view {:?} {:?}", app.borrow().at, t0.elapsed());
+        eprintln!(
+            "glasslet-todo: view {:?} {:?}",
+            app.borrow().at,
+            t0.elapsed()
+        );
     }
 }
 
@@ -857,7 +1024,9 @@ fn side_pick(app: &Shared, id: &str) {
                 a.hidden.push(l.to_string());
                 if a.at == Where::List(l.to_string()) {
                     let place = a.at_place;
-                    if let Some(n) = glasslet_todo_core::ticks::focus_after(&order, &a.hidden, l, place) {
+                    if let Some(n) =
+                        glasslet_todo_core::ticks::focus_after(&order, &a.hidden, l, place)
+                    {
                         a.at = Where::List(n);
                         a.cursor = None;
                         a.sel.clear();
@@ -949,7 +1118,11 @@ fn check(app: &Shared, id: &str) {
     let (done, due, lingering) = {
         let a = app.borrow();
         let Some(t0) = a.store.get(id) else { return };
-        (t0.done, t0.due, a.linger.iter().any(|l| l.id == id && !l.leaving))
+        (
+            t0.done,
+            t0.due,
+            a.linger.iter().any(|l| l.id == id && !l.leaving),
+        )
     };
     if done {
         // A second press while it lingers takes it back.
@@ -960,29 +1133,48 @@ fn check(app: &Shared, id: &str) {
         view::fill_detail(app);
         return;
     }
-    let index = app.borrow().built.iter().position(|b| b.task.as_deref() == Some(id)).unwrap_or(0);
+    let index = app
+        .borrow()
+        .built
+        .iter()
+        .position(|b| b.task.as_deref() == Some(id))
+        .unwrap_or(0);
     if !apply(app, vec![Op::Done(id.to_string(), due)], vec![]) {
         view::refresh(app);
         return;
     }
     // A repeat stays open (its next occurrence): no lingering row, whose
     // second press would finish the next one too.
-    let next = app.borrow().store.get(id).filter(|t0| !t0.done).and_then(|t0| t0.due);
+    let next = app
+        .borrow()
+        .store
+        .get(id)
+        .filter(|t0| !t0.done)
+        .and_then(|t0| t0.due);
     if let Some(d) = next {
         let today = view::today(&app.borrow());
         let when = view::due_text(&app.borrow(), &d, today);
-        app.borrow_mut().toast(&tf("Done; next on {}", &[&when]), 0, "undo");
+        app.borrow_mut()
+            .toast(&tf("Done; next on {}", &[&when]), 0, "undo");
     }
     let linger = {
         let a = app.borrow();
-        next.is_none() && !a.settings.no_linger && !matches!(a.at, Where::View(View::Done)) && a.search.is_none()
+        next.is_none()
+            && !a.settings.no_linger
+            && !matches!(a.at, Where::View(View::Done))
+            && a.search.is_none()
     };
     if linger {
         let seq = LINGER_SEQ.with(|c| {
             c.set(c.get() + 1);
             c.get()
         });
-        app.borrow_mut().linger.push(Linger { id: id.to_string(), index, leaving: false, seq });
+        app.borrow_mut().linger.push(Linger {
+            id: id.to_string(),
+            index,
+            leaving: false,
+            seq,
+        });
         let w = Rc::downgrade(app);
         slint::Timer::single_shot(Duration::from_millis(LINGER_MS), move || {
             if let Some(app) = w.upgrade() {
@@ -998,9 +1190,12 @@ fn check(app: &Shared, id: &str) {
 /// and the record goes (TODO-DESIGN §6).
 fn restore_record(app: &Shared, rec: &str) {
     let (id, occ) = glasslet_shell::id::split(rec);
-    let Some(occ) = occ.and_then(Due::parse) else { return };
+    let Some(occ) = occ.and_then(Due::parse) else {
+        return;
+    };
     if apply(app, vec![Op::Undone(id.to_string(), Some(occ))], vec![]) {
-        app.borrow_mut().toast(t("The repeat is back at that date"), 0, "undo");
+        app.borrow_mut()
+            .toast(t("The repeat is back at that date"), 0, "undo");
     }
     view::refresh(app);
     view::fill_detail(app);
@@ -1010,7 +1205,9 @@ fn restore_record(app: &Shared, rec: &str) {
 fn fold_away(app: &Shared, seq: u64) {
     {
         let mut a = app.borrow_mut();
-        let Some(l) = a.linger.iter_mut().find(|l| l.seq == seq) else { return };
+        let Some(l) = a.linger.iter_mut().find(|l| l.seq == seq) else {
+            return;
+        };
         l.leaving = true;
     }
     view::refresh(app);
@@ -1038,15 +1235,30 @@ fn check_targets(app: &Shared) {
         let a = app.borrow();
         let all_done = ids.iter().all(|i| a.store.get(i).is_some_and(|t0| t0.done));
         // A subtask whose parent is chosen too goes with it (the cascade).
-        let mut ids: Vec<&String> = ids.iter().filter(|i| all_done || a.store.parent_of(i).is_none_or(|p| !ids.contains(&p))).collect();
+        let mut ids: Vec<&String> = ids
+            .iter()
+            .filter(|i| all_done || a.store.parent_of(i).is_none_or(|p| !ids.contains(&p)))
+            .collect();
         // Back: parents first. A subtask reopened first reopens its parent
         // too, and the parent's own reopen then fails (agy 2차 #8b).
         ids.sort_by_key(|i| a.store.get(i).is_some_and(|t0| t0.parent.is_some()));
-        ids.iter().map(|i| if all_done { Op::Undone(i.to_string(), due_of(&a, i)) } else { Op::Done(i.to_string(), due_of(&a, i)) }).filter(|op| matches!(op, Op::Undone(..)) || a.store.get(op_id(op)).is_some_and(|t0| !t0.done)).collect()
+        ids.iter()
+            .map(|i| {
+                if all_done {
+                    Op::Undone(i.to_string(), due_of(&a, i))
+                } else {
+                    Op::Done(i.to_string(), due_of(&a, i))
+                }
+            })
+            .filter(|op| {
+                matches!(op, Op::Undone(..)) || a.store.get(op_id(op)).is_some_and(|t0| !t0.done)
+            })
+            .collect()
     };
     let n = ops.len();
     if apply(app, ops, vec![]) {
-        app.borrow_mut().toast(&tf("{} tasks changed", &[&n.to_string()]), 0, "undo");
+        app.borrow_mut()
+            .toast(&tf("{} tasks changed", &[&n.to_string()]), 0, "undo");
     }
     view::refresh(app);
     view::fill_detail(app);
@@ -1054,7 +1266,13 @@ fn check_targets(app: &Shared) {
 
 fn op_id(op: &Op) -> &str {
     match op {
-        Op::Done(i, _) | Op::Undone(i, _) | Op::Delete(i) | Op::Restore(i) | Op::Edit(i, _) | Op::Move(i, _) | Op::Order(i, _) => i,
+        Op::Done(i, _)
+        | Op::Undone(i, _)
+        | Op::Delete(i)
+        | Op::Restore(i)
+        | Op::Edit(i, _)
+        | Op::Move(i, _)
+        | Op::Order(i, _) => i,
         _ => "",
     }
 }
@@ -1064,18 +1282,30 @@ fn delete(app: &Shared, ids: Vec<String>) {
     // second delete that finds it gone (agy review #8).
     let ids: Vec<String> = {
         let a = app.borrow();
-        ids.iter().filter(|i| a.store.parent_of(i).is_none_or(|p| !ids.contains(&p))).cloned().collect()
+        ids.iter()
+            .filter(|i| a.store.parent_of(i).is_none_or(|p| !ids.contains(&p)))
+            .cloned()
+            .collect()
     };
     if ids.is_empty() {
         return;
     }
-    let title = app.borrow().store.get(&ids[0]).map(|t0| t0.title.clone()).unwrap_or_default();
+    let title = app
+        .borrow()
+        .store
+        .get(&ids[0])
+        .map(|t0| t0.title.clone())
+        .unwrap_or_default();
     let ops = ids.iter().map(|i| Op::Delete(i.clone())).collect();
     if !apply(app, ops, vec![]) {
         view::refresh(app);
         return;
     }
-    let msg = if ids.len() == 1 { tf("“{}” went to the trash", &[&title]) } else { tf("{} tasks went to the trash", &[&ids.len().to_string()]) };
+    let msg = if ids.len() == 1 {
+        tf("“{}” went to the trash", &[&title])
+    } else {
+        tf("{} tasks went to the trash", &[&ids.len().to_string()])
+    };
     app.borrow_mut().toast(&msg, 2, "undo");
     {
         let mut a = app.borrow_mut();
@@ -1092,7 +1322,11 @@ fn delete(app: &Shared, ids: Vec<String>) {
         let a = app.borrow();
         let all = shown_ids(&a);
         let i = all.iter().position(|x| *x == ids[0]).unwrap_or(0);
-        all.iter().skip(i).find(|x| !ids.contains(x)).cloned().or_else(|| all.iter().take(i).rev().find(|x| !ids.contains(x)).cloned())
+        all.iter()
+            .skip(i)
+            .find(|x| !ids.contains(x))
+            .cloned()
+            .or_else(|| all.iter().take(i).rev().find(|x| !ids.contains(x)).cloned())
     };
     view::refresh(app);
     if let Some(n) = next {
@@ -1103,7 +1337,18 @@ fn delete(app: &Shared, ids: Vec<String>) {
 fn set_star(app: &Shared, ids: Vec<String>, on: bool) {
     let ops: Vec<Op> = {
         let a = app.borrow();
-        ids.iter().filter(|i| a.store.get(i).is_some_and(|t0| t0.star != on)).map(|i| Op::Edit(i.clone(), Change { star: Some(on), ..Change::default() })).collect()
+        ids.iter()
+            .filter(|i| a.store.get(i).is_some_and(|t0| t0.star != on))
+            .map(|i| {
+                Op::Edit(
+                    i.clone(),
+                    Change {
+                        star: Some(on),
+                        ..Change::default()
+                    },
+                )
+            })
+            .collect()
     };
     if !ops.is_empty() {
         apply(app, ops, vec![]);
@@ -1115,8 +1360,20 @@ fn set_star(app: &Shared, ids: Vec<String>, on: bool) {
 fn star(app: &Shared, ids: Vec<String>) {
     let ops: Vec<Op> = {
         let a = app.borrow();
-        let on = ids.iter().any(|i| a.store.get(i).is_some_and(|t0| !t0.star));
-        ids.iter().map(|i| Op::Edit(i.clone(), Change { star: Some(on), ..Change::default() })).collect()
+        let on = ids
+            .iter()
+            .any(|i| a.store.get(i).is_some_and(|t0| !t0.star));
+        ids.iter()
+            .map(|i| {
+                Op::Edit(
+                    i.clone(),
+                    Change {
+                        star: Some(on),
+                        ..Change::default()
+                    },
+                )
+            })
+            .collect()
     };
     apply(app, ops, vec![]);
     view::refresh(app);
@@ -1130,22 +1387,40 @@ fn shift_order(app: &Shared, n: i32) -> bool {
         a.search.is_none() && matches!(a.at, Where::List(_) | Where::View(View::All))
     };
     if !ordered {
-        app.borrow_mut().toast(t("Date views cannot be reordered"), 0, "");
+        app.borrow_mut()
+            .toast(t("Date views cannot be reordered"), 0, "");
         return true;
     }
     let (id, other, up) = {
         let a = app.borrow();
-        let Some(id) = a.cursor.clone() else { return false };
-        let Some(li) = a.store.find(&id).map(|x| x.0) else { return false };
+        let Some(id) = a.cursor.clone() else {
+            return false;
+        };
+        let Some(li) = a.store.find(&id).map(|x| x.0) else {
+            return false;
+        };
         if !tree_ui::hand_sorted(&a) {
             drop(a);
-            app.borrow_mut().toast(t("Sorted lists keep their order: choose My order to move tasks"), 0, "");
+            app.borrow_mut().toast(
+                t("Sorted lists keep their order: choose My order to move tasks"),
+                0,
+                "",
+            );
             return true;
         }
         // Neighbours: open rows of the same list and parent, as shown.
         let par = a.store.parent_of(&id);
-        let same: Vec<String> = shown_ids(&a).into_iter().filter(|i| a.store.find(i).is_some_and(|(l, _)| l == li) && a.store.get(i).is_some_and(|t0| !t0.done) && a.store.parent_of(i) == par).collect();
-        let Some(i) = same.iter().position(|x| *x == id) else { return false };
+        let same: Vec<String> = shown_ids(&a)
+            .into_iter()
+            .filter(|i| {
+                a.store.find(i).is_some_and(|(l, _)| l == li)
+                    && a.store.get(i).is_some_and(|t0| !t0.done)
+                    && a.store.parent_of(i) == par
+            })
+            .collect();
+        let Some(i) = same.iter().position(|x| *x == id) else {
+            return false;
+        };
         // Ctrl+Shift+↑↓, V's Home/End: to the first or last place.
         let j = (i as i64 + n as i64).clamp(0, same.len() as i64 - 1);
         if j == i as i64 {
@@ -1153,7 +1428,11 @@ fn shift_order(app: &Shared, n: i32) -> bool {
         }
         (id, same[j as usize].clone(), n < 0)
     };
-    let place = if up { Place::Before(other) } else { Place::After(other) };
+    let place = if up {
+        Place::Before(other)
+    } else {
+        Place::After(other)
+    };
     let moving = app.borrow().moving.is_some();
     let before = app.borrow().undo.len();
     apply(app, vec![Op::Order(id.clone(), place)], vec![]);
@@ -1177,12 +1456,17 @@ fn start_move(app: &Shared) -> bool {
         a.search.is_none() && matches!(a.at, Where::List(_) | Where::View(View::All))
     };
     if !ordered {
-        app.borrow_mut().toast(t("Date views cannot be reordered"), 0, "");
+        app.borrow_mut()
+            .toast(t("Date views cannot be reordered"), 0, "");
         return true;
     }
     // A sorted list: no move mode whose every step is refused (agy review #24).
     if !tree_ui::hand_sorted(&app.borrow()) {
-        app.borrow_mut().toast(t("Sorted lists keep their order: choose My order to move tasks"), 0, "");
+        app.borrow_mut().toast(
+            t("Sorted lists keep their order: choose My order to move tasks"),
+            0,
+            "",
+        );
         return true;
     }
     // A finished task has no hand order to move in.
@@ -1191,7 +1475,11 @@ fn start_move(app: &Shared) -> bool {
     }
     {
         let mut a = app.borrow_mut();
-        let title = a.store.get(&id).map(|t0| t0.title.clone()).unwrap_or_default();
+        let title = a
+            .store
+            .get(&id)
+            .map(|t0| t0.title.clone())
+            .unwrap_or_default();
         a.move_start = place_now(&a.store, &id);
         a.moving = Some(id);
         a.ui.set_moving_text(tf("Moving “{}”: ↑ ↓, then Enter or Esc", &[&title]).into());
@@ -1210,7 +1498,10 @@ fn end_move(app: &Shared) {
         if let (Some(id), Some(start)) = (id, start) {
             let now = place_now(&a.store, &id);
             if let Some(now) = now.filter(|p| *p != start) {
-                a.push_step(Step { undo: vec![Op::Order(id.clone(), start)], redo: vec![Op::Order(id, now)] });
+                a.push_step(Step {
+                    undo: vec![Op::Order(id.clone(), start)],
+                    redo: vec![Op::Order(id, now)],
+                });
             }
         }
         a.ui.set_moving_text(SharedString::new());
@@ -1225,7 +1516,8 @@ fn cancel_move(app: &Shared) {
         let id = a.moving.take();
         let start = a.move_start.take();
         a.ui.set_moving_text(SharedString::new());
-        id.zip(start).filter(|(id, start)| place_now(&a.store, id).as_ref() != Some(start))
+        id.zip(start)
+            .filter(|(id, start)| place_now(&a.store, id).as_ref() != Some(start))
     };
     if let Some((id, start)) = back {
         let before = app.borrow().undo.len();
@@ -1247,7 +1539,9 @@ fn reorder_to(app: &Shared, ids: Vec<String>, top: bool) {
         if a.search.is_some() || !matches!(a.at, Where::List(_) | Where::View(View::All)) {
             Some(t("Date views cannot be reordered"))
         } else if !tree_ui::hand_sorted(&a) {
-            Some(t("Sorted lists keep their order: choose My order to move tasks"))
+            Some(t(
+                "Sorted lists keep their order: choose My order to move tasks",
+            ))
         } else {
             None
         }
@@ -1258,9 +1552,20 @@ fn reorder_to(app: &Shared, ids: Vec<String>, top: bool) {
     }
     let ids: Vec<String> = {
         let a = app.borrow();
-        ids.into_iter().filter(|i| a.store.get(i).is_some_and(|t0| !t0.done)).collect()
+        ids.into_iter()
+            .filter(|i| a.store.get(i).is_some_and(|t0| !t0.done))
+            .collect()
     };
-    let ops: Vec<Op> = if top { ids.iter().rev().map(|i| Op::Order(i.clone(), Place::Top)).collect() } else { ids.iter().map(|i| Op::Order(i.clone(), Place::Bottom)).collect() };
+    let ops: Vec<Op> = if top {
+        ids.iter()
+            .rev()
+            .map(|i| Op::Order(i.clone(), Place::Top))
+            .collect()
+    } else {
+        ids.iter()
+            .map(|i| Op::Order(i.clone(), Place::Bottom))
+            .collect()
+    };
     apply(app, ops, vec![]);
     view::refresh(app);
     view::keep_in_view(app);
@@ -1271,15 +1576,27 @@ fn move_to_list(app: &Shared, ids: Vec<String>, list: &str) {
         let a = app.borrow();
         // A subtask whose parent moves too goes along with it, still its
         // subtask: moved alone first it would leave the parent (agy 2차 #8a).
-        ids.iter().filter(|i| a.store.list_of(i).is_some_and(|l| l.id != list) && a.store.parent_of(i).is_none_or(|p| !ids.contains(&p))).map(|i| Op::Move(i.clone(), list.to_string())).collect()
+        ids.iter()
+            .filter(|i| {
+                a.store.list_of(i).is_some_and(|l| l.id != list)
+                    && a.store.parent_of(i).is_none_or(|p| !ids.contains(&p))
+            })
+            .map(|i| Op::Move(i.clone(), list.to_string()))
+            .collect()
     };
     let n = ops.len();
     if n == 0 {
         return;
     }
     if apply(app, ops, vec![]) {
-        let name = app.borrow().store.list(list).map(|l| l.name.clone()).unwrap_or_default();
-        app.borrow_mut().toast(&tf("Moved to {}", &[&name]), 0, "undo");
+        let name = app
+            .borrow()
+            .store
+            .list(list)
+            .map(|l| l.name.clone())
+            .unwrap_or_default();
+        app.borrow_mut()
+            .toast(&tf("Moved to {}", &[&name]), 0, "undo");
     }
     view::refresh(app);
     view::fill_detail(app);
@@ -1291,8 +1608,14 @@ fn set_due(app: &Shared, ids: Vec<String>, date: Option<Date>) {
         ids.iter()
             .filter_map(|i| {
                 let t0 = a.store.get(i)?;
-                let due = date.map(|d| Due { date: d, time: t0.due.and_then(|x| x.time) });
-                let mut ch = Change { due: Some(due), ..Change::default() };
+                let due = date.map(|d| Due {
+                    date: d,
+                    time: t0.due.and_then(|x| x.time),
+                });
+                let mut ch = Change {
+                    due: Some(due),
+                    ..Change::default()
+                };
                 if due.is_none() && t0.remind.is_some() {
                     ch.remind = Some(None);
                 }
@@ -1317,7 +1640,11 @@ fn default_remind(a: &App, due: Option<Due>) -> Option<Remind> {
     if a.settings.remind.is_empty() {
         return None;
     }
-    if due.time.is_some() { Remind::parse(&a.settings.remind) } else { Remind::parse("0d@09:00") }
+    if due.time.is_some() {
+        Remind::parse(&a.settings.remind)
+    } else {
+        Remind::parse("0d@09:00")
+    }
 }
 
 fn set_time(app: &Shared, id: &str, time: Option<(u8, u8)>) {
@@ -1325,7 +1652,10 @@ fn set_time(app: &Shared, id: &str, time: Option<(u8, u8)>) {
         let a = app.borrow();
         let Some(t0) = a.store.get(id) else { return };
         let Some(d) = t0.due else { return };
-        let mut ch = Change { due: Some(Some(Due { date: d.date, time })), ..Change::default() };
+        let mut ch = Change {
+            due: Some(Some(Due { date: d.date, time })),
+            ..Change::default()
+        };
         // A reminder in minutes needs a time; a day's reminder needs none.
         if let Some(r) = &t0.remind
             && time.is_none()
@@ -1341,7 +1671,18 @@ fn set_time(app: &Shared, id: &str, time: Option<(u8, u8)>) {
 }
 
 fn set_remind(app: &Shared, ids: Vec<String>, r: &str) {
-    let ops: Vec<Op> = ids.iter().map(|i| Op::Edit(i.clone(), Change { remind: Some(Remind::parse(r)), ..Change::default() })).collect();
+    let ops: Vec<Op> = ids
+        .iter()
+        .map(|i| {
+            Op::Edit(
+                i.clone(),
+                Change {
+                    remind: Some(Remind::parse(r)),
+                    ..Change::default()
+                },
+            )
+        })
+        .collect();
     apply(app, ops, vec![]);
     view::refresh(app);
     view::fill_detail(app);
@@ -1379,11 +1720,15 @@ fn detail_edit(app: &Shared, field: &str) {
     a.detail_dirty.insert(field.to_string());
     // Saved 500 ms after typing stops (§7).
     let w = a.me.clone();
-    a.detail_timer.start(slint::TimerMode::SingleShot, Duration::from_millis(500), move || {
-        if let Some(app) = w.upgrade() {
-            flush_detail(&app);
-        }
-    });
+    a.detail_timer.start(
+        slint::TimerMode::SingleShot,
+        Duration::from_millis(500),
+        move || {
+            if let Some(app) = w.upgrade() {
+                flush_detail(&app);
+            }
+        },
+    );
 }
 
 /// Writes what was typed in the detail panel (one undo step).
@@ -1416,20 +1761,36 @@ fn flush_detail(app: &Shared) -> bool {
             ch.note = Some(a.ui.get_d_note().to_string());
         }
         if dirty.contains("tags") {
-            ch.tags = Some(a.ui.get_d_tags().split([' ', ',']).map(|s| s.trim().trim_start_matches('#').to_string()).filter(|s| !s.is_empty()).collect());
+            ch.tags = Some(
+                a.ui.get_d_tags()
+                    .split([' ', ','])
+                    .map(|s| s.trim().trim_start_matches('#').to_string())
+                    .filter(|s| !s.is_empty())
+                    .collect(),
+            );
         }
         (id, ch)
     };
     if ch.title.is_none() && ch.note.is_none() && ch.tags.is_none() {
         return true;
     }
-    let fields: Vec<&str> = [("title", ch.title.is_some()), ("note", ch.note.is_some()), ("tags", ch.tags.is_some())].into_iter().filter(|x| x.1).map(|x| x.0).collect();
+    let fields: Vec<&str> = [
+        ("title", ch.title.is_some()),
+        ("note", ch.note.is_some()),
+        ("tags", ch.tags.is_some()),
+    ]
+    .into_iter()
+    .filter(|x| x.1)
+    .map(|x| x.0)
+    .collect();
     let r = apply_r(app, vec![Op::Edit(id.clone(), ch)], vec![], true);
     if let Err(f) = r {
         // What was typed stays in the fields (a reload must not overwrite it).
         let mut a = app.borrow_mut();
         a.detail_dirty.extend(fields.iter().map(|x| x.to_string()));
-        if matches!(f, Fail::Refused(WriteError::Changed(_))) && a.detail.as_deref() == Some(id.as_str()) {
+        if matches!(f, Fail::Refused(WriteError::Changed(_)))
+            && a.detail.as_deref() == Some(id.as_str())
+        {
             // Changed outside while typing: never overwrite, ask (§7).
             a.confirm = format!("detail:{id}");
             a.ui.set_confirm_title(t("This task changed outside").into());
@@ -1452,7 +1813,9 @@ fn flush_detail(app: &Shared) -> bool {
 }
 
 fn detail_act(app: &Shared, act: &str) {
-    let Some(id) = app.borrow().detail.clone() else { return };
+    let Some(id) = app.borrow().detail.clone() else {
+        return;
+    };
     match act {
         "close" => {
             close_detail(app);
@@ -1465,7 +1828,11 @@ fn detail_act(app: &Shared, act: &str) {
         "check" => check(app, &id),
         "due" => dp_open(app, "due", vec![id]),
         "time" => {
-            let has = app.borrow().store.get(&id).is_some_and(|t0| t0.due.is_some());
+            let has = app
+                .borrow()
+                .store
+                .get(&id)
+                .is_some_and(|t0| t0.due.is_some());
             if has {
                 tk_open(app, "time", vec![id], t("Due time (empty = all day)"));
             }
@@ -1497,7 +1864,11 @@ fn dp_open(app: &Shared, for_: &str, ids: Vec<String>) {
     }
     let d = {
         let mut a = app.borrow_mut();
-        let d = ids.first().and_then(|i| due_of(&a, i)).map(|x| x.date).unwrap_or_else(|| view::today(&a));
+        let d = ids
+            .first()
+            .and_then(|i| due_of(&a, i))
+            .map(|x| x.date)
+            .unwrap_or_else(|| view::today(&a));
         a.dp_for = for_.into();
         a.targets = ids;
         a.dp_month = (d.y, d.m);
@@ -1521,7 +1892,14 @@ fn dp_fill(app: &Shared, cursor_on: Option<Date>) {
     let (y, m) = a.dp_month;
     let grid = glasslet_cal_core::month_grid(y, m, a.shared.week_start);
     let today = view::today(&a);
-    let picked = if a.dp_for == "quick" { a.quick_due } else { a.targets.first().and_then(|i| due_of(&a, i)).map(|d| d.date) };
+    let picked = if a.dp_for == "quick" {
+        a.quick_due
+    } else {
+        a.targets
+            .first()
+            .and_then(|i| due_of(&a, i))
+            .map(|d| d.date)
+    };
     let cells: Vec<DateCell> = grid
         .iter()
         .map(|d| DateCell {
@@ -1529,13 +1907,23 @@ fn dp_fill(app: &Shared, cursor_on: Option<Date>) {
             dim: d.m != m,
             today: *d == today,
             picked: Some(*d) == picked,
-            kind: if d.weekday() == 6 || a.holidays.is_holiday(*d) { 2 } else if d.weekday() == 5 { 1 } else { 0 },
+            kind: if d.weekday() == 6 || a.holidays.is_holiday(*d) {
+                2
+            } else if d.weekday() == 5 {
+                1
+            } else {
+                0
+            },
             lunar: SharedString::new(),
             spoken: view::date_text(*d, today, "ymd").into(),
         })
         .collect();
     a.ui.set_dp_cells(model(cells));
-    let title = if i18n::lang() == "ko" { format!("{y}년 {m}월") } else { format!("{m}/{y}") };
+    let title = if i18n::lang() == "ko" {
+        format!("{y}년 {m}월")
+    } else {
+        format!("{m}/{y}")
+    };
     a.ui.set_dp_title(title.into());
     if let Some(c) = cursor_on
         && let Some(i) = grid.iter().position(|x| *x == c)
@@ -1589,8 +1977,14 @@ fn tk_key(app: &Shared, k: &str) {
             let hm = match digits.len() {
                 0 => None,
                 1 | 2 => Some((digits.parse::<u8>().unwrap_or(0), 0)),
-                3 => Some((digits[..1].parse::<u8>().unwrap_or(0), digits[1..].parse::<u8>().unwrap_or(0))),
-                _ => Some((digits[..2].parse::<u8>().unwrap_or(0), digits[2..4].parse::<u8>().unwrap_or(0))),
+                3 => Some((
+                    digits[..1].parse::<u8>().unwrap_or(0),
+                    digits[1..].parse::<u8>().unwrap_or(0),
+                )),
+                _ => Some((
+                    digits[..2].parse::<u8>().unwrap_or(0),
+                    digits[2..4].parse::<u8>().unwrap_or(0),
+                )),
             };
             if hm.is_some_and(|(h, m)| h > 23 || m > 59) {
                 app.borrow_mut().toast(t("Not a time"), 1, "");
@@ -1641,19 +2035,40 @@ fn tk_key(app: &Shared, k: &str) {
 // ---------------------------------------------------------------- menus
 
 fn entry(id: &str, label: &str, key: &str) -> MenuEntry {
-    MenuEntry { id: id.into(), label: label.into(), key: key.into(), ..MenuEntry::default() }
+    MenuEntry {
+        id: id.into(),
+        label: label.into(),
+        key: key.into(),
+        ..MenuEntry::default()
+    }
 }
 
 fn sep() -> MenuEntry {
-    MenuEntry { separator: true, ..MenuEntry::default() }
+    MenuEntry {
+        separator: true,
+        ..MenuEntry::default()
+    }
 }
 
 fn show_popup(app: &Shared, kind: &str, id: &str, items: Vec<MenuEntry>, at: Option<(f32, f32)>) {
     let mut a = app.borrow_mut();
     a.popup = (kind.into(), id.into());
     let (x, y) = at.unwrap_or_else(|| {
-        let y = a.cursor.as_deref().and_then(|c| view::place_of(&a, c)).map(|(y, _)| y + a.ui.get_list_y() + 120.0).unwrap_or(120.0);
-        (a.ui.window().size().to_logical(a.ui.window().scale_factor()).width * 0.3 + 200.0, y)
+        let y = a
+            .cursor
+            .as_deref()
+            .and_then(|c| view::place_of(&a, c))
+            .map(|(y, _)| y + a.ui.get_list_y() + 120.0)
+            .unwrap_or(120.0);
+        (
+            a.ui.window()
+                .size()
+                .to_logical(a.ui.window().scale_factor())
+                .width
+                * 0.3
+                + 200.0,
+            y,
+        )
     });
     // A cursor row scrolled above the list would put the menu off the top.
     let y = y.max(44.0);
@@ -1679,14 +2094,29 @@ fn show_popup(app: &Shared, kind: &str, id: &str, items: Vec<MenuEntry>, at: Opt
 
 fn row_menu(app: &Shared, at: Option<(f32, f32)>) {
     let ids = targets(&app.borrow());
-    let Some(first) = ids.first().cloned() else { return };
-    let (done, star) = app.borrow().store.get(&first).map(|t0| (t0.done, t0.star)).unwrap_or((false, false));
+    let Some(first) = ids.first().cloned() else {
+        return;
+    };
+    let (done, star) = app
+        .borrow()
+        .store
+        .get(&first)
+        .map(|t0| (t0.done, t0.star))
+        .unwrap_or((false, false));
     app.borrow_mut().targets = ids.clone();
     let mut items = vec![
-        entry("check", if done { t("Not done") } else { t("Done") }, "Space"),
+        entry(
+            "check",
+            if done { t("Not done") } else { t("Done") },
+            "Space",
+        ),
         entry("due", t("Due…"), "D"),
         entry("remind", t("Reminder…"), "B"),
-        entry("star", if star { t("Unstar") } else { t("Star") }, if star { "-" } else { "+" }),
+        entry(
+            "star",
+            if star { t("Unstar") } else { t("Star") },
+            if star { "-" } else { "+" },
+        ),
         entry("move", t("Move to list…"), "M"),
     ];
     if ids.len() == 1 {
@@ -1698,7 +2128,11 @@ fn row_menu(app: &Shared, at: Option<(f32, f32)>) {
     }
     let is_sub = app.borrow().store.parent_of(&first).is_some();
     if !done {
-        items.push(if is_sub { entry("outdent", t("Not a subtask"), "[") } else { entry("indent", t("Make a subtask"), "]") });
+        items.push(if is_sub {
+            entry("outdent", t("Not a subtask"), "[")
+        } else {
+            entry("indent", t("Make a subtask"), "]")
+        });
     }
     items.push(sep());
     items.push(entry("top", t("To the top"), "Ctrl+Shift+↑"));
@@ -1713,14 +2147,21 @@ fn row_menu(app: &Shared, at: Option<(f32, f32)>) {
 fn list_menu(app: &Shared, kind: &str, ids: Vec<String>, at: Option<(f32, f32)>) {
     let items: Vec<MenuEntry> = {
         let a = app.borrow();
-        let cur = ids.first().and_then(|i| a.store.list_of(i)).map(|l| l.id.clone());
-        a.store.lists.iter().map(|e| {
-            let mut m = entry(&e.list.id, &e.list.name, "");
-            if cur.as_deref() == Some(e.list.id.as_str()) {
-                m.caption = t("now").into();
-            }
-            m
-        }).collect()
+        let cur = ids
+            .first()
+            .and_then(|i| a.store.list_of(i))
+            .map(|l| l.id.clone());
+        a.store
+            .lists
+            .iter()
+            .map(|e| {
+                let mut m = entry(&e.list.id, &e.list.name, "");
+                if cur.as_deref() == Some(e.list.id.as_str()) {
+                    m.caption = t("now").into();
+                }
+                m
+            })
+            .collect()
     };
     if kind == "move" && ids.is_empty() {
         return;
@@ -1734,7 +2175,10 @@ fn remind_menu(app: &Shared, ids: Vec<String>, at: Option<(f32, f32)>) {
     // (a date-only due starts at 00:00, so −10 min would ring the night before).
     let (ids, timed): (Vec<String>, bool) = {
         let a = app.borrow();
-        let dues: Vec<(String, Due)> = ids.iter().filter_map(|i| due_of(&a, i).map(|d| (i.clone(), d))).collect();
+        let dues: Vec<(String, Due)> = ids
+            .iter()
+            .filter_map(|i| due_of(&a, i).map(|d| (i.clone(), d)))
+            .collect();
         let timed = dues.iter().all(|(_, d)| d.time.is_some());
         (dues.into_iter().map(|x| x.0).collect(), timed)
     };
@@ -1743,15 +2187,36 @@ fn remind_menu(app: &Shared, ids: Vec<String>, at: Option<(f32, f32)>) {
         return;
     }
     let mut items = if timed {
-        vec![entry("0m", t("At the due time"), ""), entry("-10m", t("10 min before"), ""), entry("-1h", t("1 hour before"), ""), entry("-1d@09:00", &view::remind_text(&app.borrow(), "-1d@09:00"), "")]
+        vec![
+            entry("0m", t("At the due time"), ""),
+            entry("-10m", t("10 min before"), ""),
+            entry("-1h", t("1 hour before"), ""),
+            entry(
+                "-1d@09:00",
+                &view::remind_text(&app.borrow(), "-1d@09:00"),
+                "",
+            ),
+        ]
     } else {
-        vec![entry("0d@09:00", &view::remind_text(&app.borrow(), "0d@09:00"), ""), entry("-1d@09:00", &view::remind_text(&app.borrow(), "-1d@09:00"), "")]
+        vec![
+            entry(
+                "0d@09:00",
+                &view::remind_text(&app.borrow(), "0d@09:00"),
+                "",
+            ),
+            entry(
+                "-1d@09:00",
+                &view::remind_text(&app.borrow(), "-1d@09:00"),
+                "",
+            ),
+        ]
     };
     items.push(entry("custom", t("At a time…"), ""));
     items.push(entry("off", t("No reminder"), ""));
     // Clock rings the reminders; say so when it is not running (§9.2).
     // A phone posts its own reminders (platform::post_reminders).
-    let clock_off = !platform::MOBILE && !glasslet_shell::instance::running(&app.borrow().clock_state);
+    let clock_off =
+        !platform::MOBILE && !glasslet_shell::instance::running(&app.borrow().clock_state);
     if clock_off {
         items.push(sep());
         let mut m = entry("start-clock", t("Clock is off, so it will not ring"), "");
@@ -1764,16 +2229,33 @@ fn remind_menu(app: &Shared, ids: Vec<String>, at: Option<(f32, f32)>) {
 }
 
 fn side_menu(app: &Shared, id: &str, at: Option<(f32, f32)>) {
-    let Some(l) = id.strip_prefix("l:") else { return };
+    let Some(l) = id.strip_prefix("l:") else {
+        return;
+    };
     let is_default = l == glasslet_todo_core::store::DEFAULT_LIST;
     // Google Tasks' list menu: the sorts first, the current one ticked, then
     // the list's own actions.
-    let cur = app.borrow().sort.get(l).cloned().unwrap_or_else(|| "mine".into());
+    let cur = app
+        .borrow()
+        .sort
+        .get(l)
+        .cloned()
+        .unwrap_or_else(|| "mine".into());
     let mut items: Vec<MenuEntry> = glasslet_todo_core::Sort::ALL
         .iter()
-        .map(|so| MenuEntry { tickable: true, checked: so.name() == cur, ..entry(&format!("sort:{}", so.name()), sort_word(*so), "") })
+        .map(|so| MenuEntry {
+            tickable: true,
+            checked: so.name() == cur,
+            ..entry(&format!("sort:{}", so.name()), sort_word(*so), "")
+        })
         .collect();
-    items.insert(0, MenuEntry { heading: true, ..entry("", t("Sort by"), "") });
+    items.insert(
+        0,
+        MenuEntry {
+            heading: true,
+            ..entry("", t("Sort by"), "")
+        },
+    );
     // Then as Google Tasks: rename, delete; clear the finished; and
     // Glasslet's own (tint, order) last.
     items.extend([sep(), entry("rename", t("Rename list"), "")]);
@@ -1782,7 +2264,14 @@ fn side_menu(app: &Shared, id: &str, at: Option<(f32, f32)>) {
         d.danger = true;
         items.push(d);
     }
-    items.extend([sep(), entry("clear", t("Delete all completed tasks"), ""), sep(), entry("tint", t("Tint…"), ""), entry("up", t("Move up"), ""), entry("down", t("Move down"), "")]);
+    items.extend([
+        sep(),
+        entry("clear", t("Delete all completed tasks"), ""),
+        sep(),
+        entry("tint", t("Tint…"), ""),
+        entry("up", t("Move up"), ""),
+        entry("down", t("Move down"), ""),
+    ]);
     show_popup(app, "side", l, items, at);
 }
 
@@ -1829,7 +2318,11 @@ fn popup_chose(app: &Shared, choice: &str) {
             view::refresh(app);
         }
         "tint" => {
-            apply(app, vec![Op::ListTint(pid.clone(), choice.to_string())], vec![]);
+            apply(
+                app,
+                vec![Op::ListTint(pid.clone(), choice.to_string())],
+                vec![],
+            );
             view::refresh(app);
         }
         "deflist" => {
@@ -1862,7 +2355,12 @@ fn side_chose(app: &Shared, l: &str, choice: &str) {
         "rename" => start_list_edit(app, l),
         "sort" => {
             // Google Tasks' list sorts: my order, date, starred, recent.
-            let cur = app.borrow().sort.get(l).cloned().unwrap_or_else(|| "mine".into());
+            let cur = app
+                .borrow()
+                .sort
+                .get(l)
+                .cloned()
+                .unwrap_or_else(|| "mine".into());
             let items: Vec<MenuEntry> = glasslet_todo_core::Sort::ALL
                 .iter()
                 .map(|so| {
@@ -1876,17 +2374,30 @@ fn side_chose(app: &Shared, l: &str, choice: &str) {
             show_popup(app, "sort", l, items, None);
         }
         "tint" => {
-            let items: Vec<MenuEntry> = glasslet_shell::tint::TINTS.iter().map(|n| entry(n, t(tint_word(n)), "")).collect();
+            let items: Vec<MenuEntry> = glasslet_shell::tint::TINTS
+                .iter()
+                .map(|n| entry(n, t(tint_word(n)), ""))
+                .collect();
             show_popup(app, "tint", l, items, None);
         }
         "up" | "down" => {
             let place = {
                 let a = app.borrow();
-                let Some(i) = a.store.list_index(l) else { return };
-                let j = if choice == "up" { i.checked_sub(1) } else { Some(i + 1).filter(|j| *j < a.store.lists.len()) };
+                let Some(i) = a.store.list_index(l) else {
+                    return;
+                };
+                let j = if choice == "up" {
+                    i.checked_sub(1)
+                } else {
+                    Some(i + 1).filter(|j| *j < a.store.lists.len())
+                };
                 let Some(j) = j else { return };
                 let other = a.store.lists[j].list.id.clone();
-                if choice == "up" { Place::Before(other) } else { Place::After(other) }
+                if choice == "up" {
+                    Place::Before(other)
+                } else {
+                    Place::After(other)
+                }
             };
             apply(app, vec![Op::ListOrder(l.to_string(), place)], vec![]);
             view::refresh(app);
@@ -1896,16 +2407,28 @@ fn side_chose(app: &Shared, l: &str, choice: &str) {
             let name = a.store.list(l).map(|x| x.name.clone()).unwrap_or_default();
             a.confirm = format!("clear:{l}");
             a.ui.set_confirm_title(t("Finished tasks to the trash?").into());
-            a.ui.set_confirm_text(tf("The finished tasks of {} go to the trash (kept 30 days).", &[&name]).into());
+            a.ui.set_confirm_text(
+                tf(
+                    "The finished tasks of {} go to the trash (kept 30 days).",
+                    &[&name],
+                )
+                .into(),
+            );
             a.ui.set_confirm_danger(false);
             a.ui.set_confirm_yes(false);
             let c = a.confirm.clone();
             a.ui.set_confirm_id(c.into());
         }
         "remove" => {
-            let name = app.borrow().store.list(l).map(|x| x.name.clone()).unwrap_or_default();
+            let name = app
+                .borrow()
+                .store
+                .list(l)
+                .map(|x| x.name.clone())
+                .unwrap_or_default();
             if apply(app, vec![Op::ListRemove(l.to_string())], vec![]) {
-                app.borrow_mut().toast(&tf("List {} went to the trash", &[&name]), 2, "undo");
+                app.borrow_mut()
+                    .toast(&tf("List {} went to the trash", &[&name]), 2, "undo");
             }
             // The list shown went: refresh gives the focus to its neighbour.
             view::refresh(app);
@@ -1917,13 +2440,27 @@ fn side_chose(app: &Shared, l: &str, choice: &str) {
 
 fn start_clock(app: &Shared) {
     if glasslet_shell::paths::is_scratch() {
-        app.borrow_mut().toast(t("A scratch run does not start Clock"), 0, "");
+        app.borrow_mut()
+            .toast(t("A scratch run does not start Clock"), 0, "");
         return;
     }
-    let exe = std::env::current_exe().ok().and_then(|p| p.parent().map(|d| d.join(if cfg!(windows) { "glasslet-clock.exe" } else { "glasslet-clock" })));
-    match exe.filter(|p| p.exists()).map(|p| std::process::Command::new(p).arg("--background").spawn()) {
+    let exe = std::env::current_exe().ok().and_then(|p| {
+        p.parent().map(|d| {
+            d.join(if cfg!(windows) {
+                "glasslet-clock.exe"
+            } else {
+                "glasslet-clock"
+            })
+        })
+    });
+    match exe
+        .filter(|p| p.exists())
+        .map(|p| std::process::Command::new(p).arg("--background").spawn())
+    {
         Some(Ok(_)) => app.borrow_mut().toast(t("Clock started"), 0, ""),
-        _ => app.borrow_mut().toast(t("Clock was not found next to Todo"), 1, ""),
+        _ => app
+            .borrow_mut()
+            .toast(t("Clock was not found next to Todo"), 1, ""),
     }
 }
 
@@ -1931,14 +2468,28 @@ fn start_clock(app: &Shared) {
 
 fn start_list_edit(app: &Shared, l: &str) {
     let mut a = app.borrow_mut();
-    let name = if l == "+new" { String::new() } else { a.store.list(l).map(|x| x.name.clone()).unwrap_or_default() };
+    let name = if l == "+new" {
+        String::new()
+    } else {
+        a.store.list(l).map(|x| x.name.clone()).unwrap_or_default()
+    };
     a.side_edit = l.to_string();
     // The views, the LISTS heading, then the lists (as view::side lays them).
     if let Some(i) = a.store.list_index(l) {
-        a.ui.set_side_edit_y(view::SIDE_TOP + 26.0 + view::SIDE_VIEWS as f32 * view::SIDE_ROW + 26.0 + i as f32 * view::SIDE_ROW);
+        a.ui.set_side_edit_y(
+            view::SIDE_TOP
+                + 26.0
+                + view::SIDE_VIEWS as f32 * view::SIDE_ROW
+                + 26.0
+                + i as f32 * view::SIDE_ROW,
+        );
     }
     a.ui.set_side_edit_text(name.into());
-    a.ui.set_side_edit_id(if l == "+new" { "+new".into() } else { format!("l:{l}").into() });
+    a.ui.set_side_edit_id(if l == "+new" {
+        "+new".into()
+    } else {
+        format!("l:{l}").into()
+    });
 }
 
 fn side_edit_done(app: &Shared, ok: bool) {
@@ -1955,7 +2506,10 @@ fn side_edit_done(app: &Shared, ok: bool) {
         let r = app.borrow_mut().store.list_add(&name, None, now_ms());
         match r {
             Ok(id) => {
-                app.borrow_mut().push_step(Step { undo: vec![Op::ListRemove(id.clone())], redo: vec![Op::ListRestore(id.clone())] });
+                app.borrow_mut().push_step(Step {
+                    undo: vec![Op::ListRemove(id.clone())],
+                    redo: vec![Op::ListRestore(id.clone())],
+                });
                 go(app, Where::List(id));
             }
             Err(e) => {
@@ -1972,7 +2526,11 @@ fn side_edit_done(app: &Shared, ok: bool) {
 // ---------------------------------------------------------------- quick add
 
 fn lists_named(app: &App) -> Vec<(String, String)> {
-    app.store.lists.iter().map(|e| (e.list.id.clone(), e.list.name.clone())).collect()
+    app.store
+        .lists
+        .iter()
+        .map(|e| (e.list.id.clone(), e.list.name.clone()))
+        .collect()
 }
 
 fn default_due(app: &App) -> Option<Date> {
@@ -2002,20 +2560,43 @@ fn quick_edited(app: &Shared, text: &str) {
         let (kind, text0) = match &c.kind {
             ChipKind::Due | ChipKind::DefaultDue => {
                 let d = a.quick_alt.and_then(|i| q.alts.get(i).copied()).or(q.due);
-                ("due", d.map(|d| view::due_text(&a, &d, today)).unwrap_or_default())
+                (
+                    "due",
+                    d.map(|d| view::due_text(&a, &d, today)).unwrap_or_default(),
+                )
             }
-            ChipKind::List(ListPick::Existing(id)) => ("list", format!("@{}", a.store.list(id).map(|l| l.name.clone()).unwrap_or_default())),
+            ChipKind::List(ListPick::Existing(id)) => (
+                "list",
+                format!(
+                    "@{}",
+                    a.store.list(id).map(|l| l.name.clone()).unwrap_or_default()
+                ),
+            ),
             ChipKind::List(ListPick::New(n)) => ("list", tf("New list {}", &[n])),
             ChipKind::Tag(tg) => ("tag", format!("#{tg}")),
             ChipKind::Star => ("star", "★".to_string()),
         };
-        chips.push(QChip { kind: kind.into(), text: text0.into(), alt: false, on: false });
+        chips.push(QChip {
+            kind: kind.into(),
+            text: text0.into(),
+            alt: false,
+            on: false,
+        });
     }
     // Another reading of the hour: ↓ ↑ pick (§5).
     for (i, d) in q.alts.iter().enumerate().take(2) {
-        chips.push(QChip { kind: format!("alt:{i}").into(), text: format!("↓ {}", view::due_text(&a, d, today)).into(), alt: true, on: a.quick_alt == Some(i) });
+        chips.push(QChip {
+            kind: format!("alt:{i}").into(),
+            text: format!("↓ {}", view::due_text(&a, d, today)).into(),
+            alt: true,
+            on: a.quick_alt == Some(i),
+        });
     }
-    let hint = if q.ambiguous { t("Another reading: ↓ ↑") } else { "" };
+    let hint = if q.ambiguous {
+        t("Another reading: ↓ ↑")
+    } else {
+        ""
+    };
     a.ui.set_quick_chips(model(chips));
     a.ui.set_quick_hint(hint.into());
 }
@@ -2023,11 +2604,24 @@ fn quick_edited(app: &Shared, text: &str) {
 /// × on a chip: its words go back to the title (quoted, so they stay text).
 fn quick_chip(app: &Shared, i: i32, alt: bool) {
     let text = app.borrow().ui.get_quick_text().to_string();
-    let kind = app.borrow().ui.get_quick_chips().row_data(i as usize).map(|c| c.kind.to_string()).unwrap_or_default();
+    let kind = app
+        .borrow()
+        .ui
+        .get_quick_chips()
+        .row_data(i as usize)
+        .map(|c| c.kind.to_string())
+        .unwrap_or_default();
     if alt {
-        if let Some(n) = kind.strip_prefix("alt:").and_then(|n| n.parse::<usize>().ok()) {
+        if let Some(n) = kind
+            .strip_prefix("alt:")
+            .and_then(|n| n.parse::<usize>().ok())
+        {
             let mut a = app.borrow_mut();
-            a.quick_alt = if a.quick_alt == Some(n) { None } else { Some(n) };
+            a.quick_alt = if a.quick_alt == Some(n) {
+                None
+            } else {
+                Some(n)
+            };
         }
         quick_edited(app, &text);
         return;
@@ -2036,7 +2630,9 @@ fn quick_chip(app: &Shared, i: i32, alt: bool) {
         let a = app.borrow();
         quick::parse(&text, civil_now(&a), &lists_named(&a), default_due(&a), &[])
     };
-    let Some(c) = q.chips.get(i as usize) else { return };
+    let Some(c) = q.chips.get(i as usize) else {
+        return;
+    };
     if c.kind == ChipKind::DefaultDue {
         app.borrow_mut().quick_no_default = true;
         quick_edited(app, &text);
@@ -2064,7 +2660,10 @@ fn quick_key(app: &Shared, k: &str) {
     let n = {
         let a = app.borrow();
         // Only two alternatives are shown as chips.
-        quick::parse(&text, civil_now(&a), &lists_named(&a), default_due(&a), &[]).alts.len().min(2)
+        quick::parse(&text, civil_now(&a), &lists_named(&a), default_due(&a), &[])
+            .alts
+            .len()
+            .min(2)
     };
     if n == 0 {
         return;
@@ -2098,7 +2697,11 @@ fn new_task(app: &Shared) {
             // A view: the default list (Settings), as quick add did.
             Where::View(_) => {
                 let d = a.settings.default_list.clone();
-                if a.store.list(&d).is_some() { d } else { glasslet_todo_core::store::DEFAULT_LIST.to_string() }
+                if a.store.list(&d).is_some() {
+                    d
+                } else {
+                    glasslet_todo_core::store::DEFAULT_LIST.to_string()
+                }
             }
         };
         (a.ui.get_mobile(), list)
@@ -2133,7 +2736,18 @@ fn quick_due_set(app: &Shared, d: Option<Date>) {
         a.quick_due = d;
         // A date picked here wins over Today's default.
         a.quick_no_default = d.is_some() || a.quick_no_default;
-        let text = d.map(|d| view::due_text(&a, &Due { date: d, time: None }, view::today(&a))).unwrap_or_default();
+        let text = d
+            .map(|d| {
+                view::due_text(
+                    &a,
+                    &Due {
+                        date: d,
+                        time: None,
+                    },
+                    view::today(&a),
+                )
+            })
+            .unwrap_or_default();
         a.ui.set_quick_due(text.into());
         a.ui.get_quick_text()
     };
@@ -2160,7 +2774,13 @@ fn quick_done(app: &Shared, ok: bool) {
         let a = app.borrow();
         let q = quick::parse(&text, civil_now(&a), &lists_named(&a), default_due(&a), &[]);
         // The sheet's date button (a phone) picks the date, not the words.
-        let alt = a.quick_due.map(|d| Due { date: d, time: q.due.and_then(|x| x.time) }).or_else(|| a.quick_alt.and_then(|i| q.alts.get(i).copied()));
+        let alt = a
+            .quick_due
+            .map(|d| Due {
+                date: d,
+                time: q.due.and_then(|x| x.time),
+            })
+            .or_else(|| a.quick_alt.and_then(|i| q.alts.get(i).copied()));
         let in_list = match &a.at {
             Where::List(l) => Some(l.clone()),
             _ => None,
@@ -2192,24 +2812,48 @@ fn quick_done(app: &Shared, ok: bool) {
         }
         None => in_list.or_else(|| {
             let a = app.borrow();
-            Some(a.settings.default_list.clone()).filter(|l| !l.is_empty() && a.store.list(l).is_some())
+            Some(a.settings.default_list.clone())
+                .filter(|l| !l.is_empty() && a.store.list(l).is_some())
         }),
     };
     let due = alt.or(q.due);
     let (new, bottom) = {
         let a = app.borrow();
         let note = a.ui.get_quick_note().trim_end().to_string();
-        (NewTask { title: q.title.clone(), due, star: q.star || a.ui.get_quick_star(), tags: q.tags.clone(), note, remind: default_remind(&a, due), ..NewTask::default() }, a.settings.new_bottom)
+        (
+            NewTask {
+                title: q.title.clone(),
+                due,
+                star: q.star || a.ui.get_quick_star(),
+                tags: q.tags.clone(),
+                note,
+                remind: default_remind(&a, due),
+                ..NewTask::default()
+            },
+            a.settings.new_bottom,
+        )
     };
     let now = now_ms();
-    let r = app.borrow_mut().store.create(list.as_deref(), new.clone(), now);
+    let r = app
+        .borrow_mut()
+        .store
+        .create(list.as_deref(), new.clone(), now);
     match r {
         Ok(id) => {
             if bottom {
                 let _ = app.borrow_mut().store.reorder(&id, Place::Bottom, now);
             }
             let mut undo = vec![Op::Delete(id.clone())];
-            let mut redo: Vec<Op> = undo_extra.iter().filter_map(|op| if let Op::ListRemove(l) = op { Some(Op::ListRestore(l.clone())) } else { None }).collect();
+            let mut redo: Vec<Op> = undo_extra
+                .iter()
+                .filter_map(|op| {
+                    if let Op::ListRemove(l) = op {
+                        Some(Op::ListRestore(l.clone()))
+                    } else {
+                        None
+                    }
+                })
+                .collect();
             redo.push(Op::Restore(id.clone()));
             undo.extend(undo_extra);
             app.borrow_mut().push_step(Step { undo, redo });
@@ -2229,10 +2873,20 @@ fn quick_done(app: &Shared, ok: bool) {
             view::render(app);
             view::keep_in_view(app);
             // Shown somewhere else? Say where it went.
-            let shown = app.borrow().built.iter().any(|b| b.task.as_deref() == Some(id.as_str()));
+            let shown = app
+                .borrow()
+                .built
+                .iter()
+                .any(|b| b.task.as_deref() == Some(id.as_str()));
             if !shown {
-                let name = app.borrow().store.list_of(&id).map(|l| l.name.clone()).unwrap_or_default();
-                app.borrow_mut().toast(&tf("Added to {}", &[&name]), 0, "undo");
+                let name = app
+                    .borrow()
+                    .store
+                    .list_of(&id)
+                    .map(|l| l.name.clone())
+                    .unwrap_or_default();
+                app.borrow_mut()
+                    .toast(&tf("Added to {}", &[&name]), 0, "undo");
             }
             let w = Rc::downgrade(app);
             slint::Timer::single_shot(Duration::from_millis(400), move || {
@@ -2340,7 +2994,9 @@ fn key(app: &Shared, k: &str) -> bool {
         return true;
     }
     match k {
-        "look" => crate::platform::look::set_mode(crate::platform::look::next(crate::platform::look::current().0)),
+        "look" => crate::platform::look::set_mode(crate::platform::look::next(
+            crate::platform::look::current().0,
+        )),
         "undo" | "u" => undo(app),
         "redo" => redo(app),
         "settings" => pages::show(app, "settings"),
@@ -2471,7 +3127,9 @@ fn row_act(app: &Shared, act: &str, id: &str) {
         "aside" => {
             let r = app.borrow_mut().store.put_aside(std::path::Path::new(id));
             match r {
-                Ok(()) => app.borrow_mut().toast(t("The copy is kept in trash/conflicts"), 0, ""),
+                Ok(()) => app
+                    .borrow_mut()
+                    .toast(t("The copy is kept in trash/conflicts"), 0, ""),
                 Err(e) => {
                     let m = werr(&e);
                     app.borrow_mut().toast(&m, 1, "");
@@ -2508,7 +3166,10 @@ fn open_task(app: &Shared, occ: &str) {
     };
     let found = {
         let mut a = app.borrow_mut();
-        a.store.resolve_loading(&id).ok().and_then(|i| a.store.list_of(&i).map(|l| (i.clone(), l.id.clone())))
+        a.store
+            .resolve_loading(&id)
+            .ok()
+            .and_then(|i| a.store.list_of(&i).map(|l| (i.clone(), l.id.clone())))
     };
     let Some((id, list)) = found else {
         app.borrow_mut().toast(t("That task was not found"), 1, "");
@@ -2517,7 +3178,11 @@ fn open_task(app: &Shared, occ: &str) {
     go(app, Where::List(list));
     let fold = {
         let a = app.borrow();
-        let l = a.store.list_of(&id).map(|l| l.id.clone()).unwrap_or_default();
+        let l = a
+            .store
+            .list_of(&id)
+            .map(|l| l.id.clone())
+            .unwrap_or_default();
         (a.store.get(&id).is_some_and(|t0| t0.done) && !a.done_open.contains(&l)).then_some(l)
     };
     if let Some(l) = fold {
@@ -2526,7 +3191,8 @@ fn open_task(app: &Shared, occ: &str) {
     set_cursor(app, &id, false);
     open_detail(app, &id);
     if due.is_some() && app.borrow().store.get(&id).is_some_and(|t0| t0.due != due) {
-        app.borrow_mut().toast(t("That occurrence is already finished"), 0, "");
+        app.borrow_mut()
+            .toast(t("That occurrence is already finished"), 0, "");
     }
 }
 
@@ -2534,7 +3200,9 @@ fn open_task(app: &Shared, occ: &str) {
 fn inbox(app: &Shared) {
     let dir = app.borrow().roots.state.clone();
     for text in glasslet_shell::instance::take(&dir) {
-        let Ok(v) = serde_json::from_str::<serde_json::Value>(&text) else { continue };
+        let Ok(v) = serde_json::from_str::<serde_json::Value>(&text) else {
+            continue;
+        };
         let s = |k: &str| v.get(k).and_then(|x| x.as_str()).unwrap_or("").to_string();
         match s("cmd").as_str() {
             "show" => show(app),
@@ -2560,10 +3228,21 @@ fn inbox(app: &Shared) {
                 if !list.is_empty() {
                     // The list by id or name is shown (a name may hold spaces,
                     // which `@name` cannot); an unknown one becomes `@name`.
-                    let known = app.borrow().store.lists.iter().find(|e| e.list.id == list || e.list.name == list).map(|e| e.list.id.clone());
+                    let known = app
+                        .borrow()
+                        .store
+                        .lists
+                        .iter()
+                        .find(|e| e.list.id == list || e.list.name == list)
+                        .map(|e| e.list.id.clone());
                     match known {
                         Some(l) => go(app, Where::List(l)),
-                        None => text = format!("{text} @{}", list.split_whitespace().collect::<Vec<_>>().join("_")),
+                        None => {
+                            text = format!(
+                                "{text} @{}",
+                                list.split_whitespace().collect::<Vec<_>>().join("_")
+                            )
+                        }
                     }
                 }
                 app.borrow().ui.set_quick_text(text.trim().into());
@@ -2625,7 +3304,13 @@ fn reload_if_changed(app: &Shared) {
 fn tell_conflicts(app: &Shared) {
     let names: Vec<String> = {
         let mut a = app.borrow_mut();
-        let new: Vec<(Option<String>, PathBuf)> = a.store.conflicts.iter().filter(|c| !a.told_conflicts.contains(&c.file)).map(|c| (c.list.clone(), c.file.clone())).collect();
+        let new: Vec<(Option<String>, PathBuf)> = a
+            .store
+            .conflicts
+            .iter()
+            .filter(|c| !a.told_conflicts.contains(&c.file))
+            .map(|c| (c.list.clone(), c.file.clone()))
+            .collect();
         let mut n = Vec::new();
         for (l, f) in new {
             n.push(view::conflict_name(&a, l.as_deref(), &f));
@@ -2635,14 +3320,20 @@ fn tell_conflicts(app: &Shared) {
         n
     };
     if !names.is_empty() {
-        app.borrow_mut().toast(&tf("Sync conflict in {} (marked !)", &[&names.join(", ")]), 2, "");
+        app.borrow_mut().toast(
+            &tf("Sync conflict in {} (marked !)", &[&names.join(", ")]),
+            2,
+            "",
+        );
     }
 }
 
 /// Once a second: the inbox, a retry, files changed outside, midnight.
 /// Settings another PC (through the sync) or program changed: shown at once.
 fn absorb_settings(app: &Shared) {
-    let Some(text) = app.borrow_mut().settings_file.changed() else { return };
+    let Some(text) = app.borrow_mut().settings_file.changed() else {
+        return;
+    };
     let new = Settings::parse(&text);
     {
         let mut a = app.borrow_mut();
@@ -2693,7 +3384,18 @@ fn beat(app: &Shared) {
         let passed = {
             let a = app.borrow();
             let prev = a.last_beat;
-            a.store.lists.iter().flat_map(|e| e.list.items.iter()).any(|t0| !t0.done && t0.due.is_some_and(|d| d.time.is_some() && !d.overdue(prev, &a.store.zone) && d.overdue(now, &a.store.zone)))
+            a.store
+                .lists
+                .iter()
+                .flat_map(|e| e.list.items.iter())
+                .any(|t0| {
+                    !t0.done
+                        && t0.due.is_some_and(|d| {
+                            d.time.is_some()
+                                && !d.overdue(prev, &a.store.zone)
+                                && d.overdue(now, &a.store.zone)
+                        })
+                })
         };
         if passed {
             view::refresh(app);
@@ -2721,7 +3423,11 @@ fn phone_reminders(app: &Shared) {
                 // Only the occurrence the notice was for, while still open.
                 let (id, d) = glasslet_shell::id::split(&occ);
                 let (id, due) = (id.to_string(), d.and_then(Due::parse));
-                let open = app.borrow().store.get(&id).is_some_and(|t0| !t0.done && (due.is_none() || t0.due == due));
+                let open = app
+                    .borrow()
+                    .store
+                    .get(&id)
+                    .is_some_and(|t0| !t0.done && (due.is_none() || t0.due == due));
                 if open {
                     check(app, &id);
                 }
@@ -2782,7 +3488,13 @@ fn quit(app: &Shared) {
         let mut a = app.borrow_mut();
         a.confirm = "quit".into();
         a.ui.set_confirm_title(t("Quit without saving?").into());
-        a.ui.set_confirm_text(tf("{} changes could not be written yet. They are lost if you quit now.", &[&a.pending.len().to_string()]).into());
+        a.ui.set_confirm_text(
+            tf(
+                "{} changes could not be written yet. They are lost if you quit now.",
+                &[&a.pending.len().to_string()],
+            )
+            .into(),
+        );
         a.ui.set_confirm_danger(true);
         a.ui.set_confirm_yes(false);
         a.ui.set_confirm_id("quit".into());
@@ -2832,15 +3544,25 @@ fn confirm_chose(app: &Shared, yes: bool) {
             a.store.load_done();
             // Subtasks first: the redo's deletes never meet one a parent
             // took along; the undo puts parents back first (agy 2차 #7).
-            a.store.list_index(l).map(|li| Store::finished_in(&a.store, li)).unwrap_or_default()
+            a.store
+                .list_index(l)
+                .map(|li| Store::finished_in(&a.store, li))
+                .unwrap_or_default()
         };
         let r = app.borrow_mut().store.clear_finished(l, now_ms());
         match r {
             Ok(0) => app.borrow_mut().toast(t("No finished tasks"), 0, ""),
             Ok(n) => {
                 let mut a = app.borrow_mut();
-                a.push_step(Step { undo: ids.iter().rev().map(|i| Op::Restore(i.clone())).collect(), redo: ids.iter().map(|i| Op::Delete(i.clone())).collect() });
-                a.toast(&tf("{} finished tasks went to the trash", &[&n.to_string()]), 2, "undo");
+                a.push_step(Step {
+                    undo: ids.iter().rev().map(|i| Op::Restore(i.clone())).collect(),
+                    redo: ids.iter().map(|i| Op::Delete(i.clone())).collect(),
+                });
+                a.toast(
+                    &tf("{} finished tasks went to the trash", &[&n.to_string()]),
+                    2,
+                    "undo",
+                );
             }
             Err(e) => {
                 let m = werr(&e);
@@ -2923,7 +3645,9 @@ fn wire(app: &Shared) {
         }
     });
     on!(on_side_pick, |app, id| { side_pick(&app, &id) });
-    on!(on_side_menu, |app, id, x, y| { side_menu(&app, &id, Some((x, y))) });
+    on!(on_side_menu, |app, id, x, y| {
+        side_menu(&app, &id, Some((x, y)))
+    });
     on!(on_side_edit_done, |app, ok| { side_edit_done(&app, ok) });
     on!(on_quick_edited, |app, text| { quick_edited(&app, &text) });
     on!(on_quick_done, |app, ok| { quick_done(&app, ok) });
@@ -2937,7 +3661,9 @@ fn wire(app: &Shared) {
         tree_ui::flush_inline(&app);
         pick(&app, &id, c, s)
     });
-    on!(on_row_edit_live, |app, id, text| { app.borrow_mut().edit_live = Some((id.to_string(), text.to_string())) });
+    on!(on_row_edit_live, |app, id, text| {
+        app.borrow_mut().edit_live = Some((id.to_string(), text.to_string()))
+    });
     on!(on_row_act, |app, a0, id| {
         board_row(&app, &id);
         // A row's button ends the edit open now with what was typed
@@ -2947,7 +3673,9 @@ fn wire(app: &Shared) {
         }
         row_act(&app, &a0, &id)
     });
-    on!(on_row_edit, |app, id, text, how| { tree_ui::edit_done(&app, &id, &text, &how) });
+    on!(on_row_edit, |app, id, text, how| {
+        tree_ui::edit_done(&app, &id, &text, &how)
+    });
     on!(on_board_changed, |app| {
         // The window crossed the board's width (§25.6): the same list and
         // filter, alone or as the focused column. Widening shows the list
@@ -3040,7 +3768,9 @@ fn wire(app: &Shared) {
         IN_CHOSE.with(|x| x.set(false));
     });
     on!(on_setting, |app, id| { pages::setting(&app, &id) });
-    on!(on_trash_act, |app, a0, id| { pages::trash_act(&app, &a0, &id) });
+    on!(on_trash_act, |app, a0, id| {
+        pages::trash_act(&app, &a0, &id)
+    });
     on!(on_toast_action, |app, id, a0| {
         if a0 == "undo" {
             undo(&app);
@@ -3060,16 +3790,39 @@ fn wire(app: &Shared) {
         let a = app.borrow();
         a.mover.move_by(a.ui.window(), dx, dy, first);
     });
-    on!(on_resize_by, |app, ex, ey, dx, dy, first, mw, mh, xw, xh| {
+    on!(on_resize_by, |app,
+                       ex,
+                       ey,
+                       dx,
+                       dy,
+                       first,
+                       mw,
+                       mh,
+                       xw,
+                       xh| {
         let a = app.borrow();
-        a.mover.resize_within(a.ui.window(), crate::platform::drag::Resize { edge: (ex, ey), dx, dy, first, bounds: None, min: (mw, mh), max: (xw, xh) });
+        a.mover.resize_within(
+            a.ui.window(),
+            crate::platform::drag::Resize {
+                edge: (ex, ey),
+                dx,
+                dy,
+                first,
+                bounds: None,
+                min: (mw, mh),
+                max: (xw, xh),
+            },
+        );
     });
     on!(on_closed_popups, |app| {
         let _ = app;
     });
     on!(on_colour_chosen, |app, i| {
         let mut a = app.borrow_mut();
-        let name = glasslet_shell::tint::TINTS.get(i.max(0) as usize).copied().unwrap_or("forest");
+        let name = glasslet_shell::tint::TINTS
+            .get(i.max(0) as usize)
+            .copied()
+            .unwrap_or("forest");
         a.win.tint = name.into();
         let all: Vec<Tint> = a.ui.global::<Tints>().get_all().iter().collect();
         a.ui.set_tint(view::tint_named(&all, name));
@@ -3147,7 +3900,9 @@ fn main() -> Result<(), slint::PlatformError> {
     glasslet_shell::logfile::init("todo");
     let args: Vec<String> = std::env::args().collect();
     if args.iter().any(|a| a == "--help" || a == "-h") {
-        println!("glasslet-todo [--open -- ID] [--new [TITLE]] [--fullscreen [on|off]]\n\nMore: glasslet-cli todo --help");
+        println!(
+            "glasslet-todo [--open -- ID] [--new [TITLE]] [--fullscreen [on|off]]\n\nMore: glasslet-cli todo --help"
+        );
         return Ok(());
     }
     glasslet_shell::choose_display_server();
@@ -3160,7 +3915,11 @@ fn main() -> Result<(), slint::PlatformError> {
 fn android_main(android: slint::android::AndroidApp) {
     glasslet_mobile_shell::init(&android);
     // logcat and the log file (glasslet_shell::logfile), once init has set the folders.
-    let cat = android_logger::AndroidLogger::new(android_logger::Config::default().with_max_level(log::LevelFilter::Info).with_tag("glasslet-todo"));
+    let cat = android_logger::AndroidLogger::new(
+        android_logger::Config::default()
+            .with_max_level(log::LevelFilter::Info)
+            .with_tag("glasslet-todo"),
+    );
     glasslet_shell::logfile::init_with("todo", Some(Box::new(cat)));
     if let Err(e) = slint::android::init(android) {
         log::error!("todo: {e}");
@@ -3189,7 +3948,11 @@ fn start(args: Vec<String>) -> Result<(), slint::PlatformError> {
     // One Todo per PC: a second start hands over its request and ends.
     // Android runs one activity itself; a lock left by the last run (Back
     // keeps the process) would only end this one.
-    let _lock = match if platform::MOBILE { Ok(None) } else { glasslet_shell::instance::acquire(&roots.state).map(Some) } {
+    let _lock = match if platform::MOBILE {
+        Ok(None)
+    } else {
+        glasslet_shell::instance::acquire(&roots.state).map(Some)
+    } {
         Ok(l) => l,
         Err(glasslet_shell::instance::Busy) => {
             let _ = glasslet_shell::instance::send(&roots.state, &args_command(&args));
@@ -3223,7 +3986,8 @@ fn start(args: Vec<String>) -> Result<(), slint::PlatformError> {
     ui.set_on_top(win.on_top);
     if let Some((w, h)) = win.size {
         // geometry() keeps the logical size; physical would shrink it on HiDPI.
-        ui.window().set_size(slint::LogicalSize::new(w as f32, h as f32));
+        ui.window()
+            .set_size(slint::LogicalSize::new(w as f32, h as f32));
     }
     // §25.1: the list in `at`, the filter in `filter` (older files kept
     // a filter in `at`: go() finds the list).
@@ -3235,7 +3999,9 @@ fn start(args: Vec<String>) -> Result<(), slint::PlatformError> {
     };
     let rows = Rc::new(VecModel::<TaskRow>::default());
     ui.set_rows(rows.clone().into());
-    let clock_state = glasslet_shell::paths::state_root().unwrap_or_default().join("clock");
+    let clock_state = glasslet_shell::paths::state_root()
+        .unwrap_or_default()
+        .join("clock");
     let pos = win.pos;
 
     let app: Shared = Rc::new_cyclic(|me| {
@@ -3295,7 +4061,14 @@ fn start(args: Vec<String>) -> Result<(), slint::PlatformError> {
             fullscreen: Default::default(),
             last_day: today,
             told_conflicts: HashSet::new(),
-            holidays: std::fs::read_to_string(glasslet_shell::paths::data_root().unwrap_or_default().join("clock/holidays.json")).ok().and_then(|t| glasslet_cal_core::holidays::Holidays::with_overrides(&t).ok()).unwrap_or_else(glasslet_cal_core::holidays::Holidays::builtin),
+            holidays: std::fs::read_to_string(
+                glasslet_shell::paths::data_root()
+                    .unwrap_or_default()
+                    .join("clock/holidays.json"),
+            )
+            .ok()
+            .and_then(|t| glasslet_cal_core::holidays::Holidays::with_overrides(&t).ok())
+            .unwrap_or_else(glasslet_cal_core::holidays::Holidays::builtin),
             last_beat: now_ms(),
             slide_seq: 0,
             quick_alt: None,
@@ -3330,14 +4103,22 @@ fn start(args: Vec<String>) -> Result<(), slint::PlatformError> {
     // (agy 2차 #11).
     {
         let a = app.borrow();
-        a.fullscreen.seed((a.win.size.unwrap_or((440, 620)), a.win.pos));
+        a.fullscreen
+            .seed((a.win.size.unwrap_or((440, 620)), a.win.pos));
     }
     words(&app);
     sync::show(&app);
     tell_conflicts(&app);
     let problems = app.borrow().store.problems.len();
     if problems > 0 {
-        app.borrow_mut().toast(&tf("{} files could not be read (glasslet-cli todo doctor)", &[&problems.to_string()]), 1, "");
+        app.borrow_mut().toast(
+            &tf(
+                "{} files could not be read (glasslet-cli todo doctor)",
+                &[&problems.to_string()],
+            ),
+            1,
+            "",
+        );
     }
 
     crate::platform::look::follow("todo", {
@@ -3393,7 +4174,10 @@ fn start(args: Vec<String>) -> Result<(), slint::PlatformError> {
     }
     if std::env::var_os("GLASSLET_TODO_PERF").is_some() {
         let n = app.borrow().store.all_tasks().count();
-        eprintln!("glasslet-todo: shown in {:?} ({n} tasks)", t_start.elapsed());
+        eprintln!(
+            "glasslet-todo: shown in {:?} ({n} tasks)",
+            t_start.elapsed()
+        );
     }
     if !first.contains("\"cmd\":\"show\"") {
         let _ = glasslet_shell::instance::send(&roots.state, &first);
@@ -3401,11 +4185,15 @@ fn start(args: Vec<String>) -> Result<(), slint::PlatformError> {
     let timer = slint::Timer::default();
     {
         let weak = Rc::downgrade(&app);
-        timer.start(slint::TimerMode::Repeated, Duration::from_secs(1), move || {
-            if let Some(app) = weak.upgrade() {
-                beat(&app);
-            }
-        });
+        timer.start(
+            slint::TimerMode::Repeated,
+            Duration::from_secs(1),
+            move || {
+                if let Some(app) = weak.upgrade() {
+                    beat(&app);
+                }
+            },
+        );
     }
     let r = slint::run_event_loop();
     // A phone's Back leaves the loop without quit(): save as when leaving,
@@ -3437,12 +4225,22 @@ mod undo_tests {
     const NOW: i64 = 1_780_000_000_000;
 
     fn tmp() -> (std::path::PathBuf, Store) {
-        let p = std::env::temp_dir().join(format!("glasslet-todo-undo-{}", glasslet_shell::id::new()));
+        let p =
+            std::env::temp_dir().join(format!("glasslet-todo-undo-{}", glasslet_shell::id::new()));
         std::fs::create_dir_all(&p).unwrap();
         (p.clone(), Store::load(glasslet_todo_core::Roots::under(&p)))
     }
     fn add(s: &mut Store, title: &str, parent: Option<&str>) -> String {
-        s.create(None, NewTask { title: title.into(), parent: parent.map(str::to_string), ..NewTask::default() }, NOW).unwrap()
+        s.create(
+            None,
+            NewTask {
+                title: title.into(),
+                parent: parent.map(str::to_string),
+                ..NewTask::default()
+            },
+            NOW,
+        )
+        .unwrap()
     }
     /// One step as `apply_r` runs it, then its undo as `run_step` does.
     fn step_and_undo(s: &mut Store, ops: Vec<Op>) {
@@ -3465,7 +4263,11 @@ mod undo_tests {
         let c2 = add(&mut s, "c2", Some(&p));
         step_and_undo(&mut s, vec![Op::Delete(p.clone())]);
         for c in [&c1, &c2] {
-            assert_eq!(s.parent_of(c).as_deref(), Some(p.as_str()), "{c} back under p");
+            assert_eq!(
+                s.parent_of(c).as_deref(),
+                Some(p.as_str()),
+                "{c} back under p"
+            );
         }
         assert!(s.trash.is_empty());
         step_and_undo(&mut s, vec![Op::Done(p.clone(), None)]);
@@ -3494,8 +4296,22 @@ mod undo_tests {
         let (dir, mut s) = tmp();
         let p = add(&mut s, "p", None);
         let rule = glasslet_cal_core::rule::Rule::parse("FREQ=DAILY").unwrap();
-        let due = Some(Due::day(Date { y: 2026, m: 5, d: 28 }));
-        let new = NewTask { title: "c".into(), parent: Some(p.clone()), due, repeat: Some(glasslet_todo_core::Repeat::new(&rule, glasslet_todo_core::RepeatFrom::Due, None)), ..NewTask::default() };
+        let due = Some(Due::day(Date {
+            y: 2026,
+            m: 5,
+            d: 28,
+        }));
+        let new = NewTask {
+            title: "c".into(),
+            parent: Some(p.clone()),
+            due,
+            repeat: Some(glasslet_todo_core::Repeat::new(
+                &rule,
+                glasslet_todo_core::RepeatFrom::Due,
+                None,
+            )),
+            ..NewTask::default()
+        };
         let c = s.create(None, new, NOW).unwrap();
         step_and_undo(&mut s, vec![Op::Done(p.clone(), None)]);
         assert!(!s.get(&p).unwrap().done);
@@ -3512,9 +4328,15 @@ mod undo_tests {
         let c = add(&mut s, "c", Some(&p));
         s.done(&p, Expect::Any, NOW).unwrap();
         assert!(run(&mut s, &Op::Undone(c.clone(), None), NOW).is_ok());
-        assert!(matches!(run(&mut s, &Op::Undone(p.clone(), None), NOW), Err(WriteError::Changed(_))));
+        assert!(matches!(
+            run(&mut s, &Op::Undone(p.clone(), None), NOW),
+            Err(WriteError::Changed(_))
+        ));
         s.done(&p, Expect::Any, NOW).unwrap();
-        step_and_undo(&mut s, vec![Op::Undone(p.clone(), None), Op::Undone(c.clone(), None)]);
+        step_and_undo(
+            &mut s,
+            vec![Op::Undone(p.clone(), None), Op::Undone(c.clone(), None)],
+        );
         assert!(s.get(&p).unwrap().done && s.get(&c).unwrap().done);
         let _ = std::fs::remove_dir_all(dir);
     }
@@ -3528,10 +4350,19 @@ mod undo_tests {
         let c2 = add(&mut s, "c2", Some(&p));
         let c3 = add(&mut s, "c3", Some(&p));
         step_and_undo(&mut s, vec![Op::Move(c2.clone(), other.clone())]);
-        assert_eq!(s.list_of(&c2).unwrap().id, glasslet_todo_core::store::DEFAULT_LIST);
+        assert_eq!(
+            s.list_of(&c2).unwrap().id,
+            glasslet_todo_core::store::DEFAULT_LIST
+        );
         assert_eq!(s.children_of(&p), [c1.clone(), c2.clone(), c3.clone()]);
         // Two moved in one step come back in place too.
-        step_and_undo(&mut s, vec![Op::Move(c1.clone(), other.clone()), Op::Move(c2.clone(), other.clone())]);
+        step_and_undo(
+            &mut s,
+            vec![
+                Op::Move(c1.clone(), other.clone()),
+                Op::Move(c2.clone(), other.clone()),
+            ],
+        );
         assert_eq!(s.children_of(&p), [c1, c2, c3]);
         let _ = std::fs::remove_dir_all(dir);
     }

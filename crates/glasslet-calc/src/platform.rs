@@ -29,7 +29,8 @@ mod desktop {
         }
 
         pub fn set(&mut self, text: &str) -> bool {
-            self.get_mut().is_some_and(|c| c.set_text(text.to_string()).is_ok())
+            self.get_mut()
+                .is_some_and(|c| c.set_text(text.to_string()).is_ok())
         }
 
         pub fn get(&mut self) -> Option<String> {
@@ -86,7 +87,9 @@ mod android {
 
     /// rustls with the bundled web roots: Android has no OpenSSL for apps.
     pub fn tls() -> ureq::tls::TlsConfig {
-        ureq::tls::TlsConfig::builder().provider(ureq::tls::TlsProvider::Rustls).build()
+        ureq::tls::TlsConfig::builder()
+            .provider(ureq::tls::TlsProvider::Rustls)
+            .build()
     }
 
     pub fn haptic(strength: i32) {
@@ -95,7 +98,11 @@ mod android {
 
     /// QCalc's phone build: the share sheet (save to Files, Drive, a chat…).
     pub fn export(name: &str, text: &str) -> Result<Option<String>, ()> {
-        if java::share_text(name, text) { Ok(None) } else { Err(()) }
+        if java::share_text(name, text) {
+            Ok(None)
+        } else {
+            Err(())
+        }
     }
 
     pub use glasslet_mobile_shell::look;

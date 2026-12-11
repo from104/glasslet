@@ -77,6 +77,13 @@ pub trait Remote {
     fn changes(&mut self, cal: &str, token: Option<&str>) -> Result<Changes, RemoteError>;
     /// Creates (`href` None) or replaces (`etag` = what was seen) an event.
     /// Returns its href and new etag.
-    fn put(&mut self, cal: &str, href: Option<&str>, etag: Option<&str>, uid: &str, ics: &str) -> Result<(String, String), RemoteError>;
+    fn put(
+        &mut self,
+        cal: &str,
+        href: Option<&str>,
+        etag: Option<&str>,
+        uid: &str,
+        ics: &str,
+    ) -> Result<(String, String), RemoteError>;
     fn delete(&mut self, cal: &str, href: &str, etag: Option<&str>) -> Result<(), RemoteError>;
 }

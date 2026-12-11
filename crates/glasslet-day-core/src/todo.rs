@@ -26,7 +26,13 @@ pub trait TodoSource {
     /// Marks the open occurrence done (`expect_due` must match, §10.3).
     fn set_done(&self, id: &str, expect_due: Option<Date>, done: bool) -> Result<(), String>;
     /// Makes a task linked to an event ("할일로"); returns its id.
-    fn create(&self, title: &str, due: Date, time: Option<(u8, u8)>, link: &str) -> Result<String, String>;
+    fn create(
+        &self,
+        title: &str,
+        due: Date,
+        time: Option<(u8, u8)>,
+        link: &str,
+    ) -> Result<String, String>;
     /// Tasks that link to `glasslet:day/<id>`.
     fn links_to(&self, day_id: &str) -> Vec<String>;
     fn available(&self) -> bool;

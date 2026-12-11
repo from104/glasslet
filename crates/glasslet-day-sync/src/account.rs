@@ -63,15 +63,20 @@ impl Accounts {
     }
 
     pub fn load(config_day: &Path) -> Accounts {
-        let Ok(t) = std::fs::read_to_string(Self::file(config_day)) else { return Accounts::default() };
-        let Ok(v) = serde_json::from_str::<Value>(&t) else { return Accounts::default() };
+        let Ok(t) = std::fs::read_to_string(Self::file(config_day)) else {
+            return Accounts::default();
+        };
+        let Ok(v) = serde_json::from_str::<Value>(&t) else {
+            return Accounts::default();
+        };
         let list = v
             .get("accounts")
             .and_then(Value::as_array)
             .map(|a| {
                 a.iter()
                     .filter_map(|x| {
-                        let s = |k: &str| x.get(k).and_then(Value::as_str).unwrap_or("").to_string();
+                        let s =
+                            |k: &str| x.get(k).and_then(Value::as_str).unwrap_or("").to_string();
                         let kind = match s("kind").as_str() {
                             "google" => Kind::Google,
                             "caldav" => Kind::CalDav,
@@ -83,13 +88,46 @@ impl Accounts {
                             .map(|c| {
                                 c.iter()
                                     .map(|l| {
-                                        let g = |k: &str| l.get(k).and_then(Value::as_str).unwrap_or("").to_string();
-                                        Link { remote: g("remote"), local: g("local"), name: g("name"), read_only: l.get("read_only").and_then(Value::as_bool).unwrap_or(false) }
+                                        let g = |k: &str| {
+                                            l.get(k)
+                                                .and_then(Value::as_str)
+                                                .unwrap_or("")
+                                                .to_string()
+                                        };
+                                        Link {
+                                            remote: g("remote"),
+                                            local: g("local"),
+                                            name: g("name"),
+                                            read_only: l
+                                                .get("read_only")
+                                                .and_then(Value::as_bool)
+                                                .unwrap_or(false),
+                                        }
                                     })
                                     .collect()
                             })
                             .unwrap_or_default();
-                        Some(Account { id: s("id"), kind, name: s("name"), url: s("url"), user: s("user"), calendars, on: x.get("on").and_then(Value::as_bool).unwrap_or(true), ignored: x.get("ignored").and_then(Value::as_array).map(|a| a.iter().filter_map(Value::as_str).map(str::to_string).collect()).unwrap_or_default(), email: s("email"), suite: s("suite") })
+                        Some(Account {
+                            id: s("id"),
+                            kind,
+                            name: s("name"),
+                            url: s("url"),
+                            user: s("user"),
+                            calendars,
+                            on: x.get("on").and_then(Value::as_bool).unwrap_or(true),
+                            ignored: x
+                                .get("ignored")
+                                .and_then(Value::as_array)
+                                .map(|a| {
+                                    a.iter()
+                                        .filter_map(Value::as_str)
+                                        .map(str::to_string)
+                                        .collect()
+                                })
+                                .unwrap_or_default(),
+                            email: s("email"),
+                            suite: s("suite"),
+                        })
                     })
                     .collect()
             })
@@ -106,11 +144,16 @@ impl Accounts {
             })).collect::<Vec<_>>(),
         });
         std::fs::create_dir_all(config_day)?;
-        glasslet_shell::paths::write_atomic(&Self::file(config_day), &(serde_json::to_string_pretty(&v).unwrap_or_default() + "\n"))
+        glasslet_shell::paths::write_atomic(
+            &Self::file(config_day),
+            &(serde_json::to_string_pretty(&v).unwrap_or_default() + "\n"),
+        )
     }
 
     pub fn get(&self, id: &str) -> Option<&Account> {
-        self.list.iter().find(|a| a.id == id || a.id.starts_with(id))
+        self.list
+            .iter()
+            .find(|a| a.id == id || a.id.starts_with(id))
     }
 }
 
@@ -145,8 +188,12 @@ impl State {
     }
 
     pub fn load(state_day: &Path, account: &str) -> State {
-        let Ok(t) = std::fs::read_to_string(Self::file(state_day, account)) else { return State::default() };
-        let Ok(v) = serde_json::from_str::<Value>(&t) else { return State::default() };
+        let Ok(t) = std::fs::read_to_string(Self::file(state_day, account)) else {
+            return State::default();
+        };
+        let Ok(v) = serde_json::from_str::<Value>(&t) else {
+            return State::default();
+        };
         let cals = v
             .get("cals")
             .and_then(Value::as_object)
@@ -159,18 +206,48 @@ impl State {
                             .map(|it| {
                                 it.iter()
                                     .map(|(uid, i)| {
-                                        let s = |k: &str| i.get(k).and_then(Value::as_str).unwrap_or("").to_string();
-                                        (uid.clone(), ItemState { href: s("href"), etag: s("etag"), hash: i.get("hash").and_then(Value::as_str).and_then(|h| u64::from_str_radix(h, 16).ok()).unwrap_or(0) })
+                                        let s = |k: &str| {
+                                            i.get(k)
+                                                .and_then(Value::as_str)
+                                                .unwrap_or("")
+                                                .to_string()
+                                        };
+                                        (
+                                            uid.clone(),
+                                            ItemState {
+                                                href: s("href"),
+                                                etag: s("etag"),
+                                                hash: i
+                                                    .get("hash")
+                                                    .and_then(Value::as_str)
+                                                    .and_then(|h| u64::from_str_radix(h, 16).ok())
+                                                    .unwrap_or(0),
+                                            },
+                                        )
                                     })
                                     .collect()
                             })
                             .unwrap_or_default();
-                        (k.clone(), CalState { token: c.get("token").and_then(Value::as_str).map(str::to_string), items })
+                        (
+                            k.clone(),
+                            CalState {
+                                token: c.get("token").and_then(Value::as_str).map(str::to_string),
+                                items,
+                            },
+                        )
                     })
                     .collect()
             })
             .unwrap_or_default();
-        State { cals, last_ok: v.get("last_ok").and_then(Value::as_i64).unwrap_or(0), last_error: v.get("last_error").and_then(Value::as_str).unwrap_or("").to_string() }
+        State {
+            cals,
+            last_ok: v.get("last_ok").and_then(Value::as_i64).unwrap_or(0),
+            last_error: v
+                .get("last_error")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_string(),
+        }
     }
 
     pub fn save(&self, state_day: &Path, account: &str) -> std::io::Result<()> {
@@ -182,12 +259,16 @@ impl State {
                 (k.clone(), json!({"token": c.token, "items": items}))
             })
             .collect();
-        let v = json!({"v": 1, "cals": cals, "last_ok": self.last_ok, "last_error": self.last_error});
+        let v =
+            json!({"v": 1, "cals": cals, "last_ok": self.last_ok, "last_error": self.last_error});
         let f = Self::file(state_day, account);
         if let Some(p) = f.parent() {
             std::fs::create_dir_all(p)?;
         }
-        glasslet_shell::paths::write_atomic(&f, &(serde_json::to_string(&v).unwrap_or_default() + "\n"))
+        glasslet_shell::paths::write_atomic(
+            &f,
+            &(serde_json::to_string(&v).unwrap_or_default() + "\n"),
+        )
     }
 }
 
@@ -210,14 +291,41 @@ mod tests {
     fn round_trips() {
         let d = std::env::temp_dir().join(format!("glasslet-acc-{}", glasslet_shell::id::new()));
         let mut a = Accounts::default();
-        a.list.push(Account { id: "a1".into(), kind: Kind::CalDav, name: "iCloud".into(), url: "https://caldav.icloud.com".into(), user: "me".into(), calendars: vec![Link { remote: "r".into(), local: "l".into(), name: "n".into(), read_only: false }], on: true, ignored: vec!["gone".into()], email: "a@b.c".into(), suite: "g1".into() });
+        a.list.push(Account {
+            id: "a1".into(),
+            kind: Kind::CalDav,
+            name: "iCloud".into(),
+            url: "https://caldav.icloud.com".into(),
+            user: "me".into(),
+            calendars: vec![Link {
+                remote: "r".into(),
+                local: "l".into(),
+                name: "n".into(),
+                read_only: false,
+            }],
+            on: true,
+            ignored: vec!["gone".into()],
+            email: "a@b.c".into(),
+            suite: "g1".into(),
+        });
         a.save(&d).unwrap();
         assert_eq!(Accounts::load(&d), a);
         let mut s = State::default();
-        s.cals.entry("r".into()).or_default().items.insert("u".into(), ItemState { href: "h".into(), etag: "\"e\"".into(), hash: hash("x") });
+        s.cals.entry("r".into()).or_default().items.insert(
+            "u".into(),
+            ItemState {
+                href: "h".into(),
+                etag: "\"e\"".into(),
+                hash: hash("x"),
+            },
+        );
         s.save(&d, "a1").unwrap();
         assert_eq!(State::load(&d, "a1"), s);
-        assert!(!std::fs::read_to_string(Accounts::file(&d)).unwrap().contains("password"));
+        assert!(
+            !std::fs::read_to_string(Accounts::file(&d))
+                .unwrap()
+                .contains("password")
+        );
         let _ = std::fs::remove_dir_all(d);
     }
 }

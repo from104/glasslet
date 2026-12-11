@@ -22,7 +22,10 @@ pub struct Report {
 }
 
 fn needs_new_id(uid: &str) -> bool {
-    !valid_open(&Open { app: "day".into(), id: uid.into() }) || glasslet_shell::id::split(uid).1.is_some()
+    !valid_open(&Open {
+        app: "day".into(),
+        id: uid.into(),
+    }) || glasslet_shell::id::split(uid).1.is_some()
 }
 
 fn to_utc(ev: &mut Event) {
@@ -44,8 +47,17 @@ fn to_utc(ev: &mut Event) {
 }
 
 /// Imports `text` into calendar `cal`. With `dry_run` nothing is written.
-pub fn import(store: &mut Store, cal: &str, text: &str, now: i64, dry_run: bool) -> Result<Report, WriteError> {
-    let mut rep = Report { skipped: text.matches("BEGIN:VTODO").count() + text.matches("BEGIN:VJOURNAL").count(), ..Report::default() };
+pub fn import(
+    store: &mut Store,
+    cal: &str,
+    text: &str,
+    now: i64,
+    dry_run: bool,
+) -> Result<Report, WriteError> {
+    let mut rep = Report {
+        skipped: text.matches("BEGIN:VTODO").count() + text.matches("BEGIN:VJOURNAL").count(),
+        ..Report::default()
+    };
     let events = read(text).map_err(WriteError::Usage)?;
     if store.cal(cal).is_none() && !dry_run {
         return Err(WriteError::NotFound(cal.into()));
@@ -63,7 +75,11 @@ pub fn import(store: &mut Store, cal: &str, text: &str, now: i64, dry_run: bool)
             rep.new_ids += 1;
         }
         let key = ev.orig_uid.clone().unwrap_or_else(|| ev.uid.clone());
-        let existing = store.items.iter().find(|i| i.event.uid == key || i.event.orig_uid.as_deref() == Some(key.as_str())).map(|i| (i.event.uid.clone(), i.event.seq, i.event.modified.clone()));
+        let existing = store
+            .items
+            .iter()
+            .find(|i| i.event.uid == key || i.event.orig_uid.as_deref() == Some(key.as_str()))
+            .map(|i| (i.event.uid.clone(), i.event.seq, i.event.modified.clone()));
         match existing {
             Some((uid, seq, modified)) => {
                 if (ev.seq, &ev.modified) > (seq, &modified) {
@@ -98,7 +114,8 @@ mod tests {
 
     #[test]
     fn imports_and_keeps_newer() {
-        let base = std::env::temp_dir().join(format!("glasslet-day-imp-{}", glasslet_shell::id::new()));
+        let base =
+            std::env::temp_dir().join(format!("glasslet-day-imp-{}", glasslet_shell::id::new()));
         let mut s = Store::load(Roots::under(&base));
         let cal = s.ensure_calendar("c").unwrap();
         let ics = "BEGIN:VCALENDAR\nBEGIN:VEVENT\nUID:a@google.com\nSEQUENCE:1\nSUMMARY:One\nDTSTART;TZID=Asia/Seoul:20261203T150000\nDTEND;TZID=Asia/Seoul:20261203T160000\nEND:VEVENT\nBEGIN:VEVENT\nUID:../evil\nSUMMARY:Two\nDTSTART;TZID=Custom Zone:20261204T090000\nDTEND;TZID=Custom Zone:20261204T100000\nEND:VEVENT\nBEGIN:VTODO\nUID:t\nEND:VTODO\nEND:VCALENDAR\n";
@@ -108,7 +125,11 @@ mod tests {
         let r = import(&mut s, &cal, ics, 0, false).unwrap();
         assert_eq!(r.added, 2);
         assert!(s.items.iter().any(|i| i.event.uid == "a@google.com"));
-        assert!(s.items.iter().any(|i| i.event.orig_uid.as_deref() == Some("../evil") && i.event.zone == Zone::Utc));
+        assert!(
+            s.items.iter().any(
+                |i| i.event.orig_uid.as_deref() == Some("../evil") && i.event.zone == Zone::Utc
+            )
+        );
         // Again: same SEQUENCE, kept; the local edit raised SEQUENCE, so an old file never wins.
         let r = import(&mut s, &cal, ics, 0, false).unwrap();
         assert_eq!((r.added, r.kept), (0, 2));

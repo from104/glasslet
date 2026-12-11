@@ -48,7 +48,11 @@ pub fn lang() -> &'static str {
 pub fn system_lang() -> &'static str {
     for var in ["LC_ALL", "LC_MESSAGES", "LANG", "LANGUAGE"] {
         if let Ok(v) = std::env::var(var) {
-            let code = v.split(['_', '.', '-', ':']).next().unwrap_or("").to_lowercase();
+            let code = v
+                .split(['_', '.', '-', ':'])
+                .next()
+                .unwrap_or("")
+                .to_lowercase();
             if let Some((c, _)) = LANGS.iter().find(|(c, _)| *c == code) {
                 return c;
             }
@@ -115,7 +119,12 @@ mod tests {
             }
             let cols: Vec<&str> = l.split('\t').collect();
             assert_eq!(cols.len(), 2, "line {}: {l:?}", n + 1);
-            assert_eq!(cols[0].matches("{}").count(), cols[1].matches("{}").count(), "line {}", n + 1);
+            assert_eq!(
+                cols[0].matches("{}").count(),
+                cols[1].matches("{}").count(),
+                "line {}",
+                n + 1
+            );
         }
     }
 

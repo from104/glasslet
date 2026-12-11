@@ -18,7 +18,9 @@ fn dir() -> Option<PathBuf> {
 }
 
 fn load() -> Vec<Item> {
-    dir().and_then(|d| reminders::load(&d, "memo").ok()).unwrap_or_default()
+    dir()
+        .and_then(|d| reminders::load(&d, "memo").ok())
+        .unwrap_or_default()
 }
 
 fn save(items: &[Item]) {
@@ -32,11 +34,19 @@ fn save(items: &[Item]) {
 pub fn next_of(path: &str) -> Option<i64> {
     let now = glasslet_shell::time::now_ms();
     let d = dir()?;
-    let own = load().into_iter().filter(|i| i.id == path).filter_map(|i| i.at_ms()).filter(|t| *t > now - 60_000);
+    let own = load()
+        .into_iter()
+        .filter(|i| i.id == path)
+        .filter_map(|i| i.at_ms())
+        .filter(|t| *t > now - 60_000);
     let clock = reminders::read(&d, "clock")
         .unwrap_or_default()
         .into_iter()
-        .filter(|i| i.open.as_ref().is_some_and(|o| o.app == "memo" && o.id == path))
+        .filter(|i| {
+            i.open
+                .as_ref()
+                .is_some_and(|o| o.app == "memo" && o.id == path)
+        })
         .filter(|i| i.extra.get("on").and_then(|v| v.as_bool()).unwrap_or(true))
         .filter_map(|i| i.at_ms())
         .filter(|t| *t > now);
@@ -51,7 +61,10 @@ pub fn set(path: &str, title: &str, at: i64) {
         id: path.into(),
         at: reminders::rfc3339_local(at),
         title: title.into(),
-        open: Some(Open { app: "memo".into(), id: path.into() }),
+        open: Some(Open {
+            app: "memo".into(),
+            id: path.into(),
+        }),
         ..Default::default()
     });
     save(&items);
@@ -74,10 +87,19 @@ pub fn moved(old: &str, new: &str) {
     let mut changed = false;
     let prefix = format!("{old}/");
     for it in &mut items {
-        let to = if it.id == old { Some(new.to_string()) } else { it.id.strip_prefix(&prefix).map(|rest| format!("{new}/{rest}")) };
+        let to = if it.id == old {
+            Some(new.to_string())
+        } else {
+            it.id
+                .strip_prefix(&prefix)
+                .map(|rest| format!("{new}/{rest}"))
+        };
         if let Some(to) = to {
             it.id = to.clone();
-            it.open = Some(Open { app: "memo".into(), id: to });
+            it.open = Some(Open {
+                app: "memo".into(),
+                id: to,
+            });
             changed = true;
         }
     }
@@ -98,9 +120,14 @@ pub fn trashed(path: &str) {
 
 /// The memo came back from the trash (at `new`): so does its reminder.
 pub fn untrashed(old: &str, new: &str) {
-    let Some(mut it) = TRASHED.with(|t| t.borrow_mut().remove(old)) else { return };
+    let Some(mut it) = TRASHED.with(|t| t.borrow_mut().remove(old)) else {
+        return;
+    };
     it.id = new.into();
-    it.open = Some(Open { app: "memo".into(), id: new.into() });
+    it.open = Some(Open {
+        app: "memo".into(),
+        id: new.into(),
+    });
     let mut items = load();
     items.retain(|i| i.id != new);
     items.push(it);
@@ -114,7 +141,11 @@ pub fn choices(now: i64) -> Vec<(String, i64)> {
     let day = (now + off).div_euclid(86_400_000) * 86_400_000 - off;
     let evening = day + 18 * 3_600_000;
     let morning = day + 86_400_000 + 9 * 3_600_000;
-    let mut v = vec![("in10".into(), now + 600_000), ("in30".into(), now + 1_800_000), ("in60".into(), now + 3_600_000)];
+    let mut v = vec![
+        ("in10".into(), now + 600_000),
+        ("in30".into(), now + 1_800_000),
+        ("in60".into(), now + 3_600_000),
+    ];
     if evening > now + 600_000 {
         v.push(("evening".into(), evening));
     }
@@ -132,7 +163,9 @@ pub fn hm(t: i64) -> String {
 /// Whether `t` is on a later day than now (local).
 pub fn later_day(t: i64) -> bool {
     let now = glasslet_shell::time::now_ms();
-    let d = |x: i64| (x + glasslet_shell::time::local_offset_secs(x / 1000) * 1000).div_euclid(86_400_000);
+    let d = |x: i64| {
+        (x + glasslet_shell::time::local_offset_secs(x / 1000) * 1000).div_euclid(86_400_000)
+    };
     d(t) > d(now)
 }
 
@@ -161,7 +194,12 @@ mod tests {
         untrashed("job/b.md", "job/b 2.md");
         assert!(next_of("job/b 2.md").is_some());
         let items = load();
-        assert!(items.iter().all(|i| i.open.as_ref().is_some_and(|o| o.id == i.id)), "open follows the id");
+        assert!(
+            items
+                .iter()
+                .all(|i| i.open.as_ref().is_some_and(|o| o.id == i.id)),
+            "open follows the id"
+        );
         assert!(remove("job/a.md"));
         assert_eq!(load().len(), 1);
         let _ = std::fs::remove_dir_all(&d);

@@ -19,7 +19,8 @@ thread_local! {
 }
 
 fn file() -> Option<PathBuf> {
-    APP.with(|a| a.borrow().clone()).and_then(|app| glasslet_shell::paths::config_root().map(|r| r.join(app).join("look")))
+    APP.with(|a| a.borrow().clone())
+        .and_then(|app| glasslet_shell::paths::config_root().map(|r| r.join(app).join("look")))
 }
 
 fn store(mode: Option<i32>, light: Option<bool>) {
@@ -81,11 +82,13 @@ pub fn set_system_light(light: bool) {
 
 pub fn follow(app: &str, apply: impl Fn(i32, bool) + 'static) {
     APP.with(|a| *a.borrow_mut() = Some(app.to_string()));
-    let saved = file().and_then(|f| std::fs::read_to_string(f).ok()).map_or(AUTO, |s| match s.trim() {
-        "light" => 1,
-        "dark" => 2,
-        _ => AUTO,
-    });
+    let saved = file()
+        .and_then(|f| std::fs::read_to_string(f).ok())
+        .map_or(AUTO, |s| match s.trim() {
+            "light" => 1,
+            "dark" => 2,
+            _ => AUTO,
+        });
     APPLY.with(|a| *a.borrow_mut() = Some(Box::new(apply)));
     store(Some(saved), None);
 }
@@ -102,6 +105,10 @@ pub fn follow_system() -> slint::Timer {
     };
     check();
     let timer = slint::Timer::default();
-    timer.start(slint::TimerMode::Repeated, std::time::Duration::from_secs(1), check);
+    timer.start(
+        slint::TimerMode::Repeated,
+        std::time::Duration::from_secs(1),
+        check,
+    );
     timer
 }

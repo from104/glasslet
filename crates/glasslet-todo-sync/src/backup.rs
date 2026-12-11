@@ -19,12 +19,21 @@ pub fn root(state_root: &Path) -> PathBuf {
 
 /// The file's name inside the data folder, flattened (`lists_tasks.json`).
 fn flat(data: &Path, file: &Path) -> String {
-    file.strip_prefix(data).unwrap_or(file).to_string_lossy().replace(['/', '\\'], "_")
+    file.strip_prefix(data)
+        .unwrap_or(file)
+        .to_string_lossy()
+        .replace(['/', '\\'], "_")
 }
 
 /// Keeps `text` (the file's content before a change). An error means the
 /// change must not be made.
-pub fn keep(root: &Path, data: &Path, file: &Path, text: &str, now: i64) -> std::io::Result<PathBuf> {
+pub fn keep(
+    root: &Path,
+    data: &Path,
+    file: &Path,
+    text: &str,
+    now: i64,
+) -> std::io::Result<PathBuf> {
     let stamp = Zone::system().rfc3339(now);
     let (date, time) = (&stamp[..10], stamp[11..19].replace(':', ""));
     let dir = root.join(date).join("todo");
@@ -47,11 +56,21 @@ pub fn keep(root: &Path, data: &Path, file: &Path, text: &str, now: i64) -> std:
 /// Every backup file, newest day first.
 pub fn list(root: &Path) -> Vec<PathBuf> {
     let mut out = Vec::new();
-    let mut days: Vec<PathBuf> = std::fs::read_dir(root).into_iter().flatten().flatten().map(|e| e.path()).collect();
+    let mut days: Vec<PathBuf> = std::fs::read_dir(root)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .map(|e| e.path())
+        .collect();
     days.sort();
     days.reverse();
     for d in days {
-        let mut files: Vec<PathBuf> = std::fs::read_dir(d.join("todo")).into_iter().flatten().flatten().map(|e| e.path()).collect();
+        let mut files: Vec<PathBuf> = std::fs::read_dir(d.join("todo"))
+            .into_iter()
+            .flatten()
+            .flatten()
+            .map(|e| e.path())
+            .collect();
         files.sort();
         out.extend(files);
     }
@@ -64,7 +83,9 @@ pub fn prune(root: &Path, now: i64) {
     let today = zone.rfc3339(now);
     let cut_all = zone.rfc3339(now - KEEP_ALL_MS);
     let cut_day = zone.rfc3339(now - KEEP_DAYS * 86_400_000);
-    let Ok(rd) = std::fs::read_dir(root) else { return };
+    let Ok(rd) = std::fs::read_dir(root) else {
+        return;
+    };
     for e in rd.flatten() {
         let day = e.file_name().to_string_lossy().into_owned();
         if day.len() != 10 || day.as_str() > &today[..10] {
@@ -80,7 +101,12 @@ pub fn prune(root: &Path, now: i64) {
             continue;
         }
         // Older than 48 hours: each file's first copy of the day.
-        let mut files: Vec<String> = std::fs::read_dir(&dir).into_iter().flatten().flatten().map(|f| f.file_name().to_string_lossy().into_owned()).collect();
+        let mut files: Vec<String> = std::fs::read_dir(&dir)
+            .into_iter()
+            .flatten()
+            .flatten()
+            .map(|f| f.file_name().to_string_lossy().into_owned())
+            .collect();
         files.sort();
         let mut seen = std::collections::BTreeSet::new();
         for f in files {

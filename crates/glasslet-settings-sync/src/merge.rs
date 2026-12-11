@@ -52,7 +52,9 @@ fn merge3(b: &Value, h: &Value, t: &Value) -> Value {
 pub fn strip(v: &Value, pointers: &[&str]) -> Value {
     let mut v = v.clone();
     for p in pointers {
-        let Some((parent, last)) = p.rsplit_once('/') else { continue };
+        let Some((parent, last)) = p.rsplit_once('/') else {
+            continue;
+        };
         if let Some(o) = v.pointer_mut(parent).and_then(Value::as_object_mut) {
             o.remove(last);
         }
@@ -69,7 +71,9 @@ pub fn pick(v: &Value, pointers: &[&str]) -> Value {
         let mut cur = &mut out;
         for part in &parts[..parts.len() - 1] {
             let o = cur.as_object_mut().expect("objects all the way");
-            cur = o.entry(part.to_string()).or_insert_with(|| Value::Object(Map::new()));
+            cur = o
+                .entry(part.to_string())
+                .or_insert_with(|| Value::Object(Map::new()));
             if !cur.is_object() {
                 *cur = Value::Object(Map::new());
             }
@@ -116,22 +120,47 @@ mod tests {
         let b = json!({"a": 1, "b": 1, "o": {"x": 1, "y": 1}});
         let h = json!({"a": 2, "b": 1, "o": {"x": 2, "y": 1}});
         let t = json!({"a": 1, "b": 3, "o": {"x": 1, "y": 3}, "new": 5});
-        assert_eq!(merge(Some(&b), &h, &t), json!({"a": 2, "b": 3, "o": {"x": 2, "y": 3}, "new": 5}));
+        assert_eq!(
+            merge(Some(&b), &h, &t),
+            json!({"a": 2, "b": 3, "o": {"x": 2, "y": 3}, "new": 5})
+        );
         // Both changed: here.
-        assert_eq!(merge(Some(&json!({"a": 1})), &json!({"a": 7}), &json!({"a": 8})), json!({"a": 7}));
+        assert_eq!(
+            merge(Some(&json!({"a": 1})), &json!({"a": 7}), &json!({"a": 8})),
+            json!({"a": 7})
+        );
         // A key missing on one side is kept from the other.
-        assert_eq!(merge(Some(&b), &json!({"a": 1}), &json!({"a": 1, "b": 2})), json!({"a": 1, "b": 2}));
+        assert_eq!(
+            merge(Some(&b), &json!({"a": 1}), &json!({"a": 1, "b": 2})),
+            json!({"a": 1, "b": 2})
+        );
         // First sync: Drive's values win.
-        assert_eq!(merge(None, &json!({"tint": "grey", "mine": 1}), &json!({"tint": "ocean"})), json!({"tint": "ocean", "mine": 1}));
+        assert_eq!(
+            merge(
+                None,
+                &json!({"tint": "grey", "mine": 1}),
+                &json!({"tint": "ocean"})
+            ),
+            json!({"tint": "ocean", "mine": 1})
+        );
     }
 
     #[test]
     fn strip_and_overlay_keep_this_pcs_places() {
         let full = json!({"glasslet": {"x": 10, "tint": "grey"}, "settings": {"locale": "ko"}});
         let s = strip(&full, &["/glasslet/x", "/nope/z"]);
-        assert_eq!(s, json!({"glasslet": {"tint": "grey"}, "settings": {"locale": "ko"}}));
-        assert_eq!(pick(&full, &["/glasslet/tint", "/none"]), json!({"glasslet": {"tint": "grey"}}));
+        assert_eq!(
+            s,
+            json!({"glasslet": {"tint": "grey"}, "settings": {"locale": "ko"}})
+        );
+        assert_eq!(
+            pick(&full, &["/glasslet/tint", "/none"]),
+            json!({"glasslet": {"tint": "grey"}})
+        );
         let back = overlay(&full, &json!({"glasslet": {"tint": "ocean"}}));
-        assert_eq!(back, json!({"glasslet": {"x": 10, "tint": "ocean"}, "settings": {"locale": "ko"}}));
+        assert_eq!(
+            back,
+            json!({"glasslet": {"x": 10, "tint": "ocean"}, "settings": {"locale": "ko"}})
+        );
     }
 }

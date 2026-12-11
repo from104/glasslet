@@ -17,7 +17,9 @@ pub fn ensure() {
     // The same thread twice would add the fonts again, so it is skipped.
     static DONE_ON: std::sync::Mutex<Option<std::thread::ThreadId>> = std::sync::Mutex::new(None);
     let me = std::thread::current().id();
-    let mut done_on = DONE_ON.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    let mut done_on = DONE_ON
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     if *done_on != Some(me) {
         add();
         *done_on = Some(me);
@@ -34,7 +36,10 @@ struct Files {
 
 fn files() -> &'static Files {
     static FILES: std::sync::OnceLock<Files> = std::sync::OnceLock::new();
-    FILES.get_or_init(|| Files { symbols: symbol_files(), hangul: hangul_file() })
+    FILES.get_or_init(|| Files {
+        symbols: symbol_files(),
+        hangul: hangul_file(),
+    })
 }
 
 fn read(path: &Path) -> Option<fontique::Blob<u8>> {
@@ -61,7 +66,11 @@ fn hangul_file() -> Option<(PathBuf, fontique::Blob<u8>)> {
 /// the key is unset, so appending to an unset key would hide the system's
 /// list (with no Korean font found, Hangul itself would turn to boxes): read
 /// it first, then set the whole list.
-fn add_fallbacks(collection: &mut fontique::Collection, script: [u8; 4], ids: &[fontique::FamilyId]) {
+fn add_fallbacks(
+    collection: &mut fontique::Collection,
+    script: [u8; 4],
+    ids: &[fontique::FamilyId],
+) {
     let key = fontique::FallbackKey::new(fontique::Script::from_bytes(script), None);
     let mut list: Vec<_> = collection.fallback_families(key).collect();
     for id in ids {
@@ -83,21 +92,34 @@ fn add() {
     // font has no ☐).
     let mut symbols = Vec::new();
     for (path, blob) in &files.symbols {
-        symbols.extend(collection.register_fonts(blob.clone(), None).iter().map(|f| f.0));
+        symbols.extend(
+            collection
+                .register_fonts(blob.clone(), None)
+                .iter()
+                .map(|f| f.0),
+        );
         log::info!("symbols font: {} added", path.display());
     }
     for script in [*b"Zyyy", *b"Zsym", *b"Latn"] {
         add_fallbacks(&mut collection, script, &symbols);
     }
     if let Some((path, blob)) = &files.hangul {
-        let ids: Vec<_> = collection.register_fonts(blob.clone(), None).iter().map(|f| f.0).collect();
+        let ids: Vec<_> = collection
+            .register_fonts(blob.clone(), None)
+            .iter()
+            .map(|f| f.0)
+            .collect();
         // Last for the Common script too, and for Latin (fontique gives a
         // sign the script of the words around it): CJK fonts carry ☐ ☑ and
         // other signs that Android's subsetted symbol fonts lack.
         for script in [*b"Hang", *b"Kore", *b"Zyyy", *b"Latn"] {
             add_fallbacks(&mut collection, script, &ids);
         }
-        log::info!("hangul font: {} ({} families) added as Hangul fallback", path.display(), ids.len());
+        log::info!(
+            "hangul font: {} ({} families) added as Hangul fallback",
+            path.display(),
+            ids.len()
+        );
     }
     for script in [*b"Hang", *b"Kore"] {
         add_fallbacks(&mut collection, script, &symbols);
@@ -110,7 +132,9 @@ fn find() -> Option<PathBuf> {
     let root = std::env::var("ANDROID_ROOT").unwrap_or_else(|_| "/system".into());
     let fonts = Path::new(&root).join("fonts");
     for xml in ["etc/font_fallback.xml", "etc/fonts.xml"] {
-        let Ok(text) = std::fs::read_to_string(Path::new(&root).join(xml)) else { continue };
+        let Ok(text) = std::fs::read_to_string(Path::new(&root).join(xml)) else {
+            continue;
+        };
         if let Some(file) = korean_file_in(&text) {
             let p = fonts.join(file.trim());
             log::info!("hangul font: {xml} names {}", p.display());
@@ -119,10 +143,20 @@ fn find() -> Option<PathBuf> {
             }
         }
     }
-    let mut names: Vec<String> = std::fs::read_dir(&fonts).ok()?.filter_map(|e| e.ok()?.file_name().into_string().ok()).collect();
+    let mut names: Vec<String> = std::fs::read_dir(&fonts)
+        .ok()?
+        .filter_map(|e| e.ok()?.file_name().into_string().ok())
+        .collect();
     names.sort();
-    let pick = |pat: &str| names.iter().find(|n| n.to_ascii_lowercase().contains(pat)).cloned();
-    let name = pick("korean").or_else(|| pick("kr-")).or_else(|| pick("cjk"))?;
+    let pick = |pat: &str| {
+        names
+            .iter()
+            .find(|n| n.to_ascii_lowercase().contains(pat))
+            .cloned()
+    };
+    let name = pick("korean")
+        .or_else(|| pick("kr-"))
+        .or_else(|| pick("cjk"))?;
     log::info!("hangul font: picked {name} from {}", fonts.display());
     Some(fonts.join(name))
 }
@@ -135,7 +169,15 @@ fn korean_file_in(xml: &str) -> Option<&str> {
         let end = rest.find("</family>").unwrap_or(rest.len());
         let family = &rest[..end];
         let head = &family[..family.find('>').unwrap_or(0)];
-        let is_ko = head.split("lang=\"").nth(1).and_then(|s| s.split('"').next()).is_some_and(|langs| langs.split([',', ' ']).any(|l| l == "ko" || l.starts_with("ko-")));
+        let is_ko = head
+            .split("lang=\"")
+            .nth(1)
+            .and_then(|s| s.split('"').next())
+            .is_some_and(|langs| {
+                langs
+                    .split([',', ' '])
+                    .any(|l| l == "ko" || l.starts_with("ko-"))
+            });
         if is_ko && let Some(f) = family.find("<font") {
             let font = &family[f..];
             let open = font.find('>')? + 1;
@@ -155,8 +197,20 @@ fn korean_file_in(xml: &str) -> Option<&str> {
 fn symbol_files() -> Vec<(PathBuf, fontique::Blob<u8>)> {
     let root = std::env::var("ANDROID_ROOT").unwrap_or_else(|_| "/system".into());
     let fonts = Path::new(&root).join("fonts");
-    let Ok(dir) = std::fs::read_dir(&fonts) else { return Vec::new() };
-    let mut files: Vec<PathBuf> = dir.filter_map(|e| e.ok().map(|e| e.path())).filter(|p| p.file_name().and_then(|n| n.to_str()).is_some_and(|n| n.to_ascii_lowercase().contains("symbol"))).collect();
+    let Ok(dir) = std::fs::read_dir(&fonts) else {
+        return Vec::new();
+    };
+    let mut files: Vec<PathBuf> = dir
+        .filter_map(|e| e.ok().map(|e| e.path()))
+        .filter(|p| {
+            p.file_name()
+                .and_then(|n| n.to_str())
+                .is_some_and(|n| n.to_ascii_lowercase().contains("symbol"))
+        })
+        .collect();
     files.sort();
-    files.into_iter().filter_map(|p| read(&p).map(|b| (p, b))).collect()
+    files
+        .into_iter()
+        .filter_map(|p| read(&p).map(|b| (p, b)))
+        .collect()
 }

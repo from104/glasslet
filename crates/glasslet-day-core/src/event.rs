@@ -70,7 +70,11 @@ impl Remind {
             return Some(Remind::Before(0));
         }
         if let Some((d, t)) = s.split_once('@') {
-            let days = d.trim_start_matches('-').trim_end_matches('d').parse::<i64>().ok()?;
+            let days = d
+                .trim_start_matches('-')
+                .trim_end_matches('d')
+                .parse::<i64>()
+                .ok()?;
             let (h, m) = t.split_once(':')?;
             let (h, m) = (h.parse::<u8>().ok()?, m.parse::<u8>().ok()?);
             if h > 23 || m > 59 {
@@ -81,7 +85,11 @@ impl Remind {
         let neg = s.starts_with('-');
         let body = s.trim_start_matches(['-', '+']);
         let mins = crate::quick::minutes(body)?;
-        Some(Remind::Before(if neg || !s.starts_with('+') { mins } else { -mins }))
+        Some(Remind::Before(if neg || !s.starts_with('+') {
+            mins
+        } else {
+            -mins
+        }))
     }
 
     pub fn text(&self) -> String {
@@ -99,7 +107,10 @@ impl Remind {
     pub fn at(&self, start: Moment, z: &Zone) -> i64 {
         match *self {
             Remind::Before(m) => start.ms(z) - m * 60_000,
-            Remind::DayAt { days, h, m } => to_ms(Wall::new(start.date().add_days(-days), h, m), &Zone::Floating),
+            Remind::DayAt { days, h, m } => to_ms(
+                Wall::new(start.date().add_days(-days), h, m),
+                &Zone::Floating,
+            ),
         }
     }
 
@@ -112,7 +123,11 @@ impl Remind {
             Remind::DayAt { days, h, m } => {
                 // Relative to the start's midnight: days before, then the hour.
                 let mins = days * 1440 - i64::from(h) * 60 - i64::from(m);
-                if mins >= 0 { format!("-PT{mins}M") } else { format!("PT{}M", -mins) }
+                if mins >= 0 {
+                    format!("-PT{mins}M")
+                } else {
+                    format!("PT{}M", -mins)
+                }
             }
         }
     }
@@ -245,7 +260,10 @@ impl Event {
     }
 
     pub fn recurring(&self) -> bool {
-        self.rule.is_some() || self.rule_raw.is_some() || self.lunar.is_some() || !self.rdates.is_empty()
+        self.rule.is_some()
+            || self.rule_raw.is_some()
+            || self.lunar.is_some()
+            || !self.rdates.is_empty()
     }
 
     /// The people invited (`ATTENDEE`, kept as read): their name or
@@ -256,8 +274,15 @@ impl Event {
             .filter_map(|n| match n {
                 Node::Prop(p) if p.name == "ATTENDEE" => {
                     let addr = p.value.trim();
-                    let addr = addr.strip_prefix("mailto:").or_else(|| addr.strip_prefix("MAILTO:")).unwrap_or(addr);
-                    let who = p.param("CN").map(str::trim).filter(|c| !c.is_empty()).unwrap_or(addr);
+                    let addr = addr
+                        .strip_prefix("mailto:")
+                        .or_else(|| addr.strip_prefix("MAILTO:"))
+                        .unwrap_or(addr);
+                    let who = p
+                        .param("CN")
+                        .map(str::trim)
+                        .filter(|c| !c.is_empty())
+                        .unwrap_or(addr);
                     (!who.is_empty()).then(|| who.to_string())
                 }
                 _ => None,
@@ -289,7 +314,10 @@ impl Event {
 /// Reads a DATE or DATE-TIME property into a moment and its zone.
 fn moment(p: &Prop) -> Option<(Moment, Zone)> {
     let v = p.value.trim();
-    if p.param("VALUE").is_some_and(|x| x.eq_ignore_ascii_case("DATE")) || v.len() == 8 {
+    if p.param("VALUE")
+        .is_some_and(|x| x.eq_ignore_ascii_case("DATE"))
+        || v.len() == 8
+    {
         return Date::parse_compact(v).map(|d| (Moment::Day(d), Zone::Floating));
     }
     let (w, utc) = parse_ics_wall(v)?;
@@ -316,7 +344,10 @@ fn moments(p: &Prop, series: &Zone) -> Vec<Moment> {
     p.value
         .split(',')
         .filter_map(|v| {
-            let one = Prop { value: v.to_string(), ..p.clone() };
+            let one = Prop {
+                value: v.to_string(),
+                ..p.clone()
+            };
             moment(&one).map(|(m, z)| in_zone(m, &z, series))
         })
         .collect()
@@ -330,35 +361,92 @@ fn lunar_rule(v: &str) -> Option<LunarRule> {
     let (m, d) = (m.trim().parse::<u8>().ok()?, d.trim().parse::<u8>().ok()?);
     let leap = parts
         .find_map(|p| p.strip_prefix("LEAP="))
-        .map(|l| if l.eq_ignore_ascii_case("both") { LeapMode::Both } else { LeapMode::Normal })
+        .map(|l| {
+            if l.eq_ignore_ascii_case("both") {
+                LeapMode::Both
+            } else {
+                LeapMode::Normal
+            }
+        })
         .unwrap_or(LeapMode::Normal);
-    Some(LunarRule { month: (m != 0).then_some(m), day: d, leap })
+    Some(LunarRule {
+        month: (m != 0).then_some(m),
+        day: d,
+        leap,
+    })
 }
 
 fn lunar_text(l: &LunarRule) -> String {
-    format!("{}-{};LEAP={}", l.month.unwrap_or(0), l.day, if l.leap == LeapMode::Both { "both" } else { "normal" })
+    format!(
+        "{}-{};LEAP={}",
+        l.month.unwrap_or(0),
+        l.day,
+        if l.leap == LeapMode::Both {
+            "both"
+        } else {
+            "normal"
+        }
+    )
 }
 
 const KNOWN: &[&str] = &[
-    "UID", "DTSTAMP", "LAST-MODIFIED", "SEQUENCE", "X-GLASSLET-V", "SUMMARY", "DTSTART", "DTEND", "DURATION", "RRULE",
-    "RDATE", "EXDATE", "X-GLASSLET-LUNAR", "LOCATION", "DESCRIPTION", "CATEGORIES", "X-GLASSLET-LINK",
-    "X-GLASSLET-ORIG-UID", "X-GLASSLET-DELETED", "RECURRENCE-ID",
+    "UID",
+    "DTSTAMP",
+    "LAST-MODIFIED",
+    "SEQUENCE",
+    "X-GLASSLET-V",
+    "SUMMARY",
+    "DTSTART",
+    "DTEND",
+    "DURATION",
+    "RRULE",
+    "RDATE",
+    "EXDATE",
+    "X-GLASSLET-LUNAR",
+    "LOCATION",
+    "DESCRIPTION",
+    "CATEGORIES",
+    "X-GLASSLET-LINK",
+    "X-GLASSLET-ORIG-UID",
+    "X-GLASSLET-DELETED",
+    "RECURRENCE-ID",
 ];
 
 /// What an override (RECURRENCE-ID) VEVENT has that this reader writes back;
 /// everything else (STATUS, alarms, categories …) is kept as it was.
-const OVERRIDE_KNOWN: &[&str] = &["UID", "DTSTAMP", "RECURRENCE-ID", "SEQUENCE", "SUMMARY", "DTSTART", "DTEND", "DURATION", "LOCATION", "DESCRIPTION"];
+const OVERRIDE_KNOWN: &[&str] = &[
+    "UID",
+    "DTSTAMP",
+    "RECURRENCE-ID",
+    "SEQUENCE",
+    "SUMMARY",
+    "DTSTART",
+    "DTEND",
+    "DURATION",
+    "LOCATION",
+    "DESCRIPTION",
+];
 
 /// A DISPLAY alarm → a reminder; other alarms are kept as unknown.
 fn alarm(c: &Component) -> Option<Remind> {
-    if !c.prop("ACTION").is_some_and(|a| a.value.trim().eq_ignore_ascii_case("DISPLAY")) {
+    if !c
+        .prop("ACTION")
+        .is_some_and(|a| a.value.trim().eq_ignore_ascii_case("DISPLAY"))
+    {
         return None;
     }
-    if let Some(r) = c.prop("X-GLASSLET-REMIND").and_then(|p| Remind::parse(&p.value)) {
+    if let Some(r) = c
+        .prop("X-GLASSLET-REMIND")
+        .and_then(|p| Remind::parse(&p.value))
+    {
         return Some(r);
     }
     let t = c.prop("TRIGGER")?;
-    if t.param("VALUE").is_some_and(|v| v.eq_ignore_ascii_case("DATE-TIME")) || t.param("RELATED").is_some_and(|v| v.eq_ignore_ascii_case("END")) {
+    if t.param("VALUE")
+        .is_some_and(|v| v.eq_ignore_ascii_case("DATE-TIME"))
+        || t.param("RELATED")
+            .is_some_and(|v| v.eq_ignore_ascii_case("END"))
+    {
         return None;
     }
     Remind::from_trigger(&t.value)
@@ -409,7 +497,13 @@ fn unknown(c: &Component, known: &[&str], alarms_known: bool) -> Vec<Node> {
         .iter()
         .filter(|n| match n {
             // RDATE periods are not read: kept as they are.
-            Node::Prop(p) if p.name == "RDATE" && p.param("VALUE").is_some_and(|v| v.eq_ignore_ascii_case("PERIOD")) => true,
+            Node::Prop(p)
+                if p.name == "RDATE"
+                    && p.param("VALUE")
+                        .is_some_and(|v| v.eq_ignore_ascii_case("PERIOD")) =>
+            {
+                true
+            }
             Node::Prop(p) => !known.contains(&p.name.as_str()),
             Node::Comp(s) => !(alarms_known && s.name == "VALARM" && alarm(s).is_some()),
         })
@@ -419,7 +513,9 @@ fn unknown(c: &Component, known: &[&str], alarms_known: bool) -> Vec<Node> {
 
 /// UNTIL written in UTC (`…Z`) is a moment: its date in the series' zone.
 fn until_in_zone(rrule: &str, z: &Zone) -> Option<Date> {
-    let v = rrule.split(';').find_map(|p| p.trim().strip_prefix("UNTIL="))?;
+    let v = rrule
+        .split(';')
+        .find_map(|p| p.trim().strip_prefix("UNTIL="))?;
     let (w, utc) = parse_ics_wall(v)?;
     if !utc {
         return None;
@@ -446,13 +542,21 @@ pub fn read(text: &str) -> Result<Vec<Event>, String> {
             .cloned()
             .collect();
         for c in cal.comps().filter(|c| c.name == "VEVENT") {
-            let Some(uid) = c.prop("UID").map(|p| p.value.trim().to_string()).filter(|u| !u.is_empty()) else {
+            let Some(uid) = c
+                .prop("UID")
+                .map(|p| p.value.trim().to_string())
+                .filter(|u| !u.is_empty())
+            else {
                 continue;
             };
-            let Some((start, end, zone)) = span(c) else { continue };
+            let Some((start, end, zone)) = span(c) else {
+                continue;
+            };
             let text = |n: &str| c.prop(n).map(|p| p.text()).unwrap_or_default();
             if let Some(rp) = c.prop("RECURRENCE-ID") {
-                let Some((rid, rz)) = moment(rp) else { continue };
+                let Some((rid, rz)) = moment(rp) else {
+                    continue;
+                };
                 pending.push((
                     uid,
                     Override {
@@ -462,7 +566,9 @@ pub fn read(text: &str) -> Result<Vec<Event>, String> {
                         title: text("SUMMARY"),
                         location: text("LOCATION"),
                         note: text("DESCRIPTION"),
-                        cancelled: c.prop("STATUS").is_some_and(|s| s.value.trim().eq_ignore_ascii_case("CANCELLED")),
+                        cancelled: c
+                            .prop("STATUS")
+                            .is_some_and(|s| s.value.trim().eq_ignore_ascii_case("CANCELLED")),
                         extra: unknown(c, OVERRIDE_KNOWN, false),
                     },
                     rz,
@@ -475,11 +581,23 @@ pub fn read(text: &str) -> Result<Vec<Event>, String> {
             ev.cal_extra = cal_extra.clone();
             ev.location = text("LOCATION");
             ev.note = text("DESCRIPTION");
-            ev.seq = c.prop("SEQUENCE").and_then(|p| p.value.trim().parse().ok()).unwrap_or(0);
-            ev.modified = c.prop("LAST-MODIFIED").map(|p| p.value.trim().to_string()).unwrap_or_default();
-            ev.orig_uid = c.prop("X-GLASSLET-ORIG-UID").map(|p| p.value.trim().to_string());
-            ev.deleted = c.prop("X-GLASSLET-DELETED").map(|p| p.value.trim().to_string());
-            ev.lunar = c.prop("X-GLASSLET-LUNAR").and_then(|p| lunar_rule(&p.value));
+            ev.seq = c
+                .prop("SEQUENCE")
+                .and_then(|p| p.value.trim().parse().ok())
+                .unwrap_or(0);
+            ev.modified = c
+                .prop("LAST-MODIFIED")
+                .map(|p| p.value.trim().to_string())
+                .unwrap_or_default();
+            ev.orig_uid = c
+                .prop("X-GLASSLET-ORIG-UID")
+                .map(|p| p.value.trim().to_string());
+            ev.deleted = c
+                .prop("X-GLASSLET-DELETED")
+                .map(|p| p.value.trim().to_string());
+            ev.lunar = c
+                .prop("X-GLASSLET-LUNAR")
+                .and_then(|p| lunar_rule(&p.value));
             if let Some(r) = c.prop("RRULE") {
                 match Rule::parse(&r.value) {
                     Ok(mut rule) => {
@@ -494,7 +612,12 @@ pub fn read(text: &str) -> Result<Vec<Event>, String> {
             for p in c.props() {
                 match p.name.as_str() {
                     "EXDATE" => ev.exdates.extend(moments(p, &ev.zone)),
-                    "RDATE" if p.param("VALUE").is_none_or(|v| !v.eq_ignore_ascii_case("PERIOD")) => ev.rdates.extend(moments(p, &ev.zone)),
+                    "RDATE"
+                        if p.param("VALUE")
+                            .is_none_or(|v| !v.eq_ignore_ascii_case("PERIOD")) =>
+                    {
+                        ev.rdates.extend(moments(p, &ev.zone))
+                    }
                     "CATEGORIES" => ev.tags.extend(split_list(&p.value)),
                     "X-GLASSLET-LINK" => ev.links.push(p.value.trim().to_string()),
                     _ => {}
@@ -504,7 +627,11 @@ pub fn read(text: &str) -> Result<Vec<Event>, String> {
             if ev.lunar.is_some() {
                 ev.rdates.clear();
             }
-            ev.reminders = c.comps().filter(|s| s.name == "VALARM").filter_map(alarm).collect();
+            ev.reminders = c
+                .comps()
+                .filter(|s| s.name == "VALARM")
+                .filter_map(alarm)
+                .collect();
             ev.extra = unknown(c, KNOWN, true);
             out.push(ev);
         }
@@ -569,7 +696,16 @@ fn rrule_text(r: &Rule, start: Moment, z: &Zone) -> String {
             let last = Wall { date: u, ..w };
             let utc = from_ms(to_ms(last, z), &Zone::Utc);
             let until = ics_wall(utc, !matches!(z, Zone::Floating));
-            s.split(';').map(|p| if p.starts_with("UNTIL=") { format!("UNTIL={until}") } else { p.to_string() }).collect::<Vec<_>>().join(";")
+            s.split(';')
+                .map(|p| {
+                    if p.starts_with("UNTIL=") {
+                        format!("UNTIL={until}")
+                    } else {
+                        p.to_string()
+                    }
+                })
+                .collect::<Vec<_>>()
+                .join(";")
         }
         _ => s,
     }
@@ -622,7 +758,10 @@ pub fn write(ev: &Event, now_ms: i64) -> String {
     }
     if let Some(l) = &ev.lunar {
         // Other apps see the solar dates; Glasslet computes from the lunar rule.
-        for d in lunar_dates(l, ev.start.date(), ev.start.date()).into_iter().filter(|d| *d != ev.start.date()) {
+        for d in lunar_dates(l, ev.start.date(), ev.start.date())
+            .into_iter()
+            .filter(|d| *d != ev.start.date())
+        {
             let m = match ev.start {
                 Moment::Day(_) => Moment::Day(d),
                 Moment::At(w) => Moment::At(Wall { date: d, ..w }),
@@ -645,7 +784,14 @@ pub fn write(ev: &Event, now_ms: i64) -> String {
         c.push(Prop::new("DESCRIPTION", &escape(&ev.note)));
     }
     if !ev.tags.is_empty() {
-        c.push(Prop::new("CATEGORIES", &ev.tags.iter().map(|t| escape(t)).collect::<Vec<_>>().join(",")));
+        c.push(Prop::new(
+            "CATEGORIES",
+            &ev.tags
+                .iter()
+                .map(|t| escape(t))
+                .collect::<Vec<_>>()
+                .join(","),
+        ));
     }
     for l in &ev.links {
         c.push(Prop::new("X-GLASSLET-LINK", l));
@@ -697,8 +843,14 @@ mod tests {
     fn attendees_are_read_only_names() {
         let e = &read(FILE).unwrap()[0];
         assert_eq!(e.attendees(), vec!["Kim".to_string()]);
-        let t = FILE.replace("ATTENDEE;CN=Kim:mailto:k@example.com", "ATTENDEE:mailto:lee@example.com\r\nATTENDEE;CN=\"Park, J\":MAILTO:p@example.com");
-        assert_eq!(read(&t).unwrap()[0].attendees(), vec!["lee@example.com".to_string(), "Park, J".to_string()]);
+        let t = FILE.replace(
+            "ATTENDEE;CN=Kim:mailto:k@example.com",
+            "ATTENDEE:mailto:lee@example.com\r\nATTENDEE;CN=\"Park, J\":MAILTO:p@example.com",
+        );
+        assert_eq!(
+            read(&t).unwrap()[0].attendees(),
+            vec!["lee@example.com".to_string(), "Park, J".to_string()]
+        );
         // Kept as read when written again.
         assert!(write(e, 0).contains("ATTENDEE;CN=Kim:mailto:k@example.com"));
     }
@@ -712,17 +864,38 @@ mod tests {
         assert_eq!(e.zone, Zone::Named("Asia/Seoul".into()));
         assert_eq!(e.start, Moment::At(Wall::new(d("2026-12-03"), 15, 0)));
         assert_eq!(e.rule.as_ref().unwrap().until, Some(d("2027-03-25")));
-        assert_eq!(e.exdates, vec![Moment::At(Wall::new(d("2026-12-24"), 15, 0))]);
+        assert_eq!(
+            e.exdates,
+            vec![Moment::At(Wall::new(d("2026-12-24"), 15, 0))]
+        );
         assert_eq!(e.tags, vec!["주간", "회의"]);
         assert_eq!(e.links, vec!["glasslet:todo/01JX"]);
         assert_eq!(e.reminders, vec![Remind::Before(10)]);
         assert_eq!(e.overrides.len(), 1);
-        assert_eq!(e.overrides[0].rid, Moment::At(Wall::new(d("2026-12-17"), 15, 0)));
-        assert_eq!(e.overrides[0].start, Moment::At(Wall::new(d("2026-12-17"), 17, 0)));
+        assert_eq!(
+            e.overrides[0].rid,
+            Moment::At(Wall::new(d("2026-12-17"), 15, 0))
+        );
+        assert_eq!(
+            e.overrides[0].start,
+            Moment::At(Wall::new(d("2026-12-17"), 17, 0))
+        );
         // ATTENDEE and the EMAIL alarm are kept as unknown.
-        assert!(e.extra.iter().any(|n| matches!(n, Node::Prop(p) if p.name == "ATTENDEE")));
-        assert!(e.extra.iter().any(|n| matches!(n, Node::Comp(c) if c.name == "VALARM")));
-        assert!(e.cal_extra.iter().any(|n| matches!(n, Node::Prop(p) if p.name == "X-WR-CALNAME")));
+        assert!(
+            e.extra
+                .iter()
+                .any(|n| matches!(n, Node::Prop(p) if p.name == "ATTENDEE"))
+        );
+        assert!(
+            e.extra
+                .iter()
+                .any(|n| matches!(n, Node::Comp(c) if c.name == "VALARM"))
+        );
+        assert!(
+            e.cal_extra
+                .iter()
+                .any(|n| matches!(n, Node::Prop(p) if p.name == "X-WR-CALNAME"))
+        );
     }
 
     #[test]
@@ -746,9 +919,23 @@ mod tests {
 
     #[test]
     fn all_day_and_lunar() {
-        let mut e = Event::new("b", "엄마 생신", Moment::Day(d("2027-04-21")), Moment::Day(d("2027-04-22")), Zone::Floating);
-        e.lunar = Some(LunarRule { month: Some(3), day: 15, leap: LeapMode::Normal });
-        e.reminders = vec![Remind::DayAt { days: 1, h: 9, m: 0 }];
+        let mut e = Event::new(
+            "b",
+            "엄마 생신",
+            Moment::Day(d("2027-04-21")),
+            Moment::Day(d("2027-04-22")),
+            Zone::Floating,
+        );
+        e.lunar = Some(LunarRule {
+            month: Some(3),
+            day: 15,
+            leap: LeapMode::Normal,
+        });
+        e.reminders = vec![Remind::DayAt {
+            days: 1,
+            h: 9,
+            m: 0,
+        }];
         let text = write(&e, 0);
         assert!(text.contains("DTSTART;VALUE=DATE:20270421"));
         assert!(!text.contains("RRULE"));
@@ -777,8 +964,14 @@ mod tests {
         let t = "BEGIN:VCALENDAR\nBEGIN:VEVENT\nUID:m\nSUMMARY:Morning\nDTSTART;TZID=Asia/Seoul:20261203T080000\nDTEND;TZID=Asia/Seoul:20261203T090000\nRRULE:FREQ=WEEKLY;UNTIL=20261223T230000Z\nSTATUS:CONFIRMED\nRDATE;VALUE=PERIOD:20261205T010000Z/PT1H\nEND:VEVENT\nBEGIN:VEVENT\nUID:m\nRECURRENCE-ID:20261209T230000Z\nDTSTART:20261210T000000Z\nDTEND:20261210T010000Z\nSUMMARY:Later\nSTATUS:CONFIRMED\nBEGIN:VALARM\nACTION:DISPLAY\nTRIGGER:-PT5M\nEND:VALARM\nEND:VEVENT\nEND:VCALENDAR\n";
         let e = read(t).unwrap().remove(0);
         assert_eq!(e.rule.as_ref().unwrap().until, Some(d("2026-12-24")));
-        assert_eq!(e.overrides[0].rid, Moment::At(Wall::new(d("2026-12-10"), 8, 0)));
-        assert_eq!(e.overrides[0].start, Moment::At(Wall::new(d("2026-12-10"), 9, 0)));
+        assert_eq!(
+            e.overrides[0].rid,
+            Moment::At(Wall::new(d("2026-12-10"), 8, 0))
+        );
+        assert_eq!(
+            e.overrides[0].start,
+            Moment::At(Wall::new(d("2026-12-10"), 9, 0))
+        );
         // Written and read again: the same (no day lost per save).
         let back = read(&write(&e, 0)).unwrap().remove(0);
         assert_eq!(back.rule.as_ref().unwrap().until, Some(d("2026-12-24")));
@@ -799,7 +992,10 @@ mod tests {
 
     #[test]
     fn unknown_rule_is_read_only() {
-        let t = FILE.replace("FREQ=WEEKLY;BYDAY=TH;UNTIL=20270325T060000Z", "FREQ=HOURLY;INTERVAL=2");
+        let t = FILE.replace(
+            "FREQ=WEEKLY;BYDAY=TH;UNTIL=20270325T060000Z",
+            "FREQ=HOURLY;INTERVAL=2",
+        );
         let e = read(&t).unwrap().remove(0);
         assert!(e.read_only());
         assert!(write(&e, 0).contains("RRULE:FREQ=HOURLY;INTERVAL=2"));

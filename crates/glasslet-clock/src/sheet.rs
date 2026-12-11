@@ -66,7 +66,19 @@ pub struct Draft {
 
 pub fn open_alarm(app: &Shared, id: Option<&str>) {
     let today = view::today();
-    let mut d = Draft { kind: "alarm".into(), interval: 1, mday: today.d as i8, nth: 1, nth_wd: today.weekday(), month: today.m, day: today.d, lmonth: 1, lday: 1, count: 5, ..Default::default() };
+    let mut d = Draft {
+        kind: "alarm".into(),
+        interval: 1,
+        mday: today.d as i8,
+        nth: 1,
+        nth_wd: today.weekday(),
+        month: today.m,
+        day: today.d,
+        lmonth: 1,
+        lday: 1,
+        count: 5,
+        ..Default::default()
+    };
     if let Some(l) = glasslet_clock_core::cal::lunar::to_lunar(today) {
         d.lmonth = l.month;
         d.lday = l.day;
@@ -129,13 +141,18 @@ pub fn open_alarm(app: &Shared, id: Option<&str>) {
                                 d.nth_wd = *wd;
                             } else {
                                 d.repeat = 3;
-                                d.mday = r.by_month_day.first().copied().unwrap_or(al.start.d as i8);
+                                d.mday =
+                                    r.by_month_day.first().copied().unwrap_or(al.start.d as i8);
                             }
                         }
                         Freq::Yearly => {
                             d.repeat = 5;
                             d.month = r.by_month.first().copied().unwrap_or(al.start.m);
-                            d.day = r.by_month_day.first().map(|x| *x as u8).unwrap_or(al.start.d);
+                            d.day = r
+                                .by_month_day
+                                .first()
+                                .map(|x| *x as u8)
+                                .unwrap_or(al.start.d);
                         }
                     }
                 }
@@ -147,28 +164,51 @@ pub fn open_alarm(app: &Shared, id: Option<&str>) {
     {
         let a = app.borrow();
         a.ui.set_sheet_more(more);
-        a.ui.set_sheet_title(if id.is_some() { t("Edit alarm") } else { t("New alarm") }.into());
+        a.ui.set_sheet_title(
+            if id.is_some() {
+                t("Edit alarm")
+            } else {
+                t("New alarm")
+            }
+            .into(),
+        );
         a.ui.set_sheet_edit(id.is_some());
     }
     show_sheet(app, "alarm");
 }
 
 pub fn open_timer(app: &Shared, id: Option<&str>) {
-    let mut d = Draft { kind: "timer".into(), ..Default::default() };
+    let mut d = Draft {
+        kind: "timer".into(),
+        ..Default::default()
+    };
     if let Some(id) = id {
         let a = app.borrow();
-        let Some(tm) = a.state.timers.iter().find(|x| x.id == id) else { return };
+        let Some(tm) = a.state.timers.iter().find(|x| x.id == id) else {
+            return;
+        };
         d.target = id.into();
         d.label = tm.label.clone();
         d.timer_repeat = tm.repeat;
         let s = tm.dur / 1000;
-        d.digits = if s >= 3600 { format!("{}{:02}{:02}", s / 3600, s % 3600 / 60, s % 60) } else { format!("{}{:02}", s / 60, s % 60) };
+        d.digits = if s >= 3600 {
+            format!("{}{:02}{:02}", s / 3600, s % 3600 / 60, s % 60)
+        } else {
+            format!("{}{:02}", s / 60, s % 60)
+        };
     }
     app.borrow_mut().sheet = d;
     {
         let a = app.borrow();
         a.ui.set_sheet_more(false);
-        a.ui.set_sheet_title(if id.is_some() { t("Edit timer") } else { t("New timer") }.into());
+        a.ui.set_sheet_title(
+            if id.is_some() {
+                t("Edit timer")
+            } else {
+                t("New timer")
+            }
+            .into(),
+        );
         a.ui.set_sheet_edit(id.is_some());
     }
     show_sheet(app, "timer");
@@ -179,18 +219,37 @@ pub fn open_label(app: &Shared, of: &str, id: &str) {
     let label = {
         let a = app.borrow();
         match of {
-            "timer" => a.state.timers.iter().find(|x| x.id == id).map(|x| x.label.clone()),
-            _ => a.state.stopwatches.iter().find(|x| x.id == id).map(|x| x.label.clone()),
+            "timer" => a
+                .state
+                .timers
+                .iter()
+                .find(|x| x.id == id)
+                .map(|x| x.label.clone()),
+            _ => a
+                .state
+                .stopwatches
+                .iter()
+                .find(|x| x.id == id)
+                .map(|x| x.label.clone()),
         }
     };
     let Some(label) = label else { return };
-    app.borrow_mut().sheet = Draft { kind: "label".into(), target: id.into(), label_of: of.into(), label, ..Default::default() };
+    app.borrow_mut().sheet = Draft {
+        kind: "label".into(),
+        target: id.into(),
+        label_of: of.into(),
+        label,
+        ..Default::default()
+    };
     app.borrow().ui.set_sheet_title(t("Name").into());
     show_sheet(app, "label");
 }
 
 pub fn open_city(app: &Shared) {
-    app.borrow_mut().sheet = Draft { kind: "city".into(), ..Default::default() };
+    app.borrow_mut().sheet = Draft {
+        kind: "city".into(),
+        ..Default::default()
+    };
     {
         let a = app.borrow();
         a.ui.set_sheet_title(t("Add a world clock").into());
@@ -217,7 +276,11 @@ fn open_memo_pick(app: &Shared) {
     {
         let mut a = app.borrow_mut();
         let back = std::mem::take(&mut a.sheet);
-        a.sheet = Draft { kind: "memo".into(), back: Some(Box::new(back)), ..Default::default() };
+        a.sheet = Draft {
+            kind: "memo".into(),
+            back: Some(Box::new(back)),
+            ..Default::default()
+        };
         a.ui.set_sheet_title(t("Attach a memo").into());
         a.ui.set_sheet_query("".into());
     }
@@ -241,7 +304,11 @@ pub fn close(app: &Shared) {
     let back = app.borrow_mut().sheet.back.take();
     if let Some(b) = back {
         // From a picker back to the alarm it was for.
-        let title = if b.target.is_empty() { t("New alarm") } else { t("Edit alarm") };
+        let title = if b.target.is_empty() {
+            t("New alarm")
+        } else {
+            t("Edit alarm")
+        };
         app.borrow_mut().sheet = *b;
         app.borrow().ui.set_sheet_title(title.into());
         show_sheet(app, "alarm");
@@ -256,19 +323,38 @@ pub fn close(app: &Shared) {
 // ---------------------------------------------------------------- draw
 
 fn row(id: &str, label: &str, kind: i32, on: bool, value: &str) -> SettingRow {
-    SettingRow { id: id.into(), label: t(label).into(), kind, on, value: value.into(), options: ModelRc::default(), index: 0, enabled: true }
+    SettingRow {
+        id: id.into(),
+        label: t(label).into(),
+        kind,
+        on,
+        value: value.into(),
+        options: ModelRc::default(),
+        index: 0,
+        enabled: true,
+    }
 }
 
 fn date_text(d: Date, lang: &str) -> String {
-    fmt::day(d, view::today(), lang).replace("Today", t("Today")).replace("Tomorrow", t("Tomorrow"))
+    fmt::day(d, view::today(), lang)
+        .replace("Today", t("Today"))
+        .replace("Tomorrow", t("Tomorrow"))
 }
 
 fn nth_text(n: i8) -> String {
     match n {
         -1 => t("Last").into(),
         n => match glasslet_clock_core::i18n::lang() {
-            "ko" => ["첫째", "둘째", "셋째", "넷째", "다섯째"].get((n - 1).max(0) as usize).copied().unwrap_or("").into(),
-            _ => ["1st", "2nd", "3rd", "4th", "5th"].get((n - 1).max(0) as usize).copied().unwrap_or("").into(),
+            "ko" => ["첫째", "둘째", "셋째", "넷째", "다섯째"]
+                .get((n - 1).max(0) as usize)
+                .copied()
+                .unwrap_or("")
+                .into(),
+            _ => ["1st", "2nd", "3rd", "4th", "5th"]
+                .get((n - 1).max(0) as usize)
+                .copied()
+                .unwrap_or("")
+                .into(),
         },
     }
 }
@@ -286,14 +372,46 @@ pub fn refresh(app: &Shared) {
             ui.set_sheet_ampm(ampm.into());
             ui.set_sheet_days(ModelRc::new(VecModel::from(d.days.to_vec())));
             let today = view::today();
-            let wd = if lang == "ko" { fmt::WEEKDAYS_KO } else { fmt::WEEKDAYS_EN };
+            let wd = if lang == "ko" {
+                fmt::WEEKDAYS_KO
+            } else {
+                fmt::WEEKDAYS_EN
+            };
             let mut rows = vec![row("repeat", "Repeat", 2, false, t(REPEATS[d.repeat]))];
             let none = !d.days.iter().any(|x| *x);
             match d.repeat {
-                0 if none => rows.push(row("date", "Date", 7, false, &date_text(first_day(d, &a).add_days(d.once_after), lang))),
-                1 => rows.push(row("interval", "Every … days", 7, false, &d.interval.to_string())),
-                2 => rows.push(row("interval", "Every … weeks", 7, false, &d.interval.to_string())),
-                3 => rows.push(row("mday", "Day of the month", 7, false, &if d.mday < 0 { t("Last").to_string() } else { d.mday.to_string() })),
+                0 if none => rows.push(row(
+                    "date",
+                    "Date",
+                    7,
+                    false,
+                    &date_text(first_day(d, &a).add_days(d.once_after), lang),
+                )),
+                1 => rows.push(row(
+                    "interval",
+                    "Every … days",
+                    7,
+                    false,
+                    &d.interval.to_string(),
+                )),
+                2 => rows.push(row(
+                    "interval",
+                    "Every … weeks",
+                    7,
+                    false,
+                    &d.interval.to_string(),
+                )),
+                3 => rows.push(row(
+                    "mday",
+                    "Day of the month",
+                    7,
+                    false,
+                    &if d.mday < 0 {
+                        t("Last").to_string()
+                    } else {
+                        d.mday.to_string()
+                    },
+                )),
                 4 => {
                     rows.push(row("nth", "Which week", 7, false, &nth_text(d.nth)));
                     rows.push(row("nthwd", "Weekday", 7, false, wd[usize::from(d.nth_wd)]));
@@ -303,7 +421,13 @@ pub fn refresh(app: &Shared) {
                     rows.push(row("day", "Day", 7, false, &d.day.to_string()));
                 }
                 6 => {
-                    rows.push(row("lmonth", "Lunar month", 7, false, &d.lmonth.to_string()));
+                    rows.push(row(
+                        "lmonth",
+                        "Lunar month",
+                        7,
+                        false,
+                        &d.lmonth.to_string(),
+                    ));
                     rows.push(row("lday", "Lunar day", 7, false, &d.lday.to_string()));
                     rows.push(row("leap", "Also in leap months", 1, d.leap_both, ""));
                 }
@@ -315,26 +439,56 @@ pub fn refresh(app: &Shared) {
             }
             let repeating = d.repeat != 0 || !none;
             if repeating {
-                rows.push(row("holidays", "Not on public holidays", 1, d.skip_holidays, ""));
+                rows.push(row(
+                    "holidays",
+                    "Not on public holidays",
+                    1,
+                    d.skip_holidays,
+                    "",
+                ));
                 if !d.target.is_empty() {
                     rows.push(row("skipnext", "Skip the next one", 1, d.skip_next, ""));
                 }
                 let ends = [t("Never"), t("On a date"), t("After some times")];
                 rows.push(row("end", "Ends", 2, false, ends[usize::from(d.end)]));
                 if d.end == 1 {
-                    rows.push(row("until", "Last day", 7, false, &date_text(today.add_days(d.until_after), lang)));
+                    rows.push(row(
+                        "until",
+                        "Last day",
+                        7,
+                        false,
+                        &date_text(today.add_days(d.until_after), lang),
+                    ));
                 }
                 if d.end == 2 {
                     rows.push(row("count", "Times", 7, false, &d.count.to_string()));
                 }
             }
             rows.push(row("", "", 0, false, ""));
-            let sound = if d.sound.is_empty() { a.settings.sound.clone() } else { d.sound.clone() };
+            let sound = if d.sound.is_empty() {
+                a.settings.sound.clone()
+            } else {
+                d.sound.clone()
+            };
             rows.push(row("sound", "Sound", 2, false, t(sound_name(&sound))));
             rows.push(row("try", "Try the sound", 6, false, ""));
-            let snooze = if d.snooze == 0 { a.settings.snooze } else { d.snooze };
-            rows.push(row("snooze", "Snooze minutes", 7, false, &snooze.to_string()));
-            let tz_name = if d.tz.is_empty() { t("This PC's").to_string() } else { cities::name_of(&d.tz, lang) };
+            let snooze = if d.snooze == 0 {
+                a.settings.snooze
+            } else {
+                d.snooze
+            };
+            rows.push(row(
+                "snooze",
+                "Snooze minutes",
+                7,
+                false,
+                &snooze.to_string(),
+            ));
+            let tz_name = if d.tz.is_empty() {
+                t("This PC's").to_string()
+            } else {
+                cities::name_of(&d.tz, lang)
+            };
             rows.push(row("tz", "Time zone", 2, false, &tz_name));
             rows.push(row("", "", 0, false, ""));
             match &d.memo {
@@ -355,14 +509,26 @@ pub fn refresh(app: &Shared) {
                         .iter()
                         .map(|(t, _)| {
                             let p = zone::parts(*t, &tz);
-                            format!("{} {}", fmt::day(p.date, today, lang), fmt::clock(p.h, p.m, a.settings.h24, lang))
+                            format!(
+                                "{} {}",
+                                fmt::day(p.date, today, lang),
+                                fmt::clock(p.h, p.m, a.settings.h24, lang)
+                            )
                         })
                         .collect();
                     ui.set_sheet_error("".into());
-                    if next.is_empty() { t("It would never ring.").to_string() } else { format!("{} {}", t("Next:"), next.join(", ")) }
+                    if next.is_empty() {
+                        t("It would never ring.").to_string()
+                    } else {
+                        format!("{} {}", t("Next:"), next.join(", "))
+                    }
                 }
                 Err(e) => {
-                    ui.set_sheet_error(if d.digits.is_empty() { "".into() } else { e.into() });
+                    ui.set_sheet_error(if d.digits.is_empty() {
+                        "".into()
+                    } else {
+                        e.into()
+                    });
                     String::new()
                 }
             };
@@ -372,9 +538,19 @@ pub fn refresh(app: &Shared) {
             let ms = parse::keypad_duration(&d.digits);
             ui.set_sheet_time(timer_text(&d.digits).into());
             ui.set_sheet_ampm("".into());
-            ui.set_sheet_rows(ModelRc::new(VecModel::from(vec![row("trepeat", "Start again when it ends", 1, d.timer_repeat, "")])));
+            ui.set_sheet_rows(ModelRc::new(VecModel::from(vec![row(
+                "trepeat",
+                "Start again when it ends",
+                1,
+                d.timer_repeat,
+                "",
+            )])));
             ui.set_sheet_preview("".into());
-            ui.set_sheet_error(if ms == 0 && !d.digits.is_empty() { t("Type a length").into() } else { "".into() });
+            ui.set_sheet_error(if ms == 0 && !d.digits.is_empty() {
+                t("Type a length").into()
+            } else {
+                "".into()
+            });
             ui.set_sheet_more(true);
         }
         _ => {}
@@ -385,12 +561,24 @@ pub fn refresh(app: &Shared) {
 /// The time as Save will read it (`7` is 07:00, `730` is 07:30); while
 /// the digits are no time yet, the digits as typed.
 fn alarm_time_text(d: &Draft, h24: bool, lang: &str) -> (String, String) {
-    let ampm = if h24 { String::new() } else if lang == "ko" { (if d.pm { "오후" } else { "오전" }).into() } else { (if d.pm { "PM" } else { "AM" }).into() };
+    let ampm = if h24 {
+        String::new()
+    } else if lang == "ko" {
+        (if d.pm { "오후" } else { "오전" }).into()
+    } else {
+        (if d.pm { "PM" } else { "AM" }).into()
+    };
     if d.digits.is_empty() {
         return ("--:--".into(), ampm);
     }
     if let Some((h, m)) = draft_time(d, h24) {
-        let shown = if h24 { h } else if h % 12 == 0 { 12 } else { h % 12 };
+        let shown = if h24 {
+            h
+        } else if h % 12 == 0 {
+            12
+        } else {
+            h % 12
+        };
         return (format!("{shown:02}:{m:02}"), ampm);
     }
     (d.digits.clone(), ampm)
@@ -400,7 +588,11 @@ fn timer_text(digits: &str) -> String {
     let p = format!("{digits:0>6}");
     let (h, rest) = p.split_at(p.len() - 4);
     let h = h.trim_start_matches('0');
-    if h.is_empty() { format!("{}:{}", &rest[..2], &rest[2..]) } else { format!("{h}:{}:{}", &rest[..2], &rest[2..]) }
+    if h.is_empty() {
+        format!("{}:{}", &rest[..2], &rest[2..])
+    } else {
+        format!("{h}:{}:{}", &rest[..2], &rest[2..])
+    }
 }
 
 fn sound_name(s: &str) -> &'static str {
@@ -417,14 +609,22 @@ fn memo_title(id: &str) -> String {
         .ok()
         .map(|t| glasslet_memo_core::names::title_of(&t))
         .filter(|t| !t.is_empty())
-        .unwrap_or_else(|| id.rsplit('/').next().unwrap_or(id).trim_end_matches(".md").to_string())
+        .unwrap_or_else(|| {
+            id.rsplit('/')
+                .next()
+                .unwrap_or(id)
+                .trim_end_matches(".md")
+                .to_string()
+        })
 }
 
 /// The day a one-time alarm first can ring: today if its time is still
 /// ahead, else tomorrow.
 fn first_day(d: &Draft, a: &App) -> Date {
     let today = view::today();
-    let Some((h, m)) = draft_time(d, a.settings.h24) else { return today };
+    let Some((h, m)) = draft_time(d, a.settings.h24) else {
+        return today;
+    };
     let now = glasslet_shell::time::now_ms();
     let tz = zone::zone(&d.tz);
     match zone::instant(today, h, m, &tz) {
@@ -454,7 +654,11 @@ fn build_alarm(d: &Draft, a: &App) -> Result<Alarm, String> {
         0 if none => None,
         0 => {
             let days: Vec<u8> = (0..7u8).filter(|i| d.days[usize::from(*i)]).collect();
-            Some(if days.len() == 7 { Rule::daily() } else { Rule::weekly(&days) })
+            Some(if days.len() == 7 {
+                Rule::daily()
+            } else {
+                Rule::weekly(&days)
+            })
         }
         1 => {
             let mut r = Rule::daily();
@@ -491,8 +695,20 @@ fn build_alarm(d: &Draft, a: &App) -> Result<Alarm, String> {
         }
         6 | 7 => {
             let mut r = Rule::daily();
-            r.freq = if d.repeat == 6 { Freq::Yearly } else { Freq::Monthly };
-            r.lunar = Some(LunarRule { month: (d.repeat == 6).then_some(d.lmonth), day: d.lday, leap: if d.leap_both { LeapMode::Both } else { LeapMode::Normal } });
+            r.freq = if d.repeat == 6 {
+                Freq::Yearly
+            } else {
+                Freq::Monthly
+            };
+            r.lunar = Some(LunarRule {
+                month: (d.repeat == 6).then_some(d.lmonth),
+                day: d.lday,
+                leap: if d.leap_both {
+                    LeapMode::Both
+                } else {
+                    LeapMode::Normal
+                },
+            });
             Some(r)
         }
         _ => None,
@@ -510,7 +726,13 @@ fn build_alarm(d: &Draft, a: &App) -> Result<Alarm, String> {
     } else {
         start = first_day(d, a).add_days(d.once_after);
     }
-    let id = if d.target.is_empty() { glasslet_clock_core::alarm::new_id(glasslet_shell::time::now_ms(), &|s| a.alarms.get(s).is_some()) } else { d.target.clone() };
+    let id = if d.target.is_empty() {
+        glasslet_clock_core::alarm::new_id(glasslet_shell::time::now_ms(), &|s| {
+            a.alarms.get(s).is_some()
+        })
+    } else {
+        d.target.clone()
+    };
     let mut al = Alarm::new(id, h, m, start);
     al.label = a.ui.get_sheet_label().trim().to_string();
     al.tz = d.tz.clone();
@@ -519,7 +741,11 @@ fn build_alarm(d: &Draft, a: &App) -> Result<Alarm, String> {
     al.sound = d.sound.clone();
     al.snooze = d.snooze;
     al.memo = d.memo.clone();
-    al.created = if d.created == 0 { glasslet_shell::time::now_ms() } else { d.created };
+    al.created = if d.created == 0 {
+        glasslet_shell::time::now_ms()
+    } else {
+        d.created
+    };
     if d.skip_next && al.rule.is_some() {
         let now = glasslet_shell::time::now_ms();
         let mut probe = al.clone();
@@ -567,7 +793,13 @@ fn key(app: &Shared, k: &str) {
 
 fn step_i(v: i64, by: i64, lo: i64, hi: i64) -> i64 {
     let n = v + by;
-    if n < lo { hi } else if n > hi { lo } else { n }
+    if n < lo {
+        hi
+    } else if n > hi {
+        lo
+    } else {
+        n
+    }
 }
 
 pub fn chose(app: &Shared, id: &str) {
@@ -581,9 +813,19 @@ pub fn chose(app: &Shared, id: &str) {
             let items: Vec<MenuEntry> = REPEATS
                 .iter()
                 .enumerate()
-                .map(|(i, r)| MenuEntry { id: format!("repeat:={i}").into(), label: format!("{}{}", if i == cur { "✓ " } else { "" }, t(r)).into(), ..Default::default() })
+                .map(|(i, r)| MenuEntry {
+                    id: format!("repeat:={i}").into(),
+                    label: format!("{}{}", if i == cur { "✓ " } else { "" }, t(r)).into(),
+                    ..Default::default()
+                })
                 .collect();
-            let w = app.borrow().ui.window().size().to_logical(app.borrow().ui.window().scale_factor()).width;
+            let w = app
+                .borrow()
+                .ui
+                .window()
+                .size()
+                .to_logical(app.borrow().ui.window().scale_factor())
+                .width;
             menus::popup(app, "sheet", "", items, (w / 2.0 - 90.0).max(8.0), 120.0);
             return;
         }
@@ -595,7 +837,11 @@ pub fn chose(app: &Shared, id: &str) {
         }
         "try" => {
             let mut a = app.borrow_mut();
-            let s = if a.sheet.sound.is_empty() { a.settings.sound.clone() } else { a.sheet.sound.clone() };
+            let s = if a.sheet.sound.is_empty() {
+                a.settings.sound.clone()
+            } else {
+                a.sheet.sound.clone()
+            };
             let (dir, vol) = (a.paths.state.clone(), a.settings.volume);
             a.player.preview(&dir, &s, vol);
             if a.player.silent {
@@ -611,7 +857,13 @@ pub fn chose(app: &Shared, id: &str) {
         let snooze_default = a.settings.snooze;
         let d = &mut a.sheet;
         match key {
-            "repeat" => d.repeat = arg.strip_prefix('=').and_then(|i| i.parse().ok()).unwrap_or(d.repeat + 1) % REPEATS.len(),
+            "repeat" => {
+                d.repeat = arg
+                    .strip_prefix('=')
+                    .and_then(|i| i.parse().ok())
+                    .unwrap_or(d.repeat + 1)
+                    % REPEATS.len()
+            }
             "interval" => d.interval = step_i(i64::from(d.interval), by, 1, 99) as u32,
             "mday" => {
                 // 1 … 31, then "last" (-1).
@@ -637,19 +889,34 @@ pub fn chose(app: &Shared, id: &str) {
             "until" => d.until_after = (d.until_after + by).max(0),
             "count" => d.count = step_i(i64::from(d.count), by, 1, 999) as u32,
             "sound" => {
-                let cur = glasslet_clock_core::alarm::SOUNDS.iter().position(|s| *s == d.sound).map_or(0, |i| i + 1);
+                let cur = glasslet_clock_core::alarm::SOUNDS
+                    .iter()
+                    .position(|s| *s == d.sound)
+                    .map_or(0, |i| i + 1);
                 let next = (cur + 1) % (glasslet_clock_core::alarm::SOUNDS.len() + 1);
-                d.sound = if next == 0 { String::new() } else { glasslet_clock_core::alarm::SOUNDS[next - 1].into() };
+                d.sound = if next == 0 {
+                    String::new()
+                } else {
+                    glasslet_clock_core::alarm::SOUNDS[next - 1].into()
+                };
             }
             "snooze" => {
-                let v = if d.snooze == 0 { snooze_default } else { d.snooze };
+                let v = if d.snooze == 0 {
+                    snooze_default
+                } else {
+                    d.snooze
+                };
                 d.snooze = step_i(i64::from(v), by, 1, 60) as u32;
             }
             "tz" => {
                 // This PC's zone, then each world clock's.
                 let i = world.iter().position(|z| *z == d.tz).map_or(0, |i| i + 1);
                 let n = (i + 1) % (world.len() + 1);
-                d.tz = if n == 0 { String::new() } else { world[n - 1].clone() };
+                d.tz = if n == 0 {
+                    String::new()
+                } else {
+                    world[n - 1].clone()
+                };
             }
             "memo-remove" => d.memo = None,
             "trepeat" => d.timer_repeat = !d.timer_repeat,
@@ -698,7 +965,14 @@ fn done(app: &Shared, ok: bool) {
                         let msg = match next {
                             Some((t, _)) => {
                                 let p = zone::parts(t, &zone::zone(&al.tz));
-                                tf("Rings {} {} ({})", &[&fmt::day(p.date, view::today(), a.lang), &fmt::clock(p.h, p.m, a.settings.h24, a.lang), &fmt::ahead(t - glasslet_shell::time::now_ms(), a.lang)])
+                                tf(
+                                    "Rings {} {} ({})",
+                                    &[
+                                        &fmt::day(p.date, view::today(), a.lang),
+                                        &fmt::clock(p.h, p.m, a.settings.h24, a.lang),
+                                        &fmt::ahead(t - glasslet_shell::time::now_ms(), a.lang),
+                                    ],
+                                )
                             }
                             None => t("It would never ring.").to_string(),
                         };
@@ -714,7 +988,12 @@ fn done(app: &Shared, ok: bool) {
         "timer" => {
             let (ms, label, repeat, target) = {
                 let a = app.borrow();
-                (parse::keypad_duration(&a.sheet.digits), a.ui.get_sheet_label().trim().to_string(), a.sheet.timer_repeat, a.sheet.target.clone())
+                (
+                    parse::keypad_duration(&a.sheet.digits),
+                    a.ui.get_sheet_label().trim().to_string(),
+                    a.sheet.timer_repeat,
+                    a.sheet.target.clone(),
+                )
             };
             if ms <= 0 {
                 app.borrow().ui.set_sheet_error(t("Type a length").into());
@@ -740,7 +1019,11 @@ fn done(app: &Shared, ok: bool) {
         "label" => {
             let (of, id, label) = {
                 let a = app.borrow();
-                (a.sheet.label_of.clone(), a.sheet.target.clone(), a.ui.get_sheet_label().trim().to_string())
+                (
+                    a.sheet.label_of.clone(),
+                    a.sheet.target.clone(),
+                    a.ui.get_sheet_label().trim().to_string(),
+                )
             };
             {
                 let mut a = app.borrow_mut();
@@ -771,13 +1054,25 @@ fn search(app: &Shared, q: &str) {
             .take(80)
             .map(|c| PickRow {
                 id: c.tz.into(),
-                title: if lang == "ko" { format!("{} · {}", c.ko, c.country_ko) } else { format!("{}, {}", c.en, c.country_en) }.into(),
+                title: if lang == "ko" {
+                    format!("{} · {}", c.ko, c.country_ko)
+                } else {
+                    format!("{}, {}", c.en, c.country_en)
+                }
+                .into(),
                 sub: c.tz.into(),
             })
             .collect();
         // An IANA id typed in full.
         if q.contains('/') && zone::valid(q.trim()) && !rows.iter().any(|r| r.id == q.trim()) {
-            rows.insert(0, PickRow { id: q.trim().into(), title: q.trim().into(), sub: t("Time zone").into() });
+            rows.insert(
+                0,
+                PickRow {
+                    id: q.trim().into(),
+                    title: q.trim().into(),
+                    sub: t("Time zone").into(),
+                },
+            );
         }
         (rows, Vec::new())
     } else {
@@ -789,8 +1084,15 @@ fn search(app: &Shared, q: &str) {
             .filter_map(|(path, modified, _)| {
                 let text = std::fs::read_to_string(root.join(path)).ok()?;
                 let title = glasslet_memo_core::names::title_of(&text);
-                let title = if title.is_empty() { path.clone() } else { title };
-                (q.trim().is_empty() || glasslet_memo_core::search::find(&format!("{title}\n{text}"), q.trim()).is_some()).then(|| (*modified, path.clone(), title))
+                let title = if title.is_empty() {
+                    path.clone()
+                } else {
+                    title
+                };
+                (q.trim().is_empty()
+                    || glasslet_memo_core::search::find(&format!("{title}\n{text}"), q.trim())
+                        .is_some())
+                .then(|| (*modified, path.clone(), title))
             })
             .collect();
         found.sort_by_key(|b| std::cmp::Reverse(b.0));
@@ -798,7 +1100,11 @@ fn search(app: &Shared, q: &str) {
         let ids = found.iter().map(|f| f.1.clone()).collect();
         let rows = found
             .into_iter()
-            .map(|(m, path, title)| PickRow { id: path.into(), title: title.into(), sub: glasslet_shell::time::date_of(m as i64).into() })
+            .map(|(m, path, title)| PickRow {
+                id: path.into(),
+                title: title.into(),
+                sub: glasslet_shell::time::date_of(m as i64).into(),
+            })
             .collect();
         (rows, ids)
     };
@@ -815,7 +1121,11 @@ fn pick(app: &Shared, id: &str) {
     } else if kind == "memo" {
         if let Some(b) = app.borrow_mut().sheet.back.as_mut() {
             b.memo = Some(id.into());
-            b.label = if b.label.is_empty() { memo_title(id) } else { b.label.clone() };
+            b.label = if b.label.is_empty() {
+                memo_title(id)
+            } else {
+                b.label.clone()
+            };
         }
         close(app);
     }
@@ -882,7 +1192,10 @@ pub fn wire(app: &Shared) {
 mod tests {
     #[test]
     fn short_alarm_digits_show_what_save_stores() {
-        let d = |digits: &str| super::Draft { digits: digits.into(), ..Default::default() };
+        let d = |digits: &str| super::Draft {
+            digits: digits.into(),
+            ..Default::default()
+        };
         assert_eq!(super::alarm_time_text(&d("7"), true, "en").0, "07:00");
         assert_eq!(super::alarm_time_text(&d("730"), true, "en").0, "07:30");
         assert_eq!(super::alarm_time_text(&d("19"), true, "en").0, "19:00");
@@ -891,7 +1204,10 @@ mod tests {
         let mut pm = d("730");
         pm.pm = true;
         assert_eq!(super::draft_time(&pm, false), Some((19, 30)));
-        assert_eq!(super::alarm_time_text(&pm, false, "en"), ("07:30".into(), "PM".into()));
+        assert_eq!(
+            super::alarm_time_text(&pm, false, "en"),
+            ("07:30".into(), "PM".into())
+        );
     }
 
     #[test]

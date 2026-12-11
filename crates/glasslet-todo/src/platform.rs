@@ -59,11 +59,20 @@ pub fn post_reminders(store: &glasslet_todo_core::Store, now: i64) {
             .into_iter()
             .filter_map(|it| {
                 let at = it.at_ms().filter(|at| *at > after)?;
-                Some(Reminder { id: it.id, at_ms: at, title: it.title, body: it.note, payload: it.open.map(|o| o.id).unwrap_or_default() })
+                Some(Reminder {
+                    id: it.id,
+                    at_ms: at,
+                    title: it.title,
+                    body: it.note,
+                    payload: it.open.map(|o| o.id).unwrap_or_default(),
+                })
             })
             .take(MAX)
             .collect();
-        let done = Action { id: "done".into(), label: crate::i18n::t("Done").into() };
+        let done = Action {
+            id: "done".into(),
+            label: crate::i18n::t("Done").into(),
+        };
         schedule("todo", crate::i18n::t("Task reminders"), &list, Some(&done));
     }
 }
@@ -73,7 +82,10 @@ pub fn post_reminders(store: &glasslet_todo_core::Store, now: i64) {
 pub fn reminder_events() -> Vec<(String, String)> {
     #[cfg(target_os = "android")]
     {
-        glasslet_mobile_shell::reminders::take_events("todo").into_iter().map(|e| (e.kind, e.payload)).collect()
+        glasslet_mobile_shell::reminders::take_events("todo")
+            .into_iter()
+            .map(|e| (e.kind, e.payload))
+            .collect()
     }
     #[cfg(not(target_os = "android"))]
     {

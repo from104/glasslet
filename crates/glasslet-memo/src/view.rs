@@ -12,8 +12,18 @@ pub fn md_lines(text: &str, accent: slint::Color, max: usize) -> ModelRc<MdLine>
 
 /// [`md_lines`] for live editing: a row for source line `edit` is there
 /// even when it is an empty last line (the place to type the next one).
-pub fn md_lines_with(text: &str, accent: slint::Color, max: usize, edit: Option<usize>) -> ModelRc<MdLine> {
-    let tag = format!("#{:02x}{:02x}{:02x}", accent.red(), accent.green(), accent.blue());
+pub fn md_lines_with(
+    text: &str,
+    accent: slint::Color,
+    max: usize,
+    edit: Option<usize>,
+) -> ModelRc<MdLine> {
+    let tag = format!(
+        "#{:02x}{:02x}{:02x}",
+        accent.red(),
+        accent.green(),
+        accent.blue()
+    );
     let lines: Vec<MdLine> = md::blocks(text)
         .into_iter()
         .take(max)
@@ -36,26 +46,40 @@ pub fn md_lines_with(text: &str, accent: slint::Color, max: usize, edit: Option<
             // A cell is inline only: a leading "-", "1." or "#" is a letter,
             // not a list or heading.
             let inline_styled = |text: &str| {
-                let mark = ["-", "*", "+", "#", ">"].iter().any(|m| text == *m || text.starts_with(&format!("{m} ")));
-                let number = text.split_once(". ").is_some_and(|(n, _)| !n.is_empty() && n.chars().all(|c| c.is_ascii_digit()));
+                let mark = ["-", "*", "+", "#", ">"]
+                    .iter()
+                    .any(|m| text == *m || text.starts_with(&format!("{m} ")));
+                let number = text
+                    .split_once(". ")
+                    .is_some_and(|(n, _)| !n.is_empty() && n.chars().all(|c| c.is_ascii_digit()));
                 let lead = mark || number;
-                let md_text = if lead { format!("\\{text}") } else { text.to_string() };
-                StyledText::from_markdown(&md::inline_with_tags(&md_text, &tag)).unwrap_or_else(|_| StyledText::from_plain_text(text))
+                let md_text = if lead {
+                    format!("\\{text}")
+                } else {
+                    text.to_string()
+                };
+                StyledText::from_markdown(&md::inline_with_tags(&md_text, &tag))
+                    .unwrap_or_else(|_| StyledText::from_plain_text(text))
             };
             let (cells, aligns): (Vec<StyledText>, Vec<i32>) = match &b.kind {
                 Kind::TableRow { cells, align, .. } => (
                     cells.iter().map(|c| inline_styled(c)).collect(),
-                    (0..cells.len()).map(|k| match align.get(k) {
-                        Some(md::Align::Center) => 1,
-                        Some(md::Align::Right) => 2,
-                        _ => 0,
-                    }).collect(),
+                    (0..cells.len())
+                        .map(|k| match align.get(k) {
+                            Some(md::Align::Center) => 1,
+                            Some(md::Align::Right) => 2,
+                            _ => 0,
+                        })
+                        .collect(),
                 ),
                 _ => (Vec::new(), Vec::new()),
             };
             let styled = if matches!(b.kind, Kind::Code) {
                 StyledText::from_plain_text(&b.text)
-            } else if matches!(b.kind, Kind::Fence | Kind::Blank | Kind::Rule | Kind::TableRow { .. } | Kind::TableSep) {
+            } else if matches!(
+                b.kind,
+                Kind::Fence | Kind::Blank | Kind::Rule | Kind::TableRow { .. } | Kind::TableSep
+            ) {
                 StyledText::default()
             } else {
                 let mut inline = md::inline_with_tags(&b.text, &tag);
@@ -63,7 +87,8 @@ pub fn md_lines_with(text: &str, accent: slint::Color, max: usize, edit: Option<
                 if checked && !inline.is_empty() && !inline.contains("~~") {
                     inline = format!("~~{inline}~~");
                 }
-                StyledText::from_markdown(&inline).unwrap_or_else(|_| StyledText::from_plain_text(&b.text))
+                StyledText::from_markdown(&inline)
+                    .unwrap_or_else(|_| StyledText::from_plain_text(&b.text))
             };
             MdLine {
                 kind,
@@ -73,7 +98,11 @@ pub fn md_lines_with(text: &str, accent: slint::Color, max: usize, edit: Option<
                 mark: mark.into(),
                 line: b.line as i32,
                 text: styled,
-                link: if matches!(b.kind, Kind::Code | Kind::Fence) { SharedString::default() } else { md::first_link(&b.text).into() },
+                link: if matches!(b.kind, Kind::Code | Kind::Fence) {
+                    SharedString::default()
+                } else {
+                    md::first_link(&b.text).into()
+                },
                 plain: b.text.into(),
                 cells: ModelRc::new(VecModel::from(cells)),
                 aligns: ModelRc::new(VecModel::from(aligns)),
@@ -84,7 +113,11 @@ pub fn md_lines_with(text: &str, accent: slint::Color, max: usize, edit: Option<
     if let Some(l) = edit
         && !lines.iter().any(|m| m.line as usize == l)
     {
-        lines.push(MdLine { kind: 1, line: l as i32, ..Default::default() });
+        lines.push(MdLine {
+            kind: 1,
+            line: l as i32,
+            ..Default::default()
+        });
     }
     ModelRc::new(VecModel::from(lines))
 }
@@ -115,7 +148,10 @@ pub fn marked_md(text: &str, ranges: &[Range<usize>]) -> String {
             continue;
         }
         esc(&mut out, &text[at..s]);
-        out.push_str(&format!("<font color=\"{}\">**", crate::platform::look::mark()));
+        out.push_str(&format!(
+            "<font color=\"{}\">**",
+            crate::platform::look::mark()
+        ));
         esc(&mut out, &text[s..e]);
         out.push_str("**</font>");
         at = e;
@@ -125,7 +161,8 @@ pub fn marked_md(text: &str, ranges: &[Range<usize>]) -> String {
 }
 
 pub fn marked(text: &str, ranges: &[Range<usize>]) -> StyledText {
-    StyledText::from_markdown(&marked_md(text, ranges)).unwrap_or_else(|_| StyledText::from_plain_text(text))
+    StyledText::from_markdown(&marked_md(text, ranges))
+        .unwrap_or_else(|_| StyledText::from_plain_text(text))
 }
 
 /// A memo's title and a snippet for the list, as (start, end) byte spans
@@ -135,7 +172,11 @@ pub fn excerpt(text: &str, ranges: &[Range<usize>]) -> (Range<usize>, Range<usiz
     let title = glasslet_memo_core::names::title_of(text);
     // The title is the end of the first line with text, after its marks
     // ("- [x] x": the last x, not the one in the box).
-    let first = text.lines().map(|l| l.as_ptr() as usize - text.as_ptr() as usize).zip(text.lines()).find(|(_, l)| !l.trim().is_empty());
+    let first = text
+        .lines()
+        .map(|l| l.as_ptr() as usize - text.as_ptr() as usize)
+        .zip(text.lines())
+        .find(|(_, l)| !l.trim().is_empty());
     let tstart = match first {
         Some((at, line)) if !title.is_empty() => line.rfind(title.as_str()).map_or(at, |k| at + k),
         _ => 0,
@@ -194,24 +235,47 @@ fn when_in(now: &str, then: &str, lang: &str) -> String {
     if now[..10] == then[..10] {
         return then[11..16].to_string();
     }
-    let (y, m, d) = (&then[..4], then[5..7].parse::<usize>().unwrap_or(1), then[8..10].parse::<u32>().unwrap_or(1));
+    let (y, m, d) = (
+        &then[..4],
+        then[5..7].parse::<usize>().unwrap_or(1),
+        then[8..10].parse::<u32>().unwrap_or(1),
+    );
     let same_year = now[..4] == then[..4];
     if lang == "ko" {
-        if same_year { format!("{m}월 {d}일") } else { format!("{y}. {m}. {d}.") }
+        if same_year {
+            format!("{m}월 {d}일")
+        } else {
+            format!("{y}. {m}. {d}.")
+        }
     } else {
-        const MON: [&str; 12] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+        const MON: [&str; 12] = [
+            "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+        ];
         let mon = MON[m.clamp(1, 12) - 1];
-        if same_year { format!("{mon} {d}") } else { format!("{mon} {d}, {y}") }
+        if same_year {
+            format!("{mon} {d}")
+        } else {
+            format!("{mon} {d}, {y}")
+        }
     }
 }
 
 pub fn strings(items: &[&str]) -> ModelRc<SharedString> {
-    ModelRc::new(VecModel::from(items.iter().map(|s| SharedString::from(*s)).collect::<Vec<_>>()))
+    ModelRc::new(VecModel::from(
+        items
+            .iter()
+            .map(|s| SharedString::from(*s))
+            .collect::<Vec<_>>(),
+    ))
 }
 
 pub fn tint_named(all: &[Tint], name: &str) -> Tint {
     let name = glasslet_shell::tint::canonical(name).unwrap_or(name);
-    all.iter().find(|t| t.name == name).or_else(|| all.first()).cloned().unwrap_or_default()
+    all.iter()
+        .find(|t| t.name == name)
+        .or_else(|| all.first())
+        .cloned()
+        .unwrap_or_default()
 }
 
 #[cfg(test)]
@@ -221,7 +285,10 @@ mod tests {
 
     #[test]
     fn marks_escape_md() {
-        assert_eq!(marked_md("a*b <c>", &[2..3]), "a\\*<font color=\"#ffd54f\">**b**</font> &lt;c&gt;");
+        assert_eq!(
+            marked_md("a*b <c>", &[2..3]),
+            "a\\*<font color=\"#ffd54f\">**b**</font> &lt;c&gt;"
+        );
         assert!(StyledText::from_markdown(&marked_md("# 1. *x* [y](z) `q`\n- r", &[0..3])).is_ok());
     }
 
@@ -249,12 +316,23 @@ mod tests {
 
     #[test]
     fn lines_never_fail() {
-        let m = md_lines("# 제목\n- [x] *끝*\n```\n<b>\n```\n| a | b |\n> 인용\n1) 하나\n***", slint::Color::from_rgb_u8(1, 2, 3), 100);
+        let m = md_lines(
+            "# 제목\n- [x] *끝*\n```\n<b>\n```\n| a | b |\n> 인용\n1) 하나\n***",
+            slint::Color::from_rgb_u8(1, 2, 3),
+            100,
+        );
         use slint::Model;
         assert_eq!(m.row_count(), 9);
-        let t = md_lines("| a | **b** |\n|---|:-:|\n| 1 | 2 |", slint::Color::from_rgb_u8(1, 2, 3), 100);
+        let t = md_lines(
+            "| a | **b** |\n|---|:-:|\n| 1 | 2 |",
+            slint::Color::from_rgb_u8(1, 2, 3),
+            100,
+        );
         let rows: Vec<MdLine> = (0..t.row_count()).filter_map(|i| t.row_data(i)).collect();
-        assert_eq!(rows.iter().map(|r| r.kind).collect::<Vec<_>>(), vec![10, 11, 10]);
+        assert_eq!(
+            rows.iter().map(|r| r.kind).collect::<Vec<_>>(),
+            vec![10, 11, 10]
+        );
         assert_eq!(rows[0].level, 1);
         assert_eq!(rows[2].cells.row_count(), 2);
         assert_eq!(rows[0].aligns.row_data(1), Some(1));

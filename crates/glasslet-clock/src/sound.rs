@@ -19,7 +19,12 @@ pub struct Player {
 
 impl Player {
     pub fn new(silent: bool) -> Player {
-        Player { child: None, file: None, round: 0, silent }
+        Player {
+            child: None,
+            file: None,
+            round: 0,
+            silent,
+        }
     }
 
     /// Start ringing `name` at `volume` (0–100); keeps ringing until stop.
@@ -119,19 +124,44 @@ fn spawn(f: &Path, gain: f32) -> Option<Child> {
     // PipeWire, then PulseAudio, then ALSA.
     let vol = ((gain * 65536.0) as u32).to_string();
     let tries: [(&str, Vec<String>); 3] = [
-        ("pw-play", vec!["--volume".into(), format!("{gain:.2}"), f.display().to_string()]),
-        ("paplay", vec!["--volume".into(), vol, f.display().to_string()]),
+        (
+            "pw-play",
+            vec![
+                "--volume".into(),
+                format!("{gain:.2}"),
+                f.display().to_string(),
+            ],
+        ),
+        (
+            "paplay",
+            vec!["--volume".into(), vol, f.display().to_string()],
+        ),
         ("aplay", vec!["-q".into(), f.display().to_string()]),
     ];
-    tries.iter().find_map(|(cmd, args)| Command::new(cmd).args(args).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn().ok())
+    tries.iter().find_map(|(cmd, args)| {
+        Command::new(cmd)
+            .args(args)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .ok()
+    })
 }
 
 #[cfg(windows)]
 fn spawn(f: &Path, _gain: f32) -> Option<Child> {
     use std::os::windows::process::CommandExt;
     const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-    let script = format!("(New-Object Media.SoundPlayer '{}').PlaySync()", f.display().to_string().replace('\'', "''"));
-    std::process::Command::new("powershell").args(["-NoProfile", "-Command", &script]).creation_flags(CREATE_NO_WINDOW).spawn().ok()
+    let script = format!(
+        "(New-Object Media.SoundPlayer '{}').PlaySync()",
+        f.display().to_string().replace('\'', "''")
+    );
+    std::process::Command::new("powershell")
+        .args(["-NoProfile", "-Command", &script])
+        .creation_flags(CREATE_NO_WINDOW)
+        .spawn()
+        .ok()
 }
 
 #[cfg(not(any(windows, target_os = "android", all(unix, not(target_os = "macos")))))]
@@ -148,9 +178,23 @@ pub fn wav(name: &str, volume: u8) -> Vec<u8> {
         // Two bell strikes, a fifth apart.
         "chime" => &[(0.0, 1.2, 880.0), (0.6, 1.6, 1318.5), (1.7, 1.2, 880.0)],
         // Short beeps.
-        "beep" => &[(0.0, 0.12, 1760.0), (0.25, 0.12, 1760.0), (0.5, 0.12, 1760.0), (0.75, 0.12, 1760.0), (1.6, 0.12, 1760.0), (1.85, 0.12, 1760.0), (2.1, 0.12, 1760.0), (2.35, 0.12, 1760.0)],
+        "beep" => &[
+            (0.0, 0.12, 1760.0),
+            (0.25, 0.12, 1760.0),
+            (0.5, 0.12, 1760.0),
+            (0.75, 0.12, 1760.0),
+            (1.6, 0.12, 1760.0),
+            (1.85, 0.12, 1760.0),
+            (2.1, 0.12, 1760.0),
+            (2.35, 0.12, 1760.0),
+        ],
         // Glass: a bright ping with a soft overtone.
-        _ => &[(0.0, 1.0, 1567.98), (0.18, 1.0, 2093.0), (1.4, 1.0, 1567.98), (1.58, 1.0, 2093.0)],
+        _ => &[
+            (0.0, 1.0, 1567.98),
+            (0.18, 1.0, 2093.0),
+            (1.4, 1.0, 1567.98),
+            (1.58, 1.0, 2093.0),
+        ],
     };
     let total = 3.0f32;
     let n = (total * RATE as f32) as usize;
@@ -166,7 +210,8 @@ pub fn wav(name: &str, volume: u8) -> Vec<u8> {
             let t = i as f32 / RATE as f32;
             // A quick attack and a bell's decay.
             let env = (t / 0.004).min(1.0) * (-t * if name == "beep" { 2.0 } else { 4.0 }).exp();
-            let tone = (t * freq * std::f32::consts::TAU).sin() + 0.3 * (t * freq * 2.0 * std::f32::consts::TAU).sin();
+            let tone = (t * freq * std::f32::consts::TAU).sin()
+                + 0.3 * (t * freq * 2.0 * std::f32::consts::TAU).sin();
             samples[k] += tone * env * 0.5;
         }
     }
@@ -198,7 +243,10 @@ mod tests {
         for name in ["glass", "chime", "beep"] {
             let w = super::wav(name, 80);
             assert_eq!(&w[0..4], b"RIFF");
-            assert_eq!(u32::from_le_bytes([w[40], w[41], w[42], w[43]]) as usize, w.len() - 44);
+            assert_eq!(
+                u32::from_le_bytes([w[40], w[41], w[42], w[43]]) as usize,
+                w.len() - 44
+            );
         }
     }
 }

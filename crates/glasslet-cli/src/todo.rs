@@ -16,7 +16,10 @@ use glasslet_todo_core::due::task_json;
 use glasslet_todo_core::model::History;
 use glasslet_todo_core::quick::{self, ListPick};
 use glasslet_todo_core::store::At;
-use glasslet_todo_core::{Change, Due, Expect, Link, NewTask, Place, Remind, Repeat, RepeatFrom, Roots, Row, Sort, Store, Task, View, WriteError};
+use glasslet_todo_core::{
+    Change, Due, Expect, Link, NewTask, Place, Remind, Repeat, RepeatFrom, Roots, Row, Sort, Store,
+    Task, View, WriteError,
+};
 use serde_json::{Value, json};
 
 const HELP: &str = "\
@@ -84,11 +87,16 @@ impl Ctx<'_> {
     }
 
     fn list_id(&self, q: &str) -> CliResult<String> {
-        self.store.find_list(q).map(|l| l.id.clone()).ok_or_else(|| CliError::err(format!("no list \"{q}\" (todo list ls)")))
+        self.store
+            .find_list(q)
+            .map(|l| l.id.clone())
+            .ok_or_else(|| CliError::err(format!("no list \"{q}\" (todo list ls)")))
     }
 
     fn task(&self, id: &str) -> CliResult<&Task> {
-        self.store.get(id).ok_or_else(|| CliError::err(format!("no task {id}")))
+        self.store
+            .get(id)
+            .ok_or_else(|| CliError::err(format!("no task {id}")))
     }
 }
 
@@ -117,15 +125,29 @@ pub fn run(args: &[String], opts: &GlobalOpts) -> CliResult<()> {
     }
     if args[0] == "sync" {
         if data_dir.is_some() {
-            return Err(CliError::usage("todo sync syncs the data folder of the settings (GLASSLET_TODO_DIR or --config-dir), not --data-dir"));
+            return Err(CliError::usage(
+                "todo sync syncs the data folder of the settings (GLASSLET_TODO_DIR or --config-dir), not --data-dir",
+            ));
         }
         return crate::todo_sync::run(&args[1..], opts);
     }
-    let roots = Roots::resolve_with(opts.config_dir.as_deref(), data_dir.as_deref()).ok_or_else(|| CliError::err("no home folder"))?;
-    let lang = if std::env::var("LANG").unwrap_or_default().starts_with("ko") { "ko" } else { "en" };
+    let roots = Roots::resolve_with(opts.config_dir.as_deref(), data_dir.as_deref())
+        .ok_or_else(|| CliError::err("no home folder"))?;
+    let lang = if std::env::var("LANG").unwrap_or_default().starts_with("ko") {
+        "ko"
+    } else {
+        "en"
+    };
     let mut store = Store::load(roots);
     store.default_name = if lang == "ko" { "할일" } else { "Tasks" }.into();
-    let mut ctx = Ctx { opts, store, data_dir, strict, lang, now: glasslet_shell::time::now_ms() };
+    let mut ctx = Ctx {
+        opts,
+        store,
+        data_dir,
+        strict,
+        lang,
+        now: glasslet_shell::time::now_ms(),
+    };
     let rest = &args[1..];
     match args[0].as_str() {
         "add" => add(&mut ctx, rest),
@@ -137,7 +159,9 @@ pub fn run(args: &[String], opts: &GlobalOpts) -> CliResult<()> {
         "done" => done(&mut ctx, rest, true),
         "undone" => done(&mut ctx, rest, false),
         "skip" => skip(&mut ctx, rest),
-        "mv" | "move" if rest.iter().any(|x| PLACE_FLAGS.contains(&x.as_str())) => place(&mut ctx, rest),
+        "mv" | "move" if rest.iter().any(|x| PLACE_FLAGS.contains(&x.as_str())) => {
+            place(&mut ctx, rest)
+        }
         "mv" | "move" => mv(&mut ctx, rest),
         "indent" => step(&mut ctx, rest, true),
         "outdent" => step(&mut ctx, rest, false),
@@ -153,7 +177,9 @@ pub fn run(args: &[String], opts: &GlobalOpts) -> CliResult<()> {
             no_more(rest)?;
             doctor(&mut ctx)
         }
-        other => Err(CliError::usage(format!("unknown todo command '{other}' (try `glasslet-cli todo --help`)"))),
+        other => Err(CliError::usage(format!(
+            "unknown todo command '{other}' (try `glasslet-cli todo --help`)"
+        ))),
     }
 }
 
@@ -171,14 +197,29 @@ fn when_arg(ctx: &Ctx, s: &str) -> CliResult<Due> {
     if let Some(d) = Due::parse(s) {
         return Ok(d);
     }
-    let w = parse_when(s, ctx.civil()).ok_or_else(|| CliError::usage(format!("not a date or time: {s}")))?;
-    let due = Due { date: w.date, time: w.time };
+    let w = parse_when(s, ctx.civil())
+        .ok_or_else(|| CliError::usage(format!("not a date or time: {s}")))?;
+    let due = Due {
+        date: w.date,
+        time: w.time,
+    };
     if w.ambiguous {
-        let alts: Vec<String> = w.alts.iter().map(|(d, t)| fmt_due(Due { date: *d, time: *t })).collect();
+        let alts: Vec<String> = w
+            .alts
+            .iter()
+            .map(|(d, t)| fmt_due(Due { date: *d, time: *t }))
+            .collect();
         if ctx.strict {
-            return Err(CliError { code: EXIT_USAGE, message: format!("\"{s}\" could be {} or {}", fmt_due(due), alts.join(", ")) });
+            return Err(CliError {
+                code: EXIT_USAGE,
+                message: format!("\"{s}\" could be {} or {}", fmt_due(due), alts.join(", ")),
+            });
         }
-        eprintln!("note: \"{s}\" read as {} (also possible: {}); use 24-hour time or --strict", fmt_due(due), alts.join(", "));
+        eprintln!(
+            "note: \"{s}\" read as {} (also possible: {}); use 24-hour time or --strict",
+            fmt_due(due),
+            alts.join(", ")
+        );
     }
     Ok(due)
 }
@@ -195,8 +236,12 @@ fn period(ctx: &Ctx, a: &mut Vec<String>) -> CliResult<Option<(Date, Date)>> {
     if take_flag(a, "--month") {
         return Ok(Some((today, today.add_months(1).add_days(-1))));
     }
-    let from = take_opt(a, "--from")?.map(|s| when_arg(ctx, &s)).transpose()?;
-    let to = take_opt(a, "--to")?.map(|s| when_arg(ctx, &s)).transpose()?;
+    let from = take_opt(a, "--from")?
+        .map(|s| when_arg(ctx, &s))
+        .transpose()?;
+    let to = take_opt(a, "--to")?
+        .map(|s| when_arg(ctx, &s))
+        .transpose()?;
     if from.is_none() && to.is_none() {
         return Ok(None);
     }
@@ -212,9 +257,19 @@ fn period(ctx: &Ctx, a: &mut Vec<String>) -> CliResult<Option<(Date, Date)>> {
 fn human_due(ctx: &Ctx, d: Due) -> String {
     let wd = d.date.weekday() as usize;
     let day = if ctx.ko() {
-        format!("{}/{}({})", d.date.m, d.date.d, ["월", "화", "수", "목", "금", "토", "일"][wd])
+        format!(
+            "{}/{}({})",
+            d.date.m,
+            d.date.d,
+            ["월", "화", "수", "목", "금", "토", "일"][wd]
+        )
     } else {
-        format!("{} {}/{}", ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"][wd], d.date.m, d.date.d)
+        format!(
+            "{} {}/{}",
+            ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"][wd],
+            d.date.m,
+            d.date.d
+        )
     };
     match d.time {
         Some((h, m)) => format!("{day} {h:02}:{m:02}"),
@@ -238,7 +293,8 @@ fn repeat_rule(s: &str, due: Due) -> CliResult<Rule> {
     let t = s.trim();
     let bad = || CliError::usage(format!("--repeat: cannot read \"{s}\" (see todo --help)"));
     if t.to_uppercase().contains("FREQ=") {
-        return Rule::parse(t.trim_start_matches("RRULE:")).map_err(|e| CliError::usage(format!("--repeat: {e}")));
+        return Rule::parse(t.trim_start_matches("RRULE:"))
+            .map_err(|e| CliError::usage(format!("--repeat: {e}")));
     }
     let l = t.to_lowercase();
     let simple = |r: &str| Rule::parse(r).map_err(|e| CliError::usage(format!("--repeat: {e}")));
@@ -248,15 +304,29 @@ fn repeat_rule(s: &str, due: Due) -> CliResult<Rule> {
         "weekly" | "매주" => return Ok(Rule::weekly(&[due.date.weekday()])),
         _ => {}
     }
-    let every = l.strip_prefix("every ").or_else(|| l.strip_prefix("매 ")).unwrap_or(&l);
+    let every = l
+        .strip_prefix("every ")
+        .or_else(|| l.strip_prefix("매 "))
+        .unwrap_or(&l);
     if let Some((weeks, n)) = parse::every(every) {
-        let mut r = if weeks { Rule::weekly(&[due.date.weekday()]) } else { Rule::daily() };
+        let mut r = if weeks {
+            Rule::weekly(&[due.date.weekday()])
+        } else {
+            Rule::daily()
+        };
         r.interval = n;
         return Ok(r);
     }
-    let days = l.strip_prefix("weekly ").or_else(|| l.strip_prefix("매주 ")).unwrap_or(&l);
+    let days = l
+        .strip_prefix("weekly ")
+        .or_else(|| l.strip_prefix("매주 "))
+        .unwrap_or(&l);
     let wd = parse::days(days).ok_or_else(bad)?;
-    Ok(if wd.len() == 7 { Rule::daily() } else { Rule::weekly(&wd) })
+    Ok(if wd.len() == 7 {
+        Rule::daily()
+    } else {
+        Rule::weekly(&wd)
+    })
 }
 
 fn repeat_from(s: &str) -> CliResult<RepeatFrom> {
@@ -275,7 +345,11 @@ fn short(id: &str) -> String {
 }
 
 fn list_name(ctx: &Ctx, li: usize) -> String {
-    ctx.store.lists.get(li).map(|e| e.list.name.clone()).unwrap_or_default()
+    ctx.store
+        .lists
+        .get(li)
+        .map(|e| e.list.name.clone())
+        .unwrap_or_default()
 }
 
 fn task_line(ctx: &Ctx, li: usize, t: &Task) -> String {
@@ -284,7 +358,12 @@ fn task_line(ctx: &Ctx, li: usize, t: &Task) -> String {
     let rep = if t.recurring() { " ↻" } else { "" };
     let due = t.due.map(|d| rel_due(ctx, d)).unwrap_or_default();
     let tags: String = t.tags.iter().map(|x| format!(" #{x}")).collect();
-    format!("{mark} {}{star}{rep}  {due}  [{}]{tags}  {}", t.title, list_name(ctx, li), short(&t.id))
+    format!(
+        "{mark} {}{star}{rep}  {due}  [{}]{tags}  {}",
+        t.title,
+        list_name(ctx, li),
+        short(&t.id)
+    )
 }
 
 fn history_json(ctx: &Ctx, li: usize, h: &History) -> Value {
@@ -296,12 +375,20 @@ fn history_json(ctx: &Ctx, li: usize, h: &History) -> Value {
 
 fn history_line(ctx: &Ctx, li: usize, h: &History) -> String {
     let due = h.split().1.map(|d| rel_due(ctx, d)).unwrap_or_default();
-    format!("● {} ↻  {due}  [{}]  {}", h.title, list_name(ctx, li), short(&h.id))
+    format!(
+        "● {} ↻  {due}  [{}]  {}",
+        h.title,
+        list_name(ctx, li),
+        short(&h.id)
+    )
 }
 
 fn summary(ctx: &Ctx, tasks: &[&Task]) -> String {
     let n = tasks.len();
-    let over = tasks.iter().filter(|t| !t.done && t.due.is_some_and(|d| d.overdue(ctx.now, &ctx.store.zone))).count();
+    let over = tasks
+        .iter()
+        .filter(|t| !t.done && t.due.is_some_and(|d| d.overdue(ctx.now, &ctx.store.zone)))
+        .count();
     match (ctx.ko(), over) {
         (true, 0) => format!("{n}개"),
         (true, o) => format!("{n}개 · 지난 마감 {o}"),
@@ -340,24 +427,48 @@ struct Fields {
 }
 
 fn fields(ctx: &Ctx, a: &mut Vec<String>, stdin_taken: bool) -> CliResult<Fields> {
-    let mut f = Fields { title: take_opt(a, "--title")?, ..Fields::default() };
+    let mut f = Fields {
+        title: take_opt(a, "--title")?,
+        ..Fields::default()
+    };
     if let Some(n) = take_opt(a, "--note")? {
         f.note = Some(if n == "-" {
             if stdin_taken {
-                return Err(CliError::usage("standard input holds the titles; --note - cannot read it too"));
+                return Err(CliError::usage(
+                    "standard input holds the titles; --note - cannot read it too",
+                ));
             }
             read_stdin_all()?.trim_end().to_string()
         } else {
             n
         });
     }
-    f.due = take_opt(a, "--due")?.map(|s| when_arg(ctx, &s)).transpose()?;
-    f.remind = take_opt(a, "--remind")?.map(|s| Remind::parse(&s).ok_or_else(|| CliError::usage(format!("--remind -10m|0m|-1h|-1d@09:00, not {s}")))).transpose()?;
+    f.due = take_opt(a, "--due")?
+        .map(|s| when_arg(ctx, &s))
+        .transpose()?;
+    f.remind = take_opt(a, "--remind")?
+        .map(|s| {
+            Remind::parse(&s)
+                .ok_or_else(|| CliError::usage(format!("--remind -10m|0m|-1h|-1d@09:00, not {s}")))
+        })
+        .transpose()?;
     f.repeat = take_opt(a, "--repeat")?;
-    f.repeat_from = take_opt(a, "--repeat-from")?.map(|s| repeat_from(&s)).transpose()?;
+    f.repeat_from = take_opt(a, "--repeat-from")?
+        .map(|s| repeat_from(&s))
+        .transpose()?;
     f.star = take_flag(a, "--star");
-    f.tags = take_all(a, "--tag")?.into_iter().map(|t| t.trim_start_matches('#').to_string()).filter(|t| !t.is_empty()).collect();
-    f.links = take_all(a, "--link")?.iter().map(|l| Link::from_uri(l).ok_or_else(|| CliError::usage(format!("--link glasslet:<app>/<id>, not {l}")))).collect::<CliResult<_>>()?;
+    f.tags = take_all(a, "--tag")?
+        .into_iter()
+        .map(|t| t.trim_start_matches('#').to_string())
+        .filter(|t| !t.is_empty())
+        .collect();
+    f.links = take_all(a, "--link")?
+        .iter()
+        .map(|l| {
+            Link::from_uri(l)
+                .ok_or_else(|| CliError::usage(format!("--link glasslet:<app>/<id>, not {l}")))
+        })
+        .collect::<CliResult<_>>()?;
     f.list = take_opt(a, "--list")?;
     Ok(f)
 }
@@ -376,19 +487,40 @@ struct Plan {
     new: NewTask,
 }
 
-fn plan(ctx: &Ctx, line: &str, f: &Fields, parse_marks: bool, list: Option<&String>) -> CliResult<Plan> {
-    let mut new = NewTask { title: line.trim().to_string(), note: f.note.clone().unwrap_or_default(), ..NewTask::default() };
+fn plan(
+    ctx: &Ctx,
+    line: &str,
+    f: &Fields,
+    parse_marks: bool,
+    list: Option<&String>,
+) -> CliResult<Plan> {
+    let mut new = NewTask {
+        title: line.trim().to_string(),
+        note: f.note.clone().unwrap_or_default(),
+        ..NewTask::default()
+    };
     let mut pick = None;
     if parse_marks {
-        let lists: Vec<(String, String)> = ctx.store.lists.iter().map(|e| (e.list.id.clone(), e.list.name.clone())).collect();
+        let lists: Vec<(String, String)> = ctx
+            .store
+            .lists
+            .iter()
+            .map(|e| (e.list.id.clone(), e.list.name.clone()))
+            .collect();
         let q = quick::parse(line, ctx.civil(), &lists, None, &[]);
         if q.ambiguous {
             let alts: Vec<String> = q.alts.iter().map(|d| fmt_due(*d)).collect();
             let read = q.due.map(fmt_due).unwrap_or_default();
             if ctx.strict {
-                return Err(CliError::usage(format!("\"{line}\": the time could be {read} or {}", alts.join(", "))));
+                return Err(CliError::usage(format!(
+                    "\"{line}\": the time could be {read} or {}",
+                    alts.join(", ")
+                )));
             }
-            eprintln!("note: \"{line}\": read as {read} (also possible: {}); use 24-hour time or --strict", alts.join(", "));
+            eprintln!(
+                "note: \"{line}\": read as {read} (also possible: {}); use 24-hour time or --strict",
+                alts.join(", ")
+            );
         }
         new.title = q.title;
         new.due = q.due;
@@ -411,8 +543,14 @@ fn plan(ctx: &Ctx, line: &str, f: &Fields, parse_marks: bool, list: Option<&Stri
     new.remind = f.remind.clone();
     new.links = f.links.clone();
     if let Some(r) = &f.repeat {
-        let d = new.due.ok_or_else(|| CliError::usage("--repeat needs a due (--due WHEN)"))?;
-        new.repeat = Some(Repeat::new(&repeat_rule(r, d)?, f.repeat_from.unwrap_or(RepeatFrom::Due), None));
+        let d = new
+            .due
+            .ok_or_else(|| CliError::usage("--repeat needs a due (--due WHEN)"))?;
+        new.repeat = Some(Repeat::new(
+            &repeat_rule(r, d)?,
+            f.repeat_from.unwrap_or(RepeatFrom::Due),
+            None,
+        ));
     } else if f.repeat_from.is_some() {
         return Err(CliError::usage("--repeat-from goes with --repeat"));
     }
@@ -482,10 +620,17 @@ fn add(ctx: &mut Ctx, args: &[String]) -> CliResult<()> {
     let f = fields(ctx, &mut a, from_stdin)?;
     no_more(&a)?;
     if f.title.is_some() {
-        return Err(CliError::usage("todo add takes the title as its first argument, not --title"));
+        return Err(CliError::usage(
+            "todo add takes the title as its first argument, not --title",
+        ));
     }
     let lines: Vec<String> = if from_stdin {
-        read_stdin_all()?.lines().map(str::trim).filter(|l| !l.is_empty()).map(str::to_string).collect()
+        read_stdin_all()?
+            .lines()
+            .map(str::trim)
+            .filter(|l| !l.is_empty())
+            .map(str::to_string)
+            .collect()
     } else {
         vec![title]
     };
@@ -494,26 +639,46 @@ fn add(ctx: &mut Ctx, args: &[String]) -> CliResult<()> {
     }
     let list = f.list.as_deref().map(|q| ctx.list_id(q)).transpose()?;
     // Every line is read before anything is written (--strict stops them all).
-    let mut plans: Vec<Plan> = lines.iter().map(|l| plan(ctx, l, &f, parse_marks, list.as_ref())).collect::<CliResult<_>>()?;
+    let mut plans: Vec<Plan> = lines
+        .iter()
+        .map(|l| plan(ctx, l, &f, parse_marks, list.as_ref()))
+        .collect::<CliResult<_>>()?;
     if let Some(q) = &parent {
         // A subtask goes in its parent's list, at the end of its subtasks.
         let pid = ctx.store.resolve_loading(q).map_err(werr)?;
         for p in &mut plans {
             if matches!(p.target, Target::New(_)) {
-                return Err(CliError::usage("a subtask goes in its parent's list: no @newlist with --parent"));
+                return Err(CliError::usage(
+                    "a subtask goes in its parent's list: no @newlist with --parent",
+                ));
             }
             p.new.parent = Some(pid.clone());
         }
     }
     let target_name = |ctx: &Ctx, p: &Plan| match &p.target {
-        Target::Existing(id) => ctx.store.list(id).map(|l| l.name.clone()).unwrap_or_default(),
+        Target::Existing(id) => ctx
+            .store
+            .list(id)
+            .map(|l| l.name.clone())
+            .unwrap_or_default(),
         Target::New(n) => n.clone(),
-        Target::Default => ctx.store.list(glasslet_todo_core::store::DEFAULT_LIST).map_or_else(|| ctx.store.default_name.clone(), |l| l.name.clone()),
+        Target::Default => ctx
+            .store
+            .list(glasslet_todo_core::store::DEFAULT_LIST)
+            .map_or_else(|| ctx.store.default_name.clone(), |l| l.name.clone()),
     };
     if dry {
         let items: Vec<Value> = plans.iter().map(|p| dry_json(ctx, p)).collect();
-        let plain = plans.iter().map(|p| added_line(ctx, &p.new.title, p.new.due, &target_name(ctx, p), true)).collect::<Vec<_>>().join("\n");
-        let v = if from_stdin { json!({"v": 1, "dry_run": true, "items": items}) } else { json!({"v": 1, "dry_run": true, "item": items[0]}) };
+        let plain = plans
+            .iter()
+            .map(|p| added_line(ctx, &p.new.title, p.new.due, &target_name(ctx, p), true))
+            .collect::<Vec<_>>()
+            .join("\n");
+        let v = if from_stdin {
+            json!({"v": 1, "dry_run": true, "items": items})
+        } else {
+            json!({"v": 1, "dry_run": true, "item": items[0]})
+        };
         print_out(ctx.opts, &v, &plain);
         return Ok(());
     }
@@ -532,9 +697,16 @@ fn add(ctx: &mut Ctx, args: &[String]) -> CliResult<()> {
                 }
             }),
         };
-        ids.push(ctx.store.create(lid.as_deref(), p.new, ctx.now).map_err(werr)?);
+        ids.push(
+            ctx.store
+                .create(lid.as_deref(), p.new, ctx.now)
+                .map_err(werr)?,
+        );
     }
-    let items: Vec<Value> = ids.iter().map(|id| item(ctx, id)).collect::<CliResult<_>>()?;
+    let items: Vec<Value> = ids
+        .iter()
+        .map(|id| item(ctx, id))
+        .collect::<CliResult<_>>()?;
     let plain = ids
         .iter()
         .filter_map(|id| {
@@ -544,7 +716,11 @@ fn add(ctx: &mut Ctx, args: &[String]) -> CliResult<()> {
         })
         .collect::<Vec<_>>()
         .join("\n");
-    let v = if from_stdin { json!({"v": 1, "items": items}) } else { json!({"v": 1, "item": items[0]}) };
+    let v = if from_stdin {
+        json!({"v": 1, "items": items})
+    } else {
+        json!({"v": 1, "item": items[0]})
+    };
     print_out(ctx.opts, &v, &plain);
     Ok(())
 }
@@ -552,14 +728,23 @@ fn add(ctx: &mut Ctx, args: &[String]) -> CliResult<()> {
 fn edit(ctx: &mut Ctx, args: &[String]) -> CliResult<()> {
     let mut a = args.to_vec();
     let dry = take_flag(&mut a, "--dry-run");
-    let (no_due, no_remind, no_repeat, unstar) = (take_flag(&mut a, "--no-due"), take_flag(&mut a, "--no-remind"), take_flag(&mut a, "--no-repeat"), take_flag(&mut a, "--unstar"));
+    let (no_due, no_remind, no_repeat, unstar) = (
+        take_flag(&mut a, "--no-due"),
+        take_flag(&mut a, "--no-remind"),
+        take_flag(&mut a, "--no-repeat"),
+        take_flag(&mut a, "--unstar"),
+    );
     let untag = take_all(&mut a, "--untag")?;
     let q = first_arg(&mut a, "todo edit ID [options]")?;
     let f = fields(ctx, &mut a, false)?;
     no_more(&a)?;
     let id = ctx.store.resolve_loading(&q).map_err(werr)?;
     let t = ctx.task(&id)?.clone();
-    let mut ch = Change { title: f.title.clone(), note: f.note.clone(), ..Change::default() };
+    let mut ch = Change {
+        title: f.title.clone(),
+        note: f.note.clone(),
+        ..Change::default()
+    };
     if no_due {
         ch.due = Some(None);
     } else if let Some(d) = f.due {
@@ -575,9 +760,16 @@ fn edit(ctx: &mut Ctx, args: &[String]) -> CliResult<()> {
         ch.repeat = Some(None);
     } else if let Some(r) = &f.repeat {
         let d = due_after.ok_or_else(|| CliError::usage("--repeat needs a due (--due WHEN)"))?;
-        ch.repeat = Some(Some(Repeat::new(&repeat_rule(r, d)?, f.repeat_from.unwrap_or(RepeatFrom::Due), None)));
+        ch.repeat = Some(Some(Repeat::new(
+            &repeat_rule(r, d)?,
+            f.repeat_from.unwrap_or(RepeatFrom::Due),
+            None,
+        )));
     } else if let Some(from) = f.repeat_from {
-        let mut r = t.repeat.clone().ok_or_else(|| CliError::usage("--repeat-from: the task does not repeat"))?;
+        let mut r = t
+            .repeat
+            .clone()
+            .ok_or_else(|| CliError::usage("--repeat-from: the task does not repeat"))?;
         r.from = from;
         ch.repeat = Some(Some(r));
     }
@@ -587,7 +779,16 @@ fn edit(ctx: &mut Ctx, args: &[String]) -> CliResult<()> {
         ch.star = Some(false);
     }
     if !f.tags.is_empty() || !untag.is_empty() {
-        let mut tags: Vec<String> = t.tags.iter().filter(|x| !untag.iter().any(|u| u.trim_start_matches('#') == x.as_str())).cloned().collect();
+        let mut tags: Vec<String> = t
+            .tags
+            .iter()
+            .filter(|x| {
+                !untag
+                    .iter()
+                    .any(|u| u.trim_start_matches('#') == x.as_str())
+            })
+            .cloned()
+            .collect();
         tags.extend(f.tags.iter().filter(|x| !t.tags.contains(x)).cloned());
         ch.tags = Some(tags);
     }
@@ -639,14 +840,22 @@ fn edit(ctx: &mut Ctx, args: &[String]) -> CliResult<()> {
         if let Some(l) = to_list.as_deref().and_then(|l| ctx.store.list(l)) {
             v["list"] = json!({"id": l.id, "name": l.name});
         }
-        print_out(ctx.opts, &json!({"v": 1, "dry_run": true, "item": v}), &format!("would change {id}"));
+        print_out(
+            ctx.opts,
+            &json!({"v": 1, "dry_run": true, "item": v}),
+            &format!("would change {id}"),
+        );
         return Ok(());
     }
     ctx.store.edit(&id, &ch, ctx.now).map_err(werr)?;
     if let Some(l) = &to_list {
         ctx.store.move_to(&id, l, ctx.now).map_err(werr)?;
     }
-    let msg = if ctx.ko() { format!("바꿈: {}", ctx.task(&id)?.title) } else { format!("changed: {}", ctx.task(&id)?.title) };
+    let msg = if ctx.ko() {
+        format!("바꿈: {}", ctx.task(&id)?.title)
+    } else {
+        format!("changed: {}", ctx.task(&id)?.title)
+    };
     print_out(ctx.opts, &json!({"v": 1, "item": item(ctx, &id)?}), &msg);
     Ok(())
 }
@@ -656,12 +865,21 @@ fn edit(ctx: &mut Ctx, args: &[String]) -> CliResult<()> {
 fn ls(ctx: &mut Ctx, args: &[String]) -> CliResult<()> {
     let mut a = args.to_vec();
     let list = take_opt(&mut a, "--list")?;
-    let view = take_opt(&mut a, "--view")?.map(|v| View::parse(&v).ok_or_else(|| CliError::usage("--view today|upcoming|overdue|done|starred|all"))).transpose()?;
+    let view = take_opt(&mut a, "--view")?
+        .map(|v| {
+            View::parse(&v)
+                .ok_or_else(|| CliError::usage("--view today|upcoming|overdue|done|starred|all"))
+        })
+        .transpose()?;
     let search = take_opt(&mut a, "--search")?;
     let tags = take_all(&mut a, "--tag")?;
     let star = take_flag(&mut a, "--star");
-    let sort = take_opt(&mut a, "--sort")?.map(|v| Sort::parse(&v).ok_or_else(|| CliError::usage("--sort mine|date|starred|recent"))).transpose()?;
-    let limit = take_opt(&mut a, "--limit")?.map(|n| n.parse::<usize>().map_err(|_| CliError::usage("--limit N"))).transpose()?;
+    let sort = take_opt(&mut a, "--sort")?
+        .map(|v| Sort::parse(&v).ok_or_else(|| CliError::usage("--sort mine|date|starred|recent")))
+        .transpose()?;
+    let limit = take_opt(&mut a, "--limit")?
+        .map(|n| n.parse::<usize>().map_err(|_| CliError::usage("--limit N")))
+        .transpose()?;
     let per = period(ctx, &mut a)?;
     no_more(&a)?;
     let lid = list.as_deref().map(|q| ctx.list_id(q)).transpose()?;
@@ -669,29 +887,58 @@ fn ls(ctx: &mut Ctx, args: &[String]) -> CliResult<()> {
         ctx.store.load_done();
     }
     let now = ctx.now;
-    let in_view: Vec<Row> = ctx.store.view(view.unwrap_or(View::All), now, 0).into_iter().flat_map(|g| g.rows).collect();
+    let in_view: Vec<Row> = ctx
+        .store
+        .view(view.unwrap_or(View::All), now, 0)
+        .into_iter()
+        .flat_map(|g| g.rows)
+        .collect();
     let rows: Vec<Row> = match &search {
         // The search's own order; a view given narrows it.
-        Some(q) => ctx.store.search(q, now).into_iter().map(|h| h.row).filter(|r| view.is_none() || in_view.contains(r)).collect(),
+        Some(q) => ctx
+            .store
+            .search(q, now)
+            .into_iter()
+            .map(|h| h.row)
+            .filter(|r| view.is_none() || in_view.contains(r))
+            .collect(),
         None => in_view,
     };
     let history = |r: &Row| match r.at {
-        At::History(i) => ctx.store.lists[r.list].done.as_ref().and_then(|d| d.data.history.get(i)),
+        At::History(i) => ctx.store.lists[r.list]
+            .done
+            .as_ref()
+            .and_then(|d| d.data.history.get(i)),
         _ => None,
     };
-    let tags_l: Vec<String> = tags.iter().map(|t| t.trim_start_matches('#').to_lowercase()).collect();
+    let tags_l: Vec<String> = tags
+        .iter()
+        .map(|t| t.trim_start_matches('#').to_lowercase())
+        .collect();
     let mut kept: Vec<Row> = Vec::new();
     for r in rows {
-        if lid.as_ref().is_some_and(|l| ctx.store.lists[r.list].list.id != *l) || kept.contains(&r) {
+        if lid
+            .as_ref()
+            .is_some_and(|l| ctx.store.lists[r.list].list.id != *l)
+            || kept.contains(&r)
+        {
             continue;
         }
         let ok = match (ctx.store.task_of(r), history(&r)) {
             (Some(t), _) => {
                 (!star || t.star)
-                    && tags_l.iter().all(|q| t.tags.iter().any(|x| x.to_lowercase() == *q))
+                    && tags_l
+                        .iter()
+                        .all(|q| t.tags.iter().any(|x| x.to_lowercase() == *q))
                     && per.is_none_or(|(f, to)| t.due.is_some_and(|d| d.date >= f && d.date <= to))
             }
-            (None, Some(h)) => !star && tags_l.is_empty() && per.is_none_or(|(f, to)| h.split().1.is_some_and(|d| d.date >= f && d.date <= to)),
+            (None, Some(h)) => {
+                !star
+                    && tags_l.is_empty()
+                    && per.is_none_or(|(f, to)| {
+                        h.split().1.is_some_and(|d| d.date >= f && d.date <= to)
+                    })
+            }
             _ => false,
         };
         if ok {
@@ -725,10 +972,18 @@ fn ls(ctx: &mut Ctx, args: &[String]) -> CliResult<()> {
     }
     let mut sum = summary(ctx, &tasks);
     if kept.len() > tasks.len() {
-        sum = if ctx.ko() { format!("{sum} · 끝낸 회차 {}", kept.len() - tasks.len()) } else { format!("{sum} · {} finished occurrences", kept.len() - tasks.len()) };
+        sum = if ctx.ko() {
+            format!("{sum} · 끝낸 회차 {}", kept.len() - tasks.len())
+        } else {
+            format!("{sum} · {} finished occurrences", kept.len() - tasks.len())
+        };
     }
     if lines.is_empty() {
-        lines.push(if ctx.ko() { "할일 없음".into() } else { "no tasks".into() });
+        lines.push(if ctx.ko() {
+            "할일 없음".into()
+        } else {
+            "no tasks".into()
+        });
     } else {
         lines.push(sum);
     }
@@ -737,37 +992,86 @@ fn ls(ctx: &mut Ctx, args: &[String]) -> CliResult<()> {
 }
 
 fn show(ctx: &mut Ctx, args: &[String]) -> CliResult<()> {
-    let q = args.first().ok_or_else(|| CliError::usage("todo show ID"))?;
+    let q = args
+        .first()
+        .ok_or_else(|| CliError::usage("todo show ID"))?;
     no_more(&args[1..])?;
     let id = ctx.store.resolve_loading(q).map_err(werr)?;
     ctx.store.load_done();
-    let (li, at) = ctx.store.find(&id).ok_or_else(|| CliError::err(format!("no task {id}")))?;
-    let t = ctx.store.task(li, at).ok_or_else(|| CliError::err(format!("no task {id}")))?;
+    let (li, at) = ctx
+        .store
+        .find(&id)
+        .ok_or_else(|| CliError::err(format!("no task {id}")))?;
+    let t = ctx
+        .store
+        .task(li, at)
+        .ok_or_else(|| CliError::err(format!("no task {id}")))?;
     let mut v = task_json(&ctx.store, t);
     // Incoming: other tasks, and Day events (a "시간 잡기" link lives only
     // on the event, CONTRACT §2), when Day has data here.
-    let mut from: Vec<String> = ctx.store.links_to("todo", &id).iter().map(|x| Link::new("todo", x).uri()).collect();
-    if let Some(dr) = glasslet_day_core::store::Roots::resolve_with(ctx.opts.config_dir.as_deref(), ctx.data_dir.as_deref()).filter(|r| r.day.is_dir()) {
-        from.extend(glasslet_day_core::store::Store::load(dr).links_to("todo", &id).iter().map(|u| Link::new("day", u).uri()));
+    let mut from: Vec<String> = ctx
+        .store
+        .links_to("todo", &id)
+        .iter()
+        .map(|x| Link::new("todo", x).uri())
+        .collect();
+    if let Some(dr) = glasslet_day_core::store::Roots::resolve_with(
+        ctx.opts.config_dir.as_deref(),
+        ctx.data_dir.as_deref(),
+    )
+    .filter(|r| r.day.is_dir())
+    {
+        from.extend(
+            glasslet_day_core::store::Store::load(dr)
+                .links_to("todo", &id)
+                .iter()
+                .map(|u| Link::new("day", u).uri()),
+        );
     }
     v["linked_from"] = json!(from);
-    let mut lines = vec![format!("{} {}  ({})", if t.done { "●" } else { "○" }, t.title, t.id)];
+    let mut lines = vec![format!(
+        "{} {}  ({})",
+        if t.done { "●" } else { "○" },
+        t.title,
+        t.id
+    )];
     lines.push(format!("list: {}", list_name(ctx, li)));
     if let Some(d) = t.due {
         lines.push(format!("due: {} ({})", human_due(ctx, d), rel_due(ctx, d)));
     }
     if let Some(r) = &t.remind {
-        lines.push(format!("remind: {}{}", r.text(), v["remind_at"].as_str().map(|s| format!(" → {s}")).unwrap_or_default()));
+        lines.push(format!(
+            "remind: {}{}",
+            r.text(),
+            v["remind_at"]
+                .as_str()
+                .map(|s| format!(" → {s}"))
+                .unwrap_or_default()
+        ));
     }
     if let Some(r) = &t.repeat {
         let what = r.rule().map_or(r.rrule.clone(), |x| x.describe(ctx.lang));
-        lines.push(format!("repeat: {what} (from {})", if r.from == RepeatFrom::Done { "done" } else { "due" }));
+        lines.push(format!(
+            "repeat: {what} (from {})",
+            if r.from == RepeatFrom::Done {
+                "done"
+            } else {
+                "due"
+            }
+        ));
     }
     if t.star {
         lines.push("★".into());
     }
     if !t.tags.is_empty() {
-        lines.push(format!("tags: {}", t.tags.iter().map(|x| format!("#{x}")).collect::<Vec<_>>().join(" ")));
+        lines.push(format!(
+            "tags: {}",
+            t.tags
+                .iter()
+                .map(|x| format!("#{x}"))
+                .collect::<Vec<_>>()
+                .join(" ")
+        ));
     }
     for l in &t.links {
         lines.push(format!("link: {}", l.uri()));
@@ -783,11 +1087,16 @@ fn show(ctx: &mut Ctx, args: &[String]) -> CliResult<()> {
 }
 
 fn open(ctx: &mut Ctx, args: &[String]) -> CliResult<()> {
-    let q = args.first().ok_or_else(|| CliError::usage("todo open ID"))?;
+    let q = args
+        .first()
+        .ok_or_else(|| CliError::usage("todo open ID"))?;
     no_more(&args[1..])?;
     let id = ctx.store.resolve_loading(q).map_err(werr)?;
     let full = ctx.task(&id)?.occ_id();
-    let o = glasslet_shell::reminders::Open { app: "todo".into(), id: full.clone() };
+    let o = glasslet_shell::reminders::Open {
+        app: "todo".into(),
+        id: full.clone(),
+    };
     if !glasslet_shell::reminders::open(&o) {
         return Err(CliError::err("could not start glasslet-todo"));
     }
@@ -812,15 +1121,36 @@ fn due(ctx: &mut Ctx, args: &[String]) -> CliResult<()> {
         })
         .collect();
     let plain = if items.is_empty() {
-        if ctx.ko() { "이 기간에 마감 없음".into() } else { "nothing due in this period".to_string() }
+        if ctx.ko() {
+            "이 기간에 마감 없음".into()
+        } else {
+            "nothing due in this period".to_string()
+        }
     } else {
         items
             .iter()
-            .map(|t| format!("{}  {} {}{}  [{}]  {}", fmt_due(Due { date: t.due, time: t.time }), if t.done { "●" } else { "○" }, t.title, if t.star { " ★" } else { "" }, t.list.1, short(&t.id)))
+            .map(|t| {
+                format!(
+                    "{}  {} {}{}  [{}]  {}",
+                    fmt_due(Due {
+                        date: t.due,
+                        time: t.time
+                    }),
+                    if t.done { "●" } else { "○" },
+                    t.title,
+                    if t.star { " ★" } else { "" },
+                    t.list.1,
+                    short(&t.id)
+                )
+            })
             .collect::<Vec<_>>()
             .join("\n")
     };
-    print_out(ctx.opts, &json!({"v": 1, "from": from.to_string(), "to": to.to_string(), "items": js}), &plain);
+    print_out(
+        ctx.opts,
+        &json!({"v": 1, "from": from.to_string(), "to": to.to_string(), "items": js}),
+        &plain,
+    );
     Ok(())
 }
 
@@ -842,14 +1172,29 @@ fn done(ctx: &mut Ctx, args: &[String], finish: bool) -> CliResult<()> {
         Some(s) => Expect::Due(Some(when_arg(ctx, &s)?)),
         None => Expect::Any,
     };
-    let ids = ids_of(&a, if finish { "todo done ID... [--expect-due WHEN]" } else { "todo undone ID... [--expect-due WHEN]" })?;
+    let ids = ids_of(
+        &a,
+        if finish {
+            "todo done ID... [--expect-due WHEN]"
+        } else {
+            "todo undone ID... [--expect-due WHEN]"
+        },
+    )?;
     // Every id is resolved before anything is written.
-    let full: Vec<String> = ids.iter().map(|q| ctx.store.resolve_loading(q).map_err(werr)).collect::<CliResult<_>>()?;
+    let full: Vec<String> = ids
+        .iter()
+        .map(|q| ctx.store.resolve_loading(q).map_err(werr))
+        .collect::<CliResult<_>>()?;
     let mut items = Vec::new();
     let mut unchanged = Vec::new();
     let mut lines = Vec::new();
     for id in &full {
-        let changed = if finish { ctx.store.done(id, expect, ctx.now) } else { ctx.store.undone(id, expect, ctx.now) }.map_err(werr)?;
+        let changed = if finish {
+            ctx.store.done(id, expect, ctx.now)
+        } else {
+            ctx.store.undone(id, expect, ctx.now)
+        }
+        .map_err(werr)?;
         let t = ctx.task(id)?;
         if changed {
             lines.push(match (ctx.ko(), finish) {
@@ -860,17 +1205,27 @@ fn done(ctx: &mut Ctx, args: &[String], finish: bool) -> CliResult<()> {
             });
         } else {
             unchanged.push(id.clone());
-            let why = if finish { "already finished, or not the expected occurrence" } else { "not finished, or not the expected occurrence" };
+            let why = if finish {
+                "already finished, or not the expected occurrence"
+            } else {
+                "not finished, or not the expected occurrence"
+            };
             eprintln!("note: {id}: nothing changed ({why})");
         }
         items.push(task_json(&ctx.store, t));
     }
-    print_out(ctx.opts, &json!({"v": 1, "items": items, "unchanged": unchanged}), &lines.join("\n"));
+    print_out(
+        ctx.opts,
+        &json!({"v": 1, "items": items, "unchanged": unchanged}),
+        &lines.join("\n"),
+    );
     Ok(())
 }
 
 fn skip(ctx: &mut Ctx, args: &[String]) -> CliResult<()> {
-    let q = args.first().ok_or_else(|| CliError::usage("todo skip ID"))?;
+    let q = args
+        .first()
+        .ok_or_else(|| CliError::usage("todo skip ID"))?;
     no_more(&args[1..])?;
     let id = ctx.store.resolve_loading(q).map_err(werr)?;
     if !ctx.task(&id)?.recurring() {
@@ -878,11 +1233,17 @@ fn skip(ctx: &mut Ctx, args: &[String]) -> CliResult<()> {
     }
     let changed = ctx.store.skip(&id, ctx.now).map_err(werr)?;
     if !changed {
-        return Err(CliError::err(format!("{id}: no next occurrence to move to")));
+        return Err(CliError::err(format!(
+            "{id}: no next occurrence to move to"
+        )));
     }
     let t = ctx.task(&id)?;
     let next = t.due.map(|d| human_due(ctx, d)).unwrap_or_default();
-    let msg = if ctx.ko() { format!("건너뜀: {} → {next}", t.title) } else { format!("skipped: {} → {next}", t.title) };
+    let msg = if ctx.ko() {
+        format!("건너뜀: {} → {next}", t.title)
+    } else {
+        format!("skipped: {} → {next}", t.title)
+    };
     print_out(ctx.opts, &json!({"v": 1, "item": item(ctx, &id)?}), &msg);
     Ok(())
 }
@@ -890,13 +1251,18 @@ fn skip(ctx: &mut Ctx, args: &[String]) -> CliResult<()> {
 fn mv(ctx: &mut Ctx, args: &[String]) -> CliResult<()> {
     let mut a = args.to_vec();
     let list = take_opt(&mut a, "--list")?;
-    let at = take_opt(&mut a, "--at")?.map(|s| when_arg(ctx, &s)).transpose()?;
+    let at = take_opt(&mut a, "--at")?
+        .map(|s| when_arg(ctx, &s))
+        .transpose()?;
     let ids = ids_of(&a, "todo mv ID... [--list L] [--at WHEN]")?;
     if list.is_none() && at.is_none() {
         return Err(CliError::usage("todo mv needs --list L or --at WHEN"));
     }
     let lid = list.as_deref().map(|q| ctx.list_id(q)).transpose()?;
-    let full: Vec<String> = ids.iter().map(|q| ctx.store.resolve_loading(q).map_err(werr)).collect::<CliResult<_>>()?;
+    let full: Vec<String> = ids
+        .iter()
+        .map(|q| ctx.store.resolve_loading(q).map_err(werr))
+        .collect::<CliResult<_>>()?;
     let mut items = Vec::new();
     for id in &full {
         if let Some(d) = at {
@@ -906,7 +1272,16 @@ fn mv(ctx: &mut Ctx, args: &[String]) -> CliResult<()> {
                 (None, Some((h, m))) => Due::at(d.date, h, m),
                 _ => d,
             };
-            ctx.store.edit(id, &Change { due: Some(Some(due)), ..Change::default() }, ctx.now).map_err(werr)?;
+            ctx.store
+                .edit(
+                    id,
+                    &Change {
+                        due: Some(Some(due)),
+                        ..Change::default()
+                    },
+                    ctx.now,
+                )
+                .map_err(werr)?;
         }
         if let Some(l) = &lid {
             ctx.store.move_to(id, l, ctx.now).map_err(werr)?;
@@ -914,30 +1289,61 @@ fn mv(ctx: &mut Ctx, args: &[String]) -> CliResult<()> {
         items.push(item(ctx, id)?);
     }
     let word = if ctx.ko() { "옮김" } else { "moved" };
-    print_out(ctx.opts, &json!({"v": 1, "items": items}), &format!("{word}: {}", full.iter().map(|x| short(x)).collect::<Vec<_>>().join(", ")));
+    print_out(
+        ctx.opts,
+        &json!({"v": 1, "items": items}),
+        &format!(
+            "{word}: {}",
+            full.iter().map(|x| short(x)).collect::<Vec<_>>().join(", ")
+        ),
+    );
     Ok(())
 }
 
 /// The options of `todo move` that place a task (the rest of `mv` changes its list or due).
-const PLACE_FLAGS: [&str; 8] = ["--up", "--down", "--top", "--bottom", "--before", "--after", "--parent", "--no-parent"];
+const PLACE_FLAGS: [&str; 8] = [
+    "--up",
+    "--down",
+    "--top",
+    "--bottom",
+    "--before",
+    "--after",
+    "--parent",
+    "--no-parent",
+];
 
-const MOVE_USAGE: &str = "todo move ID (--up|--down|--top|--bottom|--before ID|--after ID) [--parent ID|--no-parent]";
+const MOVE_USAGE: &str =
+    "todo move ID (--up|--down|--top|--bottom|--before ID|--after ID) [--parent ID|--no-parent]";
 
 /// `todo move ID --up|--down|--top|--bottom|--before ID|--after ID|--parent ID|--no-parent`:
 /// one place among the siblings, or under another parent (a subtask of it, or the top level).
 fn place(ctx: &mut Ctx, args: &[String]) -> CliResult<()> {
     let mut a = args.to_vec();
-    let (up, down, top, bottom) = (take_flag(&mut a, "--up"), take_flag(&mut a, "--down"), take_flag(&mut a, "--top"), take_flag(&mut a, "--bottom"));
+    let (up, down, top, bottom) = (
+        take_flag(&mut a, "--up"),
+        take_flag(&mut a, "--down"),
+        take_flag(&mut a, "--top"),
+        take_flag(&mut a, "--bottom"),
+    );
     let (before, after) = (take_opt(&mut a, "--before")?, take_opt(&mut a, "--after")?);
     let parent = take_opt(&mut a, "--parent")?;
     let no_parent = take_flag(&mut a, "--no-parent");
     let q = first_arg(&mut a, MOVE_USAGE)?;
     no_more(&a)?;
     if parent.is_some() && no_parent {
-        return Err(CliError::usage("--parent ID and --no-parent exclude each other"));
+        return Err(CliError::usage(
+            "--parent ID and --no-parent exclude each other",
+        ));
     }
-    if [up, down, top, bottom, before.is_some(), after.is_some()].iter().filter(|x| **x).count() > 1 {
-        return Err(CliError::usage("one of --up, --down, --top, --bottom, --before ID, --after ID"));
+    if [up, down, top, bottom, before.is_some(), after.is_some()]
+        .iter()
+        .filter(|x| **x)
+        .count()
+        > 1
+    {
+        return Err(CliError::usage(
+            "one of --up, --down, --top, --bottom, --before ID, --after ID",
+        ));
     }
     let id = ctx.store.resolve_loading(&q).map_err(werr)?;
     let place = if top {
@@ -953,7 +1359,9 @@ fn place(ctx: &mut Ctx, args: &[String]) -> CliResult<()> {
     };
     let changed = if parent.is_some() || no_parent {
         if up || down {
-            return Err(CliError::usage("--up and --down move among the siblings; give --parent/--no-parent with --top, --bottom, --before or --after"));
+            return Err(CliError::usage(
+                "--up and --down move among the siblings; give --parent/--no-parent with --top, --bottom, --before or --after",
+            ));
         }
         let old = ctx.store.parent_of(&id);
         let new = match &parent {
@@ -962,10 +1370,22 @@ fn place(ctx: &mut Ctx, args: &[String]) -> CliResult<()> {
         };
         let placed = place.is_some();
         match (place, &new) {
-            (None, Some(_)) => ctx.store.set_parent(&id, new.as_deref(), Place::Bottom, ctx.now).map_err(werr)?,
+            (None, Some(_)) => ctx
+                .store
+                .set_parent(&id, new.as_deref(), Place::Bottom, ctx.now)
+                .map_err(werr)?,
             // Back to the top level takes the place right after its old parent.
-            (None, None) => if let Some(o) = old.clone() { ctx.store.set_parent(&id, None, Place::After(o), ctx.now).map_err(werr)? },
-            (Some(pl), _) => ctx.store.set_parent(&id, new.as_deref(), pl, ctx.now).map_err(werr)?,
+            (None, None) => {
+                if let Some(o) = old.clone() {
+                    ctx.store
+                        .set_parent(&id, None, Place::After(o), ctx.now)
+                        .map_err(werr)?
+                }
+            }
+            (Some(pl), _) => ctx
+                .store
+                .set_parent(&id, new.as_deref(), pl, ctx.now)
+                .map_err(werr)?,
         }
         // A place given moves it among its siblings even under the same parent (agy review #19).
         old != new || placed
@@ -983,17 +1403,33 @@ fn place(ctx: &mut Ctx, args: &[String]) -> CliResult<()> {
         (false, true) => "moved",
         (false, false) => "unchanged (nowhere to go)",
     };
-    print_out(ctx.opts, &json!({"v": 1, "changed": changed, "item": item(ctx, &id)?}), text);
+    print_out(
+        ctx.opts,
+        &json!({"v": 1, "changed": changed, "item": item(ctx, &id)?}),
+        text,
+    );
     Ok(())
 }
 
 /// `todo indent|outdent ID`: under the open task above it (at the end of its subtasks), or back to the top level after its parent.
 fn step(ctx: &mut Ctx, args: &[String], indent: bool) -> CliResult<()> {
     let mut a = args.to_vec();
-    let q = first_arg(&mut a, if indent { "todo indent ID" } else { "todo outdent ID" })?;
+    let q = first_arg(
+        &mut a,
+        if indent {
+            "todo indent ID"
+        } else {
+            "todo outdent ID"
+        },
+    )?;
     no_more(&a)?;
     let id = ctx.store.resolve_loading(&q).map_err(werr)?;
-    let changed = if indent { ctx.store.indent(&id, ctx.now) } else { ctx.store.outdent(&id, ctx.now) }.map_err(werr)?;
+    let changed = if indent {
+        ctx.store.indent(&id, ctx.now)
+    } else {
+        ctx.store.outdent(&id, ctx.now)
+    }
+    .map_err(werr)?;
     let text = match (ctx.ko(), indent, changed) {
         (true, true, true) => "들여씀",
         (true, false, true) => "내어씀",
@@ -1004,14 +1440,28 @@ fn step(ctx: &mut Ctx, args: &[String], indent: bool) -> CliResult<()> {
         (false, true, false) => "unchanged (already a subtask, or no task above)",
         (false, false, false) => "unchanged (not a subtask)",
     };
-    print_out(ctx.opts, &json!({"v": 1, "changed": changed, "item": item(ctx, &id)?}), text);
+    print_out(
+        ctx.opts,
+        &json!({"v": 1, "changed": changed, "item": item(ctx, &id)?}),
+        text,
+    );
     Ok(())
 }
 
 /// `todo star|unstar ID...`.
 fn star(ctx: &mut Ctx, args: &[String], on: bool) -> CliResult<()> {
-    let ids = ids_of(args, if on { "todo star ID..." } else { "todo unstar ID..." })?;
-    let full: Vec<String> = ids.iter().map(|q| ctx.store.resolve_loading(q).map_err(werr)).collect::<CliResult<_>>()?;
+    let ids = ids_of(
+        args,
+        if on {
+            "todo star ID..."
+        } else {
+            "todo unstar ID..."
+        },
+    )?;
+    let full: Vec<String> = ids
+        .iter()
+        .map(|q| ctx.store.resolve_loading(q).map_err(werr))
+        .collect::<CliResult<_>>()?;
     let mut items = Vec::new();
     for id in &full {
         ctx.store.set_star(id, on, ctx.now).map_err(werr)?;
@@ -1023,7 +1473,14 @@ fn star(ctx: &mut Ctx, args: &[String], on: bool) -> CliResult<()> {
         (false, true) => "starred",
         (false, false) => "unstarred",
     };
-    print_out(ctx.opts, &json!({"v": 1, "items": items}), &format!("{word}: {}", full.iter().map(|x| short(x)).collect::<Vec<_>>().join(", ")));
+    print_out(
+        ctx.opts,
+        &json!({"v": 1, "items": items}),
+        &format!(
+            "{word}: {}",
+            full.iter().map(|x| short(x)).collect::<Vec<_>>().join(", ")
+        ),
+    );
     Ok(())
 }
 
@@ -1032,10 +1489,20 @@ fn order(ctx: &mut Ctx, args: &[String]) -> CliResult<()> {
     let before = take_opt(&mut a, "--before")?;
     let after = take_opt(&mut a, "--after")?;
     let (top, bottom) = (take_flag(&mut a, "--top"), take_flag(&mut a, "--bottom"));
-    let q = first_arg(&mut a, "todo order ID (--before ID|--after ID|--top|--bottom)")?;
+    let q = first_arg(
+        &mut a,
+        "todo order ID (--before ID|--after ID|--top|--bottom)",
+    )?;
     no_more(&a)?;
-    if [before.is_some(), after.is_some(), top, bottom].iter().filter(|x| **x).count() != 1 {
-        return Err(CliError::usage("todo order ID needs one of --before ID, --after ID, --top, --bottom"));
+    if [before.is_some(), after.is_some(), top, bottom]
+        .iter()
+        .filter(|x| **x)
+        .count()
+        != 1
+    {
+        return Err(CliError::usage(
+            "todo order ID needs one of --before ID, --after ID, --top, --bottom",
+        ));
     }
     let id = ctx.store.resolve_loading(&q).map_err(werr)?;
     let place = if top {
@@ -1045,10 +1512,22 @@ fn order(ctx: &mut Ctx, args: &[String]) -> CliResult<()> {
     } else if let Some(b) = before {
         Place::Before(ctx.store.resolve_loading(&b).map_err(werr)?)
     } else {
-        Place::After(ctx.store.resolve_loading(after.as_deref().unwrap_or_default()).map_err(werr)?)
+        Place::After(
+            ctx.store
+                .resolve_loading(after.as_deref().unwrap_or_default())
+                .map_err(werr)?,
+        )
     };
     ctx.store.reorder(&id, place, ctx.now).map_err(werr)?;
-    print_out(ctx.opts, &json!({"v": 1, "item": item(ctx, &id)?}), if ctx.ko() { "순서 바꿈" } else { "reordered" });
+    print_out(
+        ctx.opts,
+        &json!({"v": 1, "item": item(ctx, &id)?}),
+        if ctx.ko() {
+            "순서 바꿈"
+        } else {
+            "reordered"
+        },
+    );
     Ok(())
 }
 
@@ -1060,7 +1539,14 @@ fn rm(ctx: &mut Ctx, args: &[String]) -> CliResult<()> {
     // --purge: a task in the trash or a live one, one match over both.
     let mut full = Vec::new();
     for q in &ids {
-        full.push(if purge { ctx.store.purge_target(q).map(|x| x.1) } else { ctx.store.resolve_loading(q) }.map_err(werr)?);
+        full.push(
+            if purge {
+                ctx.store.purge_target(q).map(|x| x.1)
+            } else {
+                ctx.store.resolve_loading(q)
+            }
+            .map_err(werr)?,
+        );
     }
     let mut done = Vec::new();
     for id in full {
@@ -1077,7 +1563,11 @@ fn rm(ctx: &mut Ctx, args: &[String]) -> CliResult<()> {
         (false, true) => "deleted",
         (false, false) => "moved to the trash (todo restore ID)",
     };
-    print_out(ctx.opts, &json!({"v": 1, "removed": done, "purged": purge}), &format!("{word}: {}", done.join(", ")));
+    print_out(
+        ctx.opts,
+        &json!({"v": 1, "removed": done, "purged": purge}),
+        &format!("{word}: {}", done.join(", ")),
+    );
     Ok(())
 }
 
@@ -1086,11 +1576,22 @@ fn restore(ctx: &mut Ctx, args: &[String]) -> CliResult<()> {
     // Every id is resolved in the trash first (one bad id: none come back).
     let mut back = Vec::new();
     for q in &ids {
-        let id = ctx.store.trash.iter().map(|t| t.task.id.clone()).find(|t| t == q);
+        let id = ctx
+            .store
+            .trash
+            .iter()
+            .map(|t| t.task.id.clone())
+            .find(|t| t == q);
         let id = match id {
             Some(id) => id,
             None => {
-                let hits: Vec<String> = ctx.store.trash.iter().filter(|t| t.task.id.starts_with(q.as_str())).map(|t| t.task.id.clone()).collect();
+                let hits: Vec<String> = ctx
+                    .store
+                    .trash
+                    .iter()
+                    .filter(|t| t.task.id.starts_with(q.as_str()))
+                    .map(|t| t.task.id.clone())
+                    .collect();
                 match hits.len() {
                     0 => return Err(werr(WriteError::NotFound(q.clone()))),
                     1 => hits[0].clone(),
@@ -1103,9 +1604,16 @@ fn restore(ctx: &mut Ctx, args: &[String]) -> CliResult<()> {
     for id in &back {
         ctx.store.restore(id, ctx.now).map_err(werr)?;
     }
-    let items: Vec<Value> = back.iter().filter_map(|id| ctx.store.get(id).map(|t| task_json(&ctx.store, t))).collect();
+    let items: Vec<Value> = back
+        .iter()
+        .filter_map(|id| ctx.store.get(id).map(|t| task_json(&ctx.store, t)))
+        .collect();
     let word = if ctx.ko() { "되돌림" } else { "restored" };
-    print_out(ctx.opts, &json!({"v": 1, "restored": back, "items": items}), &format!("{word}: {}", back.join(", ")));
+    print_out(
+        ctx.opts,
+        &json!({"v": 1, "restored": back, "items": items}),
+        &format!("{word}: {}", back.join(", ")),
+    );
     Ok(())
 }
 
@@ -1115,17 +1623,48 @@ fn trash(ctx: &mut Ctx, args: &[String]) -> CliResult<()> {
     match sub {
         "ls" => {
             let mut js: Vec<Value> = ctx.store.trash.iter().map(|t| json!({"kind": "task", "id": t.task.id, "title": t.task.title, "list": t.list, "deleted_at": t.deleted_at})).collect();
-            js.extend(ctx.store.trash_lists.iter().map(|t| json!({"kind": "list", "id": t.id, "name": t.name, "deleted_at": t.deleted_at})));
-            let mut lines: Vec<String> = ctx.store.trash.iter().map(|t| format!("{}  {}  ({})", short(&t.task.id), t.task.title, t.deleted_at)).collect();
-            lines.extend(ctx.store.trash_lists.iter().map(|t| format!("{}  [{}]  ({})", short(&t.id), t.name, t.deleted_at)));
+            js.extend(ctx.store.trash_lists.iter().map(
+                |t| json!({"kind": "list", "id": t.id, "name": t.name, "deleted_at": t.deleted_at}),
+            ));
+            let mut lines: Vec<String> = ctx
+                .store
+                .trash
+                .iter()
+                .map(|t| {
+                    format!(
+                        "{}  {}  ({})",
+                        short(&t.task.id),
+                        t.task.title,
+                        t.deleted_at
+                    )
+                })
+                .collect();
+            lines.extend(
+                ctx.store
+                    .trash_lists
+                    .iter()
+                    .map(|t| format!("{}  [{}]  ({})", short(&t.id), t.name, t.deleted_at)),
+            );
             if lines.is_empty() {
-                lines.push(if ctx.ko() { "휴지통이 비었어요".into() } else { "the trash is empty".into() });
+                lines.push(if ctx.ko() {
+                    "휴지통이 비었어요".into()
+                } else {
+                    "the trash is empty".into()
+                });
             }
             print_out(ctx.opts, &json!({"v": 1, "items": js}), &lines.join("\n"));
         }
         "empty" => {
             let n = ctx.store.empty_trash(ctx.now).map_err(werr)?;
-            print_out(ctx.opts, &json!({"v": 1, "purged": n}), &if ctx.ko() { format!("영구 삭제 {n}개") } else { format!("deleted {n} for good") });
+            print_out(
+                ctx.opts,
+                &json!({"v": 1, "purged": n}),
+                &if ctx.ko() {
+                    format!("영구 삭제 {n}개")
+                } else {
+                    format!("deleted {n} for good")
+                },
+            );
         }
         other => return Err(CliError::usage(format!("todo trash ls|empty, not {other}"))),
     }
@@ -1149,13 +1688,26 @@ fn list(ctx: &mut Ctx, args: &[String]) -> CliResult<()> {
     match sub {
         "ls" => {
             no_more(&rest)?;
-            let js: Vec<Value> = ctx.store.lists.iter().map(|e| list_json(ctx, &e.list.id)).collect();
+            let js: Vec<Value> = ctx
+                .store
+                .lists
+                .iter()
+                .map(|e| list_json(ctx, &e.list.id))
+                .collect();
             let counts = glasslet_todo_core::due::open_counts(&ctx.store);
             let plain = ctx
                 .store
                 .lists
                 .iter()
-                .map(|e| format!("{}  {}  ({}) {}", short(&e.list.id), e.list.name, e.list.tint, counts.get(&e.list.id).copied().unwrap_or(0)))
+                .map(|e| {
+                    format!(
+                        "{}  {}  ({}) {}",
+                        short(&e.list.id),
+                        e.list.name,
+                        e.list.tint,
+                        counts.get(&e.list.id).copied().unwrap_or(0)
+                    )
+                })
                 .collect::<Vec<_>>()
                 .join("\n");
             print_out(ctx.opts, &json!({"v": 1, "items": js}), &plain);
@@ -1167,46 +1719,87 @@ fn list(ctx: &mut Ctx, args: &[String]) -> CliResult<()> {
             if let Some(t) = &tint
                 && glasslet_shell::tint::canonical(t).is_none()
             {
-                return Err(CliError::usage(format!("--tint {}", glasslet_shell::tint::TINTS.join("|"))));
+                return Err(CliError::usage(format!(
+                    "--tint {}",
+                    glasslet_shell::tint::TINTS.join("|")
+                )));
             }
-            let id = ctx.store.list_add(&name, tint.as_deref(), now).map_err(werr)?;
-            print_out(ctx.opts, &json!({"v": 1, "item": list_json(ctx, &id)}), &format!("added list {name} ({id})"));
+            let id = ctx
+                .store
+                .list_add(&name, tint.as_deref(), now)
+                .map_err(werr)?;
+            print_out(
+                ctx.opts,
+                &json!({"v": 1, "item": list_json(ctx, &id)}),
+                &format!("added list {name} ({id})"),
+            );
         }
         "rename" => {
-            let (Some(l), Some(n)) = (rest.first(), rest.get(1)) else { return Err(CliError::usage("todo list rename L NAME")) };
+            let (Some(l), Some(n)) = (rest.first(), rest.get(1)) else {
+                return Err(CliError::usage("todo list rename L NAME"));
+            };
             no_more(&rest[2..])?;
             let id = ctx.list_id(l)?;
             ctx.store.list_rename(&id, n, now).map_err(werr)?;
-            print_out(ctx.opts, &json!({"v": 1, "item": list_json(ctx, &id)}), "renamed");
+            print_out(
+                ctx.opts,
+                &json!({"v": 1, "item": list_json(ctx, &id)}),
+                "renamed",
+            );
         }
         "tint" => {
-            let (Some(l), Some(t)) = (rest.first(), rest.get(1)) else { return Err(CliError::usage("todo list tint L TINT")) };
+            let (Some(l), Some(t)) = (rest.first(), rest.get(1)) else {
+                return Err(CliError::usage("todo list tint L TINT"));
+            };
             no_more(&rest[2..])?;
             if glasslet_shell::tint::canonical(t).is_none() {
-                return Err(CliError::usage(format!("tint {}", glasslet_shell::tint::TINTS.join("|"))));
+                return Err(CliError::usage(format!(
+                    "tint {}",
+                    glasslet_shell::tint::TINTS.join("|")
+                )));
             }
             let id = ctx.list_id(l)?;
             ctx.store.list_tint(&id, t, now).map_err(werr)?;
-            print_out(ctx.opts, &json!({"v": 1, "item": list_json(ctx, &id)}), "tint set");
+            print_out(
+                ctx.opts,
+                &json!({"v": 1, "item": list_json(ctx, &id)}),
+                "tint set",
+            );
         }
         "rm" => {
             if rest.iter().any(|x| x == "--purge") {
-                return Err(CliError::usage("todo list rm --purge is not there yet: the list goes to the trash, then `todo trash empty`"));
+                return Err(CliError::usage(
+                    "todo list rm --purge is not there yet: the list goes to the trash, then `todo trash empty`",
+                ));
             }
             let l = first_arg(&mut rest, "todo list rm L")?;
             no_more(&rest)?;
             let id = ctx.list_id(&l)?;
             let n = ctx.store.list_remove(&id, now).map_err(werr)?;
-            print_out(ctx.opts, &json!({"v": 1, "id": id, "open": n}), &format!("list {id} and its {n} open tasks moved to the trash (todo list restore {id})"));
+            print_out(
+                ctx.opts,
+                &json!({"v": 1, "id": id, "open": n}),
+                &format!(
+                    "list {id} and its {n} open tasks moved to the trash (todo list restore {id})"
+                ),
+            );
         }
         "restore" => {
             let l = first_arg(&mut rest, "todo list restore L")?;
             no_more(&rest)?;
             let id = ctx.store.trash_list(&l).map_err(werr)?.id;
             ctx.store.list_restore(&id, now).map_err(werr)?;
-            print_out(ctx.opts, &json!({"v": 1, "item": list_json(ctx, &id)}), &format!("restored list {id}"));
+            print_out(
+                ctx.opts,
+                &json!({"v": 1, "item": list_json(ctx, &id)}),
+                &format!("restored list {id}"),
+            );
         }
-        other => return Err(CliError::usage(format!("todo list ls|add|rename|tint|rm|restore, not {other}"))),
+        other => {
+            return Err(CliError::usage(format!(
+                "todo list ls|add|rename|tint|rm|restore, not {other}"
+            )));
+        }
     }
     Ok(())
 }
@@ -1223,21 +1816,33 @@ fn doctor(ctx: &mut Ctx) -> CliResult<()> {
         Ok(w) => Some(w),
         Err(e) => {
             let why = match e {
-                glasslet_shell::reminders::LoadError::Bad(_) => "corrupt reminders file".to_string(),
+                glasslet_shell::reminders::LoadError::Bad(_) => {
+                    "corrupt reminders file".to_string()
+                }
                 glasslet_shell::reminders::LoadError::Io(e) => e,
             };
             problems_l.push((glasslet_shell::reminders::file(&r.reminders, "todo"), why));
             None
         }
     };
-    let reminders_ok = written.as_ref().is_some_and(|w| glasslet_todo_core::reminders::items(s, ctx.now, w) == *w);
-    let problems: Vec<Value> = problems_l.iter().map(|(f, e)| json!({"file": f, "error": e})).collect();
+    let reminders_ok = written
+        .as_ref()
+        .is_some_and(|w| glasslet_todo_core::reminders::items(s, ctx.now, w) == *w);
+    let problems: Vec<Value> = problems_l
+        .iter()
+        .map(|(f, e)| json!({"file": f, "error": e}))
+        .collect();
     let running = glasslet_shell::instance::running(&r.state);
-    let clock_running = r.state.parent().is_some_and(|p| glasslet_shell::instance::running(&p.join("clock")));
+    let clock_running = r
+        .state
+        .parent()
+        .is_some_and(|p| glasslet_shell::instance::running(&p.join("clock")));
     let tasks: usize = s.lists.iter().map(|e| e.list.items.len()).sum();
     // Drive sync (TODO-SYNC-DESIGN §14): its state, frozen documents, values kept aside.
     let sync = glasslet_todo_sync::State::load(&r.state);
-    let kept = std::fs::read_dir(r.trash().join("conflicts")).map(|d| d.count()).unwrap_or(0);
+    let kept = std::fs::read_dir(r.trash().join("conflicts"))
+        .map(|d| d.count())
+        .unwrap_or(0);
     let sync_v = json!({"last_ok": sync.last_ok, "last_error": sync.last_error, "docs": sync.docs.len(), "frozen": sync.frozen, "kept_aside": kept});
     let v = json!({
         "v": 1,
@@ -1249,18 +1854,52 @@ fn doctor(ctx: &mut Ctx) -> CliResult<()> {
     let mut lines = vec![
         format!("data:      {}", r.todo.display()),
         format!("state:     {}", r.state.display()),
-        format!("reminders: {} ({})", r.reminders.display(), if reminders_ok { "up to date" } else { "out of date: written at the next change" }),
-        format!("{} lists, {} tasks, {} in the trash; Todo {}, Clock {}", s.lists.len(), tasks, s.trash.len() + s.trash_lists.len(), if running { "running" } else { "not running" }, if clock_running { "running" } else { "not running" }),
+        format!(
+            "reminders: {} ({})",
+            r.reminders.display(),
+            if reminders_ok {
+                "up to date"
+            } else {
+                "out of date: written at the next change"
+            }
+        ),
+        format!(
+            "{} lists, {} tasks, {} in the trash; Todo {}, Clock {}",
+            s.lists.len(),
+            tasks,
+            s.trash.len() + s.trash_lists.len(),
+            if running { "running" } else { "not running" },
+            if clock_running {
+                "running"
+            } else {
+                "not running"
+            }
+        ),
     ];
     if sync.last_ok > 0 || !sync.last_error.is_empty() {
-        let when = if sync.last_ok > 0 { glasslet_shell::time::datetime(sync.last_ok) } else { "never".into() };
-        lines.push(format!("Drive sync: last {when}, {} documents{}", sync.docs.len(), if sync.last_error.is_empty() { String::new() } else { format!(" · last error: {}", sync.last_error) }));
+        let when = if sync.last_ok > 0 {
+            glasslet_shell::time::datetime(sync.last_ok)
+        } else {
+            "never".into()
+        };
+        lines.push(format!(
+            "Drive sync: last {when}, {} documents{}",
+            sync.docs.len(),
+            if sync.last_error.is_empty() {
+                String::new()
+            } else {
+                format!(" · last error: {}", sync.last_error)
+            }
+        ));
     }
     for f in &sync.frozen {
         lines.push(format!("frozen in sync: {f}"));
     }
     if kept > 0 {
-        lines.push(format!("kept aside by merges: {kept} in {}", r.trash().join("conflicts").display()));
+        lines.push(format!(
+            "kept aside by merges: {kept} in {}",
+            r.trash().join("conflicts").display()
+        ));
     }
     for c in &s.conflicts {
         lines.push(format!("conflict copy: {}", c.file.display()));

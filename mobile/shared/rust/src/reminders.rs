@@ -75,7 +75,12 @@ fn digest(channel: &str, list: &[Reminder], action: Option<&Action>) -> u64 {
 /// [`GRACE_MS`]): Java never sets an alarm for a past time, but it keeps
 /// that reminder's pending alarm and text, so a late (inexact) alarm still
 /// posts it.
-pub fn schedule(group: &str, channel_name: &str, list: &[Reminder], action: Option<&Action>) -> bool {
+pub fn schedule(
+    group: &str,
+    channel_name: &str,
+    list: &[Reminder],
+    action: Option<&Action>,
+) -> bool {
     let list = &list[..list.len().min(MAX)];
     let d = digest(channel_name, list, action);
     {
@@ -107,18 +112,28 @@ pub fn schedule(group: &str, channel_name: &str, list: &[Reminder], action: Opti
         .z()
     })
     .unwrap_or(false);
-    log::info!("reminders: {group}: {} handed over ({})", list.len(), if ok { "ok" } else { "failed" });
+    log::info!(
+        "reminders: {group}: {} handed over ({})",
+        list.len(),
+        if ok { "ok" } else { "failed" }
+    );
     if ok {
         if !list.is_empty() {
             static ASKED: std::sync::Once = std::sync::Once::new();
             ASKED.call_once(crate::java::ask_notifications);
         }
-        LAST.lock().unwrap_or_else(|e| e.into_inner()).get_or_insert_with(HashMap::new).insert(group.to_string(), d);
+        LAST.lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .get_or_insert_with(HashMap::new)
+            .insert(group.to_string(), d);
     }
     ok
 }
 
-fn str_array<'l, 's>(env: &mut jni::JNIEnv<'l>, v: impl ExactSizeIterator<Item = &'s str>) -> jni::errors::Result<jni::objects::JObjectArray<'l>> {
+fn str_array<'l, 's>(
+    env: &mut jni::JNIEnv<'l>,
+    v: impl ExactSizeIterator<Item = &'s str>,
+) -> jni::errors::Result<jni::objects::JObjectArray<'l>> {
     let arr = env.new_object_array(v.len() as i32, "java/lang/String", JObject::null())?;
     for (i, x) in v.enumerate() {
         let s = env.new_string(x)?;
@@ -135,7 +150,14 @@ pub fn take_events(group: &str) -> Vec<Event> {
     let text = crate::java::with_env(|env, act, class| {
         let g = env.new_string(group)?;
         let class = jni::objects::JClass::from(env.new_local_ref(class)?);
-        let s = env.call_static_method(class, "takeReminderEvents", "(Landroid/app/Activity;Ljava/lang/String;)Ljava/lang/String;", &[JValue::Object(act), JValue::Object(&g)])?.l()?;
+        let s = env
+            .call_static_method(
+                class,
+                "takeReminderEvents",
+                "(Landroid/app/Activity;Ljava/lang/String;)Ljava/lang/String;",
+                &[JValue::Object(act), JValue::Object(&g)],
+            )?
+            .l()?;
         if s.is_null() {
             return Ok(String::new());
         }
@@ -143,7 +165,10 @@ pub fn take_events(group: &str) -> Vec<Event> {
         Ok(env.get_string(&s)?.into())
     })
     .unwrap_or_default();
-    parse(&text).into_iter().filter(|e| e.group == group).collect()
+    parse(&text)
+        .into_iter()
+        .filter(|e| e.group == group)
+        .collect()
 }
 
 fn parse(text: &str) -> Vec<Event> {
@@ -151,7 +176,11 @@ fn parse(text: &str) -> Vec<Event> {
         .filter_map(|l| {
             let mut c = l.splitn(3, '\t');
             let (g, k, p) = (c.next()?, c.next()?, c.next().unwrap_or(""));
-            (!g.is_empty() && !k.is_empty()).then(|| Event { group: g.into(), kind: k.into(), payload: p.into() })
+            (!g.is_empty() && !k.is_empty()).then(|| Event {
+                group: g.into(),
+                kind: k.into(),
+                payload: p.into(),
+            })
         })
         .collect()
 }

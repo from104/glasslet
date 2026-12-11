@@ -78,7 +78,10 @@ fn seed_from(own: &std::path::Path, old: &std::path::Path) {
         return;
     }
     if let Ok(word) = std::fs::read_to_string(old) {
-        let _ = crate::paths::write_atomic(own, &format!("{}\n", ["auto", "light", "dark"][parse(&word) as usize]));
+        let _ = crate::paths::write_atomic(
+            own,
+            &format!("{}\n", ["auto", "light", "dark"][parse(&word) as usize]),
+        );
     }
 }
 
@@ -92,7 +95,9 @@ fn parse(s: &str) -> i32 {
 
 /// This app's mode, from its file (auto when there is none).
 pub fn mode() -> i32 {
-    file().and_then(|f| std::fs::read_to_string(f).ok()).map_or(AUTO, |s| parse(&s))
+    file()
+        .and_then(|f| std::fs::read_to_string(f).ok())
+        .map_or(AUTO, |s| parse(&s))
 }
 
 /// Saves this app's mode and applies it to its windows (through `follow`'s
@@ -177,9 +182,11 @@ pub fn follow(app: &str, apply: impl Fn(i32, bool) + 'static) {
     if let Some(v) = std::env::var_os("GLASSLET_SYSTEM_LOOK") {
         store(None, Some(v == "light"));
     } else {
-        let _ = std::thread::Builder::new().name("glasslet-look".into()).spawn(move || {
-            let _ = zbus::block_on(portal(tx));
-        });
+        let _ = std::thread::Builder::new()
+            .name("glasslet-look".into())
+            .spawn(move || {
+                let _ = zbus::block_on(portal(tx));
+            });
         let _ = rx.recv_timeout(Duration::from_millis(150));
     }
     let (m, l) = current();
@@ -187,19 +194,21 @@ pub fn follow(app: &str, apply: impl Fn(i32, bool) + 'static) {
     APPLY.with(|a| *a.borrow_mut() = Some(Box::new(apply)));
     // Another copy of this app changed the mode: look at the file's time
     // once a second.
-    let _ = std::thread::Builder::new().name("glasslet-look-file".into()).spawn(|| {
-        let mut seen = file().and_then(|f| crate::paths::mtime(&f));
-        loop {
-            std::thread::sleep(Duration::from_secs(1));
-            let now = file().and_then(|f| crate::paths::mtime(&f));
-            if now != seen {
-                seen = now;
-                if store(Some(mode()), None) {
-                    changed();
+    let _ = std::thread::Builder::new()
+        .name("glasslet-look-file".into())
+        .spawn(|| {
+            let mut seen = file().and_then(|f| crate::paths::mtime(&f));
+            loop {
+                std::thread::sleep(Duration::from_secs(1));
+                let now = file().and_then(|f| crate::paths::mtime(&f));
+                if now != seen {
+                    seen = now;
+                    if store(Some(mode()), None) {
+                        changed();
+                    }
                 }
             }
-        }
-    });
+        });
 }
 
 async fn portal(first: mpsc::Sender<()>) -> zbus::Result<()> {
@@ -232,10 +241,11 @@ async fn portal(first: mpsc::Sender<()>) -> zbus::Result<()> {
                 store_reduce(scheme(&v) == Some(1));
             }
             Err(_) => {
-                let r: zbus::Result<OwnedValue> = match proxy.call("ReadOne", &(GNOME_NS, GNOME_KEY)).await {
-                    Ok(v) => Ok(v),
-                    Err(_) => proxy.call("Read", &(GNOME_NS, GNOME_KEY)).await,
-                };
+                let r: zbus::Result<OwnedValue> =
+                    match proxy.call("ReadOne", &(GNOME_NS, GNOME_KEY)).await {
+                        Ok(v) => Ok(v),
+                        Err(_) => proxy.call("Read", &(GNOME_NS, GNOME_KEY)).await,
+                    };
                 if let Ok(v) = r {
                     gnome_motion = true;
                     store_reduce(flag(&v) == Some(false));
@@ -290,7 +300,10 @@ mod tests {
         assert_eq!(scheme(&Value::U32(2)), Some(2));
         assert_eq!(scheme(&Value::Value(Box::new(Value::U32(1)))), Some(1));
         assert_eq!(scheme(&Value::from("x")), None);
-        assert_eq!(flag(&Value::Value(Box::new(Value::Bool(false)))), Some(false));
+        assert_eq!(
+            flag(&Value::Value(Box::new(Value::Bool(false)))),
+            Some(false)
+        );
         assert_eq!(flag(&Value::U32(0)), None);
     }
 

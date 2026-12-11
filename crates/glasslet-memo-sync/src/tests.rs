@@ -34,7 +34,10 @@ impl Pc {
     fn new(dir: &Path, n: &str) -> Pc {
         let root = dir.join(n);
         std::fs::create_dir_all(&root).unwrap();
-        Pc { root, st: State::default() }
+        Pc {
+            root,
+            st: State::default(),
+        }
     }
     fn put(&self, rel: &str, text: &str) {
         let p = crate::local::abs(&self.root, rel);
@@ -46,7 +49,9 @@ impl Pc {
     }
     fn rm(&self, rel: &str) {
         // As the app does: into the trash.
-        let st = crate::local::trash_if(&self.root, rel, &md5_hex(self.get(rel).unwrap().as_bytes())).unwrap();
+        let st =
+            crate::local::trash_if(&self.root, rel, &md5_hex(self.get(rel).unwrap().as_bytes()))
+                .unwrap();
         assert!(st.is_some());
     }
     fn mv(&self, from: &str, to: &str) {
@@ -70,11 +75,20 @@ impl Pc {
         out
     }
     fn memos(&self) -> BTreeMap<String, String> {
-        crate::local::scan(&self.root).unwrap().memos.into_iter().map(|(k, v)| (k, v.text)).collect()
+        crate::local::scan(&self.root)
+            .unwrap()
+            .memos
+            .into_iter()
+            .map(|(k, v)| (k, v.text))
+            .collect()
     }
     fn sync_with(&mut self, d: &Fake, allow: bool) -> Report {
         let mut r = d.clone();
-        let opts = Opts { allow_deletes: allow, now: 1_000_000_000, account: "me@x".into() };
+        let opts = Opts {
+            allow_deletes: allow,
+            now: 1_000_000_000,
+            account: "me@x".into(),
+        };
         sync(&self.root, &mut self.st, &mut |_| {}, &mut r, &opts)
     }
     fn sync(&mut self, d: &Fake) -> Report {
@@ -328,10 +342,13 @@ fn emptied_or_unreadable_files_are_left_alone() {
 
 #[test]
 fn board_layouts_merge_per_card() {
-    let base = r#"{"bg":"autumn","cards":{"a.md":{"x":1,"tint":"ocean"},"b.md":{"x":2,"tint":"ocean"}}}"#;
-    let here = r#"{"bg":"autumn","cards":{"a.md":{"x":5,"tint":"ocean"},"b.md":{"x":2,"tint":"ocean"}}}"#;
+    let base =
+        r#"{"bg":"autumn","cards":{"a.md":{"x":1,"tint":"ocean"},"b.md":{"x":2,"tint":"ocean"}}}"#;
+    let here =
+        r#"{"bg":"autumn","cards":{"a.md":{"x":5,"tint":"ocean"},"b.md":{"x":2,"tint":"ocean"}}}"#;
     let there = r#"{"bg":"forest","cards":{"a.md":{"x":1,"tint":"ocean"},"b.md":{"x":2,"tint":"rose"},"c.md":{"x":3}}}"#;
-    let m: serde_json::Value = serde_json::from_str(&crate::engine::merge_board(base, here, there).unwrap()).unwrap();
+    let m: serde_json::Value =
+        serde_json::from_str(&crate::engine::merge_board(base, here, there).unwrap()).unwrap();
     assert_eq!(m["bg"], "forest");
     assert_eq!(m["cards"]["a.md"]["x"], 5);
     assert_eq!(m["cards"]["b.md"]["tint"], "rose");
@@ -380,7 +397,13 @@ fn two_uploads_at_once_keep_both() {
     // its write leaves on Drive.
     {
         let mut r = d.clone();
-        let id = d.0.borrow().files.iter().find(|(_, (f, _))| f.name == "m.md").map(|(k, _)| k.clone()).unwrap();
+        let id =
+            d.0.borrow()
+                .files
+                .iter()
+                .find(|(_, (f, _))| f.name == "m.md")
+                .map(|(k, _)| k.clone())
+                .unwrap();
         let h = BTreeMap::from([("h".to_string(), Some(md5_hex(b"x")[..8].to_string()))]);
         r.update(&id, None, &h, Some("b's")).unwrap();
     }
@@ -404,12 +427,17 @@ fn a_deleted_board_goes_on_every_pc() {
         let mut s = Store::open(&a.root).unwrap();
         let w = s.new_board("", "업무", "Board").unwrap();
         let sub = s.new_board(&w, "회의", "Board").unwrap();
-        s.create(&w, "할 일", "Untitled", Some(Card::new(1.0, 2.0, "azalea"))).unwrap();
-        s.create(&sub, "안건", "Untitled", Some(Card::new(3.0, 4.0, "ocean"))).unwrap();
+        s.create(&w, "할 일", "Untitled", Some(Card::new(1.0, 2.0, "azalea")))
+            .unwrap();
+        s.create(&sub, "안건", "Untitled", Some(Card::new(3.0, 4.0, "ocean")))
+            .unwrap();
     }
     settle(&mut a, &mut b, &d);
     assert!(b.root.join("업무/회의").is_dir());
-    assert!(b.root.join("업무/.glasslet/board.json").exists(), "layout synced");
+    assert!(
+        b.root.join("업무/.glasslet/board.json").exists(),
+        "layout synced"
+    );
     let before = all_texts(&[&a, &b], &d);
     let mut s = Store::open(&a.root).unwrap();
     let t = s.trash_board("업무").unwrap();
@@ -417,12 +445,21 @@ fn a_deleted_board_goes_on_every_pc() {
     settle(&mut a, &mut b, &d);
     settle(&mut a, &mut b, &d);
     for pc in [&a, &b] {
-        assert!(!pc.root.join("업무").exists(), "board came back on {:?}", pc.root);
+        assert!(
+            !pc.root.join("업무").exists(),
+            "board came back on {:?}",
+            pc.root
+        );
         assert_eq!(pc.memos().len(), 6);
     }
     // On b they are in the trash, in their board's place there.
     let in_trash = |sub: &str| -> Vec<String> {
-        std::fs::read_dir(b.root.join(".glasslet/trash").join(sub)).unwrap().flatten().filter(|e| e.path().is_file()).map(|e| std::fs::read_to_string(e.path()).unwrap()).collect()
+        std::fs::read_dir(b.root.join(".glasslet/trash").join(sub))
+            .unwrap()
+            .flatten()
+            .filter(|e| e.path().is_file())
+            .map(|e| std::fs::read_to_string(e.path()).unwrap())
+            .collect()
     };
     assert_eq!(in_trash("업무"), vec!["할 일".to_string()]);
     assert_eq!(in_trash("업무/회의"), vec!["안건".to_string()]);
@@ -430,6 +467,10 @@ fn a_deleted_board_goes_on_every_pc() {
     // Undo on a after the sync: the board comes back everywhere.
     s.untrash_board(&t).unwrap();
     settle(&mut a, &mut b, &d);
-    assert!(b.memos().iter().any(|(k, v)| k.starts_with("업무/회의/") && v == "안건"));
+    assert!(
+        b.memos()
+            .iter()
+            .any(|(k, v)| k.starts_with("업무/회의/") && v == "안건")
+    );
     assert_eq!(a.memos(), b.memos());
 }

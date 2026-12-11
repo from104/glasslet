@@ -120,7 +120,9 @@ impl Default for Prefs {
 }
 
 fn geom_from(v: Option<&Value>) -> Geometry {
-    let Some(o) = v.and_then(Value::as_object) else { return Geometry::default() };
+    let Some(o) = v.and_then(Value::as_object) else {
+        return Geometry::default();
+    };
     let i = |k: &str| o.get(k).and_then(Value::as_i64);
     let pos = match (i("x"), i("y")) {
         (Some(x), Some(y)) => Some((x as i32, y as i32)),
@@ -146,29 +148,56 @@ fn geom_into(o: &mut Map<String, Value>, g: Geometry) {
 
 impl Prefs {
     pub fn parse(text: &str) -> Self {
-        let Ok(Value::Object(mut o)) = serde_json::from_str::<Value>(text) else { return Prefs::default() };
+        let Ok(Value::Object(mut o)) = serde_json::from_str::<Value>(text) else {
+            return Prefs::default();
+        };
         let mut p = Prefs::default();
-        let s = |o: &Map<String, Value>, k: &str| o.get(k).and_then(Value::as_str).map(str::to_string);
+        let s =
+            |o: &Map<String, Value>, k: &str| o.get(k).and_then(Value::as_str).map(str::to_string);
         let b = |o: &Map<String, Value>, k: &str| o.get(k).and_then(Value::as_bool);
         p.lang = s(&o, "lang").unwrap_or_default();
         p.autostart = b(&o, "autostart").unwrap_or(true);
         p.rename_with_title = b(&o, "renameWithTitle").unwrap_or(true);
-        p.view = s(&o, "view").filter(|v| matches!(v.as_str(), "live" | "auto" | "source" | "render")).unwrap_or_else(|| "live".into());
+        p.view = s(&o, "view")
+            .filter(|v| matches!(v.as_str(), "live" | "auto" | "source" | "render"))
+            .unwrap_or_else(|| "live".into());
         p.data_dir = s(&o, "dataDir").unwrap_or_default();
         p.motion = b(&o, "motion").unwrap_or(true);
         p.list = geom_from(o.get("list"));
-        p.list_open = o.get("list").and_then(|v| v.get("open")).and_then(Value::as_bool).unwrap_or(false);
+        p.list_open = o
+            .get("list")
+            .and_then(|v| v.get("open"))
+            .and_then(Value::as_bool)
+            .unwrap_or(false);
         p.list_folded = o
             .get("list")
             .and_then(|v| v.get("folded"))
             .and_then(Value::as_array)
-            .map(|a| a.iter().filter_map(Value::as_str).map(str::to_string).collect())
+            .map(|a| {
+                a.iter()
+                    .filter_map(Value::as_str)
+                    .map(str::to_string)
+                    .collect()
+            })
             .unwrap_or_default();
-        p.list_tint = o.get("list").and_then(|v| v.get("tint")).and_then(Value::as_str).and_then(glasslet_shell::tint::canonical).unwrap_or("grey").into();
-        p.list_alpha = o.get("list").and_then(|v| v.get("alpha")).and_then(Value::as_f64).map(|a| a.clamp(0.5, 1.0));
+        p.list_tint = o
+            .get("list")
+            .and_then(|v| v.get("tint"))
+            .and_then(Value::as_str)
+            .and_then(glasslet_shell::tint::canonical)
+            .unwrap_or("grey")
+            .into();
+        p.list_alpha = o
+            .get("list")
+            .and_then(|v| v.get("alpha"))
+            .and_then(Value::as_f64)
+            .map(|a| a.clamp(0.5, 1.0));
         let board_of = |v: &Value| BoardPrefs {
             geom: geom_from(Some(v)),
-            alpha: v.get("alpha").and_then(Value::as_f64).map(|a| a.clamp(0.5, 1.0)),
+            alpha: v
+                .get("alpha")
+                .and_then(Value::as_f64)
+                .map(|a| a.clamp(0.5, 1.0)),
             on_top: v.get("onTop").and_then(Value::as_bool).unwrap_or(false),
             open: v.get("open").and_then(Value::as_bool).unwrap_or(false),
         };
@@ -179,7 +208,10 @@ impl Prefs {
         }
         // Before 12-02 there was one board window ("board", its folder).
         if let Some(v) = o.get("board")
-            && let Some(f) = v.get("folder").and_then(Value::as_str).filter(|f| !f.is_empty())
+            && let Some(f) = v
+                .get("folder")
+                .and_then(Value::as_str)
+                .filter(|f| !f.is_empty())
         {
             p.boards.entry(f.to_string()).or_insert_with(|| board_of(v));
         }
@@ -189,12 +221,21 @@ impl Prefs {
                 p.memos.insert(
                     k.clone(),
                     MemoPrefs {
-                        state: WinState::from_name(v.get("state").and_then(Value::as_str).unwrap_or("float")),
+                        state: WinState::from_name(
+                            v.get("state").and_then(Value::as_str).unwrap_or("float"),
+                        ),
                         pos: g.pos,
                         size: g.size,
                         on_top: v.get("onTop").and_then(Value::as_bool).unwrap_or(false),
-                        alpha: v.get("alpha").and_then(Value::as_f64).map(|a| a.clamp(0.5, 1.0)),
-                        monitor: match (v.get("mon").and_then(Value::as_str), v.get("mx").and_then(Value::as_f64), v.get("my").and_then(Value::as_f64)) {
+                        alpha: v
+                            .get("alpha")
+                            .and_then(Value::as_f64)
+                            .map(|a| a.clamp(0.5, 1.0)),
+                        monitor: match (
+                            v.get("mon").and_then(Value::as_str),
+                            v.get("mx").and_then(Value::as_f64),
+                            v.get("my").and_then(Value::as_f64),
+                        ) {
                             (Some(n), Some(x), Some(y)) => Some((n.to_string(), (x, y))),
                             _ => None,
                         },
@@ -202,7 +243,19 @@ impl Prefs {
                 );
             }
         }
-        for k in ["v", "lang", "autostart", "renameWithTitle", "view", "dataDir", "motion", "list", "board", "boards", "memos"] {
+        for k in [
+            "v",
+            "lang",
+            "autostart",
+            "renameWithTitle",
+            "view",
+            "dataDir",
+            "motion",
+            "list",
+            "board",
+            "boards",
+            "memos",
+        ] {
             o.remove(k);
         }
         p.other = o;
@@ -252,7 +305,13 @@ impl Prefs {
             .map(|(k, m)| {
                 let mut e = Map::new();
                 e.insert("state".into(), json!(m.state.name()));
-                geom_into(&mut e, Geometry { pos: m.pos, size: m.size });
+                geom_into(
+                    &mut e,
+                    Geometry {
+                        pos: m.pos,
+                        size: m.size,
+                    },
+                );
                 e.insert("onTop".into(), json!(m.on_top));
                 if let Some(a) = m.alpha {
                     e.insert("alpha".into(), json!((a * 100.0).round() / 100.0));
@@ -283,15 +342,43 @@ mod tests {
 
     #[test]
     fn round_trip() {
-        let mut p = Prefs { lang: "ko".into(), autostart: false, ..Prefs::default() };
-        p.list = Geometry { pos: Some((10, -20)), size: Some((336, 640)) };
+        let mut p = Prefs {
+            lang: "ko".into(),
+            autostart: false,
+            ..Prefs::default()
+        };
+        p.list = Geometry {
+            pos: Some((10, -20)),
+            size: Some((336, 640)),
+        };
         p.list_tint = "forest".into();
         p.list_open = true;
         p.list_alpha = Some(0.8);
-        p.boards.insert("업무".into(), BoardPrefs { geom: Geometry { pos: Some((40, 50)), size: Some((900, 600)) }, alpha: Some(0.7), on_top: true, open: true });
+        p.boards.insert(
+            "업무".into(),
+            BoardPrefs {
+                geom: Geometry {
+                    pos: Some((40, 50)),
+                    size: Some((900, 600)),
+                },
+                alpha: Some(0.7),
+                on_top: true,
+                open: true,
+            },
+        );
         p.boards.insert("집".into(), BoardPrefs::default());
         p.list_folded = vec!["".into(), "업무".into()];
-        p.memos.insert("a.md".into(), MemoPrefs { state: WinState::Hidden, pos: Some((5, 6)), size: Some((240, 180)), on_top: true, monitor: Some(("DP-1".into(), (12.0, 34.0))), alpha: Some(0.65) });
+        p.memos.insert(
+            "a.md".into(),
+            MemoPrefs {
+                state: WinState::Hidden,
+                pos: Some((5, 6)),
+                size: Some((240, 180)),
+                on_top: true,
+                monitor: Some(("DP-1".into(), (12.0, 34.0))),
+                alpha: Some(0.65),
+            },
+        );
         p.memos.insert("b.md".into(), MemoPrefs::default());
         let q = Prefs::parse(&p.to_json());
         assert_eq!(q, p);
@@ -299,18 +386,28 @@ mod tests {
 
     #[test]
     fn one_old_board_window_becomes_its_entry() {
-        let p = Prefs::parse(r#"{"board":{"folder":"업무","x":1,"y":2,"w":800,"h":500,"alpha":0.7,"onTop":true,"open":true}}"#);
+        let p = Prefs::parse(
+            r#"{"board":{"folder":"업무","x":1,"y":2,"w":800,"h":500,"alpha":0.7,"onTop":true,"open":true}}"#,
+        );
         let b = &p.boards["업무"];
-        assert_eq!((b.geom.pos, b.geom.size, b.alpha, b.on_top, b.open), (Some((1, 2)), Some((800, 500)), Some(0.7), true, true));
+        assert_eq!(
+            (b.geom.pos, b.geom.size, b.alpha, b.on_top, b.open),
+            (Some((1, 2)), Some((800, 500)), Some(0.7), true, true)
+        );
         assert!(!p.to_json().contains("\"board\""));
     }
 
     #[test]
     fn old_board_state_is_shown() {
-        let p = Prefs::parse(r#"{"memos":{"업무/a.md":{"state":"board"},"b.md":{"state":"hidden"},"업무/c.md":{"state":"float","x":5,"y":6}}}"#);
+        let p = Prefs::parse(
+            r#"{"memos":{"업무/a.md":{"state":"board"},"b.md":{"state":"hidden"},"업무/c.md":{"state":"float","x":5,"y":6}}}"#,
+        );
         assert_eq!(p.memos["업무/a.md"].state, WinState::Float);
         assert_eq!(p.memos["b.md"].state, WinState::Hidden);
-        assert_eq!((p.memos["업무/c.md"].state, p.memos["업무/c.md"].pos), (WinState::Float, Some((5, 6))));
+        assert_eq!(
+            (p.memos["업무/c.md"].state, p.memos["업무/c.md"].pos),
+            (WinState::Float, Some((5, 6)))
+        );
     }
 
     #[test]
@@ -324,7 +421,13 @@ mod tests {
     #[test]
     fn rename_moves_window() {
         let mut p = Prefs::default();
-        p.memos.insert("a.md".into(), MemoPrefs { on_top: true, ..MemoPrefs::default() });
+        p.memos.insert(
+            "a.md".into(),
+            MemoPrefs {
+                on_top: true,
+                ..MemoPrefs::default()
+            },
+        );
         p.rename("a.md", "b/a.md");
         assert!(p.memos["b/a.md"].on_top && !p.memos.contains_key("a.md"));
     }

@@ -17,9 +17,15 @@ use std::time::Duration;
 use glasslet_shell::paths::{DirLock, write_atomic};
 use serde_json::{Value, json};
 
-use crate::merge::{Doc, DocName, TRASH_DOC, TrashEntry, canon, done_doc, list_doc, parse_name, parse_trash, trash_text};
+use crate::merge::{
+    Doc, DocName, TRASH_DOC, TrashEntry, canon, done_doc, list_doc, parse_name, parse_trash,
+    trash_text,
+};
 use crate::model::{VERSION, ms_of};
-use crate::store::{PURGED_FILE, Roots, Store, WriteError, free_name, is_conflict_name, purged_text, read_purged, safe_name};
+use crate::store::{
+    PURGED_FILE, Roots, Store, WriteError, free_name, is_conflict_name, purged_text, read_purged,
+    safe_name,
+};
 use crate::time::Zone;
 
 /// The data folder as documents (what Drive holds), as read.
@@ -42,7 +48,10 @@ pub struct LocalDocs {
 impl LocalDocs {
     /// Lists in `lists/` (live ones).
     pub fn live_lists(&self) -> usize {
-        self.docs.iter().filter(|(n, d)| matches!(parse_name(n), Some(DocName::List(_))) && d.deleted.is_none()).count()
+        self.docs
+            .iter()
+            .filter(|(n, d)| matches!(parse_name(n), Some(DocName::List(_))) && d.deleted.is_none())
+            .count()
     }
 }
 
@@ -55,7 +64,12 @@ fn hash(text: &str) -> u64 {
 /// Names a reader skips: sync programs' copies and temporary files, our
 /// own `.bad` files and hidden files (§8).
 fn skipped(name: &str) -> bool {
-    name.starts_with('.') || name.ends_with('~') || name.ends_with(".tmp") || name.ends_with(".bad") || is_conflict_name(name) || !name.ends_with(".json")
+    name.starts_with('.')
+        || name.ends_with('~')
+        || name.ends_with(".tmp")
+        || name.ends_with(".bad")
+        || is_conflict_name(name)
+        || !name.ends_with(".json")
 }
 
 fn file_ms(path: &Path) -> Option<i64> {
@@ -78,7 +92,10 @@ fn names(dir: &Path) -> io::Result<Vec<(String, bool)>> {
     let mut out = Vec::new();
     for e in rd {
         let e = e?;
-        out.push((e.file_name().to_string_lossy().into_owned(), e.file_type()?.is_dir()));
+        out.push((
+            e.file_name().to_string_lossy().into_owned(),
+            e.file_type()?.is_dir(),
+        ));
     }
     out.sort();
     Ok(out)
@@ -99,7 +116,13 @@ pub fn read_local(roots: &Roots) -> io::Result<LocalDocs> {
         let path = roots.lists().join(&name);
         match read(&path, &mut l.files) {
             Ok(text) => {
-                l.docs.insert(doc, Doc { text, deleted: None });
+                l.docs.insert(
+                    doc,
+                    Doc {
+                        text,
+                        deleted: None,
+                    },
+                );
             }
             Err(e) => return Err(io::Error::new(e.kind(), format!("{}: {e}", path.display()))),
         }
@@ -113,19 +136,32 @@ pub fn read_local(roots: &Roots) -> io::Result<LocalDocs> {
             if !name.starts_with("list-") || is_conflict_name(&name) {
                 continue;
             }
-            let meta: Value = read(&path.join("deleted.json"), &mut l.files).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or(Value::Null);
-            let id = meta.get("id").and_then(Value::as_str).map(str::to_string).unwrap_or_else(|| name["list-".len()..].to_string());
+            let meta: Value = read(&path.join("deleted.json"), &mut l.files)
+                .ok()
+                .and_then(|t| serde_json::from_str(&t).ok())
+                .unwrap_or(Value::Null);
+            let id = meta
+                .get("id")
+                .and_then(Value::as_str)
+                .map(str::to_string)
+                .unwrap_or_else(|| name["list-".len()..].to_string());
             if parse_name(&list_doc(&id)).is_none() || !path.join(format!("{id}.json")).exists() {
-                l.problems.push(format!("{}: not a deleted list", path.display()));
+                l.problems
+                    .push(format!("{}: not a deleted list", path.display()));
                 continue;
             }
             // No readable `deleted_at` (a sync program has not brought
             // `deleted.json` yet, or it broke): the folder's time (made at
             // the delete; a renamed list file keeps its old time), never a
             // made-up 1970 one (old enough for every PC to drop it).
-            let at = meta.get("deleted_at").and_then(Value::as_str).and_then(|s| ms_of(Some(s))).or_else(|| file_ms(&path).max(file_ms(&path.join(format!("{id}.json")))));
+            let at = meta
+                .get("deleted_at")
+                .and_then(Value::as_str)
+                .and_then(|s| ms_of(Some(s)))
+                .or_else(|| file_ms(&path).max(file_ms(&path.join(format!("{id}.json")))));
             let Some(at) = at else {
-                l.problems.push(format!("{}: no time of deletion", path.display()));
+                l.problems
+                    .push(format!("{}: no time of deletion", path.display()));
                 continue;
             };
             // The same list deleted twice: the newest.
@@ -154,7 +190,11 @@ pub fn read_local(roots: &Roots) -> io::Result<LocalDocs> {
                 continue;
             }
         };
-        match serde_json::from_str::<Value>(&text).ok().as_ref().and_then(TrashEntry::from_json) {
+        match serde_json::from_str::<Value>(&text)
+            .ok()
+            .as_ref()
+            .and_then(TrashEntry::from_json)
+        {
             // Another name: a sync program's copy, not ours.
             Some(e) if name.strip_suffix(".json") != Some(safe_name(&e.task.id).as_str()) => {}
             Some(e) if !crate::merge::valid_task_id(&e.task.id) => {}
@@ -162,7 +202,8 @@ pub fn read_local(roots: &Roots) -> io::Result<LocalDocs> {
                 items.insert(e.task.id.clone(), e);
             }
             None => {
-                l.problems.push(format!("{}: not a trash item", path.display()));
+                l.problems
+                    .push(format!("{}: not a trash item", path.display()));
                 l.trash_unreadable = true;
             }
         }
@@ -174,7 +215,13 @@ pub fn read_local(roots: &Roots) -> io::Result<LocalDocs> {
         let lp = dir.join(format!("{id}.json"));
         match read(&lp, &mut l.files) {
             Ok(text) => {
-                l.docs.insert(list_doc(&id), Doc { text, deleted: Some(at) });
+                l.docs.insert(
+                    list_doc(&id),
+                    Doc {
+                        text,
+                        deleted: Some(at),
+                    },
+                );
             }
             Err(e) => {
                 l.problems.push(format!("{}: {e}", lp.display()));
@@ -185,12 +232,24 @@ pub fn read_local(roots: &Roots) -> io::Result<LocalDocs> {
         if dp.exists()
             && let Ok(text) = read(&dp, &mut l.files)
         {
-            l.docs.insert(done_doc(&id), Doc { text, deleted: Some(at) });
+            l.docs.insert(
+                done_doc(&id),
+                Doc {
+                    text,
+                    deleted: Some(at),
+                },
+            );
         }
         l.list_dirs.insert(id, dir);
     }
     let purged = read_purged(roots);
-    l.docs.insert(TRASH_DOC.into(), Doc { text: trash_text(&items, &purged), deleted: None });
+    l.docs.insert(
+        TRASH_DOC.into(),
+        Doc {
+            text: trash_text(&items, &purged),
+            deleted: None,
+        },
+    );
     Ok(l)
 }
 
@@ -226,7 +285,12 @@ impl Store {
     /// in the same lock. Returns the folder as read again in that lock (what
     /// to upload). `WriteError::Changed` when the files are not what
     /// [`Apply::before`] read (an app saved meanwhile: merge again).
-    pub fn apply_sync(roots: &Roots, wait: Duration, a: &Apply, backup: &mut dyn FnMut(&Path, &str) -> io::Result<()>) -> Result<LocalDocs, WriteError> {
+    pub fn apply_sync(
+        roots: &Roots,
+        wait: Duration,
+        a: &Apply,
+        backup: &mut dyn FnMut(&Path, &str) -> io::Result<()>,
+    ) -> Result<LocalDocs, WriteError> {
         let _l = DirLock::try_acquire_for(&roots.state, wait)?.ok_or(WriteError::Busy)?;
         let now_docs = read_local(roots)?;
         if now_docs.files != a.before.files {
@@ -246,13 +310,17 @@ impl Store {
                         if old == *text {
                             continue;
                         }
-                        backup(p, &old).map_err(|e| WriteError::Io(format!("backup of {}: {e}", p.display())))?;
+                        backup(p, &old).map_err(|e| {
+                            WriteError::Io(format!("backup of {}: {e}", p.display()))
+                        })?;
                     }
                     write_atomic(p, text)?;
                 }
                 Op::Remove(p) => {
                     if let Ok(old) = fs::read_to_string(p) {
-                        backup(p, &old).map_err(|e| WriteError::Io(format!("backup of {}: {e}", p.display())))?;
+                        backup(p, &old).map_err(|e| {
+                            WriteError::Io(format!("backup of {}: {e}", p.display()))
+                        })?;
                     }
                     match fs::remove_file(p) {
                         Ok(()) => {}
@@ -264,7 +332,9 @@ impl Store {
                     for (name, _) in names(d)? {
                         let p = d.join(name);
                         if let Ok(old) = fs::read_to_string(&p) {
-                            backup(&p, &old).map_err(|e| WriteError::Io(format!("backup of {}: {e}", p.display())))?;
+                            backup(&p, &old).map_err(|e| {
+                                WriteError::Io(format!("backup of {}: {e}", p.display()))
+                            })?;
                         }
                     }
                     fs::remove_dir_all(d)?;
@@ -284,7 +354,14 @@ fn same(name: &str, a: &str, b: &str) -> bool {
 fn ids_of(name: &str, text: &str) -> BTreeSet<String> {
     let v: Value = serde_json::from_str(text).unwrap_or(Value::Null);
     let _ = name;
-    v.get("items").and_then(Value::as_array).map(|a| a.iter().filter_map(|t| t.get("id")?.as_str().map(str::to_string)).collect()).unwrap_or_default()
+    v.get("items")
+        .and_then(Value::as_array)
+        .map(|a| {
+            a.iter()
+                .filter_map(|t| t.get("id")?.as_str().map(str::to_string))
+                .collect()
+        })
+        .unwrap_or_default()
 }
 
 /// The file changes, in order: new trash files, deleted lists' folders,
@@ -308,19 +385,35 @@ fn plan(roots: &Roots, a: &Apply) -> Result<Vec<Op>, WriteError> {
         }
     }
     // Lists deleted for good (a purge record): a live one may go too.
-    let purged_lists: BTreeSet<String> = after.get(TRASH_DOC).and_then(|d| parse_trash(&d.text).ok()).map(|(_, p)| p.into_keys().filter_map(|k| k.strip_prefix("list:").map(str::to_string)).collect()).unwrap_or_default();
+    let purged_lists: BTreeSet<String> = after
+        .get(TRASH_DOC)
+        .and_then(|d| parse_trash(&d.text).ok())
+        .map(|(_, p)| {
+            p.into_keys()
+                .filter_map(|k| k.strip_prefix("list:").map(str::to_string))
+                .collect()
+        })
+        .unwrap_or_default();
     for lid in lids.difference(a.frozen) {
         let (ln, dn) = (list_doc(lid), done_doc(lid));
         let (bl, bd) = (before.get(&ln), before.get(&dn));
         let (al, ad) = (after.get(&ln), after.get(&dn));
         let was_live = bl.is_some_and(|d| d.deleted.is_none());
         let old_dir = a.before.list_dirs.get(lid);
-        let older = a.before.old_list_dirs.get(lid).into_iter().flatten().cloned();
+        let older = a
+            .before
+            .old_list_dirs
+            .get(lid)
+            .into_iter()
+            .flatten()
+            .cloned();
         match al {
             None => {
                 if was_live {
                     if !purged_lists.contains(lid) {
-                        return Err(WriteError::Usage(format!("the merge dropped the live list {lid}")));
+                        return Err(WriteError::Usage(format!(
+                            "the merge dropped the live list {lid}"
+                        )));
                     }
                     removes.push(Op::Remove(roots.list_file(lid)));
                     if roots.done_file(lid).exists() {
@@ -335,9 +428,14 @@ fn plan(roots: &Roots, a: &Apply) -> Result<Vec<Op>, WriteError> {
             Some(al) if al.deleted.is_none() => {
                 let same_list = was_live && bl.is_some_and(|b| same(&ln, &b.text, &al.text));
                 if !same_list {
-                    let gains = !ids_of(&ln, &al.text).is_subset(&bl.map(|b| ids_of(&ln, &b.text)).unwrap_or_default());
+                    let gains = !ids_of(&ln, &al.text)
+                        .is_subset(&bl.map(|b| ids_of(&ln, &b.text)).unwrap_or_default());
                     let op = Op::Write(roots.list_file(lid), al.text.clone());
-                    if gains { gain_put.push(op) } else { list_put.push(op) }
+                    if gains {
+                        gain_put.push(op)
+                    } else {
+                        list_put.push(op)
+                    }
                 }
                 if let Some(ad) = ad {
                     let same_done = was_live && bd.is_some_and(|b| same(&dn, &b.text, &ad.text));
@@ -356,7 +454,11 @@ fn plan(roots: &Roots, a: &Apply) -> Result<Vec<Op>, WriteError> {
                     Some(d) => d.clone(),
                     None => free_name(&roots.trash(), &roots.trash().join(format!("list-{lid}"))),
                 };
-                let meta = serde_json::to_string_pretty(&json!({"v": VERSION, "id": lid, "deleted_at": zone.rfc3339(at)})).unwrap_or_default() + "\n";
+                let meta = serde_json::to_string_pretty(
+                    &json!({"v": VERSION, "id": lid, "deleted_at": zone.rfc3339(at)}),
+                )
+                .unwrap_or_default()
+                    + "\n";
                 // A later deletion elsewhere moves the time (else this PC
                 // sends its older time back up, and again).
                 if old_dir.is_none() || bl.and_then(|b| b.deleted) != Some(at) {
@@ -368,7 +470,10 @@ fn plan(roots: &Roots, a: &Apply) -> Result<Vec<Op>, WriteError> {
                 if let Some(ad) = ad
                     && !(old_dir.is_some() && bd.is_some_and(|b| same(&dn, &b.text, &ad.text)))
                 {
-                    dirs_put.push(Op::Write(dir.join(format!("{lid}.done.json")), ad.text.clone()));
+                    dirs_put.push(Op::Write(
+                        dir.join(format!("{lid}.done.json")),
+                        ad.text.clone(),
+                    ));
                 }
                 if was_live {
                     removes.push(Op::Remove(roots.list_file(lid)));
@@ -380,7 +485,10 @@ fn plan(roots: &Roots, a: &Apply) -> Result<Vec<Op>, WriteError> {
         }
     }
     // Trash items and purge records.
-    let parse = |d: Option<&Doc>| d.and_then(|d| parse_trash(&d.text).ok()).unwrap_or_default();
+    let parse = |d: Option<&Doc>| {
+        d.and_then(|d| parse_trash(&d.text).ok())
+            .unwrap_or_default()
+    };
     let (bi, bp) = parse(before.get(TRASH_DOC));
     let (ai, ap) = match after.get(TRASH_DOC) {
         Some(d) => parse_trash(&d.text).map_err(WriteError::Usage)?,
@@ -388,13 +496,18 @@ fn plan(roots: &Roots, a: &Apply) -> Result<Vec<Op>, WriteError> {
     };
     for (id, e) in &ai {
         if bi.get(id) != Some(e) {
-            trash_put.push(Op::Write(roots.trash().join(format!("{}.json", safe_name(id))), e.file_text()));
+            trash_put.push(Op::Write(
+                roots.trash().join(format!("{}.json", safe_name(id))),
+                e.file_text(),
+            ));
         }
     }
     let mut trash_rm = Vec::new();
     for id in bi.keys() {
         if !ai.contains_key(id) {
-            trash_rm.push(Op::Remove(roots.trash().join(format!("{}.json", safe_name(id)))));
+            trash_rm.push(Op::Remove(
+                roots.trash().join(format!("{}.json", safe_name(id))),
+            ));
         }
     }
     let mut ops = trash_put;

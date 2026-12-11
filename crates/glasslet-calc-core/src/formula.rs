@@ -97,7 +97,9 @@ fn lex(src: &str) -> R<Vec<Tok>> {
         let c = cs[i];
         if c.is_whitespace() {
             i += 1;
-        } else if c.is_ascii_digit() || (c == '.' && cs.get(i + 1).is_some_and(char::is_ascii_digit)) {
+        } else if c.is_ascii_digit()
+            || (c == '.' && cs.get(i + 1).is_some_and(char::is_ascii_digit))
+        {
             let start = i;
             while i < cs.len() && (cs[i].is_ascii_digit() || cs[i] == '.') {
                 i += 1;
@@ -119,7 +121,9 @@ fn lex(src: &str) -> R<Vec<Tok>> {
             if text.matches('.').count() > 1 {
                 return Err(FormulaError::Syntax);
             }
-            out.push(Tok::Num(BigDecimal::from_str(&text).map_err(|_| FormulaError::Syntax)?));
+            out.push(Tok::Num(
+                BigDecimal::from_str(&text).map_err(|_| FormulaError::Syntax)?,
+            ));
         } else if c.is_alphabetic() || c == '_' {
             let start = i;
             while i < cs.len() && (cs[i].is_alphanumeric() || cs[i] == '_') {
@@ -194,7 +198,10 @@ impl Parser<'_> {
 
     /// Whether the next token can start an operand (for implicit `×`).
     fn starts_operand(&self) -> bool {
-        matches!(self.peek(), Some(Tok::Ident(_) | Tok::Num(_) | Tok::Op('(' | '@' | '$')))
+        matches!(
+            self.peek(),
+            Some(Tok::Ident(_) | Tok::Num(_) | Tok::Op('(' | '@' | '$'))
+        )
     }
 
     fn term(&mut self) -> R<BigDecimal> {
@@ -220,7 +227,10 @@ impl Parser<'_> {
     }
 
     fn next_is_operand(&self, ahead: usize) -> bool {
-        matches!(self.toks.get(self.pos + ahead), Some(Tok::Ident(_) | Tok::Num(_) | Tok::Op('(' | '@' | '$' | '-' | '+')))
+        matches!(
+            self.toks.get(self.pos + ahead),
+            Some(Tok::Ident(_) | Tok::Num(_) | Tok::Op('(' | '@' | '$' | '-' | '+'))
+        )
     }
 
     fn unary(&mut self) -> R<BigDecimal> {
@@ -266,7 +276,11 @@ impl Parser<'_> {
     }
 
     fn primary(&mut self) -> R<BigDecimal> {
-        let tok = self.toks.get(self.pos).cloned().ok_or(FormulaError::Syntax)?;
+        let tok = self
+            .toks
+            .get(self.pos)
+            .cloned()
+            .ok_or(FormulaError::Syntax)?;
         self.pos += 1;
         match tok {
             Tok::Num(n) => Ok(n),
@@ -279,7 +293,11 @@ impl Parser<'_> {
             }
             Tok::Op(')') => Err(FormulaError::Paren),
             Tok::Op('@') => Ok(self.scope.current.clone()),
-            Tok::Op('$') => self.scope.memory.cloned().ok_or(FormulaError::Calc(CalcError::NoMemory)),
+            Tok::Op('$') => self
+                .scope
+                .memory
+                .cloned()
+                .ok_or(FormulaError::Calc(CalcError::NoMemory)),
             Tok::Op(_) => Err(FormulaError::Syntax),
             Tok::Ident(name) => {
                 if self.eat('(') {
@@ -291,7 +309,11 @@ impl Parser<'_> {
                                 break;
                             }
                             if !self.eat(',') {
-                                return Err(if self.peek().is_none() { FormulaError::Paren } else { FormulaError::Syntax });
+                                return Err(if self.peek().is_none() {
+                                    FormulaError::Paren
+                                } else {
+                                    FormulaError::Syntax
+                                });
                             }
                         }
                     }
@@ -315,7 +337,11 @@ fn constant(name: &str) -> R<BigDecimal> {
 }
 
 fn int_arg(n: &BigDecimal) -> R<BigDecimal> {
-    if n.is_integer() { Ok(n.abs()) } else { Err(CalcError::Undefined.into()) }
+    if n.is_integer() {
+        Ok(n.abs())
+    } else {
+        Err(CalcError::Undefined.into())
+    }
 }
 
 fn gcd(a: BigDecimal, b: BigDecimal) -> BigDecimal {
@@ -350,7 +376,12 @@ fn call(name: &str, a: &[BigDecimal]) -> R<BigDecimal> {
         "ceil" => x.with_scale_round(0, RoundingMode::Ceiling),
         "floor" => math::floor(x),
         "round" => {
-            let places = a.get(1).map(int_arg).transpose()?.and_then(|p| p.to_string().parse::<i64>().ok()).unwrap_or(0);
+            let places = a
+                .get(1)
+                .map(int_arg)
+                .transpose()?
+                .and_then(|p| p.to_string().parse::<i64>().ok())
+                .unwrap_or(0);
             x.with_scale_round(places, RoundingMode::HalfUp)
         }
         "exp" => math::exp(x)?,
@@ -415,10 +446,18 @@ pub fn evaluate(src: &str, scope: &Scope) -> R<BigDecimal> {
     if depth != 0 {
         return Err(FormulaError::Paren);
     }
-    let mut p = Parser { toks, pos: 0, scope };
+    let mut p = Parser {
+        toks,
+        pos: 0,
+        scope,
+    };
     let v = p.expr()?;
     if p.pos != p.toks.len() {
-        return Err(if p.peek() == Some(&Tok::Op(')')) { FormulaError::Paren } else { FormulaError::Syntax });
+        return Err(if p.peek() == Some(&Tok::Op(')')) {
+            FormulaError::Paren
+        } else {
+            FormulaError::Syntax
+        });
     }
     w(v)
 }
@@ -439,7 +478,8 @@ pub fn can_append(expr: &str, s: &str) -> bool {
     let is_close = s == ")";
     let is_decimal = s == ".";
     let is_placeholder = s == "@" || s == "$";
-    let is_constant = (first.is_ascii_alphabetic() || first == '@' || first == '$') && !s.ends_with('(');
+    let is_constant =
+        (first.is_ascii_alphabetic() || first == '@' || first == '$') && !s.ends_with('(');
     let Some(last) = expr.chars().last() else {
         return !is_close && !is_decimal;
     };
@@ -458,7 +498,11 @@ pub fn can_append(expr: &str, s: &str) -> bool {
             return true;
         }
         if is_decimal {
-            let token: String = expr.chars().rev().take_while(|c| c.is_ascii_digit() || *c == '.').collect();
+            let token: String = expr
+                .chars()
+                .rev()
+                .take_while(|c| c.is_ascii_digit() || *c == '.')
+                .collect();
             return !token.contains('.');
         }
         return is_operator || (is_close && depth > 0);
@@ -525,7 +569,13 @@ pub fn wrap_last(expr: &mut String, f: impl Fn(&str) -> String) {
 
 /// The value a placeholder stands for, as written into a record.
 pub fn resolve(expr: &str, scope: &Scope) -> String {
-    let plain = |n: &BigDecimal| if n.is_zero() { "0".to_string() } else { n.normalized().to_plain_string() };
+    let plain = |n: &BigDecimal| {
+        if n.is_zero() {
+            "0".to_string()
+        } else {
+            n.normalized().to_plain_string()
+        }
+    };
     let mut out = expr.replace('@', &plain(scope.current));
     if let Some(m) = scope.memory {
         out = out.replace('$', &plain(m));
@@ -540,13 +590,31 @@ mod tests {
     fn ev(s: &str) -> String {
         let cur = BigDecimal::from(5);
         let mem = BigDecimal::from(7);
-        let r = evaluate(s, &Scope { current: &cur, memory: Some(&mem) }).unwrap();
-        crate::format::NumberFormat { use_grouping: false, ..Default::default() }.number(&r.to_string())
+        let r = evaluate(
+            s,
+            &Scope {
+                current: &cur,
+                memory: Some(&mem),
+            },
+        )
+        .unwrap();
+        crate::format::NumberFormat {
+            use_grouping: false,
+            ..Default::default()
+        }
+        .number(&r.to_string())
     }
 
     fn err(s: &str) -> FormulaError {
         let cur = BigDecimal::from(1);
-        evaluate(s, &Scope { current: &cur, memory: None }).unwrap_err()
+        evaluate(
+            s,
+            &Scope {
+                current: &cur,
+                memory: None,
+            },
+        )
+        .unwrap_err()
     }
 
     #[test]
@@ -692,8 +760,13 @@ impl Input {
             return Ok(());
         }
         let current = calc.current_value().unwrap_or_default();
-        let memory = calc.memory().map(|m| BigDecimal::from_str(&m).unwrap_or_default());
-        let scope = Scope { current: &current, memory: memory.as_ref() };
+        let memory = calc
+            .memory()
+            .map(|m| BigDecimal::from_str(&m).unwrap_or_default());
+        let scope = Scope {
+            current: &current,
+            memory: memory.as_ref(),
+        };
         let value = evaluate(&expr, &scope)?;
         let resolved = resolve(&expr, &scope);
         calc.formula_result(&resolved, value);
@@ -710,8 +783,17 @@ impl Input {
             return None;
         }
         let current = calc.current_value().unwrap_or_default();
-        let memory = calc.memory().map(|m| BigDecimal::from_str(&m).unwrap_or_default());
-        evaluate(expr, &Scope { current: &current, memory: memory.as_ref() }).err()
+        let memory = calc
+            .memory()
+            .map(|m| BigDecimal::from_str(&m).unwrap_or_default());
+        evaluate(
+            expr,
+            &Scope {
+                current: &current,
+                memory: memory.as_ref(),
+            },
+        )
+        .err()
     }
 
     fn history(calc: &crate::Calculator) -> Vec<String> {

@@ -10,7 +10,10 @@ use std::sync::{Arc, Mutex};
 
 enum Mail {
     /// The check's answer; `manual` when the person asked.
-    Checked { manual: bool, result: Result<Option<Release>, String> },
+    Checked {
+        manual: bool,
+        result: Result<Option<Release>, String>,
+    },
     Downloaded(Result<std::path::PathBuf, String>),
     Installed(Result<(), String>),
 }
@@ -42,14 +45,23 @@ fn post(mail: &Arc<Mutex<Vec<Mail>>>, m: Mail) {
 pub fn beat(app: &Shared) {
     let mail: Vec<Mail> = {
         let a = app.borrow();
-        a.upd.mail.lock().map(|mut v| std::mem::take(&mut *v)).unwrap_or_default()
+        a.upd
+            .mail
+            .lock()
+            .map(|mut v| std::mem::take(&mut *v))
+            .unwrap_or_default()
     };
     for m in mail {
         receive(app, m);
     }
     let (on, busy, state, now) = {
         let a = app.borrow();
-        (a.settings.update_check, a.upd.busy, a.paths.state.clone(), a.steady())
+        (
+            a.settings.update_check,
+            a.upd.busy,
+            a.paths.state.clone(),
+            a.steady(),
+        )
     };
     if !on || busy || !up::may_check() {
         return;
@@ -72,7 +84,11 @@ pub fn beat(app: &Shared) {
 /// there is nothing new).
 pub fn check(app: &Shared, manual: bool) {
     if manual && !up::may_check() {
-        app.borrow_mut().toast(t("Updates are not checked in a test run or a development build"), 0, "");
+        app.borrow_mut().toast(
+            t("Updates are not checked in a test run or a development build"),
+            0,
+            "",
+        );
         return;
     }
     let mut a = app.borrow_mut();
@@ -108,8 +124,15 @@ fn receive(app: &Shared, m: Mail) {
                 // The daily check leaves a version the person said no to.
                 Ok(Some(r)) if !manual && skipped.as_deref() == Some(r.version.as_str()) => {}
                 Ok(Some(r)) => offer(app, r),
-                Ok(None) if manual => app.borrow_mut().toast(&tf("Glasslet {} is the newest", &[up::current()]), 0, ""),
-                Err(e) if manual => app.borrow_mut().toast(&tf("Could not look for updates: {}", &[&e]), 1, ""),
+                Ok(None) if manual => app.borrow_mut().toast(
+                    &tf("Glasslet {} is the newest", &[up::current()]),
+                    0,
+                    "",
+                ),
+                Err(e) if manual => {
+                    app.borrow_mut()
+                        .toast(&tf("Could not look for updates: {}", &[&e]), 1, "")
+                }
                 _ => {}
             }
         }
@@ -120,7 +143,8 @@ fn receive(app: &Shared, m: Mail) {
             a.toast(&tf("The update failed: {}", &[&e]), 1, "");
         }
         Mail::Installed(Ok(())) => {
-            app.borrow_mut().toast(t("Glasslet is updated. Clock starts again."), 0, "");
+            app.borrow_mut()
+                .toast(t("Glasslet is updated. Clock starts again."), 0, "");
             restart(app);
         }
     }
@@ -137,16 +161,23 @@ fn offer(app: &Shared, r: Release) {
     if format == Format::Msi {
         text.push_str(t("Install it now? Calc and Memo close and open again."));
     } else if format.installs() {
-        text.push_str(t("Install it now? Clock starts again; open Calc and Memo again to use the new version."));
+        text.push_str(t(
+            "Install it now? Clock starts again; open Calc and Memo again to use the new version.",
+        ));
     } else if let Some(cmd) = up::manual_command(format, &file) {
-        text.push_str(&tf("Download {} from the release page, then run: {}", &[&file, &cmd]));
+        text.push_str(&tf(
+            "Download {} from the release page, then run: {}",
+            &[&file, &cmd],
+        ));
         text.push_str("\n\n");
         text.push_str(t("Open the release page?"));
     } else {
         text.push_str(t("Open the release page?"));
     }
     text.push('\n');
-    text.push_str(t("No: this version is not offered again (Settings can still look)."));
+    text.push_str(t(
+        "No: this version is not offered again (Settings can still look).",
+    ));
     show(app, None);
     let mut a = app.borrow_mut();
     a.confirm = "update".into();
@@ -160,13 +191,17 @@ fn offer(app: &Shared, r: Release) {
 
 /// No in the dialog: not this version again (the settings button still finds it).
 pub fn decline(app: &Shared) {
-    let Some(r) = app.borrow_mut().upd.offer.take() else { return };
+    let Some(r) = app.borrow_mut().upd.offer.take() else {
+        return;
+    };
     up::skip(&app.borrow().paths.state, &r.version);
 }
 
 /// Yes in the dialog.
 pub fn accept(app: &Shared) {
-    let Some(r) = app.borrow_mut().upd.offer.take() else { return };
+    let Some(r) = app.borrow_mut().upd.offer.take() else {
+        return;
+    };
     let format = up::format();
     if !format.installs() || !up::allowed() {
         // A test run opens nothing on the person's desktop.
@@ -212,9 +247,17 @@ fn restart(app: &Shared) {
     {
         let exe = std::env::current_exe().ok();
         // The path stays; the package replaced the file behind it.
-        let exe = exe.map(|e| e.to_string_lossy().trim_end_matches(" (deleted)").to_string());
+        let exe = exe.map(|e| {
+            e.to_string_lossy()
+                .trim_end_matches(" (deleted)")
+                .to_string()
+        });
         if let Some(exe) = exe {
-            let _ = std::process::Command::new("sh").arg("-c").arg("sleep 2; exec \"$0\" --background").arg(exe).spawn();
+            let _ = std::process::Command::new("sh")
+                .arg("-c")
+                .arg("sleep 2; exec \"$0\" --background")
+                .arg(exe)
+                .spawn();
         }
     }
     quit(app);

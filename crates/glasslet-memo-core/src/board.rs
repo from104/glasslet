@@ -34,12 +34,26 @@ pub struct Card {
 
 impl Card {
     pub fn new(x: f64, y: f64, tint: &str) -> Self {
-        Card { x, y, w: CARD_W, h: CARD_H, z: 0, tint: tint.into(), view: "source".into(), other: Map::new() }
+        Card {
+            x,
+            y,
+            w: CARD_W,
+            h: CARD_H,
+            z: 0,
+            tint: tint.into(),
+            view: "source".into(),
+            other: Map::new(),
+        }
     }
 
     fn from_json(v: &Value) -> Option<Self> {
         let o = v.as_object()?;
-        let num = |k: &str, d: f64| o.get(k).and_then(Value::as_f64).filter(|n| n.is_finite()).unwrap_or(d);
+        let num = |k: &str, d: f64| {
+            o.get(k)
+                .and_then(Value::as_f64)
+                .filter(|n| n.is_finite())
+                .unwrap_or(d)
+        };
         let text = |k: &str, d: &str| o.get(k).and_then(Value::as_str).unwrap_or(d).to_string();
         let mut other = o.clone();
         for k in ["x", "y", "w", "h", "z", "tint", "view"] {
@@ -84,7 +98,13 @@ pub struct Board {
 
 impl Default for Board {
     fn default() -> Self {
-        Board { bg: DEFAULT_BG.into(), zoom: 1.0, pan: (0.0, 0.0), cards: BTreeMap::new(), other: Map::new() }
+        Board {
+            bg: DEFAULT_BG.into(),
+            zoom: 1.0,
+            pan: (0.0, 0.0),
+            cards: BTreeMap::new(),
+            other: Map::new(),
+        }
     }
 }
 
@@ -92,12 +112,18 @@ impl Board {
     /// Read `board.json` text; anything broken gives an empty board rather
     /// than an error (the md files are what matters).
     pub fn parse(text: &str) -> Self {
-        let Ok(Value::Object(mut o)) = serde_json::from_str::<Value>(text) else { return Board::default() };
+        let Ok(Value::Object(mut o)) = serde_json::from_str::<Value>(text) else {
+            return Board::default();
+        };
         let mut b = Board::default();
         if let Some(s) = o.get("bg").and_then(Value::as_str) {
             b.bg = s.into();
         }
-        if let Some(z) = o.get("zoom").and_then(Value::as_f64).filter(|z| z.is_finite() && *z > 0.0) {
+        if let Some(z) = o
+            .get("zoom")
+            .and_then(Value::as_f64)
+            .filter(|z| z.is_finite() && *z > 0.0)
+        {
             b.zoom = z.clamp(0.25, 3.0);
         }
         if let Some([x, y]) = o.get("pan").and_then(Value::as_array).map(Vec::as_slice) {
@@ -122,8 +148,15 @@ impl Board {
         o.insert("v".into(), json!(VERSION));
         o.insert("bg".into(), json!(self.bg));
         o.insert("zoom".into(), json!((self.zoom * 100.0).round() / 100.0));
-        o.insert("pan".into(), json!([self.pan.0.round(), self.pan.1.round()]));
-        let cards: Map<String, Value> = self.cards.iter().map(|(k, c)| (k.clone(), c.to_json())).collect();
+        o.insert(
+            "pan".into(),
+            json!([self.pan.0.round(), self.pan.1.round()]),
+        );
+        let cards: Map<String, Value> = self
+            .cards
+            .iter()
+            .map(|(k, c)| (k.clone(), c.to_json()))
+            .collect();
         o.insert("cards".into(), Value::Object(cards));
         serde_json::to_string_pretty(&Value::Object(o)).unwrap_or_default() + "\n"
     }
@@ -146,11 +179,13 @@ impl Board {
     pub fn free_spot(&self, cols: usize) -> (f64, f64) {
         let cols = cols.max(1);
         for i in 0.. {
-            let (cx, cy) = ((i % cols) as f64 * (CARD_W + GAP) + GAP, (i / cols) as f64 * (CARD_H + GAP) + GAP);
-            let hit = self
-                .cards
-                .values()
-                .any(|c| cx < c.x + c.w && cx + CARD_W > c.x && cy < c.y + c.h && cy + CARD_H > c.y);
+            let (cx, cy) = (
+                (i % cols) as f64 * (CARD_W + GAP) + GAP,
+                (i / cols) as f64 * (CARD_H + GAP) + GAP,
+            );
+            let hit = self.cards.values().any(|c| {
+                cx < c.x + c.w && cx + CARD_W > c.x && cy < c.y + c.h && cy + CARD_H > c.y
+            });
             if !hit {
                 return (cx, cy);
             }
@@ -190,7 +225,10 @@ mod tests {
         assert_eq!(b.zoom, 1.5);
         assert_eq!(b.pan, (10.0, 20.0));
         let c = &b.cards["회의 메모.md"];
-        assert_eq!((c.x, c.y, c.z, c.tint.as_str(), c.view.as_str()), (120.0, 80.0, 3, "ocean", "render"));
+        assert_eq!(
+            (c.x, c.y, c.z, c.tint.as_str(), c.view.as_str()),
+            (120.0, 80.0, 3, "ocean", "render")
+        );
         let again = Board::parse(&b.to_json());
         assert_eq!(again, b);
         assert!(b.to_json().contains("\"later\": true"));

@@ -73,10 +73,19 @@ impl Item {
         let actions = o
             .get("actions")
             .and_then(Value::as_array)
-            .map(|a| a.iter().filter_map(Value::as_str).map(str::to_string).collect())
+            .map(|a| {
+                a.iter()
+                    .filter_map(Value::as_str)
+                    .map(str::to_string)
+                    .collect()
+            })
             .unwrap_or_default();
         let known = ["v", "id", "at", "title", "note", "open", "actions", "rrule"];
-        let extra = o.iter().filter(|(k, _)| !known.contains(&k.as_str())).map(|(k, v)| (k.clone(), v.clone())).collect();
+        let extra = o
+            .iter()
+            .filter(|(k, _)| !known.contains(&k.as_str()))
+            .map(|(k, v)| (k.clone(), v.clone()))
+            .collect();
         Some(Item {
             id,
             at: s("at"),
@@ -84,7 +93,11 @@ impl Item {
             note: s("note"),
             open,
             actions,
-            rrule: o.get("rrule").and_then(Value::as_str).filter(|r| !r.is_empty()).map(str::to_string),
+            rrule: o
+                .get("rrule")
+                .and_then(Value::as_str)
+                .filter(|r| !r.is_empty())
+                .map(str::to_string),
             extra,
         })
     }
@@ -117,7 +130,11 @@ impl Item {
 pub fn parse(text: &str) -> Result<Vec<Item>, String> {
     let v: Value = serde_json::from_str(text).map_err(|e| e.to_string())?;
     let items = match &v {
-        Value::Object(o) => o.get("items").and_then(Value::as_array).cloned().unwrap_or_default(),
+        Value::Object(o) => o
+            .get("items")
+            .and_then(Value::as_array)
+            .cloned()
+            .unwrap_or_default(),
         Value::Array(a) => a.clone(),
         _ => return Err("not a reminders file".into()),
     };
@@ -202,7 +219,11 @@ pub fn valid_open(o: &Open) -> bool {
 
 /// The program of a Suite app: next to this one first, else on the PATH.
 pub fn app_exe(app: &str) -> PathBuf {
-    let name = if cfg!(windows) { format!("glasslet-{app}.exe") } else { format!("glasslet-{app}") };
+    let name = if cfg!(windows) {
+        format!("glasslet-{app}.exe")
+    } else {
+        format!("glasslet-{app}")
+    };
     std::env::current_exe()
         .ok()
         .and_then(|e| e.parent().map(|d| d.join(&name)))
@@ -217,7 +238,9 @@ pub fn app_exe(app: &str) -> PathBuf {
 pub fn app_command(app: &str) -> std::process::Command {
     use std::process::Stdio;
     let mut cmd = std::process::Command::new(app_exe(app));
-    cmd.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
+    cmd.stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
     cmd
 }
 
@@ -228,7 +251,10 @@ pub fn open(o: &Open) -> bool {
     if !valid_open(o) {
         return false;
     }
-    app_command(&o.app).args(["--open", "--", &o.id]).spawn().is_ok()
+    app_command(&o.app)
+        .args(["--open", "--", &o.id])
+        .spawn()
+        .is_ok()
 }
 
 // ---------------------------------------------------------------- acks
@@ -257,8 +283,12 @@ pub fn acks_file(dir: &Path, device: &str) -> PathBuf {
 }
 
 pub fn parse_acks(text: &str) -> Vec<Ack> {
-    let Ok(v) = serde_json::from_str::<Value>(text) else { return Vec::new() };
-    let Some(o) = v.get("acks").and_then(Value::as_object) else { return Vec::new() };
+    let Ok(v) = serde_json::from_str::<Value>(text) else {
+        return Vec::new();
+    };
+    let Some(o) = v.get("acks").and_then(Value::as_object) else {
+        return Vec::new();
+    };
     o.iter()
         .filter_map(|(k, a)| {
             Some(Ack {
@@ -284,7 +314,9 @@ pub fn acks_text(acks: &[Ack]) -> String {
 }
 
 pub fn load_acks(dir: &Path, device: &str) -> Vec<Ack> {
-    std::fs::read_to_string(acks_file(dir, device)).map(|t| parse_acks(&t)).unwrap_or_default()
+    std::fs::read_to_string(acks_file(dir, device))
+        .map(|t| parse_acks(&t))
+        .unwrap_or_default()
 }
 
 pub fn save_acks(dir: &Path, device: &str, acks: &[Ack]) -> std::io::Result<()> {
@@ -308,14 +340,18 @@ pub fn device_id(state_root: &Path) -> String {
         }
     }
     // Unique enough for one person's PCs: time, process and a stack address.
-    let seed = crate::time::now_ms() as u64 ^ (u64::from(std::process::id()) << 32) ^ (&f as *const _ as u64);
+    let seed = crate::time::now_ms() as u64
+        ^ (u64::from(std::process::id()) << 32)
+        ^ (&f as *const _ as u64);
     let mut x = seed | 1;
     let mut id = String::new();
     for _ in 0..12 {
         x ^= x << 13;
         x ^= x >> 7;
         x ^= x << 17;
-        id.push(char::from(b"0123456789abcdefghijklmnopqrstuvwxyz"[(x % 36) as usize]));
+        id.push(char::from(
+            b"0123456789abcdefghijklmnopqrstuvwxyz"[(x % 36) as usize],
+        ));
     }
     let _ = crate::paths::write_atomic(&f, &id);
     id
@@ -332,8 +368,20 @@ pub fn parse_rfc3339(s: &str) -> Option<i64> {
         return None;
     }
     let num = |r: std::ops::Range<usize>| s.get(r)?.parse::<i64>().ok();
-    let (y, mo, d, h, mi, se) = (num(0..4)?, num(5..7)?, num(8..10)?, num(11..13)?, num(14..16)?, num(17..19)?);
-    if b[4] != b'-' || b[7] != b'-' || !(b[10] == b'T' || b[10] == b't' || b[10] == b' ') || b[13] != b':' || b[16] != b':' {
+    let (y, mo, d, h, mi, se) = (
+        num(0..4)?,
+        num(5..7)?,
+        num(8..10)?,
+        num(11..13)?,
+        num(14..16)?,
+        num(17..19)?,
+    );
+    if b[4] != b'-'
+        || b[7] != b'-'
+        || !(b[10] == b'T' || b[10] == b't' || b[10] == b' ')
+        || b[13] != b':'
+        || b[16] != b':'
+    {
         return None;
     }
     if !(1..=12).contains(&mo) || !(1..=31).contains(&d) || h > 23 || mi > 59 || se > 60 {
@@ -371,7 +419,14 @@ pub fn rfc3339(ms: i64, offset_secs: i64) -> String {
     let (y, m, d) = civil_from_days(days);
     let sign = if offset_secs < 0 { '-' } else { '+' };
     let o = offset_secs.abs();
-    format!("{y:04}-{m:02}-{d:02}T{:02}:{:02}:{:02}{sign}{:02}:{:02}", t / 3600, t % 3600 / 60, t % 60, o / 3600, o % 3600 / 60)
+    format!(
+        "{y:04}-{m:02}-{d:02}T{:02}:{:02}:{:02}{sign}{:02}:{:02}",
+        t / 3600,
+        t % 3600 / 60,
+        t % 60,
+        o / 3600,
+        o % 3600 / 60
+    )
 }
 
 /// RFC 3339 of `ms` in the system time zone.
@@ -410,7 +465,11 @@ mod tests {
     #[test]
     fn a_started_app_does_not_hold_the_callers_pipes() {
         use std::os::unix::fs::PermissionsExt;
-        let dir = std::env::current_exe().unwrap().parent().unwrap().to_path_buf();
+        let dir = std::env::current_exe()
+            .unwrap()
+            .parent()
+            .unwrap()
+            .to_path_buf();
         let name = format!("stdio-probe-{}", std::process::id());
         let exe = dir.join(format!("glasslet-{name}"));
         let out = dir.join(format!("glasslet-{name}.out"));
@@ -453,8 +512,14 @@ mod tests {
     fn times() {
         assert_eq!(parse_rfc3339("1970-01-01T00:00:00Z"), Some(0));
         assert_eq!(parse_rfc3339("1970-01-01T09:00:00+09:00"), Some(0));
-        assert_eq!(parse_rfc3339("2026-12-01T13:50:00.5+09:00"), Some(1_796_100_600_500));
-        assert_eq!(rfc3339(1_796_100_600_000, 9 * 3600), "2026-12-01T13:50:00+09:00");
+        assert_eq!(
+            parse_rfc3339("2026-12-01T13:50:00.5+09:00"),
+            Some(1_796_100_600_500)
+        );
+        assert_eq!(
+            rfc3339(1_796_100_600_000, 9 * 3600),
+            "2026-12-01T13:50:00+09:00"
+        );
         assert_eq!(rfc3339(0, -5 * 3600 - 1800), "1969-12-31T18:30:00-05:30");
         assert_eq!(parse_rfc3339("2026-13-01T00:00:00Z"), None);
         assert_eq!(parse_rfc3339("nonsense"), None);
@@ -462,7 +527,12 @@ mod tests {
 
     #[test]
     fn open_targets_are_checked() {
-        let ok = |app: &str, id: &str| valid_open(&Open { app: app.into(), id: id.into() });
+        let ok = |app: &str, id: &str| {
+            valid_open(&Open {
+                app: app.into(),
+                id: id.into(),
+            })
+        };
         assert!(ok("memo", "업무/회의 메모.md"));
         assert!(!ok("bash", "x"));
         assert!(!ok("memo", "../etc/passwd"));
@@ -476,12 +546,30 @@ mod tests {
     fn acks_round_trip_and_clean() {
         let now = 100 * 86_400_000;
         let mut acks = vec![
-            Ack { key: ack_key("memo", "a", "t1"), state: "done".into(), when: now, until: None },
-            Ack { key: ack_key("memo", "b", "t1"), state: "snoozed".into(), when: now, until: Some(now + 5) },
-            Ack { key: ack_key("memo", "c", "t1"), state: "done".into(), when: now - ACK_KEEP_MS - 1, until: None },
+            Ack {
+                key: ack_key("memo", "a", "t1"),
+                state: "done".into(),
+                when: now,
+                until: None,
+            },
+            Ack {
+                key: ack_key("memo", "b", "t1"),
+                state: "snoozed".into(),
+                when: now,
+                until: Some(now + 5),
+            },
+            Ack {
+                key: ack_key("memo", "c", "t1"),
+                state: "done".into(),
+                when: now - ACK_KEEP_MS - 1,
+                until: None,
+            },
         ];
         assert_eq!(parse_acks(&acks_text(&acks)).len(), 3);
-        let live = ["memo:a@t1", "memo:c@t1"].iter().map(|s| s.to_string()).collect();
+        let live = ["memo:a@t1", "memo:c@t1"]
+            .iter()
+            .map(|s| s.to_string())
+            .collect();
         clean_acks(&mut acks, &live, now);
         assert_eq!(acks.len(), 1, "b is gone (cancelled snooze), c is old");
         assert_eq!(acks[0].key, "memo:a@t1");
@@ -494,11 +582,23 @@ mod tests {
         std::fs::create_dir_all(&d).unwrap();
         std::fs::write(file(&d, "memo"), "{oops").unwrap();
         assert!(matches!(read(&d, "memo"), Err(LoadError::Bad(_))));
-        assert!(file(&d, "memo").exists(), "a reader leaves another app's file alone");
+        assert!(
+            file(&d, "memo").exists(),
+            "a reader leaves another app's file alone"
+        );
         assert!(matches!(load(&d, "memo"), Err(LoadError::Bad(_))));
         assert!(!file(&d, "memo").exists());
         assert_eq!(load(&d, "memo"), Ok(Vec::new()));
-        save(&d, "memo", &[Item { id: "x".into(), at: "2026-01-01T00:00:00Z".into(), ..Default::default() }]).unwrap();
+        save(
+            &d,
+            "memo",
+            &[Item {
+                id: "x".into(),
+                at: "2026-01-01T00:00:00Z".into(),
+                ..Default::default()
+            }],
+        )
+        .unwrap();
         assert_eq!(load(&d, "memo").unwrap().len(), 1);
         let id = device_id(&d);
         assert_eq!(id, device_id(&d));

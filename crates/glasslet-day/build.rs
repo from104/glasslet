@@ -22,13 +22,21 @@ fn translations() -> std::path::PathBuf {
     println!("cargo::rerun-if-changed={}", tsv.display());
     let text = std::fs::read_to_string(tsv).expect("strings.tsv");
     let esc = |s: &str| s.replace('\\', "\\\\").replace('"', "\\\"");
-    let mut po = String::from("msgid \"\"\nmsgstr \"\"\n\"Content-Type: text/plain; charset=UTF-8\\n\"\n\n");
-    for line in text.lines().filter(|l| !l.is_empty() && !l.starts_with("##")) {
+    let mut po =
+        String::from("msgid \"\"\nmsgstr \"\"\n\"Content-Type: text/plain; charset=UTF-8\\n\"\n\n");
+    for line in text
+        .lines()
+        .filter(|l| !l.is_empty() && !l.starts_with("##"))
+    {
         let mut c = line.split('\t');
         if let (Some(en), Some(ko)) = (c.next(), c.next())
             && !ko.is_empty()
         {
-            po.push_str(&format!("msgid \"{}\"\nmsgstr \"{}\"\n\n", esc(en), esc(ko)));
+            po.push_str(&format!(
+                "msgid \"{}\"\nmsgstr \"{}\"\n\n",
+                esc(en),
+                esc(ko)
+            ));
         }
     }
     let root = std::path::PathBuf::from(std::env::var("OUT_DIR").expect("out dir")).join("lang");

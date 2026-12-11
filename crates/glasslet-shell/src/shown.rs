@@ -17,7 +17,10 @@ static ANIM: AtomicU8 = AtomicU8::new(0);
 
 /// The app's language now ("ko…" is Korean, anything else English).
 pub fn set_lang(code: &str) {
-    LANG.store(if code.starts_with("ko") { 2 } else { 1 }, Ordering::Relaxed);
+    LANG.store(
+        if code.starts_with("ko") { 2 } else { 1 },
+        Ordering::Relaxed,
+    );
 }
 
 /// "ko" or "en", if the app said.

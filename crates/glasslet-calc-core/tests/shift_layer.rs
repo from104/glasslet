@@ -43,7 +43,10 @@ fn factorial() {
     assert_eq!(un("1", UnaryOp::Factorial).unwrap(), "1");
     assert_eq!(un("5", UnaryOp::Factorial).unwrap(), "120");
     assert_eq!(un("10", UnaryOp::Factorial).unwrap(), "3628800");
-    assert_eq!(un("-3", UnaryOp::Factorial), Err(CalcError::NegativeFactorial));
+    assert_eq!(
+        un("-3", UnaryOp::Factorial),
+        Err(CalcError::NegativeFactorial)
+    );
     assert_eq!(un("2.5", UnaryOp::Factorial), Err(CalcError::Undefined));
     assert_eq!(un("1000", UnaryOp::Factorial), Err(CalcError::Overflow));
 }
@@ -69,8 +72,14 @@ fn trig_in_degrees() {
     assert_eq!(un("60", UnaryOp::Cos).unwrap(), "0.5");
     assert_eq!(un("180", UnaryOp::Cos).unwrap(), "-1");
     assert_eq!(un("45", UnaryOp::Tan).unwrap(), "1");
-    assert!(close(&un("10", UnaryOp::Sin).unwrap(), 10f64.to_radians().sin()));
-    assert!(close(&un("37.5", UnaryOp::Tan).unwrap(), 37.5f64.to_radians().tan()));
+    assert!(close(
+        &un("10", UnaryOp::Sin).unwrap(),
+        10f64.to_radians().sin()
+    ));
+    assert!(close(
+        &un("37.5", UnaryOp::Tan).unwrap(),
+        37.5f64.to_radians().tan()
+    ));
     assert_eq!(un("90", UnaryOp::Tan), Err(CalcError::Undefined));
 }
 
@@ -93,7 +102,10 @@ fn mod_pow_root() {
     // QCalc gave NaN here: odd roots of negatives are real.
     assert_eq!(bin("-8", BinaryOp::Root, "3").unwrap(), "-2");
     assert_eq!(bin("-4", BinaryOp::Root, "2"), Err(CalcError::NegativeRoot));
-    assert_eq!(bin("4", BinaryOp::Root, "-2"), Err(CalcError::NegativeRootIndex));
+    assert_eq!(
+        bin("4", BinaryOp::Root, "-2"),
+        Err(CalcError::NegativeRootIndex)
+    );
 }
 
 #[test]

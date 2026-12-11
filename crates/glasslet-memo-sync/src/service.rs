@@ -26,11 +26,18 @@ impl Paths {
     pub fn default_places() -> Option<Paths> {
         let config_root = glasslet_shell::paths::config_root()?;
         let state = glasslet_shell::paths::state_root()?.join("memo");
-        Some(Paths { config: config_root.join("memo"), config_root, state })
+        Some(Paths {
+            config: config_root.join("memo"),
+            config_root,
+            state,
+        })
     }
     /// The Suite's sync places (sign-in, lock).
     pub fn suite(&self) -> glasslet_drive::Paths {
-        glasslet_drive::Paths { config_root: self.config_root.clone(), state_root: self.state.parent().unwrap_or(&self.state).to_path_buf() }
+        glasslet_drive::Paths {
+            config_root: self.config_root.clone(),
+            state_root: self.state.parent().unwrap_or(&self.state).to_path_buf(),
+        }
     }
 }
 
@@ -56,18 +63,36 @@ pub fn status(p: &Paths) -> Status {
         signed_in: s.signed_in,
         last_ok: st.last_ok,
         last_error: st.last_error,
-        tracked: st.items.values().filter(|e| e.kind == crate::state::Kind::Memo).count(),
+        tracked: st
+            .items
+            .values()
+            .filter(|e| e.kind == crate::state::Kind::Memo)
+            .count(),
         has_client: s.has_client,
     }
 }
 
 /// Signs in to Google (the Suite's one sign-in) and turns memo sync on.
-pub fn sign_in(p: &Paths, client_text: Option<&str>, open: &dyn Fn(&str)) -> Result<String, String> {
-    sign_in_until(p, client_text, open, &std::sync::atomic::AtomicBool::new(false))
+pub fn sign_in(
+    p: &Paths,
+    client_text: Option<&str>,
+    open: &dyn Fn(&str),
+) -> Result<String, String> {
+    sign_in_until(
+        p,
+        client_text,
+        open,
+        &std::sync::atomic::AtomicBool::new(false),
+    )
 }
 
 /// [`sign_in`] that ends as soon as `cancel` is set.
-pub fn sign_in_until(p: &Paths, client_text: Option<&str>, open: &dyn Fn(&str), cancel: &std::sync::atomic::AtomicBool) -> Result<String, String> {
+pub fn sign_in_until(
+    p: &Paths,
+    client_text: Option<&str>,
+    open: &dyn Fn(&str),
+    cancel: &std::sync::atomic::AtomicBool,
+) -> Result<String, String> {
     let sp = p.suite();
     let email = account::sign_in_until(&sp, client_text, &[], open, cancel)?;
     let mut c = Config::load(&sp);
@@ -98,7 +123,13 @@ pub fn sync_now(p: &Paths, root: &Path, allow_deletes: bool) -> Result<Report, S
     let mut d = match account::drive(&sp, &t, now) {
         Ok(d) => d,
         // Signed out on this PC: a paused sync that asks to sign in again.
-        Err(Need::SignIn) => return Ok(Report { auth: true, errors: vec![Need::SignIn.to_string()], ..Report::default() }),
+        Err(Need::SignIn) => {
+            return Ok(Report {
+                auth: true,
+                errors: vec![Need::SignIn.to_string()],
+                ..Report::default()
+            });
+        }
         Err(e) => return Err(e.to_string()),
     };
     let mut st = State::load(&p.state);
@@ -109,12 +140,17 @@ pub fn sync_now(p: &Paths, root: &Path, allow_deletes: bool) -> Result<Report, S
             save_err = Some(e.to_string());
         }
     };
-    let opts = Opts { allow_deletes, now, account: c.email };
+    let opts = Opts {
+        allow_deletes,
+        now,
+        account: c.email,
+    };
     let mut rep = engine::sync(root, &mut st, &mut save, &mut d, &opts);
     if let Some(e) = save_err {
         // The next run would not know what this one did: say so (it settles
         // safely, by content, but may make conflict copies).
-        rep.errors.push(format!("could not save the sync state: {e}"));
+        rep.errors
+            .push(format!("could not save the sync state: {e}"));
     }
     Ok(rep)
 }
@@ -154,7 +190,8 @@ pub fn move_folder(p: &Paths, from: &Path, to: &Path) -> Result<Moved, String> {
 }
 
 fn copy_tree(from: &Path, to: &Path, rel: &Path, m: &mut Moved) -> Result<(), String> {
-    let rd = std::fs::read_dir(from.join(rel)).map_err(|e| format!("{}: {e}", from.join(rel).display()))?;
+    let rd = std::fs::read_dir(from.join(rel))
+        .map_err(|e| format!("{}: {e}", from.join(rel).display()))?;
     for e in rd {
         let e = e.map_err(|e| e.to_string())?;
         let name = e.file_name();
@@ -177,8 +214,15 @@ fn copy_tree(from: &Path, to: &Path, rel: &Path, m: &mut Moved) -> Result<(), St
                 let is_md = n.len() > 3 && n.as_bytes()[n.len() - 3..].eq_ignore_ascii_case(b".md");
                 if let Some(stem) = is_md.then(|| &n[..n.len() - 3]) {
                     let dir = dest.parent().unwrap_or(to).to_path_buf();
-                    dest = dir.join(glasslet_memo_core::names::unique_name(stem, ".md", |x| dir.join(x).exists()));
-                    m.renamed.push(dest.strip_prefix(to).unwrap_or(&dest).to_string_lossy().into_owned());
+                    dest = dir.join(glasslet_memo_core::names::unique_name(stem, ".md", |x| {
+                        dir.join(x).exists()
+                    }));
+                    m.renamed.push(
+                        dest.strip_prefix(to)
+                            .unwrap_or(&dest)
+                            .to_string_lossy()
+                            .into_owned(),
+                    );
                 } else {
                     m.skipped.push(r.to_string_lossy().into_owned());
                     continue;
@@ -189,7 +233,10 @@ fn copy_tree(from: &Path, to: &Path, rel: &Path, m: &mut Moved) -> Result<(), St
                 _ => {
                     std::fs::write(&dest, &src).map_err(|e| format!("{}: {e}", dest.display()))?;
                     if std::fs::read(&dest).map_err(|e| e.to_string())? != src {
-                        return Err(format!("{}: the copy reads back different; nothing switched", dest.display()));
+                        return Err(format!(
+                            "{}: the copy reads back different; nothing switched",
+                            dest.display()
+                        ));
                     }
                     m.copied += 1;
                 }
@@ -202,7 +249,9 @@ fn copy_tree(from: &Path, to: &Path, rel: &Path, m: &mut Moved) -> Result<(), St
 /// Point Memo's settings.json at `dir` (other settings kept).
 pub fn set_data_dir(p: &Paths, dir: &Path) -> Result<(), String> {
     let file = p.config.join("settings.json");
-    let mut prefs = std::fs::read_to_string(&file).map(|t| glasslet_memo_core::Prefs::parse(&t)).unwrap_or_default();
+    let mut prefs = std::fs::read_to_string(&file)
+        .map(|t| glasslet_memo_core::Prefs::parse(&t))
+        .unwrap_or_default();
     prefs.data_dir = dir.to_string_lossy().into_owned();
     glasslet_shell::paths::write_atomic(&file, &prefs.to_json()).map_err(|e| e.to_string())
 }
@@ -225,18 +274,41 @@ impl glasslet_drive::Part for MemoPart {
         serde_json::json!({"last_ok": st.last_ok, "last_error": st.last_error, "tracked": st.items.values().filter(|e| e.kind == crate::state::Kind::Memo).count()})
     }
     fn run(&self, p: &glasslet_drive::Paths, allow_deletes: bool) -> glasslet_drive::PartReport {
-        let mp = Paths { config_root: p.config_root.clone(), config: p.config_root.join("memo"), state: p.state("memo") };
-        let prefs = std::fs::read_to_string(mp.config.join("settings.json")).map(|t| glasslet_memo_core::Prefs::parse(&t)).unwrap_or_default();
+        let mp = Paths {
+            config_root: p.config_root.clone(),
+            config: p.config_root.join("memo"),
+            state: p.state("memo"),
+        };
+        let prefs = std::fs::read_to_string(mp.config.join("settings.json"))
+            .map(|t| glasslet_memo_core::Prefs::parse(&t))
+            .unwrap_or_default();
         let root = glasslet_memo_core::data_root(&prefs);
         match sync_now(&mp, &root, allow_deletes) {
             Ok(r) => glasslet_drive::PartReport {
-                line: format!("↑{} ↓{} moved {} · to trash {} · deleted on Drive {} · conflict copies {}{}", r.up, r.down, r.moved, r.trashed, r.tombstoned, r.conflicts.len(), r.blocked.as_ref().map(|b| format!(" · stopped: {b}")).unwrap_or_default()),
+                line: format!(
+                    "↑{} ↓{} moved {} · to trash {} · deleted on Drive {} · conflict copies {}{}",
+                    r.up,
+                    r.down,
+                    r.moved,
+                    r.trashed,
+                    r.tombstoned,
+                    r.conflicts.len(),
+                    r.blocked
+                        .as_ref()
+                        .map(|b| format!(" · stopped: {b}"))
+                        .unwrap_or_default()
+                ),
                 json: serde_json::json!({"up": r.up, "down": r.down, "moved": r.moved, "conflicts": r.conflicts, "trashed": r.trashed, "deleted_on_drive": r.tombstoned, "frozen": r.frozen, "blocked": r.blocked, "errors": r.errors}),
                 ok: r.ok(),
                 blocked: r.blocked.is_some() && r.can_allow,
                 auth: r.auth,
             },
-            Err(e) => glasslet_drive::PartReport { line: e.clone(), json: serde_json::json!({"error": e}), ok: false, ..Default::default() },
+            Err(e) => glasslet_drive::PartReport {
+                line: e.clone(),
+                json: serde_json::json!({"error": e}),
+                ok: false,
+                ..Default::default()
+            },
         }
     }
 }
@@ -256,14 +328,20 @@ mod tests {
         std::fs::write(from.join("업무/.glasslet/board.json"), "{}").unwrap();
         std::fs::create_dir_all(&to).unwrap();
         std::fs::write(to.join("a.md"), "other a").unwrap();
-        let p = Paths { config_root: base.join("cfg"), config: base.join("cfg/memo"), state: base.join("state") };
+        let p = Paths {
+            config_root: base.join("cfg"),
+            config: base.join("cfg/memo"),
+            state: base.join("state"),
+        };
         let m = move_folder(&p, &from, &to).unwrap();
         assert_eq!(m.copied, 3);
         assert_eq!(m.renamed, vec!["a (2).md".to_string()]);
         assert_eq!(std::fs::read_to_string(to.join("a.md")).unwrap(), "other a");
         assert_eq!(std::fs::read_to_string(to.join("a (2).md")).unwrap(), "a");
         assert_eq!(std::fs::read_to_string(from.join("a.md")).unwrap(), "a");
-        let prefs = glasslet_memo_core::Prefs::parse(&std::fs::read_to_string(p.config.join("settings.json")).unwrap());
+        let prefs = glasslet_memo_core::Prefs::parse(
+            &std::fs::read_to_string(p.config.join("settings.json")).unwrap(),
+        );
         assert_eq!(prefs.data_dir, to.to_string_lossy());
         let _ = std::fs::remove_dir_all(base);
     }

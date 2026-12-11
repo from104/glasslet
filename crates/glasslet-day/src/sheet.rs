@@ -62,7 +62,13 @@ fn end_of(d: &Draft) -> Moment {
 
 /// Opens a new event's sheet with the given start and title (made on the
 /// first change).
-pub fn open_new(app: &Shared, start: Moment, end: Option<Moment>, title: &str, cal: Option<String>) {
+pub fn open_new(
+    app: &Shared,
+    start: Moment,
+    end: Option<Moment>,
+    title: &str,
+    cal: Option<String>,
+) {
     new_draft(app, start, end, title, cal, true);
     // Made on the first change, Enter in the title, or "Create" (§5, §19).
     show(app);
@@ -73,21 +79,44 @@ pub fn open_new(app: &Shared, start: Moment, end: Option<Moment>, title: &str, c
 /// and the calendar fallback are the same.
 /// The open sheet (if any) is left as it is; a write error comes back (the
 /// card stays open and says so).
-pub fn create_from(app: &Shared, start: Moment, end: Moment, title: &str, cal: Option<String>) -> Result<String, WriteError> {
+pub fn create_from(
+    app: &Shared,
+    start: Moment,
+    end: Moment,
+    title: &str,
+    cal: Option<String>,
+) -> Result<String, WriteError> {
     let d = draft_for(&app.borrow(), start, Some(end), title, cal, false);
     let uid = store_new(app, &d)?;
-    app.borrow_mut().push_undo(Undo::Created { uid: uid.clone() });
+    app.borrow_mut()
+        .push_undo(Undo::Created { uid: uid.clone() });
     Ok(uid)
 }
 
-fn new_draft(app: &Shared, start: Moment, end: Option<Moment>, title: &str, cal: Option<String>, open: bool) {
+fn new_draft(
+    app: &Shared,
+    start: Moment,
+    end: Option<Moment>,
+    title: &str,
+    cal: Option<String>,
+    open: bool,
+) {
     let d = draft_for(&app.borrow(), start, end, title, cal, open);
     app.borrow_mut().draft = d;
 }
 
 /// A new event's draft: the default calendar, length, zone and reminder.
-fn draft_for(a: &crate::App, start: Moment, end: Option<Moment>, title: &str, cal: Option<String>, open: bool) -> Draft {
-    let cal = cal.or_else(|| a.store.default_cal().map(|c| c.id.clone())).unwrap_or_default();
+fn draft_for(
+    a: &crate::App,
+    start: Moment,
+    end: Option<Moment>,
+    title: &str,
+    cal: Option<String>,
+    open: bool,
+) -> Draft {
+    let cal = cal
+        .or_else(|| a.store.default_cal().map(|c| c.id.clone()))
+        .unwrap_or_default();
     let mins = a.settings.minutes;
     let end = end.unwrap_or(match start {
         Moment::Day(d) => Moment::Day(d.add_days(1)),
@@ -100,7 +129,11 @@ fn draft_for(a: &crate::App, start: Moment, end: Option<Moment>, title: &str, ca
         title: title.to_string(),
         start: Some(start),
         end: Some(end),
-        zone: Some(if matches!(start, Moment::Day(_)) { Zone::Floating } else { Zone::system() }),
+        zone: Some(if matches!(start, Moment::Day(_)) {
+            Zone::Floating
+        } else {
+            Zone::system()
+        }),
         reminders: remind.into_iter().collect(),
         ..Draft::default()
     }
@@ -110,21 +143,48 @@ fn draft_for(a: &crate::App, start: Moment, end: Option<Moment>, title: &str, ca
 pub fn open_id(app: &Shared, id: &str) -> bool {
     let draft = {
         let a = app.borrow();
-        let Ok((it, rid)) = a.store.resolve(id) else { return false };
+        let Ok((it, rid)) = a.store.resolve(id) else {
+            return false;
+        };
         let ev = &it.event;
         let occ = rid.as_deref().and_then(|r| expand::find(ev, r));
         let (start, end, title, place, note) = match &occ {
             Some(o) if o.changed => {
-                let x = ev.overrides.iter().find(|x| x.rid.rid() == *rid.as_ref().unwrap_or(&String::new()));
-                (o.start, o.end, o.title.clone(), o.location.clone(), x.map(|x| x.note.clone()).unwrap_or_default())
+                let x = ev
+                    .overrides
+                    .iter()
+                    .find(|x| x.rid.rid() == *rid.as_ref().unwrap_or(&String::new()));
+                (
+                    o.start,
+                    o.end,
+                    o.title.clone(),
+                    o.location.clone(),
+                    x.map(|x| x.note.clone()).unwrap_or_default(),
+                )
             }
-            Some(o) => (o.start, o.end, o.title.clone(), o.location.clone(), ev.note.clone()),
-            None => (ev.start, ev.end, ev.title.clone(), ev.location.clone(), ev.note.clone()),
+            Some(o) => (
+                o.start,
+                o.end,
+                o.title.clone(),
+                o.location.clone(),
+                ev.note.clone(),
+            ),
+            None => (
+                ev.start,
+                ev.end,
+                ev.title.clone(),
+                ev.location.clone(),
+                ev.note.clone(),
+            ),
         };
         Draft {
             open: true,
             uid: Some(ev.uid.clone()),
-            rid: if ev.recurring() { rid.or_else(|| occ.as_ref().and_then(|o| o.rid.clone())) } else { None },
+            rid: if ev.recurring() {
+                rid.or_else(|| occ.as_ref().and_then(|o| o.rid.clone()))
+            } else {
+                None
+            },
             recurring: ev.recurring(),
             cal: it.cal.clone(),
             title,
@@ -156,7 +216,13 @@ pub fn show(app: &Shared) {
     let h24 = a.shared.h24;
     let s = start_of(d);
     let e = end_of(d);
-    ui.set_sheet_heading(if d.uid.is_none() { t("New event").into() } else if d.recurring && d.rid.is_some() { t("Event (repeats)").into() } else { t("Event").into() });
+    ui.set_sheet_heading(if d.uid.is_none() {
+        t("New event").into()
+    } else if d.recurring && d.rid.is_some() {
+        t("Event (repeats)").into()
+    } else {
+        t("Event").into()
+    });
     if ui.get_s_title() != d.title.as_str() {
         ui.set_s_title(d.title.clone().into());
     }
@@ -174,29 +240,103 @@ pub fn show(app: &Shared) {
         let lens = [("30", "30m"), ("60", "1h"), ("120", "2h")];
         let chips: Vec<PickChip> = lens
             .iter()
-            .map(|(id, label)| PickChip { id: (*id).into(), label: if lang() == "ko" { label.replace('m', "분").replace('h', "시간").into() } else { (*label).into() }, on: len.to_string() == *id, accent: Default::default() })
+            .map(|(id, label)| PickChip {
+                id: (*id).into(),
+                label: if lang() == "ko" {
+                    label.replace('m', "분").replace('h', "시간").into()
+                } else {
+                    (*label).into()
+                },
+                on: len.to_string() == *id,
+                accent: Default::default(),
+            })
             .collect();
         ui.set_s_lengths(model(chips));
     }
-    let cals: Vec<PickChip> = a.store.cals.iter().map(|c| PickChip { id: c.id.clone().into(), label: c.name.clone().into(), on: c.id == d.cal, accent: view::accent(ui, &c.tint) }).collect();
+    let cals: Vec<PickChip> = a
+        .store
+        .cals
+        .iter()
+        .map(|c| PickChip {
+            id: c.id.clone().into(),
+            label: c.name.clone().into(),
+            on: c.id == d.cal,
+            accent: view::accent(ui, &c.tint),
+        })
+        .collect();
     ui.set_s_cals(model(cals));
     ui.set_s_repeat(repeat_text(d).into());
     ui.set_s_repeat_locked(d.read_only || (d.recurring && d.scope == Some(Scope::This)));
     let all_day = matches!(s, Moment::Day(_));
     let opts: Vec<(Remind, &str)> = if all_day {
-        vec![(Remind::DayAt { days: 0, h: 9, m: 0 }, "That day 9am"), (Remind::DayAt { days: 1, h: 9, m: 0 }, "Day before 9am")]
+        vec![
+            (
+                Remind::DayAt {
+                    days: 0,
+                    h: 9,
+                    m: 0,
+                },
+                "That day 9am",
+            ),
+            (
+                Remind::DayAt {
+                    days: 1,
+                    h: 9,
+                    m: 0,
+                },
+                "Day before 9am",
+            ),
+        ]
     } else {
-        vec![(Remind::Before(0), "At start"), (Remind::Before(10), "10 min before"), (Remind::Before(60), "1 hour before"), (Remind::DayAt { days: 1, h: 9, m: 0 }, "Day before 9am")]
+        vec![
+            (Remind::Before(0), "At start"),
+            (Remind::Before(10), "10 min before"),
+            (Remind::Before(60), "1 hour before"),
+            (
+                Remind::DayAt {
+                    days: 1,
+                    h: 9,
+                    m: 0,
+                },
+                "Day before 9am",
+            ),
+        ]
     };
-    let mut chips: Vec<PickChip> = vec![PickChip { id: "none".into(), label: t("None").into(), on: d.reminders.is_empty(), accent: Default::default() }];
-    chips.extend(opts.iter().map(|(r, l)| PickChip { id: r.text().into(), label: t(l).into(), on: d.reminders.contains(r), accent: Default::default() }));
-    for r in d.reminders.iter().filter(|r| !opts.iter().any(|(o, _)| o == *r)) {
-        chips.push(PickChip { id: r.text().into(), label: r.text().into(), on: true, accent: Default::default() });
+    let mut chips: Vec<PickChip> = vec![PickChip {
+        id: "none".into(),
+        label: t("None").into(),
+        on: d.reminders.is_empty(),
+        accent: Default::default(),
+    }];
+    chips.extend(opts.iter().map(|(r, l)| PickChip {
+        id: r.text().into(),
+        label: t(l).into(),
+        on: d.reminders.contains(r),
+        accent: Default::default(),
+    }));
+    for r in d
+        .reminders
+        .iter()
+        .filter(|r| !opts.iter().any(|(o, _)| o == *r))
+    {
+        chips.push(PickChip {
+            id: r.text().into(),
+            label: r.text().into(),
+            on: true,
+            accent: Default::default(),
+        });
     }
     ui.set_s_reminds(model(chips));
     // A phone posts its own reminders: no Clock to ask about.
-    let clock_off = !crate::platform::MOBILE && !d.reminders.is_empty() && !a.scratch_clock_ok && !glasslet_shell::instance::running(&a.clock_state);
-    ui.set_s_remind_note(if clock_off { t("Clock is not running, so it will not ring").into() } else { Default::default() });
+    let clock_off = !crate::platform::MOBILE
+        && !d.reminders.is_empty()
+        && !a.scratch_clock_ok
+        && !glasslet_shell::instance::running(&a.clock_state);
+    ui.set_s_remind_note(if clock_off {
+        t("Clock is not running, so it will not ring").into()
+    } else {
+        Default::default()
+    });
     if ui.get_s_place() != d.place.as_str() {
         ui.set_s_place(d.place.clone().into());
     }
@@ -206,7 +346,11 @@ pub fn show(app: &Shared) {
     if ui.get_s_tags() != d.tags.as_str() {
         ui.set_s_tags(d.tags.clone().into());
     }
-    ui.set_s_links(if d.links.is_empty() { Default::default() } else { format!("{}: {}", t("Links"), d.links.join(", ")).into() });
+    ui.set_s_links(if d.links.is_empty() {
+        Default::default()
+    } else {
+        format!("{}: {}", t("Links"), d.links.join(", ")).into()
+    });
     ui.set_s_scope(d.pending.is_some());
     ui.set_s_conflict(d.conflict);
     ui.set_s_unsaved(d.unsaved.is_some());
@@ -228,9 +372,18 @@ pub fn show(app: &Shared) {
 /// "매주 목" / "음력 매년 3.15" / "반복 안 함".
 pub fn repeat_text(d: &Draft) -> String {
     if let Some(l) = &d.lunar {
-        let lp = if l.leap == LeapMode::Both { t(" (leap months too)") } else { "" };
+        let lp = if l.leap == LeapMode::Both {
+            t(" (leap months too)")
+        } else {
+            ""
+        };
         return match l.month {
-            Some(m) => tf("Lunar, every year {}.{}", &[&m.to_string(), &l.day.to_string()]) + lp,
+            Some(m) => {
+                tf(
+                    "Lunar, every year {}.{}",
+                    &[&m.to_string(), &l.day.to_string()],
+                ) + lp
+            }
             None => tf("Lunar, every month on {}", &[&l.day.to_string()]) + lp,
         };
     }
@@ -251,11 +404,23 @@ pub fn repeat_choices(app: &Shared) -> Vec<(String, String)> {
         ("daily".into(), t("Every day").into()),
         ("weekdays".into(), t("Every weekday (Mon–Fri)").into()),
         ("weekly".into(), tf("Every week on {}", &[wd])),
-        ("monthly".into(), tf("Every month on the {}", &[&s.d.to_string()])),
-        ("yearly".into(), tf("Every year on {}", &[&format!("{}/{}", s.m, s.d)])),
+        (
+            "monthly".into(),
+            tf("Every month on the {}", &[&s.d.to_string()]),
+        ),
+        (
+            "yearly".into(),
+            tf("Every year on {}", &[&format!("{}/{}", s.m, s.d)]),
+        ),
     ];
     if let Some(l) = glasslet_cal_core::lunar::to_lunar(s).filter(|l| !l.leap) {
-        v.push(("lunar".into(), tf("Lunar, every year {}.{}", &[&l.month.to_string(), &l.day.to_string()])));
+        v.push((
+            "lunar".into(),
+            tf(
+                "Lunar, every year {}.{}",
+                &[&l.month.to_string(), &l.day.to_string()],
+            ),
+        ));
     }
     v
 }
@@ -285,8 +450,14 @@ pub fn set_repeat(app: &Shared, id: &str) {
             ch.rule = Some(Some(r));
         }
         "lunar" => {
-            let Some(l) = glasslet_cal_core::lunar::to_lunar(s) else { return };
-            ch.lunar = Some(Some(LunarRule { month: Some(l.month), day: l.day, leap: LeapMode::Normal }));
+            let Some(l) = glasslet_cal_core::lunar::to_lunar(s) else {
+                return;
+            };
+            ch.lunar = Some(Some(LunarRule {
+                month: Some(l.month),
+                day: l.day,
+                leap: LeapMode::Normal,
+            }));
             ch.rule = Some(None);
         }
         _ => return,
@@ -316,7 +487,12 @@ pub fn commit(app: &Shared, ch: Change) {
 fn commit_scoped(app: &Shared, ch: Change, force: Option<Scope>) {
     let (uid, rid, recurring, scope) = {
         let a = app.borrow();
-        (a.draft.uid.clone(), a.draft.rid.clone(), a.draft.recurring, a.draft.scope)
+        (
+            a.draft.uid.clone(),
+            a.draft.rid.clone(),
+            a.draft.recurring,
+            a.draft.scope,
+        )
     };
     let Some(uid) = uid else {
         create(app);
@@ -354,7 +530,9 @@ pub fn merge(mut a: Change, b: Change) -> Change {
     macro_rules! m {
         ($($f:ident),*) => { $( if b.$f.is_some() { a.$f = b.$f; } )* };
     }
-    m!(title, start, end, zone, location, note, rule, lunar, reminders, tags, links);
+    m!(
+        title, start, end, zone, location, note, rule, lunar, reminders, tags, links
+    );
     a
 }
 
@@ -364,13 +542,20 @@ fn write(app: &Shared, id: &str, scope: Scope, ch: Change) {
     let uid = glasslet_shell::id::split(id).0.to_string();
     let before = app.borrow().store.text_of(&uid);
     let expect = app.borrow().draft.base_seen;
-    let r = app.borrow_mut().store.edit_expect(id, scope, &ch, expect, now);
+    let r = app
+        .borrow_mut()
+        .store
+        .edit_expect(id, scope, &ch, expect, now);
     match r {
         Ok(shown) => {
             let mut a = app.borrow_mut();
             let after = a.store.seen_of(&uid);
             if let Some(text) = before {
-                a.push_undo(Undo::Text { uid: uid.clone(), text, after });
+                a.push_undo(Undo::Text {
+                    uid: uid.clone(),
+                    text,
+                    after,
+                });
             }
             a.draft.base_seen = after;
             a.draft.unsaved = None;
@@ -405,7 +590,17 @@ fn write(app: &Shared, id: &str, scope: Scope, ch: Change) {
 fn store_new(app: &Shared, d: &Draft) -> Result<String, WriteError> {
     let now = glasslet_shell::time::now_ms();
     let mut a = app.borrow_mut();
-    let mut ev = Event::new("", if d.title.trim().is_empty() { t("(No title)") } else { d.title.trim() }, start_of(d), end_of(d), d.zone.clone().unwrap_or(Zone::Floating));
+    let mut ev = Event::new(
+        "",
+        if d.title.trim().is_empty() {
+            t("(No title)")
+        } else {
+            d.title.trim()
+        },
+        start_of(d),
+        end_of(d),
+        d.zone.clone().unwrap_or(Zone::Floating),
+    );
     ev.rule = d.rule.clone();
     ev.lunar = d.lunar.clone();
     ev.reminders = d.reminders.clone();
@@ -413,7 +608,11 @@ fn store_new(app: &Shared, d: &Draft) -> Result<String, WriteError> {
     ev.note = d.note.clone();
     ev.tags = split_tags(&d.tags);
     ev.links = d.links.clone();
-    let cal = if a.store.cal(&d.cal).is_some() { d.cal.clone() } else { a.store.ensure_calendar(t("My events"))? };
+    let cal = if a.store.cal(&d.cal).is_some() {
+        d.cal.clone()
+    } else {
+        a.store.ensure_calendar(t("My events"))?
+    };
     a.store.create(&cal, ev, now)
 }
 
@@ -428,7 +627,11 @@ fn create(app: &Shared) {
             let mut a = app.borrow_mut();
             a.draft.uid = Some(uid.clone());
             a.draft.base_seen = a.store.seen_of(&uid);
-            a.draft.cal = a.store.item(&uid).map(|i| i.cal.clone()).unwrap_or_default();
+            a.draft.cal = a
+                .store
+                .item(&uid)
+                .map(|i| i.cal.clone())
+                .unwrap_or_default();
             a.draft.state = t("Saved").into();
             a.draft.unsaved = None;
             a.push_undo(Undo::Created { uid });
@@ -449,7 +652,10 @@ fn fail(app: &Shared, e: WriteError, _now: i64) {
 }
 
 pub fn split_tags(s: &str) -> Vec<String> {
-    s.split([',', '#']).map(|x| x.trim().to_string()).filter(|x| !x.is_empty()).collect()
+    s.split([',', '#'])
+        .map(|x| x.trim().to_string())
+        .filter(|x| !x.is_empty())
+        .collect()
 }
 
 /// A text field changed: written after a pause (500 ms, §5).
@@ -468,11 +674,15 @@ pub fn edited(app: &Shared, field: &str, value: &str) {
     }
     let weak = std::rc::Rc::downgrade(app);
     let timer = app.borrow().sheet_timer.clone();
-    timer.start(slint::TimerMode::SingleShot, std::time::Duration::from_millis(500), move || {
-        if let Some(app) = weak.upgrade() {
-            flush(&app);
-        }
-    });
+    timer.start(
+        slint::TimerMode::SingleShot,
+        std::time::Duration::from_millis(500),
+        move || {
+            if let Some(app) = weak.upgrade() {
+                flush(&app);
+            }
+        },
+    );
     app.borrow().ui.set_s_state(t("Editing…").into());
 }
 
@@ -489,7 +699,13 @@ pub fn flush(app: &Shared) {
         let mut ch = Change::default();
         for f in dirty {
             match f.as_str() {
-                "title" => ch.title = Some(if d.title.trim().is_empty() { t("(No title)").into() } else { d.title.trim().to_string() }),
+                "title" => {
+                    ch.title = Some(if d.title.trim().is_empty() {
+                        t("(No title)").into()
+                    } else {
+                        d.title.trim().to_string()
+                    })
+                }
                 "place" => ch.location = Some(d.place.clone()),
                 "note" => ch.note = Some(d.note.clone()),
                 "tags" => ch.tags = Some(split_tags(&d.tags)),
@@ -525,7 +741,10 @@ pub fn set_time(app: &Shared, which: &str, m: Moment) {
         } else {
             let ne = match (m, s) {
                 (Moment::Day(d), Moment::Day(x)) => Moment::Day(d.max(x).add_days(1)),
-                (Moment::At(w), Moment::At(x)) if w <= x => Moment::At(Wall { date: w.date.add_days(1), ..w }),
+                (Moment::At(w), Moment::At(x)) if w <= x => Moment::At(Wall {
+                    date: w.date.add_days(1),
+                    ..w
+                }),
                 (m, _) => m,
             };
             a.draft.end = Some(ne);
@@ -542,10 +761,18 @@ pub fn toggle_all_day(app: &Shared) {
         (start_of(&a.draft), a.settings.minutes)
     };
     let (ns, ne, z) = match s {
-        Moment::At(w) => (Moment::Day(w.date), Moment::Day(w.date.add_days(1)), Zone::Floating),
+        Moment::At(w) => (
+            Moment::Day(w.date),
+            Moment::Day(w.date.add_days(1)),
+            Zone::Floating,
+        ),
         Moment::Day(d) => {
             let w = Wall::new(d, 9, 0);
-            (Moment::At(w), Moment::At(w.add_secs(mins * 60)), Zone::system())
+            (
+                Moment::At(w),
+                Moment::At(w.add_secs(mins * 60)),
+                Zone::system(),
+            )
         }
     };
     {
@@ -557,7 +784,17 @@ pub fn toggle_all_day(app: &Shared) {
         a.draft.reminders.clear();
     }
     // Zone and reminders belong to the series: all of it (§16).
-    commit_scoped(app, Change { start: Some(ns), end: Some(ne), zone: Some(z), reminders: Some(Vec::new()), ..Change::default() }, Some(Scope::All));
+    commit_scoped(
+        app,
+        Change {
+            start: Some(ns),
+            end: Some(ne),
+            zone: Some(z),
+            reminders: Some(Vec::new()),
+            ..Change::default()
+        },
+        Some(Scope::All),
+    );
 }
 
 pub fn set_length(app: &Shared, mins: i64) {
@@ -565,7 +802,13 @@ pub fn set_length(app: &Shared, mins: i64) {
     if let Moment::At(w) = s {
         let e = Moment::At(w.add_secs(mins * 60));
         app.borrow_mut().draft.end = Some(e);
-        commit(app, Change { end: Some(e), ..Change::default() });
+        commit(
+            app,
+            Change {
+                end: Some(e),
+                ..Change::default()
+            },
+        );
     }
 }
 
@@ -584,7 +827,14 @@ pub fn toggle_remind(app: &Shared, id: &str) {
         }
         a.draft.reminders.clone()
     };
-    commit_scoped(app, Change { reminders: Some(list), ..Change::default() }, Some(Scope::All));
+    commit_scoped(
+        app,
+        Change {
+            reminders: Some(list),
+            ..Change::default()
+        },
+        Some(Scope::All),
+    );
 }
 
 pub fn set_cal(app: &Shared, cal: &str) {
@@ -595,7 +845,12 @@ pub fn set_cal(app: &Shared, cal: &str) {
     };
     if let Some(uid) = uid {
         let now = glasslet_shell::time::now_ms();
-        let from = app.borrow().store.item(&uid).map(|i| i.cal.clone()).unwrap_or_default();
+        let from = app
+            .borrow()
+            .store
+            .item(&uid)
+            .map(|i| i.cal.clone())
+            .unwrap_or_default();
         let r = app.borrow_mut().store.move_to_cal(&uid, cal, now);
         if r.is_ok() {
             let mut a = app.borrow_mut();

@@ -20,7 +20,12 @@ pub mod window {
         None
     }
 
-    pub fn restore_place(_window: &slint::Window, _pos: Option<(i32, i32)>, _monitor: Option<(&str, (f64, f64))>) {}
+    pub fn restore_place(
+        _window: &slint::Window,
+        _pos: Option<(i32, i32)>,
+        _monitor: Option<(&str, (f64, f64))>,
+    ) {
+    }
     pub fn restore_position(_window: &slint::Window, _pos: (i32, i32)) {}
 
     pub mod live_resize {
@@ -42,7 +47,11 @@ pub mod native {
         RightRelease,
     }
 
-    pub fn on_event(_window: &slint::Window, _hook: impl FnMut(&slint::Window, &Event) -> bool + 'static) {}
+    pub fn on_event(
+        _window: &slint::Window,
+        _hook: impl FnMut(&slint::Window, &Event) -> bool + 'static,
+    ) {
+    }
 
     pub fn scale_factor(window: &slint::Window) -> f64 {
         window.scale_factor() as f64
@@ -88,14 +97,25 @@ pub mod drag {
 
     impl Mover {
         pub fn move_by(&self, _window: &slint::Window, _dx: f32, _dy: f32, _first: bool) {}
-        pub fn move_within(&self, _window: &slint::Window, _dx: f32, _dy: f32, _first: bool, _bounds: Option<(i32, i32, u32, u32)>) {}
+        pub fn move_within(
+            &self,
+            _window: &slint::Window,
+            _dx: f32,
+            _dy: f32,
+            _first: bool,
+            _bounds: Option<(i32, i32, u32, u32)>,
+        ) {
+        }
         pub fn resize_within(&self, _window: &slint::Window, _r: Resize) {}
         pub fn target(&self) -> Option<(i32, i32)> {
             None
         }
     }
 
-    pub fn clamp_into(r: (i32, i32, u32, u32), _bounds: Option<(i32, i32, u32, u32)>) -> (i32, i32) {
+    pub fn clamp_into(
+        r: (i32, i32, u32, u32),
+        _bounds: Option<(i32, i32, u32, u32)>,
+    ) -> (i32, i32) {
         (r.0, r.1)
     }
 
@@ -123,7 +143,16 @@ pub mod desktop {
         pub action: String,
     }
 
-    pub fn notify(_app: &str, _icon: &str, _summary: &str, _body: &str, _actions: &[(&str, &str)], _tag: &str, _reply: Option<Sender<Answer>>) {}
+    pub fn notify(
+        _app: &str,
+        _icon: &str,
+        _summary: &str,
+        _body: &str,
+        _actions: &[(&str, &str)],
+        _tag: &str,
+        _reply: Option<Sender<Answer>>,
+    ) {
+    }
 
     pub fn close(_tag: &str) {}
 

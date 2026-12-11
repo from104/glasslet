@@ -139,7 +139,11 @@ impl Plan {
 
 /// The documents `app` watches: its own and the Suite's shared one.
 pub fn watched(app: &str) -> Vec<&'static Doc> {
-    DOCS.iter().filter(|d| d.file == "shared.json" || d.file.strip_prefix(app).is_some_and(|r| r.starts_with('/'))).collect()
+    DOCS.iter()
+        .filter(|d| {
+            d.file == "shared.json" || d.file.strip_prefix(app).is_some_and(|r| r.starts_with('/'))
+        })
+        .collect()
 }
 
 /// One run, as the app's thread does it.
@@ -148,22 +152,41 @@ pub fn run_once(p: &Paths) -> Outcome {
     if !c.google || !c.settings {
         return Outcome::Off;
     }
-    let Ok(_lock) = account::lock(p) else { return Outcome::Busy };
+    let Ok(_lock) = account::lock(p) else {
+        return Outcome::Busy;
+    };
     let t = glasslet_google::http::Ureq::default();
     let now = glasslet_shell::time::now_ms();
     let mut d = match account::drive(p, &t, now) {
         Ok(d) => d,
         Err(Need::Off) => return Outcome::Off,
         Err(Need::SignIn) => return Outcome::Auth,
-        Err(Need::Error(e)) => return Outcome::Failed { offline: false, error: e },
+        Err(Need::Error(e)) => {
+            return Outcome::Failed {
+                offline: false,
+                error: e,
+            };
+        }
     };
-    let r = crate::sync(&p.config_root, &p.state("settings"), DOCS, &mut d, &c.email, now);
+    let r = crate::sync(
+        &p.config_root,
+        &p.state("settings"),
+        DOCS,
+        &mut d,
+        &c.email,
+        now,
+    );
     if r.auth {
         Outcome::Auth
     } else if r.ok() {
-        Outcome::Done { wrote: !r.down.is_empty() }
+        Outcome::Done {
+            wrote: !r.down.is_empty(),
+        }
     } else {
-        Outcome::Failed { offline: r.offline, error: r.errors.join("; ") }
+        Outcome::Failed {
+            offline: r.offline,
+            error: r.errors.join("; "),
+        }
     }
 }
 
@@ -197,7 +220,10 @@ impl Status {
             }
             Outcome::Off => self.problem = None,
             Outcome::Auth => self.problem = Some(String::new()),
-            Outcome::Failed { offline: false, error } => self.problem = Some(error.clone()),
+            Outcome::Failed {
+                offline: false,
+                error,
+            } => self.problem = Some(error.clone()),
             // Offline or a busy lock: nothing to say.
             Outcome::Failed { offline: true, .. } | Outcome::Busy => {}
         }
@@ -249,13 +275,33 @@ impl Auto {
     pub fn with_paths(paths: Option<Paths>, app: &str) -> Auto {
         // The last good sync as the state says; an old error is not shown
         // (it may have been the network).
-        let last_ok = paths.as_ref().map_or(0, |p| crate::State::load(&p.state("settings")).last_ok);
+        let last_ok = paths
+            .as_ref()
+            .map_or(0, |p| crate::State::load(&p.state("settings")).last_ok);
         let panel = crate::panel::Panel::new(paths.clone());
-        Auto { paths, docs: watched(app), plan: Plan::default(), rx: None, stamps: Vec::new(), seen: 0, who: None, status: Status { last_ok, problem: None }, panel, sign_ins: 0 }
+        Auto {
+            paths,
+            docs: watched(app),
+            plan: Plan::default(),
+            rx: None,
+            stamps: Vec::new(),
+            seen: 0,
+            who: None,
+            status: Status {
+                last_ok,
+                problem: None,
+            },
+            panel,
+            sign_ins: 0,
+        }
     }
 
     fn files(&self, p: &Paths) -> Vec<PathBuf> {
-        let mut v: Vec<PathBuf> = self.docs.iter().map(|d| p.config_root.join(d.file)).collect();
+        let mut v: Vec<PathBuf> = self
+            .docs
+            .iter()
+            .map(|d| p.config_root.join(d.file))
+            .collect();
         v.push(p.config_root.join("sync.json"));
         v
     }
@@ -264,7 +310,10 @@ impl Auto {
     fn look(&mut self) {
         let Some(p) = &self.paths else { return };
         let files = self.files(p);
-        let stamps: Vec<_> = files.iter().map(|f| glasslet_shell::paths::mtime(f)).collect();
+        let stamps: Vec<_> = files
+            .iter()
+            .map(|f| glasslet_shell::paths::mtime(f))
+            .collect();
         if stamps == self.stamps {
             return;
         }
@@ -278,7 +327,10 @@ impl Auto {
         use std::hash::{Hash, Hasher};
         let mut h = std::collections::hash_map::DefaultHasher::new();
         for (d, f) in self.docs.iter().zip(&files) {
-            std::fs::read_to_string(f).ok().and_then(|t| project(d, &t)).hash(&mut h);
+            std::fs::read_to_string(f)
+                .ok()
+                .and_then(|t| project(d, &t))
+                .hash(&mut h);
         }
         self.seen = h.finish();
     }
@@ -303,7 +355,10 @@ impl Auto {
         }
         let end = match self.rx.as_ref().map(Receiver::try_recv) {
             Some(Ok(o)) => Some(o),
-            Some(Err(TryRecvError::Disconnected)) => Some(Outcome::Failed { offline: false, error: "the sync stopped".into() }),
+            Some(Err(TryRecvError::Disconnected)) => Some(Outcome::Failed {
+                offline: false,
+                error: "the sync stopped".into(),
+            }),
             _ => None,
         };
         if let Some(o) = end {
@@ -313,7 +368,9 @@ impl Auto {
             self.status.note(now, &o);
         }
         self.look();
-        let Some(p) = self.paths.clone() else { return false };
+        let Some(p) = self.paths.clone() else {
+            return false;
+        };
         if self.plan.tick(now, self.seen, self.who.as_deref(), hold) {
             let (tx, rx) = channel();
             std::thread::spawn(move || {
@@ -327,13 +384,24 @@ impl Auto {
     /// The shared Google block's rows before the app's own (see
     /// [`crate::panel`]). `auth_lost`: the app's own sync lost the sign-in.
     pub fn head(&self, lang: &str, now: i64, auth_lost: bool) -> Vec<crate::panel::Row> {
-        self.panel.head(lang, now, &self.status.shown(true), self.running(), auth_lost)
+        self.panel.head(
+            lang,
+            now,
+            &self.status.shown(true),
+            self.running(),
+            auth_lost,
+        )
     }
 
     /// A shared row pressed (see [`crate::panel::Panel::press`]); "Sign in
     /// again" when the rows say so.
     pub fn press(&mut self, id: &str, now: i64, cx: &crate::panel::Ctx) -> crate::panel::Pressed {
-        let cx = crate::panel::Ctx { auth_lost: self.panel.needs_sign_in(&self.status.shown(true), cx.auth_lost), ..*cx };
+        let cx = crate::panel::Ctx {
+            auth_lost: self
+                .panel
+                .needs_sign_in(&self.status.shown(true), cx.auth_lost),
+            ..*cx
+        };
         self.panel.press(id, now, &cx)
     }
 
@@ -375,7 +443,10 @@ mod tests {
 
     /// Ticks once a second from `from` to `to` (inclusive); the times it starts.
     fn run(p: &mut Plan, from: i64, to: i64, seen: u64, who: Option<&str>) -> Vec<i64> {
-        (from..=to).step_by(1000).filter(|&t| p.tick(t, seen, who, false)).collect()
+        (from..=to)
+            .step_by(1000)
+            .filter(|&t| p.tick(t, seen, who, false))
+            .collect()
     }
 
     #[test]
@@ -393,7 +464,10 @@ mod tests {
         p.tick(0, 1, ME, false);
         p.done(0, &Outcome::Done { wrote: false }, 1);
         assert!(!p.tick(10_000, 2, ME, false), "changed: wait");
-        assert!(!p.tick(13_000, 3, ME, false), "changed again: wait from here");
+        assert!(
+            !p.tick(13_000, 3, ME, false),
+            "changed again: wait from here"
+        );
         assert!(!p.tick(17_000, 3, ME, false));
         assert!(p.tick(18_000, 3, ME, false), "5 s after the last change");
     }
@@ -413,7 +487,14 @@ mod tests {
         let mut t = 0;
         for _ in 0..7 {
             assert!(p.tick(t, 0, ME, false));
-            p.done(t, &Outcome::Failed { offline: true, error: "network".into() }, 0);
+            p.done(
+                t,
+                &Outcome::Failed {
+                    offline: true,
+                    error: "network".into(),
+                },
+                0,
+            );
             let next = p.next;
             assert!(!p.tick(next - 1, 0, ME, false));
             waits.push((next - t) / 60_000);
@@ -429,7 +510,10 @@ mod tests {
     fn signed_out_or_off_skips_quietly_and_runs_once_on() {
         let mut p = Plan::default();
         assert!(run(&mut p, 0, 30_000, 1, None).is_empty());
-        assert!(!p.tick(31_000, 2, None, false), "a change while off is not kept");
+        assert!(
+            !p.tick(31_000, 2, None, false),
+            "a change while off is not kept"
+        );
         assert!(p.tick(32_000, 2, ME, false), "turned on: at once");
     }
 
@@ -452,10 +536,26 @@ mod tests {
         st.note(5, &Outcome::Done { wrote: false });
         assert_eq!(st.shown(true), Shown::Synced(5));
         assert_eq!(st.shown(false), Shown::Hidden, "off");
-        st.note(9, &Outcome::Failed { offline: true, error: "network: dns".into() });
+        st.note(
+            9,
+            &Outcome::Failed {
+                offline: true,
+                error: "network: dns".into(),
+            },
+        );
         st.note(9, &Outcome::Busy);
-        assert_eq!(st.shown(true), Shown::Synced(5), "offline and busy say nothing");
-        st.note(10, &Outcome::Failed { offline: false, error: "server answered 500".into() });
+        assert_eq!(
+            st.shown(true),
+            Shown::Synced(5),
+            "offline and busy say nothing"
+        );
+        st.note(
+            10,
+            &Outcome::Failed {
+                offline: false,
+                error: "server answered 500".into(),
+            },
+        );
         assert_eq!(st.shown(true), Shown::Failed("server answered 500".into()));
         st.note(11, &Outcome::Auth);
         assert_eq!(st.shown(true), Shown::SignIn);
@@ -477,8 +577,14 @@ mod tests {
         let mut p = Plan::default();
         p.tick(0, 0, ME, false);
         p.done(0, &Outcome::Auth, 0);
-        assert!(run(&mut p, 1_000, 2 * EVERY, 5, ME).is_empty(), "paused, changes too");
-        assert!(p.tick(2 * EVERY + 1_000, 5, Some("c@d"), false), "another sign-in");
+        assert!(
+            run(&mut p, 1_000, 2 * EVERY, 5, ME).is_empty(),
+            "paused, changes too"
+        );
+        assert!(
+            p.tick(2 * EVERY + 1_000, 5, Some("c@d"), false),
+            "another sign-in"
+        );
         let mut q = Plan::default();
         q.tick(0, 0, ME, false);
         q.done(0, &Outcome::Auth, 0);
@@ -489,11 +595,18 @@ mod tests {
     #[test]
     fn each_app_watches_its_own_files_and_the_shared_one() {
         let names = |app| watched(app).iter().map(|d| d.file).collect::<Vec<_>>();
-        assert_eq!(names("calc"), ["shared.json", "calc/settings.json", "calc/history.csv"]);
+        assert_eq!(
+            names("calc"),
+            ["shared.json", "calc/settings.json", "calc/history.csv"]
+        );
         assert_eq!(names("clock"), ["shared.json", "clock/settings.json"]);
         assert_eq!(names("memo"), ["shared.json", "memo/settings.json"]);
         assert_eq!(names("day"), ["shared.json", "day/settings.json"]);
         assert_eq!(names("todo"), ["shared.json", "todo/settings.json"]);
-        assert_eq!(names("cal"), ["shared.json"], "a prefix of another name is not its folder");
+        assert_eq!(
+            names("cal"),
+            ["shared.json"],
+            "a prefix of another name is not its folder"
+        );
     }
 }

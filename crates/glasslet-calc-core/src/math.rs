@@ -38,7 +38,10 @@ fn lit(s: &str) -> BigDecimal {
 }
 
 fn work(n: BigDecimal) -> BigDecimal {
-    n.with_precision_round(NonZeroU64::new(WORK).expect("non-zero"), RoundingMode::HalfEven)
+    n.with_precision_round(
+        NonZeroU64::new(WORK).expect("non-zero"),
+        RoundingMode::HalfEven,
+    )
 }
 
 fn pi() -> BigDecimal {
@@ -144,7 +147,9 @@ pub fn ln(x: &BigDecimal) -> Result<BigDecimal, CalcError> {
         }
         sum += term;
     }
-    Ok(work(sum * BigDecimal::from(32) + lit(LN10) * BigDecimal::from(k)))
+    Ok(work(
+        sum * BigDecimal::from(32) + lit(LN10) * BigDecimal::from(k),
+    ))
 }
 
 /// Integer power by squaring. Callers check the size first.
@@ -178,7 +183,11 @@ pub fn pow(a: &BigDecimal, b: &BigDecimal) -> Result<BigDecimal, CalcError> {
         return Ok(BigDecimal::one());
     }
     if a.is_zero() {
-        return if b.is_negative() { Err(CalcError::DivideByZero) } else { Ok(BigDecimal::zero()) };
+        return if b.is_negative() {
+            Err(CalcError::DivideByZero)
+        } else {
+            Ok(BigDecimal::zero())
+        };
     }
     let size = log10_estimate(a) * b.to_f64().unwrap_or(f64::INFINITY);
     if size > 1100.0 {
@@ -190,7 +199,11 @@ pub fn pow(a: &BigDecimal, b: &BigDecimal) -> Result<BigDecimal, CalcError> {
     if is_integer(b) {
         let e = b.abs().to_u64().ok_or(CalcError::Overflow)?;
         let p = powi(a, e);
-        return Ok(if b.is_negative() { work(BigDecimal::one() / p) } else { p });
+        return Ok(if b.is_negative() {
+            work(BigDecimal::one() / p)
+        } else {
+            p
+        });
     }
     if a.is_negative() {
         return Err(CalcError::Undefined);
@@ -231,7 +244,10 @@ pub fn factorial(n: &BigDecimal) -> Result<BigDecimal, CalcError> {
         return Err(CalcError::Undefined);
     }
     // 450! ≈ 10^1000
-    let n = n.to_u64().filter(|&v| v <= 450).ok_or(CalcError::Overflow)?;
+    let n = n
+        .to_u64()
+        .filter(|&v| v <= 450)
+        .ok_or(CalcError::Overflow)?;
     let mut acc = BigDecimal::one();
     for i in 2..=n {
         acc = work(acc * BigDecimal::from(i));
@@ -247,7 +263,11 @@ pub fn sin_deg(d: &BigDecimal) -> BigDecimal {
         a += &full;
     }
     // a in [0, 360)
-    let (a, sign) = if a > 180 { (a - BigDecimal::from(180), -1) } else { (a, 1) };
+    let (a, sign) = if a > 180 {
+        (a - BigDecimal::from(180), -1)
+    } else {
+        (a, 1)
+    };
     let a = if a > 90 { BigDecimal::from(180) - a } else { a };
     // a in [0, 90]
     let v = if a > 45 {
@@ -265,7 +285,10 @@ pub fn cos_deg(d: &BigDecimal) -> BigDecimal {
 /// tan in degrees; undefined where cos is 0 (QCalc showed a huge number).
 pub fn tan_deg(d: &BigDecimal) -> Result<BigDecimal, CalcError> {
     let c = cos_deg(d);
-    let c64 = c.with_precision_round(NonZeroU64::new(crate::PRECISION).expect("non-zero"), RoundingMode::HalfUp);
+    let c64 = c.with_precision_round(
+        NonZeroU64::new(crate::PRECISION).expect("non-zero"),
+        RoundingMode::HalfUp,
+    );
     if c64.is_zero() {
         return Err(CalcError::Undefined);
     }
@@ -320,7 +343,11 @@ fn atan_rad(x: &BigDecimal) -> BigDecimal {
     if x.abs() > BigDecimal::one() {
         let half_pi = pi() / BigDecimal::from(2);
         let r = atan_rad(&work(BigDecimal::one() / x));
-        return if x.is_positive() { work(half_pi - r) } else { work(-half_pi - r) };
+        return if x.is_positive() {
+            work(half_pi - r)
+        } else {
+            work(-half_pi - r)
+        };
     }
     let mut y = x.clone();
     for _ in 0..2 {

@@ -24,7 +24,10 @@ pub const UPDATE_INTERVAL_MS: i64 = 12 * 60 * 60 * 1000;
 
 /// (id, name, symbol) of a known currency.
 pub fn info(id: &str) -> Option<(&'static str, &'static str, &'static str)> {
-    CURRENCIES.iter().find(|c| c.0 == id).map(|c| (c.0, c.1, c.2))
+    CURRENCIES
+        .iter()
+        .find(|c| c.0 == id)
+        .map(|c| (c.0, c.1, c.2))
 }
 
 /// Rates: units of each currency per 1 EUR, as decimal text.
@@ -43,7 +46,10 @@ impl Default for Rates {
             .filter(|c| !c.3.is_empty())
             .map(|c| (c.0.to_string(), c.3.to_string()))
             .collect();
-        Self { rates, fetched_at: 0 }
+        Self {
+            rates,
+            fetched_at: 0,
+        }
     }
 }
 
@@ -60,14 +66,22 @@ fn number_text(v: &Value) -> Option<String> {
 pub fn parse_frankfurter(text: &str) -> Option<BTreeMap<String, String>> {
     let v: Value = serde_json::from_str(text).ok()?;
     let m = v.get("rates")?.as_object()?;
-    Some(m.iter().filter_map(|(k, v)| Some((k.to_uppercase(), number_text(v)?))).collect())
+    Some(
+        m.iter()
+            .filter_map(|(k, v)| Some((k.to_uppercase(), number_text(v)?)))
+            .collect(),
+    )
 }
 
 /// fawazahmed0: `{"eur": {"usd": 1.08, …}}`.
 pub fn parse_fawazahmed0(text: &str) -> Option<BTreeMap<String, String>> {
     let v: Value = serde_json::from_str(text).ok()?;
     let m = v.get("eur")?.as_object()?;
-    Some(m.iter().filter_map(|(k, v)| Some((k.to_uppercase(), number_text(v)?))).collect())
+    Some(
+        m.iter()
+            .filter_map(|(k, v)| Some((k.to_uppercase(), number_text(v)?)))
+            .collect(),
+    )
 }
 
 impl Rates {
@@ -85,7 +99,10 @@ impl Rates {
         rates.extend(frankfurter.unwrap_or_default());
         rates.insert("EUR".into(), "1".into());
         rates.retain(|k, _| info(k).is_some());
-        Some(Rates { rates, fetched_at: now_ms })
+        Some(Rates {
+            rates,
+            fetched_at: now_ms,
+        })
     }
 
     pub fn is_stale(&self, now_ms: i64) -> bool {
@@ -93,7 +110,10 @@ impl Rates {
     }
 
     /// Currencies that have a rate, in table order.
-    pub fn available(&self) -> impl Iterator<Item = &'static (&'static str, &'static str, &'static str, &'static str)> {
+    pub fn available(
+        &self,
+    ) -> impl Iterator<Item = &'static (&'static str, &'static str, &'static str, &'static str)>
+    {
         CURRENCIES.iter().filter(|c| self.rates.contains_key(c.0))
     }
 
@@ -106,7 +126,12 @@ impl Rates {
     }
 
     /// `amount` of `from` in `to`.
-    pub fn convert(&self, amount: &BigDecimal, from: &str, to: &str) -> Result<BigDecimal, CalcError> {
+    pub fn convert(
+        &self,
+        amount: &BigDecimal,
+        from: &str,
+        to: &str,
+    ) -> Result<BigDecimal, CalcError> {
         if from == to {
             return Ok(amount.clone());
         }
@@ -115,7 +140,8 @@ impl Rates {
 
     /// The cache file: `{"fetchedAt": ms, "base": "EUR", "rates": {…}}`.
     pub fn to_json(&self) -> String {
-        serde_json::json!({ "fetchedAt": self.fetched_at, "base": "EUR", "rates": self.rates }).to_string()
+        serde_json::json!({ "fetchedAt": self.fetched_at, "base": "EUR", "rates": self.rates })
+            .to_string()
     }
 
     pub fn from_json(text: &str) -> Option<Rates> {
@@ -130,7 +156,10 @@ impl Rates {
             .filter(|(k, _)| info(k).is_some())
             .filter_map(|(k, v)| Some((k.clone(), number_text(v)?)))
             .collect();
-        (!rates.is_empty()).then(|| Rates { rates, fetched_at: v.get("fetchedAt").and_then(Value::as_i64).unwrap_or(0) })
+        (!rates.is_empty()).then(|| Rates {
+            rates,
+            fetched_at: v.get("fetchedAt").and_then(Value::as_i64).unwrap_or(0),
+        })
     }
 }
 
@@ -155,8 +184,11 @@ mod tests {
 
     #[test]
     fn merge_and_convert() {
-        let fr = parse_frankfurter(r#"{"amount":1.0,"base":"EUR","rates":{"USD":1.25,"KRW":1500}}"#);
-        let fa = parse_fawazahmed0(r#"{"date":"x","eur":{"usd":1.2,"btc":0.00001,"zzz":3,"krw":"bad"}}"#);
+        let fr =
+            parse_frankfurter(r#"{"amount":1.0,"base":"EUR","rates":{"USD":1.25,"KRW":1500}}"#);
+        let fa = parse_fawazahmed0(
+            r#"{"date":"x","eur":{"usd":1.2,"btc":0.00001,"zzz":3,"krw":"bad"}}"#,
+        );
         let r = Rates::merge(fr, fa, 100).unwrap();
         assert_eq!(r.rates["USD"], "1.25"); // Frankfurter wins
         assert_eq!(r.rates["BTC"], "0.00001");

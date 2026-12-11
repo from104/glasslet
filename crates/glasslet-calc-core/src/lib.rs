@@ -212,7 +212,8 @@ pub fn plain_number(n: &BigDecimal) -> String {
 
 pub(crate) fn round(n: BigDecimal) -> BigDecimal {
     let prec = NonZeroU64::new(PRECISION).expect("non-zero precision");
-    n.with_precision_round(prec, RoundingMode::HalfUp).normalized()
+    n.with_precision_round(prec, RoundingMode::HalfUp)
+        .normalized()
 }
 
 /// Decimal exponent of the leading digit: 1234 → 3, 0.05 → -2. Zero → 0.
@@ -253,7 +254,12 @@ fn parse(s: &str) -> BigDecimal {
     BigDecimal::from_str(t).unwrap_or_else(|_| BigDecimal::zero())
 }
 
-fn binary(op: BinaryOp, a: &BigDecimal, b: &BigDecimal, word: u32) -> Result<BigDecimal, CalcError> {
+fn binary(
+    op: BinaryOp,
+    a: &BigDecimal,
+    b: &BigDecimal,
+    word: u32,
+) -> Result<BigDecimal, CalcError> {
     checked(match op {
         BinaryOp::Add => a + b,
         BinaryOp::Sub => a - b,
@@ -391,7 +397,8 @@ impl Calculator {
 
     /// The left number, as decimal text, for the view to format.
     pub fn pending_expression_with(&self, num: &dyn Fn(&str) -> String) -> Option<String> {
-        self.operator.map(|op| format!("{} {}", num(&plain(&self.previous)), op.symbol()))
+        self.operator
+            .map(|op| format!("{} {}", num(&plain(&self.previous)), op.symbol()))
     }
 
     // ---- input -----------------------------------------------------------
@@ -401,7 +408,11 @@ impl Calculator {
         let d = char::from_digit(digit as u32, self.radix)
             .ok_or(CalcError::InvalidDigit)?
             .to_ascii_uppercase();
-        let typed = self.buffer.chars().filter(char::is_ascii_alphanumeric).count();
+        let typed = self
+            .buffer
+            .chars()
+            .filter(char::is_ascii_alphanumeric)
+            .count();
         if !self.buffer_reset && self.buffer != "0" && typed >= max_input_digits(self.radix) {
             return Ok(());
         }
@@ -562,7 +573,9 @@ impl Calculator {
 
     /// Put back the deleted record `id` where it was (QCalc restoreRecord).
     pub fn restore_deleted(&mut self, id: u64) -> bool {
-        let Some(k) = self.deleted.iter().position(|r| r.id == id) else { return false };
+        let Some(k) = self.deleted.iter().position(|r| r.id == id) else {
+            return false;
+        };
         let r = self.deleted.remove(k);
         self.put_back(r);
         true
@@ -571,7 +584,11 @@ impl Calculator {
     /// Ids grow with time and the list is newest first, so a record goes
     /// back before the first older one (right even when undone out of order).
     fn put_back(&mut self, r: Record) {
-        let at = self.records.iter().position(|x| x.id < r.id).unwrap_or(self.records.len());
+        let at = self
+            .records
+            .iter()
+            .position(|x| x.id < r.id)
+            .unwrap_or(self.records.len());
         self.records.insert(at, r);
         self.records.truncate(MAX_RECORDS);
     }
@@ -815,7 +832,11 @@ impl Calculator {
     }
 
     fn sync_to_buffer(&mut self) {
-        self.buffer = if self.radix == 10 { plain(&self.current) } else { radix::to_radix(&self.current, self.radix) };
+        self.buffer = if self.radix == 10 {
+            plain(&self.current)
+        } else {
+            radix::to_radix(&self.current, self.radix)
+        };
     }
 
     /// Before a bit operation: replace the number by |x| floored, and say so.
@@ -838,10 +859,16 @@ pub fn filter_number(text: &str, radix: u32) -> String {
     }
     // QCalc: the number's characters and `-` stay; a `-` before them all
     // makes it negative (`$ -1,234` → -1234, `5-3` → 53).
-    let negative = text.chars().find(|c| c.is_digit(radix) || *c == '.' || *c == '-') == Some('-');
+    let negative = text
+        .chars()
+        .find(|c| c.is_digit(radix) || *c == '.' || *c == '-')
+        == Some('-');
     let body = text.trim_start_matches(|c: char| !c.is_ascii_alphanumeric() && c != '.');
     let mark = radix::prefix(radix);
-    let body = if !mark.is_empty() && body.len() > mark.len() && body[..mark.len()].eq_ignore_ascii_case(mark) {
+    let body = if !mark.is_empty()
+        && body.len() > mark.len()
+        && body[..mark.len()].eq_ignore_ascii_case(mark)
+    {
         &body[mark.len()..]
     } else {
         body
@@ -913,7 +940,9 @@ impl Record {
         if q.is_empty() {
             return true;
         }
-        let hay = format!("{} = {} {}", self.expression(), self.result, self.memo).to_lowercase().replace(',', "");
+        let hay = format!("{} = {} {}", self.expression(), self.result, self.memo)
+            .to_lowercase()
+            .replace(',', "");
         hay.contains(&q)
     }
 }
@@ -955,7 +984,9 @@ impl Calculator {
         if self.radix != 10 {
             return f.group(&self.buffer);
         }
-        if self.buffer_reset || self.buffer.chars().filter(char::is_ascii_digit).count() > DISPLAY_DIGITS {
+        if self.buffer_reset
+            || self.buffer.chars().filter(char::is_ascii_digit).count() > DISPLAY_DIGITS
+        {
             f.number(&self.buffer)
         } else {
             f.group(&self.buffer)
@@ -963,7 +994,9 @@ impl Calculator {
     }
 
     pub fn display(&self) -> String {
-        if self.buffer_reset || self.buffer.chars().filter(char::is_ascii_digit).count() > DISPLAY_DIGITS {
+        if self.buffer_reset
+            || self.buffer.chars().filter(char::is_ascii_digit).count() > DISPLAY_DIGITS
+        {
             display_number(&self.buffer)
         } else {
             format_number(&self.buffer)
@@ -1211,8 +1244,15 @@ mod tests {
         for _ in 0..8 {
             c.unary(UnaryOp::Square).unwrap();
         }
-        let digits = c.current_number().chars().filter(|ch| ch.is_ascii_digit()).count();
-        assert!(digits > 64, "integer part grows, significant digits stay 64");
+        let digits = c
+            .current_number()
+            .chars()
+            .filter(|ch| ch.is_ascii_digit())
+            .count();
+        assert!(
+            digits > 64,
+            "integer part grows, significant digits stay 64"
+        );
     }
 
     #[test]
@@ -1248,7 +1288,10 @@ mod tests {
         c.delete_record(ids[0]);
         c.delete_record(ids[2]);
         assert!(c.restore_deleted(ids[0]));
-        assert_eq!(c.records().iter().map(|r| r.id).collect::<Vec<_>>(), vec![ids[0], ids[1]]);
+        assert_eq!(
+            c.records().iter().map(|r| r.id).collect::<Vec<_>>(),
+            vec![ids[0], ids[1]]
+        );
         assert!(c.undo_delete());
         assert_eq!(c.records().iter().map(|r| r.id).collect::<Vec<_>>(), ids);
         assert!(!c.restore_deleted(ids[0]));
@@ -1339,11 +1382,20 @@ mod tests {
 
     #[test]
     fn display_rounds_to_fit() {
-        assert_eq!(display_number("0.3333333333333333333333333333333333333333333333333333333333333333"), "0.3333333333333333");
-        assert_eq!(display_number("0.6666666666666666666666666666666666666666666666666666666666666667"), "0.6666666666666667");
+        assert_eq!(
+            display_number("0.3333333333333333333333333333333333333333333333333333333333333333"),
+            "0.3333333333333333"
+        );
+        assert_eq!(
+            display_number("0.6666666666666666666666666666666666666666666666666666666666666667"),
+            "0.6666666666666667"
+        );
         assert_eq!(display_number("1234567.891"), "1,234,567.891");
         assert_eq!(display_number("-42"), "-42");
-        assert_eq!(display_number("12345678901234567890"), "1.234567890e+19".replace("890e", "89e"));
+        assert_eq!(
+            display_number("12345678901234567890"),
+            "1.234567890e+19".replace("890e", "89e")
+        );
         assert_eq!(display_number("0.0000001234"), "1.234e-7");
         assert_eq!(display_number("0.00001234"), "0.00001234");
         assert_eq!(display_number("1e40"), "1e+40");

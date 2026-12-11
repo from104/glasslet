@@ -43,7 +43,13 @@ pub struct Holiday {
 /// 월력요항 for 2026-06-03). None are announced for 2027 as of 2026-12.
 const EXTRA: &[(i32, u8, u8, &str, &str)] = &[
     (2024, 4, 10, "국회의원선거", "National Assembly election"),
-    (2024, 10, 1, "임시공휴일(국군의 날)", "Temporary holiday (Armed Forces Day)"),
+    (
+        2024,
+        10,
+        1,
+        "임시공휴일(국군의 날)",
+        "Temporary holiday (Armed Forces Day)",
+    ),
     (2025, 1, 27, "임시공휴일", "Temporary holiday"),
     (2025, 6, 3, "대통령선거", "Presidential election"),
     (2026, 6, 3, "전국동시지방선거", "Local elections"),
@@ -70,14 +76,31 @@ struct Base {
 fn base(year: i32) -> Vec<Base> {
     let mut v = Vec::new();
     let mut solar = |m: u8, d: u8, ko, en, sub| {
-        v.push(Base { date: Date { y: year, m, d }, ko, en, sub });
+        v.push(Base {
+            date: Date { y: year, m, d },
+            ko,
+            en,
+            sub,
+        });
     };
     use Sub::*;
     // The 2021 rule began on 08-04 and the 2023 rule on 05-04; no covered
     // holiday of those years fell on a weekend before the start date.
-    let national = if year >= 2021 { WeekendOrOverlap } else { Never };
-    let buddhist = if year >= 2023 { WeekendOrOverlap } else { Never };
-    let children = if year >= 2014 { WeekendOrOverlap } else { Never };
+    let national = if year >= 2021 {
+        WeekendOrOverlap
+    } else {
+        Never
+    };
+    let buddhist = if year >= 2023 {
+        WeekendOrOverlap
+    } else {
+        Never
+    };
+    let children = if year >= 2014 {
+        WeekendOrOverlap
+    } else {
+        Never
+    };
     let lunar_sub = if year >= 2014 { SundayOrOverlap } else { Never };
 
     solar(1, 1, "1월 1일", "New Year's Day", Never);
@@ -94,7 +117,11 @@ fn base(year: i32) -> Vec<Base> {
     solar(5, 5, "어린이날", "Children's Day", children);
     solar(6, 6, "현충일", "Memorial Day", Never);
     if year <= 2007 || year >= 2026 {
-        let s = if year >= 2026 { WeekendOrOverlap } else { Never };
+        let s = if year >= 2026 {
+            WeekendOrOverlap
+        } else {
+            Never
+        };
         solar(7, 17, "제헌절", "Constitution Day", s);
     }
     solar(8, 15, "광복절", "Liberation Day", national);
@@ -107,23 +134,50 @@ fn base(year: i32) -> Vec<Base> {
     }
     solar(12, 25, "기독탄신일", "Christmas Day", buddhist);
 
-    let lunar_day = |m: u8, d: u8| lunar::to_solar(lunar::LunarDate { year, month: m, day: d, leap: false });
+    let lunar_day = |m: u8, d: u8| {
+        lunar::to_solar(lunar::LunarDate {
+            year,
+            month: m,
+            day: d,
+            leap: false,
+        })
+    };
     if let Some(ny) = lunar::new_year(year) {
         for k in -1..=1 {
-            v.push(Base { date: ny.add_days(k), ko: "설날", en: "Seollal", sub: lunar_sub });
+            v.push(Base {
+                date: ny.add_days(k),
+                ko: "설날",
+                en: "Seollal",
+                sub: lunar_sub,
+            });
         }
     }
     if let Some(b) = lunar_day(4, 8) {
-        v.push(Base { date: b, ko: "부처님오신날", en: "Buddha's Birthday", sub: buddhist });
+        v.push(Base {
+            date: b,
+            ko: "부처님오신날",
+            en: "Buddha's Birthday",
+            sub: buddhist,
+        });
     }
     if let Some(c) = lunar_day(8, 15) {
         for k in -1..=1 {
-            v.push(Base { date: c.add_days(k), ko: "추석", en: "Chuseok", sub: lunar_sub });
+            v.push(Base {
+                date: c.add_days(k),
+                ko: "추석",
+                en: "Chuseok",
+                sub: lunar_sub,
+            });
         }
     }
     for &(y, m, d, ko, en) in EXTRA {
         if y == year {
-            v.push(Base { date: Date { y, m, d }, ko, en, sub: Never });
+            v.push(Base {
+                date: Date { y, m, d },
+                ko,
+                en,
+                sub: Never,
+            });
         }
     }
     v
@@ -155,7 +209,12 @@ pub fn korean(year: i32) -> Vec<Holiday> {
             if !absorbed && b.sub != Sub::Never {
                 owed.push((*date, b.ko, b.en));
             }
-            out.push(Holiday { date: *date, name_ko: b.ko.into(), name_en: b.en.into(), substitute: false });
+            out.push(Holiday {
+                date: *date,
+                name_ko: b.ko.into(),
+                name_en: b.en.into(),
+                substitute: false,
+            });
         }
     }
     let mut taken: Vec<Date> = Vec::new();
@@ -196,26 +255,43 @@ impl Holidays {
 
     /// The built-in set with the user's overrides; an error names the bad part.
     pub fn with_overrides(json: &str) -> Result<Holidays, String> {
-        let v: serde_json::Value = serde_json::from_str(json).map_err(|e| format!("holidays.json: {e}"))?;
+        let v: serde_json::Value =
+            serde_json::from_str(json).map_err(|e| format!("holidays.json: {e}"))?;
         let obj = v.as_object().ok_or("holidays.json: not an object")?;
         match obj.get("v").and_then(|x| x.as_u64()) {
             Some(1) => {}
             _ => return Err("holidays.json: \"v\" must be 1".into()),
         }
         let date_of = |x: &serde_json::Value| {
-            x.as_str().and_then(Date::parse).ok_or_else(|| format!("holidays.json: bad date {x}"))
+            x.as_str()
+                .and_then(Date::parse)
+                .ok_or_else(|| format!("holidays.json: bad date {x}"))
         };
         let mut h = Holidays::default();
         if let Some(add) = obj.get("add") {
-            for item in add.as_array().ok_or("holidays.json: \"add\" must be a list")? {
+            for item in add
+                .as_array()
+                .ok_or("holidays.json: \"add\" must be a list")?
+            {
                 let date = date_of(item.get("date").unwrap_or(&serde_json::Value::Null))?;
-                let name = item.get("name").and_then(|x| x.as_str()).ok_or("holidays.json: \"add\" item needs a \"name\"")?;
+                let name = item
+                    .get("name")
+                    .and_then(|x| x.as_str())
+                    .ok_or("holidays.json: \"add\" item needs a \"name\"")?;
                 let name_en = item.get("name_en").and_then(|x| x.as_str()).unwrap_or(name);
-                h.add.push(Holiday { date, name_ko: name.into(), name_en: name_en.into(), substitute: false });
+                h.add.push(Holiday {
+                    date,
+                    name_ko: name.into(),
+                    name_en: name_en.into(),
+                    substitute: false,
+                });
             }
         }
         if let Some(rm) = obj.get("remove") {
-            for x in rm.as_array().ok_or("holidays.json: \"remove\" must be a list")? {
+            for x in rm
+                .as_array()
+                .ok_or("holidays.json: \"remove\" must be a list")?
+            {
                 h.remove.push(date_of(x)?);
             }
         }
@@ -232,8 +308,16 @@ impl Holidays {
 
     /// All holidays of `year`, sorted by date.
     pub fn in_year(&self, year: i32) -> Vec<Holiday> {
-        let mut v: Vec<Holiday> = korean(year).into_iter().filter(|h| !self.remove.contains(&h.date)).collect();
-        v.extend(self.add.iter().filter(|h| h.date.y == year && !self.remove.contains(&h.date)).cloned());
+        let mut v: Vec<Holiday> = korean(year)
+            .into_iter()
+            .filter(|h| !self.remove.contains(&h.date))
+            .collect();
+        v.extend(
+            self.add
+                .iter()
+                .filter(|h| h.date.y == year && !self.remove.contains(&h.date))
+                .cloned(),
+        );
         v.sort_by_key(|h| h.date);
         v
     }
@@ -245,63 +329,163 @@ mod tests {
 
     /// `(date, substitute)` of every entry, with dates as strings.
     fn list(year: i32) -> Vec<(String, bool)> {
-        korean(year).iter().map(|h| (h.date.to_string(), h.substitute)).collect()
+        korean(year)
+            .iter()
+            .map(|h| (h.date.to_string(), h.substitute))
+            .collect()
     }
 
     fn expect(spec: &[&str]) -> Vec<(String, bool)> {
         // "2024-02-12*" = substitute.
-        spec.iter().map(|s| (s.trim_end_matches('*').to_string(), s.ends_with('*'))).collect()
+        spec.iter()
+            .map(|s| (s.trim_end_matches('*').to_string(), s.ends_with('*')))
+            .collect()
     }
 
     // Official lists: KASI 월력요항 (astro.kasi.re.kr calendarData) for each
     // year, plus the election and temporary holidays announced later.
     #[test]
     fn official_2024() {
-        assert_eq!(list(2024), expect(&[
-            "2024-01-01", "2024-02-09", "2024-02-10", "2024-02-11", "2024-02-12*",
-            "2024-03-01", "2024-04-10", "2024-05-05", "2024-05-06*", "2024-05-15",
-            "2024-06-06", "2024-08-15", "2024-09-16", "2024-09-17", "2024-09-18",
-            "2024-10-01", "2024-10-03", "2024-10-09", "2024-12-25",
-        ]));
+        assert_eq!(
+            list(2024),
+            expect(&[
+                "2024-01-01",
+                "2024-02-09",
+                "2024-02-10",
+                "2024-02-11",
+                "2024-02-12*",
+                "2024-03-01",
+                "2024-04-10",
+                "2024-05-05",
+                "2024-05-06*",
+                "2024-05-15",
+                "2024-06-06",
+                "2024-08-15",
+                "2024-09-16",
+                "2024-09-17",
+                "2024-09-18",
+                "2024-10-01",
+                "2024-10-03",
+                "2024-10-09",
+                "2024-12-25",
+            ])
+        );
     }
 
     #[test]
     fn official_2025() {
-        assert_eq!(list(2025), expect(&[
-            "2025-01-01", "2025-01-27", "2025-01-28", "2025-01-29", "2025-01-30",
-            "2025-03-01", "2025-03-03*", "2025-05-05", "2025-05-05", "2025-05-06*",
-            "2025-06-03", "2025-06-06", "2025-08-15", "2025-10-03", "2025-10-05",
-            "2025-10-06", "2025-10-07", "2025-10-08*", "2025-10-09", "2025-12-25",
-        ]));
-        let sub = korean(2025).into_iter().find(|h| h.date == Date { y: 2025, m: 5, d: 6 }).unwrap();
+        assert_eq!(
+            list(2025),
+            expect(&[
+                "2025-01-01",
+                "2025-01-27",
+                "2025-01-28",
+                "2025-01-29",
+                "2025-01-30",
+                "2025-03-01",
+                "2025-03-03*",
+                "2025-05-05",
+                "2025-05-05",
+                "2025-05-06*",
+                "2025-06-03",
+                "2025-06-06",
+                "2025-08-15",
+                "2025-10-03",
+                "2025-10-05",
+                "2025-10-06",
+                "2025-10-07",
+                "2025-10-08*",
+                "2025-10-09",
+                "2025-12-25",
+            ])
+        );
+        let sub = korean(2025)
+            .into_iter()
+            .find(|h| {
+                h.date
+                    == Date {
+                        y: 2025,
+                        m: 5,
+                        d: 6,
+                    }
+            })
+            .unwrap();
         assert_eq!(sub.name_ko, "대체공휴일(부처님오신날)");
     }
 
     #[test]
     fn official_2026() {
-        assert_eq!(list(2026), expect(&[
-            "2026-01-01", "2026-02-16", "2026-02-17", "2026-02-18", "2026-03-01",
-            "2026-03-02*", "2026-05-01", "2026-05-05", "2026-05-24", "2026-05-25*",
-            "2026-06-03", "2026-06-06", "2026-07-17", "2026-08-15", "2026-08-17*",
-            "2026-09-24", "2026-09-25", "2026-09-26", "2026-10-03", "2026-10-05*",
-            "2026-10-09", "2026-12-25",
-        ]));
+        assert_eq!(
+            list(2026),
+            expect(&[
+                "2026-01-01",
+                "2026-02-16",
+                "2026-02-17",
+                "2026-02-18",
+                "2026-03-01",
+                "2026-03-02*",
+                "2026-05-01",
+                "2026-05-05",
+                "2026-05-24",
+                "2026-05-25*",
+                "2026-06-03",
+                "2026-06-06",
+                "2026-07-17",
+                "2026-08-15",
+                "2026-08-17*",
+                "2026-09-24",
+                "2026-09-25",
+                "2026-09-26",
+                "2026-10-03",
+                "2026-10-05*",
+                "2026-10-09",
+                "2026-12-25",
+            ])
+        );
     }
 
     #[test]
     fn official_2027() {
-        assert_eq!(list(2027), expect(&[
-            "2027-01-01", "2027-02-06", "2027-02-07", "2027-02-08", "2027-02-09*",
-            "2027-03-01", "2027-05-01", "2027-05-03*", "2027-05-05", "2027-05-13",
-            "2027-06-06", "2027-07-17", "2027-07-19*", "2027-08-15", "2027-08-16*",
-            "2027-09-14", "2027-09-15", "2027-09-16", "2027-10-03", "2027-10-04*",
-            "2027-10-09", "2027-10-11*", "2027-12-25", "2027-12-27*",
-        ]));
+        assert_eq!(
+            list(2027),
+            expect(&[
+                "2027-01-01",
+                "2027-02-06",
+                "2027-02-07",
+                "2027-02-08",
+                "2027-02-09*",
+                "2027-03-01",
+                "2027-05-01",
+                "2027-05-03*",
+                "2027-05-05",
+                "2027-05-13",
+                "2027-06-06",
+                "2027-07-17",
+                "2027-07-19*",
+                "2027-08-15",
+                "2027-08-16*",
+                "2027-09-14",
+                "2027-09-15",
+                "2027-09-16",
+                "2027-10-03",
+                "2027-10-04*",
+                "2027-10-09",
+                "2027-10-11*",
+                "2027-12-25",
+                "2027-12-27*",
+            ])
+        );
     }
 
     #[test]
     fn rule_history() {
-        let subs = |y| korean(y).into_iter().filter(|h| h.substitute).map(|h| h.date.to_string()).collect::<Vec<_>>();
+        let subs = |y| {
+            korean(y)
+                .into_iter()
+                .filter(|h| h.substitute)
+                .map(|h| h.date.to_string())
+                .collect::<Vec<_>>()
+        };
         // First substitute ever: 2014 추석 (9/7 Sunday).
         assert_eq!(subs(2014), ["2014-09-10"]);
         // 2017: 설날 on Sat–Sun (1/28–29); 추석 overlapped 개천절 (10/3).
@@ -318,8 +502,23 @@ mod tests {
     #[test]
     fn lunar_range_edges() {
         // 설날 eve of 1900 is the day before lunar new year (1900-01-31).
-        assert_eq!(korean(1900).iter().find(|h| h.name_ko == "설날").unwrap().date, Date { y: 1900, m: 1, d: 30 });
-        assert!(korean(2051).iter().all(|h| h.name_ko != "설날" && h.name_ko != "추석"));
+        assert_eq!(
+            korean(1900)
+                .iter()
+                .find(|h| h.name_ko == "설날")
+                .unwrap()
+                .date,
+            Date {
+                y: 1900,
+                m: 1,
+                d: 30
+            }
+        );
+        assert!(
+            korean(2051)
+                .iter()
+                .all(|h| h.name_ko != "설날" && h.name_ko != "추석")
+        );
         assert_eq!(korean(2051).len(), 10);
     }
 
@@ -328,20 +527,47 @@ mod tests {
         let h = Holidays::with_overrides(
             r#"{"v":1,"add":[{"date":"2028-04-12","name":"국회의원선거"}],"remove":["2026-05-25"]}"#,
         ).unwrap();
-        assert!(h.is_holiday(Date { y: 2028, m: 4, d: 12 }));
-        assert!(!h.is_holiday(Date { y: 2026, m: 5, d: 25 }));
-        assert!(h.is_holiday(Date { y: 2026, m: 5, d: 24 }));
-        assert!(!h.is_holiday(Date { y: 2026, m: 5, d: 26 }));
-        assert!(!h.is_holiday(Date { y: 2026, m: 12, d: 6 })); // a Sunday
+        assert!(h.is_holiday(Date {
+            y: 2028,
+            m: 4,
+            d: 12
+        }));
+        assert!(!h.is_holiday(Date {
+            y: 2026,
+            m: 5,
+            d: 25
+        }));
+        assert!(h.is_holiday(Date {
+            y: 2026,
+            m: 5,
+            d: 24
+        }));
+        assert!(!h.is_holiday(Date {
+            y: 2026,
+            m: 5,
+            d: 26
+        }));
+        assert!(!h.is_holiday(Date {
+            y: 2026,
+            m: 12,
+            d: 6
+        })); // a Sunday
         let y = h.in_year(2028);
         assert!(y.iter().any(|x| x.name_en == "국회의원선거"));
         assert!(y.windows(2).all(|w| w[0].date <= w[1].date));
         assert_eq!(h.in_year(2026).len(), korean(2026).len() - 1);
-        assert!(Holidays::builtin().is_holiday(Date { y: 2025, m: 1, d: 27 }));
+        assert!(Holidays::builtin().is_holiday(Date {
+            y: 2025,
+            m: 1,
+            d: 27
+        }));
         assert!(Holidays::with_overrides(r#"{"v":2}"#).is_err());
         assert!(Holidays::with_overrides(r#"{"v":1,"remove":["2026-13-01"]}"#).is_err());
         assert!(Holidays::with_overrides(r#"{"v":1,"add":[{"date":"2026-01-02"}]}"#).is_err());
         assert!(Holidays::with_overrides("[").is_err());
-        assert_eq!(Holidays::with_overrides(r#"{"v":1}"#).unwrap(), Holidays::builtin());
+        assert_eq!(
+            Holidays::with_overrides(r#"{"v":1}"#).unwrap(),
+            Holidays::builtin()
+        );
     }
 }

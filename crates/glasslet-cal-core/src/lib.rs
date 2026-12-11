@@ -90,7 +90,11 @@ impl Date {
         let mi = i64::from(self.y) * 12 + i64::from(self.m) - 1 + i64::from(n);
         let y = mi.div_euclid(12) as i32;
         let m = (mi.rem_euclid(12) + 1) as u8;
-        Date { y, m, d: self.d.min(days_in_month(y, m)) }
+        Date {
+            y,
+            m,
+            d: self.d.min(days_in_month(y, m)),
+        }
     }
 
     /// Parses `YYYY-MM-DD` (four-digit year).
@@ -111,7 +115,11 @@ impl Date {
         if b.len() != 8 {
             return None;
         }
-        Date::new(digits(&b[0..4])? as i32, digits(&b[4..6])? as u8, digits(&b[6..8])? as u8)
+        Date::new(
+            digits(&b[0..4])? as i32,
+            digits(&b[4..6])? as u8,
+            digits(&b[6..8])? as u8,
+        )
     }
 
     /// The compact iCalendar form `YYYYMMDD`.
@@ -130,7 +138,9 @@ pub fn month_grid(y: i32, m: u8, week_start: u8) -> Vec<Date> {
 }
 
 fn digits(b: &[u8]) -> Option<u32> {
-    b.iter().try_fold(0u32, |acc, &c| c.is_ascii_digit().then(|| acc * 10 + u32::from(c - b'0')))
+    b.iter().try_fold(0u32, |acc, &c| {
+        c.is_ascii_digit().then(|| acc * 10 + u32::from(c - b'0'))
+    })
 }
 
 impl fmt::Display for Date {

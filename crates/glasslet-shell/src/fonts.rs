@@ -11,8 +11,8 @@
 //! `GLASSLET_FONT_FALLBACK="Family A,Family B"` replaces the list (any OS;
 //! also how the mechanism is tested on Linux). `GLASSLET_DEBUG_FONTS=1`
 //! prints each script's final list.
-use slint::fontique_012::fontique;
 use fontique::{FallbackKey, FamilyId, Script};
+use slint::fontique_012::fontique;
 
 /// Windows 10 and 11 ship all of these but Arial Unicode MS (Office).
 #[cfg(windows)]
@@ -27,7 +27,12 @@ const FONTS: &[&str] = &[
 ];
 /// macOS: the same shape of problem with CoreText; not checked on a Mac.
 #[cfg(target_os = "macos")]
-const FONTS: &[&str] = &["Apple Symbols", "Apple Color Emoji", "STIX Two Math", "Apple SD Gothic Neo"];
+const FONTS: &[&str] = &[
+    "Apple Symbols",
+    "Apple Color Emoji",
+    "STIX Two Math",
+    "Apple SD Gothic Neo",
+];
 /// Linux: fontconfig already gives working fallbacks; leave them alone.
 #[cfg(not(any(windows, target_os = "macos")))]
 const FONTS: &[&str] = &[];
@@ -45,7 +50,11 @@ pub fn add_symbol_fallbacks() {
 
 fn add() {
     let names: Vec<String> = match std::env::var("GLASSLET_FONT_FALLBACK") {
-        Ok(v) => v.split(',').map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).collect(),
+        Ok(v) => v
+            .split(',')
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty())
+            .collect(),
         Err(_) => FONTS.iter().map(|s| s.to_string()).collect(),
     };
     if names.is_empty() {
@@ -78,8 +87,15 @@ fn add() {
             }
         }
         if debug {
-            let shown: Vec<String> = list.iter().map(|id| c.family_name(*id).unwrap_or("?").to_string()).collect();
-            eprintln!("fonts: {} → {}", String::from_utf8_lossy(&script), shown.join(", "));
+            let shown: Vec<String> = list
+                .iter()
+                .map(|id| c.family_name(*id).unwrap_or("?").to_string())
+                .collect();
+            eprintln!(
+                "fonts: {} → {}",
+                String::from_utf8_lossy(&script),
+                shown.join(", ")
+            );
         }
         c.set_fallbacks(key, list.into_iter());
     }

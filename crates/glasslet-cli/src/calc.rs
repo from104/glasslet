@@ -10,12 +10,17 @@ use glasslet_calc_core::formula::{self, Scope};
 use glasslet_calc_core::history::{self, TrashEntry};
 use glasslet_calc_core::radix::{self, BitOp};
 use glasslet_calc_core::units;
-use glasslet_calc_core::{BigDecimal, Calculator, MAX_RECORDS, MemoryOp, Record, RecordKind, RoundingMode};
+use glasslet_calc_core::{
+    BigDecimal, Calculator, MAX_RECORDS, MemoryOp, Record, RecordKind, RoundingMode,
+};
 use glasslet_shell::paths::{DirLock, app_config_dir_in, config_root_or, write_atomic};
 use glasslet_shell::time::{datetime, now_ms};
 use serde_json::{Value, json};
 
-use crate::cli::{CliError, CliResult, GlobalOpts, is_flag, is_help, print_out, read_stdin_all, read_stdin_if_piped};
+use crate::cli::{
+    CliError, CliResult, GlobalOpts, is_flag, is_help, print_out, read_stdin_all,
+    read_stdin_if_piped,
+};
 
 const SETTINGS: &str = "settings.json";
 const HISTORY: &str = "history.csv";
@@ -56,7 +61,9 @@ pub fn run(args: &[String], opts: &GlobalOpts) -> CliResult<()> {
         if let Some(piped) = read_stdin_if_piped()? {
             return run_eval(&[piped], opts);
         }
-        return Err(CliError::usage("Missing calc expression or subcommand (try `glasslet-cli calc --help`)"));
+        return Err(CliError::usage(
+            "Missing calc expression or subcommand (try `glasslet-cli calc --help`)",
+        ));
     }
 
     if args.len() == 1 && is_help(&args[0]) {
@@ -131,13 +138,23 @@ fn looks_like_negative_expr(arg: &str) -> bool {
     if first.is_ascii_digit() || matches!(first, '.' | '(' | '@' | '$' | 'π') {
         return true;
     }
-    let ident: String = rest.chars().take_while(|c| c.is_ascii_alphanumeric() || *c == '_').collect();
+    let ident: String = rest
+        .chars()
+        .take_while(|c| c.is_ascii_alphanumeric() || *c == '_')
+        .collect();
     if matches!(ident.as_str(), "pi" | "PI" | "e" | "E" | "phi" | "tau")
-        || formula::FUNCTIONS.iter().any(|&(name, _, _, _)| name == ident)
+        || formula::FUNCTIONS
+            .iter()
+            .any(|&(name, _, _, _)| name == ident)
     {
         return true;
     }
-    rest.chars().any(|c| matches!(c, '+' | '-' | '*' | '/' | '^' | '%' | '!' | '(' | ')' | '×' | '÷' | '−'))
+    rest.chars().any(|c| {
+        matches!(
+            c,
+            '+' | '-' | '*' | '/' | '^' | '%' | '!' | '(' | ')' | '×' | '÷' | '−'
+        )
+    })
 }
 
 /// True when a `-...` token in `calc radix` looks like a negative radix literal
@@ -165,7 +182,8 @@ fn load_history(dir: &Path) -> CliResult<Vec<Record>> {
     if !path.exists() {
         return Ok(Vec::new());
     }
-    let text = fs::read_to_string(&path).map_err(|e| CliError::err(format!("Failed to read history: {e}")))?;
+    let text = fs::read_to_string(&path)
+        .map_err(|e| CliError::err(format!("Failed to read history: {e}")))?;
     if text.trim().is_empty() {
         return Ok(Vec::new());
     }
@@ -186,7 +204,8 @@ fn load_trash(dir: &Path) -> CliResult<Vec<TrashEntry>> {
     if !path.exists() {
         return Ok(Vec::new());
     }
-    let text = fs::read_to_string(&path).map_err(|e| CliError::err(format!("Failed to read trash: {e}")))?;
+    let text = fs::read_to_string(&path)
+        .map_err(|e| CliError::err(format!("Failed to read trash: {e}")))?;
     if text.trim().is_empty() {
         return Ok(Vec::new());
     }
@@ -203,7 +222,12 @@ fn parse_decimal(s: &str, label: &str) -> CliResult<BigDecimal> {
     BigDecimal::from_str(&cleaned).map_err(|_| CliError::usage(format!("Invalid {label}: '{s}'")))
 }
 
-fn format_output(raw: &str, places: Option<u32>, use_prefs_format: bool, prefs_fmt: NumberFormat) -> String {
+fn format_output(
+    raw: &str,
+    places: Option<u32>,
+    use_prefs_format: bool,
+    prefs_fmt: NumberFormat,
+) -> String {
     if let Some(p) = places {
         let n = BigDecimal::from_str(raw).unwrap_or_default();
         let r = n.with_scale_round(i64::from(p), RoundingMode::HalfEven);
@@ -254,24 +278,35 @@ fn run_eval(args: &[String], opts: &GlobalOpts) -> CliResult<()> {
             match a.as_str() {
                 "-s" | "--save" => save = true,
                 "-m" | "--memo" => {
-                    let v = args.get(i + 1).ok_or_else(|| CliError::usage("--memo requires text"))?;
+                    let v = args
+                        .get(i + 1)
+                        .ok_or_else(|| CliError::usage("--memo requires text"))?;
                     memo = v.clone();
                     save = true;
                     i += 1;
                 }
                 "--places" | "--precision" => {
-                    let v = args.get(i + 1).ok_or_else(|| CliError::usage("--places requires a number"))?;
-                    places = Some(v.parse::<u32>().map_err(|_| CliError::usage(format!("Invalid --places: '{v}'")))?);
+                    let v = args
+                        .get(i + 1)
+                        .ok_or_else(|| CliError::usage("--places requires a number"))?;
+                    places = Some(
+                        v.parse::<u32>()
+                            .map_err(|_| CliError::usage(format!("Invalid --places: '{v}'")))?,
+                    );
                     i += 1;
                 }
                 "--format" => use_format = true,
                 "--current" => {
-                    let v = args.get(i + 1).ok_or_else(|| CliError::usage("--current requires a number"))?;
+                    let v = args
+                        .get(i + 1)
+                        .ok_or_else(|| CliError::usage("--current requires a number"))?;
                     current_override = Some(v.clone());
                     i += 1;
                 }
                 "--memory" => {
-                    let v = args.get(i + 1).ok_or_else(|| CliError::usage("--memory requires a number"))?;
+                    let v = args
+                        .get(i + 1)
+                        .ok_or_else(|| CliError::usage("--memory requires a number"))?;
                     memory_override = Some(v.clone());
                     i += 1;
                 }
@@ -285,8 +320,9 @@ fn run_eval(args: &[String], opts: &GlobalOpts) -> CliResult<()> {
     }
 
     let raw_input = if expr_parts.is_empty() {
-        read_stdin_if_piped()?
-            .ok_or_else(|| CliError::usage("Missing expression (pass an expression or pipe via stdin)"))?
+        read_stdin_if_piped()?.ok_or_else(|| {
+            CliError::usage("Missing expression (pass an expression or pipe via stdin)")
+        })?
     } else if expr_parts.len() == 1 && expr_parts[0] == "-" {
         read_stdin_all()?
     } else {
@@ -297,11 +333,18 @@ fn run_eval(args: &[String], opts: &GlobalOpts) -> CliResult<()> {
     let prefs = load_prefs(&dir);
     let current = match current_override {
         Some(s) => parse_decimal(&s, "current value")?,
-        None => prefs.current.as_deref().and_then(|s| BigDecimal::from_str(s).ok()).unwrap_or_default(),
+        None => prefs
+            .current
+            .as_deref()
+            .and_then(|s| BigDecimal::from_str(s).ok())
+            .unwrap_or_default(),
     };
     let memory = match memory_override {
         Some(s) => Some(parse_decimal(&s, "memory value")?),
-        None => prefs.memory.as_deref().and_then(|s| BigDecimal::from_str(s).ok()),
+        None => prefs
+            .memory
+            .as_deref()
+            .and_then(|s| BigDecimal::from_str(s).ok()),
     };
 
     if lines_mode {
@@ -313,7 +356,10 @@ fn run_eval(args: &[String], opts: &GlobalOpts) -> CliResult<()> {
             if expr.is_empty() {
                 continue;
             }
-            let scope = Scope { current: &cur, memory: memory.as_ref() };
+            let scope = Scope {
+                current: &cur,
+                memory: memory.as_ref(),
+            };
             let val = formula::evaluate(expr, &scope).map_err(|e| CliError::err(e.to_string()))?;
             let exact = glasslet_calc_core::plain_number(&val);
             let shown = format_output(&exact, places, use_format, prefs.format);
@@ -338,7 +384,10 @@ fn run_eval(args: &[String], opts: &GlobalOpts) -> CliResult<()> {
     if expr.is_empty() {
         return Err(CliError::usage("Expression is empty"));
     }
-    let scope = Scope { current: &current, memory: memory.as_ref() };
+    let scope = Scope {
+        current: &current,
+        memory: memory.as_ref(),
+    };
     let val = formula::evaluate(expr, &scope).map_err(|e| CliError::err(e.to_string()))?;
     let exact = glasslet_calc_core::plain_number(&val);
     let shown = format_output(&exact, places, use_format, prefs.format);
@@ -360,7 +409,8 @@ fn run_eval(args: &[String], opts: &GlobalOpts) -> CliResult<()> {
 }
 
 fn append_formula_record(dir: &Path, expr: &str, result: &str, memo: &str) -> CliResult<u64> {
-    let _lock = DirLock::acquire(dir).map_err(|e| CliError::err(format!("Failed to lock calc directory: {e}")))?;
+    let _lock = DirLock::acquire(dir)
+        .map_err(|e| CliError::err(format!("Failed to lock calc directory: {e}")))?;
     let mut prefs = load_prefs_for_write(dir)?;
     let mut records = load_history(dir)?;
     let next_id = records.iter().map(|r| r.id).max().unwrap_or(0) + 1;
@@ -404,7 +454,10 @@ fn run_unit(args: &[String], opts: &GlobalOpts) -> CliResult<()> {
         println!("{UNIT_HELP}");
         return Ok(());
     }
-    if args.first().is_some_and(|a| matches!(a.as_str(), "ls" | "list")) {
+    if args
+        .first()
+        .is_some_and(|a| matches!(a.as_str(), "ls" | "list"))
+    {
         return run_unit_list(&args[1..], opts);
     }
 
@@ -430,18 +483,29 @@ fn run_unit(args: &[String], opts: &GlobalOpts) -> CliResult<()> {
         if !passthrough && is_flag(a) {
             match a.as_str() {
                 "-c" | "--category" => {
-                    let v = args.get(i + 1).ok_or_else(|| CliError::usage("--category requires a name"))?;
+                    let v = args
+                        .get(i + 1)
+                        .ok_or_else(|| CliError::usage("--category requires a name"))?;
                     category = Some(v.clone());
                     i += 1;
                 }
                 "--places" | "--precision" => {
-                    let v = args.get(i + 1).ok_or_else(|| CliError::usage("--places requires a number"))?;
-                    places = Some(v.parse::<u32>().map_err(|_| CliError::usage(format!("Invalid --places: '{v}'")))?);
+                    let v = args
+                        .get(i + 1)
+                        .ok_or_else(|| CliError::usage("--places requires a number"))?;
+                    places = Some(
+                        v.parse::<u32>()
+                            .map_err(|_| CliError::usage(format!("Invalid --places: '{v}'")))?,
+                    );
                     i += 1;
                 }
                 "--format" => use_format = true,
                 "--with-unit" => with_unit = true,
-                _ => return Err(CliError::usage(format!("Unknown option for calc unit: {a}"))),
+                _ => {
+                    return Err(CliError::usage(format!(
+                        "Unknown option for calc unit: {a}"
+                    )));
+                }
             }
         } else {
             pos.push(a.clone());
@@ -453,21 +517,31 @@ fn run_unit(args: &[String], opts: &GlobalOpts) -> CliResult<()> {
         [v, f, t] if v == "-" => (read_stdin_all()?, f.as_str(), t.as_str()),
         [v, f, t] => (v.clone(), f.as_str(), t.as_str()),
         [f, t] => {
-            let v = read_stdin_if_piped()?
-                .ok_or_else(|| CliError::usage("Usage: glasslet-cli calc unit <VALUE> <FROM> <TO>"))?;
+            let v = read_stdin_if_piped()?.ok_or_else(|| {
+                CliError::usage("Usage: glasslet-cli calc unit <VALUE> <FROM> <TO>")
+            })?;
             (v, f.as_str(), t.as_str())
         }
-        _ => return Err(CliError::usage("Usage: glasslet-cli calc unit <VALUE> <FROM> <TO>")),
+        _ => {
+            return Err(CliError::usage(
+                "Usage: glasslet-cli calc unit <VALUE> <FROM> <TO>",
+            ));
+        }
     };
 
     let amount = parse_decimal(&val_str, "value")?;
-    let (cat, from_u, to_u) =
-        units::resolve_pair(category.as_deref(), from_q, to_q).map_err(|e| CliError::err(e.to_string()))?;
-    let converted = units::convert(cat.id, from_u.id, to_u.id, &amount).map_err(|e| CliError::err(e.to_string()))?;
+    let (cat, from_u, to_u) = units::resolve_pair(category.as_deref(), from_q, to_q)
+        .map_err(|e| CliError::err(e.to_string()))?;
+    let converted = units::convert(cat.id, from_u.id, to_u.id, &amount)
+        .map_err(|e| CliError::err(e.to_string()))?;
     let exact = glasslet_calc_core::plain_number(&converted);
     let prefs = calc_dir(opts).map(|d| load_prefs(&d)).unwrap_or_default();
     let shown = format_output(&exact, places, use_format, prefs.format);
-    let plain = if with_unit { format!("{shown} {}", to_u.id) } else { shown.clone() };
+    let plain = if with_unit {
+        format!("{shown} {}", to_u.id)
+    } else {
+        shown.clone()
+    };
 
     let mut out = json!({
         "category": cat.id,
@@ -485,13 +559,29 @@ fn run_unit(args: &[String], opts: &GlobalOpts) -> CliResult<()> {
 
 fn run_unit_list(args: &[String], opts: &GlobalOpts) -> CliResult<()> {
     if args.len() > 1 {
-        return Err(CliError::usage("Usage: glasslet-cli calc unit ls [CATEGORY]"));
+        return Err(CliError::usage(
+            "Usage: glasslet-cli calc unit ls [CATEGORY]",
+        ));
     }
     if let Some(cat_q) = args.first() {
-        let cat = units::find_category(cat_q).ok_or_else(|| CliError::err(format!("Unknown unit category: {cat_q}")))?;
-        let items: Vec<Value> = cat.units.iter().map(|u| json!({ "id": u.id, "description": u.desc })).collect();
-        let plain = cat.units.iter().map(|u| format!("{}\t{}", u.id, u.desc)).collect::<Vec<_>>().join("\n");
-        print_out(opts, &json!({ "category": cat.id, "name": cat.name, "units": items }), &plain);
+        let cat = units::find_category(cat_q)
+            .ok_or_else(|| CliError::err(format!("Unknown unit category: {cat_q}")))?;
+        let items: Vec<Value> = cat
+            .units
+            .iter()
+            .map(|u| json!({ "id": u.id, "description": u.desc }))
+            .collect();
+        let plain = cat
+            .units
+            .iter()
+            .map(|u| format!("{}\t{}", u.id, u.desc))
+            .collect::<Vec<_>>()
+            .join("\n");
+        print_out(
+            opts,
+            &json!({ "category": cat.id, "name": cat.name, "units": items }),
+            &plain,
+        );
     } else {
         let items: Vec<Value> = units::CATEGORIES
             .iter()
@@ -544,17 +634,22 @@ fn fetch_rates_sync() -> CliResult<Rates> {
         .timeout_global(Some(std::time::Duration::from_secs(15)))
         .build()
         .into();
-    let get = |url: &str| -> Option<String> { agent.get(url).call().ok()?.body_mut().read_to_string().ok() };
+    let get = |url: &str| -> Option<String> {
+        agent.get(url).call().ok()?.body_mut().read_to_string().ok()
+    };
     let fr = get(currency::FRANKFURTER_URL).and_then(|t| currency::parse_frankfurter(&t));
     let fa = get(currency::FAWAZAHMED0_URL)
         .or_else(|| get(currency::FAWAZAHMED0_FALLBACK_URL))
         .and_then(|t| currency::parse_fawazahmed0(&t));
-    Rates::merge(fr, fa, now_ms()).ok_or_else(|| CliError::err("Failed to fetch exchange rates from network"))
+    Rates::merge(fr, fa, now_ms())
+        .ok_or_else(|| CliError::err("Failed to fetch exchange rates from network"))
 }
 
 fn save_rates(dir: &Path, rates: &Rates) -> CliResult<()> {
-    let _lock = DirLock::acquire(dir).map_err(|e| CliError::err(format!("Failed to lock calc directory: {e}")))?;
-    write_atomic(&dir.join(RATES), &rates.to_json()).map_err(|e| CliError::err(format!("Failed to write rates: {e}")))
+    let _lock = DirLock::acquire(dir)
+        .map_err(|e| CliError::err(format!("Failed to lock calc directory: {e}")))?;
+    write_atomic(&dir.join(RATES), &rates.to_json())
+        .map_err(|e| CliError::err(format!("Failed to write rates: {e}")))
 }
 
 fn run_currency(args: &[String], opts: &GlobalOpts) -> CliResult<()> {
@@ -584,7 +679,11 @@ fn run_currency_update(opts: &GlobalOpts) -> CliResult<()> {
         "fetchedAt": rates.fetched_at,
         "path": dir.join(RATES).to_string_lossy(),
     });
-    let plain = format!("Updated {} currency rates ({})", rates.rates.len(), datetime(rates.fetched_at));
+    let plain = format!(
+        "Updated {} currency rates ({})",
+        rates.rates.len(),
+        datetime(rates.fetched_at)
+    );
     print_out(opts, &out, &plain);
     Ok(())
 }
@@ -595,7 +694,9 @@ fn run_currency_list(args: &[String], opts: &GlobalOpts) -> CliResult<()> {
     while i < args.len() {
         match args[i].as_str() {
             "--search" | "-q" => {
-                let v = args.get(i + 1).ok_or_else(|| CliError::usage("--search requires a query"))?;
+                let v = args
+                    .get(i + 1)
+                    .ok_or_else(|| CliError::usage("--search requires a query"))?;
                 query = Some(v.to_lowercase());
                 i += 2;
             }
@@ -603,7 +704,11 @@ fn run_currency_list(args: &[String], opts: &GlobalOpts) -> CliResult<()> {
                 println!("{CUR_HELP}");
                 return Ok(());
             }
-            other => return Err(CliError::usage(format!("Unknown argument for calc cur ls: {other}"))),
+            other => {
+                return Err(CliError::usage(format!(
+                    "Unknown argument for calc cur ls: {other}"
+                )));
+            }
         }
     }
     let dir = calc_dir(opts)?;
@@ -655,8 +760,13 @@ fn run_currency_convert(args: &[String], opts: &GlobalOpts) -> CliResult<()> {
                 "--update" => update = true,
                 "--offline" => offline = true,
                 "--places" | "--precision" => {
-                    let v = args.get(i + 1).ok_or_else(|| CliError::usage("--places requires a number"))?;
-                    places = Some(v.parse::<u32>().map_err(|_| CliError::usage(format!("Invalid --places: '{v}'")))?);
+                    let v = args
+                        .get(i + 1)
+                        .ok_or_else(|| CliError::usage("--places requires a number"))?;
+                    places = Some(
+                        v.parse::<u32>()
+                            .map_err(|_| CliError::usage(format!("Invalid --places: '{v}'")))?,
+                    );
                     i += 1;
                 }
                 "--format" => use_format = true,
@@ -673,11 +783,16 @@ fn run_currency_convert(args: &[String], opts: &GlobalOpts) -> CliResult<()> {
         [v, f, t] if v == "-" => (read_stdin_all()?, f.as_str(), t.as_str()),
         [v, f, t] => (v.clone(), f.as_str(), t.as_str()),
         [f, t] => {
-            let v = read_stdin_if_piped()?
-                .ok_or_else(|| CliError::usage("Usage: glasslet-cli calc cur <AMOUNT> <FROM> <TO>"))?;
+            let v = read_stdin_if_piped()?.ok_or_else(|| {
+                CliError::usage("Usage: glasslet-cli calc cur <AMOUNT> <FROM> <TO>")
+            })?;
             (v, f.as_str(), t.as_str())
         }
-        _ => return Err(CliError::usage("Usage: glasslet-cli calc cur <AMOUNT> <FROM> <TO>")),
+        _ => {
+            return Err(CliError::usage(
+                "Usage: glasslet-cli calc cur <AMOUNT> <FROM> <TO>",
+            ));
+        }
     };
 
     let amount = parse_decimal(&val_str, "amount")?;
@@ -699,13 +814,21 @@ fn run_currency_convert(args: &[String], opts: &GlobalOpts) -> CliResult<()> {
         load_rates(&dir)
     };
 
-    let converted = rates.convert(&amount, &from, &to).map_err(|e| CliError::err(e.to_string()))?;
-    let unit_rate = rates.convert(&BigDecimal::from(1), &from, &to).map_err(|e| CliError::err(e.to_string()))?;
+    let converted = rates
+        .convert(&amount, &from, &to)
+        .map_err(|e| CliError::err(e.to_string()))?;
+    let unit_rate = rates
+        .convert(&BigDecimal::from(1), &from, &to)
+        .map_err(|e| CliError::err(e.to_string()))?;
     let exact = glasslet_calc_core::plain_number(&converted);
     let rate_str = glasslet_calc_core::plain_number(&unit_rate);
     let prefs = load_prefs(&dir);
     let shown = format_output(&exact, places, use_format, prefs.format);
-    let plain = if show_symbol { format!("{to_sym}{shown}") } else { shown.clone() };
+    let plain = if show_symbol {
+        format!("{to_sym}{shown}")
+    } else {
+        shown.clone()
+    };
 
     let mut out = json!({
         "from": from,
@@ -720,8 +843,13 @@ fn run_currency_convert(args: &[String], opts: &GlobalOpts) -> CliResult<()> {
     if source == "builtin" {
         out["fallbackDate"] = json!(currency::FALLBACK_DATE);
         if !opts.json {
-            let date = currency::FALLBACK_DATE.split('T').next().unwrap_or(currency::FALLBACK_DATE);
-            eprintln!("note: using built-in fallback rates ({date}); run 'glasslet-cli calc cur update' to refresh");
+            let date = currency::FALLBACK_DATE
+                .split('T')
+                .next()
+                .unwrap_or(currency::FALLBACK_DATE);
+            eprintln!(
+                "note: using built-in fallback rates ({date}); run 'glasslet-cli calc cur update' to refresh"
+            );
         }
     }
     if places.is_some() || use_format {
@@ -758,7 +886,9 @@ fn parse_base(s: &str) -> CliResult<u32> {
         "8" | "oct" | "octal" => Ok(8),
         "10" | "dec" | "decimal" => Ok(10),
         "16" | "hex" | "hexadecimal" => Ok(16),
-        _ => Err(CliError::usage(format!("Invalid base '{s}' (expected 2/bin, 8/oct, 10/dec, 16/hex)"))),
+        _ => Err(CliError::usage(format!(
+            "Invalid base '{s}' (expected 2/bin, 8/oct, 10/dec, 16/hex)"
+        ))),
     }
 }
 
@@ -767,15 +897,16 @@ fn parse_base(s: &str) -> CliResult<u32> {
 fn detect_and_strip_radix(raw: &str, explicit: Option<u32>) -> (u32, String) {
     let s = raw.trim();
     let (neg, body) = s.strip_prefix('-').map_or((false, s), |b| (true, b));
-    let (detected, rest) = if let Some(r) = body.strip_prefix("0x").or_else(|| body.strip_prefix("0X")) {
-        (Some(16), r)
-    } else if let Some(r) = body.strip_prefix("0b").or_else(|| body.strip_prefix("0B")) {
-        (Some(2), r)
-    } else if let Some(r) = body.strip_prefix("0o").or_else(|| body.strip_prefix("0O")) {
-        (Some(8), r)
-    } else {
-        (None, body)
-    };
+    let (detected, rest) =
+        if let Some(r) = body.strip_prefix("0x").or_else(|| body.strip_prefix("0X")) {
+            (Some(16), r)
+        } else if let Some(r) = body.strip_prefix("0b").or_else(|| body.strip_prefix("0B")) {
+            (Some(2), r)
+        } else if let Some(r) = body.strip_prefix("0o").or_else(|| body.strip_prefix("0O")) {
+            (Some(8), r)
+        } else {
+            (None, body)
+        };
     let base = match (explicit, detected) {
         (Some(b), Some(d)) if b == d => b,
         (Some(b), _) => b,
@@ -792,7 +923,11 @@ fn detect_and_strip_radix(raw: &str, explicit: Option<u32>) -> (u32, String) {
         (Some(b), Some(d)) if b != d => body,
         _ => rest,
     };
-    let out = if neg { format!("-{clean}") } else { clean.to_string() };
+    let out = if neg {
+        format!("-{clean}")
+    } else {
+        clean.to_string()
+    };
     (base, out)
 }
 
@@ -839,19 +974,27 @@ fn run_radix(args: &[String], opts: &GlobalOpts) -> CliResult<()> {
         if !passthrough && is_flag(a) && !looks_like_negative_radix(a) {
             match a.as_str() {
                 "-f" | "--from" => {
-                    let v = args.get(i + 1).ok_or_else(|| CliError::usage("--from requires a base"))?;
+                    let v = args
+                        .get(i + 1)
+                        .ok_or_else(|| CliError::usage("--from requires a base"))?;
                     from_base = Some(parse_base(v)?);
                     i += 1;
                 }
                 "-t" | "--to" => {
-                    let v = args.get(i + 1).ok_or_else(|| CliError::usage("--to requires a base"))?;
+                    let v = args
+                        .get(i + 1)
+                        .ok_or_else(|| CliError::usage("--to requires a base"))?;
                     to_base = Some(parse_base(v)?);
                     i += 1;
                 }
                 "--all" => show_all = true,
                 "--prefix" => prefix = true,
                 "--suffix" => suffix = true,
-                _ => return Err(CliError::usage(format!("Unknown option for calc radix: {a}"))),
+                _ => {
+                    return Err(CliError::usage(format!(
+                        "Unknown option for calc radix: {a}"
+                    )));
+                }
             }
         } else {
             pos.push(a.clone());
@@ -862,15 +1005,21 @@ fn run_radix(args: &[String], opts: &GlobalOpts) -> CliResult<()> {
     let raw = match pos.as_slice() {
         [v] if v == "-" => read_stdin_all()?,
         [v] => v.clone(),
-        [] => read_stdin_if_piped()?
-            .ok_or_else(|| CliError::usage("Usage: glasslet-cli calc radix <VALUE> [--from <BASE>] [--to <BASE>]"))?,
-        _ => return Err(CliError::usage("Too many positional arguments for calc radix")),
+        [] => read_stdin_if_piped()?.ok_or_else(|| {
+            CliError::usage("Usage: glasslet-cli calc radix <VALUE> [--from <BASE>] [--to <BASE>]")
+        })?,
+        _ => {
+            return Err(CliError::usage(
+                "Too many positional arguments for calc radix",
+            ));
+        }
     };
 
     let raw_trimmed = raw.trim();
     let (base, stripped) = detect_and_strip_radix(raw_trimmed, from_base);
-    let decimal = radix::from_radix(&stripped, base)
-        .map_err(|_| CliError::usage(format!("'{raw_trimmed}' is not a valid base-{base} number")))?;
+    let decimal = radix::from_radix(&stripped, base).map_err(|_| {
+        CliError::usage(format!("'{raw_trimmed}' is not a valid base-{base} number"))
+    })?;
 
     if show_all || to_base.is_none() {
         let bin = mark_radix(&radix::to_radix(&decimal, 2), 2, prefix, suffix);
@@ -927,27 +1076,41 @@ fn run_radix_bit(args: &[String], opts: &GlobalOpts) -> CliResult<()> {
         if !passthrough && is_flag(a) && !looks_like_negative_radix(a) {
             match a.as_str() {
                 "-f" | "--from" => {
-                    let v = args.get(i + 1).ok_or_else(|| CliError::usage("--from requires a base"))?;
+                    let v = args
+                        .get(i + 1)
+                        .ok_or_else(|| CliError::usage("--from requires a base"))?;
                     from_base = Some(parse_base(v)?);
                     i += 1;
                 }
                 "-t" | "--to" => {
-                    let v = args.get(i + 1).ok_or_else(|| CliError::usage("--to requires a base"))?;
+                    let v = args
+                        .get(i + 1)
+                        .ok_or_else(|| CliError::usage("--to requires a base"))?;
                     to_base = Some(parse_base(v)?);
                     i += 1;
                 }
                 "-w" | "--word" => {
-                    let v = args.get(i + 1).ok_or_else(|| CliError::usage("--word requires a bit width"))?;
-                    let w: u32 = v.parse().map_err(|_| CliError::usage(format!("Invalid --word: '{v}'")))?;
+                    let v = args
+                        .get(i + 1)
+                        .ok_or_else(|| CliError::usage("--word requires a bit width"))?;
+                    let w: u32 = v
+                        .parse()
+                        .map_err(|_| CliError::usage(format!("Invalid --word: '{v}'")))?;
                     if !radix::WORD_SIZES.contains(&w) {
-                        return Err(CliError::usage("Word size must be one of 0, 4, 8, 16, 32, 64"));
+                        return Err(CliError::usage(
+                            "Word size must be one of 0, 4, 8, 16, 32, 64",
+                        ));
                     }
                     word_size = w;
                     i += 1;
                 }
                 "--prefix" => prefix = true,
                 "--suffix" => suffix = true,
-                _ => return Err(CliError::usage(format!("Unknown option for calc radix bit: {a}"))),
+                _ => {
+                    return Err(CliError::usage(format!(
+                        "Unknown option for calc radix bit: {a}"
+                    )));
+                }
             }
         } else {
             pos.push(a.clone());
@@ -969,7 +1132,9 @@ fn run_radix_bit(args: &[String], opts: &GlobalOpts) -> CliResult<()> {
 
     let (result_dec, default_to) = if op_str == "not" {
         if pos.len() != 2 {
-            return Err(CliError::usage("Usage: glasslet-cli calc radix bit not <A>"));
+            return Err(CliError::usage(
+                "Usage: glasslet-cli calc radix bit not <A>",
+            ));
         }
         let (b, a) = parse_arg(&pos[1])?;
         (radix::bit_not(&a, word_size), b)
@@ -983,19 +1148,31 @@ fn run_radix_bit(args: &[String], opts: &GlobalOpts) -> CliResult<()> {
             "xnor" => BitOp::Xnor,
             "shl" | "<<" => BitOp::Shl,
             "shr" | ">>" => BitOp::Shr,
-            _ => return Err(CliError::usage(format!("Unknown bit operation: '{op_str}'"))),
+            _ => {
+                return Err(CliError::usage(format!(
+                    "Unknown bit operation: '{op_str}'"
+                )));
+            }
         };
         if pos.len() != 3 {
-            return Err(CliError::usage(format!("Usage: glasslet-cli calc radix bit {op_str} <A> <B>")));
+            return Err(CliError::usage(format!(
+                "Usage: glasslet-cli calc radix bit {op_str} <A> <B>"
+            )));
         }
         let (ba, a) = parse_arg(&pos[1])?;
         let (_, b) = parse_arg(&pos[2])?;
-        let r = radix::bit_binary(op, &a, &b, word_size).map_err(|e| CliError::err(e.to_string()))?;
+        let r =
+            radix::bit_binary(op, &a, &b, word_size).map_err(|e| CliError::err(e.to_string()))?;
         (r, ba)
     };
 
     let target = to_base.unwrap_or(default_to);
-    let formatted = mark_radix(&radix::to_radix(&result_dec, target), target, prefix, suffix);
+    let formatted = mark_radix(
+        &radix::to_radix(&result_dec, target),
+        target,
+        prefix,
+        suffix,
+    );
     let out = json!({
         "op": op_str,
         "wordSize": word_size,
@@ -1040,7 +1217,14 @@ fn record_line(r: &Record) -> String {
     if r.memo.is_empty() {
         format!("{}\t{}\t{} = {}", r.id, ts, r.expression(), r.result)
     } else {
-        format!("{}\t{}\t{} = {}\t# {}", r.id, ts, r.expression(), r.result, r.memo)
+        format!(
+            "{}\t{}\t{} = {}\t# {}",
+            r.id,
+            ts,
+            r.expression(),
+            r.result,
+            r.memo
+        )
     }
 }
 
@@ -1063,7 +1247,9 @@ fn run_history(args: &[String], opts: &GlobalOpts) -> CliResult<()> {
         "export" => run_history_export(&args[1..], opts),
         "import" => run_history_import(&args[1..], opts),
         a if is_flag(a) => run_history_ls(args, opts),
-        other => Err(CliError::usage(format!("Unknown history subcommand: '{other}'"))),
+        other => Err(CliError::usage(format!(
+            "Unknown history subcommand: '{other}'"
+        ))),
     }
 }
 
@@ -1074,12 +1260,19 @@ fn run_history_ls(args: &[String], opts: &GlobalOpts) -> CliResult<()> {
     while i < args.len() {
         match args[i].as_str() {
             "-n" | "--limit" => {
-                let v = args.get(i + 1).ok_or_else(|| CliError::usage("--limit requires a number"))?;
-                limit = Some(v.parse().map_err(|_| CliError::usage(format!("Invalid --limit: '{v}'")))?);
+                let v = args
+                    .get(i + 1)
+                    .ok_or_else(|| CliError::usage("--limit requires a number"))?;
+                limit = Some(
+                    v.parse()
+                        .map_err(|_| CliError::usage(format!("Invalid --limit: '{v}'")))?,
+                );
                 i += 2;
             }
             "-q" | "--search" => {
-                let v = args.get(i + 1).ok_or_else(|| CliError::usage("--search requires text"))?;
+                let v = args
+                    .get(i + 1)
+                    .ok_or_else(|| CliError::usage("--search requires text"))?;
                 search = Some(v.to_lowercase());
                 i += 2;
             }
@@ -1087,7 +1280,11 @@ fn run_history_ls(args: &[String], opts: &GlobalOpts) -> CliResult<()> {
                 println!("{HISTORY_HELP}");
                 return Ok(());
             }
-            other => return Err(CliError::usage(format!("Unknown option for history ls: {other}"))),
+            other => {
+                return Err(CliError::usage(format!(
+                    "Unknown option for history ls: {other}"
+                )));
+            }
         }
     }
     let dir = calc_dir(opts)?;
@@ -1104,33 +1301,50 @@ fn run_history_ls(args: &[String], opts: &GlobalOpts) -> CliResult<()> {
         records.truncate(n);
     }
     let items: Vec<Value> = records.iter().map(record_json).collect();
-    let plain = records.iter().map(record_line).collect::<Vec<_>>().join("\n");
+    let plain = records
+        .iter()
+        .map(record_line)
+        .collect::<Vec<_>>()
+        .join("\n");
     print_out(opts, &json!({ "records": items }), &plain);
     Ok(())
 }
 
 fn parse_id(s: &str) -> CliResult<u64> {
-    s.parse::<u64>().map_err(|_| CliError::usage(format!("Invalid record ID: '{s}'")))
+    s.parse::<u64>()
+        .map_err(|_| CliError::usage(format!("Invalid record ID: '{s}'")))
 }
 
 fn run_history_show(args: &[String], opts: &GlobalOpts) -> CliResult<()> {
-    let id_str = args.first().ok_or_else(|| CliError::usage("Usage: glasslet-cli calc history show <ID>"))?;
+    let id_str = args
+        .first()
+        .ok_or_else(|| CliError::usage("Usage: glasslet-cli calc history show <ID>"))?;
     let id = parse_id(id_str)?;
     let dir = calc_dir(opts)?;
     let records = load_history(&dir)?;
-    let rec = records.iter().find(|r| r.id == id).ok_or_else(|| CliError::err(format!("Record {id} not found")))?;
+    let rec = records
+        .iter()
+        .find(|r| r.id == id)
+        .ok_or_else(|| CliError::err(format!("Record {id} not found")))?;
     print_out(opts, &record_json(rec), &record_line(rec));
     Ok(())
 }
 
 fn run_history_memo(args: &[String], opts: &GlobalOpts) -> CliResult<()> {
     if args.len() < 2 {
-        return Err(CliError::usage("Usage: glasslet-cli calc history memo <ID> <TEXT>"));
+        return Err(CliError::usage(
+            "Usage: glasslet-cli calc history memo <ID> <TEXT>",
+        ));
     }
     let id = parse_id(&args[0])?;
-    let text = if args[1] == "-" { read_stdin_all()? } else { args[1..].join(" ") };
+    let text = if args[1] == "-" {
+        read_stdin_all()?
+    } else {
+        args[1..].join(" ")
+    };
     let dir = calc_dir(opts)?;
-    let _lock = DirLock::acquire(&dir).map_err(|e| CliError::err(format!("Failed to lock calc directory: {e}")))?;
+    let _lock = DirLock::acquire(&dir)
+        .map_err(|e| CliError::err(format!("Failed to lock calc directory: {e}")))?;
     let mut records = load_history(&dir)?;
     let rec = records
         .iter_mut()
@@ -1153,17 +1367,22 @@ fn run_history_rm(args: &[String], opts: &GlobalOpts) -> CliResult<()> {
             println!("{HISTORY_HELP}");
             return Ok(());
         } else if is_flag(a) {
-            return Err(CliError::usage(format!("Unknown option for history rm: {a}")));
+            return Err(CliError::usage(format!(
+                "Unknown option for history rm: {a}"
+            )));
         } else {
             ids.push(parse_id(a)?);
         }
     }
     if ids.is_empty() {
-        return Err(CliError::usage("Usage: glasslet-cli calc history rm <ID>... [--purge]"));
+        return Err(CliError::usage(
+            "Usage: glasslet-cli calc history rm <ID>... [--purge]",
+        ));
     }
 
     let dir = calc_dir(opts)?;
-    let _lock = DirLock::acquire(&dir).map_err(|e| CliError::err(format!("Failed to lock calc directory: {e}")))?;
+    let _lock = DirLock::acquire(&dir)
+        .map_err(|e| CliError::err(format!("Failed to lock calc directory: {e}")))?;
     let mut records = load_history(&dir)?;
     let mut removed = Vec::new();
     for id in &ids {
@@ -1178,7 +1397,10 @@ fn run_history_rm(args: &[String], opts: &GlobalOpts) -> CliResult<()> {
         let mut trash = load_trash(&dir)?;
         let now = now_ms();
         for r in &removed {
-            trash.push(TrashEntry { deleted_at: now, record: r.clone() });
+            trash.push(TrashEntry {
+                deleted_at: now,
+                record: r.clone(),
+            });
         }
         save_trash(&dir, &trash)?;
     }
@@ -1190,7 +1412,10 @@ fn run_history_rm(args: &[String], opts: &GlobalOpts) -> CliResult<()> {
     let plain = if purge {
         format!("Permanently deleted {} record(s)", removed.len())
     } else {
-        format!("Moved {} record(s) to trash (restore with `glasslet-cli calc history restore`)", removed.len())
+        format!(
+            "Moved {} record(s) to trash (restore with `glasslet-cli calc history restore`)",
+            removed.len()
+        )
     };
     print_out(opts, &out, &plain);
     Ok(())
@@ -1205,11 +1430,16 @@ fn run_history_clear(args: &[String], opts: &GlobalOpts) -> CliResult<()> {
                 println!("{HISTORY_HELP}");
                 return Ok(());
             }
-            other => return Err(CliError::usage(format!("Unknown option for history clear: {other}"))),
+            other => {
+                return Err(CliError::usage(format!(
+                    "Unknown option for history clear: {other}"
+                )));
+            }
         }
     }
     let dir = calc_dir(opts)?;
-    let _lock = DirLock::acquire(&dir).map_err(|e| CliError::err(format!("Failed to lock calc directory: {e}")))?;
+    let _lock = DirLock::acquire(&dir)
+        .map_err(|e| CliError::err(format!("Failed to lock calc directory: {e}")))?;
     let records = load_history(&dir)?;
     let count = records.len();
     save_history(&dir, &[])?;
@@ -1217,7 +1447,10 @@ fn run_history_clear(args: &[String], opts: &GlobalOpts) -> CliResult<()> {
         let mut trash = load_trash(&dir)?;
         let now = now_ms();
         for r in records {
-            trash.push(TrashEntry { deleted_at: now, record: r });
+            trash.push(TrashEntry {
+                deleted_at: now,
+                record: r,
+            });
         }
         save_trash(&dir, &trash)?;
     }
@@ -1246,10 +1479,22 @@ fn run_history_trash(opts: &GlobalOpts) -> CliResult<()> {
         .collect();
     let plain = trash
         .iter()
-        .map(|e| format!("{}\tdeleted {}\t{} = {}", e.record.id, datetime(e.deleted_at), e.record.expression(), e.record.result))
+        .map(|e| {
+            format!(
+                "{}\tdeleted {}\t{} = {}",
+                e.record.id,
+                datetime(e.deleted_at),
+                e.record.expression(),
+                e.record.result
+            )
+        })
         .collect::<Vec<_>>()
         .join("\n");
-    print_out(opts, &json!({ "schemaVersion": history::TRASH_SCHEMA_VERSION, "entries": items }), &plain);
+    print_out(
+        opts,
+        &json!({ "schemaVersion": history::TRASH_SCHEMA_VERSION, "entries": items }),
+        &plain,
+    );
     Ok(())
 }
 
@@ -1263,21 +1508,27 @@ fn run_history_restore(args: &[String], opts: &GlobalOpts) -> CliResult<()> {
             println!("{HISTORY_HELP}");
             return Ok(());
         } else if is_flag(a) {
-            return Err(CliError::usage(format!("Unknown option for history restore: {a}")));
+            return Err(CliError::usage(format!(
+                "Unknown option for history restore: {a}"
+            )));
         } else {
             target_id = Some(parse_id(a)?);
         }
     }
 
     let dir = calc_dir(opts)?;
-    let _lock = DirLock::acquire(&dir).map_err(|e| CliError::err(format!("Failed to lock calc directory: {e}")))?;
+    let _lock = DirLock::acquire(&dir)
+        .map_err(|e| CliError::err(format!("Failed to lock calc directory: {e}")))?;
     let mut trash = load_trash(&dir)?;
     if trash.is_empty() {
         return Err(CliError::err("History trash is empty"));
     }
 
     let restored: Vec<Record> = if restore_all {
-        std::mem::take(&mut trash).into_iter().map(|e| e.record).collect()
+        std::mem::take(&mut trash)
+            .into_iter()
+            .map(|e| e.record)
+            .collect()
     } else if let Some(id) = target_id {
         let pos = trash
             .iter()
@@ -1293,7 +1544,10 @@ fn run_history_restore(args: &[String], opts: &GlobalOpts) -> CliResult<()> {
         if records.iter().any(|x| x.id == r.id) || r.id == 0 {
             r.id = records.iter().map(|x| x.id).max().unwrap_or(0) + 1;
         }
-        let at = records.iter().position(|x| x.id < r.id).unwrap_or(records.len());
+        let at = records
+            .iter()
+            .position(|x| x.id < r.id)
+            .unwrap_or(records.len());
         records.insert(at, r);
     }
     records.truncate(MAX_RECORDS);
@@ -1314,7 +1568,9 @@ fn run_history_export(args: &[String], opts: &GlobalOpts) -> CliResult<()> {
     while i < args.len() {
         match args[i].as_str() {
             "-o" | "--output" => {
-                let v = args.get(i + 1).ok_or_else(|| CliError::usage("--output requires a file path"))?;
+                let v = args
+                    .get(i + 1)
+                    .ok_or_else(|| CliError::usage("--output requires a file path"))?;
                 output = Some(PathBuf::from(v));
                 i += 2;
             }
@@ -1322,14 +1578,19 @@ fn run_history_export(args: &[String], opts: &GlobalOpts) -> CliResult<()> {
                 println!("{HISTORY_HELP}");
                 return Ok(());
             }
-            other => return Err(CliError::usage(format!("Unknown option for history export: {other}"))),
+            other => {
+                return Err(CliError::usage(format!(
+                    "Unknown option for history export: {other}"
+                )));
+            }
         }
     }
     let dir = calc_dir(opts)?;
     let records = load_history(&dir)?;
     let csv = history::to_csv(&records);
     if let Some(path) = output {
-        write_atomic(&path, &csv).map_err(|e| CliError::err(format!("Failed to write {}: {e}", path.display())))?;
+        write_atomic(&path, &csv)
+            .map_err(|e| CliError::err(format!("Failed to write {}: {e}", path.display())))?;
         print_out(
             opts,
             &json!({ "exported": records.len(), "path": path.to_string_lossy() }),
@@ -1356,25 +1617,36 @@ fn run_history_import(args: &[String], opts: &GlobalOpts) -> CliResult<()> {
             println!("{HISTORY_HELP}");
             return Ok(());
         } else if is_flag(a) {
-            return Err(CliError::usage(format!("Unknown option for history import: {a}")));
+            return Err(CliError::usage(format!(
+                "Unknown option for history import: {a}"
+            )));
         } else if source.is_none() {
             source = Some(a.clone());
         } else {
-            return Err(CliError::usage("Usage: glasslet-cli calc history import <FILE | -> [--replace]"));
+            return Err(CliError::usage(
+                "Usage: glasslet-cli calc history import <FILE | -> [--replace]",
+            ));
         }
     }
     let text = match source.as_deref() {
         Some("-") => read_stdin_all()?,
-        Some(path) => fs::read_to_string(path).map_err(|e| CliError::err(format!("Failed to read '{path}': {e}")))?,
-        None => read_stdin_if_piped()?
-            .ok_or_else(|| CliError::usage("Usage: glasslet-cli calc history import <FILE | -> [--replace]"))?,
+        Some(path) => fs::read_to_string(path)
+            .map_err(|e| CliError::err(format!("Failed to read '{path}': {e}")))?,
+        None => read_stdin_if_piped()?.ok_or_else(|| {
+            CliError::usage("Usage: glasslet-cli calc history import <FILE | -> [--replace]")
+        })?,
     };
     let incoming = history::from_csv_with_ids(&text).map_err(|e| CliError::err(e.to_string()))?;
     let imported_count = incoming.len();
     let dir = calc_dir(opts)?;
-    let _lock = DirLock::acquire(&dir).map_err(|e| CliError::err(format!("Failed to lock calc directory: {e}")))?;
+    let _lock = DirLock::acquire(&dir)
+        .map_err(|e| CliError::err(format!("Failed to lock calc directory: {e}")))?;
 
-    let mut records = if replace { Vec::new() } else { load_history(&dir)? };
+    let mut records = if replace {
+        Vec::new()
+    } else {
+        load_history(&dir)?
+    };
     let start_id = records.iter().map(|r| r.id).max().unwrap_or(0) + 1;
     // Insert incoming records oldest-first at the front so their order is preserved.
     for (next_id, mut r) in (start_id..).zip(incoming.into_iter().rev()) {
@@ -1387,7 +1659,10 @@ fn run_history_import(args: &[String], opts: &GlobalOpts) -> CliResult<()> {
     print_out(
         opts,
         &json!({ "imported": imported_count, "total": records.len(), "replaced": replace }),
-        &format!("Imported {imported_count} record(s) (total: {})", records.len()),
+        &format!(
+            "Imported {imported_count} record(s) (total: {})",
+            records.len()
+        ),
     );
     Ok(())
 }
@@ -1415,7 +1690,8 @@ fn run_memory(args: &[String], opts: &GlobalOpts) -> CliResult<()> {
         return Ok(());
     }
     if sub == "clear" {
-        let _lock = DirLock::acquire(&dir).map_err(|e| CliError::err(format!("Failed to lock calc directory: {e}")))?;
+        let _lock = DirLock::acquire(&dir)
+            .map_err(|e| CliError::err(format!("Failed to lock calc directory: {e}")))?;
         let mut prefs = load_prefs_for_write(&dir)?;
         prefs.memory = None;
         write_atomic(&dir.join(SETTINGS), &prefs.to_json(None))
@@ -1440,18 +1716,21 @@ fn run_memory(args: &[String], opts: &GlobalOpts) -> CliResult<()> {
     let val_str = match val_arg {
         Some("-") => read_stdin_all()?,
         Some(v) => v.to_string(),
-        None => read_stdin_if_piped()?
-            .ok_or_else(|| CliError::usage(format!("Usage: glasslet-cli calc memory {sub} <VALUE>")))?,
+        None => read_stdin_if_piped()?.ok_or_else(|| {
+            CliError::usage(format!("Usage: glasslet-cli calc memory {sub} <VALUE>"))
+        })?,
     };
     let val = parse_decimal(&val_str, "value")?;
     let val_plain = glasslet_calc_core::plain_number(&val);
 
-    let _lock = DirLock::acquire(&dir).map_err(|e| CliError::err(format!("Failed to lock calc directory: {e}")))?;
+    let _lock = DirLock::acquire(&dir)
+        .map_err(|e| CliError::err(format!("Failed to lock calc directory: {e}")))?;
     let mut prefs = load_prefs_for_write(&dir)?;
     let mut calc = Calculator::new();
     calc.set_memory(prefs.memory.as_deref());
     calc.set_number(&val_plain);
-    calc.memory_op(op).map_err(|e| CliError::err(e.to_string()))?;
+    calc.memory_op(op)
+        .map_err(|e| CliError::err(e.to_string()))?;
     prefs.memory = calc.memory();
     write_atomic(&dir.join(SETTINGS), &prefs.to_json(None))
         .map_err(|e| CliError::err(format!("Failed to write settings: {e}")))?;
@@ -1485,6 +1764,10 @@ fn run_functions(args: &[String], opts: &GlobalOpts) -> CliResult<()> {
     for &(name, desc) in formula::CONSTANTS {
         lines.push(format!("  {name:<12} {desc}"));
     }
-    print_out(opts, &json!({ "functions": fns, "constants": consts }), &lines.join("\n"));
+    print_out(
+        opts,
+        &json!({ "functions": fns, "constants": consts }),
+        &lines.join("\n"),
+    );
     Ok(())
 }

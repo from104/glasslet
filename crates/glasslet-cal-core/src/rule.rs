@@ -79,17 +79,34 @@ impl Rule {
 
     /// Every week on the given weekdays (0 = Monday); empty = the start's weekday.
     pub fn weekly(days: &[u8]) -> Rule {
-        Rule { by_day: days.iter().map(|&d| (0, d)).collect(), ..Rule::empty(Freq::Weekly) }
+        Rule {
+            by_day: days.iter().map(|&d| (0, d)).collect(),
+            ..Rule::empty(Freq::Weekly)
+        }
     }
 
     /// Lunar `month`/`day` every lunar year (FREQ=YEARLY).
     pub fn lunar_yearly(month: u8, day: u8, leap: LeapMode) -> Rule {
-        Rule { lunar: Some(LunarRule { month: Some(month), day, leap }), ..Rule::empty(Freq::Yearly) }
+        Rule {
+            lunar: Some(LunarRule {
+                month: Some(month),
+                day,
+                leap,
+            }),
+            ..Rule::empty(Freq::Yearly)
+        }
     }
 
     /// Lunar `day` every lunar month (FREQ=MONTHLY).
     pub fn lunar_monthly(day: u8, leap: LeapMode) -> Rule {
-        Rule { lunar: Some(LunarRule { month: None, day, leap }), ..Rule::empty(Freq::Monthly) }
+        Rule {
+            lunar: Some(LunarRule {
+                month: None,
+                day,
+                leap,
+            }),
+            ..Rule::empty(Freq::Monthly)
+        }
     }
 
     /// Parses an RRULE value such as
@@ -101,11 +118,17 @@ impl Rule {
         if !s.is_ascii() {
             return Err("non-ASCII text in the rule".into());
         }
-        let s = if s.get(..6).is_some_and(|p| p.eq_ignore_ascii_case("RRULE:")) { &s[6..] } else { s };
+        let s = if s.get(..6).is_some_and(|p| p.eq_ignore_ascii_case("RRULE:")) {
+            &s[6..]
+        } else {
+            s
+        };
         let mut freq = None;
         let mut r = Rule::empty(Freq::Daily);
         for part in s.split(';').filter(|p| !p.is_empty()) {
-            let (k, v) = part.split_once('=').ok_or_else(|| format!("bad part \"{part}\""))?;
+            let (k, v) = part
+                .split_once('=')
+                .ok_or_else(|| format!("bad part \"{part}\""))?;
             let v = v.trim();
             let bad = || format!("bad {k} \"{v}\"");
             match k.trim().to_ascii_uppercase().as_str() {
@@ -121,15 +144,25 @@ impl Rule {
                 "INTERVAL" => r.interval = v.parse().ok().filter(|&n| n >= 1).ok_or_else(bad)?,
                 "COUNT" => r.count = Some(v.parse().ok().filter(|&n| n >= 1).ok_or_else(bad)?),
                 "UNTIL" => {
-                    let date = v.get(..8).filter(|_| v.len() == 8 || v.as_bytes()[8] == b'T');
-                    r.until = Some(date.and_then(Date::parse_compact).or_else(|| Date::parse(v)).ok_or_else(bad)?);
+                    let date = v
+                        .get(..8)
+                        .filter(|_| v.len() == 8 || v.as_bytes()[8] == b'T');
+                    r.until = Some(
+                        date.and_then(Date::parse_compact)
+                            .or_else(|| Date::parse(v))
+                            .ok_or_else(bad)?,
+                    );
                 }
                 "BYDAY" => {
                     for item in v.split(',') {
                         let item = item.trim().to_ascii_uppercase();
                         let (num, wd) = item.split_at(item.len().saturating_sub(2));
                         let wd = WEEKDAYS.iter().position(|&w| w == wd).ok_or_else(bad)? as u8;
-                        let n: i8 = if num.is_empty() { 0 } else { num.trim_start_matches('+').parse().map_err(|_| bad())? };
+                        let n: i8 = if num.is_empty() {
+                            0
+                        } else {
+                            num.trim_start_matches('+').parse().map_err(|_| bad())?
+                        };
                         if n.unsigned_abs() > 53 || (!num.is_empty() && n == 0) {
                             return Err(bad());
                         }
@@ -147,7 +180,13 @@ impl Rule {
                 }
                 "BYMONTH" => {
                     for item in v.split(',') {
-                        r.by_month.push(item.trim().parse().ok().filter(|m| (1..=12).contains(m)).ok_or_else(bad)?);
+                        r.by_month.push(
+                            item.trim()
+                                .parse()
+                                .ok()
+                                .filter(|m| (1..=12).contains(m))
+                                .ok_or_else(bad)?,
+                        );
                     }
                 }
                 "WKST" if v.eq_ignore_ascii_case("MO") => {}
@@ -176,15 +215,25 @@ impl Rule {
         if !self.by_day.is_empty() {
             let days = self.by_day.iter().map(|&(n, d)| {
                 let w = WEEKDAYS[usize::from(d % 7)];
-                if n == 0 { w.to_string() } else { format!("{n}{w}") }
+                if n == 0 {
+                    w.to_string()
+                } else {
+                    format!("{n}{w}")
+                }
             });
             s += &format!(";BYDAY={}", join(days.collect()));
         }
         if !self.by_month_day.is_empty() {
-            s += &format!(";BYMONTHDAY={}", join(self.by_month_day.iter().map(i8::to_string).collect()));
+            s += &format!(
+                ";BYMONTHDAY={}",
+                join(self.by_month_day.iter().map(i8::to_string).collect())
+            );
         }
         if !self.by_month.is_empty() {
-            s += &format!(";BYMONTH={}", join(self.by_month.iter().map(u8::to_string).collect()));
+            s += &format!(
+                ";BYMONTH={}",
+                join(self.by_month.iter().map(u8::to_string).collect())
+            );
         }
         if let Some(u) = self.until {
             s += &format!(";UNTIL={}", u.to_compact());
@@ -250,7 +299,10 @@ struct Buf {
 }
 
 impl Buf {
-    const EMPTY: Buf = Buf { d: [Date { y: 0, m: 1, d: 1 }; 31], len: 0 };
+    const EMPTY: Buf = Buf {
+        d: [Date { y: 0, m: 1, d: 1 }; 31],
+        len: 0,
+    };
 
     fn push(&mut self, x: Date) {
         if self.len < 31 && !self.d[..self.len].contains(&x) {
@@ -290,7 +342,9 @@ fn feasible(r: &Rule) -> bool {
     r.by_month_day.is_empty()
         || (1..=12u8).any(|m| {
             (r.by_month.is_empty() || r.by_month.contains(&m))
-                && r.by_month_day.iter().any(|&md| md.unsigned_abs() <= days_in_month(2000, m))
+                && r.by_month_day
+                    .iter()
+                    .any(|&md| md.unsigned_abs() <= days_in_month(2000, m))
         })
 }
 
@@ -351,7 +405,11 @@ impl<'a> Dates<'a> {
     }
 
     fn init_lunar(&mut self, l: &LunarRule) {
-        if l.day == 0 || l.day > 30 || l.month.is_some_and(|m| !(1..=12).contains(&m)) || self.start > lunar::LAST_DATE {
+        if l.day == 0
+            || l.day > 30
+            || l.month.is_some_and(|m| !(1..=12).contains(&m))
+            || self.start > lunar::LAST_DATE
+        {
             self.done = true;
             return;
         }
@@ -373,7 +431,9 @@ impl<'a> Dates<'a> {
             LunarKind::Yearly(s.year, month)
         } else {
             let both = l.leap == LeapMode::Both;
-            let o = |x: lunar::LunarDate| lunar::month_ordinal(x.year, x.month, x.leap, both).expect("valid");
+            let o = |x: lunar::LunarDate| {
+                lunar::month_ordinal(x.year, x.month, x.leap, both).expect("valid")
+            };
             if skip {
                 let gap = o(f) - o(s);
                 // Skip `from`'s own month when its day is already past
@@ -453,7 +513,12 @@ impl<'a> Dates<'a> {
     fn fill_lunar(&mut self, kind: LunarKind, day: u8, leap: LeapMode, p: i64) -> Option<i64> {
         let at = |year: i32, month: u8, is_leap: bool| {
             let len = lunar::month_days(year, month, is_leap)?;
-            lunar::to_solar(lunar::LunarDate { year, month, day: day.min(len), leap: is_leap })
+            lunar::to_solar(lunar::LunarDate {
+                year,
+                month,
+                day: day.min(len),
+                leap: is_leap,
+            })
         };
         match kind {
             LunarKind::Yearly(y0, month) => {
@@ -471,7 +536,8 @@ impl<'a> Dates<'a> {
                 Some(first.days())
             }
             LunarKind::Monthly(o0, both) => {
-                let (year, month, is_leap) = lunar::month_from_ordinal(o0 + p * self.interval, both)?;
+                let (year, month, is_leap) =
+                    lunar::month_from_ordinal(o0 + p * self.interval, both)?;
                 let d = at(year, month, is_leap)?;
                 self.buf.push(d);
                 Some(d.days() - i64::from(day))
@@ -496,7 +562,11 @@ impl<'a> Dates<'a> {
         if r.by_month.contains(&d.m) {
             return p + 1;
         }
-        let mut first = Date { y: d.y, m: d.m, d: 1 };
+        let mut first = Date {
+            y: d.y,
+            m: d.m,
+            d: 1,
+        };
         for _ in 0..12 {
             first = first.add_months(1);
             if r.by_month.contains(&first.m) {
@@ -536,7 +606,10 @@ impl Iterator for Dates<'_> {
             }
             let p = self.p;
             match self.fill(p) {
-                Some(first) if first <= self.horizon && self.rule.until.is_none_or(|u| first <= u.days()) => {
+                Some(first)
+                    if first <= self.horizon
+                        && self.rule.until.is_none_or(|u| first <= u.days()) =>
+                {
                     self.p = self.next_period(p);
                 }
                 _ => break,
@@ -549,7 +622,13 @@ impl Iterator for Dates<'_> {
 
 fn month_day_matches(r: &Rule, d: Date) -> bool {
     let dim = days_in_month(d.y, d.m) as i8;
-    r.by_month_day.iter().any(|&md| if md > 0 { md == d.d as i8 } else { dim + 1 + md == d.d as i8 })
+    r.by_month_day.iter().any(|&md| {
+        if md > 0 {
+            md == d.d as i8
+        } else {
+            dim + 1 + md == d.d as i8
+        }
+    })
 }
 
 /// DAILY filters: BYMONTHDAY and BYDAY weekdays (their ±n is ignored).
@@ -563,7 +642,11 @@ fn expand_month(r: &Rule, start: Date, y: i32, m: u8, out: &mut Buf) {
     let dim = days_in_month(y, m);
     if !r.by_month_day.is_empty() {
         for &md in &r.by_month_day {
-            let d = if md > 0 { md as i32 } else { i32::from(dim) + 1 + i32::from(md) };
+            let d = if md > 0 {
+                md as i32
+            } else {
+                i32::from(dim) + 1 + i32::from(md)
+            };
             if d >= 1 && d <= i32::from(dim) {
                 let date = Date { y, m, d: d as u8 };
                 if r.by_day.is_empty() || r.by_day.iter().any(|&(_, w)| w % 7 == date.weekday()) {
@@ -577,11 +660,25 @@ fn expand_month(r: &Rule, start: Date, y: i32, m: u8, out: &mut Buf) {
             let first_w = 1 + (w % 7 + 7 - fw) % 7; // day of the first such weekday
             let count = (dim - first_w) / 7 + 1;
             if n == 0 {
-                (0..count).for_each(|k| out.push(Date { y, m, d: first_w + 7 * k }));
+                (0..count).for_each(|k| {
+                    out.push(Date {
+                        y,
+                        m,
+                        d: first_w + 7 * k,
+                    })
+                });
             } else {
-                let k = if n > 0 { i16::from(n) - 1 } else { i16::from(count) + i16::from(n) };
+                let k = if n > 0 {
+                    i16::from(n) - 1
+                } else {
+                    i16::from(count) + i16::from(n)
+                };
                 if (0..i16::from(count)).contains(&k) {
-                    out.push(Date { y, m, d: first_w + 7 * k as u8 });
+                    out.push(Date {
+                        y,
+                        m,
+                        d: first_w + 7 * k as u8,
+                    });
                 }
             }
         }
@@ -600,12 +697,18 @@ fn expand_year_by_day(r: &Rule, y: i32, m: u8, out: &mut Buf) {
         if n == 0 {
             let fwm = Date { y, m, d: 1 }.weekday();
             let first_w = 1 + (w % 7 + 7 - fwm) % 7;
-            (first_w..=days_in_month(y, m)).step_by(7).for_each(|d| out.push(Date { y, m, d }));
+            (first_w..=days_in_month(y, m))
+                .step_by(7)
+                .for_each(|d| out.push(Date { y, m, d }));
             continue;
         }
         let first = i64::from((w % 7 + 7 - fw) % 7);
         let count = (len - 1 - first) / 7 + 1;
-        let k = if n > 0 { i64::from(n) - 1 } else { count + i64::from(n) };
+        let k = if n > 0 {
+            i64::from(n) - 1
+        } else {
+            count + i64::from(n)
+        };
         if (0..count).contains(&k) {
             let d = Date::from_days(jan1.days() + first + 7 * k);
             if d.m == m {
@@ -623,7 +726,10 @@ mod tests {
         Date::parse(s).unwrap()
     }
     fn take(r: &Rule, start: &str, from: &str, n: usize) -> Vec<String> {
-        r.dates(d(start), d(from)).take(n).map(|x| x.to_string()).collect()
+        r.dates(d(start), d(from))
+            .take(n)
+            .map(|x| x.to_string())
+            .collect()
     }
     fn rule(s: &str) -> Rule {
         Rule::parse(s).unwrap()
@@ -631,29 +737,53 @@ mod tests {
 
     #[test]
     fn parse_and_round_trip() {
-        let r = rule("RRULE:FREQ=WEEKLY;INTERVAL=2;BYDAY=MO,-1FR;BYMONTHDAY=-1;BYMONTH=3;UNTIL=20271231");
+        let r = rule(
+            "RRULE:FREQ=WEEKLY;INTERVAL=2;BYDAY=MO,-1FR;BYMONTHDAY=-1;BYMONTH=3;UNTIL=20271231",
+        );
         assert_eq!(r.freq, Freq::Weekly);
         assert_eq!(r.interval, 2);
         assert_eq!(r.by_day, vec![(0, 0), (-1, 4)]);
         assert_eq!(r.by_month_day, vec![-1]);
         assert_eq!(r.by_month, vec![3]);
         assert_eq!(r.until, Some(d("2027-12-31")));
-        assert_eq!(r.to_rrule(), "FREQ=WEEKLY;INTERVAL=2;BYDAY=MO,-1FR;BYMONTHDAY=-1;BYMONTH=3;UNTIL=20271231");
+        assert_eq!(
+            r.to_rrule(),
+            "FREQ=WEEKLY;INTERVAL=2;BYDAY=MO,-1FR;BYMONTHDAY=-1;BYMONTH=3;UNTIL=20271231"
+        );
         assert_eq!(rule(&r.to_rrule()), r);
         // The task's example, UNTIL and COUNT together.
-        let spec = "FREQ=WEEKLY;INTERVAL=2;BYDAY=MO,-1FR;BYMONTHDAY=-1;BYMONTH=3;UNTIL=20271231;COUNT=5";
+        let spec =
+            "FREQ=WEEKLY;INTERVAL=2;BYDAY=MO,-1FR;BYMONTHDAY=-1;BYMONTH=3;UNTIL=20271231;COUNT=5";
         assert_eq!(rule(spec).to_rrule(), spec);
         let c = rule("freq=monthly;byday=+3tu;count=5");
         assert_eq!(c.to_rrule(), "FREQ=MONTHLY;BYDAY=3TU;COUNT=5");
         assert_eq!(rule(&c.to_rrule()), c);
-        assert_eq!(rule("FREQ=DAILY;UNTIL=20271231T235959Z").until, Some(d("2027-12-31")));
-        assert_eq!(rule("FREQ=DAILY;UNTIL=2027-12-31").until, Some(d("2027-12-31")));
+        assert_eq!(
+            rule("FREQ=DAILY;UNTIL=20271231T235959Z").until,
+            Some(d("2027-12-31"))
+        );
+        assert_eq!(
+            rule("FREQ=DAILY;UNTIL=2027-12-31").until,
+            Some(d("2027-12-31"))
+        );
         assert_eq!(rule("FREQ=DAILY;WKST=MO"), Rule::daily());
         for bad in [
-            "", "INTERVAL=2", "FREQ=HOURLY", "FREQ=DAILY;BYSETPOS=1", "FREQ=DAILY;INTERVAL=0",
-            "FREQ=DAILY;BYDAY=XX", "FREQ=DAILY;BYDAY=0MO", "FREQ=DAILY;BYMONTHDAY=32",
-            "FREQ=DAILY;BYMONTH=13", "FREQ=DAILY;UNTIL=2027", "FREQ=DAILY;WKST=SU", "FREQ",
-            "ab한글", "FREQ=WEEKLY;BYDAY=월", "한글ab", "FREQ=WEEKLY;BYDAY=1월",
+            "",
+            "INTERVAL=2",
+            "FREQ=HOURLY",
+            "FREQ=DAILY;BYSETPOS=1",
+            "FREQ=DAILY;INTERVAL=0",
+            "FREQ=DAILY;BYDAY=XX",
+            "FREQ=DAILY;BYDAY=0MO",
+            "FREQ=DAILY;BYMONTHDAY=32",
+            "FREQ=DAILY;BYMONTH=13",
+            "FREQ=DAILY;UNTIL=2027",
+            "FREQ=DAILY;WKST=SU",
+            "FREQ",
+            "ab한글",
+            "FREQ=WEEKLY;BYDAY=월",
+            "한글ab",
+            "FREQ=WEEKLY;BYDAY=1월",
         ] {
             assert!(Rule::parse(bad).is_err(), "{bad}");
         }
@@ -665,38 +795,82 @@ mod tests {
 
     #[test]
     fn daily_and_weekly() {
-        assert_eq!(take(&Rule::daily(), "2026-12-30", "2026-01-01", 3), ["2026-12-30", "2026-12-31", "2027-01-01"]);
+        assert_eq!(
+            take(&Rule::daily(), "2026-12-30", "2026-01-01", 3),
+            ["2026-12-30", "2026-12-31", "2027-01-01"]
+        );
         let every3 = rule("FREQ=DAILY;INTERVAL=3");
-        assert_eq!(take(&every3, "2026-12-01", "2026-12-05", 2), ["2026-12-07", "2026-12-10"]);
+        assert_eq!(
+            take(&every3, "2026-12-01", "2026-12-05", 2),
+            ["2026-12-07", "2026-12-10"]
+        );
         // Every other week on Tuesday, anchored on the start's week.
         let biweekly = rule("FREQ=WEEKLY;INTERVAL=2;BYDAY=TU");
-        assert_eq!(take(&biweekly, "2026-12-02", "2026-12-02", 3), ["2026-12-15", "2026-12-29", "2027-01-12"]);
-        assert_eq!(take(&biweekly, "2026-12-02", "2027-06-02", 1), ["2027-06-15"]);
+        assert_eq!(
+            take(&biweekly, "2026-12-02", "2026-12-02", 3),
+            ["2026-12-15", "2026-12-29", "2027-01-12"]
+        );
+        assert_eq!(
+            take(&biweekly, "2026-12-02", "2027-06-02", 1),
+            ["2027-06-15"]
+        );
         let mwf = Rule::weekly(&[0, 2, 4]);
-        assert_eq!(take(&mwf, "2026-12-02", "2026-12-02", 4), ["2026-12-02", "2026-12-04", "2026-12-07", "2026-12-09"]);
+        assert_eq!(
+            take(&mwf, "2026-12-02", "2026-12-02", 4),
+            ["2026-12-02", "2026-12-04", "2026-12-07", "2026-12-09"]
+        );
         // No BYDAY: the start's weekday.
-        assert_eq!(take(&Rule::weekly(&[]), "2026-12-02", "2026-12-03", 1), ["2026-12-09"]);
+        assert_eq!(
+            take(&Rule::weekly(&[]), "2026-12-02", "2026-12-03", 1),
+            ["2026-12-09"]
+        );
         // DAILY with BYMONTH jumps to the wanted months.
         let feb = rule("FREQ=DAILY;BYMONTH=2;BYDAY=MO");
-        assert_eq!(take(&feb, "2026-03-01", "2026-03-01", 2), ["2027-02-01", "2027-02-08"]);
+        assert_eq!(
+            take(&feb, "2026-03-01", "2026-03-01", 2),
+            ["2027-02-01", "2027-02-08"]
+        );
     }
 
     #[test]
     fn monthly() {
         let last = rule("FREQ=MONTHLY;BYMONTHDAY=-1");
-        assert_eq!(take(&last, "2026-01-15", "2026-01-15", 3), ["2026-01-31", "2026-02-28", "2026-03-31"]);
+        assert_eq!(
+            take(&last, "2026-01-15", "2026-01-15", 3),
+            ["2026-01-31", "2026-02-28", "2026-03-31"]
+        );
         let last_fri = rule("FREQ=MONTHLY;BYDAY=-1FR");
-        assert_eq!(take(&last_fri, "2026-12-01", "2026-12-01", 2), ["2026-12-25", "2027-01-29"]);
+        assert_eq!(
+            take(&last_fri, "2026-12-01", "2026-12-01", 2),
+            ["2026-12-25", "2027-01-29"]
+        );
         let third_tue = rule("FREQ=MONTHLY;BYDAY=3TU");
-        assert_eq!(take(&third_tue, "2026-12-01", "2026-12-01", 2), ["2026-12-15", "2027-01-19"]);
+        assert_eq!(
+            take(&third_tue, "2026-12-01", "2026-12-01", 2),
+            ["2026-12-15", "2027-01-19"]
+        );
         // Day 31 skips short months (no clamping).
         let d31 = rule("FREQ=MONTHLY");
-        assert_eq!(take(&d31, "2026-01-31", "2026-01-31", 3), ["2026-01-31", "2026-03-31", "2026-05-31"]);
+        assert_eq!(
+            take(&d31, "2026-01-31", "2026-01-31", 3),
+            ["2026-01-31", "2026-03-31", "2026-05-31"]
+        );
         // Fifth Monday only in months that have one.
         let fifth = rule("FREQ=MONTHLY;BYDAY=5MO");
-        assert_eq!(take(&fifth, "2026-12-01", "2026-12-01", 2), ["2027-03-29", "2027-05-31"]);
+        assert_eq!(
+            take(&fifth, "2026-12-01", "2026-12-01", 2),
+            ["2027-03-29", "2027-05-31"]
+        );
         // The start is not an occurrence when it does not match.
-        assert_eq!(take(&rule("FREQ=MONTHLY;BYMONTHDAY=15"), "2026-12-02", "2026-01-01", 1), ["2026-12-15"]);
+        assert_eq!(
+            take(
+                &rule("FREQ=MONTHLY;BYMONTHDAY=15"),
+                "2026-12-02",
+                "2026-01-01",
+                1
+            ),
+            ["2026-12-15"]
+        );
         // Every 2 months, from a far `from`.
         let bi = rule("FREQ=MONTHLY;INTERVAL=2;BYMONTHDAY=1");
         assert_eq!(take(&bi, "2026-01-01", "2040-02-02", 1), ["2040-03-01"]);
@@ -705,44 +879,97 @@ mod tests {
     #[test]
     fn yearly() {
         let r = rule("FREQ=YEARLY;BYMONTH=3;BYMONTHDAY=15");
-        assert_eq!(take(&r, "2026-01-01", "2026-03-16", 2), ["2027-03-15", "2028-03-15"]);
+        assert_eq!(
+            take(&r, "2026-01-01", "2026-03-16", 2),
+            ["2027-03-15", "2028-03-15"]
+        );
         let leap_day = rule("FREQ=YEARLY");
-        assert_eq!(take(&leap_day, "2024-02-29", "2024-03-01", 1), ["2028-02-29"]);
+        assert_eq!(
+            take(&leap_day, "2024-02-29", "2024-03-01", 1),
+            ["2028-02-29"]
+        );
         // Never matches: ends instead of searching forever.
-        assert_eq!(take(&rule("FREQ=YEARLY;BYMONTH=2;BYMONTHDAY=30"), "2026-01-01", "2026-01-01", 1).len(), 0);
-        assert_eq!(take(&rule("FREQ=YEARLY;BYMONTH=4;BYMONTHDAY=31;BYDAY=MO"), "2026-01-01", "2026-01-01", 1).len(), 0);
+        assert_eq!(
+            take(
+                &rule("FREQ=YEARLY;BYMONTH=2;BYMONTHDAY=30"),
+                "2026-01-01",
+                "2026-01-01",
+                1
+            )
+            .len(),
+            0
+        );
+        assert_eq!(
+            take(
+                &rule("FREQ=YEARLY;BYMONTH=4;BYMONTHDAY=31;BYDAY=MO"),
+                "2026-01-01",
+                "2026-01-01",
+                1
+            )
+            .len(),
+            0
+        );
         // Rare but real: 5th Monday in February (2044-02-29).
         let rare = rule("FREQ=YEARLY;BYMONTH=2;BYDAY=5MO");
         assert_eq!(take(&rare, "2026-01-01", "2026-01-01", 1), ["2044-02-29"]);
         // BYDAY within the year: the 20th Monday and the last Sunday.
         let y = rule("FREQ=YEARLY;BYDAY=20MO,-1SU");
-        assert_eq!(take(&y, "2026-01-01", "2026-01-01", 2), ["2026-05-18", "2026-12-27"]);
+        assert_eq!(
+            take(&y, "2026-01-01", "2026-01-01", 2),
+            ["2026-05-18", "2026-12-27"]
+        );
         // BYMONTHDAY without BYMONTH: every month.
-        assert_eq!(take(&rule("FREQ=YEARLY;BYMONTHDAY=1"), "2026-01-01", "2026-01-02", 1), ["2026-02-01"]);
+        assert_eq!(
+            take(
+                &rule("FREQ=YEARLY;BYMONTHDAY=1"),
+                "2026-01-01",
+                "2026-01-02",
+                1
+            ),
+            ["2026-02-01"]
+        );
         // Thanksgiving-style: 4th Thursday of November.
         let tg = rule("FREQ=YEARLY;BYMONTH=11;BYDAY=4TH");
-        assert_eq!(take(&tg, "2026-01-01", "2026-01-01", 2), ["2026-11-26", "2027-11-25"]);
+        assert_eq!(
+            take(&tg, "2026-01-01", "2026-01-01", 2),
+            ["2026-11-26", "2027-11-25"]
+        );
     }
 
     #[test]
     fn until_count_exdates() {
         let r = rule("FREQ=DAILY;UNTIL=20261203");
-        assert_eq!(take(&r, "2026-12-01", "2026-11-01", 9), ["2026-12-01", "2026-12-02", "2026-12-03"]);
+        assert_eq!(
+            take(&r, "2026-12-01", "2026-11-01", 9),
+            ["2026-12-01", "2026-12-02", "2026-12-03"]
+        );
         let mut c = rule("FREQ=WEEKLY;BYDAY=MO,FR;COUNT=4");
         c.exdates.push(d("2026-12-04"));
         // COUNT counts from start; the EXDATE still uses up one.
-        assert_eq!(take(&c, "2026-12-01", "2026-12-01", 9), ["2026-12-07", "2026-12-11", "2026-12-14"]);
-        assert_eq!(take(&c, "2026-12-01", "2026-12-08", 9), ["2026-12-11", "2026-12-14"]);
+        assert_eq!(
+            take(&c, "2026-12-01", "2026-12-01", 9),
+            ["2026-12-07", "2026-12-11", "2026-12-14"]
+        );
+        assert_eq!(
+            take(&c, "2026-12-01", "2026-12-08", 9),
+            ["2026-12-11", "2026-12-14"]
+        );
         assert_eq!(take(&c, "2026-12-01", "2026-12-15", 9).len(), 0);
         let mut x = Rule::daily();
         x.exdates = vec![d("2026-12-02")];
-        assert_eq!(take(&x, "2026-12-01", "2026-12-01", 2), ["2026-12-01", "2026-12-03"]);
+        assert_eq!(
+            take(&x, "2026-12-01", "2026-12-01", 2),
+            ["2026-12-01", "2026-12-03"]
+        );
         // A huge interval ends instead of wrapping around.
         let huge = rule("FREQ=YEARLY;INTERVAL=4294967295");
         assert_eq!(take(&huge, "2026-12-02", "2026-12-02", 2), ["2026-12-02"]);
         let mut huge_lunar = Rule::lunar_yearly(1, 1, LeapMode::Normal);
         huge_lunar.interval = u32::MAX;
-        assert_eq!(take(&huge_lunar, "2026-02-17", "2026-02-17", 2), ["2026-02-17"]);
+        assert_eq!(
+            take(&huge_lunar, "2026-02-17", "2026-02-17", 2),
+            ["2026-02-17"]
+        );
         // Interval 0 in the struct acts as 1.
         x.interval = 0;
         assert_eq!(take(&x, "2026-12-01", "2026-12-03", 1), ["2026-12-03"]);
@@ -752,14 +979,27 @@ mod tests {
     fn lunar_yearly() {
         // Lunar 3/15: 2026-05-01, 2027-04-21; 2025 has a leap 6th month.
         let r = Rule::lunar_yearly(3, 15, LeapMode::Normal);
-        assert_eq!(take(&r, "2026-01-01", "2026-01-01", 2), ["2026-05-01", "2027-04-21"]);
+        assert_eq!(
+            take(&r, "2026-01-01", "2026-01-01", 2),
+            ["2026-05-01", "2027-04-21"]
+        );
         // Both: the leap 6th month of 2025 fires too.
         let b = Rule::lunar_yearly(6, 1, LeapMode::Both);
-        assert_eq!(take(&b, "2025-01-01", "2025-01-01", 3), ["2025-06-25", "2025-07-25", "2026-07-14"]);
+        assert_eq!(
+            take(&b, "2025-01-01", "2025-01-01", 3),
+            ["2025-06-25", "2025-07-25", "2026-07-14"]
+        );
         let n = Rule::lunar_yearly(6, 1, LeapMode::Normal);
-        assert_eq!(take(&n, "2025-01-01", "2025-01-01", 2), ["2025-06-25", "2026-07-14"]);
+        assert_eq!(
+            take(&n, "2025-01-01", "2025-01-01", 2),
+            ["2025-06-25", "2026-07-14"]
+        );
         // Day 30 in a 29-day month falls on day 29.
-        for (s, ld) in r_dates(&Rule::lunar_yearly(1, 30, LeapMode::Normal), "1990-01-01", 40) {
+        for (s, ld) in r_dates(
+            &Rule::lunar_yearly(1, 30, LeapMode::Normal),
+            "1990-01-01",
+            40,
+        ) {
             let len = lunar::month_days(ld.year, 1, false).unwrap();
             assert_eq!(ld.day, len, "{s}");
         }
@@ -773,7 +1013,10 @@ mod tests {
     }
 
     fn r_dates(r: &Rule, start: &str, n: usize) -> Vec<(Date, lunar::LunarDate)> {
-        r.dates(d(start), d(start)).take(n).map(|x| (x, lunar::to_lunar(x).unwrap())).collect()
+        r.dates(d(start), d(start))
+            .take(n)
+            .map(|x| (x, lunar::to_lunar(x).unwrap()))
+            .collect()
     }
 
     #[test]
@@ -784,17 +1027,35 @@ mod tests {
         // 2025-05-01 is lunar 4/4; 2025 has a leap 6th month, which Normal skips.
         assert_eq!(months, [(4, false), (5, false), (6, false), (7, false)]);
         let both = Rule::lunar_monthly(15, LeapMode::Both);
-        let months: Vec<(u8, bool)> = r_dates(&both, "2025-05-01", 4).iter().map(|(_, l)| (l.month, l.leap)).collect();
+        let months: Vec<(u8, bool)> = r_dates(&both, "2025-05-01", 4)
+            .iter()
+            .map(|(_, l)| (l.month, l.leap))
+            .collect();
         assert_eq!(months, [(4, false), (5, false), (6, false), (6, true)]);
-        assert!(r_dates(&both, "2025-05-01", 4).iter().all(|(_, l)| l.day == 15));
+        assert!(
+            r_dates(&both, "2025-05-01", 4)
+                .iter()
+                .all(|(_, l)| l.day == 15)
+        );
         // Every 2 lunar months, jumping ahead.
         let mut two = Rule::lunar_monthly(1, LeapMode::Normal);
         two.interval = 2;
-        let a: Vec<Date> = two.dates(d("2026-02-17"), d("2026-02-17")).take(40).collect();
+        let a: Vec<Date> = two
+            .dates(d("2026-02-17"), d("2026-02-17"))
+            .take(40)
+            .collect();
         let b: Vec<Date> = two.dates(d("2026-02-17"), a[30]).take(10).collect();
         assert_eq!(&a[30..40], &b[..]);
         let mut every: Vec<Date> = both.dates(d("2050-01-01"), d("2050-01-01")).collect();
-        assert_eq!(every.pop(), lunar::to_solar(lunar::LunarDate { year: 2050, month: 11, day: 15, leap: false }));
+        assert_eq!(
+            every.pop(),
+            lunar::to_solar(lunar::LunarDate {
+                year: 2050,
+                month: 11,
+                day: 15,
+                leap: false
+            })
+        );
         // COUNT with lunar.
         let mut c = Rule::lunar_monthly(1, LeapMode::Both);
         c.count = Some(3);
@@ -805,9 +1066,13 @@ mod tests {
     fn next_occurrence_is_fast() {
         // 10,000 assorted rules, next occurrence from a far date.
         let rules = [
-            rule("FREQ=DAILY"), rule("FREQ=WEEKLY;INTERVAL=2;BYDAY=MO,WE"), rule("FREQ=MONTHLY;BYDAY=-1FR"),
-            rule("FREQ=YEARLY;BYMONTH=3;BYMONTHDAY=15"), rule("FREQ=YEARLY;BYMONTH=2;BYMONTHDAY=29"),
-            Rule::lunar_yearly(8, 15, LeapMode::Normal), Rule::lunar_monthly(1, LeapMode::Both),
+            rule("FREQ=DAILY"),
+            rule("FREQ=WEEKLY;INTERVAL=2;BYDAY=MO,WE"),
+            rule("FREQ=MONTHLY;BYDAY=-1FR"),
+            rule("FREQ=YEARLY;BYMONTH=3;BYMONTHDAY=15"),
+            rule("FREQ=YEARLY;BYMONTH=2;BYMONTHDAY=29"),
+            Rule::lunar_yearly(8, 15, LeapMode::Normal),
+            Rule::lunar_monthly(1, LeapMode::Both),
         ];
         let (start, from) = (d("2001-01-01"), d("2026-12-02"));
         let t = std::time::Instant::now();

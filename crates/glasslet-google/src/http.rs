@@ -35,7 +35,10 @@ impl std::fmt::Display for NetError {
             NetError::Auth(e) => write!(f, "sign-in failed: {e}"),
             NetError::Status(s, e) => write!(f, "server answered {s}: {e}"),
             NetError::Parse(e) => write!(f, "could not read the server's answer: {e}"),
-            NetError::Insecure => write!(f, "only https:// addresses on the account's own site (or this computer)"),
+            NetError::Insecure => write!(
+                f,
+                "only https:// addresses on the account's own site (or this computer)"
+            ),
         }
     }
 }
@@ -50,7 +53,9 @@ pub struct Resp {
 
 impl Resp {
     pub fn header(&self, name: &str) -> Option<&str> {
-        self.headers.get(&name.to_ascii_lowercase()).map(String::as_str)
+        self.headers
+            .get(&name.to_ascii_lowercase())
+            .map(String::as_str)
     }
     pub fn ok(&self) -> bool {
         (200..300).contains(&self.status)
@@ -59,7 +64,13 @@ impl Resp {
 
 /// Sends requests. A test can swap the transport.
 pub trait Transport {
-    fn send(&self, method: &str, url: &str, headers: &[(String, String)], body: Option<&str>) -> Result<Resp, NetError>;
+    fn send(
+        &self,
+        method: &str,
+        url: &str,
+        headers: &[(String, String)],
+        body: Option<&str>,
+    ) -> Result<Resp, NetError>;
 }
 
 pub struct Ureq {
@@ -96,18 +107,46 @@ impl Default for Ureq {
 }
 
 impl Transport for Ureq {
-    fn send(&self, method: &str, url: &str, headers: &[(String, String)], body: Option<&str>) -> Result<Resp, NetError> {
+    fn send(
+        &self,
+        method: &str,
+        url: &str,
+        headers: &[(String, String)],
+        body: Option<&str>,
+    ) -> Result<Resp, NetError> {
         let mut b = ureq::http::Request::builder().method(method).uri(url);
         for (k, v) in headers {
             b = b.header(k.as_str(), v.as_str());
         }
-        let req = b.body(body.unwrap_or("").to_string()).map_err(|e| NetError::Net(e.to_string()))?;
-        let resp = self.agent.run(req).map_err(|e| NetError::Net(e.to_string()))?;
+        let req = b
+            .body(body.unwrap_or("").to_string())
+            .map_err(|e| NetError::Net(e.to_string()))?;
+        let resp = self
+            .agent
+            .run(req)
+            .map_err(|e| NetError::Net(e.to_string()))?;
         let status = resp.status().as_u16();
-        let headers = resp.headers().iter().map(|(k, v)| (k.as_str().to_ascii_lowercase(), v.to_str().unwrap_or("").to_string())).collect();
+        let headers = resp
+            .headers()
+            .iter()
+            .map(|(k, v)| {
+                (
+                    k.as_str().to_ascii_lowercase(),
+                    v.to_str().unwrap_or("").to_string(),
+                )
+            })
+            .collect();
         let mut body = resp.into_body();
-        let text = body.with_config().limit(64 * 1024 * 1024).read_to_string().map_err(|e| NetError::Net(e.to_string()))?;
-        Ok(Resp { status, headers, body: text })
+        let text = body
+            .with_config()
+            .limit(64 * 1024 * 1024)
+            .read_to_string()
+            .map_err(|e| NetError::Net(e.to_string()))?;
+        Ok(Resp {
+            status,
+            headers,
+            body: text,
+        })
     }
 }
 
@@ -119,7 +158,11 @@ pub fn host_of(url: &str) -> Option<(String, String)> {
     if auth.contains('@') || auth.is_empty() {
         return None;
     }
-    let host = if auth.starts_with('[') { auth.split_inclusive(']').next()? } else { auth.split(':').next()? };
+    let host = if auth.starts_with('[') {
+        auth.split_inclusive(']').next()?
+    } else {
+        auth.split(':').next()?
+    };
     (!host.is_empty()).then(|| (scheme.to_ascii_lowercase(), host.to_ascii_lowercase()))
 }
 
@@ -137,7 +180,11 @@ pub fn allowed(url: &str) -> bool {
 fn site(host: &str) -> String {
     let labels: Vec<&str> = host.split('.').collect();
     let n = labels.len();
-    let keep = if n >= 3 && labels[n - 1].len() == 2 && labels[n - 2].len() <= 3 { 3 } else { 2 };
+    let keep = if n >= 3 && labels[n - 1].len() == 2 && labels[n - 2].len() <= 3 {
+        3
+    } else {
+        2
+    };
     labels[n.saturating_sub(keep)..].join(".")
 }
 
@@ -155,7 +202,9 @@ pub fn join(base: &str, href: &str) -> String {
         return href.to_string();
     }
     let scheme_end = base.find("://").map_or(0, |i| i + 3);
-    let host_end = base[scheme_end..].find('/').map_or(base.len(), |i| scheme_end + i);
+    let host_end = base[scheme_end..]
+        .find('/')
+        .map_or(base.len(), |i| scheme_end + i);
     if href.starts_with('/') {
         return format!("{}{href}", &base[..host_end]);
     }
@@ -168,7 +217,13 @@ pub fn join(base: &str, href: &str) -> String {
 
 /// Sends, following up to 5 redirects with the same method and body, only
 /// within the same site (the sign-in goes with every request).
-pub fn send_follow(t: &dyn Transport, method: &str, url: &str, headers: &[(String, String)], body: Option<&str>) -> Result<(Resp, String), NetError> {
+pub fn send_follow(
+    t: &dyn Transport,
+    method: &str,
+    url: &str,
+    headers: &[(String, String)],
+    body: Option<&str>,
+) -> Result<(Resp, String), NetError> {
     let first = url.to_string();
     let mut url = url.to_string();
     for _ in 0..5 {
@@ -202,23 +257,41 @@ pub fn base64(data: &[u8]) -> String {
     const A: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
     let mut out = String::with_capacity(data.len().div_ceil(3) * 4);
     for c in data.chunks(3) {
-        let n = (u32::from(c[0]) << 16) | (u32::from(*c.get(1).unwrap_or(&0)) << 8) | u32::from(*c.get(2).unwrap_or(&0));
+        let n = (u32::from(c[0]) << 16)
+            | (u32::from(*c.get(1).unwrap_or(&0)) << 8)
+            | u32::from(*c.get(2).unwrap_or(&0));
         out.push(A[(n >> 18) as usize & 63] as char);
         out.push(A[(n >> 12) as usize & 63] as char);
-        out.push(if c.len() > 1 { A[(n >> 6) as usize & 63] as char } else { '=' });
-        out.push(if c.len() > 2 { A[n as usize & 63] as char } else { '=' });
+        out.push(if c.len() > 1 {
+            A[(n >> 6) as usize & 63] as char
+        } else {
+            '='
+        });
+        out.push(if c.len() > 2 {
+            A[n as usize & 63] as char
+        } else {
+            '='
+        });
     }
     out
 }
 
 /// Base64url without padding (PKCE).
 pub fn base64url(data: &[u8]) -> String {
-    base64(data).replace('+', "-").replace('/', "_").trim_end_matches('=').to_string()
+    base64(data)
+        .replace('+', "-")
+        .replace('/', "_")
+        .trim_end_matches('=')
+        .to_string()
 }
 
 /// `a=b&c=d` with percent-encoding.
 pub fn form(pairs: &[(&str, &str)]) -> String {
-    pairs.iter().map(|(k, v)| format!("{}={}", pct(k), pct(v))).collect::<Vec<_>>().join("&")
+    pairs
+        .iter()
+        .map(|(k, v)| format!("{}={}", pct(k), pct(v)))
+        .collect::<Vec<_>>()
+        .join("&")
 }
 
 pub fn pct(s: &str) -> String {
@@ -242,7 +315,10 @@ mod tests {
         assert_eq!(base64(b"user:pass"), "dXNlcjpwYXNz");
         assert_eq!(base64(b"a"), "YQ==");
         assert_eq!(base64url(&[0xfb, 0xff]), "-_8");
-        assert_eq!(join("https://h.com/a/b/", "c.ics"), "https://h.com/a/b/c.ics");
+        assert_eq!(
+            join("https://h.com/a/b/", "c.ics"),
+            "https://h.com/a/b/c.ics"
+        );
         assert_eq!(join("https://h.com/a/b/", "/x/"), "https://h.com/x/");
         assert_eq!(join("https://h.com", "/x/"), "https://h.com/x/");
         assert!(allowed("https://a"));
@@ -252,10 +328,22 @@ mod tests {
         assert!(!allowed("http://127.0.0.1@evil.com/"));
         assert!(!allowed("https://user:pw@host.com/"));
         assert!(allowed("http://[::1]:8080/x"));
-        assert!(same_site("https://caldav.icloud.com/", "https://p12-caldav.icloud.com:443/123/"));
-        assert!(!same_site("https://caldav.icloud.com/", "https://evil.com/icloud.com/"));
-        assert!(same_site("https://a.example.co.kr/", "https://b.example.co.kr/x"));
-        assert!(!same_site("https://a.example.co.kr/", "https://other.co.kr/"));
+        assert!(same_site(
+            "https://caldav.icloud.com/",
+            "https://p12-caldav.icloud.com:443/123/"
+        ));
+        assert!(!same_site(
+            "https://caldav.icloud.com/",
+            "https://evil.com/icloud.com/"
+        ));
+        assert!(same_site(
+            "https://a.example.co.kr/",
+            "https://b.example.co.kr/x"
+        ));
+        assert!(!same_site(
+            "https://a.example.co.kr/",
+            "https://other.co.kr/"
+        ));
         assert_eq!(pct("a b/c"), "a%20b%2Fc");
     }
 

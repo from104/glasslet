@@ -3,11 +3,18 @@
 /// The title of a memo: its first line with text, without md heading marks,
 /// list marks or a checkbox.
 pub fn title_of(text: &str) -> String {
-    let line = text.lines().map(str::trim).find(|l| !l.is_empty()).unwrap_or("");
+    let line = text
+        .lines()
+        .map(str::trim)
+        .find(|l| !l.is_empty())
+        .unwrap_or("");
     let line = line.trim_start_matches('#').trim_start();
     let line = strip_list_mark(line);
     // Emphasis around the whole title (**bold**, `code`) is not part of it.
-    line.trim().trim_matches(['*', '_', '`', '~']).trim().to_string()
+    line.trim()
+        .trim_matches(['*', '_', '`', '~'])
+        .trim()
+        .to_string()
 }
 
 fn strip_list_mark(line: &str) -> &str {
@@ -32,10 +39,13 @@ pub fn new_id(now_ms: i64, salt: u64) -> String {
     // "YYYY-MM-DD HH:MM:SS.mmm" → "YYYYMMDD-HHMMSS"
     let digits: String = t.chars().filter(char::is_ascii_digit).collect();
     let stamp = format!("{}-{}", &digits[..8], &digits[8..14]);
-    let mut x = salt ^ (now_ms as u64).rotate_left(17) ^ u64::from(std::process::id()).rotate_left(41);
+    let mut x =
+        salt ^ (now_ms as u64).rotate_left(17) ^ u64::from(std::process::id()).rotate_left(41);
     let mut tail = String::new();
     for _ in 0..4 {
-        x = x.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+        x = x
+            .wrapping_mul(6364136223846793005)
+            .wrapping_add(1442695040888963407);
         tail.push(b"0123456789abcdefghjkmnpqrstvwxyz"[(x >> 59) as usize] as char);
     }
     format!("{stamp}-{tail}")
@@ -51,7 +61,13 @@ pub const MAX_STEM: usize = 60;
 pub fn stem_from_title(title: &str, fallback: &str) -> String {
     let mut out = String::new();
     for c in title.chars() {
-        let c = if matches!(c, '\\' | '/' | ':' | '*' | '?' | '"' | '<' | '>' | '|') || c.is_control() { ' ' } else { c };
+        let c = if matches!(c, '\\' | '/' | ':' | '*' | '?' | '"' | '<' | '>' | '|')
+            || c.is_control()
+        {
+            ' '
+        } else {
+            c
+        };
         if c == ' ' && (out.is_empty() || out.ends_with(' ')) {
             continue;
         }
@@ -64,11 +80,21 @@ pub fn stem_from_title(title: &str, fallback: &str) -> String {
     let stem = stem.trim_start_matches('.').trim_start().to_string();
     // Names Windows keeps for devices.
     // Windows refuses a device name before the first dot too (CON.txt).
-    let upper = stem.split('.').next().unwrap_or("").trim_end().to_uppercase();
-    let reserved = matches!(upper.as_str(), "CON" | "PRN" | "AUX" | "NUL" | "CONIN$" | "CONOUT$")
-        || ((upper.starts_with("COM") || upper.starts_with("LPT"))
-            && upper.chars().count() == 4
-            && upper.chars().nth(3).is_some_and(|c| c.is_ascii_digit() || "¹²³".contains(c)));
+    let upper = stem
+        .split('.')
+        .next()
+        .unwrap_or("")
+        .trim_end()
+        .to_uppercase();
+    let reserved = matches!(
+        upper.as_str(),
+        "CON" | "PRN" | "AUX" | "NUL" | "CONIN$" | "CONOUT$"
+    ) || ((upper.starts_with("COM") || upper.starts_with("LPT"))
+        && upper.chars().count() == 4
+        && upper
+            .chars()
+            .nth(3)
+            .is_some_and(|c| c.is_ascii_digit() || "¹²³".contains(c)));
     if stem.is_empty() {
         fallback.to_string()
     } else if reserved {
@@ -87,14 +113,19 @@ pub fn unique_name(stem: &str, ext: &str, taken: impl Fn(&str) -> bool) -> Strin
     if !taken(&first) {
         return first;
     }
-    (2..).map(|n| format!("{stem} ({n}){ext}")).find(|n| !taken(n)).unwrap_or(first)
+    (2..)
+        .map(|n| format!("{stem} ({n}){ext}"))
+        .find(|n| !taken(n))
+        .unwrap_or(first)
 }
 
 /// The stem without a ` (n)` that [`unique_name`] added.
 pub fn base_stem(stem: &str) -> &str {
     if let Some(open) = stem.rfind(" (")
         && stem.ends_with(')')
-        && stem[open + 2..stem.len() - 1].chars().all(|c| c.is_ascii_digit())
+        && stem[open + 2..stem.len() - 1]
+            .chars()
+            .all(|c| c.is_ascii_digit())
         && stem.len() > open + 3
     {
         return &stem[..open];
@@ -132,7 +163,10 @@ mod tests {
         assert_eq!(stem_from_title("CON.txt", "x"), "CON_.txt");
         assert_eq!(stem_from_title("com1.backup", "x"), "com1_.backup");
         assert_eq!(stem_from_title("console", "x"), "console");
-        assert_eq!(stem_from_title(&"가".repeat(100), "x").chars().count(), MAX_STEM);
+        assert_eq!(
+            stem_from_title(&"가".repeat(100), "x").chars().count(),
+            MAX_STEM
+        );
     }
 
     #[test]

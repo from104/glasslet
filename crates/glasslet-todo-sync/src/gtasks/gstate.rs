@@ -94,39 +94,115 @@ fn side_json(s: &Side) -> Value {
 
 fn side_of(v: &Value) -> Side {
     let s = |k: &str| v.get(k).and_then(Value::as_str).unwrap_or("").to_string();
-    Side { title: s("t"), notes: s("n"), due: v.get("d").and_then(Value::as_str).map(str::to_string), done: v.get("c").and_then(Value::as_bool).unwrap_or(false) }
+    Side {
+        title: s("t"),
+        notes: s("n"),
+        due: v.get("d").and_then(Value::as_str).map(str::to_string),
+        done: v.get("c").and_then(Value::as_bool).unwrap_or(false),
+    }
 }
 
 impl GState {
     pub fn load(dir: &Path) -> GState {
         let Ok(text) = std::fs::read_to_string(path(dir)) else {
-            return GState { slow_ms: 500, ..GState::default() };
+            return GState {
+                slow_ms: 500,
+                ..GState::default()
+            };
         };
         let v: Value = serde_json::from_str(&text).unwrap_or(Value::Null);
         let s = |k: &str| v.get(k).and_then(Value::as_str).unwrap_or("").to_string();
         let i = |k: &str| v.get(k).and_then(Value::as_i64).unwrap_or(0);
-        let mut st = GState { full_at: i("full_at"), slow_ms: i("slow_ms").max(500), day: s("day"), day_requests: i("day_requests").max(0) as u64, last_ok: i("last_ok"), last_error: s("last_error"), off_note: s("off_note"), more: v.get("more").and_then(Value::as_bool).unwrap_or(false), account: s("account"), backed_up: v.get("backed_up").and_then(Value::as_bool).unwrap_or(false), ..GState::default() };
-        for (k, p) in v.get("proj").and_then(Value::as_object).into_iter().flatten() {
+        let mut st = GState {
+            full_at: i("full_at"),
+            slow_ms: i("slow_ms").max(500),
+            day: s("day"),
+            day_requests: i("day_requests").max(0) as u64,
+            last_ok: i("last_ok"),
+            last_error: s("last_error"),
+            off_note: s("off_note"),
+            more: v.get("more").and_then(Value::as_bool).unwrap_or(false),
+            account: s("account"),
+            backed_up: v.get("backed_up").and_then(Value::as_bool).unwrap_or(false),
+            ..GState::default()
+        };
+        for (k, p) in v
+            .get("proj")
+            .and_then(Value::as_object)
+            .into_iter()
+            .flatten()
+        {
             let s = |n: &str| p.get(n).and_then(Value::as_str).unwrap_or("").to_string();
             let opt = |v: Option<&Value>| v.and_then(Value::as_str).map(str::to_string);
-            let base = p.get("b").and_then(Value::as_array).map(|b| (opt(b.first()), opt(b.get(1))));
-            st.proj.insert(k.clone(), Proj { l: s("l"), g: s("g"), etag: s("e"), here: side_of(&p["here"]), there: side_of(&p["there"]), gone: p.get("x").and_then(Value::as_bool).unwrap_or(false), gp: opt(p.get("gp")), pos: s("ps"), base });
+            let base = p
+                .get("b")
+                .and_then(Value::as_array)
+                .map(|b| (opt(b.first()), opt(b.get(1))));
+            st.proj.insert(
+                k.clone(),
+                Proj {
+                    l: s("l"),
+                    g: s("g"),
+                    etag: s("e"),
+                    here: side_of(&p["here"]),
+                    there: side_of(&p["there"]),
+                    gone: p.get("x").and_then(Value::as_bool).unwrap_or(false),
+                    gp: opt(p.get("gp")),
+                    pos: s("ps"),
+                    base,
+                },
+            );
         }
-        for (k, c) in v.get("cursor").and_then(Value::as_object).into_iter().flatten() {
+        for (k, c) in v
+            .get("cursor")
+            .and_then(Value::as_object)
+            .into_iter()
+            .flatten()
+        {
             if let Some(c) = c.as_str() {
                 st.cursor.insert(k.clone(), c.into());
             }
         }
-        for (k, p) in v.get("pending").and_then(Value::as_object).into_iter().flatten() {
-            st.pending.insert(k.clone(), Pending { l: p["l"].as_str().unwrap_or("").into(), title: p["t"].as_str().unwrap_or("").into() });
+        for (k, p) in v
+            .get("pending")
+            .and_then(Value::as_object)
+            .into_iter()
+            .flatten()
+        {
+            st.pending.insert(
+                k.clone(),
+                Pending {
+                    l: p["l"].as_str().unwrap_or("").into(),
+                    title: p["t"].as_str().unwrap_or("").into(),
+                },
+            );
         }
         st.ordered = v.get("ordered").and_then(Value::as_bool).unwrap_or(false);
-        let set = |k: &str| -> BTreeSet<String> { v.get(k).and_then(Value::as_array).map(|a| a.iter().filter_map(|x| x.as_str().map(str::to_string)).collect()).unwrap_or_default() };
+        let set = |k: &str| -> BTreeSet<String> {
+            v.get(k)
+                .and_then(Value::as_array)
+                .map(|a| {
+                    a.iter()
+                        .filter_map(|x| x.as_str().map(str::to_string))
+                        .collect()
+                })
+                .unwrap_or_default()
+        };
         st.relist = set("relist");
         st.pushing = set("pushing");
-        st.only = v.get("only").and_then(Value::as_array).map(|a| a.iter().filter_map(|x| x.as_str().map(str::to_string)).collect());
-        for (k, n) in v.get("lists_off").and_then(Value::as_object).into_iter().flatten() {
-            st.lists_off.insert(k.clone(), n.as_str().unwrap_or("").into());
+        st.only = v.get("only").and_then(Value::as_array).map(|a| {
+            a.iter()
+                .filter_map(|x| x.as_str().map(str::to_string))
+                .collect()
+        });
+        for (k, n) in v
+            .get("lists_off")
+            .and_then(Value::as_object)
+            .into_iter()
+            .flatten()
+        {
+            st.lists_off
+                .insert(k.clone(), n.as_str().unwrap_or("").into());
         }
         st
     }
@@ -143,7 +219,11 @@ impl GState {
                 (k.clone(), v)
             })
             .collect();
-        let pending: serde_json::Map<String, Value> = self.pending.iter().map(|(k, p)| (k.clone(), json!({"l": p.l, "t": p.title}))).collect();
+        let pending: serde_json::Map<String, Value> = self
+            .pending
+            .iter()
+            .map(|(k, p)| (k.clone(), json!({"l": p.l, "t": p.title})))
+            .collect();
         let v = json!({
             "v": 1, "proj": proj, "cursor": self.cursor, "pending": pending, "full_at": self.full_at, "slow_ms": self.slow_ms,
             "day": self.day, "day_requests": self.day_requests, "only": self.only, "lists_off": self.lists_off,
@@ -151,7 +231,10 @@ impl GState {
             "ordered": self.ordered, "relist": self.relist, "pushing": self.pushing,
             "account": self.account, "backed_up": self.backed_up,
         });
-        glasslet_shell::paths::write_atomic(&path(dir), &(serde_json::to_string_pretty(&v).unwrap_or_default() + "\n"))
+        glasslet_shell::paths::write_atomic(
+            &path(dir),
+            &(serde_json::to_string_pretty(&v).unwrap_or_default() + "\n"),
+        )
     }
 }
 
@@ -161,7 +244,8 @@ mod tests {
 
     #[test]
     fn saves_and_loads_the_same() {
-        let dir = std::env::temp_dir().join(format!("glasslet-gstate-{}", glasslet_shell::id::new()));
+        let dir =
+            std::env::temp_dir().join(format!("glasslet-gstate-{}", glasslet_shell::id::new()));
         let mut st = GState::load(&dir);
         assert_eq!(st.slow_ms, 500);
         st.proj.insert(
@@ -170,20 +254,40 @@ mod tests {
                 l: "T".into(),
                 g: "g".into(),
                 etag: "e".into(),
-                here: Side { title: "x".into(), due: Some("2026-12-03".into()), ..Side::default() },
-                there: Side { done: true, ..Side::default() },
+                here: Side {
+                    title: "x".into(),
+                    due: Some("2026-12-03".into()),
+                    ..Side::default()
+                },
+                there: Side {
+                    done: true,
+                    ..Side::default()
+                },
                 gone: true,
                 gp: Some("p".into()),
                 pos: "001".into(),
                 base: Some((None, Some("x".into()))),
             },
         );
-        st.proj.insert("c".into(), Proj { base: Some((Some("p".into()), None)), ..Proj::default() });
+        st.proj.insert(
+            "c".into(),
+            Proj {
+                base: Some((Some("p".into()), None)),
+                ..Proj::default()
+            },
+        );
         st.ordered = true;
         st.relist.insert("T".into());
         st.pushing.insert("U".into());
-        st.cursor.insert("T".into(), "2026-12-03T00:00:00.000Z".into());
-        st.pending.insert("b".into(), Pending { l: "T".into(), title: "y".into() });
+        st.cursor
+            .insert("T".into(), "2026-12-03T00:00:00.000Z".into());
+        st.pending.insert(
+            "b".into(),
+            Pending {
+                l: "T".into(),
+                title: "y".into(),
+            },
+        );
         st.only = Some(["L1".to_string()].into());
         st.lists_off.insert("L2".into(), "gone".into());
         st.more = true;

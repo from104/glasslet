@@ -9,7 +9,14 @@ pub fn time(s: &str) -> Option<(u8, u8)> {
     }
     let mut pm = None;
     let mut rest = t.as_str();
-    for (word, is_pm) in [("오전", false), ("오후", true), ("am", false), ("pm", true), ("a.m.", false), ("p.m.", true)] {
+    for (word, is_pm) in [
+        ("오전", false),
+        ("오후", true),
+        ("am", false),
+        ("pm", true),
+        ("a.m.", false),
+        ("p.m.", true),
+    ] {
         if let Some(r) = rest.strip_prefix(word) {
             pm = Some(is_pm);
             rest = r;
@@ -23,7 +30,13 @@ pub fn time(s: &str) -> Option<(u8, u8)> {
         let (h, m) = rest.split_once('시')?;
         let h: u32 = h.trim().parse().ok()?;
         let m = m.trim().trim_end_matches('분').trim();
-        let m: u32 = if m.is_empty() { 0 } else if m == "반" { 30 } else { m.parse().ok()? };
+        let m: u32 = if m.is_empty() {
+            0
+        } else if m == "반" {
+            30
+        } else {
+            m.parse().ok()?
+        };
         (h, m)
     } else if let Some((h, m)) = rest.split_once(':') {
         (h.trim().parse().ok()?, m.trim().parse().ok()?)
@@ -32,7 +45,11 @@ pub fn time(s: &str) -> Option<(u8, u8)> {
             return None;
         }
         let n: u32 = rest.parse().ok()?;
-        if rest.len() <= 2 { (n, 0) } else { (n / 100, n % 100) }
+        if rest.len() <= 2 {
+            (n, 0)
+        } else {
+            (n / 100, n % 100)
+        }
     };
     let h = match pm {
         Some(true) if h < 12 => h + 12,
@@ -46,12 +63,20 @@ pub fn time(s: &str) -> Option<(u8, u8)> {
 /// `25m`, `1h30m`, `90s`, `1h`, `1:30:00`, `25:30` (min:sec), `25` (min),
 /// `1시간 30분`, `90초` → milliseconds.
 pub fn duration(s: &str) -> Option<i64> {
-    let t: String = s.trim().to_lowercase().chars().filter(|c| !c.is_whitespace()).collect();
+    let t: String = s
+        .trim()
+        .to_lowercase()
+        .chars()
+        .filter(|c| !c.is_whitespace())
+        .collect();
     if t.is_empty() {
         return None;
     }
     if t.contains(':') {
-        let p: Vec<i64> = t.split(':').map(|x| x.parse().ok()).collect::<Option<_>>()?;
+        let p: Vec<i64> = t
+            .split(':')
+            .map(|x| x.parse().ok())
+            .collect::<Option<_>>()?;
         let secs = match p.as_slice() {
             [m, s] if *s < 60 => m * 60 + s,
             [h, m, s] if *m < 60 && *s < 60 => h * 3600 + m * 60 + s,
@@ -98,7 +123,11 @@ pub fn duration(s: &str) -> Option<i64> {
 
 /// Keypad digits, right-aligned as h mm ss: `2530` → 25:30, `130000` → 1:30:00.
 pub fn keypad_duration(digits: &str) -> i64 {
-    let d: Vec<i64> = digits.chars().filter_map(|c| c.to_digit(10)).map(i64::from).collect();
+    let d: Vec<i64> = digits
+        .chars()
+        .filter_map(|c| c.to_digit(10))
+        .map(i64::from)
+        .collect();
     let n = d.len();
     let get = |from_end: usize| if from_end < n { d[n - 1 - from_end] } else { 0 };
     let s = get(0) + get(1) * 10;

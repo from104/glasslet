@@ -75,7 +75,9 @@ impl Default for Settings {
 impl Settings {
     pub fn parse(text: &str) -> Settings {
         let d = Settings::default();
-        let Ok(Value::Object(o)) = serde_json::from_str::<Value>(text) else { return d };
+        let Ok(Value::Object(o)) = serde_json::from_str::<Value>(text) else {
+            return d;
+        };
         let b = |k: &str, v: bool| o.get(k).and_then(Value::as_bool).unwrap_or(v);
         let n = |k: &str, v: u64| o.get(k).and_then(Value::as_u64).unwrap_or(v);
         let s = |k: &str, v: &str| o.get(k).and_then(Value::as_str).unwrap_or(v).to_string();
@@ -85,8 +87,29 @@ impl Settings {
         };
         let tint = s("tint", &d.tint);
         let known = [
-            "lang", "h24", "numbers", "sweep", "digital", "date", "lunar", "sound", "volume", "snooze", "late", "autostart", "updateCheck", "ringHere",
-            "tint", "alpha", "motion", "sort", "size", "pos", "onTop", "tab", "noTrayTold",
+            "lang",
+            "h24",
+            "numbers",
+            "sweep",
+            "digital",
+            "date",
+            "lunar",
+            "sound",
+            "volume",
+            "snooze",
+            "late",
+            "autostart",
+            "updateCheck",
+            "ringHere",
+            "tint",
+            "alpha",
+            "motion",
+            "sort",
+            "size",
+            "pos",
+            "onTop",
+            "tab",
+            "noTrayTold",
         ];
         Settings {
             lang: s("lang", ""),
@@ -105,7 +128,10 @@ impl Settings {
             ring_here: b("ringHere", d.ring_here),
             // A tint from an older list moves to its place among the six.
             tint: glasslet_shell::tint::canonical(&tint).map_or(tint, str::to_string),
-            alpha: o.get("alpha").and_then(Value::as_f64).map_or(d.alpha, |a| (a as f32).clamp(0.5, 1.0)),
+            alpha: o
+                .get("alpha")
+                .and_then(Value::as_f64)
+                .map_or(d.alpha, |a| (a as f32).clamp(0.5, 1.0)),
             motion: b("motion", d.motion),
             sort: s("sort", "next"),
             size: pair("size").map(|(w, h)| (w.max(1) as u32, h.max(1) as u32)),
@@ -113,7 +139,11 @@ impl Settings {
             on_top: b("onTop", false),
             tab: n("tab", 0).min(3) as u8,
             no_tray_told: b("noTrayTold", false),
-            extra: o.iter().filter(|(k, _)| !known.contains(&k.as_str())).map(|(k, v)| (k.clone(), v.clone())).collect(),
+            extra: o
+                .iter()
+                .filter(|(k, _)| !known.contains(&k.as_str()))
+                .map(|(k, v)| (k.clone(), v.clone()))
+                .collect(),
         }
     }
 
@@ -138,7 +168,9 @@ impl Settings {
     }
 
     pub fn load(p: &crate::store::Paths) -> Settings {
-        std::fs::read_to_string(p.settings()).map(|t| Settings::parse(&t)).unwrap_or_default()
+        std::fs::read_to_string(p.settings())
+            .map(|t| Settings::parse(&t))
+            .unwrap_or_default()
     }
 
     pub fn save(&self, p: &crate::store::Paths) -> std::io::Result<()> {
@@ -147,7 +179,11 @@ impl Settings {
 
     /// The language in use: the setting, else the system's (ko or en).
     pub fn language(&self) -> &'static str {
-        let code = if self.lang.is_empty() { system_lang() } else { self.lang.clone() };
+        let code = if self.lang.is_empty() {
+            system_lang()
+        } else {
+            self.lang.clone()
+        };
         if code.starts_with("ko") { "ko" } else { "en" }
     }
 }

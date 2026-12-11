@@ -37,17 +37,37 @@ impl Fake {
     }
     /// Every text on Drive (live or tombstoned).
     pub fn texts(&self) -> Vec<String> {
-        self.0.borrow().files.values().map(|(_, t)| t.clone()).collect()
+        self.0
+            .borrow()
+            .files
+            .values()
+            .map(|(_, t)| t.clone())
+            .collect()
     }
     pub fn live_names(&self) -> BTreeSet<String> {
-        self.0.borrow().files.values().filter(|(f, _)| !f.props.contains_key("gone") && f.props.get("k").map(String::as_str) == Some("memo")).map(|(f, _)| f.name.clone()).collect()
+        self.0
+            .borrow()
+            .files
+            .values()
+            .filter(|(f, _)| {
+                !f.props.contains_key("gone")
+                    && f.props.get("k").map(String::as_str) == Some("memo")
+            })
+            .map(|(f, _)| f.name.clone())
+            .collect()
     }
 }
 
 impl Remote for Fake {
     fn list(&mut self) -> Result<Vec<RFile>, NetError> {
         self.tick()?;
-        Ok(self.0.borrow().files.values().map(|(f, _)| f.clone()).collect())
+        Ok(self
+            .0
+            .borrow()
+            .files
+            .values()
+            .map(|(f, _)| f.clone())
+            .collect())
     }
     fn get(&mut self, id: &str) -> Result<Option<RFile>, NetError> {
         self.tick()?;
@@ -55,20 +75,45 @@ impl Remote for Fake {
     }
     fn download(&mut self, id: &str) -> Result<String, NetError> {
         self.tick()?;
-        self.0.borrow().files.get(id).map(|(_, t)| t.clone()).ok_or(NetError::Status(404, "no".into()))
+        self.0
+            .borrow()
+            .files
+            .get(id)
+            .map(|(_, t)| t.clone())
+            .ok_or(NetError::Status(404, "no".into()))
     }
-    fn create(&mut self, name: &str, props: &BTreeMap<String, String>, content: &str) -> Result<RFile, NetError> {
+    fn create(
+        &mut self,
+        name: &str,
+        props: &BTreeMap<String, String>,
+        content: &str,
+    ) -> Result<RFile, NetError> {
         self.tick()?;
         let mut d = self.0.borrow_mut();
         d.next += 1;
-        let f = RFile { id: format!("id{:04}", d.next), name: name.into(), md5: md5_hex(content.as_bytes()), props: props.clone(), ..RFile::default() };
+        let f = RFile {
+            id: format!("id{:04}", d.next),
+            name: name.into(),
+            md5: md5_hex(content.as_bytes()),
+            props: props.clone(),
+            ..RFile::default()
+        };
         d.files.insert(f.id.clone(), (f.clone(), content.into()));
         Ok(f)
     }
-    fn update(&mut self, id: &str, name: Option<&str>, props: &BTreeMap<String, Option<String>>, content: Option<&str>) -> Result<RFile, NetError> {
+    fn update(
+        &mut self,
+        id: &str,
+        name: Option<&str>,
+        props: &BTreeMap<String, Option<String>>,
+        content: Option<&str>,
+    ) -> Result<RFile, NetError> {
         self.tick()?;
         let mut d = self.0.borrow_mut();
-        let (f, t) = d.files.get_mut(id).ok_or(NetError::Status(404, "no".into()))?;
+        let (f, t) = d
+            .files
+            .get_mut(id)
+            .ok_or(NetError::Status(404, "no".into()))?;
         if let Some(n) = name {
             f.name = n.into();
         }
@@ -90,4 +135,3 @@ impl Remote for Fake {
         Ok(())
     }
 }
-

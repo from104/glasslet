@@ -73,7 +73,11 @@ pub mod native {
 /// occurrences of a repeating event, as the phone rings them while Day is
 /// closed (`glasslet_day_core::reminders::upcoming`).
 #[cfg_attr(not(target_os = "android"), allow(dead_code))]
-pub fn next_reminders(store: &glasslet_day_core::store::Store, after: i64, max: usize) -> Vec<glasslet_shell::reminders::Item> {
+pub fn next_reminders(
+    store: &glasslet_day_core::store::Store,
+    after: i64,
+    max: usize,
+) -> Vec<glasslet_shell::reminders::Item> {
     glasslet_day_core::reminders::upcoming(store, after, 8, max)
 }
 
@@ -85,8 +89,15 @@ type Seen = (Option<std::time::SystemTime>, i64, Option<i64>);
 /// changed, the soonest reminder handed over is due (the next occurrence
 /// must follow it), or an hour passed.
 #[cfg_attr(not(target_os = "android"), allow(dead_code))]
-fn reminders_stale(seen: Option<Seen>, stamp: Option<std::time::SystemTime>, now: i64, force: bool) -> bool {
-    let Some((s, at, due)) = seen else { return true };
+fn reminders_stale(
+    seen: Option<Seen>,
+    stamp: Option<std::time::SystemTime>,
+    now: i64,
+    force: bool,
+) -> bool {
+    let Some((s, at, due)) = seen else {
+        return true;
+    };
     force || s != stamp || now - at >= 3_600_000 || due.is_some_and(|d| now >= d)
 }
 
@@ -114,7 +125,13 @@ pub fn reminders_beat(store: &glasslet_day_core::store::Store, now: i64, force: 
             .filter_map(|it| {
                 let at_ms = it.at_ms()?;
                 let payload = it.open.as_ref().map(|o| o.id.clone()).unwrap_or_default();
-                Some(Reminder { id: it.id, at_ms, title: it.title, body: it.note, payload })
+                Some(Reminder {
+                    id: it.id,
+                    at_ms,
+                    title: it.title,
+                    body: it.note,
+                    payload,
+                })
             })
             .collect();
         let due = list.iter().map(|r| r.at_ms).filter(|at| *at > now).min();
@@ -129,7 +146,11 @@ pub fn reminders_beat(store: &glasslet_day_core::store::Store, now: i64, force: 
 pub fn reminder_taps() -> Vec<String> {
     #[cfg(target_os = "android")]
     {
-        glasslet_mobile_shell::reminders::take_events("day").into_iter().filter(|e| e.kind == "open" && !e.payload.is_empty()).map(|e| e.payload).collect()
+        glasslet_mobile_shell::reminders::take_events("day")
+            .into_iter()
+            .filter(|e| e.kind == "open" && !e.payload.is_empty())
+            .map(|e| e.payload)
+            .collect()
     }
     #[cfg(not(target_os = "android"))]
     {
@@ -147,9 +168,23 @@ mod tests {
         assert!(reminders_stale(None, None, 0, false), "never built");
         let seen = Some((Some(t), 1_000, Some(5_000)));
         assert!(!reminders_stale(seen, Some(t), 4_999, false));
-        assert!(reminders_stale(seen, Some(t), 5_000, false), "the soonest is due");
-        assert!(reminders_stale(seen, None, 2_000, false), "the file changed");
+        assert!(
+            reminders_stale(seen, Some(t), 5_000, false),
+            "the soonest is due"
+        );
+        assert!(
+            reminders_stale(seen, None, 2_000, false),
+            "the file changed"
+        );
         assert!(reminders_stale(seen, Some(t), 2_000, true), "forced");
-        assert!(reminders_stale(Some((Some(t), 1_000, None)), Some(t), 1_000 + 3_600_000, false), "an hour");
+        assert!(
+            reminders_stale(
+                Some((Some(t), 1_000, None)),
+                Some(t),
+                1_000 + 3_600_000,
+                false
+            ),
+            "an hour"
+        );
     }
 }

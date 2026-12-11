@@ -106,7 +106,13 @@ impl Report {
 }
 
 /// Syncs `roots` with Drive. `save` is called whenever the state changed.
-pub fn sync(roots: &Roots, st: &mut State, save: &mut dyn FnMut(&State), remote: &mut dyn Remote, o: &Opts) -> Report {
+pub fn sync(
+    roots: &Roots,
+    st: &mut State,
+    save: &mut dyn FnMut(&State),
+    remote: &mut dyn Remote,
+    o: &Opts,
+) -> Report {
     let mut r = Report::default();
     if let Err(e) = run(roots, st, save, remote, o, &mut r) {
         r.errors.push(e);
@@ -115,8 +121,17 @@ pub fn sync(roots: &Roots, st: &mut State, save: &mut dyn FnMut(&State), remote:
         st.last_ok = o.now;
         st.last_error.clear();
     } else {
-        st.last_error = r.clock.clone().or(r.blocked.clone()).or(r.errors.first().cloned()).unwrap_or_else(|| "sign in again".into());
-        log::warn!("tasks Drive sync: {} (all: {})", st.last_error, r.errors.join("; "));
+        st.last_error = r
+            .clock
+            .clone()
+            .or(r.blocked.clone())
+            .or(r.errors.first().cloned())
+            .unwrap_or_else(|| "sign in again".into());
+        log::warn!(
+            "tasks Drive sync: {} (all: {})",
+            st.last_error,
+            r.errors.join("; ")
+        );
     }
     st.frozen = r.frozen.clone();
     save(st);
@@ -143,7 +158,15 @@ fn gone_prop(f: &RFile) -> Option<i64> {
 }
 
 fn generations(f: &RFile) -> Vec<(u64, String)> {
-    f.props.get("h").map(|h| h.split(',').filter_map(|x| x.split_once(':')).filter_map(|(n, m)| Some((n.parse().ok()?, m.to_string()))).collect()).unwrap_or_default()
+    f.props
+        .get("h")
+        .map(|h| {
+            h.split(',')
+                .filter_map(|x| x.split_once(':'))
+                .filter_map(|(n, m)| Some((n.parse().ok()?, m.to_string())))
+                .collect()
+        })
+        .unwrap_or_default()
 }
 
 fn gen_of(f: &RFile) -> u64 {
@@ -166,7 +189,9 @@ fn listed(files: Vec<RFile>) -> Listed {
     let mut live: BTreeMap<String, Vec<RFile>> = BTreeMap::new();
     let mut dups = Vec::new();
     for f in files {
-        if !f.props.get("k").is_some_and(|k| k.starts_with("todo-")) || merge::parse_name(&f.name).is_none() {
+        if !f.props.get("k").is_some_and(|k| k.starts_with("todo-"))
+            || merge::parse_name(&f.name).is_none()
+        {
             continue;
         }
         if f.props.contains_key("dup") {
@@ -183,12 +208,30 @@ fn listed(files: Vec<RFile>) -> Listed {
 
 /// Nothing changed on either side since the last agreement.
 fn unchanged(st: &State, local: &LocalDocs, live: &BTreeMap<String, Vec<RFile>>) -> bool {
-    let names: BTreeSet<&String> = local.docs.keys().chain(live.keys()).chain(st.docs.keys()).collect();
+    let names: BTreeSet<&String> = local
+        .docs
+        .keys()
+        .chain(live.keys())
+        .chain(st.docs.keys())
+        .collect();
     names.into_iter().all(|n| {
         // A deleted list's document no one here knows: nothing to do.
-        let Some(ds) = st.docs.get(n) else { return !local.docs.contains_key(n) && live.get(n).is_some_and(|v| v.iter().all(|f| gone_prop(f).is_some())) };
-        let here = local.docs.get(n).is_some_and(|d| md5_hex(d.text.as_bytes()) == ds.local_md5 && d.deleted == ds.deleted);
-        let there = live.get(n).is_some_and(|v| v.len() == 1 && v[0].id == ds.id && v[0].md5 == ds.drive_md5 && gone_prop(&v[0]) == ds.deleted);
+        let Some(ds) = st.docs.get(n) else {
+            return !local.docs.contains_key(n)
+                && live
+                    .get(n)
+                    .is_some_and(|v| v.iter().all(|f| gone_prop(f).is_some()));
+        };
+        let here = local
+            .docs
+            .get(n)
+            .is_some_and(|d| md5_hex(d.text.as_bytes()) == ds.local_md5 && d.deleted == ds.deleted);
+        let there = live.get(n).is_some_and(|v| {
+            v.len() == 1
+                && v[0].id == ds.id
+                && v[0].md5 == ds.drive_md5
+                && gone_prop(&v[0]) == ds.deleted
+        });
         here && there
     })
 }
@@ -203,7 +246,11 @@ trait PipeMs {
 
 impl PipeMs for str {
     fn pipe_ms(&self) -> Option<i64> {
-        if self.is_empty() { None } else { ms_of(Some(self)) }
+        if self.is_empty() {
+            None
+        } else {
+            ms_of(Some(self))
+        }
     }
 }
 
@@ -211,7 +258,13 @@ impl PipeMs for str {
 fn live_ids(s: &Snapshot) -> BTreeSet<String> {
     let mut out = BTreeSet::new();
     for l in s.lists.values().filter(|l| l.deleted.is_none()) {
-        out.extend(l.list.items.iter().chain(l.done.iter().flat_map(|d| d.items.iter())).map(|t| t.id.clone()));
+        out.extend(
+            l.list
+                .items
+                .iter()
+                .chain(l.done.iter().flat_map(|d| d.items.iter()))
+                .map(|t| t.id.clone()),
+        );
     }
     out
 }
@@ -219,7 +272,13 @@ fn live_ids(s: &Snapshot) -> BTreeSet<String> {
 fn all_ids(s: &Snapshot) -> BTreeSet<String> {
     let mut out: BTreeSet<String> = s.trash.keys().cloned().collect();
     for l in s.lists.values() {
-        out.extend(l.list.items.iter().chain(l.done.iter().flat_map(|d| d.items.iter())).map(|t| t.id.clone()));
+        out.extend(
+            l.list
+                .items
+                .iter()
+                .chain(l.done.iter().flat_map(|d| d.items.iter()))
+                .map(|t| t.id.clone()),
+        );
     }
     out
 }
@@ -236,18 +295,44 @@ fn frozen_doc(name: &str, frozen: &BTreeSet<String>) -> bool {
 
 /// An aside's file: `<date>-<id>-<md5 6>.json`, named by its content.
 fn aside_file(a: &merge::Aside, now: i64) -> (String, String) {
-    let text = serde_json::to_string_pretty(&serde_json::json!({"v": 1, "list": a.list, "item": a.task})).unwrap_or_default() + "\n";
+    let text =
+        serde_json::to_string_pretty(&serde_json::json!({"v": 1, "list": a.list, "item": a.task}))
+            .unwrap_or_default()
+            + "\n";
     let date = Zone::system().rfc3339(now)[..10].to_string();
-    let id: String = a.id.chars().map(|c| if c.is_ascii_alphanumeric() || c == '-' || c == '_' { c } else { '_' }).take(60).collect();
-    (format!("{date}-{id}-{}.json", &md5_hex(text.as_bytes())[..6]), text)
+    let id: String =
+        a.id.chars()
+            .map(|c| {
+                if c.is_ascii_alphanumeric() || c == '-' || c == '_' {
+                    c
+                } else {
+                    '_'
+                }
+            })
+            .take(60)
+            .collect();
+    (
+        format!("{date}-{id}-{}.json", &md5_hex(text.as_bytes())[..6]),
+        text,
+    )
 }
 
-fn run(roots: &Roots, st: &mut State, save: &mut dyn FnMut(&State), remote: &mut dyn Remote, o: &Opts, r: &mut Report) -> Result<(), String> {
+fn run(
+    roots: &Roots,
+    st: &mut State,
+    save: &mut dyn FnMut(&State),
+    remote: &mut dyn Remote,
+    o: &Opts,
+    r: &mut Report,
+) -> Result<(), String> {
     let root = roots.todo.to_string_lossy().into_owned();
     let other_account = !st.account.is_empty() && st.account != o.account;
     if other_account && !o.join_account {
         r.join = true;
-        r.blocked = Some(format!("this PC's tasks were synced with {}; join them with {}?", st.account, o.account));
+        r.blocked = Some(format!(
+            "this PC's tasks were synced with {}; join them with {}?",
+            st.account, o.account
+        ));
         return Ok(());
     }
 
@@ -271,11 +356,17 @@ fn run(roots: &Roots, st: &mut State, save: &mut dyn FnMut(&State), remote: &mut
         let probe = live.values().flatten().next().cloned();
         skew = match probe {
             Some(f) => {
-                let after = remote.update(&f.id, None, &BTreeMap::new(), None).map_err(|e| net(e, r))?;
+                let after = remote
+                    .update(&f.id, None, &BTreeMap::new(), None)
+                    .map_err(|e| net(e, r))?;
                 // Not moved: Drive did not stamp it now, so it tells nothing
                 // (Drive's answers carry Google's clock, `server_now`, so
                 // this probe is only for a remote without one).
-                if after.modified == f.modified { None } else { after.modified.as_str().pipe_ms().map(|m| o.now - m) }
+                if after.modified == f.modified {
+                    None
+                } else {
+                    after.modified.as_str().pipe_ms().map(|m| o.now - m)
+                }
             }
             None => None,
         };
@@ -283,11 +374,17 @@ fn run(roots: &Roots, st: &mut State, save: &mut dyn FnMut(&State), remote: &mut
     }
     if let Some(s) = skew {
         if s.abs() > CLOCK_STOP_MS {
-            r.clock = Some(format!("this PC's clock is {} hours off Google's; set the clock", s.abs() / 3_600_000));
+            r.clock = Some(format!(
+                "this PC's clock is {} hours off Google's; set the clock",
+                s.abs() / 3_600_000
+            ));
             return Ok(());
         }
         if s.abs() > CLOCK_WARN_MS {
-            r.clock_warn = Some(format!("this PC's clock is {} minutes off", s.abs() / 60_000));
+            r.clock_warn = Some(format!(
+                "this PC's clock is {} minutes off",
+                s.abs() / 60_000
+            ));
         }
     }
     if server_now.is_some() {
@@ -319,13 +416,19 @@ fn run(roots: &Roots, st: &mut State, save: &mut dyn FnMut(&State), remote: &mut
     let mut twins: Vec<(String, RFile, String)> = Vec::new();
     for (name, fs) in &live {
         for (i, f) in fs.iter().enumerate() {
-            let known = st.docs.get(name).filter(|d| d.id == f.id && d.drive_md5 == f.md5).and_then(|_| st.base(&o.state_dir, name));
+            let known = st
+                .docs
+                .get(name)
+                .filter(|d| d.id == f.id && d.drive_md5 == f.md5)
+                .and_then(|_| st.base(&o.state_dir, name));
             let text = match known {
                 Some(t) => t,
                 None => {
                     let t = remote.download(&f.id).map_err(|e| net(e, r))?;
                     if md5_hex(t.as_bytes()) != f.md5 {
-                        return Err(format!("{name}: the download does not match Drive's checksum; trying again later"));
+                        return Err(format!(
+                            "{name}: the download does not match Drive's checksum; trying again later"
+                        ));
                     }
                     t
                 }
@@ -345,25 +448,45 @@ fn run(roots: &Roots, st: &mut State, save: &mut dyn FnMut(&State), remote: &mut
     // read as "the done file was empty").
     let mut no_base: BTreeSet<String> = BTreeSet::new();
     for (name, (f, _)) in &drive {
-        let Some(ds) = st.docs.get(name) else { continue };
+        let Some(ds) = st.docs.get(name) else {
+            continue;
+        };
         let doc = if ds.id != f.id {
             None
         } else if f.md5 == ds.drive_md5 {
-            st.base(&o.state_dir, name).map(|text| Doc { text, deleted: ds.deleted })
+            st.base(&o.state_dir, name).map(|text| Doc {
+                text,
+                deleted: ds.deleted,
+            })
         } else {
             let h = generations(f);
             let ours = h.iter().find(|(n, _)| *n == ds.n);
             // Only generations after ours, and all eight: ours aged out.
             let aged_out = h.len() >= GENERATIONS && h.iter().all(|(n, _)| *n > ds.n);
             let prev = || {
-                let prev_fits = h.iter().any(|(n, m)| *n == ds.prev_n && !m.is_empty() && ds.prev_md5.starts_with(m.as_str()));
-                if prev_fits { st.prev_base(&o.state_dir, name).map(|text| Doc { text, deleted: ds.prev_deleted }) } else { None }
+                let prev_fits = h.iter().any(|(n, m)| {
+                    *n == ds.prev_n && !m.is_empty() && ds.prev_md5.starts_with(m.as_str())
+                });
+                if prev_fits {
+                    st.prev_base(&o.state_dir, name).map(|text| Doc {
+                        text,
+                        deleted: ds.prev_deleted,
+                    })
+                } else {
+                    None
+                }
             };
             match ours {
                 // Our upload was overwritten: the base before it, if it fits.
                 Some((_, m)) if !ds.drive_md5.starts_with(m.as_str()) => prev(),
-                Some(_) => st.base(&o.state_dir, name).map(|text| Doc { text, deleted: ds.deleted }),
-                None if aged_out => st.base(&o.state_dir, name).map(|text| Doc { text, deleted: ds.deleted }),
+                Some(_) => st.base(&o.state_dir, name).map(|text| Doc {
+                    text,
+                    deleted: ds.deleted,
+                }),
+                None if aged_out => st.base(&o.state_dir, name).map(|text| Doc {
+                    text,
+                    deleted: ds.deleted,
+                }),
                 // Ours is not there but older ones are: an upload that saw an
                 // older generation overwrote ours.
                 None => prev(),
@@ -381,13 +504,27 @@ fn run(roots: &Roots, st: &mut State, save: &mut dyn FnMut(&State), remote: &mut
         }
     }
     base_docs.retain(|n, _| !matches!(merge::parse_name(n), Some(DocName::List(id) | DocName::Done(id)) if no_base.contains(&id)));
-    let mut drive_docs: BTreeMap<String, Doc> = drive.iter().map(|(n, (f, t))| (n.clone(), Doc { text: t.clone(), deleted: gone_prop(f) })).collect();
+    let mut drive_docs: BTreeMap<String, Doc> = drive
+        .iter()
+        .map(|(n, (f, t))| {
+            (
+                n.clone(),
+                Doc {
+                    text: t.clone(),
+                    deleted: gone_prop(f),
+                },
+            )
+        })
+        .collect();
     // A done file on Drive without its list (an upload cut short): this
     // PC's list stands for it, so the list goes up instead of freezing.
-    let orphans: Vec<String> = drive_docs.keys().filter_map(|n| match merge::parse_name(n) {
-        Some(DocName::Done(id)) if !drive_docs.contains_key(&merge::list_doc(&id)) => Some(id),
-        _ => None,
-    }).collect();
+    let orphans: Vec<String> = drive_docs
+        .keys()
+        .filter_map(|n| match merge::parse_name(n) {
+            Some(DocName::Done(id)) if !drive_docs.contains_key(&merge::list_doc(&id)) => Some(id),
+            _ => None,
+        })
+        .collect();
     for id in orphans {
         if let Some(l) = local.docs.get(&merge::list_doc(&id)) {
             drive_docs.insert(merge::list_doc(&id), l.clone());
@@ -413,13 +550,28 @@ fn run(roots: &Roots, st: &mut State, save: &mut dyn FnMut(&State), remote: &mut
         }
         if here.trash_frozen || there.trash_frozen || t2s.iter().any(|t| t.trash_frozen) {
             r.frozen.push(TRASH_DOC.into());
-            return Err(format!("the trash does not read; nothing synced ({})", here.problems.iter().chain(there.problems.iter()).chain(t2s.iter().flat_map(|t| t.problems.iter())).cloned().collect::<Vec<_>>().join("; ")));
+            return Err(format!(
+                "the trash does not read; nothing synced ({})",
+                here.problems
+                    .iter()
+                    .chain(there.problems.iter())
+                    .chain(t2s.iter().flat_map(|t| t.problems.iter()))
+                    .cloned()
+                    .collect::<Vec<_>>()
+                    .join("; ")
+            ));
         }
         let mut frozen: BTreeSet<String> = here.frozen.union(&there.frozen).cloned().collect();
-        r.frozen = here.problems.iter().chain(there.problems.iter()).cloned().collect();
+        r.frozen = here
+            .problems
+            .iter()
+            .chain(there.problems.iter())
+            .cloned()
+            .collect();
         for t2 in &t2s {
             frozen.extend(t2.frozen.iter().cloned());
-            r.frozen.extend(t2.problems.iter().map(|p| format!("{p} (a twin)")));
+            r.frozen
+                .extend(t2.problems.iter().map(|p| format!("{p} (a twin)")));
         }
         // A task moved into a frozen list: the list it left is left alone
         // too (else this PC sends it back there and drops the move, §7.2 5).
@@ -427,9 +579,22 @@ fn run(roots: &Roots, st: &mut State, save: &mut dyn FnMut(&State), remote: &mut
         loop {
             let mut more: Vec<(String, String)> = Vec::new();
             for (x, y) in [(&here, &there), (&there, &here)] {
-                for (lid, ls) in x.snap.lists.iter().filter(|(lid, _)| !frozen.contains(*lid)) {
-                    let still = |id: &str| y.snap.lists.get(lid).is_some_and(|l| l.list.items.iter().any(|t| t.id == id));
-                    if let Some(to) = ls.list.gone.iter().find_map(|g| g.to.as_ref().filter(|to| g.why == "moved" && frozen.contains(*to) && still(&g.id))) {
+                for (lid, ls) in x
+                    .snap
+                    .lists
+                    .iter()
+                    .filter(|(lid, _)| !frozen.contains(*lid))
+                {
+                    let still = |id: &str| {
+                        y.snap
+                            .lists
+                            .get(lid)
+                            .is_some_and(|l| l.list.items.iter().any(|t| t.id == id))
+                    };
+                    if let Some(to) = ls.list.gone.iter().find_map(|g| {
+                        g.to.as_ref()
+                            .filter(|to| g.why == "moved" && frozen.contains(*to) && still(&g.id))
+                    }) {
                         more.push((lid.clone(), to.clone()));
                     }
                 }
@@ -439,14 +604,20 @@ fn run(roots: &Roots, st: &mut State, save: &mut dyn FnMut(&State), remote: &mut
             }
             for (lid, to) in more {
                 if frozen.insert(lid.clone()) {
-                    r.frozen.push(format!("{}: a task moved to {to}, which is left alone", merge::list_doc(&lid)));
+                    r.frozen.push(format!(
+                        "{}: a task moved to {to}, which is left alone",
+                        merge::list_doc(&lid)
+                    ));
                 }
             }
         }
         strip(&mut here, &frozen);
         strip(&mut there, &frozen);
         strip(&mut base, &frozen);
-        let mo = merge::Opts { now: o.now, frozen: frozen.clone() };
+        let mo = merge::Opts {
+            now: o.now,
+            frozen: frozen.clone(),
+        };
         let mut twin_aside = Vec::new();
         for mut t2 in t2s.clone() {
             strip(&mut t2, &frozen);
@@ -463,7 +634,10 @@ fn run(roots: &Roots, st: &mut State, save: &mut dyn FnMut(&State), remote: &mut
         let to_trash = lh.iter().filter(|id| in_trash.contains(*id)).count();
         let aside: BTreeSet<&str> = m.aside.iter().map(|a| a.id.as_str()).collect();
         let result_all = all_ids(&m.result);
-        let purged = all_ids(&here.snap).iter().filter(|id| !result_all.contains(*id) && !aside.contains(id.as_str())).count();
+        let purged = all_ids(&here.snap)
+            .iter()
+            .filter(|id| !result_all.contains(*id) && !aside.contains(id.as_str()))
+            .count();
         // Live tasks deleted for good count as going too (kept aside or not).
         let purged_live = lh.iter().filter(|id| !result_all.contains(*id)).count();
         r.to_trash = to_trash;
@@ -480,15 +654,29 @@ fn run(roots: &Roots, st: &mut State, save: &mut dyn FnMut(&State), remote: &mut
                 Some(x) => x.deleted.is_some() && x.list.items.iter().any(|t| !t.done),
                 None => l.list.items.iter().any(|t| !t.done && !lr.contains(&t.id)),
             };
-            let open_list = here.snap.lists.iter().filter(|(id, l)| l.deleted.is_none() && goes_with(id, l)).map(|(_, l)| l.list.name.clone()).next();
+            let open_list = here
+                .snap
+                .lists
+                .iter()
+                .filter(|(id, l)| l.deleted.is_none() && goes_with(id, l))
+                .map(|(_, l)| l.list.name.clone())
+                .next();
             let stop = if mass && purged_live > 0 {
-                Some(format!("this sync would take {going} of {n} tasks away ({purged_live} for good, emptied on another PC)"))
+                Some(format!(
+                    "this sync would take {going} of {n} tasks away ({purged_live} for good, emptied on another PC)"
+                ))
             } else if mass {
-                Some(format!("this sync would move {to_trash} of {n} tasks to the trash"))
+                Some(format!(
+                    "this sync would move {to_trash} of {n} tasks to the trash"
+                ))
             } else if let Some(name) = open_list {
-                Some(format!("this sync would move the list {name} with open tasks to the trash"))
+                Some(format!(
+                    "this sync would move the list {name} with open tasks to the trash"
+                ))
             } else if purged > 10 {
-                Some(format!("this sync would delete {purged} tasks for good (emptied on another PC)"))
+                Some(format!(
+                    "this sync would delete {purged} tasks for good (emptied on another PC)"
+                ))
             } else {
                 None
             };
@@ -502,20 +690,42 @@ fn run(roots: &Roots, st: &mut State, save: &mut dyn FnMut(&State), remote: &mut
         for (id, l) in m.result.lists.iter().filter(|(_, l)| l.deleted.is_none()) {
             names.entry(l.list.name.clone()).or_default().push(id);
         }
-        r.same_names = names.into_iter().filter(|(_, v)| v.len() > 1).map(|(n, _)| n).collect();
+        r.same_names = names
+            .into_iter()
+            .filter(|(_, v)| v.len() > 1)
+            .map(|(n, _)| n)
+            .collect();
         r.restored_lists = m.restored_lists.clone();
 
-        let after: BTreeMap<String, Doc> = merge::encode(&m.result).into_iter().filter(|(n, _)| !frozen_doc(n, &frozen)).collect();
+        let after: BTreeMap<String, Doc> = merge::encode(&m.result)
+            .into_iter()
+            .filter(|(n, _)| !frozen_doc(n, &frozen))
+            .collect();
         // Values that lost are kept even when nothing else changes here.
         let all_aside: Vec<&merge::Aside> = m.aside.iter().chain(twin_aside.iter()).collect();
         let needs = !all_aside.is_empty()
-            || after.iter().any(|(n, d)| local.docs.get(n).is_none_or(|l| l.deleted != d.deleted || !same(n, &l.text, &d.text)))
-            || local.docs.keys().any(|n| !frozen_doc(n, &frozen) && !after.contains_key(n) && merge::parse_name(n) != Some(DocName::Trash));
+            || after.iter().any(|(n, d)| {
+                local
+                    .docs
+                    .get(n)
+                    .is_none_or(|l| l.deleted != d.deleted || !same(n, &l.text, &d.text))
+            })
+            || local.docs.keys().any(|n| {
+                !frozen_doc(n, &frozen)
+                    && !after.contains_key(n)
+                    && merge::parse_name(n) != Some(DocName::Trash)
+            });
         if !needs {
             break (local.clone(), frozen);
         }
         let aside: Vec<(String, String)> = all_aside.iter().map(|a| aside_file(a, o.now)).collect();
-        let apply = Apply { before: &local, after: &after, frozen: &frozen, aside: &aside, now: o.now };
+        let apply = Apply {
+            before: &local,
+            after: &after,
+            frozen: &frozen,
+            aside: &aside,
+            now: o.now,
+        };
         let mut kept = 0;
         let mut keep = |p: &std::path::Path, t: &str| {
             if o.crash_after.is_some_and(|n| kept >= n) {
@@ -526,7 +736,15 @@ fn run(roots: &Roots, st: &mut State, save: &mut dyn FnMut(&State), remote: &mut
         };
         match Store::apply_sync(roots, o.lock_wait, &apply, &mut keep) {
             Ok(d) => {
-                r.down = after.iter().filter(|(n, a)| local.docs.get(*n).is_none_or(|l| l.deleted != a.deleted || !same(n, &l.text, &a.text))).count();
+                r.down = after
+                    .iter()
+                    .filter(|(n, a)| {
+                        local
+                            .docs
+                            .get(*n)
+                            .is_none_or(|l| l.deleted != a.deleted || !same(n, &l.text, &a.text))
+                    })
+                    .count();
                 r.changed = true;
                 r.aside = aside.into_iter().map(|(n, _)| n).collect();
                 st.aside += r.aside.len();
@@ -544,18 +762,38 @@ fn run(roots: &Roots, st: &mut State, save: &mut dyn FnMut(&State), remote: &mut
     };
 
     // 8. Upload the bytes on disk; 9. agree.
-    let want: BTreeMap<String, Doc> = disk.docs.iter().filter(|(n, _)| !frozen_doc(n, &frozen)).map(|(n, d)| (n.clone(), d.clone())).collect();
-    let up_needed = |n: &str, d: &Doc, drive: &BTreeMap<String, (RFile, String)>| match drive.get(n) {
+    let want: BTreeMap<String, Doc> = disk
+        .docs
+        .iter()
+        .filter(|(n, _)| !frozen_doc(n, &frozen))
+        .map(|(n, d)| (n.clone(), d.clone()))
+        .collect();
+    let up_needed = |n: &str, d: &Doc, drive: &BTreeMap<String, (RFile, String)>| match drive.get(n)
+    {
         Some((f, t)) => gone_prop(f) != d.deleted || !same(n, t, &d.text),
         None => true,
     };
-    let trash_ids = |t: &str| merge::parse_trash(t).map(|(i, _)| i.into_keys().collect::<BTreeSet<_>>()).unwrap_or_default();
-    let list_ids = |t: &str| -> BTreeSet<String> { glasslet_todo_core::List::parse(t).map(|l| l.items.into_iter().map(|t| t.id).collect()).unwrap_or_default() };
+    let trash_ids = |t: &str| {
+        merge::parse_trash(t)
+            .map(|(i, _)| i.into_keys().collect::<BTreeSet<_>>())
+            .unwrap_or_default()
+    };
+    let list_ids = |t: &str| -> BTreeSet<String> {
+        glasslet_todo_core::List::parse(t)
+            .map(|l| l.items.into_iter().map(|t| t.id).collect())
+            .unwrap_or_default()
+    };
     // The order: what appears before what goes.
     let mut order: Vec<(String, Option<String>)> = Vec::new();
     let mut trash_last = None;
-    if let Some(d) = want.get(TRASH_DOC).filter(|d| up_needed(TRASH_DOC, d, &drive)) {
-        let had = drive.get(TRASH_DOC).map(|(_, t)| merge::parse_trash(t).unwrap_or_default()).unwrap_or_default();
+    if let Some(d) = want
+        .get(TRASH_DOC)
+        .filter(|d| up_needed(TRASH_DOC, d, &drive))
+    {
+        let had = drive
+            .get(TRASH_DOC)
+            .map(|(_, t)| merge::parse_trash(t).unwrap_or_default())
+            .unwrap_or_default();
         let (now_items, now_purged) = merge::parse_trash(&d.text).unwrap_or_default();
         let gains = now_items.keys().any(|k| !had.0.contains_key(k));
         let loses = had.0.keys().any(|k| !now_items.contains_key(k));
@@ -580,11 +818,19 @@ fn run(roots: &Roots, st: &mut State, save: &mut dyn FnMut(&State), remote: &mut
             // first), but never ahead of a list Drive does not have yet: a
             // done file alone is left alone everywhere.
             Some(DocName::Done(id)) if up_needed(n, d, &drive) => {
-                if drive.contains_key(&merge::list_doc(&id)) { order.push((n.clone(), None)) } else { late_done.push((n.clone(), None)) }
+                if drive.contains_key(&merge::list_doc(&id)) {
+                    order.push((n.clone(), None))
+                } else {
+                    late_done.push((n.clone(), None))
+                }
             }
             Some(DocName::List(_)) if up_needed(n, d, &drive) => {
                 let had = drive.get(n).map(|(_, t)| list_ids(t)).unwrap_or_default();
-                if list_ids(&d.text).is_subset(&had) { other.push((n.clone(), None)) } else { gain.push((n.clone(), None)) }
+                if list_ids(&d.text).is_subset(&had) {
+                    other.push((n.clone(), None))
+                } else {
+                    gain.push((n.clone(), None))
+                }
             }
             _ => {}
         }
@@ -600,7 +846,16 @@ fn run(roots: &Roots, st: &mut State, save: &mut dyn FnMut(&State), remote: &mut
     for (name, text) in order {
         let Some(d) = want.get(&name) else { continue };
         let text = text.unwrap_or_else(|| d.text.clone());
-        match upload(remote, &name, &text, d.deleted, drive.get(&name).map(|(f, _)| f), st, o, r)? {
+        match upload(
+            remote,
+            &name,
+            &text,
+            d.deleted,
+            drive.get(&name).map(|(f, _)| f),
+            st,
+            o,
+            r,
+        )? {
             Some(f) => {
                 drive.insert(name.clone(), (f, text));
             }
@@ -617,45 +872,83 @@ fn run(roots: &Roots, st: &mut State, save: &mut dyn FnMut(&State), remote: &mut
         if skipped.contains(name) {
             continue;
         }
-        let Some((f, t)) = drive.get(name) else { continue };
+        let Some((f, t)) = drive.get(name) else {
+            continue;
+        };
         if up_needed(name, d, &drive) {
             continue; // not on Drive yet (an intermediate trash text)
         }
-        st.agree(&o.state_dir, name, &f.id, gen_of(f), &md5_hex(d.text.as_bytes()), t, d.deleted).map_err(|e| format!("saving the sync state: {e}"))?;
+        st.agree(
+            &o.state_dir,
+            name,
+            &f.id,
+            gen_of(f),
+            &md5_hex(d.text.as_bytes()),
+            t,
+            d.deleted,
+        )
+        .map_err(|e| format!("saving the sync state: {e}"))?;
         save(st);
     }
-    st.docs.retain(|n, _| want.contains_key(n) || frozen_doc(n, &frozen));
+    st.docs
+        .retain(|n, _| want.contains_key(n) || frozen_doc(n, &frozen));
     save(st);
     // Lists the merge purged (deleted and emptied out of a trash): Drive's
     // documents get their tombstone, else other PCs read them as live.
-    let purge_at = want.get(TRASH_DOC).and_then(|d| merge::parse_trash(&d.text).ok()).map(|(_, p)| p).unwrap_or_default();
+    let purge_at = want
+        .get(TRASH_DOC)
+        .and_then(|d| merge::parse_trash(&d.text).ok())
+        .map(|(_, p)| p)
+        .unwrap_or_default();
     for (name, (f, _)) in &drive {
         if want.contains_key(name) || frozen_doc(name, &frozen) || gone_prop(f).is_some() {
             continue;
         }
-        let Some(DocName::List(id) | DocName::Done(id)) = merge::parse_name(name) else { continue };
-        let Some(at) = purge_at.get(&format!("list:{id}")).and_then(|a| ms_of(Some(a))) else { continue };
-        if !remote.get(&f.id).map_err(|e| net(e, r))?.is_some_and(|n| n.md5 == f.md5 && n.props == f.props) {
+        let Some(DocName::List(id) | DocName::Done(id)) = merge::parse_name(name) else {
+            continue;
+        };
+        let Some(at) = purge_at
+            .get(&format!("list:{id}"))
+            .and_then(|a| ms_of(Some(a)))
+        else {
+            continue;
+        };
+        if !remote
+            .get(&f.id)
+            .map_err(|e| net(e, r))?
+            .is_some_and(|n| n.md5 == f.md5 && n.props == f.props)
+        {
             continue;
         }
         let mut props = BTreeMap::new();
         props.insert("gone".to_string(), Some(at.to_string()));
-        remote.update(&f.id, None, &props, None).map_err(|e| net(e, r))?;
+        remote
+            .update(&f.id, None, &props, None)
+            .map_err(|e| net(e, r))?;
     }
     // Twins: marked, never deleted at once (another PC may still track one).
     for (name, f, _) in &twins {
         if want.contains_key(name) && !frozen_doc(name, &frozen) && !skipped.contains(name) {
             // Changed meanwhile (another PC still writes it): next time.
-            if !remote.get(&f.id).map_err(|e| net(e, r))?.is_some_and(|n| n.md5 == f.md5 && n.props == f.props) {
+            if !remote
+                .get(&f.id)
+                .map_err(|e| net(e, r))?
+                .is_some_and(|n| n.md5 == f.md5 && n.props == f.props)
+            {
                 continue;
             }
             let mut props = BTreeMap::new();
             props.insert("dup".to_string(), Some(o.now.to_string()));
-            remote.update(&f.id, None, &props, None).map_err(|e| net(e, r))?;
+            remote
+                .update(&f.id, None, &props, None)
+                .map_err(|e| net(e, r))?;
         }
     }
     if !skipped.is_empty() {
-        r.errors.push(format!("changed on Drive meanwhile, next time: {}", skipped.into_iter().collect::<Vec<_>>().join(", ")));
+        r.errors.push(format!(
+            "changed on Drive meanwhile, next time: {}",
+            skipped.into_iter().collect::<Vec<_>>().join(", ")
+        ));
     }
     cleanup(remote, &live, &dups, &disk, o);
     Ok(())
@@ -666,9 +959,14 @@ fn run(roots: &Roots, st: &mut State, save: &mut dyn FnMut(&State), remote: &mut
 fn local_stop(st: &State, local: &LocalDocs, o: &Opts, r: &mut Report) -> Result<bool, String> {
     if local.trash_unreadable {
         r.frozen.push(TRASH_DOC.into());
-        return Err(format!("a trash file does not read; nothing synced ({})", local.problems.join("; ")));
+        return Err(format!(
+            "a trash file does not read; nothing synced ({})",
+            local.problems.join("; ")
+        ));
     }
-    let tracked_lists = st.docs.iter().any(|(n, d)| matches!(merge::parse_name(n), Some(DocName::List(_))) && d.deleted.is_none());
+    let tracked_lists = st.docs.iter().any(|(n, d)| {
+        matches!(merge::parse_name(n), Some(DocName::List(_))) && d.deleted.is_none()
+    });
     if tracked_lists && local.live_lists() == 0 && !o.allow_deletes {
         r.blocked = Some("the data folder has no lists (a folder not there?)".into());
         r.can_allow = true;
@@ -680,7 +978,16 @@ fn local_stop(st: &State, local: &LocalDocs, o: &Opts, r: &mut Report) -> Result
 /// One document up: checked unchanged since the list, then written with
 /// its next generation in the same request. `None`: Drive changed meanwhile.
 #[allow(clippy::too_many_arguments)]
-fn upload(remote: &mut dyn Remote, name: &str, text: &str, deleted: Option<i64>, cur: Option<&RFile>, st: &mut State, o: &Opts, r: &mut Report) -> Result<Option<RFile>, String> {
+fn upload(
+    remote: &mut dyn Remote,
+    name: &str,
+    text: &str,
+    deleted: Option<i64>,
+    cur: Option<&RFile>,
+    st: &mut State,
+    o: &Opts,
+    r: &mut Report,
+) -> Result<Option<RFile>, String> {
     let md5 = md5_hex(text.as_bytes());
     let mut props: BTreeMap<String, Option<String>> = BTreeMap::new();
     props.insert("k".into(), Some(kind_of(name).into()));
@@ -694,17 +1001,32 @@ fn upload(remote: &mut dyn Remote, name: &str, text: &str, deleted: Option<i64>,
                 // Gone meanwhile: made again below.
                 None => return upload(remote, name, text, deleted, None, st, o, r),
             }
-            let tracked = st.docs.get(name).filter(|d| d.id == f.id).map(|d| d.n).unwrap_or(0);
+            let tracked = st
+                .docs
+                .get(name)
+                .filter(|d| d.id == f.id)
+                .map(|d| d.n)
+                .unwrap_or(0);
             let n = tracked.max(gen_of(f)) + 1;
             let mut h = vec![format!("{n}:{}", &md5[..6])];
-            h.extend(generations(f).into_iter().filter(|(g, _)| *g != n).map(|(g, m)| format!("{g}:{m}")));
+            h.extend(
+                generations(f)
+                    .into_iter()
+                    .filter(|(g, _)| *g != n)
+                    .map(|(g, m)| format!("{g}:{m}")),
+            );
             h.truncate(GENERATIONS);
             props.insert("n".into(), Some(n.to_string()));
             props.insert("h".into(), Some(h.join(",")));
-            remote.update(&f.id, None, &props, Some(text)).map_err(|e| net(e, r))?
+            remote
+                .update(&f.id, None, &props, Some(text))
+                .map_err(|e| net(e, r))?
         }
         None => {
-            let mut p: BTreeMap<String, String> = props.into_iter().filter_map(|(k, v)| Some((k, v?))).collect();
+            let mut p: BTreeMap<String, String> = props
+                .into_iter()
+                .filter_map(|(k, v)| Some((k, v?)))
+                .collect();
             p.insert("n".into(), "1".into());
             p.insert("h".into(), format!("1:{}", &md5[..6]));
             remote.create(name, &p, text).map_err(|e| net(e, r))?
@@ -715,7 +1037,10 @@ fn upload(remote: &mut dyn Remote, name: &str, text: &str, deleted: Option<i64>,
         let skew = o.now - m;
         st.skew = Some(skew);
         if skew.abs() > CLOCK_STOP_MS {
-            r.clock = Some(format!("this PC's clock is {} hours off Google's; set the clock", skew.abs() / 3_600_000));
+            r.clock = Some(format!(
+                "this PC's clock is {} hours off Google's; set the clock",
+                skew.abs() / 3_600_000
+            ));
         }
     }
     Ok(Some(f))
@@ -723,10 +1048,20 @@ fn upload(remote: &mut dyn Remote, name: &str, text: &str, deleted: Option<i64>,
 
 /// Tombstoned lists and twins older than 30 days go from Drive (not a
 /// list this PC still has).
-fn cleanup(remote: &mut dyn Remote, live: &BTreeMap<String, Vec<RFile>>, dups: &[RFile], disk: &LocalDocs, o: &Opts) {
+fn cleanup(
+    remote: &mut dyn Remote,
+    live: &BTreeMap<String, Vec<RFile>>,
+    dups: &[RFile],
+    disk: &LocalDocs,
+    o: &Opts,
+) {
     let cut = o.now - DRIVE_TOMB_DAYS * DAY_MS;
     for f in dups {
-        if f.props.get("dup").and_then(|d| d.parse::<i64>().ok()).is_some_and(|d| d < cut) {
+        if f.props
+            .get("dup")
+            .and_then(|d| d.parse::<i64>().ok())
+            .is_some_and(|d| d < cut)
+        {
             let _ = remote.delete(&f.id);
         }
     }

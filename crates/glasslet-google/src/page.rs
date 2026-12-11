@@ -41,13 +41,20 @@ fn browser_lang(accept: &str) -> &'static str {
     for part in accept.split(',') {
         let mut it = part.split(';');
         let tag = it.next().unwrap_or("").trim();
-        let q = it.find_map(|p| p.trim().strip_prefix("q=")).and_then(|q| q.trim().parse().ok()).unwrap_or(1.0);
+        let q = it
+            .find_map(|p| p.trim().strip_prefix("q="))
+            .and_then(|q| q.trim().parse().ok())
+            .unwrap_or(1.0);
         if !tag.is_empty() && q > best.1 {
             best = (tag, q);
         }
     }
     let tag = best.0.to_ascii_lowercase();
-    if tag == "ko" || tag.starts_with("ko-") { "ko" } else { "en" }
+    if tag == "ko" || tag.starts_with("ko-") {
+        "ko"
+    } else {
+        "en"
+    }
 }
 
 fn escape(s: &str) -> String {
@@ -70,12 +77,32 @@ pub fn html(app: &str, ok: bool, style: Style) -> String {
     let ko = style.lang == "ko";
     let app = escape(if app.is_empty() { "Glasslet" } else { app });
     let (title, head, body) = match (ko, ok) {
-        (true, true) => ("로그인 완료", "로그인했습니다".to_string(), format!("나머지는 {app} 앱이 마무리합니다. 이 탭을 닫고 앱으로 돌아가십시오.")),
-        (true, false) => ("로그인 실패", "로그인을 마치지 못했습니다".to_string(), "앱으로 돌아가 다시 시도해 주십시오. 이 탭은 닫아도 됩니다.".to_string()),
-        (false, true) => ("Signed in", "You're signed in".to_string(), format!("{app} finishes the rest. You can close this tab and go back to the app.")),
-        (false, false) => ("Sign-in did not finish", "Sign-in didn't finish".to_string(), format!("Go back to {app} and try again. You can close this tab.")),
+        (true, true) => (
+            "로그인 완료",
+            "로그인했습니다".to_string(),
+            format!("나머지는 {app} 앱이 마무리합니다. 이 탭을 닫고 앱으로 돌아가십시오."),
+        ),
+        (true, false) => (
+            "로그인 실패",
+            "로그인을 마치지 못했습니다".to_string(),
+            "앱으로 돌아가 다시 시도해 주십시오. 이 탭은 닫아도 됩니다.".to_string(),
+        ),
+        (false, true) => (
+            "Signed in",
+            "You're signed in".to_string(),
+            format!("{app} finishes the rest. You can close this tab and go back to the app."),
+        ),
+        (false, false) => (
+            "Sign-in did not finish",
+            "Sign-in didn't finish".to_string(),
+            format!("Go back to {app} and try again. You can close this tab."),
+        ),
     };
-    let foot = if ko { "이 페이지는 이 PC에서 실행 중인 앱이 보여 줍니다." } else { "This page comes from the app running on this PC." };
+    let foot = if ko {
+        "이 페이지는 이 PC에서 실행 중인 앱이 보여 줍니다."
+    } else {
+        "This page comes from the app running on this PC."
+    };
     let (theme, scheme) = match style.light {
         Some(true) => ("light", "light"),
         Some(false) => ("dark", "dark"),
@@ -90,19 +117,22 @@ pub fn html(app: &str, ok: bool, style: Style) -> String {
         (_, None) => "motion-auto",
     };
     let title = format!("{app} — {title}");
-    fill(TEMPLATE, &[
-        ("LANG", if ko { "ko" } else { "en" }),
-        ("THEME", theme),
-        ("SCHEME", scheme),
-        ("MOTION", motion),
-        ("KIND", if ok { "ok" } else { "fail" }),
-        ("TITLE", &title),
-        ("PATH", if ok { CHECK } else { CROSS }),
-        ("HEAD", &head),
-        ("BODY", &body),
-        ("FOOT", foot),
-        ("APP", &app),
-    ])
+    fill(
+        TEMPLATE,
+        &[
+            ("LANG", if ko { "ko" } else { "en" }),
+            ("THEME", theme),
+            ("SCHEME", scheme),
+            ("MOTION", motion),
+            ("KIND", if ok { "ok" } else { "fail" }),
+            ("TITLE", &title),
+            ("PATH", if ok { CHECK } else { CROSS }),
+            ("HEAD", &head),
+            ("BODY", &body),
+            ("FOOT", foot),
+            ("APP", &app),
+        ],
+    )
 }
 
 /// Fills each `{{KEY}}` of `t` in one pass, so a value is never read again
@@ -113,7 +143,12 @@ fn fill(t: &str, slots: &[(&str, &str)]) -> String {
     while let Some(i) = rest.find("{{") {
         out.push_str(&rest[..i]);
         let after = &rest[i + 2..];
-        match after.find("}}").and_then(|j| slots.iter().find(|(k, _)| *k == &after[..j]).map(|(_, v)| (j, v))) {
+        match after.find("}}").and_then(|j| {
+            slots
+                .iter()
+                .find(|(k, _)| *k == &after[..j])
+                .map(|(_, v)| (j, v))
+        }) {
             Some((j, v)) => {
                 out.push_str(v);
                 rest = &after[j + 2..];
@@ -141,27 +176,69 @@ pub fn response(page: &str) -> String {
 mod tests {
     use super::*;
 
-    const KO_DARK: Style = Style { lang: "ko", light: Some(false), reduce_motion: Some(false), animations: Some(true) };
+    const KO_DARK: Style = Style {
+        lang: "ko",
+        light: Some(false),
+        reduce_motion: Some(false),
+        animations: Some(true),
+    };
 
     #[test]
     fn says_it_in_the_language() {
         let p = html("Glasslet", true, KO_DARK);
         assert!(p.contains("로그인했습니다") && p.contains("lang=\"ko\"") && p.contains(CHECK));
-        let p = html("Glasslet", false, Style { lang: "en", ..KO_DARK });
-        assert!(p.contains("Sign-in didn't finish") && p.contains("class=\"dark motion-full fail\"") && p.contains(CROSS));
+        let p = html(
+            "Glasslet",
+            false,
+            Style {
+                lang: "en",
+                ..KO_DARK
+            },
+        );
+        assert!(
+            p.contains("Sign-in didn't finish")
+                && p.contains("class=\"dark motion-full fail\"")
+                && p.contains(CROSS)
+        );
         assert!(!p.contains("{{"), "every slot filled");
-        let p = html("G", true, Style { animations: Some(false), reduce_motion: Some(true), ..KO_DARK });
-        assert!(p.contains("class=\"dark still ok\""), "the app's Animation off wins");
+        let p = html(
+            "G",
+            true,
+            Style {
+                animations: Some(false),
+                reduce_motion: Some(true),
+                ..KO_DARK
+            },
+        );
+        assert!(
+            p.contains("class=\"dark still ok\""),
+            "the app's Animation off wins"
+        );
     }
 
     #[test]
     fn the_browser_decides_what_the_app_did_not_say() {
-        let p = html("G", true, Style { lang: "en", light: None, reduce_motion: None, animations: None });
-        assert!(p.contains("class=\"auto motion-auto ok\"") && p.contains("content=\"light dark\""));
+        let p = html(
+            "G",
+            true,
+            Style {
+                lang: "en",
+                light: None,
+                reduce_motion: None,
+                animations: None,
+            },
+        );
+        assert!(
+            p.contains("class=\"auto motion-auto ok\"") && p.contains("content=\"light dark\"")
+        );
         assert_eq!(browser_lang("ko-KR,ko;q=0.9,en;q=0.8"), "ko");
         assert_eq!(browser_lang("en-US,ko;q=0.5"), "en");
         assert_eq!(browser_lang(""), "en");
-        assert_eq!(browser_lang("en;q=0.5, ko;q=0.9"), "ko", "the highest q wins");
+        assert_eq!(
+            browser_lang("en;q=0.5, ko;q=0.9"),
+            "ko",
+            "the highest q wins"
+        );
         assert_eq!(browser_lang("ko;q=0, en"), "en");
         assert_eq!(browser_lang("kok"), "en", "Konkani is not Korean");
     }
@@ -171,12 +248,20 @@ mod tests {
         let p = html("<b>x</b>", true, KO_DARK);
         assert!(p.contains("&lt;b&gt;x&lt;/b&gt;") && !p.contains("<b>x"));
         let p = html("{{BODY}}", true, KO_DARK);
-        assert_eq!(p.matches("{{BODY}}").count(), 3, "a slot in the name stays text (title, brand, body)");
+        assert_eq!(
+            p.matches("{{BODY}}").count(),
+            3,
+            "a slot in the name stays text (title, brand, body)"
+        );
     }
 
     #[test]
     fn the_answer_has_the_length_and_no_script() {
         let r = response("héllo");
-        assert!(r.contains("Content-Length: 6\r\n") && r.contains("default-src 'none'") && r.ends_with("héllo"));
+        assert!(
+            r.contains("Content-Length: 6\r\n")
+                && r.contains("default-src 'none'")
+                && r.ends_with("héllo")
+        );
     }
 }

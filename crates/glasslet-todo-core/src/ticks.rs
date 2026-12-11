@@ -17,7 +17,10 @@ pub fn can_untick(order: &[String], hidden: &[String], id: &str) -> bool {
 /// the place it had.
 pub fn focus_after(order: &[String], hidden: &[String], cur: &str, was: usize) -> Option<String> {
     let shown = |id: &String| !hidden.contains(id) && id != cur;
-    let at = order.iter().position(|id| id == cur).unwrap_or(was.min(order.len()));
+    let at = order
+        .iter()
+        .position(|id| id == cur)
+        .unwrap_or(was.min(order.len()));
     let right = order.iter().skip(at).find(|id| shown(id));
     let left = order.iter().take(at).rev().find(|id| shown(id));
     right.or(left).cloned()
@@ -28,7 +31,10 @@ pub fn focus_after(order: &[String], hidden: &[String], cur: &str, was: usize) -
 pub fn repair(order: &[String], hidden: &mut Vec<String>, keep: Option<&str>) {
     hidden.retain(|h| order.contains(h));
     if ticked(order, hidden).is_empty() {
-        let pick = keep.filter(|k| order.iter().any(|o| o == k)).map(str::to_string).or_else(|| order.first().cloned());
+        let pick = keep
+            .filter(|k| order.iter().any(|o| o == k))
+            .map(str::to_string)
+            .or_else(|| order.first().cloned());
         if let Some(p) = pick {
             hidden.retain(|h| *h != p);
         }
@@ -57,13 +63,22 @@ mod tests {
         let o = v(&["a", "b", "c", "d"]);
         assert_eq!(focus_after(&o, &v(&[]), "b", 0).as_deref(), Some("c"));
         assert_eq!(focus_after(&o, &v(&["c"]), "b", 0).as_deref(), Some("d"));
-        assert_eq!(focus_after(&o, &v(&["c", "d"]), "b", 0).as_deref(), Some("a"));
+        assert_eq!(
+            focus_after(&o, &v(&["c", "d"]), "b", 0).as_deref(),
+            Some("a")
+        );
         assert_eq!(focus_after(&o, &v(&["a", "c", "d"]), "b", 0), None);
         // A deleted list: its old place.
         let gone = v(&["a", "c", "d"]);
         assert_eq!(focus_after(&gone, &v(&[]), "b", 1).as_deref(), Some("c"));
-        assert_eq!(focus_after(&gone, &v(&["c", "d"]), "b", 1).as_deref(), Some("a"));
-        assert_eq!(focus_after(&v(&["a"]), &v(&[]), "z", 9).as_deref(), Some("a"));
+        assert_eq!(
+            focus_after(&gone, &v(&["c", "d"]), "b", 1).as_deref(),
+            Some("a")
+        );
+        assert_eq!(
+            focus_after(&v(&["a"]), &v(&[]), "z", 9).as_deref(),
+            Some("a")
+        );
     }
 
     #[test]

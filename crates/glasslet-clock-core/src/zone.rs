@@ -34,7 +34,16 @@ pub fn reset() {
 
 /// The instant (ms) of `date` at `h:m` in `tz`.
 pub fn instant(date: Date, h: u8, m: u8, tz: &TimeZone) -> Option<i64> {
-    let dt = DateTime::new(date.y as i16, date.m as i8, date.d as i8, h as i8, m as i8, 0, 0).ok()?;
+    let dt = DateTime::new(
+        date.y as i16,
+        date.m as i8,
+        date.d as i8,
+        h as i8,
+        m as i8,
+        0,
+        0,
+    )
+    .ok()?;
     let z = tz.to_ambiguous_zoned(dt).compatible().ok()?;
     Some(z.timestamp().as_millisecond())
 }
@@ -56,7 +65,11 @@ pub fn parts(ms: i64, tz: &TimeZone) -> Parts {
     let z = ts.to_zoned(tz.clone());
     let d = z.datetime();
     Parts {
-        date: Date { y: i32::from(d.year()), m: d.month() as u8, d: d.day() as u8 },
+        date: Date {
+            y: i32::from(d.year()),
+            m: d.month() as u8,
+            d: d.day() as u8,
+        },
         h: d.hour() as u8,
         m: d.minute() as u8,
         s: d.second() as u8,
@@ -69,7 +82,11 @@ pub fn parts(ms: i64, tz: &TimeZone) -> Parts {
 pub fn offset_text(diff_secs: i32) -> String {
     let sign = if diff_secs < 0 { '-' } else { '+' };
     let a = diff_secs.unsigned_abs();
-    if a.is_multiple_of(3600) { format!("{sign}{}", a / 3600) } else { format!("{sign}{}:{:02}", a / 3600, a % 3600 / 60) }
+    if a.is_multiple_of(3600) {
+        format!("{sign}{}", a / 3600)
+    } else {
+        format!("{sign}{}:{:02}", a / 3600, a % 3600 / 60)
+    }
 }
 
 #[cfg(test)]
@@ -79,7 +96,17 @@ mod tests {
     #[test]
     fn seoul_has_no_dst() {
         let tz = zone("Asia/Seoul");
-        let t = instant(Date { y: 2026, m: 12, d: 1 }, 7, 30, &tz).unwrap();
+        let t = instant(
+            Date {
+                y: 2026,
+                m: 12,
+                d: 1,
+            },
+            7,
+            30,
+            &tz,
+        )
+        .unwrap();
         assert_eq!(t, 1_796_077_800_000);
         let p = parts(t, &tz);
         assert_eq!((p.h, p.m, p.offset), (7, 30, 9 * 3600));
@@ -89,11 +116,31 @@ mod tests {
     fn dst_gap_and_fold() {
         let ny = zone("America/New_York");
         // 2026-03-08 02:30 does not exist: rings at 03:30 EDT.
-        let gap = instant(Date { y: 2026, m: 3, d: 8 }, 2, 30, &ny).unwrap();
+        let gap = instant(
+            Date {
+                y: 2026,
+                m: 3,
+                d: 8,
+            },
+            2,
+            30,
+            &ny,
+        )
+        .unwrap();
         let p = parts(gap, &ny);
         assert_eq!((p.h, p.m), (3, 30));
         // 2026-11-01 01:30 exists twice: the first (EDT, -4).
-        let fold = instant(Date { y: 2026, m: 11, d: 1 }, 1, 30, &ny).unwrap();
+        let fold = instant(
+            Date {
+                y: 2026,
+                m: 11,
+                d: 1,
+            },
+            1,
+            30,
+            &ny,
+        )
+        .unwrap();
         assert_eq!(parts(fold, &ny).offset, -4 * 3600);
     }
 

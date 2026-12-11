@@ -57,7 +57,9 @@ fn occurrence(app: &Shared, id: &str) -> Option<expand::Occurrence> {
         Some(r) => expand::find(&it.event, &r),
         None => {
             let ev = &it.event;
-            expand::occurrences(ev, ev.start.ms(&ev.zone) - 1, ev.end.ms(&ev.zone) + 1).into_iter().next()
+            expand::occurrences(ev, ev.start.ms(&ev.zone) - 1, ev.end.ms(&ev.zone) + 1)
+                .into_iter()
+                .next()
         }
     }
 }
@@ -66,15 +68,25 @@ fn occurrence(app: &Shared, id: &str) -> Option<expand::Occurrence> {
 /// (view.rs), whatever zone the event keeps.
 fn shown(o: &expand::Occurrence) -> (Moment, Moment) {
     match (o.start, o.end) {
-        (Moment::At(_), Moment::At(_)) => (Moment::At(from_ms(o.start_ms, &Zone::Floating)), Moment::At(from_ms(o.end_ms, &Zone::Floating))),
+        (Moment::At(_), Moment::At(_)) => (
+            Moment::At(from_ms(o.start_ms, &Zone::Floating)),
+            Moment::At(from_ms(o.end_ms, &Zone::Floating)),
+        ),
         x => x,
     }
 }
 
 /// A shown range moved to `to`, put back on the stored times.
-fn to_stored(stored: Option<(Moment, Moment)>, shown: (Moment, Moment), to: (Moment, Moment)) -> (Moment, Moment) {
+fn to_stored(
+    stored: Option<(Moment, Moment)>,
+    shown: (Moment, Moment),
+    to: (Moment, Moment),
+) -> (Moment, Moment) {
     match stored {
-        Some((s, e)) => (drag::retime(s, shown.0, to.0), drag::retime(e, shown.1, to.1)),
+        Some((s, e)) => (
+            drag::retime(s, shown.0, to.0),
+            drag::retime(e, shown.1, to.1),
+        ),
         None => to,
     }
 }
@@ -98,25 +110,51 @@ fn when_text(app: &Shared, s: Moment, e: Moment) -> String {
     match (s, e) {
         (Moment::Day(a), Moment::Day(b)) => {
             let last = b.add_days(-1).max(a);
-            if last == a { view::day_text_y(a) } else { format!("{} – {}", view::day_text(a), view::day_text_y(last)) }
+            if last == a {
+                view::day_text_y(a)
+            } else {
+                format!("{} – {}", view::day_text(a), view::day_text_y(last))
+            }
         }
-        (Moment::At(a), Moment::At(b)) if a.date == b.date || (b.h == 0 && b.m == 0 && b.date == a.date.add_days(1)) => {
-            format!("{} · {} – {}", view::day_text_y(a.date), view::hm(a.h, a.m, h24), view::hm(b.h, b.m, h24))
+        (Moment::At(a), Moment::At(b))
+            if a.date == b.date || (b.h == 0 && b.m == 0 && b.date == a.date.add_days(1)) =>
+        {
+            format!(
+                "{} · {} – {}",
+                view::day_text_y(a.date),
+                view::hm(a.h, a.m, h24),
+                view::hm(b.h, b.m, h24)
+            )
         }
-        (Moment::At(a), Moment::At(b)) => format!("{} {} – {} {}", view::day_text(a.date), view::hm(a.h, a.m, h24), view::day_text_y(b.date), view::hm(b.h, b.m, h24)),
+        (Moment::At(a), Moment::At(b)) => format!(
+            "{} {} – {} {}",
+            view::day_text(a.date),
+            view::hm(a.h, a.m, h24),
+            view::day_text_y(b.date),
+            view::hm(b.h, b.m, h24)
+        ),
         _ => view::day_text_y(s.date()),
     }
 }
 
 fn hm_range(app: &Shared, a: i64, b: i64) -> String {
     let h24 = app.borrow().shared.h24;
-    let f = |m: i64| view::hm((m.rem_euclid(1440) / 60) as u8, (m.rem_euclid(1440) % 60) as u8, h24);
+    let f = |m: i64| {
+        view::hm(
+            (m.rem_euclid(1440) / 60) as u8,
+            (m.rem_euclid(1440) % 60) as u8,
+            h24,
+        )
+    };
     format!("{} – {}", f(a), f(b))
 }
 
 fn default_accent(app: &Shared, cal: Option<&str>) -> slint::Color {
     let a = app.borrow();
-    let cal = cal.map(str::to_string).or_else(|| a.store.default_cal().map(|c| c.id.clone())).unwrap_or_default();
+    let cal = cal
+        .map(str::to_string)
+        .or_else(|| a.store.default_cal().map(|c| c.id.clone()))
+        .unwrap_or_default();
     view::accent(&a.ui, &view::cal_tint(&a, &cal))
 }
 
@@ -153,24 +191,77 @@ pub fn is_dragging(app: &Shared) -> bool {
 // ---------------------------------------------------------------- grid
 
 #[allow(clippy::too_many_arguments)]
-pub fn grid_press(app: &Shared, what: &str, id: &str, wx: f32, wy: f32, ox: f32, oy: f32, cw: f32, top: f32) {
+pub fn grid_press(
+    app: &Shared,
+    what: &str,
+    id: &str,
+    wx: f32,
+    wy: f32,
+    ox: f32,
+    oy: f32,
+    cw: f32,
+    top: f32,
+) {
     close_cards(app);
     let grid = {
         let a = app.borrow();
         let (_, n) = view::grid_range(&a);
-        Grid { cols: n, col_w: cw, hour_h: a.settings.hour_h as f32, body_top: top, scroll: (-a.ui.get_grid_scroll()).max(0.0) }
+        Grid {
+            cols: n,
+            col_w: cw,
+            hour_h: a.settings.hour_h as f32,
+            body_top: top,
+            scroll: (-a.ui.get_grid_scroll()).max(0.0),
+        }
     };
     let from = grid.spot(wx - ox, wy - oy);
     let (times, stored, title, accent) = if matches!(what, "move" | "resize" | "band-move") {
         let o = occurrence(app, id);
         let ui = app.borrow().ui.clone_strong();
-        let accent = ui.get_grid_blocks().iter().find(|b| b.id == id).map(|b| b.accent).or_else(|| ui.get_grid_bands().iter().find(|b| b.id == id).map(|b| b.accent));
-        (o.as_ref().map(shown), o.as_ref().map(|o| (o.start, o.end)), o.map(|o| o.title).unwrap_or_default(), accent.unwrap_or_else(|| default_accent(app, None)))
+        let accent = ui
+            .get_grid_blocks()
+            .iter()
+            .find(|b| b.id == id)
+            .map(|b| b.accent)
+            .or_else(|| {
+                ui.get_grid_bands()
+                    .iter()
+                    .find(|b| b.id == id)
+                    .map(|b| b.accent)
+            });
+        (
+            o.as_ref().map(shown),
+            o.as_ref().map(|o| (o.start, o.end)),
+            o.map(|o| o.title).unwrap_or_default(),
+            accent.unwrap_or_else(|| default_accent(app, None)),
+        )
     } else {
-        (None, None, t("(No title)").to_string(), default_accent(app, None))
+        (
+            None,
+            None,
+            t("(No title)").to_string(),
+            default_accent(app, None),
+        )
     };
     let moving_mode = app.borrow().moving.is_some();
-    app.borrow_mut().drag = Some(Drag { what: what.into(), id: id.into(), x0: wx, y0: wy, ox, oy, grid, cell: (0.0, 0.0), from, to: from, times, stored, title, accent, dragging: false, moving_mode });
+    app.borrow_mut().drag = Some(Drag {
+        what: what.into(),
+        id: id.into(),
+        x0: wx,
+        y0: wy,
+        ox,
+        oy,
+        grid,
+        cell: (0.0, 0.0),
+        from,
+        to: from,
+        times,
+        stored,
+        title,
+        accent,
+        dragging: false,
+        moving_mode,
+    });
 }
 
 pub fn grid_drag(app: &Shared, wx: f32, wy: f32) {
@@ -212,17 +303,42 @@ fn show_grid_ghost(app: &Shared) {
         let a = app.borrow();
         let Some(d) = a.drag.as_ref() else { return };
         let col_of = |m: Moment| (m.date().days() - from_day.days()).clamp(0, n - 1) as i32;
-        let base = GridGhost { shown: true, band: false, col: 0, span: 1, top: 0.0, len: 30.0, title: d.title.clone().into(), time: SharedString::new(), accent: d.accent, settle: false };
+        let base = GridGhost {
+            shown: true,
+            band: false,
+            col: 0,
+            span: 1,
+            top: 0.0,
+            len: 30.0,
+            title: d.title.clone().into(),
+            time: SharedString::new(),
+            accent: d.accent,
+            settle: false,
+        };
         match d.what.as_str() {
             "new" => {
-                let (Spot::Time { col, min: m0 }, Spot::Time { min: m1, .. }) = (d.from, d.to) else { return };
+                let (Spot::Time { col, min: m0 }, Spot::Time { min: m1, .. }) = (d.from, d.to)
+                else {
+                    return;
+                };
                 let (lo, hi) = drag::create_range(m0, m1);
                 drop(a);
-                GridGhost { col: col as i32, top: lo as f32, len: (hi - lo) as f32, time: hm_range(app, lo, hi).into(), ..base }
+                GridGhost {
+                    col: col as i32,
+                    top: lo as f32,
+                    len: (hi - lo) as f32,
+                    time: hm_range(app, lo, hi).into(),
+                    ..base
+                }
             }
             "band-new" => {
                 let (lo, hi) = drag::day_range(d.from.col(), d.to.col());
-                GridGhost { band: true, col: lo as i32, span: (hi - lo + 1) as i32, ..base }
+                GridGhost {
+                    band: true,
+                    col: lo as i32,
+                    span: (hi - lo + 1) as i32,
+                    ..base
+                }
             }
             "move" | "band-move" => {
                 let Some((s, e)) = d.times else { return };
@@ -232,14 +348,27 @@ fn show_grid_ghost(app: &Shared) {
                 let band = d.what == "band-move" || matches!(s2, Moment::Day(_));
                 if band {
                     let (first, last) = drag::covered_days(s2, e2);
-                    let Some((col, span)) = drag::band_cols(first, last, from_day, n) else { return };
-                    GridGhost { band, col: col as i32, span: span as i32, ..base }
+                    let Some((col, span)) = drag::band_cols(first, last, from_day, n) else {
+                        return;
+                    };
+                    GridGhost {
+                        band,
+                        col: col as i32,
+                        span: span as i32,
+                        ..base
+                    }
                 } else {
                     let top = mins(s2);
                     let len = span_mins(s2, e2).min(1440 - top).max(15);
                     drop(a);
                     let time = hm_range(app, top, top + span_mins(s2, e2));
-                    GridGhost { col: col_of(s2), top: top as f32, len: len as f32, time: time.into(), ..base }
+                    GridGhost {
+                        col: col_of(s2),
+                        top: top as f32,
+                        len: len as f32,
+                        time: time.into(),
+                        ..base
+                    }
                 }
             }
             "resize" => {
@@ -248,7 +377,13 @@ fn show_grid_ghost(app: &Shared) {
                 let top = mins(s);
                 let total = span_mins(s, e2);
                 drop(a);
-                GridGhost { col: col_of(s), top: top as f32, len: total.min(1440 - top) as f32, time: hm_range(app, top, top + total).into(), ..base }
+                GridGhost {
+                    col: col_of(s),
+                    top: top as f32,
+                    len: total.min(1440 - top) as f32,
+                    time: hm_range(app, top, top + total).into(),
+                    ..base
+                }
             }
             _ => return,
         }
@@ -258,7 +393,9 @@ fn show_grid_ghost(app: &Shared) {
 
 /// The button is up (`ok` false: the press was taken away).
 pub fn grid_release(app: &Shared, wx: f32, wy: f32, ok: bool) {
-    let Some(mut d) = app.borrow_mut().drag.take() else { return };
+    let Some(mut d) = app.borrow_mut().drag.take() else {
+        return;
+    };
     if ok && d.dragging && !d.what.starts_with("month") {
         // Where it is let go (the hours may have scrolled since the last move).
         d.grid.scroll = (-app.borrow().ui.get_grid_scroll()).max(0.0);
@@ -280,8 +417,15 @@ pub fn grid_release(app: &Shared, wx: f32, wy: f32, ok: bool) {
     if d.moving_mode {
         // V, then a press: there (the old way, kept).
         let to = match (d.from, app.borrow().moving.as_ref().map(|m| m.to)) {
-            (Spot::Time { col, min }, Some(Moment::At(_))) => Moment::At(Wall::new(day_of(col), (min / 60) as u8, (drag::snap_down(min % 60, 30)) as u8)),
-            (s, Some(Moment::At(w))) => Moment::At(Wall { date: day_of(s.col()), ..w }),
+            (Spot::Time { col, min }, Some(Moment::At(_))) => Moment::At(Wall::new(
+                day_of(col),
+                (min / 60) as u8,
+                (drag::snap_down(min % 60, 30)) as u8,
+            )),
+            (s, Some(Moment::At(w))) => Moment::At(Wall {
+                date: day_of(s.col()),
+                ..w
+            }),
             (s, _) => Moment::Day(day_of(s.col())),
         };
         if let Some(m) = app.borrow_mut().moving.as_mut() {
@@ -294,7 +438,9 @@ pub fn grid_release(app: &Shared, wx: f32, wy: f32, ok: bool) {
         // A click (a shaky one too).
         match d.what.as_str() {
             "new" => {
-                let Spot::Time { col, min } = d.from else { return };
+                let Spot::Time { col, min } = d.from else {
+                    return;
+                };
                 let slot = drag::snap_down(min, 30);
                 let mins = app.borrow().settings.minutes;
                 let day = day_of(col);
@@ -314,7 +460,21 @@ pub fn grid_release(app: &Shared, wx: f32, wy: f32, ok: bool) {
                 let day = day_of(d.from.col());
                 app.borrow_mut().sel = None;
                 crate::set_cursor(app, day);
-                set_ghost(app, GridGhost { shown: true, band: true, col: d.from.col() as i32, span: 1, top: 0.0, len: 0.0, title: d.title.clone().into(), time: SharedString::new(), accent: d.accent, settle: false });
+                set_ghost(
+                    app,
+                    GridGhost {
+                        shown: true,
+                        band: true,
+                        col: d.from.col() as i32,
+                        span: 1,
+                        top: 0.0,
+                        len: 0.0,
+                        title: d.title.clone().into(),
+                        time: SharedString::new(),
+                        accent: d.accent,
+                        settle: false,
+                    },
+                );
                 open_quick_card(app, Moment::Day(day), Moment::Day(day.add_days(1)), cx, cy);
             }
             "task" => {
@@ -342,7 +502,13 @@ pub fn grid_release(app: &Shared, wx: f32, wy: f32, ok: bool) {
         }
         "band-new" => {
             let (lo, hi) = drag::day_range(d.from.col(), d.to.col());
-            open_quick_card(app, Moment::Day(day_of(lo)), Moment::Day(day_of(hi).add_days(1)), cx, cy);
+            open_quick_card(
+                app,
+                Moment::Day(day_of(lo)),
+                Moment::Day(day_of(hi).add_days(1)),
+                cx,
+                cy,
+            );
         }
         "move" | "band-move" => {
             settle_ghost(app);
@@ -350,7 +516,13 @@ pub fn grid_release(app: &Shared, wx: f32, wy: f32, ok: bool) {
             if let Some((s2, e2)) = drag::moved(s, e, d.from, d.to) {
                 app.borrow_mut().slot_shown = false;
                 let (s3, e3) = to_stored(d.stored, (s, e), (s2, e2));
-                crate::edit_times(app, &d.id, Some(s3), Some(e3), Some(tf("Moved to {}", &[&when_text(app, s2, e2)])));
+                crate::edit_times(
+                    app,
+                    &d.id,
+                    Some(s3),
+                    Some(e3),
+                    Some(tf("Moved to {}", &[&when_text(app, s2, e2)])),
+                );
                 crate::set_cursor(app, s2.date());
             } else {
                 view::refresh_all(app);
@@ -361,7 +533,13 @@ pub fn grid_release(app: &Shared, wx: f32, wy: f32, ok: bool) {
             let Some((s, e)) = d.times else { return };
             if let Some(e2) = drag::resized(s, e, d.from, d.to) {
                 let (_, e3) = to_stored(d.stored, (s, e), (s, e2));
-                crate::edit_times(app, &d.id, None, Some(e3), Some(tf("Now {}", &[&when_text(app, s, e2)])));
+                crate::edit_times(
+                    app,
+                    &d.id,
+                    None,
+                    Some(e3),
+                    Some(tf("Now {}", &[&when_text(app, s, e2)])),
+                );
             } else {
                 view::refresh_all(app);
             }
@@ -372,12 +550,28 @@ pub fn grid_release(app: &Shared, wx: f32, wy: f32, ok: bool) {
 
 fn ghost_for_card(app: &Shared, col: i64, top: i64, len: i64, d: &Drag) {
     let time = hm_range(app, top, top + len);
-    set_ghost(app, GridGhost { shown: true, band: false, col: col as i32, span: 1, top: top as f32, len: len as f32, title: d.title.clone().into(), time: time.into(), accent: d.accent, settle: false });
+    set_ghost(
+        app,
+        GridGhost {
+            shown: true,
+            band: false,
+            col: col as i32,
+            span: 1,
+            top: top as f32,
+            len: len as f32,
+            title: d.title.clone().into(),
+            time: time.into(),
+            accent: d.accent,
+            settle: false,
+        },
+    );
 }
 
 /// `Esc` while dragging: everything goes back.
 pub fn cancel(app: &Shared) -> bool {
-    let Some(d) = app.borrow_mut().drag.take() else { return false };
+    let Some(d) = app.borrow_mut().drag.take() else {
+        return false;
+    };
     {
         let a = app.borrow();
         a.ui.set_dragging(false);
@@ -390,7 +584,10 @@ pub fn cancel(app: &Shared) -> bool {
         view::refresh_month(app);
     }
     // The ghost eases back to where the drag began, then fades.
-    if let (Some((s, e)), true) = (d.times, matches!(d.what.as_str(), "move" | "resize" | "band-move")) {
+    if let (Some((s, e)), true) = (
+        d.times,
+        matches!(d.what.as_str(), "move" | "resize" | "band-move"),
+    ) {
         let (from_day, n) = view::grid_range(&app.borrow());
         let ui = app.borrow().ui.clone_strong();
         let mut g = ui.get_ghost();
@@ -407,7 +604,10 @@ pub fn cancel(app: &Shared) -> bool {
 
 fn month_index(app: &Shared, d: glasslet_cal_core::Date) -> Option<i64> {
     let a = app.borrow();
-    glasslet_cal_core::month_grid(a.month.0, a.month.1, a.shared.week_start).iter().position(|x| *x == d).map(|i| i as i64)
+    glasslet_cal_core::month_grid(a.month.0, a.month.1, a.shared.week_start)
+        .iter()
+        .position(|x| *x == d)
+        .map(|i| i as i64)
 }
 
 fn chip_room(ch: f32) -> i64 {
@@ -415,7 +615,16 @@ fn chip_room(ch: f32) -> i64 {
 }
 
 #[allow(clippy::too_many_arguments)]
-pub fn month_press(app: &Shared, wx: f32, wy: f32, ox: f32, oy: f32, cw: f32, ch: f32, moving: bool) {
+pub fn month_press(
+    app: &Shared,
+    wx: f32,
+    wy: f32,
+    ox: f32,
+    oy: f32,
+    cw: f32,
+    ch: f32,
+    moving: bool,
+) {
     close_cards(app);
     let (x, y) = (wx - ox, wy - oy);
     let cell = drag::month_cell(x, y, cw, ch);
@@ -441,7 +650,9 @@ pub fn month_press(app: &Shared, wx: f32, wy: f32, ox: f32, oy: f32, cw: f32, ch
             }
         }
     }
-    let o = (what == "month-move").then(|| occurrence(app, &id)).flatten();
+    let o = (what == "month-move")
+        .then(|| occurrence(app, &id))
+        .flatten();
     let (times, stored) = (o.as_ref().map(shown), o.as_ref().map(|o| (o.start, o.end)));
     let from = Spot::Band { col: cell };
     app.borrow_mut().drag = Some(Drag {
@@ -451,7 +662,13 @@ pub fn month_press(app: &Shared, wx: f32, wy: f32, ox: f32, oy: f32, cw: f32, ch
         y0: wy,
         ox,
         oy,
-        grid: Grid { cols: 42, col_w: cw, hour_h: 0.0, body_top: 0.0, scroll: 0.0 },
+        grid: Grid {
+            cols: 42,
+            col_w: cw,
+            hour_h: 0.0,
+            body_top: 0.0,
+            scroll: 0.0,
+        },
         cell: (cw, ch),
         from,
         to: from,
@@ -487,7 +704,12 @@ pub fn month_drag(app: &Shared, wx: f32, wy: f32) {
     if !(changed || first) {
         return;
     }
-    let from = app.borrow().drag.as_ref().map(|d| d.from.col()).unwrap_or(cell);
+    let from = app
+        .borrow()
+        .drag
+        .as_ref()
+        .map(|d| d.from.col())
+        .unwrap_or(cell);
     if what == "month-new" {
         let (lo, hi) = drag::day_range(from, cell);
         let a = app.borrow();
@@ -501,14 +723,23 @@ pub fn month_drag(app: &Shared, wx: f32, wy: f32) {
         let d = a.drag.as_ref().expect("drag");
         (d.id.clone(), d.times, d.stored)
     };
-    let (Some((s, e)), Some((ss, _))) = (times, stored) else { return };
+    let (Some((s, e)), Some((ss, _))) = (times, stored) else {
+        return;
+    };
     let to = drag::moved_days(s, e, cell - from).map_or(s, |(s2, _)| s2);
-    app.borrow_mut().moving = Some(Moving { id, from: s, to, stored: ss });
+    app.borrow_mut().moving = Some(Moving {
+        id,
+        from: s,
+        to,
+        stored: ss,
+    });
     view::refresh_month(app);
 }
 
 pub fn month_release(app: &Shared, wx: f32, wy: f32, ok: bool) {
-    let Some(d) = app.borrow_mut().drag.take() else { return };
+    let Some(d) = app.borrow_mut().drag.take() else {
+        return;
+    };
     {
         let a = app.borrow();
         a.ui.set_dragging(false);
@@ -551,7 +782,13 @@ pub fn month_release(app: &Shared, wx: f32, wy: f32, ok: bool) {
                 let at = month_index(app, day(cell)).unwrap_or(-1) as i32;
                 app.borrow().ui.set_month_ghost_a(at);
                 app.borrow().ui.set_month_ghost_b(at);
-                open_quick_card(app, Moment::Day(day(cell)), Moment::Day(day(cell).add_days(1)), cx, cy);
+                open_quick_card(
+                    app,
+                    Moment::Day(day(cell)),
+                    Moment::Day(day(cell).add_days(1)),
+                    cx,
+                    cy,
+                );
             }
         }
         return;
@@ -562,14 +799,26 @@ pub fn month_release(app: &Shared, wx: f32, wy: f32, ok: bool) {
             let (lo, hi) = drag::day_range(cell, to);
             app.borrow().ui.set_month_ghost_a(lo as i32);
             app.borrow().ui.set_month_ghost_b(hi as i32);
-            open_quick_card(app, Moment::Day(day(lo)), Moment::Day(day(hi).add_days(1)), cx, cy);
+            open_quick_card(
+                app,
+                Moment::Day(day(lo)),
+                Moment::Day(day(hi).add_days(1)),
+                cx,
+                cy,
+            );
         }
         "month-move" => {
             let Some((s, e)) = d.times else { return };
             match drag::moved_days(s, e, to - cell) {
                 Some((s2, e2)) => {
                     let (s3, e3) = to_stored(d.stored, (s, e), (s2, e2));
-                    crate::edit_times(app, &d.id, Some(s3), Some(e3), Some(tf("Moved to {}", &[&view::day_text(s2.date())])));
+                    crate::edit_times(
+                        app,
+                        &d.id,
+                        Some(s3),
+                        Some(e3),
+                        Some(tf("Moved to {}", &[&view::day_text(s2.date())])),
+                    );
                     crate::set_cursor(app, s2.date());
                 }
                 None => view::refresh_month(app),
@@ -583,12 +832,21 @@ pub fn month_release(app: &Shared, wx: f32, wy: f32, ok: bool) {
 
 fn qc_chips(app: &Shared) -> Vec<PickChip> {
     let a = app.borrow();
-    let cal = a.qc.as_ref().and_then(|q| q.cal.clone()).or_else(|| a.store.default_cal().map(|c| c.id.clone())).unwrap_or_default();
+    let cal =
+        a.qc.as_ref()
+            .and_then(|q| q.cal.clone())
+            .or_else(|| a.store.default_cal().map(|c| c.id.clone()))
+            .unwrap_or_default();
     a.store
         .cals
         .iter()
         .filter(|c| !a.settings.hidden.contains(&c.id))
-        .map(|c| PickChip { id: c.id.clone().into(), label: c.name.clone().into(), on: c.id == cal, accent: view::accent(&a.ui, &view::cal_tint(&a, &c.id)) })
+        .map(|c| PickChip {
+            id: c.id.clone().into(),
+            label: c.name.clone().into(),
+            on: c.id == cal,
+            accent: view::accent(&a.ui, &view::cal_tint(&a, &c.id)),
+        })
         .collect()
 }
 
@@ -596,7 +854,11 @@ fn qc_chips(app: &Shared) -> Vec<PickChip> {
 pub fn open_quick_card(app: &Shared, start: Moment, end: Moment, x: f32, y: f32) {
     close_event_card(app);
     let when = when_text(app, start, end);
-    app.borrow_mut().qc = Some(QuickCard { start, end, cal: None });
+    app.borrow_mut().qc = Some(QuickCard {
+        start,
+        end,
+        cal: None,
+    });
     let chips = qc_chips(app);
     let ui = app.borrow().ui.clone_strong();
     ui.set_day_open(false);
@@ -618,7 +880,12 @@ pub fn open_quick_card(app: &Shared, start: Moment, end: Moment, x: f32, y: f32)
 pub fn new_event_sheet(app: &Shared) {
     let (day, slot, grid, minutes) = {
         let a = app.borrow();
-        (a.cursor, a.slot_shown.then_some(a.slot_min), view::is_grid(&a.settings.view), a.settings.minutes)
+        (
+            a.cursor,
+            a.slot_shown.then_some(a.slot_min),
+            view::is_grid(&a.settings.view),
+            a.settings.minutes,
+        )
     };
     let m = match (grid, slot) {
         (true, Some(m)) => m,
@@ -626,15 +893,30 @@ pub fn new_event_sheet(app: &Shared) {
         _ => 9 * 60,
     };
     let s = Wall::new(day, (m / 60) as u8, (m % 60) as u8);
-    crate::sheet::open_new(app, Moment::At(s), Some(Moment::At(s.add_secs(minutes * 60))), "", None);
+    crate::sheet::open_new(
+        app,
+        Moment::At(s),
+        Some(Moment::At(s.add_secs(minutes * 60))),
+        "",
+        None,
+    );
 }
 
 pub fn quick_card_on_cursor(app: &Shared) {
     let (day, slot, grid, minutes, size) = {
         let a = app.borrow();
         let grid = view::grid_on(&a);
-        let size = a.ui.window().size().to_logical(a.ui.window().scale_factor());
-        (a.cursor, a.slot_shown.then_some(a.slot_min), grid, a.settings.minutes, (size.width, size.height))
+        let size =
+            a.ui.window()
+                .size()
+                .to_logical(a.ui.window().scale_factor());
+        (
+            a.cursor,
+            a.slot_shown.then_some(a.slot_min),
+            grid,
+            a.settings.minutes,
+            (size.width, size.height),
+        )
     };
     let (x, y) = (size.0 / 2.0 - 160.0, size.1 / 3.0);
     match (grid, slot) {
@@ -643,8 +925,28 @@ pub fn quick_card_on_cursor(app: &Shared) {
             let (from_day, _) = view::grid_range(&app.borrow());
             let col = day.days() - from_day.days();
             let accent = default_accent(app, None);
-            set_ghost(app, GridGhost { shown: true, band: false, col: col as i32, span: 1, top: m as f32, len: minutes as f32, title: t("(No title)").into(), time: hm_range(app, m, m + minutes).into(), accent, settle: false });
-            open_quick_card(app, Moment::At(s), Moment::At(s.add_secs(minutes * 60)), x, y);
+            set_ghost(
+                app,
+                GridGhost {
+                    shown: true,
+                    band: false,
+                    col: col as i32,
+                    span: 1,
+                    top: m as f32,
+                    len: minutes as f32,
+                    title: t("(No title)").into(),
+                    time: hm_range(app, m, m + minutes).into(),
+                    accent,
+                    settle: false,
+                },
+            );
+            open_quick_card(
+                app,
+                Moment::At(s),
+                Moment::At(s.add_secs(minutes * 60)),
+                x,
+                y,
+            );
         }
         _ => open_quick_card(app, Moment::Day(day), Moment::Day(day.add_days(1)), x, y),
     }
@@ -676,8 +978,12 @@ fn card_clicked(app: &Shared, id: &str, wx: f32, wy: f32) {
 /// takes the second, and Slint starts counting again on a new item, so it
 /// is counted here: the card goes and the event's sheet opens. True then.
 pub fn card_press(app: &Shared, wx: f32, wy: f32) -> bool {
-    let Some((id, at, x0, y0)) = app.borrow_mut().card_click.take() else { return false };
-    if !drag::is_double(at.elapsed().as_millis(), wx - x0, wy - y0) || app.borrow().ev_card.as_deref() != Some(id.as_str()) {
+    let Some((id, at, x0, y0)) = app.borrow_mut().card_click.take() else {
+        return false;
+    };
+    if !drag::is_double(at.elapsed().as_millis(), wx - x0, wy - y0)
+        || app.borrow().ev_card.as_deref() != Some(id.as_str())
+    {
         return false;
     }
     close_event_card(app);
@@ -692,7 +998,12 @@ pub fn check_cards(app: &Shared) {
     let (blocked, gone) = {
         let a = app.borrow();
         let blocked = a.draft.open || a.moving.is_some() || !a.ui.get_page().is_empty();
-        (blocked, a.ev_card.as_ref().is_some_and(|id| a.store.resolve(id).is_err()))
+        (
+            blocked,
+            a.ev_card
+                .as_ref()
+                .is_some_and(|id| a.store.resolve(id).is_err()),
+        )
     };
     if blocked {
         close_cards(app);
@@ -712,7 +1023,12 @@ pub fn close_cards(app: &Shared) {
 }
 
 pub fn qc_act(app: &Shared, act: &str) {
-    let Some((start, end, cal)) = app.borrow().qc.as_ref().map(|q| (q.start, q.end, q.cal.clone())) else {
+    let Some((start, end, cal)) = app
+        .borrow()
+        .qc
+        .as_ref()
+        .map(|q| (q.start, q.end, q.cal.clone()))
+    else {
         app.borrow().ui.set_qc_open(false);
         return;
     };
@@ -755,7 +1071,11 @@ pub fn qc_act(app: &Shared, act: &str) {
 fn when_text_plain(a: &crate::App, s: Moment) -> String {
     match s {
         Moment::Day(d) => view::day_text(d),
-        Moment::At(w) => format!("{} {}", view::day_text(w.date), view::hm(w.h, w.m, a.shared.h24)),
+        Moment::At(w) => format!(
+            "{} {}",
+            view::day_text(w.date),
+            view::hm(w.h, w.m, a.shared.h24)
+        ),
     }
 }
 
@@ -768,10 +1088,22 @@ pub fn open_event_card(app: &Shared, id: &str, x: f32, y: f32) {
     let Some(o) = occurrence(app, id) else { return };
     let (cal_name, accent, people, locked, note) = {
         let a = app.borrow();
-        let Ok((it, _)) = a.store.resolve(id) else { return };
-        let name = a.store.cal(&it.cal).map(|c| c.name.clone()).unwrap_or_default();
+        let Ok((it, _)) = a.store.resolve(id) else {
+            return;
+        };
+        let name = a
+            .store
+            .cal(&it.cal)
+            .map(|c| c.name.clone())
+            .unwrap_or_default();
         // A file of several events (an exported calendar) is not written.
-        (name, view::accent(&a.ui, &view::cal_tint(&a, &it.cal)), it.event.attendees(), it.shared_file, it.event.note.clone())
+        (
+            name,
+            view::accent(&a.ui, &view::cal_tint(&a, &it.cal)),
+            it.event.attendees(),
+            it.shared_file,
+            it.event.note.clone(),
+        )
     };
     let (s, e) = shown(&o);
     let when = when_text(app, s, e);
@@ -838,9 +1170,13 @@ pub fn ev_act(app: &Shared, act: &str, x: f32, y: f32) {
 pub fn open_event_card_centred(app: &Shared, id: &str) -> bool {
     let size = {
         let a = app.borrow();
-        a.ui.window().size().to_logical(a.ui.window().scale_factor())
+        a.ui.window()
+            .size()
+            .to_logical(a.ui.window().scale_factor())
     };
-    let Some(o) = occurrence(app, id) else { return false };
+    let Some(o) = occurrence(app, id) else {
+        return false;
+    };
     crate::set_cursor(app, shown(&o).0.date());
     // The occurrence's own id: its trash asks "only this one or all" (agy #22).
     open_event_card(app, &o.id(), size.width / 2.0 - 160.0, size.height / 3.0);

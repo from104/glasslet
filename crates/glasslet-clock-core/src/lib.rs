@@ -28,7 +28,12 @@ pub mod cmd {
     pub fn reload() -> String {
         json!({"v": 1, "cmd": "reload"}).to_string()
     }
-    pub fn timer_start(dur_ms: i64, label: &str, repeat: bool, link: Option<(&str, &str)>) -> String {
+    pub fn timer_start(
+        dur_ms: i64,
+        label: &str,
+        repeat: bool,
+        link: Option<(&str, &str)>,
+    ) -> String {
         let mut v = json!({"v": 1, "cmd": "timer.start", "dur_ms": dur_ms, "label": label, "repeat": repeat});
         if let Some((app, id)) = link {
             v["link"] = json!({"app": app, "id": id});

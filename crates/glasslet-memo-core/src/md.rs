@@ -23,7 +23,11 @@ pub enum Kind {
     Rule,
     /// A row of a GFM table: its cells (inline md), whether it is the
     /// header, and each column's alignment.
-    TableRow { cells: Vec<String>, header: bool, align: Vec<Align> },
+    TableRow {
+        cells: Vec<String>,
+        header: bool,
+        align: Vec<Align>,
+    },
     /// The `|---|:--:|` line under a table's header.
     TableSep,
 }
@@ -41,7 +45,11 @@ pub enum Align {
 pub fn table_cells(line: &str) -> Vec<String> {
     let t = line.trim();
     let t = t.strip_prefix('|').unwrap_or(t);
-    let t = if t.ends_with('|') && !t.ends_with("\\|") { &t[..t.len() - 1] } else { t };
+    let t = if t.ends_with('|') && !t.ends_with("\\|") {
+        &t[..t.len() - 1]
+    } else {
+        t
+    };
     let mut cells = Vec::new();
     let mut cur = String::new();
     let mut code = false;
@@ -65,7 +73,9 @@ pub fn table_cells(line: &str) -> Vec<String> {
 /// A separator line: every cell is dashes with optional colons; Some with
 /// the alignments.
 fn table_sep(line: &str) -> Option<Vec<Align>> {
-    if !line.contains('-') || !line.contains('|') && line.trim().chars().filter(|c| *c == '-').count() < 3 {
+    if !line.contains('-')
+        || !line.contains('|') && line.trim().chars().filter(|c| *c == '-').count() < 3
+    {
         return None;
     }
     let cells = table_cells(line);
@@ -111,7 +121,10 @@ fn indent_of(line: &str) -> (u8, &str) {
 
 fn is_rule(s: &str) -> bool {
     let t: String = s.chars().filter(|c| !c.is_whitespace()).collect();
-    t.len() >= 3 && (t.chars().all(|c| c == '-') || t.chars().all(|c| c == '*') || t.chars().all(|c| c == '_'))
+    t.len() >= 3
+        && (t.chars().all(|c| c == '-')
+            || t.chars().all(|c| c == '*')
+            || t.chars().all(|c| c == '_'))
 }
 
 /// `- `, `* `, `+ ` and the rest after it.
@@ -121,7 +134,11 @@ fn bullet(s: &str) -> Option<&str> {
             return Some(r);
         }
     }
-    if matches!(s, "-" | "*" | "+") { Some("") } else { None }
+    if matches!(s, "-" | "*" | "+") {
+        Some("")
+    } else {
+        None
+    }
 }
 
 /// `1. ` / `1) ` → ("1.", rest).
@@ -151,7 +168,8 @@ fn task(s: &str) -> Option<(bool, &str)> {
         _ => return None,
     };
     let rest = &s[3..];
-    (rest.is_empty() || rest.starts_with(' ')).then(|| (checked, rest.strip_prefix(' ').unwrap_or(rest)))
+    (rest.is_empty() || rest.starts_with(' '))
+        .then(|| (checked, rest.strip_prefix(' ').unwrap_or(rest)))
 }
 
 /// The blocks of a memo, one per source line.
@@ -166,7 +184,12 @@ pub fn blocks(src: &str) -> Vec<Block> {
     for (n, raw) in src.lines().enumerate() {
         let raw = raw.strip_suffix('\r').unwrap_or(raw);
         let (indent, s) = indent_of(raw);
-        let b = |kind, text: &str| Block { kind, indent, line: n, text: text.to_string() };
+        let b = |kind, text: &str| Block {
+            kind,
+            indent,
+            line: n,
+            text: text.to_string(),
+        };
         let mark = s.chars().next().filter(|c| *c == '`' || *c == '~');
         let run = mark.map_or(0, |m| s.chars().take_while(|c| *c == m).count());
         match (fence, mark) {
@@ -183,27 +206,55 @@ pub fn blocks(src: &str) -> Vec<Block> {
             _ => {}
         }
         if fence.is_some() {
-            out.push(Block { kind: Kind::Code, indent: 0, line: n, text: raw.to_string() });
+            out.push(Block {
+                kind: Kind::Code,
+                indent: 0,
+                line: n,
+                text: raw.to_string(),
+            });
             continue;
         }
         // GFM tables: a header line with pipes, then a separator, then
         // rows with pipes.
         if let Some(align) = &table {
-            if matches!(out.last(), Some(Block { kind: Kind::TableRow { header: true, .. }, .. })) && table_sep(s).is_some() {
+            if matches!(
+                out.last(),
+                Some(Block {
+                    kind: Kind::TableRow { header: true, .. },
+                    ..
+                })
+            ) && table_sep(s).is_some()
+            {
                 out.push(b(Kind::TableSep, s));
                 continue;
             }
             if s.contains('|') {
                 let align = align.clone();
-                out.push(b(Kind::TableRow { cells: table_cells(s), header: false, align }, s));
+                out.push(b(
+                    Kind::TableRow {
+                        cells: table_cells(s),
+                        header: false,
+                        align,
+                    },
+                    s,
+                ));
                 continue;
             }
             table = None;
         } else if s.contains('|')
-            && let Some(align) = lines.get(n + 1).and_then(|next| table_sep(next.strip_suffix('\r').unwrap_or(next)))
+            && let Some(align) = lines
+                .get(n + 1)
+                .and_then(|next| table_sep(next.strip_suffix('\r').unwrap_or(next)))
             && align.len() == table_cells(s).len()
         {
-            out.push(b(Kind::TableRow { cells: table_cells(s), header: true, align: align.clone() }, s));
+            out.push(b(
+                Kind::TableRow {
+                    cells: table_cells(s),
+                    header: true,
+                    align: align.clone(),
+                },
+                s,
+            ));
             table = Some(align);
             continue;
         }
@@ -212,7 +263,8 @@ pub fn blocks(src: &str) -> Vec<Block> {
         }
         if s.is_empty() {
             out.push(b(Kind::Blank, ""));
-        } else if let Some(level) = Some(s.bytes().take_while(|&c| c == b'#').count()).filter(|l| (1..=6).contains(l))
+        } else if let Some(level) =
+            Some(s.bytes().take_while(|&c| c == b'#').count()).filter(|l| (1..=6).contains(l))
             && (s.len() == level || s[level..].starts_with(' '))
         {
             out.push(b(Kind::Heading(level as u8), s[level..].trim()));
@@ -244,7 +296,9 @@ pub fn toggle_task(src: &str, line: usize) -> Option<String> {
     let this = src[start..].split('\n').next()?;
     let (_, s) = indent_of(this);
     let lead = this.len() - s.len();
-    let after_mark = bullet(s).map(|r| s.len() - r.len()).or_else(|| number(s).map(|(_, r)| s.len() - r.len()))?;
+    let after_mark = bullet(s)
+        .map(|r| s.len() - r.len())
+        .or_else(|| number(s).map(|(_, r)| s.len() - r.len()))?;
     let rest = &s[after_mark..];
     let (checked, _) = task(rest)?;
     let at = start + lead + after_mark + 1;
@@ -287,9 +341,16 @@ fn tag_at(text: &str, i: usize, prev: char) -> Option<usize> {
         return None;
     }
     let rest = &text[i + 1..];
-    let len = rest.find(|ch: char| !(ch.is_alphanumeric() || ch == '_' || ch == '-' || ch == '/')).unwrap_or(rest.len());
+    let len = rest
+        .find(|ch: char| !(ch.is_alphanumeric() || ch == '_' || ch == '-' || ch == '/'))
+        .unwrap_or(rest.len());
     let tag = &rest[..len];
-    (len > 0 && tag.chars().next().is_some_and(char::is_alphanumeric) && tag.chars().any(|c| !c.is_ascii_digit() && c.is_alphanumeric())).then_some(i + 1 + len)
+    (len > 0
+        && tag.chars().next().is_some_and(char::is_alphanumeric)
+        && tag
+            .chars()
+            .any(|c| !c.is_ascii_digit() && c.is_alphanumeric()))
+    .then_some(i + 1 + len)
 }
 
 /// Inline md a StyledText can take: HTML signs shown as written (MEMO-DESIGN
@@ -315,7 +376,9 @@ pub fn inline_with_tags(text: &str, color: &str) -> String {
                 dest -= 1;
             }
         }
-        if !code && dest == 0 && c == '#'
+        if !code
+            && dest == 0
+            && c == '#'
             && let Some(end) = tag_at(text, i, prev)
         {
             out.push_str(&format!("<font color=\"{color}\">{}</font>", &text[i..end]));
@@ -347,7 +410,9 @@ pub fn first_link(text: &str) -> String {
     for scheme in ["https://", "http://", "mailto:"] {
         if let Some(at) = text.find(scheme) {
             let rest = &text[at..];
-            let end = rest.find(|c: char| c.is_whitespace() || c == '>' || c == ')').unwrap_or(rest.len());
+            let end = rest
+                .find(|c: char| c.is_whitespace() || c == '>' || c == ')')
+                .unwrap_or(rest.len());
             return rest[..end].to_string();
         }
     }
@@ -374,7 +439,9 @@ pub fn tags(text: &str) -> Vec<String> {
 /// `\r` before it dropped. A text ending in a newline has an empty last
 /// line, so there is always a line to type a new one into.
 pub fn source_lines(src: &str) -> Vec<&str> {
-    src.split('\n').map(|l| l.strip_suffix('\r').unwrap_or(l)).collect()
+    src.split('\n')
+        .map(|l| l.strip_suffix('\r').unwrap_or(l))
+        .collect()
 }
 
 /// Where an offset in a rendered line's words (its text without md signs,
@@ -391,7 +458,11 @@ pub fn source_offset_of(src: &str, words: &str, raw: &str, off: i64) -> usize {
     if off >= raw.len() {
         return src.len();
     }
-    let base = if src.ends_with(words) { src.len() - words.len() } else { 0 };
+    let base = if src.ends_with(words) {
+        src.len() - words.len()
+    } else {
+        0
+    };
     let words = &src[base..];
     let mut j = 0;
     let mut off = off;
@@ -450,22 +521,40 @@ fn clamp_char(s: &str, mut i: usize) -> usize {
 /// Put `mark` on both sides of the selection (`**` bold, `*` italic, `` ` ``
 /// code, `~~` strike), or take it away when it is already there.
 pub fn wrap(src: &str, anchor: usize, cursor: usize, mark: &str) -> Edit {
-    let (a, b) = (clamp_char(src, anchor.min(cursor)), clamp_char(src, anchor.max(cursor)));
+    let (a, b) = (
+        clamp_char(src, anchor.min(cursor)),
+        clamp_char(src, anchor.max(cursor)),
+    );
     let m = mark.len();
     if a >= m && src[..a].ends_with(mark) && src[b..].starts_with(mark) {
         let text = format!("{}{}{}", &src[..a - m], &src[a..b], &src[b + m..]);
-        return Edit { text, anchor: a - m, cursor: b - m };
+        return Edit {
+            text,
+            anchor: a - m,
+            cursor: b - m,
+        };
     }
     let text = format!("{}{mark}{}{mark}{}", &src[..a], &src[a..b], &src[b..]);
-    Edit { text, anchor: a + m, cursor: b + m }
+    Edit {
+        text,
+        anchor: a + m,
+        cursor: b + m,
+    }
 }
 
 /// `[selection](url)`, with the url part selected for typing.
 pub fn link(src: &str, anchor: usize, cursor: usize) -> Edit {
-    let (a, b) = (clamp_char(src, anchor.min(cursor)), clamp_char(src, anchor.max(cursor)));
+    let (a, b) = (
+        clamp_char(src, anchor.min(cursor)),
+        clamp_char(src, anchor.max(cursor)),
+    );
     let text = format!("{}[{}](https://){}", &src[..a], &src[a..b], &src[b..]);
     let start = b + 3;
-    Edit { text, anchor: start, cursor: start + "https://".len() }
+    Edit {
+        text,
+        anchor: start,
+        cursor: start + "https://".len(),
+    }
 }
 
 /// Enter at the end of a table line (`| a | b |`): the next row, empty,
@@ -481,7 +570,10 @@ fn table_next_row(line: &str, last_row: bool) -> Option<(String, usize)> {
         return Some((String::new(), 0));
     }
     let lead = &line[..line.len() - line.trim_start().len()];
-    Some((format!("{lead}|{}", "  |".repeat(cells.len().max(1))), lead.len() + 2))
+    Some((
+        format!("{lead}|{}", "  |".repeat(cells.len().max(1))),
+        lead.len() + 2,
+    ))
 }
 
 /// An empty table of three columns (a header, its line, two rows) after
@@ -492,16 +584,33 @@ pub fn insert_table(src: &str, cursor: usize) -> Edit {
     let (start, end) = line_span(src, c, c);
     let nl = if src.contains("\r\n") { "\r\n" } else { "\n" };
     let table = ["|  |  |  |", "|---|---|---|", "|  |  |  |", "|  |  |  |"].join(nl);
-    let blank_above = start == 0 || src[..start - 1].trim_end_matches('\r').rsplit('\n').next().is_none_or(|l| l.trim().is_empty());
+    let blank_above = start == 0
+        || src[..start - 1]
+            .trim_end_matches('\r')
+            .rsplit('\n')
+            .next()
+            .is_none_or(|l| l.trim().is_empty());
     // An empty line: the table takes it. Else it goes after the line.
     let (from, to, before) = if src[start..end].trim().is_empty() {
-        (start, end, if blank_above { String::new() } else { nl.to_string() })
+        (
+            start,
+            end,
+            if blank_above {
+                String::new()
+            } else {
+                nl.to_string()
+            },
+        )
     } else {
         (end, end, format!("{nl}{nl}"))
     };
     let text = format!("{}{before}{table}{}", &src[..from], &src[to..]);
     let at = from + before.len() + 2;
-    Edit { text, anchor: at, cursor: at }
+    Edit {
+        text,
+        anchor: at,
+        cursor: at,
+    }
 }
 
 /// The byte range of the whole lines the selection touches.
@@ -514,7 +623,10 @@ fn line_span(src: &str, a: usize, b: usize) -> (usize, usize) {
 /// Make the selected lines checkbox items, or plain again when they all
 /// are already.
 pub fn toggle_checkbox(src: &str, anchor: usize, cursor: usize) -> Edit {
-    let (a, b) = (clamp_char(src, anchor.min(cursor)), clamp_char(src, anchor.max(cursor)));
+    let (a, b) = (
+        clamp_char(src, anchor.min(cursor)),
+        clamp_char(src, anchor.max(cursor)),
+    );
     let (start, end) = line_span(src, a, b);
     let lines: Vec<&str> = src[start..end].split('\n').collect();
     let all = lines.iter().all(|l| {
@@ -530,7 +642,11 @@ pub fn toggle_checkbox(src: &str, anchor: usize, cursor: usize) -> Edit {
                 let rest = bullet(s).and_then(task).map_or(s, |(_, r)| r);
                 format!("{lead}{rest}")
             } else if let Some(rest) = bullet(s) {
-                if task(rest).is_some() { l.to_string() } else { format!("{lead}- [ ] {rest}") }
+                if task(rest).is_some() {
+                    l.to_string()
+                } else {
+                    format!("{lead}- [ ] {rest}")
+                }
             } else if let Some((_, rest)) = number(s) {
                 format!("{lead}- [ ] {rest}")
             } else {
@@ -541,7 +657,11 @@ pub fn toggle_checkbox(src: &str, anchor: usize, cursor: usize) -> Edit {
     let body = changed.join("\n");
     let text = format!("{}{}{}", &src[..start], body, &src[end..]);
     let cur = start + body.len();
-    Edit { text, anchor: if a == b { cur } else { start }, cursor: cur }
+    Edit {
+        text,
+        anchor: if a == b { cur } else { start },
+        cursor: cur,
+    }
 }
 
 /// Make the cursor's line a heading of `level` (1–3), or plain text when
@@ -551,11 +671,23 @@ pub fn heading(src: &str, cursor: usize, level: u8) -> Edit {
     let (start, end) = line_span(src, c, c);
     let line = &src[start..end];
     let hashes = line.bytes().take_while(|&b| b == b'#').count();
-    let rest = if (1..=6).contains(&hashes) && line[hashes..].starts_with(' ') { &line[hashes + 1..] } else { line };
-    let new = if hashes == level as usize { rest.to_string() } else { format!("{} {rest}", "#".repeat(level as usize)) };
+    let rest = if (1..=6).contains(&hashes) && line[hashes..].starts_with(' ') {
+        &line[hashes + 1..]
+    } else {
+        line
+    };
+    let new = if hashes == level as usize {
+        rest.to_string()
+    } else {
+        format!("{} {rest}", "#".repeat(level as usize))
+    };
     let text = format!("{}{}{}", &src[..start], new, &src[end..]);
     let cur = start + new.len();
-    Edit { text, anchor: cur, cursor: cur }
+    Edit {
+        text,
+        anchor: cur,
+        cursor: cur,
+    }
 }
 
 /// Enter pressed with the cursor at `cursor` and no selection: continue a
@@ -566,24 +698,41 @@ pub fn enter(src: &str, cursor: usize) -> Option<Edit> {
     if c != end {
         return None;
     }
-    let last_row = !src[end..].trim_start_matches(['\r', '\n']).starts_with('|') || !src[end..].starts_with(['\r', '\n']);
+    let last_row = !src[end..].trim_start_matches(['\r', '\n']).starts_with('|')
+        || !src[end..].starts_with(['\r', '\n']);
     if let Some((next, at)) = table_next_row(&src[start..end], last_row) {
         if next.is_empty() {
             let text = format!("{}{}", &src[..start], &src[end..]);
-            return Some(Edit { text, anchor: start, cursor: start });
+            return Some(Edit {
+                text,
+                anchor: start,
+                cursor: start,
+            });
         }
         let text = format!("{}\n{next}{}", &src[..c], &src[c..]);
         let cur = c + 1 + at;
-        return Some(Edit { text, anchor: cur, cursor: cur });
+        return Some(Edit {
+            text,
+            anchor: cur,
+            cursor: cur,
+        });
     }
     let next = continue_list(&src[start..end])?;
     if next.is_empty() {
         let text = format!("{}{}", &src[..start], &src[end..]);
-        return Some(Edit { text, anchor: start, cursor: start });
+        return Some(Edit {
+            text,
+            anchor: start,
+            cursor: start,
+        });
     }
     let text = format!("{}\n{next}{}", &src[..c], &src[c..]);
     let cur = c + 1 + next.len();
-    Some(Edit { text, anchor: cur, cursor: cur })
+    Some(Edit {
+        text,
+        anchor: cur,
+        cursor: cur,
+    })
 }
 
 /// A memo's text as one line of plain words, for the list's previews:
@@ -599,7 +748,11 @@ pub fn plain(src: &str) -> String {
             _ => String::new(),
         };
         let text = if let Kind::TableRow { cells, .. } = &b.kind {
-            cells.iter().map(|c| plain_inline(c)).collect::<Vec<_>>().join(" · ")
+            cells
+                .iter()
+                .map(|c| plain_inline(c))
+                .collect::<Vec<_>>()
+                .join(" · ")
         } else if matches!(b.kind, Kind::Code) {
             b.text.clone()
         } else {
@@ -615,7 +768,11 @@ pub fn plain(src: &str) -> String {
 /// Inline md without its signs: `**`, `~~`, `` ` ``, paired `*`/`_`, and
 /// `[words](url)` → words.
 fn plain_inline(s: &str) -> String {
-    let mut t = s.replace("**", "").replace("__", "").replace("~~", "").replace('`', "");
+    let mut t = s
+        .replace("**", "")
+        .replace("__", "")
+        .replace("~~", "")
+        .replace('`', "");
     if t.matches('*').count().is_multiple_of(2) {
         t = t.replace('*', "");
     }
@@ -646,22 +803,43 @@ mod tests {
         assert_eq!(e.text, "| a | b |\n|---|---|\n| 1 | 2 |\n|  |  |");
         assert_eq!(e.cursor, 32);
         // After the separator too, and an empty row ends the table.
-        assert_eq!(enter("| a |\n|---|", 11).unwrap().text, "| a |\n|---|\n|  |");
-        assert_eq!(enter("| a |\n|---|\n|  |", 16).unwrap().text, "| a |\n|---|\n");
+        assert_eq!(
+            enter("| a |\n|---|", 11).unwrap().text,
+            "| a |\n|---|\n|  |"
+        );
+        assert_eq!(
+            enter("| a |\n|---|\n|  |", 16).unwrap().text,
+            "| a |\n|---|\n"
+        );
         // An empty row with rows below: one more row.
-        assert_eq!(enter("| a |\n|---|\n|  |\n|  |", 16).unwrap().text, "| a |\n|---|\n|  |\n|  |\n|  |");
+        assert_eq!(
+            enter("| a |\n|---|\n|  |\n|  |", 16).unwrap().text,
+            "| a |\n|---|\n|  |\n|  |\n|  |"
+        );
         let e = insert_table("words", 2);
-        assert_eq!(e.text, "words\n\n|  |  |  |\n|---|---|---|\n|  |  |  |\n|  |  |  |");
+        assert_eq!(
+            e.text,
+            "words\n\n|  |  |  |\n|---|---|---|\n|  |  |  |\n|  |  |  |"
+        );
         assert_eq!(&e.text[e.cursor - 2..e.cursor + 1], "|  ");
         let e = insert_table("a\n\nb", 2);
-        assert_eq!(e.text, "a\n\n|  |  |  |\n|---|---|---|\n|  |  |  |\n|  |  |  |\nb");
+        assert_eq!(
+            e.text,
+            "a\n\n|  |  |  |\n|---|---|---|\n|  |  |  |\n|  |  |  |\nb"
+        );
         assert_eq!(e.cursor, 5);
         let e = insert_table("\n\nb", 1);
-        assert_eq!(e.text, "\n|  |  |  |\n|---|---|---|\n|  |  |  |\n|  |  |  |\nb");
+        assert_eq!(
+            e.text,
+            "\n|  |  |  |\n|---|---|---|\n|  |  |  |\n|  |  |  |\nb"
+        );
         assert_eq!(e.cursor, 3);
         // An empty last line right under words: a blank line first.
         let e = insert_table("a\n", 2);
-        assert_eq!(e.text, "a\n\n|  |  |  |\n|---|---|---|\n|  |  |  |\n|  |  |  |");
+        assert_eq!(
+            e.text,
+            "a\n\n|  |  |  |\n|---|---|---|\n|  |  |  |\n|  |  |  |"
+        );
         assert_eq!(e.cursor, 5);
         assert_eq!(insert_table("", 0).cursor, 2);
     }
@@ -678,7 +856,10 @@ mod tests {
         assert_eq!(source_offset_of(src, words, raw, 3), 7); // after "b"
         assert_eq!(source_offset_of(src, words, raw, 8), src.len());
         // Escapes and Korean.
-        assert_eq!(source_offset_of("가 \\*나", "가 \\*나", "가 *나", 5), "가 \\*".len());
+        assert_eq!(
+            source_offset_of("가 \\*나", "가 \\*나", "가 *나", 5),
+            "가 \\*".len()
+        );
         // Words that are not the line's end: offsets from its start.
         assert_eq!(source_offset_of("abc", "zz", "abc", 1), 1);
         // A selection inside a letter's bytes rounds down.
@@ -699,15 +880,23 @@ mod tests {
 
     #[test]
     fn plain_previews() {
-        assert_eq!(plain("- [ ] 우유\n- [x] 빵\n\n**plan** and [docs](http://x)"), "☐ 우유  ☑ 빵  plan and docs");
+        assert_eq!(
+            plain("- [ ] 우유\n- [x] 빵\n\n**plan** and [docs](http://x)"),
+            "☐ 우유  ☑ 빵  plan and docs"
+        );
         assert_eq!(plain("1. a*b\n> *q*"), "1. a*b  q");
         assert_eq!(plain("| a | b |\n|---|---|"), "a · b");
     }
 
     #[test]
     fn kinds() {
-        let b = blocks("# 제목\n- 사과\n  - [x] 배\n1. 하나\n> 인용\n---\n```\n# 코드\n```\n\n#태그 글");
-        let k: Vec<_> = b.iter().map(|b| (b.kind.clone(), b.indent, b.text.as_str())).collect();
+        let b = blocks(
+            "# 제목\n- 사과\n  - [x] 배\n1. 하나\n> 인용\n---\n```\n# 코드\n```\n\n#태그 글",
+        );
+        let k: Vec<_> = b
+            .iter()
+            .map(|b| (b.kind.clone(), b.indent, b.text.as_str()))
+            .collect();
         assert_eq!(
             k,
             vec![
@@ -728,8 +917,14 @@ mod tests {
 
     #[test]
     fn links() {
-        assert_eq!(first_link("see [doc](https://a.b/#c) and x"), "https://a.b/#c");
-        assert_eq!(first_link("go https://x.kr/a?b=1 now"), "https://x.kr/a?b=1");
+        assert_eq!(
+            first_link("see [doc](https://a.b/#c) and x"),
+            "https://a.b/#c"
+        );
+        assert_eq!(
+            first_link("go https://x.kr/a?b=1 now"),
+            "https://x.kr/a?b=1"
+        );
         assert_eq!(first_link("plain"), "");
     }
 
@@ -737,7 +932,10 @@ mod tests {
     fn line_editing() {
         assert_eq!(source_lines("a\r\nb\n"), vec!["a", "b", ""]);
         assert_eq!(replace_lines("a\nb\nc", 1, 1, &["B"]), "a\nB\nc");
-        assert_eq!(replace_lines("a\r\nb", 1, 1, &["b1", "b2"]), "a\r\nb1\r\nb2");
+        assert_eq!(
+            replace_lines("a\r\nb", 1, 1, &["b1", "b2"]),
+            "a\r\nb1\r\nb2"
+        );
         assert_eq!(replace_lines("a\nb", 0, 2, &["ab"]), "ab");
         assert_eq!(replace_lines("a", 1, 0, &["new"]), "a\nnew");
         // Every byte not on the line stays.
@@ -751,7 +949,11 @@ mod tests {
         let b = blocks(src);
         assert_eq!(b[0].kind, Kind::Text);
         match &b[1].kind {
-            Kind::TableRow { cells, header, align } => {
+            Kind::TableRow {
+                cells,
+                header,
+                align,
+            } => {
                 assert_eq!(cells, &vec!["이름".to_string(), "값".to_string()]);
                 assert!(*header);
                 assert_eq!(align, &vec![Align::Left, Align::Right]);
@@ -759,18 +961,38 @@ mod tests {
             k => panic!("{k:?}"),
         }
         assert_eq!(b[2].kind, Kind::TableSep);
-        assert!(matches!(&b[3].kind, Kind::TableRow { header: false, cells, .. } if cells[1] == "**1**"));
-        assert!(matches!(&b[4].kind, Kind::TableRow { cells, .. } if cells == &vec!["`x|y`".to_string(), "2 \\| 3".to_string()]));
+        assert!(
+            matches!(&b[3].kind, Kind::TableRow { header: false, cells, .. } if cells[1] == "**1**")
+        );
+        assert!(
+            matches!(&b[4].kind, Kind::TableRow { cells, .. } if cells == &vec!["`x|y`".to_string(), "2 \\| 3".to_string()])
+        );
         assert_eq!(b[5].kind, Kind::Text);
         // A lone line with a pipe is not a table.
         assert_eq!(blocks("a | b\nc")[0].kind, Kind::Text);
-        assert_eq!(b.iter().map(|x| x.line).collect::<Vec<_>>(), vec![0, 1, 2, 3, 4, 5]);
+        assert_eq!(
+            b.iter().map(|x| x.line).collect::<Vec<_>>(),
+            vec![0, 1, 2, 3, 4, 5]
+        );
     }
 
     #[test]
     fn fences_close_only_on_their_own_kind() {
-        let k: Vec<Kind> = blocks("```\n~~~\nx\n````\n```\ny").into_iter().map(|b| b.kind).collect();
-        assert_eq!(k, vec![Kind::Fence, Kind::Code, Kind::Code, Kind::Fence, Kind::Fence, Kind::Code]);
+        let k: Vec<Kind> = blocks("```\n~~~\nx\n````\n```\ny")
+            .into_iter()
+            .map(|b| b.kind)
+            .collect();
+        assert_eq!(
+            k,
+            vec![
+                Kind::Fence,
+                Kind::Code,
+                Kind::Code,
+                Kind::Fence,
+                Kind::Fence,
+                Kind::Code
+            ]
+        );
     }
 
     #[test]
@@ -819,11 +1041,23 @@ mod tests {
 
     #[test]
     fn tags_found_and_coloured() {
-        assert_eq!(tags("회의 #업무 와 #to-do, 이슈#1 #2026"), vec!["업무", "to-do"]);
-        assert_eq!(inline_with_tags("a #b `#c`", "#fff"), "a <font color=\"#fff\">#b</font> `#c`");
+        assert_eq!(
+            tags("회의 #업무 와 #to-do, 이슈#1 #2026"),
+            vec!["업무", "to-do"]
+        );
+        assert_eq!(
+            inline_with_tags("a #b `#c`", "#fff"),
+            "a <font color=\"#fff\">#b</font> `#c`"
+        );
         // Links keep their anchors; numbers and mid-word # are not tags.
-        assert_eq!(inline_with_tags("[문서](https://x.com/#sec) #2026 a#b", "#fff"), "[문서](https://x.com/#sec) #2026 a#b");
-        assert_eq!(inline_with_tags("<b>x</b> `<i>`", "#fff"), "&lt;b&gt;x&lt;/b&gt; `<i>`");
+        assert_eq!(
+            inline_with_tags("[문서](https://x.com/#sec) #2026 a#b", "#fff"),
+            "[문서](https://x.com/#sec) #2026 a#b"
+        );
+        assert_eq!(
+            inline_with_tags("<b>x</b> `<i>`", "#fff"),
+            "&lt;b&gt;x&lt;/b&gt; `<i>`"
+        );
         assert_eq!(tags("#a/b c#d #3"), vec!["a/b"]);
     }
 }

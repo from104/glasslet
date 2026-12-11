@@ -44,7 +44,10 @@ impl Category {
 
     /// QCalc's defaults: the first unit, then the second.
     pub fn default_units(&self) -> (&'static str, &'static str) {
-        (self.units[0].id, self.units.get(1).unwrap_or(&self.units[0]).id)
+        (
+            self.units[0].id,
+            self.units.get(1).unwrap_or(&self.units[0]).id,
+        )
     }
 }
 
@@ -76,9 +79,17 @@ impl Unit {
 
 /// Convert `x` between two units of a category. The caller rounds to 64
 /// digits like any other result.
-pub fn convert(category: &str, from: &str, to: &str, x: &BigDecimal) -> Result<BigDecimal, CalcError> {
+pub fn convert(
+    category: &str,
+    from: &str,
+    to: &str,
+    x: &BigDecimal,
+) -> Result<BigDecimal, CalcError> {
     let c = self::category(category).ok_or(CalcError::Undefined)?;
-    let (f, t) = (c.unit(from).ok_or(CalcError::Undefined)?, c.unit(to).ok_or(CalcError::Undefined)?);
+    let (f, t) = (
+        c.unit(from).ok_or(CalcError::Undefined)?,
+        c.unit(to).ok_or(CalcError::Undefined)?,
+    );
     if from == to {
         return Ok(x.clone());
     }
@@ -89,8 +100,15 @@ pub fn convert(category: &str, from: &str, to: &str, x: &BigDecimal) -> Result<B
 pub enum LookupError {
     UnknownCategory(String),
     UnknownUnit(String),
-    IncompatibleUnits { from: String, to: String },
-    AmbiguousCategory { from: String, to: String, categories: Vec<&'static str> },
+    IncompatibleUnits {
+        from: String,
+        to: String,
+    },
+    AmbiguousCategory {
+        from: String,
+        to: String,
+        categories: Vec<&'static str>,
+    },
 }
 
 impl std::fmt::Display for LookupError {
@@ -101,7 +119,11 @@ impl std::fmt::Display for LookupError {
             LookupError::IncompatibleUnits { from, to } => {
                 write!(f, "No unit category contains both '{from}' and '{to}'")
             }
-            LookupError::AmbiguousCategory { from, to, categories } => {
+            LookupError::AmbiguousCategory {
+                from,
+                to,
+                categories,
+            } => {
                 write!(
                     f,
                     "Ambiguous units '{from}' -> '{to}' (matches categories: {}; pass --category)",
@@ -154,7 +176,8 @@ fn find_unit_exact(c: &'static Category, query: &str) -> Option<&'static Unit> {
 }
 
 fn find_unit_alias(c: &'static Category, query: &str) -> Option<&'static Unit> {
-    c.unit(query).or_else(|| ascii_alias(query).and_then(|a| c.unit(a)))
+    c.unit(query)
+        .or_else(|| ascii_alias(query).and_then(|a| c.unit(a)))
 }
 
 fn find_unit_ci(c: &'static Category, query: &str) -> Option<&'static Unit> {
@@ -195,7 +218,11 @@ pub fn resolve_pair(
     }
 
     type Matcher = fn(&'static Category, &str) -> Option<&'static Unit>;
-    for matcher in [find_unit_exact as Matcher, find_unit_alias as Matcher, find_unit_ci as Matcher] {
+    for matcher in [
+        find_unit_exact as Matcher,
+        find_unit_alias as Matcher,
+        find_unit_ci as Matcher,
+    ] {
         let hits: Vec<(&'static Category, &'static Unit, &'static Unit)> = CATEGORIES
             .iter()
             .filter_map(|c| Some((c, matcher(c, from)?, matcher(c, to)?)))
@@ -220,7 +247,10 @@ pub fn resolve_pair(
     if !known(to) {
         return Err(LookupError::UnknownUnit(to.into()));
     }
-    Err(LookupError::IncompatibleUnits { from: from.into(), to: to.into() })
+    Err(LookupError::IncompatibleUnits {
+        from: from.into(),
+        to: to.into(),
+    })
 }
 
 #[cfg(test)]
@@ -229,7 +259,11 @@ mod tests {
 
     fn conv(c: &str, from: &str, to: &str, x: &str) -> String {
         let r = convert(c, from, to, &lit(x)).unwrap();
-        crate::format::NumberFormat { use_grouping: false, ..Default::default() }.number(&r.to_string())
+        crate::format::NumberFormat {
+            use_grouping: false,
+            ..Default::default()
+        }
+        .number(&r.to_string())
     }
 
     #[test]
@@ -243,7 +277,12 @@ mod tests {
         assert!(category("invalid").is_none());
         for c in CATEGORIES {
             for (i, u) in c.units.iter().enumerate() {
-                assert!(c.units[i + 1..].iter().all(|v| v.id != u.id), "{} {}", c.id, u.id);
+                assert!(
+                    c.units[i + 1..].iter().all(|v| v.id != u.id),
+                    "{} {}",
+                    c.id,
+                    u.id
+                );
                 if let Scale::Linear(f) = u.scale {
                     assert!(!lit(f).is_zero(), "{} {}", c.id, u.id);
                 }
@@ -290,9 +329,18 @@ mod tests {
         assert_eq!(resolve_pair(None, "m", "s").unwrap().0.id, "time");
         assert_eq!(resolve_pair(None, "m", "km").unwrap().0.id, "length");
         // m -> m is ambiguous without --category, resolved with it.
-        assert!(matches!(resolve_pair(None, "m", "m"), Err(LookupError::AmbiguousCategory { .. })));
-        assert_eq!(resolve_pair(Some("length"), "m", "m").unwrap().0.id, "length");
+        assert!(matches!(
+            resolve_pair(None, "m", "m"),
+            Err(LookupError::AmbiguousCategory { .. })
+        ));
+        assert_eq!(
+            resolve_pair(Some("length"), "m", "m").unwrap().0.id,
+            "length"
+        );
         // Cross-category fails cleanly.
-        assert!(matches!(resolve_pair(None, "km", "kg"), Err(LookupError::IncompatibleUnits { .. })));
+        assert!(matches!(
+            resolve_pair(None, "km", "kg"),
+            Err(LookupError::IncompatibleUnits { .. })
+        ));
     }
 }

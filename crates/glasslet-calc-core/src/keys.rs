@@ -52,8 +52,20 @@ pub struct KeyDef {
     pub keys: &'static [&'static str],
 }
 
-const fn k(id: &'static str, label: &'static str, spoken: &'static str, kind: u8, keys: &'static [&'static str]) -> KeyDef {
-    KeyDef { id, label, spoken, kind, keys }
+const fn k(
+    id: &'static str,
+    label: &'static str,
+    spoken: &'static str,
+    kind: u8,
+    keys: &'static [&'static str],
+) -> KeyDef {
+    KeyDef {
+        id,
+        label,
+        spoken,
+        kind,
+        keys,
+    }
 }
 
 type Layout = [KeyDef; 24];
@@ -334,7 +346,12 @@ fn quick(id: &str) -> Option<(BinaryOp, i64)> {
 }
 
 /// Run one key id. `Ok(false)` means the id is unknown.
-pub fn press(calc: &mut Calculator, shift: &mut Shift, mode: Mode, id: &str) -> Result<bool, CalcError> {
+pub fn press(
+    calc: &mut Calculator,
+    shift: &mut Shift,
+    mode: Mode,
+    id: &str,
+) -> Result<bool, CalcError> {
     if matches!(id, "shift" | "lock") {
         shift.press();
         return Ok(true);
@@ -436,9 +453,21 @@ mod tests {
     fn shift_cycle() {
         let mut s = Shift::default();
         s.press();
-        assert_eq!(s, Shift { on: true, locked: false });
+        assert_eq!(
+            s,
+            Shift {
+                on: true,
+                locked: false
+            }
+        );
         s.press();
-        assert_eq!(s, Shift { on: true, locked: true });
+        assert_eq!(
+            s,
+            Shift {
+                on: true,
+                locked: true
+            }
+        );
         s.press();
         assert_eq!(s, Shift::default());
     }
@@ -464,7 +493,10 @@ mod tests {
     #[test]
     fn keyboard() {
         let off = Shift::default();
-        let on = Shift { on: true, locked: false };
+        let on = Shift {
+            on: true,
+            locked: false,
+        };
         let m = Mode::Standard;
         assert_eq!(key_id("7", false, off, m), Some("d7"));
         assert_eq!(key_id("\n", false, off, m), Some("eq"));
@@ -513,9 +545,18 @@ mod tests {
 
     #[test]
     fn every_layout_has_unique_ids_and_keys() {
-        for mode in [Mode::Standard, Mode::Unit, Mode::Currency, Mode::Radix, Mode::Formula] {
+        for mode in [
+            Mode::Standard,
+            Mode::Unit,
+            Mode::Currency,
+            Mode::Radix,
+            Mode::Formula,
+        ] {
             assert_eq!(layout(mode, false).len(), layout(mode, true).len());
-            let all: Vec<_> = layout(mode, false).iter().chain(layout(mode, true)).collect();
+            let all: Vec<_> = layout(mode, false)
+                .iter()
+                .chain(layout(mode, true))
+                .collect();
             for (i, a) in all.iter().enumerate() {
                 for b in &all[i + 1..] {
                     if a == b {
@@ -523,7 +564,12 @@ mod tests {
                     }
                     assert_ne!(a.id, b.id, "{mode:?}");
                     for t in a.keys {
-                        assert!(!b.keys.contains(t), "{mode:?} key {t:?} on {} and {}", a.id, b.id);
+                        assert!(
+                            !b.keys.contains(t),
+                            "{mode:?} key {t:?} on {} and {}",
+                            a.id,
+                            b.id
+                        );
                     }
                 }
             }

@@ -2,19 +2,30 @@
 //! help, the tray, and start at login.
 
 use crate::*;
-use slint::Model;
 use glasslet_clock_core::{fmt, i18n::tf};
+use slint::Model;
 
 fn entry(id: &str, label: &str, key: &str) -> MenuEntry {
-    MenuEntry { id: id.into(), label: t(label).into(), key: key.into(), ..Default::default() }
+    MenuEntry {
+        id: id.into(),
+        label: t(label).into(),
+        key: key.into(),
+        ..Default::default()
+    }
 }
 
 fn danger(id: &str, label: &str, key: &str) -> MenuEntry {
-    MenuEntry { danger: true, ..entry(id, label, key) }
+    MenuEntry {
+        danger: true,
+        ..entry(id, label, key)
+    }
 }
 
 fn sep() -> MenuEntry {
-    MenuEntry { separator: true, ..Default::default() }
+    MenuEntry {
+        separator: true,
+        ..Default::default()
+    }
 }
 
 pub fn popup(app: &Shared, kind: &str, id: &str, items: Vec<MenuEntry>, x: f32, y: f32) {
@@ -53,21 +64,39 @@ fn item_menu(app: &Shared, kind: &str, id: &str, x: f32, y: f32) {
                 v.push(entry("dup", "Duplicate", ""));
             }
             v.push(sep());
-            v.push(danger("delete", if n > 1 { "Delete these" } else { "Delete" }, "Delete"));
+            v.push(danger(
+                "delete",
+                if n > 1 { "Delete these" } else { "Delete" },
+                "Delete",
+            ));
             v
         }
         "other" => vec![entry("open", "Open in its app", "Enter")],
         "timer" => {
             let a = app.borrow();
-            let Some(tm) = a.state.timers.iter().find(|x| x.id == id) else { return };
+            let Some(tm) = a.state.timers.iter().find(|x| x.id == id) else {
+                return;
+            };
             let mut v = vec![
-                entry("toggle", if tm.running() { "Pause" } else { "Start" }, "Space"),
+                entry(
+                    "toggle",
+                    if tm.running() { "Pause" } else { "Start" },
+                    "Space",
+                ),
                 entry("reset", "Reset", "R"),
                 entry("add1", "One more minute", ""),
                 entry("add5", "Five more minutes", ""),
                 entry("edit", "Edit", "E"),
                 entry("rename", "Rename", ""),
-                entry("repeat", if tm.repeat { "Do not start again" } else { "Start again when it ends" }, ""),
+                entry(
+                    "repeat",
+                    if tm.repeat {
+                        "Do not start again"
+                    } else {
+                        "Start again when it ends"
+                    },
+                    "",
+                ),
             ];
             if !a.presets.contains(&tm.dur) {
                 v.push(entry("preset", "Keep as a preset", ""));
@@ -78,8 +107,19 @@ fn item_menu(app: &Shared, kind: &str, id: &str, x: f32, y: f32) {
         }
         "sw" => {
             let a = app.borrow();
-            let Some(w) = a.state.stopwatches.iter().find(|x| x.id == id) else { return };
-            let mut v = vec![entry("toggle", if w.running() { "Stop" } else { "Start" }, "Space"), entry("lap", "Lap", "L"), entry("reset", "Reset", "R"), entry("rename", "Rename", "")];
+            let Some(w) = a.state.stopwatches.iter().find(|x| x.id == id) else {
+                return;
+            };
+            let mut v = vec![
+                entry(
+                    "toggle",
+                    if w.running() { "Stop" } else { "Start" },
+                    "Space",
+                ),
+                entry("lap", "Lap", "L"),
+                entry("reset", "Reset", "R"),
+                entry("rename", "Rename", ""),
+            ];
             if !w.laps.is_empty() {
                 v.push(sep());
                 v.push(entry("copy", "Copy laps", "Ctrl+C"));
@@ -90,18 +130,53 @@ fn item_menu(app: &Shared, kind: &str, id: &str, x: f32, y: f32) {
             v.push(danger("delete", "Delete", "Delete"));
             v
         }
-        "world" => vec![entry("left", "Move left", ""), entry("right", "Move right", ""), sep(), danger("remove", "Remove", "")],
-        "preset" => vec![entry("start", "Start", ""), danger("remove", "Remove the preset", "")],
-        "trash" => vec![entry("restore", "Restore", ""), danger("purge", "Delete for good", "")],
+        "world" => vec![
+            entry("left", "Move left", ""),
+            entry("right", "Move right", ""),
+            sep(),
+            danger("remove", "Remove", ""),
+        ],
+        "preset" => vec![
+            entry("start", "Start", ""),
+            danger("remove", "Remove the preset", ""),
+        ],
+        "trash" => vec![
+            entry("restore", "Restore", ""),
+            danger("purge", "Delete for good", ""),
+        ],
         "face" => {
             let a = app.borrow();
             vec![
                 entry("city", "Add a world clock", ""),
                 sep(),
                 entry("numbers", "Numbers on the face", ""),
-                entry("sweep", if a.settings.sweep { "Ticking seconds hand" } else { "Sweeping seconds hand" }, ""),
-                entry("digital", if a.settings.digital { "Hide the digital time" } else { "Show the digital time" }, ""),
-                entry("lunar", if a.settings.show_lunar { "Hide the lunar date" } else { "Show the lunar date" }, ""),
+                entry(
+                    "sweep",
+                    if a.settings.sweep {
+                        "Ticking seconds hand"
+                    } else {
+                        "Sweeping seconds hand"
+                    },
+                    "",
+                ),
+                entry(
+                    "digital",
+                    if a.settings.digital {
+                        "Hide the digital time"
+                    } else {
+                        "Show the digital time"
+                    },
+                    "",
+                ),
+                entry(
+                    "lunar",
+                    if a.settings.show_lunar {
+                        "Hide the lunar date"
+                    } else {
+                        "Show the lunar date"
+                    },
+                    "",
+                ),
                 sep(),
                 entry("settings", "Settings", "Ctrl+,"),
             ]
@@ -110,7 +185,11 @@ fn item_menu(app: &Shared, kind: &str, id: &str, x: f32, y: f32) {
         _ => {
             let tab = app.borrow().ui.get_tab();
             match tab {
-                1 => vec![entry("new", "New alarm", "N"), entry("select-all", "Select all", "Ctrl+A"), entry("sort", "Sort by time / next", "")],
+                1 => vec![
+                    entry("new", "New alarm", "N"),
+                    entry("select-all", "Select all", "Ctrl+A"),
+                    entry("sort", "Sort by time / next", ""),
+                ],
                 2 => vec![entry("new", "New timer", "N")],
                 3 => vec![entry("new", "New stopwatch", "N")],
                 _ => vec![entry("new", "Add a world clock", "N")],
@@ -134,8 +213,13 @@ fn popup_chose(app: &Shared, what: &str) {
                 "dup" => {
                     {
                         let mut a = app.borrow_mut();
-                        let Some(mut al) = a.alarms.get(&id).cloned() else { return };
-                        al.id = glasslet_clock_core::alarm::new_id(glasslet_shell::time::now_ms(), &|s| a.alarms.get(s).is_some());
+                        let Some(mut al) = a.alarms.get(&id).cloned() else {
+                            return;
+                        };
+                        al.id = glasslet_clock_core::alarm::new_id(
+                            glasslet_shell::time::now_ms(),
+                            &|s| a.alarms.get(s).is_some(),
+                        );
                         al.created = glasslet_shell::time::now_ms();
                         a.alarms.list.push(al);
                         a.save_alarms();
@@ -186,7 +270,9 @@ fn skip_next(app: &Shared, id: &str) {
         let mut a = app.borrow_mut();
         let now = glasslet_shell::time::now_ms();
         let hol = a.holidays.clone();
-        let Some(al) = a.alarms.get_mut(id) else { return };
+        let Some(al) = a.alarms.get_mut(id) else {
+            return;
+        };
         if al.skip_next.is_some() {
             al.skip_next = None;
         } else {
@@ -199,13 +285,18 @@ fn skip_next(app: &Shared, id: &str) {
 
 fn open_other(app: &Shared, row_id: &str) {
     let a = app.borrow();
-    let Some(i) = row_id.strip_prefix("other:").and_then(|n| n.parse::<usize>().ok()) else { return };
+    let Some(i) = row_id
+        .strip_prefix("other:")
+        .and_then(|n| n.parse::<usize>().ok())
+    else {
+        return;
+    };
     let Some(o) = a.others.get(i) else { return };
     match o.item.open.clone().filter(reminders::valid_open) {
         Some(op) if !reminders::open(&op) => {
-                drop(a);
-                app.borrow_mut().toast(t("Could not open it"), 1, "");
-            }
+            drop(a);
+            app.borrow_mut().toast(t("Could not open it"), 1, "");
+        }
         _ => {}
     }
 }
@@ -298,7 +389,10 @@ fn confirm(app: &Shared, yes: bool) {
         "empty" => {
             {
                 let a = app.borrow();
-                let ids: Vec<String> = store::load_trash(&a.paths).into_iter().map(|(al, _)| al.id).collect();
+                let ids: Vec<String> = store::load_trash(&a.paths)
+                    .into_iter()
+                    .map(|(al, _)| al.id)
+                    .collect();
                 let _ = store::untrash(&a.paths, &ids, glasslet_shell::time::now_ms());
             }
             refresh_trash(app);
@@ -376,7 +470,12 @@ pub fn key(app: &Shared, k: &str) -> bool {
             if n == 0 {
                 return false;
             }
-            let usable = |i: i32| app.borrow().row_ids.get(i as usize).is_some_and(|id| !id.is_empty());
+            let usable = |i: i32| {
+                app.borrow()
+                    .row_ids
+                    .get(i as usize)
+                    .is_some_and(|id| !id.is_empty())
+            };
             let mut i = match k {
                 "first" => 0,
                 "last" => n - 1,
@@ -394,9 +493,19 @@ pub fn key(app: &Shared, k: &str) -> bool {
         }
         "down" | "up" if tab == 2 || tab == 3 => {
             let mut a = app.borrow_mut();
-            let ids: Vec<String> = if tab == 2 { a.ui.get_timers().iter().map(|c| c.id.to_string()).collect() } else { a.state.stopwatches.iter().map(|w| w.id.clone()).collect() };
-            let cur = if tab == 2 { a.timer_sel.clone() } else { a.sw_sel.clone() };
-            let i = cur.and_then(|c| ids.iter().position(|x| *x == c)).unwrap_or(0) as i32;
+            let ids: Vec<String> = if tab == 2 {
+                a.ui.get_timers().iter().map(|c| c.id.to_string()).collect()
+            } else {
+                a.state.stopwatches.iter().map(|w| w.id.clone()).collect()
+            };
+            let cur = if tab == 2 {
+                a.timer_sel.clone()
+            } else {
+                a.sw_sel.clone()
+            };
+            let i = cur
+                .and_then(|c| ids.iter().position(|x| *x == c))
+                .unwrap_or(0) as i32;
             let j = (i + if k == "down" { 1 } else { -1 }).clamp(0, ids.len() as i32 - 1);
             if let Some(id) = ids.get(j.max(0) as usize).cloned() {
                 if tab == 2 {
@@ -412,7 +521,10 @@ pub fn key(app: &Shared, k: &str) -> bool {
         "open" | "e" if tab == 1 => {
             let id = {
                 let a = app.borrow();
-                a.row_ids.get(a.ui.get_current().max(0) as usize).cloned().unwrap_or_default()
+                a.row_ids
+                    .get(a.ui.get_current().max(0) as usize)
+                    .cloned()
+                    .unwrap_or_default()
             };
             if id.starts_with("other:") {
                 open_other(app, &id);
@@ -429,7 +541,9 @@ pub fn key(app: &Shared, k: &str) -> bool {
             view::delete_alarms(app, &ids);
         }
         "space" | "r" | "e" | "delete" | "open" if tab == 2 => {
-            let Some(id) = app.borrow().timer_sel.clone() else { return false };
+            let Some(id) = app.borrow().timer_sel.clone() else {
+                return false;
+            };
             let act = match k {
                 "space" | "open" => "toggle",
                 "r" => "reset",
@@ -456,7 +570,9 @@ pub fn key(app: &Shared, k: &str) -> bool {
             view::sw_act(app, &id, act);
         }
         "copy" if tab == 3 => {
-            let Some(id) = app.borrow().sw_sel.clone() else { return false };
+            let Some(id) = app.borrow().sw_sel.clone() else {
+                return false;
+            };
             view::sw_act(app, &id, "copy");
         }
         _ => return false,
@@ -466,10 +582,27 @@ pub fn key(app: &Shared, k: &str) -> bool {
 
 // ---------------------------------------------------------------- settings
 
-pub const LOOK_WORDS: [&str; 3] = [if crate::platform::MOBILE { "Follow the system" } else { "Follow the desktop" }, "Light", "Dark"];
+pub const LOOK_WORDS: [&str; 3] = [
+    if crate::platform::MOBILE {
+        "Follow the system"
+    } else {
+        "Follow the desktop"
+    },
+    "Light",
+    "Dark",
+];
 
 fn row(id: &str, label: &str, kind: i32, on: bool, value: &str) -> SettingRow {
-    SettingRow { id: id.into(), label: t(label).into(), kind, on, value: value.into(), options: ModelRc::default(), index: 0, enabled: true }
+    SettingRow {
+        id: id.into(),
+        label: t(label).into(),
+        kind,
+        on,
+        value: value.into(),
+        options: ModelRc::default(),
+        index: 0,
+        enabled: true,
+    }
 }
 
 pub fn refresh_settings(app: &Shared) {
@@ -488,7 +621,13 @@ pub fn refresh_settings(app: &Shared) {
     };
     let mut rows = vec![
         row("lang", "Language", 2, false, lang_name),
-        row("look", "Light or dark", 2, false, t(LOOK_WORDS[crate::platform::look::current().0.clamp(0, 2) as usize])),
+        row(
+            "look",
+            "Light or dark",
+            2,
+            false,
+            t(LOOK_WORDS[crate::platform::look::current().0.clamp(0, 2) as usize]),
+        ),
         row("h24", "24-hour time", 1, s.h24, ""),
         row("", "", 0, false, ""),
         row("numbers", "Numbers on the face", 2, false, numbers),
@@ -501,20 +640,61 @@ pub fn refresh_settings(app: &Shared) {
         row("try", "Try the sound", 6, false, ""),
         row("volume", "Volume", 7, false, &format!("{}%", s.volume)),
         row("snooze", "Snooze minutes", 7, false, &s.snooze.to_string()),
-        row("late", "Ring late alarms up to (min)", 7, false, &s.late_min.to_string()),
-        row("ring_here", if crate::platform::MOBILE { "This phone rings alarms" } else { "This PC rings alarms" }, 1, s.ring_here, ""),
-        row("sort", "Alarms in order of", 2, false, if s.sort == "time" { t("Time of day") } else { t("Next to ring") }),
+        row(
+            "late",
+            "Ring late alarms up to (min)",
+            7,
+            false,
+            &s.late_min.to_string(),
+        ),
+        row(
+            "ring_here",
+            if crate::platform::MOBILE {
+                "This phone rings alarms"
+            } else {
+                "This PC rings alarms"
+            },
+            1,
+            s.ring_here,
+            "",
+        ),
+        row(
+            "sort",
+            "Alarms in order of",
+            2,
+            false,
+            if s.sort == "time" {
+                t("Time of day")
+            } else {
+                t("Next to ring")
+            },
+        ),
         row("", "", 0, false, ""),
         row("autostart", "Start at login", 1, s.autostart, ""),
         row("motion", "Animations", 1, s.motion, ""),
-        row("update", "Look for updates every day", 1, s.update_check, ""),
+        row(
+            "update",
+            "Look for updates every day",
+            1,
+            s.update_check,
+            "",
+        ),
         row("update-now", "Look for updates now", 6, false, ""),
         row("", "", 0, false, ""),
-        row("holidays-info", "Holidays", 5, false, t("Korea, built in + holidays.json")),
+        row(
+            "holidays-info",
+            "Holidays",
+            5,
+            false,
+            t("Korea, built in + holidays.json"),
+        ),
         row("open-data", "Open the data folder", 6, false, ""),
     ];
     // Google Drive sync: the Suite's shared block (SUITE-SYNC-DESIGN §8).
-    let (lang, now) = (glasslet_clock_core::i18n::lang(), glasslet_shell::time::now_ms());
+    let (lang, now) = (
+        glasslet_clock_core::i18n::lang(),
+        glasslet_shell::time::now_ms(),
+    );
     let ss = &a.settings_sync;
     for r in ss.head(lang, now, false).into_iter().chain(ss.tail(lang)) {
         rows.push(row(&r.id, &r.label, r.kind_code(), r.on, &r.value));
@@ -524,10 +704,20 @@ pub fn refresh_settings(app: &Shared) {
     }
     // A phone: no login start, the store updates it, no folder to open.
     if crate::platform::MOBILE {
-        rows.retain(|r| !matches!(r.id.as_str(), "autostart" | "update" | "update-now" | "open-data"));
+        rows.retain(|r| {
+            !matches!(
+                r.id.as_str(),
+                "autostart" | "update" | "update-now" | "open-data"
+            )
+        });
     }
     // Slint's royalty-free license: "Made with Slint" where the app tells about itself.
-    rows.push(SettingRow { id: "made-with".into(), kind: 10, value: concat!("Glasslet Clock ", env!("CARGO_PKG_VERSION")).into(), ..Default::default() });
+    rows.push(SettingRow {
+        id: "made-with".into(),
+        kind: 10,
+        value: concat!("Glasslet Clock ", env!("CARGO_PKG_VERSION")).into(),
+        ..Default::default()
+    });
     a.ui.set_settings(ModelRc::new(VecModel::from(rows)));
 }
 
@@ -537,8 +727,15 @@ pub fn setting(app: &Shared, id: &str) {
         return crate::platform::open_url("https://slint.dev");
     }
     if glasslet_settings_sync::panel::is_account_row(id) {
-        let cx = glasslet_settings_sync::panel::Ctx { open: crate::platform::open_url, after: glasslet_settings_sync::panel::settings_on, auth_lost: false, extra: &[] };
-        app.borrow_mut().settings_sync.press(id, glasslet_shell::time::now_ms(), &cx);
+        let cx = glasslet_settings_sync::panel::Ctx {
+            open: crate::platform::open_url,
+            after: glasslet_settings_sync::panel::settings_on,
+            auth_lost: false,
+            extra: &[],
+        };
+        app.borrow_mut()
+            .settings_sync
+            .press(id, glasslet_shell::time::now_ms(), &cx);
         return refresh_settings(app);
     }
     let (key, arg) = id.split_once(':').map_or((id, ""), |(k, v)| (k, v));
@@ -552,8 +749,14 @@ pub fn setting(app: &Shared, id: &str) {
             if key == "sync-now" {
                 a.settings_sync.soon();
             } else {
-                let cx = glasslet_settings_sync::panel::Ctx { open: crate::platform::open_url, after: glasslet_settings_sync::panel::settings_on, auth_lost: false, extra: &[] };
-                a.settings_sync.press(key, glasslet_shell::time::now_ms(), &cx);
+                let cx = glasslet_settings_sync::panel::Ctx {
+                    open: crate::platform::open_url,
+                    after: glasslet_settings_sync::panel::settings_on,
+                    auth_lost: false,
+                    extra: &[],
+                };
+                a.settings_sync
+                    .press(key, glasslet_shell::time::now_ms(), &cx);
             }
         }
         return refresh_settings(app);
@@ -564,12 +767,17 @@ pub fn setting(app: &Shared, id: &str) {
         let s = &mut a.settings;
         match key {
             "lang" => {
-                let i = ["", "ko", "en"].iter().position(|l| *l == s.lang).unwrap_or(0);
+                let i = ["", "ko", "en"]
+                    .iter()
+                    .position(|l| *l == s.lang)
+                    .unwrap_or(0);
                 s.lang = ["", "ko", "en"][(i + 1) % 3].into();
                 let code = s.lang.clone();
                 a.lang = set_language(&code);
             }
-            "look" => crate::platform::look::set_mode(crate::platform::look::next(crate::platform::look::current().0)),
+            "look" => crate::platform::look::set_mode(crate::platform::look::next(
+                crate::platform::look::current().0,
+            )),
             "h24" => s.h24 = !s.h24,
             "numbers" => s.numbers = (s.numbers + 1) % 3,
             "sweep" => s.sweep = !s.sweep,
@@ -577,11 +785,18 @@ pub fn setting(app: &Shared, id: &str) {
             "date" => s.show_date = !s.show_date,
             "lunar" => s.show_lunar = !s.show_lunar,
             "sound" => {
-                let i = glasslet_clock_core::alarm::SOUNDS.iter().position(|x| *x == s.sound).unwrap_or(0);
+                let i = glasslet_clock_core::alarm::SOUNDS
+                    .iter()
+                    .position(|x| *x == s.sound)
+                    .unwrap_or(0);
                 s.sound = glasslet_clock_core::alarm::SOUNDS[(i + 1) % 3].into();
             }
             "try" => {
-                let (dir, name, vol) = (a.paths.state.clone(), a.settings.sound.clone(), a.settings.volume);
+                let (dir, name, vol) = (
+                    a.paths.state.clone(),
+                    a.settings.sound.clone(),
+                    a.settings.volume,
+                );
                 a.player.preview(&dir, &name, vol);
                 if a.player.silent {
                     a.toast(t("Sounds are off in this test run"), 0, "");
@@ -593,7 +808,13 @@ pub fn setting(app: &Shared, id: &str) {
             "late" => s.late_min = (i64::from(s.late_min) + by * 5).clamp(0, 240) as u32,
             "ring_here" => s.ring_here = !s.ring_here,
             "update" => s.update_check = !s.update_check,
-            "sort" => s.sort = if s.sort == "time" { "next".into() } else { "time".into() },
+            "sort" => {
+                s.sort = if s.sort == "time" {
+                    "next".into()
+                } else {
+                    "time".into()
+                }
+            }
             "autostart" => {
                 s.autostart = !s.autostart;
                 let on = s.autostart;
@@ -646,9 +867,17 @@ pub fn refresh_trash(app: &Shared) {
             kind: 0,
             id: al.id.clone().into(),
             time: al.time_text().into(),
-            label: if al.label.is_empty() { t("Alarm").into() } else { al.label.clone().into() },
+            label: if al.label.is_empty() {
+                t("Alarm").into()
+            } else {
+                al.label.clone().into()
+            },
             repeat: al.repeat_text(a.lang).into(),
-            next: tf("deleted {}", &[&fmt::ago(glasslet_shell::time::now_ms() - when, a.lang)]).into(),
+            next: tf(
+                "deleted {}",
+                &[&fmt::ago(glasslet_shell::time::now_ms() - when, a.lang)],
+            )
+            .into(),
             ..Default::default()
         })
         .collect();
@@ -660,7 +889,9 @@ fn trash_act(app: &Shared, what: &str, id: &str) {
         "restore" => {
             {
                 let mut a = app.borrow_mut();
-                let back = store::untrash(&a.paths, &[id.to_string()], glasslet_shell::time::now_ms()).unwrap_or_default();
+                let back =
+                    store::untrash(&a.paths, &[id.to_string()], glasslet_shell::time::now_ms())
+                        .unwrap_or_default();
                 let n = back.len();
                 a.alarms.list.extend(back);
                 a.save_alarms();
@@ -743,7 +974,9 @@ pub fn make_tray(app: &Shared) -> Option<ClockTray> {
 pub fn autostart(on: bool) {
     // Flatpak: the host's ~/.config/autostart (the manifest grants it).
     let flatpak = std::env::var_os("FLATPAK_ID").is_some();
-    let Some(dir) = std::env::var_os("XDG_CONFIG_HOME").filter(|_| !flatpak).map(std::path::PathBuf::from)
+    let Some(dir) = std::env::var_os("XDG_CONFIG_HOME")
+        .filter(|_| !flatpak)
+        .map(std::path::PathBuf::from)
         .or_else(|| std::env::var_os("HOME").map(|h| std::path::PathBuf::from(h).join(".config")))
     else {
         return;
@@ -754,20 +987,25 @@ pub fn autostart(on: bool) {
         let _ = std::fs::remove_file(file);
         return;
     }
-    let Ok(exe) = std::env::current_exe() else { return };
+    let Ok(exe) = std::env::current_exe() else {
+        return;
+    };
     if dev_build(&exe) {
         return;
     }
     let exec = if flatpak {
         // One Flatpak holds the whole Suite (io.github.from104.glasslet).
-        let id = std::env::var("FLATPAK_ID").unwrap_or_else(|_| "io.github.from104.glasslet".into());
+        let id =
+            std::env::var("FLATPAK_ID").unwrap_or_else(|_| "io.github.from104.glasslet".into());
         format!("flatpak run --command=glasslet-clock {id} --background")
     } else if let Some(img) = std::env::var_os("APPIMAGE") {
         format!("\"{}\" --background", std::path::Path::new(&img).display())
     } else {
         format!("\"{}\" --background", exe.display())
     };
-    let text = format!("[Desktop Entry]\nType=Application\nName=Glasslet Clock\nExec={exec}\nIcon={APP_ID}\nX-GNOME-Autostart-enabled=true\nNoDisplay=false\n");
+    let text = format!(
+        "[Desktop Entry]\nType=Application\nName=Glasslet Clock\nExec={exec}\nIcon={APP_ID}\nX-GNOME-Autostart-enabled=true\nNoDisplay=false\n"
+    );
     let _ = glasslet_shell::paths::write_atomic(&file, &text);
 }
 
@@ -776,11 +1014,23 @@ pub fn autostart(on: bool) {
     let key = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run";
     let mut cmd = std::process::Command::new("reg");
     if on {
-        let Ok(exe) = std::env::current_exe() else { return };
+        let Ok(exe) = std::env::current_exe() else {
+            return;
+        };
         if dev_build(&exe) {
             return;
         }
-        cmd.args(["add", key, "/v", "Glasslet Clock", "/t", "REG_SZ", "/d", &format!("\"{}\" --background", exe.display()), "/f"]);
+        cmd.args([
+            "add",
+            key,
+            "/v",
+            "Glasslet Clock",
+            "/t",
+            "REG_SZ",
+            "/d",
+            &format!("\"{}\" --background", exe.display()),
+            "/f",
+        ]);
     } else {
         cmd.args(["delete", key, "/v", "Glasslet Clock", "/f"]);
     }
@@ -818,11 +1068,22 @@ pub fn wire(app: &Shared) {
     });
     on!(on_menu_pick, |app, id| menu_pick(&app, &id));
     on!(on_popup_chose, |app, id| popup_chose(&app, &id));
-    on!(on_item_menu, |app, kind, id, x, y| item_menu(&app, &kind, &id, x, y));
+    on!(on_item_menu, |app, kind, id, x, y| item_menu(
+        &app, &kind, &id, x, y
+    ));
     on!(on_search, |app, _q| view::refresh_alarms(&app));
-    on!(on_alarm_pick, |app, i, ctrl, shift| view::alarm_pick(&app, i.max(0) as usize, ctrl, shift));
+    on!(on_alarm_pick, |app, i, ctrl, shift| view::alarm_pick(
+        &app,
+        i.max(0) as usize,
+        ctrl,
+        shift
+    ));
     on!(on_alarm_open, |app, id| sheet::open_alarm(&app, Some(&id)));
-    on!(on_alarm_toggle, |app, id| view::set_alarms_on(&app, &[id.to_string()], None));
+    on!(on_alarm_toggle, |app, id| view::set_alarms_on(
+        &app,
+        &[id.to_string()],
+        None
+    ));
     on!(on_other_open, |app, id| open_other(&app, &id));
     on!(on_timer_act, |app, id, a| view::timer_act(&app, &id, &a));
     on!(on_preset, |app, i| preset(&app, i.max(0) as usize));
@@ -834,7 +1095,10 @@ pub fn wire(app: &Shared) {
     on!(on_toast_action, |app, id, action| {
         {
             let mut a = app.borrow_mut();
-            a.toasts.iter_mut().filter(|t| t.toast.id == id).for_each(|t| t.toast.leaving = true);
+            a.toasts
+                .iter_mut()
+                .filter(|t| t.toast.id == id)
+                .for_each(|t| t.toast.leaving = true);
             a.show_toasts();
         }
         if action == "undo" {
@@ -845,13 +1109,36 @@ pub fn wire(app: &Shared) {
         let a = app.borrow();
         a.mover.move_by(a.ui.window(), dx, dy, first);
     });
-    on!(on_resize_by, |app, ex, ey, dx, dy, first, mw, mh, xw, xh| {
+    on!(on_resize_by, |app,
+                       ex,
+                       ey,
+                       dx,
+                       dy,
+                       first,
+                       mw,
+                       mh,
+                       xw,
+                       xh| {
         let a = app.borrow();
-        a.mover.resize_within(a.ui.window(), crate::platform::drag::Resize { edge: (ex, ey), dx, dy, first, bounds: None, min: (mw, mh), max: (xw, xh) });
+        a.mover.resize_within(
+            a.ui.window(),
+            crate::platform::drag::Resize {
+                edge: (ex, ey),
+                dx,
+                dy,
+                first,
+                bounds: None,
+                min: (mw, mh),
+                max: (xw, xh),
+            },
+        );
     });
     on!(on_colour_chosen, |app, i| {
         let mut a = app.borrow_mut();
-        let name = glasslet_shell::tint::TINTS.get(i.max(0) as usize).copied().unwrap_or("ocean");
+        let name = glasslet_shell::tint::TINTS
+            .get(i.max(0) as usize)
+            .copied()
+            .unwrap_or("ocean");
         a.settings.tint = name.into();
         let all: Vec<Tint> = a.ui.global::<Tints>().get_all().iter().collect();
         a.ui.set_tint(view::tint_named(&all, name));

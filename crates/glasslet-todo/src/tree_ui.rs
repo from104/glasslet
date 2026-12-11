@@ -49,7 +49,11 @@ pub fn hand_sorted(a: &App) -> bool {
 
 /// A list keeps hand order.
 fn list_by_hand(a: &App, list: &str) -> bool {
-    a.sort.get(list).and_then(|s| Sort::parse(s)).unwrap_or_default() == Sort::Mine
+    a.sort
+        .get(list)
+        .and_then(|s| Sort::parse(s))
+        .unwrap_or_default()
+        == Sort::Mine
 }
 
 fn set_editing(app: &Shared, on: bool) {
@@ -96,7 +100,12 @@ pub fn start_edit(app: &Shared, id: &str) {
 pub fn flush_inline(app: &Shared) {
     let (row, live) = {
         let a = app.borrow();
-        (a.edit.clone().or_else(|| a.draft.as_ref().map(|d| d.id.clone())), a.edit_live.clone())
+        (
+            a.edit
+                .clone()
+                .or_else(|| a.draft.as_ref().map(|d| d.id.clone())),
+            a.edit_live.clone(),
+        )
     };
     let Some(row) = row else {
         if app.borrow().ui.get_inline_editing() {
@@ -125,13 +134,22 @@ pub fn edit_done(app: &Shared, row: &str, text: &str, how: &str) {
         eprintln!("glasslet-todo: edit {row} {how}");
     }
     let text = text.trim().to_string();
-    if app.borrow().edit_live.as_ref().is_some_and(|(r, _)| r == row) {
+    if app
+        .borrow()
+        .edit_live
+        .as_ref()
+        .is_some_and(|(r, _)| r == row)
+    {
         app.borrow_mut().edit_live = None;
     }
     let draft = app.borrow().draft.clone();
     if let Some(d) = draft.filter(|d| d.id == row) {
         app.borrow_mut().draft = None;
-        let made = if text.is_empty() { None } else { commit_draft(app, &d, &text) };
+        let made = if text.is_empty() {
+            None
+        } else {
+            commit_draft(app, &d, &text)
+        };
         set_editing(app, false);
         view::refresh(app);
         match (made, how) {
@@ -154,7 +172,17 @@ pub fn edit_done(app: &Shared, row: &str, text: &str, how: &str) {
         && !text.is_empty()
         && text != old
     {
-        crate::apply(app, vec![Op::Edit(id.clone(), glasslet_todo_core::Change { title: Some(text), ..Default::default() })], vec![]);
+        crate::apply(
+            app,
+            vec![Op::Edit(
+                id.clone(),
+                glasslet_todo_core::Change {
+                    title: Some(text),
+                    ..Default::default()
+                },
+            )],
+            vec![],
+        );
     }
     set_editing(app, false);
     view::refresh(app);
@@ -177,16 +205,32 @@ pub fn edit_done(app: &Shared, row: &str, text: &str, how: &str) {
 pub fn open_below(app: &Shared, id: &str) {
     let d = {
         let a = app.borrow();
-        let Some(l) = a.store.list_of(id).map(|l| l.id.clone()) else { return };
+        let Some(l) = a.store.list_of(id).map(|l| l.id.clone()) else {
+            return;
+        };
         if a.store.get(id).is_none_or(|t0| t0.done) {
             return;
         }
         let kids = a.store.children_of(id);
-        let shown_kids = kids.iter().any(|k| a.built.iter().any(|b| b.task.as_deref() == Some(k.as_str())));
+        let shown_kids = kids.iter().any(|k| {
+            a.built
+                .iter()
+                .any(|b| b.task.as_deref() == Some(k.as_str()))
+        });
         if a.store.parent_of(id).is_none() && shown_kids && hand_sorted(&a) {
-            Draft { id: next_id(), list: l, parent: Some(id.to_string()), place: Place::Top }
+            Draft {
+                id: next_id(),
+                list: l,
+                parent: Some(id.to_string()),
+                place: Place::Top,
+            }
         } else {
-            Draft { id: next_id(), list: l, parent: a.store.parent_of(id), place: Place::After(id.to_string()) }
+            Draft {
+                id: next_id(),
+                list: l,
+                parent: a.store.parent_of(id),
+                place: Place::After(id.to_string()),
+            }
         }
     };
     open_draft(app, d);
@@ -197,7 +241,15 @@ pub fn open_top(app: &Shared, list: &str) {
     if app.borrow().store.list(list).is_none() {
         return;
     }
-    open_draft(app, Draft { id: next_id(), list: list.to_string(), parent: None, place: Place::Top });
+    open_draft(
+        app,
+        Draft {
+            id: next_id(),
+            list: list.to_string(),
+            parent: None,
+            place: Place::Top,
+        },
+    );
 }
 
 /// `A`, Ctrl+Alt+Enter: a new subtask at the end of the task's subtasks
@@ -205,12 +257,19 @@ pub fn open_top(app: &Shared, list: &str) {
 pub fn add_sub(app: &Shared, id: &str) {
     let d = {
         let a = app.borrow();
-        let Some(l) = a.store.list_of(id).map(|l| l.id.clone()) else { return };
+        let Some(l) = a.store.list_of(id).map(|l| l.id.clone()) else {
+            return;
+        };
         if a.store.get(id).is_none_or(|t0| t0.done) {
             return;
         }
         let p = a.store.parent_of(id).unwrap_or_else(|| id.to_string());
-        Draft { id: next_id(), list: l, parent: Some(p), place: Place::Bottom }
+        Draft {
+            id: next_id(),
+            list: l,
+            parent: Some(p),
+            place: Place::Bottom,
+        }
     };
     open_draft(app, d);
 }
@@ -285,8 +344,16 @@ pub fn put_draft(app: &App, out: &mut Vec<Built>) {
         (Place::Bottom, Some(p)) => pos(p).map(|i| past_kids(out, i)),
         _ => None,
     };
-    let at = at.unwrap_or_else(|| out.iter().position(|b| b.row.kind == 0 || b.row.kind == 2).unwrap_or(out.len()));
-    let accent = app.store.list(&d.list).map(|l| view::accent(app, &l.tint)).unwrap_or_default();
+    let at = at.unwrap_or_else(|| {
+        out.iter()
+            .position(|b| b.row.kind == 0 || b.row.kind == 2)
+            .unwrap_or(out.len())
+    });
+    let accent = app
+        .store
+        .list(&d.list)
+        .map(|l| view::accent(app, &l.tint))
+        .unwrap_or_default();
     let row = TaskRow {
         kind: 0,
         id: d.id.clone().into(),
@@ -298,24 +365,46 @@ pub fn put_draft(app: &App, out: &mut Vec<Built>) {
         fresh: true,
         ..TaskRow::default()
     };
-    out.insert(at, Built { key: format!("0:{}", d.id), h: view::height(0), row, task: None });
+    out.insert(
+        at,
+        Built {
+            key: format!("0:{}", d.id),
+            h: view::height(0),
+            row,
+            task: None,
+        },
+    );
 }
 
 fn commit_draft(app: &Shared, d: &Draft, title: &str) -> Option<String> {
     let now = crate::now_ms();
-    let new = NewTask { title: title.to_string(), parent: d.parent.clone(), ..NewTask::default() };
+    let new = NewTask {
+        title: title.to_string(),
+        parent: d.parent.clone(),
+        ..NewTask::default()
+    };
     // Writes that wait go first; when the disk or lock still fails, the new
     // task waits with them, not dropped with the row (agy 2차 #9).
     if !app.borrow().pending.is_empty() {
         crate::drain_pending(app);
     }
-    let r = if app.borrow().pending.is_empty() { app.borrow_mut().store.create(Some(&d.list), new.clone(), now) } else { Err(WriteError::Busy) };
+    let r = if app.borrow().pending.is_empty() {
+        app.borrow_mut()
+            .store
+            .create(Some(&d.list), new.clone(), now)
+    } else {
+        Err(WriteError::Busy)
+    };
     let id = match r {
         Ok(id) => id,
         Err(e) if crate::kept_back(&e) => {
             {
                 let mut a = app.borrow_mut();
-                a.pending.push(Op::Create { list: Some(d.list.clone()), new, bottom: d.parent.is_some() });
+                a.pending.push(Op::Create {
+                    list: Some(d.list.clone()),
+                    new,
+                    bottom: d.parent.is_some(),
+                });
                 if a.retry_wait == 0 {
                     a.retry_wait = 1;
                     a.retry_at = now + 1000;
@@ -331,12 +420,19 @@ fn commit_draft(app: &Shared, d: &Draft, title: &str) -> Option<String> {
         }
     };
     // Made at the top (a subtask: at the end of its subtasks); then its place.
-    let default_place = if d.parent.is_some() { Place::Bottom } else { Place::Top };
+    let default_place = if d.parent.is_some() {
+        Place::Bottom
+    } else {
+        Place::Top
+    };
     if d.place != default_place {
         let _ = app.borrow_mut().store.reorder(&id, d.place.clone(), now);
     }
     let mut a = app.borrow_mut();
-    a.push_step(Step { undo: vec![Op::Delete(id.clone())], redo: vec![Op::Restore(id.clone())] });
+    a.push_step(Step {
+        undo: vec![Op::Delete(id.clone())],
+        redo: vec![Op::Restore(id.clone())],
+    });
     a.fresh.insert(id.clone());
     a.cursor = Some(id.clone());
     a.sel = [id.clone()].into_iter().collect();
@@ -356,14 +452,19 @@ fn commit_draft(app: &Shared, d: &Draft, title: &str) -> Option<String> {
 pub fn indent(app: &Shared, ids: Vec<String>, deeper: bool) {
     let ops: Vec<Op> = {
         let a = app.borrow();
-        if !hand_sorted(&a) || !matches!(a.at, Where::List(_) | Where::View(View::All)) || a.search.is_some() {
+        if !hand_sorted(&a)
+            || !matches!(a.at, Where::List(_) | Where::View(View::All))
+            || a.search.is_some()
+        {
             drop(a);
-            app.borrow_mut().toast(t("Subtasks are made in a list in My order"), 0, "");
+            app.borrow_mut()
+                .toast(t("Subtasks are made in a list in My order"), 0, "");
             return;
         }
         let mut ops = Vec::new();
         // Outdented subtasks of one parent follow each other after it (agy review #20).
-        let mut after: std::collections::BTreeMap<String, String> = std::collections::BTreeMap::new();
+        let mut after: std::collections::BTreeMap<String, String> =
+            std::collections::BTreeMap::new();
         for id in &ids {
             if a.store.get(id).is_none_or(|t0| t0.done) {
                 continue;
@@ -375,14 +476,29 @@ pub fn indent(app: &Shared, ids: Vec<String>, deeper: bool) {
                     }
                     // The open top-level task shown above it, in the same list.
                     let li = a.store.find(id).map(|x| x.0);
-                    let i = a.built.iter().position(|b| b.task.as_deref() == Some(id.as_str()));
+                    let i = a
+                        .built
+                        .iter()
+                        .position(|b| b.task.as_deref() == Some(id.as_str()));
                     let above = i.and_then(|i| {
-                        a.built[..i].iter().rev().filter(|b| b.row.kind == 0 && !b.row.indent && !b.row.done).filter_map(|b| b.task.clone()).find(|x| a.store.find(x).map(|f| f.0) == li && !ids.contains(x))
+                        a.built[..i]
+                            .iter()
+                            .rev()
+                            .filter(|b| b.row.kind == 0 && !b.row.indent && !b.row.done)
+                            .filter_map(|b| b.task.clone())
+                            .find(|x| a.store.find(x).map(|f| f.0) == li && !ids.contains(x))
                     });
                     let above = above.or_else(|| {
                         // Several picked: the first picked one's parent (in
                         // the same list) takes the rest.
-                        ops.iter().find_map(|o: &Op| if let Op::Parent(_, Some(p), _) = o { Some(p.clone()) } else { None }.filter(|p| a.store.find(p).map(|f| f.0) == li))
+                        ops.iter().find_map(|o: &Op| {
+                            if let Op::Parent(_, Some(p), _) = o {
+                                Some(p.clone())
+                            } else {
+                                None
+                            }
+                            .filter(|p| a.store.find(p).map(|f| f.0) == li)
+                        })
                     });
                     if let Some(p) = above {
                         ops.push(Op::Parent(id.clone(), Some(p), Place::Bottom));
@@ -428,8 +544,19 @@ fn shown_rows(a: &App, built: &[Built]) -> Vec<(Shown, f32, f32)> {
             && !b.row.done
             && !b.row.leaving
         {
-            let parent = if b.row.indent { a.store.parent_of(id) } else { None };
-            out.push((Shown { id: id.clone(), parent }, y, b.h));
+            let parent = if b.row.indent {
+                a.store.parent_of(id)
+            } else {
+                None
+            };
+            out.push((
+                Shown {
+                    id: id.clone(),
+                    parent,
+                },
+                y,
+                b.h,
+            ));
         }
         y += b.h;
     }
@@ -449,8 +576,15 @@ pub fn drag(app: &Shared, id: &str, dx: f32, dy: f32, phase: i32) -> bool {
                 let list = a.store.list_of(id).map(|l| l.id.clone());
                 // On the board any column's task lifts (its list is not
                 // the one shown, perhaps); else only the list shown's.
-                let here = if board { list.is_some() } else { matches!(a.at, Where::List(_)) };
-                let ok = here && a.search.is_none() && a.moving.is_none() && a.store.get(id).is_some_and(|t0| !t0.done);
+                let here = if board {
+                    list.is_some()
+                } else {
+                    matches!(a.at, Where::List(_))
+                };
+                let ok = here
+                    && a.search.is_none()
+                    && a.moving.is_none()
+                    && a.store.get(id).is_some_and(|t0| !t0.done);
                 (ok, board, list.is_some_and(|l| list_by_hand(&a, &l)))
             };
             if !ok {
@@ -461,28 +595,47 @@ pub fn drag(app: &Shared, id: &str, dx: f32, dy: f32, phase: i32) -> bool {
             if !by_hand && !board {
                 // A finger's long press is the menu too: no toast there.
                 if !crate::platform::MOBILE {
-                    app.borrow_mut().toast(t("Sorted lists keep their order: choose My order to move tasks"), 0, "");
+                    app.borrow_mut().toast(
+                        t("Sorted lists keep their order: choose My order to move tasks"),
+                        0,
+                        "",
+                    );
                 }
                 return false;
             }
             let mut a = app.borrow_mut();
-            a.drag = Some(Drag { id: id.to_string(), target: None, cross: None });
+            a.drag = Some(Drag {
+                id: id.to_string(),
+                target: None,
+                cross: None,
+            });
             a.ui.set_row_dragging(true);
         }
         1 => {
             let (y, x, col) = {
                 let mut a = app.borrow_mut();
-                let Some(d) = a.drag.clone().filter(|d| d.id == id) else { return true };
-                let Some(src) = a.store.list_of(id).map(|l| l.id.clone()) else { return true };
-                let built: Vec<Built> = if a.board.on { view::rows_of(&a, &src).to_vec() } else { a.built.clone() };
+                let Some(d) = a.drag.clone().filter(|d| d.id == id) else {
+                    return true;
+                };
+                let Some(src) = a.store.list_of(id).map(|l| l.id.clone()) else {
+                    return true;
+                };
+                let built: Vec<Built> = if a.board.on {
+                    view::rows_of(&a, &src).to_vec()
+                } else {
+                    a.built.clone()
+                };
                 let rows = shown_rows(&a, &built);
-                let Some((_, y0, h0)) = rows.iter().find(|r| r.0.id == id).cloned() else { return true };
+                let Some((_, y0, h0)) = rows.iter().find(|r| r.0.id == id).cloned() else {
+                    return true;
+                };
                 let centre = y0 + h0 / 2.0 + dy;
                 // The board: the column under it.
                 let over = if a.board.on {
                     let ids = view::board_lists(&a);
                     let from = ids.iter().position(|l| *l == src).unwrap_or(0);
-                    ids.get(column_at(from, dx, view::COL_STRIDE, ids.len())).cloned()
+                    ids.get(column_at(from, dx, view::COL_STRIDE, ids.len()))
+                        .cloned()
                 } else {
                     None
                 };
@@ -494,16 +647,31 @@ pub fn drag(app: &Shared, id: &str, dx: f32, dy: f32, phase: i32) -> bool {
                         let theirs = shown_rows(&a, view::rows_of(&a, &dst));
                         let (place, line) = cross_drop(&theirs, c);
                         let by_hand = list_by_hand(&a, &dst);
-                        a.drag = Some(Drag { target: None, cross: Some((dst.clone(), by_hand.then_some(place))), ..d });
+                        a.drag = Some(Drag {
+                            target: None,
+                            cross: Some((dst.clone(), by_hand.then_some(place))),
+                            ..d
+                        });
                         (if by_hand { line } else { -1.0 }, 0.0, dst)
                     }
                     None => {
-                        let col = if a.board.on { src.clone() } else { String::new() };
+                        let col = if a.board.on {
+                            src.clone()
+                        } else {
+                            String::new()
+                        };
                         if !list_by_hand(&a, &src) {
-                            a.drag = Some(Drag { target: None, cross: None, ..d });
+                            a.drag = Some(Drag {
+                                target: None,
+                                cross: None,
+                                ..d
+                            });
                             (-1.0, 0.0, col)
                         } else {
-                            let rest: Vec<&(Shown, f32, f32)> = rows.iter().filter(|r| r.0.id != id && r.0.parent.as_deref() != Some(id)).collect();
+                            let rest: Vec<&(Shown, f32, f32)> = rows
+                                .iter()
+                                .filter(|r| r.0.id != id && r.0.parent.as_deref() != Some(id))
+                                .collect();
                             let slot = rest.iter().filter(|r| r.1 + r.2 / 2.0 < centre).count();
                             let shown: Vec<Shown> = rows.iter().map(|r| r.0.clone()).collect();
                             // On the board the sideways move picks the column too:
@@ -517,12 +685,28 @@ pub fn drag(app: &Shared, id: &str, dx: f32, dy: f32, phase: i32) -> bool {
                                 None => rest.last().map_or(y0, |r| r.1 + r.2),
                             };
                             let line_y = match &target {
-                                Some((None, Place::After(top))) => rest.iter().filter(|r| r.0.id == *top || r.0.parent.as_deref() == Some(top.as_str())).map(|r| r.1 + r.2).reduce(f32::max).unwrap_or(gap),
+                                Some((None, Place::After(top))) => rest
+                                    .iter()
+                                    .filter(|r| {
+                                        r.0.id == *top
+                                            || r.0.parent.as_deref() == Some(top.as_str())
+                                    })
+                                    .map(|r| r.1 + r.2)
+                                    .reduce(f32::max)
+                                    .unwrap_or(gap),
                                 _ => gap,
                             };
                             let sub = target.as_ref().is_some_and(|t0| t0.0.is_some());
-                            a.drag = Some(Drag { target, cross: None, ..d });
-                            if a.drag.as_ref().is_some_and(|d| d.target.is_none()) { (-1.0, 0.0, col) } else { (line_y, if sub { 1.0 } else { 0.0 }, col) }
+                            a.drag = Some(Drag {
+                                target,
+                                cross: None,
+                                ..d
+                            });
+                            if a.drag.as_ref().is_some_and(|d| d.target.is_none()) {
+                                (-1.0, 0.0, col)
+                            } else {
+                                (line_y, if sub { 1.0 } else { 0.0 }, col)
+                            }
                         }
                     }
                 }
@@ -552,8 +736,14 @@ pub fn drag(app: &Shared, id: &str, dx: f32, dy: f32, phase: i32) -> bool {
                     ops.push(Op::Order(id.to_string(), p));
                 }
                 if crate::apply(app, ops, vec![]) {
-                    let name = app.borrow().store.list(&dst).map(|l| l.name.clone()).unwrap_or_default();
-                    app.borrow_mut().toast(&crate::i18n::tf("Moved to {}", &[&name]), 0, "undo");
+                    let name = app
+                        .borrow()
+                        .store
+                        .list(&dst)
+                        .map(|l| l.name.clone())
+                        .unwrap_or_default();
+                    app.borrow_mut()
+                        .toast(&crate::i18n::tf("Moved to {}", &[&name]), 0, "undo");
                     // The keys follow it to its new list.
                     crate::board_focus(app, &dst);
                     crate::set_cursor(app, id, false);
@@ -564,7 +754,11 @@ pub fn drag(app: &Shared, id: &str, dx: f32, dy: f32, phase: i32) -> bool {
             }
             if let Some((parent, place)) = d.target {
                 let same_parent = app.borrow().store.parent_of(id) == parent;
-                let op = if same_parent { Op::Order(id.to_string(), place) } else { Op::Parent(id.to_string(), parent, place) };
+                let op = if same_parent {
+                    Op::Order(id.to_string(), place)
+                } else {
+                    Op::Parent(id.to_string(), parent, place)
+                };
                 crate::apply(app, vec![op], vec![]);
                 crate::set_cursor(app, id, false);
             }

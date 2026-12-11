@@ -14,8 +14,19 @@ pub trait Remote {
     /// One item's metadata now (`Ok(None)` when it is gone).
     fn get(&mut self, id: &str) -> Result<Option<File>, NetError>;
     fn download(&mut self, id: &str) -> Result<String, NetError>;
-    fn create(&mut self, name: &str, props: &BTreeMap<String, String>, content: &str) -> Result<File, NetError>;
-    fn update(&mut self, id: &str, name: Option<&str>, props: &BTreeMap<String, Option<String>>, content: Option<&str>) -> Result<File, NetError>;
+    fn create(
+        &mut self,
+        name: &str,
+        props: &BTreeMap<String, String>,
+        content: &str,
+    ) -> Result<File, NetError>;
+    fn update(
+        &mut self,
+        id: &str,
+        name: Option<&str>,
+        props: &BTreeMap<String, Option<String>>,
+        content: Option<&str>,
+    ) -> Result<File, NetError>;
     fn delete(&mut self, id: &str) -> Result<(), NetError>;
     /// Google's clock (ms) as its last answer gave it, when known (the
     /// HTTP `Date`): a sync checks this PC's clock by it.
@@ -38,10 +49,21 @@ impl Remote for Drive<'_> {
     fn download(&mut self, id: &str) -> Result<String, NetError> {
         Drive::download(self, id)
     }
-    fn create(&mut self, name: &str, props: &BTreeMap<String, String>, content: &str) -> Result<File, NetError> {
+    fn create(
+        &mut self,
+        name: &str,
+        props: &BTreeMap<String, String>,
+        content: &str,
+    ) -> Result<File, NetError> {
         Drive::create(self, name, props, content)
     }
-    fn update(&mut self, id: &str, name: Option<&str>, props: &BTreeMap<String, Option<String>>, content: Option<&str>) -> Result<File, NetError> {
+    fn update(
+        &mut self,
+        id: &str,
+        name: Option<&str>,
+        props: &BTreeMap<String, Option<String>>,
+        content: Option<&str>,
+    ) -> Result<File, NetError> {
         Drive::update(self, id, name, props, content)
     }
     fn delete(&mut self, id: &str) -> Result<(), NetError> {

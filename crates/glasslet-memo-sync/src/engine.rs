@@ -55,7 +55,8 @@ pub struct Report {
 
 impl Report {
     pub fn changed(&self) -> bool {
-        self.up + self.down + self.moved + self.trashed + self.tombstoned > 0 || !self.conflicts.is_empty()
+        self.up + self.down + self.moved + self.trashed + self.tombstoned > 0
+            || !self.conflicts.is_empty()
     }
     pub fn ok(&self) -> bool {
         self.blocked.is_none() && !self.auth && self.errors.is_empty()
@@ -72,7 +73,11 @@ struct Item {
 
 impl Item {
     fn md5(&self) -> &str {
-        if self.f.md5.is_empty() { EMPTY_MD5 } else { &self.f.md5 }
+        if self.f.md5.is_empty() {
+            EMPTY_MD5
+        } else {
+            &self.f.md5
+        }
     }
     fn live(&self) -> bool {
         self.gone.is_none()
@@ -84,8 +89,12 @@ fn item(f: RFile) -> Option<Item> {
     // Only names this PC may write to (C3): safe, and of their kind.
     let ok = is_safe(&f.name)
         && match kind {
-            Kind::Memo => f.name.to_ascii_lowercase().ends_with(".md") && !f.name.split('/').any(|p| p.starts_with('.')),
-            Kind::Board => local::board_folder(&f.name).is_some_and(|b| !b.split('/').any(|p| p.starts_with('.'))),
+            Kind::Memo => {
+                f.name.to_ascii_lowercase().ends_with(".md")
+                    && !f.name.split('/').any(|p| p.starts_with('.'))
+            }
+            Kind::Board => local::board_folder(&f.name)
+                .is_some_and(|b| !b.split('/').any(|p| p.starts_with('.'))),
             Kind::Dir => !f.name.is_empty() && !f.name.split('/').any(|p| p.starts_with('.')),
         };
     if !ok {
@@ -103,7 +112,14 @@ const HISTORY: usize = 10;
 /// history. A PC whose last known version is in there built on it.
 fn history_after(it: &Item) -> BTreeMap<String, Option<String>> {
     let mut v: Vec<String> = vec![it.md5()[..8].to_string()];
-    for x in it.f.props.get("h").map(String::as_str).unwrap_or("").split(',').filter(|x| x.len() == 8) {
+    for x in
+        it.f.props
+            .get("h")
+            .map(String::as_str)
+            .unwrap_or("")
+            .split(',')
+            .filter(|x| x.len() == 8)
+    {
         if !v.iter().any(|y| y == x) {
             v.push(x.to_string());
         }
@@ -139,18 +155,34 @@ fn gone_now(now: i64) -> BTreeMap<String, Option<String>> {
 #[derive(Clone, Debug)]
 enum Act {
     /// Nothing about the content; maybe a path change.
-    Keep { lpath: String },
-    Upload { lpath: String },
-    Download { lpath: String },
-    Conflict { lpath: String },
+    Keep {
+        lpath: String,
+    },
+    Upload {
+        lpath: String,
+    },
+    Download {
+        lpath: String,
+    },
+    Conflict {
+        lpath: String,
+    },
     /// Both sides have the same new content.
-    Settle { lpath: String },
+    Settle {
+        lpath: String,
+    },
     /// Tombstone on Drive, unchanged here: to the trash.
-    Trash { lpath: String },
+    Trash {
+        lpath: String,
+    },
     /// Tombstone on Drive, changed here: take the tombstone off with this content.
-    Revive { lpath: String },
+    Revive {
+        lpath: String,
+    },
     /// Gone from Drive entirely: upload again as new.
-    Recreate { lpath: String },
+    Recreate {
+        lpath: String,
+    },
     /// Deleted here, unchanged on Drive: tombstone.
     Tombstone,
     /// Deleted here, changed on Drive: download again.
@@ -187,7 +219,15 @@ impl Run<'_> {
     }
 
     fn track(&mut self, id: &str, kind: Kind, path: &str, md5: &str, base: &str) {
-        self.st.items.insert(id.to_string(), Entry { kind, path: path.to_string(), md5: md5.to_string(), base: base.to_string() });
+        self.st.items.insert(
+            id.to_string(),
+            Entry {
+                kind,
+                path: path.to_string(),
+                md5: md5.to_string(),
+                base: base.to_string(),
+            },
+        );
         self.save();
     }
 
@@ -202,7 +242,14 @@ impl Run<'_> {
 
     /// Change an item on Drive and keep the run's picture of Drive in step
     /// (a later step of the same run must see the tombstone or new name).
-    fn upd(&mut self, remote: &mut BTreeMap<String, Item>, id: &str, name: Option<&str>, props: &BTreeMap<String, Option<String>>, content: Option<&str>) -> Result<RFile, Stop> {
+    fn upd(
+        &mut self,
+        remote: &mut BTreeMap<String, Item>,
+        id: &str,
+        name: Option<&str>,
+        props: &BTreeMap<String, Option<String>>,
+        content: Option<&str>,
+    ) -> Result<RFile, Stop> {
         let f = self.r.update(id, name, props, content)?;
         match item(f.clone()) {
             Some(it) => {
@@ -218,20 +265,33 @@ impl Run<'_> {
     /// Drive's item is still what the run listed (content and live/gone):
     /// Drive has no If-Match, so look again just before writing over it.
     fn fresh(&mut self, remote: &BTreeMap<String, Item>, id: &str) -> Result<bool, Stop> {
-        let Some(was) = remote.get(id) else { return Ok(self.r.get(id)?.is_none()) };
+        let Some(was) = remote.get(id) else {
+            return Ok(self.r.get(id)?.is_none());
+        };
         Ok(match self.r.get(id)?.and_then(item) {
-            Some(now) => now.md5() == was.md5() && now.live() == was.live() && now.f.name == was.f.name,
+            Some(now) => {
+                now.md5() == was.md5() && now.live() == was.live() && now.f.name == was.f.name
+            }
             None => false,
         })
     }
 
     /// Create on Drive, unless a live item already holds the same name and
     /// content.
-    fn create(&mut self, remote: &mut BTreeMap<String, Item>, kind: Kind, name: &str, text: &str) -> Result<RFile, Stop> {
+    fn create(
+        &mut self,
+        remote: &mut BTreeMap<String, Item>,
+        kind: Kind,
+        name: &str,
+        text: &str,
+    ) -> Result<RFile, Stop> {
         let md5 = md5_hex(text.as_bytes());
         // Tracked or not: the same name and text is the same item (a run
         // cut short after making it, or a second try of one conflict).
-        if let Some(it) = remote.values().find(|i| i.kind == kind && i.live() && i.f.name == name && i.md5() == md5) {
+        if let Some(it) = remote
+            .values()
+            .find(|i| i.kind == kind && i.live() && i.f.name == name && i.md5() == md5)
+        {
             return Ok(it.f.clone());
         }
         let f = self.r.create(name, &props(kind), text)?;
@@ -245,14 +305,31 @@ impl Run<'_> {
 /// Sync once. `save` is called with the state after every change (write
 /// it to disk there). Network errors stop the run (what is done is kept);
 /// this PC's file errors are reported per item.
-pub fn sync(root: &Path, st: &mut State, save: &mut dyn FnMut(&State), r: &mut dyn Remote, opts: &Opts) -> Report {
+pub fn sync(
+    root: &Path,
+    st: &mut State,
+    save: &mut dyn FnMut(&State),
+    r: &mut dyn Remote,
+    opts: &Opts,
+) -> Report {
     let root_key = root.to_string_lossy().to_string();
     if st.root != root_key || st.account != opts.account {
         // Another data folder or account: a first sync (a union; nothing deleted).
-        *st = State { root: root_key, account: opts.account.clone(), ..State::default() };
+        *st = State {
+            root: root_key,
+            account: opts.account.clone(),
+            ..State::default()
+        };
     }
     local::clean_tmp(root);
-    let mut run = Run { root, st, save, r, rep: Report::default(), now: opts.now };
+    let mut run = Run {
+        root,
+        st,
+        save,
+        r,
+        rep: Report::default(),
+        now: opts.now,
+    };
     match go(&mut run, opts) {
         Ok(()) => {}
         Err(Stop::Net(NetError::Auth(e))) => {
@@ -265,8 +342,17 @@ pub fn sync(root: &Path, st: &mut State, save: &mut dyn FnMut(&State), r: &mut d
         run.st.last_ok = opts.now;
         run.st.last_error.clear();
     } else {
-        run.st.last_error = run.rep.blocked.clone().or_else(|| run.rep.errors.first().cloned()).unwrap_or_default();
-        log::warn!("memo sync: {} (all: {})", run.st.last_error, run.rep.errors.join("; "));
+        run.st.last_error = run
+            .rep
+            .blocked
+            .clone()
+            .or_else(|| run.rep.errors.first().cloned())
+            .unwrap_or_default();
+        log::warn!(
+            "memo sync: {} (all: {})",
+            run.st.last_error,
+            run.rep.errors.join("; ")
+        );
     }
     run.save();
     local::prune_backups(root, 30);
@@ -277,17 +363,32 @@ fn go(run: &mut Run, opts: &Opts) -> Result<(), Stop> {
     let loc = match local::scan(run.root) {
         Ok(l) => l,
         Err(e) => {
-            run.rep.blocked = Some(format!("could not read the data folder ({e}); nothing synced"));
+            run.rep.blocked = Some(format!(
+                "could not read the data folder ({e}); nothing synced"
+            ));
             return Ok(());
         }
     };
-    let mut remote: BTreeMap<String, Item> = run.r.list()?.into_iter().filter_map(item).map(|i| (i.f.id.clone(), i)).collect();
+    let mut remote: BTreeMap<String, Item> = run
+        .r
+        .list()?
+        .into_iter()
+        .filter_map(item)
+        .map(|i| (i.f.id.clone(), i))
+        .collect();
     let first = run.st.items.is_empty();
 
     // Safety: memos tracked but the folder is empty (an unplugged drive).
-    let tracked_memos = run.st.items.values().filter(|e| e.kind == Kind::Memo).count();
+    let tracked_memos = run
+        .st
+        .items
+        .values()
+        .filter(|e| e.kind == Kind::Memo)
+        .count();
     if tracked_memos > 0 && loc.memos.is_empty() && loc.skipped.is_empty() {
-        run.rep.blocked = Some(format!("the data folder has no memos but {tracked_memos} were synced; is it the right folder?"));
+        run.rep.blocked = Some(format!(
+            "the data folder has no memos but {tracked_memos} were synced; is it the right folder?"
+        ));
         return Ok(());
     }
 
@@ -307,7 +408,10 @@ fn go(run: &mut Run, opts: &Opts) -> Result<(), Stop> {
 fn dedupe(run: &mut Run, remote: &mut BTreeMap<String, Item>) -> Result<(), Stop> {
     let mut groups: BTreeMap<(String, String, &'static str), Vec<String>> = BTreeMap::new();
     for it in remote.values().filter(|i| i.live()) {
-        groups.entry((it.f.name.clone(), it.md5().to_string(), it.kind.name())).or_default().push(it.f.id.clone());
+        groups
+            .entry((it.f.name.clone(), it.md5().to_string(), it.kind.name()))
+            .or_default()
+            .push(it.f.id.clone());
     }
     for ids in groups.into_values().filter(|v| v.len() > 1) {
         let keep = ids.iter().min().cloned().expect("two or more");
@@ -329,8 +433,18 @@ fn dedupe(run: &mut Run, remote: &mut BTreeMap<String, Item>) -> Result<(), Stop
 }
 
 /// Board folders: new ones here go up, new ones on Drive are made here.
-fn dirs_create(run: &mut Run, loc: &Local, remote: &mut BTreeMap<String, Item>) -> Result<(), Stop> {
-    let tracked: BTreeSet<String> = run.st.items.values().filter(|e| e.kind == Kind::Dir).map(|e| e.path.clone()).collect();
+fn dirs_create(
+    run: &mut Run,
+    loc: &Local,
+    remote: &mut BTreeMap<String, Item>,
+) -> Result<(), Stop> {
+    let tracked: BTreeSet<String> = run
+        .st
+        .items
+        .values()
+        .filter(|e| e.kind == Kind::Dir)
+        .map(|e| e.path.clone())
+        .collect();
     for d in &loc.dirs {
         if tracked.contains(d) || local::frozen(loc, d) {
             continue;
@@ -342,7 +456,11 @@ fn dirs_create(run: &mut Run, loc: &Local, remote: &mut BTreeMap<String, Item>) 
         run.track(&f.id, Kind::Dir, d, EMPTY_MD5, "");
     }
     let tracked_ids: BTreeSet<String> = run.st.items.keys().cloned().collect();
-    let new: Vec<Item> = remote.values().filter(|i| i.kind == Kind::Dir && i.live() && !tracked_ids.contains(&i.f.id)).cloned().collect();
+    let new: Vec<Item> = remote
+        .values()
+        .filter(|i| i.kind == Kind::Dir && i.live() && !tracked_ids.contains(&i.f.id))
+        .cloned()
+        .collect();
     for it in new {
         if let Err(e) = std::fs::create_dir_all(local::abs(run.root, &it.f.name)) {
             run.io(&it.f.name, e);
@@ -360,7 +478,13 @@ fn stem(path: &str) -> &str {
 
 /// The file a tracked memo is at now: its path, or where it was moved to
 /// (one candidate only, I2). `Err` = cannot tell (frozen).
-fn find_local(run: &Run, loc: &Local, e: &Entry, untracked: &BTreeSet<String>, used: &BTreeSet<String>) -> Result<Option<String>, String> {
+fn find_local(
+    run: &Run,
+    loc: &Local,
+    e: &Entry,
+    untracked: &BTreeSet<String>,
+    used: &BTreeSet<String>,
+) -> Result<Option<String>, String> {
     if loc.memos.contains_key(&e.path) {
         return Ok(Some(e.path.clone()));
     }
@@ -374,12 +498,20 @@ fn find_local(run: &Run, loc: &Local, e: &Entry, untracked: &BTreeSet<String>, u
         Ok(_) => return Err(format!("{}: there but not read", e.path)),
     }
     let free = |p: &&String| !used.contains(*p);
-    let by_name: Vec<&String> = untracked.iter().filter(free).filter(|p| stem(p) == stem(&e.path)).collect();
+    let by_name: Vec<&String> = untracked
+        .iter()
+        .filter(free)
+        .filter(|p| stem(p) == stem(&e.path))
+        .collect();
     if by_name.len() == 1 {
         return Ok(Some(by_name[0].clone()));
     }
     if e.md5 != EMPTY_MD5 {
-        let by_md5: Vec<&String> = untracked.iter().filter(free).filter(|p| loc.memos[*p].md5 == e.md5).collect();
+        let by_md5: Vec<&String> = untracked
+            .iter()
+            .filter(free)
+            .filter(|p| loc.memos[*p].md5 == e.md5)
+            .collect();
         if by_md5.len() == 1 {
             return Ok(Some(by_md5[0].clone()));
         }
@@ -387,21 +519,45 @@ fn find_local(run: &Run, loc: &Local, e: &Entry, untracked: &BTreeSet<String>, u
     Ok(None)
 }
 
-fn memos(run: &mut Run, loc: &Local, remote: &mut BTreeMap<String, Item>, opts: &Opts, first: bool) -> Result<(), Stop> {
-    let tracked_paths: BTreeSet<String> = run.st.items.values().filter(|e| e.kind == Kind::Memo).map(|e| e.path.clone()).collect();
-    let untracked: BTreeSet<String> = loc.memos.keys().filter(|p| !tracked_paths.contains(*p)).cloned().collect();
+fn memos(
+    run: &mut Run,
+    loc: &Local,
+    remote: &mut BTreeMap<String, Item>,
+    opts: &Opts,
+    first: bool,
+) -> Result<(), Stop> {
+    let tracked_paths: BTreeSet<String> = run
+        .st
+        .items
+        .values()
+        .filter(|e| e.kind == Kind::Memo)
+        .map(|e| e.path.clone())
+        .collect();
+    let untracked: BTreeSet<String> = loc
+        .memos
+        .keys()
+        .filter(|p| !tracked_paths.contains(*p))
+        .cloned()
+        .collect();
     let mut used: BTreeSet<String> = BTreeSet::new();
 
     // Plan every tracked memo.
-    let entries: Vec<(String, Entry)> = run.st.items.iter().filter(|(_, e)| e.kind == Kind::Memo).map(|(i, e)| (i.clone(), e.clone())).collect();
+    let entries: Vec<(String, Entry)> = run
+        .st
+        .items
+        .iter()
+        .filter(|(_, e)| e.kind == Kind::Memo)
+        .map(|(i, e)| (i.clone(), e.clone()))
+        .collect();
     let mut plan: Vec<(String, Entry, Act)> = Vec::new();
     for (id, e) in entries {
         // Missing from the list: make sure before calling it gone (I8).
         if !remote.contains_key(&id)
             && let Some(f) = run.r.get(&id)?
-                && let Some(it) = item(f) {
-                    remote.insert(id.clone(), it);
-                }
+            && let Some(it) = item(f)
+        {
+            remote.insert(id.clone(), it);
+        }
         let r = remote.get(&id).cloned();
         let lpath = match find_local(run, loc, &e, &untracked, &used) {
             Ok(p) => p,
@@ -418,7 +574,11 @@ fn memos(run: &mut Run, loc: &Local, remote: &mut BTreeMap<String, Item>, opts: 
                 let lm = &loc.memos[lp].md5;
                 let lc = *lm != e.md5;
                 if !it.live() {
-                    if lc { Act::Revive { lpath: lp.clone() } } else { Act::Trash { lpath: lp.clone() } }
+                    if lc {
+                        Act::Revive { lpath: lp.clone() }
+                    } else {
+                        Act::Trash { lpath: lp.clone() }
+                    }
                 } else {
                     let rc = it.md5() != e.md5;
                     match (lc, rc) {
@@ -426,7 +586,9 @@ fn memos(run: &mut Run, loc: &Local, remote: &mut BTreeMap<String, Item>, opts: 
                         (true, false) => Act::Upload { lpath: lp.clone() },
                         // Drive's text was written by a PC that never saw this
                         // PC's last upload (two uploads at once): keep both.
-                        (false, true) if lost_update(it, &e.md5) => Act::Conflict { lpath: lp.clone() },
+                        (false, true) if lost_update(it, &e.md5) => {
+                            Act::Conflict { lpath: lp.clone() }
+                        }
                         (false, true) => Act::Download { lpath: lp.clone() },
                         (true, true) if lm == it.md5() => Act::Settle { lpath: lp.clone() },
                         (true, true) => Act::Conflict { lpath: lp.clone() },
@@ -435,22 +597,40 @@ fn memos(run: &mut Run, loc: &Local, remote: &mut BTreeMap<String, Item>, opts: 
             }
             (Some(lp), None) => Act::Recreate { lpath: lp.clone() },
             (None, Some(it)) if it.live() => {
-                if it.md5() != e.md5 { Act::Restore } else { Act::Tombstone }
+                if it.md5() != e.md5 {
+                    Act::Restore
+                } else {
+                    Act::Tombstone
+                }
             }
             (None, _) => Act::Forget,
         };
         // An emptied memo is not an edit to send everywhere (I10).
         let act = match act {
-            Act::Upload { lpath } | Act::Conflict { lpath } if loc.memos[&lpath].text.is_empty() && e.md5 != EMPTY_MD5 => Act::Freeze(format!("{lpath}: empty now; not sent (edit it to send)")),
+            Act::Upload { lpath } | Act::Conflict { lpath }
+                if loc.memos[&lpath].text.is_empty() && e.md5 != EMPTY_MD5 =>
+            {
+                Act::Freeze(format!("{lpath}: empty now; not sent (edit it to send)"))
+            }
             a => a,
         };
         plan.push((id, e, act));
     }
 
     // Safety stop: many deletes, or all of them.
-    let deletes = plan.iter().filter(|(_, _, a)| matches!(a, Act::Trash { .. } | Act::Tombstone)).count();
-    if !opts.allow_deletes && deletes > 0 && ((deletes > 10 && deletes * 2 >= tracked_paths.len()) || (tracked_paths.len() >= 3 && deletes == tracked_paths.len())) {
-        run.rep.blocked = Some(format!("this sync would delete {deletes} of {} memos; confirm to go on", tracked_paths.len()));
+    let deletes = plan
+        .iter()
+        .filter(|(_, _, a)| matches!(a, Act::Trash { .. } | Act::Tombstone))
+        .count();
+    if !opts.allow_deletes
+        && deletes > 0
+        && ((deletes > 10 && deletes * 2 >= tracked_paths.len())
+            || (tracked_paths.len() >= 3 && deletes == tracked_paths.len()))
+    {
+        run.rep.blocked = Some(format!(
+            "this sync would delete {deletes} of {} memos; confirm to go on",
+            tracked_paths.len()
+        ));
         run.rep.can_allow = true;
         return Ok(());
     }
@@ -460,21 +640,32 @@ fn memos(run: &mut Run, loc: &Local, remote: &mut BTreeMap<String, Item>, opts: 
     }
 
     // Memos new on this PC.
-    let left: Vec<String> = untracked.iter().filter(|p| !used.contains(*p)).cloned().collect();
+    let left: Vec<String> = untracked
+        .iter()
+        .filter(|p| !used.contains(*p))
+        .cloned()
+        .collect();
     for p in left {
         new_local(run, loc, remote, &p, first)?;
     }
 
     // Memos new on Drive.
     let tracked_ids: BTreeSet<String> = run.st.items.keys().cloned().collect();
-    let new: Vec<Item> = remote.values().filter(|i| i.kind == Kind::Memo && i.live() && !tracked_ids.contains(&i.f.id)).cloned().collect();
+    let new: Vec<Item> = remote
+        .values()
+        .filter(|i| i.kind == Kind::Memo && i.live() && !tracked_ids.contains(&i.f.id))
+        .cloned()
+        .collect();
     for it in new {
         if local::frozen(loc, &it.f.name) {
             continue;
         }
         let text = run.r.download(&it.f.id)?;
         if md5_hex(text.as_bytes()) != it.md5() {
-            run.rep.errors.push(format!("{}: download did not match Drive's checksum", it.f.name));
+            run.rep.errors.push(format!(
+                "{}: download did not match Drive's checksum",
+                it.f.name
+            ));
             continue;
         }
         let mut path = it.f.name.clone();
@@ -484,7 +675,11 @@ fn memos(run: &mut Run, loc: &Local, remote: &mut BTreeMap<String, Item>, opts: 
                 if local::md5_of(run.root, &path).ok().flatten().as_deref() == Some(it.md5()) {
                     true
                 } else {
-                    path = local::free_path(run.root, parent_of(&it.f.name), it.f.name.rsplit('/').next().unwrap_or(""));
+                    path = local::free_path(
+                        run.root,
+                        parent_of(&it.f.name),
+                        it.f.name.rsplit('/').next().unwrap_or(""),
+                    );
                     match local::write_if(run.root, &path, None, &text) {
                         Ok(w) => {
                             if w {
@@ -513,10 +708,20 @@ fn memos(run: &mut Run, loc: &Local, remote: &mut BTreeMap<String, Item>, opts: 
 }
 
 /// A memo on this PC with no Drive item yet.
-fn new_local(run: &mut Run, loc: &Local, remote: &mut BTreeMap<String, Item>, p: &str, first: bool) -> Result<(), Stop> {
+fn new_local(
+    run: &mut Run,
+    loc: &Local,
+    remote: &mut BTreeMap<String, Item>,
+    p: &str,
+    first: bool,
+) -> Result<(), Stop> {
     let lf: &LFile = &loc.memos[p];
     let tracked: BTreeSet<String> = run.st.items.keys().cloned().collect();
-    let same_path: Vec<Item> = remote.values().filter(|i| i.kind == Kind::Memo && i.f.name == p && !tracked.contains(&i.f.id)).cloned().collect();
+    let same_path: Vec<Item> = remote
+        .values()
+        .filter(|i| i.kind == Kind::Memo && i.f.name == p && !tracked.contains(&i.f.id))
+        .cloned()
+        .collect();
     // A live item at the same path.
     if let Some(it) = same_path.iter().find(|i| i.live()) {
         if it.md5() == lf.md5 {
@@ -559,7 +764,11 @@ fn new_local(run: &mut Run, loc: &Local, remote: &mut BTreeMap<String, Item>, p:
         let f = run.upd(remote, &it.f.id, Some(p), &ungone(), Some(&lf.text))?;
         run.st.seen_gone.retain(|g| *g != it.f.id);
         run.rep.up += 1;
-        let md5 = if f.md5.is_empty() { lf.md5.clone() } else { f.md5.clone() };
+        let md5 = if f.md5.is_empty() {
+            lf.md5.clone()
+        } else {
+            f.md5.clone()
+        };
         run.track(&f.id, Kind::Memo, p, &md5, "");
         return Ok(());
     }
@@ -569,7 +778,13 @@ fn new_local(run: &mut Run, loc: &Local, remote: &mut BTreeMap<String, Item>, p:
     Ok(())
 }
 
-fn apply(run: &mut Run, remote: &mut BTreeMap<String, Item>, id: &str, e: &Entry, act: Act) -> Result<(), Stop> {
+fn apply(
+    run: &mut Run,
+    remote: &mut BTreeMap<String, Item>,
+    id: &str,
+    e: &Entry,
+    act: Act,
+) -> Result<(), Stop> {
     let lfile = |run: &Run, p: &str| -> Option<(String, String)> {
         let bytes = std::fs::read(local::abs(run.root, p)).ok()?;
         let md5 = md5_hex(&bytes);
@@ -585,9 +800,13 @@ fn apply(run: &mut Run, remote: &mut BTreeMap<String, Item>, id: &str, e: &Entry
             run.track(id, Kind::Memo, &final_path, &md5, "");
         }
         Act::Upload { lpath } => {
-            let Some((text, md5)) = lfile(run, &lpath) else { return Ok(()) };
+            let Some((text, md5)) = lfile(run, &lpath) else {
+                return Ok(());
+            };
             if text.is_empty() && e.md5 != EMPTY_MD5 {
-                run.rep.frozen.push(format!("{lpath}: empty now; not sent (edit it to send)"));
+                run.rep
+                    .frozen
+                    .push(format!("{lpath}: empty now; not sent (edit it to send)"));
                 return Ok(());
             }
             // Drive has no If-Match: look again just before (§4).
@@ -596,9 +815,19 @@ fn apply(run: &mut Run, remote: &mut BTreeMap<String, Item>, id: &str, e: &Entry
             }
             let it = remote[id].clone();
             let name = path_choice(e, &lpath, &it);
-            let f = run.upd(remote, id, (name != it.f.name).then_some(name.as_str()), &history_after(&it), Some(&text))?;
+            let f = run.upd(
+                remote,
+                id,
+                (name != it.f.name).then_some(name.as_str()),
+                &history_after(&it),
+                Some(&text),
+            )?;
             run.rep.up += 1;
-            let rmd5 = if f.md5.is_empty() { md5.clone() } else { f.md5.clone() };
+            let rmd5 = if f.md5.is_empty() {
+                md5.clone()
+            } else {
+                f.md5.clone()
+            };
             let final_path = local_path_follow(run, &lpath, &name, &rmd5);
             run.track(id, Kind::Memo, &final_path, &rmd5, "");
         }
@@ -606,7 +835,9 @@ fn apply(run: &mut Run, remote: &mut BTreeMap<String, Item>, id: &str, e: &Entry
             let it = remote[id].clone();
             let text = run.r.download(id)?;
             if md5_hex(text.as_bytes()) != it.md5() {
-                run.rep.errors.push(format!("{lpath}: download did not match Drive's checksum"));
+                run.rep
+                    .errors
+                    .push(format!("{lpath}: download did not match Drive's checksum"));
                 return Ok(());
             }
             match local::write_if(run.root, &lpath, Some(&e.md5), &text) {
@@ -625,22 +856,32 @@ fn apply(run: &mut Run, remote: &mut BTreeMap<String, Item>, id: &str, e: &Entry
             let rtext = run.r.download(id)?;
             let rmd5 = md5_hex(rtext.as_bytes());
             if rmd5 != it.md5() {
-                run.rep.errors.push(format!("{lpath}: download did not match Drive's checksum"));
+                run.rep
+                    .errors
+                    .push(format!("{lpath}: download did not match Drive's checksum"));
                 return Ok(());
             }
-            let Some((ltext, lmd5)) = lfile(run, &lpath) else { return Ok(()) };
+            let Some((ltext, lmd5)) = lfile(run, &lpath) else {
+                return Ok(());
+            };
             // Drive's text becomes a conflict copy: on Drive first, then here.
             let mut cpath = local::conflict_path(&lpath, &rmd5);
             let have = local::md5_of(run.root, &cpath).ok().flatten();
             if have.as_deref().is_some_and(|m| m != rmd5) {
-                cpath = local::free_path(run.root, parent_of(&cpath), cpath.rsplit('/').next().unwrap_or(""));
+                cpath = local::free_path(
+                    run.root,
+                    parent_of(&cpath),
+                    cpath.rsplit('/').next().unwrap_or(""),
+                );
             }
             let cf = run.create(remote, Kind::Memo, &cpath, &rtext)?;
             if have.as_deref() != Some(rmd5.as_str()) {
                 match local::write_if(run.root, &cpath, None, &rtext) {
                     Ok(true) => {}
                     Ok(false) => {
-                        run.rep.errors.push(format!("{cpath}: could not write the conflict copy"));
+                        run.rep
+                            .errors
+                            .push(format!("{cpath}: could not write the conflict copy"));
                         return Ok(());
                     }
                     Err(err) => {
@@ -657,9 +898,19 @@ fn apply(run: &mut Run, remote: &mut BTreeMap<String, Item>, id: &str, e: &Entry
                 return Ok(());
             }
             let name = path_choice(e, &lpath, &it);
-            let f = run.upd(remote, id, (name != it.f.name).then_some(name.as_str()), &history_after(&it), Some(&ltext))?;
+            let f = run.upd(
+                remote,
+                id,
+                (name != it.f.name).then_some(name.as_str()),
+                &history_after(&it),
+                Some(&ltext),
+            )?;
             run.rep.up += 1;
-            let md5 = if f.md5.is_empty() { lmd5 } else { f.md5.clone() };
+            let md5 = if f.md5.is_empty() {
+                lmd5
+            } else {
+                f.md5.clone()
+            };
             let final_path = local_path_follow(run, &lpath, &name, &md5);
             run.track(id, Kind::Memo, &final_path, &md5, "");
         }
@@ -676,9 +927,13 @@ fn apply(run: &mut Run, remote: &mut BTreeMap<String, Item>, id: &str, e: &Entry
             }
         }
         Act::Revive { lpath } => {
-            let Some((text, md5)) = lfile(run, &lpath) else { return Ok(()) };
+            let Some((text, md5)) = lfile(run, &lpath) else {
+                return Ok(());
+            };
             if text.is_empty() && e.md5 != EMPTY_MD5 {
-                run.rep.frozen.push(format!("{lpath}: empty now; not sent (edit it to send)"));
+                run.rep
+                    .frozen
+                    .push(format!("{lpath}: empty now; not sent (edit it to send)"));
                 return Ok(());
             }
             if !run.fresh(remote, id)? {
@@ -692,7 +947,9 @@ fn apply(run: &mut Run, remote: &mut BTreeMap<String, Item>, id: &str, e: &Entry
             run.track(id, Kind::Memo, &lpath, &md5, "");
         }
         Act::Recreate { lpath } => {
-            let Some((text, md5)) = lfile(run, &lpath) else { return Ok(()) };
+            let Some((text, md5)) = lfile(run, &lpath) else {
+                return Ok(());
+            };
             let f = run.create(remote, Kind::Memo, &lpath, &text)?;
             run.rep.up += 1;
             run.st.items.remove(id);
@@ -710,12 +967,19 @@ fn apply(run: &mut Run, remote: &mut BTreeMap<String, Item>, id: &str, e: &Entry
             let it = remote[id].clone();
             let text = run.r.download(id)?;
             if md5_hex(text.as_bytes()) != it.md5() {
-                run.rep.errors.push(format!("{}: download did not match Drive's checksum", it.f.name));
+                run.rep.errors.push(format!(
+                    "{}: download did not match Drive's checksum",
+                    it.f.name
+                ));
                 return Ok(());
             }
             let mut path = it.f.name.clone();
             if local::abs(run.root, &path).exists() {
-                path = local::free_path(run.root, parent_of(&path), path.rsplit('/').next().unwrap_or(""));
+                path = local::free_path(
+                    run.root,
+                    parent_of(&path),
+                    path.rsplit('/').next().unwrap_or(""),
+                );
             }
             match local::write_if(run.root, &path, None, &text) {
                 Ok(true) => {
@@ -736,7 +1000,11 @@ fn apply(run: &mut Run, remote: &mut BTreeMap<String, Item>, id: &str, e: &Entry
 /// The path both sides should have (I1): one side moved, that one; both
 /// moved, this PC's.
 fn path_choice(e: &Entry, lpath: &str, it: &Item) -> String {
-    if lpath != e.path { lpath.to_string() } else { it.f.name.clone() }
+    if lpath != e.path {
+        lpath.to_string()
+    } else {
+        it.f.name.clone()
+    }
 }
 
 /// After an upload that may have taken Drive's path: move the file here
@@ -755,7 +1023,15 @@ fn local_path_follow(run: &mut Run, lpath: &str, want: &str, md5: &str) -> Strin
 }
 
 /// Settle the path of an item whose content is the same on both sides.
-fn paths(run: &mut Run, remote: &mut BTreeMap<String, Item>, id: &str, e: &Entry, lpath: &str, it: &Item, md5: &str) -> Result<String, Stop> {
+fn paths(
+    run: &mut Run,
+    remote: &mut BTreeMap<String, Item>,
+    id: &str,
+    e: &Entry,
+    lpath: &str,
+    it: &Item,
+    md5: &str,
+) -> Result<String, Stop> {
     let want = path_choice(e, lpath, it);
     let mut have = lpath.to_string();
     if have != want {
@@ -775,18 +1051,32 @@ fn paths(run: &mut Run, remote: &mut BTreeMap<String, Item>, id: &str, e: &Entry
 /// both changed: this PC's. A card deleted on one side and changed on the
 /// other stays.
 pub fn merge_board(base: &str, here: &str, there: &str) -> Option<String> {
-    let obj = |t: &str| serde_json::from_str::<Value>(t).ok().and_then(|v| v.as_object().cloned());
+    let obj = |t: &str| {
+        serde_json::from_str::<Value>(t)
+            .ok()
+            .and_then(|v| v.as_object().cloned())
+    };
     let b = obj(base).unwrap_or_default();
     let (h, t) = (obj(here)?, obj(there)?);
     let mut out = merge_maps(&b, &h, &t, true);
     // Cards: per card.
-    let cards = |m: &Map<String, Value>| m.get("cards").and_then(Value::as_object).cloned().unwrap_or_default();
+    let cards = |m: &Map<String, Value>| {
+        m.get("cards")
+            .and_then(Value::as_object)
+            .cloned()
+            .unwrap_or_default()
+    };
     let merged_cards = merge_maps(&cards(&b), &cards(&h), &cards(&t), false);
     out.insert("cards".into(), Value::Object(merged_cards));
     Some(serde_json::to_string_pretty(&Value::Object(out)).unwrap_or_default() + "\n")
 }
 
-fn merge_maps(b: &Map<String, Value>, h: &Map<String, Value>, t: &Map<String, Value>, skip_cards: bool) -> Map<String, Value> {
+fn merge_maps(
+    b: &Map<String, Value>,
+    h: &Map<String, Value>,
+    t: &Map<String, Value>,
+    skip_cards: bool,
+) -> Map<String, Value> {
     let keys: BTreeSet<&String> = b.keys().chain(h.keys()).chain(t.keys()).collect();
     let mut out = Map::new();
     for k in keys {
@@ -818,7 +1108,13 @@ fn boards(run: &mut Run, remote: &mut BTreeMap<String, Item>) -> Result<(), Stop
             return Ok(());
         }
     };
-    let entries: Vec<(String, Entry)> = run.st.items.iter().filter(|(_, e)| e.kind == Kind::Board).map(|(i, e)| (i.clone(), e.clone())).collect();
+    let entries: Vec<(String, Entry)> = run
+        .st
+        .items
+        .iter()
+        .filter(|(_, e)| e.kind == Kind::Board)
+        .map(|(i, e)| (i.clone(), e.clone()))
+        .collect();
     let mut done: BTreeSet<String> = BTreeSet::new();
     for (id, e) in entries {
         let folder = local::board_folder(&e.path).unwrap_or("").to_string();
@@ -827,9 +1123,10 @@ fn boards(run: &mut Run, remote: &mut BTreeMap<String, Item>) -> Result<(), Stop
         let folder_here = folder.is_empty() || loc.dirs.contains(&folder);
         if !remote.contains_key(&id)
             && let Some(f) = run.r.get(&id)?
-                && let Some(it) = item(f) {
-                    remote.insert(id.clone(), it);
-                }
+            && let Some(it) = item(f)
+        {
+            remote.insert(id.clone(), it);
+        }
         let r = remote.get(&id).cloned();
         match (l, r) {
             (Some(l), Some(it)) if it.live() => {
@@ -837,7 +1134,9 @@ fn boards(run: &mut Run, remote: &mut BTreeMap<String, Item>) -> Result<(), Stop
                 if lc && rc && l.md5 != it.md5() {
                     let there = run.r.download(&id)?;
                     let Some(merged) = merge_board(&e.base, &l.text, &there) else {
-                        run.rep.frozen.push(format!("{}: unreadable layout left alone", e.path));
+                        run.rep
+                            .frozen
+                            .push(format!("{}: unreadable layout left alone", e.path));
                         continue;
                     };
                     if !local::write_if(run.root, &e.path, Some(&l.md5), &merged).unwrap_or(false) {
@@ -890,18 +1189,31 @@ fn boards(run: &mut Run, remote: &mut BTreeMap<String, Item>) -> Result<(), Stop
             continue;
         }
         let bp = local::board_path(folder);
-        let twin = remote.values().find(|i| i.kind == Kind::Board && i.live() && i.f.name == bp && !tracked.contains(&i.f.id)).cloned();
+        let twin = remote
+            .values()
+            .find(|i| {
+                i.kind == Kind::Board && i.live() && i.f.name == bp && !tracked.contains(&i.f.id)
+            })
+            .cloned();
         match twin {
             Some(it) => {
                 let there = run.r.download(&it.f.id)?;
                 let merged = merge_board("", &l.text, &there).unwrap_or_else(|| l.text.clone());
-                if merged != l.text && !local::write_if(run.root, &bp, Some(&l.md5), &merged).unwrap_or(false) {
+                if merged != l.text
+                    && !local::write_if(run.root, &bp, Some(&l.md5), &merged).unwrap_or(false)
+                {
                     continue;
                 }
                 if md5_hex(merged.as_bytes()) != it.md5() {
                     run.upd(remote, &it.f.id, None, &BTreeMap::new(), Some(&merged))?;
                 }
-                run.track(&it.f.id, Kind::Board, &bp, &md5_hex(merged.as_bytes()), &merged);
+                run.track(
+                    &it.f.id,
+                    Kind::Board,
+                    &bp,
+                    &md5_hex(merged.as_bytes()),
+                    &merged,
+                );
             }
             None => {
                 let f = run.create(remote, Kind::Board, &bp, &l.text)?;
@@ -910,10 +1222,16 @@ fn boards(run: &mut Run, remote: &mut BTreeMap<String, Item>) -> Result<(), Stop
         }
     }
     let tracked: BTreeSet<String> = run.st.items.keys().cloned().collect();
-    let new: Vec<Item> = remote.values().filter(|i| i.kind == Kind::Board && i.live() && !tracked.contains(&i.f.id)).cloned().collect();
+    let new: Vec<Item> = remote
+        .values()
+        .filter(|i| i.kind == Kind::Board && i.live() && !tracked.contains(&i.f.id))
+        .cloned()
+        .collect();
     for it in new {
         let folder = local::board_folder(&it.f.name).unwrap_or("").to_string();
-        if !(folder.is_empty() || local::abs(run.root, &folder).is_dir()) || loc.boards.contains_key(&folder) {
+        if !(folder.is_empty() || local::abs(run.root, &folder).is_dir())
+            || loc.boards.contains_key(&folder)
+        {
             continue;
         }
         let there = run.r.download(&it.f.id)?;
@@ -927,7 +1245,13 @@ fn boards(run: &mut Run, remote: &mut BTreeMap<String, Item>) -> Result<(), Stop
 /// Board folders gone here get a tombstone; tombstoned ones go here only
 /// when empty (I5); else the tombstone comes off.
 fn dirs_remove(run: &mut Run, remote: &mut BTreeMap<String, Item>) -> Result<(), Stop> {
-    let mut entries: Vec<(String, Entry)> = run.st.items.iter().filter(|(_, e)| e.kind == Kind::Dir).map(|(i, e)| (i.clone(), e.clone())).collect();
+    let mut entries: Vec<(String, Entry)> = run
+        .st
+        .items
+        .iter()
+        .filter(|(_, e)| e.kind == Kind::Dir)
+        .map(|(i, e)| (i.clone(), e.clone()))
+        .collect();
     // Deepest first: a board's sub-boards go before it can be empty.
     entries.sort_by_key(|(_, e)| std::cmp::Reverse(e.path.matches('/').count()));
     for (id, e) in entries {
@@ -952,7 +1276,8 @@ fn dirs_remove(run: &mut Run, remote: &mut BTreeMap<String, Item>) -> Result<(),
             (true, Some(_)) => {}
             (false, Some(it)) if it.live() => {
                 // Gone here: only when the file system says so.
-                if matches!(std::fs::metadata(&here), Err(err) if err.kind() == std::io::ErrorKind::NotFound) {
+                if matches!(std::fs::metadata(&here), Err(err) if err.kind() == std::io::ErrorKind::NotFound)
+                {
                     run.upd(remote, &id, None, &gone_now(run.now), None)?;
                     run.untrack(&id);
                 }
@@ -967,10 +1292,12 @@ fn dirs_remove(run: &mut Run, remote: &mut BTreeMap<String, Item>) -> Result<(),
 fn purge(run: &mut Run, remote: &BTreeMap<String, Item>) -> Result<(), Stop> {
     for it in remote.values() {
         if let Some(g) = it.gone
-            && run.now - g > TOMBSTONE_MS && !run.st.items.contains_key(&it.f.id) {
-                run.r.delete(&it.f.id)?;
-                run.st.seen_gone.retain(|s| *s != it.f.id);
-            }
+            && run.now - g > TOMBSTONE_MS
+            && !run.st.items.contains_key(&it.f.id)
+        {
+            run.r.delete(&it.f.id)?;
+            run.st.seen_gone.retain(|s| *s != it.f.id);
+        }
     }
     Ok(())
 }

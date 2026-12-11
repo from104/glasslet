@@ -38,7 +38,11 @@ pub struct NumberFormat {
 
 impl Default for NumberFormat {
     fn default() -> Self {
-        Self { use_grouping: true, grouping_unit: 3, decimal_level: -1 }
+        Self {
+            use_grouping: true,
+            grouping_unit: 3,
+            decimal_level: -1,
+        }
     }
 }
 
@@ -50,7 +54,9 @@ impl NumberFormat {
     /// Group the integer part; keeps a trailing dot while typing.
     pub fn group(&self, raw: &str) -> String {
         let (sign, rest) = raw.strip_prefix('-').map_or(("", raw), |r| ("-", r));
-        let (int, frac) = rest.find('.').map_or((rest, ""), |i| (&rest[..i], &rest[i..]));
+        let (int, frac) = rest
+            .find('.')
+            .map_or((rest, ""), |i| (&rest[..i], &rest[i..]));
         if !self.use_grouping || int.contains('e') {
             return raw.to_string();
         }
@@ -72,11 +78,16 @@ impl NumberFormat {
     /// when it cannot fit.
     pub fn number(&self, raw: &str) -> String {
         let places = self.places();
-        let n = BigDecimal::from_str(raw.trim_end_matches('.')).unwrap_or_else(|_| BigDecimal::zero());
+        let n =
+            BigDecimal::from_str(raw.trim_end_matches('.')).unwrap_or_else(|_| BigDecimal::zero());
         if places >= 0 && !n.is_zero() && magnitude(&n) < DISPLAY_DIGITS as i64 {
             let r = n.with_scale_round(places as i64, RoundingMode::HalfEven);
             let s = r.to_plain_string();
-            let s = if s.starts_with("-") && s.trim_start_matches(['-', '0', '.']).is_empty() { s[1..].to_string() } else { s };
+            let s = if s.starts_with("-") && s.trim_start_matches(['-', '0', '.']).is_empty() {
+                s[1..].to_string()
+            } else {
+                s
+            };
             return self.group(&s);
         }
         let shown = scientific_or_plain(&n);
@@ -109,7 +120,11 @@ fn scientific_or_plain(n: &BigDecimal) -> String {
     let m = magnitude(&r);
     let (int, _) = r.normalized().as_bigint_and_exponent();
     let digits = int.magnitude().to_string();
-    let sign = if int.sign() == bigdecimal::num_bigint::Sign::Minus { "-" } else { "" };
+    let sign = if int.sign() == bigdecimal::num_bigint::Sign::Minus {
+        "-"
+    } else {
+        ""
+    };
     let (head, tail) = digits.split_at(1);
     let tail = tail.trim_end_matches('0');
     let dot = if tail.is_empty() { "" } else { "." };
@@ -182,7 +197,10 @@ impl Prefs {
     pub fn format_mut(&mut self, mode: Mode) -> &mut NumberFormat {
         if self.per_mode && FORMAT_MODES.contains(&mode.name()) {
             let shared = self.format;
-            return self.mode_formats.entry(mode.name().into()).or_insert(shared);
+            return self
+                .mode_formats
+                .entry(mode.name().into())
+                .or_insert(shared);
         }
         &mut self.format
     }
@@ -215,7 +233,12 @@ pub struct CurrencyPrefs {
 
 impl Default for CurrencyPrefs {
     fn default() -> Self {
-        Self { source: "USD".into(), target: "KRW".into(), show_symbol: true, favorites: Vec::new() }
+        Self {
+            source: "USD".into(),
+            target: "KRW".into(),
+            show_symbol: true,
+            favorites: Vec::new(),
+        }
     }
 }
 
@@ -254,7 +277,9 @@ impl UnitPrefs {
     pub fn pair(&self) -> (&'static str, &'static str) {
         let c = self.category();
         let (ds, dt) = c.default_units();
-        let pick = |m: &BTreeMap<String, String>, d| m.get(c.id).and_then(|u| c.unit(u)).map_or(d, |u| u.id);
+        let pick = |m: &BTreeMap<String, String>, d| {
+            m.get(c.id).and_then(|u| c.unit(u)).map_or(d, |u| u.id)
+        };
         (pick(&self.source, ds), pick(&self.target, dt))
     }
 
@@ -279,7 +304,13 @@ pub struct RadixPrefs {
 
 impl Default for RadixPrefs {
     fn default() -> Self {
-        Self { source: 10, target: 16, word_size: 32, show: true, prefix: false }
+        Self {
+            source: 10,
+            target: 16,
+            word_size: 32,
+            show: true,
+            prefix: false,
+        }
     }
 }
 
@@ -395,13 +426,17 @@ impl Prefs {
         let locale = get(&v, &["settings", "locale"]).and_then(Value::as_str);
         match (system, locale) {
             (Some(true), _) => self.language = "system".into(),
-            (_, Some(l)) if crate::i18n::LANGS.iter().any(|(c, _)| *c == l) => self.language = l.into(),
+            (_, Some(l)) if crate::i18n::LANGS.iter().any(|(c, _)| *c == l) => {
+                self.language = l.into()
+            }
             _ => {}
         }
         if let Some(c) = get(&v, &["calc", "currentNumber"]).and_then(Value::as_str) {
             self.current = (!c.is_empty()).then(|| c.to_string());
         }
-        if let Some(s) = int(get(&v, &["settings", "recordFontSize"])).filter(|s| (0..=2).contains(s)) {
+        if let Some(s) =
+            int(get(&v, &["settings", "recordFontSize"])).filter(|s| (0..=2).contains(s))
+        {
             self.record_font_size = s as u8;
         }
         if let Some(b) = get(&v, &["calc", "isShiftLocked"]).and_then(Value::as_bool) {
@@ -410,21 +445,37 @@ impl Prefs {
         if let Some(m) = get(&v, &["calc", "memory"]) {
             self.memory = m.as_str().filter(|s| !s.is_empty()).map(Into::into);
         }
-        if let Some(i) = get(&v, &["themes", "currentTheme"]).and_then(Value::as_str).and_then(glasslet_shell::tint::index) {
+        if let Some(i) = get(&v, &["themes", "currentTheme"])
+            .and_then(Value::as_str)
+            .and_then(glasslet_shell::tint::index)
+        {
             self.tint = i as i32;
         }
-        if let Some(m) = get(&v, &["ui", "currentTab"]).and_then(Value::as_str).and_then(Mode::from_name) {
+        if let Some(m) = get(&v, &["ui", "currentTab"])
+            .and_then(Value::as_str)
+            .and_then(Mode::from_name)
+        {
             self.mode = m;
         }
         if let Some(r) = v.get("radix") {
             let rp = &mut self.radix;
-            if let Some(w) = int(r.get("wordSize")).filter(|w| radix::WORD_SIZES.contains(&(*w as u32))) {
+            if let Some(w) =
+                int(r.get("wordSize")).filter(|w| radix::WORD_SIZES.contains(&(*w as u32)))
+            {
                 rp.word_size = w as u32;
             }
-            if let Some(x) = r.get("sourceRadix").and_then(Value::as_str).and_then(radix::from_name) {
+            if let Some(x) = r
+                .get("sourceRadix")
+                .and_then(Value::as_str)
+                .and_then(radix::from_name)
+            {
                 rp.source = x;
             }
-            if let Some(x) = r.get("targetRadix").and_then(Value::as_str).and_then(radix::from_name) {
+            if let Some(x) = r
+                .get("targetRadix")
+                .and_then(Value::as_str)
+                .and_then(radix::from_name)
+            {
                 rp.target = x;
             }
             if let Some(b) = r.get("showRadix").and_then(Value::as_bool) {
@@ -435,7 +486,11 @@ impl Prefs {
             }
         }
         if let Some(u) = v.get("unit") {
-            if let Some(c) = u.get("selectedCategory").and_then(Value::as_str).filter(|c| units::category(c).is_some()) {
+            if let Some(c) = u
+                .get("selectedCategory")
+                .and_then(Value::as_str)
+                .filter(|c| units::category(c).is_some())
+            {
                 self.unit.category = c.into();
             }
             let map = |key: &str| -> Option<BTreeMap<String, String>> {
@@ -457,14 +512,24 @@ impl Prefs {
                 self.unit.show = b;
             }
             if let Some(list) = strings(u.get("favoriteCategories")) {
-                self.unit.favorite_categories = list.into_iter().filter(|c| units::category(c).is_some()).collect();
+                self.unit.favorite_categories = list
+                    .into_iter()
+                    .filter(|c| units::category(c).is_some())
+                    .collect();
             }
             if let Some(m) = u.get("favoriteUnits").and_then(Value::as_object) {
-                self.unit.favorite_units = m.iter().filter_map(|(k, v)| Some((k.clone(), strings(Some(v))?))).collect();
+                self.unit.favorite_units = m
+                    .iter()
+                    .filter_map(|(k, v)| Some((k.clone(), strings(Some(v))?)))
+                    .collect();
             }
         }
         if let Some(c) = v.get("currency") {
-            let known = |k: &str| c.get(k).and_then(Value::as_str).filter(|id| crate::currency::info(id).is_some());
+            let known = |k: &str| {
+                c.get(k)
+                    .and_then(Value::as_str)
+                    .filter(|id| crate::currency::info(id).is_some())
+            };
             if let Some(id) = known("sourceCurrency") {
                 self.currency.source = id.into();
             }
@@ -475,13 +540,22 @@ impl Prefs {
                 self.currency.show_symbol = b;
             }
             if let Some(list) = strings(c.get("favoriteCurrencies")) {
-                self.currency.favorites = list.into_iter().filter(|id| crate::currency::info(id).is_some()).collect();
+                self.currency.favorites = list
+                    .into_iter()
+                    .filter(|id| crate::currency::info(id).is_some())
+                    .collect();
             }
         }
         if let Some(g) = v.get("glasslet") {
             // A name since the six tints; an index into the old thirteen before.
-            let old = |i: i64| glasslet_shell::tint::OLD_CALC_TINTS.get(usize::try_from(i).ok()?).copied();
-            let name = g.get("tint").and_then(|t| t.as_str().or_else(|| old(t.as_i64()?)));
+            let old = |i: i64| {
+                glasslet_shell::tint::OLD_CALC_TINTS
+                    .get(usize::try_from(i).ok()?)
+                    .copied()
+            };
+            let name = g
+                .get("tint")
+                .and_then(|t| t.as_str().or_else(|| old(t.as_i64()?)));
             if let Some(i) = name.and_then(glasslet_shell::tint::index) {
                 self.tint = i as i32;
             }
@@ -489,7 +563,10 @@ impl Prefs {
                 self.window = Some((w.clamp(200, 10_000) as u32, h.clamp(200, 10_000) as u32));
             }
             if let (Some(x), Some(y)) = (int(g.get("x")), int(g.get("y"))) {
-                self.window_pos = Some((x.clamp(-100_000, 100_000) as i32, y.clamp(-100_000, 100_000) as i32));
+                self.window_pos = Some((
+                    x.clamp(-100_000, 100_000) as i32,
+                    y.clamp(-100_000, 100_000) as i32,
+                ));
             }
             if let Some(b) = g.get("animations").and_then(Value::as_bool) {
                 self.animations = b;
@@ -500,7 +577,10 @@ impl Prefs {
             if let Some(b) = g.get("showTips").and_then(Value::as_bool) {
                 self.show_tips = b;
             }
-            if let Some(o) = int(g.get("glassOpacity")).filter(|o| (30..=100).contains(o)).map(|o| o.max(50)) {
+            if let Some(o) = int(g.get("glassOpacity"))
+                .filter(|o| (30..=100).contains(o))
+                .map(|o| o.max(50))
+            {
                 self.glass_opacity = o as u8;
             }
             if let Some(s) = g.get("formulaDraft").and_then(Value::as_str) {
@@ -510,7 +590,9 @@ impl Prefs {
                 self.history_open = b;
             }
         }
-        Ok(get(&v, &["calc", "records"]).and_then(Value::as_array).map(|a| records_from_json(a)))
+        Ok(get(&v, &["calc", "records"])
+            .and_then(Value::as_array)
+            .map(|a| records_from_json(a)))
     }
 
     /// The settings file. With `records`, the history goes inside too, as a
@@ -518,10 +600,19 @@ impl Prefs {
     pub fn to_json(&self, records: Option<&[Record]>) -> String {
         let mut calc = Map::new();
         calc.insert("isShiftLocked".into(), json!(self.shift_locked));
-        calc.insert("memory".into(), json!(self.memory.clone().unwrap_or_default()));
-        calc.insert("currentNumber".into(), json!(self.current.clone().unwrap_or_default()));
+        calc.insert(
+            "memory".into(),
+            json!(self.memory.clone().unwrap_or_default()),
+        );
+        calc.insert(
+            "currentNumber".into(),
+            json!(self.current.clone().unwrap_or_default()),
+        );
         if let Some(rs) = records {
-            calc.insert("records".into(), Value::Array(rs.iter().map(record_to_json).collect()));
+            calc.insert(
+                "records".into(),
+                Value::Array(rs.iter().map(record_to_json).collect()),
+            );
         }
         let mut g = Map::new();
         g.insert("tint".into(), json!(self.tint_name()));
@@ -592,7 +683,12 @@ impl Prefs {
 }
 
 fn strings(v: Option<&Value>) -> Option<Vec<String>> {
-    Some(v?.as_array()?.iter().filter_map(|s| s.as_str().map(Into::into)).collect())
+    Some(
+        v?.as_array()?
+            .iter()
+            .filter_map(|s| s.as_str().map(Into::into))
+            .collect(),
+    )
 }
 
 /// Add or remove `id` in a favorites list.
@@ -623,13 +719,19 @@ fn records_from_json(a: &[Value]) -> Vec<Record> {
                 return None;
             }
             let op = match cr.get("operator") {
-                Some(Value::Array(parts)) => parts.iter().map(|p| text(Some(p))).collect::<Vec<_>>().join(","),
+                Some(Value::Array(parts)) => parts
+                    .iter()
+                    .map(|p| text(Some(p)))
+                    .collect::<Vec<_>>()
+                    .join(","),
                 other => text(other),
             };
             let arg = text(cr.get("argumentNumber"));
             let formula = text(r.get("expression"));
             Some(Record {
-                kind: if r.get("mode").and_then(Value::as_str) == Some("formula") || (op.is_empty() && !formula.is_empty()) {
+                kind: if r.get("mode").and_then(Value::as_str) == Some("formula")
+                    || (op.is_empty() && !formula.is_empty())
+                {
                     RecordKind::Formula(formula)
                 } else {
                     history::kind(&op)
@@ -723,15 +825,34 @@ mod tests {
             {"id":1,"calculationResult":{"previousNumber":"9","operator":"sqrt","resultNumber":"3"},"memo":"","timestamp":1731300000000}]}}"#;
         let mut p = Prefs::default();
         let rs = p.merge_json(qcalc).unwrap().unwrap();
-        assert_eq!(p.format, NumberFormat { use_grouping: true, grouping_unit: 4, decimal_level: 2 });
+        assert_eq!(
+            p.format,
+            NumberFormat {
+                use_grouping: true,
+                grouping_unit: 4,
+                decimal_level: 2
+            }
+        );
         assert_eq!(p.record_font_size, 2);
         assert!(p.shift_locked);
         assert_eq!(p.mode, Mode::Radix);
-        assert_eq!(p.radix, RadixPrefs { source: 16, target: 2, word_size: 16, show: true, prefix: true });
+        assert_eq!(
+            p.radix,
+            RadixPrefs {
+                source: 16,
+                target: 2,
+                word_size: 16,
+                show: true,
+                prefix: true
+            }
+        );
         assert_eq!(p.radix.mark("-FF", 16), "-0xFF");
         assert_eq!(p.unit.pair(), ("lb", "kg"));
         assert_eq!(p.unit.favorite_categories, vec!["temp".to_string()]);
-        assert_eq!((p.currency.source.as_str(), p.currency.target.as_str()), ("EUR", "JPY"));
+        assert_eq!(
+            (p.currency.source.as_str(), p.currency.target.as_str()),
+            ("EUR", "JPY")
+        );
         assert_eq!(p.currency.favorites, vec!["JPY".to_string()]);
         assert_eq!(TINTS[p.tint as usize], "ocean");
         let mut f = vec!["a".to_string()];
@@ -774,7 +895,8 @@ mod tests {
         assert_eq!(p.tint_name(), "ocean");
         p.merge_json(r#"{"glasslet":{"tint":"forest"}}"#).unwrap();
         assert_eq!(p.tint_name(), "forest");
-        p.merge_json(r#"{"settings":{},"themes":{"currentTheme":"default"}}"#).unwrap(); // QCalc's green
+        p.merge_json(r#"{"settings":{},"themes":{"currentTheme":"default"}}"#)
+            .unwrap(); // QCalc's green
         assert_eq!(p.tint_name(), "forest");
         let mut q = Prefs::default();
         q.merge_json(&p.to_json(None)).unwrap();
@@ -784,7 +906,11 @@ mod tests {
     #[test]
     fn own_file_round_trip() {
         let p = Prefs {
-            format: NumberFormat { use_grouping: false, grouping_unit: 4, decimal_level: 3 },
+            format: NumberFormat {
+                use_grouping: false,
+                grouping_unit: 4,
+                decimal_level: 3,
+            },
             record_font_size: 0,
             shift_locked: true,
             memory: Some("42.5".into()),
@@ -794,7 +920,13 @@ mod tests {
             history_open: true,
             formula_draft: "2*(3+".into(),
             mode: Mode::Radix,
-            radix: RadixPrefs { source: 2, target: 8, word_size: 0, show: false, prefix: true },
+            radix: RadixPrefs {
+                source: 2,
+                target: 8,
+                word_size: 0,
+                show: false,
+                prefix: true,
+            },
             unit: UnitPrefs {
                 category: "temp".into(),
                 source: BTreeMap::from([("temp".into(), "°F".into())]),
@@ -803,11 +935,25 @@ mod tests {
                 favorite_categories: vec!["data".into()],
                 favorite_units: BTreeMap::from([("temp".into(), vec!["K".into()])]),
             },
-            currency: CurrencyPrefs { source: "BTC".into(), target: "EUR".into(), show_symbol: false, favorites: vec!["KRW".into()] },
+            currency: CurrencyPrefs {
+                source: "BTC".into(),
+                target: "EUR".into(),
+                show_symbol: false,
+                favorites: vec!["KRW".into()],
+            },
             per_mode: true,
             mode_formats: FORMAT_MODES
                 .iter()
-                .map(|m| (m.to_string(), NumberFormat { use_grouping: false, grouping_unit: 4, decimal_level: 3 }))
+                .map(|m| {
+                    (
+                        m.to_string(),
+                        NumberFormat {
+                            use_grouping: false,
+                            grouping_unit: 4,
+                            decimal_level: 3,
+                        },
+                    )
+                })
                 .collect(),
             always_on_top: true,
             init_panel: true,
@@ -820,7 +966,15 @@ mod tests {
             animations: false,
             show_tips: false,
         };
-        let r = Record { kind: RecordKind::Binary(BinaryOp::Sub), left: "5".into(), argument: Some("2".into()), result: "3".into(), memo: "m".into(), timestamp: 9, id: 4 };
+        let r = Record {
+            kind: RecordKind::Binary(BinaryOp::Sub),
+            left: "5".into(),
+            argument: Some("2".into()),
+            result: "3".into(),
+            memo: "m".into(),
+            timestamp: 9,
+            id: 4,
+        };
         let text = p.to_json(Some(std::slice::from_ref(&r)));
         let mut q = Prefs::default();
         let rs = q.merge_json(&text).unwrap().unwrap();

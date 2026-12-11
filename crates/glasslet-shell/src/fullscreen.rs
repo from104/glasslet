@@ -63,13 +63,21 @@ impl Track {
     }
 
     fn waiting(&self, t: i64) -> Option<bool> {
-        self.asked.filter(|&(_, t0)| (t - t0).abs() < SETTLE_MS).map(|(on, _)| on)
+        self.asked
+            .filter(|&(_, t0)| (t - t0).abs() < SETTLE_MS)
+            .map(|(on, _)| on)
     }
 
     /// A moment after a resize or move: `Some(state)` when the window manager
     /// changed it. While the app's own request is on its way nothing changes
     /// (no flip back); a screen-sized window is never the normal geometry.
-    pub fn sync(&mut self, is_full: bool, now: Geometry, screen: Option<(u32, u32)>, t: i64) -> Option<bool> {
+    pub fn sync(
+        &mut self,
+        is_full: bool,
+        now: Geometry,
+        screen: Option<(u32, u32)>,
+        t: i64,
+    ) -> Option<bool> {
         // The request stays until it settles: the window manager may give
         // the normal size back after the state (agy 2차 #10).
         let waiting = self.waiting(t);
@@ -92,11 +100,21 @@ impl Track {
 
     /// The geometry to save: the normal one while full screen, while leaving
     /// it, or while the window still has the screen's size; else the window's.
-    pub fn normal_geometry(&self, is_full: bool, now: Geometry, screen: Option<(u32, u32)>, t: i64) -> Geometry {
+    pub fn normal_geometry(
+        &self,
+        is_full: bool,
+        now: Geometry,
+        screen: Option<(u32, u32)>,
+        t: i64,
+    ) -> Geometry {
         // Asked for or on its way, leaving, or screen-sized: the normal one
         // (a quit during the switch, or Wayland with no screen size, agy 2차 #10).
         let switching = self.on || self.waiting(t).is_some();
-        pick_normal(is_full || switching || !sized(now) || screen_sized(now.0, screen), self.normal, now)
+        pick_normal(
+            is_full || switching || !sized(now) || screen_sized(now.0, screen),
+            self.normal,
+            now,
+        )
     }
 }
 

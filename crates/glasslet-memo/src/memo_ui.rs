@@ -4,10 +4,10 @@
 
 use crate::{BoardWindow, FrameCard, MdLine, MemoOuts, MemoWindow, MenuEntry, Tint};
 use slint::Model;
+use slint::{ComponentHandle, ModelRc, SharedString};
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::Rc;
-use slint::{ComponentHandle, ModelRc, SharedString};
 
 pub enum MemoUi {
     Window(MemoWindow),
@@ -27,7 +27,11 @@ pub struct Frames {
 
 impl Default for Frames {
     fn default() -> Self {
-        Frames { model: Rc::new(slint::VecModel::default()), outs: Rc::default(), hidden: Rc::default() }
+        Frames {
+            model: Rc::new(slint::VecModel::default()),
+            outs: Rc::default(),
+            hidden: Rc::default(),
+        }
     }
 }
 
@@ -42,7 +46,12 @@ impl Frames {
     pub fn raise(&self, id: i32) {
         let Some(i) = self.row_of(id) else { return };
         let mut c = self.model.row_data(i).unwrap_or_default();
-        let others = self.model.iter().filter(|o| o.id != id).map(|o| o.z).fold(None, |m: Option<f32>, z| Some(m.map_or(z, |m| m.max(z))));
+        let others = self
+            .model
+            .iter()
+            .filter(|o| o.id != id)
+            .map(|o| o.z)
+            .fold(None, |m: Option<f32>, z| Some(m.map_or(z, |m| m.max(z))));
         if let Some(top) = others.filter(|top| *top >= c.z) {
             c.z = top + 1.0;
             self.model.set_row_data(i, c);
@@ -52,7 +61,9 @@ impl Frames {
     /// again (next turn, when the frame can take it).
     pub fn born(&self, id: i32) {
         let Some(i) = self.row_of(id) else { return };
-        let Some(c) = self.model.row_data(i) else { return };
+        let Some(c) = self.model.row_data(i) else {
+            return;
+        };
         if c.cmd.close || !c.cmd.focus.is_empty() || c.cmd.select {
             let me = self.clone();
             slint::Timer::single_shot(std::time::Duration::ZERO, move || {
@@ -86,9 +97,19 @@ pub struct Frame {
 
 impl Frame {
     pub fn card(&self) -> FrameCard {
-        match self.frames.row_of(self.id).and_then(|i| self.frames.model.row_data(i)) {
+        match self
+            .frames
+            .row_of(self.id)
+            .and_then(|i| self.frames.model.row_data(i))
+        {
             Some(c) => c,
-            None => self.frames.hidden.borrow().get(&self.id).cloned().unwrap_or_default(),
+            None => self
+                .frames
+                .hidden
+                .borrow()
+                .get(&self.id)
+                .cloned()
+                .unwrap_or_default(),
         }
     }
     pub fn update(&self, f: impl FnOnce(&mut FrameCard)) {
@@ -101,7 +122,12 @@ impl Frame {
         }
     }
     pub fn outs(&self) -> MemoOuts {
-        self.frames.outs.borrow().get(&self.id).cloned().unwrap_or_default()
+        self.frames
+            .outs
+            .borrow()
+            .get(&self.id)
+            .cloned()
+            .unwrap_or_default()
     }
     /// A command for the frame: merged with one not yet taken this turn.
     fn command(&self, f: impl FnOnce(&mut crate::FrameCmd)) {
@@ -121,7 +147,16 @@ impl MemoUiWeak {
     pub fn upgrade(&self) -> Option<MemoUi> {
         match self {
             MemoUiWeak::Window(w) => w.upgrade().map(MemoUi::Window),
-            MemoUiWeak::Frame(b, frames, id) => b.upgrade().filter(|_| frames.row_of(*id).is_some()).map(|board| MemoUi::Frame(Frame { board, frames: frames.clone(), id: *id })),
+            MemoUiWeak::Frame(b, frames, id) => b
+                .upgrade()
+                .filter(|_| frames.row_of(*id).is_some())
+                .map(|board| {
+                    MemoUi::Frame(Frame {
+                        board,
+                        frames: frames.clone(),
+                        id: *id,
+                    })
+                }),
         }
     }
 }
@@ -130,7 +165,11 @@ impl MemoUi {
     pub fn clone_strong(&self) -> MemoUi {
         match self {
             MemoUi::Window(w) => MemoUi::Window(w.clone_strong()),
-            MemoUi::Frame(f) => MemoUi::Frame(Frame { board: f.board.clone_strong(), frames: f.frames.clone(), id: f.id }),
+            MemoUi::Frame(f) => MemoUi::Frame(Frame {
+                board: f.board.clone_strong(),
+                frames: f.frames.clone(),
+                id: f.id,
+            }),
         }
     }
     /// Its own window (a desktop memo).

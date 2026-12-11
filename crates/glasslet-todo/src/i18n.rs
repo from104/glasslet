@@ -24,7 +24,11 @@ fn table() -> &'static HashMap<&'static str, &'static str> {
 
 /// "ko" or "en" ("" = the system's). Returns the language in use.
 pub fn set_lang(code: &str) -> &'static str {
-    let code = if code.is_empty() { glasslet_memo_core::i18n::system_lang() } else { code };
+    let code = if code.is_empty() {
+        glasslet_memo_core::i18n::system_lang()
+    } else {
+        code
+    };
     let ko = code.starts_with("ko");
     KO.store(ko, Ordering::Relaxed);
     glasslet_shell::shown::set_lang(if ko { "ko" } else { "en" });
@@ -32,12 +36,20 @@ pub fn set_lang(code: &str) -> &'static str {
 }
 
 pub fn lang() -> &'static str {
-    if KO.load(Ordering::Relaxed) { "ko" } else { "en" }
+    if KO.load(Ordering::Relaxed) {
+        "ko"
+    } else {
+        "en"
+    }
 }
 
 /// Translate (English in, the current language out).
 pub fn t(en: &str) -> &str {
-    if KO.load(Ordering::Relaxed) { table().get(en).copied().unwrap_or(en) } else { en }
+    if KO.load(Ordering::Relaxed) {
+        table().get(en).copied().unwrap_or(en)
+    } else {
+        en
+    }
 }
 
 /// Translate, then fill each `{}` in order.
@@ -66,7 +78,11 @@ mod tests {
     /// Every word the app and its window use has its Korean.
     #[test]
     fn every_word_has_korean() {
-        let table: std::collections::HashSet<&str> = super::all().lines().filter(|l| !l.starts_with("##")).filter_map(|l| l.split('\t').next()).collect();
+        let table: std::collections::HashSet<&str> = super::all()
+            .lines()
+            .filter(|l| !l.starts_with("##"))
+            .filter_map(|l| l.split('\t').next())
+            .collect();
         let re_like = |src: &str, open: &str| -> Vec<String> {
             src.match_indices(open)
                 .filter_map(|(i, _)| {
@@ -93,13 +109,23 @@ mod tests {
         let mut missing = Vec::new();
         for f in ["src/main.rs", "src/view.rs", "src/pages.rs"] {
             let src = std::fs::read_to_string(f).unwrap();
-            for k in re_like(&src, " t(\"").into_iter().chain(re_like(&src, "tf(\"")).chain(re_like(&src, "(t(\"")) {
+            for k in re_like(&src, " t(\"")
+                .into_iter()
+                .chain(re_like(&src, "tf(\""))
+                .chain(re_like(&src, "(t(\""))
+            {
                 if !table.contains(k.as_str()) {
                     missing.push(k);
                 }
             }
         }
-        for f in ["ui/app.slint", "ui/parts.slint", "../glasslet-ui/ui/date.slint", "../glasslet-ui/ui/time.slint", "../glasslet-ui/ui/glass.slint"] {
+        for f in [
+            "ui/app.slint",
+            "ui/parts.slint",
+            "../glasslet-ui/ui/date.slint",
+            "../glasslet-ui/ui/time.slint",
+            "../glasslet-ui/ui/glass.slint",
+        ] {
             let src = std::fs::read_to_string(f).unwrap();
             for k in re_like(&src, "@tr(\"") {
                 if !table.contains(k.as_str()) {

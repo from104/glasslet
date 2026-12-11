@@ -2,9 +2,9 @@
 //! of `reminders/clock.json` (CLOCK-DESIGN §7) so every Suite app reads it.
 
 use crate::zone;
+use glasslet_cal_core::Date;
 use glasslet_cal_core::holidays::Holidays;
 use glasslet_cal_core::rule::{Freq, LeapMode, LunarRule, Rule};
-use glasslet_cal_core::Date;
 use glasslet_shell::reminders::{Item, Open};
 use serde_json::{Map, Value, json};
 
@@ -82,7 +82,9 @@ impl Alarm {
             if self.skip_next == Some(d) {
                 continue;
             }
-            let Some(t) = zone::instant(d, self.hour, self.minute, &tz) else { continue };
+            let Some(t) = zone::instant(d, self.hour, self.minute, &tz) else {
+                continue;
+            };
             if t > after {
                 return Some((t, d));
             }
@@ -95,7 +97,9 @@ impl Alarm {
         let mut out = Vec::new();
         let mut t = after;
         while out.len() < n {
-            let Some(x) = self.next_after(t, holidays) else { break };
+            let Some(x) = self.next_after(t, holidays) else {
+                break;
+            };
             t = x.0;
             out.push(x);
         }
@@ -110,13 +114,21 @@ impl Alarm {
                 if ko {
                     format!("한 번, {}월 {}일", self.start.m, self.start.d)
                 } else {
-                    format!("Once, {} {}", crate::fmt::MONTHS[usize::from(self.start.m) - 1], self.start.d)
+                    format!(
+                        "Once, {} {}",
+                        crate::fmt::MONTHS[usize::from(self.start.m) - 1],
+                        self.start.d
+                    )
                 }
             }
             Some(r) => r.describe(lang),
         };
         if self.skip_holidays {
-            s.push_str(if ko { ", 공휴일 제외" } else { ", not on holidays" });
+            s.push_str(if ko {
+                ", 공휴일 제외"
+            } else {
+                ", not on holidays"
+            });
         }
         s
     }
@@ -132,23 +144,38 @@ impl Alarm {
             json!({"month": l.month, "day": l.day, "leap": if l.leap == LeapMode::Both { "both" } else { "normal" }})
         });
         extra.insert("lunar".into(), lunar.unwrap_or(Value::Null));
-        let ex: Vec<String> = self.rule.as_ref().map(|r| r.exdates.iter().map(Date::to_string).collect()).unwrap_or_default();
+        let ex: Vec<String> = self
+            .rule
+            .as_ref()
+            .map(|r| r.exdates.iter().map(Date::to_string).collect())
+            .unwrap_or_default();
         if !ex.is_empty() {
             extra.insert("exdates".into(), json!(ex));
         }
         extra.insert("skip_holidays".into(), json!(self.skip_holidays));
-        extra.insert("skip_next".into(), self.skip_next.map_or(Value::Null, |d| json!(d.to_string())));
+        extra.insert(
+            "skip_next".into(),
+            self.skip_next.map_or(Value::Null, |d| json!(d.to_string())),
+        );
         extra.insert("on".into(), json!(self.on));
         extra.insert("sound".into(), json!(self.sound));
         extra.insert("snooze".into(), json!(self.snooze));
-        extra.insert("memo".into(), self.memo.as_ref().map_or(Value::Null, |m| json!(m)));
+        extra.insert(
+            "memo".into(),
+            self.memo.as_ref().map_or(Value::Null, |m| json!(m)),
+        );
         extra.insert("created".into(), json!(self.created));
         Item {
             id: self.id.clone(),
-            at: next.map(glasslet_shell::reminders::rfc3339_local).unwrap_or_default(),
+            at: next
+                .map(glasslet_shell::reminders::rfc3339_local)
+                .unwrap_or_default(),
             title: self.label.clone(),
             note: String::new(),
-            open: self.memo.as_ref().map(|m| Open { app: "memo".into(), id: m.clone() }),
+            open: self.memo.as_ref().map(|m| Open {
+                app: "memo".into(),
+                id: m.clone(),
+            }),
             actions: Vec::new(),
             rrule: self.rule.as_ref().map(Rule::to_rrule),
             extra,
@@ -159,7 +186,10 @@ impl Alarm {
         let x = &it.extra;
         let s = |k: &str| x.get(k).and_then(Value::as_str).unwrap_or("").to_string();
         let (hour, minute) = crate::parse::time(&s("time"))?;
-        let start = Date::parse(&s("start")).or_else(|| it.at_ms().map(|ms| zone::parts(ms, &zone::zone(&s("tz"))).date))?;
+        let start = Date::parse(&s("start")).or_else(|| {
+            it.at_ms()
+                .map(|ms| zone::parts(ms, &zone::zone(&s("tz"))).date)
+        })?;
         let mut rule = match &it.rrule {
             Some(r) => Some(Rule::parse(r).ok()?),
             None => None,
@@ -168,19 +198,44 @@ impl Alarm {
             let lr = LunarRule {
                 month: l.get("month").and_then(Value::as_u64).map(|m| m as u8),
                 day: l.get("day").and_then(Value::as_u64).unwrap_or(1) as u8,
-                leap: if l.get("leap").and_then(Value::as_str) == Some("both") { LeapMode::Both } else { LeapMode::Normal },
+                leap: if l.get("leap").and_then(Value::as_str) == Some("both") {
+                    LeapMode::Both
+                } else {
+                    LeapMode::Normal
+                },
             };
             let r = rule.get_or_insert_with(|| {
                 let mut r = Rule::daily();
-                r.freq = if lr.month.is_some() { Freq::Yearly } else { Freq::Monthly };
+                r.freq = if lr.month.is_some() {
+                    Freq::Yearly
+                } else {
+                    Freq::Monthly
+                };
                 r
             });
             r.lunar = Some(lr);
         }
         if let (Some(r), Some(ex)) = (rule.as_mut(), x.get("exdates").and_then(Value::as_array)) {
-            r.exdates = ex.iter().filter_map(Value::as_str).filter_map(Date::parse).collect();
+            r.exdates = ex
+                .iter()
+                .filter_map(Value::as_str)
+                .filter_map(Date::parse)
+                .collect();
         }
-        let known = ["time", "tz", "start", "lunar", "exdates", "skip_holidays", "skip_next", "on", "sound", "snooze", "memo", "created"];
+        let known = [
+            "time",
+            "tz",
+            "start",
+            "lunar",
+            "exdates",
+            "skip_holidays",
+            "skip_next",
+            "on",
+            "sound",
+            "snooze",
+            "memo",
+            "created",
+        ];
         Some(Alarm {
             id: it.id.clone(),
             hour,
@@ -189,14 +244,28 @@ impl Alarm {
             tz: s("tz"),
             start,
             rule,
-            skip_holidays: x.get("skip_holidays").and_then(Value::as_bool).unwrap_or(false),
-            skip_next: x.get("skip_next").and_then(Value::as_str).and_then(Date::parse),
+            skip_holidays: x
+                .get("skip_holidays")
+                .and_then(Value::as_bool)
+                .unwrap_or(false),
+            skip_next: x
+                .get("skip_next")
+                .and_then(Value::as_str)
+                .and_then(Date::parse),
             on: x.get("on").and_then(Value::as_bool).unwrap_or(true),
             sound: s("sound"),
             snooze: x.get("snooze").and_then(Value::as_u64).unwrap_or(0) as u32,
-            memo: x.get("memo").and_then(Value::as_str).filter(|m| !m.is_empty()).map(str::to_string),
+            memo: x
+                .get("memo")
+                .and_then(Value::as_str)
+                .filter(|m| !m.is_empty())
+                .map(str::to_string),
             created: x.get("created").and_then(Value::as_i64).unwrap_or(0),
-            extra: x.iter().filter(|(k, _)| !known.contains(&k.as_str())).map(|(k, v)| (k.clone(), v.clone())).collect(),
+            extra: x
+                .iter()
+                .filter(|(k, _)| !known.contains(&k.as_str()))
+                .map(|(k, v)| (k.clone(), v.clone()))
+                .collect(),
         })
     }
 }
@@ -248,7 +317,13 @@ mod tests {
     #[test]
     fn weekdays_skip_weekend_and_holiday() {
         let h = Holidays::builtin();
-        let mut a = seoul("a", 7, 30, d(2026, 12, 1), Some(Rule::weekly(&[0, 1, 2, 3, 4])));
+        let mut a = seoul(
+            "a",
+            7,
+            30,
+            d(2026, 12, 1),
+            Some(Rule::weekly(&[0, 1, 2, 3, 4])),
+        );
         // Fri 2026-12-25 is Christmas: from Thu evening the next is Mon 28th
         // with the holiday skip, Fri 25th without.
         let thu = at(d(2026, 12, 24), 20, 0);
@@ -265,7 +340,10 @@ mod tests {
         let h = Holidays::builtin();
         let a = seoul("a", 9, 0, d(2026, 12, 24), None);
         let before = at(d(2026, 12, 24), 8, 0);
-        assert_eq!(a.next_after(before, &h).map(|x| x.0), Some(at(d(2026, 12, 24), 9, 0)));
+        assert_eq!(
+            a.next_after(before, &h).map(|x| x.0),
+            Some(at(d(2026, 12, 24), 9, 0))
+        );
         assert_eq!(a.next_after(at(d(2026, 12, 24), 9, 0), &h), None);
     }
 
@@ -273,7 +351,11 @@ mod tests {
     fn item_round_trip_with_lunar_and_unknown_fields() {
         let mut r = Rule::daily();
         r.freq = Freq::Yearly;
-        r.lunar = Some(LunarRule { month: Some(3), day: 15, leap: LeapMode::Normal });
+        r.lunar = Some(LunarRule {
+            month: Some(3),
+            day: 15,
+            leap: LeapMode::Normal,
+        });
         let mut a = seoul("x1", 6, 5, d(2026, 1, 1), Some(r));
         a.label = "생신".into();
         a.memo = Some("가족/생신.md".into());
@@ -289,7 +371,15 @@ mod tests {
     fn ten_thousand_alarms_are_fast() {
         let h = Holidays::builtin();
         let alarms: Vec<Alarm> = (0..10_000)
-            .map(|i| seoul(&i.to_string(), (i % 24) as u8, (i % 60) as u8, d(2026, 1, 1), Some(Rule::weekly(&[(i % 7) as u8]))))
+            .map(|i| {
+                seoul(
+                    &i.to_string(),
+                    (i % 24) as u8,
+                    (i % 60) as u8,
+                    d(2026, 1, 1),
+                    Some(Rule::weekly(&[(i % 7) as u8])),
+                )
+            })
             .collect();
         let now = at(d(2026, 12, 1), 12, 0);
         let t = std::time::Instant::now();
@@ -301,7 +391,9 @@ mod tests {
 
     #[test]
     fn ids() {
-        let id = new_id(1_796_077_800_000, &|s| s == to_base36(1_796_077_800_000).as_str());
+        let id = new_id(1_796_077_800_000, &|s| {
+            s == to_base36(1_796_077_800_000).as_str()
+        });
         assert_eq!(id, to_base36(1_796_077_800_001));
     }
 }

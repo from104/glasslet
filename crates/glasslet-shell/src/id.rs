@@ -54,10 +54,17 @@ pub fn is_occurrence(s: &str) -> bool {
         b.len() == 10
             && b[4] == b'-'
             && b[7] == b'-'
-            && b.iter().enumerate().all(|(i, c)| i == 4 || i == 7 || c.is_ascii_digit())
+            && b.iter()
+                .enumerate()
+                .all(|(i, c)| i == 4 || i == 7 || c.is_ascii_digit())
     };
     let n = |r: std::ops::Range<usize>| s.get(r).and_then(|x| x.parse::<u32>().ok()).unwrap_or(99);
-    let ranges_ok = || (1..=12).contains(&n(5..7)) && (1..=31).contains(&n(8..10)) && (b.len() == 10 || (n(11..13) <= 23 && n(14..16) <= 59 && (b.len() == 16 || n(17..19) <= 60)));
+    let ranges_ok = || {
+        (1..=12).contains(&n(5..7))
+            && (1..=31).contains(&n(8..10))
+            && (b.len() == 10
+                || (n(11..13) <= 23 && n(14..16) <= 59 && (b.len() == 16 || n(17..19) <= 60)))
+    };
     if !ranges_ok() {
         return false;
     }
@@ -113,10 +120,16 @@ mod tests {
 
     #[test]
     fn split_rules() {
-        assert_eq!(split("abc@2026-12-24T14:00"), ("abc", Some("2026-12-24T14:00")));
+        assert_eq!(
+            split("abc@2026-12-24T14:00"),
+            ("abc", Some("2026-12-24T14:00"))
+        );
         assert_eq!(split("abc@2026-12-24"), ("abc", Some("2026-12-24")));
         assert_eq!(split("x@google.com"), ("x@google.com", None));
-        assert_eq!(split("x@google.com@2026-12-24"), ("x@google.com", Some("2026-12-24")));
+        assert_eq!(
+            split("x@google.com@2026-12-24"),
+            ("x@google.com", Some("2026-12-24"))
+        );
         assert_eq!(split("plain"), ("plain", None));
         assert_eq!(split("@2026-12-24"), ("@2026-12-24", None));
         assert_eq!(split("x@9999-99-99T99:99"), ("x@9999-99-99T99:99", None));
@@ -125,7 +138,10 @@ mod tests {
     #[test]
     fn ack_keys() {
         let k = "day:abc@2026-12-24T14:00#-10m@2026-12-24T13:50:00+09:00";
-        assert_eq!(split_ack_key(k), Some(("day", "abc", Some("2026-12-24T14:00"), Some("-10m"))));
+        assert_eq!(
+            split_ack_key(k),
+            Some(("day", "abc", Some("2026-12-24T14:00"), Some("-10m")))
+        );
         let k = "todo:01JX@2026-12-24T09:00:00+09:00";
         assert_eq!(split_ack_key(k), Some(("todo", "01JX", None, None)));
     }

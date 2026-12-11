@@ -10,7 +10,8 @@ pub fn now_ms() -> i64 {
 /// The wait before the next try after `fails` failures in a row: `base`,
 /// then doubling, at most `max` (every app's sync backs off with this).
 pub fn retry_wait(base: i64, fails: u32, max: i64) -> i64 {
-    base.saturating_mul(1i64 << fails.saturating_sub(1).min(30)).min(max)
+    base.saturating_mul(1i64 << fails.saturating_sub(1).min(30))
+        .min(max)
 }
 
 #[cfg(test)]
@@ -20,8 +21,16 @@ mod retry_tests {
     #[test]
     fn waits_double_up_to_the_most() {
         let min = 60_000;
-        let w = |base, max| (1..=7).map(|f| retry_wait(base, f, max) / min).collect::<Vec<_>>();
-        assert_eq!(w(3 * min, 30 * min), [3, 6, 12, 24, 30, 30, 30], "Memo, Todo");
+        let w = |base, max| {
+            (1..=7)
+                .map(|f| retry_wait(base, f, max) / min)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            w(3 * min, 30 * min),
+            [3, 6, 12, 24, 30, 30, 30],
+            "Memo, Todo"
+        );
         assert_eq!(w(min, 30 * min), [1, 2, 4, 8, 16, 30, 30], "Day, settings");
         assert_eq!(retry_wait(min, 0, 30 * min), min);
         assert_eq!(retry_wait(min, u32::MAX, 30 * min), 30 * min);
@@ -76,11 +85,17 @@ pub fn day(ms: i64, lang: &str) -> String {
 }
 
 fn parts(t: &str) -> (&str, usize, u32) {
-    (&t[..4], t[5..7].parse().unwrap_or(1), t[8..10].parse().unwrap_or(1))
+    (
+        &t[..4],
+        t[5..7].parse().unwrap_or(1),
+        t[8..10].parse().unwrap_or(1),
+    )
 }
 
 fn day_text(y: &str, m: usize, d: u32, same_year: bool, lang: &str) -> String {
-    const MON: [&str; 12] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+    const MON: [&str; 12] = [
+        "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+    ];
     match (lang == "ko", same_year) {
         (true, true) => format!("{m}월 {d}일"),
         (true, false) => format!("{y}. {m}. {d}."),
@@ -108,11 +123,26 @@ mod when_tests {
     #[test]
     fn by_language() {
         let now = "2026-11-30 10:00:00.000";
-        assert_eq!(super::when_in(now, "2026-11-30 09:05:00.000", "ko", true), "09:05");
-        assert_eq!(super::when_in(now, "2026-11-28 14:05:00.000", "ko", true), "11월 28일 14:05");
-        assert_eq!(super::when_in(now, "2026-11-28 14:05:00.000", "en", true), "Nov 28, 14:05");
-        assert_eq!(super::when_in(now, "2025-11-28 14:05:00.000", "en", true), "Nov 28, 2025, 14:05");
-        assert_eq!(super::when_in(now, "2025-11-28 14:05:00.000", "ko", false), "2025. 11. 28.");
+        assert_eq!(
+            super::when_in(now, "2026-11-30 09:05:00.000", "ko", true),
+            "09:05"
+        );
+        assert_eq!(
+            super::when_in(now, "2026-11-28 14:05:00.000", "ko", true),
+            "11월 28일 14:05"
+        );
+        assert_eq!(
+            super::when_in(now, "2026-11-28 14:05:00.000", "en", true),
+            "Nov 28, 14:05"
+        );
+        assert_eq!(
+            super::when_in(now, "2025-11-28 14:05:00.000", "en", true),
+            "Nov 28, 2025, 14:05"
+        );
+        assert_eq!(
+            super::when_in(now, "2025-11-28 14:05:00.000", "ko", false),
+            "2025. 11. 28."
+        );
     }
 }
 
@@ -168,7 +198,6 @@ pub fn local_offset_secs(_secs: i64) -> i64 {
 pub fn local_offset_secs(_secs: i64) -> i64 {
     0
 }
-
 
 #[cfg(test)]
 mod tests {

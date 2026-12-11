@@ -45,13 +45,23 @@ impl Store {
                     time: d.time,
                     done: t.done,
                     list: (l.id.clone(), l.name.clone()),
-                    tint: glasslet_shell::tint::canonical(&l.tint).unwrap_or("forest").to_string(),
+                    tint: glasslet_shell::tint::canonical(&l.tint)
+                        .unwrap_or("forest")
+                        .to_string(),
                     star: t.star,
                     recurring: t.recurring(),
                 })
             })
             .collect();
-        out.sort_by(|a, b| (a.due, a.time.is_some(), a.time, !a.star, &a.id).cmp(&(b.due, b.time.is_some(), b.time, !b.star, &b.id)));
+        out.sort_by(|a, b| {
+            (a.due, a.time.is_some(), a.time, !a.star, &a.id).cmp(&(
+                b.due,
+                b.time.is_some(),
+                b.time,
+                !b.star,
+                &b.id,
+            ))
+        });
         out
     }
 
@@ -62,7 +72,11 @@ impl Store {
         // is not `ev1@google.com`.
         let mut out: Vec<String> = self
             .all_tasks()
-            .filter(|(_, _, t)| t.links.iter().any(|l| l.app == app && (l.id == id || glasslet_shell::id::split(&l.id).0 == id)))
+            .filter(|(_, _, t)| {
+                t.links.iter().any(|l| {
+                    l.app == app && (l.id == id || glasslet_shell::id::split(&l.id).0 == id)
+                })
+            })
             .map(|(_, _, t)| t.id.clone())
             .collect();
         out.dedup();
@@ -102,7 +116,9 @@ impl Store {
                     hit
                 };
                 let a = e.list.items.iter_mut().map(fix).filter(|h| *h).count();
-                let b = e.done.as_mut().filter(|d| !d.bad).map_or(0, |d| d.data.items.iter_mut().map(fix).filter(|h| *h).count());
+                let b = e.done.as_mut().filter(|d| !d.bad).map_or(0, |d| {
+                    d.data.items.iter_mut().map(fix).filter(|h| *h).count()
+                });
                 if a > 0 {
                     tx.touch(Key::List(lid.clone()));
                 }
@@ -124,8 +140,13 @@ pub fn task_json(store: &Store, t: &Task) -> Value {
     let mut v = t.to_json();
     v["due"] = t.due.map(|d| d.json(z)).unwrap_or(Value::Null);
     v["tz"] = Value::Null;
-    v["list"] = list.map(|l| json!({"id": l.id, "name": l.name})).unwrap_or(Value::Null);
-    v["tint"] = json!(list.and_then(|l| glasslet_shell::tint::canonical(&l.tint)).unwrap_or("forest"));
+    v["list"] = list
+        .map(|l| json!({"id": l.id, "name": l.name}))
+        .unwrap_or(Value::Null);
+    v["tint"] = json!(
+        list.and_then(|l| glasslet_shell::tint::canonical(&l.tint))
+            .unwrap_or("forest")
+    );
     v["recurring"] = json!(t.recurring());
     v["remind_at"] = match (t.due, &t.remind) {
         (Some(d), Some(r)) if !t.done => json!(z.rfc3339(r.at(&d, z))),
@@ -137,5 +158,14 @@ pub fn task_json(store: &Store, t: &Task) -> Value {
 
 /// Counts for the side bar: open tasks per list id.
 pub fn open_counts(store: &Store) -> BTreeMap<String, usize> {
-    store.lists.iter().map(|e| (e.list.id.clone(), e.list.items.iter().filter(|t| !t.done).count())).collect()
+    store
+        .lists
+        .iter()
+        .map(|e| {
+            (
+                e.list.id.clone(),
+                e.list.items.iter().filter(|t| !t.done).count(),
+            )
+        })
+        .collect()
 }

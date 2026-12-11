@@ -52,7 +52,9 @@ pub fn data_root(prefs: &Prefs) -> std::path::PathBuf {
             .map(PathBuf::from)
             .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".local/share")))
     };
-    base.unwrap_or_else(|| ".".into()).join("glasslet").join("memo")
+    base.unwrap_or_else(|| ".".into())
+        .join("glasslet")
+        .join("memo")
 }
 
 /// [`data_root`] from Memo's saved settings (for other Suite apps).
@@ -86,5 +88,8 @@ pub fn write_lock_dir(root: &std::path::Path) -> std::path::PathBuf {
 
 /// Take [`write_lock_dir`] (waits up to two seconds).
 pub fn write_lock(root: &std::path::Path) -> std::io::Result<glasslet_shell::paths::DirLock> {
-    glasslet_shell::paths::DirLock::acquire_with_timeout(&write_lock_dir(root), std::time::Duration::from_secs(2))
+    glasslet_shell::paths::DirLock::acquire_with_timeout(
+        &write_lock_dir(root),
+        std::time::Duration::from_secs(2),
+    )
 }

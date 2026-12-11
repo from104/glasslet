@@ -13,7 +13,8 @@ pub const TRASH_SCHEMA_VERSION: u32 = 1;
 
 /// QCalc's columns, then `expression` (formula text), which QCalc's
 /// importer ignores.
-const HEADER: &str = "id,previousNumber,operator,argumentNumber,resultNumber,memo,timestamp,expression";
+const HEADER: &str =
+    "id,previousNumber,operator,argumentNumber,resultNumber,memo,timestamp,expression";
 
 fn binary_code(op: BinaryOp) -> &'static str {
     match op {
@@ -132,7 +133,16 @@ pub fn to_csv(records: &[Record]) -> String {
             RecordKind::Formula(f) => f.as_str(),
             _ => "",
         };
-        let cells = [&id, &r.left, &op, r.argument.as_deref().unwrap_or(""), &r.result, &r.memo, &ts, formula];
+        let cells = [
+            &id,
+            &r.left,
+            &op,
+            r.argument.as_deref().unwrap_or(""),
+            &r.result,
+            &r.memo,
+            &ts,
+            formula,
+        ];
         for (i, c) in cells.iter().enumerate() {
             if i > 0 {
                 out.push(',');
@@ -195,8 +205,15 @@ pub fn from_csv(text: &str) -> Result<Vec<Record>, CsvError> {
         (Some(p), Some(o), Some(r)) => (p, o, r),
         _ => return Err(CsvError),
     };
-    let (arg, memo, ts, expr) = (col("argumentNumber"), col("memo"), col("timestamp"), col("expression"));
-    let get = |row: &Vec<String>, i: Option<usize>| i.and_then(|i| row.get(i)).cloned().unwrap_or_default();
+    let (arg, memo, ts, expr) = (
+        col("argumentNumber"),
+        col("memo"),
+        col("timestamp"),
+        col("expression"),
+    );
+    let get = |row: &Vec<String>, i: Option<usize>| {
+        i.and_then(|i| row.get(i)).cloned().unwrap_or_default()
+    };
     Ok(rows
         .filter(|row| row.get(res).is_some_and(|r| !r.trim().is_empty()))
         .map(|row| {
@@ -231,9 +248,16 @@ pub fn from_csv_with_ids(text: &str) -> Result<Vec<Record>, CsvError> {
         (Some(p), Some(o), Some(r)) => (p, o, r),
         _ => return Err(CsvError),
     };
-    let (id_col, arg, memo, ts, expr) =
-        (col("id"), col("argumentNumber"), col("memo"), col("timestamp"), col("expression"));
-    let get = |row: &Vec<String>, i: Option<usize>| i.and_then(|i| row.get(i)).cloned().unwrap_or_default();
+    let (id_col, arg, memo, ts, expr) = (
+        col("id"),
+        col("argumentNumber"),
+        col("memo"),
+        col("timestamp"),
+        col("expression"),
+    );
+    let get = |row: &Vec<String>, i: Option<usize>| {
+        i.and_then(|i| row.get(i)).cloned().unwrap_or_default()
+    };
     let mut out: Vec<Record> = rows_iter
         .filter(|row| row.get(res).is_some_and(|r| !r.trim().is_empty()))
         .map(|row| {
@@ -313,7 +337,11 @@ pub fn merge_records(base: &[Record], local: &[Record], disk: &[Record]) -> Vec<
         }
         // Avoid duplicating an identical record already on disk.
         let dup = merged.iter().any(|m| {
-            m.timestamp == l.timestamp && m.kind == l.kind && m.left == l.left && m.argument == l.argument && m.result == l.result
+            m.timestamp == l.timestamp
+                && m.kind == l.kind
+                && m.left == l.left
+                && m.argument == l.argument
+                && m.result == l.result
         });
         if dup {
             continue;
@@ -387,16 +415,27 @@ pub fn trash_to_json(entries: &[TrashEntry]) -> String {
 /// Parse a versioned `trash/history.json` document.
 pub fn trash_from_json(text: &str) -> Result<Vec<TrashEntry>, TrashError> {
     let v: Value = serde_json::from_str(text).map_err(|_| TrashError)?;
-    let ver = v.get("schemaVersion").and_then(Value::as_u64).ok_or(TrashError)?;
+    let ver = v
+        .get("schemaVersion")
+        .and_then(Value::as_u64)
+        .ok_or(TrashError)?;
     if ver != u64::from(TRASH_SCHEMA_VERSION) {
         return Err(TrashError);
     }
-    let arr = v.get("entries").and_then(Value::as_array).ok_or(TrashError)?;
+    let arr = v
+        .get("entries")
+        .and_then(Value::as_array)
+        .ok_or(TrashError)?;
     let mut out = Vec::with_capacity(arr.len());
     for item in arr {
         let deleted_at = item.get("deletedAt").and_then(Value::as_i64).unwrap_or(0);
         let rec = item.get("record").ok_or(TrashError)?;
-        let s = |k: &str| rec.get(k).and_then(Value::as_str).unwrap_or_default().to_string();
+        let s = |k: &str| {
+            rec.get(k)
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .to_string()
+        };
         let op = s("operator");
         let expr = s("expression");
         let arg = s("argumentNumber");
@@ -430,7 +469,11 @@ mod tests {
 
     #[test]
     fn codes_round_trip() {
-        for c in ["+", "-", "×", "÷", "pow", "root", "mod", "pow2", "sqrt", "rec", "fct", "exp10", "int", "frac", "sin", "cos", "tan", "%,×", "%,÷", "bitAnd", "bitNot", "bitSftL", "bitXnor", "fooBar"] {
+        for c in [
+            "+", "-", "×", "÷", "pow", "root", "mod", "pow2", "sqrt", "rec", "fct", "exp10", "int",
+            "frac", "sin", "cos", "tan", "%,×", "%,÷", "bitAnd", "bitNot", "bitSftL", "bitXnor",
+            "fooBar",
+        ] {
             assert_eq!(code(&kind(c)), c);
         }
     }
@@ -446,8 +489,18 @@ mod tests {
             memo: "tip, \"lunch\"\nsecond line".into(),
             timestamp: 1_700_000_000_000,
         };
-        let u = Record { kind: RecordKind::Unary(UnaryOp::Sqrt), argument: None, memo: String::new(), ..r.clone() };
-        let f = Record { kind: RecordKind::Formula("sqrt(4), \"x\"".into()), left: String::new(), argument: None, ..r.clone() };
+        let u = Record {
+            kind: RecordKind::Unary(UnaryOp::Sqrt),
+            argument: None,
+            memo: String::new(),
+            ..r.clone()
+        };
+        let f = Record {
+            kind: RecordKind::Formula("sqrt(4), \"x\"".into()),
+            left: String::new(),
+            argument: None,
+            ..r.clone()
+        };
         let csv = to_csv(&[r.clone(), u.clone(), f.clone()]);
         assert!(csv.starts_with(HEADER));
         assert_eq!(from_csv(&csv).unwrap(), vec![r, u, f]);
@@ -502,7 +555,10 @@ mod tests {
         let json_text = trash_to_json(&entries);
         assert!(json_text.contains("\"schemaVersion\": 1"));
         assert_eq!(trash_from_json(&json_text).unwrap(), entries);
-        assert_eq!(trash_from_json(r#"{"schemaVersion":99,"entries":[]}"#), Err(TrashError));
+        assert_eq!(
+            trash_from_json(r#"{"schemaVersion":99,"entries":[]}"#),
+            Err(TrashError)
+        );
         assert_eq!(trash_from_json("{}"), Err(TrashError));
     }
 
@@ -519,16 +575,29 @@ mod tests {
         };
         let base = vec![mk(1, "1+1", "2", 1000, "")];
         // CLI added id=2 ("100+1"=101) to disk.
-        let disk = vec![mk(2, "100+1", "101", 2000, "cli"), mk(1, "1+1", "2", 1000, "")];
+        let disk = vec![
+            mk(2, "100+1", "101", 2000, "cli"),
+            mk(1, "1+1", "2", 1000, ""),
+        ];
         // Before GUI reloaded, GUI also added a record (locally id=2, "5+5"=10)
         // and edited memo on id=1.
-        let local = vec![mk(2, "5+5", "10", 2500, "gui"), mk(1, "1+1", "2", 1000, "edited")];
+        let local = vec![
+            mk(2, "5+5", "10", 2500, "gui"),
+            mk(1, "1+1", "2", 1000, "edited"),
+        ];
 
         let merged = merge_records(&base, &local, &disk);
         assert_eq!(merged.len(), 3);
         // Newest first: GUI's record reassigned to id=3; CLI's id=2 stays id=2!
         assert_eq!((merged[0].id, merged[0].result.as_str()), (3, "10"));
-        assert_eq!((merged[1].id, merged[1].result.as_str(), merged[1].memo.as_str()), (2, "101", "cli"));
+        assert_eq!(
+            (
+                merged[1].id,
+                merged[1].result.as_str(),
+                merged[1].memo.as_str()
+            ),
+            (2, "101", "cli")
+        );
         assert_eq!((merged[2].id, merged[2].memo.as_str()), (1, "edited"));
 
         // Local deletion of id=1 removes id=1 while keeping CLI's id=2.

@@ -26,11 +26,17 @@ pub struct CliError {
 
 impl CliError {
     pub fn err(msg: impl Into<String>) -> Self {
-        Self { code: EXIT_ERR, message: msg.into() }
+        Self {
+            code: EXIT_ERR,
+            message: msg.into(),
+        }
     }
 
     pub fn usage(msg: impl Into<String>) -> Self {
-        Self { code: EXIT_USAGE, message: msg.into() }
+        Self {
+            code: EXIT_USAGE,
+            message: msg.into(),
+        }
     }
 }
 
@@ -60,7 +66,9 @@ pub fn extract_global_opts(args: &[String]) -> CliResult<(GlobalOpts, Vec<String
             opts.json = true;
             i += 1;
         } else if a == "--config-dir" {
-            let val = args.get(i + 1).ok_or_else(|| CliError::usage("--config-dir requires a path"))?;
+            let val = args
+                .get(i + 1)
+                .ok_or_else(|| CliError::usage("--config-dir requires a path"))?;
             opts.config_dir = Some(PathBuf::from(val));
             i += 2;
         } else if let Some(val) = a.strip_prefix("--config-dir=") {

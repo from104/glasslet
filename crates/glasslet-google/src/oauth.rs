@@ -17,7 +17,11 @@ use crate::http::{NetError, Transport, base64url, form};
 pub fn client_file(config_root: &Path) -> PathBuf {
     let suite = config_root.join("google-client.json");
     let day = config_root.join("day").join("google-client.json");
-    if !suite.exists() && day.exists() { day } else { suite }
+    if !suite.exists() && day.exists() {
+        day
+    } else {
+        suite
+    }
 }
 
 /// The Suite's own OAuth client, baked in at build time (see build.rs):
@@ -25,7 +29,9 @@ pub fn client_file(config_root: &Path) -> PathBuf {
 /// in a build made without one.
 pub fn builtin_client() -> Option<Client> {
     const TEXT: &str = include_str!(concat!(env!("OUT_DIR"), "/builtin-client.json"));
-    (!TEXT.trim().is_empty()).then(|| Client::parse(TEXT).ok()).flatten()
+    (!TEXT.trim().is_empty())
+        .then(|| Client::parse(TEXT).ok())
+        .flatten()
 }
 
 /// True when signing in can start: a client file of the person's own, or
@@ -39,7 +45,8 @@ pub fn has_client(config_root: &Path) -> bool {
 pub fn load_client(config_root: &Path) -> Result<Client, String> {
     match std::fs::read_to_string(client_file(config_root)) {
         Ok(t) => Client::parse(&t),
-        Err(_) => builtin_client().ok_or_else(|| "no Google OAuth client file yet; give it once (see Help)".to_string()),
+        Err(_) => builtin_client()
+            .ok_or_else(|| "no Google OAuth client file yet; give it once (see Help)".to_string()),
     }
 }
 
@@ -70,7 +77,10 @@ impl Client {
     /// Reads Google's `client_secret_….json` ("installed" app).
     pub fn parse(text: &str) -> Result<Client, String> {
         let v: Value = serde_json::from_str(text).map_err(|e| e.to_string())?;
-        let o = v.get("installed").or_else(|| v.get("web")).ok_or("not a Google OAuth client file (no \"installed\")")?;
+        let o = v
+            .get("installed")
+            .or_else(|| v.get("web"))
+            .ok_or("not a Google OAuth client file (no \"installed\")")?;
         let s = |k: &str, d: &str| o.get(k).and_then(Value::as_str).unwrap_or(d).to_string();
         let id = s("client_id", "");
         if id.is_empty() {
@@ -78,7 +88,12 @@ impl Client {
         }
         // Google's own addresses always: a file never decides where the
         // sign-in or the tokens go.
-        Ok(Client { id, secret: s("client_secret", ""), auth_uri: "https://accounts.google.com/o/oauth2/v2/auth".into(), token_uri: "https://oauth2.googleapis.com/token".into() })
+        Ok(Client {
+            id,
+            secret: s("client_secret", ""),
+            auth_uri: "https://accounts.google.com/o/oauth2/v2/auth".into(),
+            token_uri: "https://oauth2.googleapis.com/token".into(),
+        })
     }
 }
 
@@ -87,12 +102,21 @@ impl Client {
 /// SHA-256 (FIPS 180-4), for the PKCE challenge only.
 pub fn sha256(data: &[u8]) -> [u8; 32] {
     const K: [u32; 64] = [
-        0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5, 0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
-        0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da, 0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967,
-        0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85, 0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,
-        0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3, 0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2,
+        0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4,
+        0xab1c5ed5, 0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe,
+        0x9bdc06a7, 0xc19bf174, 0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f,
+        0x4a7484aa, 0x5cb0a9dc, 0x76f988da, 0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7,
+        0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967, 0x27b70a85, 0x2e1b2138, 0x4d2c6dfc,
+        0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85, 0xa2bfe8a1, 0xa81a664b,
+        0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070, 0x19a4c116,
+        0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
+        0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7,
+        0xc67178f2,
     ];
-    let mut h: [u32; 8] = [0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19];
+    let mut h: [u32; 8] = [
+        0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab,
+        0x5be0cd19,
+    ];
     let mut msg = data.to_vec();
     let bits = (data.len() as u64).wrapping_mul(8);
     msg.push(0x80);
@@ -103,22 +127,43 @@ pub fn sha256(data: &[u8]) -> [u8; 32] {
     for block in msg.chunks(64) {
         let mut w = [0u32; 64];
         for i in 0..16 {
-            w[i] = u32::from_be_bytes([block[4 * i], block[4 * i + 1], block[4 * i + 2], block[4 * i + 3]]);
+            w[i] = u32::from_be_bytes([
+                block[4 * i],
+                block[4 * i + 1],
+                block[4 * i + 2],
+                block[4 * i + 3],
+            ]);
         }
         for i in 16..64 {
             let s0 = w[i - 15].rotate_right(7) ^ w[i - 15].rotate_right(18) ^ (w[i - 15] >> 3);
             let s1 = w[i - 2].rotate_right(17) ^ w[i - 2].rotate_right(19) ^ (w[i - 2] >> 10);
-            w[i] = w[i - 16].wrapping_add(s0).wrapping_add(w[i - 7]).wrapping_add(s1);
+            w[i] = w[i - 16]
+                .wrapping_add(s0)
+                .wrapping_add(w[i - 7])
+                .wrapping_add(s1);
         }
         let mut v = h;
         for i in 0..64 {
             let s1 = v[4].rotate_right(6) ^ v[4].rotate_right(11) ^ v[4].rotate_right(25);
             let ch = (v[4] & v[5]) ^ (!v[4] & v[6]);
-            let t1 = v[7].wrapping_add(s1).wrapping_add(ch).wrapping_add(K[i]).wrapping_add(w[i]);
+            let t1 = v[7]
+                .wrapping_add(s1)
+                .wrapping_add(ch)
+                .wrapping_add(K[i])
+                .wrapping_add(w[i]);
             let s0 = v[0].rotate_right(2) ^ v[0].rotate_right(13) ^ v[0].rotate_right(22);
             let maj = (v[0] & v[1]) ^ (v[0] & v[2]) ^ (v[1] & v[2]);
             let t2 = s0.wrapping_add(maj);
-            v = [t1.wrapping_add(t2), v[0], v[1], v[2], v[3].wrapping_add(t1), v[4], v[5], v[6]];
+            v = [
+                t1.wrapping_add(t2),
+                v[0],
+                v[1],
+                v[2],
+                v[3].wrapping_add(t1),
+                v[4],
+                v[5],
+                v[6],
+            ];
         }
         for i in 0..8 {
             h[i] = h[i].wrapping_add(v[i]);
@@ -157,18 +202,46 @@ pub struct Tokens {
 impl std::fmt::Debug for Tokens {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         // Never a token in a log or a panic message.
-        f.debug_struct("Tokens").field("access", &"…").field("refresh", &"…").field("expires", &self.expires).field("email", &self.email).finish()
+        f.debug_struct("Tokens")
+            .field("access", &"…")
+            .field("refresh", &"…")
+            .field("expires", &self.expires)
+            .field("email", &self.email)
+            .finish()
     }
 }
 
 fn tokens_from(v: &Value, now: i64, old_refresh: &str) -> Result<Tokens, NetError> {
-    let access = v.get("access_token").and_then(Value::as_str).ok_or_else(|| NetError::Auth(v.get("error_description").or(v.get("error")).and_then(Value::as_str).unwrap_or("no token").to_string()))?;
+    let access = v
+        .get("access_token")
+        .and_then(Value::as_str)
+        .ok_or_else(|| {
+            NetError::Auth(
+                v.get("error_description")
+                    .or(v.get("error"))
+                    .and_then(Value::as_str)
+                    .unwrap_or("no token")
+                    .to_string(),
+            )
+        })?;
     Ok(Tokens {
         access: access.to_string(),
-        refresh: v.get("refresh_token").and_then(Value::as_str).unwrap_or(old_refresh).to_string(),
+        refresh: v
+            .get("refresh_token")
+            .and_then(Value::as_str)
+            .unwrap_or(old_refresh)
+            .to_string(),
         expires: now + v.get("expires_in").and_then(Value::as_i64).unwrap_or(3600) * 1000 - 60_000,
-        scope: v.get("scope").and_then(Value::as_str).map(|s| s.split_whitespace().map(str::to_string).collect()).unwrap_or_default(),
-        email: v.get("id_token").and_then(Value::as_str).map(id_token_email).unwrap_or_default(),
+        scope: v
+            .get("scope")
+            .and_then(Value::as_str)
+            .map(|s| s.split_whitespace().map(str::to_string).collect())
+            .unwrap_or_default(),
+        email: v
+            .get("id_token")
+            .and_then(Value::as_str)
+            .map(id_token_email)
+            .unwrap_or_default(),
     })
 }
 
@@ -176,15 +249,22 @@ fn tokens_from(v: &Value, now: i64, old_refresh: &str) -> Result<Tokens, NetErro
 /// it came straight from Google's token endpoint over TLS, which Google's
 /// OpenID Connect guide allows. "" when it cannot be read.
 pub fn id_token_email(jwt: &str) -> String {
-    let Some(body) = jwt.split('.').nth(1) else { return String::new() };
-    let Some(bytes) = base64url_decode(body) else { return String::new() };
+    let Some(body) = jwt.split('.').nth(1) else {
+        return String::new();
+    };
+    let Some(bytes) = base64url_decode(body) else {
+        return String::new();
+    };
     let v: Value = serde_json::from_slice(&bytes).unwrap_or(Value::Null);
     // An address Google has not checked names no one for sure: the
     // caller then asks Google by other means (agy implementation audit #11).
     if v.get("email_verified").and_then(Value::as_bool) == Some(false) {
         return String::new();
     }
-    v.get("email").and_then(Value::as_str).unwrap_or("").to_lowercase()
+    v.get("email")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .to_lowercase()
 }
 
 /// Base64url without padding (the JWT form); `None` on a bad character.
@@ -229,20 +309,76 @@ pub struct Ask {
 /// Signs in in the system browser for `scopes` (`app` names the app on
 /// the page the browser lands on): listens on 127.0.0.1, opens Google's
 /// page with `open`, and waits for the code (5 minutes). Returns tokens.
-pub fn sign_in(t: &dyn Transport, c: &Client, scopes: &str, app: &str, open: &dyn Fn(&str), now: impl Fn() -> i64) -> Result<Tokens, NetError> {
-    sign_in_until(t, c, scopes, app, open, now, &std::sync::atomic::AtomicBool::new(false))
+pub fn sign_in(
+    t: &dyn Transport,
+    c: &Client,
+    scopes: &str,
+    app: &str,
+    open: &dyn Fn(&str),
+    now: impl Fn() -> i64,
+) -> Result<Tokens, NetError> {
+    sign_in_until(
+        t,
+        c,
+        scopes,
+        app,
+        open,
+        now,
+        &std::sync::atomic::AtomicBool::new(false),
+    )
 }
 
 /// [`sign_in`] that stops (an `Auth("cancelled")` error) as soon as
 /// `cancel` is set: the app's "cancel" while the browser is open.
-pub fn sign_in_until(t: &dyn Transport, c: &Client, scopes: &str, app: &str, open: &dyn Fn(&str), now: impl Fn() -> i64, cancel: &std::sync::atomic::AtomicBool) -> Result<Tokens, NetError> {
-    sign_in_asking(t, c, scopes, &Ask { app: app.to_string(), ..Ask::default() }, open, now, cancel)
+pub fn sign_in_until(
+    t: &dyn Transport,
+    c: &Client,
+    scopes: &str,
+    app: &str,
+    open: &dyn Fn(&str),
+    now: impl Fn() -> i64,
+    cancel: &std::sync::atomic::AtomicBool,
+) -> Result<Tokens, NetError> {
+    sign_in_asking(
+        t,
+        c,
+        scopes,
+        &Ask {
+            app: app.to_string(),
+            ..Ask::default()
+        },
+        open,
+        now,
+        cancel,
+    )
 }
 
 /// The consent page's address (without the parts that change each time).
-fn auth_url(c: &Client, redirect: &str, scopes: &str, challenge: &str, state: &str, ask: &Ask) -> String {
-    let prompt = if ask.choose { "consent select_account" } else { "consent" };
-    let mut q = vec![("client_id", c.id.as_str()), ("redirect_uri", redirect), ("response_type", "code"), ("scope", scopes), ("code_challenge", challenge), ("code_challenge_method", "S256"), ("state", state), ("access_type", "offline"), ("prompt", prompt), ("include_granted_scopes", "true")];
+fn auth_url(
+    c: &Client,
+    redirect: &str,
+    scopes: &str,
+    challenge: &str,
+    state: &str,
+    ask: &Ask,
+) -> String {
+    let prompt = if ask.choose {
+        "consent select_account"
+    } else {
+        "consent"
+    };
+    let mut q = vec![
+        ("client_id", c.id.as_str()),
+        ("redirect_uri", redirect),
+        ("response_type", "code"),
+        ("scope", scopes),
+        ("code_challenge", challenge),
+        ("code_challenge_method", "S256"),
+        ("state", state),
+        ("access_type", "offline"),
+        ("prompt", prompt),
+        ("include_granted_scopes", "true"),
+    ];
     if let Some(h) = ask.hint.as_deref().filter(|h| !h.is_empty()) {
         q.push(("login_hint", h));
     }
@@ -250,9 +386,20 @@ fn auth_url(c: &Client, redirect: &str, scopes: &str, challenge: &str, state: &s
 }
 
 /// [`sign_in_until`] with a hint or the account chooser ([`Ask`]).
-pub fn sign_in_asking(t: &dyn Transport, c: &Client, scopes: &str, ask: &Ask, open: &dyn Fn(&str), now: impl Fn() -> i64, cancel: &std::sync::atomic::AtomicBool) -> Result<Tokens, NetError> {
+pub fn sign_in_asking(
+    t: &dyn Transport,
+    c: &Client,
+    scopes: &str,
+    ask: &Ask,
+    open: &dyn Fn(&str),
+    now: impl Fn() -> i64,
+    cancel: &std::sync::atomic::AtomicBool,
+) -> Result<Tokens, NetError> {
     let listener = TcpListener::bind("127.0.0.1:0").map_err(|e| NetError::Net(e.to_string()))?;
-    let port = listener.local_addr().map_err(|e| NetError::Net(e.to_string()))?.port();
+    let port = listener
+        .local_addr()
+        .map_err(|e| NetError::Net(e.to_string()))?
+        .port();
     let redirect = format!("http://127.0.0.1:{port}");
     let ver = verifier();
     let challenge = base64url(&sha256(ver.as_bytes()));
@@ -260,7 +407,9 @@ pub fn sign_in_asking(t: &dyn Transport, c: &Client, scopes: &str, ask: &Ask, op
     let url = auth_url(c, &redirect, scopes, &challenge, &state, ask);
     open(&url);
     // Polled, so a browser that never comes back ends at the deadline.
-    listener.set_nonblocking(true).map_err(|e| NetError::Net(e.to_string()))?;
+    listener
+        .set_nonblocking(true)
+        .map_err(|e| NetError::Net(e.to_string()))?;
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(300);
     let code = loop {
         if std::time::Instant::now() > deadline {
@@ -284,20 +433,47 @@ pub fn sign_in_asking(t: &dyn Transport, c: &Client, scopes: &str, ask: &Ask, op
         let req = String::from_utf8_lossy(&buf[..n]).to_string();
         let path = req.split_whitespace().nth(1).unwrap_or("").to_string();
         let q = path.split_once('?').map(|x| x.1).unwrap_or("");
-        let get = |k: &str| q.split('&').find_map(|p| p.strip_prefix(&format!("{k}="))).map(unpct);
+        let get = |k: &str| {
+            q.split('&')
+                .find_map(|p| p.strip_prefix(&format!("{k}=")))
+                .map(unpct)
+        };
         let ok = get("state").as_deref() == Some(state.as_str()) && get("code").is_some();
-        let accept = req.lines().find_map(|l| l.split_once(':').filter(|(k, _)| k.eq_ignore_ascii_case("accept-language")).map(|(_, v)| v.trim().to_string())).unwrap_or_default();
+        let accept = req
+            .lines()
+            .find_map(|l| {
+                l.split_once(':')
+                    .filter(|(k, _)| k.eq_ignore_ascii_case("accept-language"))
+                    .map(|(_, v)| v.trim().to_string())
+            })
+            .unwrap_or_default();
         let page = crate::page::html(&ask.app, ok, crate::page::Style::now(&accept));
         let _ = s.write_all(crate::page::response(&page).as_bytes());
-        if let Some(err) = get("error").filter(|_| get("state").as_deref() == Some(state.as_str())) {
+        if let Some(err) = get("error").filter(|_| get("state").as_deref() == Some(state.as_str()))
+        {
             return Err(NetError::Auth(err));
         }
         if ok {
             break get("code").unwrap_or_default();
         }
     };
-    let body = form(&[("code", &code), ("client_id", &c.id), ("client_secret", &c.secret), ("redirect_uri", &redirect), ("grant_type", "authorization_code"), ("code_verifier", &ver)]);
-    let r = t.send("POST", &c.token_uri, &[("Content-Type".into(), "application/x-www-form-urlencoded".into())], Some(&body))?;
+    let body = form(&[
+        ("code", &code),
+        ("client_id", &c.id),
+        ("client_secret", &c.secret),
+        ("redirect_uri", &redirect),
+        ("grant_type", "authorization_code"),
+        ("code_verifier", &ver),
+    ]);
+    let r = t.send(
+        "POST",
+        &c.token_uri,
+        &[(
+            "Content-Type".into(),
+            "application/x-www-form-urlencoded".into(),
+        )],
+        Some(&body),
+    )?;
     let v: Value = serde_json::from_str(&r.body).map_err(|e| NetError::Parse(e.to_string()))?;
     tokens_from(&v, now(), "")
 }
@@ -307,12 +483,14 @@ fn unpct(s: &str) -> String {
     let mut out = Vec::new();
     let mut i = 0;
     while i < b.len() {
-        if b[i] == b'%' && i + 3 <= b.len()
-            && let Some(Ok(x)) = s.get(i + 1..i + 3).map(|h| u8::from_str_radix(h, 16)) {
-                out.push(x);
-                i += 3;
-                continue;
-            }
+        if b[i] == b'%'
+            && i + 3 <= b.len()
+            && let Some(Ok(x)) = s.get(i + 1..i + 3).map(|h| u8::from_str_radix(h, 16))
+        {
+            out.push(x);
+            i += 3;
+            continue;
+        }
         out.push(if b[i] == b'+' { b' ' } else { b[i] });
         i += 1;
     }
@@ -321,14 +499,32 @@ fn unpct(s: &str) -> String {
 
 /// A fresh access token from the refresh token.
 pub fn refresh(t: &dyn Transport, c: &Client, refresh: &str, now: i64) -> Result<Tokens, NetError> {
-    let body = form(&[("client_id", &c.id), ("client_secret", &c.secret), ("refresh_token", refresh), ("grant_type", "refresh_token")]);
-    let r = t.send("POST", &c.token_uri, &[("Content-Type".into(), "application/x-www-form-urlencoded".into())], Some(&body))?;
+    let body = form(&[
+        ("client_id", &c.id),
+        ("client_secret", &c.secret),
+        ("refresh_token", refresh),
+        ("grant_type", "refresh_token"),
+    ]);
+    let r = t.send(
+        "POST",
+        &c.token_uri,
+        &[(
+            "Content-Type".into(),
+            "application/x-www-form-urlencoded".into(),
+        )],
+        Some(&body),
+    )?;
     if r.status == 400 || r.status == 401 {
-        return Err(NetError::Auth("Google sign-in expired; sign in again".into()));
+        return Err(NetError::Auth(
+            "Google sign-in expired; sign in again".into(),
+        ));
     }
     // Google busy or down: try later, the sign-in is fine.
     if !r.ok() {
-        return Err(NetError::Status(r.status, r.body.chars().take(200).collect()));
+        return Err(NetError::Status(
+            r.status,
+            r.body.chars().take(200).collect(),
+        ));
     }
     let v: Value = serde_json::from_str(&r.body).map_err(|e| NetError::Parse(e.to_string()))?;
     tokens_from(&v, now, refresh)
@@ -366,7 +562,10 @@ mod tests {
         let v: Value = serde_json::from_str(r#"{"access_token":"a","refresh_token":"r","expires_in":3599,"scope":"https://www.googleapis.com/auth/drive.appdata https://www.googleapis.com/auth/tasks"}"#).unwrap();
         let t = tokens_from(&v, 0, "").unwrap();
         assert_eq!(t.scope.len(), 2);
-        assert!(format!("{t:?}").find("\"a\"").is_none(), "no token in Debug");
+        assert!(
+            format!("{t:?}").find("\"a\"").is_none(),
+            "no token in Debug"
+        );
     }
 
     #[test]
@@ -382,42 +581,108 @@ mod tests {
 
     #[test]
     fn the_address_asks_as_told() {
-        let c = Client { id: "cid".into(), secret: "s".into(), auth_uri: "https://a".into(), token_uri: "https://t".into() };
+        let c = Client {
+            id: "cid".into(),
+            secret: "s".into(),
+            auth_uri: "https://a".into(),
+            token_uri: "https://t".into(),
+        };
         let plain = auth_url(&c, "http://127.0.0.1:1", "x y", "ch", "st", &Ask::default());
-        assert!(plain.contains("prompt=consent&") && plain.contains("include_granted_scopes=true") && !plain.contains("login_hint"));
-        let again = auth_url(&c, "r", "x", "ch", "st", &Ask { hint: Some("a@x.com".into()), ..Ask::default() });
+        assert!(
+            plain.contains("prompt=consent&")
+                && plain.contains("include_granted_scopes=true")
+                && !plain.contains("login_hint")
+        );
+        let again = auth_url(
+            &c,
+            "r",
+            "x",
+            "ch",
+            "st",
+            &Ask {
+                hint: Some("a@x.com".into()),
+                ..Ask::default()
+            },
+        );
         assert!(again.contains("login_hint=a%40x.com"), "{again}");
-        let add = auth_url(&c, "r", "x", "ch", "st", &Ask { choose: true, ..Ask::default() });
-        assert!(add.contains("prompt=consent%20select_account") || add.contains("prompt=consent+select_account"), "{add}");
+        let add = auth_url(
+            &c,
+            "r",
+            "x",
+            "ch",
+            "st",
+            &Ask {
+                choose: true,
+                ..Ask::default()
+            },
+        );
+        assert!(
+            add.contains("prompt=consent%20select_account")
+                || add.contains("prompt=consent+select_account"),
+            "{add}"
+        );
     }
 
     struct TokenAnswer;
     impl Transport for TokenAnswer {
-        fn send(&self, _: &str, _: &str, _: &[(String, String)], _: Option<&str>) -> Result<crate::http::Resp, NetError> {
-            Ok(crate::http::Resp { status: 200, headers: Default::default(), body: r#"{"access_token":"a","refresh_token":"r","expires_in":3599}"#.into() })
+        fn send(
+            &self,
+            _: &str,
+            _: &str,
+            _: &[(String, String)],
+            _: Option<&str>,
+        ) -> Result<crate::http::Resp, NetError> {
+            Ok(crate::http::Resp {
+                status: 200,
+                headers: Default::default(),
+                body: r#"{"access_token":"a","refresh_token":"r","expires_in":3599}"#.into(),
+            })
         }
     }
 
     #[test]
     fn the_browser_gets_the_glass_page_in_its_language() {
-        let c = Client { id: "cid".into(), secret: "s".into(), auth_uri: "https://a".into(), token_uri: "https://t".into() };
+        let c = Client {
+            id: "cid".into(),
+            secret: "s".into(),
+            auth_uri: "https://a".into(),
+            token_uri: "https://t".into(),
+        };
         let got = std::sync::Arc::new(std::sync::Mutex::new(String::new()));
         let g = got.clone();
         // The "browser": comes back to the loopback with the code, asking for Korean.
         let open = move |url: &str| {
             let q = url.split_once('?').unwrap().1;
-            let get = |k: &str| q.split('&').find_map(|p| p.strip_prefix(&format!("{k}="))).map(unpct).unwrap();
+            let get = |k: &str| {
+                q.split('&')
+                    .find_map(|p| p.strip_prefix(&format!("{k}=")))
+                    .map(unpct)
+                    .unwrap()
+            };
             let (redirect, state) = (get("redirect_uri"), get("state"));
             let g = g.clone();
             std::thread::spawn(move || {
-                let mut s = std::net::TcpStream::connect(redirect.trim_start_matches("http://")).unwrap();
+                let mut s =
+                    std::net::TcpStream::connect(redirect.trim_start_matches("http://")).unwrap();
                 s.write_all(format!("GET /?state={state}&code=c HTTP/1.1\r\nHost: x\r\nAccept-Language: ko-KR,ko;q=0.9\r\n\r\n").as_bytes()).unwrap();
                 let mut out = String::new();
                 s.read_to_string(&mut out).unwrap();
                 *g.lock().unwrap() = out;
             });
         };
-        let t = sign_in_asking(&TokenAnswer, &c, "x", &Ask { app: "Glasslet".into(), ..Ask::default() }, &open, || 0, &std::sync::atomic::AtomicBool::new(false)).unwrap();
+        let t = sign_in_asking(
+            &TokenAnswer,
+            &c,
+            "x",
+            &Ask {
+                app: "Glasslet".into(),
+                ..Ask::default()
+            },
+            &open,
+            || 0,
+            &std::sync::atomic::AtomicBool::new(false),
+        )
+        .unwrap();
         assert_eq!(t.refresh, "r");
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
         while got.lock().unwrap().is_empty() && std::time::Instant::now() < deadline {
@@ -425,8 +690,15 @@ mod tests {
         }
         let r = got.lock().unwrap().clone();
         let (head, body) = r.split_once("\r\n\r\n").unwrap();
-        assert!(head.contains("Content-Type: text/html; charset=utf-8") && head.contains("default-src 'none'"), "{head}");
-        assert!(head.contains(&format!("Content-Length: {}\r\n", body.len())), "{head}");
+        assert!(
+            head.contains("Content-Type: text/html; charset=utf-8")
+                && head.contains("default-src 'none'"),
+            "{head}"
+        );
+        assert!(
+            head.contains(&format!("Content-Length: {}\r\n", body.len())),
+            "{head}"
+        );
         assert!(body.contains("lang=\"ko\"") && body.contains("로그인했습니다"));
     }
 }

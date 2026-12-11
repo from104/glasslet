@@ -72,7 +72,10 @@ impl Wall {
             return None;
         }
         let n = |r: std::ops::Range<usize>| s.get(r)?.parse::<u8>().ok();
-        if !(s.len() == 16 || s.len() == 19) || s.as_bytes()[13] != b':' || (s.len() == 19 && s.as_bytes()[16] != b':') {
+        if !(s.len() == 16 || s.len() == 19)
+            || s.as_bytes()[13] != b':'
+            || (s.len() == 19 && s.as_bytes()[16] != b':')
+        {
             return None;
         }
         let (h, m) = (n(11..13)?, n(14..16)?);
@@ -85,13 +88,21 @@ impl Wall {
 
     /// Seconds since 0000-03-01-ish (for differences only).
     pub fn secs(&self) -> i64 {
-        self.date.days() * 86_400 + i64::from(self.h) * 3600 + i64::from(self.m) * 60 + i64::from(self.s)
+        self.date.days() * 86_400
+            + i64::from(self.h) * 3600
+            + i64::from(self.m) * 60
+            + i64::from(self.s)
     }
 
     pub fn from_secs(t: i64) -> Wall {
         let date = Date::from_days(t.div_euclid(86_400));
         let r = t.rem_euclid(86_400);
-        Wall { date, h: (r / 3600) as u8, m: (r % 3600 / 60) as u8, s: (r % 60) as u8 }
+        Wall {
+            date,
+            h: (r / 3600) as u8,
+            m: (r % 3600 / 60) as u8,
+            s: (r % 60) as u8,
+        }
     }
 
     pub fn add_secs(&self, n: i64) -> Wall {
@@ -102,17 +113,38 @@ impl Wall {
 /// The instant (ms) of a wall time in a zone (DST gaps move forward, a
 /// repeated hour takes the first: RFC 5545, jiff `compatible`).
 pub fn to_ms(w: Wall, z: &Zone) -> i64 {
-    let Ok(dt) = DateTime::new(w.date.y as i16, w.date.m as i8, w.date.d as i8, w.h as i8, w.m as i8, w.s as i8, 0) else {
+    let Ok(dt) = DateTime::new(
+        w.date.y as i16,
+        w.date.m as i8,
+        w.date.d as i8,
+        w.h as i8,
+        w.m as i8,
+        w.s as i8,
+        0,
+    ) else {
         return 0;
     };
-    z.tz().to_ambiguous_zoned(dt).compatible().map(|z| z.timestamp().as_millisecond()).unwrap_or(0)
+    z.tz()
+        .to_ambiguous_zoned(dt)
+        .compatible()
+        .map(|z| z.timestamp().as_millisecond())
+        .unwrap_or(0)
 }
 
 /// The wall time of an instant in a zone.
 pub fn from_ms(ms: i64, z: &Zone) -> Wall {
     let ts = Timestamp::from_millisecond(ms).unwrap_or(Timestamp::UNIX_EPOCH);
     let d = ts.to_zoned(z.tz()).datetime();
-    Wall { date: Date { y: i32::from(d.year()), m: d.month() as u8, d: d.day() as u8 }, h: d.hour() as u8, m: d.minute() as u8, s: d.second() as u8 }
+    Wall {
+        date: Date {
+            y: i32::from(d.year()),
+            m: d.month() as u8,
+            d: d.day() as u8,
+        },
+        h: d.hour() as u8,
+        m: d.minute() as u8,
+        s: d.second() as u8,
+    }
 }
 
 /// Local midnight of `date` (the system zone) in ms.
@@ -129,7 +161,14 @@ pub fn rfc3339(ms: i64, z: &Zone) -> String {
 
 /// `20261203T150000` / `20261203T060000Z`.
 pub fn ics_wall(w: Wall, utc: bool) -> String {
-    format!("{}T{:02}{:02}{:02}{}", w.date.to_compact(), w.h, w.m, w.s, if utc { "Z" } else { "" })
+    format!(
+        "{}T{:02}{:02}{:02}{}",
+        w.date.to_compact(),
+        w.h,
+        w.m,
+        w.s,
+        if utc { "Z" } else { "" }
+    )
 }
 
 /// Reads `20261203T150000[Z]` → (wall, is_utc).
@@ -144,7 +183,12 @@ pub fn parse_ics_wall(v: &str) -> Option<(Wall, bool)> {
     }
     let date = Date::parse_compact(&body[..8])?;
     let n = |r: std::ops::Range<usize>| body.get(r)?.parse::<u8>().ok();
-    let w = Wall { date, h: n(9..11)?, m: n(11..13)?, s: n(13..15)? };
+    let w = Wall {
+        date,
+        h: n(9..11)?,
+        m: n(11..13)?,
+        s: n(13..15)?,
+    };
     if w.h > 23 || w.m > 59 || w.s > 60 {
         return None;
     }
@@ -199,7 +243,10 @@ mod tests {
         let w = Wall::new(Date::new(2026, 12, 3).unwrap(), 15, 0);
         let ms = to_ms(w, &seoul);
         assert_eq!(from_ms(ms, &seoul), w);
-        assert_eq!(from_ms(ms, &Zone::Utc), Wall::new(Date::new(2026, 12, 3).unwrap(), 6, 0));
+        assert_eq!(
+            from_ms(ms, &Zone::Utc),
+            Wall::new(Date::new(2026, 12, 3).unwrap(), 6, 0)
+        );
         assert_eq!(rfc3339(ms, &seoul), "2026-12-03T15:00:00+09:00");
         assert_eq!(w.rid(), "2026-12-03T15:00");
         assert_eq!(Wall::parse_rid("2026-12-03T15:00"), Some(w));
@@ -213,6 +260,9 @@ mod tests {
         // 2026-03-08 02:30 does not exist in New York: 03:30 EDT.
         let w = Wall::new(Date::new(2026, 3, 8).unwrap(), 2, 30);
         let ms = to_ms(w, &ny);
-        assert_eq!(from_ms(ms, &ny), Wall::new(Date::new(2026, 3, 8).unwrap(), 3, 30));
+        assert_eq!(
+            from_ms(ms, &ny),
+            Wall::new(Date::new(2026, 3, 8).unwrap(), 3, 30)
+        );
     }
 }

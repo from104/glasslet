@@ -35,17 +35,37 @@ impl Zone {
 
     /// The instant (ms) of a wall time in this zone.
     pub fn wall_ms(&self, date: Date, h: u8, m: u8) -> i64 {
-        let Ok(dt) = DateTime::new(date.y as i16, date.m as i8, date.d as i8, h as i8, m as i8, 0, 0) else {
+        let Ok(dt) = DateTime::new(
+            date.y as i16,
+            date.m as i8,
+            date.d as i8,
+            h as i8,
+            m as i8,
+            0,
+            0,
+        ) else {
             return 0;
         };
-        self.0.to_ambiguous_zoned(dt).compatible().map(|z| z.timestamp().as_millisecond()).unwrap_or(0)
+        self.0
+            .to_ambiguous_zoned(dt)
+            .compatible()
+            .map(|z| z.timestamp().as_millisecond())
+            .unwrap_or(0)
     }
 
     /// The wall clock at an instant.
     pub fn civil(&self, ms: i64) -> Civil {
         let ts = Timestamp::from_millisecond(ms).unwrap_or(Timestamp::UNIX_EPOCH);
         let d = ts.to_zoned(self.0.clone()).datetime();
-        Civil { date: Date { y: i32::from(d.year()), m: d.month() as u8, d: d.day() as u8 }, h: d.hour() as u8, m: d.minute() as u8 }
+        Civil {
+            date: Date {
+                y: i32::from(d.year()),
+                m: d.month() as u8,
+                d: d.day() as u8,
+            },
+            h: d.hour() as u8,
+            m: d.minute() as u8,
+        }
     }
 
     /// The local date at an instant.
@@ -74,7 +94,10 @@ impl Due {
     }
 
     pub fn at(date: Date, h: u8, m: u8) -> Due {
-        Due { date, time: Some((h, m)) }
+        Due {
+            date,
+            time: Some((h, m)),
+        }
     }
 
     /// `YYYY-MM-DD` or `YYYY-MM-DDTHH:MM` (`:SS` allowed and dropped).
@@ -85,7 +108,11 @@ impl Due {
             return Some(Due::day(date));
         }
         let b = s.as_bytes();
-        if b[10] != b'T' || !(s.len() == 16 || s.len() == 19) || b[13] != b':' || (s.len() == 19 && b[16] != b':') {
+        if b[10] != b'T'
+            || !(s.len() == 16 || s.len() == 19)
+            || b[13] != b':'
+            || (s.len() == 19 && b[16] != b':')
+        {
             return None;
         }
         let h: u8 = s.get(11..13)?.parse().ok()?;
@@ -171,8 +198,14 @@ mod tests {
     #[test]
     fn dues_read_and_write() {
         assert_eq!(Due::parse("2026-12-24"), Some(Due::day(d("2026-12-24"))));
-        assert_eq!(Due::parse("2026-12-24T14:00"), Some(Due::at(d("2026-12-24"), 14, 0)));
-        assert_eq!(Due::parse("2026-12-24T14:00:00"), Some(Due::at(d("2026-12-24"), 14, 0)));
+        assert_eq!(
+            Due::parse("2026-12-24T14:00"),
+            Some(Due::at(d("2026-12-24"), 14, 0))
+        );
+        assert_eq!(
+            Due::parse("2026-12-24T14:00:00"),
+            Some(Due::at(d("2026-12-24"), 14, 0))
+        );
         assert_eq!(Due::parse("2026-12-24T24:00"), None);
         assert_eq!(Due::parse("2026-12-24 14:00"), None);
         assert_eq!(Due::at(d("2026-12-24"), 9, 5).text(), "2026-12-24T09:05");
@@ -202,7 +235,14 @@ mod tests {
         let ny = Zone::named("America/New_York").unwrap();
         // 2026-03-08 02:30 does not exist: forward to 03:30 EDT.
         let gap = Due::at(d("2026-03-08"), 2, 30).start_ms(&ny);
-        assert_eq!(ny.civil(gap), Civil { date: d("2026-03-08"), h: 3, m: 30 });
+        assert_eq!(
+            ny.civil(gap),
+            Civil {
+                date: d("2026-03-08"),
+                h: 3,
+                m: 30
+            }
+        );
         // 2026-11-01 01:30 happens twice: the earlier (EDT, -04:00).
         let twice = Due::at(d("2026-11-01"), 1, 30).start_ms(&ny);
         assert_eq!(ny.rfc3339(twice), "2026-11-01T01:30:00-04:00");

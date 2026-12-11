@@ -87,12 +87,20 @@ impl Roots {
         } else {
             data.join("todo")
         };
-        Some(Roots { todo, state: state.join("todo"), reminders: glasslet_shell::reminders::dir(&data) })
+        Some(Roots {
+            todo,
+            state: state.join("todo"),
+            reminders: glasslet_shell::reminders::dir(&data),
+        })
     }
 
     /// Everything under one folder (tests and scratch runs).
     pub fn under(base: &Path) -> Roots {
-        Roots { todo: base.join("todo"), state: base.join("state/todo"), reminders: base.join("reminders") }
+        Roots {
+            todo: base.join("todo"),
+            state: base.join("state/todo"),
+            reminders: base.join("reminders"),
+        }
     }
 
     pub fn lists(&self) -> PathBuf {
@@ -113,8 +121,12 @@ impl Roots {
 }
 
 fn setting_data_dir(config: &Path) -> Option<PathBuf> {
-    let v: Value = serde_json::from_str(&fs::read_to_string(config.join("todo/settings.json")).ok()?).ok()?;
-    v.get("data_dir").and_then(Value::as_str).filter(|s| !s.is_empty()).map(PathBuf::from)
+    let v: Value =
+        serde_json::from_str(&fs::read_to_string(config.join("todo/settings.json")).ok()?).ok()?;
+    v.get("data_dir")
+        .and_then(Value::as_str)
+        .filter(|s| !s.is_empty())
+        .map(PathBuf::from)
 }
 
 /// What a file looked like when read.
@@ -129,7 +141,11 @@ impl Seen {
     pub(crate) fn of(text: &str, path: &Path) -> Seen {
         let mut h = DefaultHasher::new();
         text.hash(&mut h);
-        Seen { mtime: glasslet_shell::paths::mtime(path), size: text.len() as u64, hash: h.finish() }
+        Seen {
+            mtime: glasslet_shell::paths::mtime(path),
+            size: text.len() as u64,
+            hash: h.finish(),
+        }
     }
 
     /// The file now (`None` when it is gone).
@@ -145,7 +161,9 @@ impl Seen {
 
     /// Same mtime and size (the cheap check before reading again).
     fn same_stat(&self, path: &Path) -> bool {
-        fs::metadata(path).ok().is_some_and(|m| m.modified().ok() == self.mtime && m.len() == self.size)
+        fs::metadata(path)
+            .ok()
+            .is_some_and(|m| m.modified().ok() == self.mtime && m.len() == self.size)
     }
 }
 
@@ -309,7 +327,12 @@ impl Tx {
     }
 
     fn data_changed(&self) -> bool {
-        !(self.dirty.is_empty() && self.trash_put.is_empty() && self.remove.is_empty() && self.renames.is_empty() && self.remove_dirs.is_empty() && self.purged.is_empty())
+        !(self.dirty.is_empty()
+            && self.trash_put.is_empty()
+            && self.remove.is_empty()
+            && self.renames.is_empty()
+            && self.remove_dirs.is_empty()
+            && self.purged.is_empty())
     }
 
     fn is_empty(&self) -> bool {
@@ -338,7 +361,10 @@ pub struct Store {
 
 pub(crate) fn is_conflict_name(name: &str) -> bool {
     let l = name.to_lowercase();
-    l.contains(".sync-conflict-") || l.contains("conflicted copy") || l.contains("(conflict") || l.contains("-conflict-")
+    l.contains(".sync-conflict-")
+        || l.contains("conflicted copy")
+        || l.contains("(conflict")
+        || l.contains("-conflict-")
 }
 
 fn read_text(p: &Path) -> io::Result<String> {
@@ -350,12 +376,39 @@ fn read_done(path: &Path) -> DoneEntry {
         Ok(t) => match DoneFile::parse(&t) {
             Ok(d) => {
                 let bad = d.v > VERSION;
-                DoneEntry { data: d, seen: Some(Seen::of(&t, path)), bad, hidden: false, error: None }
+                DoneEntry {
+                    data: d,
+                    seen: Some(Seen::of(&t, path)),
+                    bad,
+                    hidden: false,
+                    error: None,
+                }
             }
-            Err(e) => DoneEntry { data: DoneFile::default(), seen: Some(Seen::of(&t, path)), bad: true, hidden: false, error: Some(e) },
+            Err(e) => DoneEntry {
+                data: DoneFile::default(),
+                seen: Some(Seen::of(&t, path)),
+                bad: true,
+                hidden: false,
+                error: Some(e),
+            },
         },
-        Err(e) if e.kind() == io::ErrorKind::NotFound => DoneEntry { data: DoneFile { v: VERSION, ..DoneFile::default() }, seen: None, bad: false, hidden: false, error: None },
-        Err(e) => DoneEntry { data: DoneFile::default(), seen: None, bad: true, hidden: false, error: Some(e.to_string()) },
+        Err(e) if e.kind() == io::ErrorKind::NotFound => DoneEntry {
+            data: DoneFile {
+                v: VERSION,
+                ..DoneFile::default()
+            },
+            seen: None,
+            bad: false,
+            hidden: false,
+            error: None,
+        },
+        Err(e) => DoneEntry {
+            data: DoneFile::default(),
+            seen: None,
+            bad: true,
+            hidden: false,
+            error: Some(e.to_string()),
+        },
     }
 }
 
@@ -426,10 +479,20 @@ impl Store {
         }
         // A finished task moved to another list, cut short before this file
         // was written: the copy in the other list (newer) shows.
-        let elsewhere: HashMap<&str, i64> = self.lists.iter().enumerate().filter(|(i, _)| *i != li).flat_map(|(_, e)| e.list.items.iter().map(|t| (t.id.as_str(), t.updated_ms()))).collect();
+        let elsewhere: HashMap<&str, i64> = self
+            .lists
+            .iter()
+            .enumerate()
+            .filter(|(i, _)| *i != li)
+            .flat_map(|(_, e)| e.list.items.iter().map(|t| (t.id.as_str(), t.updated_ms())))
+            .collect();
         let before = d.data.items.len();
         if !d.bad {
-            d.data.items.retain(|t| elsewhere.get(t.id.as_str()).is_none_or(|&u| u < t.updated_ms()));
+            d.data.items.retain(|t| {
+                elsewhere
+                    .get(t.id.as_str())
+                    .is_none_or(|&u| u < t.updated_ms())
+            });
         }
         if d.data.items.len() != before {
             d.hidden = true;
@@ -437,12 +500,20 @@ impl Store {
         // After a crash a task can be in both files: the finished copy shows,
         // unless the list copy was brought back later (undone after done).
         let e = &mut self.lists[li];
-        let ids: HashMap<String, usize> = d.data.items.iter().enumerate().map(|(i, t)| (t.id.clone(), i)).collect();
+        let ids: HashMap<String, usize> = d
+            .data
+            .items
+            .iter()
+            .enumerate()
+            .map(|(i, t)| (t.id.clone(), i))
+            .collect();
         let mut drop_done = Vec::new();
         let before = e.list.items.len();
         e.list.items.retain(|t| match ids.get(&t.id) {
             Some(&di) => {
-                let undone_later = !t.done && t.undone_ms().unwrap_or(i64::MIN) > d.data.items[di].done_ms().unwrap_or(i64::MIN);
+                let undone_later = !t.done
+                    && t.undone_ms().unwrap_or(i64::MIN)
+                        > d.data.items[di].done_ms().unwrap_or(i64::MIN);
                 if undone_later {
                     drop_done.push(di);
                 }
@@ -469,7 +540,12 @@ impl Store {
     pub(crate) fn done_set_aside(&mut self, li: usize) -> Result<(), WriteError> {
         self.ensure_done(li);
         let path = self.roots.done_file(&self.lists[li].list.id);
-        if self.lists[li].done.as_ref().is_some_and(|d| d.error.is_some()) && path.exists() {
+        if self.lists[li]
+            .done
+            .as_ref()
+            .is_some_and(|d| d.error.is_some())
+            && path.exists()
+        {
             let bad = PathBuf::from({
                 let mut b = path.as_os_str().to_owned();
                 b.push(".bad");
@@ -477,7 +553,16 @@ impl Store {
             });
             fs::rename(&path, free_name(&self.roots.lists(), &bad))?;
             self.problems.retain(|p| p.0 != path);
-            self.lists[li].done = Some(DoneEntry { data: DoneFile { v: VERSION, ..DoneFile::default() }, seen: None, bad: false, hidden: false, error: None });
+            self.lists[li].done = Some(DoneEntry {
+                data: DoneFile {
+                    v: VERSION,
+                    ..DoneFile::default()
+                },
+                seen: None,
+                bad: false,
+                hidden: false,
+                error: None,
+            });
         }
         Ok(())
     }
@@ -486,22 +571,52 @@ impl Store {
     /// change (a write re-reading inside the lock).
     fn scan(&mut self, reuse: bool) {
         let roots = self.roots.clone();
-        let old: Vec<ListEntry> = if reuse { std::mem::take(&mut self.lists) } else { Vec::new() };
-        let mut old: HashMap<String, ListEntry> = old.into_iter().map(|e| (e.list.id.clone(), e)).collect();
+        let old: Vec<ListEntry> = if reuse {
+            std::mem::take(&mut self.lists)
+        } else {
+            Vec::new()
+        };
+        let mut old: HashMap<String, ListEntry> =
+            old.into_iter().map(|e| (e.list.id.clone(), e)).collect();
         let old_trash = self.stamps.get(1).and_then(|s| s.1);
-        let old_trash = if self.stamps.len() > 1 { old_trash } else { Some(SystemTime::UNIX_EPOCH) };
+        let old_trash = if self.stamps.len() > 1 {
+            old_trash
+        } else {
+            Some(SystemTime::UNIX_EPOCH)
+        };
         let trash_dir = roots.trash();
-        let keep_c: Vec<Conflict> = self.conflicts.iter().filter(|c| c.kind == ConflictKind::Trash).cloned().collect();
-        let keep_p: Vec<(PathBuf, String)> = self.problems.iter().filter(|p| p.0.starts_with(&trash_dir)).cloned().collect();
+        let keep_c: Vec<Conflict> = self
+            .conflicts
+            .iter()
+            .filter(|c| c.kind == ConflictKind::Trash)
+            .cloned()
+            .collect();
+        let keep_p: Vec<(PathBuf, String)> = self
+            .problems
+            .iter()
+            .filter(|p| p.0.starts_with(&trash_dir))
+            .cloned()
+            .collect();
         self.lists.clear();
         self.problems.clear();
         self.conflicts.clear();
-        self.stamps = vec![(roots.lists(), glasslet_shell::paths::mtime(&roots.lists())), (roots.trash(), glasslet_shell::paths::mtime(&roots.trash()))];
-        let mut names: Vec<String> = fs::read_dir(roots.lists()).map(|rd| rd.flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect()).unwrap_or_default();
+        self.stamps = vec![
+            (roots.lists(), glasslet_shell::paths::mtime(&roots.lists())),
+            (roots.trash(), glasslet_shell::paths::mtime(&roots.trash())),
+        ];
+        let mut names: Vec<String> = fs::read_dir(roots.lists())
+            .map(|rd| {
+                rd.flatten()
+                    .map(|e| e.file_name().to_string_lossy().into_owned())
+                    .collect()
+            })
+            .unwrap_or_default();
         names.sort();
         let mut others = Vec::new();
         for name in &names {
-            let Some(stem) = name.strip_suffix(".json") else { continue };
+            let Some(stem) = name.strip_suffix(".json") else {
+                continue;
+            };
             if stem.contains(".done") || is_conflict_name(name) {
                 others.push(name.clone());
                 continue;
@@ -531,10 +646,19 @@ impl Store {
                 Ok(t) => match List::parse(&t) {
                     Ok(list) if list.id == stem => {
                         let seen = Seen::of(&t, &path);
-                        self.lists.push(ListEntry { list, seen, done: None, hidden: false });
+                        self.lists.push(ListEntry {
+                            list,
+                            seen,
+                            done: None,
+                            hidden: false,
+                        });
                     }
                     // Another list's id: a copy made by a sync program (OneDrive `-<PC>`).
-                    Ok(list) => self.conflicts.push(Conflict { kind: ConflictKind::List, list: Some(list.id), file: path }),
+                    Ok(list) => self.conflicts.push(Conflict {
+                        kind: ConflictKind::List,
+                        list: Some(list.id),
+                        file: path,
+                    }),
                     Err(e) => self.problems.push((path, e)),
                 },
                 Err(e) => self.problems.push((path, e.to_string())),
@@ -548,7 +672,11 @@ impl Store {
             {
                 continue;
             }
-            let kind = if stem.contains(".done") { ConflictKind::Done } else { ConflictKind::List };
+            let kind = if stem.contains(".done") {
+                ConflictKind::Done
+            } else {
+                ConflictKind::List
+            };
             // Its list: the id, then `.done` (a done copy) or a delimiter;
             // `tasks2.done.json` is not a copy of `tasks`.
             let owns = |id: &str| match stem.strip_prefix(id) {
@@ -556,10 +684,25 @@ impl Store {
                 Some(rest) => rest.starts_with(['.', '-', ' ', '(', '_']),
                 None => false,
             };
-            let known = self.lists.iter().map(|e| e.list.id.as_str()).filter(|id| owns(id)).max_by_key(|id| id.len()).map(str::to_string);
-            self.conflicts.push(Conflict { kind, list: known, file: roots.lists().join(&name) });
+            let known = self
+                .lists
+                .iter()
+                .map(|e| e.list.id.as_str())
+                .filter(|id| owns(id))
+                .max_by_key(|id| id.len())
+                .map(str::to_string);
+            self.conflicts.push(Conflict {
+                kind,
+                list: known,
+                file: roots.lists().join(&name),
+            });
         }
-        self.lists.sort_by(|a, b| a.list.order.cmp(&b.list.order).then_with(|| a.list.id.cmp(&b.list.id)));
+        self.lists.sort_by(|a, b| {
+            a.list
+                .order
+                .cmp(&b.list.order)
+                .then_with(|| a.list.id.cmp(&b.list.id))
+        });
         self.dedupe_lists();
         // The trash is read again only when its folder changed.
         if reuse && old_trash == self.stamps[1].1 {
@@ -613,19 +756,48 @@ impl Store {
             let path = e.path();
             if path.is_dir() {
                 if let Some(dir_id) = name.strip_prefix("list-") {
-                    let meta: Value = read_text(&path.join("deleted.json")).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or(Value::Null);
+                    let meta: Value = read_text(&path.join("deleted.json"))
+                        .ok()
+                        .and_then(|t| serde_json::from_str(&t).ok())
+                        .unwrap_or(Value::Null);
                     // The id as written (the folder can be `list-<id>-1`);
                     // older folders: the one list file in it.
-                    let id = meta.get("id").and_then(Value::as_str).map(str::to_string).filter(|id| path.join(format!("{id}.json")).exists()).or_else(|| {
-                        let files: Vec<String> = fs::read_dir(&path).into_iter().flatten().flatten().filter_map(|f| f.file_name().to_str()?.strip_suffix(".json").map(str::to_string)).filter(|n| n != "deleted" && !n.ends_with(".done")).collect();
-                        if files.iter().any(|f| f == dir_id) || files.len() != 1 { None } else { files.into_iter().next() }
-                    });
+                    let id = meta
+                        .get("id")
+                        .and_then(Value::as_str)
+                        .map(str::to_string)
+                        .filter(|id| path.join(format!("{id}.json")).exists())
+                        .or_else(|| {
+                            let files: Vec<String> = fs::read_dir(&path)
+                                .into_iter()
+                                .flatten()
+                                .flatten()
+                                .filter_map(|f| {
+                                    f.file_name()
+                                        .to_str()?
+                                        .strip_suffix(".json")
+                                        .map(str::to_string)
+                                })
+                                .filter(|n| n != "deleted" && !n.ends_with(".done"))
+                                .collect();
+                            if files.iter().any(|f| f == dir_id) || files.len() != 1 {
+                                None
+                            } else {
+                                files.into_iter().next()
+                            }
+                        });
                     let id = id.unwrap_or_else(|| dir_id.to_string());
-                    let list = read_text(&path.join(format!("{id}.json"))).ok().and_then(|t| List::parse(&t).ok());
+                    let list = read_text(&path.join(format!("{id}.json")))
+                        .ok()
+                        .and_then(|t| List::parse(&t).ok());
                     self.trash_lists.push(TrashList {
                         id: id.to_string(),
                         name: list.map(|l| l.name).unwrap_or_default(),
-                        deleted_at: meta.get("deleted_at").and_then(Value::as_str).unwrap_or_default().to_string(),
+                        deleted_at: meta
+                            .get("deleted_at")
+                            .and_then(Value::as_str)
+                            .unwrap_or_default()
+                            .to_string(),
                         dir: path,
                     });
                 }
@@ -635,19 +807,42 @@ impl Store {
                 continue;
             }
             if is_conflict_name(&name) {
-                self.conflicts.push(Conflict { kind: ConflictKind::Trash, list: None, file: path });
+                self.conflicts.push(Conflict {
+                    kind: ConflictKind::Trash,
+                    list: None,
+                    file: path,
+                });
                 continue;
             }
-            let v: Option<Value> = read_text(&path).ok().and_then(|t| serde_json::from_str(&t).ok());
-            match v.as_ref().and_then(|v| Some((Task::from_json(v.get("item")?)?, v))) {
+            let v: Option<Value> = read_text(&path)
+                .ok()
+                .and_then(|t| serde_json::from_str(&t).ok());
+            match v
+                .as_ref()
+                .and_then(|v| Some((Task::from_json(v.get("item")?)?, v)))
+            {
                 // Not its own name: a sync program's copy (OneDrive `<id>-<PC>.json`).
-                Some((task, _)) if name.strip_suffix(".json") != Some(safe_name(&task.id).as_str()) => {
-                    self.conflicts.push(Conflict { kind: ConflictKind::Trash, list: None, file: path });
+                Some((task, _))
+                    if name.strip_suffix(".json") != Some(safe_name(&task.id).as_str()) =>
+                {
+                    self.conflicts.push(Conflict {
+                        kind: ConflictKind::Trash,
+                        list: None,
+                        file: path,
+                    });
                 }
                 Some((task, v)) => self.trash.push(TrashItem {
                     task,
-                    list: v.get("list").and_then(Value::as_str).unwrap_or_default().to_string(),
-                    deleted_at: v.get("deleted_at").and_then(Value::as_str).unwrap_or_default().to_string(),
+                    list: v
+                        .get("list")
+                        .and_then(Value::as_str)
+                        .unwrap_or_default()
+                        .to_string(),
+                    deleted_at: v
+                        .get("deleted_at")
+                        .and_then(Value::as_str)
+                        .unwrap_or_default()
+                        .to_string(),
                     file: path,
                 }),
                 None => self.problems.push((path, "not a trash item".into())),
@@ -658,7 +853,10 @@ impl Store {
     /// True when the data folder changed since the last read (1 s poll).
     pub fn changed_outside(&self) -> bool {
         let r = &self.roots;
-        let now = vec![(r.lists(), glasslet_shell::paths::mtime(&r.lists())), (r.trash(), glasslet_shell::paths::mtime(&r.trash()))];
+        let now = vec![
+            (r.lists(), glasslet_shell::paths::mtime(&r.lists())),
+            (r.trash(), glasslet_shell::paths::mtime(&r.trash())),
+        ];
         now != self.stamps
             || self.lists.iter().any(|e| {
                 !e.seen.same_stat(&r.list_file(&e.list.id))
@@ -681,7 +879,11 @@ impl Store {
 
     /// A list by id, name, or the start of either, else by 초성.
     pub fn find_list(&self, q: &str) -> Option<&List> {
-        let names: Vec<(String, String)> = self.lists.iter().map(|e| (e.list.id.clone(), e.list.name.clone())).collect();
+        let names: Vec<(String, String)> = self
+            .lists
+            .iter()
+            .map(|e| (e.list.id.clone(), e.list.name.clone()))
+            .collect();
         let id = crate::quick::match_list(q, &names)?;
         self.list(&id)
     }
@@ -748,8 +950,19 @@ impl Store {
     /// Every task loaded, with where it is (open ones, then finished).
     pub fn all_tasks(&self) -> impl Iterator<Item = (usize, At, &Task)> {
         self.lists.iter().enumerate().flat_map(|(li, e)| {
-            let open = e.list.items.iter().enumerate().map(move |(i, t)| (li, At::Open(i), t));
-            let done = e.done.iter().flat_map(move |d| d.data.items.iter().enumerate().map(move |(i, t)| (li, At::Done(i), t)));
+            let open = e
+                .list
+                .items
+                .iter()
+                .enumerate()
+                .map(move |(i, t)| (li, At::Open(i), t));
+            let done = e.done.iter().flat_map(move |d| {
+                d.data
+                    .items
+                    .iter()
+                    .enumerate()
+                    .map(move |(i, t)| (li, At::Done(i), t))
+            });
             open.chain(done)
         })
     }
@@ -765,20 +978,36 @@ impl Store {
         if let Some(t) = self.get(id) {
             return Some(t.to_json().to_string());
         }
-        self.list(id).map(|l| format!("{}|{}|{}|{}", l.name, l.tint, l.order, l.updated))
+        self.list(id)
+            .map(|l| format!("{}|{}|{}|{}", l.name, l.tint, l.order, l.updated))
     }
 
     /// One write: lock, read again what changed, refuse when a `guard`
     /// (task or list id) is not what the caller saw, run `op` on the fresh
     /// data, tidy, write, sync the reminders.
-    pub(crate) fn write<R>(&mut self, now: i64, guard: &[&str], op: impl FnOnce(&mut Store, &mut Tx) -> Result<R, WriteError>) -> Result<R, WriteError> {
+    pub(crate) fn write<R>(
+        &mut self,
+        now: i64,
+        guard: &[&str],
+        op: impl FnOnce(&mut Store, &mut Tx) -> Result<R, WriteError>,
+    ) -> Result<R, WriteError> {
         let _l = self.lock()?;
         self.write_locked(now, guard, op)
     }
 
-    pub(crate) fn write_locked<R>(&mut self, now: i64, guard: &[&str], op: impl FnOnce(&mut Store, &mut Tx) -> Result<R, WriteError>) -> Result<R, WriteError> {
+    pub(crate) fn write_locked<R>(
+        &mut self,
+        now: i64,
+        guard: &[&str],
+        op: impl FnOnce(&mut Store, &mut Tx) -> Result<R, WriteError>,
+    ) -> Result<R, WriteError> {
         let before: Vec<Option<String>> = guard.iter().map(|g| self.fingerprint(g)).collect();
-        let had_done: HashSet<String> = self.lists.iter().filter(|e| e.done.is_some()).map(|e| e.list.id.clone()).collect();
+        let had_done: HashSet<String> = self
+            .lists
+            .iter()
+            .filter(|e| e.done.is_some())
+            .map(|e| e.list.id.clone())
+            .collect();
         self.scan(true);
         for li in 0..self.lists.len() {
             if had_done.contains(&self.lists[li].list.id) && self.lists[li].done.is_none() {
@@ -823,14 +1052,27 @@ impl Store {
             self.scan(true);
         } else {
             let r = &self.roots;
-            self.stamps = vec![(r.lists(), glasslet_shell::paths::mtime(&r.lists())), (r.trash(), glasslet_shell::paths::mtime(&r.trash()))];
+            self.stamps = vec![
+                (r.lists(), glasslet_shell::paths::mtime(&r.lists())),
+                (r.trash(), glasslet_shell::paths::mtime(&r.trash())),
+            ];
         }
         // The trash this write changed is read again even when its folder's
         // mtime did not move (one coarse tick).
-        if !tx.trash_put.is_empty() || !tx.remove.is_empty() || !tx.remove_dirs.is_empty() || !tx.renames.is_empty() || !tx.soft_renames.is_empty() {
+        if !tx.trash_put.is_empty()
+            || !tx.remove.is_empty()
+            || !tx.remove_dirs.is_empty()
+            || !tx.renames.is_empty()
+            || !tx.soft_renames.is_empty()
+        {
             self.read_trash();
         }
-        self.lists.sort_by(|a, b| a.list.order.cmp(&b.list.order).then_with(|| a.list.id.cmp(&b.list.id)));
+        self.lists.sort_by(|a, b| {
+            a.list
+                .order
+                .cmp(&b.list.order)
+                .then_with(|| a.list.id.cmp(&b.list.id))
+        });
         if user_change {
             let _ = crate::reminders::sync_locked(self, now);
         }
@@ -847,13 +1089,22 @@ impl Store {
                 continue;
             }
             let cutoff = now - RECENT_DAYS * DAY_MS;
-            if !self.lists[li].list.items.iter().any(|t| t.done && t.done_ms().is_some_and(|d| d < cutoff)) {
+            if !self.lists[li]
+                .list
+                .items
+                .iter()
+                .any(|t| t.done && t.done_ms().is_some_and(|d| d < cutoff))
+            {
                 continue;
             }
             self.ensure_done(li);
             let e = &mut self.lists[li];
-            let Some(d) = e.done.as_mut().filter(|d| !d.bad) else { continue };
-            let (old, keep): (Vec<Task>, Vec<Task>) = std::mem::take(&mut e.list.items).into_iter().partition(|t| t.done && t.done_ms().is_some_and(|x| x < cutoff));
+            let Some(d) = e.done.as_mut().filter(|d| !d.bad) else {
+                continue;
+            };
+            let (old, keep): (Vec<Task>, Vec<Task>) = std::mem::take(&mut e.list.items)
+                .into_iter()
+                .partition(|t| t.done && t.done_ms().is_some_and(|x| x < cutoff));
             e.list.items = keep;
             for t in old {
                 if !d.data.items.iter().any(|x| x.id == t.id) {
@@ -871,16 +1122,25 @@ impl Store {
             // Keys are compared among siblings only (a first subtask's key
             // equals its parent's often): each sibling group alone, so a
             // new subtask never numbers the whole list again (agy review #10).
-            let mut groups: std::collections::BTreeMap<Option<String>, Vec<usize>> = std::collections::BTreeMap::new();
+            let mut groups: std::collections::BTreeMap<Option<String>, Vec<usize>> =
+                std::collections::BTreeMap::new();
             for (i, t) in e.list.items.iter().enumerate() {
-                groups.entry(crate::tree::parent_in(&e.list, t).map(str::to_string)).or_default().push(i);
+                groups
+                    .entry(crate::tree::parent_in(&e.list, t).map(str::to_string))
+                    .or_default()
+                    .push(i);
             }
             let mut touched = false;
             for mut idx in groups.into_values() {
                 if !order::needs_renumber(idx.iter().map(|&i| e.list.items[i].order.as_str())) {
                     continue;
                 }
-                idx.sort_by(|&a, &b| e.list.items[a].order.cmp(&e.list.items[b].order).then_with(|| e.list.items[a].id.cmp(&e.list.items[b].id)));
+                idx.sort_by(|&a, &b| {
+                    e.list.items[a]
+                        .order
+                        .cmp(&e.list.items[b].order)
+                        .then_with(|| e.list.items[a].id.cmp(&e.list.items[b].id))
+                });
                 for (k, i) in order::spread(idx.len()).into_iter().zip(idx) {
                     e.list.items[i].order = k;
                 }
@@ -892,7 +1152,10 @@ impl Store {
         }
         let lists_need = order::needs_renumber(self.lists.iter().map(|e| e.list.order.as_str()));
         if lists_need {
-            for (k, e) in order::spread(self.lists.len()).into_iter().zip(self.lists.iter_mut()) {
+            for (k, e) in order::spread(self.lists.len())
+                .into_iter()
+                .zip(self.lists.iter_mut())
+            {
                 if !e.read_only() && e.list.order != k {
                     e.list.order = k;
                     tx.touch(Key::List(e.list.id.clone()));
@@ -903,14 +1166,28 @@ impl Store {
         let gone_cut = now - TRASH_DAYS * DAY_MS;
         for e in &mut self.lists {
             if tx.dirty.contains(&Key::List(e.list.id.clone())) {
-                e.list.gone.retain(|g| ms_of(Some(&g.at)).is_none_or(|a| a >= gone_cut));
+                e.list
+                    .gone
+                    .retain(|g| ms_of(Some(&g.at)).is_none_or(|a| a >= gone_cut));
             }
         }
         // .done.json conflict copies: the union, the copies put aside.
-        let copies: Vec<Conflict> = self.conflicts.iter().filter(|c| c.kind == ConflictKind::Done && c.list.is_some()).cloned().collect();
+        let copies: Vec<Conflict> = self
+            .conflicts
+            .iter()
+            .filter(|c| c.kind == ConflictKind::Done && c.list.is_some())
+            .cloned()
+            .collect();
         for c in copies {
-            let Some(li) = c.list.as_deref().and_then(|id| self.list_index(id)) else { continue };
-            let Ok(mut other) = read_text(&c.file).map_err(|e| e.to_string()).and_then(|t| DoneFile::parse(&t)) else { continue };
+            let Some(li) = c.list.as_deref().and_then(|id| self.list_index(id)) else {
+                continue;
+            };
+            let Ok(mut other) = read_text(&c.file)
+                .map_err(|e| e.to_string())
+                .and_then(|t| DoneFile::parse(&t))
+            else {
+                continue;
+            };
             // Not into a newer format, and not while this write brings a
             // finished task back (`undone`): the next write merges it.
             let id = self.lists[li].list.id.clone();
@@ -918,21 +1195,39 @@ impl Store {
                 continue;
             }
             self.ensure_done(li);
-            let Some(li) = self.list_index(&id) else { continue };
+            let Some(li) = self.list_index(&id) else {
+                continue;
+            };
             // What is open in the list, or gone from it (deleted, moved), is
             // not brought back by an old copy.
             let e = &self.lists[li];
-            let live: HashSet<&str> = e.list.items.iter().map(|t| t.id.as_str()).chain(e.list.gone.iter().map(|g| g.id.as_str())).collect();
+            let live: HashSet<&str> = e
+                .list
+                .items
+                .iter()
+                .map(|t| t.id.as_str())
+                .chain(e.list.gone.iter().map(|g| g.id.as_str()))
+                .collect();
             other.items.retain(|t| !live.contains(t.id.as_str()));
             // Nor the history row of an occurrence that is open again.
             let open: HashSet<String> = e.list.items.iter().map(|t| t.occ_id()).collect();
             other.history.retain(|h| !open.contains(&h.id));
-            other.history.retain(|h| !e.list.gone.iter().any(|g| g.id == glasslet_shell::id::split(&h.id).0));
-            let Some(d) = self.lists[li].done.as_mut().filter(|d| !d.bad) else { continue };
+            other.history.retain(|h| {
+                !e.list
+                    .gone
+                    .iter()
+                    .any(|g| g.id == glasslet_shell::id::split(&h.id).0)
+            });
+            let Some(d) = self.lists[li].done.as_mut().filter(|d| !d.bad) else {
+                continue;
+            };
             d.data.union(&other);
             // Where the op put it, when it did: never ahead of its list.
             tx.touch(Key::Done(id));
-            tx.soft_renames.push((c.file.clone(), free_name(&roots.trash().join("conflicts"), &c.file)));
+            tx.soft_renames.push((
+                c.file.clone(),
+                free_name(&roots.trash().join("conflicts"), &c.file),
+            ));
             self.conflicts.retain(|x| x.file != c.file);
         }
         // Unreadable files: kept beside as `.bad`.
@@ -950,7 +1245,8 @@ impl Store {
                 let mut bad = p.as_os_str().to_owned();
                 bad.push(".bad");
                 // A `.bad` from before is kept: the next free name.
-                tx.soft_renames.push((p.clone(), free_name(&dir, Path::new(&bad))));
+                tx.soft_renames
+                    .push((p.clone(), free_name(&dir, Path::new(&bad))));
             }
         }
         // The trash empties after 30 days.
@@ -974,20 +1270,37 @@ impl Store {
         for k in &tx.dirty {
             match k {
                 Key::List(id) => {
-                    let Some(e) = self.lists.iter().find(|e| &e.list.id == id) else { continue };
+                    let Some(e) = self.lists.iter().find(|e| &e.list.id == id) else {
+                        continue;
+                    };
                     if e.read_only() {
-                        return Err(WriteError::ReadOnly(format!("{} is from a newer Glasslet", e.list.name)));
+                        return Err(WriteError::ReadOnly(format!(
+                            "{} is from a newer Glasslet",
+                            e.list.name
+                        )));
                     }
                     let path = roots.list_file(id);
-                    if Seen::now(&path).is_some_and(|s| (s.size, s.hash) != (e.seen.size, e.seen.hash)) || (e.seen.size > 0 && !path.exists()) {
+                    if Seen::now(&path)
+                        .is_some_and(|s| (s.size, s.hash) != (e.seen.size, e.seen.hash))
+                        || (e.seen.size > 0 && !path.exists())
+                    {
                         return Err(WriteError::Changed(id.clone()));
                     }
                     texts.push((k.clone(), path, e.list.to_text()));
                 }
                 Key::Done(id) => {
-                    let Some(d) = self.lists.iter().find(|e| &e.list.id == id).and_then(|e| e.done.as_ref()) else { continue };
+                    let Some(d) = self
+                        .lists
+                        .iter()
+                        .find(|e| &e.list.id == id)
+                        .and_then(|e| e.done.as_ref())
+                    else {
+                        continue;
+                    };
                     if d.bad {
-                        return Err(WriteError::ReadOnly(format!("{id}.done.json could not be read")));
+                        return Err(WriteError::ReadOnly(format!(
+                            "{id}.done.json could not be read"
+                        )));
                     }
                     let path = roots.done_file(id);
                     let cur = Seen::now(&path);
@@ -1012,7 +1325,12 @@ impl Store {
                     }
                 }
                 Key::Done(id) => {
-                    if let Some(d) = self.lists.iter_mut().find(|e| e.list.id == id).and_then(|e| e.done.as_mut()) {
+                    if let Some(d) = self
+                        .lists
+                        .iter_mut()
+                        .find(|e| e.list.id == id)
+                        .and_then(|e| e.done.as_mut())
+                    {
                         d.seen = Some(seen);
                         d.hidden = false;
                     }
@@ -1061,7 +1379,15 @@ impl Store {
             updated: self.zone.rfc3339(now),
             ..List::default()
         };
-        self.lists.insert(0, ListEntry { list, seen: Seen::default(), done: None, hidden: false });
+        self.lists.insert(
+            0,
+            ListEntry {
+                list,
+                seen: Seen::default(),
+                done: None,
+                hidden: false,
+            },
+        );
         tx.touch(Key::List(DEFAULT_LIST.into()));
         0
     }
@@ -1072,7 +1398,11 @@ impl Store {
     }
 
     pub(crate) fn trash_text(t: &Task, list: &str, deleted_at: &str) -> String {
-        serde_json::to_string_pretty(&json!({"v": VERSION, "item": t.to_json(), "list": list, "deleted_at": deleted_at})).unwrap_or_default() + "\n"
+        serde_json::to_string_pretty(
+            &json!({"v": VERSION, "item": t.to_json(), "list": list, "deleted_at": deleted_at}),
+        )
+        .unwrap_or_default()
+            + "\n"
     }
 }
 
@@ -1081,8 +1411,18 @@ pub const PURGED_FILE: &str = "purged.json";
 
 /// The purge records (empty when there is no file or it does not read).
 pub fn read_purged(roots: &Roots) -> std::collections::BTreeMap<String, String> {
-    let v: Value = read_text(&roots.trash().join(PURGED_FILE)).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or(Value::Null);
-    v.get("ids").and_then(Value::as_object).map(|o| o.iter().filter_map(|(k, v)| Some((k.clone(), v.as_str()?.to_string()))).collect()).unwrap_or_default()
+    let v: Value = read_text(&roots.trash().join(PURGED_FILE))
+        .ok()
+        .and_then(|t| serde_json::from_str(&t).ok())
+        .unwrap_or(Value::Null);
+    v.get("ids")
+        .and_then(Value::as_object)
+        .map(|o| {
+            o.iter()
+                .filter_map(|(k, v)| Some((k.clone(), v.as_str()?.to_string())))
+                .collect()
+        })
+        .unwrap_or_default()
 }
 
 pub fn purged_text(ids: &std::collections::BTreeMap<String, String>) -> String {
@@ -1100,13 +1440,26 @@ fn record_purged(roots: &Roots, ids: &[String], stamp: &str, now: i64) -> io::Re
 }
 
 pub(crate) fn safe_name(id: &str) -> String {
-    let s: String = id.chars().map(|c| if c.is_ascii_alphanumeric() || c == '-' || c == '_' { c } else { '_' }).take(120).collect();
+    let s: String = id
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || c == '-' || c == '_' {
+                c
+            } else {
+                '_'
+            }
+        })
+        .take(120)
+        .collect();
     if s.is_empty() { "item".into() } else { s }
 }
 
 /// `dir/<name>`, or with `-1`, `-2` … when that name is taken.
 pub(crate) fn free_name(dir: &Path, file: &Path) -> PathBuf {
-    let name = file.file_name().map(|s| s.to_string_lossy().into_owned()).unwrap_or_else(|| "file".into());
+    let name = file
+        .file_name()
+        .map(|s| s.to_string_lossy().into_owned())
+        .unwrap_or_else(|| "file".into());
     let mut p = dir.join(&name);
     let mut n = 1;
     while p.exists() {

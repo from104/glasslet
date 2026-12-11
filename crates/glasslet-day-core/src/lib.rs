@@ -18,7 +18,37 @@ pub mod todo;
 /// The keys `glasslet-cli day ui KEY` may send to the window (no trash, no
 /// quit): one list for the CLI's check and the window's (GCAL-PARITY B).
 pub const UI_KEYS: [&str; 31] = [
-    "z", "backspace", "d", "w", "m", "x", "a", "t", "j", "n", "k", "p", "c", "q", "b", "i", "l", "h", "r", "s", "g", "?", "+", "-", "=", "help", "settings", "sync", "search", "drag-cancel", "unselect",
+    "z",
+    "backspace",
+    "d",
+    "w",
+    "m",
+    "x",
+    "a",
+    "t",
+    "j",
+    "n",
+    "k",
+    "p",
+    "c",
+    "q",
+    "b",
+    "i",
+    "l",
+    "h",
+    "r",
+    "s",
+    "g",
+    "?",
+    "+",
+    "-",
+    "=",
+    "help",
+    "settings",
+    "sync",
+    "search",
+    "drag-cancel",
+    "unselect",
 ];
 
 pub use event::{Event, Moment, Remind};

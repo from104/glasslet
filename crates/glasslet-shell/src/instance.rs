@@ -66,7 +66,9 @@ static SEQ: AtomicU64 = AtomicU64::new(0);
 
 /// Leave one command (a JSON object as text) in the inbox of `dir`.
 pub fn send(dir: &Path, json: &str) -> std::io::Result<()> {
-    let ns = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_nanos());
+    let ns = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_nanos());
     let seq = SEQ.fetch_add(1, Ordering::Relaxed);
     // Zero-padded so names sort by time.
     let name = format!("{ns:020}-{}-{seq}.json", std::process::id());
@@ -76,7 +78,9 @@ pub fn send(dir: &Path, json: &str) -> std::io::Result<()> {
 /// Take every waiting command, oldest first; each file is deleted as read.
 /// Half-written temporaries (`*.tmp`) are left for their writer.
 pub fn take(dir: &Path) -> Vec<String> {
-    let Ok(rd) = std::fs::read_dir(inbox(dir)) else { return Vec::new() };
+    let Ok(rd) = std::fs::read_dir(inbox(dir)) else {
+        return Vec::new();
+    };
     let mut names: Vec<PathBuf> = rd
         .flatten()
         .map(|e| e.path())
@@ -98,7 +102,8 @@ mod tests {
     use super::*;
 
     fn scratch(name: &str) -> PathBuf {
-        let d = std::env::temp_dir().join(format!("glasslet-instance-{name}-{}", std::process::id()));
+        let d =
+            std::env::temp_dir().join(format!("glasslet-instance-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&d);
         d
     }

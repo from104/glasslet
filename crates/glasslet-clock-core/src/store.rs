@@ -45,7 +45,12 @@ impl Paths {
         } else {
             glasslet_shell::paths::state_root()?
         };
-        Some(Paths { config: config.join("clock"), reminders: reminders::dir(&data), data: data.join("clock"), state: state.join("clock") })
+        Some(Paths {
+            config: config.join("clock"),
+            reminders: reminders::dir(&data),
+            data: data.join("clock"),
+            state: state.join("clock"),
+        })
     }
 
     pub fn settings(&self) -> PathBuf {
@@ -92,7 +97,10 @@ impl Alarms {
         if let Some(a) = self.get(prefix) {
             return vec![a];
         }
-        self.list.iter().filter(|a| a.id.starts_with(prefix)).collect()
+        self.list
+            .iter()
+            .filter(|a| a.id.starts_with(prefix))
+            .collect()
     }
 }
 
@@ -109,9 +117,23 @@ pub fn load_alarms(p: &Paths) -> Result<Alarms, LoadError> {
 }
 
 /// Save the alarms with each one's coming ringing in `at`.
-pub fn save_alarms(p: &Paths, alarms: &Alarms, holidays: &Holidays, now: i64) -> std::io::Result<()> {
-    let mut items: Vec<Item> =
-        alarms.list.iter().map(|a| a.to_item(if a.on { a.next_after(now, holidays).map(|x| x.0) } else { None })).collect();
+pub fn save_alarms(
+    p: &Paths,
+    alarms: &Alarms,
+    holidays: &Holidays,
+    now: i64,
+) -> std::io::Result<()> {
+    let mut items: Vec<Item> = alarms
+        .list
+        .iter()
+        .map(|a| {
+            a.to_item(if a.on {
+                a.next_after(now, holidays).map(|x| x.0)
+            } else {
+                None
+            })
+        })
+        .collect();
     items.extend(alarms.unread.iter().cloned());
     reminders::save(&p.reminders, "clock", &items)
 }
@@ -120,8 +142,12 @@ pub fn save_alarms(p: &Paths, alarms: &Alarms, holidays: &Holidays, now: i64) ->
 
 /// Deleted alarms with the time they went.
 pub fn load_trash(p: &Paths) -> Vec<(Alarm, i64)> {
-    let Ok(text) = std::fs::read_to_string(p.trash()) else { return Vec::new() };
-    let Ok(v) = serde_json::from_str::<Value>(&text) else { return Vec::new() };
+    let Ok(text) = std::fs::read_to_string(p.trash()) else {
+        return Vec::new();
+    };
+    let Ok(v) = serde_json::from_str::<Value>(&text) else {
+        return Vec::new();
+    };
     v.get("items")
         .and_then(Value::as_array)
         .map(|a| {
@@ -147,7 +173,11 @@ fn save_trash(p: &Paths, t: &[(Alarm, i64)], now: i64) -> std::io::Result<()> {
             v
         })
         .collect();
-    glasslet_shell::paths::write_atomic(&p.trash(), &(serde_json::to_string_pretty(&json!({"v": 1, "items": items})).unwrap_or_default() + "\n"))
+    glasslet_shell::paths::write_atomic(
+        &p.trash(),
+        &(serde_json::to_string_pretty(&json!({"v": 1, "items": items})).unwrap_or_default()
+            + "\n"),
+    )
 }
 
 /// Put alarms in the trash (30 days).
@@ -160,7 +190,9 @@ pub fn trash(p: &Paths, gone: &[Alarm], now: i64) -> std::io::Result<()> {
 /// Take alarms back out of the trash by id (or its start).
 pub fn untrash(p: &Paths, ids: &[String], now: i64) -> std::io::Result<Vec<Alarm>> {
     let t = load_trash(p);
-    let (back, keep): (Vec<_>, Vec<_>) = t.into_iter().partition(|(a, _)| ids.iter().any(|id| a.id.starts_with(id.as_str())));
+    let (back, keep): (Vec<_>, Vec<_>) = t
+        .into_iter()
+        .partition(|(a, _)| ids.iter().any(|id| a.id.starts_with(id.as_str())));
     save_trash(p, &keep, now)?;
     Ok(back.into_iter().map(|(a, _)| a).collect())
 }
@@ -183,7 +215,13 @@ pub fn others(p: &Paths) -> (Vec<Other>, Vec<String>) {
     for src in ["memo", "day", "todo"] {
         // Read only: a bad file is its owner's to set aside.
         match reminders::read(&p.reminders, src) {
-            Ok(items) => out.extend(items.into_iter().filter_map(|item| Some(Other { source: src.into(), at: item.at_ms()?, item }))),
+            Ok(items) => out.extend(items.into_iter().filter_map(|item| {
+                Some(Other {
+                    source: src.into(),
+                    at: item.at_ms()?,
+                    item,
+                })
+            })),
             Err(LoadError::Bad(f)) => bad.push(f.display().to_string()),
             Err(LoadError::Io(_)) => {}
         }
@@ -237,34 +275,75 @@ pub struct State {
 
 impl State {
     pub fn parse(text: &str) -> State {
-        let Ok(Value::Object(o)) = serde_json::from_str::<Value>(text) else { return State::default() };
-        let arr = |k: &str| o.get(k).and_then(Value::as_array).cloned().unwrap_or_default();
+        let Ok(Value::Object(o)) = serde_json::from_str::<Value>(text) else {
+            return State::default();
+        };
+        let arr = |k: &str| {
+            o.get(k)
+                .and_then(Value::as_array)
+                .cloned()
+                .unwrap_or_default()
+        };
         let snoozes = arr("snoozes")
             .iter()
             .filter_map(|v| {
                 let s = |k: &str| v.get(k).and_then(Value::as_str).unwrap_or("").to_string();
                 let open = v.get("open").and_then(Value::as_object).and_then(|m| {
-                    Some(Open { app: m.get("app")?.as_str()?.into(), id: m.get("id")?.as_str()?.into() })
+                    Some(Open {
+                        app: m.get("app")?.as_str()?.into(),
+                        id: m.get("id")?.as_str()?.into(),
+                    })
                 });
-                Some(Snooze { key: s("key"), source: s("source"), id: s("id"), title: s("title"), note: s("note"), open, until: v.get("until")?.as_i64()? })
+                Some(Snooze {
+                    key: s("key"),
+                    source: s("source"),
+                    id: s("id"),
+                    title: s("title"),
+                    note: s("note"),
+                    open,
+                    until: v.get("until")?.as_i64()?,
+                })
             })
             .collect();
-        let known = ["v", "timers", "stopwatches", "snoozes", "last_check", "quiet_until"];
+        let known = [
+            "v",
+            "timers",
+            "stopwatches",
+            "snoozes",
+            "last_check",
+            "quiet_until",
+        ];
         State {
-            timers: arr("timers").iter().filter_map(crate::timers::Timer::from_json).collect(),
-            stopwatches: arr("stopwatches").iter().filter_map(crate::timers::Stopwatch::from_json).collect(),
+            timers: arr("timers")
+                .iter()
+                .filter_map(crate::timers::Timer::from_json)
+                .collect(),
+            stopwatches: arr("stopwatches")
+                .iter()
+                .filter_map(crate::timers::Stopwatch::from_json)
+                .collect(),
             snoozes,
             last_check: o.get("last_check").and_then(Value::as_i64).unwrap_or(0),
             quiet_until: o.get("quiet_until").and_then(Value::as_i64),
-            extra: o.iter().filter(|(k, _)| !known.contains(&k.as_str())).map(|(k, v)| (k.clone(), v.clone())).collect(),
+            extra: o
+                .iter()
+                .filter(|(k, _)| !known.contains(&k.as_str()))
+                .map(|(k, v)| (k.clone(), v.clone()))
+                .collect(),
         }
     }
 
     pub fn to_text(&self) -> String {
         let mut o = self.extra.clone();
         o.insert("v".into(), json!(1));
-        o.insert("timers".into(), Value::Array(self.timers.iter().map(|t| t.to_json()).collect()));
-        o.insert("stopwatches".into(), Value::Array(self.stopwatches.iter().map(|s| s.to_json()).collect()));
+        o.insert(
+            "timers".into(),
+            Value::Array(self.timers.iter().map(|t| t.to_json()).collect()),
+        );
+        o.insert(
+            "stopwatches".into(),
+            Value::Array(self.stopwatches.iter().map(|s| s.to_json()).collect()),
+        );
         o.insert(
             "snoozes".into(),
             Value::Array(
@@ -283,7 +362,9 @@ impl State {
     }
 
     pub fn load(p: &Paths) -> State {
-        std::fs::read_to_string(p.state_file()).map(|t| State::parse(&t)).unwrap_or_default()
+        std::fs::read_to_string(p.state_file())
+            .map(|t| State::parse(&t))
+            .unwrap_or_default()
     }
 
     pub fn save(&self, p: &Paths) -> std::io::Result<()> {
@@ -299,7 +380,11 @@ pub fn log(p: &Paths, event: &str, key: &str, title: &str, now: i64) {
     use std::io::Write;
     let line = json!({"t": now, "ev": event, "key": key, "title": title}).to_string();
     let _ = std::fs::create_dir_all(&p.state);
-    if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(p.history()) {
+    if let Ok(mut f) = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(p.history())
+    {
         let _ = writeln!(f, "{line}");
     }
 }
@@ -323,12 +408,22 @@ pub fn load_presets(p: &Paths) -> Vec<i64> {
     std::fs::read_to_string(p.presets())
         .ok()
         .and_then(|t| serde_json::from_str::<Value>(&t).ok())
-        .and_then(|v| v.get("presets").and_then(Value::as_array).map(|a| a.iter().filter_map(Value::as_i64).filter(|m| *m > 0).collect()))
+        .and_then(|v| {
+            v.get("presets").and_then(Value::as_array).map(|a| {
+                a.iter()
+                    .filter_map(Value::as_i64)
+                    .filter(|m| *m > 0)
+                    .collect()
+            })
+        })
         .unwrap_or_else(|| DEFAULT_PRESETS.to_vec())
 }
 
 pub fn save_presets(p: &Paths, presets: &[i64]) -> std::io::Result<()> {
-    glasslet_shell::paths::write_atomic(&p.presets(), &(json!({"v": 1, "presets": presets}).to_string() + "\n"))
+    glasslet_shell::paths::write_atomic(
+        &p.presets(),
+        &(json!({"v": 1, "presets": presets}).to_string() + "\n"),
+    )
 }
 
 /// The holidays: built in, with the user's `holidays.json` on top. A bad
@@ -348,12 +443,22 @@ pub fn load_cities(p: &Paths) -> Vec<String> {
     std::fs::read_to_string(p.cities())
         .ok()
         .and_then(|t| serde_json::from_str::<Value>(&t).ok())
-        .and_then(|v| v.get("zones").and_then(Value::as_array).map(|a| a.iter().filter_map(Value::as_str).map(str::to_string).collect()))
+        .and_then(|v| {
+            v.get("zones").and_then(Value::as_array).map(|a| {
+                a.iter()
+                    .filter_map(Value::as_str)
+                    .map(str::to_string)
+                    .collect()
+            })
+        })
         .unwrap_or_default()
 }
 
 pub fn save_cities(p: &Paths, zones: &[String]) -> std::io::Result<()> {
-    glasslet_shell::paths::write_atomic(&p.cities(), &(json!({"v": 1, "zones": zones}).to_string() + "\n"))
+    glasslet_shell::paths::write_atomic(
+        &p.cities(),
+        &(json!({"v": 1, "zones": zones}).to_string() + "\n"),
+    )
 }
 
 #[cfg(test)]
@@ -362,9 +467,17 @@ mod tests {
     use glasslet_cal_core::Date;
 
     fn scratch(name: &str) -> Paths {
-        let d = std::env::temp_dir().join(format!("glasslet-clock-store-{name}-{}", std::process::id()));
+        let d = std::env::temp_dir().join(format!(
+            "glasslet-clock-store-{name}-{}",
+            std::process::id()
+        ));
         let _ = std::fs::remove_dir_all(&d);
-        Paths { config: d.join("c"), reminders: d.join("r"), data: d.join("d"), state: d.join("s") }
+        Paths {
+            config: d.join("c"),
+            reminders: d.join("r"),
+            data: d.join("d"),
+            state: d.join("s"),
+        }
     }
 
     #[test]
@@ -372,8 +485,18 @@ mod tests {
         let p = scratch("alarms");
         let h = Holidays::builtin();
         let mut a = Alarms::default();
-        a.list.push(Alarm::new("abc".into(), 7, 30, Date::new(2026, 12, 1).unwrap()));
-        a.list.push(Alarm::new("abd".into(), 8, 0, Date::new(2026, 12, 1).unwrap()));
+        a.list.push(Alarm::new(
+            "abc".into(),
+            7,
+            30,
+            Date::new(2026, 12, 1).unwrap(),
+        ));
+        a.list.push(Alarm::new(
+            "abd".into(),
+            8,
+            0,
+            Date::new(2026, 12, 1).unwrap(),
+        ));
         save_alarms(&p, &a, &h, 0).unwrap();
         let back = load_alarms(&p).unwrap();
         assert_eq!(back.list.len(), 2);
@@ -390,9 +513,19 @@ mod tests {
     fn state_round_trip() {
         let p = scratch("state");
         let mut s = State::default();
-        s.timers.push(crate::timers::Timer::new("t".into(), 60_000, "tea".into()));
-        s.stopwatches.push(crate::timers::Stopwatch::new("w".into(), String::new()));
-        s.snoozes.push(Snooze { key: "clock:a@x".into(), source: "clock".into(), id: "a".into(), title: "x".into(), note: String::new(), open: None, until: 5 });
+        s.timers
+            .push(crate::timers::Timer::new("t".into(), 60_000, "tea".into()));
+        s.stopwatches
+            .push(crate::timers::Stopwatch::new("w".into(), String::new()));
+        s.snoozes.push(Snooze {
+            key: "clock:a@x".into(),
+            source: "clock".into(),
+            id: "a".into(),
+            title: "x".into(),
+            note: String::new(),
+            open: None,
+            until: 5,
+        });
         s.last_check = 42;
         s.save(&p).unwrap();
         assert_eq!(State::load(&p), s);

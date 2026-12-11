@@ -70,7 +70,11 @@ pub fn is_valid(s: &str, radix: u32) -> bool {
 /// [`MAX_FRACTION_DIGITS`] after the point, cut, not rounded, as QCalc).
 pub fn to_radix(n: &BigDecimal, radix: u32) -> String {
     if radix == 10 {
-        return if n.is_zero() { "0".into() } else { n.normalized().to_plain_string() };
+        return if n.is_zero() {
+            "0".into()
+        } else {
+            n.normalized().to_plain_string()
+        };
     }
     let neg = n.is_negative();
     let abs = n.abs();
@@ -92,7 +96,11 @@ pub fn to_radix(n: &BigDecimal, radix: u32) -> String {
             }
         }
     }
-    if neg && out != "0" { format!("-{out}") } else { out }
+    if neg && out != "0" {
+        format!("-{out}")
+    } else {
+        out
+    }
 }
 
 /// Decimal text (as records keep numbers) → text in `radix`.
@@ -116,7 +124,9 @@ pub fn from_radix(s: &str, radix: u32) -> Result<BigDecimal, CalcError> {
     let (neg, body) = t.strip_prefix('-').map_or((false, t), |b| (true, b));
     let (int, frac) = body.split_once('.').unwrap_or((body, ""));
     let int = if int.is_empty() { "0" } else { int };
-    let mut v = BigDecimal::from(BigInt::parse_bytes(int.as_bytes(), radix).ok_or(CalcError::InvalidDigit)?);
+    let mut v = BigDecimal::from(
+        BigInt::parse_bytes(int.as_bytes(), radix).ok_or(CalcError::InvalidDigit)?,
+    );
     if !frac.is_empty() {
         let num = BigInt::parse_bytes(frac.as_bytes(), radix).ok_or(CalcError::InvalidDigit)?;
         // radix is 2, 8 or 16: num / 2^m = num · 5^m / 10^m, exactly.
@@ -127,12 +137,19 @@ pub fn from_radix(s: &str, radix: u32) -> Result<BigDecimal, CalcError> {
 }
 
 fn whole(n: &BigDecimal) -> BigInt {
-    n.abs().with_scale_round(0, RoundingMode::Down).as_bigint_and_exponent().0
+    n.abs()
+        .with_scale_round(0, RoundingMode::Down)
+        .as_bigint_and_exponent()
+        .0
 }
 
 /// Keep the low `word` bits (0 = unlimited).
 fn truncate(v: BigInt, word: u32) -> BigInt {
-    if word == 0 { v } else { v % (BigInt::one() << word) }
+    if word == 0 {
+        v
+    } else {
+        v % (BigInt::one() << word)
+    }
 }
 
 /// The bit operations work on |x| floored, as QCalc's preprocessing does.
@@ -158,7 +175,12 @@ pub fn bit_not(n: &BigDecimal, word: u32) -> BigDecimal {
     BigDecimal::from(not(&truncate(whole(n), word), word))
 }
 
-pub fn bit_binary(op: BitOp, a: &BigDecimal, b: &BigDecimal, word: u32) -> Result<BigDecimal, CalcError> {
+pub fn bit_binary(
+    op: BitOp,
+    a: &BigDecimal,
+    b: &BigDecimal,
+    word: u32,
+) -> Result<BigDecimal, CalcError> {
     let (x, y) = (whole(a), whole(b));
     let r = match op {
         BitOp::Shl | BitOp::Shr => {
@@ -254,8 +276,23 @@ mod tests {
         assert_eq!(b(BitOp::Nand, "12", "10"), "247");
         assert_eq!(b(BitOp::Nor, "12", "10"), "241");
         assert_eq!(b(BitOp::Xnor, "12", "10"), "249");
-        assert_eq!(bit_binary(BitOp::And, &d("300"), &d("511"), 8).unwrap().to_string(), "44");
-        assert_eq!(bit_binary(BitOp::Shl, &d("1"), &d("70"), 64).unwrap().to_string(), "0");
-        assert_eq!(bit_binary(BitOp::Shl, &d("1"), &d("70"), 0).unwrap().to_string(), "1180591620717411303424");
+        assert_eq!(
+            bit_binary(BitOp::And, &d("300"), &d("511"), 8)
+                .unwrap()
+                .to_string(),
+            "44"
+        );
+        assert_eq!(
+            bit_binary(BitOp::Shl, &d("1"), &d("70"), 64)
+                .unwrap()
+                .to_string(),
+            "0"
+        );
+        assert_eq!(
+            bit_binary(BitOp::Shl, &d("1"), &d("70"), 0)
+                .unwrap()
+                .to_string(),
+            "1180591620717411303424"
+        );
     }
 }

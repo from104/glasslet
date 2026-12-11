@@ -14,19 +14,35 @@ pub fn key(r: &Record) -> String {
         glasslet_calc_core::RecordKind::Formula(f) => f.as_str(),
         _ => "",
     };
-    [r.timestamp.to_string(), r.left.clone(), code(&r.kind), r.argument.clone().unwrap_or_default(), r.result.clone(), formula.to_string()].join("\u{1f}")
+    [
+        r.timestamp.to_string(),
+        r.left.clone(),
+        code(&r.kind),
+        r.argument.clone().unwrap_or_default(),
+        r.result.clone(),
+        formula.to_string(),
+    ]
+    .join("\u{1f}")
 }
 
 fn order(v: &mut [Record]) {
-    v.sort_by(|a, b| b.timestamp.cmp(&a.timestamp).then_with(|| key(a).cmp(&key(b))));
+    v.sort_by(|a, b| {
+        b.timestamp
+            .cmp(&a.timestamp)
+            .then_with(|| key(a).cmp(&key(b)))
+    });
 }
 
 /// The Drive form: ids 0, newest first.
 pub fn to_doc(records: &[Record]) -> String {
-    let mut v: Vec<Record> = records.iter().cloned().map(|mut r| {
-        r.id = 0;
-        r
-    }).collect();
+    let mut v: Vec<Record> = records
+        .iter()
+        .cloned()
+        .map(|mut r| {
+            r.id = 0;
+            r
+        })
+        .collect();
     order(&mut v);
     to_csv(&v)
 }
@@ -44,7 +60,9 @@ pub fn from_doc(text: &str) -> Option<Vec<Record>> {
 /// gone; one side edited its memo → that memo; new on either side → kept.
 /// No base (a first sync): everything from both sides. Then Calc's cap.
 pub fn merge(base: Option<&[Record]>, here: &[Record], there: &[Record]) -> Vec<Record> {
-    let by = |v: &[Record]| -> BTreeMap<String, Record> { v.iter().map(|r| (key(r), r.clone())).collect() };
+    let by = |v: &[Record]| -> BTreeMap<String, Record> {
+        v.iter().map(|r| (key(r), r.clone())).collect()
+    };
     let (b, h, t) = (base.map(by), by(here), by(there));
     let keys: BTreeSet<&String> = h.keys().chain(t.keys()).collect();
     let mut out = Vec::new();
@@ -99,14 +117,26 @@ mod tests {
     use glasslet_calc_core::{BinaryOp, RecordKind};
 
     fn rec(ts: i64, left: &str, memo: &str, id: u64) -> Record {
-        Record { kind: RecordKind::Binary(BinaryOp::Add), left: left.into(), argument: Some("1".into()), result: "x".into(), id, memo: memo.into(), timestamp: ts }
+        Record {
+            kind: RecordKind::Binary(BinaryOp::Add),
+            left: left.into(),
+            argument: Some("1".into()),
+            result: "x".into(),
+            id,
+            memo: memo.into(),
+            timestamp: ts,
+        }
     }
 
     #[test]
     fn entries_merge_by_what_they_are() {
         let base = vec![rec(1, "a", "", 1), rec(2, "b", "", 2), rec(3, "c", "", 3)];
         // Here: b deleted, c's memo written, new d (id 4 here).
-        let here = vec![rec(1, "a", "", 1), rec(3, "c", "note", 3), rec(4, "d", "", 4)];
+        let here = vec![
+            rec(1, "a", "", 1),
+            rec(3, "c", "note", 3),
+            rec(4, "d", "", 4),
+        ];
         // There (other PC, its own ids): a deleted, new e with id 4 too.
         let there = vec![rec(2, "b", "", 9), rec(3, "c", "", 8), rec(5, "e", "", 4)];
         let m = merge(Some(&base), &here, &there);
@@ -118,8 +148,14 @@ mod tests {
         assert_eq!(r.iter().find(|x| x.left == "e").unwrap().id, 5);
         // The Drive form reads back the same entries.
         let doc = to_doc(&r);
-        assert_eq!(from_doc(&doc).unwrap().iter().map(key).collect::<Vec<_>>(), r.iter().map(key).collect::<Vec<_>>());
+        assert_eq!(
+            from_doc(&doc).unwrap().iter().map(key).collect::<Vec<_>>(),
+            r.iter().map(key).collect::<Vec<_>>()
+        );
         // First sync: a union.
-        assert_eq!(merge(None, &[rec(1, "a", "", 1)], &[rec(2, "b", "", 1)]).len(), 2);
+        assert_eq!(
+            merge(None, &[rec(1, "a", "", 1)], &[rec(2, "b", "", 1)]).len(),
+            2
+        );
     }
 }

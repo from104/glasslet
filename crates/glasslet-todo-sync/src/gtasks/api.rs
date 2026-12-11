@@ -171,7 +171,12 @@ pub trait TasksApi {
     fn insert_tasklist(&mut self, title: &str) -> Result<GList, TErr>;
     fn delete_tasklist(&mut self, list: &str) -> Result<(), TErr>;
     /// One page: completed, hidden and deleted tasks included, assigned ones not.
-    fn list(&mut self, list: &str, updated_min: Option<&str>, page: Option<&str>) -> Result<Page, TErr>;
+    fn list(
+        &mut self,
+        list: &str,
+        updated_min: Option<&str>,
+        page: Option<&str>,
+    ) -> Result<Page, TErr>;
     fn get(&mut self, list: &str, id: &str) -> Result<GTask, TErr>;
     fn insert(&mut self, list: &str, f: &Fields, at: &Spot) -> Result<GTask, TErr>;
     fn patch(&mut self, list: &str, id: &str, f: &Fields) -> Result<GTask, TErr>;
@@ -189,7 +194,11 @@ pub fn task_of(v: &Value) -> Option<GTask> {
     if id.is_empty() {
         return None;
     }
-    let due = v.get("due").and_then(Value::as_str).and_then(|d| d.get(..10)).map(str::to_string);
+    let due = v
+        .get("due")
+        .and_then(Value::as_str)
+        .and_then(|d| d.get(..10))
+        .map(str::to_string);
     Some(GTask {
         id,
         etag: s("etag"),
@@ -201,7 +210,11 @@ pub fn task_of(v: &Value) -> Option<GTask> {
         hidden: v.get("hidden").and_then(Value::as_bool).unwrap_or(false),
         updated: s("updated"),
         assigned: v.get("assignmentInfo").is_some_and(|a| !a.is_null()),
-        parent: v.get("parent").and_then(Value::as_str).filter(|p| !p.is_empty()).map(str::to_string),
+        parent: v
+            .get("parent")
+            .and_then(Value::as_str)
+            .filter(|p| !p.is_empty())
+            .map(str::to_string),
         position: s("position"),
     })
 }
@@ -228,26 +241,40 @@ pub struct Google<'t> {
 
 impl<'t> Google<'t> {
     pub fn new(t: &'t dyn Transport, auth: Box<dyn TokenSource + 't>) -> Self {
-        Google { t, auth, base: BASE.into() }
+        Google {
+            t,
+            auth,
+            base: BASE.into(),
+        }
     }
 
     fn call(&mut self, method: &str, url: &str, body: Option<&Value>) -> Result<Value, TErr> {
-        let bearer = self.auth.bearer(self.t, glasslet_shell::time::now_ms()).map_err(|e| match e {
-            NetError::Auth(m) => TErr::Auth(m),
-            NetError::Status(s, m) if s >= 500 => TErr::Server(s, m),
-            e => TErr::Net(e.to_string()),
-        })?;
+        let bearer = self
+            .auth
+            .bearer(self.t, glasslet_shell::time::now_ms())
+            .map_err(|e| match e {
+                NetError::Auth(m) => TErr::Auth(m),
+                NetError::Status(s, m) if s >= 500 => TErr::Server(s, m),
+                e => TErr::Net(e.to_string()),
+            })?;
         let mut h = vec![("Authorization".to_string(), bearer)];
         let text = body.map(Value::to_string);
         if text.is_some() {
-            h.push(("Content-Type".into(), "application/json; charset=UTF-8".into()));
+            h.push((
+                "Content-Type".into(),
+                "application/json; charset=UTF-8".into(),
+            ));
         }
-        let r = self.t.send(method, url, &h, text.as_deref()).map_err(|e| TErr::Net(e.to_string()))?;
+        let r = self
+            .t
+            .send(method, url, &h, text.as_deref())
+            .map_err(|e| TErr::Net(e.to_string()))?;
         if r.ok() {
             if r.body.trim().is_empty() {
                 return Ok(Value::Null);
             }
-            return serde_json::from_str(&r.body).map_err(|e| TErr::Net(format!("could not read the answer: {e}")));
+            return serde_json::from_str(&r.body)
+                .map_err(|e| TErr::Net(format!("could not read the answer: {e}")));
         }
         Err(status_err(r.status, &r.body))
     }
@@ -268,11 +295,38 @@ impl<'t> Google<'t> {
 /// An HTTP status (not 2xx) as a [`TErr`].
 pub fn status_err(status: u16, body: &str) -> TErr {
     let v = serde_json::from_str::<Value>(body).ok();
-    let message = v.as_ref().and_then(|v| v.pointer("/error/message").and_then(Value::as_str).map(str::to_string)).unwrap_or_else(|| body.chars().take(200).collect());
-    let reason = v.as_ref().and_then(|v| v.pointer("/error/errors/0/reason").and_then(Value::as_str)).unwrap_or("").to_string();
-    let rate = matches!(reason.as_str(), "rateLimitExceeded" | "userRateLimitExceeded" | "quotaExceeded" | "dailyLimitExceeded") || v.as_ref().and_then(|v| v.pointer("/error/status").and_then(Value::as_str)) == Some("RESOURCE_EXHAUSTED");
-    let refused = matches!(reason.as_str(), "insufficientPermissions" | "accessNotConfigured" | "authError" | "forbidden") || v.as_ref().and_then(|v| v.pointer("/error/status").and_then(Value::as_str)) == Some("PERMISSION_DENIED");
-    let m = if reason.is_empty() { message } else { format!("{message} ({reason})") };
+    let message = v
+        .as_ref()
+        .and_then(|v| {
+            v.pointer("/error/message")
+                .and_then(Value::as_str)
+                .map(str::to_string)
+        })
+        .unwrap_or_else(|| body.chars().take(200).collect());
+    let reason = v
+        .as_ref()
+        .and_then(|v| v.pointer("/error/errors/0/reason").and_then(Value::as_str))
+        .unwrap_or("")
+        .to_string();
+    let rate = matches!(
+        reason.as_str(),
+        "rateLimitExceeded" | "userRateLimitExceeded" | "quotaExceeded" | "dailyLimitExceeded"
+    ) || v
+        .as_ref()
+        .and_then(|v| v.pointer("/error/status").and_then(Value::as_str))
+        == Some("RESOURCE_EXHAUSTED");
+    let refused = matches!(
+        reason.as_str(),
+        "insufficientPermissions" | "accessNotConfigured" | "authError" | "forbidden"
+    ) || v
+        .as_ref()
+        .and_then(|v| v.pointer("/error/status").and_then(Value::as_str))
+        == Some("PERMISSION_DENIED");
+    let m = if reason.is_empty() {
+        message
+    } else {
+        format!("{message} ({reason})")
+    };
     match status {
         401 => TErr::Auth(m),
         429 => TErr::Limit(m),
@@ -297,12 +351,23 @@ impl TasksApi for Google<'_> {
                 url += &format!("&pageToken={}", enc(p));
             }
             let v = self.call("GET", &url, None)?;
-            for i in v.get("items").and_then(Value::as_array).into_iter().flatten() {
+            for i in v
+                .get("items")
+                .and_then(Value::as_array)
+                .into_iter()
+                .flatten()
+            {
                 if let Some(id) = i.get("id").and_then(Value::as_str) {
-                    out.push(GList { id: id.into(), title: i.get("title").and_then(Value::as_str).unwrap_or("").into() });
+                    out.push(GList {
+                        id: id.into(),
+                        title: i.get("title").and_then(Value::as_str).unwrap_or("").into(),
+                    });
                 }
             }
-            page = v.get("nextPageToken").and_then(Value::as_str).map(str::to_string);
+            page = v
+                .get("nextPageToken")
+                .and_then(Value::as_str)
+                .map(str::to_string);
             if page.is_none() {
                 return Ok(out);
             }
@@ -312,8 +377,18 @@ impl TasksApi for Google<'_> {
     fn insert_tasklist(&mut self, title: &str) -> Result<GList, TErr> {
         let url = format!("{}/users/@me/lists", self.base);
         let v = self.call("POST", &url, Some(&json!({ "title": title })))?;
-        let id = v.get("id").and_then(Value::as_str).ok_or_else(|| TErr::Net("no list id in the answer".into()))?;
-        Ok(GList { id: id.into(), title: v.get("title").and_then(Value::as_str).unwrap_or(title).into() })
+        let id = v
+            .get("id")
+            .and_then(Value::as_str)
+            .ok_or_else(|| TErr::Net("no list id in the answer".into()))?;
+        Ok(GList {
+            id: id.into(),
+            title: v
+                .get("title")
+                .and_then(Value::as_str)
+                .unwrap_or(title)
+                .into(),
+        })
     }
 
     fn delete_tasklist(&mut self, list: &str) -> Result<(), TErr> {
@@ -321,8 +396,16 @@ impl TasksApi for Google<'_> {
         self.call("DELETE", &url, None).map(|_| ())
     }
 
-    fn list(&mut self, list: &str, updated_min: Option<&str>, page: Option<&str>) -> Result<Page, TErr> {
-        let mut url = format!("{}?maxResults=100&showCompleted=true&showHidden=true&showDeleted=true", self.url(list, None));
+    fn list(
+        &mut self,
+        list: &str,
+        updated_min: Option<&str>,
+        page: Option<&str>,
+    ) -> Result<Page, TErr> {
+        let mut url = format!(
+            "{}?maxResults=100&showCompleted=true&showHidden=true&showDeleted=true",
+            self.url(list, None)
+        );
         if let Some(m) = updated_min {
             url += &format!("&updatedMin={}", enc(m));
         }
@@ -330,8 +413,20 @@ impl TasksApi for Google<'_> {
             url += &format!("&pageToken={}", enc(p));
         }
         let v = self.call("GET", &url, None)?;
-        let items = v.get("items").and_then(Value::as_array).into_iter().flatten().filter_map(task_of).collect();
-        Ok(Page { items, next: v.get("nextPageToken").and_then(Value::as_str).map(str::to_string) })
+        let items = v
+            .get("items")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .filter_map(task_of)
+            .collect();
+        Ok(Page {
+            items,
+            next: v
+                .get("nextPageToken")
+                .and_then(Value::as_str)
+                .map(str::to_string),
+        })
     }
 
     fn get(&mut self, list: &str, id: &str) -> Result<GTask, TErr> {
@@ -341,7 +436,11 @@ impl TasksApi for Google<'_> {
 
     fn insert(&mut self, list: &str, f: &Fields, at: &Spot) -> Result<GTask, TErr> {
         let q = at.query();
-        let url = if q.is_empty() { self.url(list, None) } else { format!("{}?{q}", self.url(list, None)) };
+        let url = if q.is_empty() {
+            self.url(list, None)
+        } else {
+            format!("{}?{q}", self.url(list, None))
+        };
         self.task("POST", &url, Some(&f.json()))
     }
 
@@ -359,13 +458,21 @@ impl TasksApi for Google<'_> {
     }
 
     fn move_to(&mut self, list: &str, id: &str, dest: &str) -> Result<GTask, TErr> {
-        let url = format!("{}/move?destinationTasklist={}", self.url(list, Some(id)), enc(dest));
+        let url = format!(
+            "{}/move?destinationTasklist={}",
+            self.url(list, Some(id)),
+            enc(dest)
+        );
         self.task("POST", &url, None)
     }
 
     fn place(&mut self, list: &str, id: &str, at: &Spot) -> Result<GTask, TErr> {
         let q = at.query();
-        let url = if q.is_empty() { format!("{}/move", self.url(list, Some(id))) } else { format!("{}/move?{q}", self.url(list, Some(id))) };
+        let url = if q.is_empty() {
+            format!("{}/move", self.url(list, Some(id)))
+        } else {
+            format!("{}/move?{q}", self.url(list, Some(id)))
+        };
         self.task("POST", &url, None)
     }
 }
@@ -378,10 +485,21 @@ mod tests {
 
     use super::*;
 
-    struct T(RefCell<Vec<(String, String, Option<String>)>>, RefCell<Vec<Resp>>);
+    struct T(
+        RefCell<Vec<(String, String, Option<String>)>>,
+        RefCell<Vec<Resp>>,
+    );
     impl Transport for T {
-        fn send(&self, method: &str, url: &str, _h: &[(String, String)], body: Option<&str>) -> Result<Resp, NetError> {
-            self.0.borrow_mut().push((method.into(), url.into(), body.map(str::to_string)));
+        fn send(
+            &self,
+            method: &str,
+            url: &str,
+            _h: &[(String, String)],
+            body: Option<&str>,
+        ) -> Result<Resp, NetError> {
+            self.0
+                .borrow_mut()
+                .push((method.into(), url.into(), body.map(str::to_string)));
             Ok(self.1.borrow_mut().remove(0))
         }
     }
@@ -392,29 +510,64 @@ mod tests {
         }
     }
     fn resp(status: u16, body: &str) -> Resp {
-        Resp { status, body: body.into(), ..Resp::default() }
+        Resp {
+            status,
+            body: body.into(),
+            ..Resp::default()
+        }
     }
 
     #[test]
     fn list_asks_for_everything_a_page_of_100_and_reads_the_fields() {
-        let t = T(RefCell::new(vec![]), RefCell::new(vec![resp(200, r#"{"items":[{"id":"a","etag":"e","title":"t","notes":"n","status":"completed","due":"2026-12-24T00:00:00.000Z","hidden":true,"updated":"2026-12-03T00:00:00.000Z"}],"nextPageToken":"p2"}"#)]));
+        let t = T(
+            RefCell::new(vec![]),
+            RefCell::new(vec![resp(
+                200,
+                r#"{"items":[{"id":"a","etag":"e","title":"t","notes":"n","status":"completed","due":"2026-12-24T00:00:00.000Z","hidden":true,"updated":"2026-12-03T00:00:00.000Z"}],"nextPageToken":"p2"}"#,
+            )]),
+        );
         let mut g = Google::new(&t, Box::new(Tok));
-        let p = g.list("L/1", Some("2026-12-03T00:00:00.000Z"), Some("p+1")).unwrap();
+        let p = g
+            .list("L/1", Some("2026-12-03T00:00:00.000Z"), Some("p+1"))
+            .unwrap();
         let (m, url, _) = t.0.borrow()[0].clone();
         assert_eq!(m, "GET");
         assert!(url.starts_with("https://tasks.googleapis.com/tasks/v1/lists/L%2F1/tasks?maxResults=100&showCompleted=true&showHidden=true&showDeleted=true"), "{url}");
-        assert!(url.contains("updatedMin=2026-12-03T00%3A00%3A00.000Z") && url.contains("pageToken=p%2B1") && !url.contains("showAssigned"), "{url}");
+        assert!(
+            url.contains("updatedMin=2026-12-03T00%3A00%3A00.000Z")
+                && url.contains("pageToken=p%2B1")
+                && !url.contains("showAssigned"),
+            "{url}"
+        );
         assert_eq!(p.next.as_deref(), Some("p2"));
         let a = &p.items[0];
-        assert_eq!((a.due.as_deref(), a.completed, a.hidden, a.notes.as_str()), (Some("2026-12-24"), true, true, "n"));
+        assert_eq!(
+            (a.due.as_deref(), a.completed, a.hidden, a.notes.as_str()),
+            (Some("2026-12-24"), true, true, "n")
+        );
     }
 
     #[test]
     fn uncompleting_sends_needs_action_and_a_null_completed_and_only_given_fields() {
-        let f = Fields { completed: Some(false), due: Some(None), ..Fields::default() };
-        assert_eq!(f.json(), json!({"status": "needsAction", "completed": null, "due": null}));
-        let f = Fields { title: Some("x".into()), due: Some(Some("2026-12-24".into())), completed: Some(true), ..Fields::default() };
-        assert_eq!(f.json(), json!({"title": "x", "due": "2026-12-24T00:00:00.000Z", "status": "completed"}));
+        let f = Fields {
+            completed: Some(false),
+            due: Some(None),
+            ..Fields::default()
+        };
+        assert_eq!(
+            f.json(),
+            json!({"status": "needsAction", "completed": null, "due": null})
+        );
+        let f = Fields {
+            title: Some("x".into()),
+            due: Some(Some("2026-12-24".into())),
+            completed: Some(true),
+            ..Fields::default()
+        };
+        assert_eq!(
+            f.json(),
+            json!({"title": "x", "due": "2026-12-24T00:00:00.000Z", "status": "completed"})
+        );
     }
 
     #[test]
@@ -424,8 +577,20 @@ mod tests {
         assert!(matches!(status_err(401, ""), TErr::Auth(_)));
         assert!(matches!(status_err(403, rate), TErr::Limit(_)));
         assert!(matches!(status_err(403, scope), TErr::Denied(_)));
-        assert!(matches!(status_err(403, r#"{"error":{"status":"PERMISSION_DENIED","message":"m"}}"#), TErr::Denied(_)));
-        assert!(matches!(status_err(403, r#"{"error":{"message":"something else"}}"#), TErr::Limit(_)), "unknown 403: wait, not off");
+        assert!(matches!(
+            status_err(
+                403,
+                r#"{"error":{"status":"PERMISSION_DENIED","message":"m"}}"#
+            ),
+            TErr::Denied(_)
+        ));
+        assert!(
+            matches!(
+                status_err(403, r#"{"error":{"message":"something else"}}"#),
+                TErr::Limit(_)
+            ),
+            "unknown 403: wait, not off"
+        );
         assert!(matches!(status_err(429, ""), TErr::Limit(_)));
         assert!(matches!(status_err(503, ""), TErr::Server(503, _)));
         assert_eq!(status_err(404, ""), TErr::NotFound);
@@ -434,26 +599,71 @@ mod tests {
 
     #[test]
     fn delete_of_a_gone_item_is_fine_and_move_names_the_destination() {
-        let t = T(RefCell::new(vec![]), RefCell::new(vec![resp(404, ""), resp(200, r#"{"id":"a"}"#)]));
+        let t = T(
+            RefCell::new(vec![]),
+            RefCell::new(vec![resp(404, ""), resp(200, r#"{"id":"a"}"#)]),
+        );
         let mut g = Google::new(&t, Box::new(Tok));
         g.delete("L", "a").unwrap();
         g.move_to("L", "a", "M").unwrap();
         let log = t.0.borrow();
         assert_eq!(log[0].0, "DELETE");
-        assert_eq!(log[1].1, "https://tasks.googleapis.com/tasks/v1/lists/L/tasks/a/move?destinationTasklist=M");
+        assert_eq!(
+            log[1].1,
+            "https://tasks.googleapis.com/tasks/v1/lists/L/tasks/a/move?destinationTasklist=M"
+        );
     }
 
     #[test]
     fn insert_and_place_send_parent_and_previous_and_parent_position_are_read() {
-        let t = T(RefCell::new(vec![]), RefCell::new(vec![resp(200, r#"{"id":"c","parent":"p","position":"00000000000000000001"}"#), resp(200, r#"{"id":"c"}"#), resp(200, r#"{"id":"c"}"#)]));
+        let t = T(
+            RefCell::new(vec![]),
+            RefCell::new(vec![
+                resp(
+                    200,
+                    r#"{"id":"c","parent":"p","position":"00000000000000000001"}"#,
+                ),
+                resp(200, r#"{"id":"c"}"#),
+                resp(200, r#"{"id":"c"}"#),
+            ]),
+        );
         let mut g = Google::new(&t, Box::new(Tok));
-        let c = g.insert("L", &Fields::default(), &Spot { parent: Some("p".into()), previous: Some("b".into()) }).unwrap();
-        assert_eq!((c.parent.as_deref(), c.position.as_str()), (Some("p"), "00000000000000000001"));
+        let c = g
+            .insert(
+                "L",
+                &Fields::default(),
+                &Spot {
+                    parent: Some("p".into()),
+                    previous: Some("b".into()),
+                },
+            )
+            .unwrap();
+        assert_eq!(
+            (c.parent.as_deref(), c.position.as_str()),
+            (Some("p"), "00000000000000000001")
+        );
         g.place("L", "c", &Spot::default()).unwrap();
-        g.place("L", "c", &Spot { parent: None, previous: Some("a".into()) }).unwrap();
+        g.place(
+            "L",
+            "c",
+            &Spot {
+                parent: None,
+                previous: Some("a".into()),
+            },
+        )
+        .unwrap();
         let log = t.0.borrow();
-        assert_eq!(log[0].1, "https://tasks.googleapis.com/tasks/v1/lists/L/tasks?parent=p&previous=b");
-        assert_eq!(log[1].1, "https://tasks.googleapis.com/tasks/v1/lists/L/tasks/c/move");
-        assert_eq!(log[2].1, "https://tasks.googleapis.com/tasks/v1/lists/L/tasks/c/move?previous=a");
+        assert_eq!(
+            log[0].1,
+            "https://tasks.googleapis.com/tasks/v1/lists/L/tasks?parent=p&previous=b"
+        );
+        assert_eq!(
+            log[1].1,
+            "https://tasks.googleapis.com/tasks/v1/lists/L/tasks/c/move"
+        );
+        assert_eq!(
+            log[2].1,
+            "https://tasks.googleapis.com/tasks/v1/lists/L/tasks/c/move?previous=a"
+        );
     }
 }

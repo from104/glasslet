@@ -47,7 +47,8 @@ pub struct State {
 pub const FILE: &str = "sync-drive.json";
 
 fn base_path(dir: &Path, prev: bool, name: &str) -> PathBuf {
-    dir.join(if prev { "sync-base-prev" } else { "sync-base" }).join(name)
+    dir.join(if prev { "sync-base-prev" } else { "sync-base" })
+        .join(name)
 }
 
 impl State {
@@ -56,8 +57,16 @@ impl State {
     }
 
     pub fn load(dir: &Path) -> State {
-        let v: Value = std::fs::read_to_string(State::file(dir)).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or(Value::Null);
-        let s = |o: &Value, k: &str| o.get(k).and_then(Value::as_str).unwrap_or_default().to_string();
+        let v: Value = std::fs::read_to_string(State::file(dir))
+            .ok()
+            .and_then(|t| serde_json::from_str(&t).ok())
+            .unwrap_or(Value::Null);
+        let s = |o: &Value, k: &str| {
+            o.get(k)
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .to_string()
+        };
         let i = |o: &Value, k: &str| o.get(k).and_then(Value::as_i64);
         let docs = v
             .get("docs")
@@ -65,7 +74,19 @@ impl State {
             .map(|m| {
                 m.iter()
                     .map(|(k, d)| {
-                        (k.clone(), DocState { id: s(d, "id"), n: d.get("n").and_then(Value::as_u64).unwrap_or(0), local_md5: s(d, "local_md5"), drive_md5: s(d, "drive_md5"), deleted: i(d, "deleted"), prev_n: d.get("prev_n").and_then(Value::as_u64).unwrap_or(0), prev_md5: s(d, "prev_md5"), prev_deleted: i(d, "prev_deleted") })
+                        (
+                            k.clone(),
+                            DocState {
+                                id: s(d, "id"),
+                                n: d.get("n").and_then(Value::as_u64).unwrap_or(0),
+                                local_md5: s(d, "local_md5"),
+                                drive_md5: s(d, "drive_md5"),
+                                deleted: i(d, "deleted"),
+                                prev_n: d.get("prev_n").and_then(Value::as_u64).unwrap_or(0),
+                                prev_md5: s(d, "prev_md5"),
+                                prev_deleted: i(d, "prev_deleted"),
+                            },
+                        )
                     })
                     .collect()
             })
@@ -78,7 +99,15 @@ impl State {
             last_error: s(&v, "last_error"),
             skew: i(&v, "skew"),
             aside: v.get("aside").and_then(Value::as_u64).unwrap_or(0) as usize,
-            frozen: v.get("frozen").and_then(Value::as_array).map(|a| a.iter().filter_map(|x| x.as_str().map(str::to_string)).collect()).unwrap_or_default(),
+            frozen: v
+                .get("frozen")
+                .and_then(Value::as_array)
+                .map(|a| {
+                    a.iter()
+                        .filter_map(|x| x.as_str().map(str::to_string))
+                        .collect()
+                })
+                .unwrap_or_default(),
         }
     }
 
@@ -88,7 +117,10 @@ impl State {
             docs.insert(k.clone(), json!({"id": d.id, "n": d.n, "local_md5": d.local_md5, "drive_md5": d.drive_md5, "deleted": d.deleted, "prev_n": d.prev_n, "prev_md5": d.prev_md5, "prev_deleted": d.prev_deleted}));
         }
         let v = json!({"v": 1, "root": self.root, "account": self.account, "docs": docs, "last_ok": self.last_ok, "last_error": self.last_error, "skew": self.skew, "aside": self.aside, "frozen": self.frozen});
-        write_atomic(&State::file(dir), &(serde_json::to_string_pretty(&v).unwrap_or_default() + "\n"))
+        write_atomic(
+            &State::file(dir),
+            &(serde_json::to_string_pretty(&v).unwrap_or_default() + "\n"),
+        )
     }
 
     /// The base text of a document when it is what the state says.
@@ -108,7 +140,16 @@ impl State {
     /// Records a document agreed on both sides: `text` is the new base, the
     /// old one becomes the previous base.
     #[allow(clippy::too_many_arguments)]
-    pub fn agree(&mut self, dir: &Path, name: &str, id: &str, n: u64, local_md5: &str, text: &str, deleted: Option<i64>) -> std::io::Result<()> {
+    pub fn agree(
+        &mut self,
+        dir: &Path,
+        name: &str,
+        id: &str,
+        n: u64,
+        local_md5: &str,
+        text: &str,
+        deleted: Option<i64>,
+    ) -> std::io::Result<()> {
         let md5 = md5_hex(text.as_bytes());
         let old = self.docs.get(name).cloned().unwrap_or_default();
         // A new base when the text or the tombstone changed (a restore).
@@ -121,8 +162,24 @@ impl State {
         } else if self.base(dir, name).is_none() {
             write_atomic(&base_path(dir, false, name), text)?;
         }
-        let (prev_n, prev_md5, prev_deleted) = if moved && !old.drive_md5.is_empty() { (old.n, old.drive_md5.clone(), old.deleted) } else { (old.prev_n, old.prev_md5.clone(), old.prev_deleted) };
-        self.docs.insert(name.to_string(), DocState { id: id.to_string(), n, local_md5: local_md5.to_string(), drive_md5: md5, deleted, prev_n, prev_md5, prev_deleted });
+        let (prev_n, prev_md5, prev_deleted) = if moved && !old.drive_md5.is_empty() {
+            (old.n, old.drive_md5.clone(), old.deleted)
+        } else {
+            (old.prev_n, old.prev_md5.clone(), old.prev_deleted)
+        };
+        self.docs.insert(
+            name.to_string(),
+            DocState {
+                id: id.to_string(),
+                n,
+                local_md5: local_md5.to_string(),
+                drive_md5: md5,
+                deleted,
+                prev_n,
+                prev_md5,
+                prev_deleted,
+            },
+        );
         Ok(())
     }
 

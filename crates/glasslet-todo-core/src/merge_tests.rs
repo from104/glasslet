@@ -17,19 +17,45 @@ fn at(min: i64) -> String {
 }
 
 fn task(id: &str, title: &str, upd: i64) -> Task {
-    Task { id: id.into(), title: title.into(), order: "m".into(), created: at(0), updated: at(upd), ..Task::default() }
+    Task {
+        id: id.into(),
+        title: title.into(),
+        order: "m".into(),
+        created: at(0),
+        updated: at(upd),
+        ..Task::default()
+    }
 }
 
 fn list(id: &str, items: Vec<Task>) -> ListSet {
-    ListSet { list: List { v: 1, id: id.into(), name: id.into(), tint: "forest".into(), order: "m".into(), updated: at(0), items, ..List::default() }, done: None, deleted: None }
+    ListSet {
+        list: List {
+            v: 1,
+            id: id.into(),
+            name: id.into(),
+            tint: "forest".into(),
+            order: "m".into(),
+            updated: at(0),
+            items,
+            ..List::default()
+        },
+        done: None,
+        deleted: None,
+    }
 }
 
 fn snap(lists: Vec<ListSet>) -> Snapshot {
-    Snapshot { lists: lists.into_iter().map(|l| (l.list.id.clone(), l)).collect(), ..Snapshot::default() }
+    Snapshot {
+        lists: lists.into_iter().map(|l| (l.list.id.clone(), l)).collect(),
+        ..Snapshot::default()
+    }
 }
 
 fn opts() -> Opts {
-    Opts { now: NOW, frozen: BTreeSet::new() }
+    Opts {
+        now: NOW,
+        frozen: BTreeSet::new(),
+    }
 }
 
 /// Merges both ways and twice: the same bytes every time.
@@ -47,22 +73,49 @@ fn m(base: Option<&Snapshot>, a: &Snapshot, b: &Snapshot) -> Merged {
 }
 
 fn get<'a>(s: &'a Snapshot, id: &str) -> Option<(&'a str, &'a Task)> {
-    s.lists.iter().find_map(|(lid, l)| l.list.items.iter().chain(l.done.iter().flat_map(|d| d.items.iter())).find(|t| t.id == id).map(|t| (lid.as_str(), t)))
+    s.lists.iter().find_map(|(lid, l)| {
+        l.list
+            .items
+            .iter()
+            .chain(l.done.iter().flat_map(|d| d.items.iter()))
+            .find(|t| t.id == id)
+            .map(|t| (lid.as_str(), t))
+    })
 }
 
 fn delete(s: &mut Snapshot, lid: &str, id: &str, when: i64) {
     let l = s.lists.get_mut(lid).unwrap();
     let p = l.list.items.iter().position(|t| t.id == id).unwrap();
     let t = l.list.items.remove(p);
-    l.list.gone.push(Gone { id: id.into(), at: at(when), why: "deleted".into(), to: None, extra: Default::default() });
-    s.trash.insert(id.into(), TrashEntry { task: t, list: lid.into(), deleted_at: at(when), extra: Default::default() });
+    l.list.gone.push(Gone {
+        id: id.into(),
+        at: at(when),
+        why: "deleted".into(),
+        to: None,
+        extra: Default::default(),
+    });
+    s.trash.insert(
+        id.into(),
+        TrashEntry {
+            task: t,
+            list: lid.into(),
+            deleted_at: at(when),
+            extra: Default::default(),
+        },
+    );
 }
 
 fn move_to(s: &mut Snapshot, from: &str, to: &str, id: &str, when: i64) {
     let l = s.lists.get_mut(from).unwrap();
     let p = l.list.items.iter().position(|t| t.id == id).unwrap();
     let t = l.list.items.remove(p);
-    l.list.gone.push(Gone { id: id.into(), at: at(when), why: "moved".into(), to: Some(to.into()), extra: Default::default() });
+    l.list.gone.push(Gone {
+        id: id.into(),
+        at: at(when),
+        why: "moved".into(),
+        to: Some(to.into()),
+        extra: Default::default(),
+    });
     s.lists.get_mut(to).unwrap().list.items.push(t);
 }
 
@@ -106,7 +159,10 @@ fn both_changed_fields_merge_and_the_loser_is_kept() {
     });
     let r = m(Some(&base), &a, &b);
     let t = get(&r.result, "A").unwrap().1;
-    assert_eq!((t.title.as_str(), t.star, t.note.as_str()), ("b title", true, "b note"));
+    assert_eq!(
+        (t.title.as_str(), t.star, t.note.as_str()),
+        ("b title", true, "b note")
+    );
     assert_eq!(t.updated, at(30));
     assert_eq!(r.aside.len(), 1);
     assert_eq!(r.aside[0].task["title"], "a title");
@@ -139,13 +195,19 @@ fn delete_against_edit_the_edit_wins_and_the_trash_copy_is_kept() {
     let t = get(&r.result, "A").unwrap().1;
     assert_eq!(t.title, "edited");
     assert!(r.result.trash.is_empty());
-    assert!(r.result.lists["tasks"].list.gone.is_empty(), "the tombstone goes");
+    assert!(
+        r.result.lists["tasks"].list.gone.is_empty(),
+        "the tombstone goes"
+    );
     assert_eq!(r.aside.len(), 1, "b's trashed copy differs");
 }
 
 #[test]
 fn delete_against_nothing_deletes() {
-    let base = snap(vec![list("tasks", vec![task("A", "t", 10), task("B", "u", 10)])]);
+    let base = snap(vec![list(
+        "tasks",
+        vec![task("A", "t", 10), task("B", "u", 10)],
+    )]);
     let mut b = base.clone();
     delete(&mut b, "tasks", "A", 30);
     let r = m(Some(&base), &base, &b);
@@ -157,7 +219,10 @@ fn delete_against_nothing_deletes() {
 
 #[test]
 fn move_and_edit_both_hold() {
-    let base = snap(vec![list("tasks", vec![task("A", "t", 10)]), list("work", vec![])]);
+    let base = snap(vec![
+        list("tasks", vec![task("A", "t", 10)]),
+        list("work", vec![]),
+    ]);
     let (mut a, mut b) = (base.clone(), base.clone());
     move_to(&mut a, "tasks", "work", "A", 20);
     edit(&mut b, "A", |t| {
@@ -172,7 +237,11 @@ fn move_and_edit_both_hold() {
 
 #[test]
 fn moves_to_two_lists_the_later_move_wins() {
-    let base = snap(vec![list("tasks", vec![task("A", "t", 10)]), list("x", vec![]), list("y", vec![])]);
+    let base = snap(vec![
+        list("tasks", vec![task("A", "t", 10)]),
+        list("x", vec![]),
+        list("y", vec![]),
+    ]);
     let (mut a, mut b) = (base.clone(), base.clone());
     move_to(&mut a, "tasks", "x", "A", 20);
     move_to(&mut b, "tasks", "y", "A", 40);
@@ -200,7 +269,8 @@ fn absence_is_not_a_delete() {
 fn old_trash_missing_on_one_side_is_not_put_back() {
     let mut base = snap(vec![list("tasks", vec![task("A", "t", 10)])]);
     delete(&mut base, "tasks", "A", 0);
-    base.trash.get_mut("A").unwrap().deleted_at = crate::time::Zone::utc().rfc3339(NOW - 25 * DAY_MS);
+    base.trash.get_mut("A").unwrap().deleted_at =
+        crate::time::Zone::utc().rfc3339(NOW - 25 * DAY_MS);
     let mut b = base.clone();
     b.trash.clear(); // expired on that PC
     let r = m(Some(&base), &base, &b);
@@ -209,13 +279,21 @@ fn old_trash_missing_on_one_side_is_not_put_back() {
 
 #[test]
 fn purge_records_travel_and_an_edit_beats_them() {
-    let mut base = snap(vec![list("tasks", vec![task("A", "t", 10), task("B", "u", 10)])]);
+    let mut base = snap(vec![list(
+        "tasks",
+        vec![task("A", "t", 10), task("B", "u", 10)],
+    )]);
     delete(&mut base, "tasks", "B", 15);
     let (mut a, mut b) = (base.clone(), base.clone());
     // b empties its trash (B) and purges live A for good.
     b.trash.clear();
     b.purged.insert("B".into(), at(40));
-    b.lists.get_mut("tasks").unwrap().list.items.retain(|t| t.id != "A");
+    b.lists
+        .get_mut("tasks")
+        .unwrap()
+        .list
+        .items
+        .retain(|t| t.id != "A");
     b.purged.insert("A".into(), at(40));
     let r = m(Some(&base), &a, &b);
     assert!(!r.result.trash.contains_key("B") && get(&r.result, "A").is_none());
@@ -234,9 +312,22 @@ fn purge_records_travel_and_an_edit_beats_them() {
 fn repeat_base() -> Snapshot {
     let mut t = task("R", "water", 10);
     t.due = Due::parse("2026-11-26");
-    t.repeat = Some(crate::model::Repeat::new(&glasslet_cal_core::rule::Rule::parse("FREQ=DAILY").unwrap(), crate::model::RepeatFrom::Due, None));
+    t.repeat = Some(crate::model::Repeat::new(
+        &glasslet_cal_core::rule::Rule::parse("FREQ=DAILY").unwrap(),
+        crate::model::RepeatFrom::Due,
+        None,
+    ));
     let mut l = list("tasks", vec![t]);
-    l.done = Some(DoneFile { v: 1, history: vec![History { id: "R@2026-11-25".into(), title: "water".into(), done_at: at(5), extra: Default::default() }], ..DoneFile::default() });
+    l.done = Some(DoneFile {
+        v: 1,
+        history: vec![History {
+            id: "R@2026-11-25".into(),
+            title: "water".into(),
+            done_at: at(5),
+            extra: Default::default(),
+        }],
+        ..DoneFile::default()
+    });
     snap(vec![l])
 }
 
@@ -245,7 +336,19 @@ fn finish(s: &mut Snapshot, occ: &str, next: &str, when: i64) {
         t.due = Due::parse(next);
         t.updated = at(when);
     });
-    s.lists.get_mut("tasks").unwrap().done.as_mut().unwrap().history.push(History { id: format!("R@{occ}"), title: "water".into(), done_at: at(when), extra: Default::default() });
+    s.lists
+        .get_mut("tasks")
+        .unwrap()
+        .done
+        .as_mut()
+        .unwrap()
+        .history
+        .push(History {
+            id: format!("R@{occ}"),
+            title: "water".into(),
+            done_at: at(when),
+            extra: Default::default(),
+        });
 }
 
 #[test]
@@ -254,7 +357,14 @@ fn an_undone_occurrence_stays_undone() {
     finish(&mut base, "2026-11-26", "2026-11-27", 20);
     // a undoes it: the row goes, the due comes back.
     let mut a = base.clone();
-    a.lists.get_mut("tasks").unwrap().done.as_mut().unwrap().history.retain(|h| h.id != "R@2026-11-26");
+    a.lists
+        .get_mut("tasks")
+        .unwrap()
+        .done
+        .as_mut()
+        .unwrap()
+        .history
+        .retain(|h| h.id != "R@2026-11-26");
     edit(&mut a, "R", |t| {
         t.due = Due::parse("2026-11-26");
         t.undone_at = Some(at(30));
@@ -263,7 +373,15 @@ fn an_undone_occurrence_stays_undone() {
     let r = m(Some(&base), &a, &base);
     let t = get(&r.result, "R").unwrap().1;
     assert_eq!(t.due.unwrap().text(), "2026-11-26");
-    assert!(!r.result.lists["tasks"].done.as_ref().unwrap().history.iter().any(|h| h.id == "R@2026-11-26"));
+    assert!(
+        !r.result.lists["tasks"]
+            .done
+            .as_ref()
+            .unwrap()
+            .history
+            .iter()
+            .any(|h| h.id == "R@2026-11-26")
+    );
 }
 
 #[test]
@@ -276,41 +394,67 @@ fn finish_against_moved_due_keeps_the_later_due_and_the_loser() {
         t.updated = at(40); // newer, but its due is a finished occurrence's day
     });
     let r = m(Some(&base), &a, &b);
-    assert_eq!(get(&r.result, "R").unwrap().1.due.unwrap().text(), "2026-11-27");
+    assert_eq!(
+        get(&r.result, "R").unwrap().1.due.unwrap().text(),
+        "2026-11-27"
+    );
     assert!(r.aside.iter().any(|x| x.task["due"] == "2026-11-26T18:00"));
 }
 
 #[test]
 fn first_sync_of_two_pcs_with_data_is_a_union_in_one_default_list() {
-    let mut a = snap(vec![list("tasks", vec![task("A1", "a", 10)]), list("WORKA", vec![task("A2", "a2", 10)])]);
-    let b = snap(vec![list("tasks", vec![task("B1", "b", 12)]), list("WORKB", vec![task("B2", "b2", 10)])]);
+    let mut a = snap(vec![
+        list("tasks", vec![task("A1", "a", 10)]),
+        list("WORKA", vec![task("A2", "a2", 10)]),
+    ]);
+    let b = snap(vec![
+        list("tasks", vec![task("B1", "b", 12)]),
+        list("WORKB", vec![task("B2", "b2", 10)]),
+    ]);
     a.lists.get_mut("tasks").unwrap().list.name = "할일".into();
     let r = m(None, &a, &b);
     assert_eq!(r.result.lists.len(), 3);
-    let tasks: Vec<&str> = r.result.lists["tasks"].list.items.iter().map(|t| t.id.as_str()).collect();
+    let tasks: Vec<&str> = r.result.lists["tasks"]
+        .list
+        .items
+        .iter()
+        .map(|t| t.id.as_str())
+        .collect();
     assert_eq!(tasks, ["A1", "B1"]);
     assert!(r.aside.is_empty());
 }
 
 #[test]
 fn first_sync_deleted_elsewhere_goes_to_the_trash_unless_edited_after() {
-    let a = snap(vec![list("tasks", vec![task("A", "t", 10), task("B", "u", 50)])]);
+    let a = snap(vec![list(
+        "tasks",
+        vec![task("A", "t", 10), task("B", "u", 50)],
+    )]);
     let mut b = a.clone();
     delete(&mut b, "tasks", "A", 30);
     delete(&mut b, "tasks", "B", 30);
     b.trash.clear(); // purged without a record (an old version)
     let r = m(None, &a, &b);
-    assert!(r.result.trash.contains_key("A"), "not edited after the delete: to the trash");
+    assert!(
+        r.result.trash.contains_key("A"),
+        "not edited after the delete: to the trash"
+    );
     assert!(get(&r.result, "B").is_some(), "edited after: kept");
 }
 
 #[test]
 fn a_deleted_list_comes_back_when_the_other_side_edited_it() {
-    let base = snap(vec![list("tasks", vec![]), list("work", vec![task("A", "t", 10)])]);
+    let base = snap(vec![
+        list("tasks", vec![]),
+        list("work", vec![task("A", "t", 10)]),
+    ]);
     let (mut a, mut b) = (base.clone(), base.clone());
     b.lists.get_mut("work").unwrap().deleted = Some(NOW - DAY_MS);
     let r = m(Some(&base), &a, &b);
-    assert!(r.result.lists["work"].deleted.is_some(), "untouched: deleted");
+    assert!(
+        r.result.lists["work"].deleted.is_some(),
+        "untouched: deleted"
+    );
     edit(&mut a, "A", |t| {
         t.title = "edited".into();
         t.updated = at(40);
@@ -321,16 +465,26 @@ fn a_deleted_list_comes_back_when_the_other_side_edited_it() {
     // The default list is never deleted.
     let mut c = base.clone();
     c.lists.get_mut("tasks").unwrap().deleted = Some(NOW);
-    assert!(m(Some(&base), &base, &c).result.lists["tasks"].deleted.is_none());
+    assert!(
+        m(Some(&base), &base, &c).result.lists["tasks"]
+            .deleted
+            .is_none()
+    );
 }
 
 #[test]
 fn a_purged_list_goes_with_its_tasks() {
-    let mut base = snap(vec![list("tasks", vec![]), list("work", vec![task("A", "t", 10)])]);
+    let mut base = snap(vec![
+        list("tasks", vec![]),
+        list("work", vec![task("A", "t", 10)]),
+    ]);
     base.lists.get_mut("work").unwrap().deleted = Some(NOW - DAY_MS);
     let mut b = base.clone();
     b.lists.remove("work");
-    b.purged.insert("list:work".into(), crate::time::Zone::utc().rfc3339(NOW - 1000));
+    b.purged.insert(
+        "list:work".into(),
+        crate::time::Zone::utc().rfc3339(NOW - 1000),
+    );
     let r = m(Some(&base), &base, &b);
     assert!(!r.result.lists.contains_key("work"));
     assert!(get(&r.result, "A").is_none());
@@ -341,8 +495,17 @@ fn a_move_into_a_frozen_list_takes_nothing_away() {
     let base = snap(vec![list("tasks", vec![task("A", "t", 10)])]);
     let mut b = base.clone();
     b.lists.get_mut("tasks").unwrap().list.items.clear();
-    b.lists.get_mut("tasks").unwrap().list.gone.push(Gone { id: "A".into(), at: at(20), why: "moved".into(), to: Some("NEWER".into()), extra: Default::default() });
-    let o = Opts { now: NOW, frozen: ["NEWER".to_string()].into() };
+    b.lists.get_mut("tasks").unwrap().list.gone.push(Gone {
+        id: "A".into(),
+        at: at(20),
+        why: "moved".into(),
+        to: Some("NEWER".into()),
+        extra: Default::default(),
+    });
+    let o = Opts {
+        now: NOW,
+        frozen: ["NEWER".to_string()].into(),
+    };
     let r = merge(Some(&base), &base, &b, &o).unwrap();
     assert!(get(&r.result, "A").is_some());
 }
@@ -352,7 +515,12 @@ fn same_order_keys_are_spread() {
     let a = snap(vec![list("tasks", vec![task("A", "t", 10)])]);
     let b = snap(vec![list("tasks", vec![task("B", "u", 10)])]);
     let r = m(None, &a, &b);
-    let keys: Vec<&str> = r.result.lists["tasks"].list.items.iter().map(|t| t.order.as_str()).collect();
+    let keys: Vec<&str> = r.result.lists["tasks"]
+        .list
+        .items
+        .iter()
+        .map(|t| t.order.as_str())
+        .collect();
     assert_eq!(keys.len(), 2);
     assert!(keys[0] < keys[1], "{keys:?}");
 }
@@ -372,20 +540,38 @@ fn unknown_fields_are_merged_by_key() {
     });
     let r = m(Some(&base), &a, &b);
     let t = get(&r.result, "A").unwrap().1;
-    assert_eq!((t.title.as_str(), &t.extra["future"]), ("b", &serde_json::json!(2)));
+    assert_eq!(
+        (t.title.as_str(), &t.extra["future"]),
+        ("b", &serde_json::json!(2))
+    );
 }
 
 #[test]
 fn documents_round_trip_and_bad_ones_freeze() {
-    let mut s = snap(vec![list("tasks", vec![task("A", "t", 10)]), list("work", vec![])]);
+    let mut s = snap(vec![
+        list("tasks", vec![task("A", "t", 10)]),
+        list("work", vec![]),
+    ]);
     delete(&mut s, "tasks", "A", 20);
     s.purged.insert("Z".into(), at(1));
     let docs = encode(&s);
     let d = decode(&docs);
     assert_eq!(encode(&d.snap), docs);
     let mut bad = docs.clone();
-    bad.insert(list_doc("work"), Doc { text: "{\"v\":9,\"id\":\"work\"}".into(), deleted: None });
-    bad.insert(done_doc("tasks"), Doc { text: "{".into(), deleted: None });
+    bad.insert(
+        list_doc("work"),
+        Doc {
+            text: "{\"v\":9,\"id\":\"work\"}".into(),
+            deleted: None,
+        },
+    );
+    bad.insert(
+        done_doc("tasks"),
+        Doc {
+            text: "{".into(),
+            deleted: None,
+        },
+    );
     let d = decode(&bad);
     assert_eq!(d.frozen, ["tasks".to_string(), "work".to_string()].into());
     assert!(d.snap.lists.is_empty() && !d.trash_frozen);
@@ -394,7 +580,13 @@ fn documents_round_trip_and_bad_ones_freeze() {
     let mut bad_id = docs.clone();
     let mut l = s.lists["work"].list.clone();
     l.items.push(task("../evil", "x", 1));
-    bad_id.insert(list_doc("work"), Doc { text: l.to_text(), deleted: None });
+    bad_id.insert(
+        list_doc("work"),
+        Doc {
+            text: l.to_text(),
+            deleted: None,
+        },
+    );
     assert!(decode(&bad_id).frozen.contains("work"));
 }
 
@@ -404,7 +596,10 @@ struct Lcg(u64);
 
 impl Lcg {
     fn next(&mut self) -> u64 {
-        self.0 = self.0.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+        self.0 = self
+            .0
+            .wrapping_mul(6364136223846793005)
+            .wrapping_add(1442695040888963407);
         self.0 >> 33
     }
     fn pick(&mut self, n: usize) -> usize {
@@ -416,7 +611,11 @@ fn all_ids(s: &Snapshot) -> BTreeSet<String> {
     let mut out: BTreeSet<String> = s.trash.keys().cloned().collect();
     for l in s.lists.values() {
         out.extend(l.list.items.iter().map(|t| t.id.clone()));
-        out.extend(l.done.iter().flat_map(|d| d.items.iter().map(|t| t.id.clone())));
+        out.extend(
+            l.done
+                .iter()
+                .flat_map(|d| d.items.iter().map(|t| t.id.clone())),
+        );
     }
     out
 }
@@ -462,7 +661,11 @@ fn random_edits(s: &mut Snapshot, r: &mut Lcg, tag: &str, t0: i64) {
                 let e = s.trash.remove(&id).unwrap();
                 let mut t = e.task;
                 t.updated = at(when);
-                let to = if s.lists.contains_key(&e.list) { e.list } else { "tasks".into() };
+                let to = if s.lists.contains_key(&e.list) {
+                    e.list
+                } else {
+                    "tasks".into()
+                };
                 let l = s.lists.get_mut(&to).unwrap();
                 l.list.gone.retain(|g| g.id != id);
                 l.list.items.push(t);
@@ -476,7 +679,13 @@ fn random_edits(s: &mut Snapshot, r: &mut Lcg, tag: &str, t0: i64) {
 fn random_edits_on_two_pcs_meet_and_lose_nothing() {
     for seed in 0..300u64 {
         let mut r = Lcg(seed * 7919 + 1);
-        let mut base = snap(vec![list("tasks", vec![task("T1", "a", 1), task("T2", "b", 1), task("T3", "c", 1)]), list("work", vec![task("W1", "w", 1)])]);
+        let mut base = snap(vec![
+            list(
+                "tasks",
+                vec![task("T1", "a", 1), task("T2", "b", 1), task("T3", "c", 1)],
+            ),
+            list("work", vec![task("W1", "w", 1)]),
+        ]);
         random_edits(&mut base, &mut r, "z", 2);
         let (mut a, mut b) = (base.clone(), base.clone());
         random_edits(&mut a, &mut r, "a", 100);
@@ -487,7 +696,10 @@ fn random_edits_on_two_pcs_meet_and_lose_nothing() {
             let ids = all_ids(&x.result);
             let aside: BTreeSet<String> = x.aside.iter().map(|a| a.id.clone()).collect();
             for id in all_ids(&a).union(&all_ids(&b)) {
-                assert!(ids.contains(id) || aside.contains(id), "seed {seed}: {id} lost");
+                assert!(
+                    ids.contains(id) || aside.contains(id),
+                    "seed {seed}: {id} lost"
+                );
             }
             // Both PCs take the result: the next sync changes nothing.
             let y = m(Some(&x.result), &x.result, &x.result);
@@ -502,7 +714,10 @@ fn canon_ignores_order_of_items() {
     let mut b = a.clone();
     b.list.items.reverse();
     assert_ne!(a.list.to_text(), b.list.to_text());
-    assert_eq!(canon(&list_doc("tasks"), &a.list.to_text()), canon(&list_doc("tasks"), &b.list.to_text()));
+    assert_eq!(
+        canon(&list_doc("tasks"), &a.list.to_text()),
+        canon(&list_doc("tasks"), &b.list.to_text())
+    );
     let _ = BTreeMap::<String, String>::new();
 }
 
@@ -510,7 +725,11 @@ fn canon_ignores_order_of_items() {
 
 fn done_list(lid: &str, items: Vec<Task>, done: Vec<Task>) -> ListSet {
     let mut l = list(lid, items);
-    l.done = Some(DoneFile { v: 1, items: done, ..DoneFile::default() });
+    l.done = Some(DoneFile {
+        v: 1,
+        items: done,
+        ..DoneFile::default()
+    });
     l
 }
 
@@ -530,7 +749,10 @@ fn a_task_in_both_files_reads_as_todo_core_does() {
     let mut mv = task("T", "t", 30);
     mv.done = true;
     mv.done_at = Some(at(10));
-    let s = snap(vec![list("tasks", vec![mv]), done_list("work", vec![], vec![d])]);
+    let s = snap(vec![
+        list("tasks", vec![mv]),
+        done_list("work", vec![], vec![d]),
+    ]);
     let r = m(None, &s, &s);
     assert_eq!(get(&r.result, "T").unwrap().0, "tasks");
 }
@@ -541,21 +763,42 @@ fn an_undone_occurrence_stays_undone_without_a_base() {
     let mut a = repeat_base();
     finish(&mut a, "2026-11-26", "2026-11-27", 20);
     let mut b = a.clone();
-    b.lists.get_mut("tasks").unwrap().done.as_mut().unwrap().history.retain(|h| h.id != "R@2026-11-26");
+    b.lists
+        .get_mut("tasks")
+        .unwrap()
+        .done
+        .as_mut()
+        .unwrap()
+        .history
+        .retain(|h| h.id != "R@2026-11-26");
     edit(&mut b, "R", |t| {
         t.due = Due::parse("2026-11-26");
         t.undone_at = Some(at(30));
         t.updated = at(30);
     });
     let r = m(None, &a, &b);
-    assert_eq!(get(&r.result, "R").unwrap().1.due.unwrap().text(), "2026-11-26");
-    assert!(!r.result.lists["tasks"].done.as_ref().unwrap().history.iter().any(|h| h.id == "R@2026-11-26"));
+    assert_eq!(
+        get(&r.result, "R").unwrap().1.due.unwrap().text(),
+        "2026-11-26"
+    );
+    assert!(
+        !r.result.lists["tasks"]
+            .done
+            .as_ref()
+            .unwrap()
+            .history
+            .iter()
+            .any(|h| h.id == "R@2026-11-26")
+    );
 }
 
 #[test]
 fn new_order_keys_alone_do_not_bring_deleted_things_back() {
     // #12: tidy numbers a list again (no `updated`) on a; b deletes.
-    let base = snap(vec![list("tasks", vec![task("A", "t", 10), task("B", "u", 10)]), list("work", vec![task("W", "w", 10)])]);
+    let base = snap(vec![
+        list("tasks", vec![task("A", "t", 10), task("B", "u", 10)]),
+        list("work", vec![task("W", "w", 10)]),
+    ]);
     let mut a = base.clone();
     for l in a.lists.values_mut() {
         l.list.order = "q".into();
@@ -568,11 +811,19 @@ fn new_order_keys_alone_do_not_bring_deleted_things_back() {
     b.lists.get_mut("work").unwrap().deleted = Some(NOW - DAY_MS);
     let r = m(Some(&base), &a, &b);
     assert!(r.result.trash.contains_key("A"), "deleted stays deleted");
-    assert!(r.result.lists["work"].deleted.is_some(), "the list stays deleted");
+    assert!(
+        r.result.lists["work"].deleted.is_some(),
+        "the list stays deleted"
+    );
     assert!(r.restored_lists.is_empty() && r.aside.is_empty());
     // And a purge.
     let mut c = base.clone();
-    c.lists.get_mut("tasks").unwrap().list.items.retain(|t| t.id != "B");
+    c.lists
+        .get_mut("tasks")
+        .unwrap()
+        .list
+        .items
+        .retain(|t| t.id != "B");
     c.purged.insert("B".into(), at(40));
     assert!(get(&m(Some(&base), &a, &c).result, "B").is_none());
 }
@@ -589,13 +840,22 @@ fn a_reminder_or_repeat_never_loses_its_due() {
         t.updated = at(20);
     });
     edit(&mut b, "T", |t| {
-        t.repeat = Some(crate::model::Repeat::new(&glasslet_cal_core::rule::Rule::parse("FREQ=DAILY").unwrap(), crate::model::RepeatFrom::Due, None));
+        t.repeat = Some(crate::model::Repeat::new(
+            &glasslet_cal_core::rule::Rule::parse("FREQ=DAILY").unwrap(),
+            crate::model::RepeatFrom::Due,
+            None,
+        ));
         t.updated = at(30);
     });
     let r = m(Some(&base), &a, &b);
     let t = get(&r.result, "T").unwrap().1;
     assert!(t.repeat.is_some() && t.due.is_some(), "{t:?}");
-    assert!(r.aside.iter().any(|x| x.task.get("due").is_none_or(|d| d.is_null())), "the cleared copy is kept");
+    assert!(
+        r.aside
+            .iter()
+            .any(|x| x.task.get("due").is_none_or(|d| d.is_null())),
+        "the cleared copy is kept"
+    );
 }
 
 #[test]
@@ -607,7 +867,11 @@ fn done_and_undone_in_the_same_second_stays_undone() {
     let mut u = d.clone();
     u.done = false;
     u.undone_at = Some(at(10));
-    let r = m(None, &snap(vec![list("tasks", vec![d])]), &snap(vec![list("tasks", vec![u])]));
+    let r = m(
+        None,
+        &snap(vec![list("tasks", vec![d])]),
+        &snap(vec![list("tasks", vec![u])]),
+    );
     assert!(!get(&r.result, "T").unwrap().1.done);
 }
 
@@ -616,8 +880,22 @@ fn unknown_keys_of_done_files_merge_the_same_both_ways() {
     // #22 (m() checks both orders)
     let mut a = snap(vec![done_list("tasks", vec![], vec![])]);
     let mut b = a.clone();
-    a.lists.get_mut("tasks").unwrap().done.as_mut().unwrap().extra.insert("x".into(), serde_json::json!(1));
-    b.lists.get_mut("tasks").unwrap().done.as_mut().unwrap().extra.insert("future".into(), serde_json::json!(2));
+    a.lists
+        .get_mut("tasks")
+        .unwrap()
+        .done
+        .as_mut()
+        .unwrap()
+        .extra
+        .insert("x".into(), serde_json::json!(1));
+    b.lists
+        .get_mut("tasks")
+        .unwrap()
+        .done
+        .as_mut()
+        .unwrap()
+        .extra
+        .insert("future".into(), serde_json::json!(2));
     let r = m(None, &a, &b);
     let e = &r.result.lists["tasks"].done.as_ref().unwrap().extra;
     assert!(e.contains_key("x") && e.contains_key("future"));
@@ -626,7 +904,10 @@ fn unknown_keys_of_done_files_merge_the_same_both_ways() {
 #[test]
 fn a_deleted_list_long_expired_on_one_side_is_not_put_back() {
     // #5: a's trash emptied it after 30 days (no record); Drive still has it.
-    let mut base = snap(vec![list("tasks", vec![]), list("work", vec![task("W", "w", 10)])]);
+    let mut base = snap(vec![
+        list("tasks", vec![]),
+        list("work", vec![task("W", "w", 10)]),
+    ]);
     base.lists.get_mut("work").unwrap().deleted = Some(NOW - 31 * DAY_MS);
     let mut a = base.clone();
     a.lists.remove("work");
@@ -643,7 +924,10 @@ fn a_deleted_list_long_expired_on_one_side_is_not_put_back() {
 #[test]
 fn a_list_deleted_and_emptied_before_a_sync_stays_gone() {
     // #6: a deletes work and empties the trash; b untouched.
-    let base = snap(vec![list("tasks", vec![]), list("work", vec![task("W", "w", 10)])]);
+    let base = snap(vec![
+        list("tasks", vec![]),
+        list("work", vec![task("W", "w", 10)]),
+    ]);
     let mut a = base.clone();
     a.lists.remove("work");
     a.purged.insert("list:work".into(), at(50));
@@ -656,13 +940,20 @@ fn a_list_deleted_and_emptied_before_a_sync_stays_gone() {
         t.title = "w2".into();
         t.updated = at(60);
     });
-    assert!(m(Some(&base), &a, &b).result.lists["work"].deleted.is_none());
+    assert!(
+        m(Some(&base), &a, &b).result.lists["work"]
+            .deleted
+            .is_none()
+    );
 }
 
 #[test]
 fn a_purged_list_without_a_base_keeps_what_the_other_side_changed() {
     // #13: c moved T into work and edited W (no base); a deleted and purged work.
-    let start = snap(vec![list("tasks", vec![task("T", "t", 10)]), list("work", vec![task("W", "w", 10)])]);
+    let start = snap(vec![
+        list("tasks", vec![task("T", "t", 10)]),
+        list("work", vec![task("W", "w", 10)]),
+    ]);
     let mut c = start.clone();
     move_to(&mut c, "tasks", "work", "T", 18);
     edit(&mut c, "W", |t| {
@@ -674,8 +965,15 @@ fn a_purged_list_without_a_base_keeps_what_the_other_side_changed() {
     a.purged.insert("list:work".into(), at(21));
     let r = m(None, &c, &a);
     assert!(!r.result.lists.contains_key("work"));
-    assert_eq!(get(&r.result, "T").map(|x| x.0), Some("tasks"), "T goes back where a has it");
-    assert!(r.aside.iter().any(|x| x.task["title"] == "w by c"), "the edit is kept aside");
+    assert_eq!(
+        get(&r.result, "T").map(|x| x.0),
+        Some("tasks"),
+        "T goes back where a has it"
+    );
+    assert!(
+        r.aside.iter().any(|x| x.task["title"] == "w by c"),
+        "the edit is kept aside"
+    );
 }
 
 fn ms_at(min: i64) -> i64 {
@@ -684,7 +982,10 @@ fn ms_at(min: i64) -> i64 {
 
 #[test]
 fn parent_merges_by_field_and_old_files_have_no_key() {
-    let base = snap(vec![list("tasks", vec![task("P", "parent", 10), task("A", "a", 10)])]);
+    let base = snap(vec![list(
+        "tasks",
+        vec![task("P", "parent", 10), task("A", "a", 10)],
+    )]);
     let (mut a, mut b) = (base.clone(), base.clone());
     // One PC indents A under P, the other renames it: both stay.
     edit(&mut a, "A", |t| {
@@ -697,17 +998,24 @@ fn parent_merges_by_field_and_old_files_have_no_key() {
     });
     let r = m(Some(&base), &a, &b);
     let t = get(&r.result, "A").unwrap().1;
-    assert_eq!((t.parent.as_deref(), t.title.as_str()), (Some("P"), "renamed"));
+    assert_eq!(
+        (t.parent.as_deref(), t.title.as_str()),
+        (Some("P"), "renamed")
+    );
     assert!(r.aside.is_empty());
     // Outdent on one side (key gone) beats an unchanged other side.
-    let r2 = m(Some(&r.result), &{
-        let mut x = r.result.clone();
-        edit(&mut x, "A", |t| {
-            t.parent = None;
-            t.updated = at(40);
-        });
-        x
-    }, &r.result);
+    let r2 = m(
+        Some(&r.result),
+        &{
+            let mut x = r.result.clone();
+            edit(&mut x, "A", |t| {
+                t.parent = None;
+                t.updated = at(40);
+            });
+            x
+        },
+        &r.result,
+    );
     assert!(get(&r2.result, "A").unwrap().1.parent.is_none());
     // An older Glasslet (no `parent` field) keeps the key in `extra`: it reads
     // and writes the same JSON, so it never drops a subtask.

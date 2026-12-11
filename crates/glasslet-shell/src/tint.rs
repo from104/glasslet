@@ -8,7 +8,18 @@ pub const TINTS: [&str; 6] = ["autumn", "forest", "azalea", "amethyst", "ocean",
 /// Calc's thirteen tints before the six, in their old order: a saved index
 /// from then means the tint at that place here.
 pub const OLD_CALC_TINTS: [&str; 13] = [
-    "aurora", "ember", "lagoon", "dusk", "default", "azalea", "autumn", "forest", "ocean", "amethyst", "slate", "grey",
+    "aurora",
+    "ember",
+    "lagoon",
+    "dusk",
+    "default",
+    "azalea",
+    "autumn",
+    "forest",
+    "ocean",
+    "amethyst",
+    "slate",
+    "grey",
     "highcontrast",
 ];
 

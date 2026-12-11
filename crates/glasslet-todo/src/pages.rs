@@ -5,26 +5,44 @@ use slint::{ComponentHandle, SharedString};
 
 use crate::i18n::{t, tf};
 use crate::view::{self, model};
-use crate::{DocRow, Shared, SettingRow, TaskRow, UiTxt, now_ms, ui_words, werr};
+use crate::{DocRow, SettingRow, Shared, TaskRow, UiTxt, now_ms, ui_words, werr};
 
 /// The keys (the help page shows this table, so help and code agree).
 pub const KEYS: [(&str, &str); 31] = [
     ("N", "Quick add (Enter adds, the field stays)"),
     ("/", "Search the lists shown"),
     ("L", "Lists and filters panel (a narrow window)"),
-    ("1 2 3 4 5 6", "Today · upcoming · overdue · finished · all · starred"),
+    (
+        "1 2 3 4 5 6",
+        "Today · upcoming · overdue · finished · all · starred",
+    ),
     ("↑ ↓  Home End", "Pick a task"),
-    ("Shift+↑↓ · Ctrl+A", "Pick more · pick all (Ctrl+click, Shift+click too)"),
-    ("Enter · F2", "Edit the title (a click too); Enter again: a new task below"),
+    (
+        "Shift+↑↓ · Ctrl+A",
+        "Pick more · pick all (Ctrl+click, Shift+click too)",
+    ),
+    (
+        "Enter · F2",
+        "Edit the title (a click too); Enter again: a new task below",
+    ),
     ("E", "Details (a double click too)"),
     ("Space", "Done / not done"),
     ("Delete", "To the trash (undo with U)"),
-    ("] [ · Ctrl+] Ctrl+[", "Make a subtask · back to the top level"),
+    (
+        "] [ · Ctrl+] Ctrl+[",
+        "Make a subtask · back to the top level",
+    ),
     ("A · Ctrl+Alt+Enter", "Add a subtask"),
     ("Ctrl+↑↓ · Alt+↑↓", "Move one place (lists and All)"),
     ("Ctrl+Shift+↑↓", "To the top · to the bottom"),
-    ("V", "Move mode: ↑ ↓ move, Home End to the ends, Enter or Esc ends"),
-    ("↕ ↔", "Drag a row: reorder; right makes a subtask, left undoes it"),
+    (
+        "V",
+        "Move mode: ↑ ↓ move, Home End to the ends, Enter or Esc ends",
+    ),
+    (
+        "↕ ↔",
+        "Drag a row: reorder; right makes a subtask, left undoes it",
+    ),
     ("D", "Due (picker: T today, W next week, 0 none)"),
     ("B", "Reminder (Clock rings it)"),
     ("S · + = · -", "Star on or off · star · unstar"),
@@ -39,7 +57,10 @@ pub const KEYS: [(&str, &str); 31] = [
     ("F5", "Sync with Google Drive now"),
     ("Tab", "Every button, with a ring"),
     ("⋯", "List menu: sort by my order, date, star, recent"),
-    ("Quick add", "보고서 내일 3시 @업무 #보고 ! · \"3월 보고서\" stays text"),
+    (
+        "Quick add",
+        "보고서 내일 3시 @업무 #보고 ! · \"3월 보고서\" stays text",
+    ),
 ];
 
 pub fn show(app: &Shared, page: &str) {
@@ -68,13 +89,31 @@ pub fn show(app: &Shared, page: &str) {
 }
 
 fn srow(id: &str, label: &str, kind: i32, on: bool, value: &str) -> SettingRow {
-    SettingRow { id: id.into(), label: t(label).into(), kind, on, value: value.into(), options: Default::default(), index: 0, enabled: true }
+    SettingRow {
+        id: id.into(),
+        label: t(label).into(),
+        kind,
+        on,
+        value: value.into(),
+        options: Default::default(),
+        index: 0,
+        enabled: true,
+    }
 }
 
 /// A choice that shows its value and steps to the next on a press.
 fn group(id: &str, label: &str, options: &[&str], index: i32) -> SettingRow {
     let i = index.clamp(0, options.len() as i32 - 1) as usize;
-    SettingRow { id: id.into(), label: t(label).into(), kind: 2, on: false, value: t(options[i]).into(), options: Default::default(), index, enabled: true }
+    SettingRow {
+        id: id.into(),
+        label: t(label).into(),
+        kind: 2,
+        on: false,
+        value: t(options[i]).into(),
+        options: Default::default(),
+        index,
+        enabled: true,
+    }
 }
 
 const REMINDS: [&str; 4] = ["", "0m", "-10m", "-1h"];
@@ -87,27 +126,73 @@ pub fn settings_rows(app: &Shared) {
         "en" => 2,
         _ => 0,
     };
-    let def = a.store.list(&s.default_list).map(|l| l.name.clone()).unwrap_or_else(|| a.store.lists.first().map(|l| l.list.name.clone()).unwrap_or_else(|| t("Tasks").into()));
+    let def = a
+        .store
+        .list(&s.default_list)
+        .map(|l| l.name.clone())
+        .unwrap_or_else(|| {
+            a.store
+                .lists
+                .first()
+                .map(|l| l.list.name.clone())
+                .unwrap_or_else(|| t("Tasks").into())
+        });
     let remind = REMINDS.iter().position(|r| *r == s.remind).unwrap_or(0) as i32;
     let rows = vec![
         group("lang", "Language", &["System", "한국어", "English"], lang),
-        group("look", "Light or dark", &["Auto", "Light", "Dark"], crate::platform::look::current().0),
+        group(
+            "look",
+            "Light or dark",
+            &["Auto", "Light", "Dark"],
+            crate::platform::look::current().0,
+        ),
         srow("motion", "Animation", 1, s.motion, ""),
         srow("", "", 0, false, ""),
         srow("deflist", "Default list", 2, false, &def),
-        group("newpos", "New tasks go", &["To the top", "To the bottom"], i32::from(s.new_bottom)),
+        group(
+            "newpos",
+            "New tasks go",
+            &["To the top", "To the bottom"],
+            i32::from(s.new_bottom),
+        ),
         srow("linger", "Clear finished rows at once", 1, s.no_linger, ""),
-        group("remind", "Default reminder (a due with a time)", &["None", "At the due time", "10 min before", "1 hour before"], remind),
+        group(
+            "remind",
+            "Default reminder (a due with a time)",
+            &["None", "At the due time", "10 min before", "1 hour before"],
+            remind,
+        ),
         srow("", "", 0, false, ""),
-        group("week", "Week starts on (all Glasslet apps)", &["Sunday", "Monday"], if a.shared.week_start == 0 { 1 } else { 0 }),
-        group("h24", "Clock (all Glasslet apps)", &["24-hour", "12-hour"], if a.shared.h24 { 0 } else { 1 }),
-        group("datestyle", "Dates (all Glasslet apps)", &["12/24", "2026-12-24"], if a.shared.date_style == "ymd" { 1 } else { 0 }),
+        group(
+            "week",
+            "Week starts on (all Glasslet apps)",
+            &["Sunday", "Monday"],
+            if a.shared.week_start == 0 { 1 } else { 0 },
+        ),
+        group(
+            "h24",
+            "Clock (all Glasslet apps)",
+            &["24-hour", "12-hour"],
+            if a.shared.h24 { 0 } else { 1 },
+        ),
+        group(
+            "datestyle",
+            "Dates (all Glasslet apps)",
+            &["12/24", "2026-12-24"],
+            if a.shared.date_style == "ymd" { 1 } else { 0 },
+        ),
     ];
     let mut rows = rows;
     // A phone's data folder is the app's own (nothing to open or choose).
     if !crate::platform::MOBILE {
         rows.push(srow("", "", 0, false, ""));
-        rows.push(srow("folder", "Data folder", 5, false, &a.roots.todo.display().to_string()));
+        rows.push(srow(
+            "folder",
+            "Data folder",
+            5,
+            false,
+            &a.roots.todo.display().to_string(),
+        ));
     }
     // Google Drive sync: the Suite's shared block (SUITE-SYNC-DESIGN §8),
     // then the tasks part (TODO-SYNC-DESIGN §14) and the Google Tasks mirror.
@@ -115,35 +200,96 @@ pub fn settings_rows(app: &Shared) {
     let (lang, now) = (crate::i18n::lang(), crate::now_ms());
     let ss = &a.settings_sync;
     let w = |en| glasslet_settings_sync::panel::word(lang, en);
-    let sync_row = |r: glasslet_settings_sync::panel::Row| srow(&r.id, &r.label, r.kind_code(), r.on, &r.value);
+    let sync_row = |r: glasslet_settings_sync::panel::Row| {
+        srow(&r.id, &r.label, r.kind_code(), r.on, &r.value)
+    };
     rows.extend(ss.head(lang, now, sy.auth).into_iter().map(sync_row));
     if ss.panel.available() || ss.panel.signed_in() {
         rows.push(srow("sync-tasks", &w("Sync tasks"), 1, sy.on, ""));
-        rows.push(srow("sync-tasks-status", &w("Tasks"), 5, false, &crate::sync::summary(sy)));
+        rows.push(srow(
+            "sync-tasks-status",
+            &w("Tasks"),
+            5,
+            false,
+            &crate::sync::summary(sy),
+        ));
     }
     if sy.google {
         // The Google Tasks mirror (§12, §13): what shows there and what stays here.
-        rows.push(srow("sync-gtasks", "Also show in Google Tasks", 1, crate::sync::switch_shown(sy, "", sy.gtasks) || sy.signing_in, ""));
-        rows.push(srow("sync-gtasks-shown", "Shown in Google Tasks, Calendar, Gmail", 5, false, t("titles, notes, dates, done, subtasks, order")));
-        rows.push(srow("sync-gtasks-stays", "Only here", 5, false, t("tags, stars, repeat rules, reminders, due times")));
+        rows.push(srow(
+            "sync-gtasks",
+            "Also show in Google Tasks",
+            1,
+            crate::sync::switch_shown(sy, "", sy.gtasks) || sy.signing_in,
+            "",
+        ));
+        rows.push(srow(
+            "sync-gtasks-shown",
+            "Shown in Google Tasks, Calendar, Gmail",
+            5,
+            false,
+            t("titles, notes, dates, done, subtasks, order"),
+        ));
+        rows.push(srow(
+            "sync-gtasks-stays",
+            "Only here",
+            5,
+            false,
+            t("tags, stars, repeat rules, reminders, due times"),
+        ));
         if sy.gtasks || !sy.gtasks_note.is_empty() {
-            rows.push(srow("sync-gtasks-status", "Google Tasks", 5, false, &crate::sync::gtasks_summary(sy)));
+            rows.push(srow(
+                "sync-gtasks-status",
+                "Google Tasks",
+                5,
+                false,
+                &crate::sync::gtasks_summary(sy),
+            ));
         }
     }
     // Other Google accounts' Tasks lists (docs/GOOGLE-ACCOUNTS-DESIGN.md §6).
     for o in crate::sync::others(sy) {
         let label = tf("Google Tasks of {}", &[&o.email]);
-        let note = if !o.last_error.is_empty() { o.last_error.clone() } else if o.on { String::new() } else { o.off_note.clone() };
-        rows.push(srow(&format!("gtasks-acct:{}", o.id), &label, 1, crate::sync::switch_shown(sy, &o.id, o.on), &note));
+        let note = if !o.last_error.is_empty() {
+            o.last_error.clone()
+        } else if o.on {
+            String::new()
+        } else {
+            o.off_note.clone()
+        };
+        rows.push(srow(
+            &format!("gtasks-acct:{}", o.id),
+            &label,
+            1,
+            crate::sync::switch_shown(sy, &o.id, o.on),
+            &note,
+        ));
     }
     rows.extend(ss.tail(lang).into_iter().map(sync_row));
     // Kept values stay reachable after signing out.
     if !crate::platform::MOBILE {
-        let wide = |id: &str, label: String| SettingRow { id: id.into(), label: label.into(), kind: 6, on: false, value: SharedString::new(), options: Default::default(), index: 0, enabled: true };
-        rows.push(wide("sync-kept", tf("Open kept values ({})", &[&sy.aside.to_string()])));
+        let wide = |id: &str, label: String| SettingRow {
+            id: id.into(),
+            label: label.into(),
+            kind: 6,
+            on: false,
+            value: SharedString::new(),
+            options: Default::default(),
+            index: 0,
+            enabled: true,
+        };
+        rows.push(wide(
+            "sync-kept",
+            tf("Open kept values ({})", &[&sy.aside.to_string()]),
+        ));
     }
     // Slint's royalty-free license: "Made with Slint" where the app tells about itself.
-    rows.push(SettingRow { id: "made-with".into(), kind: 10, value: concat!("Glasslet Todo ", env!("CARGO_PKG_VERSION")).into(), ..Default::default() });
+    rows.push(SettingRow {
+        id: "made-with".into(),
+        kind: 10,
+        value: concat!("Glasslet Todo ", env!("CARGO_PKG_VERSION")).into(),
+        ..Default::default()
+    });
     a.ui.set_settings(model(rows));
 }
 
@@ -183,7 +329,10 @@ pub fn setting(app: &Shared, id: &str) {
             "linger" => a.settings.no_linger = !a.settings.no_linger,
             "newpos" => a.settings.new_bottom = next(i32::from(a.settings.new_bottom), 2) == 1,
             "remind" => {
-                let cur = REMINDS.iter().position(|r| *r == a.settings.remind).unwrap_or(0) as i32;
+                let cur = REMINDS
+                    .iter()
+                    .position(|r| *r == a.settings.remind)
+                    .unwrap_or(0) as i32;
                 a.settings.remind = REMINDS[next(cur, 4).clamp(0, 3) as usize].into();
             }
             "week" => {
@@ -237,7 +386,15 @@ pub fn setting(app: &Shared, id: &str) {
                 drop(a);
                 let items = {
                     let a = app.borrow();
-                    a.store.lists.iter().map(|e| crate::MenuEntry { id: e.list.id.clone().into(), label: e.list.name.clone().into(), ..Default::default() }).collect()
+                    a.store
+                        .lists
+                        .iter()
+                        .map(|e| crate::MenuEntry {
+                            id: e.list.id.clone().into(),
+                            label: e.list.name.clone().into(),
+                            ..Default::default()
+                        })
+                        .collect()
                 };
                 crate::show_popup(app, "deflist", "", items, None);
                 return;
@@ -252,7 +409,17 @@ pub fn setting(app: &Shared, id: &str) {
 }
 
 pub fn help_rows(app: &Shared) {
-    let rows: Vec<DocRow> = KEYS.iter().map(|(k, d)| DocRow { kind: 7, text: t(d).into(), value: (*k).into(), icon: SharedString::new(), id: SharedString::new(), open: false }).collect();
+    let rows: Vec<DocRow> = KEYS
+        .iter()
+        .map(|(k, d)| DocRow {
+            kind: 7,
+            text: t(d).into(),
+            value: (*k).into(),
+            icon: SharedString::new(),
+            id: SharedString::new(),
+            open: false,
+        })
+        .collect();
     let a = app.borrow();
     a.ui.set_help_rows(model(rows));
     a.ui.set_help_intro(t("Every action has one key. Sticky keys work: press Alt or Ctrl, then the key. Repeats, focus timers and the small window come in the next release.").into());
@@ -267,7 +434,12 @@ pub fn trash_rows(app: &Shared) {
     };
     let mut rows: Vec<TaskRow> = Vec::new();
     if !a.store.trash.is_empty() || !a.store.trash_lists.is_empty() {
-        rows.push(TaskRow { kind: 1, id: "h:trash".into(), title: t("Kept for 30 days, then deleted").into(), ..TaskRow::default() });
+        rows.push(TaskRow {
+            kind: 1,
+            id: "h:trash".into(),
+            title: t("Kept for 30 days, then deleted").into(),
+            ..TaskRow::default()
+        });
     }
     for l in &a.store.trash_lists {
         rows.push(TaskRow {
@@ -336,16 +508,37 @@ pub fn trash_act(app: &Shared, act: &str, id: &str) {
         }
         "purge" => {
             if id.starts_with("list:") {
-                app.borrow_mut().toast(t("A list leaves with Empty the trash"), 0, "");
+                app.borrow_mut()
+                    .toast(t("A list leaves with Empty the trash"), 0, "");
                 return;
             }
-            let title = app.borrow().store.trash.iter().find(|x| x.task.id == id).map(|x| x.task.title.clone()).unwrap_or_default();
-            ask(app, &format!("purge:{id}"), t("Delete for good?"), &tf("“{}” cannot be brought back.", &[&title]));
+            let title = app
+                .borrow()
+                .store
+                .trash
+                .iter()
+                .find(|x| x.task.id == id)
+                .map(|x| x.task.title.clone())
+                .unwrap_or_default();
+            ask(
+                app,
+                &format!("purge:{id}"),
+                t("Delete for good?"),
+                &tf("“{}” cannot be brought back.", &[&title]),
+            );
             return;
         }
         "empty" => {
             let n = { app.borrow().store.trash.len() + app.borrow().store.trash_lists.len() };
-            ask(app, "empty", t("Empty the trash?"), &tf("{} items are deleted for good. This cannot be undone.", &[&n.to_string()]));
+            ask(
+                app,
+                "empty",
+                t("Empty the trash?"),
+                &tf(
+                    "{} items are deleted for good. This cannot be undone.",
+                    &[&n.to_string()],
+                ),
+            );
             return;
         }
         _ => {}

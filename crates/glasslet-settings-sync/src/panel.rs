@@ -40,7 +40,8 @@ pub const ARM_MS: i64 = 5_000;
 
 /// The sign-in itself (a fake in tests): paths, client text, for whom,
 /// extra scopes, open the browser, cancel.
-pub type SignIn = fn(&Paths, Option<&str>, &For, &[&str], &dyn Fn(&str), &AtomicBool) -> Result<Signed, String>;
+pub type SignIn =
+    fn(&Paths, Option<&str>, &For, &[&str], &dyn Fn(&str), &AtomicBool) -> Result<Signed, String>;
 /// Removing an account (a fake in tests).
 pub type Remove = fn(&Paths, &str) -> Result<Removed, String>;
 
@@ -184,7 +185,11 @@ impl Panel {
 
     /// With fakes for the sign-in and the removal (tests).
     pub fn with_fakes(paths: Option<Paths>, sign_in: SignIn, remove: Remove) -> Panel {
-        Panel { sign_in, remove, ..Panel::new(paths) }
+        Panel {
+            sign_in,
+            remove,
+            ..Panel::new(paths)
+        }
     }
 
     pub fn paths(&self) -> Option<&Paths> {
@@ -247,7 +252,9 @@ impl Panel {
         let mut changed = false;
         let done = match self.job.as_ref().map(|j| j.rx.try_recv()) {
             Some(Ok(d)) => Some(d),
-            Some(Err(TryRecvError::Disconnected)) => Some(Done::Signed(Err("the sign-in stopped".into()), false)),
+            Some(Err(TryRecvError::Disconnected)) => {
+                Some(Done::Signed(Err("the sign-in stopped".into()), false))
+            }
             _ => None,
         };
         if let Some(d) = done {
@@ -296,13 +303,40 @@ impl Panel {
     /// None for a cancel.
     pub fn take_news(&mut self, lang: &str) -> Option<(bool, String)> {
         Some(match self.news.take()? {
-            Done::Signed(Ok(s), _) if s.other => (true, wf(lang, "Signed in as {}, not the account asked for: added it as another account", &s.email)),
-            Done::Signed(Ok(s), true) => (false, wf(lang, "Google Drive sync is on ({})", &s.email)),
+            Done::Signed(Ok(s), _) if s.other => (
+                true,
+                wf(
+                    lang,
+                    "Signed in as {}, not the account asked for: added it as another account",
+                    &s.email,
+                ),
+            ),
+            Done::Signed(Ok(s), true) => {
+                (false, wf(lang, "Google Drive sync is on ({})", &s.email))
+            }
             Done::Signed(Ok(s), false) if s.added => (false, wf(lang, "Added {}", &s.email)),
             Done::Signed(Ok(s), false) => (false, wf(lang, "Signed in again ({})", &s.email)),
             Done::Signed(Err(e), _) => (true, wf(lang, "Google sign-in failed: {}", &e)),
-            Done::Removed(Ok(r)) if !r.kept.is_empty() => (true, format!("{} ({})", wf(lang, "Removed {} from this PC, but the keychain kept its sign-in", &r.email), r.kept.join("; "))),
-            Done::Removed(Ok(r)) => (false, wf(lang, "Removed {} from this PC. Nothing was deleted.", &r.email)),
+            Done::Removed(Ok(r)) if !r.kept.is_empty() => (
+                true,
+                format!(
+                    "{} ({})",
+                    wf(
+                        lang,
+                        "Removed {} from this PC, but the keychain kept its sign-in",
+                        &r.email
+                    ),
+                    r.kept.join("; ")
+                ),
+            ),
+            Done::Removed(Ok(r)) => (
+                false,
+                wf(
+                    lang,
+                    "Removed {} from this PC. Nothing was deleted.",
+                    &r.email,
+                ),
+            ),
             Done::Removed(Err(e)) => (true, wf(lang, "Could not remove the account: {}", &e)),
             Done::Drive(Ok(email)) => (false, wf(lang, "Google Drive sync now uses {}", &email)),
             Done::Drive(Err(e)) => (true, wf(lang, "Could not change the Drive account: {}", &e)),
@@ -328,28 +362,44 @@ impl Panel {
 
     /// Signs `who` in on a thread (the browser).
     fn start(&mut self, cx: &Ctx, who: For, after: fn(&Paths), row: &str) -> Pressed {
-        let Some(p) = self.paths.clone() else { return Pressed::No };
+        let Some(p) = self.paths.clone() else {
+            return Pressed::No;
+        };
         if self.busy() {
             return Pressed::Busy;
         }
-        let Some(client) = client_text(&p) else { return Pressed::NotAvailable };
+        let Some(client) = client_text(&p) else {
+            return Pressed::NotAvailable;
+        };
         let (tx, rx) = channel();
         let cancel = Arc::new(AtomicBool::new(false));
         let stop = cancel.clone();
         let (open, sign_in) = (cx.open, self.sign_in);
         let first = who == For::Drive && self.config.drive.is_empty();
         // The Drive account signed in again from its row is still the Drive sign-in.
-        let is_drive = who == For::Drive || matches!(&who, For::Account(id) if *id == self.config.drive);
+        let is_drive =
+            who == For::Drive || matches!(&who, For::Account(id) if *id == self.config.drive);
         let extra: &'static [&'static str] = if is_drive { cx.extra } else { &[] };
         std::thread::spawn(move || {
-            let r = sign_in(&p, client.as_deref(), &who, extra, &|u: &str| open(u), &stop);
+            let r = sign_in(
+                &p,
+                client.as_deref(),
+                &who,
+                extra,
+                &|u: &str| open(u),
+                &stop,
+            );
             let made = first && r.as_ref().is_ok_and(|s| s.drive);
             if made {
                 after(&p);
             }
             let _ = tx.send(Done::Signed(r, made));
         });
-        self.job = Some(Job { rx, cancel: Some(cancel), row: row.to_string() });
+        self.job = Some(Job {
+            rx,
+            cancel: Some(cancel),
+            row: row.to_string(),
+        });
         self.problem.clear();
         self.disarm();
         Pressed::Started
@@ -357,16 +407,37 @@ impl Panel {
 
     /// Signs account `acc` in for Drive's app folder, then makes it the
     /// Drive account; the same row cancels the wait.
-    fn start_drive_sign_in(&mut self, cx: &Ctx, acc: String, email: String, first: bool, row: &str) -> Pressed {
-        let Some(p) = self.paths.clone() else { return Pressed::No };
-        let Some(client) = client_text(&p) else { return Pressed::NotAvailable };
+    fn start_drive_sign_in(
+        &mut self,
+        cx: &Ctx,
+        acc: String,
+        email: String,
+        first: bool,
+        row: &str,
+    ) -> Pressed {
+        let Some(p) = self.paths.clone() else {
+            return Pressed::No;
+        };
+        let Some(client) = client_text(&p) else {
+            return Pressed::NotAvailable;
+        };
         let (tx, rx) = channel();
         let cancel = Arc::new(AtomicBool::new(false));
         let stop = cancel.clone();
         let (open, sign_in, after) = (cx.open, self.sign_in, cx.after);
-        let scopes: Vec<&'static str> = std::iter::once(SCOPE_APPDATA).chain(cx.extra.iter().copied()).collect();
+        let scopes: Vec<&'static str> = std::iter::once(SCOPE_APPDATA)
+            .chain(cx.extra.iter().copied())
+            .collect();
         std::thread::spawn(move || {
-            let r = sign_in(&p, client.as_deref(), &For::Account(acc.clone()), &scopes, &|u: &str| open(u), &stop).and_then(|s| {
+            let r = sign_in(
+                &p,
+                client.as_deref(),
+                &For::Account(acc.clone()),
+                &scopes,
+                &|u: &str| open(u),
+                &stop,
+            )
+            .and_then(|s| {
                 if s.other {
                     return Err(format!("{} signed in, not {email}", s.email));
                 }
@@ -377,7 +448,11 @@ impl Panel {
             }
             let _ = tx.send(Done::Drive(r));
         });
-        self.job = Some(Job { rx, cancel: Some(cancel), row: row.to_string() });
+        self.job = Some(Job {
+            rx,
+            cancel: Some(cancel),
+            row: row.to_string(),
+        });
         self.problem.clear();
         self.disarm();
         Pressed::Started
@@ -386,7 +461,9 @@ impl Panel {
     /// Runs `f` (a removal or a switch: the keychain and the sync lock may
     /// wait) on a thread.
     fn start_job(&mut self, row: &str, f: impl FnOnce(&Paths) -> Done + Send + 'static) -> Pressed {
-        let Some(p) = self.paths.clone() else { return Pressed::No };
+        let Some(p) = self.paths.clone() else {
+            return Pressed::No;
+        };
         if self.busy() {
             return Pressed::Busy;
         }
@@ -394,7 +471,11 @@ impl Panel {
         std::thread::spawn(move || {
             let _ = tx.send(f(&p));
         });
-        self.job = Some(Job { rx, cancel: None, row: row.to_string() });
+        self.job = Some(Job {
+            rx,
+            cancel: None,
+            row: row.to_string(),
+        });
         self.problem.clear();
         self.disarm();
         Pressed::Started
@@ -417,7 +498,9 @@ impl Panel {
 
     /// Changes a flag of sync.json now (a small file write) and shows it.
     pub fn set(&mut self, f: impl FnOnce(&mut Config)) -> Pressed {
-        let Some(p) = self.paths.clone() else { return Pressed::No };
+        let Some(p) = self.paths.clone() else {
+            return Pressed::No;
+        };
         match set_flag(&p, f) {
             Ok(()) => {
                 self.stamp = None;
@@ -446,7 +529,11 @@ impl Panel {
                     return self.start(cx, For::New, keep, id);
                 }
                 // Signing in again keeps every choice as it was.
-                let after = if self.config.google { keep as fn(&Paths) } else { cx.after };
+                let after = if self.config.google {
+                    keep as fn(&Paths)
+                } else {
+                    cx.after
+                };
                 self.start(cx, For::Drive, after, id)
             }
             "logs-open" => {
@@ -458,7 +545,11 @@ impl Panel {
             }
             "gacct" => {
                 self.disarm();
-                self.open = if self.open == acc { String::new() } else { acc.to_string() };
+                self.open = if self.open == acc {
+                    String::new()
+                } else {
+                    acc.to_string()
+                };
                 Pressed::Changed
             }
             "gacct-again" => {
@@ -474,7 +565,9 @@ impl Panel {
                 if self.busy() {
                     return Pressed::Busy;
                 }
-                let Some(email) = self.config.account(acc).map(|a| a.email.clone()) else { return Pressed::No };
+                let Some(email) = self.config.account(acc).map(|a| a.email.clone()) else {
+                    return Pressed::No;
+                };
                 // With a Drive account, this PC's data joins another Drive: ask twice.
                 if !self.config.drive.is_empty() && !self.second_press(id, now) {
                     return Pressed::Armed;
@@ -483,7 +576,11 @@ impl Panel {
                 let first = self.config.drive.is_empty();
                 // Drive's app folder was never granted to it: the browser first
                 // (agy design #10), then the switch, as one job.
-                if !self.config.account(&acc).is_some_and(|a| a.has(SCOPE_APPDATA)) {
+                if !self
+                    .config
+                    .account(&acc)
+                    .is_some_and(|a| a.has(SCOPE_APPDATA))
+                {
                     return self.start_drive_sign_in(cx, acc, email, first, id);
                 }
                 self.start_job(id, move |p| {
@@ -525,59 +622,151 @@ impl Panel {
         if a.id == self.config.drive {
             u.push(word(lang, "Drive"));
         }
-        if a.scopes().iter().any(|s| s.starts_with(account::SCOPE_CALENDAR)) {
+        if a.scopes()
+            .iter()
+            .any(|s| s.starts_with(account::SCOPE_CALENDAR))
+        {
             u.push(word(lang, "Calendar"));
         }
-        if (a.id == self.config.drive && self.config.gtasks) || (a.id != self.config.drive && a.tasks) {
+        if (a.id == self.config.drive && self.config.gtasks)
+            || (a.id != self.config.drive && a.tasks)
+        {
             u.push(word(lang, "Google Tasks"));
         }
-        if u.is_empty() { word(lang, "Signed in") } else { u.join(" · ") }
+        if u.is_empty() {
+            word(lang, "Signed in")
+        } else {
+            u.join(" · ")
+        }
     }
 
     /// The shared rows before the app's own: a gap, the accounts, the
     /// settings switch and its last sync. `lang`: the app's language code;
     /// `shown`/`running`: the settings sync ([`crate::auto::Auto`]). Then
     /// the error log's rows (glasslet_shell::logfile), with or without Google.
-    pub fn head(&self, lang: &str, now: i64, shown: &Shown, running: bool, auth_lost: bool) -> Vec<Row> {
+    pub fn head(
+        &self,
+        lang: &str,
+        now: i64,
+        shown: &Shown,
+        running: bool,
+        auth_lost: bool,
+    ) -> Vec<Row> {
         let mut rows = self.sync_rows(lang, now, shown, running, auth_lost);
         let w = |en: &'static str| word(lang, en);
         // A phone has no folder to open.
         if !cfg!(target_os = "android") {
-            rows.push(Row { id: "logs-open".into(), label: w("Open the log folder"), kind: Kind::Button, on: false, value: String::new() });
+            rows.push(Row {
+                id: "logs-open".into(),
+                label: w("Open the log folder"),
+                kind: Kind::Button,
+                on: false,
+                value: String::new(),
+            });
         }
         if glasslet_shell::logfile::crashed_last_time() {
-            rows.push(Row { id: "logs-crash".into(), label: w("Last run"), kind: Kind::Info, on: false, value: w("Ended unexpectedly (see the log)") });
+            rows.push(Row {
+                id: "logs-crash".into(),
+                label: w("Last run"),
+                kind: Kind::Info,
+                on: false,
+                value: w("Ended unexpectedly (see the log)"),
+            });
         }
         rows
     }
 
-    fn sync_rows(&self, lang: &str, now: i64, shown: &Shown, running: bool, auth_lost: bool) -> Vec<Row> {
+    fn sync_rows(
+        &self,
+        lang: &str,
+        now: i64,
+        shown: &Shown,
+        running: bool,
+        auth_lost: bool,
+    ) -> Vec<Row> {
         let w = |en: &'static str| word(lang, en);
-        let row = |id: String, label: String, kind: Kind, on: bool, value: String| Row { id, label, kind, on, value };
-        let gap = row(String::new(), String::new(), Kind::Gap, false, String::new());
+        let row = |id: String, label: String, kind: Kind, on: bool, value: String| Row {
+            id,
+            label,
+            kind,
+            on,
+            value,
+        };
+        let gap = row(
+            String::new(),
+            String::new(),
+            Kind::Gap,
+            false,
+            String::new(),
+        );
         if !self.client && self.config.accounts.is_empty() {
-            return vec![gap, row("sync-account".into(), w("Google Drive sync"), Kind::Info, false, w("Google sign-in is not available in this build"))];
+            return vec![
+                gap,
+                row(
+                    "sync-account".into(),
+                    w("Google Drive sync"),
+                    Kind::Info,
+                    false,
+                    w("Google sign-in is not available in this build"),
+                ),
+            ];
         }
         let waiting = |r: &str| self.signing_in() && self.job.as_ref().is_some_and(|j| j.row == r);
         let armed = |r: &str| self.armed == r && now < self.armed_until;
         let mut rows = vec![gap];
         if self.config.accounts.is_empty() {
-            let v = if waiting("sync-account") { w("Waiting for the browser (press to cancel)") } else { w("Sign in") };
-            rows.push(row("sync-account".into(), w("Google account"), Kind::Choice, false, v));
+            let v = if waiting("sync-account") {
+                w("Waiting for the browser (press to cancel)")
+            } else {
+                w("Sign in")
+            };
+            rows.push(row(
+                "sync-account".into(),
+                w("Google account"),
+                Kind::Choice,
+                false,
+                v,
+            ));
         }
         for a in &self.config.accounts {
             let open = self.open == a.id;
             let is_drive = a.id == self.config.drive;
-            let value = if is_drive && self.needs_sign_in(shown, auth_lost) { w("Sign in again") } else { self.uses(lang, a) };
-            rows.push(row(format!("gacct:{}", a.id), a.email.clone(), Kind::Account, open, value));
+            let value = if is_drive && self.needs_sign_in(shown, auth_lost) {
+                w("Sign in again")
+            } else {
+                self.uses(lang, a)
+            };
+            rows.push(row(
+                format!("gacct:{}", a.id),
+                a.email.clone(),
+                Kind::Account,
+                open,
+                value,
+            ));
             if !is_drive {
                 let id = format!("gacct-drive:{}", a.id);
-                let v = if armed(&id) { wf(lang, "Press again: Drive sync moves to {}. This PC's memos and tasks join that Drive, settings become the ones kept there (if any); nothing leaves the old one.", &a.email) } else { String::new() };
-                let label = if waiting(&id) { w("Waiting for the browser (press to cancel)") } else { w("Use for Drive sync") };
+                let v = if armed(&id) {
+                    wf(
+                        lang,
+                        "Press again: Drive sync moves to {}. This PC's memos and tasks join that Drive, settings become the ones kept there (if any); nothing leaves the old one.",
+                        &a.email,
+                    )
+                } else {
+                    String::new()
+                };
+                let label = if waiting(&id) {
+                    w("Waiting for the browser (press to cancel)")
+                } else {
+                    w("Use for Drive sync")
+                };
                 rows.push(row(id, label, Kind::Action, open, v));
             }
             let again = format!("gacct-again:{}", a.id);
-            let label = if waiting(&again) { w("Waiting for the browser (press to cancel)") } else { w("Sign in again") };
+            let label = if waiting(&again) {
+                w("Waiting for the browser (press to cancel)")
+            } else {
+                w("Sign in again")
+            };
             rows.push(row(again, label, Kind::Action, open, String::new()));
             let id = format!("gacct-remove:{}", a.id);
             let v = if !armed(&id) {
@@ -590,8 +779,18 @@ impl Panel {
             rows.push(row(id, w("Remove from this PC"), Kind::Action, open, v));
         }
         if !self.config.accounts.is_empty() {
-            let label = if waiting("gacct-add") { w("Waiting for the browser (press to cancel)") } else { w("Add a Google account") };
-            rows.push(row("gacct-add".into(), label, Kind::Button, false, String::new()));
+            let label = if waiting("gacct-add") {
+                w("Waiting for the browser (press to cancel)")
+            } else {
+                w("Add a Google account")
+            };
+            rows.push(row(
+                "gacct-add".into(),
+                label,
+                Kind::Button,
+                false,
+                String::new(),
+            ));
         }
         let status = if let Some(e) = self.problem.strip_prefix("in:") {
             wf(lang, "Google sign-in failed: {}", e)
@@ -604,7 +803,11 @@ impl Panel {
         } else if self.busy() {
             w("Working…")
         } else if !self.config.google {
-            if self.config.accounts.is_empty() { w("Not signed in") } else { w("No Drive account") }
+            if self.config.accounts.is_empty() {
+                w("Not signed in")
+            } else {
+                w("No Drive account")
+            }
         } else if !self.config.settings {
             w("Off")
         } else if running {
@@ -617,15 +820,33 @@ impl Panel {
                 Shown::Hidden => w("Not synced yet"),
             }
         };
-        rows.push(row("sync-settings".into(), w("Sync settings and history"), Kind::Toggle, self.settings() || waiting("sync-account"), String::new()));
-        rows.push(row("sync-status".into(), w("Last sync"), Kind::Info, false, status));
+        rows.push(row(
+            "sync-settings".into(),
+            w("Sync settings and history"),
+            Kind::Toggle,
+            self.settings() || waiting("sync-account"),
+            String::new(),
+        ));
+        rows.push(row(
+            "sync-status".into(),
+            w("Last sync"),
+            Kind::Info,
+            false,
+            status,
+        ));
         rows
     }
 
     /// The shared row after the app's own: "Sync now" with a Drive account.
     pub fn tail(&self, lang: &str) -> Vec<Row> {
         if self.config.google && !self.busy() {
-            vec![Row { id: "sync-now".into(), label: word(lang, "Sync now"), kind: Kind::Button, on: false, value: String::new() }]
+            vec![Row {
+                id: "sync-now".into(),
+                label: word(lang, "Sync now"),
+                kind: Kind::Button,
+                on: false,
+                value: String::new(),
+            }]
         } else {
             Vec::new()
         }
@@ -675,7 +896,10 @@ pub fn forget_parts(p: &Paths) {
     let _ = std::fs::remove_dir_all(todo.join("sync-base"));
     let _ = std::fs::remove_dir_all(todo.join("sync-base-prev"));
     let file = todo.join(TODO_STATE);
-    if let Some(serde_json::Value::Object(o)) = std::fs::read_to_string(&file).ok().and_then(|t| serde_json::from_str(&t).ok()) {
+    if let Some(serde_json::Value::Object(o)) = std::fs::read_to_string(&file)
+        .ok()
+        .and_then(|t| serde_json::from_str(&t).ok())
+    {
         let mut keep = serde_json::Map::new();
         keep.insert("v".into(), 1.into());
         for k in ["root", "account"] {
@@ -683,7 +907,10 @@ pub fn forget_parts(p: &Paths) {
                 keep.insert(k.into(), v.clone());
             }
         }
-        let _ = glasslet_shell::paths::write_atomic(&file, &(serde_json::Value::Object(keep).to_string() + "\n"));
+        let _ = glasslet_shell::paths::write_atomic(
+            &file,
+            &(serde_json::Value::Object(keep).to_string() + "\n"),
+        );
     }
 }
 
@@ -729,17 +956,26 @@ pub fn ago(lang: &str, ms: i64) -> String {
 /// is Korean (the apps' other languages fall back to English).
 const WORDS: &[(&str, &str)] = &[
     ("Google Drive sync", "구글 드라이브 동기화"),
-    ("Google sign-in is not available in this build", "이 빌드에서는 구글 로그인을 쓸 수 없어요"),
+    (
+        "Google sign-in is not available in this build",
+        "이 빌드에서는 구글 로그인을 쓸 수 없어요",
+    ),
     ("Google account", "구글 계정"),
     ("Sign in", "로그인"),
     ("Sign in again", "다시 로그인"),
     ("Signed in", "로그인함"),
-    ("Waiting for the browser (press to cancel)", "브라우저를 기다리는 중 (누르면 취소)"),
+    (
+        "Waiting for the browser (press to cancel)",
+        "브라우저를 기다리는 중 (누르면 취소)",
+    ),
     ("Sync settings and history", "설정과 기록 동기화"),
     ("Last sync", "마지막 동기화"),
     ("Open the log folder", "로그 폴더 열기"),
     ("Last run", "지난 실행"),
-    ("Ended unexpectedly (see the log)", "비정상 종료됨 (로그 참고)"),
+    (
+        "Ended unexpectedly (see the log)",
+        "비정상 종료됨 (로그 참고)",
+    ),
     ("Sync now", "지금 동기화"),
     ("Not signed in", "로그인 안 함"),
     ("Off", "꺼짐"),
@@ -750,23 +986,53 @@ const WORDS: &[(&str, &str)] = &[
     ("Sync failed: {}", "동기화 실패: {}"),
     ("Synced {}", "{} 동기화함"),
     ("Google sign-in failed: {}", "구글 로그인 실패: {}"),
-    ("Google Drive sync is on ({})", "구글 드라이브 동기화를 켰어요 ({})"),
-    ("Signed in as {}, not the account asked for: added it as another account", "고른 계정이 아니라 {}(으)로 로그인해서 다른 계정으로 추가했어요"),
+    (
+        "Google Drive sync is on ({})",
+        "구글 드라이브 동기화를 켰어요 ({})",
+    ),
+    (
+        "Signed in as {}, not the account asked for: added it as another account",
+        "고른 계정이 아니라 {}(으)로 로그인해서 다른 계정으로 추가했어요",
+    ),
     ("Added {}", "{} 계정을 추가했어요"),
     ("Signed in again ({})", "다시 로그인했어요 ({})"),
-    ("Removed {} from this PC. Nothing was deleted.", "이 PC에서 {} 계정을 뺐어요. 지운 것은 없어요."),
-    ("Removed {} from this PC, but the keychain kept its sign-in", "이 PC에서 {} 계정을 뺐지만 키체인에 로그인이 남았어요"),
-    ("Could not remove the account: {}", "계정을 빼지 못했어요: {}"),
-    ("Google Drive sync now uses {}", "이제 {} 계정으로 드라이브 동기화를 해요"),
-    ("Could not change the Drive account: {}", "드라이브 계정을 바꾸지 못했어요: {}"),
+    (
+        "Removed {} from this PC. Nothing was deleted.",
+        "이 PC에서 {} 계정을 뺐어요. 지운 것은 없어요.",
+    ),
+    (
+        "Removed {} from this PC, but the keychain kept its sign-in",
+        "이 PC에서 {} 계정을 뺐지만 키체인에 로그인이 남았어요",
+    ),
+    (
+        "Could not remove the account: {}",
+        "계정을 빼지 못했어요: {}",
+    ),
+    (
+        "Google Drive sync now uses {}",
+        "이제 {} 계정으로 드라이브 동기화를 해요",
+    ),
+    (
+        "Could not change the Drive account: {}",
+        "드라이브 계정을 바꾸지 못했어요: {}",
+    ),
     ("Drive", "드라이브"),
     ("Calendar", "캘린더"),
     ("Google Tasks", "구글 Tasks"),
     ("Use for Drive sync", "드라이브 동기화에 쓰기"),
-    ("Press again: Drive sync moves to {}. This PC's memos and tasks join that Drive, settings become the ones kept there (if any); nothing leaves the old one.", "한 번 더 누르면 드라이브 동기화를 {} 계정으로 옮겨요. 이 PC의 메모·할 일은 그 드라이브에 합쳐지고, 설정은 그 드라이브에 있던 것으로 바뀌어요(있으면). 원래 드라이브에서 빠지는 것은 없어요."),
+    (
+        "Press again: Drive sync moves to {}. This PC's memos and tasks join that Drive, settings become the ones kept there (if any); nothing leaves the old one.",
+        "한 번 더 누르면 드라이브 동기화를 {} 계정으로 옮겨요. 이 PC의 메모·할 일은 그 드라이브에 합쳐지고, 설정은 그 드라이브에 있던 것으로 바뀌어요(있으면). 원래 드라이브에서 빠지는 것은 없어요.",
+    ),
     ("Remove from this PC", "이 PC에서 빼기"),
-    ("Press again to remove. Drive sync turns off; nothing is deleted.", "한 번 더 누르면 빼요. 드라이브 동기화가 꺼지고, 지우는 것은 없어요."),
-    ("Press again to remove. What it syncs stops; nothing is deleted.", "한 번 더 누르면 빼요. 이 계정의 동기화가 멈추고, 지우는 것은 없어요."),
+    (
+        "Press again to remove. Drive sync turns off; nothing is deleted.",
+        "한 번 더 누르면 빼요. 드라이브 동기화가 꺼지고, 지우는 것은 없어요.",
+    ),
+    (
+        "Press again to remove. What it syncs stops; nothing is deleted.",
+        "한 번 더 누르면 빼요. 이 계정의 동기화가 멈추고, 지우는 것은 없어요.",
+    ),
     ("Add a Google account", "구글 계정 추가"),
     ("Working…", "처리하는 중…"),
     ("No Drive account", "드라이브 계정 없음"),
@@ -801,7 +1067,10 @@ mod tests {
     use glasslet_drive::account::{Key, id_of};
 
     fn scratch(name: &str) -> Paths {
-        let d = std::env::temp_dir().join(format!("glasslet-panel-{name}-{}", glasslet_shell::id::new()));
+        let d = std::env::temp_dir().join(format!(
+            "glasslet-panel-{name}-{}",
+            glasslet_shell::id::new()
+        ));
         std::fs::create_dir_all(&d).unwrap();
         // A client file, so sign-in is available without a built-in one.
         std::fs::write(d.join("google-client.json"), "{}").unwrap();
@@ -812,7 +1081,15 @@ mod tests {
     fn add(p: &Paths, email: &str, drive: bool) -> String {
         let id = id_of(email);
         set_flag(p, |c| {
-            c.accounts.push(Account { id: id.clone(), email: email.into(), keys: vec![Key { k: format!("google-{id}"), scopes: vec![SCOPE_APPDATA.into()] }], tasks: false });
+            c.accounts.push(Account {
+                id: id.clone(),
+                email: email.into(),
+                keys: vec![Key {
+                    k: format!("google-{id}"),
+                    scopes: vec![SCOPE_APPDATA.into()],
+                }],
+                tasks: false,
+            });
             if drive {
                 c.drive = id.clone();
             }
@@ -822,7 +1099,14 @@ mod tests {
     }
 
     /// The browser always comes back as a@b.
-    fn fake_in(p: &Paths, _c: Option<&str>, who: &For, _x: &[&str], _o: &dyn Fn(&str), _s: &AtomicBool) -> Result<Signed, String> {
+    fn fake_in(
+        p: &Paths,
+        _c: Option<&str>,
+        who: &For,
+        _x: &[&str],
+        _o: &dyn Fn(&str),
+        _s: &AtomicBool,
+    ) -> Result<Signed, String> {
         let c = Config::load(p);
         let id = id_of("a@b");
         let added = c.account(&id).is_none();
@@ -840,10 +1124,23 @@ mod tests {
             For::Account(a) => a.clone(),
             For::New => String::new(),
         };
-        Ok(Signed { id: id.clone(), email: "a@b".into(), added, drive, other: !asked.is_empty() && asked != id })
+        Ok(Signed {
+            id: id.clone(),
+            email: "a@b".into(),
+            added,
+            drive,
+            other: !asked.is_empty() && asked != id,
+        })
     }
 
-    fn fake_wait(_p: &Paths, _c: Option<&str>, _w: &For, _x: &[&str], _o: &dyn Fn(&str), s: &AtomicBool) -> Result<Signed, String> {
+    fn fake_wait(
+        _p: &Paths,
+        _c: Option<&str>,
+        _w: &For,
+        _x: &[&str],
+        _o: &dyn Fn(&str),
+        s: &AtomicBool,
+    ) -> Result<Signed, String> {
         while !s.load(Ordering::Relaxed) {
             std::thread::sleep(std::time::Duration::from_millis(5));
         }
@@ -855,12 +1152,21 @@ mod tests {
             let email = c.account(id).map(|a| a.email.clone()).unwrap_or_default();
             let was_drive = c.drive == id;
             c.accounts.retain(|a| a.id != id);
-            Removed { email, was_drive, kept: Vec::new() }
+            Removed {
+                email,
+                was_drive,
+                kept: Vec::new(),
+            }
         })
     }
 
     fn cx() -> Ctx {
-        Ctx { open: |_| {}, after: settings_on, auth_lost: false, extra: &[] }
+        Ctx {
+            open: |_| {},
+            after: settings_on,
+            auth_lost: false,
+            extra: &[],
+        }
     }
 
     fn settle(p: &mut Panel) {
@@ -884,7 +1190,14 @@ mod tests {
 
     static ASKED: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
 
-    fn fake_in_asking(p: &Paths, c: Option<&str>, who: &For, x: &[&str], o: &dyn Fn(&str), s: &AtomicBool) -> Result<Signed, String> {
+    fn fake_in_asking(
+        p: &Paths,
+        c: Option<&str>,
+        who: &For,
+        x: &[&str],
+        o: &dyn Fn(&str),
+        s: &AtomicBool,
+    ) -> Result<Signed, String> {
         *ASKED.lock().unwrap() = x.iter().map(|x| x.to_string()).collect();
         fake_in(p, c, who, x, o, s)
     }
@@ -898,11 +1211,21 @@ mod tests {
         let mut a = Panel::with_fakes(Some(p.clone()), fake_in_asking, fake_remove);
         assert_eq!(a.start_sign_in(&cx(), settings_on), Pressed::Started);
         settle(&mut a);
-        assert!(ASKED.lock().unwrap().is_empty(), "Memo, Calc, Clock, Day add nothing");
-        let todo = Ctx { extra: &["tasks"], ..cx() };
+        assert!(
+            ASKED.lock().unwrap().is_empty(),
+            "Memo, Calc, Clock, Day add nothing"
+        );
+        let todo = Ctx {
+            extra: &["tasks"],
+            ..cx()
+        };
         assert_eq!(a.start_sign_in(&todo, settings_on), Pressed::Started);
         settle(&mut a);
-        assert_eq!(*ASKED.lock().unwrap(), ["tasks"], "Todo's Drive sign-in adds Google Tasks");
+        assert_eq!(
+            *ASKED.lock().unwrap(),
+            ["tasks"],
+            "Todo's Drive sign-in adds Google Tasks"
+        );
     }
 
     #[test]
@@ -915,12 +1238,21 @@ mod tests {
         let mut a = Panel::with_fakes(Some(p.clone()), fake_in, fake_remove);
         assert_eq!(a.press("sync-settings", 0, &cx()), Pressed::Started);
         settle(&mut a);
-        assert!(a.signed_in() && a.settings(), "the first account is the Drive account; settings on");
-        assert_eq!(a.take_news("en"), Some((false, "Google Drive sync is on (a@b)".into())));
+        assert!(
+            a.signed_in() && a.settings(),
+            "the first account is the Drive account; settings on"
+        );
+        assert_eq!(
+            a.take_news("en"),
+            Some((false, "Google Drive sync is on (a@b)".into()))
+        );
         set_flag(&p, |c| c.memos = true).unwrap();
         assert_eq!(a.press("sync-settings", 0, &cx()), Pressed::Changed);
         let c = Config::load(&p);
-        assert!(c.google && !c.settings && c.memos, "off turns only the settings part off");
+        assert!(
+            c.google && !c.settings && c.memos,
+            "off turns only the settings part off"
+        );
     }
 
     #[test]
@@ -929,20 +1261,39 @@ mod tests {
         let id = add(&p, "a@b", true);
         let mut a = Panel::with_fakes(Some(p.clone()), fake_in, fake_remove);
         let rm = format!("gacct-remove:{id}");
-        assert_eq!(a.press(&format!("gacct:{id}"), 1_000, &cx()), Pressed::Changed);
+        assert_eq!(
+            a.press(&format!("gacct:{id}"), 1_000, &cx()),
+            Pressed::Changed
+        );
         let rows = a.head("en", 1_000, &Shown::Hidden, false, false);
-        assert!(rows.iter().any(|r| r.id == rm && r.on), "its actions are open");
+        assert!(
+            rows.iter().any(|r| r.id == rm && r.on),
+            "its actions are open"
+        );
         assert_eq!(a.press(&rm, 1_000, &cx()), Pressed::Armed);
         let rows = a.head("en", 1_000, &Shown::Hidden, false, false);
-        assert_eq!(rows.iter().find(|r| r.id == rm).unwrap().value, "Press again to remove. Drive sync turns off; nothing is deleted.");
+        assert_eq!(
+            rows.iter().find(|r| r.id == rm).unwrap().value,
+            "Press again to remove. Drive sync turns off; nothing is deleted."
+        );
         // Too late: asks again.
         assert_eq!(a.press(&rm, 1_000 + ARM_MS, &cx()), Pressed::Armed);
         assert_eq!(a.press(&rm, 2_000 + ARM_MS, &cx()), Pressed::Started);
         settle(&mut a);
         assert!(!a.signed_in() && a.config.accounts.is_empty());
-        assert_eq!(a.take_news("en"), Some((false, "Removed a@b from this PC. Nothing was deleted.".into())));
+        assert_eq!(
+            a.take_news("en"),
+            Some((
+                false,
+                "Removed a@b from this PC. Nothing was deleted.".into()
+            ))
+        );
         assert_eq!(a.take_news("en"), None, "told once");
-        assert_eq!(ids(&a.head("en", 0, &Shown::Hidden, false, false))[1], "sync-account", "no account: one sign-in row");
+        assert_eq!(
+            ids(&a.head("en", 0, &Shown::Hidden, false, false))[1],
+            "sync-account",
+            "no account: one sign-in row"
+        );
     }
 
     #[test]
@@ -952,41 +1303,87 @@ mod tests {
         let b_id = add(&p, "b@y", false);
         let mut a = Panel::with_fakes(Some(p.clone()), fake_in, fake_remove);
         // No Drive account yet: the first choice needs no second press.
-        assert_eq!(a.press(&format!("gacct-drive:{a_id}"), 0, &cx()), Pressed::Started);
+        assert_eq!(
+            a.press(&format!("gacct-drive:{a_id}"), 0, &cx()),
+            Pressed::Started
+        );
         settle(&mut a);
         assert_eq!(a.config.drive, a_id);
-        assert_eq!(a.take_news("en"), Some((false, "Google Drive sync now uses a@x".into())));
+        assert_eq!(
+            a.take_news("en"),
+            Some((false, "Google Drive sync now uses a@x".into()))
+        );
         let mv = format!("gacct-drive:{b_id}");
         assert_eq!(a.press(&mv, 0, &cx()), Pressed::Armed);
-        let w = a.head("ko", 0, &Shown::Hidden, false, false).into_iter().find(|r| r.id == mv).unwrap().value;
+        let w = a
+            .head("ko", 0, &Shown::Hidden, false, false)
+            .into_iter()
+            .find(|r| r.id == mv)
+            .unwrap()
+            .value;
         assert!(w.contains("b@y") && w.contains("합쳐지고"), "{w}");
         assert_eq!(a.press(&mv, 1, &cx()), Pressed::Started);
         settle(&mut a);
         assert_eq!(a.config.drive, b_id);
         // The Drive account has no "use for Drive" row.
-        assert!(!ids(&a.head("en", 0, &Shown::Hidden, false, false)).contains(&format!("gacct-drive:{b_id}")));
+        assert!(
+            !ids(&a.head("en", 0, &Shown::Hidden, false, false))
+                .contains(&format!("gacct-drive:{b_id}"))
+        );
     }
 
     /// The browser grants the asked account what was asked.
-    fn fake_grant(p: &Paths, _c: Option<&str>, who: &For, x: &[&str], _o: &dyn Fn(&str), _s: &AtomicBool) -> Result<Signed, String> {
-        let For::Account(id) = who else { return Err("not asked for an account".into()) };
+    fn fake_grant(
+        p: &Paths,
+        _c: Option<&str>,
+        who: &For,
+        x: &[&str],
+        _o: &dyn Fn(&str),
+        _s: &AtomicBool,
+    ) -> Result<Signed, String> {
+        let For::Account(id) = who else {
+            return Err("not asked for an account".into());
+        };
         let email = Config::update(p, |c| {
             let mut a = c.account(id).cloned().unwrap();
-            a.keys.push(Key { k: format!("google-{id}-2"), scopes: x.iter().map(|s| s.to_string()).collect() });
+            a.keys.push(Key {
+                k: format!("google-{id}-2"),
+                scopes: x.iter().map(|s| s.to_string()).collect(),
+            });
             c.accounts.retain(|b| b.id != *id);
             c.accounts.push(a.clone());
             a.email
         })?;
-        Ok(Signed { id: id.clone(), email, added: false, drive: false, other: false })
+        Ok(Signed {
+            id: id.clone(),
+            email,
+            added: false,
+            drive: false,
+            other: false,
+        })
     }
 
     #[test]
     fn a_drive_choice_without_the_app_folder_asks_google_first() {
         let p = scratch("grant");
         let id = id_of("c@z");
-        set_flag(&p, |c| c.accounts.push(Account { id: id.clone(), email: "c@z".into(), keys: vec![Key { k: format!("google-{id}"), scopes: vec![account::SCOPE_TASKS.into()] }], tasks: false })).unwrap();
+        set_flag(&p, |c| {
+            c.accounts.push(Account {
+                id: id.clone(),
+                email: "c@z".into(),
+                keys: vec![Key {
+                    k: format!("google-{id}"),
+                    scopes: vec![account::SCOPE_TASKS.into()],
+                }],
+                tasks: false,
+            })
+        })
+        .unwrap();
         let mut a = Panel::with_fakes(Some(p.clone()), fake_grant, fake_remove);
-        assert_eq!(a.press(&format!("gacct-drive:{id}"), 0, &cx()), Pressed::Started);
+        assert_eq!(
+            a.press(&format!("gacct-drive:{id}"), 0, &cx()),
+            Pressed::Started
+        );
         settle(&mut a);
         assert_eq!(a.config.drive, id);
         assert!(a.config.account(&id).unwrap().has(SCOPE_APPDATA));
@@ -1001,7 +1398,10 @@ mod tests {
         let mut a = Panel::with_fakes(Some(p.clone()), fake_wait, fake_remove);
         assert_eq!(a.press("sync-account", 0, &cx()), Pressed::Started);
         assert!(a.signing_in());
-        assert_eq!(a.head("en", 0, &Shown::Hidden, false, false)[1].value, "Waiting for the browser (press to cancel)");
+        assert_eq!(
+            a.head("en", 0, &Shown::Hidden, false, false)[1].value,
+            "Waiting for the browser (press to cancel)"
+        );
         assert_eq!(a.press("sync-account", 0, &cx()), Pressed::Cancelled);
         settle(&mut a);
         assert!(a.problem.is_empty(), "a cancel is no error");
@@ -1020,13 +1420,22 @@ mod tests {
         assert_eq!(a.press("gacct-add", 0, &cx()), Pressed::Started);
         settle(&mut a);
         assert_eq!(a.config.accounts.len(), 1);
-        assert_eq!(a.take_news("en"), Some((false, "Signed in again (a@b)".into())));
+        assert_eq!(
+            a.take_news("en"),
+            Some((false, "Signed in again (a@b)".into()))
+        );
         // "Sign in again" for another account that comes back as a@b: told.
         let c_id = add(&p, "c@d", false);
         a.poll(0);
-        assert_eq!(a.press(&format!("gacct-again:{c_id}"), 0, &cx()), Pressed::Started);
+        assert_eq!(
+            a.press(&format!("gacct-again:{c_id}"), 0, &cx()),
+            Pressed::Started
+        );
         settle(&mut a);
-        assert!(a.take_news("en").is_some_and(|(bad, w)| bad && w.contains("not the account asked for")));
+        assert!(
+            a.take_news("en")
+                .is_some_and(|(bad, w)| bad && w.contains("not the account asked for"))
+        );
     }
 
     #[test]
@@ -1047,7 +1456,8 @@ mod tests {
 
     #[test]
     fn no_client_is_one_line() {
-        let d = std::env::temp_dir().join(format!("glasslet-panel-none-{}", glasslet_shell::id::new()));
+        let d =
+            std::env::temp_dir().join(format!("glasslet-panel-none-{}", glasslet_shell::id::new()));
         let p = Paths::under(d);
         let mut a = Panel::with_fakes(Some(p.clone()), fake_in, fake_remove);
         // Without any client (built-in or given), and no Downloads file.
@@ -1066,17 +1476,45 @@ mod tests {
         set_flag(&p, |c| c.gtasks = true).unwrap();
         let a = Panel::with_fakes(Some(p), fake_in, fake_remove);
         let r = a.head("ko", 120_000, &Shown::Synced(0), false, false);
-        let want: Vec<String> = ["", &format!("gacct:{a_id}"), &format!("gacct-again:{a_id}"), &format!("gacct-remove:{a_id}"), &format!("gacct:{c_id}"), &format!("gacct-drive:{c_id}"), &format!("gacct-again:{c_id}"), &format!("gacct-remove:{c_id}"), "gacct-add", "sync-settings", "sync-status", "logs-open"].iter().map(|s| s.to_string()).collect();
+        let want: Vec<String> = [
+            "",
+            &format!("gacct:{a_id}"),
+            &format!("gacct-again:{a_id}"),
+            &format!("gacct-remove:{a_id}"),
+            &format!("gacct:{c_id}"),
+            &format!("gacct-drive:{c_id}"),
+            &format!("gacct-again:{c_id}"),
+            &format!("gacct-remove:{c_id}"),
+            "gacct-add",
+            "sync-settings",
+            "sync-status",
+            "logs-open",
+        ]
+        .iter()
+        .map(|s| s.to_string())
+        .collect();
         assert_eq!(ids(&r), want);
-        assert_eq!((r[1].label.as_str(), r[1].value.as_str()), ("a@b", "드라이브 · 구글 Tasks"));
-        assert!(r.iter().filter(|x| x.kind == Kind::Action).all(|x| !x.on), "actions shut");
+        assert_eq!(
+            (r[1].label.as_str(), r[1].value.as_str()),
+            ("a@b", "드라이브 · 구글 Tasks")
+        );
+        assert!(
+            r.iter().filter(|x| x.kind == Kind::Action).all(|x| !x.on),
+            "actions shut"
+        );
         assert_eq!(r[10].value, "2분 전 동기화함");
         assert_eq!(a.tail("en")[0].label, "Sync now");
         // A stopped sign-in shows on the Drive account while the settings part is on.
-        assert_eq!(a.head("en", 0, &Shown::SignIn, false, false)[1].value, "Sign in again");
+        assert_eq!(
+            a.head("en", 0, &Shown::SignIn, false, false)[1].value,
+            "Sign in again"
+        );
         let mut a = a;
         a.config.settings = false;
-        assert_eq!(a.head("en", 0, &Shown::SignIn, false, false)[1].value, "Drive · Google Tasks");
+        assert_eq!(
+            a.head("en", 0, &Shown::SignIn, false, false)[1].value,
+            "Drive · Google Tasks"
+        );
     }
 
     #[test]
@@ -1086,11 +1524,20 @@ mod tests {
         let id = add(&p, "a@b", true);
         let mut a = Panel::with_fakes(Some(p), fake_in, fake_remove);
         let shown = Shown::SignIn;
-        assert_eq!(a.head("en", 0, &shown, false, false)[1].value, "Sign in again");
-        assert_eq!(a.press(&format!("gacct-again:{id}"), 0, &cx()), Pressed::Started);
+        assert_eq!(
+            a.head("en", 0, &shown, false, false)[1].value,
+            "Sign in again"
+        );
+        assert_eq!(
+            a.press(&format!("gacct-again:{id}"), 0, &cx()),
+            Pressed::Started
+        );
         settle(&mut a);
         assert_eq!(a.sign_ins, 1, "a sign-in that went well is counted");
-        assert_eq!(a.take_news("en"), Some((false, "Signed in again (a@b)".into())));
+        assert_eq!(
+            a.take_news("en"),
+            Some((false, "Signed in again (a@b)".into()))
+        );
     }
 
     #[test]
@@ -1100,8 +1547,21 @@ mod tests {
         let p = scratch("forget");
         let todo = p.state("todo");
         std::fs::create_dir_all(todo.join("sync-base")).unwrap();
-        let mut st = glasslet_todo_sync::State { root: "/r".into(), account: "a@b".into(), last_ok: 5, aside: 3, frozen: vec!["x".into()], ..Default::default() };
-        st.docs.insert("x".into(), DocState { id: "1".into(), ..Default::default() });
+        let mut st = glasslet_todo_sync::State {
+            root: "/r".into(),
+            account: "a@b".into(),
+            last_ok: 5,
+            aside: 3,
+            frozen: vec!["x".into()],
+            ..Default::default()
+        };
+        st.docs.insert(
+            "x".into(),
+            DocState {
+                id: "1".into(),
+                ..Default::default()
+            },
+        );
         st.save(&todo).unwrap();
         std::fs::create_dir_all(p.state("memo")).unwrap();
         std::fs::write(p.state("memo").join("sync-google.json"), "{}").unwrap();
@@ -1115,8 +1575,14 @@ mod tests {
 
     #[test]
     fn a_later_sign_in_keeps_the_scopes_granted_before() {
-        let saved = vec![account::SCOPE_TASKS.to_string(), "https://example/extra".to_string()];
+        let saved = vec![
+            account::SCOPE_TASKS.to_string(),
+            "https://example/extra".to_string(),
+        ];
         let s = account::wanted_scopes(&saved, &[]);
-        assert!(s.iter().any(|x| x == "https://example/extra") && s.iter().any(|x| x == account::SCOPE_TASKS));
+        assert!(
+            s.iter().any(|x| x == "https://example/extra")
+                && s.iter().any(|x| x == account::SCOPE_TASKS)
+        );
     }
 }

@@ -36,7 +36,10 @@ fn table(src: &'static str, first_is_en: bool) -> Table {
     let mut lines = src.lines();
     let header: Vec<&str> = lines.next().unwrap_or("").split('\t').collect();
     // Column of each language in this file.
-    let col: Vec<Option<usize>> = LANGS.iter().map(|(c, _)| header.iter().position(|h| h == c)).collect();
+    let col: Vec<Option<usize>> = LANGS
+        .iter()
+        .map(|(c, _)| header.iter().position(|h| h == c))
+        .collect();
     lines
         .filter_map(|l| {
             let cells: Vec<&str> = l.split('\t').collect();
@@ -86,7 +89,11 @@ pub fn lang() -> &'static str {
 pub fn system_lang() -> &'static str {
     for var in ["LC_ALL", "LC_MESSAGES", "LANG", "LANGUAGE"] {
         if let Ok(v) = std::env::var(var) {
-            let code = v.split(['_', '.', '-', ':']).next().unwrap_or("").to_lowercase();
+            let code = v
+                .split(['_', '.', '-', ':'])
+                .next()
+                .unwrap_or("")
+                .to_lowercase();
             if let Some((c, _)) = LANGS.iter().find(|(c, _)| *c == code) {
                 return c;
             }
@@ -121,7 +128,12 @@ fn windows_lang() -> Option<&'static str> {
 /// Translate interface text (English in, current language out).
 pub fn t(en: &str) -> &str {
     let i = CURRENT.load(Ordering::Relaxed);
-    strings().get(en).and_then(|r| r.get(i)).copied().filter(|s| !s.is_empty()).unwrap_or(en)
+    strings()
+        .get(en)
+        .and_then(|r| r.get(i))
+        .copied()
+        .filter(|s| !s.is_empty())
+        .unwrap_or(en)
 }
 
 /// [`t`] with `{}` filled in order.
@@ -145,7 +157,11 @@ pub fn tf(en: &str, args: &[&str]) -> String {
 /// A unit, category or currency name in the current language, if known.
 pub fn name(key: &str) -> Option<&'static str> {
     let i = CURRENT.load(Ordering::Relaxed);
-    names().get(key).and_then(|r| r.get(i)).copied().filter(|s| !s.is_empty())
+    names()
+        .get(key)
+        .and_then(|r| r.get(i))
+        .copied()
+        .filter(|s| !s.is_empty())
 }
 
 #[cfg(test)]

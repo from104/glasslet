@@ -54,7 +54,10 @@ fn make(o: &Occurrence, r: &Remind, at: i64) -> Item {
         at: crate::time::rfc3339(at, &Zone::Floating),
         title: o.title.clone(),
         note: note(o),
-        open: Some(Open { app: "day".into(), id: o.id() }),
+        open: Some(Open {
+            app: "day".into(),
+            id: o.id(),
+        }),
         actions: vec!["open".into()],
         rrule: None,
         extra: Default::default(),
@@ -74,7 +77,9 @@ fn find(store: &Store, id: &str) -> Option<(Occurrence, Remind, Event)> {
         Some(rid) => expand::find(&ev, rid)?,
         None if !ev.recurring() => {
             let (a, b) = (ev.start.ms(&ev.zone), ev.end.ms(&ev.zone));
-            expand::occurrences(&ev, a - 1, b.max(a) + 1).into_iter().next()?
+            expand::occurrences(&ev, a - 1, b.max(a) + 1)
+                .into_iter()
+                .next()?
         }
         None => return None,
     };
@@ -122,7 +127,11 @@ pub fn upcoming(store: &Store, after: i64, per: usize, max: usize) -> Vec<Item> 
         let (lead, min_lead) = leads(ev);
         let occs = expand::next(ev, after + min_lead - 2 * DAY_MS, 64);
         for r in &ev.reminders {
-            let ahead = occs.iter().filter(|o| o.start_ms + DAY_MS + lead > after).map(|o| (o, r.at(o.start, &ev.zone))).filter(|(_, at)| *at > after);
+            let ahead = occs
+                .iter()
+                .filter(|o| o.start_ms + DAY_MS + lead > after)
+                .map(|o| (o, r.at(o.start, &ev.zone)))
+                .filter(|(_, at)| *at > after);
             for (o, at) in ahead.take(per) {
                 let item = make(o, r, at);
                 if !out.iter().any(|x| x.id == item.id) {
@@ -162,7 +171,12 @@ pub fn items(store: &Store, now: i64, previous: &[Item]) -> Vec<Item> {
         let (lead, min_lead) = leads(ev);
         let occs = expand::next(ev, now + min_lead - 2 * DAY_MS, 64);
         for r in &ev.reminders {
-            if let Some((o, at)) = occs.iter().filter(|o| o.start_ms + DAY_MS + lead > now).map(|o| (o, r.at(o.start, &ev.zone))).find(|(_, at)| *at > now) {
+            if let Some((o, at)) = occs
+                .iter()
+                .filter(|o| o.start_ms + DAY_MS + lead > now)
+                .map(|o| (o, r.at(o.start, &ev.zone)))
+                .find(|(_, at)| *at > now)
+            {
                 let item = make(o, r, at);
                 if !out.iter().any(|x| x.id == item.id) {
                     out.push(item);
@@ -184,7 +198,11 @@ pub(crate) fn sync_locked(store: &Store, now: i64) -> io::Result<bool> {
     if let Ok(rd) = fs::read_dir(dir) {
         for e in rd.flatten() {
             let n = e.file_name().to_string_lossy().to_lowercase();
-            if n.starts_with("day") && n.ends_with(".json") && n != "day.json" && (n.contains("conflict") || n.contains("conflicted")) {
+            if n.starts_with("day")
+                && n.ends_with(".json")
+                && n != "day.json"
+                && (n.contains("conflict") || n.contains("conflicted"))
+            {
                 let _ = fs::remove_file(e.path());
             }
         }
@@ -204,7 +222,8 @@ pub(crate) fn sync_locked(store: &Store, now: i64) -> io::Result<bool> {
 /// Reads Day's data and writes `day.json` (Clock, Day at start, the CLI).
 pub fn sync(roots: &Roots, now: i64) -> io::Result<bool> {
     // Short wait: Clock calls this on its own beat and tries again later.
-    let _l = DirLock::try_acquire_for(&roots.state, std::time::Duration::from_millis(400))?.ok_or_else(|| io::Error::new(io::ErrorKind::TimedOut, "Day's data is busy"))?;
+    let _l = DirLock::try_acquire_for(&roots.state, std::time::Duration::from_millis(400))?
+        .ok_or_else(|| io::Error::new(io::ErrorKind::TimedOut, "Day's data is busy"))?;
     let store = Store::load(roots.clone());
     sync_locked(&store, now)
 }
@@ -221,7 +240,8 @@ mod tests {
         Date::parse(s).unwrap()
     }
     fn tmp() -> PathBuf {
-        let p = std::env::temp_dir().join(format!("glasslet-day-rem-{}", glasslet_shell::id::new()));
+        let p =
+            std::env::temp_dir().join(format!("glasslet-day-rem-{}", glasslet_shell::id::new()));
         fs::create_dir_all(&p).unwrap();
         p
     }
@@ -229,7 +249,13 @@ mod tests {
         to_ms(Wall::new(d(day), h, m), &Zone::Floating)
     }
     fn timed(day: &str, h: u8) -> Event {
-        let mut e = Event::new("", "회의", Moment::At(Wall::new(d(day), h, 0)), Moment::At(Wall::new(d(day), h + 1, 0)), Zone::Floating);
+        let mut e = Event::new(
+            "",
+            "회의",
+            Moment::At(Wall::new(d(day), h, 0)),
+            Moment::At(Wall::new(d(day), h + 1, 0)),
+            Zone::Floating,
+        );
         e.reminders = vec![Remind::Before(10)];
         e
     }
@@ -251,7 +277,10 @@ mod tests {
         assert_eq!(f.len(), 1);
         assert_eq!(f[0].id, format!("{uid}@2026-12-03T15:00#-10m"));
         assert_eq!(f[0].at_ms(), Some(local("2026-12-03", 14, 50)));
-        assert_eq!(f[0].open.as_ref().unwrap().id, format!("{uid}@2026-12-03T15:00"));
+        assert_eq!(
+            f[0].open.as_ref().unwrap().id,
+            format!("{uid}@2026-12-03T15:00")
+        );
         assert!(f[0].rrule.is_none());
         // After it rang (Clock calls sync): the past one stays, the next is added.
         let t1 = local("2026-12-03", 14, 55);
@@ -263,7 +292,16 @@ mod tests {
         // item keeps the same id and time, so Clock's ack still matches.
         let key = reminders::ack_key("day", &f[0].id, &f[0].at);
         s.reload();
-        s.edit(&uid, Scope::All, &Change { location: Some("3층".into()), ..Change::default() }, local("2026-12-03", 15, 30)).unwrap();
+        s.edit(
+            &uid,
+            Scope::All,
+            &Change {
+                location: Some("3층".into()),
+                ..Change::default()
+            },
+            local("2026-12-03", 15, 30),
+        )
+        .unwrap();
         let g = file(&roots);
         assert_eq!(reminders::ack_key("day", &g[0].id, &g[0].at), key);
         // 24 hours later it is gone.
@@ -281,7 +319,8 @@ mod tests {
         let mut ev = timed("2026-12-03", 15);
         ev.rule = Some(glasslet_cal_core::rule::Rule::daily());
         let uid = s.create(&cal, ev, local("2026-12-03", 9, 0)).unwrap();
-        s.create(&cal, timed("2026-12-04", 10), local("2026-12-03", 9, 0)).unwrap();
+        s.create(&cal, timed("2026-12-04", 10), local("2026-12-03", 9, 0))
+            .unwrap();
         let now = local("2026-12-03", 9, 0);
         // Clock's list has one of the daily event; a phone's has the next ones.
         assert_eq!(items(&s, now, &[]).len(), 2);
@@ -297,7 +336,11 @@ mod tests {
         assert_eq!(ids.len(), 5);
         assert_eq!(upcoming(&s, now, 4, 3).len(), 3);
         let later = local("2026-12-03", 14, 50);
-        assert!(upcoming(&s, later, 4, 64).iter().all(|i| i.at_ms().unwrap() > later));
+        assert!(
+            upcoming(&s, later, 4, 64)
+                .iter()
+                .all(|i| i.at_ms().unwrap() > later)
+        );
         let _ = fs::remove_dir_all(base);
     }
 
@@ -307,7 +350,8 @@ mod tests {
         let roots = Roots::under(&base);
         let mut s = Store::load(roots.clone());
         let cal = s.ensure_calendar("c").unwrap();
-        s.create(&cal, timed("2026-12-03", 15), local("2026-12-03", 14, 55)).unwrap();
+        s.create(&cal, timed("2026-12-03", 15), local("2026-12-03", 14, 55))
+            .unwrap();
         assert!(file(&roots).is_empty());
         let _ = fs::remove_dir_all(base);
     }
@@ -318,10 +362,21 @@ mod tests {
         let roots = Roots::under(&base);
         let mut s = Store::load(roots.clone());
         let cal = s.ensure_calendar("c").unwrap();
-        let uid = s.create(&cal, timed("2026-12-03", 15), local("2026-12-03", 9, 0)).unwrap();
+        let uid = s
+            .create(&cal, timed("2026-12-03", 15), local("2026-12-03", 9, 0))
+            .unwrap();
         sync(&roots, local("2026-12-03", 14, 55)).unwrap();
         assert_eq!(file(&roots).len(), 1);
-        s.edit(&uid, Scope::All, &Change { start: Some(Moment::At(Wall::new(d("2026-12-03"), 16, 0))), ..Change::default() }, local("2026-12-03", 14, 56)).unwrap();
+        s.edit(
+            &uid,
+            Scope::All,
+            &Change {
+                start: Some(Moment::At(Wall::new(d("2026-12-03"), 16, 0))),
+                ..Change::default()
+            },
+            local("2026-12-03", 14, 56),
+        )
+        .unwrap();
         let f = file(&roots);
         assert_eq!(f.len(), 1);
         assert_eq!(f[0].at_ms(), Some(local("2026-12-03", 15, 50)));

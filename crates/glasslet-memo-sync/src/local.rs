@@ -47,7 +47,9 @@ pub fn board_folder(path: &str) -> Option<&str> {
 
 pub fn abs(root: &Path, rel: &str) -> PathBuf {
     let mut p = root.to_path_buf();
-    rel.split('/').filter(|s| !s.is_empty()).for_each(|s| p.push(s));
+    rel.split('/')
+        .filter(|s| !s.is_empty())
+        .for_each(|s| p.push(s));
     p
 }
 
@@ -68,7 +70,10 @@ const MAX_DEPTH: usize = 8;
 /// (MEMO-SYNC-DESIGN §13).
 pub fn scan(root: &Path) -> io::Result<Local> {
     if !root.is_dir() {
-        return Err(io::Error::new(io::ErrorKind::NotFound, format!("data folder not found: {}", root.display())));
+        return Err(io::Error::new(
+            io::ErrorKind::NotFound,
+            format!("data folder not found: {}", root.display()),
+        ));
     }
     let mut l = Local::default();
     let mut folders = vec![String::new()];
@@ -78,7 +83,13 @@ pub fn scan(root: &Path) -> io::Result<Local> {
         match std::fs::read(&p) {
             Ok(bytes) => {
                 if let Ok(text) = String::from_utf8(bytes) {
-                    l.boards.insert(b.clone(), LFile { md5: md5_hex(text.as_bytes()), text });
+                    l.boards.insert(
+                        b.clone(),
+                        LFile {
+                            md5: md5_hex(text.as_bytes()),
+                            text,
+                        },
+                    );
                 }
             }
             Err(e) if e.kind() == io::ErrorKind::NotFound => {}
@@ -95,7 +106,13 @@ fn is_md(name: &str) -> bool {
     name.len() > 3 && name.as_bytes()[name.len() - 3..].eq_ignore_ascii_case(b".md")
 }
 
-fn walk(dir: &Path, rel: &str, depth: usize, l: &mut Local, folders: &mut Vec<String>) -> io::Result<()> {
+fn walk(
+    dir: &Path,
+    rel: &str,
+    depth: usize,
+    l: &mut Local,
+    folders: &mut Vec<String>,
+) -> io::Result<()> {
     for e in std::fs::read_dir(dir)? {
         let e = e?;
         let name = e.file_name().to_string_lossy().into_owned();
@@ -133,7 +150,9 @@ fn walk(dir: &Path, rel: &str, depth: usize, l: &mut Local, folders: &mut Vec<St
 
 /// Is `rel` (a memo path) inside something [`scan`] skipped (frozen)?
 pub fn frozen(l: &Local, rel: &str) -> bool {
-    l.skipped.iter().any(|s| rel == s || rel.starts_with(&format!("{s}/")))
+    l.skipped
+        .iter()
+        .any(|s| rel == s || rel.starts_with(&format!("{s}/")))
 }
 
 /// The sync's own folder in the data folder (hidden from memos and boards).
@@ -152,7 +171,10 @@ fn lock(root: &Path) -> io::Result<glasslet_shell::paths::DirLock> {
 
 /// Keep a copy of what the sync replaces: `.glasslet/sync/backup/<date>/<path>`.
 fn backup_file(root: &Path, rel: &str) -> io::Result<()> {
-    let date = glasslet_shell::time::datetime(glasslet_shell::time::now_ms()).chars().take(10).collect::<String>();
+    let date = glasslet_shell::time::datetime(glasslet_shell::time::now_ms())
+        .chars()
+        .take(10)
+        .collect::<String>();
     let b = sync_dir(root).join("backup").join(&date);
     let mut to = abs(&b, rel);
     if to.exists() {
@@ -166,9 +188,14 @@ fn backup_file(root: &Path, rel: &str) -> io::Result<()> {
 
 /// Remove backups older than `days`.
 pub fn prune_backups(root: &Path, days: i64) {
-    let today = glasslet_shell::time::datetime(glasslet_shell::time::now_ms()).chars().take(10).collect::<String>();
+    let today = glasslet_shell::time::datetime(glasslet_shell::time::now_ms())
+        .chars()
+        .take(10)
+        .collect::<String>();
     let broot = sync_dir(root).join("backup");
-    let Ok(rd) = std::fs::read_dir(&broot) else { return };
+    let Ok(rd) = std::fs::read_dir(&broot) else {
+        return;
+    };
     let cut = day_number(&today) - days;
     for e in rd.flatten() {
         let n = e.file_name().to_string_lossy().into_owned();
@@ -183,7 +210,10 @@ pub fn prune_backups(root: &Path, days: i64) {
 /// there). False when it changed meanwhile (nothing written).
 pub fn write_if(root: &Path, rel: &str, expect: Option<&str>, text: &str) -> io::Result<bool> {
     if !is_safe(rel) {
-        return Err(io::Error::new(io::ErrorKind::InvalidInput, format!("unsafe path {rel}")));
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            format!("unsafe path {rel}"),
+        ));
     }
     let _lock = lock(root)?;
     if md5_of(root, rel)?.as_deref() != expect {
@@ -203,7 +233,9 @@ pub fn write_if(root: &Path, rel: &str, expect: Option<&str>, text: &str) -> io:
 /// A free name for a memo in `folder`, starting from `name`.
 pub fn free_path(root: &Path, folder: &str, name: &str) -> String {
     let stem = name.strip_suffix(".md").unwrap_or(name);
-    let file = names::unique_name(names::base_stem(stem), ".md", |n| abs(root, &join(folder, n)).exists());
+    let file = names::unique_name(names::base_stem(stem), ".md", |n| {
+        abs(root, &join(folder, n)).exists()
+    });
     join(folder, &file)
 }
 
@@ -218,7 +250,11 @@ pub fn move_if(root: &Path, from: &str, to: &str, expect: &str) -> io::Result<Op
         return Ok(None);
     }
     let name = to.rsplit('/').next().unwrap_or(to);
-    let dest = if abs(root, to).exists() { free_path(root, parent_of(to), name) } else { to.to_string() };
+    let dest = if abs(root, to).exists() {
+        free_path(root, parent_of(to), name)
+    } else {
+        to.to_string()
+    };
     let p = abs(root, &dest);
     if let Some(d) = p.parent() {
         std::fs::create_dir_all(d)?;
@@ -254,7 +290,10 @@ pub fn conflict_path(path: &str, md5: &str) -> String {
     let folder = parent_of(path);
     let name = path.rsplit('/').next().unwrap_or(path);
     let stem = name.strip_suffix(".md").unwrap_or(name);
-    join(folder, &format!("{stem} (conflict {}).md", &md5[..6.min(md5.len())]))
+    join(
+        folder,
+        &format!("{stem} (conflict {}).md", &md5[..6.min(md5.len())]),
+    )
 }
 
 /// Days since 1970 of "YYYY-MM-DD" (0 when it is not one).
@@ -279,13 +318,17 @@ pub fn remove_empty_dir(root: &Path, rel: &str) -> bool {
     let Ok(_lock) = lock(root) else { return false };
     let p = abs(root, rel);
     // Its own app folder may hold only a board.json and an empty trash.
-    let only_app = std::fs::read_dir(&p).map(|rd| rd.flatten().all(|e| e.file_name() == APP_DIR)).unwrap_or(false);
+    let only_app = std::fs::read_dir(&p)
+        .map(|rd| rd.flatten().all(|e| e.file_name() == APP_DIR))
+        .unwrap_or(false);
     if !only_app {
         return false;
     }
     let app = p.join(APP_DIR);
     if app.exists() {
-        let empty_trash = std::fs::read_dir(app.join("trash")).map(|mut rd| rd.next().is_none()).unwrap_or(true);
+        let empty_trash = std::fs::read_dir(app.join("trash"))
+            .map(|mut rd| rd.next().is_none())
+            .unwrap_or(true);
         if !empty_trash {
             return false;
         }

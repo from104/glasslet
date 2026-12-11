@@ -23,16 +23,34 @@ pub struct Settings {
 
 impl Default for Settings {
     fn default() -> Settings {
-        Settings { lang: String::new(), motion: true, default_list: String::new(), new_bottom: false, no_linger: false, remind: String::new(), extra: Default::default() }
+        Settings {
+            lang: String::new(),
+            motion: true,
+            default_list: String::new(),
+            new_bottom: false,
+            no_linger: false,
+            remind: String::new(),
+            extra: Default::default(),
+        }
     }
 }
 
-const KNOWN: [&str; 7] = ["v", "lang", "motion", "default_list", "new_bottom", "no_linger", "remind"];
+const KNOWN: [&str; 7] = [
+    "v",
+    "lang",
+    "motion",
+    "default_list",
+    "new_bottom",
+    "no_linger",
+    "remind",
+];
 
 impl Settings {
     pub fn parse(text: &str) -> Settings {
         let d = Settings::default();
-        let Ok(Value::Object(o)) = serde_json::from_str::<Value>(text) else { return d };
+        let Ok(Value::Object(o)) = serde_json::from_str::<Value>(text) else {
+            return d;
+        };
         let s = |k: &str| o.get(k).and_then(Value::as_str).unwrap_or("").to_string();
         let b = |k: &str, def: bool| o.get(k).and_then(Value::as_bool).unwrap_or(def);
         let remind = s("remind");
@@ -42,8 +60,16 @@ impl Settings {
             default_list: s("default_list"),
             new_bottom: b("new_bottom", false),
             no_linger: b("no_linger", false),
-            remind: if ["0m", "-10m", "-1h"].contains(&remind.as_str()) { remind } else { String::new() },
-            extra: o.iter().filter(|(k, _)| !KNOWN.contains(&k.as_str())).map(|(k, v)| (k.clone(), v.clone())).collect(),
+            remind: if ["0m", "-10m", "-1h"].contains(&remind.as_str()) {
+                remind
+            } else {
+                String::new()
+            },
+            extra: o
+                .iter()
+                .filter(|(k, _)| !KNOWN.contains(&k.as_str()))
+                .map(|(k, v)| (k.clone(), v.clone()))
+                .collect(),
         }
     }
 
@@ -59,7 +85,9 @@ impl Settings {
     }
 
     pub fn load(dir: &Path) -> Settings {
-        std::fs::read_to_string(dir.join("settings.json")).map(|t| Settings::parse(&t)).unwrap_or_default()
+        std::fs::read_to_string(dir.join("settings.json"))
+            .map(|t| Settings::parse(&t))
+            .unwrap_or_default()
     }
 
     pub fn save(&self, dir: &Path) {
@@ -82,21 +110,42 @@ pub struct WindowState {
 
 impl Default for WindowState {
     fn default() -> WindowState {
-        WindowState { size: None, pos: None, tint: "forest".into(), alpha: 0.88, on_top: false, fullscreen: false }
+        WindowState {
+            size: None,
+            pos: None,
+            tint: "forest".into(),
+            alpha: 0.88,
+            on_top: false,
+            fullscreen: false,
+        }
     }
 }
 
 impl WindowState {
     pub fn parse(text: &str) -> WindowState {
         let d = WindowState::default();
-        let Ok(v) = serde_json::from_str::<Value>(text) else { return d };
+        let Ok(v) = serde_json::from_str::<Value>(text) else {
+            return d;
+        };
         WindowState {
             size: (|| Some((v.get("w")?.as_u64()? as u32, v.get("h")?.as_u64()? as u32)))(),
             pos: (|| Some((v.get("x")?.as_i64()? as i32, v.get("y")?.as_i64()? as i32)))(),
-            tint: v.get("tint").and_then(Value::as_str).and_then(glasslet_shell::tint::canonical).unwrap_or("forest").to_string(),
-            alpha: v.get("alpha").and_then(Value::as_f64).map(|a| (a as f32).clamp(0.5, 1.0)).unwrap_or(d.alpha),
+            tint: v
+                .get("tint")
+                .and_then(Value::as_str)
+                .and_then(glasslet_shell::tint::canonical)
+                .unwrap_or("forest")
+                .to_string(),
+            alpha: v
+                .get("alpha")
+                .and_then(Value::as_f64)
+                .map(|a| (a as f32).clamp(0.5, 1.0))
+                .unwrap_or(d.alpha),
             on_top: v.get("onTop").and_then(Value::as_bool).unwrap_or(false),
-            fullscreen: v.get("fullscreen").and_then(Value::as_bool).unwrap_or(false),
+            fullscreen: v
+                .get("fullscreen")
+                .and_then(Value::as_bool)
+                .unwrap_or(false),
         }
     }
 
@@ -117,7 +166,9 @@ impl WindowState {
     }
 
     pub fn load(state: &Path) -> WindowState {
-        std::fs::read_to_string(state.join("window.json")).map(|t| WindowState::parse(&t)).unwrap_or_default()
+        std::fs::read_to_string(state.join("window.json"))
+            .map(|t| WindowState::parse(&t))
+            .unwrap_or_default()
     }
 
     pub fn save(&self, state: &Path) {
@@ -143,21 +194,60 @@ pub struct ViewState {
 
 impl ViewState {
     pub fn load(state: &Path) -> ViewState {
-        let Ok(t) = std::fs::read_to_string(state.join("view.json")) else { return ViewState::default() };
-        let Ok(v) = serde_json::from_str::<Value>(&t) else { return ViewState::default() };
+        let Ok(t) = std::fs::read_to_string(state.join("view.json")) else {
+            return ViewState::default();
+        };
+        let Ok(v) = serde_json::from_str::<Value>(&t) else {
+            return ViewState::default();
+        };
         ViewState {
-            at: v.get("at").and_then(Value::as_str).unwrap_or("").to_string(),
-            done_open: v.get("done_open").and_then(Value::as_array).map(|a| a.iter().filter_map(Value::as_str).map(str::to_string).collect()).unwrap_or_default(),
-            sort: v.get("sort").and_then(Value::as_object).map(|o| o.iter().filter_map(|(k, x)| Some((k.clone(), x.as_str()?.to_string()))).collect()).unwrap_or_default(),
-            hidden: v.get("hidden").and_then(Value::as_array).map(|a| a.iter().filter_map(Value::as_str).map(str::to_string).collect()).unwrap_or_default(),
-            filter: v.get("filter").and_then(Value::as_str).unwrap_or("").to_string(),
+            at: v
+                .get("at")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_string(),
+            done_open: v
+                .get("done_open")
+                .and_then(Value::as_array)
+                .map(|a| {
+                    a.iter()
+                        .filter_map(Value::as_str)
+                        .map(str::to_string)
+                        .collect()
+                })
+                .unwrap_or_default(),
+            sort: v
+                .get("sort")
+                .and_then(Value::as_object)
+                .map(|o| {
+                    o.iter()
+                        .filter_map(|(k, x)| Some((k.clone(), x.as_str()?.to_string())))
+                        .collect()
+                })
+                .unwrap_or_default(),
+            hidden: v
+                .get("hidden")
+                .and_then(Value::as_array)
+                .map(|a| {
+                    a.iter()
+                        .filter_map(Value::as_str)
+                        .map(str::to_string)
+                        .collect()
+                })
+                .unwrap_or_default(),
+            filter: v
+                .get("filter")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_string(),
         }
     }
 
     pub fn save(&self, state: &Path) {
         let _ = std::fs::create_dir_all(state);
         let v = json!({"v": 1, "at": self.at, "done_open": self.done_open, "sort": self.sort, "hidden": self.hidden, "filter": self.filter});
-        let _ = glasslet_shell::paths::write_atomic(&state.join("view.json"), &(v.to_string() + "\n"));
+        let _ =
+            glasslet_shell::paths::write_atomic(&state.join("view.json"), &(v.to_string() + "\n"));
     }
 }
 
@@ -167,11 +257,22 @@ mod tests {
 
     #[test]
     fn round_trips() {
-        let mut s = Settings { new_bottom: true, remind: "-10m".into(), ..Settings::default() };
+        let mut s = Settings {
+            new_bottom: true,
+            remind: "-10m".into(),
+            ..Settings::default()
+        };
         s.extra.insert("future".into(), json!(1));
         assert_eq!(Settings::parse(&s.to_text()), s);
         assert_eq!(Settings::parse("nope"), Settings::default());
-        let w = WindowState { size: Some((500, 600)), pos: Some((-3, 40)), tint: "ocean".into(), alpha: 0.7, on_top: true, fullscreen: true };
+        let w = WindowState {
+            size: Some((500, 600)),
+            pos: Some((-3, 40)),
+            tint: "ocean".into(),
+            alpha: 0.7,
+            on_top: true,
+            fullscreen: true,
+        };
         assert_eq!(WindowState::parse(&w.to_text()), w);
         assert_eq!(WindowState::parse("{}").tint, "forest");
     }

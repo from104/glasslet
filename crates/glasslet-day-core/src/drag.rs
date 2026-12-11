@@ -73,7 +73,10 @@ impl Grid {
         if y < self.body_top || self.hour_h <= 0.0 {
             return Spot::Band { col };
         }
-        Spot::Time { col, min: self.minute(y) }
+        Spot::Time {
+            col,
+            min: self.minute(y),
+        }
     }
 
     /// The minute at `y` (0..1440; above the hours: the first one there).
@@ -93,7 +96,10 @@ impl Grid {
         let col = self.col(x);
         match from {
             Spot::Band { .. } => Spot::Band { col },
-            Spot::Time { .. } => Spot::Time { col, min: self.minute(y) },
+            Spot::Time { .. } => Spot::Time {
+                col,
+                min: self.minute(y),
+            },
         }
     }
 }
@@ -105,7 +111,11 @@ pub fn covered_days(start: Moment, end: Moment) -> (Date, Date) {
         (Moment::Day(a), Moment::Day(b)) => (a, b.add_days(-1).max(a)),
         (s, Moment::At(e)) => {
             let a = s.date();
-            let last = if e.h == 0 && e.m == 0 && e.s == 0 { e.date.add_days(-1) } else { e.date };
+            let last = if e.h == 0 && e.m == 0 && e.s == 0 {
+                e.date.add_days(-1)
+            } else {
+                e.date
+            };
             (a, last.max(a))
         }
         (s, e) => (s.date(), e.date().max(s.date())),
@@ -125,7 +135,9 @@ pub fn band_cols(first: Date, last: Date, from: Date, n: i64) -> Option<(i64, i6
 /// the drag's change (days, or seconds) is applied, never the local wall.
 pub fn retime(stored: Moment, shown: Moment, to: Moment) -> Moment {
     match (stored, shown, to) {
-        (Moment::At(w), Moment::At(a), Moment::At(b)) => Moment::At(w.add_secs(b.secs() - a.secs())),
+        (Moment::At(w), Moment::At(a), Moment::At(b)) => {
+            Moment::At(w.add_secs(b.secs() - a.secs()))
+        }
         (m, a, b) => {
             let days = b.date().days() - a.date().days();
             match m {
@@ -209,13 +221,21 @@ pub fn moved_days(start: Moment, end: Moment, days: i64) -> Option<(Moment, Mome
 /// new end, snapped to 15 and at least 15 minutes after the start. All-day
 /// ones keep their end (their length is `[` `]` or the band's drag).
 pub fn resized(start: Moment, end: Moment, from: Spot, to: Spot) -> Option<Moment> {
-    let (Moment::At(s), Moment::At(e)) = (start, end) else { return None };
-    let (Spot::Time { col: c0, min: m0 }, Spot::Time { col: c1, min: m1 }) = (from, to) else { return None };
+    let (Moment::At(s), Moment::At(e)) = (start, end) else {
+        return None;
+    };
+    let (Spot::Time { col: c0, min: m0 }, Spot::Time { col: c1, min: m1 }) = (from, to) else {
+        return None;
+    };
     let raw = (c1 - c0) * DAY + (m1 - m0);
     let at = mins_of(e);
     let mins = snap_near(at + raw, SNAP) - at;
     let n = e.add_secs(mins * 60);
-    let n = if n.secs() - s.secs() < SNAP * 60 { s.add_secs(SNAP * 60) } else { n };
+    let n = if n.secs() - s.secs() < SNAP * 60 {
+        s.add_secs(SNAP * 60)
+    } else {
+        n
+    };
     (n != e).then_some(Moment::At(n))
 }
 
@@ -229,7 +249,13 @@ mod tests {
     fn at(n: u8, h: u8, m: u8) -> Moment {
         Moment::At(Wall::new(d(n), h, m))
     }
-    const G: Grid = Grid { cols: 7, col_w: 100.0, hour_h: 48.0, body_top: 80.0, scroll: 0.0 };
+    const G: Grid = Grid {
+        cols: 7,
+        col_w: 100.0,
+        hour_h: 48.0,
+        body_top: 80.0,
+        scroll: 0.0,
+    };
 
     #[test]
     fn shaky_press_is_a_click() {
@@ -249,12 +275,21 @@ mod tests {
     #[test]
     fn spot_under_the_pointer() {
         assert_eq!(G.spot(150.0, 20.0), Spot::Band { col: 1 });
-        assert_eq!(G.spot(250.0, 80.0 + 48.0 * 10.0 + 12.0), Spot::Time { col: 2, min: 615 });
+        assert_eq!(
+            G.spot(250.0, 80.0 + 48.0 * 10.0 + 12.0),
+            Spot::Time { col: 2, min: 615 }
+        );
         // Scrolled 7 hours down.
-        let g = Grid { scroll: 48.0 * 7.0, ..G };
+        let g = Grid {
+            scroll: 48.0 * 7.0,
+            ..G
+        };
         assert_eq!(g.spot(0.0, 80.0), Spot::Time { col: 0, min: 420 });
         // Past the edges: clamped.
-        assert_eq!(G.spot(-30.0, 80.0 + 48.0 * 30.0), Spot::Time { col: 0, min: 1439 });
+        assert_eq!(
+            G.spot(-30.0, 80.0 + 48.0 * 30.0),
+            Spot::Time { col: 0, min: 1439 }
+        );
         assert_eq!(G.spot(9999.0, 80.0), Spot::Time { col: 6, min: 0 });
     }
 
@@ -269,7 +304,11 @@ mod tests {
 
     #[test]
     fn create_range_both_ways_and_clamped() {
-        assert_eq!(create_range(607, 680), (600, 690), "10:07 → 11:20 makes 10:00–11:30");
+        assert_eq!(
+            create_range(607, 680),
+            (600, 690),
+            "10:07 → 11:20 makes 10:00–11:30"
+        );
         assert_eq!(create_range(680, 607), (600, 690), "upward too");
         assert_eq!(create_range(600, 600), (600, 615), "at least 15 minutes");
         assert_eq!(create_range(1430, 1500), (1425, 1440), "ends at midnight");
@@ -283,25 +322,56 @@ mod tests {
     fn a_drag_stays_where_it_began() {
         // From the hours up into the band: their top, not the band (agy #2).
         let from = Spot::Time { col: 1, min: 480 };
-        assert_eq!(G.spot_like(from, 150.0, 10.0), Spot::Time { col: 1, min: 0 });
-        let g = Grid { scroll: 48.0 * 7.0, ..G };
-        assert_eq!(g.spot_like(from, 150.0, 10.0), Spot::Time { col: 1, min: 7 * 60 - 88 });
-        assert_eq!(G.spot_like(from, 250.0, 80.0 + 48.0 * 10.0), Spot::Time { col: 2, min: 600 });
+        assert_eq!(
+            G.spot_like(from, 150.0, 10.0),
+            Spot::Time { col: 1, min: 0 }
+        );
+        let g = Grid {
+            scroll: 48.0 * 7.0,
+            ..G
+        };
+        assert_eq!(
+            g.spot_like(from, 150.0, 10.0),
+            Spot::Time {
+                col: 1,
+                min: 7 * 60 - 88
+            }
+        );
+        assert_eq!(
+            G.spot_like(from, 250.0, 80.0 + 48.0 * 10.0),
+            Spot::Time { col: 2, min: 600 }
+        );
         // From the band down into the hours: still the band.
-        assert_eq!(G.spot_like(Spot::Band { col: 0 }, 350.0, 500.0), Spot::Band { col: 3 });
+        assert_eq!(
+            G.spot_like(Spot::Band { col: 0 }, 350.0, 500.0),
+            Spot::Band { col: 3 }
+        );
         // So a create still has a range and a resize still a length.
         let to = G.spot_like(from, 150.0, 10.0);
         let Spot::Time { min, .. } = to else { panic!() };
         assert_eq!(create_range(480, min), (0, 495));
-        assert_eq!(resized(at(10, 8, 0), at(10, 9, 0), from, to), Some(at(10, 8, 15)));
-        assert_eq!(moved(at(10, 8, 0), at(10, 9, 0), from, to), Some((at(10, 0, 0), at(10, 1, 0))));
+        assert_eq!(
+            resized(at(10, 8, 0), at(10, 9, 0), from, to),
+            Some(at(10, 8, 15))
+        );
+        assert_eq!(
+            moved(at(10, 8, 0), at(10, 9, 0), from, to),
+            Some((at(10, 0, 0), at(10, 1, 0)))
+        );
     }
 
     #[test]
     fn band_bars_are_cut_at_the_band() {
-        assert_eq!(covered_days(Moment::Day(d(10)), Moment::Day(d(15))), (d(10), d(14)));
+        assert_eq!(
+            covered_days(Moment::Day(d(10)), Moment::Day(d(15))),
+            (d(10), d(14))
+        );
         assert_eq!(covered_days(at(10, 22, 0), at(11, 2, 0)), (d(10), d(11)));
-        assert_eq!(covered_days(at(10, 22, 0), at(11, 0, 0)), (d(10), d(10)), "midnight is not the next day");
+        assert_eq!(
+            covered_days(at(10, 22, 0), at(11, 0, 0)),
+            (d(10), d(10)),
+            "midnight is not the next day"
+        );
         // A week from the 13th: a 5-day bar from the 11th starts at 0, 3 long.
         assert_eq!(band_cols(d(11), d(15), d(13), 7), Some((0, 3)));
         // One past Saturday is cut at the last column.
@@ -316,7 +386,10 @@ mod tests {
         assert_eq!(retime(stored, at(10, 15, 0), at(10, 13, 0)), at(9, 23, 0));
         assert_eq!(retime(stored, at(10, 15, 0), at(11, 15, 30)), at(11, 1, 30));
         // All-day: days.
-        assert_eq!(retime(Moment::Day(d(10)), Moment::Day(d(10)), Moment::Day(d(12))), Moment::Day(d(12)));
+        assert_eq!(
+            retime(Moment::Day(d(10)), Moment::Day(d(10)), Moment::Day(d(12))),
+            Moment::Day(d(12))
+        );
         // A timed one in the band: days, time kept.
         assert_eq!(retime(stored, at(10, 15, 0), at(12, 15, 0)), at(12, 1, 0));
     }
@@ -325,7 +398,11 @@ mod tests {
     fn day_ranges_and_month_cells() {
         assert_eq!(day_range(5, 2), (2, 5));
         assert_eq!(month_cell(250.0, 130.0, 100.0, 60.0), 2 * 7 + 2);
-        assert_eq!(month_cell(-5.0, 9999.0, 100.0, 60.0), 35, "clamped to the last row");
+        assert_eq!(
+            month_cell(-5.0, 9999.0, 100.0, 60.0),
+            35,
+            "clamped to the last row"
+        );
         assert_eq!(month_cell(800.0, 0.0, 100.0, 60.0), 6);
     }
 
@@ -333,47 +410,136 @@ mod tests {
     fn move_timed_snaps_start_and_keeps_length() {
         let (s, e) = (at(10, 10, 0), at(10, 11, 0));
         // 37 minutes down → 10:30 (nearest 15), a day right.
-        let r = moved(s, e, Spot::Time { col: 2, min: 620 }, Spot::Time { col: 3, min: 657 });
+        let r = moved(
+            s,
+            e,
+            Spot::Time { col: 2, min: 620 },
+            Spot::Time { col: 3, min: 657 },
+        );
         assert_eq!(r, Some((at(11, 10, 30), at(11, 11, 30))));
         // Up to the column's top: 00:00, not the day before.
-        let r = moved(s, e, Spot::Time { col: 2, min: 620 }, Spot::Time { col: 2, min: 0 });
+        let r = moved(
+            s,
+            e,
+            Spot::Time { col: 2, min: 620 },
+            Spot::Time { col: 2, min: 0 },
+        );
         assert_eq!(r, Some((at(10, 0, 0), at(10, 1, 0))));
         // An odd start snaps to the grid.
-        let r = moved(at(10, 10, 7), at(10, 10, 52), Spot::Time { col: 0, min: 610 }, Spot::Time { col: 0, min: 640 });
+        let r = moved(
+            at(10, 10, 7),
+            at(10, 10, 52),
+            Spot::Time { col: 0, min: 610 },
+            Spot::Time { col: 0, min: 640 },
+        );
         assert_eq!(r, Some((at(10, 10, 30), at(10, 11, 15))));
         // A few minutes: no change.
-        assert_eq!(moved(s, e, Spot::Time { col: 2, min: 620 }, Spot::Time { col: 2, min: 625 }), None);
+        assert_eq!(
+            moved(
+                s,
+                e,
+                Spot::Time { col: 2, min: 620 },
+                Spot::Time { col: 2, min: 625 }
+            ),
+            None
+        );
     }
 
     #[test]
     fn move_from_a_continuation_uses_the_pointer_delta() {
         // 22:00 → 02:00 next day, grabbed on its second day at 01:00.
         let (s, e) = (at(10, 22, 0), at(11, 2, 0));
-        let r = moved(s, e, Spot::Time { col: 1, min: 60 }, Spot::Time { col: 1, min: 120 });
-        assert_eq!(r, Some((at(10, 23, 0), at(11, 3, 0))), "an hour later, not moved to the grabbed day's 01:00");
+        let r = moved(
+            s,
+            e,
+            Spot::Time { col: 1, min: 60 },
+            Spot::Time { col: 1, min: 120 },
+        );
+        assert_eq!(
+            r,
+            Some((at(10, 23, 0), at(11, 3, 0))),
+            "an hour later, not moved to the grabbed day's 01:00"
+        );
     }
 
     #[test]
     fn move_all_day_and_band() {
         let (s, e) = (Moment::Day(d(10)), Moment::Day(d(12)));
-        assert_eq!(moved(s, e, Spot::Band { col: 1 }, Spot::Band { col: 4 }), Some((Moment::Day(d(13)), Moment::Day(d(15)))));
-        assert_eq!(moved(s, e, Spot::Band { col: 4 }, Spot::Band { col: 4 }), None);
+        assert_eq!(
+            moved(s, e, Spot::Band { col: 1 }, Spot::Band { col: 4 }),
+            Some((Moment::Day(d(13)), Moment::Day(d(15))))
+        );
+        assert_eq!(
+            moved(s, e, Spot::Band { col: 4 }, Spot::Band { col: 4 }),
+            None
+        );
         // A timed one dragged into the band: days only, time kept.
-        assert_eq!(moved(at(10, 9, 0), at(10, 10, 0), Spot::Time { col: 0, min: 540 }, Spot::Band { col: 2 }), Some((at(12, 9, 0), at(12, 10, 0))));
-        assert_eq!(moved_days(s, e, -3), Some((Moment::Day(d(7)), Moment::Day(d(9)))));
+        assert_eq!(
+            moved(
+                at(10, 9, 0),
+                at(10, 10, 0),
+                Spot::Time { col: 0, min: 540 },
+                Spot::Band { col: 2 }
+            ),
+            Some((at(12, 9, 0), at(12, 10, 0)))
+        );
+        assert_eq!(
+            moved_days(s, e, -3),
+            Some((Moment::Day(d(7)), Moment::Day(d(9))))
+        );
         assert_eq!(moved_days(s, e, 0), None);
     }
 
     #[test]
     fn resize_bottom_edge() {
         let (s, e) = (at(10, 10, 0), at(10, 11, 0));
-        assert_eq!(resized(s, e, Spot::Time { col: 0, min: 660 }, Spot::Time { col: 0, min: 708 }), Some(at(10, 11, 45)));
+        assert_eq!(
+            resized(
+                s,
+                e,
+                Spot::Time { col: 0, min: 660 },
+                Spot::Time { col: 0, min: 708 }
+            ),
+            Some(at(10, 11, 45))
+        );
         // Up past the start: 15 minutes long.
-        assert_eq!(resized(s, e, Spot::Time { col: 0, min: 660 }, Spot::Time { col: 0, min: 300 }), Some(at(10, 10, 15)));
+        assert_eq!(
+            resized(
+                s,
+                e,
+                Spot::Time { col: 0, min: 660 },
+                Spot::Time { col: 0, min: 300 }
+            ),
+            Some(at(10, 10, 15))
+        );
         // Into the next column: past midnight.
-        assert_eq!(resized(s, e, Spot::Time { col: 0, min: 660 }, Spot::Time { col: 1, min: 60 }), Some(at(11, 1, 0)));
+        assert_eq!(
+            resized(
+                s,
+                e,
+                Spot::Time { col: 0, min: 660 },
+                Spot::Time { col: 1, min: 60 }
+            ),
+            Some(at(11, 1, 0))
+        );
         // All-day: not by the edge.
-        assert_eq!(resized(Moment::Day(d(1)), Moment::Day(d(2)), Spot::Band { col: 0 }, Spot::Band { col: 1 }), None);
-        assert_eq!(resized(s, e, Spot::Time { col: 0, min: 660 }, Spot::Time { col: 0, min: 662 }), None);
+        assert_eq!(
+            resized(
+                Moment::Day(d(1)),
+                Moment::Day(d(2)),
+                Spot::Band { col: 0 },
+                Spot::Band { col: 1 }
+            ),
+            None
+        );
+        assert_eq!(
+            resized(
+                s,
+                e,
+                Spot::Time { col: 0, min: 660 },
+                Spot::Time { col: 0, min: 662 }
+            ),
+            None
+        );
     }
 }

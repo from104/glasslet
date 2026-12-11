@@ -43,7 +43,8 @@ impl Occurrence {
             _ => {
                 let a = crate::time::from_ms(self.start_ms, &Zone::Floating).date;
                 // An end at midnight does not cover that day.
-                let b = crate::time::from_ms((self.end_ms - 1).max(self.start_ms), &Zone::Floating).date;
+                let b = crate::time::from_ms((self.end_ms - 1).max(self.start_ms), &Zone::Floating)
+                    .date;
                 (a, b.max(a))
             }
         }
@@ -64,7 +65,15 @@ fn end_of(ev: &Event, start: Moment) -> Moment {
     }
 }
 
-fn occ(ev: &Event, rid: Option<String>, start: Moment, end: Moment, title: &str, location: &str, changed: bool) -> Occurrence {
+fn occ(
+    ev: &Event,
+    rid: Option<String>,
+    start: Moment,
+    end: Moment,
+    title: &str,
+    location: &str,
+    changed: bool,
+) -> Occurrence {
     Occurrence {
         uid: ev.uid.clone(),
         rid,
@@ -103,21 +112,38 @@ fn base_dates(ev: &Event, from: Date, until: Date) -> Vec<Date> {
         } else {
             r
         };
-        if r.count == Some(0) { Vec::new() } else { r.dates(start, from).take_while(|d| *d <= until).take(5000).collect() }
+        if r.count == Some(0) {
+            Vec::new()
+        } else {
+            r.dates(start, from)
+                .take_while(|d| *d <= until)
+                .take(5000)
+                .collect()
+        }
     } else if start >= from && start <= until {
         vec![start]
     } else {
         Vec::new()
     };
     // A read-only series shows its first occurrence (DAY-DESIGN §16).
-    if ev.rule.is_none() && ev.rule_raw.is_some() && out.is_empty() && start >= from && start <= until {
+    if ev.rule.is_none()
+        && ev.rule_raw.is_some()
+        && out.is_empty()
+        && start >= from
+        && start <= until
+    {
         out.push(start);
     }
     if ev.rule.is_some() && start >= from && start <= until && !out.contains(&start) {
         out.push(start);
     }
     if ev.lunar.is_none() {
-        out.extend(ev.rdates.iter().map(Moment::date).filter(|d| *d >= from && *d <= until));
+        out.extend(
+            ev.rdates
+                .iter()
+                .map(Moment::date)
+                .filter(|d| *d >= from && *d <= until),
+        );
     }
     out.sort();
     out.dedup();
@@ -130,7 +156,9 @@ pub fn occurrences(ev: &Event, from_ms: i64, to_ms: i64) -> Vec<Occurrence> {
         return Vec::new();
     }
     let len_days = ev.length_secs() / 86_400 + 2;
-    let from = crate::time::from_ms(from_ms, &ev.zone).date.add_days(-len_days);
+    let from = crate::time::from_ms(from_ms, &ev.zone)
+        .date
+        .add_days(-len_days);
     let until = crate::time::from_ms(to_ms, &ev.zone).date.add_days(1);
     let mut out = Vec::new();
     let recurring = ev.recurring();
@@ -140,8 +168,18 @@ pub fn occurrences(ev: &Event, from_ms: i64, to_ms: i64) -> Vec<Occurrence> {
         if ev.exdates.contains(&start) || ev.overrides.iter().any(|o| o.rid == start) {
             continue;
         }
-        let o = occ(ev, recurring.then_some(rid), start, end_of(ev, start), &ev.title, &ev.location, false);
-        if o.end_ms > from_ms && o.start_ms < to_ms || (o.start_ms == o.end_ms && o.start_ms >= from_ms && o.start_ms < to_ms) {
+        let o = occ(
+            ev,
+            recurring.then_some(rid),
+            start,
+            end_of(ev, start),
+            &ev.title,
+            &ev.location,
+            false,
+        );
+        if o.end_ms > from_ms && o.start_ms < to_ms
+            || (o.start_ms == o.end_ms && o.start_ms >= from_ms && o.start_ms < to_ms)
+        {
             out.push(o);
         }
     }
@@ -149,12 +187,26 @@ pub fn occurrences(ev: &Event, from_ms: i64, to_ms: i64) -> Vec<Occurrence> {
         if x.cancelled || ev.exdates.contains(&x.rid) {
             continue;
         }
-        let o = occ(ev, Some(x.rid.rid()), x.start, x.end, &x.title, &x.location, true);
-        if o.end_ms > from_ms && o.start_ms < to_ms || (o.start_ms == o.end_ms && o.start_ms >= from_ms && o.start_ms < to_ms) {
+        let o = occ(
+            ev,
+            Some(x.rid.rid()),
+            x.start,
+            x.end,
+            &x.title,
+            &x.location,
+            true,
+        );
+        if o.end_ms > from_ms && o.start_ms < to_ms
+            || (o.start_ms == o.end_ms && o.start_ms >= from_ms && o.start_ms < to_ms)
+        {
             out.push(o);
         }
     }
-    out.sort_by(|a, b| a.start_ms.cmp(&b.start_ms).then_with(|| a.title.cmp(&b.title)));
+    out.sort_by(|a, b| {
+        a.start_ms
+            .cmp(&b.start_ms)
+            .then_with(|| a.title.cmp(&b.title))
+    });
     out
 }
 
@@ -168,11 +220,27 @@ pub fn find(ev: &Event, rid: &str) -> Option<Occurrence> {
         if x.cancelled {
             return None;
         }
-        return Some(occ(ev, Some(x.rid.rid()), x.start, x.end, &x.title, &x.location, true));
+        return Some(occ(
+            ev,
+            Some(x.rid.rid()),
+            x.start,
+            x.end,
+            &x.title,
+            &x.location,
+            true,
+        ));
     }
     let d = m.date();
     if base_dates(ev, d, d).contains(&d) && at_date(ev.start, d) == m {
-        return Some(occ(ev, Some(rid.to_string()), m, end_of(ev, m), &ev.title, &ev.location, false));
+        return Some(occ(
+            ev,
+            Some(rid.to_string()),
+            m,
+            end_of(ev, m),
+            &ev.title,
+            &ev.location,
+            false,
+        ));
     }
     None
 }
@@ -196,8 +264,19 @@ pub fn next(ev: &Event, after_ms: i64, count: usize) -> Vec<Occurrence> {
             break;
         }
         // A series that has ended (UNTIL) or the lunar table's end: stop.
-        let last = ev.rule.as_ref().and_then(|r| r.until).or(ev.lunar.as_ref().map(|_| Date { y: crate::event::LUNAR_LAST_YEAR, m: 12, d: 31 }));
-        if last.is_some_and(|u| crate::time::day_ms(u.add_days(1)) < to) && ev.overrides.iter().all(|o| o.start.ms(&ev.zone) < to) && ev.rdates.iter().all(|r| r.ms(&ev.zone) < to) {
+        let last = ev
+            .rule
+            .as_ref()
+            .and_then(|r| r.until)
+            .or(ev.lunar.as_ref().map(|_| Date {
+                y: crate::event::LUNAR_LAST_YEAR,
+                m: 12,
+                d: 31,
+            }));
+        if last.is_some_and(|u| crate::time::day_ms(u.add_days(1)) < to)
+            && ev.overrides.iter().all(|o| o.start.ms(&ev.zone) < to)
+            && ev.rdates.iter().all(|r| r.ms(&ev.zone) < to)
+        {
             break;
         }
         from = to;
@@ -230,7 +309,13 @@ mod tests {
         let ids: Vec<String> = all.iter().map(|o| o.id()).collect();
         assert_eq!(
             ids,
-            vec!["s@2026-12-03T15:00", "s@2026-12-10T15:00", "s@2026-12-17T15:00", "s@2026-12-31T15:00", "s@2027-01-07T15:00"]
+            vec![
+                "s@2026-12-03T15:00",
+                "s@2026-12-10T15:00",
+                "s@2026-12-17T15:00",
+                "s@2026-12-31T15:00",
+                "s@2027-01-07T15:00"
+            ]
         );
         let moved = &all[2];
         assert!(moved.changed);
@@ -248,21 +333,48 @@ mod tests {
     #[test]
     fn count_includes_a_start_the_rule_would_not_pick() {
         // 2026-12-03 is a Thursday; BYDAY=MO;COUNT=2 → 12-03 and 12-07 only.
-        let mut ev = Event::new("c", "x", Moment::Day(d("2026-12-03")), Moment::Day(d("2026-12-04")), Zone::Floating);
+        let mut ev = Event::new(
+            "c",
+            "x",
+            Moment::Day(d("2026-12-03")),
+            Moment::Day(d("2026-12-04")),
+            Zone::Floating,
+        );
         let mut r = glasslet_cal_core::rule::Rule::weekly(&[0]);
         r.count = Some(2);
         ev.rule = Some(r);
-        let all = occurrences(&ev, crate::time::day_ms(d("2026-12-01")), crate::time::day_ms(d("2027-01-01")));
+        let all = occurrences(
+            &ev,
+            crate::time::day_ms(d("2026-12-01")),
+            crate::time::day_ms(d("2027-01-01")),
+        );
         assert_eq!(all.len(), 2);
     }
 
     #[test]
     fn all_day_multi_day_and_next() {
-        let ev = Event::new("a", "Trip", Moment::Day(d("2026-12-24")), Moment::Day(d("2026-12-27")), Zone::Floating);
-        let o = occurrences(&ev, crate::time::day_ms(d("2026-12-26")), crate::time::day_ms(d("2026-12-27")));
+        let ev = Event::new(
+            "a",
+            "Trip",
+            Moment::Day(d("2026-12-24")),
+            Moment::Day(d("2026-12-27")),
+            Zone::Floating,
+        );
+        let o = occurrences(
+            &ev,
+            crate::time::day_ms(d("2026-12-26")),
+            crate::time::day_ms(d("2026-12-27")),
+        );
         assert_eq!(o.len(), 1);
         assert_eq!(o[0].days(), (d("2026-12-24"), d("2026-12-26")));
-        assert!(occurrences(&ev, crate::time::day_ms(d("2026-12-27")), crate::time::day_ms(d("2026-12-28"))).is_empty());
+        assert!(
+            occurrences(
+                &ev,
+                crate::time::day_ms(d("2026-12-27")),
+                crate::time::day_ms(d("2026-12-28"))
+            )
+            .is_empty()
+        );
         let n = next(&ev, 0, 3);
         assert_eq!(n.len(), 1);
     }
@@ -270,21 +382,50 @@ mod tests {
     #[test]
     fn dst_keeps_wall_time() {
         let ny = Zone::Named("America/New_York".into());
-        let mut ev = Event::new("n", "NY", Moment::At(Wall::new(d("2026-03-01"), 9, 0)), Moment::At(Wall::new(d("2026-03-01"), 10, 0)), ny.clone());
+        let mut ev = Event::new(
+            "n",
+            "NY",
+            Moment::At(Wall::new(d("2026-03-01"), 9, 0)),
+            Moment::At(Wall::new(d("2026-03-01"), 10, 0)),
+            ny.clone(),
+        );
         ev.rule = Some(glasslet_cal_core::rule::Rule::daily());
-        let o = occurrences(&ev, to_ms(Wall::new(d("2026-03-07"), 0, 0), &ny), to_ms(Wall::new(d("2026-03-10"), 0, 0), &ny));
+        let o = occurrences(
+            &ev,
+            to_ms(Wall::new(d("2026-03-07"), 0, 0), &ny),
+            to_ms(Wall::new(d("2026-03-10"), 0, 0), &ny),
+        );
         assert_eq!(o.len(), 3);
         for x in &o {
             assert_eq!(crate::time::from_ms(x.start_ms, &ny).h, 9);
         }
-        let _ = Override { rid: ev.start, start: ev.start, end: ev.end, title: String::new(), location: String::new(), note: String::new(), cancelled: false, extra: vec![] };
+        let _ = Override {
+            rid: ev.start,
+            start: ev.start,
+            end: ev.end,
+            title: String::new(),
+            location: String::new(),
+            note: String::new(),
+            cancelled: false,
+            extra: vec![],
+        };
     }
 
     #[test]
     fn lunar_birthday_next_years() {
-        let mut ev = Event::new("l", "생신", Moment::Day(d("2026-05-01")), Moment::Day(d("2026-05-02")), Zone::Floating);
+        let mut ev = Event::new(
+            "l",
+            "생신",
+            Moment::Day(d("2026-05-01")),
+            Moment::Day(d("2026-05-02")),
+            Zone::Floating,
+        );
         // Lunar 3-15 in 2026 is 2026-05-01.
-        ev.lunar = Some(glasslet_cal_core::rule::LunarRule { month: Some(3), day: 15, leap: glasslet_cal_core::rule::LeapMode::Normal });
+        ev.lunar = Some(glasslet_cal_core::rule::LunarRule {
+            month: Some(3),
+            day: 15,
+            leap: glasslet_cal_core::rule::LeapMode::Normal,
+        });
         let n = next(&ev, crate::time::day_ms(d("2026-06-01")), 2);
         assert_eq!(n.len(), 2);
         for o in &n {

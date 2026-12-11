@@ -47,14 +47,20 @@ struct Sink {
 
 impl Sink {
     fn open(&self) -> Option<(File, u64)> {
-        let f = OpenOptions::new().create(true).append(true).open(&self.path).ok()?;
+        let f = OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(&self.path)
+            .ok()?;
         let len = f.metadata().map(|m| m.len()).unwrap_or(0);
         Some((f, len))
     }
 
     fn write(&self, line: &str, sync: bool) {
         let mut g = self.file.lock().unwrap_or_else(|e| e.into_inner());
-        if g.as_ref().is_some_and(|(_, len)| *len > 0 && len + line.len() as u64 > CAP) {
+        if g.as_ref()
+            .is_some_and(|(_, len)| *len > 0 && len + line.len() as u64 > CAP)
+        {
             // Closed first: Windows renames no open file.
             *g = None;
             let _ = std::fs::rename(&self.path, self.path.with_extension("log.1"));
@@ -83,7 +89,13 @@ impl log::Log for Sink {
             return;
         }
         let msg = mask(&r.args().to_string());
-        let line = format!("{} {:<5} {}: {}\n", stamp(), r.level(), r.target(), msg.replace('\n', "\n    "));
+        let line = format!(
+            "{} {:<5} {}: {}\n",
+            stamp(),
+            r.level(),
+            r.target(),
+            msg.replace('\n', "\n    ")
+        );
         if self.stderr {
             eprint!("{line}");
         }
@@ -120,14 +132,23 @@ pub fn init_with(app: &str, forward: Option<Box<dyn log::Log>>) -> bool {
         v if v.split(',').any(|p| p == "debug") => log::LevelFilter::Debug,
         _ => log::LevelFilter::Info,
     };
-    let sink = Sink { path, file: Mutex::new(None), level, stderr: cfg!(debug_assertions) && app != "cli", forward };
+    let sink = Sink {
+        path,
+        file: Mutex::new(None),
+        level,
+        stderr: cfg!(debug_assertions) && app != "cli",
+        forward,
+    };
     if log::set_boxed_logger(Box::new(sink)).is_err() {
         return false;
     }
     log::set_max_level(level);
     let prev = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {
-        let thread = std::thread::current().name().unwrap_or("unnamed").to_string();
+        let thread = std::thread::current()
+            .name()
+            .unwrap_or("unnamed")
+            .to_string();
         log::error!(target: PANIC, "thread {thread}: {info}");
         prev(info);
     }));
@@ -142,10 +163,14 @@ pub fn crashed_last_time() -> bool {
 
 /// The last `n` error lines of `app`'s log (both files), oldest first.
 pub fn recent_errors(app: &str, n: usize) -> Vec<String> {
-    let Some(p) = path(app) else { return Vec::new() };
+    let Some(p) = path(app) else {
+        return Vec::new();
+    };
     let mut out: Vec<String> = Vec::new();
     for f in [p.with_extension("log.1"), p] {
-        let Ok(text) = std::fs::read_to_string(&f) else { continue };
+        let Ok(text) = std::fs::read_to_string(&f) else {
+            continue;
+        };
         let mut cur: Option<String> = None;
         for l in text.lines() {
             if let Some(rest) = l.strip_prefix("    ") {
@@ -168,7 +193,9 @@ pub fn recent_errors(app: &str, n: usize) -> Vec<String> {
 
 /// Whether the file's last start line is followed by a panic line.
 fn ended_in_panic(path: &std::path::Path) -> bool {
-    let Ok(mut f) = File::open(path) else { return false };
+    let Ok(mut f) = File::open(path) else {
+        return false;
+    };
     let len = f.metadata().map(|m| m.len()).unwrap_or(0);
     let _ = f.seek(SeekFrom::Start(len.saturating_sub(64 * 1024)));
     let mut buf = Vec::new();
@@ -176,7 +203,11 @@ fn ended_in_panic(path: &std::path::Path) -> bool {
         return false;
     }
     let text = String::from_utf8_lossy(&buf);
-    let target = |l: &str| l.split_whitespace().nth(3).map(|t| t.trim_end_matches(':').to_string());
+    let target = |l: &str| {
+        l.split_whitespace()
+            .nth(3)
+            .map(|t| t.trim_end_matches(':').to_string())
+    };
     let mut panicked = false;
     for l in text.lines() {
         match target(l).as_deref() {
@@ -193,12 +224,25 @@ fn stamp() -> String {
     let ms = crate::time::now_ms();
     let off = crate::time::local_offset_secs(ms.div_euclid(1000));
     let sign = if off < 0 { '-' } else { '+' };
-    format!("{}{sign}{:02}:{:02}", crate::time::datetime(ms), off.abs() / 3600, off.abs() / 60 % 60)
+    format!(
+        "{}{sign}{:02}:{:02}",
+        crate::time::datetime(ms),
+        off.abs() / 3600,
+        off.abs() / 60 % 60
+    )
 }
 
 /// Keys whose values never reach the file.
-const SECRET_KEYS: [&str; 8] =
-    ["code", "refresh_token", "access_token", "id_token", "client_secret", "code_verifier", "token", "password"];
+const SECRET_KEYS: [&str; 8] = [
+    "code",
+    "refresh_token",
+    "access_token",
+    "id_token",
+    "client_secret",
+    "code_verifier",
+    "token",
+    "password",
+];
 
 /// Masks what must not be written: URL queries, bearer tokens, Google token
 /// shapes (`ya29.`, `1//`), secret `key=value` / `"key": "value"` pairs and
@@ -232,16 +276,23 @@ fn mask_word(w: &str) -> String {
     // A URL keeps its path; the query goes.
     let w = match (w.find("://"), w.find('?')) {
         (Some(s), Some(q)) if q > s => {
-            let end = w[q..].find(['"', '\'', ')', '>', ',']).map_or(w.len(), |e| q + e);
+            let end = w[q..]
+                .find(['"', '\'', ')', '>', ','])
+                .map_or(w.len(), |e| q + e);
             format!("{}?…{}", &w[..q], &w[end..])
         }
         _ => w.to_string(),
     };
     let mut w = w;
     for prefix in ["ya29.", "1//"] {
-        while let Some(i) = w.find(prefix).filter(|&i| w[i + prefix.len()..].starts_with(|c: char| is_token_char(c) && c != '…')) {
+        while let Some(i) = w
+            .find(prefix)
+            .filter(|&i| w[i + prefix.len()..].starts_with(|c: char| is_token_char(c) && c != '…'))
+        {
             let start = i + prefix.len();
-            let end = w[start..].find(|c: char| !is_token_char(c)).map_or(w.len(), |e| start + e);
+            let end = w[start..]
+                .find(|c: char| !is_token_char(c))
+                .map_or(w.len(), |e| start + e);
             w.replace_range(start..end, "…");
         }
     }
@@ -249,7 +300,9 @@ fn mask_word(w: &str) -> String {
     if let Some(at) = w.find('@') {
         let is_mail = |c: char| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-' | '+');
         let start = w[..at].rfind(|c: char| !is_mail(c)).map_or(0, |i| i + 1);
-        let end = w[at + 1..].find(|c: char| !is_mail(c)).map_or(w.len(), |e| at + 1 + e);
+        let end = w[at + 1..]
+            .find(|c: char| !is_mail(c))
+            .map_or(w.len(), |e| at + 1 + e);
         if start < at && w[at + 1..end].contains('.') {
             w.replace_range(start..end, "…@…");
         }
@@ -272,10 +325,14 @@ fn mask_values(w: &str) -> String {
             }
             let rest = &out[after..];
             let sep = rest.trim_start_matches('"').trim_start();
-            let Some(v) = sep.strip_prefix([':', '=']) else { continue };
+            let Some(v) = sep.strip_prefix([':', '=']) else {
+                continue;
+            };
             let v = v.trim_start().trim_start_matches('"');
             let start = out.len() - v.len();
-            let end = v.find(['"', '&', ',', '}', ' ', '\'']).map_or(out.len(), |e| start + e);
+            let end = v
+                .find(['"', '&', ',', '}', ' ', '\''])
+                .map_or(out.len(), |e| start + e);
             if end > start && &out[start..end] != "…" {
                 out.replace_range(start..end, "…");
                 from = start + "…".len();
@@ -294,15 +351,36 @@ mod tests {
     #[test]
     fn masks_secrets() {
         let cases = [
-            ("GET https://oauth2.googleapis.com/token?code=4/0Ab&state=x failed", "GET https://oauth2.googleapis.com/token?… failed"),
-            ("Authorization: Bearer ya29.a0AfB_byC", "Authorization: Bearer …"),
-            (r#"{"access_token":"ya29.xyz","refresh_token": "1//0gAbc-_","expires_in":3599}"#, r#"{"access_token":"…","refresh_token": "…","expires_in":3599}"#),
+            (
+                "GET https://oauth2.googleapis.com/token?code=4/0Ab&state=x failed",
+                "GET https://oauth2.googleapis.com/token?… failed",
+            ),
+            (
+                "Authorization: Bearer ya29.a0AfB_byC",
+                "Authorization: Bearer …",
+            ),
+            (
+                r#"{"access_token":"ya29.xyz","refresh_token": "1//0gAbc-_","expires_in":3599}"#,
+                r#"{"access_token":"…","refresh_token": "…","expires_in":3599}"#,
+            ),
             ("token 1//0e9Xq-long_value here", "token 1//… here"),
-            ("grant_type=authorization_code&code=4/abc&code_verifier=xyz", "grant_type=authorization_code&code=…&code_verifier=…"),
-            ("signed in as kim.lee+x@gmail.com (acct 2)", "signed in as …@… (acct 2)"),
+            (
+                "grant_type=authorization_code&code=4/abc&code_verifier=xyz",
+                "grant_type=authorization_code&code=…&code_verifier=…",
+            ),
+            (
+                "signed in as kim.lee+x@gmail.com (acct 2)",
+                "signed in as …@… (acct 2)",
+            ),
             ("passcode=1234 stays a word", "passcode=1234 stays a word"),
-            ("network: native-tls: unable to find any user-specified roots in the final cert chain", "network: native-tls: unable to find any user-specified roots in the final cert chain"),
-            ("C:\\Users\\x\\AppData\\Local\\glasslet\\logs", "C:\\Users\\x\\AppData\\Local\\glasslet\\logs"),
+            (
+                "network: native-tls: unable to find any user-specified roots in the final cert chain",
+                "network: native-tls: unable to find any user-specified roots in the final cert chain",
+            ),
+            (
+                "C:\\Users\\x\\AppData\\Local\\glasslet\\logs",
+                "C:\\Users\\x\\AppData\\Local\\glasslet\\logs",
+            ),
         ];
         for (i, o) in cases {
             assert_eq!(mask(i), o, "{i}");
@@ -315,19 +393,37 @@ mod tests {
         let _ = std::fs::remove_dir_all(&d);
         std::fs::create_dir_all(&d).unwrap();
         let p = d.join("t.log");
-        let sink = Sink { path: p.clone(), file: Mutex::new(None), level: log::LevelFilter::Info, stderr: false, forward: None };
-        let line = format!("2026-12-08 10:00:00.000+09:00 INFO  x: {}\n", "a".repeat(1000));
+        let sink = Sink {
+            path: p.clone(),
+            file: Mutex::new(None),
+            level: log::LevelFilter::Info,
+            stderr: false,
+            forward: None,
+        };
+        let line = format!(
+            "2026-12-08 10:00:00.000+09:00 INFO  x: {}\n",
+            "a".repeat(1000)
+        );
         for _ in 0..600 {
             sink.write(&line, false);
         }
         assert!(std::fs::metadata(&p).unwrap().len() <= CAP);
         assert!(std::fs::metadata(p.with_extension("log.1")).unwrap().len() <= CAP);
-        sink.write("2026-12-08 10:00:01.000+09:00 INFO  start: glasslet\n", false);
+        sink.write(
+            "2026-12-08 10:00:01.000+09:00 INFO  start: glasslet\n",
+            false,
+        );
         sink.write("2026-12-08 10:00:02.000+09:00 ERROR glasslet_google: sign-in failed\n    second line\n", false);
         assert!(!ended_in_panic(&p));
-        sink.write("2026-12-08 10:00:03.000+09:00 ERROR panic: thread main: boom\n", true);
+        sink.write(
+            "2026-12-08 10:00:03.000+09:00 ERROR panic: thread main: boom\n",
+            true,
+        );
         assert!(ended_in_panic(&p));
-        sink.write("2026-12-08 10:00:04.000+09:00 INFO  start: glasslet\n", false);
+        sink.write(
+            "2026-12-08 10:00:04.000+09:00 INFO  start: glasslet\n",
+            false,
+        );
         assert!(!ended_in_panic(&p));
         drop(sink);
         // recent_errors reads through path(); read the file the same way here.

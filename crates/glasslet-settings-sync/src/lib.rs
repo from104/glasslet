@@ -44,7 +44,11 @@ pub struct Doc {
 /// file again when another program changes it (SUITE-SYNC-DESIGN §6).
 pub const DOCS: &[Doc] = &[
     // Week start, 24-hour clock, date style: the Suite's own.
-    Doc { file: "shared.json", form: Form::Prefs { device: &[] }, lock: None },
+    Doc {
+        file: "shared.json",
+        form: Form::Prefs { device: &[] },
+        lock: None,
+    },
     Doc {
         file: "calc/settings.json",
         form: Form::Prefs {
@@ -65,24 +69,64 @@ pub const DOCS: &[Doc] = &[
         },
         lock: Some("calc"),
     },
-    Doc { file: "calc/history.csv", form: Form::CalcHistory, lock: Some("calc") },
+    Doc {
+        file: "calc/history.csv",
+        form: Form::CalcHistory,
+        lock: Some("calc"),
+    },
     // Clock reads its settings again when changed (absorb_settings) and
     // saves under the clock/ lock. Alarms (reminders/clock.json, a file
     // the Suite shares) come later.
     Doc {
         file: "clock/settings.json",
-        form: Form::Prefs { device: &["/size", "/pos", "/onTop", "/tab", "/alpha", "/autostart", "/updateCheck", "/ringHere", "/noTrayTold"] },
+        form: Form::Prefs {
+            device: &[
+                "/size",
+                "/pos",
+                "/onTop",
+                "/tab",
+                "/alpha",
+                "/autostart",
+                "/updateCheck",
+                "/ringHere",
+                "/noTrayTold",
+            ],
+        },
         lock: Some("clock"),
     },
     // Memo reads these again when changed (absorb_prefs) and saves under
     // the memo/ lock.
-    Doc { file: "memo/settings.json", form: Form::Keys { only: &["/lang", "/view", "/motion", "/renameWithTitle", "/list/tint"] }, lock: Some("memo") },
+    Doc {
+        file: "memo/settings.json",
+        form: Form::Keys {
+            only: &[
+                "/lang",
+                "/view",
+                "/motion",
+                "/renameWithTitle",
+                "/list/tint",
+            ],
+        },
+        lock: Some("memo"),
+    },
     // Day and Todo read these again when changed and save under their
     // config folder's lock (local::SettingsFile). Window glass, on-top, the
     // data folder, the view shown and the calendars hidden are this PC's
     // (calendars differ by PC); accounts and tokens are never in the file.
-    Doc { file: "day/settings.json", form: Form::Prefs { device: &["/alpha", "/onTop", "/data_dir", "/view", "/hidden"] }, lock: Some("day") },
-    Doc { file: "todo/settings.json", form: Form::Prefs { device: &["/data_dir"] }, lock: Some("todo") },
+    Doc {
+        file: "day/settings.json",
+        form: Form::Prefs {
+            device: &["/alpha", "/onTop", "/data_dir", "/view", "/hidden"],
+        },
+        lock: Some("day"),
+    },
+    Doc {
+        file: "todo/settings.json",
+        form: Form::Prefs {
+            device: &["/data_dir"],
+        },
+        lock: Some("todo"),
+    },
 ];
 
 /// Days a replaced file is kept in the backup folder.
@@ -123,23 +167,54 @@ impl State {
         dir.join("state.json")
     }
     pub fn load(dir: &Path) -> State {
-        let v: Value = std::fs::read_to_string(Self::file(dir)).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or(Value::Null);
-        let map = |k: &str| -> BTreeMap<String, String> { v.get(k).and_then(Value::as_object).map(|o| o.iter().filter_map(|(k, v)| v.as_str().map(|s| (k.clone(), s.to_string()))).collect()).unwrap_or_default() };
+        let v: Value = std::fs::read_to_string(Self::file(dir))
+            .ok()
+            .and_then(|t| serde_json::from_str(&t).ok())
+            .unwrap_or(Value::Null);
+        let map = |k: &str| -> BTreeMap<String, String> {
+            v.get(k)
+                .and_then(Value::as_object)
+                .map(|o| {
+                    o.iter()
+                        .filter_map(|(k, v)| v.as_str().map(|s| (k.clone(), s.to_string())))
+                        .collect()
+                })
+                .unwrap_or_default()
+        };
         State {
-            account: v.get("account").and_then(Value::as_str).unwrap_or("").into(),
+            account: v
+                .get("account")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .into(),
             base: map("base"),
             prev: map("prev"),
             last_ok: v.get("lastOk").and_then(Value::as_i64).unwrap_or(0),
-            last_error: v.get("lastError").and_then(Value::as_str).unwrap_or("").into(),
+            last_error: v
+                .get("lastError")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .into(),
         }
     }
     pub fn save(&self, dir: &Path) -> std::io::Result<()> {
         std::fs::create_dir_all(dir)?;
-        let base: Map<String, Value> = self.base.iter().map(|(k, v)| (k.clone(), json!(v))).collect();
-        let prev: Map<String, Value> = self.prev.iter().map(|(k, v)| (k.clone(), json!(v))).collect();
+        let base: Map<String, Value> = self
+            .base
+            .iter()
+            .map(|(k, v)| (k.clone(), json!(v)))
+            .collect();
+        let prev: Map<String, Value> = self
+            .prev
+            .iter()
+            .map(|(k, v)| (k.clone(), json!(v)))
+            .collect();
         let v = json!({"v": 1, "account": self.account, "base": base, "prev": prev, "lastOk": self.last_ok, "lastError": self.last_error});
         let f = Self::file(dir);
-        glasslet_shell::paths::write_atomic(&f, &(serde_json::to_string_pretty(&v).unwrap_or_default() + "\n"))?;
+        glasslet_shell::paths::write_atomic(
+            &f,
+            &(serde_json::to_string_pretty(&v).unwrap_or_default() + "\n"),
+        )?;
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
@@ -153,7 +228,14 @@ impl State {
 /// its own history, ten at most.
 fn history_after(it: &RFile) -> BTreeMap<String, Option<String>> {
     let mut v: Vec<String> = vec![it.md5.chars().take(8).collect()];
-    for x in it.props.get("h").map(String::as_str).unwrap_or("").split(',').filter(|x| x.len() == 8) {
+    for x in it
+        .props
+        .get("h")
+        .map(String::as_str)
+        .unwrap_or("")
+        .split(',')
+        .filter(|x| x.len() == 8)
+    {
         if !v.iter().any(|y| y == x) {
             v.push(x.to_string());
         }
@@ -164,7 +246,11 @@ fn history_after(it: &RFile) -> BTreeMap<String, Option<String>> {
 
 fn in_history(it: &RFile, text: &str) -> bool {
     let m = md5_hex(text.as_bytes());
-    it.md5 == m || it.props.get("h").is_some_and(|h| h.split(',').any(|x| x.len() == 8 && m.starts_with(x)))
+    it.md5 == m
+        || it
+            .props
+            .get("h")
+            .is_some_and(|h| h.split(',').any(|x| x.len() == 8 && m.starts_with(x)))
 }
 
 /// Drive's version was written by a PC that never saw `base` (this PC's
@@ -188,7 +274,11 @@ fn project(doc: &Doc, text: &str) -> Option<String> {
             let mut p = merge::strip(&v, device);
             // Calc writes the system language as `locale` while it follows
             // the system: that is this PC's, not a choice.
-            if doc.file == "calc/settings.json" && v.pointer("/settings/useSystemLocale").and_then(Value::as_bool) == Some(true) {
+            if doc.file == "calc/settings.json"
+                && v.pointer("/settings/useSystemLocale")
+                    .and_then(Value::as_bool)
+                    == Some(true)
+            {
                 p = merge::strip(&p, &["/settings/locale"]);
             }
             Some(merge::canon(&p))
@@ -206,12 +296,19 @@ fn merge_doc(doc: &Doc, base: Option<&str>, here: &str, there: &str) -> Option<S
     match doc.form {
         Form::Prefs { .. } | Form::Keys { .. } => {
             let b = base.and_then(|b| serde_json::from_str::<Value>(b).ok());
-            let (h, t): (Value, Value) = (serde_json::from_str(here).ok()?, serde_json::from_str(there).ok()?);
+            let (h, t): (Value, Value) = (
+                serde_json::from_str(here).ok()?,
+                serde_json::from_str(there).ok()?,
+            );
             Some(merge::canon(&merge::merge(b.as_ref(), &h, &t)))
         }
         Form::CalcHistory => {
             let b = base.and_then(history::from_doc);
-            Some(history::to_doc(&history::merge(b.as_deref(), &history::from_doc(here)?, &history::from_doc(there)?)))
+            Some(history::to_doc(&history::merge(
+                b.as_deref(),
+                &history::from_doc(here)?,
+                &history::from_doc(there)?,
+            )))
         }
     }
 }
@@ -229,16 +326,28 @@ fn apply(doc: &Doc, local: Option<&str>, merged: &str) -> Option<String> {
         }
         Form::CalcHistory => {
             let here = local.and_then(history::from_doc).unwrap_or_default();
-            Some(history::to_csv_ids(&history::renumber(&here, history::from_doc(merged)?)))
+            Some(history::to_csv_ids(&history::renumber(
+                &here,
+                history::from_doc(merged)?,
+            )))
         }
     }
 }
 
 /// Write this PC's file if it is still `was` (under the app's lock),
 /// keeping the old one in the backup folder. False: changed meanwhile.
-fn write_local(config_root: &Path, backup: &Path, doc: &Doc, was: Option<&str>, text: &str) -> std::io::Result<bool> {
+fn write_local(
+    config_root: &Path,
+    backup: &Path,
+    doc: &Doc,
+    was: Option<&str>,
+    text: &str,
+) -> std::io::Result<bool> {
     let _lock = match doc.lock {
-        Some(d) => match glasslet_shell::paths::DirLock::try_acquire_for(&config_root.join(d), Duration::from_secs(2))? {
+        Some(d) => match glasslet_shell::paths::DirLock::try_acquire_for(
+            &config_root.join(d),
+            Duration::from_secs(2),
+        )? {
             Some(l) => Some(l),
             None => return Ok(false), // the app is saving: next time
         },
@@ -250,7 +359,10 @@ fn write_local(config_root: &Path, backup: &Path, doc: &Doc, was: Option<&str>, 
         return Ok(false);
     }
     if let Some(old) = &now {
-        let date: String = glasslet_shell::time::datetime(glasslet_shell::time::now_ms()).chars().take(10).collect();
+        let date: String = glasslet_shell::time::datetime(glasslet_shell::time::now_ms())
+            .chars()
+            .take(10)
+            .collect();
         let b = backup.join(&date).join(doc.file);
         if let Some(d) = b.parent() {
             std::fs::create_dir_all(d)?;
@@ -262,10 +374,17 @@ fn write_local(config_root: &Path, backup: &Path, doc: &Doc, was: Option<&str>, 
 }
 
 fn prune_backups(backup: &Path) {
-    let Ok(rd) = std::fs::read_dir(backup) else { return };
+    let Ok(rd) = std::fs::read_dir(backup) else {
+        return;
+    };
     let cut = glasslet_shell::time::now_ms() - BACKUP_DAYS * 86_400_000;
     for e in rd.flatten() {
-        if e.metadata().and_then(|m| m.modified()).ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).is_some_and(|d| (d.as_millis() as i64) < cut) {
+        if e.metadata()
+            .and_then(|m| m.modified())
+            .ok()
+            .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+            .is_some_and(|d| (d.as_millis() as i64) < cut)
+        {
             let _ = std::fs::remove_dir_all(e.path());
         }
     }
@@ -273,11 +392,21 @@ fn prune_backups(backup: &Path) {
 
 /// One sync of every document in `docs`. `state_dir` holds the state and
 /// the backups. Network errors stop the run (what is done is kept).
-pub fn sync(config_root: &Path, state_dir: &Path, docs: &[Doc], r: &mut dyn Remote, account: &str, now: i64) -> Report {
+pub fn sync(
+    config_root: &Path,
+    state_dir: &Path,
+    docs: &[Doc],
+    r: &mut dyn Remote,
+    account: &str,
+    now: i64,
+) -> Report {
     let mut st = State::load(state_dir);
     if st.account != account {
         // Another account: a first sync (Drive's values win, nothing lost).
-        st = State { account: account.into(), ..State::default() };
+        st = State {
+            account: account.into(),
+            ..State::default()
+        };
     }
     let mut rep = Report::default();
     let backup = state_dir.join("backup");
@@ -297,13 +426,22 @@ pub fn sync(config_root: &Path, state_dir: &Path, docs: &[Doc], r: &mut dyn Remo
         log::warn!("settings sync: {}", rep.errors.join("; "));
     }
     if let Err(e) = st.save(state_dir) {
-        rep.errors.push(format!("could not save the sync state: {e}"));
+        rep.errors
+            .push(format!("could not save the sync state: {e}"));
     }
     prune_backups(&backup);
     rep
 }
 
-fn run(config_root: &Path, backup: &Path, docs: &[Doc], r: &mut dyn Remote, st: &mut State, state_dir: &Path, rep: &mut Report) -> Result<(), NetError> {
+fn run(
+    config_root: &Path,
+    backup: &Path,
+    docs: &[Doc],
+    r: &mut dyn Remote,
+    st: &mut State,
+    state_dir: &Path,
+    rep: &mut Report,
+) -> Result<(), NetError> {
     // Our items, one per name (the smallest id when two PCs made one at once).
     let mut items: BTreeMap<String, RFile> = BTreeMap::new();
     for f in r.list()? {
@@ -347,7 +485,10 @@ fn run(config_root: &Path, backup: &Path, docs: &[Doc], r: &mut dyn Remote, st: 
             Some(it) => {
                 let t = r.download(&it.id)?;
                 if !it.md5.is_empty() && md5_hex(t.as_bytes()) != it.md5 {
-                    rep.errors.push(format!("{}: download did not match Drive's checksum", doc.file));
+                    rep.errors.push(format!(
+                        "{}: download did not match Drive's checksum",
+                        doc.file
+                    ));
                     continue;
                 }
                 // Drive's text through the same lens (a newer app's device
@@ -451,13 +592,33 @@ impl glasslet_drive::Part for SettingsPart {
     fn run(&self, p: &Paths, _allow_deletes: bool) -> PartReport {
         let r = sync_now(p);
         let line = match &r {
-            Ok(r) if r.ok() => format!("↑{} ↓{}{}", r.up.len(), r.down.len(), if r.skipped.is_empty() { String::new() } else { format!(" · left alone: {}", r.skipped.join(", ")) }),
+            Ok(r) if r.ok() => format!(
+                "↑{} ↓{}{}",
+                r.up.len(),
+                r.down.len(),
+                if r.skipped.is_empty() {
+                    String::new()
+                } else {
+                    format!(" · left alone: {}", r.skipped.join(", "))
+                }
+            ),
             Ok(r) => r.errors.join("; "),
             Err(e) => e.clone(),
         };
         match r {
-            Ok(r) => PartReport { line, json: json!({"up": r.up, "down": r.down, "skipped": r.skipped, "errors": r.errors}), ok: r.ok(), blocked: false, auth: r.auth },
-            Err(e) => PartReport { line, json: json!({"error": e}), ok: false, ..PartReport::default() },
+            Ok(r) => PartReport {
+                line,
+                json: json!({"up": r.up, "down": r.down, "skipped": r.skipped, "errors": r.errors}),
+                ok: r.ok(),
+                blocked: false,
+                auth: r.auth,
+            },
+            Err(e) => PartReport {
+                line,
+                json: json!({"error": e}),
+                ok: false,
+                ..PartReport::default()
+            },
         }
     }
 }
@@ -479,10 +640,23 @@ pub fn sync_now(p: &Paths) -> Result<Report, String> {
     let now = glasslet_shell::time::now_ms();
     let mut d = match glasslet_drive::account::drive(p, &t, now) {
         Ok(d) => d,
-        Err(glasslet_drive::account::Need::SignIn) => return Ok(Report { auth: true, errors: vec!["no saved Google sign-in on this PC".into()], ..Report::default() }),
+        Err(glasslet_drive::account::Need::SignIn) => {
+            return Ok(Report {
+                auth: true,
+                errors: vec!["no saved Google sign-in on this PC".into()],
+                ..Report::default()
+            });
+        }
         Err(e) => return Err(e.to_string()),
     };
-    Ok(sync(&p.config_root, &p.state("settings"), DOCS, &mut d, &c.email, now))
+    Ok(sync(
+        &p.config_root,
+        &p.state("settings"),
+        DOCS,
+        &mut d,
+        &c.email,
+        now,
+    ))
 }
 
 #[cfg(test)]

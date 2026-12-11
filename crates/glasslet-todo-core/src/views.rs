@@ -73,18 +73,44 @@ pub struct Group {
 
 /// Star first, timed by time, then hand order.
 fn day_order(a: &Task, b: &Task) -> Ordering {
-    let k = |t: &Task| (!t.star, t.due.and_then(|d| d.time).is_none(), t.due.and_then(|d| d.time));
-    k(a).cmp(&k(b)).then_with(|| a.order.cmp(&b.order)).then_with(|| a.id.cmp(&b.id))
+    let k = |t: &Task| {
+        (
+            !t.star,
+            t.due.and_then(|d| d.time).is_none(),
+            t.due.and_then(|d| d.time),
+        )
+    };
+    k(a).cmp(&k(b))
+        .then_with(|| a.order.cmp(&b.order))
+        .then_with(|| a.id.cmp(&b.id))
 }
 
 fn open_tasks(store: &Store) -> impl Iterator<Item = (Row, &Task)> {
-    store.lists.iter().enumerate().flat_map(|(li, e)| e.list.items.iter().enumerate().filter(|(_, t)| !t.done).map(move |(i, t)| (Row { list: li, at: At::Open(i) }, t)))
+    store.lists.iter().enumerate().flat_map(|(li, e)| {
+        e.list
+            .items
+            .iter()
+            .enumerate()
+            .filter(|(_, t)| !t.done)
+            .map(move |(i, t)| {
+                (
+                    Row {
+                        list: li,
+                        at: At::Open(i),
+                    },
+                    t,
+                )
+            })
+    })
 }
 
 fn push(groups: &mut Vec<Group>, head: Head, row: Row) {
     match groups.iter_mut().find(|g| g.head == head) {
         Some(g) => g.rows.push(row),
-        None => groups.push(Group { head, rows: vec![row] }),
+        None => groups.push(Group {
+            head,
+            rows: vec![row],
+        }),
     }
 }
 
@@ -127,7 +153,10 @@ impl Store {
         [(Head::Overdue, over), (Head::Today, day)]
             .into_iter()
             .filter(|(_, r)| !r.is_empty())
-            .map(|(head, rows)| Group { head, rows: self.sorted(rows, day_order) })
+            .map(|(head, rows)| Group {
+                head,
+                rows: self.sorted(rows, day_order),
+            })
             .collect()
     }
 
@@ -136,8 +165,15 @@ impl Store {
         let back = (i64::from(today.weekday()) - i64::from(week_start % 7)).rem_euclid(7);
         let next_week = today.add_days(7 - back);
         let after = next_week.add_days(7);
-        let mut rows: Vec<(Row, &Task)> = open_tasks(self).filter(|(_, t)| t.due.is_some_and(|d| d.date > today)).collect();
-        rows.sort_by(|a, b| a.1.due.map(|d| d.date).cmp(&b.1.due.map(|d| d.date)).then_with(|| day_order(a.1, b.1)));
+        let mut rows: Vec<(Row, &Task)> = open_tasks(self)
+            .filter(|(_, t)| t.due.is_some_and(|d| d.date > today))
+            .collect();
+        rows.sort_by(|a, b| {
+            a.1.due
+                .map(|d| d.date)
+                .cmp(&b.1.due.map(|d| d.date))
+                .then_with(|| day_order(a.1, b.1))
+        });
         let mut groups = Vec::new();
         for (r, t) in rows {
             let Some(d) = t.due else { continue };
@@ -156,9 +192,19 @@ impl Store {
     }
 
     fn overdue_view(&self, now: i64) -> Vec<Group> {
-        let rows: Vec<Row> = open_tasks(self).filter(|(_, t)| t.due.is_some_and(|d| d.overdue(now, &self.zone))).map(|(r, _)| r).collect();
+        let rows: Vec<Row> = open_tasks(self)
+            .filter(|(_, t)| t.due.is_some_and(|d| d.overdue(now, &self.zone)))
+            .map(|(r, _)| r)
+            .collect();
         let rows = self.sorted(rows, |a, b| a.due.cmp(&b.due).then_with(|| day_order(a, b)));
-        if rows.is_empty() { Vec::new() } else { vec![Group { head: Head::Overdue, rows }] }
+        if rows.is_empty() {
+            Vec::new()
+        } else {
+            vec![Group {
+                head: Head::Overdue,
+                rows,
+            }]
+        }
     }
 
     /// Finished tasks and history rows by the local day they were finished.
@@ -167,14 +213,32 @@ impl Store {
         let mut rows: Vec<(i64, Row)> = Vec::new();
         for (li, e) in self.lists.iter().enumerate() {
             for (i, t) in e.list.items.iter().enumerate().filter(|(_, t)| t.done) {
-                rows.push((t.done_ms().unwrap_or(0), Row { list: li, at: At::Open(i) }));
+                rows.push((
+                    t.done_ms().unwrap_or(0),
+                    Row {
+                        list: li,
+                        at: At::Open(i),
+                    },
+                ));
             }
             if let Some(d) = &e.done {
                 for (i, t) in d.data.items.iter().enumerate() {
-                    rows.push((t.done_ms().unwrap_or(0), Row { list: li, at: At::Done(i) }));
+                    rows.push((
+                        t.done_ms().unwrap_or(0),
+                        Row {
+                            list: li,
+                            at: At::Done(i),
+                        },
+                    ));
                 }
                 for (i, h) in d.data.history.iter().enumerate() {
-                    rows.push((h.done_ms().unwrap_or(0), Row { list: li, at: At::History(i) }));
+                    rows.push((
+                        h.done_ms().unwrap_or(0),
+                        Row {
+                            list: li,
+                            at: At::History(i),
+                        },
+                    ));
                 }
             }
         }
@@ -191,8 +255,23 @@ impl Store {
             .iter()
             .enumerate()
             .filter_map(|(li, e)| {
-                let rows: Vec<Row> = e.list.items.iter().enumerate().filter(|(_, t)| !t.done).map(|(i, _)| Row { list: li, at: At::Open(i) }).collect();
-                (!rows.is_empty()).then(|| Group { head: Head::List(e.list.id.clone()), rows: self.sorted(rows, |a, b| a.order.cmp(&b.order).then_with(|| a.id.cmp(&b.id))) })
+                let rows: Vec<Row> = e
+                    .list
+                    .items
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, t)| !t.done)
+                    .map(|(i, _)| Row {
+                        list: li,
+                        at: At::Open(i),
+                    })
+                    .collect();
+                (!rows.is_empty()).then(|| Group {
+                    head: Head::List(e.list.id.clone()),
+                    rows: self.sorted(rows, |a, b| {
+                        a.order.cmp(&b.order).then_with(|| a.id.cmp(&b.id))
+                    }),
+                })
             })
             .collect()
     }
@@ -202,8 +281,23 @@ impl Store {
             .iter()
             .enumerate()
             .filter_map(|(li, e)| {
-                let rows: Vec<Row> = e.list.items.iter().enumerate().filter(|(_, t)| !t.done && t.star).map(|(i, _)| Row { list: li, at: At::Open(i) }).collect();
-                (!rows.is_empty()).then(|| Group { head: Head::List(e.list.id.clone()), rows: self.sorted(rows, |a, b| a.order.cmp(&b.order).then_with(|| a.id.cmp(&b.id))) })
+                let rows: Vec<Row> = e
+                    .list
+                    .items
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, t)| !t.done && t.star)
+                    .map(|(i, _)| Row {
+                        list: li,
+                        at: At::Open(i),
+                    })
+                    .collect();
+                (!rows.is_empty()).then(|| Group {
+                    head: Head::List(e.list.id.clone()),
+                    rows: self.sorted(rows, |a, b| {
+                        a.order.cmp(&b.order).then_with(|| a.id.cmp(&b.id))
+                    }),
+                })
             })
             .collect()
     }
@@ -211,14 +305,59 @@ impl Store {
     /// One list's rows: open ones in hand order, then its finished ones
     /// (newest first; old ones when `.done.json` is loaded).
     pub fn list_rows(&self, list: &str) -> (Vec<Row>, Vec<Row>) {
-        let Some(li) = self.list_index(list) else { return (Vec::new(), Vec::new()) };
+        let Some(li) = self.list_index(list) else {
+            return (Vec::new(), Vec::new());
+        };
         let e = &self.lists[li];
-        let open: Vec<Row> = e.list.items.iter().enumerate().filter(|(_, t)| !t.done).map(|(i, _)| Row { list: li, at: At::Open(i) }).collect();
-        let open = self.sorted(open, |a, b| a.order.cmp(&b.order).then_with(|| a.id.cmp(&b.id)));
-        let mut done: Vec<(i64, Row)> = e.list.items.iter().enumerate().filter(|(_, t)| t.done).map(|(i, t)| (t.done_ms().unwrap_or(0), Row { list: li, at: At::Open(i) })).collect();
+        let open: Vec<Row> = e
+            .list
+            .items
+            .iter()
+            .enumerate()
+            .filter(|(_, t)| !t.done)
+            .map(|(i, _)| Row {
+                list: li,
+                at: At::Open(i),
+            })
+            .collect();
+        let open = self.sorted(open, |a, b| {
+            a.order.cmp(&b.order).then_with(|| a.id.cmp(&b.id))
+        });
+        let mut done: Vec<(i64, Row)> = e
+            .list
+            .items
+            .iter()
+            .enumerate()
+            .filter(|(_, t)| t.done)
+            .map(|(i, t)| {
+                (
+                    t.done_ms().unwrap_or(0),
+                    Row {
+                        list: li,
+                        at: At::Open(i),
+                    },
+                )
+            })
+            .collect();
         if let Some(d) = &e.done {
-            done.extend(d.data.items.iter().enumerate().map(|(i, t)| (t.done_ms().unwrap_or(0), Row { list: li, at: At::Done(i) })));
-            done.extend(d.data.history.iter().enumerate().map(|(i, h)| (h.done_ms().unwrap_or(0), Row { list: li, at: At::History(i) })));
+            done.extend(d.data.items.iter().enumerate().map(|(i, t)| {
+                (
+                    t.done_ms().unwrap_or(0),
+                    Row {
+                        list: li,
+                        at: At::Done(i),
+                    },
+                )
+            }));
+            done.extend(d.data.history.iter().enumerate().map(|(i, h)| {
+                (
+                    h.done_ms().unwrap_or(0),
+                    Row {
+                        list: li,
+                        at: At::History(i),
+                    },
+                )
+            }));
         }
         done.sort_by_key(|r| std::cmp::Reverse(r.0));
         (open, done.into_iter().map(|r| r.1).collect())

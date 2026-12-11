@@ -17,31 +17,55 @@ use crate::views::Row;
 pub fn parent_in<'a>(l: &'a List, t: &Task) -> Option<&'a str> {
     let p = t.parent.as_deref()?;
     let pt = l.items.iter().find(|x| x.id == p)?;
-    (pt.parent.as_deref().is_none_or(|pp| !l.items.iter().any(|x| x.id == pp)) && pt.id != t.id).then_some(pt.id.as_str())
+    (pt.parent
+        .as_deref()
+        .is_none_or(|pp| !l.items.iter().any(|x| x.id == pp))
+        && pt.id != t.id)
+        .then_some(pt.id.as_str())
 }
 
 /// Items of `l` under `parent` (`None` = top level), sorted by hand order:
 /// (id, key). `open_only` leaves out finished ones.
-pub(crate) fn sibling_keys(l: &List, parent: Option<&str>, open_only: bool) -> Vec<(String, String)> {
-    let mut v: Vec<(String, String)> =
-        l.items.iter().filter(|t| (!open_only || !t.done) && parent_in(l, t) == parent).map(|t| (t.id.clone(), t.order.clone())).collect();
+pub(crate) fn sibling_keys(
+    l: &List,
+    parent: Option<&str>,
+    open_only: bool,
+) -> Vec<(String, String)> {
+    let mut v: Vec<(String, String)> = l
+        .items
+        .iter()
+        .filter(|t| (!open_only || !t.done) && parent_in(l, t) == parent)
+        .map(|t| (t.id.clone(), t.order.clone()))
+        .collect();
     v.sort_by(|a, b| a.1.cmp(&b.1).then_with(|| a.0.cmp(&b.0)));
     v
 }
 
 /// The open subtasks of `id` in hand order (ids).
 pub fn children(l: &List, id: &str) -> Vec<String> {
-    sibling_keys(l, Some(id), true).into_iter().map(|x| x.0).collect()
+    sibling_keys(l, Some(id), true)
+        .into_iter()
+        .map(|x| x.0)
+        .collect()
 }
 
 /// A key for `place` among `keys`, numbering the siblings again when the
 /// keys do not allow one (bad or equal keys). Leaves out `me`.
-pub(crate) fn place_key(l: &mut List, parent: Option<&str>, me: &str, place: &Place) -> Result<String, WriteError> {
+pub(crate) fn place_key(
+    l: &mut List,
+    parent: Option<&str>,
+    me: &str,
+    place: &Place,
+) -> Result<String, WriteError> {
     let keys = sibling_keys(l, parent, false);
     if let Some(k) = key_in(&keys, me, place)? {
         return Ok(k);
     }
-    let ids: Vec<String> = keys.iter().map(|k| k.0.clone()).filter(|id| id != me).collect();
+    let ids: Vec<String> = keys
+        .iter()
+        .map(|k| k.0.clone())
+        .filter(|id| id != me)
+        .collect();
     for (id, k) in ids.iter().zip(order::spread(ids.len())) {
         if let Some(t) = l.items.iter_mut().find(|t| &t.id == id) {
             t.order = k;
@@ -50,7 +74,11 @@ pub(crate) fn place_key(l: &mut List, parent: Option<&str>, me: &str, place: &Pl
     Ok(key_in(&sibling_keys(l, parent, false), me, place)?.unwrap_or_default())
 }
 
-fn key_in(keys: &[(String, String)], me: &str, place: &Place) -> Result<Option<String>, WriteError> {
+fn key_in(
+    keys: &[(String, String)],
+    me: &str,
+    place: &Place,
+) -> Result<Option<String>, WriteError> {
     let ks: Vec<&(String, String)> = keys.iter().filter(|(id, _)| id != me).collect();
     if ks.iter().any(|(_, k)| !order::valid(k)) {
         return Ok(None);
@@ -58,8 +86,16 @@ fn key_in(keys: &[(String, String)], me: &str, place: &Place) -> Result<Option<S
     let pos = match place {
         Place::Top => 0,
         Place::Bottom => ks.len(),
-        Place::Before(o) => ks.iter().position(|(id, _)| id == o).ok_or_else(|| WriteError::NotFound(o.clone()))?,
-        Place::After(o) => ks.iter().position(|(id, _)| id == o).ok_or_else(|| WriteError::NotFound(o.clone()))? + 1,
+        Place::Before(o) => ks
+            .iter()
+            .position(|(id, _)| id == o)
+            .ok_or_else(|| WriteError::NotFound(o.clone()))?,
+        Place::After(o) => {
+            ks.iter()
+                .position(|(id, _)| id == o)
+                .ok_or_else(|| WriteError::NotFound(o.clone()))?
+                + 1
+        }
     };
     let lo = pos.checked_sub(1).map(|p| ks[p].1.as_str());
     let hi = ks.get(pos).map(|x| x.1.as_str());
@@ -88,7 +124,13 @@ pub enum Sort {
 }
 
 impl Sort {
-    pub const ALL: [Sort; 5] = [Sort::Mine, Sort::Date, Sort::Starred, Sort::Recent, Sort::Title];
+    pub const ALL: [Sort; 5] = [
+        Sort::Mine,
+        Sort::Date,
+        Sort::Starred,
+        Sort::Recent,
+        Sort::Title,
+    ];
 
     pub fn parse(s: &str) -> Option<Sort> {
         match s {
@@ -116,13 +158,28 @@ impl Sort {
         match self {
             Sort::Mine => hand(),
             Sort::Date => {
-                let k = |t: &Task| (t.due.is_none(), t.due.map(|d| d.date), t.due.and_then(|d| d.time).is_none(), t.due.and_then(|d| d.time));
+                let k = |t: &Task| {
+                    (
+                        t.due.is_none(),
+                        t.due.map(|d| d.date),
+                        t.due.and_then(|d| d.time).is_none(),
+                        t.due.and_then(|d| d.time),
+                    )
+                };
                 k(a).cmp(&k(b)).then_with(hand)
             }
             Sort::Starred => b.star.cmp(&a.star).then_with(hand),
-            Sort::Title => a.title.trim().to_lowercase().cmp(&b.title.trim().to_lowercase()).then_with(hand),
+            Sort::Title => a
+                .title
+                .trim()
+                .to_lowercase()
+                .cmp(&b.title.trim().to_lowercase())
+                .then_with(hand),
             // As instants: stamps carry the offset of the PC that wrote them (agy review #18).
-            Sort::Recent => crate::model::ms_of(Some(&b.created)).cmp(&crate::model::ms_of(Some(&a.created))).then_with(|| b.created.cmp(&a.created)).then_with(|| b.id.cmp(&a.id)),
+            Sort::Recent => crate::model::ms_of(Some(&b.created))
+                .cmp(&crate::model::ms_of(Some(&a.created)))
+                .then_with(|| b.created.cmp(&a.created))
+                .then_with(|| b.id.cmp(&a.id)),
         }
     }
 }
@@ -144,13 +201,19 @@ impl Store {
         let parent = |r: &Row| -> Option<String> {
             let t = task(r)?;
             let p = parent_in(&self.lists[r.list].list, t)?;
-            rows.iter().any(|x| x.list == r.list && task(x).is_some_and(|y| y.id == p)).then(|| p.to_string())
+            rows.iter()
+                .any(|x| x.list == r.list && task(x).is_some_and(|y| y.id == p))
+                .then(|| p.to_string())
         };
         let cmp = |a: &Row, b: &Row| match (task(a), task(b)) {
             (Some(x), Some(y)) => sort.cmp(x, y),
             _ => Ordering::Equal,
         };
-        let mut tops: Vec<Row> = rows.iter().copied().filter(|r| parent(r).is_none()).collect();
+        let mut tops: Vec<Row> = rows
+            .iter()
+            .copied()
+            .filter(|r| parent(r).is_none())
+            .collect();
         // Keep the lists in the order they came (the All view groups by list).
         if rows.windows(2).all(|w| w[0].list <= w[1].list) {
             tops.sort_by(|a, b| a.list.cmp(&b.list).then_with(|| cmp(a, b)));
@@ -160,8 +223,14 @@ impl Store {
         let mut out = Vec::with_capacity(rows.len());
         for t in tops {
             out.push(TreeRow { row: t, sub: false });
-            let Some(id) = task(&t).map(|x| x.id.clone()) else { continue };
-            let mut kids: Vec<Row> = rows.iter().copied().filter(|r| r.list == t.list && parent(r).as_deref() == Some(id.as_str())).collect();
+            let Some(id) = task(&t).map(|x| x.id.clone()) else {
+                continue;
+            };
+            let mut kids: Vec<Row> = rows
+                .iter()
+                .copied()
+                .filter(|r| r.list == t.list && parent(r).as_deref() == Some(id.as_str()))
+                .collect();
             kids.sort_by(cmp);
             out.extend(kids.into_iter().map(|row| TreeRow { row, sub: true }));
         }
@@ -186,14 +255,22 @@ impl Store {
     /// Makes `id` a subtask of `parent` (`None`: top level) at `place`
     /// among its new siblings. Its own subtasks (one level only) follow it
     /// under the new parent, right after it, in their order.
-    pub fn set_parent(&mut self, id: &str, parent: Option<&str>, place: Place, now: i64) -> Result<(), WriteError> {
+    pub fn set_parent(
+        &mut self,
+        id: &str,
+        parent: Option<&str>,
+        place: Place,
+        now: i64,
+    ) -> Result<(), WriteError> {
         let id = self.resolve_loading(id)?;
         let parent = match parent {
             Some(p) => Some(self.resolve_loading(p)?),
             None => None,
         };
         self.write(now, &[&id], |s, tx| {
-            let Some((li, At::Open(_))) = s.find(&id) else { return Err(WriteError::NotFound(id.clone())) };
+            let Some((li, At::Open(_))) = s.find(&id) else {
+                return Err(WriteError::NotFound(id.clone()));
+            };
             s.writable(li)?;
             if let Some(p) = &parent {
                 let pl = &s.lists[li].list;
@@ -204,17 +281,32 @@ impl Store {
                     return Err(WriteError::Usage("a task cannot be its own subtask".into()));
                 }
                 if parent_in(pl, pt).is_some() {
-                    return Err(WriteError::Usage("a subtask cannot have subtasks (one level, like Google Tasks)".into()));
+                    return Err(WriteError::Usage(
+                        "a subtask cannot have subtasks (one level, like Google Tasks)".into(),
+                    ));
                 }
                 if pt.done {
-                    return Err(WriteError::Usage(format!("{p} is finished; a finished task takes no subtasks")));
+                    return Err(WriteError::Usage(format!(
+                        "{p} is finished; a finished task takes no subtasks"
+                    )));
                 }
             }
             let stamp = s.stamp(now);
             let l = &mut s.lists[li].list;
-            let kids = if parent.is_some() { sibling_keys(l, Some(&id), false).into_iter().map(|x| x.0).collect() } else { Vec::new() };
+            let kids = if parent.is_some() {
+                sibling_keys(l, Some(&id), false)
+                    .into_iter()
+                    .map(|x| x.0)
+                    .collect()
+            } else {
+                Vec::new()
+            };
             let key = place_key(l, parent.as_deref(), &id, &place)?;
-            let t = l.items.iter_mut().find(|t| t.id == id).ok_or_else(|| WriteError::NotFound(id.clone()))?;
+            let t = l
+                .items
+                .iter_mut()
+                .find(|t| t.id == id)
+                .ok_or_else(|| WriteError::NotFound(id.clone()))?;
             t.parent = parent.clone();
             t.order = key;
             t.updated = stamp.clone();
@@ -237,14 +329,25 @@ impl Store {
     /// False (nothing written) when it is a subtask already or first.
     pub fn indent(&mut self, id: &str, now: i64) -> Result<bool, WriteError> {
         let id = self.resolve_loading(id)?;
-        let Some((li, At::Open(_))) = self.find(&id) else { return Err(WriteError::NotFound(id)) };
+        let Some((li, At::Open(_))) = self.find(&id) else {
+            return Err(WriteError::NotFound(id));
+        };
         let l = &self.lists[li].list;
-        if l.items.iter().find(|t| t.id == id).and_then(|t| parent_in(l, t)).is_some() {
+        if l.items
+            .iter()
+            .find(|t| t.id == id)
+            .and_then(|t| parent_in(l, t))
+            .is_some()
+        {
             return Ok(false);
         }
         let tops = sibling_keys(l, None, true);
-        let Some(pos) = tops.iter().position(|x| x.0 == id) else { return Ok(false) };
-        let Some(above) = pos.checked_sub(1).map(|p| tops[p].0.clone()) else { return Ok(false) };
+        let Some(pos) = tops.iter().position(|x| x.0 == id) else {
+            return Ok(false);
+        };
+        let Some(above) = pos.checked_sub(1).map(|p| tops[p].0.clone()) else {
+            return Ok(false);
+        };
         self.set_parent(&id, Some(&above), Place::Bottom, now)?;
         Ok(true)
     }
@@ -253,7 +356,9 @@ impl Store {
     /// False when it is not a subtask.
     pub fn outdent(&mut self, id: &str, now: i64) -> Result<bool, WriteError> {
         let id = self.resolve_loading(id)?;
-        let Some(p) = self.parent_of(&id) else { return Ok(false) };
+        let Some(p) = self.parent_of(&id) else {
+            return Ok(false);
+        };
         self.set_parent(&id, None, Place::After(p), now)?;
         Ok(true)
     }
@@ -262,11 +367,20 @@ impl Store {
     /// the end (nothing written).
     pub fn move_step(&mut self, id: &str, up: bool, now: i64) -> Result<bool, WriteError> {
         let id = self.resolve_loading(id)?;
-        let Some((li, At::Open(_))) = self.find(&id) else { return Err(WriteError::NotFound(id)) };
+        let Some((li, At::Open(_))) = self.find(&id) else {
+            return Err(WriteError::NotFound(id));
+        };
         let l = &self.lists[li].list;
-        let p = l.items.iter().find(|t| t.id == id).and_then(|t| parent_in(l, t)).map(str::to_string);
+        let p = l
+            .items
+            .iter()
+            .find(|t| t.id == id)
+            .and_then(|t| parent_in(l, t))
+            .map(str::to_string);
         let sib = sibling_keys(l, p.as_deref(), true);
-        let Some(pos) = sib.iter().position(|x| x.0 == id) else { return Ok(false) };
+        let Some(pos) = sib.iter().position(|x| x.0 == id) else {
+            return Ok(false);
+        };
         let place = if up {
             match pos.checked_sub(1) {
                 Some(q) => Place::Before(sib[q].0.clone()),
@@ -301,10 +415,18 @@ pub const INDENT_PX: f32 = 24.0;
 /// first); `dx`: how far it went right (negative: left). Returns the new
 /// parent and the place among the new siblings, or `None` when it would
 /// land where it is.
-pub fn drop_target(rows: &[Shown], dragged: &str, slot: usize, dx: f32) -> Option<(Option<String>, Place)> {
+pub fn drop_target(
+    rows: &[Shown],
+    dragged: &str,
+    slot: usize,
+    dx: f32,
+) -> Option<(Option<String>, Place)> {
     let has_kids = rows.iter().any(|r| r.parent.as_deref() == Some(dragged));
     let me = rows.iter().find(|r| r.id == dragged)?;
-    let rest: Vec<&Shown> = rows.iter().filter(|r| r.id != dragged && r.parent.as_deref() != Some(dragged)).collect();
+    let rest: Vec<&Shown> = rows
+        .iter()
+        .filter(|r| r.id != dragged && r.parent.as_deref() != Some(dragged))
+        .collect();
     let slot = slot.min(rest.len());
     let above = slot.checked_sub(1).map(|i| rest[i]);
     let below = rest.get(slot).copied();
@@ -324,7 +446,10 @@ pub fn drop_target(rows: &[Shown], dragged: &str, slot: usize, dx: f32) -> Optio
     };
     let target = if want_sub && !has_kids {
         let a = above?;
-        let p = gap_parent.clone().filter(|_| dx <= INDENT_PX).unwrap_or_else(|| top_of(a));
+        let p = gap_parent
+            .clone()
+            .filter(|_| dx <= INDENT_PX)
+            .unwrap_or_else(|| top_of(a));
         let place = match (above, below) {
             (_, Some(b)) if b.parent.as_deref() == Some(p.as_str()) => Place::Before(b.id.clone()),
             (Some(a), _) if a.parent.as_deref() == Some(p.as_str()) => Place::After(a.id.clone()),
@@ -340,12 +465,21 @@ pub fn drop_target(rows: &[Shown], dragged: &str, slot: usize, dx: f32) -> Optio
     // Where it is already: nothing to do.
     let now_above = {
         let i = rows.iter().position(|r| r.id == dragged)?;
-        rows[..i].iter().rev().find(|r| r.parent == me.parent && r.parent.as_deref() != Some(dragged)).map(|r| r.id.clone())
+        rows[..i]
+            .iter()
+            .rev()
+            .find(|r| r.parent == me.parent && r.parent.as_deref() != Some(dragged))
+            .map(|r| r.id.clone())
     };
     let same_place = match &target.1 {
         Place::Top => now_above.is_none(),
         Place::After(x) => now_above.as_deref() == Some(x.as_str()),
-        Place::Before(x) => rows.iter().skip_while(|r| r.id != dragged).skip(1).find(|r| r.parent == me.parent).is_some_and(|r| r.id == *x),
+        Place::Before(x) => rows
+            .iter()
+            .skip_while(|r| r.id != dragged)
+            .skip(1)
+            .find(|r| r.parent == me.parent)
+            .is_some_and(|r| r.id == *x),
         Place::Bottom => false,
     };
     (target.0 != me.parent || !same_place).then_some(target)
@@ -369,12 +503,17 @@ pub fn column_at(from: usize, dx: f32, stride: f32, n: usize) -> usize {
 /// drop line (under the subtasks of the task it follows).
 pub fn cross_drop(rows: &[(Shown, f32, f32)], centre: f32) -> (Place, f32) {
     let tops: Vec<&(Shown, f32, f32)> = rows.iter().filter(|r| r.0.parent.is_none()).collect();
-    let above: Vec<&&(Shown, f32, f32)> = tops.iter().filter(|r| r.1 + r.2 / 2.0 < centre).collect();
+    let above: Vec<&&(Shown, f32, f32)> =
+        tops.iter().filter(|r| r.1 + r.2 / 2.0 < centre).collect();
     match above.last() {
         None => (Place::Top, rows.first().map_or(4.0, |r| r.1)),
         Some(prev) => {
             let id = &prev.0.id;
-            let end = rows.iter().filter(|r| r.0.id == *id || r.0.parent.as_deref() == Some(id.as_str())).map(|r| r.1 + r.2).fold(prev.1 + prev.2, f32::max);
+            let end = rows
+                .iter()
+                .filter(|r| r.0.id == *id || r.0.parent.as_deref() == Some(id.as_str()))
+                .map(|r| r.1 + r.2)
+                .fold(prev.1 + prev.2, f32::max);
             (Place::After(id.clone()), end)
         }
     }

@@ -83,7 +83,13 @@ pub fn state_root() -> Option<PathBuf> {
 /// A run with any Suite folder overridden (tests, headless checks): it must
 /// not ring aloud, notify the desktop or register itself to start at login.
 pub fn is_scratch() -> bool {
-    ["GLASSLET_CONFIG_DIR", "GLASSLET_DATA_DIR", "GLASSLET_STATE_DIR"].iter().any(|v| std::env::var_os(v).is_some())
+    [
+        "GLASSLET_CONFIG_DIR",
+        "GLASSLET_DATA_DIR",
+        "GLASSLET_STATE_DIR",
+    ]
+    .iter()
+    .any(|v| std::env::var_os(v).is_some())
 }
 
 /// Exports go to Downloads when it exists, else home.
@@ -298,7 +304,11 @@ pub fn copy_legacy(root: &Path, app: &str, legacy: &[&str]) -> io::Result<usize>
     if dir.exists() {
         return Ok(0);
     }
-    let found: Vec<&str> = legacy.iter().copied().filter(|f| root.join(f).is_file()).collect();
+    let found: Vec<&str> = legacy
+        .iter()
+        .copied()
+        .filter(|f| root.join(f).is_file())
+        .collect();
     if found.is_empty() {
         return Ok(0);
     }
@@ -334,8 +344,14 @@ mod tests {
         let files = ["settings.json", "history.csv", "rates.json"];
         assert_eq!(copy_legacy(&root, "calc", &files).unwrap(), 2);
         let calc = root.join("calc");
-        assert_eq!(std::fs::read_to_string(calc.join("settings.json")).unwrap(), "{\"a\":1}");
-        assert_eq!(std::fs::read_to_string(calc.join("history.csv")).unwrap(), "h");
+        assert_eq!(
+            std::fs::read_to_string(calc.join("settings.json")).unwrap(),
+            "{\"a\":1}"
+        );
+        assert_eq!(
+            std::fs::read_to_string(calc.join("history.csv")).unwrap(),
+            "h"
+        );
         assert!(!calc.join("rates.json").exists() && !calc.join("other.txt").exists());
         // The originals stay where they were.
         assert!(root.join("settings.json").is_file() && root.join("history.csv").is_file());
@@ -343,7 +359,10 @@ mod tests {
         // Once the folder exists, nothing is copied again (newer files win).
         std::fs::write(calc.join("settings.json"), "new").unwrap();
         assert_eq!(copy_legacy(&root, "calc", &files).unwrap(), 0);
-        assert_eq!(std::fs::read_to_string(calc.join("settings.json")).unwrap(), "new");
+        assert_eq!(
+            std::fs::read_to_string(calc.join("settings.json")).unwrap(),
+            "new"
+        );
         let _ = std::fs::remove_dir_all(root);
     }
 

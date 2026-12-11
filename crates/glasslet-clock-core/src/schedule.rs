@@ -26,8 +26,11 @@ pub struct Schedule {
 impl Schedule {
     /// Compute every alarm's next ringing after `now`.
     pub fn build(alarms: &[Alarm], holidays: &Holidays, now: i64) -> Schedule {
-        let mut next: Vec<(i64, String)> =
-            alarms.iter().filter(|a| a.on).filter_map(|a| a.next_after(now, holidays).map(|(t, _)| (t, a.id.clone()))).collect();
+        let mut next: Vec<(i64, String)> = alarms
+            .iter()
+            .filter(|a| a.on)
+            .filter_map(|a| a.next_after(now, holidays).map(|(t, _)| (t, a.id.clone())))
+            .collect();
         next.sort();
         Schedule { next }
     }
@@ -61,7 +64,13 @@ impl Schedule {
     /// Every alarm whose time is at or before `now`: rung when it is at
     /// most `window` ms late, else missed. Each such alarm is moved on to
     /// its next ringing after `now`. `find` looks an alarm up by id.
-    pub fn due<'a>(&mut self, now: i64, window: i64, holidays: &Holidays, find: impl Fn(&str) -> Option<&'a Alarm>) -> Vec<Fire> {
+    pub fn due<'a>(
+        &mut self,
+        now: i64,
+        window: i64,
+        holidays: &Holidays,
+        find: impl Fn(&str) -> Option<&'a Alarm>,
+    ) -> Vec<Fire> {
         let n = self.next.partition_point(|x| x.0 <= now);
         let due: Vec<(i64, String)> = self.next.drain(..n).collect();
         let mut out = Vec::new();
@@ -77,7 +86,18 @@ impl Schedule {
                 last = t;
                 guard += 1;
             }
-            out.push(if now - last <= window { Fire::Ring { id: id.clone(), at: last, late: now - last } } else { Fire::Missed { id: id.clone(), at: last } });
+            out.push(if now - last <= window {
+                Fire::Ring {
+                    id: id.clone(),
+                    at: last,
+                    late: now - last,
+                }
+            } else {
+                Fire::Missed {
+                    id: id.clone(),
+                    at: last,
+                }
+            });
             self.update(Some(a), &id, holidays, now);
         }
         out
@@ -88,11 +108,17 @@ impl Schedule {
 mod tests {
     use super::*;
     use crate::zone;
-    use glasslet_cal_core::rule::Rule;
     use glasslet_cal_core::Date;
+    use glasslet_cal_core::rule::Rule;
 
     fn at(y: i32, m: u8, d: u8, h: u8, mi: u8) -> i64 {
-        zone::instant(Date::new(y, m, d).unwrap(), h, mi, &zone::zone("Asia/Seoul")).unwrap()
+        zone::instant(
+            Date::new(y, m, d).unwrap(),
+            h,
+            mi,
+            &zone::zone("Asia/Seoul"),
+        )
+        .unwrap()
     }
 
     fn daily(id: &str, h: u8, m: u8) -> Alarm {
@@ -108,8 +134,17 @@ mod tests {
         let alarms = vec![daily("a", 7, 30), daily("b", 9, 0)];
         let mut s = Schedule::build(&alarms, &h, at(2026, 12, 1, 6, 0));
         assert_eq!(s.first().unwrap().1, "a");
-        let fires = s.due(at(2026, 12, 1, 7, 30), 600_000, &h, |id| alarms.iter().find(|a| a.id == id));
-        assert_eq!(fires, vec![Fire::Ring { id: "a".into(), at: at(2026, 12, 1, 7, 30), late: 0 }]);
+        let fires = s.due(at(2026, 12, 1, 7, 30), 600_000, &h, |id| {
+            alarms.iter().find(|a| a.id == id)
+        });
+        assert_eq!(
+            fires,
+            vec![Fire::Ring {
+                id: "a".into(),
+                at: at(2026, 12, 1, 7, 30),
+                late: 0
+            }]
+        );
         assert_eq!(s.first().unwrap().1, "b");
         assert_eq!(s.of("a"), Some(at(2026, 12, 2, 7, 30)));
     }
@@ -119,12 +154,22 @@ mod tests {
         let h = Holidays::builtin();
         let alarms = vec![daily("a", 7, 30)];
         let mut s = Schedule::build(&alarms, &h, at(2026, 12, 1, 6, 0));
-        let f = s.due(at(2026, 12, 1, 7, 37), 600_000, &h, |id| alarms.iter().find(|a| a.id == id));
+        let f = s.due(at(2026, 12, 1, 7, 37), 600_000, &h, |id| {
+            alarms.iter().find(|a| a.id == id)
+        });
         assert!(matches!(f[0], Fire::Ring { late: 420_000, .. }));
         // Asleep for three days: one "missed", the last one.
         let mut s = Schedule::build(&alarms, &h, at(2026, 12, 1, 6, 0));
-        let f = s.due(at(2026, 12, 4, 12, 0), 600_000, &h, |id| alarms.iter().find(|a| a.id == id));
-        assert_eq!(f, vec![Fire::Missed { id: "a".into(), at: at(2026, 12, 4, 7, 30) }]);
+        let f = s.due(at(2026, 12, 4, 12, 0), 600_000, &h, |id| {
+            alarms.iter().find(|a| a.id == id)
+        });
+        assert_eq!(
+            f,
+            vec![Fire::Missed {
+                id: "a".into(),
+                at: at(2026, 12, 4, 7, 30)
+            }]
+        );
         assert_eq!(s.of("a"), Some(at(2026, 12, 5, 7, 30)));
     }
 

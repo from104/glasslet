@@ -25,7 +25,9 @@ use std::time::Duration;
 
 use glasslet_todo_core::store::{DAY_MS, DEFAULT_LIST, read_purged};
 use glasslet_todo_core::tree::parent_in;
-use glasslet_todo_core::{At, Change, Due, Expect, List, NewTask, Place, Roots, Store, Task, WriteError};
+use glasslet_todo_core::{
+    At, Change, Due, Expect, List, NewTask, Place, Roots, Store, Task, WriteError,
+};
 
 use super::api::{Fields, GList, GTask, NOTES_MAX, Spot, TErr, TITLE_MAX, TasksApi};
 use super::gstate::{GState, Pending, Proj, Side};
@@ -54,7 +56,18 @@ pub struct Opts {
 
 impl Opts {
     pub fn new(now: i64) -> Opts {
-        Opts { now, lock_wait: Duration::from_secs(2), allow_deletes: false, max_requests: 200, max_ms: 60_000, day_max: 20_000, account: String::new(), backup_root: None, others: BTreeSet::new(), secondary: false }
+        Opts {
+            now,
+            lock_wait: Duration::from_secs(2),
+            allow_deletes: false,
+            max_requests: 200,
+            max_ms: 60_000,
+            day_max: 20_000,
+            account: String::new(),
+            backup_root: None,
+            others: BTreeSet::new(),
+            secondary: false,
+        }
     }
 }
 
@@ -135,13 +148,18 @@ struct Net<'a, 'e> {
 }
 
 impl Net<'_, '_> {
-    fn call<T>(&mut self, write: bool, mut f: impl FnMut(&mut dyn TasksApi) -> Result<T, TErr>) -> Result<T, CallErr> {
+    fn call<T>(
+        &mut self,
+        write: bool,
+        mut f: impl FnMut(&mut dyn TasksApi) -> Result<T, TErr>,
+    ) -> Result<T, CallErr> {
         let mut attempt = 0;
         loop {
             if self.day_left == 0 {
                 return Err(CallErr::Stop(Stop::Budget(true)));
             }
-            if self.requests >= self.max_requests || (self.env.clock)() - self.start >= self.max_ms {
+            if self.requests >= self.max_requests || (self.env.clock)() - self.start >= self.max_ms
+            {
                 return Err(CallErr::Stop(Stop::Budget(false)));
             }
             if write {
@@ -203,27 +221,50 @@ fn cut(s: &str, n: usize) -> String {
 }
 
 fn here_of(t: &Task) -> Side {
-    Side { title: t.title.clone(), notes: t.note.clone(), due: t.due.map(|d| d.date.to_string()), done: t.done }
+    Side {
+        title: t.title.clone(),
+        notes: t.note.clone(),
+        due: t.due.map(|d| d.date.to_string()),
+        done: t.done,
+    }
 }
 
 fn there_of(g: &GTask) -> Side {
     // Hidden means "finished and cleared" (§12.1): finished.
-    Side { title: g.title.clone(), notes: g.notes.clone(), due: g.due.clone(), done: g.completed || g.hidden }
+    Side {
+        title: g.title.clone(),
+        notes: g.notes.clone(),
+        due: g.due.clone(),
+        done: g.completed || g.hidden,
+    }
 }
 
 /// What Google would hold for this PC's values.
 fn sent(h: &Side) -> Side {
-    Side { title: cut(&h.title, TITLE_MAX), notes: cut(&h.notes, NOTES_MAX), ..h.clone() }
+    Side {
+        title: cut(&h.title, TITLE_MAX),
+        notes: cut(&h.notes, NOTES_MAX),
+        ..h.clone()
+    }
 }
 
 fn all_fields(h: &Side) -> Fields {
     let s = sent(h);
-    Fields { title: Some(s.title), notes: Some(s.notes), due: Some(s.due), completed: Some(s.done) }
+    Fields {
+        title: Some(s.title),
+        notes: Some(s.notes),
+        due: Some(s.due),
+        completed: Some(s.done),
+    }
 }
 
 /// The key of a task's pair: its id, or `id@occurrence` for a repeat.
 pub fn key_of(t: &Task) -> String {
-    if t.recurring() { t.occ_id() } else { t.id.clone() }
+    if t.recurring() {
+        t.occ_id()
+    } else {
+        t.id.clone()
+    }
 }
 
 /// A list's open tasks that `ok` takes, in hand order, as groups: the top
@@ -242,7 +283,11 @@ fn groups(l: &List, ok: &dyn Fn(&Task) -> bool) -> Vec<(Option<String>, Vec<Task
     top.sort_by_key(key);
     let mut out = vec![(None, top.iter().map(|t| (*t).clone()).collect::<Vec<_>>())];
     for p in &top {
-        let mut kids: Vec<&Task> = open.iter().copied().filter(|t| up(t).as_deref() == Some(p.id.as_str())).collect();
+        let mut kids: Vec<&Task> = open
+            .iter()
+            .copied()
+            .filter(|t| up(t).as_deref() == Some(p.id.as_str()))
+            .collect();
         if !kids.is_empty() {
             kids.sort_by_key(key);
             out.push((Some(p.id.clone()), kids.into_iter().cloned().collect()));
@@ -295,7 +340,10 @@ type GKeyed = ((String, String), String);
 
 /// (parent, previous) of every id in `groups` that `ok` takes (the others
 /// are passed over, so a new item does not move its neighbours).
-fn places(groups: &[(Option<String>, Vec<String>)], ok: &dyn Fn(&str) -> bool) -> BTreeMap<String, (Option<String>, Option<String>)> {
+fn places(
+    groups: &[(Option<String>, Vec<String>)],
+    ok: &dyn Fn(&str) -> bool,
+) -> BTreeMap<String, (Option<String>, Option<String>)> {
     let mut out = BTreeMap::new();
     for (p, kids) in groups {
         let mut prev = None;
@@ -322,11 +370,31 @@ struct Local {
 fn local_of(s: &Store) -> Local {
     let mut tasks = BTreeMap::new();
     for (li, at, t) in s.all_tasks() {
-        tasks.insert(t.id.clone(), (s.lists[li].list.id.clone(), matches!(at, At::Open(_)), t.clone()));
+        tasks.insert(
+            t.id.clone(),
+            (
+                s.lists[li].list.id.clone(),
+                matches!(at, At::Open(_)),
+                t.clone(),
+            ),
+        );
     }
-    let trash = s.trash.iter().map(|t| (t.task.id.clone(), t.task.clone())).collect();
-    let history = s.lists.iter().filter_map(|e| e.done.as_ref()).flat_map(|d| d.data.history.iter().map(|h| h.id.clone())).collect();
-    Local { tasks, trash, history }
+    let trash = s
+        .trash
+        .iter()
+        .map(|t| (t.task.id.clone(), t.task.clone()))
+        .collect();
+    let history = s
+        .lists
+        .iter()
+        .filter_map(|e| e.done.as_ref())
+        .flat_map(|d| d.data.history.iter().map(|h| h.id.clone()))
+        .collect();
+    Local {
+        tasks,
+        trash,
+        history,
+    }
 }
 
 struct Run<'r, 'a, 'e> {
@@ -363,7 +431,15 @@ struct Run<'r, 'a, 'e> {
 
 /// One mirror run. `pairs` is the merged `gtasks.json`; `save` keeps it and
 /// `st` (called after every change, so a crash loses at most one step).
-pub fn mirror(roots: &Roots, api: &mut dyn TasksApi, pairs: &mut Pairs, st: &mut GState, save: &mut dyn FnMut(&GState, &Pairs), o: &Opts, env: &mut Env) -> Report {
+pub fn mirror(
+    roots: &Roots,
+    api: &mut dyn TasksApi,
+    pairs: &mut Pairs,
+    st: &mut GState,
+    save: &mut dyn FnMut(&GState, &Pairs),
+    o: &Opts,
+    env: &mut Env,
+) -> Report {
     let today = (o.now / DAY_MS).to_string();
     if st.day != today {
         st.day = today;
@@ -371,10 +447,37 @@ pub fn mirror(roots: &Roots, api: &mut dyn TasksApi, pairs: &mut Pairs, st: &mut
     }
     pairs.tidy(o.now);
     let start = (env.clock)();
-    let net = Net { api, env, start, requests: 0, max_requests: o.max_requests, max_ms: o.max_ms, day_left: o.day_max.saturating_sub(st.day_requests), slow_ms: st.slow_ms.max(500) };
+    let net = Net {
+        api,
+        env,
+        start,
+        requests: 0,
+        max_requests: o.max_requests,
+        max_ms: o.max_ms,
+        day_left: o.day_max.saturating_sub(st.day_requests),
+        slow_ms: st.slow_ms.max(500),
+    };
     let store = Store::load_all(roots.clone()).with_lock_wait(o.lock_wait);
     let full_day = o.now - st.full_at >= DAY_MS;
-    let mut run = Run { roots, store, pairs, st, save, net, o, r: Report::default(), mirrored: BTreeMap::new(), seen: BTreeMap::new(), full: BTreeSet::new(), full_day, moved: BTreeSet::new(), held: BTreeSet::new(), folded: Vec::new(), live_twins: BTreeSet::new(), g_default: None };
+    let mut run = Run {
+        roots,
+        store,
+        pairs,
+        st,
+        save,
+        net,
+        o,
+        r: Report::default(),
+        mirrored: BTreeMap::new(),
+        seen: BTreeMap::new(),
+        full: BTreeSet::new(),
+        full_day,
+        moved: BTreeSet::new(),
+        held: BTreeSet::new(),
+        folded: Vec::new(),
+        live_twins: BTreeSet::new(),
+        g_default: None,
+    };
     let res = run.go();
     let moved = std::mem::take(&mut run.moved);
     run.st.relist.extend(moved);
@@ -400,15 +503,20 @@ pub fn mirror(roots: &Roots, api: &mut dyn TasksApi, pairs: &mut Pairs, st: &mut
                 }
                 Stop::Limit(m) => {
                     r.more = true;
-                    r.errors.push(format!("Google Tasks is busy ({m}); the next sync goes on"));
+                    r.errors
+                        .push(format!("Google Tasks is busy ({m}); the next sync goes on"));
                 }
                 Stop::Net(m) => r.errors.push(format!("Google Tasks: network: {m}")),
                 Stop::Auth(m) => {
                     r.auth = true;
-                    r.off = Some(format!("Google Tasks no longer accepts this sign-in ({m}); the mirror is off. Sign in again and turn it on."));
+                    r.off = Some(format!(
+                        "Google Tasks no longer accepts this sign-in ({m}); the mirror is off. Sign in again and turn it on."
+                    ));
                 }
                 Stop::Denied(m) => {
-                    r.off = Some(format!("Google Tasks refused ({m}); the mirror is off. Check that the Tasks API is enabled and Tasks access was granted, then turn it on again."));
+                    r.off = Some(format!(
+                        "Google Tasks refused ({m}); the mirror is off. Check that the Tasks API is enabled and Tasks access was granted, then turn it on again."
+                    ));
                 }
             }
             run.st.more = r.more;
@@ -421,8 +529,17 @@ pub fn mirror(roots: &Roots, api: &mut dyn TasksApi, pairs: &mut Pairs, st: &mut
         run.st.last_ok = o.now;
         run.st.last_error.clear();
     } else {
-        run.st.last_error = r.off.clone().or(r.blocked.clone()).or(r.errors.first().cloned()).unwrap_or_default();
-        log::warn!("Google Tasks sync: {} (all: {})", run.st.last_error, r.errors.join("; "));
+        run.st.last_error = r
+            .off
+            .clone()
+            .or(r.blocked.clone())
+            .or(r.errors.first().cloned())
+            .unwrap_or_default();
+        log::warn!(
+            "Google Tasks sync: {} (all: {})",
+            run.st.last_error,
+            r.errors.join("; ")
+        );
     }
     (run.save)(run.st, run.pairs);
     r
@@ -441,7 +558,12 @@ impl Run<'_, '_, '_> {
     }
 
     /// A call: `Ok(None)` when only this item failed (noted).
-    fn call<T>(&mut self, write: bool, what: &str, f: impl FnMut(&mut dyn TasksApi) -> Result<T, TErr>) -> Result<Option<T>, Stop> {
+    fn call<T>(
+        &mut self,
+        write: bool,
+        what: &str,
+        f: impl FnMut(&mut dyn TasksApi) -> Result<T, TErr>,
+    ) -> Result<Option<T>, Stop> {
         match self.net.call(write, f) {
             Ok(v) => Ok(Some(v)),
             Err(CallErr::Stop(s)) => Err(s),
@@ -464,17 +586,28 @@ impl Run<'_, '_, '_> {
         self.missing()?;
         let local = local_of(&self.store);
         let deletes = self.count_deletes(&local);
-        let n = self.pairs.tasks.values().filter(|p| self.mirrored.values().any(|l| *l == p.l)).count();
+        let n = self
+            .pairs
+            .tasks
+            .values()
+            .filter(|p| self.mirrored.values().any(|l| *l == p.l))
+            .count();
         let block = !self.o.allow_deletes && mass(deletes, n);
         if block {
-            self.r.blocked = Some(format!("Google Tasks deleted {deletes} of {n} mirrored tasks; not moving them to the trash (sync again with --allow-deletes)"));
+            self.r.blocked = Some(format!(
+                "Google Tasks deleted {deletes} of {n} mirrored tasks; not moving them to the trash (sync again with --allow-deletes)"
+            ));
         }
         // Google's top-level items first: one moved to another list takes
         // its subtasks along, and theirs then follow (agy 2차 #2).
         let mut keys: Vec<String> = self.pairs.tasks.keys().cloned().collect();
         keys.sort_by_cached_key(|k| {
             let g = &self.pairs.tasks[k].g;
-            self.seen.get(g).map(|(_, x)| x.parent.is_some()).or_else(|| self.st.proj.get(k).map(|p| p.gp.is_some())).unwrap_or(false)
+            self.seen
+                .get(g)
+                .map(|(_, x)| x.parent.is_some())
+                .or_else(|| self.st.proj.get(k).map(|p| p.gp.is_some()))
+                .unwrap_or(false)
         });
         for key in keys {
             self.pair(&key, &local, block)?;
@@ -488,7 +621,9 @@ impl Run<'_, '_, '_> {
         self.retired()?;
         // Listed whole: positions are fresh (unless this run moved things there).
         let (full, moved) = (&self.full, &self.moved);
-        self.st.relist.retain(|l| !full.contains(l) || moved.contains(l));
+        self.st
+            .relist
+            .retain(|l| !full.contains(l) || moved.contains(l));
         self.st.ordered = true;
         // Got to the end: the next listing starts where this one ended
         // (not when Google's deletes were held back: they must come again).
@@ -496,7 +631,13 @@ impl Run<'_, '_, '_> {
             return Ok(());
         }
         for tl in self.mirrored.values().cloned().collect::<Vec<_>>() {
-            if let Some(m) = self.seen.values().filter(|(l, _)| *l == tl).map(|(_, g)| g.updated.clone()).max() {
+            if let Some(m) = self
+                .seen
+                .values()
+                .filter(|(l, _)| *l == tl)
+                .map(|(_, g)| g.updated.clone())
+                .max()
+            {
                 let e = self.st.cursor.entry(tl).or_default();
                 if m > *e {
                     *e = m;
@@ -529,9 +670,19 @@ impl Run<'_, '_, '_> {
         self.fold(&ids);
         self.claim(&there);
         self.fold(&ids);
-        let live: Vec<(String, String)> = self.store.lists.iter().filter(|e| !e.read_only()).map(|e| (e.list.id.clone(), e.list.name.clone())).collect();
+        let live: Vec<(String, String)> = self
+            .store
+            .lists
+            .iter()
+            .filter(|e| !e.read_only())
+            .map(|e| (e.list.id.clone(), e.list.name.clone()))
+            .collect();
         for (id, name) in live {
-            if !self.mine(&id) || self.st.only.as_ref().is_some_and(|o| !o.contains(&id)) || self.st.lists_off.contains_key(&id) || self.held.contains(&id) {
+            if !self.mine(&id)
+                || self.st.only.as_ref().is_some_and(|o| !o.contains(&id))
+                || self.st.lists_off.contains_key(&id)
+                || self.held.contains(&id)
+            {
                 continue;
             }
             match self.pairs.lists.get(&id).cloned() {
@@ -539,7 +690,9 @@ impl Run<'_, '_, '_> {
                     self.mirrored.insert(id, tl);
                 }
                 Some(_) => {
-                    let note = format!("the Google Tasks list for \u{201c}{name}\u{201d} was deleted; that list is no longer mirrored");
+                    let note = format!(
+                        "the Google Tasks list for \u{201c}{name}\u{201d} was deleted; that list is no longer mirrored"
+                    );
                     self.st.lists_off.insert(id, note.clone());
                     self.r.notes.push(note);
                     self.save();
@@ -548,13 +701,31 @@ impl Run<'_, '_, '_> {
                     // Made before a crash cut the answer: that list, not a second one.
                     let pk = format!("list:{id}");
                     let taken: BTreeSet<&String> = self.pairs.lists.values().collect();
-                    let made = self.st.pending.get(&pk).and_then(|p| there.iter().find(|l| l.title == p.title && !taken.contains(&l.id))).map(|l| l.id.clone());
+                    let made = self
+                        .st
+                        .pending
+                        .get(&pk)
+                        .and_then(|p| {
+                            there
+                                .iter()
+                                .find(|l| l.title == p.title && !taken.contains(&l.id))
+                        })
+                        .map(|l| l.id.clone());
                     let tl = match made {
                         Some(tl) => tl,
                         None => {
-                            self.st.pending.insert(pk.clone(), Pending { l: String::new(), title: name.clone() });
+                            self.st.pending.insert(
+                                pk.clone(),
+                                Pending {
+                                    l: String::new(),
+                                    title: name.clone(),
+                                },
+                            );
                             self.save();
-                            let Some(l) = self.call(true, "making a Google Tasks list", |a| a.insert_tasklist(&name))? else {
+                            let Some(l) = self.call(true, "making a Google Tasks list", |a| {
+                                a.insert_tasklist(&name)
+                            })?
+                            else {
                                 continue;
                             };
                             self.r.sent += 1;
@@ -569,7 +740,13 @@ impl Run<'_, '_, '_> {
             }
         }
         // Twin lists still there are listed too (their items move over).
-        self.live_twins = self.pairs.dropped_lists.keys().filter(|tl| ids.contains(*tl)).cloned().collect();
+        self.live_twins = self
+            .pairs
+            .dropped_lists
+            .keys()
+            .filter(|tl| ids.contains(*tl))
+            .cloned()
+            .collect();
         Ok(())
     }
 
@@ -588,11 +765,22 @@ impl Run<'_, '_, '_> {
             return;
         }
         let rank = |id: &str| (id != DEFAULT_LIST, id.to_string());
-        let ok = |e: &glasslet_todo_core::store::ListEntry| !e.read_only() && !self.st.lists_off.contains_key(&e.list.id) && self.pairs.lists.get(&e.list.id).is_none_or(|tl| ids.contains(tl));
+        let ok = |e: &glasslet_todo_core::store::ListEntry| {
+            !e.read_only()
+                && !self.st.lists_off.contains_key(&e.list.id)
+                && self
+                    .pairs
+                    .lists
+                    .get(&e.list.id)
+                    .is_none_or(|tl| ids.contains(tl))
+        };
         let mut groups: BTreeMap<String, Vec<(String, bool)>> = BTreeMap::new();
         // Only this account's lists: two accounts may each have a "Work" (agy design #9).
         for e in self.store.lists.iter().filter(|e| self.mine(&e.list.id)) {
-            groups.entry(norm(&e.list.name)).or_default().push((e.list.id.clone(), ok(e)));
+            groups
+                .entry(norm(&e.list.name))
+                .or_default()
+                .push((e.list.id.clone(), ok(e)));
         }
         let mut folds: Vec<(String, String)> = Vec::new();
         for mut g in groups.into_values().filter(|g| g.len() > 1) {
@@ -606,9 +794,23 @@ impl Run<'_, '_, '_> {
             let made = list_gid(tl);
             if made != *owner && self.store.list(&made).is_some() {
                 // The same keeper `Pairs::merge` keeps for one Google list (agy fold #6).
-                let (keeper, loser) = if rank(owner) < rank(&made) { (owner.clone(), made) } else { (made, owner.clone()) };
-                let fine = |id: &str| self.store.lists.iter().find(|e| e.list.id == id).is_some_and(&ok);
-                if fine(&loser) && fine(&keeper) && loser != DEFAULT_LIST && !folds.iter().any(|(l, _)| *l == loser) {
+                let (keeper, loser) = if rank(owner) < rank(&made) {
+                    (owner.clone(), made)
+                } else {
+                    (made, owner.clone())
+                };
+                let fine = |id: &str| {
+                    self.store
+                        .lists
+                        .iter()
+                        .find(|e| e.list.id == id)
+                        .is_some_and(&ok)
+                };
+                if fine(&loser)
+                    && fine(&keeper)
+                    && loser != DEFAULT_LIST
+                    && !folds.iter().any(|(l, _)| *l == loser)
+                {
                     folds.push((loser, keeper));
                 }
             }
@@ -619,30 +821,47 @@ impl Run<'_, '_, '_> {
             while let Some((_, k)) = self.folded.iter().find(|(l, _)| *l == keeper) {
                 keeper = k.clone();
             }
-            if loser == keeper || self.store.list(&loser).is_none() || self.store.list(&keeper).is_none() {
+            if loser == keeper
+                || self.store.list(&loser).is_none()
+                || self.store.list(&keeper).is_none()
+            {
                 continue;
             }
             if let Err(e) = self.fold_one(&loser, &keeper) {
                 self.held.insert(loser.clone());
-                self.r.errors.push(format!("joining two lists of one name: {e}"));
+                self.r
+                    .errors
+                    .push(format!("joining two lists of one name: {e}"));
             }
         }
     }
 
     fn fold_one(&mut self, loser: &str, keeper: &str) -> Result<(), String> {
-        let (from, to) = (self.store.list(loser).map(|l| l.name.clone()).unwrap_or_default(), self.store.list(keeper).map(|l| l.name.clone()).unwrap_or_default());
+        let (from, to) = (
+            self.store
+                .list(loser)
+                .map(|l| l.name.clone())
+                .unwrap_or_default(),
+            self.store
+                .list(keeper)
+                .map(|l| l.name.clone())
+                .unwrap_or_default(),
+        );
         if let Some(b) = &self.o.backup_root {
             for f in [self.roots.list_file(loser), self.roots.done_file(loser)] {
                 match std::fs::read_to_string(&f) {
                     Ok(t) => {
-                        crate::backup::keep(b, &self.roots.todo, &f, &t, self.o.now).map_err(|e| format!("could not back up {}: {e}", f.display()))?;
+                        crate::backup::keep(b, &self.roots.todo, &f, &t, self.o.now)
+                            .map_err(|e| format!("could not back up {}: {e}", f.display()))?;
                     }
                     Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
                     Err(e) => return Err(format!("could not back up {}: {e}", f.display())),
                 }
             }
         }
-        self.store.list_merge(loser, keeper, self.o.now).map_err(|e| e.to_string())?;
+        self.store
+            .list_merge(loser, keeper, self.o.now)
+            .map_err(|e| e.to_string())?;
         // The tasks moved: the pairs follow before anything else can fail.
         if let Some(lp) = self.pairs.lists.remove(loser) {
             match self.pairs.lists.get(keeper).cloned() {
@@ -652,9 +871,16 @@ impl Run<'_, '_, '_> {
                 Some(kp) if kp != lp => {
                     // Google never deletes its default list: that one stays
                     // and the keeper's other list is the twin (agy fold #5).
-                    let (stay, twin) = if self.g_default.as_deref() == Some(lp.as_str()) { (lp, kp) } else { (kp, lp) };
+                    let (stay, twin) = if self.g_default.as_deref() == Some(lp.as_str()) {
+                        (lp, kp)
+                    } else {
+                        (kp, lp)
+                    };
                     self.pairs.lists.insert(keeper.to_string(), stay.clone());
-                    self.pairs.dropped_lists.entry(twin.clone()).or_insert(self.o.now);
+                    self.pairs
+                        .dropped_lists
+                        .entry(twin.clone())
+                        .or_insert(self.o.now);
                     self.pairs.twin_to.insert(twin.clone(), stay);
                     self.live_twins.insert(twin);
                 }
@@ -666,7 +892,9 @@ impl Run<'_, '_, '_> {
         self.folded.push((loser.to_string(), keeper.to_string()));
         self.save();
         // Empty now; a failure here is tried again next run (then nothing moves).
-        self.store.list_remove(loser, self.o.now).map_err(|e| e.to_string())?;
+        self.store
+            .list_remove(loser, self.o.now)
+            .map_err(|e| e.to_string())?;
         Ok(())
     }
 
@@ -679,29 +907,66 @@ impl Run<'_, '_, '_> {
             return;
         }
         for gl in there {
-            let claimed = self.pairs.lists.values().any(|x| *x == gl.id) || self.pairs.dropped_lists.contains_key(&gl.id);
-            let made_here = self.st.pending.iter().any(|(k, p)| k.starts_with("list:") && p.title == gl.title);
+            let claimed = self.pairs.lists.values().any(|x| *x == gl.id)
+                || self.pairs.dropped_lists.contains_key(&gl.id);
+            let made_here = self
+                .st
+                .pending
+                .iter()
+                .any(|(k, p)| k.starts_with("list:") && p.title == gl.title);
             if claimed || made_here {
                 continue;
             }
-            let free_ok = |e: &glasslet_todo_core::store::ListEntry| !e.read_only() && !self.pairs.lists.contains_key(&e.list.id) && !self.st.lists_off.contains_key(&e.list.id) && !self.held.contains(&e.list.id) && !self.o.others.contains(&e.list.id);
+            let free_ok = |e: &glasslet_todo_core::store::ListEntry| {
+                !e.read_only()
+                    && !self.pairs.lists.contains_key(&e.list.id)
+                    && !self.st.lists_off.contains_key(&e.list.id)
+                    && !self.held.contains(&e.list.id)
+                    && !self.o.others.contains(&e.list.id)
+            };
             // Another account's Google list never joins a list by name: one
             // "Work" per account (GOOGLE-ACCOUNTS-DESIGN §6.2).
-            let free = if self.o.secondary { None } else { self.store.lists.iter().filter(|e| free_ok(e)).find(|e| norm(&e.list.name) == norm(&gl.title)).map(|e| e.list.id.clone()) };
+            let free = if self.o.secondary {
+                None
+            } else {
+                self.store
+                    .lists
+                    .iter()
+                    .filter(|e| free_ok(e))
+                    .find(|e| norm(&e.list.name) == norm(&gl.title))
+                    .map(|e| e.list.id.clone())
+            };
             // The same id on every PC (agy review #5): two PCs taking this
             // list before Drive met make one Glasslet list, not two paired
             // to one Google list. Google's first list is its default list:
             // on a PC that has made none, it becomes the default list (no
             // empty "할일" made and sent to Google).
             let fresh_default = !self.o.secondary
-                && there.first().is_some_and(|f| f.id == gl.id) && self.store.list(DEFAULT_LIST).is_none() && !self.store.trash_lists.iter().any(|t| t.id == DEFAULT_LIST) && !self.pairs.lists.contains_key(DEFAULT_LIST);
-            let lid = if fresh_default { DEFAULT_LIST.to_string() } else { list_gid(&gl.id) };
-            let made = self.store.lists.iter().find(|e| e.list.id == lid).filter(|e| free_ok(e)).map(|e| e.list.id.clone());
+                && there.first().is_some_and(|f| f.id == gl.id)
+                && self.store.list(DEFAULT_LIST).is_none()
+                && !self.store.trash_lists.iter().any(|t| t.id == DEFAULT_LIST)
+                && !self.pairs.lists.contains_key(DEFAULT_LIST);
+            let lid = if fresh_default {
+                DEFAULT_LIST.to_string()
+            } else {
+                list_gid(&gl.id)
+            };
+            let made = self
+                .store
+                .lists
+                .iter()
+                .find(|e| e.list.id == lid)
+                .filter(|e| free_ok(e))
+                .map(|e| e.list.id.clone());
             let by_name = free.is_some();
             let id = match free.or(made) {
                 Some(id) => id,
                 None => {
-                    let name = if gl.title.trim().is_empty() { "Google Tasks".to_string() } else { gl.title.clone() };
+                    let name = if gl.title.trim().is_empty() {
+                        "Google Tasks".to_string()
+                    } else {
+                        gl.title.clone()
+                    };
                     match self.store.list_add_with_id(&lid, &name, self.o.now) {
                         Ok(id) => {
                             self.r.received += 1;
@@ -726,7 +991,10 @@ impl Run<'_, '_, '_> {
         let mut items = Vec::new();
         loop {
             let (t, p, m) = (tl.to_string(), page.clone(), min.clone());
-            let Some(pg) = self.call(false, "listing Google Tasks", |a| a.list(&t, m.as_deref(), p.as_deref()))? else {
+            let Some(pg) = self.call(false, "listing Google Tasks", |a| {
+                a.list(&t, m.as_deref(), p.as_deref())
+            })?
+            else {
                 return Err(Stop::Net("a list could not be read".into()));
             };
             items.extend(pg.items);
@@ -741,32 +1009,66 @@ impl Run<'_, '_, '_> {
         let full = self.full_day || !self.st.ordered;
         let mut tls: Vec<String> = self.mirrored.values().cloned().collect();
         tls.extend(self.live_twins.iter().cloned());
-        let by_g: BTreeMap<String, String> = self.pairs.tasks.iter().map(|(k, p)| (p.g.clone(), k.clone())).collect();
+        let by_g: BTreeMap<String, String> = self
+            .pairs
+            .tasks
+            .iter()
+            .map(|(k, p)| (p.g.clone(), k.clone()))
+            .collect();
         for tl in tls {
             // A twin list is always read whole: it goes only when seen empty.
             let twin = self.pairs.dropped_lists.contains_key(&tl);
-            let mut min = if full || twin || self.st.relist.contains(&tl) { None } else { self.st.cursor.get(&tl).cloned() };
+            let mut min = if full || twin || self.st.relist.contains(&tl) {
+                None
+            } else {
+                self.st.cursor.get(&tl).cloned()
+            };
             let mut items = self.list_whole_or_since(&tl, min.clone())?;
             // A paired item in a new place: its siblings' positions may have
             // changed unseen (moves do not stamp them), so read it whole.
-            let moved = |g: &GTask| by_g.get(&g.id).and_then(|k| self.st.proj.get(k)).is_some_and(|p| p.g == g.id && (p.gp != g.parent || p.pos != g.position));
+            let moved = |g: &GTask| {
+                by_g.get(&g.id)
+                    .and_then(|k| self.st.proj.get(k))
+                    .is_some_and(|p| p.g == g.id && (p.gp != g.parent || p.pos != g.position))
+            };
             // A new item renumbers its siblings unseen too (agy review #4).
             // (Stamped after the cursor: an untitled item, never paired, comes
             // again with the cursor's stamp and must not read whole every run.)
-            let new_item = |g: &GTask| !g.deleted && !g.assigned && !by_g.contains_key(&g.id) && !self.pairs.dropped.contains_key(&g.id) && min.as_deref().is_some_and(|m| g.updated.as_str() > m);
+            let new_item = |g: &GTask| {
+                !g.deleted
+                    && !g.assigned
+                    && !by_g.contains_key(&g.id)
+                    && !self.pairs.dropped.contains_key(&g.id)
+                    && min.as_deref().is_some_and(|m| g.updated.as_str() > m)
+            };
             // A paired open task here whose item this PC has never placed
             // (a pair from another PC, a twin's other key) and that the
             // listing left out: its place is unknown, so read it whole.
-            let lid = self.mirrored.iter().find(|(_, x)| **x == tl).map(|(k, _)| k.clone());
+            let lid = self
+                .mirrored
+                .iter()
+                .find(|(_, x)| **x == tl)
+                .map(|(k, _)| k.clone());
             let unplaced = |items: &[GTask]| {
-                lid.as_ref().and_then(|l| self.store.list(l)).is_some_and(|l| {
-                    l.items.iter().filter(|t| !t.done).any(|t| {
-                        let k = key_of(t);
-                        self.pairs.tasks.get(&k).is_some_and(|p| p.l == tl && !items.iter().any(|g| g.id == p.g) && self.st.proj.get(&k).is_none_or(|x| x.g != p.g || x.pos.is_empty()))
+                lid.as_ref()
+                    .and_then(|l| self.store.list(l))
+                    .is_some_and(|l| {
+                        l.items.iter().filter(|t| !t.done).any(|t| {
+                            let k = key_of(t);
+                            self.pairs.tasks.get(&k).is_some_and(|p| {
+                                p.l == tl
+                                    && !items.iter().any(|g| g.id == p.g)
+                                    && self
+                                        .st
+                                        .proj
+                                        .get(&k)
+                                        .is_none_or(|x| x.g != p.g || x.pos.is_empty())
+                            })
+                        })
                     })
-                })
             };
-            if min.is_some() && (items.iter().any(|g| moved(g) || new_item(g)) || unplaced(&items)) {
+            if min.is_some() && (items.iter().any(|g| moved(g) || new_item(g)) || unplaced(&items))
+            {
                 min = None;
                 items = self.list_whole_or_since(&tl, None)?;
             }
@@ -790,7 +1092,10 @@ impl Run<'_, '_, '_> {
     /// may have numbered their items again without stamping them, and the
     /// imports' and the order pass's places must be Google's real ones.
     fn refresh(&mut self) -> Result<(), Stop> {
-        let tls: Vec<String> = std::mem::take(&mut self.moved).into_iter().filter(|tl| self.mirrored.values().any(|x| x == tl)).collect();
+        let tls: Vec<String> = std::mem::take(&mut self.moved)
+            .into_iter()
+            .filter(|tl| self.mirrored.values().any(|x| x == tl))
+            .collect();
         for tl in tls {
             for g in self.list_whole_or_since(&tl, None)? {
                 self.seen.insert(g.id.clone(), (tl.clone(), g));
@@ -812,7 +1117,13 @@ impl Run<'_, '_, '_> {
             if self.pairs.tasks.contains_key(&key) {
                 continue;
             }
-            let found = self.seen.values().find(|(l, g)| *l == p.l && !g.deleted && g.title == p.title && !paired.contains(&g.id)).map(|(_, g)| g.id.clone());
+            let found = self
+                .seen
+                .values()
+                .find(|(l, g)| {
+                    *l == p.l && !g.deleted && g.title == p.title && !paired.contains(&g.id)
+                })
+                .map(|(_, g)| g.id.clone());
             if let Some(g) = found {
                 self.pairs.tasks.insert(key, Pair { l: p.l, g, m: 0 });
             }
@@ -832,7 +1143,9 @@ impl Run<'_, '_, '_> {
             if ids.len() == 1 {
                 let id = task_of(&keys[0]).to_string();
                 let cur = self.store.get(&id).map(key_of);
-                let keep = cur.filter(|c| keys.contains(c)).unwrap_or_else(|| keys.iter().max().cloned().unwrap_or_default());
+                let keep = cur
+                    .filter(|c| keys.contains(c))
+                    .unwrap_or_else(|| keys.iter().max().cloned().unwrap_or_default());
                 for k in keys.iter().filter(|k| **k != keep) {
                     self.pairs.tasks.remove(k);
                     self.forget_proj(k);
@@ -860,15 +1173,25 @@ impl Run<'_, '_, '_> {
                         let kids: Vec<String> = match self.store.find(&id) {
                             Some((li, At::Open(_))) => {
                                 let l = &self.store.lists[li].list;
-                                l.items.iter().filter(|t| parent_in(l, t) == Some(id.as_str())).map(|t| t.id.clone()).collect()
+                                l.items
+                                    .iter()
+                                    .filter(|t| parent_in(l, t) == Some(id.as_str()))
+                                    .map(|t| t.id.clone())
+                                    .collect()
                             }
                             _ => Vec::new(),
                         };
                         let mut stuck = false;
                         for kid in kids {
-                            let under = if usable { self.store.set_parent(&kid, Some(&kept), Place::Bottom, self.o.now) } else { Err(WriteError::Usage(String::new())) };
+                            let under = if usable {
+                                self.store
+                                    .set_parent(&kid, Some(&kept), Place::Bottom, self.o.now)
+                            } else {
+                                Err(WriteError::Usage(String::new()))
+                            };
                             if under.is_err()
-                                && let Err(e) = self.store.set_parent(&kid, None, Place::Bottom, self.o.now)
+                                && let Err(e) =
+                                    self.store.set_parent(&kid, None, Place::Bottom, self.o.now)
                             {
                                 self.local_err("a twin task's subtask", e);
                                 stuck = true;
@@ -895,7 +1218,13 @@ impl Run<'_, '_, '_> {
     /// Paired items a whole listing did not show: asked one by one; only
     /// 404 or `deleted` counts as gone (§12.4), anything else as unknown.
     fn missing(&mut self) -> Result<(), Stop> {
-        let ask: Vec<(String, String)> = self.pairs.tasks.values().filter(|p| self.full.contains(&p.l) && !self.seen.contains_key(&p.g)).map(|p| (p.l.clone(), p.g.clone())).collect();
+        let ask: Vec<(String, String)> = self
+            .pairs
+            .tasks
+            .values()
+            .filter(|p| self.full.contains(&p.l) && !self.seen.contains_key(&p.g))
+            .map(|p| (p.l.clone(), p.g.clone()))
+            .collect();
         for (l, g) in ask {
             let (tl, id) = (l.clone(), g.clone());
             match self.net.call(false, |a| a.get(&tl, &id)) {
@@ -903,7 +1232,17 @@ impl Run<'_, '_, '_> {
                     self.seen.insert(g, (l, t));
                 }
                 Err(CallErr::Item(TErr::NotFound)) => {
-                    self.seen.insert(g.clone(), (l, GTask { id: g, deleted: true, ..GTask::default() }));
+                    self.seen.insert(
+                        g.clone(),
+                        (
+                            l,
+                            GTask {
+                                id: g,
+                                deleted: true,
+                                ..GTask::default()
+                            },
+                        ),
+                    );
                 }
                 Err(CallErr::Item(e)) => self.r.errors.push(format!("checking a Google task: {e}")),
                 Err(CallErr::Stop(s)) => return Err(s),
@@ -923,7 +1262,9 @@ impl Run<'_, '_, '_> {
                 let Some(pr) = self.st.proj.get(*k).filter(|pr| pr.g == p.g) else {
                     return false;
                 };
-                !t.recurring() && self.seen.get(&p.g).is_some_and(|(_, g)| g.deleted) && here_of(t) == pr.here
+                !t.recurring()
+                    && self.seen.get(&p.g).is_some_and(|(_, g)| g.deleted)
+                    && here_of(t) == pr.here
             })
             .count()
     }
@@ -953,7 +1294,10 @@ impl Run<'_, '_, '_> {
             return;
         };
         for p in self.st.proj.values_mut() {
-            if p.base.as_ref().is_some_and(|(bp, bprev)| *bp == parent && bprev.as_deref() == Some(id)) {
+            if p.base
+                .as_ref()
+                .is_some_and(|(bp, bprev)| *bp == parent && bprev.as_deref() == Some(id))
+            {
                 p.base = Some((parent.clone(), prev.clone()));
             }
         }
@@ -970,7 +1314,12 @@ impl Run<'_, '_, '_> {
             return Some(Vec::new());
         };
         let l = &self.store.lists[li].list;
-        let kids: Vec<Task> = l.items.iter().filter(|t| parent_in(l, t) == Some(id)).cloned().collect();
+        let kids: Vec<Task> = l
+            .items
+            .iter()
+            .filter(|t| parent_in(l, t) == Some(id))
+            .cloned()
+            .collect();
         let mut with = Vec::new();
         for c in kids {
             let ck = key_of(&c);
@@ -979,11 +1328,21 @@ impl Run<'_, '_, '_> {
                 .tasks
                 .get(&ck)
                 .filter(|cp| self.seen.get(&cp.g).is_some_and(|(_, g)| g.deleted))
-                .filter(|cp| self.st.proj.get(&ck).is_some_and(|p| p.g == cp.g && p.here == here_of(&c)))
+                .filter(|cp| {
+                    self.st
+                        .proj
+                        .get(&ck)
+                        .is_some_and(|p| p.g == cp.g && p.here == here_of(&c))
+                })
                 .map(|cp| cp.g.clone());
             match goes {
                 Some(g) => with.push((ck, g)),
-                None => match self.store.set_parent(&c.id, None, Place::After(id.to_string()), self.o.now) {
+                None => match self.store.set_parent(
+                    &c.id,
+                    None,
+                    Place::After(id.to_string()),
+                    self.o.now,
+                ) {
                     Ok(()) => self.r.changed_here = true,
                     Err(e) => {
                         self.local_err("keeping a subtask of a task deleted in Google Tasks", e);
@@ -997,7 +1356,10 @@ impl Run<'_, '_, '_> {
 
     fn delete_there(&mut self, key: &str, tl: &str, g: &str) -> Result<(), Stop> {
         let (l, i) = (tl.to_string(), g.to_string());
-        if self.call(true, "deleting in Google Tasks", |a| a.delete(&l, &i))?.is_some() {
+        if self
+            .call(true, "deleting in Google Tasks", |a| a.delete(&l, &i))?
+            .is_some()
+        {
             self.r.sent += 1;
             self.r.deleted_there += 1;
             self.drop_pair(key, g);
@@ -1017,21 +1379,42 @@ impl Run<'_, '_, '_> {
         let dir = self.roots.trash().join("conflicts");
         let mut n = 0;
         let path = loop {
-            let p = dir.join(format!("gtasks-{}-{}{}.json", t.id, self.o.now, if n == 0 { String::new() } else { format!("-{n}") }));
+            let p = dir.join(format!(
+                "gtasks-{}-{}{}.json",
+                t.id,
+                self.o.now,
+                if n == 0 {
+                    String::new()
+                } else {
+                    format!("-{n}")
+                }
+            ));
             if !p.exists() {
                 break p;
             }
             n += 1;
         };
-        match glasslet_shell::paths::write_atomic(&path, &(serde_json::to_string_pretty(&v).unwrap_or_default() + "\n")) {
+        match glasslet_shell::paths::write_atomic(
+            &path,
+            &(serde_json::to_string_pretty(&v).unwrap_or_default() + "\n"),
+        ) {
             Ok(()) => self.r.aside += 1,
-            Err(e) => self.r.errors.push(format!("keeping Google's values aside: {e}")),
+            Err(e) => self
+                .r
+                .errors
+                .push(format!("keeping Google's values aside: {e}")),
         }
     }
 
     fn insert_there(&mut self, key: &str, tl: &str, t: &Task, at: &Spot) -> Result<(), Stop> {
         let h = here_of(t);
-        self.st.pending.insert(key.to_string(), Pending { l: tl.to_string(), title: cut(&h.title, TITLE_MAX) });
+        self.st.pending.insert(
+            key.to_string(),
+            Pending {
+                l: tl.to_string(),
+                title: cut(&h.title, TITLE_MAX),
+            },
+        );
         self.save();
         let (l, f) = (tl.to_string(), all_fields(&h));
         let mut made = None;
@@ -1048,7 +1431,9 @@ impl Run<'_, '_, '_> {
             Some(g) => g,
             None => {
                 let top = Spot::default();
-                let Some(g) = self.call(true, "adding to Google Tasks", |a| a.insert(&l, &f, &top))? else {
+                let Some(g) =
+                    self.call(true, "adding to Google Tasks", |a| a.insert(&l, &f, &top))?
+                else {
                     self.st.pending.remove(key);
                     return Ok(());
                 };
@@ -1059,8 +1444,28 @@ impl Run<'_, '_, '_> {
         self.r.sent += 1;
         self.r.created_there += 1;
         self.st.pending.remove(key);
-        self.pairs.tasks.insert(key.to_string(), Pair { l: tl.to_string(), g: g.id.clone(), m: 0 });
-        self.st.proj.insert(key.to_string(), Proj { l: tl.to_string(), g: g.id.clone(), etag: g.etag.clone(), here: h, there: there_of(&g), gone: false, gp: g.parent.clone(), pos: g.position.clone(), base: None });
+        self.pairs.tasks.insert(
+            key.to_string(),
+            Pair {
+                l: tl.to_string(),
+                g: g.id.clone(),
+                m: 0,
+            },
+        );
+        self.st.proj.insert(
+            key.to_string(),
+            Proj {
+                l: tl.to_string(),
+                g: g.id.clone(),
+                etag: g.etag.clone(),
+                here: h,
+                there: there_of(&g),
+                gone: false,
+                gp: g.parent.clone(),
+                pos: g.position.clone(),
+                base: None,
+            },
+        );
         self.save();
         Ok(())
     }
@@ -1070,19 +1475,29 @@ impl Run<'_, '_, '_> {
             return Ok(());
         };
         let id = task_of(key).to_string();
-        let tl_now = self.seen.get(&pair.g).map(|(l, _)| l.clone()).unwrap_or_else(|| pair.l.clone());
+        let tl_now = self
+            .seen
+            .get(&pair.g)
+            .map(|(l, _)| l.clone())
+            .unwrap_or_else(|| pair.l.clone());
         // A twin list's items go too (agy fold #3): it is emptied, not left.
         let twins = &self.live_twins;
-        let in_mirror = |tl: &str, m: &BTreeMap<String, String>| m.values().any(|x| x == tl) || twins.contains(tl);
+        let in_mirror = |tl: &str, m: &BTreeMap<String, String>| {
+            m.values().any(|x| x == tl) || twins.contains(tl)
+        };
         let Some((list, _, t)) = local.tasks.get(&id).cloned() else {
             // Not in any list: in the trash, deleted for good, or not readable now.
             if !in_mirror(&tl_now, &self.mirrored) {
                 return Ok(());
             }
-            let gone_here = local.trash.contains_key(&id) || read_purged(self.roots).contains_key(&id);
+            let gone_here =
+                local.trash.contains_key(&id) || read_purged(self.roots).contains_key(&id);
             if gone_here {
-                if let (Some(t), Some(p), Some((_, g))) = (local.trash.get(&id).cloned(), self.st.proj.get(key).cloned(), self.seen.get(&pair.g).cloned())
-                    && !g.deleted
+                if let (Some(t), Some(p), Some((_, g))) = (
+                    local.trash.get(&id).cloned(),
+                    self.st.proj.get(key).cloned(),
+                    self.seen.get(&pair.g).cloned(),
+                ) && !g.deleted
                     && there_of(&g) != p.there
                 {
                     self.aside(&t, &there_of(&g), &pair.g);
@@ -1104,7 +1519,9 @@ impl Run<'_, '_, '_> {
         let target = self.mirrored.get(&list).cloned();
         if target.is_none() {
             // Moved to a list that is not mirrored (or this list is off).
-            if in_mirror(&tl_now, &self.mirrored) && self.pairs.lists.get(&list).is_none_or(|tl| *tl != tl_now) {
+            if in_mirror(&tl_now, &self.mirrored)
+                && self.pairs.lists.get(&list).is_none_or(|tl| *tl != tl_now)
+            {
                 if self.seen.get(&pair.g).is_some_and(|(_, g)| g.deleted) {
                     self.drop_pair(key, &pair.g);
                 } else {
@@ -1121,7 +1538,12 @@ impl Run<'_, '_, '_> {
         if remote.as_ref().is_some_and(|g| g.deleted) {
             if t.recurring() {
                 // Not "skip this time" from a window that holds less: made again at the next occurrence.
-                let mut p = proj.unwrap_or_else(|| Proj { l: tl_now.clone(), g: pair.g.clone(), here: here_of(&t), ..Proj::default() });
+                let mut p = proj.unwrap_or_else(|| Proj {
+                    l: tl_now.clone(),
+                    g: pair.g.clone(),
+                    here: here_of(&t),
+                    ..Proj::default()
+                });
                 if !p.gone {
                     p.gone = true;
                     self.st.proj.insert(key.to_string(), p);
@@ -1151,7 +1573,9 @@ impl Run<'_, '_, '_> {
                             self.drop_pair(&ck, &cg);
                         }
                     }
-                    Err(e) => self.local_err("moving a task deleted in Google Tasks to the trash", e),
+                    Err(e) => {
+                        self.local_err("moving a task deleted in Google Tasks to the trash", e)
+                    }
                 }
             } else {
                 // Changed here since: the edit wins, made again in Google.
@@ -1168,9 +1592,16 @@ impl Run<'_, '_, '_> {
         let mut t = t;
         if tl_now != target {
             let mut along = None;
-            let base = proj.as_ref().map(|p| p.l.clone()).unwrap_or_else(|| pair.l.clone());
+            let base = proj
+                .as_ref()
+                .map(|p| p.l.clone())
+                .unwrap_or_else(|| pair.l.clone());
             let moved_here = target != base;
-            let dest_list = self.pairs.list_of(&tl_now).map(str::to_string).filter(|l| self.mirrored.contains_key(l));
+            let dest_list = self
+                .pairs
+                .list_of(&tl_now)
+                .map(str::to_string)
+                .filter(|l| self.mirrored.contains_key(l));
             if !moved_here && let Some(dest) = dest_list {
                 match self.store.move_to(&id, &dest, self.o.now) {
                     Ok(()) => {
@@ -1187,7 +1618,9 @@ impl Run<'_, '_, '_> {
                 }
             } else {
                 let (l, g, d) = (tl_now.clone(), pair.g.clone(), target.clone());
-                let Some(moved) = self.call(true, "moving in Google Tasks", |a| a.move_to(&l, &g, &d))? else {
+                let Some(moved) =
+                    self.call(true, "moving in Google Tasks", |a| a.move_to(&l, &g, &d))?
+                else {
                     return Ok(());
                 };
                 self.r.sent += 1;
@@ -1195,14 +1628,18 @@ impl Run<'_, '_, '_> {
                     self.pairs.drop_item(&pair.g, self.o.now);
                 }
                 self.moved.insert(target.clone());
-                self.seen.insert(moved.id.clone(), (target.clone(), moved.clone()));
+                self.seen
+                    .insert(moved.id.clone(), (target.clone(), moved.clone()));
                 along = Some(tl_now.clone());
                 tl_now = target.clone();
                 remote = Some(moved);
             }
             let p = self.pairs.tasks.entry(key.to_string()).or_default();
             p.l = tl_now.clone();
-            p.g = remote.as_ref().map(|g| g.id.clone()).unwrap_or_else(|| pair.g.clone());
+            p.g = remote
+                .as_ref()
+                .map(|g| g.id.clone())
+                .unwrap_or_else(|| pair.g.clone());
             p.m += 1;
             if let Some(pr) = self.st.proj.get_mut(key) {
                 pr.l = tl_now.clone();
@@ -1218,7 +1655,12 @@ impl Run<'_, '_, '_> {
             // but paired to the old one: the pair follows (agy 2차 #2).
             self.repair_list(&pair.g, &tl_now);
         }
-        let g_id = self.pairs.tasks.get(key).map(|p| p.g.clone()).unwrap_or(pair.g);
+        let g_id = self
+            .pairs
+            .tasks
+            .get(key)
+            .map(|p| p.g.clone())
+            .unwrap_or(pair.g);
         self.fields(key, &tl_now, &g_id, &t, remote.as_ref(), proj)
     }
 
@@ -1227,8 +1669,19 @@ impl Run<'_, '_, '_> {
     /// is there, this run's listing, its pair and its state follow, so its
     /// own pair neither moves it again (a 404) nor later reads it as gone.
     fn kids_moved_along(&mut self, from: &str, parent: &str, to: &str) -> Result<(), Stop> {
-        let mut kids: BTreeSet<String> = self.seen.values().filter(|(l, x)| l == from && !x.deleted && x.parent.as_deref() == Some(parent)).map(|(_, x)| x.id.clone()).collect();
-        kids.extend(self.st.proj.values().filter(|p| p.l == from && !p.gone && p.gp.as_deref() == Some(parent)).map(|p| p.g.clone()));
+        let mut kids: BTreeSet<String> = self
+            .seen
+            .values()
+            .filter(|(l, x)| l == from && !x.deleted && x.parent.as_deref() == Some(parent))
+            .map(|(_, x)| x.id.clone())
+            .collect();
+        kids.extend(
+            self.st
+                .proj
+                .values()
+                .filter(|p| p.l == from && !p.gone && p.gp.as_deref() == Some(parent))
+                .map(|p| p.g.clone()),
+        );
         for g in kids {
             let (l, id) = (to.to_string(), g.clone());
             match self.net.call(false, |a| a.get(&l, &id)) {
@@ -1246,7 +1699,12 @@ impl Run<'_, '_, '_> {
     /// The pairs and state of Google item `g` say it is in list `tl`.
     fn repair_list(&mut self, g: &str, tl: &str) {
         let mut changed = false;
-        for p in self.pairs.tasks.values_mut().filter(|p| p.g == g && p.l != tl) {
+        for p in self
+            .pairs
+            .tasks
+            .values_mut()
+            .filter(|p| p.g == g && p.l != tl)
+        {
             p.l = tl.to_string();
             p.m += 1;
             changed = true;
@@ -1261,7 +1719,15 @@ impl Run<'_, '_, '_> {
     }
 
     /// Three-way per field (base = `proj`).
-    fn fields(&mut self, key: &str, tl: &str, g: &str, t: &Task, remote: Option<&GTask>, proj: Option<Proj>) -> Result<(), Stop> {
+    fn fields(
+        &mut self,
+        key: &str,
+        tl: &str,
+        g: &str,
+        t: &Task,
+        remote: Option<&GTask>,
+        proj: Option<Proj>,
+    ) -> Result<(), Stop> {
         let here = here_of(t);
         // Not listed (incremental) or the same etag: Google did not change it.
         let there = match (remote, &proj) {
@@ -1296,7 +1762,8 @@ impl Run<'_, '_, '_> {
             }
             Some(p) => {
                 let s = sent(&here);
-                let title_in = here.title.chars().count() <= TITLE_MAX && !there.title.trim().is_empty();
+                let title_in =
+                    here.title.chars().count() <= TITLE_MAX && !there.title.trim().is_empty();
                 let notes_in = here.notes.chars().count() <= NOTES_MAX;
                 let due_in = !t.recurring();
                 // title
@@ -1321,7 +1788,10 @@ impl Run<'_, '_, '_> {
                 match (here.due != p.here.due, there.due != p.there.due) {
                     (true, false) => f.due = Some(s.due.clone()),
                     (false, true) if due_in => {
-                        take.due = Some(there.due.as_deref().and_then(Due::parse).map(|d| Due { date: d.date, time: t.due.and_then(|x| x.time) }));
+                        take.due = Some(there.due.as_deref().and_then(Due::parse).map(|d| Due {
+                            date: d.date,
+                            time: t.due.and_then(|x| x.time),
+                        }));
                         if there.due.is_some() && take.due == Some(None) {
                             take.due = None; // a date we cannot read: left alone
                         }
@@ -1359,8 +1829,16 @@ impl Run<'_, '_, '_> {
             }
         }
         if let Some(d) = take_done {
-            let expect = if t.recurring() { Expect::Due(t.due) } else { Expect::Any };
-            let res = if d { self.store.done(&id, expect, self.o.now) } else { self.store.undone(&id, expect, self.o.now) };
+            let expect = if t.recurring() {
+                Expect::Due(t.due)
+            } else {
+                Expect::Any
+            };
+            let res = if d {
+                self.store.done(&id, expect, self.o.now)
+            } else {
+                self.store.undone(&id, expect, self.o.now)
+            };
             match res {
                 Ok(_) => {
                     self.r.received += 1;
@@ -1405,13 +1883,30 @@ impl Run<'_, '_, '_> {
             now_here.done = d;
         }
         let there_now = echo.as_ref().map(there_of).unwrap_or(there);
-        let etag = echo.as_ref().map(|e| e.etag.clone()).or(proj.as_ref().map(|p| p.etag.clone())).unwrap_or_default();
+        let etag = echo
+            .as_ref()
+            .map(|e| e.etag.clone())
+            .or(proj.as_ref().map(|p| p.etag.clone()))
+            .unwrap_or_default();
         let (gp, pos) = match &echo {
             Some(e) => (e.parent.clone(), e.position.clone()),
-            None => proj.as_ref().map(|p| (p.gp.clone(), p.pos.clone())).unwrap_or_default(),
+            None => proj
+                .as_ref()
+                .map(|p| (p.gp.clone(), p.pos.clone()))
+                .unwrap_or_default(),
         };
         let base = proj.as_ref().and_then(|p| p.base.clone());
-        let p = Proj { l: tl.to_string(), g: g.to_string(), etag, here: now_here, there: there_now, gone: false, gp, pos, base };
+        let p = Proj {
+            l: tl.to_string(),
+            g: g.to_string(),
+            etag,
+            here: now_here,
+            there: there_now,
+            gone: false,
+            gp,
+            pos,
+            base,
+        };
         if self.st.proj.get(key) != Some(&p) {
             self.st.proj.insert(key.to_string(), p);
             self.save();
@@ -1425,12 +1920,25 @@ impl Run<'_, '_, '_> {
     /// hand order (parents first, each after its previous sibling), then
     /// the rest (finished ones) at the top.
     fn locals(&mut self, local: &Local) -> Result<(), Stop> {
-        let lists: Vec<(String, String)> = self.mirrored.iter().map(|(l, tl)| (l.clone(), tl.clone())).collect();
+        let lists: Vec<(String, String)> = self
+            .mirrored
+            .iter()
+            .map(|(l, tl)| (l.clone(), tl.clone()))
+            .collect();
         for (list, tl) in lists {
             let mut done_ids = BTreeSet::new();
-            let gs = self.store.list(&list).map(|l| groups(l, &|_| true)).unwrap_or_default();
+            let gs = self
+                .store
+                .list(&list)
+                .map(|l| groups(l, &|_| true))
+                .unwrap_or_default();
             for (parent, kids) in gs {
-                let gparent = parent.as_ref().and_then(|p| self.store.get(p)).map(key_of).and_then(|k| self.pairs.tasks.get(&k)).map(|p| p.g.clone());
+                let gparent = parent
+                    .as_ref()
+                    .and_then(|p| self.store.get(p))
+                    .map(key_of)
+                    .and_then(|k| self.pairs.tasks.get(&k))
+                    .map(|p| p.g.clone());
                 let mut prev: Option<String> = None;
                 for t in kids {
                     done_ids.insert(t.id.clone());
@@ -1440,7 +1948,14 @@ impl Run<'_, '_, '_> {
                     }
                     if !self.pairs.tasks.contains_key(&key) {
                         // A parent not in Google yet: at the top level for now.
-                        let at = if parent.is_some() && gparent.is_none() { Spot::default() } else { Spot { parent: gparent.clone(), previous: prev.clone() } };
+                        let at = if parent.is_some() && gparent.is_none() {
+                            Spot::default()
+                        } else {
+                            Spot {
+                                parent: gparent.clone(),
+                                previous: prev.clone(),
+                            }
+                        };
                         self.insert_there(&key, &tl, &t, &at)?;
                     }
                     if let Some(p) = self.pairs.tasks.get(&key) {
@@ -1448,7 +1963,12 @@ impl Run<'_, '_, '_> {
                     }
                 }
             }
-            let rest: Vec<Task> = local.tasks.values().filter(|(l, in_file, t)| *in_file && *l == list && !done_ids.contains(&t.id)).map(|(_, _, t)| t.clone()).collect();
+            let rest: Vec<Task> = local
+                .tasks
+                .values()
+                .filter(|(l, in_file, t)| *in_file && *l == list && !done_ids.contains(&t.id))
+                .map(|(_, _, t)| t.clone())
+                .collect();
             for t in rest {
                 let key = key_of(&t);
                 if t.recurring() {
@@ -1466,7 +1986,12 @@ impl Run<'_, '_, '_> {
     /// finished in Google if not yet), an open old one is moved to the
     /// current occurrence instead of making a new item, others go.
     fn occurrences(&mut self, key: &str, t: &Task, local: &Local) -> Result<(), Stop> {
-        let mut others: Vec<String> = self.pairs.keys_of(&t.id).into_iter().filter(|k| k != key).collect();
+        let mut others: Vec<String> = self
+            .pairs
+            .keys_of(&t.id)
+            .into_iter()
+            .filter(|k| k != key)
+            .collect();
         others.sort();
         let mut open = Vec::new();
         for k in others {
@@ -1475,8 +2000,13 @@ impl Run<'_, '_, '_> {
             if local.history.contains(&k) {
                 if pr.as_ref().is_some_and(|x| !x.there.done && !x.gone) {
                     let (l, g) = (p.l.clone(), p.g.clone());
-                    let f = Fields { completed: Some(true), ..Fields::default() };
-                    if let Some(e) = self.call(true, "finishing in Google Tasks", |a| a.patch(&l, &g, &f))? {
+                    let f = Fields {
+                        completed: Some(true),
+                        ..Fields::default()
+                    };
+                    if let Some(e) =
+                        self.call(true, "finishing in Google Tasks", |a| a.patch(&l, &g, &f))?
+                    {
                         self.r.sent += 1;
                         if let Some(x) = self.st.proj.get_mut(&k) {
                             x.there = there_of(&e);
@@ -1500,19 +2030,36 @@ impl Run<'_, '_, '_> {
             // Moved on without finishing: the same item gets the new date.
             let p = self.pairs.tasks[&old].clone();
             let h = here_of(t);
-            let f = Fields { due: Some(h.due.clone()), completed: Some(false), ..Fields::default() };
+            let f = Fields {
+                due: Some(h.due.clone()),
+                completed: Some(false),
+                ..Fields::default()
+            };
             let (l, g) = (p.l.clone(), p.g.clone());
-            if let Some(e) = self.call(true, "moving a repeat's date in Google Tasks", |a| a.patch(&l, &g, &f))? {
+            if let Some(e) = self.call(true, "moving a repeat's date in Google Tasks", |a| {
+                a.patch(&l, &g, &f)
+            })? {
                 self.r.sent += 1;
                 self.pairs.tasks.remove(&old);
                 let mut pr = self.st.proj.remove(&old).unwrap_or_default();
                 // Its Google list stays as it is: a move here goes as a move next time.
-                self.pairs.tasks.insert(key.to_string(), Pair { l: p.l.clone(), g: e.id.clone(), m: p.m });
+                self.pairs.tasks.insert(
+                    key.to_string(),
+                    Pair {
+                        l: p.l.clone(),
+                        g: e.id.clone(),
+                        m: p.m,
+                    },
+                );
                 pr.l = p.l.clone();
                 pr.g = e.id.clone();
                 pr.etag = e.etag.clone();
                 pr.there = there_of(&e);
-                pr.here = Side { due: h.due.clone(), done: false, ..pr.here };
+                pr.here = Side {
+                    due: h.due.clone(),
+                    done: false,
+                    ..pr.here
+                };
                 if pr.here.title.is_empty() {
                     pr.here = h;
                 }
@@ -1536,24 +2083,46 @@ impl Run<'_, '_, '_> {
         if let Some((_, x)) = self.seen.get(g) {
             return Some((x.parent.clone(), x.position.clone()));
         }
-        self.st.proj.get(key).filter(|p| p.g == g && !p.pos.is_empty()).map(|p| (p.gp.clone(), p.pos.clone()))
+        self.st
+            .proj
+            .get(key)
+            .filter(|p| p.g == g && !p.pos.is_empty())
+            .map(|p| (p.gp.clone(), p.pos.clone()))
     }
 
     /// The local task paired with a Google item.
     fn local_of_g(&self, g: &str) -> Option<String> {
-        self.pairs.tasks.iter().find(|(_, p)| p.g == g).map(|(k, _)| task_of(k).to_string())
+        self.pairs
+            .tasks
+            .iter()
+            .find(|(_, p)| p.g == g)
+            .map(|(k, _)| task_of(k).to_string())
     }
 
     /// Where an item new from Google goes here: under the local twin of its
     /// Google parent (a top-level, open, not repeating task of `list`), right
     /// after the nearest earlier Google sibling that is here.
     fn import_place(&self, list: &str, tl: &str, g: &GTask) -> (Option<String>, Place) {
-        let parent = g.parent.as_ref().and_then(|gp| self.local_of_g(gp)).filter(|p| {
-            self.store.find(p).is_some_and(|(li, at)| matches!(at, At::Open(_)) && self.store.lists[li].list.id == list) && self.store.get(p).is_some_and(|t| !t.done && !t.recurring()) && self.store.parent_of(p).is_none()
-        });
+        let parent = g
+            .parent
+            .as_ref()
+            .and_then(|gp| self.local_of_g(gp))
+            .filter(|p| {
+                self.store.find(p).is_some_and(|(li, at)| {
+                    matches!(at, At::Open(_)) && self.store.lists[li].list.id == list
+                }) && self.store.get(p).is_some_and(|t| !t.done && !t.recurring())
+                    && self.store.parent_of(p).is_none()
+            });
         let mut before: Vec<GKeyed> = Vec::new();
-        for (key, pr) in self.pairs.tasks.iter().filter(|(_, pr)| pr.l == tl && pr.g != g.id) {
-            let Some((gp, pos)) = self.g_place(key, &pr.g) else { continue };
+        for (key, pr) in self
+            .pairs
+            .tasks
+            .iter()
+            .filter(|(_, pr)| pr.l == tl && pr.g != g.id)
+        {
+            let Some((gp, pos)) = self.g_place(key, &pr.g) else {
+                continue;
+            };
             if gp != g.parent || (pos.clone(), pr.g.clone()) >= (g.position.clone(), g.id.clone()) {
                 continue;
             }
@@ -1562,7 +2131,10 @@ impl Run<'_, '_, '_> {
                 before.push(((pos, pr.g.clone()), id));
             }
         }
-        let place = before.into_iter().max().map_or(Place::Top, |(_, id)| Place::After(id));
+        let place = before
+            .into_iter()
+            .max()
+            .map_or(Place::Top, |(_, id)| Place::After(id));
         (parent, place)
     }
 
@@ -1571,15 +2143,31 @@ impl Run<'_, '_, '_> {
         let mut items: Vec<(String, GTask)> = self
             .seen
             .values()
-            .filter(|(tl, g)| self.pairs.list_of(tl).is_some_and(|l| self.mirrored.contains_key(l)) && !g.deleted && !g.assigned && !paired.contains(&g.id) && !self.pairs.dropped.contains_key(&g.id))
+            .filter(|(tl, g)| {
+                self.pairs
+                    .list_of(tl)
+                    .is_some_and(|l| self.mirrored.contains_key(l))
+                    && !g.deleted
+                    && !g.assigned
+                    && !paired.contains(&g.id)
+                    && !self.pairs.dropped.contains_key(&g.id)
+            })
             .cloned()
             .collect();
         // Google's order: parents first, siblings by position.
-        items.sort_by(|(la, a), (lb, b)| (la, a.parent.is_some(), &a.position, &a.id).cmp(&(lb, b.parent.is_some(), &b.position, &b.id)));
+        items.sort_by(|(la, a), (lb, b)| {
+            (la, a.parent.is_some(), &a.position, &a.id).cmp(&(
+                lb,
+                b.parent.is_some(),
+                &b.position,
+                &b.id,
+            ))
+        });
         for (tl, g) in items {
             let list = self.pairs.list_of(&tl).unwrap_or_default().to_string();
             let id = gid(&tl, &g.id);
-            let known = self.store.get(&id).is_some() || self.store.trash.iter().any(|t| t.task.id == id);
+            let known =
+                self.store.get(&id).is_some() || self.store.trash.iter().any(|t| t.task.id == id);
             if !known {
                 let title = g.title.trim().to_string();
                 if title.is_empty() {
@@ -1587,14 +2175,25 @@ impl Run<'_, '_, '_> {
                 }
                 let due = g.due.as_deref().and_then(Due::parse);
                 let (parent, place) = self.import_place(&list, &tl, &g);
-                let new = NewTask { title, note: g.notes.clone(), due, ..NewTask::default() };
+                let new = NewTask {
+                    title,
+                    note: g.notes.clone(),
+                    due,
+                    ..NewTask::default()
+                };
                 if let Err(e) = self.store.create_with_id(Some(&list), &id, new, self.o.now) {
                     self.local_err("a new task from Google Tasks", e);
                     continue;
                 }
                 if parent.is_some() || place != Place::Top {
-                    let res = match self.store.set_parent(&id, parent.as_deref(), place, self.o.now) {
-                        Err(WriteError::NotFound(_)) => self.store.set_parent(&id, parent.as_deref(), Place::Top, self.o.now),
+                    let res = match self
+                        .store
+                        .set_parent(&id, parent.as_deref(), place, self.o.now)
+                    {
+                        Err(WriteError::NotFound(_)) => {
+                            self.store
+                                .set_parent(&id, parent.as_deref(), Place::Top, self.o.now)
+                        }
                         r => r,
                     };
                     if let Err(e) = res {
@@ -1608,9 +2207,29 @@ impl Run<'_, '_, '_> {
                 self.r.received += 1;
                 self.r.changed_here = true;
             }
-            self.pairs.tasks.insert(id.clone(), Pair { l: tl.clone(), g: g.id.clone(), m: 0 });
+            self.pairs.tasks.insert(
+                id.clone(),
+                Pair {
+                    l: tl.clone(),
+                    g: g.id.clone(),
+                    m: 0,
+                },
+            );
             if !known && let Some(t) = self.store.get(&id) {
-                self.st.proj.insert(id.clone(), Proj { l: tl.clone(), g: g.id.clone(), etag: g.etag.clone(), here: here_of(t), there: there_of(&g), gone: false, gp: g.parent.clone(), pos: g.position.clone(), base: None });
+                self.st.proj.insert(
+                    id.clone(),
+                    Proj {
+                        l: tl.clone(),
+                        g: g.id.clone(),
+                        etag: g.etag.clone(),
+                        here: here_of(t),
+                        there: there_of(&g),
+                        gone: false,
+                        gp: g.parent.clone(),
+                        pos: g.position.clone(),
+                        base: None,
+                    },
+                );
             }
             self.save();
         }
@@ -1623,7 +2242,15 @@ impl Run<'_, '_, '_> {
     /// place is known), or `None` when the list is not here.
     fn shape(&self, list: &str, tl: &str) -> Option<Shape> {
         let l = self.store.list(list)?;
-        let mut sh = Shape { key: BTreeMap::new(), g: BTreeMap::new(), gparent: BTreeMap::new(), groups: Vec::new(), here: BTreeMap::new(), tgroups: Vec::new(), gkey: BTreeMap::new() };
+        let mut sh = Shape {
+            key: BTreeMap::new(),
+            g: BTreeMap::new(),
+            gparent: BTreeMap::new(),
+            groups: Vec::new(),
+            here: BTreeMap::new(),
+            tgroups: Vec::new(),
+            gkey: BTreeMap::new(),
+        };
         let mut known = BTreeMap::new();
         for t in l.items.iter().filter(|t| !t.done) {
             let key = key_of(t);
@@ -1636,9 +2263,15 @@ impl Run<'_, '_, '_> {
             known.insert(t.id.clone(), (key, p.g.clone(), place, t.recurring()));
         }
         let gs = groups(l, &|t| known.contains_key(&t.id));
-        sh.groups = gs.into_iter().map(|(p, kids)| (p, kids.into_iter().map(|t| t.id).collect())).collect();
+        sh.groups = gs
+            .into_iter()
+            .map(|(p, kids)| (p, kids.into_iter().map(|t| t.id).collect()))
+            .collect();
         sh.here = places(&sh.groups, &|_| true);
-        let g2l: BTreeMap<&str, &str> = known.iter().map(|(id, (_, g, _, _))| (g.as_str(), id.as_str())).collect();
+        let g2l: BTreeMap<&str, &str> = known
+            .iter()
+            .map(|(id, (_, g, _, _))| (g.as_str(), id.as_str()))
+            .collect();
         // Google's groups, in this PC's ids; a parent not mirrored (or a repeat) counts as none.
         let up = |id: &str| -> Option<String> {
             let (_, _, (gp, _), rec) = &known[id];
@@ -1652,12 +2285,20 @@ impl Run<'_, '_, '_> {
             sh.g.insert(id.clone(), g.clone());
             sh.gparent.insert(id.clone(), gp.clone());
             sh.gkey.insert(id.clone(), (pos.clone(), g.clone()));
-            by_parent.entry(up(id)).or_default().push(((pos.clone(), g.clone()), id.clone()));
+            by_parent
+                .entry(up(id))
+                .or_default()
+                .push(((pos.clone(), g.clone()), id.clone()));
         }
         for v in by_parent.values_mut() {
             v.sort();
         }
-        let top: Vec<String> = by_parent.remove(&None).unwrap_or_default().into_iter().map(|x| x.1).collect();
+        let top: Vec<String> = by_parent
+            .remove(&None)
+            .unwrap_or_default()
+            .into_iter()
+            .map(|x| x.1)
+            .collect();
         let mut tg = vec![(None, top.clone())];
         for p in &top {
             if let Some(kids) = by_parent.remove(&Some(p.clone())) {
@@ -1676,7 +2317,11 @@ impl Run<'_, '_, '_> {
         };
         // Compared among tasks with a base only: new pairs are placed by
         // their insert or import, not read as their neighbours' moves.
-        let raw: BTreeMap<String, (Option<String>, Option<String>)> = sh.key.iter().filter_map(|(id, k)| Some((id.clone(), self.st.proj.get(k)?.base.clone()?))).collect();
+        let raw: BTreeMap<String, (Option<String>, Option<String>)> = sh
+            .key
+            .iter()
+            .filter_map(|(id, k)| Some((id.clone(), self.st.proj.get(k)?.base.clone()?)))
+            .collect();
         let all_based = places(&sh.groups, &|id| raw.contains_key(id));
         // A previous sibling that has left (finished, deleted, moved away on
         // either side) is no move of the task after it (agy review #2): its
@@ -1690,7 +2335,17 @@ impl Run<'_, '_, '_> {
                 let resolved = loop {
                     match &prev {
                         Some(p) if !raw.contains_key(p) => {
-                            let pb = self.st.proj.get(p).or_else(|| self.pairs.keys_of(p).first().and_then(|k| self.st.proj.get(k))).and_then(|x| x.base.clone());
+                            let pb = self
+                                .st
+                                .proj
+                                .get(p)
+                                .or_else(|| {
+                                    self.pairs
+                                        .keys_of(p)
+                                        .first()
+                                        .and_then(|k| self.st.proj.get(k))
+                                })
+                                .and_then(|x| x.base.clone());
                             match pb {
                                 Some(pb) if pb.0 == b.0 && hops < 1000 => prev = pb.1,
                                 _ => break false,
@@ -1713,15 +2368,23 @@ impl Run<'_, '_, '_> {
         let ok = |id: &str| bases.get(id).is_some_and(|b| all_based.get(id) == Some(b));
         let (here_b, there_b) = (places(&sh.groups, &ok), places(&sh.tgroups, &ok));
         for id in sh.tgroups.iter().flat_map(|(_, k)| k.iter()) {
-            let (Some(base), Some(here), Some(there)) = (bases.get(id), here_b.get(id), there_b.get(id)) else {
+            let (Some(base), Some(here), Some(there)) =
+                (bases.get(id), here_b.get(id), there_b.get(id))
+            else {
                 continue;
             };
             if base != here || base == there || here == there {
                 continue;
             }
             let place = there.1.clone().map_or(Place::Top, Place::After);
-            let res = match self.store.set_parent(id, there.0.as_deref(), place, self.o.now) {
-                Err(WriteError::NotFound(_)) => self.store.set_parent(id, there.0.as_deref(), Place::Top, self.o.now),
+            let res = match self
+                .store
+                .set_parent(id, there.0.as_deref(), place, self.o.now)
+            {
+                Err(WriteError::NotFound(_)) => {
+                    self.store
+                        .set_parent(id, there.0.as_deref(), Place::Top, self.o.now)
+                }
                 r => r,
             };
             match res {
@@ -1746,12 +2409,23 @@ impl Run<'_, '_, '_> {
         let mut moves: Vec<(String, Spot)> = Vec::new();
         for (parent, kids) in &sh.groups {
             let gparent = parent.as_ref().map(|p| sh.g[p].clone());
-            let same: Vec<(usize, (String, String))> = kids.iter().enumerate().filter(|(_, k)| sh.gparent[*k] == gparent).map(|(i, k)| (i, sh.gkey[k].clone())).collect();
+            let same: Vec<(usize, (String, String))> = kids
+                .iter()
+                .enumerate()
+                .filter(|(_, k)| sh.gparent[*k] == gparent)
+                .map(|(i, k)| (i, sh.gkey[k].clone()))
+                .collect();
             let stay = keep(&same);
             let mut prev: Option<String> = None;
             for (i, k) in kids.iter().enumerate() {
                 if !stay.contains(&i) {
-                    moves.push((k.clone(), Spot { parent: gparent.clone(), previous: prev.clone() }));
+                    moves.push((
+                        k.clone(),
+                        Spot {
+                            parent: gparent.clone(),
+                            previous: prev.clone(),
+                        },
+                    ));
                 }
                 prev = Some(sh.g[k].clone());
             }
@@ -1767,13 +2441,43 @@ impl Run<'_, '_, '_> {
             }
             let gk = sh.g[k].clone();
             // As last read: this run's listing, else the places kept.
-            let mut under: BTreeSet<(String, String)> = self.seen.values().filter(|(l, x)| l == tl && !x.deleted && x.parent.as_deref() == Some(gk.as_str())).map(|(_, x)| (x.position.clone(), x.id.clone())).collect();
-            under.extend(sh.gparent.iter().filter(|(id, gp)| gp.as_deref() == Some(gk.as_str()) && !self.seen.contains_key(&sh.g[*id])).map(|(id, _)| sh.gkey[id].clone()));
+            let mut under: BTreeSet<(String, String)> = self
+                .seen
+                .values()
+                .filter(|(l, x)| l == tl && !x.deleted && x.parent.as_deref() == Some(gk.as_str()))
+                .map(|(_, x)| (x.position.clone(), x.id.clone()))
+                .collect();
+            under.extend(
+                sh.gparent
+                    .iter()
+                    .filter(|(id, gp)| {
+                        gp.as_deref() == Some(gk.as_str()) && !self.seen.contains_key(&sh.g[*id])
+                    })
+                    .map(|(id, _)| sh.gkey[id].clone()),
+            );
             // Finished ones an incremental listing left out (agy 2차 #4).
             let known: BTreeSet<String> = under.iter().map(|(_, g)| g.clone()).collect();
-            under.extend(self.st.proj.values().filter(|p| p.l == tl && !p.gone && p.gp.as_deref() == Some(gk.as_str()) && !self.seen.contains_key(&p.g) && !known.contains(&p.g)).map(|p| (p.pos.clone(), p.g.clone())));
+            under.extend(
+                self.st
+                    .proj
+                    .values()
+                    .filter(|p| {
+                        p.l == tl
+                            && !p.gone
+                            && p.gp.as_deref() == Some(gk.as_str())
+                            && !self.seen.contains_key(&p.g)
+                            && !known.contains(&p.g)
+                    })
+                    .map(|p| (p.pos.clone(), p.g.clone())),
+            );
             for (_, c) in under.into_iter().rev() {
-                evacuate.push((c, Spot { parent: None, previous: Some(gk.clone()) }));
+                evacuate.push((
+                    c,
+                    Spot {
+                        parent: None,
+                        previous: Some(gk.clone()),
+                    },
+                ));
             }
         }
         if !moves.is_empty() {
@@ -1787,7 +2491,8 @@ impl Run<'_, '_, '_> {
         let mut stuck: BTreeSet<String> = BTreeSet::new();
         for (g, at) in evacuate {
             let l = tl.to_string();
-            let Some(e) = self.call(true, "ordering in Google Tasks", |a| a.place(&l, &g, &at))? else {
+            let Some(e) = self.call(true, "ordering in Google Tasks", |a| a.place(&l, &g, &at))?
+            else {
                 stuck.extend(at.previous.clone());
                 continue;
             };
@@ -1808,7 +2513,8 @@ impl Run<'_, '_, '_> {
                 refused.insert(id);
                 continue;
             }
-            let Some(e) = self.call(true, "ordering in Google Tasks", |a| a.place(&l, &g, &at))? else {
+            let Some(e) = self.call(true, "ordering in Google Tasks", |a| a.place(&l, &g, &at))?
+            else {
                 // Its base stays: next time it is still this PC's move, never pulled back.
                 refused.insert(id);
                 continue;
@@ -1831,7 +2537,10 @@ impl Run<'_, '_, '_> {
         }
         let mut changed = self.st.pushing.remove(tl);
         for (id, here) in sh.here.iter().filter(|(id, _)| !refused.contains(*id)) {
-            let fresh = self.seen.get(&sh.g[id]).map(|(_, x)| (x.parent.clone(), x.position.clone()));
+            let fresh = self
+                .seen
+                .get(&sh.g[id])
+                .map(|(_, x)| (x.parent.clone(), x.position.clone()));
             if let Some(p) = self.st.proj.get_mut(&sh.key[id]) {
                 if p.base.as_ref() != Some(here) {
                     p.base = Some(here.clone());
@@ -1854,7 +2563,11 @@ impl Run<'_, '_, '_> {
 
     fn order(&mut self) -> Result<(), Stop> {
         self.store.reload();
-        let lists: Vec<(String, String)> = self.mirrored.iter().map(|(l, tl)| (l.clone(), tl.clone())).collect();
+        let lists: Vec<(String, String)> = self
+            .mirrored
+            .iter()
+            .map(|(l, tl)| (l.clone(), tl.clone()))
+            .collect();
         for (list, tl) in &lists {
             // A run stopped while sending this list's order: this PC's order wins.
             if !self.st.pushing.contains(tl) {
@@ -1872,10 +2585,20 @@ impl Run<'_, '_, '_> {
     /// the kept list, and the twin goes when it is empty (§12.2).
     fn retired(&mut self) -> Result<(), Stop> {
         // Items dropped as twins (or left behind by a move) still live in Google: deleted.
-        let stale: Vec<(String, String)> = self.seen.values().filter(|(_, g)| !g.deleted && self.pairs.dropped.contains_key(&g.id)).map(|(l, g)| (l.clone(), g.id.clone())).collect();
+        let stale: Vec<(String, String)> = self
+            .seen
+            .values()
+            .filter(|(_, g)| !g.deleted && self.pairs.dropped.contains_key(&g.id))
+            .map(|(l, g)| (l.clone(), g.id.clone()))
+            .collect();
         for (tl, g) in stale {
             let (l, i) = (tl.clone(), g.clone());
-            if self.call(true, "deleting a twin in Google Tasks", |a| a.delete(&l, &i))?.is_some() {
+            if self
+                .call(true, "deleting a twin in Google Tasks", |a| {
+                    a.delete(&l, &i)
+                })?
+                .is_some()
+            {
                 self.r.sent += 1;
                 self.r.deleted_there += 1;
                 if let Some((_, x)) = self.seen.get_mut(&g) {
@@ -1888,13 +2611,23 @@ impl Run<'_, '_, '_> {
             if !self.full.contains(&tl) {
                 continue;
             }
-            let items: Vec<GTask> = self.seen.values().filter(|(l, g)| *l == tl && !g.deleted).map(|(_, g)| g.clone()).collect();
+            let items: Vec<GTask> = self
+                .seen
+                .values()
+                .filter(|(l, g)| *l == tl && !g.deleted)
+                .map(|(_, g)| g.clone())
+                .collect();
             if items.is_empty() {
                 if self.g_default.as_deref() == Some(tl.as_str()) {
                     continue; // Google keeps its default list (agy fold #5)
                 }
                 let l = tl.clone();
-                if self.call(true, "removing an empty twin list", |a| a.delete_tasklist(&l))?.is_some() {
+                if self
+                    .call(true, "removing an empty twin list", |a| {
+                        a.delete_tasklist(&l)
+                    })?
+                    .is_some()
+                {
                     self.r.sent += 1;
                 }
                 continue;
@@ -1908,7 +2641,8 @@ impl Run<'_, '_, '_> {
                 .iter()
                 .filter(|(k, _)| {
                     let id = task_of(k);
-                    self.store.get(id).is_some_and(|t| key_of(t) == **k) || self.store.trash.iter().any(|t| t.task.id == id)
+                    self.store.get(id).is_some_and(|t| key_of(t) == **k)
+                        || self.store.trash.iter().any(|t| t.task.id == id)
                 })
                 .map(|(_, p)| p.g.clone())
                 .collect();
@@ -1917,14 +2651,29 @@ impl Run<'_, '_, '_> {
                     break;
                 };
                 let (l, i, d) = (tl.clone(), g.id.clone(), dest.clone());
-                if let Some(moved) = self.call(true, "moving out of a twin list", |a| a.move_to(&l, &i, &d))? {
+                if let Some(moved) =
+                    self.call(true, "moving out of a twin list", |a| a.move_to(&l, &i, &d))?
+                {
                     self.r.sent += 1;
-                    let keys: Vec<String> = self.pairs.tasks.iter().filter(|(_, p)| p.g == g.id).map(|(k, _)| k.clone()).collect();
+                    let keys: Vec<String> = self
+                        .pairs
+                        .tasks
+                        .iter()
+                        .filter(|(_, p)| p.g == g.id)
+                        .map(|(k, _)| k.clone())
+                        .collect();
                     if moved.id != g.id && !keys.is_empty() {
                         self.pairs.drop_item(&g.id, self.o.now);
                     }
                     for k in keys {
-                        self.pairs.tasks.insert(k.clone(), Pair { l: dest.clone(), g: moved.id.clone(), m: 0 });
+                        self.pairs.tasks.insert(
+                            k.clone(),
+                            Pair {
+                                l: dest.clone(),
+                                g: moved.id.clone(),
+                                m: 0,
+                            },
+                        );
                         if let Some(pr) = self.st.proj.get_mut(&k) {
                             pr.l = dest.clone();
                             pr.g = moved.id.clone();
@@ -1942,16 +2691,29 @@ impl Run<'_, '_, '_> {
         // Folded twins may chain (G3 → G2 → G1, agy fold #4).
         let mut at = twin.to_string();
         for _ in 0..16 {
-            let Some(to) = self.pairs.twin_to.get(&at) else { break };
+            let Some(to) = self.pairs.twin_to.get(&at) else {
+                break;
+            };
             if self.mirrored.values().any(|m| m == to) {
                 return Some(to.clone());
             }
             at = to.clone();
         }
-        let ids: Vec<&str> = self.seen.values().filter(|(l, _)| l == twin).map(|(_, g)| g.id.as_str()).collect();
-        self.pairs.tasks.iter().filter(|(_, p)| ids.contains(&p.g.as_str())).find_map(|(k, _)| self.store.get(task_of(k)).and_then(|_| {
-            let (li, _) = self.store.find(task_of(k))?;
-            self.mirrored.get(&self.store.lists[li].list.id).cloned()
-        }))
+        let ids: Vec<&str> = self
+            .seen
+            .values()
+            .filter(|(l, _)| l == twin)
+            .map(|(_, g)| g.id.as_str())
+            .collect();
+        self.pairs
+            .tasks
+            .iter()
+            .filter(|(_, p)| ids.contains(&p.g.as_str()))
+            .find_map(|(k, _)| {
+                self.store.get(task_of(k)).and_then(|_| {
+                    let (li, _) = self.store.find(task_of(k))?;
+                    self.mirrored.get(&self.store.lists[li].list.id).cloned()
+                })
+            })
     }
 }

@@ -15,12 +15,12 @@ mod remind;
 mod sync;
 mod view;
 
+use crate::memo_ui::MemoUi;
+use crate::platform::drag::{self, Mover};
 use glasslet_memo_core::i18n::{self, t, tf};
 use glasslet_memo_core::search::{self, Prepared};
 use glasslet_memo_core::store::{Change, Trashed, TrashedBoard};
 use glasslet_memo_core::{Card, MemoPrefs, Prefs, Store, WinState, md, prefs::Geometry};
-use crate::memo_ui::MemoUi;
-use crate::platform::drag::{self, Mover};
 use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -148,7 +148,11 @@ fn data_root(prefs: &Prefs) -> PathBuf {
 }
 
 fn set_language(code: &str) {
-    let lang = if code.is_empty() { i18n::system_lang() } else { code };
+    let lang = if code.is_empty() {
+        i18n::system_lang()
+    } else {
+        code
+    };
     i18n::set_lang(lang);
     glasslet_shell::shown::set_lang(lang);
     let _ = slint::select_bundled_translation(lang);
@@ -156,7 +160,15 @@ fn set_language(code: &str) {
 
 /// The shared glass parts' words (glasslet-ui UiTxt), per window.
 /// The light-or-dark modes, as words (crate::platform::look).
-const LOOK_WORDS: [&str; 3] = [if platform::MOBILE { "Follow the system" } else { "Follow the desktop" }, "Light", "Dark"];
+const LOOK_WORDS: [&str; 3] = [
+    if platform::MOBILE {
+        "Follow the system"
+    } else {
+        "Follow the desktop"
+    },
+    "Light",
+    "Dark",
+];
 
 /// Alt+D (QCalc's key) and the setting: the next mode, for Memo only.
 fn look_next(app: &Shared) {
@@ -188,7 +200,15 @@ fn ui_words(g: UiTxt<'_>) {
 impl App {
     fn save_prefs(&mut self) {
         // The sync writes this file under the same lock (for a moment only).
-        let _lock = self.prefs_file.as_ref().and_then(|f| f.parent()).and_then(|d| glasslet_shell::paths::DirLock::try_acquire_for(d, Duration::from_secs(1)).ok().flatten());
+        let _lock = self
+            .prefs_file
+            .as_ref()
+            .and_then(|f| f.parent())
+            .and_then(|d| {
+                glasslet_shell::paths::DirLock::try_acquire_for(d, Duration::from_secs(1))
+                    .ok()
+                    .flatten()
+            });
         // Settings synced from another PC since our last write: take them in
         // first, so this write does not undo them (SUITE-SYNC-DESIGN §6).
         if self.absorb_prefs() {
@@ -204,15 +224,23 @@ impl App {
     /// the list's tint) from settings.json when another program changed it.
     /// True when one changed.
     fn absorb_prefs(&mut self) -> bool {
-        let Some(f) = self.prefs_file.clone() else { return false };
+        let Some(f) = self.prefs_file.clone() else {
+            return false;
+        };
         let m = glasslet_shell::paths::mtime(&f);
         if m == self.prefs_mtime {
             return false;
         }
         self.prefs_mtime = m;
-        let Some(disk) = std::fs::read_to_string(&f).ok().map(|t| Prefs::parse(&t)) else { return false };
+        let Some(disk) = std::fs::read_to_string(&f).ok().map(|t| Prefs::parse(&t)) else {
+            return false;
+        };
         let p = &mut self.prefs;
-        let changed = p.lang != disk.lang || p.view != disk.view || p.motion != disk.motion || p.rename_with_title != disk.rename_with_title || p.list_tint != disk.list_tint;
+        let changed = p.lang != disk.lang
+            || p.view != disk.view
+            || p.motion != disk.motion
+            || p.rename_with_title != disk.rename_with_title
+            || p.list_tint != disk.list_tint;
         p.lang = disk.lang;
         p.view = disk.view;
         p.motion = disk.motion;
@@ -226,7 +254,9 @@ impl App {
     }
 
     fn card_tint(&mut self, path: &str) -> String {
-        self.store.card(path).map_or_else(|| glasslet_memo_core::DEFAULT_TINT.to_string(), |c| c.tint)
+        self.store
+            .card(path)
+            .map_or_else(|| glasslet_memo_core::DEFAULT_TINT.to_string(), |c| c.tint)
     }
 
     fn win(&self, id: i32) -> Option<usize> {
@@ -234,13 +264,18 @@ impl App {
     }
 
     fn win_of(&self, path: &str) -> Option<usize> {
-        self.wins.iter().position(|w| w.path == path && w.deleted.is_none())
+        self.wins
+            .iter()
+            .position(|w| w.path == path && w.deleted.is_none())
     }
 
     fn prepared(&mut self, path: &str) -> Option<&Prepared> {
         let m = self.store.get(path)?;
         let (stamp, len) = (m.modified, m.text.len());
-        let fresh = self.prepared.get(path).is_some_and(|p| p.0 == stamp && p.1 == len);
+        let fresh = self
+            .prepared
+            .get(path)
+            .is_some_and(|p| p.0 == stamp && p.1 == len);
         if !fresh {
             let p = Prepared::new(&m.text);
             self.prepared.insert(path.to_string(), (stamp, len, p));
@@ -256,8 +291,17 @@ impl App {
 
     fn toast(&mut self, text: &str, kind: i32, action: &str) {
         self.toast_seq += 1;
-        let toast = Toast { id: self.toast_seq, text: text.into(), kind, action: action.into(), leaving: false };
-        self.toasts.push(ToastEntry { toast, until: Instant::now() + UNDO_FOR });
+        let toast = Toast {
+            id: self.toast_seq,
+            text: text.into(),
+            kind,
+            action: action.into(),
+            leaving: false,
+        };
+        self.toasts.push(ToastEntry {
+            toast,
+            until: Instant::now() + UNDO_FOR,
+        });
         self.toasts.retain(|t| !t.toast.leaving);
         if self.toasts.len() > 3 {
             self.toasts.remove(0);
@@ -296,7 +340,10 @@ fn open_memo(app: &Shared, path: &str, focus: bool) {
     if !folder.is_empty() && !platform::MOBILE {
         open_board(app, &folder, Some(path));
         if focus {
-            let ui = app.borrow().win_of(path).map(|i| app.borrow().wins[i].ui.clone_strong());
+            let ui = app
+                .borrow()
+                .win_of(path)
+                .map(|i| app.borrow().wins[i].ui.clone_strong());
             if let Some(ui) = ui {
                 ready_to_type(&ui);
             }
@@ -304,7 +351,11 @@ fn open_memo(app: &Shared, path: &str, focus: bool) {
         return;
     }
     // Out of a board just now: its frame goes, a window comes.
-    let frame = app.borrow().win_of(path).filter(|&i| app.borrow().wins[i].ui.memo_window().is_none()).map(|i| app.borrow().wins[i].id);
+    let frame = app
+        .borrow()
+        .win_of(path)
+        .filter(|&i| app.borrow().wins[i].ui.memo_window().is_none())
+        .map(|i| app.borrow().wins[i].id);
     if let Some(id) = frame {
         close_win(app, id);
     }
@@ -319,14 +370,20 @@ fn open_memo(app: &Shared, path: &str, focus: bool) {
     let a = app.borrow();
     let state = a.prefs.memos.get(path).cloned().unwrap_or_default();
     let (pos, on_top, monitor) = (state.pos, state.on_top, state.monitor);
-    let Some(ui) = a.wins[idx].ui.memo_window().map(|m| m.clone_strong()) else { return };
+    let Some(ui) = a.wins[idx].ui.memo_window().map(|m| m.clone_strong()) else {
+        return;
+    };
     // A phone shares one window among all: "visible" says nothing there.
     let was = ui.window().is_visible() && !platform::MOBILE;
     drop(a);
     if !was {
         // Created where it was (no jump from the system's place), checked
         // again against the monitors once it shows.
-        crate::platform::window::restore_place(ui.window(), pos, monitor.as_ref().map(|(n, p)| (n.as_str(), *p)));
+        crate::platform::window::restore_place(
+            ui.window(),
+            pos,
+            monitor.as_ref().map(|(n, p)| (n.as_str(), *p)),
+        );
         let _ = ui.show();
         when_ready(&ui, move |ui| {
             let mon = monitor.as_ref().map(|(n, p)| (n.as_str(), *p));
@@ -359,7 +416,15 @@ fn refresh_reminds(app: &Shared, i: usize) {
     let a = app.borrow();
     let Some(w) = a.wins.get(i) else { return };
     let next = remind::next_of(&w.path);
-    let text = next.map(|t| if remind::later_day(t) { format!("{} {}", t_day(t), remind::hm(t)) } else { remind::hm(t) }).unwrap_or_default();
+    let text = next
+        .map(|t| {
+            if remind::later_day(t) {
+                format!("{} {}", t_day(t), remind::hm(t))
+            } else {
+                remind::hm(t)
+            }
+        })
+        .unwrap_or_default();
     let now = glasslet_shell::time::now_ms();
     let mut items: Vec<MenuEntry> = remind::choices(now)
         .into_iter()
@@ -371,12 +436,25 @@ fn refresh_reminds(app: &Shared, i: usize) {
                 "evening" => tf("This evening, {}", &[&remind::hm(at)]),
                 _ => tf("Tomorrow, {}", &[&remind::hm(at)]),
             };
-            MenuEntry { id: format!("remind:{id}").into(), label: label.into(), ..Default::default() }
+            MenuEntry {
+                id: format!("remind:{id}").into(),
+                label: label.into(),
+                ..Default::default()
+            }
         })
         .collect();
-    items.push(MenuEntry { id: "remind:other".into(), label: t("Other time or repeat…").into(), ..Default::default() });
+    items.push(MenuEntry {
+        id: "remind:other".into(),
+        label: t("Other time or repeat…").into(),
+        ..Default::default()
+    });
     if next.is_some() {
-        items.push(MenuEntry { id: "remind:off".into(), label: t("No reminder").into(), danger: true, ..Default::default() });
+        items.push(MenuEntry {
+            id: "remind:off".into(),
+            label: t("No reminder").into(),
+            danger: true,
+            ..Default::default()
+        });
     }
     if w.ui.get_remind_text() != text.as_str() {
         w.ui.set_remind_text(text.into());
@@ -386,8 +464,12 @@ fn refresh_reminds(app: &Shared, i: usize) {
 
 /// `12/3` of a day that is not today.
 fn t_day(t: i64) -> String {
-    let d = glasslet_shell::time::date_of(t + glasslet_shell::time::local_offset_secs(t / 1000) * 1000);
-    let (m, dd) = (d.get(5..7).unwrap_or("").trim_start_matches('0'), d.get(8..10).unwrap_or("").trim_start_matches('0'));
+    let d =
+        glasslet_shell::time::date_of(t + glasslet_shell::time::local_offset_secs(t / 1000) * 1000);
+    let (m, dd) = (
+        d.get(5..7).unwrap_or("").trim_start_matches('0'),
+        d.get(8..10).unwrap_or("").trim_start_matches('0'),
+    );
     format!("{m}/{dd}")
 }
 
@@ -405,16 +487,31 @@ fn remind_chose(app: &Shared, i: usize, what: &str) {
         "other" => {
             // Clock's own alarm sheet, with this memo attached.
             let exe = glasslet_shell::reminders::app_exe("clock");
-            if std::process::Command::new(exe).args(["--remind-memo", &path]).spawn().is_err() {
-                app.borrow_mut().toast(t("Glasslet Clock is not installed."), 1, "");
+            if std::process::Command::new(exe)
+                .args(["--remind-memo", &path])
+                .spawn()
+                .is_err()
+            {
+                app.borrow_mut()
+                    .toast(t("Glasslet Clock is not installed."), 1, "");
             }
         }
         id => {
             let now = glasslet_shell::time::now_ms();
-            let Some((_, at)) = remind::choices(now).into_iter().find(|(c, _)| c == id) else { return };
+            let Some((_, at)) = remind::choices(now).into_iter().find(|(c, _)| c == id) else {
+                return;
+            };
             remind::set(&path, &title, at);
-            let running = glasslet_shell::paths::state_root().is_some_and(|d| glasslet_shell::instance::running(&d.join("clock")));
-            let msg = if running { tf("Reminder at {}", &[&remind::hm(at)]) } else { tf("Reminder at {}. Glasslet Clock rings it; start Clock.", &[&remind::hm(at)]) };
+            let running = glasslet_shell::paths::state_root()
+                .is_some_and(|d| glasslet_shell::instance::running(&d.join("clock")));
+            let msg = if running {
+                tf("Reminder at {}", &[&remind::hm(at)])
+            } else {
+                tf(
+                    "Reminder at {}. Glasslet Clock rings it; start Clock.",
+                    &[&remind::hm(at)],
+                )
+            };
             app.borrow_mut().toast(&msg, 0, "");
         }
     }
@@ -447,19 +544,23 @@ fn when_ready<C: ComponentHandle + 'static>(ui: &C, f: impl FnOnce(&C) + 'static
     let weak = ui.as_weak();
     let mut f = Some(f);
     let mut tries = 0;
-    timer.start(slint::TimerMode::Repeated, Duration::from_millis(16), move || {
-        tries += 1;
-        let Some(ui) = weak.upgrade() else {
-            keep.stop();
-            return;
-        };
-        if crate::platform::native::exists(ui.window()) || tries > 60 {
-            if let Some(f) = f.take() {
-                f(&ui);
+    timer.start(
+        slint::TimerMode::Repeated,
+        Duration::from_millis(16),
+        move || {
+            tries += 1;
+            let Some(ui) = weak.upgrade() else {
+                keep.stop();
+                return;
+            };
+            if crate::platform::native::exists(ui.window()) || tries > 60 {
+                if let Some(f) = f.take() {
+                    f(&ui);
+                }
+                keep.stop();
             }
-            keep.stop();
-        }
-    });
+        },
+    );
 }
 
 /// The glass window's requests once it exists: KDE's blur behind it, and
@@ -501,12 +602,20 @@ fn make_win(app: &Shared, path: &str) -> Option<usize> {
         id = a.next_id;
         let memo = a.store.get(path)?.clone();
         let card = a.store.card(path);
-        let tint_name = card.as_ref().map_or(glasslet_memo_core::DEFAULT_TINT, |c| c.tint.as_str()).to_string();
+        let tint_name = card
+            .as_ref()
+            .map_or(glasslet_memo_core::DEFAULT_TINT, |c| c.tint.as_str())
+            .to_string();
         let tint = a.tint_of(&tint_name);
         ui.set_win_id(id);
         ui.set_memo_tints(a.memo_tints.clone());
         ui.set_tint_names(tint_names());
-        ui.set_tint_pick(glasslet_memo_core::TINTS.iter().position(|t| *t == tint_name).map_or(-1, |i| i as i32));
+        ui.set_tint_pick(
+            glasslet_memo_core::TINTS
+                .iter()
+                .position(|t| *t == tint_name)
+                .map_or(-1, |i| i as i32),
+        );
         ui.set_lines(view::md_lines(&memo.text, tint.accent, 400));
         ui.set_tint(tint);
         ui.set_source(memo.text.clone().into());
@@ -521,15 +630,37 @@ fn make_win(app: &Shared, path: &str) -> Option<usize> {
         ui.set_motion(a.prefs.motion);
         glasslet_shell::shown::set_animations(a.prefs.motion);
         ui.set_view_mode(a.prefs.view.clone().into());
-        ui.set_rendered(card.as_ref().is_some_and(|c| c.view == "render") || a.prefs.view == "render" || a.prefs.view == "live");
+        ui.set_rendered(
+            card.as_ref().is_some_and(|c| c.view == "render")
+                || a.prefs.view == "render"
+                || a.prefs.view == "live",
+        );
         let p = a.prefs.memos.get(path).cloned().unwrap_or_default();
         ui.set_on_top(p.on_top);
         if let Some(alpha) = p.alpha {
             ui.set_glass_alpha(alpha as f32);
         }
-        let (w, h) = p.size.or_else(|| card.as_ref().map(|c| (c.w as u32, c.h as u32 + 30))).unwrap_or((260, 280));
-        ui.window().set_size(slint::LogicalSize::new(w.max(200) as f32, h.max(110) as f32));
-        a.wins.push(Win { id, path: path.into(), ui: MemoUi::Window(ui.clone_strong()), mover: Mover::default(), dirty: false, edited_at: Instant::now(), held: false, failed: false, rows: Vec::new(), gutter_from: 0, deleted: None });
+        let (w, h) = p
+            .size
+            .or_else(|| card.as_ref().map(|c| (c.w as u32, c.h as u32 + 30)))
+            .unwrap_or((260, 280));
+        ui.window().set_size(slint::LogicalSize::new(
+            w.max(200) as f32,
+            h.max(110) as f32,
+        ));
+        a.wins.push(Win {
+            id,
+            path: path.into(),
+            ui: MemoUi::Window(ui.clone_strong()),
+            mover: Mover::default(),
+            dirty: false,
+            edited_at: Instant::now(),
+            held: false,
+            failed: false,
+            rows: Vec::new(),
+            gutter_from: 0,
+            deleted: None,
+        });
     }
     wire_memo(app, &ui, id);
     // Its keys (Ctrl+N, Ctrl+E…) work without a click first, also for the
@@ -548,7 +679,9 @@ fn make_win(app: &Shared, path: &str) -> Option<usize> {
 
 fn with_win(app: &Weak<RefCell<App>>, id: i32, f: impl FnOnce(&mut App, usize)) {
     let Some(app) = app.upgrade() else { return };
-    let Ok(mut a) = app.try_borrow_mut() else { return };
+    let Ok(mut a) = app.try_borrow_mut() else {
+        return;
+    };
     if let Some(i) = a.win(id) {
         f(&mut a, i);
     }
@@ -559,20 +692,35 @@ fn with_win(app: &Weak<RefCell<App>>, id: i32, f: impl FnOnce(&mut App, usize)) 
 fn open_context_menu(ui: &MemoUi, at: (f64, f64)) -> bool {
     let size = ui.size();
     // The body only: below the band, inside the edges.
-    if at.1 < 48.0 || at.0 < 6.0 || at.0 > f64::from(size.0) - 6.0 || at.1 > f64::from(size.1) - 6.0 {
+    if at.1 < 48.0 || at.0 < 6.0 || at.0 > f64::from(size.0) - 6.0 || at.1 > f64::from(size.1) - 6.0
+    {
         return false;
     }
-    let e = |id: &str, label: &str| MenuEntry { id: id.into(), label: t(label).into(), danger: id.starts_with("delete"), ..Default::default() };
+    let e = |id: &str, label: &str| MenuEntry {
+        id: id.into(),
+        label: t(label).into(),
+        danger: id.starts_with("delete"),
+        ..Default::default()
+    };
     let source = ui.get_source_shown();
     // The edited line of the live view, or the source editor.
     let line = ui.get_line_editing();
-    let selected = (source && ui.get_has_selection()) || (line && ui.get_line_has_selection()) || ui.get_render_has_selection();
+    let selected = (source && ui.get_has_selection())
+        || (line && ui.get_line_has_selection())
+        || ui.get_render_has_selection();
     // Focus moves to the menu and clears the selection: keep it.
-    let (sa, sc) = if line { (ui.get_line_anchor(), ui.get_line_cursor()) } else { (ui.invoke_anchor(), ui.invoke_cursor()) };
+    let (sa, sc) = if line {
+        (ui.get_line_anchor(), ui.get_line_cursor())
+    } else {
+        (ui.invoke_anchor(), ui.invoke_cursor())
+    };
     ui.set_ctx_anchor(sa);
     ui.set_ctx_cursor(sc);
     let editing = (source || line) && !ui.get_read_only();
-    let sep = || MenuEntry { separator: true, ..Default::default() };
+    let sep = || MenuEntry {
+        separator: true,
+        ..Default::default()
+    };
     let mut items = Vec::new();
     if editing {
         items.push(e("undo", "Undo"));
@@ -581,7 +729,16 @@ fn open_context_menu(ui: &MemoUi, at: (f64, f64)) -> bool {
             items.push(e("cut", "Cut"));
         }
     }
-    items.push(e("copy", if selected { "Copy" } else if line { "Copy line" } else { "Copy all" }));
+    items.push(e(
+        "copy",
+        if selected {
+            "Copy"
+        } else if line {
+            "Copy line"
+        } else {
+            "Copy all"
+        },
+    ));
     if editing {
         items.push(e("paste", "Paste"));
     }
@@ -590,7 +747,10 @@ fn open_context_menu(ui: &MemoUi, at: (f64, f64)) -> bool {
     }
     if source || line {
         items.push(sep());
-        items.push(e("select-all", if line { "Select line" } else { "Select all" }));
+        items.push(e(
+            "select-all",
+            if line { "Select line" } else { "Select all" },
+        ));
     }
     // The … menu's actions, as in the band.
     items.push(sep());
@@ -602,7 +762,12 @@ fn open_context_menu(ui: &MemoUi, at: (f64, f64)) -> bool {
         items.push(e("menu:save-as", "Save as…"));
         items.push(e("menu:list", "Open memo list"));
     }
-    items.push(MenuEntry { id: "menu:delete".into(), label: t("Delete memo").into(), danger: true, ..Default::default() });
+    items.push(MenuEntry {
+        id: "menu:delete".into(),
+        label: t("Delete memo").into(),
+        danger: true,
+        ..Default::default()
+    });
     ui.set_ctx_items(ModelRc::new(VecModel::from(with_keys(items))));
     ui.set_ctx_x(at.0 as f32);
     ui.set_ctx_y(at.1 as f32);
@@ -625,7 +790,9 @@ fn wire_context_menu(ui: &MemoWindow) {
                 }
             }
             Event::RightPress(x, y) => {
-                let Some(ui) = weak.upgrade() else { return false };
+                let Some(ui) = weak.upgrade() else {
+                    return false;
+                };
                 return open_context_menu(&MemoUi::Window(ui), (f64::from(x), f64::from(y)));
             }
             Event::RightRelease => return true,
@@ -661,7 +828,11 @@ fn wire_memo(app: &Shared, ui: &MemoWindow, id: i32) {
             with_win(&weak, id, |a, i| {
                 // On its board it stays inside the board.
                 let path = &a.wins[i].path;
-                let bounds = if board_paths(a).contains(path) { board_area(a, glasslet_memo_core::store::parent_of(path)) } else { None };
+                let bounds = if board_paths(a).contains(path) {
+                    board_area(a, glasslet_memo_core::store::parent_of(path))
+                } else {
+                    None
+                };
                 let w = &a.wins[i];
                 let Some(mw) = w.ui.memo_window() else { return };
                 w.mover.move_within(mw.window(), dx, dy, first, bounds);
@@ -674,10 +845,25 @@ fn wire_memo(app: &Shared, ui: &MemoWindow, id: i32) {
         move |ex, ey, dx, dy, first, mw, mh, xw, xh| {
             with_win(&weak, id, |a, i| {
                 let path = &a.wins[i].path;
-                let bounds = if board_paths(a).contains(path) { board_area(a, glasslet_memo_core::store::parent_of(path)) } else { None };
+                let bounds = if board_paths(a).contains(path) {
+                    board_area(a, glasslet_memo_core::store::parent_of(path))
+                } else {
+                    None
+                };
                 let w = &a.wins[i];
                 let Some(m) = w.ui.memo_window() else { return };
-                w.mover.resize_within(m.window(), drag::Resize { edge: (ex, ey), dx, dy, first, bounds, min: (mw, mh), max: (xw, xh) });
+                w.mover.resize_within(
+                    m.window(),
+                    drag::Resize {
+                        edge: (ex, ey),
+                        dx,
+                        dy,
+                        first,
+                        bounds,
+                        min: (mw, mh),
+                        max: (xw, xh),
+                    },
+                );
             })
         }
     });
@@ -801,7 +987,10 @@ fn on_memo_edited(weak: &Weak<RefCell<App>>, id: i32, _text: SharedString) {
 
 fn on_memo_new_memo(weak: &Weak<RefCell<App>>, id: i32) {
     if let Some(app) = weak.upgrade() {
-        let from = app.borrow().win(id).map(|i| app.borrow().wins[i].path.clone());
+        let from = app
+            .borrow()
+            .win(id)
+            .map(|i| app.borrow().wins[i].path.clone());
         new_memo(&app, from.as_deref(), None);
     }
 }
@@ -852,7 +1041,12 @@ fn on_memo_gutter(weak: &Weak<RefCell<App>>, id: i32, kind: SharedString, y: f32
             let i = app.borrow().win(id);
             if let Some(i) = i {
                 let a = app.borrow();
-                eprintln!("gutter {kind} y {y} editor {} rows {} rows {:?}", a.wins[i].ui.get_editor_h(), a.wins[i].ui.get_rows_h(), a.wins[i].rows);
+                eprintln!(
+                    "gutter {kind} y {y} editor {} rows {} rows {:?}",
+                    a.wins[i].ui.get_editor_h(),
+                    a.wins[i].ui.get_rows_h(),
+                    a.wins[i].rows
+                );
             }
         }
         gutter(&app, id, &kind, y);
@@ -921,9 +1115,23 @@ fn on_memo_line_edited(weak: &Weak<RefCell<App>>, id: i32, text: SharedString) {
     a.wins[i].edited_at = Instant::now();
 }
 
-fn on_memo_line_key(weak: &Weak<RefCell<App>>, id: i32, key: SharedString, anchor: i32, cursor: i32) -> bool {
-    let Some(app) = weak.upgrade() else { return false };
-    live_key(&app, id, &key, anchor.max(0) as usize, cursor.max(0) as usize)
+fn on_memo_line_key(
+    weak: &Weak<RefCell<App>>,
+    id: i32,
+    key: SharedString,
+    anchor: i32,
+    cursor: i32,
+) -> bool {
+    let Some(app) = weak.upgrade() else {
+        return false;
+    };
+    live_key(
+        &app,
+        id,
+        &key,
+        anchor.max(0) as usize,
+        cursor.max(0) as usize,
+    )
 }
 
 fn on_memo_alpha_chosen(weak: &Weak<RefCell<App>>, id: i32, alpha: f32) {
@@ -944,7 +1152,10 @@ fn on_memo_save_as(weak: &Weak<RefCell<App>>, id: i32, name: SharedString) {
         (a.wins[i].ui.clone_strong(), a.wins[i].path.clone())
     };
     let dir = glasslet_shell::paths::export_dir();
-    let r = app.borrow().store.save_as(&path, &dir, &name, t("Untitled"));
+    let r = app
+        .borrow()
+        .store
+        .save_as(&path, &dir, &name, t("Untitled"));
     match r {
         Ok(f) => {
             ui.set_notice_ok(true);
@@ -972,7 +1183,9 @@ fn on_memo_save_as(weak: &Weak<RefCell<App>>, id: i32, name: SharedString) {
 fn on_memo_view_chosen(weak: &Weak<RefCell<App>>, id: i32, rendered: bool) {
     with_win(weak, id, |a, i| {
         let path = a.wins[i].path.clone();
-        let _ = a.store.update_card(&path, |c| c.view = if rendered { "render" } else { "source" }.into());
+        let _ = a.store.update_card(&path, |c| {
+            c.view = if rendered { "render" } else { "source" }.into()
+        });
     })
 }
 
@@ -1003,14 +1216,31 @@ fn on_memo_toggle_task(weak: &Weak<RefCell<App>>, id: i32, line: i32) {
     }
 }
 
-fn on_memo_command(weak: &Weak<RefCell<App>>, id: i32, cmd: SharedString, anchor: i32, cursor: i32) -> bool {
-    let Some(app) = weak.upgrade() else { return false };
-    memo_command(&app, id, &cmd, anchor.max(0) as usize, cursor.max(0) as usize)
+fn on_memo_command(
+    weak: &Weak<RefCell<App>>,
+    id: i32,
+    cmd: SharedString,
+    anchor: i32,
+    cursor: i32,
+) -> bool {
+    let Some(app) = weak.upgrade() else {
+        return false;
+    };
+    memo_command(
+        &app,
+        id,
+        &cmd,
+        anchor.max(0) as usize,
+        cursor.max(0) as usize,
+    )
 }
 
 fn on_memo_undo_delete(weak: &Weak<RefCell<App>>, id: i32) {
     let Some(app) = weak.upgrade() else { return };
-    let tr = app.borrow().win(id).and_then(|i| app.borrow().wins[i].deleted.as_ref().map(|d| d.1.clone()));
+    let tr = app
+        .borrow()
+        .win(id)
+        .and_then(|i| app.borrow().wins[i].deleted.as_ref().map(|d| d.1.clone()));
     if let Some(tr) = tr {
         undo_trash(&app, &tr);
     }
@@ -1055,7 +1285,10 @@ fn on_memo_outside_choice(weak: &Weak<RefCell<App>>, id: i32, theirs: bool) {
 /// The source view's lines for its margin (kept with the text).
 fn sync_src_lines(ui: &MemoUi) {
     let src = ui.get_source();
-    let lines: Vec<SharedString> = md::source_lines(&src).into_iter().map(SharedString::from).collect();
+    let lines: Vec<SharedString> = md::source_lines(&src)
+        .into_iter()
+        .map(SharedString::from)
+        .collect();
     ui.set_src_lines(ModelRc::new(VecModel::from(lines)));
 }
 
@@ -1068,7 +1301,11 @@ fn gutter(app: &Shared, id: i32, kind: &str, y: f32) {
         let a = app.borrow();
         let w = &a.wins[i];
         let n = w.rows.len();
-        let row = w.rows.iter().position(|(ry, rh)| y < ry + rh).unwrap_or(n.saturating_sub(1));
+        let row = w
+            .rows
+            .iter()
+            .position(|(ry, rh)| y < ry + rh)
+            .unwrap_or(n.saturating_sub(1));
         (w.ui.clone_strong(), row)
     };
     if kind == "down" {
@@ -1078,7 +1315,9 @@ fn gutter(app: &Shared, id: i32, kind: &str, y: f32) {
     let (a, b) = (from.min(row), from.max(row));
     // Byte offsets of each line's start.
     let src = ui.get_source();
-    let starts: Vec<usize> = std::iter::once(0).chain(src.match_indices('\n').map(|(k, _)| k + 1)).collect();
+    let starts: Vec<usize> = std::iter::once(0)
+        .chain(src.match_indices('\n').map(|(k, _)| k + 1))
+        .collect();
     let start = starts.get(a).copied().unwrap_or(src.len());
     let end = starts.get(b + 1).copied().unwrap_or(src.len());
     ui.invoke_focus_editor();
@@ -1096,7 +1335,12 @@ fn gutter(app: &Shared, id: i32, kind: &str, y: f32) {
 fn live_relines(ui: &MemoUi) {
     let l = ui.get_edit_line();
     let edit = (l >= 0 && ui.get_view_mode() == "live").then_some(l as usize);
-    ui.set_lines(view::md_lines_with(&ui.get_source(), ui.get_tint().accent, 400, edit));
+    ui.set_lines(view::md_lines_with(
+        &ui.get_source(),
+        ui.get_tint().accent,
+        400,
+        edit,
+    ));
     sync_src_lines(ui);
 }
 
@@ -1108,7 +1352,9 @@ fn source_offset(ui: &MemoUi, line: i32, off: i32) -> usize {
     let src = ui.get_source().to_string();
     let (start, end) = md::source_line_span(&src, line.max(0) as usize);
     let row = ui.get_lines().iter().find(|l| l.line == line);
-    let (words, raw) = row.map(|l| (l.plain.to_string(), l.text.raw_text())).unwrap_or_default();
+    let (words, raw) = row
+        .map(|l| (l.plain.to_string(), l.text.raw_text()))
+        .unwrap_or_default();
     start + md::source_offset_of(&src[start..end], &words, &raw, i64::from(off))
 }
 
@@ -1117,9 +1363,17 @@ fn source_offset(ui: &MemoUi, line: i32, off: i32) -> usize {
 fn line_start(ui: &MemoUi, line: i32, cursor: i32) {
     let src = ui.get_source().to_string();
     let lines = md::source_lines(&src);
-    let l = if line < 0 { lines.len() - 1 } else { (line as usize).min(lines.len() - 1) };
+    let l = if line < 0 {
+        lines.len() - 1
+    } else {
+        (line as usize).min(lines.len() - 1)
+    };
     let text = lines[l];
-    let mut c = if cursor < 0 { text.len() } else { (cursor as usize).min(text.len()) };
+    let mut c = if cursor < 0 {
+        text.len()
+    } else {
+        (cursor as usize).min(text.len())
+    };
     while !text.is_char_boundary(c) {
         c -= 1;
     }
@@ -1135,7 +1389,15 @@ fn line_start(ui: &MemoUi, line: i32, cursor: i32) {
 
 /// Put `new` (one or more lines, joined by \n) in place of source lines
 /// `at..at + count` and edit the line holding byte `cursor` of `new`.
-fn line_replace(app: &Shared, id: i32, ui: &MemoUi, at: usize, count: usize, new: &str, cursor: usize) {
+fn line_replace(
+    app: &Shared,
+    id: i32,
+    ui: &MemoUi,
+    at: usize,
+    count: usize,
+    new: &str,
+    cursor: usize,
+) {
     let parts: Vec<&str> = new.split('\n').collect();
     let src = md::replace_lines(&ui.get_source(), at, count, &parts);
     ui.set_source(src.into());
@@ -1167,7 +1429,9 @@ fn live_key(app: &Shared, id: i32, key: &str, anchor: usize, cursor: usize) -> b
     let l = l as usize;
     let src = ui.get_source().to_string();
     let lines = md::source_lines(&src);
-    let Some(&cur) = lines.get(l) else { return false };
+    let Some(&cur) = lines.get(l) else {
+        return false;
+    };
     match key {
         "enter" => {
             // A list goes on (or ends on an empty item); else the line splits.
@@ -1178,7 +1442,11 @@ fn live_key(app: &Shared, id: i32, key: &str, anchor: usize, cursor: usize) -> b
             };
             let e = md::enter(&with, cursor).unwrap_or_else(|| {
                 let c = cursor.min(cur.len());
-                md::Edit { text: format!("{}\n{}", &with[..c], &with[c..]), anchor: c + 1, cursor: c + 1 }
+                md::Edit {
+                    text: format!("{}\n{}", &with[..c], &with[c..]),
+                    anchor: c + 1,
+                    cursor: c + 1,
+                }
             });
             line_replace(app, id, &ui, l, count, &e.text, e.cursor);
         }
@@ -1198,12 +1466,19 @@ fn live_key(app: &Shared, id: i32, key: &str, anchor: usize, cursor: usize) -> b
             line_replace(app, id, &ui, l, 2, &joined, cur.len());
         }
         "up" | "down" => {
-            let to = if key == "up" { l.checked_sub(1) } else { Some(l + 1).filter(|n| *n < lines.len()) };
+            let to = if key == "up" {
+                l.checked_sub(1)
+            } else {
+                Some(l + 1).filter(|n| *n < lines.len())
+            };
             let Some(to) = to else { return true };
             // The same column, by letters.
             let col = cur[..cursor.min(cur.len())].chars().count();
             let target = lines[to];
-            let c = target.char_indices().nth(col).map_or(target.len(), |(b, _)| b);
+            let c = target
+                .char_indices()
+                .nth(col)
+                .map_or(target.len(), |(b, _)| b);
             line_start(&ui, to as i32, c as i32);
         }
         "done" => {
@@ -1336,7 +1611,11 @@ fn save_win_as(app: &Shared, i: usize, force: bool, rename: bool) {
         // Clean only once it is on disk: a failed save is tried again. The
         // check is made again under the write lock (a sync may have written
         // the file since the check above).
-        let wrote = if force { a.store.write(&path, &text).map(|_| true) } else { a.store.write_checked(&path, &text) };
+        let wrote = if force {
+            a.store.write(&path, &text).map(|_| true)
+        } else {
+            a.store.write_checked(&path, &text)
+        };
         if matches!(wrote, Ok(false)) {
             a.wins[i].held = true;
             ui.set_outside_change(true);
@@ -1394,10 +1673,19 @@ fn remember_geometry(app: &Shared) {
     let geo: Vec<(String, Size, Option<Pos>, Option<MonitorPlace>)> = a
         .wins
         .iter()
-        .filter_map(|w| w.ui.memo_window().filter(|m| m.window().is_visible() && w.deleted.is_none()).map(|m| (w, m)))
+        .filter_map(|w| {
+            w.ui.memo_window()
+                .filter(|m| m.window().is_visible() && w.deleted.is_none())
+                .map(|m| (w, m))
+        })
         .map(|(w, m)| {
             let (s, p) = crate::platform::window::geometry(m.window());
-            (w.path.clone(), s, p, crate::platform::window::monitor_place(m.window()))
+            (
+                w.path.clone(),
+                s,
+                p,
+                crate::platform::window::monitor_place(m.window()),
+            )
         })
         .collect();
     for (path, size, pos, mon) in geo {
@@ -1415,7 +1703,10 @@ fn remember_geometry(app: &Shared) {
     }
     if a.list.window().is_visible() {
         let (s, p) = crate::platform::window::geometry(a.list.window());
-        let g = Geometry { size: Some(s), pos: p.or(a.prefs.list.pos) };
+        let g = Geometry {
+            size: Some(s),
+            pos: p.or(a.prefs.list.pos),
+        };
         if g != a.prefs.list {
             a.prefs.list = g;
             changed = true;
@@ -1433,7 +1724,10 @@ fn remember_geometry(app: &Shared) {
         .collect();
     for (folder, s, p) in shown {
         let e = a.prefs.boards.entry(folder).or_default();
-        let g = Geometry { size: Some(s), pos: p.or(e.geom.pos) };
+        let g = Geometry {
+            size: Some(s),
+            pos: p.or(e.geom.pos),
+        };
         if g != e.geom {
             e.geom = g;
             changed = true;
@@ -1526,7 +1820,11 @@ fn delete_memo(app: &Shared, id: i32) {
             ui.set_menu_open(false);
             ui.set_deleted(true);
             if a.list.window().is_visible() || a.boards.iter().any(|b| b.ui.window().is_visible()) {
-                a.toast(&tf("Moved \u{201c}{}\u{201d} to the trash", &[&label]), 2, "undo");
+                a.toast(
+                    &tf("Moved \u{201c}{}\u{201d} to the trash", &[&label]),
+                    2,
+                    "undo",
+                );
             }
         }
         Err(_) => a.toast(t("Could not delete the memo."), 1, ""),
@@ -1535,8 +1833,17 @@ fn delete_memo(app: &Shared, id: i32) {
 
 /// What a toast calls a memo: its title (the file name is an id).
 fn memo_label(a: &App, path: &str) -> String {
-    let title = a.store.get(path).map(|m| m.title()).filter(|t| !t.is_empty()).unwrap_or_else(|| t("Untitled").to_string());
-    if title.chars().count() > 24 { title.chars().take(23).collect::<String>() + "…" } else { title }
+    let title = a
+        .store
+        .get(path)
+        .map(|m| m.title())
+        .filter(|t| !t.is_empty())
+        .unwrap_or_else(|| t("Untitled").to_string());
+    if title.chars().count() > 24 {
+        title.chars().take(23).collect::<String>() + "…"
+    } else {
+        title
+    }
 }
 
 /// Undo the last delete (Ctrl+Z, a toast's Undo): every memo it took.
@@ -1559,7 +1866,9 @@ fn undo_trash(app: &Shared, tr: &Trashed) -> bool {
     let res = app.borrow_mut().store.untrash(tr);
     let mut a = app.borrow_mut();
     a.undo.retain(|u| u.trash_path != tr.trash_path);
-    a.toasts.iter_mut().for_each(|t| t.toast.leaving |= t.toast.action == "undo");
+    a.toasts
+        .iter_mut()
+        .for_each(|t| t.toast.leaving |= t.toast.action == "undo");
     a.show_toasts();
     let path = match res {
         Ok(p) => p,
@@ -1572,14 +1881,22 @@ fn undo_trash(app: &Shared, tr: &Trashed) -> bool {
     remind::untrashed(&tr.path, &path);
     a.list_stale = true;
     a.board_stale = true;
-    let win = a.wins.iter().position(|w| w.deleted.as_ref().is_some_and(|d| d.1.trash_path == tr.trash_path));
+    let win = a.wins.iter().position(|w| {
+        w.deleted
+            .as_ref()
+            .is_some_and(|d| d.1.trash_path == tr.trash_path)
+    });
     if let Some(i) = win {
         a.wins[i].deleted = None;
         a.wins[i].path = path;
         a.wins[i].ui.set_deleted(false);
         return true;
     }
-    let floating = a.prefs.memos.get(&path).is_some_and(|m| m.state == WinState::Float);
+    let floating = a
+        .prefs
+        .memos
+        .get(&path)
+        .is_some_and(|m| m.state == WinState::Float);
     drop(a);
     if floating {
         open_memo(app, &path, true);
@@ -1603,7 +1920,13 @@ fn memo_menu(app: &Shared, id: i32, what: &str) {
         (a.wins[i].ui.clone_strong(), a.wins[i].path.clone())
     };
     if let Some(n) = what.strip_prefix("tint:") {
-        let Some(name) = n.parse::<usize>().ok().and_then(|k| glasslet_memo_core::TINTS.get(k)) else { return };
+        let Some(name) = n
+            .parse::<usize>()
+            .ok()
+            .and_then(|k| glasslet_memo_core::TINTS.get(k))
+        else {
+            return;
+        };
         let mut a = app.borrow_mut();
         let _ = a.store.update_card(&path, |c| c.tint = (*name).to_string());
         let tint = a.tint_of(name);
@@ -1633,7 +1956,10 @@ fn memo_menu(app: &Shared, id: i32, what: &str) {
         }
         "list" => show_list(app, false),
         "board-new" => {
-            let r = app.borrow_mut().store.new_board("", t("New board"), t("Board"));
+            let r = app
+                .borrow_mut()
+                .store
+                .new_board("", t("New board"), t("Board"));
             match r {
                 Ok(f) => move_to_basket(app, id, &f),
                 Err(_) => app.borrow_mut().toast(t("Could not make a board."), 1, ""),
@@ -1654,15 +1980,25 @@ fn memo_menu(app: &Shared, id: i32, what: &str) {
 /// The phone's share sheet with a memo: its title and md text
 /// (MEMO-SHARE-PLAN).
 fn share_path(app: &Shared, path: &str) {
-    let text = app.borrow().store.get(path).map(|m| m.text.clone()).unwrap_or_default();
+    let text = app
+        .borrow()
+        .store
+        .get(path)
+        .map(|m| m.text.clone())
+        .unwrap_or_default();
     let name = glasslet_memo_core::names::title_of(&text);
-    let name = if name.is_empty() { t("Untitled").to_string() } else { name };
+    let name = if name.is_empty() {
+        t("Untitled").to_string()
+    } else {
+        name
+    };
     if !crate::platform::share(&name, &text) {
         // Toasts show in the list.
         if !app.borrow().list.window().is_visible() {
             show_list(app, false);
         }
-        app.borrow_mut().toast(t("Could not share this memo."), 1, "");
+        app.borrow_mut()
+            .toast(t("Could not share this memo."), 1, "");
     }
 }
 
@@ -1673,10 +2009,23 @@ fn baskets(a: &App, path: &str) -> Vec<MenuEntry> {
     let here = glasslet_memo_core::store::parent_of(path);
     let mut out = Vec::new();
     if !here.is_empty() {
-        out.push(MenuEntry { id: "board:".into(), label: t(if platform::MOBILE { "Memos" } else { "Desktop" }).into(), ..Default::default() });
+        out.push(MenuEntry {
+            id: "board:".into(),
+            label: t(if platform::MOBILE { "Memos" } else { "Desktop" }).into(),
+            ..Default::default()
+        });
     }
-    for b in a.store.boards.iter().filter(|b| !b.is_empty() && b.as_str() != here) {
-        out.push(MenuEntry { id: format!("board:{b}").into(), label: b.replace('/', " › ").into(), ..Default::default() });
+    for b in a
+        .store
+        .boards
+        .iter()
+        .filter(|b| !b.is_empty() && b.as_str() != here)
+    {
+        out.push(MenuEntry {
+            id: format!("board:{b}").into(),
+            label: b.replace('/', " › ").into(),
+            ..Default::default()
+        });
     }
     out
 }
@@ -1708,8 +2057,12 @@ fn move_to_basket_at(app: &Shared, id: i32, folder: &str, at: Option<(f64, f64)>
     let size = app.borrow().wins[i].ui.size();
     save_and_name(app, i);
     remember_geometry(app);
-    let (path, ui) = { let a = app.borrow(); (a.wins[i].path.clone(), a.wins[i].ui.clone_strong()) };
-    let spot = (!folder.is_empty()).then(|| at.unwrap_or_else(|| app.borrow_mut().store.board_mut(folder).free_spot(4)));
+    let (path, ui) = {
+        let a = app.borrow();
+        (a.wins[i].path.clone(), a.wins[i].ui.clone_strong())
+    };
+    let spot = (!folder.is_empty())
+        .then(|| at.unwrap_or_else(|| app.borrow_mut().store.board_mut(folder).free_spot(4)));
     let r = app.borrow_mut().store.move_to(&path, folder);
     let new = match r {
         Ok(n) => n,
@@ -1801,11 +2154,19 @@ fn take_in(app: &Shared, i: &glasslet_memo_core::share::Incoming) {
 fn make_memo(app: &Shared, from: Option<&str>, folder: Option<&str>, text: &str) {
     let (folder, tint) = {
         let mut a = app.borrow_mut();
-        let folder = folder.map(str::to_string).or_else(|| from.map(|p| glasslet_memo_core::store::parent_of(p).to_string())).unwrap_or_default();
-        let tint = from.map_or_else(|| glasslet_memo_core::DEFAULT_TINT.to_string(), |p| a.card_tint(p));
+        let folder = folder
+            .map(str::to_string)
+            .or_else(|| from.map(|p| glasslet_memo_core::store::parent_of(p).to_string()))
+            .unwrap_or_default();
+        let tint = from.map_or_else(
+            || glasslet_memo_core::DEFAULT_TINT.to_string(),
+            |p| a.card_tint(p),
+        );
         (folder, tint)
     };
-    let place = from.and_then(|p| app.borrow().win_of(p)).map(|i| app.borrow().wins[i].ui.clone_strong());
+    let place = from
+        .and_then(|p| app.borrow().win_of(p))
+        .map(|i| app.borrow().wins[i].ui.clone_strong());
     let created = {
         let mut a = app.borrow_mut();
         let (x, y) = a.store.board_mut(&folder).free_spot(4);
@@ -1842,8 +2203,20 @@ fn make_memo(app: &Shared, from: Option<&str>, folder: Option<&str>, text: &str)
     });
     {
         let mut a = app.borrow_mut();
-        let (size, alpha) = from.and_then(|p| a.prefs.memos.get(p)).map_or((None, None), |m| (m.size, m.alpha));
-        a.prefs.memos.insert(path.clone(), MemoPrefs { state: WinState::Float, pos, size, on_top: false, monitor: None, alpha });
+        let (size, alpha) = from
+            .and_then(|p| a.prefs.memos.get(p))
+            .map_or((None, None), |m| (m.size, m.alpha));
+        a.prefs.memos.insert(
+            path.clone(),
+            MemoPrefs {
+                state: WinState::Float,
+                pos,
+                size,
+                on_top: false,
+                monitor: None,
+                alpha,
+            },
+        );
         a.save_prefs();
     }
     open_memo(app, &path, true);
@@ -1855,7 +2228,11 @@ pub(crate) fn show_list(app: &Shared, search: bool) {
     refresh_list(app);
     let (ui, pos, first) = {
         let a = app.borrow();
-        (a.list.clone_strong(), a.prefs.list.pos, !a.list.window().is_visible() || platform::MOBILE)
+        (
+            a.list.clone_strong(),
+            a.prefs.list.pos,
+            !a.list.window().is_visible() || platform::MOBILE,
+        )
     };
     if first {
         if !app.borrow().prefs.list_open {
@@ -1885,14 +2262,29 @@ fn refresh_list(app: &Shared) {
     let query = a.list.get_query().to_string();
     let mut items = Vec::new();
     let mut paths = Vec::new();
-    let memos: Vec<(String, String, u64, bool, String)> =
-        a.store.memos.iter().map(|m| (m.path.clone(), m.text.clone(), m.modified, m.conflict, m.board().to_string())).collect();
+    let memos: Vec<(String, String, u64, bool, String)> = a
+        .store
+        .memos
+        .iter()
+        .map(|m| {
+            (
+                m.path.clone(),
+                m.text.clone(),
+                m.modified,
+                m.conflict,
+                m.board().to_string(),
+            )
+        })
+        .collect();
     let mut found: HashMap<String, search::Found> = HashMap::new();
     let mut order: Vec<usize> = (0..memos.len()).collect();
     if !query.trim().is_empty() {
         let mut hits = Vec::new();
         for (k, (path, ..)) in memos.iter().enumerate() {
-            if let Some(f) = a.prepared(path).and_then(|p| search::find_prepared(p, &query)) {
+            if let Some(f) = a
+                .prepared(path)
+                .and_then(|p| search::find_prepared(p, &query))
+            {
                 hits.push((k, f));
             }
         }
@@ -1904,7 +2296,15 @@ fn refresh_list(app: &Shared) {
     } else {
         // Grouped by board, the root's first, each newest first.
         let boards = a.store.boards.clone();
-        order.sort_by_key(|&k| (boards.iter().position(|b| *b == memos[k].4).unwrap_or(usize::MAX), k));
+        order.sort_by_key(|&k| {
+            (
+                boards
+                    .iter()
+                    .position(|b| *b == memos[k].4)
+                    .unwrap_or(usize::MAX),
+                k,
+            )
+        });
     }
     // Picks of memos that are gone (deleted, moved) drop.
     let alive: std::collections::HashSet<String> = memos.iter().map(|m| m.0.clone()).collect();
@@ -1922,30 +2322,62 @@ fn refresh_list(app: &Shared) {
         let (path, text, modified, conflict, board) = &memos[k];
         if grouped && last_board.as_deref() != Some(board.as_str()) {
             // A phone has no desktop: its loose memos are just memos.
-            let name = if board.is_empty() { t(if platform::MOBILE { "Memos" } else { "Desktop" }).to_string() } else { board.replace('/', " › ") };
+            let name = if board.is_empty() {
+                t(if platform::MOBILE { "Memos" } else { "Desktop" }).to_string()
+            } else {
+                board.replace('/', " › ")
+            };
             // A board's heading opens it (its path says which); `date`
             // carries the place for folding.
-            let head = if board.is_empty() { String::new() } else { format!("board:{board}") };
+            let head = if board.is_empty() {
+                String::new()
+            } else {
+                format!("board:{board}")
+            };
             let folded = a.prefs.list_folded.contains(board);
             // A phone's board row says how many memos are inside.
             let name = if platform::MOBILE && !board.is_empty() {
-                format!("{} · {}", name, memos.iter().filter(|m| m.4 == *board).count())
+                format!(
+                    "{} · {}",
+                    name,
+                    memos.iter().filter(|m| m.4 == *board).count()
+                )
             } else {
                 name
             };
-            items.push(ListItem { kind: 1, plain: name.to_uppercase().into(), path: head.into(), date: board.clone().into(), folded, ..Default::default() });
+            items.push(ListItem {
+                kind: 1,
+                plain: name.to_uppercase().into(),
+                path: head.into(),
+                date: board.clone().into(),
+                folded,
+                ..Default::default()
+            });
             paths.push(String::new());
             last_board = Some(board.clone());
         }
         // A folded place shows its heading only (a phone's boards always:
         // their memos are a level down).
-        if grouped && (a.prefs.list_folded.contains(board) || (platform::MOBILE && !board.is_empty())) {
+        if grouped
+            && (a.prefs.list_folded.contains(board) || (platform::MOBILE && !board.is_empty()))
+        {
             continue;
         }
-        let ranges = found.get(path).map(|f| f.ranges.clone()).unwrap_or_default();
+        let ranges = found
+            .get(path)
+            .map(|f| f.ranges.clone())
+            .unwrap_or_default();
         let (ts, ss) = view::excerpt(text, &ranges);
-        let title_plain = if ts.is_empty() { fallback.clone() } else { text[ts.clone()].to_string() };
-        let title = if ts.is_empty() { slint::StyledText::from_plain_text(&fallback) } else { view::marked(&text[ts.clone()], &view::ranges_in(&ranges, &ts)) };
+        let title_plain = if ts.is_empty() {
+            fallback.clone()
+        } else {
+            text[ts.clone()].to_string()
+        };
+        let title = if ts.is_empty() {
+            slint::StyledText::from_plain_text(&fallback)
+        } else {
+            view::marked(&text[ts.clone()], &view::ranges_in(&ranges, &ts))
+        };
         // A search shows the words as typed, with the hits; else the md signs go.
         let snippet = if ranges.is_empty() {
             slint::StyledText::from_plain_text(&md::plain(&text[ss.clone()]))
@@ -1953,7 +2385,16 @@ fn refresh_list(app: &Shared) {
             view::marked(&text[ss.clone()], &view::ranges_in(&ranges, &ss))
         };
         // Shown in its place, or hidden (the heading says which place).
-        let state = if a.prefs.memos.get(path).is_some_and(|m| m.state == WinState::Hidden) { 2 } else { 0 };
+        let state = if a
+            .prefs
+            .memos
+            .get(path)
+            .is_some_and(|m| m.state == WinState::Hidden)
+        {
+            2
+        } else {
+            0
+        };
         let tint_name = a.card_tint(path);
         items.push(ListItem {
             kind: 0,
@@ -1972,19 +2413,44 @@ fn refresh_list(app: &Shared) {
     }
     // Boards with no memos yet still show, each its own place.
     if grouped {
-        let empty: Vec<String> = a.store.boards.iter().filter(|b| !b.is_empty() && !a.store.memos.iter().any(|m| m.board() == b.as_str())).cloned().collect();
+        let empty: Vec<String> = a
+            .store
+            .boards
+            .iter()
+            .filter(|b| !b.is_empty() && !a.store.memos.iter().any(|m| m.board() == b.as_str()))
+            .cloned()
+            .collect();
         for b in empty {
             let folded = a.prefs.list_folded.contains(&b);
-            items.push(ListItem { kind: 1, plain: b.replace('/', " › ").to_uppercase().into(), path: format!("board:{b}").into(), date: b.clone().into(), folded, ..Default::default() });
+            items.push(ListItem {
+                kind: 1,
+                plain: b.replace('/', " › ").to_uppercase().into(),
+                path: format!("board:{b}").into(),
+                date: b.clone().into(),
+                folded,
+                ..Default::default()
+            });
             paths.push(String::new());
         }
     }
     // In a phone's board, its memos are the ones counted.
     let n = match &sub {
-        Some(b) => a.store.memos.iter().filter(|m| m.board() == b.as_str()).count(),
+        Some(b) => a
+            .store
+            .memos
+            .iter()
+            .filter(|m| m.board() == b.as_str())
+            .count(),
         None => a.store.memos.len(),
     };
-    a.list.set_count(if query.trim().is_empty() { n.to_string() } else { format!("{} / {n}", found.len()) }.into());
+    a.list.set_count(
+        if query.trim().is_empty() {
+            n.to_string()
+        } else {
+            format!("{} / {n}", found.len())
+        }
+        .into(),
+    );
     a.list_model.set_vec(items);
     let cur = a.list.get_current();
     if cur >= paths.len() as i32 {
@@ -2002,8 +2468,17 @@ fn refresh_list(app: &Shared) {
 
 fn list_menu(app: &Shared, x: f32, y: f32) {
     let a = app.borrow();
-    let e = |id: &str, label: &str, caption: &str| MenuEntry { id: id.into(), label: t(label).into(), caption: caption.into(), danger: id.starts_with("delete"), ..Default::default() };
-    let sep = MenuEntry { separator: true, ..Default::default() };
+    let e = |id: &str, label: &str, caption: &str| MenuEntry {
+        id: id.into(),
+        label: t(label).into(),
+        caption: caption.into(),
+        danger: id.starts_with("delete"),
+        ..Default::default()
+    };
+    let sep = MenuEntry {
+        separator: true,
+        ..Default::default()
+    };
     let mut items = vec![
         e("new", "New memo", "Ctrl+N"),
         e("new-board", "New board", ""),
@@ -2021,7 +2496,8 @@ fn list_menu(app: &Shared, x: f32, y: f32) {
         items.retain(|e| !matches!(e.id.as_str(), "show-all" | "hide-all" | "board"));
         items.dedup_by(|a, b| a.separator && b.separator);
     }
-    a.list.set_popup_items(ModelRc::new(VecModel::from(with_keys(items))));
+    a.list
+        .set_popup_items(ModelRc::new(VecModel::from(with_keys(items))));
     a.list.set_popup_x(x);
     a.list.set_popup_y(y);
     a.list.set_popup_open(true);
@@ -2047,14 +2523,19 @@ fn show_picks(a: &App) {
 fn list_pick(app: &Shared, i: usize, ctrl: bool, shift: bool) {
     let mut a = app.borrow_mut();
     let paths = a.list_paths.clone();
-    let Some(p) = paths.get(i).filter(|p| !p.is_empty()).cloned() else { return };
+    let Some(p) = paths.get(i).filter(|p| !p.is_empty()).cloned() else {
+        return;
+    };
     match (shift, a.sel_anchor) {
         (true, Some(from)) => {
             if !ctrl {
                 a.selected.clear();
             }
             let (lo, hi) = (from.min(i), from.max(i));
-            for q in paths[lo..=hi.min(paths.len() - 1)].iter().filter(|q| !q.is_empty()) {
+            for q in paths[lo..=hi.min(paths.len() - 1)]
+                .iter()
+                .filter(|q| !q.is_empty())
+            {
                 a.selected.insert(q.clone());
             }
         }
@@ -2078,7 +2559,11 @@ fn picked(a: &App, path: &str) -> Vec<String> {
     if !a.selected.contains(path) {
         return vec![path.to_string()];
     }
-    a.list_paths.iter().filter(|p| a.selected.contains(*p)).cloned().collect()
+    a.list_paths
+        .iter()
+        .filter(|p| a.selected.contains(*p))
+        .cloned()
+        .collect()
 }
 
 /// Delete several memos at once: one toast, one Undo for all.
@@ -2109,31 +2594,63 @@ fn delete_many(app: &Shared, paths: &[String]) {
     a.undo_groups.push(done);
     a.selected.clear();
     a.save_prefs();
-    a.toast(&tf("Moved {} memos to the trash", &[&done.to_string()]), 2, "undo");
+    a.toast(
+        &tf("Moved {} memos to the trash", &[&done.to_string()]),
+        2,
+        "undo",
+    );
     a.list_stale = true;
     a.board_stale = true;
 }
 
 fn item_menu(app: &Shared, path: &str, x: f32, y: f32) {
     let show = |a: &App, items: Vec<MenuEntry>, target: &str| {
-        a.list.set_popup_items(ModelRc::new(VecModel::from(with_keys(items))));
+        a.list
+            .set_popup_items(ModelRc::new(VecModel::from(with_keys(items))));
         a.list.set_popup_x(x + 220.0);
         a.list.set_popup_y(y);
         a.list.set_popup_open(true);
         target.to_string()
     };
-    let e = |id: &str, label: &str| MenuEntry { id: id.into(), label: t(label).into(), danger: id == "purge", ..Default::default() };
+    let e = |id: &str, label: &str| MenuEntry {
+        id: id.into(),
+        label: t(label).into(),
+        danger: id == "purge",
+        ..Default::default()
+    };
     // A board's row (a right press; a phone's long press).
     if let Some(folder) = path.strip_prefix("board:") {
-        let mut items = vec![e("board-open", "Open"), e("board-new", "New memo"), e("board-rename", "Rename board"), MenuEntry { separator: true, ..Default::default() }];
-        items.push(MenuEntry { id: "board-delete".into(), label: t("Delete board").into(), danger: true, ..Default::default() });
+        let mut items = vec![
+            e("board-open", "Open"),
+            e("board-new", "New memo"),
+            e("board-rename", "Rename board"),
+            MenuEntry {
+                separator: true,
+                ..Default::default()
+            },
+        ];
+        items.push(MenuEntry {
+            id: "board-delete".into(),
+            label: t("Delete board").into(),
+            danger: true,
+            ..Default::default()
+        });
         let target = show(&app.borrow(), items, &format!("board:{folder}"));
         app.borrow_mut().popup_target = target;
         return;
     }
     // The empty part of the list: what the ≡ menu starts with.
     if path.is_empty() {
-        let mut items = vec![e("new", "New memo"), e("new-board", "New board"), MenuEntry { separator: true, ..Default::default() }, e("show-all", "Show all memos"), e("hide-all", "Hide all memos")];
+        let mut items = vec![
+            e("new", "New memo"),
+            e("new-board", "New board"),
+            MenuEntry {
+                separator: true,
+                ..Default::default()
+            },
+            e("show-all", "Show all memos"),
+            e("hide-all", "Hide all memos"),
+        ];
         if platform::MOBILE {
             items.truncate(2);
         }
@@ -2142,7 +2659,14 @@ fn item_menu(app: &Shared, path: &str, x: f32, y: f32) {
         return;
     }
     if path.starts_with("trash:") {
-        let items = vec![e("restore", "Restore"), MenuEntry { separator: true, ..Default::default() }, e("purge", "Delete for good")];
+        let items = vec![
+            e("restore", "Restore"),
+            MenuEntry {
+                separator: true,
+                ..Default::default()
+            },
+            e("purge", "Delete for good"),
+        ];
         let target = show(&app.borrow(), items, path);
         app.borrow_mut().popup_target = target;
         return;
@@ -2157,17 +2681,30 @@ fn item_menu(app: &Shared, path: &str, x: f32, y: f32) {
     let n = picked(&app.borrow(), path).len();
     if n > 1 {
         let mut a = app.borrow_mut();
-        let e = |id: &str, label: String| MenuEntry { id: id.into(), label: label.into(), caption: SharedString::default(), danger: id.starts_with("delete"), ..Default::default() };
+        let e = |id: &str, label: String| MenuEntry {
+            id: id.into(),
+            label: label.into(),
+            caption: SharedString::default(),
+            danger: id.starts_with("delete"),
+            ..Default::default()
+        };
         let items = vec![
             e("open-picked", tf("Open {} memos", &[&n.to_string()])),
             e("hide-picked", tf("Hide {} memos", &[&n.to_string()])),
-            MenuEntry { separator: true, ..Default::default() },
+            MenuEntry {
+                separator: true,
+                ..Default::default()
+            },
             e("select-all", t("Select all").into()),
             e("unselect", t("Clear the selection").into()),
-            MenuEntry { separator: true, ..Default::default() },
+            MenuEntry {
+                separator: true,
+                ..Default::default()
+            },
             e("delete-picked", tf("Delete {} memos", &[&n.to_string()])),
         ];
-        a.list.set_popup_items(ModelRc::new(VecModel::from(with_keys(items))));
+        a.list
+            .set_popup_items(ModelRc::new(VecModel::from(with_keys(items))));
         a.list.set_popup_x(x + 220.0);
         a.list.set_popup_y(y);
         a.list.set_popup_open(true);
@@ -2175,8 +2712,18 @@ fn item_menu(app: &Shared, path: &str, x: f32, y: f32) {
         return;
     }
     let mut a = app.borrow_mut();
-    let e = |id: &str, label: &str| MenuEntry { id: id.into(), label: t(label).into(), caption: SharedString::default(), danger: id.starts_with("delete"), ..Default::default() };
-    let floating = a.prefs.memos.get(path).is_some_and(|m| m.state == WinState::Float);
+    let e = |id: &str, label: &str| MenuEntry {
+        id: id.into(),
+        label: t(label).into(),
+        caption: SharedString::default(),
+        danger: id.starts_with("delete"),
+        ..Default::default()
+    };
+    let floating = a
+        .prefs
+        .memos
+        .get(path)
+        .is_some_and(|m| m.state == WinState::Float);
     let mut items = vec![e("open", "Open")];
     if floating {
         items.push(e("hide", "Hide"));
@@ -2187,11 +2734,22 @@ fn item_menu(app: &Shared, path: &str, x: f32, y: f32) {
     // Into another basket: the desktop or a board.
     for b in baskets(&a, path) {
         let folder = b.id.strip_prefix("board:").unwrap_or("").to_string();
-        items.push(MenuEntry { id: format!("move:{folder}").into(), label: tf("Move to {}", &[&b.label]).into(), caption: SharedString::default(), ..Default::default() });
+        items.push(MenuEntry {
+            id: format!("move:{folder}").into(),
+            label: tf("Move to {}", &[&b.label]).into(),
+            caption: SharedString::default(),
+            ..Default::default()
+        });
     }
-    items.push(MenuEntry { separator: true, ..Default::default() });
+    items.push(MenuEntry {
+        separator: true,
+        ..Default::default()
+    });
     items.push(e("select-all", "Select all"));
-    items.push(MenuEntry { separator: true, ..Default::default() });
+    items.push(MenuEntry {
+        separator: true,
+        ..Default::default()
+    });
     items.push(e("delete", "Delete"));
     // A phone shows one memo at a time: no hiding, no board window, no
     // picking several to open or hide.
@@ -2201,7 +2759,8 @@ fn item_menu(app: &Shared, path: &str, x: f32, y: f32) {
         // The phone's share sheet, after Open.
         items.insert(1, e("share", "Share"));
     }
-    a.list.set_popup_items(ModelRc::new(VecModel::from(with_keys(items))));
+    a.list
+        .set_popup_items(ModelRc::new(VecModel::from(with_keys(items))));
     a.list.set_popup_x(x + 220.0);
     a.list.set_popup_y(y);
     a.list.set_popup_open(true);
@@ -2221,7 +2780,12 @@ fn list_popup(app: &Shared, id: &str) {
             }
             "board-rename" => {
                 open_board(app, folder, None);
-                let b = app.borrow().boards.iter().find(|b| b.folder == folder).map(|b| b.ui.clone_strong());
+                let b = app
+                    .borrow()
+                    .boards
+                    .iter()
+                    .find(|b| b.folder == folder)
+                    .map(|b| b.ui.clone_strong());
                 if let Some(b) = b {
                     b.invoke_start_rename();
                 }
@@ -2239,7 +2803,10 @@ fn list_popup(app: &Shared, id: &str) {
         match id {
             "new" => new_memo(app, None, None),
             "new-board" => {
-                let r = app.borrow_mut().store.new_board("", t("New board"), t("Board"));
+                let r = app
+                    .borrow_mut()
+                    .store
+                    .new_board("", t("New board"), t("Board"));
                 match r {
                     Ok(b) => {
                         open_board(app, &b, None);
@@ -2253,19 +2820,44 @@ fn list_popup(app: &Shared, id: &str) {
                 }
             }
             "board" => {
-                let f = app.borrow().store.boards.iter().find(|b| !b.is_empty()).cloned();
+                let f = app
+                    .borrow()
+                    .store
+                    .boards
+                    .iter()
+                    .find(|b| !b.is_empty())
+                    .cloned();
                 if let Some(f) = f {
                     open_board(app, &f, None);
                 }
             }
             "show-all" => {
-                let paths: Vec<String> = app.borrow().store.memos.iter().map(|m| m.path.clone()).filter(|p| app.borrow().prefs.memos.get(p).is_some_and(|m| m.state == WinState::Hidden)).collect();
+                let paths: Vec<String> = app
+                    .borrow()
+                    .store
+                    .memos
+                    .iter()
+                    .map(|m| m.path.clone())
+                    .filter(|p| {
+                        app.borrow()
+                            .prefs
+                            .memos
+                            .get(p)
+                            .is_some_and(|m| m.state == WinState::Hidden)
+                    })
+                    .collect();
                 for p in paths {
                     open_memo(app, &p, false);
                 }
             }
             "hide-all" => {
-                let ids: Vec<i32> = app.borrow().wins.iter().filter(|w| w.ui.is_visible()).map(|w| w.id).collect();
+                let ids: Vec<i32> = app
+                    .borrow()
+                    .wins
+                    .iter()
+                    .filter(|w| w.ui.is_visible())
+                    .map(|w| w.id)
+                    .collect();
                 for id in ids {
                     hide_memo(app, id);
                 }
@@ -2284,7 +2876,10 @@ fn list_popup(app: &Shared, id: &str) {
             }
         }
         "hide-picked" => {
-            let ids: Vec<i32> = picked(&app.borrow(), &target).iter().filter_map(|p| app.borrow().win_of(p).map(|i| app.borrow().wins[i].id)).collect();
+            let ids: Vec<i32> = picked(&app.borrow(), &target)
+                .iter()
+                .filter_map(|p| app.borrow().win_of(p).map(|i| app.borrow().wins[i].id))
+                .collect();
             for id in ids {
                 hide_memo(app, id);
             }
@@ -2301,7 +2896,10 @@ fn list_popup(app: &Shared, id: &str) {
         }
         "open" => open_memo(app, &target, true),
         "hide" => {
-            let w = app.borrow().win_of(&target).map(|i| app.borrow().wins[i].id);
+            let w = app
+                .borrow()
+                .win_of(&target)
+                .map(|i| app.borrow().wins[i].id);
             if let Some(w) = w {
                 hide_memo(app, w);
             }
@@ -2314,7 +2912,10 @@ fn list_popup(app: &Shared, id: &str) {
         "share" => share_path(app, &target),
         _ => {
             if let Some(folder) = id.strip_prefix("move:") {
-                let open = app.borrow().win_of(&target).map(|i| app.borrow().wins[i].id);
+                let open = app
+                    .borrow()
+                    .win_of(&target)
+                    .map(|i| app.borrow().wins[i].id);
                 match open {
                     Some(w) => move_to_basket(app, w, folder),
                     None => move_memo(app, &target, folder),
@@ -2335,7 +2936,11 @@ fn move_memo(app: &Shared, path: &str, folder: &str) {
             let mut a = app.borrow_mut();
             a.prefs.rename(path, &new);
             remind::moved(path, &new);
-            let shown = a.prefs.memos.get(&new).is_none_or(|m| m.state == WinState::Float);
+            let shown = a
+                .prefs
+                .memos
+                .get(&new)
+                .is_none_or(|m| m.state == WinState::Float);
             if let Some(i) = a.win_of(path) {
                 a.wins[i].path = new.clone();
                 let _ = a.wins[i].ui.hide();
@@ -2372,7 +2977,11 @@ fn delete_path(app: &Shared, path: &str) {
             a.save_prefs();
             a.undo.push(tr);
             a.undo_groups.push(1);
-            a.toast(&tf("Moved \u{201c}{}\u{201d} to the trash", &[&label]), 2, "undo");
+            a.toast(
+                &tf("Moved \u{201c}{}\u{201d} to the trash", &[&label]),
+                2,
+                "undo",
+            );
             a.list_stale = true;
             a.board_stale = true;
         }
@@ -2397,7 +3006,10 @@ fn tint_names() -> ModelRc<SharedString> {
         .iter()
         .map(|n| {
             let mut c = n.chars();
-            let cap = c.next().map(|f| f.to_uppercase().collect::<String>() + c.as_str()).unwrap_or_default();
+            let cap = c
+                .next()
+                .map(|f| f.to_uppercase().collect::<String>() + c.as_str())
+                .unwrap_or_default();
             t(&cap).into()
         })
         .collect();
@@ -2527,14 +3139,39 @@ fn refresh_trash(app: &Shared) {
         .into_iter()
         .map(|it| {
             let title = glasslet_memo_core::names::title_of(&it.text);
-            let snippet: String = it.text.lines().skip(1).collect::<Vec<_>>().join(" ").chars().take(80).collect();
-            TrashRow { path: it.path.into(), title: if title.is_empty() { fallback.into() } else { title.into() }, snippet: snippet.into(), date: view::when(it.modified).into() }
+            let snippet: String = it
+                .text
+                .lines()
+                .skip(1)
+                .collect::<Vec<_>>()
+                .join(" ")
+                .chars()
+                .take(80)
+                .collect();
+            TrashRow {
+                path: it.path.into(),
+                title: if title.is_empty() {
+                    fallback.into()
+                } else {
+                    title.into()
+                },
+                snippet: snippet.into(),
+                date: view::when(it.modified).into(),
+            }
         })
         .collect();
     a.list.set_trash(ModelRc::new(VecModel::from(rows)));
 }
 
-fn row(id: &str, label: &str, kind: i32, on: bool, value: &str, options: &[&str], index: i32) -> SettingRow {
+fn row(
+    id: &str,
+    label: &str,
+    kind: i32,
+    on: bool,
+    value: &str,
+    options: &[&str],
+    index: i32,
+) -> SettingRow {
     SettingRow {
         id: id.into(),
         label: t(label).into(),
@@ -2562,34 +3199,75 @@ fn refresh_settings(app: &Shared) {
         _ => 0,
     };
     // The folder's last two parts (the row has no room for a whole path).
-    let parts: Vec<String> = a.store.root.components().map(|c| c.as_os_str().to_string_lossy().into_owned()).collect();
-    let short = if parts.len() > 2 { format!("…/{}", parts[parts.len() - 2..].join("/")) } else { a.store.root.display().to_string() };
+    let parts: Vec<String> = a
+        .store
+        .root
+        .components()
+        .map(|c| c.as_os_str().to_string_lossy().into_owned())
+        .collect();
+    let short = if parts.len() > 2 {
+        format!("…/{}", parts[parts.len() - 2..].join("/"))
+    } else {
+        a.store.root.display().to_string()
+    };
     let lang_name = [t("System"), "한국어", "English"][lang as usize];
     let view_name = t(["Live", "Auto", "Source", "Rendered"][view as usize]);
     let mut rows = vec![
         row("lang", "Language", 2, false, lang_name, &[], 0),
         row("view", "How memos show", 2, false, view_name, &[], 0),
-        row("look", "Light or dark", 2, false, t(LOOK_WORDS[crate::platform::look::current().0.clamp(0, 2) as usize]), &[], 0),
+        row(
+            "look",
+            "Light or dark",
+            2,
+            false,
+            t(LOOK_WORDS[crate::platform::look::current().0.clamp(0, 2) as usize]),
+            &[],
+            0,
+        ),
         row("", "", 0, false, "", &[], 0),
         row("autostart", "Start at login", 1, p.autostart, "", &[], 0),
         row("motion", "Animations", 1, p.motion, "", &[], 0),
         row("", "", 0, false, "", &[], 0),
         row("folder", "Data folder", 5, false, &short, &[], 0),
         row("open-folder", "Open the data folder", 6, false, "", &[], 0),
-        row("move-folder", "Move to a synced folder…", 6, false, "", &[], 0),
+        row(
+            "move-folder",
+            "Move to a synced folder…",
+            6,
+            false,
+            "",
+            &[],
+            0,
+        ),
     ];
     // Google Drive sync: the Suite's shared block (SUITE-SYNC-DESIGN §8),
     // then the memos part (a phone keeps memos on the phone, 기현님 2026-12-04).
-    let (lang, now) = (glasslet_memo_core::i18n::lang(), glasslet_shell::time::now_ms());
+    let (lang, now) = (
+        glasslet_memo_core::i18n::lang(),
+        glasslet_shell::time::now_ms(),
+    );
     let ss = &a.settings_sync;
-    let sync_row = |r: glasslet_settings_sync::panel::Row| row(&r.id, &r.label, r.kind_code(), r.on, &r.value, &[], 0);
+    let sync_row = |r: glasslet_settings_sync::panel::Row| {
+        row(&r.id, &r.label, r.kind_code(), r.on, &r.value, &[], 0)
+    };
     rows.extend(ss.head(lang, now, a.sync.auth).into_iter().map(sync_row));
     if !platform::MOBILE && (ss.panel.available() || ss.panel.signed_in()) {
         // (The shared block's words, the same in every app.)
-        let (part, part_status) = (glasslet_settings_sync::panel::word(lang, "Sync memos"), glasslet_settings_sync::panel::word(lang, "Memos"));
+        let (part, part_status) = (
+            glasslet_settings_sync::panel::word(lang, "Sync memos"),
+            glasslet_settings_sync::panel::word(lang, "Memos"),
+        );
         let ids = ["sync-memos", "sync-memos-status"];
         rows.push(row(ids[0], &part, 1, a.sync.memos, "", &[], 0));
-        rows.push(row(ids[1], &part_status, 5, false, &sync::summary(&a.sync), &[], 0));
+        rows.push(row(
+            ids[1],
+            &part_status,
+            5,
+            false,
+            &sync::summary(&a.sync),
+            &[],
+            0,
+        ));
     }
     rows.extend(ss.tail(lang).into_iter().map(sync_row));
     // A folder picker only where one can be asked for (else the CLI).
@@ -2599,14 +3277,24 @@ fn refresh_settings(app: &Shared) {
     // A phone: no login start, the folder is the app's own, and the first
     // builds keep memos on the phone only (기현님 2026-12-04).
     if platform::MOBILE {
-        rows.retain(|r| !matches!(r.id.as_str(), "autostart" | "folder" | "open-folder" | "move-folder"));
+        rows.retain(|r| {
+            !matches!(
+                r.id.as_str(),
+                "autostart" | "folder" | "open-folder" | "move-folder"
+            )
+        });
     }
     // Start at login does nothing on macOS yet: no row for it there.
     if cfg!(target_os = "macos") {
         rows.retain(|r| r.id != "autostart");
     }
     // Slint's royalty-free license: "Made with Slint" where the app tells about itself.
-    rows.push(SettingRow { id: "made-with".into(), kind: 10, value: concat!("Glasslet Memo ", env!("CARGO_PKG_VERSION")).into(), ..Default::default() });
+    rows.push(SettingRow {
+        id: "made-with".into(),
+        kind: 10,
+        value: concat!("Glasslet Memo ", env!("CARGO_PKG_VERSION")).into(),
+        ..Default::default()
+    });
     if let Some(m) = keep_rows(a.list.get_settings(), rows) {
         a.list.set_settings(m);
     }
@@ -2620,14 +3308,32 @@ fn setting(app: &Shared, id: &str) {
     if glasslet_settings_sync::panel::is_account_row(id) {
         return sync::press(app, id);
     }
-    let (key, idx) = id.split_once(':').map_or((id, None), |(k, i)| (k, i.parse::<usize>().ok()));
+    let (key, idx) = id
+        .split_once(':')
+        .map_or((id, None), |(k, i)| (k, i.parse::<usize>().ok()));
     // A select row cycles on each press.
     let idx = idx.or_else(|| {
         let a = app.borrow();
         match key {
-            "lang" => Some((["", "ko", "en"].iter().position(|l| *l == a.prefs.lang).unwrap_or(0) + 1) % 3),
-            "view" => Some((["live", "auto", "source", "render"].iter().position(|v| *v == a.prefs.view).unwrap_or(0) + 1) % 4),
-            "look" => Some(crate::platform::look::next(crate::platform::look::current().0) as usize),
+            "lang" => Some(
+                (["", "ko", "en"]
+                    .iter()
+                    .position(|l| *l == a.prefs.lang)
+                    .unwrap_or(0)
+                    + 1)
+                    % 3,
+            ),
+            "view" => Some(
+                (["live", "auto", "source", "render"]
+                    .iter()
+                    .position(|v| *v == a.prefs.view)
+                    .unwrap_or(0)
+                    + 1)
+                    % 4,
+            ),
+            "look" => {
+                Some(crate::platform::look::next(crate::platform::look::current().0) as usize)
+            }
             _ => None,
         }
     });
@@ -2743,16 +3449,24 @@ fn trash_action(app: &Shared, action: &str, path: &str) {
             match r {
                 Ok(p) => {
                     let label = memo_label(&app.borrow(), &p);
-                    app.borrow_mut().toast(&tf("Restored \u{201c}{}\u{201d}", &[&label]), 0, "");
+                    app.borrow_mut()
+                        .toast(&tf("Restored \u{201c}{}\u{201d}", &[&label]), 0, "");
                     // Back on the desktop if that is where it was.
-                    let floating = app.borrow().prefs.memos.get(path).is_some_and(|m| m.state == WinState::Float);
+                    let floating = app
+                        .borrow()
+                        .prefs
+                        .memos
+                        .get(path)
+                        .is_some_and(|m| m.state == WinState::Float);
                     app.borrow_mut().prefs.rename(path, &p);
                     remind::untrashed(path, &p);
                     if floating {
                         open_memo(app, &p, false);
                     }
                 }
-                Err(_) => app.borrow_mut().toast(t("Could not restore the memo."), 1, ""),
+                Err(_) => app
+                    .borrow_mut()
+                    .toast(t("Could not restore the memo."), 1, ""),
             }
             app.borrow_mut().list_stale = true;
         }
@@ -2760,9 +3474,15 @@ fn trash_action(app: &Shared, action: &str, path: &str) {
             let mut a = app.borrow_mut();
             a.confirm_arg = path.into();
             let (title, text) = if action == "purge" {
-                ("Delete for good?", "This memo will be gone for good. This cannot be undone.")
+                (
+                    "Delete for good?",
+                    "This memo will be gone for good. This cannot be undone.",
+                )
             } else {
-                ("Empty the trash?", "Every memo in the trash will be gone for good. This cannot be undone.")
+                (
+                    "Empty the trash?",
+                    "Every memo in the trash will be gone for good. This cannot be undone.",
+                )
             };
             a.list.set_confirm_title(t(title).into());
             a.list.set_confirm_text(t(text).into());
@@ -2846,7 +3566,14 @@ fn list_key(app: &Shared, key: &str) -> bool {
             app.borrow().list.set_current(at);
         }
         "open" => {
-            let many: Vec<String> = { let a = app.borrow(); a.list_paths.iter().filter(|p| a.selected.contains(*p)).cloned().collect() };
+            let many: Vec<String> = {
+                let a = app.borrow();
+                a.list_paths
+                    .iter()
+                    .filter(|p| a.selected.contains(*p))
+                    .cloned()
+                    .collect()
+            };
             if many.len() > 1 {
                 for p in many {
                     open_memo(app, &p, false);
@@ -2859,12 +3586,22 @@ fn list_key(app: &Shared, key: &str) -> bool {
             }
         }
         "delete" => {
-            let many: Vec<String> = { let a = app.borrow(); a.list_paths.iter().filter(|p| a.selected.contains(*p)).cloned().collect() };
+            let many: Vec<String> = {
+                let a = app.borrow();
+                a.list_paths
+                    .iter()
+                    .filter(|p| a.selected.contains(*p))
+                    .cloned()
+                    .collect()
+            };
             if many.len() > 1 {
                 delete_many(app, &many);
                 return true;
             }
-            if let Some(p) = paths.get(cur.max(0) as usize).filter(|p| !p.is_empty() && cur >= 0) {
+            if let Some(p) = paths
+                .get(cur.max(0) as usize)
+                .filter(|p| !p.is_empty() && cur >= 0)
+            {
                 delete_path(app, p);
             }
         }
@@ -2894,7 +3631,12 @@ fn list_key(app: &Shared, key: &str) -> bool {
 fn list_tint_into(a: &App) {
     let name = a.prefs.list_tint.as_str();
     a.list.set_tint(a.tint_of(name));
-    a.list.set_tint_pick(glasslet_memo_core::TINTS.iter().position(|t| *t == name).map_or(0, |i| i as i32));
+    a.list.set_tint_pick(
+        glasslet_memo_core::TINTS
+            .iter()
+            .position(|t| *t == name)
+            .map_or(0, |i| i as i32),
+    );
 }
 
 fn wire_list(app: &Shared) {
@@ -2916,7 +3658,12 @@ fn wire_list(app: &Shared) {
         let up = up.clone();
         move |i| {
             let Some(app) = up() else { return };
-            let Some(name) = usize::try_from(i).ok().and_then(|k| glasslet_memo_core::TINTS.get(k)) else { return };
+            let Some(name) = usize::try_from(i)
+                .ok()
+                .and_then(|k| glasslet_memo_core::TINTS.get(k))
+            else {
+                return;
+            };
             let mut a = app.borrow_mut();
             a.prefs.list_tint = (*name).into();
             a.save_prefs();
@@ -3020,7 +3767,13 @@ fn wire_list(app: &Shared) {
                     new_memo(&app, None, board.as_deref());
                 }
                 "board" => {
-                    let f = app.borrow().store.boards.iter().find(|b| !b.is_empty()).cloned();
+                    let f = app
+                        .borrow()
+                        .store
+                        .boards
+                        .iter()
+                        .find(|b| !b.is_empty())
+                        .cloned();
                     if let Some(f) = f {
                         open_board(&app, &f, None);
                     }
@@ -3115,7 +3868,18 @@ fn wire_list(app: &Shared) {
         move |ex, ey, dx, dy, first, mw, mh, xw, xh| {
             if let Some(app) = up() {
                 let a = app.borrow();
-                a.list_mover.resize_within(a.list.window(), drag::Resize { edge: (ex, ey), dx, dy, first, bounds: None, min: (mw, mh), max: (xw, xh) });
+                a.list_mover.resize_within(
+                    a.list.window(),
+                    drag::Resize {
+                        edge: (ex, ey),
+                        dx,
+                        dy,
+                        first,
+                        bounds: None,
+                        min: (mw, mh),
+                        max: (xw, xh),
+                    },
+                );
             }
         }
     });
@@ -3150,7 +3914,10 @@ fn make_tray(app: &Shared) -> Option<MemoTray> {
 fn toast_action(app: &Shared, id: i32, action: &str) {
     {
         let mut a = app.borrow_mut();
-        a.toasts.iter_mut().filter(|t| t.toast.id == id).for_each(|t| t.toast.leaving = true);
+        a.toasts
+            .iter_mut()
+            .filter(|t| t.toast.id == id)
+            .for_each(|t| t.toast.leaving = true);
         a.show_toasts();
     }
     if action == "undo" {
@@ -3205,7 +3972,9 @@ impl App {
 
     /// The window of the board `folder`, if it is shown.
     fn shown_board(&self, folder: &str) -> Option<&BoardWin> {
-        self.boards.iter().find(|b| b.folder == folder && b.ui.window().is_visible())
+        self.boards
+            .iter()
+            .find(|b| b.folder == folder && b.ui.window().is_visible())
     }
 }
 
@@ -3241,11 +4010,21 @@ fn open_board(app: &Shared, folder: &str, focus: Option<&str>) {
                     ui.set_glass_alpha(alpha as f32);
                 }
                 if let Some((w, h)) = p.geom.size {
-                    ui.window().set_size(slint::LogicalSize::new(w as f32, h as f32));
+                    ui.window()
+                        .set_size(slint::LogicalSize::new(w as f32, h as f32));
                 }
                 let frames = memo_ui::Frames::default();
                 ui.set_frames(ModelRc::from(frames.model.clone()));
-                a.boards.push(BoardWin { id, folder: folder.into(), ui: ui.clone_strong(), mover: Mover::default(), hits: Vec::new(), hit: 0, frames, frame_start: Default::default() });
+                a.boards.push(BoardWin {
+                    id,
+                    folder: folder.into(),
+                    ui: ui.clone_strong(),
+                    mover: Mover::default(),
+                    hits: Vec::new(),
+                    hit: 0,
+                    frames,
+                    frame_start: Default::default(),
+                });
                 id
             };
             wire_board(app, &ui, id);
@@ -3306,7 +4085,12 @@ fn board_area(a: &App, folder: &str) -> Option<(i32, i32, u32, u32)> {
     let (x, y, _, _) = drag::outer_rect(b.window())?;
     let k = crate::platform::native::scale_factor(b.window());
     let px = |v: f32| (f64::from(v) * k).round() as i32;
-    Some((x + px(b.get_area_x()), y + px(b.get_area_y()), px(b.get_area_w()).max(1) as u32, px(b.get_area_h()).max(1) as u32))
+    Some((
+        x + px(b.get_area_x()),
+        y + px(b.get_area_y()),
+        px(b.get_area_w()).max(1) as u32,
+        px(b.get_area_h()).max(1) as u32,
+    ))
 }
 
 /// The memos shown on open boards now (every open board's shown memos).
@@ -3314,7 +4098,14 @@ fn board_paths(a: &App) -> Vec<String> {
     a.store
         .memos
         .iter()
-        .filter(|m| !m.board().is_empty() && a.shown_board(m.board()).is_some() && a.prefs.memos.get(&m.path).is_none_or(|p| p.state != WinState::Hidden))
+        .filter(|m| {
+            !m.board().is_empty()
+                && a.shown_board(m.board()).is_some()
+                && a.prefs
+                    .memos
+                    .get(&m.path)
+                    .is_none_or(|p| p.state != WinState::Hidden)
+        })
         .map(|m| m.path.clone())
         .collect()
 }
@@ -3329,7 +4120,11 @@ fn board_paths(a: &App) -> Vec<String> {
 fn frame_at_home(a: &App, w: &Win) -> bool {
     let MemoUi::Frame(f) = &w.ui else { return true };
     let folder = glasslet_memo_core::store::parent_of(&w.path);
-    a.boards.iter().any(|b| b.folder == folder && b.ui.window().is_visible() && Rc::ptr_eq(&b.frames.model, &f.frames.model))
+    a.boards.iter().any(|b| {
+        b.folder == folder
+            && b.ui.window().is_visible()
+            && Rc::ptr_eq(&b.frames.model, &f.frames.model)
+    })
 }
 
 fn place_board_memos(app: &Shared) {
@@ -3344,7 +4139,12 @@ fn place_board_memos(app: &Shared) {
         a.wins
             .iter()
             .enumerate()
-            .filter(|(_, w)| w.deleted.is_none() && (w.ui.memo_window().is_none() != here.contains(&w.path) || (w.ui.memo_window().is_none() && !w.ui.is_visible()) || !frame_at_home(&a, w)))
+            .filter(|(_, w)| {
+                w.deleted.is_none()
+                    && (w.ui.memo_window().is_none() != here.contains(&w.path)
+                        || (w.ui.memo_window().is_none() && !w.ui.is_visible())
+                        || !frame_at_home(&a, w))
+            })
             .map(|(i, w)| (i, w.id))
             .collect()
     };
@@ -3369,7 +4169,9 @@ fn place_board_memos(app: &Shared) {
 fn place_frame(a: &mut App, idx: usize) {
     let path = a.wins[idx].path.clone();
     let Some(c) = a.store.card(&path) else { return };
-    let MemoUi::Frame(f) = &a.wins[idx].ui else { return };
+    let MemoUi::Frame(f) = &a.wins[idx].ui else {
+        return;
+    };
     let (aw, ah) = (f.board.get_area_w(), f.board.get_area_h());
     let (mut fw, mut fh) = ((c.w as f32).max(FRAME_MIN.0), (c.h as f32).max(FRAME_MIN.1));
     let (mut x, mut y) = (c.x as f32, c.y as f32);
@@ -3399,12 +4201,18 @@ fn make_frame(app: &Shared, path: &str) -> Option<usize> {
     let folder = glasslet_memo_core::store::parent_of(path).to_string();
     let ui = {
         let mut a = app.borrow_mut();
-        let bi = a.boards.iter().position(|b| b.folder == folder && b.ui.window().is_visible())?;
+        let bi = a
+            .boards
+            .iter()
+            .position(|b| b.folder == folder && b.ui.window().is_visible())?;
         let memo = a.store.get(path)?.clone();
         let card = a.store.card(path);
         a.next_id += 1;
         let id = a.next_id;
-        let tint_name = card.as_ref().map_or(glasslet_memo_core::DEFAULT_TINT, |c| c.tint.as_str()).to_string();
+        let tint_name = card
+            .as_ref()
+            .map_or(glasslet_memo_core::DEFAULT_TINT, |c| c.tint.as_str())
+            .to_string();
         let tint = a.tint_of(&tint_name);
         let p = a.prefs.memos.get(path).cloned().unwrap_or_default();
         let row = FrameCard {
@@ -3412,25 +4220,50 @@ fn make_frame(app: &Shared, path: &str) -> Option<usize> {
             w: FRAME_MIN.0,
             h: FRAME_MIN.1,
             z: card.as_ref().map_or(0.0, |c| c.z as f32),
-            tint_pick: glasslet_memo_core::TINTS.iter().position(|t| *t == tint_name).map_or(-1, |i| i as i32),
+            tint_pick: glasslet_memo_core::TINTS
+                .iter()
+                .position(|t| *t == tint_name)
+                .map_or(-1, |i| i as i32),
             lines: view::md_lines(&memo.text, tint.accent, 400),
             tint,
             on_top: p.on_top,
             read_only: memo.lossy,
             source: memo.text.clone().into(),
             memo_title: memo.title().into(),
-            notice: if memo.lossy { t("Read only: this file is not plain UTF-8 text, and saving it here could damage it.").into() } else { SharedString::new() },
+            notice: if memo.lossy {
+                t("Read only: this file is not plain UTF-8 text, and saving it here could damage it.").into()
+            } else {
+                SharedString::new()
+            },
             conflict: memo.conflict,
             view_mode: a.prefs.view.clone().into(),
-            rendered: card.as_ref().is_some_and(|c| c.view == "render") || a.prefs.view == "render" || a.prefs.view == "live",
+            rendered: card.as_ref().is_some_and(|c| c.view == "render")
+                || a.prefs.view == "render"
+                || a.prefs.view == "live",
             glass_alpha: p.alpha.map_or(0.82, |v| v as f32),
             edit_line: -1,
             ..Default::default()
         };
         let frames = a.boards[bi].frames.clone();
         frames.model.push(row);
-        let ui = MemoUi::Frame(memo_ui::Frame { board: a.boards[bi].ui.clone_strong(), frames, id });
-        a.wins.push(Win { id, path: path.into(), ui: ui.clone_strong(), mover: Mover::default(), dirty: false, edited_at: Instant::now(), held: false, failed: false, rows: Vec::new(), gutter_from: 0, deleted: None });
+        let ui = MemoUi::Frame(memo_ui::Frame {
+            board: a.boards[bi].ui.clone_strong(),
+            frames,
+            id,
+        });
+        a.wins.push(Win {
+            id,
+            path: path.into(),
+            ui: ui.clone_strong(),
+            mover: Mover::default(),
+            dirty: false,
+            edited_at: Instant::now(),
+            held: false,
+            failed: false,
+            rows: Vec::new(),
+            gutter_from: 0,
+            deleted: None,
+        });
         ui
     };
     sync_src_lines(&ui);
@@ -3445,19 +4278,29 @@ fn make_frame(app: &Shared, path: &str) -> Option<usize> {
 /// its board as a window there.
 fn frame_on_screen(a: &App, id: i32) -> Option<(i32, i32, u32, u32)> {
     let i = a.win(id)?;
-    let MemoUi::Frame(f) = &a.wins[i].ui else { return None };
+    let MemoUi::Frame(f) = &a.wins[i].ui else {
+        return None;
+    };
     let c = f.card();
     let (bx, by, _, _) = drag::outer_rect(f.board.window())?;
     let k = crate::platform::native::scale_factor(f.board.window());
     let px = |v: f32| (f64::from(v) * k).round() as i32;
-    Some((bx + px(f.board.get_area_x() + c.x), by + px(f.board.get_area_y() + c.y), c.w.round() as u32, c.h.round() as u32))
+    Some((
+        bx + px(f.board.get_area_x() + c.x),
+        by + px(f.board.get_area_y() + c.y),
+        c.w.round() as u32,
+        c.h.round() as u32,
+    ))
 }
 
 /// Bring the memo a board was opened for to the front, so it has the
 /// keys.
 fn raise_board_memos(app: &Shared, focus: Option<&str>) {
     let Some(focus) = focus else { return };
-    let ui = app.borrow().win_of(focus).map(|i| app.borrow().wins[i].ui.clone_strong());
+    let ui = app
+        .borrow()
+        .win_of(focus)
+        .map(|i| app.borrow().wins[i].ui.clone_strong());
     if let Some(ui) = ui {
         ui.bring_to_front();
     }
@@ -3471,7 +4314,12 @@ fn anchor_rect(b: &BoardWindow) -> Option<(i32, i32, u32, u32)> {
     let (x, y, _, _) = drag::outer_rect(b.window())?;
     let k = crate::platform::native::scale_factor(b.window());
     let px = |v: f32| (f64::from(v) * k).round() as i32;
-    Some((x + px(b.get_anchor_x()), y + px(b.get_anchor_y()), px(b.get_anchor_w()).max(1) as u32, px(b.get_anchor_h()).max(1) as u32))
+    Some((
+        x + px(b.get_anchor_x()),
+        y + px(b.get_anchor_y()),
+        px(b.get_anchor_w()).max(1) as u32,
+        px(b.get_anchor_h()).max(1) as u32,
+    ))
 }
 
 /// While a desktop memo window is dragged: near an open board, that
@@ -3479,19 +4327,33 @@ fn anchor_rect(b: &BoardWindow) -> Option<(i32, i32, u32, u32)> {
 /// (기현님): dropped there, it goes in.
 fn drop_hint(a: &mut App, i: usize) {
     let id = a.wins[i].id;
-    let Some(mw) = a.wins[i].ui.memo_window() else { return };
+    let Some(mw) = a.wins[i].ui.memo_window() else {
+        return;
+    };
     if !glasslet_memo_core::store::parent_of(&a.wins[i].path).is_empty() {
         return;
     }
     // Where the drag asked it to be (the window manager may lag behind).
-    let me = drag::outer_rect(mw.window()).map(|r| a.wins[i].mover.target().map_or(r, |(x, y)| (x, y, r.2, r.3)));
+    let me = drag::outer_rect(mw.window()).map(|r| {
+        a.wins[i]
+            .mover
+            .target()
+            .map_or(r, |(x, y)| (x, y, r.2, r.3))
+    });
     let mut found: Option<(i32, bool)> = None;
     for b in a.boards.iter().filter(|b| b.ui.window().is_visible()) {
         let k = crate::platform::native::scale_factor(b.ui.window());
-        let (Some((mx, my, mw, mh)), Some((bx, by, bw, bh)), Some((ax, ay, aw, ah))) = (me, drag::outer_rect(b.ui.window()), anchor_rect(&b.ui)) else { continue };
+        let (Some((mx, my, mw, mh)), Some((bx, by, bw, bh)), Some((ax, ay, aw, ah))) =
+            (me, drag::outer_rect(b.ui.window()), anchor_rect(&b.ui))
+        else {
+            continue;
+        };
         // Near the board: the memo overlaps it, or nearly.
         let pad = (60.0 * k) as i32;
-        let near = mx < bx + bw as i32 + pad && mx + mw as i32 > bx - pad && my < by + bh as i32 + pad && my + mh as i32 > by - pad;
+        let near = mx < bx + bw as i32 + pad
+            && mx + mw as i32 > bx - pad
+            && my < by + bh as i32 + pad
+            && my + mh as i32 > by - pad;
         if !near {
             continue;
         }
@@ -3527,7 +4389,12 @@ fn show_drop(a: &App, on: Option<(i32, i32, bool)>) {
 /// header row, from the board's top to the top of its area, and its middle
 /// is at the anchor. Only the title's height counts, not more below
 /// (기현님).
-fn over_anchor(memo: (i32, i32, u32), anchor: (i32, i32, u32, u32), header: (i32, i32), k: f64) -> bool {
+fn over_anchor(
+    memo: (i32, i32, u32),
+    anchor: (i32, i32, u32, u32),
+    header: (i32, i32),
+    k: f64,
+) -> bool {
     let (mx, my, mw) = memo;
     let (ax, _, aw, _) = anchor;
     let (top, area_top) = header;
@@ -3545,7 +4412,9 @@ fn drop_end(app: &Shared, id: i32) {
         show_drop(&a, None);
         a.board_drop.take()
     };
-    let Some((did, _, bid, hot)) = drop else { return };
+    let Some((did, _, bid, hot)) = drop else {
+        return;
+    };
     if did != id || !hot {
         return;
     }
@@ -3554,15 +4423,35 @@ fn drop_end(app: &Shared, id: i32) {
         let Some(i) = a.win(id) else { return };
         let Some(bi) = a.bw(bid) else { return };
         let b = &a.boards[bi];
-        let Some(m) = a.wins[i].ui.memo_window() else { return };
-        (m.clone_strong(), anchor_rect(&b.ui), board_area(&a, &b.folder), crate::platform::native::scale_factor(b.ui.window()), b.folder.clone())
+        let Some(m) = a.wins[i].ui.memo_window() else {
+            return;
+        };
+        (
+            m.clone_strong(),
+            anchor_rect(&b.ui),
+            board_area(&a, &b.folder),
+            crate::platform::native::scale_factor(b.ui.window()),
+            b.folder.clone(),
+        )
     };
-    let (Some(anchor), Some(area), Some(me)) = (anchor, area, drag::outer_rect(ui.window())) else { return };
+    let (Some(anchor), Some(area), Some(me)) = (anchor, area, drag::outer_rect(ui.window())) else {
+        return;
+    };
     let gap = (8.0 * k) as i32;
     // In: under the anchor, at the top of the board.
-    let to = drag::clamp_into((anchor.0 + anchor.2 as i32 / 2 - me.2 as i32 / 2, area.1 + gap, me.2, me.3), Some(area));
+    let to = drag::clamp_into(
+        (
+            anchor.0 + anchor.2 as i32 / 2 - me.2 as i32 / 2,
+            area.1 + gap,
+            me.2,
+            me.3,
+        ),
+        Some(area),
+    );
     let at = (f64::from(to.0 - area.0) / k, f64::from(to.1 - area.1) / k);
-    glide(app, &ui, to, move |app| move_to_basket_at(app, id, &folder, Some(at)));
+    glide(app, &ui, to, move |app| {
+        move_to_basket_at(app, id, &folder, Some(at))
+    });
 }
 
 /// Slide a memo window to `to` (physical) in a fifth of a second, eased,
@@ -3581,31 +4470,35 @@ fn glide(app: &Shared, ui: &MemoWindow, to: (i32, i32), done: impl FnOnce(&Share
     let weak_ui = ui.as_weak();
     let weak = Rc::downgrade(app);
     let timer = slint::Timer::default();
-    timer.start(slint::TimerMode::Repeated, Duration::from_millis(16), move || {
-        let n = step.get() + 1;
-        if n > STEPS {
-            return;
-        }
-        step.set(n);
-        let p = f64::from(n) / f64::from(STEPS);
-        let e = 1.0 - (1.0 - p).powi(3);
-        if let Some(ui) = weak_ui.upgrade() {
-            let x = from.0 + (f64::from(to.0 - from.0) * e).round() as i32;
-            let y = from.1 + (f64::from(to.1 - from.1) * e).round() as i32;
-            drag::place(ui.window(), x, y);
-        }
-        // Out of this timer's own call before it is dropped.
-        if n >= STEPS
-            && let (Some(app), Some(f)) = (weak.upgrade(), done.borrow_mut().take())
-        {
-            slint::Timer::single_shot(Duration::ZERO, move || {
-                if let Some(t) = app.borrow_mut().glide.take() {
-                    t.stop();
-                }
-                f(&app);
-            });
-        }
-    });
+    timer.start(
+        slint::TimerMode::Repeated,
+        Duration::from_millis(16),
+        move || {
+            let n = step.get() + 1;
+            if n > STEPS {
+                return;
+            }
+            step.set(n);
+            let p = f64::from(n) / f64::from(STEPS);
+            let e = 1.0 - (1.0 - p).powi(3);
+            if let Some(ui) = weak_ui.upgrade() {
+                let x = from.0 + (f64::from(to.0 - from.0) * e).round() as i32;
+                let y = from.1 + (f64::from(to.1 - from.1) * e).round() as i32;
+                drag::place(ui.window(), x, y);
+            }
+            // Out of this timer's own call before it is dropped.
+            if n >= STEPS
+                && let (Some(app), Some(f)) = (weak.upgrade(), done.borrow_mut().take())
+            {
+                slint::Timer::single_shot(Duration::ZERO, move || {
+                    if let Some(t) = app.borrow_mut().glide.take() {
+                        t.stop();
+                    }
+                    f(&app);
+                });
+            }
+        },
+    );
     app.borrow_mut().glide = Some(timer);
 }
 
@@ -3613,23 +4506,52 @@ fn glide(app: &Shared, ui: &MemoWindow, to: (i32, i32), done: impl FnOnce(&Share
 /// what a frame being moved or resized pulls to.
 fn frame_pulls(f: &memo_ui::Frame) -> glasslet_shell::snap::Targets {
     let (aw, ah) = (f.board.get_area_w(), f.board.get_area_h());
-    let r = |x: f32, y: f32, w: f32, h: f32| (x.round() as i32, y.round() as i32, w.round().max(1.0) as u32, h.round().max(1.0) as u32);
-    let others = f.frames.model.iter().filter(|c| c.id != f.id).map(|c| r(c.x, c.y, c.w, c.h)).collect();
-    glasslet_shell::snap::Targets { areas: vec![r(0.0, 0.0, aw, ah)], others }
+    let r = |x: f32, y: f32, w: f32, h: f32| {
+        (
+            x.round() as i32,
+            y.round() as i32,
+            w.round().max(1.0) as u32,
+            h.round().max(1.0) as u32,
+        )
+    };
+    let others = f
+        .frames
+        .model
+        .iter()
+        .filter(|c| c.id != f.id)
+        .map(|c| r(c.x, c.y, c.w, c.h))
+        .collect();
+    glasslet_shell::snap::Targets {
+        areas: vec![r(0.0, 0.0, aw, ah)],
+        others,
+    }
 }
 
 /// A frame dragged by its band: it moves inside its board, pulled to the
 /// board's edges and its other memos. Pushed up out of the area over the
 /// board's anchor, it lights the anchor: let go there, it goes out.
 fn frame_move_by(app: &Shared, id: i32, dx: f32, dy: f32) {
-    let Ok(mut a) = app.try_borrow_mut() else { return };
+    let Ok(mut a) = app.try_borrow_mut() else {
+        return;
+    };
     let Some(i) = a.win(id) else { return };
-    let MemoUi::Frame(f) = &a.wins[i].ui else { return };
+    let MemoUi::Frame(f) = &a.wins[i].ui else {
+        return;
+    };
     let c = f.card();
     let (aw, ah) = (f.board.get_area_w(), f.board.get_area_h());
     let want = (c.x + dx, c.y + dy);
     let pull = glasslet_shell::snap::Pull::at_scale(1.0);
-    let (sx, sy) = glasslet_shell::snap::snap_move((want.0.round() as i32, want.1.round() as i32, c.w.round() as u32, c.h.round() as u32), &frame_pulls(f), pull);
+    let (sx, sy) = glasslet_shell::snap::snap_move(
+        (
+            want.0.round() as i32,
+            want.1.round() as i32,
+            c.w.round() as u32,
+            c.h.round() as u32,
+        ),
+        &frame_pulls(f),
+        pull,
+    );
     let x = (sx as f32).clamp(0.0, (aw - c.w).max(0.0));
     let y = (sy as f32).clamp(0.0, (ah - c.h).max(0.0));
     f.update(|r| {
@@ -3640,7 +4562,11 @@ fn frame_move_by(app: &Shared, id: i32, dx: f32, dy: f32) {
     let mid = f.board.get_area_x() + x + c.w / 2.0;
     let (ax, aw2) = (f.board.get_anchor_x(), f.board.get_anchor_w());
     let hot = want.1 < -4.0 && mid > ax - 28.0 && mid < ax + aw2 + 28.0;
-    let bid = a.boards.iter().find(|b| b.frames.row_of(id).is_some()).map(|b| b.id);
+    let bid = a
+        .boards
+        .iter()
+        .find(|b| b.frames.row_of(id).is_some())
+        .map(|b| b.id);
     if let Some(bid) = bid {
         a.board_drop = Some((id, 2, bid, hot));
         show_drop(&a, Some((bid, 2, hot)));
@@ -3669,11 +4595,22 @@ fn frame_move_end(app: &Shared, id: i32) {
 fn frame_resize_by(app: &Shared, id: i32, ex: i32, ey: i32, dx: f32, dy: f32, first: bool) {
     let Ok(a) = app.try_borrow() else { return };
     let Some(i) = a.win(id) else { return };
-    let MemoUi::Frame(f) = &a.wins[i].ui else { return };
+    let MemoUi::Frame(f) = &a.wins[i].ui else {
+        return;
+    };
     let c = f.card();
-    let r = |x: f32, y: f32, w: f32, h: f32| (x.round() as i32, y.round() as i32, w.round().max(1.0) as u32, h.round().max(1.0) as u32);
+    let r = |x: f32, y: f32, w: f32, h: f32| {
+        (
+            x.round() as i32,
+            y.round() as i32,
+            w.round().max(1.0) as u32,
+            h.round().max(1.0) as u32,
+        )
+    };
     let now = r(c.x, c.y, c.w, c.h);
-    let Some(bi) = a.boards.iter().position(|b| b.frames.row_of(id).is_some()) else { return };
+    let Some(bi) = a.boards.iter().position(|b| b.frames.row_of(id).is_some()) else {
+        return;
+    };
     let start = {
         let s = &a.boards[bi].frame_start;
         if first || s.get().is_none_or(|(sid, _)| sid != id) {
@@ -3683,8 +4620,21 @@ fn frame_resize_by(app: &Shared, id: i32, ex: i32, ey: i32, dx: f32, dy: f32, fi
     };
     let area = r(0.0, 0.0, f.board.get_area_w(), f.board.get_area_h());
     let size = ((FRAME_MIN.0 as u32, FRAME_MIN.1 as u32), (area.2, area.3));
-    let n = glasslet_shell::snap::resize_rect(now, start, (ex, ey), (dx.round() as i32, dy.round() as i32), Some(area), size);
-    let n = glasslet_shell::snap::snap_resize(n, (ex, ey), &frame_pulls(f), glasslet_shell::snap::Pull::at_scale(1.0), size);
+    let n = glasslet_shell::snap::resize_rect(
+        now,
+        start,
+        (ex, ey),
+        (dx.round() as i32, dy.round() as i32),
+        Some(area),
+        size,
+    );
+    let n = glasslet_shell::snap::snap_resize(
+        n,
+        (ex, ey),
+        &frame_pulls(f),
+        glasslet_shell::snap::Pull::at_scale(1.0),
+        size,
+    );
     if n != now {
         f.update(|c| {
             c.x = n.0 as f32;
@@ -3702,11 +4652,22 @@ fn save_frame_place(app: &Shared, id: i32) {
     let (path, c) = {
         let a = app.borrow();
         let Some(i) = a.win(id) else { return };
-        let MemoUi::Frame(f) = &a.wins[i].ui else { return };
+        let MemoUi::Frame(f) = &a.wins[i].ui else {
+            return;
+        };
         (a.wins[i].path.clone(), f.card())
     };
-    let (x, y, w, h) = (f64::from(c.x).round(), f64::from(c.y).round(), f64::from(c.w).round(), f64::from(c.h).round());
-    let same = app.borrow_mut().store.card(&path).is_some_and(|k| (k.x, k.y, k.w, k.h) == (x, y, w, h));
+    let (x, y, w, h) = (
+        f64::from(c.x).round(),
+        f64::from(c.y).round(),
+        f64::from(c.w).round(),
+        f64::from(c.h).round(),
+    );
+    let same = app
+        .borrow_mut()
+        .store
+        .card(&path)
+        .is_some_and(|k| (k.x, k.y, k.w, k.h) == (x, y, w, h));
     if !same {
         let _ = app.borrow_mut().store.update_card(&path, |k| {
             k.x = x;
@@ -3723,10 +4684,14 @@ fn save_frame_z(app: &Shared, id: i32) {
     let (path, z) = {
         let Ok(a) = app.try_borrow() else { return };
         let Some(i) = a.win(id) else { return };
-        let MemoUi::Frame(f) = &a.wins[i].ui else { return };
+        let MemoUi::Frame(f) = &a.wins[i].ui else {
+            return;
+        };
         (a.wins[i].path.clone(), f.card().z.round() as i64)
     };
-    let Ok(mut a) = app.try_borrow_mut() else { return };
+    let Ok(mut a) = app.try_borrow_mut() else {
+        return;
+    };
     if a.store.card(&path).is_some_and(|k| k.z != z) {
         let _ = a.store.update_card(&path, |k| k.z = z);
     }
@@ -3735,16 +4700,25 @@ fn save_frame_z(app: &Shared, id: i32) {
 /// As [`save_frame_place`], once the edge has rested a moment.
 fn save_frame_place_later(app: &Shared, id: i32) {
     // Another frame's pending place is kept first.
-    if app.borrow().frame_save.as_ref().is_some_and(|(k, _)| *k != id) {
+    if app
+        .borrow()
+        .frame_save
+        .as_ref()
+        .is_some_and(|(k, _)| *k != id)
+    {
         flush_frame_save(app);
     }
     let weak = Rc::downgrade(app);
     let t = slint::Timer::default();
-    t.start(slint::TimerMode::SingleShot, Duration::from_millis(400), move || {
-        if let Some(app) = weak.upgrade() {
-            save_frame_place(&app, id);
-        }
-    });
+    t.start(
+        slint::TimerMode::SingleShot,
+        Duration::from_millis(400),
+        move || {
+            if let Some(app) = weak.upgrade() {
+                save_frame_place(&app, id);
+            }
+        },
+    );
     app.borrow_mut().frame_save = Some((id, t));
 }
 
@@ -3764,9 +4738,18 @@ fn frame_at(a: &App, board: i32, at: (f32, f32)) -> Option<(MemoUi, (f32, f32))>
         .frames
         .model
         .iter()
-        .filter(|c| at.0 >= ox + c.x && at.0 < ox + c.x + c.w && at.1 >= oy + c.y && at.1 < oy + c.y + c.h)
-        .max_by(|p, q| (p.z + if p.on_top { 100000.0 } else { 0.0 }).total_cmp(&(q.z + if q.on_top { 100000.0 } else { 0.0 })))?;
-    let ui = MemoUi::Frame(memo_ui::Frame { board: b.ui.clone_strong(), frames: b.frames.clone(), id: c.id });
+        .filter(|c| {
+            at.0 >= ox + c.x && at.0 < ox + c.x + c.w && at.1 >= oy + c.y && at.1 < oy + c.y + c.h
+        })
+        .max_by(|p, q| {
+            (p.z + if p.on_top { 100000.0 } else { 0.0 })
+                .total_cmp(&(q.z + if q.on_top { 100000.0 } else { 0.0 }))
+        })?;
+    let ui = MemoUi::Frame(memo_ui::Frame {
+        board: b.ui.clone_strong(),
+        frames: b.frames.clone(),
+        id: c.id,
+    });
     Some((ui, (at.0 - ox - c.x, at.1 - oy - c.y)))
 }
 
@@ -3788,11 +4771,21 @@ fn ask_delete_board(app: &Shared, folder: &str, from: i32) {
     let text = if memos == 0 && subs == 0 {
         t("The board is empty.").to_string()
     } else if subs == 0 {
-        tf("It holds {} memos. They go to the trash with it.", &[&memos.to_string()])
+        tf(
+            "It holds {} memos. They go to the trash with it.",
+            &[&memos.to_string()],
+        )
     } else {
-        tf("It holds {} memos and {} boards. They go to the trash with it.", &[&memos.to_string(), &subs.to_string()])
+        tf(
+            "It holds {} memos and {} boards. They go to the trash with it.",
+            &[&memos.to_string(), &subs.to_string()],
+        )
     };
-    let id = if memos == 0 { "board-delete" } else { "board-delete-1" };
+    let id = if memos == 0 {
+        "board-delete"
+    } else {
+        "board-delete-1"
+    };
     board_question(app, id, &title, &text);
 }
 
@@ -3809,7 +4802,8 @@ fn ask_win(app: &Shared) -> Option<AskWin> {
     if from < 0 {
         return Some(AskWin::List(a.list.clone_strong()));
     }
-    a.bw(from).map(|i| AskWin::Board(a.boards[i].ui.clone_strong()))
+    a.bw(from)
+        .map(|i| AskWin::Board(a.boards[i].ui.clone_strong()))
 }
 
 /// Show a board-delete question in the window that asked (no borrow held:
@@ -3836,8 +4830,12 @@ fn board_question(app: &Shared, id: &str, title: &str, text: &str) {
 /// Take down an open board-delete question (a new one replaces it).
 fn close_board_question(app: &Shared) {
     match ask_win(app) {
-        Some(AskWin::Board(b)) if b.get_confirm_id().starts_with("board-delete") => b.set_confirm_id("".into()),
-        Some(AskWin::List(l)) if l.get_confirm_id().starts_with("board-delete") => l.set_confirm_id("".into()),
+        Some(AskWin::Board(b)) if b.get_confirm_id().starts_with("board-delete") => {
+            b.set_confirm_id("".into())
+        }
+        Some(AskWin::List(l)) if l.get_confirm_id().starts_with("board-delete") => {
+            l.set_confirm_id("".into())
+        }
         _ => {}
     }
     app.borrow_mut().board_ask = None;
@@ -3860,7 +4858,12 @@ fn board_confirm(app: &Shared, from: i32, id: &str, yes: bool) {
         let weak = Rc::downgrade(app);
         slint::Timer::single_shot(Duration::from_millis(300), move || {
             let Some(app) = weak.upgrade() else { return };
-            if app.borrow().board_ask.as_ref().is_none_or(|(f, w)| *f != folder || *w != from) {
+            if app
+                .borrow()
+                .board_ask
+                .as_ref()
+                .is_none_or(|(f, w)| *f != folder || *w != from)
+            {
                 return;
             }
             // Gone or emptied meanwhile (another program, a sync): ask anew.
@@ -3875,7 +4878,10 @@ fn board_confirm(app: &Shared, from: i32, id: &str, yes: bool) {
             }
             let name = folder.replace('/', " › ");
             let title = tf("Really delete {} memos?", &[&memos.to_string()]);
-            let text = tf("The board \u{201c}{}\u{201d} and its {} memos go to the trash. Undo brings them back.", &[&name, &memos.to_string()]);
+            let text = tf(
+                "The board \u{201c}{}\u{201d} and its {} memos go to the trash. Undo brings them back.",
+                &[&name, &memos.to_string()],
+            );
             board_question(&app, "board-delete", &title, &text);
         });
         return;
@@ -3896,19 +4902,45 @@ struct BoardPrefsSaved {
 /// its memos and sub-boards go to the trash (store.trash_board), and a
 /// toast offers Undo. The next Drive sync deletes it on other PCs too.
 fn delete_board(app: &Shared, folder: &str) {
-    let inside = |p: &str| p == folder || p.strip_prefix(folder).is_some_and(|r| r.starts_with('/'));
+    let inside =
+        |p: &str| p == folder || p.strip_prefix(folder).is_some_and(|r| r.starts_with('/'));
     let in_board = |p: &str| inside(glasslet_memo_core::store::parent_of(p));
     // Settings as they are now (before a window's closing changes them).
     let saved = {
         let a = app.borrow();
         BoardPrefsSaved {
-            memos: a.prefs.memos.iter().filter(|(p, _)| in_board(p)).map(|(p, m)| (p.clone(), m.clone())).collect(),
-            boards: a.prefs.boards.iter().filter(|(b, _)| inside(b)).map(|(b, m)| (b.clone(), m.clone())).collect(),
-            folded: a.prefs.list_folded.iter().filter(|b| inside(b)).cloned().collect(),
+            memos: a
+                .prefs
+                .memos
+                .iter()
+                .filter(|(p, _)| in_board(p))
+                .map(|(p, m)| (p.clone(), m.clone()))
+                .collect(),
+            boards: a
+                .prefs
+                .boards
+                .iter()
+                .filter(|(b, _)| inside(b))
+                .map(|(b, m)| (b.clone(), m.clone()))
+                .collect(),
+            folded: a
+                .prefs
+                .list_folded
+                .iter()
+                .filter(|b| inside(b))
+                .cloned()
+                .collect(),
         }
     };
     // What is typed goes into the files first; then the windows close.
-    let open: Vec<i32> = { let a = app.borrow(); a.wins.iter().filter(|w| in_board(&w.path) && w.deleted.is_none()).map(|w| w.id).collect() };
+    let open: Vec<i32> = {
+        let a = app.borrow();
+        a.wins
+            .iter()
+            .filter(|w| in_board(&w.path) && w.deleted.is_none())
+            .map(|w| w.id)
+            .collect()
+    };
     for id in open {
         let i = app.borrow().win(id);
         if let Some(i) = i {
@@ -3918,7 +4950,13 @@ fn delete_board(app: &Shared, folder: &str) {
         close_win(app, id);
     }
     // The list stays up, so the Undo toast is seen (a desktop).
-    let boards: Vec<i32> = app.borrow().boards.iter().filter(|b| inside(&b.folder)).map(|b| b.id).collect();
+    let boards: Vec<i32> = app
+        .borrow()
+        .boards
+        .iter()
+        .filter(|b| inside(&b.folder))
+        .map(|b| b.id)
+        .collect();
     if !boards.is_empty() && !platform::MOBILE {
         show_list(app, false);
     }
@@ -3938,7 +4976,8 @@ fn delete_board(app: &Shared, folder: &str) {
         Ok(tb) => tb,
         Err(_) => {
             // Nothing moved (trash_board puts back what it had moved).
-            app.borrow_mut().toast(t("Could not delete the board."), 1, "");
+            app.borrow_mut()
+                .toast(t("Could not delete the board."), 1, "");
             refresh_list(app);
             return;
         }
@@ -3954,7 +4993,14 @@ fn delete_board(app: &Shared, folder: &str) {
         a.save_prefs();
         let name = folder.replace('/', " › ");
         let n = tb.memos.len();
-        let text = if n == 0 { tf("Deleted the board \u{201c}{}\u{201d}", &[&name]) } else { tf("Moved the board \u{201c}{}\u{201d} and {} memos to the trash", &[&name, &n.to_string()]) };
+        let text = if n == 0 {
+            tf("Deleted the board \u{201c}{}\u{201d}", &[&name])
+        } else {
+            tf(
+                "Moved the board \u{201c}{}\u{201d} and {} memos to the trash",
+                &[&name, &n.to_string()],
+            )
+        };
         if tb.kept {
             a.toast(t("Files that are not memos stayed in its folder."), 1, "");
         }
@@ -3998,9 +5044,16 @@ fn undo_board(app: &Shared) {
             }
             a.save_prefs();
             if back.len() == tb.memos.len() {
-                a.toast(&tf("Restored the board \u{201c}{}\u{201d}", &[&name]), 0, "");
+                a.toast(
+                    &tf("Restored the board \u{201c}{}\u{201d}", &[&name]),
+                    0,
+                    "",
+                );
             } else {
-                let text = tf("Restored the board \u{201c}{}\u{201d} with {} of {} memos (the others left the trash)", &[&name, &back.len().to_string(), &tb.memos.len().to_string()]);
+                let text = tf(
+                    "Restored the board \u{201c}{}\u{201d} with {} of {} memos (the others left the trash)",
+                    &[&name, &back.len().to_string(), &tb.memos.len().to_string()],
+                );
                 a.toast(&text, 1, "");
             }
         }
@@ -4033,13 +5086,24 @@ fn refresh_board(app: &Shared, id: i32) {
         hide_board(app, id);
         return;
     }
-    let _ = a.store.sync_board(&folder, glasslet_memo_core::DEFAULT_TINT);
+    let _ = a
+        .store
+        .sync_board(&folder, glasslet_memo_core::DEFAULT_TINT);
     let query = ui.get_query().to_string();
-    let memos: Vec<String> = a.store.memos.iter().filter(|m| m.board() == folder).map(|m| m.path.clone()).collect();
+    let memos: Vec<String> = a
+        .store
+        .memos
+        .iter()
+        .filter(|m| m.board() == folder)
+        .map(|m| m.path.clone())
+        .collect();
     let mut hits = Vec::new();
     if !query.trim().is_empty() {
         for p in &memos {
-            if a.prepared(p).and_then(|pr| search::find_prepared(pr, &query)).is_some() {
+            if a.prepared(p)
+                .and_then(|pr| search::find_prepared(pr, &query))
+                .is_some()
+            {
                 hits.push(p.clone());
             }
         }
@@ -4055,7 +5119,11 @@ fn refresh_board(app: &Shared, id: i32) {
     } else if hits.is_empty() {
         t("None here").to_string()
     } else {
-        format!("{}/{}", (a.boards[bi].hit % hits.len().max(1)) + 1, hits.len())
+        format!(
+            "{}/{}",
+            (a.boards[bi].hit % hits.len().max(1)) + 1,
+            hits.len()
+        )
     };
     ui.set_hits_text(hits_text.into());
     ui.set_board_name(folder.replace('/', " › ").into());
@@ -4065,7 +5133,12 @@ fn refresh_board(app: &Shared, id: i32) {
     if ui.get_tint() != tint {
         ui.set_tint(tint);
     }
-    ui.set_tint_pick(glasslet_memo_core::TINTS.iter().position(|t| *t == bg).map_or(0, |i| i as i32));
+    ui.set_tint_pick(
+        glasslet_memo_core::TINTS
+            .iter()
+            .position(|t| *t == bg)
+            .map_or(0, |i| i as i32),
+    );
     ui.set_has_board(true);
     ui.set_memo_count(memos.len() as i32);
     ui.set_hidden_count(hidden_of(&a, &folder).len() as i32);
@@ -4075,7 +5148,12 @@ fn refresh_board(app: &Shared, id: i32) {
 /// Rename a board (its folder) in place: open memos, settings and the
 /// board windows follow the new path (sub-boards too).
 fn rename_board(app: &Shared, id: i32, name: &str) {
-    let Some(folder) = ({ let a = app.borrow(); a.bw(id).map(|i| a.boards[i].folder.clone()) }) else { return };
+    let Some(folder) = ({
+        let a = app.borrow();
+        a.bw(id).map(|i| a.boards[i].folder.clone())
+    }) else {
+        return;
+    };
     rename_board_folder(app, &folder, name);
 }
 
@@ -4109,7 +5187,15 @@ fn rename_board_folder(app: &Shared, folder: &str, name: &str) {
         return;
     }
     // What is typed goes into the files first: they move with the folder.
-    let open: Vec<usize> = { let a = app.borrow(); a.wins.iter().enumerate().filter(|(_, w)| w.path.starts_with(&format!("{folder}/"))).map(|(i, _)| i).collect() };
+    let open: Vec<usize> = {
+        let a = app.borrow();
+        a.wins
+            .iter()
+            .enumerate()
+            .filter(|(_, w)| w.path.starts_with(&format!("{folder}/")))
+            .map(|(i, _)| i)
+            .collect()
+    };
     for i in open {
         save_win(app, i);
     }
@@ -4121,20 +5207,41 @@ fn rename_board_folder(app: &Shared, folder: &str, name: &str) {
             to
         }
         Err(_) => {
-            app.borrow_mut().toast(t("Could not rename the board."), 1, "");
+            app.borrow_mut()
+                .toast(t("Could not rename the board."), 1, "");
             return;
         }
     };
     if to != folder {
         let mut a = app.borrow_mut();
-        let moved = |p: &str| if p == folder { Some(to.clone()) } else { p.strip_prefix(&folder).filter(|r| r.starts_with('/')).map(|r| format!("{to}{r}")) };
-        let keys: Vec<String> = a.prefs.memos.keys().filter(|k| moved(k).is_some()).cloned().collect();
+        let moved = |p: &str| {
+            if p == folder {
+                Some(to.clone())
+            } else {
+                p.strip_prefix(&folder)
+                    .filter(|r| r.starts_with('/'))
+                    .map(|r| format!("{to}{r}"))
+            }
+        };
+        let keys: Vec<String> = a
+            .prefs
+            .memos
+            .keys()
+            .filter(|k| moved(k).is_some())
+            .cloned()
+            .collect();
         for k in keys {
             if let Some(n) = moved(&k) {
                 a.prefs.rename(&k, &n);
             }
         }
-        let bkeys: Vec<String> = a.prefs.boards.keys().filter(|k| moved(k).is_some()).cloned().collect();
+        let bkeys: Vec<String> = a
+            .prefs
+            .boards
+            .keys()
+            .filter(|k| moved(k).is_some())
+            .cloned()
+            .collect();
         for k in bkeys {
             if let (Some(n), Some(v)) = (moved(&k), a.prefs.boards.remove(&k)) {
                 a.prefs.boards.insert(n, v);
@@ -4231,7 +5338,10 @@ fn wire_frames(app: &Shared, ui: &BoardWindow, frames: memo_ui::Frames) {
         move |id, focused| {
             on_memo_focus_changed(&weak, id, focused);
             if focused && let Some(app) = weak.upgrade() {
-                let ui = app.try_borrow().ok().and_then(|a| a.win(id).map(|i| a.wins[i].ui.clone_strong()));
+                let ui = app
+                    .try_borrow()
+                    .ok()
+                    .and_then(|a| a.win(id).map(|i| a.wins[i].ui.clone_strong()));
                 if let Some(MemoUi::Frame(f)) = ui {
                     f.frames.raise(id);
                     save_frame_z(&app, id);
@@ -4243,7 +5353,10 @@ fn wire_frames(app: &Shared, ui: &BoardWindow, frames: memo_ui::Frames) {
         let weak = weak.clone();
         move |id, x, y| {
             let Some(app) = weak.upgrade() else { return };
-            let ui = app.try_borrow().ok().and_then(|a| a.win(id).map(|i| a.wins[i].ui.clone_strong()));
+            let ui = app
+                .try_borrow()
+                .ok()
+                .and_then(|a| a.win(id).map(|i| a.wins[i].ui.clone_strong()));
             if let Some(ui) = ui {
                 open_context_menu(&ui, (f64::from(x), f64::from(y)));
             }
@@ -4281,7 +5394,6 @@ fn wire_frames(app: &Shared, ui: &BoardWindow, frames: memo_ui::Frames) {
     });
 }
 
-
 fn wire_board(app: &Shared, ui: &BoardWindow, id: i32) {
     {
         use crate::platform::native::Event;
@@ -4301,7 +5413,12 @@ fn wire_board(app: &Shared, ui: &BoardWindow, id: i32) {
                     {
                         for c in a.boards[bi].frames.model.iter() {
                             if c.menu_open || c.ctx_open {
-                                MemoUi::Frame(memo_ui::Frame { board: a.boards[bi].ui.clone_strong(), frames: a.boards[bi].frames.clone(), id: c.id }).close_popups();
+                                MemoUi::Frame(memo_ui::Frame {
+                                    board: a.boards[bi].ui.clone_strong(),
+                                    frames: a.boards[bi].frames.clone(),
+                                    id: c.id,
+                                })
+                                .close_popups();
                             }
                         }
                     }
@@ -4309,17 +5426,29 @@ fn wire_board(app: &Shared, ui: &BoardWindow, id: i32) {
                 // A right press on a frame's body: its glass menu (caught
                 // before the editor sees it, as a memo window's).
                 Event::RightPress(x, y) => {
-                    let Some(app) = weak_app.upgrade() else { return false };
-                    let Ok(a) = app.try_borrow() else { return false };
-                    let Some((ui, at)) = frame_at(&a, id, (x, y)) else { return false };
+                    let Some(app) = weak_app.upgrade() else {
+                        return false;
+                    };
+                    let Ok(a) = app.try_borrow() else {
+                        return false;
+                    };
+                    let Some((ui, at)) = frame_at(&a, id, (x, y)) else {
+                        return false;
+                    };
                     drop(a);
                     return open_context_menu(&ui, (f64::from(at.0), f64::from(at.1)));
                 }
                 Event::RightRelease => {
                     // Only when its press opened a frame's menu.
-                    let Some(app) = weak_app.upgrade() else { return false };
-                    let Ok(a) = app.try_borrow() else { return false };
-                    return a.bw(id).is_some_and(|bi| a.boards[bi].frames.model.iter().any(|c| c.ctx_open));
+                    let Some(app) = weak_app.upgrade() else {
+                        return false;
+                    };
+                    let Ok(a) = app.try_borrow() else {
+                        return false;
+                    };
+                    return a
+                        .bw(id)
+                        .is_some_and(|bi| a.boards[bi].frames.model.iter().any(|c| c.ctx_open));
                 }
                 // Its menu does not stay behind; resized, its memos stay
                 // inside (after this event, outside any borrow of the app).
@@ -4342,7 +5471,11 @@ fn wire_board(app: &Shared, ui: &BoardWindow, id: i32) {
             false
         });
     }
-    let frames = app.borrow().bw(id).map(|i| app.borrow().boards[i].frames.clone()).unwrap_or_default();
+    let frames = app
+        .borrow()
+        .bw(id)
+        .map(|i| app.borrow().boards[i].frames.clone())
+        .unwrap_or_default();
     wire_frames(app, ui, frames);
     let weak = Rc::downgrade(app);
     let up = move || weak.upgrade();
@@ -4356,12 +5489,38 @@ fn wire_board(app: &Shared, ui: &BoardWindow, id: i32) {
         let up = up.clone();
         move |x, y| {
             let Some(app) = up() else { return };
-            let e = |id: &str, label: &str| MenuEntry { id: id.into(), label: t(label).into(), ..Default::default() };
-            let sep = || MenuEntry { separator: true, ..Default::default() };
-            let danger = MenuEntry { id: "delete-board".into(), label: t("Delete board").into(), danger: true, ..Default::default() };
-            let items = vec![e("new-here", "New memo"), sep(), e("rename-board", "Rename board"), e("colour", "Color and opacity"), sep(), danger];
+            let e = |id: &str, label: &str| MenuEntry {
+                id: id.into(),
+                label: t(label).into(),
+                ..Default::default()
+            };
+            let sep = || MenuEntry {
+                separator: true,
+                ..Default::default()
+            };
+            let danger = MenuEntry {
+                id: "delete-board".into(),
+                label: t("Delete board").into(),
+                danger: true,
+                ..Default::default()
+            };
+            let items = vec![
+                e("new-here", "New memo"),
+                sep(),
+                e("rename-board", "Rename board"),
+                e("colour", "Color and opacity"),
+                sep(),
+                danger,
+            ];
             // The menu's left edge at the pointer.
-            open_menu(&app, id, "area", with_keys(items), (x - 16.0, y + 6.0 - 8.0), false);
+            open_menu(
+                &app,
+                id,
+                "area",
+                with_keys(items),
+                (x - 16.0, y + 6.0 - 8.0),
+                false,
+            );
         }
     });
     ui.on_rename({
@@ -4393,7 +5552,12 @@ fn wire_board(app: &Shared, ui: &BoardWindow, id: i32) {
         move |i| {
             let Some(app) = up() else { return };
             let Some((_, folder)) = me(&app) else { return };
-            let Some(bg) = usize::try_from(i).ok().and_then(|k| glasslet_memo_core::TINTS.get(k)) else { return };
+            let Some(bg) = usize::try_from(i)
+                .ok()
+                .and_then(|k| glasslet_memo_core::TINTS.get(k))
+            else {
+                return;
+            };
             {
                 let mut a = app.borrow_mut();
                 a.store.board_mut(&folder).bg = (*bg).into();
@@ -4451,7 +5615,10 @@ fn wire_board(app: &Shared, ui: &BoardWindow, id: i32) {
             };
             refresh_board(&app, id);
             // The next match comes to the front.
-            let w = app.borrow().win_of(&next).map(|i| app.borrow().wins[i].ui.clone_strong());
+            let w = app
+                .borrow()
+                .win_of(&next)
+                .map(|i| app.borrow().wins[i].ui.clone_strong());
             if let Some(w) = w {
                 w.bring_to_front();
             }
@@ -4530,7 +5697,9 @@ fn wire_board(app: &Shared, ui: &BoardWindow, id: i32) {
             if let Some(app) = up() {
                 let a = app.borrow();
                 if let Some(i) = a.bw(id) {
-                    a.boards[i].mover.move_by(a.boards[i].ui.window(), dx, dy, first);
+                    a.boards[i]
+                        .mover
+                        .move_by(a.boards[i].ui.window(), dx, dy, first);
                 }
             }
         }
@@ -4541,7 +5710,18 @@ fn wire_board(app: &Shared, ui: &BoardWindow, id: i32) {
             if let Some(app) = up() {
                 let a = app.borrow();
                 if let Some(i) = a.bw(id) {
-                    a.boards[i].mover.resize_within(a.boards[i].ui.window(), drag::Resize { edge: (ex, ey), dx, dy, first, bounds: None, min: (mw, mh), max: (xw, xh) });
+                    a.boards[i].mover.resize_within(
+                        a.boards[i].ui.window(),
+                        drag::Resize {
+                            edge: (ex, ey),
+                            dx,
+                            dy,
+                            first,
+                            bounds: None,
+                            min: (mw, mh),
+                            max: (xw, xh),
+                        },
+                    );
                 }
             }
         }
@@ -4554,7 +5734,13 @@ fn hidden_of(a: &App, folder: &str) -> Vec<String> {
         .store
         .memos
         .iter()
-        .filter(|m| m.board() == folder && a.prefs.memos.get(&m.path).is_some_and(|p| p.state == WinState::Hidden))
+        .filter(|m| {
+            m.board() == folder
+                && a.prefs
+                    .memos
+                    .get(&m.path)
+                    .is_some_and(|p| p.state == WinState::Hidden)
+        })
         .collect();
     v.sort_by_key(|m| std::cmp::Reverse(m.modified));
     v.into_iter().map(|m| m.path.clone()).collect()
@@ -4565,22 +5751,50 @@ fn hidden_of(a: &App, folder: &str) -> Vec<String> {
 fn hidden_menu(app: &Shared, id: i32, folder: &str, x: f32, y: f32) {
     let items = {
         let a = app.borrow();
-        let short = |s: &str, n: usize| if s.chars().count() > n { format!("{}…", s.chars().take(n).collect::<String>()) } else { s.to_string() };
+        let short = |s: &str, n: usize| {
+            if s.chars().count() > n {
+                format!("{}…", s.chars().take(n).collect::<String>())
+            } else {
+                s.to_string()
+            }
+        };
         let mut items: Vec<MenuEntry> = hidden_of(&a, folder)
             .iter()
             .filter_map(|p| a.store.memos.iter().find(|m| &m.path == p))
             .map(|m| {
                 let title = m.title();
-                let label = if title.trim().is_empty() { t("Untitled").to_string() } else { short(title.trim(), 24) };
+                let label = if title.trim().is_empty() {
+                    t("Untitled").to_string()
+                } else {
+                    short(title.trim(), 24)
+                };
                 // The next line with words, so two memos with one title differ.
-                let next = m.text.lines().map(str::trim).filter(|l| !l.is_empty()).nth(1).unwrap_or("");
+                let next = m
+                    .text
+                    .lines()
+                    .map(str::trim)
+                    .filter(|l| !l.is_empty())
+                    .nth(1)
+                    .unwrap_or("");
                 let next = next.trim_start_matches(['#', '-', '*', '>', ' ']);
-                MenuEntry { id: format!("show:{}", m.path).into(), label: label.into(), caption: short(next, 32).into(), ..Default::default() }
+                MenuEntry {
+                    id: format!("show:{}", m.path).into(),
+                    label: label.into(),
+                    caption: short(next, 32).into(),
+                    ..Default::default()
+                }
             })
             .collect();
         if items.len() > 1 {
-            items.push(MenuEntry { separator: true, ..Default::default() });
-            items.push(MenuEntry { id: "show-hidden".into(), label: t("Show all").into(), ..Default::default() });
+            items.push(MenuEntry {
+                separator: true,
+                ..Default::default()
+            });
+            items.push(MenuEntry {
+                id: "show-hidden".into(),
+                label: t("Show all").into(),
+                ..Default::default()
+            });
         }
         items
     };
@@ -4595,13 +5809,23 @@ fn hidden_menu(app: &Shared, id: i32, folder: &str, x: f32, y: f32) {
 /// press that is asking now (it took the keys from the menu).
 fn menu_was(app: &Shared, id: i32, kind: &str) -> bool {
     let a = app.borrow();
-    a.menu_for.is_some_and(|(b, k)| b == id && k == kind) || a.menu_shut.is_some_and(|(t, b, k)| b == id && k == kind && t.elapsed() < Duration::from_millis(400))
+    a.menu_for.is_some_and(|(b, k)| b == id && k == kind)
+        || a.menu_shut.is_some_and(|(t, b, k)| {
+            b == id && k == kind && t.elapsed() < Duration::from_millis(400)
+        })
 }
 
 /// Open a board's menu at `at` (logical px in the board window: the menu
 /// window's top left) in its own window, kept above the board and taking
 /// the keys. `right`: placed by its right edge when the screen is short.
-fn open_menu(app: &Shared, id: i32, kind: &'static str, items: Vec<MenuEntry>, at: (f32, f32), right: bool) {
+fn open_menu(
+    app: &Shared,
+    id: i32,
+    kind: &'static str,
+    items: Vec<MenuEntry>,
+    at: (f32, f32),
+    right: bool,
+) {
     close_menu(app);
     let (board, tint) = {
         let a = app.borrow();
@@ -4623,7 +5847,11 @@ fn open_menu(app: &Shared, id: i32, kind: &'static str, items: Vec<MenuEntry>, a
                     let Some(app) = weak.upgrade() else { return };
                     let owner = app.borrow().menu_for;
                     close_menu(&app);
-                    let board = owner.and_then(|(b, _)| app.borrow().bw(b).map(|i| app.borrow().boards[i].ui.clone_strong()));
+                    let board = owner.and_then(|(b, _)| {
+                        app.borrow()
+                            .bw(b)
+                            .map(|i| app.borrow().boards[i].ui.clone_strong())
+                    });
                     if let Some(b) = board {
                         b.invoke_popup_chose(choice);
                     }
@@ -4637,7 +5865,11 @@ fn open_menu(app: &Shared, id: i32, kind: &'static str, items: Vec<MenuEntry>, a
                     let owner = app.borrow().menu_for;
                     close_menu(&app);
                     // The keys back to the board.
-                    if let Some(b) = owner.and_then(|(b, _)| app.borrow().bw(b).map(|i| app.borrow().boards[i].ui.clone_strong())) {
+                    if let Some(b) = owner.and_then(|(b, _)| {
+                        app.borrow()
+                            .bw(b)
+                            .map(|i| app.borrow().boards[i].ui.clone_strong())
+                    }) {
                         bring_to_front(b.window());
                         b.invoke_focus_keys();
                     }
@@ -4647,7 +5879,9 @@ fn open_menu(app: &Shared, id: i32, kind: &'static str, items: Vec<MenuEntry>, a
                 use crate::platform::native::Event;
                 let weak = Rc::downgrade(app);
                 crate::platform::native::on_event(m.window(), move |_, ev| {
-                    let Some(app) = weak.upgrade() else { return false };
+                    let Some(app) = weak.upgrade() else {
+                        return false;
+                    };
                     match *ev {
                         // Whether it had the keys is read now, at the event: a new
                         // window reports a loss before it gets them.
@@ -4660,7 +5894,9 @@ fn open_menu(app: &Shared, id: i32, kind: &'static str, items: Vec<MenuEntry>, a
                         }
                         // Another window took the keys: the menu closes.
                         Event::Focused(false) => {
-                            let had = app.try_borrow_mut().is_ok_and(|mut a| std::mem::take(&mut a.menu_focused));
+                            let had = app
+                                .try_borrow_mut()
+                                .is_ok_and(|mut a| std::mem::take(&mut a.menu_focused));
                             if had {
                                 let weak = weak.clone();
                                 slint::Timer::single_shot(Duration::ZERO, move || {
@@ -4688,7 +5924,18 @@ fn open_menu(app: &Shared, id: i32, kind: &'static str, items: Vec<MenuEntry>, a
     menu.global::<Motion>().set_on(app.borrow().prefs.motion);
     // Its height: the entries (as PopupMenu draws them), at most 420 px
     // (it scrolls), and room for the shadow.
-    let rows: f32 = items.iter().map(|e| if e.separator { 9.0 } else if e.caption.is_empty() { 34.0 } else { 46.0 }).sum();
+    let rows: f32 = items
+        .iter()
+        .map(|e| {
+            if e.separator {
+                9.0
+            } else if e.caption.is_empty() {
+                34.0
+            } else {
+                46.0
+            }
+        })
+        .sum();
     let h = (rows + 12.0).min(420.0) + 8.0 + 24.0;
     menu.set_items(ModelRc::new(VecModel::from(items)));
     menu.set_open(false);
@@ -4701,7 +5948,9 @@ fn open_menu(app: &Shared, id: i32, kind: &'static str, items: Vec<MenuEntry>, a
     }
     board.set_hidden_menu(kind == "hidden");
     board.set_menu_open(true);
-    let Some((bx, by, _, _)) = drag::outer_rect(board.window()) else { return };
+    let Some((bx, by, _, _)) = drag::outer_rect(board.window()) else {
+        return;
+    };
     let k = crate::platform::native::scale_factor(board.window());
     let px = |v: f32| (f64::from(v) * k).round() as i32;
     let (mut x, mut y) = (bx + px(at.0), by + px(at.1));
@@ -4710,7 +5959,11 @@ fn open_menu(app: &Shared, id: i32, kind: &'static str, items: Vec<MenuEntry>, a
     if let Some((mx, my, mw, mh)) = drag::monitor_at(board.window(), x, y) {
         let (w, hh) = (px(252.0), px(h));
         if x + w > mx + mw as i32 {
-            x = if right { mx + mw as i32 - w } else { x - w + px(32.0) };
+            x = if right {
+                mx + mw as i32 - w
+            } else {
+                x - w + px(32.0)
+            };
         }
         if y + hh > my + mh as i32 {
             y = (my + mh as i32 - hh).max(my);
@@ -4738,16 +5991,22 @@ fn close_menu(app: &Shared) {
         m.set_open(false);
         // After its fade out, unless it opened again meanwhile.
         let w = m.as_weak();
-        slint::Timer::single_shot(Duration::from_millis(if app.borrow().prefs.motion { 170 } else { 0 }), move || {
-            if let Some(m) = w.upgrade()
-                && !m.get_open()
-            {
-                let _ = m.hide();
-            }
-        });
+        slint::Timer::single_shot(
+            Duration::from_millis(if app.borrow().prefs.motion { 170 } else { 0 }),
+            move || {
+                if let Some(m) = w.upgrade()
+                    && !m.get_open()
+                {
+                    let _ = m.hide();
+                }
+            },
+        );
     }
     if let Some((b, _)) = owner {
-        let ui = app.borrow().bw(b).map(|i| app.borrow().boards[i].ui.clone_strong());
+        let ui = app
+            .borrow()
+            .bw(b)
+            .map(|i| app.borrow().boards[i].ui.clone_strong());
         if let Some(ui) = ui {
             ui.set_menu_open(false);
             ui.set_hidden_menu(false);
@@ -4812,7 +6071,12 @@ fn apply_scan(app: &Shared, started: Instant, listing: glasslet_memo_core::store
                         let a = app.borrow();
                         (a.wins[i].ui.clone_strong(), a.wins[i].dirty)
                     };
-                    let text = app.borrow().store.get(p).map(|m| m.text.clone()).unwrap_or_default();
+                    let text = app
+                        .borrow()
+                        .store
+                        .get(p)
+                        .map(|m| m.text.clone())
+                        .unwrap_or_default();
                     if text == ui.get_source().as_str() {
                         continue;
                     }
@@ -4822,8 +6086,8 @@ fn apply_scan(app: &Shared, started: Instant, listing: glasslet_memo_core::store
                     } else {
                         ui.set_source(text.clone().into());
                         ui.set_edit_line(-1);
-                ui.set_lines(view::md_lines(&text, ui.get_tint().accent, 400));
-                sync_src_lines(&ui);
+                        ui.set_lines(view::md_lines(&text, ui.get_tint().accent, 400));
+                        sync_src_lines(&ui);
                         ui.set_memo_title(glasslet_memo_core::names::title_of(&text).into());
                     }
                 }
@@ -4869,8 +6133,12 @@ mod autostart {
         // reads the host's ~/.config/autostart (the manifest grants
         // --filesystem=xdg-config/autostart:create).
         let flatpak = std::env::var_os("FLATPAK_ID").is_some();
-        let Some(dir) = std::env::var_os("XDG_CONFIG_HOME").filter(|_| !flatpak).map(std::path::PathBuf::from)
-            .or_else(|| std::env::var_os("HOME").map(|h| std::path::PathBuf::from(h).join(".config")))
+        let Some(dir) = std::env::var_os("XDG_CONFIG_HOME")
+            .filter(|_| !flatpak)
+            .map(std::path::PathBuf::from)
+            .or_else(|| {
+                std::env::var_os("HOME").map(|h| std::path::PathBuf::from(h).join(".config"))
+            })
         else {
             return;
         };
@@ -4880,7 +6148,9 @@ mod autostart {
             let _ = std::fs::remove_file(file);
             return;
         }
-        let Ok(exe) = std::env::current_exe() else { return };
+        let Ok(exe) = std::env::current_exe() else {
+            return;
+        };
         if super::dev_build(&exe) {
             return;
         }
@@ -4888,7 +6158,8 @@ mod autostart {
         // through its file (current_exe is inside a mount that goes away).
         let exec = if flatpak {
             // One Flatpak holds the whole Suite (io.github.from104.glasslet).
-            let id = std::env::var("FLATPAK_ID").unwrap_or_else(|_| "io.github.from104.glasslet".into());
+            let id =
+                std::env::var("FLATPAK_ID").unwrap_or_else(|_| "io.github.from104.glasslet".into());
             format!("flatpak run --command=glasslet-memo {id} --autostart")
         } else if let Some(img) = std::env::var_os("APPIMAGE") {
             format!("\"{}\" --autostart", std::path::Path::new(&img).display())
@@ -4907,11 +6178,23 @@ mod autostart {
         let key = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run";
         let mut cmd = std::process::Command::new("reg");
         if on {
-            let Ok(exe) = std::env::current_exe() else { return };
+            let Ok(exe) = std::env::current_exe() else {
+                return;
+            };
             if super::dev_build(&exe) {
                 return;
             }
-            cmd.args(["add", key, "/v", "Glasslet Memo", "/t", "REG_SZ", "/d", &format!("\"{}\" --autostart", exe.display()), "/f"]);
+            cmd.args([
+                "add",
+                key,
+                "/v",
+                "Glasslet Memo",
+                "/t",
+                "REG_SZ",
+                "/d",
+                &format!("\"{}\" --autostart", exe.display()),
+                "/f",
+            ]);
         } else {
             cmd.args(["delete", key, "/v", "Glasslet Memo", "/f"]);
         }
@@ -4965,7 +6248,11 @@ fn main() -> Result<(), slint::PlatformError> {
 fn android_main(android: slint::android::AndroidApp) {
     glasslet_mobile_shell::init(&android);
     // logcat and the log file (glasslet_shell::logfile), once init has set the folders.
-    let cat = android_logger::AndroidLogger::new(android_logger::Config::default().with_max_level(log::LevelFilter::Info).with_tag("glasslet-memo"));
+    let cat = android_logger::AndroidLogger::new(
+        android_logger::Config::default()
+            .with_max_level(log::LevelFilter::Info)
+            .with_tag("glasslet-memo"),
+    );
     glasslet_shell::logfile::init_with("memo", Some(Box::new(cat)));
     if let Err(e) = slint::android::init(android) {
         log::error!("memo: {e}");
@@ -4983,12 +6270,16 @@ fn android_main(android: slint::android::AndroidApp) {
 fn start() -> Result<(), slint::PlatformError> {
     let _ = started_ms();
     let app_dir = glasslet_shell::paths::config_root().map(|r| r.join("memo"));
-    let scratch = std::env::var_os("GLASSLET_CONFIG_DIR").is_some() || std::env::var_os("GLASSLET_MEMO_DIR").is_some();
+    let scratch = std::env::var_os("GLASSLET_CONFIG_DIR").is_some()
+        || std::env::var_os("GLASSLET_MEMO_DIR").is_some();
     // Held until the app ends.
     // `--open -- <memo>` (Glasslet Clock's Open on a reminder).
     let open_arg: Option<String> = {
         let args: Vec<String> = std::env::args().collect();
-        args.iter().position(|a| a == "--open").and_then(|i| args.get(i + 1..)).and_then(|rest| rest.iter().find(|a| *a != "--").cloned())
+        args.iter()
+            .position(|a| a == "--open")
+            .and_then(|i| args.get(i + 1..))
+            .and_then(|rest| rest.iter().find(|a| *a != "--").cloned())
     };
     // The renderer first: when OpenGL fails it starts this program again
     // with the software one and waits, so the lock must not be held yet
@@ -5003,7 +6294,9 @@ fn start() -> Result<(), slint::PlatformError> {
         glasslet_memo_core::share::from_args(&args, || {
             use std::io::Read;
             let mut b = Vec::new();
-            let _ = std::io::stdin().take(glasslet_memo_core::share::MAX_BYTES as u64 + 1).read_to_end(&mut b);
+            let _ = std::io::stdin()
+                .take(glasslet_memo_core::share::MAX_BYTES as u64 + 1)
+                .read_to_end(&mut b);
             b
         })
     };
@@ -5038,7 +6331,11 @@ fn start() -> Result<(), slint::PlatformError> {
         }
     }
     let prefs_file = app_dir.as_ref().map(|d| d.join("settings.json"));
-    let prefs = prefs_file.as_ref().and_then(|f| std::fs::read_to_string(f).ok()).map(|t| Prefs::parse(&t)).unwrap_or_default();
+    let prefs = prefs_file
+        .as_ref()
+        .and_then(|f| std::fs::read_to_string(f).ok())
+        .map(|t| Prefs::parse(&t))
+        .unwrap_or_default();
     let first_run = prefs_file.as_ref().is_none_or(|f| !f.exists());
 
     let list = ListWindow::new()?;
@@ -5057,9 +6354,17 @@ fn start() -> Result<(), slint::PlatformError> {
         }
     };
     let tints: Vec<Tint> = list.global::<Tints>().get_all().iter().collect();
-    let memo_tints: Vec<Tint> = glasslet_memo_core::TINTS.iter().map(|n| view::tint_named(&tints, n)).collect();
+    let memo_tints: Vec<Tint> = glasslet_memo_core::TINTS
+        .iter()
+        .map(|n| view::tint_named(&tints, n))
+        .collect();
     list.set_tint(view::tint_named(&tints, &prefs.list_tint));
-    list.set_tint_pick(glasslet_memo_core::TINTS.iter().position(|t| *t == prefs.list_tint).map_or(0, |i| i as i32));
+    list.set_tint_pick(
+        glasslet_memo_core::TINTS
+            .iter()
+            .position(|t| *t == prefs.list_tint)
+            .map_or(0, |i| i as i32),
+    );
     list.set_memo_tints(ModelRc::new(VecModel::from(memo_tints.clone())));
     list.set_tint_names(tint_names());
     if let Some(alpha) = prefs.list_alpha {
@@ -5068,7 +6373,8 @@ fn start() -> Result<(), slint::PlatformError> {
     list.set_motion(prefs.motion);
     glasslet_shell::shown::set_animations(prefs.motion);
     if let Some((w, h)) = prefs.list.size {
-        list.window().set_size(slint::LogicalSize::new(w as f32, h as f32));
+        list.window()
+            .set_size(slint::LogicalSize::new(w as f32, h as f32));
     }
 
     let app: Shared = Rc::new(RefCell::new(App {
@@ -5116,7 +6422,10 @@ fn start() -> Result<(), slint::PlatformError> {
     }));
     {
         let mut a = app.borrow_mut();
-        a.prefs_mtime = a.prefs_file.as_ref().and_then(|f| glasslet_shell::paths::mtime(f));
+        a.prefs_mtime = a
+            .prefs_file
+            .as_ref()
+            .and_then(|f| glasslet_shell::paths::mtime(f));
     }
     // A phone may kill the app once it leaves the screen: save every memo then.
     #[cfg(target_os = "android")]
@@ -5150,10 +6459,22 @@ fn start() -> Result<(), slint::PlatformError> {
             let made = {
                 let mut a = app.borrow_mut();
                 let fallback = t("Untitled").to_string();
-                a.store.create("", &welcome_text(), &fallback, Some(Card::new(20.0, 20.0, glasslet_memo_core::DEFAULT_TINT)))
+                a.store.create(
+                    "",
+                    &welcome_text(),
+                    &fallback,
+                    Some(Card::new(20.0, 20.0, glasslet_memo_core::DEFAULT_TINT)),
+                )
             };
             if let Ok(p) = made {
-                app.borrow_mut().prefs.memos.insert(p, MemoPrefs { state: WinState::Float, size: Some((300, 260)), ..Default::default() });
+                app.borrow_mut().prefs.memos.insert(
+                    p,
+                    MemoPrefs {
+                        state: WinState::Float,
+                        size: Some((300, 260)),
+                        ..Default::default()
+                    },
+                );
             }
         }
         let mut a = app.borrow_mut();
@@ -5166,19 +6487,46 @@ fn start() -> Result<(), slint::PlatformError> {
     // The memos that were on the desktop come back where they were, and the
     // board that was open with its memos.
     // A phone opens on the list: one screen, no desktop to put memos on.
-    let floating: Vec<String> = if platform::MOBILE { Vec::new() } else {
+    let floating: Vec<String> = if platform::MOBILE {
+        Vec::new()
+    } else {
         let a = app.borrow();
-        a.store.memos.iter().filter(|m| m.board().is_empty() && a.prefs.memos.get(&m.path).is_some_and(|p| p.state == WinState::Float)).map(|m| m.path.clone()).collect()
+        a.store
+            .memos
+            .iter()
+            .filter(|m| {
+                m.board().is_empty()
+                    && a.prefs
+                        .memos
+                        .get(&m.path)
+                        .is_some_and(|p| p.state == WinState::Float)
+            })
+            .map(|m| m.path.clone())
+            .collect()
     };
     for p in &floating {
         open_memo(&app, p, false);
     }
     // The boards that were open, each in its window.
-    let boards: Vec<String> = if platform::MOBILE { Vec::new() } else { let a = app.borrow(); a.prefs.boards.iter().filter(|(f, b)| b.open && a.store.boards.contains(f)).map(|(f, _)| f.clone()).collect() };
+    let boards: Vec<String> = if platform::MOBILE {
+        Vec::new()
+    } else {
+        let a = app.borrow();
+        a.prefs
+            .boards
+            .iter()
+            .filter(|(f, b)| b.open && a.store.boards.contains(f))
+            .map(|(f, _)| f.clone())
+            .collect()
+    };
     for f in &boards {
         open_board(&app, f, None);
     }
-    let floating = if boards.is_empty() { floating } else { vec![String::new()] };
+    let floating = if boards.is_empty() {
+        floating
+    } else {
+        vec![String::new()]
+    };
     // The list comes back too when it was open at quit (기현님 12-03).
     let list_open = app.borrow().prefs.list_open;
     // Started at login with nothing on the desktop: it waits in the tray
@@ -5187,7 +6535,11 @@ fn start() -> Result<(), slint::PlatformError> {
     if floating.is_empty() && !list_open && autostart && !app.borrow().has_tray {
         return Ok(());
     }
-    if (floating.is_empty() && !autostart && incoming.is_empty()) || list_open || platform::MOBILE || std::env::args().any(|a| a == "--list") {
+    if (floating.is_empty() && !autostart && incoming.is_empty())
+        || list_open
+        || platform::MOBILE
+        || std::env::args().any(|a| a == "--list")
+    {
         show_list(&app, false);
     }
 
@@ -5203,12 +6555,23 @@ fn start() -> Result<(), slint::PlatformError> {
             let Some(app) = weak.upgrade() else { return };
             let due: Vec<usize> = {
                 let a = app.borrow();
-                a.wins.iter().enumerate().filter(|(_, w)| w.dirty && w.edited_at.elapsed() >= SAVE_AFTER).map(|(i, _)| i).collect()
+                a.wins
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, w)| w.dirty && w.edited_at.elapsed() >= SAVE_AFTER)
+                    .map(|(i, _)| i)
+                    .collect()
             };
             for i in due {
                 save_win(&app, i);
             }
-            let gone: Vec<i32> = app.borrow().wins.iter().filter(|w| w.deleted.as_ref().is_some_and(|d| Instant::now() >= d.0)).map(|w| w.id).collect();
+            let gone: Vec<i32> = app
+                .borrow()
+                .wins
+                .iter()
+                .filter(|w| w.deleted.as_ref().is_some_and(|d| Instant::now() >= d.0))
+                .map(|w| w.id)
+                .collect();
             // Its place stays in the settings: Undo later brings it back there.
             for id in gone {
                 close_win(&app, id);
@@ -5219,15 +6582,22 @@ fn start() -> Result<(), slint::PlatformError> {
                 let now = Instant::now();
                 let before = a.toasts.len();
                 let leaving = a.toasts.iter().any(|t| !t.toast.leaving && now >= t.until);
-                a.toasts.iter_mut().filter(|t| now >= t.until).for_each(|t| t.toast.leaving = true);
-                a.toasts.retain(|t| now < t.until + Duration::from_millis(300));
+                a.toasts
+                    .iter_mut()
+                    .filter(|t| now >= t.until)
+                    .for_each(|t| t.toast.leaving = true);
+                a.toasts
+                    .retain(|t| now < t.until + Duration::from_millis(300));
                 if leaving || before != a.toasts.len() {
                     a.show_toasts();
                 }
             }
             let (ls, bs) = {
                 let a = app.borrow();
-                (a.list_stale && a.list.window().is_visible(), a.board_stale && !a.boards.is_empty())
+                (
+                    a.list_stale && a.list.window().is_visible(),
+                    a.board_stale && !a.boards.is_empty(),
+                )
             };
             if ls {
                 refresh_list(&app);
@@ -5247,7 +6617,10 @@ fn start() -> Result<(), slint::PlatformError> {
             loop {
                 std::thread::sleep(Duration::from_secs(2));
                 let started = Instant::now();
-                if tx.send((started, glasslet_memo_core::store::list(&root))).is_err() {
+                if tx
+                    .send((started, glasslet_memo_core::store::list(&root)))
+                    .is_err()
+                {
                     break;
                 }
             }
@@ -5288,11 +6661,17 @@ fn start() -> Result<(), slint::PlatformError> {
                         take_in(&app, &i);
                         continue;
                     }
-                    match (v.get("cmd").and_then(|c| c.as_str()), v.get("id").and_then(|c| c.as_str())) {
+                    match (
+                        v.get("cmd").and_then(|c| c.as_str()),
+                        v.get("id").and_then(|c| c.as_str()),
+                    ) {
                         (Some("open"), Some(id)) => open_from_outside(&app, id),
                         // Clock's update: save and leave before the installer runs
                         // (not a quit left from before this Memo started).
-                        (Some("quit"), _) if v.get("at").and_then(|a| a.as_i64()).unwrap_or(0) >= started_ms() => {
+                        (Some("quit"), _)
+                            if v.get("at").and_then(|a| a.as_i64()).unwrap_or(0)
+                                >= started_ms() =>
+                        {
                             save_all(&app);
                             let _ = slint::quit_event_loop();
                             return;
@@ -5320,8 +6699,13 @@ fn start() -> Result<(), slint::PlatformError> {
         move |_, _| {
             let a = app.borrow();
             look_into(a.list.global::<Look>());
-            a.wins.iter().filter_map(|w| w.ui.memo_window()).for_each(|m| look_into(m.global::<Look>()));
-            a.boards.iter().for_each(|b| look_into(b.ui.global::<Look>()));
+            a.wins
+                .iter()
+                .filter_map(|w| w.ui.memo_window())
+                .for_each(|m| look_into(m.global::<Look>()));
+            a.boards
+                .iter()
+                .for_each(|b| look_into(b.ui.global::<Look>()));
         }
     });
 
@@ -5344,7 +6728,11 @@ mod tests {
     #[test]
     fn every_word_is_translated() {
         let tsv = include_str!("../../glasslet-memo-core/src/strings.tsv");
-        let keys: std::collections::HashSet<&str> = tsv.lines().filter(|l| !l.starts_with("##")).filter_map(|l| l.split('\t').next()).collect();
+        let keys: std::collections::HashSet<&str> = tsv
+            .lines()
+            .filter(|l| !l.starts_with("##"))
+            .filter_map(|l| l.split('\t').next())
+            .collect();
         let sources = [
             include_str!("main.rs"),
             include_str!("../ui/memo.slint"),
@@ -5357,7 +6745,9 @@ mod tests {
             for marker in ["@tr(\"", " t(\"", "(t(\"", "tf(\""] {
                 for part in src.split(marker).skip(1) {
                     let Some(end) = part.find('"') else { continue };
-                    let en = part[..end].replace("\\u{201c}", "\u{201c}").replace("\\u{201d}", "\u{201d}");
+                    let en = part[..end]
+                        .replace("\\u{201c}", "\u{201c}")
+                        .replace("\\u{201d}", "\u{201d}");
                     if !en.is_empty() && !keys.contains(en.as_str()) {
                         missing.push(en);
                     }
@@ -5368,7 +6758,9 @@ mod tests {
         for marker in ["row(\"", " e(\""] {
             for part in sources[0].split(marker).skip(1) {
                 let mut q = part.split('"');
-                let (Some(_id), Some(_comma), Some(en)) = (q.next(), q.next(), q.next()) else { continue };
+                let (Some(_id), Some(_comma), Some(en)) = (q.next(), q.next(), q.next()) else {
+                    continue;
+                };
                 if !en.is_empty() && en != "Label" && !keys.contains(en) {
                     missing.push(en.to_string());
                 }
@@ -5403,7 +6795,17 @@ mod drop_tests {
         // Beside the anchor: not.
         assert!(!over_anchor((150, 148, 260), anchor, header, 1.0));
         // Scaled: the same in logical pixels.
-        assert!(over_anchor((900, 296, 520), (800, 220, 600, 56), (200, 296), 2.0));
-        assert!(!over_anchor((900, 330, 520), (800, 220, 600, 56), (200, 296), 2.0));
+        assert!(over_anchor(
+            (900, 296, 520),
+            (800, 220, 600, 56),
+            (200, 296),
+            2.0
+        ));
+        assert!(!over_anchor(
+            (900, 330, 520),
+            (800, 220, 600, 56),
+            (200, 296),
+            2.0
+        ));
     }
 }

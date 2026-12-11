@@ -37,32 +37,72 @@ impl Drop for Pc {
 
 impl Pc {
     fn new() -> Pc {
-        let base = std::env::temp_dir().join(format!("glasslet-gtasks-{}", glasslet_shell::id::new()));
+        let base =
+            std::env::temp_dir().join(format!("glasslet-gtasks-{}", glasslet_shell::id::new()));
         std::fs::create_dir_all(&base).unwrap();
         let roots = Roots::under(&base);
         let dir = base.join("state/todo");
-        Pc { base, roots, dir, st: crate::State::default() }
+        Pc {
+            base,
+            roots,
+            dir,
+            st: crate::State::default(),
+        }
     }
     fn store(&self) -> Store {
         Store::load_all(self.roots.clone())
     }
     fn add(&self, list: Option<&str>, title: &str, due: Option<&str>) -> String {
-        self.store().create(list, NewTask { title: title.into(), due: due.and_then(Due::parse), ..NewTask::default() }, NOW).unwrap()
+        self.store()
+            .create(
+                list,
+                NewTask {
+                    title: title.into(),
+                    due: due.and_then(Due::parse),
+                    ..NewTask::default()
+                },
+                NOW,
+            )
+            .unwrap()
     }
     fn add_repeat(&self, title: &str, due: &str) -> String {
         let rule = glasslet_cal_core::rule::Rule::parse("FREQ=DAILY").unwrap();
         let due = Due::parse(due).unwrap();
-        self.store().create(None, NewTask { title: title.into(), due: Some(due), repeat: Some(Repeat::new(&rule, RepeatFrom::Due, None)), ..NewTask::default() }, NOW).unwrap()
+        self.store()
+            .create(
+                None,
+                NewTask {
+                    title: title.into(),
+                    due: Some(due),
+                    repeat: Some(Repeat::new(&rule, RepeatFrom::Due, None)),
+                    ..NewTask::default()
+                },
+                NOW,
+            )
+            .unwrap()
     }
     fn opts(&self, now: i64) -> Opts {
-        Opts { lock_wait: std::time::Duration::from_millis(300), ..Opts::new(now) }
+        Opts {
+            lock_wait: std::time::Duration::from_millis(300),
+            ..Opts::new(now)
+        }
     }
     fn mirror_o(&self, d: &Fake, g: &FakeTasks, o: Opts) -> Report {
         let t = Cell::new(0i64);
         let mut clock = || t.get();
         let mut sleep = |ms: i64| t.set(t.get() + ms);
-        let mut env = Env { clock: &mut clock, sleep: &mut sleep };
-        service::run_with(&self.roots, &self.dir, &mut g.clone(), Some(&mut d.clone()), &o, &mut env)
+        let mut env = Env {
+            clock: &mut clock,
+            sleep: &mut sleep,
+        };
+        service::run_with(
+            &self.roots,
+            &self.dir,
+            &mut g.clone(),
+            Some(&mut d.clone()),
+            &o,
+            &mut env,
+        )
     }
     fn mirror(&self, d: &Fake, g: &FakeTasks, now: i64) -> Report {
         self.mirror_o(d, g, self.opts(now))
@@ -82,7 +122,17 @@ impl Pc {
         r
     }
     fn drive(&mut self, d: &Fake, now: i64) {
-        let o = engine::Opts { now, account: "me@example.com".into(), allow_deletes: false, join_account: false, server_now: None, lock_wait: std::time::Duration::from_millis(500), state_dir: self.dir.clone(), backup_root: self.base.join("backup"), crash_after: None };
+        let o = engine::Opts {
+            now,
+            account: "me@example.com".into(),
+            allow_deletes: false,
+            join_account: false,
+            server_now: None,
+            lock_wait: std::time::Duration::from_millis(500),
+            state_dir: self.dir.clone(),
+            backup_root: self.base.join("backup"),
+            crash_after: None,
+        };
         let dir = self.dir.clone();
         let mut save = |s: &crate::State| s.save(&dir).unwrap();
         let mut st = std::mem::take(&mut self.st);
@@ -106,10 +156,19 @@ impl Pc {
         self.store().get(id).map(|t| t.title.clone())
     }
     fn conflicts(&self) -> Vec<String> {
-        std::fs::read_dir(self.roots.trash().join("conflicts")).into_iter().flatten().flatten().map(|e| std::fs::read_to_string(e.path()).unwrap()).collect()
+        std::fs::read_dir(self.roots.trash().join("conflicts"))
+            .into_iter()
+            .flatten()
+            .flatten()
+            .map(|e| std::fs::read_to_string(e.path()).unwrap())
+            .collect()
     }
     fn open_titles(&self) -> BTreeSet<String> {
-        self.store().all_tasks().filter(|(_, _, t)| !t.done).map(|(_, _, t)| t.title.clone()).collect()
+        self.store()
+            .all_tasks()
+            .filter(|(_, _, t)| !t.done)
+            .map(|(_, _, t)| t.title.clone())
+            .collect()
     }
 }
 
@@ -130,7 +189,12 @@ fn no_twins(g: &FakeTasks, tl: &str) {
 fn quiet(pc: &Pc, d: &Fake, g: &FakeTasks, now: i64) {
     let w = g.writes();
     let r = pc.ok(d, g, now);
-    assert_eq!(g.writes(), w, "a quiet run wrote: {r:?} {:?}", g.0.borrow().log.iter().rev().take(5).collect::<Vec<_>>());
+    assert_eq!(
+        g.writes(),
+        w,
+        "a quiet run wrote: {r:?} {:?}",
+        g.0.borrow().log.iter().rev().take(5).collect::<Vec<_>>()
+    );
     assert!(!r.changed_here, "{r:?}");
 }
 
@@ -139,21 +203,42 @@ fn first_mirror_makes_the_list_and_every_task_then_nothing() {
     let (d, g, pc) = (Fake::new(), FakeTasks::new(), Pc::new());
     let a = pc.add(None, "buy milk", Some("2026-12-24T09:30"));
     let b = pc.add(None, "call mom", None);
-    pc.store().edit(&b, &Change { note: Some("about Sunday".into()), ..Change::default() }, NOW).unwrap();
+    pc.store()
+        .edit(
+            &b,
+            &Change {
+                note: Some("about Sunday".into()),
+                ..Change::default()
+            },
+            NOW,
+        )
+        .unwrap();
     let c = pc.add(None, "finished", None);
     pc.store().done(&c, Expect::Any, NOW).unwrap();
     let r = pc.ok(&d, &g, NOW);
-    assert_eq!((r.created_there, r.created_here, r.received), (3, 0, 0), "{r:?}");
+    assert_eq!(
+        (r.created_there, r.created_here, r.received),
+        (3, 0, 0),
+        "{r:?}"
+    );
     let tl = pc.tl();
     assert_eq!(g.0.borrow().lists.len(), 1);
     let ga = g.task(&pc.g(&a));
-    assert_eq!((ga.title.as_str(), ga.due.as_deref(), ga.completed), ("buy milk", Some("2026-12-24"), false));
+    assert_eq!(
+        (ga.title.as_str(), ga.due.as_deref(), ga.completed),
+        ("buy milk", Some("2026-12-24"), false)
+    );
     assert_eq!(g.task(&pc.g(&b)).notes, "about Sunday");
     assert!(g.task(&pc.g(&c)).completed);
     assert_eq!(live_titles(&g, &tl).len(), 3);
     // gtasks.json is in the data folder and on Drive as its own document.
     assert!(service::file(&pc.roots).exists());
-    assert!(d.0.borrow().files.values().any(|(f, _)| f.name == pairs::DOC));
+    assert!(
+        d.0.borrow()
+            .files
+            .values()
+            .any(|(f, _)| f.name == pairs::DOC)
+    );
     quiet(&pc, &d, &g, NOW + MIN);
     quiet(&pc, &d, &g, NOW + DAY_MS + MIN); // a full listing too
 }
@@ -163,13 +248,44 @@ fn an_edit_here_sends_only_that_field() {
     let (d, g, pc) = (Fake::new(), FakeTasks::new(), Pc::new());
     let a = pc.add(None, "a", Some("2026-12-24"));
     pc.ok(&d, &g, NOW);
-    pc.store().edit(&a, &Change { title: Some("a2".into()), ..Change::default() }, NOW + MIN).unwrap();
+    pc.store()
+        .edit(
+            &a,
+            &Change {
+                title: Some("a2".into()),
+                ..Change::default()
+            },
+            NOW + MIN,
+        )
+        .unwrap();
     let r = pc.ok(&d, &g, NOW + MIN);
     assert_eq!(r.sent, 1);
-    let last = g.0.borrow().log.iter().rev().find(|l| l.starts_with("patch")).cloned().unwrap();
-    assert!(last.contains("title: Some(\"a2\")") && last.contains("notes: None") && last.contains("due: None") && last.contains("completed: None"), "{last}");
+    let last =
+        g.0.borrow()
+            .log
+            .iter()
+            .rev()
+            .find(|l| l.starts_with("patch"))
+            .cloned()
+            .unwrap();
+    assert!(
+        last.contains("title: Some(\"a2\")")
+            && last.contains("notes: None")
+            && last.contains("due: None")
+            && last.contains("completed: None"),
+        "{last}"
+    );
     assert_eq!(g.task(&pc.g(&a)).title, "a2");
-    pc.store().edit(&a, &Change { due: Some(Due::parse("2026-12-31")), ..Change::default() }, NOW + 2 * MIN).unwrap();
+    pc.store()
+        .edit(
+            &a,
+            &Change {
+                due: Some(Due::parse("2026-12-31")),
+                ..Change::default()
+            },
+            NOW + 2 * MIN,
+        )
+        .unwrap();
     pc.ok(&d, &g, NOW + 2 * MIN);
     assert_eq!(g.task(&pc.g(&a)).due.as_deref(), Some("2026-12-31"));
     quiet(&pc, &d, &g, NOW + 3 * MIN);
@@ -190,11 +306,18 @@ fn google_edits_come_here_the_date_only_and_the_time_stays() {
     assert!(r.changed_here && r.received >= 1, "{r:?}");
     let t = pc.store().get(&a).cloned().unwrap();
     assert_eq!((t.title.as_str(), t.note.as_str()), ("from phone", "n"));
-    assert_eq!(t.due, Due::parse("2026-12-26T09:30"), "the date moves, the time stays");
+    assert_eq!(
+        t.due,
+        Due::parse("2026-12-26T09:30"),
+        "the date moves, the time stays"
+    );
     // The same date again: nothing.
     g.user_edit(&ga, |t| t.due = Some("2026-12-26".into()));
     pc.ok(&d, &g, NOW + 2 * MIN);
-    assert_eq!(pc.store().get(&a).unwrap().due, Due::parse("2026-12-26T09:30"));
+    assert_eq!(
+        pc.store().get(&a).unwrap().due,
+        Due::parse("2026-12-26T09:30")
+    );
     // Due removed in Google: removed here.
     g.user_edit(&ga, |t| t.due = None);
     pc.ok(&d, &g, NOW + 3 * MIN);
@@ -212,14 +335,31 @@ fn both_sides_glasslet_wins_and_google_is_kept_aside() {
         t.title = "google".into();
         t.notes = "only google".into();
     });
-    pc.store().edit(&a, &Change { title: Some("glasslet".into()), ..Change::default() }, NOW + MIN).unwrap();
+    pc.store()
+        .edit(
+            &a,
+            &Change {
+                title: Some("glasslet".into()),
+                ..Change::default()
+            },
+            NOW + MIN,
+        )
+        .unwrap();
     let r = pc.ok(&d, &g, NOW + MIN);
     assert_eq!(r.aside, 1, "{r:?}");
     let t = pc.store().get(&a).cloned().unwrap();
-    assert_eq!((t.title.as_str(), t.note.as_str()), ("glasslet", "only google"), "different fields both taken");
+    assert_eq!(
+        (t.title.as_str(), t.note.as_str()),
+        ("glasslet", "only google"),
+        "different fields both taken"
+    );
     assert_eq!(g.task(&ga).title, "glasslet");
     let kept = pc.conflicts();
-    assert!(kept.iter().any(|c| c.contains("\"google\"") && c.contains("google-tasks")), "{kept:?}");
+    assert!(
+        kept.iter()
+            .any(|c| c.contains("\"google\"") && c.contains("google-tasks")),
+        "{kept:?}"
+    );
     quiet(&pc, &d, &g, NOW + 2 * MIN);
 }
 
@@ -240,7 +380,14 @@ fn complete_and_uncomplete_each_side_and_cleared_reads_as_done() {
     g.user_edit(&gb, |t| t.completed = false);
     pc.ok(&d, &g, NOW + 3 * MIN);
     assert!(!g.task(&ga).completed && !pc.store().get(&b).unwrap().done);
-    let last = g.0.borrow().log.iter().rev().find(|l| l.starts_with("patch")).cloned().unwrap();
+    let last =
+        g.0.borrow()
+            .log
+            .iter()
+            .rev()
+            .find(|l| l.starts_with("patch"))
+            .cloned()
+            .unwrap();
     assert!(last.contains("completed: Some(false)"), "{last}");
     quiet(&pc, &d, &g, NOW + 4 * MIN);
     // Finished and cleared in Google ("hidden"): still finished here, not deleted.
@@ -267,7 +414,16 @@ fn deletes_each_side_and_an_edit_beats_a_google_delete() {
     pc.store().delete(&b, NOW + MIN).unwrap();
     // Google deletes c, but this PC edited c since: the edit wins.
     g.user_delete(&gc);
-    pc.store().edit(&c, &Change { title: Some("c2".into()), ..Change::default() }, NOW + MIN).unwrap();
+    pc.store()
+        .edit(
+            &c,
+            &Change {
+                title: Some("c2".into()),
+                ..Change::default()
+            },
+            NOW + MIN,
+        )
+        .unwrap();
     let r = pc.ok(&d, &g, NOW + MIN);
     assert_eq!(r.to_trash, 1, "{r:?}");
     let s = pc.store();
@@ -342,7 +498,9 @@ fn repeats_mirror_only_the_open_occurrence() {
     let k1 = format!("{r1}@2026-12-03");
     let g1 = pc.g(&k1);
     // Done here: the old item finished in Google, a new one for the next occurrence.
-    pc.store().done(&r1, Expect::Due(Due::parse("2026-12-03")), NOW + MIN).unwrap();
+    pc.store()
+        .done(&r1, Expect::Due(Due::parse("2026-12-03")), NOW + MIN)
+        .unwrap();
     pc.ok(&d, &g, NOW + MIN);
     let k2 = format!("{r1}@2026-12-04");
     let g2 = pc.g(&k2);
@@ -373,9 +531,15 @@ fn repeats_mirror_only_the_open_occurrence() {
     pc.ok(&d, &g, NOW + 7 * MIN);
     assert!(pc.store().get(&r1).is_some());
     assert_eq!(g.live(&pc.tl()).iter().filter(|t| !t.completed).count(), 0);
-    pc.store().done(&r1, Expect::Due(Due::parse("2026-12-06")), NOW + 8 * MIN).unwrap();
+    pc.store()
+        .done(&r1, Expect::Due(Due::parse("2026-12-06")), NOW + 8 * MIN)
+        .unwrap();
     pc.ok(&d, &g, NOW + 8 * MIN);
-    let open: Vec<GTask> = g.live(&pc.tl()).into_iter().filter(|t| !t.completed).collect();
+    let open: Vec<GTask> = g
+        .live(&pc.tl())
+        .into_iter()
+        .filter(|t| !t.completed)
+        .collect();
     assert_eq!(open.len(), 1);
     assert_eq!(open[0].due.as_deref(), Some("2026-12-07"));
     quiet(&pc, &d, &g, NOW + 9 * MIN);
@@ -387,7 +551,16 @@ fn long_title_and_notes_go_cut_and_never_come_back() {
     let long_t = "가".repeat(1100);
     let long_n = "n".repeat(9000);
     let a = pc.add(None, &long_t, None);
-    pc.store().edit(&a, &Change { note: Some(long_n.clone()), ..Change::default() }, NOW).unwrap();
+    pc.store()
+        .edit(
+            &a,
+            &Change {
+                note: Some(long_n.clone()),
+                ..Change::default()
+            },
+            NOW,
+        )
+        .unwrap();
     pc.ok(&d, &g, NOW);
     let ga = pc.g(&a);
     assert_eq!(g.task(&ga).title.chars().count(), 1024);
@@ -420,11 +593,22 @@ fn google_new_items_come_with_an_id_made_from_google_ids_and_pages_are_read_to_t
     let r = pc.ok(&d, &g, NOW + MIN);
     assert_eq!(r.created_here, 11, "{r:?}");
     for (i, gi) in ids.iter().enumerate() {
-        assert_eq!(pc.title(&gid(&tl, gi)).as_deref(), Some(format!("phone {i}").as_str()));
+        assert_eq!(
+            pc.title(&gid(&tl, gi)).as_deref(),
+            Some(format!("phone {i}").as_str())
+        );
     }
-    assert_eq!(pc.store().get(&gid(&tl, &ids[0])).unwrap().due, Due::parse("2026-12-24"));
+    assert_eq!(
+        pc.store().get(&gid(&tl, &ids[0])).unwrap().due,
+        Due::parse("2026-12-24")
+    );
     assert!(pc.store().get(&gid(&tl, &done)).unwrap().done);
-    let lists = g.0.borrow().log.iter().filter(|l| l.starts_with("list ")).count();
+    let lists =
+        g.0.borrow()
+            .log
+            .iter()
+            .filter(|l| l.starts_with("list "))
+            .count();
     assert!(lists >= 5, "13 items, 3 a page");
     quiet(&pc, &d, &g, NOW + 2 * MIN);
 }
@@ -452,7 +636,16 @@ fn a_crash_at_any_request_loses_nothing_and_makes_no_twins() {
         pc.ok(&d, &g, NOW);
         let tl = pc.tl();
         pc.add(None, "new here", None);
-        pc.store().edit(&a, &Change { title: Some("a2".into()), ..Change::default() }, NOW + MIN).unwrap();
+        pc.store()
+            .edit(
+                &a,
+                &Change {
+                    title: Some("a2".into()),
+                    ..Change::default()
+                },
+                NOW + MIN,
+            )
+            .unwrap();
         g.user_edit(&pc.g(&b), |t| t.notes = "from phone".into());
         g.user_add(&tl, "new there", None);
         pc.store().list_add("work", None, NOW + MIN).unwrap();
@@ -471,9 +664,20 @@ fn a_crash_at_any_request_loses_nothing_and_makes_no_twins() {
             // A crash: what was saved before request k is all that is left.
             let snap: std::rc::Rc<std::cell::RefCell<Option<Snap>>> = Default::default();
             {
-                let (s, g2, dir, pf, dd) = (snap.clone(), g.clone(), pc.dir.clone(), service::file(&pc.roots), d.clone());
+                let (s, g2, dir, pf, dd) = (
+                    snap.clone(),
+                    g.clone(),
+                    pc.dir.clone(),
+                    service::file(&pc.roots),
+                    d.clone(),
+                );
                 g.0.borrow_mut().probe = Some(Box::new(move || {
-                    if g2.0.try_borrow().map(|x| x.requests + 1 == at).unwrap_or(false) {
+                    if g2
+                        .0
+                        .try_borrow()
+                        .map(|x| x.requests + 1 == at)
+                        .unwrap_or(false)
+                    {
                         let st = std::fs::read(super::gstate::path(&dir)).unwrap_or_default();
                         let pr = std::fs::read(&pf).unwrap_or_default();
                         *s.borrow_mut() = Some((st, pr, dd.0.borrow().files.clone()));
@@ -504,13 +708,30 @@ fn a_crash_at_any_request_loses_nothing_and_makes_no_twins() {
                 no_twins(&g, &l.id);
             }
             assert_eq!(g.0.borrow().lists.len(), 2, "k={k} {fail:?}: a twin list");
-            assert_eq!(pc.store().get(&pc.pairs().tasks.keys().find(|k| pc.title(task_of_key(k)).as_deref() == Some("b")).map(|k| task_of_key(k).to_string()).unwrap()).unwrap().note, "from phone");
+            assert_eq!(
+                pc.store()
+                    .get(
+                        &pc.pairs()
+                            .tasks
+                            .keys()
+                            .find(|k| pc.title(task_of_key(k)).as_deref() == Some("b"))
+                            .map(|k| task_of_key(k).to_string())
+                            .unwrap()
+                    )
+                    .unwrap()
+                    .note,
+                "from phone"
+            );
         }
     }
 }
 
 /// State file, pairs file and Drive as they were when a crash came.
-type Snap = (Vec<u8>, Vec<u8>, BTreeMap<String, (glasslet_drive::RFile, String)>);
+type Snap = (
+    Vec<u8>,
+    Vec<u8>,
+    BTreeMap<String, (glasslet_drive::RFile, String)>,
+);
 
 fn task_of_key(k: &str) -> &str {
     super::pairs::task_of(k)
@@ -537,7 +758,11 @@ fn rate_limits_and_server_errors_back_off_and_go_on() {
     let r = pc.mirror(&d, &g, NOW + MIN);
     assert!(r.more && !r.errors.is_empty() && r.off.is_none(), "{r:?}");
     assert!(pc.gs().more && pc.gs().slow_ms > 500);
-    assert_eq!(pc.gs().cursor.get(&tl).cloned(), cursor, "the listing place did not move");
+    assert_eq!(
+        pc.gs().cursor.get(&tl).cloned(),
+        cursor,
+        "the listing place did not move"
+    );
     g.0.borrow_mut().fail_from = None;
     pc.ok(&d, &g, NOW + 2 * MIN);
     assert!(live_titles(&g, &tl).contains(&"later".to_string()));
@@ -553,7 +778,14 @@ fn a_run_stops_at_its_request_limit_and_the_next_goes_on() {
     let mut runs = 0;
     loop {
         runs += 1;
-        let r = pc.mirror_o(&d, &g, Opts { max_requests: 8, ..pc.opts(NOW + runs * MIN) });
+        let r = pc.mirror_o(
+            &d,
+            &g,
+            Opts {
+                max_requests: 8,
+                ..pc.opts(NOW + runs * MIN)
+            },
+        );
         assert!(r.errors.is_empty() && r.requests <= 8, "{r:?}");
         if !r.more {
             break;
@@ -573,7 +805,14 @@ fn the_time_limit_counts_the_pace_between_writes() {
         pc.add(None, &format!("t{i}"), None);
     }
     // Two writes a second, 3 seconds: a few writes, then "more".
-    let r = pc.mirror_o(&d, &g, Opts { max_ms: 3000, ..pc.opts(NOW) });
+    let r = pc.mirror_o(
+        &d,
+        &g,
+        Opts {
+            max_ms: 3000,
+            ..pc.opts(NOW)
+        },
+    );
     assert!(r.more && r.created_there < 10, "{r:?}");
 }
 
@@ -584,11 +823,25 @@ fn a_revoked_sign_in_turns_the_mirror_off_with_a_note() {
     pc.ok(&d, &g, NOW);
     g.0.borrow_mut().fail_from = Some((g.requests() + 1, TErr::Auth("invalid_grant".into())));
     let r = pc.mirror(&d, &g, NOW + MIN);
-    assert!(r.auth && r.off.as_deref().is_some_and(|o| o.contains("Sign in again")), "{r:?}");
+    assert!(
+        r.auth
+            && r.off
+                .as_deref()
+                .is_some_and(|o| o.contains("Sign in again")),
+        "{r:?}"
+    );
     assert!(!pc.gs().off_note.is_empty());
-    assert!(pc.store().get(&pc.pairs().tasks.keys().next().unwrap().clone()).is_some(), "nothing here changed");
+    assert!(
+        pc.store()
+            .get(&pc.pairs().tasks.keys().next().unwrap().clone())
+            .is_some(),
+        "nothing here changed"
+    );
     // A refused scope (403 that is not a rate limit) too.
-    g.0.borrow_mut().fail_from = Some((g.requests() + 1, TErr::Denied("insufficientPermissions".into())));
+    g.0.borrow_mut().fail_from = Some((
+        g.requests() + 1,
+        TErr::Denied("insufficientPermissions".into()),
+    ));
     let r = pc.mirror(&d, &g, NOW + 2 * MIN);
     assert!(!r.auth && r.off.is_some());
 }
@@ -596,7 +849,9 @@ fn a_revoked_sign_in_turns_the_mirror_off_with_a_note() {
 #[test]
 fn many_google_deletes_stop_until_allowed() {
     let (d, g, pc) = (Fake::new(), FakeTasks::new(), Pc::new());
-    let ids: Vec<String> = (0..4).map(|i| pc.add(None, &format!("t{i}"), None)).collect();
+    let ids: Vec<String> = (0..4)
+        .map(|i| pc.add(None, &format!("t{i}"), None))
+        .collect();
     pc.ok(&d, &g, NOW);
     for id in ids.iter().rev() {
         g.user_delete(&pc.g(id));
@@ -604,7 +859,14 @@ fn many_google_deletes_stop_until_allowed() {
     let r = pc.mirror(&d, &g, NOW + MIN);
     assert!(r.blocked.is_some() && r.to_trash == 0, "{r:?}");
     assert_eq!(pc.store().all_tasks().count(), 4);
-    let r = pc.mirror_o(&d, &g, Opts { allow_deletes: true, ..pc.opts(NOW + 2 * MIN) });
+    let r = pc.mirror_o(
+        &d,
+        &g,
+        Opts {
+            allow_deletes: true,
+            ..pc.opts(NOW + 2 * MIN)
+        },
+    );
     assert_eq!(r.to_trash, 4, "{r:?}");
     assert_eq!(pc.store().trash.len(), 4);
 }
@@ -645,7 +907,10 @@ fn network_requests_never_hold_todos_lock() {
     let b = busy.clone();
     g.0.borrow_mut().probe = Some(Box::new(move || {
         std::fs::create_dir_all(&state).unwrap();
-        match glasslet_shell::paths::DirLock::try_acquire_for(&state, std::time::Duration::from_millis(0)) {
+        match glasslet_shell::paths::DirLock::try_acquire_for(
+            &state,
+            std::time::Duration::from_millis(0),
+        ) {
             Ok(Some(_)) => {}
             _ => b.set(b.get() + 1),
         }
@@ -669,13 +934,18 @@ fn two_pcs_meet_one_item_each_and_twins_are_tidied() {
     a.ok(&d, &g, NOW + MIN);
     // b reads Drive's pairs first, so to make twins b's run starts from an empty copy.
     let before = d.0.borrow().files.clone();
-    d.0.borrow_mut().files.retain(|_, (f, _)| f.name != pairs::DOC);
+    d.0.borrow_mut()
+        .files
+        .retain(|_, (f, _)| f.name != pairs::DOC);
     // (and a's list does not show yet, else b takes it by its name)
     let title = std::mem::take(&mut g.0.borrow_mut().lists[0].title);
     b.ok(&d, &g, NOW + MIN);
     g.0.borrow_mut().lists[0].title = title;
     // Bring a's pairs back (as if both had uploaded).
-    for (k, (mut f, t)) in before.into_iter().filter(|(_, (f, _))| f.name == pairs::DOC) {
+    for (k, (mut f, t)) in before
+        .into_iter()
+        .filter(|(_, (f, _))| f.name == pairs::DOC)
+    {
         f.id = format!("{k}-a");
         d.0.borrow_mut().files.insert(f.id.clone(), (f, t));
     }
@@ -691,7 +961,11 @@ fn two_pcs_meet_one_item_each_and_twins_are_tidied() {
     // The empty twin list went. (b also took a's untitled list for a new
     // Glasslet list: that one now has a Google list of its own, agy 2차 #3.)
     let there: BTreeSet<String> = g.0.borrow().lists.iter().map(|l| l.id.clone()).collect();
-    assert_eq!(there, pa.lists.values().cloned().collect(), "the empty twin list went");
+    assert_eq!(
+        there,
+        pa.lists.values().cloned().collect(),
+        "the empty twin list went"
+    );
     assert_eq!(there.len(), pa.lists.len());
     // The dropped twin's deletion was not read as "the user deleted it".
     assert!(a.store().get(&x).is_some() && b.store().get(&x).is_some());
@@ -703,7 +977,12 @@ fn two_pcs_meet_one_item_each_and_twins_are_tidied() {
     b.drive(&d, NOW + 4 * MIN);
     a.drive(&d, NOW + 4 * MIN);
     let id = gid(&tl, &y);
-    let count = |pc: &Pc| pc.store().all_tasks().filter(|(_, _, t)| t.title == "from phone").count();
+    let count = |pc: &Pc| {
+        pc.store()
+            .all_tasks()
+            .filter(|(_, _, t)| t.title == "from phone")
+            .count()
+    };
     assert_eq!((count(&a), count(&b)), (1, 1));
     assert!(a.store().get(&id).is_some());
     for _ in 0..2 {
@@ -737,14 +1016,30 @@ fn todos_and_memos_engines_leave_the_pairs_document_alone() {
     pc.add(None, "a", None);
     pc.drive(&d, NOW);
     pc.ok(&d, &g, NOW);
-    let doc = |d: &Fake| d.0.borrow().files.values().find(|(f, _)| f.name == pairs::DOC).cloned();
+    let doc = |d: &Fake| {
+        d.0.borrow()
+            .files
+            .values()
+            .find(|(f, _)| f.name == pairs::DOC)
+            .cloned()
+    };
     let before = doc(&d).unwrap();
     pc.drive(&d, NOW + MIN);
     let memo = pc.base.join("memo");
     std::fs::create_dir_all(&memo).unwrap();
     let mut st = glasslet_memo_sync::State::default();
     let mut save = |_: &glasslet_memo_sync::State| {};
-    let r = glasslet_memo_sync::engine::sync(&memo, &mut st, &mut save, &mut d.clone(), &glasslet_memo_sync::Opts { allow_deletes: false, now: NOW, account: "me@example.com".into() });
+    let r = glasslet_memo_sync::engine::sync(
+        &memo,
+        &mut st,
+        &mut save,
+        &mut d.clone(),
+        &glasslet_memo_sync::Opts {
+            allow_deletes: false,
+            now: NOW,
+            account: "me@example.com".into(),
+        },
+    );
     assert!(r.errors.is_empty());
     let after = doc(&d).unwrap();
     assert_eq!(before.1, after.1);
@@ -754,17 +1049,28 @@ fn todos_and_memos_engines_leave_the_pairs_document_alone() {
 
 #[test]
 fn turning_on_needs_the_scope_and_off_keeps_the_pairs() {
-    let base = std::env::temp_dir().join(format!("glasslet-gtasks-cfg-{}", glasslet_shell::id::new()));
+    let base =
+        std::env::temp_dir().join(format!("glasslet-gtasks-cfg-{}", glasslet_shell::id::new()));
     let p = glasslet_drive::Paths::under(base.clone());
-    let c = glasslet_drive::Config::load(&p).with_drive("a@b", &["https://www.googleapis.com/auth/drive.appdata"]);
+    let c = glasslet_drive::Config::load(&p)
+        .with_drive("a@b", &["https://www.googleapis.com/auth/drive.appdata"]);
     c.save(&p).unwrap();
     assert!(service::set_on(&p, true, &[]).is_err());
-    let c = c.with_drive("a@b", &["https://www.googleapis.com/auth/drive.appdata", super::SCOPE]);
+    let c = c.with_drive(
+        "a@b",
+        &[
+            "https://www.googleapis.com/auth/drive.appdata",
+            super::SCOPE,
+        ],
+    );
     c.save(&p).unwrap();
     service::set_on(&p, true, &["L1".to_string()]).unwrap();
     let s = service::status(&p);
     assert!(s.on && s.scope && s.only == Some(vec!["L1".to_string()]));
-    assert!(!glasslet_drive::Config::load(&p).todo, "the mirror runs without Todo's Drive sync (S9)");
+    assert!(
+        !glasslet_drive::Config::load(&p).todo,
+        "the mirror runs without Todo's Drive sync (S9)"
+    );
     service::set_on(&p, false, &[]).unwrap();
     assert!(!service::status(&p).on);
     let _ = std::fs::remove_dir_all(base);
@@ -774,9 +1080,18 @@ fn turning_on_needs_the_scope_and_off_keeps_the_pairs() {
 fn switching_the_mirror_waits_for_a_running_sync() {
     // A run holds the sync lock; the switch waits for it, so the run never
     // saves its state over the switch (agy implementation audit #10).
-    let base = std::env::temp_dir().join(format!("glasslet-gtasks-lock-{}", glasslet_shell::id::new()));
+    let base = std::env::temp_dir().join(format!(
+        "glasslet-gtasks-lock-{}",
+        glasslet_shell::id::new()
+    ));
     let p = glasslet_drive::Paths::under(base.clone());
-    let c = glasslet_drive::Config::load(&p).with_drive("a@b", &["https://www.googleapis.com/auth/drive.appdata", super::SCOPE]);
+    let c = glasslet_drive::Config::load(&p).with_drive(
+        "a@b",
+        &[
+            "https://www.googleapis.com/auth/drive.appdata",
+            super::SCOPE,
+        ],
+    );
     c.save(&p).unwrap();
     let lock = glasslet_drive::account::lock(&p).unwrap();
     let held = std::time::Instant::now();
@@ -785,7 +1100,10 @@ fn switching_the_mirror_waits_for_a_running_sync() {
         drop(lock);
     });
     service::set_on(&p, true, &[]).unwrap();
-    assert!(held.elapsed() >= std::time::Duration::from_millis(300), "the switch did not wait for the lock");
+    assert!(
+        held.elapsed() >= std::time::Duration::from_millis(300),
+        "the switch did not wait for the lock"
+    );
     t.join().unwrap();
     assert!(service::status(&p).on);
     let _ = std::fs::remove_dir_all(base);
@@ -794,14 +1112,23 @@ fn switching_the_mirror_waits_for_a_running_sync() {
 #[test]
 fn many_items_gone_from_a_full_listing_stop_too() {
     let (d, g, pc) = (Fake::new(), FakeTasks::new(), Pc::new());
-    let ids: Vec<String> = (0..4).map(|i| pc.add(None, &format!("t{i}"), None)).collect();
+    let ids: Vec<String> = (0..4)
+        .map(|i| pc.add(None, &format!("t{i}"), None))
+        .collect();
     pc.ok(&d, &g, NOW);
     for id in ids.iter().rev() {
         g.forget(&pc.g(id));
     }
     let r = pc.mirror(&d, &g, NOW + DAY_MS + MIN);
     assert!(r.blocked.is_some() && r.to_trash == 0, "{r:?}");
-    let r = pc.mirror_o(&d, &g, Opts { allow_deletes: true, ..pc.opts(NOW + DAY_MS + 2 * MIN) });
+    let r = pc.mirror_o(
+        &d,
+        &g,
+        Opts {
+            allow_deletes: true,
+            ..pc.opts(NOW + DAY_MS + 2 * MIN)
+        },
+    );
     assert_eq!(r.to_trash, 4, "{r:?}");
 }
 
@@ -848,12 +1175,33 @@ fn the_days_request_cap_waits_for_tomorrow() {
     for i in 0..5 {
         pc.add(None, &format!("t{i}"), None);
     }
-    let r = pc.mirror_o(&d, &g, Opts { day_max: 3, ..pc.opts(NOW) });
+    let r = pc.mirror_o(
+        &d,
+        &g,
+        Opts {
+            day_max: 3,
+            ..pc.opts(NOW)
+        },
+    );
     assert!(r.more && !r.cut && !r.notes.is_empty(), "{r:?}");
-    let r = pc.mirror_o(&d, &g, Opts { day_max: 3, ..pc.opts(NOW + MIN) });
+    let r = pc.mirror_o(
+        &d,
+        &g,
+        Opts {
+            day_max: 3,
+            ..pc.opts(NOW + MIN)
+        },
+    );
     assert_eq!(r.requests, 0, "{r:?}");
     // The next day counts from zero.
-    let r = pc.mirror_o(&d, &g, Opts { day_max: 300, ..pc.opts(NOW + DAY_MS) });
+    let r = pc.mirror_o(
+        &d,
+        &g,
+        Opts {
+            day_max: 300,
+            ..pc.opts(NOW + DAY_MS)
+        },
+    );
     assert!(!r.more, "{r:?}");
     assert_eq!(live_titles(&g, &pc.tl()).len(), 5);
 }
@@ -861,15 +1209,62 @@ fn the_days_request_cap_waits_for_tomorrow() {
 #[test]
 fn the_mirror_runs_only_after_a_clean_drive_round() {
     use crate::engine::Report as R;
-    let c = glasslet_drive::Config { google: true, todo: true, gtasks: true, ..glasslet_drive::Config::default() };
+    let c = glasslet_drive::Config {
+        google: true,
+        todo: true,
+        gtasks: true,
+        ..glasslet_drive::Config::default()
+    };
     assert!(crate::service::mirror_may_run(&c, &R::default()));
-    assert!(!crate::service::mirror_may_run(&glasslet_drive::Config { gtasks: false, ..c.clone() }, &R::default()));
-    assert!(!crate::service::mirror_may_run(&c, &R { frozen: vec!["x".into()], ..R::default() }));
-    assert!(!crate::service::mirror_may_run(&c, &R { blocked: Some("b".into()), ..R::default() }));
-    assert!(!crate::service::mirror_may_run(&c, &R { join: true, ..R::default() }));
-    assert!(!crate::service::mirror_may_run(&c, &R { auth: true, ..R::default() }));
-    assert!(!crate::service::mirror_may_run(&c, &R { clock: Some("c".into()), ..R::default() }));
-    assert!(!crate::service::mirror_may_run(&c, &R { errors: vec!["e".into()], ..R::default() }));
+    assert!(!crate::service::mirror_may_run(
+        &glasslet_drive::Config {
+            gtasks: false,
+            ..c.clone()
+        },
+        &R::default()
+    ));
+    assert!(!crate::service::mirror_may_run(
+        &c,
+        &R {
+            frozen: vec!["x".into()],
+            ..R::default()
+        }
+    ));
+    assert!(!crate::service::mirror_may_run(
+        &c,
+        &R {
+            blocked: Some("b".into()),
+            ..R::default()
+        }
+    ));
+    assert!(!crate::service::mirror_may_run(
+        &c,
+        &R {
+            join: true,
+            ..R::default()
+        }
+    ));
+    assert!(!crate::service::mirror_may_run(
+        &c,
+        &R {
+            auth: true,
+            ..R::default()
+        }
+    ));
+    assert!(!crate::service::mirror_may_run(
+        &c,
+        &R {
+            clock: Some("c".into()),
+            ..R::default()
+        }
+    ));
+    assert!(!crate::service::mirror_may_run(
+        &c,
+        &R {
+            errors: vec!["e".into()],
+            ..R::default()
+        }
+    ));
 }
 
 // ------------------------------------------------ subtasks, order, import
@@ -878,7 +1273,11 @@ fn the_mirror_runs_only_after_a_clean_drive_round() {
 fn here_outline(pc: &Pc, list: &str) -> Vec<String> {
     let s = pc.store();
     let l = s.list(list).unwrap();
-    let mut top: Vec<&glasslet_todo_core::Task> = l.items.iter().filter(|t| !t.done && glasslet_todo_core::tree::parent_in(l, t).is_none()).collect();
+    let mut top: Vec<&glasslet_todo_core::Task> = l
+        .items
+        .iter()
+        .filter(|t| !t.done && glasslet_todo_core::tree::parent_in(l, t).is_none())
+        .collect();
     top.sort_by(|a, b| (&a.order, &a.id).cmp(&(&b.order, &b.id)));
     let mut out = Vec::new();
     for t in top {
@@ -891,14 +1290,23 @@ fn here_outline(pc: &Pc, list: &str) -> Vec<String> {
 }
 
 fn list_named(pc: &Pc, name: &str) -> String {
-    pc.store().lists.iter().find(|e| e.list.name == name).map(|e| e.list.id.clone()).unwrap()
+    pc.store()
+        .lists
+        .iter()
+        .find(|e| e.list.name == name)
+        .map(|e| e.list.id.clone())
+        .unwrap()
 }
 
 /// A quiet run that also writes nothing here.
 fn still(pc: &Pc, d: &Fake, g: &FakeTasks, now: i64) {
     quiet(pc, d, g, now);
     let r = pc.ok(d, g, now + 1);
-    assert_eq!((r.sent, r.received, r.placed_here, r.placed_there), (0, 0, 0, 0), "{r:?}");
+    assert_eq!(
+        (r.sent, r.received, r.placed_here, r.placed_there),
+        (0, 0, 0, 0),
+        "{r:?}"
+    );
 }
 
 #[test]
@@ -907,8 +1315,21 @@ fn subtasks_and_order_go_to_google_in_place_then_nothing() {
     let c = pc.add(None, "c", None);
     let b = pc.add(None, "b", None);
     let a = pc.add(None, "a", None);
-    pc.store().set_parent(&c, Some(&a), glasslet_todo_core::Place::Bottom, NOW).unwrap();
-    let a2 = pc.store().create(None, NewTask { title: "a2".into(), parent: Some(a.clone()), ..NewTask::default() }, NOW).unwrap();
+    pc.store()
+        .set_parent(&c, Some(&a), glasslet_todo_core::Place::Bottom, NOW)
+        .unwrap();
+    let a2 = pc
+        .store()
+        .create(
+            None,
+            NewTask {
+                title: "a2".into(),
+                parent: Some(a.clone()),
+                ..NewTask::default()
+            },
+            NOW,
+        )
+        .unwrap();
     pc.ok(&d, &g, NOW);
     let tl = pc.tl();
     assert_eq!(here_outline(&pc, "tasks"), ["a", "  c", "  a2", "b"]);
@@ -916,13 +1337,25 @@ fn subtasks_and_order_go_to_google_in_place_then_nothing() {
     still(&pc, &d, &g, NOW + MIN);
     // Moves here: b first, c out to the top level after b, a2 under b.
     let s = &mut pc.store();
-    s.set_parent(&b, None, glasslet_todo_core::Place::Top, NOW + 2 * MIN).unwrap();
-    s.set_parent(&c, None, glasslet_todo_core::Place::After(b.clone()), NOW + 2 * MIN).unwrap();
-    s.set_parent(&a2, Some(&b), glasslet_todo_core::Place::Top, NOW + 2 * MIN).unwrap();
+    s.set_parent(&b, None, glasslet_todo_core::Place::Top, NOW + 2 * MIN)
+        .unwrap();
+    s.set_parent(
+        &c,
+        None,
+        glasslet_todo_core::Place::After(b.clone()),
+        NOW + 2 * MIN,
+    )
+    .unwrap();
+    s.set_parent(&a2, Some(&b), glasslet_todo_core::Place::Top, NOW + 2 * MIN)
+        .unwrap();
     let w = g.writes();
     let r = pc.ok(&d, &g, NOW + 2 * MIN);
     assert!(r.placed_there >= 1 && r.placed_here == 0, "{r:?}");
-    assert!(g.writes() - w <= 3, "few moves: {:?}", g.0.borrow().log.iter().rev().take(6).collect::<Vec<_>>());
+    assert!(
+        g.writes() - w <= 3,
+        "few moves: {:?}",
+        g.0.borrow().log.iter().rev().take(6).collect::<Vec<_>>()
+    );
     assert_eq!(here_outline(&pc, "tasks"), ["b", "  a2", "c", "a"]);
     assert_eq!(g.outline(&tl), here_outline(&pc, "tasks"));
     still(&pc, &d, &g, NOW + 3 * MIN);
@@ -972,11 +1405,26 @@ fn first_mirror_takes_google_s_lists_tasks_subtasks_and_order() {
     let gl = pc.store().list_add("groceries", None, NOW).unwrap();
     pc.add(Some(&gl), "eggs", None);
     let r = pc.ok(&d, &g, NOW);
-    assert!(r.lists_taken.contains(&("My Tasks".into(), false)) && r.lists_taken.contains(&("Groceries".into(), true)), "{r:?}");
+    assert!(
+        r.lists_taken.contains(&("My Tasks".into(), false))
+            && r.lists_taken.contains(&("Groceries".into(), true)),
+        "{r:?}"
+    );
     let ml = list_named(&pc, "My Tasks");
     assert_eq!(here_outline(&pc, &ml), ["y", "  y1", "  y2", "x"]);
-    assert_eq!(pc.pairs().lists[&gl], groc, "paired by name, no second list");
-    assert_eq!(g.0.borrow().lists.iter().filter(|l| l.title.eq_ignore_ascii_case("groceries")).count(), 1);
+    assert_eq!(
+        pc.pairs().lists[&gl],
+        groc,
+        "paired by name, no second list"
+    );
+    assert_eq!(
+        g.0.borrow()
+            .lists
+            .iter()
+            .filter(|l| l.title.eq_ignore_ascii_case("groceries"))
+            .count(),
+        1
+    );
     assert_eq!(live_titles(&g, &groc), ["eggs", "milk"]);
     let mut here = here_outline(&pc, &gl);
     here.sort();
@@ -1003,12 +1451,15 @@ fn an_older_state_without_places_upgrades_without_moving_anything() {
     let (d, g, pc) = (Fake::new(), FakeTasks::new(), Pc::new());
     let b = pc.add(None, "b", None);
     let a = pc.add(None, "a", None);
-    pc.store().set_parent(&b, Some(&a), glasslet_todo_core::Place::Bottom, NOW).unwrap();
+    pc.store()
+        .set_parent(&b, Some(&a), glasslet_todo_core::Place::Bottom, NOW)
+        .unwrap();
     pc.ok(&d, &g, NOW);
     pc.ok(&d, &g, NOW + 1);
     // As an older version left it: no places, no bases, not ordered.
     let path = super::gstate::path(&pc.dir);
-    let mut v: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+    let mut v: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
     v.as_object_mut().unwrap().remove("ordered");
     for p in v["proj"].as_object_mut().unwrap().values_mut() {
         for k in ["b", "gp", "ps"] {
@@ -1019,21 +1470,35 @@ fn an_older_state_without_places_upgrades_without_moving_anything() {
     let w = g.writes();
     let r = pc.ok(&d, &g, NOW + MIN);
     assert_eq!((g.writes(), r.placed_here), (w, 0), "{r:?}");
-    assert!(pc.gs().ordered && pc.gs().proj.values().all(|p| p.base.is_some() && !p.pos.is_empty()));
+    assert!(
+        pc.gs().ordered
+            && pc
+                .gs()
+                .proj
+                .values()
+                .all(|p| p.base.is_some() && !p.pos.is_empty())
+    );
     still(&pc, &d, &g, NOW + 2 * MIN);
 }
 
 #[test]
 fn a_run_cut_while_ordering_goes_on_and_this_pc_s_order_wins() {
     let (d, g, pc) = (Fake::new(), FakeTasks::new(), Pc::new());
-    let ids: Vec<String> = (0..8).map(|i| pc.add(None, &format!("t{i}"), None)).collect();
+    let ids: Vec<String> = (0..8)
+        .map(|i| pc.add(None, &format!("t{i}"), None))
+        .collect();
     pc.ok(&d, &g, NOW);
     let tl = pc.tl();
     // Reverse the order here.
     for id in ids.iter().rev() {
-        pc.store().set_parent(id, None, glasslet_todo_core::Place::Top, NOW + MIN).unwrap();
+        pc.store()
+            .set_parent(id, None, glasslet_todo_core::Place::Top, NOW + MIN)
+            .unwrap();
     }
-    let o = Opts { max_requests: 5, ..pc.opts(NOW + MIN) };
+    let o = Opts {
+        max_requests: 5,
+        ..pc.opts(NOW + MIN)
+    };
     let r = pc.mirror_o(&d, &g, o);
     assert!(r.cut && r.placed_there > 0, "{r:?}");
     assert!(pc.gs().pushing.contains(&tl));
@@ -1060,7 +1525,9 @@ fn two_pcs_agree_on_subtasks_and_order() {
     b.sync(&d, &g, NOW);
     let tl = a.tl();
     // a indents y under x; Google's app moves a new task first.
-    a.store().set_parent(&y, Some(&x), glasslet_todo_core::Place::Bottom, NOW + MIN).unwrap();
+    a.store()
+        .set_parent(&y, Some(&x), glasslet_todo_core::Place::Bottom, NOW + MIN)
+        .unwrap();
     let z = g.user_add(&tl, "z", None);
     let _ = z;
     for _ in 0..3 {
@@ -1086,14 +1553,27 @@ fn mirror_only_keeps_the_pairs_on_this_pc_and_still_takes_google_s_lists() {
         let t = Cell::new(0i64);
         let mut clock = || t.get();
         let mut sleep = |ms: i64| t.set(t.get() + ms);
-        let mut env = Env { clock: &mut clock, sleep: &mut sleep };
-        service::run_with(&pc.roots, &pc.dir, &mut g.clone(), None, &pc.opts(now), &mut env)
+        let mut env = Env {
+            clock: &mut clock,
+            sleep: &mut sleep,
+        };
+        service::run_with(
+            &pc.roots,
+            &pc.dir,
+            &mut g.clone(),
+            None,
+            &pc.opts(now),
+            &mut env,
+        )
     };
     let r = run(NOW);
     assert!(r.ok(), "{r:?}");
     assert!(d.0.borrow().files.is_empty(), "nothing on Drive");
     assert!(pc.pairs().tasks.contains_key(&a));
-    assert_eq!(here_outline(&pc, &list_named(&pc, "My Tasks")), ["from phone"]);
+    assert_eq!(
+        here_outline(&pc, &list_named(&pc, "My Tasks")),
+        ["from phone"]
+    );
     let w = g.writes();
     let r = run(NOW + MIN);
     assert!(r.ok() && !r.changed_here && g.writes() == w, "{r:?}");
@@ -1104,13 +1584,31 @@ fn a_move_google_refuses_stays_this_pc_s_and_is_tried_again() {
     let (d, g, pc) = (Fake::new(), FakeTasks::new(), Pc::new());
     let p = pc.add(None, "p", None);
     let x = pc.add(None, "x", None);
-    let k = pc.store().create(None, NewTask { title: "k".into(), parent: Some(x.clone()), ..NewTask::default() }, NOW).unwrap();
+    let k = pc
+        .store()
+        .create(
+            None,
+            NewTask {
+                title: "k".into(),
+                parent: Some(x.clone()),
+                ..NewTask::default()
+            },
+            NOW,
+        )
+        .unwrap();
     pc.ok(&d, &g, NOW);
     // k is finished: in Google it stays x's (finished) subtask; it goes to
     // the top level first, so x can become one (agy review #3).
     pc.store().done(&k, Expect::Any, NOW + MIN).unwrap();
     pc.ok(&d, &g, NOW + MIN);
-    pc.store().set_parent(&x, Some(&p), glasslet_todo_core::Place::Bottom, NOW + 2 * MIN).unwrap();
+    pc.store()
+        .set_parent(
+            &x,
+            Some(&p),
+            glasslet_todo_core::Place::Bottom,
+            NOW + 2 * MIN,
+        )
+        .unwrap();
     let r = pc.ok(&d, &g, NOW + 2 * MIN);
     assert!(r.placed_here == 0, "{r:?}");
     assert_eq!(g.task(&pc.g(&x)).parent, Some(pc.g(&p)));
@@ -1120,11 +1618,22 @@ fn a_move_google_refuses_stays_this_pc_s_and_is_tried_again() {
     let q = pc.add(None, "q", None);
     pc.ok(&d, &g, NOW + 4 * MIN);
     g.0.borrow_mut().refuse_place.insert(pc.g(&q));
-    pc.store().set_parent(&q, Some(&p), glasslet_todo_core::Place::Bottom, NOW + 5 * MIN).unwrap();
+    pc.store()
+        .set_parent(
+            &q,
+            Some(&p),
+            glasslet_todo_core::Place::Bottom,
+            NOW + 5 * MIN,
+        )
+        .unwrap();
     for i in 0..2 {
         let r = pc.mirror(&d, &g, NOW + 5 * MIN + i);
         assert!(!r.errors.is_empty() && r.placed_here == 0, "{r:?}");
-        assert_eq!(pc.store().parent_of(&q).as_deref(), Some(p.as_str()), "not pulled back");
+        assert_eq!(
+            pc.store().parent_of(&q).as_deref(),
+            Some(p.as_str()),
+            "not pulled back"
+        );
     }
     let _ = (x, k);
 }
@@ -1145,21 +1654,45 @@ fn a_parent_deleted_in_google_keeps_a_subtask_edited_here_in_either_key_order() 
             let c = pc.add(None, "c", None);
             (p, c, pc.add(None, "k", None))
         };
-        pc.store().set_parent(&c, Some(&p), glasslet_todo_core::Place::Bottom, NOW).unwrap();
-        pc.store().set_parent(&k, Some(&p), glasslet_todo_core::Place::Bottom, NOW).unwrap();
+        pc.store()
+            .set_parent(&c, Some(&p), glasslet_todo_core::Place::Bottom, NOW)
+            .unwrap();
+        pc.store()
+            .set_parent(&k, Some(&p), glasslet_todo_core::Place::Bottom, NOW)
+            .unwrap();
         pc.ok(&d, &g, NOW);
         let tl = pc.tl();
         g.user_delete(&pc.g(&p));
-        pc.store().edit(&c, &Change { title: Some("c edited".into()), ..Change::default() }, NOW + MIN).unwrap();
+        pc.store()
+            .edit(
+                &c,
+                &Change {
+                    title: Some("c edited".into()),
+                    ..Change::default()
+                },
+                NOW + MIN,
+            )
+            .unwrap();
         let r = pc.ok(&d, &g, NOW + MIN);
         assert!(r.errors.is_empty(), "{child_first}: {r:?}");
         let s = pc.store();
-        assert!(s.get(&p).is_none() && s.get(&k).is_none(), "{child_first}: the parent and the unchanged subtask go");
-        assert_eq!(s.get(&c).map(|t| t.title.clone()).as_deref(), Some("c edited"), "{child_first}: the edit stays");
+        assert!(
+            s.get(&p).is_none() && s.get(&k).is_none(),
+            "{child_first}: the parent and the unchanged subtask go"
+        );
+        assert_eq!(
+            s.get(&c).map(|t| t.title.clone()).as_deref(),
+            Some("c edited"),
+            "{child_first}: the edit stays"
+        );
         assert_eq!(s.parent_of(&c), None);
         assert_eq!(live_titles(&g, &tl), ["c edited"], "{child_first}");
         pc.ok(&d, &g, NOW + 2 * MIN);
-        assert_eq!(live_titles(&g, &tl), ["c edited"], "{child_first}: not deleted on the next run");
+        assert_eq!(
+            live_titles(&g, &tl),
+            ["c edited"],
+            "{child_first}: not deleted on the next run"
+        );
         assert!(pc.store().get(&c).is_some());
     }
 }
@@ -1188,7 +1721,18 @@ fn a_task_with_subtasks_indented_here_goes_under_in_google_too() {
     let (d, g, pc) = (Fake::new(), FakeTasks::new(), Pc::new());
     let b = pc.add(None, "b", None);
     let a = pc.add(None, "a", None);
-    let b1 = pc.store().create(None, NewTask { title: "b1".into(), parent: Some(b.clone()), ..NewTask::default() }, NOW).unwrap();
+    let b1 = pc
+        .store()
+        .create(
+            None,
+            NewTask {
+                title: "b1".into(),
+                parent: Some(b.clone()),
+                ..NewTask::default()
+            },
+            NOW,
+        )
+        .unwrap();
     pc.ok(&d, &g, NOW);
     let tl = pc.tl();
     assert_eq!(g.outline(&tl), ["a", "b", "  b1"]);
@@ -1207,7 +1751,18 @@ fn a_new_google_task_at_the_top_comes_at_the_top_on_an_incremental_run() {
     let (d, g, pc) = (Fake::new(), FakeTasks::new(), Pc::new());
     pc.add(None, "b", None);
     let a = pc.add(None, "a", None);
-    let a1 = pc.store().create(None, NewTask { title: "a1".into(), parent: Some(a.clone()), ..NewTask::default() }, NOW).unwrap();
+    let a1 = pc
+        .store()
+        .create(
+            None,
+            NewTask {
+                title: "a1".into(),
+                parent: Some(a.clone()),
+                ..NewTask::default()
+            },
+            NOW,
+        )
+        .unwrap();
     pc.ok(&d, &g, NOW);
     let tl = pc.tl();
     // The newest stamp is a subtask's (the listing's cursor), not renumbered below.
@@ -1217,7 +1772,12 @@ fn a_new_google_task_at_the_top_comes_at_the_top_on_an_incremental_run() {
     g.user_add(&tl, "z", None);
     let w = g.writes();
     pc.ok(&d, &g, NOW + 3 * MIN);
-    assert_eq!(g.writes(), w, "Google's order is right: nothing sent {:?}", g.0.borrow().log.iter().rev().take(4).collect::<Vec<_>>());
+    assert_eq!(
+        g.writes(),
+        w,
+        "Google's order is right: nothing sent {:?}",
+        g.0.borrow().log.iter().rev().take(4).collect::<Vec<_>>()
+    );
     assert_eq!(here_outline(&pc, "tasks"), ["z", "a", "  a1", "b"]);
     assert_eq!(g.outline(&tl), here_outline(&pc, "tasks"));
     still(&pc, &d, &g, NOW + 4 * MIN);
@@ -1237,7 +1797,11 @@ fn a_fresh_pc_takes_google_s_default_list_as_its_own_and_two_pcs_make_one_list()
     pc2.ok(&Fake::new(), &g, NOW);
     for pc in [&pc1, &pc2] {
         let s = pc.store();
-        let mut names: Vec<(String, String)> = s.lists.iter().map(|e| (e.list.id.clone(), e.list.name.clone())).collect();
+        let mut names: Vec<(String, String)> = s
+            .lists
+            .iter()
+            .map(|e| (e.list.id.clone(), e.list.name.clone()))
+            .collect();
         names.sort();
         assert_eq!(names.len(), 2, "{names:?}");
         assert_eq!(s.list("tasks").unwrap().name, "My Tasks");
@@ -1251,8 +1815,16 @@ fn a_fresh_pc_takes_google_s_default_list_as_its_own_and_two_pcs_make_one_list()
         assert_eq!(pc.store().lists.len(), 2);
         let p = pc.pairs();
         let tls: BTreeSet<&String> = p.lists.values().collect();
-        assert_eq!(tls.len(), p.lists.len(), "one Glasslet list per Google list: {:?}", p.lists);
-        assert_eq!(pc.open_titles(), ["milk".to_string(), "x".to_string()].into());
+        assert_eq!(
+            tls.len(),
+            p.lists.len(),
+            "one Glasslet list per Google list: {:?}",
+            p.lists
+        );
+        assert_eq!(
+            pc.open_titles(),
+            ["milk".to_string(), "x".to_string()].into()
+        );
     }
     pc2.ok(&d, &g, NOW + 2 * MIN);
     pc1.ok(&d, &g, NOW + 2 * MIN);
@@ -1281,7 +1853,11 @@ fn an_untitled_google_item_does_not_make_every_run_read_the_list_whole() {
     let r1 = g.requests();
     pc.ok(&d, &g, NOW + 4 * MIN);
     assert_eq!(g.requests() - r1, r1 - r0, "same requests each quiet run");
-    assert!(g.requests() - r1 <= 2, "tasklists and one incremental listing: {:?}", g.0.borrow().log.iter().rev().take(4).collect::<Vec<_>>());
+    assert!(
+        g.requests() - r1 <= 2,
+        "tasklists and one incremental listing: {:?}",
+        g.0.borrow().log.iter().rev().take(4).collect::<Vec<_>>()
+    );
 }
 
 #[test]
@@ -1289,7 +1865,18 @@ fn a_subtask_reopened_in_google_under_a_finished_parent_reopens_it_on_both_sides
     // #13 through the mirror.
     let (d, g, pc) = (Fake::new(), FakeTasks::new(), Pc::new());
     let p = pc.add(None, "p", None);
-    let c = pc.store().create(None, NewTask { title: "c".into(), parent: Some(p.clone()), ..NewTask::default() }, NOW).unwrap();
+    let c = pc
+        .store()
+        .create(
+            None,
+            NewTask {
+                title: "c".into(),
+                parent: Some(p.clone()),
+                ..NewTask::default()
+            },
+            NOW,
+        )
+        .unwrap();
     pc.ok(&d, &g, NOW);
     pc.store().done(&p, Expect::Any, NOW + MIN).unwrap();
     pc.ok(&d, &g, NOW + MIN);
@@ -1302,7 +1889,10 @@ fn a_subtask_reopened_in_google_under_a_finished_parent_reopens_it_on_both_sides
     assert_eq!(s.parent_of(&c).as_deref(), Some(p.as_str()));
     // The parent opened here after its own pair ran: Google hears it on the next run.
     pc.ok(&d, &g, NOW + 3 * MIN);
-    assert!(!g.task(&pc.g(&p)).completed, "the parent opened in Google too");
+    assert!(
+        !g.task(&pc.g(&p)).completed,
+        "the parent opened in Google too"
+    );
     still(&pc, &d, &g, NOW + 4 * MIN);
 }
 
@@ -1319,7 +1909,14 @@ fn a_task_moved_here_after_a_deleted_sibling_is_not_pulled_back() {
     let tl = pc.tl();
     still(&pc, &d, &g, NOW + MIN);
     pc.store().delete(&b, NOW + 2 * MIN).unwrap();
-    pc.store().set_parent(&c, None, glasslet_todo_core::Place::After(x.clone()), NOW + 2 * MIN).unwrap();
+    pc.store()
+        .set_parent(
+            &c,
+            None,
+            glasslet_todo_core::Place::After(x.clone()),
+            NOW + 2 * MIN,
+        )
+        .unwrap();
     let r = pc.ok(&d, &g, NOW + 2 * MIN);
     assert_eq!(r.placed_here, 0, "{r:?}");
     assert_eq!(here_outline(&pc, "tasks"), ["x", "c", "y", "a"]);
@@ -1357,9 +1954,20 @@ fn a_parent_moved_to_another_list_here_takes_its_subtasks_in_either_key_order() 
         let (lo, hi) = if x < y { (x, y) } else { (y, x) };
         let (p, c) = if child_first { (hi, lo) } else { (lo, hi) };
         for (id, t) in [(&p, "p"), (&c, "c")] {
-            pc.store().edit(id, &Change { title: Some(t.into()), ..Change::default() }, NOW).unwrap();
+            pc.store()
+                .edit(
+                    id,
+                    &Change {
+                        title: Some(t.into()),
+                        ..Change::default()
+                    },
+                    NOW,
+                )
+                .unwrap();
         }
-        pc.store().set_parent(&c, Some(&p), glasslet_todo_core::Place::Bottom, NOW).unwrap();
+        pc.store()
+            .set_parent(&c, Some(&p), glasslet_todo_core::Place::Bottom, NOW)
+            .unwrap();
         pc.add(None, "k", None);
         let w = pc.store().list_add("work", None, NOW).unwrap();
         pc.ok(&d, &g, NOW);
@@ -1395,7 +2003,16 @@ fn a_finished_subtask_left_out_of_an_incremental_listing_still_goes_first() {
     g.user_edit(&pc.g(&a), |t| t.notes = "later".into());
     pc.ok(&d, &g, NOW + MIN * 3 / 4);
     still(&pc, &d, &g, NOW + MIN);
-    assert!(pc.store().set_parent(&b, Some(&a), glasslet_todo_core::Place::Bottom, NOW + 2 * MIN).is_ok());
+    assert!(
+        pc.store()
+            .set_parent(
+                &b,
+                Some(&a),
+                glasslet_todo_core::Place::Bottom,
+                NOW + 2 * MIN
+            )
+            .is_ok()
+    );
     let r = pc.ok(&d, &g, NOW + 2 * MIN);
     assert!(r.errors.is_empty(), "{r:?}");
     assert_eq!(here_outline(&pc, "tasks"), ["a", "  b"]);
@@ -1423,12 +2040,23 @@ fn a_subtask_google_will_not_move_keeps_its_parent_s_move_for_later() {
     g.0.borrow_mut().refuse_place.insert(gb1);
     pc.ok(&d, &g, NOW + MIN);
     still(&pc, &d, &g, NOW + 2 * MIN);
-    pc.store().set_parent(&b, Some(&a), glasslet_todo_core::Place::Bottom, NOW + 3 * MIN).unwrap();
+    pc.store()
+        .set_parent(
+            &b,
+            Some(&a),
+            glasslet_todo_core::Place::Bottom,
+            NOW + 3 * MIN,
+        )
+        .unwrap();
     let w = g.writes();
     let r = pc.mirror(&d, &g, NOW + 3 * MIN);
     assert_eq!(g.writes() - w, 1, "only the subtask's move is tried: {r:?}");
     assert!(!r.errors.is_empty());
-    assert_eq!(here_outline(&pc, "tasks"), ["a", "  b"], "this PC's move stays");
+    assert_eq!(
+        here_outline(&pc, "tasks"),
+        ["a", "  b"],
+        "this PC's move stays"
+    );
     // Google takes it later: the parent's move is sent then.
     g.0.borrow_mut().refuse_place.clear();
     let r = pc.ok(&d, &g, NOW + 4 * MIN);
@@ -1439,7 +2067,12 @@ fn a_subtask_google_will_not_move_keeps_its_parent_s_move_for_later() {
 
 /// Google lists named `title` (live ones).
 fn google_lists_named(g: &FakeTasks, title: &str) -> Vec<String> {
-    g.0.borrow().lists.iter().filter(|l| l.title.trim().eq_ignore_ascii_case(title)).map(|l| l.id.clone()).collect()
+    g.0.borrow()
+        .lists
+        .iter()
+        .filter(|l| l.title.trim().eq_ignore_ascii_case(title))
+        .map(|l| l.id.clone())
+        .collect()
 }
 
 /// After the PCs met: one Glasslet list "Work" on each, one Google list
@@ -1447,7 +2080,16 @@ fn google_lists_named(g: &FakeTasks, title: &str) -> Vec<String> {
 /// folded list in the trash (restorable), and nothing more to do.
 fn one_work_list(pcs: [&Pc; 2], d: &Fake, g: &FakeTasks, want: &[&str], now: i64) {
     let gw = google_lists_named(g, "Work");
-    assert_eq!(gw.len(), 1, "one Google list: {:?}", g.0.borrow().lists.iter().map(|l| (&l.id, &l.title)).collect::<Vec<_>>());
+    assert_eq!(
+        gw.len(),
+        1,
+        "one Google list: {:?}",
+        g.0.borrow()
+            .lists
+            .iter()
+            .map(|l| (&l.id, &l.title))
+            .collect::<Vec<_>>()
+    );
     let mut live = g.outline(&gw[0]);
     live.sort();
     let mut w: Vec<String> = want.iter().map(|x| x.to_string()).collect();
@@ -1455,17 +2097,30 @@ fn one_work_list(pcs: [&Pc; 2], d: &Fake, g: &FakeTasks, want: &[&str], now: i64
     assert_eq!(live, w, "each task once in Google");
     for pc in pcs {
         let s = pc.store();
-        let work: Vec<&glasslet_todo_core::store::ListEntry> = s.lists.iter().filter(|e| e.list.name.eq_ignore_ascii_case("work")).collect();
+        let work: Vec<&glasslet_todo_core::store::ListEntry> = s
+            .lists
+            .iter()
+            .filter(|e| e.list.name.eq_ignore_ascii_case("work"))
+            .collect();
         assert_eq!(work.len(), 1, "one Glasslet list");
         let id = work[0].list.id.clone();
         let p = pc.pairs();
         assert_eq!(p.lists[&id], gw[0]);
         let tls: BTreeSet<&String> = p.lists.values().collect();
-        assert_eq!(tls.len(), p.lists.len(), "one Glasslet list per Google list: {:?}", p.lists);
+        assert_eq!(
+            tls.len(),
+            p.lists.len(),
+            "one Glasslet list per Google list: {:?}",
+            p.lists
+        );
         assert_eq!(here_outline(pc, &id), g.outline(&gw[0]));
     }
     let (a, b) = (pcs[0].store(), pcs[1].store());
-    let ids = |s: &Store| s.all_tasks().map(|(_, _, t)| t.id.clone()).collect::<BTreeSet<_>>();
+    let ids = |s: &Store| {
+        s.all_tasks()
+            .map(|(_, _, t)| t.id.clone())
+            .collect::<BTreeSet<_>>()
+    };
     assert_eq!(ids(&a), ids(&b));
     still(pcs[0], d, g, now);
     still(pcs[1], d, g, now + 2);
@@ -1482,7 +2137,9 @@ fn two_pcs_with_a_list_of_one_name_end_with_one_google_list() {
     for drive_first in [false, true] {
         for second_first in [false, true] {
             for empty in [None, Some(0), Some(1)] {
-                let tag = format!("drive_first {drive_first} second_first {second_first} empty {empty:?}");
+                let tag = format!(
+                    "drive_first {drive_first} second_first {second_first} empty {empty:?}"
+                );
                 let (d, g) = (Fake::new(), FakeTasks::new());
                 g.user_list("My Tasks");
                 let (mut pc1, mut pc2) = (Pc::new(), Pc::new());
@@ -1491,14 +2148,28 @@ fn two_pcs_with_a_list_of_one_name_end_with_one_google_list() {
                 let mut want: Vec<&str> = Vec::new();
                 if empty != Some(0) {
                     let one = pc1.add(Some(&w1), "one", None);
-                    pc1.store().create(Some(&w1), NewTask { title: "one-a".into(), parent: Some(one), ..NewTask::default() }, NOW).unwrap();
+                    pc1.store()
+                        .create(
+                            Some(&w1),
+                            NewTask {
+                                title: "one-a".into(),
+                                parent: Some(one),
+                                ..NewTask::default()
+                            },
+                            NOW,
+                        )
+                        .unwrap();
                     want.extend(["one", "  one-a"]);
                 }
                 if empty != Some(1) {
                     pc2.add(Some(&w2), "two", None);
                     want.push("two");
                 }
-                let (first, second) = if second_first { (&mut pc2, &mut pc1) } else { (&mut pc1, &mut pc2) };
+                let (first, second) = if second_first {
+                    (&mut pc2, &mut pc1)
+                } else {
+                    (&mut pc1, &mut pc2)
+                };
                 if drive_first {
                     first.sync(&d, &g, NOW);
                     second.sync(&d, &g, NOW);
@@ -1513,16 +2184,28 @@ fn two_pcs_with_a_list_of_one_name_end_with_one_google_list() {
                     }
                 }
                 pc1.drive(&d, NOW + 6 * MIN);
-                assert!(!joined.is_empty() || drive_first, "{tag}: the join was told");
+                assert!(
+                    !joined.is_empty() || drive_first,
+                    "{tag}: the join was told"
+                );
                 one_work_list([&pc1, &pc2], &d, &g, &want, NOW + 10 * MIN);
                 // The folded list is in the trash (restorable), its tasks are not.
                 let loser = if w1 < w2 { &w2 } else { &w1 };
                 let (s, s2) = (pc1.store(), pc2.store());
                 assert!(s.list(loser).is_none() && s2.list(loser).is_none(), "{tag}");
-                assert!([&s, &s2].iter().any(|s| s.trash_lists.iter().any(|t| t.id == *loser)), "{tag}: restorable");
+                assert!(
+                    [&s, &s2]
+                        .iter()
+                        .any(|s| s.trash_lists.iter().any(|t| t.id == *loser)),
+                    "{tag}: restorable"
+                );
                 // Only a twin (the same Google item taken on both PCs) goes to the trash.
-                let live: BTreeSet<String> = s.all_tasks().map(|(_, _, t)| t.title.clone()).collect();
-                assert!(s.trash.iter().all(|t| live.contains(&t.task.title)), "{tag}: a task went to the trash");
+                let live: BTreeSet<String> =
+                    s.all_tasks().map(|(_, _, t)| t.title.clone()).collect();
+                assert!(
+                    s.trash.iter().all(|t| live.contains(&t.task.title)),
+                    "{tag}: a task went to the trash"
+                );
             }
         }
     }
@@ -1551,7 +2234,13 @@ fn a_task_added_offline_to_the_folded_list_joins_the_kept_one() {
         pc2.sync(&d, &g, NOW + i * MIN);
         pc1.sync(&d, &g, NOW + i * MIN);
     }
-    one_work_list([&pc1, &pc2], &d, &g, &["offline", "one", "two"], NOW + 10 * MIN);
+    one_work_list(
+        [&pc1, &pc2],
+        &d,
+        &g,
+        &["offline", "one", "two"],
+        NOW + 10 * MIN,
+    );
 }
 
 #[test]
@@ -1566,7 +2255,12 @@ fn an_empty_folded_list_brings_a_phone_item_of_its_google_list_along() {
     let w2 = pc2.store().list_add("Work", None, NOW).unwrap();
     pc1.ok(&d, &g, NOW);
     // (PC1's list does not show yet, else PC2 takes it by its name)
-    let i = g.0.borrow().lists.iter().position(|l| l.title == "Work").unwrap();
+    let i =
+        g.0.borrow()
+            .lists
+            .iter()
+            .position(|l| l.title == "Work")
+            .unwrap();
     let title = std::mem::take(&mut g.0.borrow_mut().lists[i].title);
     pc2.ok(&Fake::new(), &g, NOW);
     g.0.borrow_mut().lists[i].title = title;
@@ -1591,7 +2285,12 @@ fn two_google_works() -> (Fake, FakeTasks, Pc, Pc, String, String) {
     let w2 = pc2.store().list_add("Work", None, NOW).unwrap();
     pc2.add(Some(&w2), "two", None);
     pc1.ok(&d, &g, NOW);
-    let i = g.0.borrow().lists.iter().position(|l| l.title == "Work").unwrap();
+    let i =
+        g.0.borrow()
+            .lists
+            .iter()
+            .position(|l| l.title == "Work")
+            .unwrap();
     let title = std::mem::take(&mut g.0.borrow_mut().lists[i].title);
     pc2.ok(&Fake::new(), &g, NOW);
     g.0.borrow_mut().lists[i].title = title;
@@ -1620,8 +2319,17 @@ fn a_pc_offline_while_the_twin_list_went_does_not_bring_its_pair_back() {
         pc1.sync(&d, &g, NOW + i * MIN);
     }
     pc1.drive(&d, NOW + 9 * MIN);
-    assert!(pc1.gs().lists_off.is_empty() && pc2.gs().lists_off.is_empty(), "{:?} {:?}", pc1.gs().lists_off, pc2.gs().lists_off);
-    let want: Vec<&str> = if pc2_had { vec!["offline", "one", "two"] } else { vec!["one", "two"] };
+    assert!(
+        pc1.gs().lists_off.is_empty() && pc2.gs().lists_off.is_empty(),
+        "{:?} {:?}",
+        pc1.gs().lists_off,
+        pc2.gs().lists_off
+    );
+    let want: Vec<&str> = if pc2_had {
+        vec!["offline", "one", "two"]
+    } else {
+        vec!["one", "two"]
+    };
     one_work_list([&pc1, &pc2], &d, &g, &want, NOW + 10 * MIN);
 }
 
@@ -1630,7 +2338,12 @@ fn a_task_deleted_in_the_folded_list_leaves_the_twin_list_too() {
     // agy fold #3: PC2 deletes "two" before the lists meet; its item goes
     // from the twin Google list, which then goes.
     let (d, g, mut pc1, mut pc2, _w1, _w2) = two_google_works();
-    let two = pc2.store().all_tasks().find(|(_, _, t)| t.title == "two").map(|(_, _, t)| t.id.clone()).unwrap();
+    let two = pc2
+        .store()
+        .all_tasks()
+        .find(|(_, _, t)| t.title == "two")
+        .map(|(_, _, t)| t.id.clone())
+        .unwrap();
     pc2.store().delete(&two, NOW).unwrap();
     for i in 1..6 {
         pc1.sync(&d, &g, NOW + i * MIN);
@@ -1650,7 +2363,12 @@ fn google_s_default_list_stays_when_it_is_the_folded_list_s() {
     pc.add(None, "a", None);
     pc.ok(&d, &g, NOW);
     let s = pc.store();
-    let made = s.lists.iter().find(|e| e.list.name == "My Tasks").map(|e| e.list.id.clone()).unwrap();
+    let made = s
+        .lists
+        .iter()
+        .find(|e| e.list.name == "My Tasks")
+        .map(|e| e.list.id.clone())
+        .unwrap();
     let halil = pc.tl();
     assert_ne!(halil, mine);
     let name = s.list("tasks").unwrap().name.clone();
@@ -1661,7 +2379,10 @@ fn google_s_default_list_stays_when_it_is_the_folded_list_s() {
         pc.ok(&d, &g, NOW + i * MIN);
     }
     assert_eq!(pc.tl(), mine, "the default list stays");
-    assert!(g.0.borrow().lists.iter().all(|l| l.id != halil), "the other went");
+    assert!(
+        g.0.borrow().lists.iter().all(|l| l.id != halil),
+        "the other went"
+    );
     assert_eq!(live_titles(&g, &mine), ["a", "x"]);
     assert_eq!(pc.open_titles(), ["a".to_string(), "x".to_string()].into());
     still(&pc, &d, &g, NOW + 10 * MIN);
@@ -1672,14 +2393,32 @@ fn a_run_cut_after_a_parent_s_move_to_another_list_keeps_it() {
     // agy 2차 #2: the parent's move is saved before its subtasks are asked for.
     let (d, g, pc) = (Fake::new(), FakeTasks::new(), Pc::new());
     let p = pc.add(None, "p", None);
-    let c = pc.store().create(None, NewTask { title: "c".into(), parent: Some(p.clone()), ..NewTask::default() }, NOW).unwrap();
+    let c = pc
+        .store()
+        .create(
+            None,
+            NewTask {
+                title: "c".into(),
+                parent: Some(p.clone()),
+                ..NewTask::default()
+            },
+            NOW,
+        )
+        .unwrap();
     let w = pc.store().list_add("work", None, NOW).unwrap();
     pc.ok(&d, &g, NOW);
     let (tl, tw) = (pc.tl(), pc.pairs().lists[&w].clone());
     still(&pc, &d, &g, NOW + MIN);
     pc.store().move_to(&p, &w, NOW + 2 * MIN).unwrap();
     // tasklists, two listings, the move: the stop comes at the subtask's check.
-    let r = pc.mirror_o(&d, &g, Opts { max_requests: 4, ..pc.opts(NOW + 2 * MIN) });
+    let r = pc.mirror_o(
+        &d,
+        &g,
+        Opts {
+            max_requests: 4,
+            ..pc.opts(NOW + 2 * MIN)
+        },
+    );
     assert!(r.cut || r.more, "{r:?}");
     assert_eq!(g.list_of(&pc.g(&p)), tw);
     assert_eq!(pc.pairs().tasks[&p].l, tw, "the move is kept");
@@ -1703,11 +2442,18 @@ fn first_run_backs_up_and_another_account_starts_over() {
     let (d, g, pc) = (Fake::new(), FakeTasks::new(), Pc::new());
     pc.add(None, "Buy milk", None);
     let bk = pc.base.join("backup");
-    let o = |acct: &str, now: i64| Opts { account: acct.into(), backup_root: Some(bk.clone()), ..pc.opts(now) };
+    let o = |acct: &str, now: i64| Opts {
+        account: acct.into(),
+        backup_root: Some(bk.clone()),
+        ..pc.opts(now)
+    };
     let r = pc.mirror_o(&d, &g, o("a@example.com", NOW));
     assert!(r.ok(), "{r:?}");
     let first = crate::backup::list(&bk);
-    assert!(first.iter().any(|f| f.to_string_lossy().contains("lists")), "the lists were backed up: {first:?}");
+    assert!(
+        first.iter().any(|f| f.to_string_lossy().contains("lists")),
+        "the lists were backed up: {first:?}"
+    );
     let gs = pc.gs();
     assert!(gs.backed_up && gs.account == "a@example.com");
     // Same account again: no new backup, no note.
@@ -1722,16 +2468,28 @@ fn first_run_backs_up_and_another_account_starts_over() {
     assert_eq!(live_titles(&g2, &tl2), vec!["Buy milk".to_string()]);
     assert!(pc.gs().lists_off.is_empty(), "{:?}", pc.gs().lists_off);
     assert_eq!(pc.gs().account, "b@example.com");
-    assert!(crate::backup::list(&bk).iter().any(|f| f.to_string_lossy().contains(super::pairs::FILE)), "the old pairs were kept");
+    assert!(
+        crate::backup::list(&bk)
+            .iter()
+            .any(|f| f.to_string_lossy().contains(super::pairs::FILE)),
+        "the old pairs were kept"
+    );
 }
 
 /// Google refused Tasks: the mirror is off and the scope is forgotten, so
 /// turning it on again asks Google (agy 2차 #6a), not a loop of refusals.
 #[test]
 fn refused_scope_is_forgotten_when_the_mirror_turns_off() {
-    let base = std::env::temp_dir().join(format!("glasslet-gtasks-off-{}", glasslet_shell::id::new()));
+    let base =
+        std::env::temp_dir().join(format!("glasslet-gtasks-off-{}", glasslet_shell::id::new()));
     let p = glasslet_drive::Paths::under(base.clone());
-    let mut c = glasslet_drive::Config::load(&p).with_drive("a@b", &["https://www.googleapis.com/auth/drive.appdata", super::SCOPE]);
+    let mut c = glasslet_drive::Config::load(&p).with_drive(
+        "a@b",
+        &[
+            "https://www.googleapis.com/auth/drive.appdata",
+            super::SCOPE,
+        ],
+    );
     c.gtasks = true;
     c.save(&p).unwrap();
     service::set_off_for(&p, None, "refused").unwrap();
@@ -1747,19 +2505,42 @@ fn run_as(pc: &Pc, d: &Fake, g: &FakeTasks, acct: Option<&str>, now: i64) -> Rep
     let t = Cell::new(0i64);
     let mut clock = || t.get();
     let mut sleep = |ms: i64| t.set(t.get() + ms);
-    let mut env = Env { clock: &mut clock, sleep: &mut sleep };
+    let mut env = Env {
+        clock: &mut clock,
+        sleep: &mut sleep,
+    };
     let dir = match acct {
         None => pc.dir.clone(),
         Some(id) => pc.dir.join("gtasks").join(id),
     };
-    let o = Opts { account: acct.map_or("a@example.com".to_string(), |id| format!("{id}@example.com")), secondary: acct.is_some(), others: service::owned_elsewhere(&pc.roots, acct, "", now).unwrap(), ..pc.opts(now) };
-    let r = service::run_with_for(&pc.roots, &dir, acct, &mut g.clone(), Some(&mut d.clone()), &o, &mut env);
+    let o = Opts {
+        account: acct.map_or("a@example.com".to_string(), |id| {
+            format!("{id}@example.com")
+        }),
+        secondary: acct.is_some(),
+        others: service::owned_elsewhere(&pc.roots, acct, "", now).unwrap(),
+        ..pc.opts(now)
+    };
+    let r = service::run_with_for(
+        &pc.roots,
+        &dir,
+        acct,
+        &mut g.clone(),
+        Some(&mut d.clone()),
+        &o,
+        &mut env,
+    );
     assert!(r.ok(), "{acct:?}: {r:?}");
     r
 }
 
 fn lists_named(pc: &Pc, name: &str) -> Vec<String> {
-    pc.store().lists.iter().filter(|e| e.list.name == name).map(|e| e.list.id.clone()).collect()
+    pc.store()
+        .lists
+        .iter()
+        .filter(|e| e.list.name == name)
+        .map(|e| e.list.id.clone())
+        .collect()
 }
 
 /// Two Google accounts (GOOGLE-ACCOUNTS-DESIGN §6): each Glasslet list is
@@ -1785,31 +2566,60 @@ fn a_second_account_keeps_its_own_lists() {
     assert_eq!(lists_named(&pc, "Home").len(), 1);
     let pb = service::load_for(&pc.roots, Some("gb"), NOW).unwrap();
     let pa = pc.pairs();
-    assert_eq!(pb.lists.values().cloned().collect::<BTreeSet<_>>(), BTreeSet::from([b_work.clone(), b_home.clone()]));
-    assert!(pa.lists.values().all(|tl| *tl == a_def || *tl == a_work), "{pa:?}");
-    assert!(!pb.lists.contains_key("tasks"), "the other account's first list is not the default list");
+    assert_eq!(
+        pb.lists.values().cloned().collect::<BTreeSet<_>>(),
+        BTreeSet::from([b_work.clone(), b_home.clone()])
+    );
+    assert!(
+        pa.lists.values().all(|tl| *tl == a_def || *tl == a_work),
+        "{pa:?}"
+    );
+    assert!(
+        !pb.lists.contains_key("tasks"),
+        "the other account's first list is not the default list"
+    );
     // Both again: nothing more, and A got no "Home".
     run_as(&pc, &d, &a, None, NOW + MIN);
     run_as(&pc, &d, &b, Some("gb"), NOW + MIN);
-    assert!(a.list_named("Home").is_none(), "the Drive account never mirrors the other's list");
-    assert_eq!(lists_named(&pc, "Work").len(), 2, "never folded across accounts");
+    assert!(
+        a.list_named("Home").is_none(),
+        "the Drive account never mirrors the other's list"
+    );
+    assert_eq!(
+        lists_named(&pc, "Work").len(),
+        2,
+        "never folded across accounts"
+    );
     // A task added here in B's "Home" goes to B only.
     let home = lists_named(&pc, "Home")[0].clone();
     pc.add(Some(&home), "home-task", None);
     run_as(&pc, &d, &a, None, NOW + 2 * MIN);
     run_as(&pc, &d, &b, Some("gb"), NOW + 2 * MIN);
     assert_eq!(live_titles(&b, &b_home), vec!["home-task".to_string()]);
-    assert!(live_titles(&a, &a_work).iter().all(|t| t != "home-task") && live_titles(&a, &a_def).iter().all(|t| t != "home-task"));
+    assert!(
+        live_titles(&a, &a_work).iter().all(|t| t != "home-task")
+            && live_titles(&a, &a_def).iter().all(|t| t != "home-task")
+    );
     // Another PC with only the Drive account: Drive brings the lists and
     // B's pairs; its run leaves them alone.
     pc.drive(&d, NOW + 3 * MIN);
     let mut pc2 = Pc::new();
     pc2.drive(&d, NOW + 3 * MIN);
     service::carry(&pc2.roots, &mut d.clone(), "", NOW + 3 * MIN).unwrap();
-    assert_eq!(service::load_for(&pc2.roots, Some("gb"), NOW).unwrap().lists, pb.lists, "B's pairs came along");
+    assert_eq!(
+        service::load_for(&pc2.roots, Some("gb"), NOW)
+            .unwrap()
+            .lists,
+        pb.lists,
+        "B's pairs came along"
+    );
     let w = a.writes();
     run_as(&pc2, &d, &a, None, NOW + 4 * MIN);
-    assert_eq!(a.writes(), w, "the Drive account's run on the second PC sent nothing for B's lists");
+    assert_eq!(
+        a.writes(),
+        w,
+        "the Drive account's run on the second PC sent nothing for B's lists"
+    );
     assert!(a.list_named("Home").is_none());
 }
 
@@ -1817,7 +2627,10 @@ fn a_second_account_keeps_its_own_lists() {
 /// their accounts, so neither account starts over (agy design #4).
 #[test]
 fn moving_the_drive_account_moves_the_pairs() {
-    let base = std::env::temp_dir().join(format!("glasslet-gtasks-move-{}", glasslet_shell::id::new()));
+    let base = std::env::temp_dir().join(format!(
+        "glasslet-gtasks-move-{}",
+        glasslet_shell::id::new()
+    ));
     let p = glasslet_drive::Paths::under(base.clone());
     let roots = crate::service::roots(&p).unwrap();
     std::fs::create_dir_all(&roots.todo).unwrap();
@@ -1829,8 +2642,18 @@ fn moving_the_drive_account_moves_the_pairs() {
     service::write_for(&roots, Some("gb"), &pb).unwrap();
     let st = crate::service::state_dir(&p);
     std::fs::create_dir_all(st.join("gtasks/gb")).unwrap();
-    GState { account: "a@x".into(), ..GState::default() }.save(&st).unwrap();
-    GState { account: "b@y".into(), ..GState::default() }.save(&st.join("gtasks/gb")).unwrap();
+    GState {
+        account: "a@x".into(),
+        ..GState::default()
+    }
+    .save(&st)
+    .unwrap();
+    GState {
+        account: "b@y".into(),
+        ..GState::default()
+    }
+    .save(&st.join("gtasks/gb"))
+    .unwrap();
     // No owner file yet (an older version): the main mirror's account says.
     let ga = glasslet_drive::account::id_of("a@x");
     // A signed out, then B signed in: A's pairs are not moved (they would hide
@@ -1840,17 +2663,48 @@ fn moving_the_drive_account_moves_the_pairs() {
     assert!(!service::file_for(&roots, Some(ga.as_str())).exists());
     std::fs::remove_file(p.state_root.join("todo/gtasks/drive-owner")).unwrap();
     // A still here with its mirror on: its pairs follow it.
-    glasslet_drive::Config::update(&p, |c| c.accounts.push(glasslet_drive::account::Account { id: ga.clone(), email: "a@x".into(), keys: vec![], tasks: true })).unwrap();
+    glasslet_drive::Config::update(&p, |c| {
+        c.accounts.push(glasslet_drive::account::Account {
+            id: ga.clone(),
+            email: "a@x".into(),
+            keys: vec![],
+            tasks: true,
+        })
+    })
+    .unwrap();
     service::follow_drive(&p, "gb").unwrap();
-    assert_eq!(service::load_for(&roots, None, NOW).unwrap().lists["lb"], "GB");
-    assert_eq!(service::load_for(&roots, Some(ga.as_str()), NOW).unwrap().lists["la"], "GA");
+    assert_eq!(
+        service::load_for(&roots, None, NOW).unwrap().lists["lb"],
+        "GB"
+    );
+    assert_eq!(
+        service::load_for(&roots, Some(ga.as_str()), NOW)
+            .unwrap()
+            .lists["la"],
+        "GA"
+    );
     assert!(!service::file_for(&roots, Some("gb")).exists());
     assert_eq!(GState::load(&st).account, "b@y");
     assert_eq!(GState::load(&st.join("gtasks").join(&ga)).account, "a@x");
     // A sync program's copy of another account's file is not the Drive account's.
-    std::fs::write(roots.todo.join(format!("gtasks@{ga}.sync-conflict-1.json")), pb.to_text()).unwrap();
-    assert!(!service::load_for(&roots, None, NOW).unwrap().lists.contains_key("la"));
-    assert!(service::load_for(&roots, Some(ga.as_str()), NOW).unwrap().lists.contains_key("lb"), "merged into its own file");
+    std::fs::write(
+        roots.todo.join(format!("gtasks@{ga}.sync-conflict-1.json")),
+        pb.to_text(),
+    )
+    .unwrap();
+    assert!(
+        !service::load_for(&roots, None, NOW)
+            .unwrap()
+            .lists
+            .contains_key("la")
+    );
+    assert!(
+        service::load_for(&roots, Some(ga.as_str()), NOW)
+            .unwrap()
+            .lists
+            .contains_key("lb"),
+        "merged into its own file"
+    );
     let _ = std::fs::remove_dir_all(base);
 }
 
@@ -1858,7 +2712,10 @@ fn moving_the_drive_account_moves_the_pairs() {
 /// account, and the next run finishes the move (agy implementation audit #3).
 #[test]
 fn a_drive_move_that_fails_stops_and_finishes_later() {
-    let base = std::env::temp_dir().join(format!("glasslet-gtasks-move-fail-{}", glasslet_shell::id::new()));
+    let base = std::env::temp_dir().join(format!(
+        "glasslet-gtasks-move-fail-{}",
+        glasslet_shell::id::new()
+    ));
     let p = glasslet_drive::Paths::under(base.clone());
     let roots = crate::service::roots(&p).unwrap();
     std::fs::create_dir_all(&roots.todo).unwrap();
@@ -1870,26 +2727,56 @@ fn a_drive_move_that_fails_stops_and_finishes_later() {
     service::write_for(&roots, Some("gb"), &pb).unwrap();
     let ga = glasslet_drive::account::id_of("a@x");
     let st = crate::service::state_dir(&p);
-    GState { account: "a@x".into(), ..GState::default() }.save(&st).unwrap();
+    GState {
+        account: "a@x".into(),
+        ..GState::default()
+    }
+    .save(&st)
+    .unwrap();
     std::fs::create_dir_all(&p.config_root).unwrap();
-    glasslet_drive::Config::update(&p, |c| c.accounts.push(glasslet_drive::account::Account { id: ga.clone(), email: "a@x".into(), keys: vec![], tasks: true })).unwrap();
+    glasslet_drive::Config::update(&p, |c| {
+        c.accounts.push(glasslet_drive::account::Account {
+            id: ga.clone(),
+            email: "a@x".into(),
+            keys: vec![],
+            tasks: true,
+        })
+    })
+    .unwrap();
     // A folder where A's pairs file must go: the last rename is refused.
     let blocker = service::file_for(&roots, Some(ga.as_str()));
     std::fs::create_dir_all(blocker.join("x")).unwrap();
     assert!(service::follow_drive(&p, "gb").is_err());
     let owner = p.state_root.join("todo/gtasks/drive-owner");
-    assert!(!owner.exists(), "the owner is not B while the move is half done");
-    assert!(!service::file_for(&roots, Some("gb")).exists(), "B's pairs are already the main file");
+    assert!(
+        !owner.exists(),
+        "the owner is not B while the move is half done"
+    );
+    assert!(
+        !service::file_for(&roots, Some("gb")).exists(),
+        "B's pairs are already the main file"
+    );
     // The next run (the folder gone) finishes it.
     std::fs::remove_dir_all(&blocker).unwrap();
     service::follow_drive(&p, "gb").unwrap();
     assert_eq!(std::fs::read_to_string(&owner).unwrap().trim(), "gb");
-    assert_eq!(service::load_for(&roots, None, NOW).unwrap().lists["lb"], "GB");
-    assert_eq!(service::load_for(&roots, Some(ga.as_str()), NOW).unwrap().lists["la"], "GA");
+    assert_eq!(
+        service::load_for(&roots, None, NOW).unwrap().lists["lb"],
+        "GB"
+    );
+    assert_eq!(
+        service::load_for(&roots, Some(ga.as_str()), NOW)
+            .unwrap()
+            .lists["la"],
+        "GA"
+    );
     assert_eq!(GState::load(&st.join("gtasks").join(&ga)).account, "a@x");
     assert!(!p.state_root.join("todo/gtasks/drive-moving").exists());
     // Once more: nothing moves back.
     service::follow_drive(&p, "gb").unwrap();
-    assert_eq!(service::load_for(&roots, None, NOW).unwrap().lists["lb"], "GB");
+    assert_eq!(
+        service::load_for(&roots, None, NOW).unwrap().lists["lb"],
+        "GB"
+    );
     let _ = std::fs::remove_dir_all(base);
 }

@@ -27,16 +27,32 @@ pub const MIN_YEAR: i32 = 1900;
 /// Last supported lunar year (only up to its 11th month, day 18).
 pub const MAX_YEAR: i32 = 2050;
 /// First supported solar date (lunar 1900-01-01).
-pub const FIRST_DATE: Date = Date { y: 1900, m: 1, d: 31 };
+pub const FIRST_DATE: Date = Date {
+    y: 1900,
+    m: 1,
+    d: 31,
+};
 /// Last supported solar date (lunar 2050-11-18).
-pub const LAST_DATE: Date = Date { y: 2050, m: 12, d: 31 };
+pub const LAST_DATE: Date = Date {
+    y: 2050,
+    m: 12,
+    d: 31,
+};
 
 fn entry(year: i32) -> Option<u32> {
-    (MIN_YEAR..=MAX_YEAR).contains(&year).then(|| TABLE[(year - FIRST_YEAR) as usize])
+    (MIN_YEAR..=MAX_YEAR)
+        .contains(&year)
+        .then(|| TABLE[(year - FIRST_YEAR) as usize])
 }
 
 fn new_year_days(year: i32, e: u32) -> i64 {
-    Date { y: year, m: 1, d: 1 }.days() + i64::from((e >> 17) & 0x3f)
+    Date {
+        y: year,
+        m: 1,
+        d: 1,
+    }
+    .days()
+        + i64::from((e >> 17) & 0x3f)
 }
 
 fn leap_of(e: u32) -> u8 {
@@ -61,7 +77,11 @@ fn index_of(e: u32, month: u8, leap: bool) -> Option<usize> {
         return None;
     }
     let i = usize::from(month) - 1;
-    Some(if lm != 0 && (month > lm || leap) { i + 1 } else { i })
+    Some(if lm != 0 && (month > lm || leap) {
+        i + 1
+    } else {
+        i
+    })
 }
 
 /// The `(month, leap)` at a calendar-order index.
@@ -91,10 +111,14 @@ pub fn month_days(year: i32, month: u8, leap: bool) -> Option<u8> {
 /// The months of a lunar year in calendar order: `(month, leap, days)`.
 pub fn months(year: i32) -> Vec<(u8, bool, u8)> {
     entry(year)
-        .map(|e| (0..month_count(e)).map(|i| {
-            let (m, l) = month_at(e, i);
-            (m, l, len_at(e, i))
-        }).collect())
+        .map(|e| {
+            (0..month_count(e))
+                .map(|i| {
+                    let (m, l) = month_at(e, i);
+                    (m, l, len_at(e, i))
+                })
+                .collect()
+        })
         .unwrap_or_default()
 }
 
@@ -120,7 +144,12 @@ pub fn to_lunar(d: Date) -> Option<LunarDate> {
         let len = i64::from(len_at(e, i));
         if k < len {
             let (month, leap) = month_at(e, i);
-            return Some(LunarDate { year, month, day: k as u8 + 1, leap });
+            return Some(LunarDate {
+                year,
+                month,
+                day: k as u8 + 1,
+                leap,
+            });
         }
         k -= len;
     }
@@ -184,7 +213,11 @@ pub(crate) fn month_from_ordinal(o: i64, with_leap: bool) -> Option<(i32, u8, bo
     let (mut lo, mut hi) = (MIN_YEAR, MAX_YEAR + 1);
     while hi - lo > 1 {
         let mid = (lo + hi) / 2;
-        if months_before(mid) <= o { lo = mid } else { hi = mid }
+        if months_before(mid) <= o {
+            lo = mid
+        } else {
+            hi = mid
+        }
     }
     let year = lo;
     let e = entry(year)?;
@@ -203,16 +236,27 @@ mod tests {
         Date::parse(s).unwrap()
     }
     fn l(year: i32, month: u8, day: u8, leap: bool) -> LunarDate {
-        LunarDate { year, month, day, leap }
+        LunarDate {
+            year,
+            month,
+            day,
+            leap,
+        }
     }
 
     #[test]
     fn seollal_and_chuseok_anchors() {
         // Published Korean dates (KASI / government calendars), not the table.
         let seollal = [
-            (2000, "2000-02-05"), (2010, "2010-02-14"), (2017, "2017-01-28"),
-            (2020, "2020-01-25"), (2023, "2023-01-22"), (2024, "2024-02-10"),
-            (2025, "2025-01-29"), (2026, "2026-02-17"), (2027, "2027-02-07"),
+            (2000, "2000-02-05"),
+            (2010, "2010-02-14"),
+            (2017, "2017-01-28"),
+            (2020, "2020-01-25"),
+            (2023, "2023-01-22"),
+            (2024, "2024-02-10"),
+            (2025, "2025-01-29"),
+            (2026, "2026-02-17"),
+            (2027, "2027-02-07"),
         ];
         for (y, s) in seollal {
             assert_eq!(to_solar(l(y, 1, 1, false)), Some(d(s)), "seollal {y}");
@@ -220,8 +264,11 @@ mod tests {
             assert_eq!(to_lunar(d(s)), Some(l(y, 1, 1, false)));
         }
         let chuseok = [
-            (2020, "2020-10-01"), (2023, "2023-09-29"), (2024, "2024-09-17"),
-            (2025, "2025-10-06"), (2026, "2026-09-25"),
+            (2020, "2020-10-01"),
+            (2023, "2023-09-29"),
+            (2024, "2024-09-17"),
+            (2025, "2025-10-06"),
+            (2026, "2026-09-25"),
         ];
         for (y, s) in chuseok {
             assert_eq!(to_solar(l(y, 8, 15, false)), Some(d(s)), "chuseok {y}");

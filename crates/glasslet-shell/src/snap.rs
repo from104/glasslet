@@ -23,7 +23,10 @@ impl Pull {
     /// The Suite's distances (logical 10 and 8) at a scale factor.
     pub fn at_scale(scale: f64) -> Self {
         let px = |v: f64| (v * scale).round().max(1.0) as i32;
-        Pull { gap: px(GAP), reach: px(REACH) }
+        Pull {
+            gap: px(GAP),
+            reach: px(REACH),
+        }
     }
 }
 
@@ -48,7 +51,9 @@ impl Targets {
     /// Drops the rectangles that hold `r` or lie inside it (its own board,
     /// its own memos): those are not beside it.
     pub fn without_nested(mut self, r: Rect) -> Self {
-        let inside = |a: Rect, b: Rect| a.0 >= b.0 && a.1 >= b.1 && right(a) <= right(b) && bottom(a) <= bottom(b);
+        let inside = |a: Rect, b: Rect| {
+            a.0 >= b.0 && a.1 >= b.1 && right(a) <= right(b) && bottom(a) <= bottom(b)
+        };
         self.others.retain(|&o| !inside(o, r) && !inside(r, o));
         self
     }
@@ -71,9 +76,27 @@ fn near(a0: i32, a1: i32, b0: i32, b1: i32, d: i32) -> bool {
 /// stop. `lead` is true for the left or
 /// top edge (the rectangle lies after it). `span` is the rectangle's extent
 /// on the other axis, to know which others it is beside.
-fn stops(t: &Targets, pull: Pull, lead: bool, horizontal: bool, span: (i32, i32)) -> Vec<(i32, bool)> {
-    let along = |r: Rect| if horizontal { (r.0, right(r)) } else { (r.1, bottom(r)) };
-    let across = |r: Rect| if horizontal { (r.1, bottom(r)) } else { (r.0, right(r)) };
+fn stops(
+    t: &Targets,
+    pull: Pull,
+    lead: bool,
+    horizontal: bool,
+    span: (i32, i32),
+) -> Vec<(i32, bool)> {
+    let along = |r: Rect| {
+        if horizontal {
+            (r.0, right(r))
+        } else {
+            (r.1, bottom(r))
+        }
+    };
+    let across = |r: Rect| {
+        if horizontal {
+            (r.1, bottom(r))
+        } else {
+            (r.0, right(r))
+        }
+    };
     let mut out = Vec::new();
     for &a in &t.areas {
         let (a0, a1) = along(a);
@@ -117,7 +140,12 @@ fn touching(span: (i32, i32), other: (i32, i32), pull: Pull) -> bool {
 /// The nearest stop to `v` within reach (flush before gap when equally
 /// near), else `v`.
 fn nearest(v: i32, stops: &[(i32, bool)], reach: i32) -> i32 {
-    stops.iter().copied().filter(|(s, _)| (s - v).abs() <= reach).min_by_key(|&(s, gap)| ((s - v).abs(), gap, s)).map_or(v, |(s, _)| s)
+    stops
+        .iter()
+        .copied()
+        .filter(|(s, _)| (s - v).abs() <= reach)
+        .min_by_key(|&(s, gap)| ((s - v).abs(), gap, s))
+        .map_or(v, |(s, _)| s)
 }
 
 /// Where a rectangle being moved to `r` goes: its left or right edge, and
@@ -125,10 +153,22 @@ fn nearest(v: i32, stops: &[(i32, bool)], reach: i32) -> i32 {
 /// changes).
 pub fn snap_move(r: Rect, t: &Targets, pull: Pull) -> (i32, i32) {
     let axis = |horizontal: bool| {
-        let (p, len) = if horizontal { (r.0, r.2 as i32) } else { (r.1, r.3 as i32) };
-        let span = if horizontal { (r.1, bottom(r)) } else { (r.0, right(r)) };
+        let (p, len) = if horizontal {
+            (r.0, r.2 as i32)
+        } else {
+            (r.1, r.3 as i32)
+        };
+        let span = if horizontal {
+            (r.1, bottom(r))
+        } else {
+            (r.0, right(r))
+        };
         let a = nearest(p, &stops(t, pull, true, horizontal, span), pull.reach);
-        let b = nearest(p + len, &stops(t, pull, false, horizontal, span), pull.reach) - len;
+        let b = nearest(
+            p + len,
+            &stops(t, pull, false, horizontal, span),
+            pull.reach,
+        ) - len;
         // The closer pull wins; neither: where it was asked.
         match (a != p, b != p) {
             (true, true) => {
@@ -154,51 +194,106 @@ pub type Limits = ((u32, u32), (u32, u32));
 /// and the size stays within `size` (least, largest).
 pub fn snap_resize(r: Rect, edge: (i32, i32), t: &Targets, pull: Pull, size: Limits) -> Rect {
     let axis = |horizontal: bool, e: i32, (least, most): (u32, u32)| -> (i32, u32) {
-        let (p, len) = if horizontal { (r.0, r.2 as i32) } else { (r.1, r.3 as i32) };
-        let span = if horizontal { (r.1, bottom(r)) } else { (r.0, right(r)) };
+        let (p, len) = if horizontal {
+            (r.0, r.2 as i32)
+        } else {
+            (r.1, r.3 as i32)
+        };
+        let span = if horizontal {
+            (r.1, bottom(r))
+        } else {
+            (r.0, right(r))
+        };
         match e {
             -1 => {
                 let end = p + len;
-                let a = nearest(p, &stops(t, pull, true, horizontal, span), pull.reach).min(end - least as i32).max(end.saturating_sub_unsigned(most));
+                let a = nearest(p, &stops(t, pull, true, horizontal, span), pull.reach)
+                    .min(end - least as i32)
+                    .max(end.saturating_sub_unsigned(most));
                 (a, (end - a) as u32)
             }
             1 => {
-                let b = nearest(p + len, &stops(t, pull, false, horizontal, span), pull.reach).max(p + least as i32).min(p.saturating_add_unsigned(most));
+                let b = nearest(
+                    p + len,
+                    &stops(t, pull, false, horizontal, span),
+                    pull.reach,
+                )
+                .max(p + least as i32)
+                .min(p.saturating_add_unsigned(most));
                 (p, (b - p) as u32)
             }
             _ => (p, len as u32),
         }
     };
-    let (x, w) = axis(true, edge.0, (size.0 .0, size.1 .0));
-    let (y, h) = axis(false, edge.1, (size.0 .1, size.1 .1));
+    let (x, w) = axis(true, edge.0, (size.0.0, size.1.0));
+    let (y, h) = axis(false, edge.1, (size.0.1, size.1.1));
     (x, y, w, h)
 }
 
 /// The rectangle `r` (x, y, w, h) with its `edge` moved by `d`, the
 /// opposite edge kept where it was at the drag's `start`: never past
 /// `bounds`, never under the least nor over the largest `size`.
-pub fn resize_rect(r: (i32, i32, u32, u32), start: (i32, i32, u32, u32), edge: (i32, i32), d: (i32, i32), bounds: Option<(i32, i32, u32, u32)>, size: Limits) -> (i32, i32, u32, u32) {
+pub fn resize_rect(
+    r: (i32, i32, u32, u32),
+    start: (i32, i32, u32, u32),
+    edge: (i32, i32),
+    d: (i32, i32),
+    bounds: Option<(i32, i32, u32, u32)>,
+    size: Limits,
+) -> (i32, i32, u32, u32) {
     // One axis: now (start, length), at the drag's start, edge, move,
     // bounds, least length.
-    let axis = |now: (i32, u32), was: (i32, u32), e: i32, d: i32, lo: i32, hi: i32, (least, most): (u32, u32)| -> (i32, u32) {
+    let axis = |now: (i32, u32),
+                was: (i32, u32),
+                e: i32,
+                d: i32,
+                lo: i32,
+                hi: i32,
+                (least, most): (u32, u32)|
+     -> (i32, u32) {
         let end = now.0 + now.1 as i32;
         match e {
             1 => {
                 let p = was.0;
-                let e2 = (end + d).min(hi.max(end)).max(p + least as i32).min(p.saturating_add_unsigned(most));
+                let e2 = (end + d)
+                    .min(hi.max(end))
+                    .max(p + least as i32)
+                    .min(p.saturating_add_unsigned(most));
                 (p, (e2 - p) as u32)
             }
             -1 => {
                 let end = was.0 + was.1 as i32;
-                let p2 = (now.0 + d).max(lo.min(now.0)).min(end - least as i32).max(end.saturating_sub_unsigned(most));
+                let p2 = (now.0 + d)
+                    .max(lo.min(now.0))
+                    .min(end - least as i32)
+                    .max(end.saturating_sub_unsigned(most));
                 (p2, (end - p2) as u32)
             }
             _ => now,
         }
     };
-    let (bx0, by0, bx1, by1) = bounds.map_or((i32::MIN / 2, i32::MIN / 2, i32::MAX / 2, i32::MAX / 2), |(x, y, w, h)| (x, y, x + w as i32, y + h as i32));
-    let (x, w) = axis((r.0, r.2), (start.0, start.2), edge.0, d.0, bx0, bx1, (size.0 .0, size.1 .0));
-    let (y, h) = axis((r.1, r.3), (start.1, start.3), edge.1, d.1, by0, by1, (size.0 .1, size.1 .1));
+    let (bx0, by0, bx1, by1) = bounds.map_or(
+        (i32::MIN / 2, i32::MIN / 2, i32::MAX / 2, i32::MAX / 2),
+        |(x, y, w, h)| (x, y, x + w as i32, y + h as i32),
+    );
+    let (x, w) = axis(
+        (r.0, r.2),
+        (start.0, start.2),
+        edge.0,
+        d.0,
+        bx0,
+        bx1,
+        (size.0.0, size.1.0),
+    );
+    let (y, h) = axis(
+        (r.1, r.3),
+        (start.1, start.3),
+        edge.1,
+        d.1,
+        by0,
+        by1,
+        (size.0.1, size.1.1),
+    );
     (x, y, w, h)
 }
 
@@ -209,7 +304,10 @@ mod tests {
     const P: Pull = Pull { gap: 10, reach: 8 };
 
     fn screen() -> Targets {
-        Targets { areas: vec![(0, 0, 1000, 800)], others: vec![] }
+        Targets {
+            areas: vec![(0, 0, 1000, 800)],
+            others: vec![],
+        }
     }
 
     #[test]
@@ -230,7 +328,10 @@ mod tests {
 
     #[test]
     fn beside_another_window() {
-        let t = Targets { areas: vec![], others: vec![(400, 100, 200, 300)] };
+        let t = Targets {
+            areas: vec![],
+            others: vec![(400, 100, 200, 300)],
+        };
         // To its left: right edge against its left edge, or a gap before.
         assert_eq!(snap_move((198, 150, 200, 100), &t, P), (200, 150));
         assert_eq!(snap_move((186, 150, 200, 100), &t, P), (190, 150));
@@ -243,7 +344,10 @@ mod tests {
 
     #[test]
     fn lines_up_when_stacked() {
-        let t = Targets { areas: vec![], others: vec![(400, 100, 200, 300)] };
+        let t = Targets {
+            areas: vec![],
+            others: vec![(400, 100, 200, 300)],
+        };
         // Just under it, a little to the right: tops meet, left sides line up.
         assert_eq!(snap_move((405, 402, 200, 100), &t, P), (400, 400));
         // Overlapping it in height only (beside, far apart): no lining up of
@@ -253,7 +357,10 @@ mod tests {
 
     #[test]
     fn nested_are_dropped() {
-        let t = Targets { areas: vec![], others: vec![(0, 0, 900, 700), (50, 50, 100, 100), (950, 0, 100, 100)] };
+        let t = Targets {
+            areas: vec![],
+            others: vec![(0, 0, 900, 700), (50, 50, 100, 100), (950, 0, 100, 100)],
+        };
         let t = t.without_nested((10, 10, 800, 600));
         assert_eq!(t.others, vec![(950, 0, 100, 100)]);
     }
@@ -262,10 +369,40 @@ mod tests {
     fn resize_pulls_only_the_moving_edge() {
         let t = screen();
         // Right edge dragged to 995: flush at 1000; left stays.
-        assert_eq!(snap_resize((100, 100, 895, 100), (1, 0), &t, P, ((50, 50), (u32::MAX, u32::MAX))), (100, 100, 900, 100));
+        assert_eq!(
+            snap_resize(
+                (100, 100, 895, 100),
+                (1, 0),
+                &t,
+                P,
+                ((50, 50), (u32::MAX, u32::MAX))
+            ),
+            (100, 100, 900, 100)
+        );
         // Left edge dragged to 12: the gap stop at 10; right edge stays at 300.
-        assert_eq!(snap_resize((12, 100, 288, 100), (-1, 0), &t, P, ((50, 50), (u32::MAX, u32::MAX))), (10, 100, 290, 100));
+        assert_eq!(
+            snap_resize(
+                (12, 100, 288, 100),
+                (-1, 0),
+                &t,
+                P,
+                ((50, 50), (u32::MAX, u32::MAX))
+            ),
+            (10, 100, 290, 100)
+        );
         // A stop past the least size is not taken.
-        assert_eq!(snap_resize((100, 100, 52, 100), (-1, 0), &Targets { areas: vec![(105, 0, 500, 500)], others: vec![] }, P, ((50, 50), (u32::MAX, u32::MAX))), (102, 100, 50, 100));
+        assert_eq!(
+            snap_resize(
+                (100, 100, 52, 100),
+                (-1, 0),
+                &Targets {
+                    areas: vec![(105, 0, 500, 500)],
+                    others: vec![]
+                },
+                P,
+                ((50, 50), (u32::MAX, u32::MAX))
+            ),
+            (102, 100, 50, 100)
+        );
     }
 }

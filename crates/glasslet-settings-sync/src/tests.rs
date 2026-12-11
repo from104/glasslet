@@ -4,11 +4,11 @@ use std::path::{Path, PathBuf};
 
 use glasslet_calc_core::format::Prefs;
 use glasslet_calc_core::{BinaryOp, Record, RecordKind};
+use glasslet_drive::Remote;
 use glasslet_drive::fake::Fake;
+use glasslet_google::hash::md5_hex;
 use serde_json::Value;
 use std::collections::BTreeMap;
-use glasslet_google::hash::md5_hex;
-use glasslet_drive::Remote;
 
 use crate::{DOCS, Report, history, sync};
 
@@ -21,7 +21,10 @@ impl Pc {
     fn new(base: &Path, n: &str) -> Pc {
         let cfg = base.join(n).join("cfg");
         std::fs::create_dir_all(cfg.join("calc")).unwrap();
-        Pc { state: base.join(n).join("state"), cfg }
+        Pc {
+            state: base.join(n).join("state"),
+            cfg,
+        }
     }
     fn prefs(&self) -> Prefs {
         let mut p = Prefs::default();
@@ -36,7 +39,10 @@ impl Pc {
         std::fs::write(self.cfg.join("calc/settings.json"), p.to_json(None)).unwrap();
     }
     fn hist(&self) -> Vec<Record> {
-        std::fs::read_to_string(self.cfg.join("calc/history.csv")).ok().and_then(|t| history::from_doc(&t)).unwrap_or_default()
+        std::fs::read_to_string(self.cfg.join("calc/history.csv"))
+            .ok()
+            .and_then(|t| history::from_doc(&t))
+            .unwrap_or_default()
     }
     fn set_hist(&self, r: &[Record]) {
         std::fs::write(self.cfg.join("calc/history.csv"), history::to_csv_ids(r)).unwrap();
@@ -50,13 +56,24 @@ impl Pc {
 }
 
 fn base(name: &str) -> PathBuf {
-    let b = std::env::temp_dir().join(format!("glasslet-settings-sync-{}-{name}", std::process::id()));
+    let b = std::env::temp_dir().join(format!(
+        "glasslet-settings-sync-{}-{name}",
+        std::process::id()
+    ));
     let _ = std::fs::remove_dir_all(&b);
     b
 }
 
 fn rec(ts: i64, left: &str, id: u64) -> Record {
-    Record { kind: RecordKind::Binary(BinaryOp::Add), left: left.into(), argument: Some("2".into()), result: "r".into(), id, memo: String::new(), timestamp: ts }
+    Record {
+        kind: RecordKind::Binary(BinaryOp::Add),
+        left: left.into(),
+        argument: Some("2".into()),
+        result: "r".into(),
+        id,
+        memo: String::new(),
+        timestamp: ts,
+    }
 }
 
 #[test]
@@ -72,7 +89,13 @@ fn a_new_pc_takes_the_settings_and_keeps_its_window() {
     });
     a.sync(&d);
     // The window place never went to Drive.
-    let on_drive: Value = serde_json::from_str(&d.texts().into_iter().find(|t| t.contains("schemaVersion")).unwrap()).unwrap();
+    let on_drive: Value = serde_json::from_str(
+        &d.texts()
+            .into_iter()
+            .find(|t| t.contains("schemaVersion"))
+            .unwrap(),
+    )
+    .unwrap();
     assert!(on_drive.pointer("/glasslet/x").is_none());
     // A new PC with its defaults and its own window place.
     n.set(|p| p.window_pos = Some((500, 600)));
@@ -110,7 +133,9 @@ fn both_pcs_keep_what_each_changed() {
     std::fs::write(&f, serde_json::to_string(&v).unwrap()).unwrap();
     a.sync(&d);
     c.sync(&d);
-    let cv: Value = serde_json::from_str(&std::fs::read_to_string(c.cfg.join("calc/settings.json")).unwrap()).unwrap();
+    let cv: Value =
+        serde_json::from_str(&std::fs::read_to_string(c.cfg.join("calc/settings.json")).unwrap())
+            .unwrap();
     assert!(cv.get("radix").is_some());
 }
 
@@ -131,7 +156,12 @@ fn histories_merge_by_entry_with_each_pcs_ids() {
     assert_eq!(c.hist().iter().find(|r| r.left == "c3").unwrap().id, 1);
     assert_eq!(a.hist().iter().find(|r| r.left == "c3").unwrap().id, 3);
     // A delete on one PC goes everywhere.
-    a.set_hist(&a.hist().into_iter().filter(|r| r.left != "a1").collect::<Vec<_>>());
+    a.set_hist(
+        &a.hist()
+            .into_iter()
+            .filter(|r| r.left != "a1")
+            .collect::<Vec<_>>(),
+    );
     a.sync(&d);
     c.sync(&d);
     assert_eq!(lefts(c.hist()), vec!["c3", "a2"]);
@@ -143,15 +173,23 @@ fn shared_settings_sync_and_unreadable_files_are_left_alone() {
     let b = base("shared");
     let d = Fake::new();
     let (a, c) = (Pc::new(&b, "a"), Pc::new(&b, "c"));
-    std::fs::write(a.cfg.join("shared.json"), r#"{"week_start":"sun","h24":true}"#).unwrap();
+    std::fs::write(
+        a.cfg.join("shared.json"),
+        r#"{"week_start":"sun","h24":true}"#,
+    )
+    .unwrap();
     a.sync(&d);
     c.sync(&d);
-    let v: Value = serde_json::from_str(&std::fs::read_to_string(c.cfg.join("shared.json")).unwrap()).unwrap();
+    let v: Value =
+        serde_json::from_str(&std::fs::read_to_string(c.cfg.join("shared.json")).unwrap()).unwrap();
     assert_eq!(v["week_start"], "sun");
     std::fs::write(c.cfg.join("shared.json"), "not json").unwrap();
     let r = c.sync(&d);
     assert_eq!(r.skipped, vec!["shared.json".to_string()]);
-    assert_eq!(std::fs::read_to_string(c.cfg.join("shared.json")).unwrap(), "not json");
+    assert_eq!(
+        std::fs::read_to_string(c.cfg.join("shared.json")).unwrap(),
+        "not json"
+    );
 }
 
 #[test]
@@ -161,11 +199,21 @@ fn memo_keeps_its_window_places() {
     let (a, c) = (Pc::new(&b, "a"), Pc::new(&b, "c"));
     std::fs::create_dir_all(a.cfg.join("memo")).unwrap();
     std::fs::create_dir_all(c.cfg.join("memo")).unwrap();
-    std::fs::write(a.cfg.join("memo/settings.json"), r#"{"lang":"en","view":"live","list":{"x":1,"tint":"ocean"},"memos":{"a.md":{"x":5}}}"#).unwrap();
-    std::fs::write(c.cfg.join("memo/settings.json"), r#"{"lang":"ko","list":{"x":900,"tint":"grey"},"memos":{"b.md":{"x":7}}}"#).unwrap();
+    std::fs::write(
+        a.cfg.join("memo/settings.json"),
+        r#"{"lang":"en","view":"live","list":{"x":1,"tint":"ocean"},"memos":{"a.md":{"x":5}}}"#,
+    )
+    .unwrap();
+    std::fs::write(
+        c.cfg.join("memo/settings.json"),
+        r#"{"lang":"ko","list":{"x":900,"tint":"grey"},"memos":{"b.md":{"x":7}}}"#,
+    )
+    .unwrap();
     a.sync(&d);
     c.sync(&d);
-    let v: Value = serde_json::from_str(&std::fs::read_to_string(c.cfg.join("memo/settings.json")).unwrap()).unwrap();
+    let v: Value =
+        serde_json::from_str(&std::fs::read_to_string(c.cfg.join("memo/settings.json")).unwrap())
+            .unwrap();
     assert_eq!(v["lang"], "en");
     assert_eq!(v["list"]["tint"], "ocean");
     assert_eq!(v["list"]["x"], 900);
@@ -182,32 +230,82 @@ fn day_and_todo_sync_their_choices_and_keep_this_pcs() {
         std::fs::create_dir_all(pc.cfg.join("todo")).unwrap();
     }
     std::fs::write(a.cfg.join("day/settings.json"), r#"{"v":1,"lang":"en","tint":"ocean","lunar":2,"minutes":30,"alpha":0.6,"onTop":true,"data_dir":"/a/day","view":"list","hidden":["c1"]}"#).unwrap();
-    std::fs::write(a.cfg.join("todo/settings.json"), r#"{"v":1,"lang":"en","new_bottom":true,"remind":"-1h","data_dir":"/a/todo"}"#).unwrap();
-    std::fs::write(c.cfg.join("day/settings.json"), r#"{"v":1,"lang":"ko","alpha":0.9,"data_dir":"/c/day","view":"month","hidden":[]}"#).unwrap();
-    std::fs::write(c.cfg.join("todo/settings.json"), r#"{"v":1,"lang":"ko","data_dir":"/c/todo"}"#).unwrap();
+    std::fs::write(
+        a.cfg.join("todo/settings.json"),
+        r#"{"v":1,"lang":"en","new_bottom":true,"remind":"-1h","data_dir":"/a/todo"}"#,
+    )
+    .unwrap();
+    std::fs::write(
+        c.cfg.join("day/settings.json"),
+        r#"{"v":1,"lang":"ko","alpha":0.9,"data_dir":"/c/day","view":"month","hidden":[]}"#,
+    )
+    .unwrap();
+    std::fs::write(
+        c.cfg.join("todo/settings.json"),
+        r#"{"v":1,"lang":"ko","data_dir":"/c/todo"}"#,
+    )
+    .unwrap();
     a.sync(&d);
     c.sync(&d);
-    let read = |f: &str| -> Value { serde_json::from_str(&std::fs::read_to_string(c.cfg.join(f)).unwrap()).unwrap() };
+    let read = |f: &str| -> Value {
+        serde_json::from_str(&std::fs::read_to_string(c.cfg.join(f)).unwrap()).unwrap()
+    };
     let day = read("day/settings.json");
-    assert_eq!((day["lang"].as_str(), day["tint"].as_str(), day["lunar"].as_i64(), day["minutes"].as_i64()), (Some("en"), Some("ocean"), Some(2), Some(30)), "the choices came");
-    assert_eq!((day["alpha"].as_f64(), day["data_dir"].as_str(), day["view"].as_str()), (Some(0.9), Some("/c/day"), Some("month")), "this PC's stay");
+    assert_eq!(
+        (
+            day["lang"].as_str(),
+            day["tint"].as_str(),
+            day["lunar"].as_i64(),
+            day["minutes"].as_i64()
+        ),
+        (Some("en"), Some("ocean"), Some(2), Some(30)),
+        "the choices came"
+    );
+    assert_eq!(
+        (
+            day["alpha"].as_f64(),
+            day["data_dir"].as_str(),
+            day["view"].as_str()
+        ),
+        (Some(0.9), Some("/c/day"), Some("month")),
+        "this PC's stay"
+    );
     assert_eq!(day["hidden"], serde_json::json!([]));
     assert!(day.get("onTop").is_none(), "a's on-top never left a");
     let todo = read("todo/settings.json");
-    assert_eq!((todo["lang"].as_str(), todo["new_bottom"].as_bool(), todo["remind"].as_str()), (Some("en"), Some(true), Some("-1h")));
+    assert_eq!(
+        (
+            todo["lang"].as_str(),
+            todo["new_bottom"].as_bool(),
+            todo["remind"].as_str()
+        ),
+        (Some("en"), Some(true), Some("-1h"))
+    );
     assert_eq!(todo["data_dir"], "/c/todo");
     // What is on Drive has none of a's own values.
     let mut r = d.clone();
     for f in r.list().unwrap() {
         let text = r.download(&f.id).unwrap();
-        assert!(!text.contains("/a/") && !text.contains("0.6") && !text.contains("onTop"), "{text}");
+        assert!(
+            !text.contains("/a/") && !text.contains("0.6") && !text.contains("onTop"),
+            "{text}"
+        );
     }
     // c changes a choice; a takes it, keeps its glass.
-    std::fs::write(c.cfg.join("todo/settings.json"), r#"{"v":1,"lang":"ko","new_bottom":true,"remind":"-1h","data_dir":"/c/todo"}"#).unwrap();
+    std::fs::write(
+        c.cfg.join("todo/settings.json"),
+        r#"{"v":1,"lang":"ko","new_bottom":true,"remind":"-1h","data_dir":"/c/todo"}"#,
+    )
+    .unwrap();
     c.sync(&d);
     a.sync(&d);
-    let todo: Value = serde_json::from_str(&std::fs::read_to_string(a.cfg.join("todo/settings.json")).unwrap()).unwrap();
-    assert_eq!((todo["lang"].as_str(), todo["data_dir"].as_str()), (Some("ko"), Some("/a/todo")));
+    let todo: Value =
+        serde_json::from_str(&std::fs::read_to_string(a.cfg.join("todo/settings.json")).unwrap())
+            .unwrap();
+    assert_eq!(
+        (todo["lang"].as_str(), todo["data_dir"].as_str()),
+        (Some("ko"), Some("/a/todo"))
+    );
 }
 
 #[test]
@@ -249,14 +347,23 @@ fn two_uploads_at_once_lose_no_key() {
     a.sync(&d);
     {
         let mut r = d.clone();
-        let (id, old) = d.0.borrow().files.iter().find(|(_, (f, _))| f.name == "cfg/calc/settings.json").map(|(k, (_, t))| (k.clone(), t.clone())).unwrap();
+        let (id, old) =
+            d.0.borrow()
+                .files
+                .iter()
+                .find(|(_, (f, _))| f.name == "cfg/calc/settings.json")
+                .map(|(k, (_, t))| (k.clone(), t.clone()))
+                .unwrap();
         let _ = old;
         let mut p = Prefs::default();
         p.merge_json(&before_c).unwrap();
         p.show_tips = false;
         let proj = crate::project(&DOCS[1], &p.to_json(None)).unwrap();
         let first = crate::project(&DOCS[1], &before_c).unwrap();
-        let h = BTreeMap::from([("h".to_string(), Some(md5_hex(first.as_bytes())[..8].to_string()))]);
+        let h = BTreeMap::from([(
+            "h".to_string(),
+            Some(md5_hex(first.as_bytes())[..8].to_string()),
+        )]);
         r.update(&id, None, &h, Some(&proj)).unwrap();
     }
     a.sync(&d);

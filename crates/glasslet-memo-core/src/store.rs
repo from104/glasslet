@@ -101,7 +101,11 @@ pub fn parent_of(path: &str) -> &str {
 }
 
 pub fn join(folder: &str, name: &str) -> String {
-    if folder.is_empty() { name.to_string() } else { format!("{folder}/{name}") }
+    if folder.is_empty() {
+        name.to_string()
+    } else {
+        format!("{folder}/{name}")
+    }
 }
 
 fn is_md(name: &str) -> bool {
@@ -111,7 +115,11 @@ fn is_md(name: &str) -> bool {
 
 /// A file name without its `.md` (any case); the name itself otherwise.
 fn stem_of(name: &str) -> &str {
-    if is_md(name) { &name[..name.len() - 3] } else { name }
+    if is_md(name) {
+        &name[..name.len() - 3]
+    } else {
+        name
+    }
 }
 
 /// Rename, trying again for a moment on Windows, where a sync client or
@@ -132,11 +140,17 @@ fn rename(from: &Path, to: &Path) -> io::Result<()> {
 /// A relative path the store may touch: no `..`, no root or drive, no
 /// backslash (Windows would take it as a separator).
 pub fn is_safe(rel: &str) -> bool {
-    !rel.contains('\\') && !rel.contains(':') && !rel.starts_with('/') && rel.split('/').all(|p| p != ".." && p != ".")
+    !rel.contains('\\')
+        && !rel.contains(':')
+        && !rel.starts_with('/')
+        && rel.split('/').all(|p| p != ".." && p != ".")
 }
 
 fn unsafe_path(rel: &str) -> io::Error {
-    io::Error::new(io::ErrorKind::InvalidInput, format!("path outside the data folder: {rel}"))
+    io::Error::new(
+        io::ErrorKind::InvalidInput,
+        format!("path outside the data folder: {rel}"),
+    )
 }
 
 fn skip_dir(name: &str) -> bool {
@@ -149,7 +163,10 @@ fn file_stamp(p: &Path) -> (u64, u64) {
 }
 
 fn stamp(meta: &std::fs::Metadata) -> u64 {
-    meta.modified().ok().and_then(|t| t.duration_since(UNIX_EPOCH).ok()).map_or(0, |d| d.as_millis() as u64)
+    meta.modified()
+        .ok()
+        .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+        .map_or(0, |d| d.as_millis() as u64)
 }
 
 /// What a scan sees: every memo file (path, time, size) and every board.
@@ -169,8 +186,16 @@ pub fn list(root: &Path) -> Listing {
     Listing { files, boards }
 }
 
-fn walk(dir: &Path, rel: &str, depth: usize, files: &mut Vec<(String, u64, u64)>, boards: &mut Vec<String>) {
-    let Ok(rd) = std::fs::read_dir(dir) else { return };
+fn walk(
+    dir: &Path,
+    rel: &str,
+    depth: usize,
+    files: &mut Vec<(String, u64, u64)>,
+    boards: &mut Vec<String>,
+) {
+    let Ok(rd) = std::fs::read_dir(dir) else {
+        return;
+    };
     for e in rd.flatten() {
         let name = e.file_name().to_string_lossy().into_owned();
         let Ok(ft) = e.file_type() else { continue };
@@ -195,7 +220,14 @@ impl Store {
     pub fn open(root: impl Into<PathBuf>) -> io::Result<Self> {
         let root = root.into();
         std::fs::create_dir_all(&root)?;
-        let mut s = Store { root, memos: Vec::new(), boards: vec![String::new()], layouts: HashMap::new(), layout_stamps: HashMap::new(), touched: std::time::Instant::now() };
+        let mut s = Store {
+            root,
+            memos: Vec::new(),
+            boards: vec![String::new()],
+            layouts: HashMap::new(),
+            layout_stamps: HashMap::new(),
+            touched: std::time::Instant::now(),
+        };
         s.scan();
         Ok(s)
     }
@@ -251,7 +283,14 @@ impl Store {
             Err(e) => (String::from_utf8_lossy(e.as_bytes()).into_owned(), true),
         };
         let name = path.rsplit('/').next().unwrap_or(path);
-        Some(Memo { path: path.into(), text, modified: stamp(&meta), len: meta.len(), conflict: names::is_conflict_copy(name), lossy })
+        Some(Memo {
+            path: path.into(),
+            text,
+            modified: stamp(&meta),
+            len: meta.len(),
+            conflict: names::is_conflict_copy(name),
+            lossy,
+        })
     }
 
     /// Look at the folder again; only files whose time or size changed are
@@ -277,7 +316,12 @@ impl Store {
     pub fn apply(&mut self, listing: Listing) -> Vec<Change> {
         let Listing { files, boards } = listing;
         self.boards = boards;
-        let known: HashMap<String, usize> = self.memos.iter().enumerate().map(|(i, m)| (m.path.clone(), i)).collect();
+        let known: HashMap<String, usize> = self
+            .memos
+            .iter()
+            .enumerate()
+            .map(|(i, m)| (m.path.clone(), i))
+            .collect();
         let mut seen = vec![false; self.memos.len()];
         let mut changes = Vec::new();
         let mut added = Vec::new();
@@ -303,10 +347,18 @@ impl Store {
                 }
             }
         }
-        let gone: Vec<Memo> = self.memos.iter().zip(&seen).filter(|(_, s)| !**s).map(|(m, _)| m.clone()).collect();
+        let gone: Vec<Memo> = self
+            .memos
+            .iter()
+            .zip(&seen)
+            .filter(|(_, s)| !**s)
+            .map(|(m, _)| m.clone())
+            .collect();
         let mut moved = Vec::new();
         for old in gone {
-            let twin = added.iter().position(|&k| next[k].len == old.len && next[k].text == old.text);
+            let twin = added
+                .iter()
+                .position(|&k| next[k].len == old.len && next[k].text == old.text);
             match twin {
                 Some(t) => {
                     let k = added.remove(t);
@@ -319,7 +371,11 @@ impl Store {
         for k in added {
             changes.push(Change::Added(next[k].path.clone()));
         }
-        next.sort_by(|a, b| b.modified.cmp(&a.modified).then_with(|| a.path.cmp(&b.path)));
+        next.sort_by(|a, b| {
+            b.modified
+                .cmp(&a.modified)
+                .then_with(|| a.path.cmp(&b.path))
+        });
         self.memos = next;
         for (from, to) in moved {
             let _ = self.move_card(&from, &to);
@@ -330,7 +386,10 @@ impl Store {
     /// A card follows its memo from one path to another.
     fn move_card(&mut self, from: &str, to: &str) -> io::Result<()> {
         let (ff, tf) = (parent_of(from).to_string(), parent_of(to).to_string());
-        let (fname, tname) = (from.rsplit('/').next().unwrap_or(from).to_string(), to.rsplit('/').next().unwrap_or(to).to_string());
+        let (fname, tname) = (
+            from.rsplit('/').next().unwrap_or(from).to_string(),
+            to.rsplit('/').next().unwrap_or(to).to_string(),
+        );
         if let Some(card) = self.board_mut(&ff).cards.remove(&fname) {
             if ff != tf {
                 self.save_board(&ff)?;
@@ -343,7 +402,10 @@ impl Store {
 
     fn taken(&self, folder: &str, name: &str) -> bool {
         let lower = name.to_lowercase();
-        self.memos.iter().any(|m| m.board() == folder && m.name().to_lowercase() == lower) || self.abs(&join(folder, name)).exists()
+        self.memos
+            .iter()
+            .any(|m| m.board() == folder && m.name().to_lowercase() == lower)
+            || self.abs(&join(folder, name)).exists()
     }
 
     /// A free file name in `folder` for a memo with this text.
@@ -354,7 +416,13 @@ impl Store {
 
     /// Make a memo in `folder`, its file named by a new id (memos have no
     /// names; see [`Store::save_as`]). Its card takes `card` (place, tint).
-    pub fn create(&mut self, folder: &str, text: &str, _fallback: &str, card: Option<Card>) -> io::Result<String> {
+    pub fn create(
+        &mut self,
+        folder: &str,
+        text: &str,
+        _fallback: &str,
+        card: Option<Card>,
+    ) -> io::Result<String> {
         let mut salt = self.memos.len() as u64;
         let name = loop {
             let n = format!("{}.md", names::new_id(glasslet_shell::time::now_ms(), salt));
@@ -383,19 +451,32 @@ impl Store {
         crate::write_atomic(&abs, text)?;
         let meta = std::fs::metadata(&abs)?;
         let name = path.rsplit('/').next().unwrap_or(path);
-        let m = Memo { path: path.into(), text: text.into(), modified: stamp(&meta), len: meta.len(), conflict: names::is_conflict_copy(name), lossy: false };
+        let m = Memo {
+            path: path.into(),
+            text: text.into(),
+            modified: stamp(&meta),
+            len: meta.len(),
+            conflict: names::is_conflict_copy(name),
+            lossy: false,
+        };
         match self.index(path) {
             Some(i) => self.memos[i] = m,
             None => self.memos.push(m),
         }
-        self.memos.sort_by(|a, b| b.modified.cmp(&a.modified).then_with(|| a.path.cmp(&b.path)));
+        self.memos.sort_by(|a, b| {
+            b.modified
+                .cmp(&a.modified)
+                .then_with(|| a.path.cmp(&b.path))
+        });
         Ok(())
     }
 
     /// The file changed on disk (or went) since the store last read or
     /// wrote it: someone else's change that a save would overwrite.
     pub fn changed_on_disk(&self, path: &str) -> bool {
-        let Some(m) = self.get(path) else { return false };
+        let Some(m) = self.get(path) else {
+            return false;
+        };
         match std::fs::metadata(self.abs(path)) {
             Ok(meta) => stamp(&meta) != m.modified || meta.len() != m.len,
             Err(_) => true,
@@ -446,8 +527,16 @@ impl Store {
 
     /// "Save as": a copy of the memo as `<name>.md` in `dir` (a free name
     /// there; Windows-safe). The memo itself keeps its id file.
-    pub fn save_as(&self, path: &str, dir: &Path, name: &str, fallback: &str) -> io::Result<PathBuf> {
-        let m = self.get(path).ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "no such memo"))?;
+    pub fn save_as(
+        &self,
+        path: &str,
+        dir: &Path,
+        name: &str,
+        fallback: &str,
+    ) -> io::Result<PathBuf> {
+        let m = self
+            .get(path)
+            .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "no such memo"))?;
         let stem = names::stem_from_title(name, fallback);
         let file = names::unique_name(&stem, ".md", |n| dir.join(n).exists());
         let to = dir.join(file);
@@ -458,7 +547,9 @@ impl Store {
     /// Rename a memo after its title, if the title no longer matches the
     /// name (a ` (2)` the app added does not count). Its card follows.
     pub fn rename_for_title(&mut self, path: &str, fallback: &str) -> io::Result<Option<String>> {
-        let Some(m) = self.get(path) else { return Ok(None) };
+        let Some(m) = self.get(path) else {
+            return Ok(None);
+        };
         if m.conflict {
             return Ok(None);
         }
@@ -469,7 +560,9 @@ impl Store {
         if names::base_stem(stem) == want {
             return Ok(None);
         }
-        let new_name = names::unique_name(&want, ".md", |n| n.to_lowercase() != name.to_lowercase() && self.taken(&folder, n));
+        let new_name = names::unique_name(&want, ".md", |n| {
+            n.to_lowercase() != name.to_lowercase() && self.taken(&folder, n)
+        });
         if new_name == name {
             return Ok(None);
         }
@@ -542,7 +635,9 @@ impl Store {
             if p == folder {
                 Some(to.clone())
             } else {
-                p.strip_prefix(folder).filter(|r| r.starts_with('/')).map(|r| format!("{to}{r}"))
+                p.strip_prefix(folder)
+                    .filter(|r| r.starts_with('/'))
+                    .map(|r| format!("{to}{r}"))
             }
         };
         for m in &mut self.memos {
@@ -556,7 +651,12 @@ impl Store {
             }
         }
         // Layouts follow without a read (the files moved with the folder).
-        let keys: Vec<String> = self.layouts.keys().filter(|k| moved(k).is_some()).cloned().collect();
+        let keys: Vec<String> = self
+            .layouts
+            .keys()
+            .filter(|k| moved(k).is_some())
+            .cloned()
+            .collect();
         for k in keys {
             let n = moved(&k).unwrap_or_default();
             if let Some(l) = self.layouts.remove(&k) {
@@ -577,7 +677,11 @@ impl Store {
         let folder = parent_of(path).to_string();
         let name = path.rsplit('/').next().unwrap_or(path).to_string();
         let troot = self.trash_root();
-        let tfolder = if folder.is_empty() { troot.clone() } else { troot.join(&folder) };
+        let tfolder = if folder.is_empty() {
+            troot.clone()
+        } else {
+            troot.join(&folder)
+        };
         std::fs::create_dir_all(&tfolder)?;
         let stem = stem_of(&name);
         let tname = names::unique_name(stem, ".md", |n| tfolder.join(n).exists());
@@ -590,14 +694,21 @@ impl Store {
             self.save_board(&folder)?;
         }
         self.memos.retain(|m| m.path != path);
-        Ok(Trashed { path: path.into(), trash_path: join(&folder, &tname), card })
+        Ok(Trashed {
+            path: path.into(),
+            trash_path: join(&folder, &tname),
+            card,
+        })
     }
 
     /// How many memos a board holds, its sub-boards' included, and how many
     /// sub-boards it has.
     pub fn board_size(&self, folder: &str) -> (usize, usize) {
         let inside = |p: &str| p.strip_prefix(folder).is_some_and(|r| r.starts_with('/'));
-        (self.memos.iter().filter(|m| inside(&m.path)).count(), self.boards.iter().filter(|b| inside(b)).count())
+        (
+            self.memos.iter().filter(|m| inside(&m.path)).count(),
+            self.boards.iter().filter(|b| inside(b)).count(),
+        )
     }
 
     /// Delete a board: every memo in it (sub-boards too) goes to the trash,
@@ -609,7 +720,8 @@ impl Store {
         if folder.is_empty() || !is_safe(folder) || !self.boards.iter().any(|b| b == folder) {
             return Err(unsafe_path(folder));
         }
-        let inside = |p: &str| p == folder || p.strip_prefix(folder).is_some_and(|r| r.starts_with('/'));
+        let inside =
+            |p: &str| p == folder || p.strip_prefix(folder).is_some_and(|r| r.starts_with('/'));
         // Deepest first, so a folder is empty before its parent goes.
         let mut boards: Vec<String> = self.boards.iter().filter(|b| inside(b)).cloned().collect();
         boards.sort_by_key(|b| std::cmp::Reverse(b.matches('/').count()));
@@ -620,7 +732,12 @@ impl Store {
                 layouts.push((b.clone(), t));
             }
         }
-        let paths: Vec<String> = self.memos.iter().filter(|m| inside(m.board())).map(|m| m.path.clone()).collect();
+        let paths: Vec<String> = self
+            .memos
+            .iter()
+            .filter(|m| inside(m.board()))
+            .map(|m| m.path.clone())
+            .collect();
         let mut memos = Vec::new();
         for p in &paths {
             match self.trash(p) {
@@ -650,7 +767,13 @@ impl Store {
         }
         self.touched = std::time::Instant::now();
         self.scan();
-        Ok(TrashedBoard { folder: folder.into(), boards, layouts, memos, kept })
+        Ok(TrashedBoard {
+            folder: folder.into(),
+            boards,
+            layouts,
+            memos,
+            kept,
+        })
     }
 
     /// Undo a [`Store::trash_board`]: its folders, layouts and memos back.
@@ -703,8 +826,14 @@ impl Store {
             .map(|(p, modified, _)| {
                 let mut abs = troot.clone();
                 p.split('/').for_each(|s| abs.push(s));
-                let text = std::fs::read(&abs).map(|b| String::from_utf8_lossy(&b).into_owned()).unwrap_or_default();
-                TrashItem { path: p, text, modified }
+                let text = std::fs::read(&abs)
+                    .map(|b| String::from_utf8_lossy(&b).into_owned())
+                    .unwrap_or_default();
+                TrashItem {
+                    path: p,
+                    text,
+                    modified,
+                }
             })
             .collect();
         out.sort_by_key(|t| std::cmp::Reverse(t.modified));
@@ -722,7 +851,8 @@ impl Store {
         let folder = parent_of(trash_path).to_string();
         let name = trash_path.rsplit('/').next().unwrap_or(trash_path);
         let stem = stem_of(name);
-        let new_name = names::unique_name(names::base_stem(stem), ".md", |n| self.taken(&folder, n));
+        let new_name =
+            names::unique_name(names::base_stem(stem), ".md", |n| self.taken(&folder, n));
         let to = join(&folder, &new_name);
         let abs = self.abs(&to);
         if let Some(d) = abs.parent() {
@@ -749,21 +879,33 @@ impl Store {
     pub fn board_mut(&mut self, folder: &str) -> &mut Board {
         // Changed on disk since (a sync, the CLI): read it again first, so
         // a change here lands on top of theirs instead of undoing it.
-        if self.layout_stamps.get(folder).is_some_and(|st| *st != file_stamp(&self.board_file(folder))) {
+        if self
+            .layout_stamps
+            .get(folder)
+            .is_some_and(|st| *st != file_stamp(&self.board_file(folder)))
+        {
             self.layouts.remove(folder);
         }
         if !self.layouts.contains_key(folder) {
             let file = self.board_file(folder);
-            let b = std::fs::read_to_string(&file).map(|t| Board::parse(&t)).unwrap_or_default();
+            let b = std::fs::read_to_string(&file)
+                .map(|t| Board::parse(&t))
+                .unwrap_or_default();
             self.layouts.insert(folder.to_string(), b);
-            self.layout_stamps.insert(folder.to_string(), file_stamp(&file));
+            self.layout_stamps
+                .insert(folder.to_string(), file_stamp(&file));
         }
         self.layouts.get_mut(folder).expect("just inserted")
     }
 
     /// Give every memo of `folder` a card; save if that changed anything.
     pub fn sync_board(&mut self, folder: &str, tint: &str) -> io::Result<()> {
-        let names: Vec<String> = self.memos.iter().filter(|m| m.board() == folder).map(|m| m.name().to_string()).collect();
+        let names: Vec<String> = self
+            .memos
+            .iter()
+            .filter(|m| m.board() == folder)
+            .map(|m| m.name().to_string())
+            .collect();
         let refs: Vec<&str> = names.iter().map(String::as_str).collect();
         if self.board_mut(folder).sync(&refs, tint) {
             self.save_board(folder)?;
@@ -802,7 +944,8 @@ impl Store {
         };
         let file = self.board_file(folder);
         crate::write_atomic(&file, &text)?;
-        self.layout_stamps.insert(folder.to_string(), file_stamp(&file));
+        self.layout_stamps
+            .insert(folder.to_string(), file_stamp(&file));
         Ok(())
     }
 
@@ -839,9 +982,19 @@ mod tests {
         ONCE.call_once(|| {
             // SAFETY: set once before any test takes a write lock; the locks
             // stay out of the real state folder.
-            unsafe { std::env::set_var("GLASSLET_STATE_DIR", std::env::temp_dir().join(format!("glasslet-memo-test-state-{}", std::process::id()))) };
+            unsafe {
+                std::env::set_var(
+                    "GLASSLET_STATE_DIR",
+                    std::env::temp_dir()
+                        .join(format!("glasslet-memo-test-state-{}", std::process::id())),
+                )
+            };
         });
-        let d = std::env::temp_dir().join(format!("glasslet-memo-test-{}-{:?}", std::process::id(), std::thread::current().id()));
+        let d = std::env::temp_dir().join(format!(
+            "glasslet-memo-test-{}-{:?}",
+            std::process::id(),
+            std::thread::current().id()
+        ));
         let _ = std::fs::remove_dir_all(&d);
         d
     }
@@ -855,7 +1008,10 @@ mod tests {
         // Named by an id, not by its title.
         assert!(p.ends_with(".md") && !p.contains("제목"));
         assert_eq!(std::fs::read(d.join(&p)).unwrap(), text.as_bytes());
-        assert!(s.scan().is_empty(), "our own write is not an outside change");
+        assert!(
+            s.scan().is_empty(),
+            "our own write is not an outside change"
+        );
         let _ = std::fs::remove_dir_all(&d);
     }
 
@@ -873,7 +1029,10 @@ mod tests {
         assert_eq!(to, "회사 일");
         assert!(d.join("회사 일/회의.md").exists() && !d.join("업무").exists());
         assert!(s.get("회사 일/회의.md").is_some() && s.get("회사 일/견적/a.md").is_some());
-        assert!(s.boards.contains(&"회사 일/견적".to_string()) && !s.boards.contains(&"업무".to_string()));
+        assert!(
+            s.boards.contains(&"회사 일/견적".to_string())
+                && !s.boards.contains(&"업무".to_string())
+        );
         assert_eq!(s.board_mut("회사 일").bg, "ocean");
         assert_eq!(s.card("회사 일/회의.md").map(|c| c.x), Some(77.0));
         assert!(s.scan().is_empty(), "nothing looks changed outside");
@@ -922,10 +1081,20 @@ mod tests {
     fn outside_rename_moves_the_card() {
         let d = temp();
         let mut s = Store::open(&d).unwrap();
-        let p = s.create("", "장보기 목록", "Untitled", Some(Card::new(7.0, 8.0, "azalea"))).unwrap();
+        let p = s
+            .create(
+                "",
+                "장보기 목록",
+                "Untitled",
+                Some(Card::new(7.0, 8.0, "azalea")),
+            )
+            .unwrap();
         std::fs::create_dir_all(d.join("집")).unwrap();
         std::fs::rename(d.join(&p), d.join("집/살 것.md")).unwrap();
-        assert_eq!(s.scan(), vec![Change::Renamed(p.clone(), "집/살 것.md".into())]);
+        assert_eq!(
+            s.scan(),
+            vec![Change::Renamed(p.clone(), "집/살 것.md".into())]
+        );
         let c = s.card("집/살 것.md").unwrap();
         assert_eq!((c.x, c.tint.as_str()), (7.0, "azalea"));
         assert!(s.card(&p).is_none());
@@ -936,9 +1105,14 @@ mod tests {
     fn board_json_changed_outside_is_read_again() {
         let d = temp();
         let mut s = Store::open(&d).unwrap();
-        let p = s.create("", "a", "Untitled", Some(Card::new(1.0, 1.0, "ocean"))).unwrap();
+        let p = s
+            .create("", "a", "Untitled", Some(Card::new(1.0, 1.0, "ocean")))
+            .unwrap();
         assert!(!s.reload_changed_boards());
-        let text = std::fs::read_to_string(d.join(".glasslet/board.json")).unwrap().replace("ocean", "forest") + " ";
+        let text = std::fs::read_to_string(d.join(".glasslet/board.json"))
+            .unwrap()
+            .replace("ocean", "forest")
+            + " ";
         std::fs::write(d.join(".glasslet/board.json"), text).unwrap();
         assert!(s.reload_changed_boards());
         assert_eq!(s.card(&p).unwrap().tint, "forest");
@@ -947,7 +1121,14 @@ mod tests {
 
     #[test]
     fn paths_stay_inside_and_odd_names_do_not_panic() {
-        assert!(is_safe("업무/회의.md") && !is_safe("../x.md") && !is_safe("a/../../x") && !is_safe("/etc/x") && !is_safe("C:x") && !is_safe("a\\b"));
+        assert!(
+            is_safe("업무/회의.md")
+                && !is_safe("../x.md")
+                && !is_safe("a/../../x")
+                && !is_safe("/etc/x")
+                && !is_safe("C:x")
+                && !is_safe("a\\b")
+        );
         let d = temp();
         std::fs::create_dir_all(&d).unwrap();
         std::fs::write(d.join("a가"), "x").unwrap();
@@ -982,7 +1163,9 @@ mod tests {
     fn rename_follows_title_and_card() {
         let d = temp();
         let mut s = Store::open(&d).unwrap();
-        let p = s.create("", "장보기", "Untitled", Some(Card::new(5.0, 6.0, "ocean"))).unwrap();
+        let p = s
+            .create("", "장보기", "Untitled", Some(Card::new(5.0, 6.0, "ocean")))
+            .unwrap();
         s.write(&p, "# 마트 목록\n우유").unwrap();
         let q = s.rename_for_title(&p, "Untitled").unwrap().unwrap();
         assert_eq!(q, "마트 목록.md");
@@ -993,7 +1176,10 @@ mod tests {
         let copy = s.save_as(&q, &out, "마트: 목록", "memo").unwrap();
         assert_eq!(copy, out.join("마트 목록.md"));
         assert_eq!(std::fs::read_to_string(&copy).unwrap(), "# 마트 목록\n우유");
-        assert_eq!(s.save_as(&q, &out, "마트: 목록", "memo").unwrap(), out.join("마트 목록 (2).md"));
+        assert_eq!(
+            s.save_as(&q, &out, "마트: 목록", "memo").unwrap(),
+            out.join("마트 목록 (2).md")
+        );
         let _ = std::fs::remove_dir_all(&d);
     }
 
@@ -1001,7 +1187,14 @@ mod tests {
     fn trash_and_undo() {
         let d = temp();
         let mut s = Store::open(&d).unwrap();
-        let p = s.create("", "버릴 것", "Untitled", Some(Card::new(1.0, 2.0, "azalea"))).unwrap();
+        let p = s
+            .create(
+                "",
+                "버릴 것",
+                "Untitled",
+                Some(Card::new(1.0, 2.0, "azalea")),
+            )
+            .unwrap();
         let t = s.trash(&p).unwrap();
         assert!(s.get(&p).is_none() && !d.join(&p).exists());
         assert_eq!(s.trash_list().len(), 1);
@@ -1022,7 +1215,9 @@ mod tests {
         let b = s.new_board("", "업무", "Board").unwrap();
         let sub = s.new_board(&b, "회의", "Board").unwrap();
         let empty = s.new_board(&b, "빈 판", "Board").unwrap();
-        let p = s.create(&b, "할 일", "Untitled", Some(Card::new(3.0, 4.0, "azalea"))).unwrap();
+        let p = s
+            .create(&b, "할 일", "Untitled", Some(Card::new(3.0, 4.0, "azalea")))
+            .unwrap();
         let q = s.create(&sub, "안건", "Untitled", None).unwrap();
         let outside = s.create("", "밖", "Untitled", None).unwrap();
         s.board_mut(&b).bg = "ocean".into();
@@ -1057,7 +1252,9 @@ mod tests {
         let d = temp();
         let mut s = Store::open(&d).unwrap();
         let b = s.new_board("", "업무", "Board").unwrap();
-        let p = s.create("", "회의", "Untitled", Some(Card::new(0.0, 0.0, "ocean"))).unwrap();
+        let p = s
+            .create("", "회의", "Untitled", Some(Card::new(0.0, 0.0, "ocean")))
+            .unwrap();
         let q = s.move_to(&p, &b).unwrap();
         assert_eq!(q, format!("업무/{p}"));
         assert!(s.card(&q).is_some() && s.card(&p).is_none());

@@ -27,7 +27,10 @@ pub enum Event {
 /// Slint (only right press and release can be kept). One hook per window, a
 /// new one replaces the old. The system's modifier state (sticky keys)
 /// reaches Slint on both backends without the app doing anything.
-pub fn on_event(window: &slint::Window, mut hook: impl FnMut(&slint::Window, &Event) -> bool + 'static) {
+pub fn on_event(
+    window: &slint::Window,
+    mut hook: impl FnMut(&slint::Window, &Event) -> bool + 'static,
+) {
     #[cfg(all(target_os = "linux", feature = "qt"))]
     if qt::is_qt(window) {
         qt::on_event(window, move |w, e| {
@@ -58,11 +61,23 @@ pub fn on_event(window: &slint::Window, mut hook: impl FnMut(&slint::Window, &Ev
                 at = (position.x as f32 / k, position.y as f32 / k);
                 Event::Pointer(at.0, at.1)
             }
-            WindowEvent::MouseInput { state: ElementState::Pressed, button: MouseButton::Right, .. } => Event::RightPress(at.0, at.1),
-            WindowEvent::MouseInput { state: ElementState::Released, button: MouseButton::Right, .. } => Event::RightRelease,
+            WindowEvent::MouseInput {
+                state: ElementState::Pressed,
+                button: MouseButton::Right,
+                ..
+            } => Event::RightPress(at.0, at.1),
+            WindowEvent::MouseInput {
+                state: ElementState::Released,
+                button: MouseButton::Right,
+                ..
+            } => Event::RightRelease,
             _ => return EventResult::Propagate,
         };
-        if hook(w, &e) { EventResult::PreventDefault } else { EventResult::Propagate }
+        if hook(w, &e) {
+            EventResult::PreventDefault
+        } else {
+            EventResult::Propagate
+        }
     });
 }
 
@@ -72,7 +87,9 @@ pub fn x11_id(window: &slint::Window) -> Option<u32> {
     if qt::is_qt(window) {
         return qt::native_id(window).and_then(|id| u32::try_from(id).ok());
     }
-    window.with_winit_window(crate::window::x11_window_id).flatten()
+    window
+        .with_winit_window(crate::window::x11_window_id)
+        .flatten()
 }
 
 /// The native window: the X11 id or, on Windows, the HWND.
@@ -81,9 +98,15 @@ pub(crate) fn raw(window: &slint::Window) -> Option<raw_window_handle::RawWindow
     #[cfg(all(target_os = "linux", feature = "qt"))]
     if qt::is_qt(window) {
         let id = qt::native_id(window)?;
-        return Some(raw_window_handle::RawWindowHandle::Xcb(raw_window_handle::XcbWindowHandle::new(std::num::NonZeroU32::new(u32::try_from(id).ok()?)?)));
+        return Some(raw_window_handle::RawWindowHandle::Xcb(
+            raw_window_handle::XcbWindowHandle::new(std::num::NonZeroU32::new(
+                u32::try_from(id).ok()?,
+            )?),
+        ));
     }
-    window.with_winit_window(|w| w.window_handle().ok().map(|h| h.as_raw())).flatten()
+    window
+        .with_winit_window(|w| w.window_handle().ok().map(|h| h.as_raw()))
+        .flatten()
 }
 
 /// The window's top left on the screen in physical pixels, where the
@@ -97,7 +120,9 @@ pub fn outer_position(window: &slint::Window) -> Option<(i32, i32)> {
             (p.x, p.y)
         });
     }
-    window.with_winit_window(|w| w.outer_position().ok().map(|p| (p.x, p.y))).flatten()
+    window
+        .with_winit_window(|w| w.outer_position().ok().map(|p| (p.x, p.y)))
+        .flatten()
 }
 
 /// Physical pixels per logical pixel. On Qt, Slint's own `scale_factor()`
@@ -115,7 +140,10 @@ pub fn outer_size(window: &slint::Window) -> (u32, u32) {
     #[cfg(all(target_os = "linux", feature = "qt"))]
     if qt::is_qt(window) {
         let (s, k) = (window.size(), scale_factor(window));
-        return ((f64::from(s.width) * k).round() as u32, (f64::from(s.height) * k).round() as u32);
+        return (
+            (f64::from(s.width) * k).round() as u32,
+            (f64::from(s.height) * k).round() as u32,
+        );
     }
     window.with_winit_window(|w| w.outer_size()).map_or_else(
         || {
@@ -145,7 +173,10 @@ pub fn set_outer_position(window: &slint::Window, x: i32, y: i32) {
         return;
     }
     // Before the window exists, Slint keeps the place for its creation.
-    if window.with_winit_window(|w| w.set_outer_position(PhysicalPosition::new(x, y))).is_none() {
+    if window
+        .with_winit_window(|w| w.set_outer_position(PhysicalPosition::new(x, y)))
+        .is_none()
+    {
         window.set_position(slint::PhysicalPosition::new(x, y));
     }
 }
@@ -156,7 +187,9 @@ pub fn start_system_move(window: &slint::Window) -> bool {
     if qt::is_qt(window) {
         return qt::start_system_move(window);
     }
-    window.with_winit_window(|w| w.drag_window().is_ok()).unwrap_or(false)
+    window
+        .with_winit_window(|w| w.drag_window().is_ok())
+        .unwrap_or(false)
 }
 
 /// Always on top of other windows, or not.
@@ -167,7 +200,13 @@ pub fn set_on_top(window: &slint::Window, on: bool) {
         return;
     }
     use slint::winit_030::winit::window::WindowLevel;
-    window.with_winit_window(|w| w.set_window_level(if on { WindowLevel::AlwaysOnTop } else { WindowLevel::Normal }));
+    window.with_winit_window(|w| {
+        w.set_window_level(if on {
+            WindowLevel::AlwaysOnTop
+        } else {
+            WindowLevel::Normal
+        })
+    });
 }
 
 /// Raise the window and give it the keyboard.
@@ -194,7 +233,10 @@ pub struct Monitor {
 impl Monitor {
     /// True when (x, y) is on it.
     pub fn holds(&self, x: i32, y: i32) -> bool {
-        x >= self.x && x < self.x + self.width as i32 && y >= self.y && y < self.y + self.height as i32
+        x >= self.x
+            && x < self.x + self.width as i32
+            && y >= self.y
+            && y < self.y + self.height as i32
     }
 }
 
@@ -205,7 +247,19 @@ pub fn monitors(window: &slint::Window) -> (Vec<Monitor>, Option<usize>) {
         let s = qt::screens(window);
         let current = s.iter().position(|s| s.current);
         let k = |v: f64| if v.is_finite() && v > 0.0 { v } else { 1.0 };
-        return (s.into_iter().map(|s| Monitor { name: Some(s.name), x: s.x, y: s.y, width: s.width, height: s.height, scale: k(s.scale) }).collect(), current);
+        return (
+            s.into_iter()
+                .map(|s| Monitor {
+                    name: Some(s.name),
+                    x: s.x,
+                    y: s.y,
+                    width: s.width,
+                    height: s.height,
+                    scale: k(s.scale),
+                })
+                .collect(),
+            current,
+        );
     }
     window
         .with_winit_window(|w| {
@@ -217,7 +271,14 @@ pub fn monitors(window: &slint::Window) -> (Vec<Monitor>, Option<usize>) {
                 .iter()
                 .map(|m| {
                     let (p, s) = (m.position(), m.size());
-                    Monitor { name: m.name(), x: p.x, y: p.y, width: s.width, height: s.height, scale: k(m.scale_factor()) }
+                    Monitor {
+                        name: m.name(),
+                        x: p.x,
+                        y: p.y,
+                        width: s.width,
+                        height: s.height,
+                        scale: k(m.scale_factor()),
+                    }
                 })
                 .collect();
             (list, current)
@@ -244,8 +305,8 @@ pub fn exists(window: &slint::Window) -> bool {
     window.with_winit_window(|_| ()).is_some()
 }
 
-pub use crate::fullscreen::{Geometry, on_off, pick_normal};
 use crate::fullscreen::Track;
+pub use crate::fullscreen::{Geometry, on_off, pick_normal};
 
 /// Full screen for a Suite window, the same on both backends: Slint's
 /// `set_fullscreen` is followed by Qt's window state (Linux) and by winit's
@@ -261,7 +322,12 @@ pub struct Fullscreen {
 
 /// The monitor's logical size.
 fn screen(w: &slint::Window) -> Option<(u32, u32)> {
-    current_monitor(w).map(|m| ((f64::from(m.width) / m.scale).round() as u32, (f64::from(m.height) / m.scale).round() as u32))
+    current_monitor(w).map(|m| {
+        (
+            (f64::from(m.width) / m.scale).round() as u32,
+            (f64::from(m.height) / m.scale).round() as u32,
+        )
+    })
 }
 
 impl Fullscreen {
@@ -281,7 +347,11 @@ impl Fullscreen {
     pub fn set(&self, w: &slint::Window, on: bool) {
         let mut t = self.track.get();
         // No window yet: no size to keep (Track keeps the seed, agy 2차 #10).
-        let g = if exists(w) { crate::window::geometry(w) } else { ((0, 0), None) };
+        let g = if exists(w) {
+            crate::window::geometry(w)
+        } else {
+            ((0, 0), None)
+        };
         t.ask(on, w.is_fullscreen(), g, screen(w), crate::time::now_ms());
         self.track.set(t);
         w.set_fullscreen(on);
@@ -297,7 +367,12 @@ impl Fullscreen {
     /// The geometry to save: the one before full screen while full screen
     /// (or leaving it), else the window's own.
     pub fn normal_geometry(&self, w: &slint::Window) -> Geometry {
-        self.track.get().normal_geometry(w.is_fullscreen(), crate::window::geometry(w), screen(w), crate::time::now_ms())
+        self.track.get().normal_geometry(
+            w.is_fullscreen(),
+            crate::window::geometry(w),
+            screen(w),
+            crate::time::now_ms(),
+        )
     }
 
     /// Call a moment after [`Event::Resized`] and [`Event::Moved`] (Qt
@@ -310,7 +385,12 @@ impl Fullscreen {
             return None;
         }
         let mut t = self.track.get();
-        let r = t.sync(w.is_fullscreen(), crate::window::geometry(w), screen(w), crate::time::now_ms());
+        let r = t.sync(
+            w.is_fullscreen(),
+            crate::window::geometry(w),
+            screen(w),
+            crate::time::now_ms(),
+        );
         self.track.set(t);
         r
     }
@@ -333,7 +413,11 @@ pub fn work_areas(window: &slint::Window) -> Vec<Rect> {
     }
     #[cfg(not(windows))]
     {
-        monitors(window).0.into_iter().map(|m| (m.x, m.y, m.width, m.height)).collect()
+        monitors(window)
+            .0
+            .into_iter()
+            .map(|m| (m.x, m.y, m.width, m.height))
+            .collect()
     }
 }
 
@@ -364,16 +448,39 @@ mod x11 {
     /// Every mapped, not minimised client whose WM_CLASS names a Glasslet
     /// app, but `own`.
     pub fn suite_windows(own: u32) -> Vec<Rect> {
-        let Ok((conn, screen)) = x11rb::connect(None) else { return Vec::new() };
+        let Ok((conn, screen)) = x11rb::connect(None) else {
+            return Vec::new();
+        };
         let root = conn.setup().roots[screen].root;
-        let atom = |n: &[u8]| conn.intern_atom(false, n).ok().and_then(|c| c.reply().ok()).map(|r| r.atom);
-        let (Some(list), Some(state), Some(hidden)) = (atom(b"_NET_CLIENT_LIST"), atom(b"_NET_WM_STATE"), atom(b"_NET_WM_STATE_HIDDEN")) else { return Vec::new() };
-        let Some(clients) = conn.get_property(false, root, list, AtomEnum::WINDOW, 0, 4096).ok().and_then(|c| c.reply().ok()) else { return Vec::new() };
+        let atom = |n: &[u8]| {
+            conn.intern_atom(false, n)
+                .ok()
+                .and_then(|c| c.reply().ok())
+                .map(|r| r.atom)
+        };
+        let (Some(list), Some(state), Some(hidden)) = (
+            atom(b"_NET_CLIENT_LIST"),
+            atom(b"_NET_WM_STATE"),
+            atom(b"_NET_WM_STATE_HIDDEN"),
+        ) else {
+            return Vec::new();
+        };
+        let Some(clients) = conn
+            .get_property(false, root, list, AtomEnum::WINDOW, 0, 4096)
+            .ok()
+            .and_then(|c| c.reply().ok())
+        else {
+            return Vec::new();
+        };
         let ids: Vec<u32> = clients.value32().map(|v| v.collect()).unwrap_or_default();
         ids.into_iter()
             .filter(|&w| w != own)
             .filter_map(|w| {
-                let class = conn.get_property(false, w, AtomEnum::WM_CLASS, AtomEnum::STRING, 0, 256).ok()?.reply().ok()?;
+                let class = conn
+                    .get_property(false, w, AtomEnum::WM_CLASS, AtomEnum::STRING, 0, 256)
+                    .ok()?
+                    .reply()
+                    .ok()?;
                 if !is_suite(&class.value) {
                     return None;
                 }
@@ -381,20 +488,35 @@ mod x11 {
                 if attrs.map_state != MapState::VIEWABLE {
                     return None;
                 }
-                let st = conn.get_property(false, w, state, AtomEnum::ATOM, 0, 64).ok()?.reply().ok()?;
+                let st = conn
+                    .get_property(false, w, state, AtomEnum::ATOM, 0, 64)
+                    .ok()?
+                    .reply()
+                    .ok()?;
                 if st.value32().is_some_and(|mut v| v.any(|a| a == hidden)) {
                     return None;
                 }
                 let g = conn.get_geometry(w).ok()?.reply().ok()?;
-                let at = conn.translate_coordinates(w, root, 0, 0).ok()?.reply().ok()?;
-                Some((i32::from(at.dst_x), i32::from(at.dst_y), u32::from(g.width), u32::from(g.height)))
+                let at = conn
+                    .translate_coordinates(w, root, 0, 0)
+                    .ok()?
+                    .reply()
+                    .ok()?;
+                Some((
+                    i32::from(at.dst_x),
+                    i32::from(at.dst_y),
+                    u32::from(g.width),
+                    u32::from(g.height),
+                ))
             })
             .collect()
     }
 
     /// WM_CLASS is "instance\0class\0": a Glasslet app's binary name.
     fn is_suite(class: &[u8]) -> bool {
-        class.split(|&b| b == 0).any(|p| p.len() > 9 && p[..9].eq_ignore_ascii_case(b"glasslet-"))
+        class
+            .split(|&b| b == 0)
+            .any(|p| p.len() > 9 && p[..9].eq_ignore_ascii_case(b"glasslet-"))
     }
 
     #[cfg(test)]
@@ -429,7 +551,12 @@ mod win {
 
     #[link(name = "user32")]
     unsafe extern "system" {
-        fn EnumDisplayMonitors(hdc: isize, clip: *const RectW, f: unsafe extern "system" fn(isize, isize, *mut RectW, isize) -> i32, data: isize) -> i32;
+        fn EnumDisplayMonitors(
+            hdc: isize,
+            clip: *const RectW,
+            f: unsafe extern "system" fn(isize, isize, *mut RectW, isize) -> i32,
+            data: isize,
+        ) -> i32;
         fn GetMonitorInfoW(m: isize, info: *mut MonitorInfo) -> i32;
         fn EnumWindows(f: unsafe extern "system" fn(isize, isize) -> i32, data: isize) -> i32;
         fn IsWindowVisible(h: isize) -> i32;
@@ -445,11 +572,31 @@ mod win {
     }
 
     fn rect(r: &RectW) -> Rect {
-        (r.left, r.top, (r.right - r.left).max(0) as u32, (r.bottom - r.top).max(0) as u32)
+        (
+            r.left,
+            r.top,
+            (r.right - r.left).max(0) as u32,
+            (r.bottom - r.top).max(0) as u32,
+        )
     }
 
     unsafe extern "system" fn monitor(m: isize, _dc: isize, _r: *mut RectW, data: isize) -> i32 {
-        let mut info = MonitorInfo { size: std::mem::size_of::<MonitorInfo>() as u32, monitor: RectW { left: 0, top: 0, right: 0, bottom: 0 }, work: RectW { left: 0, top: 0, right: 0, bottom: 0 }, flags: 0 };
+        let mut info = MonitorInfo {
+            size: std::mem::size_of::<MonitorInfo>() as u32,
+            monitor: RectW {
+                left: 0,
+                top: 0,
+                right: 0,
+                bottom: 0,
+            },
+            work: RectW {
+                left: 0,
+                top: 0,
+                right: 0,
+                bottom: 0,
+            },
+            flags: 0,
+        };
         // SAFETY: `data` is the Vec passed by work_areas, alive for the call.
         let out = unsafe { &mut *(data as *mut Vec<Rect>) };
         if unsafe { GetMonitorInfoW(m, &mut info) } != 0 {
@@ -461,7 +608,14 @@ mod win {
     pub fn work_areas() -> Vec<Rect> {
         let mut out: Vec<Rect> = Vec::new();
         // SAFETY: the callback only writes into `out`, which outlives the call.
-        unsafe { EnumDisplayMonitors(0, std::ptr::null(), monitor, &mut out as *mut Vec<Rect> as isize) };
+        unsafe {
+            EnumDisplayMonitors(
+                0,
+                std::ptr::null(),
+                monitor,
+                &mut out as *mut Vec<Rect> as isize,
+            )
+        };
         out
     }
 
@@ -480,7 +634,13 @@ mod win {
         // SAFETY: `buf` holds `len` u16s; the handle is closed right after.
         let ok = unsafe { QueryFullProcessImageNameW(p, 0, buf.as_mut_ptr(), &mut len) } != 0;
         unsafe { CloseHandle(p) };
-        ok.then(|| String::from_utf16_lossy(&buf[..len as usize]).rsplit(['\\', '/']).next().unwrap_or("").to_lowercase())
+        ok.then(|| {
+            String::from_utf16_lossy(&buf[..len as usize])
+                .rsplit(['\\', '/'])
+                .next()
+                .unwrap_or("")
+                .to_lowercase()
+        })
     }
 
     struct Walk {
@@ -496,7 +656,12 @@ mod win {
             return 1;
         }
         if program(h).is_some_and(|n| n.starts_with("glasslet-")) {
-            let mut r = RectW { left: 0, top: 0, right: 0, bottom: 0 };
+            let mut r = RectW {
+                left: 0,
+                top: 0,
+                right: 0,
+                bottom: 0,
+            };
             if unsafe { GetWindowRect(h, &mut r) } != 0 {
                 walk.out.push(rect(&r));
             }
@@ -505,7 +670,10 @@ mod win {
     }
 
     pub fn suite_windows(own: isize) -> Vec<Rect> {
-        let mut walk = Walk { own, out: Vec::new() };
+        let mut walk = Walk {
+            own,
+            out: Vec::new(),
+        };
         // SAFETY: the callback only writes into `walk`, which outlives the call.
         unsafe { EnumWindows(window, &mut walk as *mut Walk as isize) };
         walk.out

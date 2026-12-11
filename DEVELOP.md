@@ -168,14 +168,12 @@ grim shot.png
 | `deb` | `dpkg-deb` | `glasslet-suite`; Linux binaries: build on the oldest distribution you support (CI: Ubuntu 22.04). `BIN_DIR=` uses built binaries |
 | `rpm` | `rpmbuild` | `glasslet-suite` |
 | `flatpak` | `flatpak-builder`, freedesktop 25.08 runtime, SDK and `rust-stable` extension | `io.github.from104.glasslet`, three apps, builds from source (`packaging/flatpak/`) |
-| `snap` | `snapcraft` | `glasslet`, four apps, wraps the deb (`packaging/snap/`) |
 | `msi` | WiX 4+ (`dotnet tool install --global wix`, `WixToolset.UI.wixext`) on Windows, after a release build | `packaging/windows/glasslet-suite.wxs`; keep its UpgradeCode (0.2's) |
 | `sums` | `sha256sum` | `SHA256SUMS` of what is in `dist/`, which the update check needs |
 | macOS dmg | `packaging/macos/make-dmg.sh` on macOS | Calc only; not on the release |
 
 A release: push the tag `vX.Y.Z`; `.github/workflows/release.yml` builds the packages and makes a draft release. Then `packaging/android/release-apks.sh vX.Y.Z` on the machine with the release key builds the five APKs, checks the key and the version, adds them and their lines in `SHA256SUMS`, and publishes the release.
 
-Before publishing, run `packaging/snap/check-libs.sh <the snap>` (needs the `gnome-42-2204` and `core22` snaps installed). It resolves every library the way the snap loads them and fails on a missing symbol or on a staged library that shadows gnome-42-2204's. `ldd` on the snap's own folder does not catch this: 0.4.0 passed it and failed to start.
 
 The file names are fixed (`glasslet-suite_<v>_amd64.deb`, `GlassletSuite-<v>-x86_64.msi` …): the update check (`glasslet-shell::update`) looks for them on the release. Each package leaves a marker saying how it was installed (`/usr/share/glasslet/package`, `package.txt` beside the exes); a copy without one (a zip, a build from source) is only told about a release, never updated.
 

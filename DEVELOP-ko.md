@@ -168,7 +168,6 @@ grim shot.png
 | `deb` | `dpkg-deb` | `glasslet-suite`. Linux 바이너리는 지원할 가장 오래된 배포판에서 빌드 (CI: Ubuntu 22.04). `BIN_DIR=`이면 빌드된 바이너리를 씀 |
 | `rpm` | `rpmbuild` | `glasslet-suite` |
 | `flatpak` | `flatpak-builder`, freedesktop 25.08 런타임·SDK·`rust-stable` 확장 | `io.github.from104.glasslet`, 앱 셋, 소스에서 빌드 (`packaging/flatpak/`) |
-| `snap` | `snapcraft` | `glasslet`, 앱 넷, deb를 감쌈 (`packaging/snap/`) |
 | `msi` | Windows에서 릴리스 빌드 뒤 WiX 4+ (`dotnet tool install --global wix`, `WixToolset.UI.wixext`) | `packaging/windows/glasslet-suite.wxs`, UpgradeCode(0.2의 것)는 바꾸지 말 것 |
 | `sums` | `sha256sum` | `dist/`의 `SHA256SUMS`. 업데이트 확인에 필요 |
 | macOS dmg | macOS에서 `packaging/macos/make-dmg.sh` | Calc만, 릴리스에는 없음 |

@@ -742,20 +742,13 @@ pub fn make_tray(app: &Shared) -> Option<ClockTray> {
 #[cfg(all(unix, not(target_os = "macos")))]
 pub fn autostart(on: bool) {
     // Flatpak: the host's ~/.config/autostart (the manifest grants it).
-    // Snap: snapd starts what the app puts in $SNAP_USER_DATA/.config/
-    // autostart under the name snapcraft.yaml gives (`autostart:
-    // glasslet-clock.desktop`).
     let flatpak = std::env::var_os("FLATPAK_ID").is_some();
-    let snap = std::env::var_os("SNAP_USER_DATA");
-    let Some(dir) = snap
-        .clone()
-        .map(|d| std::path::PathBuf::from(d).join(".config"))
-        .or_else(|| std::env::var_os("XDG_CONFIG_HOME").filter(|_| !flatpak).map(std::path::PathBuf::from))
+    let Some(dir) = std::env::var_os("XDG_CONFIG_HOME").filter(|_| !flatpak).map(std::path::PathBuf::from)
         .or_else(|| std::env::var_os("HOME").map(|h| std::path::PathBuf::from(h).join(".config")))
     else {
         return;
     };
-    let name = if snap.is_some() { "glasslet-clock.desktop".to_string() } else { format!("{APP_ID}.desktop") };
+    let name = format!("{APP_ID}.desktop");
     let file = dir.join("autostart").join(name);
     if !on {
         let _ = std::fs::remove_file(file);
@@ -769,8 +762,6 @@ pub fn autostart(on: bool) {
         // One Flatpak holds the whole Suite (io.github.from104.glasslet).
         let id = std::env::var("FLATPAK_ID").unwrap_or_else(|_| "io.github.from104.glasslet".into());
         format!("flatpak run --command=glasslet-clock {id} --background")
-    } else if snap.is_some() {
-        "glasslet-clock --background".into()
     } else if let Some(img) = std::env::var_os("APPIMAGE") {
         format!("\"{}\" --background", std::path::Path::new(&img).display())
     } else {

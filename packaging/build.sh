@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Build the Glasslet Suite packages into dist/.
 #
-#   packaging/build.sh [deb|rpm|flatpak|snap|msi|sums|all]...
+#   packaging/build.sh [deb|rpm|flatpak|msi|sums|all]...
 #
 # Every package holds the whole Suite: glasslet-calc, glasslet-memo,
 # glasslet-clock, glasslet-day, glasslet-todo and glasslet-cli (docs/PACKAGING-PLAN.md). The file names are
@@ -12,7 +12,7 @@
 # build on the oldest distribution you support (CI uses Ubuntu 22.04).
 # Tools: deb needs dpkg-deb; rpm needs rpmbuild; flatpak needs flatpak-builder,
 # the freedesktop 25.08 runtime and SDK and its rust-stable extension (it builds
-# from source); snap needs snapcraft; msi needs the WiX CLI 4 or newer
+# from source); msi needs the WiX CLI 4 or newer
 # (`dotnet tool install --global wix`) on Windows, after a release build.
 set -euo pipefail
 
@@ -142,14 +142,6 @@ build_flatpak() {
   rm -rf "$work"
 }
 
-build_snap() {
-  build_deb
-  mkdir -p "$PKG/snap/local"
-  cp "$DIST/glasslet-suite_${VERSION}_${DEB_ARCH}.deb" "$PKG/snap/local/glasslet-suite.deb"
-  echo "$VERSION" > "$PKG/snap/local/version"
-  (cd "$PKG" && snapcraft pack --output "$DIST/glasslet_${VERSION}_${DEB_ARCH}.snap")
-}
-
 # On Windows, after `cargo build --release`.
 build_msi() {
   local root="$ROOT"
@@ -161,14 +153,14 @@ build_msi() {
 
 # The checksums the update check verifies a download with.
 build_sums() {
-  (cd "$DIST" && shopt -s nullglob && files=(*.deb *.rpm *.flatpak *.snap *.msi *.apk) && rm -f SHA256SUMS \
+  (cd "$DIST" && shopt -s nullglob && files=(*.deb *.rpm *.flatpak *.msi *.apk) && rm -f SHA256SUMS \
     && sha256sum -- "${files[@]}" > SHA256SUMS)
   cat "$DIST/SHA256SUMS"
 }
 
 targets=("$@")
 [ ${#targets[@]} -eq 0 ] && targets=(deb)
-[ "${targets[0]}" = all ] && targets=(deb rpm flatpak snap sums)
+[ "${targets[0]}" = all ] && targets=(deb rpm flatpak sums)
 for t in "${targets[@]}"; do
   echo "== $t"
   "build_$t"

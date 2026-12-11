@@ -7,7 +7,7 @@
 //!   close the apps, run the MSI, start Clock again.
 //! - deb, rpm (`/usr/share/glasslet/package`): download, check, install
 //!   with `pkexec`.
-//! - Flatpak, Snap: the sandbox cannot install, so tell the person the file
+//! - Flatpak: the sandbox cannot install, so tell the person the file
 //!   and the command.
 //! - Anything else (a zip, a build from source): only tell, never install.
 //!
@@ -34,7 +34,6 @@ pub enum Format {
     Deb,
     Rpm,
     Flatpak,
-    Snap,
     /// A zip, a build from source, macOS: tell only.
     Other,
 }
@@ -50,9 +49,6 @@ impl Format {
 pub fn format() -> Format {
     if std::env::var_os("FLATPAK_ID").is_some() {
         return Format::Flatpak;
-    }
-    if std::env::var_os("SNAP").is_some() {
-        return Format::Snap;
     }
     let Ok(exe) = std::env::current_exe() else { return Format::Other };
     format_for(&exe)
@@ -79,7 +75,6 @@ pub fn asset_name(format: Format, version: &str) -> Option<String> {
         Format::Deb => format!("glasslet-suite_{version}_amd64.deb"),
         Format::Rpm => format!("glasslet-suite-{version}-1.x86_64.rpm"),
         Format::Flatpak => format!("GlassletSuite-{version}-x86_64.flatpak"),
-        Format::Snap => format!("glasslet_{version}_amd64.snap"),
         Format::Other => return None,
     })
 }
@@ -169,7 +164,6 @@ pub fn sum_for(sums: &str, name: &str) -> Option<String> {
 pub fn manual_command(format: Format, file: &str) -> Option<String> {
     match format {
         Format::Flatpak => Some(format!("flatpak install --user {file}")),
-        Format::Snap => Some(format!("sudo snap install --dangerous {file}")),
         Format::Deb => Some(format!("sudo apt install ./{file}")),
         Format::Rpm => Some(format!("sudo dnf install ./{file}")),
         _ => None,

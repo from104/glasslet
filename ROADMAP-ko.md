@@ -42,8 +42,8 @@ Glasslet은 QCalc(Quasar/Tauri, `github.com/from104/qcalc`)를 이어받는다.
 - [x] Glasslet Memo 첫 버전(아래 "Glasslet Memo" 참조)
 - [x] Glasslet Clock 첫 버전: 알람(음력, 공휴일), 타이머, 스톱워치, Memo 알림, `glasslet-cli clock`
 - [x] 앱별 밝은 모양, 공용 여섯 가지 색조, 모션 토큰과 동작 줄이기
-- [x] GitHub 릴리스에 형식별 Suite 패키지 하나씩(deb, rpm, Flatpak, Snap, MSI). AppImage와 setup.exe 제외. Clock의 매일 업데이트 확인(docs/PACKAGING-PLAN.md)
-- [ ] 모든 패키지를 실제 시스템에서 빌드·설치: 0.2 위에 MSI(Windows VM에서 빌드·시험 완료), Flatpak(빌드 완료, KDE 6.10 런타임), Snap과 rpm(아직 빌드 안 함)
+- [x] GitHub 릴리스에 형식별 Suite 패키지 하나씩(deb, rpm, Flatpak, MSI. Snap은 0.4.0 이후 제외). AppImage와 setup.exe 제외. Clock의 매일 업데이트 확인(docs/PACKAGING-PLAN.md)
+- [ ] 모든 패키지를 실제 시스템에서 빌드·설치: 0.2 위에 MSI(Windows VM에서 빌드·시험 완료), Flatpak(빌드 완료, KDE 6.10 런타임), rpm(아직 빌드 안 함)
 - [ ] 실제 데스크톱에서 확인: X11의 Clock, GNOME 밝게/어둡게와 동작 줄이기 실시간 변경, Windows의 Memo와 Clock
 
 ## 0.4: Day, Todo, Google, Android (2026-12-08)
@@ -83,7 +83,7 @@ Glasslet은 QCalc(Quasar/Tauri, `github.com/from104/qcalc`)를 이어받는다.
 - [ ] 앱 사이 UI·UX 일관성 통일. 특히 Android
 - [ ] Calc 외 앱(Memo, Clock, Day, Todo)에 짧은 팁
 - [ ] 접근성 기능 검증과 보완(아래 "접근성" 절 포함)
-- [ ] 패키지 저장소 등록: Snap Store, Flathub, winget, Play 스토어 등
+- [ ] 패키지 저장소 등록: Flathub, winget, Play 스토어 등
 - [ ] 저장소 심사·사용자에게 AI 저품질 생성물(AI slop)로 오인되지 않을 방안 검토
 
 ## QCalc 동작 점검 (기현님, 2026-11-27: "모양 말고 기능만")
@@ -131,7 +131,7 @@ Glasslet은 QCalc(Quasar/Tauri, `github.com/from104/qcalc`)를 이어받는다.
 
 ## 배포
 - [x] Windows 설치 프로그램(MSI), deb, Flatpak(`io.github.from104.glasslet`)
-- [ ] rpm, Snap, winget
+- [ ] rpm, winget
 - [x] Slint가 지원하는 Android(0.4: 다섯 앱 모두)
 - [x] Slint 라이선스 선택: 로열티 무료(기현님, 2026-12-10). 모든 앱에 "Made with Slint"(Calc는 정보, 나머지 앱은 설정)와 README의 배지
 

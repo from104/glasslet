@@ -10,7 +10,7 @@ Design notes, plans and reviews for the [Glasslet Suite](../README.md). Most are
 |---|---|---|
 | [PHILOSOPHY.md](PHILOSOPHY.md) | What the Suite stands for and the rules every app follows. Read this first | Rule |
 | [SUITE-PLAN.md](SUITE-PLAN.md) | The Suite: app names and ids, shared crates, config folders, `glasslet-cli`, the one `glasslet-suite` package, moving old users | Plan; the workspace split is done |
-| [PACKAGING-PLAN.md](PACKAGING-PLAN.md) | Packages since 0.3.0: one Suite package per format on GitHub releases (no stores), auto-update in the apps, MSI, deb, rpm, Snap, Flatpak; AppImage dropped | Plan, decided |
+| [PACKAGING-PLAN.md](PACKAGING-PLAN.md) | Packages since 0.3.0: one Suite package per format on GitHub releases (no stores), auto-update in the apps, MSI, deb, rpm, Flatpak; AppImage dropped, Snap dropped after 0.4.0 | Plan, decided |
 | [UX-GUIDELINES.md](UX-GUIDELINES.md) | UX rules for every Suite app and why: pop-ups, pointer, keys and sticky keys, tints and light/dark, boards | Rule |
 | [UI-CHECKLIST.md](UI-CHECKLIST.md) | What every window, page and pop-up must have before it is called done | Rule |
 | [UI-AUDIT-2026-11-30.md](UI-AUDIT-2026-11-30.md) | Memo, Calc and the shared crates checked against the checklist | Audit; P1 and P2 fixed, then P3 polish |

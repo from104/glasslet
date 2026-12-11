@@ -42,8 +42,8 @@ Each item is checked against QCalc's behaviour and tests, which are the oracle.
 - [x] Glasslet Memo, first version (see "Glasslet Memo" below)
 - [x] Glasslet Clock, first version: alarms (lunar, holidays), timers, stopwatches, Memo reminders, `glasslet-cli clock`
 - [x] Light look per app, six shared tints, motion tokens with reduced motion
-- [x] One Suite package per format on the GitHub release (deb, rpm, Flatpak, Snap, MSI), AppImage and setup.exe dropped; Clock's daily update check (docs/PACKAGING-PLAN.md)
-- [ ] Build and install every package on a real system: the MSI over 0.2 (built and tried in a Windows VM), the Flatpak (built, KDE 6.10 runtime), the Snap and the rpm (not built yet)
+- [x] One Suite package per format on the GitHub release (deb, rpm, Flatpak, MSI; Snap dropped after 0.4.0), AppImage and setup.exe dropped; Clock's daily update check (docs/PACKAGING-PLAN.md)
+- [ ] Build and install every package on a real system: the MSI over 0.2 (built and tried in a Windows VM), the Flatpak (built, KDE 6.10 runtime) and the rpm (not built yet)
 - [ ] Check on real desktops: Clock on X11, live GNOME light/dark and reduced-motion changes, Memo and Clock on Windows
 
 ## 0.4: Day, Todo, Google, Android (2026-12-08)
@@ -83,7 +83,7 @@ Each item is checked against QCalc's behaviour and tests, which are the oracle.
 - [ ] One consistent UI and UX across the apps, Android first
 - [ ] Short tips in the apps other than Calc (Memo, Clock, Day, Todo)
 - [ ] Check and complete the accessibility features (with "Accessibility" below)
-- [ ] Publish in package stores: Snap Store, Flathub, winget, Play Store and others
+- [ ] Publish in package stores: Flathub, winget, Play Store and others
 - [ ] Ways to keep store reviewers and users from taking the Suite for AI slop
 
 ## QCalc behaviour audit (기현님, 2026-11-27: "모양 말고 기능만")
@@ -131,7 +131,7 @@ Each item is checked against QCalc's behaviour and tests, which are the oracle.
 
 ## Distribution
 - [x] Windows installer (MSI), deb, Flatpak (`io.github.from104.glasslet`)
-- [ ] rpm, Snap, winget
+- [ ] rpm, winget
 - [x] Android, which Slint supports (0.4: all five apps)
 - [x] Choose the Slint license: royalty-free (기현님, 2026-12-10); "Made with Slint" in every app (Calc's About, the other apps' settings) and the badge in the README
 

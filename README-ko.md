@@ -64,20 +64,19 @@ cargo test                 # 모든 crate
 
 ## 패키지
 
-GitHub 릴리스마다 형식별로 Suite 전체가 든 패키지가 하나씩 있다: deb와 rpm(`glasslet-suite`), Flatpak, Snap, Windows MSI. 스토어 배포 없음. Clock이 하루 한 번 새 릴리스를 확인하며 MSI, deb, rpm은 그 자리에서 업데이트한다. macOS 패키지 없음, macOS는 소스 빌드. `packaging/build.sh <대상>`으로 직접 빌드도 가능. [DEVELOP-ko.md](DEVELOP-ko.md#패키지)와 [PACKAGING-PLAN.md](docs/PACKAGING-PLAN.md) 참고.
+GitHub 릴리스마다 형식별로 Suite 전체가 든 패키지가 하나씩 있다: deb와 rpm(`glasslet-suite`), Flatpak, Windows MSI. 스토어 배포 없음. Clock이 하루 한 번 새 릴리스를 확인하며 MSI, deb, rpm은 그 자리에서 업데이트한다. macOS 패키지 없음, macOS는 소스 빌드. `packaging/build.sh <대상>`으로 직접 빌드도 가능. [DEVELOP-ko.md](DEVELOP-ko.md#패키지)와 [PACKAGING-PLAN.md](docs/PACKAGING-PLAN.md) 참고.
 
 ```sh
 sudo apt install ./glasslet-suite_0.4.0_amd64.deb
 sudo dnf install ./glasslet-suite-0.4.0-1.x86_64.rpm
 flatpak install --user GlassletSuite-0.4.0-x86_64.flatpak
-sudo snap install --dangerous glasslet_0.4.0_amd64.snap   # 명령: glasslet.calc, glasslet.memo …
 ```
 
 Flatpak은 `--user`와 시스템 중 한 곳에만 설치한다. 둘 다 있으면 Flatpak은 `--user` 쪽을 실행하고 메뉴 아이콘도 그쪽이 우선하므로, 거기 남은 옛 판이 새로 설치한 시스템 판을 가린다. `flatpak list --app`에 둘 다 보이면 `flatpak uninstall --user io.github.from104.glasslet`로 사용자 쪽을 제거한다(메모와 설정은 유지).
 
-설정과 메모는 패키지마다 따로 둔다. Flatpak과 Snap이 앱 폴더를 자기 샌드박스 안으로 옮기기 때문. deb·rpm은 `~/.config/glasslet`과 `~/.local/share/glasslet`, Flatpak은 `~/.var/app/io.github.from104.glasslet/config/glasslet`과 `…/data/glasslet`, Snap은 `~/snap/glasslet/current/.config/glasslet`과 `…/.local/share/glasslet`을 쓴다. 한 컴퓨터에서는 패키지 하나만 사용. 옮길 때는 양쪽에서 구글 동기화를 켜거나, 앱을 모두 닫고 폴더를 복사한다.
+설정과 메모는 패키지마다 따로 둔다. Flatpak이 앱 폴더를 자기 샌드박스 안으로 옮기기 때문. deb·rpm은 `~/.config/glasslet`과 `~/.local/share/glasslet`, Flatpak은 `~/.var/app/io.github.from104.glasslet/config/glasslet`과 `…/data/glasslet`을 쓴다. 한 컴퓨터에서는 패키지 하나만 사용. 옮길 때는 양쪽에서 구글 동기화를 켜거나, 앱을 모두 닫고 폴더를 복사한다.
 
-Snap에서는 UNIM 입력기(한글 입력, 음성 입력)를 쓸 수 없다. strict Snap에는 UNIM Qt 모듈이 없고 UNIM의 D-Bus 서비스도 호출할 수 없기 때문. UNIM을 쓰려면 deb, rpm, Flatpak을 사용한다.
+0.4.0 이후 Snap 없음. 0.4.0 Snap은 실행되지 않았고, strict Snap은 UNIM 입력기(한글·음성 입력)에 닿을 수 없다. 0.4.0 Snap의 설정과 메모는 `~/snap/glasslet/current/.config/glasslet`과 `…/.local/share/glasslet`에 있다. 위의 deb나 Flatpak 폴더로 복사한 뒤 `sudo snap remove glasslet`.
 
 Calc, Memo, Clock, Day, Todo는 Android에서도 앱 하나씩으로 빌드된다([MOBILE-BUILD.md](docs/MOBILE-BUILD.md)). 릴리스마다 앱별 APK 첨부(`GlassletCalc-0.4.0-android.apk` …), 모두 같은 키로 서명. 스토어 등록 없음.
 

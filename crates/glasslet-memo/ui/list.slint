@@ -550,8 +550,8 @@ export component ListWindow inherits Window {
                                             // opens the board, a right press its menu.
                                             name := Rectangle {
                                                 x: 0px;
-                                                // A phone: the whole row up to the eye takes the tap.
-                                                width: root.mobile ? parent.width - 30px : min(parent.width - 30px, name-row.preferred-width);
+                                                // A phone: the whole row takes the tap (no eye there).
+                                                width: root.mobile ? parent.width : min(parent.width - 30px, name-row.preferred-width);
                                                 border-radius: 7px;
                                                 background: ht.pressed ? Look.fg.with-alpha(0.14) : ht.has-hover ? Look.fg.with-alpha(0.08) : transparent;
                                                 animate background { duration: Motion.hover; }
@@ -614,11 +614,11 @@ export component ListWindow inherits Window {
                                                 width: parent.width - name.width;
                                                 changed has-hover => { parent.eye-hot = self.has-hover; }
                                             }
-                                            // The eye, at the right: opens the board (a phone's: its
-                                            // sub-list). With a mouse it shows while the pointer is
-                                            // on the row; a phone always shows it.
-                                            if it.path != "": eye := Rectangle {
-                                                property <bool> shown: root.mobile || parent.row-hot || eye-t.has-hover;
+                                            // The eye, at the right: opens the board window.
+                                            // It shows while the pointer is on the row.
+                                            // A phone has none (기현님): a tap on the row opens it.
+                                            if it.path != "" && !root.mobile: eye := Rectangle {
+                                                property <bool> shown: parent.row-hot || eye-t.has-hover;
                                                 x: parent.width - self.width - 2px;
                                                 y: (parent.height - self.height) / 2;
                                                 width: 24px;
@@ -638,12 +638,8 @@ export component ListWindow inherits Window {
                                                     fill: eye-t.has-hover ? Look.lift(root.tint.accent, 0.3) : Look.fg.with-alpha(0.6);
                                                     animate fill { duration: Motion.hover; }
                                                 }
-                                                // A finger gets a wider target, inside the row (not
-                                                // over the row above or the name).
                                                 eye-t := TouchArea {
-                                                    x: root.mobile ? -4px : 0px;
                                                     y: -2px;
-                                                    width: parent.width + (root.mobile ? 6px : 0px);
                                                     height: 26px;
                                                     mouse-cursor: eye.shown ? MouseCursor.pointer : MouseCursor.default;
                                                     clicked => { if (eye.shown) { Tip.unhover(@tr("Open board")); root.current = i; root.open(it.path); } }

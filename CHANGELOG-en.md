@@ -11,7 +11,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 ### Added
 - Eight short tips each in Memo, Clock, Day and Todo (Korean and English). They open once on the first start, then from "Short tips" in the ≡ menu and F5 (Memo, Clock; F5 is sync in Day and Todo). Showing them at start is each app's `showTips` setting. Calc's tips dialog is the shared `TipsDialog` now.
 - "About" in the ≡ menu of all five apps: one About page (version, description, developer, license, links, Made with Slint).
-- Memo: a board's heading in the list (arrow, icon and name) is one piece. A press folds or unfolds it, a double press opens the board window. The eye shows and takes presses only while the pointer is on the row (always on a phone).
+- Memo: a board's heading in the list (arrow, icon and name) is one piece. A press folds or unfolds it, a double press opens the board window. The eye shows and takes presses only while the pointer is on the row (a phone has none; a tap on the row opens the board).
 - Todo: a press on a task row's due-date chip opens the date picker (Google Tasks). A right press still opens the row's menu.
 - Memo: an eye button on a board's heading in the list opens the board, with an "Open board" tooltip. It replaces the "Open board ›" text.
 - Accessibility: the screen reader's focus follows the key cursor (Clock alarm rows, Memo list, Todo rows, Day month cells and time slots). Lists show as named groups.

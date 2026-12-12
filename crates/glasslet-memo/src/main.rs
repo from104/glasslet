@@ -64,6 +64,9 @@ struct ToastEntry {
     until: Instant,
 }
 
+/// Two presses this close are one double press (the list's board names).
+const DOUBLE_PRESS: std::time::Duration = std::time::Duration::from_millis(500);
+
 struct App {
     store: Store,
     prefs: Prefs,
@@ -102,6 +105,13 @@ struct App {
     /// The memos picked in the list (by path), and where a Shift range starts.
     selected: std::collections::HashSet<String>,
     sel_anchor: Option<usize>,
+    /// The list's last fold press (place, when): a second one on the same
+    /// board within DOUBLE_PRESS opens the board instead. Slint's
+    /// double-clicked cannot tell, the fold rebuilds the row in between.
+    last_fold: Option<(String, std::time::Instant)>,
+    /// The window that last took the keys: a board's id, or None for the
+    /// list. The one toast shows there.
+    toast_at: Option<i32>,
     list_model: Rc<VecModel<ListItem>>,
     toasts: Vec<ToastEntry>,
     toast_seq: i32,
@@ -302,20 +312,50 @@ impl App {
             toast,
             until: Instant::now() + UNDO_FOR,
         });
-        self.toasts.retain(|t| !t.toast.leaving);
-        if self.toasts.len() > 3 {
-            self.toasts.remove(0);
+        // On the desktop one toast at a time (기현님): a new one takes the
+        // place of the last. A phone keeps three.
+        if platform::MOBILE {
+            self.toasts.retain(|t| !t.toast.leaving);
+            if self.toasts.len() > 3 {
+                self.toasts.remove(0);
+            }
+        } else {
+            self.toasts.retain(|t| t.toast.id == self.toast_seq);
         }
         self.show_toasts();
     }
 
-    /// Toasts show in the list and on the board (wherever the user is).
+    /// The one toast shows in one window, where the user is: the board or
+    /// the list that last took the keys, else the list, else a shown board.
     fn show_toasts(&self) {
         let v: Vec<Toast> = self.toasts.iter().map(|t| t.toast.clone()).collect();
         let model = ModelRc::new(VecModel::from(v));
-        self.list.set_toasts(model.clone());
+        let none = || ModelRc::new(VecModel::<Toast>::default());
+        let shown = |b: &&BoardWin| b.ui.window().is_visible();
+        let at = match self.toast_at {
+            Some(id) => self
+                .boards
+                .iter()
+                .filter(shown)
+                .find(|b| b.id == id)
+                .map(|b| b.id),
+            None => None,
+        }
+        .or_else(|| {
+            if self.list.window().is_visible() {
+                None
+            } else {
+                self.boards.iter().find(shown).map(|b| b.id)
+            }
+        });
+        self.list
+            .set_toasts(if at.is_none() { model.clone() } else { none() });
         for b in &self.boards {
-            b.ui.set_toasts(model.clone());
+            b.ui.set_toasts(if at == Some(b.id) {
+                model.clone()
+            } else {
+                none()
+            });
         }
     }
 }
@@ -806,12 +846,33 @@ fn wire_context_menu(ui: &MemoWindow) {
 /// window-event hook (the list, the board).
 /// `on_blur` runs when the window loses the focus (a press on the desktop
 /// or another window): its pop-up menus close.
-fn wire_os_modifiers<C: ComponentHandle>(ui: &C, on_blur: impl Fn() + 'static) {
+/// `on_focus` runs when it takes the focus.
+fn wire_os_modifiers<C: ComponentHandle>(
+    ui: &C,
+    on_blur: impl Fn() + 'static,
+    on_focus: impl Fn() + 'static,
+) {
     crate::platform::native::on_event(ui.window(), move |_, ev| {
-        if *ev == crate::platform::native::Event::Focused(false) {
-            on_blur();
+        match *ev {
+            crate::platform::native::Event::Focused(false) => on_blur(),
+            crate::platform::native::Event::Focused(true) => on_focus(),
+            _ => {}
         }
         false
+    });
+}
+
+/// The window `at` (a board's id, None for the list) took the keys: the
+/// toast moves there. Later, as the event may come while the app is borrowed.
+fn toast_follows(app: &Weak<RefCell<App>>, at: Option<i32>) {
+    let weak = app.clone();
+    slint::Timer::single_shot(Duration::ZERO, move || {
+        let Some(app) = weak.upgrade() else { return };
+        let mut a = app.borrow_mut();
+        if a.toast_at != at {
+            a.toast_at = at;
+            a.show_toasts();
+        }
     });
 }
 
@@ -3641,16 +3702,23 @@ fn list_tint_into(a: &App) {
 
 fn wire_list(app: &Shared) {
     let ui = app.borrow().list.clone_strong();
-    wire_os_modifiers(&ui, {
-        let weak = ui.as_weak();
-        move || {
-            if let Some(ui) = weak.upgrade() {
-                ui.set_popup_open(false);
-                ui.set_menu_open(false);
-                ui.set_glass_open(false);
+    wire_os_modifiers(
+        &ui,
+        {
+            let weak = ui.as_weak();
+            move || {
+                if let Some(ui) = weak.upgrade() {
+                    ui.set_popup_open(false);
+                    ui.set_menu_open(false);
+                    ui.set_glass_open(false);
+                }
             }
-        }
-    });
+        },
+        {
+            let weak = Rc::downgrade(app);
+            move || toast_follows(&weak, None)
+        },
+    );
     let weak = Rc::downgrade(app);
     let up = move || weak.upgrade();
     // The list's own colour and opacity (settings.json `list`), as a memo's.
@@ -3695,6 +3763,22 @@ fn wire_list(app: &Shared) {
             if let Some(app) = up() {
                 if let Some(f) = p.strip_prefix("fold:") {
                     // Fold or unfold a place's memos; kept for the next start.
+                    // A double press on a board's name: the first press's fold
+                    // is taken back and the board opens.
+                    let double = {
+                        let mut a = app.borrow_mut();
+                        let now = std::time::Instant::now();
+                        let double = !f.is_empty()
+                            && a.last_fold.as_ref().is_some_and(|(k, at)| {
+                                k == f && now.duration_since(*at) < DOUBLE_PRESS
+                            });
+                        a.last_fold = if double {
+                            None
+                        } else {
+                            Some((f.to_string(), now))
+                        };
+                        double
+                    };
                     {
                         let mut a = app.borrow_mut();
                         match a.prefs.list_folded.iter().position(|x| x == f) {
@@ -3706,6 +3790,9 @@ fn wire_list(app: &Shared) {
                         a.save_prefs();
                     }
                     refresh_list(&app);
+                    if double {
+                        open_board(&app, f, None);
+                    }
                     return;
                 }
                 match p.strip_prefix("board:") {
@@ -5401,6 +5488,7 @@ fn wire_board(app: &Shared, ui: &BoardWindow, id: i32) {
         let weak_app = Rc::downgrade(app);
         crate::platform::native::on_event(ui.window(), move |_, ev| {
             match *ev {
+                Event::Focused(true) => toast_follows(&weak_app, Some(id)),
                 // A press on the desktop or another window closes the
                 // pop-ups, the frames' too.
                 Event::Focused(false) => {
@@ -6401,6 +6489,8 @@ fn start() -> Result<(), slint::PlatformError> {
         board_ask: None,
         selected: std::collections::HashSet::new(),
         sel_anchor: None,
+        last_fold: None,
+        toast_at: None,
         list_model: Rc::new(VecModel::default()),
         toasts: Vec::new(),
         toast_seq: 0,

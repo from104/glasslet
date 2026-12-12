@@ -9,6 +9,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 ## [Unreleased]
 
 ### Added
+- Memo: a board's heading in the list (arrow, icon and name) is one piece. A press folds or unfolds it, a double press opens the board window. The eye shows and takes presses only while the pointer is on the row (always on a phone).
 - Todo: a press on a task row's due-date chip opens the date picker (Google Tasks). A right press still opens the row's menu.
 - Memo: an eye button on a board's heading in the list opens the board, with an "Open board" tooltip. It replaces the "Open board ›" text.
 
@@ -17,6 +18,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - A button's tooltip showed once and never again on that button (shared window and icon buttons, Calc history memo and long number). Setting the timer's `running` dropped its binding.
 
 ### Changed
+- The five desktop apps show one toast at a time; a new one takes the place of the last. Memo shows it in one window, the one last used, instead of the list and every board. Phones keep up to three.
 - Memo on Android: a board is called "메모 묶음" in Korean (`strings-android.tsv`). The desktop keeps "보드".
 - Korean is the default language of the docs. A doc in two languages keeps Korean under the base name (`README.md`) and English with `-en` (`README-en.md`). Release notes come from `CHANGELOG.md`; the deb also ships `README-en.md`.
 

@@ -238,7 +238,9 @@ impl App {
             action: action.into(),
             leaving: false,
         });
-        if self.toasts.len() > 3 {
+        // On the desktop one toast at a time (기현님): a new one takes the
+        // place of the last. A phone keeps three.
+        if self.toasts.len() > if cfg!(target_os = "android") { 3 } else { 1 } {
             self.toasts.remove(0);
         }
         self.ui.set_toasts(model(self.toasts.clone()));

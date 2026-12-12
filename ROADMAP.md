@@ -157,7 +157,7 @@ Glasslet은 QCalc(Quasar/Tauri, `github.com/from104/qcalc`)를 이어받는다.
 동기화(2026-12-03, docs/MEMO-SYNC-DESIGN.md): Google Drive 앱 데이터 폴더(메모당 파일 하나, 삭제는 묘비, 충돌 사본, 안전 정지, 저장과 공유하는 쓰기 잠금), "동기화 폴더로 이동…", `glasslet-cli memo sync`. 공용 Google OAuth는 `glasslet-google`로 이동(Day도 사용). 실제 Google 계정으로는 아직 미확인(OAuth 클라이언트 파일과 Drive API 활성화 필요). 그 과정에서 수정: `Store::save_board`가 다른 프로그램의 board.json 변경을 되돌릴 수 있었음(이제 먼저 다시 읽음). `write_atomic`이 이름 변경 전에 디스크로 동기화.
 
 남은 것:
-- `glasslet-cli memo …`(CLI는 들어왔으나 `memo`는 아직 계획 중이라고 응답)
+- [x] `glasslet-cli memo …`: new, import, ls, search, show, edit, mv, tint, open, rm, restore, trash, board(2026-12-13)
 - 창 위치는 X11(XWayland, Calc와 같음)로 저장·복원. 헤드리스 sway는 클라이언트 이동을 무시해 복원과 "새 메모를 오른쪽에"는 실제 데스크톱(GNOME, KDE, Windows)에서 미확인
 - 흐린 md 기호(원문 보기), Alt+↑/↓ 줄 이동(자체 텍스트 위젯 필요). 줄을 선택하는 여백은 완료(0.3.0)
 - ~~메모를 보드에서 바탕화면으로 끌기~~: 0.3.0에서 완료(보드는 작은 바탕화면, 보드 앵커로 또는 앵커에서 끌기)

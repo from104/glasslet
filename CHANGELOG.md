@@ -9,6 +9,7 @@ Glasslet의 주요 변경 사항 기록.
 ## [Unreleased]
 
 ### 추가
+- `glasslet-cli memo`: 메모 자체를 다루는 명령. `new`(표준입력, `--title`, `--board`, `--tint`, `--open`), `import`, `ls`·`search`(앱과 같은 순위, 초성), `show`(`--raw`), `edit`(텍스트, 표준입력, `--append`, `$EDITOR`), `mv`, `tint`, `open`, `rm`(`--purge`), `restore`, `trash ls|empty`, `board new|rename`, `--data-dir`. ID는 id 앞부분, 경로, 제목. 앱과 같은 `Store`·쓰기 잠금·카드를 씀.
 - Memo, Clock, Day, Todo에 짧은 팁 8개씩(한·영). 처음 실행 때 한 번 열리고 이후 ≡ 메뉴 "짧은 팁"과 F5(Memo·Clock; Day·Todo의 F5는 동기화). 시작 시 보이기는 각 앱 설정의 `showTips`. Calc의 팁 창을 공용 `TipsDialog`로 옮김.
 - 다섯 앱의 ≡ 메뉴에 "정보": 같은 정보 페이지(버전, 설명, 개발자, 라이선스, 링크, Made with Slint).
 - Memo: 목록의 보드 제목 줄은 화살표·아이콘·이름이 한 덩어리. 누르면 펼치기·접기, 두 번 누르면 보드 창 열기. 눈 아이콘은 마우스가 그 줄에 있을 때만 보이고 눌림(폰에는 없음, 줄을 누르면 묶음이 열림).

@@ -8,6 +8,7 @@ mod cli;
 mod clock;
 mod day;
 mod memo;
+mod memo_notes;
 mod sync;
 mod todo;
 mod todo_source;
@@ -30,7 +31,7 @@ Apps:
   todo                     tasks: lists, dues, reminders, repeats, quick add
   agenda                   events and Todo due dates in one list
 
-  memo                     memos: Google Drive sync, moving the data folder
+  memo                     memos: new, list, search, edit, trash, boards, Google Drive sync
   sync                     Google Drive: sign in, sync every app's part
   google                   Google accounts: list, add, sign in again, remove, Drive
 

@@ -1650,3 +1650,58 @@ fn memo_board_delete_asks_for_yes_when_it_holds_memos() {
         Some(1)
     );
 }
+
+#[test]
+fn memo_notes_new_find_edit_trash() {
+    let d = TempDir::new("memo-notes");
+    let data = d.path().join("memo-data");
+    let new = ok(&run(
+        d.path(),
+        &[
+            "--json",
+            "memo",
+            "new",
+            "본문",
+            "--title",
+            "회의 안건",
+            "--tint",
+            "ocean",
+        ],
+    ));
+    let id = new["memo"]["id"].as_str().unwrap().to_string();
+    assert_eq!(new["memo"]["tint"], "ocean");
+    assert_eq!(
+        std::fs::read_to_string(data.join(format!("{id}.md"))).unwrap(),
+        "# 회의 안건\n\n본문\n"
+    );
+    okp(&run(d.path(), &["memo", "board", "new", "업무"]));
+    okp(&run(
+        d.path(),
+        &["memo", "new", "장보기", "--board", "업무 › "],
+    ));
+    // 초성 search, as the app's.
+    let found = ok(&run(d.path(), &["--json", "memo", "search", "ㅎㅇ"]));
+    assert_eq!(found["items"].as_array().unwrap().len(), 1);
+    assert_eq!(found["items"][0]["id"], id.as_str());
+    // A title finds it; --append adds a line.
+    okp(&run(
+        d.path(),
+        &["memo", "edit", "회의 안건", "덧붙임", "--append"],
+    ));
+    let shown = ok(&run(d.path(), &["--json", "memo", "show", &id[..17]]));
+    assert_eq!(shown["memo"]["text"], "# 회의 안건\n\n본문\n덧붙임\n");
+    // Two memos made in one second share the id's start: exit 2.
+    assert_eq!(run(d.path(), &["memo", "show", "2"]).status.code(), Some(2));
+    okp(&run(d.path(), &["memo", "mv", &id, "업무"]));
+    assert!(data.join(format!("업무/{id}.md")).exists());
+    okp(&run(d.path(), &["memo", "rm", &id]));
+    assert!(data.join(format!(".glasslet/trash/업무/{id}.md")).exists());
+    // Emptying a full trash asks for --yes.
+    assert_eq!(
+        run(d.path(), &["memo", "trash", "empty"]).status.code(),
+        Some(3)
+    );
+    okp(&run(d.path(), &["memo", "restore", "회의"]));
+    assert!(data.join(format!("업무/{id}.md")).exists());
+    assert_eq!(run(d.path(), &["memo", "nope"]).status.code(), Some(2));
+}

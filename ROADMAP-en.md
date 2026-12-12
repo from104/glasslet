@@ -157,7 +157,7 @@ Done: memo windows (band on focus/hover, + … ×, six tints shared with Calc (s
 Sync (2026-12-03, docs/MEMO-SYNC-DESIGN.md): Google Drive app data folder (one file per memo, tombstones for deletes, conflict copies, safety stops, write lock shared with saves), "Move to a synced folder…", `glasslet-cli memo sync`. Shared Google OAuth moved to `glasslet-google` (Day uses it too). Not yet checked against a real Google account (needs the OAuth client file and the Drive API on). Fixed while there: `Store::save_board` could undo a board.json change made by another program (it now re-reads first); `write_atomic` now syncs to disk before the rename.
 
 Left:
-- `glasslet-cli memo …` (the CLI has landed; `memo` still answers that it is planned).
+- [x] `glasslet-cli memo …`: new, import, ls, search, show, edit, mv, tint, open, rm, restore, trash, board (2026-12-13).
 - Window places are saved and restored through X11 (XWayland, as Calc); headless sway ignores client moves, so restore and "new memo to the right" are unverified on a real desktop (GNOME, KDE, Windows).
 - Dimmed md signs in the source view, Alt+↑/↓ line moves (need an own text widget). The margin that selects lines is done (0.3.0).
 - ~~Dragging a memo off the board onto the desktop~~: done in 0.3.0 (boards are small desktops; drag onto or off the board's anchor).

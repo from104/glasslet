@@ -1,0 +1,842 @@
+//! `glasslet-cli memo new|ls|show|edit|…`: memos themselves (MEMO-DESIGN
+//! §8). Everything goes through `glasslet-memo-core`'s `Store`, as the app
+//! does: the same names, cards, trash and write lock. A running Memo sees
+//! the change on its next scan.
+
+use std::path::{Path, PathBuf};
+
+use glasslet_memo_core::store::{self, Store};
+use glasslet_memo_core::{Card, search, share};
+use serde_json::{Value, json};
+
+use crate::cli::{CliError, CliResult, GlobalOpts, is_flag, print_out, read_stdin_all};
+use crate::day::{no_more, take_flag, take_opt};
+
+pub const HELP: &str = "\
+glasslet-cli memo — Glasslet Memo (sticky notes) from the command line
+
+Usage:
+  memo new TEXT|- [--title T] [--board B] [--tint T] [--open]
+                                     a new memo (\"-\" reads standard input)
+  memo import FILE... [--board B] [--tint T]
+                                     one memo per .md, .markdown or .txt file
+  memo ls [--board B] [--search Q] [--limit N] [--conflicts]
+                                     newest first; --search ranks as the app does (초성 too)
+  memo search Q [--board B] [--limit N]
+  memo show ID [--raw]               the text (--raw: only the text, nothing added)
+  memo edit ID [TEXT|-] [--append]   replace (or add to) the text; with neither, $EDITOR
+  memo mv ID... BOARD                to another board (\"\" or / = the desktop)
+  memo tint ID... T                  autumn, forest, azalea, amethyst, ocean, grey
+  memo open [ID]                     show it in Glasslet Memo (no ID: the list)
+  memo rm ID... [--purge]            to the trash (--purge deletes for good)
+  memo restore ID...                 from the trash (ID as `memo trash ls` shows it)
+  memo trash ls | trash empty [--yes]
+  memo board list | board new NAME [--in B] | board rename B NAME | board delete B [--yes]
+  memo sync [now|status|google|off|folder]   with Google Drive (memo sync --help)
+
+ID: a memo's id (its file name without .md), the start of it, its path (업무/20261213-0130.md),
+  or its title. Several matches: exit 2 and the candidates.
+B: a board's path (업무/회의) or as the app shows it (업무 › 회의).
+Options: --json, --config-dir DIR, --data-dir DIR (or GLASSLET_MEMO_DIR).
+Exit codes: 0 ok, 1 error, 2 usage, 3 stopped by a safety check.";
+
+/// Width and height of a card on a board (the app's own new memo).
+const BOARD_CARD: f64 = 260.0;
+
+pub struct Ctx<'a> {
+    pub opts: &'a GlobalOpts,
+    pub store: Store,
+}
+
+impl<'a> Ctx<'a> {
+    pub fn open(opts: &'a GlobalOpts, root: &Path) -> CliResult<Ctx<'a>> {
+        let store =
+            Store::open(root).map_err(|e| CliError::err(format!("{}: {e}", root.display())))?;
+        Ok(Ctx { opts, store })
+    }
+}
+
+fn io_err(what: &str, e: std::io::Error) -> CliError {
+    CliError::err(format!("{what}: {e}"))
+}
+
+/// A memo's id: its file name without `.md`.
+pub fn id_of(path: &str) -> &str {
+    let name = path.rsplit('/').next().unwrap_or(path);
+    name.strip_suffix(".md")
+        .or_else(|| name.strip_suffix(".markdown"))
+        .unwrap_or(name)
+}
+
+/// "업무 › 회의", "업무/회의/", "/" → the folder path ("" = the desktop).
+pub fn board_arg(s: &str) -> String {
+    s.split(['›', '/'])
+        .map(str::trim)
+        .filter(|p| !p.is_empty())
+        .collect::<Vec<_>>()
+        .join("/")
+}
+
+fn board_known(store: &Store, b: &str) -> CliResult<String> {
+    let folder = board_arg(b);
+    if folder.is_empty() || store.boards.contains(&folder) {
+        Ok(folder)
+    } else {
+        Err(CliError::err(format!(
+            "no board '{b}' (memo board list; memo board new makes one)"
+        )))
+    }
+}
+
+fn tint_arg(t: &str) -> CliResult<&'static str> {
+    glasslet_shell::tint::canonical(t).ok_or_else(|| {
+        CliError::usage(format!(
+            "unknown tint '{t}' ({})",
+            glasslet_shell::tint::TINTS.join(", ")
+        ))
+    })
+}
+
+/// One way an ID can name a memo: (its path, its title) → a match.
+type Test<'q> = dyn Fn(&str, &str) -> bool + 'q;
+
+/// Paths that match `q`, best kind of match first: a path, an id, the
+/// start of an id, a title (case ignored), the start of a title.
+fn matches<'a>(paths: impl Iterator<Item = (&'a str, String)> + Clone, q: &str) -> Vec<String> {
+    let q = q.trim();
+    let qp = q.trim_start_matches('/');
+    let ql = q.to_lowercase();
+    let tests: [&Test<'_>; 5] = [
+        &|p, _| p == qp || p.strip_suffix(".md") == Some(qp),
+        &|p, _| id_of(p) == q,
+        &|p, _| id_of(p).starts_with(q),
+        &|_, t| t.to_lowercase() == ql,
+        &|_, t| t.to_lowercase().starts_with(&ql),
+    ];
+    for test in tests {
+        let hit: Vec<String> = paths
+            .clone()
+            .filter(|(p, t)| test(p, t))
+            .map(|(p, _)| p.to_string())
+            .collect();
+        if !hit.is_empty() {
+            return hit;
+        }
+    }
+    Vec::new()
+}
+
+fn one(hit: Vec<String>, q: &str, what: &str) -> CliResult<String> {
+    match hit.len() {
+        0 => Err(CliError::err(format!("no {what} \"{q}\""))),
+        1 => Ok(hit.into_iter().next().unwrap_or_default()),
+        n => Err(CliError::usage(format!(
+            "\"{q}\" matches {n} {what}s:\n  {}",
+            hit.iter()
+                .take(12)
+                .cloned()
+                .collect::<Vec<_>>()
+                .join("\n  ")
+        ))),
+    }
+}
+
+/// The memo `q` names (its path).
+pub fn resolve(store: &Store, q: &str) -> CliResult<String> {
+    if q.trim().is_empty() {
+        return Err(CliError::usage("an empty ID"));
+    }
+    let it = store.memos.iter().map(|m| (m.path.as_str(), m.title()));
+    one(matches(it, q), q, "memo")
+}
+
+fn ids(args: &[String], usage: &str) -> CliResult<Vec<String>> {
+    if args.is_empty() {
+        return Err(CliError::usage(usage.to_string()));
+    }
+    if let Some(f) = args.iter().find(|a| is_flag(a)) {
+        return Err(CliError::usage(format!("unexpected '{f}'")));
+    }
+    Ok(args.to_vec())
+}
+
+pub fn memo_json(store: &mut Store, path: &str, with_text: bool) -> Value {
+    let card = store.card(path);
+    let Some(m) = store.get(path) else {
+        return Value::Null;
+    };
+    let mut v = json!({
+        "id": id_of(&m.path),
+        "path": m.path,
+        "board": m.board(),
+        "title": m.title(),
+        "tint": card.map(|c| c.tint).unwrap_or_else(|| glasslet_memo_core::DEFAULT_TINT.into()),
+        "modified": glasslet_shell::time::datetime(m.modified as i64),
+        "modified_ms": m.modified,
+        "bytes": m.len,
+        "conflict": m.conflict,
+    });
+    if with_text {
+        v["text"] = Value::String(m.text.clone());
+    }
+    v
+}
+
+fn line(store: &Store, path: &str) -> String {
+    let Some(m) = store.get(path) else {
+        return path.to_string();
+    };
+    let t = glasslet_shell::time::datetime(m.modified as i64);
+    let when = t.get(..16).unwrap_or(&t);
+    let board = if m.board().is_empty() {
+        String::new()
+    } else {
+        format!("  [{}]", m.board().replace('/', " › "))
+    };
+    let title = m.title();
+    let title = if title.is_empty() { "(empty)" } else { &title };
+    format!("{}  {when}  {title}{board}", id_of(&m.path))
+}
+
+/// A new memo in `folder`, as the app's own: a free place on the board,
+/// on top, `tint`.
+fn create(store: &mut Store, folder: &str, text: &str, tint: &str) -> CliResult<String> {
+    let b = store.board_mut(folder);
+    let (x, y) = b.free_spot(4);
+    let mut card = Card::new(x, y, tint);
+    card.z = b.top_z() + 1;
+    if !folder.is_empty() {
+        card.w = BOARD_CARD;
+        card.h = BOARD_CARD;
+    }
+    store
+        .create(folder, text, "Untitled", Some(card))
+        .map_err(|e| io_err("could not make a memo", e))
+}
+
+fn new(ctx: &mut Ctx, args: &[String]) -> CliResult<()> {
+    let mut a = args.to_vec();
+    let title = take_opt(&mut a, "--title")?;
+    let board = take_opt(&mut a, "--board")?;
+    let tint = take_opt(&mut a, "--tint")?
+        .map(|t| tint_arg(&t))
+        .transpose()?
+        .unwrap_or(glasslet_memo_core::DEFAULT_TINT);
+    let open = take_flag(&mut a, "--open");
+    let body = match a.first().map(String::as_str) {
+        Some("-") => {
+            let b = read_stdin_all()?;
+            a.remove(0);
+            b
+        }
+        Some(s) if !is_flag(s) => a.remove(0),
+        _ if title.is_some() => String::new(),
+        _ => {
+            return Err(CliError::usage(
+                "memo new TEXT|- [--title T] [--board B] [--tint T]",
+            ));
+        }
+    };
+    no_more(&a)?;
+    let folder = match &board {
+        Some(b) => board_known(&ctx.store, b)?,
+        None => String::new(),
+    };
+    let text = share::memo_text(title.as_deref(), &body)
+        .map_err(|r| CliError::err(r.message().to_string()))?;
+    let path = create(&mut ctx.store, &folder, &text, tint)?;
+    if open {
+        open_in_app(&path)?;
+    }
+    let v = memo_json(&mut ctx.store, &path, false);
+    print_out(
+        ctx.opts,
+        &json!({"v": 1, "memo": v, "opened": open}),
+        &format!("added {}", line(&ctx.store, &path)),
+    );
+    Ok(())
+}
+
+fn import(ctx: &mut Ctx, args: &[String]) -> CliResult<()> {
+    let mut a = args.to_vec();
+    let board = take_opt(&mut a, "--board")?;
+    let tint = take_opt(&mut a, "--tint")?
+        .map(|t| tint_arg(&t))
+        .transpose()?
+        .unwrap_or(glasslet_memo_core::DEFAULT_TINT);
+    let files = ids(&a, "memo import FILE... [--board B] [--tint T]")?;
+    let folder = match &board {
+        Some(b) => board_known(&ctx.store, b)?,
+        None => String::new(),
+    };
+    let mut made = Vec::new();
+    let mut refused = Vec::new();
+    for f in &files {
+        match share::file_text(Path::new(f)) {
+            Ok(text) => made.push(create(&mut ctx.store, &folder, &text, tint)?),
+            Err(r) => refused.push((f.clone(), r.message().to_string())),
+        }
+    }
+    let mut plain: Vec<String> = made
+        .iter()
+        .map(|p| format!("added {}", line(&ctx.store, p)))
+        .collect();
+    for (f, why) in &refused {
+        plain.push(format!("not taken: {f}: {why}"));
+    }
+    let memos: Vec<Value> = made
+        .iter()
+        .map(|p| memo_json(&mut ctx.store, p, false))
+        .collect();
+    let refused_json: Vec<Value> = refused
+        .iter()
+        .map(|(f, why)| json!({"file": f, "reason": why}))
+        .collect();
+    print_out(
+        ctx.opts,
+        &json!({"v": 1, "memos": memos, "refused": refused_json}),
+        &plain.join("\n"),
+    );
+    if made.is_empty() {
+        return Err(CliError::err("no memo made"));
+    }
+    Ok(())
+}
+
+fn ls(ctx: &mut Ctx, args: &[String], query: Option<String>) -> CliResult<()> {
+    let mut a = args.to_vec();
+    let board = take_opt(&mut a, "--board")?;
+    let q = match query {
+        Some(q) => Some(q),
+        None => take_opt(&mut a, "--search")?,
+    };
+    let limit = take_opt(&mut a, "--limit")?
+        .map(|n| {
+            n.parse::<usize>()
+                .map_err(|_| CliError::usage(format!("--limit needs a number, not '{n}'")))
+        })
+        .transpose()?;
+    let conflicts = take_flag(&mut a, "--conflicts");
+    no_more(&a)?;
+    let folder = board.map(|b| board_known(&ctx.store, &b)).transpose()?;
+    let shown: Vec<&glasslet_memo_core::Memo> = ctx
+        .store
+        .memos
+        .iter()
+        .filter(|m| folder.as_deref().is_none_or(|f| m.board() == f))
+        .filter(|m| !conflicts || m.conflict)
+        .collect();
+    let mut paths: Vec<String> = match q.as_deref().map(str::trim).filter(|q| !q.is_empty()) {
+        Some(q) => {
+            let prepared: Vec<search::Prepared> = shown
+                .iter()
+                .map(|m| search::Prepared::new(&m.text))
+                .collect();
+            search::rank(prepared.iter(), q)
+                .into_iter()
+                .map(|(i, _)| shown[i].path.clone())
+                .collect()
+        }
+        None => shown.iter().map(|m| m.path.clone()).collect(),
+    };
+    if let Some(n) = limit {
+        paths.truncate(n);
+    }
+    let plain = paths
+        .iter()
+        .map(|p| line(&ctx.store, p))
+        .collect::<Vec<_>>()
+        .join("\n");
+    let items: Vec<Value> = paths
+        .iter()
+        .map(|p| memo_json(&mut ctx.store, p, false))
+        .collect();
+    print_out(
+        ctx.opts,
+        &json!({"v": 1, "root": ctx.store.root, "items": items}),
+        &plain,
+    );
+    Ok(())
+}
+
+fn show(ctx: &mut Ctx, args: &[String]) -> CliResult<()> {
+    let mut a = args.to_vec();
+    let raw = take_flag(&mut a, "--raw");
+    let q = a
+        .first()
+        .cloned()
+        .ok_or_else(|| CliError::usage("memo show ID [--raw]"))?;
+    no_more(&a[1..])?;
+    let path = resolve(&ctx.store, &q)?;
+    let v = memo_json(&mut ctx.store, &path, true);
+    let text = v["text"].as_str().unwrap_or_default();
+    if raw && !ctx.opts.json {
+        print!("{text}");
+        return Ok(());
+    }
+    let plain = format!(
+        "{}\nid: {}  board: {}  tint: {}  changed: {}\n\n{}",
+        v["title"].as_str().unwrap_or_default(),
+        v["id"].as_str().unwrap_or_default(),
+        if v["board"] == "" {
+            "(desktop)"
+        } else {
+            v["board"].as_str().unwrap_or_default()
+        },
+        v["tint"].as_str().unwrap_or_default(),
+        v["modified"].as_str().unwrap_or_default(),
+        text.trim_end()
+    );
+    print_out(ctx.opts, &json!({"v": 1, "memo": v}), &plain);
+    Ok(())
+}
+
+/// The text after `$EDITOR` (`$VISUAL` first) changed a copy of it.
+fn in_editor(path: &str, text: &str) -> CliResult<String> {
+    let editor = std::env::var("VISUAL")
+        .ok()
+        .or_else(|| std::env::var("EDITOR").ok())
+        .filter(|e| !e.trim().is_empty())
+        .ok_or_else(|| {
+            CliError::usage("memo edit ID TEXT|- (or set EDITOR to edit in an editor)")
+        })?;
+    let tmp: PathBuf = std::env::temp_dir().join(format!(
+        "glasslet-memo-{}-{}.md",
+        std::process::id(),
+        id_of(path)
+    ));
+    std::fs::write(&tmp, text).map_err(|e| io_err(&tmp.display().to_string(), e))?;
+    // The editor may carry arguments ("code -w").
+    let mut parts = editor.split_whitespace();
+    let prog = parts.next().unwrap_or_default();
+    let status = std::process::Command::new(prog)
+        .args(parts)
+        .arg(&tmp)
+        .status();
+    let back = std::fs::read_to_string(&tmp);
+    let _ = std::fs::remove_file(&tmp);
+    match status {
+        Ok(s) if s.success() => back.map_err(|e| io_err("the edited copy", e)),
+        Ok(s) => Err(CliError::err(format!(
+            "{prog} ended with {s}; nothing saved"
+        ))),
+        Err(e) => Err(io_err(prog, e)),
+    }
+}
+
+fn edit(ctx: &mut Ctx, args: &[String]) -> CliResult<()> {
+    let mut a = args.to_vec();
+    let append = take_flag(&mut a, "--append");
+    let q = if a.is_empty() || is_flag(&a[0]) {
+        return Err(CliError::usage("memo edit ID [TEXT|-] [--append]"));
+    } else {
+        a.remove(0)
+    };
+    let path = resolve(&ctx.store, &q)?;
+    let old = ctx
+        .store
+        .get(&path)
+        .map(|m| (m.text.clone(), m.lossy))
+        .unwrap_or_default();
+    if old.1 {
+        return Err(CliError::err(format!(
+            "{path} is not UTF-8 text; Memo never writes it"
+        )));
+    }
+    let given = match a.first().map(String::as_str) {
+        Some("-") => {
+            a.remove(0);
+            Some(read_stdin_all()?)
+        }
+        Some(s) if !is_flag(s) => Some(a.remove(0)),
+        _ => None,
+    };
+    no_more(&a)?;
+    let new = match given {
+        Some(t) if append => {
+            let mut s = old.0.clone();
+            if !s.is_empty() && !s.ends_with('\n') {
+                s.push('\n');
+            }
+            s.push_str(&t);
+            if !s.ends_with('\n') {
+                s.push('\n');
+            }
+            s
+        }
+        Some(t) => t,
+        None if append => return Err(CliError::usage("memo edit ID TEXT|- --append")),
+        None => in_editor(&path, &old.0)?,
+    };
+    if new == old.0 {
+        print_out(
+            ctx.opts,
+            &json!({"v": 1, "memo": memo_json(&mut ctx.store, &path, false), "changed": false}),
+            "unchanged",
+        );
+        return Ok(());
+    }
+    let written = ctx
+        .store
+        .write_checked(&path, &new)
+        .map_err(|e| io_err(&path, e))?;
+    if !written {
+        return Err(CliError::err(format!(
+            "{path} changed on disk meanwhile; nothing written (try again)"
+        )));
+    }
+    print_out(
+        ctx.opts,
+        &json!({"v": 1, "memo": memo_json(&mut ctx.store, &path, false), "changed": true}),
+        &format!("saved {}", line(&ctx.store, &path)),
+    );
+    Ok(())
+}
+
+fn mv(ctx: &mut Ctx, args: &[String]) -> CliResult<()> {
+    let usage = "memo mv ID... BOARD";
+    let mut a = ids(args, usage)?;
+    if a.len() < 2 {
+        return Err(CliError::usage(usage));
+    }
+    let to = board_known(&ctx.store, &a.pop().unwrap_or_default())?;
+    let paths = a
+        .iter()
+        .map(|q| resolve(&ctx.store, q))
+        .collect::<CliResult<Vec<_>>>()?;
+    let mut moved = Vec::new();
+    for p in paths {
+        if store::parent_of(&p) == to {
+            moved.push(p);
+            continue;
+        }
+        let np = ctx.store.move_to(&p, &to).map_err(|e| io_err(&p, e))?;
+        moved.push(np);
+    }
+    let plain = moved
+        .iter()
+        .map(|p| format!("moved {}", line(&ctx.store, p)))
+        .collect::<Vec<_>>()
+        .join("\n");
+    let items: Vec<Value> = moved
+        .iter()
+        .map(|p| memo_json(&mut ctx.store, p, false))
+        .collect();
+    print_out(ctx.opts, &json!({"v": 1, "items": items}), &plain);
+    Ok(())
+}
+
+fn tint(ctx: &mut Ctx, args: &[String]) -> CliResult<()> {
+    let usage = "memo tint ID... T";
+    let mut a = ids(args, usage)?;
+    if a.len() < 2 {
+        return Err(CliError::usage(usage));
+    }
+    let t = tint_arg(&a.pop().unwrap_or_default())?;
+    let paths = a
+        .iter()
+        .map(|q| resolve(&ctx.store, q))
+        .collect::<CliResult<Vec<_>>>()?;
+    for p in &paths {
+        ctx.store
+            .update_card(p, |c| c.tint = t.to_string())
+            .map_err(|e| io_err(p, e))?;
+    }
+    let items: Vec<Value> = paths
+        .iter()
+        .map(|p| memo_json(&mut ctx.store, p, false))
+        .collect();
+    print_out(
+        ctx.opts,
+        &json!({"v": 1, "items": items}),
+        &format!(
+            "{t}: {}",
+            paths
+                .iter()
+                .map(|p| id_of(p))
+                .collect::<Vec<_>>()
+                .join(", ")
+        ),
+    );
+    Ok(())
+}
+
+fn open_in_app(path: &str) -> CliResult<()> {
+    let o = glasslet_shell::reminders::Open {
+        app: "memo".into(),
+        id: path.to_string(),
+    };
+    if glasslet_shell::reminders::open(&o) {
+        Ok(())
+    } else {
+        Err(CliError::err("could not start glasslet-memo"))
+    }
+}
+
+fn open(ctx: &mut Ctx, args: &[String]) -> CliResult<()> {
+    let path = match args.first() {
+        Some(q) => {
+            no_more(&args[1..])?;
+            resolve(&ctx.store, q)?
+        }
+        None => String::new(),
+    };
+    open_in_app(&path)?;
+    print_out(ctx.opts, &json!({"v": 1, "opened": path}), "");
+    Ok(())
+}
+
+fn rm(ctx: &mut Ctx, args: &[String]) -> CliResult<()> {
+    let mut a = args.to_vec();
+    let purge = take_flag(&mut a, "--purge");
+    let a = ids(&a, "memo rm ID... [--purge]")?;
+    let paths = a
+        .iter()
+        .map(|q| resolve(&ctx.store, q))
+        .collect::<CliResult<Vec<_>>>()?;
+    let mut out = Vec::new();
+    for p in &paths {
+        let title = ctx.store.get(p).map(|m| m.title()).unwrap_or_default();
+        let t = ctx.store.trash(p).map_err(|e| io_err(p, e))?;
+        if purge {
+            ctx.store
+                .purge(&t.trash_path)
+                .map_err(|e| io_err(&t.trash_path, e))?;
+        }
+        out.push((p.clone(), t.trash_path, title));
+    }
+    let verb = if purge { "deleted" } else { "to the trash" };
+    let plain = out
+        .iter()
+        .map(|(p, _, t)| format!("{verb}: {}  {t}", id_of(p)))
+        .collect::<Vec<_>>()
+        .join("\n");
+    let items: Vec<Value> = out
+        .iter()
+        .map(|(p, tp, t)| json!({"id": id_of(p), "path": p, "trash_path": if purge { Value::Null } else { json!(tp) }, "title": t}))
+        .collect();
+    print_out(
+        ctx.opts,
+        &json!({"v": 1, "purged": purge, "items": items}),
+        &plain,
+    );
+    Ok(())
+}
+
+fn trash_hits(store: &Store, q: &str) -> CliResult<String> {
+    let items = store.trash_list();
+    let it = items.iter().map(|t| {
+        (
+            t.path.as_str(),
+            glasslet_memo_core::names::title_of(&t.text),
+        )
+    });
+    // The iterator borrows `items`; collect before it goes.
+    let hit = matches(it, q);
+    one(hit, q, "memo in the trash")
+}
+
+fn restore(ctx: &mut Ctx, args: &[String]) -> CliResult<()> {
+    let a = ids(args, "memo restore ID...")?;
+    let paths = a
+        .iter()
+        .map(|q| trash_hits(&ctx.store, q))
+        .collect::<CliResult<Vec<_>>>()?;
+    let mut back = Vec::new();
+    for tp in &paths {
+        back.push(ctx.store.restore(tp).map_err(|e| io_err(tp, e))?);
+    }
+    let plain = back
+        .iter()
+        .map(|p| format!("restored {}", line(&ctx.store, p)))
+        .collect::<Vec<_>>()
+        .join("\n");
+    let items: Vec<Value> = back
+        .iter()
+        .map(|p| memo_json(&mut ctx.store, p, false))
+        .collect();
+    print_out(ctx.opts, &json!({"v": 1, "items": items}), &plain);
+    Ok(())
+}
+
+fn trash(ctx: &mut Ctx, args: &[String]) -> CliResult<()> {
+    let mut a = args.to_vec();
+    let sub = if a.is_empty() {
+        "ls".to_string()
+    } else {
+        a.remove(0)
+    };
+    match sub.as_str() {
+        "ls" | "list" => {
+            no_more(&a)?;
+            let items = ctx.store.trash_list();
+            let plain = items
+                .iter()
+                .map(|t| {
+                    let w = glasslet_shell::time::datetime(t.modified as i64);
+                    format!(
+                        "{}  {}  {}",
+                        id_of(&t.path),
+                        w.get(..16).unwrap_or(&w),
+                        glasslet_memo_core::names::title_of(&t.text)
+                    )
+                })
+                .collect::<Vec<_>>()
+                .join("\n");
+            let list: Vec<Value> = items
+                .iter()
+                .map(|t| {
+                    json!({
+                        "id": id_of(&t.path),
+                        "path": t.path,
+                        "board": store::parent_of(&t.path),
+                        "title": glasslet_memo_core::names::title_of(&t.text),
+                        "modified_ms": t.modified,
+                    })
+                })
+                .collect();
+            print_out(ctx.opts, &json!({"v": 1, "items": list}), &plain);
+            Ok(())
+        }
+        "empty" => {
+            let yes = take_flag(&mut a, "--yes");
+            no_more(&a)?;
+            let items = ctx.store.trash_list();
+            if !items.is_empty() && !yes {
+                return Err(CliError {
+                    code: 3,
+                    message: format!(
+                        "the trash holds {} memos; run again with --yes to delete them for good",
+                        items.len()
+                    ),
+                });
+            }
+            for t in &items {
+                ctx.store.purge(&t.path).map_err(|e| io_err(&t.path, e))?;
+            }
+            print_out(
+                ctx.opts,
+                &json!({"v": 1, "deleted": items.len()}),
+                &format!("deleted {} memos for good", items.len()),
+            );
+            Ok(())
+        }
+        other => Err(CliError::usage(format!(
+            "unknown 'memo trash {other}' (ls, empty)"
+        ))),
+    }
+}
+
+/// `memo board new NAME [--in B]`, `memo board rename B NAME`.
+pub fn board_new(ctx: &mut Ctx, args: &[String]) -> CliResult<()> {
+    let mut a = args.to_vec();
+    let parent = take_opt(&mut a, "--in")?;
+    let name = match a.first() {
+        Some(n) if !is_flag(n) => a.remove(0),
+        _ => return Err(CliError::usage("memo board new NAME [--in B]")),
+    };
+    no_more(&a)?;
+    let parent = match parent {
+        Some(p) => board_known(&ctx.store, &p)?,
+        None => String::new(),
+    };
+    let folder = ctx
+        .store
+        .new_board(&parent, &name, "Board")
+        .map_err(|e| io_err(&name, e))?;
+    print_out(
+        ctx.opts,
+        &json!({"v": 1, "board": folder}),
+        &format!("made board '{folder}'"),
+    );
+    Ok(())
+}
+
+pub fn board_rename(ctx: &mut Ctx, args: &[String]) -> CliResult<()> {
+    let usage = "memo board rename B NAME";
+    if args.len() != 2 || args.iter().any(|a| is_flag(a)) {
+        return Err(CliError::usage(usage));
+    }
+    let from = board_known(&ctx.store, &args[0])?;
+    if from.is_empty() {
+        return Err(CliError::usage("the desktop has no name to change"));
+    }
+    let to = ctx
+        .store
+        .rename_board(&from, &args[1])
+        .map_err(|e| io_err(&from, e))?;
+    print_out(
+        ctx.opts,
+        &json!({"v": 1, "from": from, "board": to}),
+        &format!("board '{from}' is now '{to}'"),
+    );
+    Ok(())
+}
+
+/// The note commands; `None` when `cmd` is not one of them.
+pub fn run(cmd: &str, args: &[String], opts: &GlobalOpts, root: &Path) -> Option<CliResult<()>> {
+    let f: fn(&mut Ctx, &[String]) -> CliResult<()> = match cmd {
+        "new" | "add" => new,
+        "import" => import,
+        "ls" | "list" => |c, a| ls(c, a, None),
+        "search" => |c, a| {
+            let Some(q) = a.first().filter(|q| !is_flag(q)) else {
+                return Err(CliError::usage("memo search Q [--board B] [--limit N]"));
+            };
+            ls(c, &a[1..], Some(q.clone()))
+        },
+        "show" | "cat" => show,
+        "edit" => edit,
+        "mv" | "move" => mv,
+        "tint" => tint,
+        "open" => open,
+        "rm" | "delete" => rm,
+        "restore" => restore,
+        "trash" => trash,
+        _ => return None,
+    };
+    if args.iter().any(|a| crate::cli::is_help(a)) {
+        println!("{HELP}");
+        return Some(Ok(()));
+    }
+    Some(Ctx::open(opts, root).and_then(|mut c| f(&mut c, args)))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn boards_read_as_the_app_writes_them() {
+        assert_eq!(board_arg("업무 › 회의"), "업무/회의");
+        assert_eq!(board_arg("/업무/회의/"), "업무/회의");
+        assert_eq!(board_arg("/"), "");
+        assert_eq!(board_arg(""), "");
+    }
+
+    #[test]
+    fn ids_match_path_then_id_then_title() {
+        let memos = [
+            ("20261213-013000-ab3k.md", "회의 안건".to_string()),
+            ("업무/20261213-013100-cd4m.md", "회의록".to_string()),
+            ("장보기.md", "장보기".to_string()),
+        ];
+        let it = memos.iter().map(|(p, t)| (*p, t.clone()));
+        assert_eq!(
+            matches(it.clone(), "업무/20261213-013100-cd4m"),
+            ["업무/20261213-013100-cd4m.md"]
+        );
+        assert_eq!(
+            matches(it.clone(), "20261213-0130"),
+            ["20261213-013000-ab3k.md"]
+        );
+        assert_eq!(matches(it.clone(), "20261213").len(), 2);
+        assert_eq!(
+            matches(it.clone(), "회의록"),
+            ["업무/20261213-013100-cd4m.md"]
+        );
+        assert_eq!(matches(it.clone(), "회의").len(), 2);
+        assert_eq!(matches(it.clone(), "장보기"), ["장보기.md"]);
+        assert!(matches(it, "없음").is_empty());
+    }
+}

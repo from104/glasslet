@@ -9,6 +9,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 ## [Unreleased]
 
 ### Added
+- `glasslet-cli memo` handles memos themselves: `new` (standard input, `--title`, `--board`, `--tint`, `--open`), `import`, `ls` and `search` (the app's ranking, 초성 too), `show` (`--raw`), `edit` (text, standard input, `--append`, `$EDITOR`), `mv`, `tint`, `open`, `rm` (`--purge`), `restore`, `trash ls|empty`, `board new|rename`, `--data-dir`. An ID is the start of an id, a path or a title. The same `Store`, write lock and cards as the app.
 - Eight short tips each in Memo, Clock, Day and Todo (Korean and English). They open once on the first start, then from "Short tips" in the ≡ menu and F5 (Memo, Clock; F5 is sync in Day and Todo). Showing them at start is each app's `showTips` setting. Calc's tips dialog is the shared `TipsDialog` now.
 - "About" in the ≡ menu of all five apps: one About page (version, description, developer, license, links, Made with Slint).
 - Memo: a board's heading in the list (arrow, icon and name) is one piece. A press folds or unfolds it, a double press opens the board window. The eye shows and takes presses only while the pointer is on the row (a phone has none; a tap on the row opens the board).

@@ -1,5 +1,5 @@
-//! `glasslet-cli memo …`: Memo's sync (MEMO-SYNC-DESIGN §9) and boards
-//! (list, delete); the rest of Memo's commands come later (SUITE-PLAN).
+//! `glasslet-cli memo …`: Memo's sync (MEMO-SYNC-DESIGN §9), boards, and
+//! the memos themselves (`memo_notes`).
 
 use std::path::PathBuf;
 
@@ -15,6 +15,8 @@ glasslet-cli memo sync google [--client FILE]      sign in in the browser (clien
 glasslet-cli memo sync off                         stop Drive sync, forget the sign-in here
 glasslet-cli memo sync folder PATH                 move the data folder (copy, check, switch)
 glasslet-cli memo board list                       every board, with how many memos it holds
+glasslet-cli memo board new NAME [--in BOARD]      make a board (a folder)
+glasslet-cli memo board rename BOARD NAME          rename a board, keeping its memos
 glasslet-cli memo board delete BOARD [--yes]       move a board and its memos to the trash
                                                    (BOARD as listed; one with memos needs --yes)
 
@@ -44,6 +46,22 @@ fn data_root(p: &Paths) -> PathBuf {
 }
 
 pub fn run(args: &[String], opts: &GlobalOpts) -> CliResult<()> {
+    let mut args = args.to_vec();
+    // `--data-dir DIR` stands for GLASSLET_MEMO_DIR (as todo's does).
+    let data_dir = take_opt(&mut args, "--data-dir")?.map(PathBuf::from);
+    let root = || -> CliResult<PathBuf> {
+        match &data_dir {
+            Some(d) => Ok(d.clone()),
+            None => Ok(data_root(&paths(opts)?)),
+        }
+    };
+    let args = &args[..];
+    if let Some(cmd) = args.first()
+        && !matches!(cmd.as_str(), "sync" | "board")
+        && let Some(r) = crate::memo_notes::run(cmd, &args[1..], opts, &root()?)
+    {
+        return r;
+    }
     match args.first().map(String::as_str) {
         Some("sync")
             if args
@@ -54,15 +72,13 @@ pub fn run(args: &[String], opts: &GlobalOpts) -> CliResult<()> {
             Ok(())
         }
         Some("sync") => sync(&args[1..], opts),
-        Some("board") => board(&args[1..], opts),
+        Some("board") => board(&args[1..], opts, root()?),
         None | Some("-h") | Some("--help") | Some("help") => {
-            println!("{HELP}");
+            println!("{}", crate::memo_notes::HELP);
             Ok(())
         }
-        // The other memo commands are planned (SUITE-PLAN): a runtime error,
-        // as before, not a usage one.
-        Some(other) => Err(CliError::err(format!(
-            "'memo {other}' is not yet implemented (planned in Glasslet Suite); memo sync and memo board are here"
+        Some(other) => Err(CliError::usage(format!(
+            "unknown 'memo {other}' (glasslet-cli memo --help)"
         ))),
     }
 }
@@ -70,8 +86,7 @@ pub fn run(args: &[String], opts: &GlobalOpts) -> CliResult<()> {
 /// `memo board …`: list boards, delete one (to the trash, as the app does:
 /// the app takes the change in, and the next Drive sync deletes it on
 /// other PCs). A board with memos asks for `--yes` (exit 3 without it).
-fn board(args: &[String], opts: &GlobalOpts) -> CliResult<()> {
-    let root = data_root(&paths(opts)?);
+fn board(args: &[String], opts: &GlobalOpts, root: PathBuf) -> CliResult<()> {
     let mut rest = args.to_vec();
     let sub = if rest.is_empty() {
         "list".to_string()
@@ -108,7 +123,15 @@ fn board(args: &[String], opts: &GlobalOpts) -> CliResult<()> {
             print_out(opts, &json!({"v": 1, "root": root, "boards": list}), &plain);
             Ok(())
         }
-        "delete" => {
+        "new" | "add" => {
+            let mut c = crate::memo_notes::Ctx::open(opts, &root)?;
+            crate::memo_notes::board_new(&mut c, &rest)
+        }
+        "rename" => {
+            let mut c = crate::memo_notes::Ctx::open(opts, &root)?;
+            crate::memo_notes::board_rename(&mut c, &rest)
+        }
+        "delete" | "rm" => {
             let yes = take_flag(&mut rest, "--yes");
             let Some(name) = (!rest.is_empty()).then(|| rest.remove(0)) else {
                 return Err(CliError::usage("memo board delete BOARD [--yes]"));
@@ -156,7 +179,7 @@ fn board(args: &[String], opts: &GlobalOpts) -> CliResult<()> {
             Ok(())
         }
         other => Err(CliError::usage(format!(
-            "unknown 'memo board {other}' (list, delete)"
+            "unknown 'memo board {other}' (list, new, rename, delete)"
         ))),
     }
 }

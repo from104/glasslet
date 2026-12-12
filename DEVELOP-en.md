@@ -143,6 +143,9 @@ tools/vp/                   a virtual pointer for clicks in headless tests
 ### Add a string
 Add a line to `crates/glasslet-calc-core/src/i18n/strings.tsv`: the English text, a tab, the Korean text, then 8 tabs for the other languages. `{}` marks a value. A line break in a toast is written as `\n`. The `tables_are_complete` test fails when a row lacks Korean.
 
+### After a CLI change
+When a `glasslet-cli` command or its help changes, run `tools/agent-skill/gen.sh` to rebuild the agent skill's `skills/glasslet/references/`. `--check` only compares. Add a new command's use and cautions to `skills/glasslet/SKILL.md` by hand (`skills/README-en.md`).
+
 ## Check it on screen without touching your desktop
 
 A headless sway shows the app without a monitor and needs no screenshot permission:

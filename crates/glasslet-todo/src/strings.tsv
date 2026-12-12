@@ -14,18 +14,18 @@ No reminder	알림 없음
 Reminder	알림
 Reminder…	알림…
 Remind at (on the due day)	알림 시각 (마감 날)
-Clock is off, so it will not ring	Clock이 꺼져 있어 울리지 않아요
+Clock is off, so it will not ring	Clock이 꺼져 있어 울리지 않습니다
 Start Clock	Clock 켜기
-Clock started	Clock을 켰어요
-Clock was not found next to Todo	Todo 옆에서 Clock을 찾지 못했어요
-A scratch run does not start Clock	시험 실행에서는 Clock을 켜지 않아요
-A list leaves with Empty the trash	목록은 휴지통 비우기로 지워져요
-A step was skipped: {}	한 단계를 건너뛰었어요: {}
-Sync conflict in {} (marked !)	{} 목록에 동기화 충돌이 있어요 (! 표시)
-{}: a sync conflict copy waits (this list shows this PC's version)	{}: 동기화 충돌 사본이 있어요 (이 목록은 이 PC의 것)
+Clock started	Clock을 켰습니다
+Clock was not found next to Todo	Todo 옆에서 Clock을 찾지 못했습니다
+A scratch run does not start Clock	시험 실행에서는 Clock을 켜지 않습니다
+A list leaves with Empty the trash	목록은 휴지통 비우기로 지워집니다
+A step was skipped: {}	한 단계를 건너뛰었습니다: {}
+Sync conflict in {} (marked !)	{} 목록에 동기화 충돌이 있습니다 (! 표시)
+{}: a sync conflict copy waits (this list shows this PC's version)	{}: 동기화 충돌 사본이 있습니다 (이 목록은 이 PC의 것)
 Put the copy aside (kept in trash/conflicts)	사본 치우기 (trash/conflicts에 보관)
-A task needs a title	제목이 있어야 해요
-Added to {}	{}에 추가했어요
+A task needs a title	제목이 있어야 합니다
+Added to {}	{}에 추가했습니다
 All	전체
 Today	오늘
 Upcoming	예정
@@ -36,7 +36,7 @@ LISTS	목록
 List	목록
 List name	목록 이름
 List {}	목록 {}
-List {} went to the trash	{} 목록을 휴지통으로 옮겼어요
+List {} went to the trash	{} 목록을 휴지통으로 옮겼습니다
 List to the trash	목록 휴지통으로
 New list	새 목록 만들기
 New list {}	새 목록 {}
@@ -47,7 +47,7 @@ Later this week	이번 주
 Next week	다음 주
 Always on top, off	항상 위, 꺼짐
 Always on top, on	항상 위, 켜짐
-Another program is writing; try again	다른 프로그램이 쓰는 중이에요. 다시 해 보세요
+Another program is writing; try again	다른 프로그램이 쓰는 중입니다. 다시 해 보십시오
 Another reading: ↓ ↑	다른 뜻: ↓ ↑
 Any time	시각 없음
 Back	뒤로
@@ -59,15 +59,15 @@ Color and opacity	색과 불투명도
 Color theme	색 테마
 Glass opacity	유리 불투명도
 Tint, opacity and always on top	틴트, 불투명도, 항상 위
-Date views cannot be reordered	날짜 순 보기에서는 옮길 수 없어요
+Date views cannot be reordered	날짜 순 보기에서는 옮길 수 없습니다
 Delete	지우기
 Delete a digit	한 자리 지우기
-Delete for good?	아주 지울까요?
-“{}” cannot be brought back.	“{}”은(는) 되돌릴 수 없어요.
-“{}” went to the trash	“{}”을(를) 휴지통으로 옮겼어요
-{} tasks went to the trash	할일 {}개를 휴지통으로 옮겼어요
-{} finished tasks went to the trash	완료한 할일 {}개를 휴지통으로 옮겼어요
-{} tasks changed	할일 {}개를 바꿨어요
+Delete for good?	아주 지우시겠습니까?
+“{}” cannot be brought back.	“{}”은(는) 되돌릴 수 없습니다.
+“{}” went to the trash	“{}”을(를) 휴지통으로 옮겼습니다
+{} tasks went to the trash	할일 {}개를 휴지통으로 옮겼습니다
+{} finished tasks went to the trash	완료한 할일 {}개를 휴지통으로 옮겼습니다
+{} tasks changed	할일 {}개를 바꿨습니다
 Details	자세히
 Done	완료
 Not done	안 끝남
@@ -78,17 +78,17 @@ Due time (empty = all day)	마감 시각 (비우면 하루 종일)
 Edit title	제목 고치기
 Title	제목
 Empty the trash	휴지통 비우기
-Empty the trash?	휴지통을 비울까요?
-{} items are deleted for good. This cannot be undone.	{}개를 아주 지워요. 되돌릴 수 없어요.
-Every action has one key. Sticky keys work: press Alt or Ctrl, then the key. Repeats, focus timers and the small window come in the next release.	모든 동작에 키가 하나씩 있어요. 고정 키도 돼요: Alt나 Ctrl을 누른 뒤 키. 반복·집중 타이머·작은 창은 다음 판에 나와요.
-Finished tasks gather here.	끝낸 할일이 여기에 모여요.
-Finished tasks to the trash?	완료한 할일을 휴지통으로 옮길까요?
+Empty the trash?	휴지통을 비우시겠습니까?
+{} items are deleted for good. This cannot be undone.	{}개를 아주 지웁니다. 되돌릴 수 없습니다.
+Every action has one key. Sticky keys work: press Alt or Ctrl, then the key. Repeats, focus timers and the small window come in the next release.	모든 동작에 키가 하나씩 있습니다. 고정 키도 됩니다: Alt나 Ctrl을 누른 뒤 키. 반복·집중 타이머·작은 창은 다음 판에 나옵니다.
+Finished tasks gather here.	끝낸 할일이 여기에 모입니다.
+Finished tasks to the trash?	완료한 할일을 휴지통으로 옮기시겠습니까?
 Finished to the trash…	완료된 것 휴지통으로…
-The finished tasks of {} go to the trash (kept 30 days).	{} 목록의 완료한 할일을 휴지통으로 옮겨요 (30일 보관).
+The finished tasks of {} go to the trash (kept 30 days).	{} 목록의 완료한 할일을 휴지통으로 옮깁니다 (30일 보관).
 Give back to the title	제목으로 돌려놓기
 Help	도움말
-It changed outside; shown again	밖에서 바뀌어 다시 보여요
-Kept for 30 days, then deleted	30일 보관한 뒤 지워요
+It changed outside; shown again	밖에서 바뀌어 다시 보입니다
+Kept for 30 days, then deleted	30일 보관한 뒤 지웁니다
 {} days left	{}일 남음
 Made {}	만듦 {}
 Menu	메뉴
@@ -96,48 +96,48 @@ Minimize	최소화
 Move down	아래로
 Move up	위로
 Move to list…	다른 목록으로…
-Moved to {}	{}(으)로 옮겼어요
+Moved to {}	{}(으)로 옮겼습니다
 Moving “{}”: ↑ ↓, then Enter or Esc	“{}” 옮기는 중: ↑ ↓, 끝은 Enter·Esc
 Next month	다음 달
 Previous month	지난 달
 No	아니요
 Yes	예
-No task matches. Words: @list #tag ! done overdue	맞는 할일이 없어요. 거르기 말: @목록 #태그 ! 완료 지남
-No task matches this filter	이 필터에 맞는 할일이 없어요
-Not a time	시각이 아니에요
-Not found (changed outside?)	찾지 못했어요 (밖에서 바뀌었나요?)
-Not saved: {} changes wait (the disk or lock failed)	저장 안 됨: 바뀐 것 {}개가 기다려요 (디스크나 잠금 실패)
+No task matches. Words: @list #tag ! done overdue	맞는 할일이 없습니다. 거르기 말: @목록 #태그 ! 완료 지남
+No task matches this filter	이 필터에 맞는 할일이 없습니다
+Not a time	시각이 아닙니다
+Not found (changed outside?)	찾지 못했습니다 (밖에서 바뀌었습니까?)
+Not saved: {} changes wait (the disk or lock failed)	저장 안 됨: 바뀐 것 {}개가 기다립니다 (디스크나 잠금 실패)
 Note (- [ ] makes a step)	메모 (- [ ] 는 단계)
-Nothing due later. Tasks with a due after today show here.	앞으로 마감인 할일이 없어요. 내일부터 마감인 할일이 여기 보여요.
-Nothing overdue.	지난 마감이 없어요.
-Nothing to redo	다시 할 것이 없어요
-Nothing to undo	되돌릴 것이 없어요
-Press N or write in the field above	N을 누르거나 위 칸에 적으세요
+Nothing due later. Tasks with a due after today show here.	앞으로 마감인 할일이 없습니다. 내일부터 마감인 할일이 여기 보입니다.
+Nothing overdue.	지난 마감이 없습니다.
+Nothing to redo	다시 할 것이 없습니다
+Nothing to undo	되돌릴 것이 없습니다
+Press N or write in the field above	N을 누르거나 위 칸에 적으십시오
 Put aside	치우기
 Quick add	빠른 추가
 Quit	종료
-Quit without saving?	저장하지 않고 끌까요?
-{} changes could not be written yet. They are lost if you quit now.	바뀐 것 {}개를 아직 쓰지 못했어요. 지금 끄면 사라져요.
+Quit without saving?	저장하지 않고 끄시겠습니까?
+{} changes could not be written yet. They are lost if you quit now.	바뀐 것 {}개를 아직 쓰지 못했습니다. 지금 끄면 사라집니다.
 Rename	이름 바꾸기
 Report tomorrow 3pm @work #weekly !	보고서 내일 3시 @업무 #보고 !
 Restore	되돌리기
-Restored	되돌렸어요
-Saved	저장했어요
+Restored	되돌렸습니다
+Saved	저장했습니다
 Search	검색
-Search all lists (초성 works)	모든 목록에서 찾기 (초성도 돼요)
-Set a due first	마감을 먼저 정하세요
-Set a due first (D)	마감을 먼저 정하세요 (D)
+Search all lists (초성 works)	모든 목록에서 찾기 (초성도 됩니다)
+Set a due first	마감을 먼저 정하십시오
+Set a due first (D)	마감을 먼저 정하십시오 (D)
 Settings	설정
 Star	별
 Starred	별 있음
 Unstar	별 빼기
 Steps {} of {} done	단계 {}/{} 끝남
 Tags (space between)	태그 (띄어 쓰기로 나눔)
-That occurrence is already finished	이미 끝낸 회차예요
-That task was not found	그 할일을 찾지 못했어요
-The copy is kept in trash/conflicts	사본은 trash/conflicts에 남겨 뒀어요
-The trash is empty	휴지통이 비었어요
-This list is from a newer Glasslet; read only	새 판 Glasslet의 목록이라 읽기만 해요
+That occurrence is already finished	이미 끝낸 회차입니다
+That task was not found	그 할일을 찾지 못했습니다
+The copy is kept in trash/conflicts	사본은 trash/conflicts에 남겨 뒀습니다
+The trash is empty	휴지통이 비었습니다
+This list is from a newer Glasslet; read only	새 판 Glasslet의 목록이라 읽기만 합니다
 Time	시각
 Tint…	틴트…
 To the bottom	맨 아래로
@@ -157,7 +157,7 @@ now	지금
 repeat record	반복 기록
 starred	별
 sync conflict	동기화 충돌
-{} files could not be read (glasslet-cli todo doctor)	파일 {}개를 읽지 못했어요 (glasslet-cli todo doctor)
+{} files could not be read (glasslet-cli todo doctor)	파일 {}개를 읽지 못했습니다 (glasslet-cli todo doctor)
 ## tints
 Autumn	가을
 Forest	숲
@@ -209,17 +209,17 @@ Closes the top thing first	맨 위 하나부터 닫기
 Help · settings · light or dark	도움말 · 설정 · 밝기
 Every button, with a ring	모든 버튼, 테두리로 표시
 보고서 내일 3시 @업무 #보고 ! · "3월 보고서" stays text	보고서 내일 3시 @업무 #보고 ! · "3월 보고서"는 글자 그대로
-Open a list first (G)	목록을 먼저 여세요 (G)
+Open a list first (G)	목록을 먼저 여십시오 (G)
 This list…	이 목록…
-Done; next on {}	끝냈어요. 다음은 {}
-It changed outside while you typed. Yes keeps what you typed; No shows the new text.	쓰는 사이 밖에서 바뀌었어요. 예는 쓴 글을 지키고, 아니요는 새 글을 보여 줘요.
-No finished tasks	끝낸 할일이 없어요
-The repeat is back at that date	반복을 그 회차로 되돌렸어요
-This task changed outside	이 할일이 밖에서 바뀌었어요
+Done; next on {}	끝냈습니다. 다음은 {}
+It changed outside while you typed. Yes keeps what you typed; No shows the new text.	쓰는 사이 밖에서 바뀌었습니다. 예는 쓴 글을 지키고, 아니요는 새 글을 보여 줍니다.
+No finished tasks	끝낸 할일이 없습니다
+The repeat is back at that date	반복을 그 회차로 되돌렸습니다
+This task changed outside	이 할일이 밖에서 바뀌었습니다
 ## Google Drive sync (TODO-SYNC-DESIGN §14)
 Signing in to Google…	구글에 로그인하는 중…
 Syncing…	동기화하는 중…
-Sign in to Google again	구글에 다시 로그인해 주세요
+Sign in to Google again	구글에 다시 로그인해 주십시오
 Sync failed: {}	동기화 실패: {}
 Synced {}	{} 동기화함
 Sync now	지금 동기화
@@ -227,29 +227,29 @@ Not synced yet	아직 동기화 안 함
 just now	방금
 {} min ago	{}분 전
 {} h ago	{}시간 전
-the sync stopped	동기화가 멈췄어요
-Already syncing	이미 동기화하고 있어요
-Google Drive sync is off (Settings)	구글 드라이브 동기화가 꺼져 있어요(설정)
-Set this PC's clock: it is more than a day off, so tasks do not sync.	이 PC의 시계를 맞춰 주세요. 하루 넘게 틀려서 할일을 동기화하지 않아요.
-Join another Google account?	다른 구글 계정과 합칠까요?
+the sync stopped	동기화가 멈췄습니다
+Already syncing	이미 동기화하고 있습니다
+Google Drive sync is off (Settings)	구글 드라이브 동기화가 꺼져 있습니다(설정)
+Set this PC's clock: it is more than a day off, so tasks do not sync.	이 PC의 시계를 맞춰 주십시오. 하루 넘게 틀려서 할일을 동기화하지 않습니다.
+Join another Google account?	다른 구글 계정과 합치시겠습니까?
 This PC's {} tasks are joined with the Drive of {}.	이 PC의 할일 {}개를 {}의 드라이브와 합칩니다.
-Go on with the sync?	동기화를 계속할까요?
+Go on with the sync?	동기화를 계속하시겠습니까?
 This sync sends {} tasks to the trash.	이번 동기화가 할일 {}개를 휴지통으로 보냅니다.
-The sync stopped to ask first: {}	동기화가 먼저 물어보려고 멈췄어요: {}
-Google sign-in stopped working	구글 로그인이 풀렸어요
-Sign in to Google again to keep syncing (Settings).	동기화를 이어 가려면 구글에 다시 로그인해 주세요(설정).
-Merged edits from two PCs; the other values are kept (Settings › Kept values)	두 PC의 편집을 합쳤어요. 다른 값은 보관했어요(설정 › 보관한 값)
-A deleted list came back (edited on another PC)	지운 목록을 되살렸어요(다른 PC에서 고침)
-Two lists have the same name: {}	이름이 같은 목록이 둘 있어요: {}
-{} files left alone (glasslet-cli todo sync status)	파일 {}개는 손대지 않았어요(glasslet-cli todo sync status)
+The sync stopped to ask first: {}	동기화가 먼저 물어보려고 멈췄습니다: {}
+Google sign-in stopped working	구글 로그인이 풀렸습니다
+Sign in to Google again to keep syncing (Settings).	동기화를 이어 가려면 구글에 다시 로그인해 주십시오(설정).
+Merged edits from two PCs; the other values are kept (Settings › Kept values)	두 PC의 편집을 합쳤습니다. 다른 값은 보관했습니다(설정 › 보관한 값)
+A deleted list came back (edited on another PC)	지운 목록을 되살렸습니다(다른 PC에서 고침)
+Two lists have the same name: {}	이름이 같은 목록이 둘 있습니다: {}
+{} files left alone (glasslet-cli todo sync status)	파일 {}개는 손대지 않았습니다(glasslet-cli todo sync status)
 Sync: {}	동기화: {}
-Google Drive sync is off on this PC. Nothing was deleted.	이 PC의 구글 드라이브 동기화를 껐어요. 지운 것은 없어요.
-Could not sign out: {}	로그아웃하지 못했어요: {}
-Google Drive sync is on ({})	구글 드라이브 동기화를 켰어요({})
+Google Drive sync is off on this PC. Nothing was deleted.	이 PC의 구글 드라이브 동기화를 껐습니다. 지운 것은 없습니다.
+Could not sign out: {}	로그아웃하지 못했습니다: {}
+Google Drive sync is on ({})	구글 드라이브 동기화를 켰습니다({})
 Google sign-in failed: {}	구글 로그인 실패: {}
-First download the Google OAuth client file (glasslet-cli sync --help).	먼저 구글 OAuth 클라이언트 파일을 내려받아 주세요(glasslet-cli sync --help).
-Finish signing in to Google in your browser.	브라우저에서 구글 로그인을 마쳐 주세요.
-Could not change it: {}	바꾸지 못했어요: {}
+First download the Google OAuth client file (glasslet-cli sync --help).	먼저 구글 OAuth 클라이언트 파일을 내려받아 주십시오(glasslet-cli sync --help).
+Finish signing in to Google in your browser.	브라우저에서 구글 로그인을 마쳐 주십시오.
+Could not change it: {}	바꾸지 못했습니다: {}
 Off	꺼짐
 Google account	구글 계정
 Sync tasks with Google Drive	구글 드라이브로 할일 동기화
@@ -265,24 +265,24 @@ titles, notes, dates, done, subtasks, order	제목·메모·날짜·완료·하�
 Only here	여기에만
 tags, stars, repeat rules, reminders, due times	태그·별·반복 규칙·알림·마감 시각
 Google Tasks	구글 Tasks
-Sign in to Google first.	먼저 구글에 로그인해 주세요.
-Allow Google Tasks in your browser.	브라우저에서 구글 Tasks를 허용해 주세요.
-Google did not grant Tasks access	구글이 Tasks 권한을 주지 않았어요
-Tasks will also show in Google Tasks.	이제 할일이 구글 Tasks에도 보여요.
-{}'s Google Tasks lists will show here.	이제 {} 계정의 구글 Tasks 목록이 여기에 보여요.
+Sign in to Google first.	먼저 구글에 로그인해 주십시오.
+Allow Google Tasks in your browser.	브라우저에서 구글 Tasks를 허용해 주십시오.
+Google did not grant Tasks access	구글이 Tasks 권한을 주지 않았습니다
+Tasks will also show in Google Tasks.	이제 할일이 구글 Tasks에도 보입니다.
+{}'s Google Tasks lists will show here.	이제 {} 계정의 구글 Tasks 목록이 여기에 보입니다.
 Google Tasks of {}	{} 계정의 구글 Tasks
-The Google Tasks mirror turned off: Google no longer accepts the sign-in (Settings).	구글 Tasks 거울이 꺼졌어요: 구글이 로그인을 더 받지 않아요(설정).
-Edited here and in Google Tasks; this PC's values won, Google's are kept (Settings › Kept values)	여기와 구글 Tasks에서 함께 고쳤어요. 이 PC 값을 쓰고 구글 값은 보관했어요(설정 › 보관한 값)
+The Google Tasks mirror turned off: Google no longer accepts the sign-in (Settings).	구글 Tasks 거울이 꺼졌습니다: 구글이 로그인을 더 받지 않습니다(설정).
+Edited here and in Google Tasks; this PC's values won, Google's are kept (Settings › Kept values)	여기와 구글 Tasks에서 함께 고쳤습니다. 이 PC 값을 쓰고 구글 값은 보관했습니다(설정 › 보관한 값)
 Google Tasks: {}	구글 Tasks: {}
-Many tasks were deleted in Google Tasks. Move them to the trash here too?	구글 Tasks에서 할일을 많이 지웠어요. 여기서도 휴지통으로 보낼까요?
+Many tasks were deleted in Google Tasks. Move them to the trash here too?	구글 Tasks에서 할일을 많이 지웠습니다. 여기서도 휴지통으로 보내시겠습니까?
 Off · sign in again	꺼짐 · 다시 로그인 필요
 Cancel sign-in	로그인 취소
-Sign-in cancelled.	로그인을 취소했어요.
+Sign-in cancelled.	로그인을 취소했습니다.
 Settings sync	설정 동기화
 Full screen	전체 화면
 Exit full screen	전체 화면 끝내기
 Starred tasks	별표표시됨
-Sorted lists keep their order: choose My order to move tasks	정렬한 목록은 순서를 못 바꿉니다: 정렬에서 "내 순서"를 고르세요
+Sorted lists keep their order: choose My order to move tasks	정렬한 목록은 순서를 못 바꿉니다: 정렬에서 "내 순서"를 고르십시오
 Subtasks are made in a list in My order	하위 할일은 "내 순서"인 목록에서 만듭니다
 Add a subtask	하위 할일 추가
 Make a subtask	하위 할일로
@@ -308,7 +308,7 @@ Lists of the same name joined into one (Google Tasks): {}	이름이 같은 목�
 Task reminders	할 일 알림
 Add details	세부정보 추가
 Save	저장
-No tasks yet. Tap + to add one.	할 일이 없어요. +를 눌러 추가하세요.
+No tasks yet. Tap + to add one.	할 일이 없습니다. +를 눌러 추가하십시오.
 Sort by	정렬 기준
 List menu	목록 메뉴
 {} days ago	{}일 전
@@ -327,9 +327,9 @@ Finished ({})	완료됨({}개)
 1 week ago	1주 전
 1 month ago	1개월 전
 1 year ago	1년 전
-Press N or click Add a task	N을 누르거나 할 일 추가를 누르세요
+Press N or click Add a task	N을 누르거나 할 일 추가를 누르십시오
 FILTERS	필터
 Lists and filters	목록과 필터
-One list stays shown	목록 하나는 보여야 해요
+One list stays shown	목록 하나는 보여야 합니다
 Search the lists shown	보이는 목록에서 찾기
 Lists and filters panel (a narrow window)	목록·필터 판 (좁은 창)

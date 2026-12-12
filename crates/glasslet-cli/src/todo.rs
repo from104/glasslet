@@ -1647,7 +1647,7 @@ fn trash(ctx: &mut Ctx, args: &[String]) -> CliResult<()> {
             );
             if lines.is_empty() {
                 lines.push(if ctx.ko() {
-                    "휴지통이 비었어요".into()
+                    "휴지통이 비었습니다".into()
                 } else {
                     "the trash is empty".into()
                 });

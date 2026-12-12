@@ -63,7 +63,7 @@ Edit	편집
 Edit alarm	알람 편집
 Edit timer	타이머 편집
 Empty the trash	휴지통 비우기
-Empty the trash?	휴지통을 비울까요?
+Empty the trash?	휴지통을 비우시겠습니까?
 Ends	끝
 Every few days	며칠마다
 Every few weeks	몇 주마다
@@ -127,10 +127,10 @@ Next:	다음:
 No	아니요
 No alarm is on	켜진 알람이 없습니다
 No alarm matches	맞는 알람이 없습니다
-No alarms yet. Press + to add one.	알람이 없습니다. +를 눌러 추가하세요.
+No alarms yet. Press + to add one.	알람이 없습니다. +를 눌러 추가하십시오.
 No answer: stopped {}	응답 없음: {} 멈춤
-No stopwatch yet. Press + to start one.	스톱워치가 없습니다. +를 눌러 시작하세요.
-No timers. Press a time above, or + for your own.	타이머가 없습니다. 위의 시간을 누르거나 +로 직접 정하세요.
+No stopwatch yet. Press + to start one.	스톱워치가 없습니다. +를 눌러 시작하십시오.
+No timers. Press a time above, or + for your own.	타이머가 없습니다. 위의 시간을 누르거나 +로 직접 정하십시오.
 No tray here: Clock stays open (minimized) so alarms ring. Quit from the ≡ menu.	트레이가 없어서 알람이 울리도록 Clock은 최소화된 채 남습니다. 종료는 ≡ 메뉴에서.
 None	없음
 Not a time of day	시각이 아닙니다
@@ -147,7 +147,7 @@ Open in its app	그 앱에서 열기
 Open the data folder	데이터 폴더 열기
 Pause	일시정지
 Quit	종료
-Quit Glasslet Clock?	Glasslet Clock을 종료할까요?
+Quit Glasslet Clock?	Glasslet Clock을 종료하시겠습니까?
 Reminders set in Memo show under From other apps and ring here.	Memo에서 설정한 알림은 '다른 앱 알림'에 보이고 여기서 울립니다.
 Remove	빼기
 Remove the memo	메모 떼기
@@ -212,7 +212,7 @@ Trash	휴지통
 Try the sound	소리 들어 보기
 Turn off	끄기
 Turn on	켜기
-Type a length	길이를 누르세요
+Type a length	길이를 누르십시오
 Undo	되돌리기
 Undone	되돌렸습니다
 Unknown time zone: {}	모르는 시간대: {}
@@ -238,16 +238,16 @@ Glasslet {} is the newest	Glasslet {}이 최신입니다
 Could not look for updates: {}	업데이트를 확인하지 못했습니다: {}
 The update failed: {}	업데이트하지 못했습니다: {}
 Glasslet is updated. Clock starts again.	Glasslet을 업데이트했습니다. Clock을 다시 시작합니다.
-Install it now? Calc and Memo close and open again.	지금 설치할까요? Calc와 Memo가 닫혔다가 다시 열립니다.
-Install it now? Clock starts again; open Calc and Memo again to use the new version.	지금 설치할까요? Clock은 다시 시작합니다. Calc와 Memo는 다시 열어야 새 버전이 됩니다.
+Install it now? Calc and Memo close and open again.	지금 설치하시겠습니까? Calc와 Memo가 닫혔다가 다시 열립니다.
+Install it now? Clock starts again; open Calc and Memo again to use the new version.	지금 설치하시겠습니까? Clock은 다시 시작합니다. Calc와 Memo는 다시 열어야 새 버전이 됩니다.
 No: this version is not offered again (Settings can still look).	아니요를 고르면 이 버전은 다시 묻지 않습니다. 설정에서는 직접 확인할 수 있습니다.
-Download {} from the release page, then run: {}	릴리스 페이지에서 {}을 받은 뒤 다음을 실행하세요: {}
-Open the release page?	릴리스 페이지를 열까요?
+Download {} from the release page, then run: {}	릴리스 페이지에서 {}을 받은 뒤 다음을 실행하십시오: {}
+Open the release page?	릴리스 페이지를 여시겠습니까?
 Glasslet {} is out	Glasslet {}이 나왔습니다
 Downloading the update…	업데이트를 받는 중…
 Installing the update…	업데이트를 설치하는 중…
 Next month	다음 달
 Previous month	이전 달
 Settings sync	설정 동기화
-Sign in to Google again	구글에 다시 로그인해 주세요
+Sign in to Google again	구글에 다시 로그인해 주십시오
 Sync failed: {}	동기화 실패: {}

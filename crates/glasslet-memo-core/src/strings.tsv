@@ -6,33 +6,33 @@ Board	보드
 Boards	보드
 Board view	보드로 보기
 Always on top	항상 위
-A memo is a plain .md file, a board is a folder: open them with any editor.	메모는 그냥 .md 파일, 보드는 폴더예요. 어떤 편집기로도 열 수 있어요.
+A memo is a plain .md file, a board is a folder: open them with any editor.	메모는 그냥 .md 파일, 보드는 폴더입니다. 어떤 편집기로도 열 수 있습니다.
 Animations	애니메이션
 Auto	자동
 Back	뒤로
 Bold	굵게
 Bold / italic	굵게 / 기울임
-Changed outside	밖에서 바뀌었어요
+Changed outside	밖에서 바뀌었습니다
 Checkbox	체크박스
 Choose, open	고르기, 열기
 Clear search	검색 지우기
 Code	코드
 Conflict copy	충돌 사본
-Could not delete the memo.	메모를 지우지 못했어요.
-Could not make a board.	보드를 만들지 못했어요.
-Could not make a memo.	메모를 만들지 못했어요.
-Could not move the memo.	메모를 옮기지 못했어요.
-Could not restore the memo.	메모를 되살리지 못했어요.
-Could not save the memo.	메모를 저장하지 못했어요.
+Could not delete the memo.	메모를 지우지 못했습니다.
+Could not make a board.	보드를 만들지 못했습니다.
+Could not make a memo.	메모를 만들지 못했습니다.
+Could not move the memo.	메모를 옮기지 못했습니다.
+Could not restore the memo.	메모를 되살리지 못했습니다.
+Could not save the memo.	메모를 저장하지 못했습니다.
 Data folder	데이터 폴더
 Delete	삭제
 Delete for good	영구 삭제
-Delete for good?	영구 삭제할까요?
+Delete for good?	영구 삭제하시겠습니까?
 Delete memo	메모 삭제
-Each memo is a small glass window on the desktop. It stays where you left it, also after a restart.	메모 하나하나가 바탕화면 위 작은 유리 창이에요. 다시 켜도 놓아둔 그 자리에 있어요.
+Each memo is a small glass window on the desktop. It stays where you left it, also after a restart.	메모 하나하나가 바탕화면 위 작은 유리 창입니다. 다시 켜도 놓아둔 그 자리에 있습니다.
 Empty the trash	휴지통 비우기
-Empty the trash?	휴지통을 비울까요?
-Every memo in the trash will be gone for good. This cannot be undone.	휴지통의 메모가 모두 영구히 사라져요. 되돌릴 수 없어요.
+Empty the trash?	휴지통을 비우시겠습니까?
+Every memo in the trash will be gone for good. This cannot be undone.	휴지통의 메모가 모두 영구히 사라집니다. 되돌릴 수 없습니다.
 Heading	제목
 Help	도움말
 Hide	숨기기
@@ -47,14 +47,14 @@ Link	링크
 Load theirs	바뀐 것 불러오기
 Memos	메모
 Menu	메뉴
-Moved to the trash	휴지통으로 옮겼어요
-Moved “{}” to the trash	“{}”을(를) 휴지통으로 옮겼어요
+Moved to the trash	휴지통으로 옮겼습니다
+Moved “{}” to the trash	“{}”을(를) 휴지통으로 옮겼습니다
 Move to {}	{}(으)로 옮기기
 New board	새 보드
 Next tint	다음 색
-No memo matches	맞는 메모가 없어요
-No memos on this board. Press + to write one.	이 보드엔 메모가 없어요. + 를 눌러 써 보세요.
-No memos yet. Press + to write one.	아직 메모가 없어요. + 를 눌러 써 보세요.
+No memo matches	맞는 메모가 없습니다
+No memos on this board. Press + to write one.	이 보드엔 메모가 없습니다. + 를 눌러 써 보십시오.
+No memos yet. Press + to write one.	아직 메모가 없습니다. + 를 눌러 써 보십시오.
 None here	여기엔 없음
 {} on other boards	다른 보드 {}장
 Open	열기
@@ -65,7 +65,7 @@ Put on the board	보드에 넣기
 Rename the file when the title changes	제목을 바꾸면 파일 이름도 바꾸기
 Rendered	렌더
 Restore	되살리기
-Restored “{}”	“{}”을(를) 되살렸어요
+Restored “{}”	“{}”을(를) 되살렸습니다
 Search	검색
 Search memos	메모 검색
 Search this board	이 보드에서 검색
@@ -78,37 +78,37 @@ Source	원문
 Source ↔ rendered	원문 ↔ 렌더
 Start at login	로그인할 때 시작
 System	시스템
-The trash is empty.	휴지통이 비었어요.
-This memo will be gone for good. This cannot be undone.	이 메모가 영구히 사라져요. 되돌릴 수 없어요.
+The trash is empty.	휴지통이 비었습니다.
+This memo will be gone for good. This cannot be undone.	이 메모가 영구히 사라집니다. 되돌릴 수 없습니다.
 Trash	휴지통
 Undo	되돌리기
 Undo delete	삭제 되돌리기
-Write something…	무엇이든 적어 보세요…
+Write something…	무엇이든 적어 보십시오…
 Zoom in	확대
 Zoom out	축소
-# Welcome to Glasslet Memo	# Glasslet Memo에 오신 걸 환영해요
-Each memo is a small glass window. Type here; it saves itself.	메모 하나가 작은 유리 창이에요. 여기에 적으면 알아서 저장돼요.
+# Welcome to Glasslet Memo	# Glasslet Memo에 오신 걸 환영합니다
+Each memo is a small glass window. Type here; it saves itself.	메모 하나가 작은 유리 창입니다. 여기에 적으면 알아서 저장됩니다.
 - [ ] Press + above to make the next memo	- [ ] 위의 + 를 눌러 다음 메모 만들기
 - [ ] Try … for tints and always on top	- [ ] … 에서 색과 항상 위 써 보기
 - [ ] Ctrl+E shows the memo rendered	- [ ] Ctrl+E 로 렌더 보기
-Memos are plain .md files in a folder: #tags, **bold** and checkboxes are just md.	메모는 폴더 안의 평범한 .md 파일이에요. #태그, **굵게**, 체크박스 모두 그냥 md 예요.
+Memos are plain .md files in a folder: #tags, **bold** and checkboxes are just md.	메모는 폴더 안의 평범한 .md 파일입니다. #태그, **굵게**, 체크박스 모두 그냥 md 입니다.
 Close	닫기
 Minimize	최소화
 Yes	예
 No	아니요
-Could not save. Trying again…	저장하지 못했어요. 다시 시도하는 중…
+Could not save. Trying again…	저장하지 못했습니다. 다시 시도하는 중…
 Quit	끝내기
 Desktop	바탕화면
 Move to the desktop	바탕화면으로 옮기기
 Move to…	옮기기…
 Put on a board	보드에 넣기
 No boards yet	보드 없음
-No boards yet. Make one from ▾ above, or put a memo on a board from its … menu.	아직 보드가 없어요. 위의 ▾에서 새로 만들거나, 메모의 … 메뉴에서 보드에 넣어 보세요.
+No boards yet. Make one from ▾ above, or put a memo on a board from its … menu.	아직 보드가 없습니다. 위의 ▾에서 새로 만들거나, 메모의 … 메뉴에서 보드에 넣어 보십시오.
 Save as…	다른 이름으로 저장…
 Save a copy as (in Downloads)	다른 이름으로 사본 저장 (다운로드 폴더)
 Save	저장
-Saved as {}	{}(으)로 저장했어요
-Could not save the copy.	사본을 저장하지 못했어요.
+Saved as {}	{}(으)로 저장했습니다
+Could not save the copy.	사본을 저장하지 못했습니다.
 Live	라이브
 Color and opacity	색과 투명도
 Glass opacity	유리 투명도
@@ -124,7 +124,7 @@ Open {} memos	메모 {}장 열기
 Hide {} memos	메모 {}장 숨기기
 Delete {} memos	메모 {}장 삭제
 Clear the selection	선택 해제
-Moved {} memos to the trash	메모 {}장을 휴지통으로 옮겼어요
+Moved {} memos to the trash	메모 {}장을 휴지통으로 옮겼습니다
 Cancel	취소
 Strikethrough	취소선
 Close a pop-up	팝업 닫기
@@ -143,7 +143,7 @@ Grey	회색
 Copy line	줄 복사
 Select line	줄 선택
 Zoom 100%	100%로
-Read only: this file is not plain UTF-8 text, and saving it here could damage it.	읽기 전용: 이 파일은 일반 UTF-8 글이 아니라서 여기서 저장하면 망가질 수 있어요.
+Read only: this file is not plain UTF-8 text, and saving it here could damage it.	읽기 전용: 이 파일은 일반 UTF-8 글이 아니라서 여기서 저장하면 망가질 수 있습니다.
 Light or dark	밝기
 Follow the desktop	데스크톱 따라가기
 Light	밝게
@@ -155,17 +155,17 @@ Close a pop-up, then unpick	팝업 닫기, 다음엔 고른 것 풀기
 Rename board	보드 이름 바꾸기
 Board name	보드 이름
 Open board	보드 열기
-Could not rename the board.	보드 이름을 바꾸지 못했어요.
-No memos on this board. Press + or double-click here to write one.	이 보드에 메모가 없어요. +를 누르거나 여기를 두 번 클릭해 써 보세요.
-No boards yet. Make one from ▾ above, or move a memo to a board from its … menu.	보드가 아직 없어요. 위의 ▾에서 만들거나, 메모의 … 메뉴에서 보드로 옮겨 보세요.
+Could not rename the board.	보드 이름을 바꾸지 못했습니다.
+No memos on this board. Press + or double-click here to write one.	이 보드에 메모가 없습니다. +를 누르거나 여기를 두 번 클릭해 써 보십시오.
+No boards yet. Make one from ▾ above, or move a memo to a board from its … menu.	보드가 아직 없습니다. 위의 ▾에서 만들거나, 메모의 … 메뉴에서 보드로 옮겨 보십시오.
 Moved to {}	옮김: {}
-This board is gone. Open a board from the memo list.	이 보드는 없어졌어요. 메모 목록에서 보드를 여세요.
+This board is gone. Open a board from the memo list.	이 보드는 없어졌습니다. 메모 목록에서 보드를 여십시오.
 Fold	접기
 Unfold	펴기
 Let go: out to the desktop	놓으면 바탕화면으로
-Drop here to take it out	여기 놓으면 보드에서 꺼내요
+Drop here to take it out	여기 놓으면 보드에서 꺼냅니다
 Let go: into this board	놓으면 이 보드로
-Drop here to put it on this board	여기 놓으면 이 보드에 넣어요
+Drop here to put it on this board	여기 놓으면 이 보드에 넣습니다
 Reminder	알림
 Remind me	알림 설정
 In 10 minutes	10분 뒤
@@ -177,17 +177,17 @@ Other time or repeat…	다른 시각·반복…
 No reminder	알림 끄기
 Glasslet Clock is not installed.	Glasslet Clock이 설치되어 있지 않습니다.
 Reminder at {}	{}에 알림
-Reminder at {}. Glasslet Clock rings it; start Clock.	{}에 알림. 울리는 것은 Glasslet Clock이니 Clock을 켜 두세요.
+Reminder at {}. Glasslet Clock rings it; start Clock.	{}에 알림. 울리는 것은 Glasslet Clock이니 Clock을 켜 두십시오.
 Hidden memos: {}	숨긴 메모: {}장
 Show all	모두 보이기
 ## Sync (MEMO-SYNC-DESIGN)
 Already syncing	이미 동기화 중
 Could not move the memos: {}	메모를 옮기지 못했습니다: {}
 Could not turn sync off: {}	동기화를 끄지 못했습니다: {}
-Delete these memos everywhere?	이 메모들을 모든 PC에서 지울까요?
+Delete these memos everywhere?	이 메모들을 모든 PC에서 지우시겠습니까?
 Edited on two PCs: kept both ({} conflict copies)	두 PC에서 고친 메모: 둘 다 남겼습니다(충돌 사본 {}개)
-Finish signing in to Google in your browser.	브라우저에서 구글 로그인을 마쳐 주세요.
-First download the Google OAuth client file (see Help).	먼저 구글 OAuth 클라이언트 파일을 받아 주세요(도움말 참고).
+Finish signing in to Google in your browser.	브라우저에서 구글 로그인을 마쳐 주십시오.
+First download the Google OAuth client file (see Help).	먼저 구글 OAuth 클라이언트 파일을 받아 주십시오(도움말 참고).
 Folder for the memos (in Dropbox, OneDrive, Syncthing…)	메모를 둘 폴더 (Dropbox, OneDrive, Syncthing 안…)
 GLASSLET_MEMO_DIR decides the data folder here.	GLASSLET_MEMO_DIR가 데이터 폴더를 정하고 있습니다.
 Google Drive sync is off on this PC. Nothing was deleted.	이 PC의 구글 드라이브 동기화를 껐습니다. 지운 것은 없습니다.
@@ -200,13 +200,13 @@ Memos are copied to {} and checked; the old folder stays as it is. Memo then sta
 {} memos had a name taken there and came in under a new name.	메모 {}장은 같은 이름이 있어 새 이름으로 들어왔습니다.
 {} memos left alone (see the CLI status)	메모 {}장은 건드리지 않았습니다(CLI status 참고)
 {} min ago	{}분 전
-Move the memos?	메모를 옮길까요?
+Move the memos?	메모를 옮기시겠습니까?
 No folder picker here: use glasslet-cli memo sync folder PATH.	여기엔 폴더 고르기 창이 없습니다: glasslet-cli memo sync folder 경로
 Not synced yet	아직 동기화 안 함
 Off	꺼짐
 Signing in to Google…	구글 로그인 중…
 Sign in to Google again	구글에 다시 로그인
-Sign in to Google again to keep syncing.	동기화를 계속하려면 구글에 다시 로그인하세요.
+Sign in to Google again to keep syncing.	동기화를 계속하려면 구글에 다시 로그인하십시오.
 Synced {}	동기화됨 {}
 Sync failed: {}	동기화 실패: {}
 Syncing…	동기화 중…
@@ -217,7 +217,7 @@ Sync	동기화
 Google Drive sync	구글 드라이브 동기화
 Move to a synced folder…	동기화 폴더로 옮기기…
 Google Drive: Settings → Google Drive sync. Memos go to a hidden app folder in your Drive; every PC signed in to the same account gets them.	구글 드라이브: 설정 → 구글 드라이브 동기화. 메모는 드라이브 안 숨은 앱 전용 폴더에 저장되고, 같은 계정으로 로그인한 모든 PC가 받습니다.
-Once, in Google Cloud Console (the same project as Glasslet Day): turn on the Google Drive API, add the drive.appdata scope to the consent screen, make a Desktop OAuth client and download its JSON to Downloads. Put the consent screen in production, or Google ends the sign-in after 7 days.	한 번만, Google Cloud Console에서(Glasslet Day와 같은 프로젝트): Google Drive API를 켜고, 동의 화면에 drive.appdata 범위를 넣고, 데스크톱 OAuth 클라이언트를 만들어 JSON을 다운로드 폴더에 받으세요. 동의 화면을 프로덕션으로 올려야 합니다. 테스트 상태면 구글이 7일 뒤 로그인을 끊습니다.
+Once, in Google Cloud Console (the same project as Glasslet Day): turn on the Google Drive API, add the drive.appdata scope to the consent screen, make a Desktop OAuth client and download its JSON to Downloads. Put the consent screen in production, or Google ends the sign-in after 7 days.	한 번만, Google Cloud Console에서(Glasslet Day와 같은 프로젝트): Google Drive API를 켜고, 동의 화면에 drive.appdata 범위를 넣고, 데스크톱 OAuth 클라이언트를 만들어 JSON을 다운로드 폴더에 받으십시오. 동의 화면을 프로덕션으로 올려야 합니다. 테스트 상태면 구글이 7일 뒤 로그인을 끊습니다.
 Nothing is lost: a memo edited on two PCs keeps both (a conflict copy), a memo deleted on one PC goes to the trash on the others, and an edit wins over a delete.	잃는 것은 없습니다: 두 PC에서 고친 메모는 둘 다 남고(충돌 사본), 한 PC에서 지운 메모는 다른 PC의 휴지통으로 가며, 고친 쪽이 지운 쪽을 이깁니다.
 A synced folder instead: Settings → Move to a synced folder… (Dropbox, OneDrive, Syncthing). That program does the syncing; its conflict copies show apart.	동기화 폴더를 쓰려면: 설정 → 동기화 폴더로 옮기기…(Dropbox, OneDrive, Syncthing). 동기화는 그 프로그램이 하고, 그쪽 충돌 사본은 따로 보입니다.
 Command line: glasslet-cli memo sync, memo sync status.	명령줄: glasslet-cli memo sync, memo sync status

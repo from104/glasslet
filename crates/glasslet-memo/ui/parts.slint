@@ -375,7 +375,7 @@ export component MdView inherits VerticalLayout {
                 x: l.kind == 7 ? 6px : 0px;
                 width: parent.width - 2 * self.x;
                 text: l.text;
-                default-color: l.kind == 7 ? Look.fg.with-alpha(0.851) : l.kind == 5 && l.checked ? Look.fg.with-alpha(0.502) : l.kind == 6 ? Look.fg.with-alpha(0.749) : Look.fg.with-alpha(0.941);
+                default-color: l.kind == 7 ? Look.fg.with-alpha(0.851) : l.kind == 5 && l.checked ? Look.soft(0.502) : l.kind == 6 ? Look.soft(0.749) : Look.fg.with-alpha(0.941);
                 default-font-family: l.kind == 7 ? "monospace" : "";
                 default-font-size: (l.kind == 7 ? 12.5px : l.kind != 2 ? 14px : l.level == 1 ? 20px : l.level == 2 ? 17px : 15px) * font-scale;
                 link-color: Look.lift(accent, 0.5);
@@ -459,7 +459,7 @@ export component MenuLine inherits Rectangle {
         spacing: 10px;
         if icon != "": VerticalLayout { alignment: center; Icon { width: 18px; height: 18px; d: root.icon; fill: danger ? Look.danger-ink : Look.fg.with-alpha(0.851); } }
         Text { accessible-role: none; text: root.label; color: danger ? (Look.light ? #b3261e : #ff9aa2) : Look.fg; font-size: 13px; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
-        if key != "": Text { accessible-role: none; text: root.key; color: Look.fg.with-alpha(0.439); font-size: 11px; vertical-alignment: center; }
+        if key != "": Text { accessible-role: none; text: root.key; color: Look.soft(0.439); font-size: 11px; vertical-alignment: center; }
         if show-check: VerticalLayout {
             alignment: center;
             Rectangle {

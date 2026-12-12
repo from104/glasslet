@@ -45,7 +45,7 @@ component EmptyAdd inherits Appear {
             alignment: center;
             RoundButton { size: 52px; icon: Icons.add; spoken: root.text; accent: root.accent; clicked => { root.clicked(); } }
         }
-        Text { text: root.text; color: Look.fg.with-alpha(0.565); font-size: 13px; horizontal-alignment: center; wrap: word-wrap; }
+        Text { text: root.text; color: Look.soft(0.565); font-size: 13px; horizontal-alignment: center; wrap: word-wrap; }
     }
 }
 
@@ -181,7 +181,7 @@ export component RingWindow inherits Window {
                             max-lines: 2;
                             overflow: elide;
                         }
-                        Text { text: root.items.length > 0 ? root.items[0].when : ""; color: Look.fg.with-alpha(0.75); font-size: 13px; }
+                        Text { text: root.items.length > 0 ? root.items[0].when : ""; color: Look.soft(0.75); font-size: 13px; }
                         if root.late != "": Text { text: root.late; color: Look.mark; font-size: 12px; }
                     }
                 }
@@ -211,7 +211,7 @@ export component RingWindow inherits Window {
                         max-lines: 3;
                         overflow: elide;
                     }
-                    Text { text: root.items.length > 0 ? root.items[0].when : ""; color: Look.fg.with-alpha(0.75); font-size: 18px; horizontal-alignment: center; }
+                    Text { text: root.items.length > 0 ? root.items[0].when : ""; color: Look.soft(0.75); font-size: 18px; horizontal-alignment: center; }
                     if root.late != "": Text { text: root.late; color: Look.mark; font-size: 15px; horizontal-alignment: center; }
                 }
                 if root.items.length > 0 && root.items[0].note != "": Text {
@@ -554,7 +554,7 @@ export component ClockWindow inherits Window {
                             font-size: 12px;
                             font-weight: 600;
                             letter-spacing: 1.5px;
-                            color: Look.fg.with-alpha(0.651);
+                            color: Look.soft(0.651);
                             vertical-alignment: center;
                             overflow: elide;
                         }
@@ -679,7 +679,7 @@ export component ClockWindow inherits Window {
                             }
                             if root.today-line != "": Text {
                                 text: root.today-line;
-                                color: Look.fg.with-alpha(0.66);
+                                color: Look.soft(0.66);
                                 font-size: 12px;
                                 horizontal-alignment: center;
                                 overflow: elide;
@@ -710,8 +710,8 @@ export component ClockWindow inherits Window {
                                                     ClockFace { width: 50px; small: true; night: w.night; tint: root.tint; hours: w.hours; minutes: w.minutes; show-seconds: false; }
                                                 }
                                                 Text { accessible-role: none; text: w.name; color: Look.fg.with-alpha(0.85); font-size: 11px; horizontal-alignment: center; overflow: elide; }
-                                                Text { accessible-role: none; text: w.time; color: Look.fg.with-alpha(0.75); font-size: 10px; horizontal-alignment: center; overflow: elide; }
-                                                Text { accessible-role: none; text: w.offset + (w.day != "" ? " · " + w.day : ""); color: Look.fg.with-alpha(0.55); font-size: 10px; horizontal-alignment: center; overflow: elide; }
+                                                Text { accessible-role: none; text: w.time; color: Look.soft(0.75); font-size: 10px; horizontal-alignment: center; overflow: elide; }
+                                                Text { accessible-role: none; text: w.offset + (w.day != "" ? " · " + w.day : ""); color: Look.soft(0.55); font-size: 10px; horizontal-alignment: center; overflow: elide; }
                                             }
                                         }
                                     }
@@ -733,7 +733,7 @@ export component ClockWindow inherits Window {
                         spacing: 6px;
                         if root.next-alarm != "": Text {
                             text: root.next-alarm;
-                            color: Look.fg.with-alpha(0.75);
+                            color: Look.soft(0.75);
                             font-size: 12px;
                             horizontal-alignment: center;
                             overflow: elide;
@@ -842,7 +842,7 @@ export component ClockWindow inherits Window {
                                     VerticalLayout {
                                         alignment: center;
                                         Text { text: c.left; color: c.done ? Look.mark : Look.fg; font-size: 26px; font-weight: 300; horizontal-alignment: center; }
-                                        Text { text: c.label != "" ? c.label : c.total; color: Look.fg.with-alpha(0.62); font-size: 11px; horizontal-alignment: center; overflow: elide; }
+                                        Text { text: c.label != "" ? c.label : c.total; color: Look.soft(0.62); font-size: 11px; horizontal-alignment: center; overflow: elide; }
                                     }
                                     TouchArea {
                                         double-clicked => { root.timer-act(c.id, "edit"); }
@@ -937,7 +937,7 @@ export component ClockWindow inherits Window {
                             spacing: 6px;
                             vertical-stretch: 0;
                             Text { text: root.sw-big; color: Look.fg; font-size: 40px; font-weight: 300; horizontal-alignment: center; }
-                            if c.label != "": Text { text: c.label; color: Look.fg.with-alpha(0.62); font-size: 12px; horizontal-alignment: center; }
+                            if c.label != "": Text { text: c.label; color: Look.soft(0.62); font-size: 12px; horizontal-alignment: center; }
                             HorizontalLayout {
                                 alignment: center;
                                 spacing: 12px;
@@ -964,7 +964,7 @@ export component ClockWindow inherits Window {
                                             height: 24px;
                                             padding-left: 16px;
                                             padding-right: 16px;
-                                            Text { text: l.n; color: Look.fg.with-alpha(0.55); font-size: 12px; width: 40px; vertical-alignment: center; }
+                                            Text { text: l.n; color: Look.soft(0.55); font-size: 12px; width: 40px; vertical-alignment: center; }
                                             Text {
                                                 text: l.lap;
                                                 color: l.kind == 1 ? (Look.light ? #1b7f3b : #7ee08f) : l.kind == 2 ? Look.danger-ink : Look.fg;
@@ -973,7 +973,7 @@ export component ClockWindow inherits Window {
                                                 horizontal-stretch: 1;
                                                 vertical-alignment: center;
                                             }
-                                            Text { text: l.total; color: Look.fg.with-alpha(0.65); font-size: 12px; vertical-alignment: center; }
+                                            Text { text: l.total; color: Look.soft(0.65); font-size: 12px; vertical-alignment: center; }
                                         }
                                     }
                                 }
@@ -1090,7 +1090,7 @@ export component ClockWindow inherits Window {
                                             VerticalLayout {
                                                 horizontal-stretch: 1;
                                                 Text { text: r.time + "  " + r.label; color: Look.fg; font-size: 13px; overflow: elide; }
-                                                Text { text: r.repeat + " · " + r.next; color: Look.fg.with-alpha(0.565); font-size: 11px; overflow: elide; }
+                                                Text { text: r.repeat + " · " + r.next; color: Look.soft(0.565); font-size: 11px; overflow: elide; }
                                             }
                                             IconButton { icon: Icons.undo; spoken: @tr("Restore"); accent: root.tint.accent; clicked => { root.trash-act("restore", r.id); } }
                                             IconButton { icon: Icons.delete; spoken: @tr("Delete for good"); accent: root.tint.accent; clicked => { root.trash-act("purge", r.id); } }
@@ -1108,7 +1108,7 @@ export component ClockWindow inherits Window {
                         y: 40px;
                         width: parent.width;
                         text: @tr("The trash is empty.");
-                        color: Look.fg.with-alpha(0.565);
+                        color: Look.soft(0.565);
                         font-size: 13px;
                         horizontal-alignment: center;
                       }
@@ -1249,7 +1249,7 @@ export component ClockWindow inherits Window {
                                     border-width: 1px;
                                     border-color: label-in.has-focus ? root.tint.accent : Look.fg.with-alpha(0.15);
                                     animate border-color { duration: Motion.hover; }
-                                    if root.sheet-label == "": Text { x: 10px; text: @tr("Name (optional)"); color: Look.fg.with-alpha(0.44); font-size: 13px; vertical-alignment: center; height: parent.height; }
+                                    if root.sheet-label == "": Text { x: 10px; text: @tr("Name (optional)"); color: Look.soft(0.44); font-size: 13px; vertical-alignment: center; height: parent.height; }
                                     label-in := TextInput {
                                         x: 10px;
                                         width: parent.width - 20px;
@@ -1296,7 +1296,7 @@ export component ClockWindow inherits Window {
                                 }
                                 if root.sheet-preview != "": Text {
                                     text: root.sheet-preview;
-                                    color: Look.fg.with-alpha(0.7);
+                                    color: Look.soft(0.7);
                                     font-size: 12px;
                                     wrap: word-wrap;
                                 }
@@ -1366,14 +1366,14 @@ export component ClockWindow inherits Window {
                                                 padding-left: 10px;
                                                 padding-right: 10px;
                                                 Text { accessible-role: none; text: p.title; color: Look.fg; font-size: 13px; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
-                                                Text { accessible-role: none; text: p.sub; color: Look.fg.with-alpha(0.6); font-size: 11px; vertical-alignment: center; }
+                                                Text { accessible-role: none; text: p.sub; color: Look.soft(0.6); font-size: 11px; vertical-alignment: center; }
                                             }
                                             pt := TouchArea { clicked => { root.sheet-pick(p.id); } }
                                         }
                                     }
                                 }
                                 ScrollHint { x: pk-flick.width - 4px; view-height: pk-flick.height; content-height: pk-flick.content-height; content-y: pk-flick.content-y; }
-                                if root.sheet-picks.length == 0: Text { y: 16px; width: parent.width; text: @tr("Nothing matches"); color: Look.fg.with-alpha(0.55); font-size: 13px; horizontal-alignment: center; }
+                                if root.sheet-picks.length == 0: Text { y: 16px; width: parent.width; text: @tr("Nothing matches"); color: Look.soft(0.55); font-size: 13px; horizontal-alignment: center; }
                             }
                         }
                     }

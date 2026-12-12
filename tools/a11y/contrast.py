@@ -8,8 +8,14 @@ Prints, per look, the lowest contrast over all tints, desktops and both ends
 of the gradient, for each ink alpha the .slint files use for text, and the
 alpha that body text (4.5:1) and large text or icons (3:1) need.
 
+It also checks the shared inks of base.slint: Look.soft(a) (secondary
+text), Look.ink and Look.lift (accent text) on every tint, and fails (exit 1)
+when a `color:` in a .slint file uses Look.fg.with-alpha under the 4.5:1
+alpha on solid glass without an `// a11y:` note on its line or the 3 above.
+
 Usage: contrast.py [--opacity 0.5] [--all]
 """
+import colorsys
 import glob
 import os
 import re
@@ -48,26 +54,37 @@ def tints():
     return out
 
 
-def text_alphas():
-    """Ink alphas used for Text colours (`color: Look.fg.with-alpha(a)`)."""
-    seen = {}
-    for f in glob.glob(os.path.join(ROOT, "crates", "*", "ui", "*.slint")):
-        for m in re.finditer(r"color: Look\.fg\.with-alpha\(([0-9.]+)\)", open(f, encoding="utf-8").read()):
-            a = float(m.group(1))
-            seen[a] = seen.get(a, 0) + 1
-    seen[1.0] = seen.get(1.0, 0)
-    return seen
+COLOR = re.compile(r"(?<![\w-])(?:default-)?color:([^;{}]*);")
+LITERAL = re.compile(r"Look\.fg\.with-alpha\(([0-9.]+)\)")
 
 
-def worst(alpha, opacity, light):
-    fg = hex2rgb("#1b1530") if light else (1.0, 1.0, 1.0)
-    low = 99.0
+def literals():
+    """(file, line, alpha, waived) for each fg alpha in a text colour."""
+    out = []
+    for f in sorted(glob.glob(os.path.join(ROOT, "crates", "*", "ui", "*.slint"))):
+        src = open(f, encoding="utf-8").read()
+        lines = src.split("\n")
+        for m in COLOR.finditer(src):
+            for a in LITERAL.finditer(m.group(1)):
+                n = src.count("\n", 0, m.start())
+                near = "\n".join(lines[max(0, n - 3):n + 1])
+                out.append((os.path.relpath(f, ROOT), n + 1, float(a.group(1)), "// a11y:" in near))
+    return out
+
+
+def fg(light):
+    return hex2rgb("#1b1530") if light else (1.0, 1.0, 1.0)
+
+
+def grounds(opacity, light):
     for name, top, bottom, note in tints():
         for glass in ((note, note) if light else (top, bottom)):
             for desk in ((1.0, 1.0, 1.0), (0.0, 0.0, 0.0)):
-                bg = over(glass, opacity, desk)
-                low = min(low, ratio(over(fg, alpha, bg), bg))
-    return low
+                yield name, over(glass, opacity, desk)
+
+
+def worst(alpha, opacity, light):
+    return min(ratio(over(fg(light), alpha, bg), bg) for _, bg in grounds(opacity, light))
 
 
 def need(target, opacity, light):
@@ -78,20 +95,74 @@ def need(target, opacity, light):
     return None
 
 
+def soft(a, light, contrast=False):
+    """Look.soft's alpha (base.slint)."""
+    a = max(a, 0.34)
+    if contrast:
+        return 0.85 + a * 0.15
+    return 0.48 + a * 0.52 if light else 0.42 + a * 0.58
+
+
+def brighter(c, f):
+    h, s_, v = colorsys.rgb_to_hsv(*c)
+    return colorsys.hsv_to_rgb(h, s_, min(1.0, v * (1 + f)))
+
+
+def darker(c, f):
+    h, s_, v = colorsys.rgb_to_hsv(*c)
+    return colorsys.hsv_to_rgb(h, s_, v / (1 + f))
+
+
+def mix_white(c, w):
+    return tuple(w + (1 - w) * x for x in c)
+
+
+def accents():
+    src = open(BASE, encoding="utf-8").read()
+    return {m.group(1): hex2rgb(m.group(2)) for m in re.finditer(r'name: "(\w+)".*?accent: (#\w+)', src)}
+
+
+def accent_worst(opacity, light, n, contrast=False):
+    """Lowest contrast of Look.lift(accent, n) (n = 0: Look.ink) per tint."""
+    low = {}
+    acc = accents()
+    for name, bg in grounds(opacity, light):
+        c = acc[name]
+        if light:
+            ink = darker(c, 1.6 if contrast else 0.9)
+        else:
+            ink = mix_white(brighter(c, n), 0.6 if contrast else 0.3)
+        low[name] = min(low.get(name, 99.0), ratio(ink, bg))
+    return low
+
+
 def main():
-    opacity = 0.5
+    opacity = 1.0
     if "--opacity" in sys.argv:
         opacity = float(sys.argv[sys.argv.index("--opacity") + 1])
-    alphas = text_alphas()
+    bad = 0
     for light in (False, True):
         look = "light" if light else "dark"
-        print(f"== {look}, glass opacity {opacity:.2f}: body text needs alpha "
-              f"{need(4.5, opacity, light)}, large text and icons {need(3.0, opacity, light)}")
-        for a in sorted(alphas):
-            w = worst(a, opacity, light)
-            flag = "" if w >= 4.5 else "  < 3:1" if w < 3 else "  < 4.5:1"
-            if flag or "--all" in sys.argv:
-                print(f"  alpha {a:<5} used {alphas[a]:>3}x  worst {w:4.2f}:1{flag}")
+        floor = need(4.5, 1.0, light)
+        print(f"== {look}, glass {opacity:.2f}: body text needs alpha {need(4.5, opacity, light)}, "
+              f"large text {need(3.0, opacity, light)}")
+        for a in (0.0, 0.34, 0.5, 0.6, 0.79):
+            w = worst(soft(a, light), opacity, light)
+            print(f"  Look.soft({a}) alpha {soft(a, light):.2f}  worst {w:4.2f}:1{'' if w >= 4.5 else '  < 4.5:1'}")
+            if opacity == 1.0 and w < 4.5:
+                bad += 1
+        for n in (0.0, 0.3, 0.6):
+            low = accent_worst(opacity, light, n)
+            name = min(low, key=low.get)
+            print(f"  accent {'ink' if n == 0 else f'lift {n}'}: worst {low[name]:4.2f}:1 ({name})"
+                  f"{'' if low[name] >= 4.5 else '  < 4.5:1'}")
+            if opacity == 1.0 and low[name] < 4.5:
+                bad += 1
+        for f, n, a, waived in literals():
+            if a < floor and not waived:
+                print(f"  {f}:{n}: Look.fg.with-alpha({a}) under {floor} without an // a11y: note")
+                bad += 1
+    sys.exit(1 if bad else 0)
 
 
 if __name__ == "__main__":

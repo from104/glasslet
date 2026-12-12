@@ -166,7 +166,7 @@ export component TimeGrid inherits Rectangle {
             visible: self.preferred-width <= self.width;
             font-size: 9px;
             overflow: elide;
-            color: d.holiday != "" ? Look.danger-ink : Look.fg.with-alpha(0.5);
+            color: d.holiday != "" ? Look.danger-ink : Look.soft(0.5);
         }
         ha := TouchArea { clicked => { root.head(i); } }
     }
@@ -184,7 +184,7 @@ export component TimeGrid inherits Rectangle {
             text: root.zone-label;
             font-size: 9px;
             horizontal-alignment: right;
-            color: Look.fg.with-alpha(0.5);
+            color: Look.soft(0.5);
         }
         // Empty band: a click makes an all-day event, a drag several days.
         bta := TouchArea {
@@ -217,7 +217,7 @@ export component TimeGrid inherits Rectangle {
                 width: parent.width - 10px;
                 text: (b.task ? (b.done ? "● " : "○ ") : "") + b.title;
                 font-size: 11px;
-                color: Look.fg.with-alpha(b.done ? 0.5 : 0.95);
+                color: Look.soft(b.done ? 0.5 : 0.95);
                 vertical-alignment: center;
                 overflow: elide;
             }
@@ -286,7 +286,7 @@ export component TimeGrid inherits Rectangle {
                 text: h;
                 font-size: 10px;
                 horizontal-alignment: right;
-                color: Look.fg.with-alpha(0.55);
+                color: Look.soft(0.55);
             }
             // Lines: hours, half hours, days.
             for i in 24: Rectangle { x: root.gutter - 6px; y: i * root.hour-h; width: root.width - root.gutter - 2px; height: 1px; background: root.line; }
@@ -354,11 +354,11 @@ export component TimeGrid inherits Rectangle {
                         text: (b.task ? (b.done ? "● " : "○ ") : "") + b.title;
                         font-size: 11px;
                         font-weight: 600;
-                        color: Look.fg.with-alpha(b.done ? 0.5 : 1);
+                        color: Look.soft(b.done ? 0.5 : 1);
                         overflow: elide;
                         wrap: b.len >= 45 ? word-wrap : no-wrap;
                     }
-                    if b.len >= 40: Text { accessible-role: none; text: b.time + (b.sub != "" ? ", " + b.sub : ""); font-size: 10px; color: Look.fg.with-alpha(0.75); overflow: elide; }
+                    if b.len >= 40: Text { accessible-role: none; text: b.time + (b.sub != "" ? ", " + b.sub : ""); font-size: 10px; color: Look.soft(0.75); overflow: elide; }
                 }
                 // The body moves it, the bottom 8 px change its length (M5, M6).
                 bta2 := TouchArea {

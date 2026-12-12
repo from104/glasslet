@@ -73,7 +73,7 @@ component TrashList inherits Rectangle {
             }
         }
     }
-    if root.rows.length == 0: Text { text: @tr("The trash is empty"); color: Look.fg.with-alpha(0.55); font-size: 13px; horizontal-alignment: center; vertical-alignment: center; }
+    if root.rows.length == 0: Text { text: @tr("The trash is empty"); color: Look.soft(0.55); font-size: 13px; horizontal-alignment: center; vertical-alignment: center; }
 }
 
 // The side bar (GCAL-PARITY §H, Google Calendar's left column): Create, a
@@ -152,7 +152,7 @@ component DaySide inherits Rectangle {
             HorizontalLayout {
                 height: root.touch ? 44px : 28px;
                 padding-left: 8px;
-                Text { horizontal-stretch: 1; text: @tr("My calendars"); font-size: 12px; font-weight: 700; color: Look.fg.with-alpha(0.7); vertical-alignment: center; }
+                Text { horizontal-stretch: 1; text: @tr("My calendars"); font-size: 12px; font-weight: 700; color: Look.soft(0.7); vertical-alignment: center; }
                 HeadButton { icon: Icons.add; spoken: @tr("New calendar") + " (+)"; accent: root.accent; clicked => { root.cal-act("add", ""); } }
             }
             for c[i] in root.cal-rows: CalRowView {
@@ -163,12 +163,12 @@ component DaySide inherits Rectangle {
                 toggle => { root.cal-act("toggle", c.id); }
                 menu(x, y) => { root.cal-act("menu:" + (self.absolute-position.x + x) / 1px + ":" + (self.absolute-position.y + y) / 1px, c.id); }
             }
-            if root.cal-rows.length == 0: HorizontalLayout { padding-left: 8px; Text { height: 28px; text: @tr("No calendars yet"); font-size: 12px; color: Look.fg.with-alpha(0.55); vertical-alignment: center; } }
+            if root.cal-rows.length == 0: HorizontalLayout { padding-left: 8px; Text { height: 28px; text: @tr("No calendars yet"); font-size: 12px; color: Look.soft(0.55); vertical-alignment: center; } }
             Rectangle { height: 8px; }
             HorizontalLayout {
                 height: root.touch ? 44px : 28px;
                 padding-left: 8px;
-                Text { text: @tr("Other calendars"); font-size: 12px; font-weight: 700; color: Look.fg.with-alpha(0.7); vertical-alignment: center; }
+                Text { text: @tr("Other calendars"); font-size: 12px; font-weight: 700; color: Look.soft(0.7); vertical-alignment: center; }
             }
             CalRowView { plain: true; c: { id: "!holidays", name: @tr("Holidays"), accent: Look.danger-ink, shown: root.show-holidays, count: 0 }; toggle => { root.cal-act("toggle", "!holidays"); } }
             // Android reads no Todo yet (MOBILE-DAY.md).
@@ -796,7 +796,7 @@ export component DayWindow inherits Window {
                             font-size: root.compact && !root.on-page ? 13px : 12px;
                             font-weight: 600;
                             letter-spacing: root.compact && !root.on-page ? 0px : 1.5px;
-                            color: Look.fg.with-alpha(root.compact && !root.on-page ? 0.9 : 0.651);
+                            color: Look.soft(root.compact && !root.on-page ? 0.9 : 0.651);
                             vertical-alignment: center;
                             overflow: elide;
                         }
@@ -930,7 +930,7 @@ export component DayWindow inherits Window {
                             x: 36px;
                             height: parent.height;
                             text: @tr("Tomorrow 3pm meeting 1h @calendar #tag");
-                            color: Look.fg.with-alpha(0.38);
+                            color: Look.soft(0.38);
                             font-size: 13px;
                             vertical-alignment: center;
                             visible: root.quick-text == "" && root.quick-plain;
@@ -963,7 +963,7 @@ export component DayWindow inherits Window {
                         spacing: 5px;
                         alignment: start;
                         for q[i] in root.quick-chips: QuickChipView { q: q; accent: root.tint.accent; remove => { root.quick-chip(i); quick-field.focus(); } }
-                        if root.quick-hint != "": Text { text: root.quick-hint; font-size: 11px; color: Look.fg.with-alpha(0.55); vertical-alignment: center; }
+                        if root.quick-hint != "": Text { text: root.quick-hint; font-size: 11px; color: Look.soft(0.55); vertical-alignment: center; }
                     }
                 }
 
@@ -1055,7 +1055,7 @@ export component DayWindow inherits Window {
                                 font-weight: 600;
                                 horizontal-alignment: center;
                                 vertical-alignment: center;
-                                color: (root.weekday-kinds[i] == 2 ? Look.danger-ink : root.weekday-kinds[i] == 1 ? Look.sat-ink : Look.fg).with-alpha(0.75);
+                                color: (root.weekday-kinds[i] == 2 ? Look.danger-ink : root.weekday-kinds[i] == 1 ? Look.sat-ink : Look.fg).with-alpha(Look.soft-alpha(0.75));
                             }
                         }
                         Rectangle {
@@ -1122,7 +1122,7 @@ export component DayWindow inherits Window {
                             text: root.hint;
                             font-size: 12px;
                             horizontal-alignment: center;
-                            color: Look.fg.with-alpha(0.5);
+                            color: Look.soft(0.5);
                             opacity: root.month-empty ? 1 : 0;
                             animate opacity { duration: Motion.pop; }
                         }
@@ -1209,7 +1209,7 @@ export component DayWindow inherits Window {
                             opacity: root.rows.length == 0 ? 1 : 0;
                             animate opacity { duration: Motion.pop; }
                             visible: self.opacity > 0.01;
-                            Text { text: root.list-empty; font-size: 13px; color: Look.fg.with-alpha(0.55); horizontal-alignment: center; }
+                            Text { text: root.list-empty; font-size: 13px; color: Look.soft(0.55); horizontal-alignment: center; }
                             if !root.mobile: HorizontalLayout { alignment: center; SheetButton { text: "+ " + @tr("New event"); accent: root.tint.accent; clicked => { root.header("add"); } } }
                         }
                     }
@@ -1323,7 +1323,7 @@ export component DayWindow inherits Window {
                                 x: 10px;
                                 height: parent.height;
                                 text: @tr("Add a title");
-                                color: Look.fg.with-alpha(0.38);
+                                color: Look.soft(0.38);
                                 font-size: 14px;
                                 vertical-alignment: center;
                                 visible: root.qc-title == "";
@@ -1575,8 +1575,8 @@ export component DayWindow inherits Window {
                         height: root.mobile ? 48px : 28px;
                         spacing: 6px;
                         if root.mobile: CardButton { icon: Icons.back; spoken: @tr("Back"); clicked => { root.sheet-act(root.s-scope ? "scope-cancel" : "close"); } }
-                        Text { text: root.sheet-heading; font-size: 13px; font-weight: 700; color: Look.fg.with-alpha(0.75); vertical-alignment: center; }
-                        Text { horizontal-stretch: 1; text: root.s-state; font-size: 11px; color: root.s-unsaved ? Look.danger-ink : Look.fg.with-alpha(0.5); vertical-alignment: center; horizontal-alignment: right; animate color { duration: Motion.hover; } }
+                        Text { text: root.sheet-heading; font-size: 13px; font-weight: 700; color: Look.soft(0.75); vertical-alignment: center; }
+                        Text { horizontal-stretch: 1; text: root.s-state; font-size: 11px; color: root.s-unsaved ? Look.danger-ink : Look.soft(0.5); vertical-alignment: center; horizontal-alignment: right; animate color { duration: Motion.hover; } }
                         if root.s-unsaved: SheetButton { text: @tr("Try again"); accent: root.tint.accent; clicked => { root.sheet-act("retry"); } }
                         if root.s-is-new: SheetButton { text: @tr("Create") + " ↵"; strong: true; accent: root.tint.accent; clicked => { root.sheet-act("create"); } }
                         if !root.mobile: WindowButton {
@@ -1667,7 +1667,7 @@ export component DayWindow inherits Window {
                                 HorizontalLayout {
                                     spacing: 6px;
                                     VerticalLayout { alignment: center; Icon { width: 18px; height: 18px; d: DayIcons.bell; fill: Look.fg.with-alpha(0.6); } }
-                                    Text { text: @tr("Remind"); font-size: 12px; color: Look.fg.with-alpha(0.6); vertical-alignment: center; }
+                                    Text { text: @tr("Remind"); font-size: 12px; color: Look.soft(0.6); vertical-alignment: center; }
                                 }
                                 ChipRow {
                                     for c in root.s-reminds: TapChip { text: c.label; on: c.on; accent: root.tint.accent; clicked => { root.sheet-act("remind:" + c.id); } }
@@ -1685,7 +1685,7 @@ export component DayWindow inherits Window {
                                 SheetField { icon: DayIcons.place; text <=> root.s-place; placeholder: @tr("Place"); edited(t) => { root.sheet-edit("place", t); } }
                                 SheetField { multi: true; text <=> root.s-note; placeholder: @tr("Note"); edited(t) => { root.sheet-edit("note", t); } }
                                 SheetField { text <=> root.s-tags; placeholder: @tr("Tags (comma between)"); edited(t) => { root.sheet-edit("tags", t); } }
-                                if root.s-links != "": Text { text: root.s-links; font-size: 11px; color: Look.fg.with-alpha(0.6); wrap: word-wrap; }
+                                if root.s-links != "": Text { text: root.s-links; font-size: 11px; color: Look.soft(0.6); wrap: word-wrap; }
                                 HorizontalLayout {
                                     spacing: 6px;
                                     if root.s-can-todo: SheetButton { text: @tr("Make a task"); accent: root.tint.accent; clicked => { root.sheet-act("todo"); } }
@@ -1780,7 +1780,7 @@ export component DayWindow inherits Window {
                     y: 10px;
                     width: parent.width - 20px;
                     spacing: 8px;
-                    Text { text: root.tk-title; font-size: 12px; color: Look.fg.with-alpha(0.6); horizontal-alignment: center; }
+                    Text { text: root.tk-title; font-size: 12px; color: Look.soft(0.6); horizontal-alignment: center; }
                     Text { text: root.tk-text; font-size: 28px; font-weight: 300; color: Look.fg; horizontal-alignment: center; }
                     TimeKeypad { accent: root.tint.accent; double-zero: true; key(k) => { root.tk-key(k); if (!root.touch) { tk-keys.focus(); } } }
                     HorizontalLayout {

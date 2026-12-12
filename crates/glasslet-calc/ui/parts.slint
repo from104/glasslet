@@ -210,7 +210,7 @@ export component GlassKey inherits Rectangle {
         width: parent.width;
         y: max(2px, parent.height * 0.12) + (touch.pressed ? 1px : 0px);
         text: def.alt-label;
-        color: def.alt-active ? Look.lift(accent, 0.3) : Look.fg.with-alpha(0.6);
+        color: def.alt-active ? Look.lift(accent, 0.3) : Look.soft(0.6);
         animate color { duration: Motion.hover; }
         animate y { duration: Motion.press; }
         font-size: clamp(parent.height * 0.24, 9px, 14px);
@@ -223,7 +223,7 @@ export component GlassKey inherits Rectangle {
         width: parent.width;
         height: parent.height;
         text: glyph(def.label) == "" ? def.label : "";
-        color: def.alt-active ? Look.fg.with-alpha(0.4) : def.kind == 1 ? Look.fg.with-alpha(0.851) : Look.fg.with-alpha(0.969);
+        color: def.alt-active ? Look.soft(0.4) : def.kind == 1 ? Look.fg.with-alpha(0.851) : Look.fg.with-alpha(0.969);
         animate color { duration: Motion.hover; }
         // Grows with the key (26 px digits, 20 px functions on a 60 px key).
         font-size: clamp(min(root.height, root.width * 0.75) * (def.kind == 0 || def.id == "eq" ? 0.43 : 0.33), 14px, 64px) * (def.alt-label != "" ? 0.85 : 1);

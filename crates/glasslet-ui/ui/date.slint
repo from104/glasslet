@@ -102,7 +102,7 @@ export component MiniMonth inherits Rectangle {
         }
         HorizontalLayout {
             height: 18px;
-            for w in root.weekdays: Text { width: root.cell; text: w; font-size: 10px; color: Look.fg.with-alpha(0.6); horizontal-alignment: center; vertical-alignment: center; }
+            for w in root.weekdays: Text { width: root.cell; text: w; font-size: 10px; color: Look.soft(0.6); horizontal-alignment: center; vertical-alignment: center; }
         }
         Rectangle {
             height: 6 * root.cell;
@@ -148,7 +148,7 @@ export component MiniMonth inherits Rectangle {
                         font-weight: c.today ? 700 : 400;
                         horizontal-alignment: center;
                         vertical-alignment: center;
-                        color: (c.picked ? Look.on-solid : c.kind == 2 ? Look.danger-ink : c.kind == 1 ? Look.sat-ink : Look.fg).with-alpha(c.dim ? 0.4 : 1);
+                        color: (c.picked ? Look.on-solid : c.kind == 2 ? Look.danger-ink : c.kind == 1 ? Look.sat-ink : Look.fg).with-alpha(Look.soft-alpha(c.dim ? 0.4 : 1));
                     }
                     // A day with events: a round dot under the number.
                     property <length> dot: root.cell > 30px ? 5px : 4px;
@@ -264,7 +264,7 @@ export component DatePicker inherits Rectangle {
                 width: root.cell;
                 text: w;
                 font-size: 11px;
-                color: Look.fg.with-alpha(0.6);
+                color: Look.soft(0.6);
                 horizontal-alignment: center;
             }
         }
@@ -299,7 +299,7 @@ export component DatePicker inherits Rectangle {
                     font-weight: c.today ? 700 : 400;
                     horizontal-alignment: center;
                     vertical-alignment: center;
-                    color: (c.picked ? Look.on-solid : c.kind == 2 ? Look.danger-ink : c.kind == 1 ? Look.sat-ink : Look.fg).with-alpha(c.dim ? 0.38 : 1);
+                    color: (c.picked ? Look.on-solid : c.kind == 2 ? Look.danger-ink : c.kind == 1 ? Look.sat-ink : Look.fg).with-alpha(Look.soft-alpha(c.dim ? 0.38 : 1));
                 }
                 if c.lunar != "": Text {
                     accessible-role: none;
@@ -308,7 +308,7 @@ export component DatePicker inherits Rectangle {
                     text: c.lunar;
                     font-size: 8px;
                     horizontal-alignment: center;
-                    color: (c.picked ? Look.on-solid : Look.fg).with-alpha(c.dim ? 0.3 : 0.55);
+                    color: (c.picked ? Look.on-solid : Look.fg).with-alpha(Look.soft-alpha(c.dim ? 0.3 : 0.55));
                 }
                 ct := TouchArea { clicked => { root.cursor = i; root.pick(i); } }
             }

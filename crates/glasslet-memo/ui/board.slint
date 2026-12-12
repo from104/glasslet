@@ -465,7 +465,7 @@ export component BoardWindow inherits Window {
                         // Fades in as it comes.
                         property <bool> shown; init => { self.shown = true; } opacity: self.shown ? 1 : 0; animate opacity { duration: Motion.pop; easing: Ease.out; }
                         text: root.has-board ? @tr("No memos on this board. Press + or double-click here to write one.") : @tr("This board is gone. Open a board from the memo list.");
-                        color: Look.fg.with-alpha(0.69);
+                        color: Look.soft(0.69);
                         font-size: 13px;
                         horizontal-alignment: center;
                         vertical-alignment: center;

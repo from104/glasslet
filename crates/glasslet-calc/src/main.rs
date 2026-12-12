@@ -3510,6 +3510,7 @@ fn run(ui: AppWindow) -> Result<(), slint::PlatformError> {
                 g.set_mode(mode);
                 g.set_system_light(light);
                 g.set_system_reduce_motion(look::reduce_motion());
+                g.set_system_contrast(look::high_contrast());
             }
         });
     }

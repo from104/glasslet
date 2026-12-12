@@ -75,6 +75,12 @@ pub fn reduce_motion() -> bool {
     false
 }
 
+/// Android's high-contrast text is not readable by apps (a hidden setting);
+/// the glass stays as set.
+pub fn high_contrast() -> bool {
+    false
+}
+
 /// The phone's theme changed (from the view).
 pub fn set_system_light(light: bool) {
     store(None, Some(light));

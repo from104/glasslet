@@ -118,7 +118,7 @@ export component ClockFace inherits Rectangle {
         y: root.height * 0.27;
         width: root.width;
         text: root.top-text;
-        color: Look.fg.with-alpha(0.72);
+        color: Look.soft(0.72);
         font-size: max(9px, 11px * root.k);
         horizontal-alignment: center;
     }
@@ -127,7 +127,7 @@ export component ClockFace inherits Rectangle {
         y: root.height * 0.63;
         width: root.width;
         text: root.bottom-text;
-        color: Look.fg.with-alpha(0.62);
+        color: Look.soft(0.62);
         font-size: max(9px, 10px * root.k);
         horizontal-alignment: center;
     }

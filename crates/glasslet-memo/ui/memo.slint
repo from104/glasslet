@@ -570,7 +570,7 @@ export component MemoBody inherits Rectangle {
                     animate opacity { duration: Motion.pop; easing: Ease.out; }
                     visible: self.opacity > 0.01;
                     text: @tr("Write something…");
-                    color: Look.fg.with-alpha(0.376);
+                    color: Look.soft(0.376);
                     font-size: 14px;
                     vertical-alignment: top;
                 }
@@ -776,7 +776,7 @@ export component MemoBody inherits Rectangle {
                     padding: 8px;
                     spacing: 6px;
                     HorizontalLayout {
-                        Text { text: @tr("Save a copy as (in Downloads)"); color: Look.fg.with-alpha(0.69); font-size: 11px; vertical-alignment: center; horizontal-stretch: 1; }
+                        Text { text: @tr("Save a copy as (in Downloads)"); color: Look.soft(0.69); font-size: 11px; vertical-alignment: center; horizontal-stretch: 1; }
                         // × leaves it without saving.
                         Rectangle {
                             width: 18px;

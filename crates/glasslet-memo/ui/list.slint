@@ -76,7 +76,7 @@ component MemoRow inherits Rectangle {
             StyledText {
                 text: item.title;
                 // Hidden means a closed window on the desktop; a phone shows one memo at a time.
-                default-color: item.state == 2 && !root.touch-ui ? Look.fg.with-alpha(0.627) : Look.fg;
+                default-color: item.state == 2 && !root.touch-ui ? Look.soft(0.627) : Look.fg;
                 default-font-size: 14px;
                 horizontal-stretch: 1;
                 max-lines: 1;
@@ -93,11 +93,11 @@ component MemoRow inherits Rectangle {
                 alignment: center;
                 Icon { width: 13px; height: 13px; d: item.state == 1 ? Icons.book : MemoIcons.hidden; fill: Look.fg.with-alpha(0.439); }
             }
-            Text { accessible-role: none; text: item.date; color: Look.fg.with-alpha(0.502); font-size: 11px; vertical-alignment: center; }
+            Text { accessible-role: none; text: item.date; color: Look.soft(0.502); font-size: 11px; vertical-alignment: center; }
         }
         StyledText {
             text: item.snippet;
-            default-color: Look.fg.with-alpha(0.659);
+            default-color: Look.soft(0.659);
             default-font-size: 12px;
             max-lines: 2;
         }
@@ -368,7 +368,7 @@ export component ListWindow inherits Window {
                                 font-size: 12px;
                                 font-weight: 600;
                                 letter-spacing: 1.5px;
-                                color: Look.fg.with-alpha(0.651);
+                                color: Look.soft(0.651);
                                 vertical-alignment: center;
                             }
                             Text { text: root.page == "" ? root.count : ""; font-size: 11px; color: Look.ink(root.tint.accent); vertical-alignment: center; }
@@ -543,7 +543,7 @@ export component ListWindow inherits Window {
                                                 if it.path != "": Text {
                                                     accessible-role: none;
                                                     text: ht.has-hover && !root.mobile ? @tr("Open board") + " ›" : "›";
-                                                    color: Look.fg.with-alpha(0.5);
+                                                    color: Look.soft(0.5);
                                                     font-size: 11px;
                                                     vertical-alignment: bottom;
                                                 }
@@ -597,7 +597,7 @@ export component ListWindow inherits Window {
                                 y: 24px;
                                 width: parent.width;
                                 text: root.query != "" ? @tr("No memo matches") : @tr("No memos yet. Press + to write one.");
-                                color: Look.fg.with-alpha(0.565);
+                                color: Look.soft(0.565);
                                 font-size: 13px;
                                 horizontal-alignment: center;
                                 wrap: word-wrap;
@@ -676,7 +676,7 @@ export component ListWindow inherits Window {
                                                 horizontal-stretch: 1;
                                                 spacing: 2px;
                                                 Text { text: r.title; color: Look.fg; font-size: 13px; overflow: elide; }
-                                                Text { text: r.date + "  " + r.snippet; color: Look.fg.with-alpha(0.565); font-size: 11px; overflow: elide; }
+                                                Text { text: r.date + "  " + r.snippet; color: Look.soft(0.565); font-size: 11px; overflow: elide; }
                                             }
                                             IconButton {
                                                 icon: Icons.undo;
@@ -702,7 +702,7 @@ export component ListWindow inherits Window {
                                 y: 24px;
                                 width: parent.width;
                                 text: @tr("The trash is empty.");
-                                color: Look.fg.with-alpha(0.565);
+                                color: Look.soft(0.565);
                                 font-size: 13px;
                                 horizontal-alignment: center;
                             }

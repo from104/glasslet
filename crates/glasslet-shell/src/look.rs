@@ -18,6 +18,12 @@
 //! Windows put it in `Look.system-reduce-motion`, and `Motion` in
 //! glasslet-ui stops every animation while it is on (docs/UX-GUIDELINES.md
 //! §9). `GLASSLET_SYSTEM_MOTION=reduce|full` skips the portal for it.
+//!
+//! High contrast: the portal's `org.freedesktop.appearance` `contrast` (1
+//! high; GNOME's Accessibility > High Contrast), on Windows the system's
+//! high-contrast theme (read at start). Windows put it in
+//! `Look.system-contrast`: solid glass, strong inks.
+//! `GLASSLET_SYSTEM_CONTRAST=high|normal` skips the portal for it.
 
 use std::cell::RefCell;
 use std::path::PathBuf;
@@ -36,6 +42,7 @@ pub const DARK: i32 = 2;
 const NS: &str = "org.freedesktop.appearance";
 const KEY: &str = "color-scheme";
 const MOTION_KEY: &str = "reduced-motion";
+const CONTRAST_KEY: &str = "contrast";
 const GNOME_NS: &str = "org.gnome.desktop.interface";
 const GNOME_KEY: &str = "enable-animations";
 
@@ -51,6 +58,33 @@ fn store_reduce(on: bool) -> bool {
 /// The desktop asks for less motion (as last known).
 pub fn reduce_motion() -> bool {
     REDUCE.load(Ordering::SeqCst) != 0
+}
+
+static CONTRAST: AtomicU32 = AtomicU32::new(0);
+
+fn store_contrast(on: bool) -> bool {
+    CONTRAST.swap(on as u32, Ordering::SeqCst) != on as u32
+}
+
+/// The desktop asks for high contrast (as last known).
+pub fn high_contrast() -> bool {
+    CONTRAST.load(Ordering::SeqCst) != 0
+}
+
+/// Windows' high-contrast theme is on.
+#[cfg(windows)]
+fn windows_high_contrast() -> bool {
+    use windows_sys::Win32::UI::Accessibility::{HCF_HIGHCONTRASTON, HIGHCONTRASTW};
+    use windows_sys::Win32::UI::WindowsAndMessaging::{SPI_GETHIGHCONTRAST, SystemParametersInfoW};
+    let mut hc = HIGHCONTRASTW {
+        cbSize: std::mem::size_of::<HIGHCONTRASTW>() as u32,
+        dwFlags: 0,
+        lpszDefaultScheme: std::ptr::null_mut(),
+    };
+    // SAFETY: `hc` is a HIGHCONTRASTW with its size set, as the call asks.
+    let ok =
+        unsafe { SystemParametersInfoW(SPI_GETHIGHCONTRAST, hc.cbSize, (&raw mut hc).cast(), 0) };
+    ok != 0 && hc.dwFlags & HCF_HIGHCONTRASTON != 0
 }
 
 // The app whose mode this process keeps (set by `follow`).
@@ -179,6 +213,12 @@ pub fn follow(app: &str, apply: impl Fn(i32, bool) + 'static) {
     if let Some(v) = std::env::var_os("GLASSLET_SYSTEM_MOTION") {
         store_reduce(v == "reduce");
     }
+    if let Some(v) = std::env::var_os("GLASSLET_SYSTEM_CONTRAST") {
+        store_contrast(v == "high");
+    } else {
+        #[cfg(windows)]
+        store_contrast(windows_high_contrast());
+    }
     if let Some(v) = std::env::var_os("GLASSLET_SYSTEM_LOOK") {
         store(None, Some(v == "light"));
     } else {
@@ -253,11 +293,20 @@ async fn portal(first: mpsc::Sender<()>) -> zbus::Result<()> {
             }
         }
     }
+    let fixed_contrast = std::env::var_os("GLASSLET_SYSTEM_CONTRAST").is_some();
+    if !fixed_contrast {
+        let r: zbus::Result<OwnedValue> = proxy.call("ReadOne", &(NS, CONTRAST_KEY)).await;
+        if let Ok(v) = r {
+            store_contrast(scheme(&v) == Some(1));
+        }
+    }
     let _ = first.send(());
     while let Some(msg) = changes.next().await {
         if let Ok((ns, key, v)) = msg.body().deserialize::<(String, String, OwnedValue)>() {
             let moved = if ns == NS && key == KEY {
                 store(None, Some(scheme(&v) == Some(2)))
+            } else if ns == NS && key == CONTRAST_KEY {
+                !fixed_contrast && store_contrast(scheme(&v) == Some(1))
             } else if fixed_motion {
                 false
             } else if ns == NS && key == MOTION_KEY && !gnome_motion {

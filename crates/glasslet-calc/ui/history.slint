@@ -78,7 +78,7 @@ export component HistoryRow inherits Rectangle {
                 }
                 StyledText {
                     text: item.expr-st;
-                    default-color: Look.fg.with-alpha(0.6);
+                    default-color: Look.soft(0.6);
                     default-font-size: text-size * 0.9;
                     horizontal-alignment: right;
                 }
@@ -207,7 +207,7 @@ export component HistoryRow inherits Rectangle {
             Rectangle { horizontal-stretch: 1; }
             StyledText {
                 text: item.time-st;
-                default-color: Look.fg.with-alpha(0.502);
+                default-color: Look.soft(0.502);
                 default-font-size: max(10px, text-size * 0.75);
                 vertical-alignment: center;
             }
@@ -304,7 +304,7 @@ export component HistoryPanel inherits Rectangle {
                 if search.text == "": Text {
                     x: 10px;
                     text: Txt.search;
-                    color: Look.fg.with-alpha(0.4);
+                    color: Look.soft(0.4);
                     font-size: 13px;
                     vertical-alignment: center;
                     height: parent.height;

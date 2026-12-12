@@ -144,7 +144,7 @@ export component Picker inherits Rectangle {
                                 TouchArea { enabled: root.open; clicked => { root.star(it.id); } }
                             }
                             Text { accessible-role: none; text: it.label; color: Look.fg; font-size: 15px; vertical-alignment: center; horizontal-stretch: 0; }
-                            Text { accessible-role: none; horizontal-stretch: 1; text: it.detail; color: Look.fg.with-alpha(0.549); font-size: 12px; vertical-alignment: center; horizontal-alignment: right; overflow: elide; }
+                            Text { accessible-role: none; horizontal-stretch: 1; text: it.detail; color: Look.soft(0.549); font-size: 12px; vertical-alignment: center; horizontal-alignment: right; overflow: elide; }
                         }
                     }
                 }
@@ -455,24 +455,26 @@ export component GlassPanel inherits Rectangle {
     // Light glass: the tint's sticky-note paper (docs/LIGHT-THEME-DESIGN.md §11).
     property <color> top: Look.paper(tint.top, tint.note);
     property <color> bottom: Look.paper(tint.bottom, tint.note.darker(0.04));
-    // Light glass has no light spots: flat paper.
-    property <float> spot: Look.light ? 0 : 1;
+    // Light glass has no light spots: flat paper. High contrast: none
+    // either, and the glass is solid.
+    property <float> spot: Look.light || Look.system-contrast ? 0 : 1;
+    property <float> solid: Look.system-contrast ? 1 : glass-alpha;
     border-radius: fullscreen ? 0px : 22px;
     clip: true;
     border-width: fullscreen ? 0px : 1px;
     border-color: Look.edge;
     animate border-radius, border-width { duration: fullscreen ? Motion.press : Motion.move; easing: Ease.out; }
     init => {
-        Look.glass-alpha = glass-alpha;
+        Look.glass-alpha = solid;
         Look.glass-top = tint.top;
         Look.glass-note = tint.note;
     }
-    changed glass-alpha => { Look.glass-alpha = glass-alpha; }
+    changed solid => { Look.glass-alpha = solid; }
     changed tint => {
         Look.glass-top = tint.top;
         Look.glass-note = tint.note;
     }
-    background: @linear-gradient(150deg, top.with-alpha(glass-alpha) 0%, bottom.with-alpha(glass-alpha) 100%);
+    background: @linear-gradient(150deg, top.with-alpha(solid) 0%, bottom.with-alpha(solid) 100%);
     animate background { duration: Motion.calm; }
 
     // Soft light spots behind the glass.
@@ -549,7 +551,7 @@ export component TitleBar inherits Rectangle {
             // The bar's MoveHandle, under it, takes presses here.
             HorizontalLayout {
                 spacing: 10px;
-                Text { text: root.title; font-size: 12px; font-weight: 600; letter-spacing: 1.5px; color: Look.fg.with-alpha(0.651); vertical-alignment: center; }
+                Text { text: root.title; font-size: 12px; font-weight: 600; letter-spacing: 1.5px; color: Look.soft(0.651); vertical-alignment: center; }
                 // Only while there is one: an empty Text is an empty label to a
                 // screen reader.
                 if root.status != "": Text {
@@ -663,7 +665,7 @@ export component WindowMenu inherits FocusScope {
                         // the caption stays for screen readers.
                         Text { accessible-role: none; text: it.label; color: Look.fg; font-size: 14px; }
                     }
-                    if !root.touch: Text { accessible-role: none; text: it.key; color: Look.fg.with-alpha(0.502); font-size: 12px; vertical-alignment: center; }
+                    if !root.touch: Text { accessible-role: none; text: it.key; color: Look.soft(0.502); font-size: 12px; vertical-alignment: center; }
                     Rectangle { width: 4px; }
                 }
             }
@@ -755,7 +757,7 @@ export component PopupMenu inherits Rectangle {
         accessible-label: root.spoken;
         for it[i] in items: VerticalLayout {
             if it.separator: Rectangle { height: 9px; Rectangle { y: 4px; height: 1px; background: Look.fg.with-alpha(0.149); } }
-            if it.heading: Rectangle { height: 28px; Text { x: 10px; width: parent.width - 20px; height: parent.height; text: it.label; vertical-alignment: center; color: Look.fg.with-alpha(0.6); font-size: 12px; font-weight: 600; overflow: elide; accessible-role: text; } }
+            if it.heading: Rectangle { height: 28px; Text { x: 10px; width: parent.width - 20px; height: parent.height; text: it.label; vertical-alignment: center; color: Look.soft(0.6); font-size: 12px; font-weight: 600; overflow: elide; accessible-role: text; } }
             if !it.separator && !it.heading: Rectangle {
                 height: it.caption != "" ? (root.touch ? 56px : 46px) : root.touch ? 48px : 34px;
                 border-radius: 6px;
@@ -778,9 +780,9 @@ export component PopupMenu inherits Rectangle {
                         alignment: center;
                         horizontal-stretch: 1;
                         Text { accessible-role: none; text: it.label; color: it.danger ? Look.danger-ink : Look.fg; font-size: 13px; }
-                        if it.caption != "": Text { accessible-role: none; text: it.caption; color: Look.fg.with-alpha(0.6); font-size: 11px; overflow: elide; }
+                        if it.caption != "": Text { accessible-role: none; text: it.caption; color: Look.soft(0.6); font-size: 11px; overflow: elide; }
                     }
-                    if it.key != "" && !root.touch: Text { accessible-role: none; text: it.key; color: Look.fg.with-alpha(0.502); font-size: 11px; vertical-alignment: center; }
+                    if it.key != "" && !root.touch: Text { accessible-role: none; text: it.key; color: Look.soft(0.502); font-size: 11px; vertical-alignment: center; }
                 }
             }
         }

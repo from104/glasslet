@@ -10,6 +10,9 @@ export global Look {
     in-out property <bool> system-light;
     // The desktop asks for less motion (glasslet_shell::look::reduce_motion).
     in-out property <bool> system-reduce-motion;
+    // The desktop asks for high contrast (glasslet_shell::look::high_contrast):
+    // the glass is solid and the inks are strong.
+    in-out property <bool> system-contrast;
     out property <bool> light: mode == 1 || (mode == 0 && system-light);
     // Ink on the glass: text, icons, and (with alpha) hover, lines, rings.
     out property <color> fg: light ? #1b1530 : #ffffff;
@@ -23,23 +26,44 @@ export global Look {
     out property <color> mark: light ? #b26a00 : #ffd54f;
     // The glass's own edge.
     out property <color> edge: light ? #1b15302e : #ffffff3d;
-    // The window's glass (GlassPanel keeps these), for the plate.
+    // The window's glass (GlassPanel keeps these), for the plate. With high
+    // contrast GlassPanel keeps 1 here.
     in-out property <float> glass-alpha: 1;
     in-out property <color> glass-top;
     in-out property <color> glass-note;
     // A faint pane of the glass's own colour behind text (keys, a memo's
     // body), so a see-through window stays readable over any wallpaper:
-    // none from 80% opacity, 0.55 at 50% (docs/LIGHT-THEME-DESIGN.md §4).
-    out property <float> plate-alpha: max(0, min(1, (0.8 - glass-alpha) / 0.3)) * 0.55;
+    // none from 80% opacity; below that it tops the glass up to 80% (0.6 at
+    // 50%), so lower opacity never makes the ground thinner
+    // (docs/LIGHT-THEME-DESIGN.md §4).
+    out property <float> plate-alpha: max(0, (0.8 - glass-alpha) / max(0.01, 1 - glass-alpha));
     out property <color> plate: paper(glass-top, glass-note).with-alpha(plate-alpha);
     // Accent as ink: lighter on dark glass, darker on light glass.
     public pure function lift(c: color, n: float) -> color {
-        return light ? c.darker(0.9) : c.brighter(n);
+        return light ? ink(c) : #ffffff.mix(c.brighter(n), system-contrast ? 0.6 : 0.3);
     }
     // Accent as ink, unchanged on dark glass (lift's n = 0). On light glass
     // value / 1.9: contrast about 5 for the tints' accents (4 for yellow).
+    // On dark glass the accent is mixed a little with white: the tints'
+    // accents alone fall under 4.5:1 on their own glass (forest, ocean).
+    // Checked by tools/a11y/contrast.py.
     public pure function ink(c: color) -> color {
-        return light ? c.darker(0.9) : c;
+        return light ? c.darker(system-contrast ? 1.6 : 0.9) : #ffffff.mix(c, system-contrast ? 0.6 : 0.3);
+    }
+    // Secondary text that says something (a date, a count, an inactive
+    // tab): `a` is how faint the design wants it, from 0 to 1. The ink keeps
+    // that order but never drops below 4.5:1 on solid glass of any tint
+    // (docs/PLAN-0.4.1.md §1.5; tools/a11y/contrast.py checks it). A line,
+    // a disabled control or a decoration may stay fainter with
+    // `fg.with-alpha` and a `// a11y:` note.
+    public pure function soft(a: float) -> color {
+        return fg.with-alpha(soft-alpha(a));
+    }
+    // Look.soft's alpha, for an ink other than fg (a red or blue date).
+    public pure function soft-alpha(a: float) -> float {
+        // Under 0.34 it would fall below 4.5:1.
+        let b = Math.max(a, 0.34);
+        return system-contrast ? 0.85 + b * 0.15 : light ? 0.48 + b * 0.52 : 0.42 + b * 0.58;
     }
     // A tint's glass colour (top, bottom) for this look: on light glass, its
     // hue, almost white.

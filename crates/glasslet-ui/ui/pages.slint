@@ -142,7 +142,7 @@ export component MadeWithSlint inherits VerticalLayout {
     padding: 16px;
     spacing: 6px;
     alignment: start;
-    if line != "": Text { text: line; color: Look.fg.with-alpha(0.702); font-size: 12px; horizontal-alignment: center; wrap: word-wrap; }
+    if line != "": Text { text: line; color: Look.soft(0.702); font-size: 12px; horizontal-alignment: center; wrap: word-wrap; }
     HorizontalLayout {
         alignment: center;
         logo := Rectangle {
@@ -273,7 +273,7 @@ export component SettingsPage inherits Rectangle {
                             Icon { x: parent.width - 26px; y: 7px; width: 18px; height: 18px; fill: Look.fg.with-alpha(0.702); d: r.id == "tint" ? Icons.list : Icons.loop; }
                         }
                         // A long value (an error, a path) is cut short, never widening the page.
-                        if r.kind == 5: Text { accessible-role: none; text: r.value; color: Look.fg.with-alpha(0.702); font-size: 14px; vertical-alignment: center; horizontal-alignment: right; overflow: elide; min-width: 40px; horizontal-stretch: 0; }
+                        if r.kind == 5: Text { accessible-role: none; text: r.value; color: Look.soft(0.702); font-size: 14px; vertical-alignment: center; horizontal-alignment: right; overflow: elide; min-width: 40px; horizontal-stretch: 0; }
                     }
                 }
                 if r.kind == 3: VerticalLayout {
@@ -322,7 +322,7 @@ export component SettingsPage inherits Rectangle {
                                     accessible-role: button;
                                     accessible-label: r.label + " " + o;
                                     accessible-action-default => { root.chose(r.id + ":" + i); }
-                                    Text { accessible-role: none; text: o; color: i == r.index ? Look.fg : Look.fg.with-alpha(0.651); font-size: 12px; horizontal-alignment: center; }
+                                    Text { accessible-role: none; text: o; color: i == r.index ? Look.fg : Look.soft(0.651); font-size: 12px; horizontal-alignment: center; }
                                     TouchArea { clicked => { root.chose(r.id + ":" + i); } }
                                 }
                             }
@@ -404,7 +404,7 @@ export component SettingsPage inherits Rectangle {
                             alignment: center;
                             horizontal-stretch: 1;
                             Text { accessible-role: none; text: r.label; color: Look.fg.with-alpha(0.922); font-size: 14px; overflow: elide; }
-                            Text { accessible-role: none; text: r.value; color: Look.fg.with-alpha(0.651); font-size: 12px; overflow: elide; }
+                            Text { accessible-role: none; text: r.value; color: Look.soft(0.651); font-size: 12px; overflow: elide; }
                         }
                         // ▾ shut, ▴ open: the two cross-fade.
                         Rectangle {
@@ -441,7 +441,7 @@ export component SettingsPage inherits Rectangle {
                         padding-left: 24px;
                         alignment: start;
                         Text { accessible-role: none; text: r.label; color: r.value != "" ? Look.danger-ink : root.accent; font-size: 14px; animate color { duration: Motion.hover; } }
-                        if r.value != "": Text { accessible-role: none; text: r.value; color: Look.fg.with-alpha(0.702); font-size: 12px; wrap: word-wrap; }
+                        if r.value != "": Text { accessible-role: none; text: r.value; color: Look.soft(0.702); font-size: 12px; wrap: word-wrap; }
                     }
                 }
                 if r.kind == 10: MadeWithSlint { line: r.value; clicked => { root.chose(r.id); } }
@@ -611,14 +611,14 @@ export component DocPage inherits Rectangle {
                             alignment: center;
                             horizontal-stretch: 1;
                             Text { accessible-role: none; text: r.text; color: Look.fg; font-size: 14px; font-weight: 600; }
-                            Text { accessible-role: none; text: r.value; color: Look.fg.with-alpha(0.651); font-size: 12px; }
+                            Text { accessible-role: none; text: r.value; color: Look.soft(0.651); font-size: 12px; }
                         }
                     }
                 }
                 if r.kind == 10: MadeWithSlint { line: r.text; clicked => { root.chose(r.id); } }
                 if r.kind == 9: Text {
                     text: r.text;
-                    color: Look.fg.with-alpha(0.549);
+                    color: Look.soft(0.549);
                     font-size: 12px;
                     horizontal-alignment: center;
                     height: 40px;

@@ -54,7 +54,7 @@ component ResultBox inherits Rectangle {
     border-radius: 14px;
     // A sheen of white on dark glass, a whiter pane on light glass; both
     // deepen at low opacity (Look.plate-alpha) so the digits stay readable.
-    property <float> deep: Look.plate-alpha / 0.55;
+    property <float> deep: Look.plate-alpha / 0.6;
     background: Look.light
         ? @linear-gradient(160deg, #ffffff.with-alpha(0.55 + deep * 0.3) 0%, #ffffff.with-alpha(0.3 + deep * 0.45) 100%)
         : @linear-gradient(160deg, #ffffff26.mix(#00000080, 1 - deep) 0%, #ffffff0f.mix(#00000080, 1 - deep) 100%);
@@ -289,7 +289,7 @@ component CalcFace inherits VerticalLayout {
                     x: 14px;
                     width: parent.width - 28px;
                     text: Txt.formula-hint;
-                    color: Look.fg.with-alpha(0.349);
+                    color: Look.soft(0.349);
                     font-size: 13px;
                     horizontal-alignment: right;
                     vertical-alignment: center;
@@ -319,7 +319,7 @@ component CalcFace inherits VerticalLayout {
                     padding-left: 8px;
                     padding-right: 22px;
                     padding-top: 3px;
-                    Text { accessible-role: none; text: b.caption; color: Look.fg.with-alpha(0.651); font-size: 10px; overflow: elide; }
+                    Text { accessible-role: none; text: b.caption; color: Look.soft(0.651); font-size: 10px; overflow: elide; }
                     Text { accessible-role: none; text: b.label; color: Look.fg; font-size: 14px; overflow: elide; }
                 }
                 // A list icon: this opens a list; a loop icon: this cycles.
@@ -1222,7 +1222,7 @@ export component AppWindow inherits Window {
                                             Icon { width: 14px; height: 14px; x: 1px; y: 1px; d: Icons.check; fill: #000000cc; opacity: tips-on-start ? 1 : 0; animate opacity { duration: Motion.hover; } }
                                         }
                                         Text { accessible-role: none; text: Txt.show-tips-on-start; color: Look.fg.with-alpha(0.851); font-size: 12px; vertical-alignment: center; }
-                                        Text { accessible-role: text; text: tip-page; color: Look.fg.with-alpha(0.502); font-size: 12px; vertical-alignment: center; }
+                                        Text { accessible-role: text; text: tip-page; color: Look.soft(0.502); font-size: 12px; vertical-alignment: center; }
                                     }
                                     TouchArea { clicked => { root.press("tips-on-start"); } }
                                     KeyFocus { radius: 6px; press => { root.press("tips-on-start"); } }

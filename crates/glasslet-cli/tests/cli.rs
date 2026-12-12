@@ -275,8 +275,6 @@ fn exit_codes_follow_spec() {
     assert_eq!(div0.status.code(), Some(1));
     let err_v: Value = serde_json::from_str(&String::from_utf8_lossy(&div0.stderr)).unwrap();
     assert_eq!(err_v["exitCode"], 1);
-    // 1: planned subcommand not yet implemented
-    assert_eq!(run(d.path(), &["memo", "ls"]).status.code(), Some(1));
     // 2: invalid usage
     assert_eq!(run(d.path(), &["unknown-cmd"]).status.code(), Some(2));
     assert_eq!(

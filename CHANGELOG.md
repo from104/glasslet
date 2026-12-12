@@ -28,6 +28,10 @@ Glasslet의 주요 변경 사항 기록.
 - 화면 낭독기가 연결되기 전에 잡힌 포커스를 알리지 않던 문제 해결(Qt 백엔드).
 - Calc 팁 창에서 Tab이 뒤의 계산기로 빠져나가던 문제 해결. "시작 시 팁 보이기"에 키보드 포커스.
 - 한국어 문구를 합쇼체로 통일.
+- Calc 불투명도 단계 단추가 50%에서 더 내려가지 않던 문제 해결(공용 단계가 30%까지 내려가고 Calc는 50%에서 막음).
+- 휴대폰 Memo·Clock 상단 막대가 데스크톱 크기(30 px)로 작던 문제 해결. 글자 200%에서 Memo 검색 칸과 Clock 탭 글자가 잘리던 문제 해결.
+- Android TalkBack이 Calc에서 이름 없는 창 전체 영역을 읽던 문제 해결.
+- Clock 뒤로 가기가 확인 창보다 페이지를 먼저 닫던 문제 해결. Calc 확인 창 바탕을 눌러도 닫히지 않던 문제 해결.
 
 ### 변경
 - 기본 유리 불투명도를 다섯 앱 모두 0.9로 올림(이전 0.78~0.88). 보조·강조 글자가 유리 투명도를 따라 진해져 흰 바탕화면 위에서도 4.5:1.
@@ -35,6 +39,8 @@ Glasslet의 주요 변경 사항 기록.
 - Memo Android: "보드"를 "메모 묶음"으로 표기(`strings-android.tsv`). 데스크톱은 "보드" 유지.
 - 문서 기본 언어를 한국어로 변경. 한·영 두 벌인 문서는 한국어가 기본 이름(`README.md`), 영어가 `-en`(`README-en.md`). 릴리스 노트는 `CHANGELOG.md`에서 추출, deb에 `README-en.md` 추가.
 - `DEVELOP.md`, `CONTRIBUTING.md`의 한국어 문체를 "~다"체로 통일.
+- 다섯 앱 일관성(docs/UX-GUIDELINES.md §11): 휴대폰 상단 막대(48 px, 공용 `PhoneButton`·`PhoneTitle`), 휴대폰 메뉴 손가락 크기, Calc 색 막대를 공용 `ColourBar`로, Day 동기화 아이콘을 구름으로, ≡ 메뉴의 같은 "정보" 페이지(`glasslet_shell::about`), 지우기 되돌리기 토스트 종류 통일.
+- 문구 통일: 단축키 표기 `Ctrl+1`, "데스크톱 따라가기", "종료", "휴지통이 비었습니다.".
 
 ### 제거
 - Snap 패키지 제외. 0.4.0 Snap은 실행되지 않았고(Qt 패키지에 딸려 온 jammy의 harfbuzz·Mesa가 gnome-42-2204의 것을 가림), strict Snap은 UNIM 입력기(한글·음성 입력)에 닿을 수 없음. 릴리스, `packaging/build.sh`, 업데이트 확인에서 Snap 삭제. 0.4.0 Snap의 데이터 옮기기는 README.md 참고.

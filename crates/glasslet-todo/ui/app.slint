@@ -668,7 +668,7 @@ export component TodoWindow inherits Window {
                         Text {
                             x: 0;
                             width: parent.width;
-                            text: !root.on-page ? root.heading : root.page == "settings" ? @tr("Settings") : root.page == "trash" ? @tr("Trash") : @tr("Help");
+                            text: !root.on-page ? root.heading : root.page == "settings" ? @tr("Settings") : root.page == "trash" ? @tr("Trash") : root.page == "about" ? @tr("About") : @tr("Help");
                             font-size: 12px;
                             font-weight: 600;
                             letter-spacing: 1.5px;
@@ -788,7 +788,7 @@ export component TodoWindow inherits Window {
                     }
                     Text {
                         horizontal-stretch: 1;
-                        text: root.page == "settings" ? @tr("Settings") : root.page == "trash" ? @tr("Trash") : root.page == "help" ? @tr("Help") : root.heading;
+                        text: root.page == "settings" ? @tr("Settings") : root.page == "trash" ? @tr("Trash") : root.page == "help" ? @tr("Help") : root.page == "about" ? @tr("About") : root.heading;
                         // The suite's phone title (PhoneTitle).
                         font-size: 17px;
                         font-weight: 600;
@@ -1457,8 +1457,8 @@ export component TodoWindow inherits Window {
                 if root.on-page && root.page == "trash": Appear {
                     TrashList { rows: root.trash-rows; accent: root.tint.accent; act(a, id) => { root.trash-act(a, id); } }
                 }
-                if root.on-page && root.page == "help": Appear {
-                    DocPage { rows: root.help-rows; intro: root.help-intro; accent: root.tint.accent; chose(id) => { } }
+                if root.on-page && (root.page == "help" || root.page == "about"): Appear {
+                    DocPage { rows: root.help-rows; intro: root.help-intro; accent: root.tint.accent; chose(id) => { root.setting(id); } }
                 }
             }
 
@@ -1470,11 +1470,11 @@ export component TodoWindow inherits Window {
                 top: 40px;
                 card-width: root.dlg-page == "trash" ? 560px : 620px;
                 card-height: 720px;
-                title: root.dlg-page == "settings" ? @tr("Settings") : root.dlg-page == "trash" ? @tr("Trash") : @tr("Help");
+                title: root.dlg-page == "settings" ? @tr("Settings") : root.dlg-page == "trash" ? @tr("Trash") : root.dlg-page == "about" ? @tr("About") : @tr("Help");
                 close => { root.close-dialogs(); }
                 if root.dlg-page == "settings": SettingsPage { rows: root.settings; accent: root.tint.accent; chose(id) => { root.setting(id); } }
                 if root.dlg-page == "trash": TrashList { rows: root.trash-rows; accent: root.tint.accent; act(a, id) => { root.trash-act(a, id); } }
-                if root.dlg-page == "help": DocPage { rows: root.help-rows; intro: root.help-intro; accent: root.tint.accent; chose(id) => { } }
+                if root.dlg-page == "help" || root.dlg-page == "about": DocPage { rows: root.help-rows; intro: root.help-intro; accent: root.tint.accent; chose(id) => { root.setting(id); } }
             }
 
             // A phone: + opens the quick-add sheet (Google Tasks).
@@ -1715,6 +1715,7 @@ export component TodoWindow inherits Window {
                     { id: "trash", icon: Icons.delete, label: @tr("Trash"), key: "", group: true },
                     { id: "settings", icon: Icons.settings, label: @tr("Settings"), key: "" },
                     { id: "help", icon: Icons.help, label: @tr("Help"), key: "" },
+                    { id: "about", icon: Icons.info, label: @tr("About"), key: "" },
                 ] : [
                     { id: "add", icon: Icons.add, label: @tr("New task"), key: "N" },
                     { id: "new-list", icon: TodoIcons.all, label: @tr("New list"), key: "" },
@@ -1724,6 +1725,7 @@ export component TodoWindow inherits Window {
                     { id: "settings", icon: Icons.settings, label: @tr("Settings"), key: "Ctrl+," },
                     { id: "fullscreen", icon: root.fullscreen ? Icons.fullscreen-exit : Icons.fullscreen, label: root.fullscreen ? @tr("Exit full screen") : @tr("Full screen"), key: "F11" },
                     { id: "help", icon: Icons.help, label: @tr("Help"), key: "F1" },
+                    { id: "about", icon: Icons.info, label: @tr("About"), key: "" },
                     { id: "quit", icon: Icons.close, label: @tr("Quit"), key: "", group: true },
                 ];
                 pick(id) => { root.menu-open = false; keys.focus(); root.menu-pick(id); }

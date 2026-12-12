@@ -3,7 +3,7 @@
 // help are pages in this window, as Sticky Notes' are.
 
 import { Look, Scrim, ScrollHint, GlassPanel, MoveHandle, WindowButton, PopupMenu, MenuEntry, WindowMenu, WindowMenuItem, ToastStack, Toast, ConfirmDialog, KeyTooltip, Icons, Tip, Tint, Tints, UiTxt, Motion, Ease , ResizeEdges} from "@glasslet-ui/shell.slint";
-import { Icon, IconButton, SettingsPage, SettingRow } from "@glasslet-ui/pages.slint";
+import { Icon, IconButton, SettingsPage, SettingRow, DocPage, DocRow } from "@glasslet-ui/pages.slint";
 import { SearchField, MemoIcons, ColourBar } from "parts.slint";
 
 // A row of the list: kind 0 memo, 1 board heading.
@@ -175,6 +175,7 @@ export component ListWindow inherits Window {
     in property <[SettingRow]> settings;
     in property <[TrashRow]> trash;
     in property <string> help-text;
+    in property <[DocRow]> about-rows;
     in property <[Toast]> toasts;
     in property <[MenuEntry]> popup-items;
     in-out property <bool> popup-open;
@@ -367,7 +368,7 @@ export component ListWindow inherits Window {
                             Text {
                                 visible: !(root.page == "" && root.in-sub);
                                 max-width: self.visible ? 10000px : 0px;
-                                text: root.page == "settings" ? @tr("Settings") : root.page == "trash" ? @tr("Trash") : root.page == "help" ? @tr("Help") : @tr("Memos");
+                                text: root.page == "settings" ? @tr("Settings") : root.page == "trash" ? @tr("Trash") : root.page == "help" ? @tr("Help") : root.page == "about" ? @tr("About") : @tr("Memos");
                                 font-size: root.mobile ? 17px : 12px;
                                 font-weight: 600;
                                 letter-spacing: root.mobile ? 0px : 1.5px;
@@ -796,6 +797,17 @@ export component ListWindow inherits Window {
                         }
                         ScrollHint { x: help-flick.width - 4px; view-height: help-flick.height; content-height: help-flick.content-height; content-y: help-flick.content-y; }
                     }
+
+                    // About (glasslet_shell::about): the same page in every app.
+                    Rectangle {
+                        property <bool> here: root.page == "about";
+                        x: here ? 0px : 24px * Motion.shift;
+                        animate x { duration: Motion.move; easing: Ease.out; }
+                        opacity: here ? 1 : 0;
+                        animate opacity { duration: Motion.pop; easing: Ease.out; }
+                        visible: self.opacity > 0.01;
+                        if here: DocPage { rows: root.about-rows; accent: root.tint.accent; chose(id) => { root.setting(id); } }
+                    }
                 }
             }
 
@@ -844,6 +856,7 @@ export component ListWindow inherits Window {
                     { id: "trash", icon: Icons.delete, label: @tr("Trash"), key: "", group: true },
                     { id: "settings", icon: Icons.settings, label: @tr("Settings"), key: "" },
                     { id: "help", icon: Icons.help, label: @tr("Help"), key: "" },
+                    { id: "about", icon: Icons.info, label: @tr("About"), key: "" },
                 ] : [
                     { id: "new", icon: Icons.add, label: @tr("New memo"), key: "Ctrl+N" },
                     { id: "new-board", icon: Icons.book, label: @tr("New board"), key: "" },
@@ -853,6 +866,7 @@ export component ListWindow inherits Window {
                     { id: "trash", icon: Icons.delete, label: @tr("Trash"), key: "", group: true },
                     { id: "settings", icon: Icons.settings, label: @tr("Settings"), key: "" },
                     { id: "help", icon: Icons.help, label: @tr("Help"), key: "F1" },
+                    { id: "about", icon: Icons.info, label: @tr("About"), key: "" },
                 ];
                 pick(id) => { root.menu-open = false; keys.focus(); root.menu-pick(id); }
                 dismiss => { root.menu-open = false; keys.focus(); }

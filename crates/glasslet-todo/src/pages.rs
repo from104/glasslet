@@ -77,6 +77,7 @@ pub fn show(app: &Shared, page: &str) {
     match page {
         "settings" => settings_rows(app),
         "help" => help_rows(app),
+        "about" => about_rows(app),
         "trash" => trash_rows(app),
         _ => {}
     }
@@ -298,6 +299,10 @@ pub fn setting(app: &Shared, id: &str) {
     if id == "made-with" {
         return crate::platform::open_url("https://slint.dev");
     }
+    // The About page's links.
+    if let Some(url) = glasslet_shell::about::link(id) {
+        return crate::platform::open_url(url);
+    }
     if glasslet_settings_sync::panel::is_account_row(id) {
         return crate::sync::press(app, id);
     }
@@ -406,6 +411,34 @@ pub fn setting(app: &Shared, id: &str) {
     crate::words(app);
     settings_rows(app);
     view::refresh(app);
+}
+
+/// The suite's About page (glasslet_shell::about).
+pub fn about_rows(app: &Shared) {
+    let rows: Vec<DocRow> = glasslet_shell::about::page(
+        "Glasslet Todo",
+        env!("CARGO_PKG_VERSION"),
+        "A glass to-do list with lists, filters and Google Tasks.",
+        "Rust · Slint",
+        &[],
+    )
+    .iter()
+    .map(|l| DocRow {
+        kind: l.kind,
+        text: if l.translate {
+            t(&l.text).into()
+        } else {
+            l.text.as_str().into()
+        },
+        value: l.value.as_str().into(),
+        icon: l.icon.as_str().into(),
+        id: l.id.as_str().into(),
+        open: false,
+    })
+    .collect();
+    let a = app.borrow();
+    a.ui.set_help_rows(model(rows));
+    a.ui.set_help_intro(SharedString::new());
 }
 
 pub fn help_rows(app: &Shared) {

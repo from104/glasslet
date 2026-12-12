@@ -28,12 +28,19 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - Focus taken before a screen reader connected was never announced (Qt backend).
 - Tab left Calc's tips dialog for the calculator behind it. "Show tips at start" takes the keyboard focus.
 - Korean text in the formal 합쇼체 style throughout.
+- Calc's opacity step button stopped at 50% (the shared steps went down to 30%, Calc clamps at 50%).
+- Memo's and Clock's top bars on a phone were desktop size (30 px). At 200% text, Memo's search field and Clock's tab labels were cut off.
+- Android TalkBack read a nameless whole-window node in Calc.
+- Clock's Back closed the page before its confirm dialog. A press on Calc's confirm backdrop did not close it.
 
 ### Changed
 - Default glass opacity raised to 0.9 in all five apps (was 0.78–0.88). Secondary and accent text grows stronger with the glass's transparency and keeps 4.5:1 over a white desktop.
 - The five desktop apps show one toast at a time; a new one takes the place of the last. Memo shows it in one window, the one last used, instead of the list and every board. Phones keep up to three.
 - Memo on Android: a board is called "메모 묶음" in Korean (`strings-android.tsv`). The desktop keeps "보드".
 - Korean is the default language of the docs. A doc in two languages keeps Korean under the base name (`README.md`) and English with `-en` (`README-en.md`). Release notes come from `CHANGELOG.md`; the deb also ships `README-en.md`.
+- Five apps alike (docs/UX-GUIDELINES.md §11): the phone top bar (48 px, shared `PhoneButton` and `PhoneTitle`), finger-size phone menus, Calc's colour bar is the shared `ColourBar`, Day's sync icon is the cloud, one About page in the ≡ menu (`glasslet_shell::about`), one toast kind for undoing a deletion.
+- Wording: shortcuts as `Ctrl+1`; "Follow the desktop"; "Quit" in Korean as 종료; "The trash is empty." with a full stop.
+
 
 ### Removed
 - Snap package. The 0.4.0 Snap did not start (its Qt packages carried jammy's harfbuzz and Mesa, which shadowed gnome-42-2204's), and a strict Snap cannot reach the UNIM input method (Korean and voice input). The release, `packaging/build.sh` and the update check no longer have a Snap. Move a 0.4.0 Snap's data as README.md says.

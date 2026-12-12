@@ -353,7 +353,7 @@ fn menu_pick(app: &Shared, id: &str) {
             view::set_tab(app, 0);
             sheet::open_city(app);
         }
-        "trash" | "settings" | "help" => show_page(app, id),
+        "trash" | "settings" | "help" | "about" => show_page(app, id),
         "quit" => ask_quit(app),
         _ => {}
     }
@@ -401,6 +401,32 @@ fn confirm(app: &Shared, yes: bool) {
     }
 }
 
+/// The suite's About page (glasslet_shell::about).
+fn about_rows() -> ModelRc<DocRow> {
+    let rows: Vec<DocRow> = glasslet_shell::about::page(
+        "Glasslet Clock",
+        env!("CARGO_PKG_VERSION"),
+        "A glass clock: world clocks, alarms, timers and a stopwatch.",
+        "Rust · Slint",
+        &[],
+    )
+    .iter()
+    .map(|l| DocRow {
+        kind: l.kind,
+        text: if l.translate {
+            glasslet_clock_core::i18n::t(&l.text).into()
+        } else {
+            l.text.as_str().into()
+        },
+        value: l.value.as_str().into(),
+        icon: l.icon.as_str().into(),
+        id: l.id.as_str().into(),
+        open: false,
+    })
+    .collect();
+    ModelRc::new(VecModel::from(rows))
+}
+
 pub fn show_page(app: &Shared, page: &str) {
     match page {
         "settings" => refresh_settings(app),
@@ -409,6 +435,7 @@ pub fn show_page(app: &Shared, page: &str) {
             let ui = app.borrow().ui.clone_strong();
             ui.set_help_text(help_text().into());
         }
+        "about" => app.borrow().ui.set_about_rows(about_rows()),
         _ => {}
     }
     let a = app.borrow();
@@ -751,6 +778,10 @@ pub fn setting(app: &Shared, id: &str) {
     // "Made with Slint" (Slint's license).
     if id == "made-with" {
         return crate::platform::open_url("https://slint.dev");
+    }
+    // The About page's links.
+    if let Some(url) = glasslet_shell::about::link(id) {
+        return crate::platform::open_url(url);
     }
     if glasslet_settings_sync::panel::is_account_row(id) {
         let cx = glasslet_settings_sync::panel::Ctx {

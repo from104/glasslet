@@ -97,7 +97,7 @@ Minimize	최소화
 Yes	예
 No	아니요
 Could not save. Trying again…	저장하지 못했습니다. 다시 시도하는 중…
-Quit	끝내기
+Quit	종료
 Desktop	바탕화면
 Move to the desktop	바탕화면으로 옮기기
 Move to…	옮기기…
@@ -248,3 +248,8 @@ Could not share this memo.	메모를 공유하지 못했습니다.
 Share	공유
 File name	파일 이름
 Line being edited	고치는 줄
+About	정보
+Developer	개발자
+License	라이선스
+Third-party licenses	서드파티 라이선스
+Glass sticky notes: memos as Markdown files, boards, and Google Drive sync.	유리 메모입니다. 메모를 Markdown 파일로 두고, 묶음과 Google Drive 동기화를 제공합니다.

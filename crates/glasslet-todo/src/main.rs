@@ -3642,7 +3642,7 @@ fn wire(app: &Shared) {
                     None => app.borrow_mut().toast(t("Open a list first (G)"), 0, ""),
                 }
             }
-            "trash" | "settings" | "help" => pages::show(&app, &id),
+            "trash" | "settings" | "help" | "about" => pages::show(&app, &id),
             "quit" => quit(&app),
             _ => {}
         }

@@ -244,18 +244,18 @@ About	정보
 Back	뒤로								
 Menu	메뉴								
 Show shift labels on keys (;)	버튼 추가 라벨 표시 (;)								
-Always on top (Alt-T)	항상 위 (Alt-T)								
-Initialize panel at start (Alt-I)	시작 시 패널 초기화 (Alt-I)								
+Always on top (Alt+T)	항상 위 (Alt+T)								
+Initialize panel at start (Alt+I)	시작 시 패널 초기화 (Alt+I)								
 Color theme	색상 테마								
-Apply number format per calculator (Alt-N)	숫자 형식 계산기별 적용 (Alt-N)								
+Apply number format per calculator (Alt+N)	숫자 형식 계산기별 적용 (Alt+N)								
 Show digit grouping (,)	숫자 묶음 표시 (,)								
-Digit grouping unit (Alt-,)	숫자 묶음 단위 (Alt-,)								
+Digit grouping unit (Alt+,)	숫자 묶음 단위 (Alt+,)								
 Decimal places ([,])	소수점 ([,])								
 Show button added label (;)	버튼 추가 라벨 표시 (;)								
-Show unit (Alt-\\)	단위 표시 (Alt-\\)								
-Show symbol (Alt-\\)	기호 표시 (Alt-\\)								
-Show radix (Alt-\\)	진법 표시 (Alt-\\)								
-Radix display (Ctrl-Alt-\\)	진법 표시 방식 (Ctrl-Alt-\\)								
+Show unit (Alt+\\)	단위 표시 (Alt+\\)								
+Show symbol (Alt+\\)	기호 표시 (Alt+\\)								
+Show radix (Alt+\\)	진법 표시 (Alt+\\)								
+Radix display (Ctrl+Alt+\\)	진법 표시 방식 (Ctrl+Alt+\\)								
 Prefix	접두사								
 Suffix	접미사								
 Use system language	시스템 언어 사용								
@@ -371,7 +371,7 @@ Light or dark	밝기
 Follow the desktop	데스크톱 따라가기								
 Light	밝게								
 Dark	어둡게								
-Light or dark (Alt-D)	밝기 (Alt-D)
+Light or dark (Alt+D)	밝기 (Alt+D)
 Haptics mode	진동 모드	振動モード	振动模式	कंपन मोड	Vibrationsmodus	Modo de vibración	Mode vibration	Modo de vibração	Режим вибрации
 Follow the system	시스템 따라가기	システムに従う	跟随系统	सिस्टम के अनुसार	Dem System folgen	Seguir el sistema	Suivre le système	Seguir o sistema	Как в системе
 Settings sync	설정 동기화								

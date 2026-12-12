@@ -72,6 +72,14 @@ The README says people with disabilities can use the apps. This turns that claim
 3. **Android.** System back closes one step on every screen; top bar height, margins and text size; long press; edge-to-edge margins; the keyboard never covers the field. Capture the five APKs in the same order on the emulator and compare side by side.
 4. Record the rules in `docs/UX-GUIDELINES.md`.
 
+### 2.1 Results (end of stage 2)
+
+- Inventory: agy tabled the parts of the five apps (`target/ux/agy-inventory.txt`, not committed) and picked 15 differences. Bugs and drift were fixed; four design calls were approved by 기현님 (2026-12-12, as recommended). The rules are in `docs/UX-GUIDELINES.md` §11.
+- Fixed: the phone top bar (shared `PhoneButton` and `PhoneTitle`), finger-size phone menus, Clock's Back order, toast place and kind, Calc's confirm backdrop, the search field and Clock's tabs grow with the text size, Calc's colour bar is the shared `ColourBar` (old `GlassBar` and `TintList` removed), Day's sync icon, the shared About page (`glasslet_shell::about`), wording (shortcuts `Ctrl+1`, "Follow the desktop", Korean "종료" for Quit).
+- Android: the five APKs captured on the emulator at text scale 1.0 and 2.0. A uiautomator dump with TalkBack on found one nameless node, in Calc (the whole-window FocusScope); it is named now.
+- Rejected: a standard `Ctrl+,` for settings (conflicts with one-key shortcuts), moving Calc's toasts (QCalc parity), × closing pop-ups (it closes the window anyway).
+- Deferred: one empty-state wording, the place of "Open the log folder" in the sync block, ≡ menu order. At Android text scale 2.0 the Todo title and Day month title are elided (intended when they overflow).
+
 ## 3. Short tips
 
 1. Move Calc's tips dialog (F5, ≡ menu, show-on-start checkbox) into a shared `glasslet-ui` part.

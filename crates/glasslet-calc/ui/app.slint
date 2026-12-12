@@ -11,9 +11,10 @@ import { Txt, KeyDef, DocLine, ConvButton, ModeTab, HistoryItem, GlassKey } from
 import { Look,
     Icons, UiTxt, Tip, Tint, Tints, PickItem, KeyFocus,
     SmallButton, Picker, MoveHandle, Toast, MenuEntry, WindowMenuItem,
-    GlassPanel, Motion, Ease, TitleBar, WindowMenu, PopupMenu, GlassBar, TintList, ConfirmDialog, KeyTooltip, ToastStack, Scrim,
+    GlassPanel, Motion, Ease, TitleBar, WindowMenu, PopupMenu, ConfirmDialog, KeyTooltip, ToastStack, Scrim,
  ResizeEdges} from "@glasslet-ui/shell.slint";
 import { HistoryPanel } from "history.slint";
+import { ColourBar } from "@glasslet-ui/glass.slint";
 import { Icon, IconButton, SettingsPage, SettingRow, DocPage, DocRow, DocButton } from "@glasslet-ui/pages.slint";
 
 export { Look, Txt, UiTxt, Tip, Toast, MenuEntry, SettingRow, DocRow, DocButton }
@@ -601,7 +602,7 @@ export component AppWindow inherits Window {
     resize-border-width: root.app-resize ? 0px : 6px;
 
     // How opaque the glass is (Settings → Glass opacity).
-    in property <float> glass-alpha: 0.78;
+    in-out property <float> glass-alpha: 0.9;
     in property <bool> on-top;
     callback window-minimize();
     callback window-close();
@@ -637,11 +638,11 @@ export component AppWindow inherits Window {
     property <[WindowMenuItem]> desktop-menu-items: [
         { id: "win:min", icon: Icons.minimize, label: UiTxt.minimize, caption: "", key: "" },
         { id: "win:close", icon: Icons.close, label: UiTxt.close-window, caption: "", key: "q" },
-        { id: "mode:calc", icon: Icons.calc, label: modes.length > 0 ? modes[0].label : "", caption: Txt.cap-calc, key: "Ctrl-1", group: true },
-        { id: "mode:unit", icon: Icons.unit, label: modes.length > 1 ? modes[1].label : "", caption: Txt.cap-unit, key: "Ctrl-2" },
-        { id: "mode:currency", icon: Icons.currency, label: modes.length > 2 ? modes[2].label : "", caption: Txt.cap-currency, key: "Ctrl-3" },
-        { id: "mode:radix", icon: Icons.radix, label: modes.length > 3 ? modes[3].label : "", caption: Txt.cap-radix, key: "Ctrl-4" },
-        { id: "mode:formula", icon: Icons.formula, label: modes.length > 4 ? modes[4].label : "", caption: Txt.cap-formula, key: "Ctrl-5" },
+        { id: "mode:calc", icon: Icons.calc, label: modes.length > 0 ? modes[0].label : "", caption: Txt.cap-calc, key: "Ctrl+1", group: true },
+        { id: "mode:unit", icon: Icons.unit, label: modes.length > 1 ? modes[1].label : "", caption: Txt.cap-unit, key: "Ctrl+2" },
+        { id: "mode:currency", icon: Icons.currency, label: modes.length > 2 ? modes[2].label : "", caption: Txt.cap-currency, key: "Ctrl+3" },
+        { id: "mode:radix", icon: Icons.radix, label: modes.length > 3 ? modes[3].label : "", caption: Txt.cap-radix, key: "Ctrl+4" },
+        { id: "mode:formula", icon: Icons.formula, label: modes.length > 4 ? modes[4].label : "", caption: Txt.cap-formula, key: "Ctrl+5" },
         { id: "go:record", icon: Icons.history, label: Txt.history-title, caption: Txt.cap-record, key: "F4", group: true },
         { id: "go:settings", icon: Icons.settings, label: Txt.settings, caption: "", key: "F3" },
         { id: "tips", icon: Icons.tips, label: Txt.tips, caption: Txt.cap-tips, key: "F5", group: true },
@@ -748,6 +749,10 @@ export component AppWindow inherits Window {
     // reaches it from anywhere: it closes what Escape would; with nothing
     // open the key is not taken and the app goes.
     back-keys := FocusScope {
+        // A phone's screen reader can still land on it (TalkBack showed it
+        // as the one nameless node): named as the window.
+        accessible-role: groupbox;
+        accessible-label: Txt.app-title;
         // Never takes the focus itself: keys still go to `fs` and the rest.
         focus-on-click: false;
         focus-on-tab-navigation: false;
@@ -1130,26 +1135,22 @@ export component AppWindow inherits Window {
                     height: parent.height - 40px;
                     clicked => { root.glass-bar-open = false; root.tint-open = false; fs.focus(); }
                 }
-                GlassBar {
+                // The suite's colour bar (tints + opacity slider), as in
+                // the other four apps (기현님, 2026-12-12).
+                ColourBar {
+                    x: parent.width - self.width - 8px;
+                    at-y: 42px;
+                    no-alpha: root.mobile;
+                    touch: root.mobile;
                     tint: root.tint;
                     fade: root.fade;
                     open: root.glass-bar-open;
-                    tint-open: root.tint-open;
-                    glass-alpha: root.glass-alpha;
-                    area-width: parent.width;
-                    tint-clicked => { root.tint-open = !root.tint-open; root.menu-open = false; }
-                    set-opacity(v) => { root.set-opacity(v); }
-                }
-
-                // The tint list, under the glass bar (its submenu).
-                TintList {
-                    tint: root.tint;
-                    fade: root.fade;
-                    open: root.tint-open;
-                    tint-index: root.tint-index;
+                    tints: Tints.all;
                     names: root.tint-names;
-                    area-width: parent.width;
-                    chose(i) => { root.tint-open = false; root.set-tint(i); fs.focus(); }
+                    pick: Math.mod(root.tint-index, Tints.all.length);
+                    glass-alpha <=> root.glass-alpha;
+                    chose(i) => { root.set-tint(i); }
+                    alpha-chosen(a) => { root.set-opacity(Math.round(a * 100)); }
                 }
                 // QCalc ShowTips: one tip at a time, ‹ › (or ← →) to page, the
                 // start checkbox; Escape or ✕ closes it.

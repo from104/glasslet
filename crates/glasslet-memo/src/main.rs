@@ -2931,6 +2931,7 @@ fn list_popup(app: &Shared, id: &str) {
             "trash" => show_page(app, "trash"),
             "settings" => show_page(app, "settings"),
             "help" => show_page(app, "help"),
+            "about" => show_page(app, "about"),
             _ => {}
         }
         return;
@@ -3055,12 +3056,39 @@ fn delete_path(app: &Shared, path: &str) {
     }
 }
 
+/// The suite's About page (glasslet_shell::about).
+fn about_rows() -> ModelRc<DocRow> {
+    let rows: Vec<DocRow> = glasslet_shell::about::page(
+        "Glasslet Memo",
+        env!("CARGO_PKG_VERSION"),
+        "Glass sticky notes: memos as Markdown files, boards, and Google Drive sync.",
+        "Rust · Slint",
+        &[],
+    )
+    .iter()
+    .map(|l| DocRow {
+        kind: l.kind,
+        text: if l.translate {
+            t(&l.text).into()
+        } else {
+            l.text.as_str().into()
+        },
+        value: l.value.as_str().into(),
+        icon: l.icon.as_str().into(),
+        id: l.id.as_str().into(),
+        open: false,
+    })
+    .collect();
+    ModelRc::new(VecModel::from(rows))
+}
+
 fn show_page(app: &Shared, page: &str) {
     show_list(app, false);
     match page {
         "settings" => refresh_settings(app),
         "trash" => refresh_trash(app),
         "help" => app.borrow().list.set_help_text(help_text().into()),
+        "about" => app.borrow().list.set_about_rows(about_rows()),
         _ => {}
     }
     app.borrow().list.set_page(page.into());
@@ -3370,6 +3398,10 @@ fn setting(app: &Shared, id: &str) {
     // "Made with Slint" (Slint's license).
     if id == "made-with" {
         return crate::platform::open_url("https://slint.dev");
+    }
+    // The About page's links.
+    if let Some(url) = glasslet_shell::about::link(id) {
+        return crate::platform::open_url(url);
     }
     if glasslet_settings_sync::panel::is_account_row(id) {
         return sync::press(app, id);

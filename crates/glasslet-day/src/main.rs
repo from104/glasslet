@@ -2089,6 +2089,7 @@ fn show_page(app: &Shared, page: &str) {
     match page {
         "settings" => settings_rows(app),
         "help" => help_rows(app),
+        "about" => about_rows(app),
         "trash" => trash_rows(app),
         _ => {}
     }
@@ -2227,7 +2228,12 @@ fn settings_rows(app: &Shared) {
         .collect();
     let rows = vec![
         group("lang", "Language", &["System", "한국어", "English"], lang),
-        group("look", "Light or dark", &["Follow the desktop", "Light", "Dark"], look),
+        group(
+            "look",
+            "Light or dark",
+            &["Follow the desktop", "Light", "Dark"],
+            look,
+        ),
         srow("motion", "Animations", 1, s.motion, ""),
         srow("", "", 0, false, ""),
         group(
@@ -2520,6 +2526,34 @@ fn help_rows(app: &Shared) {
     let a = app.borrow();
     a.ui.set_help_rows(model(rows));
     a.ui.set_help_intro(t("Every action has one key (two at most). Sticky keys work: press Alt or Ctrl, then the key.").into());
+}
+
+/// The suite's About page (glasslet_shell::about).
+fn about_rows(app: &Shared) {
+    let rows: Vec<DocRow> = glasslet_shell::about::page(
+        "Glasslet Day",
+        env!("CARGO_PKG_VERSION"),
+        "A glass calendar: month, week and day, with Google Calendar and CalDAV.",
+        "Rust · Slint · jiff",
+        &[],
+    )
+    .iter()
+    .map(|l| DocRow {
+        kind: l.kind,
+        text: if l.translate {
+            t(&l.text).into()
+        } else {
+            l.text.as_str().into()
+        },
+        value: l.value.as_str().into(),
+        icon: l.icon.as_str().into(),
+        id: l.id.as_str().into(),
+        open: false,
+    })
+    .collect();
+    let a = app.borrow();
+    a.ui.set_help_rows(model(rows));
+    a.ui.set_help_intro(SharedString::new());
 }
 
 fn trash_rows(app: &Shared) {
@@ -3144,7 +3178,7 @@ fn wire(app: &Shared) {
                 0,
                 "",
             ),
-            "trash" | "settings" | "help" => show_page(&app, &id),
+            "trash" | "settings" | "help" | "about" => show_page(&app, &id),
             "sync" => sync::start(&app, true),
             "quit" => quit(&app),
             _ => {}
@@ -3463,8 +3497,11 @@ fn wire(app: &Shared) {
     on!(on_cal_act, |app, a0, id| { cal_act(&app, &a0, &id) });
     on!(on_setting, |app, id| { setting(&app, &id) });
     on!(on_trash_act, |app, a0, id| { trash_act(&app, &a0, &id) });
-    on!(on_help_act, |app, _id| {
+    on!(on_help_act, |app, id| {
         let _ = app;
+        if let Some(url) = glasslet_shell::about::link(&id) {
+            platform::open_url(url);
+        }
     });
     on!(on_toast_action, |app, id, a0| {
         if a0 == "undo" {

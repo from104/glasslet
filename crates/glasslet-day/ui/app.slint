@@ -716,7 +716,7 @@ export component DayWindow inherits Window {
                             spacing: 4px;
                             ht := Text {
                                 accessible-role: none;
-                                text: root.page == "settings" ? @tr("Settings") : root.page == "trash" ? @tr("Trash") : root.page == "help" ? @tr("Help") : root.period;
+                                text: root.page == "settings" ? @tr("Settings") : root.page == "trash" ? @tr("Trash") : root.page == "help" ? @tr("Help") : root.page == "about" ? @tr("About") : root.period;
                                 font-size: 17px;
                                 font-weight: 600;
                                 color: Look.fg;
@@ -739,7 +739,7 @@ export component DayWindow inherits Window {
                         mpa := TouchArea { clicked => { if (root.page == "") { let open = !root.dp-open; root.dismiss-popups(); if (open) { root.header("goto"); } } } }
                     }
                     if root.page == "" && root.sync-state != 0: HeadButton {
-                        icon: Icons.refresh;
+                        icon: Icons.cloud;
                         spoken: root.sync-note;
                         accent: root.tint.accent;
                         clicked => { root.dismiss-popups(); root.header("sync"); }
@@ -792,7 +792,7 @@ export component DayWindow inherits Window {
                             width: parent.width;
                             // A narrow window: the period moves up here, so the
                             // row below has room for ‹ 오늘 › and the views.
-                            text: !root.on-page ? (root.compact ? root.period : @tr("Day")) : root.page == "settings" ? @tr("Settings") : root.page == "trash" ? @tr("Trash") : @tr("Help");
+                            text: !root.on-page ? (root.compact ? root.period : @tr("Day")) : root.page == "settings" ? @tr("Settings") : root.page == "trash" ? @tr("Trash") : root.page == "about" ? @tr("About") : @tr("Help");
                             font-size: root.compact && !root.on-page ? 13px : 12px;
                             font-weight: 600;
                             letter-spacing: root.compact && !root.on-page ? 0px : 1.5px;
@@ -811,7 +811,7 @@ export component DayWindow inherits Window {
                             y: 4px;
                             width: 16px;
                             height: 16px;
-                            d: Icons.refresh;
+                            d: Icons.cloud;
                             fill: root.sync-state == 3 ? Look.danger-ink : root.sync-state == 1 ? Look.ink(root.tint.accent) : Look.fg.with-alpha(0.55);
                             // A slow breath while it syncs (still with less motion).
                             opacity: root.sync-state == 1 && root.motion ? 0.45 + 0.55 * abs(sin(animation-tick() / 1ms * 0.18deg)) : 1;
@@ -1223,7 +1223,7 @@ export component DayWindow inherits Window {
                         TrashList { rows: root.trash-rows; accent: root.tint.accent; act(a, id) => { root.trash-act(a, id); } }
                     }
                     // ---------------------------------------------- help
-                    if root.on-page && root.page == "help": Appear {
+                    if root.on-page && (root.page == "help" || root.page == "about"): Appear {
                         DocPage { rows: root.help-rows; intro: root.help-intro; accent: root.tint.accent; chose(id) => { root.help-act(id); } }
                     }
 
@@ -1706,11 +1706,11 @@ export component DayWindow inherits Window {
                 top: 40px;
                 card-width: root.dlg-page == "trash" ? 560px : 620px;
                 card-height: 720px;
-                title: root.dlg-page == "settings" ? @tr("Settings") : root.dlg-page == "trash" ? @tr("Trash") : @tr("Help");
+                title: root.dlg-page == "settings" ? @tr("Settings") : root.dlg-page == "trash" ? @tr("Trash") : root.dlg-page == "about" ? @tr("About") : @tr("Help");
                 close => { root.page = ""; keys.focus(); }
                 if root.dlg-page == "settings": SettingsPage { rows: root.settings; accent: root.tint.accent; chose(id) => { root.setting(id); } }
                 if root.dlg-page == "trash": TrashList { rows: root.trash-rows; accent: root.tint.accent; act(a, id) => { root.trash-act(a, id); } }
-                if root.dlg-page == "help": DocPage { rows: root.help-rows; intro: root.help-intro; accent: root.tint.accent; chose(id) => { root.help-act(id); } }
+                if root.dlg-page == "help" || root.dlg-page == "about": DocPage { rows: root.help-rows; intro: root.help-intro; accent: root.tint.accent; chose(id) => { root.help-act(id); } }
             }
 
             // The date picker and the time keypad.
@@ -1841,7 +1841,7 @@ export component DayWindow inherits Window {
                     { id: "week", icon: DayIcons.today, label: @tr("Week"), key: "" },
                     { id: "month", icon: DayIcons.month, label: @tr("Month"), key: "" },
                     { id: "quick", icon: Icons.add, label: @tr("Quick add"), key: "", group: true },
-                    { id: "sync", icon: Icons.refresh, label: @tr("Sync now"), key: "" },
+                    { id: "sync", icon: Icons.cloud, label: @tr("Sync now"), key: "" },
                     { id: "colour", icon: Icons.palette, label: @tr("Color"), key: "" },
                     { id: "trash", icon: Icons.delete, label: @tr("Trash"), key: "" },
                     { id: "settings", icon: Icons.settings, label: @tr("Settings"), key: "" },
@@ -1856,10 +1856,11 @@ export component DayWindow inherits Window {
                     { id: "goto", icon: DayIcons.today, label: @tr("Go to a date"), key: "G" },
                     { id: "search", icon: Icons.search, label: @tr("Search"), key: "/" },
                     { id: "cals", icon: DayIcons.cals, label: @tr("Calendars"), key: "B" },
-                    { id: "sync", icon: Icons.refresh, label: @tr("Sync now"), key: "R", group: true },
+                    { id: "sync", icon: Icons.cloud, label: @tr("Sync now"), key: "R", group: true },
                     { id: "trash", icon: Icons.delete, label: @tr("Trash"), key: "" },
                     { id: "settings", icon: Icons.settings, label: @tr("Settings"), key: "S" },
                     { id: "help", icon: Icons.help, label: @tr("Help"), key: "?" },
+                    { id: "about", icon: Icons.info, label: @tr("About"), key: "" },
                 ] : [
                     { id: "add", icon: Icons.add, label: @tr("New event"), key: "C" },
                     { id: "quick", icon: Icons.add, label: @tr("Quick add"), key: "Q" },
@@ -1871,11 +1872,12 @@ export component DayWindow inherits Window {
                     { id: "goto", icon: DayIcons.today, label: @tr("Go to a date"), key: "G" },
                     { id: "cals", icon: DayIcons.cals, label: @tr("Calendars"), key: "B" },
                     { id: "import", icon: Icons.upload, label: @tr("Import .ics"), key: "", group: true },
-                    { id: "sync", icon: Icons.refresh, label: @tr("Sync now"), key: "R" },
+                    { id: "sync", icon: Icons.cloud, label: @tr("Sync now"), key: "R" },
                     { id: "trash", icon: Icons.delete, label: @tr("Trash"), key: "" },
                     { id: "settings", icon: Icons.settings, label: @tr("Settings"), key: "S" },
                     { id: "fullscreen", icon: root.fullscreen ? Icons.fullscreen-exit : Icons.fullscreen, label: root.fullscreen ? @tr("Exit full screen") : @tr("Full screen"), key: "F11" },
                     { id: "help", icon: Icons.help, label: @tr("Help"), key: "?" },
+                    { id: "about", icon: Icons.info, label: @tr("About"), key: "" },
                     { id: "quit", icon: Icons.close, label: @tr("Quit"), key: "", group: true },
                 ];
                 pick(id) => { root.menu-open = false; keys.focus(); if (id == "colour") { root.glass-open = true; } else { root.menu-pick(id); } }

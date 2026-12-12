@@ -2270,7 +2270,7 @@ fn setting_rows(app: &App) -> Vec<SettingRow> {
     let mut v = vec![
         row(
             "init",
-            "Initialize panel at start (Alt-I)",
+            "Initialize panel at start (Alt+I)",
             1,
             p.init_panel,
             "",
@@ -2281,7 +2281,7 @@ fn setting_rows(app: &App) -> Vec<SettingRow> {
         gap(),
         row(
             "per-mode",
-            "Apply number format per calculator (Alt-N)",
+            "Apply number format per calculator (Alt+N)",
             1,
             p.per_mode,
             "",
@@ -2301,7 +2301,7 @@ fn setting_rows(app: &App) -> Vec<SettingRow> {
         ),
         row(
             "group-unit",
-            "Digit grouping unit (Alt-,)",
+            "Digit grouping unit (Alt+,)",
             3,
             false,
             "",
@@ -2343,7 +2343,7 @@ fn setting_rows(app: &App) -> Vec<SettingRow> {
         // Calc's own look, as Alt+D sets it (each app keeps its own).
         row(
             "look",
-            "Light or dark (Alt-D)",
+            "Light or dark (Alt+D)",
             2,
             false,
             t(LOOK_WORDS[look::current().0.clamp(0, 2) as usize]),
@@ -2371,7 +2371,7 @@ fn setting_rows(app: &App) -> Vec<SettingRow> {
     match app.mode() {
         Mode::Unit => v.push(row(
             "show-unit",
-            "Show unit (Alt-\\)",
+            "Show unit (Alt+\\)",
             1,
             p.unit.show,
             "",
@@ -2381,7 +2381,7 @@ fn setting_rows(app: &App) -> Vec<SettingRow> {
         )),
         Mode::Currency => v.push(row(
             "show-symbol",
-            "Show symbol (Alt-\\)",
+            "Show symbol (Alt+\\)",
             1,
             p.currency.show_symbol,
             "",
@@ -2392,7 +2392,7 @@ fn setting_rows(app: &App) -> Vec<SettingRow> {
         Mode::Radix => {
             v.push(row(
                 "show-radix",
-                "Show radix (Alt-\\)",
+                "Show radix (Alt+\\)",
                 1,
                 p.radix.show,
                 "",
@@ -2402,7 +2402,7 @@ fn setting_rows(app: &App) -> Vec<SettingRow> {
             ));
             v.push(row(
                 "radix-type",
-                "Radix display (Ctrl-Alt-\\)",
+                "Radix display (Ctrl+Alt+\\)",
                 2,
                 false,
                 t(if p.radix.prefix { "Prefix" } else { "Suffix" }),
@@ -3339,71 +3339,40 @@ fn doc_row(kind: i32, text: &str, value: &str, icon: &str, id: &str, open: bool)
 /// and close (QCalc's expansion items). `**` and `` ` `` are dropped.
 fn doc_rows(app: &App, page: &str) -> (String, Vec<DocRow>) {
     if page == "about" {
-        let v = format!("v{}", env!("CARGO_PKG_VERSION"));
-        return (
-            String::new(),
-            vec![
-                doc_row(1, "Glasslet", &v, "", "", false),
-                doc_row(
-                    5,
-                    t(
-                        "The successor of QCalc: a small, fast glass-panel calculator, rebuilt in Rust and Slint.",
-                    ),
-                    "",
-                    "",
-                    "",
-                    false,
-                ),
-                doc_row(
-                    9,
-                    if platform::MOBILE {
-                        "Rust · Slint · bigdecimal · Skia"
-                    } else {
-                        "Rust · Slint · bigdecimal · FemtoVG"
-                    },
-                    "",
-                    "",
-                    "",
-                    false,
-                ),
-                doc_row(7, t("Developer"), "Seo Kihyun", "person", "", false),
-                doc_row(7, t("License"), "MIT License", "gavel", "", false),
-                doc_row(
-                    7,
-                    "GitHub",
-                    "from104/glasslet",
-                    "code",
-                    "link:github",
-                    false,
-                ),
-                doc_row(7, "QCalc", "from104/qcalc", "code", "link:qcalc", false),
-                doc_row(
-                    7,
-                    t("Result font"),
+        // The suite's About page (glasslet_shell::about), with QCalc and
+        // the result font.
+        let rows = glasslet_shell::about::page(
+            "Glasslet Calc",
+            env!("CARGO_PKG_VERSION"),
+            "The successor of QCalc: a small, fast glass-panel calculator, rebuilt in Rust and Slint.",
+            if platform::MOBILE {
+                "Rust · Slint · bigdecimal · Skia"
+            } else {
+                "Rust · Slint · bigdecimal · FemtoVG"
+            },
+            &[
+                glasslet_shell::about::extra("QCalc", "from104/qcalc", "code", "link:qcalc", false),
+                glasslet_shell::about::extra(
+                    "Result font",
                     "Glasslet LCD (DSEG, OFL 1.1)",
                     "article",
                     "",
-                    false,
+                    true,
                 ),
-                doc_row(
-                    7,
-                    t("Third-party licenses"),
-                    "docs/LICENSES.md",
-                    "article",
-                    "link:licenses",
-                    false,
-                ),
-                doc_row(
-                    9,
-                    "Copyright © 2026 Seo Kihyun. MIT License.",
-                    "",
-                    "",
-                    "",
-                    false,
-                ),
-                // Slint's royalty-free license.
-                doc_row(10, "", "", "", "link:slint", false),
             ],
+        );
+        return (
+            String::new(),
+            rows.iter()
+                .map(|l| {
+                    let text = if l.translate {
+                        t(&l.text).to_string()
+                    } else {
+                        l.text.clone()
+                    };
+                    doc_row(l.kind, &text, &l.value, &l.icon, &l.id, false)
+                })
+                .collect(),
         );
     }
     let lang = if i18n::lang() == "ko" { "ko" } else { "en" };
@@ -3898,14 +3867,8 @@ fn run(ui: AppWindow) -> Result<(), slint::PlatformError> {
                 if !ui.get_wide() {
                     a.open_page("");
                 }
-            } else if id == "link:github" {
-                open_url("https://github.com/from104/glasslet");
-            } else if id == "link:licenses" {
-                open_url("https://github.com/from104/glasslet/blob/main/docs/LICENSES.md");
-            } else if id == "link:qcalc" {
-                open_url("https://github.com/from104/qcalc");
-            } else if id == "link:slint" {
-                open_url("https://slint.dev");
+            } else if let Some(url) = glasslet_shell::about::link(&id) {
+                open_url(url);
             }
             refresh(&ui, &a, None, None);
             a.save();

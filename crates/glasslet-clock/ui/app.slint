@@ -3,7 +3,7 @@
 // and a tray icon.
 
 import { Look, Icons, Tint, Tints, UiTxt, Motion, ScrollHint, GlassPanel, MoveHandle, WindowButton, PopupMenu, MenuEntry, WindowMenu, WindowMenuItem, ToastStack, Toast, ConfirmDialog, KeyTooltip, KeyFocus, Ease, Scrim, Appear , ResizeEdges, PhoneButton, PhoneTitle} from "@glasslet-ui/shell.slint";
-import { Icon, IconButton, SettingsPage, SettingRow } from "@glasslet-ui/pages.slint";
+import { Icon, IconButton, SettingsPage, SettingRow, DocPage, DocRow } from "@glasslet-ui/pages.slint";
 import { SearchField, ColourBar } from "@glasslet-ui/glass.slint";
 import { ClockFace, DialMark, Ring, Chip, Switch, TimeKeypad } from "@glasslet-ui/time.slint";
 import { ClockIcons, AlarmRow, TimerCard, SwCard, LapRow, WorldClock, PickRow, AlarmLine, OtherLine, RoundButton, TimerLine, SwLine, ClockTab } from "parts.slint";
@@ -386,6 +386,7 @@ export component ClockWindow inherits Window {
     in property <[SettingRow]> settings;
     in property <[AlarmRow]> trash;
     in property <string> help-text;
+    in property <[DocRow]> about-rows;
     in property <[Toast]> toasts;
     in property <[MenuEntry]> popup-items;
     in-out property <bool> popup-open;
@@ -548,7 +549,7 @@ export component ClockWindow inherits Window {
                     }
                     PhoneTitle {
                         accessible-role: none;
-                        text: root.page == "settings" ? @tr("Settings") : root.page == "trash" ? @tr("Trash") : root.page == "help" ? @tr("Help") : @tr("Clock");
+                        text: root.page == "settings" ? @tr("Settings") : root.page == "trash" ? @tr("Trash") : root.page == "help" ? @tr("Help") : root.page == "about" ? @tr("About") : @tr("Clock");
                     }
                     if root.page == "": PhoneButton {
                         icon: Icons.add;
@@ -598,7 +599,7 @@ export component ClockWindow inherits Window {
                         Text {
                             x: 0;
                             width: parent.width;
-                            text: root.page == "settings" ? @tr("Settings") : root.page == "trash" ? @tr("Trash") : root.page == "help" ? @tr("Help") : root.compact ? "" : @tr("Clock");
+                            text: root.page == "settings" ? @tr("Settings") : root.page == "trash" ? @tr("Trash") : root.page == "help" ? @tr("Help") : root.page == "about" ? @tr("About") : root.compact ? "" : @tr("Clock");
                             font-size: 12px;
                             font-weight: 600;
                             letter-spacing: 1.5px;
@@ -1184,6 +1185,17 @@ export component ClockWindow inherits Window {
                         }
                         ScrollHint { x: help-flick.width - 4px; view-height: help-flick.height; content-height: help-flick.content-height; content-y: help-flick.content-y; }
                     }
+
+                    // About (glasslet_shell::about): the same page in every app.
+                    Rectangle {
+                        property <bool> here: root.page == "about";
+                        x: here ? 0px : 30px * Motion.shift;
+                        animate x { duration: Motion.move; easing: Ease.out; }
+                        opacity: here ? 1 : 0;
+                        animate opacity { duration: Motion.pop; easing: Ease.out; }
+                        visible: self.opacity > 0.01;
+                        if here: DocPage { rows: root.about-rows; accent: root.tint.accent; chose(id) => { root.setting(id); } }
+                    }
                 }
                 }
             }
@@ -1474,6 +1486,7 @@ export component ClockWindow inherits Window {
                     { id: "trash", icon: Icons.delete, label: @tr("Trash"), key: "", group: true },
                     { id: "settings", icon: Icons.settings, label: @tr("Settings"), key: "" },
                     { id: "help", icon: Icons.help, label: @tr("Help"), key: "" },
+                    { id: "about", icon: Icons.info, label: @tr("About"), key: "" },
                 ] : [
                     { id: "add", icon: Icons.add, label: @tr("New alarm"), key: "N" },
                     { id: "timer", icon: ClockIcons.timer, label: @tr("New timer"), key: "" },
@@ -1482,6 +1495,7 @@ export component ClockWindow inherits Window {
                     { id: "trash", icon: Icons.delete, label: @tr("Trash"), key: "", group: true },
                     { id: "settings", icon: Icons.settings, label: @tr("Settings"), key: "Ctrl+," },
                     { id: "help", icon: Icons.help, label: @tr("Help"), key: "F1" },
+                    { id: "about", icon: Icons.info, label: @tr("About"), key: "" },
                     { id: "quit", icon: Icons.close, label: @tr("Quit"), key: "", group: true },
                 ];
                 pick(id) => { root.menu-open = false; keys.focus(); root.menu-pick(id); }

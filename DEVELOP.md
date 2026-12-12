@@ -142,6 +142,9 @@ tools/vp/                   헤드리스 테스트에서 클릭하는 가상 마
 ### 문구 더하기
 `crates/glasslet-calc-core/src/i18n/strings.tsv`에 한 줄을 더한다: 영어 문구, 탭, 한국어 문구, 그리고 다른 언어 8개를 위한 탭 8개. `{}`는 값 자리다. 토스트 안의 줄바꿈은 `\n`으로 쓴다. 한국어가 빠진 줄이 있으면 `tables_are_complete` 테스트가 실패한다.
 
+### CLI 바꾼 뒤
+`glasslet-cli`의 명령이나 도움말을 바꾸면 `tools/agent-skill/gen.sh`로 에이전트 스킬의 `skills/glasslet/references/`를 다시 만든다. `--check`는 비교만 한다. 새 명령의 쓰임과 주의점은 `skills/glasslet/SKILL.md`에 손으로 더한다(`skills/README.md`).
+
 ## 데스크톱을 건드리지 않고 화면 확인하기
 
 헤드리스 sway는 모니터 없이 앱을 띄우고, 화면 캡처 허락도 필요 없다:

@@ -9,6 +9,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 ## [Unreleased]
 
 ### Added
+- Agent skill `skills/glasslet/`: how Claude Code, Codex and Gemini CLI drive the five apps through `glasslet-cli` (Agent Skills format). The command reference is generated from the CLI help (`tools/agent-skill/gen.sh`); `tools/agent-skill/install.sh` installs it.
 - Eight short tips each in Memo, Clock, Day and Todo (Korean and English). They open once on the first start, then from "Short tips" in the ≡ menu and F5 (Memo, Clock; F5 is sync in Day and Todo). Showing them at start is each app's `showTips` setting. Calc's tips dialog is the shared `TipsDialog` now.
 - "About" in the ≡ menu of all five apps: one About page (version, description, developer, license, links, Made with Slint).
 - Memo: a board's heading in the list (arrow, icon and name) is one piece. A press folds or unfolds it, a double press opens the board window. The eye shows and takes presses only while the pointer is on the row (a phone has none; a tap on the row opens the board).

@@ -25,6 +25,8 @@ Usage:
   memo search Q [--board B] [--limit N]
   memo show ID [--raw]               the text (--raw: only the text, nothing added)
   memo edit ID [TEXT|-] [--append]   replace (or add to) the text; with neither, $EDITOR
+  memo lock ID... [--set]            lock (encrypt) memos; --set makes the first password
+  memo unlock ID...                  unlock for good (the plain text written back)
   memo mv ID... BOARD                to another board (\"\" or / = the desktop)
   memo tint ID... T                  autumn, forest, azalea, amethyst, ocean, grey
   memo open [ID]                     show it in Glasslet Memo (no ID: the list)
@@ -37,8 +39,65 @@ Usage:
 ID: a memo's id (its file name without .md), the start of it, its path (업무/20261213-0130.md),
   or its title. Several matches: exit 2 and the candidates.
 B: a board's path (업무/회의) or as the app shows it (업무 › 회의).
+Locked memos: show, edit, lock and unlock read the password from the first
+  line of standard input with --password-stdin (never from an argument). The
+  rest of standard input is the text for `edit ID -`. `lock --set` prints the
+  recovery key once.
 Options: --json, --config-dir DIR, --data-dir DIR (or GLASSLET_MEMO_DIR).
-Exit codes: 0 ok, 1 error, 2 usage, 3 stopped by a safety check.";
+Exit codes: 0 ok, 1 error, 2 usage, 3 stopped by a safety check, 4 locked
+  (no or wrong password).";
+
+/// The exit code of a locked memo without its password.
+const EXIT_LOCKED: i32 = 4;
+
+fn locked_err(msg: impl Into<String>) -> CliError {
+    CliError {
+        code: EXIT_LOCKED,
+        message: msg.into(),
+    }
+}
+
+/// `--password-stdin`: the first line of standard input. What follows it
+/// stays for `edit ID -`.
+fn password_from_stdin(a: &mut Vec<String>) -> CliResult<Option<String>> {
+    if !take_flag(a, "--password-stdin") {
+        return Ok(None);
+    }
+    let mut line = String::new();
+    std::io::stdin()
+        .read_line(&mut line)
+        .map_err(|e| CliError::err(format!("Failed to read stdin: {e}")))?;
+    let pw = line.trim_end_matches(['\n', '\r']).to_string();
+    if pw.is_empty() {
+        return Err(CliError::usage("--password-stdin: the first line is empty"));
+    }
+    Ok(Some(pw))
+}
+
+/// Open the lock with the password, when the memo needs it.
+fn open_lock(store: &mut Store, path: &str, pw: Option<&str>) -> CliResult<()> {
+    let locked = store.get(path).is_some_and(|m| m.locked);
+    // Open already, or by a key open already.
+    if !locked || store.plain(path).is_ok() {
+        return Ok(());
+    }
+    let Some(pw) = pw else {
+        return Err(locked_err(format!(
+            "{} is locked; give the password with --password-stdin",
+            id_of(path)
+        )));
+    };
+    let text = store.get(path).map(|m| m.text.clone()).unwrap_or_default();
+    let v = glasslet_memo_core::lock::Vault::with_password(pw, &text).map_err(|e| {
+        if e == glasslet_memo_core::lock::LockError::Wrong {
+            locked_err("wrong password")
+        } else {
+            CliError::err(format!("{}: {e}", id_of(path)))
+        }
+    })?;
+    store.vault.absorb(v);
+    Ok(())
+}
 
 /// Width and height of a card on a board (the app's own new memo).
 const BOARD_CARD: f64 = 260.0;
@@ -175,9 +234,14 @@ pub fn memo_json(store: &mut Store, path: &str, with_text: bool) -> Value {
         "modified_ms": m.modified,
         "bytes": m.len,
         "conflict": m.conflict,
+        "locked": m.locked,
     });
     if with_text {
-        v["text"] = Value::String(m.text.clone());
+        // A locked memo's text only with its lock open.
+        let path = m.path.clone();
+        if let Ok(t) = store.plain(&path) {
+            v["text"] = Value::String(t);
+        }
     }
     v
 }
@@ -330,7 +394,7 @@ fn ls(ctx: &mut Ctx, args: &[String], query: Option<String>) -> CliResult<()> {
         Some(q) => {
             let prepared: Vec<search::Prepared> = shown
                 .iter()
-                .map(|m| search::Prepared::new(&m.text))
+                .map(|m| search::Prepared::new(&if m.locked { m.title() } else { m.text.clone() }))
                 .collect();
             search::rank(prepared.iter(), q)
                 .into_iter()
@@ -362,12 +426,17 @@ fn ls(ctx: &mut Ctx, args: &[String], query: Option<String>) -> CliResult<()> {
 fn show(ctx: &mut Ctx, args: &[String]) -> CliResult<()> {
     let mut a = args.to_vec();
     let raw = take_flag(&mut a, "--raw");
+    let pw = password_from_stdin(&mut a)?;
     let q = a
         .first()
         .cloned()
-        .ok_or_else(|| CliError::usage("memo show ID [--raw]"))?;
+        .ok_or_else(|| CliError::usage("memo show ID [--raw] [--password-stdin]"))?;
     no_more(&a[1..])?;
     let path = resolve(&ctx.store, &q)?;
+    open_lock(&mut ctx.store, &path, pw.as_deref())?;
+    if let Err(e) = ctx.store.plain(&path) {
+        return Err(CliError::err(format!("{}: {e}", id_of(&path))));
+    }
     let v = memo_json(&mut ctx.store, &path, true);
     let text = v["text"].as_str().unwrap_or_default();
     if raw && !ctx.opts.json {
@@ -444,17 +513,21 @@ fn in_editor(path: &str, text: &str) -> CliResult<(String, PathBuf)> {
 fn edit(ctx: &mut Ctx, args: &[String]) -> CliResult<()> {
     let mut a = args.to_vec();
     let append = take_flag(&mut a, "--append");
+    let pw = password_from_stdin(&mut a)?;
     let q = if a.is_empty() || is_flag(&a[0]) {
-        return Err(CliError::usage("memo edit ID [TEXT|-] [--append]"));
+        return Err(CliError::usage(
+            "memo edit ID [TEXT|-] [--append] [--password-stdin]",
+        ));
     } else {
         a.remove(0)
     };
     let path = resolve(&ctx.store, &q)?;
-    let old = ctx
-        .store
-        .get(&path)
-        .map(|m| (m.text.clone(), m.lossy))
-        .unwrap_or_default();
+    open_lock(&mut ctx.store, &path, pw.as_deref())?;
+    // A locked memo is edited as its plain text and locked again on write.
+    let old = match ctx.store.plain(&path) {
+        Ok(t) => (t, ctx.store.get(&path).is_some_and(|m| m.lossy)),
+        Err(e) => return Err(CliError::err(format!("{}: {e}", id_of(&path)))),
+    };
     if old.1 {
         return Err(CliError::err(format!(
             "{path} is not UTF-8 text; Memo never writes it"
@@ -469,6 +542,12 @@ fn edit(ctx: &mut Ctx, args: &[String]) -> CliResult<()> {
         _ => None,
     };
     no_more(&a)?;
+    // An editor works on a plain copy in a file: never for a locked memo.
+    if given.is_none() && ctx.store.get(&path).is_some_and(|m| m.locked) {
+        return Err(CliError::usage(
+            "a locked memo is not edited in $EDITOR (its text would sit in a file); give TEXT or -",
+        ));
+    }
     let mut edited: Option<PathBuf> = None;
     let new = match given {
         Some(t) if append => {
@@ -810,6 +889,94 @@ pub fn board_rename(ctx: &mut Ctx, args: &[String]) -> CliResult<()> {
 }
 
 /// The note commands; `None` when `cmd` is not one of them.
+/// `memo lock ID... [--set]` and `memo unlock ID...`.
+fn lock(ctx: &mut Ctx, args: &[String], on: bool) -> CliResult<()> {
+    let mut a = args.to_vec();
+    let set = on && take_flag(&mut a, "--set");
+    let pw = password_from_stdin(&mut a)?;
+    let usage = if on {
+        "memo lock ID... [--set] --password-stdin"
+    } else {
+        "memo unlock ID... --password-stdin"
+    };
+    let qs = ids(&a, usage)?;
+    let paths = qs
+        .iter()
+        .map(|q| resolve(&ctx.store, q))
+        .collect::<CliResult<Vec<_>>>()?;
+    let Some(pw) = pw else {
+        return Err(CliError::usage(usage));
+    };
+    let any_locked = ctx.store.a_locked_text().is_some();
+    let mut recovery = None;
+    if on {
+        match (any_locked, set) {
+            (true, true) => {
+                return Err(CliError::usage(
+                    "memo lock --set: a memo here is locked already; its password is the one",
+                ));
+            }
+            // Checked on a locked memo (the new locks take its key).
+            (true, false) => {
+                let first = ctx
+                    .store
+                    .memos
+                    .iter()
+                    .find(|m| m.locked)
+                    .map(|m| m.path.clone())
+                    .unwrap_or_default();
+                open_lock(&mut ctx.store, &first, Some(&pw))?;
+            }
+            (false, true) => {
+                let n = glasslet_memo_core::lock::Vault::create(&pw)
+                    .map_err(|e| CliError::err(e.to_string()))?;
+                ctx.store.vault = n.vault;
+                recovery = Some(n.recovery);
+            }
+            (false, false) => {
+                return Err(CliError::usage(
+                    "memo lock: no memo is locked yet; set the first password with --set",
+                ));
+            }
+        }
+    } else {
+        // Each memo by its own key (two devices may differ).
+        for p in &paths {
+            open_lock(&mut ctx.store, p, Some(&pw))?;
+        }
+    }
+    let mut done = Vec::new();
+    let mut failed = None;
+    for p in &paths {
+        let r = if on {
+            ctx.store.lock(p)
+        } else {
+            ctx.store.unlock(p)
+        };
+        match r {
+            Ok(()) => done.push(id_of(p).to_string()),
+            Err(e) => {
+                failed = Some(io_err(id_of(p), e));
+                break;
+            }
+        }
+    }
+    let word = if on { "locked" } else { "unlocked" };
+    let mut plain = format!("{word}: {}", done.join(" "));
+    // The recovery key is printed even when a later memo failed: the ones
+    // locked already need it.
+    let recovery = recovery.filter(|_| !done.is_empty());
+    if let Some(r) = &recovery {
+        plain.push_str(&format!("\nrecovery key (shown once; keep it safe): {r}"));
+    }
+    print_out(
+        ctx.opts,
+        &json!({"v": 1, word: done, "recovery": recovery}),
+        &plain,
+    );
+    failed.map_or(Ok(()), Err)
+}
+
 pub fn run(cmd: &str, args: &[String], opts: &GlobalOpts, root: &Path) -> Option<CliResult<()>> {
     let f: fn(&mut Ctx, &[String]) -> CliResult<()> = match cmd {
         "new" | "add" => new,
@@ -829,6 +996,8 @@ pub fn run(cmd: &str, args: &[String], opts: &GlobalOpts, root: &Path) -> Option
         "rm" | "delete" => rm,
         "restore" => restore,
         "trash" => trash,
+        "lock" => |c, a| lock(c, a, true),
+        "unlock" => |c, a| lock(c, a, false),
         _ => return None,
     };
     if args.iter().any(|a| crate::cli::is_help(a)) {

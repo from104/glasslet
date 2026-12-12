@@ -77,8 +77,9 @@ Each item is checked against QCalc's behaviour and tests, which are the oracle.
 - [ ] Digital faces for the widgets
 
 ## Memo and board locks (기현님, 2026-12-10)
-- [ ] Lock a memo or a whole board: a password (or the system's own unlock on a phone) to open it; locked memos hidden from the list's previews and search
-- [ ] Decide how a lock lives with the md files and Drive sync (encrypted file, or a lock only in the app), and what sharing does with a locked memo (unlock first)
+- [x] Memo lock, stage 1: one app password and a recovery key, locked memos hidden from the list's previews and search, auto-lock, `glasslet-cli memo lock|unlock` (`docs/MEMO-LOCK-DESIGN-en.md`)
+- [x] The lock with md files and Drive sync: ciphertext inside the same `.md` (encrypted file). Sharing only once the lock is open
+- [ ] Lock, stage 2: a whole board, changing the password, the phone's own unlock (fingerprint, PIN), lock on screen lock
 
 ## After 0.4.0 (기현님, 2026-12-11)
 - [x] One consistent UI and UX across the apps, Android first (0.4.1, `docs/PLAN-0.4.1-en.md` §2.1, `docs/UX-GUIDELINES.md` §11)

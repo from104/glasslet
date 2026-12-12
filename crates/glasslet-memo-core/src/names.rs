@@ -3,6 +3,10 @@
 /// The title of a memo: its first line with text, without md heading marks,
 /// list marks or a checkbox.
 pub fn title_of(text: &str) -> String {
+    // A locked memo: the title line it shows.
+    if crate::lock::is_locked(text) {
+        return crate::lock::title(text);
+    }
     let line = text
         .lines()
         .map(str::trim)

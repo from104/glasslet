@@ -37,8 +37,11 @@ Android has no CLI. Below, `glasslet-cli` stands for whichever one worked.
 - **Deletes go to the trash.** `rm` is undone by `restore`. Report the id so it can be restored.
 - **Exit codes:** 0 ok, 1 error, 2 usage or ambiguous id, 3 depends on the app: for `clock
   timer` and `clock stopwatch` the Clock app is not running (start it, or `--start-app`); for
-  `memo`, `sync`, `todo sync` a safety check stopped it. Read stderr and tell the user; do not
-  retry with a bypass flag.
+  `memo`, `sync`, `todo sync` a safety check stopped it. 4: a locked memo without its password.
+  Read stderr and tell the user; do not retry with a bypass flag.
+- **Locked memos:** `ls` shows `"locked": true` and only the title. Never ask for, store or guess
+  the password. Only when the user gives it for this task, pass it on standard input with
+  `--password-stdin` (the first line), never as an argument.
 - **Testing on your own:** point `GLASSLET_CONFIG_DIR`, `GLASSLET_STATE_DIR`,
   `GLASSLET_DATA_DIR` and `GLASSLET_MEMO_DIR` at an empty folder. Memo does not follow
   `GLASSLET_DATA_DIR`; without `GLASSLET_MEMO_DIR` it reads and writes the user's real memos.
@@ -54,6 +57,7 @@ Never run these without the user's explicit yes for that action:
   `google add|again|remove|drive`, `day account add|rm`, `todo sync tasks on`, `sync off`,
   `memo sync off`, `memo sync folder`.
 - `clock snooze-all` (silences every alarm).
+- `memo lock`, `memo unlock` (unlock writes the plain text back to disk).
 
 Reading (`ls`, `show`, `search`, `status`, `doctor`, `next`) and ordinary adds and edits the
 user asked for need no extra confirmation.

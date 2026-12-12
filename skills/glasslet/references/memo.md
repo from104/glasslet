@@ -16,6 +16,8 @@ Usage:
   memo search Q [--board B] [--limit N]
   memo show ID [--raw]               the text (--raw: only the text, nothing added)
   memo edit ID [TEXT|-] [--append]   replace (or add to) the text; with neither, $EDITOR
+  memo lock ID... [--set]            lock (encrypt) memos; --set makes the first password
+  memo unlock ID...                  unlock for good (the plain text written back)
   memo mv ID... BOARD                to another board ("" or / = the desktop)
   memo tint ID... T                  autumn, forest, azalea, amethyst, ocean, grey
   memo open [ID]                     show it in Glasslet Memo (no ID: the list)
@@ -28,8 +30,13 @@ Usage:
 ID: a memo's id (its file name without .md), the start of it, its path (업무/20261213-0130.md),
   or its title. Several matches: exit 2 and the candidates.
 B: a board's path (업무/회의) or as the app shows it (업무 › 회의).
+Locked memos: show, edit, lock and unlock read the password from the first
+  line of standard input with --password-stdin (never from an argument). The
+  rest of standard input is the text for `edit ID -`. `lock --set` prints the
+  recovery key once.
 Options: --json, --config-dir DIR, --data-dir DIR (or GLASSLET_MEMO_DIR).
-Exit codes: 0 ok, 1 error, 2 usage, 3 stopped by a safety check.
+Exit codes: 0 ok, 1 error, 2 usage, 3 stopped by a safety check, 4 locked
+  (no or wrong password).
 ```
 
 ## `glasslet-cli memo sync --help`

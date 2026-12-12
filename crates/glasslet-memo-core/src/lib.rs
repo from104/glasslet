@@ -7,6 +7,7 @@
 
 pub mod board;
 pub mod i18n;
+pub mod lock;
 pub mod md;
 pub mod names;
 pub mod prefs;

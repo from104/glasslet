@@ -80,6 +80,9 @@ pub struct Prefs {
     pub data_dir: String,
     /// Animations (off = instant, for those who prefer less motion).
     pub motion: bool,
+    /// Locked memos close again after this many minutes without use; 0 =
+    /// open until Memo quits (docs/MEMO-LOCK-DESIGN.md).
+    pub lock_after: u32,
     pub list: Geometry,
     /// The list window was open at quit: it opens again at the start, with
     /// the memos and boards.
@@ -110,6 +113,7 @@ impl Default for Prefs {
             view: "live".into(),
             data_dir: String::new(),
             motion: true,
+            lock_after: 5,
             list: Geometry::default(),
             list_open: false,
             list_folded: Vec::new(),
@@ -167,6 +171,10 @@ impl Prefs {
             .unwrap_or_else(|| "live".into());
         p.data_dir = s(&o, "dataDir").unwrap_or_default();
         p.motion = b(&o, "motion").unwrap_or(true);
+        p.lock_after = o
+            .get("lockAfter")
+            .and_then(Value::as_u64)
+            .map_or(5, |m| m.min(24 * 60) as u32);
         p.show_tips = b(&o, "showTips");
         p.list = geom_from(o.get("list"));
         p.list_open = o
@@ -256,6 +264,7 @@ impl Prefs {
             "view",
             "dataDir",
             "motion",
+            "lockAfter",
             "showTips",
             "list",
             "board",
@@ -277,6 +286,7 @@ impl Prefs {
         o.insert("view".into(), json!(self.view));
         o.insert("dataDir".into(), json!(self.data_dir));
         o.insert("motion".into(), json!(self.motion));
+        o.insert("lockAfter".into(), json!(self.lock_after));
         if let Some(b) = self.show_tips {
             o.insert("showTips".into(), json!(b));
         }

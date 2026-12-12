@@ -397,6 +397,54 @@ impl MemoUi {
             MemoUi::Frame(f) => f.card().notice,
         }
     }
+    pub fn set_lock_stage(&self, v: i32) {
+        match self {
+            MemoUi::Window(w) => w.set_lock_stage(v),
+            MemoUi::Frame(f) => f.update(|c| c.lock_stage = v),
+        }
+    }
+    pub fn set_locked(&self, v: bool) {
+        match self {
+            MemoUi::Window(w) => w.set_locked(v),
+            MemoUi::Frame(f) => f.update(|c| c.locked = v),
+        }
+    }
+    pub fn set_read_only(&self, v: bool) {
+        match self {
+            MemoUi::Window(w) => w.set_read_only(v),
+            MemoUi::Frame(f) => f.update(|c| c.read_only = v),
+        }
+    }
+    pub fn set_lock_can_cancel(&self, v: bool) {
+        match self {
+            MemoUi::Window(w) => w.set_lock_can_cancel(v),
+            MemoUi::Frame(f) => f.update(|c| c.lock_can_cancel = v),
+        }
+    }
+    pub fn set_lock_error(&self, v: SharedString) {
+        match self {
+            MemoUi::Window(w) => w.set_lock_error(v),
+            MemoUi::Frame(f) => f.update(|c| c.lock_error = v),
+        }
+    }
+    pub fn set_recovery(&self, v: SharedString) {
+        match self {
+            MemoUi::Window(w) => w.set_recovery(v),
+            MemoUi::Frame(f) => f.update(|c| c.recovery = v),
+        }
+    }
+    pub fn get_locked(&self) -> bool {
+        match self {
+            MemoUi::Window(w) => w.get_locked(),
+            MemoUi::Frame(f) => f.card().locked,
+        }
+    }
+    pub fn get_lock_stage(&self) -> i32 {
+        match self {
+            MemoUi::Window(w) => w.get_lock_stage(),
+            MemoUi::Frame(f) => f.card().lock_stage,
+        }
+    }
     pub fn set_notice_ok(&self, v: bool) {
         match self {
             MemoUi::Window(w) => w.set_notice_ok(v),

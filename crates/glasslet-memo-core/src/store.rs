@@ -5,6 +5,7 @@
 //! change: bytes go to disk exactly as they were typed.
 
 use crate::board::{Board, Card};
+use crate::lock;
 use crate::names;
 use std::collections::HashMap;
 use std::io;
@@ -27,6 +28,8 @@ pub struct Memo {
     pub conflict: bool,
     /// Not valid UTF-8: shown, never written back.
     pub lossy: bool,
+    /// Locked ([`crate::lock`]): `text` is the locked file's text.
+    pub locked: bool,
 }
 
 impl Memo {
@@ -36,6 +39,7 @@ impl Memo {
     pub fn name(&self) -> &str {
         self.path.rsplit('/').next().unwrap_or(&self.path)
     }
+    /// A locked memo's title is the line it shows (its text is sealed).
     pub fn title(&self) -> String {
         names::title_of(&self.text)
     }
@@ -90,6 +94,8 @@ pub struct Store {
     /// Each loaded board.json's (time, size) when read or written, to see
     /// another program's change.
     layout_stamps: HashMap<String, (u64, u64)>,
+    /// The lock keys open in this app (memory only).
+    pub vault: lock::Vault,
     /// When the store last changed files itself: a listing begun before
     /// that is out of date (it could see our own rename as someone else's).
     touched: std::time::Instant,
@@ -226,6 +232,7 @@ impl Store {
             boards: vec![String::new()],
             layouts: HashMap::new(),
             layout_stamps: HashMap::new(),
+            vault: lock::Vault::default(),
             touched: std::time::Instant::now(),
         };
         s.scan();
@@ -285,11 +292,12 @@ impl Store {
         let name = path.rsplit('/').next().unwrap_or(path);
         Some(Memo {
             path: path.into(),
-            text,
             modified: stamp(&meta),
             len: meta.len(),
             conflict: names::is_conflict_copy(name),
             lossy,
+            locked: !lossy && lock::is_locked(&text),
+            text,
         })
     }
 
@@ -458,6 +466,7 @@ impl Store {
             len: meta.len(),
             conflict: names::is_conflict_copy(name),
             lossy: false,
+            locked: lock::is_locked(text),
         };
         match self.index(path) {
             Some(i) => self.memos[i] = m,
@@ -493,12 +502,112 @@ impl Store {
         self.get(path)
     }
 
-    /// Save a memo's text. A memo that was not UTF-8 is never written.
+    /// Save a memo's text. A memo that was not UTF-8 is never written. A
+    /// locked memo's text (plain, from its window) is locked again with its
+    /// key; without an open key nothing is written.
     pub fn write(&mut self, path: &str, text: &str) -> io::Result<()> {
-        if self.get(path).is_some_and(|m| m.lossy) {
+        let text = self.sealed(path, text)?;
+        self.write_file(path, &text)
+    }
+
+    /// What goes on disk for this text: as it is, or locked again when the
+    /// memo is locked.
+    fn sealed(&mut self, path: &str, text: &str) -> io::Result<String> {
+        let Some(m) = self.get(path) else {
+            return Ok(text.into());
+        };
+        if m.lossy {
             return Err(io::Error::new(io::ErrorKind::InvalidData, "not UTF-8"));
         }
-        self.write_file(path, text)
+        if !m.locked {
+            return Ok(text.into());
+        }
+        let old = m.text.clone();
+        self.vault
+            .encrypt(text, Some(&old))
+            .map_err(|e| io::Error::new(io::ErrorKind::PermissionDenied, e))
+    }
+
+    /// Write `text` locked with the open key, whatever is on disk: a locked
+    /// memo's window kept after its file went ("Keep mine").
+    pub fn write_sealed(&mut self, path: &str, text: &str) -> io::Result<()> {
+        let sealed = self
+            .vault
+            .encrypt(text, None)
+            .map_err(|e| io::Error::new(io::ErrorKind::PermissionDenied, e))?;
+        self.write_file(path, &sealed)
+    }
+
+    /// A memo's text to read: a locked memo's opened with the keys open
+    /// here.
+    pub fn plain(&mut self, path: &str) -> Result<String, lock::LockError> {
+        let Some(m) = self.get(path) else {
+            return Err(lock::LockError::Damaged);
+        };
+        if !m.locked {
+            return Ok(m.text.clone());
+        }
+        let t = m.text.clone();
+        if !self.vault.is_open() {
+            return Err(lock::LockError::Closed);
+        }
+        self.vault.decrypt(&t)
+    }
+
+    /// A locked memo's text, to open the vault against (the password is
+    /// checked on it). `None` when no memo here is locked.
+    pub fn a_locked_text(&self) -> Option<&str> {
+        self.memos
+            .iter()
+            .find(|m| m.locked)
+            .map(|m| m.text.as_str())
+    }
+
+    /// Lock a memo: its text sealed with the open key, written, read back
+    /// and opened again before it counts. On any doubt the plain file goes
+    /// back as it was.
+    pub fn lock(&mut self, path: &str) -> io::Result<()> {
+        let refuse = |e: lock::LockError| io::Error::new(io::ErrorKind::PermissionDenied, e);
+        let Some(m) = self.get(path) else {
+            return Err(io::Error::new(io::ErrorKind::NotFound, "no such memo"));
+        };
+        if m.locked {
+            return Ok(());
+        }
+        if m.lossy {
+            return Err(io::Error::new(io::ErrorKind::InvalidData, "not UTF-8"));
+        }
+        let plain = m.text.clone();
+        let sealed = self.vault.encrypt(&plain, None).map_err(refuse)?;
+        if self.vault.decrypt(&sealed).map_err(refuse)? != plain {
+            return Err(refuse(lock::LockError::Damaged));
+        }
+        let _lock = crate::write_lock(&self.root)?;
+        if self.changed_on_disk(path) {
+            return Err(io::Error::other("changed on disk; try again"));
+        }
+        self.write_file_locked(path, &sealed)?;
+        let back = std::fs::read_to_string(self.abs(path)).unwrap_or_default();
+        if back != sealed || self.vault.decrypt(&back).ok().as_deref() != Some(plain.as_str()) {
+            self.write_file_locked(path, &plain)?;
+            return Err(refuse(lock::LockError::Damaged));
+        }
+        Ok(())
+    }
+
+    /// Unlock a memo for good: its plain text written back.
+    pub fn unlock(&mut self, path: &str) -> io::Result<()> {
+        if !self.get(path).is_some_and(|m| m.locked) {
+            return Ok(());
+        }
+        let plain = self
+            .plain(path)
+            .map_err(|e| io::Error::new(io::ErrorKind::PermissionDenied, e))?;
+        let _lock = crate::write_lock(&self.root)?;
+        if self.changed_on_disk(path) {
+            return Err(io::Error::other("changed on disk; try again"));
+        }
+        self.write_file_locked(path, &plain)
     }
 
     /// Save a memo's text unless the file changed on disk since the store
@@ -506,9 +615,7 @@ impl Store {
     /// data folder's write lock, so a sync cannot slip in between.
     /// `Ok(false)` = changed outside, nothing written.
     pub fn write_checked(&mut self, path: &str, text: &str) -> io::Result<bool> {
-        if self.get(path).is_some_and(|m| m.lossy) {
-            return Err(io::Error::new(io::ErrorKind::InvalidData, "not UTF-8"));
-        }
+        let text = &self.sealed(path, text)?;
         let _lock = crate::write_lock(&self.root)?;
         // Time and size, then the bytes themselves (a change within one
         // clock tick and of the same length is still a change).
@@ -527,20 +634,25 @@ impl Store {
 
     /// "Save as": a copy of the memo as `<name>.md` in `dir` (a free name
     /// there; Windows-safe). The memo itself keeps its id file.
+    /// A locked memo is saved as its plain text only with its lock open
+    /// (a copy asked for by name, as a share).
     pub fn save_as(
-        &self,
+        &mut self,
         path: &str,
         dir: &Path,
         name: &str,
         fallback: &str,
     ) -> io::Result<PathBuf> {
-        let m = self
-            .get(path)
-            .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "no such memo"))?;
+        if self.get(path).is_none() {
+            return Err(io::Error::new(io::ErrorKind::NotFound, "no such memo"));
+        }
+        let text = self
+            .plain(path)
+            .map_err(|e| io::Error::new(io::ErrorKind::PermissionDenied, e))?;
         let stem = names::stem_from_title(name, fallback);
         let file = names::unique_name(&stem, ".md", |n| dir.join(n).exists());
         let to = dir.join(file);
-        crate::write_atomic(&to, &m.text)?;
+        crate::write_atomic(&to, &text)?;
         Ok(to)
     }
 
@@ -550,7 +662,8 @@ impl Store {
         let Some(m) = self.get(path) else {
             return Ok(None);
         };
-        if m.conflict {
+        // A locked memo keeps its name: a new title would show outside.
+        if m.conflict || m.locked {
             return Ok(None);
         }
         let folder = m.board().to_string();
@@ -997,6 +1110,44 @@ mod tests {
         ));
         let _ = std::fs::remove_dir_all(&d);
         d
+    }
+
+    #[test]
+    fn locked_memos_seal_on_every_write() {
+        let d = temp();
+        let mut s = Store::open(&d).unwrap();
+        let p = s.create("", "# 통장\n번호 1234\n", "", None).unwrap();
+        // Nothing open: no lock.
+        assert!(s.lock(&p).is_err());
+        s.vault = lock::Vault::create_with("pw", (64, 1, 1)).unwrap().vault;
+        s.lock(&p).unwrap();
+        let disk = std::fs::read_to_string(s.abs(&p)).unwrap();
+        assert!(lock::is_locked(&disk) && !disk.contains("번호"));
+        assert!(s.get(&p).unwrap().locked);
+        assert_eq!(s.get(&p).unwrap().title(), "통장");
+        assert_eq!(s.plain(&p).unwrap(), "# 통장\n번호 1234\n");
+        // A save from the window is sealed again; the name stays.
+        assert!(s.write_checked(&p, "# 통장\n번호 5678\n").unwrap());
+        let disk = std::fs::read_to_string(s.abs(&p)).unwrap();
+        assert!(lock::is_locked(&disk) && !disk.contains("번호"));
+        assert_eq!(s.rename_for_title(&p, "x").unwrap(), None);
+        // Another store (another start) reads it locked and cannot write it.
+        let mut other = Store::open(&d).unwrap();
+        assert!(other.get(&p).unwrap().locked);
+        assert_eq!(other.plain(&p).err(), Some(lock::LockError::Closed));
+        assert!(other.write(&p, "plain").is_err());
+        assert!(lock::is_locked(
+            &std::fs::read_to_string(other.abs(&p)).unwrap()
+        ));
+        other.vault = lock::Vault::with_password("pw", other.a_locked_text().unwrap()).unwrap();
+        assert_eq!(other.plain(&p).unwrap(), "# 통장\n번호 5678\n");
+        other.unlock(&p).unwrap();
+        assert_eq!(
+            std::fs::read_to_string(other.abs(&p)).unwrap(),
+            "# 통장\n번호 5678\n"
+        );
+        assert!(!other.get(&p).unwrap().locked);
+        let _ = std::fs::remove_dir_all(&d);
     }
 
     #[test]

@@ -59,6 +59,19 @@ export component MemoBody inherits Rectangle {
     // Someone else changed the file while it was being typed in.
     in property <bool> outside-change;
     in property <bool> conflict;
+    // The lock (docs/MEMO-LOCK-DESIGN.md), over the memo: 0 none, 1 ask the
+    // password (the memo is sealed), 2 set the first password, 3 show the
+    // recovery key, 4 working (Argon2 takes a moment).
+    in property <int> lock-stage;
+    // The memo is locked (sealed on disk).
+    in property <bool> locked;
+    in property <string> lock-error;
+    in property <string> recovery;
+    // Stage 1 for a lock asked for (not a sealed memo): it can be cancelled.
+    in property <bool> lock-can-cancel;
+    // "open" (password), "recovery" (key), "set" (password twice), "done"
+    // (the recovery key was seen), "cancel".
+    callback lock-answer(string, string, string);
     // Where it can go (MEMO-DESIGN: a board is a folder, a basket of its
     // own): "board:<folder>" ids, "board:" = the desktop.
     in property <[MenuEntry]> baskets;
@@ -250,6 +263,10 @@ export component MemoBody inherits Rectangle {
         }
     }
     public function focus-editor() {
+        // The lock's field takes the keys while it asks.
+        // The memo under the panel never takes keys.
+        if (root.lock-stage == 1 || root.lock-stage == 2) { root.lock-focus += 1; return; }
+        if (root.lock-stage > 0) { return; }
         root.rendered = false;
         editor.focus();
     }
@@ -257,7 +274,13 @@ export component MemoBody inherits Rectangle {
         editor.set-selection-offsets(anchor, cursor);
     }
     public function is-focused() -> bool { root.has-focus-in }
-    public function focus-keys() { keys.focus(); }
+    public function focus-keys() {
+        if (root.lock-stage == 1 || root.lock-stage == 2) { root.lock-focus += 1; return; }
+        if (root.lock-stage > 0) { return; }
+        keys.focus();
+    }
+    // Each step puts the keys in the lock's first field.
+    property <int> lock-focus;
     // Every pop-up closes (a band button pressed, the window left).
     public function close-popups() {
         root.saving-as = false;
@@ -305,6 +328,9 @@ export component MemoBody inherits Rectangle {
             capture-key-pressed(e) => {
                 // Android's Back: pop-ups first, then back to the list.
                 if (root.mobile && e.text == Key.Back) {
+                    // The lock's question: Back cancels it (or closes the key).
+                    if (root.lock-stage == 3) { root.lock-answer("done", "", ""); return accept; }
+                    if (root.lock-stage == 2 || (root.lock-stage == 1 && root.lock-can-cancel)) { root.lock-answer("cancel", "", ""); return accept; }
                     if (root.menu-open || root.glass-open || root.ctx-open || root.saving-as) { root.close-popups(); keys.focus(); return accept; }
                     if (root.render-has-selection) { md.clear-sel(); return accept; }
                     root.hide-memo();
@@ -670,6 +696,242 @@ export component MemoBody inherits Rectangle {
                 }
             }
 
+            // The lock: asks for the password over a sealed memo, or sets the
+            // first one and shows the recovery key once.
+            if root.lock-stage > 0: lock-panel := Rectangle {
+                property <bool> shown; init => { self.shown = true; } opacity: self.shown ? 1 : 0; animate opacity { duration: Motion.pop; easing: Ease.out; }
+                property <bool> by-recovery;
+                // What the fields hold (the fields come and go with the stage).
+                property <string> t1;
+                property <string> t2;
+                // Enter in the first field moves to the second.
+                property <bool> go2;
+                width: parent.width;
+                height: parent.height;
+                background: Look.paper(root.tint.top, root.tint.note).with-alpha(0.97);
+                border-radius: 8px;
+                // Presses stay here (not on the memo under it).
+                TouchArea { }
+                VerticalLayout {
+                    padding: 14px;
+                    spacing: 8px;
+                    alignment: center;
+                    Icon { height: 26px; width: 26px; x: (parent.width - 26px) / 2; d: Icons.lock; fill: Look.ink(root.tint.accent); }
+                    Text {
+                        text: root.lock-stage == 1 ? (root.lock-can-cancel ? @tr("Password for locked memos") : @tr("This memo is locked."))
+                            : root.lock-stage == 2 ? @tr("Set a password for locked memos")
+                            : root.lock-stage == 3 ? @tr("Recovery key")
+                            : @tr("Opening…");
+                        color: Look.fg;
+                        font-size: 14px;
+                        font-weight: 600;
+                        horizontal-alignment: center;
+                        wrap: word-wrap;
+                    }
+                    if root.lock-stage == 2 || root.lock-stage == 3: Text {
+                        text: root.lock-stage == 2
+                            ? @tr("One password for every locked memo. Without it and the recovery key a locked memo cannot be opened.")
+                            : @tr("Only this key opens locked memos if the password is forgotten. Write it down somewhere safe: it is not shown again.");
+                        color: Look.soft(0.8);
+                        font-size: 12px;
+                        horizontal-alignment: center;
+                        wrap: word-wrap;
+                    }
+                    // The fields: the password (or the recovery key), and again
+                    // when setting it.
+                    if root.lock-stage == 1 || root.lock-stage == 2: Rectangle {
+                        height: 30px;
+                        border-radius: 6px;
+                        background: Look.fg.with-alpha(0.07);
+                        border-width: 1px;
+                        border-color: pw1.has-focus ? Look.ink(root.tint.accent) : Look.fg.with-alpha(0.18);
+                        animate border-color { duration: Motion.hover; }
+                        pw1 := TextInput {
+                            accessible-label: lock-panel.by-recovery ? @tr("Recovery key") : @tr("Password");
+                            x: 8px;
+                            width: parent.width - 16px;
+                            height: parent.height;
+                            vertical-alignment: center;
+                            single-line: true;
+                            input-type: lock-panel.by-recovery ? InputType.text : InputType.password;
+                            color: Look.fg;
+                            font-size: 13px;
+                            selection-background-color: root.tint.accent.with-alpha(0.5);
+                            init => { lock-panel.t1 = ""; self.focus(); }
+                            property <int> want: root.lock-focus;
+                            changed want => { self.focus(); }
+                            edited => { lock-panel.t1 = self.text; }
+                            accepted => {
+                                if (root.lock-stage == 2) { lock-panel.go2 = true; } else { lock-panel.submit(); }
+                            }
+                            key-pressed(e) => {
+                                if (e.text == Key.Escape && (root.lock-can-cancel || root.lock-stage == 2)) { root.lock-answer("cancel", "", ""); return accept; }
+                                reject
+                            }
+                        }
+                        Text {
+                            x: 8px;
+                            visible: pw1.text == "";
+                            text: lock-panel.by-recovery ? @tr("Recovery key") : @tr("Password");
+                            color: Look.soft(0.45);
+                            font-size: 13px;
+                            vertical-alignment: center;
+                            height: parent.height;
+                        }
+                    }
+                    if root.lock-stage == 2: Rectangle {
+                        height: 30px;
+                        border-radius: 6px;
+                        background: Look.fg.with-alpha(0.07);
+                        border-width: 1px;
+                        border-color: pw2.has-focus ? Look.ink(root.tint.accent) : Look.fg.with-alpha(0.18);
+                        animate border-color { duration: Motion.hover; }
+                        pw2 := TextInput {
+                            accessible-label: @tr("The password again");
+                            x: 8px;
+                            width: parent.width - 16px;
+                            height: parent.height;
+                            vertical-alignment: center;
+                            single-line: true;
+                            input-type: InputType.password;
+                            color: Look.fg;
+                            font-size: 13px;
+                            init => { lock-panel.t2 = ""; lock-panel.go2 = false; }
+                            property <bool> want: lock-panel.go2;
+                            changed want => { if (self.want) { self.focus(); lock-panel.go2 = false; } }
+                            edited => { lock-panel.t2 = self.text; }
+                            accepted => { lock-panel.submit(); }
+                            key-pressed(e) => {
+                                if (e.text == Key.Escape) { root.lock-answer("cancel", "", ""); return accept; }
+                                reject
+                            }
+                        }
+                        Text {
+                            x: 8px;
+                            visible: pw2.text == "";
+                            text: @tr("The password again");
+                            color: Look.soft(0.45);
+                            font-size: 13px;
+                            vertical-alignment: center;
+                            height: parent.height;
+                        }
+                    }
+                    // The recovery key, selectable for copying.
+                    if root.lock-stage == 3: Rectangle {
+                        height: 34px;
+                        border-radius: 6px;
+                        background: Look.fg.with-alpha(0.07);
+                        rk := TextInput {
+                            accessible-label: @tr("Recovery key");
+                            x: 8px;
+                            width: parent.width - 44px;
+                            height: parent.height;
+                            vertical-alignment: center;
+                            horizontal-alignment: center;
+                            single-line: true;
+                            read-only: true;
+                            text: root.recovery;
+                            // Enter or Escape: written down.
+                            init => { self.focus(); }
+                            key-pressed(e) => {
+                                if (e.text == Key.Return || e.text == Key.Escape) { root.lock-answer("done", "", ""); return accept; }
+                                reject
+                            }
+                            color: Look.fg;
+                            // 39 letters fit a phone's width.
+                            font-size: min(13px, self.width / 25);
+                            font-weight: 600;
+                        }
+                        // Copy it.
+                        Rectangle {
+                            x: parent.width - 32px;
+                            y: (parent.height - 26px) / 2;
+                            width: 26px;
+                            height: 26px;
+                            border-radius: 6px;
+                            background: ct.has-hover ? Look.fg.with-alpha(0.15) : transparent;
+                            animate background { duration: Motion.hover; }
+                            accessible-role: button;
+                            accessible-label: @tr("Copy");
+                            accessible-action-default => { rk.select-all(); rk.copy(); }
+                            Icon { x: 5px; y: 5px; width: 16px; height: 16px; d: Icons.copy; fill: Look.lift(root.tint.accent, 0.4); }
+                            ct := TouchArea { clicked => { rk.select-all(); rk.copy(); } }
+                        }
+                    }
+                    if root.lock-error != "": Text {
+                        text: root.lock-error;
+                        color: Look.danger-ink;
+                        font-size: 12px;
+                        horizontal-alignment: center;
+                        wrap: word-wrap;
+                    }
+                    if root.lock-stage != 4: HorizontalLayout {
+                        alignment: center;
+                        spacing: 8px;
+                        for b in (root.lock-stage == 1 ? (root.lock-can-cancel ? [{ id: "cancel", label: @tr("Cancel") }, { id: "go", label: @tr("Open") }] : [{ id: "go", label: @tr("Open") }])
+                            : root.lock-stage == 2 ? [{ id: "cancel", label: @tr("Cancel") }, { id: "go", label: @tr("Set") }]
+                            : [{ id: "go", label: @tr("I wrote it down") }]): Rectangle {
+                            width: max(64px, lbl.preferred-width + 20px);
+                            height: 30px;
+                            border-radius: 8px;
+                            background: lbt.has-hover ? Look.fg.with-alpha(0.15) : b.id == "go" ? Look.fg.with-alpha(0.1) : transparent;
+                            animate background { duration: Motion.hover; }
+                            border-width: b.id == "go" ? 1px : 0px;
+                            border-color: root.tint.accent.with-alpha(0.8);
+                            accessible-role: button;
+                            accessible-label: b.label;
+                            accessible-action-default => { lock-panel.press(b.id); }
+                            lbl := Text { accessible-role: none; text: b.label; color: Look.lift(root.tint.accent, 0.4); font-size: 13px; font-weight: 600; horizontal-alignment: center; vertical-alignment: center; }
+                            lbt := TouchArea { clicked => { lock-panel.press(b.id); } }
+                        }
+                    }
+                    // Password or recovery key: Tab reaches it, Enter or Space turns it.
+                    if root.lock-stage == 1: HorizontalLayout {
+                        alignment: center;
+                        swap := FocusScope {
+                            width: sw.preferred-width + 8px;
+                            height: sw.preferred-height + 4px;
+                            accessible-role: button;
+                            accessible-label: sw.text;
+                            accessible-action-default => { lock-panel.by-recovery = !lock-panel.by-recovery; }
+                            key-pressed(e) => {
+                                if (e.text == Key.Return || e.text == " ") { lock-panel.by-recovery = !lock-panel.by-recovery; return accept; }
+                                if (e.text == Key.Escape && root.lock-can-cancel) { root.lock-answer("cancel", "", ""); return accept; }
+                                reject
+                            }
+                            sw := Text {
+                                x: 4px;
+                                y: 2px;
+                                accessible-role: none;
+                                text: lock-panel.by-recovery ? @tr("Use the password") : @tr("Forgot it? Use the recovery key");
+                                color: Look.lift(root.tint.accent, 0.3);
+                                font-size: 12px;
+                            }
+                            Rectangle {
+                                y: parent.height - 1px;
+                                height: 1px;
+                                background: Look.lift(root.tint.accent, 0.3);
+                                opacity: swap.has-focus ? 1 : 0;
+                                animate opacity { duration: Motion.hover; }
+                            }
+                            TouchArea { clicked => { lock-panel.by-recovery = !lock-panel.by-recovery; } }
+                        }
+                    }
+                }
+                function submit() {
+                    if (root.lock-stage == 1) {
+                        root.lock-answer(self.by-recovery ? "recovery" : "open", self.t1, "");
+                    } else if (root.lock-stage == 2) {
+                        root.lock-answer("set", self.t1, self.t2);
+                    }
+                }
+                function press(id: string) {
+                    if (id == "cancel") { root.lock-answer("cancel", "", ""); }
+                    else if (root.lock-stage == 3) { root.lock-answer("done", "", ""); }
+                    else { self.submit(); }
+                }
+            }
+
             // Changed outside (another program, a sync): keep mine or take theirs.
             if root.outside-change: Rectangle {
                 // Fades in as it comes.
@@ -968,6 +1230,14 @@ export component MemoBody inherits Rectangle {
                         accent: root.tint.accent;
                         clicked => { root.menu-chose("list"); }
                     }
+                    // The lock (docs/MEMO-LOCK-DESIGN.md).
+                    MenuLine {
+                        enabled: root.menu-open;
+                        icon: Icons.lock;
+                        label: root.locked ? @tr("Unlock for good") : @tr("Lock");
+                        accent: root.tint.accent;
+                        clicked => { root.menu-chose(root.locked ? "unlock" : "lock"); }
+                    }
                     // A phone's share sheet (a desktop has none).
                     if root.mobile: MenuLine {
                         enabled: root.menu-open;
@@ -1110,6 +1380,12 @@ export component MemoWindow inherits Window {
     in property <bool> glow <=> body.glow;
     in property <bool> outside-change <=> body.outside-change;
     in property <bool> conflict <=> body.conflict;
+    in property <int> lock-stage <=> body.lock-stage;
+    in property <bool> locked <=> body.locked;
+    in property <string> lock-error <=> body.lock-error;
+    in property <string> recovery <=> body.recovery;
+    in property <bool> lock-can-cancel <=> body.lock-can-cancel;
+    callback lock-answer <=> body.lock-answer;
     in property <[MenuEntry]> baskets <=> body.baskets;
     in property <bool> in-board <=> body.in-board;
     in property <bool> app-resize <=> body.app-resize;

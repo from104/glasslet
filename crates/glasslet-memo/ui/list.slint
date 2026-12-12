@@ -19,6 +19,8 @@ export struct ListItem {
     // 0 shown in its place (the desktop or its board), 2 hidden.
     state: int,
     conflict: bool,
+    // Locked: the title shows, the text does not.
+    locked: bool,
     // Picked for an action on several at once.
     selected: bool,
     // A place's heading (kind 1) whose memos are folded away.
@@ -81,6 +83,10 @@ component MemoRow inherits Rectangle {
                 default-font-size: 14px;
                 horizontal-stretch: 1;
                 max-lines: 1;
+            }
+            if item.locked: VerticalLayout {
+                alignment: center;
+                Icon { width: 13px; height: 13px; d: Icons.lock; fill: Look.ink(item.tint.accent); }
             }
             if item.conflict: Rectangle {
                 width: cf.preferred-width + 10px;

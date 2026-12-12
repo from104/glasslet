@@ -41,6 +41,11 @@ export struct FrameCard {
     glow: bool,
     outside-change: bool,
     conflict: bool,
+    lock-stage: int,
+    locked: bool,
+    lock-error: string,
+    recovery: string,
+    lock-can-cancel: bool,
     baskets: [MenuEntry],
     remind-text: string,
     reminds: [MenuEntry],
@@ -190,6 +195,7 @@ export component BoardWindow inherits Window {
     callback frame-render-now(int);
     callback frame-view-chosen(int, bool);
     callback frame-outside-choice(int, bool);
+    callback frame-lock-answer(int, string, string, string);
     public function focus-search() { search.focus-field(); }
     public function focus-keys() { keys.focus(); }
     // Every pop-up of this window: one is open at a time.
@@ -497,6 +503,12 @@ export component BoardWindow inherits Window {
                         glow: m.glow;
                         outside-change: m.outside-change;
                         conflict: m.conflict;
+                        lock-stage: m.lock-stage;
+                        locked: m.locked;
+                        lock-error: m.lock-error;
+                        recovery: m.recovery;
+                        lock-can-cancel: m.lock-can-cancel;
+                        lock-answer(p0, p1, p2) => { root.frame-lock-answer(m.id, p0, p1, p2); }
                         baskets: m.baskets;
                         remind-text: m.remind-text;
                         reminds: m.reminds;

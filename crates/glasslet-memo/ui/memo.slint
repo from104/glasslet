@@ -457,6 +457,7 @@ export component MemoBody inherits Rectangle {
                         height: self.preferred-height;
                         alignment: start;
                         for ln[i] in root.src-lines: Text {
+                            accessible-role: none;
                             text: ln == "" ? " " : ln;
                             wrap: word-wrap;
                             font-size: 14px;

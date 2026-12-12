@@ -830,6 +830,8 @@ export component TodoWindow inherits Window {
                     clip: true;
                     opacity: root.unsaved != "" ? 1 : 0;
                     animate opacity { duration: Motion.pop; }
+                    // Out of the reader's tree while there is nothing to say.
+                    visible: self.opacity > 0.01;
                     border-radius: 10px;
                     background: Look.danger-ink.with-alpha(0.16);
                     border-width: 1px;

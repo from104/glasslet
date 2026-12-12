@@ -1235,6 +1235,8 @@ export component ToastStack inherits Rectangle {
     Rectangle {
         width: 1px;
         height: 1px;
+        // No empty text node before the first toast or after the last.
+        visible: root.said != "";
         accessible-role: text;
         // QCalc: role status (polite), errors and Undo alert.
         accessible-live-region: root.said-kind == 0 ? AccessibleLiveness.polite : AccessibleLiveness.assertive;

@@ -1272,6 +1272,8 @@ export component AppWindow inherits Window {
                 Rectangle {
                     width: 1px;
                     height: 1px;
+                    // No empty text node before the first result.
+                    visible: announce != "";
                     accessible-role: text;
                     accessible-live-region: polite;
                     accessible-label: announce;

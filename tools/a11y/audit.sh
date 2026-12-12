@@ -10,7 +10,7 @@ apps=${*:-calc memo day todo clock}
 mkdir -p "$out"
 status=0
 for app in $apps; do
-  bin="$root/target/release/glasslet-$app"
+  bin="${BIN_DIR:-$root/target/release}/glasslet-$app"
   [ -x "$bin" ] || { echo "$app: no $bin"; continue; }
   "$here/session.sh" sh -c "
     '$bin' >'$out/$app.log' 2>&1 & p=\$!

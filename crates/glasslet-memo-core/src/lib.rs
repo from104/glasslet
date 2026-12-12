@@ -36,13 +36,19 @@ pub fn write_atomic(path: &std::path::Path, text: &str) -> std::io::Result<()> {
 /// Memo's settings, else `~/.local/share/glasslet/memo` (`%APPDATA%` on
 /// Windows). Clock uses it too (attach a memo, send laps to a new memo).
 pub fn data_root(prefs: &Prefs) -> std::path::PathBuf {
-    use std::path::PathBuf;
     if let Some(d) = std::env::var_os("GLASSLET_MEMO_DIR") {
         return d.into();
     }
     if !prefs.data_dir.is_empty() {
         return prefs.data_dir.clone().into();
     }
+    default_root()
+}
+
+/// Where memos live when no folder is chosen: `~/.local/share/glasslet/memo`
+/// (`%APPDATA%` on Windows).
+pub fn default_root() -> std::path::PathBuf {
+    use std::path::PathBuf;
     let base = if cfg!(windows) {
         std::env::var_os("APPDATA").map(PathBuf::from)
     } else if cfg!(target_os = "macos") {

@@ -392,20 +392,29 @@ fn show(ctx: &mut Ctx, args: &[String]) -> CliResult<()> {
 }
 
 /// The text after `$EDITOR` (`$VISUAL` first) changed a copy of it.
-fn in_editor(path: &str, text: &str) -> CliResult<String> {
-    let editor = std::env::var("VISUAL")
-        .ok()
-        .or_else(|| std::env::var("EDITOR").ok())
-        .filter(|e| !e.trim().is_empty())
-        .ok_or_else(|| {
-            CliError::usage("memo edit ID TEXT|- (or set EDITOR to edit in an editor)")
-        })?;
+/// Edit a copy of the memo in $VISUAL or $EDITOR. The copy stays until the
+/// memo is written (`done_editing`), so an edit is never lost.
+fn in_editor(path: &str, text: &str) -> CliResult<(String, PathBuf)> {
+    let set = |k: &str| std::env::var(k).ok().filter(|e| !e.trim().is_empty());
+    let editor = set("VISUAL").or_else(|| set("EDITOR")).ok_or_else(|| {
+        CliError::usage("memo edit ID TEXT|- (or set EDITOR to edit in an editor)")
+    })?;
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.subsec_nanos());
     let tmp: PathBuf = std::env::temp_dir().join(format!(
-        "glasslet-memo-{}-{}.md",
+        "glasslet-memo-{}-{}-{nanos:08x}.md",
         std::process::id(),
         id_of(path)
     ));
-    std::fs::write(&tmp, text).map_err(|e| io_err(&tmp.display().to_string(), e))?;
+    // A new file only this user reads: never one someone else left there.
+    let mut o = std::fs::OpenOptions::new();
+    o.write(true).create_new(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut o, 0o600);
+    o.open(&tmp)
+        .and_then(|mut f| std::io::Write::write_all(&mut f, text.as_bytes()))
+        .map_err(|e| io_err(&tmp.display().to_string(), e))?;
     // The editor may carry arguments ("code -w").
     let mut parts = editor.split_whitespace();
     let prog = parts.next().unwrap_or_default();
@@ -414,13 +423,21 @@ fn in_editor(path: &str, text: &str) -> CliResult<String> {
         .arg(&tmp)
         .status();
     let back = std::fs::read_to_string(&tmp);
-    let _ = std::fs::remove_file(&tmp);
     match status {
-        Ok(s) if s.success() => back.map_err(|e| io_err("the edited copy", e)),
-        Ok(s) => Err(CliError::err(format!(
-            "{prog} ended with {s}; nothing saved"
-        ))),
-        Err(e) => Err(io_err(prog, e)),
+        Ok(s) if s.success() => match back {
+            Ok(b) => Ok((b, tmp)),
+            Err(e) => Err(io_err(&tmp.display().to_string(), e)),
+        },
+        Ok(s) => {
+            let _ = std::fs::remove_file(&tmp);
+            Err(CliError::err(format!(
+                "{prog} ended with {s}; nothing saved"
+            )))
+        }
+        Err(e) => {
+            let _ = std::fs::remove_file(&tmp);
+            Err(io_err(prog, e))
+        }
     }
 }
 
@@ -452,6 +469,7 @@ fn edit(ctx: &mut Ctx, args: &[String]) -> CliResult<()> {
         _ => None,
     };
     no_more(&a)?;
+    let mut edited: Option<PathBuf> = None;
     let new = match given {
         Some(t) if append => {
             let mut s = old.0.clone();
@@ -466,9 +484,20 @@ fn edit(ctx: &mut Ctx, args: &[String]) -> CliResult<()> {
         }
         Some(t) => t,
         None if append => return Err(CliError::usage("memo edit ID TEXT|- --append")),
-        None => in_editor(&path, &old.0)?,
+        None => {
+            let (t, copy) = in_editor(&path, &old.0)?;
+            edited = Some(copy);
+            t
+        }
+    };
+    // The editor's copy goes once the memo has the text; else it stays.
+    let done = |copy: &Option<PathBuf>| {
+        if let Some(c) = copy {
+            let _ = std::fs::remove_file(c);
+        }
     };
     if new == old.0 {
+        done(&edited);
         print_out(
             ctx.opts,
             &json!({"v": 1, "memo": memo_json(&mut ctx.store, &path, false), "changed": false}),
@@ -476,15 +505,22 @@ fn edit(ctx: &mut Ctx, args: &[String]) -> CliResult<()> {
         );
         return Ok(());
     }
+    let kept = |copy: &Option<PathBuf>| {
+        copy.as_ref()
+            .map(|c| format!("; the edit is kept in {}", c.display()))
+            .unwrap_or_default()
+    };
     let written = ctx
         .store
         .write_checked(&path, &new)
-        .map_err(|e| io_err(&path, e))?;
+        .map_err(|e| CliError::err(format!("{path}: {e}{}", kept(&edited))))?;
     if !written {
         return Err(CliError::err(format!(
-            "{path} changed on disk meanwhile; nothing written (try again)"
+            "{path} changed on disk meanwhile; nothing written (try again){}",
+            kept(&edited)
         )));
     }
+    done(&edited);
     print_out(
         ctx.opts,
         &json!({"v": 1, "memo": memo_json(&mut ctx.store, &path, false), "changed": true}),

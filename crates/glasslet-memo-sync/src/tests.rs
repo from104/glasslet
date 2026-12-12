@@ -474,3 +474,40 @@ fn a_deleted_board_goes_on_every_pc() {
     );
     assert_eq!(a.memos(), b.memos());
 }
+
+#[test]
+fn set_aside_moves_leftovers_and_skips_an_empty_folder() {
+    let base = tmp("aside");
+    let dir = base.join("memo");
+    let keep = base.join("elsewhere");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::create_dir_all(&keep).unwrap();
+    assert_eq!(crate::service::set_aside(&dir, &keep).unwrap(), None);
+    assert!(dir.is_dir());
+    std::fs::write(dir.join("옛 메모.md"), "옛").unwrap();
+    let to = crate::service::set_aside(&dir, &keep).unwrap().unwrap();
+    assert!(!dir.exists());
+    assert!(
+        to.file_name()
+            .unwrap()
+            .to_string_lossy()
+            .starts_with("memo.old-")
+    );
+    assert_eq!(
+        std::fs::read_to_string(to.join("옛 메모.md")).unwrap(),
+        "옛"
+    );
+    // A missing folder holds nothing.
+    assert_eq!(crate::service::set_aside(&dir, &keep).unwrap(), None);
+    // The folder in use, or one around it, never goes aside.
+    std::fs::write(keep.join("지금.md"), "지금").unwrap();
+    assert!(crate::service::set_aside(&keep, &keep).is_err());
+    assert!(crate::service::set_aside(&base, &keep).is_err());
+    #[cfg(unix)]
+    {
+        let alias = base.join("alias");
+        std::os::unix::fs::symlink(&keep, &alias).unwrap();
+        assert!(crate::service::set_aside(&alias, &keep).is_err());
+    }
+    assert!(keep.join("지금.md").is_file());
+}

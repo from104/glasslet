@@ -2039,15 +2039,19 @@ fn memo_menu(app: &Shared, id: i32, what: &str) {
         // The phone's share sheet: its title and md text (MEMO-SHARE-PLAN).
         "share" => {
             save_win(app, i);
-            share_path(app, &path);
+            share_path(app, &path, false);
+        }
+        "share-file" => {
+            save_win(app, i);
+            share_path(app, &path, true);
         }
         _ => {}
     }
 }
 
-/// The phone's share sheet with a memo: its title and md text
-/// (MEMO-SHARE-PLAN).
-fn share_path(app: &Shared, path: &str) {
+/// The phone's share sheet with a memo: its title and md text, or (`file`)
+/// a .md file named after its title (MEMO-SHARE-PLAN).
+fn share_path(app: &Shared, path: &str, file: bool) {
     let text = app
         .borrow()
         .store
@@ -2060,7 +2064,13 @@ fn share_path(app: &Shared, path: &str) {
     } else {
         name
     };
-    if !crate::platform::share(&name, &text) {
+    let shared = if file {
+        let stem = glasslet_memo_core::names::stem_from_title(&name, t("Untitled"));
+        crate::platform::share_file(&name, &format!("{stem}.md"), &text)
+    } else {
+        crate::platform::share(&name, &text)
+    };
+    if !shared {
         // Toasts show in the list.
         if !app.borrow().list.window().is_visible() {
             show_list(app, false);
@@ -2826,6 +2836,7 @@ fn item_menu(app: &Shared, path: &str, x: f32, y: f32) {
         items.dedup_by(|a, b| a.separator && b.separator);
         // The phone's share sheet, after Open.
         items.insert(1, e("share", "Share"));
+        items.insert(2, e("share-file", "Share as a file"));
     }
     a.list
         .set_popup_items(ModelRc::new(VecModel::from(with_keys(items))));
@@ -2979,7 +2990,8 @@ fn list_popup(app: &Shared, id: &str) {
             open_board(app, &folder, Some(&target));
         }
         "delete" => delete_path(app, &target),
-        "share" => share_path(app, &target),
+        "share" => share_path(app, &target, false),
+        "share-file" => share_path(app, &target, true),
         _ => {
             if let Some(folder) = id.strip_prefix("move:") {
                 let open = app
@@ -3273,7 +3285,7 @@ fn help_text() -> String {
             t("Google Drive: Settings → Google Drive sync. Memos go to a hidden app folder in your Drive; every PC signed in to the same account gets them."),
             t("Once, in Google Cloud Console (the same project as Glasslet Day): turn on the Google Drive API, add the drive.appdata scope to the consent screen, make a Desktop OAuth client and download its JSON to Downloads. Put the consent screen in production, or Google ends the sign-in after 7 days."),
             t("Nothing is lost: a memo edited on two PCs keeps both (a conflict copy), a memo deleted on one PC goes to the trash on the others, and an edit wins over a delete."),
-            t("A synced folder instead: Settings → Move to a synced folder… (Dropbox, OneDrive, Syncthing). That program does the syncing; its conflict copies show apart."),
+            t("A synced folder instead: Settings → Change the data folder… (Dropbox, OneDrive, Syncthing). That program does the syncing; its conflict copies show apart."),
             t("Command line: glasslet-cli memo sync, memo sync status."),
         ]
         .join("\n")
@@ -3381,7 +3393,7 @@ fn refresh_settings(app: &Shared) {
         row("open-folder", "Open the data folder", 6, false, "", &[], 0),
         row(
             "move-folder",
-            "Move to a synced folder…",
+            "Change the data folder…",
             6,
             false,
             "",
@@ -3389,6 +3401,18 @@ fn refresh_settings(app: &Shared) {
             0,
         ),
     ];
+    // A chosen folder: the way back to the usual one.
+    if !p.data_dir.is_empty() && std::env::var_os("GLASSLET_MEMO_DIR").is_none() {
+        rows.push(row(
+            "reset-folder",
+            "Back to the default folder…",
+            6,
+            false,
+            "",
+            &[],
+            0,
+        ));
+    }
     // Google Drive sync: the Suite's shared block (SUITE-SYNC-DESIGN §8),
     // then the memos part (a phone keeps memos on the phone, 기현님 2026-12-04).
     let (lang, now) = (
@@ -3419,8 +3443,8 @@ fn refresh_settings(app: &Shared) {
         ));
     }
     rows.extend(ss.tail(lang).into_iter().map(sync_row));
-    // A folder picker only where one can be asked for (else the CLI).
-    if !cfg!(target_os = "linux") {
+    // A folder dialog only where the system has one (else the CLI).
+    if !cfg!(any(target_os = "linux", windows)) {
         rows.retain(|r| r.id != "move-folder");
     }
     // A phone: no login start, the folder is the app's own, and the first
@@ -3429,7 +3453,7 @@ fn refresh_settings(app: &Shared) {
         rows.retain(|r| {
             !matches!(
                 r.id.as_str(),
-                "autostart" | "folder" | "open-folder" | "move-folder"
+                "autostart" | "folder" | "open-folder" | "move-folder" | "reset-folder"
             )
         });
     }
@@ -3535,12 +3559,17 @@ fn setting(app: &Shared, id: &str) {
                 a.boards.iter().for_each(|b| b.ui.set_motion(m));
             }
             ("open-folder", _) => crate::platform::open_url(&a.store.root.display().to_string()),
-            ("sync-account" | "sync-settings" | "sync-memos" | "sync-now" | "move-folder", _) => {
+            (
+                "sync-account" | "sync-settings" | "sync-memos" | "sync-now" | "move-folder"
+                | "folder" | "reset-folder",
+                _,
+            ) => {
                 drop(a);
                 match key {
                     "sync-account" | "sync-settings" => sync::press(app, key),
                     "sync-memos" => sync::toggle(app),
                     "sync-now" => sync::start(app, true, false),
+                    "reset-folder" => sync::reset_folder(app),
                     _ => sync::pick_folder_start(app),
                 }
                 return;

@@ -74,6 +74,58 @@ public final class Helper {
     }
 
     /**
+     * The system share sheet with `text` as a .md file (`file`, a safe name
+     * the app made): written to cache/share/ and handed out read-only by
+     * ShareFiles to the app the user picks. False when it could not be
+     * written.
+     */
+    public static boolean shareFile(Activity a, String name, String file, String text) {
+        if (file.contains("/") || file.startsWith(".")) return false;
+        java.io.File root = new java.io.File(a.getCacheDir(), "share");
+        // Shares older than a day go: the app that took one has read it.
+        long dayAgo = System.currentTimeMillis() - 24L * 3600 * 1000;
+        java.io.File[] old = root.listFiles();
+        if (old != null) for (java.io.File o : old) {
+            if (o.lastModified() >= dayAgo) continue;
+            java.io.File[] in = o.listFiles();
+            if (in != null) for (java.io.File g : in) g.delete();
+            o.delete();
+        }
+        // A random folder per share: a uri given before never reads this one.
+        byte[] r = new byte[16];
+        new java.security.SecureRandom().nextBytes(r);
+        StringBuilder key = new StringBuilder();
+        for (byte b : r) key.append(String.format("%02x", b));
+        java.io.File dir = new java.io.File(root, key.toString());
+        if (!dir.mkdirs()) return false;
+        java.io.File f = new java.io.File(dir, file);
+        try (java.io.FileOutputStream out = new java.io.FileOutputStream(f)) {
+            out.write(text.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        } catch (Exception e) {
+            return false;
+        }
+        android.net.Uri uri = new android.net.Uri.Builder()
+                .scheme("content")
+                .authority(a.getPackageName() + ".share")
+                .appendPath(key.toString())
+                .appendPath(file)
+                .build();
+        onUi(a, () -> {
+            Intent send = new Intent(Intent.ACTION_SEND);
+            send.setType("text/markdown");
+            send.putExtra(Intent.EXTRA_STREAM, uri);
+            send.putExtra(Intent.EXTRA_SUBJECT, name);
+            send.putExtra(Intent.EXTRA_TITLE, name);
+            send.setClipData(android.content.ClipData.newRawUri(name, uri));
+            send.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            Intent chooser = Intent.createChooser(send, name);
+            chooser.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            a.startActivity(chooser);
+        });
+        return true;
+    }
+
+    /**
      * Dark status and navigation bar icons on a light app, light ones on a
      * dark app (WindowInsetsController, API 30+): the bars follow the app's
      * own light or dark, not the system's.

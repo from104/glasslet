@@ -9,6 +9,7 @@ What every [Glasslet Suite](../../README-en.md) app shares in Rust. No Slint mar
 | `src/drag.rs` | moving a frameless window by a drag on its glass |
 | `src/paths.rs` | the config root (`GLASSLET_CONFIG_DIR`) and app folders (`calc/`, `memo/` …), copying 0.2 files, atomic saves |
 | `src/time.rs` | local time without a time crate |
+| `src/pick.rs` | the system's folder dialog: the XDG portal (kdialog or zenity when none answers), the Windows shell dialog |
 | `src/instance.rs` | one running copy per app, and an inbox other processes write to |
 | `src/reminders.rs` | the reminders folder Memo writes and Clock rings |
 | `src/desktop.rs` | system notifications with buttons, and whether a tray host is there (Linux, D-Bus) |

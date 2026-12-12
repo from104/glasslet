@@ -59,13 +59,13 @@ Each item is checked against QCalc's behaviour and tests, which are the oracle.
 
 ## Sharing, after the first step (docs/MEMO-SHARE-PLAN.md)
 - [ ] GNOME on Wayland: send the selected text to Memo (no app may read another's selection there; a key that brings Memo up and reads the clipboard, the user having copied)
-- [ ] Android: several files at once (`SEND_MULTIPLE`)
+- [x] Android: several files at once (`SEND_MULTIPLE`, the first 10, 2026-12-13)
 - [ ] Windows "Send to": a per-user shortcut, which the per-machine MSI cannot place for the right user (ICE91; an elevated or SYSTEM install puts it in that account)
 - [ ] Dolphin service menu ("Make a memo")
 - [x] Todo takes shares the same way ("할 일로", 2026-12-13): the Android share sheet and text-selection menu, `glasslet-todo --add`
 - [ ] Windows: send a memo through the system share sheet (`IDataTransferManagerInterop`)
 - [ ] Linux: send a memo by mail (portal OpenURI, `mailto:`)
-- [ ] Android: send a memo as an .md file (FileProvider)
+- [x] Android: send a memo as an .md file (the app's own `ShareFiles` provider, no AndroidX, 2026-12-13)
 - [ ] Pictures and PDFs (needs an attachment store in Memo and in Drive sync first)
 - [ ] Windows Share target (needs an MSIX package)
 - [ ] Text in other encodings (EUC-KR): today refused, not guessed
@@ -161,7 +161,7 @@ Left:
 - Window places are saved and restored through X11 (XWayland, as Calc); headless sway ignores client moves, so restore and "new memo to the right" are unverified on a real desktop (GNOME, KDE, Windows).
 - Dimmed md signs in the source view, Alt+↑/↓ line moves (need an own text widget). The margin that selects lines is done (0.3.0).
 - ~~Dragging a memo off the board onto the desktop~~: done in 0.3.0 (boards are small desktops; drag onto or off the board's anchor).
-- Changing the data folder from the settings page (settings.json `dataDir` for now); packages. The light look and the Memo icon are done (0.3.0).
+- [x] Changing the data folder from the settings page (2026-12-13): "Change the data folder…" picks with the system's folder dialog (the XDG portal on Linux, else kdialog or zenity; the shell dialog on Windows), copies, checks and restarts; "Back to the default folder…". Packages remain. The light look and the Memo icon are done (0.3.0).
 - Phase 2 per the design: lock, tag and filter syntax, board switcher thumbnails, card stacks.
 
 MEMO-REVIEW.md (Antigravity, 2026-11-29): fixed the data-loss findings (outside rename/delete, failed saves, board.json from elsewhere, rename on leave not per keystroke), paths kept inside the data folder, Windows names, the shared atomic write, md (anchors, number tags, fences, HTML, strikes), views (Ctrl+click links in auto, the render setting, the card's view), board (wheel saves once at rest, search width, resize, other-boards chip), keys (CapsLock, F1, Ctrl+T), the collapsed title, an OS lock instead of a lock file touched every 2 s, Korean typos by letters, autostart (Flatpak host path, AppImage, no console on Windows, nothing shown at login when no memo is out). Second pass (2026-11-29): the folder walk runs on a thread (a walk begun before the app's own change is dropped); windows keep their monitor by name and a logical place there, and a place off every screen is pulled into the nearest one (checked on X11); Windows live resize for every window; a tray icon (list, new memo, show/hide all, quit; GNOME needs the AppIndicator extension); Snap autostart via $SNAP_USER_DATA (snapcraft.yaml must name `autostart: glasslet-memo.desktop`). Still open:

@@ -976,6 +976,13 @@ export component MemoBody inherits Rectangle {
                         accent: root.tint.accent;
                         clicked => { root.menu-chose("share"); }
                     }
+                    if root.mobile: MenuLine {
+                        enabled: root.menu-open;
+                        icon: Icons.article;
+                        label: @tr("Share as a file");
+                        accent: root.tint.accent;
+                        clicked => { root.menu-chose("share-file"); }
+                    }
                     // Reminders ring through Glasslet Clock, which a phone does not have yet.
                     if !root.mobile: MenuLine {
                         lit: root.menu-hi == 2;

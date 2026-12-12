@@ -3356,10 +3356,17 @@ fn add_command(args: &[String]) -> Option<String> {
         Some("-") => {
             use std::io::Read;
             let mut b = Vec::new();
-            let _ = std::io::stdin()
+            match std::io::stdin()
                 .take(MAX_BYTES as u64 + 1)
-                .read_to_end(&mut b);
-            text_of(&b)
+                .read_to_end(&mut b)
+            {
+                Ok(_) => text_of(&b),
+                // Half a text is not taken.
+                Err(e) => {
+                    eprintln!("glasslet-todo: standard input: {e}");
+                    Err(Refused::NotText)
+                }
+            }
         }
         Some(t) if !t.starts_with("--") => Ok(t.to_string()),
         _ => Ok(String::new()),

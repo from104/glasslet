@@ -90,6 +90,7 @@ crates/
     src/window.rs           KDE 블러, X11 화면 유지, 크기 제한, 위치, Windows 실시간 크기 조절
     src/drag.rs             테두리 없는 창을 유리를 끌어 옮기기
     src/paths.rs            설정 루트와 앱 폴더(calc/, memo/), 0.2 파일 복사, 원자적 저장
+    src/pick.rs             시스템 폴더 선택 창(XDG 포털, kdialog·zenity, Windows 셸)
     src/time.rs             시간 crate 없는 로컬 시간
     src/instance.rs         앱마다 하나만 실행, 다른 프로세스가 쓰는 수신함
     src/reminders.rs        Memo가 쓰고 Clock이 울리는 알림 폴더

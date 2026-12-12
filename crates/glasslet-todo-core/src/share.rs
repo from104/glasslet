@@ -25,23 +25,29 @@ pub fn task_of(title: Option<&str>, text: &str) -> Result<(String, String), Refu
         .replace("\r\n", "\n")
         .replace('\r', "\n");
     let body = text.trim_matches('\n').trim_end();
-    let hint = title
-        .and_then(|t| t.lines().map(str::trim).find(|l| !l.is_empty()))
-        .map(|t| cut(t).0);
-    if let Some(t) = hint {
-        // A link shared under its page's title: title, then the link.
-        let note = if body.trim() == t { "" } else { body };
-        return Ok((t, note.to_string()));
+    let hint = title.and_then(|t| t.lines().map(str::trim).find(|l| !l.is_empty()));
+    if let Some(whole) = hint {
+        // A link shared under its page's title: title, then the link. A
+        // title cut short keeps its whole self at the top of the note.
+        let (t, cut_short) = cut(whole);
+        let body = if body.trim() == whole { "" } else { body };
+        let note = match (cut_short, body.is_empty()) {
+            (false, _) => body.to_string(),
+            (true, true) => whole.to_string(),
+            (true, false) => format!("{whole}\n{body}"),
+        };
+        return Ok((t, note));
     }
     let mut lines = body.lines();
     let Some(first) = lines.by_ref().map(str::trim).find(|l| !l.is_empty()) else {
         return Err(Refused::Empty);
     };
-    let first = glasslet_memo_core::names::title_of(first);
-    let first = if first.is_empty() {
-        body.trim().to_string()
+    // A line that is only marks ("---", "# ") stays as it is.
+    let named = glasslet_memo_core::names::title_of(first);
+    let first = if named.is_empty() {
+        first.to_string()
     } else {
-        first
+        named
     };
     let (t, cut_short) = cut(&first);
     let note = if cut_short {
@@ -122,5 +128,15 @@ mod tests {
         assert_eq!(task_of(None, "a\0b"), Err(Refused::NotText));
         let big = "a".repeat(MAX_BYTES + 1);
         assert_eq!(task_of(None, &big), Err(Refused::TooBig));
+    }
+
+    #[test]
+    fn marks_only_line_and_long_subject() {
+        let (t, n) = task_of(None, "---\nbuy milk\n").unwrap();
+        assert_eq!((t.as_str(), n.as_str()), ("---", "buy milk"));
+        let long = "word ".repeat(40);
+        let (t, n) = task_of(Some(&long), "https://x.example").unwrap();
+        assert!(t.ends_with('…') && t.chars().count() <= MAX_TITLE);
+        assert_eq!(n, format!("{}\nhttps://x.example", long.trim()));
     }
 }

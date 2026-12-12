@@ -25,11 +25,24 @@
                 <data android:mimeType="text/markdown" />
                 <data android:mimeType="text/x-markdown" />
             </intent-filter>
+            <!-- Several files at once: a memo each (the first 10). -->
+            <intent-filter>
+                <action android:name="android.intent.action.SEND_MULTIPLE" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+                <data android:mimeType="text/markdown" />
+                <data android:mimeType="text/x-markdown" />
+            </intent-filter>
             <intent-filter>
                 <action android:name="android.intent.action.PROCESS_TEXT" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <data android:mimeType="text/plain" />
             </intent-filter>
         </activity>
+        <!-- A memo sent as a .md file (Helper.shareFile): read-only, only to
+             the app the user picked. -->
+        <provider android:name="io.github.from104.glasslet.ShareFiles"
+            android:authorities="${applicationId}.share"
+            android:exported="false" android:grantUriPermissions="true" />
     </application>
 </manifest>

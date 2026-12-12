@@ -47,7 +47,7 @@ pub struct Sync {
     /// sync.json's time last acted on (a new sign-in anywhere moves it).
     seen_cfg: Option<std::time::SystemTime>,
     /// A folder picker is open.
-    folder_rx: Option<Receiver<Option<PathBuf>>>,
+    folder_rx: Option<Receiver<Result<Option<PathBuf>, glasslet_shell::pick::NoPicker>>>,
     /// Waits for a folder move's copy.
     move_timer: Option<slint::Timer>,
 }
@@ -501,34 +501,8 @@ pub fn finish_before_quit(app: &Shared) {
     app.borrow_mut().settings_sync.finish_before_quit();
 }
 
-/// Ask for a folder (Linux: kdialog or zenity when there), else None.
-pub fn pick_folder(title: &str) -> Option<PathBuf> {
-    if !cfg!(target_os = "linux") {
-        return None;
-    }
-    for (cmd, args) in [
-        (
-            "kdialog",
-            vec!["--getexistingdirectory", "~", "--title", title],
-        ),
-        (
-            "zenity",
-            vec!["--file-selection", "--directory", "--title", title],
-        ),
-    ] {
-        if let Ok(out) = std::process::Command::new(cmd).args(&args).output() {
-            if out.status.success() {
-                let s = String::from_utf8_lossy(&out.stdout).trim().to_string();
-                return (!s.is_empty()).then(|| PathBuf::from(s));
-            }
-            return None; // cancelled
-        }
-    }
-    None
-}
-
-/// "Move to a synced folder…": ask for the folder on a thread (the
-/// dialog is another program), then confirm.
+/// "Change the data folder…": ask for the folder with the system's dialog
+/// on a thread (it is another program), then confirm.
 pub fn pick_folder_start(app: &Shared) {
     if app.borrow().sync.folder_rx.is_some() {
         return;
@@ -541,7 +515,7 @@ pub fn pick_folder_start(app: &Shared) {
     let (tx, rx) = channel();
     let title = t("Folder for the memos (in Dropbox, OneDrive, Syncthing…)").to_string();
     std::thread::spawn(move || {
-        let _ = tx.send(pick_folder(&title));
+        let _ = tx.send(glasslet_shell::pick::folder(&title));
     });
     app.borrow_mut().sync.folder_rx = Some(rx);
 }
@@ -557,34 +531,62 @@ pub fn folder_tick(app: &Shared) {
             }
             Some(Err(TryRecvError::Disconnected)) => {
                 a.sync.folder_rx = None;
-                Some(None)
+                Some(Ok(None))
             }
             _ => None,
         }
     };
     let Some(picked) = got else { return };
     let mut a = app.borrow_mut();
-    let Some(to) = picked else {
-        if !cfg!(target_os = "linux") || (which("kdialog") || which("zenity")) {
-            return; // cancelled
+    let to = match picked {
+        Ok(Some(to)) => to,
+        Ok(None) => return, // cancelled
+        Err(glasslet_shell::pick::NoPicker) => {
+            a.toast(
+                t("No folder picker here: use glasslet-cli memo sync folder PATH."),
+                1,
+                "",
+            );
+            return;
         }
-        a.toast(
-            t("No folder picker here: use glasslet-cli memo sync folder PATH."),
-            1,
-            "",
-        );
-        return;
     };
+    if to == a.store.root {
+        return;
+    }
+    drop(a);
+    ask_move(app, &to);
+}
+
+/// "Back to the default folder": the same copy and check, to where Memo
+/// keeps memos when no folder is chosen.
+pub fn reset_folder(app: &Shared) {
+    let to = glasslet_memo_core::default_root();
+    if to == app.borrow().store.root {
+        return;
+    }
+    let left = std::fs::read_dir(&to).is_ok_and(|mut r| r.next().is_some());
+    if !left {
+        ask_move(app, &to);
+        return;
+    }
+    // Memos from before the first move are still there: they go aside
+    // (service::set_aside), so deleted ones do not come back.
+    let mut a = app.borrow_mut();
+    a.confirm_arg = format!("aside:{}", to.to_string_lossy());
+    a.list
+        .set_confirm_title(t("Back to the default folder?").into());
+    a.list.set_confirm_text(tf("Memos are copied to {} and checked. What is still there from before is first renamed to a folder ending in .old next to it. The current folder stays as it is; Memo then starts again from there.", &[&to.display().to_string()]).into());
+    a.list.set_confirm_yes(true);
+    a.list.set_confirm_id("move-folder".into());
+}
+
+fn ask_move(app: &Shared, to: &std::path::Path) {
+    let mut a = app.borrow_mut();
     a.confirm_arg = to.to_string_lossy().into_owned();
     a.list.set_confirm_title(t("Move the memos?").into());
     a.list.set_confirm_text(tf("Memos are copied to {} and checked; the old folder stays as it is. Memo then starts again from there.", &[&to.display().to_string()]).into());
     a.list.set_confirm_yes(true);
     a.list.set_confirm_id("move-folder".into());
-}
-
-fn which(cmd: &str) -> bool {
-    std::env::var_os("PATH")
-        .is_some_and(|p| std::env::split_paths(&p).any(|d| d.join(cmd).is_file()))
 }
 
 /// The confirmed move: copy and check, point the settings there, restart.
@@ -594,16 +596,22 @@ pub fn move_folder(app: &Shared, to: &str) {
         (a.sync.paths.clone(), a.store.root.clone())
     };
     let Some(paths) = paths else { return };
+    let (aside, to) = match to.strip_prefix("aside:") {
+        Some(t) => (true, t),
+        None => (false, to),
+    };
     crate::save_all(app);
     // Copying a big folder takes a while: on a thread, then back here.
     let (tx, rx) = channel();
     let to_owned = to.to_string();
     std::thread::spawn(move || {
-        let _ = tx.send(service::move_folder(
-            &paths,
-            &from,
-            std::path::Path::new(&to_owned),
-        ));
+        let to = std::path::Path::new(&to_owned);
+        let r = if aside {
+            service::set_aside(to, &from).and_then(|_| service::move_folder(&paths, &from, to))
+        } else {
+            service::move_folder(&paths, &from, to)
+        };
+        let _ = tx.send(r);
     });
     app.borrow_mut().toast(t("Copying the memos…"), 0, "");
     let weak = std::rc::Rc::downgrade(app);
@@ -632,7 +640,13 @@ fn moved(app: &Shared, to: &str, r: Result<service::Moved, String>) {
         Ok(m) => {
             {
                 let mut a = app.borrow_mut();
-                a.prefs.data_dir = to.to_string();
+                // The default folder is no choice (as service::set_data_dir).
+                a.prefs.data_dir = if std::path::Path::new(to) == glasslet_memo_core::default_root()
+                {
+                    String::new()
+                } else {
+                    to.to_string()
+                };
                 a.save_prefs();
             }
             if !m.renamed.is_empty() {

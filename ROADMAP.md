@@ -59,13 +59,13 @@ Glasslet은 QCalc(Quasar/Tauri, `github.com/from104/qcalc`)를 이어받는다.
 
 ## 공유, 첫 단계 이후 (docs/MEMO-SHARE-PLAN.md)
 - [ ] Wayland의 GNOME: 선택한 텍스트를 Memo로 보내기(그곳에서는 다른 앱의 선택을 읽을 수 없음. Memo를 띄우고 클립보드를 읽는 키로 대체, 사용자가 먼저 복사)
-- [ ] Android: 여러 파일 한꺼번에(`SEND_MULTIPLE`)
+- [x] Android: 여러 파일 한꺼번에(`SEND_MULTIPLE`, 처음 10개, 2026-12-13)
 - [ ] Windows "보내기": 사용자별 바로가기. 컴퓨터 단위 MSI는 올바른 사용자에게 둘 수 없음(ICE91, 관리자 권한 또는 SYSTEM 설치는 그 계정에 둠)
 - [ ] Dolphin 서비스 메뉴("메모 만들기")
 - [x] Todo도 같은 방식으로 공유 받기("할 일로", 2026-12-13): Android 공유 시트·텍스트 선택 메뉴, `glasslet-todo --add`
 - [ ] Windows: 시스템 공유 시트로 메모 보내기(`IDataTransferManagerInterop`)
 - [ ] Linux: 메일로 메모 보내기(포털 OpenURI, `mailto:`)
-- [ ] Android: 메모를 .md 파일로 보내기(FileProvider)
+- [x] Android: 메모를 .md 파일로 보내기(AndroidX 없는 자체 `ShareFiles` 제공자, 2026-12-13)
 - [ ] 그림과 PDF(먼저 Memo와 Drive 동기화에 첨부 저장소 필요)
 - [ ] Windows 공유 대상(MSIX 패키지 필요)
 - [ ] 다른 인코딩(EUC-KR)의 텍스트: 현재 거부, 추측하지 않음
@@ -161,7 +161,7 @@ Glasslet은 QCalc(Quasar/Tauri, `github.com/from104/qcalc`)를 이어받는다.
 - 창 위치는 X11(XWayland, Calc와 같음)로 저장·복원. 헤드리스 sway는 클라이언트 이동을 무시해 복원과 "새 메모를 오른쪽에"는 실제 데스크톱(GNOME, KDE, Windows)에서 미확인
 - 흐린 md 기호(원문 보기), Alt+↑/↓ 줄 이동(자체 텍스트 위젯 필요). 줄을 선택하는 여백은 완료(0.3.0)
 - ~~메모를 보드에서 바탕화면으로 끌기~~: 0.3.0에서 완료(보드는 작은 바탕화면, 보드 앵커로 또는 앵커에서 끌기)
-- 설정 페이지에서 데이터 폴더 변경(지금은 settings.json `dataDir`), 패키지. 밝은 모양과 Memo 아이콘은 완료(0.3.0)
+- [x] 설정 페이지에서 데이터 폴더 변경(2026-12-13): "데이터 폴더 바꾸기…"는 시스템 폴더 선택 창(Linux XDG 포털, 없으면 kdialog·zenity, Windows 셸 대화상자)으로 고르고 복사·확인 뒤 다시 시작, "기본 폴더로 되돌리기…". 패키지는 남음. 밝은 모양과 Memo 아이콘은 완료(0.3.0)
 - 설계의 2단계: 잠금, 태그와 필터 문법, 보드 전환기 썸네일, 카드 더미
 
 MEMO-REVIEW.md(Antigravity, 2026-11-29): 데이터 손실 지적 수정(외부 이름 변경/삭제, 저장 실패, 다른 곳의 board.json, 입력마다가 아닌 떠날 때 이름 변경), 데이터 폴더 안으로 경로 제한, Windows 이름, 공용 원자적 쓰기, md(앵커, 숫자 태그, 펜스, HTML, 취소선), 보기(자동 모드의 Ctrl+클릭 링크, 렌더 설정, 카드의 보기), 보드(휠은 멈출 때 한 번 저장, 검색 너비, 크기 조절, 다른 보드 칩), 키(CapsLock, F1, Ctrl+T), 접힌 제목, 2초마다 건드리는 잠금 파일 대신 OS 잠금, 글자 기준 한글 오타, 자동 시작(Flatpak 호스트 경로, AppImage, Windows에서 콘솔 없음, 꺼낸 메모가 없으면 로그인 시 아무것도 표시 안 함). 2차(2026-11-29): 폴더 순회는 스레드에서 실행(앱 자체 변경 전에 시작한 순회는 버림), 창은 모니터를 이름으로 기억하고 그 안의 논리 위치를 사용, 모든 화면 밖의 위치는 가장 가까운 화면 안으로 이동(X11에서 확인), 모든 창의 Windows 실시간 크기 조절, 트레이 아이콘(목록, 새 메모, 모두 표시/숨기기, 종료. GNOME은 AppIndicator 확장 필요), `$SNAP_USER_DATA`를 통한 Snap 자동 시작(snapcraft.yaml에 `autostart: glasslet-memo.desktop` 명시 필요). 아직 남은 것:

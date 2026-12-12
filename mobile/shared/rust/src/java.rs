@@ -145,6 +145,30 @@ pub fn share_text(name: &str, text: &str) -> bool {
     .unwrap_or(false)
 }
 
+/// The system share sheet with `text` as the file `file` (a .md name).
+/// False when it could not be offered.
+pub fn share_file(name: &str, file: &str, text: &str) -> bool {
+    with_env(|env, act, class| {
+        let n = env.new_string(name)?;
+        let f = env.new_string(file)?;
+        let s = env.new_string(text)?;
+        let class = jni::objects::JClass::from(env.new_local_ref(class)?);
+        env.call_static_method(
+            class,
+            "shareFile",
+            "(Landroid/app/Activity;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)Z",
+            &[
+                JValue::Object(act),
+                JValue::Object(&n),
+                JValue::Object(&f),
+                JValue::Object(&s),
+            ],
+        )?
+        .z()
+    })
+    .unwrap_or(false)
+}
+
 /// QCalc: portrait on phones; tablets turn freely.
 pub fn portrait_on_phones() {
     with_env(|env, act, class| {

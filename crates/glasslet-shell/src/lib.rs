@@ -18,6 +18,7 @@ pub mod look;
 #[cfg(feature = "window")]
 pub mod native;
 pub mod paths;
+pub mod pick;
 pub mod reminders;
 pub mod secrets;
 pub mod shared;

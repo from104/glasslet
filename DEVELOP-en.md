@@ -90,6 +90,7 @@ crates/
     src/window.rs           KDE blur, X11 frame keeping, size limits, position, Windows live resize
     src/drag.rs             moving a frameless window by a drag on its glass
     src/paths.rs            config root and app folders (calc/, memo/), copying 0.2 files, atomic saves
+    src/pick.rs             the system folder dialog (XDG portal, kdialog or zenity, Windows shell)
     src/time.rs             local time without a time crate
     src/instance.rs         one running copy per app, and an inbox other processes write to
     src/reminders.rs        the reminders folder Memo writes and Clock rings

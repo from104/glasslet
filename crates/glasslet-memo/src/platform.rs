@@ -30,3 +30,14 @@ pub fn share(name: &str, text: &str) -> bool {
 pub fn share(_name: &str, _text: &str) -> bool {
     false
 }
+
+/// The system share sheet with a memo as a .md file (`file`); phones only.
+#[cfg(target_os = "android")]
+pub fn share_file(name: &str, file: &str, text: &str) -> bool {
+    glasslet_mobile_shell::java::share_file(name, file, text)
+}
+
+#[cfg(not(target_os = "android"))]
+pub fn share_file(_name: &str, _file: &str, _text: &str) -> bool {
+    false
+}

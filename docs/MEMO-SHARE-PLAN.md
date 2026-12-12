@@ -52,7 +52,7 @@
 
 ## 메모를 다른 앱으로 보내기 (내보내기 공유)
 지금 Memo에는 없다. Calc만 Android 공유 창으로 내보낸다(`java::share_text` → `Helper.shareText`, 20만 자까지).
-- **Android (1차에 함께):** 메모 메뉴(⋮)와 목록 길게 누르기 메뉴에 "공유". 이미 있는 `share_text`를 그대로 쓴다. 제목은 `EXTRA_SUBJECT`, 본문은 md 원문. .md 파일로 보내기(FileProvider)는 2차.
+- **Android (1차에 함께):** 메모 메뉴(⋮)와 목록 길게 누르기 메뉴에 "공유". 이미 있는 `share_text`를 그대로 쓴다. 제목은 `EXTRA_SUBJECT`, 본문은 md 원문. .md 파일로 보내기는 2026-12-13에 들어감("파일로 공유", AndroidX 없는 자체 `ShareFiles` 제공자).
 - **Windows (2차 후보):** 설치형 Win32 앱도 시스템 공유 창을 띄울 수 있다(`IDataTransferManagerInterop::ShowShareUIForWindow`). 손이 드는 만큼 2차.
 - **Linux:** 공유 창이 없다. 이미 있는 복사와 파일 내보내기를 쓰고, 2차에서 메일로 보내기(포털 OpenURI로 `mailto:`)를 볼 수 있다.
 
@@ -60,7 +60,7 @@
 | 단계 | 범위 |
 |---|---|
 | 1차 | Android 메모 "공유" + core 함수 + CLI `--new -`·`--import` + 단일 인스턴스 `new` + Android `SEND`·`PROCESS_TEXT` + Linux `.desktop` + Windows SupportedTypes(연결 프로그램) |
-| 2차 | GNOME에서 선택한 글 보내기, Android `SEND_MULTIPLE`, Dolphin 서비스 메뉴, Todo "할 일로" |
+| 2차 | GNOME에서 선택한 글 보내기, Android `SEND_MULTIPLE`(2026-12-13 완료), Dolphin 서비스 메뉴, Todo "할 일로"(2026-12-13 완료, `glasslet_todo_core::share`, `glasslet-todo --add`) |
 | 보류 | 그림·PDF 같은 첨부(메모 첨부 저장소 설계가 먼저), Windows Share 계약 |
 
 ## 시험

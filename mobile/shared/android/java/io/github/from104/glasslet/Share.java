@@ -54,13 +54,20 @@ public class Share extends Activity {
         }
         Intent i = getIntent();
         boolean selection = Intent.ACTION_PROCESS_TEXT.equals(i.getAction());
+        boolean many = Intent.ACTION_SEND_MULTIPLE.equals(i.getAction());
         // Off the UI thread: a shared file may come from a slow provider.
         new Thread(() -> {
             String say;
             boolean open = false;
             try {
-                JSONObject cmd = selection ? selected(i) : sent(i);
-                if (cmd == null) {
+                JSONObject cmd = selection ? selected(i) : many ? null : sent(i);
+                if (many) {
+                    // Each file its own memo; a refused one says why in the app.
+                    java.util.List<JSONObject> all = sentMany(i);
+                    for (JSONObject c : all) leave(c);
+                    say = all.isEmpty() ? say("nothing") : null;
+                    open = !all.isEmpty();
+                } else if (cmd == null) {
                     say = say("nothing");
                 } else if (cmd.has("why")) {
                     say = korean() ? korean(cmd.getString("why")) : cmd.getString("why");
@@ -111,6 +118,7 @@ public class Share extends Activity {
         switch (why) {
             case "Only text up to 1 MB can be taken.": return "1MB 이하의 글만 받을 수 있습니다.";
             case "Only text and Markdown files can be taken.": return "글과 마크다운 파일만 받을 수 있습니다.";
+            case "That file could not be read.": return "그 파일을 읽을 수 없었습니다.";
             default: return why;
         }
     }
@@ -146,6 +154,52 @@ public class Share extends Activity {
         return t == null ? null : newMemo(null, t.toString());
     }
 
+    /** glasslet_memo_core::share::MAX_FILES. */
+    private static final int MAX_FILES = 10;
+
+    /**
+     * ACTION_SEND_MULTIPLE: one command per file (Android copies the
+     * EXTRA_STREAM list into the clip and grants it), the first
+     * MAX_FILES, then a note that the rest were left.
+     */
+    private java.util.List<JSONObject> sentMany(Intent i) throws Exception {
+        java.util.List<JSONObject> out = new java.util.ArrayList<>();
+        // The files, from the clip (Android copies EXTRA_STREAM there),
+        // else from the extras themselves.
+        java.util.List<Object> items = new java.util.ArrayList<>();
+        android.content.ClipData clip = i.getClipData();
+        if (clip != null) {
+            for (int k = 0; k < clip.getItemCount(); k++) {
+                android.content.ClipData.Item item = clip.getItemAt(k);
+                if (item.getUri() != null) items.add(item.getUri());
+                else if (item.getText() != null) items.add(item.getText().toString());
+            }
+        }
+        if (items.isEmpty()) {
+            // Before Android 13 the system always copies the files to the clip.
+            if (android.os.Build.VERSION.SDK_INT >= 33) {
+                java.util.ArrayList<Uri> uris = i.getParcelableArrayListExtra(Intent.EXTRA_STREAM, Uri.class);
+                if (uris != null) items.addAll(uris);
+            }
+            java.util.ArrayList<CharSequence> texts = i.getCharSequenceArrayListExtra(Intent.EXTRA_TEXT);
+            if (texts != null) for (CharSequence t : texts) items.add(t.toString());
+        }
+        int n = items.size();
+        for (int k = 0; k < n && k < MAX_FILES; k++) {
+            Object it = items.get(k);
+            JSONObject c;
+            // One file that cannot be read does not stop the others.
+            try {
+                c = it instanceof Uri ? fromUri((Uri) it, null) : newMemo(null, (String) it);
+            } catch (java.io.IOException | SecurityException e) {
+                c = refused("That file could not be read.");
+            }
+            if (c != null) out.add(c);
+        }
+        if (n > MAX_FILES) out.add(refused("Only the first 10 files were taken."));
+        return out;
+    }
+
     private JSONObject sent(Intent i) throws Exception {
         CharSequence text = i.getCharSequenceExtra(Intent.EXTRA_TEXT);
         String subject = i.getStringExtra(Intent.EXTRA_SUBJECT);
@@ -153,6 +207,11 @@ public class Share extends Activity {
         // EXTRA_STREAM into the clip (and grants it) on start.
         Uri uri = i.getClipData() != null && i.getClipData().getItemCount() > 0 ? i.getClipData().getItemAt(0).getUri() : null;
         if (uri == null) return newMemo(subject, text == null ? "" : text.toString());
+        return fromUri(uri, subject);
+    }
+
+    /** A memo of a shared file's text, or why not. */
+    private JSONObject fromUri(Uri uri, String subject) throws Exception {
         // Only what another app offers: never a file: path into this app.
         if (!"content".equals(uri.getScheme())) return refused("Only text and Markdown files can be taken.");
         byte[] bytes;
@@ -178,7 +237,7 @@ public class Share extends Activity {
         }
         JSONObject o = newMemo(subject, body);
         String name = displayName(uri);
-        if (name != null) o.put("name", name);
+        if (o != null && name != null && !o.has("why")) o.put("name", name);
         return o;
     }
 

@@ -247,12 +247,60 @@ fn copy_tree(from: &Path, to: &Path, rel: &Path, m: &mut Moved) -> Result<(), St
 }
 
 /// Point Memo's settings.json at `dir` (other settings kept).
+/// Before moving memos back into `dir` (the default folder after another
+/// one was in use): what is still there from before goes aside, renamed to
+/// `<name>.old-<time>` next to it, so memos deleted or changed since do not
+/// come back or double. Returns where it went; `None` when `dir` held
+/// nothing. Refused when `dir` and `keep` (the folder in use) are the same
+/// folder or one holds the other, by any path to it.
+pub fn set_aside(dir: &Path, keep: &Path) -> Result<Option<std::path::PathBuf>, String> {
+    let busy = match std::fs::read_dir(dir) {
+        Ok(mut r) => r.next().is_some(),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => false,
+        Err(e) => return Err(format!("{}: {e}", dir.display())),
+    };
+    if !busy {
+        return Ok(None);
+    }
+    let real = |p: &Path| std::fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf());
+    let (d, k) = (real(dir), real(keep));
+    if d.starts_with(&k) || k.starts_with(&d) {
+        return Err(format!(
+            "{} is the folder in use, or holds it or is inside it",
+            dir.display()
+        ));
+    }
+    let stamp: String = glasslet_shell::time::datetime(glasslet_shell::time::now_ms())
+        .chars()
+        .filter(char::is_ascii_digit)
+        .take(14)
+        .collect();
+    let name = dir
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_else(|| "memo".into());
+    let mut to = dir.with_file_name(format!("{name}.old-{stamp}"));
+    let mut n = 2;
+    while to.exists() {
+        to = dir.with_file_name(format!("{name}.old-{stamp}-{n}"));
+        n += 1;
+    }
+    std::fs::rename(dir, &to).map_err(|e| format!("{}: {e}", dir.display()))?;
+    Ok(Some(to))
+}
+
 pub fn set_data_dir(p: &Paths, dir: &Path) -> Result<(), String> {
     let file = p.config.join("settings.json");
     let mut prefs = std::fs::read_to_string(&file)
         .map(|t| glasslet_memo_core::Prefs::parse(&t))
         .unwrap_or_default();
-    prefs.data_dir = dir.to_string_lossy().into_owned();
+    // The default folder is no choice: none is kept, so Memo follows the
+    // system's folder as before.
+    prefs.data_dir = if dir == glasslet_memo_core::default_root() {
+        String::new()
+    } else {
+        dir.to_string_lossy().into_owned()
+    };
     glasslet_shell::paths::write_atomic(&file, &prefs.to_json()).map_err(|e| e.to_string())
 }
 

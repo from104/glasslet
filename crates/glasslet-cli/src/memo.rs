@@ -13,7 +13,8 @@ const HELP: &str = "glasslet-cli memo sync [now] [--allow-deletes]   sync with G
 glasslet-cli memo sync status                      mode, account, last sync, errors
 glasslet-cli memo sync google [--client FILE]      sign in in the browser (client file once)
 glasslet-cli memo sync off                         stop Drive sync, forget the sign-in here
-glasslet-cli memo sync folder PATH                 move the data folder (copy, check, switch)
+glasslet-cli memo sync folder PATH|default         move the data folder (copy, check, switch;
+                                                   default: back to the usual one, old leftovers aside)
 glasslet-cli memo board list                       every board, with how many memos it holds
 glasslet-cli memo board new NAME [--in BOARD]      make a board (a folder)
 glasslet-cli memo board rename BOARD NAME          rename a board, keeping its memos
@@ -71,6 +72,9 @@ pub fn run(args: &[String], opts: &GlobalOpts) -> CliResult<()> {
             println!("{HELP}");
             Ok(())
         }
+        Some("sync") if data_dir.is_some() => Err(CliError::usage(
+            "--data-dir does not apply to memo sync (it syncs Memo's own folder)",
+        )),
         Some("sync") => sync(&args[1..], opts),
         Some("board") => board(&args[1..], opts, root()?),
         None | Some("-h") | Some("--help") | Some("help") => {
@@ -307,8 +311,22 @@ fn sync(args: &[String], opts: &GlobalOpts) -> CliResult<()> {
                 ));
             }
             let from = data_root(&p);
-            let to = std::path::absolute(PathBuf::from(&to))
-                .map_err(|e| CliError::err(e.to_string()))?;
+            // "default": back to the usual folder; what is left there from
+            // before goes aside first (as the app's "Back to the default folder…").
+            let back = to == "default";
+            let to = if back {
+                glasslet_memo_core::default_root()
+            } else {
+                std::path::absolute(PathBuf::from(&to)).map_err(|e| CliError::err(e.to_string()))?
+            };
+            let aside = if back && to != from {
+                service::set_aside(&to, &from).map_err(CliError::err)?
+            } else {
+                None
+            };
+            if let Some(a) = &aside {
+                eprintln!("what was left in {} is now {}", to.display(), a.display());
+            }
             let m = service::move_folder(&p, &from, &to).map_err(CliError::err)?;
             let mut plain = format!(
                 "data folder is now {} ({} copied, {} already there). The old folder {} is unchanged; restart Memo.",

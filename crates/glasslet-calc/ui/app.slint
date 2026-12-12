@@ -9,7 +9,7 @@
 import "fonts/glasslet-lcd-italic.ttf";
 import { Txt, KeyDef, DocLine, ConvButton, ModeTab, HistoryItem, GlassKey } from "parts.slint";
 import { Look,
-    Icons, UiTxt, Tip, Tint, Tints, PickItem,
+    Icons, UiTxt, Tip, Tint, Tints, PickItem, KeyFocus,
     SmallButton, Picker, MoveHandle, Toast, MenuEntry, WindowMenuItem,
     GlassPanel, Motion, Ease, TitleBar, WindowMenu, PopupMenu, GlassBar, TintList, ConfirmDialog, KeyTooltip, ToastStack,
  ResizeEdges} from "@glasslet-ui/shell.slint";
@@ -54,7 +54,7 @@ component ResultBox inherits Rectangle {
     border-radius: 14px;
     // A sheen of white on dark glass, a whiter pane on light glass; both
     // deepen at low opacity (Look.plate-alpha) so the digits stay readable.
-    property <float> deep: Look.plate-alpha / 0.55;
+    property <float> deep: Look.plate-alpha / 0.6;
     background: Look.light
         ? @linear-gradient(160deg, #ffffff.with-alpha(0.55 + deep * 0.3) 0%, #ffffff.with-alpha(0.3 + deep * 0.45) 100%)
         : @linear-gradient(160deg, #ffffff26.mix(#00000080, 1 - deep) 0%, #ffffff0f.mix(#00000080, 1 - deep) 100%);
@@ -198,29 +198,36 @@ component CalcFace inherits VerticalLayout {
                 VerticalLayout {
                     alignment: end;
                     spacing: 0px;
-                    Text {
+                    // The expression line; made only while it has words, as an
+                    // empty Text is an empty label to a screen reader.
+                    Rectangle {
                         height: 16px;
-                        text: face.memory-shown ? "" : line;
-                        color: Look.lift(accent, 0.4).with-alpha(0.8);
-                        font-size: 15px / lcd;
-                        horizontal-alignment: right;
-                        overflow: elide;
+                        if !face.memory-shown && line != "": Text {
+                            width: parent.width;
+                            height: parent.height;
+                            text: line;
+                            color: Look.lift(accent, 0.4).with-alpha(0.8);
+                            font-size: 15px / lcd;
+                            horizontal-alignment: right;
+                            overflow: elide;
+                        }
                     }
                     main-row := HorizontalLayout {
                         height: 34px;
                         alignment: end;
                         spacing: 4px;
                         accessible-role: text;
-                        accessible-label: Txt.result + display-prefix + display + " " + display-suffix;
+                        accessible-label: face.memory-shown ? Txt.memory + memory : Txt.result + display-prefix + display + " " + display-suffix;
                         // The digits' ink centered in the row (see sub-row.lift).
                         property <length> lift: root.lcd-lift * dnum.font-size - (root.mobile ? 3px : 0px);
-                        if display-prefix != "": Rectangle { width: dp-t.preferred-width; dp-t := Text { text: display-prefix; font-size: 30px / lcd; color: Look.lift(accent, 0.4); vertical-alignment: center; height: parent.height; y: root.lcd-base * dnum.font-size - 0.388 * 30px - main-row.lift; } }
+                        if display-prefix != "": Rectangle { width: dp-t.preferred-width; dp-t := Text { accessible-role: none; text: display-prefix; font-size: 30px / lcd; color: Look.lift(accent, 0.4); vertical-alignment: center; height: parent.height; y: root.lcd-base * dnum.font-size - 0.388 * 30px - main-row.lift; } }
                         // A unit, symbol or base mark sits on the digits' baseline: centered,
                         // the LCD baseline is lcd-base below the middle and Noto Sans's
                         // 0.388em (font metrics), so the affix moves down by the difference.
                         Rectangle {
                             width: dnum.preferred-width;
                             dnum := Text {
+                                accessible-role: none;
                                 height: parent.height;
                                 y: -main-row.lift;
                                 text: face.memory-shown ? memory : display;
@@ -232,7 +239,7 @@ component CalcFace inherits VerticalLayout {
                                 vertical-alignment: center;
                             }
                         }
-                        if display-suffix != "": Rectangle { width: ds-t.preferred-width; ds-t := Text { text: display-suffix; font-size: 20px / lcd; color: Look.lift(accent, 0.4); vertical-alignment: center; height: parent.height; y: root.lcd-base * dnum.font-size - 0.388 * 20px - main-row.lift; } }
+                        if display-suffix != "": Rectangle { width: ds-t.preferred-width; ds-t := Text { accessible-role: none; text: display-suffix; font-size: 20px / lcd; color: Look.lift(accent, 0.4); vertical-alignment: center; height: parent.height; y: root.lcd-base * dnum.font-size - 0.388 * 20px - main-row.lift; } }
                     }
                 }
             }
@@ -286,7 +293,7 @@ component CalcFace inherits VerticalLayout {
                     x: 14px;
                     width: parent.width - 28px;
                     text: Txt.formula-hint;
-                    color: Look.fg.with-alpha(0.349);
+                    color: Look.soft(0.349);
                     font-size: 13px;
                     horizontal-alignment: right;
                     vertical-alignment: center;
@@ -316,8 +323,8 @@ component CalcFace inherits VerticalLayout {
                     padding-left: 8px;
                     padding-right: 22px;
                     padding-top: 3px;
-                    Text { text: b.caption; color: Look.fg.with-alpha(0.651); font-size: 10px; overflow: elide; }
-                    Text { text: b.label; color: Look.fg; font-size: 14px; overflow: elide; }
+                    Text { accessible-role: none; text: b.caption; color: Look.soft(0.651); font-size: 10px; overflow: elide; }
+                    Text { accessible-role: none; text: b.label; color: Look.fg; font-size: 14px; overflow: elide; }
                 }
                 // A list icon: this opens a list; a loop icon: this cycles.
                 if b.caption != "": Icon {
@@ -329,6 +336,7 @@ component CalcFace inherits VerticalLayout {
                     fill: Look.fg.with-alpha(0.702);
                 }
                 sel-label := Text {
+                    accessible-role: none;
                     visible: b.caption == "" && b.label != "⇄";
                     text: b.label;
                     color: Look.fg;
@@ -353,15 +361,16 @@ component CalcFace inherits VerticalLayout {
                 alignment: end;
                 spacing: 4px;
                 accessible-role: text;
-                accessible-label: Txt.converted + sub-prefix + sub-display + " " + sub-suffix;
+                accessible-label: Txt.converted + sub-prefix + (face.memory-shown && face.sub-memory != "" ? face.sub-memory : sub-display) + " " + sub-suffix;
                 // The digits' ink centre is lcd-lift off the middle of their line
                 // (see CalcFace), so the row shifts by that much: the same space
                 // above and below.
                 property <length> lift: root.lcd-lift * snum.font-size;
-                if sub-prefix != "": Rectangle { width: sp-t.preferred-width; sp-t := Text { text: sub-prefix; font-size: 22px / lcd; color: face.memory-shown ? Look.lift(accent, 0.4) : Look.fg.with-alpha(0.8); vertical-alignment: center; height: parent.height; y: root.lcd-base * snum.font-size - 0.388 * 22px - sub-row.lift; } }
+                if sub-prefix != "": Rectangle { width: sp-t.preferred-width; sp-t := Text { accessible-role: none; text: sub-prefix; font-size: 22px / lcd; color: face.memory-shown ? Look.lift(accent, 0.4) : Look.fg.with-alpha(0.8); vertical-alignment: center; height: parent.height; y: root.lcd-base * snum.font-size - 0.388 * 22px - sub-row.lift; } }
                 Rectangle {
                     width: snum.preferred-width;
                     snum := Text {
+                        accessible-role: none;
                         height: parent.height;
                         y: -sub-row.lift;
                         text: face.memory-shown && face.sub-memory != "" ? face.sub-memory : sub-display;
@@ -372,7 +381,7 @@ component CalcFace inherits VerticalLayout {
                         vertical-alignment: center;
                     }
                 }
-                if sub-suffix != "": Rectangle { width: ss-t.preferred-width; ss-t := Text { text: sub-suffix; font-size: 16px / lcd; color: face.memory-shown ? Look.lift(accent, 0.4) : Look.fg.with-alpha(0.8); vertical-alignment: center; height: parent.height; y: root.lcd-base * snum.font-size - 0.388 * 16px - sub-row.lift; } }
+                if sub-suffix != "": Rectangle { width: ss-t.preferred-width; ss-t := Text { accessible-role: none; text: sub-suffix; font-size: 16px / lcd; color: face.memory-shown ? Look.lift(accent, 0.4) : Look.fg.with-alpha(0.8); vertical-alignment: center; height: parent.height; y: root.lcd-base * snum.font-size - 0.388 * 16px - sub-row.lift; } }
             }
         }
 
@@ -797,6 +806,12 @@ export component AppWindow inherits Window {
                         root.close-popups();
                         return accept;
                     }
+                    // The Menu key (or Shift+F10): the result field's menu (copy,
+                    // paste), as a press on the field gives it.
+                    if ((wide || page == "") && (event.text == Key.Menu || (event.modifiers.shift && event.text == Key.F10))) {
+                        root.field-menu("main", root.width / 2 + 110px, root.inset-top + 120px);
+                        return accept;
+                    }
                     // QCalc: Shift+Insert pastes.
                     if (event.text == Key.Insert && event.modifiers.shift) {
                         return root.key-text(event.text + "S", event.modifiers.control, event.modifiers.alt) ? EventResult.accept : EventResult.reject;
@@ -1067,6 +1082,7 @@ export component AppWindow inherits Window {
                 // The drop-down menus; a click elsewhere closes them.
                 // Below the title band, so its buttons still work while a pop-up
                 // is open (they close it themselves).
+                // a11y: scrim; Escape closes it too.
                 if menu-open || tint-open: TouchArea {
                     y: 40px;
                     height: parent.height - 40px;
@@ -1084,6 +1100,7 @@ export component AppWindow inherits Window {
                 }
 
                 // Pop-up menu (result field, history item), QCalc's q-menu.
+                // a11y: scrim; Escape closes it too.
                 if popup-open: TouchArea {
                     y: 40px;
                     height: parent.height - 40px;
@@ -1105,6 +1122,7 @@ export component AppWindow inherits Window {
 
                 // The glass bar: tint, opacity slider and always on top, right under
                 // its title-bar button.
+                // a11y: scrim; Escape closes it too.
                 if glass-bar-open: TouchArea {
                     y: 40px;
                     height: parent.height - 40px;
@@ -1133,6 +1151,7 @@ export component AppWindow inherits Window {
                 }
                 // QCalc ShowTips: one tip at a time, ‹ › (or ← →) to page, the
                 // start checkbox; Escape or ✕ closes it.
+                // a11y: scrim; Escape closes it too.
                 if tips-open: TouchArea {
                     clicked => { root.press("tips-close"); fs.focus(); }
                 }
@@ -1161,7 +1180,13 @@ export component AppWindow inherits Window {
                             if (e.text == Key.Escape || e.text == Key.F5) { root.press("tips-close"); fs.focus(); return accept; }
                             if (e.text == Key.LeftArrow) { root.press("tip-prev"); return accept; }
                             if (e.text == Key.RightArrow) { root.press("tip-next"); return accept; }
-                            reject
+                            // Tab stays in the dialog: past the last button it comes round.
+                            if (e.text == Key.Tab && !e.modifiers.shift && tip-next.focused) { tip-close.focus(); return accept; }
+                            if ((e.text == Key.Backtab || (e.text == Key.Tab && e.modifiers.shift)) && (tip-close.focused || tips-keys.has-focus)) { tip-next.focus(); return accept; }
+                            // Tab moves within; nothing else reaches the
+                            // calculator behind the dialog (q would quit).
+                            if (e.text == Key.Tab || e.text == Key.Backtab) { return reject; }
+                            accept
                         }
                         tips-col := VerticalLayout {
                             padding: 12px;
@@ -1170,7 +1195,7 @@ export component AppWindow inherits Window {
                                 spacing: 8px;
                                 Icon { d: Icons.tips; fill: Look.lift(tint.accent, 0.3); }
                                 Text { text: Txt.tips-title; color: Look.fg; font-size: 15px; font-weight: 600; vertical-alignment: center; horizontal-stretch: 1; }
-                                IconButton { width: 30px; height: 30px; icon: Icons.close; spoken: UiTxt.close; accent: tint.accent; clicked => { root.press("tips-close"); fs.focus(); } }
+                                tip-close := IconButton { width: 30px; height: 30px; icon: Icons.close; spoken: UiTxt.close; accent: tint.accent; clicked => { root.press("tips-close"); fs.focus(); } }
                             }
                             Rectangle { height: 1px; background: Look.fg.with-alpha(0.149); }
                             VerticalLayout {
@@ -1186,6 +1211,7 @@ export component AppWindow inherits Window {
                                 Rectangle {
                                     horizontal-stretch: 1;
                                     accessible-role: checkbox;
+                                    accessible-checkable: true;
                                     accessible-checked: tips-on-start;
                                     accessible-label: Txt.show-tips-on-start;
                                     accessible-action-default => { root.press("tips-on-start"); }
@@ -1203,18 +1229,20 @@ export component AppWindow inherits Window {
                                             animate background { duration: Motion.hover; }
                                             Icon { width: 14px; height: 14px; x: 1px; y: 1px; d: Icons.check; fill: #000000cc; opacity: tips-on-start ? 1 : 0; animate opacity { duration: Motion.hover; } }
                                         }
-                                        Text { text: Txt.show-tips-on-start; color: Look.fg.with-alpha(0.851); font-size: 12px; vertical-alignment: center; }
-                                        Text { text: tip-page; color: Look.fg.with-alpha(0.502); font-size: 12px; vertical-alignment: center; }
+                                        Text { accessible-role: none; text: Txt.show-tips-on-start; color: Look.fg.with-alpha(0.851); font-size: 12px; vertical-alignment: center; }
+                                        Text { accessible-role: text; text: tip-page; color: Look.soft(0.502); font-size: 12px; vertical-alignment: center; }
                                     }
                                     TouchArea { clicked => { root.press("tips-on-start"); } }
+                                    KeyFocus { radius: 6px; press => { root.press("tips-on-start"); } }
                                 }
-                                IconButton { width: 32px; height: 32px; icon: Icons.chevron-right; spoken: Txt.next-tip; accent: tint.accent; clicked => { root.press("tip-next"); } }
+                                tip-next := IconButton { width: 32px; height: 32px; icon: Icons.chevron-right; spoken: Txt.next-tip; accent: tint.accent; clicked => { root.press("tip-next"); } }
                             }
                         }
                     }
                 }
 
                 // QCalc's yes/no dialog, centered; No has the focus.
+                // a11y: scrim; Escape closes it too.
                 if confirm-id != "": TouchArea {
                     clicked => { root.confirm-chose(root.confirm-id, false); root.confirm-id = ""; fs.focus(); }
                 }
@@ -1244,6 +1272,8 @@ export component AppWindow inherits Window {
                 Rectangle {
                     width: 1px;
                     height: 1px;
+                    // No empty text node before the first result.
+                    visible: announce != "";
                     accessible-role: text;
                     accessible-live-region: polite;
                     accessible-label: announce;
@@ -1290,7 +1320,8 @@ export component AppWindow inherits Window {
     init => {
         Motion.on = root.motion;
         self.wide-settled = self.wide-now;
-        fs.focus();
+        // The tips at start hold the keys, as when F5 opens them.
+        if (tips-open && !mobile) { tips-keys.focus(); } else { fs.focus(); }
     }
 
     // Over everything: the edges the app resizes it by.

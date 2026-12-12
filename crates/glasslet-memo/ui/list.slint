@@ -76,7 +76,7 @@ component MemoRow inherits Rectangle {
             StyledText {
                 text: item.title;
                 // Hidden means a closed window on the desktop; a phone shows one memo at a time.
-                default-color: item.state == 2 && !root.touch-ui ? Look.fg.with-alpha(0.627) : Look.fg;
+                default-color: item.state == 2 && !root.touch-ui ? Look.soft(0.627) : Look.fg;
                 default-font-size: 14px;
                 horizontal-stretch: 1;
                 max-lines: 1;
@@ -86,18 +86,18 @@ component MemoRow inherits Rectangle {
                 height: 16px;
                 border-radius: 8px;
                 background: #ef6c00cc;
-                cf := Text { text: @tr("Conflict copy"); color: Look.on-solid; font-size: 10px; horizontal-alignment: center; vertical-alignment: center; }
+                cf := Text { accessible-role: none; text: @tr("Conflict copy"); color: Look.on-solid; font-size: 10px; horizontal-alignment: center; vertical-alignment: center; }
             }
             // Only on its board, or hidden.
             if item.state == 1 || (item.state == 2 && !root.touch-ui): VerticalLayout {
                 alignment: center;
                 Icon { width: 13px; height: 13px; d: item.state == 1 ? Icons.book : MemoIcons.hidden; fill: Look.fg.with-alpha(0.439); }
             }
-            Text { text: item.date; color: Look.fg.with-alpha(0.502); font-size: 11px; vertical-alignment: center; }
+            Text { accessible-role: none; text: item.date; color: Look.soft(0.502); font-size: 11px; vertical-alignment: center; }
         }
         StyledText {
             text: item.snippet;
-            default-color: Look.fg.with-alpha(0.659);
+            default-color: Look.soft(0.659);
             default-font-size: 12px;
             max-lines: 2;
         }
@@ -243,6 +243,12 @@ export component ListWindow inherits Window {
         keys := FocusScope {
             y: root.inset-top;
             height: parent.height - root.inset-top - root.inset-bottom;
+            // The screen reader's focus follows the arrow keys' current row
+            // (accessible-item-index below); with no row, the list itself.
+            accessible-role: groupbox;
+            accessible-label: @tr("Memos");
+            // Only onto a memo row that is there (a heading has no index).
+            accessible-delegate-focus: root.page == "" && root.current >= 0 && root.current < root.items.length && root.items[root.current].kind == 0 ? root.current : -1;
             capture-key-pressed(e) => {
                 // Android's Back: what Escape closes; on the bare list the app goes.
                 if (root.mobile && e.text == Key.Back) {
@@ -283,6 +289,12 @@ export component ListWindow inherits Window {
                     if (e.text == Key.PageUp) { return root.key("page-up") ? accept : reject; }
                     if (e.text == Key.Return) { return root.key("open") ? accept : reject; }
                     if (e.text == Key.Delete) { return root.key("delete") ? accept : reject; }
+                    // The Menu key (or Shift+F10): the current row's menu, as a
+                    // right press gives it; with no row, the list's own.
+                    if (root.page == "" && (e.text == Key.Menu || (e.modifiers.shift && e.text == Key.F10))) {
+                        root.item-menu(root.current >= 0 && root.current < root.items.length ? root.items[root.current].path : "", root.width / 2 + 110px, root.height / 3);
+                        return accept;
+                    }
                     if (e.text == Key.Escape) { return root.key("unselect") ? accept : reject; }
                     if (e.text == "/") { root.focus-search(); return accept; }
                 }
@@ -357,7 +369,7 @@ export component ListWindow inherits Window {
                                 font-size: 12px;
                                 font-weight: 600;
                                 letter-spacing: 1.5px;
-                                color: Look.fg.with-alpha(0.651);
+                                color: Look.soft(0.651);
                                 vertical-alignment: center;
                             }
                             Text { text: root.page == "" ? root.count : ""; font-size: 11px; color: Look.ink(root.tint.accent); vertical-alignment: center; }
@@ -511,6 +523,7 @@ export component ListWindow inherits Window {
                                                     padding-right: 8px;
                                                     spacing: 5px;
                                                     Text {
+                                                        accessible-role: none;
                                                         width: 18px;
                                                         text: it.folded ? "▸" : "▾";
                                                         color: Look.lift(root.tint.accent, 0.3);
@@ -520,6 +533,7 @@ export component ListWindow inherits Window {
                                                     }
                                                     VerticalLayout { alignment: end; padding-bottom: 3px; Icon { width: 14px; height: 14px; d: it.path != "" ? Icons.book : root.mobile ? Icons.article : MemoIcons.desktop; fill: Look.lift(root.tint.accent, 0.3); } }
                                                     Text {
+                                                        accessible-role: none;
                                                         min-width: 0px;
                                                         text: it.plain;
                                                         color: Look.lift(root.tint.accent, 0.3);
@@ -618,6 +632,7 @@ export component ListWindow inherits Window {
                                         if it.kind == 0: MemoRow {
                                             touch-ui: root.mobile;
                                             item: it;
+                                            accessible-item-index: i;
                                             current: i == root.current;
                                             fade: root.fade;
                                             open => { root.current = i; root.open(it.path); }
@@ -635,7 +650,7 @@ export component ListWindow inherits Window {
                                 y: 24px;
                                 width: parent.width;
                                 text: root.query != "" ? @tr("No memo matches") : @tr("No memos yet. Press + to write one.");
-                                color: Look.fg.with-alpha(0.565);
+                                color: Look.soft(0.565);
                                 font-size: 13px;
                                 horizontal-alignment: center;
                                 wrap: word-wrap;
@@ -677,7 +692,10 @@ export component ListWindow inherits Window {
                                 border-radius: 8px;
                                 background: ett.has-hover ? #ff5f6d55 : Look.fg.with-alpha(0.078);
                                 animate background { duration: Motion.hover; }
-                                et := Text { text: @tr("Empty the trash"); color: Look.light ? #b3261e : #ff9aa2; font-size: 12px; horizontal-alignment: center; vertical-alignment: center; }
+                                accessible-role: button;
+                                accessible-label: @tr("Empty the trash");
+                                accessible-action-default => { root.trash-action("empty", ""); }
+                                et := Text { accessible-role: none; text: @tr("Empty the trash"); color: Look.light ? #b3261e : #ff9aa2; font-size: 12px; horizontal-alignment: center; vertical-alignment: center; }
                                 ett := TouchArea { clicked => { root.trash-action("empty", ""); } }
                             }
                         }
@@ -711,7 +729,7 @@ export component ListWindow inherits Window {
                                                 horizontal-stretch: 1;
                                                 spacing: 2px;
                                                 Text { text: r.title; color: Look.fg; font-size: 13px; overflow: elide; }
-                                                Text { text: r.date + "  " + r.snippet; color: Look.fg.with-alpha(0.565); font-size: 11px; overflow: elide; }
+                                                Text { text: r.date + "  " + r.snippet; color: Look.soft(0.565); font-size: 11px; overflow: elide; }
                                             }
                                             IconButton {
                                                 icon: Icons.undo;
@@ -737,7 +755,7 @@ export component ListWindow inherits Window {
                                 y: 24px;
                                 width: parent.width;
                                 text: @tr("The trash is empty.");
-                                color: Look.fg.with-alpha(0.565);
+                                color: Look.soft(0.565);
                                 font-size: 13px;
                                 horizontal-alignment: center;
                             }
@@ -781,6 +799,7 @@ export component ListWindow inherits Window {
             }
 
             // The glass bar, under its button (at the right, as a memo's).
+            // a11y: scrim; Escape closes it too.
             if root.glass-open: TouchArea { y: 40px; height: parent.height - 40px; clicked => { root.glass-open = false; keys.focus(); } }
             ColourBar {
                 x: parent.width - self.width - 8px;
@@ -797,6 +816,7 @@ export component ListWindow inherits Window {
                 alpha-chosen(a) => { root.alpha-chosen(a); }
             }
 
+            // a11y: scrim; Escape closes it too.
             if root.menu-open: TouchArea { y: 40px; height: parent.height - 40px; clicked => { root.menu-open = false; keys.focus(); } }
             wmenu := WindowMenu {
                 tint: root.tint;
@@ -826,6 +846,7 @@ export component ListWindow inherits Window {
             }
 
             // Below the header, so its buttons still work while the menu is open.
+            // a11y: scrim; Escape closes it too.
             if root.popup-open: TouchArea { y: 40px; height: parent.height - 40px; clicked => { root.popup-open = false; } }
             PopupMenu {
                 keep-focus: root.mobile;

@@ -341,7 +341,8 @@ export component MemoBody inherits Rectangle {
 
             // The band: + · (drag) · … · ×. The pointer over it shows it
             // (a TouchArea sees the pointer before its children do).
-            band-hover := TouchArea {
+                        // a11y: hover shows the band; its buttons are the nodes.
+                        band-hover := TouchArea {
                 x: 0;
                 y: 0;
                 height: 46px;
@@ -389,7 +390,7 @@ export component MemoBody inherits Rectangle {
                             accessible-role: text;
                             accessible-label: @tr("Reminder") + " " + root.remind-text;
                             VerticalLayout { alignment: center; Icon { width: 13px; height: 13px; d: Icons.history; fill: Look.ink(root.tint.accent); } }
-                            Text { text: root.remind-text; color: Look.fg.with-alpha(0.8); font-size: 11px; vertical-alignment: center; }
+                            Text { accessible-role: none; text: root.remind-text; color: Look.fg.with-alpha(0.8); font-size: 11px; vertical-alignment: center; }
                         }
                     }
                     // Source ↔ rendered (Ctrl+E).
@@ -456,6 +457,7 @@ export component MemoBody inherits Rectangle {
                         height: self.preferred-height;
                         alignment: start;
                         for ln[i] in root.src-lines: Text {
+                            accessible-role: none;
                             text: ln == "" ? " " : ln;
                             wrap: word-wrap;
                             font-size: 14px;
@@ -569,7 +571,7 @@ export component MemoBody inherits Rectangle {
                     animate opacity { duration: Motion.pop; easing: Ease.out; }
                     visible: self.opacity > 0.01;
                     text: @tr("Write something…");
-                    color: Look.fg.with-alpha(0.376);
+                    color: Look.soft(0.376);
                     font-size: 14px;
                     vertical-alignment: top;
                 }
@@ -648,6 +650,7 @@ export component MemoBody inherits Rectangle {
                         accessible-role: button;
                         accessible-label: b.spoken;
                         if b.label != "": Text {
+                            accessible-role: none;
                             text: b.label;
                             color: Look.fg;
                             font-size: 14px;
@@ -687,7 +690,10 @@ export component MemoBody inherits Rectangle {
                         border-radius: 6px;
                         background: kt1.has-hover ? Look.on-solid.with-alpha(0.2) : Look.on-solid.with-alpha(0.102);
                         animate background { duration: Motion.hover; }
-                        k1 := Text { text: @tr("Keep mine"); color: Look.on-solid; font-size: 12px; horizontal-alignment: center; vertical-alignment: center; }
+                        accessible-role: button;
+                        accessible-label: @tr("Keep mine");
+                        accessible-action-default => { root.outside-choice(false); }
+                        k1 := Text { accessible-role: none; text: @tr("Keep mine"); color: Look.on-solid; font-size: 12px; horizontal-alignment: center; vertical-alignment: center; }
                         kt1 := TouchArea { clicked => { root.outside-choice(false); } }
                     }
                     Rectangle {
@@ -695,7 +701,10 @@ export component MemoBody inherits Rectangle {
                         border-radius: 6px;
                         background: kt2.has-hover ? Look.on-solid.with-alpha(0.2) : Look.on-solid.with-alpha(0.102);
                         animate background { duration: Motion.hover; }
-                        k2 := Text { text: @tr("Load theirs"); color: Look.on-solid; font-size: 12px; horizontal-alignment: center; vertical-alignment: center; }
+                        accessible-role: button;
+                        accessible-label: @tr("Load theirs");
+                        accessible-action-default => { root.outside-choice(true); }
+                        k2 := Text { accessible-role: none; text: @tr("Load theirs"); color: Look.on-solid; font-size: 12px; horizontal-alignment: center; vertical-alignment: center; }
                         kt2 := TouchArea { clicked => { root.outside-choice(true); } }
                     }
                 }
@@ -743,6 +752,7 @@ export component MemoBody inherits Rectangle {
             }
 
             // A press outside "Save as" leaves it (as Esc and × do).
+            // a11y: scrim; Escape closes it too.
             if root.saving-as: TouchArea { y: 46px; height: parent.height - 46px; clicked => { root.saving-as = false; keys.focus(); } }
 
             // Save as: the name, the first line to start with. Enter saves,
@@ -767,7 +777,7 @@ export component MemoBody inherits Rectangle {
                     padding: 8px;
                     spacing: 6px;
                     HorizontalLayout {
-                        Text { text: @tr("Save a copy as (in Downloads)"); color: Look.fg.with-alpha(0.69); font-size: 11px; vertical-alignment: center; horizontal-stretch: 1; }
+                        Text { text: @tr("Save a copy as (in Downloads)"); color: Look.soft(0.69); font-size: 11px; vertical-alignment: center; horizontal-stretch: 1; }
                         // × leaves it without saving.
                         Rectangle {
                             width: 18px;
@@ -789,6 +799,7 @@ export component MemoBody inherits Rectangle {
                             border-radius: 6px;
                             background: Look.fg.with-alpha(0.122);
                             name-field := TextInput {
+                                accessible-label: @tr("File name");
                                 x: 6px;
                                 width: parent.width - 12px;
                                 height: parent.height;
@@ -811,7 +822,7 @@ export component MemoBody inherits Rectangle {
                             animate background { duration: Motion.hover; }
                             accessible-role: button;
                             accessible-label: sv.text;
-                            sv := Text { text: @tr("Save"); color: Look.fg; font-size: 12px; horizontal-alignment: center; vertical-alignment: center; }
+                            sv := Text { accessible-role: none; text: @tr("Save"); color: Look.fg; font-size: 12px; horizontal-alignment: center; vertical-alignment: center; }
                             svt := TouchArea { enabled: root.saving-as; clicked => { root.saving-as = false; root.save-as(name-field.text); } }
                         }
                     }
@@ -844,7 +855,7 @@ export component MemoBody inherits Rectangle {
                             accessible-role: button;
                             accessible-label: ut.text;
                             accessible-action-default => { root.undo-delete(); }
-                            ut := Text { text: @tr("Undo"); color: Look.fg; font-size: 13px; font-weight: 700; horizontal-alignment: center; vertical-alignment: center; }
+                            ut := Text { accessible-role: none; text: @tr("Undo"); color: Look.fg; font-size: 13px; font-weight: 700; horizontal-alignment: center; vertical-alignment: center; }
                             utt := TouchArea { enabled: root.deleted; clicked => { root.undo-delete(); } }
                         }
                     }
@@ -854,6 +865,7 @@ export component MemoBody inherits Rectangle {
             // A press outside the bar closes it.
             // Below the band, so its buttons (×, pin, …) still work while a
             // pop-up is open.
+            // a11y: scrim; Escape closes it too.
             if root.glass-open: TouchArea { y: 46px; height: parent.height - 46px; clicked => { root.glass-open = false; } }
 
             // The glass bar, under its button: the seven colours, then the
@@ -874,6 +886,7 @@ export component MemoBody inherits Rectangle {
             }
 
             // The right-press menu, in glass.
+            // a11y: scrim; Escape closes it too.
             if root.ctx-open: TouchArea { y: 46px; height: parent.height - 46px; clicked => { root.ctx-close(); } }
             PopupMenu {
                 keep-focus: root.mobile;
@@ -890,6 +903,7 @@ export component MemoBody inherits Rectangle {
             }
 
             // The … menu: view, save as, list, board, delete.
+            // a11y: scrim; Escape closes it too.
             if root.menu-open || menu.opacity > 0.01: TouchArea {
                 // A press outside the menu closes it (the band stays usable).
                 y: 46px;

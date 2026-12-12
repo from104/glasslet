@@ -95,7 +95,7 @@ export component AlarmLine inherits Rectangle {
     callback toggle();
     callback menu(length, length);
     accessible-role: list-item;
-    accessible-label: item.time + " " + item.label + ", " + item.repeat;
+    accessible-label: item.time + (item.ampm != "" ? " " + item.ampm : "") + " " + item.label + ", " + item.repeat + (item.next != "" && item.on ? ", " + item.next : "");
     accessible-checked: item.on;
     accessible-action-default => { root.open(); }
     height: 58px;
@@ -123,14 +123,15 @@ export component AlarmLine inherits Rectangle {
             spacing: 3px;
             alignment: start;
             Text {
+                accessible-role: none;
                 text: item.time;
-                color: item.on ? Look.fg : Look.fg.with-alpha(0.45);
+                color: item.on ? Look.fg : Look.soft(0.45);
                 animate color { duration: Motion.hover; }
                 font-size: 26px;
                 font-weight: 300;
                 vertical-alignment: center;
             }
-            if item.ampm != "": Text { text: item.ampm; color: Look.fg.with-alpha(item.on ? 0.7 : 0.4); font-size: 11px; vertical-alignment: center; }
+            if item.ampm != "": Text { accessible-role: none; text: item.ampm; color: Look.soft(item.on ? 0.7 : 0.4); font-size: 11px; vertical-alignment: center; }
         }
         VerticalLayout {
             horizontal-stretch: 1;
@@ -139,10 +140,10 @@ export component AlarmLine inherits Rectangle {
             HorizontalLayout {
                 spacing: 4px;
                 if item.memo: Icon { width: 12px; height: 12px; y: 2px; d: ClockIcons.note; fill: Look.fg.with-alpha(0.6); }
-                Text { text: item.label; color: Look.fg.with-alpha(item.on ? 0.9 : 0.45); font-size: 13px; overflow: elide; horizontal-stretch: 1; }
+                Text { accessible-role: none; text: item.label; color: Look.soft(item.on ? 0.9 : 0.45); font-size: 13px; overflow: elide; horizontal-stretch: 1; }
             }
-            Text { text: item.repeat; color: Look.fg.with-alpha(item.on ? 0.62 : 0.38); font-size: 11px; overflow: elide; }
-            if item.next != "" && item.on: Text { text: item.next; color: Look.ink(root.tint.accent); font-size: 10px; overflow: elide; }
+            Text { accessible-role: none; text: item.repeat; color: Look.soft(item.on ? 0.62 : 0.38); font-size: 11px; overflow: elide; }
+            if item.next != "" && item.on: Text { accessible-role: none; text: item.next; color: Look.ink(root.tint.accent); font-size: 10px; overflow: elide; }
         }
         VerticalLayout {
             alignment: center;
@@ -162,7 +163,7 @@ export component OtherLine inherits Rectangle {
     callback open();
     callback menu(length, length);
     accessible-role: list-item;
-    accessible-label: item.time + " " + item.label;
+    accessible-label: item.time + " " + item.label + (item.repeat != "" ? ", " + item.repeat : "");
     accessible-action-default => { root.open(); }
     height: 44px;
     border-radius: 10px;
@@ -186,10 +187,10 @@ export component OtherLine inherits Rectangle {
         VerticalLayout {
             horizontal-stretch: 1;
             alignment: center;
-            Text { text: item.label; color: Look.fg.with-alpha(0.88); font-size: 13px; overflow: elide; }
-            Text { text: item.time + " · " + item.repeat; color: Look.fg.with-alpha(0.58); font-size: 11px; overflow: elide; }
+            Text { accessible-role: none; text: item.label; color: Look.fg.with-alpha(0.88); font-size: 13px; overflow: elide; }
+            Text { accessible-role: none; text: item.time + " · " + item.repeat; color: Look.soft(0.58); font-size: 11px; overflow: elide; }
         }
-        VerticalLayout { alignment: center; Text { text: "›"; color: Look.fg.with-alpha(0.5); font-size: 16px; } }
+        VerticalLayout { alignment: center; Text { accessible-role: none; text: "›"; color: Look.soft(0.5); font-size: 16px; } }
     }
 }
 
@@ -263,8 +264,8 @@ export component TimerLine inherits Rectangle {
         VerticalLayout {
             horizontal-stretch: 1;
             alignment: center;
-            Text { text: card.left; color: card.done ? Look.mark : Look.fg; font-size: 20px; font-weight: 300; }
-            Text { text: card.label; color: Look.fg.with-alpha(0.6); font-size: 11px; overflow: elide; }
+            Text { accessible-role: none; text: card.left; color: card.done ? Look.mark : Look.fg; font-size: 20px; font-weight: 300; }
+            Text { accessible-role: none; text: card.label; color: Look.soft(0.6); font-size: 11px; overflow: elide; }
         }
         VerticalLayout {
             alignment: center;
@@ -313,8 +314,8 @@ export component SwLine inherits Rectangle {
         VerticalLayout {
             horizontal-stretch: 1;
             alignment: center;
-            Text { text: card.time; color: Look.fg; font-size: 18px; font-weight: 300; }
-            Text { text: card.label; color: Look.fg.with-alpha(0.6); font-size: 11px; overflow: elide; }
+            Text { accessible-role: none; text: card.time; color: Look.fg; font-size: 18px; font-weight: 300; }
+            Text { accessible-role: none; text: card.label; color: Look.soft(0.6); font-size: 11px; overflow: elide; }
         }
         VerticalLayout {
             alignment: center;
@@ -350,7 +351,7 @@ export component ClockTab inherits Rectangle {
         spacing: 1px;
         alignment: start;
         HorizontalLayout { alignment: center; Icon { width: 18px; height: 18px; d: root.icon; fill: root.active ? Look.ink(root.accent) : Look.fg.with-alpha(0.7); animate fill { duration: Motion.hover; } } }
-        Text { text: root.text; color: root.active ? Look.fg : Look.fg.with-alpha(0.65); animate color { duration: Motion.hover; } font-size: 10px; horizontal-alignment: center; }
+        Text { accessible-role: none; text: root.text; color: root.active ? Look.fg : Look.soft(0.65); animate color { duration: Motion.hover; } font-size: 10px; horizontal-alignment: center; }
     }
     Rectangle {
         y: parent.height - 3px;

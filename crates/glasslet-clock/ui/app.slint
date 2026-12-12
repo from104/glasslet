@@ -27,7 +27,7 @@ component RingButton inherits Rectangle {
     border-width: 1px;
     border-color: strong ? accent : Look.fg.with-alpha(0.2);
     animate border-color { duration: Motion.hover; }
-    Text { text: root.text; color: Look.fg; font-size: root.big ? 18px : 14px; font-weight: root.strong ? 600 : 400; horizontal-alignment: center; vertical-alignment: center; }
+    Text { accessible-role: none; text: root.text; color: Look.fg; font-size: root.big ? 18px : 14px; font-weight: root.strong ? 600 : 400; horizontal-alignment: center; vertical-alignment: center; }
     rb := TouchArea { clicked => { root.clicked(); } }
 }
 
@@ -45,7 +45,7 @@ component EmptyAdd inherits Appear {
             alignment: center;
             RoundButton { size: 52px; icon: Icons.add; spoken: root.text; accent: root.accent; clicked => { root.clicked(); } }
         }
-        Text { text: root.text; color: Look.fg.with-alpha(0.565); font-size: 13px; horizontal-alignment: center; wrap: word-wrap; }
+        Text { text: root.text; color: Look.soft(0.565); font-size: 13px; horizontal-alignment: center; wrap: word-wrap; }
     }
 }
 
@@ -66,7 +66,7 @@ component SheetButton inherits Rectangle {
     border-width: 1px;
     border-color: strong ? accent : Look.fg.with-alpha(0.15);
     animate border-color { duration: Motion.hover; }
-    sbt := Text { text: root.text; color: root.danger ? Look.danger-ink : Look.fg; font-size: 13px; font-weight: root.strong ? 600 : 400; horizontal-alignment: center; vertical-alignment: center; }
+    sbt := Text { accessible-role: none; text: root.text; color: root.danger ? Look.danger-ink : Look.fg; font-size: 13px; font-weight: root.strong ? 600 : 400; horizontal-alignment: center; vertical-alignment: center; }
     KeyFocus { radius: 10px; press => { root.clicked(); } }
     sb := TouchArea { clicked => { root.clicked(); } }
 }
@@ -181,7 +181,7 @@ export component RingWindow inherits Window {
                             max-lines: 2;
                             overflow: elide;
                         }
-                        Text { text: root.items.length > 0 ? root.items[0].when : ""; color: Look.fg.with-alpha(0.75); font-size: 13px; }
+                        Text { text: root.items.length > 0 ? root.items[0].when : ""; color: Look.soft(0.75); font-size: 13px; }
                         if root.late != "": Text { text: root.late; color: Look.mark; font-size: 12px; }
                     }
                 }
@@ -211,7 +211,7 @@ export component RingWindow inherits Window {
                         max-lines: 3;
                         overflow: elide;
                     }
-                    Text { text: root.items.length > 0 ? root.items[0].when : ""; color: Look.fg.with-alpha(0.75); font-size: 18px; horizontal-alignment: center; }
+                    Text { text: root.items.length > 0 ? root.items[0].when : ""; color: Look.soft(0.75); font-size: 18px; horizontal-alignment: center; }
                     if root.late != "": Text { text: root.late; color: Look.mark; font-size: 15px; horizontal-alignment: center; }
                 }
                 if root.items.length > 0 && root.items[0].note != "": Text {
@@ -231,13 +231,16 @@ export component RingWindow inherits Window {
                     accessible-action-default => { root.expanded = !root.expanded; }
                     HorizontalLayout {
                         spacing: 8px;
-                        Text { text: (root.expanded ? "▾ " : "▸ ") + @tr("{} more", root.items.length - 1); color: Look.fg.with-alpha(0.8); font-size: 12px; vertical-alignment: center; horizontal-stretch: 1; }
+                        Text { accessible-role: none; text: (root.expanded ? "▾ " : "▸ ") + @tr("{} more", root.items.length - 1); color: Look.fg.with-alpha(0.8); font-size: 12px; vertical-alignment: center; horizontal-stretch: 1; }
                         Rectangle {
                             width: da.preferred-width + 16px;
+                            accessible-role: button;
+                            accessible-label: da.text;
+                            accessible-action-default => { root.act("dismiss-all", ""); }
                             border-radius: 8px;
                             background: dt.has-hover ? Look.fg.with-alpha(0.16) : Look.fg.with-alpha(0.08);
                             animate background { duration: Motion.hover; }
-                            da := Text { text: @tr("Dismiss all"); color: Look.fg; font-size: 12px; horizontal-alignment: center; vertical-alignment: center; }
+                            da := Text { accessible-role: none; text: @tr("Dismiss all"); color: Look.fg; font-size: 12px; horizontal-alignment: center; vertical-alignment: center; }
                             dt := TouchArea { clicked => { root.act("dismiss-all", ""); } }
                         }
                     }
@@ -458,6 +461,13 @@ export component ClockWindow inherits Window {
         keys := FocusScope {
             y: root.inset-top;
             height: parent.height - root.inset-top - root.inset-bottom;
+            // The screen reader's focus: this scope holds the keys, so it is
+            // the tab to the screen reader, and on Alarms the arrow keys'
+            // current row (accessible-item-index below) is the focus.
+            accessible-role: groupbox;
+            accessible-label: root.tab == 0 ? @tr("Clock") : root.tab == 1 ? @tr("Alarms") : root.tab == 2 ? @tr("Timers") : @tr("Stopwatch");
+            // Only onto a row that is there and shown (not a heading, not under a page).
+            accessible-delegate-focus: root.tab == 1 && root.page == "" && root.current >= 0 && root.current < root.alarms.length && root.alarms[root.current].kind != 1 ? root.current : -1;
             capture-key-pressed(e) => {
                 // Android's Back: what Escape closes; with nothing open the app goes.
                 if (root.mobile && e.text == Key.Back) {
@@ -500,6 +510,8 @@ export component ClockWindow inherits Window {
                 if (e.text == Key.End) { return root.key("last") ? accept : reject; }
                 if (e.text == Key.Return) { return root.key("open") ? accept : reject; }
                 if (e.text == Key.Delete) { return root.key("delete") ? accept : reject; }
+                // The right press's menu from the keyboard.
+                if (e.text == Key.Menu || (e.modifiers.shift && e.text == Key.F10)) { return root.key("menu") ? accept : reject; }
                 if (e.text == " ") { return root.key("space") ? accept : reject; }
                 if (e.text == "/") { return root.key("search") ? accept : reject; }
                 if (e.text == "+") { return root.key("add") ? accept : reject; }
@@ -546,7 +558,7 @@ export component ClockWindow inherits Window {
                             font-size: 12px;
                             font-weight: 600;
                             letter-spacing: 1.5px;
-                            color: Look.fg.with-alpha(0.651);
+                            color: Look.soft(0.651);
                             vertical-alignment: center;
                             overflow: elide;
                         }
@@ -671,7 +683,7 @@ export component ClockWindow inherits Window {
                             }
                             if root.today-line != "": Text {
                                 text: root.today-line;
-                                color: Look.fg.with-alpha(0.66);
+                                color: Look.soft(0.66);
                                 font-size: 12px;
                                 horizontal-alignment: center;
                                 overflow: elide;
@@ -686,7 +698,7 @@ export component ClockWindow inherits Window {
                                         for w in root.world: Rectangle {
                                             width: 92px;
                                             accessible-role: list-item;
-                                            accessible-label: w.name + " " + w.time + " " + w.offset;
+                                            accessible-label: w.name + " " + w.time + " " + w.offset + (w.day != "" ? ", " + w.day : "");
                                             TouchArea {
                                                 pointer-event(e) => {
                                                     if (e.button == PointerEventButton.right && e.kind == PointerEventKind.up) {
@@ -701,9 +713,9 @@ export component ClockWindow inherits Window {
                                                     alignment: center;
                                                     ClockFace { width: 50px; small: true; night: w.night; tint: root.tint; hours: w.hours; minutes: w.minutes; show-seconds: false; }
                                                 }
-                                                Text { text: w.name; color: Look.fg.with-alpha(0.85); font-size: 11px; horizontal-alignment: center; overflow: elide; }
-                                                Text { text: w.time; color: Look.fg.with-alpha(0.75); font-size: 10px; horizontal-alignment: center; overflow: elide; }
-                                                Text { text: w.offset + (w.day != "" ? " · " + w.day : ""); color: Look.fg.with-alpha(0.55); font-size: 10px; horizontal-alignment: center; overflow: elide; }
+                                                Text { accessible-role: none; text: w.name; color: Look.fg.with-alpha(0.85); font-size: 11px; horizontal-alignment: center; overflow: elide; }
+                                                Text { accessible-role: none; text: w.time; color: Look.soft(0.75); font-size: 10px; horizontal-alignment: center; overflow: elide; }
+                                                Text { accessible-role: none; text: w.offset + (w.day != "" ? " · " + w.day : ""); color: Look.soft(0.55); font-size: 10px; horizontal-alignment: center; overflow: elide; }
                                             }
                                         }
                                     }
@@ -725,7 +737,7 @@ export component ClockWindow inherits Window {
                         spacing: 6px;
                         if root.next-alarm != "": Text {
                             text: root.next-alarm;
-                            color: Look.fg.with-alpha(0.75);
+                            color: Look.soft(0.75);
                             font-size: 12px;
                             horizontal-alignment: center;
                             overflow: elide;
@@ -780,6 +792,7 @@ export component ClockWindow inherits Window {
                                         }
                                         if r.kind == 0: AlarmLine {
                                             item: r;
+                                            accessible-item-index: i;
                                             current: i == root.current;
                                             tint: root.tint;
                                             h24: root.h24;
@@ -790,6 +803,7 @@ export component ClockWindow inherits Window {
                                         }
                                         if r.kind == 2: OtherLine {
                                             item: r;
+                                            accessible-item-index: i;
                                             open => { root.other-open(r.id); }
                                             menu(x, y) => { root.item-menu("other", r.id, x, y); }
                                         }
@@ -832,7 +846,7 @@ export component ClockWindow inherits Window {
                                     VerticalLayout {
                                         alignment: center;
                                         Text { text: c.left; color: c.done ? Look.mark : Look.fg; font-size: 26px; font-weight: 300; horizontal-alignment: center; }
-                                        Text { text: c.label != "" ? c.label : c.total; color: Look.fg.with-alpha(0.62); font-size: 11px; horizontal-alignment: center; overflow: elide; }
+                                        Text { text: c.label != "" ? c.label : c.total; color: Look.soft(0.62); font-size: 11px; horizontal-alignment: center; overflow: elide; }
                                     }
                                     TouchArea {
                                         double-clicked => { root.timer-act(c.id, "edit"); }
@@ -927,7 +941,7 @@ export component ClockWindow inherits Window {
                             spacing: 6px;
                             vertical-stretch: 0;
                             Text { text: root.sw-big; color: Look.fg; font-size: 40px; font-weight: 300; horizontal-alignment: center; }
-                            if c.label != "": Text { text: c.label; color: Look.fg.with-alpha(0.62); font-size: 12px; horizontal-alignment: center; }
+                            if c.label != "": Text { text: c.label; color: Look.soft(0.62); font-size: 12px; horizontal-alignment: center; }
                             HorizontalLayout {
                                 alignment: center;
                                 spacing: 12px;
@@ -954,7 +968,7 @@ export component ClockWindow inherits Window {
                                             height: 24px;
                                             padding-left: 16px;
                                             padding-right: 16px;
-                                            Text { text: l.n; color: Look.fg.with-alpha(0.55); font-size: 12px; width: 40px; vertical-alignment: center; }
+                                            Text { text: l.n; color: Look.soft(0.55); font-size: 12px; width: 40px; vertical-alignment: center; }
                                             Text {
                                                 text: l.lap;
                                                 color: l.kind == 1 ? (Look.light ? #1b7f3b : #7ee08f) : l.kind == 2 ? Look.danger-ink : Look.fg;
@@ -963,7 +977,7 @@ export component ClockWindow inherits Window {
                                                 horizontal-stretch: 1;
                                                 vertical-alignment: center;
                                             }
-                                            Text { text: l.total; color: Look.fg.with-alpha(0.65); font-size: 12px; vertical-alignment: center; }
+                                            Text { text: l.total; color: Look.soft(0.65); font-size: 12px; vertical-alignment: center; }
                                         }
                                     }
                                 }
@@ -1045,7 +1059,10 @@ export component ClockWindow inherits Window {
                                 border-radius: 8px;
                                 background: ett.has-hover ? #ff5f6d55 : Look.fg.with-alpha(0.078);
                                 animate background { duration: Motion.hover; }
-                                et := Text { text: @tr("Empty the trash"); color: Look.danger-ink; font-size: 12px; horizontal-alignment: center; vertical-alignment: center; }
+                                accessible-role: button;
+                                accessible-label: @tr("Empty the trash");
+                                accessible-action-default => { root.trash-act("empty", ""); }
+                                et := Text { accessible-role: none; text: @tr("Empty the trash"); color: Look.danger-ink; font-size: 12px; horizontal-alignment: center; vertical-alignment: center; }
                                 ett := TouchArea { clicked => { root.trash-act("empty", ""); } }
                             }
                         }
@@ -1077,7 +1094,7 @@ export component ClockWindow inherits Window {
                                             VerticalLayout {
                                                 horizontal-stretch: 1;
                                                 Text { text: r.time + "  " + r.label; color: Look.fg; font-size: 13px; overflow: elide; }
-                                                Text { text: r.repeat + " · " + r.next; color: Look.fg.with-alpha(0.565); font-size: 11px; overflow: elide; }
+                                                Text { text: r.repeat + " · " + r.next; color: Look.soft(0.565); font-size: 11px; overflow: elide; }
                                             }
                                             IconButton { icon: Icons.undo; spoken: @tr("Restore"); accent: root.tint.accent; clicked => { root.trash-act("restore", r.id); } }
                                             IconButton { icon: Icons.delete; spoken: @tr("Delete for good"); accent: root.tint.accent; clicked => { root.trash-act("purge", r.id); } }
@@ -1095,7 +1112,7 @@ export component ClockWindow inherits Window {
                         y: 40px;
                         width: parent.width;
                         text: @tr("The trash is empty.");
-                        color: Look.fg.with-alpha(0.565);
+                        color: Look.soft(0.565);
                         font-size: 13px;
                         horizontal-alignment: center;
                       }
@@ -1236,7 +1253,7 @@ export component ClockWindow inherits Window {
                                     border-width: 1px;
                                     border-color: label-in.has-focus ? root.tint.accent : Look.fg.with-alpha(0.15);
                                     animate border-color { duration: Motion.hover; }
-                                    if root.sheet-label == "": Text { x: 10px; text: @tr("Name (optional)"); color: Look.fg.with-alpha(0.44); font-size: 13px; vertical-alignment: center; height: parent.height; }
+                                    if root.sheet-label == "": Text { x: 10px; text: @tr("Name (optional)"); color: Look.soft(0.44); font-size: 13px; vertical-alignment: center; height: parent.height; }
                                     label-in := TextInput {
                                         x: 10px;
                                         width: parent.width - 20px;
@@ -1261,6 +1278,7 @@ export component ClockWindow inherits Window {
                                     accessible-label: root.sheet-more ? @tr("Less") : @tr("More");
                                     accessible-action-default => { root.sheet-more = !root.sheet-more; }
                                     Text {
+                                        accessible-role: none;
                                         text: (root.sheet-more ? "▾ " : "▸ ") + (root.sheet-more ? @tr("Less") : @tr("More options"));
                                         color: Look.lift(root.tint.accent, 0.3);
                                         font-size: 13px;
@@ -1282,7 +1300,7 @@ export component ClockWindow inherits Window {
                                 }
                                 if root.sheet-preview != "": Text {
                                     text: root.sheet-preview;
-                                    color: Look.fg.with-alpha(0.7);
+                                    color: Look.soft(0.7);
                                     font-size: 12px;
                                     wrap: word-wrap;
                                 }
@@ -1351,15 +1369,15 @@ export component ClockWindow inherits Window {
                                             HorizontalLayout {
                                                 padding-left: 10px;
                                                 padding-right: 10px;
-                                                Text { text: p.title; color: Look.fg; font-size: 13px; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
-                                                Text { text: p.sub; color: Look.fg.with-alpha(0.6); font-size: 11px; vertical-alignment: center; }
+                                                Text { accessible-role: none; text: p.title; color: Look.fg; font-size: 13px; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
+                                                Text { accessible-role: none; text: p.sub; color: Look.soft(0.6); font-size: 11px; vertical-alignment: center; }
                                             }
                                             pt := TouchArea { clicked => { root.sheet-pick(p.id); } }
                                         }
                                     }
                                 }
                                 ScrollHint { x: pk-flick.width - 4px; view-height: pk-flick.height; content-height: pk-flick.content-height; content-y: pk-flick.content-y; }
-                                if root.sheet-picks.length == 0: Text { y: 16px; width: parent.width; text: @tr("Nothing matches"); color: Look.fg.with-alpha(0.55); font-size: 13px; horizontal-alignment: center; }
+                                if root.sheet-picks.length == 0: Text { y: 16px; width: parent.width; text: @tr("Nothing matches"); color: Look.soft(0.55); font-size: 13px; horizontal-alignment: center; }
                             }
                         }
                     }
@@ -1375,6 +1393,7 @@ export component ClockWindow inherits Window {
                 action(id, a) => { root.toast-action(id, a); }
             }
 
+            // a11y: scrim; Escape closes it too.
             if root.glass-open: TouchArea { y: 40px; height: parent.height - 40px; clicked => { root.glass-open = false; keys.focus(); } }
             ColourBar {
                 x: parent.width - self.width - 8px;
@@ -1392,6 +1411,7 @@ export component ClockWindow inherits Window {
                 alpha-chosen(a) => { root.alpha-chosen(a); }
             }
 
+            // a11y: scrim; Escape closes it too.
             if root.menu-open: TouchArea { y: 40px; height: parent.height - 40px; clicked => { root.menu-open = false; keys.focus(); } }
             wmenu := WindowMenu {
                 tint: root.tint;
@@ -1422,6 +1442,7 @@ export component ClockWindow inherits Window {
                 dismiss => { root.menu-open = false; keys.focus(); }
             }
 
+            // a11y: scrim; Escape closes it too.
             if root.popup-open: TouchArea { y: 40px; height: parent.height - 40px; clicked => { root.popup-open = false; } }
             PopupMenu {
                 tint: root.tint;

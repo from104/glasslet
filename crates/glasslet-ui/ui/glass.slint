@@ -106,11 +106,12 @@ export component ColourBar inherits Rectangle {
             border-color: Look.fg;
         }
         Text {
+            accessible-role: none;
             x: parent.width - 50px;
             width: 40px;
             height: parent.height;
             text: Math.round(root.glass-alpha * 100) + "%";
-            color: Look.fg.with-alpha(0.753);
+            color: Look.soft(0.753);
             font-size: 11px;
             horizontal-alignment: center;
             vertical-alignment: center;
@@ -162,7 +163,7 @@ export component SearchField inherits Rectangle {
     if text == "": Text {
         x: 32px;
         text: root.placeholder;
-        color: Look.fg.with-alpha(0.439);
+        color: Look.soft(0.439);
         font-size: 13px;
         vertical-alignment: center;
         height: parent.height;

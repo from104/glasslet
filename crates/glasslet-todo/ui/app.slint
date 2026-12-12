@@ -40,7 +40,7 @@ component TrashList inherits Rectangle {
             SheetButton { text: @tr("Empty the trash"); danger: true; accent: root.accent; clicked => { root.act("empty", ""); } }
         }
     }
-    if root.rows.length == 0: Text { text: @tr("The trash is empty"); color: Look.fg.with-alpha(0.55); font-size: 13px; horizontal-alignment: center; vertical-alignment: center; }
+    if root.rows.length == 0: Text { text: @tr("The trash is empty"); color: Look.soft(0.55); font-size: 13px; horizontal-alignment: center; vertical-alignment: center; }
 }
 
 // A list as a column of the board (a big window, TODO-DESIGN §24): its
@@ -108,7 +108,7 @@ component BoardColumn inherits Rectangle {
             padding-left: 10px;
             spacing: 12px;
             VerticalLayout { alignment: center; Icon { width: 20px; height: 20px; d: TodoIcons.add-task; fill: Look.lift(root.accent, 0.2); } }
-            Text { text: @tr("Add a task"); font-size: 14px; font-weight: 600; color: Look.lift(root.accent, 0.2); vertical-alignment: center; }
+            Text { accessible-role: none; text: @tr("Add a task"); font-size: 14px; font-weight: 600; color: Look.lift(root.accent, 0.2); vertical-alignment: center; }
         }
     }
     cf := Flickable {
@@ -165,7 +165,7 @@ component BoardColumn inherits Rectangle {
         width: parent.width - 28px;
         text: root.empty-text;
         font-size: 12px;
-        color: Look.fg.with-alpha(0.5);
+        color: Look.soft(0.5);
         horizontal-alignment: center;
         wrap: word-wrap;
         opacity: root.it.empty ? 1 : 0;
@@ -306,6 +306,9 @@ export component TodoWindow inherits Window {
     // The list: a window of rows, each at its place (y).
     in property <[TaskRow]> rows;
     in property <length> rows-height;
+    // The cursor row's index (TaskRow.index; -1: none); a screen reader's
+    // focus follows it.
+    in property <int> cursor-row: -1;
     in property <bool> show-list;
     // One list is open (Where::List): its Add a task line.
     in property <bool> at-list;
@@ -507,6 +510,9 @@ export component TodoWindow inherits Window {
         flattened => { root.fullscreen-go(); }
 
         keys := FocusScope {
+            accessible-role: groupbox;
+            accessible-label: root.heading;
+            accessible-delegate-focus: root.board || root.on-page ? -1 : root.cursor-row;
             x: root.inset-left;
             y: root.inset-top;
             width: parent.width - root.inset-left - root.inset-right;
@@ -604,7 +610,7 @@ export component TodoWindow inherits Window {
                 if (e.text == Key.PageDown) { return root.key("pgdn") ? accept : reject; }
                 if (e.text == Key.Return) { return root.key("enter") ? accept : reject; }
                 if (e.text == Key.Delete) { return root.key("delete") ? accept : reject; }
-                if (e.text == Key.Menu) { return root.key("o") ? accept : reject; }
+                if (e.text == Key.Menu || (e.modifiers.shift && e.text == Key.F10)) { return root.key("o") ? accept : reject; }
                 if (e.text == " ") { return root.key("space") ? accept : reject; }
                 // Google Tasks: + = star, - unstar, ] [ indent, . the menu, ? help.
                 if (e.text == "+" || e.text == "=") { return root.key("star-on") ? accept : reject; }
@@ -666,7 +672,7 @@ export component TodoWindow inherits Window {
                             font-size: 12px;
                             font-weight: 600;
                             letter-spacing: 1.5px;
-                            color: Look.fg.with-alpha(0.651);
+                            color: Look.soft(0.651);
                             vertical-alignment: center;
                             overflow: elide;
                         }
@@ -824,13 +830,15 @@ export component TodoWindow inherits Window {
                     clip: true;
                     opacity: root.unsaved != "" ? 1 : 0;
                     animate opacity { duration: Motion.pop; }
+                    // Out of the reader's tree while there is nothing to say.
+                    visible: self.opacity > 0.01;
                     border-radius: 10px;
                     background: Look.danger-ink.with-alpha(0.16);
                     border-width: 1px;
                     border-color: Look.danger-ink.with-alpha(0.45);
                     accessible-role: text;
                     accessible-label: root.unsaved;
-                    Text { x: 10px; width: parent.width - 110px; text: root.unsaved; font-size: 12px; color: Look.fg; vertical-alignment: center; overflow: elide; }
+                    Text { accessible-role: none; x: 10px; width: parent.width - 110px; text: root.unsaved; font-size: 12px; color: Look.fg; vertical-alignment: center; overflow: elide; }
                     SheetButton { width: 100px; x: parent.width - self.width; y: 0px; height: 32px; text: @tr("Try again"); accent: root.tint.accent; clicked => { root.header("retry"); } }
                 }
 
@@ -903,7 +911,7 @@ export component TodoWindow inherits Window {
                                     width: parent.width - 44px;
                                     height: parent.height;
                                     text: root.quick-example;
-                                    color: Look.fg.with-alpha(0.42);
+                                    color: Look.soft(0.42);
                                     font-size: 13px;
                                     vertical-alignment: center;
                                     overflow: elide;
@@ -954,7 +962,7 @@ export component TodoWindow inherits Window {
                                 remove => { root.quick-chip(i, false); quick-field.focus(); }
                                 pick => { root.quick-chip(i, true); quick-field.focus(); }
                             }
-                            if root.quick-hint != "": Text { text: root.quick-hint; font-size: 11px; color: Look.fg.with-alpha(0.6); vertical-alignment: center; }
+                            if root.quick-hint != "": Text { text: root.quick-hint; font-size: 11px; color: Look.soft(0.6); vertical-alignment: center; }
                         }
                         // V: moving a task.
                         Rectangle {
@@ -980,7 +988,7 @@ export component TodoWindow inherits Window {
                                 padding-left: 12px;
                                 spacing: 12px;
                                 VerticalLayout { alignment: center; Icon { width: 20px; height: 20px; d: TodoIcons.add-task; fill: Look.lift(root.tint.accent, 0.2); } }
-                                Text { text: @tr("Add a task"); font-size: 14px; font-weight: 600; color: Look.lift(root.tint.accent, 0.2); vertical-alignment: center; }
+                                Text { accessible-role: none; text: @tr("Add a task"); font-size: 14px; font-weight: 600; color: Look.lift(root.tint.accent, 0.2); vertical-alignment: center; }
                             }
                         }
                         list-area := Rectangle {
@@ -1001,6 +1009,7 @@ export component TodoWindow inherits Window {
                                 // A taller window shows more rows: render them too.
                                 changed height => { root.list-scrolled(self.content-y); }
                                 for r in root.rows: TaskRowView {
+                                    accessible-item-index: r.index;
                                     x: 0;
                                     y: r.y;
                                     animate y { duration: Motion.move; easing: Ease.out; }
@@ -1041,7 +1050,7 @@ export component TodoWindow inherits Window {
                                 width: parent.width - 32px;
                                 text: root.empty-text;
                                 font-size: 13px;
-                                color: Look.fg.with-alpha(0.6);
+                                color: Look.soft(0.6);
                                 horizontal-alignment: center;
                                 wrap: word-wrap;
                                 opacity: root.empty && !root.board ? 1 : 0;
@@ -1282,7 +1291,7 @@ export component TodoWindow inherits Window {
                             height: root.mobile ? 48px : 30px;
                             spacing: 6px;
                             RoundButton { touch: root.touch; tab: true; icon: Icons.back; spoken: @tr("Back") + " (Esc)"; clicked => { root.detail-act("close"); } }
-                            Text { horizontal-stretch: 1; text: @tr("Details"); font-size: 12px; font-weight: 600; letter-spacing: 1px; color: Look.fg.with-alpha(0.6); vertical-alignment: center; }
+                            Text { horizontal-stretch: 1; text: @tr("Details"); font-size: 12px; font-weight: 600; letter-spacing: 1px; color: Look.soft(0.6); vertical-alignment: center; }
                             if root.mobile: RoundButton {
                                 touch: true;
                                 icon: Icons.delete;
@@ -1401,8 +1410,8 @@ export component TodoWindow inherits Window {
                             edited(t) => { root.detail-edit("note", t); }
                             escape => { root.detail-act("save"); if (root.confirm-id == "") { keys.focus(); } }
                         }
-                        if root.d-steps != "": Text { text: root.d-steps; font-size: 11px; color: Look.fg.with-alpha(0.6); }
-                        Text { text: root.d-meta; font-size: 11px; color: Look.fg.with-alpha(0.55); wrap: word-wrap; }
+                        if root.d-steps != "": Text { text: root.d-steps; font-size: 11px; color: Look.soft(0.6); }
+                        Text { text: root.d-meta; font-size: 11px; color: Look.soft(0.55); wrap: word-wrap; }
                         // A phone: a subtask under this one (Google Tasks' "Add subtasks").
                         if root.mobile && !root.d-done: HorizontalLayout {
                             alignment: start;
@@ -1526,7 +1535,7 @@ export component TodoWindow inherits Window {
                             height: parent.height;
                             text: @tr("New task");
                             font-size: 15px;
-                            color: Look.fg.with-alpha(0.42);
+                            color: Look.soft(0.42);
                             vertical-alignment: center;
                             visible: root.quick-text == "";
                         }
@@ -1597,6 +1606,7 @@ export component TodoWindow inherits Window {
             }
 
             // Date picker and time keypad.
+            // a11y: scrim; Escape closes it too.
             if root.dp-open || root.tk-open: TouchArea { y: root.mobile ? 0px : 40px; height: parent.height - self.y; clicked => { root.close-popups(); } }
             dp := DatePicker {
                 keep-focus: root.touch;
@@ -1647,7 +1657,7 @@ export component TodoWindow inherits Window {
                     y: 10px;
                     width: parent.width - 20px;
                     spacing: 8px;
-                    Text { text: root.tk-title; font-size: 12px; color: Look.fg.with-alpha(0.6); horizontal-alignment: center; }
+                    Text { text: root.tk-title; font-size: 12px; color: Look.soft(0.6); horizontal-alignment: center; }
                     Text { text: root.tk-text; font-size: 28px; font-weight: 300; color: Look.fg; horizontal-alignment: center; }
                     TimeKeypad { accent: root.tint.accent; double-zero: true; key(k) => { root.tk-key(k); if (!root.touch) { tk-keys.focus(); } } }
                     HorizontalLayout {
@@ -1667,6 +1677,7 @@ export component TodoWindow inherits Window {
                 action(id, a) => { root.toast-action(id, a); }
             }
 
+            // a11y: scrim; Escape closes it too.
             if root.glass-open: TouchArea { y: root.mobile ? 0px : 40px; height: parent.height - self.y; clicked => { root.close-popups(); } }
             ColourBar {
                 x: parent.width - self.width - 8px;
@@ -1684,6 +1695,7 @@ export component TodoWindow inherits Window {
                 alpha-chosen(a) => { root.alpha-chosen(a); }
             }
 
+            // a11y: scrim; Escape closes it too.
             if root.menu-open: TouchArea { y: root.mobile ? 0px : 40px; height: parent.height - self.y; clicked => { root.close-popups(); } }
             wmenu := WindowMenu {
                 tint: root.tint;
@@ -1717,6 +1729,7 @@ export component TodoWindow inherits Window {
                 dismiss => { root.menu-open = false; keys.focus(); }
             }
 
+            // a11y: scrim; Escape closes it too.
             if root.popup-open: TouchArea { y: root.mobile ? 0px : 40px; height: parent.height - self.y; clicked => { root.close-popups(); } }
             PopupMenu {
                 tint: root.tint;

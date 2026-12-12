@@ -282,6 +282,7 @@ pub fn look_into(g: Look<'_>) {
     g.set_mode(mode);
     g.set_system_light(light);
     g.set_system_reduce_motion(crate::platform::look::reduce_motion());
+    g.set_system_contrast(crate::platform::look::high_contrast());
 }
 
 /// The window's requests once it exists (KDE blur, no blink on resize), as

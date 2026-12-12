@@ -28,7 +28,7 @@ component SheetButton inherits Rectangle {
     animate background { duration: Motion.hover; }
     border-width: 1px;
     border-color: strong ? accent : Look.fg.with-alpha(0.15);
-    sbt := Text { text: root.text; color: root.danger ? Look.danger-ink : root.strong ? Look.on-solid : Look.fg; font-size: 13px; font-weight: root.strong ? 600 : 400; horizontal-alignment: center; vertical-alignment: center; }
+    sbt := Text { accessible-role: none; text: root.text; color: root.danger ? Look.danger-ink : root.strong ? Look.on-solid : Look.fg; font-size: 13px; font-weight: root.strong ? 600 : 400; horizontal-alignment: center; vertical-alignment: center; }
     KeyFocus { radius: 10px; press => { root.clicked(); } }
     sb := TouchArea { clicked => { root.clicked(); } }
 }
@@ -44,6 +44,7 @@ component TapChip inherits Rectangle {
     horizontal-stretch: 0;
     height: Phone.on ? 44px : 30px;
     tc := Chip { width: parent.width; y: (parent.height - self.height) / 2; text: root.text; on: root.on; accent: root.accent; clicked => { root.clicked(); } }
+    // a11y: the finger-sized margin of the chip above, which is the node.
     if Phone.on: TouchArea { clicked => { root.clicked(); } }
 }
 
@@ -72,7 +73,7 @@ component TrashList inherits Rectangle {
             }
         }
     }
-    if root.rows.length == 0: Text { text: @tr("The trash is empty"); color: Look.fg.with-alpha(0.55); font-size: 13px; horizontal-alignment: center; vertical-alignment: center; }
+    if root.rows.length == 0: Text { text: @tr("The trash is empty"); color: Look.soft(0.55); font-size: 13px; horizontal-alignment: center; vertical-alignment: center; }
 }
 
 // The side bar (GCAL-PARITY §H, Google Calendar's left column): Create, a
@@ -121,7 +122,7 @@ component DaySide inherits Rectangle {
                     accessible-label: @tr("Create") + " (C)";
                     accessible-action-default => { root.create(); }
                     Icon { x: 14px; y: (parent.height - 22px) / 2; width: 22px; height: 22px; d: Icons.add; fill: Look.ink(root.accent); }
-                    crt := Text { x: 44px; height: parent.height; text: @tr("Create"); font-size: 14px; font-weight: 600; color: Look.fg; vertical-alignment: center; }
+                    crt := Text { accessible-role: none; x: 44px; height: parent.height; text: @tr("Create"); font-size: 14px; font-weight: 600; color: Look.fg; vertical-alignment: center; }
                     KeyFocus { radius: parent.height / 2; press => { root.create(); } }
                     ca := TouchArea { clicked => { root.create(); } }
                 }
@@ -151,7 +152,7 @@ component DaySide inherits Rectangle {
             HorizontalLayout {
                 height: root.touch ? 44px : 28px;
                 padding-left: 8px;
-                Text { horizontal-stretch: 1; text: @tr("My calendars"); font-size: 12px; font-weight: 700; color: Look.fg.with-alpha(0.7); vertical-alignment: center; }
+                Text { horizontal-stretch: 1; text: @tr("My calendars"); font-size: 12px; font-weight: 700; color: Look.soft(0.7); vertical-alignment: center; }
                 HeadButton { icon: Icons.add; spoken: @tr("New calendar") + " (+)"; accent: root.accent; clicked => { root.cal-act("add", ""); } }
             }
             for c[i] in root.cal-rows: CalRowView {
@@ -162,12 +163,12 @@ component DaySide inherits Rectangle {
                 toggle => { root.cal-act("toggle", c.id); }
                 menu(x, y) => { root.cal-act("menu:" + (self.absolute-position.x + x) / 1px + ":" + (self.absolute-position.y + y) / 1px, c.id); }
             }
-            if root.cal-rows.length == 0: HorizontalLayout { padding-left: 8px; Text { height: 28px; text: @tr("No calendars yet"); font-size: 12px; color: Look.fg.with-alpha(0.55); vertical-alignment: center; } }
+            if root.cal-rows.length == 0: HorizontalLayout { padding-left: 8px; Text { height: 28px; text: @tr("No calendars yet"); font-size: 12px; color: Look.soft(0.55); vertical-alignment: center; } }
             Rectangle { height: 8px; }
             HorizontalLayout {
                 height: root.touch ? 44px : 28px;
                 padding-left: 8px;
-                Text { text: @tr("Other calendars"); font-size: 12px; font-weight: 700; color: Look.fg.with-alpha(0.7); vertical-alignment: center; }
+                Text { text: @tr("Other calendars"); font-size: 12px; font-weight: 700; color: Look.soft(0.7); vertical-alignment: center; }
             }
             CalRowView { plain: true; c: { id: "!holidays", name: @tr("Holidays"), accent: Look.danger-ink, shown: root.show-holidays, count: 0 }; toggle => { root.cal-act("toggle", "!holidays"); } }
             // Android reads no Todo yet (MOBILE-DAY.md).
@@ -278,6 +279,10 @@ export component DayWindow inherits Window {
     in property <int> slot-col;
     in property <float> slot-min;
     in property <bool> slot-shown;
+    // What a screen reader says for the slot cursor, and the month cell the
+    // key cursor is on (-1: none); its focus follows them.
+    in property <string> slot-label;
+    in property <int> cursor-cell: -1;
     in-out property <length> grid-scroll;
     in property <string> zone-label;
     // The hour's height (`-` `=`).
@@ -550,6 +555,10 @@ export component DayWindow inherits Window {
         flattened => { root.fullscreen-go(); }
 
         keys := FocusScope {
+            accessible-role: groupbox;
+            accessible-label: root.period;
+            // The slot cursor's index is its half hour among the shown days'.
+            accessible-delegate-focus: month-page.here ? root.cursor-cell : grid-page.here && root.slot-shown ? root.slot-col * 48 + floor(root.slot-min / 30) : -1;
             opacity: glass.veil;
             x: root.inset-left;
             y: root.inset-top;
@@ -649,7 +658,7 @@ export component DayWindow inherits Window {
                 if (e.text == Key.Return) { return root.key("enter") ? accept : reject; }
                 if (e.text == Key.Delete) { return root.key("delete") ? accept : reject; }
                 if (e.text == Key.Backspace) { return root.key("backspace") ? accept : reject; }
-                if (e.text == Key.Menu) { return root.key("o") ? accept : reject; }
+                if (e.text == Key.Menu || (e.modifiers.shift && e.text == Key.F10)) { return root.key("o") ? accept : reject; }
                 if (e.text == " ") { return root.key("space") ? accept : reject; }
                 if (e.text == "+") { return root.key("cal-add") ? accept : reject; }
                 if (e.text == "/") { return root.key("search") ? accept : reject; }
@@ -697,7 +706,7 @@ export component DayWindow inherits Window {
                     Rectangle {
                         horizontal-stretch: 1;
                         accessible-role: button;
-                        accessible-label: root.page == "" ? root.period + ", " + @tr("Go to a date") : "";
+                        accessible-label: root.page == "" ? root.period + ", " + @tr("Go to a date") : ht.text;
                         accessible-action-default => { if (root.page == "") { root.dismiss-popups(); root.header("goto"); } }
                         border-radius: 22px;
                         background: mpa.pressed && root.page == "" ? Look.fg.with-alpha(0.12) : transparent;
@@ -705,7 +714,8 @@ export component DayWindow inherits Window {
                         HorizontalLayout {
                             padding-left: 8px;
                             spacing: 4px;
-                            Text {
+                            ht := Text {
+                                accessible-role: none;
                                 text: root.page == "settings" ? @tr("Settings") : root.page == "trash" ? @tr("Trash") : root.page == "help" ? @tr("Help") : root.period;
                                 font-size: 17px;
                                 font-weight: 600;
@@ -786,7 +796,7 @@ export component DayWindow inherits Window {
                             font-size: root.compact && !root.on-page ? 13px : 12px;
                             font-weight: 600;
                             letter-spacing: root.compact && !root.on-page ? 0px : 1.5px;
-                            color: Look.fg.with-alpha(root.compact && !root.on-page ? 0.9 : 0.651);
+                            color: Look.soft(root.compact && !root.on-page ? 0.9 : 0.651);
                             vertical-alignment: center;
                             overflow: elide;
                         }
@@ -878,6 +888,7 @@ export component DayWindow inherits Window {
                         background: pa.has-hover ? Look.fg.with-alpha(0.08) : transparent;
                         animate background { duration: Motion.hover; }
                         Text {
+                            accessible-role: none;
                             x: 6px;
                             width: parent.width - 12px;
                             text: root.period;
@@ -919,12 +930,13 @@ export component DayWindow inherits Window {
                             x: 36px;
                             height: parent.height;
                             text: @tr("Tomorrow 3pm meeting 1h @calendar #tag");
-                            color: Look.fg.with-alpha(0.38);
+                            color: Look.soft(0.38);
                             font-size: 13px;
                             vertical-alignment: center;
                             visible: root.quick-text == "" && root.quick-plain;
                         }
                         quick-field := TextInput {
+                            accessible-label: @tr("Quick add");
                             x: 36px;
                             width: parent.width - 44px;
                             height: parent.height;
@@ -951,7 +963,7 @@ export component DayWindow inherits Window {
                         spacing: 5px;
                         alignment: start;
                         for q[i] in root.quick-chips: QuickChipView { q: q; accent: root.tint.accent; remove => { root.quick-chip(i); quick-field.focus(); } }
-                        if root.quick-hint != "": Text { text: root.quick-hint; font-size: 11px; color: Look.fg.with-alpha(0.55); vertical-alignment: center; }
+                        if root.quick-hint != "": Text { text: root.quick-hint; font-size: 11px; color: Look.soft(0.55); vertical-alignment: center; }
                     }
                 }
 
@@ -1043,7 +1055,7 @@ export component DayWindow inherits Window {
                                 font-weight: 600;
                                 horizontal-alignment: center;
                                 vertical-alignment: center;
-                                color: (root.weekday-kinds[i] == 2 ? Look.danger-ink : root.weekday-kinds[i] == 1 ? Look.sat-ink : Look.fg).with-alpha(0.75);
+                                color: (root.weekday-kinds[i] == 2 ? Look.danger-ink : root.weekday-kinds[i] == 1 ? Look.sat-ink : Look.fg).with-alpha(Look.soft-alpha(0.75));
                             }
                         }
                         Rectangle {
@@ -1057,6 +1069,9 @@ export component DayWindow inherits Window {
                                 opacity: root.slide-o;
                                 animate opacity { duration: root.snap ? 0ms : Motion.pop; easing: Ease.out; }
                                 for c[i] in root.cells: MonthCellView {
+                                    // Indexed only while shown: the time grid's slots
+                                    // use the same numbers.
+                                    accessible-item-index: month-page.here ? i : -1;
                                     x: mod(i, 7) * month-page.cw;
                                     y: floor(i / 7) * month-page.ch;
                                     width: month-page.cw;
@@ -1107,7 +1122,7 @@ export component DayWindow inherits Window {
                             text: root.hint;
                             font-size: 12px;
                             horizontal-alignment: center;
-                            color: Look.fg.with-alpha(0.5);
+                            color: Look.soft(0.5);
                             opacity: root.month-empty ? 1 : 0;
                             animate opacity { duration: Motion.pop; }
                         }
@@ -1144,6 +1159,7 @@ export component DayWindow inherits Window {
                                     slot-col: root.slot-col;
                                     slot-min: root.slot-min;
                                     slot-shown: root.slot-shown;
+                                    slot-label: root.slot-label;
                                     scroll-y <=> root.grid-scroll;
                                     zone-label: root.zone-label;
                                     hour-h: root.hour-h * 1px;
@@ -1193,7 +1209,7 @@ export component DayWindow inherits Window {
                             opacity: root.rows.length == 0 ? 1 : 0;
                             animate opacity { duration: Motion.pop; }
                             visible: self.opacity > 0.01;
-                            Text { text: root.list-empty; font-size: 13px; color: Look.fg.with-alpha(0.55); horizontal-alignment: center; }
+                            Text { text: root.list-empty; font-size: 13px; color: Look.soft(0.55); horizontal-alignment: center; }
                             if !root.mobile: HorizontalLayout { alignment: center; SheetButton { text: "+ " + @tr("New event"); accent: root.tint.accent; clicked => { root.header("add"); } } }
                         }
                     }
@@ -1217,6 +1233,7 @@ export component DayWindow inherits Window {
             }
 
             // The day pop-up (28 px rows), beside the picked cell.
+            // a11y: scrim; Escape closes it too.
             if root.day-open: TouchArea { y: root.mobile ? 0px : 40px; height: parent.height - self.y; clicked => { root.day-open = false; keys.focus(); } }
             day-pop := Rectangle {
                 property <bool> shown: root.day-open && root.page == "";
@@ -1306,12 +1323,13 @@ export component DayWindow inherits Window {
                                 x: 10px;
                                 height: parent.height;
                                 text: @tr("Add a title");
-                                color: Look.fg.with-alpha(0.38);
+                                color: Look.soft(0.38);
                                 font-size: 14px;
                                 vertical-alignment: center;
                                 visible: root.qc-title == "";
                             }
                             qc-field := TextInput {
+                                accessible-label: @tr("Title");
                                 x: 10px;
                                 width: parent.width - 20px;
                                 height: parent.height;
@@ -1557,8 +1575,8 @@ export component DayWindow inherits Window {
                         height: root.mobile ? 48px : 28px;
                         spacing: 6px;
                         if root.mobile: CardButton { icon: Icons.back; spoken: @tr("Back"); clicked => { root.sheet-act(root.s-scope ? "scope-cancel" : "close"); } }
-                        Text { text: root.sheet-heading; font-size: 13px; font-weight: 700; color: Look.fg.with-alpha(0.75); vertical-alignment: center; }
-                        Text { horizontal-stretch: 1; text: root.s-state; font-size: 11px; color: root.s-unsaved ? Look.danger-ink : Look.fg.with-alpha(0.5); vertical-alignment: center; horizontal-alignment: right; animate color { duration: Motion.hover; } }
+                        Text { text: root.sheet-heading; font-size: 13px; font-weight: 700; color: Look.soft(0.75); vertical-alignment: center; }
+                        Text { horizontal-stretch: 1; text: root.s-state; font-size: 11px; color: root.s-unsaved ? Look.danger-ink : Look.soft(0.5); vertical-alignment: center; horizontal-alignment: right; animate color { duration: Motion.hover; } }
                         if root.s-unsaved: SheetButton { text: @tr("Try again"); accent: root.tint.accent; clicked => { root.sheet-act("retry"); } }
                         if root.s-is-new: SheetButton { text: @tr("Create") + " ↵"; strong: true; accent: root.tint.accent; clicked => { root.sheet-act("create"); } }
                         if !root.mobile: WindowButton {
@@ -1649,7 +1667,7 @@ export component DayWindow inherits Window {
                                 HorizontalLayout {
                                     spacing: 6px;
                                     VerticalLayout { alignment: center; Icon { width: 18px; height: 18px; d: DayIcons.bell; fill: Look.fg.with-alpha(0.6); } }
-                                    Text { text: @tr("Remind"); font-size: 12px; color: Look.fg.with-alpha(0.6); vertical-alignment: center; }
+                                    Text { text: @tr("Remind"); font-size: 12px; color: Look.soft(0.6); vertical-alignment: center; }
                                 }
                                 ChipRow {
                                     for c in root.s-reminds: TapChip { text: c.label; on: c.on; accent: root.tint.accent; clicked => { root.sheet-act("remind:" + c.id); } }
@@ -1667,7 +1685,7 @@ export component DayWindow inherits Window {
                                 SheetField { icon: DayIcons.place; text <=> root.s-place; placeholder: @tr("Place"); edited(t) => { root.sheet-edit("place", t); } }
                                 SheetField { multi: true; text <=> root.s-note; placeholder: @tr("Note"); edited(t) => { root.sheet-edit("note", t); } }
                                 SheetField { text <=> root.s-tags; placeholder: @tr("Tags (comma between)"); edited(t) => { root.sheet-edit("tags", t); } }
-                                if root.s-links != "": Text { text: root.s-links; font-size: 11px; color: Look.fg.with-alpha(0.6); wrap: word-wrap; }
+                                if root.s-links != "": Text { text: root.s-links; font-size: 11px; color: Look.soft(0.6); wrap: word-wrap; }
                                 HorizontalLayout {
                                     spacing: 6px;
                                     if root.s-can-todo: SheetButton { text: @tr("Make a task"); accent: root.tint.accent; clicked => { root.sheet-act("todo"); } }
@@ -1696,6 +1714,7 @@ export component DayWindow inherits Window {
             }
 
             // The date picker and the time keypad.
+            // a11y: scrim; Escape closes it too.
             if root.dp-open || root.tk-open: TouchArea { clicked => { root.dp-open = false; root.tk-open = false; root.refocus(); } }
             // Phone: finger-sized days; for the month title it drops down
             // under the bar (Google Calendar's month picker).
@@ -1761,7 +1780,7 @@ export component DayWindow inherits Window {
                     y: 10px;
                     width: parent.width - 20px;
                     spacing: 8px;
-                    Text { text: root.tk-title; font-size: 12px; color: Look.fg.with-alpha(0.6); horizontal-alignment: center; }
+                    Text { text: root.tk-title; font-size: 12px; color: Look.soft(0.6); horizontal-alignment: center; }
                     Text { text: root.tk-text; font-size: 28px; font-weight: 300; color: Look.fg; horizontal-alignment: center; }
                     TimeKeypad { accent: root.tint.accent; double-zero: true; key(k) => { root.tk-key(k); if (!root.touch) { tk-keys.focus(); } } }
                     HorizontalLayout {
@@ -1781,6 +1800,7 @@ export component DayWindow inherits Window {
                 action(id, a) => { root.toast-action(id, a); }
             }
 
+            // a11y: scrim; Escape closes it too.
             if root.glass-open: TouchArea { y: root.mobile ? 0px : 40px; height: parent.height - self.y; clicked => { root.glass-open = false; keys.focus(); } }
             ColourBar {
                 touch: root.touch;
@@ -1799,6 +1819,7 @@ export component DayWindow inherits Window {
                 alpha-chosen(a) => { root.alpha-chosen(a); }
             }
 
+            // a11y: scrim; Escape closes it too.
             if root.menu-open: TouchArea { y: root.mobile ? 0px : 40px; height: parent.height - self.y; clicked => { root.menu-open = false; keys.focus(); } }
             wmenu := WindowMenu {
                 touch: root.touch;
@@ -1861,6 +1882,7 @@ export component DayWindow inherits Window {
                 dismiss => { root.menu-open = false; keys.focus(); }
             }
 
+            // a11y: scrim; Escape closes it too.
             if root.popup-open: TouchArea { clicked => { root.popup-open = false; root.refocus(); } }
             PopupMenu {
                 touch: root.touch;

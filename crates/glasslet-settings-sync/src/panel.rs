@@ -958,7 +958,7 @@ const WORDS: &[(&str, &str)] = &[
     ("Google Drive sync", "구글 드라이브 동기화"),
     (
         "Google sign-in is not available in this build",
-        "이 빌드에서는 구글 로그인을 쓸 수 없어요",
+        "이 빌드에서는 구글 로그인을 쓸 수 없습니다",
     ),
     ("Google account", "구글 계정"),
     ("Sign in", "로그인"),
@@ -981,40 +981,40 @@ const WORDS: &[(&str, &str)] = &[
     ("Off", "꺼짐"),
     ("Syncing…", "동기화하는 중…"),
     ("Signing in to Google…", "구글 로그인 중…"),
-    ("Sign in to Google again", "구글에 다시 로그인해 주세요"),
+    ("Sign in to Google again", "구글에 다시 로그인해 주십시오"),
     ("Not synced yet", "아직 동기화 안 함"),
     ("Sync failed: {}", "동기화 실패: {}"),
     ("Synced {}", "{} 동기화함"),
     ("Google sign-in failed: {}", "구글 로그인 실패: {}"),
     (
         "Google Drive sync is on ({})",
-        "구글 드라이브 동기화를 켰어요 ({})",
+        "구글 드라이브 동기화를 켰습니다 ({})",
     ),
     (
         "Signed in as {}, not the account asked for: added it as another account",
-        "고른 계정이 아니라 {}(으)로 로그인해서 다른 계정으로 추가했어요",
+        "고른 계정이 아니라 {}(으)로 로그인해서 다른 계정으로 추가했습니다",
     ),
-    ("Added {}", "{} 계정을 추가했어요"),
-    ("Signed in again ({})", "다시 로그인했어요 ({})"),
+    ("Added {}", "{} 계정을 추가했습니다"),
+    ("Signed in again ({})", "다시 로그인했습니다 ({})"),
     (
         "Removed {} from this PC. Nothing was deleted.",
-        "이 PC에서 {} 계정을 뺐어요. 지운 것은 없어요.",
+        "이 PC에서 {} 계정을 뺐습니다. 지운 것은 없습니다.",
     ),
     (
         "Removed {} from this PC, but the keychain kept its sign-in",
-        "이 PC에서 {} 계정을 뺐지만 키체인에 로그인이 남았어요",
+        "이 PC에서 {} 계정을 뺐지만 키체인에 로그인이 남았습니다",
     ),
     (
         "Could not remove the account: {}",
-        "계정을 빼지 못했어요: {}",
+        "계정을 빼지 못했습니다: {}",
     ),
     (
         "Google Drive sync now uses {}",
-        "이제 {} 계정으로 드라이브 동기화를 해요",
+        "이제 {} 계정으로 드라이브 동기화를 합니다",
     ),
     (
         "Could not change the Drive account: {}",
-        "드라이브 계정을 바꾸지 못했어요: {}",
+        "드라이브 계정을 바꾸지 못했습니다: {}",
     ),
     ("Drive", "드라이브"),
     ("Calendar", "캘린더"),
@@ -1022,16 +1022,16 @@ const WORDS: &[(&str, &str)] = &[
     ("Use for Drive sync", "드라이브 동기화에 쓰기"),
     (
         "Press again: Drive sync moves to {}. This PC's memos and tasks join that Drive, settings become the ones kept there (if any); nothing leaves the old one.",
-        "한 번 더 누르면 드라이브 동기화를 {} 계정으로 옮겨요. 이 PC의 메모·할 일은 그 드라이브에 합쳐지고, 설정은 그 드라이브에 있던 것으로 바뀌어요(있으면). 원래 드라이브에서 빠지는 것은 없어요.",
+        "한 번 더 누르면 드라이브 동기화를 {} 계정으로 옮깁니다. 이 PC의 메모·할 일은 그 드라이브에 합쳐지고, 설정은 그 드라이브에 있던 것으로 바뀝니다(있으면). 원래 드라이브에서 빠지는 것은 없습니다.",
     ),
     ("Remove from this PC", "이 PC에서 빼기"),
     (
         "Press again to remove. Drive sync turns off; nothing is deleted.",
-        "한 번 더 누르면 빼요. 드라이브 동기화가 꺼지고, 지우는 것은 없어요.",
+        "한 번 더 누르면 뺍니다. 드라이브 동기화가 꺼지고, 지우는 것은 없습니다.",
     ),
     (
         "Press again to remove. What it syncs stops; nothing is deleted.",
-        "한 번 더 누르면 빼요. 이 계정의 동기화가 멈추고, 지우는 것은 없어요.",
+        "한 번 더 누르면 뺍니다. 이 계정의 동기화가 멈추고, 지우는 것은 없습니다.",
     ),
     ("Add a Google account", "구글 계정 추가"),
     ("Working…", "처리하는 중…"),
@@ -1464,7 +1464,7 @@ mod tests {
         a.client = false;
         let rows = a.head("ko", 0, &Shown::Hidden, false, false);
         assert_eq!(ids(&rows), ["", "sync-account", "logs-open"]);
-        assert_eq!(rows[1].value, "이 빌드에서는 구글 로그인을 쓸 수 없어요");
+        assert_eq!(rows[1].value, "이 빌드에서는 구글 로그인을 쓸 수 없습니다");
         assert!(a.tail("ko").is_empty());
     }
 

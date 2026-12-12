@@ -271,3 +271,17 @@ pub fn schedule_alarms(list: &[(i64, String)]) {
         Ok(())
     });
 }
+
+/// The phone's font size setting (Settings > Display > Font size), 1.0 at
+/// the default.
+pub fn font_scale() -> Option<f32> {
+    with_env(|env, act, _| {
+        let res = env
+            .call_method(act, "getResources", "()Landroid/content/res/Resources;", &[])?
+            .l()?;
+        let conf = env
+            .call_method(&res, "getConfiguration", "()Landroid/content/res/Configuration;", &[])?
+            .l()?;
+        env.get_field(&conf, "fontScale", "F")?.f()
+    })
+}

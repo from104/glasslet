@@ -5,22 +5,22 @@
 1 hour before	1시간 전
 10 min before	10분 전
 @{} (new calendar)	@{} (새 캘린더)
-Added on {}	{}에 더했어요
+Added on {}	{}에 더했습니다
 All	모든 회차
 All day	종일
 All of the repeat	반복 전체
 Always on top, off	항상 위, 끔
 Always on top, on	항상 위, 켬
-Another program is writing; try again	다른 프로그램이 쓰는 중이에요. 다시 해 보세요
+Another program is writing; try again	다른 프로그램이 쓰는 중입니다. 다시 해 보십시오
 At start	정시
 Back	뒤로
 Calendar {}	캘린더 {}
 Calendar name · Enter keeps · Esc cancels	캘린더 이름 · Enter 저장 · Esc 취소
 Calendars	캘린더
 Cancel	취소
-Changed outside while open	여는 동안 바깥에서 바뀌었어요
+Changed outside while open	여는 동안 바깥에서 바뀌었습니다
 Clear	지우기
-Clock is not running, so it will not ring	Clock이 꺼져 있어 울리지 않아요
+Clock is not running, so it will not ring	Clock이 꺼져 있어 울리지 않습니다
 Close	닫기
 Color and opacity	색과 불투명도
 Color theme	색 테마
@@ -28,7 +28,7 @@ Copied: {}	복사함: {}
 Copy (Ctrl+C)	복사 (Ctrl+C)
 Day	일정
 Delete	삭제
-Delete for good?	영구 삭제할까요?
+Delete for good?	영구 삭제하시겠습니까?
 Does not repeat	반복 안 함
 Done / not done	완료 / 안 끝남
 Duplicate	복제
@@ -37,7 +37,7 @@ Ends	끝
 Ends at	끝나는 시각
 Event	일정
 Event (repeats)	일정 (반복)
-Every action has one key (two at most). Sticky keys work: press Alt or Ctrl, then the key.	모든 동작에 키 하나(많아야 둘)가 있어요. 고정 키도 돼요: Alt나 Ctrl을 누른 뒤 키를 누르세요.
+Every action has one key (two at most). Sticky keys work: press Alt or Ctrl, then the key.	모든 동작에 키 하나(많아야 둘)가 있습니다. 고정 키도 됩니다: Alt나 Ctrl을 누른 뒤 키를 누르십시오.
 Every day	매일
 Every month on the {}	매월 {}일
 Every week on {}	매주 {}
@@ -50,12 +50,12 @@ Hide	숨기기
 Holidays	공휴일
 Import .ics	.ics 가져오기
 Import: glasslet-cli day import FILE.ics (the window's import comes in 1.5)	가져오기: glasslet-cli day import 파일.ics (창에서 가져오기는 1.5차)
-It changed outside, so it cannot be undone	바깥에서 바뀌어 되돌릴 수 없어요
-It changed outside; shown again	바깥에서 바뀌어 다시 보여요
-Its {} events go with it.	일정 {}개도 함께 가요.
+It changed outside, so it cannot be undone	바깥에서 바뀌어 되돌릴 수 없습니다
+It changed outside; shown again	바깥에서 바뀌어 다시 보입니다
+Its {} events go with it.	일정 {}개도 함께 갑니다.
 Keep mine	내 것으로 덮기
 Keep this copy (other copy to the trash)	이쪽 남기기 (다른 사본은 휴지통으로)
-Kept for 30 days, then deleted.	30일 보관한 뒤 지워요.
+Kept for 30 days, then deleted.	30일 보관한 뒤 지웁니다.
 Less	접기
 Links	링크
 List	목록
@@ -71,10 +71,10 @@ Minimize	최소화
 Month	월
 More	더보기
 Move (V)	옮기기 (V)
-Move \"{}\" to the trash?	\"{}\"을(를) 휴지통으로 옮길까요?
+Move \"{}\" to the trash?	\"{}\"을(를) 휴지통으로 옮기시겠습니까?
 Move to calendar…	캘린더 옮기기…
-Moved to the trash	휴지통으로 옮겼어요
-Moved to {}	{}(으)로 옮겼어요
+Moved to the trash	휴지통으로 옮겼습니다
+Moved to {}	{}(으)로 옮겼습니다
 Moving to {} · arrows move · Enter: here · Esc: back	{}(으)로 옮기는 중 · 화살표로 옮김 · Enter: 여기 · Esc: 제자리
 My events	내 일정
 New all-day event	새 종일 일정
@@ -84,17 +84,17 @@ New event this day	이 날에 일정
 Next	다음
 Next month	다음 달
 No	아니요
-No events coming up	다가오는 일정이 없어요
-No events this day	이 날은 일정이 없어요
+No events coming up	다가오는 일정이 없습니다
+No events this day	이 날은 일정이 없습니다
 None	없음
-Not a time	시각이 아니에요
+Not a time	시각이 아닙니다
 Not found	찾을 수 없음
 Not saved	저장 안 됨
 Note	메모
-Nothing found	찾은 것이 없어요
+Nothing found	찾은 것이 없습니다
 Nothing planned	일정 없음
-Nothing to undo	되돌릴 것이 없어요
-Occurrence removed	이 회차를 뺐어요
+Nothing to undo	되돌릴 것이 없습니다
+Occurrence removed	이 회차를 뺐습니다
 On {} · Enter adds · Ctrl+E: more	{} · Enter로 더하기 · Ctrl+E: 자세히
 On {} · Enter adds	{} · Enter로 더하기
 Only this one	이번만
@@ -102,7 +102,7 @@ Open	열기
 Open in Todo	Todo에서 열기
 Overdue tasks	지난 할일
 Paste (Ctrl+V)	붙여넣기 (Ctrl+V)
-Pasted	붙여넣었어요
+Pasted	붙여넣었습니다
 Place	장소
 Previous	이전
 Previous month	이전 달
@@ -113,7 +113,7 @@ Rename (F2)	이름 바꾸기 (F2)
 Repeat	반복
 Repeats (rule kept as imported)	반복 (가져온 규칙 그대로)
 Restore	되돌리기
-Restored	되돌렸어요
+Restored	되돌렸습니다
 Saved	저장됨
 Search: titles and places · Esc clears	찾기: 제목과 장소 · Esc로 지우기
 Search: {}	찾기: {}
@@ -127,13 +127,13 @@ Starts	시작
 Starts at	시작 시각
 Tags (comma between)	태그 (쉼표로 나눔)
 Task due dates	할일 마감
-Task made	할일을 만들었어요
-That event was not found	그 일정을 찾을 수 없어요
-The trash is empty	휴지통이 비었어요
+Task made	할일을 만들었습니다
+That event was not found	그 일정을 찾을 수 없습니다
+The trash is empty	휴지통이 비었습니다
 Then a title	이어서 제목을
 This one	이번만
-This repeat came from another app; change one occurrence instead	다른 앱에서 온 반복이라 한 회차씩만 고칠 수 있어요
-This repeats. Change which ones?	반복 일정이에요. 어느 것을 고칠까요?
+This repeat came from another app; change one occurrence instead	다른 앱에서 온 반복이라 한 회차씩만 고칠 수 있습니다
+This repeats. Change which ones?	반복 일정입니다. 어느 것을 고치시겠습니까?
 Title	제목
 To the trash	휴지통으로
 To the trash (with its events)	휴지통으로 (일정과 함께)
@@ -143,13 +143,13 @@ Tomorrow 3pm meeting 1h @calendar #tag	내일 3시 회의 1시간 @캘린더 #�
 Trash	휴지통
 Try again	다시 시도
 Undo	되돌리기
-Undone	되돌렸어요
+Undone	되돌렸습니다
 Yes	예
-\"{}\" cannot be brought back.	\"{}\"은(는) 되살릴 수 없어요.
+\"{}\" cannot be brought back.	\"{}\"은(는) 되살릴 수 없습니다.
 default	기본
 hidden	숨김
-{} events have a sync conflict copy (marked !)	일정 {}개에 동기화 충돌 사본이 있어요 (! 표시)
-{} files could not be read (glasslet-cli day doctor)	파일 {}개를 읽지 못했어요 (glasslet-cli day doctor)
+{} events have a sync conflict copy (marked !)	일정 {}개에 동기화 충돌 사본이 있습니다 (! 표시)
+{} files could not be read (glasslet-cli day doctor)	파일 {}개를 읽지 못했습니다 (glasslet-cli day doctor)
 That day 9am	당일 9시
 Day before 9am	하루 전 9시
 Language	언어
@@ -193,7 +193,7 @@ Move mode: arrows move, Enter keeps, Esc back	옮기기 모드: 화살표로 옮
 Move the picked event a day or a week	고른 일정을 하루·한 주 옮기기
 30 min shorter · longer (all-day: a day)	30분 줄이기 · 늘리기 (종일: 하루)
 Task done / not done	할일 완료 / 안 끝남
-To the trash (a repeat asks which)	휴지통으로 (반복은 범위를 물어요)
+To the trash (a repeat asks which)	휴지통으로 (반복은 범위를 묻습니다)
 Undo · redo	되돌리기 · 다시
 Go to a date (picker: T today, M next month, W next week)	날짜로 가기 (고르기 창: T 오늘, M 다음 달, W 다음 주)
 Search	찾기
@@ -203,10 +203,10 @@ Help · settings · light or dark	도움말 · 설정 · 밝기
 Closes the top thing first	맨 위 하나부터 닫기
 Every button, with a ring	모든 버튼을 고리와 함께
 Quick add	빠른 추가
-Choose which ones, then it is saved	어느 것인지 고르면 저장돼요
+Choose which ones, then it is saved	어느 것인지 고르면 저장됩니다
 1 hour	1시간
-Quit without saving?	저장하지 않고 끝낼까요?
-A change in the open event is not saved yet.	열린 일정의 변경이 아직 저장되지 않았어요.
+Quit without saving?	저장하지 않고 끝내시겠습니까?
+A change in the open event is not saved yet.	열린 일정의 변경이 아직 저장되지 않았습니다.
 Create	만들기
 1 day	일
 4 days	4일
@@ -218,12 +218,12 @@ Add a cloud calendar	클라우드 캘린더 추가
 Added {}: {} events	{} 추가함: 일정 {}개
 App password (hidden; kept in the system keychain) · Enter signs in	앱 비밀번호 (가려짐, 시스템 키체인에 보관) · Enter 로그인
 CalDAV address (https://…) · Enter: next · Esc cancels	CalDAV 주소 (https://…) · Enter 다음 · Esc 취소
-Could not add the account: {}	계정을 추가하지 못했어요: {}
+Could not add the account: {}	계정을 추가하지 못했습니다: {}
 Failed: {}	실패: {}
-Its calendars stay here but stop syncing. Nothing changes in the cloud.	캘린더는 여기 남고 동기화만 멈춰요. 클라우드에서는 아무것도 바뀌지 않아요.
+Its calendars stay here but stop syncing. Nothing changes in the cloud.	캘린더는 여기 남고 동기화만 멈춥니다. 클라우드에서는 아무것도 바뀌지 않습니다.
 Naver	네이버
 Not synced yet	아직 동기화 안 함
-Remove this account?	이 계정을 뺄까요?
+Remove this account?	이 계정을 빼시겠습니까?
 Remove this account…	이 계정 빼기…
 Removed {} (its calendars stay here, no longer synced)	{} 뺌 (캘린더는 여기 남고 동기화만 멈춤)
 Sync failed: {}	동기화 실패: {}
@@ -234,24 +234,24 @@ Synced: {} changes from the cloud	동기화: 클라우드에서 {}건 바뀜
 Syncing…	동기화 중…
 User name for {} · Enter: next	{} 사용자 이름 · Enter 다음
 just now	방금
-the sync stopped	동기화가 멈췄어요
+the sync stopped	동기화가 멈췄습니다
 {} calendars	캘린더 {}개
-{} events changed both here and there: both kept (marked !)	일정 {}개가 양쪽에서 바뀌어 둘 다 남겼어요 (! 표시)
+{} events changed both here and there: both kept (marked !)	일정 {}개가 양쪽에서 바뀌어 둘 다 남겼습니다 (! 표시)
 {} h ago	{}시간 전
 {} min ago	{}분 전
-Already syncing	이미 동기화 중이에요
-No cloud calendars yet: add one in Settings	클라우드 캘린더가 아직 없어요: 설정에서 추가하세요
-Sign in to Google in your browser…	브라우저에서 구글에 로그인하세요…
+Already syncing	이미 동기화 중입니다
+No cloud calendars yet: add one in Settings	클라우드 캘린더가 아직 없습니다: 설정에서 추가하십시오
+Sign in to Google in your browser…	브라우저에서 구글에 로그인하십시오…
 Signing in…	로그인 중…
 Google Calendar	구글 캘린더
-Google sign-in is not available in this build	이 빌드에서는 구글 로그인을 쓸 수 없어요
-Press Settings › Google and sign in in your browser. Nothing to download or set up.	설정 › Google을 누르고 브라우저에서 로그인하세요. 내려받거나 설정할 것은 없어요.
+Google sign-in is not available in this build	이 빌드에서는 구글 로그인을 쓸 수 없습니다
+Press Settings › Google and sign in in your browser. Nothing to download or set up.	설정 › Google을 누르고 브라우저에서 로그인하십시오. 내려받거나 설정할 것은 없습니다.
 iCloud, Naver, other CalDAV	iCloud·네이버·그 밖의 CalDAV
-Make an app password at the service (iCloud: appleid.apple.com; Naver: the security settings), then Settings › iCloud or Naver.	서비스에서 앱 비밀번호를 만든 뒤(iCloud: appleid.apple.com, 네이버: 보안 설정) 설정 › iCloud 또는 네이버를 눌러요.
-Passwords and Google sign-ins stay in the system keychain, never in Day's files.	비밀번호와 구글 로그인은 시스템 키체인에만 두고 Day 파일에는 남기지 않아요.
-Wait for the sync to finish, then remove the account	동기화가 끝난 뒤에 계정을 빼 주세요
+Make an app password at the service (iCloud: appleid.apple.com; Naver: the security settings), then Settings › iCloud or Naver.	서비스에서 앱 비밀번호를 만든 뒤(iCloud: appleid.apple.com, 네이버: 보안 설정) 설정 › iCloud 또는 네이버를 누릅니다.
+Passwords and Google sign-ins stay in the system keychain, never in Day's files.	비밀번호와 구글 로그인은 시스템 키체인에만 두고 Day 파일에는 남기지 않습니다.
+Wait for the sync to finish, then remove the account	동기화가 끝난 뒤에 계정을 빼 주십시오
 Settings sync (Google Drive)	설정 동기화(구글 드라이브)
-Sign in to Google again	구글에 다시 로그인해 주세요
+Sign in to Google again	구글에 다시 로그인해 주십시오
 Full screen	전체 화면
 Exit full screen	전체 화면 끝내기
 Previous · next period (also , .  PgUp PgDn)	이전 · 다음 기간 (, .  PgUp PgDn도)
@@ -269,19 +269,21 @@ Edit	고치기
 More options	옵션 더보기
 Press C to add an event	C를 눌러 일정 추가
 Repeats	반복
+done	끝남
+not done	안 끝남
 Save	저장
 Now {}	이제 {}
 Saved: {}	저장함: {}
 Schedule	일정 목록
 3 days	3일
 Color	색
-Tap where it goes · Back: cancel · {}	옮길 곳을 누르세요 · 뒤로: 취소 · {}
+Tap where it goes · Back: cancel · {}	옮길 곳을 누르십시오 · 뒤로: 취소 · {}
 Event reminders	일정 알림
 Tap + to add an event	+를 눌러 일정 추가
 Calendars and the small month	캘린더와 작은 달력
 My calendars	내 캘린더
 Next year	다음 해
-No calendars yet	아직 캘린더가 없어요
+No calendars yet	아직 캘린더가 없습니다
 Options	옵션
 Other calendars	다른 캘린더
 Previous year	이전 해

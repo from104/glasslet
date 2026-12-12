@@ -225,6 +225,11 @@ export component BoardWindow inherits Window {
             key-pressed(e) => {
                 if (e.text == Key.Escape && root.any-popup) { root.close-popups(); keys.focus(); return accept; }
                 if (e.text == Key.F1) { root.header("help", 0, 0); return accept; }
+                // The Menu key (or Shift+F10): the bare board's right-press menu.
+                if (!root.any-popup && (e.text == Key.Menu || (e.modifiers.shift && e.text == Key.F10))) {
+                    root.area-menu(root.width / 2 + 110px, root.height / 3);
+                    return accept;
+                }
                 // F2 renames, as in a file manager.
                 if (e.text == Key.F2 && !root.renaming) { root.start-rename(); return accept; }
                 if (e.modifiers.control) {
@@ -257,7 +262,7 @@ export component BoardWindow inherits Window {
                         HorizontalLayout {
                             padding-left: 10px;
                             padding-right: 10px;
-                            bn := Text { text: root.board-name; color: root.renaming ? transparent : Look.fg; font-size: 13px; font-weight: 600; vertical-alignment: center; }
+                            bn := Text { accessible-role: none; text: root.board-name; color: root.renaming ? transparent : Look.fg; font-size: 13px; font-weight: 600; vertical-alignment: center; }
                         }
                         bt := TouchArea {
                             enabled: !root.renaming;
@@ -348,12 +353,14 @@ export component BoardWindow inherits Window {
                                 alignment: center;
                                 spacing: 6px;
                                 Text {
+                                    accessible-role: none;
                                     text: root.drop-mode == 2 ? "↑" : "↓";
                                     color: Look.fg;
                                     font-size: root.drop-hot ? 18px : 15px;
                                     vertical-alignment: center;
                                 }
                                 anchor-text := Text {
+                                    accessible-role: none;
                                     text: root.drop-mode == 2 ? (root.drop-hot ? @tr("Let go: out to the desktop") : @tr("Drop here to take it out")) : (root.drop-hot ? @tr("Let go: into this board") : @tr("Drop here to put it on this board"));
                                     color: Look.fg;
                                     font-size: 12px;
@@ -458,7 +465,7 @@ export component BoardWindow inherits Window {
                         // Fades in as it comes.
                         property <bool> shown; init => { self.shown = true; } opacity: self.shown ? 1 : 0; animate opacity { duration: Motion.pop; easing: Ease.out; }
                         text: root.has-board ? @tr("No memos on this board. Press + or double-click here to write one.") : @tr("This board is gone. Open a board from the memo list.");
-                        color: Look.fg.with-alpha(0.69);
+                        color: Look.soft(0.69);
                         font-size: 13px;
                         horizontal-alignment: center;
                         vertical-alignment: center;
@@ -563,6 +570,7 @@ export component BoardWindow inherits Window {
             }
 
             // Below the header, so its buttons still work while a pop-up is open.
+            // a11y: scrim; Escape closes it too.
             if root.any-popup: TouchArea { y: 44px; height: parent.height - 44px; clicked => { root.close-popups(); keys.focus(); } }
             // The glass bar, under its button (at the right, as a memo's).
             ColourBar {

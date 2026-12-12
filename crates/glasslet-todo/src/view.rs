@@ -299,11 +299,34 @@ pub fn task_row(app: &App, li: usize, t0: &Task, today: Date, now: i64) -> Built
     if !sub.is_empty() {
         spoken += &format!(", {} {sub}", t("due"));
     }
+    if overdue {
+        spoken += &format!(", {}", t("overdue"));
+    }
     if t0.star {
         spoken += &format!(", {}", t("starred"));
     }
     spoken += &format!(", {}", if t0.done { t("done") } else { t("not done") });
     let remind = t0.remind.is_some() && !t0.done;
+    // What the row shows under the title, said too: a screen reader user
+    // does not see the steps, the list or the tags (the texts are hidden).
+    if remind {
+        spoken += &format!(", {}", t("reminder"));
+    }
+    if all > 0 {
+        spoken += &format!(
+            ", {}",
+            tf(
+                "Steps {} of {} done",
+                &[&ticked.to_string(), &all.to_string()]
+            )
+        );
+    }
+    if show_list {
+        spoken += &format!(", {}", list.name);
+    }
+    if !tags.is_empty() {
+        spoken += &format!(", {tags}");
+    }
     let meta = remind || !steps.is_empty() || !tags.is_empty() || show_list;
     let h = task_height(notes.len(), meta, !chip.is_empty());
     let row = TaskRow {
@@ -1038,25 +1061,32 @@ pub fn render(app: &Shared) {
     let mut placed: Vec<TaskRow> = Vec::with_capacity(a.built.len());
     let top = -a.ui.get_list_y() - 300.0;
     let bottom = -a.ui.get_list_y() + a.ui.get_list_height().max(400.0) + 300.0;
-    for b in &a.built {
+    let mut cursor_row = -1;
+    for (i, b) in a.built.iter().enumerate() {
         // The row being edited stays made (its field holds the typing).
         if (y + b.h >= top && y <= bottom) || b.row.editing {
+            // Only a row that is made can take a screen reader's focus.
+            if b.row.cursor {
+                cursor_row = i as i32;
+            }
             let mut r = b.row.clone();
             r.y = y;
+            r.index = i as i32;
             placed.push(r);
         }
         y += b.h;
     }
     a.ui.set_rows_height(y);
+    a.ui.set_cursor_row(cursor_row);
     let m = a.rows.clone();
     let replace = a.replace_rows.get();
     drop(a);
     if replace {
         app.borrow().replace_rows.set(false);
         m.set_vec(placed);
-        return;
+    } else {
+        sync_rows(&m, placed);
     }
-    sync_rows(&m, placed);
 }
 
 fn row_key(r: &TaskRow) -> String {

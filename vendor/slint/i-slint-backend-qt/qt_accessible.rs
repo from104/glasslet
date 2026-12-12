@@ -33,6 +33,9 @@ const CHECKABLE: u32 = VALUE_STEP + 1;
 const EXPANDABLE: u32 = CHECKABLE + 1;
 const EXPANDED: u32 = EXPANDABLE + 1;
 const READ_ONLY: u32 = EXPANDED + 1;
+// Glasslet patch: "false" for an item hidden by `visible: false` (or clipped
+// away), so the screen reader does not read closed pop-ups and menus.
+const VISIBLE: u32 = READ_ONLY + 1;
 
 pub struct AccessibleItemPropertiesTracker {
     obj: *mut c_void,
@@ -106,6 +109,23 @@ impl PropertyDirtyHandler for LabelPropertyTracker {
 
                 auto event = QAccessibleEvent(obj, QAccessible::NameChanged);
                 QAccessible::updateAccessibility(&event);
+                // Glasslet patch: a live region says its new text
+                // (`accessible-live-region`; AT-SPI's Announcement).
+                auto live = rust!(LabelPropertyTracker_live [data: Pin<&SlintAccessibleItemData> as "void*"] -> u32 as "uint32_t" {
+                    data.live_region()
+                });
+#if QT_VERSION >= QT_VERSION_CHECK(6, 8, 0)
+                if (live != 0) {
+                    auto said = accessible_item->text(QAccessible::Name);
+                    if (!said.isEmpty()) {
+                        auto news = QAccessibleAnnouncementEvent(obj, said);
+                        news.setPoliteness(live == 2 ? QAccessible::AnnouncementPoliteness::Assertive : QAccessible::AnnouncementPoliteness::Polite);
+                        QAccessible::updateAccessibility(&news);
+                    }
+                }
+#else
+                (void)live;
+#endif
             });
         });
     }
@@ -237,6 +257,20 @@ impl SlintAccessibleItemData {
         });
     }
 
+    // Glasslet patch: 0 off, 1 polite, 2 assertive (`accessible-live-region`).
+    fn live_region(self: Pin<&Self>) -> u32 {
+        let live = self
+            .item
+            .upgrade()
+            .and_then(|item| item.accessible_string_property(AccessibleStringProperty::LiveRegion))
+            .and_then(|s| s.parse::<i_slint_core::items::AccessibleLiveness>().ok());
+        match live {
+            Some(i_slint_core::items::AccessibleLiveness::Polite) => 1,
+            Some(i_slint_core::items::AccessibleLiveness::Assertive) => 2,
+            _ => 0,
+        }
+    }
+
     fn arm_label_tracker(self: Pin<&Self>) {
         let item = self.item.clone();
         let p = self.project_ref();
@@ -285,6 +319,7 @@ cpp! {{
     const uint32_t EXPANDABLE { CHECKABLE + 1 };
     const uint32_t EXPANDED { EXPANDABLE + 1 };
     const uint32_t READ_ONLY { EXPANDED + 1 };
+    const uint32_t VISIBLE { READ_ONLY + 1 }; // Glasslet patch
 
     // ------------------------------------------------------------------------------
     // Helper:
@@ -401,6 +436,7 @@ cpp! {{
                     EXPANDABLE => item.accessible_string_property(AccessibleStringProperty::Expandable),
                     EXPANDED => item.accessible_string_property(AccessibleStringProperty::Expanded),
                     READ_ONLY => item.accessible_string_property(AccessibleStringProperty::ReadOnly),
+                    VISIBLE => Some((if item.is_visible() { "true" } else { "false" }).into()),
                     _ => None,
                 };
                 if let Some(string) = string {
@@ -688,6 +724,9 @@ cpp! {{
                 }
             }
             state.readOnly = (item_string_property(m_data, READ_ONLY) == "true") ? 1 : 0;
+            // Glasslet patch: AT-SPI "showing" off for a hidden item (as the
+            // AccessKit backends' set_hidden does).
+            state.invisible = (item_string_property(m_data, VISIBLE) == "false") ? 1 : 0;
             return state; /* FIXME */
         }
 
@@ -850,8 +889,29 @@ cpp! {{
         }
 
         int childCount() const override {
-            if (!is_used) { updateAccessibilityTree(); }
-            is_used = true;
+            if (!is_used) {
+                updateAccessibilityTree();
+                is_used = true;
+            }
+            // Once, while the window is active (an inactive one, such as a
+            // second Memo window, must not take a reader's focus).
+            if (!refocused && m_widget && m_widget->isActiveWindow()) {
+                refocused = true;
+                // Glasslet patch: the focus went to an item before a screen
+                // reader asked for the tree (an app focuses its key scope
+                // when it starts), so it was never reported, and a focus
+                // delegated to a list's current row (accessible-delegate-focus)
+                // never followed the arrow keys. Report it now.
+                rust!(Slint_accessible_window_refocus [m_data: &SlintAccessibleWindowData as "void*"] {
+                    if let Some(w) = m_data.window.upgrade() {
+                        use i_slint_core::window::WindowAdapterInternal;
+                        let focus = WindowInner::from_pub(&w.window).focus_item.borrow().upgrade();
+                        if focus.is_some() {
+                            w.handle_focus_change(None, focus);
+                        }
+                    }
+                });
+            }
             return Slint_accessible::childCount();
         }
 
@@ -874,6 +934,7 @@ cpp! {{
         QWidget *m_widget;
         void *m_data; // *mut SlintAccessibleWindowData
         mutable bool is_used = false;
+        mutable bool refocused = false; // Glasslet patch
     };
 
     QList<QObject *> deleteStaleItems(QList<QObject *> &&current_children) {

@@ -102,7 +102,7 @@ export component MiniMonth inherits Rectangle {
         }
         HorizontalLayout {
             height: 18px;
-            for w in root.weekdays: Text { width: root.cell; text: w; font-size: 10px; color: Look.fg.with-alpha(0.6); horizontal-alignment: center; vertical-alignment: center; }
+            for w in root.weekdays: Text { width: root.cell; text: w; font-size: 10px; color: Look.soft(0.6); horizontal-alignment: center; vertical-alignment: center; }
         }
         Rectangle {
             height: 6 * root.cell;
@@ -139,6 +139,7 @@ export component MiniMonth inherits Rectangle {
                     border-width: c.today && !c.picked ? 1.5px : 0;
                     border-color: root.accent;
                     Text {
+                        accessible-role: none;
                         // Lifted a little over the event dot.
                         y: root.busy[i] ? (root.cell > 30px ? -3px : -2px) : 0px;
                         height: parent.height;
@@ -147,7 +148,7 @@ export component MiniMonth inherits Rectangle {
                         font-weight: c.today ? 700 : 400;
                         horizontal-alignment: center;
                         vertical-alignment: center;
-                        color: (c.picked ? Look.on-solid : c.kind == 2 ? Look.danger-ink : c.kind == 1 ? Look.sat-ink : Look.fg).with-alpha(c.dim ? 0.4 : 1);
+                        color: c.dim && !c.picked ? Look.soft(0.4) : c.picked ? Look.on-solid : c.kind == 2 ? Look.danger-ink : c.kind == 1 ? Look.sat-ink : Look.fg;
                     }
                     // A day with events: a round dot under the number.
                     property <length> dot: root.cell > 30px ? 5px : 4px;
@@ -263,7 +264,7 @@ export component DatePicker inherits Rectangle {
                 width: root.cell;
                 text: w;
                 font-size: 11px;
-                color: Look.fg.with-alpha(0.6);
+                color: Look.soft(0.6);
                 horizontal-alignment: center;
             }
         }
@@ -289,6 +290,7 @@ export component DatePicker inherits Rectangle {
                 border-width: (i == root.cursor && keys.has-focus) || c.today ? 1.5px : 0;
                 border-color: i == root.cursor && keys.has-focus ? Look.fg.with-alpha(0.85) : root.accent;
                 Text {
+                    accessible-role: none;
                     y: c.lunar != "" ? (parent.height - 32px) / 2 + 4px : 0;
                     height: c.lunar != "" ? 16px : parent.height;
                     width: parent.width;
@@ -297,15 +299,16 @@ export component DatePicker inherits Rectangle {
                     font-weight: c.today ? 700 : 400;
                     horizontal-alignment: center;
                     vertical-alignment: center;
-                    color: (c.picked ? Look.on-solid : c.kind == 2 ? Look.danger-ink : c.kind == 1 ? Look.sat-ink : Look.fg).with-alpha(c.dim ? 0.38 : 1);
+                    color: c.dim && !c.picked ? Look.soft(0.38) : c.picked ? Look.on-solid : c.kind == 2 ? Look.danger-ink : c.kind == 1 ? Look.sat-ink : Look.fg;
                 }
                 if c.lunar != "": Text {
+                    accessible-role: none;
                     y: (parent.height - 32px) / 2 + 19px;
                     width: parent.width;
                     text: c.lunar;
                     font-size: 8px;
                     horizontal-alignment: center;
-                    color: (c.picked ? Look.on-solid : Look.fg).with-alpha(c.dim ? 0.3 : 0.55);
+                    color: c.picked ? Look.on-solid.with-alpha(Look.soft-alpha(c.dim ? 0.3 : 0.55)) : Look.soft(c.dim ? 0.3 : 0.55);
                 }
                 ct := TouchArea { clicked => { root.cursor = i; root.pick(i); } }
             }
@@ -319,14 +322,20 @@ export component DatePicker inherits Rectangle {
                 width: clt.preferred-width + 20px;
                 border-radius: 10px;
                 background: clta.has-hover ? Look.fg.with-alpha(0.14) : transparent;
-                clt := Text { text: root.clear-text; color: Look.fg.with-alpha(0.8); font-size: 12px; vertical-alignment: center; horizontal-alignment: center; }
+                accessible-role: button;
+                accessible-label: root.clear-text;
+                accessible-action-default => { root.act("clear"); }
+                clt := Text { accessible-role: none; text: root.clear-text; color: Look.fg.with-alpha(0.8); font-size: 12px; vertical-alignment: center; horizontal-alignment: center; }
                 clta := TouchArea { clicked => { root.act("clear"); } }
             }
             Rectangle {
                 width: tt.preferred-width + 20px;
                 border-radius: 10px;
                 background: tta.has-hover ? Look.fg.with-alpha(0.14) : transparent;
-                tt := Text { text: @tr("Today"); color: Look.ink(root.accent); font-size: 12px; font-weight: 600; vertical-alignment: center; horizontal-alignment: center; }
+                accessible-role: button;
+                accessible-label: @tr("Today");
+                accessible-action-default => { root.act("today"); }
+                tt := Text { accessible-role: none; text: @tr("Today"); color: Look.ink(root.accent); font-size: 12px; font-weight: 600; vertical-alignment: center; horizontal-alignment: center; }
                 tta := TouchArea { clicked => { root.act("today"); } }
             }
         }

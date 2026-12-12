@@ -3,33 +3,33 @@ en	ko	ja	zh	hi	de	es	fr	pt	ru
 Category	분류								
 Category {}, change	분류 {}, 바꾸기								
 Choose again to reset	한 번 더 고르면 초기화								
-Choose Reset again to confirm; history stays	초기화를 한 번 더 고르세요. 기록은 남아요								
-Clipboard is empty	클립보드가 비어 있어요								
-Copied	복사했어요								
-Copy a QCalc/Glasslet CSV or JSON file first	먼저 QCalc/Glasslet CSV나 JSON 파일을 복사하세요								
-Could not copy	복사하지 못했어요								
-Could not read the file: {}	파일을 읽지 못했어요: {}								
-Could not save: {}	저장하지 못했어요: {}								
-Could not update rates; using saved rates	환율을 받지 못해 저장된 환율을 써요								
+Choose Reset again to confirm; history stays	초기화를 한 번 더 고르십시오. 기록은 남습니다								
+Clipboard is empty	클립보드가 비어 있습니다								
+Copied	복사했습니다								
+Copy a QCalc/Glasslet CSV or JSON file first	먼저 QCalc/Glasslet CSV나 JSON 파일을 복사하십시오								
+Could not copy	복사하지 못했습니다								
+Could not read the file: {}	파일을 읽지 못했습니다: {}								
+Could not save: {}	저장하지 못했습니다: {}								
+Could not update rates; using saved rates	환율을 받지 못해 저장된 환율을 씁니다								
 CSV or JSON	CSV 또는 JSON								
-Deleted — Undo puts it back	지웠어요. 되돌리기로 살릴 수 있어요								
+Deleted — Undo puts it back	지웠습니다. 되돌리기로 살릴 수 있습니다								
 Exchange rates from {}, update	{} 환율, 새로 받기								
 From {}, change	원본 {}, 바꾸기								
 from QCalc	QCalc 테마								
 Functions	함수								
-History cleared	기록을 모두 지웠어요								
-Imported {} records	기록 {}개를 가져왔어요								
+History cleared	기록을 모두 지웠습니다								
+Imported {} records	기록 {}개를 가져왔습니다								
 Input base {}, change	입력 진법 {}, 바꾸기								
-Made whole and positive for the bit operation	비트 연산을 위해 0 이상의 정수로 바꿨어요								
-Made whole and positive, then calculated	0 이상의 정수로 바꿔 계산했어요								
-Nothing to paste	붙여넣을 숫자가 없어요								
-Not ported yet	아직 옮기지 않았어요								
+Made whole and positive for the bit operation	비트 연산을 위해 0 이상의 정수로 바꿨습니다								
+Made whole and positive, then calculated	0 이상의 정수로 바꿔 계산했습니다								
+Nothing to paste	붙여넣을 숫자가 없습니다								
+Not ported yet	아직 옮기지 않았습니다								
 rates {}	환율 {}								
-Rates updated	환율을 새로 받았어요								
-Saved to {}	저장했어요: {}								
+Rates updated	환율을 새로 받았습니다								
+Saved to {}	저장했습니다: {}								
 Settings	설정								
-Settings imported	설정을 가져왔어요								
-Settings reset	설정을 초기화했어요								
+Settings imported	설정을 가져왔습니다								
+Settings reset	설정을 초기화했습니다								
 Shown base {}, change	표시 진법 {}, 바꾸기								
 Swap bases	진법 바꾸기								
 Swap currencies	통화 바꾸기								
@@ -68,16 +68,16 @@ Unit	단위
 Currency	환율								
 Radix	진법								
 Formula	수식								
-Cannot divide by zero	0으로 나눌 수 없어요								
-Root of a negative number	음수의 제곱근은 없어요								
-Root index is negative	제곱근 지수가 음수예요								
-Factorial of a negative number	음수의 팩토리얼은 없어요								
-Result is too large	결과가 너무 커요								
-Result is undefined	결과가 정의되지 않아요								
-Memory is empty	메모리가 비어 있어요								
-Not a digit in this base	이 진법의 숫자가 아니에요								
-Check the formula	수식을 확인하세요								
-Parentheses do not match	괄호가 맞지 않아요								
+Cannot divide by zero	0으로 나눌 수 없습니다								
+Root of a negative number	음수의 제곱근은 없습니다								
+Root index is negative	제곱근 지수가 음수입니다								
+Factorial of a negative number	음수의 팩토리얼은 없습니다								
+Result is too large	결과가 너무 큽니다								
+Result is undefined	결과가 정의되지 않습니다								
+Memory is empty	메모리가 비어 있습니다								
+Not a digit in this base	이 진법의 숫자가 아닙니다								
+Check the formula	수식을 확인하십시오								
+Parentheses do not match	괄호가 맞지 않습니다								
 Unknown name: {}	모르는 이름: {}								
 Backspace	지우기								
 Bitwise and	비트 AND								
@@ -264,7 +264,7 @@ Reset	초기화
 Export	내보내기								
 Import	불러오기								
 Version	버전								
-The successor of QCalc: a small, fast glass-panel calculator, rebuilt in Rust and Slint.	QCalc의 후속작. Rust와 Slint로 새로 지은 작고 빠른 유리판 계산기예요.								
+The successor of QCalc: a small, fast glass-panel calculator, rebuilt in Rust and Slint.	QCalc의 후속작. Rust와 Slint로 새로 지은 작고 빠른 유리판 계산기입니다.								
 Developer	개발자								
 Result font	결과 글꼴								
 Third-party licenses	서드파티 라이선스								
@@ -363,10 +363,10 @@ Tint, opacity and always on top	색조, 투명도, 항상 위
 Close window	창 닫기								
 SHIFT	시프트								
 LOCK	고정								
-{} records deleted.	기록 {}개를 지웠어요.								
+{} records deleted.	기록 {}개를 지웠습니다.								
 Copy {} results	결과 {}개 복사								
 Delete {} records	기록 {}개 삭제								
-Clear all calculation records? You can undo it right after.	계산 기록을 모두 지울까요? 바로 되돌릴 수 있어요.								
+Clear all calculation records? You can undo it right after.	계산 기록을 모두 지우시겠습니까? 바로 되돌릴 수 있습니다.								
 Light or dark	밝기								
 Follow the desktop	데스크톱 따라가기								
 Light	밝게								
@@ -375,5 +375,5 @@ Light or dark (Alt-D)	밝기 (Alt-D)
 Haptics mode	진동 모드	振動モード	振动模式	कंपन मोड	Vibrationsmodus	Modo de vibración	Mode vibration	Modo de vibração	Режим вибрации
 Follow the system	시스템 따라가기	システムに従う	跟随系统	सिस्टम के अनुसार	Dem System folgen	Seguir el sistema	Suivre le système	Seguir o sistema	Как в системе
 Settings sync	설정 동기화								
-Sign in to Google again	구글에 다시 로그인해 주세요								
+Sign in to Google again	구글에 다시 로그인해 주십시오								
 Sync failed: {}	동기화 실패: {}								

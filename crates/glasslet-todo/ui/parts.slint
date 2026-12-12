@@ -43,6 +43,8 @@ export struct SideItem {
 export struct TaskRow {
     // Its place in the list (rows are drawn where they are, a window of them).
     y: length,
+    // Its place among all the rows (a screen reader's "3 of 12").
+    index: int,
     kind: int,
     id: string,
     title: string,
@@ -121,7 +123,7 @@ export component SheetButton inherits Rectangle {
     animate background { duration: Motion.hover; }
     border-width: 1px;
     border-color: strong ? accent : Look.fg.with-alpha(0.15);
-    sbt := Text { text: root.text; color: root.danger ? Look.danger-ink : root.strong ? Look.on-solid : Look.fg; font-size: 13px; font-weight: root.strong ? 600 : 400; horizontal-alignment: center; vertical-alignment: center; }
+    sbt := Text { accessible-role: none; text: root.text; color: root.danger ? Look.danger-ink : root.strong ? Look.on-solid : Look.fg; font-size: 13px; font-weight: root.strong ? 600 : 400; horizontal-alignment: center; vertical-alignment: center; }
     KeyFocus { radius: 10px; press => { root.clicked(); } }
     sb := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
 }
@@ -188,7 +190,7 @@ export component SideItemView inherits Rectangle {
     border-radius: 9px;
     background: it.kind != 2 && it.kind != 3 && sa.has-hover && !root.current ? Look.fg.with-alpha(0.07) : transparent;
     animate background { duration: Motion.hover; }
-    if it.kind == 2: Text { x: 8px; text: root.it.label; font-size: 11px; font-weight: 700; letter-spacing: 1px; color: Look.fg.with-alpha(0.5); vertical-alignment: center; }
+    if it.kind == 2: Text { accessible-role: none; x: 8px; text: root.it.label; font-size: 11px; font-weight: 700; letter-spacing: 1px; color: Look.soft(0.5); vertical-alignment: center; }
     if it.kind == 0: Icon { x: 8px; y: (parent.height - self.height) / 2; width: 18px; height: 18px; d: root.it.icon != "" ? root.it.icon : Icons.search; fill: root.it.danger && root.it.count > 0 ? Look.danger-ink : Look.fg.with-alpha(root.current ? 0.95 : 0.7); }
     if it.kind == 1 && (!it.boxed || !root.boxes): Rectangle { x: 13px; y: (parent.height - 8px) / 2; width: 8px; height: 8px; border-radius: 4px; background: root.it.accent; }
     // The focused list: a bar in its colour at the left edge.
@@ -220,12 +222,13 @@ export component SideItemView inherits Rectangle {
             padding-right: 20px;
             spacing: 12px;
             VerticalLayout { alignment: center; Icon { width: 22px; height: 22px; d: Icons.add; fill: Look.fg.with-alpha(0.85); } }
-            Text { text: root.it.label; font-size: 14px; font-weight: 600; color: Look.fg; vertical-alignment: center; }
+            Text { accessible-role: none; text: root.it.label; font-size: 14px; font-weight: 600; color: Look.fg; vertical-alignment: center; }
         }
         ca := TouchArea { mouse-cursor: pointer; clicked => { root.pick(); } }
         KeyFocus { radius: 14px; press => { root.pick(); } }
     }
     if it.kind != 2 && it.kind != 3: Text {
+        accessible-role: none;
         x: 34px;
         width: parent.width - 34px - 34px;
         text: root.it.label;
@@ -235,15 +238,16 @@ export component SideItemView inherits Rectangle {
         vertical-alignment: center;
         overflow: elide;
     }
-    if it.mark: Text { x: parent.width - 44px; text: "!"; font-size: 13px; font-weight: 700; color: Look.danger-ink; vertical-alignment: center; }
+    if it.mark: Text { accessible-role: none; x: parent.width - 44px; text: "!"; font-size: 13px; font-weight: 700; color: Look.danger-ink; vertical-alignment: center; }
     Text {
+        accessible-role: none;
         x: parent.width - 30px;
         width: 24px;
         text: root.it.count;
         font-size: 11px;
         horizontal-alignment: right;
         vertical-alignment: center;
-        color: root.it.danger ? Look.danger-ink : Look.fg.with-alpha(0.55);
+        color: root.it.danger ? Look.danger-ink : Look.soft(0.55);
         opacity: root.it.kind != 2 && root.it.kind != 3 && root.it.count > 0 ? 1 : 0;
         animate opacity { duration: Motion.pop; }
     }
@@ -351,6 +355,7 @@ export component TaskRowView inherits Rectangle {
 
     // Heading.
     if r.kind == 1: Text {
+        accessible-role: none;
         x: root.touch ? 14px : 10px;
         y: root.full - 22px;
         height: 22px;
@@ -358,7 +363,7 @@ export component TaskRowView inherits Rectangle {
         font-size: 11px;
         font-weight: 700;
         letter-spacing: 1px;
-        color: root.r.overdue ? Look.danger-ink : Look.fg.with-alpha(0.55);
+        color: root.r.overdue ? Look.danger-ink : Look.soft(0.55);
         vertical-alignment: center;
     }
     // "완료 N": open or closed.
@@ -378,7 +383,7 @@ export component TaskRowView inherits Rectangle {
             d: root.r.open ? Icons.expand : Icons.chevron-right;
             fill: Look.fg.with-alpha(0.6);
         }
-        Text { x: root.touch ? 40px : 30px; text: root.r.title; font-size: 12px; font-weight: 600; color: Look.fg.with-alpha(0.65); vertical-alignment: center; }
+        Text { accessible-role: none; x: root.touch ? 40px : 30px; text: root.r.title; font-size: 12px; font-weight: 600; color: Look.soft(0.65); vertical-alignment: center; }
         KeyFocus { radius: 9px; press => { root.act("toggle-done"); } }
         dt := TouchArea { mouse-cursor: pointer; clicked => { root.act("toggle-done"); } }
     }
@@ -392,7 +397,7 @@ export component TaskRowView inherits Rectangle {
         background: Look.danger-ink.with-alpha(0.12);
         border-width: 1px;
         border-color: Look.danger-ink.with-alpha(0.4);
-        Text { x: 10px; width: parent.width - 110px; text: root.r.title; font-size: 12px; color: Look.fg; vertical-alignment: center; overflow: elide; }
+        Text { accessible-role: none; x: 10px; width: parent.width - 110px; text: root.r.title; font-size: 12px; color: Look.fg; vertical-alignment: center; overflow: elide; }
         SheetButton { touch: root.touch; width: 96px; x: parent.width - self.width - 1px; y: (parent.height - self.height) / 2; text: @tr("Put aside"); spoken: @tr("Put the copy aside (kept in trash/conflicts)"); accent: root.accent; clicked => { root.act("aside"); } }
     }
     // A task (or a repeat record).
@@ -568,6 +573,7 @@ export component TaskRowView inherits Rectangle {
         // Title, struck through left to right when done.
         property <bool> one-line: !root.has-meta && root.note-n == 0 && root.r.chip == "";
         title := Text {
+            accessible-role: none;
             x: root.tx;
             y: parent.one-line ? 0px : root.touch ? 7px : 3px;
             width: parent.width - root.tx - (root.r.star ? (root.touch ? 34px : 26px) : 0px) - (hot && root.r.kind == 0 ? 60px : 6px);
@@ -575,7 +581,7 @@ export component TaskRowView inherits Rectangle {
             text: root.r.title;
             font-size: 13.5px;
             color: Look.fg;
-            opacity: root.r.editing ? 0 : root.r.done ? 0.5 : 1;
+            opacity: root.r.editing ? 0 : root.r.done ? 0.75 : 1;
             animate opacity { duration: Motion.pop; }
             vertical-alignment: center;
             overflow: elide;
@@ -636,6 +642,7 @@ export component TaskRowView inherits Rectangle {
         }
         // Notes, two lines at most (Google Tasks).
         for n[i] in [root.r.note1, root.r.note2]: Text {
+            accessible-role: none;
             x: root.tx;
             y: root.notes-y + root.line-h * i;
             height: root.line-h;
@@ -643,8 +650,8 @@ export component TaskRowView inherits Rectangle {
             visible: n != "";
             text: n;
             font-size: 12px;
-            color: Look.fg.with-alpha(0.62);
-            opacity: root.r.editing ? 0 : root.r.done ? 0.5 : 1;
+            color: Look.soft(0.62);
+            opacity: root.r.editing ? 0 : root.r.done ? 0.75 : 1;
             vertical-alignment: center;
             overflow: elide;
         }
@@ -659,7 +666,7 @@ export component TaskRowView inherits Rectangle {
             border-color: root.r.overdue && !root.r.done ? Look.danger-ink.with-alpha(0.55) : Look.fg.with-alpha(0.22);
             background: chip-ta.has-hover ? Look.fg.with-alpha(0.1) : root.r.overdue && !root.r.done ? Look.danger-ink.with-alpha(0.06) : transparent;
             animate background { duration: Motion.hover; }
-            opacity: root.r.editing ? 0 : root.r.done ? 0.5 : 1;
+            opacity: root.r.editing ? 0 : root.r.done ? 0.75 : 1;
             accessible-role: button;
             accessible-label: @tr("Due") + ", " + root.r.chip + " (D)";
             accessible-enabled: chip-ta.enabled;
@@ -683,7 +690,7 @@ export component TaskRowView inherits Rectangle {
                 padding-right: 10px;
                 spacing: 5px;
                 VerticalLayout { alignment: center; Icon { width: 13px; height: 13px; d: TodoIcons.clock; fill: root.r.overdue && !root.r.done ? Look.danger-ink : Look.fg.with-alpha(0.7); } }
-                Text { text: root.r.chip; font-size: 12px; color: root.r.overdue && !root.r.done ? Look.danger-ink : Look.fg.with-alpha(0.8); vertical-alignment: center; overflow: elide; }
+                Text { accessible-role: none; text: root.r.chip; font-size: 12px; color: root.r.overdue && !root.r.done ? Look.danger-ink : Look.fg.with-alpha(0.8); vertical-alignment: center; overflow: elide; }
             }
         }
         HorizontalLayout {
@@ -694,17 +701,17 @@ export component TaskRowView inherits Rectangle {
             spacing: 8px;
             alignment: start;
             // Hidden under the title field while it is edited (agy review #23).
-            opacity: root.r.editing ? 0 : root.r.done ? 0.5 : 1;
+            opacity: root.r.editing ? 0 : root.r.done ? 0.75 : 1;
             animate opacity { duration: Motion.pop; }
-            if root.r.sub != "": Text { text: root.r.sub; font-size: 11px; color: root.r.overdue && !root.r.done ? Look.danger-ink : Look.fg.with-alpha(0.65); animate color { duration: Motion.hover; } vertical-alignment: center; }
+            if root.r.sub != "": Text { accessible-role: none; text: root.r.sub; font-size: 11px; color: root.r.overdue && !root.r.done ? Look.danger-ink : Look.soft(0.65); animate color { duration: Motion.hover; } vertical-alignment: center; }
             if root.r.remind: Icon { y: 3px; width: 11px; height: 11px; d: TodoIcons.bell; fill: Look.fg.with-alpha(0.6); }
-            if root.r.steps != "": Text { text: "☑ " + root.r.steps; font-size: 11px; color: Look.fg.with-alpha(0.65); vertical-alignment: center; }
+            if root.r.steps != "": Text { accessible-role: none; text: "☑ " + root.r.steps; font-size: 11px; color: Look.soft(0.65); vertical-alignment: center; }
             if root.show-list && root.r.list != "": HorizontalLayout {
                 spacing: 4px;
                 Rectangle { y: 5px; width: 6px; height: 6px; border-radius: 3px; background: root.r.accent; }
-                Text { text: root.r.list; font-size: 11px; color: Look.fg.with-alpha(0.6); vertical-alignment: center; }
+                Text { accessible-role: none; text: root.r.list; font-size: 11px; color: Look.soft(0.6); vertical-alignment: center; }
             }
-            if root.r.tags != "": Text { text: root.r.tags; font-size: 11px; color: Look.fg.with-alpha(0.55); vertical-alignment: center; overflow: elide; }
+            if root.r.tags != "": Text { accessible-role: none; text: root.r.tags; font-size: 11px; color: Look.soft(0.55); vertical-alignment: center; overflow: elide; }
         }
         // The star pops in and out (Motion.press).
         Icon {
@@ -751,7 +758,7 @@ export component QuickChipView inherits Rectangle {
     background: q.on ? root.accent.with-alpha(0.4) : q.alt ? Look.fg.with-alpha(0.06) : root.accent.with-alpha(0.22);
     border-width: 1px;
     border-color: q.alt && !q.on ? Look.fg.with-alpha(0.2) : root.accent.with-alpha(0.6);
-    qt := Text { x: 10px; text: root.q.text; font-size: 11px; color: Look.fg.with-alpha(root.q.alt && !root.q.on ? 0.65 : 0.95); vertical-alignment: center; }
+    qt := Text { accessible-role: none; x: 10px; text: root.q.text; font-size: 11px; color: Look.soft(root.q.alt && !root.q.on ? 0.65 : 0.95); vertical-alignment: center; }
     if q.alt: TouchArea { mouse-cursor: pointer; clicked => { root.pick(); } }
     // Tab reaches a chip: Enter or Space picks an alternative or gives a
     // chip back to the title (Today's default date too), Backspace/Delete give it back.
@@ -801,7 +808,7 @@ export component FieldChip inherits Rectangle {
     border-color: root.on ? root.accent.with-alpha(0.6) : Look.fg.with-alpha(0.14);
     if root.icon != "": Icon { x: root.touch ? 13px : 9px; y: (parent.height - self.height) / 2; width: 16px; height: 16px; d: root.icon; fill: root.danger ? Look.danger-ink : Look.fg.with-alpha(0.75); }
     if root.icon == "" && root.dot != transparent: Rectangle { x: root.touch ? 16px : 12px; y: (parent.height - self.height) / 2; width: 8px; height: 8px; border-radius: 4px; background: root.dot; }
-    ft := Text { width: self.preferred-width; height: parent.height; x: (root.icon != "" || root.dot != transparent ? 30px : 10px) + (root.touch ? 4px : 0px); text: root.text; font-size: 12px; color: root.danger ? Look.danger-ink : Look.fg.with-alpha(root.on ? 1 : 0.75); vertical-alignment: center; }
+    ft := Text { accessible-role: none; width: self.preferred-width; height: parent.height; x: (root.icon != "" || root.dot != transparent ? 30px : 10px) + (root.touch ? 4px : 0px); text: root.text; font-size: 12px; color: root.danger ? Look.danger-ink : Look.soft(root.on ? 1 : 0.75); vertical-alignment: center; }
     KeyFocus { radius: 15px; press => { root.clicked(); } }
     fa := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
 }
@@ -831,7 +838,7 @@ export component FieldBox inherits Rectangle {
         height: root.multi ? 20px : parent.height;
         text: root.placeholder;
         font-size: root.font-size;
-        color: Look.fg.with-alpha(0.38);
+        color: Look.soft(0.38);
         vertical-alignment: center;
         visible: root.text == "";
     }

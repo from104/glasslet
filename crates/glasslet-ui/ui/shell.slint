@@ -25,7 +25,7 @@ export component SmallButton inherits Rectangle {
     HorizontalLayout {
         padding-left: 10px;
         padding-right: 10px;
-        Text { text: root.text; color: Look.fg.with-alpha(0.902); font-size: 12px; vertical-alignment: center; horizontal-alignment: center; }
+        Text { accessible-role: none; text: root.text; color: Look.fg.with-alpha(0.902); font-size: 12px; vertical-alignment: center; horizontal-alignment: center; }
     }
     t := TouchArea { clicked => { root.clicked(); } }
 }
@@ -143,8 +143,8 @@ export component Picker inherits Rectangle {
                                 accessible-action-default => { root.star(it.id); }
                                 TouchArea { enabled: root.open; clicked => { root.star(it.id); } }
                             }
-                            Text { text: it.label; color: Look.fg; font-size: 15px; vertical-alignment: center; horizontal-stretch: 0; }
-                            Text { horizontal-stretch: 1; text: it.detail; color: Look.fg.with-alpha(0.549); font-size: 12px; vertical-alignment: center; horizontal-alignment: right; overflow: elide; }
+                            Text { accessible-role: none; text: it.label; color: Look.fg; font-size: 15px; vertical-alignment: center; horizontal-stretch: 0; }
+                            Text { accessible-role: none; horizontal-stretch: 1; text: it.detail; color: Look.soft(0.549); font-size: 12px; vertical-alignment: center; horizontal-alignment: right; overflow: elide; }
                         }
                     }
                 }
@@ -176,6 +176,7 @@ export component WindowButton inherits Rectangle {
     background: t.has-hover ? (danger ? #ff5f6dcc : Look.fg.with-alpha(0.18)) : lit ? accent.with-alpha(0.35) : Look.fg.with-alpha(0.071);
     animate background { duration: Motion.hover; }
     Text {
+        accessible-role: none;
         text: root.text;
         color: danger && t.has-hover ? Look.on-solid : Look.fg.with-alpha(0.851);
         animate color { duration: Motion.hover; }
@@ -382,6 +383,7 @@ export component Scrim inherits Rectangle {
     opacity: shown ? 1 : 0;
     animate opacity { duration: Motion.pop; easing: Ease.out; }
     visible: self.opacity > 0.01;
+    // a11y: scrim; Escape closes it too.
     TouchArea { enabled: root.shown; clicked => { root.clicked(); } }
 }
 
@@ -455,24 +457,26 @@ export component GlassPanel inherits Rectangle {
     // Light glass: the tint's sticky-note paper (docs/LIGHT-THEME-DESIGN.md §11).
     property <color> top: Look.paper(tint.top, tint.note);
     property <color> bottom: Look.paper(tint.bottom, tint.note.darker(0.04));
-    // Light glass has no light spots: flat paper.
-    property <float> spot: Look.light ? 0 : 1;
+    // Light glass has no light spots: flat paper. High contrast: none
+    // either, and the glass is solid.
+    property <float> spot: Look.light || Look.system-contrast ? 0 : 1;
+    property <float> solid: Look.system-contrast ? 1 : glass-alpha;
     border-radius: fullscreen ? 0px : 22px;
     clip: true;
     border-width: fullscreen ? 0px : 1px;
     border-color: Look.edge;
     animate border-radius, border-width { duration: fullscreen ? Motion.press : Motion.move; easing: Ease.out; }
     init => {
-        Look.glass-alpha = glass-alpha;
+        Look.glass-alpha = solid;
         Look.glass-top = tint.top;
         Look.glass-note = tint.note;
     }
-    changed glass-alpha => { Look.glass-alpha = glass-alpha; }
+    changed solid => { Look.glass-alpha = solid; }
     changed tint => {
         Look.glass-top = tint.top;
         Look.glass-note = tint.note;
     }
-    background: @linear-gradient(150deg, top.with-alpha(glass-alpha) 0%, bottom.with-alpha(glass-alpha) 100%);
+    background: @linear-gradient(150deg, top.with-alpha(solid) 0%, bottom.with-alpha(solid) 100%);
     animate background { duration: Motion.calm; }
 
     // Soft light spots behind the glass.
@@ -549,8 +553,10 @@ export component TitleBar inherits Rectangle {
             // The bar's MoveHandle, under it, takes presses here.
             HorizontalLayout {
                 spacing: 10px;
-                Text { text: root.title; font-size: 12px; font-weight: 600; letter-spacing: 1.5px; color: Look.fg.with-alpha(0.651); vertical-alignment: center; }
-                Text {
+                Text { text: root.title; font-size: 12px; font-weight: 600; letter-spacing: 1.5px; color: Look.soft(0.651); vertical-alignment: center; }
+                // Only while there is one: an empty Text is an empty label to a
+                // screen reader.
+                if root.status != "": Text {
                     text: root.status;
                     font-size: 11px;
                     color: Look.ink(tint.accent);
@@ -638,6 +644,7 @@ export component WindowMenu inherits FocusScope {
     menu-col := VerticalLayout {
         padding: 6px;
         accessible-role: list;
+        accessible-label: UiTxt.menu;
         for it[i] in items: VerticalLayout {
             if it.group: Rectangle { height: 7px; Rectangle { y: 3px; height: 1px; background: Look.fg.with-alpha(0.149); } }
             Rectangle {
@@ -658,9 +665,9 @@ export component WindowMenu inherits FocusScope {
                         horizontal-stretch: 1;
                         // One line per entry (the menu fits a small window);
                         // the caption stays for screen readers.
-                        Text { text: it.label; color: Look.fg; font-size: 14px; }
+                        Text { accessible-role: none; text: it.label; color: Look.fg; font-size: 14px; }
                     }
-                    if !root.touch: Text { text: it.key; color: Look.fg.with-alpha(0.502); font-size: 12px; vertical-alignment: center; }
+                    if !root.touch: Text { accessible-role: none; text: it.key; color: Look.soft(0.502); font-size: 12px; vertical-alignment: center; }
                     Rectangle { width: 4px; }
                 }
             }
@@ -670,6 +677,8 @@ export component WindowMenu inherits FocusScope {
 
 // A pop-up menu at a point (QCalc's q-menu), kept inside the area.
 export component PopupMenu inherits Rectangle {
+    // What the screen reader calls the menu.
+    in property <string> spoken: UiTxt.menu;
     in property <Tint> tint;
     // Kept for apps that still pass one; defaults to the token.
     in property <duration> fade: Motion.pop;
@@ -747,9 +756,10 @@ export component PopupMenu inherits Rectangle {
         width: parent.width;
         padding: 6px;
         accessible-role: list;
+        accessible-label: root.spoken;
         for it[i] in items: VerticalLayout {
             if it.separator: Rectangle { height: 9px; Rectangle { y: 4px; height: 1px; background: Look.fg.with-alpha(0.149); } }
-            if it.heading: Rectangle { height: 28px; Text { x: 10px; width: parent.width - 20px; height: parent.height; text: it.label; vertical-alignment: center; color: Look.fg.with-alpha(0.6); font-size: 12px; font-weight: 600; overflow: elide; accessible-role: text; } }
+            if it.heading: Rectangle { height: 28px; Text { x: 10px; width: parent.width - 20px; height: parent.height; text: it.label; vertical-alignment: center; color: Look.soft(0.6); font-size: 12px; font-weight: 600; overflow: elide; accessible-role: text; } }
             if !it.separator && !it.heading: Rectangle {
                 height: it.caption != "" ? (root.touch ? 56px : 46px) : root.touch ? 48px : 34px;
                 border-radius: 6px;
@@ -757,6 +767,8 @@ export component PopupMenu inherits Rectangle {
                 animate background { duration: Motion.hover; }
                 accessible-role: list-item;
                 accessible-label: it.label + (it.caption != "" ? ", " + it.caption : "");
+                // The shortcut shown at the right.
+                accessible-description: it.key;
                 accessible-checkable: it.tickable;
                 accessible-checked: it.checked;
                 accessible-action-default => { root.chose(it.id); }
@@ -765,14 +777,14 @@ export component PopupMenu inherits Rectangle {
                     padding-left: 10px;
                     padding-right: 10px;
                     spacing: 8px;
-                    if it.tickable: Text { width: 16px; text: it.checked ? "✓" : ""; color: Look.fg; font-size: 14px; vertical-alignment: center; horizontal-alignment: center; }
+                    if it.tickable: Text { accessible-role: none; width: 16px; text: it.checked ? "✓" : ""; color: Look.fg; font-size: 14px; vertical-alignment: center; horizontal-alignment: center; }
                     VerticalLayout {
                         alignment: center;
                         horizontal-stretch: 1;
-                        Text { text: it.label; color: it.danger ? Look.danger-ink : Look.fg; font-size: 13px; }
-                        if it.caption != "": Text { text: it.caption; color: Look.fg.with-alpha(0.6); font-size: 11px; overflow: elide; }
+                        Text { accessible-role: none; text: it.label; color: it.danger ? Look.danger-ink : Look.fg; font-size: 13px; }
+                        if it.caption != "": Text { accessible-role: none; text: it.caption; color: Look.soft(0.6); font-size: 11px; overflow: elide; }
                     }
-                    if it.key != "" && !root.touch: Text { text: it.key; color: Look.fg.with-alpha(0.502); font-size: 11px; vertical-alignment: center; }
+                    if it.key != "" && !root.touch: Text { accessible-role: none; text: it.key; color: Look.soft(0.502); font-size: 11px; vertical-alignment: center; }
                 }
             }
         }
@@ -928,6 +940,7 @@ export component TintList inherits Rectangle {
     tint-col := VerticalLayout {
         padding: 6px;
         accessible-role: list;
+        accessible-label: UiTxt.color-theme;
         for tt[i] in Tints.all: Rectangle {
             height: 34px;
             border-radius: 8px;
@@ -953,7 +966,7 @@ export component TintList inherits Rectangle {
                         border-color: Look.fg.with-alpha(0.302);
                     }
                 }
-                Text { text: i < names.length ? names[i] : tt.name; color: Look.fg; font-size: 13px; vertical-alignment: center; }
+                Text { accessible-role: none; text: i < names.length ? names[i] : tt.name; color: Look.fg; font-size: 13px; vertical-alignment: center; }
             }
         }
     }
@@ -1096,7 +1109,7 @@ export component ConfirmDialog inherits Rectangle {
                     accessible-role: button;
                     accessible-label: b.label;
                     accessible-action-default => { root.chose(b.yes); }
-                    bl := Text { text: b.label; color: b.yes && root.danger ? Look.danger-ink : Look.lift(tint.accent, 0.4); font-size: 14px; font-weight: 600; horizontal-alignment: center; vertical-alignment: center; }
+                    bl := Text { accessible-role: none; text: b.label; color: b.yes && root.danger ? Look.danger-ink : Look.lift(tint.accent, 0.4); font-size: 14px; font-weight: 600; horizontal-alignment: center; vertical-alignment: center; }
                     bt := TouchArea { enabled: root.open; clicked => { root.chose(b.yes); } }
                 }
             }
@@ -1169,6 +1182,7 @@ export component KeyTooltip inherits Rectangle {
         drop-shadow-blur: 6px;
         drop-shadow-color: #00000066;
         tip-label := Text {
+            accessible-role: none;
             width: parent.width - 20px;
             text: root.tip-last;
             color: Tip.kind == 0 ? Look.lift(root.tint.accent, 0.6) : Look.fg;
@@ -1182,7 +1196,7 @@ export component KeyTooltip inherits Rectangle {
 }
 
 // Toasts, top centre (QCalc: Notify at the top, 2 s; Undo 8 s).
-export component ToastStack inherits VerticalLayout {
+export component ToastStack inherits Rectangle {
     // Kept for apps that still pass one; defaults to the token.
     in property <duration> fade: Motion.pop;
     in property <[Toast]> toasts;
@@ -1197,51 +1211,81 @@ export component ToastStack inherits VerticalLayout {
     x: (area-width - self.width) / 2;
     y: at-bottom ? area-height - self.height - 14px : 40px;
     width: min(area-width - 32px, 340px);
-    height: self.preferred-height;
-    spacing: 6px;
-    for t in toasts: Rectangle {
-        // Fades in when it comes and out before it goes.
-        property <bool> shown;
-        init => { self.shown = true; }
-        opacity: self.shown && !t.leaving ? 1 : 0;
-        animate opacity { duration: root.fade; easing: Ease.out; }
-        height: max(40px, tl.preferred-height + 16px);
-        border-radius: 8px;
-        background: t.kind == 1 ? #c62828f0 : t.kind == 2 ? #ef6c00f0 : #2e7d32f0;
-        drop-shadow-blur: 8px;
-        drop-shadow-color: #00000066;
+    height: stack.preferred-height;
+    // What a screen reader says: the newest toast, once, when it comes (a
+    // toast that goes, or one made before the reader looked, says nothing).
+    // A label that changes is what the backends announce; the zero-width
+    // space makes the same words twice still a change.
+    property <int> top-id: toasts.length > 0 ? toasts[toasts.length - 1].id : -1;
+    property <int> said-id: -1;
+    property <string> said;
+    property <int> said-kind;
+    property <bool> odd;
+    changed top-id => {
+        if (top-id > said-id) {
+            said-id = top-id;
+            odd = !odd;
+            said-kind = toasts[toasts.length - 1].kind;
+            said = toasts[toasts.length - 1].text + (odd ? "\u{200b}" : "");
+        } else if (top-id < 0) {
+            // All gone: nothing left to read in the tree.
+            said = "";
+        }
+    }
+    Rectangle {
+        width: 1px;
+        height: 1px;
+        // No empty text node before the first toast or after the last.
+        visible: root.said != "";
         accessible-role: text;
         // QCalc: role status (polite), errors and Undo alert.
-        accessible-live-region: t.kind == 0 ? AccessibleLiveness.polite : AccessibleLiveness.assertive;
-        accessible-label: t.text;
-        HorizontalLayout {
-            padding-left: 14px;
-            padding-right: 8px;
-            spacing: 8px;
-            tl := Text { text: t.text; color: Look.on-solid; font-size: 13px; wrap: word-wrap; vertical-alignment: center; horizontal-alignment: center; }
-            if t.action != "": Rectangle {
-                // (its action button)
-                width: at.preferred-width + 20px;
-                border-radius: 6px;
-                background: ab.has-hover ? Look.fg.with-alpha(0.2) : transparent;
-                animate background { duration: Motion.hover; }
-                accessible-role: button;
-                accessible-label: at.text;
-                accessible-action-default => { root.action(t.id, t.action); }
-                at := Text { text: UiTxt.undo; color: Look.fg; font-size: 13px; font-weight: 700; horizontal-alignment: center; vertical-alignment: center; }
-                ab := TouchArea { enabled: !t.leaving; clicked => { root.action(t.id, t.action); } }
-            }
-            // × lets it go (action "": nothing else happens).
-            Rectangle {
-                width: 26px;
-                border-radius: 6px;
-                background: xt.has-hover ? Look.fg.with-alpha(0.2) : transparent;
-                animate background { duration: Motion.hover; }
-                accessible-role: button;
-                accessible-label: UiTxt.close;
-                accessible-action-default => { root.action(t.id, ""); }
-                Icon { x: 6px; y: (parent.height - 14px) / 2; width: 14px; height: 14px; d: Icons.close; fill: Look.fg.with-alpha(0.851); }
-                xt := TouchArea { enabled: !t.leaving; clicked => { root.action(t.id, ""); } }
+        accessible-live-region: root.said-kind == 0 ? AccessibleLiveness.polite : AccessibleLiveness.assertive;
+        accessible-label: root.said;
+    }
+    stack := VerticalLayout {
+        spacing: 6px;
+        for t in toasts: Rectangle {
+            // Fades in when it comes and out before it goes.
+            property <bool> shown;
+            init => { self.shown = true; }
+            opacity: self.shown && !t.leaving ? 1 : 0;
+            animate opacity { duration: root.fade; easing: Ease.out; }
+            height: max(40px, tl.preferred-height + 16px);
+            border-radius: 8px;
+            background: t.kind == 1 ? #c62828f0 : t.kind == 2 ? #ef6c00f0 : #2e7d32f0;
+            drop-shadow-blur: 8px;
+            drop-shadow-color: #00000066;
+            accessible-role: text;
+            accessible-label: t.text;
+            HorizontalLayout {
+                padding-left: 14px;
+                padding-right: 8px;
+                spacing: 8px;
+                tl := Text { accessible-role: none; text: t.text; color: Look.on-solid; font-size: 13px; wrap: word-wrap; vertical-alignment: center; horizontal-alignment: center; }
+                if t.action != "": Rectangle {
+                    // (its action button)
+                    width: at.preferred-width + 20px;
+                    border-radius: 6px;
+                    background: ab.has-hover ? Look.fg.with-alpha(0.2) : transparent;
+                    animate background { duration: Motion.hover; }
+                    accessible-role: button;
+                    accessible-label: at.text;
+                    accessible-action-default => { root.action(t.id, t.action); }
+                    at := Text { accessible-role: none; text: UiTxt.undo; color: Look.on-solid; font-size: 13px; font-weight: 700; horizontal-alignment: center; vertical-alignment: center; }
+                    ab := TouchArea { enabled: !t.leaving; clicked => { root.action(t.id, t.action); } }
+                }
+                // × lets it go (action "": nothing else happens).
+                Rectangle {
+                    width: 26px;
+                    border-radius: 6px;
+                    background: xt.has-hover ? Look.fg.with-alpha(0.2) : transparent;
+                    animate background { duration: Motion.hover; }
+                    accessible-role: button;
+                    accessible-label: UiTxt.close;
+                    accessible-action-default => { root.action(t.id, ""); }
+                    Icon { x: 6px; y: (parent.height - 14px) / 2; width: 14px; height: 14px; d: Icons.close; fill: Look.on-solid.with-alpha(0.851); }
+                    xt := TouchArea { enabled: !t.leaving; clicked => { root.action(t.id, ""); } }
+                }
             }
         }
     }

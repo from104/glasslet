@@ -82,7 +82,7 @@ Glasslet은 QCalc(Quasar/Tauri, `github.com/from104/qcalc`)를 이어받는다.
 ## 0.4.0 이후 과제 (기현님, 2026-12-11)
 - [ ] 앱 사이 UI·UX 일관성 통일. 특히 Android
 - [ ] Calc 외 앱(Memo, Clock, Day, Todo)에 짧은 팁
-- [ ] 접근성 기능 검증과 보완(아래 "접근성" 절 포함)
+- [x] 접근성 기능 검증과 보완(0.4.1, `docs/PLAN-0.4.1.md` §1.5). 실청취는 아래 "접근성" 절
 - [ ] 패키지 저장소 등록: Flathub, winget, Play 스토어 등
 - [ ] 저장소 심사·사용자에게 AI 저품질 생성물(AI slop)로 오인되지 않을 방안 검토
 
@@ -127,6 +127,9 @@ Glasslet은 QCalc(Quasar/Tauri, `github.com/from104/qcalc`)를 이어받는다.
 ## 접근성 (1.0 이전)
 - [x] 스크린 리더가 결과마다 낭독: Slint 1.19의 `accessible-live-region`을 결과와 토스트에 사용. Orca로는 아직 못 들음: 여기서는 AT-SPI가 `IsEnabled` false를 보고(스크린 리더 미실행)해 AccessKit이 버스에 오르지 않음. Orca를 켜고 확인 필요
 - [ ] 모든 키와 화면을 Orca와 NVDA로 검증
+- [x] 이름·역할, Menu 키 메뉴, 목록 커서를 따라가는 낭독 초점, 데스크톱 고대비 따르기, Android 휴대폰 글자 크기(0.4.1)
+- [ ] 기본 유리 불투명도(0.78~0.88)와 흰 바탕에서 일부 보조·강조 글자가 4.5:1 미만. 고대비를 켜면 해결. 기본값을 올릴지 결정
+- [ ] TalkBack 실기기 청취, Android 200% 글자 잘림 전수
 - [x] 동작 줄이기 준수: 데스크톱 설정(포털, 없으면 GNOME)에 따라 이동과 슬라이드는 멈추고 페이드는 유지(0.3.0). 실제 GNOME 데스크톱의 실시간 변경은 아직 미확인
 
 ## 배포

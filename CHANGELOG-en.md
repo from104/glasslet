@@ -12,10 +12,22 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - Memo: a board's heading in the list (arrow, icon and name) is one piece. A press folds or unfolds it, a double press opens the board window. The eye shows and takes presses only while the pointer is on the row (a phone has none; a tap on the row opens the board).
 - Todo: a press on a task row's due-date chip opens the date picker (Google Tasks). A right press still opens the row's menu.
 - Memo: an eye button on a board's heading in the list opens the board, with an "Open board" tooltip. It replaces the "Open board ›" text.
+- Accessibility: the screen reader's focus follows the key cursor (Clock alarm rows, Memo list, Todo rows, Day month cells and time slots). Lists show as named groups.
+- Accessibility: the Menu key and Shift+F10 open the right-press menu in all five apps.
+- Accessibility: the desktop's high contrast is followed (portal `contrast`, Windows high-contrast theme): solid glass and strong inks.
+- Accessibility: Calc's result and toasts are spoken (live-region announcements on the Qt backend). A toast is spoken once, when it comes.
+- Android: the phone's font size setting is applied at start (1.3 × the system scale).
+- `tools/a11y/`: AT-SPI dump and check (`audit.sh`), Tab path (`tab-walk.sh`), static Slint check (`slint-lint.py`), contrast maths (`contrast.py`), contrast measured on a screenshot (`pixel-contrast.py`). `tools/warnings.sh`: the warning sweep in one run.
 
 ### Fixed
 - Tooltips drawn away from their button. `KeyTooltip` used window coordinates as its parent's, so inside a parent not at the window's origin (a memo frame on a board) it was off, and every frame on a board drew one more tooltip. It now converts them, and a board shows only its own tooltip. A long tooltip wraps at 360 px.
 - A button's tooltip showed once and never again on that button (shared window and icon buttons, Calc history memo and long number). Setting the timer's `running` dropped its binding.
+- Secondary text (dates, counts, inactive tabs) fell under 4.5:1 on solid glass. `Look.soft` keeps the design's order of faintness with a floor. Accent text on dark glass (forest, ocean) is mixed with white to reach 4.5:1.
+- The plate under text on thin glass got thinner near 65%. Below 80% it now tops the glass up to 80%.
+- The screen reader read captions inside buttons on their own, and closed pop-ups and menus (the Qt backend now marks hidden items invisible). Rows, fields and menu items have names and shortcut descriptions.
+- Focus taken before a screen reader connected was never announced (Qt backend).
+- Tab left Calc's tips dialog for the calculator behind it. "Show tips at start" takes the keyboard focus.
+- Korean text in the formal 합쇼체 style throughout.
 
 ### Changed
 - The five desktop apps show one toast at a time; a new one takes the place of the last. Memo shows it in one window, the one last used, instead of the list and every board. Phones keep up to three.

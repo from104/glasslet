@@ -9,6 +9,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 ## [Unreleased]
 
 ### Added
+- Clock faces: hands, digits (segment font, the seconds as an arc on the rim) and flip cards (they fold over on a change; at once with reduced motion). The **Face** setting, the face menu, F on the clock tab, `glasslet-cli clock face [analog|digital|flip|next]`. The `face` setting syncs between PCs. The Glasslet LCD font moved to `glasslet-ui/ui/fonts/`, shared with Calc.
 - Memo settings **Change the data folder…**: picks with the system's folder dialog (`glasslet_shell::pick`: the XDG portal on Linux, else kdialog or zenity; the shell dialog on Windows), copies, checks and restarts. **Back to the default folder…** while another folder is in use. Replaces "Move to a synced folder…" and shows on Windows too.
 - Android Memo: several files shared at once (`SEND_MULTIPLE`, a memo per file, the first 10). **Share as a file** in the memo menu and the list menu hands a .md file to the share sheet (the app's own `ShareFiles` provider, read-only, granted to the picked app only).
 - Todo **share in**: the Android share sheet and text-selection menu, `glasslet-todo --add [-|TEXT] [--title T]`. Shared text becomes one task at once (title = the share's subject or the first line, note = the rest or the link), in the list on screen or else the default list, with its details open. Undo works. The rule is `glasslet_todo_core::share`; the ways in are Memo's (`Share.java` tells the apps apart by activity meta-data).

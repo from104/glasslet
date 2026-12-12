@@ -15,7 +15,7 @@ programs, macOS in the app's `Resources`, Android in the APK's assets).
 | Slint's "Made with Slint" logo, © SixtyFPS GmbH | `crates/glasslet-ui/ui/logo.slint` | [CC-BY-ND-4.0](https://creativecommons.org/licenses/by-nd/4.0/), not MIT; the SVG's paths drawn as Slint paths, unchanged |
 | Slint sources, patched | `vendor/slint`, `vendor/slint-android` | their own (`LICENSES/` in each crate); see each folder's README for the patch |
 | winit, patched | `vendor/winit` | Apache-2.0 (`vendor/winit/LICENSE`) |
-| Glasslet LCD, Calc's result font | `crates/glasslet-calc/ui/fonts/` | SIL OFL 1.1 ([OFL.txt](../crates/glasslet-calc/ui/fonts/OFL.txt)): made from [DSEG](https://github.com/keshikan/DSEG) by keshikan by `tools/fonts/make-lcd.py`; "DSEG" is a Reserved Font Name, so the changed font has its own name |
+| Glasslet LCD, Calc's result font and Clock's digital face | `crates/glasslet-ui/ui/fonts/` | SIL OFL 1.1 ([OFL.txt](../crates/glasslet-ui/ui/fonts/OFL.txt)): made from [DSEG](https://github.com/keshikan/DSEG) by keshikan by `tools/fonts/make-lcd.py`; "DSEG" is a Reserved Font Name, so the changed font has its own name |
 | Inter, Slint's fallback font | inside Slint | SIL OFL 1.1 with Reserved Font Name |
 | Google's [Material Icons](https://github.com/google/material-design-icons) path data | `crates/glasslet-ui/ui/icons.slint`, each app's `ui/parts.slint` | Apache-2.0 |
 | Pictogrammers' [Material Design Icons](https://github.com/Templarian/MaterialDesign) path data (`chip`, `op-*`) | `crates/glasslet-ui/ui/icons.slint` | Pictogrammers Free License: the icons are Apache-2.0 |

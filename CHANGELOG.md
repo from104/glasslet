@@ -9,6 +9,7 @@ Glasslet의 주요 변경 사항 기록.
 ## [Unreleased]
 
 ### 추가
+- Clock 시계판 고르기: 바늘, 숫자(세그먼트 글꼴, 초는 테두리 호), 넘김 카드(바뀔 때 접혀 넘어감, 동작 줄이기면 바로 바뀜). 설정 **시계판**, 시계판 메뉴, 시계 탭의 F 키, `glasslet-cli clock face [analog|digital|flip|next]`. 설정 `face`는 PC 사이 동기화. Glasslet LCD 글꼴은 `glasslet-ui/ui/fonts/`로 옮겨 Calc와 함께 씀.
 - Memo 설정 **데이터 폴더 바꾸기…**: 시스템 폴더 선택 창(`glasslet_shell::pick`: Linux XDG 포털, 포털이 없으면 kdialog·zenity, Windows 셸 대화상자)으로 고르고 복사·확인 뒤 다시 시작. 다른 폴더를 쓸 때 **기본 폴더로 되돌리기…**. 예전 "동기화 폴더로 옮기기…"를 대신하고 Windows에서도 보임.
 - Android Memo: 여러 파일을 한꺼번에 받기(`SEND_MULTIPLE`, 파일마다 메모 하나, 처음 10개). 메모 메뉴와 목록 메뉴의 **파일로 공유**: .md 파일로 공유 시트에 넘김(앱 자체 `ShareFiles` 제공자, 읽기 전용, 고른 앱에만 권한).
 - Todo **할 일로**: Android 공유 시트와 텍스트 선택 메뉴, `glasslet-todo --add [-|TEXT] [--title T]`. 받은 글은 바로 할 일 하나가 됨(제목 = 공유 제목 또는 첫 줄, 메모 = 나머지·링크). 보고 있는 목록, 없으면 기본 목록에 넣고 상세를 엶. 되돌리기 가능. 규칙은 `glasslet_todo_core::share`, 받는 길은 Memo의 것(`Share.java`가 activity 메타데이터로 앱을 구분).

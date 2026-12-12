@@ -7,6 +7,8 @@ import { Icon, IconButton, SettingsPage, SettingRow, DocPage, DocRow } from "@gl
 import { SearchField, ColourBar } from "@glasslet-ui/glass.slint";
 import { TipsDialog } from "@glasslet-ui/tips.slint";
 import { ClockFace, DialMark, Ring, Chip, Switch, TimeKeypad } from "@glasslet-ui/time.slint";
+// The digital face's segment digits.
+import "@glasslet-ui/fonts/glasslet-lcd-italic.ttf";
 import { ClockIcons, AlarmRow, TimerCard, SwCard, LapRow, WorldClock, PickRow, AlarmLine, OtherLine, RoundButton, TimerLine, SwLine, ClockTab } from "parts.slint";
 
 export { Look, UiTxt, Tints, Tint, Toast, MenuEntry, SettingRow, DialMark, AlarmRow, TimerCard, SwCard, LapRow, WorldClock, PickRow }
@@ -345,6 +347,12 @@ export component ClockWindow inherits Window {
     in property <string> face-bottom;
     in property <string> face-foot;
     in property <string> digital;
+    // The face: 0 hands, 1 segment digits, 2 flip cards; and its time text.
+    in property <int> face-style;
+    in property <string> face-hh;
+    in property <string> face-mm;
+    in property <string> face-ss;
+    in property <string> face-ampm;
     in property <string> today-line;
     in property <[DialMark]> marks;
     in property <[WorldClock]> world;
@@ -721,6 +729,11 @@ export component ClockWindow inherits Window {
                             bottom-text: root.face-bottom;
                             foot-text: root.face-foot;
                             marks: root.marks;
+                            style: root.face-style;
+                            hh: root.face-hh;
+                            mm: root.face-mm;
+                            ss: root.face-ss;
+                            ampm: root.face-ampm;
                         }
                         VerticalLayout {
                             y: face.y + face.height + 8px;

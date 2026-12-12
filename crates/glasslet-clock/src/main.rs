@@ -210,6 +210,7 @@ impl App {
         s.h24 = d.h24;
         s.numbers = d.numbers;
         s.sweep = d.sweep;
+        s.face = d.face;
         s.digital = d.digital;
         s.show_date = d.show_date;
         s.show_lunar = d.show_lunar;

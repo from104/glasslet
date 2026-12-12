@@ -31,7 +31,7 @@ def lunar_notice():
 
 def ofl_body():
     """The OFL 1.1 text without DSEG's copyright header."""
-    text = read("crates/glasslet-calc/ui/fonts/OFL.txt")
+    text = read("crates/glasslet-ui/ui/fonts/OFL.txt")
     return text[text.index("This Font Software is licensed"):]
 
 
@@ -64,7 +64,7 @@ def main():
         "the works below, each under its own license. docs/LICENSES.md explains\n"
         "where each one is used. This file is made by tools/licenses/gen.sh.\n\n",
         section(
-            "Glasslet LCD (Calc's result font) — SIL Open Font License 1.1",
+            "Glasslet LCD (Calc's result font, Clock's digital face) — SIL Open Font License 1.1",
             "Made from DSEG7 Classic Italic and DSEG14 Classic Italic by keshikan\n"
             "(https://github.com/keshikan/DSEG), scaled and with signs added\n"
             "(tools/fonts/make-lcd.py). Copyright (c) 2017, keshikan\n"

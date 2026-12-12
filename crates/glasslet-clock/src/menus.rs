@@ -2,6 +2,7 @@
 //! help, the tray, and start at login.
 
 use crate::*;
+use glasslet_clock_core::settings::FACES;
 use glasslet_clock_core::{fmt, i18n::tf};
 use slint::Model;
 
@@ -149,6 +150,15 @@ fn item_menu(app: &Shared, kind: &str, id: &str, x: f32, y: f32) {
             vec![
                 entry("city", "Add a world clock", ""),
                 sep(),
+                entry(
+                    "face",
+                    match a.settings.face.as_str() {
+                        "analog" => "Digital face",
+                        "digital" => "Flip-card face",
+                        _ => "Face with hands",
+                    },
+                    "F",
+                ),
                 entry("numbers", "Numbers on the face", ""),
                 entry(
                     "sweep",
@@ -524,6 +534,11 @@ pub fn key(app: &Shared, k: &str) -> bool {
         "tab-prev" => view::set_tab(app, (tab + 3) % 4),
         "tab-next" => view::set_tab(app, (tab + 1) % 4),
         "add" | "n" => header(app, "add"),
+        "f" if tab == 0 => {
+            setting(app, "face");
+            let f = app.borrow().settings.face.clone();
+            app.borrow_mut().toast(t(face_word(&f)), 0, "");
+        }
         "search" | "/" => {
             if tab != 1 {
                 view::set_tab(app, 1);
@@ -714,6 +729,15 @@ fn row(id: &str, label: &str, kind: i32, on: bool, value: &str) -> SettingRow {
     }
 }
 
+/// The name of a face, as the settings row and the toast say it.
+fn face_word(face: &str) -> &'static str {
+    match face {
+        "digital" => "Digits",
+        "flip" => "Flip cards",
+        _ => "Hands",
+    }
+}
+
 pub fn refresh_settings(app: &Shared) {
     let a = app.borrow();
     let s = &a.settings;
@@ -722,6 +746,7 @@ pub fn refresh_settings(app: &Shared) {
         "en" => "English",
         _ => t("System"),
     };
+    let face = t(face_word(&s.face));
     let numbers = [t("None"), t("12 · 3 · 6 · 9"), t("All twelve")][usize::from(s.numbers.min(2))];
     let sound = match s.sound.as_str() {
         "chime" => t("Chime"),
@@ -739,6 +764,7 @@ pub fn refresh_settings(app: &Shared) {
         ),
         row("h24", "24-hour time", 1, s.h24, ""),
         row("", "", 0, false, ""),
+        row("face", "Face", 2, false, face),
         row("numbers", "Numbers on the face", 2, false, numbers),
         row("sweep", "Seconds hand sweeps", 1, s.sweep, ""),
         row("digital", "Digital time under the face", 1, s.digital, ""),
@@ -892,6 +918,10 @@ pub fn setting(app: &Shared, id: &str) {
                 crate::platform::look::current().0,
             )),
             "h24" => s.h24 = !s.h24,
+            "face" => {
+                let i = FACES.iter().position(|f| *f == s.face).unwrap_or(0);
+                s.face = FACES[(i + 1) % FACES.len()].into();
+            }
             "numbers" => s.numbers = (s.numbers + 1) % 3,
             "sweep" => s.sweep = !s.sweep,
             "digital" => s.digital = !s.digital,
@@ -1040,6 +1070,7 @@ pub fn help_text() -> String {
         "",
         t("Tabs: 1 Clock · 2 Alarms · 3 Timers · 4 Stopwatch, or ← →."),
         t("+ or N: add (a world clock, an alarm, a timer, a stopwatch)."),
+        t("F on the clock: the face (hands, digits, flip cards)."),
         t("Space: switch the chosen alarm on or off; start or pause the chosen timer or stopwatch."),
         t("L: lap · R: reset · E: edit · Enter: open · Delete: delete (to the trash)."),
         t("/ or Ctrl+F: search alarms · Ctrl+A: select all · Esc: close or clear."),

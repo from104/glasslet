@@ -51,6 +51,7 @@ Usage:
   clock history [--since 7d]                      rang, missed, dismissed …
   clock snooze-all 1h | clock resume-all          all alarms quiet for a while
   clock doctor                                    is Clock running, folders, tray, sound
+  clock face [analog|digital|flip|next]           the clock face (no word: show it)
 
 Options: --json, --config-dir DIR, --data-dir DIR
 Times: 07:30, 7:30pm, 0730, 오후 7시 30분. Lengths: 25m, 1h30m, 90s, 1:30:00.
@@ -91,6 +92,7 @@ pub fn run(args: &[String], opts: &GlobalOpts) -> CliResult<()> {
         "snooze-all" => quiet(&ctx, rest.first().map(String::as_str)),
         "resume-all" => quiet(&ctx, None),
         "doctor" => doctor(&ctx),
+        "face" => face(&ctx, rest),
         other => Err(CliError::usage(format!(
             "unknown clock command '{other}' (try `glasslet-cli clock --help`)"
         ))),
@@ -1368,6 +1370,32 @@ fn quiet(ctx: &Ctx, dur: Option<&str>) -> CliResult<()> {
         None => "alarms ring again".into(),
     };
     print_out(ctx.opts, &json!({"quiet_until": until}), &text);
+    Ok(())
+}
+
+/// Show or set the face. A running Clock picks the change up from
+/// settings.json (SUITE-SYNC-DESIGN §6).
+fn face(ctx: &Ctx, args: &[String]) -> CliResult<()> {
+    use glasslet_clock_core::settings::{FACES, Settings};
+    let mut s = Settings::load(&ctx.paths);
+    if let Some(word) = args.first() {
+        let to = match word.as_str() {
+            "next" => {
+                let i = FACES.iter().position(|f| *f == s.face).unwrap_or(0);
+                FACES[(i + 1) % FACES.len()]
+            }
+            w => FACES.iter().copied().find(|f| *f == w).ok_or_else(|| {
+                CliError::usage(format!("not a face: {w} (analog, digital, flip or next)"))
+            })?,
+        };
+        if args.len() > 1 {
+            return Err(CliError::usage("clock face takes one word"));
+        }
+        s.face = to.into();
+        s.save(&ctx.paths)
+            .map_err(|e| CliError::err(e.to_string()))?;
+    }
+    print_out(ctx.opts, &json!({"face": s.face}), &s.face);
     Ok(())
 }
 

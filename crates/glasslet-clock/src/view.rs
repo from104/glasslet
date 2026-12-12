@@ -234,6 +234,16 @@ pub fn wants_frames(app: &Shared) -> bool {
         || (tab == 3 && a.state.stopwatches.iter().any(Stopwatch::running))
 }
 
+/// "AM"/"PM", or "오전"/"오후" in Korean.
+fn half_of_day(lang: &str, h: u8) -> &'static str {
+    match (lang == "ko", h < 12) {
+        (true, true) => "오전",
+        (true, false) => "오후",
+        (false, true) => "AM",
+        (false, false) => "PM",
+    }
+}
+
 /// Every frame while visible (else four times a second): hands, the
 /// digital line, the running timers and stopwatches.
 pub fn frame(app: &Shared) {
@@ -267,19 +277,14 @@ pub fn frame(app: &Shared) {
     });
     a.ui.set_hours(f32::from(p.h % 12) + min / 60.0);
     a.ui.set_show_seconds(true);
-    let digital = if !s.digital {
+    // A face of digits already says the time: no line under it.
+    let digital = if !s.digital || s.face != "analog" {
         String::new()
     } else if s.h24 {
         format!("{:02}:{:02}:{:02}", p.h, p.m, p.s)
     } else {
         let h12 = if p.h.is_multiple_of(12) { 12 } else { p.h % 12 };
-        let ampm = if a.lang == "ko" {
-            if p.h < 12 { "오전" } else { "오후" }
-        } else if p.h < 12 {
-            "AM"
-        } else {
-            "PM"
-        };
+        let ampm = half_of_day(a.lang, p.h);
         if a.lang == "ko" {
             format!("{ampm} {h12}:{:02}:{:02}", p.m, p.s)
         } else {
@@ -287,6 +292,26 @@ pub fn frame(app: &Shared) {
         }
     };
     a.ui.set_digital(digital.into());
+    let style = match s.face.as_str() {
+        "digital" => 1,
+        "flip" => 2,
+        _ => 0,
+    };
+    if a.ui.get_face_style() != style {
+        a.ui.set_face_style(style);
+    }
+    if style != 0 {
+        let (hh, half) = if s.h24 {
+            (format!("{:02}", p.h), "")
+        } else {
+            let h12 = if p.h.is_multiple_of(12) { 12 } else { p.h % 12 };
+            (h12.to_string(), half_of_day(a.lang, p.h))
+        };
+        a.ui.set_face_hh(hh.into());
+        a.ui.set_face_mm(format!("{:02}", p.m).into());
+        a.ui.set_face_ss(format!("{:02}", p.s).into());
+        a.ui.set_face_ampm(half.into());
+    }
 
     // The face's foot: the soonest running timer, else the next alarm.
     let foot = a

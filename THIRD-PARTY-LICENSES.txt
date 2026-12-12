@@ -5,7 +5,7 @@ the works below, each under its own license. docs/LICENSES.md explains
 where each one is used. This file is made by tools/licenses/gen.sh.
 
 ==============================================================================
-Glasslet LCD (Calc's result font) — SIL Open Font License 1.1
+Glasslet LCD (Calc's result font, Clock's digital face) — SIL Open Font License 1.1
 ==============================================================================
 
 Made from DSEG7 Classic Italic and DSEG14 Classic Italic by keshikan

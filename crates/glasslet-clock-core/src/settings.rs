@@ -2,6 +2,9 @@
 
 use serde_json::{Map, Value, json};
 
+/// The clock faces, in the order the menu offers them.
+pub const FACES: [&str; 3] = ["analog", "digital", "flip"];
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct Settings {
     /// "" = the system's.
@@ -11,6 +14,8 @@ pub struct Settings {
     pub numbers: u8,
     /// Seconds hand sweeps (true) or ticks.
     pub sweep: bool,
+    /// The face: "analog", "digital" (segment digits) or "flip" (cards).
+    pub face: String,
     pub digital: bool,
     pub show_date: bool,
     pub show_lunar: bool,
@@ -51,6 +56,7 @@ impl Default for Settings {
             h24: true,
             numbers: 1,
             sweep: true,
+            face: "analog".into(),
             digital: true,
             show_date: true,
             show_lunar: true,
@@ -96,6 +102,7 @@ impl Settings {
             "h24",
             "numbers",
             "sweep",
+            "face",
             "digital",
             "date",
             "lunar",
@@ -121,6 +128,9 @@ impl Settings {
             h24: b("h24", d.h24),
             numbers: n("numbers", 1).min(2) as u8,
             sweep: b("sweep", d.sweep),
+            face: Some(s("face", &d.face))
+                .filter(|f| FACES.contains(&f.as_str()))
+                .unwrap_or(d.face),
             digital: b("digital", d.digital),
             show_date: b("date", d.show_date),
             show_lunar: b("lunar", d.show_lunar),
@@ -156,7 +166,7 @@ impl Settings {
     pub fn to_text(&self) -> String {
         let mut o = self.extra.clone();
         let v = json!({
-            "lang": self.lang, "h24": self.h24, "numbers": self.numbers, "sweep": self.sweep, "digital": self.digital,
+            "lang": self.lang, "h24": self.h24, "numbers": self.numbers, "sweep": self.sweep, "face": self.face, "digital": self.digital,
             "date": self.show_date, "lunar": self.show_lunar, "sound": self.sound, "volume": self.volume, "snooze": self.snooze,
             "late": self.late_min, "autostart": self.autostart, "updateCheck": self.update_check, "ringHere": self.ring_here, "tint": self.tint, "alpha": self.alpha,
             "motion": self.motion, "sort": self.sort, "onTop": self.on_top, "tab": self.tab, "noTrayTold": self.no_tray_told,
@@ -219,5 +229,17 @@ mod tests {
         let back = Settings::parse(&s.to_text());
         assert_eq!(back, s);
         assert!(s.to_text().contains("future"));
+    }
+
+    #[test]
+    fn face_is_one_of_three() {
+        assert_eq!(Settings::parse("{}").face, "analog");
+        assert_eq!(Settings::parse(r#"{"face":"flip"}"#).face, "flip");
+        assert_eq!(Settings::parse(r#"{"face":"cuckoo"}"#).face, "analog");
+        let s = Settings {
+            face: "digital".into(),
+            ..Settings::default()
+        };
+        assert_eq!(Settings::parse(&s.to_text()).face, "digital");
     }
 }

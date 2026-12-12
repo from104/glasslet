@@ -62,7 +62,7 @@ Glasslet은 QCalc(Quasar/Tauri, `github.com/from104/qcalc`)를 이어받는다.
 - [ ] Android: 여러 파일 한꺼번에(`SEND_MULTIPLE`)
 - [ ] Windows "보내기": 사용자별 바로가기. 컴퓨터 단위 MSI는 올바른 사용자에게 둘 수 없음(ICE91, 관리자 권한 또는 SYSTEM 설치는 그 계정에 둠)
 - [ ] Dolphin 서비스 메뉴("메모 만들기")
-- [ ] Todo도 같은 방식으로 공유 받기("할 일로")
+- [x] Todo도 같은 방식으로 공유 받기("할 일로", 2026-12-13): Android 공유 시트·텍스트 선택 메뉴, `glasslet-todo --add`
 - [ ] Windows: 시스템 공유 시트로 메모 보내기(`IDataTransferManagerInterop`)
 - [ ] Linux: 메일로 메모 보내기(포털 OpenURI, `mailto:`)
 - [ ] Android: 메모를 .md 파일로 보내기(FileProvider)

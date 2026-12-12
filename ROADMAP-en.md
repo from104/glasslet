@@ -62,7 +62,7 @@ Each item is checked against QCalc's behaviour and tests, which are the oracle.
 - [ ] Android: several files at once (`SEND_MULTIPLE`)
 - [ ] Windows "Send to": a per-user shortcut, which the per-machine MSI cannot place for the right user (ICE91; an elevated or SYSTEM install puts it in that account)
 - [ ] Dolphin service menu ("Make a memo")
-- [ ] Todo takes shares the same way ("할 일로")
+- [x] Todo takes shares the same way ("할 일로", 2026-12-13): the Android share sheet and text-selection menu, `glasslet-todo --add`
 - [ ] Windows: send a memo through the system share sheet (`IDataTransferManagerInterop`)
 - [ ] Linux: send a memo by mail (portal OpenURI, `mailto:`)
 - [ ] Android: send a memo as an .md file (FileProvider)

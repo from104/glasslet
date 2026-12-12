@@ -1,0 +1,126 @@
+//! Shared in: text another app hands to Todo becomes one task ("할 일로",
+//! docs/MEMO-SHARE-PLAN.md). The ways in and their checks are Memo's
+//! (`glasslet_memo_core::share`: Android's share and text-selection menus,
+//! `--add -`); this is only how text turns into a task.
+
+use glasslet_memo_core::share::{MAX_BYTES, Refused};
+
+/// The longest title a share makes; the whole text then goes to the note.
+pub const MAX_TITLE: usize = 120;
+
+/// A task's (title, note) from a share: `title` (a share's subject,
+/// `--title`) over `text`. Without one, the first line is the title and
+/// the rest the note. A first line too long to be a title is cut at a word
+/// and the note keeps the whole text.
+pub fn task_of(title: Option<&str>, text: &str) -> Result<(String, String), Refused> {
+    if text.len() > MAX_BYTES {
+        return Err(Refused::TooBig);
+    }
+    if text.contains('\0') || title.is_some_and(|t| t.contains('\0')) {
+        return Err(Refused::NotText);
+    }
+    let text = text
+        .strip_prefix('\u{feff}')
+        .unwrap_or(text)
+        .replace("\r\n", "\n")
+        .replace('\r', "\n");
+    let body = text.trim_matches('\n').trim_end();
+    let hint = title
+        .and_then(|t| t.lines().map(str::trim).find(|l| !l.is_empty()))
+        .map(|t| cut(t).0);
+    if let Some(t) = hint {
+        // A link shared under its page's title: title, then the link.
+        let note = if body.trim() == t { "" } else { body };
+        return Ok((t, note.to_string()));
+    }
+    let mut lines = body.lines();
+    let Some(first) = lines.by_ref().map(str::trim).find(|l| !l.is_empty()) else {
+        return Err(Refused::Empty);
+    };
+    let first = glasslet_memo_core::names::title_of(first);
+    let first = if first.is_empty() {
+        body.trim().to_string()
+    } else {
+        first
+    };
+    let (t, cut_short) = cut(&first);
+    let note = if cut_short {
+        body.trim().to_string()
+    } else {
+        lines
+            .collect::<Vec<_>>()
+            .join("\n")
+            .trim_matches('\n')
+            .to_string()
+    };
+    Ok((t, note))
+}
+
+/// `s` as a title: at most [`MAX_TITLE`] characters, cut after a word when
+/// it can be, with "…"; true when cut.
+fn cut(s: &str) -> (String, bool) {
+    if s.chars().count() <= MAX_TITLE {
+        return (s.to_string(), false);
+    }
+    let head: String = s.chars().take(MAX_TITLE).collect();
+    let at = head
+        .rfind(char::is_whitespace)
+        .filter(|&i| i > head.len() / 2)
+        .unwrap_or(head.len());
+    (format!("{}…", head[..at].trim_end()), true)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn ok(title: Option<&str>, text: &str) -> (String, String) {
+        task_of(title, text).unwrap()
+    }
+
+    #[test]
+    fn first_line_is_the_title() {
+        assert_eq!(
+            ok(None, "우유 사기\r\n- 저지방\n- 2통\n"),
+            ("우유 사기".into(), "- 저지방\n- 2통".into())
+        );
+        assert_eq!(
+            ok(None, "\n\n# 회의 준비\n"),
+            ("회의 준비".into(), "".into())
+        );
+        assert_eq!(ok(None, "\u{feff}한 줄"), ("한 줄".into(), "".into()));
+    }
+
+    #[test]
+    fn a_subject_is_the_title_and_a_link_the_note() {
+        assert_eq!(
+            ok(Some("기사 제목\n둘째 줄"), "https://example.com/a"),
+            ("기사 제목".into(), "https://example.com/a".into())
+        );
+        assert_eq!(
+            ok(Some("같은 글"), "같은 글"),
+            ("같은 글".into(), "".into())
+        );
+        assert_eq!(ok(Some("제목"), ""), ("제목".into(), "".into()));
+    }
+
+    #[test]
+    fn a_long_line_is_cut_and_kept_whole_in_the_note() {
+        let long = "가나다 ".repeat(40);
+        let (t, n) = ok(None, &long);
+        assert!(
+            t.ends_with('…') && t.chars().count() <= MAX_TITLE + 1,
+            "{t}"
+        );
+        assert_eq!(n, long.trim());
+    }
+
+    #[test]
+    fn nothing_or_not_text_is_refused() {
+        assert_eq!(task_of(None, " \n\n"), Err(Refused::Empty));
+        assert_eq!(task_of(Some(" "), ""), Err(Refused::Empty));
+        assert_eq!(task_of(None, "a\0b"), Err(Refused::NotText));
+        let big = "a".repeat(MAX_BYTES + 1);
+        assert_eq!(task_of(None, &big), Err(Refused::TooBig));
+    }
+}

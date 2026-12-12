@@ -20,22 +20,38 @@ import java.nio.charset.StandardCharsets;
 import java.util.concurrent.atomic.AtomicInteger;
 
 /**
- * Text handed to Memo (docs/MEMO-SHARE-PLAN.md): the share sheet's
- * "Memo" (ACTION_SEND: text, or a text file) and the text-selection menu
- * (ACTION_PROCESS_TEXT). It leaves one command in Memo's inbox
- * (files/memo/inbox, glasslet_shell::instance), which the app reads and
- * turns into a memo (glasslet_memo_core::share); the rules live there. A
- * note, not the intent: the singleTask activity keeps its first intent, so
- * a share must not ride on it (ReminderOpen).
+ * Text handed to Memo or Todo (docs/MEMO-SHARE-PLAN.md): the share sheet's
+ * "Memo" / "Todo" (ACTION_SEND: text, or a text file) and the
+ * text-selection menu (ACTION_PROCESS_TEXT). It leaves one command in the
+ * app's inbox (glasslet_shell::instance), which the app reads and turns
+ * into a memo (glasslet_memo_core::share) or a task
+ * (glasslet_todo_core::share); the rules live there. A note, not the
+ * intent: the singleTask activity keeps its first intent, so a share must
+ * not ride on it (ReminderOpen).
+ *
+ * The activity's meta-data names the app: "glasslet.share.app" ("memo",
+ * the default, or "todo") and "glasslet.share.inbox" (under files/;
+ * "memo/inbox" by default).
  */
 public class Share extends Activity {
     /** glasslet_memo_core::share::MAX_BYTES. */
     private static final int MAX_BYTES = 1 << 20;
     private static final AtomicInteger SEQ = new AtomicInteger();
+    /** "memo" or "todo" (meta-data). */
+    private String app = "memo";
+    private String inbox = "memo/inbox";
 
     @Override
     protected void onCreate(Bundle b) {
         super.onCreate(b);
+        try {
+            Bundle m = getPackageManager().getActivityInfo(getComponentName(), android.content.pm.PackageManager.GET_META_DATA).metaData;
+            if (m != null) {
+                app = m.getString("glasslet.share.app", app);
+                inbox = m.getString("glasslet.share.inbox", inbox);
+            }
+        } catch (Exception ignored) {
+        }
         Intent i = getIntent();
         boolean selection = Intent.ACTION_PROCESS_TEXT.equals(i.getAction());
         // Off the UI thread: a shared file may come from a slow provider.
@@ -45,17 +61,17 @@ public class Share extends Activity {
             try {
                 JSONObject cmd = selection ? selected(i) : sent(i);
                 if (cmd == null) {
-                    say = korean() ? "메모에 넣을 내용이 없습니다." : "There was nothing to put in a memo.";
+                    say = say("nothing");
                 } else if (cmd.has("why")) {
                     say = korean() ? korean(cmd.getString("why")) : cmd.getString("why");
                 } else {
                     leave(cmd);
                     // The reader stays in their app; the memo is made when Memo runs.
-                    say = selection ? (korean() ? "메모로 보냈습니다." : "Sent to Memo.") : null;
+                    say = selection ? say("sent") : null;
                     open = !selection;
                 }
             } catch (Throwable e) {
-                say = korean() ? "메모로 보내지 못했습니다." : "Could not send this to Memo.";
+                say = say("failed");
             }
             String text = say;
             boolean start = open;
@@ -71,6 +87,23 @@ public class Share extends Activity {
                 finish();
             });
         }).start();
+    }
+
+    /** What the receiver says itself, for this app. */
+    private String say(String what) {
+        boolean ko = korean();
+        boolean todo = "todo".equals(app);
+        switch (what) {
+            case "nothing":
+                if (todo) return ko ? "할 일에 넣을 내용이 없습니다." : "There was nothing to put in a task.";
+                return ko ? "메모에 넣을 내용이 없습니다." : "There was nothing to put in a memo.";
+            case "sent":
+                if (todo) return ko ? "할 일로 보냈습니다." : "Sent to Todo.";
+                return ko ? "메모로 보냈습니다." : "Sent to Memo.";
+            default:
+                if (todo) return ko ? "할 일로 보내지 못했습니다." : "Could not send this to Todo.";
+                return ko ? "메모로 보내지 못했습니다." : "Could not send this to Memo.";
+        }
     }
 
     /** strings.tsv's Korean for a refusal said here. */
@@ -159,7 +192,7 @@ public class Share extends Activity {
 
     /** One inbox file, written whole then renamed (names sort by time). */
     private void leave(JSONObject cmd) throws Exception {
-        File dir = new File(getFilesDir(), "memo/inbox");
+        File dir = new File(getFilesDir(), inbox);
         if (!dir.mkdirs() && !dir.isDirectory()) throw new Exception("no inbox");
         long ns = System.currentTimeMillis() * 1_000_000L + Math.floorMod(System.nanoTime(), 1_000_000L);
         String name = String.format(java.util.Locale.ROOT, "%020d-share-%d", ns, SEQ.getAndIncrement());

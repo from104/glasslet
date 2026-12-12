@@ -28,6 +28,25 @@
             android:theme="@android:style/Theme.NoDisplay"
             android:excludeFromRecents="true" android:noHistory="true"
             android:taskAffinity="" />
+        <!-- Shared in ("할 일로", docs/MEMO-SHARE-PLAN.md): the share sheet and
+             the text-selection menu; it leaves a note in Todo's inbox
+             (files/state/todo/inbox, Share.java). -->
+        <activity android:name="io.github.from104.glasslet.Share" android:exported="true"
+            android:label="@string/share_label" android:theme="@android:style/Theme.Translucent.NoTitleBar"
+            android:excludeFromRecents="true" android:noHistory="true" android:taskAffinity="">
+            <meta-data android:name="glasslet.share.app" android:value="todo" />
+            <meta-data android:name="glasslet.share.inbox" android:value="state/todo/inbox" />
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.PROCESS_TEXT" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+            </intent-filter>
+        </activity>
         <receiver android:name="io.github.from104.glasslet.ReminderReceiver" android:exported="false" />
         <receiver android:name="io.github.from104.glasslet.BootReceiver" android:exported="true">
             <intent-filter>

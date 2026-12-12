@@ -2838,6 +2838,20 @@ fn quick_done(app: &Shared, ok: bool) {
             a.settings.new_bottom,
         )
     };
+    add_task(app, list, new, bottom, undo_extra, true);
+}
+
+/// Make `new` in `list` with an undo step, select it and say where it went
+/// when that is not on screen. `quick`: it came from the quick-add line,
+/// which empties after.
+fn add_task(
+    app: &Shared,
+    list: Option<String>,
+    new: NewTask,
+    bottom: bool,
+    undo_extra: Vec<Op>,
+    quick: bool,
+) -> Option<String> {
     let now = now_ms();
     let r = app
         .borrow_mut()
@@ -2865,9 +2879,13 @@ fn quick_done(app: &Shared, ok: bool) {
             {
                 let mut a = app.borrow_mut();
                 a.fresh.insert(id.clone());
-                reset_quick(&mut a);
+                if quick {
+                    reset_quick(&mut a);
+                }
             }
-            quick_edited(app, "");
+            if quick {
+                quick_edited(app, "");
+            }
             view::refresh(app);
             {
                 let mut a = app.borrow_mut();
@@ -2894,12 +2912,14 @@ fn quick_done(app: &Shared, ok: bool) {
                     .toast(&tf("Added to {}", &[&name]), 0, "undo");
             }
             let w = Rc::downgrade(app);
+            let made = id.clone();
             slint::Timer::single_shot(Duration::from_millis(400), move || {
                 if let Some(app) = w.upgrade() {
                     app.borrow_mut().fresh.remove(&id);
                     view::mark(&app);
                 }
             });
+            Some(made)
         }
         Err(e) if kept_back(&e) => {
             let mut a = app.borrow_mut();
@@ -2907,14 +2927,20 @@ fn quick_done(app: &Shared, ok: bool) {
             a.retry_wait = 1;
             a.retry_at = now + 1000;
             // Kept for later: the next task starts clean (agy Todo #11).
-            reset_quick(&mut a);
+            if quick {
+                reset_quick(&mut a);
+            }
             drop(a);
-            quick_edited(app, "");
+            if quick {
+                quick_edited(app, "");
+            }
             unsaved_banner(app);
+            None
         }
         Err(e) => {
             let m = werr(&e);
             app.borrow_mut().toast(&m, 1, "");
+            None
         }
     }
 }
@@ -3221,6 +3247,24 @@ fn inbox(app: &Shared) {
                 to_front(app);
                 open_task(app, &s("id"));
             }
+            // Shared in (Android's share and text-selection menus, `--add`):
+            // a task at once, as Memo makes a memo (MEMO-SHARE-PLAN).
+            "new" if v.get("text").is_some() => {
+                show(app);
+                to_front(app);
+                let title = Some(s("title")).filter(|t| !t.trim().is_empty());
+                take_in(app, title.as_deref(), &s("text"));
+            }
+            "refused" => {
+                show(app);
+                let why = glasslet_memo_core::share::Incoming::from_json(&v)
+                    .and_then(|i| match i {
+                        glasslet_memo_core::share::Incoming::Refused(r) => Some(r),
+                        _ => None,
+                    })
+                    .unwrap_or(glasslet_memo_core::share::Refused::NotText);
+                app.borrow_mut().toast(refused(why), 1, "");
+            }
             "new" => {
                 show(app);
                 to_front(app);
@@ -3259,7 +3303,83 @@ fn inbox(app: &Shared) {
     }
 }
 
+/// Why a share was not taken, in Todo's words.
+fn refused(r: glasslet_memo_core::share::Refused) -> &'static str {
+    use glasslet_memo_core::share::Refused;
+    match r {
+        Refused::Empty => t("There was nothing to put in a task."),
+        Refused::TooBig => t("Only text up to 1 MB can be taken."),
+        Refused::NotText | Refused::TooMany => t("Only text can be taken."),
+    }
+}
+
+/// A share as a new task: in the list on screen, else the default list;
+/// its details open so a date can follow.
+fn take_in(app: &Shared, title: Option<&str>, text: &str) {
+    let (title, note) = match glasslet_todo_core::share::task_of(title, text) {
+        Ok(x) => x,
+        Err(r) => {
+            app.borrow_mut().toast(refused(r), 1, "");
+            return;
+        }
+    };
+    let (list, bottom) = {
+        let a = app.borrow();
+        let list = match &a.at {
+            Where::List(l) => Some(l.clone()),
+            _ => Some(a.settings.default_list.clone())
+                .filter(|l| !l.is_empty() && a.store.list(l).is_some()),
+        };
+        (list, a.settings.new_bottom)
+    };
+    let new = NewTask {
+        title,
+        note,
+        ..NewTask::default()
+    };
+    if let Some(id) = add_task(app, list, new, bottom, Vec::new(), false) {
+        open_detail(app, &id);
+    }
+}
+
+/// `--add [-|TEXT] [--title T]`: the inbox command for a task made at once
+/// (standard input for `-`, read and checked here, 1 MiB).
+fn add_command(args: &[String]) -> Option<String> {
+    use glasslet_memo_core::share::{Incoming, MAX_BYTES, Refused, text_of};
+    let i = args.iter().position(|a| a == "--add")?;
+    let title = args
+        .iter()
+        .position(|a| a == "--title")
+        .and_then(|j| args.get(j + 1))
+        .cloned();
+    let text = match args.get(i + 1).map(String::as_str) {
+        Some("-") => {
+            use std::io::Read;
+            let mut b = Vec::new();
+            let _ = std::io::stdin()
+                .take(MAX_BYTES as u64 + 1)
+                .read_to_end(&mut b);
+            text_of(&b)
+        }
+        Some(t) if !t.starts_with("--") => Ok(t.to_string()),
+        _ => Ok(String::new()),
+    };
+    let cmd = match text {
+        Ok(text)
+            if text.trim().is_empty() && title.as_deref().is_none_or(|t| t.trim().is_empty()) =>
+        {
+            Incoming::Refused(Refused::Empty)
+        }
+        Ok(text) => Incoming::New { title, text },
+        Err(r) => Incoming::Refused(r),
+    };
+    Some(cmd.to_json())
+}
+
 fn args_command(args: &[String]) -> String {
+    if let Some(c) = add_command(args) {
+        return c;
+    }
     let after = |flag: &str| {
         args.iter().position(|a| a == flag).and_then(|i| {
             let mut j = i + 1;
@@ -3960,7 +4080,7 @@ fn main() -> Result<(), slint::PlatformError> {
     let args: Vec<String> = std::env::args().collect();
     if args.iter().any(|a| a == "--help" || a == "-h") {
         println!(
-            "glasslet-todo [--open -- ID] [--new [TITLE]] [--fullscreen [on|off]]\n\nMore: glasslet-cli todo --help"
+            "glasslet-todo [--open -- ID] [--new [TITLE]] [--add [-|TEXT] [--title T]] [--fullscreen [on|off]]\n\n--new fills the quick-add line; --add makes a task at once (\"-\": standard input).\nMore: glasslet-cli todo --help"
         );
         return Ok(());
     }

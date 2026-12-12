@@ -16,6 +16,7 @@ pub mod quick;
 pub mod reminders;
 pub mod repeat;
 pub mod search;
+pub mod share;
 pub mod store;
 pub mod sync;
 pub mod ticks;

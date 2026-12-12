@@ -25,6 +25,7 @@ pub mod shown;
 pub mod snap;
 pub mod time;
 pub mod tint;
+pub mod tips;
 pub mod update;
 #[cfg(feature = "window")]
 pub mod window;

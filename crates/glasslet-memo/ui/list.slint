@@ -5,6 +5,7 @@
 import { Look, Scrim, ScrollHint, GlassPanel, MoveHandle, WindowButton, PopupMenu, MenuEntry, WindowMenu, WindowMenuItem, ToastStack, Toast, ConfirmDialog, KeyTooltip, Icons, Tip, Tint, Tints, UiTxt, Motion, Ease , ResizeEdges} from "@glasslet-ui/shell.slint";
 import { Icon, IconButton, SettingsPage, SettingRow, DocPage, DocRow } from "@glasslet-ui/pages.slint";
 import { SearchField, MemoIcons, ColourBar } from "parts.slint";
+import { TipsDialog } from "@glasslet-ui/tips.slint";
 
 // A row of the list: kind 0 memo, 1 board heading.
 export struct ListItem {
@@ -175,6 +176,14 @@ export component ListWindow inherits Window {
     in property <[SettingRow]> settings;
     in property <[TrashRow]> trash;
     in property <string> help-text;
+    // Short tips (glasslet-ui TipsDialog; ≡ menu, at the first start).
+    in property <bool> tips-open;
+    in property <string> tip-title;
+    in property <styled-text> tip-body;
+    in property <string> tip-page;
+    in property <bool> tips-on-start;
+    callback tips-act(string);
+    changed tips-open => { if (root.tips-open) { tips.focus-keys(); } else { keys.focus(); } }
     in property <[DocRow]> about-rows;
     in property <[Toast]> toasts;
     in property <[MenuEntry]> popup-items;
@@ -232,7 +241,7 @@ export component ListWindow inherits Window {
     init => { Motion.on = root.motion; }
     changed motion => { Motion.on = root.motion; }
     public function focus-search() { root.page = ""; search.focus-field(); }
-    public function focus-keys() { keys.focus(); }
+    public function focus-keys() { if (root.tips-open) { tips.focus-keys(); } else { keys.focus(); } }
     // A phone keeps the focus on `keys` (Back closes the dialog).
     changed confirm-id => { if (confirm-id != "" && !mobile) { confirm.focus-keys(); } else if (confirm-id == "" && !keys.has-focus) { keys.focus(); } }
 
@@ -268,6 +277,7 @@ export component ListWindow inherits Window {
             }
             key-pressed(e) => {
                 if (e.text == Key.F1) { return root.key("help") ? accept : reject; }
+                if (e.text == Key.F5) { root.tips-act("tips"); return accept; }
                 if (e.text == Key.Escape) {
                     if (root.menu-open) { root.menu-open = false; return accept; }
                     if (root.popup-open) { root.popup-open = false; return accept; }
@@ -855,6 +865,7 @@ export component ListWindow inherits Window {
                     { id: "new-board", icon: Icons.book, label: @tr("New board"), key: "" },
                     { id: "trash", icon: Icons.delete, label: @tr("Trash"), key: "", group: true },
                     { id: "settings", icon: Icons.settings, label: @tr("Settings"), key: "" },
+                    { id: "tips", icon: Icons.tips, label: @tr("Short tips"), key: "" },
                     { id: "help", icon: Icons.help, label: @tr("Help"), key: "" },
                     { id: "about", icon: Icons.info, label: @tr("About"), key: "" },
                 ] : [
@@ -865,6 +876,7 @@ export component ListWindow inherits Window {
                     { id: "hide-all", icon: Icons.minimize, label: @tr("Hide all memos"), key: "" },
                     { id: "trash", icon: Icons.delete, label: @tr("Trash"), key: "", group: true },
                     { id: "settings", icon: Icons.settings, label: @tr("Settings"), key: "" },
+                    { id: "tips", icon: Icons.tips, label: @tr("Short tips"), key: "F5" },
                     { id: "help", icon: Icons.help, label: @tr("Help"), key: "F1" },
                     { id: "about", icon: Icons.info, label: @tr("About"), key: "" },
                 ];
@@ -887,6 +899,25 @@ export component ListWindow inherits Window {
                 area-height: parent.height;
                 chose(id) => { root.popup-open = false; keys.focus(); root.popup-chose(id); }
                 dismiss => { root.popup-open = false; keys.focus(); }
+            }
+
+            Scrim { shown: root.tips-open; clicked => { root.tips-act("tips-close"); } }
+            tips := TipsDialog {
+                tint: root.tint;
+                open: root.tips-open;
+                heading: @tr("Short tips");
+                tip-title: root.tip-title;
+                tip-body: root.tip-body;
+                tip-page: root.tip-page;
+                on-start: root.tips-on-start;
+                prev-label: @tr("Previous tip");
+                next-label: @tr("Next tip");
+                start-label: @tr("Show tips at start");
+                close-key: Key.F5;
+                close => { root.tips-act("tips-close"); }
+                prev => { root.tips-act("tip-prev"); }
+                next => { root.tips-act("tip-next"); }
+                toggle-start => { root.tips-act("tips-on-start"); }
             }
 
             Scrim { shown: root.confirm-id != ""; clicked => { root.confirm-chose(false); } }

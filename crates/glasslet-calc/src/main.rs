@@ -3282,27 +3282,9 @@ const TIPS: [(&str, &str); 2] = [
     ("en", include_str!("../docs/tips-en.md")),
 ];
 
-/// The tips in the current language: (title, body markdown). StyledText
-/// has no headings, so a second heading becomes an underlined line.
+/// The tips in the current language: (title, body markdown).
 fn tips() -> Vec<(String, String)> {
-    let lang = i18n::lang();
-    let src = TIPS.iter().find(|(l, _)| *l == lang).unwrap_or(&TIPS[1]).1;
-    // A Windows checkout may turn the files' line ends into CRLF.
-    src.replace("\r\n", "\n")
-        .split("\n%%\n")
-        .map(|tip| {
-            let mut title = String::new();
-            let mut body = Vec::new();
-            for line in tip.trim().lines() {
-                match line.strip_prefix("#### ") {
-                    Some(h) if title.is_empty() => title = h.to_string(),
-                    Some(h) => body.push(format!("<u>{h}</u>")),
-                    None => body.push(line.to_string()),
-                }
-            }
-            (title, body.join("\n").trim().to_string())
-        })
-        .collect()
+    glasslet_shell::tips::parse(glasslet_shell::tips::pick(&TIPS, i18n::lang()))
 }
 
 /// QCalc ShowTips: the current tip, `n/15`, and whether it shows at start.

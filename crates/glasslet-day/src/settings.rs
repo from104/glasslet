@@ -33,6 +33,9 @@ pub struct Settings {
     /// Reminder of a new event ("" none, "-10m"…).
     pub remind: String,
     pub data_dir: String,
+    /// The short tips at start (Calc's `showTips`): None before the first
+    /// run, when they open once.
+    pub show_tips: Option<bool>,
     pub extra: serde_json::Map<String, Value>,
 }
 
@@ -59,14 +62,15 @@ impl Default for Settings {
             hour_h: 48,
             remind: String::new(),
             data_dir: String::new(),
+            show_tips: None,
             extra: Default::default(),
         }
     }
 }
 
-const KNOWN: [&str; 15] = [
+const KNOWN: [&str; 16] = [
     "lang", "motion", "tint", "alpha", "onTop", "view", "hidden", "lunar", "holidays", "todos",
-    "minutes", "hourH", "remind", "data_dir", "v",
+    "minutes", "hourH", "remind", "data_dir", "showTips", "v",
 ];
 
 impl Settings {
@@ -123,6 +127,7 @@ impl Settings {
                 .unwrap_or(48),
             remind: s("remind", ""),
             data_dir: s("data_dir", ""),
+            show_tips: o.get("showTips").and_then(Value::as_bool),
             extra: o
                 .iter()
                 .filter(|(k, _)| !KNOWN.contains(&k.as_str()))
@@ -140,6 +145,9 @@ impl Settings {
         });
         if let Value::Object(m) = v {
             o.extend(m);
+        }
+        if let Some(b) = self.show_tips {
+            o.insert("showTips".into(), Value::Bool(b));
         }
         serde_json::to_string_pretty(&Value::Object(o)).unwrap_or_default() + "\n"
     }

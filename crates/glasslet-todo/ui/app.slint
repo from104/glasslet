@@ -7,6 +7,7 @@
 import { Look, Icons, Tint, Tints, UiTxt, Motion, Ease, KeyFocus, Scrim, Appear, GlassPanel, MoveHandle, WindowButton, PopupMenu, MenuEntry, WindowMenu, WindowMenuItem, ToastStack, Toast, ConfirmDialog, ModalDialog, KeyTooltip, ScrollHint , ResizeEdges} from "@glasslet-ui/shell.slint";
 import { Icon, PanelIcon, SettingsPage, SettingRow, DocPage, DocRow, DocButton } from "@glasslet-ui/pages.slint";
 import { ColourBar, SearchField } from "@glasslet-ui/glass.slint";
+import { TipsDialog } from "@glasslet-ui/tips.slint";
 import { TimeKeypad } from "@glasslet-ui/time.slint";
 import { DatePicker, DateCell } from "@glasslet-ui/date.slint";
 import { TodoIcons, SideItem, TaskRow, BoardCol, QChip, SheetButton, RoundButton, SideItemView, TaskRowView, QuickChipView, FieldChip, FieldBox } from "parts.slint";
@@ -379,6 +380,14 @@ export component TodoWindow inherits Window {
     in property <[TaskRow]> trash-rows;
     in property <[DocRow]> help-rows;
     in property <string> help-intro;
+    // Short tips (glasslet-ui TipsDialog; ≡ menu, at the first start).
+    in property <bool> tips-open;
+    in property <string> tip-title;
+    in property <styled-text> tip-body;
+    in property <string> tip-page;
+    in property <bool> tips-on-start;
+    callback tips-act(string);
+    changed tips-open => { if (root.tips-open) { tips.focus-keys(); } else { keys.focus(); } }
     in property <[Toast]> toasts;
     in property <[MenuEntry]> popup-items;
     in-out property <bool> popup-open;
@@ -423,7 +432,7 @@ export component TodoWindow inherits Window {
     property <duration> fade: Motion.pop;
     init => { Motion.on = root.motion; }
     changed motion => { Motion.on = root.motion; }
-    public function focus-keys() { keys.focus(); }
+    public function focus-keys() { if (root.tips-open) { tips.focus-keys(); } else { keys.focus(); } }
     public function focus-quick() { quick-field.focus(); }
     public function focus-search() { search.focus-field(); }
     public function focus-title() { d-title-field.focus-field(); }
@@ -1714,6 +1723,7 @@ export component TodoWindow inherits Window {
                     { id: "search", icon: Icons.search, label: @tr("Search"), key: "" },
                     { id: "trash", icon: Icons.delete, label: @tr("Trash"), key: "", group: true },
                     { id: "settings", icon: Icons.settings, label: @tr("Settings"), key: "" },
+                    { id: "tips", icon: Icons.tips, label: @tr("Short tips"), key: "" },
                     { id: "help", icon: Icons.help, label: @tr("Help"), key: "" },
                     { id: "about", icon: Icons.info, label: @tr("About"), key: "" },
                 ] : [
@@ -1724,6 +1734,7 @@ export component TodoWindow inherits Window {
                     { id: "trash", icon: Icons.delete, label: @tr("Trash"), key: "", group: true },
                     { id: "settings", icon: Icons.settings, label: @tr("Settings"), key: "Ctrl+," },
                     { id: "fullscreen", icon: root.fullscreen ? Icons.fullscreen-exit : Icons.fullscreen, label: root.fullscreen ? @tr("Exit full screen") : @tr("Full screen"), key: "F11" },
+                    { id: "tips", icon: Icons.tips, label: @tr("Short tips"), key: "" },
                     { id: "help", icon: Icons.help, label: @tr("Help"), key: "F1" },
                     { id: "about", icon: Icons.info, label: @tr("About"), key: "" },
                     { id: "quit", icon: Icons.close, label: @tr("Quit"), key: "", group: true },
@@ -1747,6 +1758,25 @@ export component TodoWindow inherits Window {
                 area-height: keys.height;
                 chose(id) => { root.popup-open = false; keys.focus(); root.popup-chose(id); }
                 dismiss => { root.close-popups(); }
+            }
+
+            Scrim { shown: root.tips-open; clicked => { root.tips-act("tips-close"); } }
+            tips := TipsDialog {
+                tint: root.tint;
+                open: root.tips-open;
+                heading: @tr("Short tips");
+                tip-title: root.tip-title;
+                tip-body: root.tip-body;
+                tip-page: root.tip-page;
+                on-start: root.tips-on-start;
+                prev-label: @tr("Previous tip");
+                next-label: @tr("Next tip");
+                start-label: @tr("Show tips at start");
+                close-key: "";
+                close => { root.tips-act("tips-close"); }
+                prev => { root.tips-act("tip-prev"); }
+                next => { root.tips-act("tip-next"); }
+                toggle-start => { root.tips-act("tips-on-start"); }
             }
 
             Scrim { shown: root.confirm-id != ""; clicked => { root.confirm-chose(false); } }

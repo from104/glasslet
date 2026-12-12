@@ -38,6 +38,9 @@ pub struct Settings {
     pub tab: u8,
     /// The one-time "no tray here" note was shown.
     pub no_tray_told: bool,
+    /// The short tips at start (Calc's `showTips`): None before the first
+    /// run, when they open once.
+    pub show_tips: Option<bool>,
     pub extra: Map<String, Value>,
 }
 
@@ -67,6 +70,7 @@ impl Default for Settings {
             on_top: false,
             tab: 0,
             no_tray_told: false,
+            show_tips: None,
             extra: Map::new(),
         }
     }
@@ -87,6 +91,7 @@ impl Settings {
         };
         let tint = s("tint", &d.tint);
         let known = [
+            "showTips",
             "lang",
             "h24",
             "numbers",
@@ -139,6 +144,7 @@ impl Settings {
             on_top: b("onTop", false),
             tab: n("tab", 0).min(3) as u8,
             no_tray_told: b("noTrayTold", false),
+            show_tips: o.get("showTips").and_then(Value::as_bool),
             extra: o
                 .iter()
                 .filter(|(k, _)| !known.contains(&k.as_str()))
@@ -163,6 +169,9 @@ impl Settings {
         }
         if let Some((x, y)) = self.pos {
             o.insert("pos".into(), json!([x, y]));
+        }
+        if let Some(b) = self.show_tips {
+            o.insert("showTips".into(), Value::Bool(b));
         }
         serde_json::to_string_pretty(&Value::Object(o)).unwrap_or_default() + "\n"
     }

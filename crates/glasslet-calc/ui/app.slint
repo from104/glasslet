@@ -15,6 +15,7 @@ import { Look,
  ResizeEdges} from "@glasslet-ui/shell.slint";
 import { HistoryPanel } from "history.slint";
 import { ColourBar } from "@glasslet-ui/glass.slint";
+import { TipsDialog } from "@glasslet-ui/tips.slint";
 import { Icon, IconButton, SettingsPage, SettingRow, DocPage, DocRow, DocButton } from "@glasslet-ui/pages.slint";
 
 export { Look, Txt, UiTxt, Tip, Toast, MenuEntry, SettingRow, DocRow, DocButton }
@@ -449,7 +450,7 @@ export component AppWindow inherits Window {
     // Back would then reach no key scope); its Back closes them.
     changed tips-open => {
         if (tips-open && !mobile) {
-            tips-keys.focus();
+            tips.focus-keys();
         }
     }
     changed confirm-id => {
@@ -1158,90 +1159,24 @@ export component AppWindow inherits Window {
                 if tips-open: TouchArea {
                     clicked => { root.press("tips-close"); fs.focus(); }
                 }
-                Rectangle {
-                    x: (parent.width - self.width) / 2;
-                    y: max(40px, (parent.height - self.height) / 2) + (tips-open ? 0px : 12px * Motion.shift);
-                    animate y { duration: root.fade; easing: Ease.out; }
-                    opacity: tips-open ? 1 : 0;
-                    visible: self.opacity > 0.01;
-                    animate opacity { duration: root.fade; easing: Ease.out; }
-
-                    width: wide ? parent.width * 0.5 : min(parent.width - 32px, 380px);
-                    height: min(parent.height - 80px, tips-col.preferred-height);
-                    border-radius: 12px;
-                    background: @linear-gradient(160deg, Look.paper(tint.top, tint.note).with-alpha(0.98) 0%, Look.paper(tint.bottom, tint.note.darker(0.04)).with-alpha(0.98) 100%);
-                    border-width: 1px;
-                    border-color: Look.fg.with-alpha(0.2);
-                    drop-shadow-blur: 20px;
-                    drop-shadow-offset-y: 8px;
-                    drop-shadow-color: #00000099;
-                    accessible-role: groupbox;
-                    accessible-label: Txt.tips-title;
-                    TouchArea {}
-                    tips-keys := FocusScope {
-                        key-pressed(e) => {
-                            if (e.text == Key.Escape || e.text == Key.F5) { root.press("tips-close"); fs.focus(); return accept; }
-                            if (e.text == Key.LeftArrow) { root.press("tip-prev"); return accept; }
-                            if (e.text == Key.RightArrow) { root.press("tip-next"); return accept; }
-                            // Tab stays in the dialog: past the last button it comes round.
-                            if (e.text == Key.Tab && !e.modifiers.shift && tip-next.focused) { tip-close.focus(); return accept; }
-                            if ((e.text == Key.Backtab || (e.text == Key.Tab && e.modifiers.shift)) && (tip-close.focused || tips-keys.has-focus)) { tip-next.focus(); return accept; }
-                            // Tab moves within; nothing else reaches the
-                            // calculator behind the dialog (q would quit).
-                            if (e.text == Key.Tab || e.text == Key.Backtab) { return reject; }
-                            accept
-                        }
-                        tips-col := VerticalLayout {
-                            padding: 12px;
-                            spacing: 8px;
-                            HorizontalLayout {
-                                spacing: 8px;
-                                Icon { d: Icons.tips; fill: Look.lift(tint.accent, 0.3); }
-                                Text { text: Txt.tips-title; color: Look.fg; font-size: 15px; font-weight: 600; vertical-alignment: center; horizontal-stretch: 1; }
-                                tip-close := IconButton { width: 30px; height: 30px; icon: Icons.close; spoken: UiTxt.close; accent: tint.accent; clicked => { root.press("tips-close"); fs.focus(); } }
-                            }
-                            Rectangle { height: 1px; background: Look.fg.with-alpha(0.149); }
-                            VerticalLayout {
-                                padding-left: 6px;
-                                padding-right: 6px;
-                                spacing: 8px;
-                                Text { text: tip-title; color: Look.lift(tint.accent, 0.4); font-size: 15px; font-weight: 600; wrap: word-wrap; }
-                                StyledText { text: tip-body; default-color: Look.fg.with-alpha(0.902); default-font-size: 13px; }
-                            }
-                            HorizontalLayout {
-                                spacing: 4px;
-                                IconButton { width: 32px; height: 32px; icon: Icons.chevron-left; spoken: Txt.prev-tip; accent: tint.accent; clicked => { root.press("tip-prev"); } }
-                                Rectangle {
-                                    horizontal-stretch: 1;
-                                    accessible-role: checkbox;
-                                    accessible-checkable: true;
-                                    accessible-checked: tips-on-start;
-                                    accessible-label: Txt.show-tips-on-start;
-                                    accessible-action-default => { root.press("tips-on-start"); }
-                                    HorizontalLayout {
-                                        alignment: center;
-                                        spacing: 6px;
-                                        Rectangle {
-                                            y: (parent.height - self.height) / 2;
-                                            width: 16px;
-                                            height: 16px;
-                                            border-radius: 3px;
-                                            border-width: 2px;
-                                            border-color: tint.accent;
-                                            background: tips-on-start ? tint.accent : transparent;
-                                            animate background { duration: Motion.hover; }
-                                            Icon { width: 14px; height: 14px; x: 1px; y: 1px; d: Icons.check; fill: #000000cc; opacity: tips-on-start ? 1 : 0; animate opacity { duration: Motion.hover; } }
-                                        }
-                                        Text { accessible-role: none; text: Txt.show-tips-on-start; color: Look.fg.with-alpha(0.851); font-size: 12px; vertical-alignment: center; }
-                                        Text { accessible-role: text; text: tip-page; color: Look.soft(0.502); font-size: 12px; vertical-alignment: center; }
-                                    }
-                                    TouchArea { clicked => { root.press("tips-on-start"); } }
-                                    KeyFocus { radius: 6px; press => { root.press("tips-on-start"); } }
-                                }
-                                tip-next := IconButton { width: 32px; height: 32px; icon: Icons.chevron-right; spoken: Txt.next-tip; accent: tint.accent; clicked => { root.press("tip-next"); } }
-                            }
-                        }
-                    }
+                tips := TipsDialog {
+                    tint: root.tint;
+                    fade: root.fade;
+                    open: root.tips-open;
+                    wide: root.wide;
+                    heading: Txt.tips-title;
+                    tip-title: root.tip-title;
+                    tip-body: root.tip-body;
+                    tip-page: root.tip-page;
+                    on-start: root.tips-on-start;
+                    prev-label: Txt.prev-tip;
+                    next-label: Txt.next-tip;
+                    start-label: Txt.show-tips-on-start;
+                    close-key: Key.F5;
+                    close => { root.press("tips-close"); fs.focus(); }
+                    prev => { root.press("tip-prev"); }
+                    next => { root.press("tip-next"); }
+                    toggle-start => { root.press("tips-on-start"); }
                 }
 
                 // QCalc's yes/no dialog, centered; No has the focus.
@@ -1326,7 +1261,7 @@ export component AppWindow inherits Window {
         Motion.on = root.motion;
         self.wide-settled = self.wide-now;
         // The tips at start hold the keys, as when F5 opens them.
-        if (tips-open && !mobile) { tips-keys.focus(); } else { fs.focus(); }
+        if (tips-open && !mobile) { tips.focus-keys(); } else { fs.focus(); }
     }
 
     // Over everything: the edges the app resizes it by.

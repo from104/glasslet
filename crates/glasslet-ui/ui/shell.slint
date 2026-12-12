@@ -683,7 +683,7 @@ export component WindowMenu inherits FocusScope {
                 background: i == root.hi ? tint.accent.with-alpha(0.3) : mt.has-hover ? Look.fg.with-alpha(0.102) : transparent;
                 animate background { duration: Motion.hover; }
                 accessible-role: list-item;
-                accessible-label: it.label + (it.caption != "" ? ", " + it.caption : "") + ", " + it.key;
+                accessible-label: it.label + (it.caption != "" ? ", " + it.caption : "") + (it.key != "" ? ", " + it.key : "");
                 accessible-action-default => { root.pick(it.id); }
                 mt := TouchArea { enabled: root.open; clicked => { root.pick(it.id); } }
                 HorizontalLayout {

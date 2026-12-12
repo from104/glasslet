@@ -1,0 +1,121 @@
+// Short tips (QCalc ShowTips), shared by the five apps: a card over the
+// window with one tip at a time, ‹ › (or ← →) to page, the "show at start"
+// checkbox and ×. Escape closes it. Keys never reach the app behind it; Tab
+// goes round inside. The app owns the tips and the state; this only shows
+// them and reports presses. Lay it over the whole area (width, height); put
+// a `Scrim` under it.
+
+import { Icons } from "icons.slint";
+import { Look, KeyFocus, UiTxt, Motion, Ease, Tint } from "base.slint";
+import { Icon, IconButton } from "pages.slint";
+
+export component TipsDialog inherits Rectangle {
+    in property <Tint> tint;
+    in property <duration> fade: Motion.pop;
+    in property <bool> open;
+    // Half the window when it is wide (Calc's wide layout).
+    in property <bool> wide;
+    in property <string> heading: "Short tips";
+    in property <string> tip-title;
+    in property <styled-text> tip-body;
+    // "3/8".
+    in property <string> tip-page;
+    in property <bool> on-start;
+    in property <string> prev-label: "Previous tip";
+    in property <string> next-label: "Next tip";
+    in property <string> start-label: "Show tips at start";
+    // The extra key that also closes it (Calc and others: F5).
+    in property <string> close-key;
+    callback close;
+    callback prev;
+    callback next;
+    callback toggle-start;
+
+    // Takes the keys (when it opens on a desktop).
+    public function focus-keys() { keys.focus(); }
+
+    card := Rectangle {
+        x: (parent.width - self.width) / 2;
+        y: max(40px, (parent.height - self.height) / 2) + (root.open ? 0px : 12px * Motion.shift);
+        animate y { duration: root.fade; easing: Ease.out; }
+        opacity: root.open ? 1 : 0;
+        visible: self.opacity > 0.01;
+        animate opacity { duration: root.fade; easing: Ease.out; }
+        width: root.wide ? root.width * 0.5 : min(root.width - 32px, 380px);
+        height: min(root.height - 80px, col.preferred-height);
+        border-radius: 12px;
+        background: @linear-gradient(160deg, Look.paper(root.tint.top, root.tint.note).with-alpha(0.98) 0%, Look.paper(root.tint.bottom, root.tint.note.darker(0.04)).with-alpha(0.98) 100%);
+        border-width: 1px;
+        border-color: Look.fg.with-alpha(0.2);
+        drop-shadow-blur: 20px;
+        drop-shadow-offset-y: 8px;
+        drop-shadow-color: #00000099;
+        accessible-role: groupbox;
+        accessible-label: root.heading;
+        TouchArea {}
+        keys := FocusScope {
+            key-pressed(e) => {
+                if (e.text == Key.Escape || (root.close-key != "" && e.text == root.close-key)) { root.close(); return accept; }
+                if (e.text == Key.LeftArrow) { root.prev(); return accept; }
+                if (e.text == Key.RightArrow) { root.next(); return accept; }
+                // Tab stays in the dialog: past the last button it comes round.
+                if (e.text == Key.Tab && !e.modifiers.shift && next-btn.focused) { close-btn.focus(); return accept; }
+                if ((e.text == Key.Backtab || (e.text == Key.Tab && e.modifiers.shift)) && (close-btn.focused || keys.has-focus)) { next-btn.focus(); return accept; }
+                // Tab moves within; nothing else reaches the app behind
+                // the dialog (one-key shortcuts).
+                if (e.text == Key.Tab || e.text == Key.Backtab) { return reject; }
+                accept
+            }
+            col := VerticalLayout {
+                padding: 12px;
+                spacing: 8px;
+                HorizontalLayout {
+                    spacing: 8px;
+                    Icon { d: Icons.tips; fill: Look.lift(root.tint.accent, 0.3); }
+                    Text { text: root.heading; color: Look.fg; font-size: 15px; font-weight: 600; vertical-alignment: center; horizontal-stretch: 1; }
+                    close-btn := IconButton { width: 30px; height: 30px; icon: Icons.close; spoken: UiTxt.close; accent: root.tint.accent; clicked => { root.close(); } }
+                }
+                Rectangle { height: 1px; background: Look.fg.with-alpha(0.149); }
+                VerticalLayout {
+                    padding-left: 6px;
+                    padding-right: 6px;
+                    spacing: 8px;
+                    Text { text: root.tip-title; color: Look.lift(root.tint.accent, 0.4); font-size: 15px; font-weight: 600; wrap: word-wrap; }
+                    StyledText { text: root.tip-body; default-color: Look.fg.with-alpha(0.902); default-font-size: 13px; }
+                }
+                HorizontalLayout {
+                    spacing: 4px;
+                    IconButton { width: 32px; height: 32px; icon: Icons.chevron-left; spoken: root.prev-label; accent: root.tint.accent; clicked => { root.prev(); } }
+                    Rectangle {
+                        horizontal-stretch: 1;
+                        accessible-role: checkbox;
+                        accessible-checkable: true;
+                        accessible-checked: root.on-start;
+                        accessible-label: root.start-label;
+                        accessible-action-default => { root.toggle-start(); }
+                        HorizontalLayout {
+                            alignment: center;
+                            spacing: 6px;
+                            Rectangle {
+                                y: (parent.height - self.height) / 2;
+                                width: 16px;
+                                height: 16px;
+                                border-radius: 3px;
+                                border-width: 2px;
+                                border-color: root.tint.accent;
+                                background: root.on-start ? root.tint.accent : transparent;
+                                animate background { duration: Motion.hover; }
+                                Icon { width: 14px; height: 14px; x: 1px; y: 1px; d: Icons.check; fill: #000000cc; opacity: root.on-start ? 1 : 0; animate opacity { duration: Motion.hover; } }
+                            }
+                            Text { accessible-role: none; text: root.start-label; color: Look.fg.with-alpha(0.851); font-size: 12px; vertical-alignment: center; }
+                            Text { accessible-role: text; text: root.tip-page; color: Look.soft(0.502); font-size: 12px; vertical-alignment: center; }
+                        }
+                        TouchArea { clicked => { root.toggle-start(); } }
+                        KeyFocus { radius: 6px; press => { root.toggle-start(); } }
+                    }
+                    next-btn := IconButton { width: 32px; height: 32px; icon: Icons.chevron-right; spoken: root.next-label; accent: root.tint.accent; clicked => { root.next(); } }
+                }
+            }
+        }
+    }
+}

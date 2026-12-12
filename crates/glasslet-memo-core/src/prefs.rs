@@ -95,6 +95,9 @@ pub struct Prefs {
     pub boards: BTreeMap<String, BoardPrefs>,
     /// Keyed by memo path relative to the data folder.
     pub memos: BTreeMap<String, MemoPrefs>,
+    /// The short tips at start (Calc's `showTips`): None before the first
+    /// run, when they open once.
+    pub show_tips: Option<bool>,
     other: Map<String, Value>,
 }
 
@@ -114,6 +117,7 @@ impl Default for Prefs {
             list_alpha: None,
             boards: BTreeMap::new(),
             memos: BTreeMap::new(),
+            show_tips: None,
             other: Map::new(),
         }
     }
@@ -163,6 +167,7 @@ impl Prefs {
             .unwrap_or_else(|| "live".into());
         p.data_dir = s(&o, "dataDir").unwrap_or_default();
         p.motion = b(&o, "motion").unwrap_or(true);
+        p.show_tips = b(&o, "showTips");
         p.list = geom_from(o.get("list"));
         p.list_open = o
             .get("list")
@@ -251,6 +256,7 @@ impl Prefs {
             "view",
             "dataDir",
             "motion",
+            "showTips",
             "list",
             "board",
             "boards",
@@ -271,6 +277,9 @@ impl Prefs {
         o.insert("view".into(), json!(self.view));
         o.insert("dataDir".into(), json!(self.data_dir));
         o.insert("motion".into(), json!(self.motion));
+        if let Some(b) = self.show_tips {
+            o.insert("showTips".into(), json!(b));
+        }
         let mut l = Map::new();
         geom_into(&mut l, self.list);
         if self.list_open {

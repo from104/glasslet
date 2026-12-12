@@ -5,6 +5,7 @@
 import { Look, Icons, Tint, Tints, UiTxt, Motion, Ease, KeyFocus, Scrim, Appear, GlassPanel, MoveHandle, WindowButton, PopupMenu, MenuEntry, WindowMenu, WindowMenuItem, ToastStack, Toast, ConfirmDialog, ModalDialog, KeyTooltip , ResizeEdges} from "@glasslet-ui/shell.slint";
 import { Icon, IconButton, SettingsPage, SettingRow, DocPage, DocRow, DocButton } from "@glasslet-ui/pages.slint";
 import { ColourBar } from "@glasslet-ui/glass.slint";
+import { TipsDialog } from "@glasslet-ui/tips.slint";
 import { Chip, Switch, TimeKeypad } from "@glasslet-ui/time.slint";
 import { DatePicker, DateCell, MiniMonth } from "@glasslet-ui/date.slint";
 import { TimeGrid, GridDay, GridBlock, GridBand, GridGhost } from "grid.slint";
@@ -422,6 +423,14 @@ export component DayWindow inherits Window {
     in property <[DayRow]> trash-rows;
     in property <[DocRow]> help-rows;
     in property <string> help-intro;
+    // Short tips (glasslet-ui TipsDialog; ≡ menu, at the first start).
+    in property <bool> tips-open;
+    in property <string> tip-title;
+    in property <styled-text> tip-body;
+    in property <string> tip-page;
+    in property <bool> tips-on-start;
+    callback tips-act(string);
+    changed tips-open => { if (root.tips-open) { tips.focus-keys(); } else { root.refocus(); } }
     in property <[Toast]> toasts;
     in property <[MenuEntry]> popup-items;
     in-out property <bool> popup-open;
@@ -471,7 +480,7 @@ export component DayWindow inherits Window {
         root.layout-changed(root.mobile);
         root.refocus();
     }
-    public function focus-keys() { keys.focus(); }
+    public function focus-keys() { if (root.tips-open) { tips.focus-keys(); } else { keys.focus(); } }
     public function focus-quick() { quick-field.focus(); }
     public function focus-qc() { qc-field.focus(); }
     public function focus-sheet() { s-title-field.focus-field(); }
@@ -508,7 +517,7 @@ export component DayWindow inherits Window {
         }
         return !root.dialogs || (!root.sheet-open && root.page == "");
     }
-    function refocus() { if (root.sheet-open) { sheet-keys.focus(); } else { keys.focus(); } }
+    function refocus() { if (root.tips-open) { tips.focus-keys(); } else if (root.sheet-open) { sheet-keys.focus(); } else { keys.focus(); } }
     // A press on the title row or an empty edge closes the pop-ups (UX §1).
     function dismiss-popups() {
         if (root.qc-open) { root.qc-act("close"); }
@@ -1859,6 +1868,7 @@ export component DayWindow inherits Window {
                     { id: "sync", icon: Icons.cloud, label: @tr("Sync now"), key: "R", group: true },
                     { id: "trash", icon: Icons.delete, label: @tr("Trash"), key: "" },
                     { id: "settings", icon: Icons.settings, label: @tr("Settings"), key: "S" },
+                    { id: "tips", icon: Icons.tips, label: @tr("Short tips"), key: "" },
                     { id: "help", icon: Icons.help, label: @tr("Help"), key: "?" },
                     { id: "about", icon: Icons.info, label: @tr("About"), key: "" },
                 ] : [
@@ -1876,6 +1886,7 @@ export component DayWindow inherits Window {
                     { id: "trash", icon: Icons.delete, label: @tr("Trash"), key: "" },
                     { id: "settings", icon: Icons.settings, label: @tr("Settings"), key: "S" },
                     { id: "fullscreen", icon: root.fullscreen ? Icons.fullscreen-exit : Icons.fullscreen, label: root.fullscreen ? @tr("Exit full screen") : @tr("Full screen"), key: "F11" },
+                    { id: "tips", icon: Icons.tips, label: @tr("Short tips"), key: "" },
                     { id: "help", icon: Icons.help, label: @tr("Help"), key: "?" },
                     { id: "about", icon: Icons.info, label: @tr("About"), key: "" },
                     { id: "quit", icon: Icons.close, label: @tr("Quit"), key: "", group: true },
@@ -1899,6 +1910,25 @@ export component DayWindow inherits Window {
                 area-height: root.area-h;
                 chose(id) => { root.popup-open = false; root.refocus(); root.popup-chose(id); }
                 dismiss => { root.popup-open = false; root.refocus(); }
+            }
+
+            Scrim { shown: root.tips-open; clicked => { root.tips-act("tips-close"); } }
+            tips := TipsDialog {
+                tint: root.tint;
+                open: root.tips-open;
+                heading: @tr("Short tips");
+                tip-title: root.tip-title;
+                tip-body: root.tip-body;
+                tip-page: root.tip-page;
+                on-start: root.tips-on-start;
+                prev-label: @tr("Previous tip");
+                next-label: @tr("Next tip");
+                start-label: @tr("Show tips at start");
+                close-key: "";
+                close => { root.tips-act("tips-close"); }
+                prev => { root.tips-act("tip-prev"); }
+                next => { root.tips-act("tip-next"); }
+                toggle-start => { root.tips-act("tips-on-start"); }
             }
 
             Scrim { shown: root.confirm-id != ""; clicked => { root.confirm-chose(false); } }

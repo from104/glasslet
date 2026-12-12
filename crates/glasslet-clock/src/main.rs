@@ -50,6 +50,8 @@ pub enum Undo {
 }
 
 pub struct App {
+    /// The short tips dialog (glasslet_shell::tips).
+    pub tips: glasslet_shell::tips::Tips,
     /// Settings over Google Drive (SUITE-SYNC-DESIGN §6).
     pub settings_sync: glasslet_settings_sync::auto::Auto,
     pub paths: Paths,
@@ -1055,6 +1057,7 @@ fn start(args: Vec<String>) -> Result<(), slint::PlatformError> {
     let sw_sel = state.stopwatches.first().map(|s| s.id.clone());
 
     let app: Shared = Rc::new(RefCell::new(App {
+        tips: Default::default(),
         settings_sync: glasslet_settings_sync::auto::Auto::new("clock"),
         paths,
         settings,
@@ -1173,6 +1176,8 @@ fn start(args: Vec<String>) -> Result<(), slint::PlatformError> {
         }
     } else {
         show(&app, None);
+        // The short tips on the first start (not when started at login).
+        menus::tips_start(&app);
         // `--timer`, `--tab` on a first start.
         let dir = app.borrow().paths.state.clone();
         if first_cmd != cmd::show("") {

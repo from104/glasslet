@@ -102,6 +102,8 @@ thread_local! {
 
 pub struct App {
     pub ui: TodoWindow,
+    /// The short tips dialog (glasslet_shell::tips).
+    pub tips: glasslet_shell::tips::Tips,
     pub me: std::rc::Weak<RefCell<App>>,
     pub roots: Roots,
     pub store: Store,
@@ -3442,6 +3444,58 @@ fn phone_reminders(app: &Shared) {
     platform::post_reminders(&a.store, now_ms());
 }
 
+const TIPS: [(&str, &str); 2] = [
+    ("ko", include_str!("../docs/tips-ko.md")),
+    ("en", include_str!("../docs/tips-en.md")),
+];
+
+fn tips_list() -> Vec<(String, String)> {
+    glasslet_shell::tips::parse(glasslet_shell::tips::pick(&TIPS, i18n::lang()))
+}
+
+/// A press in the tips dialog or the menu's "Short tips".
+pub fn tips_act(app: &Shared, id: &str) {
+    let n = tips_list().len();
+    let mut a = app.borrow_mut();
+    let mut show = a.settings.show_tips;
+    let (_, save) = a.tips.press(id, &mut show, n);
+    if save {
+        a.settings.show_tips = show;
+        a.save_settings();
+    }
+    drop(a);
+    show_tips(app);
+}
+
+/// The short tips on the first start (or when asked for at start).
+pub fn tips_start(app: &Shared) {
+    let mut a = app.borrow_mut();
+    let mut show = a.settings.show_tips;
+    if a.tips.start(&mut show) {
+        a.settings.show_tips = show;
+        a.save_settings();
+    }
+    drop(a);
+    show_tips(app);
+}
+
+fn show_tips(app: &Shared) {
+    let a = app.borrow();
+    let (title, body, page) = a.tips.view(&tips_list());
+    let ui = &a.ui;
+    ui.set_tip_title(title.into());
+    ui.set_tip_body(
+        slint::StyledText::from_markdown(&body)
+            .unwrap_or_else(|_| slint::StyledText::from_plain_text(&body)),
+    );
+    ui.set_tip_page(page.into());
+    ui.set_tips_on_start(a.settings.show_tips == Some(true));
+    ui.set_tips_open(a.tips.open);
+    if a.tips.open {
+        ui.invoke_focus_keys();
+    }
+}
+
 fn show(app: &Shared) {
     let ui = app.borrow().ui.clone_strong();
     if !ui.window().is_visible() {
@@ -3626,8 +3680,10 @@ fn wire(app: &Shared) {
     });
     // A fold, a turn or a split window crossed 600 dp: the rows again.
     on!(on_layout_changed, |app, _phone| { view::render(&app) });
+    on!(on_tips_act, |app, id| { tips_act(&app, &id) });
     on!(on_menu_pick, |app, id| {
         match id.as_str() {
+            "tips" => tips_act(&app, "tips"),
             "add" => new_task(&app),
             "new-list" => start_list_edit(&app, "+new"),
             "fullscreen" => set_fullscreen(&app, None),
@@ -4014,6 +4070,7 @@ fn start(args: Vec<String>) -> Result<(), slint::PlatformError> {
             roots: roots.clone(),
             store,
             settings,
+            tips: Default::default(),
             win,
             shared,
             config,
@@ -4146,6 +4203,7 @@ fn start(args: Vec<String>) -> Result<(), slint::PlatformError> {
         crate::platform::window::restore_position(app.borrow().ui.window(), p);
     }
     show(&app);
+    tips_start(&app);
     {
         let ui = app.borrow().ui.clone_strong();
         let weak = ui.as_weak();

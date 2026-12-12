@@ -70,6 +70,8 @@ const DOUBLE_PRESS: std::time::Duration = std::time::Duration::from_millis(500);
 struct App {
     store: Store,
     prefs: Prefs,
+    /// The short tips dialog in the list window (glasslet_shell::tips).
+    tips: glasslet_shell::tips::Tips,
     prefs_file: Option<PathBuf>,
     app_dir: Option<PathBuf>,
     /// Every glass tint (glasslet-ui Tints) and the seven a memo can take.
@@ -2932,6 +2934,7 @@ fn list_popup(app: &Shared, id: &str) {
             "settings" => show_page(app, "settings"),
             "help" => show_page(app, "help"),
             "about" => show_page(app, "about"),
+            "tips" => tips_act(app, "tips"),
             _ => {}
         }
         return;
@@ -3053,6 +3056,58 @@ fn delete_path(app: &Shared, path: &str) {
             a.board_stale = true;
         }
         Err(_) => a.toast(t("Could not delete the memo."), 1, ""),
+    }
+}
+
+const TIPS: [(&str, &str); 2] = [
+    ("ko", include_str!("../docs/tips-ko.md")),
+    ("en", include_str!("../docs/tips-en.md")),
+];
+
+fn tips_list() -> Vec<(String, String)> {
+    glasslet_shell::tips::parse(glasslet_shell::tips::pick(&TIPS, i18n::lang()))
+}
+
+/// A press in the tips dialog or the menu's "Short tips".
+fn tips_act(app: &Shared, id: &str) {
+    let n = tips_list().len();
+    let mut a = app.borrow_mut();
+    let mut show = a.prefs.show_tips;
+    let (_, save) = a.tips.press(id, &mut show, n);
+    if save {
+        a.prefs.show_tips = show;
+        a.save_prefs();
+    }
+    drop(a);
+    show_tips(app);
+}
+
+/// The short tips on the first start (or when asked for at start).
+fn tips_start(app: &Shared) {
+    let mut a = app.borrow_mut();
+    let mut show = a.prefs.show_tips;
+    if a.tips.start(&mut show) {
+        a.prefs.show_tips = show;
+        a.save_prefs();
+    }
+    drop(a);
+    show_tips(app);
+}
+
+fn show_tips(app: &Shared) {
+    let a = app.borrow();
+    let (title, body, page) = a.tips.view(&tips_list());
+    let ui = &a.list;
+    ui.set_tip_title(title.into());
+    ui.set_tip_body(
+        slint::StyledText::from_markdown(&body)
+            .unwrap_or_else(|_| slint::StyledText::from_plain_text(&body)),
+    );
+    ui.set_tip_page(page.into());
+    ui.set_tips_on_start(a.prefs.show_tips == Some(true));
+    ui.set_tips_open(a.tips.open);
+    if a.tips.open {
+        ui.invoke_focus_keys();
     }
 }
 
@@ -3936,6 +3991,14 @@ fn wire_list(app: &Shared) {
         move |id| {
             if let Some(app) = up() {
                 list_popup(&app, &id);
+            }
+        }
+    });
+    ui.on_tips_act({
+        let up = up.clone();
+        move |id| {
+            if let Some(app) = up() {
+                tips_act(&app, &id);
             }
         }
     });
@@ -6507,6 +6570,7 @@ fn start() -> Result<(), slint::PlatformError> {
     let app: Shared = Rc::new(RefCell::new(App {
         store,
         prefs,
+        tips: Default::default(),
         prefs_file,
         app_dir: app_dir.clone(),
         tints,
@@ -6838,6 +6902,12 @@ fn start() -> Result<(), slint::PlatformError> {
                 .for_each(|b| look_into(b.ui.global::<Look>()));
         }
     });
+
+    // The short tips on the first start, in the list window.
+    tips_start(&app);
+    if app.borrow().tips.open {
+        show_list(&app, false);
+    }
 
     slint::run_event_loop_until_quit()?;
     save_all(&app);

@@ -18,6 +18,9 @@ pub struct Settings {
     pub no_linger: bool,
     /// The default reminder for a task with a timed due: "", "0m", "-10m", "-1h".
     pub remind: String,
+    /// The short tips at start (Calc's `showTips`): None before the first
+    /// run, when they open once.
+    pub show_tips: Option<bool>,
     pub extra: serde_json::Map<String, Value>,
 }
 
@@ -30,12 +33,14 @@ impl Default for Settings {
             new_bottom: false,
             no_linger: false,
             remind: String::new(),
+            show_tips: None,
             extra: Default::default(),
         }
     }
 }
 
-const KNOWN: [&str; 7] = [
+const KNOWN: [&str; 8] = [
+    "showTips",
     "v",
     "lang",
     "motion",
@@ -65,6 +70,7 @@ impl Settings {
             } else {
                 String::new()
             },
+            show_tips: o.get("showTips").and_then(Value::as_bool),
             extra: o
                 .iter()
                 .filter(|(k, _)| !KNOWN.contains(&k.as_str()))
@@ -80,6 +86,9 @@ impl Settings {
             "new_bottom": self.new_bottom, "no_linger": self.no_linger, "remind": self.remind,
         }) {
             o.extend(m);
+        }
+        if let Some(b) = self.show_tips {
+            o.insert("showTips".into(), Value::Bool(b));
         }
         serde_json::to_string_pretty(&Value::Object(o)).unwrap_or_default() + "\n"
     }

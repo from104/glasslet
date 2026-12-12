@@ -5,6 +5,7 @@
 import { Look, Icons, Tint, Tints, UiTxt, Motion, ScrollHint, GlassPanel, MoveHandle, WindowButton, PopupMenu, MenuEntry, WindowMenu, WindowMenuItem, ToastStack, Toast, ConfirmDialog, KeyTooltip, KeyFocus, Ease, Scrim, Appear , ResizeEdges, PhoneButton, PhoneTitle} from "@glasslet-ui/shell.slint";
 import { Icon, IconButton, SettingsPage, SettingRow, DocPage, DocRow } from "@glasslet-ui/pages.slint";
 import { SearchField, ColourBar } from "@glasslet-ui/glass.slint";
+import { TipsDialog } from "@glasslet-ui/tips.slint";
 import { ClockFace, DialMark, Ring, Chip, Switch, TimeKeypad } from "@glasslet-ui/time.slint";
 import { ClockIcons, AlarmRow, TimerCard, SwCard, LapRow, WorldClock, PickRow, AlarmLine, OtherLine, RoundButton, TimerLine, SwLine, ClockTab } from "parts.slint";
 
@@ -386,6 +387,14 @@ export component ClockWindow inherits Window {
     in property <[SettingRow]> settings;
     in property <[AlarmRow]> trash;
     in property <string> help-text;
+    // Short tips (glasslet-ui TipsDialog; ≡ menu, at the first start).
+    in property <bool> tips-open;
+    in property <string> tip-title;
+    in property <styled-text> tip-body;
+    in property <string> tip-page;
+    in property <bool> tips-on-start;
+    callback tips-act(string);
+    changed tips-open => { if (root.tips-open) { tips.focus-keys(); } else { root.refocus(); } }
     in property <[DocRow]> about-rows;
     in property <[Toast]> toasts;
     in property <[MenuEntry]> popup-items;
@@ -437,7 +446,7 @@ export component ClockWindow inherits Window {
     property <duration> fade: Motion.pop;
     init => { Motion.on = root.motion; }
     changed motion => { Motion.on = root.motion; }
-    public function focus-keys() { keys.focus(); }
+    public function focus-keys() { if (root.tips-open) { tips.focus-keys(); } else { keys.focus(); } }
     public function focus-search() { if (root.tab == 1) { search.focus-field(); } }
     public function focus-sheet() { if (root.sheet == "city" || root.sheet == "memo") { pick-search.focus-field(); } else if (root.sheet == "label") { label-field.focus(); } else { sheet-keys.focus(); } }
     changed confirm-id => { if (confirm-id != "") { confirm.focus-keys(); } }
@@ -487,6 +496,7 @@ export component ClockWindow inherits Window {
             }
             key-pressed(e) => {
                 if (e.text == Key.F1) { return root.key("help") ? accept : reject; }
+                if (e.text == Key.F5) { root.tips-act("tips"); return accept; }
                 if (e.text == Key.Escape) {
                     if (root.menu-open) { root.menu-open = false; return accept; }
                     if (root.popup-open) { root.popup-open = false; return accept; }
@@ -1485,6 +1495,7 @@ export component ClockWindow inherits Window {
                     { id: "city", icon: ClockIcons.world, label: @tr("Add a world clock"), key: "" },
                     { id: "trash", icon: Icons.delete, label: @tr("Trash"), key: "", group: true },
                     { id: "settings", icon: Icons.settings, label: @tr("Settings"), key: "" },
+                    { id: "tips", icon: Icons.tips, label: @tr("Short tips"), key: "" },
                     { id: "help", icon: Icons.help, label: @tr("Help"), key: "" },
                     { id: "about", icon: Icons.info, label: @tr("About"), key: "" },
                 ] : [
@@ -1494,6 +1505,7 @@ export component ClockWindow inherits Window {
                     { id: "city", icon: ClockIcons.world, label: @tr("Add a world clock"), key: "" },
                     { id: "trash", icon: Icons.delete, label: @tr("Trash"), key: "", group: true },
                     { id: "settings", icon: Icons.settings, label: @tr("Settings"), key: "Ctrl+," },
+                    { id: "tips", icon: Icons.tips, label: @tr("Short tips"), key: "F5" },
                     { id: "help", icon: Icons.help, label: @tr("Help"), key: "F1" },
                     { id: "about", icon: Icons.info, label: @tr("About"), key: "" },
                     { id: "quit", icon: Icons.close, label: @tr("Quit"), key: "", group: true },
@@ -1515,6 +1527,25 @@ export component ClockWindow inherits Window {
                 area-height: root.height;
                 chose(id) => { root.popup-open = false; root.refocus(); root.popup-chose(id); }
                 dismiss => { root.popup-open = false; root.refocus(); }
+            }
+
+            Scrim { shown: root.tips-open; clicked => { root.tips-act("tips-close"); } }
+            tips := TipsDialog {
+                tint: root.tint;
+                open: root.tips-open;
+                heading: @tr("Short tips");
+                tip-title: root.tip-title;
+                tip-body: root.tip-body;
+                tip-page: root.tip-page;
+                on-start: root.tips-on-start;
+                prev-label: @tr("Previous tip");
+                next-label: @tr("Next tip");
+                start-label: @tr("Show tips at start");
+                close-key: Key.F5;
+                close => { root.tips-act("tips-close"); }
+                prev => { root.tips-act("tip-prev"); }
+                next => { root.tips-act("tip-next"); }
+                toggle-start => { root.tips-act("tips-on-start"); }
             }
 
             Scrim { shown: root.confirm-id != ""; clicked => { root.confirm-chose(false); } }

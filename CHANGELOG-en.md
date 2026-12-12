@@ -9,7 +9,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 ## [Unreleased]
 
 ### Added
-- Memo: a board's heading in the list (arrow, icon and name) is one piece. A press folds or unfolds it, a double press opens the board window. The eye shows and takes presses only while the pointer is on the row (always on a phone).
+- Memo: a board's heading in the list (arrow, icon and name) is one piece. A press folds or unfolds it, a double press opens the board window. The eye shows and takes presses only while the pointer is on the row (a phone has none; a tap on the row opens the board).
 - Todo: a press on a task row's due-date chip opens the date picker (Google Tasks). A right press still opens the row's menu.
 - Memo: an eye button on a board's heading in the list opens the board, with an "Open board" tooltip. It replaces the "Open board ›" text.
 

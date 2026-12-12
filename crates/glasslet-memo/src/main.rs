@@ -112,6 +112,9 @@ struct App {
     /// The window that last took the keys: a board's id, or None for the
     /// list. The one toast shows there.
     toast_at: Option<i32>,
+    /// Where the toasts were last put (as `toast_at`): a focus that lands
+    /// there leaves them, so a press on a toast is not cut by a rebuild.
+    toast_shown: std::cell::Cell<Option<i32>>,
     list_model: Rc<VecModel<ListItem>>,
     toasts: Vec<ToastEntry>,
     toast_seq: i32,
@@ -348,6 +351,7 @@ impl App {
                 self.boards.iter().find(shown).map(|b| b.id)
             }
         });
+        self.toast_shown.set(at);
         self.list
             .set_toasts(if at.is_none() { model.clone() } else { none() });
         for b in &self.boards {
@@ -869,8 +873,8 @@ fn toast_follows(app: &Weak<RefCell<App>>, at: Option<i32>) {
     slint::Timer::single_shot(Duration::ZERO, move || {
         let Some(app) = weak.upgrade() else { return };
         let mut a = app.borrow_mut();
-        if a.toast_at != at {
-            a.toast_at = at;
+        a.toast_at = at;
+        if !a.toasts.is_empty() && a.toast_shown.get() != at {
             a.show_toasts();
         }
     });
@@ -3795,6 +3799,8 @@ fn wire_list(app: &Shared) {
                     }
                     return;
                 }
+                // Anything else between two presses: no double press.
+                app.borrow_mut().last_fold = None;
                 match p.strip_prefix("board:") {
                     Some(f) if platform::MOBILE => enter_board(&app, f),
                     Some(f) => open_board(&app, f, None),
@@ -6491,6 +6497,7 @@ fn start() -> Result<(), slint::PlatformError> {
         sel_anchor: None,
         last_fold: None,
         toast_at: None,
+        toast_shown: std::cell::Cell::new(None),
         list_model: Rc::new(VecModel::default()),
         toasts: Vec::new(),
         toast_seq: 0,

@@ -301,6 +301,9 @@ async fn portal(first: mpsc::Sender<()>) -> zbus::Result<()> {
         }
     }
     let _ = first.send(());
+    // An answer that came after `follow` stopped waiting still reaches the
+    // windows.
+    changed();
     while let Some(msg) = changes.next().await {
         if let Ok((ns, key, v)) = msg.body().deserialize::<(String, String, OwnedValue)>() {
             let moved = if ns == NS && key == KEY {

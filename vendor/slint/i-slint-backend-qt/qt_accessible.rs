@@ -892,6 +892,11 @@ cpp! {{
             if (!is_used) {
                 updateAccessibilityTree();
                 is_used = true;
+            }
+            // Once, while the window is active (an inactive one, such as a
+            // second Memo window, must not take a reader's focus).
+            if (!refocused && m_widget && m_widget->isActiveWindow()) {
+                refocused = true;
                 // Glasslet patch: the focus went to an item before a screen
                 // reader asked for the tree (an app focuses its key scope
                 // when it starts), so it was never reported, and a focus
@@ -929,6 +934,7 @@ cpp! {{
         QWidget *m_widget;
         void *m_data; // *mut SlintAccessibleWindowData
         mutable bool is_used = false;
+        mutable bool refocused = false; // Glasslet patch
     };
 
     QList<QObject *> deleteStaleItems(QList<QObject *> &&current_children) {

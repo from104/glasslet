@@ -234,6 +234,9 @@ export component RingWindow inherits Window {
                         Text { accessible-role: none; text: (root.expanded ? "▾ " : "▸ ") + @tr("{} more", root.items.length - 1); color: Look.fg.with-alpha(0.8); font-size: 12px; vertical-alignment: center; horizontal-stretch: 1; }
                         Rectangle {
                             width: da.preferred-width + 16px;
+                            accessible-role: button;
+                            accessible-label: da.text;
+                            accessible-action-default => { root.act("dismiss-all", ""); }
                             border-radius: 8px;
                             background: dt.has-hover ? Look.fg.with-alpha(0.16) : Look.fg.with-alpha(0.08);
                             animate background { duration: Motion.hover; }
@@ -463,7 +466,8 @@ export component ClockWindow inherits Window {
             // current row (accessible-item-index below) is the focus.
             accessible-role: groupbox;
             accessible-label: root.tab == 0 ? @tr("Clock") : root.tab == 1 ? @tr("Alarms") : root.tab == 2 ? @tr("Timers") : @tr("Stopwatch");
-            accessible-delegate-focus: root.tab == 1 ? root.current : -1;
+            // Only onto a row that is there and shown (not a heading, not under a page).
+            accessible-delegate-focus: root.tab == 1 && root.page == "" && root.current >= 0 && root.current < root.alarms.length && root.alarms[root.current].kind != 1 ? root.current : -1;
             capture-key-pressed(e) => {
                 // Android's Back: what Escape closes; with nothing open the app goes.
                 if (root.mobile && e.text == Key.Back) {

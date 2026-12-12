@@ -247,7 +247,8 @@ export component ListWindow inherits Window {
             // (accessible-item-index below); with no row, the list itself.
             accessible-role: groupbox;
             accessible-label: @tr("Memos");
-            accessible-delegate-focus: root.page == "" ? root.current : -1;
+            // Only onto a memo row that is there (a heading has no index).
+            accessible-delegate-focus: root.page == "" && root.current >= 0 && root.current < root.items.length && root.items[root.current].kind == 0 ? root.current : -1;
             capture-key-pressed(e) => {
                 // Android's Back: what Escape closes; on the bare list the app goes.
                 if (root.mobile && e.text == Key.Back) {

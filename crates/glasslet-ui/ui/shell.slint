@@ -1220,11 +1220,16 @@ export component ToastStack inherits Rectangle {
     property <int> said-id: -1;
     property <string> said;
     property <int> said-kind;
+    property <bool> odd;
     changed top-id => {
         if (top-id > said-id) {
             said-id = top-id;
+            odd = !odd;
             said-kind = toasts[toasts.length - 1].kind;
-            said = toasts[toasts.length - 1].text + (Math.mod(top-id, 2) == 1 ? "\u{200b}" : "");
+            said = toasts[toasts.length - 1].text + (odd ? "\u{200b}" : "");
+        } else if (top-id < 0) {
+            // All gone: nothing left to read in the tree.
+            said = "";
         }
     }
     Rectangle {
@@ -1264,7 +1269,7 @@ export component ToastStack inherits Rectangle {
                     accessible-role: button;
                     accessible-label: at.text;
                     accessible-action-default => { root.action(t.id, t.action); }
-                    at := Text { accessible-role: none; text: UiTxt.undo; color: Look.fg; font-size: 13px; font-weight: 700; horizontal-alignment: center; vertical-alignment: center; }
+                    at := Text { accessible-role: none; text: UiTxt.undo; color: Look.on-solid; font-size: 13px; font-weight: 700; horizontal-alignment: center; vertical-alignment: center; }
                     ab := TouchArea { enabled: !t.leaving; clicked => { root.action(t.id, t.action); } }
                 }
                 // × lets it go (action "": nothing else happens).
@@ -1276,7 +1281,7 @@ export component ToastStack inherits Rectangle {
                     accessible-role: button;
                     accessible-label: UiTxt.close;
                     accessible-action-default => { root.action(t.id, ""); }
-                    Icon { x: 6px; y: (parent.height - 14px) / 2; width: 14px; height: 14px; d: Icons.close; fill: Look.fg.with-alpha(0.851); }
+                    Icon { x: 6px; y: (parent.height - 14px) / 2; width: 14px; height: 14px; d: Icons.close; fill: Look.on-solid.with-alpha(0.851); }
                     xt := TouchArea { enabled: !t.leaving; clicked => { root.action(t.id, ""); } }
                 }
             }

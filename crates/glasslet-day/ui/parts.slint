@@ -196,7 +196,9 @@ export component MonthCellView inherits Rectangle {
             font-weight: root.c.today ? 700 : 600;
             horizontal-alignment: center;
             vertical-alignment: center;
-            color: (root.c.today ? Look.on-solid : root.c.kind == 2 ? Look.danger-ink : root.c.kind == 1 ? Look.sat-ink : Look.fg).with-alpha(root.c.dim ? Look.soft-alpha(0.38) : 1);
+            // Another month's days in plain soft ink: red or blue at that
+            // faintness falls under 4.5:1.
+            color: root.c.dim && !root.c.today ? Look.soft(0.38) : root.c.today ? Look.on-solid : root.c.kind == 2 ? Look.danger-ink : root.c.kind == 1 ? Look.sat-ink : Look.fg;
         }
     }
     // Lunar date at the left, holiday name at the right of the number.
@@ -222,7 +224,7 @@ export component MonthCellView inherits Rectangle {
         visible: self.preferred-width <= self.width;
         font-size: 9px;
         overflow: elide;
-        color: (root.c.holiday != "" ? Look.danger-ink : Look.fg).with-alpha(Look.soft-alpha(root.c.dim ? 0.34 : root.c.holiday != "" ? 0.9 : 0.5));
+        color: root.c.dim ? Look.soft(0.34) : root.c.holiday != "" ? Look.danger-ink.with-alpha(0.9) : Look.soft(0.5);
     }
     for ch[i] in root.c.chips: Rectangle {
         x: ch.join-left ? 0 : 2px;

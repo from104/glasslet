@@ -217,7 +217,7 @@ component CalcFace inherits VerticalLayout {
                         alignment: end;
                         spacing: 4px;
                         accessible-role: text;
-                        accessible-label: Txt.result + display-prefix + display + " " + display-suffix;
+                        accessible-label: face.memory-shown ? Txt.memory + memory : Txt.result + display-prefix + display + " " + display-suffix;
                         // The digits' ink centered in the row (see sub-row.lift).
                         property <length> lift: root.lcd-lift * dnum.font-size - (root.mobile ? 3px : 0px);
                         if display-prefix != "": Rectangle { width: dp-t.preferred-width; dp-t := Text { accessible-role: none; text: display-prefix; font-size: 30px / lcd; color: Look.lift(accent, 0.4); vertical-alignment: center; height: parent.height; y: root.lcd-base * dnum.font-size - 0.388 * 30px - main-row.lift; } }
@@ -361,7 +361,7 @@ component CalcFace inherits VerticalLayout {
                 alignment: end;
                 spacing: 4px;
                 accessible-role: text;
-                accessible-label: Txt.converted + sub-prefix + sub-display + " " + sub-suffix;
+                accessible-label: Txt.converted + sub-prefix + (face.memory-shown && face.sub-memory != "" ? face.sub-memory : sub-display) + " " + sub-suffix;
                 // The digits' ink centre is lcd-lift off the middle of their line
                 // (see CalcFace), so the row shifts by that much: the same space
                 // above and below.
@@ -808,7 +808,7 @@ export component AppWindow inherits Window {
                     }
                     // The Menu key (or Shift+F10): the result field's menu (copy,
                     // paste), as a press on the field gives it.
-                    if (!show-page && (event.text == Key.Menu || (event.modifiers.shift && event.text == Key.F10))) {
+                    if ((wide || page == "") && (event.text == Key.Menu || (event.modifiers.shift && event.text == Key.F10))) {
                         root.field-menu("main", root.width / 2 + 110px, root.inset-top + 120px);
                         return accept;
                     }
@@ -1183,7 +1183,10 @@ export component AppWindow inherits Window {
                             // Tab stays in the dialog: past the last button it comes round.
                             if (e.text == Key.Tab && !e.modifiers.shift && tip-next.focused) { tip-close.focus(); return accept; }
                             if ((e.text == Key.Backtab || (e.text == Key.Tab && e.modifiers.shift)) && (tip-close.focused || tips-keys.has-focus)) { tip-next.focus(); return accept; }
-                            reject
+                            // Tab moves within; nothing else reaches the
+                            // calculator behind the dialog (q would quit).
+                            if (e.text == Key.Tab || e.text == Key.Backtab) { return reject; }
+                            accept
                         }
                         tips-col := VerticalLayout {
                             padding: 12px;
@@ -1208,6 +1211,7 @@ export component AppWindow inherits Window {
                                 Rectangle {
                                     horizontal-stretch: 1;
                                     accessible-role: checkbox;
+                                    accessible-checkable: true;
                                     accessible-checked: tips-on-start;
                                     accessible-label: Txt.show-tips-on-start;
                                     accessible-action-default => { root.press("tips-on-start"); }

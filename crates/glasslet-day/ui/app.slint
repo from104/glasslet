@@ -706,7 +706,7 @@ export component DayWindow inherits Window {
                     Rectangle {
                         horizontal-stretch: 1;
                         accessible-role: button;
-                        accessible-label: root.page == "" ? root.period + ", " + @tr("Go to a date") : "";
+                        accessible-label: root.page == "" ? root.period + ", " + @tr("Go to a date") : ht.text;
                         accessible-action-default => { if (root.page == "") { root.dismiss-popups(); root.header("goto"); } }
                         border-radius: 22px;
                         background: mpa.pressed && root.page == "" ? Look.fg.with-alpha(0.12) : transparent;
@@ -714,7 +714,7 @@ export component DayWindow inherits Window {
                         HorizontalLayout {
                             padding-left: 8px;
                             spacing: 4px;
-                            Text {
+                            ht := Text {
                                 accessible-role: none;
                                 text: root.page == "settings" ? @tr("Settings") : root.page == "trash" ? @tr("Trash") : root.page == "help" ? @tr("Help") : root.period;
                                 font-size: 17px;

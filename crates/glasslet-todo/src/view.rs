@@ -1063,11 +1063,12 @@ pub fn render(app: &Shared) {
     let bottom = -a.ui.get_list_y() + a.ui.get_list_height().max(400.0) + 300.0;
     let mut cursor_row = -1;
     for (i, b) in a.built.iter().enumerate() {
-        if b.row.cursor {
-            cursor_row = i as i32;
-        }
         // The row being edited stays made (its field holds the typing).
         if (y + b.h >= top && y <= bottom) || b.row.editing {
+            // Only a row that is made can take a screen reader's focus.
+            if b.row.cursor {
+                cursor_row = i as i32;
+            }
             let mut r = b.row.clone();
             r.y = y;
             r.index = i as i32;

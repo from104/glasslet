@@ -13,7 +13,7 @@ text), Look.ink and Look.lift (accent text) on every tint, and fails (exit 1)
 when a `color:` in a .slint file uses Look.fg.with-alpha under the 4.5:1
 alpha on solid glass without an `// a11y:` note on its line or the 3 above.
 
-Usage: contrast.py [--opacity 0.5] [--all]
+Usage: contrast.py [--opacity 0.5] [--spots] [--all]
 """
 import colorsys
 import glob
@@ -76,11 +76,32 @@ def fg(light):
     return hex2rgb("#1b1530") if light else (1.0, 1.0, 1.0)
 
 
+def spots():
+    """A tint's light spots (GlassPanel): colour and alpha at their centre."""
+    src = open(BASE, encoding="utf-8").read()
+    out = {}
+    for m in re.finditer(r'name: "(\w+)".*?spot-a: (#\w+), spot-b: (#\w+), spot-c: (#\w+)', src):
+        out[m.group(1)] = [(hex2rgb(m.group(2)), 0.55), (hex2rgb(m.group(3)), 0.45), (hex2rgb(m.group(4)), 0.35)]
+    return out
+
+
+SPOTS = "--spots" in sys.argv
+
+
 def grounds(opacity, light):
+    """Every ground text can sit on: each end of the gradient over a white and
+    a black desktop; with --spots, on dark glass also the centre of each
+    light spot (drawn over the glass at its own alpha; light glass and high
+    contrast have none). The check passes on the glass without spots."""
+    sp = spots()
     for name, top, bottom, note in tints():
         for glass in ((note, note) if light else (top, bottom)):
             for desk in ((1.0, 1.0, 1.0), (0.0, 0.0, 0.0)):
-                yield name, over(glass, opacity, desk)
+                g = over(glass, opacity, desk)
+                yield name, g
+                if SPOTS and not light:
+                    for c, a in sp[name]:
+                        yield name, over(c, a, g)
 
 
 def worst(alpha, opacity, light):

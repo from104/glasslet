@@ -512,7 +512,7 @@ export component TodoWindow inherits Window {
         keys := FocusScope {
             accessible-role: groupbox;
             accessible-label: root.heading;
-            accessible-delegate-focus: root.board ? -1 : root.cursor-row;
+            accessible-delegate-focus: root.board || root.on-page ? -1 : root.cursor-row;
             x: root.inset-left;
             y: root.inset-top;
             width: parent.width - root.inset-left - root.inset-right;

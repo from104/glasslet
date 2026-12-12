@@ -312,6 +312,7 @@ export component TimeGrid inherits Rectangle {
                 accessible-role: list-item;
                 accessible-label: root.slot-label;
                 accessible-item-index: root.slot-col * 48 + floor(root.slot-min / 30);
+                accessible-item-count: root.n * 48;
                 x: root.gutter + root.slot-col * root.cw + 1px;
                 y: root.slot-min / 60 * root.hour-h + 1px;
                 animate y { duration: Motion.hover; easing: Ease.out; }

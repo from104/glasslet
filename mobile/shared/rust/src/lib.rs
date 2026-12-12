@@ -28,8 +28,10 @@ pub fn keep_font_size(family: &'static str) {
 pub fn init(app: &AndroidApp) {
     *APP.write().unwrap_or_else(|e| e.into_inner()) = Some(app.clone());
     // 기현님 (A35): the desktop sizes read small on a phone; text 1.3×,
-    // the layout as it is (vendor/slint-android patch).
-    i_slint_core::window::glasslet_set_text_scale(TEXT_SCALE);
+    // the layout as it is (vendor/slint-android patch). The phone's own font
+    // size multiplies it (read when the app starts; 0.85 to 2.0 on Android 14).
+    let fs = java::font_scale().filter(|f| f.is_finite()).unwrap_or(1.0).clamp(0.85, 2.0);
+    i_slint_core::window::glasslet_set_text_scale(TEXT_SCALE * fs);
     // The environment once per process, on the first run: a later run (Back
     // keeps the process) may have threads of the last one still reading it.
     static ENV: std::sync::Once = std::sync::Once::new();

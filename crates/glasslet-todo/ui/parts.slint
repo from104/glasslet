@@ -581,7 +581,7 @@ export component TaskRowView inherits Rectangle {
             text: root.r.title;
             font-size: 13.5px;
             color: Look.fg;
-            opacity: root.r.editing ? 0 : root.r.done ? 0.5 : 1;
+            opacity: root.r.editing ? 0 : root.r.done ? 0.75 : 1;
             animate opacity { duration: Motion.pop; }
             vertical-alignment: center;
             overflow: elide;
@@ -651,7 +651,7 @@ export component TaskRowView inherits Rectangle {
             text: n;
             font-size: 12px;
             color: Look.soft(0.62);
-            opacity: root.r.editing ? 0 : root.r.done ? 0.5 : 1;
+            opacity: root.r.editing ? 0 : root.r.done ? 0.75 : 1;
             vertical-alignment: center;
             overflow: elide;
         }
@@ -666,7 +666,7 @@ export component TaskRowView inherits Rectangle {
             border-color: root.r.overdue && !root.r.done ? Look.danger-ink.with-alpha(0.55) : Look.fg.with-alpha(0.22);
             background: chip-ta.has-hover ? Look.fg.with-alpha(0.1) : root.r.overdue && !root.r.done ? Look.danger-ink.with-alpha(0.06) : transparent;
             animate background { duration: Motion.hover; }
-            opacity: root.r.editing ? 0 : root.r.done ? 0.5 : 1;
+            opacity: root.r.editing ? 0 : root.r.done ? 0.75 : 1;
             accessible-role: button;
             accessible-label: @tr("Due") + ", " + root.r.chip + " (D)";
             accessible-enabled: chip-ta.enabled;
@@ -701,7 +701,7 @@ export component TaskRowView inherits Rectangle {
             spacing: 8px;
             alignment: start;
             // Hidden under the title field while it is edited (agy review #23).
-            opacity: root.r.editing ? 0 : root.r.done ? 0.5 : 1;
+            opacity: root.r.editing ? 0 : root.r.done ? 0.75 : 1;
             animate opacity { duration: Motion.pop; }
             if root.r.sub != "": Text { accessible-role: none; text: root.r.sub; font-size: 11px; color: root.r.overdue && !root.r.done ? Look.danger-ink : Look.soft(0.65); animate color { duration: Motion.hover; } vertical-alignment: center; }
             if root.r.remind: Icon { y: 3px; width: 11px; height: 11px; d: TodoIcons.bell; fill: Look.fg.with-alpha(0.6); }

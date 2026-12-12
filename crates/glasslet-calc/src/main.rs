@@ -84,7 +84,9 @@ fn toast_for(kind: i32, text: &str, action: &str, ms: u64) {
             action: action.into(),
             leaving: false,
         });
-        while m.row_count() > 3 {
+        // On the desktop one toast at a time (기현님): a new one takes the
+        // place of the last. A phone keeps three.
+        while m.row_count() > if cfg!(target_os = "android") { 3 } else { 1 } {
             m.remove(0);
         }
         let m = m.clone();

@@ -502,55 +502,93 @@ export component ListWindow inherits Window {
                                         // A place's heading: the desktop, or a board (press: open it).
                                         if it.kind == 1: Rectangle {
                                             height: 26px;
-                                            border-radius: 7px;
-                                            background: it.path != "" && ht.has-hover ? Look.fg.with-alpha(0.08) : transparent;
-                                            animate background { duration: Motion.hover; }
                                             accessible-role: button;
-                                            accessible-label: it.plain;
-                                            HorizontalLayout {
-                                                padding-left: 2px;
-                                                padding-right: 6px;
-                                                spacing: 5px;
-                                                // Fold or unfold this place's memos.
-                                                Rectangle {
-                                                    width: 22px;
-                                                    border-radius: 6px;
-                                                    background: ft.has-hover ? Look.fg.with-alpha(0.12) : transparent;
-                                                    animate background { duration: Motion.hover; }
-                                                    accessible-role: button;
-                                                    accessible-label: it.folded ? @tr("Unfold") : @tr("Fold");
-                                                    accessible-action-default => { root.open("fold:" + it.date); }
+                                            accessible-label: root.mobile && it.path != "" ? it.plain : it.plain + ", " + (it.folded ? @tr("Unfold") : @tr("Fold"));
+                                            accessible-action-default => { root.current = i; root.open(root.mobile && it.path != "" ? it.path : "fold:" + it.date); }
+                                            // The pointer on the row: shows the eye.
+                                            property <bool> row-hot: ht.has-hover || eye-hot;
+                                            property <bool> eye-hot;
+                                            // A place's arrow, icon and name are one piece (기현님):
+                                            // a press folds or unfolds its memos, a double press
+                                            // opens the board, a right press its menu.
+                                            name := Rectangle {
+                                                x: 0px;
+                                                // A phone: the whole row up to the eye takes the tap.
+                                                width: root.mobile ? parent.width - 30px : min(parent.width - 30px, name-row.preferred-width);
+                                                border-radius: 7px;
+                                                background: ht.pressed ? Look.fg.with-alpha(0.14) : ht.has-hover ? Look.fg.with-alpha(0.08) : transparent;
+                                                animate background { duration: Motion.hover; }
+                                                name-row := HorizontalLayout {
+                                                    padding-left: 2px;
+                                                    padding-right: 8px;
+                                                    spacing: 5px;
                                                     Text {
                                                         accessible-role: none;
+                                                        width: 18px;
                                                         text: it.folded ? "▸" : "▾";
                                                         color: Look.lift(root.tint.accent, 0.3);
                                                         font-size: 12px;
                                                         horizontal-alignment: center;
                                                         vertical-alignment: bottom;
                                                     }
-                                                    ft := TouchArea { clicked => { root.current = i; root.open("fold:" + it.date); } }
+                                                    VerticalLayout { alignment: end; padding-bottom: 3px; Icon { width: 14px; height: 14px; d: it.path != "" ? Icons.book : root.mobile ? Icons.article : MemoIcons.desktop; fill: Look.lift(root.tint.accent, 0.3); } }
+                                                    Text {
+                                                        accessible-role: none;
+                                                        min-width: 0px;
+                                                        text: it.plain;
+                                                        color: Look.lift(root.tint.accent, 0.3);
+                                                        font-size: 11px;
+                                                        font-weight: 600;
+                                                        letter-spacing: 1px;
+                                                        vertical-alignment: bottom;
+                                                        overflow: elide;
+                                                    }
                                                 }
-                                                VerticalLayout { alignment: end; padding-bottom: 3px; Icon { width: 14px; height: 14px; d: it.path != "" ? Icons.book : root.mobile ? Icons.article : MemoIcons.desktop; fill: Look.lift(root.tint.accent, 0.3); } }
-                                                Text {
-                                                    accessible-role: none;
-                                                    horizontal-stretch: 1;
-                                                    text: it.plain;
-                                                    color: Look.lift(root.tint.accent, 0.3);
-                                                    font-size: 11px;
-                                                    font-weight: 600;
-                                                    letter-spacing: 1px;
-                                                    vertical-alignment: bottom;
+                                                ht := TouchArea {
+                                                    mouse-cursor: MouseCursor.pointer;
+                                                    // A phone's board: its sub-list (boards stay folded there).
+                                                    // A double press is told apart in Rust (open "fold:").
+                                                    clicked => { if (!self.held) { root.current = i; root.open(root.mobile && it.path != "" ? it.path : "fold:" + it.date); } }
+                                                    // A phone: a long press on a board's row opens its menu.
+                                                    property <bool> held;
+                                                    pointer-event(e) => {
+                                                        if (e.kind == PointerEventKind.down) { self.held = false; }
+                                                        // A right press on a board's name: its menu (open, rename, delete).
+                                                        if (e.kind == PointerEventKind.down && e.button == PointerEventButton.right && it.path != "") {
+                                                            self.held = true;
+                                                            root.current = i;
+                                                            root.item-menu(it.path, self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y);
+                                                        }
+                                                    }
+                                                    Timer {
+                                                        interval: 600ms;
+                                                        running: root.mobile && it.path != "" && parent.pressed && !parent.held;
+                                                        triggered => {
+                                                            parent.held = true;
+                                                            root.current = i;
+                                                            root.item-menu(it.path, parent.absolute-position.x + parent.mouse-x, parent.absolute-position.y + parent.mouse-y);
+                                                        }
+                                                    }
                                                 }
-                                                // Room for the eye (open the board), drawn over the row below.
-                                                if it.path != "": Rectangle { width: 22px; }
                                             }
-                                            // The eye: opens the board; its name shows as a tip.
+                                            // The rest of the row only tells the eye the pointer is near.
+                                            near := TouchArea {
+                                                x: name.width;
+                                                width: parent.width - name.width;
+                                                changed has-hover => { parent.eye-hot = self.has-hover; }
+                                            }
+                                            // The eye, at the right: opens the board (a phone's: its
+                                            // sub-list). With a mouse it shows while the pointer is
+                                            // on the row; a phone always shows it.
                                             if it.path != "": eye := Rectangle {
+                                                property <bool> shown: root.mobile || parent.row-hot || eye-t.has-hover;
                                                 x: parent.width - self.width - 2px;
                                                 y: (parent.height - self.height) / 2;
                                                 width: 24px;
                                                 height: 22px;
                                                 border-radius: 6px;
+                                                opacity: self.shown ? 1 : 0;
+                                                animate opacity { duration: Motion.hover; easing: Ease.out; }
                                                 background: eye-t.pressed ? Look.fg.with-alpha(0.18) : eye-t.has-hover ? Look.fg.with-alpha(0.12) : transparent;
                                                 animate background { duration: Motion.hover; }
                                                 accessible-role: button;
@@ -560,14 +598,18 @@ export component ListWindow inherits Window {
                                                     width: 16px;
                                                     height: 16px;
                                                     d: Icons.eye;
-                                                    fill: eye-t.has-hover || ht.has-hover ? Look.lift(root.tint.accent, 0.3) : Look.fg.with-alpha(0.5);
+                                                    fill: eye-t.has-hover ? Look.lift(root.tint.accent, 0.3) : Look.fg.with-alpha(0.6);
                                                     animate fill { duration: Motion.hover; }
                                                 }
-                                                // A phone: the row under it takes the tap (open) and the long press (menu).
+                                                // A finger gets a wider target, inside the row (not
+                                                // over the row above or the name).
                                                 eye-t := TouchArea {
-                                                    enabled: !root.mobile;
-                                                    mouse-cursor: MouseCursor.pointer;
-                                                    clicked => { Tip.unhover(@tr("Open board")); root.current = i; root.open(it.path); }
+                                                    x: root.mobile ? -4px : 0px;
+                                                    y: -2px;
+                                                    width: parent.width + (root.mobile ? 6px : 0px);
+                                                    height: 26px;
+                                                    mouse-cursor: eye.shown ? MouseCursor.pointer : MouseCursor.default;
+                                                    clicked => { if (eye.shown) { Tip.unhover(@tr("Open board")); root.current = i; root.open(it.path); } }
                                                     pointer-event(e) => {
                                                         if (e.kind == PointerEventKind.down && e.button == PointerEventButton.right) {
                                                             Tip.unhover(@tr("Open board"));
@@ -587,33 +629,6 @@ export component ListWindow inherits Window {
                                                     triggered => {
                                                         eye.tipped = true;
                                                         Tip.hover(@tr("Open board"), eye.absolute-position.x + eye.width / 2, eye.absolute-position.y + (eye.absolute-position.y < 120px ? eye.height : 0px), eye.absolute-position.y < 120px);
-                                                    }
-                                                }
-                                            }
-                                            // A board's name opens it (a phone's: its sub-list); the desktop's folds it.
-                                            ht := TouchArea {
-                                                x: 24px;
-                                                width: parent.width - 24px - (it.path != "" && !root.mobile ? 26px : 0px);
-                                                mouse-cursor: MouseCursor.pointer;
-                                                clicked => { if (!self.held) { root.current = i; root.open(it.path != "" ? it.path : "fold:" + it.date); } }
-                                                // A phone: a long press on a board's row opens its menu.
-                                                property <bool> held;
-                                                pointer-event(e) => {
-                                                    if (e.kind == PointerEventKind.down) { self.held = false; }
-                                                    // A right press on a board's name: its menu (open, rename, delete).
-                                                    if (e.kind == PointerEventKind.down && e.button == PointerEventButton.right && it.path != "") {
-                                                        self.held = true;
-                                                        root.current = i;
-                                                        root.item-menu(it.path, self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y);
-                                                    }
-                                                }
-                                                Timer {
-                                                    interval: 600ms;
-                                                    running: root.mobile && it.path != "" && parent.pressed && !parent.held;
-                                                    triggered => {
-                                                        parent.held = true;
-                                                        root.current = i;
-                                                        root.item-menu(it.path, parent.absolute-position.x + parent.mouse-x, parent.absolute-position.y + parent.mouse-y);
                                                     }
                                                 }
                                             }

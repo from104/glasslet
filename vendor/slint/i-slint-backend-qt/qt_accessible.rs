@@ -109,6 +109,23 @@ impl PropertyDirtyHandler for LabelPropertyTracker {
 
                 auto event = QAccessibleEvent(obj, QAccessible::NameChanged);
                 QAccessible::updateAccessibility(&event);
+                // Glasslet patch: a live region says its new text
+                // (`accessible-live-region`; AT-SPI's Announcement).
+                auto live = rust!(LabelPropertyTracker_live [data: Pin<&SlintAccessibleItemData> as "void*"] -> u32 as "uint32_t" {
+                    data.live_region()
+                });
+#if QT_VERSION >= QT_VERSION_CHECK(6, 8, 0)
+                if (live != 0) {
+                    auto said = accessible_item->text(QAccessible::Name);
+                    if (!said.isEmpty()) {
+                        auto news = QAccessibleAnnouncementEvent(obj, said);
+                        news.setPoliteness(live == 2 ? QAccessible::AnnouncementPoliteness::Assertive : QAccessible::AnnouncementPoliteness::Polite);
+                        QAccessible::updateAccessibility(&news);
+                    }
+                }
+#else
+                (void)live;
+#endif
             });
         });
     }
@@ -238,6 +255,20 @@ impl SlintAccessibleItemData {
                 item_rc.accessible_string_property(AccessibleStringProperty::ValueStep);
             }
         });
+    }
+
+    // Glasslet patch: 0 off, 1 polite, 2 assertive (`accessible-live-region`).
+    fn live_region(self: Pin<&Self>) -> u32 {
+        let live = self
+            .item
+            .upgrade()
+            .and_then(|item| item.accessible_string_property(AccessibleStringProperty::LiveRegion))
+            .and_then(|s| s.parse::<i_slint_core::items::AccessibleLiveness>().ok());
+        match live {
+            Some(i_slint_core::items::AccessibleLiveness::Polite) => 1,
+            Some(i_slint_core::items::AccessibleLiveness::Assertive) => 2,
+            _ => 0,
+        }
     }
 
     fn arm_label_tracker(self: Pin<&Self>) {

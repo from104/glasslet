@@ -1552,6 +1552,11 @@ impl GlyphRenderer for QtItemRenderer<'_> {
                         // Workaround a Qt bug to resolve https://github.com/slint-ui/slint/issues/10568
                         // There is a bug in Qt in which drawGlyphRun is not drawing correctly bigger fonts
 
+                        // Glasslet patch: no pen. The painter still holds the last
+                        // pen set (the previous text's colour), which drew an
+                        // outline around every big glyph (Calc's LCD digits at
+                        // scale 2.5 had white rims).
+                        (*painter)->setPen(Qt::NoPen);
                         (*painter)->setBrush(qt_brush);
                         QPainterPath path;
                         for (int i = 0; i < size; i++) {

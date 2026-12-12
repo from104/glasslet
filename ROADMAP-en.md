@@ -128,7 +128,8 @@ Each item is checked against QCalc's behaviour and tests, which are the oracle.
 - [x] Have the screen reader announce each result: Slint 1.19 has `accessible-live-region`, used for the result and toasts. Not yet heard with Orca: here AT-SPI reports `IsEnabled` false (no screen reader running), so AccessKit stays off the bus; check with Orca on.
 - [ ] Verify every key and the display with Orca and NVDA.
 - [x] Names and roles, Menu-key menus, a reader focus that follows the list cursor, the desktop's high contrast, the phone's font size on Android (0.4.1)
-- [ ] At the default glass opacities (0.78–0.88) over a white desktop some secondary and accent text is below 4.5:1; high contrast fixes it. Decide whether to raise the defaults
+- [x] Secondary and accent text at 4.5:1 over a white desktop: default opacity 0.9 (기현), inks that strengthen with the glass's transparency (0.4.1)
+- [ ] Secondary text over the centre of a light spot on dark glass is below 4.5:1 even when solid (`contrast.py --spots`)
 - [ ] Listening with TalkBack on a real phone; a full 200% clipping pass on Android
 - [x] Respect reduced-motion: the desktop's setting (portal, else GNOME) stops moves and slides and keeps fades (0.3.0). A live change on a real GNOME desktop is not checked yet.
 

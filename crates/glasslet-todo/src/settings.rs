@@ -114,7 +114,7 @@ impl Default for WindowState {
             size: None,
             pos: None,
             tint: "forest".into(),
-            alpha: 0.88,
+            alpha: 0.9,
             on_top: false,
             fullscreen: false,
         }

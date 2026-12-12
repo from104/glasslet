@@ -37,10 +37,15 @@ export global Look {
     // 50%), so lower opacity never makes the ground thinner
     // (docs/LIGHT-THEME-DESIGN.md §4).
     out property <float> plate-alpha: max(0, (0.8 - glass-alpha) / max(0.01, 1 - glass-alpha));
+    // How see-through the glass under text is (0 solid, 0.2 at most: the
+    // plate fills the rest). Inks get stronger as it grows, so text keeps
+    // 4.5:1 over a white or black desktop at any opacity
+    // (tools/a11y/contrast.py checks 0.8 to 1).
+    out property <float> thin: 1 - clamp(glass-alpha, 0.8, 1);
     out property <color> plate: paper(glass-top, glass-note).with-alpha(plate-alpha);
     // Accent as ink: lighter on dark glass, darker on light glass.
     public pure function lift(c: color, n: float) -> color {
-        return light ? ink(c) : #ffffff.mix(c.brighter(n), system-contrast ? 0.6 : 0.3);
+        return light ? ink(c) : #ffffff.mix(c.brighter(n), system-contrast ? 0.6 : max(0.3, 0.2 + thin * 2.5));
     }
     // Accent as ink, unchanged on dark glass (lift's n = 0). On light glass
     // value / 1.9: contrast about 5 for the tints' accents (4 for yellow).
@@ -48,7 +53,7 @@ export global Look {
     // accents alone fall under 4.5:1 on their own glass (forest, ocean).
     // Checked by tools/a11y/contrast.py.
     public pure function ink(c: color) -> color {
-        return light ? c.darker(system-contrast ? 1.6 : 0.9) : #ffffff.mix(c, system-contrast ? 0.6 : 0.3);
+        return light ? c.darker(system-contrast ? 1.6 : max(0.9, 0.79 + thin * 3.6)) : #ffffff.mix(c, system-contrast ? 0.6 : max(0.3, 0.2 + thin * 2.5));
     }
     // Secondary text that says something (a date, a count, an inactive
     // tab): `a` is how faint the design wants it, from 0 to 1. The ink keeps
@@ -63,7 +68,7 @@ export global Look {
     public pure function soft-alpha(a: float) -> float {
         // Under 0.34 it would fall below 4.5:1.
         let b = Math.max(a, 0.34);
-        return system-contrast ? 0.85 + b * 0.15 : light ? 0.48 + b * 0.52 : 0.42 + b * 0.58;
+        return system-contrast ? 0.85 + b * 0.15 : light ? max(0.48 + b * 0.52, 0.62 + thin * 0.35) : max(0.42 + b * 0.58, 0.57 + thin * 1.3);
     }
     // A tint's glass colour (top, bottom) for this look: on light glass, its
     // hue, almost white.

@@ -30,6 +30,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - Korean text in the formal 합쇼체 style throughout.
 
 ### Changed
+- Default glass opacity raised to 0.9 in all five apps (was 0.78–0.88). Secondary and accent text grows stronger with the glass's transparency and keeps 4.5:1 over a white desktop.
 - The five desktop apps show one toast at a time; a new one takes the place of the last. Memo shows it in one window, the one last used, instead of the list and every board. Phones keep up to three.
 - Memo on Android: a board is called "메모 묶음" in Korean (`strings-android.tsv`). The desktop keeps "보드".
 - Korean is the default language of the docs. A doc in two languages keeps Korean under the base name (`README.md`) and English with `-en` (`README-en.md`). Release notes come from `CHANGELOG.md`; the deb also ships `README-en.md`.

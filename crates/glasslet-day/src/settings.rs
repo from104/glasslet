@@ -42,7 +42,7 @@ impl Default for Settings {
             lang: String::new(),
             motion: true,
             tint: "azalea".into(),
-            alpha: 0.88,
+            alpha: 0.9,
             on_top: false,
             // Phone: Schedule first, like Google Calendar.
             view: if crate::platform::MOBILE {

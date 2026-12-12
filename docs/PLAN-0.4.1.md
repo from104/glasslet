@@ -59,11 +59,11 @@ README는 장애인이 쓸 수 있다고 말한다. 그 말을 검증 가능한 
 - **키보드.** Menu 키와 Shift+F10이 다섯 앱에서 우클릭 메뉴를 연다. Calc 팁 창은 Tab·Shift+Tab을 가두고 뒤 계산기로 키를 넘기지 않는다.
 - **초점 따라가기.** 화면낭독기 초점이 목록 커서를 따라간다(`accessible-delegate-focus`). Clock 알람, Memo 목록, Todo 목록, Day 월 칸과 시간 칸. 페이지가 열렸거나 행이 안 보이면 위임하지 않는다.
 - **Qt 백엔드 패치.** 숨은 항목 제외, 활성 창에 한해 첫 연결 때 초점 알림, 실시간 영역 낭독(`QAccessibleAnnouncementEvent`, Qt 6.8 이상).
-- **대비.** 보조 글자는 `Look.soft`, 강조 글자는 `Look.ink`/`lift`. 불투명 유리에서 4.5:1(`contrast.py` 통과). 기본 불투명도(0.78~0.88)와 흰 바탕에서는 일부가 4.5:1 미만이고 데스크톱 고대비(포털 `contrast`, Windows `SPI_GETHIGHCONTRAST`, `GLASSLET_SYSTEM_CONTRAST`)를 켜면 유리가 불투명해진다. 빛 반점 위 대비는 `--spots`로 따로 본다.
+- **대비.** 보조 글자는 `Look.soft`, 강조 글자는 `Look.ink`/`lift`. 두 잉크는 유리가 비칠수록 진해진다(`Look.thin`, 판이 채우는 0.8까지). 그래서 빛 반점을 뺀 유리 위에서는 어떤 불투명도로 흰 바탕이나 검은 바탕을 비춰도 4.5:1이다(`contrast.py`가 0.3~1에서 통과). 기본 불투명도는 다섯 앱 모두 0.9로 올렸다(기현님, 이전 0.78~0.88). 데스크톱 고대비(포털 `contrast`, Windows `SPI_GETHIGHCONTRAST`, `GLASSLET_SYSTEM_CONTRAST`)를 켜면 유리가 불투명해진다. 어두운 유리의 빛 반점 중심에서는 불투명이어도 `soft(0.34)`가 2.97:1이다(`--spots`). 반점은 그대로 두었다.
 - **낭독.** Calc 결과와 토스트가 한 번씩 낭독된다(AT-SPI `announcement` 이벤트 확인).
 - **Android.** Todo APK를 에뮬레이터에서 `uiautomator dump`: TalkBack을 켜면 조작 요소 전부 이름이 있다. 접근성 서비스가 꺼진 채 앱이 시작되면 트리가 비어 있다(AccessKit이 켜질 때 만든다). 휴대폰 글자 크기는 시작할 때 한 번 읽는다(1.3 × 배율, 0.85~2.0).
 - **미확인.** Orca·NVDA·TalkBack 실청취, Windows 고대비 실기, Android 200% 잘림 전수, 다른 네 APK 덤프.
-- **미룸.** Clock 타이머·스톱워치 탭의 Menu 키는 목록 메뉴를 연다(행 커서가 없다). Android 글자 크기 실행 중 변경은 앱을 다시 열어야 반영된다.
+- **미룸(agy 검토 중 고치지 않은 것).** Qt에서 Flickable에 잘린 행의 보임 상태와 보임 변화 알림(agy #1·#2). 넓은 창에서 대화상자 뒤 칸으로 초점 위임(#6). Windows 고대비 실행 중 변경(#21). 큰 글자 배율에서 Calc LCD 숫자와 접두·접미 글자의 비례(#22). Clock 타이머·스톱워치 탭의 Menu 키는 목록 메뉴를 연다(행 커서가 없다). Android 글자 크기 실행 중 변경은 앱을 다시 열어야 반영된다.
 
 ## 2. 앱 사이 일관성
 

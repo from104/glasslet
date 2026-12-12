@@ -4334,7 +4334,7 @@ fn make_frame(app: &Shared, path: &str) -> Option<usize> {
             rendered: card.as_ref().is_some_and(|c| c.view == "render")
                 || a.prefs.view == "render"
                 || a.prefs.view == "live",
-            glass_alpha: p.alpha.map_or(0.82, |v| v as f32),
+            glass_alpha: p.alpha.map_or(0.9, |v| v as f32),
             edit_line: -1,
             ..Default::default()
         };

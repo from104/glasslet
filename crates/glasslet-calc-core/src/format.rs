@@ -353,7 +353,7 @@ impl Default for Prefs {
             key_hints: false,
             haptics: true,
             current: None,
-            glass_opacity: 78,
+            glass_opacity: 90,
             language: "system".into(),
             animations: true,
             show_tips: true,

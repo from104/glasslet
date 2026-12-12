@@ -59,7 +59,7 @@ impl Default for Settings {
             update_check: true,
             ring_here: true,
             tint: "ocean".into(),
-            alpha: 0.86,
+            alpha: 0.9,
             motion: true,
             sort: "next".into(),
             size: None,

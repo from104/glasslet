@@ -13,7 +13,7 @@ text), Look.ink and Look.lift (accent text) on every tint, and fails (exit 1)
 when a `color:` in a .slint file uses Look.fg.with-alpha under the 4.5:1
 alpha on solid glass without an `// a11y:` note on its line or the 3 above.
 
-Usage: contrast.py [--opacity 0.5] [--spots] [--all]
+Usage: contrast.py [--opacity 0.88] [--spots] [--all]
 """
 import colorsys
 import glob
@@ -116,12 +116,18 @@ def need(target, opacity, light):
     return None
 
 
-def soft(a, light, contrast=False):
+def thin(opacity):
+    """Look.thin (base.slint): the plate fills the glass up to 0.8."""
+    return 1 - min(1.0, max(0.8, opacity))
+
+
+def soft(a, light, contrast=False, opacity=1.0):
     """Look.soft's alpha (base.slint)."""
     a = max(a, 0.34)
     if contrast:
         return 0.85 + a * 0.15
-    return 0.48 + a * 0.52 if light else 0.42 + a * 0.58
+    t = thin(opacity)
+    return max(0.48 + a * 0.52, 0.62 + t * 0.35) if light else max(0.42 + a * 0.58, 0.57 + t * 1.3)
 
 
 def brighter(c, f):
@@ -149,10 +155,11 @@ def accent_worst(opacity, light, n, contrast=False):
     acc = accents()
     for name, bg in grounds(opacity, light):
         c = acc[name]
+        t = thin(max(opacity, 0.8))
         if light:
-            ink = darker(c, 1.6 if contrast else 0.9)
+            ink = darker(c, 1.6 if contrast else max(0.9, 0.79 + t * 3.6))
         else:
-            ink = mix_white(brighter(c, n), 0.6 if contrast else 0.3)
+            ink = mix_white(brighter(c, n), 0.6 if contrast else max(0.3, 0.2 + t * 2.5))
         low[name] = min(low.get(name, 99.0), ratio(ink, bg))
     return low
 
@@ -168,16 +175,16 @@ def main():
         print(f"== {look}, glass {opacity:.2f}: body text needs alpha {need(4.5, opacity, light)}, "
               f"large text {need(3.0, opacity, light)}")
         for a in (0.0, 0.34, 0.5, 0.6, 0.79):
-            w = worst(soft(a, light), opacity, light)
-            print(f"  Look.soft({a}) alpha {soft(a, light):.2f}  worst {w:4.2f}:1{'' if w >= 4.5 else '  < 4.5:1'}")
-            if opacity == 1.0 and w < 4.5:
+            w = worst(soft(a, light, opacity=opacity), max(opacity, 0.8), light)
+            print(f"  Look.soft({a}) alpha {soft(a, light, opacity=opacity):.2f}  worst {w:4.2f}:1{'' if w >= 4.5 else '  < 4.5:1'}")
+            if w < 4.5:
                 bad += 1
         for n in (0.0, 0.3, 0.6):
-            low = accent_worst(opacity, light, n)
+            low = accent_worst(max(opacity, 0.8), light, n)
             name = min(low, key=low.get)
             print(f"  accent {'ink' if n == 0 else f'lift {n}'}: worst {low[name]:4.2f}:1 ({name})"
                   f"{'' if low[name] >= 4.5 else '  < 4.5:1'}")
-            if opacity == 1.0 and low[name] < 4.5:
+            if low[name] < 4.5:
                 bad += 1
         for f, n, a, waived in literals():
             if a < floor and not waived:

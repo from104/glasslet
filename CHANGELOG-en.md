@@ -14,6 +14,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Fixed
 - Tooltips drawn away from their button. `KeyTooltip` used window coordinates as its parent's, so inside a parent not at the window's origin (a memo frame on a board) it was off, and every frame on a board drew one more tooltip. It now converts them, and a board shows only its own tooltip. A long tooltip wraps at 360 px.
+- A button's tooltip showed once and never again on that button (shared window and icon buttons, Calc history memo and long number). Setting the timer's `running` dropped its binding.
 
 ### Changed
 - Memo on Android: a board is called "메모 묶음" in Korean (`strings-android.tsv`). The desktop keeps "보드".

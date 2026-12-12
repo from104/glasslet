@@ -124,6 +124,13 @@ mod tests {
     fn android_names_no_board() {
         // Every Korean line that says "보드" has its phone line, the phone
         // lines are keys of the table, keep their `{}` and never say "보드".
+        for l in ANDROID
+            .lines()
+            .filter(|l| !l.is_empty() && !l.starts_with("##"))
+        {
+            let cols: Vec<&str> = l.split('\t').collect();
+            assert!(cols.len() == 2 && !cols[1].is_empty(), "{l:?}");
+        }
         let main = parse(STRINGS);
         let phone = parse(ANDROID);
         for (en, ko) in &main {

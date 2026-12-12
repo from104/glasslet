@@ -239,11 +239,15 @@ component CalcFace inherits VerticalLayout {
         }
 
         // QCalc: a number too long for the field shows in full on hover.
+        // Once per stay of the pointer (assigning `running` would drop its binding).
+        property <bool> field-tipped;
+        property <bool> field-hover: field-touch.has-hover;
+        changed field-hover => { self.field-tipped = false; }
         Timer {
             interval: 500ms;
-            running: field-touch.has-hover && !field-touch.pressed && dnum.preferred-width > dnum.width + 1px;
+            running: field-touch.has-hover && !field-touch.pressed && dnum.preferred-width > dnum.width + 1px && !parent.field-tipped;
             triggered => {
-                self.running = false;
+                parent.field-tipped = true;
                 Tip.hover(display-prefix + display + display-suffix, field-touch.absolute-position.x + field-touch.width / 2, field-touch.absolute-position.y + field-touch.height, true);
             }
         }

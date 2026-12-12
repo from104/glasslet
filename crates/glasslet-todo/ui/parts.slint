@@ -416,7 +416,7 @@ export component TaskRowView inherits Rectangle {
         drop-shadow-blur: root.r.moving || root.dragging ? 10px : 0px;
         drop-shadow-color: Look.light ? #0000001f : #00000040;
         // The pointer on the row or on its end buttons (they sit over the row's area).
-        property <bool> hot: !root.touch && (ta.has-hover || b-due.hovered || b-star.hovered || ca.has-hover || root.chip-hot);
+        property <bool> hot: !root.touch && (ta.has-hover || b-due.hovered || b-star.hovered || ca.has-hover || (root.chip-hot && root.r.chip != "" && !root.r.editing));
 
         ta := TouchArea {
             enabled: !root.r.leaving && !root.r.editing;
@@ -657,21 +657,23 @@ export component TaskRowView inherits Rectangle {
             border-radius: self.height / 2;
             border-width: 1px;
             border-color: root.r.overdue && !root.r.done ? Look.danger-ink.with-alpha(0.55) : Look.fg.with-alpha(0.22);
-            background: (root.r.overdue && !root.r.done ? Look.danger-ink.with-alpha(0.06) : transparent).mix(Look.fg.with-alpha(0.12), chip-ta.has-hover ? 0.5 : 0);
+            background: chip-ta.has-hover ? Look.fg.with-alpha(0.1) : root.r.overdue && !root.r.done ? Look.danger-ink.with-alpha(0.06) : transparent;
             animate background { duration: Motion.hover; }
             opacity: root.r.editing ? 0 : root.r.done ? 0.5 : 1;
             accessible-role: button;
             accessible-label: @tr("Due") + ", " + root.r.chip + " (D)";
-            accessible-action-default => { root.act("due"); }
+            accessible-enabled: chip-ta.enabled;
+            accessible-action-default => { if (chip-ta.enabled) { root.act("due"); } }
             // A press on the date opens the date picker (Google Tasks); a
             // right press is still the row's menu.
             chip-ta := TouchArea {
                 enabled: root.r.kind == 0 && !root.r.leaving && !root.r.editing;
                 mouse-cursor: pointer;
                 changed has-hover => { root.chip-hot = self.has-hover; }
-                clicked => { root.act("due"); }
+                clicked => { root.chip-hot = false; root.act("due"); }
                 pointer-event(e) => {
                     if (e.kind == PointerEventKind.down && e.button == PointerEventButton.right) {
+                        root.chip-hot = false;
                         root.menu(parent.x + self.mouse-x, parent.y + self.mouse-y);
                     }
                 }

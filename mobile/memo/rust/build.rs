@@ -32,6 +32,7 @@ fn translations() -> std::path::PathBuf {
         .lines()
         .filter(|l| !l.is_empty() && !l.starts_with("##"))
         .filter_map(|l| l.split_once('\t'))
+        .filter(|(_, ko)| !ko.is_empty())
         .collect();
     let esc = |s: &str| s.replace('\\', "\\\\").replace('"', "\\\"");
     let mut po =

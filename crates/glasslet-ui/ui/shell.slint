@@ -208,7 +208,9 @@ export component WindowButton inherits Rectangle {
         interval: 500ms;
         running: t.has-hover && !t.pressed && !root.used && root.spoken != "";
         triggered => {
-            self.running = false;
+            // Once per stay: `used` keeps the binding above (assigning
+            // `running` would drop it, and the tip would never come again).
+            root.used = true;
             Tip.hover(root.spoken, root.absolute-position.x + root.width / 2,
                 root.absolute-position.y + (root.absolute-position.y < 120px ? root.height : 0px),
                 root.absolute-position.y < 120px);

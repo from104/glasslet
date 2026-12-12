@@ -549,23 +549,29 @@ export component ListWindow inherits Window {
                                                     fill: eye-t.has-hover || ht.has-hover ? Look.lift(root.tint.accent, 0.3) : Look.fg.with-alpha(0.5);
                                                     animate fill { duration: Motion.hover; }
                                                 }
+                                                // A phone: the row under it takes the tap (open) and the long press (menu).
                                                 eye-t := TouchArea {
+                                                    enabled: !root.mobile;
                                                     mouse-cursor: MouseCursor.pointer;
                                                     clicked => { Tip.unhover(@tr("Open board")); root.current = i; root.open(it.path); }
                                                     pointer-event(e) => {
                                                         if (e.kind == PointerEventKind.down && e.button == PointerEventButton.right) {
+                                                            Tip.unhover(@tr("Open board"));
                                                             root.current = i;
                                                             root.item-menu(it.path, self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y);
                                                         }
                                                     }
-                                                    changed has-hover => { if (!self.has-hover) { Tip.unhover(@tr("Open board")); } }
+                                                    changed has-hover => { if (!self.has-hover) { Tip.unhover(@tr("Open board")); eye.tipped = false; } }
                                                 }
+                                                // Shown once per stay of the pointer; the flag keeps
+                                                // the timer's binding (assigning `running` would drop it).
+                                                property <bool> tipped;
                                                 // What it does, after 0.5 s (as IconButton).
                                                 Timer {
                                                     interval: 500ms;
-                                                    running: !root.mobile && eye-t.has-hover && !eye-t.pressed;
+                                                    running: !root.mobile && eye-t.has-hover && !eye-t.pressed && !eye.tipped;
                                                     triggered => {
-                                                        self.running = false;
+                                                        eye.tipped = true;
                                                         Tip.hover(@tr("Open board"), eye.absolute-position.x + eye.width / 2, eye.absolute-position.y + (eye.absolute-position.y < 120px ? eye.height : 0px), eye.absolute-position.y < 120px);
                                                     }
                                                 }
@@ -573,7 +579,7 @@ export component ListWindow inherits Window {
                                             // A board's name opens it (a phone's: its sub-list); the desktop's folds it.
                                             ht := TouchArea {
                                                 x: 24px;
-                                                width: parent.width - 24px - (it.path != "" ? 28px : 0px);
+                                                width: parent.width - 24px - (it.path != "" && !root.mobile ? 26px : 0px);
                                                 mouse-cursor: MouseCursor.pointer;
                                                 clicked => { if (!self.held) { root.current = i; root.open(it.path != "" ? it.path : "fold:" + it.date); } }
                                                 // A phone: a long press on a board's row opens its menu.

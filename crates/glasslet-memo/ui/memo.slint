@@ -1039,8 +1039,9 @@ export component MemoBody inherits Rectangle {
                 }
             }
 
-            // Hover tips of the band buttons (Tip).
-            KeyTooltip { tint: root.tint; fade: root.fade; area-width: root.width; area-height: parent.height; }
+            // Hover tips of the band buttons (Tip). On a board the board's
+            // one tooltip shows them over every frame (Tip is per window).
+            if !root.in-board: KeyTooltip { tint: root.tint; fade: root.fade; area-width: root.width; area-height: parent.height; }
 
             // On a board (kept inside it) or where the app places windows
             // (magnetic edges): the edges resize it here.

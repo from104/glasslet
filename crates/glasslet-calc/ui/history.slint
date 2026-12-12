@@ -43,11 +43,15 @@ export component HistoryRow inherits Rectangle {
     animate background { duration: Motion.hover; }
 
     // QCalc: a memo cut short shows in full after 1 s of hover.
+    // Once per stay of the pointer (assigning `running` would drop its binding).
+    property <bool> tipped;
+    property <bool> hover-now: touch.has-hover;
+    changed hover-now => { self.tipped = false; }
     Timer {
         interval: 1000ms;
-        running: touch.has-hover && !touch.pressed && item.memo != "" && !editing && root.memo-cut;
+        running: touch.has-hover && !touch.pressed && item.memo != "" && !editing && root.memo-cut && !root.tipped;
         triggered => {
-            self.running = false;
+            root.tipped = true;
             Tip.hover(item.memo, touch.absolute-position.x + touch.width / 2, touch.absolute-position.y, false);
         }
     }

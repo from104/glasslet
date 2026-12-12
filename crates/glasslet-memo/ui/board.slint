@@ -564,7 +564,7 @@ export component BoardWindow inherits Window {
                 fade: root.fade;
                 toasts: root.toasts;
                 area-width: root.width;
-                area-height: root.height;
+                area-height: parent.height;
                 at-bottom: true;
                 action(id, a) => { root.toast-action(id, a); }
             }

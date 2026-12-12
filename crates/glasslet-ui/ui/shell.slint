@@ -251,6 +251,36 @@ export component BarButton inherits Rectangle {
     bt := TouchArea { clicked => { root.clicked(); } }
 }
 
+// A phone's top bar button (UX-GUIDELINES §11): a 48 px round target with a
+// 22 px icon, no fill until pressed. Memo, Clock and Todo use it.
+export component PhoneButton inherits Rectangle {
+    in property <string> icon;
+    in property <string> spoken;
+    in property <bool> lit;
+    in property <color> tone: Look.fg.with-alpha(0.902);
+    callback clicked;
+    width: 48px;
+    height: 48px;
+    border-radius: 24px;
+    accessible-role: button;
+    accessible-label: spoken;
+    accessible-action-default => { root.clicked(); }
+    background: pt.pressed ? Look.fg.with-alpha(0.2) : root.lit ? Look.fg.with-alpha(0.12) : transparent;
+    animate background { duration: Motion.press; }
+    Icon { width: 22px; height: 22px; x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; d: root.icon; fill: root.tone; }
+    pt := TouchArea { clicked => { root.clicked(); } }
+}
+
+// A phone's top bar title: one size and weight in every app.
+export component PhoneTitle inherits Text {
+    horizontal-stretch: 1;
+    font-size: 17px;
+    font-weight: 600;
+    color: Look.fg;
+    vertical-alignment: center;
+    overflow: elide;
+}
+
 // A drag here moves the window (the title bar, and every empty area). The
 // cursor is the usual one, a closed hand while dragging (기현님). The app
 // moves the window itself so the cursor stays its own: each move shifts the

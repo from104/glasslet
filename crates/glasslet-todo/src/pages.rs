@@ -143,10 +143,10 @@ pub fn settings_rows(app: &Shared) {
         group(
             "look",
             "Light or dark",
-            &["Auto", "Light", "Dark"],
+            &["Follow the desktop", "Light", "Dark"],
             crate::platform::look::current().0,
         ),
-        srow("motion", "Animation", 1, s.motion, ""),
+        srow("motion", "Animations", 1, s.motion, ""),
         srow("", "", 0, false, ""),
         srow("deflist", "Default list", 2, false, &def),
         group(

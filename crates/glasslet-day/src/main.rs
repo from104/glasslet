@@ -648,10 +648,10 @@ fn delete(app: &Shared, id: &str, scope: Option<Scope>) {
                         after,
                     });
                 }
-                a.toast(t("Occurrence removed"), 0, "undo");
+                a.toast(t("Occurrence removed"), 2, "undo");
             } else {
                 a.push_undo(Undo::Trashed { uid: uid.clone() });
-                a.toast(t("Moved to the trash"), 0, "undo");
+                a.toast(t("Moved to the trash"), 2, "undo");
             }
             a.sel = None;
             if a.draft.uid.as_deref() == Some(uid.as_str()) {
@@ -2227,8 +2227,8 @@ fn settings_rows(app: &Shared) {
         .collect();
     let rows = vec![
         group("lang", "Language", &["System", "한국어", "English"], lang),
-        group("look", "Light or dark", &["Auto", "Light", "Dark"], look),
-        srow("motion", "Animation", 1, s.motion, ""),
+        group("look", "Light or dark", &["Follow the desktop", "Light", "Dark"], look),
+        srow("motion", "Animations", 1, s.motion, ""),
         srow("", "", 0, false, ""),
         group(
             "week",

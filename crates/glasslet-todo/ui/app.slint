@@ -40,7 +40,7 @@ component TrashList inherits Rectangle {
             SheetButton { text: @tr("Empty the trash"); danger: true; accent: root.accent; clicked => { root.act("empty", ""); } }
         }
     }
-    if root.rows.length == 0: Text { text: @tr("The trash is empty"); color: Look.soft(0.55); font-size: 13px; horizontal-alignment: center; vertical-alignment: center; }
+    if root.rows.length == 0: Text { text: @tr("The trash is empty."); color: Look.soft(0.55); font-size: 13px; horizontal-alignment: center; vertical-alignment: center; }
 }
 
 // A list as a column of the board (a big window, TODO-DESIGN §24): its
@@ -789,9 +789,10 @@ export component TodoWindow inherits Window {
                     Text {
                         horizontal-stretch: 1;
                         text: root.page == "settings" ? @tr("Settings") : root.page == "trash" ? @tr("Trash") : root.page == "help" ? @tr("Help") : root.heading;
-                        font-size: 15px;
+                        // The suite's phone title (PhoneTitle).
+                        font-size: 17px;
                         font-weight: 600;
-                        color: Look.fg.with-alpha(0.85);
+                        color: Look.fg;
                         vertical-alignment: center;
                         overflow: elide;
                     }

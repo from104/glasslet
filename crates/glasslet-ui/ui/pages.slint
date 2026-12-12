@@ -607,8 +607,9 @@ export component DocPage inherits Rectangle {
                     HorizontalLayout {
                         padding-left: 16px;
                         padding-right: 16px;
-                        spacing: 30px;
-                        VerticalLayout { alignment: center; Icon { d: Icons.by-name(r.icon); fill: Look.lift(root.accent, 0.2); } }
+                        // A row without an icon (a key list) starts at the edge.
+                        spacing: r.icon != "" ? 30px : 0px;
+                        if r.icon != "": VerticalLayout { alignment: center; Icon { d: Icons.by-name(r.icon); fill: Look.lift(root.accent, 0.2); } }
                         VerticalLayout {
                             alignment: center;
                             horizontal-stretch: 1;

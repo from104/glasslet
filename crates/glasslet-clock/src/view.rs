@@ -699,7 +699,7 @@ pub fn delete_alarms(app: &Shared, ids: &[String]) {
         } else {
             tf("{} alarms deleted", &[&n.to_string()])
         };
-        a.toast(&msg, 0, "undo");
+        a.toast(&msg, 2, "undo");
     }
     refresh_alarms(app);
     refresh_face(app);
@@ -875,7 +875,7 @@ pub fn timer_act(app: &Shared, id: &str, act: &str) {
             "delete" => {
                 let tm = a.state.timers.remove(i);
                 a.undo.push(Undo::Timer(tm, i));
-                a.toast(t("Timer deleted"), 0, "undo");
+                a.toast(t("Timer deleted"), 2, "undo");
             }
             "preset" => {
                 let d = a.state.timers[i].dur;
@@ -1010,7 +1010,7 @@ pub fn sw_act(app: &Shared, id: &str, act: &str) {
             "delete" => {
                 let w = a.state.stopwatches.remove(i);
                 a.undo.push(Undo::Stopwatch(w, i));
-                a.toast(t("Stopwatch deleted"), 0, "undo");
+                a.toast(t("Stopwatch deleted"), 2, "undo");
             }
             _ => return,
         }
@@ -1096,7 +1096,7 @@ pub fn world_act(app: &Shared, tz: &str, act: &str) {
             "remove" => {
                 let z = a.world.remove(i);
                 a.undo.push(Undo::World(z, i));
-                a.toast(t("World clock removed"), 0, "undo");
+                a.toast(t("World clock removed"), 2, "undo");
             }
             "left" if i > 0 => a.world.swap(i, i - 1),
             "right" if i + 1 < a.world.len() => a.world.swap(i, i + 1),

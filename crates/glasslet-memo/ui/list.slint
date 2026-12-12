@@ -308,13 +308,15 @@ export component ListWindow inherits Window {
                 padding-bottom: 10px;
                 spacing: 8px;
 
-                // ≡ · Memo · + · board · – · ×
+                // ≡ · Memo · + · board · – · ×. A phone: the suite's bar height
+                // and title (UX-GUIDELINES §11), finger-sized targets.
                 HorizontalLayout {
-                    height: 30px;
-                    spacing: 8px;
+                    height: root.mobile ? 48px : 30px;
+                    spacing: root.mobile ? 16px : 8px;
                     padding-left: 2px;
                     // ≡ on the list; ← back to it on a page (settings, trash, help).
                     menu-btn := WindowButton {
+                        touch: root.mobile;
                         spoken: root.page != "" || root.in-sub ? @tr("Back") : UiTxt.menu;
                         lit: root.menu-open;
                         accent: root.tint.accent;
@@ -366,10 +368,10 @@ export component ListWindow inherits Window {
                                 visible: !(root.page == "" && root.in-sub);
                                 max-width: self.visible ? 10000px : 0px;
                                 text: root.page == "settings" ? @tr("Settings") : root.page == "trash" ? @tr("Trash") : root.page == "help" ? @tr("Help") : @tr("Memos");
-                                font-size: 12px;
+                                font-size: root.mobile ? 17px : 12px;
                                 font-weight: 600;
-                                letter-spacing: 1.5px;
-                                color: Look.soft(0.651);
+                                letter-spacing: root.mobile ? 0px : 1.5px;
+                                color: root.mobile ? Look.fg : Look.soft(0.651);
                                 vertical-alignment: center;
                             }
                             Text { text: root.page == "" ? root.count : ""; font-size: 11px; color: Look.ink(root.tint.accent); vertical-alignment: center; }
@@ -377,6 +379,7 @@ export component ListWindow inherits Window {
                         }
                     }
                     if root.sync-state != 0: WindowButton {
+                        touch: root.mobile;
                         spoken: root.sync-note;
                         accent: root.tint.accent;
                         clicked => { root.glass-open = false; root.header("sync", 0, 0); }
@@ -409,6 +412,7 @@ export component ListWindow inherits Window {
                         }
                     }
                     WindowButton {
+                        touch: root.mobile;
                         spoken: @tr("New memo");
                         accent: root.tint.accent;
                         clicked => { root.glass-open = false; root.header("new", 0, 0); }
@@ -416,12 +420,14 @@ export component ListWindow inherits Window {
                     }
                     // A board arranges memo windows on a desktop: not on a phone.
                     if !root.mobile: WindowButton {
+                        touch: root.mobile;
                         spoken: @tr("Board");
                         accent: root.tint.accent;
                         clicked => { root.glass-open = false; root.header("board", 0, 0); }
                         Icon { x: 4px; y: 4px; width: 16px; height: 16px; d: Icons.book; fill: Look.fg.with-alpha(0.902); }
                     }
                     WindowButton {
+                        touch: root.mobile;
                         spoken: @tr("Color and opacity");
                         lit: root.glass-open;
                         accent: root.tint.accent;
@@ -437,6 +443,7 @@ export component ListWindow inherits Window {
                     if !root.mobile: WindowButton { text: "–"; spoken: UiTxt.minimize; accent: root.tint.accent; clicked => { root.glass-open = false; root.header("minimize", 0, 0); } }
                     // A phone leaves the list with Back.
                     if !root.mobile: WindowButton {
+                        touch: root.mobile;
                         spoken: UiTxt.close;
                         danger: true;
                         accent: root.tint.accent;
@@ -824,6 +831,8 @@ export component ListWindow inherits Window {
             if root.menu-open: TouchArea { y: 40px; height: parent.height - 40px; clicked => { root.menu-open = false; keys.focus(); } }
             wmenu := WindowMenu {
                 tint: root.tint;
+                // A phone: finger-sized rows, as in Day and Todo.
+                touch: root.mobile;
                 fade: root.fade;
                 open: root.menu-open;
                 current: "";

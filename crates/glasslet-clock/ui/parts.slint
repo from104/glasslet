@@ -342,7 +342,8 @@ export component ClockTab inherits Rectangle {
     accessible-label: text;
     accessible-item-selected: active;
     accessible-action-default => { root.clicked(); }
-    height: 44px;
+    // Grows with the system text size (Android font scale).
+    height: max(44px, tl.preferred-height + 30px);
     border-radius: 10px;
     background: active ? Look.fg.with-alpha(0.12) : tt.has-hover ? Look.fg.with-alpha(0.07) : transparent;
     animate background { duration: Motion.hover; }
@@ -351,7 +352,7 @@ export component ClockTab inherits Rectangle {
         spacing: 1px;
         alignment: start;
         HorizontalLayout { alignment: center; Icon { width: 18px; height: 18px; d: root.icon; fill: root.active ? Look.ink(root.accent) : Look.fg.with-alpha(0.7); animate fill { duration: Motion.hover; } } }
-        Text { accessible-role: none; text: root.text; color: root.active ? Look.fg : Look.soft(0.65); animate color { duration: Motion.hover; } font-size: 10px; horizontal-alignment: center; }
+        tl := Text { accessible-role: none; text: root.text; color: root.active ? Look.fg : Look.soft(0.65); animate color { duration: Motion.hover; } font-size: 10px; horizontal-alignment: center; }
     }
     Rectangle {
         y: parent.height - 3px;

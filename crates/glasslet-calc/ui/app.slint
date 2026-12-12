@@ -11,7 +11,7 @@ import { Txt, KeyDef, DocLine, ConvButton, ModeTab, HistoryItem, GlassKey } from
 import { Look,
     Icons, UiTxt, Tip, Tint, Tints, PickItem, KeyFocus,
     SmallButton, Picker, MoveHandle, Toast, MenuEntry, WindowMenuItem,
-    GlassPanel, Motion, Ease, TitleBar, WindowMenu, PopupMenu, GlassBar, TintList, ConfirmDialog, KeyTooltip, ToastStack,
+    GlassPanel, Motion, Ease, TitleBar, WindowMenu, PopupMenu, GlassBar, TintList, ConfirmDialog, KeyTooltip, ToastStack, Scrim,
  ResizeEdges} from "@glasslet-ui/shell.slint";
 import { HistoryPanel } from "history.slint";
 import { Icon, IconButton, SettingsPage, SettingRow, DocPage, DocRow, DocButton } from "@glasslet-ui/pages.slint";
@@ -1090,6 +1090,8 @@ export component AppWindow inherits Window {
                 }
                 menu-keys := WindowMenu {
                     tint: root.tint;
+                    // A phone: finger-sized rows, as in Day and Todo.
+                    touch: root.mobile;
                     fade: root.fade;
                     open: root.menu-open;
                     items: root.menu-items;
@@ -1243,7 +1245,9 @@ export component AppWindow inherits Window {
 
                 // QCalc's yes/no dialog, centered; No has the focus.
                 // a11y: scrim; Escape closes it too.
-                if confirm-id != "": TouchArea {
+                // The same dimmed ground as the other apps' dialogs.
+                Scrim {
+                    shown: root.confirm-id != "";
                     clicked => { root.confirm-chose(root.confirm-id, false); root.confirm-id = ""; fs.focus(); }
                 }
                 confirm := ConfirmDialog {

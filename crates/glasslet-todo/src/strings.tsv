@@ -136,7 +136,7 @@ Tags (space between)	태그 (띄어 쓰기로 나눔)
 That occurrence is already finished	이미 끝낸 회차입니다
 That task was not found	그 할일을 찾지 못했습니다
 The copy is kept in trash/conflicts	사본은 trash/conflicts에 남겨 뒀습니다
-The trash is empty	휴지통이 비었습니다
+The trash is empty.	휴지통이 비었습니다.
 This list is from a newer Glasslet; read only	새 판 Glasslet의 목록이라 읽기만 합니다
 Time	시각
 Tint…	틴트…
@@ -172,7 +172,7 @@ Light or dark	밝기
 Auto	자동
 Light	라이트
 Dark	다크
-Animation	애니메이션
+Animations	애니메이션
 Default list	기본 목록
 New tasks go	새 할일 자리
 Clear finished rows at once	완료한 줄 바로 치우기
@@ -333,3 +333,4 @@ Lists and filters	목록과 필터
 One list stays shown	목록 하나는 보여야 합니다
 Search the lists shown	보이는 목록에서 찾기
 Lists and filters panel (a narrow window)	목록·필터 판 (좁은 창)
+Follow the desktop	데스크톱 따라가기

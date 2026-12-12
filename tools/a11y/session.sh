@@ -25,7 +25,7 @@ gdbus call --session -d org.a11y.Bus -o /org/a11y/bus -m org.freedesktop.DBus.Pr
 export QT_LINUX_ACCESSIBILITY_ALWAYS_ON=1 QT_ACCESSIBILITY=1
 WLR_BACKENDS=headless WLR_LIBINPUT_NO_DEVICES=1 sway -c "$root/docs/sway-headless.conf" >/dev/null 2>&1 &
 sw=$!
-for _ in 1 2 3 4 5 6 7 8 9 10; do [ -S "$XDG_RUNTIME_DIR/wayland-1" ] && break; sleep 0.3; done
+for _ in $(seq 1 50); do [ -S "$XDG_RUNTIME_DIR/wayland-1" ] && break; sleep 0.3; done
 export WAYLAND_DISPLAY=wayland-1
 # swaymsg works inside, e.g. `swaymsg output HEADLESS-1 resolution 1280x800`.
 SWAYSOCK=$(ls "$XDG_RUNTIME_DIR"/sway-ipc.*.sock 2>/dev/null | head -n 1)

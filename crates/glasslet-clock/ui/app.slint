@@ -2,7 +2,7 @@
 // (docs/CLOCK-DESIGN.md). One main window with four tabs, a ringing window,
 // and a tray icon.
 
-import { Look, Icons, Tint, Tints, UiTxt, Motion, ScrollHint, GlassPanel, MoveHandle, WindowButton, PopupMenu, MenuEntry, WindowMenu, WindowMenuItem, ToastStack, Toast, ConfirmDialog, KeyTooltip, KeyFocus, Ease, Scrim, Appear , ResizeEdges} from "@glasslet-ui/shell.slint";
+import { Look, Icons, Tint, Tints, UiTxt, Motion, ScrollHint, GlassPanel, MoveHandle, WindowButton, PopupMenu, MenuEntry, WindowMenu, WindowMenuItem, ToastStack, Toast, ConfirmDialog, KeyTooltip, KeyFocus, Ease, Scrim, Appear , ResizeEdges, PhoneButton, PhoneTitle} from "@glasslet-ui/shell.slint";
 import { Icon, IconButton, SettingsPage, SettingRow } from "@glasslet-ui/pages.slint";
 import { SearchField, ColourBar } from "@glasslet-ui/glass.slint";
 import { ClockFace, DialMark, Ring, Chip, Switch, TimeKeypad } from "@glasslet-ui/time.slint";
@@ -471,6 +471,8 @@ export component ClockWindow inherits Window {
             capture-key-pressed(e) => {
                 // Android's Back: what Escape closes; with nothing open the app goes.
                 if (root.mobile && e.text == Key.Back) {
+                    // The confirm dialog first: it sits over everything.
+                    if (root.confirm-id != "") { root.confirm-chose(false); keys.focus(); return accept; }
                     if (root.menu-open) { root.menu-open = false; keys.focus(); return accept; }
                     if (root.popup-open) { root.popup-open = false; keys.focus(); return accept; }
                     if (root.glass-open) { root.glass-open = false; keys.focus(); return accept; }
@@ -525,8 +527,50 @@ export component ClockWindow inherits Window {
                 padding-bottom: 10px;
                 spacing: 6px;
 
+                // A phone's bar: ≡ (or ← on a page) · title · + · colour.
+                if root.mobile: HorizontalLayout {
+                    height: 48px;
+                    PhoneButton {
+                        icon: root.page != "" ? Icons.back : Icons.menu;
+                        spoken: root.page != "" ? @tr("Back") : UiTxt.menu;
+                        lit: root.menu-open;
+                        clicked => {
+                            if (root.page != "") {
+                                root.page = "";
+                            } else {
+                                root.popup-open = false;
+                                root.glass-open = false;
+                                root.menu-open = !root.menu-open;
+                                root.menu-hi = -1;
+                            }
+                            keys.focus();
+                        }
+                    }
+                    PhoneTitle {
+                        accessible-role: none;
+                        text: root.page == "settings" ? @tr("Settings") : root.page == "trash" ? @tr("Trash") : root.page == "help" ? @tr("Help") : @tr("Clock");
+                    }
+                    if root.page == "": PhoneButton {
+                        icon: Icons.add;
+                        spoken: root.tab == 0 ? @tr("Add a world clock") : root.tab == 1 ? @tr("New alarm") : root.tab == 2 ? @tr("New timer") : @tr("New stopwatch");
+                        clicked => { root.dismiss-popups(); root.header("add"); }
+                    }
+                    PhoneButton {
+                        icon: Icons.palette;
+                        spoken: @tr("Color");
+                        lit: root.glass-open;
+                        tone: Look.lift(root.tint.accent, 0.3);
+                        clicked => {
+                            let open = !root.glass-open;
+                            root.menu-open = false;
+                            root.popup-open = false;
+                            root.glass-open = open;
+                            keys.focus();
+                        }
+                    }
+                }
                 // ≡ · title · + · colour · pin · – · ×
-                HorizontalLayout {
+                if !root.mobile: HorizontalLayout {
                     height: 30px;
                     spacing: 6px;
                     padding-left: 2px;
@@ -1388,7 +1432,7 @@ export component ClockWindow inherits Window {
                 fade: root.fade;
                 toasts: root.toasts;
                 area-width: root.width;
-                area-height: root.height;
+                area-height: parent.height;
                 at-bottom: true;
                 action(id, a) => { root.toast-action(id, a); }
             }
@@ -1415,6 +1459,8 @@ export component ClockWindow inherits Window {
             if root.menu-open: TouchArea { y: 40px; height: parent.height - 40px; clicked => { root.menu-open = false; keys.focus(); } }
             wmenu := WindowMenu {
                 tint: root.tint;
+                // A phone: finger-sized rows, as in Day and Todo.
+                touch: root.mobile;
                 fade: root.fade;
                 open: root.menu-open;
                 current: "";

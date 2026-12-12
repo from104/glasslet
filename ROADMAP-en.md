@@ -82,7 +82,7 @@ Each item is checked against QCalc's behaviour and tests, which are the oracle.
 ## After 0.4.0 (기현님, 2026-12-11)
 - [ ] One consistent UI and UX across the apps, Android first
 - [ ] Short tips in the apps other than Calc (Memo, Clock, Day, Todo)
-- [ ] Check and complete the accessibility features (with "Accessibility" below)
+- [x] Check and complete the accessibility features (0.4.1, `docs/PLAN-0.4.1-en.md` §1.5). Listening is under "Accessibility" below
 - [ ] Publish in package stores: Flathub, winget, Play Store and others
 - [ ] Ways to keep store reviewers and users from taking the Suite for AI slop
 
@@ -127,6 +127,9 @@ Each item is checked against QCalc's behaviour and tests, which are the oracle.
 ## Accessibility (before 1.0)
 - [x] Have the screen reader announce each result: Slint 1.19 has `accessible-live-region`, used for the result and toasts. Not yet heard with Orca: here AT-SPI reports `IsEnabled` false (no screen reader running), so AccessKit stays off the bus; check with Orca on.
 - [ ] Verify every key and the display with Orca and NVDA.
+- [x] Names and roles, Menu-key menus, a reader focus that follows the list cursor, the desktop's high contrast, the phone's font size on Android (0.4.1)
+- [ ] At the default glass opacities (0.78–0.88) over a white desktop some secondary and accent text is below 4.5:1; high contrast fixes it. Decide whether to raise the defaults
+- [ ] Listening with TalkBack on a real phone; a full 200% clipping pass on Android
 - [x] Respect reduced-motion: the desktop's setting (portal, else GNOME) stops moves and slides and keeps fades (0.3.0). A live change on a real GNOME desktop is not checked yet.
 
 ## Distribution

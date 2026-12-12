@@ -80,8 +80,8 @@ Glasslet은 QCalc(Quasar/Tauri, `github.com/from104/qcalc`)를 이어받는다.
 - [ ] 잠금을 md 파일·Drive 동기화와 어떻게 함께 둘지 결정(암호화 파일 또는 앱 안에서만 잠금), 잠긴 메모의 공유 처리(먼저 잠금 해제)
 
 ## 0.4.0 이후 과제 (기현님, 2026-12-11)
-- [ ] 앱 사이 UI·UX 일관성 통일. 특히 Android
-- [ ] Calc 외 앱(Memo, Clock, Day, Todo)에 짧은 팁
+- [x] 앱 사이 UI·UX 일관성 통일. 특히 Android(0.4.1, `docs/PLAN-0.4.1.md` §2.1, `docs/UX-GUIDELINES.md` §11)
+- [x] Calc 외 앱(Memo, Clock, Day, Todo)에 짧은 팁(0.4.1, 공용 `TipsDialog`, `docs/PLAN-0.4.1.md` §3.1)
 - [x] 접근성 기능 검증과 보완(0.4.1, `docs/PLAN-0.4.1.md` §1.5). 실청취는 아래 "접근성" 절
 - [ ] 패키지 저장소 등록: Flathub, winget, Play 스토어 등
 - [ ] 저장소 심사·사용자에게 AI 저품질 생성물(AI slop)로 오인되지 않을 방안 검토

@@ -80,8 +80,8 @@ Each item is checked against QCalc's behaviour and tests, which are the oracle.
 - [ ] Decide how a lock lives with the md files and Drive sync (encrypted file, or a lock only in the app), and what sharing does with a locked memo (unlock first)
 
 ## After 0.4.0 (기현님, 2026-12-11)
-- [ ] One consistent UI and UX across the apps, Android first
-- [ ] Short tips in the apps other than Calc (Memo, Clock, Day, Todo)
+- [x] One consistent UI and UX across the apps, Android first (0.4.1, `docs/PLAN-0.4.1-en.md` §2.1, `docs/UX-GUIDELINES.md` §11)
+- [x] Short tips in the apps other than Calc (Memo, Clock, Day, Todo) (0.4.1, shared `TipsDialog`, `docs/PLAN-0.4.1-en.md` §3.1)
 - [x] Check and complete the accessibility features (0.4.1, `docs/PLAN-0.4.1-en.md` §1.5). Listening is under "Accessibility" below
 - [ ] Publish in package stores: Flathub, winget, Play Store and others
 - [ ] Ways to keep store reviewers and users from taking the Suite for AI slop

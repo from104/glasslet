@@ -87,6 +87,13 @@ The README says people with disabilities can use the apps. This turns that claim
 3. Default: shown once on first start, then by F5 and the ≡ menu; setting named like Calc's `showTips`.
 4. Android gets the same dialog (from the ≡ menu).
 
+### 3.1 Results (end of stage 3)
+
+- Shared parts: `TipsDialog` in `glasslet-ui/ui/tips.slint` (Calc's dialog moved there) and `glasslet_shell::tips` (reading the tip files, picking the language, the open-once-at-first-start state).
+- Tips: eight each in Memo, Clock, Day and Todo, in `crates/<app>/docs/tips-ko.md` and `tips-en.md`, picked from the real keys in each app's help.
+- Ways in: once on the first start (when the `showTips` setting is missing), "Short tips" in the ≡ menu, F5 (Memo, Clock). F5 is already sync in Day and Todo, so there it is the menu only. Clock started at login does not open them. Memo opens them in the list window.
+- Checked: headless, in the four apps they open on the first start, ← → page, Esc closes, a second start does not open them. In the screen reader tree the dialog has its name and the focus, and the buttons and the checkbox have names. The keys did not reach the dialog at start; fixed (the app's `focus-keys` looks at the dialog first).
+
 ## 4. Verification and merge
 
 - Zero warnings (DEVELOP-en.md "Warnings"), full `cargo test`.

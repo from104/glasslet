@@ -87,6 +87,13 @@ README는 장애인이 쓸 수 있다고 말한다. 그 말을 검증 가능한 
 3. 기본값: 처음 실행 때만 한 번 열고, 이후는 F5와 ≡ 메뉴. Calc의 `showTips`와 같은 설정 이름 규칙.
 4. Android도 같은 대화상자(≡ 메뉴에서).
 
+### 3.1 결과 (3단계 종료)
+
+- 공용 부품: `glasslet-ui/ui/tips.slint`의 `TipsDialog`(Calc 팁 창을 옮김), `glasslet_shell::tips`(팁 파일 읽기, 언어 고르기, 처음 실행 때 한 번 여는 상태).
+- 팁: Memo, Clock, Day, Todo에 8개씩, `crates/<앱>/docs/tips-ko.md`·`tips-en.md`. 각 앱 도움말의 실제 단축키에서 골랐다.
+- 여는 길: 처음 실행 때 한 번(설정 `showTips`가 없을 때), ≡ 메뉴 "짧은 팁", F5(Memo·Clock). Day·Todo는 F5가 이미 동기화라 메뉴만. Clock은 로그인 때 시작하면 열지 않는다. Memo는 목록 창에 연다.
+- 확인: 헤드리스에서 네 앱 처음 실행 때 열림, ← →로 넘김, Esc로 닫힘, 두 번째 실행 때 열리지 않음. 낭독기 트리에서 팁 창 이름과 초점, 버튼·체크박스 이름. 시작 때 키가 팁 창으로 가지 않던 것을 고쳤다(앱의 `focus-keys`가 팁 창을 먼저 본다).
+
 ## 4. 검증과 병합
 
 - 경고 0(DEVELOP.md "경고"), `cargo test` 전체.

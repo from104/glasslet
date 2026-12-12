@@ -130,18 +130,47 @@ def soft(a, light, contrast=False, opacity=1.0):
     return max(0.48 + a * 0.52, 0.62 + t * 0.35) if light else max(0.42 + a * 0.58, 0.57 + t * 1.3)
 
 
-def brighter(c, f):
-    h, s_, v = colorsys.rgb_to_hsv(*c)
-    return colorsys.hsv_to_rgb(h, s_, min(1.0, v * (1 + f)))
-
-
 def darker(c, f):
     h, s_, v = colorsys.rgb_to_hsv(*c)
     return colorsys.hsv_to_rgb(h, s_, v / (1 + f))
 
 
-def mix_white(c, w):
-    return tuple(w + (1 - w) * x for x in c)
+def _lin(x):
+    return x / 12.92 if x <= 0.04045 else ((x + 0.055) / 1.055) ** 2.4
+
+
+def _gam(x):
+    return 12.92 * x if x <= 0.0031308 else 1.055 * x ** (1 / 2.4) - 0.055
+
+
+def at_least(c, floor):
+    """Look.at-least (base.slint): c's OKLCH lightness raised to `floor`,
+    chroma and hue kept, channels clamped as Slint does."""
+    r, g, b = (_lin(x) for x in c)
+    l_ = (0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b) ** (1 / 3)
+    m_ = (0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b) ** (1 / 3)
+    s_ = (0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b) ** (1 / 3)
+    L = 0.2104542553 * l_ + 0.7936177850 * m_ - 0.0040720468 * s_
+    A = 1.9779984951 * l_ - 2.4285922050 * m_ + 0.4505937099 * s_
+    B = 0.0259040371 * l_ + 0.7827717662 * m_ - 0.8086757660 * s_
+    L = max(L, floor)
+    l3 = (L + 0.3963377774 * A + 0.2158037573 * B) ** 3
+    m3 = (L - 0.1055613458 * A - 0.0638541728 * B) ** 3
+    s3 = (L - 0.0894841775 * A - 1.2914855480 * B) ** 3
+    rgb = (4.0767416621 * l3 - 3.3077115913 * m3 + 0.2309699292 * s3,
+           -1.2684380046 * l3 + 2.6097574011 * m3 - 0.3413193965 * s3,
+           -0.0041960863 * l3 - 0.7034186147 * m3 + 1.7076147010 * s3)
+    return tuple(min(1.0, max(0.0, _gam(max(0.0, x)))) for x in rgb)
+
+
+def ink_floor(opacity, contrast=False):
+    """Look.ink-floor."""
+    return 0.92 if contrast else 0.72 + thin(opacity) * 1.3
+
+
+def well_floor(opacity, contrast=False):
+    """Look.well-floor."""
+    return 0.8 if contrast else 0.65 + thin(opacity) * 0.7
 
 
 def accents():
@@ -149,17 +178,21 @@ def accents():
     return {m.group(1): hex2rgb(m.group(2)) for m in re.finditer(r'name: "(\w+)".*?accent: (#\w+)', src)}
 
 
-def accent_worst(opacity, light, n, contrast=False):
-    """Lowest contrast of Look.lift(accent, n) (n = 0: Look.ink) per tint."""
+def accent_worst(opacity, light, n, contrast=False, well=False):
+    """Lowest contrast of Look.lift(accent, n) (n = 0: Look.ink) per tint;
+    with `well`, of Look.well-ink on the thinnest dark well (Look.well 0.24)."""
     low = {}
     acc = accents()
     for name, bg in grounds(opacity, light):
         c = acc[name]
-        t = thin(max(opacity, 0.8))
         if light:
-            ink = darker(c, 1.6 if contrast else max(0.9, 0.79 + t * 3.6))
+            ink = darker(c, 1.6 if contrast else max(0.9, 0.79 + thin(opacity) * 3.6))
+        elif well:
+            ink = at_least(c, well_floor(opacity, contrast))
+            bg = over((0.0, 0.0, 0.0), 0.24, bg)
         else:
-            ink = mix_white(brighter(c, n), 0.6 if contrast else max(0.3, 0.2 + t * 2.5))
+            f = ink_floor(opacity, contrast)
+            ink = at_least(c, f + (1 - f) * n * 0.5)
         low[name] = min(low.get(name, 99.0), ratio(ink, bg))
     return low
 
@@ -179,12 +212,17 @@ def main():
             print(f"  Look.soft({a}) alpha {soft(a, light, opacity=opacity):.2f}  worst {w:4.2f}:1{'' if w >= 4.5 else '  < 4.5:1'}")
             if w < 4.5:
                 bad += 1
-        for n in (0.0, 0.3, 0.6):
-            low = accent_worst(max(opacity, 0.8), light, n)
+        checks = [(n, False, False, 4.5) for n in (0.0, 0.3, 0.6)] + [(0.0, True, False, 4.5)]
+        if not light:
+            checks += [(0.0, False, True, 7.0), (0.0, True, True, 7.0)]
+        for n, well, hc, target in checks:
+            # High contrast keeps the glass solid.
+            low = accent_worst(1.0 if hc else max(opacity, 0.8), light, n, hc, well)
             name = min(low, key=low.get)
-            print(f"  accent {'ink' if n == 0 else f'lift {n}'}: worst {low[name]:4.2f}:1 ({name})"
-                  f"{'' if low[name] >= 4.5 else '  < 4.5:1'}")
-            if low[name] < 4.5:
+            what = ("well ink" if well else "ink" if n == 0 else f"lift {n}") + (", high contrast" if hc else "")
+            print(f"  accent {what}: worst {low[name]:4.2f}:1 ({name})"
+                  f"{'' if low[name] >= target else f'  < {target}:1'}")
+            if low[name] < target:
                 bad += 1
         for f, n, a, waived in literals():
             if a < floor and not waived:

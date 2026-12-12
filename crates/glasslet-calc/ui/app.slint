@@ -54,12 +54,13 @@ component Tab inherits Rectangle {
 // A light glass box for results, like QCalc's result fields.
 component ResultBox inherits Rectangle {
     border-radius: 14px;
-    // A sheen of white on dark glass, a whiter pane on light glass; both
-    // deepen at low opacity (Look.plate-alpha) so the digits stay readable.
+    // A dark well on dark glass, so the accent digits (Look.well-ink) keep
+    // their tint at any opacity; a whiter pane on light glass, deeper at low
+    // opacity (Look.plate-alpha) so the digits stay readable.
     property <float> deep: Look.plate-alpha / 0.6;
     background: Look.light
         ? @linear-gradient(160deg, #ffffff.with-alpha(0.55 + deep * 0.3) 0%, #ffffff.with-alpha(0.3 + deep * 0.45) 100%)
-        : @linear-gradient(160deg, #ffffff26.mix(#00000080, 1 - deep) 0%, #ffffff0f.mix(#00000080, 1 - deep) 100%);
+        : @linear-gradient(160deg, Look.well(0.34) 0%, Look.well(0.26) 100%);
     border-width: 1px;
     border-color: Look.fg.with-alpha(0.2);
 }
@@ -208,7 +209,7 @@ component CalcFace inherits VerticalLayout {
                             width: parent.width;
                             height: parent.height;
                             text: line;
-                            color: Look.lift(accent, 0.4).with-alpha(0.8);
+                            color: Look.well-ink(accent);
                             font-size: 15px / lcd;
                             horizontal-alignment: right;
                             overflow: elide;
@@ -222,7 +223,7 @@ component CalcFace inherits VerticalLayout {
                         accessible-label: face.memory-shown ? Txt.memory + memory : Txt.result + display-prefix + display + " " + display-suffix;
                         // The digits' ink centered in the row (see sub-row.lift).
                         property <length> lift: root.lcd-lift * dnum.font-size - (root.mobile ? 3px : 0px);
-                        if display-prefix != "": Rectangle { width: dp-t.preferred-width; dp-t := Text { accessible-role: none; text: display-prefix; font-size: 30px / lcd; color: Look.lift(accent, 0.4); vertical-alignment: center; height: parent.height; y: root.lcd-base * dnum.font-size - 0.388 * 30px - main-row.lift; } }
+                        if display-prefix != "": Rectangle { width: dp-t.preferred-width; dp-t := Text { accessible-role: none; text: display-prefix; font-size: 30px / lcd; color: Look.well-ink(accent); vertical-alignment: center; height: parent.height; y: root.lcd-base * dnum.font-size - 0.388 * 30px - main-row.lift; } }
                         // A unit, symbol or base mark sits on the digits' baseline: centered,
                         // the LCD baseline is lcd-base below the middle and Noto Sans's
                         // 0.388em (font metrics), so the affix moves down by the difference.
@@ -236,12 +237,12 @@ component CalcFace inherits VerticalLayout {
                                 font-family: "Glasslet LCD";
                                 // QCalc uses 36px; shrink long numbers instead of clipping.
                                 font-size: clamp((root.width - 124px - display-suffix.character-count * 12px) / (max(self.text.character-count, 1) * 0.55), 20px, 36px);
-                                color: Look.lift(accent, 0.4);
+                                color: Look.well-ink(accent);
                                 horizontal-alignment: right;
                                 vertical-alignment: center;
                             }
                         }
-                        if display-suffix != "": Rectangle { width: ds-t.preferred-width; ds-t := Text { accessible-role: none; text: display-suffix; font-size: 20px / lcd; color: Look.lift(accent, 0.4); vertical-alignment: center; height: parent.height; y: root.lcd-base * dnum.font-size - 0.388 * 20px - main-row.lift; } }
+                        if display-suffix != "": Rectangle { width: ds-t.preferred-width; ds-t := Text { accessible-role: none; text: display-suffix; font-size: 20px / lcd; color: Look.well-ink(accent); vertical-alignment: center; height: parent.height; y: root.lcd-base * dnum.font-size - 0.388 * 20px - main-row.lift; } }
                     }
                 }
             }
@@ -282,7 +283,7 @@ component CalcFace inherits VerticalLayout {
                 formula-input := TextInput {
                     x: 14px;
                     width: parent.width - 28px;
-                    color: Look.ink(accent);
+                    color: Look.well-ink(accent);
                     font-size: 18px;
                     horizontal-alignment: right;
                     vertical-alignment: center;
@@ -368,7 +369,7 @@ component CalcFace inherits VerticalLayout {
                 // (see CalcFace), so the row shifts by that much: the same space
                 // above and below.
                 property <length> lift: root.lcd-lift * snum.font-size;
-                if sub-prefix != "": Rectangle { width: sp-t.preferred-width; sp-t := Text { accessible-role: none; text: sub-prefix; font-size: 22px / lcd; color: face.memory-shown ? Look.lift(accent, 0.4) : Look.fg.with-alpha(0.8); vertical-alignment: center; height: parent.height; y: root.lcd-base * snum.font-size - 0.388 * 22px - sub-row.lift; } }
+                if sub-prefix != "": Rectangle { width: sp-t.preferred-width; sp-t := Text { accessible-role: none; text: sub-prefix; font-size: 22px / lcd; color: Look.well-ink(accent); vertical-alignment: center; height: parent.height; y: root.lcd-base * snum.font-size - 0.388 * 22px - sub-row.lift; } }
                 Rectangle {
                     width: snum.preferred-width;
                     snum := Text {
@@ -378,12 +379,12 @@ component CalcFace inherits VerticalLayout {
                         text: face.memory-shown && face.sub-memory != "" ? face.sub-memory : sub-display;
                         font-family: "Glasslet LCD";
                         font-size: clamp((sub-row.width - 40px - sub-suffix.character-count * 10px) / (max(sub-display.character-count, 1) * 0.55), 16px, 36px);
-                        color: face.memory-shown ? Look.lift(accent, 0.4) : Look.fg.with-alpha(0.961);
+                        color: Look.well-ink(accent);
                         animate color { duration: Motion.hover; }
                         vertical-alignment: center;
                     }
                 }
-                if sub-suffix != "": Rectangle { width: ss-t.preferred-width; ss-t := Text { accessible-role: none; text: sub-suffix; font-size: 16px / lcd; color: face.memory-shown ? Look.lift(accent, 0.4) : Look.fg.with-alpha(0.8); vertical-alignment: center; height: parent.height; y: root.lcd-base * snum.font-size - 0.388 * 16px - sub-row.lift; } }
+                if sub-suffix != "": Rectangle { width: ss-t.preferred-width; ss-t := Text { accessible-role: none; text: sub-suffix; font-size: 16px / lcd; color: Look.well-ink(accent); vertical-alignment: center; height: parent.height; y: root.lcd-base * snum.font-size - 0.388 * 16px - sub-row.lift; } }
             }
         }
 

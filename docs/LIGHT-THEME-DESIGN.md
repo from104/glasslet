@@ -94,7 +94,7 @@
 ## 10. 구현 메모 (2026-12-01)
 - **토큰:** `glasslet-ui/ui/base.slint`의 `Look` 전역. `fg`(흰 리터럴 자리, 알파는 `.with-alpha`), `on-solid`(색이 꽉 찬 알림 위 흰 글자), `danger-ink`, `mark`, `edge`, `plate`, 함수 `pale`(틴트 글래스색), `well`(움푹한 칸), `lift`/`ink`(강조색 글자), `sink`. **새 색은 `#ffffff`가 아니라 이 토큰으로 쓴다.**
 - **라이트 틴트:** 3절의 `Tints.light` 배열 대신 `Look.pale(c) = #ffffff.mix(c, 0.88)`로 틴트마다 계산한다. 저장 형식이 안 바뀌고, 앞으로 틴트를 더해도 짝을 따로 만들 필요가 없다. 빛 번짐은 라이트에서 절반.
-- **강조색 글자:** 라이트에서 `darker(0.9)`(HSV 명도 ÷ 1.9). 다크는 예전 그대로 `brighter(n)`.
+- **강조색 글자:** 라이트에서 `darker(0.9)`(HSV 명도 ÷ 1.9). 다크는 `Look.at-least`: 강조색의 색상·채도를 두고 OKLCH 명도만 `ink-floor`(결과 칸 같은 어두운 우물 위는 `well-floor`)까지 올린다. `brighter(n)`은 HSV 명도가 1을 넘어 밝은 강조색이 흰색이나 다른 색상으로 잘리고, 흰색 섞기는 모든 틴트를 하얗게 만들어 쓰지 않는다(2026-12-12).
 - **시스템 따라가기:** `std-widgets`의 `Palette`는 쓰지 않는다. 가져오는 것만으로 0.5 MB 가까이 늘어서, 포털을 `glasslet-shell/src/look.rs`가 직접 읽는다(zbus는 accesskit 때문에 이미 바이너리에 있음). 첫 화면 전에 최대 150 ms 기다려 처음부터 맞는 색으로 뜬다. 테스트용 `GLASSLET_SYSTEM_LOOK=light|dark`.
 - **앱마다 따로 (2026-12-01, 기현님):** 각 앱 설정 폴더의 `look` 파일(`calc/look`, `memo/look`; `auto`/`light`/`dark`). `look::follow("calc", …)`처럼 앱 이름을 넘긴다. Alt+D와 설정의 "밝기" 줄은 그 앱만 바꾼다. 같은 앱의 다른 창(Calc 두 개 등)은 파일 시각을 보고 1초 안에 따라온다.
 - **옮겨 오기:** 자기 `look`이 없는 앱은 처음 뜰 때 예전 공통 파일(설정 폴더 루트의 `look`)의 값을 한 번 복사해 시작한다. 공통 파일은 지우지 않는다(새 앱 Clock도 같은 값에서 시작하도록). 테스트: `look::tests::own_file_starts_from_the_shared_one`.

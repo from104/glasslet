@@ -22,6 +22,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - `tools/a11y/`: AT-SPI dump and check (`audit.sh`), Tab path (`tab-walk.sh`), static Slint check (`slint-lint.py`), contrast maths (`contrast.py`), contrast measured on a screenshot (`pixel-contrast.py`). `tools/warnings.sh`: the warning sweep in one run.
 
 ### Fixed
+- Calc result digits looked white on every tint in the dark look. Accent inks (`Look.ink`, `Look.lift`) now keep the accent's hue and raise only its OKLCH lightness as far as contrast needs, instead of `brighter` (whose value overflows) and a mix with white. The result fields are a dark well instead of a white sheen, and the converted result follows the accent too.
 - Tooltips drawn away from their button. `KeyTooltip` used window coordinates as its parent's, so inside a parent not at the window's origin (a memo frame on a board) it was off, and every frame on a board drew one more tooltip. It now converts them, and a board shows only its own tooltip. A long tooltip wraps at 360 px.
 - A button's tooltip showed once and never again on that button (shared window and icon buttons, Calc history memo and long number). Setting the timer's `running` dropped its binding.
 - Secondary text (dates, counts, inactive tabs) fell under 4.5:1 on solid glass. `Look.soft` keeps the design's order of faintness with a floor. Accent text on dark glass (forest, ocean) is mixed with white to reach 4.5:1.

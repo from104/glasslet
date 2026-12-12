@@ -43,17 +43,37 @@ export global Look {
     // (tools/a11y/contrast.py checks 0.8 to 1).
     out property <float> thin: 1 - clamp(glass-alpha, 0.8, 1);
     out property <color> plate: paper(glass-top, glass-note).with-alpha(plate-alpha);
-    // Accent as ink: lighter on dark glass, darker on light glass.
-    public pure function lift(c: color, n: float) -> color {
-        return light ? ink(c) : #ffffff.mix(c.brighter(n), system-contrast ? 0.6 : max(0.3, 0.2 + thin * 2.5));
+    // `c` in its own hue, at least as light as `l` (OKLCH lightness, 0 to 1).
+    // Inks on dark glass are made with this, not with `brighter` or a mix
+    // with white: `brighter` lets the HSV value pass 1, so a light accent
+    // clips to a pastel of another hue or to white, and a white mix sized for
+    // the darkest accent turns every other tint white too.
+    public pure function at-least(c: color, l: float) -> color {
+        let k = c.to-oklch();
+        return oklch(max(k.lightness, l), k.chroma, k.hue, k.alpha);
     }
-    // Accent as ink, unchanged on dark glass (lift's n = 0). On light glass
-    // value / 1.9: contrast about 5 for the tints' accents (4 for yellow).
-    // On dark glass the accent is mixed a little with white: the tints'
-    // accents alone fall under 4.5:1 on their own glass (forest, ocean).
-    // Checked by tools/a11y/contrast.py.
+    // The lightness an accent ink needs on dark glass for 4.5:1 over a white
+    // or black desktop at this opacity (7:1 with high contrast); each tint
+    // lifts only as far as it falls short. Checked by tools/a11y/contrast.py.
+    out property <float> ink-floor: system-contrast ? 0.92 : 0.72 + thin * 1.3;
+    // The same on a dark well (Look.well with `a` 0.24 or more), where the
+    // ground is darker: accent digits keep their tint at any opacity.
+    out property <float> well-floor: system-contrast ? 0.8 : 0.65 + thin * 0.7;
+    // Accent as ink: lighter on dark glass (by `n`, 0 to 1, of the way from
+    // ink to white), darker on light glass.
+    public pure function lift(c: color, n: float) -> color {
+        return light ? ink(c) : at-least(c, ink-floor + (1 - ink-floor) * n * 0.5);
+    }
+    // Accent as ink. On light glass value / 1.9: contrast about 5 for the
+    // tints' accents (4 for yellow). On dark glass the accent, raised to
+    // ink-floor where it is darker.
     public pure function ink(c: color) -> color {
-        return light ? c.darker(system-contrast ? 1.6 : max(0.9, 0.79 + thin * 3.6)) : #ffffff.mix(c, system-contrast ? 0.6 : max(0.3, 0.2 + thin * 2.5));
+        return light ? c.darker(system-contrast ? 1.6 : max(0.9, 0.79 + thin * 3.6)) : at-least(c, ink-floor);
+    }
+    // Accent as ink on a dark well (Look.well, `a` 0.24 or more); on light
+    // glass as ink.
+    public pure function well-ink(c: color) -> color {
+        return light ? ink(c) : at-least(c, well-floor);
     }
     // Secondary text that says something (a date, a count, an inactive
     // tab): `a` is how faint the design wants it, from 0 to 1. The ink keeps

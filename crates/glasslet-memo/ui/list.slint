@@ -2,7 +2,7 @@
 // first, grouped by board, with instant search. Settings, the trash and
 // help are pages in this window, as Sticky Notes' are.
 
-import { Look, Scrim, ScrollHint, GlassPanel, MoveHandle, WindowButton, PopupMenu, MenuEntry, WindowMenu, WindowMenuItem, ToastStack, Toast, ConfirmDialog, KeyTooltip, Icons, Tip, Tint, Tints, UiTxt, Motion, Ease , ResizeEdges} from "@glasslet-ui/shell.slint";
+import { Look, Scrim, ScrollHint, GlassPanel, MoveHandle, WindowButton, PhoneButton, PopupMenu, MenuEntry, WindowMenu, WindowMenuItem, ToastStack, Toast, ConfirmDialog, KeyTooltip, Icons, Tip, Tint, Tints, UiTxt, Motion, Ease , ResizeEdges} from "@glasslet-ui/shell.slint";
 import { Icon, IconButton, SettingsPage, SettingRow, DocPage, DocRow } from "@glasslet-ui/pages.slint";
 import { SearchField, MemoIcons, ColourBar } from "parts.slint";
 import { TipsDialog } from "@glasslet-ui/tips.slint";
@@ -241,6 +241,29 @@ export component ListWindow inherits Window {
     init => { Motion.on = root.motion; }
     changed motion => { Motion.on = root.motion; }
     public function focus-search() { root.page = ""; search.focus-field(); }
+    // ≡ on the list; ← back to it on a page or out of a board.
+    function menu-press() {
+        if (root.page == "" && root.in-sub) {
+            root.leave-sub();
+            keys.focus();
+        } else if (root.page != "") {
+            root.page = "";
+            keys.focus();
+        } else {
+            root.popup-open = false;
+            root.glass-open = false;
+            root.menu-open = !root.menu-open;
+            root.menu-hi = 0;
+            if (root.menu-open && !root.mobile) { wmenu.focus(); } else { keys.focus(); }
+        }
+    }
+    function palette-press() {
+        let open = !root.glass-open;
+        root.menu-open = false;
+        root.popup-open = false;
+        root.glass-open = open;
+        keys.focus();
+    }
     public function focus-keys() { if (root.tips-open) { tips.focus-keys(); } else { keys.focus(); } }
     // A phone keeps the focus on `keys` (Back closes the dialog).
     changed confirm-id => { if (confirm-id != "" && !mobile) { confirm.focus-keys(); } else if (confirm-id == "" && !keys.has-focus) { keys.focus(); } }
@@ -323,29 +346,21 @@ export component ListWindow inherits Window {
                 // and title (UX-GUIDELINES §11), finger-sized targets.
                 HorizontalLayout {
                     height: root.mobile ? 48px : 30px;
-                    spacing: root.mobile ? 16px : 8px;
+                    spacing: root.mobile ? 0px : 8px;
                     padding-left: 2px;
                     // ≡ on the list; ← back to it on a page (settings, trash, help).
-                    menu-btn := WindowButton {
-                        touch: root.mobile;
+                    // A phone: the suite's round buttons (Clock's, Todo's).
+                    if root.mobile: PhoneButton {
+                        icon: root.page != "" || root.in-sub ? Icons.back : Icons.menu;
+                        spoken: root.page != "" || root.in-sub ? @tr("Back") : UiTxt.menu;
+                        lit: root.menu-open;
+                        clicked => { root.menu-press(); }
+                    }
+                    if !root.mobile: WindowButton {
                         spoken: root.page != "" || root.in-sub ? @tr("Back") : UiTxt.menu;
                         lit: root.menu-open;
                         accent: root.tint.accent;
-                        clicked => {
-                            if (root.page == "" && root.in-sub) {
-                                root.leave-sub();
-                                keys.focus();
-                            } else if (root.page != "") {
-                                root.page = "";
-                                keys.focus();
-                            } else {
-                                root.popup-open = false;
-                                root.glass-open = false;
-                                root.menu-open = !root.menu-open;
-                                root.menu-hi = 0;
-                                if (root.menu-open && !root.mobile) { wmenu.focus(); } else { keys.focus(); }
-                            }
-                        }
+                        clicked => { root.menu-press(); }
                         Icon {
                             x: 3px;
                             y: 3px;
@@ -422,8 +437,12 @@ export component ListWindow inherits Window {
                             if root.sync-state >= 3: Text { text: "!"; font-size: 9px; font-weight: 800; color: Look.light ? Look.on-solid : #1b1530; horizontal-alignment: center; vertical-alignment: center; }
                         }
                     }
-                    WindowButton {
-                        touch: root.mobile;
+                    if root.mobile: PhoneButton {
+                        icon: Icons.add;
+                        spoken: @tr("New memo");
+                        clicked => { root.glass-open = false; root.header("new", 0, 0); }
+                    }
+                    if !root.mobile: WindowButton {
                         spoken: @tr("New memo");
                         accent: root.tint.accent;
                         clicked => { root.glass-open = false; root.header("new", 0, 0); }
@@ -437,18 +456,18 @@ export component ListWindow inherits Window {
                         clicked => { root.glass-open = false; root.header("board", 0, 0); }
                         Icon { x: 4px; y: 4px; width: 16px; height: 16px; d: Icons.book; fill: Look.fg.with-alpha(0.902); }
                     }
-                    WindowButton {
-                        touch: root.mobile;
+                    if root.mobile: PhoneButton {
+                        icon: Icons.palette;
+                        spoken: @tr("Color and opacity");
+                        lit: root.glass-open;
+                        tone: Look.lift(root.tint.accent, 0.3);
+                        clicked => { root.palette-press(); }
+                    }
+                    if !root.mobile: WindowButton {
                         spoken: @tr("Color and opacity");
                         lit: root.glass-open;
                         accent: root.tint.accent;
-                        clicked => {
-                            let open = !root.glass-open;
-                            root.menu-open = false;
-                            root.popup-open = false;
-                            root.glass-open = open;
-                            keys.focus();
-                        }
+                        clicked => { root.palette-press(); }
                         Icon { x: 4px; y: 4px; width: 16px; height: 16px; d: Icons.palette; fill: Look.lift(root.tint.accent, 0.3); }
                     }
                     if !root.mobile: WindowButton { text: "–"; spoken: UiTxt.minimize; accent: root.tint.accent; clicked => { root.glass-open = false; root.header("minimize", 0, 0); } }

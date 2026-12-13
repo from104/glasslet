@@ -74,7 +74,7 @@ W=$PWD/target-audit/fp-$(git rev-parse --short HEAD); mkdir -p $W/tmp
 tools/e2e/linux/flatpak.sh $W
 ```
 
-- `flatpak.sh`는 사용자의 Flatpak 설치를 건드리지 않는다. 앱은 별도 설치 폴더(`FLATPAK_USER_DIR=$W/user`)에 넣고, `HOME`과 `GLASSLET_*`는 `$W/scratch`로 돌린다. 화면은 `tools/iso/iso.sh` 안의 헤드리스 sway다.
+- `flatpak.sh`는 사용자의 Flatpak 설치를 건드리지 않는다. 앱은 별도 설치 폴더(`FLATPAK_USER_DIR=$W/user`)에 넣고 `HOME`과 `GLASSLET_*`는 `$W/scratch`로 돌린다. 화면은 `tools/iso/iso.sh` 안의 헤드리스 sway다.
 - KDE 런타임은 시스템 설치에 있으면 그것을 쓴다. 없으면 사용자 저장소에서 `flatpak build-commit-from`으로 시험 저장소에 복사한다(원본은 읽기만 한다).
 - 확인 항목: 다섯 앱 실행, Calc `12*3`, Todo 첫 실행 N 저장. 결과 화면은 `$W/scratch/shots/`.
 
@@ -100,11 +100,13 @@ python3 tools/e2e/windows/e2e-win.py target-audit/msi-<hash>/GlassletSuite-0.4.0
 
 - VM 데스크톱에는 기현님의 개인 메모(스티커 메모)가 있다. 스크립트는 시작할 때 모든 창을 최소화하고(`Shell.Application.MinimizeAll`) 끝날 때 되돌린다. 유리 뒤로 메모가 비치지 않게 하기 위해서다. 화면은 앱 창 영역만 잘라 남기고 전체 화면 파일은 바로 지운다.
 - 키를 보내기 전에 앞 창이 그 앱인지 확인한다(`GetForegroundWindow`). 아니면 키를 보내지 않고 FAIL로 남긴다. 다른 창에 글자가 들어가는 일을 막는다.
+- 앱은 시험이 띄운 PID로만 끈다. 기현님이 같은 앱을 띄워 두었으면 그대로 둔다. 키를 보내기 전 2초 기다린다. 창 위치를 얻는 숨은 PowerShell이 앞 창을 잠깐 가져갈 수 있다.
 - 잠금 화면(LogonUI)이면 스크립트가 멈춘다. 잠금 해제는 기현님만 한다.
+- 같은 MSI의 원본 파일을 VM에서 지운 뒤 다시 설치하면 1603이 난다(원본 없음). 설치된 앱은 그대로라 시험은 이어진다.
 - 설치는 `msiexec /qn`, 위치는 `C:\Program Files\Glasslet`. 파일은 `guest-file-write`로 64 KiB씩 보낸다(인자 하나가 128 KiB를 넘으면 virsh 실행이 실패한다). 실행마다 새 파일 이름을 쓴다. 끊긴 실행이 옛 파일을 열어 둔 채일 수 있다.
 - GUI 앱은 사용자 세션에서 띄운다: `schtasks /create /ru from104 /it ...` 다음 `/run`, 실행마다 새 작업 이름. 앱마다 `C:\e2e\<앱>`을 지우고 빈 `GLASSLET_*` 폴더로 첫 실행을 만든다.
 - 사용자 세션의 PowerShell 스크립트는 `-ExecutionPolicy Bypass`가 있어야 돈다(정책이 Undefined면 Restricted). 창 위치는 `SetProcessDPIAware` 뒤 `GetWindowRect`로 물리 픽셀을 받아 `virsh screenshot`과 맞춘다.
-- 키는 `virsh send-key win11 --codeset linux KEY_…`, 마우스는 QMP `input-send-event`(절대 좌표 0..32767). Todo에서 N 직후 1초 기다린다. 새 줄이 포커스를 받기 전의 키는 사라진다.
+- 키는 `virsh send-key win11 --codeset linux KEY_…`, 마우스는 QMP `input-send-event`(절대 좌표 0..32767).
 
 ## 결과 정리
 

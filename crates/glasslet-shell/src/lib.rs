@@ -20,6 +20,8 @@ pub mod native;
 pub mod paths;
 pub mod pick;
 pub mod reminders;
+#[cfg(feature = "window")]
+pub mod screen_lock;
 pub mod secrets;
 pub mod shared;
 pub mod shown;

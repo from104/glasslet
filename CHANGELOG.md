@@ -9,6 +9,7 @@ Glasslet의 주요 변경 사항 기록.
 ## [Unreleased]
 
 ### 추가
+- Memo 잠금 2단계: 보드 전체 잠금(보드에 넣거나 새로 만든 메모도 잠김), 암호 바꾸기(복구 키 유지), 잠긴 메모 제목 숨기기, 화면을 잠그면 함께 잠김(GNOME·freedesktop·logind, Windows, Android 화면 꺼짐), Android 지문·PIN으로 열기(Keystore 키, 새 지문 등록 시 무효). `glasslet-cli memo lock --change-password`, `lock|unlock --board`.
 - Clock Android 홈 화면 위젯: 시각, 날짜, 다음 알람(이름 포함). 누르면 Clock이 열림. 유리 모양, 밝음·어두움, 크기 조절 가능.
 - Memo 잠금: 메모 메뉴 **잠그기**·**잠금 풀기**. 앱 공통 암호 하나(Argon2id), 본문은 XChaCha20-Poly1305 암호문으로 같은 `.md` 안에 저장, 제목 줄만 보임. 처음 잠글 때 암호 두 번 입력과 복구 키 한 번 표시. 잠긴 메모 창은 암호 칸이 덮음, 목록은 자물쇠와 제목만, 검색은 제목만. 설정 **잠긴 메모 다시 잠김**(1·5·15·60분, Memo를 끌 때). `glasslet-cli memo lock|unlock`(`--set`, `--password-stdin`), 잠긴 메모의 `show`·`edit`는 암호 없으면 종료 코드 4. 설계는 `docs/MEMO-LOCK-DESIGN.md`.
 - Clock 시계판 고르기: 바늘, 숫자(세그먼트 글꼴, 초는 테두리 호), 넘김 카드(바뀔 때 접혀 넘어감, 동작 줄이기면 바로 바뀜). 설정 **시계판**, 시계판 메뉴, 시계 탭의 F 키, `glasslet-cli clock face [analog|digital|flip|next]`. 설정 `face`는 PC 사이 동기화. Glasslet LCD 글꼴은 `glasslet-ui/ui/fonts/`로 옮겨 Calc와 함께 씀.
@@ -30,6 +31,7 @@ Glasslet의 주요 변경 사항 기록.
 - `tools/a11y/`: AT-SPI 덤프·점검(`audit.sh`), Tab 경로(`tab-walk.sh`), Slint 정적 점검(`slint-lint.py`), 대비 계산(`contrast.py`), 화면 대비 측정(`pixel-contrast.py`). `tools/warnings.sh`: 경고 점검 한 번에.
 
 ### 수정
+- 휴대폰에서 메모 잠금 복구 키 끝이 잘리던 문제 해결(좁은 화면에서 두 줄로 표시).
 - 다크 룩에서 Calc 결과 숫자가 틴트와 상관없이 흰색으로 보이던 문제 해결. 강조색 잉크(`Look.ink`, `Look.lift`)가 `brighter`의 명도 넘침과 흰색 섞기 대신 색상을 유지한 채 OKLCH 명도만 필요한 만큼 올림. 결과 칸은 흰 광택 대신 어두운 우물이 되고, 보조 결과 칸 숫자도 강조색을 따름.
 - 툴팁이 버튼 곁이 아닌 엉뚱한 곳에 그려지던 문제 해결. `KeyTooltip`이 창 좌표를 부모 좌표로 바꾸지 않아, 창 원점에 있지 않은 부모(보드 위 메모 틀) 안에서 어긋났고, 보드의 메모 틀마다 툴팁이 하나씩 더 그려짐. 이제 창 좌표를 변환하고, 보드에서는 보드의 툴팁 하나만 씀. 긴 툴팁은 360px에서 줄바꿈.
 - 버튼 툴팁이 한 번 뜬 뒤 그 버튼에서 다시 뜨지 않던 문제 해결(공용 창 버튼·아이콘 버튼, Calc 기록 메모·긴 숫자). 타이머의 `running`에 값을 넣어 바인딩이 지워지던 것이 원인.

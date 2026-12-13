@@ -225,6 +225,52 @@ public final class Helper {
         });
     }
 
+    private static volatile int screenOffs;
+    private static boolean watchingScreen;
+
+    /** Screen-offs since the first call (Memo's lock closes on them). */
+    public static int screenOffs(Activity a) {
+        if (!watchingScreen) {
+            watchingScreen = true;
+            a.getApplicationContext().registerReceiver(new android.content.BroadcastReceiver() {
+                @Override
+                public void onReceive(Context c, Intent i) {
+                    screenOffs++;
+                }
+            }, new android.content.IntentFilter(Intent.ACTION_SCREEN_OFF));
+        }
+        return screenOffs;
+    }
+
+    /**
+     * Memo's lock by the phone's own lock (LockBio): "available", "stored",
+     * "forget", "save" (arg: hex keys, a newline, the prompt's title), "open"
+     * (arg: the title), "take". Answers "1"/"0" or take()'s text.
+     */
+    public static String bio(Activity a, String cmd, String arg) {
+        switch (cmd) {
+            case "available":
+                return LockBio.available(a) ? "1" : "0";
+            case "stored":
+                return LockBio.stored(a) ? "1" : "0";
+            case "forget":
+                LockBio.forget(a);
+                return "";
+            case "save": {
+                int nl = arg.indexOf('\n');
+                LockBio.save(a, nl < 0 ? arg : arg.substring(0, nl), nl < 0 ? "" : arg.substring(nl + 1));
+                return "";
+            }
+            case "open":
+                LockBio.open(a, arg);
+                return "";
+            case "take":
+                return LockBio.take();
+            default:
+                return "";
+        }
+    }
+
     public static void scheduleAlarms(Activity a, long[] at, String[] titles) {
         try { Alarms.schedule(a.getApplicationContext(), at, titles); } catch (Throwable ignored) {}
     }

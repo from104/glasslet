@@ -309,3 +309,41 @@ pub fn font_scale() -> Option<f32> {
         env.get_field(&conf, "fontScale", "F")?.f()
     })
 }
+
+/// Screen-offs since the first call (Memo's lock closes on them).
+pub fn screen_offs() -> Option<i32> {
+    with_env(|env, act, class| {
+        let class = jni::objects::JClass::from(env.new_local_ref(class)?);
+        env.call_static_method(
+            class,
+            "screenOffs",
+            "(Landroid/app/Activity;)I",
+            &[JValue::Object(act)],
+        )?
+        .i()
+    })
+}
+
+/// Memo's lock by the phone's own lock (Helper.bio, LockBio.java):
+/// `cmd` "available", "stored", "forget", "save", "open", "take".
+pub fn bio(cmd: &str, arg: &str) -> String {
+    with_env(|env, act, class| {
+        let c = env.new_string(cmd)?;
+        let a = env.new_string(arg)?;
+        let class = jni::objects::JClass::from(env.new_local_ref(class)?);
+        let v = env
+            .call_static_method(
+                class,
+                "bio",
+                "(Landroid/app/Activity;Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;",
+                &[JValue::Object(act), JValue::Object(&c), JValue::Object(&a)],
+            )?
+            .l()?;
+        if v.is_null() {
+            return Ok(String::new());
+        }
+        let s: String = env.get_string(&JString::from(v))?.into();
+        Ok(s)
+    })
+    .unwrap_or_default()
+}

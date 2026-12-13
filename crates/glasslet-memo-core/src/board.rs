@@ -93,6 +93,8 @@ pub struct Board {
     pub zoom: f64,
     pub pan: (f64, f64),
     pub cards: BTreeMap<String, Card>,
+    /// Every memo of the board is locked, new ones too (MEMO-LOCK-DESIGN §9.3).
+    pub locked: bool,
     other: Map<String, Value>,
 }
 
@@ -103,6 +105,7 @@ impl Default for Board {
             zoom: 1.0,
             pan: (0.0, 0.0),
             cards: BTreeMap::new(),
+            locked: false,
             other: Map::new(),
         }
     }
@@ -136,7 +139,8 @@ impl Board {
                 }
             }
         }
-        for k in ["v", "bg", "zoom", "pan", "cards"] {
+        b.locked = o.get("locked").and_then(Value::as_bool).unwrap_or(false);
+        for k in ["v", "bg", "zoom", "pan", "cards", "locked"] {
             o.remove(k);
         }
         b.other = o;
@@ -158,6 +162,9 @@ impl Board {
             .map(|(k, c)| (k.clone(), c.to_json()))
             .collect();
         o.insert("cards".into(), Value::Object(cards));
+        if self.locked {
+            o.insert("locked".into(), json!(true));
+        }
         serde_json::to_string_pretty(&Value::Object(o)).unwrap_or_default() + "\n"
     }
 

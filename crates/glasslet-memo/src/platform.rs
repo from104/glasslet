@@ -41,3 +41,28 @@ pub fn share_file(name: &str, file: &str, text: &str) -> bool {
 pub fn share_file(_name: &str, _file: &str, _text: &str) -> bool {
     false
 }
+
+/// Screen locks (a phone: screen-offs) since the watch began
+/// (MEMO-LOCK-DESIGN §9.4).
+#[cfg(target_os = "android")]
+pub fn screen_locks() -> u32 {
+    glasslet_mobile_shell::java::screen_offs().map_or(0, |n| n.max(0) as u32)
+}
+
+#[cfg(not(target_os = "android"))]
+pub fn screen_locks() -> u32 {
+    glasslet_shell::screen_lock::start();
+    glasslet_shell::screen_lock::count()
+}
+
+/// The lock opened by the phone's own lock (LockBio.java, §9.5): "available",
+/// "stored", "forget", "save", "open", "take". Nothing off a phone.
+#[cfg(target_os = "android")]
+pub fn bio(cmd: &str, arg: &str) -> String {
+    glasslet_mobile_shell::java::bio(cmd, arg)
+}
+
+#[cfg(not(target_os = "android"))]
+pub fn bio(_cmd: &str, _arg: &str) -> String {
+    String::new()
+}

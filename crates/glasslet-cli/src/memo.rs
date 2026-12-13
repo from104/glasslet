@@ -39,6 +39,15 @@ fn paths(opts: &GlobalOpts) -> CliResult<Paths> {
     })
 }
 
+/// Memo's settings (defaults when there are none).
+pub fn prefs(opts: &GlobalOpts) -> glasslet_memo_core::Prefs {
+    paths(opts)
+        .ok()
+        .and_then(|p| std::fs::read_to_string(p.config.join("settings.json")).ok())
+        .map(|t| glasslet_memo_core::Prefs::parse(&t))
+        .unwrap_or_default()
+}
+
 fn data_root(p: &Paths) -> PathBuf {
     let prefs = std::fs::read_to_string(p.config.join("settings.json"))
         .map(|t| glasslet_memo_core::Prefs::parse(&t))

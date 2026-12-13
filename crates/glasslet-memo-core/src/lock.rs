@@ -234,6 +234,8 @@ struct OpenKey {
 pub struct Vault {
     password: Option<Zeroizing<String>>,
     keys: Vec<OpenKey>,
+    /// Write no `# title` line (setting `hideLockedTitles`).
+    pub hide_titles: bool,
 }
 
 /// A first lock: the vault and the recovery key to show once.
@@ -323,6 +325,7 @@ impl Vault {
             vault: Vault {
                 password: Some(Zeroizing::new(password.to_string())),
                 keys: vec![OpenKey { id, key, wraps }],
+                hide_titles: false,
             },
             recovery,
         })
@@ -332,7 +335,7 @@ impl Vault {
     pub fn with_password(password: &str, locked: &str) -> Result<Vault, LockError> {
         let mut v = Vault {
             password: Some(Zeroizing::new(password.to_string())),
-            keys: Vec::new(),
+            ..Vault::default()
         };
         v.key_for(&decode(locked)?)?;
         Ok(v)
@@ -346,13 +349,131 @@ impl Vault {
         let key = head.unwrap_with(1, rec.as_ref())?;
         body_opens(&key, &bytes)?;
         Ok(Vault {
-            password: None,
             keys: vec![OpenKey {
                 id: head.id(),
                 key,
                 wraps: bytes[..WRAPS].to_vec(),
             }],
+            ..Vault::default()
         })
+    }
+
+    /// Opened with the password (not only by the recovery key or the
+    /// phone's own lock): a password change asks for the current one.
+    pub fn has_password(&self) -> bool {
+        self.password.is_some()
+    }
+
+    /// `password` unwraps an open key: the check before a password change.
+    pub fn password_opens(&self, password: &str) -> bool {
+        self.keys.iter().any(|k| {
+            let mut b = k.wraps.clone();
+            b.resize(HEAD + 16, 0);
+            Head::parse(&b).is_ok_and(|h| {
+                h.unwrap_with(0, password.as_bytes())
+                    .is_ok_and(|x| x.as_ref() == k.key.as_ref())
+            })
+        })
+    }
+
+    /// A new password for every open key (its password wrap made again;
+    /// the key and the recovery wrap stay). Memos take it when written
+    /// again ([`crate::Store::reseal_all`]).
+    pub fn change_password(&mut self, password: &str) -> Result<(), LockError> {
+        self.change_password_with(password, PASSWORD_COST)
+    }
+
+    pub(crate) fn change_password_with(
+        &mut self,
+        password: &str,
+        cost: (u32, u32, u32),
+    ) -> Result<(), LockError> {
+        if self.keys.is_empty() {
+            return Err(LockError::Closed);
+        }
+        for k in &mut self.keys {
+            let aad = k.wraps[..4 + ID].to_vec();
+            let salt: [u8; SALT] = random();
+            let nonce: [u8; NONCE] = random();
+            let kek = kdf(password.as_bytes(), &salt, cost)?;
+            let mut slot = Vec::with_capacity(KDF + SALT + NONCE + WRAPPED);
+            for v in [cost.0, cost.1, cost.2] {
+                slot.extend_from_slice(&v.to_le_bytes());
+            }
+            slot.extend_from_slice(&salt);
+            slot.extend_from_slice(&nonce);
+            slot.extend_from_slice(&seal(&kek, &nonce, k.key.as_ref(), &aad));
+            k.wraps.splice(4 + ID..4 + ID + slot.len(), slot);
+        }
+        self.password = Some(Zeroizing::new(password.to_string()));
+        Ok(())
+    }
+
+    /// This locked text is as a write now would make it: its key's wraps
+    /// and the title line as set. False when its key is not open.
+    pub fn is_current(&self, locked: &str) -> bool {
+        let Ok(bytes) = decode(locked) else {
+            return true;
+        };
+        let Ok(head) = Head::parse(&bytes) else {
+            return true;
+        };
+        let id = head.id();
+        let wraps_ok = self
+            .keys
+            .iter()
+            .find(|k| k.id == id)
+            .is_none_or(|k| k.wraps == bytes[..WRAPS]);
+        wraps_ok && (title(locked).is_empty() || !self.hide_titles)
+    }
+
+    /// Whether this locked text's key is open here.
+    pub fn opens(&self, locked: &str) -> bool {
+        decode(locked)
+            .ok()
+            .and_then(|b| Head::parse(&b).ok().map(|h| h.id()))
+            .is_some_and(|id| self.keys.iter().any(|k| k.id == id))
+    }
+
+    /// The open keys (id and key, no password) for the phone's own lock
+    /// to keep (MEMO-LOCK-DESIGN §9.5).
+    pub fn export_keys(&self) -> Zeroizing<Vec<u8>> {
+        let mut out = Zeroizing::new(Vec::with_capacity(self.keys.len() * (ID + 32)));
+        for k in &self.keys {
+            out.extend_from_slice(&k.id);
+            out.extend_from_slice(k.key.as_ref());
+        }
+        out
+    }
+
+    /// Keys from [`Vault::export_keys`], each checked on a locked text with
+    /// its id (which also gives its wraps). Keys with no such text are
+    /// left out; none at all is `Wrong`.
+    pub fn import_keys<'t>(
+        bytes: &[u8],
+        locked: impl IntoIterator<Item = &'t str>,
+    ) -> Result<Vault, LockError> {
+        let texts: Vec<Vec<u8>> = locked.into_iter().filter_map(|t| decode(t).ok()).collect();
+        let mut v = Vault::default();
+        let (pairs, _) = bytes.as_chunks::<{ ID + 32 }>();
+        for c in pairs {
+            let id: [u8; ID] = c[..ID].try_into().unwrap_or([0; ID]);
+            let key = Zeroizing::new(<[u8; 32]>::try_from(&c[ID..]).unwrap_or([0; 32]));
+            let Some(t) = texts.iter().find(|t| {
+                Head::parse(t).is_ok_and(|h| h.id() == id) && body_opens(&key, t).is_ok()
+            }) else {
+                continue;
+            };
+            v.keys.push(OpenKey {
+                id,
+                key,
+                wraps: t[..WRAPS].to_vec(),
+            });
+        }
+        if v.keys.is_empty() {
+            return Err(LockError::Wrong);
+        }
+        Ok(v)
     }
 
     /// Take `other`'s keys (and its password, the one typed last) beside
@@ -428,7 +549,12 @@ impl Vault {
         head.extend_from_slice(&nonce);
         let sealed = seal(&k.key, &nonce, plain.as_bytes(), &head);
         head.extend_from_slice(&sealed);
-        Ok(encode(&head, &crate::names::title_of(plain)))
+        let title = if self.hide_titles {
+            String::new()
+        } else {
+            crate::names::title_of(plain)
+        };
+        Ok(encode(&head, &title))
     }
 }
 
@@ -517,6 +643,24 @@ mod tests {
         assert_eq!(b.decrypt(&saved).unwrap(), "edited on a");
         let NewLock { vault: mut c, .. } = Vault::create_with("other", FAST).unwrap();
         assert_eq!(c.decrypt(&from_b).err(), Some(LockError::Wrong));
+    }
+
+    #[test]
+    fn exported_keys_open_again() {
+        let NewLock { mut vault, .. } = Vault::create_with("pw", FAST).unwrap();
+        let locked = vault.encrypt("secret", None).unwrap();
+        let keys = vault.export_keys();
+        let mut back = Vault::import_keys(&keys, [locked.as_str()]).unwrap();
+        assert!(!back.has_password());
+        assert_eq!(back.decrypt(&locked).unwrap(), "secret");
+        // Its new locks carry the same wraps (the password still opens them).
+        let again = back.encrypt("more", None).unwrap();
+        assert!(Vault::with_password("pw", &again).is_ok());
+        assert_eq!(Vault::import_keys(&keys, []).err(), Some(LockError::Wrong));
+        assert_eq!(
+            Vault::import_keys(&[7; 48], [locked.as_str()]).err(),
+            Some(LockError::Wrong)
+        );
     }
 
     #[test]

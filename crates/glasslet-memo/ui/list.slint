@@ -27,6 +27,164 @@ export struct ListItem {
     folded: bool,
 }
 
+// A password field of the password dialog (its text kept by the dialog).
+component PwField inherits Rectangle {
+    in property <Tint> tint;
+    in property <string> label;
+    in property <bool> first;
+    in-out property <string> value;
+    // Bumped to take the focus.
+    in property <int> want;
+    callback enter();
+    callback escape();
+    height: 32px;
+    border-radius: 6px;
+    background: Look.fg.with-alpha(0.07);
+    border-width: 1px;
+    border-color: f.has-focus ? Look.ink(root.tint.accent) : Look.fg.with-alpha(0.18);
+    animate border-color { duration: Motion.hover; }
+    f := TextInput {
+        accessible-label: root.label;
+        x: 8px;
+        width: parent.width - 16px;
+        height: parent.height;
+        vertical-alignment: center;
+        single-line: true;
+        input-type: InputType.password;
+        color: Look.fg;
+        font-size: 13px;
+        selection-background-color: root.tint.accent.with-alpha(0.5);
+        init => { root.value = ""; if (root.first) { self.focus(); } }
+        changed want => { self.focus(); }
+        property <int> want: root.want;
+        edited => { root.value = self.text; }
+        accepted => { root.enter(); }
+        key-pressed(e) => {
+            if (e.text == Key.Escape) { root.escape(); return accept; }
+            reject
+        }
+    }
+    Text {
+        x: 8px;
+        visible: f.text == "";
+        text: root.label;
+        color: Look.soft(0.45);
+        font-size: 13px;
+        vertical-alignment: center;
+        height: parent.height;
+    }
+}
+
+// Change the locked memos' password (MEMO-LOCK-DESIGN §9.1): the current
+// one (unless the lock was opened by the recovery key), the new one twice.
+component PasswordDialog inherits Rectangle {
+    in property <Tint> tint;
+    // 1 change the password, 2 only open the lock (for a board lock).
+    in property <int> mode: 1;
+    in property <bool> ask-current;
+    // Mode 2: why the lock must open.
+    in property <string> note;
+    in property <string> error;
+    in property <bool> busy;
+    in property <length> area-width;
+    in property <length> area-height;
+    callback answer(string, string, string, string);
+    property <string> t0;
+    property <string> t1;
+    property <string> t2;
+    property <int> go1;
+    property <int> go2;
+    property <bool> shown; init => { self.shown = true; }
+    function submit() { if (!root.busy) { root.answer("go", root.t0, root.t1, root.t2); } }
+    x: (area-width - self.width) / 2;
+    y: (area-height - self.height) / 2 + (shown ? 0px : 12px * Motion.shift);
+    animate y { duration: Motion.pop; easing: Ease.out; }
+    opacity: shown ? 1 : 0;
+    animate opacity { duration: Motion.pop; easing: Ease.out; }
+    width: min(area-width - 48px, 320px);
+    height: col.preferred-height;
+    border-radius: 12px;
+    background: @linear-gradient(160deg, Look.paper(tint.top, tint.note).with-alpha(0.98) 0%, Look.paper(tint.bottom, tint.note.darker(0.04)).with-alpha(0.98) 100%);
+    border-width: 1px;
+    border-color: Look.fg.with-alpha(0.2);
+    drop-shadow-blur: 20px;
+    drop-shadow-offset-y: 8px;
+    drop-shadow-color: #00000099;
+    accessible-role: groupbox;
+    accessible-label: root.mode == 1 ? @tr("Change the lock password") : @tr("Password for locked memos");
+    TouchArea { }
+    col := VerticalLayout {
+        padding: 18px;
+        padding-bottom: 12px;
+        spacing: 10px;
+        HorizontalLayout {
+            spacing: 8px;
+            Icon { width: 20px; height: 20px; d: Icons.lock; fill: Look.ink(root.tint.accent); }
+            Text { text: root.mode == 1 ? @tr("Change the lock password") : @tr("Password for locked memos"); color: Look.fg; font-size: 16px; font-weight: 600; wrap: word-wrap; }
+        }
+        Text {
+            text: root.mode == 2 ? root.note
+                : root.ask-current ? @tr("Every locked memo is written again with the new password. The recovery key stays.")
+                : @tr("Opened by the recovery key: set a new password. The recovery key stays.");
+            color: Look.soft(0.8);
+            font-size: 12px;
+            wrap: word-wrap;
+        }
+        if root.mode == 2: PwField {
+            tint: root.tint;
+            label: @tr("Password");
+            first: true;
+            value <=> root.t0;
+            enter => { root.submit(); }
+            escape => { root.answer("cancel", "", "", ""); }
+        }
+        if root.mode == 1 && root.ask-current: PwField {
+            tint: root.tint;
+            label: @tr("Current password");
+            first: true;
+            value <=> root.t0;
+            enter => { root.go1 += 1; }
+            escape => { root.answer("cancel", "", "", ""); }
+        }
+        if root.mode == 1: PwField {
+            tint: root.tint;
+            label: @tr("New password");
+            first: !root.ask-current;
+            want: root.go1;
+            value <=> root.t1;
+            enter => { root.go2 += 1; }
+            escape => { root.answer("cancel", "", "", ""); }
+        }
+        if root.mode == 1: PwField {
+            tint: root.tint;
+            label: @tr("The password again");
+            want: root.go2;
+            value <=> root.t2;
+            enter => { root.submit(); }
+            escape => { root.answer("cancel", "", "", ""); }
+        }
+        if root.error != "": Text { text: root.error; color: Look.danger-ink; font-size: 12px; wrap: word-wrap; }
+        HorizontalLayout {
+            alignment: end;
+            spacing: 8px;
+            for b in [{ id: "cancel", label: @tr("Cancel") }, { id: "go", label: root.busy ? @tr("Opening…") : root.mode == 1 ? @tr("Change") : @tr("Open") }]: Rectangle {
+                width: max(64px, pl.preferred-width + 24px);
+                height: 34px;
+                border-radius: 8px;
+                background: pt.has-hover ? Look.fg.with-alpha(0.149) : b.id == "go" ? Look.fg.with-alpha(0.102) : transparent;
+                animate background { duration: Motion.hover; }
+                border-width: b.id == "go" ? 1px : 0px;
+                border-color: root.tint.accent.with-alpha(0.8);
+                accessible-role: button;
+                accessible-label: b.label;
+                accessible-action-default => { if (b.id == "go") { root.submit(); } else if (!root.busy) { root.answer("cancel", "", "", ""); } }
+                pl := Text { accessible-role: none; text: b.label; color: Look.lift(root.tint.accent, 0.4); font-size: 14px; font-weight: 600; horizontal-alignment: center; vertical-alignment: center; }
+                pt := TouchArea { clicked => { if (b.id == "go") { root.submit(); } else if (!root.busy) { root.answer("cancel", "", "", ""); } } }
+            }
+        }
+    }
+}
+
 export struct TrashRow {
     path: string,
     title: string,
@@ -197,6 +355,14 @@ export component ListWindow inherits Window {
     in property <length> popup-x;
     in property <length> popup-y;
     // A yes/no question (empty trash, delete for good); "" = none.
+    // The lock password dialog (settings).
+    in property <bool> pw-open;
+    in property <int> pw-mode: 1;
+    in property <bool> pw-ask-current;
+    in property <string> pw-note;
+    in property <string> pw-error;
+    in property <bool> pw-busy;
+    callback pw-answer(string, string, string, string);
     in property <string> confirm-id;
     in property <string> confirm-title;
     in property <string> confirm-text;
@@ -292,6 +458,7 @@ export component ListWindow inherits Window {
                 // Android's Back: what Escape closes; on the bare list the app goes.
                 if (root.mobile && e.text == Key.Back) {
                     if (root.confirm-id != "") { root.confirm-chose(false); keys.focus(); return accept; }
+                    if (root.pw-open) { root.pw-answer("cancel", "", "", ""); keys.focus(); return accept; }
                     if (root.menu-open) { root.menu-open = false; return accept; }
                     if (root.popup-open) { root.popup-open = false; return accept; }
                     if (root.glass-open) { root.glass-open = false; return accept; }
@@ -953,6 +1120,19 @@ export component ListWindow inherits Window {
                 area-width: root.width;
                 area-height: parent.height;
                 chose(y) => { root.confirm-chose(y); }
+            }
+
+            Scrim { shown: root.pw-open; clicked => { if (!root.pw-busy) { root.pw-answer("cancel", "", "", ""); } } }
+            if root.pw-open: PasswordDialog {
+                tint: root.tint;
+                mode: root.pw-mode;
+                ask-current: root.pw-ask-current;
+                note: root.pw-note;
+                error: root.pw-error;
+                busy: root.pw-busy;
+                area-width: root.width;
+                area-height: parent.height;
+                answer(w, a, b, c) => { root.pw-answer(w, a, b, c); if (w == "cancel") { keys.focus(); } }
             }
 
             // Hover tips of the band buttons (Tip).

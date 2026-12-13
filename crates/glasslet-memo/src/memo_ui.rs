@@ -415,6 +415,13 @@ impl MemoUi {
             MemoUi::Frame(f) => f.update(|c| c.read_only = v),
         }
     }
+    /// The phone's own lock can open it (a window only; boards are desktop).
+    pub fn set_lock_bio(&self, v: bool) {
+        if let MemoUi::Window(w) = self {
+            w.set_lock_bio(v);
+        }
+    }
+
     pub fn set_lock_can_cancel(&self, v: bool) {
         match self {
             MemoUi::Window(w) => w.set_lock_can_cancel(v),

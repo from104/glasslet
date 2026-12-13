@@ -64,6 +64,7 @@ BASE64 (a line break every 76 characters)
 | The temp copy of `glasslet-cli memo edit` | `$EDITOR` editing of a locked memo is refused. `TEXT` and `-` are accepted |
 | Android share (`cache/share`) | Only when a person chose to share it while open. Removed after a day |
 | Apps 0.4.0 and older | They show a locked memo as a block of letters. Editing it there breaks the ciphertext. Update every device before using the lock |
+| Android `files/lock.bio` | Not plain: the master keys encrypted by a Keystore key that needs authentication |
 
 ## 7. CLI
 - `memo lock ID… [--set]`, `memo unlock ID…`: the password comes only from `--password-stdin` (the first line of standard input), never from argv. `--set` sets the first password when no memo is locked and prints the recovery key once.
@@ -73,4 +74,33 @@ BASE64 (a line break every 76 characters)
 
 ## 8. Stages
 - Stage 1: format, core, UI shared by desktop and phone (lock and unlock a memo, password field, recovery key), auto-lock setting, CLI.
-- Stage 2: board lock (new memos on the board are locked too), password change, Android fingerprint or PIN (Keystore), lock on screen lock.
+- Stage 2: board lock (new memos on the board are locked too), password change, hide titles, Android fingerprint or PIN (Keystore), lock on screen lock. §9.
+
+## 9. Stage 2
+### 9.1 Change the password
+- Only while open. The current password is asked again. When the lock was opened by the recovery key (the password is forgotten), a new one is set without it.
+- The master key and the recovery key stay. For each open key only the password slot (the first wrap in the header) is made again with a new salt, nonce and password.
+- The header is the body's AAD, so every locked memo is encrypted again with a new nonce and written atomically. Locked memos in the trash too.
+- A file that fails does not stop the rest; the count is shown. It still opens with the old password. Changing to the same new password again rewrites only those.
+- Other devices: synced files open with the new password. A device that saves while it still holds the old key writes the old wrap back; the next save here gives the new one. The app does not rewrite files on its own when it sees them (two devices would undo each other).
+- CLI: `memo lock --change-password --password-stdin` (first line the current password, second the new one).
+
+### 9.2 Hide titles
+- Setting `hideLockedTitles` (off by default). When on, a locked memo is written without the `# title` line. The format stays v1 (the line was always optional).
+- Changing it rewrites every locked memo while the lock is open; while shut, at the next save.
+- A locked memo without a title shows as "Locked memo" in the list and on boards and is not found by search.
+
+### 9.3 Board lock
+- Top-level `"locked": true` in `board.json`. The sync's three-way merge treats it like any other key.
+- Lock a board: write the flag and lock every plain memo of that board (not its sub-boards). Unlock a board: clear the flag and unlock its locked memos.
+- Ways a memo enters a locked board: a new memo, share in, CLI `memo new`, put in a group (move), sync. The first four lock before writing. With the lock shut, a new memo asks for the password first and a move is refused. A plain memo put there by sync or an older app is found and locked by the app while the lock is open.
+
+### 9.4 Lock on screen lock
+- Desktop Linux: `ActiveChanged(true)` of `org.gnome.ScreenSaver` and `org.freedesktop.ScreenSaver` on the session bus, and the logind session's `Lock` signal on the system bus. Windows: the input desktop changes (checked every 5 s). Android: `ACTION_SCREEN_OFF`.
+- It does what auto-lock does (a window with unsaved text waits until written). Setting `lockOnScreenLock` (on by default).
+
+### 9.5 Android fingerprint or PIN
+- Turned on in settings; a shut lock asks for the password first. Permission: `USE_BIOMETRIC`. One system authentication (fingerprint or the screen lock PIN) encrypts the open master keys (key id + key) with an AES-GCM key in AndroidKeyStore; the result is `files/lock.bio` in the app's own folder. The password is not stored.
+- The Keystore key needs user authentication on every use and is invalidated when a new fingerprint is enrolled. Then `lock.bio` is deleted and the password is asked.
+- When the lock panel appears, the system prompt opens at once. Cancel leaves the password field. The wraps of an opened key come from the header of a locked memo with that key id.
+- `lock.bio` is not synced and not backed up (`allowBackup=false`). A password change keeps it working, since the master key stays.

@@ -36,7 +36,7 @@ def result(cid, app, ok, what, detail=""):
     global failed
     state = {True: "PASS", False: "FAIL", None: "NOTE"}[ok]
     failed += ok is False
-    RESULTS.write(f"{cid}\t{app}\t{state}\t{what}\t{str(detail)[:300]}\n")
+    RESULTS.write("\t".join([cid, app, state, what, re.sub(r"\s+", " ", str(detail))[:300]]) + "\n")
     print(state, cid, what, str(detail)[:200], flush=True)
 
 
@@ -169,7 +169,7 @@ def calc():
     tap("지우기")
     for k in ["1", "2", "곱하기", "3"]:
         tap(k)
-    tap("계산", 1)
+    tap("등호") or tap("계산", 1)  # = is 등호 since abc2a9b; older builds name it like the tab
     shot("calc-02")
     check("a.calc.mul", "calc", "12×3= shows 36", visible("36"))
     key(4)  # back

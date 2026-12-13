@@ -548,7 +548,10 @@ def smoke(app):
 SCEN = {"pointer": pointer, "looks": looks, "clockui": clock_ui, "memolock": memo_lock_ui, "calc": calc, "memo": memo, "clock": clock, "day": day, "todo": todo, "cli": cli_only}
 for a in APPS:
     try:
-        smoke(a) if E.get("E2E_MODE") == "smoke" else SCEN[a]()
+        if E.get("E2E_MODE") != "smoke":
+            SCEN[a]()
+        elif a in ("calc", "memo", "clock", "day", "todo", "cli"):
+            smoke(a)  # the other scenarios need keys or shots
     except Exception as e:  # a broken step must not hide the other apps
         result(f"{a}.crash", a, False, "scenario raised", repr(e))
     finally:

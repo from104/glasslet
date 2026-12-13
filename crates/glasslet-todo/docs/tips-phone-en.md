@@ -7,7 +7,7 @@
 
 #### Lists and filters
 
-- The ‹ button or a swipe to the right opens the panel. A filter changes the view and the panel stays; a list closes the panel and opens that list.
+- The panel button at the top left or a swipe to the right opens the panel. A filter changes the view and the panel stays; a list closes the panel and opens that list.
 
 %%
 
@@ -20,7 +20,7 @@
 
 #### Long press
 
-- A **long press** on a task opens its menu: done, date, star, move to a list, top or bottom, make a subtask, trash.
+- A **long press** on a task opens its menu: Done, Due…, Star, Move to list…, To the top or bottom, Make a subtask, To the trash.
 
 %%
 

@@ -10,8 +10,9 @@ mkdir -p "$out/logs"
 docker image inspect glasslet-e2e:$distro >/dev/null 2>&1 ||
   docker build -q -t glasslet-e2e:$distro -f "$here/Dockerfile.$distro" "$here"
 case $distro in
-  ubuntu) install="apt-get update -qq && apt-get install -y -qq /pkg/$(basename "$pkg")" ;;
-  fedora) install="dnf -y -q install /pkg/$(basename "$pkg")" ;;
+  ubuntu) install="apt-get update -qq && apt-get install -y -qq '/pkg/$(basename "$pkg")'" ;;
+  fedora) install="dnf -y -q install '/pkg/$(basename "$pkg")'" ;;
+  *) echo "usage: run.sh ubuntu|fedora PACKAGE OUT [app...]" >&2; exit 2 ;;
 esac
 comp=sway; [ "$distro" = fedora ] && comp=${COMPOSITOR:-kwin}
 # E2E_BIN=dir: run these binaries instead of the installed ones (the package
@@ -24,6 +25,6 @@ docker start $cid >/dev/null
 docker exec $cid sh -c "$install" >"$out/logs/install.log" 2>&1
 docker exec $cid sh -c 'dpkg -s glasslet-suite 2>/dev/null | grep -E "^(Version|Depends)" || rpm -q glasslet-suite' >>"$out/logs/install.log"
 docker network disconnect bridge $cid 2>/dev/null || true
-docker exec $cid chown 1000 /out
+docker exec $cid chown -R 1000 /out
 docker exec -u 1000 $cid sh /e2e/linux/inside.sh /out "$@" || status=$?
 exit ${status:-0}

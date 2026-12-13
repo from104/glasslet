@@ -28,6 +28,7 @@ exec dbus-run-session -- sh -c '
     WLR_BACKENDS=headless WLR_LIBINPUT_NO_DEVICES=1 /tmp/sway -c /e2e/linux/sway.conf >"$0/logs/compositor.log" 2>&1 &
   fi
   for _ in $(seq 1 60); do [ -S "$XDG_RUNTIME_DIR/wayland-1" ] && break; sleep 0.3; done
+  [ -S "$XDG_RUNTIME_DIR/wayland-1" ] || { echo "no compositor socket; see logs/compositor.log" >&2; exit 3; }
   export WAYLAND_DISPLAY=wayland-1; unset DISPLAY
   SWAYSOCK=$(ls "$XDG_RUNTIME_DIR"/sway-ipc.*.sock 2>/dev/null | head -n 1); export SWAYSOCK
   python3 /e2e/e2e.py "$0" "$@"

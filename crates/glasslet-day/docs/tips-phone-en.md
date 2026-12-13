@@ -25,9 +25,9 @@
 
 %%
 
-#### The ‹ panel
+#### The side panel
 
-- The ‹ button at the top left opens the small calendar, your calendars and holidays. A tap turns a calendar on or off.
+- The panel button at the top left opens the small calendar, your calendars and holidays. A tap turns a calendar on or off.
 
 %%
 

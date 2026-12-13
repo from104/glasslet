@@ -3339,15 +3339,16 @@ fn take_in(app: &Shared, title: Option<&str>, text: &str) {
     };
     if let Some(id) = add_task(app, list, new, bottom, Vec::new(), false) {
         // A filter such as Upcoming would not show a task with no date, and
-        // it seemed gone once its details closed: show its list instead.
+        // it seemed gone once its details closed: drop the filter and show
+        // its list. (`at` is a list whenever one exists; the filter is apart.)
         let to = {
             let a = app.borrow();
-            match a.at {
-                Where::View(v) if v != View::All => a.store.list_of(&id).map(|l| l.id.clone()),
-                _ => None,
-            }
+            (a.filter != View::All)
+                .then(|| a.store.list_of(&id).map(|l| l.id.clone()))
+                .flatten()
         };
         if let Some(l) = to {
+            go(app, Where::View(View::All));
             go(app, Where::List(l));
         }
         open_detail(app, &id);

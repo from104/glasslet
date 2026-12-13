@@ -7,14 +7,14 @@
 
 #### The small labels on the keys
 
-- A **long press** enters the function written above a key (x², sin, π and so on).
+- A **long press** enters the function written above a key (xⁿ, sin, π and so on).
 - **⇧** turns every key into its upper label.
 
 %%
 
 #### Memory
 
-- **MS**: a long press on the = key saves. **MR**, **MC** and **M+ M−** in the top row read and add.
+- **MS**: a long press on the = key saves. **MC** and **MR** in the top row and **M+ M− M× M÷** in the right column come with ⇧ or a long press.
 
 %%
 
@@ -27,7 +27,7 @@
 
 #### History
 
-- The clock button opens the history. A tap picks a line; a long press or ⋮ opens copy, reuse and delete.
+- The clock button opens the history. A tap picks a line; a long press or ⋮ opens Copy, Load to main panel and Delete result.
 - Export goes to the share sheet.
 
 %%

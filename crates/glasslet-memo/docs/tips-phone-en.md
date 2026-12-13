@@ -14,13 +14,13 @@
 
 #### Groups
 
-- The list is grouped. A tap on a group's title line folds or unfolds it.
+- The list is grouped. A tap on a group's line opens its memos; a long press opens its menu.
 
 %%
 
 #### The menu
 
-- A **long press** on a memo opens its menu: lock, share as a file, delete and more.
+- A **long press** on a memo opens Share, Share as a file and Delete. Lock is in the ⋮ menu of an open memo.
 - A deleted memo stays in the trash and can come back.
 
 %%

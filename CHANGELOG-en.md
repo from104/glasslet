@@ -34,6 +34,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 ### Fixed
 - Desktop Todo: N (new task) did nothing on a first run. The default list is now created when the first task is saved. A shared task hidden by a filter view (Today and others) now opens its list.
 - Todo: some actions under a filter (Today, Starred and others) still checked the list screen, left over from §25 where the filter stays apart from the list. A task added with N under Today now gets today's date, under Starred a star, so it stays in view. Reordering and indenting are refused under a filter (they moved tasks among hidden ones). The linger after ticking in the Done filter follows the filter.
+- Calc: a result too long even at the smallest size (a radix-mode fraction, up to 128 digits) was cut at the field's edge and hid the base mark. The end now elides and the base mark stays.
 - deb and rpm now depend on the Qt Wayland platform plugin (`qt6-wayland`, `qt6-qtwayland`). Without it the apps fell back to XWayland in a Wayland session.
 - Korean wording: "할일" is now "할 일", "별표표시됨" is "별표 표시됨". The Calc `=` key is named "등호" instead of "계산" (the tab's name). The stored default list name "할일" is kept for sync.
 - Phones showed desktop shortcut tips. Each app now has phone tips (`docs/tips-phone-{ko,en}.md`), used on Android (`glasslet_shell::tips::pick_here`).

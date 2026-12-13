@@ -227,10 +227,17 @@ component CalcFace inherits VerticalLayout {
                         // A unit, symbol or base mark sits on the digits' baseline: centered,
                         // the LCD baseline is lcd-base below the middle and Noto Sans's
                         // 0.388em (font metrics), so the affix moves down by the difference.
+                        // Too long even at the smallest size (a radix fraction has up
+                        // to 128 digits): the row gives what it has and the end elides.
                         Rectangle {
-                            width: dnum.preferred-width;
+                            min-width: 0px;
+                            preferred-width: dnum.preferred-width;
+                            max-width: dnum.preferred-width;
+                            horizontal-stretch: 1;
                             dnum := Text {
                                 accessible-role: none;
+                                width: parent.width;
+                                overflow: elide;
                                 height: parent.height;
                                 y: -main-row.lift;
                                 text: face.memory-shown ? memory : display;
@@ -371,9 +378,14 @@ component CalcFace inherits VerticalLayout {
                 property <length> lift: root.lcd-lift * snum.font-size;
                 if sub-prefix != "": Rectangle { width: sp-t.preferred-width; sp-t := Text { accessible-role: none; text: sub-prefix; font-size: 22px / lcd; color: Look.well-ink(accent); vertical-alignment: center; height: parent.height; y: root.lcd-base * snum.font-size - 0.388 * 22px - sub-row.lift; } }
                 Rectangle {
-                    width: snum.preferred-width;
+                    min-width: 0px;
+                    preferred-width: snum.preferred-width;
+                    max-width: snum.preferred-width;
+                    horizontal-stretch: 1;
                     snum := Text {
                         accessible-role: none;
+                        width: parent.width;
+                        overflow: elide;
                         height: parent.height;
                         y: -sub-row.lift;
                         text: face.memory-shown && face.sub-memory != "" ? face.sub-memory : sub-display;

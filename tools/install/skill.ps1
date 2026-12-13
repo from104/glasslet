@@ -16,7 +16,7 @@ $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 
 # --- pin: written by tools/install/pin-skill.sh ---
-$Commit = '9b8608d37abfaf86f8213ac8af9f00aaf4e2da0d'
+$Commit = '035ef2e947de1881bca3d566b8a4d354108c055e'
 $Files = @'
 0bcf5c9ff9a285cccc0361ba38415cf72fa441d19758037101e0970af3e30eec  SKILL.md
 fceaa56dacbd4ce9e60fba8c440792734044cda441e112157740794db3438276  references/calc.md

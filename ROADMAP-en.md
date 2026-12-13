@@ -57,7 +57,7 @@ Each item is checked against QCalc's behaviour and tests, which are the oracle.
 - [x] Memo takes shares (docs/MEMO-SHARE-PLAN.md, 2026-12-10): Android's share sheet and text-selection menu ("메모로"), `glasslet-memo --new [-|TEXT] [--title T]` and `--import FILE…`, a file manager's "Open with" (.desktop MimeType), Windows' "Open with"; a memo goes out through Android's share sheet
 - [ ] Check share-in on real systems: Flatpak "Open with" through the document portal, Windows Open with (MSI), Android on a phone (Chrome links, Files)
 
-## 0.4.1: Accessibility, consistency, tips (2026-12-13)
+## 0.4.1: Accessibility, consistency, tips (2026-12-14)
 - [x] Accessibility, the five apps made alike, short tips (docs/PLAN-0.4.1-en.md)
 - [x] Memo lock stages 1 and 2 (see "Memo and board locks" below); change Memo's data folder in settings
 - [x] Clock's digit and flip-card faces, its Android home-screen widget

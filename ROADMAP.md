@@ -57,7 +57,7 @@ Glasslet은 QCalc(Quasar/Tauri, `github.com/from104/qcalc`)를 이어받는다.
 - [x] Memo의 공유 받기(docs/MEMO-SHARE-PLAN.md, 2026-12-10): Android 공유 시트와 텍스트 선택 메뉴("메모로"), `glasslet-memo --new [-|TEXT] [--title T]`와 `--import FILE…`, 파일 관리자의 "열기 프로그램"(.desktop MimeType), Windows "열기 프로그램". 메모 보내기는 Android 공유 시트로
 - [ ] 실제 시스템에서 공유 받기 확인: 문서 포털을 통한 Flatpak "열기 프로그램", Windows 열기 프로그램(MSI), 휴대폰의 Android(Chrome 링크, 파일)
 
-## 0.4.1: 접근성, 일관성, 팁 (2026-12-13)
+## 0.4.1: 접근성, 일관성, 팁 (2026-12-14)
 - [x] 접근성, 앱 사이 일관성, 짧은 팁(docs/PLAN-0.4.1.md)
 - [x] Memo 잠금 1·2단계(아래 "Memo와 보드 잠금"), Memo 설정의 데이터 폴더 바꾸기
 - [x] Clock 숫자·넘김 시계판, Android 홈 화면 위젯

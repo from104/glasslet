@@ -4,7 +4,7 @@
     e2e-win.py MSI OUT [app...]          apps: calc memo clock day todo
 
 Runs on gofu; talks to the VM through the QEMU guest agent and libvirt only.
-- The MSI goes in with msiexec /qn (guest-file-write, 1 MiB chunks).
+- The MSI goes in with msiexec /qn (guest-file-write, 64 KiB chunks: one argv string).
 - Each app starts in the signed-in user's session (schtasks /it, a new task
   name per run) with scratch GLASSLET_* folders under C:\\e2e.
 - Keys: virsh send-key (Linux key codes). The window's place: UIAutomation,
@@ -27,7 +27,7 @@ os.makedirs(os.path.join(OUT, "shots"), exist_ok=True)
 RESULTS = open(os.path.join(OUT, "results.tsv"), "a", buffering=1)
 failed = 0
 ROOT = r"C:\e2e"
-PROG = r"C:\Program Files\Glasslet Suite"
+PROG = r"C:\Program Files\Glasslet"
 
 
 def result(cid, app, ok, what, detail=""):
@@ -66,7 +66,7 @@ def ps(script, timeout=600):
 def put(local, remote):
     h = qa({"execute": "guest-file-open", "arguments": {"path": remote, "mode": "wb"}})
     with open(local, "rb") as f:
-        while chunk := f.read(1 << 20):
+        while chunk := f.read(64 << 10):  # one argv string is at most 128 KiB
             qa({"execute": "guest-file-write", "arguments": {"handle": h, "buf-b64": base64.b64encode(chunk).decode()}})
     qa({"execute": "guest-file-close", "arguments": {"handle": h}})
 
@@ -106,7 +106,7 @@ def window_rect(app):
     """The app's top window (UIAutomation in the user's session)."""
     script = (f"{ROOT}\\rect.ps1")
     ps(f"Remove-Item {ROOT}\\rect-{app}.json -ErrorAction SilentlyContinue")
-    in_session(f"rect-{app}", f"powershell -NoProfile -WindowStyle Hidden -File {script} glasslet-{app} {ROOT}\\rect-{app}.json")
+    in_session(f"rect-{app}", f"powershell -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File {script} glasslet-{app} {ROOT}\\rect-{app}.json")
     for _ in range(20):
         time.sleep(0.5)
         _, out, _ = ps(f"Get-Content {ROOT}\\rect-{app}.json -ErrorAction SilentlyContinue")
@@ -123,7 +123,7 @@ def shot(app, name):
     r = window_rect(app)
     full = os.path.join(OUT, ".full.ppm")
     subprocess.run(["virsh", "screenshot", VM, full], capture_output=True)
-    if r and os.path.exists(full):
+    if r and os.path.exists(full) and r["w"] > 50 and r["h"] > 50 and r["x"] >= -16 and r["y"] >= -16:
         subprocess.run(["magick", full, "-crop", f"{r['w']}x{r['h']}+{r['x']}+{r['y']}", "+repage",
                         os.path.join(OUT, "shots", f"{name}.png")], capture_output=True)
     if os.path.exists(full):
@@ -159,12 +159,32 @@ def cli(*args):
 
 RECT_PS1 = r"""
 param($proc, $out)
-Add-Type -AssemblyName UIAutomationClient
+# Physical pixels (as virsh screenshot), the app brought to the front, and the
+# name of the process that holds the foreground afterwards.
+Add-Type @'
+using System; using System.Runtime.InteropServices;
+public static class W {
+  [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
+  [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
+  [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int c);
+  [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+  [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr h, out uint p);
+  [StructLayout(LayoutKind.Sequential)] public struct R { public int L, T, Rt, B; }
+  [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out R r);
+}
+'@
+[W]::SetProcessDPIAware() | Out-Null
 $p = Get-Process $proc -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowHandle -ne 0 } | Select-Object -First 1
 if ($p) {
-  $e = [System.Windows.Automation.AutomationElement]::FromHandle($p.MainWindowHandle)
-  $r = $e.Current.BoundingRectangle
-  @{x=[int]$r.X; y=[int]$r.Y; w=[int]$r.Width; h=[int]$r.Height; name=$e.Current.Name} | ConvertTo-Json | Set-Content $out
+  $h = $p.MainWindowHandle
+  [W]::ShowWindow($h, 9) | Out-Null
+  (New-Object -ComObject WScript.Shell).AppActivate($p.Id) | Out-Null
+  [W]::SetForegroundWindow($h) | Out-Null
+  Start-Sleep -Milliseconds 400
+  $r = New-Object W+R; [W]::GetWindowRect($h, [ref]$r) | Out-Null
+  $fp = 0; [W]::GetWindowThreadProcessId([W]::GetForegroundWindow(), [ref]$fp) | Out-Null
+  $fg = (Get-Process -Id $fp -ErrorAction SilentlyContinue).ProcessName
+  @{x=$r.L; y=$r.T; w=$r.Rt-$r.L; h=$r.B-$r.T; fg=$fg} | ConvertTo-Json | Set-Content $out
 }
 """
 
@@ -178,18 +198,31 @@ def main():
     with open(tmp, "w") as f:
         f.write(RECT_PS1)
     put(tmp, f"{ROOT}\\rect.ps1")
-    put(MSI, f"{ROOT}\\glasslet.msi")
-    rc, out, err = ps(f"$p = Start-Process msiexec -ArgumentList '/i {ROOT}\\glasslet.msi /qn /l*v {ROOT}\\msi.log' -Wait -PassThru; $p.ExitCode")
+    msi = f"{ROOT}\\glasslet-{int(time.time())}.msi"  # a fresh name: a broken run may hold the old one open
+    put(MSI, msi)
+    rc, out, err = ps(f"$p = Start-Process msiexec -ArgumentList '/i {msi} /qn /l*v {ROOT}\\msi.log' -Wait -PassThru; $p.ExitCode")
     check("win.install", "all", "msiexec /qn installs", out.strip() == "0", (out + err).strip()[-200:])
     rc, out, err = cli("calc", "12*3")
     check("win.cli", "cli", "cli calc 12*3", "36" in out, (out + err)[:120])
+    # Minimise every window (Sticky Notes too): the glass shows what is behind
+    # it, and keys must not reach anything else. Undone at the end.
+    ps(f"Set-Content -Encoding ascii {ROOT}\\min.ps1 '(New-Object -ComObject Shell.Application).MinimizeAll()'; "
+       f"Set-Content -Encoding ascii {ROOT}\\unmin.ps1 '(New-Object -ComObject Shell.Application).UndoMinimizeALL()'")
+    in_session("min", f"powershell -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File {ROOT}\\min.ps1")
+    time.sleep(2)
     for app in APPS:
         stop(app)
+        ps(f"Remove-Item -Recurse -Force {ROOT}\\{app} -ErrorAction SilentlyContinue")  # a first run each time
         start(app)
         pids = running(app)
         check(f"win.{app}.run", app, "starts and stays", pids, pids)
         r = shot(app, f"{app}-01")
         result(f"win.{app}.rect", app, None, "window rect", r)
+        front = bool(r) and r.get("fg") == f"glasslet-{app}"
+        check(f"win.{app}.front", app, "window is in front before keys", front, r)
+        if not front:
+            stop(app)
+            continue  # never type into another window (the desktop has personal notes)
         if app == "calc" and pids:
             key("KEY_ESC", "KEY_DELETE")
             typ("12*3")
@@ -199,6 +232,7 @@ def main():
             result("win.calc.files", app, None, "config files", out2.strip()[:200])
         if app == "todo" and pids:
             key("KEY_ESC", "KEY_N")
+            time.sleep(1)  # the new row takes the focus a moment later
             typ("[TEST] win task")
             key("KEY_ENTER", "KEY_ESC")
             time.sleep(1.5)
@@ -206,6 +240,7 @@ def main():
             _, out2, _ = ps(f"Get-ChildItem -Recurse {ROOT}\\todo\\data -Filter *.json | Get-Content -Raw")
             check("win.todo.add", app, "N + title saves on first run", "win task" in out2, out2[:150])
         stop(app)
+    in_session("unmin", f"powershell -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File {ROOT}\\unmin.ps1")
     ps(f"Get-ChildItem -Recurse {ROOT} -Filter *.log | Select -Expand FullName")
     sys.exit(1 if failed else 0)
 

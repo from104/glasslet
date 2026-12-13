@@ -89,9 +89,18 @@ tools/iso/iso.sh sh -c '...flatpak run ...'      # 화면은 iso.sh 안의 헤�
 
 VM `win11`, 게스트 에이전트(`virsh qemu-agent-command`)로 다룬다. 시험용 MSI는 `packaging/windows/msi-in-vm.py`(커밋된 HEAD에서 만든다, docs/WINDOWS-BUILD.md).
 
-- VM 데스크톱에는 기현님의 개인 메모(스티커 메모)가 있다. 화면은 앱 창 영역만 잘라서 남기고 전체 화면은 지운다. 유리가 비치지 않도록 앱 뒤에 빈 창을 둔다.
-- 잠금 화면(LogonUI)이면 앱 화면을 볼 수 없다. 잠금 해제는 기현님만 한다.
-- GUI 앱은 사용자 세션에서 띄운다: `schtasks /create /ru from104 /it ...` 다음 `/run`, 실행마다 새 작업 이름. 키는 `virsh send-key win11 --codeset linux KEY_…`, 마우스는 QMP `input-send-event`(절대 좌표 0..32767).
+```sh
+python3 packaging/windows/msi-in-vm.py --no-split            # target-audit/msi-<hash>/
+python3 tools/e2e/windows/e2e-win.py target-audit/msi-<hash>/GlassletSuite-0.4.0-x86_64.msi target-audit/e2e-win [app...]
+```
+
+- VM 데스크톱에는 기현님의 개인 메모(스티커 메모)가 있다. 스크립트는 시작할 때 모든 창을 최소화하고(`Shell.Application.MinimizeAll`) 끝날 때 되돌린다. 유리 뒤로 메모가 비치지 않게 하기 위해서다. 화면은 앱 창 영역만 잘라 남기고 전체 화면 파일은 바로 지운다.
+- 키를 보내기 전에 앞 창이 그 앱인지 확인한다(`GetForegroundWindow`). 아니면 키를 보내지 않고 FAIL로 남긴다. 다른 창에 글자가 들어가는 일을 막는다.
+- 잠금 화면(LogonUI)이면 스크립트가 멈춘다. 잠금 해제는 기현님만 한다.
+- 설치는 `msiexec /qn`, 위치는 `C:\Program Files\Glasslet`. 파일은 `guest-file-write`로 64 KiB씩 보낸다(인자 하나가 128 KiB를 넘으면 virsh 실행이 실패한다). 실행마다 새 파일 이름을 쓴다. 끊긴 실행이 옛 파일을 열어 둔 채일 수 있다.
+- GUI 앱은 사용자 세션에서 띄운다: `schtasks /create /ru from104 /it ...` 다음 `/run`, 실행마다 새 작업 이름. 앱마다 `C:\e2e\<앱>`을 지우고 빈 `GLASSLET_*` 폴더로 첫 실행을 만든다.
+- 사용자 세션의 PowerShell 스크립트는 `-ExecutionPolicy Bypass`가 있어야 돈다(정책이 Undefined면 Restricted). 창 위치는 `SetProcessDPIAware` 뒤 `GetWindowRect`로 물리 픽셀을 받아 `virsh screenshot`과 맞춘다.
+- 키는 `virsh send-key win11 --codeset linux KEY_…`, 마우스는 QMP `input-send-event`(절대 좌표 0..32767). Todo에서 N 직후 1초 기다린다. 새 줄이 포커스를 받기 전의 키는 사라진다.
 
 ## 결과 정리
 

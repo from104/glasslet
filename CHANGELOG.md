@@ -14,7 +14,7 @@ Glasslet의 주요 변경 사항 기록.
 
 0.4.0 이하 앱은 잠긴 메모를 글자 덩어리로 보여 주고 그 앱에서 고치면 암호문이 깨짐. 메모를 잠그기 전에 동기화하는 모든 기기를 0.4.1로 올릴 것.
 
-확인 환경: 릴리스 직전 devel(0.4.0 표기, 3743e78)을 로컬에서 패키지로 만들어 설치한 실기 시험(`docs/TEST-REPORT-2026-12-13.md`). 이후 수정(Todo 필터, Calc 줄임표)은 헤드리스 화면으로만 확인. Ubuntu 26.04 deb·Fedora 44 rpm 컨테이너(sway, KWin), Flatpak, Windows 11 VM의 MSI, Android 에뮬레이터(API 35). 구글 로그인과 동기화는 시험에서 제외. 미확인: Windows의 Memo·Clock·Day 키 조작, Flatpak 안의 UNIM 입력기, 실제 GNOME·KDE 세션, Clock 위젯의 다음 알람 표시와 휴대폰 알람 울림, 실제 휴대폰의 터치와 지문, 실제 구글 계정 동기화.
+확인 환경: 릴리스 CI 시험 빌드(9b8608d)의 패키지를 설치한 실기 시험(`docs/E2E-TEST.md`). deb는 Ubuntu 26.04 컨테이너(한·영 39/39), rpm은 Fedora 44 컨테이너(sway 39/39, KWin 16/16), Flatpak은 별도 설치(다섯 앱 실행, Calc 12×3=36, Todo 첫 실행 N), MSI는 Windows 11 VM(설치, 다섯 앱 실행, Calc), APK 다섯 개는 릴리스 키로 빌드해 Android 에뮬레이터 API 35(21/21). 모든 패키지에 내장 구글 클라이언트 확인. 구글 로그인과 동기화는 시험에서 제외. 미확인: Windows의 Memo·Clock·Day·Todo 키 조작(Todo 시험은 VM 입력기가 한글 상태여서 판정 못 함), Flatpak 안의 UNIM 입력기, 실제 GNOME·KDE 세션, Clock 위젯의 다음 알람 표시와 휴대폰 알람 울림, 실제 휴대폰의 터치와 지문, 실제 구글 계정 동기화.
 
 ### 추가
 - Memo 잠금: 메모 메뉴 **잠그기**·**잠금 풀기**. 앱 공통 암호 하나(Argon2id), 본문은 XChaCha20-Poly1305 암호문으로 같은 `.md` 안에 저장, 제목 줄만 보임. 처음 잠글 때 암호 두 번 입력과 복구 키 한 번 표시. 잠긴 메모 창은 암호 칸이 덮음, 목록은 자물쇠와 제목만, 검색은 제목만. 설정 **잠긴 메모 다시 잠김**(1·5·15·60분, Memo를 끌 때). `glasslet-cli memo lock|unlock`(`--set`, `--password-stdin`), 잠긴 메모의 `show`·`edit`는 암호 없으면 종료 코드 4. 설계는 `docs/MEMO-LOCK-DESIGN.md`. 좁은 휴대폰 화면에서는 복구 키를 두 줄로 표시.

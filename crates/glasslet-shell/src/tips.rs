@@ -32,6 +32,26 @@ pub fn pick<'a>(all: &[(&str, &'a str)], lang: &str) -> &'a str {
         .map_or("", |(_, s)| s)
 }
 
+/// The source for `lang` on this device: on a phone, `{lang}-phone` (tips
+/// that name taps, not keys), else `en-phone`, else the desktop's.
+pub fn pick_here<'a>(all: &[(&str, &'a str)], lang: &str) -> &'a str {
+    pick_for(all, lang, cfg!(target_os = "android"))
+}
+
+fn pick_for<'a>(all: &[(&str, &'a str)], lang: &str, phone: bool) -> &'a str {
+    if phone {
+        let want = format!("{lang}-phone");
+        if let Some((_, s)) = all
+            .iter()
+            .find(|(l, _)| *l == want)
+            .or_else(|| all.iter().find(|(l, _)| *l == "en-phone"))
+        {
+            return s;
+        }
+    }
+    pick(all, lang)
+}
+
 /// Whether the tips open at start. `show` is the app's `show_tips` setting:
 /// `None` before the first run (they open once), then the checkbox.
 pub fn open_at_start(show: Option<bool>) -> bool {
@@ -96,6 +116,20 @@ impl Tips {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_phone_picks_its_own_tips() {
+        let all = [
+            ("ko", "k"),
+            ("en", "e"),
+            ("ko-phone", "kp"),
+            ("en-phone", "ep"),
+        ];
+        assert_eq!(super::pick_for(&all, "ko", true), "kp");
+        assert_eq!(super::pick_for(&all, "ja", true), "ep");
+        assert_eq!(super::pick_for(&all, "ko", false), "k");
+        assert_eq!(super::pick_for(&all[..2], "ko", true), "k");
+    }
+
     use super::*;
 
     #[test]

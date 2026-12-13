@@ -3338,6 +3338,18 @@ fn take_in(app: &Shared, title: Option<&str>, text: &str) {
         ..NewTask::default()
     };
     if let Some(id) = add_task(app, list, new, bottom, Vec::new(), false) {
+        // A filter such as Upcoming would not show a task with no date, and
+        // it seemed gone once its details closed: show its list instead.
+        let to = {
+            let a = app.borrow();
+            match a.at {
+                Where::View(v) if v != View::All => a.store.list_of(&id).map(|l| l.id.clone()),
+                _ => None,
+            }
+        };
+        if let Some(l) = to {
+            go(app, Where::List(l));
+        }
         open_detail(app, &id);
     }
 }
@@ -3571,13 +3583,15 @@ fn phone_reminders(app: &Shared) {
     platform::post_reminders(&a.store, now_ms());
 }
 
-const TIPS: [(&str, &str); 2] = [
+const TIPS: [(&str, &str); 4] = [
     ("ko", include_str!("../docs/tips-ko.md")),
     ("en", include_str!("../docs/tips-en.md")),
+    ("ko-phone", include_str!("../docs/tips-phone-ko.md")),
+    ("en-phone", include_str!("../docs/tips-phone-en.md")),
 ];
 
 fn tips_list() -> Vec<(String, String)> {
-    glasslet_shell::tips::parse(glasslet_shell::tips::pick(&TIPS, i18n::lang()))
+    glasslet_shell::tips::parse(glasslet_shell::tips::pick_here(&TIPS, i18n::lang()))
 }
 
 /// A press in the tips dialog or the menu's "Short tips".
@@ -4160,6 +4174,8 @@ fn start(args: Vec<String>) -> Result<(), slint::PlatformError> {
     let _ = slint::select_bundled_translation(lang);
 
     let mut store = Store::load(roots.clone());
+    // The Korean "Tasks" string is the default list's stored name ("할일",
+    // as the CLI and Day make it); lists of one name merge in sync, so keep it.
     store.default_name = t("Tasks").into();
     let today = store.zone.today(now_ms());
     let all: Vec<Tint> = ui.global::<Tints>().get_all().iter().collect();

@@ -1,6 +1,6 @@
-#### Quick add
+#### New task
 
-- **N**: the quick add field. Enter adds, and the field stays for the next task.
+- **N**: a new row at the top of the list. Type the title, Enter saves it and opens the next row, Esc ends.
 
 %%
 

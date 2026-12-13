@@ -1,5 +1,5 @@
 ## English	Korean (Glasslet Todo; one table for Rust and Slint)
-Todo	할일
+Todo	할 일
 Tasks	할일
 1 hour before	1시간 전
 10 min before	10분 전
@@ -40,7 +40,7 @@ List {} went to the trash	{} 목록을 휴지통으로 옮겼습니다
 List to the trash	목록 휴지통으로
 New list	새 목록 만들기
 New list {}	새 목록 {}
-New task	새 할일
+New task	새 할 일
 Tomorrow	내일
 Yesterday	어제
 Later this week	이번 주
@@ -65,9 +65,9 @@ Delete a digit	한 자리 지우기
 Delete for good?	아주 지우시겠습니까?
 “{}” cannot be brought back.	“{}”은(는) 되돌릴 수 없습니다.
 “{}” went to the trash	“{}”을(를) 휴지통으로 옮겼습니다
-{} tasks went to the trash	할일 {}개를 휴지통으로 옮겼습니다
-{} finished tasks went to the trash	완료한 할일 {}개를 휴지통으로 옮겼습니다
-{} tasks changed	할일 {}개를 바꿨습니다
+{} tasks went to the trash	할 일 {}개를 휴지통으로 옮겼습니다
+{} finished tasks went to the trash	완료한 할 일 {}개를 휴지통으로 옮겼습니다
+{} tasks changed	할 일 {}개를 바꿨습니다
 Details	자세히
 Done	완료
 Not done	안 끝남
@@ -81,10 +81,10 @@ Empty the trash	휴지통 비우기
 Empty the trash?	휴지통을 비우시겠습니까?
 {} items are deleted for good. This cannot be undone.	{}개를 아주 지웁니다. 되돌릴 수 없습니다.
 Every action has one key. Sticky keys work: press Alt or Ctrl, then the key. Repeats, focus timers and the small window come in the next release.	모든 동작에 키가 하나씩 있습니다. 고정 키도 됩니다: Alt나 Ctrl을 누른 뒤 키. 반복·집중 타이머·작은 창은 다음 판에 나옵니다.
-Finished tasks gather here.	끝낸 할일이 여기에 모입니다.
-Finished tasks to the trash?	완료한 할일을 휴지통으로 옮기시겠습니까?
+Finished tasks gather here.	끝낸 할 일이 여기에 모입니다.
+Finished tasks to the trash?	완료한 할 일을 휴지통으로 옮기시겠습니까?
 Finished to the trash…	완료된 것 휴지통으로…
-The finished tasks of {} go to the trash (kept 30 days).	{} 목록의 완료한 할일을 휴지통으로 옮깁니다 (30일 보관).
+The finished tasks of {} go to the trash (kept 30 days).	{} 목록의 완료한 할 일을 휴지통으로 옮깁니다 (30일 보관).
 Give back to the title	제목으로 돌려놓기
 Help	도움말
 It changed outside; shown again	밖에서 바뀌어 다시 보입니다
@@ -102,13 +102,13 @@ Next month	다음 달
 Previous month	지난 달
 No	아니요
 Yes	예
-No task matches. Words: @list #tag ! done overdue	맞는 할일이 없습니다. 거르기 말: @목록 #태그 ! 완료 지남
-No task matches this filter	이 필터에 맞는 할일이 없습니다
+No task matches. Words: @list #tag ! done overdue	맞는 할 일이 없습니다. 거르기 말: @목록 #태그 ! 완료 지남
+No task matches this filter	이 필터에 맞는 할 일이 없습니다
 Not a time	시각이 아닙니다
 Not found (changed outside?)	찾지 못했습니다 (밖에서 바뀌었습니까?)
 Not saved: {} changes wait (the disk or lock failed)	저장 안 됨: 바뀐 것 {}개가 기다립니다 (디스크나 잠금 실패)
 Note (- [ ] makes a step)	메모 (- [ ] 는 단계)
-Nothing due later. Tasks with a due after today show here.	앞으로 마감인 할일이 없습니다. 내일부터 마감인 할일이 여기 보입니다.
+Nothing due later. Tasks with a due after today show here.	앞으로 마감인 할 일이 없습니다. 내일부터 마감인 할 일이 여기 보입니다.
 Nothing overdue.	지난 마감이 없습니다.
 Nothing to redo	다시 할 것이 없습니다
 Nothing to undo	되돌릴 것이 없습니다
@@ -134,7 +134,7 @@ Unstar	별 빼기
 Steps {} of {} done	단계 {}/{} 끝남
 Tags (space between)	태그 (띄어 쓰기로 나눔)
 That occurrence is already finished	이미 끝낸 회차입니다
-That task was not found	그 할일을 찾지 못했습니다
+That task was not found	그 할 일을 찾지 못했습니다
 The copy is kept in trash/conflicts	사본은 trash/conflicts에 남겨 뒀습니다
 The trash is empty.	휴지통이 비었습니다.
 This list is from a newer Glasslet; read only	새 판 Glasslet의 목록이라 읽기만 합니다
@@ -174,9 +174,9 @@ Light	라이트
 Dark	다크
 Animations	애니메이션
 Default list	기본 목록
-New tasks go	새 할일 자리
+New tasks go	새 할 일 자리
 Clear finished rows at once	완료한 줄 바로 치우기
-Default reminder (a due with a time)	할일 기본 알림 (시각 있는 마감)
+Default reminder (a due with a time)	할 일 기본 알림 (시각 있는 마감)
 None	없음
 Week starts on (all Glasslet apps)	주 시작 요일 (모든 Glasslet 앱)
 Sunday	일요일
@@ -192,7 +192,7 @@ Data folder	데이터 폴더
 Quick add (Enter adds, the field stays)	빠른 추가 (Enter로 추가, 칸은 그대로)
 Search all lists	모든 목록 검색
 Today · upcoming · overdue · finished · all	오늘 · 예정 · 지난 마감 · 완료 · 전체
-Pick a task	할일 고르기
+Pick a task	할 일 고르기
 Pick more · pick all (Ctrl+click, Shift+click too)	더 고르기 · 모두 고르기 (Ctrl+클릭, Shift+클릭도)
 Edit the title	제목 고치기
 Done / not done	완료 / 되살리기
@@ -203,7 +203,7 @@ Due (picker: T today, W next week, 0 none)	마감 (달력: T 오늘, W 다음 �
 Reminder (Clock rings it)	알림 (Clock이 울림)
 Move to a list · go to a list	다른 목록으로 · 목록으로 가기
 Fold or open the finished group	완료 묶음 접기·펴기
-The task menu (right click too)	할일 메뉴 (오른쪽 클릭도)
+The task menu (right click too)	할 일 메뉴 (오른쪽 클릭도)
 Undo · redo (20 steps)	되돌리기 · 다시 (20단계)
 Closes the top thing first	맨 위 하나부터 닫기
 Help · settings · light or dark	도움말 · 설정 · 밝기
@@ -213,9 +213,9 @@ Open a list first (G)	목록을 먼저 여십시오 (G)
 This list…	이 목록…
 Done; next on {}	끝냈습니다. 다음은 {}
 It changed outside while you typed. Yes keeps what you typed; No shows the new text.	쓰는 사이 밖에서 바뀌었습니다. 예는 쓴 글을 지키고, 아니요는 새 글을 보여 줍니다.
-No finished tasks	끝낸 할일이 없습니다
+No finished tasks	끝낸 할 일이 없습니다
 The repeat is back at that date	반복을 그 회차로 되돌렸습니다
-This task changed outside	이 할일이 밖에서 바뀌었습니다
+This task changed outside	이 할 일이 밖에서 바뀌었습니다
 ## Google Drive sync (TODO-SYNC-DESIGN §14)
 Signing in to Google…	구글에 로그인하는 중…
 Syncing…	동기화하는 중…
@@ -230,11 +230,11 @@ just now	방금
 the sync stopped	동기화가 멈췄습니다
 Already syncing	이미 동기화하고 있습니다
 Google Drive sync is off (Settings)	구글 드라이브 동기화가 꺼져 있습니다(설정)
-Set this PC's clock: it is more than a day off, so tasks do not sync.	이 PC의 시계를 맞춰 주십시오. 하루 넘게 틀려서 할일을 동기화하지 않습니다.
+Set this PC's clock: it is more than a day off, so tasks do not sync.	이 PC의 시계를 맞춰 주십시오. 하루 넘게 틀려서 할 일을 동기화하지 않습니다.
 Join another Google account?	다른 구글 계정과 합치시겠습니까?
-This PC's {} tasks are joined with the Drive of {}.	이 PC의 할일 {}개를 {}의 드라이브와 합칩니다.
+This PC's {} tasks are joined with the Drive of {}.	이 PC의 할 일 {}개를 {}의 드라이브와 합칩니다.
 Go on with the sync?	동기화를 계속하시겠습니까?
-This sync sends {} tasks to the trash.	이번 동기화가 할일 {}개를 휴지통으로 보냅니다.
+This sync sends {} tasks to the trash.	이번 동기화가 할 일 {}개를 휴지통으로 보냅니다.
 The sync stopped to ask first: {}	동기화가 먼저 물어보려고 멈췄습니다: {}
 Google sign-in stopped working	구글 로그인이 풀렸습니다
 Sign in to Google again to keep syncing (Settings).	동기화를 이어 가려면 구글에 다시 로그인해 주십시오(설정).
@@ -252,7 +252,7 @@ Finish signing in to Google in your browser.	브라우저에서 구글 로그인
 Could not change it: {}	바꾸지 못했습니다: {}
 Off	꺼짐
 Google account	구글 계정
-Sync tasks with Google Drive	구글 드라이브로 할일 동기화
+Sync tasks with Google Drive	구글 드라이브로 할 일 동기화
 Last sync	마지막 동기화
 Sync now (F5)	지금 동기화 (F5)
 Open kept values ({})	보관한 값 열기 ({})
@@ -268,25 +268,25 @@ Google Tasks	구글 Tasks
 Sign in to Google first.	먼저 구글에 로그인해 주십시오.
 Allow Google Tasks in your browser.	브라우저에서 구글 Tasks를 허용해 주십시오.
 Google did not grant Tasks access	구글이 Tasks 권한을 주지 않았습니다
-Tasks will also show in Google Tasks.	이제 할일이 구글 Tasks에도 보입니다.
+Tasks will also show in Google Tasks.	이제 할 일이 구글 Tasks에도 보입니다.
 {}'s Google Tasks lists will show here.	이제 {} 계정의 구글 Tasks 목록이 여기에 보입니다.
 Google Tasks of {}	{} 계정의 구글 Tasks
 The Google Tasks mirror turned off: Google no longer accepts the sign-in (Settings).	구글 Tasks 거울이 꺼졌습니다: 구글이 로그인을 더 받지 않습니다(설정).
 Edited here and in Google Tasks; this PC's values won, Google's are kept (Settings › Kept values)	여기와 구글 Tasks에서 함께 고쳤습니다. 이 PC 값을 쓰고 구글 값은 보관했습니다(설정 › 보관한 값)
 Google Tasks: {}	구글 Tasks: {}
-Many tasks were deleted in Google Tasks. Move them to the trash here too?	구글 Tasks에서 할일을 많이 지웠습니다. 여기서도 휴지통으로 보내시겠습니까?
+Many tasks were deleted in Google Tasks. Move them to the trash here too?	구글 Tasks에서 할 일을 많이 지웠습니다. 여기서도 휴지통으로 보내시겠습니까?
 Off · sign in again	꺼짐 · 다시 로그인 필요
 Cancel sign-in	로그인 취소
 Sign-in cancelled.	로그인을 취소했습니다.
 Settings sync	설정 동기화
 Full screen	전체 화면
 Exit full screen	전체 화면 끝내기
-Starred tasks	별표표시됨
+Starred tasks	별표 표시됨
 Sorted lists keep their order: choose My order to move tasks	정렬한 목록은 순서를 못 바꿉니다: 정렬에서 "내 순서"를 고르십시오
-Subtasks are made in a list in My order	하위 할일은 "내 순서"인 목록에서 만듭니다
-Add a subtask	하위 할일 추가
-Make a subtask	하위 할일로
-Not a subtask	하위 할일에서 빼기
+Subtasks are made in a list in My order	하위 할 일은 "내 순서"인 목록에서 만듭니다
+Add a subtask	하위 할 일 추가
+Make a subtask	하위 할 일로
+Not a subtask	하위 할 일에서 빼기
 Sort…	정렬…
 My order	내 순서
 Starred first	별표 먼저
@@ -294,7 +294,7 @@ Recently added	최근 추가
 Date	날짜
 Today · upcoming · overdue · finished · all · starred	오늘 · 다가옴 · 지남 · 끝남 · 전체 · 별표
 Edit the title (a click too); Enter again: a new task below	제목 고치기(클릭도), 다시 Enter: 새 줄
-Make a subtask · back to the top level	하위 할일로 · 위 단계로
+Make a subtask · back to the top level	하위 할 일로 · 위 단계로
 To the top · to the bottom	맨 위로 · 맨 아래로
 Move mode: ↑ ↓ move, Home End to the ends, Enter or Esc ends	옮기기 모드: ↑↓ · Home End · Enter·Esc 끝
 Drag a row: reorder; right makes a subtask, left undoes it	줄 끌기: 순서, 오른쪽은 하위, 왼쪽은 풀기

@@ -77,7 +77,7 @@ Version: $VERSION
 Section: utils
 Priority: optional
 Architecture: $DEB_ARCH
-Depends: libc6, libssl3 | libssl3t64, libfontconfig1, libfreetype6, libxkbcommon0, libgl1, libegl1, libqt6core6t64 | libqt6core6, libqt6gui6t64 | libqt6gui6, libqt6widgets6t64 | libqt6widgets6, libqt6dbus6t64 | libqt6dbus6
+Depends: libc6, libssl3 | libssl3t64, libfontconfig1, libfreetype6, libxkbcommon0, libgl1, libegl1, libqt6core6t64 | libqt6core6, libqt6gui6t64 | libqt6gui6, libqt6widgets6t64 | libqt6widgets6, libqt6dbus6t64 | libqt6dbus6, qt6-wayland
 Recommends: unim-im-qt | ibus | fcitx5-frontend-qt6, libxkbcommon-x11-0, libxcursor1, libxi6, libxrandr2, pipewire-bin | pulseaudio-utils | alsa-utils
 Provides: glasslet, glasslet-calc
 Replaces: glasslet, glasslet-calc
@@ -104,7 +104,7 @@ Release: 1
 Summary: $DESC_SHORT
 License: MIT
 URL: https://github.com/from104/glasslet
-Requires: openssl-libs, fontconfig, freetype, libxkbcommon, mesa-libGL, mesa-libEGL, qt6-qtbase, qt6-qtbase-gui
+Requires: openssl-libs, fontconfig, freetype, libxkbcommon, mesa-libGL, mesa-libEGL, qt6-qtbase, qt6-qtbase-gui, qt6-qtwayland
 AutoReqProv: no
 # No /usr/lib/.build-id links: they would clash with other packages' ids.
 %define _build_id_links none

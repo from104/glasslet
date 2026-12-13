@@ -980,7 +980,7 @@ fn ls(ctx: &mut Ctx, args: &[String]) -> CliResult<()> {
     }
     if lines.is_empty() {
         lines.push(if ctx.ko() {
-            "할일 없음".into()
+            "할 일 없음".into()
         } else {
             "no tasks".into()
         });
@@ -1433,8 +1433,8 @@ fn step(ctx: &mut Ctx, args: &[String], indent: bool) -> CliResult<()> {
     let text = match (ctx.ko(), indent, changed) {
         (true, true, true) => "들여씀",
         (true, false, true) => "내어씀",
-        (true, true, false) => "그대로 (이미 하위 할일이거나 위에 할일이 없음)",
-        (true, false, false) => "그대로 (하위 할일이 아님)",
+        (true, true, false) => "그대로 (이미 하위 할 일이거나 위에 할 일이 없음)",
+        (true, false, false) => "그대로 (하위 할 일이 아님)",
         (false, true, true) => "indented",
         (false, false, true) => "outdented",
         (false, true, false) => "unchanged (already a subtask, or no task above)",

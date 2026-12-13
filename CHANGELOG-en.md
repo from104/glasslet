@@ -28,9 +28,14 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - Accessibility: the desktop's high contrast is followed (portal `contrast`, Windows high-contrast theme): solid glass and strong inks.
 - Accessibility: Calc's result and toasts are spoken (live-region announcements on the Qt backend). A toast is spoken once, when it comes.
 - Android: the phone's font size setting is applied at start (1.3 × the system scale).
+- `tools/e2e/`: hands-on tests on installed packages. Linux installs the deb or rpm in a Docker container (Ubuntu 26.04, Fedora 44; sway, KWin) and drives the five apps with wtype, a virtual pointer and AT-SPI; Android uses uiautomator on the emulator; Windows installs the MSI in a VM. Procedure in `docs/E2E-TEST.md`.
 - `tools/a11y/`: AT-SPI dump and check (`audit.sh`), Tab path (`tab-walk.sh`), static Slint check (`slint-lint.py`), contrast maths (`contrast.py`), contrast measured on a screenshot (`pixel-contrast.py`). `tools/warnings.sh`: the warning sweep in one run.
 
 ### Fixed
+- Desktop Todo: N (new task) did nothing on a first run. The default list is now created when the first task is saved. A shared task hidden by a filter view (Today and others) now opens its list.
+- deb and rpm now depend on the Qt Wayland platform plugin (`qt6-wayland`, `qt6-qtwayland`). Without it the apps fell back to XWayland in a Wayland session.
+- Korean wording: "할일" is now "할 일", "별표표시됨" is "별표 표시됨". The Calc `=` key is named "등호" instead of "계산" (the tab's name). The stored default list name "할일" is kept for sync.
+- Phones showed desktop shortcut tips. Each app now has phone tips (`docs/tips-phone-{ko,en}.md`), used on Android (`glasslet_shell::tips::pick_here`).
 - The lock recovery key was cut off on a phone (now two lines on a narrow screen).
 - Calc result digits looked white on every tint in the dark look. Accent inks (`Look.ink`, `Look.lift`) now keep the accent's hue and raise only its OKLCH lightness as far as contrast needs, instead of `brighter` (whose value overflows) and a mix with white. The result fields are a dark well instead of a white sheen, and the converted result follows the accent too.
 - Tooltips drawn away from their button. `KeyTooltip` used window coordinates as its parent's, so inside a parent not at the window's origin (a memo frame on a board) it was off, and every frame on a board drew one more tooltip. It now converts them, and a board shows only its own tooltip. A long tooltip wraps at 360 px.

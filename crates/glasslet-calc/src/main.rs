@@ -3277,14 +3277,16 @@ const HELP: [(&str, &str); 2] = [
 const HELP_ICONS: [&str; 3] = ["star", "book", "keyboard"];
 
 /// QCalc's short tips (content/tips), one per `%%` block.
-const TIPS: [(&str, &str); 2] = [
+const TIPS: [(&str, &str); 4] = [
     ("ko", include_str!("../docs/tips-ko.md")),
     ("en", include_str!("../docs/tips-en.md")),
+    ("ko-phone", include_str!("../docs/tips-phone-ko.md")),
+    ("en-phone", include_str!("../docs/tips-phone-en.md")),
 ];
 
 /// The tips in the current language: (title, body markdown).
 fn tips() -> Vec<(String, String)> {
-    glasslet_shell::tips::parse(glasslet_shell::tips::pick(&TIPS, i18n::lang()))
+    glasslet_shell::tips::parse(glasslet_shell::tips::pick_here(&TIPS, i18n::lang()))
 }
 
 /// QCalc ShowTips: the current tip, `n/15`, and whether it shows at start.
@@ -4135,10 +4137,11 @@ mod tests {
 
     #[test]
     fn tips_parse() {
-        for (lang, _) in super::TIPS {
-            glasslet_calc_core::i18n::set_lang(lang);
-            let tips = super::tips();
-            assert_eq!(tips.len(), 15, "{lang}");
+        for (lang, src) in super::TIPS {
+            let tips = glasslet_shell::tips::parse(src);
+            // QCalc's 15 on a desktop; the phone's own, which name taps.
+            let n = if lang.ends_with("-phone") { 6 } else { 15 };
+            assert_eq!(tips.len(), n, "{lang}");
             for (title, body) in &tips {
                 assert!(
                     !title.is_empty() && !body.contains("####"),

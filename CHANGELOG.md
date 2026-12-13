@@ -28,9 +28,14 @@ Glasslet의 주요 변경 사항 기록.
 - 접근성: 데스크톱 고대비 설정 따르기(포털 `contrast`, Windows 고대비 테마). 켜지면 유리가 불투명해지고 글자가 진해짐.
 - 접근성: Calc 결과와 토스트를 화면 낭독기가 읽음(Qt 백엔드 live region 알림). 토스트는 나타날 때 한 번.
 - Android: 휴대폰 글꼴 크기 설정을 앱 시작 때 반영(1.3배 × 시스템 배율).
+- `tools/e2e/`: 설치한 패키지로 하는 실기 테스트. Linux는 Docker 컨테이너(Ubuntu 26.04·Fedora 44, sway·KWin)에 deb·rpm을 설치하고 wtype·가상 포인터·AT-SPI로 다섯 앱을 조작, Android는 에뮬레이터에서 uiautomator로, Windows는 VM에 MSI를 설치해 조작. 절차는 `docs/E2E-TEST.md`.
 - `tools/a11y/`: AT-SPI 덤프·점검(`audit.sh`), Tab 경로(`tab-walk.sh`), Slint 정적 점검(`slint-lint.py`), 대비 계산(`contrast.py`), 화면 대비 측정(`pixel-contrast.py`). `tools/warnings.sh`: 경고 점검 한 번에.
 
 ### 수정
+- 처음 실행한 데스크톱 Todo에서 N(새 할 일)이 아무 일도 하지 않던 문제 해결. 기본 목록이 아직 없으면 첫 할 일을 저장할 때 만듦. 공유로 받은 할 일이 필터 보기(오늘 등)에서 가려지면 그 목록으로 옮겨 감.
+- deb·rpm 의존성에 Qt Wayland 플랫폼 플러그인(`qt6-wayland`, `qt6-qtwayland`) 추가. 없으면 Wayland 세션에서 XWayland로 뜸.
+- 한국어 문구: "할일"을 "할 일"로, "별표표시됨"을 "별표 표시됨"으로. Calc `=` 키 이름을 "계산"(탭 이름과 같음)에서 "등호"로. 저장된 기본 목록 이름 "할일"은 동기화 때문에 그대로 둠.
+- 휴대폰에서 데스크톱 단축키 팁이 보이던 문제 해결. 다섯 앱에 휴대폰 팁(`docs/tips-phone-{ko,en}.md`)을 따로 두고 Android에서는 그것을 씀(`glasslet_shell::tips::pick_here`).
 - 휴대폰에서 메모 잠금 복구 키 끝이 잘리던 문제 해결(좁은 화면에서 두 줄로 표시).
 - 다크 룩에서 Calc 결과 숫자가 틴트와 상관없이 흰색으로 보이던 문제 해결. 강조색 잉크(`Look.ink`, `Look.lift`)가 `brighter`의 명도 넘침과 흰색 섞기 대신 색상을 유지한 채 OKLCH 명도만 필요한 만큼 올림. 결과 칸은 흰 광택 대신 어두운 우물이 되고, 보조 결과 칸 숫자도 강조색을 따름.
 - 툴팁이 버튼 곁이 아닌 엉뚱한 곳에 그려지던 문제 해결. `KeyTooltip`이 창 좌표를 부모 좌표로 바꾸지 않아, 창 원점에 있지 않은 부모(보드 위 메모 틀) 안에서 어긋났고, 보드의 메모 틀마다 툴팁이 하나씩 더 그려짐. 이제 창 좌표를 변환하고, 보드에서는 보드의 툴팁 하나만 씀. 긴 툴팁은 360px에서 줄바꿈.

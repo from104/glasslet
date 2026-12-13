@@ -238,7 +238,9 @@ pub fn open_below(app: &Shared, id: &str) {
 
 /// Create, Add a task, `N`: a new row at the top of `list` (Google Tasks).
 pub fn open_top(app: &Shared, list: &str) {
-    if app.borrow().store.list(list).is_none() {
+    // The default list is made by the first write, so a new install has none
+    // yet; `N` still opens the row (it said "Press N" and did nothing).
+    if app.borrow().store.list(list).is_none() && list != glasslet_todo_core::store::DEFAULT_LIST {
         return;
     }
     open_draft(
@@ -388,10 +390,16 @@ fn commit_draft(app: &Shared, d: &Draft, title: &str) -> Option<String> {
     if !app.borrow().pending.is_empty() {
         crate::drain_pending(app);
     }
+    // No list yet: `None` makes the default list (open_top).
+    let target = {
+        let a = app.borrow();
+        (a.store.list(&d.list).is_some() || d.list != glasslet_todo_core::store::DEFAULT_LIST)
+            .then(|| d.list.clone())
+    };
     let r = if app.borrow().pending.is_empty() {
         app.borrow_mut()
             .store
-            .create(Some(&d.list), new.clone(), now)
+            .create(target.as_deref(), new.clone(), now)
     } else {
         Err(WriteError::Busy)
     };
@@ -401,7 +409,7 @@ fn commit_draft(app: &Shared, d: &Draft, title: &str) -> Option<String> {
             {
                 let mut a = app.borrow_mut();
                 a.pending.push(Op::Create {
-                    list: Some(d.list.clone()),
+                    list: target,
                     new,
                     bottom: d.parent.is_some(),
                 });

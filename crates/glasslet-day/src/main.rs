@@ -2982,13 +2982,15 @@ fn beat(app: &Shared) {
     }
 }
 
-const TIPS: [(&str, &str); 2] = [
+const TIPS: [(&str, &str); 4] = [
     ("ko", include_str!("../docs/tips-ko.md")),
     ("en", include_str!("../docs/tips-en.md")),
+    ("ko-phone", include_str!("../docs/tips-phone-ko.md")),
+    ("en-phone", include_str!("../docs/tips-phone-en.md")),
 ];
 
 fn tips_list() -> Vec<(String, String)> {
-    glasslet_shell::tips::parse(glasslet_shell::tips::pick(&TIPS, i18n::lang()))
+    glasslet_shell::tips::parse(glasslet_shell::tips::pick_here(&TIPS, i18n::lang()))
 }
 
 /// A press in the tips dialog or the menu's "Short tips".

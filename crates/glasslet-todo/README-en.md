@@ -9,7 +9,7 @@ Tasks are kept in plain files on your PC, and Google Tasks is a mirror you can s
 ## Features
 
 - **Lists and tasks.** Many lists, each with a tint. A task has a title, a note (two lines show in the row), a due date and time, a reminder and a star. Subtasks go one level deep.
-- **Rows as in Google Tasks.** The due date is a chip with a clock (overdue ones turn red: "6 days ago"). A press on the chip opens the date picker, as in Google Tasks; a right press opens the row's menu. A *Create* button, *All tasks*, *Starred* and the filters (today, upcoming, overdue, finished) sit in the side bar, with a checkbox per list.
+- **Rows as in Google Tasks.** The due date is a chip with a clock (overdue ones turn red: "6 days ago"). A press on the chip opens the date picker, as in Google Tasks; a right press opens the row's menu. A *Create* button, *All tasks*, *Starred tasks* and the filters (today, upcoming, overdue, finished) sit in the side bar, with a checkbox per list.
 - **Sort orders.** In a list's `⋯` menu: my order, date, starred first, recently added, title. Drag a row to reorder it, and drag right to make it a subtask.
 - **Quick add.** Type `보고서 내일 3시 @업무 #보고 !` and the due, list, tag and star are read from the sentence. Put the title in quotes to keep it as text.
 - **A wide window is a board.** Every ticked list is a column, and you drag a task from one column to another (its subtasks go along). Filters and search apply to every column.

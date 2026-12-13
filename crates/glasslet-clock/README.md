@@ -2,7 +2,7 @@
 
 [English](README-en.md)
 
-트레이에 상주하는 유리 아날로그 시계. [Glasslet Suite](../../README.md)의 앱. Suite 0.3.0에 첫 버전으로 포함.
+트레이에 상주하는 유리 시계(바늘·숫자·넘김 시계판). [Glasslet Suite](../../README.md)의 앱. Suite 0.3.0에 첫 버전으로 포함.
 
 ## 기능
 

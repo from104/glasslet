@@ -2,7 +2,7 @@
 
 [한국어](README.md)
 
-A glass analog clock that lives in the tray, part of the [Glasslet Suite](../../README-en.md). First version, in Suite 0.3.0.
+A glass clock (hands, digit or flip-card face) that lives in the tray, part of the [Glasslet Suite](../../README-en.md). First version, in Suite 0.3.0.
 
 ## Features
 

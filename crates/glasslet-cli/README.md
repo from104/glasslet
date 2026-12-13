@@ -78,7 +78,7 @@ glasslet-cli memo rm 회의                           # 휴지통으로. --purge
 |---|---|
 | `new TEXT\|-` | 새 메모. `--title`, `--board`, `--tint`, `--open`. `-`는 표준입력 |
 | `import FILE...` | 파일마다 메모 하나(`.md`, `.markdown`, `.txt`). `--board`, `--tint` |
-| `ls`, `search Q` | 목록과 검색. `--board`, `--limit`, `ls`만 `--search`, `--conflicts` |
+| `ls`, `search Q` | 목록과 검색. `--board`, `--limit`, `--conflicts`, `ls`만 `--search` |
 | `show ID`, `edit ID [TEXT\|-]` | 보기(`--raw`)와 수정(`--append`). 본문 인자가 없으면 `$EDITOR` |
 | `mv ID... BOARD`, `tint ID... T` | 보드 이동(`""` 또는 `/`는 바탕화면), 색(autumn, forest, azalea, amethyst, ocean, grey) |
 | `open [ID]` | Memo 창에서 열기. ID가 없으면 목록 |
@@ -88,7 +88,7 @@ glasslet-cli memo rm 회의                           # 휴지통으로. --purge
 | `lock ID... [--set]`, `unlock ID...` | 잠금(암호화)과 영구 해제. `--set`은 첫 암호를 만들고 복구 키를 한 번 출력 |
 | `lock --board B`, `unlock --board B` | 보드 잠금. 보드의 메모와 새 메모가 잠긴다 |
 | `lock --change-password` | 암호 변경. 표준입력의 첫 줄이 현재 암호, 다음 줄이 새 암호 |
-| `sync [now\|status\|google\|off\|folder PATH]` | Drive 동기화, 상태, 로그인, 데이터 폴더 |
+| `sync [now\|status\|google\|off\|folder PATH|default]` | Drive 동기화, 상태, 로그인, 데이터 폴더 |
 
 - ID는 메모 id(`.md` 뺀 파일명)의 앞부분, 경로(`업무/20261213-0130.md`), 제목 중 하나. 여러 개와 맞으면 종료 코드 2와 후보 목록. 보드는 경로(`업무/회의`) 또는 앱 표기(`업무 › 회의`).
 - 잠긴 메모: `show`, `edit`, `lock`, `unlock`은 `--password-stdin`으로 표준입력 첫 줄에서 암호를 읽는다(인자로는 받지 않음). 나머지 표준입력은 `edit ID -`의 본문. 잠긴 보드로 `new`나 `mv`를 할 때도 `--password-stdin`이 필요하다.

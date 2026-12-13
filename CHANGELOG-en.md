@@ -42,17 +42,17 @@ Checked: hands-on tests on installed packages (`docs/TEST-REPORT-2026-12-13.md`)
 - Desktop Todo: N (new task) did nothing on a first run. The default list is now created when the first task is saved.
 - Todo: some actions under a filter (Today, Starred and others) still checked the list screen, left over from §25 where the filter stays apart from the list. A task added with N under Today now gets today's date, under Starred a star, so it stays in view. Reordering and indenting are refused under a filter (they moved tasks among hidden ones). The linger after ticking in the Done filter follows the filter.
 - Calc: a result too long even at the smallest size (a radix-mode fraction, up to 128 digits) was cut at the field's edge and hid the base mark. The end now elides and the base mark stays.
-- deb and rpm now depend on the Qt Wayland platform plugin (`qt6-wayland`, `qt6-qtwayland`). Without it the apps fell back to XWayland in a Wayland session.
+- deb and rpm now depend on the Qt Wayland platform plugin (`qt6-wayland`, `qt6-qtwayland`). Installed without recommended packages, the apps did not start in a Wayland session without XWayland or with `GLASSLET_WAYLAND=1`.
 - Korean wording: "할일" is now "할 일", "별표표시됨" is "별표 표시됨". The Calc `=` key is named "등호" instead of "계산" (the tab's name). The stored default list name "할일" is kept for sync.
 - Phones showed desktop shortcut tips. Each app now has phone tips (`docs/tips-phone-{ko,en}.md`), used on Android (`glasslet_shell::tips::pick_here`).
 - Calc result digits looked white on every tint in the dark look. Accent inks (`Look.ink`, `Look.lift`) now keep the accent's hue and raise only its OKLCH lightness as far as contrast needs, instead of `brighter` (whose value overflows) and a mix with white. The result fields are a dark well instead of a white sheen, and the converted result follows the accent too.
 - Tooltips drawn away from their button. `KeyTooltip` used window coordinates as its parent's, so inside a parent not at the window's origin (a memo frame on a board) it was off, and every frame on a board drew one more tooltip. It now converts them, and a board shows only its own tooltip. A long tooltip wraps at 360 px.
 - A button's tooltip showed once and never again on that button (shared window and icon buttons, Calc history memo and long number). Setting the timer's `running` dropped its binding.
-- Secondary text (dates, counts, inactive tabs) fell under 4.5:1 on solid glass. `Look.soft` keeps the design's order of faintness with a floor. Accent text on dark glass (forest, ocean) is mixed with white to reach 4.5:1.
+- Secondary text (dates, counts, inactive tabs) fell under 4.5:1 on solid glass. `Look.soft` keeps the design's order of faintness with a floor. Accent text on dark glass (forest, ocean) keeps its hue and is lifted in lightness to reach 4.5:1.
 - The plate under text on thin glass got thinner near 65%. Below 80% it now tops the glass up to 80%.
 - The screen reader read captions inside buttons on their own, and closed pop-ups and menus (the Qt backend now marks hidden items invisible). Rows, fields and menu items have names and shortcut descriptions.
 - Focus taken before a screen reader connected was never announced (Qt backend).
-- Tab left Calc's tips dialog for the calculator behind it. "Show tips at start" takes the keyboard focus.
+- Tab left Calc's tips dialog for the calculator behind it. "Show tips on start" takes the keyboard focus.
 - Korean text in the formal 합쇼체 style throughout.
 - Calc's opacity step button stopped at 50% (the shared steps went down to 30%, Calc clamps at 50%).
 - Memo's and Clock's top bars on a phone were desktop size (30 px). At 200% text, Memo's search field and Clock's tab labels were cut off.
@@ -64,12 +64,12 @@ Checked: hands-on tests on installed packages (`docs/TEST-REPORT-2026-12-13.md`)
 - Default glass opacity raised to 0.9 in all five apps (was 0.78–0.88). Secondary and accent text grows stronger with the glass's transparency and keeps 4.5:1 over a white desktop.
 - The five desktop apps show one toast at a time; a new one takes the place of the last. Memo shows it in one window, the one last used, instead of the list and every board. Phones keep up to three.
 - Memo on Android: a board is called "메모 묶음" in Korean (`strings-android.tsv`). The desktop keeps "보드".
-- Korean is the default language of the docs. A doc in two languages keeps Korean under the base name (`README.md`) and English with `-en` (`README-en.md`). Release notes come from `CHANGELOG.md`; the deb also ships `README-en.md`.
+- Korean is the default language of the docs. A doc in two languages keeps Korean under the base name (`README.md`) and English with `-en` (`README-en.md`). Release notes come from `CHANGELOG.md`; the deb and rpm also ship `README-en.md`.
 - Five apps alike (docs/UX-GUIDELINES.md §11): the phone top bar (48 px, shared `PhoneButton` and `PhoneTitle`), finger-size phone menus, Calc's colour bar is the shared `ColourBar`, Day's sync icon is the cloud, one About page in the ≡ menu (`glasslet_shell::about`), one toast kind for undoing a deletion.
 - Wording: shortcuts as `Ctrl+1`; "Follow the desktop"; "Quit" in Korean as 종료; "The trash is empty." with a full stop.
 
 ### Removed
-- Snap package. The 0.4.0 Snap did not start (its Qt packages carried jammy's harfbuzz and Mesa, which shadowed gnome-42-2204's), and a strict Snap cannot reach the UNIM input method (Korean and voice input). The release, `packaging/build.sh` and the update check no longer have a Snap. Move a 0.4.0 Snap's data as README.md says.
+- Snap package. The 0.4.0 Snap did not start (its Qt packages carried jammy's harfbuzz and Mesa, which shadowed gnome-42-2204's), and a strict Snap cannot reach the UNIM input method (Korean and voice input). The release, `packaging/build.sh` and the update check no longer have a Snap. Move a 0.4.0 Snap's data as README-en.md says.
 
 ## [0.4.0] 2026-12-11
 

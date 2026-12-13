@@ -78,7 +78,7 @@ glasslet-cli memo rm Meeting                         # to the trash; --purge del
 |---|---|
 | `new TEXT\|-` | A new memo. `--title`, `--board`, `--tint`, `--open`. `-` reads standard input |
 | `import FILE...` | One memo per file (`.md`, `.markdown`, `.txt`). `--board`, `--tint` |
-| `ls`, `search Q` | List and search. `--board`, `--limit`; `--search` and `--conflicts` on `ls` only |
+| `ls`, `search Q` | List and search. `--board`, `--limit`, `--conflicts`; `--search` on `ls` only |
 | `show ID`, `edit ID [TEXT\|-]` | Show (`--raw`) and change (`--append`). With no text, `$EDITOR` |
 | `mv ID... BOARD`, `tint ID... T` | Move to a board (`""` or `/` = the desktop); colour (autumn, forest, azalea, amethyst, ocean, grey) |
 | `open [ID]` | Show it in Glasslet Memo; no ID opens the list |
@@ -88,7 +88,7 @@ glasslet-cli memo rm Meeting                         # to the trash; --purge del
 | `lock ID... [--set]`, `unlock ID...` | Lock (encrypt) and unlock for good. `--set` makes the first password and prints the recovery key once |
 | `lock --board B`, `unlock --board B` | Lock a board: its memos and new ones are locked |
 | `lock --change-password` | A new password. Standard input: the current password on the first line, the new one on the next |
-| `sync [now\|status\|google\|off\|folder PATH]` | Drive sync, its status, sign-in, the data folder |
+| `sync [now\|status\|google\|off\|folder PATH|default]` | Drive sync, its status, sign-in, the data folder |
 
 - An ID is the start of a memo's id (its file name without `.md`), its path (`Work/20261213-0130.md`) or its title. Several matches exit with 2 and list the candidates. A board is its path (`Work/Meetings`) or as the app shows it (`Work › Meetings`).
 - Locked memos: `show`, `edit`, `lock` and `unlock` read the password from the first line of standard input with `--password-stdin` (never from an argument). The rest of standard input is the text for `edit ID -`. `new` and `mv` into a locked board need `--password-stdin` too.

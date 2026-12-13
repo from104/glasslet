@@ -95,7 +95,7 @@ VM `win11`, 게스트 에이전트(`virsh qemu-agent-command`)로 다룬다. 시
 
 ```sh
 python3 packaging/windows/msi-in-vm.py --no-split            # target-audit/msi-<hash>/
-python3 tools/e2e/windows/e2e-win.py target-audit/msi-<hash>/GlassletSuite-0.4.0-x86_64.msi target-audit/e2e-win [app...]
+python3 tools/e2e/windows/e2e-win.py target-audit/msi-<hash>/GlassletSuite-0.4.1-x86_64.msi target-audit/e2e-win [app...]
 ```
 
 - VM 데스크톱에는 기현님의 개인 메모(스티커 메모)가 있다. 스크립트는 시작할 때 모든 창을 최소화하고(`Shell.Application.MinimizeAll`) 끝날 때 되돌린다. 유리 뒤로 메모가 비치지 않게 하기 위해서다. 화면은 앱 창 영역만 잘라 남기고 전체 화면 파일은 바로 지운다.

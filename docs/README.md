@@ -24,7 +24,7 @@ Design notes, plans and reviews for the [Glasslet Suite](../README-en.md). Most 
 | [TEST-REPORT-2026-12-06.md](TEST-REPORT-2026-12-06.md) | Every app on Linux, a Windows VM and the Android emulator: what passed, what was fixed | Report |
 | [PLAN-0.4.1.md](PLAN-0.4.1.md) ([English](PLAN-0.4.1-en.md)) | The 0.4.1 plan: accessibility, the five apps made alike, short tips | Done (0.4.1) |
 | [E2E-TEST.md](E2E-TEST.md) | Hands-on tests on installed packages: deb and rpm in containers, Android emulator, Windows VM; rules and scripts in `tools/e2e/` | How-to |
-| [TEST-REPORT-2026-12-13.md](TEST-REPORT-2026-12-13.md) | Hands-on run on the 0.4.1 packages: Ubuntu 26.04 and Fedora 44 containers, Android emulator; findings and fixes | Report |
+| [TEST-REPORT-2026-12-13.md](TEST-REPORT-2026-12-13.md) | Hands-on run on the 0.4.1 packages: deb and rpm in Ubuntu 26.04 and Fedora 44 containers, Flatpak, the MSI in a Windows 11 VM, the Android emulator; findings and fixes | Report |
 
 ## Sync and sign-in
 

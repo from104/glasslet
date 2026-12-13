@@ -3,7 +3,7 @@
 
 import { Icons } from "icons.slint";
 import { Look, ScrollHint, KeyFocus, KeyNav, UiTxt, Motion, Ease, Tip, Tint, Tints, PickItem } from "base.slint";
-import { Icon } from "pages.slint";
+import { Icon, PanelIcon } from "pages.slint";
 
 export { Look, Icons, ScrollHint, KeyFocus, KeyNav, UiTxt, Motion, Ease, Tip, Tint, Tints, PickItem }
 
@@ -251,24 +251,43 @@ export component BarButton inherits Rectangle {
     bt := TouchArea { clicked => { root.clicked(); } }
 }
 
-// A phone's top bar button (UX-GUIDELINES §11): a 48 px round target with a
-// 22 px icon, no fill until pressed. Memo, Clock and Todo use it.
-export component PhoneButton inherits Rectangle {
+// A round header button (UX-GUIDELINES §11), Day's look in every app: a
+// soft fill at rest, the accent's fill while what it opens is open. An icon,
+// the side panel's PanelIcon (`panel`), or a short text ("오늘"). 28 px on a
+// desktop, 44 px for a finger (`touch`).
+export component HeadButton inherits Rectangle {
+    in property <string> text;
     in property <string> icon;
     in property <string> spoken;
+    in property <color> accent: Look.fg;
+    // On: what it opens is open (the menu, the side panel, the colours).
     in property <bool> lit;
-    in property <color> tone: Look.fg.with-alpha(0.902);
+    // The side panel's button: PanelIcon, its column filled while lit.
+    in property <bool> panel;
+    in property <bool> touch;
+    // The icon's colour while not lit (the palette keeps its tint).
+    in property <color> tone: Look.fg.with-alpha(0.85);
     callback clicked;
-    width: 48px;
-    height: 48px;
-    border-radius: 24px;
     accessible-role: button;
     accessible-label: spoken;
     accessible-action-default => { root.clicked(); }
-    background: pt.pressed ? Look.fg.with-alpha(0.2) : root.lit ? Look.fg.with-alpha(0.12) : transparent;
-    animate background { duration: Motion.press; }
-    Icon { width: 22px; height: 22px; x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; d: root.icon; fill: root.tone; }
-    pt := TouchArea { clicked => { root.clicked(); } }
+    height: touch ? 44px : 28px;
+    horizontal-stretch: 0;
+    min-width: root.text != "" ? ht.preferred-width + 20px : self.height;
+    preferred-width: self.min-width;
+    border-radius: self.height / 2;
+    background: ha.pressed ? Look.fg.with-alpha(0.22) : root.lit ? root.accent.with-alpha(0.38) : ha.has-hover ? Look.fg.with-alpha(0.13) : Look.fg.with-alpha(0.05);
+    animate background { duration: ha.pressed ? Motion.press : Motion.hover; }
+    if root.icon != "" && !root.panel: Icon { x: (parent.width - 18px) / 2; y: (parent.height - 18px) / 2; width: 18px; height: 18px; d: root.icon; fill: root.lit ? Look.ink(root.accent) : root.tone; animate fill { duration: Motion.hover; } }
+    if root.panel: PanelIcon { x: (parent.width - 18px) / 2; y: (parent.height - 18px) / 2; open: root.lit; ink: root.lit ? Look.ink(root.accent) : root.tone; }
+    ht := Text { accessible-role: none; text: root.text; color: Look.fg; font-size: 12px; horizontal-alignment: center; vertical-alignment: center; }
+    KeyFocus { radius: root.height / 2; press => { root.clicked(); } }
+    ha := TouchArea { clicked => { root.clicked(); } }
+}
+
+// A phone's top bar button: HeadButton for a finger.
+export component PhoneButton inherits HeadButton {
+    touch: true;
 }
 
 // A phone's top bar title: one size and weight in every app.

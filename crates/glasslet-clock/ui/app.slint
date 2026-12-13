@@ -549,7 +549,9 @@ export component ClockWindow inherits Window {
                 // A phone's bar: ≡ (or ← on a page) · title · + · colour.
                 if root.mobile: HorizontalLayout {
                     height: 48px;
+                    spacing: 2px;
                     PhoneButton {
+                        accent: root.tint.accent;
                         icon: root.page != "" ? Icons.back : Icons.menu;
                         spoken: root.page != "" ? @tr("Back") : UiTxt.menu;
                         lit: root.menu-open;
@@ -565,16 +567,20 @@ export component ClockWindow inherits Window {
                             keys.focus();
                         }
                     }
+                    // Day's gap between ≡ and the title.
+                    Rectangle { width: 8px; }
                     PhoneTitle {
                         accessible-role: none;
                         text: root.page == "settings" ? @tr("Settings") : root.page == "trash" ? @tr("Trash") : root.page == "help" ? @tr("Help") : root.page == "about" ? @tr("About") : @tr("Clock");
                     }
                     if root.page == "": PhoneButton {
+                        accent: root.tint.accent;
                         icon: Icons.add;
                         spoken: root.tab == 0 ? @tr("Add a world clock") : root.tab == 1 ? @tr("New alarm") : root.tab == 2 ? @tr("New timer") : @tr("New stopwatch");
                         clicked => { root.dismiss-popups(); root.header("add"); }
                     }
                     PhoneButton {
+                        accent: root.tint.accent;
                         icon: Icons.palette;
                         spoken: @tr("Color");
                         lit: root.glass-open;

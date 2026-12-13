@@ -4,8 +4,8 @@
 // Pages: settings, trash, help. Logic lives in glasslet-todo-core; this
 // file shows state and sends key ids.
 
-import { Look, Icons, Tint, Tints, UiTxt, Motion, Ease, KeyFocus, Scrim, Appear, GlassPanel, MoveHandle, WindowButton, PopupMenu, MenuEntry, WindowMenu, WindowMenuItem, ToastStack, Toast, ConfirmDialog, ModalDialog, KeyTooltip, ScrollHint , ResizeEdges} from "@glasslet-ui/shell.slint";
-import { Icon, PanelIcon, SettingsPage, SettingRow, DocPage, DocRow, DocButton } from "@glasslet-ui/pages.slint";
+import { Look, Icons, Tint, Tints, UiTxt, Motion, Ease, KeyFocus, Scrim, Appear, GlassPanel, MoveHandle, WindowButton, PopupMenu, MenuEntry, WindowMenu, WindowMenuItem, ToastStack, Toast, ConfirmDialog, ModalDialog, KeyTooltip, ScrollHint , ResizeEdges, HeadButton, PhoneButton} from "@glasslet-ui/shell.slint";
+import { Icon, SettingsPage, SettingRow, DocPage, DocRow, DocButton } from "@glasslet-ui/pages.slint";
 import { ColourBar, SearchField } from "@glasslet-ui/glass.slint";
 import { TipsDialog } from "@glasslet-ui/tips.slint";
 import { TimeKeypad } from "@glasslet-ui/time.slint";
@@ -767,20 +767,18 @@ export component TodoWindow inherits Window {
                 if root.mobile: HorizontalLayout {
                     height: root.bar-h;
                     spacing: 2px;
-                    if root.page == "": RoundButton {
-                        touch: true;
+                    if root.page == "": PhoneButton {
+                        accent: root.tint.accent;
                         panel: true;
                         spoken: @tr("Lists and filters");
                         lit: root.panel-open;
-                        tone: Look.fg.with-alpha(0.902);
                         clicked => { root.panel-toggle(); }
                     }
-                    RoundButton {
-                        touch: true;
+                    PhoneButton {
+                        accent: root.tint.accent;
                         icon: root.page != "" ? Icons.back : Icons.menu;
                         spoken: root.page != "" ? @tr("Back") : UiTxt.menu;
                         lit: root.menu-open;
-                        tone: Look.fg.with-alpha(0.902);
                         clicked => {
                             if (root.page != "") {
                                 root.page = "";
@@ -795,6 +793,8 @@ export component TodoWindow inherits Window {
                             keys.focus();
                         }
                     }
+                    // Day's gap between ≡ and the title.
+                    Rectangle { width: 8px; }
                     Text {
                         horizontal-stretch: 1;
                         text: root.page == "settings" ? @tr("Settings") : root.page == "trash" ? @tr("Trash") : root.page == "help" ? @tr("Help") : root.page == "about" ? @tr("About") : root.heading;
@@ -805,22 +805,22 @@ export component TodoWindow inherits Window {
                         vertical-alignment: center;
                         overflow: elide;
                     }
-                    if root.page == "": RoundButton {
-                        touch: true;
+                    if root.page == "": PhoneButton {
+                        accent: root.tint.accent;
                         icon: Icons.search;
                         spoken: @tr("Search");
                         lit: root.searching;
                         clicked => { root.close-popups(); root.key(root.searching ? "search-end" : "search"); }
                     }
-                    if root.sync-state != 0: RoundButton {
-                        touch: true;
+                    if root.sync-state != 0: PhoneButton {
+                        accent: root.tint.accent;
                         icon: Icons.cloud;
                         spoken: root.sync-note;
                         tone: root.sync-state >= 3 ? Look.danger-ink : root.sync-state == 1 || root.sync-flash ? Look.ink(root.tint.accent) : Look.fg.with-alpha(0.6);
                         clicked => { root.close-popups(); root.header("sync"); }
                     }
-                    RoundButton {
-                        touch: true;
+                    PhoneButton {
+                        accent: root.tint.accent;
                         icon: Icons.palette;
                         spoken: @tr("Color and opacity");
                         lit: root.glass-open;
@@ -889,13 +889,13 @@ export component TodoWindow inherits Window {
                         if root.panel-mode && !root.mobile: HorizontalLayout {
                             height: root.touch ? 40px : 28px;
                             alignment: start;
-                            WindowButton {
+                            HeadButton {
                                 touch: root.touch;
+                                panel: true;
                                 spoken: @tr("Lists and filters") + " (L)";
                                 lit: root.panel-open;
                                 accent: root.tint.accent;
                                 clicked => { root.close-dialogs(); root.panel-toggle(); }
-                                PanelIcon { x: 3px; y: 3px; open: root.panel-open; ink: root.panel-open ? Look.ink(root.tint.accent) : Look.fg.with-alpha(0.902); }
                             }
                         }
                         // Search (and quick add only when something fills it, such as

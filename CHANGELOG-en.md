@@ -47,6 +47,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - Clock's Back closed the page before its confirm dialog. A press on Calc's confirm backdrop did not close it.
 
 ### Changed
+- Phone top bar buttons follow Day's look: a 44 px circle with a soft fill at rest, an 18 px icon, 2 px apart, an accent fill while what it opens is open. Todo, Memo and Clock use Day's shared `HeadButton` and `PhoneButton`. The panel button of a narrow desktop Todo window is Day's 28 px button too.
 - Default glass opacity raised to 0.9 in all five apps (was 0.78–0.88). Secondary and accent text grows stronger with the glass's transparency and keeps 4.5:1 over a white desktop.
 - The five desktop apps show one toast at a time; a new one takes the place of the last. Memo shows it in one window, the one last used, instead of the list and every board. Phones keep up to three.
 - Memo on Android: a board is called "메모 묶음" in Korean (`strings-android.tsv`). The desktop keeps "보드".

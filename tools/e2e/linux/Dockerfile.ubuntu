@@ -1,0 +1,10 @@
+# Test bench for the installed deb: a headless sway, wtype, grim and a private
+# AT-SPI bus. Only the tools are here; the deb is installed at run time
+# (tools/e2e/linux/run.sh), so its own Depends decide what else comes in.
+FROM ubuntu:26.04
+ENV DEBIAN_FRONTEND=noninteractive
+RUN apt-get update && apt-get install -y --no-install-recommends \
+      sway wtype grim dbus dbus-x11 at-spi2-core python3 python3-gi gir1.2-atspi-2.0 \
+      fonts-noto-cjk fonts-noto-color-emoji xdg-utils ca-certificates jq file \
+    && rm -rf /var/lib/apt/lists/*
+# uid 1000 is the image's own "ubuntu" user.

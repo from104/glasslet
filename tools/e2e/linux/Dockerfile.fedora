@@ -1,0 +1,6 @@
+# Test bench for the installed rpm, on a KDE compositor (kwin_wayland --virtual).
+FROM fedora:44
+RUN dnf -y install --setopt=install_weak_deps=False kwin-wayland sway wtype grim dbus-daemon dbus-tools \
+      at-spi2-core python3-gobject gobject-introspection at-spi2-atk google-noto-sans-cjk-fonts jq file procps-ng \
+    && dnf clean all
+RUN useradd -m -u 1000 tester

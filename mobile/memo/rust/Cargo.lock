@@ -1521,7 +1521,7 @@ dependencies = [
 
 [[package]]
 name = "glasslet-calc-core"
-version = "0.4.0"
+version = "0.4.1"
 dependencies = [
  "bigdecimal",
  "glasslet-shell",
@@ -1530,7 +1530,7 @@ dependencies = [
 
 [[package]]
 name = "glasslet-drive"
-version = "0.4.0"
+version = "0.4.1"
 dependencies = [
  "glasslet-google",
  "glasslet-shell",
@@ -1539,7 +1539,7 @@ dependencies = [
 
 [[package]]
 name = "glasslet-google"
-version = "0.4.0"
+version = "0.4.1"
 dependencies = [
  "getrandom 0.4.3",
  "glasslet-shell",
@@ -1549,7 +1549,7 @@ dependencies = [
 
 [[package]]
 name = "glasslet-memo-core"
-version = "0.4.0"
+version = "0.4.1"
 dependencies = [
  "argon2",
  "base64",
@@ -1562,7 +1562,7 @@ dependencies = [
 
 [[package]]
 name = "glasslet-memo-mobile"
-version = "0.4.0"
+version = "0.4.1"
 dependencies = [
  "android_logger",
  "glasslet-memo-core",
@@ -1580,7 +1580,7 @@ dependencies = [
 
 [[package]]
 name = "glasslet-memo-sync"
-version = "0.4.0"
+version = "0.4.1"
 dependencies = [
  "glasslet-drive",
  "glasslet-google",
@@ -1605,7 +1605,7 @@ dependencies = [
 
 [[package]]
 name = "glasslet-settings-sync"
-version = "0.4.0"
+version = "0.4.1"
 dependencies = [
  "glasslet-calc-core",
  "glasslet-drive",
@@ -1617,7 +1617,7 @@ dependencies = [
 
 [[package]]
 name = "glasslet-shell"
-version = "0.4.0"
+version = "0.4.1"
 dependencies = [
  "libc",
  "log",
@@ -1627,7 +1627,7 @@ dependencies = [
 
 [[package]]
 name = "glasslet-ui"
-version = "0.4.0"
+version = "0.4.1"
 
 [[package]]
 name = "glob"

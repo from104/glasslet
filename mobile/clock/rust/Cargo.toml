@@ -4,7 +4,7 @@
 # (vendor/slint-android).
 [package]
 name = "glasslet-clock-mobile"
-version = "0.4.0"
+version = "0.4.1"
 edition = "2024"
 license = "MIT"
 publish = false

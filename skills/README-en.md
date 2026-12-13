@@ -13,6 +13,20 @@
 
 ## Install
 
+In one line, without the repository:
+
+```sh
+curl -fsSL https://glasslet.atit.app/skill.sh | sh       # Linux, macOS
+```
+
+```powershell
+irm https://glasslet.atit.app/skill.ps1 | iex            # Windows
+```
+
+It copies `skills/glasslet` of one pinned commit into the two folders above, and moves files into place only after each matches the SHA-256 written in the script. Run again, it leaves the same commit as is and swaps in a new pin. Folders and links it did not make are left alone. To remove: `sh -s -- --remove`; on Windows `& ([scriptblock]::Create((irm https://glasslet.atit.app/skill.ps1))) -Remove`. The skill calls `glasslet-cli`, so install the Suite first. `tools/install/pin-skill.sh` moves the pin.
+
+From the repository:
+
 ```sh
 tools/agent-skill/install.sh            # links skills/glasslet into the two folders above
 tools/agent-skill/install.sh --remove   # removes the links

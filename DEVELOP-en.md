@@ -192,6 +192,7 @@ The release carries the deb, rpm, Flatpak, MSI and five Android APKs, one per ap
 6. **Install test.** Download the packages from 5, install each format and drive the five apps as [E2E-TEST.md](docs/E2E-TEST.md) says: deb (Ubuntu), rpm (Fedora), Flatpak, MSI (Windows VM), the five APKs (emulator). In each package check the version, the built-in Google client (the `client_id` in the binaries), the window size (against the deb) and the data folders. A green CI is not enough.
 7. **Google sign-in.** Sign in and sync once with a real account in an installed package. The account's owner does this; a test session never presses sign-in or sync.
 8. **Tag and publish.** After approval, push the tag `vX.Y.Z`. release.yml builds the packages and makes a draft release. On the machine with the release key run `packaging/android/release-apks.sh vX.Y.Z` (`--no-build` for the APKs tested in 6): it checks the key and the version, adds the APKs and their `SHA256SUMS` lines, and publishes the release. Then check the release's assets and `SHA256SUMS`.
+9. **One-line install.** `tools/install/install.sh` and `install.ps1` find the latest release themselves; nothing to change. Check in a clean container that `curl -fsSL https://glasslet.atit.app/install.sh | sh` installs the new version. If the skill changed, `tools/install/pin-skill.sh vX.Y.Z` rewrites the pin and hashes in `skill.sh` and `skill.ps1`; commit that. Copy the four scripts into `public/` of the glasslet.atit.app site and deploy it (`npx wrangler deploy`).
 
 ## Files and compatibility
 

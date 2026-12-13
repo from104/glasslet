@@ -13,6 +13,20 @@
 
 ## 설치
 
+저장소 없이 한 줄로:
+
+```sh
+curl -fsSL https://glasslet.atit.app/skill.sh | sh       # Linux, macOS
+```
+
+```powershell
+irm https://glasslet.atit.app/skill.ps1 | iex            # Windows
+```
+
+위 두 폴더에 고정된 커밋의 `skills/glasslet`을 복사한다. 파일마다 스크립트에 적힌 SHA-256과 맞춰 본 뒤에만 옮긴다. 다시 실행하면 같은 커밋이면 그대로 두고, 핀이 바뀌었으면 갈아 끼운다. 이 스크립트가 만들지 않은 폴더나 링크는 건드리지 않는다. 지울 때는 `sh -s -- --remove`, Windows는 `& ([scriptblock]::Create((irm https://glasslet.atit.app/skill.ps1))) -Remove`. 스킬은 `glasslet-cli`를 부르므로 Suite가 먼저 설치돼 있어야 한다. 핀은 `tools/install/pin-skill.sh`로 바꾼다.
+
+저장소에서:
+
 ```sh
 tools/agent-skill/install.sh            # 위 두 폴더에 skills/glasslet 링크
 tools/agent-skill/install.sh --remove   # 링크 제거

@@ -66,6 +66,20 @@ cargo test                 # 모든 crate
 
 GitHub 릴리스마다 형식별로 Suite 전체가 든 패키지가 하나씩 있다: deb와 rpm(`glasslet-suite`), Flatpak, Windows MSI. 스토어 배포 없음. Clock이 하루 한 번 새 릴리스를 확인하며 MSI, deb, rpm은 그 자리에서 업데이트한다. macOS 패키지 없음, macOS는 소스 빌드. `packaging/build.sh <대상>`으로 직접 빌드도 가능. [DEVELOP.md](DEVELOP.md#패키지)와 [PACKAGING-PLAN.md](docs/PACKAGING-PLAN.md) 참고.
 
+### 한 줄 설치
+
+```sh
+curl -fsSL https://glasslet.atit.app/install.sh | sh      # Linux x86_64
+```
+
+```powershell
+irm https://glasslet.atit.app/install.ps1 | iex           # Windows 10, 11 (PowerShell)
+```
+
+최신 릴리스의 패키지를 받아 같은 릴리스의 `SHA256SUMS`로 확인한 뒤 설치한다. Linux는 이미 설치된 형식을 따르고, 없으면 apt가 있을 때 deb, dnf·zypper가 있을 때 rpm, 그 밖에는 Flatpak(`--user`)을 고른다. deb·rpm은 sudo를, MSI는 관리자 권한을 한 번 묻는다. 같은 판이 있으면 아무것도 하지 않고, 설치된 판이 더 새것이어도 내리지 않는다. `GLASSLET_FORMAT=deb|rpm|flatpak`로 형식을, `GLASSLET_VERSION=0.4.0`으로 판을 정한다. 스크립트 원본은 [tools/install/](tools/install/).
+
+### 패키지 직접 설치
+
 ```sh
 sudo apt install ./glasslet-suite_0.4.1_amd64.deb
 sudo dnf install ./glasslet-suite-0.4.1-1.x86_64.rpm

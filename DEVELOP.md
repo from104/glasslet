@@ -192,6 +192,7 @@ Linux에서 Windows 빌드: `cargo build --release --target x86_64-pc-windows-gn
 6. **설치 시험.** 5의 패키지를 받아 형식마다 설치하고 [E2E-TEST.md](docs/E2E-TEST.md) 절차로 다섯 앱을 움직인다: deb(Ubuntu), rpm(Fedora), Flatpak, MSI(Windows VM), APK 다섯 개(에뮬레이터). 패키지마다 버전, 내장 구글 클라이언트(바이너리 안의 `client_id`), 창 크기(deb와 비교), 자료 폴더를 본다. CI 초록만으로 넘기지 않는다.
 7. **구글 로그인.** 설치한 패키지에서 실제 계정으로 로그인과 동기화 한 번. 계정 주인이 직접 한다. 시험 세션은 로그인과 동기화를 누르지 않는다.
 8. **태그와 게시.** 승인을 받은 뒤 `vX.Y.Z` 태그를 push한다. release.yml이 패키지를 빌드해 릴리스 초안을 만든다. 릴리스 키가 있는 기기에서 `packaging/android/release-apks.sh vX.Y.Z`(6에서 시험한 APK면 `--no-build`): 키·버전 확인, APK와 `SHA256SUMS` 줄 추가, 릴리스 게시. 게시 뒤 릴리스 자산 목록과 `SHA256SUMS`를 확인한다.
+9. **한 줄 설치.** `tools/install/install.sh`·`install.ps1`은 최신 릴리스를 스스로 찾으므로 고칠 것이 없다. 깨끗한 컨테이너에서 `curl -fsSL https://glasslet.atit.app/install.sh | sh`로 새 판이 깔리는지 본다. 스킬이 바뀌었으면 `tools/install/pin-skill.sh vX.Y.Z`로 `skill.sh`·`skill.ps1`의 핀과 해시를 갈고 커밋한다. 네 스크립트를 glasslet.atit.app 사이트의 `public/`에 복사해 배포한다(`npx wrangler deploy`).
 
 ## 파일과 호환성
 

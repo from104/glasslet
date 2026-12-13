@@ -1164,10 +1164,7 @@ fn check(app: &Shared, id: &str) {
     }
     let linger = {
         let a = app.borrow();
-        next.is_none()
-            && !a.settings.no_linger
-            && !matches!(a.at, Where::View(View::Done))
-            && a.search.is_none()
+        next.is_none() && !a.settings.no_linger && a.filter != View::Done && a.search.is_none()
     };
     if linger {
         let seq = LINGER_SEQ.with(|c| {
@@ -1389,7 +1386,7 @@ fn star(app: &Shared, ids: Vec<String>) {
 fn shift_order(app: &Shared, n: i32) -> bool {
     let ordered = {
         let a = app.borrow();
-        a.search.is_none() && matches!(a.at, Where::List(_) | Where::View(View::All))
+        a.search.is_none() && a.filter == View::All
     };
     if !ordered {
         app.borrow_mut()
@@ -1458,7 +1455,7 @@ fn start_move(app: &Shared) -> bool {
     let Some(id) = id else { return false };
     let ordered = {
         let a = app.borrow();
-        a.search.is_none() && matches!(a.at, Where::List(_) | Where::View(View::All))
+        a.search.is_none() && a.filter == View::All
     };
     if !ordered {
         app.borrow_mut()
@@ -1541,7 +1538,7 @@ fn reorder_to(app: &Shared, ids: Vec<String>, top: bool) {
     // Only where hand order shows: never an unseen change (agy review #24).
     let refused = {
         let a = app.borrow();
-        if a.search.is_some() || !matches!(a.at, Where::List(_) | Where::View(View::All)) {
+        if a.search.is_some() || a.filter != View::All {
             Some(t("Date views cannot be reordered"))
         } else if !tree_ui::hand_sorted(&a) {
             Some(t(
@@ -2538,8 +2535,9 @@ fn lists_named(app: &App) -> Vec<(String, String)> {
         .collect()
 }
 
-fn default_due(app: &App) -> Option<Date> {
-    (app.at == Where::View(View::Today) && !app.quick_no_default).then(|| view::today(app))
+pub(crate) fn default_due(app: &App) -> Option<Date> {
+    // The filter, not `at`: `at` stays a list once one exists (§25).
+    (app.filter == View::Today && !app.quick_no_default).then(|| view::today(app))
 }
 
 fn quick_edited(app: &Shared, text: &str) {

@@ -102,11 +102,11 @@ def locked():
     return bool(out.strip())
 
 
-def window_rect(app):
-    """The app's top window (UIAutomation in the user's session)."""
+def window_rect(app, pid):
+    """The window of process pid (in the user's session)."""
     script = (f"{ROOT}\\rect.ps1")
     ps(f"Remove-Item {ROOT}\\rect-{app}.json -ErrorAction SilentlyContinue")
-    in_session(f"rect-{app}", f"powershell -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File {script} glasslet-{app} {ROOT}\\rect-{app}.json")
+    in_session(f"rect-{app}", f"powershell -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File {script} {pid} {ROOT}\\rect-{app}.json")
     for _ in range(20):
         time.sleep(0.5)
         _, out, _ = ps(f"Get-Content {ROOT}\\rect-{app}.json -ErrorAction SilentlyContinue")
@@ -118,9 +118,9 @@ def window_rect(app):
     return None
 
 
-def shot(app, name):
+def shot(app, pid, name):
     """A screenshot cropped to the app's window; the full frame is deleted."""
-    r = window_rect(app)
+    r = window_rect(app, pid)
     full = os.path.join(OUT, ".full.ppm")
     subprocess.run(["virsh", "screenshot", VM, full], capture_output=True)
     if r and os.path.exists(full) and r["w"] > 50 and r["h"] > 50 and r["x"] >= -16 and r["y"] >= -16:
@@ -146,8 +146,10 @@ def running(app):
     return out.split()
 
 
-def stop(app):
-    ps(f"Stop-Process -Name glasslet-{app} -Force -ErrorAction SilentlyContinue")
+def stop(pids):
+    """Only the processes this run started: 기현님 may have the same app open."""
+    if pids:
+        ps("Stop-Process -Force -ErrorAction SilentlyContinue -Id " + ",".join(pids))
 
 
 def cli(*args):
@@ -158,7 +160,7 @@ def cli(*args):
 
 
 RECT_PS1 = r"""
-param($proc, $out)
+param($id, $out)
 # Physical pixels (as virsh screenshot), the app brought to the front, and the
 # name of the process that holds the foreground afterwards.
 Add-Type @'
@@ -174,7 +176,7 @@ public static class W {
 }
 '@
 [W]::SetProcessDPIAware() | Out-Null
-$p = Get-Process $proc -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowHandle -ne 0 } | Select-Object -First 1
+$p = Get-Process -Id $id -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowHandle -ne 0 }
 if ($p) {
   $h = $p.MainWindowHandle
   [W]::ShowWindow($h, 9) | Out-Null
@@ -183,10 +185,49 @@ if ($p) {
   Start-Sleep -Milliseconds 400
   $r = New-Object W+R; [W]::GetWindowRect($h, [ref]$r) | Out-Null
   $fp = 0; [W]::GetWindowThreadProcessId([W]::GetForegroundWindow(), [ref]$fp) | Out-Null
-  $fg = (Get-Process -Id $fp -ErrorAction SilentlyContinue).ProcessName
-  @{x=$r.L; y=$r.T; w=$r.Rt-$r.L; h=$r.B-$r.T; fg=$fg} | ConvertTo-Json | Set-Content $out
+  @{x=$r.L; y=$r.T; w=$r.Rt-$r.L; h=$r.B-$r.T; fg="$fp"} | ConvertTo-Json | Set-Content $out
 }
 """
+
+
+def run_app(app):
+    ps(f"Remove-Item -Recurse -Force {ROOT}\\{app} -ErrorAction SilentlyContinue")  # a first run each time
+    before = set(running(app))
+    if before:
+        result(f"win.{app}.own", app, None, "already running (left alone)", sorted(before))
+    start(app)
+    new = [p for p in running(app) if p not in before]
+    check(f"win.{app}.run", app, "starts and stays", new, new)
+    if len(new) != 1:
+        stop(new)
+        return
+    pid = new[0]
+    r = shot(app, pid, f"{app}-01")
+    result(f"win.{app}.rect", app, None, "window rect", r)
+    front = bool(r) and r.get("fg") == pid
+    check(f"win.{app}.front", app, "window is in front before keys", front, r)
+    if not front:
+        stop(new)
+        return  # never type into another window (the desktop has personal notes)
+    if app == "calc":
+        time.sleep(2)  # see todo below
+        key("KEY_ESC", "KEY_DELETE")
+        typ("12*3")
+        key("KEY_ENTER")
+        shot(app, pid, "calc-02")
+    if app == "todo":
+        # No pause after N: a person types on at once. The pause before it lets
+        # the hidden PowerShell of window_rect() end; it can take the foreground
+        # for a moment, and keys sent then are lost (seen 2026-12-13).
+        time.sleep(2)
+        key("KEY_ESC", "KEY_N")
+        typ("[TEST] win task")
+        key("KEY_ENTER", "KEY_ESC")
+        time.sleep(1.5)
+        shot(app, pid, "todo-02")
+        _, out2, _ = ps(f"Get-ChildItem -Recurse {ROOT}\\todo\\data -Filter *.json | Get-Content -Raw")
+        check("win.todo.add", app, "N + title typed at once saves whole", "[TEST] win task" in out2, out2[:200])
+    stop(new)
 
 
 def main():
@@ -210,37 +251,11 @@ def main():
        f"Set-Content -Encoding ascii {ROOT}\\unmin.ps1 '(New-Object -ComObject Shell.Application).UndoMinimizeALL()'")
     in_session("min", f"powershell -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File {ROOT}\\min.ps1")
     time.sleep(2)
-    for app in APPS:
-        stop(app)
-        ps(f"Remove-Item -Recurse -Force {ROOT}\\{app} -ErrorAction SilentlyContinue")  # a first run each time
-        start(app)
-        pids = running(app)
-        check(f"win.{app}.run", app, "starts and stays", pids, pids)
-        r = shot(app, f"{app}-01")
-        result(f"win.{app}.rect", app, None, "window rect", r)
-        front = bool(r) and r.get("fg") == f"glasslet-{app}"
-        check(f"win.{app}.front", app, "window is in front before keys", front, r)
-        if not front:
-            stop(app)
-            continue  # never type into another window (the desktop has personal notes)
-        if app == "calc" and pids:
-            key("KEY_ESC", "KEY_DELETE")
-            typ("12*3")
-            key("KEY_ENTER")
-            shot(app, "calc-02")
-            rc2, out2, _ = ps(f"Get-ChildItem -Recurse {ROOT}\\calc\\config | Select -Expand FullName")
-            result("win.calc.files", app, None, "config files", out2.strip()[:200])
-        if app == "todo" and pids:
-            key("KEY_ESC", "KEY_N")
-            time.sleep(1)  # the new row takes the focus a moment later
-            typ("[TEST] win task")
-            key("KEY_ENTER", "KEY_ESC")
-            time.sleep(1.5)
-            shot(app, "todo-02")
-            _, out2, _ = ps(f"Get-ChildItem -Recurse {ROOT}\\todo\\data -Filter *.json | Get-Content -Raw")
-            check("win.todo.add", app, "N + title saves on first run", "win task" in out2, out2[:150])
-        stop(app)
-    in_session("unmin", f"powershell -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File {ROOT}\\unmin.ps1")
+    try:
+        for app in APPS:
+            run_app(app)
+    finally:
+        in_session("unmin", f"powershell -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File {ROOT}\\unmin.ps1")
     ps(f"Get-ChildItem -Recurse {ROOT} -Filter *.log | Select -Expand FullName")
     sys.exit(1 if failed else 0)
 

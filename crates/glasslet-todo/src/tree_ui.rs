@@ -380,9 +380,18 @@ pub fn put_draft(app: &App, out: &mut Vec<Built>) {
 
 fn commit_draft(app: &Shared, d: &Draft, title: &str) -> Option<String> {
     let now = crate::now_ms();
+    // A row added under a filter keeps showing there: Today gives it today,
+    // Starred a star.
+    let (due, star) = {
+        let a = app.borrow();
+        let due = crate::default_due(&a).map(|date| glasslet_todo_core::Due { date, time: None });
+        (due, a.filter == View::Starred)
+    };
     let new = NewTask {
         title: title.to_string(),
         parent: d.parent.clone(),
+        due,
+        star,
         ..NewTask::default()
     };
     // Writes that wait go first; when the disk or lock still fails, the new
@@ -460,10 +469,7 @@ fn commit_draft(app: &Shared, d: &Draft, title: &str) -> Option<String> {
 pub fn indent(app: &Shared, ids: Vec<String>, deeper: bool) {
     let ops: Vec<Op> = {
         let a = app.borrow();
-        if !hand_sorted(&a)
-            || !matches!(a.at, Where::List(_) | Where::View(View::All))
-            || a.search.is_some()
-        {
+        if !hand_sorted(&a) || a.filter != View::All || a.search.is_some() {
             drop(a);
             app.borrow_mut()
                 .toast(t("Subtasks are made in a list in My order"), 0, "");

@@ -9,6 +9,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 ## [Unreleased]
 
 ### Added
+- Memo lock, stage 2: lock a whole board (memos moved into it or made in it are locked too), change the password (the recovery key stays), hide locked memos' titles, lock when the screen locks (GNOME, freedesktop, logind, Windows, Android screen off), open with the phone's fingerprint or PIN (a Keystore key; the phone's PIN opens it too). `glasslet-cli memo lock --change-password`, `lock|unlock --board`.
+- Clock home-screen widget on Android: the time, the date and the next alarm (with its name). A tap opens Clock. Glass look, light and dark, resizable.
 - Memo lock: **Lock** and **Unlock for good** in a memo's menu. One app password (Argon2id); the text is stored as XChaCha20-Poly1305 ciphertext inside the same `.md`, only the title line shows. The first lock asks the password twice and shows a recovery key once. A locked memo's window is covered by the password field, the list shows a lock and the title, search finds the title only. Setting **Locked memos close after** (1, 5, 15, 60 minutes, or when Memo quits). `glasslet-cli memo lock|unlock` (`--set`, `--password-stdin`); `show` and `edit` of a locked memo exit 4 without the password. Design in `docs/MEMO-LOCK-DESIGN-en.md`.
 - Clock faces: hands, digits (segment font, the seconds as an arc on the rim) and flip cards (they fold over on a change; at once with reduced motion). The **Face** setting, the face menu, F on the clock tab, `glasslet-cli clock face [analog|digital|flip|next]`. The `face` setting syncs between PCs. The Glasslet LCD font moved to `glasslet-ui/ui/fonts/`, shared with Calc.
 - Memo settings **Change the data folder…**: picks with the system's folder dialog (`glasslet_shell::pick`: the XDG portal on Linux, else kdialog or zenity; the shell dialog on Windows), copies, checks and restarts. **Back to the default folder…** while another folder is in use. Replaces "Move to a synced folder…" and shows on Windows too.
@@ -29,6 +31,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - `tools/a11y/`: AT-SPI dump and check (`audit.sh`), Tab path (`tab-walk.sh`), static Slint check (`slint-lint.py`), contrast maths (`contrast.py`), contrast measured on a screenshot (`pixel-contrast.py`). `tools/warnings.sh`: the warning sweep in one run.
 
 ### Fixed
+- The lock recovery key was cut off on a phone (now two lines on a narrow screen).
 - Calc result digits looked white on every tint in the dark look. Accent inks (`Look.ink`, `Look.lift`) now keep the accent's hue and raise only its OKLCH lightness as far as contrast needs, instead of `brighter` (whose value overflows) and a mix with white. The result fields are a dark well instead of a white sheen, and the converted result follows the accent too.
 - Tooltips drawn away from their button. `KeyTooltip` used window coordinates as its parent's, so inside a parent not at the window's origin (a memo frame on a board) it was off, and every frame on a board drew one more tooltip. It now converts them, and a board shows only its own tooltip. A long tooltip wraps at 360 px.
 - A button's tooltip showed once and never again on that button (shared window and icon buttons, Calc history memo and long number). Setting the timer's `running` dropped its binding.

@@ -22,6 +22,19 @@
             </intent-filter>
         </activity>
         <receiver android:name="io.github.from104.glasslet.AlarmReceiver" android:exported="false" />
+        <!-- The home screen widget: time, date, next alarm. -->
+        <receiver android:name="io.github.from104.glasslet.clock.ClockWidget" android:exported="false"
+            android:label="@string/widget_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+                <action android:name="android.app.action.NEXT_ALARM_CLOCK_CHANGED" />
+                <action android:name="android.intent.action.TIME_SET" />
+                <action android:name="android.intent.action.TIMEZONE_CHANGED" />
+                <action android:name="android.intent.action.LOCALE_CHANGED" />
+                <action android:name="io.github.from104.glasslet.WIDGET" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/clock_widget" />
+        </receiver>
         <receiver android:name="io.github.from104.glasslet.BootReceiver" android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.BOOT_COMPLETED" />

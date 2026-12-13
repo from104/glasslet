@@ -39,3 +39,12 @@ Restored the board “{}”	“{}” 묶음을 되살렸습니다
 Could not restore the board.	메모 묶음을 되살리지 못했습니다.
 Restored the board “{}” with {} of {} memos (the others left the trash)	“{}” 묶음을 되살렸습니다. 메모 {}장이 돌아왔습니다(모두 {}장 중 나머지는 휴지통에 없습니다)
 To delete a board, use its menu: a right press on the bare board or on its name in the list (a long press on a phone). Its memos go to the trash.	메모 묶음을 지우려면 묶음 메뉴를 쓰십시오. 목록의 묶음 이름이나 묶음의 빈 자리를 길게 누르면 열립니다. 묶음의 메모는 휴지통으로 갑니다.
+Locking a board needs the lock open.	묶음을 잠그려면 잠금을 먼저 열어야 합니다.
+Board locked: its memos and new ones are locked.	묶음을 잠갔습니다. 묶음의 메모와 새 메모가 잠깁니다.
+Board unlocked: its memos are plain again.	묶음 잠금을 풀었습니다. 묶음의 메모가 평문으로 돌아갔습니다.
+Could not lock the board.	묶음을 잠그지 못했습니다.
+Could not unlock the board.	묶음 잠금을 풀지 못했습니다.
+Lock board	메모 묶음 잠그기
+Unlock board	메모 묶음 잠금 풀기
+This board is locked: a new memo in it needs the lock open.	잠긴 메모 묶음입니다. 새 메모를 만들려면 잠금을 먼저 열어야 합니다.
+Unlocking a board needs the lock open.	메모 묶음 잠금을 풀려면 잠금을 먼저 열어야 합니다.

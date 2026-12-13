@@ -225,6 +225,57 @@ public final class Helper {
         });
     }
 
+    private static volatile int screenOffs;
+    private static boolean watchingScreen;
+
+    /** Screen-offs since the first call (Memo's lock closes on them). */
+    public static int screenOffs(Activity a) {
+        if (!watchingScreen) {
+            watchingScreen = true;
+            a.getApplicationContext().registerReceiver(new android.content.BroadcastReceiver() {
+                @Override
+                public void onReceive(Context c, Intent i) {
+                    screenOffs++;
+                }
+            }, new android.content.IntentFilter(Intent.ACTION_SCREEN_OFF));
+        }
+        return screenOffs;
+    }
+
+    /**
+     * Memo's lock by the phone's own lock (LockBio): "available", "stored",
+     * "forget", "open" (arg: the prompt's title), "take". Answers "1"/"0"
+     * or take()'s text. Keys go through bioSave and bioKeys as bytes.
+     */
+    public static String bio(Activity a, String cmd, String arg) {
+        switch (cmd) {
+            case "available":
+                return LockBio.available(a) ? "1" : "0";
+            case "stored":
+                return LockBio.stored(a) ? "1" : "0";
+            case "forget":
+                LockBio.forget(a);
+                return "";
+            case "open":
+                LockBio.open(a, arg);
+                return "";
+            case "take":
+                return LockBio.take();
+            default:
+                return "";
+        }
+    }
+
+    /** Keep the open keys behind the phone's lock (wipes `keys`). */
+    public static void bioSave(Activity a, byte[] keys, String title) {
+        LockBio.save(a, keys, title);
+    }
+
+    /** The keys opened by the phone's lock, once ("ok"); null otherwise. */
+    public static byte[] bioKeys(Activity a) {
+        return LockBio.keys();
+    }
+
     public static void scheduleAlarms(Activity a, long[] at, String[] titles) {
         try { Alarms.schedule(a.getApplicationContext(), at, titles); } catch (Throwable ignored) {}
     }

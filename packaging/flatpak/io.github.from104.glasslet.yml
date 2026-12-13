@@ -28,6 +28,10 @@ finish-args:
   - --filesystem=xdg-config/autostart:create
   # Clock's alarms and reminders.
   - --talk-name=org.freedesktop.Notifications
+  # Memo locks its locked memos when the screen locks (their broadcast
+  # ActiveChanged reaches the app only with talk).
+  - --talk-name=org.gnome.ScreenSaver
+  - --talk-name=org.freedesktop.ScreenSaver
   # Memo's and Clock's tray icons.
   - --talk-name=org.kde.StatusNotifierWatcher
   # Clock's sounds go through the system player.

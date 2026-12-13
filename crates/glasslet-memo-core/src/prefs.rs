@@ -83,6 +83,10 @@ pub struct Prefs {
     /// Locked memos close again after this many minutes without use; 0 =
     /// open until Memo quits (docs/MEMO-LOCK-DESIGN.md).
     pub lock_after: u32,
+    /// Locked memos write no title line (MEMO-LOCK-DESIGN §9.2).
+    pub hide_locked_titles: bool,
+    /// Locked memos close when the screen locks (§9.4).
+    pub lock_on_screen_lock: bool,
     pub list: Geometry,
     /// The list window was open at quit: it opens again at the start, with
     /// the memos and boards.
@@ -114,6 +118,8 @@ impl Default for Prefs {
             data_dir: String::new(),
             motion: true,
             lock_after: 5,
+            hide_locked_titles: false,
+            lock_on_screen_lock: true,
             list: Geometry::default(),
             list_open: false,
             list_folded: Vec::new(),
@@ -175,6 +181,8 @@ impl Prefs {
             .get("lockAfter")
             .and_then(Value::as_u64)
             .map_or(5, |m| m.min(24 * 60) as u32);
+        p.hide_locked_titles = b(&o, "hideLockedTitles").unwrap_or(false);
+        p.lock_on_screen_lock = b(&o, "lockOnScreenLock").unwrap_or(true);
         p.show_tips = b(&o, "showTips");
         p.list = geom_from(o.get("list"));
         p.list_open = o
@@ -265,6 +273,8 @@ impl Prefs {
             "dataDir",
             "motion",
             "lockAfter",
+            "hideLockedTitles",
+            "lockOnScreenLock",
             "showTips",
             "list",
             "board",
@@ -287,6 +297,8 @@ impl Prefs {
         o.insert("dataDir".into(), json!(self.data_dir));
         o.insert("motion".into(), json!(self.motion));
         o.insert("lockAfter".into(), json!(self.lock_after));
+        o.insert("hideLockedTitles".into(), json!(self.hide_locked_titles));
+        o.insert("lockOnScreenLock".into(), json!(self.lock_on_screen_lock));
         if let Some(b) = self.show_tips {
             o.insert("showTips".into(), json!(b));
         }

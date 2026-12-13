@@ -43,6 +43,8 @@ public final class Alarms {
             names.append(titles[i]);
         }
         p.edit().putInt("n", at.length).putString("at", times.toString()).putString("titles", names.toString()).apply();
+        // Clock's home screen widget shows the next one (no receiver elsewhere).
+        c.sendBroadcast(new Intent("io.github.from104.glasslet.WIDGET").setPackage(c.getPackageName()));
     }
 
     /** After a reboot or an update: the kept list again (future times only). */

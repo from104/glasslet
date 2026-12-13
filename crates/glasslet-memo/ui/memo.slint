@@ -69,6 +69,8 @@ export component MemoBody inherits Rectangle {
     in property <string> recovery;
     // Stage 1 for a lock asked for (not a sealed memo): it can be cancelled.
     in property <bool> lock-can-cancel;
+    // A phone that keeps the keys behind its own lock (fingerprint, PIN).
+    in property <bool> lock-bio;
     // "open" (password), "recovery" (key), "set" (password twice), "done"
     // (the recovery key was seen), "cancel".
     callback lock-answer(string, string, string);
@@ -817,18 +819,22 @@ export component MemoBody inherits Rectangle {
                         }
                     }
                     // The recovery key, selectable for copying.
+                    // Narrow: the key wraps after a dash and the box grows (the
+                    // copy keeps it whole).
                     if root.lock-stage == 3: Rectangle {
-                        height: 34px;
+                        height: max(34px, rk.preferred-height + 12px);
                         border-radius: 6px;
                         background: Look.fg.with-alpha(0.07);
                         rk := TextInput {
                             accessible-label: @tr("Recovery key");
                             x: 8px;
                             width: parent.width - 44px;
-                            height: parent.height;
+                            y: (parent.height - self.height) / 2;
+                            height: self.preferred-height;
                             vertical-alignment: center;
                             horizontal-alignment: center;
-                            single-line: true;
+                            single-line: false;
+                            wrap: word-wrap;
                             read-only: true;
                             text: root.recovery;
                             // Enter or Escape: written down.
@@ -838,8 +844,7 @@ export component MemoBody inherits Rectangle {
                                 reject
                             }
                             color: Look.fg;
-                            // 39 letters fit a phone's width.
-                            font-size: min(13px, self.width / 25);
+                            font-size: 13px;
                             font-weight: 600;
                         }
                         // Copy it.
@@ -864,6 +869,24 @@ export component MemoBody inherits Rectangle {
                         font-size: 12px;
                         horizontal-alignment: center;
                         wrap: word-wrap;
+                    }
+                    // The phone's own lock opens it too.
+                    if root.lock-stage == 1 && root.lock-bio: HorizontalLayout {
+                        alignment: center;
+                        Rectangle {
+                            width: bl.preferred-width + 28px;
+                            height: 34px;
+                            border-radius: 8px;
+                            background: bbt.has-hover ? Look.fg.with-alpha(0.15) : Look.fg.with-alpha(0.1);
+                            animate background { duration: Motion.hover; }
+                            border-width: 1px;
+                            border-color: root.tint.accent.with-alpha(0.8);
+                            accessible-role: button;
+                            accessible-label: bl.text;
+                            accessible-action-default => { root.lock-answer("bio", "", ""); }
+                            bl := Text { accessible-role: none; text: @tr("Fingerprint or PIN"); color: Look.lift(root.tint.accent, 0.4); font-size: 13px; font-weight: 600; horizontal-alignment: center; vertical-alignment: center; }
+                            bbt := TouchArea { clicked => { root.lock-answer("bio", "", ""); } }
+                        }
                     }
                     if root.lock-stage != 4: HorizontalLayout {
                         alignment: center;
@@ -1385,6 +1408,7 @@ export component MemoWindow inherits Window {
     in property <string> lock-error <=> body.lock-error;
     in property <string> recovery <=> body.recovery;
     in property <bool> lock-can-cancel <=> body.lock-can-cancel;
+    in property <bool> lock-bio <=> body.lock-bio;
     callback lock-answer <=> body.lock-answer;
     in property <[MenuEntry]> baskets <=> body.baskets;
     in property <bool> in-board <=> body.in-board;

@@ -293,3 +293,37 @@ When Memo quits	Memo를 끌 때
 1 minute	1분 뒤
 1 hour	1시간 뒤
 {} minutes	{}분 뒤
+Lock them when the screen locks	화면을 잠그면 함께 잠그기
+Hide locked memos' titles	잠긴 메모 제목 숨기기
+Change the lock password…	잠긴 메모 암호 바꾸기…
+Open with this phone's lock (fingerprint, PIN)	휴대폰 잠금(지문·PIN)으로 열기
+Change the lock password	잠긴 메모 암호 바꾸기
+Locking a board needs the lock open.	보드를 잠그려면 잠금을 먼저 열어야 합니다.
+Every locked memo is written again with the new password. The recovery key stays.	잠긴 메모를 모두 새 암호로 다시 씁니다. 복구 키는 그대로입니다.
+Opened by the recovery key: set a new password. The recovery key stays.	복구 키로 열었습니다. 새 암호를 정하십시오. 복구 키는 그대로입니다.
+Current password	지금 암호
+New password	새 암호
+Change	바꾸기
+Type the current password.	지금 암호를 입력하십시오.
+Could not change the password.	암호를 바꾸지 못했습니다.
+Password changed ({} locked memos).	암호를 바꿨습니다(잠긴 메모 {}개).
+Password changed; {} memos still open with the old one. Change it again to retry.	암호를 바꿨습니다. 메모 {}개는 아직 예전 암호로 열립니다. 다시 바꾸면 그 메모만 다시 씁니다.
+Lock a memo first (its menu): that sets the password.	먼저 메모 하나를 그 메뉴에서 잠그십시오. 그때 암호를 정합니다.
+Board locked: its memos and new ones are locked.	보드를 잠갔습니다. 보드의 메모와 새 메모가 잠깁니다.
+Board unlocked: its memos are plain again.	보드 잠금을 풀었습니다. 보드의 메모가 평문으로 돌아갔습니다.
+Could not lock the board.	보드를 잠그지 못했습니다.
+Could not unlock the board.	보드 잠금을 풀지 못했습니다.
+Lock board	보드 잠그기
+Unlock board	보드 잠금 풀기
+Locked memo	잠긴 메모
+Fingerprint or PIN	지문 또는 PIN
+Open locked memos	잠긴 메모 열기
+Open locked memos with this phone's lock	휴대폰 잠금으로 잠긴 메모 열기
+Type the password once; then this phone's lock opens locked memos.	암호를 한 번 입력하면 이후로는 휴대폰 잠금으로 잠긴 메모가 열립니다.
+This board is locked: a new memo in it needs the lock open.	잠긴 보드입니다. 새 메모를 만들려면 잠금을 먼저 열어야 합니다.
+This phone's lock can no longer open locked memos (the screen lock was removed, or its key is damaged). Open them with the password, then turn it on again in settings.	휴대폰 잠금으로는 더 이상 잠긴 메모가 열리지 않습니다(화면 잠금 해제 또는 키 손상). 암호로 연 뒤 설정에서 다시 켜십시오.
+Locked memos now open with this phone's lock too.	이제 휴대폰 잠금으로도 잠긴 메모가 열립니다.
+Could not keep the keys behind this phone's lock.	휴대폰 잠금에 키를 맡기지 못했습니다.
+Unlocking a board needs the lock open.	보드 잠금을 풀려면 잠금을 먼저 열어야 합니다.
+{} locked memos could not be written again; they change at their next save.	잠긴 메모 {}개를 다시 쓰지 못했습니다. 다음 저장 때 바뀝니다.
+This phone's lock no longer matches the locked memos. Open them with the password, then turn it on again in settings.	휴대폰 잠금에 맡긴 키가 지금의 잠긴 메모와 맞지 않습니다. 암호로 연 뒤 설정에서 다시 켜십시오.

@@ -18,6 +18,9 @@ Usage:
   memo edit ID [TEXT|-] [--append]   replace (or add to) the text; with neither, $EDITOR
   memo lock ID... [--set]            lock (encrypt) memos; --set makes the first password
   memo unlock ID...                  unlock for good (the plain text written back)
+  memo lock --board B | unlock --board B
+                                     a locked board: its memos and new ones are locked
+  memo lock --change-password        a new password (stdin: the current, then the new)
   memo mv ID... BOARD                to another board ("" or / = the desktop)
   memo tint ID... T                  autumn, forest, azalea, amethyst, ocean, grey
   memo open [ID]                     show it in Glasslet Memo (no ID: the list)
@@ -33,7 +36,7 @@ B: a board's path (업무/회의) or as the app shows it (업무 › 회의).
 Locked memos: show, edit, lock and unlock read the password from the first
   line of standard input with --password-stdin (never from an argument). The
   rest of standard input is the text for `edit ID -`. `lock --set` prints the
-  recovery key once.
+  recovery key once. new and mv into a locked board need --password-stdin too.
 Options: --json, --config-dir DIR, --data-dir DIR (or GLASSLET_MEMO_DIR).
 Exit codes: 0 ok, 1 error, 2 usage, 3 stopped by a safety check, 4 locked
   (no or wrong password).

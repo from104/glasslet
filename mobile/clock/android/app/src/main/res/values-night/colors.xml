@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="glass_top">#B82A2A33</color>
+    <color name="glass_bottom">#A0141418</color>
+    <color name="glass_rim">#33FFFFFF</color>
+    <color name="ink">#F0F4F4F8</color>
+    <color name="ink_soft">#B3F4F4F8</color>
+</resources>

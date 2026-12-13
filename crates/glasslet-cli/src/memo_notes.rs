@@ -27,6 +27,9 @@ Usage:
   memo edit ID [TEXT|-] [--append]   replace (or add to) the text; with neither, $EDITOR
   memo lock ID... [--set]            lock (encrypt) memos; --set makes the first password
   memo unlock ID...                  unlock for good (the plain text written back)
+  memo lock --board B | unlock --board B
+                                     a locked board: its memos and new ones are locked
+  memo lock --change-password        a new password (stdin: the current, then the new)
   memo mv ID... BOARD                to another board (\"\" or / = the desktop)
   memo tint ID... T                  autumn, forest, azalea, amethyst, ocean, grey
   memo open [ID]                     show it in Glasslet Memo (no ID: the list)
@@ -42,7 +45,7 @@ B: a board's path (업무/회의) or as the app shows it (업무 › 회의).
 Locked memos: show, edit, lock and unlock read the password from the first
   line of standard input with --password-stdin (never from an argument). The
   rest of standard input is the text for `edit ID -`. `lock --set` prints the
-  recovery key once.
+  recovery key once. new and mv into a locked board need --password-stdin too.
 Options: --json, --config-dir DIR, --data-dir DIR (or GLASSLET_MEMO_DIR).
 Exit codes: 0 ok, 1 error, 2 usage, 3 stopped by a safety check, 4 locked
   (no or wrong password).";
@@ -99,6 +102,48 @@ fn open_lock(store: &mut Store, path: &str, pw: Option<&str>) -> CliResult<()> {
     Ok(())
 }
 
+/// The next line of standard input (after `--password-stdin`'s): the new
+/// password of `memo lock --change-password`.
+fn next_password_line() -> CliResult<String> {
+    let mut line = String::new();
+    std::io::stdin()
+        .read_line(&mut line)
+        .map_err(|e| CliError::err(format!("Failed to read stdin: {e}")))?;
+    let pw = line.trim_end_matches(['\n', '\r']).to_string();
+    if pw.is_empty() {
+        return Err(CliError::usage(
+            "memo lock --change-password: the second line (the new password) is empty",
+        ));
+    }
+    Ok(pw)
+}
+
+/// Open the lock against any locked memo here (new locks take its key).
+fn open_any(store: &mut Store, pw: Option<&str>) -> CliResult<()> {
+    let first = store
+        .memos
+        .iter()
+        .find(|m| m.locked)
+        .map(|m| m.path.clone());
+    match first {
+        Some(p) => open_lock(store, &p, pw),
+        None => Err(CliError::usage(
+            "no memo is locked yet; set the first password with memo lock ID --set",
+        )),
+    }
+}
+
+/// A store error that means "the lock is shut" as exit code 4.
+fn lock_io_err(what: &str, e: std::io::Error) -> CliError {
+    if e.kind() == std::io::ErrorKind::PermissionDenied {
+        locked_err(format!(
+            "{what}: locked; give the password with --password-stdin"
+        ))
+    } else {
+        io_err(what, e)
+    }
+}
+
 /// Width and height of a card on a board (the app's own new memo).
 const BOARD_CARD: f64 = 260.0;
 
@@ -109,8 +154,9 @@ pub struct Ctx<'a> {
 
 impl<'a> Ctx<'a> {
     pub fn open(opts: &'a GlobalOpts, root: &Path) -> CliResult<Ctx<'a>> {
-        let store =
+        let mut store =
             Store::open(root).map_err(|e| CliError::err(format!("{}: {e}", root.display())))?;
+        store.vault.hide_titles = crate::memo::prefs(opts).hide_locked_titles;
         Ok(Ctx { opts, store })
     }
 }
@@ -275,7 +321,7 @@ fn create(store: &mut Store, folder: &str, text: &str, tint: &str) -> CliResult<
     }
     store
         .create(folder, text, "Untitled", Some(card))
-        .map_err(|e| io_err("could not make a memo", e))
+        .map_err(|e| lock_io_err("could not make a memo", e))
 }
 
 fn new(ctx: &mut Ctx, args: &[String]) -> CliResult<()> {
@@ -287,6 +333,7 @@ fn new(ctx: &mut Ctx, args: &[String]) -> CliResult<()> {
         .transpose()?
         .unwrap_or(glasslet_memo_core::DEFAULT_TINT);
     let open = take_flag(&mut a, "--open");
+    let pw = password_from_stdin(&mut a)?;
     let body = match a.first().map(String::as_str) {
         Some("-") => {
             let b = read_stdin_all()?;
@@ -306,6 +353,9 @@ fn new(ctx: &mut Ctx, args: &[String]) -> CliResult<()> {
         Some(b) => board_known(&ctx.store, b)?,
         None => String::new(),
     };
+    if ctx.store.board_locked(&folder) && pw.is_some() {
+        open_any(&mut ctx.store, pw.as_deref())?;
+    }
     let text = share::memo_text(title.as_deref(), &body)
         .map_err(|r| CliError::err(r.message().to_string()))?;
     let path = create(&mut ctx.store, &folder, &text, tint)?;
@@ -609,8 +659,10 @@ fn edit(ctx: &mut Ctx, args: &[String]) -> CliResult<()> {
 }
 
 fn mv(ctx: &mut Ctx, args: &[String]) -> CliResult<()> {
-    let usage = "memo mv ID... BOARD";
-    let mut a = ids(args, usage)?;
+    let usage = "memo mv ID... BOARD [--password-stdin]";
+    let mut a = args.to_vec();
+    let pw = password_from_stdin(&mut a)?;
+    let mut a = ids(&a, usage)?;
     if a.len() < 2 {
         return Err(CliError::usage(usage));
     }
@@ -619,13 +671,19 @@ fn mv(ctx: &mut Ctx, args: &[String]) -> CliResult<()> {
         .iter()
         .map(|q| resolve(&ctx.store, q))
         .collect::<CliResult<Vec<_>>>()?;
+    if ctx.store.board_locked(&to) && pw.is_some() {
+        open_any(&mut ctx.store, pw.as_deref())?;
+    }
     let mut moved = Vec::new();
     for p in paths {
         if store::parent_of(&p) == to {
             moved.push(p);
             continue;
         }
-        let np = ctx.store.move_to(&p, &to).map_err(|e| io_err(&p, e))?;
+        let np = ctx
+            .store
+            .move_to(&p, &to)
+            .map_err(|e| lock_io_err(id_of(&p), e))?;
         moved.push(np);
     }
     let plain = moved
@@ -893,12 +951,75 @@ pub fn board_rename(ctx: &mut Ctx, args: &[String]) -> CliResult<()> {
 fn lock(ctx: &mut Ctx, args: &[String], on: bool) -> CliResult<()> {
     let mut a = args.to_vec();
     let set = on && take_flag(&mut a, "--set");
+    let change = on && take_flag(&mut a, "--change-password");
+    let board = take_opt(&mut a, "--board")?;
     let pw = password_from_stdin(&mut a)?;
     let usage = if on {
-        "memo lock ID... [--set] --password-stdin"
+        "memo lock ID...|--board B [--set] --password-stdin, memo lock --change-password --password-stdin"
     } else {
-        "memo unlock ID... --password-stdin"
+        "memo unlock ID...|--board B --password-stdin"
     };
+    if change {
+        let (Some(pw), true) = (pw, a.is_empty() && board.is_none() && !set) else {
+            return Err(CliError::usage(usage));
+        };
+        let new_pw = glasslet_memo_core::lock::Zeroizing::new(next_password_line()?);
+        // Every key the password opens (other devices' too; after a change
+        // that failed halfway, the memos still on it).
+        ctx.store.open_rest(&pw);
+        if !ctx.store.vault.is_open() || !ctx.store.vault.password_opens(&pw) {
+            return Err(locked_err("wrong password"));
+        }
+        ctx.store
+            .vault
+            .change_password(&new_pw)
+            .map_err(|e| CliError::err(e.to_string()))?;
+        let (n, failed) = ctx.store.reseal_all();
+        print_out(
+            ctx.opts,
+            &json!({"v": 1, "rewritten": n, "failed": failed}),
+            &format!("password changed: {n} locked memos written again, {failed} failed"),
+        );
+        return if failed == 0 {
+            Ok(())
+        } else {
+            Err(CliError::err(format!(
+                "{failed} memos still open with the old password; run it again"
+            )))
+        };
+    }
+    if let Some(b) = board {
+        let Some(pw) = pw else {
+            return Err(CliError::usage(usage));
+        };
+        no_more(&a)?;
+        let folder = board_known(&ctx.store, &b)?;
+        if on {
+            open_any(&mut ctx.store, Some(&pw))?;
+        } else {
+            let locked: Vec<String> = ctx
+                .store
+                .memos
+                .iter()
+                .filter(|m| m.board() == folder && m.locked)
+                .map(|m| m.path.clone())
+                .collect();
+            for p in &locked {
+                open_lock(&mut ctx.store, p, Some(&pw))?;
+            }
+        }
+        let n = ctx
+            .store
+            .lock_board(&folder, on)
+            .map_err(|e| lock_io_err(&b, e))?;
+        let word = if on { "locked" } else { "unlocked" };
+        print_out(
+            ctx.opts,
+            &json!({"v": 1, "board": folder, word: true, "memos": n}),
+            &format!("board {word}: {b} ({n} memos)"),
+        );
+        return Ok(());
+    }
     let qs = ids(&a, usage)?;
     let paths = qs
         .iter()
@@ -930,7 +1051,9 @@ fn lock(ctx: &mut Ctx, args: &[String], on: bool) -> CliResult<()> {
             (false, true) => {
                 let n = glasslet_memo_core::lock::Vault::create(&pw)
                     .map_err(|e| CliError::err(e.to_string()))?;
+                let hide = ctx.store.vault.hide_titles;
                 ctx.store.vault = n.vault;
+                ctx.store.vault.hide_titles = hide;
                 recovery = Some(n.recovery);
             }
             (false, false) => {

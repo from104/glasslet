@@ -82,6 +82,12 @@ Clock's own page: [crates/glasslet-clock/README-en.md](../crates/glasslet-clock/
 | [MOBILE-CALC.md](MOBILE-CALC.md), [MOBILE-MEMO.md](MOBILE-MEMO.md), [MOBILE-CLOCK.md](MOBILE-CLOCK.md) | What each phone app has and lacks | Built (Calc, Memo, Clock) |
 | [MOBILE-DAY.md](MOBILE-DAY.md), [MOBILE-TODO.md](MOBILE-TODO.md) | What Day and Todo have on a phone and how they differ from the desktop | Built; real phone not checked |
 
+## Clip
+
+| Document | What | Status |
+|---|---|---|
+| [CLIP-RESEARCH.md](CLIP-RESEARCH.md) | Clipboard manager research: Wayland data-control, GNOME limits, X11, Windows listener and exclusion formats, Android 10+ limits, secrets, crates | Research (2026-12-13) |
+
 ## Other files
 
 - `screenshot.png`: the picture in the README.

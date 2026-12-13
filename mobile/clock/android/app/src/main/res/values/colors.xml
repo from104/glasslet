@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The widget's glass (light look); values-night has the dark one. -->
+<resources>
+    <color name="glass_top">#C8FFFFFF</color>
+    <color name="glass_bottom">#8CF4F1EC</color>
+    <color name="glass_rim">#66FFFFFF</color>
+    <color name="ink">#E6202028</color>
+    <color name="ink_soft">#A6202028</color>
+</resources>

@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="widget_label">시계</string>
+    <string name="widget_description">시각, 날짜, 다음 알람</string>
+    <string name="tomorrow">내일</string>
+    <string name="date_format" translatable="false">M월 d일 EEEE</string>
+    <string name="next_alarm">다음 알람: %1$s</string>
+</resources>

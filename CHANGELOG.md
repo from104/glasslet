@@ -9,6 +9,7 @@ Glasslet의 주요 변경 사항 기록.
 ## [Unreleased]
 
 ### 추가
+- Clock Android 홈 화면 위젯: 시각, 날짜, 다음 알람(이름 포함). 누르면 Clock이 열림. 유리 모양, 밝음·어두움, 크기 조절 가능.
 - Memo 잠금: 메모 메뉴 **잠그기**·**잠금 풀기**. 앱 공통 암호 하나(Argon2id), 본문은 XChaCha20-Poly1305 암호문으로 같은 `.md` 안에 저장, 제목 줄만 보임. 처음 잠글 때 암호 두 번 입력과 복구 키 한 번 표시. 잠긴 메모 창은 암호 칸이 덮음, 목록은 자물쇠와 제목만, 검색은 제목만. 설정 **잠긴 메모 다시 잠김**(1·5·15·60분, Memo를 끌 때). `glasslet-cli memo lock|unlock`(`--set`, `--password-stdin`), 잠긴 메모의 `show`·`edit`는 암호 없으면 종료 코드 4. 설계는 `docs/MEMO-LOCK-DESIGN.md`.
 - Clock 시계판 고르기: 바늘, 숫자(세그먼트 글꼴, 초는 테두리 호), 넘김 카드(바뀔 때 접혀 넘어감, 동작 줄이기면 바로 바뀜). 설정 **시계판**, 시계판 메뉴, 시계 탭의 F 키, `glasslet-cli clock face [analog|digital|flip|next]`. 설정 `face`는 PC 사이 동기화. Glasslet LCD 글꼴은 `glasslet-ui/ui/fonts/`로 옮겨 Calc와 함께 씀.
 - Memo 설정 **데이터 폴더 바꾸기…**: 시스템 폴더 선택 창(`glasslet_shell::pick`: Linux XDG 포털, 포털이 없으면 kdialog·zenity, Windows 셸 대화상자)으로 고르고 복사·확인 뒤 다시 시작. 다른 폴더를 쓸 때 **기본 폴더로 되돌리기…**. 예전 "동기화 폴더로 옮기기…"를 대신하고 Windows에서도 보임.

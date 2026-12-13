@@ -497,6 +497,17 @@ impl Fullscreen {
 - 첫 연결: 업그레이드만으로는 미러가 켜지지 않는다(`sync.json` `gtasks` 기본 false, Todo의 **새** 로그인만 켠다). 범위가 없거나 구글이 거절하면 한 번 꺼지고 "다시 로그인" 상태가 된다. 범위 기록도 지우므로 CLI `tasks on`이 다시 동의를 받는다. 첫 회차 전에 데이터 폴더를 §7.3 백업에 복사하고, 복사가 안 되면 돌지 않는다. 다른 계정으로 로그인하면 옛 짝을 백업한 뒤 처음부터 다시 맞춘다. 이름으로 합친 목록은 토스트와 CLI 줄로 알린다.
 - **미확인:** 실계정 첫 연결, 부모 이동에 하위 할일이 따라가는지, 숨긴 완료 하위가 이동을 막는지, #9 인라인 편집 UI 경로(헤드리스에서 포커스가 안 잡힘).
 
+### E.11 최대화와 전체 화면 나누기 (2026-12-14, 기현님)
+- 문제: 제목 띠 단추(⛶)와 제목 띠 더블클릭이 `set_fullscreen`이라 KDE·GNOME·Windows 모두에서 패널과 작업 표시줄까지 덮었다. 창 관리자가 정한 작업 영역에서 멈춰야 한다(기현님).
+- 바뀜: 단추와 더블클릭은 창 관리자의 **최대화**(Slint `set_maximized`), `F11`·≡ 메뉴 "전체 화면"·`--fullscreen`·CLI `fullscreen`은 전체 화면 그대로. E.4의 [결정 F2](더블클릭 = 전체 화면)와 버튼 행을 이것으로 바꾼다.
+- 단추: 아이콘 Material `crop_square`/`filter_none`(`Icons.maximize`·`restore`), 이름 "최대화"/"이전 크기로". 최대화나 전체 화면이면 켜진(lit) 모양이고 누르면 둘 다 끝낸다. 최대화 중 `F11`은 전체 화면으로, 다시 `F11`이면 보통 창으로.
+- 공용(`glasslet_shell::native::Fullscreen`): `Big::{Max, Full}`을 `choose`로 고르고 `set`이 그 상태로 간다. 둘 다 "큰 상태"라 글래스는 각지고(`fullscreen` 속성), 끌기·크기 바꾸기가 꺼지고 보통 창 자리를 따로 둔다. 최대화 크기는 작업 영역이라 `screen_sized`가 모니터와 작업 영역 둘 다 본다(Qt가 상태보다 크기를 먼저 보내도 보통 자리로 저장하지 않는다). 창 관리자가 한 최대화(Super+↑)도 `sync`가 따라가 글래스가 각진다. Slint 창의 내장 `maximized` 속성과 겹치지 않게 앱 속성 이름은 `maxed`.
+- Windows: winit이 테두리 없는 최대화 창의 `WM_NCCALCSIZE`에 모니터 작업 영역을 돌려준다(winit `event_loop.rs`, `rcWork`). 그래서 백엔드 갈림이 없다.
+- 저장: `window.json`에 `"maximized": true`(전체 화면이면 `"fullscreen": true`). 다음 시작에 같은 상태로 연다.
+- 여는 길: IPC `{"cmd":"maximize","on":…}`, 앱 인자 `--maximize [on|off|toggle]`, CLI `glasslet-cli day|todo maximize [on|off]`.
+- **확인함(격리 세션, 빈 CONFIG·STATE·DATA·SECRETS):** 중첩 gnome-shell 1280×800(상단 막대 32px), Qt Wayland: 최대화 1280×768, 최대화 중 전체 화면 1280×800, 끄면 760×580(Todo 440×620), 최대화로 닫고 다시 켜면 최대화, `window.json`은 보통 크기 + `maximized`. 중첩 KWin + plasmashell(패널 46px): 최대화 1280×754, 전체 화면 1280×800, 끄면 보통 크기. Day·Todo 모두. Windows 11 VM(1920×1080, 작업 영역 1920×1032): 최대화 `IsZoomed` 참, 창 사각형 −8,−8,1936×1048(보이는 영역 = 작업 영역, 작업 표시줄이 보임), 전체 화면 1920×1080, 끄면 원래 자리·크기. 헤드리스 sway에서 각진 모서리와 단추 아이콘. 경고 0(Linux, Windows check, Android Day·Todo의 알려진 오탐만).
+- **미확인:** 기현님의 실제 GNOME·KDE 세션, X11 세션, Wayland에서 창 관리자가 시작한 최대화 뒤 보통 자리(작업 영역 크기를 Qt가 알려 주지 않는 경우).
+
 ---
 
 ## F. 시험 안전: 진짜 구글 계정을 건드리지 않기

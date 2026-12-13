@@ -115,6 +115,8 @@ pub struct WindowState {
     pub on_top: bool,
     /// Closed full screen; `size` and `pos` stay the normal window's.
     pub fullscreen: bool,
+    /// Closed maximized (not full screen); the same.
+    pub maximized: bool,
 }
 
 impl Default for WindowState {
@@ -126,6 +128,7 @@ impl Default for WindowState {
             alpha: 0.9,
             on_top: false,
             fullscreen: false,
+            maximized: false,
         }
     }
 }
@@ -155,6 +158,7 @@ impl WindowState {
                 .get("fullscreen")
                 .and_then(Value::as_bool)
                 .unwrap_or(false),
+            maximized: v.get("maximized").and_then(Value::as_bool).unwrap_or(false),
         }
     }
 
@@ -170,6 +174,8 @@ impl WindowState {
         }
         if self.fullscreen {
             v["fullscreen"] = json!(true);
+        } else if self.maximized {
+            v["maximized"] = json!(true);
         }
         v.to_string() + "\n"
     }
@@ -281,6 +287,7 @@ mod tests {
             alpha: 0.7,
             on_top: true,
             fullscreen: true,
+            maximized: false,
         };
         assert_eq!(WindowState::parse(&w.to_text()), w);
         assert_eq!(WindowState::parse("{}").tint, "forest");

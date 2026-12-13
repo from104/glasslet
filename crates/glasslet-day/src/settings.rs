@@ -5,6 +5,7 @@
 
 use std::path::Path;
 
+use glasslet_shell::fullscreen::Big;
 use serde_json::{Value, json};
 
 /// The grid's hour height range (`-` `=` step 8 px).
@@ -180,20 +181,30 @@ pub fn load_window(state: &Path) -> Place {
     (size, pos)
 }
 
-/// True when the window was closed full screen (GCAL-PARITY §E.3).
-pub fn load_fullscreen(state: &Path) -> bool {
-    std::fs::read_to_string(state.join("window.json"))
+/// How the window was closed when maximized or full screen (GCAL-PARITY
+/// §E.3).
+pub fn load_big(state: &Path) -> Option<Big> {
+    let v = std::fs::read_to_string(state.join("window.json"))
         .ok()
-        .and_then(|t| serde_json::from_str::<Value>(&t).ok())
-        .and_then(|v| v.get("fullscreen")?.as_bool())
-        .unwrap_or(false)
+        .and_then(|t| serde_json::from_str::<Value>(&t).ok())?;
+    let on = |k: &str| v.get(k).and_then(Value::as_bool) == Some(true);
+    if on("fullscreen") {
+        Some(Big::Full)
+    } else if on("maximized") {
+        Some(Big::Max)
+    } else {
+        None
+    }
 }
 
-/// `size` and `pos` are the normal window's, also while full screen.
-pub fn save_window(state: &Path, size: (u32, u32), pos: Option<(i32, i32)>, fullscreen: bool) {
+/// `size` and `pos` are the normal window's, also while maximized or full
+/// screen (`big`).
+pub fn save_window(state: &Path, size: (u32, u32), pos: Option<(i32, i32)>, big: Option<Big>) {
     let mut v = json!({"v": 1, "w": size.0, "h": size.1});
-    if fullscreen {
-        v["fullscreen"] = json!(true);
+    match big {
+        Some(Big::Full) => v["fullscreen"] = json!(true),
+        Some(Big::Max) => v["maximized"] = json!(true),
+        None => {}
     }
     if let Some((x, y)) = pos {
         v["x"] = json!(x);

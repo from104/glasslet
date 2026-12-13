@@ -8,6 +8,9 @@ Glasslet의 주요 변경 사항 기록.
 
 ## [Unreleased]
 
+### 수정
+- Day·Todo 제목 띠의 네모 단추와 제목 띠 두 번 누르기가 전체 화면이 되어 패널과 작업 표시줄을 덮던 문제 해결. 이제 창 관리자의 최대화라 작업 영역에서 멈춤(KDE, GNOME, Windows). 단추는 최대화·이전 크기로 아이콘과 이름, `F11`은 전체 화면 그대로. 최대화 상태로 닫으면 최대화로 다시 열림. `glasslet-cli day|todo maximize [on|off]`, 앱 인자 `--maximize`.
+
 ## [0.4.1] 2026-12-14
 
 접근성·앱 사이 일관성·짧은 팁 정리(`docs/PLAN-0.4.1.md`), Memo 잠금(같은 `.md` 안의 암호문), Clock 숫자·넘김 시계판과 Android 홈 화면 위젯, `glasslet-cli memo`, Todo 공유 받기. Snap 제외. 패키지는 deb, rpm, Flatpak, MSI, 앱별 Android APK.

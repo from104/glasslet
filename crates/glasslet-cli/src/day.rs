@@ -40,6 +40,7 @@ Usage:
   day todo ID[@OCC]                                make a linked Glasslet Todo task
   day open ID[@OCC]                                show it in Glasslet Day
   day fullscreen [on|off]                          Glasslet Day full screen (no word: flip)
+  day maximize [on|off]                            Glasslet Day maximized to the work area (no word: flip)
   day ui KEY                                       Press a key in the window: d w m x a t j/n k/p
                                                    c (new event card) q b i l h r s g z backspace ? + - =
   day ui card ID|new                               An event's details card, or the quick-create card
@@ -175,7 +176,7 @@ pub fn run(args: &[String], opts: &GlobalOpts) -> CliResult<()> {
         "next" => next(&ctx, rest),
         "todo" => todo(&ctx, rest),
         "open" => open(&ctx, rest),
-        "fullscreen" => fullscreen(ctx.opts, "day", rest),
+        w @ ("fullscreen" | "maximize") => fullscreen(ctx.opts, "day", w, rest),
         "ui" => ui(ctx.opts, rest),
         "cal" | "cals" => cal(&mut ctx, rest),
         "import" => import(&mut ctx, rest),
@@ -1289,28 +1290,30 @@ fn open(ctx: &Ctx, args: &[String]) -> CliResult<()> {
 
 use glasslet_shell::fullscreen::on_off;
 
-/// `day fullscreen [on|off]`, `todo fullscreen [on|off]`: the app's
-/// `--fullscreen` start, which a running app takes through its inbox.
-pub(crate) fn fullscreen(opts: &GlobalOpts, app: &str, args: &[String]) -> CliResult<()> {
+/// `day fullscreen [on|off]`, `todo maximize [on|off]` (`what`): the app's
+/// `--fullscreen` / `--maximize` start, which a running app takes through
+/// its inbox.
+pub(crate) fn fullscreen(
+    opts: &GlobalOpts,
+    app: &str,
+    what: &str,
+    args: &[String],
+) -> CliResult<()> {
     let word = args.first().map(String::as_str);
     if let Some(w) = word
         && w != "toggle"
         && on_off(w).is_none()
     {
-        return Err(CliError::usage(format!("{app} fullscreen [on|off]")));
+        return Err(CliError::usage(format!("{app} {what} [on|off]")));
     }
     no_more(args.get(1..).unwrap_or(&[]))?;
     let mut cmd = glasslet_shell::reminders::app_command(app);
-    cmd.args(["--fullscreen", word.unwrap_or("toggle")]);
+    cmd.args([format!("--{what}").as_str(), word.unwrap_or("toggle")]);
     scratch_env(opts, &mut cmd);
     if cmd.spawn().is_err() {
         return Err(CliError::err(format!("could not start glasslet-{app}")));
     }
-    print_out(
-        opts,
-        &json!({"v": 1, "fullscreen": word.and_then(on_off)}),
-        "",
-    );
+    print_out(opts, &json!({"v": 1, what: word.and_then(on_off)}), "");
     Ok(())
 }
 

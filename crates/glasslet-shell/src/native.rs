@@ -306,33 +306,71 @@ pub fn exists(window: &slint::Window) -> bool {
 }
 
 use crate::fullscreen::Track;
-pub use crate::fullscreen::{Geometry, on_off, pick_normal};
+pub use crate::fullscreen::{Big, Geometry, on_off, pick_normal};
 
-/// Full screen for a Suite window, the same on both backends: Slint's
-/// `set_fullscreen` is followed by Qt's window state (Linux) and by winit's
-/// borderless full screen (`Fullscreen::Borderless(None)`, Windows); both
-/// report a change the window manager made (sway `fullscreen toggle`) back
-/// through `is_fullscreen`. It keeps the normal window's geometry, so what
-/// an app saves is never the screen's size (GCAL-PARITY §E.3); the rules
-/// are [`crate::fullscreen::Track`]'s.
+/// The big states of a Suite window, the same on both backends: maximize
+/// (Slint `set_maximized`: the window manager's own, so it stops at the work
+/// area, panels and the task bar left alone; winit answers `WM_NCCALCSIZE`
+/// with the monitor's work area for a frameless window) and full screen
+/// (`set_fullscreen`: Qt's window state on Linux, winit's borderless full
+/// screen `Fullscreen::Borderless(None)` on Windows). Both backends report a
+/// change the window manager made (Super+Up, sway `fullscreen toggle`) back
+/// through `is_maximized` / `is_fullscreen`. It keeps the normal window's
+/// geometry, so what an app saves is never the screen's or the work area's
+/// size (GCAL-PARITY §E.3); the rules are [`crate::fullscreen::Track`]'s.
 #[derive(Default)]
 pub struct Fullscreen {
     track: std::cell::Cell<Track>,
+    kind: std::cell::Cell<Big>,
 }
 
-/// The monitor's logical size.
-fn screen(w: &slint::Window) -> Option<(u32, u32)> {
-    current_monitor(w).map(|m| {
+/// The logical sizes a big window takes: the monitor's and its work area's.
+fn bigs(w: &slint::Window) -> Vec<(u32, u32)> {
+    let Some(m) = current_monitor(w) else {
+        return Vec::new();
+    };
+    let k = if m.scale.is_finite() && m.scale > 0.0 {
+        m.scale
+    } else {
+        1.0
+    };
+    let logical = |pw: u32, ph: u32| {
         (
-            (f64::from(m.width) / m.scale).round() as u32,
-            (f64::from(m.height) / m.scale).round() as u32,
+            (f64::from(pw) / k).round() as u32,
+            (f64::from(ph) / k).round() as u32,
         )
-    })
+    };
+    let mut v = vec![logical(m.width, m.height)];
+    // The work area inside this monitor (its middle on the monitor).
+    let inside = |&(x, y, ww, wh): &Rect| {
+        let (cx, cy) = (x + ww as i32 / 2, y + wh as i32 / 2);
+        cx >= m.x && cy >= m.y && cx < m.x + m.width as i32 && cy < m.y + m.height as i32
+    };
+    if let Some(&(_, _, ww, wh)) = work_areas(w).iter().find(|r| inside(r)) {
+        v.push(logical(ww, wh));
+    }
+    v
+}
+
+/// Maximized or full screen.
+fn is_big(w: &slint::Window) -> bool {
+    w.is_fullscreen() || w.is_maximized()
 }
 
 impl Fullscreen {
+    /// Maximized or full screen.
     pub fn is_on(&self, w: &slint::Window) -> bool {
-        w.is_fullscreen()
+        is_big(w)
+    }
+
+    /// Which big state the window is in, or the next [`Self::set`] asks for.
+    pub fn kind(&self) -> Big {
+        self.kind.get()
+    }
+
+    /// The big state the next [`Self::set`] (on) asks for.
+    pub fn choose(&self, kind: Big) {
+        self.kind.set(kind);
     }
 
     /// The geometry saved last time (`load_window`): kept as the normal one
@@ -343,7 +381,8 @@ impl Fullscreen {
         self.track.set(t);
     }
 
-    /// Enters or leaves full screen. Entering keeps the normal geometry.
+    /// Enters the chosen big state ([`Self::choose`]) or leaves both.
+    /// Entering keeps the normal geometry.
     pub fn set(&self, w: &slint::Window, on: bool) {
         let mut t = self.track.get();
         // No window yet: no size to keep (Track keeps the seed, agy 2차 #10).
@@ -352,25 +391,35 @@ impl Fullscreen {
         } else {
             ((0, 0), None)
         };
-        t.ask(on, w.is_fullscreen(), g, screen(w), crate::time::now_ms());
+        t.ask(on, is_big(w), g, &bigs(w), crate::time::now_ms());
         self.track.set(t);
-        w.set_fullscreen(on);
+        match (on, self.kind.get()) {
+            // Full screen over maximized: leaving it ends both (below).
+            (true, Big::Full) => w.set_fullscreen(true),
+            (true, Big::Max) => {
+                if w.is_fullscreen() {
+                    w.set_fullscreen(false);
+                }
+                w.set_maximized(true);
+            }
+            (false, _) => {
+                if w.is_fullscreen() {
+                    w.set_fullscreen(false);
+                }
+                if w.is_maximized() {
+                    w.set_maximized(false);
+                }
+            }
+        }
     }
 
-    /// Flips full screen; the new state.
-    pub fn toggle(&self, w: &slint::Window) -> bool {
-        let on = !w.is_fullscreen();
-        self.set(w, on);
-        on
-    }
-
-    /// The geometry to save: the one before full screen while full screen
-    /// (or leaving it), else the window's own.
+    /// The geometry to save: the one before the big state while in it (or
+    /// leaving it), else the window's own.
     pub fn normal_geometry(&self, w: &slint::Window) -> Geometry {
         self.track.get().normal_geometry(
-            w.is_fullscreen(),
+            is_big(w),
             crate::window::geometry(w),
-            screen(w),
+            &bigs(w),
             crate::time::now_ms(),
         )
     }
@@ -378,17 +427,22 @@ impl Fullscreen {
     /// Call a moment after [`Event::Resized`] and [`Event::Moved`] (Qt
     /// sends the resize before its window state changes; call it again a
     /// little later too): follows a change the window manager made. Some(new
-    /// state) when it changed; while normal it keeps the geometry, so a full
-    /// screen the window manager starts still leaves the normal one to save.
+    /// state) when it changed; while normal it keeps the geometry, so a big
+    /// state the window manager starts still leaves the normal one to save.
     pub fn sync(&self, w: &slint::Window) -> Option<bool> {
         if !exists(w) {
             return None;
         }
+        if w.is_fullscreen() {
+            self.kind.set(Big::Full);
+        } else if w.is_maximized() {
+            self.kind.set(Big::Max);
+        }
         let mut t = self.track.get();
         let r = t.sync(
-            w.is_fullscreen(),
+            is_big(w),
             crate::window::geometry(w),
-            screen(w),
+            &bigs(w),
             crate::time::now_ms(),
         );
         self.track.set(t);

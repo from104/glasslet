@@ -16,7 +16,7 @@ Each event is a plain `.ics` file and each calendar is a folder, so khal, git or
 - **Reminders** ring in [Glasslet Clock](../glasslet-clock/README-en.md).
 - **Todo tasks.** Tasks of [Glasslet Todo](../glasslet-todo/README-en.md) that have a due date show in the calendar and can be ticked there (`I` shows or hides them).
 - **Sync** with Google Calendar or CalDAV (iCloud, Naver and others). Sign in to Google in your browser; the client is built in, so there is nothing to set up. Several Google accounts work, and each adds its own calendars. Passwords and Google sign-ins stay in the system keychain, never in Day's files.
-- **Dialogs.** Settings, trash and help open inside the window. `F11` goes full screen.
+- **Dialogs.** Settings, trash and help open inside the window. `F11` goes full screen. The square title bar button and a double click on the title bar maximize the window (panels and the task bar stay).
 - **Scripts.** [`glasslet-cli day`](../glasslet-cli/README-en.md#day) lists, adds, quick-adds, syncs and more.
 - **Android.** `mobile/day` builds it from the same code. A window 600 dp or wider gets the desktop layout.
 

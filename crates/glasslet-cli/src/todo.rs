@@ -36,6 +36,7 @@ Usage:
   todo show ID                       every field, links both ways, the next reminder
   todo open ID                       show it in Glasslet Todo
   todo fullscreen [on|off]           Glasslet Todo full screen (no word: flip)
+  todo maximize [on|off]             Glasslet Todo maximized to the work area (no word: flip)
   todo edit ID [add's options] [--title T] [--no-due] [--no-remind] [--no-repeat] [--unstar] [--untag T]...
   todo done|undone ID... [--expect-due WHEN]   a repeat finishes (or opens again) one occurrence
   todo skip ID                       a repeat's open occurrence moves on without being done
@@ -154,7 +155,7 @@ pub fn run(args: &[String], opts: &GlobalOpts) -> CliResult<()> {
         "ls" => ls(&mut ctx, rest),
         "show" => show(&mut ctx, rest),
         "open" => open(&mut ctx, rest),
-        "fullscreen" => crate::day::fullscreen(ctx.opts, "todo", rest),
+        w @ ("fullscreen" | "maximize") => crate::day::fullscreen(ctx.opts, "todo", w, rest),
         "edit" => edit(&mut ctx, rest),
         "done" => done(&mut ctx, rest, true),
         "undone" => done(&mut ctx, rest, false),

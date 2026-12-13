@@ -22,7 +22,7 @@ Tasks are kept in plain files on your PC, and Google Tasks is a mirror you can s
 - **Drive sync.** Todo's own data syncs through Google Drive's app data folder between your PCs, with merge rules for edits made on two of them. `F5` syncs now.
 - **Day shows what is due.** Tasks with a due date appear in [Glasslet Day](../glasslet-day/README-en.md) and can be ticked there.
 - **Repeats** keep one open occurrence, and finishing it rolls the task to the next date. For now they are set from the command line (`glasslet-cli todo add --repeat`); a sheet for it in the app comes in a later version.
-- **Settings, trash and help** open as dialogs inside the window. `F11` goes full screen.
+- **Settings, trash and help** open as dialogs inside the window. `F11` goes full screen. The square title bar button and a double click on the title bar maximize the window (panels and the task bar stay).
 - Six tints, light or dark, Korean and English.
 
 ## Keys

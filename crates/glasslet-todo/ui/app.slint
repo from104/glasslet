@@ -199,6 +199,8 @@ export component TodoWindow inherits Window {
     in property <bool> motion: true;
     // Full screen (GCAL-PARITY §E): what the window shows; Rust sets it.
     in-out property <bool> fullscreen;
+    // Of that, maximized (the title bar button) rather than full screen (F11).
+    in-out property <bool> maxed;
     // The glass is square: Rust makes the window full screen now.
     callback fullscreen-go();
     in property <bool> on-top;
@@ -673,7 +675,7 @@ export component TodoWindow inherits Window {
                     }
                     Rectangle {
                         horizontal-stretch: 1;
-                        MoveHandle { fixed: root.fullscreen || root.touch; window-width: root.width; window-height: root.height; double-clicked => { if (!root.touch) { root.header("fullscreen"); } } press-down => { if (!root.close-popups() && root.detail-open && !root.wide) { root.detail-act("close"); } } move-by(dx, dy, first) => { root.move-by(dx, dy, first); } }
+                        MoveHandle { fixed: root.fullscreen || root.touch; window-width: root.width; window-height: root.height; double-clicked => { if (!root.touch) { root.header("maximize"); } } press-down => { if (!root.close-popups() && root.detail-open && !root.wide) { root.detail-act("close"); } } move-by(dx, dy, first) => { root.move-by(dx, dy, first); } }
                         Text {
                             x: 0;
                             width: parent.width;
@@ -748,11 +750,13 @@ export component TodoWindow inherits Window {
                     }
                     if !root.touch: WindowButton { text: "–"; spoken: UiTxt.minimize; accent: root.tint.accent; clicked => { root.close-popups(); root.header("minimize"); } }
                     if !root.touch: WindowButton {
-                        spoken: (root.fullscreen ? @tr("Exit full screen") : @tr("Full screen")) + " (F11)";
+                        // The window manager's maximize: the work area, panels left
+                        // alone. Restores from full screen (F11) too.
+                        spoken: root.fullscreen ? @tr("Restore down") : @tr("Maximize");
                         lit: root.fullscreen;
                         accent: root.tint.accent;
-                        clicked => { root.close-popups(); root.header("fullscreen"); }
-                        Icon { x: 3px; y: 3px; width: 18px; height: 18px; d: root.fullscreen ? Icons.fullscreen-exit : Icons.fullscreen; fill: root.fullscreen ? Look.ink(root.tint.accent) : Look.fg.with-alpha(0.7); }
+                        clicked => { root.close-popups(); root.header("maximize"); }
+                        Icon { x: 3px; y: 3px; width: 18px; height: 18px; d: root.fullscreen ? Icons.restore : Icons.maximize; fill: root.fullscreen ? Look.ink(root.tint.accent) : Look.fg.with-alpha(0.7); }
                     }
                     if !root.touch: WindowButton {
                         spoken: UiTxt.close;
@@ -1733,7 +1737,7 @@ export component TodoWindow inherits Window {
                     { id: "search", icon: Icons.search, label: @tr("Search"), key: "/" },
                     { id: "trash", icon: Icons.delete, label: @tr("Trash"), key: "", group: true },
                     { id: "settings", icon: Icons.settings, label: @tr("Settings"), key: "Ctrl+," },
-                    { id: "fullscreen", icon: root.fullscreen ? Icons.fullscreen-exit : Icons.fullscreen, label: root.fullscreen ? @tr("Exit full screen") : @tr("Full screen"), key: "F11" },
+                    { id: "fullscreen", icon: root.fullscreen && !root.maxed ? Icons.fullscreen-exit : Icons.fullscreen, label: root.fullscreen && !root.maxed ? @tr("Exit full screen") : @tr("Full screen"), key: "F11" },
                     { id: "tips", icon: Icons.tips, label: @tr("Short tips"), key: "" },
                     { id: "help", icon: Icons.help, label: @tr("Help"), key: "F1" },
                     { id: "about", icon: Icons.info, label: @tr("About"), key: "" },

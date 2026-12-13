@@ -19,6 +19,7 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use crate::platform::drag::Mover;
+use crate::platform::native::Big;
 use glasslet_cal_core::Date;
 use glasslet_cal_core::when::Civil;
 use glasslet_todo_core::quick::{self, ChipKind, ListPick};
@@ -3236,9 +3237,10 @@ fn inbox(app: &Shared) {
         match s("cmd").as_str() {
             "show" => show(app),
             "quit" => quit(app),
-            "fullscreen" => {
+            w @ ("fullscreen" | "maximize") => {
                 show(app);
-                set_fullscreen(app, v.get("on").and_then(|x| x.as_bool()));
+                let kind = if w == "maximize" { Big::Max } else { Big::Full };
+                set_fullscreen(app, v.get("on").and_then(|x| x.as_bool()), kind);
             }
             "open" => {
                 show(app);
@@ -3413,13 +3415,16 @@ fn args_command(args: &[String]) -> String {
     if args.iter().any(|a| a == "--new") {
         return serde_json::json!({"v": 1, "cmd": "new", "title": after("--new").unwrap_or_default()}).to_string();
     }
-    if args.iter().any(|a| a == "--fullscreen") {
-        // A bare `--fullscreen` means on; `toggle` flips.
-        let on = match after("--fullscreen") {
-            Some(w) if !w.starts_with("--") => crate::platform::native::on_off(&w),
-            _ => Some(true),
-        };
-        return serde_json::json!({"v": 1, "cmd": "fullscreen", "on": on}).to_string();
+    for what in ["fullscreen", "maximize"] {
+        let flag = format!("--{what}");
+        if args.contains(&flag) {
+            // A bare `--fullscreen` / `--maximize` means on; `toggle` flips.
+            let on = match after(&flag) {
+                Some(w) if !w.starts_with("--") => crate::platform::native::on_off(&w),
+                _ => Some(true),
+            };
+            return serde_json::json!({"v": 1, "cmd": what, "on": on}).to_string();
+        }
     }
     serde_json::json!({"v": 1, "cmd": "show"}).to_string()
 }
@@ -3652,18 +3657,24 @@ fn remember_window(app: &Shared) {
         let (size, pos) = a.fullscreen.normal_geometry(a.ui.window());
         a.win.size = Some(size);
         a.win.pos = pos;
-        a.win.fullscreen = a.ui.get_fullscreen();
+        let big = a.ui.get_fullscreen().then(|| a.fullscreen.kind());
+        a.win.fullscreen = big == Some(Big::Full);
+        a.win.maximized = big == Some(Big::Max);
     }
     a.win.save(&a.roots.state);
 }
 
-/// Full screen on, off or (None) flipped: the glass goes square first and
-/// asks for the window through `fullscreen-go` (GCAL-PARITY §E.5).
-fn set_fullscreen(app: &Shared, want: Option<bool>) {
+/// Maximized (`Big::Max`, the title bar button) or full screen
+/// (`Big::Full`, F11) on, off or (None) flipped: the glass goes square first
+/// and asks for the window through `fullscreen-go` (GCAL-PARITY §E.5). The
+/// button restores from either; F11 over maximized goes full screen.
+fn set_fullscreen(app: &Shared, want: Option<bool>, kind: Big) {
     let a = app.borrow();
     let shown = a.ui.get_fullscreen();
-    let on = want.unwrap_or(!shown);
+    let on = want.unwrap_or(!(shown && (kind == Big::Max || a.fullscreen.kind() == kind)));
     if on {
+        a.fullscreen.choose(kind);
+        a.ui.set_maxed(kind == Big::Max);
         a.ui.set_fullscreen(true);
         if shown {
             a.fullscreen.set(a.ui.window(), true);
@@ -3671,6 +3682,7 @@ fn set_fullscreen(app: &Shared, want: Option<bool>) {
     } else {
         // The glass first, so it waits for the resize leaving makes.
         a.ui.set_fullscreen(false);
+        a.ui.set_maxed(false);
         a.fullscreen.set(a.ui.window(), false);
     }
 }
@@ -3812,7 +3824,8 @@ fn wire(app: &Shared) {
             "minimize" => {
                 app.borrow().ui.window().set_minimized(true);
             }
-            "fullscreen" => set_fullscreen(&app, None),
+            "maximize" => set_fullscreen(&app, None, Big::Max),
+            "fullscreen" => set_fullscreen(&app, None, Big::Full),
             "close" => quit(&app),
             "sync" => sync::start(&app, true, false, false),
             _ => {}
@@ -3826,7 +3839,7 @@ fn wire(app: &Shared) {
             "tips" => tips_act(&app, "tips"),
             "add" => new_task(&app),
             "new-list" => start_list_edit(&app, "+new"),
-            "fullscreen" => set_fullscreen(&app, None),
+            "fullscreen" => set_fullscreen(&app, None, Big::Full),
             "search" => search_start(&app),
             "list-menu" => {
                 let l = match &app.borrow().at {
@@ -4051,9 +4064,12 @@ fn wire(app: &Shared) {
                     slint::Timer::single_shot(Duration::from_millis(ms), move || {
                         if let Some(app) = w.upgrade()
                             && let Ok(a) = app.try_borrow()
-                            && let Some(on) = a.fullscreen.sync(a.ui.window())
                         {
-                            a.ui.set_fullscreen(on);
+                            if let Some(on) = a.fullscreen.sync(a.ui.window()) {
+                                a.ui.set_fullscreen(on);
+                            }
+                            let max = a.ui.get_fullscreen() && a.fullscreen.kind() == Big::Max;
+                            a.ui.set_maxed(max);
                         }
                     });
                 }
@@ -4100,7 +4116,7 @@ fn main() -> Result<(), slint::PlatformError> {
     let args: Vec<String> = std::env::args().collect();
     if args.iter().any(|a| a == "--help" || a == "-h") {
         println!(
-            "glasslet-todo [--open -- ID] [--new [TITLE]] [--add [-|TEXT] [--title T]] [--fullscreen [on|off]]\n\n--new fills the quick-add line; --add makes a task at once (\"-\": standard input).\nMore: glasslet-cli todo --help"
+            "glasslet-todo [--open -- ID] [--new [TITLE]] [--add [-|TEXT] [--title T]] [--fullscreen [on|off]] [--maximize [on|off]]\n\n--new fills the quick-add line; --add makes a task at once (\"-\": standard input).\nMore: glasslet-cli todo --help"
         );
         return Ok(());
     }
@@ -4351,7 +4367,23 @@ fn start(args: Vec<String>) -> Result<(), slint::PlatformError> {
         let weak = ui.as_weak();
         let wapp = Rc::downgrade(&app);
         let on_top = app.borrow().win.on_top;
-        let was_fullscreen = app.borrow().win.fullscreen;
+        // `--fullscreen on|off` at the start says it, not the last time.
+        let told =
+            first.contains("\"cmd\":\"fullscreen\"") || first.contains("\"cmd\":\"maximize\"");
+        let was_big = {
+            let a = app.borrow();
+            let big = if told {
+                None
+            } else if a.win.fullscreen {
+                Some(Big::Full)
+            } else {
+                a.win.maximized.then_some(Big::Max)
+            };
+            if let Some(k) = big {
+                a.fullscreen.choose(k);
+            }
+            big
+        };
         slint::Timer::single_shot(Duration::from_millis(30), move || {
             if let Some(ui) = weak.upgrade() {
                 crate::platform::window::kde_blur_behind(ui.window());
@@ -4361,8 +4393,10 @@ fn start(args: Vec<String>) -> Result<(), slint::PlatformError> {
                 if let Some(p) = pos {
                     crate::platform::window::restore_position(ui.window(), p);
                 }
-                // Closed full screen: opens full screen, over its normal place (F1).
-                if was_fullscreen {
+                // Closed maximized or full screen: opens so, over its normal
+                // place (F1).
+                if let Some(k) = was_big {
+                    ui.set_maxed(k == Big::Max);
                     ui.set_fullscreen(true);
                 }
                 ui.invoke_focus_keys();

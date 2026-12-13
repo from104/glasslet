@@ -232,6 +232,8 @@ export component DayWindow inherits Window {
 
     // Full screen (GCAL-PARITY §E): what the window shows; Rust sets it.
     in-out property <bool> fullscreen;
+    // Of that, maximized (the title bar button) rather than full screen (F11).
+    in-out property <bool> maxed;
     // The glass is square: Rust makes the window full screen now.
     callback fullscreen-go();
     // Glass.
@@ -795,7 +797,7 @@ export component DayWindow inherits Window {
                     }
                     Rectangle {
                         horizontal-stretch: 1;
-                        MoveHandle { fixed: root.fullscreen || root.touch; window-width: root.width; window-height: root.height; press-down => { root.dismiss-popups(); } double-clicked => { if (!root.touch) { root.header("fullscreen"); } } move-by(dx, dy, first) => { root.move-by(dx, dy, first); } }
+                        MoveHandle { fixed: root.fullscreen || root.touch; window-width: root.width; window-height: root.height; press-down => { root.dismiss-popups(); } double-clicked => { if (!root.touch) { root.header("maximize"); } } move-by(dx, dy, first) => { root.move-by(dx, dy, first); } }
                         Text {
                             x: 0;
                             width: parent.width;
@@ -862,11 +864,13 @@ export component DayWindow inherits Window {
                         touch: root.touch; text: "–"; spoken: UiTxt.minimize; accent: root.tint.accent; clicked => { root.dismiss-popups(); root.header("minimize"); } }
                     if !root.touch: WindowButton {
                         touch: root.touch;
-                        spoken: (root.fullscreen ? @tr("Exit full screen") : @tr("Full screen")) + " (F11)";
+                        // The window manager's maximize: the work area, panels left
+                        // alone. Restores from full screen (F11) too.
+                        spoken: root.fullscreen ? @tr("Restore down") : @tr("Maximize");
                         lit: root.fullscreen;
                         accent: root.tint.accent;
-                        clicked => { root.dismiss-popups(); root.header("fullscreen"); }
-                        Icon { x: 3px; y: 3px; width: 18px; height: 18px; d: root.fullscreen ? Icons.fullscreen-exit : Icons.fullscreen; fill: root.fullscreen ? Look.ink(root.tint.accent) : Look.fg.with-alpha(0.7); }
+                        clicked => { root.dismiss-popups(); root.header("maximize"); }
+                        Icon { x: 3px; y: 3px; width: 18px; height: 18px; d: root.fullscreen ? Icons.restore : Icons.maximize; fill: root.fullscreen ? Look.ink(root.tint.accent) : Look.fg.with-alpha(0.7); }
                     }
                     if !root.touch: WindowButton {
                         touch: root.touch;
@@ -1885,7 +1889,7 @@ export component DayWindow inherits Window {
                     { id: "sync", icon: Icons.cloud, label: @tr("Sync now"), key: "R" },
                     { id: "trash", icon: Icons.delete, label: @tr("Trash"), key: "" },
                     { id: "settings", icon: Icons.settings, label: @tr("Settings"), key: "S" },
-                    { id: "fullscreen", icon: root.fullscreen ? Icons.fullscreen-exit : Icons.fullscreen, label: root.fullscreen ? @tr("Exit full screen") : @tr("Full screen"), key: "F11" },
+                    { id: "fullscreen", icon: root.fullscreen && !root.maxed ? Icons.fullscreen-exit : Icons.fullscreen, label: root.fullscreen && !root.maxed ? @tr("Exit full screen") : @tr("Full screen"), key: "F11" },
                     { id: "tips", icon: Icons.tips, label: @tr("Short tips"), key: "" },
                     { id: "help", icon: Icons.help, label: @tr("Help"), key: "?" },
                     { id: "about", icon: Icons.info, label: @tr("About"), key: "" },

@@ -8,6 +8,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Fixed
+- The square button in the Day and Todo title bar, and a double click on the title bar, went full screen and covered the panels and the task bar. They now use the window manager's maximize, which stops at the work area (KDE, GNOME, Windows). The button shows maximize and restore-down icons and names; `F11` still goes full screen. A window closed maximized opens maximized. `glasslet-cli day|todo maximize [on|off]`, app argument `--maximize`.
+
 ## [0.4.1] 2026-12-14
 
 Accessibility, the five apps made alike and short tips (`docs/PLAN-0.4.1-en.md`); Memo lock (ciphertext inside the same `.md`); Clock's digit and flip-card faces and its Android home-screen widget; `glasslet-cli memo`; Todo share in. The Snap is gone. Packages: deb, rpm, Flatpak, MSI and an Android APK per app.

@@ -325,8 +325,9 @@ pub fn screen_offs() -> Option<i32> {
 }
 
 /// Memo's lock by the phone's own lock (Helper.bio, LockBio.java):
-/// `cmd` "available", "stored", "forget", "save", "open", "take".
-pub fn bio(cmd: &str, arg: &str) -> String {
+/// `cmd` "available", "stored", "forget", "open", "take". None: the call
+/// failed (nothing was started).
+pub fn bio(cmd: &str, arg: &str) -> Option<String> {
     with_env(|env, act, class| {
         let c = env.new_string(cmd)?;
         let a = env.new_string(arg)?;
@@ -345,5 +346,47 @@ pub fn bio(cmd: &str, arg: &str) -> String {
         let s: String = env.get_string(&JString::from(v))?.into();
         Ok(s)
     })
-    .unwrap_or_default()
+}
+
+/// Keep `keys` behind the phone's lock (its prompt follows; the answer
+/// through `bio("take")`). The Java copy is wiped there. False: not started.
+pub fn bio_save(keys: &[u8], title: &str) -> bool {
+    with_env(|env, act, class| {
+        let k = env.byte_array_from_slice(keys)?;
+        let t = env.new_string(title)?;
+        let class = jni::objects::JClass::from(env.new_local_ref(class)?);
+        env.call_static_method(
+            class,
+            "bioSave",
+            "(Landroid/app/Activity;[BLjava/lang/String;)V",
+            &[JValue::Object(act), JValue::Object(&k), JValue::Object(&t)],
+        )?;
+        Ok(())
+    })
+    .is_some()
+}
+
+/// The keys the phone's lock opened ("ok"), taken once; the Java copy is
+/// wiped here.
+pub fn bio_keys() -> Option<zeroize::Zeroizing<Vec<u8>>> {
+    with_env(|env, act, class| {
+        let class = jni::objects::JClass::from(env.new_local_ref(class)?);
+        let v = env
+            .call_static_method(
+                class,
+                "bioKeys",
+                "(Landroid/app/Activity;)[B",
+                &[JValue::Object(act)],
+            )?
+            .l()?;
+        if v.is_null() {
+            return Ok(None);
+        }
+        let arr = jni::objects::JByteArray::from(v);
+        let out = zeroize::Zeroizing::new(env.convert_byte_array(&arr)?);
+        let zeros = vec![0i8; out.len()];
+        env.set_byte_array_region(&arr, 0, &zeros)?;
+        Ok(Some(out))
+    })
+    .flatten()
 }

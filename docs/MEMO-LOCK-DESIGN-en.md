@@ -101,6 +101,6 @@ BASE64 (a line break every 76 characters)
 
 ### 9.5 Android fingerprint or PIN
 - Turned on in settings; a shut lock asks for the password first. Permission: `USE_BIOMETRIC`. One system authentication (fingerprint or the screen lock PIN) encrypts the open master keys (key id + key) with an AES-GCM key in AndroidKeyStore; the result is `files/lock.bio` in the app's own folder. The password is not stored.
-- The Keystore key needs user authentication on every use and is invalidated when a new fingerprint is enrolled. Then `lock.bio` is deleted and the password is asked.
+- The Keystore key needs user authentication (fingerprint or the screen lock PIN) on every use. The PIN is a key too, so enrolling a new fingerprint does not void it (checked on the emulator). Anyone who knows the phone's PIN can open locked memos while this is on. When the key dies (the screen lock removed, for example) or `lock.bio` is damaged, it is deleted and the password is asked.
 - When the lock panel appears, the system prompt opens at once. Cancel leaves the password field. The wraps of an opened key come from the header of a locked memo with that key id.
 - `lock.bio` is not synced and not backed up (`allowBackup=false`). A password change keeps it working, since the master key stays.

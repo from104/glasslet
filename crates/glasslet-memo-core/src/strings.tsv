@@ -321,7 +321,7 @@ Open locked memos	잠긴 메모 열기
 Open locked memos with this phone's lock	휴대폰 잠금으로 잠긴 메모 열기
 Type the password once; then this phone's lock opens locked memos.	암호를 한 번 입력하면 이후로는 휴대폰 잠금으로 잠긴 메모가 열립니다.
 This board is locked: a new memo in it needs the lock open.	잠긴 보드입니다. 새 메모를 만들려면 잠금을 먼저 열어야 합니다.
-A new fingerprint was added, so this phone's lock no longer opens locked memos. Open them with the password, then turn it on again in settings.	새 지문이 등록되어 휴대폰 잠금으로는 더 이상 열리지 않습니다. 암호로 연 뒤 설정에서 다시 켜십시오.
+This phone's lock can no longer open locked memos (the screen lock was removed, or its key is damaged). Open them with the password, then turn it on again in settings.	휴대폰 잠금으로는 더 이상 잠긴 메모가 열리지 않습니다(화면 잠금 해제 또는 키 손상). 암호로 연 뒤 설정에서 다시 켜십시오.
 Locked memos now open with this phone's lock too.	이제 휴대폰 잠금으로도 잠긴 메모가 열립니다.
 Could not keep the keys behind this phone's lock.	휴대폰 잠금에 키를 맡기지 못했습니다.
 Unlocking a board needs the lock open.	보드 잠금을 풀려면 잠금을 먼저 열어야 합니다.

@@ -732,10 +732,12 @@ impl Store {
                 lock::LockError::Closed,
             ));
         }
-        self.move_file(path, &to)?;
+        // Locked where it is, then moved: the board never holds its text
+        // in the clear, and a failed move leaves it locked, not plain.
         if lock_there {
-            self.lock(&to)?;
+            self.lock(path)?;
         }
+        self.move_file(path, &to)?;
         Ok(to)
     }
 
@@ -744,8 +746,10 @@ impl Store {
         self.board_mut(folder).locked
     }
 
-    /// Lock or unlock a board: the flag, then each memo of it (not of its
-    /// sub-boards). Stops at the first memo that fails.
+    /// Lock or unlock a board: each memo of it (not of its sub-boards) and
+    /// the flag. Locking writes the flag first (new memos lock from then
+    /// on); unlocking writes it last, once every memo is plain, so a failure
+    /// leaves the board locked (its plain memos lock again later).
     pub fn lock_board(&mut self, folder: &str, on: bool) -> io::Result<usize> {
         if on && !self.vault.is_open() {
             return Err(io::Error::new(
@@ -753,8 +757,10 @@ impl Store {
                 lock::LockError::Closed,
             ));
         }
-        self.board_mut(folder).locked = on;
-        self.save_board(folder)?;
+        if on {
+            self.board_mut(folder).locked = true;
+            self.save_board(folder)?;
+        }
         let paths: Vec<String> = self
             .memos
             .iter()
@@ -767,6 +773,10 @@ impl Store {
             } else {
                 self.unlock(p)?;
             }
+        }
+        if !on {
+            self.board_mut(folder).locked = false;
+            self.save_board(folder)?;
         }
         Ok(paths.len())
     }
@@ -801,8 +811,44 @@ impl Store {
     /// Write again every locked memo (and locked memo in the trash) whose
     /// key is open and whose file is not as a write now would make it: after
     /// a password change or the title setting. (rewritten, failed).
+    /// Locked memos whose key is not open yet (another device made it with
+    /// the same password): opened with `password` where it fits. How many
+    /// keys opened.
+    pub fn open_rest(&mut self, password: &str) -> usize {
+        let mut texts: Vec<String> = self
+            .memos
+            .iter()
+            .filter(|m| m.locked && !self.vault.opens(&m.text))
+            .map(|m| m.text.clone())
+            .collect();
+        texts.extend(
+            self.trash_list()
+                .into_iter()
+                .filter(|it| lock::is_locked(&it.text) && !self.vault.opens(&it.text))
+                .map(|it| it.text),
+        );
+        let mut n = 0;
+        for t in texts {
+            // One try per key: a text of a key opened just now is skipped.
+            if self.vault.opens(&t) {
+                continue;
+            }
+            if let Ok(v) = lock::Vault::with_password(password, &t) {
+                self.vault.absorb(v);
+                n += 1;
+            }
+        }
+        n
+    }
+
     pub fn reseal_all(&mut self) -> (usize, usize) {
         let (mut done, mut failed) = (0, 0);
+        // A locked memo whose key is not open is not written: a failure.
+        failed += self
+            .memos
+            .iter()
+            .filter(|m| m.locked && !m.lossy && !self.vault.opens(&m.text))
+            .count();
         let stale: Vec<String> = self
             .memos
             .iter()
@@ -815,10 +861,12 @@ impl Store {
                 .map_err(|e| io::Error::new(io::ErrorKind::PermissionDenied, e));
             match r.and_then(|plain| {
                 let _lock = crate::write_lock(&self.root)?;
-                if self.changed_on_disk(&p) {
+                let old = self.get(&p).map(|m| m.text.clone()).unwrap_or_default();
+                // Written by someone else meanwhile (same size, same tick
+                // too): left alone.
+                if self.changed_on_disk(&p) || std::fs::read(self.abs(&p))? != old.as_bytes() {
                     return Err(io::Error::other("changed on disk"));
                 }
-                let old = self.get(&p).map(|m| m.text.clone()).unwrap_or_default();
                 let sealed = self
                     .vault
                     .encrypt(&plain, Some(&old))
@@ -852,7 +900,12 @@ impl Store {
                 .map_err(|e| io::Error::new(io::ErrorKind::PermissionDenied, e))
                 .and_then(|s| {
                     let _lock = crate::write_lock(&self.root)?;
-                    crate::write_atomic(&root.join(&it.path), &s)
+                    // Purged, restored or changed meanwhile: left alone.
+                    let f = root.join(&it.path);
+                    if std::fs::read(&f)? != it.text.as_bytes() {
+                        return Err(io::Error::other("changed on disk"));
+                    }
+                    crate::write_atomic(&f, &s)
                 });
             match r {
                 Ok(()) => done += 1,
@@ -1256,6 +1309,29 @@ mod tests {
         ));
         let _ = std::fs::remove_dir_all(&d);
         d
+    }
+
+    #[test]
+    fn second_key_opens_and_counts() {
+        // Two devices set up the lock apart with the same password.
+        let d = temp();
+        let mut s = Store::open(&d).unwrap();
+        let a = s.create("", "# 하나\n", "", None).unwrap();
+        let b = s.create("", "# 둘\n", "", None).unwrap();
+        s.vault = lock::Vault::create_with("pw", (64, 1, 1)).unwrap().vault;
+        s.lock(&a).unwrap();
+        s.vault = lock::Vault::create_with("pw", (64, 1, 1)).unwrap().vault;
+        s.lock(&b).unwrap();
+        // Only b's key open: a change would leave a behind, and says so.
+        s.vault.change_password_with("new", (64, 1, 1)).unwrap();
+        assert_eq!(s.reseal_all(), (1, 1));
+        assert_eq!(s.open_rest("pw"), 1);
+        s.vault.change_password_with("new", (64, 1, 1)).unwrap();
+        assert_eq!(s.reseal_all(), (2, 0));
+        for p in [&a, &b] {
+            let disk = std::fs::read_to_string(s.abs(p)).unwrap();
+            assert!(lock::Vault::with_password("new", &disk).is_ok());
+        }
     }
 
     #[test]

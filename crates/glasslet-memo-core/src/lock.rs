@@ -234,6 +234,9 @@ struct OpenKey {
 pub struct Vault {
     password: Option<Zeroizing<String>>,
     keys: Vec<OpenKey>,
+    /// Opened by the recovery key (the forgotten password): a password
+    /// change then needs no current one. Not the phone's own lock.
+    by_recovery: bool,
     /// Write no `# title` line (setting `hideLockedTitles`).
     pub hide_titles: bool,
 }
@@ -325,7 +328,7 @@ impl Vault {
             vault: Vault {
                 password: Some(Zeroizing::new(password.to_string())),
                 keys: vec![OpenKey { id, key, wraps }],
-                hide_titles: false,
+                ..Vault::default()
             },
             recovery,
         })
@@ -354,14 +357,21 @@ impl Vault {
                 key,
                 wraps: bytes[..WRAPS].to_vec(),
             }],
+            by_recovery: true,
             ..Vault::default()
         })
     }
 
     /// Opened with the password (not only by the recovery key or the
-    /// phone's own lock): a password change asks for the current one.
+    /// phone's own lock).
     pub fn has_password(&self) -> bool {
         self.password.is_some()
+    }
+
+    /// Opened by the recovery key and not by the password since: a
+    /// password change asks for no current one.
+    pub fn by_recovery(&self) -> bool {
+        self.by_recovery && self.password.is_none()
     }
 
     /// `password` unwraps an open key: the check before a password change.
@@ -413,17 +423,17 @@ impl Vault {
     /// and the title line as set. False when its key is not open.
     pub fn is_current(&self, locked: &str) -> bool {
         let Ok(bytes) = decode(locked) else {
-            return true;
+            return false;
         };
         let Ok(head) = Head::parse(&bytes) else {
-            return true;
+            return false;
         };
         let id = head.id();
         let wraps_ok = self
             .keys
             .iter()
             .find(|k| k.id == id)
-            .is_none_or(|k| k.wraps == bytes[..WRAPS]);
+            .is_some_and(|k| k.wraps == bytes[..WRAPS]);
         // Hidden titles: no title line. Shown: one (a memo with no title
         // of its own is written again too; harmless).
         wraps_ok && (title(locked).is_empty() == self.hide_titles)
@@ -489,6 +499,7 @@ impl Vault {
         if other.password.is_some() {
             self.password = other.password;
         }
+        self.by_recovery |= other.by_recovery;
     }
 
     pub fn is_open(&self) -> bool {

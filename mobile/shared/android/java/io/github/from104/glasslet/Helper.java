@@ -244,8 +244,8 @@ public final class Helper {
 
     /**
      * Memo's lock by the phone's own lock (LockBio): "available", "stored",
-     * "forget", "save" (arg: hex keys, a newline, the prompt's title), "open"
-     * (arg: the title), "take". Answers "1"/"0" or take()'s text.
+     * "forget", "open" (arg: the prompt's title), "take". Answers "1"/"0"
+     * or take()'s text. Keys go through bioSave and bioKeys as bytes.
      */
     public static String bio(Activity a, String cmd, String arg) {
         switch (cmd) {
@@ -256,11 +256,6 @@ public final class Helper {
             case "forget":
                 LockBio.forget(a);
                 return "";
-            case "save": {
-                int nl = arg.indexOf('\n');
-                LockBio.save(a, nl < 0 ? arg : arg.substring(0, nl), nl < 0 ? "" : arg.substring(nl + 1));
-                return "";
-            }
             case "open":
                 LockBio.open(a, arg);
                 return "";
@@ -269,6 +264,16 @@ public final class Helper {
             default:
                 return "";
         }
+    }
+
+    /** Keep the open keys behind the phone's lock (wipes `keys`). */
+    public static void bioSave(Activity a, byte[] keys, String title) {
+        LockBio.save(a, keys, title);
+    }
+
+    /** The keys opened by the phone's lock, once ("ok"); null otherwise. */
+    public static byte[] bioKeys(Activity a) {
+        return LockBio.keys();
     }
 
     public static void scheduleAlarms(Activity a, long[] at, String[] titles) {

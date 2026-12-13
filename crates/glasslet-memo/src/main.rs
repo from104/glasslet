@@ -714,7 +714,7 @@ fn make_win(app: &Shared, path: &str) -> Option<usize> {
         ui.set_tint(tint);
         ui.set_source(text.into());
         sync_src_lines(&MemoUi::Window(ui.clone_strong()));
-        ui.set_memo_title(memo.title().into());
+        ui.set_memo_title(win_title(memo.locked, a.prefs.hide_locked_titles, &memo.title()).into());
         ui.set_read_only(memo.lossy || sealed);
         if memo.lossy {
             // Say why it cannot be edited (× closes the note).
@@ -1779,7 +1779,7 @@ fn save_win_as(app: &Shared, i: usize, force: bool, rename: bool) {
             a.wins[i].failed = false;
             ui.set_notice("".into());
         }
-        ui.set_memo_title(glasslet_memo_core::names::title_of(&text).into());
+        ui.set_memo_title(win_title(ui.get_locked(), a.prefs.hide_locked_titles, &text).into());
         a.list_stale = true;
         a.board_stale = true;
     }
@@ -2409,11 +2409,22 @@ fn shut_lock(app: &Shared) {
         w.ui.set_source("".into());
         w.ui.set_edit_line(-1);
         w.ui.set_lines(ModelRc::default());
+        w.ui.set_src_lines(ModelRc::default());
         w.ui.set_read_only(true);
         w.ui.set_lock_can_cancel(false);
         w.ui.set_lock_stage(1);
     }
     a.list_stale = true;
+}
+
+/// A memo window's title: a locked memo's own only while titles are not
+/// hidden (the window bar and the screen reader show it).
+fn win_title(locked: bool, hide: bool, text: &str) -> String {
+    if locked && hide {
+        t("Locked memo").to_string()
+    } else {
+        glasslet_memo_core::names::title_of(text)
+    }
 }
 
 /// The screen locked (the phone's screen went off): locked memos close
@@ -2461,37 +2472,35 @@ fn bio_offer(app: &Shared, id: i32) {
     if !go {
         return;
     }
-    platform::bio("open", t("Open locked memos"));
+    if platform::bio("open", t("Open locked memos")).is_none() {
+        return;
+    }
     app.borrow_mut().bio_wait = Some(("open", id));
     bio_poll(app);
 }
 
 /// Keep the open keys behind the phone's own lock (the setting turned on).
 fn bio_save(app: &Shared) {
-    let hex = {
+    let keys = {
         let a = app.borrow();
         if a.bio_wait.is_some() {
             return;
         }
-        let keys = a.store.vault.export_keys();
-        let mut hex =
-            glasslet_memo_core::lock::Zeroizing::new(String::with_capacity(keys.len() * 2));
-        for b in keys.iter() {
-            hex.push_str(&format!("{b:02x}"));
-        }
-        hex
+        a.store.vault.export_keys()
     };
     // Shut: the password first, then this again (pw_go).
-    if hex.is_empty() {
+    if keys.is_empty() {
         ask_password(app, "bio:");
         return;
     }
-    let arg = glasslet_memo_core::lock::Zeroizing::new(format!(
-        "{}\n{}",
-        hex.as_str(),
-        t("Open locked memos with this phone's lock")
-    ));
-    platform::bio("save", &arg);
+    if !platform::bio_save(&keys, t("Open locked memos with this phone's lock")) {
+        app.borrow_mut().toast(
+            t("Could not keep the keys behind this phone's lock."),
+            1,
+            "",
+        );
+        return;
+    }
     app.borrow_mut().bio_wait = Some(("save", 0));
     bio_poll(app);
 }
@@ -2504,7 +2513,8 @@ fn bio_poll(app: &Shared) {
         Duration::from_millis(150),
         move || {
             let Some(app) = weak.upgrade() else { return };
-            let r = glasslet_memo_core::lock::Zeroizing::new(platform::bio("take", ""));
+            // A failed call ends the wait as a cancel would.
+            let r = platform::bio("take", "").unwrap_or_else(|| "err:".into());
             if r.is_empty() {
                 return;
             }
@@ -2516,13 +2526,13 @@ fn bio_poll(app: &Shared) {
 }
 
 fn bio_answer(app: &Shared, wait: Option<(&'static str, i32)>, r: &str) {
-    use glasslet_memo_core::lock::{Vault, Zeroizing};
+    use glasslet_memo_core::lock::Vault;
     let Some((what, id)) = wait else { return };
     if r == "gone" {
         app.borrow_mut().bio_on = false;
         set_bio_on_windows(app);
         app.borrow_mut().toast(
-            t("A new fingerprint was added, so this phone's lock no longer opens locked memos. Open them with the password, then turn it on again in settings."),
+            t("This phone's lock can no longer open locked memos (the screen lock was removed, or its key is damaged). Open them with the password, then turn it on again in settings."),
             1,
             "",
         );
@@ -2546,14 +2556,12 @@ fn bio_answer(app: &Shared, wait: Option<(&'static str, i32)>, r: &str) {
         return;
     }
     // "open": the keys, or a cancel (the password field stays).
-    let Some(hex) = r.strip_prefix("ok:") else {
+    if r != "ok" {
+        return;
+    }
+    let Some(bytes) = platform::bio_keys() else {
         return;
     };
-    let bytes: Zeroizing<Vec<u8>> = Zeroizing::new(
-        (0..hex.len() / 2)
-            .filter_map(|i| u8::from_str_radix(hex.get(i * 2..i * 2 + 2)?, 16).ok())
-            .collect(),
-    );
     let opened = {
         let mut a = app.borrow_mut();
         let texts: Vec<String> = a
@@ -2575,7 +2583,7 @@ fn bio_answer(app: &Shared, wait: Option<(&'static str, i32)>, r: &str) {
     // Kept keys that open no locked memo (all were unlocked and the lock
     // set up anew): they go, and the password opens.
     if !opened {
-        platform::bio("forget", "");
+        let _ = platform::bio("forget", "");
         app.borrow_mut().bio_on = false;
         set_bio_on_windows(app);
         app.borrow_mut().toast(
@@ -2592,7 +2600,9 @@ fn bio_answer(app: &Shared, wait: Option<(&'static str, i32)>, r: &str) {
         .borrow()
         .win(id)
         .map(|i| app.borrow().wins[i].ui.clone_strong());
-    if let Some(ui) = &ui {
+    // A plain memo being locked (lock_start) leaves its panel; a locked
+    // one left the panel in reveal_locked if its key opened, else stays.
+    if let Some(ui) = ui.as_ref().filter(|u| !u.get_locked()) {
         ui.set_lock_can_cancel(false);
         ui.set_lock_stage(0);
     }
@@ -2632,14 +2642,15 @@ fn lock_strays(app: &Shared) {
 /// The list's password dialog: change the password (`change`), or open
 /// the lock for a board's lock, unlock or new memo.
 fn ask_password(app: &Shared, what: &str) {
-    if !app.borrow().list.window().is_visible() {
-        show_list(app, false);
-    }
+    // The dialog lives in the list: shown and in front (a board window
+    // may cover it).
+    show_list(app, false);
     let mut a = app.borrow_mut();
     a.pw_for = what.to_string();
     let change = what == "change";
-    // Opened by the recovery key only: no current password to ask.
-    let ask_current = !(a.store.vault.is_open() && !a.store.vault.has_password());
+    // Opened by the recovery key (the password forgotten): no current one
+    // to ask. The phone's own lock is no password: it asks.
+    let ask_current = !(a.store.vault.is_open() && a.store.vault.by_recovery());
     a.list.set_pw_mode(if change { 1 } else { 2 });
     a.list.set_pw_ask_current(ask_current);
     a.list.set_pw_note(
@@ -2698,28 +2709,39 @@ fn on_pw_answer(app: &Shared, what: &str, p0: &str, p1: &str, p2: &str) {
 fn pw_go(app: &Shared, current: &str, new: &str) {
     use glasslet_memo_core::lock::{LockError, Vault};
     let list = app.borrow().list.clone_strong();
-    let what = app.borrow().pw_for.clone();
+    // Taken now: a follow-up below may ask again (its own pw_for).
+    let what = std::mem::take(&mut app.borrow_mut().pw_for);
     let opened: Result<(), LockError> = {
         let mut a = app.borrow_mut();
+        let change = what == "change";
         let ask_current = list.get_pw_ask_current();
-        let r =
-            if !ask_current || (a.store.vault.is_open() && a.store.vault.password_opens(current)) {
-                Ok(())
-            } else {
-                // Checked on a locked memo of the board when there is one.
-                let folder = what.split_once(':').map_or("", |(_, f)| f).to_string();
-                let text = a
-                    .store
-                    .memos
-                    .iter()
-                    .find(|m| m.locked && !folder.is_empty() && m.board() == folder)
-                    .map(|m| m.text.clone())
-                    .or_else(|| a.store.a_locked_text().map(str::to_string));
-                match text {
-                    Some(t) => Vault::with_password(current, &t).map(|v| a.store.vault.absorb(v)),
-                    None => Err(LockError::NoKey),
-                }
-            };
+        let folder = what.split_once(':').map(|(_, f)| f.to_string());
+        // The text to try: a locked memo of the board whose key is not open
+        // yet, else any such memo.
+        let unopened = |m: &&glasslet_memo_core::Memo| m.locked && !a.store.vault.opens(&m.text);
+        let text = a
+            .store
+            .memos
+            .iter()
+            .filter(unopened)
+            .find(|m| folder.as_deref().is_some_and(|f| m.board() == f))
+            .or_else(|| a.store.memos.iter().find(unopened))
+            .map(|m| m.text.clone());
+        let r = if (change && !ask_current)
+            || (a.store.vault.is_open() && a.store.vault.password_opens(current))
+        {
+            Ok(())
+        } else {
+            match text.or_else(|| a.store.a_locked_text().map(str::to_string)) {
+                Some(t) => Vault::with_password(current, &t).map(|v| a.store.vault.absorb(v)),
+                None => Err(LockError::NoKey),
+            }
+        };
+        // Keys of other devices with the same password open too (a change
+        // then writes them all).
+        if r.is_ok() && !current.is_empty() {
+            a.store.open_rest(current);
+        }
         if r.is_ok() {
             a.lock_used = Instant::now();
         }
@@ -2771,7 +2793,6 @@ fn pw_go(app: &Shared, current: &str, new: &str) {
             _ => {}
         }
     }
-    app.borrow_mut().pw_for.clear();
 }
 
 /// Lock or unlock a board (MEMO-LOCK-DESIGN §9.3); asks for the password
@@ -2808,6 +2829,18 @@ fn board_lock(app: &Shared, folder: &str, on: bool) {
         );
         return;
     }
+    // Unsaved text of the board's windows goes in first (as it is now).
+    let dirty: Vec<usize> = app
+        .borrow()
+        .wins
+        .iter()
+        .enumerate()
+        .filter(|(_, w)| w.dirty && glasslet_memo_core::store::parent_of(&w.path) == folder)
+        .map(|(i, _)| i)
+        .collect();
+    for i in dirty {
+        save_win(app, i);
+    }
     let r = {
         let mut a = app.borrow_mut();
         a.lock_used = Instant::now();
@@ -2824,13 +2857,14 @@ fn board_lock(app: &Shared, folder: &str, on: bool) {
             }
         }
     }
+    let failed = r.is_err();
     let msg = match (r, on) {
         (Ok(_), true) => t("Board locked: its memos and new ones are locked."),
         (Ok(_), false) => t("Board unlocked: its memos are plain again."),
         (Err(_), true) => t("Could not lock the board."),
         (Err(_), false) => t("Could not unlock the board."),
     };
-    app.borrow_mut().toast(msg, 0, "");
+    app.borrow_mut().toast(msg, if failed { 1 } else { 0 }, "");
     refresh_boards(app);
 }
 
@@ -2956,6 +2990,9 @@ fn move_to_basket_at(app: &Shared, id: i32, folder: &str, at: Option<(f64, f64)>
         a.prefs.memos.entry(new.clone()).or_default().state = WinState::Float;
         a.save_prefs();
         a.wins[i].path = new.clone();
+        // Into a locked board: locked now (the lock shuts its window too).
+        let locked = a.store.get(&new).is_some_and(|m| m.locked);
+        a.wins[i].ui.set_locked(locked);
         set_baskets(&a, i);
         a.list_stale = true;
         a.board_stale = true;
@@ -3846,8 +3883,10 @@ fn move_memo(app: &Shared, path: &str, folder: &str) {
                 .memos
                 .get(&new)
                 .is_none_or(|m| m.state == WinState::Float);
+            let locked = a.store.get(&new).is_some_and(|m| m.locked);
             if let Some(i) = a.win_of(path) {
                 a.wins[i].path = new.clone();
+                a.wins[i].ui.set_locked(locked);
                 let _ = a.wins[i].ui.hide();
             }
             a.save_prefs();
@@ -4332,7 +4371,7 @@ fn refresh_settings(app: &Shared) {
         rows.retain(|r| r.id != "lock-password" && r.id != "lock-bio");
     }
     // The phone's own lock: only a phone that has one set up.
-    if !platform::MOBILE || (!a.bio_on && platform::bio("available", "") != "1") {
+    if !platform::MOBILE || (!a.bio_on && platform::bio("available", "").as_deref() != Some("1")) {
         rows.retain(|r| r.id != "lock-bio");
     }
     // A folder dialog only where the system has one (else the CLI).
@@ -4481,6 +4520,15 @@ fn setting(app: &Shared, id: &str) {
                 }
                 a.board_stale = true;
                 a.list_stale = true;
+                let locked: Vec<(slint::SharedString, MemoUi)> = a
+                    .wins
+                    .iter()
+                    .filter(|w| w.ui.get_locked())
+                    .map(|w| (w.ui.get_source(), w.ui.clone_strong()))
+                    .collect();
+                for (src, ui) in locked {
+                    ui.set_memo_title(win_title(true, hide, &src).into());
+                }
             }
             ("lock-password", _) => {
                 drop(a);
@@ -4489,7 +4537,7 @@ fn setting(app: &Shared, id: &str) {
             }
             ("lock-bio", _) => {
                 if a.bio_on {
-                    platform::bio("forget", "");
+                    let _ = platform::bio("forget", "");
                     a.bio_on = false;
                     drop(a);
                     set_bio_on_windows(app);
@@ -7288,7 +7336,8 @@ fn apply_scan(app: &Shared, started: Instant, listing: glasslet_memo_core::store
                         ui.set_edit_line(-1);
                         ui.set_lines(view::md_lines(&text, ui.get_tint().accent, 400));
                         sync_src_lines(&ui);
-                        ui.set_memo_title(glasslet_memo_core::names::title_of(&text).into());
+                        let hide = app.borrow().prefs.hide_locked_titles;
+                        ui.set_memo_title(win_title(ui.get_locked(), hide, &text).into());
                     }
                 }
             }
@@ -7625,7 +7674,7 @@ fn start() -> Result<(), slint::PlatformError> {
         pw_for: String::new(),
         screen_locks: platform::screen_locks(),
         lock_due: false,
-        bio_on: platform::MOBILE && platform::bio("stored", "") == "1",
+        bio_on: platform::MOBILE && platform::bio("stored", "").as_deref() == Some("1"),
         bio_wait: None,
         bio_timer: slint::Timer::default(),
         has_tray: false,

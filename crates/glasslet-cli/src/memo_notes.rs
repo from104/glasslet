@@ -963,9 +963,11 @@ fn lock(ctx: &mut Ctx, args: &[String], on: bool) -> CliResult<()> {
         let (Some(pw), true) = (pw, a.is_empty() && board.is_none() && !set) else {
             return Err(CliError::usage(usage));
         };
-        let new_pw = next_password_line()?;
-        open_any(&mut ctx.store, Some(&pw))?;
-        if !ctx.store.vault.password_opens(&pw) {
+        let new_pw = glasslet_memo_core::lock::Zeroizing::new(next_password_line()?);
+        // Every key the password opens (other devices' too; after a change
+        // that failed halfway, the memos still on it).
+        ctx.store.open_rest(&pw);
+        if !ctx.store.vault.is_open() || !ctx.store.vault.password_opens(&pw) {
             return Err(locked_err("wrong password"));
         }
         ctx.store

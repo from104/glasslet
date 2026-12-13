@@ -2449,9 +2449,14 @@ fn screen_lock_check(app: &Shared) {
 /// The phone's own lock (fingerprint, PIN) opens the lock: its prompt now,
 /// for window `id` hiding a locked memo.
 fn bio_offer(app: &Shared, id: i32) {
+    // Only a window that hides a locked memo (lock stage 1).
     let go = {
         let a = app.borrow();
-        a.bio_on && !a.store.vault.is_open() && a.bio_wait.is_none()
+        a.bio_on
+            && !a.store.vault.is_open()
+            && a.bio_wait.is_none()
+            && a.win(id)
+                .is_some_and(|i| a.wins[i].ui.get_lock_stage() == 1)
     };
     if !go {
         return;
@@ -2567,9 +2572,18 @@ fn bio_answer(app: &Shared, wait: Option<(&'static str, i32)>, r: &str) {
             Err(_) => false,
         }
     };
+    // Kept keys that open no locked memo (all were unlocked and the lock
+    // set up anew): they go, and the password opens.
     if !opened {
-        app.borrow_mut()
-            .toast(t("The locked memo could not be read."), 1, "");
+        platform::bio("forget", "");
+        app.borrow_mut().bio_on = false;
+        set_bio_on_windows(app);
+        app.borrow_mut().toast(
+            t("This phone's lock no longer matches the locked memos. Open them with the password, then turn it on again in settings."),
+            1,
+            "",
+        );
+        refresh_settings(app);
         return;
     }
     reveal_locked(app);
@@ -2634,6 +2648,7 @@ fn ask_password(app: &Shared, what: &str) {
                 "Type the password once; then this phone's lock opens locked memos."
             }
             Some(("new", _)) => "This board is locked: a new memo in it needs the lock open.",
+            Some(("unlock", _)) => "Unlocking a board needs the lock open.",
             _ => "Locking a board needs the lock open.",
         })
         .into(),
@@ -4455,9 +4470,17 @@ fn setting(app: &Shared, id: &str) {
                 // Open: every locked memo is written again now; shut: at
                 // its next save (MEMO-LOCK-DESIGN §9.2).
                 if a.store.vault.is_open() {
-                    a.store.reseal_all();
+                    let (_, failed) = a.store.reseal_all();
+                    if failed > 0 {
+                        let msg = tf(
+                            "{} locked memos could not be written again; they change at their next save.",
+                            &[&failed.to_string()],
+                        );
+                        a.toast(&msg, 1, "");
+                    }
                 }
                 a.board_stale = true;
+                a.list_stale = true;
             }
             ("lock-password", _) => {
                 drop(a);
@@ -7205,6 +7228,9 @@ fn apply_scan(app: &Shared, started: Instant, listing: glasslet_memo_core::store
             let mut a = app.borrow_mut();
             a.list_stale = true;
             a.board_stale = true;
+            drop(a);
+            // A board locked elsewhere: its plain memos lock here.
+            lock_strays(app);
         }
         return;
     }
@@ -7291,6 +7317,8 @@ fn apply_scan(app: &Shared, started: Instant, listing: glasslet_memo_core::store
             }
         }
     }
+    // Plain memos synced into a locked board lock while the lock is open.
+    lock_strays(app);
     let mut a = app.borrow_mut();
     a.save_prefs();
     a.list_stale = true;

@@ -74,6 +74,7 @@ mod linux {
     }
 
     /// logind's `Lock` for this process's session (`loginctl lock-session`).
+    /// A Flatpak has no system bus access for it; the screensavers do.
     pub async fn logind() -> zbus::Result<()> {
         let conn = zbus::Connection::system().await?;
         let manager = zbus::Proxy::new(
@@ -83,9 +84,9 @@ mod linux {
             "org.freedesktop.login1.Manager",
         )
         .await?;
-        let session: zbus::zvariant::OwnedObjectPath = manager
-            .call("GetSessionByPID", &(std::process::id(),))
-            .await?;
+        // "auto": the caller's session (a sandbox's own pid would not do).
+        let session: zbus::zvariant::OwnedObjectPath =
+            manager.call("GetSession", &("auto",)).await?;
         let rule = MatchRule::builder()
             .msg_type(Type::Signal)
             .interface("org.freedesktop.login1.Session")?

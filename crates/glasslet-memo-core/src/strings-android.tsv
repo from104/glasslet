@@ -47,3 +47,4 @@ Could not unlock the board.	묶음 잠금을 풀지 못했습니다.
 Lock board	메모 묶음 잠그기
 Unlock board	메모 묶음 잠금 풀기
 This board is locked: a new memo in it needs the lock open.	잠긴 메모 묶음입니다. 새 메모를 만들려면 잠금을 먼저 열어야 합니다.
+Unlocking a board needs the lock open.	메모 묶음 잠금을 풀려면 잠금을 먼저 열어야 합니다.

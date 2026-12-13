@@ -819,17 +819,18 @@ export component MemoBody inherits Rectangle {
                         }
                     }
                     // The recovery key, selectable for copying.
-                    // A phone's width: the key in two lines (it breaks after
-                    // a dash; the copy keeps it whole).
+                    // Narrow: the key wraps after a dash and the box grows (the
+                    // copy keeps it whole).
                     if root.lock-stage == 3: Rectangle {
-                        height: self.width < 360px ? 52px : 34px;
+                        height: max(34px, rk.preferred-height + 12px);
                         border-radius: 6px;
                         background: Look.fg.with-alpha(0.07);
                         rk := TextInput {
                             accessible-label: @tr("Recovery key");
                             x: 8px;
                             width: parent.width - 44px;
-                            height: parent.height;
+                            y: (parent.height - self.height) / 2;
+                            height: self.preferred-height;
                             vertical-alignment: center;
                             horizontal-alignment: center;
                             single-line: false;

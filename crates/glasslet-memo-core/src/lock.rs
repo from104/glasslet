@@ -424,7 +424,9 @@ impl Vault {
             .iter()
             .find(|k| k.id == id)
             .is_none_or(|k| k.wraps == bytes[..WRAPS]);
-        wraps_ok && (title(locked).is_empty() || !self.hide_titles)
+        // Hidden titles: no title line. Shown: one (a memo with no title
+        // of its own is written again too; harmless).
+        wraps_ok && (title(locked).is_empty() == self.hide_titles)
     }
 
     /// Whether this locked text's key is open here.

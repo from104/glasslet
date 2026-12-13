@@ -324,3 +324,6 @@ This board is locked: a new memo in it needs the lock open.	잠긴 보드입니�
 A new fingerprint was added, so this phone's lock no longer opens locked memos. Open them with the password, then turn it on again in settings.	새 지문이 등록되어 휴대폰 잠금으로는 더 이상 열리지 않습니다. 암호로 연 뒤 설정에서 다시 켜십시오.
 Locked memos now open with this phone's lock too.	이제 휴대폰 잠금으로도 잠긴 메모가 열립니다.
 Could not keep the keys behind this phone's lock.	휴대폰 잠금에 키를 맡기지 못했습니다.
+Unlocking a board needs the lock open.	보드 잠금을 풀려면 잠금을 먼저 열어야 합니다.
+{} locked memos could not be written again; they change at their next save.	잠긴 메모 {}개를 다시 쓰지 못했습니다. 다음 저장 때 바뀝니다.
+This phone's lock no longer matches the locked memos. Open them with the password, then turn it on again in settings.	휴대폰 잠금에 맡긴 키가 지금의 잠긴 메모와 맞지 않습니다. 암호로 연 뒤 설정에서 다시 켜십시오.

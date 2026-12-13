@@ -1286,6 +1286,13 @@ mod tests {
             ""
         );
         assert_eq!(s.plain(&b).unwrap(), "# 카드\n번호 2\n");
+        // Shown again: the title line comes back.
+        s.vault.hide_titles = false;
+        assert_eq!(s.reseal_all(), (2, 0));
+        assert_eq!(
+            lock::title(&std::fs::read_to_string(s.abs(&b)).unwrap()),
+            "카드"
+        );
         // A locked board: its memos lock, new and moved ones too.
         s.new_board("", "금고", "").unwrap();
         let plain = s.create("", "plain", "", None).unwrap();

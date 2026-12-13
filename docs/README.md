@@ -86,7 +86,7 @@ Clock's own page: [crates/glasslet-clock/README-en.md](../crates/glasslet-clock/
 
 | Document | What | Status |
 |---|---|---|
-| [CLIP-RESEARCH.md](CLIP-RESEARCH.md) | Clipboard manager research: Wayland data-control, GNOME limits, X11, Windows listener and exclusion formats, Android 10+ limits, secrets, crates | Research (2026-12-13) |
+| [CLIP-RESEARCH.md](CLIP-RESEARCH.md) | Clipboard manager research: Wayland data-control, GNOME limits, X11, Windows listener and exclusion formats, Android 10+ limits, secrets, crates | Research (2026-12-13); app planned for 0.5.x |
 
 ## Other files
 

@@ -65,14 +65,18 @@ tools/e2e/linux/run.sh fedora $P/glasslet-suite-*.rpm target-audit/e2e-fedora-kw
 
 ## Flatpak
 
-`packaging/build.sh flatpak`이 소스에서 만든다(오래 걸림, `/tmp` 금지: tmpfs 할당량). 사용자의 Flatpak 설치는 건드리지 않는다. 시험 설치는 별도 설치 폴더로 한다.
+빌드는 소스에서 한다(오래 걸림). 작업 폴더는 `target-audit/` 아래에 두고 `TMPDIR`도 그리로 돌린다(`/tmp`는 tmpfs 할당량이 작다).
 
 ```sh
-export FLATPAK_USER_DIR=$PWD/target-audit/flatpak-user
-flatpak --user remote-add --if-not-exists --no-gpg-verify local target-audit/fp-repo   # 빌드의 repo
-flatpak --user install -y local io.github.from104.glasslet
-tools/iso/iso.sh sh -c '...flatpak run ...'      # 화면은 iso.sh 안의 헤드리스 sway
+W=$PWD/target-audit/fp-$(git rev-parse --short HEAD); mkdir -p $W/tmp
+(cd packaging/flatpak && TMPDIR=$W/tmp flatpak-builder --user --force-clean --disable-rofiles-fuse \
+   --state-dir=$W/state --repo=$W/repo $W/build io.github.from104.glasslet.yml)
+tools/e2e/linux/flatpak.sh $W
 ```
+
+- `flatpak.sh`는 사용자의 Flatpak 설치를 건드리지 않는다. 앱은 별도 설치 폴더(`FLATPAK_USER_DIR=$W/user`)에 넣고, `HOME`과 `GLASSLET_*`는 `$W/scratch`로 돌린다. 화면은 `tools/iso/iso.sh` 안의 헤드리스 sway다.
+- KDE 런타임은 시스템 설치에 있으면 그것을 쓴다. 없으면 사용자 저장소에서 `flatpak build-commit-from`으로 시험 저장소에 복사한다(원본은 읽기만 한다).
+- 확인 항목: 다섯 앱 실행, Calc `12*3`, Todo 첫 실행 N 저장. 결과 화면은 `$W/scratch/shots/`.
 
 ## Android
 

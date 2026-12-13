@@ -538,7 +538,12 @@ def smoke(app):
         return cli_only()
     p = start(app, wait=5)
     alive(app, p)
-    n = nodes(app)
+    # The first app of a KWin session reaches the AT-SPI registry late.
+    for _ in range(20):
+        n = nodes(app)
+        if len(n) > 5:
+            break
+        time.sleep(0.5)
     check(f"{app}.tree", app, "AT-SPI tree is there", len(n) > 5, f"{len(n)} nodes")
     result(f"{app}.a11y", app, None, "nameless actionable nodes", ",".join(unnamed(app)) or "none")
     stop(p)

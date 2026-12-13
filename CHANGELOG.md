@@ -8,21 +8,28 @@ Glasslet의 주요 변경 사항 기록.
 
 ## [Unreleased]
 
+## [0.4.1] 2026-12-13
+
+접근성·앱 사이 일관성·짧은 팁 정리(`docs/PLAN-0.4.1.md`), Memo 잠금(같은 `.md` 안의 암호문), Clock 숫자·넘김 시계판과 Android 홈 화면 위젯, `glasslet-cli memo`, Todo 공유 받기. Snap 제외. 패키지는 deb, rpm, Flatpak, MSI, 앱별 Android APK.
+
+0.4.0 이하 앱은 잠긴 메모를 글자 덩어리로 보여 주고 그 앱에서 고치면 암호문이 깨짐. 메모를 잠그기 전에 동기화하는 모든 기기를 0.4.1로 올릴 것.
+
+확인 환경: 설치한 패키지로 한 실기 시험(`docs/TEST-REPORT-2026-12-13.md`). Ubuntu 26.04 deb·Fedora 44 rpm 컨테이너(sway, KWin), Flatpak, Windows 11 VM의 MSI, Android 에뮬레이터(API 35). 구글 로그인과 동기화는 시험에서 제외. 미확인: Windows의 Memo·Clock·Day 키 조작, Flatpak 안의 UNIM 입력기, 실제 GNOME·KDE 세션, Clock 위젯의 다음 알람 표시와 휴대폰 알람 울림, 실제 휴대폰의 터치와 지문, 실제 구글 계정 동기화.
+
 ### 추가
+- Memo 잠금: 메모 메뉴 **잠그기**·**잠금 풀기**. 앱 공통 암호 하나(Argon2id), 본문은 XChaCha20-Poly1305 암호문으로 같은 `.md` 안에 저장, 제목 줄만 보임. 처음 잠글 때 암호 두 번 입력과 복구 키 한 번 표시. 잠긴 메모 창은 암호 칸이 덮음, 목록은 자물쇠와 제목만, 검색은 제목만. 설정 **잠긴 메모 다시 잠김**(1·5·15·60분, Memo를 끌 때). `glasslet-cli memo lock|unlock`(`--set`, `--password-stdin`), 잠긴 메모의 `show`·`edit`는 암호 없으면 종료 코드 4. 설계는 `docs/MEMO-LOCK-DESIGN.md`. 좁은 휴대폰 화면에서는 복구 키를 두 줄로 표시.
 - Memo 잠금 2단계: 보드 전체 잠금(보드에 넣거나 새로 만든 메모도 잠김), 암호 바꾸기(복구 키 유지), 잠긴 메모 제목 숨기기, 화면을 잠그면 함께 잠김(GNOME·freedesktop·logind, Windows, Android 화면 꺼짐), Android 지문·PIN으로 열기(Keystore 키. 휴대폰 PIN으로도 열림). `glasslet-cli memo lock --change-password`, `lock|unlock --board`.
-- Clock Android 홈 화면 위젯: 시각, 날짜, 다음 알람(이름 포함). 누르면 Clock이 열림. 유리 모양, 밝음·어두움, 크기 조절 가능.
-- Memo 잠금: 메모 메뉴 **잠그기**·**잠금 풀기**. 앱 공통 암호 하나(Argon2id), 본문은 XChaCha20-Poly1305 암호문으로 같은 `.md` 안에 저장, 제목 줄만 보임. 처음 잠글 때 암호 두 번 입력과 복구 키 한 번 표시. 잠긴 메모 창은 암호 칸이 덮음, 목록은 자물쇠와 제목만, 검색은 제목만. 설정 **잠긴 메모 다시 잠김**(1·5·15·60분, Memo를 끌 때). `glasslet-cli memo lock|unlock`(`--set`, `--password-stdin`), 잠긴 메모의 `show`·`edit`는 암호 없으면 종료 코드 4. 설계는 `docs/MEMO-LOCK-DESIGN.md`.
-- Clock 시계판 고르기: 바늘, 숫자(세그먼트 글꼴, 초는 테두리 호), 넘김 카드(바뀔 때 접혀 넘어감, 동작 줄이기면 바로 바뀜). 설정 **시계판**, 시계판 메뉴, 시계 탭의 F 키, `glasslet-cli clock face [analog|digital|flip|next]`. 설정 `face`는 PC 사이 동기화. Glasslet LCD 글꼴은 `glasslet-ui/ui/fonts/`로 옮겨 Calc와 함께 씀.
 - Memo 설정 **데이터 폴더 바꾸기…**: 시스템 폴더 선택 창(`glasslet_shell::pick`: Linux XDG 포털, 포털이 없으면 kdialog·zenity, Windows 셸 대화상자)으로 고르고 복사·확인 뒤 다시 시작. 다른 폴더를 쓸 때 **기본 폴더로 되돌리기…**. 예전 "동기화 폴더로 옮기기…"를 대신하고 Windows에서도 보임.
 - Android Memo: 여러 파일을 한꺼번에 받기(`SEND_MULTIPLE`, 파일마다 메모 하나, 처음 10개). 메모 메뉴와 목록 메뉴의 **파일로 공유**: .md 파일로 공유 시트에 넘김(앱 자체 `ShareFiles` 제공자, 읽기 전용, 고른 앱에만 권한).
-- Todo **할 일로**: Android 공유 시트와 텍스트 선택 메뉴, `glasslet-todo --add [-|TEXT] [--title T]`. 받은 글은 바로 할 일 하나가 됨(제목 = 공유 제목 또는 첫 줄, 메모 = 나머지·링크). 보고 있는 목록, 없으면 기본 목록에 넣고 상세를 엶. 되돌리기 가능. 규칙은 `glasslet_todo_core::share`, 받는 길은 Memo의 것(`Share.java`가 activity 메타데이터로 앱을 구분).
+- Memo: 목록의 보드 제목 줄은 화살표·아이콘·이름이 한 덩어리. 누르면 펼치기·접기, 두 번 누르면 보드 창 열기. 줄 끝의 눈 아이콘 버튼(툴팁 "보드 열기")으로도 열리며 예전 "보드 열기 ›" 글자를 대신함. 눈 아이콘은 마우스가 그 줄에 있을 때만 보이고 눌림(폰에는 없음, 줄을 누르면 묶음이 열림).
+- Clock 시계판 고르기: 바늘, 숫자(세그먼트 글꼴, 초는 테두리 호), 넘김 카드(바뀔 때 접혀 넘어감, 동작 줄이기면 바로 바뀜). 설정 **시계판**, 시계판 메뉴, 시계 탭의 F 키, `glasslet-cli clock face [analog|digital|flip|next]`. 설정 `face`는 PC 사이 동기화. Glasslet LCD 글꼴은 `glasslet-ui/ui/fonts/`로 옮겨 Calc와 함께 씀.
+- Clock Android 홈 화면 위젯: 시각, 날짜, 다음 알람(이름 포함). 누르면 Clock이 열림. 유리 모양, 밝음·어두움, 크기 조절 가능.
+- Todo **할 일로**: Android 공유 시트와 텍스트 선택 메뉴, `glasslet-todo --add [-|TEXT] [--title T]`. 받은 글은 바로 할 일 하나가 됨(제목 = 공유 제목 또는 첫 줄, 메모 = 나머지·링크). 보고 있는 목록, 없으면 기본 목록에 넣고 상세를 엶. 되돌리기 가능. 규칙은 `glasslet_todo_core::share`, 받는 길은 Memo의 것(`Share.java`가 activity 메타데이터로 앱을 구분). 필터 보기(오늘 등)에서 받으면 필터를 풀고 그 목록을 보여 줌.
+- Todo: 할 일 행의 기한 날짜 칩을 누르면 날짜 선택 창이 바로 열림(Google Tasks). 오른쪽 클릭은 그대로 행 메뉴.
 - `glasslet-cli memo`: 메모 자체를 다루는 명령. `new`(표준입력, `--title`, `--board`, `--tint`, `--open`), `import`, `ls`·`search`(앱과 같은 순위, 초성), `show`(`--raw`), `edit`(텍스트, 표준입력, `--append`, `$EDITOR`), `mv`, `tint`, `open`, `rm`(`--purge`), `restore`, `trash ls|empty`, `board new|rename`, `--data-dir`. ID는 id 앞부분, 경로, 제목. 앱과 같은 `Store`·쓰기 잠금·카드를 씀.
 - 에이전트 스킬 `skills/glasslet/`: Claude Code, Codex, Gemini CLI가 `glasslet-cli`로 다섯 앱을 다루는 법(Agent Skills 형식). 명령 참조는 CLI 도움말에서 생성(`tools/agent-skill/gen.sh`), 설치는 `tools/agent-skill/install.sh`.
 - Memo, Clock, Day, Todo에 짧은 팁 8개씩(한·영). 처음 실행 때 한 번 열리고 이후 ≡ 메뉴 "짧은 팁"과 F5(Memo·Clock; Day·Todo의 F5는 동기화). 시작 시 보이기는 각 앱 설정의 `showTips`. Calc의 팁 창을 공용 `TipsDialog`로 옮김.
 - 다섯 앱의 ≡ 메뉴에 "정보": 같은 정보 페이지(버전, 설명, 개발자, 라이선스, 링크, Made with Slint).
-- Memo: 목록의 보드 제목 줄은 화살표·아이콘·이름이 한 덩어리. 누르면 펼치기·접기, 두 번 누르면 보드 창 열기. 눈 아이콘은 마우스가 그 줄에 있을 때만 보이고 눌림(폰에는 없음, 줄을 누르면 묶음이 열림).
-- Todo: 할 일 행의 기한 날짜 칩을 누르면 날짜 선택 창이 바로 열림(Google Tasks). 오른쪽 클릭은 그대로 행 메뉴.
-- Memo: 목록의 보드 제목 줄에 눈 아이콘 버튼. 누르면 보드가 열리고, 머무르면 "보드 열기" 툴팁. 예전 "보드 열기 ›" 글자 대신.
 - 접근성: 화면 낭독기 포커스가 키 커서를 따라감(Clock 알람 행, Memo 목록, Todo 행, Day 월 칸·시간 칸). 목록은 이름 있는 묶음으로 나옴.
 - 접근성: Menu 키와 Shift+F10으로 오른쪽 클릭 메뉴(다섯 앱).
 - 접근성: 데스크톱 고대비 설정 따르기(포털 `contrast`, Windows 고대비 테마). 켜지면 유리가 불투명해지고 글자가 진해짐.
@@ -32,13 +39,12 @@ Glasslet의 주요 변경 사항 기록.
 - `tools/a11y/`: AT-SPI 덤프·점검(`audit.sh`), Tab 경로(`tab-walk.sh`), Slint 정적 점검(`slint-lint.py`), 대비 계산(`contrast.py`), 화면 대비 측정(`pixel-contrast.py`). `tools/warnings.sh`: 경고 점검 한 번에.
 
 ### 수정
-- 처음 실행한 데스크톱 Todo에서 N(새 할 일)이 아무 일도 하지 않던 문제 해결. 기본 목록이 아직 없으면 첫 할 일을 저장할 때 만듦. 공유로 받은 할 일이 필터 보기(오늘 등)에서 가려지면 그 목록으로 옮겨 감.
+- 처음 실행한 데스크톱 Todo에서 N(새 할 일)이 아무 일도 하지 않던 문제 해결. 기본 목록이 아직 없으면 첫 할 일을 저장할 때 만듦.
 - Todo 필터(오늘, 별표 등)를 고른 채 할 일을 다루던 일부 동작이 목록 화면 기준으로 돌던 문제 해결(§25에서 필터가 목록과 따로 남게 된 뒤 남은 검사). 오늘 필터에서 N으로 만든 할 일에 오늘 날짜, 별표 필터에서는 별표가 붙어 그 자리에 남음. 필터 중에는 순서 바꾸기·들여쓰기를 막음(보이지 않는 할 일 사이로 옮겨지던 문제). 완료 필터의 남김 동작도 필터를 따름.
 - Calc: 가장 작은 글자로도 칸에 들어가지 않는 결과(진법 모드 소수, 최대 128자리)가 칸 끝에서 잘리고 진법 표시(₁₆)가 가려지던 문제 해결. 넘치는 끝을 줄임표로 줄이고 진법 표시는 그대로 보임.
 - deb·rpm 의존성에 Qt Wayland 플랫폼 플러그인(`qt6-wayland`, `qt6-qtwayland`) 추가. 없으면 Wayland 세션에서 XWayland로 뜸.
 - 한국어 문구: "할일"을 "할 일"로, "별표표시됨"을 "별표 표시됨"으로. Calc `=` 키 이름을 "계산"(탭 이름과 같음)에서 "등호"로. 저장된 기본 목록 이름 "할일"은 동기화 때문에 그대로 둠.
 - 휴대폰에서 데스크톱 단축키 팁이 보이던 문제 해결. 다섯 앱에 휴대폰 팁(`docs/tips-phone-{ko,en}.md`)을 따로 두고 Android에서는 그것을 씀(`glasslet_shell::tips::pick_here`).
-- 휴대폰에서 메모 잠금 복구 키 끝이 잘리던 문제 해결(좁은 화면에서 두 줄로 표시).
 - 다크 룩에서 Calc 결과 숫자가 틴트와 상관없이 흰색으로 보이던 문제 해결. 강조색 잉크(`Look.ink`, `Look.lift`)가 `brighter`의 명도 넘침과 흰색 섞기 대신 색상을 유지한 채 OKLCH 명도만 필요한 만큼 올림. 결과 칸은 흰 광택 대신 어두운 우물이 되고, 보조 결과 칸 숫자도 강조색을 따름.
 - 툴팁이 버튼 곁이 아닌 엉뚱한 곳에 그려지던 문제 해결. `KeyTooltip`이 창 좌표를 부모 좌표로 바꾸지 않아, 창 원점에 있지 않은 부모(보드 위 메모 틀) 안에서 어긋났고, 보드의 메모 틀마다 툴팁이 하나씩 더 그려짐. 이제 창 좌표를 변환하고, 보드에서는 보드의 툴팁 하나만 씀. 긴 툴팁은 360px에서 줄바꿈.
 - 버튼 툴팁이 한 번 뜬 뒤 그 버튼에서 다시 뜨지 않던 문제 해결(공용 창 버튼·아이콘 버튼, Calc 기록 메모·긴 숫자). 타이머의 `running`에 값을 넣어 바인딩이 지워지던 것이 원인.

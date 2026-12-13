@@ -21,9 +21,9 @@ Glasslet은 Rust와 [Slint](https://slint.dev)로 만든 네이티브 프로그�
 | 앱 | 실행 파일 | 하는 일 | 상태 |
 |---|---|---|---|
 | [Glasslet Calc](crates/glasslet-calc/README.md) | `glasslet-calc` | [QCalc](https://github.com/from104/qcalc)의 후속작. 계산·단위·환율·진법·수식 다섯 계산기, 64자리 정밀도, 기록 | 동작함, QCalc 0.13.7 기능 전부 |
-| [Glasslet Memo](crates/glasslet-memo/README.md) | `glasslet-memo` | 바탕화면의 유리 스티커 메모. md 파일로 저장. 목록, 보드, 공유, 휴지통 | 첫 버전, 0.3.0에 포함 |
-| [glasslet-cli](crates/glasslet-cli/README.md) | `glasslet-cli` | 스크립트용 명령줄 도구 하나에 앱마다 하위 명령 | `calc`, `clock`, `day`, `todo` 동작. `memo`는 아직 `sync`와 `board`만 |
-| [Glasslet Clock](crates/glasslet-clock/README.md) | `glasslet-clock` | 트레이에 사는 유리 아날로그 시계. 알람(음력도), 타이머, 스톱워치 | 첫 버전, 0.3.0에 포함 |
+| [Glasslet Memo](crates/glasslet-memo/README.md) | `glasslet-memo` | 바탕화면의 유리 스티커 메모. md 파일로 저장. 목록, 보드, 공유, 휴지통, 잠금(암호화) | 0.3.0에 포함, 0.4.1에 잠금 |
+| [glasslet-cli](crates/glasslet-cli/README.md) | `glasslet-cli` | 스크립트용 명령줄 도구 하나에 앱마다 하위 명령 | `calc`, `clock`, `day`, `memo`, `todo` 동작 |
+| [Glasslet Clock](crates/glasslet-clock/README.md) | `glasslet-clock` | 트레이에 사는 유리 시계(바늘·숫자·넘김 시계판). 알람(음력도), 타이머, 스톱워치, Android 홈 화면 위젯 | 0.3.0에 포함, 0.4.1에 시계판과 위젯 |
 | [Glasslet Day](crates/glasslet-day/README.md) | `glasslet-day` | 구글 캘린더와 같은 키·마우스로 쓰는 달력. 일·4일·주·월·목록 보기, 음력, 구글 캘린더나 CalDAV와 양방향 동기화 | 첫 버전, 0.4.0에 포함 |
 | [Glasslet Todo](crates/glasslet-todo/README.md) | `glasslet-todo` | 구글 태스크와 같은 키·마우스로 쓰는 할 일 목록. 목록, 하위 할 일, 마감일, 구글 태스크와 양방향 동기화 | 첫 버전, 0.4.0에 포함 |
 
@@ -67,9 +67,9 @@ cargo test                 # 모든 crate
 GitHub 릴리스마다 형식별로 Suite 전체가 든 패키지가 하나씩 있다: deb와 rpm(`glasslet-suite`), Flatpak, Windows MSI. 스토어 배포 없음. Clock이 하루 한 번 새 릴리스를 확인하며 MSI, deb, rpm은 그 자리에서 업데이트한다. macOS 패키지 없음, macOS는 소스 빌드. `packaging/build.sh <대상>`으로 직접 빌드도 가능. [DEVELOP.md](DEVELOP.md#패키지)와 [PACKAGING-PLAN.md](docs/PACKAGING-PLAN.md) 참고.
 
 ```sh
-sudo apt install ./glasslet-suite_0.4.0_amd64.deb
-sudo dnf install ./glasslet-suite-0.4.0-1.x86_64.rpm
-flatpak install --user GlassletSuite-0.4.0-x86_64.flatpak
+sudo apt install ./glasslet-suite_0.4.1_amd64.deb
+sudo dnf install ./glasslet-suite-0.4.1-1.x86_64.rpm
+flatpak install --user GlassletSuite-0.4.1-x86_64.flatpak
 ```
 
 Flatpak은 `--user`와 시스템 중 한 곳에만 설치한다. 둘 다 있으면 Flatpak은 `--user` 쪽을 실행하고 메뉴 아이콘도 그쪽이 우선하므로, 거기 남은 옛 판이 새로 설치한 시스템 판을 가린다. `flatpak list --app`에 둘 다 보이면 `flatpak uninstall --user io.github.from104.glasslet`로 사용자 쪽을 제거한다(메모와 설정은 유지).
@@ -78,7 +78,7 @@ Flatpak은 `--user`와 시스템 중 한 곳에만 설치한다. 둘 다 있으�
 
 0.4.0 이후 Snap 없음. 0.4.0 Snap은 실행되지 않았고, strict Snap은 UNIM 입력기(한글·음성 입력)에 닿을 수 없다. 0.4.0 Snap의 설정과 메모는 `~/snap/glasslet/current/.config/glasslet`과 `…/.local/share/glasslet`에 있다. 위의 deb나 Flatpak 폴더로 복사한 뒤 `sudo snap remove glasslet`.
 
-Calc, Memo, Clock, Day, Todo는 Android에서도 앱 하나씩으로 빌드된다([MOBILE-BUILD.md](docs/MOBILE-BUILD.md)). 릴리스마다 앱별 APK 첨부(`GlassletCalc-0.4.0-android.apk` …), 모두 같은 키로 서명. 스토어 등록 없음.
+Calc, Memo, Clock, Day, Todo는 Android에서도 앱 하나씩으로 빌드된다([MOBILE-BUILD.md](docs/MOBILE-BUILD.md)). 릴리스마다 앱별 APK 첨부(`GlassletCalc-0.4.1-android.apk` …), 모두 같은 키로 서명. 스토어 등록 없음.
 
 패키지에 서명 없음. Windows에서는 처음에 SmartScreen이 '알 수 없는 게시자' 경고를 띄운다. *추가 정보*를 누른 뒤 *실행*을 선택한다.
 

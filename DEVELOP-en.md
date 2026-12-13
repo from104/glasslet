@@ -171,19 +171,27 @@ grim shot.png
 |---|---|---|
 | `deb` | `dpkg-deb` | `glasslet-suite`; Linux binaries: build on the oldest distribution you support (CI: Ubuntu 22.04). `BIN_DIR=` uses built binaries |
 | `rpm` | `rpmbuild` | `glasslet-suite` |
-| `flatpak` | `flatpak-builder`, freedesktop 25.08 runtime, SDK and `rust-stable` extension | `io.github.from104.glasslet`, three apps, builds from source (`packaging/flatpak/`) |
+| `flatpak` | `flatpak-builder`, KDE 6.10 runtime, SDK and `rust-stable` extension | `io.github.from104.glasslet`, five apps and the CLI, builds from source (`packaging/flatpak/`) |
 | `msi` | WiX 4+ (`dotnet tool install --global wix`, `WixToolset.UI.wixext`) on Windows, after a release build | `packaging/windows/glasslet-suite.wxs`; keep its UpgradeCode (0.2's) |
 | `sums` | `sha256sum` | `SHA256SUMS` of what is in `dist/`, which the update check needs |
 | macOS dmg | `packaging/macos/make-dmg.sh` on macOS | Calc only; not on the release |
 
-A release: push the tag `vX.Y.Z`; `.github/workflows/release.yml` builds the packages and makes a draft release. Then `packaging/android/release-apks.sh vX.Y.Z` on the machine with the release key builds the five APKs, checks the key and the version, adds them and their lines in `SHA256SUMS`, and publishes the release.
-
-
 The file names are fixed (`glasslet-suite_<v>_amd64.deb`, `GlassletSuite-<v>-x86_64.msi` …): the update check (`glasslet-shell::update`) looks for them on the release. Each package leaves a marker saying how it was installed (`/usr/share/glasslet/package`, `package.txt` beside the exes); a copy without one (a zip, a build from source) is only told about a release, never updated.
 
-A Windows build from Linux: `cargo build --release --target x86_64-pc-windows-gnu` (mingw-w64). The icon (`packaging/icons/`, from `glasslet.svg`) goes into every package and, through `build.rs`, into `glasslet.exe`. Android APKs are built by `release-apks.sh` in the release steps above (docs/MOBILE-BUILD.md).
+A Windows build from Linux: `cargo build --release --target x86_64-pc-windows-gnu` (mingw-w64). The icon (`packaging/icons/`, from `glasslet.svg`) goes into every package and, through `build.rs`, into `glasslet.exe`. Android APKs are built by `release-apks.sh` in the release steps below (docs/MOBILE-BUILD.md).
 
-To release: bump `version` in `Cargo.toml`, move the `[Unreleased]` notes in both changelogs under the new version, add a `<release>` to every `packaging/*.metainfo.xml`, commit, then tag `vX.Y.Z` and push the tag.
+### Release
+
+The release carries the deb, rpm, Flatpak, MSI and five Android APKs, one per app. No Snap, no macOS dmg. Do these in order; with any step missing, make no tag.
+
+1. **Warnings and tests.** `tools/warnings.sh` prints `warnings: 0` (see "Warnings"); `cargo test --workspace` passes.
+2. **Version.** `version` in the root and `mobile/*/rust` `Cargo.toml` and each `Cargo.lock` (`cargo update -w --offline`), `versionName` and `versionCode` (plus one) in `mobile/*/android/app/build.gradle`, a `<release>` in every `packaging/*.metainfo.xml`, the examples in the `glasslet-suite.wxs` and `release-apks.sh` comments. Remake `THIRD-PARTY-LICENSES.txt` with `tools/licenses/gen.sh`.
+3. **Docs.** Move `[Unreleased]` in both changelogs under `## [X.Y.Z] date` and write what was checked and what was not. The release notes come from that section of `CHANGELOG.md`. The package file names in the README, the ROADMAP. If the date slips, fix it in the changelogs and the metainfo together.
+4. **Secret.** The repository secret `GLASSLET_GOOGLE_CLIENT_JSON` (`gh secret list`). Without it release.yml stops ([GOOGLE-SIGN-IN.md](docs/GOOGLE-SIGN-IN.md)).
+5. **Test build.** Run release.yml by hand (`gh workflow run release.yml --ref devel`). The packages stay as that run's artifacts; no release is made. The APKs: `sh mobile/<app>/build.sh` on the machine with the release key.
+6. **Install test.** Download the packages from 5, install each format and drive the five apps as [E2E-TEST.md](docs/E2E-TEST.md) says: deb (Ubuntu), rpm (Fedora), Flatpak, MSI (Windows VM), the five APKs (emulator). In each package check the version, the built-in Google client (the `client_id` in the binaries), the window size (against the deb) and the data folders. A green CI is not enough.
+7. **Google sign-in.** Sign in and sync once with a real account in an installed package. The account's owner does this; a test session never presses sign-in or sync.
+8. **Tag and publish.** After approval, push the tag `vX.Y.Z`. release.yml builds the packages and makes a draft release. On the machine with the release key run `packaging/android/release-apks.sh vX.Y.Z` (`--no-build` for the APKs tested in 6): it checks the key and the version, adds the APKs and their `SHA256SUMS` lines, and publishes the release. Then check the release's assets and `SHA256SUMS`.
 
 ## Files and compatibility
 

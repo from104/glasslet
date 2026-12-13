@@ -43,7 +43,7 @@ Each item is checked against QCalc's behaviour and tests, which are the oracle.
 - [x] Glasslet Clock, first version: alarms (lunar, holidays), timers, stopwatches, Memo reminders, `glasslet-cli clock`
 - [x] Light look per app, six shared tints, motion tokens with reduced motion
 - [x] One Suite package per format on the GitHub release (deb, rpm, Flatpak, MSI; Snap dropped after 0.4.0), AppImage and setup.exe dropped; Clock's daily update check (docs/PACKAGING-PLAN.md)
-- [ ] Build and install every package on a real system: the MSI over 0.2 (built and tried in a Windows VM), the Flatpak (built, KDE 6.10 runtime) and the rpm (not built yet)
+- [x] Build and install every package: the MSI over 0.2 (built and tried in a Windows VM). In 0.4.1 the deb (Ubuntu 26.04) and rpm (Fedora 44) in containers, the Flatpak (KDE 6.10 runtime) and the MSI in a Windows 11 VM were installed and tested hands-on (docs/TEST-REPORT-2026-12-13.md)
 - [ ] Check on real desktops: Clock on X11, live GNOME light/dark and reduced-motion changes, Memo and Clock on Windows
 
 ## 0.4: Day, Todo, Google, Android (2026-12-08)
@@ -56,6 +56,16 @@ Each item is checked against QCalc's behaviour and tests, which are the oracle.
 - [ ] Check on real systems: Korean typing across board memo frames, board memos on Windows, touch on a tablet
 - [x] Memo takes shares (docs/MEMO-SHARE-PLAN.md, 2026-12-10): Android's share sheet and text-selection menu ("메모로"), `glasslet-memo --new [-|TEXT] [--title T]` and `--import FILE…`, a file manager's "Open with" (.desktop MimeType), Windows' "Open with"; a memo goes out through Android's share sheet
 - [ ] Check share-in on real systems: Flatpak "Open with" through the document portal, Windows Open with (MSI), Android on a phone (Chrome links, Files)
+
+## 0.4.1: Accessibility, consistency, tips (2026-12-13)
+- [x] Accessibility, the five apps made alike, short tips (docs/PLAN-0.4.1-en.md)
+- [x] Memo lock stages 1 and 2 (see "Memo and board locks" below); change Memo's data folder in settings
+- [x] Clock's digit and flip-card faces, its Android home-screen widget
+- [x] `glasslet-cli memo`, the agent skill `skills/glasslet/`
+- [x] Todo share in; Android Memo takes several files and shares a memo as a .md file
+- [x] Hands-on test procedure and tools on installed packages (docs/E2E-TEST.md, `tools/e2e/`)
+- [x] Snap dropped: the 0.4.0 Snap did not start, and a strict Snap cannot reach the UNIM input method
+- [ ] Install and test every package built by the release CI, and sign in to Google in those packages (DEVELOP-en.md "Release")
 
 ## Sharing, after the first step (docs/MEMO-SHARE-PLAN.md)
 - [ ] GNOME on Wayland: send the selected text to Memo (no app may read another's selection there; a key that brings Memo up and reads the clipboard, the user having copied)
@@ -86,7 +96,9 @@ Each item is checked against QCalc's behaviour and tests, which are the oracle.
 - [x] Short tips in the apps other than Calc (Memo, Clock, Day, Todo) (0.4.1, shared `TipsDialog`, `docs/PLAN-0.4.1-en.md` §3.1)
 - [x] Check and complete the accessibility features (0.4.1, `docs/PLAN-0.4.1-en.md` §1.5). Listening is under "Accessibility" below
 - [ ] Publish in package stores: Flathub, winget, Play Store and others
-- [ ] Ways to keep store reviewers and users from taking the Suite for AI slop
+- [ ] Ways to keep store reviewers and users from taking the Suite for AI slop: real screenshots in store listings, dry docs and wording, say who makes it and what for (accessibility for disabled people)
+- [ ] Google OAuth app verification: check how Google classes the scopes in use (`calendar`, `calendar.events`, `calendar.calendarlist.readonly`, `tasks`, `drive.appdata`) and apply for sensitive-scope verification. Until then the consent screen warns of an unverified app
+- [ ] Glasslet Clip (clipboard manager): 0.5.x (기현님, 2026-12-13). Research in docs/CLIP-RESEARCH.md
 
 ## QCalc behaviour audit (기현님, 2026-11-27: "모양 말고 기능만")
 - [x] Toasts at the top as QCalc's Notify: done/error 2 s, warning with Undo 8 s, `$q.notify` ones 5 s
@@ -137,9 +149,11 @@ Each item is checked against QCalc's behaviour and tests, which are the oracle.
 
 ## Distribution
 - [x] Windows installer (MSI), deb, Flatpak (`io.github.from104.glasslet`)
-- [ ] rpm, winget
+- [x] rpm (`glasslet-suite`; installed and tested in a Fedora 44 container in 0.4.1)
+- [x] Snap dropped (0.4.1)
+- [ ] winget
 - [x] Android, which Slint supports (0.4: all five apps)
-- [x] Choose the Slint license: royalty-free (기현님, 2026-12-10); "Made with Slint" in every app (Calc's About, the other apps' settings) and the badge in the README
+- [x] Choose the Slint license: royalty-free (기현님, 2026-12-10); "Made with Slint" in every app (since 0.4.1 the same About page in all five apps' ≡ menu) and the badge in the README
 
 ## Known follow-up from QCalc
 - QCalc 0.13.7 deletes an unrelated history record on `5 × %`. Glasslet already fixes this: `percent()` only replaces a record it just made.

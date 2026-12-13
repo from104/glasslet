@@ -10,7 +10,7 @@ One command-line tool for the [Glasslet Suite](../../README-en.md), with a subco
 | `clock` | Works: the time, lunar dates and holidays, alarms, timers, stopwatches, reminders |
 | `day` | Works: list, add (also from a sentence: `day quick`), edit, move and delete events, calendars, import, Google Calendar and CalDAV sync |
 | `todo` | Works: add (also from a sentence with `--parse`), list by view, edit, done, subtasks, star, trash, Google Tasks sync |
-| `memo` | `memo sync` only (Drive sync, its status, sign-in, the data folder); listing and writing memos come later |
+| `memo` | Works: new, import, list, search, show, edit, move, tint, delete and restore memos, boards, lock, the trash, Drive sync |
 
 ## calc
 
@@ -36,6 +36,7 @@ glasslet-cli clock alarm add 08:00 --lunar 03-15   # every year on a lunar date
 glasslet-cli clock alarm next --count 5            # the coming ringings
 glasslet-cli clock timer start 25m --label tea     # needs a running Clock (exit code 3 if not)
 glasslet-cli clock remind "take medicine" --in 30m
+glasslet-cli clock face flip                       # the clock face: analog, digital, flip, next (cycles); no word shows it
 glasslet-cli clock doctor                          # is Clock running, folders, tray, sound
 ```
 
@@ -65,7 +66,33 @@ glasslet-cli todo sync                              # Google Tasks, now
 
 ## memo
 
-`glasslet-cli memo sync [now|status|google|off|folder PATH]` runs Memo's Drive sync from a script. `glasslet-cli memo board list` shows every board with how many memos it holds, and `glasslet-cli memo board delete BOARD` moves a board to the trash; a board that holds memos needs `--yes` (without it, the command says what it holds and exits with 3).
+```sh
+echo "minutes" | glasslet-cli memo new - --title Meeting --board Work --tint forest
+glasslet-cli memo ls --board Work --search meeting   # newest first; --search ranks as the app does (초성 too)
+glasslet-cli memo show Meeting --raw                 # the text only
+glasslet-cli memo edit Meeting "more" --append
+glasslet-cli memo rm Meeting                         # to the trash; --purge deletes for good
+```
+
+| Command | Does |
+|---|---|
+| `new TEXT\|-` | A new memo. `--title`, `--board`, `--tint`, `--open`. `-` reads standard input |
+| `import FILE...` | One memo per file (`.md`, `.markdown`, `.txt`). `--board`, `--tint` |
+| `ls`, `search Q` | List and search. `--board`, `--limit`; `--search` and `--conflicts` on `ls` only |
+| `show ID`, `edit ID [TEXT\|-]` | Show (`--raw`) and change (`--append`). With no text, `$EDITOR` |
+| `mv ID... BOARD`, `tint ID... T` | Move to a board (`""` or `/` = the desktop); colour (autumn, forest, azalea, amethyst, ocean, grey) |
+| `open [ID]` | Show it in Glasslet Memo; no ID opens the list |
+| `rm ID... [--purge]`, `restore ID...` | To the trash; back from the trash |
+| `trash ls`, `trash empty [--yes]` | List the trash and empty it |
+| `board list\|new NAME [--in B]\|rename B NAME\|delete B [--yes]` | Boards. A board that holds memos needs `--yes` to delete; without it, the command says what it holds and exits with 3 |
+| `lock ID... [--set]`, `unlock ID...` | Lock (encrypt) and unlock for good. `--set` makes the first password and prints the recovery key once |
+| `lock --board B`, `unlock --board B` | Lock a board: its memos and new ones are locked |
+| `lock --change-password` | A new password. Standard input: the current password on the first line, the new one on the next |
+| `sync [now\|status\|google\|off\|folder PATH]` | Drive sync, its status, sign-in, the data folder |
+
+- An ID is the start of a memo's id (its file name without `.md`), its path (`Work/20261213-0130.md`) or its title. Several matches exit with 2 and list the candidates. A board is its path (`Work/Meetings`) or as the app shows it (`Work › Meetings`).
+- Locked memos: `show`, `edit`, `lock` and `unlock` read the password from the first line of standard input with `--password-stdin` (never from an argument). The rest of standard input is the text for `edit ID -`. `new` and `mv` into a locked board need `--password-stdin` too.
+- `--data-dir DIR` (or `GLASSLET_MEMO_DIR`) picks another data folder. Exit code `3`: stopped by a safety check; `4`: a locked memo with no or a wrong password.
 
 ## Common to every subcommand
 

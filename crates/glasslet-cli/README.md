@@ -10,7 +10,7 @@
 | `clock` | 동작: 현재 시각, 음력과 공휴일, 알람, 타이머, 스톱워치, 알림 |
 | `day` | 동작: 일정 보기·추가(문장 입력도 가능: `day quick`)·수정·이동·삭제, 달력, 가져오기, 구글 캘린더·CalDAV 동기화 |
 | `todo` | 동작: 할 일 추가(`--parse`면 문장 입력도 가능)·보기별 목록·수정·완료·하위 할 일·별표·휴지통, 구글 태스크 동기화 |
-| `memo` | 현재 `memo sync`(Drive 동기화, 상태, 로그인, 데이터 폴더)와 `memo board`만. 메모 목록과 쓰기는 이후 지원 |
+| `memo` | 동작: 메모 새로 만들기·가져오기·목록·검색·보기·수정·이동·색·삭제·복원, 보드, 잠금, 휴지통, Drive 동기화 |
 
 ## calc
 
@@ -36,6 +36,7 @@ glasslet-cli clock alarm add 08:00 --lunar 03-15   # 매년 음력 날짜에
 glasslet-cli clock alarm next --count 5            # 다음에 울릴 시각들
 glasslet-cli clock timer start 25m --label 차      # 실행 중인 Clock 필요(없으면 종료 코드 3)
 glasslet-cli clock remind "약 먹기" --in 30m
+glasslet-cli clock face flip                       # 시계판: analog, digital, flip, next(바꿔 가며). 인자 없으면 현재 값
 glasslet-cli clock doctor                          # Clock 실행 여부, 폴더, 트레이, 소리 점검
 ```
 
@@ -65,7 +66,33 @@ glasslet-cli todo sync                              # 구글 태스크와 지금
 
 ## memo
 
-`glasslet-cli memo sync [now|status|google|off|folder PATH]`로 Memo의 Drive 동기화를 스크립트에서 실행한다. `glasslet-cli memo board list`는 보드별 메모 수를 표시하고 `glasslet-cli memo board delete 보드`는 보드를 휴지통으로 옮긴다. 메모가 든 보드는 `--yes`가 있어야 하며, 없으면 내용을 알리고 종료 코드 3으로 끝난다.
+```sh
+echo "회의록" | glasslet-cli memo new - --title 회의 --board 업무 --tint forest
+glasslet-cli memo ls --board 업무 --search 회의      # 최신순. --search는 앱과 같은 순위(초성 포함)
+glasslet-cli memo show 회의 --raw                   # 본문만
+glasslet-cli memo edit 회의 "추가 내용" --append
+glasslet-cli memo rm 회의                           # 휴지통으로. --purge는 영구 삭제
+```
+
+| 명령 | 동작 |
+|---|---|
+| `new TEXT\|-` | 새 메모. `--title`, `--board`, `--tint`, `--open`. `-`는 표준입력 |
+| `import FILE...` | 파일마다 메모 하나(`.md`, `.markdown`, `.txt`). `--board`, `--tint` |
+| `ls`, `search Q` | 목록과 검색. `--board`, `--limit`, `ls`만 `--search`, `--conflicts` |
+| `show ID`, `edit ID [TEXT\|-]` | 보기(`--raw`)와 수정(`--append`). 본문 인자가 없으면 `$EDITOR` |
+| `mv ID... BOARD`, `tint ID... T` | 보드 이동(`""` 또는 `/`는 바탕화면), 색(autumn, forest, azalea, amethyst, ocean, grey) |
+| `open [ID]` | Memo 창에서 열기. ID가 없으면 목록 |
+| `rm ID... [--purge]`, `restore ID...` | 휴지통으로, 휴지통에서 복원 |
+| `trash ls`, `trash empty [--yes]` | 휴지통 목록과 비우기 |
+| `board list\|new NAME [--in B]\|rename B NAME\|delete B [--yes]` | 보드. 메모가 든 보드의 삭제는 `--yes`가 있어야 하며 없으면 내용을 알리고 종료 코드 3 |
+| `lock ID... [--set]`, `unlock ID...` | 잠금(암호화)과 영구 해제. `--set`은 첫 암호를 만들고 복구 키를 한 번 출력 |
+| `lock --board B`, `unlock --board B` | 보드 잠금. 보드의 메모와 새 메모가 잠긴다 |
+| `lock --change-password` | 암호 변경. 표준입력의 첫 줄이 현재 암호, 다음 줄이 새 암호 |
+| `sync [now\|status\|google\|off\|folder PATH]` | Drive 동기화, 상태, 로그인, 데이터 폴더 |
+
+- ID는 메모 id(`.md` 뺀 파일명)의 앞부분, 경로(`업무/20261213-0130.md`), 제목 중 하나. 여러 개와 맞으면 종료 코드 2와 후보 목록. 보드는 경로(`업무/회의`) 또는 앱 표기(`업무 › 회의`).
+- 잠긴 메모: `show`, `edit`, `lock`, `unlock`은 `--password-stdin`으로 표준입력 첫 줄에서 암호를 읽는다(인자로는 받지 않음). 나머지 표준입력은 `edit ID -`의 본문. 잠긴 보드로 `new`나 `mv`를 할 때도 `--password-stdin`이 필요하다.
+- `--data-dir DIR`(또는 `GLASSLET_MEMO_DIR`)로 다른 데이터 폴더. 종료 코드 `3`은 안전 확인에서 멈춤, `4`는 잠긴 메모에 암호가 없거나 틀림.
 
 ## 모든 하위 명령에 공통
 

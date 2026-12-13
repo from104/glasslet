@@ -22,6 +22,9 @@ Design notes, plans and reviews for the [Glasslet Suite](../README-en.md). Most 
 | [FONT-FALLBACK.md](FONT-FALLBACK.md) | Symbols that showed as boxes on Windows, and the fallback fix | Fixed; Windows render not checked by eye |
 | [ERROR-LOGS-DESIGN.md](ERROR-LOGS-DESIGN.md) | Where and how every app should keep an error log (all platforms), privacy rules, panic hook | First part built (2026-12-08) |
 | [TEST-REPORT-2026-12-06.md](TEST-REPORT-2026-12-06.md) | Every app on Linux, a Windows VM and the Android emulator: what passed, what was fixed | Report |
+| [PLAN-0.4.1.md](PLAN-0.4.1.md) ([English](PLAN-0.4.1-en.md)) | The 0.4.1 plan: accessibility, the five apps made alike, short tips | Done (0.4.1) |
+| [E2E-TEST.md](E2E-TEST.md) | Hands-on tests on installed packages: deb and rpm in containers, Android emulator, Windows VM; rules and scripts in `tools/e2e/` | How-to |
+| [TEST-REPORT-2026-12-13.md](TEST-REPORT-2026-12-13.md) | Hands-on run on the 0.4.1 packages: Ubuntu 26.04 and Fedora 44 containers, Android emulator; findings and fixes | Report |
 
 ## Sync and sign-in
 
@@ -47,6 +50,7 @@ Calc's help and tips (`crates/glasslet-calc/docs/`) are compiled into the app.
 |---|---|---|
 | [MEMO-DESIGN.md](MEMO-DESIGN.md) | Glasslet Memo: windows, list, boards, search, files | Design; first version built (Suite 0.3.0), some parts changed (memos are ids, live view, boards are small desktops) |
 | [MEMO-BOARD.md](MEMO-BOARD.md) | The board as a small desktop: its memos are kept inside it | Built; since 0.4.0 the memos are frames in the board window ([MEMO-BOARD-FRAMES-PLAN.md](MEMO-BOARD-FRAMES-PLAN.md)) |
+| [MEMO-LOCK-DESIGN.md](MEMO-LOCK-DESIGN.md) ([English](MEMO-LOCK-DESIGN-en.md)) | Memo lock: one app password, ciphertext inside the same `.md`, recovery key, board lock, auto relock, fingerprint on Android | Built (0.4.1); real phone not checked |
 | [MEMO-SHARE-PLAN.md](MEMO-SHARE-PLAN.md) | Taking shares into Memo and sending memos out: Android, Linux, Windows | First step built (2026-12-10); later steps in ROADMAP |
 | [MEMO-BOARD-ONE-WINDOW.md](MEMO-BOARD-ONE-WINDOW.md) | How a board and its memos can be one window in the taskbar and Alt+Tab | Research |
 | [MEMO-BOARD-FRAMES-PLAN.md](MEMO-BOARD-FRAMES-PLAN.md) | Board memos as frames inside the board window, step by step | Done; Korean typing across frames not checked |

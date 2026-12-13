@@ -171,18 +171,27 @@ grim shot.png
 |---|---|---|
 | `deb` | `dpkg-deb` | `glasslet-suite`. Linux 바이너리는 지원할 가장 오래된 배포판에서 빌드 (CI: Ubuntu 22.04). `BIN_DIR=`이면 빌드된 바이너리를 씀 |
 | `rpm` | `rpmbuild` | `glasslet-suite` |
-| `flatpak` | `flatpak-builder`, freedesktop 25.08 런타임·SDK·`rust-stable` 확장 | `io.github.from104.glasslet`, 앱 셋, 소스에서 빌드 (`packaging/flatpak/`) |
+| `flatpak` | `flatpak-builder`, KDE 6.10 런타임·SDK·`rust-stable` 확장 | `io.github.from104.glasslet`, 다섯 앱과 CLI, 소스에서 빌드 (`packaging/flatpak/`) |
 | `msi` | Windows에서 릴리스 빌드 뒤 WiX 4+ (`dotnet tool install --global wix`, `WixToolset.UI.wixext`) | `packaging/windows/glasslet-suite.wxs`, UpgradeCode(0.2의 것)는 바꾸지 말 것 |
 | `sums` | `sha256sum` | `dist/`의 `SHA256SUMS`. 업데이트 확인에 필요 |
 | macOS dmg | macOS에서 `packaging/macos/make-dmg.sh` | Calc만, 릴리스에는 없음 |
 
-릴리스: 태그 `vX.Y.Z` 푸시 → `.github/workflows/release.yml`이 패키지를 빌드하고 릴리스 초안 생성. 이어서 릴리스 키가 있는 기기에서 `packaging/android/release-apks.sh vX.Y.Z` 실행: APK 다섯 개 빌드, 키·버전 확인, APK와 `SHA256SUMS` 줄 추가, 릴리스 게시.
-
 파일 이름은 고정이다(`glasslet-suite_<v>_amd64.deb`, `GlassletSuite-<v>-x86_64.msi` …). 업데이트 확인(`glasslet-shell::update`)이 릴리스에서 이 이름을 찾는다. 패키지마다 어떻게 설치됐는지 적은 표시 파일을 남긴다(`/usr/share/glasslet/package`, 실행 파일 옆 `package.txt`). 표시가 없는 사본(zip, 소스 빌드)은 새 릴리스를 알리기만 하고 업데이트하지 않는다.
 
-Linux에서 Windows 빌드: `cargo build --release --target x86_64-pc-windows-gnu` (mingw-w64). 아이콘(`packaging/icons/`, `glasslet.svg`에서 만듦)은 모든 패키지에, 그리고 `build.rs`를 거쳐 `glasslet.exe`에 들어간다. Android APK는 위 릴리스 절차의 `release-apks.sh`로 만든다(docs/MOBILE-BUILD.md).
+Linux에서 Windows 빌드: `cargo build --release --target x86_64-pc-windows-gnu` (mingw-w64). 아이콘(`packaging/icons/`, `glasslet.svg`에서 만듦)은 모든 패키지에, 그리고 `build.rs`를 거쳐 `glasslet.exe`에 들어간다. Android APK는 아래 릴리스 절차의 `release-apks.sh`로 만든다(docs/MOBILE-BUILD.md).
 
-릴리스 순서: `Cargo.toml`의 `version`을 올리고, 두 changelog의 `[Unreleased]` 내용을 새 버전 아래로 옮기고, 모든 `packaging/*.metainfo.xml`에 `<release>`를 더하고, 커밋한 뒤 `vX.Y.Z` 태그를 만들어 태그를 push한다.
+### 릴리스
+
+릴리스에 싣는 패키지: deb, rpm, Flatpak, MSI, 앱별 Android APK 다섯 개. Snap과 macOS dmg는 없다. 아래를 순서대로 하고 한 단계라도 빠지면 태그를 만들지 않는다.
+
+1. **경고와 테스트.** `tools/warnings.sh`가 `warnings: 0`(아래 "경고"), `cargo test --workspace` 통과.
+2. **버전.** 루트와 `mobile/*/rust`의 `Cargo.toml` `version`과 각 `Cargo.lock`(`cargo update -w --offline`), `mobile/*/android/app/build.gradle`의 `versionName`과 `versionCode`(1 올림), 모든 `packaging/*.metainfo.xml`에 `<release>`, `glasslet-suite.wxs`·`release-apks.sh` 주석의 예. `tools/licenses/gen.sh`로 `THIRD-PARTY-LICENSES.txt`를 다시 만든다.
+3. **문서.** 두 changelog의 `[Unreleased]`를 `## [X.Y.Z] 날짜` 아래로 옮기고 확인 환경과 미확인을 적는다. 릴리스 노트는 `CHANGELOG.md`의 그 절에서 나온다. README의 패키지 파일 이름, ROADMAP. 날짜가 밀리면 changelog와 metainfo 날짜를 함께 고친다.
+4. **비밀.** 저장소 시크릿 `GLASSLET_GOOGLE_CLIENT_JSON`(`gh secret list`). 없으면 release.yml이 멈춘다([GOOGLE-SIGN-IN.md](docs/GOOGLE-SIGN-IN.md)).
+5. **시험 빌드.** release.yml을 손으로 실행(`gh workflow run release.yml --ref devel`). 패키지는 그 실행의 artifact로만 남고 릴리스는 생기지 않는다. APK는 릴리스 키가 있는 기기에서 `sh mobile/<앱>/build.sh`.
+6. **설치 시험.** 5의 패키지를 받아 형식마다 설치하고 [E2E-TEST.md](docs/E2E-TEST.md) 절차로 다섯 앱을 움직인다: deb(Ubuntu), rpm(Fedora), Flatpak, MSI(Windows VM), APK 다섯 개(에뮬레이터). 패키지마다 버전, 내장 구글 클라이언트(바이너리 안의 `client_id`), 창 크기(deb와 비교), 자료 폴더를 본다. CI 초록만으로 넘기지 않는다.
+7. **구글 로그인.** 설치한 패키지에서 실제 계정으로 로그인과 동기화 한 번. 계정 주인이 직접 한다. 시험 세션은 로그인과 동기화를 누르지 않는다.
+8. **태그와 게시.** 승인을 받은 뒤 `vX.Y.Z` 태그를 push한다. release.yml이 패키지를 빌드해 릴리스 초안을 만든다. 릴리스 키가 있는 기기에서 `packaging/android/release-apks.sh vX.Y.Z`(6에서 시험한 APK면 `--no-build`): 키·버전 확인, APK와 `SHA256SUMS` 줄 추가, 릴리스 게시. 게시 뒤 릴리스 자산 목록과 `SHA256SUMS`를 확인한다.
 
 ## 파일과 호환성
 

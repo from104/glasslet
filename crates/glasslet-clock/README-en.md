@@ -6,7 +6,8 @@ A glass analog clock that lives in the tray, part of the [Glasslet Suite](../../
 
 ## Features
 
-- **The clock.** An analog face with a digital line, the lunar date and clocks for other time zones.
+- **The clock.** A face with a digital line, the lunar date and clocks for other time zones. The face is hands, digits (the seconds as an arc on the rim) or flip cards. Change it with the *Face* setting, the face menu, `F` on the clock tab or `glasslet-cli clock face`. Flip cards fold over on a change, and at once with reduced motion.
+- **Android home-screen widget.** The time, the date and the next alarm (with its name). A tap opens Clock. Glass look, light and dark, resizable.
 - **Alarms without a limit.** Days of the week, every n days or weeks, monthly (`15`, `last`, `3rd tue`), yearly, Korean lunar dates (1900–2050, leap months too), and skipping Korean public holidays. Deleted alarms go to a trash with Undo.
 - **Timers and stopwatches**, several at once, with laps.
 - **Ringing.** A ringing window and a system notification, with snooze. Alarms missed while the computer was off or asleep are shown when it comes back.
@@ -18,7 +19,7 @@ Closing the window leaves Clock in the tray, so alarms still ring. Only one Cloc
 
 ## Not checked yet
 
-Checked on a headless Linux desktop (native Wayland). Not yet: X11 (tray, always on top, the place it reopens at, the ringing window not taking focus), real sound and notifications, autostart, GNOME without a tray, and Windows.
+Checked on a headless Linux desktop (native Wayland). Not yet: X11 (tray, always on top, the place it reopens at, the ringing window not taking focus), real sound and notifications, autostart, GNOME without a tray, and Windows. Also not checked: the widget's next alarm and an alarm ringing on a real phone.
 
 ## Build
 

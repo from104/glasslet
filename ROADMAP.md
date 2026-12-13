@@ -43,7 +43,7 @@ Glasslet은 QCalc(Quasar/Tauri, `github.com/from104/qcalc`)를 이어받는다.
 - [x] Glasslet Clock 첫 버전: 알람(음력, 공휴일), 타이머, 스톱워치, Memo 알림, `glasslet-cli clock`
 - [x] 앱별 밝은 모양, 공용 여섯 가지 색조, 모션 토큰과 동작 줄이기
 - [x] GitHub 릴리스에 형식별 Suite 패키지 하나씩(deb, rpm, Flatpak, MSI. Snap은 0.4.0 이후 제외). AppImage와 setup.exe 제외. Clock의 매일 업데이트 확인(docs/PACKAGING-PLAN.md)
-- [ ] 모든 패키지를 실제 시스템에서 빌드·설치: 0.2 위에 MSI(Windows VM에서 빌드·시험 완료), Flatpak(빌드 완료, KDE 6.10 런타임), rpm(아직 빌드 안 함)
+- [x] 모든 패키지 빌드·설치: 0.2 위에 MSI(Windows VM에서 빌드·시험 완료). 0.4.1에서 deb(Ubuntu 26.04)·rpm(Fedora 44) 컨테이너, Flatpak(KDE 6.10 런타임), Windows 11 VM의 MSI를 설치해 실기 시험(docs/TEST-REPORT-2026-12-13.md)
 - [ ] 실제 데스크톱에서 확인: X11의 Clock, GNOME 밝게/어둡게와 동작 줄이기 실시간 변경, Windows의 Memo와 Clock
 
 ## 0.4: Day, Todo, Google, Android (2026-12-08)
@@ -56,6 +56,16 @@ Glasslet은 QCalc(Quasar/Tauri, `github.com/from104/qcalc`)를 이어받는다.
 - [ ] 실제 시스템에서 확인: 보드 메모 프레임 사이의 한글 입력, Windows의 보드 메모, 태블릿 터치
 - [x] Memo의 공유 받기(docs/MEMO-SHARE-PLAN.md, 2026-12-10): Android 공유 시트와 텍스트 선택 메뉴("메모로"), `glasslet-memo --new [-|TEXT] [--title T]`와 `--import FILE…`, 파일 관리자의 "열기 프로그램"(.desktop MimeType), Windows "열기 프로그램". 메모 보내기는 Android 공유 시트로
 - [ ] 실제 시스템에서 공유 받기 확인: 문서 포털을 통한 Flatpak "열기 프로그램", Windows 열기 프로그램(MSI), 휴대폰의 Android(Chrome 링크, 파일)
+
+## 0.4.1: 접근성, 일관성, 팁 (2026-12-13)
+- [x] 접근성, 앱 사이 일관성, 짧은 팁(docs/PLAN-0.4.1.md)
+- [x] Memo 잠금 1·2단계(아래 "Memo와 보드 잠금"), Memo 설정의 데이터 폴더 바꾸기
+- [x] Clock 숫자·넘김 시계판, Android 홈 화면 위젯
+- [x] `glasslet-cli memo`, 에이전트 스킬 `skills/glasslet/`
+- [x] Todo 공유 받기, Android Memo 여러 파일 받기와 .md 파일로 보내기
+- [x] 설치한 패키지로 하는 실기 시험 절차와 도구(docs/E2E-TEST.md, `tools/e2e/`)
+- [x] Snap 제외: 0.4.0 Snap은 실행되지 않았고 strict Snap은 UNIM 입력기에 닿을 수 없음
+- [ ] 릴리스 빌드(CI) 패키지 전부를 설치해 시험, 그 패키지에서 구글 로그인 확인(DEVELOP.md "릴리스")
 
 ## 공유, 첫 단계 이후 (docs/MEMO-SHARE-PLAN.md)
 - [ ] Wayland의 GNOME: 선택한 텍스트를 Memo로 보내기(그곳에서는 다른 앱의 선택을 읽을 수 없음. Memo를 띄우고 클립보드를 읽는 키로 대체, 사용자가 먼저 복사)
@@ -86,7 +96,9 @@ Glasslet은 QCalc(Quasar/Tauri, `github.com/from104/qcalc`)를 이어받는다.
 - [x] Calc 외 앱(Memo, Clock, Day, Todo)에 짧은 팁(0.4.1, 공용 `TipsDialog`, `docs/PLAN-0.4.1.md` §3.1)
 - [x] 접근성 기능 검증과 보완(0.4.1, `docs/PLAN-0.4.1.md` §1.5). 실청취는 아래 "접근성" 절
 - [ ] 패키지 저장소 등록: Flathub, winget, Play 스토어 등
-- [ ] 저장소 심사·사용자에게 AI 저품질 생성물(AI slop)로 오인되지 않을 방안 검토
+- [ ] 저장소 심사·사용자에게 AI 저품질 생성물(AI slop)로 오인되지 않을 방안 검토: 스토어 설명과 스크린샷은 실제 화면, 문서와 문구는 건조하게, 만든 사람과 용도(장애인 접근성)를 밝힘
+- [ ] 구글 OAuth 앱 검증: 쓰는 범위(`calendar`, `calendar.events`, `calendar.calendarlist.readonly`, `tasks`, `drive.appdata`)의 민감·제한 분류를 확인하고 민감 범위 검증 신청. 검증 전에는 동의 화면에 미확인 앱 경고가 뜸
+- [ ] Glasslet Clip(클립보드 관리기): 0.5.x(기현님, 2026-12-13). 기술 조사는 docs/CLIP-RESEARCH.md
 
 ## QCalc 동작 점검 (기현님, 2026-11-27: "모양 말고 기능만")
 - [x] QCalc의 Notify처럼 위쪽에 토스트: 완료/오류 2초, 실행 취소가 있는 경고 8초, `$q.notify` 계열 5초
@@ -137,9 +149,11 @@ Glasslet은 QCalc(Quasar/Tauri, `github.com/from104/qcalc`)를 이어받는다.
 
 ## 배포
 - [x] Windows 설치 프로그램(MSI), deb, Flatpak(`io.github.from104.glasslet`)
-- [ ] rpm, winget
+- [x] rpm(`glasslet-suite`, 0.4.1에서 Fedora 44 컨테이너에 설치해 시험)
+- [x] Snap 제외(0.4.1)
+- [ ] winget
 - [x] Slint가 지원하는 Android(0.4: 다섯 앱 모두)
-- [x] Slint 라이선스 선택: 로열티 무료(기현님, 2026-12-10). 모든 앱에 "Made with Slint"(Calc는 정보, 나머지 앱은 설정)와 README의 배지
+- [x] Slint 라이선스 선택: 로열티 무료(기현님, 2026-12-10). 모든 앱에 "Made with Slint"(0.4.1부터 다섯 앱 ≡ 메뉴의 같은 정보 페이지)와 README의 배지
 
 ## QCalc에서 이어받은 후속 과제
 - QCalc 0.13.7은 `5 × %`에서 무관한 기록을 삭제. Glasslet은 이미 수정: `percent()`는 방금 만든 기록만 교체

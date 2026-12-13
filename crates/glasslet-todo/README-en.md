@@ -9,11 +9,12 @@ Tasks are kept in plain files on your PC, and Google Tasks is a mirror you can s
 ## Features
 
 - **Lists and tasks.** Many lists, each with a tint. A task has a title, a note (two lines show in the row), a due date and time, a reminder and a star. Subtasks go one level deep.
-- **Rows as in Google Tasks.** The due date is a chip with a clock (overdue ones turn red: "6 days ago"). A *Create* button, *All tasks*, *Starred* and the filters (today, upcoming, overdue, finished) sit in the side bar, with a checkbox per list.
+- **Rows as in Google Tasks.** The due date is a chip with a clock (overdue ones turn red: "6 days ago"). A press on the chip opens the date picker, as in Google Tasks; a right press opens the row's menu. A *Create* button, *All tasks*, *Starred* and the filters (today, upcoming, overdue, finished) sit in the side bar, with a checkbox per list.
 - **Sort orders.** In a list's `⋯` menu: my order, date, starred first, recently added, title. Drag a row to reorder it, and drag right to make it a subtask.
 - **Quick add.** Type `보고서 내일 3시 @업무 #보고 !` and the due, list, tag and star are read from the sentence. Put the title in quotes to keep it as text.
 - **A wide window is a board.** Every ticked list is a column, and you drag a task from one column to another (its subtasks go along). Filters and search apply to every column.
 - **A narrow window shows one list.** The panel button at the top left (or `L`) slides in the lists and filters; picking a list closes it.
+- **Share in.** "Todo" in the Android share sheet and over selected text, and `glasslet-todo --add [-|TEXT] [--title T]`. Shared text becomes one task at once (title = the share's subject or the first line, note = the rest or the link), in the list on screen or else the default list, with its details open. Undo works. Received under a filter view (Today and others), the filter is cleared and the list shows.
 - **Reminders ring in [Glasslet Clock](../glasslet-clock/README-en.md).** `B` sets one for a task with a due time.
 - **Trash with Undo.** A deleted task goes to the trash for 30 days. `U` or `Ctrl+Z` takes it back, 20 steps.
 - **Search.** `/` searches the lists shown, with Hangul initials too.

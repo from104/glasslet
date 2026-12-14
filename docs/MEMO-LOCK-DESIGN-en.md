@@ -91,6 +91,8 @@ BASE64 (a line break every 76 characters)
 - Setting `hideLockedTitles` (off by default). When on, a locked memo is written without the `# title` line. The format stays v1 (the line was always optional).
 - Changing it rewrites every locked memo while the lock is open; while shut, at the next save.
 - A locked memo without a title shows as "Locked memo" in the list and on boards and is not found by search.
+- CLI: `glasslet-cli memo lock --titles hide|show --password-stdin` changes the setting and writes every locked memo again at once. A running app reads this key from settings.json and does the same (it is not a synced key). CLI commands that write a locked memo while titles show print a warning.
+- A plain title already uploaded can stay in Drive's older revisions. A secret put in a title has to be changed itself.
 
 ### 9.3 Board lock
 - Top-level `"locked": true` in `board.json`. The sync's three-way merge treats it like any other key.

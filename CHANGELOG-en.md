@@ -9,11 +9,20 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 ## [Unreleased]
 
 ### Added
+- `glasslet-cli sync pause [--for 1h]` and `sync resume` (also `memo sync pause|resume`): pause the automatic sync of Memo, Todo, Day and the settings on this PC. 1 minute to 24 hours; it ends by itself. A `sync now` by hand still runs. `sync status` and `memo sync status` show it.
+- `glasslet-cli memo import --jsonl`: one memo per line of standard input (`text`, `title`, `board`, `tint`, `created`). Every line is checked before any write; a bad line makes nothing (exit code 2). A locked board takes one `--password-stdin` for all. File `import` takes `--password-stdin` too.
+- `glasslet-cli memo new|import --created WHEN`: the memo's id and file time take that date. File `import` keeps the source file's time by default (`--created now` for the old behaviour).
+- `glasslet-cli memo lock --titles hide|show`: sets `hideLockedTitles` and seals every locked memo again. A running Memo takes the setting in from settings.json and seals again too.
+- CLI writes that leave a locked memo's `# title` line plain (`new`, `import`, `edit`, `mv`, `lock`) warn on stderr and in JSON `warnings`. The help and the agent skill say that the title line stays plain on disk and on Drive.
+- `glasslet-cli <app> <command> --help` prints that command's lines. `ls` and `list`, and `rm`, `remove` and `delete`, mean the same in every command (except `todo list`, which manages lists). The top help lists exit codes 3 and 4.
 - Memo: a show/hide button for the memo list, right of the palette in a memo window's band and right of minimize in a board window's. Not on a board's frames or on a phone. A board window's band reads `+`, pin, name, search … hidden memos, palette, list, `⋮` (the board's menu), `–`, maximize, `×`, in a memo's places. Maximize is the window manager's; a double-click on the bare header does it too.
 - Memo *Hide locked memos*: in a memo window's … menu and right-press menu (a window showing a locked memo), key `F12` (memo window, list, board), `glasslet-cli memo hide`. Every open locked memo hides and the keys leave memory; unsaved text is written first.
 - A hidden locked memo shows blurred lines of text instead of a blank sheet: drawn at random each time it hides, nothing of the real text, with a clear band for the password.
 
 ### Fixed
+- `glasslet-cli` took `--help` as an argument and acted: `day quick --help` added an event named "--help", `clock resume-all --help` and `calc memory clear --help` ran, `day import --help` and `google remove --help` read it as a file or an account. `-h` or `--help` anywhere before `--` now prints help only. A test checks that no subcommand changes a file.
+- `glasslet-cli memo board --help` printed the sync help, memo subcommands printed the whole memo help, and todo, day, clock, sync and google subcommands exited with 2 on `--help`.
+- `glasslet-cli memo ls` showed a locked memo with a hidden title as "(empty)"; now "(locked)".
 - Memo: a memo window's least height is 144 px (title and about two lines) instead of 276 px. The lock panel scrolls in a short window.
 - Memo: a memo or board just locked stayed readable until the auto-lock time (5 minutes by default). Locking now hides it at once; a first lock hides it after the recovery key.
 - The square button in the Day and Todo title bar, and a double click on the title bar, went full screen and covered the panels and the task bar. They now use the window manager's maximize, which stops at the work area (KDE, GNOME, Windows). The button shows maximize and restore-down icons and names; `F11` still goes full screen. A window closed maximized opens maximized. `glasslet-cli day|todo maximize [on|off]`, app argument `--maximize`.

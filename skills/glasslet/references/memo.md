@@ -7,10 +7,15 @@
 glasslet-cli memo — Glasslet Memo (sticky notes) from the command line
 
 Usage:
-  memo new TEXT|- [--title T] [--board B] [--tint T] [--open]
+  memo new TEXT|- [--title T] [--board B] [--tint T] [--created WHEN] [--open]
                                      a new memo ("-" reads standard input)
-  memo import FILE... [--board B] [--tint T]
-                                     one memo per .md, .markdown or .txt file
+  memo import FILE... [--board B] [--tint T] [--created WHEN|file|now]
+                                     one memo per .md, .markdown or .txt file (dated as
+                                     the file, unless --created says otherwise)
+  memo import --jsonl [--board B] [--tint T] [--created WHEN]
+                                     one memo per line of standard input:
+                                     {"text","title","board","tint","created"};
+                                     a bad line makes nothing (exit 2, the lines named)
   memo ls [--board B] [--search Q] [--limit N] [--conflicts]
                                      newest first; --search ranks as the app does (초성 too)
   memo search Q [--board B] [--limit N]
@@ -21,6 +26,8 @@ Usage:
   memo lock --board B | unlock --board B
                                      a locked board: its memos and new ones are locked
   memo lock --change-password        a new password (stdin: the current, then the new)
+  memo lock --titles hide|show       locked memos without (with) their `# title` line;
+                                     every locked memo is written again
   memo hide                          a running Memo hides every locked memo now
   memo mv ID... BOARD                to another board ("" or / = the desktop)
   memo tint ID... T                  autumn, forest, azalea, amethyst, ocean, grey
@@ -37,7 +44,14 @@ B: a board's path (업무/회의) or as the app shows it (업무 › 회의).
 Locked memos: show, edit, lock and unlock read the password from the first
   line of standard input with --password-stdin (never from an argument). The
   rest of standard input is the text for `edit ID -`. `lock --set` prints the
-  recovery key once. new and mv into a locked board need --password-stdin too.
+  recovery key once. new, import and mv into a locked board need
+  --password-stdin too (import: one password for every file or line).
+  A locked memo's first line (`# title`) stays plain text, on disk and on
+  Google Drive, unless `memo lock --titles hide`: never put a secret in it.
+  Writes that leave a title plain warn on stderr and in JSON "warnings".
+  Board names and memo ids (dates) are never sealed.
+WHEN (--created): 2018-03-01, "2018-03-01 09:30", 2018-03-01T09:30:00+09:00, or
+  Unix milliseconds; local time without an offset. The id and file time say it.
 Options: --json, --config-dir DIR, --data-dir DIR (or GLASSLET_MEMO_DIR).
 Exit codes: 0 ok, 1 error, 2 usage, 3 stopped by a safety check, 4 locked
   (no or wrong password).
@@ -50,6 +64,7 @@ glasslet-cli memo sync [now] [--allow-deletes]   sync with Google Drive now
 glasslet-cli memo sync status                      mode, account, last sync, errors
 glasslet-cli memo sync google [--client FILE]      sign in in the browser (client file once)
 glasslet-cli memo sync off                         stop Drive sync, forget the sign-in here
+glasslet-cli memo sync pause [--for 1h] | resume   = glasslet-cli sync pause | resume (every app)
 glasslet-cli memo sync folder PATH|default         move the data folder (copy, check, switch;
                                                    default: back to the usual one, old leftovers aside)
 glasslet-cli memo board list                       every board, with how many memos it holds

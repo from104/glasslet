@@ -76,8 +76,9 @@ glasslet-cli memo rm 회의                           # 휴지통으로. --purge
 
 | 명령 | 동작 |
 |---|---|
-| `new TEXT\|-` | 새 메모. `--title`, `--board`, `--tint`, `--open`. `-`는 표준입력 |
-| `import FILE...` | 파일마다 메모 하나(`.md`, `.markdown`, `.txt`). `--board`, `--tint` |
+| `new TEXT\|-` | 새 메모. `--title`, `--board`, `--tint`, `--created WHEN`, `--open`. `-`는 표준입력 |
+| `import FILE...` | 파일마다 메모 하나(`.md`, `.markdown`, `.txt`). `--board`, `--tint`, `--created WHEN\|file\|now`(기본 `file`: 파일 시각) |
+| `import --jsonl` | 표준입력 한 줄마다 메모 하나: `{"text","title","board","tint","created"}`. 쓰기 전에 모든 줄을 검사하고, 잘못된 줄이 있으면 아무것도 만들지 않는다(종료 코드 2) |
 | `ls`, `search Q` | 목록과 검색. `--board`, `--limit`, `--conflicts`, `ls`만 `--search` |
 | `show ID`, `edit ID [TEXT\|-]` | 보기(`--raw`)와 수정(`--append`). 본문 인자가 없으면 `$EDITOR` |
 | `mv ID... BOARD`, `tint ID... T` | 보드 이동(`""` 또는 `/`는 바탕화면), 색(autumn, forest, azalea, amethyst, ocean, grey) |
@@ -88,17 +89,24 @@ glasslet-cli memo rm 회의                           # 휴지통으로. --purge
 | `lock ID... [--set]`, `unlock ID...` | 잠금(암호화)과 영구 해제. `--set`은 첫 암호를 만들고 복구 키를 한 번 출력 |
 | `lock --board B`, `unlock --board B` | 보드 잠금. 보드의 메모와 새 메모가 잠긴다 |
 | `lock --change-password` | 암호 변경. 표준입력의 첫 줄이 현재 암호, 다음 줄이 새 암호 |
+| `lock --titles hide\|show` | 잠긴 메모의 `# 제목` 줄을 빼거나 넣는다(설정 `hideLockedTitles`). 잠긴 메모를 모두 다시 쓰므로 암호가 필요하다 |
 | `sync [now\|status\|google\|off\|folder PATH|default]` | Drive 동기화, 상태, 로그인, 데이터 폴더 |
+| `sync pause [--for 1h]`, `sync resume` | `glasslet-cli sync pause`와 같다(아래 sync) |
 
 - ID는 메모 id(`.md` 뺀 파일명)의 앞부분, 경로(`업무/20261213-0130.md`), 제목 중 하나. 여러 개와 맞으면 종료 코드 2와 후보 목록. 보드는 경로(`업무/회의`) 또는 앱 표기(`업무 › 회의`).
-- 잠긴 메모: `show`, `edit`, `lock`, `unlock`은 `--password-stdin`으로 표준입력 첫 줄에서 암호를 읽는다(인자로는 받지 않음). 나머지 표준입력은 `edit ID -`의 본문. 잠긴 보드로 `new`나 `mv`를 할 때도 `--password-stdin`이 필요하다.
+- 잠긴 메모: `show`, `edit`, `lock`, `unlock`은 `--password-stdin`으로 표준입력 첫 줄에서 암호를 읽는다(인자로는 받지 않음). 나머지 표준입력은 `edit ID -`의 본문. 잠긴 보드로 `new`, `import`, `mv`를 할 때도 `--password-stdin`이 필요하다(`import`는 파일·줄 전체에 암호 한 번).
+- 잠긴 메모의 첫 줄(`# 제목`)은 `lock --titles hide` 전에는 디스크와 Google Drive에 평문으로 남는다. 제목을 평문으로 남기는 쓰기는 stderr와 JSON `warnings`로 경고한다. 보드 이름과 메모 id(날짜)는 암호화하지 않는다.
+- `--created`: `2018-03-01`, `"2018-03-01 09:30"`, `2018-03-01T09:30:00+09:00`, Unix 밀리초. 시간대가 없으면 현지 시각. id와 파일 시각에 쓴다.
 - `--data-dir DIR`(또는 `GLASSLET_MEMO_DIR`)로 다른 데이터 폴더. 종료 코드 `3`은 안전 확인에서 멈춤, `4`는 잠긴 메모에 암호가 없거나 틀림.
 
 ## 모든 하위 명령에 공통
 
 - `--json`은 스크립트용 출력, `--config-dir <DIR>`은 다른 스위트 설정 루트.
 - 입력은 표준입력(`-` 또는 파이프)으로도 받음.
-- 종료 코드: `0` 성공, `1` 오류, `2` 잘못된 사용법.
+- 종료 코드: `0` 성공, `1` 오류, `2` 잘못된 사용법, `3` 앱이 실행 중이어야 하거나 안전 확인에서 멈춤, `4` 잠김(암호 없음·틀림).
+- `-h`·`--help`는 `--` 앞 어디에 있어도 그 명령의 도움말만 출력하고 아무것도 실행하지 않는다(`glasslet-cli memo lock --help`).
+- `ls`와 `list`, `rm`·`remove`·`delete`는 어느 명령에서나 같다. 예외: `todo list`는 목록 관리, `todo ls`는 할 일 목록.
+- `glasslet-cli sync pause [--for 1h]`는 이 PC에서 모든 앱의 자동 동기화를 멈춘다(1분~24시간, 지나면 스스로 끝남). `sync resume`으로 바로 끝낸다. 손으로 하는 `sync now`는 그대로 돈다. 대량 작업 앞뒤에 쓴다.
 - 삭제는 휴지통으로 이동하고 `restore`로 복원. `--purge`일 때만 영구 삭제.
 
 ## 빌드

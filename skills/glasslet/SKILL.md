@@ -21,9 +21,14 @@ Android has no CLI. Below, `glasslet-cli` stands for whichever one worked.
 
 ## Rules
 
-- **The installed help is the truth.** Run `glasslet-cli <app> --help` before using a command
-  you have not used in this session. `references/` holds a snapshot of the help of the source
-  tree; an older install may lack some commands (memo writing commands came after 0.4.0).
+- **The installed help is the truth.** Run `glasslet-cli <app> --help` or
+  `glasslet-cli <app> <command> --help` before using a command you have not used in this
+  session. After 0.4.1 `-h`/`--help` anywhere before `--` prints help and runs nothing; in 0.4.1
+  and older some commands took `--help` as an argument and acted (`day quick --help` added an
+  event), so read the app help instead there. `references/` holds a snapshot of the help of the
+  source tree; an older install may lack some commands (memo writing commands came after
+  0.4.0; `memo hide`, `memo import --jsonl`, `--created`, `memo lock --titles` and
+  `sync pause` after 0.4.1). An unknown command exits 2: check `glasslet-cli --version`.
 - **Use `--json`** and read fields from it, not from the text output. It goes before or after
   the app name (`glasslet-cli --json todo ls`, `glasslet-cli todo ls --json`).
 - **Ids:** the start of an id is enough. Several matches exit with code 2 and list the
@@ -42,6 +47,15 @@ Android has no CLI. Below, `glasslet-cli` stands for whichever one worked.
 - **Locked memos:** `ls` shows `"locked": true` and only the title. Never ask for, store or guess
   the password. Only when the user gives it for this task, pass it on standard input with
   `--password-stdin` (the first line), never as an argument.
+- **A locked memo's first line is not secret.** Its `# title` line stays plain text on disk and
+  on Google Drive unless titles are hidden (`memo lock --titles hide`). Never put a password,
+  card number or key in a title or first line. A write that leaves a title plain warns on
+  stderr and in JSON `"warnings"`; stop and tell the user. Board names and memo ids are plain
+  too.
+- **Bulk writes:** run `glasslet-cli sync pause --for 1h` first and `glasslet-cli sync resume`
+  after checking the result, so the automatic sync does not upload a half-done state. Make
+  many memos with one `memo import --jsonl` (one password for all lines, `"created"` keeps the
+  original date); it checks every line before writing and makes nothing on a bad line.
 - **Testing on your own:** point `GLASSLET_CONFIG_DIR`, `GLASSLET_STATE_DIR`,
   `GLASSLET_DATA_DIR` and `GLASSLET_MEMO_DIR` at an empty folder. Memo does not follow
   `GLASSLET_DATA_DIR`; without `GLASSLET_MEMO_DIR` it reads and writes the user's real memos.

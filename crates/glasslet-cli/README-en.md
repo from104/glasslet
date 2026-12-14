@@ -76,8 +76,9 @@ glasslet-cli memo rm Meeting                         # to the trash; --purge del
 
 | Command | Does |
 |---|---|
-| `new TEXT\|-` | A new memo. `--title`, `--board`, `--tint`, `--open`. `-` reads standard input |
-| `import FILE...` | One memo per file (`.md`, `.markdown`, `.txt`). `--board`, `--tint` |
+| `new TEXT\|-` | A new memo. `--title`, `--board`, `--tint`, `--created WHEN`, `--open`. `-` reads standard input |
+| `import FILE...` | One memo per file (`.md`, `.markdown`, `.txt`). `--board`, `--tint`, `--created WHEN\|file\|now` (default `file`: the file's time) |
+| `import --jsonl` | One memo per line of standard input: `{"text","title","board","tint","created"}`. Every line is checked before any write; a bad line makes nothing (exit code 2) |
 | `ls`, `search Q` | List and search. `--board`, `--limit`, `--conflicts`; `--search` on `ls` only |
 | `show ID`, `edit ID [TEXT\|-]` | Show (`--raw`) and change (`--append`). With no text, `$EDITOR` |
 | `mv ID... BOARD`, `tint ID... T` | Move to a board (`""` or `/` = the desktop); colour (autumn, forest, azalea, amethyst, ocean, grey) |
@@ -88,17 +89,24 @@ glasslet-cli memo rm Meeting                         # to the trash; --purge del
 | `lock ID... [--set]`, `unlock ID...` | Lock (encrypt) and unlock for good. `--set` makes the first password and prints the recovery key once |
 | `lock --board B`, `unlock --board B` | Lock a board: its memos and new ones are locked |
 | `lock --change-password` | A new password. Standard input: the current password on the first line, the new one on the next |
+| `lock --titles hide\|show` | Locked memos without (or with) their `# title` line (setting `hideLockedTitles`). Every locked memo is written again, so the password is needed |
 | `sync [now\|status\|google\|off\|folder PATH|default]` | Drive sync, its status, sign-in, the data folder |
+| `sync pause [--for 1h]`, `sync resume` | The same as `glasslet-cli sync pause` (below) |
 
 - An ID is the start of a memo's id (its file name without `.md`), its path (`Work/20261213-0130.md`) or its title. Several matches exit with 2 and list the candidates. A board is its path (`Work/Meetings`) or as the app shows it (`Work › Meetings`).
-- Locked memos: `show`, `edit`, `lock` and `unlock` read the password from the first line of standard input with `--password-stdin` (never from an argument). The rest of standard input is the text for `edit ID -`. `new` and `mv` into a locked board need `--password-stdin` too.
+- Locked memos: `show`, `edit`, `lock` and `unlock` read the password from the first line of standard input with `--password-stdin` (never from an argument). The rest of standard input is the text for `edit ID -`. `new`, `import` and `mv` into a locked board need `--password-stdin` too (`import`: one password for every file or line).
+- A locked memo's first line (`# title`) stays plain text on disk and on Google Drive until `lock --titles hide`. A write that leaves a title plain warns on stderr and in JSON `warnings`. Board names and memo ids (dates) are not encrypted.
+- `--created`: `2018-03-01`, `"2018-03-01 09:30"`, `2018-03-01T09:30:00+09:00` or Unix milliseconds; local time without an offset. The id and the file time take it.
 - `--data-dir DIR` (or `GLASSLET_MEMO_DIR`) picks another data folder. Exit code `3`: stopped by a safety check; `4`: a locked memo with no or a wrong password.
 
 ## Common to every subcommand
 
 - `--json` for machine-readable output, `--config-dir <DIR>` for another Suite config root.
 - Input can come from stdin (`-` or a pipe).
-- Exit codes: `0` ok, `1` error, `2` wrong usage.
+- Exit codes: `0` ok, `1` error, `2` wrong usage, `3` the app must be running or a safety check stopped it, `4` locked (no or wrong password).
+- `-h` or `--help` anywhere before `--` prints that command's help and runs nothing (`glasslet-cli memo lock --help`).
+- `ls` and `list`, and `rm`, `remove` and `delete`, are the same in every command. Except: `todo list` manages lists; `todo ls` lists tasks.
+- `glasslet-cli sync pause [--for 1h]` pauses every app's automatic sync on this PC (1 minute to 24 hours; it ends by itself). `sync resume` ends it now. A `sync now` by hand still runs. Use it around bulk work.
 - A delete moves to the trash and `restore` brings it back; only `--purge` deletes for good.
 
 ## Build

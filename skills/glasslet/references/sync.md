@@ -9,6 +9,9 @@ glasslet-cli sync status                    sign-in, parts, last syncs
 glasslet-cli sync google [--client FILE]    sign in in the browser (client file once)
 glasslet-cli sync off                       sign out on this PC (nothing deleted anywhere)
 glasslet-cli sync memos|settings|todo on|off
+glasslet-cli sync pause [--for 1h]          every app's automatic sync on this PC waits
+                                            (1m to 24h; it ends by itself; sync now still runs)
+glasslet-cli sync resume                    the pause ends now
 
 Exit codes: 0 done, 1 error, 2 usage, 3 stopped by a safety check (--allow-deletes)
 ```

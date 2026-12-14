@@ -30,7 +30,17 @@ Exit codes:
   0  Success
   1  Runtime, calculation, or I/O error
   2  Invalid command-line usage
-  3  The app must be running (clock timer, stopwatch)
+  3  Stopped: the app must be running (clock timer, stopwatch), or a safety
+     check held it (sync deletes, a board with memos without --yes)
+  4  Locked: no or wrong password (memo)
+
+Help:
+  glasslet-cli <APP> --help, glasslet-cli <APP> <COMMAND> --help
+  -h or --help anywhere before `--` shows help and runs nothing.
+
+Bulk work:
+  glasslet-cli sync pause [--for 1h]   automatic sync waits (every app, this PC)
+  glasslet-cli memo import --jsonl     many memos from JSON lines, one password
 
 Examples:
   glasslet-cli calc "2^64+1"

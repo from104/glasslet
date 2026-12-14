@@ -9,11 +9,20 @@ Glasslet의 주요 변경 사항 기록.
 ## [Unreleased]
 
 ### 추가
+- `glasslet-cli sync pause [--for 1h]`·`sync resume`(`memo sync pause|resume` 같음). 이 PC에서 Memo·Todo·Day·설정의 자동 동기화를 멈춤. 1분~24시간, 지나면 스스로 끝남. 손으로 하는 `sync now`는 그대로. `sync status`·`memo sync status`에 표시.
+- `glasslet-cli memo import --jsonl`: 표준입력 한 줄마다 메모 하나(`text`, `title`, `board`, `tint`, `created`). 쓰기 전에 모든 줄을 검사하고 잘못된 줄이 있으면 아무것도 만들지 않음(종료 코드 2). 잠긴 보드는 `--password-stdin` 한 번으로 전부. 파일 `import`도 `--password-stdin`을 받음.
+- `glasslet-cli memo new|import --created WHEN`: 메모의 id와 파일 시각을 그 날짜로. 파일 `import`는 기본으로 원본 파일의 시각을 씀(`--created now`는 예전처럼 지금).
+- `glasslet-cli memo lock --titles hide|show`: 설정 `hideLockedTitles`를 바꾸고 잠긴 메모를 모두 다시 봉인. 실행 중인 Memo도 settings.json에서 이 설정을 받아 다시 봉인함.
+- 잠긴 메모의 `# 제목` 줄을 평문으로 남기는 CLI 쓰기(`new`, `import`, `edit`, `mv`, `lock`)는 stderr와 JSON `warnings`로 경고. 도움말과 에이전트 스킬에 제목 줄이 디스크와 Drive에 평문으로 남는다는 안내 추가.
+- `glasslet-cli <앱> <명령> --help`: 그 명령의 줄만 출력. `ls`·`list`, `rm`·`remove`·`delete`는 모든 명령에서 같은 뜻(`todo list`는 예외로 목록 관리). 최상위 도움말에 종료 코드 3·4.
 - Memo 메모 창·보드 창 띠의 팔레트 오른쪽에 메모 목록 보이기·숨기기 단추(보드 창은 최소화 오른쪽). 보드 안 메모 틀과 폰에는 없음. 보드 창 띠는 `+`, 고정, 이름, 검색 … 숨긴 메모, 팔레트, 목록, `⋮`(보드 메뉴), `–`, 최대화, `×` 순(메모 창과 같은 자리). 최대화는 창 관리자 최대화, 머리 빈 곳 두 번 누르기도 같음.
 - Memo *즉시 가리기*: 메모 창 … 메뉴와 오른쪽 누르기 메뉴(잠긴 메모가 보이는 창), 키 `F12`(메모 창, 목록, 보드), `glasslet-cli memo hide`. 열린 잠긴 메모를 모두 가리고 열쇠를 메모리에서 지움. 저장 안 된 글은 먼저 씀.
 - 가려진 잠긴 메모 창에 흐린 글줄 무늬. 실제 글과 무관하게 가릴 때마다 무작위로 그리고, 가운데 암호 칸 둘레는 비움. 빈 종이 대신 메모 모양 유지.
 
 ### 수정
+- `glasslet-cli`에서 `--help`를 인자로 받아 실행되던 문제 해결. `day quick --help`는 "--help" 일정을 만들었고, `clock resume-all --help`·`calc memory clear --help`는 명령을 실행했고, `day import --help`·`google remove --help`는 `--help`를 파일·계정으로 읽음. 이제 `--` 앞 어디서든 `-h`·`--help`는 도움말만 출력. 모든 하위 명령에 대해 파일이 바뀌지 않는지 확인하는 시험 추가.
+- `glasslet-cli memo board --help`가 sync 도움말을, `memo lock --help` 등 하위 명령이 memo 전체 도움말을, todo·day·clock·sync·google 하위 명령이 종료 코드 2를 내던 문제 해결.
+- `glasslet-cli memo ls`에서 제목을 숨긴 잠긴 메모가 "(empty)"로 보이던 문제 해결("(locked)").
 - Memo 창 최소 높이 276px→144px(제목과 본문 두 줄 정도). 짧은 창에서 잠금 칸은 스크롤.
 - Memo에서 메모나 보드를 잠근 뒤에도 자동 잠김 시간(기본 5분)까지 내용이 보이던 문제 해결. 잠그면 바로 가림. 첫 잠금은 복구 키 확인 뒤 가림.
 - Day·Todo 제목 띠의 네모 단추와 제목 띠 두 번 누르기가 전체 화면이 되어 패널과 작업 표시줄을 덮던 문제 해결. 이제 창 관리자의 최대화라 작업 영역에서 멈춤(KDE, GNOME, Windows). 단추는 최대화·이전 크기로 아이콘과 이름, `F11`은 전체 화면 그대로. 최대화 상태로 닫으면 최대화로 다시 열림. `glasslet-cli day|todo maximize [on|off]`, 앱 인자 `--maximize`.

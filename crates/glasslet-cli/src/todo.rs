@@ -22,7 +22,7 @@ use glasslet_todo_core::{
 };
 use serde_json::{Value, json};
 
-const HELP: &str = "\
+pub(crate) const HELP: &str = "\
 glasslet-cli todo — Glasslet Todo (tasks) from the command line
 
 Usage:
@@ -169,7 +169,7 @@ pub fn run(args: &[String], opts: &GlobalOpts) -> CliResult<()> {
         "star" => star(&mut ctx, rest, true),
         "unstar" => star(&mut ctx, rest, false),
         "order" => order(&mut ctx, rest),
-        "rm" | "remove" => rm(&mut ctx, rest),
+        "rm" | "remove" | "delete" => rm(&mut ctx, rest),
         "restore" => restore(&mut ctx, rest),
         "trash" => trash(&mut ctx, rest),
         "list" | "lists" => list(&mut ctx, rest),
@@ -1622,7 +1622,7 @@ fn trash(ctx: &mut Ctx, args: &[String]) -> CliResult<()> {
     let sub = args.first().map(String::as_str).unwrap_or("ls");
     no_more(args.get(1..).unwrap_or_default())?;
     match sub {
-        "ls" => {
+        "ls" | "list" => {
             let mut js: Vec<Value> = ctx.store.trash.iter().map(|t| json!({"kind": "task", "id": t.task.id, "title": t.task.title, "list": t.list, "deleted_at": t.deleted_at})).collect();
             js.extend(ctx.store.trash_lists.iter().map(
                 |t| json!({"kind": "list", "id": t.id, "name": t.name, "deleted_at": t.deleted_at}),
@@ -1687,7 +1687,7 @@ fn list(ctx: &mut Ctx, args: &[String]) -> CliResult<()> {
         }
     };
     match sub {
-        "ls" => {
+        "ls" | "list" => {
             no_more(&rest)?;
             let js: Vec<Value> = ctx
                 .store
@@ -1767,7 +1767,7 @@ fn list(ctx: &mut Ctx, args: &[String]) -> CliResult<()> {
                 "tint set",
             );
         }
-        "rm" => {
+        "rm" | "remove" | "delete" => {
             if rest.iter().any(|x| x == "--purge") {
                 return Err(CliError::usage(
                     "todo list rm --purge is not there yet: the list goes to the trash, then `todo trash empty`",

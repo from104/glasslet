@@ -67,11 +67,6 @@ glasslet-cli memo sync off                         stop Drive sync, forget the s
 glasslet-cli memo sync pause [--for 1h] | resume   = glasslet-cli sync pause | resume (every app)
 glasslet-cli memo sync folder PATH|default         move the data folder (copy, check, switch;
                                                    default: back to the usual one, old leftovers aside)
-glasslet-cli memo board list                       every board, with how many memos it holds
-glasslet-cli memo board new NAME [--in BOARD]      make a board (a folder)
-glasslet-cli memo board rename BOARD NAME          rename a board, keeping its memos
-glasslet-cli memo board delete BOARD [--yes]       move a board and its memos to the trash
-                                                   (BOARD as listed; one with memos needs --yes)
 
 Exit codes: 0 done, 1 error, 2 usage, 3 stopped by a safety check (--allow-deletes)
 ```

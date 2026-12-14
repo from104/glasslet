@@ -17,7 +17,7 @@ use serde_json::{Value, json};
 
 pub const EXIT_NOT_RUNNING: i32 = 3;
 
-const HELP: &str = "\
+pub(crate) const HELP: &str = "\
 glasslet-cli clock — Glasslet Clock from the command line
 
 Usage:

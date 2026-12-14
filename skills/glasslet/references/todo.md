@@ -61,7 +61,4 @@ glasslet-cli todo sync tasks on [--list ID]... | off
                                    list of the same name is joined with its Google list).
 glasslet-cli todo sync tasks import
                                    sync now and tell which Google lists were taken (every sync does)
---allow-deletes: go on past a safety stop. --join-account: this PC's tasks were synced with
-another Google account; join them with this one.
-Exit codes: 0 ok, 1 error or stopped (--json: "blocked"), 2 usage.
 ```

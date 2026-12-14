@@ -10,7 +10,7 @@ use serde_json::{Value, json};
 use crate::cli::{CliError, CliResult, GlobalOpts, print_out};
 use crate::day::{no_more, take_flag, take_opt};
 
-const HELP: &str = "glasslet-cli memo sync [now] [--allow-deletes]   sync with Google Drive now
+pub(crate) const HELP: &str = "glasslet-cli memo sync [now] [--allow-deletes]   sync with Google Drive now
 glasslet-cli memo sync status                      mode, account, last sync, errors
 glasslet-cli memo sync google [--client FILE]      sign in in the browser (client file once)
 glasslet-cli memo sync off                         stop Drive sync, forget the sign-in here
@@ -154,7 +154,7 @@ fn board(args: &[String], opts: &GlobalOpts, root: PathBuf) -> CliResult<()> {
             println!("{HELP}");
             Ok(())
         }
-        "list" => {
+        "list" | "ls" => {
             no_more(&rest)?;
             let store = glasslet_memo_core::Store::open(&root)
                 .map_err(|e| CliError::err(format!("{}: {e}", root.display())))?;
@@ -187,7 +187,7 @@ fn board(args: &[String], opts: &GlobalOpts, root: PathBuf) -> CliResult<()> {
             let mut c = crate::memo_notes::Ctx::open(opts, &root)?;
             crate::memo_notes::board_rename(&mut c, &rest)
         }
-        "delete" | "rm" => {
+        "delete" | "rm" | "remove" => {
             let yes = take_flag(&mut rest, "--yes");
             let Some(name) = (!rest.is_empty()).then(|| rest.remove(0)) else {
                 return Err(CliError::usage("memo board delete BOARD [--yes]"));

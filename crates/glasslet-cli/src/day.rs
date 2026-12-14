@@ -20,7 +20,7 @@ use glasslet_day_core::todo::TodoSource;
 use crate::todo_source::TodoCore;
 use serde_json::{Value, json};
 
-const HELP: &str = "\
+pub(crate) const HELP: &str = "\
 glasslet-cli day — Glasslet Day (calendar) from the command line
 
 Usage:
@@ -170,7 +170,7 @@ pub fn run(args: &[String], opts: &GlobalOpts) -> CliResult<()> {
         "quick" => quick_cmd(&mut ctx, rest),
         "edit" => edit(&mut ctx, rest, false),
         "mv" | "move" => edit(&mut ctx, rest, true),
-        "rm" | "remove" => rm(&mut ctx, rest),
+        "rm" | "remove" | "delete" => rm(&mut ctx, rest),
         "restore" => restore(&mut ctx, rest),
         "skip" => skip(&mut ctx, rest),
         "next" => next(&ctx, rest),
@@ -1368,7 +1368,7 @@ fn cal(ctx: &mut Ctx, args: &[String]) -> CliResult<()> {
             .ok_or_else(|| CliError::err(format!("no calendar {q}")))
     };
     match sub {
-        "ls" => {
+        "ls" | "list" => {
             no_more(&rest)?;
             let def = ctx.store.default_cal().map(|c| c.id.clone());
             let js: Vec<Value> = ctx
@@ -1447,7 +1447,7 @@ fn cal(ctx: &mut Ctx, args: &[String]) -> CliResult<()> {
             ctx.store.set_default(&id).map_err(werr)?;
             print_out(ctx.opts, &json!({"v": 1, "id": id}), "default set");
         }
-        "rm" => {
+        "rm" | "remove" | "delete" => {
             let c = rest
                 .first()
                 .ok_or_else(|| CliError::usage("day cal rm C"))?;
@@ -1589,7 +1589,7 @@ fn account(ctx: &mut Ctx, args: &[String]) -> CliResult<()> {
     let mut rest: Vec<String> = args.iter().skip(1).cloned().collect();
     let state_day = ctx.store.roots().state.clone();
     match sub {
-        "ls" => {
+        "ls" | "list" => {
             no_more(&rest)?;
             let accs = glasslet_day_sync::Accounts::load(&ctx.config_day);
             let js: Vec<Value> = accs
@@ -1703,7 +1703,7 @@ fn account(ctx: &mut Ctx, args: &[String]) -> CliResult<()> {
                 ),
             );
         }
-        "rm" | "remove" => {
+        "rm" | "remove" | "delete" => {
             let id = rest
                 .first()
                 .cloned()

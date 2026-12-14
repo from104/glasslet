@@ -10,7 +10,8 @@ use serde_json::{Value, json};
 use crate::cli::{CliError, CliResult, GlobalOpts, print_out};
 use crate::day::{no_more, take_flag, take_opt};
 
-const HELP: &str = "glasslet-cli sync [now] [--allow-deletes]   every part that is on, now
+pub(crate) const HELP: &str =
+    "glasslet-cli sync [now] [--allow-deletes]   every part that is on, now
 glasslet-cli sync status                    sign-in, parts, last syncs
 glasslet-cli sync google [--client FILE]    sign in in the browser (client file once)
 glasslet-cli sync off                       sign out on this PC (nothing deleted anywhere)
@@ -252,7 +253,7 @@ pub fn run(args: &[String], opts: &GlobalOpts) -> CliResult<()> {
     Ok(())
 }
 
-const GOOGLE_HELP: &str = "glasslet-cli google [accounts]           the Google accounts on this PC and what each is used for
+pub(crate) const GOOGLE_HELP: &str = "glasslet-cli google [accounts]           the Google accounts on this PC and what each is used for
 glasslet-cli google add [--client FILE]    add an account (the browser asks which)
 glasslet-cli google again EMAIL            sign that account in again
 glasslet-cli google drive EMAIL            sync Google Drive with that account
@@ -416,7 +417,7 @@ pub fn google(args: &[String], opts: &GlobalOpts) -> CliResult<()> {
                 ),
             );
         }
-        "remove" => {
+        "remove" | "rm" | "delete" => {
             let a = who(&mut rest)?;
             let r = account::remove(&p, &a.id, &|p| {
                 for part in parts() {

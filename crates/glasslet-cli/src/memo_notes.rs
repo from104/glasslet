@@ -1439,7 +1439,7 @@ pub fn run(cmd: &str, args: &[String], opts: &GlobalOpts, root: &Path) -> Option
         "mv" | "move" => mv,
         "tint" => tint,
         "open" => open,
-        "rm" | "delete" => rm,
+        "rm" | "remove" | "delete" => rm,
         "restore" => restore,
         "trash" => trash,
         "lock" => |c, a| lock(c, a, true),

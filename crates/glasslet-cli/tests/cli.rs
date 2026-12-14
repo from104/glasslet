@@ -1853,3 +1853,106 @@ fn sync_pause_and_resume() {
     let o = run(d, &["--json", "sync", "status"]);
     assert!(json(&o)["paused_until_ms"].is_null());
 }
+
+/// Every file under `dir` (path, length), log files left out.
+fn tree(dir: &Path) -> Vec<(String, u64)> {
+    fn walk(d: &Path, root: &Path, out: &mut Vec<(String, u64)>) {
+        let Ok(rd) = std::fs::read_dir(d) else { return };
+        for e in rd.flatten() {
+            let p = e.path();
+            let rel = p.strip_prefix(root).unwrap().to_string_lossy().to_string();
+            if rel.contains("log") {
+                continue;
+            }
+            if p.is_dir() {
+                walk(&p, root, out);
+            } else {
+                out.push((rel, e.metadata().map_or(0, |m| m.len())));
+            }
+        }
+    }
+    let mut v = Vec::new();
+    walk(dir, dir, &mut v);
+    v.sort();
+    v
+}
+
+/// `--help` after any subcommand prints help, exits 0 and changes nothing
+/// (`day quick --help` once added an event named "--help"; `calc memory
+/// clear --help` cleared the memory).
+#[test]
+fn help_anywhere_runs_nothing() {
+    let dir = TempDir::new("help-runs-nothing");
+    let d = dir.path();
+    assert!(run(d, &["memo", "new", "x"]).status.success());
+    assert!(run(d, &["todo", "add", "x"]).status.success());
+    assert!(
+        run(d, &["day", "add", "x", "--at", "2026-12-24 10:00"])
+            .status
+            .success()
+    );
+    assert!(run(d, &["calc", "memory", "set", "5"]).status.success());
+    let before = tree(d);
+    let cases: &[&[&str]] = &[
+        &["memo", "new"],
+        &["memo", "import"],
+        &["memo", "ls"],
+        &["memo", "search"],
+        &["memo", "show"],
+        &["memo", "edit"],
+        &["memo", "lock"],
+        &["memo", "unlock"],
+        &["memo", "hide"],
+        &["memo", "mv"],
+        &["memo", "tint"],
+        &["memo", "open"],
+        &["memo", "rm"],
+        &["memo", "restore"],
+        &["memo", "trash", "empty"],
+        &["memo", "board", "delete", "x"],
+        &["memo", "sync", "off"],
+        &["todo", "add", "y"],
+        &["todo", "ls"],
+        &["todo", "done", "x"],
+        &["todo", "rm", "x"],
+        &["todo", "trash", "empty"],
+        &["todo", "list", "add", "z"],
+        &["todo", "sync", "off"],
+        &["day", "quick", "내일 3시"],
+        &["day", "add", "y"],
+        &["day", "rm", "x"],
+        &["day", "import", "f.ics"],
+        &["day", "cal", "add", "z"],
+        &["day", "sync"],
+        &["agenda"],
+        &["clock", "resume-all"],
+        &["clock", "snooze-all", "10m"],
+        &["clock", "alarm", "add", "07:00"],
+        &["clock", "timer", "start", "5m"],
+        &["clock", "face", "next"],
+        &["calc", "memory", "clear"],
+        &["calc", "history", "clear"],
+        &["sync", "off"],
+        &["sync", "pause"],
+        &["memo", "sync", "pause"],
+        &["memo", "import", "--jsonl"],
+        &["memo", "lock", "--titles", "hide"],
+        &["sync", "memos", "off"],
+        &["google", "remove", "a@b.c"],
+    ];
+    for c in cases {
+        for flag in ["--help", "-h"] {
+            let mut a = c.to_vec();
+            a.push(flag);
+            let out = run(d, &a);
+            assert!(out.status.success(), "{a:?}: {out:?}");
+            assert!(!out.stdout.is_empty(), "{a:?}: no help");
+            assert_eq!(tree(d), before, "{a:?} changed a file");
+        }
+    }
+    let out = run(d, &["calc", "memory", "--json"]);
+    assert!(
+        String::from_utf8_lossy(&out.stdout).contains('5'),
+        "memory kept"
+    );
+}

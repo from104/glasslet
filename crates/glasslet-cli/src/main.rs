@@ -7,6 +7,7 @@ mod calc;
 mod cli;
 mod clock;
 mod day;
+mod help;
 mod memo;
 mod memo_notes;
 mod sync;
@@ -18,7 +19,7 @@ use cli::{CliError, EXIT_OK, extract_global_opts, init_console, is_help, print_e
 
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 
-const TOP_HELP: &str = "\
+pub(crate) const TOP_HELP: &str = "\
 Glasslet Suite CLI — automation and scripting interface (no UI)
 
 Usage:
@@ -99,8 +100,26 @@ fn main() {
         std::process::exit(EXIT_OK);
     }
 
+    // Help runs nothing, wherever the flag stands (`day quick --help` must
+    // not add an event named "--help").
+    let calc_help;
+    let calc_args = if help::wanted(&args) {
+        match help::for_args(&args) {
+            Some(h) => {
+                println!("{h}");
+                std::process::exit(EXIT_OK);
+            }
+            None => {
+                calc_help = help::calc_args(&args[1..]);
+                &calc_help[..]
+            }
+        }
+    } else {
+        &args[1..]
+    };
+
     let res = match args[0].as_str() {
-        "calc" => calc::run(&args[1..], &opts),
+        "calc" => calc::run(calc_args, &opts),
         "clock" => clock::run(&args[1..], &opts),
         "day" => day::run(&args[1..], &opts),
         "agenda" => day::agenda(&args[1..], &opts),

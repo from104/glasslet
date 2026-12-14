@@ -253,6 +253,31 @@ impl App {
         }
     }
 
+    /// Locked memos with or without their `# title` line. Open: every
+    /// locked memo is written again now; shut: at its next save
+    /// (MEMO-LOCK-DESIGN §9.2). From the settings, or from settings.json
+    /// when `glasslet-cli memo lock --titles` changed it.
+    fn set_hide_titles(&mut self, hide: bool) {
+        self.prefs.hide_locked_titles = hide;
+        self.store.vault.hide_titles = hide;
+        if self.store.vault.is_open() {
+            let (_, failed) = self.store.reseal_all();
+            if failed > 0 {
+                let msg = tf(
+                    "{} locked memos could not be written again; they change at their next save.",
+                    &[&failed.to_string()],
+                );
+                self.toast(&msg, 1, "");
+            }
+        }
+        self.board_stale = true;
+        self.list_stale = true;
+        for w in self.wins.iter().filter(|w| w.ui.get_locked()) {
+            let src = w.ui.get_source();
+            w.ui.set_memo_title(win_title(true, hide, &src).into());
+        }
+    }
+
     /// The keys that sync between PCs (language, view, animations, rename,
     /// the list's tint) from settings.json when another program changed it.
     /// True when one changed.
@@ -274,12 +299,17 @@ impl App {
             || p.motion != disk.motion
             || p.rename_with_title != disk.rename_with_title
             || p.list_tint != disk.list_tint;
+        let hide = disk.hide_locked_titles != p.hide_locked_titles;
         p.lang = disk.lang;
         p.view = disk.view;
         p.motion = disk.motion;
         p.rename_with_title = disk.rename_with_title;
         p.list_tint = disk.list_tint;
-        changed
+        // `glasslet-cli memo lock --titles` (not synced between PCs).
+        if hide {
+            self.set_hide_titles(disk.hide_locked_titles);
+        }
+        changed || hide
     }
 
     fn tint_of(&self, name: &str) -> Tint {
@@ -1865,7 +1895,11 @@ fn remember_geometry(app: &Shared) {
         .iter()
         .filter(|b| b.ui.window().is_visible())
         .map(|b| {
-            let (s, p) = crate::platform::window::geometry(b.ui.window());
+            // The title bar button shows the window manager's state.
+            let w = b.ui.window();
+            b.ui.set_is_max(w.is_maximized());
+            b.big.sync(w);
+            let (s, p) = b.big.normal_geometry(w);
             (b.folder.clone(), s, p)
         })
         .collect();
@@ -4554,31 +4588,7 @@ fn setting(app: &Shared, id: &str) {
             ("lock-screen", _) => a.prefs.lock_on_screen_lock = !a.prefs.lock_on_screen_lock,
             ("lock-titles", _) => {
                 let hide = !a.prefs.hide_locked_titles;
-                a.prefs.hide_locked_titles = hide;
-                a.store.vault.hide_titles = hide;
-                // Open: every locked memo is written again now; shut: at
-                // its next save (MEMO-LOCK-DESIGN §9.2).
-                if a.store.vault.is_open() {
-                    let (_, failed) = a.store.reseal_all();
-                    if failed > 0 {
-                        let msg = tf(
-                            "{} locked memos could not be written again; they change at their next save.",
-                            &[&failed.to_string()],
-                        );
-                        a.toast(&msg, 1, "");
-                    }
-                }
-                a.board_stale = true;
-                a.list_stale = true;
-                let locked: Vec<(slint::SharedString, MemoUi)> = a
-                    .wins
-                    .iter()
-                    .filter(|w| w.ui.get_locked())
-                    .map(|w| (w.ui.get_source(), w.ui.clone_strong()))
-                    .collect();
-                for (src, ui) in locked {
-                    ui.set_memo_title(win_title(true, hide, &src).into());
-                }
+                a.set_hide_titles(hide);
             }
             ("lock-password", _) => {
                 drop(a);
@@ -5242,6 +5252,8 @@ struct BoardWin {
     frames: memo_ui::Frames,
     /// A frame's edge drag: (memo id, its rectangle when the drag started).
     frame_start: std::cell::Cell<Option<(i32, Rect)>>,
+    /// Maximized by the title bar button: the normal size is what is saved.
+    big: crate::platform::native::Fullscreen,
 }
 
 /// A rectangle: x, y, width, height.
@@ -5306,6 +5318,7 @@ fn open_board(app: &Shared, folder: &str, focus: Option<&str>) {
                     hit: 0,
                     frames,
                     frame_start: Default::default(),
+                    big: Default::default(),
                 });
                 id
             };
@@ -6943,6 +6956,14 @@ fn wire_board(app: &Shared, ui: &BoardWindow, id: i32) {
                 }
                 "new" => new_memo(&app, None, Some(&folder)),
                 "list-toggle" => toggle_list(&app),
+                "maximize" => {
+                    let a = app.borrow();
+                    if let Some(bw) = a.boards.iter().find(|x| x.id == id) {
+                        let w = bw.ui.window();
+                        bw.big.choose(crate::platform::native::Big::Max);
+                        bw.big.set(w, !w.is_maximized());
+                    }
+                }
                 "minimize" => {
                     b.window().set_minimized(true);
                 }

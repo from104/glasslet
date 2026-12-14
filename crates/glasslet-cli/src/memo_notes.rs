@@ -12,14 +12,75 @@ use serde_json::{Value, json};
 use crate::cli::{CliError, CliResult, GlobalOpts, is_flag, print_out, read_stdin_all};
 use crate::day::{no_more, take_flag, take_opt};
 
+/// `memo lock --titles hide|show`: locked memos without (or with) their
+/// `# title` line. Every locked memo is written again now, so the password
+/// is needed when there is one.
+fn lock_titles(ctx: &mut Ctx, t: &str, pw: Option<&str>) -> CliResult<()> {
+    let hide = match t {
+        "hide" | "hidden" => true,
+        "show" | "shown" => false,
+        _ => {
+            return Err(CliError::usage(format!(
+                "memo lock --titles: hide or show, not {t}"
+            )));
+        }
+    };
+    let locked: Vec<String> = ctx
+        .store
+        .memos
+        .iter()
+        .filter(|m| m.locked)
+        .map(|m| m.path.clone())
+        .collect();
+    if !locked.is_empty() {
+        let Some(pw) = pw else {
+            return Err(locked_err(
+                "memo lock --titles: locked memos are written again; give the password with --password-stdin",
+            ));
+        };
+        // Each memo by its own key (two devices may differ).
+        for p in &locked {
+            open_lock(&mut ctx.store, p, Some(pw))?;
+        }
+    }
+    crate::memo::set_hide_titles(ctx.opts, hide)?;
+    ctx.store.vault.hide_titles = hide;
+    let (n, failed) = if locked.is_empty() {
+        (0, 0)
+    } else {
+        ctx.store.reseal_all()
+    };
+    let word = if hide { "hidden" } else { "shown" };
+    let mut out = json!({"v": 1, "titles": word, "rewritten": n, "failed": failed});
+    if !hide {
+        warn(&mut out, plain_titles(&ctx.store, &locked));
+    }
+    print_out(
+        ctx.opts,
+        &out,
+        &format!("locked memo titles {word}: {n} written again, {failed} failed"),
+    );
+    if failed > 0 {
+        return Err(CliError::err(format!(
+            "{failed} locked memos could not be written again; run it again"
+        )));
+    }
+    Ok(())
+}
+
 pub const HELP: &str = "\
 glasslet-cli memo — Glasslet Memo (sticky notes) from the command line
 
 Usage:
-  memo new TEXT|- [--title T] [--board B] [--tint T] [--open]
+  memo new TEXT|- [--title T] [--board B] [--tint T] [--created WHEN] [--open]
                                      a new memo (\"-\" reads standard input)
-  memo import FILE... [--board B] [--tint T]
-                                     one memo per .md, .markdown or .txt file
+  memo import FILE... [--board B] [--tint T] [--created WHEN|file|now]
+                                     one memo per .md, .markdown or .txt file (dated as
+                                     the file, unless --created says otherwise)
+  memo import --jsonl [--board B] [--tint T] [--created WHEN]
+                                     one memo per line of standard input:
+                                     {\"text\",\"title\",\"board\",\"tint\",\"created\"};
+                                     a bad line makes nothing (exit 2, the lines named)
   memo ls [--board B] [--search Q] [--limit N] [--conflicts]
                                      newest first; --search ranks as the app does (초성 too)
   memo search Q [--board B] [--limit N]
@@ -30,6 +91,8 @@ Usage:
   memo lock --board B | unlock --board B
                                      a locked board: its memos and new ones are locked
   memo lock --change-password        a new password (stdin: the current, then the new)
+  memo lock --titles hide|show       locked memos without (with) their `# title` line;
+                                     every locked memo is written again
   memo hide                          a running Memo hides every locked memo now
   memo mv ID... BOARD                to another board (\"\" or / = the desktop)
   memo tint ID... T                  autumn, forest, azalea, amethyst, ocean, grey
@@ -46,7 +109,14 @@ B: a board's path (업무/회의) or as the app shows it (업무 › 회의).
 Locked memos: show, edit, lock and unlock read the password from the first
   line of standard input with --password-stdin (never from an argument). The
   rest of standard input is the text for `edit ID -`. `lock --set` prints the
-  recovery key once. new and mv into a locked board need --password-stdin too.
+  recovery key once. new, import and mv into a locked board need
+  --password-stdin too (import: one password for every file or line).
+  A locked memo's first line (`# title`) stays plain text, on disk and on
+  Google Drive, unless `memo lock --titles hide`: never put a secret in it.
+  Writes that leave a title plain warn on stderr and in JSON \"warnings\".
+  Board names and memo ids (dates) are never sealed.
+WHEN (--created): 2018-03-01, \"2018-03-01 09:30\", 2018-03-01T09:30:00+09:00, or
+  Unix milliseconds; local time without an offset. The id and file time say it.
 Options: --json, --config-dir DIR, --data-dir DIR (or GLASSLET_MEMO_DIR).
 Exit codes: 0 ok, 1 error, 2 usage, 3 stopped by a safety check, 4 locked
   (no or wrong password).";
@@ -305,13 +375,23 @@ fn line(store: &Store, path: &str) -> String {
         format!("  [{}]", m.board().replace('/', " › "))
     };
     let title = m.title();
-    let title = if title.is_empty() { "(empty)" } else { &title };
+    let title = match (title.is_empty(), m.locked) {
+        (false, _) => title.as_str(),
+        (true, true) => "(locked)",
+        (true, false) => "(empty)",
+    };
     format!("{}  {when}  {title}{board}", id_of(&m.path))
 }
 
 /// A new memo in `folder`, as the app's own: a free place on the board,
 /// on top, `tint`.
-fn create(store: &mut Store, folder: &str, text: &str, tint: &str) -> CliResult<String> {
+fn create(
+    store: &mut Store,
+    folder: &str,
+    text: &str,
+    tint: &str,
+    at_ms: Option<i64>,
+) -> CliResult<String> {
     let b = store.board_mut(folder);
     let (x, y) = b.free_spot(4);
     let mut card = Card::new(x, y, tint);
@@ -321,8 +401,61 @@ fn create(store: &mut Store, folder: &str, text: &str, tint: &str) -> CliResult<
         card.h = BOARD_CARD;
     }
     store
-        .create(folder, text, "Untitled", Some(card))
+        .create_at(folder, text, Some(card), at_ms)
         .map_err(|e| lock_io_err("could not make a memo", e))
+}
+
+/// `--created WHEN`: 2018-03-01, 2018-03-01 09:30, 2018-03-01T09:30:00,
+/// an RFC 3339 time (with Z or an offset), or Unix milliseconds. Local time
+/// when no offset is given.
+fn created_arg(s: &str) -> CliResult<i64> {
+    let s = s.trim();
+    let bad = || {
+        CliError::usage(format!(
+            "--created: not a date ({s}); use 2018-03-01, \"2018-03-01 09:30\" or 2018-03-01T09:30:00+09:00"
+        ))
+    };
+    if !s.is_empty() && s.len() >= 10 && s.bytes().all(|b| b.is_ascii_digit()) {
+        return s.parse::<i64>().map_err(|_| bad());
+    }
+    if let Ok(t) = s.parse::<jiff::Timestamp>() {
+        return Ok(t.as_millisecond());
+    }
+    let tz = jiff::tz::TimeZone::system();
+    let civil = s
+        .parse::<jiff::civil::DateTime>()
+        .or_else(|_| {
+            s.parse::<jiff::civil::Date>()
+                .map(|d| d.to_datetime(jiff::civil::Time::midnight()))
+        })
+        .map_err(|_| bad())?;
+    civil
+        .to_zoned(tz)
+        .map(|z| z.timestamp().as_millisecond())
+        .map_err(|_| bad())
+}
+
+/// Locked memos among `paths` whose `# title` line is plain text.
+fn plain_titles(store: &Store, paths: &[String]) -> Option<String> {
+    let n = paths
+        .iter()
+        .filter_map(|p| store.get(p))
+        .filter(|m| m.locked && !glasslet_memo_core::lock::title(&m.text).is_empty())
+        .count();
+    (n > 0).then(|| {
+        format!(
+            "{n} locked memo(s) keep their first line (# title) as plain text, on disk and on \
+             Google Drive; `glasslet-cli memo lock --titles hide --password-stdin` seals titles too"
+        )
+    })
+}
+
+/// The warning to standard error and to the JSON (`warnings`).
+fn warn(v: &mut Value, w: Option<String>) {
+    if let Some(w) = w {
+        eprintln!("warning: {w}");
+        v["warnings"] = json!([w]);
+    }
 }
 
 fn new(ctx: &mut Ctx, args: &[String]) -> CliResult<()> {
@@ -334,6 +467,9 @@ fn new(ctx: &mut Ctx, args: &[String]) -> CliResult<()> {
         .transpose()?
         .unwrap_or(glasslet_memo_core::DEFAULT_TINT);
     let open = take_flag(&mut a, "--open");
+    let at = take_opt(&mut a, "--created")?
+        .map(|c| created_arg(&c))
+        .transpose()?;
     let pw = password_from_stdin(&mut a)?;
     let body = match a.first().map(String::as_str) {
         Some("-") => {
@@ -359,37 +495,139 @@ fn new(ctx: &mut Ctx, args: &[String]) -> CliResult<()> {
     }
     let text = share::memo_text(title.as_deref(), &body)
         .map_err(|r| CliError::err(r.message().to_string()))?;
-    let path = create(&mut ctx.store, &folder, &text, tint)?;
+    let path = create(&mut ctx.store, &folder, &text, tint, at)?;
     if open {
         open_in_app(&path)?;
     }
     let v = memo_json(&mut ctx.store, &path, false);
+    let mut out = json!({"v": 1, "memo": v, "opened": open});
+    warn(
+        &mut out,
+        plain_titles(&ctx.store, std::slice::from_ref(&path)),
+    );
     print_out(
         ctx.opts,
-        &json!({"v": 1, "memo": v, "opened": open}),
+        &out,
         &format!("added {}", line(&ctx.store, &path)),
     );
     Ok(())
 }
 
+/// One memo `import` makes.
+struct Planned {
+    source: String,
+    folder: String,
+    text: String,
+    tint: &'static str,
+    at: Option<i64>,
+}
+
+/// `--created` of `import`: a date, `file` (the file's own time) or `now`.
+enum Created {
+    File,
+    Now,
+    At(i64),
+}
+
 fn import(ctx: &mut Ctx, args: &[String]) -> CliResult<()> {
+    const USAGE: &str = "memo import FILE...|--jsonl [--board B] [--tint T] [--created WHEN|file|now] [--password-stdin]";
     let mut a = args.to_vec();
     let board = take_opt(&mut a, "--board")?;
     let tint = take_opt(&mut a, "--tint")?
         .map(|t| tint_arg(&t))
         .transpose()?
         .unwrap_or(glasslet_memo_core::DEFAULT_TINT);
-    let files = ids(&a, "memo import FILE... [--board B] [--tint T]")?;
+    let jsonl = take_flag(&mut a, "--jsonl");
+    let created = match take_opt(&mut a, "--created")?.as_deref() {
+        None if jsonl => Created::Now,
+        None | Some("file") => Created::File,
+        Some("now") => Created::Now,
+        Some(w) => Created::At(created_arg(w)?),
+    };
+    let pw = password_from_stdin(&mut a)?;
     let folder = match &board {
         Some(b) => board_known(&ctx.store, b)?,
         None => String::new(),
     };
+    let mut plan: Vec<Planned> = Vec::new();
+    let mut refused: Vec<(String, String)> = Vec::new();
+    if jsonl {
+        if a.first().is_some_and(|x| x == "-") {
+            a.remove(0);
+        }
+        no_more(&a)?;
+        // Every line is checked before any memo is made: a bad line makes
+        // nothing (exit 2 and the lines).
+        let input = read_stdin_all()?;
+        let mut bad = Vec::new();
+        for (i, l) in input.lines().enumerate() {
+            if l.trim().is_empty() {
+                continue;
+            }
+            match planned_line(ctx, l, &folder, tint, &created) {
+                Ok(p) => plan.push(Planned {
+                    source: format!("line {}", i + 1),
+                    ..p
+                }),
+                Err(e) => bad.push(format!("line {}: {e}", i + 1)),
+            }
+        }
+        if !bad.is_empty() {
+            return Err(CliError::usage(format!(
+                "memo import --jsonl: nothing made\n{}",
+                bad.join("\n")
+            )));
+        }
+    } else {
+        let files = ids(&a, USAGE)?;
+        for f in &files {
+            match share::file_text(Path::new(f)) {
+                Ok(text) => {
+                    let at = match created {
+                        Created::File => std::fs::metadata(f)
+                            .and_then(|m| m.modified())
+                            .ok()
+                            .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+                            .map(|d| d.as_millis() as i64),
+                        Created::Now => None,
+                        Created::At(ms) => Some(ms),
+                    };
+                    plan.push(Planned {
+                        source: f.clone(),
+                        folder: folder.clone(),
+                        text,
+                        tint,
+                        at,
+                    });
+                }
+                Err(r) => refused.push((f.clone(), r.message().to_string())),
+            }
+        }
+    }
+    // A locked board: its lock opened once for every memo.
+    let mut boards: Vec<String> = plan.iter().map(|p| p.folder.clone()).collect();
+    boards.dedup();
+    let locked = boards.iter().any(|b| ctx.store.board_locked(b));
+    if locked {
+        if pw.is_none() {
+            return Err(locked_err(
+                "memo import: a board is locked; give the password with --password-stdin",
+            ));
+        }
+        open_any(&mut ctx.store, pw.as_deref())?;
+    }
     let mut made = Vec::new();
-    let mut refused = Vec::new();
-    for f in &files {
-        match share::file_text(Path::new(f)) {
-            Ok(text) => made.push(create(&mut ctx.store, &folder, &text, tint)?),
-            Err(r) => refused.push((f.clone(), r.message().to_string())),
+    let mut failed = None;
+    for p in &plan {
+        match create(&mut ctx.store, &p.folder, &p.text, p.tint, p.at) {
+            Ok(path) => made.push(path),
+            Err(e) => {
+                failed = Some(CliError {
+                    code: e.code,
+                    message: format!("{}: {}", p.source, e.message),
+                });
+                break;
+            }
         }
     }
     let mut plain: Vec<String> = made
@@ -407,15 +645,72 @@ fn import(ctx: &mut Ctx, args: &[String]) -> CliResult<()> {
         .iter()
         .map(|(f, why)| json!({"file": f, "reason": why}))
         .collect();
-    print_out(
-        ctx.opts,
-        &json!({"v": 1, "memos": memos, "refused": refused_json}),
-        &plain.join("\n"),
-    );
+    let mut out = json!({"v": 1, "memos": memos, "refused": refused_json});
+    warn(&mut out, plain_titles(&ctx.store, &made));
+    print_out(ctx.opts, &out, &plain.join("\n"));
+    if let Some(e) = failed {
+        return Err(e);
+    }
     if made.is_empty() {
         return Err(CliError::err("no memo made"));
     }
     Ok(())
+}
+
+/// One line of `memo import --jsonl`: {"text", "title", "board", "tint",
+/// "created"}; text or title is needed.
+fn planned_line(
+    ctx: &Ctx,
+    l: &str,
+    folder: &str,
+    tint: &'static str,
+    created: &Created,
+) -> Result<Planned, String> {
+    let v: Value = serde_json::from_str(l).map_err(|e| format!("not JSON: {e}"))?;
+    let Some(o) = v.as_object() else {
+        return Err("not a JSON object".into());
+    };
+    if let Some(k) = o
+        .keys()
+        .find(|k| !matches!(k.as_str(), "text" | "title" | "board" | "tint" | "created"))
+    {
+        return Err(format!(
+            "unknown key \"{k}\" (text, title, board, tint, created)"
+        ));
+    }
+    let field = |k: &str| -> Result<Option<&str>, String> {
+        match o.get(k) {
+            None | Some(Value::Null) => Ok(None),
+            Some(Value::String(s)) => Ok(Some(s.as_str())),
+            Some(_) => Err(format!("\"{k}\" is not a string")),
+        }
+    };
+    let title = field("title")?;
+    let body = field("text")?.unwrap_or_default();
+    if title.is_none() && body.is_empty() {
+        return Err("no text and no title".into());
+    }
+    let text = share::memo_text(title, body).map_err(|r| r.message().to_string())?;
+    let folder = match field("board")? {
+        Some(b) => board_known(&ctx.store, b).map_err(|e| e.message)?,
+        None => folder.to_string(),
+    };
+    let tint = match field("tint")? {
+        Some(t) => tint_arg(t).map_err(|e| e.message)?,
+        None => tint,
+    };
+    let at = match (field("created")?, created) {
+        (Some(c), _) => Some(created_arg(c).map_err(|e| e.message)?),
+        (None, Created::At(ms)) => Some(*ms),
+        (None, _) => None,
+    };
+    Ok(Planned {
+        source: String::new(),
+        folder,
+        text,
+        tint,
+        at,
+    })
 }
 
 fn ls(ctx: &mut Ctx, args: &[String], query: Option<String>) -> CliResult<()> {
@@ -651,9 +946,14 @@ fn edit(ctx: &mut Ctx, args: &[String]) -> CliResult<()> {
         )));
     }
     done(&edited);
+    let mut out = json!({"v": 1, "memo": memo_json(&mut ctx.store, &path, false), "changed": true});
+    warn(
+        &mut out,
+        plain_titles(&ctx.store, std::slice::from_ref(&path)),
+    );
     print_out(
         ctx.opts,
-        &json!({"v": 1, "memo": memo_json(&mut ctx.store, &path, false), "changed": true}),
+        &out,
         &format!("saved {}", line(&ctx.store, &path)),
     );
     Ok(())
@@ -696,7 +996,9 @@ fn mv(ctx: &mut Ctx, args: &[String]) -> CliResult<()> {
         .iter()
         .map(|p| memo_json(&mut ctx.store, p, false))
         .collect();
-    print_out(ctx.opts, &json!({"v": 1, "items": items}), &plain);
+    let mut out = json!({"v": 1, "items": items});
+    warn(&mut out, plain_titles(&ctx.store, &moved));
+    print_out(ctx.opts, &out, &plain);
     Ok(())
 }
 
@@ -954,7 +1256,20 @@ fn lock(ctx: &mut Ctx, args: &[String], on: bool) -> CliResult<()> {
     let set = on && take_flag(&mut a, "--set");
     let change = on && take_flag(&mut a, "--change-password");
     let board = take_opt(&mut a, "--board")?;
+    let titles = if on {
+        take_opt(&mut a, "--titles")?
+    } else {
+        None
+    };
     let pw = password_from_stdin(&mut a)?;
+    if let Some(t) = titles {
+        if !a.is_empty() || board.is_some() || set || change {
+            return Err(CliError::usage(
+                "memo lock --titles hide|show [--password-stdin]",
+            ));
+        }
+        return lock_titles(ctx, &t, pw.as_deref());
+    }
     let usage = if on {
         "memo lock ID...|--board B [--set] --password-stdin, memo lock --change-password --password-stdin"
     } else {
@@ -1014,11 +1329,18 @@ fn lock(ctx: &mut Ctx, args: &[String], on: bool) -> CliResult<()> {
             .lock_board(&folder, on)
             .map_err(|e| lock_io_err(&b, e))?;
         let word = if on { "locked" } else { "unlocked" };
-        print_out(
-            ctx.opts,
-            &json!({"v": 1, "board": folder, word: true, "memos": n}),
-            &format!("board {word}: {b} ({n} memos)"),
-        );
+        let mut out = json!({"v": 1, "board": folder, word: true, "memos": n});
+        if on {
+            let inside: Vec<String> = ctx
+                .store
+                .memos
+                .iter()
+                .filter(|m| m.board() == folder)
+                .map(|m| m.path.clone())
+                .collect();
+            warn(&mut out, plain_titles(&ctx.store, &inside));
+        }
+        print_out(ctx.opts, &out, &format!("board {word}: {b} ({n} memos)"));
         return Ok(());
     }
     let qs = ids(&a, usage)?;
@@ -1093,11 +1415,11 @@ fn lock(ctx: &mut Ctx, args: &[String], on: bool) -> CliResult<()> {
     if let Some(r) = &recovery {
         plain.push_str(&format!("\nrecovery key (shown once; keep it safe): {r}"));
     }
-    print_out(
-        ctx.opts,
-        &json!({"v": 1, word: done, "recovery": recovery}),
-        &plain,
-    );
+    let mut out = json!({"v": 1, word: done, "recovery": recovery});
+    if on {
+        warn(&mut out, plain_titles(&ctx.store, &paths));
+    }
+    print_out(ctx.opts, &out, &plain);
     failed.map_or(Ok(()), Err)
 }
 

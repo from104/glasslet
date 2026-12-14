@@ -431,9 +431,22 @@ impl Store {
         _fallback: &str,
         card: Option<Card>,
     ) -> io::Result<String> {
+        self.create_at(folder, text, card, None)
+    }
+
+    /// [`Store::create`] made at `at_ms` (an import keeps a note's own
+    /// date): the id and the file's time say it. None: now.
+    pub fn create_at(
+        &mut self,
+        folder: &str,
+        text: &str,
+        card: Option<Card>,
+        at_ms: Option<i64>,
+    ) -> io::Result<String> {
+        let when = at_ms.unwrap_or_else(glasslet_shell::time::now_ms);
         let mut salt = self.memos.len() as u64;
         let name = loop {
-            let n = format!("{}.md", names::new_id(glasslet_shell::time::now_ms(), salt));
+            let n = format!("{}.md", names::new_id(when, salt));
             if !self.taken(folder, &n) {
                 break n;
             }
@@ -452,11 +465,34 @@ impl Store {
             text
         };
         self.write_file(&path, text)?;
+        if let Some(ms) = at_ms {
+            self.set_file_time(&path, ms)?;
+        }
         if let Some(c) = card {
             self.board_mut(folder).cards.insert(name, c);
             self.save_board(folder)?;
         }
         Ok(path)
+    }
+
+    /// The file's modified time set to `ms` (and the list's order with it).
+    fn set_file_time(&mut self, path: &str, ms: i64) -> io::Result<()> {
+        let abs = self.abs(path);
+        let t = UNIX_EPOCH + std::time::Duration::from_millis(ms.max(0) as u64);
+        std::fs::File::options()
+            .write(true)
+            .open(&abs)?
+            .set_modified(t)?;
+        let meta = std::fs::metadata(&abs)?;
+        if let Some(i) = self.index(path) {
+            self.memos[i].modified = stamp(&meta);
+        }
+        self.memos.sort_by(|a, b| {
+            b.modified
+                .cmp(&a.modified)
+                .then_with(|| a.path.cmp(&b.path))
+        });
+        Ok(())
     }
 
     fn write_file(&mut self, path: &str, text: &str) -> io::Result<()> {

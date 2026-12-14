@@ -142,6 +142,8 @@ export component BoardWindow inherits Window {
     callback next-hit(bool);
     // A right press on the bare board (window coordinates).
     callback area-menu(length, length);
+    // The window is maximized (the title bar button shows restore).
+    in property <bool> is-max;
     // The board's name was edited in place (Enter or leaving the field).
     callback rename(string);
     public function start-rename() { root.close-popups(); root.renaming = true; name-edit.text = root.board-name; name-edit.focus(); name-edit.select-all(); }
@@ -257,7 +259,15 @@ export component BoardWindow inherits Window {
                     height: 32px;
                     spacing: 8px;
                     padding-left: 2px;
-                    // Always on top, first at the left (as a memo's pin, 기현님).
+                    // [+ pin name search … hidden palette list ⋮ – □ ×], as a
+                    // memo's band (기현님).
+                    WindowButton {
+                        spoken: @tr("New memo");
+                        accent: root.tint.accent;
+                        clicked => { root.glass-open = false; root.header("new", 0, 0); }
+                        Icon { x: 3px; y: 3px; width: 18px; height: 18px; d: Icons.add; fill: Look.fg.with-alpha(0.902); }
+                    }
+                    // Always on top, beside + (as a memo's pin).
                     WindowButton {
                         spoken: root.on-top ? @tr("Always on top, on") : @tr("Always on top, off");
                         lit: root.on-top;
@@ -322,11 +332,11 @@ export component BoardWindow inherits Window {
                         horizontal-stretch: 1;
                         // A narrow window shortens the search, never overlaps the buttons.
                         clip: true;
-                        MoveHandle { window-width: root.width; window-height: root.height; press-down => { root.dismiss-popups(); } move-by(dx, dy, first) => { root.move-by(dx, dy, first); } }
+                        MoveHandle { window-width: root.width; window-height: root.height; press-down => { root.dismiss-popups(); } double-clicked => { if (!root.mobile) { root.header("maximize", 0, 0); } } move-by(dx, dy, first) => { root.move-by(dx, dy, first); } }
                         HorizontalLayout {
                             x: 0;
                             width: parent.width;
-                            alignment: center;
+                            alignment: start;
                             opacity: root.drop-mode != 0 ? 0 : 1;
                             animate opacity { duration: Motion.hover; }
                             spacing: 8px;
@@ -410,25 +420,35 @@ export component BoardWindow inherits Window {
                         }
                     }
                     WindowButton {
-                        spoken: @tr("New memo");
-                        accent: root.tint.accent;
-                        clicked => { root.glass-open = false; root.header("new", 0, 0); }
-                        Icon { x: 3px; y: 3px; width: 18px; height: 18px; d: MemoIcons.note-add; fill: Look.fg.with-alpha(0.902); }
-                    }
-                    WindowButton {
                         spoken: @tr("Color and opacity");
                         lit: root.glass-open;
                         accent: root.tint.accent;
                         clicked => { let open = !root.glass-open; root.close-popups(); root.glass-open = open; }
                         Icon { x: 4px; y: 4px; width: 16px; height: 16px; d: Icons.palette; fill: Look.lift(root.tint.accent, 0.3); }
                     }
-                    if !root.mobile: WindowButton { text: "–"; spoken: UiTxt.minimize; accent: root.tint.accent; clicked => { root.glass-open = false; root.header("minimize", 0, 0); } }
                     // The memo list, shown or hidden (as a memo's).
                     if !root.mobile: WindowButton {
                         spoken: @tr("Memo list, show or hide");
                         accent: root.tint.accent;
                         clicked => { root.close-popups(); root.header("list-toggle", 0, 0); }
                         Icon { x: 4px; y: 4px; width: 16px; height: 16px; d: Icons.list; fill: Look.fg.with-alpha(0.851); }
+                    }
+                    // The board's menu (as a right press on the bare board).
+                    WindowButton {
+                        spoken: @tr("Menu");
+                        accent: root.tint.accent;
+                        clicked => { root.close-popups(); root.area-menu(self.absolute-position.x + self.width - 236px, self.absolute-position.y + self.height); }
+                        Icon { x: 3px; y: 3px; width: 18px; height: 18px; d: Icons.more-vert; fill: Look.fg.with-alpha(0.902); }
+                    }
+                    if !root.mobile: WindowButton { text: "–"; spoken: UiTxt.minimize; accent: root.tint.accent; clicked => { root.glass-open = false; root.header("minimize", 0, 0); } }
+                    // The window manager's maximize (the work area, panels left
+                    // alone); a double-click on the bare header does it too.
+                    if !root.mobile: WindowButton {
+                        spoken: root.is-max ? @tr("Restore down") : @tr("Maximize");
+                        lit: root.is-max;
+                        accent: root.tint.accent;
+                        clicked => { root.close-popups(); root.header("maximize", 0, 0); }
+                        Icon { x: 3px; y: 3px; width: 18px; height: 18px; d: root.is-max ? Icons.restore : Icons.maximize; fill: root.is-max ? Look.ink(root.tint.accent) : Look.fg.with-alpha(0.7); }
                     }
                     WindowButton {
                         spoken: UiTxt.close;

@@ -268,6 +268,8 @@ Locked	잠김
 Memo locked.	메모를 잠갔습니다.
 Hide locked memos	즉시 가리기
 Memo list, show or hide	메모 목록 보이기·숨기기
+Maximize	최대화
+Restore down	이전 크기로
 Locked memos hide once their text is saved.	내용이 저장되면 잠긴 메모를 가립니다.
 Memo unlocked for good.	메모 잠금을 풀었습니다.
 Could not lock the memo.	메모를 잠그지 못했습니다.

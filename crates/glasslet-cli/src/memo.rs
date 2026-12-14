@@ -2,6 +2,7 @@
 //! the memos themselves (`memo_notes`).
 
 use std::path::PathBuf;
+use std::time::Duration;
 
 use glasslet_memo_sync::service::{self, Paths};
 use serde_json::{Value, json};
@@ -46,6 +47,24 @@ pub fn prefs(opts: &GlobalOpts) -> glasslet_memo_core::Prefs {
         .and_then(|p| std::fs::read_to_string(p.config.join("settings.json")).ok())
         .map(|t| glasslet_memo_core::Prefs::parse(&t))
         .unwrap_or_default()
+}
+
+/// Memo's `hideLockedTitles` set in its settings.json (a running Memo
+/// takes it in). The other settings are kept as they are.
+pub fn set_hide_titles(opts: &GlobalOpts, hide: bool) -> CliResult<()> {
+    let dir = paths(opts)?.config;
+    std::fs::create_dir_all(&dir).map_err(|e| CliError::err(format!("{}: {e}", dir.display())))?;
+    // The app and the settings sync write it under this lock too.
+    let _lock = glasslet_shell::paths::DirLock::try_acquire_for(&dir, Duration::from_secs(3))
+        .ok()
+        .flatten();
+    let f = dir.join("settings.json");
+    let mut p = std::fs::read_to_string(&f)
+        .map(|t| glasslet_memo_core::Prefs::parse(&t))
+        .unwrap_or_default();
+    p.hide_locked_titles = hide;
+    glasslet_memo_core::write_atomic(&f, &p.to_json())
+        .map_err(|e| CliError::err(format!("{}: {e}", f.display())))
 }
 
 fn data_root(p: &Paths) -> PathBuf {

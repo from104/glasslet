@@ -1703,3 +1703,132 @@ fn memo_notes_new_find_edit_trash() {
     assert!(data.join(format!("업무/{id}.md")).exists());
     assert_eq!(run(d.path(), &["memo", "nope"]).status.code(), Some(2));
 }
+
+/// A locked memo's `# title` stays plain unless titles are hidden: the
+/// write warns, and `memo lock --titles hide` seals it.
+#[test]
+fn memo_locked_title_warns_and_can_be_sealed() {
+    let dir = TempDir::new("memo-titles");
+    let d = dir.path();
+    let o = run(
+        d,
+        &["--json", "memo", "new", "1234", "--title", "통장 비번"],
+    );
+    let id = json(&o)["memo"]["id"].as_str().unwrap().to_string();
+    let o = run_stdin(
+        d,
+        &["--json", "memo", "lock", &id, "--set", "--password-stdin"],
+        "pw\n",
+    );
+    assert!(o.status.success(), "{o:?}");
+    assert!(
+        json(&o)["warnings"][0]
+            .as_str()
+            .unwrap()
+            .contains("plain text")
+    );
+    let file = d.join("memo-data").join(format!("{id}.md"));
+    assert!(
+        std::fs::read_to_string(&file)
+            .unwrap()
+            .contains("통장 비번")
+    );
+    // The password is needed: every locked memo is written again.
+    assert_eq!(
+        run(d, &["memo", "lock", "--titles", "hide"]).status.code(),
+        Some(4)
+    );
+    let o = run_stdin(
+        d,
+        &[
+            "--json",
+            "memo",
+            "lock",
+            "--titles",
+            "hide",
+            "--password-stdin",
+        ],
+        "pw\n",
+    );
+    assert!(o.status.success(), "{o:?}");
+    assert_eq!(json(&o)["rewritten"], 1);
+    assert!(
+        !std::fs::read_to_string(&file)
+            .unwrap()
+            .contains("통장 비번")
+    );
+    let o = run_stdin(
+        d,
+        &["memo", "show", &id, "--raw", "--password-stdin"],
+        "pw\n",
+    );
+    assert!(stdout(&o).contains("통장 비번"), "{o:?}");
+    // A new memo in a locked board now gets no title line either.
+    assert!(run(d, &["memo", "board", "new", "비밀"]).status.success());
+    assert!(
+        run_stdin(
+            d,
+            &["memo", "lock", "--board", "비밀", "--password-stdin"],
+            "pw\n"
+        )
+        .status
+        .success()
+    );
+    let o = run_stdin(
+        d,
+        &[
+            "--json",
+            "memo",
+            "new",
+            "x",
+            "--title",
+            "카드",
+            "--board",
+            "비밀",
+            "--password-stdin",
+        ],
+        "pw\n",
+    );
+    assert!(o.status.success(), "{o:?}");
+    assert!(json(&o).get("warnings").is_none());
+}
+
+/// `memo import --jsonl`: one password for every line, the lines' own
+/// dates, and a bad line makes nothing.
+#[test]
+fn memo_import_jsonl() {
+    let dir = TempDir::new("memo-jsonl");
+    let d = dir.path();
+    let bad = "{\"text\":\"a\"}\n{\"text\":\"b\",\"board\":\"없음\"}\n";
+    let o = run_stdin(d, &["memo", "import", "--jsonl"], bad);
+    assert_eq!(o.status.code(), Some(2), "{o:?}");
+    assert!(String::from_utf8_lossy(&o.stderr).contains("line 2"));
+    assert_eq!(
+        json(&run(d, &["--json", "memo", "ls"]))["items"]
+            .as_array()
+            .unwrap()
+            .len(),
+        0
+    );
+    let good = "{\"text\":\"a\",\"created\":\"2018-03-01 09:30\"}\n\n{\"title\":\"t\",\"text\":\"b\",\"tint\":\"ocean\"}\n";
+    let o = run_stdin(d, &["--json", "memo", "import", "--jsonl"], good);
+    assert!(o.status.success(), "{o:?}");
+    let m = json(&o)["memos"].as_array().unwrap().clone();
+    assert_eq!(m.len(), 2);
+    assert!(m[0]["id"].as_str().unwrap().starts_with("20180301-093000-"));
+    assert_eq!(
+        m[0]["modified"].as_str().unwrap().get(..16),
+        Some("2018-03-01 09:30")
+    );
+    assert_eq!(m[1]["tint"], "ocean");
+    let o = run(
+        d,
+        &["--json", "memo", "new", "c", "--created", "2019-05-05"],
+    );
+    assert!(
+        json(&o)["memo"]["id"]
+            .as_str()
+            .unwrap()
+            .starts_with("20190505-000000-")
+    );
+}

@@ -363,3 +363,4 @@ The locked board could not be read.	잠긴 보드를 읽을 수 없습니다.
 Open the board with its password first.	보드를 먼저 그 암호로 여십시오.
 Board locked with its own password.	보드를 보드 암호로 잠갔습니다.
 Board locked with its own password; {} memos of other passwords stay as they are.	보드를 보드 암호로 잠갔습니다. 다른 암호의 메모 {}개는 그대로 둡니다.
+Type one of your passwords first, then the board's own. Only it opens the board, and the recovery key.	지금 쓰는 암호 하나를 먼저, 그다음 보드 암호를 입력하십시오. 보드는 보드 암호와 복구 키로만 열립니다.

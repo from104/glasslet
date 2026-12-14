@@ -5,7 +5,7 @@
 import { Look, Scrim, ScrollHint, GlassPanel, MoveHandle, WindowButton, PhoneButton, PopupMenu, MenuEntry, WindowMenu, WindowMenuItem, ToastStack, Toast, ConfirmDialog, KeyTooltip, Icons, Tip, Tint, Tints, UiTxt, Motion, Ease , ResizeEdges} from "@glasslet-ui/shell.slint";
 import { Icon, IconButton, SettingsPage, SettingRow, DocPage, DocRow } from "@glasslet-ui/pages.slint";
 import { SearchField, MemoIcons, ColourBar } from "parts.slint";
-import { LockPanel } from "lock.slint";
+import { LockPanel, LockMedal, CardButton } from "lock.slint";
 import { TipsDialog } from "@glasslet-ui/tips.slint";
 
 // A row of the list: kind 0 memo, 1 board heading.
@@ -38,22 +38,24 @@ component PwField inherits Rectangle {
     in property <int> want;
     callback enter();
     callback escape();
-    height: 32px;
-    border-radius: 6px;
-    background: Look.fg.with-alpha(0.07);
+    // As the lock card's field (lock.slint): a soft well, the accent on focus.
+    height: 42px;
+    border-radius: 12px;
+    background: Look.fg.with-alpha(f.has-focus ? 0.09 : 0.06);
+    animate background { duration: Motion.hover; }
     border-width: 1px;
-    border-color: f.has-focus ? Look.ink(root.tint.accent) : Look.fg.with-alpha(0.18);
+    border-color: f.has-focus ? root.tint.accent.with-alpha(0.8) : Look.fg.with-alpha(0.1);
     animate border-color { duration: Motion.hover; }
     f := TextInput {
         accessible-label: root.label;
-        x: 8px;
-        width: parent.width - 16px;
+        x: 14px;
+        width: parent.width - 28px;
         height: parent.height;
         vertical-alignment: center;
         single-line: true;
         input-type: InputType.password;
         color: Look.fg;
-        font-size: 13px;
+        font-size: 14px;
         selection-background-color: root.tint.accent.with-alpha(0.5);
         init => { root.value = ""; if (root.first) { self.focus(); } }
         changed want => { self.focus(); }
@@ -66,11 +68,11 @@ component PwField inherits Rectangle {
         }
     }
     Text {
-        x: 8px;
+        x: 14px;
         visible: f.text == "";
         text: root.label;
-        color: Look.soft(0.45);
-        font-size: 13px;
+        color: Look.soft(0.5);
+        font-size: 14px;
         vertical-alignment: center;
         height: parent.height;
     }
@@ -107,26 +109,32 @@ component PasswordDialog inherits Rectangle {
     animate opacity { duration: Motion.pop; easing: Ease.out; }
     width: min(area-width - 48px, 320px);
     height: col.preferred-height;
-    border-radius: 12px;
+    // The lock card's glass (lock.slint) on the paper.
+    border-radius: 18px;
     background: @linear-gradient(160deg, Look.paper(tint.top, tint.note).with-alpha(0.98) 0%, Look.paper(tint.bottom, tint.note.darker(0.04)).with-alpha(0.98) 100%);
     border-width: 1px;
-    border-color: Look.fg.with-alpha(0.2);
-    drop-shadow-blur: 20px;
+    border-color: Look.fg.with-alpha(0.13);
+    drop-shadow-blur: 24px;
     drop-shadow-offset-y: 8px;
-    drop-shadow-color: #00000099;
+    drop-shadow-color: Look.light ? #0000001f : #00000059;
     accessible-role: groupbox;
     accessible-label: root.heading != "" ? root.heading : root.mode == 1 ? @tr("Change a password") : @tr("Password for locked memos");
     TouchArea { }
+    Rectangle {
+        x: 18px; y: 1px; width: parent.width - 36px; height: 1px;
+        background: @linear-gradient(90deg, Look.fg.with-alpha(0) 0%, Look.fg.with-alpha(0.22) 50%, Look.fg.with-alpha(0) 100%);
+    }
     col := VerticalLayout {
-        padding: 18px;
-        padding-bottom: 12px;
+        padding: 20px;
+        padding-top: 22px;
         spacing: 10px;
         HorizontalLayout {
-            spacing: 8px;
-            Icon { width: 20px; height: 20px; d: Icons.lock; fill: Look.ink(root.tint.accent); }
-            Text { text: root.heading != "" ? root.heading : root.mode == 1 ? @tr("Change a password") : @tr("Password for locked memos"); color: Look.fg; font-size: 16px; font-weight: 600; wrap: word-wrap; }
+            alignment: center;
+            LockMedal { icon: root.mode == 1 && root.heading == "" ? MemoIcons.key : Icons.lock; accent: root.tint.accent; busy: root.busy; }
         }
+        Text { text: root.heading != "" ? root.heading : root.mode == 1 ? @tr("Change a password") : @tr("Password for locked memos"); color: Look.fg; font-size: 16px; font-weight: 600; wrap: word-wrap; horizontal-alignment: center; }
         Text {
+            horizontal-alignment: center;
             text: root.mode == 2 || root.note != "" ? root.note
                 : root.ask-current ? @tr("The memos this password opens are written again with the new one. The recovery key stays.")
                 : @tr("Opened by the recovery key: set a new password. The recovery key stays.");
@@ -167,24 +175,19 @@ component PasswordDialog inherits Rectangle {
             enter => { root.submit(); }
             escape => { root.answer("cancel", "", "", ""); }
         }
-        if root.error != "": Text { text: root.error; color: Look.danger-ink; font-size: 12px; wrap: word-wrap; }
-        HorizontalLayout {
-            alignment: end;
-            spacing: 8px;
-            for b in [{ id: "cancel", label: @tr("Cancel") }, { id: "go", label: root.busy ? @tr("Opening…") : root.go-label != "" ? root.go-label : root.mode == 1 ? @tr("Change") : @tr("Open") }]: Rectangle {
-                width: max(64px, pl.preferred-width + 24px);
-                height: 34px;
-                border-radius: 8px;
-                background: pt.has-hover ? Look.fg.with-alpha(0.149) : b.id == "go" ? Look.fg.with-alpha(0.102) : transparent;
-                animate background { duration: Motion.hover; }
-                border-width: b.id == "go" ? 1px : 0px;
-                border-color: root.tint.accent.with-alpha(0.8);
-                accessible-role: button;
-                accessible-label: b.label;
-                accessible-action-default => { if (b.id == "go") { root.submit(); } else if (!root.busy) { root.answer("cancel", "", "", ""); } }
-                pl := Text { accessible-role: none; text: b.label; color: Look.lift(root.tint.accent, 0.4); font-size: 14px; font-weight: 600; horizontal-alignment: center; vertical-alignment: center; }
-                pt := TouchArea { clicked => { if (b.id == "go") { root.submit(); } else if (!root.busy) { root.answer("cancel", "", "", ""); } } }
-            }
+        if root.error != "": Text { text: root.error; color: Look.danger-ink; font-size: 12px; wrap: word-wrap; horizontal-alignment: center; }
+        Rectangle { height: 2px; }
+        CardButton {
+            primary: true;
+            accent: root.tint.accent;
+            icon: root.go-label != "" ? Icons.lock : "";
+            label: root.busy ? @tr("Opening…") : root.go-label != "" ? root.go-label : root.mode == 1 ? @tr("Change") : @tr("Open");
+            clicked => { root.submit(); }
+        }
+        CardButton {
+            accent: root.tint.accent;
+            label: @tr("Cancel");
+            clicked => { if (!root.busy) { root.answer("cancel", "", "", ""); } }
         }
     }
 }

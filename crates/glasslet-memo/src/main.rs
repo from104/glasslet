@@ -2911,13 +2911,20 @@ fn ask_password(app: &Shared, what: &str) {
         .iter()
         .filter(|k| a.store.vault.by_recovery(&k.id))
         .count();
+    // A board's new password joins the recovery key, which only an open v2
+    // key tells: one of the passwords in use first.
+    let join = what.starts_with("lock:") && a.store.has_v2_key() && !a.store.vault.has_recovery();
     let (mode, ask_current, heading, note, go) = match what.split_once(':') {
         None => (1, by_rec != 1, "", "", ""),
         Some(("lock", _)) => (
             1,
-            false,
+            join,
             "Board password",
-            "Only this password opens the board, and the recovery key. Memos you add to it lock with it.",
+            if join {
+                "Type one of your passwords first, then the board's own. Only it opens the board, and the recovery key."
+            } else {
+                "Only this password opens the board, and the recovery key. Memos you add to it lock with it."
+            },
             "Lock",
         ),
         Some(("bio", _)) => (
@@ -3020,7 +3027,11 @@ fn pw_go(app: &Shared, current: &str, new: &str) {
     let key: Result<Option<[u8; 16]>, LockError> = {
         let mut a = app.borrow_mut();
         let r = if board_new.is_some() {
-            Ok(None)
+            if list.get_pw_ask_current() {
+                a.store.open_by_password(current).map(|_| None)
+            } else {
+                Ok(None)
+            }
         } else if what == "change" && !list.get_pw_ask_current() {
             a.store
                 .vault
@@ -3278,6 +3289,8 @@ fn board_open(app: &Shared, bid: i32, what: &str, secret: &str, back: i32) {
     reveal_locked(app);
     lock_strays(app);
     refresh_boards(app);
+    // The cover's field is gone: the board takes the keys (F12, F1…).
+    ui.invoke_focus_keys();
 }
 
 /// The phone's share sheet with a memo: its title and md text, or (`file`)

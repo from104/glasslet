@@ -112,7 +112,35 @@ component RoundButton inherits Rectangle {
 }
 
 // A wide button of the card: `primary` filled with the accent.
-component CardButton inherits Rectangle {
+// The card's icon: in a disc of the accent with a ring of light; it
+// breathes while `busy` (Argon2 runs).
+export component LockMedal inherits Rectangle {
+    in property <string> icon;
+    in property <color> accent;
+    in property <bool> busy;
+    width: 60px;
+    height: 60px;
+    property <float> pulse: root.busy && Motion.fades
+        ? (1 + Math.sin(animation-tick() / 900ms * 360deg)) / 2 : 0;
+    Rectangle {
+        border-radius: self.width / 2;
+        background: @radial-gradient(circle, root.accent.with-alpha(0.30 + 0.25 * root.pulse) 0%, root.accent.with-alpha(0.10) 55%, root.accent.with-alpha(0) 72%);
+    }
+    Rectangle {
+        x: 10px; y: 10px; width: 40px; height: 40px;
+        border-radius: 20px;
+        background: @linear-gradient(160deg, root.accent.with-alpha(0.34) 0%, root.accent.with-alpha(0.16) 100%);
+        border-width: 1px;
+        border-color: root.accent.with-alpha(0.55);
+        Icon {
+            x: 10px; y: 10px; width: 20px; height: 20px;
+            d: root.icon;
+            fill: Look.lift(root.accent, 0.5);
+        }
+    }
+}
+
+export component CardButton inherits Rectangle {
     in property <string> label;
     in property <color> accent;
     in property <bool> primary;
@@ -265,27 +293,10 @@ export component LockPanel inherits Rectangle {
                 // memo's colour; it breathes while opening.
                 HorizontalLayout {
                     alignment: center;
-                    Rectangle {
-                        width: 60px;
-                        height: 60px;
-                        property <float> pulse: root.stage == 4 && Motion.fades
-                            ? (1 + Math.sin(animation-tick() / 900ms * 360deg)) / 2 : 0;
-                        Rectangle {
-                            border-radius: self.width / 2;
-                            background: @radial-gradient(circle, root.accent.with-alpha(0.30 + 0.25 * parent.pulse) 0%, root.accent.with-alpha(0.10) 55%, root.accent.with-alpha(0) 72%);
-                        }
-                        Rectangle {
-                            x: 10px; y: 10px; width: 40px; height: 40px;
-                            border-radius: 20px;
-                            background: @linear-gradient(160deg, root.accent.with-alpha(0.34) 0%, root.accent.with-alpha(0.16) 100%);
-                            border-width: 1px;
-                            border-color: root.accent.with-alpha(0.55);
-                            Icon {
-                                x: 10px; y: 10px; width: 20px; height: 20px;
-                                d: root.stage == 3 || root.stage == 5 ? MemoIcons.key : Icons.lock;
-                                fill: Look.lift(root.accent, 0.5);
-                            }
-                        }
+                    LockMedal {
+                        icon: root.stage == 3 || root.stage == 5 ? MemoIcons.key : Icons.lock;
+                        accent: root.accent;
+                        busy: root.stage == 4;
                     }
                 }
                 Text {

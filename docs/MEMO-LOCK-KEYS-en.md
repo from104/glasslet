@@ -131,4 +131,5 @@ Either way:
   - `recPub` is not remembered on the device. A new key takes it from a v2 key opened by password in this run (or from the recovery key). So when v2 keys exist and none is open, the app asks for one password in use before "New password", and the CLI takes another key's password from `--password-file`. The "file with a different `recPub`" warning is not there yet.
   - Moving from v1: the new key is made and the memo locked first, then the recovery key shows. Hiding waits while the recovery key is on screen (the order of §9.1 today).
   - CLI `--new-key` takes the new password only from the first line of `--password-stdin`. `--password-file` lines are other keys' passwords.
+  - The list still shows a shut password board's memo rows ("Locked memo" in place of the title, times). Hiding them (§3) is left.
   - Left: the memo menu's "Hide this key only" and the board's "Hide board", asking before moving another key's memo into a board (app), the board's "other key" mark, Android `lock.bio` per key (not checked on a device).

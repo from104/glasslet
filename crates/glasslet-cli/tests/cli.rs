@@ -1832,3 +1832,24 @@ fn memo_import_jsonl() {
             .starts_with("20190505-000000-")
     );
 }
+
+/// `sync pause` writes an end the apps read; it is never longer than a
+/// day and `sync resume` ends it.
+#[test]
+fn sync_pause_and_resume() {
+    let dir = TempDir::new("sync-pause");
+    let d = dir.path();
+    assert_eq!(
+        run(d, &["sync", "pause", "--for", "25h"]).status.code(),
+        Some(2)
+    );
+    let o = run(d, &["--json", "sync", "pause", "--for", "30m"]);
+    assert!(o.status.success(), "{o:?}");
+    let end = json(&o)["paused_until_ms"].as_i64().unwrap();
+    let o = run(d, &["--json", "memo", "sync", "status"]);
+    assert_eq!(json(&o)["paused_until_ms"].as_i64(), Some(end));
+    let o = run(d, &["--json", "memo", "sync", "resume"]);
+    assert_eq!(json(&o)["was_paused"], true);
+    let o = run(d, &["--json", "sync", "status"]);
+    assert!(json(&o)["paused_until_ms"].is_null());
+}

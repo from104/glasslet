@@ -4,6 +4,7 @@
 
 use glasslet_drive::account;
 use glasslet_drive::{Config, Part, Paths};
+use glasslet_shell::sync_pause;
 use serde_json::{Value, json};
 
 use crate::cli::{CliError, CliResult, GlobalOpts, print_out};
@@ -14,8 +15,51 @@ glasslet-cli sync status                    sign-in, parts, last syncs
 glasslet-cli sync google [--client FILE]    sign in in the browser (client file once)
 glasslet-cli sync off                       sign out on this PC (nothing deleted anywhere)
 glasslet-cli sync memos|settings|todo on|off
+glasslet-cli sync pause [--for 1h]          every app's automatic sync on this PC waits
+                                            (1m to 24h; it ends by itself; sync now still runs)
+glasslet-cli sync resume                    the pause ends now
 
 Exit codes: 0 done, 1 error, 2 usage, 3 stopped by a safety check (--allow-deletes)";
+
+/// `sync pause [--for 1h]`: every app's automatic sync on this PC waits
+/// (at most a day); a sync asked for by hand still runs.
+pub fn pause(p: &Paths, args: &[String], opts: &GlobalOpts) -> CliResult<()> {
+    let mut rest = args.to_vec();
+    let len = take_opt(&mut rest, "--for")?.unwrap_or_else(|| "1h".into());
+    no_more(&rest)?;
+    let ms = glasslet_clock_core::parse::duration(&len)
+        .filter(|ms| *ms > 0 && *ms <= sync_pause::MAX_MS)
+        .ok_or_else(|| CliError::usage(format!("sync pause --for: 1m to 24h, not {len}")))?;
+    let end = glasslet_shell::time::now_ms() + ms;
+    sync_pause::set(&p.state_root, end)
+        .map_err(|e| CliError::err(format!("{}: {e}", p.state_root.display())))?;
+    print_out(
+        opts,
+        &json!({"v": 1, "paused_until_ms": end, "paused_until": glasslet_shell::time::datetime(end)}),
+        &format!(
+            "automatic sync paused until {} (glasslet-cli sync resume ends it)",
+            glasslet_shell::time::datetime(end)
+        ),
+    );
+    Ok(())
+}
+
+/// `sync resume`: the pause ends now.
+pub fn resume(p: &Paths, args: &[String], opts: &GlobalOpts) -> CliResult<()> {
+    no_more(args)?;
+    let was = sync_pause::clear(&p.state_root)
+        .map_err(|e| CliError::err(format!("{}: {e}", p.state_root.display())))?;
+    print_out(
+        opts,
+        &json!({"v": 1, "was_paused": was}),
+        if was {
+            "automatic sync on again"
+        } else {
+            "automatic sync was not paused"
+        },
+    );
+    Ok(())
+}
 
 fn paths(opts: &GlobalOpts) -> CliResult<Paths> {
     match &opts.config_dir {
@@ -41,10 +85,15 @@ pub fn run(args: &[String], opts: &GlobalOpts) -> CliResult<()> {
             println!("{HELP}");
             return Ok(());
         }
-        Some("status" | "google" | "off" | "now" | "memos" | "settings" | "todo") => rest.remove(0),
+        Some(
+            "status" | "google" | "off" | "now" | "memos" | "settings" | "todo" | "pause"
+            | "resume",
+        ) => rest.remove(0),
         _ => "now".to_string(),
     };
     match sub.as_str() {
+        "pause" => pause(&p, &rest, opts)?,
+        "resume" => resume(&p, &rest, opts)?,
         "now" => {
             let allow = take_flag(&mut rest, "--allow-deletes");
             no_more(&rest)?;
@@ -108,6 +157,13 @@ pub fn run(args: &[String], opts: &GlobalOpts) -> CliResult<()> {
                 if c.gtasks { " (Google Tasks)" } else { "" }
             );
             let mut plain = plain;
+            let paused = sync_pause::until(&p.state_root, glasslet_shell::time::now_ms());
+            if let Some(end) = paused {
+                plain.push_str(&format!(
+                    "\nautomatic sync paused until {}",
+                    glasslet_shell::time::datetime(end)
+                ));
+            }
             let mut parts_js = serde_json::Map::new();
             for part in parts() {
                 let st = part.status(&p);
@@ -130,7 +186,7 @@ pub fn run(args: &[String], opts: &GlobalOpts) -> CliResult<()> {
             }
             print_out(
                 opts,
-                &json!({"v": 1, "google": c.google, "email": c.email, "signed_in": s.signed_in, "client_file": s.has_client, "memos": c.memos, "settings": c.settings, "todo": c.todo, "gtasks": c.gtasks, "scopes": c.scopes, "parts": Value::Object(parts_js)}),
+                &json!({"v": 1, "google": c.google, "email": c.email, "signed_in": s.signed_in, "client_file": s.has_client, "memos": c.memos, "settings": c.settings, "todo": c.todo, "gtasks": c.gtasks, "scopes": c.scopes, "paused_until_ms": paused, "parts": Value::Object(parts_js)}),
                 &plain,
             );
         }

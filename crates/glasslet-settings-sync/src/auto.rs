@@ -87,7 +87,9 @@ impl Plan {
             return false;
         }
         self.auth_for = None;
-        let due = now >= self.next || self.dirty_at.is_some_and(|d| now - d >= AFTER_SAVE);
+        let due = (now >= self.next || self.dirty_at.is_some_and(|d| now - d >= AFTER_SAVE))
+            // `glasslet-cli sync pause`: read only when a sync is due.
+            && !glasslet_shell::sync_pause::paused_now();
         if due {
             self.running = true;
             self.dirty_at = None;

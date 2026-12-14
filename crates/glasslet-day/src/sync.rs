@@ -176,6 +176,8 @@ pub fn tick(app: &Shared) {
         s.accounts > 0
             && s.rx.is_none()
             && (now >= s.next || s.dirty_at.is_some_and(|d| now - d >= AFTER_WRITE))
+            // `glasslet-cli sync pause`: read only when a sync is due.
+            && !glasslet_shell::sync_pause::paused_now()
     };
     if due {
         start(app, false);

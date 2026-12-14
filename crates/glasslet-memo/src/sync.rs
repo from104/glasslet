@@ -238,6 +238,8 @@ pub fn tick(app: &Shared) {
             && !s.auth
             && s.rx.is_none()
             && (now >= s.next || s.dirty_at.is_some_and(|d| now - d >= AFTER_WRITE))
+            // `glasslet-cli sync pause`: read only when a sync is due.
+            && !glasslet_shell::sync_pause::paused_now()
     };
     // The settings run holds the same Suite lock: one at a time.
     if due && !app.borrow().settings_sync.running() {

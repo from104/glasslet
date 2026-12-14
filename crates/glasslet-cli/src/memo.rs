@@ -14,6 +14,7 @@ const HELP: &str = "glasslet-cli memo sync [now] [--allow-deletes]   sync with G
 glasslet-cli memo sync status                      mode, account, last sync, errors
 glasslet-cli memo sync google [--client FILE]      sign in in the browser (client file once)
 glasslet-cli memo sync off                         stop Drive sync, forget the sign-in here
+glasslet-cli memo sync pause [--for 1h] | resume   = glasslet-cli sync pause | resume (every app)
 glasslet-cli memo sync folder PATH|default         move the data folder (copy, check, switch;
                                                    default: back to the usual one, old leftovers aside)
 glasslet-cli memo board list                       every board, with how many memos it holds
@@ -247,10 +248,13 @@ fn sync(args: &[String], opts: &GlobalOpts) -> CliResult<()> {
     let p = paths(opts)?;
     let mut rest = args.to_vec();
     let sub = match rest.first().map(String::as_str) {
-        Some("status" | "google" | "off" | "folder" | "now") => rest.remove(0),
+        Some("status" | "google" | "off" | "folder" | "now" | "pause" | "resume") => rest.remove(0),
         _ => "now".to_string(),
     };
     match sub.as_str() {
+        // The Suite's pause: every app's automatic sync (`sync pause`).
+        "pause" => crate::sync::pause(&p.suite(), &rest, opts)?,
+        "resume" => crate::sync::resume(&p.suite(), &rest, opts)?,
         "now" => {
             let allow = take_flag(&mut rest, "--allow-deletes");
             no_more(&rest)?;
@@ -316,9 +320,20 @@ fn sync(args: &[String], opts: &GlobalOpts) -> CliResult<()> {
                     format!("\nlast error: {}", s.last_error)
                 }
             );
+            let paused = glasslet_shell::sync_pause::until(
+                &p.suite().state_root,
+                glasslet_shell::time::now_ms(),
+            );
+            let mut plain = plain;
+            if let Some(end) = paused {
+                plain.push_str(&format!(
+                    "\nautomatic sync paused until {}",
+                    glasslet_shell::time::datetime(end)
+                ));
+            }
             print_out(
                 opts,
-                &json!({"v": 1, "root": root, "google": s.google, "email": s.email, "signed_in": s.signed_in, "client_file": s.has_client, "last_ok": s.last_ok, "last_error": s.last_error, "tracked": s.tracked}),
+                &json!({"v": 1, "root": root, "google": s.google, "email": s.email, "signed_in": s.signed_in, "client_file": s.has_client, "last_ok": s.last_ok, "last_error": s.last_error, "tracked": s.tracked, "paused_until_ms": paused}),
                 &plain,
             );
         }

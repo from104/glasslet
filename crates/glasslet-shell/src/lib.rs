@@ -26,6 +26,7 @@ pub mod secrets;
 pub mod shared;
 pub mod shown;
 pub mod snap;
+pub mod sync_pause;
 pub mod time;
 pub mod tint;
 pub mod tips;

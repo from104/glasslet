@@ -20,6 +20,7 @@ Glasslet의 주요 변경 사항 기록.
 - 가려진 잠긴 메모 창에 흐린 글줄 무늬. 실제 글과 무관하게 가릴 때마다 무작위로 그리고, 가운데 암호 칸 둘레는 비움. 빈 종이 대신 메모 모양 유지.
 
 ### 수정
+- `glasslet-cli clock timer|stopwatch` 조작 뒤 출력이 명령 전 상태(`pause` 뒤 "running")를 보일 수 있던 경쟁 조건 해결. Clock이 저절로 쓴 상태 파일을 응답으로 읽던 것이 원인. 이제 그 항목이 바뀐 상태를 기다림(최대 2초).
 - `glasslet-cli`에서 `--help`를 인자로 받아 실행되던 문제 해결. `day quick --help`는 "--help" 일정을 만들었고, `clock resume-all --help`·`calc memory clear --help`는 명령을 실행했고, `day import --help`·`google remove --help`는 `--help`를 파일·계정으로 읽음. 이제 `-h`·`--help`는 어디에 있든 도움말만 출력. 모든 하위 명령에 대해 파일이 바뀌지 않는지 확인하는 시험 추가.
 - `glasslet-cli memo board --help`가 sync 도움말을, `memo lock --help` 등 하위 명령이 memo 전체 도움말을, todo·day·clock·sync·google 하위 명령이 종료 코드 2를 내던 문제 해결.
 - `glasslet-cli memo new|import`에 `--password-stdin`을 주었는데 잠긴 보드가 아니면 평문으로 쓰던 것을 종료 코드 2로 거부. `--created`는 1970~9999년만, 열 자리 숫자(초)와 시간대 이름은 거부.

@@ -1083,19 +1083,36 @@ fn need_running(ctx: &Ctx, start_app: bool) -> CliResult<()> {
     })
 }
 
-/// Send a command and wait (up to 2 s) for Clock to write its state.
-fn send_and_wait(ctx: &Ctx, text: &str) -> CliResult<State> {
+/// Send a command and wait (up to 2 s) for Clock to write a state where
+/// `done` holds. A running timer makes Clock write its state on its own, so a
+/// changed file alone may still be the state from before the command.
+fn send_and_wait(ctx: &Ctx, text: &str, done: impl Fn(&State) -> bool) -> CliResult<State> {
     let f = ctx.paths.state_file();
-    let before = glasslet_shell::paths::mtime(&f);
+    let mut before = glasslet_shell::paths::mtime(&f);
     glasslet_shell::instance::send(&ctx.paths.state, text)
         .map_err(|e| CliError::err(e.to_string()))?;
     for _ in 0..40 {
         std::thread::sleep(std::time::Duration::from_millis(50));
-        if glasslet_shell::paths::mtime(&f) != before {
-            break;
+        let now = glasslet_shell::paths::mtime(&f);
+        if now != before {
+            before = now;
+            let s = State::load(&ctx.paths);
+            if done(&s) {
+                return Ok(s);
+            }
         }
     }
     Ok(State::load(&ctx.paths))
+}
+
+/// One timer's JSON, to see whether a command changed it.
+fn timer_of(s: &State, id: &str) -> Option<Value> {
+    s.timers.iter().find(|t| t.id == id).map(|t| t.to_json())
+}
+
+/// One stopwatch's JSON, to see whether a command changed it.
+fn stopwatch_of(s: &State, id: &str) -> Option<Value> {
+    s.stopwatches.iter().find(|w| w.id == id).map(|w| w.to_json())
 }
 
 /// A running Clock's steady clock is its wall clock at start; this is close.
@@ -1206,6 +1223,7 @@ fn timer(ctx: &Ctx, args: &[String]) -> CliResult<()> {
                     repeat,
                     link.as_ref().map(|(a, b)| (a.as_str(), b.as_str())),
                 ),
+                |s| s.timers.iter().any(|t| !before.contains(&t.id)),
             )?;
             let new = s.timers.iter().find(|t| !before.contains(&t.id));
             match new {
@@ -1240,7 +1258,8 @@ fn timer(ctx: &Ctx, args: &[String]) -> CliResult<()> {
                 Some(ms) => cmd::timer_add(&id, ms),
                 None => cmd::on(&format!("timer.{sub}"), &id),
             };
-            let s = send_and_wait(ctx, &text)?;
+            let old = timer_of(&s, &id);
+            let s = send_and_wait(ctx, &text, |s| timer_of(s, &id) != old)?;
             match s.timers.iter().find(|t| t.id == id) {
                 Some(t) => print_out(ctx.opts, &timer_json(t), &timer_line(t)),
                 None => print_out(
@@ -1319,7 +1338,9 @@ fn stopwatch(ctx: &Ctx, args: &[String]) -> CliResult<()> {
                 .into_iter()
                 .map(|w| w.id)
                 .collect();
-            let s = send_and_wait(ctx, &cmd::sw_start(&label))?;
+            let s = send_and_wait(ctx, &cmd::sw_start(&label), |s| {
+                s.stopwatches.iter().any(|w| !before.contains(&w.id))
+            })?;
             match s.stopwatches.iter().find(|w| !before.contains(&w.id)) {
                 Some(w) => print_out(ctx.opts, &w.to_json(), &line(w)),
                 None => print_out(ctx.opts, &json!({"sent": true}), "sent to Glasslet Clock"),
@@ -1336,7 +1357,10 @@ fn stopwatch(ctx: &Ctx, args: &[String]) -> CliResult<()> {
             need_running(ctx, false)?;
             let s = State::load(&ctx.paths);
             let id = find_id(s.stopwatches.iter().map(|w| &w.id), &q)?;
-            let s = send_and_wait(ctx, &cmd::on(&format!("sw.{sub}"), &id))?;
+            let old = stopwatch_of(&s, &id);
+            let s = send_and_wait(ctx, &cmd::on(&format!("sw.{sub}"), &id), |s| {
+                stopwatch_of(s, &id) != old
+            })?;
             match s.stopwatches.iter().find(|w| w.id == id) {
                 Some(w) => print_out(ctx.opts, &w.to_json(), &line(w)),
                 None => print_out(
@@ -1358,7 +1382,7 @@ fn quiet(ctx: &Ctx, dur: Option<&str>) -> CliResult<()> {
         .transpose()?
         .map(|ms| now_ms() + ms);
     if glasslet_shell::instance::running(&ctx.paths.state) {
-        send_and_wait(ctx, &cmd::quiet(until))?;
+        send_and_wait(ctx, &cmd::quiet(until), |s| s.quiet_until == until)?;
     } else {
         let mut s = State::load(&ctx.paths);
         s.quiet_until = until;

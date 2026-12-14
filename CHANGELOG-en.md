@@ -20,6 +20,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - A hidden locked memo shows blurred lines of text instead of a blank sheet: drawn at random each time it hides, nothing of the real text, with a clear band for the password.
 
 ### Fixed
+- `glasslet-cli clock timer|stopwatch` could print the state from before the command (`pause` then "running"). It took a state file Clock wrote on its own as the answer; it now waits (up to 2 s) for a state where that item changed.
 - `glasslet-cli` took `--help` as an argument and acted: `day quick --help` added an event named "--help", `clock resume-all --help` and `calc memory clear --help` ran, `day import --help` and `google remove --help` read it as a file or an account. `-h` or `--help` anywhere now prints help only. A test checks that no subcommand changes a file.
 - `glasslet-cli memo board --help` printed the sync help, memo subcommands printed the whole memo help, and todo, day, clock, sync and google subcommands exited with 2 on `--help`.
 - `glasslet-cli memo new|import` with `--password-stdin` and no locked board wrote plain text; now exit code 2. `--created` takes 1970 to 9999 only and refuses ten-digit numbers (seconds) and zone names.

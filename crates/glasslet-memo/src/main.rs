@@ -2240,6 +2240,8 @@ fn on_memo_lock_answer(
         "done" => {
             ui.set_recovery("".into());
             ui.set_lock_stage(0);
+            // A lock asked for while the key was shown shuts now.
+            lock_if_idle(&app);
             // The lock shut while the key was shown: hide the text now.
             if !app.borrow().store.vault.is_open() {
                 shut_lock(&app);
@@ -2323,14 +2325,18 @@ fn lock_open(app: &Shared, id: i32, what: &str, secret: &str, back: i32) {
     lock_strays(app);
     ui.set_lock_can_cancel(false);
     ui.set_lock_stage(0);
+    // The recovery key shows before the lock is done: a memo locked now
+    // hides only once the key is written down ("done").
+    let key = recovery.is_some();
+    if let Some(r) = recovery {
+        ui.set_recovery(r.as_str().into());
+        ui.set_lock_stage(3);
+    }
     let ask = app.borrow_mut().lock_ask.take();
     if let Some((wid, lock)) = ask {
         lock_do(app, wid, lock);
     }
-    if let Some(r) = recovery {
-        ui.set_recovery(r.as_str().into());
-        ui.set_lock_stage(3);
-    } else if app.borrow().store.vault.is_open() {
+    if !key && app.borrow().store.vault.is_open() {
         ready_to_type(&ui);
     }
 }
@@ -2898,7 +2904,8 @@ fn board_lock(app: &Shared, folder: &str, on: bool) {
         (Err(_), false) => t("Could not unlock the board."),
     };
     app.borrow_mut().toast(msg, if failed { 1 } else { 0 }, "");
-    if on && !failed {
+    // Also after a partial failure: the memos it did lock hide.
+    if on {
         hide_locked_now(app);
     }
     refresh_boards(app);

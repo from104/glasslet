@@ -32,7 +32,15 @@ fn lock_titles(ctx: &mut Ctx, t: &str, pw: Option<&str>) -> CliResult<()> {
         .filter(|m| m.locked)
         .map(|m| m.path.clone())
         .collect();
-    if !locked.is_empty() {
+    // Trashed locked memos keep their title line too.
+    let trashed: Vec<String> = ctx
+        .store
+        .trash_list()
+        .into_iter()
+        .filter(|t| glasslet_memo_core::lock::is_locked(&t.text))
+        .map(|t| t.text)
+        .collect();
+    if !locked.is_empty() || !trashed.is_empty() {
         let Some(pw) = pw else {
             return Err(locked_err(
                 "memo lock --titles: locked memos are written again; give the password with --password-stdin",
@@ -42,11 +50,18 @@ fn lock_titles(ctx: &mut Ctx, t: &str, pw: Option<&str>) -> CliResult<()> {
         for p in &locked {
             open_lock(&mut ctx.store, p, Some(pw))?;
         }
+        for t in &trashed {
+            if !ctx.store.vault.opens(t)
+                && let Ok(v) = glasslet_memo_core::lock::Vault::with_password(pw, t)
+            {
+                ctx.store.vault.absorb(v);
+            }
+        }
     }
     // The memos first, then the setting: a running Memo that takes the
     // setting in finds them written already (two writers would collide).
     ctx.store.vault.hide_titles = hide;
-    let (n, failed) = if locked.is_empty() {
+    let (n, failed) = if locked.is_empty() && trashed.is_empty() {
         (0, 0)
     } else {
         ctx.store.reseal_all()

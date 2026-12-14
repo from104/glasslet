@@ -463,6 +463,24 @@ mod tests {
     }
 
     #[test]
+    fn a_pause_holds_automatic_runs_but_not_sync_now() {
+        let mut p = Plan {
+            paused: true,
+            ..Plan::default()
+        };
+        assert!(!p.tick(1_000, 7, ME, false), "paused: no automatic run");
+        p.by_hand();
+        assert!(p.tick(2_000, 7, ME, false), "sync now runs through it");
+        p.done(3_000, &Outcome::Done { wrote: false }, 7);
+        assert!(run(&mut p, 4_000, 3_000 + 2 * EVERY, 7, ME).is_empty());
+        p.paused = false;
+        assert!(
+            p.tick(3_000 + 2 * EVERY, 7, ME, false),
+            "the pause over: due again"
+        );
+    }
+
+    #[test]
     fn runs_at_start_then_every_10_minutes() {
         let mut p = Plan::default();
         assert!(p.tick(1_000, 7, ME, false), "the first tick");

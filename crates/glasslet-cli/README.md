@@ -104,7 +104,7 @@ glasslet-cli memo rm 회의                           # 휴지통으로. --purge
 - `--json`은 스크립트용 출력, `--config-dir <DIR>`은 다른 스위트 설정 루트.
 - 입력은 표준입력(`-` 또는 파이프)으로도 받음.
 - 종료 코드: `0` 성공, `1` 오류, `2` 잘못된 사용법, `3` 앱이 실행 중이어야 하거나 안전 확인에서 멈춤, `4` 잠김(암호 없음·틀림).
-- `-h`·`--help`는 `--` 앞 어디에 있어도 그 명령의 도움말만 출력하고 아무것도 실행하지 않는다(`glasslet-cli memo lock --help`).
+- `-h`·`--help`는 어디에 있어도 그 명령의 도움말만 출력하고 아무것도 실행하지 않는다(`glasslet-cli memo lock --help`). 본문이 `--help`라면 표준입력(`-`)으로 넘긴다.
 - `ls`와 `list`, `rm`·`remove`·`delete`는 어느 명령에서나 같다. 예외: `todo list`는 목록 관리, `todo ls`는 할 일 목록.
 - `glasslet-cli sync pause [--for 1h]`는 이 PC에서 모든 앱의 자동 동기화를 멈춘다(1분~24시간, 지나면 스스로 끝남). `sync resume`으로 바로 끝낸다. 손으로 하는 `sync now`는 그대로 돈다. 대량 작업 앞뒤에 쓴다.
 - 삭제는 휴지통으로 이동하고 `restore`로 복원. `--purge`일 때만 영구 삭제.

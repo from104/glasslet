@@ -104,7 +104,7 @@ glasslet-cli memo rm Meeting                         # to the trash; --purge del
 - `--json` for machine-readable output, `--config-dir <DIR>` for another Suite config root.
 - Input can come from stdin (`-` or a pipe).
 - Exit codes: `0` ok, `1` error, `2` wrong usage, `3` the app must be running or a safety check stopped it, `4` locked (no or wrong password).
-- `-h` or `--help` anywhere before `--` prints that command's help and runs nothing (`glasslet-cli memo lock --help`).
+- `-h` or `--help` anywhere prints that command's help and runs nothing (`glasslet-cli memo lock --help`). A text that is `--help` goes in by standard input (`-`).
 - `ls` and `list`, and `rm`, `remove` and `delete`, are the same in every command. Except: `todo list` manages lists; `todo ls` lists tasks.
 - `glasslet-cli sync pause [--for 1h]` pauses every app's automatic sync on this PC (1 minute to 24 hours; it ends by itself). `sync resume` ends it now. A `sync now` by hand still runs. Use it around bulk work.
 - A delete moves to the trash and `restore` brings it back; only `--purge` deletes for good.

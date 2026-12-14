@@ -23,7 +23,8 @@ Android has no CLI. Below, `glasslet-cli` stands for whichever one worked.
 
 - **The installed help is the truth.** Run `glasslet-cli <app> --help` or
   `glasslet-cli <app> <command> --help` before using a command you have not used in this
-  session. After 0.4.1 `-h`/`--help` anywhere before `--` prints help and runs nothing; in 0.4.1
+  session. After 0.4.1 `-h`/`--help` anywhere prints help and runs nothing (a text
+  that is `--help` goes in by standard input, `-`); in 0.4.1
   and older some commands took `--help` as an argument and acted (`day quick --help` added an
   event), so read the app help instead there. `references/` holds a snapshot of the help of the
   source tree; an older install may lack some commands (memo writing commands came after

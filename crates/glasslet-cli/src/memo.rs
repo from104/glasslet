@@ -90,6 +90,15 @@ pub fn run(args: &[String], opts: &GlobalOpts) -> CliResult<()> {
         }
     };
     let args = &args[..];
+    // The setting is Memo's own (its settings.json), not the other folder's.
+    if data_dir.is_some()
+        && args.first().is_some_and(|c| c == "lock")
+        && args.iter().any(|a| a == "--titles")
+    {
+        return Err(CliError::usage(
+            "--data-dir does not apply to memo lock --titles (it is Memo's own setting)",
+        ));
+    }
     if let Some(cmd) = args.first()
         && !matches!(cmd.as_str(), "sync" | "board" | "hide")
         && let Some(r) = crate::memo_notes::run(cmd, &args[1..], opts, &root()?)

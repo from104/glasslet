@@ -20,8 +20,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - A hidden locked memo shows blurred lines of text instead of a blank sheet: drawn at random each time it hides, nothing of the real text, with a clear band for the password.
 
 ### Fixed
-- `glasslet-cli` took `--help` as an argument and acted: `day quick --help` added an event named "--help", `clock resume-all --help` and `calc memory clear --help` ran, `day import --help` and `google remove --help` read it as a file or an account. `-h` or `--help` anywhere before `--` now prints help only. A test checks that no subcommand changes a file.
+- `glasslet-cli` took `--help` as an argument and acted: `day quick --help` added an event named "--help", `clock resume-all --help` and `calc memory clear --help` ran, `day import --help` and `google remove --help` read it as a file or an account. `-h` or `--help` anywhere now prints help only. A test checks that no subcommand changes a file.
 - `glasslet-cli memo board --help` printed the sync help, memo subcommands printed the whole memo help, and todo, day, clock, sync and google subcommands exited with 2 on `--help`.
+- `glasslet-cli memo new|import` with `--password-stdin` and no locked board wrote plain text; now exit code 2. `--created` takes 1970 to 9999 only and refuses ten-digit numbers (seconds) and zone names.
+- `memo lock --titles` also seals locked memos in the trash again. With `--data-dir` it exits 2 (the setting is Memo's own).
+- During `sync pause` an app's "Sync now" runs the settings sync too. Todo's sync on window focus waits for the pause.
 - `glasslet-cli memo ls` showed a locked memo with a hidden title as "(empty)"; now "(locked)".
 - Memo: a memo window's least height is 144 px (title and about two lines) instead of 276 px. The lock panel scrolls in a short window.
 - Memo: a memo or board just locked stayed readable until the auto-lock time (5 minutes by default). Locking now hides it at once; a first lock hides it after the recovery key.

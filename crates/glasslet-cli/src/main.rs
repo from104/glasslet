@@ -52,7 +52,8 @@ Exit codes:
 
 Help:
   glasslet-cli <APP> --help, glasslet-cli <APP> <COMMAND> --help
-  -h or --help anywhere before `--` shows help and runs nothing.
+  -h or --help anywhere shows help and runs nothing. A text that is
+  \"-h\" or \"--help\" goes in by standard input (\"-\").
 
 Bulk work:
   glasslet-cli sync pause [--for 1h]   automatic sync waits (every app, this PC)

@@ -718,7 +718,7 @@ export component MemoBody inherits Rectangle {
             // The lock: asks for the password over a sealed memo, or sets the
             // first one and shows the recovery key once.
             if root.lock-stage > 0: lock-panel := Rectangle {
-                property <bool> shown; init => { self.shown = true; } opacity: self.shown ? 1 : 0; animate opacity { duration: Motion.pop; easing: Ease.out; }
+                property <bool> shown; init => { self.shown = true; self.seed = Math.mod(animation-tick() / 1ms, 997); } opacity: self.shown ? 1 : 0; animate opacity { duration: Motion.pop; easing: Ease.out; }
                 property <bool> by-recovery;
                 // What the fields hold (the fields come and go with the stage).
                 property <string> t1;
@@ -731,10 +731,46 @@ export component MemoBody inherits Rectangle {
                 border-radius: 8px;
                 // Presses stay here (not on the memo under it).
                 TouchArea { }
-                VerticalLayout {
+                // A sealed memo: blurred lines of text in its place (drawn,
+                // random each time it hides; nothing of the real text), the
+                // password in a clear band across the middle.
+                property <bool> sealed: root.locked && root.read-only && (root.lock-stage == 1 || root.lock-stage == 4);
+                property <float> seed;
+                property <length> band-top: (self.height - lock-col-h) / 2 - 12px;
+                property <length> band-bottom: (self.height + lock-col-h) / 2 + 12px;
+                property <length> lock-col-h;
+                if lock-panel.sealed: Rectangle {
+                    property <bool> shown; init => { self.shown = true; } opacity: self.shown ? 1 : 0; animate opacity { duration: Motion.move; easing: Ease.out; }
+                    for i in Math.max(0, Math.floor((lock-panel.height - 28px) / 24px)): Rectangle {
+                        // 0…1, the same for a line while the memo stays hidden.
+                        property <float> r: Math.mod(lock-panel.seed * 31 + i * i * 17 + i * 53, 101) / 100;
+                        // A paragraph's end: a short line, then a gap.
+                        property <bool> gap: i > 1 && Math.mod(lock-panel.seed + i * 7, 6) == 0;
+                        property <length> top: 16px + i * 24px;
+                        x: 16px;
+                        y: self.top;
+                        width: gap ? 0px : (parent.width - 32px) * (i == 0 ? 0.35 + 0.25 * r : 0.4 + 0.6 * r);
+                        height: i == 0 ? 16px : 12px;
+                        visible: !gap && (self.top + self.height < lock-panel.band-top || self.top > lock-panel.band-bottom);
+                        border-radius: self.height / 2;
+                        // Soft edges: a faint halo under a fuller core.
+                        Rectangle {
+                            x: -4px; y: -4px; width: parent.width + 8px; height: parent.height + 8px;
+                            border-radius: self.height / 2;
+                            background: Look.fg.with-alpha(0.05);
+                        }
+                        Rectangle {
+                            border-radius: self.height / 2;
+                            background: @linear-gradient(90deg, Look.fg.with-alpha(0.10) 0%, Look.fg.with-alpha(i == 0 ? 0.2 : 0.15) 30%, Look.fg.with-alpha(0.13) 75%, Look.fg.with-alpha(0.05) 100%);
+                        }
+                    }
+                }
+                lock-col := VerticalLayout {
                     padding: 14px;
                     spacing: 8px;
                     alignment: center;
+                    init => { lock-panel.lock-col-h = self.preferred-height; }
+                    changed preferred-height => { lock-panel.lock-col-h = self.preferred-height; }
                     Icon { height: 26px; width: 26px; x: (parent.width - 26px) / 2; d: Icons.lock; fill: Look.ink(root.tint.accent); }
                     Text {
                         text: root.lock-stage == 1 ? (root.lock-can-cancel ? @tr("Password for locked memos") : @tr("This memo is locked."))

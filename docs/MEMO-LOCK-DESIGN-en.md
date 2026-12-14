@@ -46,7 +46,7 @@ BASE64 (a line break every 76 characters)
 
 ## 4. Open state
 - Keys and the password stay in memory only (`zeroize`), never on disk or in settings.
-- Auto-lock: N minutes after the last use (setting `lockAfter`: 1, 5, 15, 60, default 5, 0 = until the app quits). Open locked memo windows clear their text and cover it with the password field. A window with unsaved text, or held by an outside change, delays this until the text is on disk.
+- Auto-lock: N minutes after the last use (setting `lockAfter`: 1, 5, 15, 60, default 5, 0 = until the app quits). Open locked memo windows clear their text and cover it with the password field, over blurred lines of text drawn at random each time (nothing of the real text, as many as the window holds). A window with unsaved text, or held by an outside change, delays this until the text is on disk.
 - Locking a memo or a board shuts the lock there and then (§9.6). The lock no longer stays open with the memo just locked still on screen.
 - In the list and on boards a locked memo shows a lock and its title. Search finds the title only.
 

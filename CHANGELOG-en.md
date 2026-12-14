@@ -10,6 +10,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Added
 - Memo *Hide locked memos*: in a memo window's … menu and right-press menu (a window showing a locked memo), key `F12` (memo window, list, board), `glasslet-cli memo hide`. Every open locked memo hides and the keys leave memory; unsaved text is written first.
+- A hidden locked memo shows blurred lines of text instead of a blank sheet: drawn at random each time it hides, nothing of the real text, with a clear band for the password.
 
 ### Fixed
 - Memo: a memo or board just locked stayed readable until the auto-lock time (5 minutes by default). Locking now hides it at once; a first lock hides it after the recovery key.

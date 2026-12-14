@@ -257,6 +257,14 @@ export component BoardWindow inherits Window {
                     height: 32px;
                     spacing: 8px;
                     padding-left: 2px;
+                    // Always on top, first at the left (as a memo's pin, 기현님).
+                    WindowButton {
+                        spoken: root.on-top ? @tr("Always on top, on") : @tr("Always on top, off");
+                        lit: root.on-top;
+                        accent: root.tint.accent;
+                        clicked => { root.close-popups(); root.header("on-top", 0, 0); }
+                        Icon { x: 5px; y: 5px; width: 14px; height: 14px; d: Icons.pin; fill: root.on-top ? Look.lift(root.tint.accent, 0.4) : Look.fg.with-alpha(0.851); }
+                    }
                     // This board's name (a board window is that one board; boards
                     // open from the memo list only). Double-click: rename.
                     Rectangle {
@@ -406,14 +414,6 @@ export component BoardWindow inherits Window {
                         accent: root.tint.accent;
                         clicked => { root.glass-open = false; root.header("new", 0, 0); }
                         Icon { x: 3px; y: 3px; width: 18px; height: 18px; d: MemoIcons.note-add; fill: Look.fg.with-alpha(0.902); }
-                    }
-                    // Always on top: lit in the tint while on (as a memo's).
-                    WindowButton {
-                        spoken: root.on-top ? @tr("Always on top, on") : @tr("Always on top, off");
-                        lit: root.on-top;
-                        accent: root.tint.accent;
-                        clicked => { root.close-popups(); root.header("on-top", 0, 0); }
-                        Icon { x: 5px; y: 5px; width: 14px; height: 14px; d: Icons.pin; fill: root.on-top ? Look.lift(root.tint.accent, 0.4) : Look.fg.with-alpha(0.851); }
                     }
                     WindowButton {
                         spoken: @tr("Color and opacity");

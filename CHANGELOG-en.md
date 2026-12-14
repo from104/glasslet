@@ -9,7 +9,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 ## [Unreleased]
 
 ### Added
-- Memo: minimize (`–`) and show/hide the memo list, right of the palette in a memo window's and a board window's band. Not on a board's frames or on a phone.
+- Memo: a show/hide button for the memo list, right of the palette in a memo window's band and right of minimize in a board window's. Not on a board's frames or on a phone. A board window's always-on-top button moves to the far left, where a memo's is.
 - Memo *Hide locked memos*: in a memo window's … menu and right-press menu (a window showing a locked memo), key `F12` (memo window, list, board), `glasslet-cli memo hide`. Every open locked memo hides and the keys leave memory; unsaved text is written first.
 - A hidden locked memo shows blurred lines of text instead of a blank sheet: drawn at random each time it hides, nothing of the real text, with a clear band for the password.
 

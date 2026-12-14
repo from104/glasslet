@@ -3,7 +3,7 @@
 // window has focus or the pointer is over it (+ new, … menu, × hide), the
 // memo below as md source or rendered.
 
-import { Look, KeyFocus, KeyNav, GlassPanel, MoveHandle, WindowButton, PopupMenu, KeyTooltip, Icons, Tint, Tints, MenuEntry, Motion, Ease, ScrollHint, ResizeEdges, UiTxt } from "@glasslet-ui/shell.slint";
+import { Look, KeyFocus, KeyNav, GlassPanel, MoveHandle, WindowButton, PopupMenu, KeyTooltip, Icons, Tint, Tints, MenuEntry, Motion, Ease, ScrollHint, ResizeEdges } from "@glasslet-ui/shell.slint";
 import { Icon } from "@glasslet-ui/pages.slint";
 import { MdView, MdLine, Swatch, MenuLine, MemoIcons, ColourBar } from "parts.slint";
 
@@ -453,9 +453,8 @@ export component MemoBody inherits Rectangle {
                         clicked => { let open = !root.glass-open; root.close-popups(); root.glass-open = open; }
                         Icon { x: 4px; y: 4px; width: 16px; height: 16px; d: Icons.palette; fill: Look.lift(root.tint.accent, 0.3); }
                     }
-                    // A window of its own: minimize, and the list shown or
-                    // hidden (a board's frame has the board's; a phone has ←).
-                    if !root.mobile && !root.in-board: WindowButton { text: "–"; spoken: UiTxt.minimize; accent: root.tint.accent; clicked => { root.close-popups(); root.menu-chose("minimize"); } }
+                    // The list shown or hidden (a board's frame has the board's;
+                    // a phone has ←). No minimize: a memo hides with × (기현님).
                     if !root.mobile && !root.in-board: WindowButton {
                         spoken: @tr("Memo list, show or hide");
                         accent: root.tint.accent;

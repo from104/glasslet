@@ -2103,12 +2103,6 @@ fn memo_menu(app: &Shared, id: i32, what: &str) {
         }
         "list" => show_list(app, false),
         "list-toggle" => toggle_list(app),
-        // A window of its own (a board's frame has none to minimize).
-        "minimize" => {
-            if let Some(m) = ui.memo_window() {
-                m.window().set_minimized(true);
-            }
-        }
         "board-new" => {
             let r = app
                 .borrow_mut()

@@ -423,6 +423,13 @@ export component BoardWindow inherits Window {
                         Icon { x: 4px; y: 4px; width: 16px; height: 16px; d: Icons.palette; fill: Look.lift(root.tint.accent, 0.3); }
                     }
                     if !root.mobile: WindowButton { text: "–"; spoken: UiTxt.minimize; accent: root.tint.accent; clicked => { root.glass-open = false; root.header("minimize", 0, 0); } }
+                    // The memo list, shown or hidden (as a memo's).
+                    if !root.mobile: WindowButton {
+                        spoken: @tr("Memo list, show or hide");
+                        accent: root.tint.accent;
+                        clicked => { root.close-popups(); root.header("list-toggle", 0, 0); }
+                        Icon { x: 4px; y: 4px; width: 16px; height: 16px; d: Icons.list; fill: Look.fg.with-alpha(0.851); }
+                    }
                     WindowButton {
                         spoken: UiTxt.close;
                         danger: true;

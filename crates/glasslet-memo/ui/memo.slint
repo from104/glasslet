@@ -3,7 +3,7 @@
 // window has focus or the pointer is over it (+ new, … menu, × hide), the
 // memo below as md source or rendered.
 
-import { Look, KeyFocus, KeyNav, GlassPanel, MoveHandle, WindowButton, PopupMenu, KeyTooltip, Icons, Tint, Tints, MenuEntry, Motion, Ease, ScrollHint, ResizeEdges } from "@glasslet-ui/shell.slint";
+import { Look, KeyFocus, KeyNav, GlassPanel, MoveHandle, WindowButton, PopupMenu, KeyTooltip, Icons, Tint, Tints, MenuEntry, Motion, Ease, ScrollHint, ResizeEdges, UiTxt } from "@glasslet-ui/shell.slint";
 import { Icon } from "@glasslet-ui/pages.slint";
 import { MdView, MdLine, Swatch, MenuLine, MemoIcons, ColourBar } from "parts.slint";
 
@@ -453,6 +453,15 @@ export component MemoBody inherits Rectangle {
                         clicked => { let open = !root.glass-open; root.close-popups(); root.glass-open = open; }
                         Icon { x: 4px; y: 4px; width: 16px; height: 16px; d: Icons.palette; fill: Look.lift(root.tint.accent, 0.3); }
                     }
+                    // A window of its own: minimize, and the list shown or
+                    // hidden (a board's frame has the board's; a phone has ←).
+                    if !root.mobile && !root.in-board: WindowButton { text: "–"; spoken: UiTxt.minimize; accent: root.tint.accent; clicked => { root.close-popups(); root.menu-chose("minimize"); } }
+                    if !root.mobile && !root.in-board: WindowButton {
+                        spoken: @tr("Memo list, show or hide");
+                        accent: root.tint.accent;
+                        clicked => { root.close-popups(); root.menu-chose("list-toggle"); }
+                        Icon { x: 4px; y: 4px; width: 16px; height: 16px; d: Icons.list; fill: Look.fg.with-alpha(0.851); }
+                    }
                     WindowButton {
                         spoken: @tr("Menu");
                         lit: root.menu-open;
@@ -482,7 +491,7 @@ export component MemoBody inherits Rectangle {
                 y: 48px;
                 width: parent.width - 18px;
                 height: parent.height - 48px - 10px;
-                visible: parent.height > 120px;
+                visible: parent.height > 100px;
 
                 // Source: what is typed is what is saved.
                 // (Only faded, never hidden: a hidden input cannot take focus.)
@@ -765,7 +774,12 @@ export component MemoBody inherits Rectangle {
                         }
                     }
                 }
+                // A short window scrolls the panel.
+                Flickable {
+                content-height: max(self.height, lock-panel.lock-col-h);
                 lock-col := VerticalLayout {
+                    width: parent.width;
+                    height: max(lock-panel.height, lock-panel.lock-col-h);
                     padding: 14px;
                     spacing: 8px;
                     alignment: center;
@@ -993,6 +1007,7 @@ export component MemoBody inherits Rectangle {
                             TouchArea { clicked => { lock-panel.by-recovery = !lock-panel.by-recovery; } }
                         }
                     }
+                }
                 }
                 function submit() {
                     if (root.lock-stage == 1) {
@@ -1432,9 +1447,10 @@ export component MemoWindow inherits Window {
     background: transparent;
     // On a board the app resizes it (ResizeEdges), so it stays inside.
     resize-border-width: root.in-board || root.app-resize ? 0px : 6px;
-    // Never smaller than the … menu, which opens inside the window.
+    // About two lines of text (기현님); the … menu and the lock scroll
+    // inside a window this short.
     min-width: 260px;
-    min-height: 276px;
+    min-height: 144px;
     preferred-width: 260px;
     preferred-height: 240px;
 

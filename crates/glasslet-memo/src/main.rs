@@ -2102,6 +2102,13 @@ fn memo_menu(app: &Shared, id: i32, what: &str) {
             }
         }
         "list" => show_list(app, false),
+        "list-toggle" => toggle_list(app),
+        // A window of its own (a board's frame has none to minimize).
+        "minimize" => {
+            if let Some(m) = ui.memo_window() {
+                m.window().set_minimized(true);
+            }
+        }
         "board-new" => {
             let r = app
                 .borrow_mut()
@@ -5197,6 +5204,21 @@ fn toast_action(app: &Shared, id: i32, action: &str) {
     }
 }
 
+/// The title bar's list button (a memo's, a board's): the list shows, or
+/// hides when it is already shown and not minimized.
+fn toggle_list(app: &Shared) {
+    let shown = {
+        let a = app.borrow();
+        let w = a.list.window();
+        w.is_visible() && !w.is_minimized() && !platform::MOBILE
+    };
+    if shown {
+        hide_list(app);
+    } else {
+        show_list(app, false);
+    }
+}
+
 fn hide_list(app: &Shared) {
     remember_geometry(app);
     {
@@ -5460,7 +5482,7 @@ fn place_frame(a: &mut App, idx: usize) {
 }
 
 /// A frame's least size: the … menu opens inside it (as MemoWindow's).
-const FRAME_MIN: (f32, f32) = (260.0, 276.0);
+const FRAME_MIN: (f32, f32) = (260.0, 144.0);
 
 /// A memo of an open board as a frame in that board's window.
 fn make_frame(app: &Shared, path: &str) -> Option<usize> {
@@ -6926,6 +6948,7 @@ fn wire_board(app: &Shared, ui: &BoardWindow, id: i32) {
                     apply_on_top(b.window(), on);
                 }
                 "new" => new_memo(&app, None, Some(&folder)),
+                "list-toggle" => toggle_list(&app),
                 "minimize" => {
                     b.window().set_minimized(true);
                 }

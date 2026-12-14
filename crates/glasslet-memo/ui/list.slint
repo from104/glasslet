@@ -474,6 +474,7 @@ export component ListWindow inherits Window {
             key-pressed(e) => {
                 if (e.text == Key.F1) { return root.key("help") ? accept : reject; }
                 if (e.text == Key.F5) { root.tips-act("tips"); return accept; }
+                if (e.text == Key.F12) { return root.key("hide-locked") ? accept : reject; }
                 if (e.text == Key.Escape) {
                     if (root.menu-open) { root.menu-open = false; return accept; }
                     if (root.popup-open) { root.popup-open = false; return accept; }

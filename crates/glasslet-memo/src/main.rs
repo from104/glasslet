@@ -856,6 +856,10 @@ fn open_context_menu(ui: &MemoUi, at: (f64, f64)) -> bool {
         items.push(e("menu:save-as", "Save as…"));
         items.push(e("menu:list", "Open memo list"));
     }
+    // A locked memo on screen: hide it (and every other) now.
+    if ui.get_locked() && ui.get_lock_stage() == 0 {
+        items.push(e("menu:hide-locked", "Hide locked memos"));
+    }
     items.push(MenuEntry {
         id: "menu:delete".into(),
         label: t("Delete memo").into(),
@@ -2113,6 +2117,7 @@ fn memo_menu(app: &Shared, id: i32, what: &str) {
         "delete" => delete_memo(app, id),
         "lock" => lock_start(app, id, true),
         "unlock" => lock_start(app, id, false),
+        "hide-locked" => hide_locked_asked(app),
         // The phone's share sheet: its title and md text (MEMO-SHARE-PLAN).
         "share" => {
             save_win(app, i);
@@ -2194,6 +2199,10 @@ fn lock_do(app: &Shared, id: i32, lock: bool) {
             0,
             "",
         );
+        // A memo just locked hides at once, not after the idle minutes.
+        if lock {
+            hide_locked_now(app);
+        }
     } else {
         app.borrow_mut().toast(
             t(if lock {
@@ -2321,7 +2330,7 @@ fn lock_open(app: &Shared, id: i32, what: &str, secret: &str, back: i32) {
     if let Some(r) = recovery {
         ui.set_recovery(r.as_str().into());
         ui.set_lock_stage(3);
-    } else {
+    } else if app.borrow().store.vault.is_open() {
         ready_to_type(&ui);
     }
 }
@@ -2439,8 +2448,19 @@ fn screen_lock_check(app: &Shared) {
         a.screen_locks = n;
         a.prefs.lock_on_screen_lock && a.store.vault.is_open()
     };
-    if !due {
-        return;
+    if due {
+        hide_locked_now(app);
+    }
+}
+
+/// Shut the lock now (a memo just locked, the … menu's "Hide locked memos",
+/// F12, `glasslet-cli memo hide`, the screen lock): locked memos' windows
+/// save their text, then hide it (MEMO-LOCK-DESIGN §9.6). Text held by an
+/// outside change, or a recovery key on screen, keeps the lock open until
+/// it is done; returns false then.
+fn hide_locked_now(app: &Shared) -> bool {
+    if !app.borrow().store.vault.is_open() {
+        return true;
     }
     let dirty: Vec<usize> = app
         .borrow()
@@ -2455,6 +2475,22 @@ fn screen_lock_check(app: &Shared) {
     }
     app.borrow_mut().lock_due = true;
     lock_if_idle(app);
+    !app.borrow().store.vault.is_open()
+}
+
+/// "Hide locked memos" asked for: a note when the lock cannot shut yet.
+fn hide_locked_asked(app: &Shared) {
+    if hide_locked_now(app) {
+        return;
+    }
+    let key = app.borrow().wins.iter().any(|w| w.ui.get_lock_stage() == 3);
+    if !key {
+        app.borrow_mut().toast(
+            t("Locked memos hide once their text is saved."),
+            1,
+            "",
+        );
+    }
 }
 
 /// The phone's own lock (fingerprint, PIN) opens the lock: its prompt now,
@@ -2865,6 +2901,9 @@ fn board_lock(app: &Shared, folder: &str, on: bool) {
         (Err(_), false) => t("Could not unlock the board."),
     };
     app.borrow_mut().toast(msg, if failed { 1 } else { 0 }, "");
+    if on && !failed {
+        hide_locked_now(app);
+    }
     refresh_boards(app);
 }
 
@@ -4054,6 +4093,7 @@ fn with_keys(mut items: Vec<MenuEntry>) -> Vec<MenuEntry> {
             "new" | "menu:new" => "Ctrl+N",
             "menu:delete" => "Ctrl+D",
             "menu:list" => "Ctrl+F",
+            "menu:hide-locked" => "F12",
             "open" => "Enter",
             "delete" => "Delete",
             "unselect" => "Esc",
@@ -4104,6 +4144,7 @@ fn help_text() -> String {
             ("Ctrl+T", "Strikethrough"),
             ("Ctrl+D", "Delete memo"),
             ("Ctrl+F", "Search memos"),
+            ("F12", "Hide locked memos"),
             ("Esc", "Close a pop-up"),
             ("F1", "Help"),
         ]
@@ -4122,6 +4163,7 @@ fn help_text() -> String {
             ("Ctrl+A", "Pick all"),
             ("Delete", "Delete memo"),
             ("Ctrl+Z", "Undo delete"),
+            ("F12", "Hide locked memos"),
             ("Esc", "Back"),
         ]
         .iter()
@@ -4135,6 +4177,7 @@ fn help_text() -> String {
             ("Ctrl+N", "New memo"),
             ("Ctrl+F", "Search"),
             ("F2", "Rename board"),
+            ("F12", "Hide locked memos"),
             ("Esc", "Close a pop-up"),
             ("F1", "Help"),
         ]
@@ -4730,6 +4773,7 @@ fn list_key(app: &Shared, key: &str) -> bool {
         from
     };
     match key {
+        "hide-locked" => hide_locked_asked(app),
         "down" => app.borrow().list.set_current(step(cur, 1)),
         "up" => app.borrow().list.set_current(step(cur, -1)),
         "first" => app.borrow().list.set_current(step(-1, 1)),
@@ -6866,6 +6910,7 @@ fn wire_board(app: &Shared, ui: &BoardWindow, id: i32) {
                 "hidden" if was_hidden => {}
                 "hidden" => hidden_menu(&app, id, &folder, x, y),
                 "help" => show_page(&app, "help"),
+                "hide-locked" => hide_locked_asked(&app),
                 "look" => look_next(&app),
                 "on-top" => {
                     let mut a = app.borrow_mut();
@@ -7934,6 +7979,8 @@ fn start() -> Result<(), slint::PlatformError> {
                         v.get("id").and_then(|c| c.as_str()),
                     ) {
                         (Some("open"), Some(id)) => open_from_outside(&app, id),
+                        // `glasslet-cli memo hide`.
+                        (Some("hide-locked"), _) => hide_locked_asked(&app),
                         // Clock's update: save and leave before the installer runs
                         // (not a quit left from before this Memo started).
                         (Some("quit"), _)

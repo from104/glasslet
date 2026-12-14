@@ -67,7 +67,7 @@ pub fn run(args: &[String], opts: &GlobalOpts) -> CliResult<()> {
     };
     let args = &args[..];
     if let Some(cmd) = args.first()
-        && !matches!(cmd.as_str(), "sync" | "board")
+        && !matches!(cmd.as_str(), "sync" | "board" | "hide")
         && let Some(r) = crate::memo_notes::run(cmd, &args[1..], opts, &root()?)
     {
         return r;
@@ -86,6 +86,7 @@ pub fn run(args: &[String], opts: &GlobalOpts) -> CliResult<()> {
         )),
         Some("sync") => sync(&args[1..], opts),
         Some("board") => board(&args[1..], opts, root()?),
+        Some("hide") => hide(&args[1..], opts),
         None | Some("-h") | Some("--help") | Some("help") => {
             println!("{}", crate::memo_notes::HELP);
             Ok(())
@@ -94,6 +95,28 @@ pub fn run(args: &[String], opts: &GlobalOpts) -> CliResult<()> {
             "unknown 'memo {other}' (glasslet-cli memo --help)"
         ))),
     }
+}
+
+/// `memo hide`: a running Memo hides every locked memo now (its lock
+/// shuts, as its "Hide locked memos" does). No Memo running: nothing shows.
+fn hide(args: &[String], opts: &GlobalOpts) -> CliResult<()> {
+    no_more(args)?;
+    let dir = paths(opts)?.config;
+    let running = glasslet_shell::instance::running(&dir);
+    if running {
+        glasslet_shell::instance::send(&dir, r#"{"cmd":"hide-locked"}"#)
+            .map_err(|e| CliError::err(format!("could not reach glasslet-memo: {e}")))?;
+    }
+    print_out(
+        opts,
+        &json!({"v": 1, "running": running}),
+        if running {
+            "locked memos hidden"
+        } else {
+            "Glasslet Memo is not running: no memo is shown"
+        },
+    );
+    Ok(())
 }
 
 /// `memo board …`: list boards, delete one (to the trash, as the app does:

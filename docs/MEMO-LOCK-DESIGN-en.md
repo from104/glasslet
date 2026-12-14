@@ -47,6 +47,7 @@ BASE64 (a line break every 76 characters)
 ## 4. Open state
 - Keys and the password stay in memory only (`zeroize`), never on disk or in settings.
 - Auto-lock: N minutes after the last use (setting `lockAfter`: 1, 5, 15, 60, default 5, 0 = until the app quits). Open locked memo windows clear their text and cover it with the password field. A window with unsaved text, or held by an outside change, delays this until the text is on disk.
+- Locking a memo or a board shuts the lock there and then (§9.6). The lock no longer stays open with the memo just locked still on screen.
 - In the list and on boards a locked memo shows a lock and its title. Search finds the title only.
 
 ## 5. Write order
@@ -71,6 +72,7 @@ BASE64 (a line break every 76 characters)
 - `show` and `edit` of a locked memo: without `--password-stdin`, or with a wrong one, exit code 4. For `edit ID -` the text starts after the first line.
 - Search (`ls --search`, `search`) finds only the title of a locked memo.
 - `ls --json` and `show --json` carry `"locked"`.
+- `memo hide`: a running Memo hides the locked memos now (§9.6). With Memo not running there is nothing to do (`--json`: `"running": false`).
 
 ## 8. Stages
 - Stage 1: format, core, UI shared by desktop and phone (lock and unlock a memo, password field, recovery key), auto-lock setting, CLI.
@@ -104,3 +106,9 @@ BASE64 (a line break every 76 characters)
 - The Keystore key needs user authentication (fingerprint or the screen lock PIN) on every use. The PIN is a key too, so enrolling a new fingerprint does not void it (checked on the emulator). Anyone who knows the phone's PIN can open locked memos while this is on. When the key dies (the screen lock removed, for example) or `lock.bio` is damaged, it is deleted and the password is asked.
 - When the lock panel appears, the system prompt opens at once. Cancel leaves the password field. The wraps of an opened key come from the header of a locked memo with that key id.
 - `lock.bio` is not synced and not backed up (`allowBackup=false`). A password change keeps it working, since the master key stays.
+
+### 9.6 Hide now
+- Locking a memo or a board shuts the lock at once. A first lock shuts it after the recovery key, at "I wrote it down".
+- "Hide locked memos" in a memo window's … menu and right-press menu (only in a window showing a locked memo). Key `F12` (memo window, list, board; one key, no modifier). `glasslet-cli memo hide` does the same.
+- It does what auto-lock does: open locked memo windows write their unsaved text first, the keys leave memory, and every locked memo window covers its text with the password field. There is one key, so a single memo cannot be hidden alone.
+- A window held by an outside change delays it until that text is on disk, with the note "Locked memos hide once their text is saved."

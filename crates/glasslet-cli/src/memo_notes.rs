@@ -30,6 +30,7 @@ Usage:
   memo lock --board B | unlock --board B
                                      a locked board: its memos and new ones are locked
   memo lock --change-password        a new password (stdin: the current, then the new)
+  memo hide                          a running Memo hides every locked memo now
   memo mv ID... BOARD                to another board (\"\" or / = the desktop)
   memo tint ID... T                  autumn, forest, azalea, amethyst, ocean, grey
   memo open [ID]                     show it in Glasslet Memo (no ID: the list)

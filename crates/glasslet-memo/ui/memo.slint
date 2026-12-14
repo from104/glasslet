@@ -87,15 +87,29 @@ export component MemoBody inherits Rectangle {
     in property <string> remind-text;
     in property <[MenuEntry]> reminds;
     property <bool> remind-pick;
-    // The … menu's keys: ↑ ↓ over its five lines, Enter, Esc.
+    // The … menu's keys: ↑ ↓ over its lines, Enter, Esc. Its lines by
+    // number: save as, list, lock, hide locked memos, remind, board, delete
+    // (a line not shown is passed over).
     property <int> menu-hi: -1;
+    property <bool> can-hide: root.locked && root.lock-stage == 0;
+    function menu-has(k: int) -> bool {
+        return !((k == 0 || k == 4) && root.mobile) && (k != 3 || root.can-hide);
+    }
+    // One step (d = 1 down, 6 up) to the next line shown.
+    function menu-step(d: int) {
+        root.menu-hi = root.menu-has(Math.mod(root.menu-hi + d, 7)) ? Math.mod(root.menu-hi + d, 7)
+            : root.menu-has(Math.mod(root.menu-hi + 2 * d, 7)) ? Math.mod(root.menu-hi + 2 * d, 7)
+            : Math.mod(root.menu-hi + 3 * d, 7);
+    }
     changed menu-open => { if (menu-open) { root.menu-hi = -1; if (!root.mobile) { menu-keys.focus(); } } else if (menu-keys.has-focus) { keys.focus(); } }
     function menu-act(k: int) {
         if (k == 0) { root.menu-open = false; root.saving-as = true; name-field.text = root.memo-title; name-field.focus(); name-field.select-all(); }
         if (k == 1) { root.menu-chose("list"); }
-        if (k == 2) { root.remind-pick = !root.remind-pick; }
-        if (k == 3) { root.board-pick = !root.board-pick; }
-        if (k == 4) { root.menu-chose("delete"); }
+        if (k == 2) { root.menu-chose(root.locked ? "unlock" : "lock"); }
+        if (k == 3) { root.menu-chose("hide-locked"); }
+        if (k == 4) { root.remind-pick = !root.remind-pick; }
+        if (k == 5) { root.board-pick = !root.board-pick; }
+        if (k == 6) { root.menu-chose("delete"); }
     }
     // A short note at the bottom: a failed save (red), or where a copy
     // went (notice-ok, green).
@@ -153,6 +167,7 @@ export component MemoBody inherits Rectangle {
         if (id == "menu:save-as") { root.menu-act(0); return; }
         if (id == "menu:list") { root.menu-chose("list"); return; }
         if (id == "menu:delete") { root.menu-chose("delete"); return; }
+        if (id == "menu:hide-locked") { root.menu-chose("hide-locked"); return; }
         if (id == "menu:new") { root.new-memo(); return; }
         // The keys hold the focus until the new row takes it, so the window
         // does not count as left (which ends a live edit).
@@ -340,6 +355,8 @@ export component MemoBody inherits Rectangle {
                 }
                 // QCalc Alt+D: light or dark, for the whole Suite (before a field takes it).
                 if (e.modifiers.alt && !e.modifiers.control && e.text.to-lowercase() == "d") { root.command("look", 0, 0); return accept; }
+                // F12: every locked memo hides now (whichever field has the keys).
+                if (e.text == Key.F12) { root.close-popups(); root.menu-chose("hide-locked"); return accept; }
                 return reject;
             }
             key-pressed(e) => {
@@ -1198,8 +1215,8 @@ export component MemoBody inherits Rectangle {
             menu-keys := FocusScope {
                 enabled: root.menu-open;
                 capture-key-pressed(e) => {
-                    if (e.text == Key.DownArrow) { root.menu-hi = Math.mod(root.menu-hi + 1, 5); return accept; }
-                    if (e.text == Key.UpArrow) { root.menu-hi = Math.mod(root.menu-hi + 4, 5); return accept; }
+                    if (e.text == Key.DownArrow) { root.menu-step(1); return accept; }
+                    if (e.text == Key.UpArrow) { root.menu-step(6); return accept; }
                     if (e.text == Key.Return && root.menu-hi >= 0) { root.menu-act(root.menu-hi); return accept; }
                     if (e.text == Key.Escape) { root.menu-open = false; keys.focus(); return accept; }
                     reject
@@ -1255,11 +1272,22 @@ export component MemoBody inherits Rectangle {
                     }
                     // The lock (docs/MEMO-LOCK-DESIGN.md).
                     MenuLine {
+                        lit: root.menu-hi == 2;
                         enabled: root.menu-open;
                         icon: Icons.lock;
                         label: root.locked ? @tr("Unlock for good") : @tr("Lock");
                         accent: root.tint.accent;
                         clicked => { root.menu-chose(root.locked ? "unlock" : "lock"); }
+                    }
+                    // The lock shuts now: this and every other locked memo hide.
+                    if root.can-hide: MenuLine {
+                        lit: root.menu-hi == 3;
+                        enabled: root.menu-open;
+                        icon: Icons.eye-off;
+                        label: @tr("Hide locked memos");
+                        key: root.mobile ? "" : "F12";
+                        accent: root.tint.accent;
+                        clicked => { root.menu-chose("hide-locked"); }
                     }
                     // A phone's share sheet (a desktop has none).
                     if root.mobile: MenuLine {
@@ -1278,7 +1306,7 @@ export component MemoBody inherits Rectangle {
                     }
                     // Reminders ring through Glasslet Clock, which a phone does not have yet.
                     if !root.mobile: MenuLine {
-                        lit: root.menu-hi == 2;
+                        lit: root.menu-hi == 4;
                         enabled: root.menu-open;
                         icon: Icons.history;
                         label: root.remind-text != "" ? @tr("Reminder") + " · " + root.remind-text : @tr("Remind me");
@@ -1299,7 +1327,7 @@ export component MemoBody inherits Rectangle {
                         }
                     }
                     MenuLine {
-                        lit: root.menu-hi == 3;
+                        lit: root.menu-hi == 5;
                         enabled: root.menu-open;
                         icon: Icons.book;
                         label: root.in-board ? @tr("Move to…") : @tr("Put on a board");
@@ -1327,7 +1355,7 @@ export component MemoBody inherits Rectangle {
                     }
                     Rectangle { height: 1px; background: Look.fg.with-alpha(0.149); }
                     MenuLine {
-                        lit: root.menu-hi == 4;
+                        lit: root.menu-hi == 6;
                         enabled: root.menu-open;
                         icon: Icons.delete;
                         label: @tr("Delete memo");

@@ -1,6 +1,6 @@
 # Memo lock design
 
-The concrete form of MEMO-DESIGN §7. Roadmap item 5, 2026-12-13.
+The concrete form of MEMO-DESIGN §7. Roadmap item 5, 2026-12-13. A password per memo and password boards: MEMO-LOCK-KEYS-en (proposal).
 
 ## 1. Principles
 - A locked memo's text is never left in plain form on disk, in Drive or on another device (the exceptions are listed in §6).

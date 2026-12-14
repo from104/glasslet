@@ -1831,6 +1831,31 @@ fn memo_import_jsonl() {
             .unwrap()
             .starts_with("20190505-000000-")
     );
+    // Ten digits are seconds, not taken; before 1970 neither.
+    for bad in ["1700000000", "1969-07-20"] {
+        let o = run(d, &["memo", "new", "c", "--created", bad]);
+        assert_eq!(o.status.code(), Some(2), "{bad}: {o:?}");
+    }
+    // A number in a line is Unix ms.
+    let o = run_stdin(
+        d,
+        &["--json", "memo", "import", "--jsonl"],
+        "{\"text\":\"n\",\"created\":1700000000000}\n",
+    );
+    assert!(
+        json(&o)["memos"][0]["id"]
+            .as_str()
+            .unwrap()
+            .starts_with("2023111"),
+        "{o:?}"
+    );
+    // A password with nothing locked would write plain text: refused.
+    let o = run_stdin(
+        d,
+        &["memo", "import", "--jsonl", "--password-stdin"],
+        "pw\n{\"text\":\"pin\"}\n",
+    );
+    assert_eq!(o.status.code(), Some(2), "{o:?}");
 }
 
 /// `sync pause` writes an end the apps read; it is never longer than a

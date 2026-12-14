@@ -227,7 +227,8 @@ pub fn on_focus(app: &Shared) {
             s.fails > 0 && now_ms() < s.next,
         )
     };
-    if go {
+    // `glasslet-cli sync pause` holds focus syncs too.
+    if go && !glasslet_shell::sync_pause::paused_now() {
         start(app, false, false, false);
     }
 }

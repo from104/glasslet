@@ -465,8 +465,10 @@ impl Store {
             text
         };
         self.write_file(&path, text)?;
+        // The id carries the date already; a file system that refuses the
+        // time keeps the memo with today's.
         if let Some(ms) = at_ms {
-            self.set_file_time(&path, ms)?;
+            let _ = self.set_file_time(&path, ms);
         }
         if let Some(c) = card {
             self.board_mut(folder).cards.insert(name, c);

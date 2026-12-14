@@ -43,13 +43,15 @@ fn lock_titles(ctx: &mut Ctx, t: &str, pw: Option<&str>) -> CliResult<()> {
             open_lock(&mut ctx.store, p, Some(pw))?;
         }
     }
-    crate::memo::set_hide_titles(ctx.opts, hide)?;
+    // The memos first, then the setting: a running Memo that takes the
+    // setting in finds them written already (two writers would collide).
     ctx.store.vault.hide_titles = hide;
     let (n, failed) = if locked.is_empty() {
         (0, 0)
     } else {
         ctx.store.reseal_all()
     };
+    crate::memo::set_hide_titles(ctx.opts, hide)?;
     let word = if hide { "hidden" } else { "shown" };
     let mut out = json!({"v": 1, "titles": word, "rewritten": n, "failed": failed});
     if !hide {
@@ -415,11 +417,32 @@ fn created_arg(s: &str) -> CliResult<i64> {
             "--created: not a date ({s}); use 2018-03-01, \"2018-03-01 09:30\" or 2018-03-01T09:30:00+09:00"
         ))
     };
-    if !s.is_empty() && s.len() >= 10 && s.bytes().all(|b| b.is_ascii_digit()) {
-        return s.parse::<i64>().map_err(|_| bad());
+    // 1970 to 9999: the id is a four-digit year.
+    let fits = |ms: i64| -> CliResult<i64> {
+        if (0..253_402_300_800_000).contains(&ms) {
+            Ok(ms)
+        } else {
+            Err(CliError::usage(format!(
+                "--created: {s} is not between 1970 and 9999"
+            )))
+        }
+    };
+    if !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit()) {
+        // Milliseconds only: ten digits would be seconds, read wrong.
+        if s.len() < 12 {
+            return Err(CliError::usage(format!(
+                "--created: {s} looks like seconds; give Unix milliseconds or a date"
+            )));
+        }
+        return fits(s.parse::<i64>().map_err(|_| bad())?);
+    }
+    if s.contains('[') {
+        return Err(CliError::usage(format!(
+            "--created: {s}: give an offset (+09:00), not a zone name"
+        )));
     }
     if let Ok(t) = s.parse::<jiff::Timestamp>() {
-        return Ok(t.as_millisecond());
+        return fits(t.as_millisecond());
     }
     let tz = jiff::tz::TimeZone::system();
     let civil = s
@@ -431,8 +454,8 @@ fn created_arg(s: &str) -> CliResult<i64> {
         .map_err(|_| bad())?;
     civil
         .to_zoned(tz)
-        .map(|z| z.timestamp().as_millisecond())
         .map_err(|_| bad())
+        .and_then(|z| fits(z.timestamp().as_millisecond()))
 }
 
 /// Locked memos among `paths` whose `# title` line is plain text.
@@ -492,6 +515,10 @@ fn new(ctx: &mut Ctx, args: &[String]) -> CliResult<()> {
     };
     if ctx.store.board_locked(&folder) && pw.is_some() {
         open_any(&mut ctx.store, pw.as_deref())?;
+    } else if pw.is_some() {
+        return Err(CliError::usage(
+            "memo new: --password-stdin, but the board is not locked; the memo would be plain text",
+        ));
     }
     let text = share::memo_text(title.as_deref(), &body)
         .map_err(|r| CliError::err(r.message().to_string()))?;
@@ -539,6 +566,11 @@ fn import(ctx: &mut Ctx, args: &[String]) -> CliResult<()> {
         .unwrap_or(glasslet_memo_core::DEFAULT_TINT);
     let jsonl = take_flag(&mut a, "--jsonl");
     let created = match take_opt(&mut a, "--created")?.as_deref() {
+        Some("file") if jsonl => {
+            return Err(CliError::usage(
+                "memo import --jsonl: --created file needs files",
+            ));
+        }
         None if jsonl => Created::Now,
         None | Some("file") => Created::File,
         Some("now") => Created::Now,
@@ -608,6 +640,11 @@ fn import(ctx: &mut Ctx, args: &[String]) -> CliResult<()> {
     let mut boards: Vec<String> = plan.iter().map(|p| p.folder.clone()).collect();
     boards.dedup();
     let locked = boards.iter().any(|b| ctx.store.board_locked(b));
+    if !locked && pw.is_some() && !plan.is_empty() {
+        return Err(CliError::usage(
+            "memo import: --password-stdin, but no board here is locked; the memos would be plain text (name a locked board)",
+        ));
+    }
     if locked {
         if pw.is_none() {
             return Err(locked_err(
@@ -685,6 +722,14 @@ fn planned_line(
             Some(_) => Err(format!("\"{k}\" is not a string")),
         }
     };
+    // "created" may be a number (Unix ms, as `modified_ms` prints it).
+    let created_ms = match o.get("created") {
+        Some(Value::Number(n)) => Some(
+            created_arg(&n.as_i64().ok_or("\"created\" is not whole ms")?.to_string())
+                .map_err(|e| e.message)?,
+        ),
+        _ => None,
+    };
     let title = field("title")?;
     let body = field("text")?.unwrap_or_default();
     if title.is_none() && body.is_empty() {
@@ -699,7 +744,13 @@ fn planned_line(
         Some(t) => tint_arg(t).map_err(|e| e.message)?,
         None => tint,
     };
-    let at = match (field("created")?, created) {
+    let created_text = if created_ms.is_some() {
+        None
+    } else {
+        field("created")?
+    };
+    let at = match (created_text, created) {
+        _ if created_ms.is_some() => created_ms,
         (Some(c), _) => Some(created_arg(c).map_err(|e| e.message)?),
         (None, Created::At(ms)) => Some(*ms),
         (None, _) => None,
@@ -1446,10 +1497,6 @@ pub fn run(cmd: &str, args: &[String], opts: &GlobalOpts, root: &Path) -> Option
         "unlock" => |c, a| lock(c, a, false),
         _ => return None,
     };
-    if args.iter().any(|a| crate::cli::is_help(a)) {
-        println!("{HELP}");
-        return Some(Ok(()));
-    }
     Some(Ctx::open(opts, root).and_then(|mut c| f(&mut c, args)))
 }
 

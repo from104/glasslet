@@ -56,13 +56,17 @@ pub fn set_hide_titles(opts: &GlobalOpts, hide: bool) -> CliResult<()> {
     let dir = paths(opts)?.config;
     std::fs::create_dir_all(&dir).map_err(|e| CliError::err(format!("{}: {e}", dir.display())))?;
     // The app and the settings sync write it under this lock too.
-    let _lock = glasslet_shell::paths::DirLock::try_acquire_for(&dir, Duration::from_secs(3))
+    let _lock = glasslet_shell::paths::DirLock::try_acquire_for(&dir, Duration::from_secs(5))
         .ok()
-        .flatten();
+        .flatten()
+        .ok_or_else(|| CliError::err(format!("{}: busy; try again", dir.display())))?;
     let f = dir.join("settings.json");
-    let mut p = std::fs::read_to_string(&f)
-        .map(|t| glasslet_memo_core::Prefs::parse(&t))
-        .unwrap_or_default();
+    // A file that cannot be read is not replaced by the defaults.
+    let mut p = match std::fs::read_to_string(&f) {
+        Ok(t) => glasslet_memo_core::Prefs::parse(&t),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Default::default(),
+        Err(e) => return Err(CliError::err(format!("{}: {e}", f.display()))),
+    };
     p.hide_locked_titles = hide;
     glasslet_memo_core::write_atomic(&f, &p.to_json())
         .map_err(|e| CliError::err(format!("{}: {e}", f.display())))

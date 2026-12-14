@@ -68,6 +68,7 @@ pub fn extract_global_opts(args: &[String]) -> CliResult<(GlobalOpts, Vec<String
         } else if a == "--config-dir" {
             let val = args
                 .get(i + 1)
+                .filter(|v| !v.starts_with('-'))
                 .ok_or_else(|| CliError::usage("--config-dir requires a path"))?;
             opts.config_dir = Some(PathBuf::from(val));
             i += 2;

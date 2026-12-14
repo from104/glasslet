@@ -62,6 +62,10 @@ pub struct Plan {
     started_for: String,
     /// Paused after a sign-in stopped working, for this account.
     auth_for: Option<String>,
+    /// `glasslet-cli sync pause` holds (set before each tick).
+    pub paused: bool,
+    /// A "Sync now" by hand: runs through a pause.
+    by_hand: bool,
 }
 
 impl Plan {
@@ -88,9 +92,9 @@ impl Plan {
         }
         self.auth_for = None;
         let due = (now >= self.next || self.dirty_at.is_some_and(|d| now - d >= AFTER_SAVE))
-            // `glasslet-cli sync pause`: read only when a sync is due.
-            && !glasslet_shell::sync_pause::paused_now();
+            && (self.by_hand || !self.paused);
         if due {
+            self.by_hand = false;
             self.running = true;
             self.dirty_at = None;
             self.started_for = who.to_string();
@@ -132,6 +136,12 @@ impl Plan {
         self.next = 0;
         self.fails = 0;
         self.auth_for = None;
+    }
+
+    /// A "Sync now" button: at the next tick, through a pause too.
+    pub fn by_hand(&mut self) {
+        self.soon();
+        self.by_hand = true;
     }
 
     pub fn running(&self) -> bool {
@@ -373,6 +383,7 @@ impl Auto {
         let Some(p) = self.paths.clone() else {
             return false;
         };
+        self.plan.paused = glasslet_shell::sync_pause::until(&p.state_root, now).is_some();
         if self.plan.tick(now, self.seen, self.who.as_deref(), hold) {
             let (tx, rx) = channel();
             std::thread::spawn(move || {
@@ -422,9 +433,9 @@ impl Auto {
         self.rx.is_some()
     }
 
-    /// A "Sync now": run at the next tick.
+    /// A "Sync now": run at the next tick (through `sync pause` too).
     pub fn soon(&mut self) {
-        self.plan.soon();
+        self.plan.by_hand();
     }
 
     /// Quitting: waits a little for a run in flight, so what it sent is

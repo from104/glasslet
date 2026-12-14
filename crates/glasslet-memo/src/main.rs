@@ -4587,6 +4587,11 @@ fn setting(app: &Shared, id: &str) {
             }
             ("lock-screen", _) => a.prefs.lock_on_screen_lock = !a.prefs.lock_on_screen_lock,
             ("lock-titles", _) => {
+                // A change on disk first (another PC, the CLI): the save
+                // after this must not take this choice back.
+                if a.absorb_prefs() {
+                    a.prefs_ui = true;
+                }
                 let hide = !a.prefs.hide_locked_titles;
                 a.set_hide_titles(hide);
             }

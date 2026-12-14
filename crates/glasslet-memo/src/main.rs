@@ -2485,11 +2485,8 @@ fn hide_locked_asked(app: &Shared) {
     }
     let key = app.borrow().wins.iter().any(|w| w.ui.get_lock_stage() == 3);
     if !key {
-        app.borrow_mut().toast(
-            t("Locked memos hide once their text is saved."),
-            1,
-            "",
-        );
+        app.borrow_mut()
+            .toast(t("Locked memos hide once their text is saved."), 1, "");
     }
 }
 

@@ -1793,6 +1793,175 @@ fn memo_locked_title_warns_and_can_be_sealed() {
     assert!(json(&o).get("warnings").is_none());
 }
 
+/// Keys apart (MEMO-LOCK-KEYS): a password board takes many memos with
+/// one password, each key opens only its own memos, one recovery key.
+#[test]
+fn memo_password_board_and_keys() {
+    let dir = TempDir::new("memo-keys");
+    let d = dir.path();
+    let pwf = d.join("pw.txt");
+    std::fs::write(&pwf, "금고암호\n").unwrap();
+    let pwf = pwf.to_str().unwrap();
+    // A first key elsewhere, with its own password.
+    let o = run(d, &["--json", "memo", "new", "a", "--title", "일반"]);
+    let a = json(&o)["memo"]["id"].as_str().unwrap().to_string();
+    let o = run_stdin(
+        d,
+        &[
+            "--json",
+            "memo",
+            "lock",
+            &a,
+            "--new-key",
+            "--name",
+            "일반",
+            "--password-stdin",
+        ],
+        "one\n",
+    );
+    assert!(o.status.success(), "{o:?}");
+    let rec = json(&o)["recovery"].as_str().unwrap().to_string();
+    // The password board: a new key, its password on stdin.
+    assert!(run(d, &["memo", "board", "new", "금고"]).status.success());
+    let o = run_stdin(
+        d,
+        &[
+            "--json",
+            "memo",
+            "lock",
+            "--board",
+            "금고",
+            "--new-key",
+            "--password-stdin",
+        ],
+        "금고암호\n",
+    );
+    // No key open to seal to: the recovery key is asked for (not made twice).
+    assert_eq!(o.status.code(), Some(4), "{o:?}");
+    // A file line is never a new key's password.
+    std::fs::write(d.join("pw.txt"), "one\n").unwrap();
+    let o = run(
+        d,
+        &[
+            "memo",
+            "lock",
+            "--board",
+            "금고",
+            "--new-key",
+            "--password-file",
+            pwf,
+        ],
+    );
+    assert_eq!(o.status.code(), Some(2), "{o:?}");
+    // The other key's password from the file opens the recovery key's lock.
+    let o = run_stdin(
+        d,
+        &[
+            "--json",
+            "memo",
+            "lock",
+            "--board",
+            "금고",
+            "--new-key",
+            "--password-stdin",
+            "--password-file",
+            pwf,
+        ],
+        "금고암호\n",
+    );
+    assert!(o.status.success(), "{o:?}");
+    assert!(json(&o)["recovery"].is_null());
+    std::fs::write(d.join("pw.txt"), "금고암호\n").unwrap();
+    // 23 secrets in one import, one password.
+    let lines: String = (0..23)
+        .map(|i| format!("{{\"text\":\"번호 {i}\",\"title\":\"비밀 {i}\"}}\n"))
+        .collect();
+    let o = run_stdin(
+        d,
+        &[
+            "--json",
+            "memo",
+            "import",
+            "--jsonl",
+            "--board",
+            "금고",
+            "--password-file",
+            pwf,
+        ],
+        &lines,
+    );
+    assert!(o.status.success(), "{o:?}");
+    let data = d.join("memo-data").join("금고");
+    let files: Vec<String> = std::fs::read_dir(&data)
+        .unwrap()
+        .filter_map(|e| e.ok())
+        .filter(|e| e.path().extension().is_some_and(|x| x == "md"))
+        .map(|e| std::fs::read_to_string(e.path()).unwrap())
+        .collect();
+    assert_eq!(files.len(), 23);
+    for f in &files {
+        assert!(f.starts_with("<!-- glasslet-lock v2"));
+        assert!(!f.contains("번호") && !f.contains("비밀"), "{f}");
+    }
+    let o = run(d, &["--json", "memo", "key", "ls"]);
+    let keys = json(&o)["keys"].as_array().unwrap().clone();
+    assert_eq!(keys.len(), 2, "{keys:?}");
+    assert!(
+        keys.iter()
+            .any(|k| k["memos"] == 23 && k["boards"][0] == "금고")
+    );
+    // Each password opens its own memos only.
+    let one = keys.iter().find(|k| k["name"] == "일반").unwrap()["key"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    assert_eq!(
+        run_stdin(d, &["memo", "show", &a, "--password-stdin"], "금고암호\n")
+            .status
+            .code(),
+        Some(4)
+    );
+    assert!(
+        run_stdin(d, &["memo", "show", &a, "--password-stdin"], "one\n")
+            .status
+            .success()
+    );
+    // A new password for the first key: a new key id, the same name.
+    let o = run_stdin(
+        d,
+        &["--json", "memo", "key", "passwd", &one, "--password-stdin"],
+        "one\nuno\n",
+    );
+    assert!(o.status.success(), "{o:?}");
+    assert!(
+        run_stdin(d, &["memo", "show", &a, "--password-stdin"], "uno\n")
+            .status
+            .success()
+    );
+    assert_eq!(
+        run_stdin(d, &["memo", "show", &a, "--password-stdin"], "one\n")
+            .status
+            .code(),
+        Some(4)
+    );
+    // Unlocking the board makes its memos plain; the recovery key is one.
+    let o = run(
+        d,
+        &[
+            "--json",
+            "memo",
+            "unlock",
+            "--board",
+            "금고",
+            "--password-file",
+            pwf,
+        ],
+    );
+    assert!(o.status.success(), "{o:?}");
+    assert_eq!(json(&o)["memos"], 23);
+    assert!(rec.len() > 30);
+}
+
 /// `memo import --jsonl`: one password for every line, the lines' own
 /// dates, and a bad line makes nothing.
 #[test]

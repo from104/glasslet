@@ -1,0 +1,548 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// The lock's face (docs/MEMO-LOCK-KEYS.md): over a locked memo, a password
+// board, or a memo being locked. A glass card in the middle of the paper;
+// a sealed memo shows blurred lines of text around it (drawn, random each
+// time it hides; nothing of the real text).
+
+import { Look, Icons, Motion, Ease } from "@glasslet-ui/shell.slint";
+import { Icon } from "@glasslet-ui/pages.slint";
+import { MemoIcons } from "parts.slint";
+
+// A key to lock with (stage 5).
+export struct LockKey {
+    // The key id in hex; "new" a new password, "other" another key here.
+    id: string,
+    label: string,
+    sub: string,
+}
+
+// A text field of the card: rounded, a soft well, the accent on focus.
+component LockField inherits Rectangle {
+    in property <string> placeholder;
+    in property <bool> secret;
+    in property <bool> danger;
+    in property <bool> busy;
+    in property <color> accent;
+    // Room on the right for buttons inside the field.
+    in property <length> end-room;
+    in-out property <string> text;
+    in-out property <bool> reveal;
+    // Bumped to put the keys here.
+    in property <int> want;
+    changed want => { input.focus(); }
+    out property <bool> has-focus: input.has-focus;
+    callback accepted();
+    callback escape();
+    callback edited();
+    public function take-keys() { input.focus(); }
+    height: 42px;
+    border-radius: 12px;
+    background: Look.fg.with-alpha(input.has-focus ? 0.09 : 0.06);
+    animate background { duration: Motion.hover; }
+    border-width: 1px;
+    border-color: root.danger ? Look.danger-ink
+        : input.has-focus ? Look.ink(root.accent) : Look.fg.with-alpha(0.16);
+    animate border-color { duration: Motion.hover; }
+    // A soft ring of the accent around the focused field.
+    Rectangle {
+        x: -3px; y: -3px; width: parent.width + 6px; height: parent.height + 6px;
+        border-radius: parent.border-radius + 3px;
+        border-width: 3px;
+        border-color: (root.danger ? Look.danger-ink : root.accent).with-alpha(input.has-focus ? 0.22 : 0);
+        animate border-color { duration: Motion.hover; }
+    }
+    @children
+    input := TextInput {
+        accessible-label: root.placeholder;
+        x: 14px;
+        width: parent.width - 28px - root.end-room;
+        height: parent.height;
+        vertical-alignment: center;
+        single-line: true;
+        read-only: root.busy;
+        input-type: root.secret && !root.reveal ? InputType.password : InputType.text;
+        text <=> root.text;
+        color: Look.fg;
+        font-size: 14px;
+        selection-background-color: root.accent.with-alpha(0.5);
+        edited => { root.edited(); }
+        accepted => { root.accepted(); }
+        key-pressed(e) => {
+            if (e.text == Key.Escape) { root.escape(); return accept; }
+            reject
+        }
+    }
+    Text {
+        x: 14px;
+        height: parent.height;
+        visible: input.text == "";
+        text: root.placeholder;
+        color: Look.soft(0.42);
+        font-size: 14px;
+        vertical-alignment: center;
+    }
+}
+
+// A round button inside or beside a field.
+component RoundButton inherits Rectangle {
+    in property <string> icon;
+    in property <string> label;
+    in property <color> accent;
+    in property <bool> strong;
+    in property <bool> enabled: true;
+    callback clicked();
+    width: 32px;
+    height: 32px;
+    border-radius: self.height / 2;
+    background: !root.enabled ? transparent
+        : root.strong ? root.accent.with-alpha(ta.has-hover ? 0.42 : 0.3)
+        : Look.fg.with-alpha(ta.has-hover ? 0.12 : 0);
+    animate background { duration: Motion.hover; }
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-enabled: root.enabled;
+    accessible-action-default => { if (root.enabled) { root.clicked(); } }
+    Icon {
+        x: (parent.width - 18px) / 2; y: (parent.height - 18px) / 2;
+        width: 18px; height: 18px;
+        d: root.icon;
+        fill: !root.enabled ? Look.soft(0.3) : root.strong ? Look.lift(root.accent, 0.45) : Look.soft(0.7);
+    }
+    ta := TouchArea { enabled: root.enabled; clicked => { root.clicked(); } }
+}
+
+// A wide button of the card: `primary` filled with the accent.
+component CardButton inherits Rectangle {
+    in property <string> label;
+    in property <color> accent;
+    in property <bool> primary;
+    in property <string> icon;
+    callback clicked();
+    height: 40px;
+    border-radius: 12px;
+    background: root.primary
+        ? root.accent.with-alpha(ta.has-hover || fs.has-focus ? 0.42 : 0.3)
+        : Look.fg.with-alpha(ta.has-hover || fs.has-focus ? 0.1 : 0.0);
+    animate background { duration: Motion.hover; }
+    border-width: 1px;
+    border-color: root.primary ? root.accent.with-alpha(0.7) : Look.fg.with-alpha(fs.has-focus ? 0.3 : 0.0);
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-action-default => { root.clicked(); }
+    HorizontalLayout {
+        alignment: center;
+        spacing: 8px;
+        if root.icon != "": Icon {
+            y: (parent.height - 18px) / 2;
+            width: 18px; height: 18px;
+            d: root.icon;
+            fill: root.primary ? Look.lift(root.accent, 0.45) : Look.soft(0.75);
+        }
+        Text {
+            accessible-role: none;
+            text: root.label;
+            color: root.primary ? Look.lift(root.accent, 0.45) : Look.soft(0.85);
+            font-size: 14px;
+            font-weight: 600;
+            vertical-alignment: center;
+        }
+    }
+    fs := FocusScope {
+        key-pressed(e) => {
+            if (e.text == Key.Return || e.text == " ") { root.clicked(); return accept; }
+            reject
+        }
+    }
+    ta := TouchArea { clicked => { root.clicked(); } }
+}
+
+export component LockPanel inherits Rectangle {
+    // 1 asks for the password, 2 a new password, 3 shows the recovery key,
+    // 4 opening (Argon2 takes a moment), 5 chooses the key to lock with.
+    in property <int> stage;
+    // Blurred lines of text behind the card (a hidden memo or board).
+    in property <bool> sealed;
+    in property <bool> can-cancel;
+    // The phone's own lock opens it too.
+    in property <bool> bio;
+    in property <string> error;
+    in property <string> recovery;
+    // Stage 1: what this password opens ("" a memo; a key's or board's name).
+    in property <string> heading;
+    in property <string> note;
+    // Stage 2: this key comes with a new recovery key.
+    in property <bool> first;
+    in property <[LockKey]> keys;
+    in property <color> accent;
+    in property <color> paper;
+    // Bumped to put the keys in the first field again.
+    in property <int> focus-tick;
+    // "open" (password), "recovery", "set:NAME" (password twice), "done"
+    // (the recovery key was seen), "cancel", "bio", "key:ID".
+    callback answer(string, string, string);
+
+    property <bool> by-recovery;
+    // Enter moves on: the second and third fields of stage 2.
+    property <int> go-p1;
+    property <int> go-p2;
+    property <string> t1;
+    property <string> t2;
+    property <string> name;
+    property <bool> reveal;
+    property <float> seed;
+    property <bool> shown;
+    property <length> card-w: min(self.width - 24px, 320px);
+    property <length> card-h: col.preferred-height;
+    property <length> card-y: max(12px, (self.height - self.card-h) / 2);
+
+    init => { self.shown = true; self.seed = Math.mod(animation-tick() / 1ms, 997); }
+    opacity: self.shown ? 1 : 0;
+    animate opacity { duration: Motion.pop; easing: Ease.out; }
+    background: root.paper.with-alpha(0.97);
+    border-radius: 8px;
+    // Presses stay here (not on the memo under it).
+    TouchArea { }
+
+    if root.sealed: Rectangle {
+        property <bool> shown; init => { self.shown = true; } opacity: self.shown ? 1 : 0; animate opacity { duration: Motion.move; easing: Ease.out; }
+        for i in Math.max(0, Math.floor((root.height - 28px) / 24px)): Rectangle {
+            // 0…1, the same for a line while it stays hidden.
+            property <float> r: Math.mod(root.seed * 31 + i * i * 17 + i * 53, 101) / 100;
+            // A paragraph's end: a short line, then a gap.
+            property <bool> gap: i > 1 && Math.mod(root.seed + i * 7, 6) == 0;
+            property <length> top: 16px + i * 24px;
+            x: 16px;
+            y: self.top;
+            width: gap ? 0px : (parent.width - 32px) * (i == 0 ? 0.35 + 0.25 * r : 0.4 + 0.6 * r);
+            height: i == 0 ? 16px : 12px;
+            // None behind the card: it stays clean to read.
+            visible: !gap && (self.top + self.height < root.card-y - 16px || self.top > root.card-y + root.card-h + 16px);
+            border-radius: self.height / 2;
+            Rectangle {
+                x: -4px; y: -4px; width: parent.width + 8px; height: parent.height + 8px;
+                border-radius: self.height / 2;
+                background: Look.fg.with-alpha(0.05);
+            }
+            Rectangle {
+                border-radius: self.height / 2;
+                background: @linear-gradient(90deg, Look.fg.with-alpha(0.10) 0%, Look.fg.with-alpha(i == 0 ? 0.2 : 0.15) 30%, Look.fg.with-alpha(0.13) 75%, Look.fg.with-alpha(0.05) 100%);
+            }
+        }
+        // The lines fade under the card: a veil of the paper, strongest in
+        // the middle.
+        Rectangle {
+            background: @radial-gradient(circle, root.paper.with-alpha(0.92) 0%, root.paper.with-alpha(0.75) 35%, root.paper.with-alpha(0) 75%);
+        }
+    }
+
+    // A short window scrolls the card.
+    Flickable {
+        content-height: max(self.height, root.card-h + 24px);
+        card := Rectangle {
+            x: (parent.width - root.card-w) / 2;
+            y: root.card-y + (root.shown ? 0 : 8px * Motion.shift);
+            animate y { duration: Motion.move; easing: Ease.out; }
+            width: root.card-w;
+            height: root.card-h;
+            border-radius: 18px;
+            // Glass: a lighter top, the paper through it, a fine edge and a
+            // highlight on the upper rim.
+            background: @linear-gradient(180deg, Look.fg.with-alpha(0.10) 0%, Look.fg.with-alpha(0.05) 100%);
+            border-width: 1px;
+            border-color: Look.fg.with-alpha(0.13);
+            drop-shadow-blur: 24px;
+            drop-shadow-offset-y: 8px;
+            drop-shadow-color: Look.light ? #0000001f : #00000059;
+            Rectangle {
+                x: 18px; y: 1px; width: parent.width - 36px; height: 1px;
+                background: @linear-gradient(90deg, Look.fg.with-alpha(0) 0%, Look.fg.with-alpha(0.22) 50%, Look.fg.with-alpha(0) 100%);
+            }
+            col := VerticalLayout {
+                padding: 20px;
+                padding-top: 22px;
+                spacing: 10px;
+                // The medallion: the lock (or a key) in a soft halo of the
+                // memo's colour; it breathes while opening.
+                HorizontalLayout {
+                    alignment: center;
+                    Rectangle {
+                        width: 60px;
+                        height: 60px;
+                        property <float> pulse: root.stage == 4 && Motion.fades
+                            ? (1 + Math.sin(animation-tick() / 900ms * 360deg)) / 2 : 0;
+                        Rectangle {
+                            border-radius: self.width / 2;
+                            background: @radial-gradient(circle, root.accent.with-alpha(0.30 + 0.25 * parent.pulse) 0%, root.accent.with-alpha(0.10) 55%, root.accent.with-alpha(0) 72%);
+                        }
+                        Rectangle {
+                            x: 10px; y: 10px; width: 40px; height: 40px;
+                            border-radius: 20px;
+                            background: @linear-gradient(160deg, root.accent.with-alpha(0.34) 0%, root.accent.with-alpha(0.16) 100%);
+                            border-width: 1px;
+                            border-color: root.accent.with-alpha(0.55);
+                            Icon {
+                                x: 10px; y: 10px; width: 20px; height: 20px;
+                                d: root.stage == 3 || root.stage == 5 ? MemoIcons.key : Icons.lock;
+                                fill: Look.lift(root.accent, 0.5);
+                            }
+                        }
+                    }
+                }
+                Text {
+                    text: root.stage == 1 || root.stage == 4 ? (root.heading != "" ? root.heading : @tr("Locked memo"))
+                        : root.stage == 2 ? @tr("New password")
+                        : root.stage == 3 ? @tr("Recovery key")
+                        : @tr("Lock with which password");
+                    color: Look.fg;
+                    font-size: 16px;
+                    font-weight: 600;
+                    horizontal-alignment: center;
+                    wrap: word-wrap;
+                }
+                Text {
+                    text: root.stage == 4 ? @tr("Opening…")
+                        : root.stage == 1 ? (root.by-recovery ? @tr("Type the recovery key you wrote down.")
+                            : root.note != "" ? root.note : @tr("Type the password to open it."))
+                        : root.stage == 2 ? (root.first
+                            ? @tr("A recovery key comes with it: the next screen shows it once.")
+                            : @tr("Only this password opens what you lock with it. The recovery key opens it too."))
+                        : root.stage == 3 ? @tr("It opens every locked memo if a password is forgotten. Write it down somewhere safe: it is not shown again.")
+                        : @tr("Each password opens only its own memos.");
+                    color: Look.soft(0.72);
+                    font-size: 12px;
+                    horizontal-alignment: center;
+                    wrap: word-wrap;
+                }
+                Rectangle { height: 2px; }
+
+                // Stage 1 and 4: one field, the eye and the go button inside.
+                if root.stage == 1 || root.stage == 4: LockField {
+                    accent: root.accent;
+                    placeholder: root.by-recovery ? @tr("Recovery key") : @tr("Password");
+                    secret: !root.by-recovery;
+                    danger: root.error != "";
+                    busy: root.stage == 4;
+                    end-room: 68px;
+                    reveal <=> root.reveal;
+                    text <=> root.t1;
+                    init => { root.t1 = ""; self.take-keys(); }
+                    want: root.focus-tick;
+                    accepted => { root.submit(); }
+                    escape => { if (root.can-cancel) { root.answer("cancel", "", ""); } }
+                    if !root.by-recovery: RoundButton {
+                        x: parent.width - 72px;
+                        y: (parent.height - self.height) / 2;
+                        icon: root.reveal ? Icons.eye-off : Icons.eye;
+                        label: root.reveal ? @tr("Hide the password") : @tr("Show the password");
+                        accent: root.accent;
+                        clicked => { root.reveal = !root.reveal; }
+                    }
+                    RoundButton {
+                        x: parent.width - 38px;
+                        y: (parent.height - self.height) / 2;
+                        icon: MemoIcons.go;
+                        label: @tr("Open");
+                        accent: root.accent;
+                        strong: true;
+                        enabled: root.t1 != "" && root.stage == 1;
+                        clicked => { root.submit(); }
+                    }
+                }
+
+                // Stage 2: a name (optional), the password twice.
+                if root.stage == 2: LockField {
+                    accent: root.accent;
+                    placeholder: @tr("Name (optional), e.g. Bank");
+                    text <=> root.name;
+                    init => { root.name = ""; }
+                    accepted => { root.go-p1 += 1; }
+                    escape => { root.answer("cancel", "", ""); }
+                }
+                if root.stage == 2: LockField {
+                    accent: root.accent;
+                    placeholder: @tr("Password");
+                    secret: true;
+                    end-room: 34px;
+                    reveal <=> root.reveal;
+                    text <=> root.t1;
+                    init => { root.t1 = ""; self.take-keys(); }
+                    want: root.focus-tick + root.go-p1;
+                    accepted => { root.go-p2 += 1; }
+                    escape => { root.answer("cancel", "", ""); }
+                    RoundButton {
+                        x: parent.width - 38px;
+                        y: (parent.height - self.height) / 2;
+                        icon: root.reveal ? Icons.eye-off : Icons.eye;
+                        label: root.reveal ? @tr("Hide the password") : @tr("Show the password");
+                        accent: root.accent;
+                        clicked => { root.reveal = !root.reveal; }
+                    }
+                }
+                if root.stage == 2: LockField {
+                    accent: root.accent;
+                    placeholder: @tr("The password again");
+                    secret: true;
+                    danger: root.t2 != "" && root.t2 != root.t1;
+                    reveal <=> root.reveal;
+                    text <=> root.t2;
+                    init => { root.t2 = ""; }
+                    want: root.go-p2;
+                    accepted => { root.submit(); }
+                    escape => { root.answer("cancel", "", ""); }
+                }
+
+                // Stage 3: the recovery key, large, selectable, with copy.
+                if root.stage == 3: Rectangle {
+                    height: max(48px, rk.preferred-height + 20px);
+                    border-radius: 12px;
+                    background: Look.fg.with-alpha(0.07);
+                    border-width: 1px;
+                    border-color: root.accent.with-alpha(0.45);
+                    rk := TextInput {
+                        accessible-label: @tr("Recovery key");
+                        x: 12px;
+                        width: parent.width - 56px;
+                        y: (parent.height - self.height) / 2;
+                        height: self.preferred-height;
+                        horizontal-alignment: center;
+                        single-line: false;
+                        wrap: word-wrap;
+                        read-only: true;
+                        text: root.recovery;
+                        init => { self.focus(); }
+                        key-pressed(e) => {
+                            if (e.text == Key.Return || e.text == Key.Escape) { root.answer("done", "", ""); return accept; }
+                            reject
+                        }
+                        color: Look.fg;
+                        font-size: 15px;
+                        font-weight: 600;
+                        font-family: "monospace";
+                    }
+                    RoundButton {
+                        x: parent.width - 40px;
+                        y: (parent.height - self.height) / 2;
+                        icon: Icons.copy;
+                        label: @tr("Copy");
+                        accent: root.accent;
+                        clicked => { rk.select-all(); rk.copy(); }
+                    }
+                }
+
+                // Stage 5: the open keys, another key here, a new password.
+                if root.stage == 5: VerticalLayout {
+                    spacing: 6px;
+                    for k[i] in root.keys: Rectangle {
+                        height: 48px;
+                        border-radius: 12px;
+                        background: Look.fg.with-alpha(kt.has-hover || kf.has-focus ? 0.11 : 0.05);
+                        animate background { duration: Motion.hover; }
+                        border-width: 1px;
+                        border-color: kf.has-focus ? Look.ink(root.accent) : Look.fg.with-alpha(0.1);
+                        accessible-role: button;
+                        accessible-label: k.label + (k.sub != "" ? ", " + k.sub : "");
+                        accessible-action-default => { root.answer("key:" + k.id, "", ""); }
+                        Icon {
+                            x: 12px; y: (parent.height - 20px) / 2; width: 20px; height: 20px;
+                            d: k.id == "new" ? Icons.add : MemoIcons.key;
+                            fill: Look.lift(root.accent, 0.45);
+                        }
+                        VerticalLayout {
+                            x: 44px;
+                            width: parent.width - 56px;
+                            alignment: center;
+                            Text { accessible-role: none; text: k.label; color: Look.fg; font-size: 14px; font-weight: 600; overflow: elide; }
+                            if k.sub != "": Text { accessible-role: none; text: k.sub; color: Look.soft(0.6); font-size: 12px; overflow: elide; }
+                        }
+                        kf := FocusScope {
+                            init => { if (i == 0) { self.focus(); } }
+                            key-pressed(e) => {
+                                if (e.text == Key.Return || e.text == " ") { root.answer("key:" + k.id, "", ""); return accept; }
+                                if (e.text == Key.Escape) { root.answer("cancel", "", ""); return accept; }
+                                reject
+                            }
+                        }
+                        kt := TouchArea { clicked => { root.answer("key:" + k.id, "", ""); } }
+                    }
+                }
+
+                if root.error != "": Text {
+                    text: root.error;
+                    color: Look.danger-ink;
+                    font-size: 12px;
+                    horizontal-alignment: center;
+                    wrap: word-wrap;
+                }
+                if root.stage == 1 && root.bio && !root.by-recovery: CardButton {
+                    label: @tr("Fingerprint or PIN");
+                    icon: Icons.lock;
+                    accent: root.accent;
+                    clicked => { root.answer("bio", "", ""); }
+                }
+                if root.stage == 2: CardButton {
+                    label: @tr("Lock");
+                    icon: Icons.lock;
+                    accent: root.accent;
+                    primary: true;
+                    clicked => { root.submit(); }
+                }
+                if root.stage == 3: CardButton {
+                    label: @tr("I wrote it down");
+                    icon: Icons.check;
+                    accent: root.accent;
+                    primary: true;
+                    clicked => { root.answer("done", "", ""); }
+                }
+                if (root.stage == 1 && root.can-cancel) || root.stage == 2 || root.stage == 5: CardButton {
+                    label: @tr("Cancel");
+                    accent: root.accent;
+                    clicked => { root.answer("cancel", "", ""); }
+                }
+                // Password or recovery key: Tab reaches it, Enter or Space turns it.
+                if root.stage == 1: HorizontalLayout {
+                    alignment: center;
+                    swap := FocusScope {
+                        width: sw.preferred-width + 8px;
+                        height: sw.preferred-height + 6px;
+                        accessible-role: button;
+                        accessible-label: sw.text;
+                        accessible-action-default => { root.flip(); }
+                        key-pressed(e) => {
+                            if (e.text == Key.Return || e.text == " ") { root.flip(); return accept; }
+                            if (e.text == Key.Escape && root.can-cancel) { root.answer("cancel", "", ""); return accept; }
+                            reject
+                        }
+                        sw := Text {
+                            x: 4px;
+                            y: 3px;
+                            accessible-role: none;
+                            text: root.by-recovery ? @tr("Use the password") : @tr("Forgot it? Use the recovery key");
+                            color: Look.lift(root.accent, 0.3);
+                            font-size: 12px;
+                        }
+                        Rectangle {
+                            y: parent.height - 1px;
+                            height: 1px;
+                            background: Look.lift(root.accent, 0.3);
+                            opacity: swap.has-focus || st.has-hover ? 1 : 0;
+                            animate opacity { duration: Motion.hover; }
+                        }
+                        st := TouchArea { clicked => { root.flip(); } }
+                    }
+                }
+            }
+        }
+    }
+
+    function flip() {
+        self.by-recovery = !self.by-recovery;
+        self.t1 = "";
+    }
+    function submit() {
+        if (self.stage == 1 && self.t1 != "") {
+            root.answer(self.by-recovery ? "recovery" : "open", self.t1, "");
+        } else if (self.stage == 2) {
+            root.answer("set:" + self.name, self.t1, self.t2);
+        }
+    }
+}

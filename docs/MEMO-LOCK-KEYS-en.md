@@ -1,6 +1,6 @@
-# Memo lock: a password per memo, board window lock (proposal)
+# Memo lock: a password per memo, board window lock
 
-Follow-up to MEMO-LOCK-DESIGN. 2026-12-14. Status: proposal, no code. Includes agy's review of the same day.
+Follow-up to MEMO-LOCK-DESIGN. Proposed 2026-12-14 with agy's review of the same day. Decided 2026-12-15 (기현님: as recommended, decision 1 = B, decision 2 = (a)), first implementation done. Where the code differs from this document: §14.
 
 ## 1. Now, and the problem
 - One password for the whole app (MEMO-LOCK-DESIGN §1). The Vault keeps the password in memory and opens files of other key ids with it.
@@ -34,7 +34,7 @@ New:
 - Existing v1 locked boards (`locked` only, no `lockKey`) work as now. A menu item "Set board password" makes a new key and reseals the board's memos with it.
 
 ## 4. Recovery key
-Two choices. Decision 1.
+There were two choices. B was chosen (§12, decision 1).
 
 | | A. Recovery key per key | B. One recovery key |
 |---|---|---|
@@ -47,7 +47,7 @@ Two choices. Decision 1.
 
 How B works:
 - An X25519 secret is derived from the recovery key (random 160 bits). Its public key (`recPub`) goes into the v2 header.
-- A new master key is wrapped with XChaCha20-Poly1305 under `HKDF(shared || ephemeral public || recPub || "GLK2-rec" || key id)`, the shared secret from an ephemeral X25519 key and `recPub`. The recovery key need not be present.
+- A new master key is wrapped with XChaCha20-Poly1305 under `Blake2b-256("GLK2-rec" || shared || ephemeral public || recPub || key id)`, the shared secret from an ephemeral X25519 key and `recPub`. The recovery key need not be present.
 - Against a swapped `recPub`: a `recPub` from a synced file is not trusted as is. Only the `recPub` of a file just opened by password on this device is used (the whole header is the body AAD, so it is unchanged). A file with a `recPub` different from the one this device remembers is never used as the model of a new lock, and the app says so.
 - Moving an existing v1 user to B: a new recovery key is made and shown once; v2 keys are made only after "I wrote it down". The old v1 recovery key keeps working for the old key.
 
@@ -112,9 +112,9 @@ Either way:
 - Leaking names: decision 2.
 - Old apps: §5, §6.
 
-## 12. Decisions
-1. Recovery key: A (per key) or B (one). Recommended B. A password typed daily and a recovery key kept on paper are exposed in different ways, and writing down 32 characters per key is a real burden. B needs GLK2, X25519 and every device updated first.
-2. Key names: (a) plain in the file header and `board.json`, synced; (b) this device only; (c) none. Recommended (a), empty by default, with a note not to put secrets in names. (b) is useless on other devices.
+## 12. Decisions (2026-12-15, 기현님: as recommended)
+1. Recovery key: B (one). Why it was recommended: A password typed daily and a recovery key kept on paper are exposed in different ways, and writing down 32 characters per key is a real burden. B needs GLK2, X25519 and every device updated first.
+2. Key names: (a) plain in the file header and `board.json`, synced. The other options were (b) this device only and (c) none. Empty by default, with a note not to put secrets in names. (b) is useless on other devices.
 
 ## 13. Steps
 1. Core: multi-key Vault (no stored password, v1 exception), make and choose keys, split and merge, password change = new key id. Tests.
@@ -122,3 +122,13 @@ Either way:
 3. Hide menu, key choice UI, `memo key …`, `--password-file`, the 23-memo e2e.
 4. (If B) GLK2, remembered `recPub`, title in AAD.
 5. Android `lock.bio` per key.
+
+## 14. First implementation (2026-12-15)
+- Core: `lock.rs` GLK2 (key sealed to the recovery public key, name, title flag and title AAD), a Vault of several keys. `store.rs` password boards (`lockKey`), key split and merge, a new password per key, `open_by_password` (the one key a password opens), `open_by_recovery` (every key).
+- App: the lock screen is redrawn as a glass card (`ui/lock.slint`). The same card serves a locked memo, choosing the password to lock with (an open key, a new password, another password), a new password (name, twice), the recovery key and the board cover. The list's password dialog changes a password and sets a board's password.
+- CLI: `memo key ls|split|merge|passwd|rename`, `--password-file`, `memo lock --new-key|--key|--name`.
+- Differences:
+  - `recPub` is not remembered on the device. A new key takes it from a v2 key opened by password in this run (or from the recovery key). So when v2 keys exist and none is open, the app asks for one password in use before "New password", and the CLI takes another key's password from `--password-file`. The "file with a different `recPub`" warning is not there yet.
+  - Moving from v1: the new key is made and the memo locked first, then the recovery key shows. Hiding waits while the recovery key is on screen (the order of §9.1 today).
+  - CLI `--new-key` takes the new password only from the first line of `--password-stdin`. `--password-file` lines are other keys' passwords.
+  - Left: the memo menu's "Hide this key only" and the board's "Hide board", asking before moving another key's memo into a board (app), the board's "other key" mark, Android `lock.bio` per key (not checked on a device).

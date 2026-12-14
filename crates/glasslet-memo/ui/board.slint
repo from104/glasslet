@@ -7,6 +7,7 @@ import { Look, GlassPanel, MoveHandle, WindowButton, PopupMenu, MenuEntry, Toast
 import { Icon } from "@glasslet-ui/pages.slint";
 import { SearchField, MemoIcons, ColourBar, MdLine } from "parts.slint";
 import { MemoBody, MemoOuts } from "memo.slint";
+import { LockPanel, LockKey } from "lock.slint";
 
 // Rust to one frame, applied in this order once per event-loop turn
 // (docs/MEMO-BOARD-FRAMES-PLAN.md): close its pop-ups, take the focus
@@ -46,6 +47,10 @@ export struct FrameCard {
     lock-error: string,
     recovery: string,
     lock-can-cancel: bool,
+    lock-heading: string,
+    lock-note: string,
+    lock-first: bool,
+    lock-keys: [LockKey],
     baskets: [MenuEntry],
     remind-text: string,
     reminds: [MenuEntry],
@@ -198,8 +203,20 @@ export component BoardWindow inherits Window {
     callback frame-view-chosen(int, bool);
     callback frame-outside-choice(int, bool);
     callback frame-lock-answer(int, string, string, string);
+    // A password board, shut (0 open, 1 asks, 3 recovery key shown, 4 opening).
+    in property <int> board-lock-stage;
+    in property <string> board-lock-error;
+    in property <string> board-recovery;
+    in property <int> board-lock-focus;
+    // "open", "recovery", "done", "bio".
+    callback board-lock-answer(string, string, string);
     public function focus-search() { search.focus-field(); }
-    public function focus-keys() { keys.focus(); }
+    // A shut password board: its cover's field takes the keys.
+    public function focus-keys() {
+        if (root.board-lock-stage == 1) { root.cover-tick += 1; return; }
+        keys.focus();
+    }
+    property <int> cover-tick;
     // Every pop-up of this window: one is open at a time.
     public function close-popups() { root.glass-open = false; }
     property <bool> any-popup: root.glass-open;
@@ -513,6 +530,8 @@ export component BoardWindow inherits Window {
                         height: m.h;
                         // A pinned memo stays above the others on its board.
                         z: m.z + (m.on-top ? 100000 : 0);
+                        // A shut password board draws no memo (not even where).
+                        visible: root.board-lock-stage == 0;
                         mobile: root.mobile;
                         win-id: m.id;
                         in-board: true;
@@ -536,6 +555,10 @@ export component BoardWindow inherits Window {
                         lock-error: m.lock-error;
                         recovery: m.recovery;
                         lock-can-cancel: m.lock-can-cancel;
+                        lock-heading: m.lock-heading;
+                        lock-note: m.lock-note;
+                        lock-first: m.lock-first;
+                        lock-keys: m.lock-keys;
                         lock-answer(p0, p1, p2) => { root.frame-lock-answer(m.id, p0, p1, p2); }
                         baskets: m.baskets;
                         remind-text: m.remind-text;
@@ -596,6 +619,22 @@ export component BoardWindow inherits Window {
                         render-now() => { root.frame-render-now(m.id); }
                         view-chosen(p0) => { root.frame-view-chosen(m.id, p0); }
                         outside-choice(p0) => { root.frame-outside-choice(m.id, p0); }
+                    }
+                    // A password board, shut: its card over the whole board
+                    // (docs/MEMO-LOCK-KEYS.md), its memos stay hidden under it.
+                    if root.board-lock-stage > 0: LockPanel {
+                        z: 300000;
+                        stage: root.board-lock-stage;
+                        sealed: root.board-lock-stage == 1 || root.board-lock-stage == 4;
+                        can-cancel: false;
+                        error: root.board-lock-error;
+                        recovery: root.board-recovery;
+                        heading: root.board-name;
+                        note: @tr("Type the board's password to open it.");
+                        accent: root.tint.accent;
+                        paper: Look.paper(root.tint.bottom, root.tint.note);
+                        focus-tick: root.board-lock-focus + root.cover-tick;
+                        answer(what, a, b) => { root.board-lock-answer(what, a, b); }
                     }
                 }
             }

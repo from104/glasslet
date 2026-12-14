@@ -21,11 +21,22 @@ Usage:
   memo search Q [--board B] [--limit N]
   memo show ID [--raw]               the text (--raw: only the text, nothing added)
   memo edit ID [TEXT|-] [--append]   replace (or add to) the text; with neither, $EDITOR
-  memo lock ID... [--set]            lock (encrypt) memos; --set makes the first password
+  memo lock ID... [--new-key [--name N]|--key PREFIX]
+                                     lock (encrypt) memos: with a new key (its own
+                                     password), a key from `memo key ls`, or the key
+                                     the password opens
   memo unlock ID...                  unlock for good (the plain text written back)
-  memo lock --board B | unlock --board B
-                                     a locked board: its memos and new ones are locked
-  memo lock --change-password        a new password (stdin: the current, then the new)
+  memo lock --board B [--new-key [--name N]|--key PREFIX] | unlock --board B
+                                     a locked board: its memos and new ones are locked;
+                                     with a key, a password board (its own password)
+  memo lock --change-password        a new password for every key the current one opens
+                                     (stdin: the current, then the new)
+  memo key ls                        the keys here: prefix, name, memos, boards (no secret)
+  memo key split ID... [--name N]    those memos to a new key (stdin: current, then new)
+  memo key merge PREFIX... --into PREFIX
+                                     memos of keys moved to one key (--password-file)
+  memo key passwd PREFIX             a new password for a key (stdin: current, then new)
+  memo key rename PREFIX NAME        a key's name (shown on its password prompt)
   memo lock --titles hide|show       locked memos without (with) their `# title` line;
                                      every locked memo is written again
   memo hide                          a running Memo hides every locked memo now
@@ -43,9 +54,14 @@ ID: a memo's id (its file name without .md), the start of it, its path (업무/2
 B: a board's path (업무/회의) or as the app shows it (업무 › 회의).
 Locked memos: show, edit, lock and unlock read the password from the first
   line of standard input with --password-stdin (never from an argument). The
-  rest of standard input is the text for `edit ID -`. `lock --set` prints the
-  recovery key once. new, import and mv into a locked board need
-  --password-stdin too (import: one password for every file or line).
+  rest of standard input is the text for `edit ID -` or a new password.
+  --password-file F: several keys' passwords, one a line, `PREFIX<TAB>password`
+  or the password alone (tried on each key, 32 tries at most). Each key has its
+  own password (--new-key: the first line of --password-stdin, never a file
+  line); one recovery key opens them all, printed once when it is made
+  (--new-recovery makes another). new, import and mv into a locked board need a
+  password too (import: one for every file or line); mv of a locked memo into a
+  password board needs --reseal.
   A locked memo's first line (`# title`) stays plain text, on disk and on
   Google Drive, unless `memo lock --titles hide`: never put a secret in it.
   Writes that leave a title plain warn on stderr and in JSON "warnings".

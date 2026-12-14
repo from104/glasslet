@@ -434,6 +434,34 @@ impl MemoUi {
             MemoUi::Frame(f) => f.update(|c| c.lock_error = v),
         }
     }
+    /// Stage 1: whose password ("" this memo's) and a line under it.
+    pub fn set_lock_ask(&self, heading: SharedString, note: SharedString) {
+        match self {
+            MemoUi::Window(w) => {
+                w.set_lock_heading(heading);
+                w.set_lock_note(note);
+            }
+            MemoUi::Frame(f) => f.update(|c| {
+                c.lock_heading = heading;
+                c.lock_note = note;
+            }),
+        }
+    }
+    /// Stage 2: the first password (it comes with the recovery key).
+    pub fn set_lock_first(&self, v: bool) {
+        match self {
+            MemoUi::Window(w) => w.set_lock_first(v),
+            MemoUi::Frame(f) => f.update(|c| c.lock_first = v),
+        }
+    }
+    /// Stage 5: the keys to lock with.
+    pub fn set_lock_keys(&self, v: Vec<crate::LockKey>) {
+        let m = slint::ModelRc::new(slint::VecModel::from(v));
+        match self {
+            MemoUi::Window(w) => w.set_lock_keys(m),
+            MemoUi::Frame(f) => f.update(|c| c.lock_keys = m),
+        }
+    }
     pub fn set_recovery(&self, v: SharedString) {
         match self {
             MemoUi::Window(w) => w.set_recovery(v),

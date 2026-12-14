@@ -143,6 +143,9 @@ struct App {
     /// A lock or unlock asked in a memo window that waits for the password:
     /// (window id, true = lock).
     lock_ask: Option<(i32, bool)>,
+    /// The chooser's "New password" waits for one of the passwords first
+    /// (the new key joins the recovery key that an open v2 key tells).
+    lock_new_after: bool,
     /// What the list's password dialog is for: "change", or
     /// "lock:FOLDER", "unlock:FOLDER", "new:FOLDER" (a board).
     pw_for: String,
@@ -731,6 +734,9 @@ fn make_win(app: &Shared, path: &str) -> Option<usize> {
         ui.set_win_id(id);
         ui.set_locked(memo.locked);
         ui.set_lock_bio(a.bio_on);
+        if sealed {
+            ui.set_lock_heading(sealed_heading(&a, path));
+        }
         ui.set_lock_stage(if sealed { 1 } else { 0 });
         ui.set_memo_tints(a.memo_tints.clone());
         ui.set_tint_names(tint_names());
@@ -1420,6 +1426,7 @@ fn on_memo_outside_choice(weak: &Weak<RefCell<App>>, id: i32, theirs: bool) {
             ui.set_lines(ModelRc::default());
             ui.set_locked(true);
             ui.set_read_only(true);
+            ui.set_lock_ask(sealed_heading(&app.borrow(), &path), "".into());
             ui.set_lock_stage(1);
             let mut a = app.borrow_mut();
             a.wins[i].dirty = false;
@@ -2168,32 +2175,158 @@ fn memo_menu(app: &Shared, id: i32, what: &str) {
 
 // ---------------------------------------------------------------- the lock
 
-/// Lock (or unlock for good) a memo from its window. The lock opens first
-/// when it is shut: the password, or a new one when no memo is locked yet.
+/// Lock (or unlock for good) a memo from its window. Unlocking needs the
+/// memo shown (its key open). Locking asks which password (MEMO-LOCK-KEYS
+/// §5): an open one, a new one, or another one already in use; the very
+/// first one comes with the recovery key. A password board's memo takes
+/// the board's key.
 fn lock_start(app: &Shared, id: i32, lock: bool) {
     let Some(i) = app.borrow().win(id) else {
         return;
     };
     save_win(app, i);
-    let open = app.borrow().store.vault.is_open();
-    if open {
+    let (ui, path) = {
+        let a = app.borrow();
+        (a.wins[i].ui.clone_strong(), a.wins[i].path.clone())
+    };
+    let folder = glasslet_memo_core::store::parent_of(&path).to_string();
+    let board_key = app.borrow_mut().store.board_key(&folder).is_some();
+    if !lock || board_key {
         lock_do(app, id, lock);
         return;
     }
-    let (ui, first) = {
+    let first = {
         let mut a = app.borrow_mut();
         a.lock_ask = Some((id, lock));
-        (
-            a.wins[i].ui.clone_strong(),
-            a.store.a_locked_text().is_none(),
-        )
+        a.lock_new_after = false;
+        a.store.vault.keys().is_empty() && a.store.key_uses().is_empty()
     };
     ui.set_lock_error("".into());
     ui.set_lock_can_cancel(true);
-    // Unlocking needs a locked memo, so `first` is a lock.
-    ui.set_lock_stage(if first { 2 } else { 1 });
-    if !first {
-        bio_offer(app, id);
+    if first {
+        ui.set_lock_first(true);
+        ui.set_lock_stage(2);
+    } else {
+        ui.set_lock_keys(lock_choices(app));
+        ui.set_lock_stage(5);
+    }
+}
+
+/// A key as the lock's chooser shows it: its name (the old app password,
+/// or "Password 1a2b3c4d" without one), and how many memos it locks.
+fn lock_key_row(info: &glasslet_memo_core::lock::KeyInfo, memos: usize) -> LockKey {
+    let label = if !info.name.is_empty() {
+        info.name.clone()
+    } else if !info.v2 {
+        t("The app password").to_string()
+    } else {
+        tf("Password {}", &[&info.short()])
+    };
+    LockKey {
+        id: glasslet_memo_core::lock::id_hex(&info.id).into(),
+        label: label.into(),
+        sub: tf("Memos: {}", &[&memos.to_string()]).into(),
+    }
+}
+
+/// The chooser's rows: the open keys (the one in use first), a new
+/// password, and another one of this folder not open yet.
+fn lock_choices(app: &Shared) -> Vec<LockKey> {
+    let mut a = app.borrow_mut();
+    let uses = a.store.key_uses();
+    let count = |id: &[u8; 16]| {
+        uses.iter()
+            .find(|u| &u.info.id == id)
+            .map_or(0, |u| u.memos)
+    };
+    let cur = a.store.vault.current();
+    let mut keys = a.store.vault.keys();
+    keys.sort_by_key(|k| Some(k.id) != cur);
+    let mut out: Vec<LockKey> = keys.iter().map(|k| lock_key_row(k, count(&k.id))).collect();
+    out.push(LockKey {
+        id: "new".into(),
+        label: t("New password").into(),
+        sub: t("Only it opens this memo").into(),
+    });
+    if uses.iter().any(|u| !a.store.vault.is_key_open(&u.info.id)) {
+        out.push(LockKey {
+            id: "other".into(),
+            label: t("Another password").into(),
+            sub: t("One your other memos use").into(),
+        });
+    }
+    out
+}
+
+/// Stage 1 over a sealed memo: its key's name heads it ("" none).
+fn sealed_heading(a: &App, path: &str) -> SharedString {
+    a.store
+        .get(path)
+        .and_then(|m| glasslet_memo_core::lock::key_info(&m.text))
+        .map(|k| k.name)
+        .unwrap_or_default()
+        .into()
+}
+
+/// The chooser's answer: a key open here locks the memo now; "new" asks
+/// a new password; "other" asks one in use.
+fn lock_key_chosen(app: &Shared, id: i32, key: &str) {
+    let Some(i) = app.borrow().win(id) else {
+        return;
+    };
+    let ui = app.borrow().wins[i].ui.clone_strong();
+    match key {
+        "new" => {
+            let (has_v2, has_rec) = {
+                let mut a = app.borrow_mut();
+                (a.store.has_v2_key(), a.store.vault.has_recovery())
+            };
+            if has_v2 && !has_rec {
+                // The new key is sealed to the recovery key, which only an
+                // open v2 key tells: one of the passwords first.
+                app.borrow_mut().lock_new_after = true;
+                ui.set_lock_ask(
+                    t("Your password").into(),
+                    t("A new password joins your recovery key: type one of your passwords first.")
+                        .into(),
+                );
+                ui.set_lock_stage(1);
+            } else {
+                ui.set_lock_first(!has_v2 && !has_rec);
+                ui.set_lock_stage(2);
+            }
+        }
+        "other" => {
+            ui.set_lock_ask(
+                t("Another password").into(),
+                t("Type the password to lock this memo with.").into(),
+            );
+            ui.set_lock_stage(1);
+        }
+        hex => {
+            let found = {
+                let mut a = app.borrow_mut();
+                let k = a
+                    .store
+                    .vault
+                    .keys()
+                    .into_iter()
+                    .find(|k| glasslet_memo_core::lock::id_hex(&k.id) == hex);
+                if let Some(k) = &k {
+                    a.store.vault.set_current(&k.id);
+                }
+                k.is_some()
+            };
+            if !found {
+                // Shut meanwhile (F12, the idle minutes): choose again.
+                ui.set_lock_keys(lock_choices(app));
+                return;
+            }
+            let ask = app.borrow_mut().lock_ask.take();
+            if let Some((wid, lock)) = ask {
+                lock_do(app, wid, lock);
+            }
+        }
     }
 }
 
@@ -2207,7 +2340,7 @@ fn lock_do(app: &Shared, id: i32, lock: bool) {
         (a.wins[i].ui.clone_strong(), a.wins[i].path.clone())
     };
     // Its own question (if it asked) is answered.
-    if matches!(ui.get_lock_stage(), 1 | 2) && !(ui.get_locked() && ui.get_read_only()) {
+    if matches!(ui.get_lock_stage(), 1 | 2 | 5) && !(ui.get_locked() && ui.get_read_only()) {
         ui.set_lock_stage(0);
         ui.set_lock_can_cancel(false);
     }
@@ -2264,11 +2397,20 @@ fn on_memo_lock_answer(
     };
     let ui = app.borrow().wins[i].ui.clone_strong();
     ui.set_lock_error("".into());
+    let set = what.strip_prefix("set:").map(str::to_string);
     match what.as_str() {
         "cancel" => {
-            app.borrow_mut().lock_ask = None;
-            // A locked memo stays hidden while the lock is shut.
+            let path = {
+                let mut a = app.borrow_mut();
+                a.lock_ask = None;
+                a.lock_new_after = false;
+                a.wins[i].path.clone()
+            };
+            // A locked memo stays hidden while its key is shut.
             let sealed = ui.get_read_only() && ui.get_locked();
+            if sealed {
+                ui.set_lock_ask(sealed_heading(&app.borrow(), &path), "".into());
+            }
             ui.set_lock_stage(if sealed { 1 } else { 0 });
             ui.set_lock_can_cancel(false);
         }
@@ -2285,84 +2427,117 @@ fn on_memo_lock_answer(
             }
         }
         "bio" => bio_offer(&app, id),
-        "set" if p1.is_empty() => ui.set_lock_error(t("Type a password.").into()),
-        "set" if p1 != p2 => ui.set_lock_error(t("The two passwords differ.").into()),
-        "open" | "recovery" | "set" => {
+        w if w.starts_with("key:") => lock_key_chosen(&app, id, &w[4..]),
+        _ if set.is_some() && p1.is_empty() => ui.set_lock_error(t("Type a password.").into()),
+        _ if set.is_some() && p1 != p2 => ui.set_lock_error(t("The two passwords differ.").into()),
+        _ if set.is_some() || what == "open" || what == "recovery" => {
             let back = ui.get_lock_stage();
             ui.set_lock_stage(4);
             // Argon2 takes a moment: the "Opening…" frame shows first.
             let weak = weak.clone();
-            let what = what.to_string();
+            let what = if set.is_some() {
+                "set".to_string()
+            } else {
+                what.to_string()
+            };
+            let name = set.unwrap_or_default();
             let p1 = glasslet_memo_core::lock::Zeroizing::new(p1.to_string());
             slint::Timer::single_shot(Duration::from_millis(40), move || {
                 let Some(app) = weak.upgrade() else { return };
-                lock_open(&app, id, &what, &p1, back);
+                lock_open(&app, id, &what, &p1, &name, back);
             });
         }
         _ => {}
     }
 }
 
-/// Open the lock with a password or the recovery key, or set the first
-/// password; then do what was asked and show every hidden locked memo.
-fn lock_open(app: &Shared, id: i32, what: &str, secret: &str, back: i32) {
-    use glasslet_memo_core::lock::{LockError, Vault};
+/// Open a key with a password (this window's memo's key, or for a lock
+/// the key it opens) or every key with the recovery key, or make a new
+/// key; then do what was asked and show the hidden memos it opens.
+fn lock_open(app: &Shared, id: i32, what: &str, secret: &str, name: &str, back: i32) {
+    use glasslet_memo_core::lock::LockError;
     let Some(i) = app.borrow().win(id) else {
         return;
     };
     let ui = app.borrow().wins[i].ui.clone_strong();
     let mut recovery = None;
-    let opened = {
+    let opened: Result<Option<[u8; 16]>, LockError> = {
         let mut a = app.borrow_mut();
-        let r = if what == "set" && (a.store.vault.is_open() || a.store.a_locked_text().is_some()) {
-            // Set in another window meanwhile: this one asks no more.
-            Ok(Vault::default())
-        } else if what == "set" {
-            Vault::create(secret).map(|n| {
-                recovery = Some(n.recovery.clone());
-                n.vault
-            })
-        } else {
-            // Checked on this window's memo when it is locked (two devices
-            // may have locked first with two passwords), else on any.
-            let path = a.wins[i].path.clone();
-            let own = a
-                .store
-                .get(&path)
-                .filter(|m| m.locked)
-                .map(|m| m.text.clone());
-            match own.or_else(|| a.store.a_locked_text().map(str::to_string)) {
-                Some(text) if what == "open" => Vault::with_password(secret, &text),
-                Some(text) => Vault::with_recovery(secret, &text),
-                None => Err(LockError::NoKey),
+        let path = a.wins[i].path.clone();
+        // This window's memo, sealed: only its own key is tried.
+        let own = a
+            .store
+            .get(&path)
+            .filter(|m| m.locked)
+            .map(|m| m.text.clone())
+            .filter(|t| !a.store.vault.opens(t));
+        let r = match (what, own) {
+            ("set", _) => {
+                let new_rec = !a.store.has_v2_key() && !a.store.vault.has_recovery();
+                a.store.vault.new_key(secret, name, new_rec).map(|k| {
+                    recovery = k.recovery;
+                    Some(k.id)
+                })
             }
+            ("open", Some(t)) => a
+                .store
+                .vault
+                .open_with_password(secret, &t)
+                .map(|k| Some(k.id)),
+            ("open", None) => a.store.open_by_password(secret).map(|k| Some(k.id)),
+            (_, Some(t)) => a
+                .store
+                .vault
+                .open_with_recovery(secret, &t)
+                .map(|k| Some(k.id)),
+            (_, None) => a.store.open_by_recovery(secret).map(|_| None),
         };
-        r.map(|v| {
-            // Keys open already stay open.
-            a.store.vault.absorb(v);
+        if r.is_ok() {
             a.lock_used = Instant::now();
-        })
+        }
+        r
     };
-    if let Err(e) = opened {
-        ui.set_lock_stage(back);
-        ui.set_lock_error(
-            t(match e {
-                LockError::Wrong if what == "recovery" => "That recovery key does not open it.",
-                LockError::Wrong => "Wrong password.",
-                _ => "The locked memo could not be read.",
-            })
-            .into(),
-        );
-        return;
+    let key = match opened {
+        Ok(k) => k,
+        Err(e) => {
+            ui.set_lock_stage(back);
+            ui.set_lock_error(
+                t(match e {
+                    LockError::Wrong if what == "recovery" => "That recovery key does not open it.",
+                    LockError::Wrong => "Wrong password.",
+                    LockError::NoRecovery => {
+                        "Open one of your locked memos first: a new password joins its recovery key."
+                    }
+                    LockError::NoKey => "No locked memo uses a password yet.",
+                    _ => "The locked memo could not be read.",
+                })
+                .into(),
+            );
+            return;
+        }
+    };
+    let new_after = std::mem::take(&mut app.borrow_mut().lock_new_after);
+    // A lock asked for here: the password typed (or the new one) locks it.
+    let asking = app.borrow().lock_ask.is_some_and(|(w, l)| w == id && l);
+    if let Some(k) = key
+        && (what == "set" || (asking && !new_after))
+    {
+        app.borrow_mut().store.vault.set_current(&k);
     }
-    // Every hidden locked memo shows, this one too (it waits at 4).
+    // Every hidden memo of the keys open now shows, this one too.
     reveal_locked(app);
     lock_strays(app);
+    refresh_boards(app);
+    if new_after {
+        ui.set_lock_first(false);
+        ui.set_lock_stage(2);
+        return;
+    }
     ui.set_lock_can_cancel(false);
     ui.set_lock_stage(0);
     // The recovery key shows before the lock is done: a memo locked now
     // hides only once the key is written down ("done").
-    let key = recovery.is_some();
+    let shown = recovery.is_some();
     if let Some(r) = recovery {
         ui.set_recovery(r.as_str().into());
         ui.set_lock_stage(3);
@@ -2371,7 +2546,7 @@ fn lock_open(app: &Shared, id: i32, what: &str, secret: &str, back: i32) {
     if let Some((wid, lock)) = ask {
         lock_do(app, wid, lock);
     }
-    if !key && app.borrow().store.vault.is_open() {
+    if !shown && app.borrow().store.vault.is_open() {
         ready_to_type(&ui);
     }
 }
@@ -2413,7 +2588,8 @@ fn lock_if_idle(app: &Shared) {
             return;
         }
         // A recovery key on screen is in use.
-        if a.wins.iter().any(|w| w.ui.get_lock_stage() == 3) {
+        if a.wins.iter().any(|w| w.ui.get_lock_stage() == 3) || !a.list.get_pw_recovery().is_empty()
+        {
             a.lock_used = Instant::now();
             return;
         }
@@ -2452,10 +2628,12 @@ fn shut_lock(app: &Shared) {
     a.store.vault.hide_titles = a.prefs.hide_locked_titles;
     a.lock_due = false;
     a.lock_ask = None;
+    a.lock_new_after = false;
     for w in &a.wins {
         if !w.ui.get_locked() || w.ui.get_lock_stage() == 3 {
             continue;
         }
+        w.ui.set_lock_ask(sealed_heading(&a, &w.path), "".into());
         w.ui.set_source("".into());
         w.ui.set_edit_line(-1);
         w.ui.set_lines(ModelRc::default());
@@ -2465,6 +2643,8 @@ fn shut_lock(app: &Shared) {
         w.ui.set_lock_stage(1);
     }
     a.list_stale = true;
+    // Password boards cover again.
+    a.board_stale = true;
 }
 
 /// A memo window's title: a locked memo's own only while titles are not
@@ -2538,7 +2718,6 @@ fn bio_offer(app: &Shared, id: i32) {
     let go = {
         let a = app.borrow();
         a.bio_on
-            && !a.store.vault.is_open()
             && a.bio_wait.is_none()
             && a.win(id)
                 .is_some_and(|i| a.wins[i].ui.get_lock_stage() == 1)
@@ -2713,31 +2892,62 @@ fn lock_strays(app: &Shared) {
     a.board_stale = true;
 }
 
-/// The list's password dialog: change the password (`change`), or open
-/// the lock for a board's lock, unlock or new memo.
+/// The list's password dialog: change a password (`change`), set a
+/// board's own password (`lock:FOLDER`), or open a key for a board's
+/// unlock or new memo, or the phone's lock (`unlock:`, `new:`, `bio:`).
 fn ask_password(app: &Shared, what: &str) {
     // The dialog lives in the list: shown and in front (a board window
     // may cover it).
     show_list(app, false);
     let mut a = app.borrow_mut();
     a.pw_for = what.to_string();
-    let change = what == "change";
-    // Opened by the recovery key (the password forgotten): no current one
-    // to ask. The phone's own lock is no password: it asks.
-    let ask_current = !(a.store.vault.is_open() && a.store.vault.by_recovery());
-    a.list.set_pw_mode(if change { 1 } else { 2 });
+    // Opened by the recovery key (the password forgotten) for one key: no
+    // current password to ask, the new one is that key's. With more keys
+    // open that way the current password picks the key.
+    let by_rec = a
+        .store
+        .vault
+        .keys()
+        .iter()
+        .filter(|k| a.store.vault.by_recovery(&k.id))
+        .count();
+    let (mode, ask_current, heading, note, go) = match what.split_once(':') {
+        None => (1, by_rec != 1, "", "", ""),
+        Some(("lock", _)) => (
+            1,
+            false,
+            "Board password",
+            "Only this password opens the board, and the recovery key. Memos you add to it lock with it.",
+            "Lock",
+        ),
+        Some(("bio", _)) => (
+            2,
+            true,
+            "",
+            "Type the password once; then this phone's lock opens locked memos.",
+            "",
+        ),
+        Some(("new", _)) => (
+            2,
+            true,
+            "",
+            "This board is locked: a new memo in it needs the lock open.",
+            "",
+        ),
+        _ => (2, true, "", "Unlocking a board needs the lock open.", ""),
+    };
+    let tr = |s: &str| -> SharedString {
+        if s.is_empty() {
+            SharedString::default()
+        } else {
+            t(s).into()
+        }
+    };
+    a.list.set_pw_mode(mode);
     a.list.set_pw_ask_current(ask_current);
-    a.list.set_pw_note(
-        t(match what.split_once(':') {
-            Some(("bio", _)) => {
-                "Type the password once; then this phone's lock opens locked memos."
-            }
-            Some(("new", _)) => "This board is locked: a new memo in it needs the lock open.",
-            Some(("unlock", _)) => "Unlocking a board needs the lock open.",
-            _ => "Locking a board needs the lock open.",
-        })
-        .into(),
-    );
+    a.list.set_pw_heading(tr(heading));
+    a.list.set_pw_note(tr(note));
+    a.list.set_pw_go_label(tr(go));
     a.list.set_pw_error("".into());
     a.list.set_pw_busy(false);
     a.list.set_pw_open(true);
@@ -2745,6 +2955,12 @@ fn ask_password(app: &Shared, what: &str) {
 
 fn on_pw_answer(app: &Shared, what: &str, p0: &str, p1: &str, p2: &str) {
     let list = app.borrow().list.clone_strong();
+    if what == "done" {
+        // The new recovery key was seen: the lock may shut now.
+        list.set_pw_recovery("".into());
+        lock_if_idle(app);
+        return;
+    }
     if what == "cancel" {
         if !list.get_pw_busy() {
             list.set_pw_open(false);
@@ -2752,12 +2968,12 @@ fn on_pw_answer(app: &Shared, what: &str, p0: &str, p1: &str, p2: &str) {
         }
         return;
     }
-    let change = app.borrow().pw_for == "change";
-    let err = if change && list.get_pw_ask_current() && p0.is_empty() {
+    let set = list.get_pw_mode() == 1;
+    let err = if set && list.get_pw_ask_current() && p0.is_empty() {
         Some("Type the current password.")
-    } else if change && p1.is_empty() || !change && p0.is_empty() {
+    } else if set && p1.is_empty() || !set && p0.is_empty() {
         Some("Type a password.")
-    } else if change && p1 != p2 {
+    } else if set && p1 != p2 {
         Some("The two passwords differ.")
     } else {
         None
@@ -2780,71 +2996,99 @@ fn on_pw_answer(app: &Shared, what: &str, p0: &str, p1: &str, p2: &str) {
     });
 }
 
+/// The words for a lock error in the list's dialog.
+fn pw_error_text(e: &glasslet_memo_core::lock::LockError) -> &'static str {
+    use glasslet_memo_core::lock::LockError;
+    match e {
+        LockError::Wrong => "Wrong password.",
+        LockError::NoRecovery => {
+            "Open one of your locked memos first: a new password joins its recovery key."
+        }
+        LockError::NoKey => "No locked memo uses a password yet.",
+        _ => "The locked memo could not be read.",
+    }
+}
+
 fn pw_go(app: &Shared, current: &str, new: &str) {
-    use glasslet_memo_core::lock::{LockError, Vault};
+    use glasslet_memo_core::lock::LockError;
     let list = app.borrow().list.clone_strong();
     // Taken now: a follow-up below may ask again (its own pw_for).
     let what = std::mem::take(&mut app.borrow_mut().pw_for);
-    let opened: Result<(), LockError> = {
+    let board_new = what.strip_prefix("lock:").map(str::to_string);
+    // The key the password is for: the one it opens, or (a change after
+    // the recovery key) the key that key opened.
+    let key: Result<Option<[u8; 16]>, LockError> = {
         let mut a = app.borrow_mut();
-        let change = what == "change";
-        let ask_current = list.get_pw_ask_current();
-        let folder = what.split_once(':').map(|(_, f)| f.to_string());
-        // The text to try: a locked memo of the board whose key is not open
-        // yet, else any such memo.
-        let unopened = |m: &&glasslet_memo_core::Memo| m.locked && !a.store.vault.opens(&m.text);
-        let text = a
-            .store
-            .memos
-            .iter()
-            .filter(unopened)
-            .find(|m| folder.as_deref().is_some_and(|f| m.board() == f))
-            .or_else(|| a.store.memos.iter().find(unopened))
-            .map(|m| m.text.clone());
-        let r = if (change && !ask_current)
-            || (a.store.vault.is_open() && a.store.vault.password_opens(current))
-        {
-            Ok(())
+        let r = if board_new.is_some() {
+            Ok(None)
+        } else if what == "change" && !list.get_pw_ask_current() {
+            a.store
+                .vault
+                .keys()
+                .into_iter()
+                .find(|k| a.store.vault.by_recovery(&k.id))
+                .map(|k| Some(k.id))
+                .ok_or(LockError::Closed)
         } else {
-            match text.or_else(|| a.store.a_locked_text().map(str::to_string)) {
-                Some(t) => Vault::with_password(current, &t).map(|v| a.store.vault.absorb(v)),
-                None => Err(LockError::NoKey),
-            }
+            a.store.open_by_password(current).map(|k| Some(k.id))
         };
-        // Keys of other devices with the same password open too (a change
-        // then writes them all).
-        if r.is_ok() && !current.is_empty() {
-            a.store.open_rest(current);
-        }
         if r.is_ok() {
             a.lock_used = Instant::now();
         }
         r
     };
-    if let Err(e) = opened {
-        list.set_pw_busy(false);
-        list.set_pw_error(
-            t(match e {
-                LockError::Wrong => "Wrong password.",
-                _ => "The locked memo could not be read.",
-            })
-            .into(),
-        );
-        return;
-    }
-    reveal_locked(app);
-    if what == "change" {
-        let r = app.borrow_mut().store.vault.change_password(new);
-        let (n, failed) = match r {
-            Ok(()) => app.borrow_mut().store.reseal_all(),
-            Err(_) => (0, usize::MAX),
-        };
-        list.set_pw_busy(false);
-        if failed == usize::MAX {
-            list.set_pw_error(t("Could not change the password.").into());
+    let key = match key {
+        Ok(k) => k,
+        Err(e) => {
+            list.set_pw_busy(false);
+            list.set_pw_error(t(pw_error_text(&e)).into());
             return;
         }
+    };
+    reveal_locked(app);
+    refresh_boards(app);
+    let new_rec = {
+        let mut a = app.borrow_mut();
+        !a.store.has_v2_key() && !a.store.vault.has_recovery()
+    };
+    if let Some(folder) = board_new {
+        let name = folder.rsplit('/').next().unwrap_or(&folder).to_string();
+        let r = app.borrow_mut().store.vault.new_key(new, &name, new_rec);
+        list.set_pw_busy(false);
+        match r {
+            Ok(k) => {
+                list.set_pw_open(false);
+                if let Some(rec) = &k.recovery {
+                    list.set_pw_recovery(rec.as_str().into());
+                }
+                board_lock_with(app, &folder, k.id);
+            }
+            Err(e) => list.set_pw_error(t(pw_error_text(&e)).into()),
+        }
+        return;
+    }
+    if what == "change" {
+        let Some(id) = key else { return };
+        let r = app.borrow_mut().store.change_password(&id, new, new_rec);
+        list.set_pw_busy(false);
+        let (k, n, failed) = match r {
+            Ok(x) => x,
+            Err(e) => {
+                list.set_pw_error(
+                    t(if matches!(e, LockError::NoRecovery) {
+                        pw_error_text(&e)
+                    } else {
+                        "Could not change the password."
+                    })
+                    .into(),
+                );
+                return;
+            }
+        };
         list.set_pw_open(false);
+        if let Some(rec) = &k.recovery {
+            list.set_pw_recovery(rec.as_str().into());
+        }
         let msg = if failed == 0 {
             tf("Password changed ({} locked memos).", &[&n.to_string()])
         } else {
@@ -2855,55 +3099,101 @@ fn pw_go(app: &Shared, current: &str, new: &str) {
         };
         app.borrow_mut()
             .toast(&msg, if failed == 0 { 0 } else { 1 }, "");
-    } else {
-        list.set_pw_busy(false);
-        list.set_pw_open(false);
-        lock_strays(app);
-        match what.split_once(':') {
-            Some(("lock", f)) => board_lock(app, f, true),
-            Some(("unlock", f)) => board_lock(app, f, false),
-            Some(("new", f)) => new_memo(app, None, Some(f)),
-            Some(("bio", _)) => bio_save(app),
-            _ => {}
-        }
+        return;
+    }
+    list.set_pw_busy(false);
+    list.set_pw_open(false);
+    lock_strays(app);
+    match what.split_once(':') {
+        Some(("unlock", f)) => board_lock(app, f, false),
+        Some(("new", f)) => new_memo(app, None, Some(f)),
+        Some(("bio", _)) => bio_save(app),
+        _ => {}
     }
 }
 
-/// Lock or unlock a board (MEMO-LOCK-DESIGN §9.3); asks for the password
-/// first when the lock is shut.
+/// Lock a board with its own password (asked in the list), or unlock it
+/// (MEMO-LOCK-KEYS §3): a password board needs its cover open first; an
+/// old locked board asks for the password of its memos when shut.
 fn board_lock(app: &Shared, folder: &str, on: bool) {
-    let (open, any, needs) = {
-        let a = app.borrow();
-        let needs = a
-            .store
-            .memos
-            .iter()
-            .any(|m| m.board() == folder && m.locked && !a.store.vault.opens(&m.text));
-        (
-            a.store.vault.is_open(),
-            a.store.a_locked_text().is_some(),
-            needs,
-        )
+    if on {
+        ask_password(app, &format!("lock:{folder}"));
+        return;
+    }
+    let (covered, key) = {
+        let mut a = app.borrow_mut();
+        (a.store.board_shut(folder), a.store.board_key(folder))
     };
-    if on && !open && !any {
-        if !app.borrow().list.window().is_visible() {
-            show_list(app, false);
-        }
-        app.borrow_mut().toast(
-            t("Lock a memo first (its menu): that sets the password."),
-            1,
-            "",
-        );
+    if covered {
+        open_board(app, folder, None);
+        app.borrow_mut()
+            .toast(t("Open the board with its password first."), 1, "");
         return;
     }
-    if (on && !open) || (!on && needs) {
-        ask_password(
-            app,
-            &format!("{}:{folder}", if on { "lock" } else { "unlock" }),
-        );
+    let needs = {
+        let a = app.borrow();
+        key.is_none()
+            && a.store
+                .memos
+                .iter()
+                .any(|m| m.board() == folder && m.locked && !a.store.vault.opens(&m.text))
+    };
+    if needs {
+        ask_password(app, &format!("unlock:{folder}"));
         return;
     }
-    // Unsaved text of the board's windows goes in first (as it is now).
+    save_board_wins(app, folder);
+    let r = {
+        let mut a = app.borrow_mut();
+        a.lock_used = Instant::now();
+        a.list_stale = true;
+        a.board_stale = true;
+        a.store.lock_board(folder, false)
+    };
+    board_wins_locked(app, folder);
+    let failed = r.is_err();
+    app.borrow_mut().toast(
+        t(if failed {
+            "Could not unlock the board."
+        } else {
+            "Board unlocked: its memos are plain again."
+        }),
+        if failed { 1 } else { 0 },
+        "",
+    );
+    refresh_boards(app);
+}
+
+/// Make `folder` a password board of the open key `key`, then hide.
+fn board_lock_with(app: &Shared, folder: &str, key: [u8; 16]) {
+    save_board_wins(app, folder);
+    let r = {
+        let mut a = app.borrow_mut();
+        a.lock_used = Instant::now();
+        a.list_stale = true;
+        a.board_stale = true;
+        a.store.lock_board_with(folder, key)
+    };
+    board_wins_locked(app, folder);
+    let (msg, bad) = match r {
+        Ok((_, 0)) => (t("Board locked with its own password.").to_string(), false),
+        Ok((_, left)) => (
+            tf(
+                "Board locked with its own password; {} memos of other passwords stay as they are.",
+                &[&left.to_string()],
+            ),
+            true,
+        ),
+        Err(_) => (t("Could not lock the board.").to_string(), true),
+    };
+    app.borrow_mut().toast(&msg, if bad { 1 } else { 0 }, "");
+    // Also after a partial failure: the memos it did lock hide.
+    hide_locked_now(app);
+    refresh_boards(app);
+}
+
+/// Unsaved text of a board's windows goes in first (as it is now).
+fn save_board_wins(app: &Shared, folder: &str) {
     let dirty: Vec<usize> = app
         .borrow()
         .wins
@@ -2915,34 +3205,78 @@ fn board_lock(app: &Shared, folder: &str, on: bool) {
     for i in dirty {
         save_win(app, i);
     }
-    let r = {
-        let mut a = app.borrow_mut();
-        a.lock_used = Instant::now();
-        a.list_stale = true;
-        a.board_stale = true;
-        a.store.lock_board(folder, on)
-    };
-    // The board's open windows show their memos' state.
-    {
-        let a = app.borrow();
-        for w in &a.wins {
-            if glasslet_memo_core::store::parent_of(&w.path) == folder {
-                w.ui.set_locked(a.store.get(&w.path).is_some_and(|m| m.locked));
-            }
+}
+
+/// The board's open windows show their memos' state.
+fn board_wins_locked(app: &Shared, folder: &str) {
+    let a = app.borrow();
+    for w in &a.wins {
+        if glasslet_memo_core::store::parent_of(&w.path) == folder {
+            w.ui.set_locked(a.store.get(&w.path).is_some_and(|m| m.locked));
         }
     }
-    let failed = r.is_err();
-    let msg = match (r, on) {
-        (Ok(_), true) => t("Board locked: its memos and new ones are locked."),
-        (Ok(_), false) => t("Board unlocked: its memos are plain again."),
-        (Err(_), true) => t("Could not lock the board."),
-        (Err(_), false) => t("Could not unlock the board."),
+}
+
+/// A password board's cover answered: open its key (password or the
+/// recovery key), then its memos show.
+fn on_board_lock_answer(app: &Shared, bid: i32, what: &str, secret: &str) {
+    let Some(bi) = app.borrow().bw(bid) else {
+        return;
     };
-    app.borrow_mut().toast(msg, if failed { 1 } else { 0 }, "");
-    // Also after a partial failure: the memos it did lock hide.
-    if on {
-        hide_locked_now(app);
+    let ui = app.borrow().boards[bi].ui.clone_strong();
+    ui.set_board_lock_error("".into());
+    if what != "open" && what != "recovery" {
+        return;
     }
+    let back = ui.get_board_lock_stage();
+    ui.set_board_lock_stage(4);
+    let weak = Rc::downgrade(app);
+    let what = what.to_string();
+    let secret = glasslet_memo_core::lock::Zeroizing::new(secret.to_string());
+    // Argon2 takes a moment: the "Opening…" frame shows first.
+    slint::Timer::single_shot(Duration::from_millis(40), move || {
+        let Some(app) = weak.upgrade() else { return };
+        board_open(&app, bid, &what, &secret, back);
+    });
+}
+
+fn board_open(app: &Shared, bid: i32, what: &str, secret: &str, back: i32) {
+    use glasslet_memo_core::lock::LockError;
+    let Some(bi) = app.borrow().bw(bid) else {
+        return;
+    };
+    let (ui, folder) = {
+        let a = app.borrow();
+        (a.boards[bi].ui.clone_strong(), a.boards[bi].folder.clone())
+    };
+    let r = {
+        let mut a = app.borrow_mut();
+        let r = if what == "open" {
+            a.store.open_board(&folder, secret)
+        } else {
+            a.store.open_board_by_recovery(&folder, secret)
+        };
+        if r.is_ok() {
+            a.lock_used = Instant::now();
+        }
+        r
+    };
+    if let Err(e) = r {
+        ui.set_board_lock_stage(back);
+        ui.set_board_lock_error(
+            t(match e {
+                LockError::Wrong if what == "recovery" => "That recovery key does not open it.",
+                LockError::Wrong => "Wrong password.",
+                _ => "The locked board could not be read.",
+            })
+            .into(),
+        );
+        ui.set_board_lock_focus(ui.get_board_lock_focus() + 1);
+        return;
+    }
+    ui.set_board_lock_stage(0);
+    reveal_locked(app);
+    lock_strays(app);
     refresh_boards(app);
 }
 
@@ -3122,6 +3456,12 @@ fn new_memo(app: &Shared, from: Option<&str>, folder: Option<&str>) {
         .map(str::to_string)
         .or_else(|| from.map(|p| glasslet_memo_core::store::parent_of(p).to_string()))
         .unwrap_or_default();
+    // A password board opens on its own cover.
+    let covered = app.borrow_mut().store.board_shut(&place);
+    if covered {
+        open_board(app, &place, None);
+        return;
+    }
     let shut = {
         let mut a = app.borrow_mut();
         !a.store.vault.is_open() && a.store.board_locked(&place)
@@ -6430,6 +6770,16 @@ fn refresh_board(app: &Shared, id: i32) {
     };
     ui.set_hits_text(hits_text.into());
     ui.set_board_name(folder.replace('/', " › ").into());
+    // A password board whose key is shut: its cover (MEMO-LOCK-KEYS §3).
+    let shut = a.store.board_shut(&folder);
+    let stage = ui.get_board_lock_stage();
+    if shut && stage == 0 {
+        ui.set_board_lock_error("".into());
+        ui.set_board_lock_stage(1);
+        ui.set_board_lock_focus(ui.get_board_lock_focus() + 1);
+    } else if !shut && stage != 0 {
+        ui.set_board_lock_stage(0);
+    }
     // The board's own colour: a memo tint (autumn when none is set).
     let bg = a.store.board_mut(&folder).bg_tint();
     let tint = a.tint_of(bg);
@@ -6790,6 +7140,14 @@ fn wire_board(app: &Shared, ui: &BoardWindow, id: i32) {
         let i = a.bw(id)?;
         Some((a.boards[i].ui.clone_strong(), a.boards[i].folder.clone()))
     };
+    ui.on_board_lock_answer({
+        let up = up.clone();
+        move |what, p1, _| {
+            if let Some(app) = up() {
+                on_board_lock_answer(&app, id, &what, &p1);
+            }
+        }
+    });
     ui.on_area_menu({
         let up = up.clone();
         move |x, y| {
@@ -7405,6 +7763,7 @@ fn apply_scan(app: &Shared, started: Instant, listing: glasslet_memo_core::store
                     ui.set_locked(locked);
                     // Locked elsewhere while the lock is shut here: hidden.
                     if sealed && !dirty {
+                        ui.set_lock_ask(sealed_heading(&app.borrow(), p), "".into());
                         ui.set_lock_stage(1);
                         ui.set_read_only(true);
                     }
@@ -7765,6 +8124,7 @@ fn start() -> Result<(), slint::PlatformError> {
         scratch,
         lock_used: Instant::now(),
         lock_ask: None,
+        lock_new_after: false,
         pw_for: String::new(),
         screen_locks: platform::screen_locks(),
         lock_due: false,

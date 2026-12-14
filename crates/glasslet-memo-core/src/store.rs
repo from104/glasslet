@@ -64,6 +64,16 @@ pub struct TrashItem {
     pub modified: u64,
 }
 
+/// A key and what uses it ([`Store::key_uses`]).
+#[derive(Clone, Debug)]
+pub struct KeyUse {
+    pub info: lock::KeyInfo,
+    /// Locked memos (not in the trash) of this key.
+    pub memos: usize,
+    /// Password boards of this key.
+    pub boards: Vec<String>,
+}
+
 /// What [`Store::trash`] hands back, for undo.
 #[derive(Clone, Debug)]
 pub struct Trashed {
@@ -455,10 +465,12 @@ impl Store {
         let path = join(folder, &name);
         // A locked board's memos are locked from the first write.
         let sealed;
-        let text = if self.board_mut(folder).locked {
+        let text = if self.board_locked(folder) {
+            let key = self.key_at(&path);
+            let show = self.show_title(&path);
             sealed = self
                 .vault
-                .encrypt(text, None)
+                .encrypt_as(text, None, key.as_ref(), show)
                 .map_err(|e| io::Error::new(io::ErrorKind::PermissionDenied, e))?;
             sealed.as_str()
         } else {
@@ -572,17 +584,33 @@ impl Store {
             return Ok(text.into());
         }
         let old = m.text.clone();
+        let show = self.show_title(path);
         self.vault
-            .encrypt(text, Some(&old))
+            .encrypt_as(text, Some(&old), None, show)
             .map_err(|e| io::Error::new(io::ErrorKind::PermissionDenied, e))
+    }
+
+    /// Whether a locked memo at `path` writes its `# title` line: not with
+    /// `hideLockedTitles`, never in a password board.
+    pub fn show_title(&mut self, path: &str) -> bool {
+        !self.vault.hide_titles && self.board_key(parent_of(path)).is_none()
+    }
+
+    /// The key a new lock at `path` takes: its password board's, else the
+    /// current one.
+    fn key_at(&mut self, path: &str) -> Option<[u8; 16]> {
+        self.board_key(parent_of(path))
+            .or_else(|| self.vault.current())
     }
 
     /// Write `text` locked with the open key, whatever is on disk: a locked
     /// memo's window kept after its file went ("Keep mine").
     pub fn write_sealed(&mut self, path: &str, text: &str) -> io::Result<()> {
+        let key = self.key_at(path);
+        let show = self.show_title(path);
         let sealed = self
             .vault
-            .encrypt(text, None)
+            .encrypt_as(text, None, key.as_ref(), show)
             .map_err(|e| io::Error::new(io::ErrorKind::PermissionDenied, e))?;
         self.write_file(path, &sealed)
     }
@@ -597,9 +625,6 @@ impl Store {
             return Ok(m.text.clone());
         }
         let t = m.text.clone();
-        if !self.vault.is_open() {
-            return Err(lock::LockError::Closed);
-        }
         self.vault.decrypt(&t)
     }
 
@@ -616,32 +641,15 @@ impl Store {
     /// and opened again before it counts. On any doubt the plain file goes
     /// back as it was.
     pub fn lock(&mut self, path: &str) -> io::Result<()> {
-        let refuse = |e: lock::LockError| io::Error::new(io::ErrorKind::PermissionDenied, e);
-        let Some(m) = self.get(path) else {
-            return Err(io::Error::new(io::ErrorKind::NotFound, "no such memo"));
-        };
-        if m.locked {
-            return Ok(());
-        }
-        if m.lossy {
-            return Err(io::Error::new(io::ErrorKind::InvalidData, "not UTF-8"));
-        }
-        let plain = m.text.clone();
-        let sealed = self.vault.encrypt(&plain, None).map_err(refuse)?;
-        if self.vault.decrypt(&sealed).map_err(refuse)? != plain {
-            return Err(refuse(lock::LockError::Damaged));
-        }
-        let _lock = crate::write_lock(&self.root)?;
-        if self.changed_on_disk(path) {
-            return Err(io::Error::other("changed on disk; try again"));
-        }
-        self.write_file_locked(path, &sealed)?;
-        let back = std::fs::read_to_string(self.abs(path)).unwrap_or_default();
-        if back != sealed || self.vault.decrypt(&back).ok().as_deref() != Some(plain.as_str()) {
-            self.write_file_locked(path, &plain)?;
-            return Err(refuse(lock::LockError::Damaged));
-        }
-        Ok(())
+        self.lock_with(path, None)
+    }
+
+    /// [`Store::lock`] with the key `key` (`None`: the board's or the
+    /// current one).
+    pub fn lock_with(&mut self, path: &str, key: Option<[u8; 16]>) -> io::Result<()> {
+        let key = key.or_else(|| self.key_at(path));
+        let show = self.show_title(path);
+        self.lock_as(path, key, show)
     }
 
     /// Unlock a memo for good: its plain text written back.
@@ -754,6 +762,12 @@ impl Store {
 
     /// Move a memo to another board (folder), under a free name there.
     pub fn move_to(&mut self, path: &str, folder: &str) -> io::Result<String> {
+        self.move_to_as(path, folder, false)
+    }
+
+    /// [`Store::move_to`]; `reseal`: a memo locked with another key goes
+    /// into a password board sealed with the board's key (else refused).
+    pub fn move_to_as(&mut self, path: &str, folder: &str, reseal: bool) -> io::Result<String> {
         if parent_of(path) == folder {
             return Ok(path.into());
         }
@@ -761,19 +775,35 @@ impl Store {
         let stem = stem_of(name);
         let new_name = names::unique_name(names::base_stem(stem), ".md", |n| self.taken(folder, n));
         let to = join(folder, &new_name);
-        // Into a locked board: locked there (refused while the lock is shut).
+        let board_key = self.board_key(folder);
+        let show = !self.vault.hide_titles && board_key.is_none();
+        let (locked, lossy, text) = match self.get(path) {
+            Some(m) => (m.locked, m.lossy, m.text.clone()),
+            None => return Err(io::Error::new(io::ErrorKind::NotFound, "no such memo")),
+        };
+        let denied = |e: lock::LockError| io::Error::new(io::ErrorKind::PermissionDenied, e);
+        // Into a locked board: locked there (refused while its key is shut).
         let lock_there =
-            self.board_mut(folder).locked && self.get(path).is_some_and(|m| !m.locked && !m.lossy);
+            (self.board_mut(folder).locked || board_key.is_some()) && !locked && !lossy;
+        let other_key = locked
+            && board_key.is_some_and(|k| {
+                lock::key_id(&text) != Some(k) || !self.vault.is_current_as(&text, false)
+            });
+        if other_key && !reseal && board_key.is_some_and(|k| lock::key_id(&text) != Some(k)) {
+            return Err(denied(lock::LockError::NoKey));
+        }
+        if (lock_there || other_key) && board_key.is_some_and(|k| !self.vault.is_key_open(&k)) {
+            return Err(denied(lock::LockError::Closed));
+        }
         if lock_there && !self.vault.is_open() {
-            return Err(io::Error::new(
-                io::ErrorKind::PermissionDenied,
-                lock::LockError::Closed,
-            ));
+            return Err(denied(lock::LockError::Closed));
         }
         // Locked where it is, then moved: the board never holds its text
-        // in the clear, and a failed move leaves it locked, not plain.
+        // in the clear (nor its title), and a failed move leaves it locked.
         if lock_there {
-            self.lock(path)?;
+            self.lock_as(path, board_key.or_else(|| self.vault.current()), show)?;
+        } else if other_key && let Some(k) = board_key {
+            self.reseal_as(path, k, false)?;
         }
         self.move_file(path, &to)?;
         Ok(to)
@@ -781,19 +811,63 @@ impl Store {
 
     /// Whether a board is locked (its memos and new ones locked).
     pub fn board_locked(&mut self, folder: &str) -> bool {
-        self.board_mut(folder).locked
+        let b = self.board_mut(folder);
+        b.locked || b.lock_key.is_some()
+    }
+
+    /// A password board's check text (a locked empty memo of its key).
+    pub fn board_check(&mut self, folder: &str) -> Option<String> {
+        self.board_mut(folder)
+            .lock_key
+            .clone()
+            .and_then(|b| lock::check_from_b64(&b))
+    }
+
+    /// A password board's key id (MEMO-LOCK-KEYS §3).
+    pub fn board_key(&mut self, folder: &str) -> Option<[u8; 16]> {
+        self.board_check(folder).and_then(|t| lock::key_id(&t))
+    }
+
+    /// A password board whose key is shut: its window is covered.
+    pub fn board_shut(&mut self, folder: &str) -> bool {
+        self.board_key(folder)
+            .is_some_and(|k| !self.vault.is_key_open(&k))
+    }
+
+    /// Open a password board's key with its password.
+    pub fn open_board(
+        &mut self,
+        folder: &str,
+        password: &str,
+    ) -> Result<lock::KeyInfo, lock::LockError> {
+        let t = self.board_check(folder).ok_or(lock::LockError::Damaged)?;
+        self.vault.open_with_password(password, &t)
+    }
+
+    /// Open a password board's key with the recovery key.
+    pub fn open_board_by_recovery(
+        &mut self,
+        folder: &str,
+        recovery: &str,
+    ) -> Result<lock::KeyInfo, lock::LockError> {
+        let t = self.board_check(folder).ok_or(lock::LockError::Damaged)?;
+        self.vault.open_with_recovery(recovery, &t)
     }
 
     /// Lock or unlock a board: each memo of it (not of its sub-boards) and
     /// the flag. Locking writes the flag first (new memos lock from then
     /// on); unlocking writes it last, once every memo is plain, so a failure
     /// leaves the board locked (its plain memos lock again later).
+    /// Unlocking a password board makes plain its key's memos only (and
+    /// needs that key open); memos of other keys stay locked.
     pub fn lock_board(&mut self, folder: &str, on: bool) -> io::Result<usize> {
+        let denied = |e| io::Error::new(io::ErrorKind::PermissionDenied, e);
         if on && !self.vault.is_open() {
-            return Err(io::Error::new(
-                io::ErrorKind::PermissionDenied,
-                lock::LockError::Closed,
-            ));
+            return Err(denied(lock::LockError::Closed));
+        }
+        let key = self.board_key(folder);
+        if !on && key.is_some_and(|k| !self.vault.is_key_open(&k)) {
+            return Err(denied(lock::LockError::Closed));
         }
         if on {
             self.board_mut(folder).locked = true;
@@ -803,6 +877,7 @@ impl Store {
             .memos
             .iter()
             .filter(|m| m.board() == folder && m.locked != on && !m.lossy)
+            .filter(|m| on || key.is_none() || lock::key_id(&m.text) == key)
             .map(|m| m.path.clone())
             .collect();
         for p in &paths {
@@ -813,14 +888,58 @@ impl Store {
             }
         }
         if !on {
-            self.board_mut(folder).locked = false;
+            let b = self.board_mut(folder);
+            b.locked = false;
+            b.lock_key = None;
             self.save_board(folder)?;
         }
         Ok(paths.len())
     }
 
+    /// Make `folder` a password board of the open key `key`: its check in
+    /// `board.json` first, then its plain memos locked and its memos of
+    /// other open keys (or with a title line) sealed again with `key`.
+    /// (done, left): left = memos of keys not open here, or failed.
+    pub fn lock_board_with(&mut self, folder: &str, key: [u8; 16]) -> io::Result<(usize, usize)> {
+        let check = self
+            .vault
+            .key_check(&key)
+            .map_err(|e| io::Error::new(io::ErrorKind::PermissionDenied, e))?;
+        let b64 = lock::check_to_b64(&check).ok_or_else(|| io::Error::other("check"))?;
+        {
+            let b = self.board_mut(folder);
+            b.locked = true;
+            b.lock_key = Some(b64);
+        }
+        self.save_board(folder)?;
+        let paths: Vec<(String, bool)> = self
+            .memos
+            .iter()
+            .filter(|m| m.board() == folder && !m.lossy)
+            .filter(|m| {
+                !m.locked
+                    || lock::key_id(&m.text) != Some(key)
+                    || !self.vault.is_current_as(&m.text, false)
+            })
+            .map(|m| (m.path.clone(), m.locked))
+            .collect();
+        let (mut done, mut left) = (0, 0);
+        for (p, locked) in paths {
+            let r = if locked {
+                self.reseal_as(&p, key, false)
+            } else {
+                self.lock_as(&p, Some(key), false)
+            };
+            match r {
+                Ok(()) => done += 1,
+                Err(_) => left += 1,
+            }
+        }
+        Ok((done, left))
+    }
+
     /// Plain memos in locked boards (put there by a sync or an older app),
-    /// locked now when the lock is open. The paths locked.
+    /// locked now when the board's key is open. The paths locked.
     pub fn lock_strays(&mut self) -> Vec<String> {
         if !self.vault.is_open() {
             return Vec::new();
@@ -828,7 +947,11 @@ impl Store {
         let boards: Vec<String> = self.boards.clone();
         let mut done = Vec::new();
         for b in boards {
-            if !self.board_mut(&b).locked {
+            if !self.board_locked(&b) {
+                continue;
+            }
+            let key = self.board_key(&b);
+            if key.is_some_and(|k| !self.vault.is_key_open(&k)) {
                 continue;
             }
             let plain: Vec<String> = self
@@ -846,39 +969,337 @@ impl Store {
         done
     }
 
-    /// Write again every locked memo (and locked memo in the trash) whose
-    /// key is open and whose file is not as a write now would make it: after
-    /// a password change or the title setting. (rewritten, failed).
-    /// Locked memos whose key is not open yet (another device made it with
-    /// the same password): opened with `password` where it fits. How many
-    /// keys opened.
+    /// Memos of a password board locked with another key (a sync, an older
+    /// app, a conflict copy): shown as "other key", sealed again only when
+    /// a person says so.
+    pub fn other_key_memos(&mut self, folder: &str) -> Vec<String> {
+        let Some(key) = self.board_key(folder) else {
+            return Vec::new();
+        };
+        self.memos
+            .iter()
+            .filter(|m| m.board() == folder && m.locked && lock::key_id(&m.text) != Some(key))
+            .map(|m| m.path.clone())
+            .collect()
+    }
+
+    /// Locked v1 memos whose key is not open yet (another device made it
+    /// with the same app password): opened with `password` where it fits,
+    /// one try per key id. How many keys opened. v2 keys never open by
+    /// another key's password.
     pub fn open_rest(&mut self, password: &str) -> usize {
         let mut texts: Vec<String> = self
             .memos
             .iter()
-            .filter(|m| m.locked && !self.vault.opens(&m.text))
+            .filter(|m| m.locked)
             .map(|m| m.text.clone())
             .collect();
         texts.extend(
             self.trash_list()
                 .into_iter()
-                .filter(|it| lock::is_locked(&it.text) && !self.vault.opens(&it.text))
+                .filter(|it| lock::is_locked(&it.text))
                 .map(|it| it.text),
         );
+        let mut tried: Vec<[u8; 16]> = Vec::new();
         let mut n = 0;
         for t in texts {
-            // One try per key: a text of a key opened just now is skipped.
-            if self.vault.opens(&t) {
+            let Some(info) = lock::key_info(&t) else {
+                continue;
+            };
+            if info.v2 || tried.contains(&info.id) || self.vault.is_key_open(&info.id) {
                 continue;
             }
-            if let Ok(v) = lock::Vault::with_password(password, &t) {
-                self.vault.absorb(v);
+            tried.push(info.id);
+            if self.vault.open_with_password(password, &t).is_ok() {
                 n += 1;
             }
         }
         n
     }
 
+    /// One locked text of each key the folder uses (memos, the trash,
+    /// password boards' checks), first seen first.
+    fn key_texts(&mut self) -> Vec<(lock::KeyInfo, String)> {
+        let mut texts: Vec<String> = self
+            .memos
+            .iter()
+            .filter(|m| m.locked)
+            .map(|m| m.text.clone())
+            .collect();
+        texts.extend(
+            self.trash_list()
+                .into_iter()
+                .filter(|it| lock::is_locked(&it.text))
+                .map(|it| it.text),
+        );
+        let boards: Vec<String> = self.boards.clone();
+        texts.extend(boards.iter().filter_map(|b| self.board_check(b)));
+        let mut out: Vec<(lock::KeyInfo, String)> = Vec::new();
+        for t in texts {
+            if let Some(info) = lock::key_info(&t)
+                && !out.iter().any(|(i, _)| i.id == info.id)
+            {
+                out.push((info, t));
+            }
+        }
+        out
+    }
+
+    /// Open, with `password`, the first key of the folder not open yet that
+    /// it opens (one Argon2 run per key tried); a key open already that it
+    /// opens is returned without a run. [`lock::LockError::Wrong`] when none.
+    pub fn open_by_password(&mut self, password: &str) -> Result<lock::KeyInfo, lock::LockError> {
+        let keys = self.key_texts();
+        if keys.is_empty() {
+            return Err(lock::LockError::NoKey);
+        }
+        for (info, _) in keys.iter().filter(|(i, _)| self.vault.is_key_open(&i.id)) {
+            if self.vault.password_opens(&info.id, password) {
+                return Ok(info.clone());
+            }
+        }
+        for (info, t) in &keys {
+            if !self.vault.is_key_open(&info.id)
+                && self.vault.open_with_password(password, t).is_ok()
+            {
+                return Ok(info.clone());
+            }
+        }
+        Err(lock::LockError::Wrong)
+    }
+
+    /// Open every key of the folder that the recovery key opens (one
+    /// recovery key opens every v2 key; a v1 key has its own). How many
+    /// opened; [`lock::LockError::Wrong`] when none.
+    pub fn open_by_recovery(&mut self, recovery: &str) -> Result<usize, lock::LockError> {
+        let keys = self.key_texts();
+        if keys.is_empty() {
+            return Err(lock::LockError::NoKey);
+        }
+        let mut n = 0;
+        for (info, t) in &keys {
+            if !self.vault.is_key_open(&info.id)
+                && self.vault.open_with_recovery(recovery, t).is_ok()
+            {
+                n += 1;
+            }
+        }
+        if n == 0 {
+            return Err(lock::LockError::Wrong);
+        }
+        Ok(n)
+    }
+
+    /// The folder has a v2 key: a new password joins its recovery key.
+    pub fn has_v2_key(&mut self) -> bool {
+        self.key_texts().iter().any(|(i, _)| i.v2)
+    }
+
+    /// Lock `path` (plain) with `key`, the title line shown or not.
+    fn lock_as(&mut self, path: &str, key: Option<[u8; 16]>, show: bool) -> io::Result<()> {
+        let refuse = |e: lock::LockError| io::Error::new(io::ErrorKind::PermissionDenied, e);
+        let Some(m) = self.get(path) else {
+            return Err(io::Error::new(io::ErrorKind::NotFound, "no such memo"));
+        };
+        if m.locked {
+            return Ok(());
+        }
+        if m.lossy {
+            return Err(io::Error::new(io::ErrorKind::InvalidData, "not UTF-8"));
+        }
+        let plain = m.text.clone();
+        let sealed = self
+            .vault
+            .encrypt_as(&plain, None, key.as_ref(), show)
+            .map_err(refuse)?;
+        if self.vault.decrypt(&sealed).map_err(refuse)? != plain {
+            return Err(refuse(lock::LockError::Damaged));
+        }
+        let _lock = crate::write_lock(&self.root)?;
+        if self.changed_on_disk(path) {
+            return Err(io::Error::other("changed on disk; try again"));
+        }
+        self.write_file_locked(path, &sealed)?;
+        let back = std::fs::read_to_string(self.abs(path)).unwrap_or_default();
+        if back != sealed || self.vault.decrypt(&back).ok().as_deref() != Some(plain.as_str()) {
+            self.write_file_locked(path, &plain)?;
+            return Err(refuse(lock::LockError::Damaged));
+        }
+        Ok(())
+    }
+
+    /// Seal a locked memo again with the open key `key` (split, merge,
+    /// password change, moves into a password board). Its old key must be
+    /// open; the file must not have changed outside meanwhile.
+    pub fn reseal_as(&mut self, path: &str, key: [u8; 16], show: bool) -> io::Result<()> {
+        let denied = |e| io::Error::new(io::ErrorKind::PermissionDenied, e);
+        let Some(m) = self.get(path) else {
+            return Err(io::Error::new(io::ErrorKind::NotFound, "no such memo"));
+        };
+        if !m.locked {
+            return self.lock_as(path, Some(key), show);
+        }
+        let old = m.text.clone();
+        let plain = self.vault.decrypt(&old).map_err(denied)?;
+        let sealed = self
+            .vault
+            .encrypt_as(&plain, None, Some(&key), show)
+            .map_err(denied)?;
+        if self.vault.decrypt(&sealed).ok().as_deref() != Some(plain.as_str()) {
+            return Err(denied(lock::LockError::Damaged));
+        }
+        let _lock = crate::write_lock(&self.root)?;
+        if self.changed_on_disk(path) || std::fs::read(self.abs(path))? != old.as_bytes() {
+            return Err(io::Error::other("changed on disk"));
+        }
+        self.write_file_locked(path, &sealed)
+    }
+
+    /// Seal memos again with the open key `to` (split, merge). (done,
+    /// failed).
+    pub fn reseal_to(&mut self, paths: &[String], to: [u8; 16]) -> (usize, usize) {
+        let (mut done, mut failed) = (0, 0);
+        for p in paths {
+            let show = self.show_title(p);
+            match self.reseal_as(p, to, show) {
+                Ok(()) => done += 1,
+                Err(_) => failed += 1,
+            }
+        }
+        (done, failed)
+    }
+
+    /// A new password for the open key `id` (MEMO-LOCK-KEYS §6): a new key
+    /// with the same name, and every memo, memo in the trash and password
+    /// board of the old key moved to it. (the new key, done, failed).
+    /// Failed files still open by the old password.
+    pub fn change_password(
+        &mut self,
+        id: &[u8; 16],
+        password: &str,
+        new_recovery: bool,
+    ) -> Result<(lock::NewKey, usize, usize), lock::LockError> {
+        self.change_password_with(id, password, new_recovery, lock::PASSWORD_COST)
+    }
+
+    pub(crate) fn change_password_with(
+        &mut self,
+        id: &[u8; 16],
+        password: &str,
+        new_recovery: bool,
+        cost: (u32, u32, u32),
+    ) -> Result<(lock::NewKey, usize, usize), lock::LockError> {
+        let k = self
+            .vault
+            .change_password_with(id, password, new_recovery, cost)?;
+        let to = k.id;
+        let paths: Vec<String> = self
+            .memos
+            .iter()
+            .filter(|m| m.locked && lock::key_id(&m.text) == Some(*id))
+            .map(|m| m.path.clone())
+            .collect();
+        let (mut done, mut failed) = self.reseal_to(&paths, to);
+        let boards: Vec<String> = self.boards.clone();
+        for b in boards {
+            if self.board_key(&b) == Some(*id) {
+                match self.lock_board_with(&b, to) {
+                    Ok((d, _)) => done += d,
+                    Err(_) => failed += 1,
+                }
+            }
+        }
+        let root = self.trash_root();
+        for it in self.trash_list() {
+            if lock::key_id(&it.text) != Some(*id) {
+                continue;
+            }
+            let show = !self.vault.hide_titles && !lock::title(&it.text).is_empty();
+            match self.reseal_trash(&root, &it, Some(to), show) {
+                Ok(()) => done += 1,
+                Err(_) => failed += 1,
+            }
+        }
+        Ok((k, done, failed))
+    }
+
+    fn reseal_trash(
+        &mut self,
+        root: &Path,
+        it: &TrashItem,
+        key: Option<[u8; 16]>,
+        show: bool,
+    ) -> io::Result<()> {
+        self.vault
+            .decrypt(&it.text)
+            .and_then(|plain| {
+                let s = match key {
+                    Some(k) => self.vault.encrypt_as(&plain, None, Some(&k), show)?,
+                    None => self.vault.encrypt_as(&plain, Some(&it.text), None, show)?,
+                };
+                (self.vault.decrypt(&s).ok().as_deref() == Some(plain.as_str()))
+                    .then_some(s)
+                    .ok_or(lock::LockError::Damaged)
+            })
+            .map_err(|e| io::Error::new(io::ErrorKind::PermissionDenied, e))
+            .and_then(|s| {
+                let _lock = crate::write_lock(&self.root)?;
+                // Purged, restored or changed meanwhile: left alone.
+                let f = root.join(&it.path);
+                if std::fs::read(&f)? != it.text.as_bytes() {
+                    return Err(io::Error::other("changed on disk"));
+                }
+                crate::write_atomic(&f, &s)
+            })
+    }
+
+    /// Every key the folder uses (memos, the trash, password boards): its
+    /// info, how many memos, and the boards it guards. No secret.
+    pub fn key_uses(&mut self) -> Vec<KeyUse> {
+        let mut out: Vec<KeyUse> = Vec::new();
+        let mut add = |info: lock::KeyInfo, memo: bool, board: Option<String>| {
+            let i = match out.iter().position(|u| u.info.id == info.id) {
+                Some(i) => i,
+                None => {
+                    out.push(KeyUse {
+                        info,
+                        memos: 0,
+                        boards: Vec::new(),
+                    });
+                    out.len() - 1
+                }
+            };
+            out[i].memos += usize::from(memo);
+            if let Some(b) = board {
+                out[i].boards.push(b);
+            }
+        };
+        for m in self.memos.iter().filter(|m| m.locked) {
+            if let Some(i) = lock::key_info(&m.text) {
+                add(i, true, None);
+            }
+        }
+        for it in self.trash_list() {
+            if let Some(i) = lock::key_info(&it.text) {
+                add(i, false, None);
+            }
+        }
+        let boards: Vec<String> = self.boards.clone();
+        let checks: Vec<(String, String)> = boards
+            .into_iter()
+            .filter_map(|b| self.board_check(&b).map(|t| (b, t)))
+            .collect();
+        for (b, t) in checks {
+            if let Some(i) = lock::key_info(&t) {
+                add(i, false, Some(b));
+            }
+        }
+        out
+    }
+
+    /// Write again every locked memo (and locked memo in the trash) whose
+    /// key is open and whose file is not as a write now would make it: after
+    /// a key rename or the title setting. (rewritten, failed).
     pub fn reseal_all(&mut self) -> (usize, usize) {
         let (mut done, mut failed) = (0, 0);
         // A locked memo whose key is not open is not written: a failure.
@@ -887,65 +1308,36 @@ impl Store {
             .iter()
             .filter(|m| m.locked && !m.lossy && !self.vault.opens(&m.text))
             .count();
-        let stale: Vec<String> = self
+        let open: Vec<(String, String)> = self
             .memos
             .iter()
-            .filter(|m| m.locked && self.vault.opens(&m.text) && !self.vault.is_current(&m.text))
-            .map(|m| m.path.clone())
+            .filter(|m| m.locked && self.vault.opens(&m.text))
+            .map(|m| (m.path.clone(), m.text.clone()))
             .collect();
-        for p in stale {
-            let r = self
-                .plain(&p)
-                .map_err(|e| io::Error::new(io::ErrorKind::PermissionDenied, e));
-            match r.and_then(|plain| {
-                let _lock = crate::write_lock(&self.root)?;
-                let old = self.get(&p).map(|m| m.text.clone()).unwrap_or_default();
-                // Written by someone else meanwhile (same size, same tick
-                // too): left alone.
-                if self.changed_on_disk(&p) || std::fs::read(self.abs(&p))? != old.as_bytes() {
-                    return Err(io::Error::other("changed on disk"));
-                }
-                let sealed = self
-                    .vault
-                    .encrypt(&plain, Some(&old))
-                    .map_err(|e| io::Error::new(io::ErrorKind::PermissionDenied, e))?;
-                if self.vault.decrypt(&sealed).ok().as_deref() != Some(plain.as_str()) {
-                    return Err(io::Error::other("does not open"));
-                }
-                self.write_file_locked(&p, &sealed)
-            }) {
+        for (p, text) in open {
+            let show = self.show_title(&p);
+            if self.vault.is_current_as(&text, show) {
+                continue;
+            }
+            let Some(key) = lock::key_id(&text) else {
+                failed += 1;
+                continue;
+            };
+            match self.reseal_as(&p, key, show) {
                 Ok(()) => done += 1,
                 Err(_) => failed += 1,
             }
         }
         let root = self.trash_root();
         for it in self.trash_list() {
-            if !lock::is_locked(&it.text)
-                || !self.vault.opens(&it.text)
-                || self.vault.is_current(&it.text)
-            {
+            if !lock::is_locked(&it.text) || !self.vault.opens(&it.text) {
                 continue;
             }
-            let r = self
-                .vault
-                .decrypt(&it.text)
-                .and_then(|plain| {
-                    let s = self.vault.encrypt(&plain, Some(&it.text))?;
-                    (self.vault.decrypt(&s).ok().as_deref() == Some(plain.as_str()))
-                        .then_some(s)
-                        .ok_or(lock::LockError::Damaged)
-                })
-                .map_err(|e| io::Error::new(io::ErrorKind::PermissionDenied, e))
-                .and_then(|s| {
-                    let _lock = crate::write_lock(&self.root)?;
-                    // Purged, restored or changed meanwhile: left alone.
-                    let f = root.join(&it.path);
-                    if std::fs::read(&f)? != it.text.as_bytes() {
-                        return Err(io::Error::other("changed on disk"));
-                    }
-                    crate::write_atomic(&f, &s)
-                });
-            match r {
+            let show = !self.vault.hide_titles && !lock::title(&it.text).is_empty();
+            if self.vault.is_current_as(&it.text, show) {
+                continue;
+            }
+            match self.reseal_trash(&root, &it, None, show) {
                 Ok(()) => done += 1,
                 Err(_) => failed += 1,
             }
@@ -1349,74 +1741,148 @@ mod tests {
         d
     }
 
+    const FAST: (u32, u32, u32) = (64, 1, 1);
+
+    fn disk(s: &Store, p: &str) -> String {
+        std::fs::read_to_string(s.abs(p)).unwrap()
+    }
+
     #[test]
-    fn second_key_opens_and_counts() {
-        // Two devices set up the lock apart with the same password.
+    fn keys_split_merge_and_change() {
         let d = temp();
         let mut s = Store::open(&d).unwrap();
         let a = s.create("", "# 하나\n", "", None).unwrap();
         let b = s.create("", "# 둘\n", "", None).unwrap();
-        s.vault = lock::Vault::create_with("pw", (64, 1, 1)).unwrap().vault;
+        let n = lock::Vault::create_with("one", FAST).unwrap();
+        let rec = n.recovery;
+        s.vault = n.vault;
+        let one = s.vault.current().unwrap();
         s.lock(&a).unwrap();
-        s.vault = lock::Vault::create_with("pw", (64, 1, 1)).unwrap().vault;
         s.lock(&b).unwrap();
-        // Only b's key open: a change would leave a behind, and says so.
-        s.vault.change_password_with("new", (64, 1, 1)).unwrap();
-        assert_eq!(s.reseal_all(), (1, 1));
-        assert_eq!(s.open_rest("pw"), 1);
-        s.vault.change_password_with("new", (64, 1, 1)).unwrap();
-        assert_eq!(s.reseal_all(), (2, 0));
-        for p in [&a, &b] {
-            let disk = std::fs::read_to_string(s.abs(p)).unwrap();
-            assert!(lock::Vault::with_password("new", &disk).is_ok());
-        }
+        // Split: b gets its own password; one recovery key for both.
+        let two = s.vault.new_key_with("two", "카드", false, FAST).unwrap().id;
+        assert_eq!(s.reseal_to(std::slice::from_ref(&b), two), (1, 0));
+        assert!(lock::Vault::with_password("one", &disk(&s, &b)).is_err());
+        assert!(lock::Vault::with_password("two", &disk(&s, &b)).is_ok());
+        assert!(lock::Vault::with_recovery(&rec, &disk(&s, &b)).is_ok());
+        let uses = s.key_uses();
+        assert_eq!(uses.len(), 2);
+        assert!(uses.iter().any(|u| u.info.name == "카드" && u.memos == 1));
+        // A new password for key one: a new key id, a's file moves to it.
+        s.trash(&a).unwrap();
+        let (k, done, failed) = s.change_password_with(&one, "uno", false, FAST).unwrap();
+        assert_eq!((done, failed), (1, 0));
+        assert_ne!(k.id, one);
+        let t = &s.trash_list()[0].text;
+        assert!(lock::Vault::with_password("uno", t).is_ok());
+        assert!(lock::Vault::with_password("one", t).is_err());
+        // Merge: b back under the new key.
+        assert_eq!(s.reseal_to(std::slice::from_ref(&b), k.id), (1, 0));
+        assert!(lock::Vault::with_password("uno", &disk(&s, &b)).is_ok());
+        // Hide one key: its memos shut, the other key stays open.
+        s.vault.forget(&k.id);
+        assert!(s.plain(&b).is_err());
+        // The app's prompts: a password opens its own key only; the
+        // recovery key opens them all.
+        assert!(s.has_v2_key());
+        assert!(matches!(
+            s.open_by_password("x"),
+            Err(lock::LockError::Wrong)
+        ));
+        assert_eq!(s.open_by_password("uno").unwrap().id, k.id);
+        assert!(s.plain(&b).is_ok());
+        s.vault = lock::Vault::default();
+        assert_eq!(s.open_by_recovery(&rec).unwrap(), 1);
+        assert!(s.vault.is_key_open(&k.id));
+        let _ = std::fs::remove_dir_all(&d);
     }
 
     #[test]
-    fn password_change_titles_and_board_lock() {
+    fn password_board() {
+        let d = temp();
+        let mut s = Store::open(&d).unwrap();
+        s.vault = lock::Vault::create_with("app", FAST).unwrap().vault;
+        let app = s.vault.current().unwrap();
+        s.new_board("", "금고", "").unwrap();
+        let plain = s.create("금고", "# 은행\n1234", "", None).unwrap();
+        let other = s.create("", "# 다른\nx", "", None).unwrap();
+        s.lock(&other).unwrap();
+        let key = s
+            .vault
+            .new_key_with("board", "금고", false, FAST)
+            .unwrap()
+            .id;
+        assert_eq!(s.lock_board_with("금고", key).unwrap(), (1, 0));
+        // Its memos: the board key, no title line.
+        let t = disk(&s, &plain);
+        assert_eq!(lock::key_id(&t), Some(key));
+        assert_eq!(lock::title(&t), "");
+        assert_eq!(s.plain(&plain).unwrap(), "# 은행\n1234");
+        // New memos there take the board key.
+        s.vault.set_current(&app);
+        let new = s.create("금고", "# 새\n5", "", None).unwrap();
+        assert_eq!(lock::key_id(&disk(&s, &new)), Some(key));
+        assert_eq!(lock::title(&disk(&s, &new)), "");
+        // A memo of another key moves in only when resealed.
+        assert!(s.move_to(&other, "금고").is_err());
+        let moved = s.move_to_as(&other, "금고", true).unwrap();
+        assert_eq!(lock::key_id(&disk(&s, &moved)), Some(key));
+        assert_eq!(lock::title(&disk(&s, &moved)), "");
+        // Another start: the board is shut until its password.
+        let mut o = Store::open(&d).unwrap();
+        assert!(o.board_shut("금고"));
+        // Another key open does not let a new memo in.
+        let app_memo = s.create("", "# 앱\ny", "", None).unwrap();
+        s.lock_with(&app_memo, Some(app)).unwrap();
+        o.scan();
+        o.vault = lock::Vault::with_password("app", &disk(&s, &app_memo)).unwrap();
+        assert!(o.create("금고", "x", "", None).is_err());
+        assert!(o.move_to(&app_memo, "금고").is_err());
+        assert!(o.open_board("금고", "app").is_err());
+        o.open_board("금고", "board").unwrap();
+        assert!(!o.board_shut("금고"));
+        assert_eq!(o.plain(&plain).unwrap(), "# 은행\n1234");
+        // A memo of another key put there from outside: shown as such.
+        let mut apart = lock::Vault::create_with("x", FAST).unwrap().vault;
+        std::fs::write(d.join("금고/stray.md"), apart.encrypt("s", None).unwrap()).unwrap();
+        o.scan();
+        assert_eq!(o.other_key_memos("금고"), vec!["금고/stray.md".to_string()]);
+        // Unlocking: only the board key's memos, then the flags go.
+        assert!(o.lock_board("금고", false).is_ok());
+        assert!(!o.board_locked("금고"));
+        assert!(o.get("금고/stray.md").unwrap().locked);
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn titles_and_legacy_board_lock() {
         let d = temp();
         let mut s = Store::open(&d).unwrap();
         let a = s.create("", "# 통장\n번호 1\n", "", None).unwrap();
-        s.vault = lock::Vault::create_with("old", (64, 1, 1)).unwrap().vault;
+        s.vault = lock::Vault::create_with("old", FAST).unwrap().vault;
         s.lock(&a).unwrap();
         s.trash(&a).unwrap();
         let b = s.create("", "# 카드\n번호 2\n", "", None).unwrap();
         s.lock(&b).unwrap();
-        // A new password: every locked file (the trash too) opens by it only.
-        assert!(s.vault.password_opens("old") && !s.vault.password_opens("new"));
-        s.vault.change_password_with("new", (64, 1, 1)).unwrap();
-        assert_eq!(s.reseal_all(), (2, 0));
         assert_eq!(s.reseal_all(), (0, 0));
-        let disk = std::fs::read_to_string(s.abs(&b)).unwrap();
-        assert!(lock::Vault::with_password("old", &disk).is_err());
-        assert!(lock::Vault::with_password("new", &disk).is_ok());
-        let t = &s.trash_list()[0].text;
-        assert!(lock::Vault::with_password("new", t).is_ok());
         // Hidden titles: the title line goes; the text stays.
         s.vault.hide_titles = true;
         assert_eq!(s.reseal_all(), (2, 0));
-        assert_eq!(
-            lock::title(&std::fs::read_to_string(s.abs(&b)).unwrap()),
-            ""
-        );
+        assert_eq!(lock::title(&disk(&s, &b)), "");
         assert_eq!(s.plain(&b).unwrap(), "# 카드\n번호 2\n");
-        // Shown again: the title line comes back.
+        // Shown again: the title line comes back (the trash's stays hidden).
         s.vault.hide_titles = false;
-        assert_eq!(s.reseal_all(), (2, 0));
-        assert_eq!(
-            lock::title(&std::fs::read_to_string(s.abs(&b)).unwrap()),
-            "카드"
-        );
-        // A locked board: its memos lock, new and moved ones too.
+        assert_eq!(s.reseal_all(), (1, 0));
+        assert_eq!(lock::title(&disk(&s, &b)), "카드");
+        // A locked board without a password of its own: its memos lock,
+        // new and moved ones too.
         s.new_board("", "금고", "").unwrap();
         let plain = s.create("", "plain", "", None).unwrap();
         let inside = s.create("금고", "inside", "", None).unwrap();
         assert_eq!(s.lock_board("금고", true).unwrap(), 1);
         assert!(s.get(&inside).unwrap().locked);
         let new = s.create("금고", "new one", "", None).unwrap();
-        assert!(lock::is_locked(
-            &std::fs::read_to_string(s.abs(&new)).unwrap()
-        ));
+        assert!(lock::is_locked(&disk(&s, &new)));
         let moved = s.move_to(&plain, "금고").unwrap();
         assert!(s.get(&moved).unwrap().locked);
         // The flag is in board.json; a shut lock refuses new memos there.
@@ -1429,6 +1895,7 @@ mod tests {
         assert_eq!(s.lock_strays(), vec!["금고/stray.md".to_string()]);
         assert_eq!(s.lock_board("금고", false).unwrap(), 4);
         assert!(!s.board_locked("금고"));
+        let _ = std::fs::remove_dir_all(&d);
     }
 
     #[test]

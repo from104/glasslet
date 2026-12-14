@@ -95,6 +95,9 @@ pub struct Board {
     pub cards: BTreeMap<String, Card>,
     /// Every memo of the board is locked, new ones too (MEMO-LOCK-DESIGN §9.3).
     pub locked: bool,
+    /// A password board's key (MEMO-LOCK-KEYS §3): the base64 of a locked
+    /// empty text of that key, so its password opens with no memo in it.
+    pub lock_key: Option<String>,
     other: Map<String, Value>,
 }
 
@@ -106,6 +109,7 @@ impl Default for Board {
             pan: (0.0, 0.0),
             cards: BTreeMap::new(),
             locked: false,
+            lock_key: None,
             other: Map::new(),
         }
     }
@@ -140,7 +144,12 @@ impl Board {
             }
         }
         b.locked = o.get("locked").and_then(Value::as_bool).unwrap_or(false);
-        for k in ["v", "bg", "zoom", "pan", "cards", "locked"] {
+        b.lock_key = o
+            .get("lockKey")
+            .and_then(Value::as_str)
+            .filter(|s| !s.is_empty())
+            .map(str::to_string);
+        for k in ["v", "bg", "zoom", "pan", "cards", "locked", "lockKey"] {
             o.remove(k);
         }
         b.other = o;
@@ -164,6 +173,9 @@ impl Board {
         o.insert("cards".into(), Value::Object(cards));
         if self.locked {
             o.insert("locked".into(), json!(true));
+        }
+        if let Some(k) = &self.lock_key {
+            o.insert("lockKey".into(), json!(k));
         }
         serde_json::to_string_pretty(&Value::Object(o)).unwrap_or_default() + "\n"
     }

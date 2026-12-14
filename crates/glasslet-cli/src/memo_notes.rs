@@ -15,7 +15,7 @@ use crate::day::{no_more, take_flag, take_opt};
 /// `memo lock --titles hide|show`: locked memos without (or with) their
 /// `# title` line. Every locked memo is written again now, so the password
 /// is needed when there is one.
-fn lock_titles(ctx: &mut Ctx, t: &str, pw: Option<&str>) -> CliResult<()> {
+fn lock_titles(ctx: &mut Ctx, t: &str, pw: &Pw) -> CliResult<()> {
     let hide = match t {
         "hide" | "hidden" => true,
         "show" | "shown" => false,
@@ -41,21 +41,18 @@ fn lock_titles(ctx: &mut Ctx, t: &str, pw: Option<&str>) -> CliResult<()> {
         .map(|t| t.text)
         .collect();
     if !locked.is_empty() || !trashed.is_empty() {
-        let Some(pw) = pw else {
+        if pw.is_none() {
             return Err(locked_err(
-                "memo lock --titles: locked memos are written again; give the password with --password-stdin",
+                "memo lock --titles: locked memos are written again; give the passwords with --password-stdin or --password-file",
             ));
-        };
-        // Each memo by its own key (two devices may differ).
-        for p in &locked {
-            open_lock(&mut ctx.store, p, Some(pw))?;
         }
+        // Each memo by its own key.
+        for p in &locked {
+            open_lock(&mut ctx.store, p, pw)?;
+        }
+        // The trash's where a password fits (the rest stay as they are).
         for t in &trashed {
-            if !ctx.store.vault.opens(t)
-                && let Ok(v) = glasslet_memo_core::lock::Vault::with_password(pw, t)
-            {
-                ctx.store.vault.absorb(v);
-            }
+            let _ = open_text(&mut ctx.store, t, "trash", pw);
         }
     }
     // The memos first, then the setting: a running Memo that takes the
@@ -103,11 +100,22 @@ Usage:
   memo search Q [--board B] [--limit N]
   memo show ID [--raw]               the text (--raw: only the text, nothing added)
   memo edit ID [TEXT|-] [--append]   replace (or add to) the text; with neither, $EDITOR
-  memo lock ID... [--set]            lock (encrypt) memos; --set makes the first password
+  memo lock ID... [--new-key [--name N]|--key PREFIX]
+                                     lock (encrypt) memos: with a new key (its own
+                                     password), a key from `memo key ls`, or the key
+                                     the password opens
   memo unlock ID...                  unlock for good (the plain text written back)
-  memo lock --board B | unlock --board B
-                                     a locked board: its memos and new ones are locked
-  memo lock --change-password        a new password (stdin: the current, then the new)
+  memo lock --board B [--new-key [--name N]|--key PREFIX] | unlock --board B
+                                     a locked board: its memos and new ones are locked;
+                                     with a key, a password board (its own password)
+  memo lock --change-password        a new password for every key the current one opens
+                                     (stdin: the current, then the new)
+  memo key ls                        the keys here: prefix, name, memos, boards (no secret)
+  memo key split ID... [--name N]    those memos to a new key (stdin: current, then new)
+  memo key merge PREFIX... --into PREFIX
+                                     memos of keys moved to one key (--password-file)
+  memo key passwd PREFIX             a new password for a key (stdin: current, then new)
+  memo key rename PREFIX NAME        a key's name (shown on its password prompt)
   memo lock --titles hide|show       locked memos without (with) their `# title` line;
                                      every locked memo is written again
   memo hide                          a running Memo hides every locked memo now
@@ -125,9 +133,14 @@ ID: a memo's id (its file name without .md), the start of it, its path (업무/2
 B: a board's path (업무/회의) or as the app shows it (업무 › 회의).
 Locked memos: show, edit, lock and unlock read the password from the first
   line of standard input with --password-stdin (never from an argument). The
-  rest of standard input is the text for `edit ID -`. `lock --set` prints the
-  recovery key once. new, import and mv into a locked board need
-  --password-stdin too (import: one password for every file or line).
+  rest of standard input is the text for `edit ID -` or a new password.
+  --password-file F: several keys' passwords, one a line, `PREFIX<TAB>password`
+  or the password alone (tried on each key, 32 tries at most). Each key has its
+  own password (--new-key: the first line of --password-stdin, never a file
+  line); one recovery key opens them all, printed once when it is made
+  (--new-recovery makes another). new, import and mv into a locked board need a
+  password too (import: one for every file or line); mv of a locked memo into a
+  password board needs --reseal.
   A locked memo's first line (`# title`) stays plain text, on disk and on
   Google Drive, unless `memo lock --titles hide`: never put a secret in it.
   Writes that leave a title plain warn on stderr and in JSON \"warnings\".
@@ -148,77 +161,241 @@ fn locked_err(msg: impl Into<String>) -> CliError {
     }
 }
 
-/// `--password-stdin`: the first line of standard input. What follows it
-/// stays for `edit ID -`.
-fn password_from_stdin(a: &mut Vec<String>) -> CliResult<Option<String>> {
-    if !take_flag(a, "--password-stdin") {
-        return Ok(None);
-    }
-    let mut line = String::new();
-    std::io::stdin()
-        .read_line(&mut line)
-        .map_err(|e| CliError::err(format!("Failed to read stdin: {e}")))?;
-    let pw = line.trim_end_matches(['\n', '\r']).to_string();
-    if pw.is_empty() {
-        return Err(CliError::usage("--password-stdin: the first line is empty"));
-    }
-    Ok(Some(pw))
+/// Passwords given to a command: the first line of standard input
+/// (`--password-stdin`) and the lines of `--password-file FILE`
+/// (`PREFIX<TAB>password` or the password alone). Never from argv.
+#[derive(Default)]
+struct Pw {
+    items: Vec<(Option<String>, glasslet_memo_core::lock::Zeroizing<String>)>,
+    /// Argon2 runs so far (each costs 64 MiB and a moment).
+    tries: std::cell::Cell<usize>,
+    /// The first item is `--password-stdin`'s line.
+    stdin: bool,
 }
 
-/// Open the lock with the password, when the memo needs it.
-fn open_lock(store: &mut Store, path: &str, pw: Option<&str>) -> CliResult<()> {
-    let locked = store.get(path).is_some_and(|m| m.locked);
-    // Open already, or by a key open already.
-    if !locked || store.plain(path).is_ok() {
-        return Ok(());
+/// Unprefixed passwords are tried on each key id that must open, up to
+/// this many runs in all; past it the command asks for key prefixes.
+const MAX_TRIES: usize = 32;
+
+impl Pw {
+    fn is_some(&self) -> bool {
+        !self.items.is_empty()
     }
-    let Some(pw) = pw else {
-        return Err(locked_err(format!(
-            "{} is locked; give the password with --password-stdin",
-            id_of(path)
-        )));
-    };
-    let text = store.get(path).map(|m| m.text.clone()).unwrap_or_default();
-    let v = glasslet_memo_core::lock::Vault::with_password(pw, &text).map_err(|e| {
-        if e == glasslet_memo_core::lock::LockError::Wrong {
-            locked_err("wrong password")
-        } else {
-            CliError::err(format!("{}: {e}", id_of(path)))
+    fn is_none(&self) -> bool {
+        self.items.is_empty()
+    }
+    /// The first password (a new key's, `--set`'s).
+    /// A new key's password: `--password-stdin`'s line only, never a
+    /// line of `--password-file` (those are other keys' passwords).
+    fn new_password(&self) -> CliResult<String> {
+        match self.items.first() {
+            Some((_, p)) if self.stdin => Ok(p.to_string()),
+            _ => Err(CliError::usage(
+                "--new-key: the new password is the first line of --password-stdin; --password-file holds other keys' passwords",
+            )),
         }
-    })?;
-    store.vault.absorb(v);
-    Ok(())
+    }
+    /// The passwords to try on key `id`: those with its prefix, else the
+    /// ones with none.
+    fn for_key(&self, id: &[u8; 16]) -> Vec<&str> {
+        let hex = glasslet_memo_core::lock::id_hex(id);
+        let named: Vec<&str> = self
+            .items
+            .iter()
+            .filter(|(p, _)| {
+                p.as_ref()
+                    .is_some_and(|p| hex.starts_with(&p.to_lowercase()))
+            })
+            .map(|(_, pw)| pw.as_str())
+            .collect();
+        if !named.is_empty() {
+            return named;
+        }
+        self.items
+            .iter()
+            .filter(|(p, _)| p.is_none())
+            .map(|(_, pw)| pw.as_str())
+            .collect()
+    }
 }
 
-/// The next line of standard input (after `--password-stdin`'s): the new
-/// password of `memo lock --change-password`.
-fn next_password_line() -> CliResult<String> {
-    let mut line = String::new();
-    std::io::stdin()
-        .read_line(&mut line)
-        .map_err(|e| CliError::err(format!("Failed to read stdin: {e}")))?;
-    let pw = line.trim_end_matches(['\n', '\r']).to_string();
-    if pw.is_empty() {
-        return Err(CliError::usage(
-            "memo lock --change-password: the second line (the new password) is empty",
-        ));
+/// `--password-stdin` and `--password-file FILE`. What follows the stdin
+/// line stays for `edit ID -` and a new password's line.
+fn read_passwords(a: &mut Vec<String>) -> CliResult<Pw> {
+    let mut pw = Pw::default();
+    if take_flag(a, "--password-stdin") {
+        let mut line = String::new();
+        std::io::stdin()
+            .read_line(&mut line)
+            .map_err(|e| CliError::err(format!("Failed to read stdin: {e}")))?;
+        let p = line.trim_end_matches(['\n', '\r']).to_string();
+        if p.is_empty() {
+            return Err(CliError::usage("--password-stdin: the first line is empty"));
+        }
+        pw.items
+            .push((None, glasslet_memo_core::lock::Zeroizing::new(p)));
+        pw.stdin = true;
+    }
+    if let Some(f) = take_opt(a, "--password-file")? {
+        let text = glasslet_memo_core::lock::Zeroizing::new(
+            std::fs::read_to_string(&f).map_err(|e| CliError::err(format!("{f}: {e}")))?,
+        );
+        warn_readable(&f);
+        for l in text.lines() {
+            let l = l.trim_end_matches('\r');
+            if l.is_empty() {
+                continue;
+            }
+            let item = match l.split_once('\t') {
+                Some((p, w)) if !p.is_empty() && p.chars().all(|c| c.is_ascii_hexdigit()) => {
+                    (Some(p.to_string()), w.to_string())
+                }
+                _ => (None, l.to_string()),
+            };
+            if !item.1.is_empty() {
+                pw.items
+                    .push((item.0, glasslet_memo_core::lock::Zeroizing::new(item.1)));
+            }
+        }
+        if pw.items.is_empty() {
+            return Err(CliError::usage(format!(
+                "--password-file {f}: no password in it"
+            )));
+        }
     }
     Ok(pw)
 }
 
-/// Open the lock against any locked memo here (new locks take its key).
-fn open_any(store: &mut Store, pw: Option<&str>) -> CliResult<()> {
-    let first = store
+/// A password file others may read: said on stderr.
+fn warn_readable(f: &str) {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        if let Ok(m) = std::fs::metadata(f)
+            && m.is_file()
+            && m.permissions().mode() & 0o077 != 0
+        {
+            eprintln!("warning: {f} can be read by other users (chmod 600 it)");
+        }
+    }
+    #[cfg(not(unix))]
+    let _ = f;
+}
+
+/// Open the key of a locked text (a memo's, a board's check) with the
+/// passwords given. Nothing to do when it is open already.
+fn open_text(store: &mut Store, text: &str, what: &str, pw: &Pw) -> CliResult<()> {
+    use glasslet_memo_core::lock::{self, LockError};
+    let Some(info) = lock::key_info(text) else {
+        return Err(CliError::err(format!("{what}: the locked memo is damaged")));
+    };
+    if store.vault.is_key_open(&info.id) || store.vault.decrypt(text).is_ok() {
+        return Ok(());
+    }
+    if pw.is_none() {
+        return Err(locked_err(format!(
+            "{what} is locked; give its password with --password-stdin or --password-file"
+        )));
+    }
+    let cands = pw.for_key(&info.id);
+    for p in &cands {
+        if pw.tries.get() >= MAX_TRIES {
+            return Err(locked_err(format!(
+                "{what}: too many tries; name the key of each password in --password-file (PREFIX<TAB>password, prefixes from `memo key ls`)"
+            )));
+        }
+        pw.tries.set(pw.tries.get() + 1);
+        match store.vault.open_with_password(p, text) {
+            Ok(_) => return Ok(()),
+            Err(LockError::Wrong) => {}
+            Err(e) => return Err(CliError::err(format!("{what}: {e}"))),
+        }
+    }
+    Err(locked_err(format!(
+        "{what}: wrong password (key {})",
+        &lock::id_hex(&info.id)[..8]
+    )))
+}
+
+/// Open the lock with the password, when the memo needs it.
+fn open_lock(store: &mut Store, path: &str, pw: &Pw) -> CliResult<()> {
+    let locked = store.get(path).is_some_and(|m| m.locked);
+    if !locked {
+        return Ok(());
+    }
+    let text = store.get(path).map(|m| m.text.clone()).unwrap_or_default();
+    open_text(store, &text, id_of(path), pw)
+}
+
+/// Open what new memos in a locked board need: a password board's key,
+/// else a key the password opens (an older locked board takes it).
+fn open_board(store: &mut Store, folder: &str, pw: &Pw) -> CliResult<()> {
+    match store.board_check(folder) {
+        Some(t) => {
+            open_text(store, &t, &format!("board {}", board_label(folder)), pw)?;
+            if let Some(k) = store.board_key(folder) {
+                store.vault.set_current(&k);
+            }
+            Ok(())
+        }
+        None => open_any(store, pw),
+    }
+}
+
+fn board_label(folder: &str) -> &str {
+    if folder.is_empty() { "/" } else { folder }
+}
+
+/// Open a key that the password opens among the locked memos here (one
+/// try per key id); new locks take it.
+fn open_any(store: &mut Store, pw: &Pw) -> CliResult<()> {
+    let mut seen: Vec<[u8; 16]> = Vec::new();
+    let texts: Vec<String> = store
         .memos
         .iter()
-        .find(|m| m.locked)
-        .map(|m| m.path.clone());
-    match first {
-        Some(p) => open_lock(store, &p, pw),
-        None => Err(CliError::usage(
-            "no memo is locked yet; set the first password with memo lock ID --set",
-        )),
+        .filter(|m| m.locked)
+        .map(|m| m.text.clone())
+        .collect();
+    if texts.is_empty() {
+        return Err(CliError::usage(
+            "no memo is locked yet; make the first key with memo lock ID --new-key",
+        ));
     }
+    let mut last = None;
+    for t in texts {
+        let Some(id) = glasslet_memo_core::lock::key_id(&t) else {
+            continue;
+        };
+        if seen.contains(&id) {
+            continue;
+        }
+        seen.push(id);
+        match open_text(store, &t, "key", pw) {
+            Ok(()) => {
+                store.vault.set_current(&id);
+                return Ok(());
+            }
+            Err(e) if e.code == EXIT_LOCKED && pw.tries.get() < MAX_TRIES => last = Some(e),
+            Err(e) => return Err(e),
+        }
+    }
+    Err(last.unwrap_or_else(|| locked_err("wrong password")))
+}
+
+/// The next line of standard input (after `--password-stdin`'s): a new
+/// password.
+fn next_password_line(what: &str) -> CliResult<glasslet_memo_core::lock::Zeroizing<String>> {
+    let mut line = String::new();
+    std::io::stdin()
+        .read_line(&mut line)
+        .map_err(|e| CliError::err(format!("Failed to read stdin: {e}")))?;
+    let pw = line.trim_end_matches(['\n', '\r']).to_string();
+    if pw.is_empty() {
+        return Err(CliError::usage(format!(
+            "{what}: the new password's line on standard input is empty"
+        )));
+    }
+    Ok(glasslet_memo_core::lock::Zeroizing::new(pw))
 }
 
 /// A store error that means "the lock is shut" as exit code 4.
@@ -508,7 +685,7 @@ fn new(ctx: &mut Ctx, args: &[String]) -> CliResult<()> {
     let at = take_opt(&mut a, "--created")?
         .map(|c| created_arg(&c))
         .transpose()?;
-    let pw = password_from_stdin(&mut a)?;
+    let pw = read_passwords(&mut a)?;
     let body = match a.first().map(String::as_str) {
         Some("-") => {
             let b = read_stdin_all()?;
@@ -529,7 +706,7 @@ fn new(ctx: &mut Ctx, args: &[String]) -> CliResult<()> {
         None => String::new(),
     };
     if ctx.store.board_locked(&folder) && pw.is_some() {
-        open_any(&mut ctx.store, pw.as_deref())?;
+        open_board(&mut ctx.store, &folder, &pw)?;
     } else if pw.is_some() {
         return Err(CliError::usage(
             "memo new: --password-stdin, but the board is not locked; the memo would be plain text",
@@ -591,7 +768,7 @@ fn import(ctx: &mut Ctx, args: &[String]) -> CliResult<()> {
         Some("now") => Created::Now,
         Some(w) => Created::At(created_arg(w)?),
     };
-    let pw = password_from_stdin(&mut a)?;
+    let pw = read_passwords(&mut a)?;
     let folder = match &board {
         Some(b) => board_known(&ctx.store, b)?,
         None => String::new(),
@@ -666,7 +843,14 @@ fn import(ctx: &mut Ctx, args: &[String]) -> CliResult<()> {
                 "memo import: a board is locked; give the password with --password-stdin",
             ));
         }
-        open_any(&mut ctx.store, pw.as_deref())?;
+        for b in boards
+            .iter()
+            .filter(|b| ctx.store.board_locked(b))
+            .cloned()
+            .collect::<Vec<_>>()
+        {
+            open_board(&mut ctx.store, &b, &pw)?;
+        }
     }
     let mut made = Vec::new();
     let mut failed = None;
@@ -838,14 +1022,14 @@ fn ls(ctx: &mut Ctx, args: &[String], query: Option<String>) -> CliResult<()> {
 fn show(ctx: &mut Ctx, args: &[String]) -> CliResult<()> {
     let mut a = args.to_vec();
     let raw = take_flag(&mut a, "--raw");
-    let pw = password_from_stdin(&mut a)?;
+    let pw = read_passwords(&mut a)?;
     let q = a
         .first()
         .cloned()
         .ok_or_else(|| CliError::usage("memo show ID [--raw] [--password-stdin]"))?;
     no_more(&a[1..])?;
     let path = resolve(&ctx.store, &q)?;
-    open_lock(&mut ctx.store, &path, pw.as_deref())?;
+    open_lock(&mut ctx.store, &path, &pw)?;
     if let Err(e) = ctx.store.plain(&path) {
         return Err(CliError::err(format!("{}: {e}", id_of(&path))));
     }
@@ -925,7 +1109,7 @@ fn in_editor(path: &str, text: &str) -> CliResult<(String, PathBuf)> {
 fn edit(ctx: &mut Ctx, args: &[String]) -> CliResult<()> {
     let mut a = args.to_vec();
     let append = take_flag(&mut a, "--append");
-    let pw = password_from_stdin(&mut a)?;
+    let pw = read_passwords(&mut a)?;
     let q = if a.is_empty() || is_flag(&a[0]) {
         return Err(CliError::usage(
             "memo edit ID [TEXT|-] [--append] [--password-stdin]",
@@ -934,7 +1118,7 @@ fn edit(ctx: &mut Ctx, args: &[String]) -> CliResult<()> {
         a.remove(0)
     };
     let path = resolve(&ctx.store, &q)?;
-    open_lock(&mut ctx.store, &path, pw.as_deref())?;
+    open_lock(&mut ctx.store, &path, &pw)?;
     // A locked memo is edited as its plain text and locked again on write.
     let old = match ctx.store.plain(&path) {
         Ok(t) => (t, ctx.store.get(&path).is_some_and(|m| m.lossy)),
@@ -1026,9 +1210,10 @@ fn edit(ctx: &mut Ctx, args: &[String]) -> CliResult<()> {
 }
 
 fn mv(ctx: &mut Ctx, args: &[String]) -> CliResult<()> {
-    let usage = "memo mv ID... BOARD [--password-stdin]";
+    let usage = "memo mv ID... BOARD [--password-stdin|--password-file F] [--reseal]";
     let mut a = args.to_vec();
-    let pw = password_from_stdin(&mut a)?;
+    let reseal = take_flag(&mut a, "--reseal");
+    let pw = read_passwords(&mut a)?;
     let mut a = ids(&a, usage)?;
     if a.len() < 2 {
         return Err(CliError::usage(usage));
@@ -1039,7 +1224,14 @@ fn mv(ctx: &mut Ctx, args: &[String]) -> CliResult<()> {
         .map(|q| resolve(&ctx.store, q))
         .collect::<CliResult<Vec<_>>>()?;
     if ctx.store.board_locked(&to) && pw.is_some() {
-        open_any(&mut ctx.store, pw.as_deref())?;
+        open_board(&mut ctx.store, &to, &pw)?;
+        // Into a password board, a locked memo is sealed again: its own
+        // key must open too.
+        if ctx.store.board_key(&to).is_some() {
+            for p in &paths {
+                open_lock(&mut ctx.store, p, &pw)?;
+            }
+        }
     }
     let mut moved = Vec::new();
     for p in paths {
@@ -1049,8 +1241,17 @@ fn mv(ctx: &mut Ctx, args: &[String]) -> CliResult<()> {
         }
         let np = ctx
             .store
-            .move_to(&p, &to)
-            .map_err(|e| lock_io_err(id_of(&p), e))?;
+            .move_to_as(&p, &to, reseal)
+            .map_err(|e| {
+                if e.to_string() == glasslet_memo_core::lock::LockError::NoKey.to_string() {
+                    CliError::err(format!(
+                        "{}: locked with another key than the board's; --reseal seals it with the board's key",
+                        id_of(&p)
+                    ))
+                } else {
+                    lock_io_err(id_of(&p), e)
+                }
+            })?;
         moved.push(np);
     }
     let plain = moved
@@ -1315,11 +1516,90 @@ pub fn board_rename(ctx: &mut Ctx, args: &[String]) -> CliResult<()> {
     Ok(())
 }
 
-/// The note commands; `None` when `cmd` is not one of them.
-/// `memo lock ID... [--set]` and `memo unlock ID...`.
+/// A key prefix (`memo key ls`) to the one key here it names.
+fn key_by_prefix(store: &mut Store, prefix: &str) -> CliResult<glasslet_memo_core::lock::KeyInfo> {
+    let p = prefix.to_lowercase();
+    let hits: Vec<_> = store
+        .key_uses()
+        .into_iter()
+        .filter(|u| glasslet_memo_core::lock::id_hex(&u.info.id).starts_with(&p))
+        .collect();
+    match hits.len() {
+        1 => Ok(hits[0].info.clone()),
+        0 => Err(CliError::usage(format!(
+            "no key {prefix} here (memo key ls)"
+        ))),
+        _ => Err(CliError::usage(format!(
+            "{prefix}: several keys; give more of it"
+        ))),
+    }
+}
+
+/// A text of key `id` to open it against (a memo's, a board's check, the
+/// trash's).
+fn text_of_key(store: &mut Store, id: &[u8; 16]) -> Option<String> {
+    let has = |t: &str| glasslet_memo_core::lock::key_id(t) == Some(*id);
+    if let Some(m) = store.memos.iter().find(|m| m.locked && has(&m.text)) {
+        return Some(m.text.clone());
+    }
+    let boards = store.boards.clone();
+    for b in boards {
+        if let Some(t) = store.board_check(&b).filter(|t| has(t)) {
+            return Some(t);
+        }
+    }
+    store
+        .trash_list()
+        .into_iter()
+        .map(|t| t.text)
+        .find(|t| has(t))
+}
+
+/// Open the key named by `prefix` with the passwords given.
+fn open_key(store: &mut Store, prefix: &str, pw: &Pw) -> CliResult<[u8; 16]> {
+    let info = key_by_prefix(store, prefix)?;
+    let t = text_of_key(store, &info.id)
+        .ok_or_else(|| CliError::err(format!("key {prefix}: nothing of it is here")))?;
+    open_text(store, &t, &format!("key {prefix}"), pw)?;
+    Ok(info.id)
+}
+
+/// A new key for `password`: sealed to the recovery key known here, or
+/// with a new recovery key when the folder has no v2 key yet (or
+/// `--new-recovery`). The recovery key to print once.
+fn new_key(
+    store: &mut Store,
+    password: &str,
+    name: &str,
+    new_recovery: bool,
+) -> CliResult<([u8; 16], Option<String>)> {
+    // A v2 key opened here gives the recovery key's public half.
+    let v2_here = store.key_uses().iter().any(|u| u.info.v2);
+    let k = store
+        .vault
+        .new_key(password, name, new_recovery || !v2_here)
+        .map_err(|e| match e {
+            glasslet_memo_core::lock::LockError::NoRecovery => locked_err(
+                "a new key is sealed to the recovery key, and no key here is open: give a password of an existing key too (--password-file), or --new-recovery to make another recovery key",
+            ),
+            e => CliError::err(e.to_string()),
+        })?;
+    Ok((k.id, k.recovery))
+}
+
+/// `memo lock ID...` and `memo unlock ID...`, boards, a password change,
+/// the title setting.
 fn lock(ctx: &mut Ctx, args: &[String], on: bool) -> CliResult<()> {
     let mut a = args.to_vec();
     let set = on && take_flag(&mut a, "--set");
+    let new_key_flag = on && (take_flag(&mut a, "--new-key") || set);
+    let new_recovery = on && take_flag(&mut a, "--new-recovery");
+    let key_opt = if on { take_opt(&mut a, "--key")? } else { None };
+    let name = if on {
+        take_opt(&mut a, "--name")?
+    } else {
+        None
+    };
     let change = on && take_flag(&mut a, "--change-password");
     let board = take_opt(&mut a, "--board")?;
     let titles = if on {
@@ -1327,40 +1607,60 @@ fn lock(ctx: &mut Ctx, args: &[String], on: bool) -> CliResult<()> {
     } else {
         None
     };
-    let pw = password_from_stdin(&mut a)?;
+    let pw = read_passwords(&mut a)?;
     if let Some(t) = titles {
-        if !a.is_empty() || board.is_some() || set || change {
+        if !a.is_empty() || board.is_some() || set || change || new_key_flag || key_opt.is_some() {
             return Err(CliError::usage(
-                "memo lock --titles hide|show [--password-stdin]",
+                "memo lock --titles hide|show [--password-stdin|--password-file F]",
             ));
         }
-        return lock_titles(ctx, &t, pw.as_deref());
+        return lock_titles(ctx, &t, &pw);
     }
     let usage = if on {
-        "memo lock ID...|--board B [--set] --password-stdin, memo lock --change-password --password-stdin"
+        "memo lock ID...|--board B [--new-key [--name N]|--key PREFIX] --password-stdin, memo lock --change-password --password-stdin"
     } else {
         "memo unlock ID...|--board B --password-stdin"
     };
+    if new_key_flag && key_opt.is_some() {
+        return Err(CliError::usage("memo lock: --new-key or --key, not both"));
+    }
     if change {
-        let (Some(pw), true) = (pw, a.is_empty() && board.is_none() && !set) else {
+        if pw.is_none() || !a.is_empty() || board.is_some() || new_key_flag || key_opt.is_some() {
             return Err(CliError::usage(usage));
-        };
-        let new_pw = glasslet_memo_core::lock::Zeroizing::new(next_password_line()?);
-        // Every key the password opens (other devices' too; after a change
-        // that failed halfway, the memos still on it).
-        ctx.store.open_rest(&pw);
-        if !ctx.store.vault.is_open() || !ctx.store.vault.password_opens(&pw) {
+        }
+        let new_pw = next_password_line("memo lock --change-password")?;
+        // Every key the current password opens.
+        let ids: Vec<[u8; 16]> = ctx.store.key_uses().iter().map(|u| u.info.id).collect();
+        let mut opened = Vec::new();
+        for id in ids {
+            if let Some(t) = text_of_key(&mut ctx.store, &id)
+                && open_text(&mut ctx.store, &t, "key", &pw).is_ok()
+            {
+                opened.push(id);
+            }
+        }
+        if opened.is_empty() {
             return Err(locked_err("wrong password"));
         }
-        ctx.store
-            .vault
-            .change_password(&new_pw)
-            .map_err(|e| CliError::err(e.to_string()))?;
-        let (n, failed) = ctx.store.reseal_all();
+        let (mut n, mut failed, mut recovery) = (0, 0, None);
+        for id in opened {
+            let (k, d, f) = ctx
+                .store
+                .change_password(&id, &new_pw, new_recovery)
+                .map_err(|e| CliError::err(e.to_string()))?;
+            n += d;
+            failed += f;
+            recovery = recovery.or(k.recovery);
+        }
+        let mut plain =
+            format!("password changed: {n} locked memos written again, {failed} failed");
+        if let Some(r) = &recovery {
+            plain.push_str(&format!("\nrecovery key (shown once; keep it safe): {r}"));
+        }
         print_out(
             ctx.opts,
-            &json!({"v": 1, "rewritten": n, "failed": failed}),
-            &format!("password changed: {n} locked memos written again, {failed} failed"),
+            &json!({"v": 1, "rewritten": n, "failed": failed, "recovery": recovery}),
+            &plain,
         );
         return if failed == 0 {
             Ok(())
@@ -1371,14 +1671,30 @@ fn lock(ctx: &mut Ctx, args: &[String], on: bool) -> CliResult<()> {
         };
     }
     if let Some(b) = board {
-        let Some(pw) = pw else {
+        if pw.is_none() {
             return Err(CliError::usage(usage));
-        };
+        }
         no_more(&a)?;
         let folder = board_known(&ctx.store, &b)?;
-        if on {
-            open_any(&mut ctx.store, Some(&pw))?;
-        } else {
+        let mut recovery = None;
+        let n = if on && (new_key_flag || key_opt.is_some()) {
+            // A password board: its own key (MEMO-LOCK-KEYS §3).
+            let key = if let Some(p) = &key_opt {
+                open_key(&mut ctx.store, p, &pw)?
+            } else {
+                let first = glasslet_memo_core::lock::Zeroizing::new(pw.new_password()?);
+                // Other keys' passwords (file lines) first: the recovery key.
+                let _ = open_any(&mut ctx.store, &pw);
+                let (id, r) = new_key(
+                    &mut ctx.store,
+                    &first,
+                    name.as_deref().unwrap_or(&b),
+                    new_recovery,
+                )?;
+                recovery = r;
+                id
+            };
+            // Its memos of other keys must open to be sealed again.
             let locked: Vec<String> = ctx
                 .store
                 .memos
@@ -1387,15 +1703,50 @@ fn lock(ctx: &mut Ctx, args: &[String], on: bool) -> CliResult<()> {
                 .map(|m| m.path.clone())
                 .collect();
             for p in &locked {
-                open_lock(&mut ctx.store, p, Some(&pw))?;
+                open_lock(&mut ctx.store, p, &pw)?;
             }
-        }
-        let n = ctx
-            .store
-            .lock_board(&folder, on)
-            .map_err(|e| lock_io_err(&b, e))?;
+            let (done, left) = ctx
+                .store
+                .lock_board_with(&folder, key)
+                .map_err(|e| lock_io_err(&b, e))?;
+            if left > 0 {
+                eprintln!("warning: {left} memos of the board could not be sealed with its key");
+            }
+            done
+        } else {
+            if on {
+                open_board(&mut ctx.store, &folder, &pw)?;
+            } else {
+                if ctx.store.board_check(&folder).is_some() {
+                    open_board(&mut ctx.store, &folder, &pw)?;
+                }
+                let key = ctx.store.board_key(&folder);
+                let locked: Vec<String> = ctx
+                    .store
+                    .memos
+                    .iter()
+                    .filter(|m| m.board() == folder && m.locked)
+                    .filter(|m| key.is_none() || glasslet_memo_core::lock::key_id(&m.text) == key)
+                    .map(|m| m.path.clone())
+                    .collect();
+                for p in &locked {
+                    open_lock(&mut ctx.store, p, &pw)?;
+                }
+            }
+            ctx.store
+                .lock_board(&folder, on)
+                .map_err(|e| lock_io_err(&b, e))?
+        };
         let word = if on { "locked" } else { "unlocked" };
-        let mut out = json!({"v": 1, "board": folder, word: true, "memos": n});
+        let key = ctx
+            .store
+            .board_key(&folder)
+            .map(|k| glasslet_memo_core::lock::id_hex(&k)[..8].to_string());
+        let mut plain = format!("board {word}: {b} ({n} memos)");
+        if let Some(r) = &recovery {
+            plain.push_str(&format!("\nrecovery key (shown once; keep it safe): {r}"));
+        }
+        let mut out = json!({"v": 1, "board": folder, word: true, "memos": n, "key": key, "recovery": recovery});
         if on {
             let inside: Vec<String> = ctx
                 .store
@@ -1406,7 +1757,7 @@ fn lock(ctx: &mut Ctx, args: &[String], on: bool) -> CliResult<()> {
                 .collect();
             warn(&mut out, plain_titles(&ctx.store, &inside));
         }
-        print_out(ctx.opts, &out, &format!("board {word}: {b} ({n} memos)"));
+        print_out(ctx.opts, &out, &plain);
         return Ok(());
     }
     let qs = ids(&a, usage)?;
@@ -1414,61 +1765,64 @@ fn lock(ctx: &mut Ctx, args: &[String], on: bool) -> CliResult<()> {
         .iter()
         .map(|q| resolve(&ctx.store, q))
         .collect::<CliResult<Vec<_>>>()?;
-    let Some(pw) = pw else {
+    if pw.is_none() {
         return Err(CliError::usage(usage));
-    };
-    let any_locked = ctx.store.a_locked_text().is_some();
+    }
+    let any_locked = !ctx.store.key_uses().is_empty();
     let mut recovery = None;
+    let mut key = None;
     if on {
-        match (any_locked, set) {
-            (true, true) => {
-                return Err(CliError::usage(
-                    "memo lock --set: a memo here is locked already; its password is the one",
-                ));
-            }
-            // Checked on a locked memo (the new locks take its key).
-            (true, false) => {
-                let first = ctx
-                    .store
-                    .memos
-                    .iter()
-                    .find(|m| m.locked)
-                    .map(|m| m.path.clone())
-                    .unwrap_or_default();
-                open_lock(&mut ctx.store, &first, Some(&pw))?;
-            }
-            (false, true) => {
-                let n = glasslet_memo_core::lock::Vault::create(&pw)
-                    .map_err(|e| CliError::err(e.to_string()))?;
-                let hide = ctx.store.vault.hide_titles;
-                ctx.store.vault = n.vault;
-                ctx.store.vault.hide_titles = hide;
-                recovery = Some(n.recovery);
-            }
-            (false, false) => {
-                return Err(CliError::usage(
-                    "memo lock: no memo is locked yet; set the first password with --set",
-                ));
-            }
+        if set && any_locked {
+            return Err(CliError::usage(
+                "memo lock --set: a memo here is locked already; use --new-key for another password, or its password",
+            ));
+        }
+        if new_key_flag {
+            let first = glasslet_memo_core::lock::Zeroizing::new(pw.new_password()?);
+            let _ = open_any(&mut ctx.store, &pw);
+            let (id, r) = new_key(
+                &mut ctx.store,
+                &first,
+                name.as_deref().unwrap_or_default(),
+                new_recovery,
+            )?;
+            recovery = r;
+            key = Some(id);
+        } else if let Some(p) = &key_opt {
+            key = Some(open_key(&mut ctx.store, p, &pw)?);
+        } else if any_locked {
+            // A key the password opens (the new locks take it).
+            open_any(&mut ctx.store, &pw)?;
+            key = ctx.store.vault.current();
+        } else {
+            return Err(CliError::usage(
+                "memo lock: no memo is locked yet; make the first key with --new-key",
+            ));
         }
     } else {
-        // Each memo by its own key (two devices may differ).
+        // Each memo by its own key.
         for p in &paths {
-            open_lock(&mut ctx.store, p, Some(&pw))?;
+            open_lock(&mut ctx.store, p, &pw)?;
         }
     }
     let mut done = Vec::new();
     let mut failed = None;
     for p in &paths {
         let r = if on {
-            ctx.store.lock(p)
+            // A memo in a password board keeps the board's key.
+            let k = if ctx.store.board_key(store::parent_of(p)).is_some() {
+                None
+            } else {
+                key
+            };
+            ctx.store.lock_with(p, k)
         } else {
             ctx.store.unlock(p)
         };
         match r {
             Ok(()) => done.push(id_of(p).to_string()),
             Err(e) => {
-                failed = Some(io_err(id_of(p), e));
+                failed = Some(lock_io_err(id_of(p), e));
                 break;
             }
         }
@@ -1481,7 +1835,8 @@ fn lock(ctx: &mut Ctx, args: &[String], on: bool) -> CliResult<()> {
     if let Some(r) = &recovery {
         plain.push_str(&format!("\nrecovery key (shown once; keep it safe): {r}"));
     }
-    let mut out = json!({"v": 1, word: done, "recovery": recovery});
+    let key_hex = key.map(|k| glasslet_memo_core::lock::id_hex(&k)[..8].to_string());
+    let mut out = json!({"v": 1, word: done, "recovery": recovery, "key": key_hex.filter(|_| on)});
     if on {
         warn(&mut out, plain_titles(&ctx.store, &paths));
     }
@@ -1489,6 +1844,159 @@ fn lock(ctx: &mut Ctx, args: &[String], on: bool) -> CliResult<()> {
     failed.map_or(Ok(()), Err)
 }
 
+/// `memo key ls|split|merge|passwd|rename` (MEMO-LOCK-KEYS §8).
+fn key_cmd(ctx: &mut Ctx, args: &[String]) -> CliResult<()> {
+    use glasslet_memo_core::lock;
+    let usage = "memo key ls | key split ID... [--name N] | key merge PREFIX... --into PREFIX | key passwd PREFIX | key rename PREFIX NAME";
+    let mut a = args.to_vec();
+    if a.is_empty() {
+        return Err(CliError::usage(usage));
+    }
+    let sub = a.remove(0);
+    let new_recovery = take_flag(&mut a, "--new-recovery");
+    let name = take_opt(&mut a, "--name")?;
+    let into = take_opt(&mut a, "--into")?;
+    let pw = read_passwords(&mut a)?;
+    match sub.as_str() {
+        "ls" | "list" => {
+            no_more(&a)?;
+            let uses = ctx.store.key_uses();
+            let items: Vec<Value> = uses
+                .iter()
+                .map(|u| {
+                    json!({
+                        "key": &lock::id_hex(&u.info.id)[..8],
+                        "id": lock::id_hex(&u.info.id),
+                        "name": u.info.name,
+                        "format": if u.info.v2 { "v2" } else { "v1" },
+                        "memos": u.memos,
+                        "boards": u.boards,
+                        "open": ctx.store.vault.is_key_open(&u.info.id),
+                    })
+                })
+                .collect();
+            let plain = if uses.is_empty() {
+                "no locked memo here".to_string()
+            } else {
+                uses.iter()
+                    .map(|u| {
+                        let mut l = format!(
+                            "{}  {}  {} memos",
+                            &lock::id_hex(&u.info.id)[..8],
+                            if u.info.v2 { "v2" } else { "v1" },
+                            u.memos
+                        );
+                        if !u.info.name.is_empty() {
+                            l.push_str(&format!("  \"{}\"", u.info.name));
+                        }
+                        if !u.boards.is_empty() {
+                            l.push_str(&format!("  board {}", u.boards.join(", ")));
+                        }
+                        l
+                    })
+                    .collect::<Vec<_>>()
+                    .join("\n")
+            };
+            print_out(ctx.opts, &json!({"v": 1, "keys": items}), &plain);
+            Ok(())
+        }
+        "split" => {
+            let paths = ids(&a, usage)?
+                .iter()
+                .map(|q| resolve(&ctx.store, q))
+                .collect::<CliResult<Vec<_>>>()?;
+            for p in &paths {
+                if !ctx.store.get(p).is_some_and(|m| m.locked) {
+                    return Err(CliError::usage(format!("{} is not locked", id_of(p))));
+                }
+                open_lock(&mut ctx.store, p, &pw)?;
+            }
+            let new_pw = next_password_line("memo key split")?;
+            let (id, recovery) = new_key(
+                &mut ctx.store,
+                &new_pw,
+                name.as_deref().unwrap_or_default(),
+                new_recovery,
+            )?;
+            let (done, failed) = ctx.store.reseal_to(&paths, id);
+            key_report(ctx, "split", &id, done, failed, recovery)
+        }
+        "merge" => {
+            let Some(into) = into else {
+                return Err(CliError::usage(usage));
+            };
+            if a.is_empty() {
+                return Err(CliError::usage(usage));
+            }
+            let to = open_key(&mut ctx.store, &into, &pw)?;
+            let mut paths = Vec::new();
+            for p in &a {
+                let from = open_key(&mut ctx.store, p, &pw)?;
+                paths.extend(
+                    ctx.store
+                        .memos
+                        .iter()
+                        .filter(|m| m.locked && lock::key_id(&m.text) == Some(from))
+                        .map(|m| m.path.clone()),
+                );
+            }
+            let (done, failed) = ctx.store.reseal_to(&paths, to);
+            key_report(ctx, "merged", &to, done, failed, None)
+        }
+        "passwd" => {
+            if a.len() != 1 {
+                return Err(CliError::usage(usage));
+            }
+            let id = open_key(&mut ctx.store, &a[0], &pw)?;
+            let new_pw = next_password_line("memo key passwd")?;
+            let (k, done, failed) = ctx
+                .store
+                .change_password(&id, &new_pw, new_recovery)
+                .map_err(|e| CliError::err(e.to_string()))?;
+            key_report(ctx, "password changed", &k.id, done, failed, k.recovery)
+        }
+        "rename" => {
+            if a.len() != 2 {
+                return Err(CliError::usage(usage));
+            }
+            let id = open_key(&mut ctx.store, &a[0], &pw)?;
+            ctx.store.vault.rename_key(&id, &a[1]).map_err(|_| {
+                CliError::usage("a v1 key has no name; give it a new password (key passwd) first")
+            })?;
+            let (done, failed) = ctx.store.reseal_all();
+            key_report(ctx, "renamed", &id, done, failed, None)
+        }
+        _ => Err(CliError::usage(usage)),
+    }
+}
+
+fn key_report(
+    ctx: &mut Ctx,
+    word: &str,
+    id: &[u8; 16],
+    done: usize,
+    failed: usize,
+    recovery: Option<String>,
+) -> CliResult<()> {
+    let k = &glasslet_memo_core::lock::id_hex(id)[..8];
+    let mut plain = format!("{word}: key {k}, {done} written, {failed} failed");
+    if let Some(r) = &recovery {
+        plain.push_str(&format!("\nrecovery key (shown once; keep it safe): {r}"));
+    }
+    print_out(
+        ctx.opts,
+        &json!({"v": 1, "key": k, "written": done, "failed": failed, "recovery": recovery}),
+        &plain,
+    );
+    if failed > 0 {
+        return Err(CliError::err(format!(
+            "{failed} memos were not written; their old key still opens them"
+        )));
+    }
+    Ok(())
+}
+
+/// The note commands; `None` when `cmd` is not one of them.
 pub fn run(cmd: &str, args: &[String], opts: &GlobalOpts, root: &Path) -> Option<CliResult<()>> {
     let f: fn(&mut Ctx, &[String]) -> CliResult<()> = match cmd {
         "new" | "add" => new,
@@ -1510,6 +2018,7 @@ pub fn run(cmd: &str, args: &[String], opts: &GlobalOpts, root: &Path) -> Option
         "trash" => trash,
         "lock" => |c, a| lock(c, a, true),
         "unlock" => |c, a| lock(c, a, false),
+        "key" | "keys" => key_cmd,
         _ => return None,
     };
     Some(Ctx::open(opts, root).and_then(|mut c| f(&mut c, args)))

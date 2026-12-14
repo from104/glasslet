@@ -5,6 +5,7 @@
 import { Look, Scrim, ScrollHint, GlassPanel, MoveHandle, WindowButton, PhoneButton, PopupMenu, MenuEntry, WindowMenu, WindowMenuItem, ToastStack, Toast, ConfirmDialog, KeyTooltip, Icons, Tip, Tint, Tints, UiTxt, Motion, Ease , ResizeEdges} from "@glasslet-ui/shell.slint";
 import { Icon, IconButton, SettingsPage, SettingRow, DocPage, DocRow } from "@glasslet-ui/pages.slint";
 import { SearchField, MemoIcons, ColourBar } from "parts.slint";
+import { LockPanel } from "lock.slint";
 import { TipsDialog } from "@glasslet-ui/tips.slint";
 
 // A row of the list: kind 0 memo, 1 board heading.
@@ -82,8 +83,11 @@ component PasswordDialog inherits Rectangle {
     // 1 change the password, 2 only open the lock (for a board lock).
     in property <int> mode: 1;
     in property <bool> ask-current;
-    // Mode 2: why the lock must open.
+    // Mode 2: why the lock must open; mode 1, set: a line under the heading.
     in property <string> note;
+    // Set: the heading and the button (a board's new password).
+    in property <string> heading;
+    in property <string> go-label;
     in property <string> error;
     in property <bool> busy;
     in property <length> area-width;
@@ -111,7 +115,7 @@ component PasswordDialog inherits Rectangle {
     drop-shadow-offset-y: 8px;
     drop-shadow-color: #00000099;
     accessible-role: groupbox;
-    accessible-label: root.mode == 1 ? @tr("Change the lock password") : @tr("Password for locked memos");
+    accessible-label: root.heading != "" ? root.heading : root.mode == 1 ? @tr("Change a password") : @tr("Password for locked memos");
     TouchArea { }
     col := VerticalLayout {
         padding: 18px;
@@ -120,11 +124,11 @@ component PasswordDialog inherits Rectangle {
         HorizontalLayout {
             spacing: 8px;
             Icon { width: 20px; height: 20px; d: Icons.lock; fill: Look.ink(root.tint.accent); }
-            Text { text: root.mode == 1 ? @tr("Change the lock password") : @tr("Password for locked memos"); color: Look.fg; font-size: 16px; font-weight: 600; wrap: word-wrap; }
+            Text { text: root.heading != "" ? root.heading : root.mode == 1 ? @tr("Change a password") : @tr("Password for locked memos"); color: Look.fg; font-size: 16px; font-weight: 600; wrap: word-wrap; }
         }
         Text {
-            text: root.mode == 2 ? root.note
-                : root.ask-current ? @tr("Every locked memo is written again with the new password. The recovery key stays.")
+            text: root.mode == 2 || root.note != "" ? root.note
+                : root.ask-current ? @tr("The memos this password opens are written again with the new one. The recovery key stays.")
                 : @tr("Opened by the recovery key: set a new password. The recovery key stays.");
             color: Look.soft(0.8);
             font-size: 12px;
@@ -167,7 +171,7 @@ component PasswordDialog inherits Rectangle {
         HorizontalLayout {
             alignment: end;
             spacing: 8px;
-            for b in [{ id: "cancel", label: @tr("Cancel") }, { id: "go", label: root.busy ? @tr("Opening…") : root.mode == 1 ? @tr("Change") : @tr("Open") }]: Rectangle {
+            for b in [{ id: "cancel", label: @tr("Cancel") }, { id: "go", label: root.busy ? @tr("Opening…") : root.go-label != "" ? root.go-label : root.mode == 1 ? @tr("Change") : @tr("Open") }]: Rectangle {
                 width: max(64px, pl.preferred-width + 24px);
                 height: 34px;
                 border-radius: 8px;
@@ -362,6 +366,10 @@ export component ListWindow inherits Window {
     in property <string> pw-note;
     in property <string> pw-error;
     in property <bool> pw-busy;
+    in property <string> pw-heading;
+    in property <string> pw-go-label;
+    // A new recovery key to show once (a board's first password).
+    in property <string> pw-recovery;
     callback pw-answer(string, string, string, string);
     in property <string> confirm-id;
     in property <string> confirm-title;
@@ -1132,11 +1140,20 @@ export component ListWindow inherits Window {
                 mode: root.pw-mode;
                 ask-current: root.pw-ask-current;
                 note: root.pw-note;
+                heading: root.pw-heading;
+                go-label: root.pw-go-label;
                 error: root.pw-error;
                 busy: root.pw-busy;
                 area-width: root.width;
                 area-height: parent.height;
                 answer(w, a, b, c) => { root.pw-answer(w, a, b, c); if (w == "cancel") { keys.focus(); } }
+            }
+            if root.pw-recovery != "": LockPanel {
+                stage: 3;
+                recovery: root.pw-recovery;
+                accent: root.tint.accent;
+                paper: Look.paper(root.tint.bottom, root.tint.note);
+                answer(w, a, b) => { root.pw-answer("done", "", "", ""); keys.focus(); }
             }
 
             // Hover tips of the band buttons (Tip).

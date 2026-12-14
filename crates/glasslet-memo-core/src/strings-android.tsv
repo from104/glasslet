@@ -48,3 +48,10 @@ Lock board	메모 묶음 잠그기
 Unlock board	메모 묶음 잠금 풀기
 This board is locked: a new memo in it needs the lock open.	잠긴 메모 묶음입니다. 새 메모를 만들려면 잠금을 먼저 열어야 합니다.
 Unlocking a board needs the lock open.	메모 묶음 잠금을 풀려면 잠금을 먼저 열어야 합니다.
+Board password	묶음 암호
+Only this password opens the board, and the recovery key. Memos you add to it lock with it.	이 암호와 복구 키로만 묶음이 열립니다. 묶음에 넣는 메모는 이 암호로 잠깁니다.
+Type the board's password to open it.	묶음 암호를 입력하면 열립니다.
+The locked board could not be read.	잠긴 묶음을 읽을 수 없습니다.
+Open the board with its password first.	묶음을 먼저 그 암호로 여십시오.
+Board locked with its own password.	묶음을 묶음 암호로 잠갔습니다.
+Board locked with its own password; {} memos of other passwords stay as they are.	묶음을 묶음 암호로 잠갔습니다. 다른 암호의 메모 {}개는 그대로 둡니다.

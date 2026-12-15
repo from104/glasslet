@@ -42,7 +42,8 @@ Usage:
 
   clock timer start 25m [--label L] [--repeat] [--link todo:ID] [--start-app]   (3)
   clock timer ls
-  clock timer pause|resume|stop|reset ID | add-time ID +5m                       (3)
+  clock timer pause|resume|stop|reset|rm ID | add-time ID +5m                    (3)
+                                                  stop keeps the timer at its full length; rm removes it
   clock stopwatch start [--label L] | lap|stop|resume|reset|rm ID                (3)
   clock stopwatch ls [--laps] [--csv]
 
@@ -215,7 +216,7 @@ fn now(ctx: &Ctx, args: &[String]) -> CliResult<()> {
             "lunar": l.filter(|_| with_lunar).map(|l| json!({"year": l.year, "month": l.month, "day": l.day, "leap": l.leap})),
         }));
     }
-    print_out(ctx.opts, &json!(rows), &text.join("\n"));
+    print_out(ctx.opts, &json!({"v": 1, "items": rows}), &text.join("\n"));
     Ok(())
 }
 
@@ -342,7 +343,7 @@ fn holidays(ctx: &Ctx, args: &[String]) -> CliResult<()> {
         })
         .collect();
     let rows: Vec<Value> = list.iter().map(|x| json!({"date": x.date.to_string(), "name_ko": x.name_ko, "name_en": x.name_en, "substitute": x.substitute})).collect();
-    print_out(ctx.opts, &json!(rows), &text.join("\n"));
+    print_out(ctx.opts, &json!({"v": 1, "items": rows}), &text.join("\n"));
     Ok(())
 }
 
@@ -489,7 +490,7 @@ fn alarm(ctx: &Ctx, args: &[String]) -> CliResult<()> {
                     .join("\n"),
                 _ => format!("{} alarm(s) {sub}", ids.len()),
             };
-            print_out(ctx.opts, &json!(rows), &text);
+            print_out(ctx.opts, &json!({"v": 1, "items": rows}), &text);
             Ok(())
         }
         "restore" => {
@@ -507,7 +508,7 @@ fn alarm(ctx: &Ctx, args: &[String]) -> CliResult<()> {
             save(ctx, &alarms, &h)?;
             print_out(
                 ctx.opts,
-                &json!(ids),
+                &json!({"v": 1, "items": ids}),
                 &format!("restored: {}", ids.join(", ")),
             );
             Ok(())
@@ -541,7 +542,7 @@ fn alarm(ctx: &Ctx, args: &[String]) -> CliResult<()> {
                 .iter()
                 .map(|(t, al)| format!("{}  {} {}", when_text(ctx, *t, &al.tz), al.id, al.label))
                 .collect();
-            print_out(ctx.opts, &json!(rows), &text.join("\n"));
+            print_out(ctx.opts, &json!({"v": 1, "items": rows}), &text.join("\n"));
             Ok(())
         }
         "export" => {
@@ -648,7 +649,7 @@ fn alarm_ls(ctx: &Ctx, args: &[String]) -> CliResult<()> {
     let text: Vec<String> = list.iter().map(|(_, x)| alarm_line(ctx, x, &h)).collect();
     print_out(
         ctx.opts,
-        &json!(rows),
+        &json!({"v": 1, "items": rows}),
         &if text.is_empty() {
             "no alarms".into()
         } else {
@@ -1012,7 +1013,7 @@ fn reminders_cmd(ctx: &Ctx, args: &[String]) -> CliResult<()> {
         .collect();
     print_out(
         ctx.opts,
-        &json!(json_rows),
+        &json!({"v": 1, "items": json_rows}),
         &if text.is_empty() {
             "nothing coming".into()
         } else {
@@ -1049,7 +1050,7 @@ fn history(ctx: &Ctx, args: &[String]) -> CliResult<()> {
         .collect();
     print_out(
         ctx.opts,
-        &json!(rows),
+        &json!({"v": 1, "items": rows}),
         &if text.is_empty() {
             "nothing in that time".into()
         } else {
@@ -1127,6 +1128,8 @@ fn timer_line(t: &glasslet_clock_core::timers::Timer) -> String {
         "running"
     } else if t.done_at.is_some() {
         "done"
+    } else if t.remain == t.dur {
+        "stopped"
     } else {
         "paused"
     };
@@ -1171,7 +1174,7 @@ fn timer(ctx: &Ctx, args: &[String]) -> CliResult<()> {
             let text: Vec<String> = s.timers.iter().map(timer_line).collect();
             print_out(
                 ctx.opts,
-                &json!(rows),
+                &json!({"v": 1, "items": rows}),
                 &if text.is_empty() {
                     "no timers".into()
                 } else {
@@ -1232,7 +1235,7 @@ fn timer(ctx: &Ctx, args: &[String]) -> CliResult<()> {
             }
             Ok(())
         }
-        "pause" | "resume" | "stop" | "reset" | "add-time" => {
+        "pause" | "resume" | "stop" | "reset" | "rm" | "remove" | "delete" | "add-time" => {
             let q = a
                 .first()
                 .cloned()
@@ -1256,7 +1259,13 @@ fn timer(ctx: &Ctx, args: &[String]) -> CliResult<()> {
             let id = find_id(s.timers.iter().map(|t| &t.id), &q)?;
             let text = match add {
                 Some(ms) => cmd::timer_add(&id, ms),
-                None => cmd::on(&format!("timer.{sub}"), &id),
+                None => {
+                    let verb = match sub.as_str() {
+                        "remove" | "delete" => "rm",
+                        s => s,
+                    };
+                    cmd::on(&format!("timer.{verb}"), &id)
+                }
             };
             let old = timer_of(&s, &id);
             let s = send_and_wait(ctx, &text, |s| timer_of(s, &id) != old)?;
@@ -1264,8 +1273,8 @@ fn timer(ctx: &Ctx, args: &[String]) -> CliResult<()> {
                 Some(t) => print_out(ctx.opts, &timer_json(t), &timer_line(t)),
                 None => print_out(
                     ctx.opts,
-                    &json!({"id": id, "stopped": true}),
-                    &format!("{id} stopped"),
+                    &json!({"id": id, "removed": true}),
+                    &format!("{id} removed"),
                 ),
             }
             Ok(())
@@ -1319,7 +1328,7 @@ fn stopwatch(ctx: &Ctx, args: &[String]) -> CliResult<()> {
             }
             print_out(
                 ctx.opts,
-                &json!(rows),
+                &json!({"v": 1, "items": rows}),
                 &if text.is_empty() {
                     "no stopwatches".into()
                 } else {

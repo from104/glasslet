@@ -9,6 +9,8 @@ Glasslet의 주요 변경 사항 기록.
 ## [Unreleased]
 
 ### 추가
+- `glasslet-cli clock timer rm ID`(`remove`·`delete`). 타이머 삭제.
+- `glasslet-cli`의 모든 목록 `--json`에 `{"v": 1, "items": [...]}` 공통 모양. calc history·trash·unit·cur, memo board ls는 예전 키(`records`·`entries`·`categories`·`currencies`·`boards`)를 그대로 두고 `items`를 덧붙임. clock 목록(alarm·timer·stopwatch·reminders ls, alarm next·on·off·rm·restore, history, holidays, now)은 맨 배열이던 것이 이 모양으로 바뀜(호환 깨짐).
 - `glasslet-cli sync pause [--for 1h]`·`sync resume`(`memo sync pause|resume` 같음). 이 PC에서 Memo·Todo·Day·설정의 자동 동기화를 멈춤. 1분~24시간, 지나면 스스로 끝남. 손으로 하는 `sync now`는 그대로. `sync status`·`memo sync status`에 표시.
 - `glasslet-cli memo import --jsonl`: 표준입력 한 줄마다 메모 하나(`text`, `title`, `board`, `tint`, `created`). 쓰기 전에 모든 줄을 검사하고 잘못된 줄이 있으면 아무것도 만들지 않음(종료 코드 2). 잠긴 보드는 `--password-stdin` 한 번으로 전부. 파일 `import`도 `--password-stdin`을 받음.
 - `glasslet-cli memo new|import --created WHEN`: 메모의 id와 파일 시각을 그 날짜로. 파일 `import`는 기본으로 원본 파일의 시각을 씀(`--created now`는 예전처럼 지금).
@@ -24,6 +26,8 @@ Glasslet의 주요 변경 사항 기록.
 - 가려진 잠긴 메모 창에 흐린 글줄 무늬. 실제 글과 무관하게 가릴 때마다 무작위로 그리고, 가운데 암호 칸 둘레는 비움. 빈 종이 대신 메모 모양 유지.
 
 ### 수정
+- `clock timer stop`이 타이머를 지우던 것을 원래 길이로 멈춘 채 남기도록 수정(스톱워치의 stop과 같음). 삭제는 `timer rm`.
+- Memo가 켜져 있을 때 CLI나 편집기로 바꾼 메모가 "쓰고 5초 뒤 동기화"를 일으키지 않고 3분 주기를 기다리던 문제 해결. 동기화가 내려받은 변경은 제외(끝난 뒤 3초).
 - `glasslet-cli clock timer|stopwatch` 조작 뒤 출력이 명령 전 상태(`pause` 뒤 "running")를 보일 수 있던 경쟁 조건 해결. Clock이 저절로 쓴 상태 파일을 응답으로 읽던 것이 원인. 이제 그 항목이 바뀐 상태를 기다림(최대 2초).
 - `glasslet-cli`에서 `--help`를 인자로 받아 실행되던 문제 해결. `day quick --help`는 "--help" 일정을 만들었고, `clock resume-all --help`·`calc memory clear --help`는 명령을 실행했고, `day import --help`·`google remove --help`는 `--help`를 파일·계정으로 읽음. 이제 `-h`·`--help`는 어디에 있든 도움말만 출력. 모든 하위 명령에 대해 파일이 바뀌지 않는지 확인하는 시험 추가.
 - `glasslet-cli memo board --help`가 sync 도움말을, `memo lock --help` 등 하위 명령이 memo 전체 도움말을, todo·day·clock·sync·google 하위 명령이 종료 코드 2를 내던 문제 해결.

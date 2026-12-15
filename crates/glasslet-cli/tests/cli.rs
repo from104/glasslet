@@ -229,6 +229,9 @@ fn calc_history_trash_restore_and_purge() {
     let ls = run(d.path(), &["calc", "history", "ls", "--json"]);
     let ls_v: Value = serde_json::from_str(&stdout(&ls)).unwrap();
     assert_eq!(ls_v["records"].as_array().unwrap().len(), 1);
+    // Every list also has the common shape {"v": 1, "items": [...]}.
+    assert_eq!(ls_v["v"], 1);
+    assert_eq!(ls_v["items"], ls_v["records"]);
 
     // Restore brings record 1 back.
     let res = run(d.path(), &["calc", "history", "restore", "1", "--json"]);
@@ -246,6 +249,7 @@ fn calc_history_trash_restore_and_purge() {
     let trash = run(d.path(), &["calc", "history", "trash", "--json"]);
     let trash_v: Value = serde_json::from_str(&stdout(&trash)).unwrap();
     assert_eq!(trash_v["entries"].as_array().unwrap().len(), 0);
+    assert_eq!(trash_v["items"], trash_v["entries"]);
 }
 
 #[test]
@@ -380,7 +384,7 @@ fn clock_alarm_add_ls_rm_restore() {
 
     let ls: Value =
         serde_json::from_slice(&clock(t.path(), &["--json", "alarm", "ls"]).stdout).unwrap();
-    assert_eq!(ls.as_array().unwrap().len(), 1);
+    assert_eq!(ls["items"].as_array().unwrap().len(), 1);
 
     assert_eq!(
         clock(t.path(), &["alarm", "rm", &id[..5]]).status.code(),
@@ -388,14 +392,14 @@ fn clock_alarm_add_ls_rm_restore() {
     );
     let ls: Value =
         serde_json::from_slice(&clock(t.path(), &["--json", "alarm", "ls"]).stdout).unwrap();
-    assert!(ls.as_array().unwrap().is_empty());
+    assert!(ls["items"].as_array().unwrap().is_empty());
     assert_eq!(
         clock(t.path(), &["alarm", "restore", &id]).status.code(),
         Some(0)
     );
     let ls: Value =
         serde_json::from_slice(&clock(t.path(), &["--json", "alarm", "ls"]).stdout).unwrap();
-    assert_eq!(ls.as_array().unwrap().len(), 1);
+    assert_eq!(ls["items"].as_array().unwrap().len(), 1);
 }
 
 #[test]
@@ -439,7 +443,7 @@ fn clock_lunar_and_holidays() {
         serde_json::from_slice(&clock(t.path(), &["--json", "holidays", "--year", "2026"]).stdout)
             .unwrap();
     assert!(
-        h.as_array()
+        h["items"].as_array()
             .unwrap()
             .iter()
             .any(|x| x["date"] == "2026-06-03")

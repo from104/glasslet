@@ -9,6 +9,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 ## [Unreleased]
 
 ### Added
+- `glasslet-cli clock timer rm ID` (`remove`, `delete`) removes a timer.
+- Every `glasslet-cli` list prints `{"v": 1, "items": [...]}` with `--json`. calc history, trash, unit, cur and memo board ls keep their old keys (`records`, `entries`, `categories`, `currencies`, `boards`) beside `items`. clock lists (alarm, timer, stopwatch and reminders ls; alarm next, on, off, rm, restore; history; holidays; now) were bare arrays and now take this shape (breaking).
 - Memo: a password per memo (docs/MEMO-LOCK-KEYS-en.md). Locking asks which password: one open already, a new one (with an optional name), or one other memos use. A password opens only its own memos; one recovery key opens them all. New lock format GLK2 (X25519 recovery seal, key name, the title line in the AAD). Old GLK1 memos open and save as before. Apps up to 0.4.1 see GLK2 memos as damaged and keep them read-only, without rewriting them.
 - Memo password boards: the board menu's "Lock board" sets that board's own password. A shut board window covers the whole board with blurred lines and the password card, and draws no memo frame. Memos put on the board lock with the board's password and keep no title line. `board.json` holds `lockKey` (a check text) and `locked` for older apps.
 - Memo lock screen redesign: a glass card in the middle (an icon in a ring of light, a password field holding the show and open buttons, the error as one line under it, the icon breathing while it opens). A locked memo, choosing a password, a new password, the recovery key and the board cover use the same card. No blurred lines behind the card.
@@ -24,6 +26,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - A hidden locked memo shows blurred lines of text instead of a blank sheet: drawn at random each time it hides, nothing of the real text, with a clear band for the password.
 
 ### Fixed
+- `clock timer stop` removed the timer. It now keeps it, stopped at its full length, like the stopwatch's stop. `timer rm` removes it.
+- With Memo running, a memo changed by the CLI or an editor waited for the 3-minute sync instead of syncing 5 s after the write. Changes a sync downloads are left out (3 s after it ends).
 - `glasslet-cli clock timer|stopwatch` could print the state from before the command (`pause` then "running"). It took a state file Clock wrote on its own as the answer; it now waits (up to 2 s) for a state where that item changed.
 - `glasslet-cli` took `--help` as an argument and acted: `day quick --help` added an event named "--help", `clock resume-all --help` and `calc memory clear --help` ran, `day import --help` and `google remove --help` read it as a file or an account. `-h` or `--help` anywhere now prints help only. A test checks that no subcommand changes a file.
 - `glasslet-cli memo board --help` printed the sync help, memo subcommands printed the whole memo help, and todo, day, clock, sync and google subcommands exited with 2 on `--help`.

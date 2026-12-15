@@ -868,10 +868,12 @@ fn inbox(app: &Shared) {
                     );
                 }
             }
-            "timer.pause" | "timer.resume" | "timer.stop" | "timer.reset" => {
+            // `stop` keeps the timer (stopped at its full length) like the
+            // stopwatch's; `rm` removes it.
+            "timer.pause" | "timer.resume" | "timer.stop" | "timer.reset" | "timer.rm" => {
                 let steady = app.borrow().steady();
                 let mut a = app.borrow_mut();
-                if c == "timer.stop" {
+                if c == "timer.rm" {
                     a.state.timers.retain(|x| x.id != id);
                 } else if let Some(tm) = a.state.timers.iter_mut().find(|x| x.id == id) {
                     match c.as_str() {

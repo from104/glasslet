@@ -37,7 +37,7 @@ Apps:
   google                   Google accounts: list, add, sign in again, remove, Drive
 
 Global options:
-      --json               Machine-readable JSON output
+      --json               Machine-readable JSON output (a list: {\"v\": 1, \"items\": [...]})
       --config-dir <DIR>   Override Glasslet Suite config root
   -h, --help               Show this help
   -V, --version            Show version

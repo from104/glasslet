@@ -28,7 +28,8 @@ Usage:
 
   clock timer start 25m [--label L] [--repeat] [--link todo:ID] [--start-app]   (3)
   clock timer ls
-  clock timer pause|resume|stop|reset ID | add-time ID +5m                       (3)
+  clock timer pause|resume|stop|reset|rm ID | add-time ID +5m                    (3)
+                                                  stop keeps the timer at its full length; rm removes it
   clock stopwatch start [--label L] | lap|stop|resume|reset|rm ID                (3)
   clock stopwatch ls [--laps] [--csv]
 

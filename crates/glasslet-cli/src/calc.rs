@@ -592,7 +592,7 @@ fn run_unit_list(args: &[String], opts: &GlobalOpts) -> CliResult<()> {
             .map(|c| format!("{}\t{}\t({})", c.id, c.name, c.units.len()))
             .collect::<Vec<_>>()
             .join("\n");
-        print_out(opts, &json!({ "categories": items }), &plain);
+        print_out(opts, &json!({ "v": 1, "categories": items, "items": items }), &plain);
     }
     Ok(())
 }
@@ -728,7 +728,7 @@ fn run_currency_list(args: &[String], opts: &GlobalOpts) -> CliResult<()> {
     }
     print_out(
         opts,
-        &json!({ "source": source, "fetchedAt": rates.fetched_at, "currencies": items }),
+        &json!({ "v": 1, "source": source, "fetchedAt": rates.fetched_at, "currencies": items, "items": items }),
         &lines.join("\n"),
     );
     Ok(())
@@ -1306,7 +1306,7 @@ fn run_history_ls(args: &[String], opts: &GlobalOpts) -> CliResult<()> {
         .map(record_line)
         .collect::<Vec<_>>()
         .join("\n");
-    print_out(opts, &json!({ "records": items }), &plain);
+    print_out(opts, &json!({ "v": 1, "records": items, "items": items }), &plain);
     Ok(())
 }
 
@@ -1492,7 +1492,7 @@ fn run_history_trash(opts: &GlobalOpts) -> CliResult<()> {
         .join("\n");
     print_out(
         opts,
-        &json!({ "schemaVersion": history::TRASH_SCHEMA_VERSION, "entries": items }),
+        &json!({ "v": 1, "schemaVersion": history::TRASH_SCHEMA_VERSION, "entries": items, "items": items }),
         &plain,
     );
     Ok(())

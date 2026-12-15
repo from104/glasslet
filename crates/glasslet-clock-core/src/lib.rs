@@ -40,8 +40,8 @@ pub mod cmd {
         }
         v.to_string()
     }
-    /// `timer.pause`, `timer.resume`, `timer.stop`, `sw.lap`, `sw.stop`,
-    /// `sw.reset`, `sw.resume`: one action on one id.
+    /// `timer.pause|resume|stop|reset|rm`, `sw.lap|stop|resume|reset|rm`: one
+    /// action on one id. A stopped timer stays, at its full length.
     pub fn on(cmd: &str, id: &str) -> String {
         json!({"v": 1, "cmd": cmd, "id": id}).to_string()
     }

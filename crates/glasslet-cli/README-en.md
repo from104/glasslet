@@ -101,7 +101,7 @@ glasslet-cli memo rm Meeting                         # to the trash; --purge del
 
 ## Common to every subcommand
 
-- `--json` for machine-readable output, `--config-dir <DIR>` for another Suite config root.
+- `--json` for machine-readable output, `--config-dir <DIR>` for another Suite config root. A list is `{"v": 1, "items": [...]}` in every app; older keys (`records`, `boards`, `entries`, `categories`, `currencies`) stay beside `items`.
 - Input can come from stdin (`-` or a pipe).
 - Exit codes: `0` ok, `1` error, `2` wrong usage, `3` the app must be running or a safety check stopped it, `4` locked (no or wrong password).
 - `-h` or `--help` anywhere prints that command's help and runs nothing (`glasslet-cli memo lock --help`). A text that is `--help` goes in by standard input (`-`).

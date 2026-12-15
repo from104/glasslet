@@ -23,7 +23,7 @@ pub use zeroize::Zeroizing;
 pub const MARK: &str = "<!-- glasslet-lock v1: 잠긴 메모입니다. Glasslet Memo에서 여십시오. A locked memo: open it in Glasslet Memo. -->";
 /// The first line of a v2 locked memo (apps before 0.5 read it as damaged
 /// and never write it).
-pub const MARK2: &str = "<!-- glasslet-lock v2: 잠긴 메모입니다. Glasslet Memo 0.5 이상에서 여십시오. A locked memo: open it in Glasslet Memo 0.5 or later. -->";
+pub const MARK2: &str = "<!-- glasslet-lock v2: 잠긴 메모입니다. Glasslet Memo 0.4.2 이상에서 여십시오. A locked memo: open it in Glasslet Memo 0.4.2 or later. -->";
 const MARK_START: &str = "<!-- glasslet-lock v";
 const MAGIC: &[u8; 4] = b"GLK1";
 const MAGIC2: &[u8; 4] = b"GLK2";

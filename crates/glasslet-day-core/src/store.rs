@@ -1948,8 +1948,9 @@ mod tests {
                     // Busy (the lock held past LOCK_WAIT, seen on a slow
                     // Windows VM) loses nothing: the writer tries again.
                     for i in 0..5 {
-                        for attempt in 0.. {
-                            assert!(attempt < 20, "the lock stayed busy");
+                        let start = std::time::Instant::now();
+                        loop {
+                            assert!(start.elapsed().as_secs() < 10, "the lock stayed busy");
                             let mut st = Store::load(roots.clone());
                             let ev = timed(&format!("t{t}-{i}"), "2026-12-03", 9);
                             match st.create(&cal, ev, NOW) {

@@ -625,14 +625,23 @@ impl Vault {
         w.extend_from_slice(&(name.len() as u16).to_le_bytes());
         w.extend_from_slice(name.as_bytes());
         w.extend_from_slice(&password_slot(password, key, &aad, cost)?);
-        w.extend_from_slice(&Self::recovery_wrap(id, key, rec_pub));
+        w.extend_from_slice(&Self::recovery_wrap(id, key, rec_pub)?);
         Ok(w)
     }
 
-    fn recovery_wrap(id: &[u8; ID], key: &[u8; 32], rec_pub: &[u8; 32]) -> Vec<u8> {
+    fn recovery_wrap(
+        id: &[u8; ID],
+        key: &[u8; 32],
+        rec_pub: &[u8; 32],
+    ) -> Result<Vec<u8>, LockError> {
         let eph = StaticSecret::from(random::<32>());
         let eph_pub = PublicKey::from(&eph).to_bytes();
         let shared = eph.diffie_hellman(&PublicKey::from(*rec_pub));
+        // A small-order recovery key (from a changed header) would seal the
+        // new key with a secret anyone can compute.
+        if !shared.was_contributory() {
+            return Err(LockError::Damaged);
+        }
         let kek = recovery_kek(shared.as_bytes(), &eph_pub, rec_pub, id);
         let nonce: [u8; NONCE] = random();
         let mut aad = MAGIC2.to_vec();
@@ -642,7 +651,7 @@ impl Vault {
         out.extend_from_slice(&eph_pub);
         out.extend_from_slice(&nonce);
         out.extend_from_slice(&seal(&kek, &nonce, key, &aad));
-        out
+        Ok(out)
     }
 
     /// Open the key of a locked text with its password. A v1 key keeps the

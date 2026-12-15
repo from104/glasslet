@@ -118,22 +118,39 @@ pub fn write_atomic(path: &Path, text: &str) -> io::Result<()> {
         fs::create_dir_all(dir)?;
     }
     let tmp = temp_path_for(path);
-    {
-        // A new file only its owner reads (memos, sync state, settings); a
-        // file written again keeps the mode it had. Never readable by others
-        // between the write and a caller's chmod.
+    // A new file only its owner reads (memos, sync state, settings); a file
+    // written again keeps the mode it had. Never readable by others between
+    // the write and a caller's chmod.
+    let open = || {
         let mut o = OpenOptions::new();
         o.write(true).create_new(true);
         #[cfg(unix)]
         std::os::unix::fs::OpenOptionsExt::mode(&mut o, 0o600);
-        let mut f = o.open(&tmp)?;
+        o.open(&tmp)
+    };
+    // A temporary file left by a stopped writer with the same pid (a
+    // Flatpak's pids repeat) is stale: it goes, never followed as a link.
+    let f = match open() {
+        Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {
+            fs::remove_file(&tmp)?;
+            open()
+        }
+        r => r,
+    };
+    let written = f.and_then(|mut f| {
+        // A folder that takes no chmod (some FUSE, SMB, NTFS mounts) keeps
+        // the private mode: never a failed save for it.
         #[cfg(unix)]
         if let Ok(m) = fs::metadata(path) {
-            f.set_permissions(m.permissions())?;
+            let _ = f.set_permissions(m.permissions());
         }
         // On disk before the rename: a power cut must not leave an empty file.
         f.write_all(text.as_bytes())?;
-        f.sync_all()?;
+        f.sync_all()
+    });
+    if let Err(e) = written {
+        let _ = fs::remove_file(&tmp);
+        return Err(e);
     }
     let delays = [10u64, 25, 50, 100];
     let mut last_err = None;

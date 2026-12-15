@@ -70,7 +70,7 @@ Glasslet은 QCalc(Quasar/Tauri, `github.com/from104/qcalc`)를 이어받는다.
 ## 0.4.2: 메모별 암호, CLI 정리, 보안 (2026-12-15)
 - [x] Memo 메모별 암호와 암호 보드(잠금 형식 GLK2, docs/MEMO-LOCK-KEYS.md), 새 잠금 카드, *즉시 가리기*
 - [x] `glasslet-cli` 정리: 목록 `--json`을 `{"v": 1, "items": [...]}`로 통일(호환 깨짐), `--help`는 실행하지 않음, `sync pause|resume`, `memo import --jsonl`, `--created`
-- [x] Day·Todo 제목 띠 단추를 창 관리자 최대화로
+- [x] Day·Todo 제목 띠 단추의 창 관리자 최대화 전환
 - [x] 메모리 누수·보안 점검: 닫은 메모 창 해제, 복구 공개키 기기 고정, Argon2 비용 상한, 새 데이터 파일 0600, `write_atomic` 경쟁
 - [ ] 릴리스 빌드(CI) 패키지 전부를 설치해 시험, 그 패키지에서 구글 로그인 확인(DEVELOP.md "릴리스")
 

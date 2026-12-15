@@ -10,11 +10,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [0.4.2] 2026-12-15
 
-Memo passwords per memo and password boards, a `glasslet-cli` cleanup, fixes from a leak and security review. Packages: deb, rpm, Flatpak, MSI and one Android APK per app.
+Memo passwords per memo and password boards, a `glasslet-cli` cleanup, fixes from a memory leak and security review. Packages: deb, rpm, Flatpak, MSI and one Android APK per app.
 
 Two breaking changes:
 - Every `glasslet-cli` list `--json` is `{"v": 1, "items": [...]}`. Scripts that read clock lists with `jq '.[]'` need `jq '.items[]'`; other lists' keys (`records`, `boards`, `accounts` …) are now `items` (see "Changed").
-- Memos locked with a second password or a board password use the new format GLK2. Apps up to 0.4.1 take them for damaged and keep them read-only. Update every device that syncs to 0.4.2 before using a second password or a board password. Old memos locked with the one app password (GLK1) stay as they are.
+- Memos locked with a key made in 0.4.2 (a first password, a second password, a board password) use the new format GLK2. Apps up to 0.4.1 take them for damaged and keep them read-only. Update every device that syncs to 0.4.2 before locking memos. Memos locked with a password set in 0.4.1 or older stay GLK1.
 
 ### Added
 - Memo: a password per memo (docs/MEMO-LOCK-KEYS-en.md). Locking asks which password: one open already, a new one (with an optional name), or one other memos use. A password opens only its own memos; one recovery key opens them all. New lock format GLK2 (X25519 recovery seal, key name, the title line in the AAD). Old GLK1 memos open and save as before. Apps up to 0.4.1 see GLK2 memos as damaged and keep them read-only, without rewriting them.

@@ -252,7 +252,8 @@ impl DirLock {
                         && e.kind() == io::ErrorKind::PermissionDenied
                         && start.elapsed() < timeout =>
                 {
-                    std::thread::sleep(Duration::from_millis(backoff));
+                    let remaining = timeout.saturating_sub(start.elapsed());
+                    std::thread::sleep(Duration::from_millis(backoff).min(remaining));
                     backoff = (backoff * 2).min(100);
                 }
                 Err(e) => return Err(e),

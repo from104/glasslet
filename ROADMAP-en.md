@@ -68,10 +68,10 @@ Each item is checked against QCalc's behaviour and tests, which are the oracle.
 - [x] Install and test every package built by the release CI, and sign in to Google in those packages (DEVELOP-en.md "Release")
 
 ## 0.4.2: Per-memo passwords, CLI cleanup, security (2026-12-15)
-- [x] Memo: a password per memo and password boards (lock format GLK2, docs/MEMO-LOCK-KEYS-en.md), the new lock card, *Hide now*
+- [x] Memo: a password per memo and password boards (lock format GLK2, docs/MEMO-LOCK-KEYS-en.md), the new lock card, *Hide locked memos*
 - [x] `glasslet-cli` cleanup: every list `--json` is `{"v": 1, "items": [...]}` (breaking), `--help` never runs a command, `sync pause|resume`, `memo import --jsonl`, `--created`
-- [x] Day and Todo title-bar button maximizes through the window manager
-- [x] Leak and security review: closed memo windows freed, recovery public key pinned on the device, Argon2 cost cap, new data files 0600, `write_atomic` races
+- [x] Day and Todo title-bar button: window-manager maximize
+- [x] Memory leak and security review: closed memo windows freed, recovery public key pinned on the device, Argon2 cost cap, new data files 0600, `write_atomic` races
 - [ ] Install and test every package built by the release CI, and sign in to Google in those packages (DEVELOP-en.md "Release")
 
 ## Sharing, after the first step (docs/MEMO-SHARE-PLAN.md)

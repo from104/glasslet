@@ -23,16 +23,18 @@ Android has no CLI. Below, `glasslet-cli` stands for whichever one worked.
 
 - **The installed help is the truth.** Run `glasslet-cli <app> --help` or
   `glasslet-cli <app> <command> --help` before using a command you have not used in this
-  session. After 0.4.1 `-h`/`--help` anywhere prints help and runs nothing (a text
+  session. From 0.4.2 `-h`/`--help` anywhere prints help and runs nothing (a text
   that is `--help` goes in by standard input, `-`); in 0.4.1
   and older some commands took `--help` as an argument and acted (`day quick --help` added an
   event), so read the app help instead there. `references/` holds a snapshot of the help of the
   source tree; an older install may lack some commands (memo writing commands came after
   0.4.0; `memo hide`, `memo import --jsonl`, `--created`, `memo lock --titles` and
-  `sync pause` after 0.4.1). An unknown command exits 2: check `glasslet-cli --version`.
+  `sync pause` in 0.4.2). An unknown command exits 2: check `glasslet-cli --version`.
 - **Use `--json`** and read fields from it, not from the text output. It goes before or after
   the app name (`glasslet-cli --json todo ls`, `glasslet-cli todo ls --json`).
-  Every list is `{"v": 1, "items": [...]}`: read `.items[]` (`glasslet-cli clock alarm ls --json | jq '.items[]'`).
+  From 0.4.2 every list is `{"v": 1, "items": [...]}`: read `.items[]`
+  (`glasslet-cli clock alarm ls --json | jq '.items[]'`). In 0.4.1 and older clock lists were
+  bare arrays and other lists used named keys (`records`, `boards`, `accounts` …).
 - **Ids:** the start of an id is enough. Several matches exit with code 2 and list the
   candidates; pick one and run again, do not guess.
 - **Dates and times:** prefer `2026-12-24 15:00` (24-hour). An hour alone (`3시`) is read by a

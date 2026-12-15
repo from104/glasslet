@@ -8,6 +8,14 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [0.4.2] 2026-12-15
+
+Memo passwords per memo and password boards, a `glasslet-cli` cleanup, fixes from a leak and security review. Packages: deb, rpm, Flatpak, MSI and one Android APK per app.
+
+Two breaking changes:
+- Every `glasslet-cli` list `--json` is `{"v": 1, "items": [...]}`. Scripts that read clock lists with `jq '.[]'` need `jq '.items[]'`; other lists' keys (`records`, `boards`, `accounts` …) are now `items` (see "Changed").
+- Memos locked with a second password or a board password use the new format GLK2. Apps up to 0.4.1 take them for damaged and keep them read-only. Update every device that syncs to 0.4.2 before using a second password or a board password. Old memos locked with the one app password (GLK1) stay as they are.
+
 ### Added
 - Memo: a password per memo (docs/MEMO-LOCK-KEYS-en.md). Locking asks which password: one open already, a new one (with an optional name), or one other memos use. A password opens only its own memos; one recovery key opens them all. New lock format GLK2 (X25519 recovery seal, key name, the title line in the AAD). Old GLK1 memos open and save as before. Apps up to 0.4.1 see GLK2 memos as damaged and keep them read-only, without rewriting them.
 - Memo password boards: the board menu's "Lock board" sets that board's own password. A shut board window covers the whole board with blurred lines and the password card, and draws no memo frame. Memos put on the board lock with the board's password and keep no title line. `board.json` holds `lockKey` (a check text) and `locked` for older apps.
@@ -44,6 +52,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - The square button in the Day and Todo title bar, and a double click on the title bar, went full screen and covered the panels and the task bar. They now use the window manager's maximize, which stops at the work area (KDE, GNOME, Windows). The button shows maximize and restore-down icons and names; `F11` still goes full screen. A window closed maximized opens maximized. `glasslet-cli day|todo maximize [on|off]`, app argument `--maximize`.
 - `write_atomic` temporary names carry a per-process token. Two processes with the same pid (each Flatpak sandbox) could remove each other's temporary file and spoil a save; a name taken is now skipped, never removed.
 - `write_atomic`: a stale temporary file left with the same pid made the save fail, a failed write left its temporary file, and a folder that takes no chmod failed the save.
+- Windows: saving could fail with "access denied" when a write lock file (`.lock`) another process had just released was created again; the file was still being deleted. The lock now waits for it (Day, Todo, Memo and the CLI).
 
 ### Security
 - Locked memos: new keys were sealed to the recovery public key of the header opened last. Someone with one key's password and write access to the sync folder could swap in their own recovery wrap and open later keys and password changes. It is now pinned in the device's state folder (`memo/recovery-pin`); a memo naming another recovery key has its key's header wrapped again for the pinned one, and a warning shows on the opened memo and as a toast. `memo lock --new-recovery` makes a new recovery key and replaces the pin even when one is kept; a first lock no longer promises a new recovery key when one is kept.

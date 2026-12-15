@@ -1663,6 +1663,41 @@ THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND 
 
 ------------------------------------------------------------------------------
 BSD-3-Clause, used by:
+  - curve25519-dalek 5.1.0 (https://github.com/dalek-cryptography/curve25519-dalek/tree/main/curve25519-dalek)
+
+Copyright (c) 2016-2021 isis agora lovecruft. All rights reserved.
+Copyright (c) 2016-2021 Henry de Valence. All rights reserved.
+Copyright (c) 2025-2026 The Beneficial AI Foundation. All rights reserved.
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are
+met:
+
+1. Redistributions of source code must retain the above copyright
+notice, this list of conditions and the following disclaimer.
+
+2. Redistributions in binary form must reproduce the above copyright
+notice, this list of conditions and the following disclaimer in the
+documentation and/or other materials provided with the distribution.
+
+3. Neither the name of the copyright holder nor the names of its
+contributors may be used to endorse or promote products derived from
+this software without specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS
+IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED
+TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A
+PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
+HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
+SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED
+TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR
+PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF
+LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING
+NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
+SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+------------------------------------------------------------------------------
+BSD-3-Clause, used by:
   - subtle 2.6.1 (https://github.com/dalek-cryptography/subtle)
 
 Copyright (c) 2016-2017 Isis Agora Lovecruft, Henry de Valence. All rights reserved.
@@ -1732,6 +1767,40 @@ DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
 THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+------------------------------------------------------------------------------
+BSD-3-Clause, used by:
+  - x25519-dalek 3.0.0 (https://github.com/dalek-cryptography/curve25519-dalek/tree/main/x25519-dalek)
+
+Copyright (c) 2017-2021 isis agora lovecruft. All rights reserved.
+Copyright (c) 2019-2021 DebugSteven. All rights reserved.
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are
+met:
+
+1. Redistributions of source code must retain the above copyright
+notice, this list of conditions and the following disclaimer.
+
+2. Redistributions in binary form must reproduce the above copyright
+notice, this list of conditions and the following disclaimer in the
+documentation and/or other materials provided with the distribution.
+
+3. Neither the name of the copyright holder nor the names of its
+contributors may be used to endorse or promote products derived from
+this software without specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS
+IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED
+TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A
+PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
+HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
+SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED
+TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR
+PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF
+LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING
+NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
+SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ------------------------------------------------------------------------------
 BSL-1.0, used by:
@@ -2568,26 +2637,26 @@ MIT, used by:
   - dispatch 0.2.0 (http://github.com/SSheldon/rust-dispatch)
   - dispatch2 0.3.1 (https://github.com/madsmtm/objc2)
   - dpi 0.1.2 (https://github.com/rust-windowing/winit)
-  - glasslet-cal-core 0.4.1 (https://github.com/from104/glasslet)
-  - glasslet-calc 0.4.1 (https://github.com/from104/glasslet)
-  - glasslet-calc-core 0.4.1 (https://github.com/from104/glasslet)
-  - glasslet-cli 0.4.1 (https://github.com/from104/glasslet)
-  - glasslet-clock 0.4.1 (https://github.com/from104/glasslet)
-  - glasslet-clock-core 0.4.1 (https://github.com/from104/glasslet)
-  - glasslet-day 0.4.1 (https://github.com/from104/glasslet)
-  - glasslet-day-core 0.4.1 (https://github.com/from104/glasslet)
-  - glasslet-day-sync 0.4.1 (https://github.com/from104/glasslet)
-  - glasslet-drive 0.4.1 (https://github.com/from104/glasslet)
-  - glasslet-google 0.4.1 (https://github.com/from104/glasslet)
-  - glasslet-memo 0.4.1 (https://github.com/from104/glasslet)
-  - glasslet-memo-core 0.4.1 (https://github.com/from104/glasslet)
-  - glasslet-memo-sync 0.4.1 (https://github.com/from104/glasslet)
-  - glasslet-settings-sync 0.4.1 (https://github.com/from104/glasslet)
-  - glasslet-shell 0.4.1 (https://github.com/from104/glasslet)
-  - glasslet-todo 0.4.1 (https://github.com/from104/glasslet)
-  - glasslet-todo-core 0.4.1 (https://github.com/from104/glasslet)
-  - glasslet-todo-sync 0.4.1 (https://github.com/from104/glasslet)
-  - glasslet-ui 0.4.1 (https://github.com/from104/glasslet)
+  - glasslet-cal-core 0.4.2 (https://github.com/from104/glasslet)
+  - glasslet-calc 0.4.2 (https://github.com/from104/glasslet)
+  - glasslet-calc-core 0.4.2 (https://github.com/from104/glasslet)
+  - glasslet-cli 0.4.2 (https://github.com/from104/glasslet)
+  - glasslet-clock 0.4.2 (https://github.com/from104/glasslet)
+  - glasslet-clock-core 0.4.2 (https://github.com/from104/glasslet)
+  - glasslet-day 0.4.2 (https://github.com/from104/glasslet)
+  - glasslet-day-core 0.4.2 (https://github.com/from104/glasslet)
+  - glasslet-day-sync 0.4.2 (https://github.com/from104/glasslet)
+  - glasslet-drive 0.4.2 (https://github.com/from104/glasslet)
+  - glasslet-google 0.4.2 (https://github.com/from104/glasslet)
+  - glasslet-memo 0.4.2 (https://github.com/from104/glasslet)
+  - glasslet-memo-core 0.4.2 (https://github.com/from104/glasslet)
+  - glasslet-memo-sync 0.4.2 (https://github.com/from104/glasslet)
+  - glasslet-settings-sync 0.4.2 (https://github.com/from104/glasslet)
+  - glasslet-shell 0.4.2 (https://github.com/from104/glasslet)
+  - glasslet-todo 0.4.2 (https://github.com/from104/glasslet)
+  - glasslet-todo-core 0.4.2 (https://github.com/from104/glasslet)
+  - glasslet-todo-sync 0.4.2 (https://github.com/from104/glasslet)
+  - glasslet-ui 0.4.2 (https://github.com/from104/glasslet)
   - jni 0.22.4 (https://github.com/jni-rs/jni-rs)
   - jni-macros 0.22.4 (https://github.com/jni-rs/jni-rs)
   - jni-sys-macros 0.4.1 (https://github.com/jni-rs/jni-sys)
@@ -2671,6 +2740,7 @@ MIT, used by:
   - blocking 1.7.0 (https://github.com/smol-rs/blocking)
   - concurrent-queue 2.5.0 (https://github.com/smol-rs/concurrent-queue)
   - countme 3.0.1 (https://github.com/matklad/countme)
+  - curve25519-dalek-derive 0.1.1 (https://github.com/dalek-cryptography/curve25519-dalek)
   - displaydoc 0.2.7 (https://github.com/yaahc/displaydoc)
   - endi 1.1.1 (https://github.com/zeenix/endi)
   - event-listener 5.4.2 (https://github.com/smol-rs/event-listener)
@@ -6053,6 +6123,36 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
+
+------------------------------------------------------------------------------
+MIT, used by:
+  - rand_core 0.10.1 (https://github.com/rust-random/rand_core)
+
+Copyright (c) 2018-2026 The Rand Project Developers
+
+Permission is hereby granted, free of charge, to any
+person obtaining a copy of this software and associated
+documentation files (the "Software"), to deal in the
+Software without restriction, including without
+limitation the rights to use, copy, modify, merge,
+publish, distribute, sublicense, and/or sell copies of
+the Software, and to permit persons to whom the Software
+is furnished to do so, subject to the following
+conditions:
+
+The above copyright notice and this permission notice
+shall be included in all copies or substantial portions
+of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
+ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
+TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
+PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
+SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
+IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+DEALINGS IN THE SOFTWARE.
 
 ------------------------------------------------------------------------------
 MIT, used by:

@@ -65,6 +65,13 @@ Glasslet은 QCalc(Quasar/Tauri, `github.com/from104/qcalc`)를 이어받는다.
 - [x] Todo 공유 받기, Android Memo 여러 파일 받기와 .md 파일로 보내기
 - [x] 설치한 패키지로 하는 실기 시험 절차와 도구(docs/E2E-TEST.md, `tools/e2e/`)
 - [x] Snap 제외: 0.4.0 Snap은 실행되지 않았고 strict Snap은 UNIM 입력기에 닿을 수 없음
+- [x] 릴리스 빌드(CI) 패키지 전부를 설치해 시험, 그 패키지에서 구글 로그인 확인(DEVELOP.md "릴리스")
+
+## 0.4.2: 메모별 암호, CLI 정리, 보안 (2026-12-15)
+- [x] Memo 메모별 암호와 암호 보드(잠금 형식 GLK2, docs/MEMO-LOCK-KEYS.md), 새 잠금 카드, *즉시 가리기*
+- [x] `glasslet-cli` 정리: 목록 `--json`을 `{"v": 1, "items": [...]}`로 통일(호환 깨짐), `--help`는 실행하지 않음, `sync pause|resume`, `memo import --jsonl`, `--created`
+- [x] Day·Todo 제목 띠 단추를 창 관리자 최대화로
+- [x] 메모리 누수·보안 점검: 닫은 메모 창 해제, 복구 공개키 기기 고정, Argon2 비용 상한, 새 데이터 파일 0600, `write_atomic` 경쟁
 - [ ] 릴리스 빌드(CI) 패키지 전부를 설치해 시험, 그 패키지에서 구글 로그인 확인(DEVELOP.md "릴리스")
 
 ## 공유, 첫 단계 이후 (docs/MEMO-SHARE-PLAN.md)

@@ -49,6 +49,14 @@ pub const NAME_MAX: usize = 120;
 pub const PASSWORD_COST: (u32, u32, u32) = (65536, 3, 1);
 pub const RECOVERY_COST: (u32, u32, u32) = (8192, 1, 1);
 
+/// Argon2id costs a header may ask for: twice what this app writes, at
+/// most. A synced or planted header asking for more (the old limit let it
+/// ask for 1 GiB, 16 passes) is damaged: a phone must not run out of memory
+/// on each password try.
+fn cost_ok(cost: (u32, u32, u32)) -> bool {
+    cost.0 <= 2 * PASSWORD_COST.0 && cost.1 <= 2 * PASSWORD_COST.1 && cost.2 <= 4
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum LockError {
     /// The password or recovery key does not open it.
@@ -259,9 +267,7 @@ impl<'a> Head<'a> {
     fn unwrap_slot(&self, at: usize, secret: &[u8]) -> Result<Zeroizing<[u8; 32]>, LockError> {
         let b = self.bytes;
         let cost = (u32_at(b, at), u32_at(b, at + 4), u32_at(b, at + 8));
-        // Costs far above what this app writes are a damaged (or hostile)
-        // header, not a reason to take a gigabyte.
-        if cost.0 > 1 << 20 || cost.1 > 16 || cost.2 > 8 {
+        if !cost_ok(cost) {
             return Err(LockError::Damaged);
         }
         let s = at + KDF;
@@ -287,6 +293,11 @@ impl<'a> Head<'a> {
         let eph = &b[at + 32..at + 64];
         let eph_pub = PublicKey::from(<[u8; 32]>::try_from(eph).map_err(|_| LockError::Damaged)?);
         let shared = secret.diffie_hellman(&eph_pub);
+        // A small-order ephemeral key gives a shared secret of zeros, which
+        // anyone can compute: such a wrap is not the recovery key's.
+        if !shared.was_contributory() {
+            return Err(LockError::Damaged);
+        }
         let kek = recovery_kek(shared.as_bytes(), eph, &b[at..at + 32], &b[4..4 + ID]);
         let n = at + 64;
         let w = n + NONCE;
@@ -1076,6 +1087,53 @@ mod tests {
 
     // Cheap costs: the format is the same, the tests stay fast.
     const FAST: (u32, u32, u32) = (64, 1, 1);
+
+    /// `locked` with its header bytes changed by `f`.
+    fn tampered(locked: &str, f: impl FnOnce(&mut Vec<u8>, &Head)) -> String {
+        let p = decode(locked).unwrap();
+        let mut b = p.bytes.clone();
+        let h = Head::parse(&p.bytes).unwrap();
+        f(&mut b, &h);
+        encode(&b, &p.title)
+    }
+
+    #[test]
+    fn costs_above_the_ceiling_are_damaged() {
+        assert!(cost_ok(PASSWORD_COST) && cost_ok(RECOVERY_COST) && cost_ok(FAST));
+        assert!(!cost_ok((1 << 20, 3, 1)) && !cost_ok((65536, 16, 1)) && !cost_ok((65536, 3, 8)));
+        let NewLock { mut vault, .. } = Vault::create_with("pw", FAST).unwrap();
+        let locked = vault.encrypt("# t\n\nbody\n", None).unwrap();
+        // The memory cost asked for: 1 GiB. Refused before any Argon2 run.
+        let big = tampered(&locked, |b, h| {
+            let at = h.slot_at();
+            b[at..at + 4].copy_from_slice(&(1u32 << 20).to_le_bytes());
+        });
+        let t = std::time::Instant::now();
+        assert_eq!(
+            Vault::with_password("pw", &big).err(),
+            Some(LockError::Damaged)
+        );
+        assert!(t.elapsed() < std::time::Duration::from_secs(1));
+    }
+
+    #[test]
+    fn small_order_ephemeral_key_is_damaged() {
+        let NewLock {
+            mut vault,
+            recovery,
+        } = Vault::create_with("pw", FAST).unwrap();
+        let locked = vault.encrypt("body\n", None).unwrap();
+        // u = 0 is of small order: the shared secret would be all zeros.
+        let zero = tampered(&locked, |b, h| {
+            let at = h.slot_at() + SLOT + 32;
+            b[at..at + 32].fill(0);
+        });
+        assert_eq!(
+            Vault::with_recovery(&recovery, &zero).err(),
+            Some(LockError::Damaged)
+        );
+        assert!(Vault::with_recovery(&recovery, &locked).is_ok());
+    }
 
     #[test]
     fn round_trip_and_wrong_password() {

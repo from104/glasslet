@@ -16,16 +16,16 @@ $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 
 # --- pin: written by tools/install/pin-skill.sh ---
-$Commit = '035ef2e947de1881bca3d566b8a4d354108c055e'
+$Commit = 'c2ed17856acfb48dacd6f5f86602298048a7be86'
 $Files = @'
-0bcf5c9ff9a285cccc0361ba38415cf72fa441d19758037101e0970af3e30eec  SKILL.md
+12e666b60466b44b8c19f05aef456eef3eb97d8c77793dd668086d3c8edf9e67  SKILL.md
 fceaa56dacbd4ce9e60fba8c440792734044cda441e112157740794db3438276  references/calc.md
-ec59ce4cd11b0dce7d5c679f94662b4a0a453ac5ea660d178bb27fafe5003972  references/clock.md
-0e638497169e6a8cf154b47f46858f091fb19ad3dec1172b731cc7a98196698f  references/day.md
-94ef88fb8db2d9ee7fd7c2d7182838eb2fdcd55f4630f15a33778bd97c013666  references/memo.md
-a2aec393ed3b613708cef2431086b39d460138a95f95dbca0b09cc187f0cf67d  references/overview.md
-b1c9940cc3fa39033acf93fb1f6110251d3d1f5251b87e80aab1408f2e356bc0  references/sync.md
-eec4765edecf376f7762a58240c7143268b1814c7b3fdec6f7ce57bd12e67c01  references/todo.md
+b593b83c1edb9fb6e019b450dbea6bbca221be35ce1a0680588f3a53704abac6  references/clock.md
+fcb323a7a098e397004e1534915cd12fd7f72f304bf059a34b18b4df87971fd9  references/day.md
+656ae2c7ab2c0b2ff4ff7814985719d3877f29b4ba08bda6af17e53c21cfaffd  references/memo.md
+ae6225c37069089c43e0c2676bfbd6f90ec12cb0d737979b26c450e682b80774  references/overview.md
+4413f8f3070d8225112d50afb39ec3ce7a7defbed41793b41c20d584aa6f4eaf  references/sync.md
+3c21533c3bbbe661bbf895249c17ae82cebe1f6ff2fd01f9c1d737650a03ef44  references/todo.md
 '@
 # --- end pin ---
 

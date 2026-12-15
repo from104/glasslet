@@ -7736,6 +7736,9 @@ fn hide_board(app: &Shared, id: i32) {
 fn apply_scan(app: &Shared, started: Instant, listing: glasslet_memo_core::store::Listing) {
     let boards_changed = app.borrow_mut().store.reload_changed_boards();
     let changes = app.borrow_mut().store.apply_if_fresh(started, listing);
+    if boards_changed || !changes.is_empty() {
+        sync::outside_change(app);
+    }
     if changes.is_empty() {
         if boards_changed {
             let mut a = app.borrow_mut();

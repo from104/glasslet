@@ -17,6 +17,8 @@ use crate::Shared;
 
 const EVERY: i64 = 3 * 60_000;
 const AFTER_WRITE: i64 = 5_000;
+/// After a sync, how long a change in the folder counts as its own.
+const OWN_WRITES: i64 = 3_000;
 const MAX_WAIT: i64 = 30 * 60_000;
 
 enum Msg {
@@ -39,6 +41,8 @@ pub struct Sync {
     fails: u32,
     seen: Option<Instant>,
     dirty_at: Option<i64>,
+    /// Until then a change seen in the folder is the last sync's own download.
+    own_until: i64,
     /// The last error, "" when the last sync went well.
     pub error: String,
     /// The sign-in stopped working: paused until signing in again.
@@ -262,6 +266,17 @@ pub fn tick(app: &Shared) {
     }
 }
 
+/// Memos changed outside the app (the CLI, an editor): sync them like the
+/// app's own writes. Not during a sync or just after: its downloads look the same.
+pub fn outside_change(app: &Shared) {
+    let mut a = app.borrow_mut();
+    let now = now_ms();
+    let s = &mut a.sync;
+    if s.rx.is_none() && now >= s.own_until {
+        s.dirty_at = Some(now);
+    }
+}
+
 /// Sync now (the header button, settings, the safety question's yes).
 pub fn start(app: &Shared, manual: bool, allow_deletes: bool) {
     let (paths, root) = {
@@ -306,6 +321,7 @@ fn finished(app: &Shared, m: Msg) {
     match m {
         Msg::Synced { manual, out } => {
             let mut a = app.borrow_mut();
+            a.sync.own_until = now_ms() + OWN_WRITES;
             match out {
                 Ok(r) => {
                     a.sync.auth = r.auth;

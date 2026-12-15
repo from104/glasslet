@@ -1945,10 +1945,20 @@ mod tests {
                 let roots = roots.clone();
                 let cal = cal.clone();
                 std::thread::spawn(move || {
+                    // Busy (the lock held past LOCK_WAIT, seen on a slow
+                    // Windows runner) loses nothing: the writer tries again.
                     for i in 0..5 {
-                        let mut st = Store::load(roots.clone());
-                        st.create(&cal, timed(&format!("t{t}-{i}"), "2026-12-03", 9), NOW)
-                            .unwrap();
+                        loop {
+                            let mut st = Store::load(roots.clone());
+                            let ev = timed(&format!("t{t}-{i}"), "2026-12-03", 9);
+                            match st.create(&cal, ev, NOW) {
+                                Err(WriteError::Busy) => continue,
+                                r => {
+                                    r.unwrap();
+                                    break;
+                                }
+                            }
+                        }
                     }
                 })
             })

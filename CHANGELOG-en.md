@@ -26,6 +26,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - A hidden locked memo shows blurred lines of text instead of a blank sheet: drawn at random each time it hides, nothing of the real text, with a clear band for the password.
 
 ### Fixed
+- Memo: closing a locked memo window whose key was shut (×, Alt+F4, hide from the list) took it for an empty memo and moved it to the trash, with no undo toast.
 - Memo: a closed memo window stayed as a hidden window holding its renderer and buffers. Opening and closing 40 memos once each kept 196 MB. A window that is saved and asks nothing is now freed when closed; opening the memo makes a new one.
 - The Argon2 cost a locked memo's header may ask for is capped at twice what the app writes (128 MiB, 6 passes, 4 lanes) instead of 1 GiB and 16 passes, so a synced or planted file cannot exhaust a phone's memory on each password try.
 - A v2 recovery wrap with a small-order X25519 ephemeral key is refused as damaged: its shared secret is zero, which anyone can compute.

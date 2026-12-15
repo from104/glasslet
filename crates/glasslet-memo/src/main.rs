@@ -1944,7 +1944,9 @@ fn hide_memo(app: &Shared, id: i32) {
     let mut a = app.borrow_mut();
     let path = a.wins[i].path.clone();
     let ui = a.wins[i].ui.clone_strong();
-    let empty = ui.get_source().trim().is_empty();
+    // A locked memo whose key is shut shows no text (lock stage 1 and up):
+    // that is not an empty memo, and closing it never trashes it.
+    let empty = ui.get_source().trim().is_empty() && ui.get_lock_stage() == 0;
     // A hidden window kept its renderer and surfaces (about 5 MB each: 40
     // memos opened and closed once held 196 MB). Saved and asking nothing,
     // it goes; opening the memo makes a new one. A phone shares one window.

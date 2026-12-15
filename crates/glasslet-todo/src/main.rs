@@ -4077,6 +4077,7 @@ fn wire(app: &Shared) {
             if let Event::Focused(f) = *ev
                 && let Some(app) = up()
             {
+                app.borrow().ui.global::<TodoWin>().set_active(f);
                 if !f {
                     let _ = app.borrow().ui.invoke_close_popups();
                 } else {

@@ -1945,20 +1945,36 @@ fn hide_memo(app: &Shared, id: i32) {
     let path = a.wins[i].path.clone();
     let ui = a.wins[i].ui.clone_strong();
     let empty = ui.get_source().trim().is_empty();
+    // A hidden window kept its renderer and surfaces (about 5 MB each: 40
+    // memos opened and closed once held 196 MB). Saved and asking nothing,
+    // it goes; opening the memo makes a new one. A phone shares one window.
+    let w = &a.wins[i];
+    let drop_win = empty
+        || (!platform::MOBILE
+            && ui.memo_window().is_some()
+            && !w.dirty
+            && !w.failed
+            && ui.get_lock_stage() <= 1);
     if empty {
         let _ = a.store.trash(&path);
         a.prefs.memos.remove(&path);
-        a.wins.remove(i);
     } else {
         // Hidden, on the desktop as on a board (the list shows it again).
         a.prefs.memos.entry(path).or_default().state = WinState::Hidden;
+    }
+    if drop_win {
+        a.wins.remove(i);
+        if a.lock_ask.is_some_and(|(w, _)| w == id) {
+            a.lock_ask = None;
+            a.lock_new_after = false;
+        }
     }
     a.save_prefs();
     a.list_stale = true;
     a.board_stale = true;
     drop(a);
     let _ = ui.hide();
-    if empty {
+    if drop_win {
         ui.forget();
     }
     quit_if_nothing_shown(app);

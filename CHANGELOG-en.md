@@ -26,6 +26,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - A hidden locked memo shows blurred lines of text instead of a blank sheet: drawn at random each time it hides, nothing of the real text, with a clear band for the password.
 
 ### Fixed
+- Memo: a closed memo window stayed as a hidden window holding its renderer and buffers. Opening and closing 40 memos once each kept 196 MB. A window that is saved and asks nothing is now freed when closed; opening the memo makes a new one.
+- The Argon2 cost a locked memo's header may ask for is capped at twice what the app writes (128 MiB, 6 passes, 4 lanes) instead of 1 GiB and 16 passes, so a synced or planted file cannot exhaust a phone's memory on each password try.
+- A v2 recovery wrap with a small-order X25519 ephemeral key is refused as damaged: its shared secret is zero, which anyone can compute.
+- New data files (memos, sync state, settings) were created with the umask's mode, readable by other users; they are now 0600, and a file written again keeps its mode. Files chmodded to 0600 afterwards no longer have a readable window between write and chmod.
 - `clock timer stop` removed the timer. It now keeps it, stopped at its full length, like the stopwatch's stop. `timer rm` removes it.
 - With Memo running, a memo changed by the CLI or an editor waited for the 3-minute sync instead of syncing 5 s after the write. Changes a sync downloads are left out (3 s after it ends).
 - `glasslet-cli clock timer|stopwatch` could print the state from before the command (`pause` then "running"). It took a state file Clock wrote on its own as the answer; it now waits (up to 2 s) for a state where that item changed.

@@ -35,6 +35,7 @@ glasslet-cli clock alarm add 07:30 --days mon-fri --skip-holidays
 glasslet-cli clock alarm add 08:00 --lunar 03-15   # 매년 음력 날짜에
 glasslet-cli clock alarm next --count 5            # 다음에 울릴 시각들
 glasslet-cli clock timer start 25m --label 차      # 실행 중인 Clock 필요(없으면 종료 코드 3)
+glasslet-cli clock timer stop 3f                   # 원래 길이로 멈춤. 지우기는 `timer rm`
 glasslet-cli clock remind "약 먹기" --in 30m
 glasslet-cli clock face flip                       # 시계판: analog, digital, flip, next(바꿔 가며). 인자 없으면 현재 값
 glasslet-cli clock doctor                          # Clock 실행 여부, 폴더, 트레이, 소리 점검
@@ -49,6 +50,7 @@ glasslet-cli day ls --week                          # 이번 주 일정
 glasslet-cli day quick "내일 3시 회의 1시간 @업무"      # 앱의 빠른 추가처럼 한 줄로
 glasslet-cli day add "치과" --at "2026-12-10 15:00" --for 1h --remind -30m
 glasslet-cli day sync                               # 구글 캘린더나 CalDAV와 지금 동기화
+glasslet-cli day maximize                           # Day 창을 작업 영역에 최대화(꺼져 있으면 띄움). on|off, 없으면 전환. 전체 화면은 `fullscreen`
 ```
 
 나머지(달력, 반복, 음력, 휴지통)는 `glasslet-cli day --help` 참고.
@@ -60,6 +62,7 @@ glasslet-cli todo add "보고서 내일 3시 @업무 #보고 !" --parse   # 제�
 glasslet-cli todo ls --view today
 glasslet-cli todo done <ID>
 glasslet-cli todo sync                              # 구글 태스크와 지금 동기화
+glasslet-cli todo maximize                          # Todo 창을 작업 영역에 최대화(꺼져 있으면 띄움). on|off, 없으면 전환. 전체 화면은 `fullscreen`
 ```
 
 나머지(하위 할 일, 순서, 반복, 휴지통)는 `glasslet-cli todo --help` 참고.
@@ -87,21 +90,25 @@ glasslet-cli memo rm 회의                           # 휴지통으로. --purge
 | `trash ls`, `trash empty [--yes]` | 휴지통 목록과 비우기 |
 | `board list\|new NAME [--in B]\|rename B NAME\|delete B [--yes]` | 보드. 메모가 든 보드의 삭제는 `--yes`가 있어야 하며 없으면 내용을 알리고 종료 코드 3 |
 | `lock ID... [--set]`, `unlock ID...` | 잠금(암호화)과 영구 해제. `--set`은 첫 암호를 만들고 복구 키를 한 번 출력 |
-| `lock --board B`, `unlock --board B` | 보드 잠금. 보드의 메모와 새 메모가 잠긴다 |
-| `lock --change-password` | 암호 변경. 표준입력의 첫 줄이 현재 암호, 다음 줄이 새 암호 |
+| `lock ID... --new-key [--name N]`, `lock ID... --key PREFIX` | 새 열쇠(그 메모만의 암호)나 `key ls`의 열쇠로 잠금 |
+| `lock --board B [--new-key\|--key PREFIX]`, `unlock --board B` | 보드 잠금. 보드의 메모와 새 메모가 잠긴다. 열쇠를 주면 보드 암호 |
+| `lock --change-password` | 지금 암호로 열리는 모든 열쇠의 암호 변경. 표준입력의 첫 줄이 현재 암호, 다음 줄이 새 암호 |
+| `key ls`, `key split ID... [--name N]`, `key merge PREFIX... --into PREFIX`, `key passwd PREFIX`, `key rename PREFIX NAME` | 열쇠 목록, 새 열쇠로 나누기, 한 열쇠로 합치기, 열쇠별 암호 변경, 이름 변경([MEMO-LOCK-KEYS.md](../../docs/MEMO-LOCK-KEYS.md)) |
+| `hide` | 실행 중인 Memo가 열린 잠긴 메모를 모두 바로 가림 |
+| `lock --new-recovery` | 새 복구 키를 만들어 한 번 출력하고 이 기기의 복구 키 고정(`memo/recovery-pin`)을 바꾼다 |
 | `lock --titles hide\|show` | 잠긴 메모의 `# 제목` 줄을 빼거나 넣는다(설정 `hideLockedTitles`). 잠긴 메모를 모두 다시 쓰므로 암호가 필요하다 |
-| `sync [now\|status\|google\|off\|folder PATH|default]` | Drive 동기화, 상태, 로그인, 데이터 폴더 |
+| `sync [now\|status\|google\|off\|folder PATH\|default]` | Drive 동기화, 상태, 로그인, 데이터 폴더 |
 | `sync pause [--for 1h]`, `sync resume` | `glasslet-cli sync pause`와 같다(아래 sync) |
 
 - ID는 메모 id(`.md` 뺀 파일명)의 앞부분, 경로(`업무/20261213-0130.md`), 제목 중 하나. 여러 개와 맞으면 종료 코드 2와 후보 목록. 보드는 경로(`업무/회의`) 또는 앱 표기(`업무 › 회의`).
-- 잠긴 메모: `show`, `edit`, `lock`, `unlock`은 `--password-stdin`으로 표준입력 첫 줄에서 암호를 읽는다(인자로는 받지 않음). 나머지 표준입력은 `edit ID -`의 본문. 잠긴 보드로 `new`, `import`, `mv`를 할 때도 `--password-stdin`이 필요하다(`import`는 파일·줄 전체에 암호 한 번).
+- 잠긴 메모: `show`, `edit`, `lock`, `unlock`은 `--password-stdin`으로 표준입력 첫 줄에서 암호를 읽는다(인자로는 받지 않음). 나머지 표준입력은 `edit ID -`의 본문. 잠긴 보드로 `new`, `import`, `mv`를 할 때도 `--password-stdin`이 필요하다(`import`는 파일·줄 전체에 암호 한 번). 잠긴 메모를 암호 보드로 `mv`하려면 `--reseal`. `--password-file F`는 열쇠마다 한 줄(`PREFIX<탭>암호` 또는 암호만, 열쇠마다 시도)로 여러 열쇠의 암호를 준다. 0.4.2에서 만든 열쇠로 잠근 메모(GLK2)는 0.4.1 이하에서 열리지 않는다.
 - 잠긴 메모의 첫 줄(`# 제목`)은 `lock --titles hide` 전에는 디스크와 Google Drive에 평문으로 남는다. 제목을 평문으로 남기는 쓰기는 stderr와 JSON `warnings`로 경고한다. 보드 이름과 메모 id(날짜)는 암호화하지 않는다.
 - `--created`: `2018-03-01`, `"2018-03-01 09:30"`, `2018-03-01T09:30:00+09:00`, Unix 밀리초. 시간대가 없으면 현지 시각. id와 파일 시각에 쓴다.
 - `--data-dir DIR`(또는 `GLASSLET_MEMO_DIR`)로 다른 데이터 폴더. 종료 코드 `3`은 안전 확인에서 멈춤, `4`는 잠긴 메모에 암호가 없거나 틀림.
 
 ## 모든 하위 명령에 공통
 
-- `--json`은 스크립트용 출력, `--config-dir <DIR>`은 다른 스위트 설정 루트. 목록은 모든 앱에서 `{"v": 1, "items": [...]}` 모양이다. 예전 키(`records`, `boards`, `entries`, `categories`, `currencies`)는 `items` 옆에 그대로 둔다.
+- `--json`은 스크립트용 출력, `--config-dir <DIR>`은 다른 스위트 설정 루트. 목록은 모든 앱에서 `{"v": 1, "items": [...]}` 모양이다(0.4.2부터. 예전 키 `records`·`boards`·`entries`·`categories`·`currencies`와 clock의 맨 배열은 없어짐). 목록 밖의 값(`root`, `fetchedAt` 등)은 `items` 옆에 둔다.
 - 입력은 표준입력(`-` 또는 파이프)으로도 받음.
 - 종료 코드: `0` 성공, `1` 오류, `2` 잘못된 사용법, `3` 앱이 실행 중이어야 하거나 안전 확인에서 멈춤, `4` 잠김(암호 없음·틀림).
 - `-h`·`--help`는 어디에 있어도 그 명령의 도움말만 출력하고 아무것도 실행하지 않는다(`glasslet-cli memo lock --help`). 본문이 `--help`라면 표준입력(`-`)으로 넘긴다.

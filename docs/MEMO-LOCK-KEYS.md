@@ -41,14 +41,14 @@ MEMO-LOCK-DESIGN의 후속안. 2026-12-14 제안, agy 검토(같은 날) 반영.
 | 형식 | v1 그대로 | v2(GLK2) 새로 |
 | 새 열쇠 만들 때 | 복구 키를 새로 보여 준다(32자) | 복구 키가 없어도 된다 |
 | 적어 둘 것 | 열쇠 수만큼 | 하나 |
-| 복구 키를 잃은 사람이 볼 수 있는 것 | 그 열쇠의 메모 | 모든 메모 |
+| 복구 키를 얻은 사람이 볼 수 있는 것 | 그 열쇠의 메모 | 모든 메모 |
 | 예전 앱 | 새 열쇠 메모를 못 열 뿐 읽기 전용 | 같음 |
 | 더할 의존성 | 없음 | X25519(크기 측정 필요) |
 
 B의 방식:
 - 복구 키(무작위 160비트)에서 X25519 비밀 키를 유도한다. 공개 키(`recPub`)는 v2 머리에 들어간다.
 - 새 마스터 키는 임시 X25519 키와 `recPub`로 만든 공유 비밀을 `Blake2b-256("GLK2-rec" || 공유 || 임시 공개 || recPub || 키 id)`로 바꿔 XChaCha20-Poly1305로 포장한다. 복구 키가 그 자리에 없어도 된다.
-- `recPub` 바꿔치기 방지: 동기화된 파일의 `recPub`를 그대로 믿지 않는다. 이 기기에서 암호로 방금 연 파일의 `recPub`만 쓴다(머리 전체가 본문 AAD라 연 파일의 `recPub`는 변조되지 않았다). 기기에 기억한 `recPub`와 다른 파일이 나오면 그 파일을 본뜬 새 잠금을 막고 알린다.
+- `recPub` 바꿔치기 방지: 동기화된 파일의 `recPub`를 그대로 믿지 않는다. 이 기기에서 암호로 방금 연 파일의 `recPub`만 쓴다(머리 전체가 본문 AAD라 연 파일의 `recPub`는 변조되지 않았다). 구현은 이것으로 부족해 기기에 고정한다(§14 `memo/recovery-pin`). 기기에 기억한 `recPub`와 다른 파일이 나오면 그 파일을 본뜬 새 잠금을 막고 알린다.
 - 기존 v1 사용자가 B로 넘어갈 때: 복구 키를 새로 만들어 한 번 보여 주고 "적어 두었습니다" 뒤에야 v2 열쇠를 만든다. 옛 v1 복구 키는 옛 열쇠에만 계속 쓴다.
 
 어느 쪽이든:
@@ -82,17 +82,17 @@ B의 방식:
 - `--password-stdin`은 지금 뜻 그대로다(첫 줄 한 개). `edit ID -`의 본문, `--change-password`의 두 줄과 부딪히지 않게 여러 암호는 다른 길로 받는다.
 - `--password-file FILE`: 여러 열쇠의 암호. 줄마다 `키id앞자리<TAB>암호`, 또는 앞자리 없이 암호만. 앞자리가 있으면 그 열쇠에만 대 본다. 없으면 열어야 하는 키 id마다 차례로 대 보되 (암호 줄 × 키 id)가 32를 넘으면 앞자리를 요구하고 멈춘다. `FILE`에 `/dev/fd/N`이나 `<(…)`도 된다. 파일 권한이 다른 사람에게 읽기 가능이면 경고.
 - `memo key ls [--json]`: 키 id 앞자리, 이름(있으면), 메모 수, 쓰는 보드, 형식(v1/v2). 비밀은 없다.
-- `memo lock ID… --new-key`(새 열쇠, 암호 두 줄) / `--key PREFIX`(그 열쇠로, 암호는 `--password-stdin`이나 `--password-file`).
-- `memo key split ID… --password-file F`(나누기), `memo key merge PREFIX… --into PREFIX`(합치기), `memo key passwd PREFIX`(암호 바꾸기, 지금 `--change-password`는 "기존 암호" 열쇠에 대한 별칭으로 남긴다).
+- `memo lock ID… --new-key`(새 열쇠, 새 암호는 `--password-stdin` 첫 줄, §14) / `--key PREFIX`(그 열쇠로, 암호는 `--password-stdin`이나 `--password-file`).
+- `memo key split ID… [--name N]`(나누기, `--password-stdin`에 지금 암호와 새 암호 두 줄), `memo key merge PREFIX… --into PREFIX`(합치기), `memo key passwd PREFIX`(암호 바꾸기. `--change-password`는 지금 암호로 열리는 모든 열쇠의 암호를 바꾼다, §14).
 - `memo lock --board B --new-key|--key PREFIX`: 암호 보드로 만든다(지금의 `--board`에 열쇠 선택을 더함). `memo unlock --board B`.
 - 실행 중인 앱의 열린 열쇠를 CLI에 빌려주는 길(로컬 IPC)은 열려 있는 결정(cli-agent-feedback의 잠금 세션)과 묶어 따로 정한다. 기본 꺼짐.
 - 받아들일 시나리오(지금 기다리는 일): 비밀번호가 든 메모 23개를 암호 보드 하나에 넣는다.
   ```
   glasslet-cli memo board new 금고
-  glasslet-cli memo lock --board 금고 --new-key --password-file pw.txt
+  glasslet-cli memo lock --board 금고 --new-key --password-stdin < pw.txt
   glasslet-cli memo import --jsonl --board 금고 --password-file pw.txt < secrets.jsonl
   ```
-  `--new-key`는 `pw.txt`의 첫 줄을 새 암호로 쓴다. 암호는 한 번 정하고 23개 모두 보드 열쇠로 잠기며 평문은 디스크에 쓰지 않는다.
+  `--new-key`는 표준입력(`pw.txt`)의 첫 줄을 새 암호로 쓰고 `import`는 `--password-file`의 같은 줄로 보드 열쇠를 연다. 암호는 한 번 정하고 23개 모두 보드 열쇠로 잠기며 평문은 디스크에 쓰지 않는다.
 
 ## 9. Android
 - `lock.bio`는 지금 연 열쇠를 모두 담는다. 지문 한 번에 모든 열쇠가 열리면 나눈 뜻이 없다.

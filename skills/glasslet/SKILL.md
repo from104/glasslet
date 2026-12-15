@@ -28,8 +28,9 @@ Android has no CLI. Below, `glasslet-cli` stands for whichever one worked.
   and older some commands took `--help` as an argument and acted (`day quick --help` added an
   event), so read the app help instead there. `references/` holds a snapshot of the help of the
   source tree; an older install may lack some commands (memo writing commands came after
-  0.4.0; `memo hide`, `memo import --jsonl`, `--created`, `memo lock --titles` and
-  `sync pause` in 0.4.2). An unknown command exits 2: check `glasslet-cli --version`.
+  0.4.0; `memo hide`, `memo key`, `memo lock --new-key|--key|--new-recovery|--titles`,
+  `memo import --jsonl`, `--created`, `clock timer rm`, `day|todo maximize` and `sync pause`
+  in 0.4.2; a key made in 0.4.2 locks memos as GLK2, which 0.4.1 and older cannot open). An unknown command exits 2: check `glasslet-cli --version`.
 - **Use `--json`** and read fields from it, not from the text output. It goes before or after
   the app name (`glasslet-cli --json todo ls`, `glasslet-cli todo ls --json`).
   From 0.4.2 every list is `{"v": 1, "items": [...]}`: read `.items[]`

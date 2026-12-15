@@ -181,11 +181,11 @@ clock alarm edit ID [add와 같은 옵션]
 clock alarm on|off|rm|restore ID...           여러 id 한 번에
 clock alarm skip ID                            다음 한 번 건너뛰기
 clock alarm next [--count 5] [ID]              다음 울릴 시각 미리보기
-clock alarm import FILE.json|.ics / export [--ics]
+clock alarm import FILE.json / export            (0.4.2: JSON만, .ics는 남은 일)
 
-clock timer start 25m [--label L] [--repeat] [--link todo:ID]   ※ 3
-clock timer ls | pause|resume|stop|add-time ID [+5m]              ※ 3 (ls는 상태 파일 읽기)
-clock stopwatch start [--label L] | lap|stop|reset ID | ls [--laps] [--csv]   ※ 3
+clock timer start 25m [--label L] [--repeat] [--link todo:ID] [--start-app]   ※ 3
+clock timer ls | pause|resume|stop|reset|rm ID | add-time ID +5m   ※ 3 (ls는 상태 파일 읽기. stop은 원래 길이로 멈춤, rm은 삭제)
+clock stopwatch start [--label L] | lap|stop|resume|reset|rm ID | ls [--laps] [--csv]   ※ 3
 
 clock remind "약 먹기" --at 21:00 | --in 30m [--memo PATH]   1회 알림(clock.json)
 clock reminders ls [--source memo|day|todo|clock] [--upcoming 24h]   모든 출처 합쳐 보기

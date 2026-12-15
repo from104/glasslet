@@ -41,14 +41,14 @@ There were two choices. B was chosen (§12, decision 1).
 | Format | v1 as is | new v2 (GLK2) |
 | Making a new key | shows a new recovery key (32 chars) | needs no recovery key |
 | To write down | one per key | one |
-| What a lost recovery key exposes | that key's memos | every memo |
+| What a leaked recovery key exposes | that key's memos | every memo |
 | Old apps | read-only for new-key memos | same |
 | New dependency | none | X25519 (size to measure) |
 
 How B works:
 - An X25519 secret is derived from the recovery key (random 160 bits). Its public key (`recPub`) goes into the v2 header.
 - A new master key is wrapped with XChaCha20-Poly1305 under `Blake2b-256("GLK2-rec" || shared || ephemeral public || recPub || key id)`, the shared secret from an ephemeral X25519 key and `recPub`. The recovery key need not be present.
-- Against a swapped `recPub`: a `recPub` from a synced file is not trusted as is. Only the `recPub` of a file just opened by password on this device is used (the whole header is the body AAD, so it is unchanged). A file with a `recPub` different from the one this device remembers is never used as the model of a new lock, and the app says so.
+- Against a swapped `recPub`: a `recPub` from a synced file is not trusted as is. Only the `recPub` of a file just opened by password on this device is used (the whole header is the body AAD, so it is unchanged). That was not enough; the implementation pins it on the device (§14, `memo/recovery-pin`). A file with a `recPub` different from the one this device remembers is never used as the model of a new lock, and the app says so.
 - Moving an existing v1 user to B: a new recovery key is made and shown once; v2 keys are made only after "I wrote it down". The old v1 recovery key keeps working for the old key.
 
 Either way:
@@ -82,17 +82,17 @@ Either way:
 - `--password-stdin` keeps its meaning (one first line). Several passwords come another way, so as not to collide with the body of `edit ID -` or the two lines of `--change-password`.
 - `--password-file FILE`: passwords of several keys. Per line `keyIdPrefix<TAB>password`, or the password alone. With a prefix it is tried on that key only. Without, it is tried on each key id that must open, and the command stops and asks for prefixes when (password lines × key ids) exceeds 32. `FILE` may be `/dev/fd/N` or `<(…)`. A file readable by others gives a warning.
 - `memo key ls [--json]`: key id prefix, name (if any), memo count, boards using it, format (v1/v2). No secrets.
-- `memo lock ID… --new-key` (new key, password twice) / `--key PREFIX` (that key; password by `--password-stdin` or `--password-file`).
-- `memo key split ID… --password-file F`, `memo key merge PREFIX… --into PREFIX`, `memo key passwd PREFIX` (today's `--change-password` stays as an alias for the "existing password" key).
+- `memo lock ID… --new-key` (new key; the new password is the first line of `--password-stdin`, §14) / `--key PREFIX` (that key; password by `--password-stdin` or `--password-file`).
+- `memo key split ID… [--name N]` (`--password-stdin`: the current password, then the new one), `memo key merge PREFIX… --into PREFIX`, `memo key passwd PREFIX` (`--change-password` changes the password of every key the current one opens, §14).
 - `memo lock --board B --new-key|--key PREFIX`: makes a password board (today's `--board` plus a key choice). `memo unlock --board B`.
 - Lending the running app's open keys to the CLI (local IPC) is decided with the open "unlock session" decision (cli-agent-feedback). Off by default.
 - Acceptance scenario (waiting now): 23 memos with passwords into one password board.
   ```
-  glasslet-cli memo board new 금고
-  glasslet-cli memo lock --board 금고 --new-key --password-file pw.txt
-  glasslet-cli memo import --jsonl --board 금고 --password-file pw.txt < secrets.jsonl
+  glasslet-cli memo board new vault
+  glasslet-cli memo lock --board vault --new-key --password-stdin < pw.txt
+  glasslet-cli memo import --jsonl --board vault --password-file pw.txt < secrets.jsonl
   ```
-  `--new-key` takes the first line of `pw.txt` as the new password. The password is set once, all 23 are locked with the board key, and no plain text reaches the disk.
+  `--new-key` takes the first line of standard input (`pw.txt`) as the new password; `import` opens the board key with the same line through `--password-file`. The password is set once, all 23 are locked with the board key, and no plain text reaches the disk.
 
 ## 9. Android
 - `lock.bio` now holds every open key. One fingerprint opening every key defeats the split.

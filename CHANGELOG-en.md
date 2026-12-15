@@ -9,31 +9,30 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 ## [Unreleased]
 
 ### Added
-- `glasslet-cli clock timer rm ID` (`remove`, `delete`) removes a timer.
-- Every `glasslet-cli` list prints `{"v": 1, "items": [...]}` with `--json`. calc history, trash, unit, cur and memo board ls keep their old keys (`records`, `entries`, `categories`, `currencies`, `boards`) beside `items`. clock lists (alarm, timer, stopwatch and reminders ls; alarm next, on, off, rm, restore; history; holidays; now) were bare arrays and now take this shape (breaking).
 - Memo: a password per memo (docs/MEMO-LOCK-KEYS-en.md). Locking asks which password: one open already, a new one (with an optional name), or one other memos use. A password opens only its own memos; one recovery key opens them all. New lock format GLK2 (X25519 recovery seal, key name, the title line in the AAD). Old GLK1 memos open and save as before. Apps up to 0.4.1 see GLK2 memos as damaged and keep them read-only, without rewriting them.
 - Memo password boards: the board menu's "Lock board" sets that board's own password. A shut board window covers the whole board with blurred lines and the password card, and draws no memo frame. Memos put on the board lock with the board's password and keep no title line. `board.json` holds `lockKey` (a check text) and `locked` for older apps.
 - Memo lock screen redesign: a glass card in the middle (an icon in a ring of light, a password field holding the show and open buttons, the error as one line under it, the icon breathing while it opens). A locked memo, choosing a password, a new password, the recovery key and the board cover use the same card. No blurred lines behind the card.
 - `glasslet-cli memo key ls|split|merge|passwd|rename`: list keys, split memos off to a new password, merge them under one key, a new password per key, rename. `memo lock --new-key [--name N]|--key PREFIX`, `--board B --new-key` (a password board). `--password-file F`: several keys' passwords (`PREFIX<TAB>password` or the password alone, 32 tries at most). `mv --reseal`: move another key's memo into a password board, sealed again with the board's key.
+- Memo *Hide locked memos*: in a memo window's … menu and right-press menu (a window showing a locked memo), key `F12` (memo window, list, board), `glasslet-cli memo hide`. Every open locked memo hides and the keys leave memory; unsaved text is written first.
+- A hidden locked memo shows blurred lines of text instead of a blank sheet: drawn at random each time it hides, nothing of the real text, with a clear band for the password.
+- Memo: a show/hide button for the memo list, right of the palette in a memo window's band and right of minimize in a board window's. Not on a board's frames or on a phone. A board window's band reads `+`, pin, name, search … hidden memos, palette, list, `⋮` (the board's menu), `–`, maximize, `×`, in a memo's places. Maximize is the window manager's; a double-click on the bare header does it too.
 - `glasslet-cli sync pause [--for 1h]` and `sync resume` (also `memo sync pause|resume`): pause the automatic sync of Memo, Todo, Day and the settings on this PC. 1 minute to 24 hours; it ends by itself. A `sync now` by hand still runs. `sync status` and `memo sync status` show it.
 - `glasslet-cli memo import --jsonl`: one memo per line of standard input (`text`, `title`, `board`, `tint`, `created`). Every line is checked before any write; a bad line makes nothing (exit code 2). A locked board takes one `--password-stdin` for all. File `import` takes `--password-stdin` too.
 - `glasslet-cli memo new|import --created WHEN`: the memo's id and file time take that date. File `import` keeps the source file's time by default (`--created now` for the old behaviour).
 - `glasslet-cli memo lock --titles hide|show`: sets `hideLockedTitles` and seals every locked memo again. A running Memo takes the setting in from settings.json and seals again too.
 - CLI writes that leave a locked memo's `# title` line plain (`new`, `import`, `edit`, `mv`, `lock`) warn on stderr and in JSON `warnings`. The help and the agent skill say that the title line stays plain on disk and on Drive.
 - `glasslet-cli <app> <command> --help` prints that command's lines. `ls` and `list`, and `rm`, `remove` and `delete`, mean the same in every command (except `todo list`, which manages lists). The top help lists exit codes 3 and 4.
-- Memo: a show/hide button for the memo list, right of the palette in a memo window's band and right of minimize in a board window's. Not on a board's frames or on a phone. A board window's band reads `+`, pin, name, search … hidden memos, palette, list, `⋮` (the board's menu), `–`, maximize, `×`, in a memo's places. Maximize is the window manager's; a double-click on the bare header does it too.
-- Memo *Hide locked memos*: in a memo window's … menu and right-press menu (a window showing a locked memo), key `F12` (memo window, list, board), `glasslet-cli memo hide`. Every open locked memo hides and the keys leave memory; unsaved text is written first.
-- A hidden locked memo shows blurred lines of text instead of a blank sheet: drawn at random each time it hides, nothing of the real text, with a clear band for the password.
+- `glasslet-cli clock timer rm ID` (`remove`, `delete`) removes a timer.
+
+### Changed
+- Every `glasslet-cli` list prints one shape with `--json`: `{"v": 1, "items": [...]}` (breaking). clock lists (alarm, timer, stopwatch and reminders ls; alarm next, on, off, rm, restore; history; holidays; now) were bare arrays (`jq '.[]'` becomes `jq '.items[]'`). Other lists' old keys became `items`: calc history ls `records`, history trash `entries`, unit `categories`, cur `currencies`, memo board ls `boards`, memo key ls `keys`, google accounts `accounts`. Side fields such as `root`, `source`, `fetchedAt` and `drive` stay. The fields of each item are unchanged.
+- `clock timer stop` removed the timer. It now keeps it, stopped at its full length, like the stopwatch's stop. `timer rm` removes it.
+- Memo: a memo window's least height is 144 px (title and about two lines) instead of 276 px. The lock panel scrolls in a short window.
 
 ### Fixed
-- `write_atomic` temporary names carry a per-process token. Two processes with the same pid (each Flatpak sandbox) could remove each other's temporary file and spoil a save; a name taken is now skipped, never removed.
-- Locked memos: new keys were sealed to the recovery public key of the header opened last. Someone with one key's password and write access to the sync folder could swap in their own recovery wrap and open later keys and password changes. It is now pinned in the device's state folder (`memo/recovery-pin`); a memo naming another recovery key has its key's header wrapped again for the pinned one, and a warning is shown.
 - Memo: closing a locked memo window whose key was shut (×, Alt+F4, hide from the list) took it for an empty memo and moved it to the trash, with no undo toast.
 - Memo: a closed memo window stayed as a hidden window holding its renderer and buffers. Opening and closing 40 memos once each kept 196 MB. A window that is saved and asks nothing is now freed when closed; opening the memo makes a new one.
-- The Argon2 cost a locked memo's header may ask for is capped at twice what the app writes (128 MiB, 6 passes, 4 lanes) instead of 1 GiB and 16 passes, so a synced or planted file cannot exhaust a phone's memory on each password try.
-- A v2 recovery wrap with a small-order X25519 ephemeral key is refused as damaged: its shared secret is zero, which anyone can compute.
-- New data files (memos, sync state, settings) were created with the umask's mode, readable by other users; they are now 0600, and a file written again keeps its mode. Files chmodded to 0600 afterwards no longer have a readable window between write and chmod.
-- `clock timer stop` removed the timer. It now keeps it, stopped at its full length, like the stopwatch's stop. `timer rm` removes it.
+- Memo: a memo or board just locked stayed readable until the auto-lock time (5 minutes by default). Locking now hides it at once; a first lock hides it after the recovery key.
 - With Memo running, a memo changed by the CLI or an editor waited for the 3-minute sync instead of syncing 5 s after the write. Changes a sync downloads are left out (3 s after it ends).
 - `glasslet-cli clock timer|stopwatch` could print the state from before the command (`pause` then "running"). It took a state file Clock wrote on its own as the answer; it now waits (up to 2 s) for a state where that item changed.
 - `glasslet-cli` took `--help` as an argument and acted: `day quick --help` added an event named "--help", `clock resume-all --help` and `calc memory clear --help` ran, `day import --help` and `google remove --help` read it as a file or an account. `-h` or `--help` anywhere now prints help only. A test checks that no subcommand changes a file.
@@ -42,9 +41,15 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - `memo lock --titles` also seals locked memos in the trash again. With `--data-dir` it exits 2 (the setting is Memo's own).
 - During `sync pause` an app's "Sync now" runs the settings sync too. Todo's sync on window focus waits for the pause.
 - `glasslet-cli memo ls` showed a locked memo with a hidden title as "(empty)"; now "(locked)".
-- Memo: a memo window's least height is 144 px (title and about two lines) instead of 276 px. The lock panel scrolls in a short window.
-- Memo: a memo or board just locked stayed readable until the auto-lock time (5 minutes by default). Locking now hides it at once; a first lock hides it after the recovery key.
 - The square button in the Day and Todo title bar, and a double click on the title bar, went full screen and covered the panels and the task bar. They now use the window manager's maximize, which stops at the work area (KDE, GNOME, Windows). The button shows maximize and restore-down icons and names; `F11` still goes full screen. A window closed maximized opens maximized. `glasslet-cli day|todo maximize [on|off]`, app argument `--maximize`.
+- `write_atomic` temporary names carry a per-process token. Two processes with the same pid (each Flatpak sandbox) could remove each other's temporary file and spoil a save; a name taken is now skipped, never removed.
+- `write_atomic`: a stale temporary file left with the same pid made the save fail, a failed write left its temporary file, and a folder that takes no chmod failed the save.
+
+### Security
+- Locked memos: new keys were sealed to the recovery public key of the header opened last. Someone with one key's password and write access to the sync folder could swap in their own recovery wrap and open later keys and password changes. It is now pinned in the device's state folder (`memo/recovery-pin`); a memo naming another recovery key has its key's header wrapped again for the pinned one, and a warning shows on the opened memo and as a toast. `memo lock --new-recovery` makes a new recovery key and replaces the pin even when one is kept; a first lock no longer promises a new recovery key when one is kept.
+- A v2 recovery wrap with a small-order X25519 ephemeral key is refused as damaged: its shared secret is zero, which anyone can compute. Sealing refuses such a recovery public key too.
+- The Argon2 cost a locked memo's header may ask for is capped at twice what the app writes (128 MiB, 6 passes, 4 lanes) instead of 1 GiB and 16 passes, so a synced or planted file cannot exhaust a phone's memory on each password try.
+- New data files (memos, sync state, settings) were created with the umask's mode, readable by other users; they are now 0600, and a file written again keeps its mode. Files chmodded to 0600 afterwards no longer have a readable window between write and chmod.
 
 ## [0.4.1] 2026-12-14
 

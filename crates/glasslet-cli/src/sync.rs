@@ -333,7 +333,7 @@ pub fn google(args: &[String], opts: &GlobalOpts) -> CliResult<()> {
             }
             print_out(
                 opts,
-                &json!({"v": 1, "drive": c.drive, "accounts": js}),
+                &json!({"v": 1, "drive": c.drive, "items": js}),
                 &plain.join("\n"),
             );
         }

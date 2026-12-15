@@ -228,17 +228,17 @@ fn calc_history_trash_restore_and_purge() {
 
     let ls = run(d.path(), &["calc", "history", "ls", "--json"]);
     let ls_v: Value = serde_json::from_str(&stdout(&ls)).unwrap();
-    assert_eq!(ls_v["records"].as_array().unwrap().len(), 1);
-    // Every list also has the common shape {"v": 1, "items": [...]}.
+    // Every list has the one shape {"v": 1, "items": [...]}.
     assert_eq!(ls_v["v"], 1);
-    assert_eq!(ls_v["items"], ls_v["records"]);
+    assert_eq!(ls_v["items"].as_array().unwrap().len(), 1);
+    assert!(ls_v.get("records").is_none());
 
     // Restore brings record 1 back.
     let res = run(d.path(), &["calc", "history", "restore", "1", "--json"]);
     assert!(res.status.success());
     let ls = run(d.path(), &["calc", "history", "ls", "--json"]);
     let ls_v: Value = serde_json::from_str(&stdout(&ls)).unwrap();
-    assert_eq!(ls_v["records"].as_array().unwrap().len(), 2);
+    assert_eq!(ls_v["items"].as_array().unwrap().len(), 2);
 
     // Permanent delete with --purge does not put record in trash.
     let purge = run(
@@ -248,8 +248,8 @@ fn calc_history_trash_restore_and_purge() {
     assert!(purge.status.success());
     let trash = run(d.path(), &["calc", "history", "trash", "--json"]);
     let trash_v: Value = serde_json::from_str(&stdout(&trash)).unwrap();
-    assert_eq!(trash_v["entries"].as_array().unwrap().len(), 0);
-    assert_eq!(trash_v["items"], trash_v["entries"]);
+    assert_eq!(trash_v["items"].as_array().unwrap().len(), 0);
+    assert!(trash_v.get("entries").is_none());
 }
 
 #[test]
@@ -1614,7 +1614,7 @@ fn memo_board_delete_asks_for_yes_when_it_holds_memos() {
     let list = run(d.path(), &["memo", "board", "list", "--json"]);
     let v: Value = serde_json::from_slice(&list.stdout).unwrap();
     assert!(
-        v["boards"]
+        v["items"]
             .as_array()
             .unwrap()
             .iter()
@@ -1898,7 +1898,7 @@ fn memo_password_board_and_keys() {
         assert!(!f.contains("번호") && !f.contains("비밀"), "{f}");
     }
     let o = run(d, &["--json", "memo", "key", "ls"]);
-    let keys = json(&o)["keys"].as_array().unwrap().clone();
+    let keys = json(&o)["items"].as_array().unwrap().clone();
     assert_eq!(keys.len(), 2, "{keys:?}");
     assert!(
         keys.iter()

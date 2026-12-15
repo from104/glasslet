@@ -32,6 +32,7 @@ Android has no CLI. Below, `glasslet-cli` stands for whichever one worked.
   `sync pause` after 0.4.1). An unknown command exits 2: check `glasslet-cli --version`.
 - **Use `--json`** and read fields from it, not from the text output. It goes before or after
   the app name (`glasslet-cli --json todo ls`, `glasslet-cli todo ls --json`).
+  Every list is `{"v": 1, "items": [...]}`: read `.items[]` (`glasslet-cli clock alarm ls --json | jq '.items[]'`).
 - **Ids:** the start of an id is enough. Several matches exit with code 2 and list the
   candidates; pick one and run again, do not guess.
 - **Dates and times:** prefer `2026-12-24 15:00` (24-hour). An hour alone (`3시`) is read by a

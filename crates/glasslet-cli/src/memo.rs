@@ -189,11 +189,7 @@ fn board(args: &[String], opts: &GlobalOpts, root: PathBuf) -> CliResult<()> {
                 .iter()
                 .map(|(b, m, s)| json!({"board": b, "memos": m, "boards": s}))
                 .collect();
-            print_out(
-                opts,
-                &json!({"v": 1, "root": root, "boards": list, "items": list}),
-                &plain,
-            );
+            print_out(opts, &json!({"v": 1, "root": root, "items": list}), &plain);
             Ok(())
         }
         "new" | "add" => {

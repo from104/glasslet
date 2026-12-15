@@ -1902,7 +1902,7 @@ fn key_cmd(ctx: &mut Ctx, args: &[String]) -> CliResult<()> {
                     .collect::<Vec<_>>()
                     .join("\n")
             };
-            print_out(ctx.opts, &json!({"v": 1, "keys": items}), &plain);
+            print_out(ctx.opts, &json!({"v": 1, "items": items}), &plain);
             Ok(())
         }
         "split" => {

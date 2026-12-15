@@ -1113,7 +1113,10 @@ fn timer_of(s: &State, id: &str) -> Option<Value> {
 
 /// One stopwatch's JSON, to see whether a command changed it.
 fn stopwatch_of(s: &State, id: &str) -> Option<Value> {
-    s.stopwatches.iter().find(|w| w.id == id).map(|w| w.to_json())
+    s.stopwatches
+        .iter()
+        .find(|w| w.id == id)
+        .map(|w| w.to_json())
 }
 
 /// A running Clock's steady clock is its wall clock at start; this is close.

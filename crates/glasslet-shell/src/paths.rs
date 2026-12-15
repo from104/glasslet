@@ -243,6 +243,18 @@ impl DirLock {
                     std::thread::sleep(Duration::from_millis(backoff).min(remaining));
                     backoff = (backoff * 2).min(100);
                 }
+                // Windows: a lock file another holder just removed stays
+                // "delete pending" while any handle is open (a stale check
+                // reading it), and creating it then is "access denied".
+                // Wait for it like a held lock; a real denial still ends.
+                Err(e)
+                    if cfg!(windows)
+                        && e.kind() == io::ErrorKind::PermissionDenied
+                        && start.elapsed() < timeout =>
+                {
+                    std::thread::sleep(Duration::from_millis(backoff));
+                    backoff = (backoff * 2).min(100);
+                }
                 Err(e) => return Err(e),
             }
         }

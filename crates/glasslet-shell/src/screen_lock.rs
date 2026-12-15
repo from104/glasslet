@@ -14,6 +14,7 @@ pub fn count() -> u32 {
     LOCKS.load(Ordering::Relaxed)
 }
 
+#[cfg(any(target_os = "linux", windows))]
 fn locked() {
     LOCKS.fetch_add(1, Ordering::Relaxed);
 }

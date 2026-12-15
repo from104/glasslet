@@ -422,7 +422,7 @@ impl<'a> Ctx<'a> {
         let mut store =
             Store::open(root).map_err(|e| CliError::err(format!("{}: {e}", root.display())))?;
         store.vault.hide_titles = crate::memo::prefs(opts).hide_locked_titles;
-        store.pin_recovery();
+        store.pin_recovery(&crate::memo::paths(opts)?.state);
         Ok(Ctx { opts, store })
     }
 }
@@ -1576,6 +1576,10 @@ fn new_key(
 ) -> CliResult<([u8; 16], Option<String>)> {
     // A v2 key opened here gives the recovery key's public half.
     let v2_here = store.key_uses().iter().any(|u| u.info.v2);
+    // --new-recovery: another recovery key, even with one kept here.
+    if new_recovery {
+        store.vault.drop_recovery();
+    }
     let k = store
         .vault
         .new_key(password, name, new_recovery || !v2_here)

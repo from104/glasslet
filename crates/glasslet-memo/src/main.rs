@@ -2222,7 +2222,10 @@ fn lock_start(app: &Shared, id: i32, lock: bool) {
     ui.set_lock_error("".into());
     ui.set_lock_can_cancel(true);
     if first {
-        ui.set_lock_first(true);
+        // A recovery key kept on this device (all locked memos since
+        // unlocked) is used again: no new one is shown.
+        let has_rec = app.borrow().store.vault.has_recovery();
+        ui.set_lock_first(!has_rec);
         ui.set_lock_stage(2);
     } else {
         ui.set_lock_keys(lock_choices(app));
@@ -2571,11 +2574,17 @@ fn lock_open(app: &Shared, id: i32, what: &str, secret: &str, name: &str, back: 
 
 /// The lock opened: every window hiding a locked memo shows it.
 fn reveal_locked(app: &Shared) {
-    {
-        let mut a = app.borrow_mut();
-        if a.store.vault.take_recovery_mismatch() {
-            a.toast(t("A locked memo names another recovery key than this device keeps. If no second recovery key was made, someone who knows its password changed it. New keys still use the recovery key kept here."), 1, "");
-        }
+    // Said where it is seen: on the memos it opens (a phone shows only the
+    // memo; the list may be closed), and as a toast after the caller's own
+    // ("Memo locked." would take its place at once).
+    let warn = app.borrow_mut().store.vault.take_recovery_mismatch();
+    if warn {
+        let weak = Rc::downgrade(app);
+        slint::Timer::single_shot(Duration::from_millis(600), move || {
+            if let Some(app) = weak.upgrade() {
+                app.borrow_mut().toast(t("A locked memo names another recovery key than this device keeps. If no second recovery key was made, someone who knows its password changed it. New keys still use the recovery key kept here."), 1, "");
+            }
+        });
     }
     let n = app.borrow().wins.len();
     for i in 0..n {
@@ -2596,6 +2605,9 @@ fn reveal_locked(app: &Shared) {
         ui.set_read_only(lossy);
         ui.set_lock_can_cancel(false);
         ui.set_lock_stage(0);
+        if warn {
+            ui.set_notice(t("A locked memo names another recovery key than this device keeps. If no second recovery key was made, someone who knows its password changed it. New keys still use the recovery key kept here.").into());
+        }
     }
 }
 
@@ -8097,7 +8109,9 @@ fn start() -> Result<(), slint::PlatformError> {
         }
     };
     store.vault.hide_titles = prefs.hide_locked_titles;
-    store.pin_recovery();
+    if let Some(st) = glasslet_shell::paths::state_root() {
+        store.pin_recovery(&st.join("memo"));
+    }
     let tints: Vec<Tint> = list.global::<Tints>().get_all().iter().collect();
     let memo_tints: Vec<Tint> = glasslet_memo_core::TINTS
         .iter()

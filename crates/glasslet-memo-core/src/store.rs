@@ -249,20 +249,13 @@ impl Store {
         Ok(s)
     }
 
-    /// Keep this folder's recovery public key on this device (the state
-    /// folder, never synced), so a synced header cannot swap it
-    /// ([`lock::Vault::pin_to`]). The apps and the CLI call it; tests do not.
-    pub fn pin_recovery(&mut self) {
-        let Some(state) = glasslet_shell::paths::state_root() else {
-            return;
-        };
-        let root = self.root.to_string_lossy();
-        let mut h = 0xcbf2_9ce4_8422_2325u64;
-        for b in root.as_bytes() {
-            h = (h ^ u64::from(*b)).wrapping_mul(0x0100_0000_01b3);
-        }
-        self.vault
-            .pin_to(state.join("memo").join(format!("recovery-pin-{h:016x}")));
+    /// Keep the recovery public key on this device: `<state_memo>/
+    /// recovery-pin` (Memo's state folder, never synced), so a synced header
+    /// cannot swap it ([`lock::Vault::pin_to`]). One for the device, whatever
+    /// the data folder is called or wherever it moves. The apps and the CLI
+    /// call it; tests do not.
+    pub fn pin_recovery(&mut self, state_memo: &Path) {
+        self.vault.pin_to(state_memo.join("recovery-pin"));
     }
 
     /// The file system path of a relative one. A path that would leave the

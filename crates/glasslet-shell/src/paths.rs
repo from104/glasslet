@@ -104,9 +104,18 @@ pub fn export_dir() -> PathBuf {
 static TMP_SEQ: AtomicU64 = AtomicU64::new(0);
 
 fn temp_path_for(path: &Path) -> PathBuf {
+    // The pid alone repeats (each Flatpak sandbox runs as pid 2), so a
+    // per-process token from the clock at first use joins it.
+    static TOKEN: std::sync::OnceLock<u32> = std::sync::OnceLock::new();
+    let token = *TOKEN.get_or_init(|| {
+        let n = SystemTime::now()
+            .duration_since(SystemTime::UNIX_EPOCH)
+            .map_or(0, |d| d.as_nanos());
+        (n as u32) ^ ((n >> 32) as u32) ^ std::process::id().rotate_left(16)
+    });
     let seq = TMP_SEQ.fetch_add(1, Ordering::Relaxed);
     let mut name = OsString::from(path.as_os_str());
-    name.push(format!(".{}.{}.tmp", std::process::id(), seq));
+    name.push(format!(".{}.{token:08x}.{seq}.tmp", std::process::id()));
     PathBuf::from(name)
 }
 
@@ -117,37 +126,38 @@ pub fn write_atomic(path: &Path, text: &str) -> io::Result<()> {
     if let Some(dir) = path.parent() {
         fs::create_dir_all(dir)?;
     }
-    let tmp = temp_path_for(path);
     // A new file only its owner reads (memos, sync state, settings); a file
     // written again keeps the mode it had. Never readable by others between
     // the write and a caller's chmod.
-    let open = || {
+    let open = |tmp: &Path| {
         let mut o = OpenOptions::new();
         o.write(true).create_new(true);
         #[cfg(unix)]
         std::os::unix::fs::OpenOptionsExt::mode(&mut o, 0o600);
-        o.open(&tmp)
+        o.open(tmp)
     };
-    // A temporary file left by a stopped writer with the same pid (a
-    // Flatpak's pids repeat) is stale: it goes, never followed as a link.
-    let f = match open() {
-        Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {
-            fs::remove_file(&tmp)?;
-            open()
+    // A name taken (another writer's, or one a stopped writer left) is
+    // never removed or followed: the next name is tried.
+    let mut tmp = temp_path_for(path);
+    let mut tries = 0;
+    let mut f = loop {
+        match open(&tmp) {
+            Err(e) if e.kind() == io::ErrorKind::AlreadyExists && tries < 16 => {
+                tries += 1;
+                tmp = temp_path_for(path);
+            }
+            r => break r?,
         }
-        r => r,
     };
-    let written = f.and_then(|mut f| {
-        // A folder that takes no chmod (some FUSE, SMB, NTFS mounts) keeps
-        // the private mode: never a failed save for it.
-        #[cfg(unix)]
-        if let Ok(m) = fs::metadata(path) {
-            let _ = f.set_permissions(m.permissions());
-        }
-        // On disk before the rename: a power cut must not leave an empty file.
-        f.write_all(text.as_bytes())?;
-        f.sync_all()
-    });
+    // A folder that takes no chmod (some FUSE, SMB, NTFS mounts) keeps
+    // the private mode: never a failed save for it.
+    #[cfg(unix)]
+    if let Ok(m) = fs::metadata(path) {
+        let _ = f.set_permissions(m.permissions());
+    }
+    // On disk before the rename: a power cut must not leave an empty file.
+    let written = f.write_all(text.as_bytes()).and_then(|()| f.sync_all());
+    drop(f);
     if let Err(e) = written {
         let _ = fs::remove_file(&tmp);
         return Err(e);
@@ -441,6 +451,22 @@ mod tests {
         assert_eq!(std::fs::read_to_string(&p).unwrap(), "{\"v\":2}");
         let leftovers: Vec<_> = std::fs::read_dir(root.join("sub")).unwrap().collect();
         assert_eq!(leftovers.len(), 1);
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn write_atomic_writers_at_once_leave_one_whole_file() {
+        let root = scratch("atomic-race");
+        let p = root.join("data.json");
+        let texts: Vec<String> = (0..8).map(|i| format!("{i}").repeat(4096)).collect();
+        std::thread::scope(|sc| {
+            for t in &texts {
+                let p = &p;
+                sc.spawn(move || write_atomic(p, t).unwrap());
+            }
+        });
+        assert!(texts.contains(&std::fs::read_to_string(&p).unwrap()));
+        assert_eq!(std::fs::read_dir(&root).unwrap().count(), 1);
         let _ = std::fs::remove_dir_all(root);
     }
 

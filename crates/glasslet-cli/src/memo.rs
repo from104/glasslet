@@ -25,7 +25,7 @@ glasslet-cli memo board delete BOARD [--yes]       move a board and its memos to
 
 Exit codes: 0 done, 1 error, 2 usage, 3 stopped by a safety check (--allow-deletes)";
 
-fn paths(opts: &GlobalOpts) -> CliResult<Paths> {
+pub(crate) fn paths(opts: &GlobalOpts) -> CliResult<Paths> {
     let config_root = glasslet_shell::paths::config_root_or(opts.config_dir.as_deref())
         .ok_or_else(|| CliError::err("no home folder"))?;
     let state = match &opts.config_dir {

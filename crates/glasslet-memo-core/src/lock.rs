@@ -53,6 +53,27 @@ pub const RECOVERY_COST: (u32, u32, u32) = (8192, 1, 1);
 /// most. A synced or planted header asking for more (the old limit let it
 /// ask for 1 GiB, 16 passes) is damaged: a phone must not run out of memory
 /// on each password try.
+/// A pin file's key: exactly 64 hex digits, a usable X25519 key.
+fn read_pin(file: &std::path::Path) -> Option<[u8; 32]> {
+    let t = std::fs::read_to_string(file).ok()?;
+    let t = t.trim();
+    if t.len() != 64 || !t.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return None;
+    }
+    let mut b = [0u8; 32];
+    for (i, x) in b.iter_mut().enumerate() {
+        *x = u8::from_str_radix(&t[2 * i..2 * i + 2], 16).ok()?;
+    }
+    usable_pub(&b).then_some(b)
+}
+
+/// Not of small order: a key sealed to it is not open to everyone.
+fn usable_pub(p: &[u8; 32]) -> bool {
+    StaticSecret::from(random::<32>())
+        .diffie_hellman(&PublicKey::from(*p))
+        .was_contributory()
+}
+
 fn cost_ok(cost: (u32, u32, u32)) -> bool {
     cost.0 <= 2 * PASSWORD_COST.0 && cost.1 <= 2 * PASSWORD_COST.1 && cost.2 <= 4
 }
@@ -594,21 +615,28 @@ impl Vault {
         cost: (u32, u32, u32),
     ) -> Result<NewKey, LockError> {
         let mut recovery = None;
+        let mut made = None;
+        self.reload_pin();
         if self.rec_pub.is_none() {
             if !new_recovery {
                 return Err(LockError::NoRecovery);
             }
             let rec = Zeroizing::new(random::<20>());
-            let made = PublicKey::from(&recovery_secret(&rec)).to_bytes();
-            self.rec_pub = Some(made);
-            self.repin(made);
+            made = Some(PublicKey::from(&recovery_secret(&rec)).to_bytes());
             recovery = Some(recovery_text(&rec));
         }
-        let rec_pub = self.rec_pub.unwrap_or_default();
+        let Some(rec_pub) = made.or(self.rec_pub) else {
+            return Err(LockError::NoRecovery);
+        };
         let id: [u8; ID] = random();
         let key = Zeroizing::new(random::<32>());
         let name = clean_name(name);
         let wraps = Self::wraps2(&id, &key, &name, password, &rec_pub, cost)?;
+        if let Some(m) = made {
+            self.rec_pub = Some(m);
+            self.repin(m);
+            self.align_recovery(false);
+        }
         self.keys.push(OpenKey {
             id,
             key,
@@ -700,6 +728,7 @@ impl Vault {
             v2: h.v2,
             by_recovery: false,
         });
+        self.align_recovery(true);
         let info = self.keys[self.keys.len() - 1].info();
         self.current.get_or_insert(info.id);
         Ok(info)
@@ -737,6 +766,7 @@ impl Vault {
             v2: h.v2,
             by_recovery: true,
         });
+        self.align_recovery(false);
         let info = self.keys[self.keys.len() - 1].info();
         self.current.get_or_insert(info.id);
         Ok(info)
@@ -974,6 +1004,7 @@ impl Vault {
         }
         self.adopt(other.rec_pub);
         self.mismatch |= other.mismatch;
+        self.align_recovery(true);
         if self.current.is_none() {
             self.current = other.current;
         }
@@ -982,14 +1013,7 @@ impl Vault {
     /// Keep the recovery public key in `file` (device-local, never synced):
     /// read now, written when a new recovery key is made or one is typed.
     pub fn pin_to(&mut self, file: std::path::PathBuf) {
-        let read = std::fs::read_to_string(&file).ok().and_then(|t| {
-            let t = t.trim();
-            let b: Vec<u8> = (0..t.len())
-                .step_by(2)
-                .filter_map(|i| u8::from_str_radix(t.get(i..i + 2)?, 16).ok())
-                .collect();
-            <[u8; 32]>::try_from(b.as_slice()).ok()
-        });
+        let read = read_pin(&file);
         self.pin_file = Some(file);
         if let Some(p) = read {
             self.pin = Some(p);
@@ -997,10 +1021,58 @@ impl Vault {
                 self.mismatch = true;
             }
             self.rec_pub = Some(p);
+            self.align_recovery(false);
         } else if let Some(r) = self.rec_pub {
             // First run with a pin: the key known now is kept.
             self.pin = None;
             self.repin(r);
+        }
+    }
+
+    /// A pin written meanwhile by another process (the CLI while the app
+    /// runs) is taken before a header's key could be.
+    fn reload_pin(&mut self) {
+        if self.pin.is_some() {
+            return;
+        }
+        if let Some(p) = self.pin_file.as_deref().and_then(read_pin) {
+            if self.rec_pub.is_some_and(|r| r != p) {
+                self.mismatch = true;
+            }
+            self.pin = Some(p);
+            self.rec_pub = Some(p);
+            self.align_recovery(false);
+        }
+    }
+
+    /// The next new key makes a new recovery key (`--new-recovery`): the
+    /// kept one is no longer used for new keys.
+    pub fn drop_recovery(&mut self) {
+        self.reload_pin();
+        self.rec_pub = None;
+    }
+
+    /// Every open v2 key's header seals it to the recovery key kept here:
+    /// a header opened with another one (changed by someone who knows the
+    /// key's password) is written again with this one, never copied.
+    /// `report`: a different one is said ([`Vault::recovery_mismatch`]).
+    fn align_recovery(&mut self, report: bool) {
+        let Some(r) = self.rec_pub else { return };
+        let mut changed = false;
+        for k in self.keys.iter_mut().filter(|k| k.v2) {
+            let n = usize::from(u16::from_le_bytes([k.wraps[4 + ID], k.wraps[4 + ID + 1]]));
+            let at = 4 + ID + 2 + n + SLOT;
+            if k.wraps.len() < at + REC2 || k.wraps[at..at + 32] == r {
+                continue;
+            }
+            if let Ok(w) = Self::recovery_wrap(&k.id, &k.key, &r) {
+                k.wraps.truncate(at);
+                k.wraps.extend_from_slice(&w);
+                changed = true;
+            }
+        }
+        if report && changed {
+            self.mismatch = true;
         }
     }
 
@@ -1030,7 +1102,10 @@ impl Vault {
 
     /// A header's recovery key, not proven: taken only when none is known.
     fn adopt(&mut self, r: Option<[u8; 32]>) {
-        let Some(r) = r else { return };
+        self.reload_pin();
+        let Some(r) = r.filter(usable_pub) else {
+            return;
+        };
         match self.rec_pub {
             None => {
                 self.rec_pub = Some(r);
@@ -1248,6 +1323,25 @@ mod tests {
             Vault::with_recovery(&recovery_text(&theirs), &sealed).err(),
             Some(LockError::Wrong)
         );
+        // The swapped key itself is sealed again to the kept recovery key.
+        let again = v.encrypt("body 2\n", Some(&swapped)).unwrap();
+        assert!(Vault::with_recovery(&recovery, &again).is_ok());
+        assert!(Vault::with_recovery(&recovery_text(&theirs), &again).is_err());
+        // A pin that is not a usable key is not read.
+        let bad = dir.join("bad");
+        std::fs::write(&bad, "00".repeat(32)).unwrap();
+        assert!(read_pin(&bad).is_none());
+        std::fs::write(&bad, format!("zz{}", "11".repeat(31))).unwrap();
+        assert!(read_pin(&bad).is_none());
+        // --new-recovery: the next key makes another recovery key, kept.
+        let mut w = Vault::default();
+        w.pin_to(pin.clone());
+        w.drop_recovery();
+        let made = w.new_key_with("x", "", true, FAST).unwrap();
+        let other = made.recovery.unwrap();
+        let t = w.encrypt_as("x\n", None, Some(&made.id), true).unwrap();
+        assert!(Vault::with_recovery(&other, &t).is_ok());
+        assert_ne!(read_pin(&pin), v.rec_pub);
         // Shut keeps the pin.
         v.shut();
         assert!(v.has_recovery() && !v.is_open());

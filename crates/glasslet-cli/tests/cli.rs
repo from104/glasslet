@@ -1848,7 +1848,7 @@ fn memo_password_board_and_keys() {
     let pin = std::fs::read_dir(d.join("state").join("memo"))
         .unwrap()
         .flatten()
-        .any(|e| e.file_name().to_string_lossy().starts_with("recovery-pin-"));
+        .any(|e| e.file_name() == "recovery-pin");
     assert!(pin);
     // A file line is never a new key's password.
     std::fs::write(d.join("pw.txt"), "one\n").unwrap();

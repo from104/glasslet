@@ -8,7 +8,7 @@ Glasslet의 주요 변경 사항 기록.
 
 ## [Unreleased]
 
-## [0.4.2] 2026-12-15
+## [0.4.2] 2026-12-16
 
 Memo 메모별 암호와 암호 보드, `glasslet-cli` 정리, 메모리 누수·보안 점검 수정. 패키지는 deb, rpm, Flatpak, MSI, 앱별 Android APK.
 

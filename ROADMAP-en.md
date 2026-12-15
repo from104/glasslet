@@ -67,7 +67,7 @@ Each item is checked against QCalc's behaviour and tests, which are the oracle.
 - [x] Snap dropped: the 0.4.0 Snap did not start, and a strict Snap cannot reach the UNIM input method
 - [x] Install and test every package built by the release CI, and sign in to Google in those packages (DEVELOP-en.md "Release")
 
-## 0.4.2: Per-memo passwords, CLI cleanup, security (2026-12-15)
+## 0.4.2: Per-memo passwords, CLI cleanup, security (2026-12-16)
 - [x] Memo: a password per memo and password boards (lock format GLK2, docs/MEMO-LOCK-KEYS-en.md), the new lock card, *Hide locked memos*
 - [x] `glasslet-cli` cleanup: every list `--json` is `{"v": 1, "items": [...]}` (breaking), `--help` never runs a command, `sync pause|resume`, `memo import --jsonl`, `--created`
 - [x] Day and Todo title-bar button: window-manager maximize

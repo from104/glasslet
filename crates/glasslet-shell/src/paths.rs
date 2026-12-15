@@ -119,8 +119,19 @@ pub fn write_atomic(path: &Path, text: &str) -> io::Result<()> {
     }
     let tmp = temp_path_for(path);
     {
+        // A new file only its owner reads (memos, sync state, settings); a
+        // file written again keeps the mode it had. Never readable by others
+        // between the write and a caller's chmod.
+        let mut o = OpenOptions::new();
+        o.write(true).create_new(true);
+        #[cfg(unix)]
+        std::os::unix::fs::OpenOptionsExt::mode(&mut o, 0o600);
+        let mut f = o.open(&tmp)?;
+        #[cfg(unix)]
+        if let Ok(m) = fs::metadata(path) {
+            f.set_permissions(m.permissions())?;
+        }
         // On disk before the rename: a power cut must not leave an empty file.
-        let mut f = fs::File::create(&tmp)?;
         f.write_all(text.as_bytes())?;
         f.sync_all()?;
     }
@@ -413,6 +424,23 @@ mod tests {
         assert_eq!(std::fs::read_to_string(&p).unwrap(), "{\"v\":2}");
         let leftovers: Vec<_> = std::fs::read_dir(root.join("sub")).unwrap().collect();
         assert_eq!(leftovers.len(), 1);
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn write_atomic_new_files_are_private_and_modes_stay() {
+        use std::os::unix::fs::PermissionsExt;
+        let root = scratch("atomic-mode");
+        let mode = |p: &std::path::Path| std::fs::metadata(p).unwrap().permissions().mode() & 0o777;
+        let p = root.join("memo.md");
+        write_atomic(&p, "a").unwrap();
+        assert_eq!(mode(&p), 0o600);
+        // A mode the user set stays when the file is written again.
+        std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o640)).unwrap();
+        write_atomic(&p, "b").unwrap();
+        assert_eq!(mode(&p), 0o640);
+        assert_eq!(std::fs::read_to_string(&p).unwrap(), "b");
         let _ = std::fs::remove_dir_all(root);
     }
 }

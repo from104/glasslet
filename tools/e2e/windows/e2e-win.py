@@ -98,7 +98,11 @@ def in_session(name, cmd):
 
 
 def locked():
-    _, out, _ = ps("Get-Process LogonUI -ErrorAction SilentlyContinue | Select -Expand Id")
+    # Only a LogonUI in the session with the desktop (explorer) counts: a
+    # disconnected second session keeps its own LogonUI running.
+    _, out, _ = ps("$s = (Get-Process explorer -ErrorAction SilentlyContinue).SessionId; "
+                   "Get-Process LogonUI -ErrorAction SilentlyContinue | "
+                   "? { $s -contains $_.SessionId } | Select -Expand Id")
     return bool(out.strip())
 
 

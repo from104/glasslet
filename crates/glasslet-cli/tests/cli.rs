@@ -443,7 +443,8 @@ fn clock_lunar_and_holidays() {
         serde_json::from_slice(&clock(t.path(), &["--json", "holidays", "--year", "2026"]).stdout)
             .unwrap();
     assert!(
-        h["items"].as_array()
+        h["items"]
+            .as_array()
             .unwrap()
             .iter()
             .any(|x| x["date"] == "2026-06-03")
@@ -1840,8 +1841,15 @@ fn memo_password_board_and_keys() {
         ],
         "금고암호\n",
     );
-    // No key open to seal to: the recovery key is asked for (not made twice).
-    assert_eq!(o.status.code(), Some(4), "{o:?}");
+    // No key open: the new key is sealed to the recovery key this device
+    // keeps (its public half is pinned in the state folder); none is made.
+    assert!(o.status.success(), "{o:?}");
+    assert!(json(&o)["recovery"].is_null());
+    let pin = std::fs::read_dir(d.join("state").join("memo"))
+        .unwrap()
+        .flatten()
+        .any(|e| e.file_name().to_string_lossy().starts_with("recovery-pin-"));
+    assert!(pin);
     // A file line is never a new key's password.
     std::fs::write(d.join("pw.txt"), "one\n").unwrap();
     let o = run(
@@ -1857,24 +1865,6 @@ fn memo_password_board_and_keys() {
         ],
     );
     assert_eq!(o.status.code(), Some(2), "{o:?}");
-    // The other key's password from the file opens the recovery key's lock.
-    let o = run_stdin(
-        d,
-        &[
-            "--json",
-            "memo",
-            "lock",
-            "--board",
-            "금고",
-            "--new-key",
-            "--password-stdin",
-            "--password-file",
-            pwf,
-        ],
-        "금고암호\n",
-    );
-    assert!(o.status.success(), "{o:?}");
-    assert!(json(&o)["recovery"].is_null());
     std::fs::write(d.join("pw.txt"), "금고암호\n").unwrap();
     // 23 secrets in one import, one password.
     let lines: String = (0..23)

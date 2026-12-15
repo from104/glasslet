@@ -249,6 +249,22 @@ impl Store {
         Ok(s)
     }
 
+    /// Keep this folder's recovery public key on this device (the state
+    /// folder, never synced), so a synced header cannot swap it
+    /// ([`lock::Vault::pin_to`]). The apps and the CLI call it; tests do not.
+    pub fn pin_recovery(&mut self) {
+        let Some(state) = glasslet_shell::paths::state_root() else {
+            return;
+        };
+        let root = self.root.to_string_lossy();
+        let mut h = 0xcbf2_9ce4_8422_2325u64;
+        for b in root.as_bytes() {
+            h = (h ^ u64::from(*b)).wrapping_mul(0x0100_0000_01b3);
+        }
+        self.vault
+            .pin_to(state.join("memo").join(format!("recovery-pin-{h:016x}")));
+    }
+
     /// The file system path of a relative one. A path that would leave the
     /// data folder (see [`is_safe`]) gives the root's own hidden app folder
     /// path joined with nothing usable: callers check [`is_safe`] first.

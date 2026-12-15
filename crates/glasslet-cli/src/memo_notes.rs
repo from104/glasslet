@@ -422,6 +422,7 @@ impl<'a> Ctx<'a> {
         let mut store =
             Store::open(root).map_err(|e| CliError::err(format!("{}: {e}", root.display())))?;
         store.vault.hide_titles = crate::memo::prefs(opts).hide_locked_titles;
+        store.pin_recovery();
         Ok(Ctx { opts, store })
     }
 }
@@ -2021,7 +2022,15 @@ pub fn run(cmd: &str, args: &[String], opts: &GlobalOpts, root: &Path) -> Option
         "key" | "keys" => key_cmd,
         _ => return None,
     };
-    Some(Ctx::open(opts, root).and_then(|mut c| f(&mut c, args)))
+    Some(Ctx::open(opts, root).and_then(|mut c| {
+        let r = f(&mut c, args);
+        if c.store.vault.take_recovery_mismatch() {
+            eprintln!(
+                "warning: a locked memo names another recovery key than this device keeps (if no second recovery key was made, someone who knows its password changed it); new keys still use the kept one"
+            );
+        }
+        r
+    }))
 }
 
 #[cfg(test)]

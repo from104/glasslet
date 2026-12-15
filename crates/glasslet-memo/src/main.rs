@@ -2571,6 +2571,12 @@ fn lock_open(app: &Shared, id: i32, what: &str, secret: &str, name: &str, back: 
 
 /// The lock opened: every window hiding a locked memo shows it.
 fn reveal_locked(app: &Shared) {
+    {
+        let mut a = app.borrow_mut();
+        if a.store.vault.take_recovery_mismatch() {
+            a.toast(t("A locked memo names another recovery key than this device keeps. If no second recovery key was made, someone who knows its password changed it. New keys still use the recovery key kept here."), 1, "");
+        }
+    }
     let n = app.borrow().wins.len();
     for i in 0..n {
         let (ui, path) = {
@@ -2642,8 +2648,7 @@ fn lock_if_idle(app: &Shared) {
 /// Forget the lock's keys; locked memos' windows hide their text.
 fn shut_lock(app: &Shared) {
     let mut a = app.borrow_mut();
-    a.store.vault = Default::default();
-    a.store.vault.hide_titles = a.prefs.hide_locked_titles;
+    a.store.vault.shut();
     a.lock_due = false;
     a.lock_ask = None;
     a.lock_new_after = false;
@@ -8092,6 +8097,7 @@ fn start() -> Result<(), slint::PlatformError> {
         }
     };
     store.vault.hide_titles = prefs.hide_locked_titles;
+    store.pin_recovery();
     let tints: Vec<Tint> = list.global::<Tints>().get_all().iter().collect();
     let memo_tints: Vec<Tint> = glasslet_memo_core::TINTS
         .iter()

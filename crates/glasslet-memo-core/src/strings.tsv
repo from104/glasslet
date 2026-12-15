@@ -364,3 +364,4 @@ Open the board with its password first.	보드를 먼저 그 암호로 여십시
 Board locked with its own password.	보드를 보드 암호로 잠갔습니다.
 Board locked with its own password; {} memos of other passwords stay as they are.	보드를 보드 암호로 잠갔습니다. 다른 암호의 메모 {}개는 그대로 둡니다.
 Type one of your passwords first, then the board's own. Only it opens the board, and the recovery key.	지금 쓰는 암호 하나를 먼저, 그다음 보드 암호를 입력하십시오. 보드는 보드 암호와 복구 키로만 열립니다.
+A locked memo names another recovery key than this device keeps. If no second recovery key was made, someone who knows its password changed it. New keys still use the recovery key kept here.	잠긴 메모 하나가 이 기기에 둔 것과 다른 복구 키를 가리킵니다. 복구 키를 따로 만든 적이 없다면 그 비밀번호를 아는 누군가가 바꾼 것입니다. 새 키는 계속 이 기기의 복구 키를 씁니다.

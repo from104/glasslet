@@ -12,6 +12,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 Memo passwords per memo and password boards, a `glasslet-cli` cleanup, fixes from a memory leak and security review. Packages: deb, rpm, Flatpak, MSI and one Android APK per app.
 
+Checked on: packages of the release CI test build (dc514f4), installed and driven (`docs/E2E-TEST.md`). deb on an Ubuntu 26.04 container (Korean and English 39/39), rpm on a Fedora 44 container (sway 39/39, KWin 16/16), Flatpak in its own installation (five apps start, Calc 12×3=36, Todo first-run N), MSI installed on a Windows 11 VM (version, CLI `--json` and a sum), five APKs built with the release key on an Android emulator, API 35 (21/21). The built-in Google client checked in every package. A GLK1 memo locked by the 0.4.1 CLI opens and saves in 0.4.2 and opens again in 0.4.1. Not checked: the five apps' windows on Windows, sign-in and sync with a real Google account, real GNOME and KDE sessions, a real phone.
+
 Two breaking changes:
 - Every `glasslet-cli` list `--json` is `{"v": 1, "items": [...]}`. Scripts that read clock lists with `jq '.[]'` need `jq '.items[]'`; other lists' keys (`records`, `boards`, `accounts` …) are now `items` (see "Changed").
 - Memos locked with a key made in 0.4.2 (a first password, a second password, a board password) use the new format GLK2. Apps up to 0.4.1 take them for damaged and keep them read-only. Update every device that syncs to 0.4.2 before locking memos. Memos locked with a password set in 0.4.1 or older stay GLK1.

@@ -12,7 +12,7 @@ Glasslet의 주요 변경 사항 기록.
 
 Memo 메모별 암호와 암호 보드, `glasslet-cli` 정리, 메모리 누수·보안 점검 수정. 패키지는 deb, rpm, Flatpak, MSI, 앱별 Android APK.
 
-확인 환경: 릴리스 CI 시험 빌드(dc514f4)의 패키지를 설치한 실기 시험(`docs/E2E-TEST.md`). deb는 Ubuntu 26.04 컨테이너(한·영 39/39), rpm은 Fedora 44 컨테이너(sway 39/39, KWin 16/16), Flatpak은 별도 설치(다섯 앱 실행, Calc 12×3=36, Todo 첫 실행 N), MSI는 Windows 11 VM(설치, 다섯 앱 실행, Calc 12×3=36, CLI `--json`), APK 다섯 개는 릴리스 키로 빌드해 Android 에뮬레이터 API 35(21/21). 모든 패키지에 내장 구글 클라이언트 확인. 0.4.1 CLI로 잠근 GLK1 메모를 0.4.2에서 열고 고친 뒤 0.4.1에서 다시 열림 확인. Windows Todo의 N 직후 입력 수정은 로컬 빌드로 VM 6/6 확인, CI 패키지 재확인 예정. 미확인: Windows의 Memo·Clock·Day 키 조작, 실제 구글 계정 로그인과 동기화, 실제 GNOME·KDE 세션, 실제 휴대폰.
+확인 환경: 릴리스 CI 시험 빌드(dc514f4)의 패키지를 설치한 실기 시험(`docs/E2E-TEST.md`). deb는 Ubuntu 26.04 컨테이너(한·영 39/39), rpm은 Fedora 44 컨테이너(sway 39/39, KWin 16/16), Flatpak은 별도 설치(다섯 앱 실행, Calc 12×3=36, Todo 첫 실행 N), MSI는 Windows 11 VM(설치, 다섯 앱 실행, Calc 12×3=36, CLI `--json`), APK 다섯 개는 릴리스 키로 빌드해 Android 에뮬레이터 API 35(21/21). 모든 패키지에 내장 구글 클라이언트 확인. 0.4.1 CLI로 잠근 GLK1 메모를 0.4.2에서 열고 고친 뒤 0.4.1에서 다시 열림 확인. Todo 입력 수정 뒤 CI 시험 빌드(a01cadf)로 다시 확인: MSI는 Windows 11 VM 전체 시험과 N 직후 입력 4/4, deb는 39/39. 미확인: Windows의 Memo·Clock·Day 키 조작, 실제 구글 계정 로그인과 동기화, 실제 GNOME·KDE 세션, 실제 휴대폰.
 
 호환 깨짐 두 가지:
 - `glasslet-cli` 목록 `--json`이 모두 `{"v": 1, "items": [...]}`. clock 목록을 `jq '.[]'`로 읽던 스크립트는 `jq '.items[]'`로, 다른 목록의 `records`·`boards`·`accounts` 등 키는 `items`로 바꿀 것(아래 "변경").

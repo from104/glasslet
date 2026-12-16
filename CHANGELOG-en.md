@@ -8,6 +8,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [0.4.3] 2026-12-16
+
+Bug fixes after 0.4.2: one event in several Day calendars syncs, Day settings account row, Android Memo and Clock sync permission, Android build warnings. Packages: deb, rpm, Flatpak, MSI, one Android APK per app.
+
+Checked on: @@CHECKED@@
+
 ### Changed
 - Two Android build warnings removed: Android Gradle Plugin 8.13.0 to 9.2.0, Gradle 8.14.3 to 9.4.1 (reads SDK XML v4). Screen size changes are watched with a `DisplayListener` instead of `ComponentCallbacks`, whose `onLowMemory` is deprecated since API 34. `android.builtInKotlin=false` keeps out the kotlin-stdlib AGP 9 adds by default, so APK sizes stay the same.
 

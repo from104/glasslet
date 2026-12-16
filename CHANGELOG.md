@@ -8,6 +8,12 @@ Glasslet의 주요 변경 사항 기록.
 
 ## [Unreleased]
 
+## [0.4.3] 2026-12-16
+
+0.4.2 이후 버그 수정. Day의 여러 캘린더에 든 같은 일정 동기화, Day 설정 계정 줄, Android Memo·Clock 동기화 권한, Android 빌드 경고. 패키지는 deb, rpm, Flatpak, MSI, 앱별 Android APK.
+
+확인 환경: @@CHECKED@@
+
 ### 변경
 - Android 빌드 경고 2건 제거: Android Gradle Plugin 8.13.0→9.2.0, Gradle 8.14.3→9.4.1(SDK XML v4 해석). 화면 크기 변화 감지를 `ComponentCallbacks`(API 34부터 deprecated된 `onLowMemory`)에서 `DisplayListener`로 교체. AGP 9가 기본으로 넣는 kotlin-stdlib는 `android.builtInKotlin=false`로 제외해 APK 크기 유지.
 

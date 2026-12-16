@@ -255,11 +255,9 @@ fn calc_history_trash_restore_and_purge() {
 #[test]
 fn calc_memory_and_formula_dollar_scope() {
     let d = TempDir::new("memory");
-    assert!(
-        run(d.path(), &["calc", "memory", "set", "10"])
-            .status
-            .success()
-    );
+    assert!(run(d.path(), &["calc", "memory", "set", "10"])
+        .status
+        .success());
     let add = run(d.path(), &["calc", "memory", "add", "5"]);
     assert!(add.status.success());
     assert_eq!(stdout(&add), "15");
@@ -442,13 +440,11 @@ fn clock_lunar_and_holidays() {
     let h: Value =
         serde_json::from_slice(&clock(t.path(), &["--json", "holidays", "--year", "2026"]).stdout)
             .unwrap();
-    assert!(
-        h["items"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .any(|x| x["date"] == "2026-06-03")
-    );
+    assert!(h["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|x| x["date"] == "2026-06-03"));
 }
 
 fn json(o: &Output) -> Value {
@@ -481,12 +477,10 @@ fn day_add_ls_edit_rm_restore() {
     assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
     let v = json(&o);
     let uid = v["item"]["id"].as_str().unwrap().to_string();
-    assert!(
-        v["item"]["start"]
-            .as_str()
-            .unwrap()
-            .starts_with("2030-01-10T15:00:00")
-    );
+    assert!(v["item"]["start"]
+        .as_str()
+        .unwrap()
+        .starts_with("2030-01-10T15:00:00"));
     // Weekly: three Thursdays in the window, `end` exclusive, ids with occurrences.
     let v = json(&run(
         d,
@@ -505,30 +499,24 @@ fn day_add_ls_edit_rm_restore() {
     assert_eq!(items[0]["id"], format!("{uid}@2030-01-10T15:00"));
     assert!(items[0]["cal"]["name"].as_str().is_some());
     // Skip one, move one (this only), rename all.
-    assert!(
-        run(d, &["day", "skip", &format!("{uid}@2030-01-17T15:00")])
-            .status
-            .success()
-    );
-    assert!(
-        run(
-            d,
-            &[
-                "day",
-                "mv",
-                &format!("{uid}@2030-01-24T15:00"),
-                "--at",
-                "2030-01-24 17:00"
-            ]
-        )
+    assert!(run(d, &["day", "skip", &format!("{uid}@2030-01-17T15:00")])
         .status
-        .success()
-    );
-    assert!(
-        run(d, &["day", "edit", &uid[..12], "--title", "주간 회의"])
-            .status
-            .success()
-    );
+        .success());
+    assert!(run(
+        d,
+        &[
+            "day",
+            "mv",
+            &format!("{uid}@2030-01-24T15:00"),
+            "--at",
+            "2030-01-24 17:00"
+        ]
+    )
+    .status
+    .success());
+    assert!(run(d, &["day", "edit", &uid[..12], "--title", "주간 회의"])
+        .status
+        .success());
     let v = json(&run(
         d,
         &[
@@ -548,12 +536,10 @@ fn day_add_ls_edit_rm_restore() {
         .map(|i| i["title"].as_str().unwrap())
         .collect();
     assert_eq!(titles, vec!["주간 회의", "주간 회의"]);
-    assert!(
-        v["items"][1]["start"]
-            .as_str()
-            .unwrap()
-            .starts_with("2030-01-24T17:00")
-    );
+    assert!(v["items"][1]["start"]
+        .as_str()
+        .unwrap()
+        .starts_with("2030-01-24T17:00"));
     // Trash and back.
     assert!(run(d, &["day", "rm", &uid]).status.success());
     assert_eq!(
@@ -627,18 +613,14 @@ fn day_all_day_ends_and_quick() {
     assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
     let v = json(&o);
     assert_eq!(v["item"]["title"], "치과");
-    assert!(
-        v["item"]["start"]
-            .as_str()
-            .unwrap()
-            .starts_with("2030-03-05T14:00")
-    );
-    assert!(
-        v["item"]["end"]
-            .as_str()
-            .unwrap()
-            .starts_with("2030-03-05T14:30")
-    );
+    assert!(v["item"]["start"]
+        .as_str()
+        .unwrap()
+        .starts_with("2030-03-05T14:00"));
+    assert!(v["item"]["end"]
+        .as_str()
+        .unwrap()
+        .starts_with("2030-03-05T14:30"));
     // An ambiguous hour: a note by default, exit 2 with --strict.
     let o = run(
         d,
@@ -825,18 +807,14 @@ fn todo_add_parse_ls_show_and_json_keys() {
         assert!(it.get(k).is_some(), "task JSON lacks {k}");
     }
     assert_eq!(it["title"], "보고서");
-    assert!(
-        it["due"]
-            .as_str()
-            .unwrap()
-            .starts_with("2030-01-10T15:00:00")
-    );
-    assert!(
-        it["remind_at"]
-            .as_str()
-            .unwrap()
-            .starts_with("2030-01-10T14:50:00")
-    );
+    assert!(it["due"]
+        .as_str()
+        .unwrap()
+        .starts_with("2030-01-10T15:00:00"));
+    assert!(it["remind_at"]
+        .as_str()
+        .unwrap()
+        .starts_with("2030-01-10T14:50:00"));
     assert_eq!(it["tz"], Value::Null);
     assert_eq!(it["list"]["name"], "업무");
     assert_eq!(it["tags"][0], "보고");
@@ -1082,12 +1060,10 @@ fn todo_done_undone_repeat_skip_and_expect_due() {
             "2030-01-07 10:00",
         ],
     ));
-    assert!(
-        v["items"][0]["due"]
-            .as_str()
-            .unwrap()
-            .starts_with("2030-01-14T10:00")
-    );
+    assert!(v["items"][0]["due"]
+        .as_str()
+        .unwrap()
+        .starts_with("2030-01-14T10:00"));
     assert_eq!(v["unchanged"].as_array().unwrap().len(), 0);
     // The finished occurrence is in the done view; undone brings it back.
     let done = ok(&run(d, &["--json", "todo", "ls", "--view", "done"]));
@@ -1096,30 +1072,24 @@ fn todo_done_undone_repeat_skip_and_expect_due() {
         format!("{id}@2030-01-07T10:00")
     );
     let v = ok(&run(d, &["--json", "todo", "undone", &id]));
-    assert!(
-        v["items"][0]["due"]
-            .as_str()
-            .unwrap()
-            .starts_with("2030-01-07T10:00")
-    );
+    assert!(v["items"][0]["due"]
+        .as_str()
+        .unwrap()
+        .starts_with("2030-01-07T10:00"));
     // skip moves on without history; mv --at keeps the time for a date alone.
     let v = ok(&run(d, &["--json", "todo", "skip", &id]));
-    assert!(
-        v["item"]["due"]
-            .as_str()
-            .unwrap()
-            .starts_with("2030-01-14T10:00")
-    );
+    assert!(v["item"]["due"]
+        .as_str()
+        .unwrap()
+        .starts_with("2030-01-14T10:00"));
     let v = ok(&run(
         d,
         &["--json", "todo", "mv", &id, "--at", "2030-02-03"],
     ));
-    assert!(
-        v["items"][0]["due"]
-            .as_str()
-            .unwrap()
-            .starts_with("2030-02-03T10:00")
-    );
+    assert!(v["items"][0]["due"]
+        .as_str()
+        .unwrap()
+        .starts_with("2030-02-03T10:00"));
     assert_eq!(run(d, &["todo", "skip", "nope"]).status.code(), Some(1));
     // due: what Day shows, finished ones too.
     let v = ok(&run(
@@ -1691,7 +1661,25 @@ fn memo_notes_new_find_edit_trash() {
         d.path(),
         &["memo", "edit", "회의 안건", "덧붙임", "--append"],
     ));
-    let shown = ok(&run(d.path(), &["--json", "memo", "show", &id[..17]]));
+    // The shortest prefix no other memo shares: the board memo made in the
+    // same second can share the first random letters too.
+    let all = ok(&run(d.path(), &["--json", "memo", "ls"]));
+    let common = all["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|m| m["id"].as_str())
+        .filter(|other| *other != id)
+        .map(|other| {
+            id.bytes()
+                .zip(other.bytes())
+                .take_while(|(a, b)| a == b)
+                .count()
+        })
+        .max()
+        .unwrap_or(0);
+    let prefix = &id[..(common + 1).max(17)];
+    let shown = ok(&run(d.path(), &["--json", "memo", "show", prefix]));
     assert_eq!(shown["memo"]["text"], "# 회의 안건\n\n본문\n덧붙임\n");
     // Two memos made in one second share the id's start: exit 2.
     assert_eq!(run(d.path(), &["memo", "show", "2"]).status.code(), Some(2));
@@ -1726,18 +1714,14 @@ fn memo_locked_title_warns_and_can_be_sealed() {
         "pw\n",
     );
     assert!(o.status.success(), "{o:?}");
-    assert!(
-        json(&o)["warnings"][0]
-            .as_str()
-            .unwrap()
-            .contains("plain text")
-    );
+    assert!(json(&o)["warnings"][0]
+        .as_str()
+        .unwrap()
+        .contains("plain text"));
     let file = d.join("memo-data").join(format!("{id}.md"));
-    assert!(
-        std::fs::read_to_string(&file)
-            .unwrap()
-            .contains("통장 비번")
-    );
+    assert!(std::fs::read_to_string(&file)
+        .unwrap()
+        .contains("통장 비번"));
     // The password is needed: every locked memo is written again.
     assert_eq!(
         run(d, &["memo", "lock", "--titles", "hide"]).status.code(),
@@ -1757,11 +1741,9 @@ fn memo_locked_title_warns_and_can_be_sealed() {
     );
     assert!(o.status.success(), "{o:?}");
     assert_eq!(json(&o)["rewritten"], 1);
-    assert!(
-        !std::fs::read_to_string(&file)
-            .unwrap()
-            .contains("통장 비번")
-    );
+    assert!(!std::fs::read_to_string(&file)
+        .unwrap()
+        .contains("통장 비번"));
     let o = run_stdin(
         d,
         &["memo", "show", &id, "--raw", "--password-stdin"],
@@ -1770,15 +1752,13 @@ fn memo_locked_title_warns_and_can_be_sealed() {
     assert!(stdout(&o).contains("통장 비번"), "{o:?}");
     // A new memo in a locked board now gets no title line either.
     assert!(run(d, &["memo", "board", "new", "비밀"]).status.success());
-    assert!(
-        run_stdin(
-            d,
-            &["memo", "lock", "--board", "비밀", "--password-stdin"],
-            "pw\n"
-        )
-        .status
-        .success()
-    );
+    assert!(run_stdin(
+        d,
+        &["memo", "lock", "--board", "비밀", "--password-stdin"],
+        "pw\n"
+    )
+    .status
+    .success());
     let o = run_stdin(
         d,
         &[
@@ -1900,10 +1880,9 @@ fn memo_password_board_and_keys() {
     let o = run(d, &["--json", "memo", "key", "ls"]);
     let keys = json(&o)["items"].as_array().unwrap().clone();
     assert_eq!(keys.len(), 2, "{keys:?}");
-    assert!(
-        keys.iter()
-            .any(|k| k["memos"] == 23 && k["boards"][0] == "금고")
-    );
+    assert!(keys
+        .iter()
+        .any(|k| k["memos"] == 23 && k["boards"][0] == "금고"));
     // Each password opens its own memos only.
     let one = keys.iter().find(|k| k["name"] == "일반").unwrap()["key"]
         .as_str()
@@ -1988,12 +1967,10 @@ fn memo_import_jsonl() {
         d,
         &["--json", "memo", "new", "c", "--created", "2019-05-05"],
     );
-    assert!(
-        json(&o)["memo"]["id"]
-            .as_str()
-            .unwrap()
-            .starts_with("20190505-000000-")
-    );
+    assert!(json(&o)["memo"]["id"]
+        .as_str()
+        .unwrap()
+        .starts_with("20190505-000000-"));
     // Ten digits are seconds, not taken; before 1970 neither.
     for bad in ["1700000000", "1969-07-20"] {
         let o = run(d, &["memo", "new", "c", "--created", bad]);
@@ -2074,11 +2051,9 @@ fn help_anywhere_runs_nothing() {
     let d = dir.path();
     assert!(run(d, &["memo", "new", "x"]).status.success());
     assert!(run(d, &["todo", "add", "x"]).status.success());
-    assert!(
-        run(d, &["day", "add", "x", "--at", "2026-12-24 10:00"])
-            .status
-            .success()
-    );
+    assert!(run(d, &["day", "add", "x", "--at", "2026-12-24 10:00"])
+        .status
+        .success());
     assert!(run(d, &["calc", "memory", "set", "5"]).status.success());
     let before = tree(d);
     let cases: &[&[&str]] = &[

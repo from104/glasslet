@@ -625,6 +625,7 @@ fn create(app: &Shared) {
     match r {
         Ok(uid) => {
             let mut a = app.borrow_mut();
+            let uid = crate::key_of(&a, &uid);
             a.draft.uid = Some(uid.clone());
             a.draft.base_seen = a.store.seen_of(&uid);
             a.draft.cal = a

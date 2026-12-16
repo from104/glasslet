@@ -227,6 +227,15 @@ fn civil_now() -> Civil {
     }
 }
 
+/// The key the view uses for an event just made (`<cal>/<uid>`, as
+/// [`view::occs`] hands out), so its selection and sheet match.
+pub fn key_of(a: &App, uid: &str) -> String {
+    a.store
+        .item(uid)
+        .map(|i| glasslet_day_core::store::key(&i.cal, &i.event.uid))
+        .unwrap_or_else(|| uid.to_string())
+}
+
 fn werr(e: &WriteError) -> String {
     match e {
         WriteError::Busy => t("Another program is writing; try again").into(),
@@ -875,6 +884,7 @@ fn paste(app: &Shared) -> bool {
     match r {
         Ok(uid) => {
             let mut a = app.borrow_mut();
+            let uid = key_of(&a, &uid);
             a.push_undo(Undo::Created { uid: uid.clone() });
             a.sel = Some(uid);
             a.toast(t("Pasted"), 0, "undo");
@@ -1598,6 +1608,7 @@ fn quick_done(app: &Shared, ok: bool) {
         Ok(uid) => {
             {
                 let mut a = app.borrow_mut();
+                let uid = key_of(&a, &uid);
                 a.push_undo(Undo::Created { uid: uid.clone() });
                 a.sel = Some(uid);
                 a.ui.set_quick_text(SharedString::new());

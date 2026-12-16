@@ -75,9 +75,11 @@ pub fn import(
             rep.new_ids += 1;
         }
         let key = ev.orig_uid.clone().unwrap_or_else(|| ev.uid.clone());
+        // The same UID in another calendar is another event: only `cal` counts.
         let existing = store
             .items
             .iter()
+            .filter(|i| i.cal == cal)
             .find(|i| i.event.uid == key || i.event.orig_uid.as_deref() == Some(key.as_str()))
             .map(|i| (i.event.uid.clone(), i.event.seq, i.event.modified.clone()));
         match existing {
@@ -86,7 +88,7 @@ pub fn import(
                     rep.updated += 1;
                     if !dry_run {
                         let incoming = ev.clone();
-                        store.modify(&uid, now, |e| {
+                        store.modify(&crate::store::key(cal, &uid), now, |e| {
                             let keep_uid = e.uid.clone();
                             *e = incoming;
                             e.uid = keep_uid;

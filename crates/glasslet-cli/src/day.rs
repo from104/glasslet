@@ -61,6 +61,7 @@ WHEN: 2026-12-24, 12/24, 내일, 금요일, 다음주 월, +3d, 14:00, 오후 3�
   a warning goes to stderr; --strict makes it exit 2 instead.
 Ends: --to is inclusive for days (12/24 --to 12/26 = three days); JSON `end` is exclusive.
 Options: --json, --config-dir DIR, --data-dir DIR (or GLASSLET_DAY_DIR).
+IDs: a UID in more than one calendar (a Google invitation) is CAL/UID, as list prints it.
 Exit codes: 0 ok, 1 error, 2 usage (also an id that matches several events).";
 
 struct Ctx<'a> {
@@ -1151,25 +1152,8 @@ fn rm(ctx: &mut Ctx, args: &[String]) -> CliResult<()> {
     let mut done = Vec::new();
     for id in &a {
         if purge {
-            let uid = match ctx.store.resolve_one(id) {
-                Ok((i, _)) => Ok(key(&i.cal, &i.event.uid)),
-                Err(WriteError::NotFound(_)) => {
-                    let hits: Vec<String> = ctx
-                        .store
-                        .trash
-                        .iter()
-                        .filter(|t| t.event.uid.starts_with(id.as_str()))
-                        .map(|t| t.event.uid.clone())
-                        .collect();
-                    match hits.len() {
-                        0 => Err(WriteError::NotFound(id.clone())),
-                        1 => Ok(hits[0].clone()),
-                        _ => Err(WriteError::Ambiguous(hits)),
-                    }
-                }
-                Err(e) => Err(e),
-            };
-            ctx.store.purge(&uid.map_err(werr)?, now).map_err(werr)?;
+            // The store finds it in the trash or the events, by id or its start.
+            ctx.store.purge(id, now).map_err(werr)?;
         } else {
             let rid = glasslet_shell::id::split(id).1.is_some();
             ctx.store

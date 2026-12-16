@@ -44,5 +44,6 @@ WHEN: 2026-12-24, 12/24, 내일, 금요일, 다음주 월, +3d, 14:00, 오후 3�
   a warning goes to stderr; --strict makes it exit 2 instead.
 Ends: --to is inclusive for days (12/24 --to 12/26 = three days); JSON `end` is exclusive.
 Options: --json, --config-dir DIR, --data-dir DIR (or GLASSLET_DAY_DIR).
+IDs: a UID in more than one calendar (a Google invitation) is CAL/UID, as list prints it.
 Exit codes: 0 ok, 1 error, 2 usage (also an id that matches several events).
 ```

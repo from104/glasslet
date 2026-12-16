@@ -60,24 +60,29 @@ fn with_remote<R>(
     suite: &Paths,
     now: i64,
     f: impl FnOnce(&mut dyn Remote) -> R,
-) -> Result<R, String> {
+) -> Result<R, (ErrorKind, String)> {
+    // No password or token kept here: sign in again. Anything else (no
+    // OAuth client, a keychain error) is not fixed by signing in.
+    let need = |e: String| (ErrorKind::SignIn, e);
+    let other = |e: String| (ErrorKind::Other, e);
     match acc.kind {
         Kind::CalDav => {
             let mut r = CalDav {
                 t,
                 url: acc.url.clone(),
                 user: acc.user.clone(),
-                password: secret(acc)?,
+                password: secret(acc).map_err(need)?,
             };
             Ok(f(&mut r))
         }
         Kind::Google if !acc.suite.is_empty() => {
             let rt = suite_account::token_for_all(suite, &acc.suite, &day_scopes()).map_err(
                 |e| match e {
-                    Need::SignIn => {
-                        format!("{}: sign in again (Settings, Google accounts)", acc.name)
-                    }
-                    e => e.to_string(),
+                    Need::SignIn => need(format!(
+                        "{}: sign in again (Settings, Google accounts)",
+                        acc.name
+                    )),
+                    e => other(e.to_string()),
                 },
             )?;
             let mut r = Google {
@@ -89,9 +94,9 @@ fn with_remote<R>(
             Ok(f(&mut r))
         }
         Kind::Google => {
-            let client = glasslet_google::oauth::load_client(&suite.config_root)?;
+            let client = glasslet_google::oauth::load_client(&suite.config_root).map_err(other)?;
             let tokens = Tokens {
-                refresh: secret(acc)?,
+                refresh: secret(acc).map_err(need)?,
                 ..Tokens::default()
             };
             let mut r = Google {
@@ -203,14 +208,13 @@ pub fn sync_with(
         let r = with_remote(t, &snapshot, &suite, now, |remote| {
             sync_account(store, acc, remote, &mut state, now)
         });
-        let rep = r.unwrap_or_else(|e| {
-            // No password, token or client for the account: sign in again.
+        let rep = r.unwrap_or_else(|(kind, e)| {
             state.last_error = e.clone();
-            state.last_error_kind = ErrorKind::SignIn;
+            state.last_error_kind = kind;
             log::warn!("calendar sync: {e}");
             Report {
                 errors: vec![e],
-                kind: Some(ErrorKind::SignIn),
+                kind: Some(kind),
                 ..Report::default()
             }
         });

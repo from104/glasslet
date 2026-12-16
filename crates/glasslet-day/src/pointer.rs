@@ -1043,7 +1043,7 @@ pub fn qc_act(app: &Shared, act: &str) {
                 let note = tf("Saved: {}", &[&when_text_plain(&app.borrow(), start)]);
                 {
                     let mut a = app.borrow_mut();
-                    a.sel = Some(uid);
+                    a.sel = Some(crate::key_of(&a, &uid));
                     a.toast(&note, 0, "undo");
                 }
                 view::refresh_all(app);

@@ -1360,15 +1360,14 @@ impl Store {
     /// Deletes for good (from the items or the trash).
     pub fn purge(&mut self, k: &str, now: i64) -> Result<(), WriteError> {
         let _l = self.lock()?;
-        let (cal, uid) = self.split_key(k);
-        let in_trash = self
-            .trash
-            .iter()
-            .any(|t| t.event.uid == uid && cal.is_none_or(|c| t.cal == c));
-        let (list_trash, i) = if in_trash {
-            (true, self.trash_index(k)?)
-        } else {
-            (false, self.index(k)?)
+        // The trash first (an id or its start), then the events.
+        let (list_trash, i) = match self.trash_index(k) {
+            Ok(i) => (true, i),
+            Err(WriteError::NotFound(_)) => {
+                let (it, _) = self.resolve_one(k)?;
+                (false, self.index(&key(&it.cal, &it.event.uid))?)
+            }
+            Err(e) => return Err(e),
         };
         let it = if list_trash {
             &self.trash[i]

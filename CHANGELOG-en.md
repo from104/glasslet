@@ -8,7 +8,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
-## [0.4.3] 2026-12-16
+## [0.4.3] 2026-12-17
 
 Bug fixes after 0.4.2: one event in several Day calendars syncs, Day settings account row, Android Memo and Clock sync permission, Android build warnings. Packages: deb, rpm, Flatpak, MSI, one Android APK per app.
 

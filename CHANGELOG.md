@@ -8,7 +8,7 @@ Glasslet의 주요 변경 사항 기록.
 
 ## [Unreleased]
 
-## [0.4.3] 2026-12-16
+## [0.4.3] 2026-12-17
 
 0.4.2 이후 버그 수정. Day의 여러 캘린더에 든 같은 일정 동기화, Day 설정 계정 줄, Android Memo·Clock 동기화 권한, Android 빌드 경고. 패키지는 deb, rpm, Flatpak, MSI, 앱별 Android APK.
 

@@ -74,15 +74,16 @@ Each item is checked against QCalc's behaviour and tests, which are the oracle.
 - [x] Memory leak and security review: closed memo windows freed, recovery public key pinned on the device, Argon2 cost cap, new data files 0600, `write_atomic` races
 - [ ] Install and test every package built by the release CI, and sign in to Google in those packages (DEVELOP-en.md "Release")
 
-## 0.4.3: fixes after 0.4.2 (unreleased)
+## 0.4.3: fixes after 0.4.2 (2026-12-17)
 - [x] Day cloud sync: one iCalUID in several calendars told apart by (calendar, UID), sync state v2, CLI key `<calendar id>/<UID>`
 - [x] Day settings: an account row's error no longer overflows; sync errors as a short sentence by kind
 - [x] Android: `INTERNET` permission for Memo and Clock, backup exclusion for Calc, Memo and Clock
 - [x] Android build warnings at 0: AGP 9.2.0, Gradle 9.4.1, `DisplayListener`
 - [ ] Memo and Clock sync checked on a real phone
-- [ ] One event in several calendars synced with a real Google account
+- [x] One event in several calendars synced with a real Google account
 - [x] Release steps 1 to 6: version, docs, CI test build, install tests (DEVELOP-en.md "Release")
-- [ ] Release steps 7 to 9: real-account sign-in, tag and publish, one-line install
+- [x] Release step 7: real-account sign-in
+- [ ] Release steps 8 to 9: tag and publish, one-line install
 
 ## Sharing, after the first step (docs/MEMO-SHARE-PLAN.md)
 - [ ] GNOME on Wayland: send the selected text to Memo (no app may read another's selection there; a key that brings Memo up and reads the clipboard, the user having copied)
